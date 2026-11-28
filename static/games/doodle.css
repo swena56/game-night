@@ -165,3 +165,12 @@
 .dd-need.open { width: auto; padding: 0 8px; font-size: 12px; font-weight: 900; color: #a4471a; background: #ffe39a; box-shadow: inset 0 0 0 2px #f0a020; }
 .dd-need.color-0 { --c: #4fb873; --c-soft: #c9efd5; } .dd-need.color-1 { --c: #f28a4b; --c-soft: #fdd9c0; }
 .dd-need.color-2 { --c: #56a6e6; --c-soft: #cbe5f9; } .dd-need.color-3 { --c: #b88be6; --c-soft: #e8d9f8; }
+/* big screens: the paper fills the height on the left, the controls stack in a column beside it */
+.dd.wide { display: grid; grid-template-columns: var(--dd-size) var(--dd-side, 330px); grid-template-rows: repeat(7, auto) 1fr;
+  column-gap: 18px; justify-content: center; align-items: start; }
+.dd.wide > * { grid-column: 2; width: 100%; margin-inline: 0; }
+.dd.wide > .dd-paper { grid-column: 1; grid-row: 1 / span 8; width: var(--dd-size); }
+.dd.wide > .dd-head { margin-top: 4px; }
+.dd.wide .dd-bar { width: 100%; margin-top: 4px; }
+.dd.wide .dd-form { flex-wrap: wrap; }
+.dd.wide .dd-move { justify-content: flex-start; }

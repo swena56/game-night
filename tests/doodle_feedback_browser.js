@@ -19,6 +19,11 @@ const assert = require('assert');
         UI.doodle.mount(document.querySelector('main'),document.querySelector('aside')); UI.doodle.render(state,ctx);
       });
       assert.strictEqual(await page.evaluate(() => document.activeElement.id === 'ddGuess'), !mobile, 'desktop focus only');
+      // a big screen puts the controls beside the paper so the paper can take the whole height
+      await page.waitForTimeout(300);
+      const lay = await page.evaluate(() => ({ wide: document.querySelector('.dd').classList.contains('wide'), paper: document.querySelector('.dd-paper').getBoundingClientRect().width }));
+      if (mobile) assert(!lay.wide, 'phones stack the controls under the paper');
+      else assert(lay.wide && lay.paper > 600, `large view fills the height (${JSON.stringify(lay)})`);
       assert.strictEqual(await page.locator('.dd-board-cell').count(), 6);
       await page.focus('#ddGuess');
       // a miss spends one of two guesses but never disables the button: guess again straight away

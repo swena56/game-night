@@ -107,20 +107,32 @@ UI.doodle = (() => {
 
   // the biggest square the column and the screen height allow, with the bar, hint and guess box still in view
   let host = null, fitKey = '', fitSize = 0;
+  // On a big screen whose game column is wider than it is tall, the controls move into a column beside the paper and
+  // the paper takes the whole height; otherwise they sit under it.
+  const SIDE_W = 330, SIDE_GAP = 18;
   function fit() {
     const dd = host?.querySelector('.dd'), paper = dd?.querySelector('.dd-paper');
     if (!paper?.isConnected) return;
     const typing = document.activeElement === $('ddGuess') && matchMedia('(pointer: coarse)').matches;
-    const width = dd.clientWidth, view = document.documentElement.clientHeight;
-    const top = paper.getBoundingClientRect().top + scrollY, below = dd.getBoundingClientRect().bottom - paper.getBoundingClientRect().bottom;
-    const key = `${width}:${view}:${Math.round(top)}:${Math.round(below)}`;
+    const width = dd.clientWidth, view = innerHeight;
+    const ddTop = dd.getBoundingClientRect().top + scrollY;
+    const wide = dd.classList.contains('wide');
+    // the controls' own height (head, bar, meter, hint, chime, guess box, status), the same in either layout
+    let controls = 0;
+    for (const el of dd.children) if (el !== paper && !el.hidden) { const cs = getComputedStyle(el); controls += el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom); }
+    const key = `${width}:${view}:${Math.round(ddTop)}:${Math.round(controls / 8)}`;
     if (key === fitKey) return;
     fitKey = key;
-    let size = Math.floor(Math.max(240, Math.min(width, view - top - below - 14)));
+    const stacked = Math.min(width, view - ddTop - controls - 16);
+    const beside = width >= 760 ? Math.min(width - SIDE_W - SIDE_GAP, view - ddTop - 16) : 0;
+    const useWide = beside > stacked + 60 && view - ddTop - 16 >= controls;  // the side column must fit its controls
+    let size = Math.floor(Math.max(240, useWide ? beside : stacked));
     if (typing && size < fitSize) return;  // an on-screen keyboard shouldn't shrink the picture mid-guess
-    if (Math.abs(size - fitSize) < 2) return;
+    if (useWide !== wide) dd.classList.toggle('wide', useWide);
+    else if (Math.abs(size - fitSize) < 2) return;
     fitSize = size;
     dd.style.setProperty('--dd-size', `${size}px`);
+    dd.style.setProperty('--dd-side', `${SIDE_W}px`);
   }
 
   function unmount() {
