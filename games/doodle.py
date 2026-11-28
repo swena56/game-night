@@ -173,7 +173,7 @@ class Doodle(Game):
         "Letter blanks appear halfway through the drawing, then the first letter.",
         "In Levels mode, drawings get faster through three levels.",
         "In Board race, a right answer moves you 6 spaces if it's quick, down to 1 at the last second.",
-        "Collect one of each of the four colors on your level (from the space you land on and the picture's color), then pass the gate to go up a level. First through three levels wins.",
+        "To collect a color you must be standing on that color's space when you get the drawing. Collect all four on your level, then pass the gate to go up a level. First through the last gate wins (2 levels unless the room picks 1 or 3).",
         "🔔 Chime in first: tap Chime (or just send a guess) to take the picture. The drawing waits while you answer; only the first right answer counts.",
         "After the match, browse the picture gallery with every guess and accepted answer.",
     ]
@@ -188,6 +188,7 @@ class Doodle(Game):
         "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only"), ("chime", "🔔 Chime in first")], "chime"),
         "drawtime": ("Drawing speed", [(18, "Normal (18 s)"), (12, "⚡ Quick (12 s)"), (25, "🐢 Slow (25 s)")], 18),
         "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "board"),
+        "board_levels": ("Board levels", [(1, "1 (quick)"), (2, "2"), (3, "3 (long)")], 2),
     }
 
     def level(self):
@@ -224,7 +225,8 @@ class Doodle(Game):
             p.g.board_last = 0
         self.room.turn = None
         self.room.bot_at = 0
-        intro = "First to complete three board levels wins!" if self.s.get("progression") == "board" else f"{len(self.queue)} pictures. Type your guesses as they draw."
+        n = self.board_levels()
+        intro = f"First through the last gate of {n} board level{'s' if n > 1 else ''} wins!" if self.s.get("progression") == "board" else f"{len(self.queue)} pictures. Type your guesses as they draw."
         self.room.add_log(f"✏️ Doodle Dash! {intro}", "big")
         self.new_picture()
 
@@ -238,6 +240,10 @@ class Doodle(Game):
 
     def tries_left(self, p):
         return MAX_TRIES - getattr(self, "tries", {}).get(p.id, 0)
+
+    def board_levels(self):
+        """How many levels a board race has (the setting; races saved before it: 3)."""
+        return max(1, min(3, int(self.s.get("board_levels", 3))))
 
     def board_layout(self, level):
         layouts = getattr(self, "board_layouts", None)
@@ -457,15 +463,21 @@ class Doodle(Game):
             self.reveal(None)
 
     def board_move(self, p, frac):
-        """Move along this level's track, collect colors, and go through the gate once all four are in hand."""
-        color = (self.round - 1) % 4
+        """Getting the drawing collects the color of the space you're standing on, then moves you along this level's
+        track; the gate takes you up a level once all four colors are in hand."""
         steps = board_steps(frac)
-        p.g.board_colors |= 1 << color  # the picture's own color
         p.g.board_last = steps
+        p.g.board_got = None
+        here = self.board_layout(p.g.board_level)[p.g.board_pos - 1] if p.g.board_pos else None
+        if here is not None and not p.g.board_colors & (1 << here):
+            p.g.board_colors |= 1 << here
+            p.g.board_got = here
+            have = bin(p.g.board_colors).count("1")
+            self.room.add_log(f"🎨 {p.name} collects {BOARD_NAMES[here]} ({have}/4)." + (" The gate is open!" if have == 4 else ""), "power")
         target = p.g.board_pos + steps
         if target > BOARD_SPACES:  # past the last space: the gate
             if p.g.board_colors == 15:
-                if p.g.board_level == 3:
+                if p.g.board_level >= self.board_levels():
                     self.board_winner = p.id
                     self.room.add_log(f"🏆 {p.name} moves {steps} and goes through the last gate!", "big")
                     return
@@ -480,9 +492,12 @@ class Doodle(Game):
             self.room.add_log(f"🔁 {p.name} reached the gate without {missing} — around again!")
         p.g.board_pos = target
         landed = self.board_layout(p.g.board_level)[target - 1] if target else None
-        if landed is not None:
-            p.g.board_colors |= 1 << landed
-        where = f"lands on {BOARD_NAMES[landed]}" if landed is not None else "lands on Start"
+        if landed is None:
+            where = "lands on Start"
+        elif p.g.board_colors & (1 << landed):
+            where = f"lands on {BOARD_NAMES[landed]} (already has it)"
+        else:
+            where = f"lands on {BOARD_NAMES[landed]} — get the next drawing to collect it"
         self.room.add_log(f"🎲 {p.name} moves {steps} and {where}.")
 
     def guess(self, p, text):
@@ -556,7 +571,8 @@ class Doodle(Game):
         r = self.room
         winner = r.players.get(getattr(self, "board_winner", None))
         if winner and winner in r.contenders():
-            return r.finish(winner, f"🏆 {winner.name} completed all three board levels!")
+            n = self.board_levels()
+            return r.finish(winner, f"🏆 {winner.name} went through the last gate{f' of {n} levels' if n > 1 else ''}!")
         if self.s.get("progression") == "board":
             key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.board_pos, q.g.score)
             ranked = sorted(r.contenders(), key=key, reverse=True)
@@ -644,9 +660,9 @@ class Doodle(Game):
                 "color": (self.round - 1) % 4,
                 "groups": BOARD_NAMES,
                 "spaces": BOARD_SPACES,
-                "layouts": [self.board_layout(level) for level in (1, 2, 3)],
+                "layouts": [self.board_layout(level) for level in range(1, self.board_levels() + 1)],
                 "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos,
-                             "last": getattr(q.g, "board_last", 0)} for q in self.room.contenders()],
+                             "last": getattr(q.g, "board_last", 0), "got": getattr(q.g, "board_got", None)} for q in self.room.contenders()],
             }
             out["rounds"] = None
         if self.room.phase == "over":

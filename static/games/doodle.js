@@ -45,6 +45,35 @@ UI.doodle = (() => {
     penFrame = requestAnimationFrame(drawPen);
   }
 
+  // under the 3D board: who holds which colors, and where everyone stands
+  function hud3d(r) {
+    const box = $('dd3d');
+    box.dataset.levels = r.layouts.length;
+    let hud = box.querySelector('.dd-3d-hud');
+    if (!hud) { hud = ctx.el('div', 'dd-3d-hud'); box.append(hud); }
+    const key = JSON.stringify(r.players);
+    if (hud.dataset.key === key) return;
+    hud.dataset.key = key;
+    hud.innerHTML = '';
+    for (const q of [...r.players].sort((a, b) => b.level - a.level || b.colors.toString(2).split('1').length - a.colors.toString(2).split('1').length || b.position - a.position)) {
+      const player = ctx.player(q.id), count = [0, 1, 2, 3].filter((i) => q.colors & (1 << i)).length;
+      const row = ctx.el('div', `dd-3d-row${q.id === S.me.id ? ' me' : ''}`);
+      const dot = ctx.el('span', 'mini-disc'); dot.style.background = player?.color || '#777';
+      const name = ctx.el('span', 'dd-3d-name', (player?.name || 'Player').replace(/^🤖\s*/, '🤖 '));
+      const on = q.position ? r.layouts[q.level - 1][q.position - 1] : null;
+      name.append(ctx.el('small', '', ` L${q.level} · ${on == null ? 'GO' : ICONS[on]}`));
+      const set = ctx.el('span', 'dd-race-set');
+      for (let i = 0; i < 4; i++) {
+        const chip = ctx.el('span', `dd-race-chip color-${i}${q.colors & (1 << i) ? ' earned' : ''}${q.got === i ? ' fresh' : ''}`, ICONS[i]);
+        chip.title = `${r.groups[i]}: ${q.colors & (1 << i) ? 'collected' : 'needed'}`;
+        set.append(chip);
+      }
+      set.append(ctx.el('b', `dd-race-count${count === 4 ? ' full' : ''}`, count === 4 ? '🏁' : `${count}/4`));
+      row.append(dot, name, set);
+      hud.append(row);
+    }
+  }
+
   // 🎲 board race: what a right answer is worth right now (a die counting down 6 → 1) and the colors you still need
   const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
   let moveKey = '';
@@ -59,7 +88,8 @@ UI.doodle = (() => {
     const steps = Math.max(1, Math.min(6, 6 - Math.floor(exact)));
     const mine = r.players.find((q) => q.id === S.me.id);
     const done = me || out;
-    const key = `${steps}:${done}:${mine?.colors}:${mine?.level}:${r.color}`;
+    const standing = mine?.position ? r.layouts[mine.level - 1]?.[mine.position - 1] : null;
+    const key = `${steps}:${done}:${mine?.colors}:${mine?.level}:${standing}`;
     if (key !== moveKey) {
       const was = +(moveKey.split(':')[0] || 0);
       moveKey = key;
@@ -77,7 +107,7 @@ UI.doodle = (() => {
         const missing = [0, 1, 2, 3].filter((i) => !(mine.colors & (1 << i)));
         need.append(ctx.el('small', '', missing.length ? `Level ${mine.level} — still need` : `Level ${mine.level} — all colors!`));
         const chips = ctx.el('span', 'dd-need-chips');
-        if (missing.length) missing.forEach((i) => { const c = ctx.el('span', `dd-need color-${i}${i === r.color ? ' this' : ''}`, ICONS[i]); c.title = r.groups[i] + (i === r.color ? ' (this picture gives it)' : ''); chips.append(c); });
+        if (missing.length) missing.forEach((i) => { const c = ctx.el('span', `dd-need color-${i}${i === standing ? ' this' : ''}`, ICONS[i]); c.title = r.groups[i] + (i === standing ? ' — you\'re on it: get this drawing to collect it' : ''); chips.append(c); });
         else chips.append(ctx.el('span', 'dd-need open', '🏁 gate open'));
         need.append(chips);
       }
@@ -164,7 +194,7 @@ UI.doodle = (() => {
       $('ddAnswer').classList.remove('compact');
       return;
     }
-    if (!box.hidden) { board3d?.show(d.board_race); return; }
+    if (!box.hidden) { board3d?.show(d.board_race); hud3d(d.board_race); return; }
     if (board3dTimer || board3dRound === d.round || board3dFailed) return;
     board3dRound = d.round;
     board3dTimer = setTimeout(async () => {
@@ -178,6 +208,7 @@ UI.doodle = (() => {
       requestAnimationFrame(() => box.classList.add('in'));
       $('ddAnswer').classList.add('compact');
       board3d.show(now.board_race);
+      hud3d(now.board_race);
     }, 1300);  // first a moment on the finished drawing and its answer
   }
 
@@ -310,9 +341,9 @@ UI.doodle = (() => {
     return n;
   }
   function buildRace(d, board) {
-    const r = d.board_race, W = X0 + (COLS - 1) * GAP + 40, H = LEVEL_H * 3 - 6;
+    const r = d.board_race, N = r.layouts.length, W = X0 + (COLS - 1) * GAP + 40, H = LEVEL_H * N - 6;
     const svgBoard = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dd-race-svg', role: 'img', 'aria-label': 'Board race: three levels of colored spaces' });
-    for (let level = 1; level <= 3; level++) {
+    for (let level = 1; level <= N; level++) {
       const y0 = (level - 1) * LEVEL_H;
       const grp = svgEl('g', { class: 'dd-level', 'data-level': level });
       grp.append(svgEl('rect', { x: 2, y: y0 + 2, width: W - 4, height: LEVEL_H - 12, rx: 16, class: 'dd-level-bg' }));
@@ -335,8 +366,8 @@ UI.doodle = (() => {
       const [tx, ty] = spot(level, 17);
       const gate = svgEl('g', { class: 'dd-gate', 'data-level': level });
       gate.append(svgEl('path', { d: `M${tx - 16} ${ty + 17} V${ty - 6} a16 16 0 0 1 32 0 V${ty + 17} Z`, class: 'dd-gate-arch' }),
-        svgEl('text', { x: tx, y: ty + 7, class: 'dd-gate-icon' }, level === 3 ? '🏆' : '🔒'),
-        svgEl('title', {}, level === 3 ? 'Finish: through this gate with all four colors to win' : `Gate to level ${level + 1}: needs all four colors`));
+        svgEl('text', { x: tx, y: ty + 7, class: 'dd-gate-icon' }, level === N ? '🏆' : '🔒'),
+        svgEl('title', {}, level === N ? 'Finish: through this gate with all four colors to win' : `Gate to level ${level + 1}: needs all four colors`));
       grp.append(gate);
       svgBoard.append(grp);
     }
@@ -352,21 +383,28 @@ UI.doodle = (() => {
   }
   function renderRace(d) {
     const r = d.board_race, board = $('ddBoard');
-    $('ddBoardPanel').querySelector('p').textContent = 'Answer fast to move up to 6 spaces. Collect all four colors, then pass the gate to go up a level.';
+    $('ddBoardPanel').querySelector('p').textContent = 'Answer fast to move up to 6 spaces. To collect a color, stand on it and get the drawing. With all four, pass the gate.';
     if (!race || race.key !== JSON.stringify(r.layouts) || !race.svg.isConnected) buildRace(d, board);
     const pill = $('ddRacePill');
-    pill.className = `dd-race-pill color-${r.color}`;
-    pill.textContent = `${ICONS[r.color]} This picture: ${r.groups[r.color]}`;
+    const me0 = r.players.find((q) => q.id === S.me.id);
+    const on = me0?.position ? r.layouts[me0.level - 1][me0.position - 1] : null;
+    const has = on != null && !!(me0.colors & (1 << on));
+    pill.className = `dd-race-pill${on != null ? ` color-${on}` : ''}${on != null && !has ? ' collect' : ''}`;
+    pill.textContent = !me0 ? '🎨 Stand on a color and get the drawing to collect it'
+      : on == null ? '📍 You\'re at GO — answer to move onto a color'
+      : has ? `📍 On ${ICONS[on]} ${r.groups[on]} — already collected ✓`
+      : `📍 On ${ICONS[on]} ${r.groups[on]} — get this drawing to collect it!`;
     const mine = r.players.find((q) => q.id === S.me.id);
     race.svg.querySelectorAll('.dd-level').forEach((grp) => {
       const level = +grp.dataset.level;
       grp.classList.toggle('mine', mine?.level === level);
       grp.classList.toggle('empty', !r.players.some((q) => q.level === level));
-      grp.querySelector('.dd-gate-icon').textContent = level === 3 ? '🏆' : (mine?.level === level && mine.colors === 15 ? '🏁' : '🔒');
+      grp.querySelector('.dd-gate-icon').textContent = level === r.layouts.length ? '🏆' : (mine?.level === level && mine.colors === 15 ? '🏁' : '🔒');
       grp.querySelector('.dd-gate').classList.toggle('open', mine?.level === level && mine.colors === 15);
       grp.querySelectorAll('.dd-space-g').forEach((tile) => {
         const color = +tile.getAttribute('class').match(/color-(\d)/)[1];
         tile.classList.toggle('have', mine?.level === level && !!(mine.colors & (1 << color)));
+        tile.classList.toggle('here', mine?.level === level && tile.dataset.at === `${level}:${mine.position}`);
       });
     });
     // pawns: share a space by fanning out; hop along the track when they move
@@ -627,7 +665,8 @@ UI.doodle = (() => {
     const wordTex = (text, color, w = 512, h = 128, font = 84) => tex((g) => { g.font = `900 ${font}px "Baloo 2", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(text, w / 2, h / 2 + 6); }, w, h);
     const std = (color, extra = {}) => keep(new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...extra }));
     const SP = 2.05, ROWZ = 1.15;
-    const tierY = (l) => (l - 1) * 1.15, tierZ = (l) => 4.9 - (l - 1) * 5.0;
+    let N = 3;
+    const tierY = (l) => (l - 1) * 1.15, tierZ = (l) => (N - 1) * 2.5 - (l - 1) * 5.0 - 0.1;
     const at = (level, pos) => {  // pos 0 start, 1..16 spaces, 17 gate
       const col = pos <= 8 ? pos : 17 - pos, row = pos <= 8 ? -1 : 1;
       return new T.Vector3(-8.2 + col * SP, tierY(level) + 0.32, tierZ(level) + row * ROWZ);
@@ -637,8 +676,10 @@ UI.doodle = (() => {
     const tiles = {};  // `${level}:${pos}` -> mesh
     const wood = std(0xc99659, { roughness: 0.8 }), woodDark = std(0x8a5a3c, { roughness: 0.85 }), road = std(0xe6cf9f, { roughness: 0.9 });
     const gates = [];
+    const tileMat = {};  // `${level}:${pos}` -> its own material, so spaces you already hold can fade
     function build(layouts) {
-      for (let l = 1; l <= 3; l++) {
+      N = layouts.length;
+      for (let l = 1; l <= N; l++) {
         const y = tierY(l), z = tierZ(l), h = y + 0.7;
         const slab = new T.Mesh(keep(new T.BoxGeometry(20.6, h, 4.7)), wood);
         slab.position.set(0.3, y + 0.17 - h / 2, z); slab.receiveShadow = true; slab.castShadow = true; scene.add(slab);
@@ -660,24 +701,37 @@ UI.doodle = (() => {
         const goWord = new T.Mesh(keep(new T.PlaneGeometry(1.5, 0.55)), keep(new T.MeshBasicMaterial({ map: wordTex('GO', '#a4471a', 256, 96, 80), transparent: true })));
         goWord.rotation.x = -Math.PI / 2; goWord.position.copy(at(l, 0)); goWord.position.y += 0.0; scene.add(goWord);
         layouts[l - 1].forEach((color, i) => {
-          const m = new T.Mesh(tileGeo, tileMats[color]);
+          const mat = keep(tileMats[color].clone()), imat = keep(iconMats[color].clone());
+          const m = new T.Mesh(tileGeo, mat);
           m.position.copy(at(l, i + 1)); m.position.y -= 0.17; m.castShadow = m.receiveShadow = true;
-          const icon = new T.Mesh(iconGeo, iconMats[color]); icon.rotation.x = -Math.PI / 2; icon.position.y = 0.16; m.add(icon);
-          scene.add(m); tiles[`${l}:${i + 1}`] = m;
+          const icon = new T.Mesh(iconGeo, imat); icon.rotation.x = -Math.PI / 2; icon.position.y = 0.16; m.add(icon);
+          scene.add(m); tiles[`${l}:${i + 1}`] = m; tileMat[`${l}:${i + 1}`] = { mat, imat, color, base: mat.color.clone() };
         });
         const gp = at(l, 17), gate = new T.Group();
-        const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.16, 10, 24, Math.PI)), std(l === 3 ? 0xf0b429 : 0x6b4b7a, { metalness: l === 3 ? 0.5 : 0.05, roughness: 0.4 }));
+        const last = l === N;
+        const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.16, 10, 24, Math.PI)), std(last ? 0xf0b429 : 0x6b4b7a, { metalness: last ? 0.5 : 0.05, roughness: 0.4 }));
         arch.position.y = 0.55; arch.castShadow = true;
         for (const s of [-1, 1]) { const post = new T.Mesh(keep(new T.CylinderGeometry(0.16, 0.18, 0.6, 10)), arch.material); post.position.set(s * 0.75, 0.25, 0); post.castShadow = true; gate.add(post); }
-        const sign = new T.Sprite(keep(new T.SpriteMaterial({ map: emojiTex(l === 3 ? '🏆' : '🔒') })));
+        const sign = new T.Sprite(keep(new T.SpriteMaterial({ map: emojiTex(last ? '🏆' : '🔒') })));
         sign.scale.set(0.8, 0.8, 1); sign.position.y = 1.55;
         gate.add(arch, sign); gate.position.copy(gp); gate.position.y -= 0.2; gate.scale.setScalar(1.25);
-        scene.add(gate); gates.push({ gate, sign, arch, level: l });
+        scene.add(gate); gates.push({ gate, sign, arch, level: l, last });
       }
+      // your space wears a gold ring
+      hereRing = new T.Mesh(keep(new T.TorusGeometry(1.05, 0.09, 8, 40)), std(0xffd166, { emissive: 0x8a5a00, metalness: 0.4, roughness: 0.3 }));
+      hereRing.rotation.x = Math.PI / 2; hereRing.visible = false; scene.add(hereRing);
       const floor = new T.Mesh(keep(new T.CircleGeometry(30, 48)), std(0x3b2a52, { roughness: 1 }));
       floor.rotation.x = -Math.PI / 2; floor.position.y = -0.55; floor.receiveShadow = true; scene.add(floor);
     }
     const unlockTex = emojiTex('🏁'), lockTex = emojiTex('🔒');
+    let hereRing = null;
+    // pieces sharing a space take set slots on the tile, a little smaller the more there are
+    const SLOTS = { 1: [[0, 0]], 2: [[-0.42, 0], [0.42, 0]], 3: [[-0.44, -0.3], [0.44, -0.3], [0, 0.4]],
+      4: [[-0.42, -0.4], [0.42, -0.4], [-0.42, 0.4], [0.42, 0.4]],
+      5: [[-0.56, -0.4], [0, -0.4], [0.56, -0.4], [-0.3, 0.4], [0.3, 0.4]], 6: [[-0.56, -0.4], [0, -0.4], [0.56, -0.4], [-0.56, 0.4], [0, 0.4], [0.56, 0.4]] };
+    const SHRINK = { 1: 1, 2: 0.82, 3: 0.72, 4: 0.68, 5: 0.6, 6: 0.58 };
+    const gemGeo = keep(new T.OctahedronGeometry(0.21));
+    const gemMats = TILE_HEX.map((c) => std(c, { emissive: c, emissiveIntensity: 0.35, metalness: 0.3, roughness: 0.25 }));
     // pawns
     const pawnGeo = keep(new T.LatheGeometry([[0, 0], [0.42, 0], [0.45, 0.07], [0.36, 0.16], [0.24, 0.32], [0.17, 0.62], [0.27, 0.72], [0.27, 0.78], [0, 0.8]].map(([x, y]) => new T.Vector2(x, y)), 24));
     const headGeo = keep(new T.SphereGeometry(0.24, 20, 14)), ringGeo = keep(new T.TorusGeometry(0.5, 0.06, 8, 32));
@@ -694,8 +748,9 @@ UI.doodle = (() => {
       const letter = new T.Sprite(keep(new T.SpriteMaterial({ map: wordTex((player?.name || '?').replace(/^🤖\s*/, '').slice(0, 1).toUpperCase(), '#ffffff', 128, 128, 90), depthTest: false })));
       letter.scale.set(0.8, 0.8, 1); letter.position.y = 2.05; g.add(letter);
       if (q.id === S.me.id) { ringGeo.scale(1.3, 1.3, 1.3); const ring = new T.Mesh(ringGeo, std(0xffd166, { emissive: 0x7a5200, metalness: 0.4 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; g.add(ring); }
+      const gems = TILE_HEX.map((_, i) => { const m = new T.Mesh(gemGeo, gemMats[i]); m.visible = false; m.castShadow = true; g.add(m); return m; });
       scene.add(g);
-      p = { g, at: null, colors: 0, path: [], t: 0, seg: null };
+      p = { g, gems, at: null, colors: 0, path: [], t: 0, seg: null, size: 1, rest: null, spin: Math.random() * 6 };
       pawns.set(q.id, p);
       return p;
     }
@@ -708,12 +763,16 @@ UI.doodle = (() => {
       fx.push({ m, life: 0.45, age: 0, kind: 'puff' });
     }
     function confetti(pos) {
-      for (let i = 0; i < 46; i++) {
-        const m = new T.Mesh(bitGeo, new T.MeshBasicMaterial({ color: TILE_HEX[i % 4], transparent: true, side: T.DoubleSide }));
+      burst(pos, 46, TILE_HEX);
+    }
+    function sparkle(pos, color) { burst(pos, 14, [TILE_HEX[color], 0xffffff], 0.5); }
+    function burst(pos, count, colors, power = 1) {
+      for (let i = 0; i < count; i++) {
+        const m = new T.Mesh(bitGeo, new T.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, side: T.DoubleSide }));
         m.position.copy(pos).add(new T.Vector3(0, 1, 0));
         const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 3;
         scene.add(m);
-        fx.push({ m, life: 1.6, age: 0, kind: 'bit', v: new T.Vector3(Math.cos(a) * s * 0.5, 4 + Math.random() * 3, Math.sin(a) * s * 0.5), spin: new T.Vector3(Math.random() * 9, Math.random() * 9, 0) });
+        fx.push({ m, life: 1.6 * Math.max(0.6, power), age: 0, kind: 'bit', v: new T.Vector3(Math.cos(a) * s * 0.5 * power, (4 + Math.random() * 3) * power, Math.sin(a) * s * 0.5 * power), spin: new T.Vector3(Math.random() * 9, Math.random() * 9, 0) });
       }
     }
     function pulse(level, pos) {
@@ -734,23 +793,35 @@ UI.doodle = (() => {
       }
       return out;
     }
-    let fanOf = new Map();
+    let fanOf = new Map();  // id -> [dx, dz, size]
     function spotFor(id, level, pos) {
       const v = at(level, pos), k = fanOf.get(id);
       if (k) { v.x += k[0]; v.z += k[1]; }
       return v;
     }
+    const sizeFor = (id) => fanOf.get(id)?.[2] ?? 1;
     let shown = false, raf = 0, last = 0, sway = 0, startDelay = 0, frames = 0;
     function update(r) {
       const groups = {};
       r.players.forEach((q) => { (groups[`${q.level}:${q.position}`] ||= []).push(q.id); });
       fanOf = new Map();
-      for (const ids of Object.values(groups)) ids.forEach((id, k) => {
-        if (ids.length > 1) { const a = (k / ids.length) * Math.PI * 2; fanOf.set(id, [Math.cos(a) * 0.42, Math.sin(a) * 0.42]); }
-      });
+      for (const ids of Object.values(groups)) {
+        const n = Math.min(6, ids.length);
+        ids.forEach((id, k) => { const [dx, dz] = SLOTS[n][k % n]; fanOf.set(id, [dx, dz, SHRINK[n]]); });
+      }
       const mine = r.players.find((q) => q.id === S.me.id);
+      // spaces in colors you already hold fade back on your level; your own space wears the gold ring
+      for (const [key, t] of Object.entries(tileMat)) {
+        const lv = +key.split(':')[0], held = mine && mine.level === lv && !!(mine.colors & (1 << t.color));
+        t.mat.color.copy(t.base); if (held) t.mat.color.lerp(new T.Color(0xb9ada0), 0.65);
+        t.imat.opacity = held ? 0.35 : 1;
+      }
+      if (hereRing) {
+        hereRing.visible = !!mine;
+        if (mine) { const v = at(mine.level, mine.position); hereRing.position.set(v.x, v.y - 0.02, v.z); }
+      }
       for (const gt of gates) {
-        if (gt.level === 3) continue;
+        if (gt.last) continue;
         const open = mine?.level === gt.level && mine.colors === 15;
         gt.sign.material.map = open ? unlockTex : lockTex;
         gt.arch.material.color.set(open ? 0xf0a020 : 0x6b4b7a);
@@ -759,15 +830,26 @@ UI.doodle = (() => {
       for (const q of r.players) {
         seen.add(q.id);
         const p = pawnFor(q), now = [q.level, q.position];
-        if (!p.at) { p.g.position.copy(spotFor(q.id, ...now)); p.at = now; p.colors = q.colors; continue; }
+        p.rest = spotFor(q.id, ...now); p.size = sizeFor(q.id);
+        if (!p.at) { p.g.position.copy(p.rest); p.g.scale.setScalar(p.size); p.at = now; p.colors = q.colors; showGems(p); continue; }
+        const fresh = q.colors & ~p.colors;  // collected on the space it stood on, before moving off
+        if (fresh && p.at[0] === now[0]) { for (let i = 0; i < 4; i++) if (fresh & (1 << i)) gemRise(p, p.at, i, startDelay); }
         if (p.at[0] !== now[0] || p.at[1] !== now[1]) {
-          const hops = route(p.at, now);
-          hops.forEach((h, i) => { h.newColor = i === hops.length - 1 && q.colors !== p.colors && q.colors !== 0; });
-          p.path.push(...hops); p.wait = startDelay;
+          p.path.push(...route(p.at, now)); p.wait = startDelay + (fresh ? 0.7 : 0);
         }
         p.at = now; p.colors = q.colors;
+        showGems(p);
       }
       for (const [id, p] of pawns) if (!seen.has(id)) { scene.remove(p.g); pawns.delete(id); }
+    }
+    function showGems(p) { p.gems.forEach((m, i) => { m.visible = !!(p.colors & ~(p.pending || 0) & (1 << i)); }); }
+    // a collected color lifts off its space as a gem and joins the ring round the piece
+    function gemRise(p, where, color, delay) {
+      const m = new T.Mesh(gemGeo, gemMats[color].clone());
+      m.scale.setScalar(1.8); const v = at(...where); m.position.set(v.x, v.y + 0.2, v.z); m.visible = false; scene.add(m);
+      p.pending = (p.pending || 0) | (1 << color); showGems(p);
+      fx.push({ m, life: 1.1, age: -delay, kind: 'gem', from: m.position.clone(), p, color });
+      pulse(where[0], where[1]);
     }
     function step(dt) {
       for (const [id, p] of pawns) {
@@ -777,27 +859,42 @@ UI.doodle = (() => {
           p.seg = { from: p.g.position.clone(), to: final ? spotFor(id, h.level, h.pos) : at(h.level, h.pos), t: 0, dur: h.big ? 0.9 : 0.3, lift: h.big ? 2.6 : 0.75, h, final };
         }
         const s = p.seg;
+        if (!s && !p.path.length && p.rest) {  // settle into its slot (others may have landed on the same space)
+          const k = 1 - Math.exp(-dt * 9);
+          p.g.position.lerp(p.rest, k);
+          const sc = p.g.scale.x + (p.size - p.g.scale.x) * k; p.g.scale.setScalar(sc);
+        }
+        p.spin += dt * 1.4;
+        p.gems.forEach((m, i) => { const a = p.spin + i * Math.PI / 2; m.position.set(Math.cos(a) * 0.98, 0.32 + Math.sin(p.spin * 2 + i) * 0.05, Math.sin(a) * 0.98); m.rotation.y = p.spin * 2; });
         if (s) {
           s.t = Math.min(1, s.t + dt / s.dur);
           const e = s.t < 0.5 ? 2 * s.t * s.t : 1 - (-2 * s.t + 2) ** 2 / 2;
           p.g.position.lerpVectors(s.from, s.to, e);
           p.g.position.y += Math.sin(Math.PI * s.t) * s.lift;
-          const squash = s.t > 0.85 ? 1 - (s.t - 0.85) * 1.6 : 1 + Math.sin(Math.PI * s.t) * 0.12;
-          p.g.scale.set(2 - squash, squash, 2 - squash);
+          const squash = s.t > 0.85 ? 1 - (s.t - 0.85) * 1.6 : 1 + Math.sin(Math.PI * s.t) * 0.12, z = s.final ? p.size : 1;
+          p.g.scale.set((2 - squash) * z, squash * z, (2 - squash) * z);
           p.g.rotation.y += dt * (s.h.big ? 9 : 0);
           if (s.t >= 1) {
-            p.g.scale.set(1, 1, 1); p.g.rotation.y = 0;
+            p.g.scale.setScalar(s.final ? p.size : 1); p.g.rotation.y = 0;
             puff(p.g.position, s.final ? 0xffe39a : 0xffffff);
             ctx.sfx?.(s.final ? 'tap' : 'tick');
             if (s.h.pos === 17 || s.h.big) confetti(p.g.position);
-            if (s.final && s.h.newColor) pulse(s.h.level, s.h.pos);
             p.seg = null;
           }
         }
       }
       for (let i = fx.length - 1; i >= 0; i--) {
         const f = fx[i]; f.age += dt; const k = f.age / f.life;
+        if (f.age < 0) continue;
         if (f.kind === 'puff') { f.m.scale.setScalar(1 + k * 2.2); f.m.material.opacity = 0.8 * (1 - k); }
+        else if (f.kind === 'gem') {
+          f.m.visible = true;
+          const target = f.p.g.position.clone().add(new T.Vector3(0, 2.4 * f.p.g.scale.y, 0));
+          const e = Math.min(1, k);
+          f.m.position.lerpVectors(f.from, target, e * e); f.m.position.y += Math.sin(Math.PI * e) * 1.6;
+          f.m.rotation.y += dt * 8; f.m.scale.setScalar(1.8 - 0.8 * e);
+          if (k >= 1) { f.p.pending &= ~(1 << f.color); showGems(f.p); sparkle(f.m.position, f.color); }
+        }
         else if (f.kind === 'bit') { f.v.y -= 9.8 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin.x * dt; f.m.rotation.y += f.spin.y * dt; f.m.material.opacity = 1 - Math.max(0, k - 0.6) / 0.4; }
         else if (f.kind === 'pulse') { const s = 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.35; f.m.scale.set(s, 1 + (s - 1) * 2, s); }
         if (k >= 1) {
@@ -816,7 +913,8 @@ UI.doodle = (() => {
         renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
       }
       const a = Math.sin(sway * 0.35) * 0.12, fit = Math.max(1, 1.15 / Math.max(0.6, camera.aspect));
-      camera.position.set(Math.sin(a) * 9 * fit, 22.5 * fit, 1.2 + 13.5 * fit);
+      const flat = (3 - N) * 0.1;  // fewer levels: look down more steeply so the board fills the height
+      camera.position.set(Math.sin(a) * 9 * fit, 22.5 * fit * (1 + flat), 1.2 + 13.5 * fit * (1 - flat * 2.6));
       camera.lookAt(0.3, 0.8, -0.2);
       step(dt);
       renderer.render(scene, camera);
@@ -840,7 +938,8 @@ UI.doodle = (() => {
       },
       hide() {
         shown = false;
-        for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.scale.set(1, 1, 1); p.g.rotation.y = 0; if (p.at) p.g.position.copy(spotFor(id, ...p.at)); }
+        for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.rotation.y = 0; p.g.scale.setScalar(p.size || 1); if (p.at) p.g.position.copy(spotFor(id, ...p.at)); }
+        for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; if (f.kind === 'gem') { f.p.pending = 0; showGems(f.p); } if (f.kind !== 'pulse') { scene.remove(f.m); f.m.material.dispose(); } else f.m.scale.set(1, 1, 1); fx.splice(i, 1); }
       },
       advance(secs) { for (let t = 0; t < secs; t += 0.05) step(0.05); },
       where: (id) => { const p = pawns.get(id); return p && [p.g.position.x, p.g.position.z, ...(p.at || [])]; },

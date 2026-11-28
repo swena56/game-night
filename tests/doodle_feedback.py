@@ -78,33 +78,39 @@ g.now = lambda: clock[0]
 window = g.draw_secs() + D.GRACE_SECS
 assert [D.board_steps(f) for f in (0, .1, .2, .4, .6, .8, .99, 1.2)] == [6, 6, 5, 4, 3, 2, 1, 1]
 g.board_layouts = [[0, 1, 2, 3] * 4 for _ in range(3)]
-g.guess(ann, g.pic[0])  # picture 1 is color 0; a quick answer moves 6 onto space 6 (color 1)
-assert ann.g.board_pos == 6 and ann.g.board_last == 6 and ann.g.board_colors == 0b0011, (ann.g.board_pos, ann.g.board_colors)
+# Landing on a space never collects it; you collect the space you stand on when you get the drawing.
+g.guess(ann, g.pic[0])  # quick, from GO: nothing to collect, moves 6 onto space 6 (color 1)
+assert ann.g.board_pos == 6 and ann.g.board_last == 6 and ann.g.board_colors == 0, (ann.g.board_pos, ann.g.board_colors)
 clock[0] = g.t0 + window - .05
 g.guess(bo, g.pic[0])  # the slowest right answer still moves one space
-assert bo.g.board_pos == 1 and bo.g.board_last == 1 and bo.g.board_colors == 0b0001
+assert bo.g.board_pos == 1 and bo.g.board_last == 1 and bo.g.board_colors == 0
 def next_picture():
     if g.stage != 'reveal':
         g.reveal(None)
     clock[0] = g.end + .01
     g.process()
     clock[0] = g.t0 + .1
+next_picture()
+g.guess(ann, g.pic[0])  # standing on space 6 (color 1) and got the drawing: collects it, then moves on
+assert ann.g.board_colors == 0b0010 and ann.g.board_got == 1 and ann.g.board_pos == 12
+assert g.view(bo)['doodle']['board_race']['players'][0]['got'] == 1
 # Without every color the gate sends you round again.
 next_picture()
 ann.g.board_pos, ann.g.board_colors = 14, 0b0001
-g.guess(ann, g.pic[0])  # picture 2 is color 1 -> 0b0011; 14+6=20 passes the gate, wraps to space 3 (color 2)
-assert ann.g.board_level == 1 and ann.g.board_pos == 3 and ann.g.board_colors == 0b0111, (ann.g.board_pos, bin(ann.g.board_colors))
-# With all four colors the gate takes you up a level, and through the third gate wins.
+g.guess(ann, g.pic[0])  # collects space 14 (color 1), 14+6=20 passes the gate without all four: round to space 3
+assert ann.g.board_level == 1 and ann.g.board_pos == 3 and ann.g.board_colors == 0b0011, (ann.g.board_pos, bin(ann.g.board_colors))
+# The last color can be collected on the move that reaches the gate.
 next_picture()
-ann.g.board_pos, ann.g.board_colors = 15, 0b1111
-g.guess(ann, g.pic[0])
+ann.g.board_pos, ann.g.board_colors = 15, 0b1011
+g.guess(ann, g.pic[0])  # space 15 is color 2: all four, through the gate
 assert ann.g.board_level == 2 and ann.g.board_pos == 0 and ann.g.board_colors == 0
 next_picture()
-ann.g.board_level, ann.g.board_pos, ann.g.board_colors = 3, 16, 0b1111
-g.guess(ann, g.pic[0])
+assert g.board_levels() == 2, 'board races default to two levels'
+ann.g.board_pos, ann.g.board_colors = 16, 0b0111
+g.guess(ann, g.pic[0])  # level 2 is the last: through its gate wins
 assert g.board_winner == ann.id and g.stage == 'reveal'
 view = g.view(bo)['doodle']['board_race']
-assert view['spaces'] == 16 and len(view['layouts']) == 3 and view['players'][0]['id'] == ann.id
+assert view['spaces'] == 16 and len(view['layouts']) == 2 and view['players'][0]['id'] == ann.id
 clock[0] = g.end + .01
 g.process()
 assert room.phase == 'over' and room.winner == ann.id
