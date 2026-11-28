@@ -14,7 +14,6 @@ DRAW_SECS = 18     # time to draw a whole picture
 GRACE_SECS = 9     # extra guessing time once it's finished (hints get stronger)
 REVEAL_SECS = 4.5  # pause on the answer before the next picture
 BOARD_REVEAL_SECS = 8  # board race: long enough to watch the pieces move on the 3D board
-LOCK_SECS = 3      # lockout after a wrong guess
 MAX_TRIES = 2      # guesses each player gets per picture; after two misses they sit that picture out
 CHIME_SECS = 7     # 🔔 chime-in mode: how long the first to chime has to type the answer (the drawing waits)
 HINT_AT, LETTER_AT = 0.5, 0.85  # fraction drawn when blanks / the first letter appear
@@ -170,7 +169,7 @@ class Doodle(Game):
     howto = [
         "The computer draws a picture, one line at a time.",
         "Type what you think it is — everyone guesses at once.",
-        "The sooner you get it, the more points. You get two guesses per picture, and a wrong one locks you out for 3 seconds.",
+        "The sooner you get it, the more points. You get two guesses per picture — guess again straight away if the first one misses.",
         "Letter blanks appear halfway through the drawing, then the first letter.",
         "In Levels mode, drawings get faster through three levels.",
         "In Board race, a right answer moves you 6 spaces if it's quick, down to 1 at the last second.",
@@ -219,7 +218,6 @@ class Doodle(Game):
         for p in seated:
             p.g.score = 0
             p.g.got = 0
-            p.g.locked = 0.0
             p.g.board_level = 1
             p.g.board_colors = 0
             p.g.board_pos = 0
@@ -254,7 +252,6 @@ class Doodle(Game):
         """Start guessing straight away, at 0 points."""
         p.g.score = 0
         p.g.got = 0
-        p.g.locked = 0.0
         p.g.board_level = 1
         p.g.board_colors = 0
         p.g.board_pos = 0
@@ -423,9 +420,6 @@ class Doodle(Game):
         if chime and chime["pid"] != p.id:
             who = self.room.players.get(chime["pid"])
             raise GameError(f"{who.name if who else 'Someone'} chimed in first.")
-        left = p.g.locked - self.now()
-        if left > 0 and not chime:
-            raise GameError(f"Locked out for {left:.0f}s after a wrong guess.")
         if chimed and not chime:
             self.ring(p)
         if kind == "guess":
@@ -456,7 +450,6 @@ class Doodle(Game):
         """A wrong guess (or a chime that ran out) spends one of the player's two tries."""
         self.tries = getattr(self, "tries", None) or {}
         self.tries[p.id] = self.tries.get(p.id, 0) + 1
-        p.g.locked = self.now() + LOCK_SECS
         if self.tries[p.id] >= MAX_TRIES:
             self.room.add_log(f"🚫 {p.name} is out of guesses for this picture.")
         solved = dict(self.solvers)
@@ -640,7 +633,7 @@ class Doodle(Game):
             "answer": self.pic[0] if self.stage == "reveal" or p.id in solved else None,
             "solvers": [[pid, pts] for pid, pts in self.solvers], "mode": self.s["mode"],
             "standings": self.standings() if self.stage == "reveal" else None,
-            "locked": max(0.0, getattr(p.g, "locked", 0) - self.now()), "left": max(0.0, self.end - now),
+            "left": max(0.0, self.end - now),
             "tries_left": self.tries_left(p) if hasattr(p.g, "score") else 0, "max_tries": MAX_TRIES,
             "chime": {"pid": self.chime["pid"], "left": max(0.0, self.chime["until"] - self.now())} if getattr(self, "chime", None) else None,
             "ready_in": max(0.0, self.t0 - now) if self.stage == "draw" else 0,

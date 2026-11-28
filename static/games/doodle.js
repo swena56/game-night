@@ -36,11 +36,34 @@ UI.doodle = (() => {
       ctx.quiet(ctx.act('chime', {}));
       $('ddGuess').focus();
     };
+    host = main;
+    addEventListener('resize', fit);
+    visualViewport?.addEventListener('resize', fit);
     tickTimer = setInterval(tick, 200);
     penFrame = requestAnimationFrame(drawPen);
   }
 
+  // the biggest square the column and the screen height allow, with the bar, hint and guess box still in view
+  let host = null, fitKey = '', fitSize = 0;
+  function fit() {
+    const dd = host?.querySelector('.dd'), paper = dd?.querySelector('.dd-paper');
+    if (!paper?.isConnected) return;
+    const typing = document.activeElement === $('ddGuess') && matchMedia('(pointer: coarse)').matches;
+    const width = dd.clientWidth, view = document.documentElement.clientHeight;
+    const top = paper.getBoundingClientRect().top + scrollY, below = dd.getBoundingClientRect().bottom - paper.getBoundingClientRect().bottom;
+    const key = `${width}:${view}:${Math.round(top)}:${Math.round(below)}`;
+    if (key === fitKey) return;
+    fitKey = key;
+    let size = Math.floor(Math.max(240, Math.min(width, view - top - below - 14)));
+    if (typing && size < fitSize) return;  // an on-screen keyboard shouldn't shrink the picture mid-guess
+    if (Math.abs(size - fitSize) < 2) return;
+    fitSize = size;
+    dd.style.setProperty('--dd-size', `${size}px`);
+  }
+
   function unmount() {
+    removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
+    host = null; fitKey = ''; fitSize = 0;
     clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null;
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false;
     board3d?.dispose(); board3d = null;
@@ -103,6 +126,7 @@ UI.doodle = (() => {
   // progress bar and lockout countdown move smoothly between server updates
   function tick() {
     if (!S?.doodle || !$('ddBar')) return;
+    fit();  // cheap when nothing moved; catches layout shifts between updates
     const d = S.doodle, wall = S.paused ? 0 : (performance.now() - receivedAt) / 1000;
     const since = d.chime ? 0 : wall;  // the picture waits while someone who chimed in answers
     const drawn = d.stage === 'draw' ? d.drawn + Math.max(0, since - (d.ready_in || 0)) / d.secs : 1;
@@ -115,18 +139,17 @@ UI.doodle = (() => {
     if (secsLeft < 5 && secsLeft > 0 && Math.ceil(secsLeft) !== lastTick && !S.doodle.solvers.some(([pid]) => pid === S.me.id) && S.phase === 'playing') {
       lastTick = Math.ceil(secsLeft); ctx.sfx('tickfast');
     }
-    const locked = Math.max(0, d.locked - wall);
     const me = S.doodle.solvers.some(([pid]) => pid === S.me.id);
     const tries = d.tries_left ?? 2, out = tries <= 0 && !me;
     const chimer = d.chime && d.chime.pid, mine = chimer === S.me.id, chimeLeft = d.chime ? Math.max(0, d.chime.left - wall) : 0;
     const live = S.phase === 'playing' && !S.paused && d.stage === 'draw' && !S.me.spectator && !me && !out && ctx.act;
     const ready = since >= (d.ready_in || 0);
-    // Players can prepare the next guess during the lockout (or a rival's chime), but cannot send it yet.
+    // Players can prepare a guess during a rival's chime, but cannot send it yet.
     $('ddGuess').disabled = !live;
-    $('ddSend').disabled = !live || !ready || (chimer ? !mine : locked > 0);
+    $('ddSend').disabled = !live || !ready || (!!chimer && !mine);
     const chime = $('ddChime');
     chime.hidden = d.mode !== 'chime' || d.stage !== 'draw' || me || S.me.spectator;
-    chime.disabled = !live || !ready || !!chimer || locked > 0;
+    chime.disabled = !live || !ready || !!chimer;
     chime.classList.toggle('held', !!chimer);
     chime.textContent = mine ? `🔔 You chimed in — ${Math.ceil(chimeLeft)}s to answer` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} chimed in…` : '🔔 Chime in!';
     if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
@@ -134,7 +157,7 @@ UI.doodle = (() => {
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
-      : locked > 0 ? `⏳ Guess again in ${Math.ceil(locked)}s` : '';
+      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? '❌ Not it — one more guess' : '';
     const dots = $('ddTries');
     dots.hidden = d.stage !== 'draw' || me || S.me.spectator;
     dots.title = `${tries} of ${d.max_tries ?? 2} guesses left`;
@@ -407,7 +430,7 @@ UI.doodle = (() => {
     const d = S.doodle;
     if (d.round !== drawnRound || d.strokes.length < drawnCount) {
       // a fresh sheet, with a marker of its own colour (and a slightly wobbly, inky line)
-      svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs>';
+      svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale=".75"/></filter></defs>';
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
       if (d.round !== drawnRound) $('ddGuess').value = '';
       drawnRound = d.round; drawnCount = 0;
@@ -496,6 +519,7 @@ UI.doodle = (() => {
     renderBoard(d);
     scene3d(d);
     tick();
+    fit();
     // Focus once per picture on keyboard devices without interrupting another control.
     if (d.stage === 'draw' && S.phase === 'playing' && !$('ddGuess').disabled && focusRound !== d.round) {
       focusRound = d.round;
@@ -509,7 +533,7 @@ UI.doodle = (() => {
   const TILE_HEX = [0x4fb873, 0xf28a4b, 0x56a6e6, 0xb88be6];
   function makeBoard3D(host) {
     const T = window.THREE;
-    const renderer = window.GL3?.renderer({ alpha: false }, { cap: 1.5 });
+    const renderer = window.GL3?.renderer({ alpha: false });
     if (!renderer) return null;
     const scene = new T.Scene();
     scene.background = new T.Color(0x2a1d3d);

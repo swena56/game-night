@@ -122,15 +122,15 @@ g = room.game
 clock = [g.t0 + 1]; g.now = lambda: clock[0]
 g.act(ann, {'type': 'guess', 'text': 'zzzz'})
 assert g.view(ann)['doodle']['tries_left'] == 1
-clock[0] += D.LOCK_SECS + .1
+
 g.act(ann, {'type': 'guess', 'text': 'qqqq'})
-clock[0] += D.LOCK_SECS + .1
+
 try:
     g.act(ann, {'type': 'guess', 'text': g.pic[0]}); raise AssertionError('third guess allowed')
 except GameError as e:
     assert 'both guesses' in str(e)
 assert g.stage == 'draw'
-g.act(bo, {'type': 'guess', 'text': 'zzzz'}); clock[0] += D.LOCK_SECS + .1
+g.act(bo, {'type': 'guess', 'text': 'zzzz'}); 
 g.act(bo, {'type': 'guess', 'text': 'qqqq'})
 assert g.stage == 'reveal' and g.view(ann)['doodle']['answer'] == g.pic[0]
 g.reveal(None); clock[0] = g.end + .01; g.process()

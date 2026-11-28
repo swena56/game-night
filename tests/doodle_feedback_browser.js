@@ -21,18 +21,16 @@ const assert = require('assert');
       assert.strictEqual(await page.evaluate(() => document.activeElement.id === 'ddGuess'), !mobile, 'desktop focus only');
       assert.strictEqual(await page.locator('.dd-board-cell').count(), 6);
       await page.focus('#ddGuess');
-      await page.evaluate(() => {state.doodle.locked=3; UI.doodle.render(state,ctx);});
+      // a miss spends one of two guesses but never disables the button: guess again straight away
+      await page.evaluate(() => {state.doodle.tries_left=1; state.doodle.max_tries=2; UI.doodle.render(state,ctx);});
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ddGuess', 'wrong guess keeps focus');
-      assert(await page.locator('#ddSend').isDisabled(), 'lockout prevents sending');
-      assert.match(await page.locator('#ddStatus').textContent(), /Guess again in 3s/);
+      assert(await page.locator('#ddSend').isEnabled(), 'no lockout after a miss');
+      assert.match(await page.locator('#ddStatus').textContent(), /one more guess/);
       await page.locator('#ddGuess').fill('next guess');
       await page.locator('#ddGuess').press('Enter');
-      assert.strictEqual(await page.locator('#ddGuess').inputValue(), 'next guess', 'blocked submit preserves draft');
-      assert.strictEqual(await page.evaluate(() => sent.length), 0);
-      await page.evaluate(() => { state.doodle.locked=0; UI.doodle.render(state,ctx); });
-      await page.locator('#ddGuess').press('Enter');
-      assert.strictEqual(await page.evaluate(() => sent.length), 1, 'draft submits after lockout');
-      await page.evaluate(() => {state.doodle.locked=0;state.doodle.strokes=['M10 10 L90 90']; state.doodle.age=0; UI.doodle.render(state,ctx);});
+      assert.strictEqual(await page.evaluate(() => sent.length), 1, 'second guess sends at once');
+      await page.evaluate(() => {state.doodle.tries_left=2; UI.doodle.render(state,ctx);});
+      await page.evaluate(() => {state.doodle.strokes=['M10 10 L90 90']; state.doodle.age=0; UI.doodle.render(state,ctx);});
       // the marker filter's region is fixed to the canvas: a bounding-box region hid flat strokes and made lines flicker
       assert.strictEqual(await page.locator('#ddMarker').getAttribute('filterUnits'), 'userSpaceOnUse');
       const stroke=page.locator('#ddSvg path');
