@@ -25,6 +25,7 @@ room = server.Room("TEST")
 ann = room.add_player("Ann")
 bo = room.add_player("Bo")
 room.switch_game("doodle")
+room.settings.update(mode="all", progression="classic")  # the classic rules; new rooms default to a chime-in board race
 room.start()
 g = room.game
 long_word = next(i for i, d in enumerate(D.DRAWINGS) if len(d[0]) >= 7 and " " not in d[0])

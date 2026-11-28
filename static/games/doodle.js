@@ -14,6 +14,7 @@ UI.doodle = (() => {
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span></div>
       <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div></div>
       <div class="dd-bar"><span id="ddBar"></span></div>
+      <div id="ddMove" class="dd-move" hidden></div>
       <div id="ddHint" class="dd-hint"></div>
       <button id="ddChime" class="dd-chime" type="button" hidden>🔔 Chime in!</button>
       <form id="ddForm" class="row dd-form" autocomplete="off">
@@ -37,10 +38,71 @@ UI.doodle = (() => {
       $('ddGuess').focus();
     };
     host = main;
+    document.addEventListener('keydown', keyChime, true);
     addEventListener('resize', fit);
     visualViewport?.addEventListener('resize', fit);
     tickTimer = setInterval(tick, 200);
     penFrame = requestAnimationFrame(drawPen);
+  }
+
+  // 🎲 board race: what a right answer is worth right now (a die counting down 6 → 1) and the colors you still need
+  const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  let moveKey = '';
+  function moveMeter(d, since, me, out) {
+    const box = $('ddMove');
+    if (!box) return;
+    const r = d.board_race;
+    box.hidden = !r || d.stage !== 'draw' || S.me.spectator;
+    if (box.hidden) { moveKey = ''; return; }
+    const window = d.secs + d.grace, used = window - Math.max(0, d.left - since);
+    const exact = Math.max(0, used) / window * 6;
+    const steps = Math.max(1, Math.min(6, 6 - Math.floor(exact)));
+    const mine = r.players.find((q) => q.id === S.me.id);
+    const done = me || out;
+    const key = `${steps}:${done}:${mine?.colors}:${mine?.level}:${r.color}`;
+    if (key !== moveKey) {
+      const was = +(moveKey.split(':')[0] || 0);
+      moveKey = key;
+      box.innerHTML = '';
+      const die = ctx.el('span', `dd-die${was && steps < was ? ' drop' : ''}`);
+      die.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 9; i++) die.append(ctx.el('i', PIPS[steps].includes(i) ? 'on' : ''));
+      const words = ctx.el('span', 'dd-move-words');
+      words.append(ctx.el('small', '', done ? (me ? 'You moved this picture' : 'Out of guesses') : 'Right answer now moves you'),
+        ctx.el('b', '', done ? '✓' : `${steps} space${steps === 1 ? '' : 's'}`));
+      const ladder = ctx.el('span', 'dd-move-ladder');
+      for (let n = 6; n >= 1; n--) ladder.append(ctx.el('i', n === steps ? 'now' : n > steps ? 'gone' : '', String(n)));
+      const need = ctx.el('span', 'dd-move-need');
+      if (mine) {
+        const missing = [0, 1, 2, 3].filter((i) => !(mine.colors & (1 << i)));
+        need.append(ctx.el('small', '', missing.length ? `Level ${mine.level} — still need` : `Level ${mine.level} — all colors!`));
+        const chips = ctx.el('span', 'dd-need-chips');
+        if (missing.length) missing.forEach((i) => { const c = ctx.el('span', `dd-need color-${i}${i === r.color ? ' this' : ''}`, ICONS[i]); c.title = r.groups[i] + (i === r.color ? ' (this picture gives it)' : ''); chips.append(c); });
+        else chips.append(ctx.el('span', 'dd-need open', '🏁 gate open'));
+        need.append(chips);
+      }
+      box.append(die, words, ladder, need);
+      box.setAttribute('aria-label', done ? '' : `A right answer now moves you ${steps} spaces`);
+    }
+    box.style.setProperty('--slide', `${Math.min(1, exact - Math.floor(exact))}`);
+    box.classList.toggle('done', !!done);
+  }
+
+  // 🔔 in Chime in first, almost any key rings the chime — a letter also starts your answer in the guess box
+  const NOT_CHIME = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'ContextMenu',
+    'PageUp', 'PageDown', 'Home', 'End', 'Insert', 'PrintScreen', 'Pause', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute', 'Dead', 'Unidentified']);
+  function keyChime(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || NOT_CHIME.has(e.key) || /^F\d+$/.test(e.key)) return;
+    const btn = $('ddChime'), guess = $('ddGuess');
+    if (!btn || btn.hidden || btn.disabled || S?.doodle?.mode !== 'chime') return;
+    const t = e.target;
+    if (t !== guess && t?.matches?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;  // chat and the like
+    if (['modal', 'chatPanel', 'prefsPanel', 'gameMenu'].some((id) => { const el = document.getElementById(id); return el && !el.hidden; })) return;
+    if (t === guess && e.key === 'Enter' && guess.value.trim()) return;  // a typed answer sends (and chimes) as it is
+    btn.click();
+    if (t === guess && e.key.length === 1) return;  // the letter goes into the box on its own
+    e.preventDefault();
+    if (e.key.length === 1 && e.key !== ' ' && !guess.disabled) { guess.value += e.key; guess.setSelectionRange?.(guess.value.length, guess.value.length); }
   }
 
   // the biggest square the column and the screen height allow, with the bar, hint and guess box still in view
@@ -63,6 +125,7 @@ UI.doodle = (() => {
 
   function unmount() {
     removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
+    document.removeEventListener('keydown', keyChime, true);
     host = null; fitKey = ''; fitSize = 0;
     clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null;
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false;
@@ -151,7 +214,10 @@ UI.doodle = (() => {
     chime.hidden = d.mode !== 'chime' || d.stage !== 'draw' || me || S.me.spectator;
     chime.disabled = !live || !ready || !!chimer;
     chime.classList.toggle('held', !!chimer);
-    chime.textContent = mine ? `🔔 You chimed in — ${Math.ceil(chimeLeft)}s to answer` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} chimed in…` : '🔔 Chime in!';
+    chime.classList.toggle('mine', mine);
+    chime.style.setProperty('--left', d.chime ? Math.max(0, Math.min(1, chimeLeft / (d.chime.secs || 7))) : 1);
+    chime.textContent = mine ? `🔔 Your answer — ${Math.ceil(chimeLeft)}s` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} chimed in — ${Math.ceil(chimeLeft)}s`
+      : matchMedia('(hover: hover) and (pointer: fine)').matches ? '🔔 Chime in! — press any key' : '🔔 Chime in!';
     if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
     $('ddStatus').textContent = me ? `✅ You got it: ${(d.answer || '').toUpperCase()}`
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
@@ -162,13 +228,7 @@ UI.doodle = (() => {
     dots.hidden = d.stage !== 'draw' || me || S.me.spectator;
     dots.title = `${tries} of ${d.max_tries ?? 2} guesses left`;
     dots.textContent = '●'.repeat(Math.max(0, tries)) + '○'.repeat(Math.max(0, (d.max_tries ?? 2) - tries));
-    if (d.board_race && $('ddSteps')) {
-      const window = d.secs + d.grace, used = d.stage === 'draw' ? window - Math.max(0, d.left - since) : window;
-      const steps = Math.max(1, Math.min(6, 6 - Math.floor(Math.max(0, used) / window * 6)));
-      const meter = $('ddSteps');
-      meter.querySelectorAll('i').forEach((pip, i) => pip.classList.toggle('on', i < steps));
-      meter.querySelector('b').textContent = d.stage === 'draw' && !me ? `${steps} space${steps === 1 ? '' : 's'}` : '—';
-    }
+    moveMeter(d, since, me, out);
   }
 
   function addStroke(dPath, animSecs, delay) {
@@ -271,11 +331,7 @@ UI.doodle = (() => {
     svgBoard.append(svgEl('g', { class: 'dd-pawns' }));
     const top = ctx.el('div', 'dd-race-top');
     const pill = ctx.el('span', 'dd-race-pill'); pill.id = 'ddRacePill';
-    const steps = ctx.el('span', 'dd-steps'); steps.id = 'ddSteps';
-    steps.append(ctx.el('small', '', 'Answer now:'));
-    for (let i = 0; i < 6; i++) steps.append(ctx.el('i'));
-    steps.append(ctx.el('b', '', '—'));
-    top.append(pill, steps);
+    top.append(pill);
     const players = ctx.el('div', 'dd-race-players'); players.id = 'ddRacePlayers';
     board.innerHTML = '';
     board.classList.add('dd-board-race');
@@ -362,13 +418,17 @@ UI.doodle = (() => {
       const name = ctx.el('span', 'dd-race-name', `${player?.name || 'Player'}`);
       name.append(ctx.el('small', '', ` L${q.level} · ${q.position ? `space ${q.position}` : 'start'}`));
       row.append(dot, name);
+      const set = ctx.el('span', 'dd-race-set');
       r.groups.forEach((group, i) => {
         const have = q.colors & (1 << i);
         const chip = ctx.el('span', `dd-race-chip color-${i}${have ? ' earned' : ''}`, ICONS[i]);
-        chip.title = `${group}: ${have ? 'collected' : 'needed'}`;
+        chip.title = `${group}: ${have ? 'collected ✓' : 'still needed'}`;
         chip.setAttribute('aria-label', chip.title);
-        row.append(chip);
+        set.append(chip);
       });
+      const count = [0, 1, 2, 3].filter((i) => q.colors & (1 << i)).length;
+      set.append(ctx.el('b', `dd-race-count${count === 4 ? ' full' : ''}`, count === 4 ? '🏁' : `${count}/4`));
+      row.append(set);
       list.append(row);
     }
   }
@@ -467,7 +527,11 @@ UI.doodle = (() => {
     }
     svg.querySelectorAll('.dd-ink').forEach((path) => {
       path.style.animationPlayState = S.phase === 'playing' && !S.paused ? 'running' : 'paused';
-      path.getAnimations().forEach((animation) => { if (S.phase === 'playing' && !S.paused) animation.play(); else animation.pause(); });
+      // resume only what a pause stopped: play() on a finished animation replays it, making done lines pulse
+      path.getAnimations().forEach((animation) => {
+        if (S.phase === 'playing' && !S.paused) { if (animation.playState === 'paused') animation.play(); }
+        else if (animation.playState === 'running') animation.pause();
+      });
     });
     drawnCount = d.strokes.length;
 

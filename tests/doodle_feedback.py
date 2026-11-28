@@ -232,3 +232,9 @@ assert g.frame(clock[0]) and not g.frame(clock[0])
 clock[0] = 101
 assert g.frame(clock[0]) and g.view(b)['doodle']['strokes'] == ['M0.000 0.000 L50.000 0.000']
 print('ok: only reached pen coordinates are sent and frame updates advance')
+
+# New rooms default to a 🎲 board race with 🔔 chime in first.
+room = server.Room('DEFAULTS')
+room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle')
+assert room.settings['progression'] == 'board' and room.settings['mode'] == 'chime', (room.settings['progression'], room.settings['mode'])
+print('ok: Doodle Dash defaults to a chime-in board race')

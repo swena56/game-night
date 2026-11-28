@@ -185,9 +185,9 @@ class Doodle(Game):
     badges = {**Game.badges, "quick": ("⚡", "Quick draw", "Name a picture before a quarter of it is drawn")}
     settings_schema = {
         "pictures": ("Pictures", [(6, "6"), (10, "10"), (15, "15")], 10),
-        "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only"), ("chime", "🔔 Chime in first")], "all"),
+        "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only"), ("chime", "🔔 Chime in first")], "chime"),
         "drawtime": ("Drawing speed", [(18, "Normal (18 s)"), (12, "⚡ Quick (12 s)"), (25, "🐢 Slow (25 s)")], 18),
-        "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "classic"),
+        "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "board"),
     }
 
     def level(self):
@@ -635,7 +635,7 @@ class Doodle(Game):
             "standings": self.standings() if self.stage == "reveal" else None,
             "left": max(0.0, self.end - now),
             "tries_left": self.tries_left(p) if hasattr(p.g, "score") else 0, "max_tries": MAX_TRIES,
-            "chime": {"pid": self.chime["pid"], "left": max(0.0, self.chime["until"] - self.now())} if getattr(self, "chime", None) else None,
+            "chime": {"pid": self.chime["pid"], "left": max(0.0, self.chime["until"] - self.now()), "secs": CHIME_SECS} if getattr(self, "chime", None) else None,
             "ready_in": max(0.0, self.t0 - now) if self.stage == "draw" else 0,
             "drawn": min(1.0, max(0.0, frac)) if self.stage == "draw" else 1.0, "secs": self.draw_secs(), "grace": GRACE_SECS,
         }
