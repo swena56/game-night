@@ -14,11 +14,29 @@ DRAW_SECS = 18     # time to draw a whole picture
 GRACE_SECS = 9     # extra guessing time once it's finished (hints get stronger)
 REVEAL_SECS = 4.5  # pause on the answer before the next picture
 LOCK_SECS = 3      # lockout after a wrong guess
+MAX_TRIES = 2      # guesses each player gets per picture; after two misses they sit that picture out
+CHIME_SECS = 7     # 🔔 chime-in mode: how long the first to chime has to type the answer (the drawing waits)
 HINT_AT, LETTER_AT = 0.5, 0.85  # fraction drawn when blanks / the first letter appear
 EXTRA_LETTERS = 3  # once the picture is done, up to this many more letters show through the last-chance time (a point less each)
 BOARD_GROUPS = (("Animal", "Nature"), ("Food",), ("Place", "Vehicle"), ("Thing", "Clothing", "Sport"))
 BOARD_NAMES = ("Nature & animals", "Food", "Places & travel", "Everyday things")
 BOARD_LIMIT = 60
+BOARD_SPACES = 16  # colored spaces on each level's track; the gate to the next level sits after the last one
+
+
+def board_layout(rng):
+    """Sixteen spaces, four of each color, shuffled so no two neighbours share a color."""
+    spaces = [i % 4 for i in range(BOARD_SPACES)]
+    for _ in range(300):
+        rng.shuffle(spaces)
+        if all(a != b for a, b in zip(spaces, spaces[1:])):
+            break
+    return list(spaces)
+
+
+def board_steps(frac):
+    """Spaces moved for a correct guess: 6 when it comes in straight away, down to 1 at the last second."""
+    return max(1, min(6, 6 - int(max(0.0, frac) * 6)))
 
 
 def stroke_length(path):
@@ -151,10 +169,12 @@ class Doodle(Game):
     howto = [
         "The computer draws a picture, one line at a time.",
         "Type what you think it is — everyone guesses at once.",
-        "The sooner you get it, the more points. Wrong guesses lock you out for 3 seconds.",
+        "The sooner you get it, the more points. You get two guesses per picture, and a wrong one locks you out for 3 seconds.",
         "Letter blanks appear halfway through the drawing, then the first letter.",
         "In Levels mode, drawings get faster through three levels.",
-        "In Board race, solve each of the four picture colors to advance a level. First to finish three levels wins.",
+        "In Board race, a right answer moves you 6 spaces if it's quick, down to 1 at the last second.",
+        "Collect one of each of the four colors on your level (from the space you land on and the picture's color), then pass the gate to go up a level. First through three levels wins.",
+        "🔔 Chime in first: tap Chime (or just send a guess) to take the picture. The drawing waits while you answer; only the first right answer counts.",
         "After the match, browse the picture gallery with every guess and accepted answer.",
     ]
     name = "Doodle Dash"
@@ -165,7 +185,7 @@ class Doodle(Game):
     badges = {**Game.badges, "quick": ("⚡", "Quick draw", "Name a picture before a quarter of it is drawn")}
     settings_schema = {
         "pictures": ("Pictures", [(6, "6"), (10, "10"), (15, "15")], 10),
-        "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only")], "all"),
+        "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only"), ("chime", "🔔 Chime in first")], "all"),
         "drawtime": ("Drawing speed", [(18, "Normal (18 s)"), (12, "⚡ Quick (12 s)"), (25, "🐢 Slow (25 s)")], 18),
         "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "classic"),
     }
@@ -189,6 +209,7 @@ class Doodle(Game):
             for pool in pools:
                 rng.shuffle(pool)
             self.queue = [pools[i % 4][i // 4] for i in range(BOARD_LIMIT)]
+            self.board_layouts = [board_layout(rng) for _ in range(3)]
         else:
             self.queue = rng.sample(range(len(DRAWINGS)), min(self.s["pictures"], len(DRAWINGS)))
         self.round = 0
@@ -201,6 +222,7 @@ class Doodle(Game):
             p.g.board_level = 1
             p.g.board_colors = 0
             p.g.board_pos = 0
+            p.g.board_last = 0
         self.room.turn = None
         self.room.bot_at = 0
         intro = "First to complete three board levels wins!" if self.s.get("progression") == "board" else f"{len(self.queue)} pictures. Type your guesses as they draw."
@@ -209,6 +231,20 @@ class Doodle(Game):
 
     def now(self):
         return (self.room.paused or time.time()) + self.skew
+
+    def draw_now(self):
+        """The picture's own clock: it stands still while someone who chimed in is answering."""
+        chime = getattr(self, "chime", None)
+        return chime["at"] if chime else self.now()
+
+    def tries_left(self, p):
+        return MAX_TRIES - getattr(self, "tries", {}).get(p.id, 0)
+
+    def board_layout(self, level):
+        layouts = getattr(self, "board_layouts", None)
+        if not layouts:  # board races saved before the colored tracks
+            layouts = self.board_layouts = [[i % 4 for i in range(BOARD_SPACES)] for _ in range(3)]
+        return layouts[level - 1]
 
     def on_restore(self, shift):
         self.skew -= shift  # the picture resumes where it was when the server stopped
@@ -221,6 +257,7 @@ class Doodle(Game):
         p.g.board_level = 1
         p.g.board_colors = 0
         p.g.board_pos = 0
+        p.g.board_last = 0
 
     def new_picture(self):
         self.mark_round()
@@ -248,6 +285,8 @@ class Doodle(Game):
         self.solvers = []  # [(pid, points)] in order
         self.guesses = []  # attempted answers for the post-game gallery
         self.sent = 0  # strokes browsers have been told about; each new one is a clock event
+        self.tries = {}  # wrong guesses (and chimes that ran out) per player on this picture
+        self.chime = None  # 🔔 chime-in mode: {"pid", "at", "until"[, "bot_text", "bot_at"]}
         self.room.deadline = self.end - self.skew
         self.plan_bots()
         if self.s.get("progression") == "levels" and (self.round == 1 or ((self.round - 2) * 3 // len(self.queue)) + 1 != self.level()):
@@ -276,12 +315,15 @@ class Doodle(Game):
     def shown(self):
         """How many strokes have started."""
         if hasattr(self, "stroke_starts"):
-            return min(len(self.pic[3]), bisect_right(self.stroke_starts, self.now() - self.t0))
-        return max(0, min(len(self.pic[3]), int((self.now() - self.t0) // self.per) + 1)) if self.now() >= self.t0 else 0
+            return min(len(self.pic[3]), bisect_right(self.stroke_starts, self.draw_now() - self.t0))
+        return max(0, min(len(self.pic[3]), int((self.draw_now() - self.t0) // self.per) + 1)) if self.draw_now() >= self.t0 else 0
 
     def next_event(self):
         if self.stage == "reveal":
             return self.end
+        chime = getattr(self, "chime", None)
+        if chime:
+            return min(chime["until"], chime.get("bot_at", chime["until"]))
         times = [self.end]
         n = getattr(self, "sent", 0)  # rooms saved before this field existed
         if n < len(self.pic[3]):
@@ -289,11 +331,11 @@ class Doodle(Game):
         times += [t for t, _, _ in self.plans[:1]]
         for frac in (HINT_AT, LETTER_AT):
             at = self.t0 + frac * self.draw_secs()
-            if at > self.now():
+            if at > self.draw_now():
                 times.append(at)
         for k in range(1, EXTRA_LETTERS + 1):  # the late letters, spread through the last-chance time
             at = self.t0 + self.draw_secs() + k * GRACE_SECS / (EXTRA_LETTERS + 1)
-            if at > self.now():
+            if at > self.draw_now():
                 times.append(at)
                 break
         return min(times)
@@ -311,7 +353,7 @@ class Doodle(Game):
         if self.stage != "draw":
             return False
         shown = self.shown()
-        elapsed = max(0, self.now() - self.t0)
+        elapsed = max(0, self.draw_now() - self.t0)
         stamp = (shown, int(elapsed * 10)) if shown and elapsed < self.draw_secs() else (shown, -1)
         if stamp == getattr(self, "ink_stamp", None):
             return False
@@ -333,33 +375,121 @@ class Doodle(Game):
                     return self.finish_game()
                 self.new_picture()
             return
+        chime = getattr(self, "chime", None)
+        if chime:
+            p = self.room.players.get(chime["pid"])
+            if p and chime.get("bot_text") and now >= chime["bot_at"]:
+                self.guess(p, chime["bot_text"])
+            elif now >= chime["until"]:
+                self.release_chime()
+                if p:
+                    self.room.add_log(f"⌛ {p.name} chimed in but ran out of time.")
+                    self.miss(p)
+            return
         self.sent = self.shown()
-        while self.plans and self.plans[0][0] <= now and self.stage == "draw":
+        while self.plans and self.plans[0][0] <= now and self.stage == "draw" and not self.chime:
             _, pid, text = self.plans.pop(0)
             p = self.room.players.get(pid)
-            if p and not p.eliminated and pid not in dict(self.solvers):
-                self.guess(p, text)
-        if self.stage == "draw" and now >= self.end:
+            if p and not p.eliminated and pid not in dict(self.solvers) and self.tries_left(p) > 0:
+                if self.s["mode"] == "chime":
+                    self.ring(p, bot_text=text)
+                else:
+                    self.guess(p, text)
+        if self.stage == "draw" and not self.chime and now >= self.end:
             self.reveal(None)
 
     # -- guesses
 
     def act(self, p, a):
-        if a.get("type") != "guess":
+        kind = a.get("type")
+        if kind not in ("guess", "chime"):
             raise GameError("Unknown action.")
         if p.spectator or p.eliminated or not hasattr(p.g, "score"):
             raise GameError("You're watching this game.")
         text = a.get("text")
-        if not isinstance(text, str) or not text.strip() or len(text) > 40:
+        if kind == "guess" and (not isinstance(text, str) or not text.strip() or len(text) > 40):
             raise GameError("Type a guess (up to 40 letters).")
-        if self.stage != "draw" or self.now() < self.t0:
+        if self.stage != "draw" or self.draw_now() < self.t0:
             raise GameError("Wait for the next picture.")
         if p.id in dict(self.solvers):
             raise GameError("You already got this one!")
+        if self.tries_left(p) <= 0:
+            raise GameError("You've used both guesses on this picture.")
+        chimed = self.s["mode"] == "chime"
+        chime = getattr(self, "chime", None)
+        if kind == "chime" and not chimed:
+            raise GameError("Chiming in is for 🔔 Chime in first games.")
+        if chime and chime["pid"] != p.id:
+            who = self.room.players.get(chime["pid"])
+            raise GameError(f"{who.name if who else 'Someone'} chimed in first.")
         left = p.g.locked - self.now()
-        if left > 0:
+        if left > 0 and not chime:
             raise GameError(f"Locked out for {left:.0f}s after a wrong guess.")
-        self.guess(p, text.strip())
+        if chimed and not chime:
+            self.ring(p)
+        if kind == "guess":
+            self.guess(p, text.strip())
+
+    def ring(self, p, bot_text=None):
+        """🔔 p chimes in: the drawing stops and only p may answer, for CHIME_SECS."""
+        now = self.now()
+        self.chime = {"pid": p.id, "at": now, "until": now + CHIME_SECS}
+        if bot_text:
+            self.chime.update(bot_text=bot_text, bot_at=now + random.uniform(0.8, 1.8))
+        self.room.deadline = self.chime["until"] - self.skew
+        self.moment(f"🔔 {p.name} chimed in!", "info", "tag")
+
+    def release_chime(self):
+        """The drawing picks up exactly where it stopped."""
+        chime = getattr(self, "chime", None)
+        if not chime:
+            return
+        self.chime = None
+        held = max(0.0, self.now() - chime["at"])
+        self.t0 += held
+        self.end += held
+        self.plans = [(t + held, pid, text) for t, pid, text in self.plans]
+        self.room.deadline = self.end - self.skew
+
+    def miss(self, p):
+        """A wrong guess (or a chime that ran out) spends one of the player's two tries."""
+        self.tries = getattr(self, "tries", None) or {}
+        self.tries[p.id] = self.tries.get(p.id, 0) + 1
+        p.g.locked = self.now() + LOCK_SECS
+        if self.tries[p.id] >= MAX_TRIES:
+            self.room.add_log(f"🚫 {p.name} is out of guesses for this picture.")
+        solved = dict(self.solvers)
+        if self.stage == "draw" and all(q.id in solved or self.tries_left(q) <= 0 for q in self.room.contenders()):
+            self.reveal(None)
+
+    def board_move(self, p, frac):
+        """Move along this level's track, collect colors, and go through the gate once all four are in hand."""
+        color = (self.round - 1) % 4
+        steps = board_steps(frac)
+        p.g.board_colors |= 1 << color  # the picture's own color
+        p.g.board_last = steps
+        target = p.g.board_pos + steps
+        if target > BOARD_SPACES:  # past the last space: the gate
+            if p.g.board_colors == 15:
+                if p.g.board_level == 3:
+                    self.board_winner = p.id
+                    self.room.add_log(f"🏆 {p.name} moves {steps} and goes through the last gate!", "big")
+                    return
+                p.g.board_level += 1
+                p.g.board_colors = 0
+                p.g.board_pos = 0
+                self.room.add_log(f"🏁 {p.name} moves {steps} through the gate to level {p.g.board_level}!", "big")
+                self.moment(f"🏁 {p.name}: level {p.g.board_level}!", "gold", "win")
+                return
+            target -= BOARD_SPACES + 1
+            missing = ", ".join(BOARD_NAMES[i] for i in range(4) if not p.g.board_colors & (1 << i))
+            self.room.add_log(f"🔁 {p.name} reached the gate without {missing} — around again!")
+        p.g.board_pos = target
+        landed = self.board_layout(p.g.board_level)[target - 1] if target else None
+        if landed is not None:
+            p.g.board_colors |= 1 << landed
+        where = f"lands on {BOARD_NAMES[landed]}" if landed is not None else "lands on Start"
+        self.room.add_log(f"🎲 {p.name} moves {steps} and {where}.")
 
     def guess(self, p, text):
         answer, _, aliases, _ = self.pic
@@ -370,8 +500,11 @@ class Doodle(Game):
             self.guesses = guesses = []
         if len(guesses) < 120:
             guesses.append({"pid": p.id, "text": text, "accepted": accepted})
+        if getattr(self, "chime", None) and not accepted:
+            self.release_chime()  # a right answer keeps the clock stopped at the chime for its move
         if accepted:
-            frac = min(1.0, max(0.0, (self.now() - self.t0) / self.draw_secs()))
+            at = self.draw_now()
+            frac = min(1.0, max(0.0, (at - self.t0) / self.draw_secs()))
             pts = 3 + round(7 * (1 - frac)) + (2 if self.s["mode"] == "all" and not self.solvers else 0)
             pts = max(1, pts - len(self.extra_letters()))  # the late letters make it easier, so it's worth less
             self.solvers.append((p.id, pts))
@@ -380,33 +513,21 @@ class Doodle(Game):
             p.g.score += pts
             p.g.got += 1
             if self.s.get("progression") == "board":
-                color = (self.round - 1) % 4
-                steps = max(1, min(6, 6 - int(frac * 6)))
-                p.g.board_pos = (p.g.board_pos + steps) % 16
-                p.g.board_colors |= 1 << color
-                self.room.add_log(f"🎲 {p.name} moves {steps} spaces and collects {BOARD_NAMES[color]}.")
-                if p.g.board_colors == 15:
-                    if p.g.board_level == 3:
-                        self.board_winner = p.id
-                        self.room.add_log(f"🏆 {p.name} completed all three board levels!", "big")
-                    else:
-                        p.g.board_level += 1
-                        p.g.board_colors = 0
-                        p.g.board_pos = 0
-                        self.room.add_log(f"🏁 {p.name} reached board level {p.g.board_level}!", "big")
+                self.board_move(p, (at - self.t0) / (self.draw_secs() + GRACE_SECS))
             # 🔥 on a roll: the third picture in a row pays one more, and the table hears about it
             p.g.run = getattr(p.g, "run", 0) + 1
             if p.g.run >= 3:
                 p.g.score += 1
                 self.moment(f"🔥 {p.name}: {p.g.run} in a row! +1", "gold", "tag")
-            if self.s["mode"] == "race" or getattr(self, "board_winner", None):
+            if self.s["mode"] in ("race", "chime") or getattr(self, "board_winner", None):
                 return self.reveal(p)
             self.room.add_log(f"✅ {p.name} got it! +{pts}", "power")
-            if all(q.id in dict(self.solvers) for q in self.room.contenders()):
+            solved = dict(self.solvers)
+            if all(q.id in solved or self.tries_left(q) <= 0 for q in self.room.contenders()):
                 self.reveal(p)
         else:
-            p.g.locked = self.now() + LOCK_SECS
             self.room.add_log(f"❌ {p.name}: “{text[:40]}”")
+            self.miss(p)
 
     def reveal(self, winner):
         if not isinstance(getattr(self, "gallery", None), list):
@@ -418,7 +539,8 @@ class Doodle(Game):
         for q in self.room.contenders():
             if q.id not in got and hasattr(q.g, "run"):
                 q.g.run = 0
-        if self.s["mode"] == "race" and winner:
+        self.chime = None
+        if self.s["mode"] in ("race", "chime") and winner:
             pts = dict(self.solvers)[winner.id]
             self.room.add_log(f"⚡ {winner.name} got it first — it's a {answer}! +{pts}", "big")
         elif self.solvers:
@@ -442,8 +564,8 @@ class Doodle(Game):
         if winner and winner in r.contenders():
             return r.finish(winner, f"🏆 {winner.name} completed all three board levels!")
         if self.s.get("progression") == "board":
-            ranked = sorted(r.contenders(), key=lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.score), reverse=True)
-            key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.score)
+            key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.board_pos, q.g.score)
+            ranked = sorted(r.contenders(), key=key, reverse=True)
             if len(ranked) > 1 and key(ranked[0]) == key(ranked[1]):
                 return r.finish(None, "🤝 Board race ends in a tie!")
             return r.finish(ranked[0], f"🏆 {ranked[0].name} leads the board after {len(self.queue)} pictures!")
@@ -466,7 +588,7 @@ class Doodle(Game):
         spots fixed for the picture, never the whole word."""
         if self.stage != "draw":
             return []
-        late = self.now() - (self.t0 + self.draw_secs())
+        late = self.draw_now() - (self.t0 + self.draw_secs())
         if late <= 0:
             return []
         answer = self.pic[0].upper()
@@ -485,7 +607,7 @@ class Doodle(Game):
         return "".join(ch if (ch == " " or (i == 0 and frac >= LETTER_AT) or i in extra) else "_" for i, ch in enumerate(answer))
 
     def view(self, p):
-        now = self.now()
+        now = self.draw_now()
         n = len(self.pic[3]) if self.stage == "reveal" else self.shown()
         frac = (now - self.t0) / self.draw_secs()
         solved = dict(self.solvers)
@@ -517,7 +639,9 @@ class Doodle(Game):
             "answer": self.pic[0] if self.stage == "reveal" or p.id in solved else None,
             "solvers": [[pid, pts] for pid, pts in self.solvers], "mode": self.s["mode"],
             "standings": self.standings() if self.stage == "reveal" else None,
-            "locked": max(0.0, getattr(p.g, "locked", 0) - now), "left": max(0.0, self.end - now),
+            "locked": max(0.0, getattr(p.g, "locked", 0) - self.now()), "left": max(0.0, self.end - now),
+            "tries_left": self.tries_left(p) if hasattr(p.g, "score") else 0, "max_tries": MAX_TRIES,
+            "chime": {"pid": self.chime["pid"], "left": max(0.0, self.chime["until"] - self.now())} if getattr(self, "chime", None) else None,
             "ready_in": max(0.0, self.t0 - now) if self.stage == "draw" else 0,
             "drawn": min(1.0, max(0.0, frac)) if self.stage == "draw" else 1.0, "secs": self.draw_secs(), "grace": GRACE_SECS,
         }
@@ -525,7 +649,10 @@ class Doodle(Game):
             out["board_race"] = {
                 "color": (self.round - 1) % 4,
                 "groups": BOARD_NAMES,
-                "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos} for q in self.room.contenders()],
+                "spaces": BOARD_SPACES,
+                "layouts": [self.board_layout(level) for level in (1, 2, 3)],
+                "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos,
+                             "last": getattr(q.g, "board_last", 0)} for q in self.room.contenders()],
             }
             out["rounds"] = None
         if self.room.phase == "over":

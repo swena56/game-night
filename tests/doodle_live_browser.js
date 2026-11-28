@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core');
 const assert = require('assert');
 const BASE = process.env.BASE || 'https://localhost:8799';
 const MODE = process.env.DOODLE_MODE || 'levels';
+const SCORING = process.env.DOODLE_SCORING || 'all';
 (async () => {
   const browser = await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
   const context = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1100,height:800}});
@@ -18,17 +19,26 @@ const MODE = process.env.DOODLE_MODE || 'levels';
     await host.waitForFunction(()=>S.players.length===2);
     await host.evaluate(()=>act('settings',{settings:{game:'doodle'}}));
     await host.waitForFunction(()=>S.gameId==='doodle');
-    await host.evaluate(mode=>act('settings',{settings:{progression:mode,pictures:6,drawtime:12}}), MODE);
+    await host.evaluate(mode=>act('settings',{settings:{progression:mode[0],mode:mode[1],pictures:6,drawtime:12}}), [MODE, SCORING]);
     await host.waitForFunction(mode=>S.settings.progression===mode, MODE);
     await host.locator('#startBtn').click();
     await host.waitForFunction(()=>S.doodle?.strokes.length>0);
     if (MODE === 'board') {
-      assert.strictEqual(await host.locator('.dd-race-cell').count(),48);
+      assert.strictEqual(await host.locator('.dd-space-g').count(),48);
       assert.strictEqual(await host.locator('.dd-race-player').count(),2);
     } else assert.strictEqual(await host.locator('.dd-board-cell').count(),6);
     assert.strictEqual(await guest.evaluate(()=>S.doodle.answer),null);
+    if (SCORING === 'chime') {
+      await host.locator('#ddChime').click();
+      await guest.waitForFunction(()=>S.doodle.chime);
+      assert(await guest.locator('#ddChime').isDisabled() && await guest.locator('#ddSend').isDisabled(), 'guest waits while the host answers');
+      const drawn = await guest.evaluate(()=>S.doodle.drawn);
+      await guest.waitForTimeout(1500);
+      assert.strictEqual(await guest.evaluate(()=>S.doodle.drawn), drawn, 'drawing waits during a chime');
+    }
     await host.locator('#ddGuess').fill('unlikelywronganswer');
     await host.locator('#ddGuess').press('Enter');
+    await host.waitForFunction(()=>S.doodle.tries_left===1);
     await host.waitForFunction(()=>S.doodle.locked>0);
     assert(await host.locator('#ddSend').isDisabled());
     await host.locator('#ddGuess').fill('next guess');

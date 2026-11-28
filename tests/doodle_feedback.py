@@ -46,7 +46,7 @@ for entry in DRAWINGS:
 print('ok: levels, speeds, private strokes, board, pause, old settings and new answers')
 
 # Exercise whole matches using the same event scheduler used by bot simulation.
-for mode in ('all', 'race'):
+for mode in ('all', 'race', 'chime'):
     room = server.Room('MATCH')
     human = room.add_player('Ann')
     room.add_bot('normal')
@@ -63,32 +63,107 @@ for mode in ('all', 'race'):
     assert [e['round'] for e in game.gallery] == list(range(1, 7))
 print('ok: full levels matches with bots in both scoring modes')
 
-# Board race: points alone do not advance a level; four different colors do.
+# Board race: a right answer moves 6 spaces when quick down to 1 at the last second; landing on a space and
+# solving a picture collect colors; the gate only lets you up a level with all four colors in hand.
+from games import doodle as D
+from games.base import GameError
 room = server.Room('BOARD')
 ann, bo = room.add_player('Ann'), room.add_player('Bo')
 room.switch_game('doodle')
 room.settings.update(progression='board', mode='all', drawtime=18)
 room.start()
 g = room.game
-clock = [g.t0 + 1]
+clock = [g.t0 + .1]
 g.now = lambda: clock[0]
-for n in range(1, 13):
-    assert g.round == n and g.pic[1] in __import__('games.doodle', fromlist=['BOARD_GROUPS']).BOARD_GROUPS[(n - 1) % 4]
-    level = (n - 1) // 4 + 1
-    g.guess(ann, g.pic[0])
-    assert ann.g.board_level == (level + 1 if n % 4 == 0 and n < 12 else level)
-    assert bo.g.board_level == 1 and bo.g.board_colors == 0
-    if n < 12:
+window = g.draw_secs() + D.GRACE_SECS
+assert [D.board_steps(f) for f in (0, .1, .2, .4, .6, .8, .99, 1.2)] == [6, 6, 5, 4, 3, 2, 1, 1]
+g.board_layouts = [[0, 1, 2, 3] * 4 for _ in range(3)]
+g.guess(ann, g.pic[0])  # picture 1 is color 0; a quick answer moves 6 onto space 6 (color 1)
+assert ann.g.board_pos == 6 and ann.g.board_last == 6 and ann.g.board_colors == 0b0011, (ann.g.board_pos, ann.g.board_colors)
+clock[0] = g.t0 + window - .05
+g.guess(bo, g.pic[0])  # the slowest right answer still moves one space
+assert bo.g.board_pos == 1 and bo.g.board_last == 1 and bo.g.board_colors == 0b0001
+def next_picture():
+    if g.stage != 'reveal':
         g.reveal(None)
-        clock[0] = g.end + .01
-        g.process()
-        clock[0] = g.t0 + 1
+    clock[0] = g.end + .01
+    g.process()
+    clock[0] = g.t0 + .1
+# Without every color the gate sends you round again.
+next_picture()
+ann.g.board_pos, ann.g.board_colors = 14, 0b0001
+g.guess(ann, g.pic[0])  # picture 2 is color 1 -> 0b0011; 14+6=20 passes the gate, wraps to space 3 (color 2)
+assert ann.g.board_level == 1 and ann.g.board_pos == 3 and ann.g.board_colors == 0b0111, (ann.g.board_pos, bin(ann.g.board_colors))
+# With all four colors the gate takes you up a level, and through the third gate wins.
+next_picture()
+ann.g.board_pos, ann.g.board_colors = 15, 0b1111
+g.guess(ann, g.pic[0])
+assert ann.g.board_level == 2 and ann.g.board_pos == 0 and ann.g.board_colors == 0
+next_picture()
+ann.g.board_level, ann.g.board_pos, ann.g.board_colors = 3, 16, 0b1111
+g.guess(ann, g.pic[0])
 assert g.board_winner == ann.id and g.stage == 'reveal'
-assert g.view(bo)['doodle']['board_race']['players'][0]['id'] == ann.id
+view = g.view(bo)['doodle']['board_race']
+assert view['spaces'] == 16 and len(view['layouts']) == 3 and view['players'][0]['id'] == ann.id
 clock[0] = g.end + .01
 g.process()
 assert room.phase == 'over' and room.winner == ann.id
-print('ok: independent board levels, category collection and board-race winner')
+print('ok: board steps by speed, color collection, gate laps and level ups')
+
+# Two guesses per picture, then you sit it out; when everyone is out the picture ends.
+room = server.Room('TRIES')
+ann, bo = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle'); room.start()
+g = room.game
+clock = [g.t0 + 1]; g.now = lambda: clock[0]
+g.act(ann, {'type': 'guess', 'text': 'zzzz'})
+assert g.view(ann)['doodle']['tries_left'] == 1
+clock[0] += D.LOCK_SECS + .1
+g.act(ann, {'type': 'guess', 'text': 'qqqq'})
+clock[0] += D.LOCK_SECS + .1
+try:
+    g.act(ann, {'type': 'guess', 'text': g.pic[0]}); raise AssertionError('third guess allowed')
+except GameError as e:
+    assert 'both guesses' in str(e)
+assert g.stage == 'draw'
+g.act(bo, {'type': 'guess', 'text': 'zzzz'}); clock[0] += D.LOCK_SECS + .1
+g.act(bo, {'type': 'guess', 'text': 'qqqq'})
+assert g.stage == 'reveal' and g.view(ann)['doodle']['answer'] == g.pic[0]
+g.reveal(None); clock[0] = g.end + .01; g.process()
+assert g.round == 2 and g.view(ann)['doodle']['tries_left'] == 2
+print('ok: two guesses per picture, then locked out until the next one')
+
+# 🔔 Chime in first: the first to chime holds the picture (it stops drawing) and only they may answer.
+room = server.Room('CHIME')
+ann, bo = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle')
+room.settings.update(progression='board', mode='chime')
+room.start()
+g = room.game
+clock = [g.t0 + 2]; g.now = lambda: clock[0]
+t0 = g.t0
+g.act(ann, {'type': 'chime'})
+shown = g.shown(); view = g.view(bo)['doodle']
+assert view['chime']['pid'] == ann.id
+clock[0] += 5
+assert g.shown() == shown and g.view(bo)['doodle']['drawn'] == view['drawn'], 'drawing must wait during a chime'
+try:
+    g.act(bo, {'type': 'guess', 'text': g.pic[0]}); raise AssertionError('rival answered during a chime')
+except GameError as e:
+    assert 'chimed in first' in str(e)
+clock[0] += D.CHIME_SECS
+g.process()  # ran out of time: a try spent, the drawing resumes where it stopped
+assert g.chime is None and g.tries[ann.id] == 1 and abs(g.t0 - (t0 + D.CHIME_SECS + 5)) < 1e-6
+g.act(bo, {'type': 'chime'})
+clock[0] += 3
+g.act(bo, {'type': 'guess', 'text': g.pic[0]})  # right: steps measured when Bo chimed (2 s in)
+assert g.stage == 'reveal' and g.solvers[0][0] == bo.id and bo.g.board_last == D.board_steps(2 / (g.draw_secs() + D.GRACE_SECS))
+# Sending a guess without chiming first chimes in for you.
+g.reveal(None); clock[0] = g.end + .01; g.process(); clock[0] = g.t0 + 1
+g.act(ann, {'type': 'guess', 'text': 'zzzz'})
+assert g.chime is None and g.tries[ann.id] == 1 and g.stage == 'draw'
+print('ok: chime in first holds the picture, stops the drawing and times out to a spent try')
+del g.now
 
 # Check all drawing points and compound-path splitting, including later pen lifts.
 import math, re
@@ -103,7 +178,7 @@ for name, _, _, strokes in DRAWINGS:
             assert all(-4 <= x <= 104 and -4 <= y <= 104 for x, y in line), name
 print('ok: all drawing points stay on the canvas and pen lifts preserve the art')
 
-for mode in ('all', 'race'):
+for mode in ('all', 'race', 'chime'):
     room = server.Room('BOTS')
     human = room.add_player('Ann')
     room.add_bot('easy')
@@ -117,7 +192,7 @@ for mode in ('all', 'race'):
             break
         game.on_timeout()
     assert room.phase == 'over' and len(game.gallery) <= 60, mode
-    assert len(game.gallery) >= 12, mode
+    assert len(game.gallery) >= 6, mode
 print('ok: complete board races with bots and both scoring modes')
 
 from games.doodle import stroke_length
