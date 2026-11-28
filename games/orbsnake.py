@@ -29,7 +29,7 @@ class OrbSnakes(Riders):
     ]
     settings_schema = {
         "goal": ("Win a round by", [(0, "Last snake alive (no length limit)"), (60, "Reach length 60"), (100, "Reach length 100")], 0),
-        "own": ("Your own body", [("cross", "Cross it (turn away from the 30 blocks behind your head)"), ("wall", "Solid: it turns you, like a wall")], "cross"),
+        "own": ("Your own body", [("cross", f"Cross it (turn away from the {NECK} blocks behind your head)"), ("wall", "Solid: it turns you, like a wall")], "cross"),
         "target": ("Rounds to win", [(3, "3"), (2, "2"), (5, "5")], 3),
         "arena": ("Arena", [(160, "Giant"), (128, "Huge"), (96, "Large"), (68, "Medium"), (52, "Small")], 160),
         "speed": ("Speed", [(10, "Normal"), (7, "Chill"), (14, "Fast")], 10),

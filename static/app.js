@@ -692,8 +692,12 @@ function onState(s) {
   s.games ??= prev?.games ?? [];  // the server sends the game catalogue once per connection
   S = s; stateAt = performance.now();
   syncIcon(s); syncLook(s); syncElo(s);
-  const axeDebug = new URLSearchParams(location.search).get('axeDebug') === '1';
-  history.replaceState(null, '', '?room=' + s.code + (axeDebug ? '&axeDebug=1' : ''));
+  const currentParams = new URLSearchParams(location.search);
+  const roomParams = new URLSearchParams({ room: s.code });
+  for (const flag of ['axeDebug', 'snakeProfile']) {
+    if (currentParams.get(flag) === '1') roomParams.set(flag, '1');
+  }
+  history.replaceState(null, '', '?' + roomParams);
   if (s.phase === 'playing' && prev?.phase !== 'playing' && s.gameId) {  // "Played lately" in the lobby (#67), this device only
     store('recentGames', [s.gameId, ...(load('recentGames') || []).filter((g) => g !== s.gameId)].slice(0, 6));
   }

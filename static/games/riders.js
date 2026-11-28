@@ -123,6 +123,33 @@ UI.riders = (() => {
   const paysLength = () => isSnake() && S.riders.boostCost > 0;  // (a server from before this has charges instead)
   const $ = (id) => document.getElementById(id);
 
+  let drawProfile = null;
+  function drawProfiled(now) {
+    const p = drawProfile, mode = gl ? 'WebGL' : 'Canvas';
+    const interval = now - p.lastFrame;
+    p.lastFrame = now;
+    if (p.mode !== mode || !riding() || document.hidden || interval > 250) {
+      p.mode = mode;
+      p.samples.length = 0;
+      p.output.textContent = mode + ' · waiting for gameplay samples';
+      (gl || flat)?.draw(now);
+      return;
+    }
+    p.bodyTime = 0;
+    const start = performance.now();
+    (gl || flat)?.draw(now);
+    p.samples.push([interval, performance.now() - start, p.bodyTime]);
+    if (p.samples.length < 120) return;
+    const p95 = (column) => {
+      const values = p.samples.map((sample) => sample[column]).sort((a, b) => a - b);
+      return values[Math.ceil(values.length * 0.95) - 1].toFixed(1);
+    };
+    p.output.textContent = `${mode} · p95 per frame
+Frame ${p95(0)} ms · Draw CPU ${p95(1)} ms
+${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
+    p.samples.length = 0;
+  }
+
   function mount(main, side) {
     S = null; trails = []; live = []; round = 0; shape = ''; fitFor = 0; meals = []; spilled = new Map(); closing = new Set(); follow_ = load('snake.follow'); prior = []; point = null; gulps = []; faces = []; gapes = []; gapeAt = []; gilded = new Map(); trapped = 0; myTop = 0; recapFor = 0; gl = null; flat = null; preds = []; recent = []; lastCount = '';
     items = new Map(); slow = []; grabsSeen = new Set(); orbs = new Map(); seq = []; size = []; sideKey = '';
@@ -141,6 +168,13 @@ UI.riders = (() => {
         <button id="lrBoost" class="lr-boost" aria-label="Boost">⚡</button>
         <button id="lrBrake" class="lr-brake" aria-label="Brake">🛑</button>
       </div></div>`;
+    if (new URLSearchParams(location.search).get('snakeProfile') === '1') {
+      const output = document.createElement('pre');
+      output.className = 'lr-profile';
+      output.hidden = true;
+      $('lrStage').append(output);
+      drawProfile = { output, samples: [], lastFrame: performance.now(), mode: '', bodyTime: 0 };
+    }
     side.innerHTML = `<div class="panel"><div id="lrRiders"></div>
       <label class="check"><input type="checkbox" id="lrTap"> Tap left / right side to turn</label>
       <label class="lr-swipe">Swipe sensitivity <select id="lrSwipe"><option value="1.6">Low</option><option value="1">Normal</option><option value="0.65">High</option></select></label>
@@ -228,6 +262,7 @@ UI.riders = (() => {
     cancelAnimationFrame(raf); ro?.disconnect(); removeEventListener('keydown', keyHandler);
     gl?.dispose(); gl = null; flat = null; root = null;
     snd.stop();
+    drawProfile = null;
   }
 
   const mine = () => S?.riders?.me;
@@ -278,14 +313,14 @@ UI.riders = (() => {
   // (so a diagonal isn't a staircase), never back over the neck. Asked each tick, and as the pointer moves.
   function aimPoint() {
     if (!point || !canSteer() || preds.length) return;
-    const to = point.held ? cellUnder(point.x, point.y) : point.cell, t = trails[mine()];
+    const i = mine(), t = trails[i], to = point.held ? cellUnder(point.x, point.y) : point.cell;
     if (!to || !t?.length) return;
     const w = cols(), at = (c) => [c % w, Math.floor(c / w)], [x, y] = at(t[t.length - 1]);
     const dx = Math.max(0, Math.min(w - 1, Math.round(to[0]))) - x, dy = Math.max(0, Math.min(rows() - 1, Math.round(to[1]))) - y;
     if (Math.abs(dx) + Math.abs(dy) <= 1) { if (!point.held) point = null; return; }
     const cur = myDir(), toward = (d) => DIRS[d][0] * dx + DIRS[d][1] * dy;
     // the neck: the cells that would still be just behind the head after one more step (#347)
-    const neck = new Set(S.riders.solid ? t.slice(1) : t.slice(-5));  // (a solid body: steer round all of it)
+    const neck = S.riders.solid ? solidBody(i, t) : new Set(t.slice(-6, -1));
     const open = (d) => {
       const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
       return d !== (cur + 2) % 4 && nx >= 0 && ny >= 0 && nx < w && ny < rows() && !neck.has(ny * w + nx);
@@ -358,14 +393,12 @@ UI.riders = (() => {
       brakes: r.brakes?.[i] ?? 0, braking: !!r.braking?.[i],
       lives: r.lives?.[i] ?? 1, grind: r.grind?.[i] ?? 0, respawnAt: r.respawning?.[i] != null ? performance.now() + r.respawning[i] * 1000 : null }));
     if (!fresh) live.forEach((L, i) => { events(i, old[i], L); if (old[i]?.boosting) L.boosting = true; });
-    else { preds = []; prior = []; point = null; grabsSeen = new Set(); }
+    else { preds = []; prior = []; point = null; grabsSeen = new Set(); meals = []; gulps = []; }
     nudges = [];
-    const ate = !fresh && r.mode === 'snake' && r.me != null && r.size[r.me] > (size[r.me] ?? Infinity);
-    const grew = !fresh && r.mode === 'snake' ? gains(r.size) : [];
+    const collected = !fresh && r.mode === 'snake' ? newMeals(r.eat, r.size) : [];
     const nextOrbs = new Map(r.orbs || []);
     noteSpill(nextOrbs, fresh || !old.length);
     orbs = nextOrbs; orbTick = r.tick; seq = [...(r.sq || [])]; size = [...(r.size || [])];
-    if (ate) snd.play('ping');
     const mineNow = r.me != null ? r.kills?.[r.me] ?? 0 : 0;
     if (r.mode === 'snake' && old.length && mineNow > trapped) snd.play('trap');
     trapped = mineNow;
@@ -378,57 +411,52 @@ UI.riders = (() => {
     if (fresh) S.roundAt = performance.now();
     root.classList.toggle('is-snake', r.mode === 'snake');
     renderSide();
-    pops(grew);
+    pops(collected);
   }
 
   // 🐍 eating (#353): jaws part as an orb comes up ahead and the orb is drawn toward them, slides in and shrinks
   // away down the throat as they snap shut; the head bounces, the eyes close happily, crumbs fly, and the bulge
   // goes down the body
-  const SWALLOW = 190, MOUTH = 1.35;  // ms an orb takes to go down; cells from a head's middle to its open mouth
+  const DRAW_IN = 100, SWALLOW = 190, MOUTH = 1.35;  // ms an orb takes to go down; cells from a head's middle to its open mouth
   const happy = (i, now) => { const { age } = lastMeal(i, now); return age > 120 && age < 520; };
-  // orbs about to be eaten, and where to draw them instead: cell -> [x, y, size]
-  function pulledOrbs(now) {
-    const out = new Map();
-    trails.forEach((t, i) => {
-      if (!t.length || !live[i]?.alive || !(gapes[i] > 0.2)) return;
-      const w = cols(), head = headPos(i, now), [dx, dy] = DIRS[headDir(i)];
-      if (!head) return;
-      const hx = Math.round(head[0]), hy = Math.round(head[1]), targetX = head[0] + dx * MOUTH, targetY = head[1] + dy * MOUTH;
-      for (let y = Math.max(0, hy - 3); y <= Math.min(rows() - 1, hy + 3); y++) {
-        for (let x = Math.max(0, hx - 3); x <= Math.min(w - 1, hx + 3); x++) {
-          const c = y * w + x;
-          if (!orbs.has(c)) continue;
-          const far = Math.hypot(x - head[0], y - head[1]);
-          if (far > 3) continue;
-          const by = Math.min(1, Math.max(0, (3 - far) / 2)) * gapes[i];
-          out.set(c, [x + (targetX - x) * by, y + (targetY - y) * by, 1 + 0.15 * by]);
-        }
-      }
-    });
-    return out;
-  }
-  // the swallowed ones: [worth, x, y, size], from just past the jaws to the back of the throat
+  // Animate a confirmed pickup from its board cell into the moving mouth.
   function swallowing(now) {
-    gulps = gulps.filter((m) => now - m.at < SWALLOW);
+    gulps = gulps.filter((m) => now - m.at < DRAW_IN + SWALLOW && live[m.i]?.alive);
     return gulps.flatMap((m) => {
-      const head = live[m.i]?.alive ? headPos(m.i, now) : null;
+      const head = headPos(m.i, now);
       if (!head) return [];
-      const k = Math.max(0, (now - m.at) / SWALLOW), [dx, dy] = DIRS[headDir(m.i)], out = MOUTH - k * (MOUTH - 0.15);
+      const age = Math.max(0, now - m.at), [dx, dy] = DIRS[headDir(m.i)];
+      if (m.cell != null && age < DRAW_IN) {
+        const x = m.cell % cols(), y = Math.floor(m.cell / cols()), k = age / DRAW_IN;
+        return [[m.worth, x + (head[0] + dx * MOUTH - x) * k, y + (head[1] + dy * MOUTH - y) * k, 1 + 0.15 * k]];
+      }
+      const k = Math.max(0, (age - DRAW_IN) / SWALLOW), out = MOUTH - k * (MOUTH - 0.15);
       return [[m.worth, head[0] + dx * out, head[1] + dy * out, 1.15 * (1 - 0.8 * k * k)]];
     });
   }
   const lastMeal = (i, now) => { let at = -1e9, big = 1; for (const m of meals) if (m.i === i && m.at > at) { at = m.at; big = m.big; } return { age: now - at, big }; };
-  function foodAhead(i) {
-    const t = trails[i]; if (!t?.length || !live[i]?.alive) return false;
-    const w = cols(), head = headPos(i, performance.now());
-    if (!head) return false;
-    return [...orbs.keys()].some((c) => Math.hypot(c % w - head[0], Math.floor(c / w) - head[1]) <= 3);
+  function nearbyOrb(x, y) {
+    const w = cols(), h = rows();
+    for (let yy = Math.max(0, Math.ceil(y - 3)); yy <= Math.min(h - 1, Math.floor(y + 3)); yy++) {
+      for (let xx = Math.max(0, Math.ceil(x - 3)); xx <= Math.min(w - 1, Math.floor(x + 3)); xx++) {
+        if ((xx - x) ** 2 + (yy - y) ** 2 <= 9 && orbs.has(yy * w + xx)) return true;
+      }
+    }
+    return false;
   }
+
+  function solidBody(i, t) {
+    const tail = t[0], w = cols();
+    const movingTail = t.length >= (size[i] ?? Infinity) && !nearbyOrb(tail % w, Math.floor(tail / w));
+    return new Set(movingTail ? t.slice(1) : t);
+  }
+
   // how open snake i's mouth is now (0 to 1), and how much its head is swollen by a gulp
   function mouth(i, now) {
     const { age, big } = lastMeal(i, now);
     const gulp = age < 320 ? 1 + 0.2 * big * Math.sin((Math.max(0, age) / 320) * Math.PI) : 1;
-    const want = age < 90 ? 1 - Math.max(0, age) / 90 : age < 200 ? 0 : foodAhead(i) ? 1 : 0;
+    const head = age >= 200 ? headPos(i, now) : null;
+    const want = age < DRAW_IN ? 1 : head && nearbyOrb(...head) ? 1 : 0;
     const dt = Math.min(100, Math.max(0, now - (gapeAt[i] ?? now)));
     gapeAt[i] = now;
     gapes[i] = (gapes[i] || 0) + (want - (gapes[i] || 0)) * Math.min(1, dt / (age < 200 ? 22 : 60));
@@ -484,18 +512,26 @@ UI.riders = (() => {
     orbTick = data.k;
     return next;
   }
-  // 🐍 who just ate, and how much: [snake, length gained]
-  const gains = (next) => (next || []).map((s, i) => [i, s - (size[i] ?? s)]).filter(([i, d]) => d > 0 && live[i]?.alive);
+  function newMeals(events, nextSizes, previousSeq = seq) {
+    if (events) {
+      return events.filter(([i, move]) => move > (previousSeq[i] ?? Infinity) && live[i]?.alive)
+        .map(([i, , cell, worth]) => [i, worth, cell]);
+    }
+    // Older servers only send the net length change.
+    return (nextSizes || []).map((s, i) => [i, s - (size[i] ?? s)]).filter(([i, d]) => d > 0 && live[i]?.alive);
+  }
   // float each meal's value up from the head that ate it
   function pops(list) {
     const layer = $('lrPops'), view = gl || flat;
     if (!layer || !view?.project) return;
-    for (const [i, worth] of list) {
+    for (const [i, worth, cell] of list) {
+      if (i === mine()) snd.play('ping');
       meals = [...meals.filter((m) => performance.now() - m.at < 2500), { i, at: performance.now(), big: Math.min(1.6, 0.7 + worth * 0.18) }];
-      gulps = [...gulps.slice(-11), { i, worth, at: performance.now() }];
+      gulps = [...gulps.slice(-11), { i, worth, cell, at: performance.now() }];
       const at = headPos(i, performance.now()); if (!at) continue;
       const [x, y] = view.project(at[0], at[1]);
-      crumbs(layer, x, y, worth);
+      const [orbX, orbY] = cell == null ? [x, y] : view.project(cell % cols(), Math.floor(cell / cols()));
+      crumbs(layer, orbX, orbY, worth);
       const tag = ctx.el('span', `lr-pop ${orbKind(worth).name}${i === mine() ? ' me' : ''}`, `+${worth}`);
       tag.style.left = `${x}px`; tag.style.top = `${y}px`;
       layer.append(tag);
@@ -506,6 +542,7 @@ UI.riders = (() => {
 
   function fast(data) {
     if (!S || data.k < lastTick) return;  // a new round starts with a full view
+    const previousSeq = data.sq ? seq.slice() : null;
     const t0 = performance.now(), drawn = noteHeads(t0);
     data.p.forEach(([len, alive, dir, boosts, boosting, lives, grind, braking, brakes, ...tail], i) => {
       const t = trails[i]; if (!t) return;
@@ -530,13 +567,11 @@ UI.riders = (() => {
     settleTurns();
     nudgeHeads(drawn, t0);
     if (data.sq) {
-      const me = mine();
-      if (me != null && data.sz[me] > (size[me] ?? Infinity)) snd.play('ping');
-      const grew = gains(data.sz);
+      const collected = newMeals(data.eat, data.sz, previousSeq);
       size = data.sz;
       const nextOrbs = nextFood(data);
       if (nextOrbs) { noteSpill(nextOrbs, false); orbs = nextOrbs; }
-      pops(grew);
+      pops(collected);
       S.riders.won = data.wn;
     }
     if (data.it) items = new Map(data.it);
@@ -653,7 +688,7 @@ UI.riders = (() => {
     box.innerHTML = '';
     box.append(ctx.el('div', 'hint left', `Round ${r.round} · first to ${r.target}${r.maxLives > 1 ? ` · ${r.maxLives} lives` : ''}`));
     if (snake) {
-      box.append(ctx.el('div', 'hint left', `🐍 ${r.goal ? `First to length ${r.goal} takes the round, or the last snake with lives left.` : 'The last snake with lives left takes the round.'} Running into another snake costs a life. ${r.solid ? 'Your own body and the edge just turn you; you only crash when there\'s no way to turn.' : 'So do the 5 blocks behind your own head; farther back you can cross yourself, and the edge just turns you.'}`));
+      box.append(ctx.el('div', 'hint left', `🐍 ${r.goal ? `First to length ${r.goal} takes the round, or the last snake with lives left.` : 'The last snake with lives left takes the round.'} Running into another snake costs a life. ${r.solid ? 'Your own body and the edge just turn you; you only crash when there\'s no way to turn.' : 'Your snake turns away from the five blocks behind its head. Farther back you can cross your own body, and the edge turns you.'}`));
       const key_ = ctx.el('div', 'lr-key');
       for (const [worth, what] of [[1, 'from a crash'], [2, ''], [10, 'rare']]) {
         const item = ctx.el('span', ''), dot = ctx.el('i'); dot.style.background = ORBS[worth].color;
@@ -765,7 +800,7 @@ UI.riders = (() => {
     const t = trails[i]; if (!t?.length) return d;
     const w = cols(), h = rows(), x = t[t.length - 1] % w, y = Math.floor(t[t.length - 1] / w);
     // with a solid body (#359), your own squares turn you too (not the tip of your tail, which moves off in time)
-    const own = S.riders.solid ? new Set(t.slice(t.length >= (size[i] ?? 0) ? 1 : 0)) : null;
+    const own = S.riders.solid ? solidBody(i, t) : null;
     const inside = (o) => { const a = x + DIRS[o][0], b = y + DIRS[o][1]; return a >= 0 && b >= 0 && a < w && b < h && !own?.has(b * w + a); };
     if (inside(d)) return d;
     const was = live[i]?.dir !== d ? live[i]?.dir : null;
@@ -778,7 +813,9 @@ UI.riders = (() => {
   function loop(now) {
     raf = requestAnimationFrame(loop);
     if (!S?.riders) return;
-    (gl || flat)?.draw(now);
+    if (drawProfile) drawProfile.output.hidden = !isSnake();
+    if (drawProfile && isSnake()) drawProfiled(now);
+    else (gl || flat)?.draw(now);
     recap();
     const r = S.riders, banner = $('lrBanner'), me = r.me != null ? live[r.me] : null;
     const left = ((S.countdownAt ?? 0) - now) / 1000;
@@ -1221,7 +1258,7 @@ UI.riders = (() => {
     }
     function drawOrbs(now) {
       if (!orbMeshes) return;
-      const used = { white: 0, green: 0, gold: 0 }, pulled = pulledOrbs(now);
+      const used = { white: 0, green: 0, gold: 0 };
       // an orb partway down a throat rides over the head
       for (const [worth, gx, gy, size_] of swallowing(now)) {
         const mesh = orbMeshes[orbKind(worth).name], k = used[orbKind(worth).name];
@@ -1230,12 +1267,12 @@ UI.riders = (() => {
         mtx.compose(v, q, sc); mesh.setMatrixAt(k, mtx); used[orbKind(worth).name]++;
       }
       for (const [c, worth] of orbs) {
-        const to = pulled.get(c), [x, z] = to ? [to[0] - n / 2 + 0.5, to[1] - high / 2 + 0.5] : at(c), kind = orbKind(worth), gold = worth >= 5, mesh = orbMeshes[kind.name], k = used[kind.name];
+        const [x, z] = at(c), kind = orbKind(worth), gold = worth >= 5, mesh = orbMeshes[kind.name], k = used[kind.name];
         if (k >= mesh.instanceMatrix.count) continue;
         // each breathes in its own time; a gold one turns its rays, and one that has just appeared flares wide
         const pulse_ = 1 + (gold ? 0.14 : 0.07) * Math.sin(now / (gold ? 190 : 300) + c);
         const flare = gilded.has(c) ? 1 + 1.8 * Math.max(0, 1 - (now - gilded.get(c)) / 1300) : 1;
-        sc.setScalar((kind.r * 1.15 * pulse_ * popIn(c, now) * flare * (to ? to[2] : 1)) / ORB_BEAD); v.set(x, to ? 0.75 : 0.42 + (k % 7) * 0.002, z);
+        sc.setScalar((kind.r * 1.15 * pulse_ * popIn(c, now) * flare) / ORB_BEAD); v.set(x, 0.42 + (k % 7) * 0.002, z);
         if (gold) q.setFromAxisAngle(up, now / 1400 + c); else q.identity();
         mtx.compose(v, q, sc); mesh.setMatrixAt(k, mtx); used[kind.name]++;
         if (gold && !goldTags.has(c)) {
@@ -1415,7 +1452,12 @@ UI.riders = (() => {
       const me = S.riders.me;
       trails.forEach((t, i) => {
         const pos = headPos(i, now), bike = bikes[i], tip = tips[i];
-        if (isSnake()) { drawBody(i, now); flick(i, now); }
+        if (isSnake()) {
+          const meshStart = drawProfile && performance.now();
+          drawBody(i, now);
+          if (drawProfile) drawProfile.bodyTime += performance.now() - meshStart;
+          flick(i, now);
+        }
         if (!pos) { bike.visible = tip.visible = false; return; }
         const p = [pos[0] - n / 2 + 0.5, pos[1] - high / 2 + 0.5];
         bike.visible = !!live[i]?.alive;
@@ -1545,12 +1587,11 @@ UI.riders = (() => {
       for (let k = 0; k <= n; k += 4) { g.beginPath(); g.moveTo(k * cell, 0); g.lineTo(k * cell, canvas.height); g.stroke(); }
       for (let k = 0; k <= high; k += 4) { g.beginPath(); g.moveTo(0, k * cell); g.lineTo(canvas.width, k * cell); g.stroke(); }
       if (garden) {  // 🐍 orbs lie under the snakes, sized and coloured by what they're worth
-        const pulled = pulledOrbs(now);
         for (const [c, worth] of orbs) {
-          const to = pulled.get(c), kind = orbKind(worth);
-          const x = ((to ? to[0] : c % n) + 0.5) * cell, y = ((to ? to[1] : Math.floor(c / n)) + 0.5) * cell;
+          const kind = orbKind(worth);
+          const x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell;
           const pulse_ = 1 + (worth >= 5 ? 0.14 : 0.07) * Math.sin(now / (worth >= 5 ? 190 : 300) + c);
-          const half_ = (cell * kind.r * 1.15 * pulse_ * popIn(c, now) * (to ? to[2] : 1)) / ORB_BEAD;
+          const half_ = (cell * kind.r * 1.15 * pulse_ * popIn(c, now)) / ORB_BEAD;
           g.drawImage(orbPicture(worth), x - half_, y - half_, half_ * 2, half_ * 2);
           if (gilded.has(c)) {  // just appeared: a ring closing in on it
             const left = Math.max(0, 1 - (now - gilded.get(c)) / 1300);
@@ -1566,7 +1607,12 @@ UI.riders = (() => {
       trails.forEach((t, i) => {
         if (!t.length) return;
         const color = colorOf(i), alive = live[i]?.alive;
-        if (isSnake()) { drawSnake2d(i, t, color, now); return ring2d(i, now); }
+        if (isSnake()) {
+          const bodyStart = drawProfile && performance.now();
+          drawSnake2d(i, t, color, now);
+          if (drawProfile) drawProfile.bodyTime += performance.now() - bodyStart;
+          return ring2d(i, now);
+        }
         g.save(); g.strokeStyle = color; g.globalAlpha = alive || !riding() ? 1 : 0.35; g.lineWidth = cell * 0.45; g.lineJoin = g.lineCap = 'round';
         g.shadowColor = color; g.shadowBlur = cell * 1.5;
         g.beginPath();

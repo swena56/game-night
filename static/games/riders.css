@@ -82,3 +82,16 @@
 @media (hover: hover) and (pointer: fine) {
   .lr-pad { display: grid; }
 }
+
+.lr-profile {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 8;
+  margin: 0;
+  padding: .4rem .55rem;
+  background: #101522e6;
+  color: #fff;
+  font: .7rem/1.4 monospace;
+  pointer-events: none;
+}

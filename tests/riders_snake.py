@@ -75,6 +75,13 @@ r, g, sent = arena()
 n = g.n
 check("snake mode scatters orbs on open cells", len(g.orbs) == g.orb_target() and not any(g.grid[c] for c in g.orbs))
 
+# Older saved rooms had no head history.
+state = g.__dict__.copy()
+del state["recent_heads"]
+restored = type(g).__new__(type(g))
+restored.__setstate__(state)
+check("old saves reconstruct head history", [list(history) for history in restored.recent_heads] == g.trails)
+
 # crossing yourself
 place(g, 1, [(30, 30)], 1, 8)
 place(g, 0, [(x, 10) for x in range(1, 25)], 1)
@@ -85,22 +92,35 @@ check("the body keeps its length and the grid matches it", len(g.trails[0]) == 2
 steps(g, [None] * 14)
 check("the grid still matches once the loop has passed", consistent(g))
 
-# its own neck (#347): the five blocks behind its head bite
+# A snake automatically steers away from its own neck.
 for name, turns in (("a tight curl back into the 3rd block", [2, 3, 0]), ("a two by three loop into the 5th", [2, 3, None, 0])):
     r2, g2, _ = arena()
     place(g2, 1, [(30, 30)], 1, 8)
     place(g2, 0, [(x, 10) for x in range(5, 17)], 1)
     steps(g2, turns)
-    check(f"{name}: a person's last moment holds it", g2.alive[0])
-    g2.orbs.clear()
-    g2.step(time.time())
-    check(f"{name} costs a life", not g2.alive[0] and g2.lives[0] == 2 and consistent(g2), g2.lives)
+    check(f"{name}: the snake turns toward the open side",
+          g2.alive[0] and g2.lives[0] == 3 and g2.dirs[0] == 3 and consistent(g2), g2.dirs[0])
     check(f"{name} is nobody's trap", not any(getattr(g2, "kills", None) or []))
 r2, g2, _ = arena()
 place(g2, 1, [(30, 30)], 1, 8)
 place(g2, 0, [(x, 10) for x in range(1, 25)], 1)
 steps(g2, [2, 3, None, None, None, None, 0, None])  # back up into the 7th block
 check("farther back than the neck can be crossed", g2.alive[0] and g2.lives[0] == 3 and g2.trails[0][-1] == 9 * n + 19, g2.trails[0][-9:])
+
+# Orb pickup is nearest-first even if an older orb is also in reach.
+place(g2, 0, [(10, 10)], 1, 8)
+far, near = 10 * n + 14, 10 * n + 12
+g2.orbs = {far: riders.ORB_GROW, near: riders.GOLD_GROW}
+g2.step(time.time())
+check("the closest orb is eaten first", g2.size[0] == 8 + riders.GOLD_GROW and far in g2.orbs)
+g2.broadcast(time.time())
+expected_meal = (0, g2.seq[0], near, riders.GOLD_GROW)
+check("pickup animation identifies the eater, move, orb cell and value",
+      expected_meal in g2.meal_events()
+      and expected_meal in g2.view(r2.players[g2.seats[0]])["riders"]["eat"])
+g2.tick += riders.ORB_WINDOW + 1
+check("old pickup animations expire", not g2.meal_events())
+
 
 # orbs
 place(g, 0, [(x, 10) for x in range(5, 11)], 1)
@@ -351,7 +371,15 @@ g = coil()
 place(g, 0, [(10, 10), (11, 10), (11, 11), (10, 11)], 3, 4)   # a full-grown ring chasing its own tail
 g.orbs.clear()
 steps(g, [0, 1, 2, 3])
-check("solid: a snake can follow the tip of its own tail", g.alive[0] and g.lives[0] == 3 and consistent(g), g.trails[0])
+check("solid: a snake can follow the tip of its own tail", g.alive[0] and g.lives[0] == 3 and g.trails[0][-1] == 11 * g.w + 10 and consistent(g), g.trails[0])
+g = coil()
+place(g, 0, [(10, 10), (11, 10), (11, 11), (10, 11)], 0, 4)
+near_tail = 8 * g.w + 10
+g.orbs = {near_tail: riders.ORB_GROW}
+g.step(time.time())
+check("solid: growth keeps the tail occupied and the snake steers around it",
+      g.alive[0] and len(set(g.trails[0])) == len(g.trails[0]) and consistent(g))
+
 g = coil()
 place(g, 1, [(25, y) for y in range(5, 16)], 2)
 g.ghost = [0, 9]

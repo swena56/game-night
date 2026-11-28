@@ -3,9 +3,8 @@ solid wall of light behind them. Hit a wall, any trail, or another rider head-on
 the last rider riding wins the round. First to the target number of rounds wins.
 
 🐍 The same grid also runs Orb Snakes (games/orbsnake.py, `snake = True`): every rider is a snake that eats orbs
-to grow. Running into another snake kills it (its body spills into orbs), and so does biting its own neck, the few cells
-behind its head; farther back its own body is safe to cross, and
-the arena edge only turns it. A round ends with one snake left.
+to grow. Running into another snake kills it (its body spills into orbs), and it steers away from its own neck, the few cells
+behind its head. Farther back its own body is safe to cross, and the arena edge turns it. A round ends with one snake left.
 
 Server-side and tick-based: frame(now) (called at 60 fps) advances the grid at the arena's tick
 rate. Turns arrive through on_input (queued, so quick double turns work) and positions stream to
@@ -37,7 +36,12 @@ SLOW_TICKS = 40    # 🐌: rivals move every other tick for this many ticks (4 s
 # 🐍 Snake mode
 SNAKE_START = 8    # body length in cells at the start (and after a respawn); there is no longest
 SNAKE_CAP = 600    # not shown (#345: no clock): only to end a round nobody can finish, when the longest snake takes it
-NECK = 30          # 🐍 the body cells just behind a snake's head that trigger an avoidance turn
+NECK = 5           # 🐍 the body cells just behind a snake's head that trigger an avoidance turn
+# Search closest first. The offsets also bound work when a crash spills many orbs.
+ORB_PICKUP = sorted(
+    ((dx, dy) for dx in range(-3, 4) for dy in range(-3, 4) if dx * dx + dy * dy <= 9),
+    key=lambda offset: offset[0] ** 2 + offset[1] ** 2,
+)
 BOOST_COST = 4     # a snake's boost is paid in length, dropped behind it as white orbs (never below the start)
 # pacing (measure a change with tests/riders_balance.py before keeping it)
 CRASH_KEEP = 0     # 🐍 the share of its length a snake comes back with after a crash (never below the start); 0: off, untested
@@ -46,7 +50,6 @@ SHIELD = 0         # 🐍 seconds after respawning with no crashing for it or in
 # Hard snakes still look for cutoffs, but only in fewer, closer hunting windows.
 HUNT = {"normal": (14, 1), "hard": (18, 1)}
 HUNT_SPELL, HUNT_LENGTH = 40, 18  # ticks a spell lasts; a bot eats until it's this long before it picks fights
-HUNT_BOOST_LENGTH = 60            # a hard bot only pays for a boost to cut someone off once it has this much to spend
 HEAD_ON = {"hard": 160}           # how much a square a rival could also reach next puts a bot off (others: 40)
 ROUTE_LOOK = {"normal": 350, "hard": 700}  # the most squares a bot's route search opens: enough to get round a body
 EASY_SEEK = 0.2    # how often an easy snake heads for food instead of carrying on
@@ -95,6 +98,13 @@ class Riders(Game):
     snake = False  # 🐍 True in Orb Snakes
     shape = None   # (columns, rows) once the board is fitted to the host's screen; square until then (#345)
     refit = False  # the board changed shape: everyone needs a full view
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if self.snake and "eaten_orbs" not in state:
+            self.eaten_orbs = deque(maxlen=48)
+        if self.snake and "recent_heads" not in state:
+            self.recent_heads = [deque(trail, maxlen=HEAD_HISTORY) for trail in self.trails]
 
     @property
     def w(self):
@@ -167,7 +177,6 @@ class Riders(Game):
         if self.snake:
             self.recent_heads = [deque(maxlen=HEAD_HISTORY) for _ in range(k)]
         self.prior = [None] * k  # 🐍 each snake's heading before its latest turn (the way it'll go at a wall)
-        self.turn_ready = [0] * k  # 🐍 a short pause between player-queued turns
         self.comeback = [SNAKE_START] * k  # 🐍 the length each snake respawns with
         self.best, self.traps = [SNAKE_START] * k, [0] * k  # 🐍 this round's recap: longest length, snakes trapped
         self.tick = 0
@@ -179,6 +188,7 @@ class Riders(Game):
         self.orb_seen, self.orb_tick, self.orb_news = {}, 0, []  # what updates have told: see orb_changes
         self.size = [SNAKE_START] * k  # 🐍 how long each snake is allowed to be
         self.own = [0] * (w * h)  # 🐍 body segments on each cell: a snake can lie across itself
+        self.eaten_orbs = deque(maxlen=48)
         self.seq = [0] * k  # 🐍 cells ever added per snake, so browsers can follow a body that repeats cells
         # spread riders round a circle, each facing the nearest axis toward the centre
         offset = self.rng.random() * 6.283
@@ -217,10 +227,11 @@ class Riders(Game):
         """The head has just moved onto c: eat an orb there or within reach, then draw the tail."""
         self.own[c] += 1
         self.seq[i] += 1
-        hx, hy = c % self.w, c // self.w
-        eaten = c if c in self.orbs else next((orb for orb in self.orbs
-            if (orb % self.w - hx) ** 2 + (orb // self.w - hy) ** 2 <= 9), None)
-        self.size[i] += self.orbs.pop(eaten, 0) if eaten is not None else 0
+        orb = self.orb_at(c)
+        if orb is not None:
+            worth = self.orbs.pop(orb)
+            self.size[i] += worth
+            self.eaten_orbs.append((self.tick, i, self.seq[i], orb, worth))
         best = self.__dict__.get("best")
         if best:
             best[i] = max(best[i], self.size[i])
@@ -230,6 +241,17 @@ class Riders(Game):
             self.own[old] -= 1
             if not self.own[old]:
                 self.grid[old] = 0
+
+    def orb_at(self, c):
+        """Return the nearest collectible orb to cell c."""
+        if self.orbs:
+            y, x = divmod(c, self.w)
+            for dx, dy in ORB_PICKUP:
+                if self.inside(x + dx, y + dy):
+                    orb = (y + dy) * self.w + x + dx
+                    if orb in self.orbs:
+                        return orb
+        return None
 
     def orb_target(self):
         return self.w * self.h // ORB_AREA
@@ -263,8 +285,7 @@ class Riders(Game):
         return 0 <= x < self.w and 0 <= y < self.h
 
     def blocked(self, c, i):
-        """🐍 True if snake i dies moving onto c: another snake's body does that, and so does its own neck, the NECK
-        cells behind its head (#347: a tight curl bites; the rest of its body is safe to cross)."""
+        """🐍 True if c is occupied by a body segment snake i must avoid."""
         owner = self.grid[c]
         if owner == i + 1 and self.solid:
             return self.own_wall(i, c)
@@ -281,7 +302,8 @@ class Riders(Game):
         if not self.solid or self.grid[c] != i + 1:
             return False
         t = self.trails[i]
-        return not (c == t[0] and len(t) >= self.size[i] and self.own[c] == 1)
+        tail_moves = c == t[0] and len(t) >= self.size[i] and self.own[c] == 1 and self.orb_at(c) is None
+        return not tail_moves
 
     def open_way(self, i, d):
         """🐍 May snake i head d without meeting the edge or (solid bodies) itself?"""
@@ -311,6 +333,23 @@ class Riders(Game):
                 ahead = sum(self.inside(x + DIRS[o][0] * k, y + DIRS[o][1] * k) for k in range(1, max(self.w, self.h)))
                 options.append((not self.blocked(yy * self.w + xx, i), o == was, o == prior, ahead, o))
         return max(options)[-1] if options else d  # (boxed in: it carries on into whatever it was going to hit)
+
+    def avoid_body(self, i, x, y):
+        """Choose the side with more clear cells when a snake approaches its own body."""
+        d = self.dirs[i]
+
+        def clearance(side):
+            dx, dy = DIRS[side]
+            xx, yy = x + dx, y + dy
+            count = 0
+            while self.inside(xx, yy) and not self.blocked(yy * self.w + xx, i):
+                count += 1
+                xx, yy = xx + dx, yy + dy
+            return count
+
+        sides = ((d + 1) % 4, (d + 3) % 4)
+        room, side = max(((clearance(side), side) for side in sides), key=lambda option: option[0])
+        return side if room else None
 
     def time_up(self, now):
         """🐍 A round that has run far too long goes to the longest living snake (lives break a tie)."""
@@ -517,13 +556,10 @@ class Riders(Game):
                 (self.snake_steer if self.snake else self.bot_steer)(i, p.bot)
         was = list(self.dirs)
         for i in range(len(self.seats)):
-            if self.queue[i] and (not self.snake or self.tick >= self.turn_ready[i]):
+            if self.queue[i]:
                 d = self.queue[i].popleft()
                 if not (self.snake and d == (self.dirs[i] + 2) % 4):  # an edge turn can make a queued turn a reversal
-                    changed = self.snake and d != self.dirs[i]
                     self.heading(i, d)
-                    if changed:
-                        self.turn_ready[i] = self.tick + 2
         crashed = set()
         cutter = {}  # crashed rider -> whose trail they hit (✂️ credit)
         holding = {i for i in range(len(self.seats)) if self.ghost[i]}
@@ -554,31 +590,13 @@ class Riders(Game):
                     if not self.inside(hx + dx, hy + dy):  # no way to turn at all: boxed in against the edge
                         crashed.add(i)
                         continue
-                    if self.blocked(c, i):
-                        sides = ((self.dirs[i] + 1) % 4, (self.dirs[i] + 3) % 4)
-                        open_sides = []
-                        for side in sides:
-                            sx, sy = hx + DIRS[side][0], hy + DIRS[side][1]
-                            if self.inside(sx, sy) and not self.blocked(sy * self.w + sx, i):
-                                open_sides.append(side)
-                        if self.grid[c] == i + 1 and open_sides:
-                            def room(side):
-                                sx, sy = hx, hy
-                                count = 0
-                                for _ in range(max(self.w, self.h)):
-                                    sx += DIRS[side][0]
-                                    sy += DIRS[side][1]
-                                    if not self.inside(sx, sy) or self.blocked(sy * self.w + sx, i):
-                                        break
-                                    count += 1
-                                return count
-
-                            self.heading(i, max(open_sides, key=room))
-                            dx, dy = DIRS[self.dirs[i]]
+                    if self.grid[c] == i + 1 and self.blocked(c, i):
+                        turn = self.avoid_body(i, hx, hy)
+                        if turn is not None:
+                            self.heading(i, turn)
+                            dx, dy = DIRS[turn]
                             c = (hy + dy) * self.w + hx + dx
-                        if not self.blocked(c, i):
-                            targets.setdefault(c, []).append(i)
-                            continue
+                    if self.blocked(c, i):
                         owner = self.grid[c] - 1
                         if self.shields()[i] or self.shields()[owner]:  # protected: whoever's in the way, nobody crashes
                             holding.add(i)
@@ -775,7 +793,7 @@ class Riders(Game):
             "it": [[c, k] for c, k in getattr(self, "items", {}).items()],
             "sl": [int(x > 0) for x in getattr(self, "slow", [])], "gr": getattr(self, "grabs", []),
             **({"sq": list(self.seq), "sz": list(self.size), "oc": self.orb_changes(),
-                "wn": self.won} if self.snake else {}),
+                "wn": self.won, "eat": self.meal_events()} if self.snake else {}),
             "p": [[len(t), int(self.alive[i]), self.dirs[i], self.boosts[i], int(self.boosting[i] > 0),
                    self.lives[i], self.grind[i], int(self.braking[i] > 0), self.brakes[i], *t[-TAIL:]]
                   for i, t in enumerate(self.trails)],
@@ -888,20 +906,26 @@ class Riders(Game):
 
     # -- 🐍 snake bots: stay off other snakes and go for orbs by a route round whatever's in the way; normal and hard ones cut in front of rivals (#358), and hard ones also go out of their way for richer orbs
 
-    def open_to(self, i, start, limit):
+    def open_to(self, i, start, limit, scores):
         """Flood-fill count of cells snake i could move through from start (its own body included), capped."""
-        n = self.w
+        if scores[start] is not None:
+            return scores[start]
+        n, h, grid = self.w, self.h, self.grid
         seen, todo = {start}, [start]
         while todo and len(seen) < limit:
             c = todo.pop()
             x, y = c % n, c // n
             for dx, dy in DIRS:
-                if self.inside(x + dx, y + dy):
+                if 0 <= x + dx < n and 0 <= y + dy < h:
                     cc = (y + dy) * n + x + dx
-                    if cc not in seen and not self.blocked(cc, i):
+                    if cc not in seen and (not grid[cc] or not self.blocked(cc, i)):
                         seen.add(cc)
                         todo.append(cc)
-        return min(len(seen), limit)  # the search overshoots by a few: that must not outvote the food
+        score = min(len(seen), limit)
+        # Reached candidates share this component and therefore the same capped count.
+        for cell in scores.keys() & seen:
+            scores[cell] = score
+        return score
 
     def beside(self, a, b):
         w = self.w
@@ -1051,21 +1075,11 @@ class Riders(Game):
             # Tight laps repeat more cells within the same window. Cap their influence on the score.
             weight = 3 + min(15, 2 * (len(history) - len(visited)))
             revisit_penalty = {o: weight for o, c in safe.items() if c in visited}
-        overlap_penalty = {}
-        for o, c in safe.items():
-            cx, cy = c % n, c // n
-            nearby = 0
-            for oy in range(max(0, cy - 3), min(self.h, cy + 4)):
-                for ox in range(max(0, cx - 3), min(self.w, cx + 4)):
-                    distance = abs(ox - cx) + abs(oy - cy)
-                    if distance <= 3 and self.own[oy * n + ox] > 1:
-                        nearby += 4 - distance
-            overlap_penalty[o] = min(24, nearby * 2)
-        food = min(self.orbs, key=lambda c: gap(head, c), default=None)
         if level == "easy":
             if random.random() < 0.12:  # easy snakes sometimes don't look
                 return
-            if food is not None and random.random() < EASY_SEEK:
+            if self.orbs and random.random() < EASY_SEEK:
+                food = min(self.orbs, key=lambda c: gap(head, c))
                 best = min(safe, key=lambda o: gap(safe[o], food) + revisit_penalty.get(o, 0) / 10)
             elif d not in safe or random.random() < 0.08:
                 least = min(revisit_penalty.get(o, 0) for o in safe)
@@ -1079,8 +1093,22 @@ class Riders(Game):
             # rival heads, with how far each can get in one tick
             rivals = [(self.trails[j][-1], 2 if self.boosting[j] else 1) for j in range(len(self.seats))
                       if j != i and self.alive[j]]
-            if hard and self.orbs:  # nearest still, but a richer orb is worth a few cells' detour
-                food = min(self.orbs, key=lambda c: gap(head, c) - 2 * (self.orbs[c] - ORB_GROW))
+            if hard:  # a richer orb is worth a few cells' detour
+                food = min(self.orbs, key=lambda c: gap(head, c) - 2 * (self.orbs[c] - ORB_GROW), default=None)
+            else:
+                food = min(self.orbs, key=lambda c: gap(head, c), default=None)
+
+            overlap_penalty = {}
+            for o, c in safe.items():
+                cx, cy = c % n, c // n
+                nearby = 0
+                for oy in range(max(0, cy - 3), min(self.h, cy + 4)):
+                    for ox in range(max(0, cx - 3), min(self.w, cx + 4)):
+                        distance = abs(ox - cx) + abs(oy - cy)
+                        if distance <= 3 and self.own[oy * n + ox] > 1:
+                            nearby += 4 - distance
+                overlap_penalty[o] = min(24, nearby * 2)
+            space_scores = dict.fromkeys(safe.values())
 
             prey = self.ambush(i, level)
             goal = prey if prey is not None else food
@@ -1091,7 +1119,7 @@ class Riders(Game):
 
             def score(o):
                 c = safe[o]
-                v = (self.open_to(i, c, 150 if hard else 60) * 10
+                v = (self.open_to(i, c, 150 if hard else 60, space_scores) * 10
                      - revisit_penalty.get(o, 0) - overlap_penalty.get(o, 0))
                 if any(gap(h, c) <= far for h, far in rivals):  # a rival could reach that cell too
                     v -= HEAD_ON.get(level, 40)
@@ -1169,6 +1197,11 @@ class Riders(Game):
         cells = set().union(*(c for _, c in self.orb_news))
         return [self.orb_news[0][0], [[c, self.orbs.get(c, 0)] for c in sorted(cells)]]
 
+    def meal_events(self):
+        while self.eaten_orbs and self.eaten_orbs[0][0] < self.tick - ORB_WINDOW:
+            self.eaten_orbs.popleft()
+        return [event[1:] for event in self.eaten_orbs]
+
     def final_scores(self):
         return {pid: self.wins[i] for i, pid in enumerate(self.seats)}
 
@@ -1177,7 +1210,7 @@ class Riders(Game):
             "n": self.n, "w": self.w, "h": self.h, "seats": self.seats, "me": self.seat(p), "stage": self.stage, "round": self.round,
             "mode": "snake" if self.snake else "cycles", "won": getattr(self, "won", None),
             **({"orbs": [[c, v] for c, v in self.orbs.items()], "sq": self.seq, "size": self.size, "goal": self.goal, "solid": self.solid,
-                "boostCost": BOOST_COST, "boostMin": SNAKE_START + BOOST_COST,
+                "boostCost": BOOST_COST, "boostMin": SNAKE_START + BOOST_COST, "eat": self.meal_events(),
                 "recap": {"best": self.__dict__.get("best"), "traps": self.__dict__.get("traps")} if self.stage in ("over", "done") else None}
                if self.snake else {}),
             "ring": getattr(self, "ring", 0), "kills": getattr(self, "kills", None) or [0] * len(self.seats),
