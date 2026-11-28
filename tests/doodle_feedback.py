@@ -109,6 +109,10 @@ clock[0] = g.end + .01
 g.process()
 assert room.phase == 'over' and room.winner == ann.id
 print('ok: board steps by speed, color collection, gate laps and level ups')
+room = server.Room('BOARDREVEAL')
+room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle'); room.settings.update(progression='board'); room.start()
+g = room.game; g.reveal(None)
+assert abs((g.end - g.now()) - D.BOARD_REVEAL_SECS) < .1, 'board race lingers on the reveal for the 3D board'
 
 # Two guesses per picture, then you sit it out; when everyone is out the picture ends.
 room = server.Room('TRIES')

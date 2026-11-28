@@ -13,6 +13,7 @@ from .doodle_art import DRAWINGS
 DRAW_SECS = 18     # time to draw a whole picture
 GRACE_SECS = 9     # extra guessing time once it's finished (hints get stronger)
 REVEAL_SECS = 4.5  # pause on the answer before the next picture
+BOARD_REVEAL_SECS = 8  # board race: long enough to watch the pieces move on the 3D board
 LOCK_SECS = 3      # lockout after a wrong guess
 MAX_TRIES = 2      # guesses each player gets per picture; after two misses they sit that picture out
 CHIME_SECS = 7     # 🔔 chime-in mode: how long the first to chime has to type the answer (the drawing waits)
@@ -554,7 +555,7 @@ class Doodle(Game):
             "guesses": list(self.guesses),
         })
         self.stage = "reveal"
-        self.end = self.now() + REVEAL_SECS
+        self.end = self.now() + (BOARD_REVEAL_SECS if self.s.get("progression") == "board" else REVEAL_SECS)
         self.plans = []
         self.room.deadline = self.end - self.skew
 

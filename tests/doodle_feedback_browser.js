@@ -33,6 +33,8 @@ const assert = require('assert');
       await page.locator('#ddGuess').press('Enter');
       assert.strictEqual(await page.evaluate(() => sent.length), 1, 'draft submits after lockout');
       await page.evaluate(() => {state.doodle.locked=0;state.doodle.strokes=['M10 10 L90 90']; state.doodle.age=0; UI.doodle.render(state,ctx);});
+      // the marker filter's region is fixed to the canvas: a bounding-box region hid flat strokes and made lines flicker
+      assert.strictEqual(await page.locator('#ddMarker').getAttribute('filterUnits'), 'userSpaceOnUse');
       const stroke=page.locator('#ddSvg path');
       const start=parseFloat(await stroke.evaluate(e=>getComputedStyle(e).strokeDashoffset));
       await page.waitForTimeout(500);

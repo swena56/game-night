@@ -12,7 +12,7 @@ UI.doodle = (() => {
     drawnRound = 0; drawnCount = 0; seenSolved = ''; focusRound = 0; boardKey = '';
     main.innerHTML = `<div class="dd">
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div></div>
       <div class="dd-bar"><span id="ddBar"></span></div>
       <div id="ddHint" class="dd-hint"></div>
       <button id="ddChime" class="dd-chime" type="button" hidden>🔔 Chime in!</button>
@@ -40,7 +40,48 @@ UI.doodle = (() => {
     penFrame = requestAnimationFrame(drawPen);
   }
 
-  function unmount() { clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null; }
+  function unmount() {
+    clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null;
+    clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false;
+    board3d?.dispose(); board3d = null;
+  }
+
+  // after a board-race picture is finished, the paper turns into the 3D board for the rest of the reveal
+  let board3d = null, board3dTimer = 0, board3dRound = 0, board3dFailed = false, board3dLoading = false;
+  function scene3d(d) {
+    const box = $('dd3d');
+    if (!box) return;
+    const want = !!d.board_race && d.stage === 'reveal' && S.phase === 'playing';
+    if (d.board_race && !board3d && !board3dFailed && !board3dLoading && d.stage === 'draw') {
+      // get three.js and the board ready while the first picture draws, so the reveal shows it straight away
+      board3dLoading = true;
+      setTimeout(() => window.GL3?.load().then(() => {
+        if (!board3d && box.isConnected && S?.doodle?.board_race) { board3d = makeBoard3D(box); board3d?.prepare(S.doodle.board_race); }
+        if (!board3d) board3dFailed = true;
+      }).catch(() => { board3dFailed = true; }), 1500);
+    }
+    if (!want) {
+      clearTimeout(board3dTimer); board3dTimer = 0;
+      if (!box.hidden) { box.hidden = true; box.classList.remove('in'); board3d?.hide(); }
+      $('ddAnswer').classList.remove('compact');
+      return;
+    }
+    if (!box.hidden) { board3d?.show(d.board_race); return; }
+    if (board3dTimer || board3dRound === d.round || board3dFailed) return;
+    board3dRound = d.round;
+    board3dTimer = setTimeout(async () => {
+      board3dTimer = 0;
+      try { await window.GL3?.load(); } catch { board3dFailed = true; return; }
+      const now = S?.doodle;
+      if (!now?.board_race || now.stage !== 'reveal' || !box.isConnected) return;
+      board3d ||= window.THREE ? makeBoard3D(box) : null;
+      if (!board3d) { board3dFailed = true; return; }
+      box.hidden = false;
+      requestAnimationFrame(() => box.classList.add('in'));
+      $('ddAnswer').classList.add('compact');
+      board3d.show(now.board_race);
+    }, 1300);  // first a moment on the finished drawing and its answer
+  }
 
   function drawPen() {
     if (!svg?.isConnected) return;
@@ -190,7 +231,7 @@ UI.doodle = (() => {
         svgEl('text', { x: sx, y: sy + 4, class: 'dd-space-word' }, 'GO'));
       r.layouts[level - 1].forEach((color, i) => {
         const [x, y] = spot(level, i + 1);
-        const tile = svgEl('g', { class: `dd-space-g color-${color}` });
+        const tile = svgEl('g', { class: `dd-space-g color-${color}`, 'data-at': `${level}:${i + 1}` });
         tile.append(svgEl('rect', { x: x - 16, y: y - 16, width: 32, height: 32, rx: 9, class: 'dd-space' }),
           svgEl('text', { x, y: y + 5, class: 'dd-space-icon' }, ICONS[color]));
         tile.append(svgEl('title', {}, `Level ${level}, space ${i + 1}: ${r.groups[color]}`));
@@ -232,6 +273,10 @@ UI.doodle = (() => {
       grp.classList.toggle('empty', !r.players.some((q) => q.level === level));
       grp.querySelector('.dd-gate-icon').textContent = level === 3 ? '🏆' : (mine?.level === level && mine.colors === 15 ? '🏁' : '🔒');
       grp.querySelector('.dd-gate').classList.toggle('open', mine?.level === level && mine.colors === 15);
+      grp.querySelectorAll('.dd-space-g').forEach((tile) => {
+        const color = +tile.getAttribute('class').match(/color-(\d)/)[1];
+        tile.classList.toggle('have', mine?.level === level && !!(mine.colors & (1 << color)));
+      });
     });
     // pawns: share a space by fanning out; hop along the track when they move
     const layer = race.svg.querySelector('.dd-pawns'), seen = new Set();
@@ -244,7 +289,7 @@ UI.doodle = (() => {
       if (!pawn) {
         const g = svgEl('g', { class: `dd-pawn${q.id === S.me.id ? ' me' : ''}` });
         g.append(svgEl('ellipse', { cx: 0, cy: 11, rx: 9, ry: 3, class: 'dd-pawn-shadow' }),
-          svgEl('circle', { r: 10, cy: 0, fill: player?.color || '#777', class: 'dd-pawn-body' }),
+          svgEl('circle', { r: 9.5, cy: 0, fill: player?.color || '#777', class: 'dd-pawn-body' }),
           svgEl('text', { y: 4, class: 'dd-pawn-letter' }, (player?.name || '?').replace(/^🤖\s*/, '').slice(0, 1).toUpperCase()),
           svgEl('title', {}, ''));
         layer.append(g);
@@ -253,10 +298,14 @@ UI.doodle = (() => {
       }
       pawn.g.querySelector('title').textContent = `${player?.name || 'Player'}: level ${q.level}, ${q.position ? `space ${q.position}` : 'start'}`;
       const mates = groups[`${q.level}:${q.position}`], k = mates.indexOf(q.id), n = mates.length;
-      const fan = n > 1 ? [(k % 3 - (Math.min(n, 3) - 1) / 2) * 11, k >= 3 ? 9 : -2] : [0, -2];
+      const fan = n > 1 ? [(k % 3 - (Math.min(n, 3) - 1) / 2) * 13, k >= 3 ? 10 : -4] : [0, -2];
       const place = (level, pos, f = [0, -2]) => { const [x, y] = spot(level, pos); return `translate(${x + f[0]}px, ${y + f[1]}px)`; };
       const target = place(q.level, q.position, fan);
       const was = pawn.at, now = [q.level, q.position];
+      if (was && (was[0] !== now[0] || was[1] !== now[1]) && q.position) {
+        const tile = race.svg.querySelector(`[data-at="${q.level}:${q.position}"]`);
+        if (tile) { tile.classList.remove('land'); void tile.getBBox(); setTimeout(() => tile.classList.add('land'), 220 * Math.min(8, Math.abs(q.last || 1))); }
+      }
       if (was && (was[0] !== now[0] || was[1] !== now[1]) && motionOK()) {
         // the route it took: forward space by space, through the gate (to start, or up a level)
         const frames = [];
@@ -358,7 +407,7 @@ UI.doodle = (() => {
     const d = S.doodle;
     if (d.round !== drawnRound || d.strokes.length < drawnCount) {
       // a fresh sheet, with a marker of its own colour (and a slightly wobbly, inky line)
-      svg.innerHTML = '<defs><filter id="ddMarker" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs>';
+      svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs>';
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
       if (d.round !== drawnRound) $('ddGuess').value = '';
       drawnRound = d.round; drawnCount = 0;
@@ -445,6 +494,7 @@ UI.doodle = (() => {
       : d.mode === 'race' ? '⚡ First correct guess takes the picture.' : '🙌 Everyone can score; the first gets +2.'));
     renderGallery(d.gallery);
     renderBoard(d);
+    scene3d(d);
     tick();
     // Focus once per picture on keyboard devices without interrupting another control.
     if (d.stage === 'draw' && S.phase === 'playing' && !$('ddGuess').disabled && focusRound !== d.round) {
@@ -454,6 +504,259 @@ UI.doodle = (() => {
     }
   }
 
+  // 🎲 the 3D board: shown over the paper once a board-race picture is finished. Three stepped tiers (level 1 in
+  // front, level 3 high at the back), and pawns that hop space by space from where the last look left them.
+  const TILE_HEX = [0x4fb873, 0xf28a4b, 0x56a6e6, 0xb88be6];
+  function makeBoard3D(host) {
+    const T = window.THREE;
+    const renderer = window.GL3?.renderer({ alpha: false }, { cap: 1.5 });
+    if (!renderer) return null;
+    const scene = new T.Scene();
+    scene.background = new T.Color(0x2a1d3d);
+    const st = GL3.stage(renderer, scene, { hemi: [0xfff1dc, 0x4a3a60, 0.75], key: { pos: [-7, 20, 11], area: 14, i: 0.85 }, exposure: 'none', env: false });
+    const camera = new T.PerspectiveCamera(40, 1, 0.5, 140);
+    host.append(renderer.domElement);
+    const disposables = [];
+    const keep = (x) => (disposables.push(x), x);
+    const tex = (draw, w = 128, h = 128) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      draw(c.getContext('2d'), w, h);
+      return keep(new T.CanvasTexture(c));
+    };
+    const emojiTex = (e, size = 92) => tex((g, w, h) => { g.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, w / 2, h / 2 + 6); });
+    const wordTex = (text, color, w = 512, h = 128, font = 84) => tex((g) => { g.font = `900 ${font}px "Baloo 2", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(text, w / 2, h / 2 + 6); }, w, h);
+    const std = (color, extra = {}) => keep(new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...extra }));
+    const SP = 2.05, ROWZ = 1.15;
+    const tierY = (l) => (l - 1) * 1.15, tierZ = (l) => 4.9 - (l - 1) * 5.0;
+    const at = (level, pos) => {  // pos 0 start, 1..16 spaces, 17 gate
+      const col = pos <= 8 ? pos : 17 - pos, row = pos <= 8 ? -1 : 1;
+      return new T.Vector3(-8.2 + col * SP, tierY(level) + 0.32, tierZ(level) + row * ROWZ);
+    };
+    const tileGeo = keep(new T.BoxGeometry(1.8, 0.3, 1.8)), iconGeo = keep(new T.PlaneGeometry(1.4, 1.4));
+    const tileMats = TILE_HEX.map((c) => std(c)), iconMats = ICONS.map((e) => keep(new T.MeshBasicMaterial({ map: emojiTex(e), transparent: true, depthWrite: false })));
+    const tiles = {};  // `${level}:${pos}` -> mesh
+    const wood = std(0xc99659, { roughness: 0.8 }), woodDark = std(0x8a5a3c, { roughness: 0.85 }), road = std(0xe6cf9f, { roughness: 0.9 });
+    const gates = [];
+    function build(layouts) {
+      for (let l = 1; l <= 3; l++) {
+        const y = tierY(l), z = tierZ(l), h = y + 0.7;
+        const slab = new T.Mesh(keep(new T.BoxGeometry(20.6, h, 4.7)), wood);
+        slab.position.set(0.3, y + 0.17 - h / 2, z); slab.receiveShadow = true; slab.castShadow = true; scene.add(slab);
+        const lip = new T.Mesh(keep(new T.BoxGeometry(20.8, 0.12, 4.9)), woodDark);
+        lip.position.set(0.3, y + 0.2, z); lip.receiveShadow = true; scene.add(lip);
+        for (const row of [-1, 1]) {
+          const strip = new T.Mesh(keep(new T.BoxGeometry(SP * 8 + 0.6, 0.06, 0.7)), road);
+          strip.position.set(-8.2 + SP * 4, y + 0.2, z + row * ROWZ); strip.receiveShadow = true; scene.add(strip);
+        }
+        const bend = new T.Mesh(keep(new T.BoxGeometry(0.7, 0.06, ROWZ * 2 + 0.7)), road);
+        bend.position.set(-8.2 + SP * 8 + 0.9, y + 0.2, z); scene.add(bend);
+        const label = new T.Sprite(keep(new T.SpriteMaterial({ map: tex((g, w, hh) => {
+          g.fillStyle = '#6b4b7a'; g.beginPath(); g.roundRect(8, 8, w - 16, hh - 16, 40); g.fill();
+          g.font = '900 76px "Baloo 2", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff3d6'; g.fillText(`LEVEL ${l}`, w / 2, hh / 2 + 6);
+        }, 512, 128) })));
+        label.scale.set(2.6, 0.65, 1); label.position.set(9.9, y + 1.25, z); scene.add(label);
+        // start, the sixteen spaces and the gate
+        const go = new T.Mesh(tileGeo, std(0xfffdf6)); go.position.copy(at(l, 0)); go.position.y -= 0.17; go.castShadow = go.receiveShadow = true; scene.add(go);
+        const goWord = new T.Mesh(keep(new T.PlaneGeometry(1.5, 0.55)), keep(new T.MeshBasicMaterial({ map: wordTex('GO', '#a4471a', 256, 96, 80), transparent: true })));
+        goWord.rotation.x = -Math.PI / 2; goWord.position.copy(at(l, 0)); goWord.position.y += 0.0; scene.add(goWord);
+        layouts[l - 1].forEach((color, i) => {
+          const m = new T.Mesh(tileGeo, tileMats[color]);
+          m.position.copy(at(l, i + 1)); m.position.y -= 0.17; m.castShadow = m.receiveShadow = true;
+          const icon = new T.Mesh(iconGeo, iconMats[color]); icon.rotation.x = -Math.PI / 2; icon.position.y = 0.16; m.add(icon);
+          scene.add(m); tiles[`${l}:${i + 1}`] = m;
+        });
+        const gp = at(l, 17), gate = new T.Group();
+        const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.16, 10, 24, Math.PI)), std(l === 3 ? 0xf0b429 : 0x6b4b7a, { metalness: l === 3 ? 0.5 : 0.05, roughness: 0.4 }));
+        arch.position.y = 0.55; arch.castShadow = true;
+        for (const s of [-1, 1]) { const post = new T.Mesh(keep(new T.CylinderGeometry(0.16, 0.18, 0.6, 10)), arch.material); post.position.set(s * 0.75, 0.25, 0); post.castShadow = true; gate.add(post); }
+        const sign = new T.Sprite(keep(new T.SpriteMaterial({ map: emojiTex(l === 3 ? '🏆' : '🔒') })));
+        sign.scale.set(0.8, 0.8, 1); sign.position.y = 1.55;
+        gate.add(arch, sign); gate.position.copy(gp); gate.position.y -= 0.2; gate.scale.setScalar(1.25);
+        scene.add(gate); gates.push({ gate, sign, arch, level: l });
+      }
+      const floor = new T.Mesh(keep(new T.CircleGeometry(30, 48)), std(0x3b2a52, { roughness: 1 }));
+      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.55; floor.receiveShadow = true; scene.add(floor);
+    }
+    const unlockTex = emojiTex('🏁'), lockTex = emojiTex('🔒');
+    // pawns
+    const pawnGeo = keep(new T.LatheGeometry([[0, 0], [0.42, 0], [0.45, 0.07], [0.36, 0.16], [0.24, 0.32], [0.17, 0.62], [0.27, 0.72], [0.27, 0.78], [0, 0.8]].map(([x, y]) => new T.Vector2(x, y)), 24));
+    const headGeo = keep(new T.SphereGeometry(0.24, 20, 14)), ringGeo = keep(new T.TorusGeometry(0.5, 0.06, 8, 32));
+    const pawns = new Map();
+    function pawnFor(q) {
+      let p = pawns.get(q.id);
+      if (p) return p;
+      const player = ctx.player(q.id), g = new T.Group();
+      const mat = std(player?.color || '#888', { roughness: 0.35, metalness: 0.1 });
+      const body = new T.Mesh(pawnGeo, mat), head = new T.Mesh(headGeo, mat);
+      head.position.y = 0.98; body.castShadow = head.castShadow = true;
+      body.scale.setScalar(1.35); head.scale.setScalar(1.35); head.position.y = 1.32;
+      g.add(body, head);
+      const letter = new T.Sprite(keep(new T.SpriteMaterial({ map: wordTex((player?.name || '?').replace(/^🤖\s*/, '').slice(0, 1).toUpperCase(), '#ffffff', 128, 128, 90), depthTest: false })));
+      letter.scale.set(0.8, 0.8, 1); letter.position.y = 2.05; g.add(letter);
+      if (q.id === S.me.id) { ringGeo.scale(1.3, 1.3, 1.3); const ring = new T.Mesh(ringGeo, std(0xffd166, { emissive: 0x7a5200, metalness: 0.4 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; g.add(ring); }
+      scene.add(g);
+      p = { g, at: null, colors: 0, path: [], t: 0, seg: null };
+      pawns.set(q.id, p);
+      return p;
+    }
+    // effects: landing puffs, color pops and level-up confetti
+    const fx = [];
+    const puffGeo = keep(new T.RingGeometry(0.3, 0.45, 24)), bitGeo = keep(new T.BoxGeometry(0.12, 0.12, 0.03));
+    function puff(pos, color = 0xffffff) {
+      const m = new T.Mesh(puffGeo, new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide }));
+      m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y = pos.y - 0.28; scene.add(m);
+      fx.push({ m, life: 0.45, age: 0, kind: 'puff' });
+    }
+    function confetti(pos) {
+      for (let i = 0; i < 46; i++) {
+        const m = new T.Mesh(bitGeo, new T.MeshBasicMaterial({ color: TILE_HEX[i % 4], transparent: true, side: T.DoubleSide }));
+        m.position.copy(pos).add(new T.Vector3(0, 1, 0));
+        const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 3;
+        scene.add(m);
+        fx.push({ m, life: 1.6, age: 0, kind: 'bit', v: new T.Vector3(Math.cos(a) * s * 0.5, 4 + Math.random() * 3, Math.sin(a) * s * 0.5), spin: new T.Vector3(Math.random() * 9, Math.random() * 9, 0) });
+      }
+    }
+    function pulse(level, pos) {
+      const tile = tiles[`${level}:${pos}`];
+      if (tile) fx.push({ m: tile, life: 0.6, age: 0, kind: 'pulse' });
+    }
+    // route between two spots, through the gate when it lapped or went up a level
+    function route(from, to) {
+      const out = []; let [lv, pos] = from;
+      for (let i = 0; i < 24 && (lv !== to[0] || pos !== to[1]); i++) {
+        pos += 1;
+        if (pos > 16) {
+          out.push({ level: lv, pos: 17 });
+          if (lv !== to[0]) { out.push({ level: to[0], pos: 0, big: true }); lv = to[0]; pos = 0; continue; }
+          pos = 0;
+        }
+        out.push({ level: lv, pos });
+      }
+      return out;
+    }
+    let fanOf = new Map();
+    function spotFor(id, level, pos) {
+      const v = at(level, pos), k = fanOf.get(id);
+      if (k) { v.x += k[0]; v.z += k[1]; }
+      return v;
+    }
+    let shown = false, raf = 0, last = 0, sway = 0, startDelay = 0, frames = 0;
+    function update(r) {
+      const groups = {};
+      r.players.forEach((q) => { (groups[`${q.level}:${q.position}`] ||= []).push(q.id); });
+      fanOf = new Map();
+      for (const ids of Object.values(groups)) ids.forEach((id, k) => {
+        if (ids.length > 1) { const a = (k / ids.length) * Math.PI * 2; fanOf.set(id, [Math.cos(a) * 0.42, Math.sin(a) * 0.42]); }
+      });
+      const mine = r.players.find((q) => q.id === S.me.id);
+      for (const gt of gates) {
+        if (gt.level === 3) continue;
+        const open = mine?.level === gt.level && mine.colors === 15;
+        gt.sign.material.map = open ? unlockTex : lockTex;
+        gt.arch.material.color.set(open ? 0xf0a020 : 0x6b4b7a);
+      }
+      const seen = new Set();
+      for (const q of r.players) {
+        seen.add(q.id);
+        const p = pawnFor(q), now = [q.level, q.position];
+        if (!p.at) { p.g.position.copy(spotFor(q.id, ...now)); p.at = now; p.colors = q.colors; continue; }
+        if (p.at[0] !== now[0] || p.at[1] !== now[1]) {
+          const hops = route(p.at, now);
+          hops.forEach((h, i) => { h.newColor = i === hops.length - 1 && q.colors !== p.colors && q.colors !== 0; });
+          p.path.push(...hops); p.wait = startDelay;
+        }
+        p.at = now; p.colors = q.colors;
+      }
+      for (const [id, p] of pawns) if (!seen.has(id)) { scene.remove(p.g); pawns.delete(id); }
+    }
+    function step(dt) {
+      for (const [id, p] of pawns) {
+        if (p.wait > 0) { p.wait -= dt; continue; }
+        if (!p.seg && p.path.length) {
+          const h = p.path.shift(), final = !p.path.length;
+          p.seg = { from: p.g.position.clone(), to: final ? spotFor(id, h.level, h.pos) : at(h.level, h.pos), t: 0, dur: h.big ? 0.9 : 0.3, lift: h.big ? 2.6 : 0.75, h, final };
+        }
+        const s = p.seg;
+        if (s) {
+          s.t = Math.min(1, s.t + dt / s.dur);
+          const e = s.t < 0.5 ? 2 * s.t * s.t : 1 - (-2 * s.t + 2) ** 2 / 2;
+          p.g.position.lerpVectors(s.from, s.to, e);
+          p.g.position.y += Math.sin(Math.PI * s.t) * s.lift;
+          const squash = s.t > 0.85 ? 1 - (s.t - 0.85) * 1.6 : 1 + Math.sin(Math.PI * s.t) * 0.12;
+          p.g.scale.set(2 - squash, squash, 2 - squash);
+          p.g.rotation.y += dt * (s.h.big ? 9 : 0);
+          if (s.t >= 1) {
+            p.g.scale.set(1, 1, 1); p.g.rotation.y = 0;
+            puff(p.g.position, s.final ? 0xffe39a : 0xffffff);
+            ctx.sfx?.(s.final ? 'tap' : 'tick');
+            if (s.h.pos === 17 || s.h.big) confetti(p.g.position);
+            if (s.final && s.h.newColor) pulse(s.h.level, s.h.pos);
+            p.seg = null;
+          }
+        }
+      }
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const f = fx[i]; f.age += dt; const k = f.age / f.life;
+        if (f.kind === 'puff') { f.m.scale.setScalar(1 + k * 2.2); f.m.material.opacity = 0.8 * (1 - k); }
+        else if (f.kind === 'bit') { f.v.y -= 9.8 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin.x * dt; f.m.rotation.y += f.spin.y * dt; f.m.material.opacity = 1 - Math.max(0, k - 0.6) / 0.4; }
+        else if (f.kind === 'pulse') { const s = 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.35; f.m.scale.set(s, 1 + (s - 1) * 2, s); }
+        if (k >= 1) {
+          if (f.kind === 'pulse') f.m.scale.set(1, 1, 1);
+          else { scene.remove(f.m); f.m.material.dispose(); }
+          fx.splice(i, 1);
+        }
+      }
+    }
+    function frame(now) {
+      if (!shown || !host.isConnected) { raf = 0; return; }
+      const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.016); last = now; frames++;
+      sway += dt;
+      const w = host.clientWidth || 300, h = host.clientHeight || 300;
+      if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) {
+        renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+      }
+      const a = Math.sin(sway * 0.35) * 0.12, fit = Math.max(1, 1.15 / Math.max(0.6, camera.aspect));
+      camera.position.set(Math.sin(a) * 9 * fit, 22.5 * fit, 1.2 + 13.5 * fit);
+      camera.lookAt(0.3, 0.8, -0.2);
+      step(dt);
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(frame);
+    }
+    let built = '';
+    return {
+      prepare(r) {
+        const key = JSON.stringify(r.layouts);
+        if (key !== built) { build(r.layouts); built = key; }
+        update(r);
+        renderer.setSize(host.clientWidth || 300, host.clientHeight || 300, false);
+        renderer.compile?.(scene, camera);
+      },
+      show(r) {
+        const key = JSON.stringify(r.layouts);
+        if (key !== built) { build(r.layouts); built = key; }
+        startDelay = shown ? 0 : 0.45;   // a beat to take the board in before anyone moves
+        update(r);
+        if (!shown) { shown = true; last = 0; raf ||= requestAnimationFrame(frame); }
+      },
+      hide() {
+        shown = false;
+        for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.scale.set(1, 1, 1); p.g.rotation.y = 0; if (p.at) p.g.position.copy(spotFor(id, ...p.at)); }
+      },
+      advance(secs) { for (let t = 0; t < secs; t += 0.05) step(0.05); },
+      where: (id) => { const p = pawns.get(id); return p && [p.g.position.x, p.g.position.z, ...(p.at || [])]; },
+      at: (level, pos) => { const v = at(level, pos); return [v.x, v.z]; },
+      moving: () => [...pawns.values()].filter((p) => p.seg || p.path.length).length,
+      frames: () => frames,
+      dispose() {
+        shown = false; cancelAnimationFrame(raf);
+        for (const f of fx) if (f.kind !== 'pulse') f.m.material.dispose();
+        scene.traverse((m) => { if (m.material && !disposables.includes(m.material)) m.material.dispose?.(); });
+        disposables.forEach((x) => x.dispose?.());
+        st.dispose(); renderer.dispose(); renderer.domElement.remove();
+      },
+    };
+  }
+
   function turnText(s) {
     const d = s.doodle;
     if (s.phase !== 'playing') return null;
@@ -461,5 +764,5 @@ UI.doodle = (() => {
   }
   const myMove = (s) => s.doodle.stage === 'draw' && !s.doodle.solvers.some(([pid]) => pid === s.me.id) && !s.me.spectator;
 
-  return { mount, render, unmount, turnText, myMove, ownSounds: true };  // wrong guesses stay quiet; a rival's solve has its own sound
+  return { mount, render, unmount, turnText, myMove, ownSounds: true, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
 })();
