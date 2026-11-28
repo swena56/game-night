@@ -77,4 +77,79 @@ with patch.object(putt, "simulate", return_value=(game.hole["cup"], "cup", [game
     game.putt(0, math.pi / 2, 0.5)
 detail = game.view(host)["putt"]["scoreHistory"][0][0]
 assert detail == {"status": "holed", "played": 2, "water": 1, "discount": 1, "score": 2, "adjustment": 0}
+room, host = lobby()
+room.change_settings(host, {"course_code": "P1-mixed-3-00000003"})
+room.change_settings(host, {"strokes": 6})
+room.start()
+game = room.game
+assert game.hole["par"] == 7
+with patch.object(putt, "simulate", return_value=(game.hole["tee"], "stop", [game.hole["tee"]])):
+    for _ in range(6):
+        game.putt(0, math.pi / 2, 0.5)
+assert game.cards[0] == [8], (game.cards, game.strokes, game.cap, game.shot)
+assert game.score_history[0][0]["status"] == "capped"
+assert game.score_history[0][0]["adjustment"] == 2
+assert game.shot["outcome"] == ["Stroke cap · scores 8"]
+
+room, host = lobby()
+room.change_settings(host, {"preview": 1})
+room.start()
+game = room.game
+game.hole = {"cells": [(0, 0), (0, 1)], "kinds": {}, "slope": None, "bumpers": [],
+             "cup": (0.5, 1.5), "path": [(0, 0), (0, 1)], "tee": (0.5, 0.35)}
+game.course = None
+for start, angle, contact in [
+    ((0.061, 0.5), math.pi, [0.06, 0.5]),
+    ((0.5, 0.061), -math.pi / 2, [0.5, 0.06]),
+]:
+    for power in (0.02, 0.5):
+        game.balls[0] = list(start)
+        game.previews.clear()
+        game.act(host, {"type": "preview", "angle": angle, "power": power})
+        prediction = game.view(host)["putt"]["preview"]
+        hits = []
+        _, _, frames = putt.simulate(game.get_course(), start, angle, power, hits=hits)
+        assert prediction["kind"] == "wall" and prediction["point"] == frames[1] == contact
+        assert any(hit[3] == "wall" for hit in hits) == (power > 0.02)
+
+drill_shots = {
+    "soft": (90, 0.25), "bank": (110, 0.45), "sand": (90, 0.55),
+    "windmill": (90, 0.35), "ramp": (90, 0.7),
+}
+for preset, (angle, power) in drill_shots.items():
+    room, host = lobby()
+    room.change_settings(host, {"course": "practice", "drill": preset, "timer": 30})
+    room.start()
+    game = room.game
+    assert room.deadline is None and game.balls[0] == list(putt.PRACTICE_DRILLS[preset][2])
+    with patch.object(putt.time, "time", return_value=0):
+        game.act(host, {"type": "putt", "angle": math.radians(angle), "power": power})
+    drill = game.view(host)["putt"]["drill"]
+    assert drill["done"] and drill["results"][-1]["success"], (preset, drill)
+    assert room.phase == "playing" and not room.history
+    try:
+        game.act(host, {"type": "putt", "angle": 0, "power": 0.5})
+    except GameError:
+        pass
+    else:
+        raise AssertionError("A second drill shot was accepted before retry")
+    game.act(host, {"type": "retry_drill"})
+    assert not game.shot and not game.holed[0] and game.balls[0] == list(game.hole["tee"])
+    game.act(host, {"type": "putt", "angle": -math.pi / 2, "power": 0.05})
+    drill = game.view(host)["putt"]["drill"]
+    assert drill["attempt"] == 2 and not drill["results"][-1]["success"] and len(drill["results"]) == 2
+
+room, host = lobby()
+room.add_player("Second player")
+room.change_settings(host, {"course": "practice", "drill": "soft"})
+try:
+    room.start()
+except GameError as error:
+    assert "for one player" in str(error)
+else:
+    raise AssertionError("A solo drill accepted two players")
+room.change_settings(host, {"drill": "full"})
+room.start()
+assert room.game.view(host)["putt"]["drill"] is None
+
 print("Putt Party feedback checks passed")

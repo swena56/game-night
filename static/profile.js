@@ -159,6 +159,11 @@ const Profile = (() => {
     const improves = (target) => target == null || (lowerRecord(kind) ? current < target : current > target);
     const newBest = (!wins || b.recent.length === 5) && improves(best);
     if (newBest) b.best = current;
+    const card = rules.daily && Array.isArray(me.recordHoles) ? me.recordHoles : null;
+    const bestHoles = b.bestHoles;
+    const holeDeltas = card && Array.isArray(bestHoles) && bestHoles.length === card.length
+      ? card.map((value, i) => value - bestHoles[i]) : null;
+    if (card && (newBest || (!holeDeltas && value === best))) b.bestHoles = card.slice();
     const keys = Object.keys(records);
     if (keys.length > 256) {
       keys.sort((a, b) => records[a].recent.at(-1)[1] - records[b].recent.at(-1)[1] || a.localeCompare(b));
@@ -180,7 +185,7 @@ const Profile = (() => {
       value === previous ? 'Matched your recent best' : improves(previous) ? 'New recent best' :
       `${gap} ${lowerRecord(kind) ? 'over' : 'short of'} your recent best`;
     const verb = kind === 'lowPoints' && next === 0 ? 'match' : 'beat';
-    return { text: `${result}. Next round, ${verb} ${recordValue(next, kind)}.`, reward: newBest && best != null };
+    return { text: `${result}. Next round, ${verb} ${recordValue(next, kind)}.`, reward: newBest && best != null, holeDeltas };
   }
 
   function replayGoal(S) {
@@ -188,6 +193,12 @@ const Profile = (() => {
     const key = last && `${S.code}:${last.at}`;
     const result = get().last;
     return result?.key === key ? result?.goal || '' : '';
+  }
+
+  function dailyDeltas(S) {
+    const last = S.history?.at(-1);
+    const result = get().last;
+    return last?.record?.daily && result?.key === `${S.code}:${last.at}` ? result.holeDeltas : null;
   }
 
   // ♟ Elo for chess (#25): bots have fixed ratings, people bring their own; a quicker K for the first 20 games
@@ -256,7 +267,8 @@ const Profile = (() => {
     delete p.pend; delete p.pendXp;
     const from = (p.xp || 0) - pendXp;
     news.push(...upNews(gain(p, lines)));
-    p.last = { key, game: gid, from, to: p.xp, lines: [...lines, ...pend], goal: benchmark?.text };
+    p.last = { key, game: gid, from, to: p.xp, lines: [...lines, ...pend], goal: benchmark?.text,
+      holeDeltas: benchmark?.holeDeltas ?? undefined };
     return news;
   }
 
@@ -590,7 +602,7 @@ const Profile = (() => {
   const played = (gid) => get().games[gid]?.played || 0;
   const lastAt = (gid) => get().games[gid]?.lastAt || '';
 
-  return { chessElo, onState, replayGoal, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
+  return { chessElo, onState, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
     xpCard, homeLine, iconPicker, look, level, levelOf, xpFor, unlocked, unlockAt, titleName, lockText, sync, dev, migrate, UNLOCKS, PACKS,
     saveLessonProgress,
     set onSynced(f) { onSynced = f; }, set onLook(f) { onLook = f; } };

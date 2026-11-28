@@ -1,13 +1,15 @@
 // Doodle Dash: strokes arrive from the server as they start; each new stroke animates over its time slot.
 UI.doodle = (() => {
   let hintSeen = { round: 0, hint: '' };
-  let S, ctx, svg, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, seenSolved = '', lastTick = 0;
+  let focusRound = 0;
+  let boardKey = '';
+  let S, ctx, svg, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
   const NS = 'http://www.w3.org/2000/svg';
   const MARKERS = ['#2b2140', '#1d4ed8', '#b91c1c', '#047857', '#7c3aed', '#c2410c'];
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; seenSolved = '';
+    drawnRound = 0; drawnCount = 0; seenSolved = ''; focusRound = 0; boardKey = '';
     main.innerHTML = `<div class="dd">
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span></div>
       <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div></div>
@@ -18,25 +20,44 @@ UI.doodle = (() => {
         <button class="primary" id="ddSend">Guess</button>
       </form>
       <div id="ddStatus" class="dd-status"></div></div>`;
-    side.innerHTML = '<div class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
+    side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
     $('ddForm').onsubmit = (e) => {
       e.preventDefault();
+      if ($('ddSend').disabled) return;
       const text = $('ddGuess').value.trim();
       if (!text) return;
       $('ddGuess').value = '';
       ctx.quiet(ctx.act('guess', { text }));
     };
     tickTimer = setInterval(tick, 200);
+    penFrame = requestAnimationFrame(drawPen);
   }
 
-  function unmount() { clearInterval(tickTimer); }
+  function unmount() { clearInterval(tickTimer); cancelAnimationFrame(penFrame); }
+
+  function drawPen() {
+    if (!svg?.isConnected) return;
+    let tip = svg.querySelector('.dd-pen-tip');
+    if (!tip) { tip = document.createElementNS(NS, 'circle'); tip.setAttribute('class', 'dd-pen-tip'); tip.setAttribute('r', '1.5'); svg.append(tip); }
+    const path = [...svg.querySelectorAll('.dd-ink')].at(-1);
+    const visible = path && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused;
+    tip.style.display = visible ? '' : 'none';
+    if (visible) {
+      const length = path.getTotalLength(), animation = path.getAnimations().at(-1);
+      const fraction = animation ? Math.min(1, Math.max(0, (animation.currentTime || 0) / 100)) : 1;
+      const offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
+      const p = path.getPointAtLength(length * (animation ? 1 - offset : fraction));
+      tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y); svg.append(tip);
+    }
+    penFrame = requestAnimationFrame(drawPen);
+  }
 
   // progress bar and lockout countdown move smoothly between server updates
   function tick() {
     if (!S?.doodle || !$('ddBar')) return;
-    const d = S.doodle, since = (performance.now() - receivedAt) / 1000;
-    const drawn = d.stage === 'draw' ? d.drawn + since / d.secs : 1;
+    const d = S.doodle, since = S.paused ? 0 : (performance.now() - receivedAt) / 1000;
+    const drawn = d.stage === 'draw' ? d.drawn + Math.max(0, since - (d.ready_in || 0)) / d.secs : 1;
     const last = drawn >= 1 && d.stage === 'draw';  // finished drawing: the bar becomes the last-chance timer
     const width = last ? (d.left - since) / d.grace : drawn;
     $('ddBar').style.width = `${Math.max(0, Math.min(1, width)) * 100}%`;
@@ -48,13 +69,13 @@ UI.doodle = (() => {
     }
     const locked = Math.max(0, d.locked - since);
     const me = S.doodle.solvers.some(([pid]) => pid === S.me.id);
-    const live = S.phase === 'playing' && d.stage === 'draw' && !S.me.spectator && !me && ctx.act;
-    // a lockout only makes the box read-only, so the keyboard stays up; it is cleared when the round ends
+    const live = S.phase === 'playing' && !S.paused && d.stage === 'draw' && !S.me.spectator && !me && ctx.act;
+    // Players can prepare the next guess during the lockout, but cannot send it yet.
     $('ddGuess').disabled = !live;
-    $('ddGuess').readOnly = locked > 0;
-    $('ddSend').disabled = !live || locked > 0;
+    $('ddSend').disabled = !live || locked > 0 || since < (d.ready_in || 0);
     if (d.stage !== 'draw' || me) $('ddGuess').value = '';
-    $('ddStatus').textContent = locked > 0 ? `❌ Locked for ${Math.ceil(locked)}s` : me ? `✅ You got it: ${(d.answer || '').toUpperCase()}` : '';
+    $('ddStatus').textContent = locked > 0 ? `⏳ Guess again in ${Math.ceil(locked)}s` : me ? `✅ You got it: ${(d.answer || '').toUpperCase()}` : '';
+    if ($('ddBoardSteps') && d.board_race) $('ddBoardSteps').textContent = `Correct guess: ${Math.max(1, 6 - Math.floor(Math.min(1, drawn) * 6))} spaces`;
   }
 
   function addStroke(dPath, animSecs, delay) {
@@ -62,8 +83,85 @@ UI.doodle = (() => {
     p.setAttribute('d', dPath);
     p.setAttribute('pathLength', '1');
     p.setAttribute('class', 'dd-ink');
-    if (animSecs > 0) p.style.animation = `dddraw ${animSecs}s linear ${-delay}s both`;
+    if (animSecs > 0) {
+      p.style.strokeDasharray = '1';
+      p.style.animation = `dddraw ${animSecs}s linear ${-delay}s both`;
+    }
     svg.append(p);
+  }
+
+  function renderBoard(d) {
+    const panel = $('ddBoardPanel'), board = $('ddBoard');
+    const key = JSON.stringify([d.board, d.board_race, d.round, d.rounds]);
+    if (key === boardKey) return;
+    boardKey = key;
+    panel.hidden = !d.board && !d.board_race;
+    if (d.board_race) {
+      const race = d.board_race;
+      panel.querySelector('p').textContent = 'Collect all four picture colors to reach the next level.';
+      board.classList.add('dd-board-race');
+      board.innerHTML = '';
+      const current = ctx.el('p', `dd-board-current color-${race.color}`, `Picture color: ${race.groups[race.color]}`);
+      board.append(current, ctx.el('p', 'hint left', ''));
+      board.lastChild.id = 'ddBoardSteps';
+      for (let level = 1; level <= 3; level++) {
+        const title = ctx.el('strong', 'dd-board-label', `Level ${level}`);
+        const track = ctx.el('div', 'dd-race-track');
+        for (let slot = 0; slot < 16; slot++) {
+          const cell = ctx.el('div', `dd-race-cell color-${slot % 4}`);
+          cell.style.gridRow = slot < 8 ? '1' : '2';
+          cell.style.gridColumn = String(slot < 8 ? slot + 1 : 16 - slot);
+          for (const progress of race.players.filter((p) => p.level === level && p.position === slot)) {
+            const player = ctx.player(progress.id);
+            const marker = ctx.el('span', 'dd-board-marker', (player?.name || '?').replace(/^🤖\s*/, '').slice(0, 1).toUpperCase());
+            marker.style.background = player?.color || '#777';
+            marker.title = player?.name || 'Player';
+            marker.setAttribute('aria-label', `${player?.name || 'Player'}: level ${level}, space ${slot + 1}`);
+            cell.append(marker);
+          }
+          track.append(cell);
+        }
+        board.append(title, track);
+      }
+      for (const progress of race.players) {
+        const player = ctx.player(progress.id);
+        const row = ctx.el('div', 'dd-race-player');
+        row.append(ctx.el('span', '', `${player?.name || 'Player'} · L${progress.level}`));
+        race.groups.forEach((name, i) => {
+          const chip = ctx.el('span', `dd-race-chip color-${i}${progress.colors & (1 << i) ? ' earned' : ''}`, progress.colors & (1 << i) ? '✓' : '·');
+          chip.title = `${name}: ${progress.colors & (1 << i) ? 'collected' : 'needed'}`;
+          chip.setAttribute('aria-label', chip.title);
+          row.append(chip);
+        });
+        board.append(row);
+      }
+      return;
+    }
+    if (!d.board) return;
+    board.classList.remove('dd-board-race');
+    board.innerHTML = '';
+    for (let level = 1; level <= 3; level++) {
+      const row = ctx.el('div', 'dd-board-row');
+      row.append(ctx.el('strong', 'dd-board-label', `Level ${level}`));
+      for (let round = 1; round <= d.rounds; round++) {
+        if (Math.floor((round - 1) * 3 / d.rounds) + 1 !== level) continue;
+        const cell = ctx.el('div', `dd-board-cell${round === d.round ? ' current' : ''}${round < d.round ? ' past' : ''}`);
+        cell.append(ctx.el('span', 'dd-board-number', String(round)));
+        for (const [pid, pos] of Object.entries(d.board)) {
+          if (pos !== round) continue;
+          const player = ctx.player(pid);
+          const marker = ctx.el('span', 'dd-board-marker', (player?.name || '?').replace(/^🤖\s*/, '').slice(0, 1).toUpperCase());
+          marker.style.background = player?.color || '#777';
+          marker.title = player?.name || 'Player';
+          marker.setAttribute('aria-label', `${player?.name || 'Player'}: picture ${round}`);
+          cell.append(marker);
+        }
+        row.append(cell);
+      }
+      board.append(row);
+    }
+    const waiting = Object.entries(d.board).filter(([, pos]) => pos === 0).map(([pid]) => ctx.player(pid)?.name || 'Player');
+    if (waiting.length) board.append(ctx.el('p', 'hint left', `Start: ${waiting.join(', ')}`));
   }
 
   function renderGallery(gallery) {
@@ -125,18 +223,47 @@ UI.doodle = (() => {
       // a fresh sheet, with a marker of its own colour (and a slightly wobbly, inky line)
       svg.innerHTML = '<defs><filter id="ddMarker" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs>';
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
+      if (d.round !== drawnRound) $('ddGuess').value = '';
       drawnRound = d.round; drawnCount = 0;
     }
-    for (let i = drawnCount; i < d.strokes.length; i++) {
-      const newest = i === d.strokes.length - 1;
-      if (d.stage === 'reveal') addStroke(d.strokes[i], 0.35, -(i - drawnCount) * 0.12);  // finish quickly
-      else if (newest && d.age < d.per) addStroke(d.strokes[i], d.per * 0.9, Math.min(d.age, d.per * 0.9));
-      else addStroke(d.strokes[i], 0, 0);
+    if (d.partial_ink) {
+      const paths = svg.querySelectorAll('.dd-ink');
+      d.strokes.forEach((shape, i) => {
+        let path = paths[i];
+        if (!path) { addStroke(shape, 0, 0); return; }
+        if (path.getAttribute('d') === shape) return;
+        const offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
+        const before = path.getTotalLength() * (1 - Math.max(0, Math.min(1, offset)));
+        path.getAnimations().forEach((animation) => animation.cancel());
+        path.setAttribute('d', shape);
+        const after = path.getTotalLength();
+        if (after > before && !S.paused) {
+          path.style.strokeDasharray = '1';
+          path.animate([{strokeDashoffset: Math.max(0, 1 - before / after)}, {strokeDashoffset: 0}], {duration: 100, fill: 'forwards'});
+        }
+      });
+    } else if (d.stage === 'draw') {
+      // Compatibility with a server that still sends whole strokes.
+      for (let i = drawnCount; i < d.strokes.length; i++) {
+        const newest = i === d.strokes.length - 1;
+        addStroke(d.strokes[i], newest && d.age < d.per ? d.per : 0, Math.min(d.age, d.per));
+      }
+    } else {
+      // A reveal can complete an existing partial stroke as well as add missing ones.
+      const paths = svg.querySelectorAll('.dd-ink');
+      d.strokes.forEach((shape, i) => {
+        if (paths[i]) { paths[i].getAnimations().forEach((a) => a.cancel()); paths[i].style.strokeDasharray = ''; paths[i].setAttribute('d', shape); }
+        else addStroke(shape, 0, 0);
+      });
     }
+    svg.querySelectorAll('.dd-ink').forEach((path) => {
+      path.style.animationPlayState = S.phase === 'playing' && !S.paused ? 'running' : 'paused';
+      path.getAnimations().forEach((animation) => { if (S.phase === 'playing' && !S.paused) animation.play(); else animation.pause(); });
+    });
     drawnCount = d.strokes.length;
 
     $('ddCat').textContent = `🏷️ ${d.category}`;
-    $('ddRound').textContent = `${d.round} / ${d.rounds}`;
+    $('ddRound').textContent = d.board_race ? `Picture ${d.round} · Board race` : `${d.level ? `Level ${d.level} · ` : ''}${d.round} / ${d.rounds}`;
     const hint = $('ddHint'); hint.innerHTML = '';
     const shownLetters = hintSeen.round === d.round ? hintSeen.hint : '';
     [...d.hint].forEach((ch, i) => hint.append(ctx.el('span', (ch === ' ' ? 'gap' : ch === '_' ? 'blank' : 'letter') + (ch !== '_' && ch !== ' ' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : ''), ch === '_' ? '' : ch)));
@@ -157,7 +284,7 @@ UI.doodle = (() => {
             + (d.solvers.length > 1 ? ` · ${d.solvers.length} got it` : '')
             + (mineAt > 0 ? ` · you were #${mineAt + 1}` : '')));
       const st = ctx.el('div', 'dd-stand'); ans.append(st);
-      standingsCard(st, d.standings, { title: `After picture ${d.round} of ${d.rounds}` });
+      standingsCard(st, d.standings, { title: d.board_race ? `Points after picture ${d.round}` : `After picture ${d.round} of ${d.rounds}` });
     }
 
     // someone getting it pops up over the picture with a ding (a big one when it's me)
@@ -179,13 +306,20 @@ UI.doodle = (() => {
     }
     box.append(ctx.el('p', 'hint left', d.mode === 'race' ? '⚡ First correct guess takes the picture.' : '🙌 Everyone can score; the first gets +2.'));
     renderGallery(d.gallery);
+    renderBoard(d);
     tick();
+    // Focus once per picture on keyboard devices without interrupting another control.
+    if (d.stage === 'draw' && S.phase === 'playing' && !$('ddGuess').disabled && focusRound !== d.round) {
+      focusRound = d.round;
+      if (matchMedia('(hover: hover) and (pointer: fine)').matches &&
+          (document.activeElement === document.body || document.activeElement === $('ddGuess'))) $('ddGuess').focus();
+    }
   }
 
   function turnText(s) {
     const d = s.doodle;
     if (s.phase !== 'playing') return null;
-    return d.stage === 'reveal' ? `🎨 It was ${d.answer}!` : `✏️ Picture ${d.round}/${d.rounds} — ${d.category}`;
+    return d.stage === 'reveal' ? `🎨 It was ${d.answer}!` : `✏️ Picture ${d.board_race ? d.round : `${d.round}/${d.rounds}`} — ${d.category}`;
   }
   const myMove = (s) => s.doodle.stage === 'draw' && !s.doodle.solvers.some(([pid]) => pid === s.me.id) && !s.me.spectator;
 

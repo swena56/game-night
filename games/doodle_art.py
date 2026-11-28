@@ -256,7 +256,8 @@ DRAWINGS = [
         "M42 30 Q50 38 58 30"]),
     ("drum", "Thing", ["drums"], [
         ellipse(50, 40, 30, 10), poly((20, 40), (20, 76)), poly((80, 40), (80, 76)), "M20 76 Q50 92 80 76",
-        poly((20, 40), (34, 82)), poly((50, 50), (50, 86)), poly((80, 40), (66, 82)), poly((30, 6), (46, 34)), poly((76, 8), (58, 34))]),
+        poly((20, 40), (34, 82)), poly((50, 50), (50, 86)), poly((80, 40), (66, 82)), poly((30, 6), (46, 34)), poly((76, 8), (58, 34)),
+        "M23 70 Q50 82 77 70", circle(30, 6, 2), circle(76, 8, 2)]),
     ("snowman", "Nature", ["snow man", "frosty"], [
         circle(50, 72, 20), circle(50, 40, 14), circle(50, 18, 10), circle(46, 16, 1.5), circle(54, 16, 1.5),
         poly((50, 20), (62, 22), (50, 23), close=True), poly((36, 40), (16, 30)), poly((64, 40), (84, 30)),
@@ -686,7 +687,8 @@ DRAWINGS = [
         circle(82, 36, 3), circle(82, 50, 3), poly((24, 78), (20, 88)), poly((76, 78), (80, 88))]),
     ("laptop", "Thing", ["computer", "notebook"], [
         "M20 60 L20 18 Q20 14 24 14 L76 14 Q80 14 80 18 L80 60", poly((10, 62), (90, 62), (84, 74), (16, 74), close=True),
-        rect(26, 20, 48, 34), rect(42, 66, 16, 5)]),
+        rect(26, 20, 48, 34), rect(42, 66, 16, 5), circle(50, 17, 1),
+        multi(*[poly((x, 63), (x, 66)) for x in (25, 32, 39, 61, 68, 75)])]),
     ("robot", "Thing", ["droid", "android", "cyborg"], [
         rect(26, 42, 48, 34), rect(32, 14, 36, 24), rect(34, 76, 10, 14), rect(56, 76, 10, 14), poly((26, 50), (12, 64)), poly((74, 50), (88, 64)),
         circle(42, 26, 4), circle(58, 26, 4), poly((50, 14), (50, 6)), circle(50, 4, 2), poly((42, 33), (58, 33)), circle(50, 58, 6)]),
@@ -721,3 +723,92 @@ DRAWINGS = [
         multi(*[poly((round(6 + 11 * k, 1), 30), (round(6 + 11 * k, 1), 76)) for k in range(1, 8)]),
         multi(*[rect(round(6 + 11 * k - 3, 1), 30, 6, 26) for k in (1, 2, 4, 5, 6)])]),
 ]
+
+# Additional everyday objects, with outlines before identifying details.
+DRAWINGS += [
+    ("hourglass", "Thing", ["sand timer"], [poly((25, 12), (75, 12)), poly((25, 88), (75, 88)), "M30 12 Q30 35 50 50 Q70 35 70 12", "M30 88 Q30 65 50 50 Q70 65 70 88", poly((37, 78), (50, 65), (63, 78))]),
+    ("paperclip", "Thing", ["paper clip"], ["M35 27 L35 72 Q35 90 50 90 Q65 90 65 72 L65 23 Q65 10 53 10 Q41 10 41 23 L41 69 Q41 77 49 77 Q57 77 57 69 L57 27"]),
+    ("toothbrush", "Thing", ["tooth brush"], [poly((12, 63), (83, 45), (87, 57), (15, 75), close=True), rect(62, 27, 22, 18), multi(*[poly((x, 27), (x, 19)) for x in (64, 70, 76, 82)])]),
+    ("telescope", "Thing", ["spyglass"], [poly((15, 43), (70, 20), (78, 38), (23, 61), close=True), poly((70, 20), (80, 16), (88, 34), (78, 38)), poly((50, 50), (50, 68)), poly((50, 68), (30, 91)), poly((50, 68), (70, 91))]),
+    ("watering can", "Thing", ["wateringcan"], [rect(24, 43, 48, 42), "M30 43 Q48 20 66 43", poly((24, 58), (9, 45), (5, 49)), multi(circle(8, 36, 1), circle(15, 33, 1), circle(4, 29, 1)), "M72 52 Q92 47 90 67 Q88 77 72 74"]),
+    ("thermometer", "Thing", ["temperature gauge"], ["M43 64 L43 20 Q43 10 50 10 Q57 10 57 20 L57 64 Q69 70 65 82 Q61 92 50 92 Q39 92 35 82 Q31 70 43 64 Z", poly((50, 30), (50, 75)), circle(50, 78, 5), multi(*[poly((57, y), (63, y)) for y in (25, 35, 45, 55)])]),
+    ("paper plane", "Thing", ["paper airplane", "paper aeroplane"], [poly((8, 42), (92, 15), (66, 85), (47, 62), close=True), poly((8, 42), (47, 62), (92, 15)), poly((47, 62), (45, 79), (57, 70))]),
+]
+
+DRAWINGS += [
+    ("pinecone", "Nature", ["pine cone"], ["M50 10 Q17 30 25 66 Q30 85 50 91 Q70 85 75 66 Q83 30 50 10 Z", poly((29,38),(50,52),(71,38)), poly((26,55),(50,69),(74,55)), poly((32,72),(50,82),(68,72))]),
+    ("coconut", "Food", [], [circle(50,54,34), circle(39,44,4), circle(56,39,4), circle(54,53,4), poly((50,20),(48,9))]),
+    ("peacock", "Animal", [], ["M50 76 Q8 68 10 43 Q13 8 50 9 Q87 8 90 43 Q92 68 50 76 Z", ellipse(50,66,12,20), circle(50,38,7),
+        poly((50, 48), (50, 74)), poly((50, 64), (20, 39)), poly((50, 57), (29, 20)), poly((50, 55), (50, 13)),
+        poly((50, 57), (71, 20)), poly((50, 64), (80, 39)), multi(circle(20, 39, 4), circle(29, 20, 4), circle(50, 16, 4), circle(71, 20, 4), circle(80, 39, 4)),
+        poly((50, 38), (56, 40), (50, 42))]),
+    ("whistle", "Sport", [], ["M20 40 Q20 25 40 25 L85 25 L85 45 L63 45 Q62 75 38 75 Q15 75 15 55 Q15 47 20 40 Z", circle(38,53,8)]),
+    ("bow tie", "Clothing", ["bowtie"], [poly((44,45),(18,30),(18,70),(44,55),close=True), poly((56,45),(82,30),(82,70),(56,55),close=True), rect(44,42,12,16)]),
+    ("backpack", "Clothing", ["rucksack"], ["M22 88 L22 35 Q22 18 50 18 Q78 18 78 35 L78 88 Z", "M37 18 Q37 8 50 8 Q63 8 63 18", rect(30,55,40,25), poly((30,63),(70,63))]),
+    ("safety pin", "Thing", ["safety pin"], ["M20 65 L72 20 Q82 12 86 23 Q88 29 80 36 L30 77 Q18 85 12 75 Q8 68 15 61", poly((20,65),(30,70)), rect(15,58,15,13)]),
+    ("keyhole", "Thing", ["key hole"], [circle(50,35,17), poly((42,50),(36,83),(64,83),(58,50))]),
+]
+
+DRAWINGS += [
+    ("ambulance", "Vehicle", [], [poly((10,40),(60,40),(60,50),(78,50),(90,63),(90,78),(10,78),close=True), circle(27,79,8), circle(75,79,8), rect(66,54,12,10), poly((33,48),(33,66)), poly((24,57),(42,57))]),
+    ("school", "Place", ["schoolhouse"], [poly((12,42),(50,16),(88,42)), rect(18,42,64,43), rect(42,61,16,24), rect(23,49,13,12), rect(64,49,13,12), poly((50,16),(50,6),(65,6),(65,14),(50,14))]),
+    ("paintbrush", "Thing", ["paint brush"], [poly((45,55),(52,10),(60,10),(57,55)), "M45 55 Q30 60 35 80 Q40 90 25 91 Q65 98 65 70 Q65 58 57 55 Z"]),
+    ("paint palette", "Thing", ["palette"], ["M50 10 Q10 10 10 50 Q10 90 50 90 Q72 90 68 72 Q65 62 78 62 Q94 62 90 42 Q85 10 50 10 Z", multi(circle(30,35,5),circle(48,25,5),circle(68,31,5),circle(26,57,5))]),
+    ("camera tripod", "Thing", ["tripod"], [rect(32,15,36,24), circle(50,27,8), poly((50,39),(50,60)), poly((50,60),(22,90)), poly((50,60),(78,90)), poly((50,60),(50,91))]),
+    ("flashlight", "Thing", ["torch"], [poly((35,40),(65,40),(60,85),(40,85),close=True), poly((35,40),(27,18),(73,18),(65,40)), poly((34,28),(66,28)), circle(50,55,4)]),
+    ("battery", "Thing", [], [rect(27,22,46,66), rect(42,12,16,10), poly((40,45),(60,45)), poly((50,35),(50,55)), poly((40,72),(60,72))]),
+    ("plug", "Thing", ["electric plug"], ["M28 40 L72 40 L72 58 Q72 78 50 78 Q28 78 28 58 Z", poly((38,40),(38,18)), poly((62,40),(62,18)), "M50 78 Q50 94 75 94"]),
+    ("light switch", "Thing", ["switch"], [rect(24,10,52,80), rect(40,28,20,42), poly((40,49),(60,49))]),
+    ("calculator", "Thing", [], [rect(22,8,56,84), rect(30,17,40,18), multi(*[rect(x,y,8,8) for y in (44,57,70) for x in (31,46,61)])]),
+    ("ruler", "Thing", [], [rect(10,32,80,36), multi(*[poly((x,32),(x,45 if x%20 else 52)) for x in range(20,90,10)])]),
+    ("protractor", "Thing", [], ["M10 75 Q10 15 50 15 Q90 15 90 75 Z", "M30 75 Q30 47 50 47 Q70 47 70 75", multi(poly((25,32),(30,40)),poly((50,16),(50,28)),poly((75,32),(70,40)))]),
+    ("compass", "Thing", ["drawing compass"], [circle(50,20,6), poly((46,26),(22,85)), poly((54,26),(78,85)), "M32 59 Q50 68 68 59"]),
+    ("stapler", "Thing", [], [poly((14,70),(83,70),(88,80),(12,80),close=True), poly((14,63),(24,39),(78,39),(85,63),close=True), poly((24,48),(76,48))]),
+    ("tape dispenser", "Thing", ["tape"], ["M12 78 L20 45 Q24 30 40 30 L55 30 Q70 30 75 50 L90 55 L83 78 Z", circle(44,52,14),circle(44,52,5),poly((75,50),(85,44),(90,55))]),
+    ("trash can", "Thing", ["bin", "garbage can"], [poly((25,34),(30,88),(70,88),(75,34)), poly((20,30),(80,30)), poly((40,30),(43,20),(57,20),(60,30)), poly((42,42),(44,80)),poly((58,42),(56,80))]),
+    ("toilet", "Thing", [], [rect(28,12,44,28), "M24 43 L76 43 Q75 70 60 74 L60 88 L38 88 L38 74 Q25 70 24 43 Z", ellipse(50,46,21,7)]),
+    ("plunger", "Thing", [], [poly((50,10),(50,58)), "M50 58 Q25 58 20 80 Q50 91 80 80 Q75 58 50 58 Z"]),
+    ("shovel", "Thing", ["spade"], [poly((50,34),(50,65)), "M38 12 Q50 5 62 12 L60 30 L40 30 Z", "M30 64 L70 64 Q70 83 50 92 Q30 83 30 64 Z"]),
+    ("garden fork", "Thing", ["pitchfork"], [poly((50,55),(50,91)), "M25 12 L25 38 Q25 55 50 55 Q75 55 75 38 L75 12", poly((42,12),(42,40)),poly((58,12),(58,40))]),
+    ("saw", "Thing", ["hand saw"], [poly((30,33),(87,39),(82,69),(36,69),(32,64),(28,69),(24,64),(20,69),(16,64),(12,69),(12,41),close=True), "M30 33 Q18 16 12 27 L12 41", poly((20,37),(25,37))]),
+    ("wrench", "Thing", ["spanner"], ["M35 20 Q20 30 30 45 L64 79 Q75 90 84 80 Q93 70 80 60 L47 28 Q42 10 30 12 L38 22 Z"]),
+    ("screwdriver", "Thing", [], [poly((44,48),(44,18),(50,8),(56,18),(56,48)), "M39 48 L61 48 L65 82 Q50 92 35 82 Z", poly((42,55),(42,78)),poly((58,55),(58,78))]),
+    ("nut and bolt", "Thing", ["screw"], [poly((15,30),(25,20),(40,20),(50,30),(40,40),(25,40),close=True), circle(32,30,6), rect(58,27,12,52), poly((52,20),(76,20),(76,27),(52,27),close=True),multi(poly((58,43),(70,38)),poly((58,53),(70,48)),poly((58,63),(70,58)),poly((58,73),(70,68)))]),
+    ("comb", "Thing", [], [rect(14,20,72,20), multi(*[poly((x,40),(x,78)) for x in range(18,86,8)])]),
+    ("hair dryer", "Thing", ["hairdryer"], [poly((12,25),(65,25),(75,35),(65,50),(52,50),(48,83),(32,83),(36,50),(12,50),close=True), circle(23,37,7),poly((75,34),(88,30)),poly((75,43),(90,43))]),
+    ("mirror", "Thing", [], [ellipse(50,40,25,30), poly((45,70),(43,90),(57,90),(55,70)), poly((36,42),(46,26)),poly((45,47),(55,31))]),
+    ("soap", "Thing", ["bar of soap"], ["M20 40 Q20 28 32 28 L70 28 Q82 28 82 40 L82 68 Q82 80 70 80 L32 80 Q20 80 20 68 Z", ellipse(51,54,18,10),circle(30,17,5),circle(45,12,7)]),
+    ("toilet paper", "Thing", ["toilet roll"], [ellipse(30,40,15,24), "M30 16 L68 16 Q83 16 83 40 L83 75 L48 75 L48 40 Q48 16 30 16", ellipse(30,40,5,9), poly((55,61),(75,61))]),
+    ("tissue box", "Thing", ["tissues"], [poly((12,44),(72,44),(88,55),(88,85),(12,85),close=True), poly((72,44),(72,75),(88,85)), ellipse(43,48,16,4), "M36 47 Q24 30 38 18 Q45 28 50 17 Q58 34 50 47"]),
+    ("pill bottle", "Thing", ["medicine bottle"], [rect(35,12,30,12), "M35 24 Q35 32 27 37 L27 84 Q50 93 73 84 L73 37 Q65 32 65 24 Z", rect(34,48,32,25),poly((50,52),(50,69)),poly((42,60),(58,60))]),
+    ("syringe", "Thing", ["needle"], [poly((25,55),(58,22),(75,39),(42,72),close=True),poly((58,22),(65,15),(82,32),(75,39)),poly((25,55),(18,62)),poly((18,62),(8,72)),poly((42,72),(35,79)),poly((30,74),(40,84))]),
+    ("bandage", "Thing", ["band aid", "plaster"], ["M22 35 Q12 25 22 15 Q32 5 42 15 L78 51 Q88 61 78 71 Q68 81 58 71 Z", poly((35,22),(71,58)),poly((28,29),(64,65)),multi(circle(46,40,2),circle(54,48,2))]),
+    ("traffic light", "Thing", ["traffic signal"], [rect(32,8,36,76), circle(50,24,7),circle(50,46,7),circle(50,68,7),poly((50,84),(50,94))]),
+    ("stop sign", "Thing", ["stop"], [poly((35,10),(65,10),(85,30),(85,60),(65,80),(35,80),(15,60),(15,30),close=True),poly((50,80),(50,95)),poly((30,38),(70,38)),poly((30,50),(70,50))]),
+]
+
+# Small identifying details appear after the outlines, keeping early guesses challenging.
+_DETAILS = {
+    "cat": ["M42 71 Q50 77 58 71", poly((34, 28), (37, 35)), poly((66, 28), (63, 35))],
+    "fish": ["M57 40 Q53 50 57 60", "M56 42 Q61 44 61 48", "M56 53 Q61 55 61 59"],
+    "rabbit": ["M48 48 Q50 51 52 48", poly((32, 73), (38, 78)), poly((62, 78), (68, 73))],
+    "butterfly": [ellipse(34, 37, 5, 7), ellipse(66, 37, 5, 7), circle(38, 65, 3), circle(62, 65, 3)],
+    "apple": ["M29 47 Q27 59 34 68"],
+    "banana": ["M42 57 Q47 62 52 64", poly((78, 69), (81, 68))],
+    "pear": ["M35 58 Q33 67 38 73"],
+    "umbrella": ["M25 42 Q32 22 50 15", "M75 42 Q68 22 50 15"],
+    "tree": [poly((48, 82), (49, 87)), poly((53, 76), (52, 82)), "M28 43 Q32 37 38 39", "M63 30 Q70 29 72 35"],
+    "house": [poly((34, 70), (34, 82)), poly((66, 70), (66, 82))],
+    "car": [circle(30, 72, 4), circle(70, 72, 4), poly((47, 48), (47, 68))],
+    "airplane": [poly((43, 48), (43, 53)), poly((50, 48), (50, 53)), poly((57, 48), (57, 53))],
+    "chair": [poly((28, 54), (72, 54))],
+    "bed": ["M52 52 Q70 57 85 52", poly((15, 72), (85, 72))],
+    "robot": [circle(39, 55, 2), circle(61, 55, 2), poly((39, 67), (61, 67))],
+    "telescope": [poly((24, 38), (32, 56)), circle(50, 68, 3)],
+    "backpack": [poly((45, 27), (55, 27)), poly((48, 63), (48, 69)), poly((52, 63), (52, 69))],
+    "school": [circle(50, 36, 5), poly((50, 32), (50, 36), (53, 38))],
+    "ambulance": [rect(63, 33, 14, 6), poly((80, 66), (88, 66))],
+    "peacock": [poly((45, 45), (42, 37)), poly((55, 45), (58, 37)), poly((48, 85), (43, 92)), poly((52, 85), (57, 92))],
+}
+DRAWINGS = [(name, category, aliases, strokes + _DETAILS.get(name, []))
+            for name, category, aliases, strokes in DRAWINGS]

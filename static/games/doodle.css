@@ -7,7 +7,57 @@
   background: repeating-linear-gradient(0deg, #0000 0 23px, #8ecae622 23px 24px), linear-gradient(160deg, #fffdf6, #f3ecdc);
   box-shadow: 0 10px 30px #0008, inset 0 0 0 1px #0001; transform: rotate(-.6deg); }
 .dd-paper svg { display: block; width: 100%; height: 100%; }
-.dd-ink { fill: none; stroke: var(--ink, #2b2140); stroke-width: 2.6; filter: url(#ddMarker); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.dd-ink { fill: none; stroke: var(--ink, #2b2140); stroke-width: 2.6; filter: url(#ddMarker); stroke-linecap: round; stroke-linejoin: round; }
+.dd-pen-tip { fill: var(--ink, #2b2140); stroke: #fffdf6; stroke-width: .6; pointer-events: none; }
+@media (min-width: 1200px) {
+  #game .layout:has(.dd) { grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 440px); }
+  .dd-paper { width: min(100%, calc(var(--room) - 180px), 800px); }
+  .dd .dd-bar { width: min(100%, 800px); }
+}
+.dd-board { display: grid; gap: 7px; }
+.dd-board-row { display: flex; align-items: stretch; gap: 4px; }
+.dd-board-label { width: 52px; flex: none; align-self: center; font-size: 12px; }
+.dd-board-cell { display: flex; flex: 1; flex-wrap: wrap; align-content: center; justify-content: center; gap: 2px; min-width: 0; min-height: 40px; padding: 3px; border: 1px solid var(--muted); border-radius: 8px; opacity: .65; }
+.dd-board-cell.past { opacity: 1; background: var(--panel2); }
+.dd-board-cell.current { opacity: 1; border: 2px solid var(--accent); }
+.dd-board-number { width: 100%; text-align: center; font-size: 11px; line-height: 1; }
+.dd-board-marker { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 11px; text-shadow: 0 1px 2px #000; }
+.dd-board-current { margin: 0; font-weight: 800; }
+.dd-race-track { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.dd-race-cell { min-width: 0; min-height: 24px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; border-radius: 4px; border: 2px solid currentColor; }
+.dd-race-cell.color-0, .dd-race-chip.color-0 { color: #e7b72a; }
+.dd-race-cell.color-1, .dd-race-chip.color-1 { color: #40a46b; }
+.dd-race-cell.color-2, .dd-race-chip.color-2 { color: #55a8e8; }
+.dd-race-cell.color-3, .dd-race-chip.color-3 { color: #e579af; }
+.dd-race-player { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.dd-race-player > span:first-child { flex: 1; overflow-wrap: anywhere; }
+.dd-race-chip { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; opacity: .55; }
+.dd-race-chip.earned { opacity: 1; font-weight: 900; background: var(--panel2); }
+/* A little tabletop for the race: colored spaces form a continuous route. */
+.dd-board-race { gap: 8px; padding: 13px; border: 3px solid #c99659; border-radius: 16px; color: #3c2a46;
+  background: repeating-linear-gradient(-35deg, #fff8e8 0 18px, #fbf0d8 18px 19px);
+  box-shadow: inset 0 0 0 2px #fff9, 0 5px 0 #7c4e39, 0 9px 18px #0003; }
+.dd-board-race .dd-board-current { padding: 7px 10px; border-radius: 9px; font-size: 13px; line-height: 1.25; }
+.dd-board-race .dd-board-current.color-0 { color: #644800; background: #ffe39a; }
+.dd-board-race .dd-board-current.color-1 { color: #174d32; background: #bce9ce; }
+.dd-board-race .dd-board-current.color-2 { color: #17486a; background: #c0e5f8; }
+.dd-board-race .dd-board-current.color-3 { color: #733657; background: #f6cce1; }
+.dd-board-race .hint { margin: 0; color: #685674; font-size: 12px; }
+.dd-board-race .dd-board-label { width: auto; margin-top: 3px; color: #684877; font-family: var(--font-display); font-size: 14px; font-weight: 800; }
+.dd-race-track { padding: 6px; gap: 4px; border-radius: 11px; background: #80608a24; box-shadow: inset 0 1px 3px #4b2e5233; }
+.dd-race-cell { min-height: 27px; border: 2px solid #fff9; border-radius: 7px; box-shadow: 0 2px 0 #543e482e, inset 0 1px 0 #fff9; }
+.dd-race-cell.color-0 { background: #f4c75b; }
+.dd-race-cell.color-1 { background: #74c995; }
+.dd-race-cell.color-2 { background: #7bc2e8; }
+.dd-race-cell.color-3 { background: #eaa4c5; }
+.dd-board-race .dd-board-marker { border: 2px solid white; box-shadow: 0 2px 4px #0007; flex: 0 0 19px; }
+.dd-race-player { padding: 5px 7px; border-radius: 8px; background: #fff9; color: #3c2a46; font-weight: 700; }
+.dd-race-chip { border-width: 2px; background: #fff; opacity: .6; }
+.dd-race-chip.earned { color: #fff; opacity: 1; }
+.dd-race-chip.earned.color-0 { background: #967000; border-color: #967000; }
+.dd-race-chip.earned.color-1 { background: #28764b; border-color: #28764b; }
+.dd-race-chip.earned.color-2 { background: #2675a1; border-color: #2675a1; }
+.dd-race-chip.earned.color-3 { background: #a64776; border-color: #a64776; }
 .dd-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8199; font-size: 20px; animation: pulse 1.2s infinite; pointer-events: none; }
 .dd-answer { position: absolute; left: 8%; right: 8%; bottom: 5%; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 8px 10px; border-radius: 12px; background: #fffdf6f2; color: #2b2140; box-shadow: 0 6px 18px #0005, inset 0 0 0 2px #ef476f55;

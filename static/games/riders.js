@@ -1147,13 +1147,17 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const throat = part(new T.MeshBasicMaterial({ color: 0x4a0716 }), 0.3, 0.1, 0.4, 0, -0.06, 0.34, gape);
       const pad = part(new T.MeshBasicMaterial({ color: 0xff7d9b }), 0.14, 0.1, 0.34, 0, -0.01, 0.34, gape);
       const lining = new T.MeshBasicMaterial({ color: 0xe8456b }), ivory = new T.MeshBasicMaterial({ color: 0xffffff });
-      const jaws = [-1, 1].map((x) => {
-        const hinge = new T.Group(); hinge.position.set(x * 0.2, 0, 0); gape.add(hinge);
-        part(flesh, 0.24, 0.26, 0.62, x * 0.08, 0, 0.5, hinge);               // the jaw
-        part(lining, 0.13, 0.2, 0.5, x * -0.06, 0.07, 0.5, hinge);           // its pink inside
-        for (const [along, long] of [[0.9, 0.34], [0.55, 0.2]]) {            // a fang, and a tooth behind it
-          const tooth = new T.Mesh(new T.ConeGeometry(0.07, long, 8), ivory);
-          tooth.rotation.z = x * Math.PI / 2; tooth.position.set(x * -0.16, 0.25, along); hinge.add(tooth);
+      const jaws = [1, -1].map((side) => {
+        const hinge = new T.Group();
+        hinge.position.y = side * 0.11;
+        gape.add(hinge);
+        part(flesh, 0.44, 0.16, 0.62, 0, side * 0.04, 0.5, hinge);
+        part(lining, 0.35, 0.055, 0.5, 0, -side * 0.08, 0.5, hinge);
+        for (const x of [-0.24, 0.24]) {
+          const tooth = new T.Mesh(new T.ConeGeometry(0.065, side > 0 ? 0.27 : 0.12, 8), ivory);
+          tooth.rotation.z = side > 0 ? Math.PI : 0;
+          tooth.position.set(x, -side * 0.17, 0.87);
+          hinge.add(tooth);
         }
         return hinge;
       });
@@ -1180,7 +1184,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const { open, gulp } = mouth(i, now), { gape, jaws, throat, pad, muzzle, eyes, lids } = head_.userData;
       gape.visible = open > 0.08;
       muzzle.visible = !gape.visible;
-      jaws.forEach((hinge, k) => { hinge.rotation.y = (k ? 1 : -1) * open * 0.66; });
+      jaws.forEach((hinge, k) => { hinge.rotation.x = (k ? 0.32 : -0.68) * open; });
       throat.scale.x = 0.14 + 0.46 * open; pad.scale.x = 0.07 + 0.2 * open;
       const glad = happy(i, now);
       for (const eye of eyes) eye.visible = !glad;
@@ -1693,24 +1697,18 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         g.beginPath(); g.moveTo(0.9, 0); g.lineTo(out, 0); g.lineTo(out + 0.4, -0.3); g.moveTo(out, 0); g.lineTo(out + 0.4, 0.3); g.stroke();
       }
       const skinned = () => { g.fillStyle = color; g.strokeStyle = '#000a'; g.lineWidth = 0.14; g.fill(); g.stroke(); };
-      if (open <= 0.08) {
-        g.beginPath(); g.moveTo(-0.5, -0.6);
-        g.bezierCurveTo(0.35, -1.1, 0.8, -0.5, 1.2, -0.28); g.quadraticCurveTo(1.38, 0, 1.2, 0.28);
-        g.bezierCurveTo(0.8, 0.5, 0.35, 1.1, -0.5, 0.6); g.closePath(); skinned();
-      } else {  // the open mouth: the throat first, then the two jaws swung apart over it, pink inside and fanged
-        const hinge = 0.15, swing = open * 0.62, tip = (side) => [hinge + 1.3 * Math.cos(swing), side * 1.3 * Math.sin(swing)];
-        g.fillStyle = '#4a0716'; g.beginPath(); g.moveTo(hinge, 0); g.lineTo(...tip(-1)); g.quadraticCurveTo(hinge + 0.75, 0, ...tip(1)); g.closePath(); g.fill();
-        g.fillStyle = '#ff7d9b'; g.beginPath(); g.ellipse(hinge + 0.45, 0, 0.42, 0.06 + 0.17 * open, 0, 0, 6.283); g.fill();
-        for (const side of [-1, 1]) {
-          g.save(); g.translate(hinge, 0); g.rotate(side * swing); g.translate(-hinge, 0); g.scale(1, side);  // drawn as the lower jaw
-          g.beginPath(); g.moveTo(-0.5, 0.6); g.bezierCurveTo(0.35, 1.1, 0.8, 0.5, 1.2, 0.3);
-          g.quadraticCurveTo(1.5, 0.08, 1.25, 0.02); g.lineTo(hinge, 0); g.lineTo(-0.5, 0); g.closePath(); skinned();
-          g.strokeStyle = '#e8456b'; g.lineWidth = 0.13; g.beginPath(); g.moveTo(hinge + 0.1, 0.07); g.lineTo(1.2, 0.07); g.stroke();
-          g.fillStyle = '#fff';
-          for (const [at_, long] of [[1.08, 0.36], [0.68, 0.2]]) { g.beginPath(); g.moveTo(at_ - 0.11, 0.07); g.lineTo(at_ + 0.02, -long); g.lineTo(at_ + 0.12, 0.07); g.closePath(); g.fill(); }
-          g.restore();
-        }
+      // From overhead the lifted upper jaw looks shorter, exposing the mouth ahead of it.
+      const lift = open * 0.42, snout = 1.2 - lift;
+      if (open > 0.08) {
+        g.fillStyle = '#4a0716';
+        g.beginPath(); g.ellipse(0.91, 0, 0.46, 0.34, 0, 0, 6.283); g.fill();
+        g.fillStyle = '#ff7d9b';
+        g.beginPath(); g.ellipse(1.11, 0, 0.17 * open, 0.13, 0, 0, 6.283); g.fill();
       }
+      g.beginPath(); g.moveTo(-0.5, -0.6);
+      g.bezierCurveTo(0.35, -1.1, snout - 0.4, -0.5, snout, -0.28);
+      g.quadraticCurveTo(snout + 0.18, 0, snout, 0.28);
+      g.bezierCurveTo(snout - 0.4, 0.5, 0.35, 1.1, -0.5, 0.6); g.closePath(); skinned();
       const glad = happy(i, now);
       for (const side of [-1, 1]) {
         if (glad) {  // closed, smiling
@@ -1719,7 +1717,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         }
         g.fillStyle = '#fff7c2'; g.beginPath(); g.arc(0.3, side * 0.44, 0.27, 0, 6.283); g.fill();
         g.fillStyle = '#05060f'; g.beginPath(); g.ellipse(0.38, side * 0.44, 0.18, 0.08, 0, 0, 6.283); g.fill();
-        if (open <= 0.08) { g.beginPath(); g.arc(1.05, side * 0.15, 0.07, 0, 6.283); g.fill(); }
+        g.beginPath(); g.arc(snout - 0.15, side * 0.15, 0.07, 0, 6.283); g.fill();
       }
       g.restore();
     }

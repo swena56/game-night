@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 from games import CATEGORIES, FAMILIES, GAME_INFO, GAME_LIST, GAMES, GameError
 from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
-from games.putt import parse_course_code
+from games.putt import DAILY_HOLES, daily_course, parse_course_code
 from games import admin_auth, garden, implement, release, wordbomb
 from games.wordsmith import warm_up, words
 
@@ -357,6 +357,8 @@ class Room:
             self.settings.setdefault(k, d)
         if self.settings["game"] == "archery":
             self.settings.setdefault("course", "301" if self.phase == "lobby" else "archery")
+        if self.settings["game"] == "putt":
+            self.settings.setdefault("drill", "full")
         self.cond = threading.Condition()
         now = time.time()
         for p in self.players.values():
@@ -493,6 +495,8 @@ class Room:
         return next(o for o in self.seated() if o.id != p.id)
 
     def add_player(self, name):
+        if any(p.name.casefold() == name.casefold() for p in self.players.values()):
+            raise GameError("Someone here already has that name. Choose a different name.")
         used = {p.color for p in self.players.values()}
         color = next((c for c in PLAYER_COLORS if c not in used), PLAYER_COLORS[0])
         spectator = self.phase != "lobby" or len(self.seated()) >= MAX_PLAYERS
@@ -594,6 +598,10 @@ class Room:
                     score = self.game.record_value(row["id"])
                 if not row["bot"] and record["kind"] not in ("wins", "crew", "progress"):
                     row["recordScore"] = score
+                    if record.get("daily") and row["id"] in self.game.seats:
+                        card = self.game.cards[self.game.seats.index(row["id"])]
+                        if len(card) == self.game.s["holes"]:
+                            row["recordHoles"] = list(card)
             if record["kind"] not in ("wins", "crew", "progress"):
                 room_records = self.room_records = getattr(self, "room_records", {})
                 for row in entry["players"]:
@@ -1056,6 +1064,15 @@ class Room:
         elif gid == "starguard" and len(seated) > 1:
             kind = "progress"
         rules = {k: self.settings.get(k, schema[2]) for k, schema in cls.settings_schema.items()}
+        timer = self.settings["timer"]
+        if gid == "putt":
+            if rules["course"] == "practice":
+                rules.update(game.PRACTICE_RULES)
+            elif rules["course"] == "daily":
+                rules.update(game.DAILY_RULES)
+                timer = 0
+            if rules["course"] != "practice" or rules["drill"] == "full":
+                del rules["drill"]  # preserve existing full-course record groups
         if gid == "keyclash":
             del rules["round_ready"]
         if gid == "archery":
@@ -1088,12 +1105,21 @@ class Room:
         humans = levels.count("human")
         labels.append(f"{humans} human" + ("s" if humans != 1 else ""))
         labels.extend(level.title() + " bot" for level in levels if level != "human")
-        if self.settings["timer"]:
-            labels.append(f'{self.settings["timer"]}s turn timer')
-        signature = json.dumps([gid, kind, rules, self.settings["timer"], levels], sort_keys=True)
+        if timer:
+            labels.append(f'{timer}s turn timer')
+        signature = json.dumps([gid, kind, rules, timer, levels], sort_keys=True)
+        daily = None
+        if gid == "putt" and rules["course"] == "daily":
+            date, course_code = daily_course(self.started_at)
+            assisted = bool(rules["preview"])
+            labels = [f"Daily {date} UTC", "Preview-assisted" if assisted else "Competitive"]
+            daily = {"date": date, "code": course_code, "assisted": assisted}
+            signature += course_code
         self.round_record = {"key": hashlib.sha256(signature.encode()).hexdigest()[:24],
                              "label": " · ".join(labels), "kind": kind,
                              "roster": sorted(p.id for p in seated)}
+        if daily:
+            self.round_record["daily"] = daily
         self.record_interrupted = any(p.standin for p in seated)
         game.start(list(seated), random.Random())
         self.snap()
@@ -1107,6 +1133,8 @@ class Room:
             raise GameError("That name is saved for bots.")
         if any(o is not p and o.name.casefold() == name.casefold() for o in self.players.values()):
             raise GameError("Someone here already has that name.")
+        if name.casefold() != p.name.casefold() and name.casefold() in self.ledger:
+            raise GameError("That name has a saved score in this room. Choose a different name.")
         color = color or p.color
         if color not in PLAYER_COLORS:
             raise GameError("Pick one of the colours.")
@@ -1240,6 +1268,9 @@ class Room:
             "me": {"id": p.id, "name": p.name, "spectator": p.spectator,
                    "eliminated": p.eliminated, "ghost": ghost},
         }
+        if self.phase == "lobby" and v["gameId"] == "putt" and self.settings["course"] == "daily":
+            date, code = daily_course(time.time())
+            v["puttDaily"] = {"date": date, "code": code}
         if self.phase == "lobby" and v["gameId"] == "keyclash" and self.settings["mode"] == "tug":
             v["keyclashTeams"] = self.game_for("keyclash").teams_for(self.seated())
         hide_ghost_chat = self.phase == "playing" and not ghost
@@ -1526,6 +1557,15 @@ def merge_profile(old, new):
         if bests:
             choose = min if record.get("kind") in ("lowPoints", "strokes", "time") else max
             record["best"] = choose(bests)
+        if record.get("game") == "putt" and any("bestHoles" in source for source in valid):
+            record.pop("bestHoles", None)
+            for source in reversed(valid):
+                holes = source.get("bestHoles")
+                if (isinstance(holes, list) and len(holes) == DAILY_HOLES
+                        and all(type(strokes) is int and strokes > 0 for strokes in holes)
+                        and sum(holes) == record.get("best")):
+                    record["bestHoles"] = holes
+                    break
         records[key] = record
     if records:
         out["benchmarks"] = dict(sorted(records.items(), key=lambda pair:
@@ -2114,7 +2154,8 @@ def frame_ticker():
             with room.cond:
                 try:
                     if room.phase == "playing" and not room.paused and room.game is game and game.frame(now):
-                        room.snap()
+                        if not getattr(game, "skip_frame_snap", False):
+                            room.snap()
                         room.bump()
                 except Exception:
                     traceback.print_exc()

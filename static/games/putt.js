@@ -123,7 +123,13 @@ UI.putt = (() => {
         <output id="ppPreviewResult" class="pp-preview-result"></output>
         <span class="pp-aim-tip">Tap the course to aim there</span>
       </div>
+      <p id="ppDaily" class="hint" hidden></p>
       <p id="ppPractice" class="hint" hidden>Practice: bank off the first corner, use more power through sand, watch the windmill doorway, build speed for the ramp, and ease off near the cup. Rematch to try the same hole again.</p>
+      <div class="pp-drill" id="ppDrill" hidden>
+        <p id="ppDrillGoal"></p>
+        <p id="ppDrillResult" role="status"></p>
+        <button id="ppDrillRetry" type="button" class="ghost-btn">Try again</button>
+      </div>
       <div class="pp-stage" id="ppStage"><div class="pp-power" id="ppPower" hidden><span></span></div>
         <div id="ppResult" class="pp-result" role="status" hidden></div>
         <div class="pp-cam" id="ppCam" hidden>
@@ -141,10 +147,11 @@ UI.putt = (() => {
       <p class="hint pp-hazards">⠿ Sand · ╵╵╵ Rough · ≈ Water · Arrows show downhill or up a ramp</p>
       <p id="ppCode" class="hint" hidden>Course code <code></code></p>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>Scorecard</h3><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
+    $('ppDrillRetry').onclick = () => ctx.quiet(ctx.act('retry_drill'));
     $('ppAimBtn').onclick = () => (aimSet ? closeAim() : openAim());
     $('ppAim').addEventListener('click', (e) => {
       const a = e.target.closest('button')?.dataset.a;
@@ -167,7 +174,9 @@ UI.putt = (() => {
       } else if (c === 'fit') {
         overview = true; v.fit();
       } else if (c === 'lock') {
-        cameraLocked = !cameraLocked; saveCamera(); cameraLabels(); v.stop(cameraLocked);
+        cameraLocked = !cameraLocked;
+        saveCamera(); cameraLabels(); v.stop(cameraLocked);
+        if (cameraLocked) { clearTimeout(behindTimer); behindTimer = 0; }
       } else if (cameraHeld()) return;
       else if (c === 'left') v.rotate(Math.PI / 4);    // the course turns anticlockwise: the camera swings right
       else if (c === 'right') v.rotate(-Math.PI / 4);
@@ -187,7 +196,6 @@ UI.putt = (() => {
       // a putt starts on your ball (anywhere in the flat view, which has no camera to move)
       const onBall = !gl || gl.nearBall(e.clientX, e.clientY, coarse() ? GRAB * 1.4 : GRAB);  // a fingertip is wider than a cursor
       if (e.button === 0 && !e.shiftKey && onBall && myTurn()) {
-        skipAhead();  // putting now: any putt still rolling jumps to where it stopped
         gl?.view.stop(true);
         aim = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
         return;
@@ -294,12 +302,23 @@ UI.putt = (() => {
     onKey = null;
   }
 
-  const myTurn = () => S?.phase === 'playing' && ctx?.myTurn && !S.putt.between;
+  function resetReplay() {
+    anim = null;
+    queue = [];
+    primed = false;
+    pickupKey = '';
+    resultUntil = 0;
+    $('ppResult').hidden = true;
+    gl?.clearEffects();
+  }
+
+  const myTurn = () => S?.phase === 'playing' && ctx?.myTurn && !S.putt.between && !S.putt.drill?.done;
   const rolling = () => !!(anim || queue.length);
-  function skipAhead() {
-    const skipped = [...queue].reverse().concat(anim).find((shot) => shot?.outcome?.length);
-    if (skipped) showResult(skipped.by, skipped.outcome.join(' · '));
-    anim = null; queue = [];
+  function windmillClock(now) {
+    // On your live turn, aim against the same clock the server uses for the next shot.
+    return anim && !myTurn() && Number.isFinite(anim.clock)
+      ? anim.clock + (now - anim.t0) / 1000
+      : now / 1000 + clockOff;
   }
   const colorOf = (i) => ctx.player(S.putt.seats[i])?.color ?? '#fff';
 
@@ -312,7 +331,8 @@ UI.putt = (() => {
     if (!p || p.me == null || !myTurn()) return;
     gl?.view.stop(true);
     const [bx, by] = p.balls[p.me];
-    aimSet = { angle: Math.atan2(p.cup[1] - by, p.cup[0] - bx), power: 0.4 };
+    const [tx, ty] = p.drill?.target ?? p.cup;
+    aimSet = { angle: Math.atan2(ty - by, tx - bx), power: 0.4 };
     paintAim();
   }
   function closeAim() { aimSet = null; paintAim(); }
@@ -348,9 +368,15 @@ UI.putt = (() => {
   // a putt, from a drag or the aim panel: feedback straight away (#73), then the server
   function fire(shot) {
     if (!shot || shot.power <= 0.03 || !myTurn()) return;
-    strike(shot.power); struckAt = performance.now(); ctx.buzz?.(15);
-    const me = S.putt.me;
-    if (gl && me != null) gl.burst(...S.putt.balls[me], 0xffffff, 6, 0.3 + shot.power * 0.4);
+    ctx.buzz?.(15);
+    // During another shot, let the incoming putt play and sound in queue order.
+    struckAt = -Infinity;
+    if (!rolling()) {
+      strike(shot.power);
+      struckAt = performance.now();
+      const me = S.putt.me;
+      if (gl && me != null) gl.burst(...S.putt.balls[me], 0xffffff, 6, 0.3 + shot.power * 0.4);
+    }
     ctx.quiet(ctx.act('putt', { angle: +shot.angle.toFixed(4), power: +shot.power.toFixed(3) }));
   }
   // the drag, turned into a course direction (server x/y) and a power 0..1; full power is a short pull
@@ -365,12 +391,27 @@ UI.putt = (() => {
   }
 
   function render(s, c) {
+    const previousAttempt = S?.putt?.drill?.attempt;
     S = s; ctx = c;
     const p = S.putt;
+    if (p.drill && previousAttempt != null && p.drill.attempt !== previousAttempt) {
+      resetReplay();
+      behindFor = '';
+    }
     $('ppCode').hidden = !p.courseCode;
     $('ppCode').firstElementChild.textContent = p.courseCode || '';
     $('ppPreview').hidden = !p.previewOn;
-    $('ppPractice').hidden = !p.practice;
+    $('ppDaily').hidden = !p.daily;
+    if (p.daily) $('ppDaily').textContent = `Daily ${p.daily.date} UTC · ${p.daily.assisted ? 'Preview-assisted' : 'Competitive'}`;
+    $('ppPractice').hidden = !p.practice || !!p.drill;
+    $('ppDrill').hidden = !p.drill;
+    $('ppScorePanel').hidden = !!p.drill;
+    if (p.drill) {
+      $('ppDrillGoal').textContent = p.drill.goal;
+      $('ppDrillRetry').hidden = !ctx.myTurn;
+      $('ppDrillRetry').disabled = !p.drill.done;
+      paintDrillResult(p.drill);
+    }
     if (p.pickupNotice) {
       const key = `${p.hole}:${p.pickupNotice.by}`;
       if (key !== pickupKey) {
@@ -390,17 +431,37 @@ UI.putt = (() => {
         queue.push({ by: sh.by, frames: sh.frames, from: sh.from, result: sh.result, outcome: sh.outcome, hits: sh.hits || [], hole: sh.hole ?? p.hole, clock: sh.t0 });
       }
     }
-    $('ppHole').textContent = `⛳ Hole ${p.hole} of ${p.holes} · par ${p.par ?? 3}`;
+    $('ppHole').textContent = p.drill?.name ?? `⛳ Hole ${p.hole} of ${p.holes} · par ${p.par ?? 3}`;
     const turn = p.seats.indexOf(S.turn);
-    $('ppTurn').textContent = p.between ? `Hole ${p.hole} done` : turn >= 0 ? `${turn === p.me ? 'Your' : (ctx.player(S.turn)?.name ?? '?') + "'s"} putt · stroke ${p.strokes[turn] + 1}${p.cap ? ` of ${p.cap}` : ''}` : '';
+    $('ppTurn').textContent = p.drill ? `Attempt ${p.drill.attempt}` : p.between ? `Hole ${p.hole} done` : turn >= 0 ? `${turn === p.me ? 'Your' : (ctx.player(S.turn)?.name ?? '?') + "'s"} putt · stroke ${p.strokes[turn] + 1}${p.cap ? ` of ${p.cap}` : ''}` : '';
     // with no stroke limit (#68), you can give up on a hole once you've had a go
     $('ppPick').hidden = !(p.cap == null && myTurn() && p.strokes[p.me] > 0);
     $('ppAimBtn').hidden = !myTurn() || !!p.between;
     if (aimSet && (!myTurn() || p.between)) closeAim();
     else if (aimSet) paintAim();
     hint();
-    renderCard();
+    if (!p.drill) renderCard();
     renderDone();
+  }
+
+  function paintDrillResult(drill) {
+    const latest = drill.results.at(-1), previous = drill.results.at(-2);
+    let message = '';
+    if (rolling()) {
+      message = 'Putt rolling…';
+    } else if (latest) {
+      const outcome = latest.success ? 'Goal reached' : latest.result === 'water' ? 'Water' : 'Goal missed';
+      const label = drill.done ? outcome : `Last shot: ${outcome}`;
+      const change = previous ? Math.round((previous.distance - latest.distance) * 100) / 100 : 0;
+      message = `${label} · ${latest.power}% power · ${latest.distance.toFixed(2)} tiles from target`;
+      if (previous) {
+        const distance = Math.abs(change).toFixed(2);
+        message += change === 0 ? ' · same distance as previous'
+          : ` · ${distance} tiles ${change > 0 ? 'closer' : 'farther'} than previous`;
+      }
+    }
+    const status = $('ppDrillResult');
+    if (status.textContent !== message) status.textContent = message;
   }
 
   function hint() {
@@ -462,7 +523,7 @@ UI.putt = (() => {
     if (!scoreSelection) return;
     const [i, hole] = scoreSelection, p = S.putt;
     const d = scoreDetail(i, hole);
-    const name = ctx.player(p.seats[i])?.name ?? '?';
+    const name = p.withdrawn?.[i] ?? ctx.player(p.seats[i])?.name ?? '?';
     const score = p.cards[i][hole - 1] ?? p.holeScores?.[i] ?? p.strokes[i];
     const distance = p.madePutts?.[i]?.[hole];
     const parts = [`${name} · Hole ${hole}`];
@@ -502,8 +563,9 @@ UI.putt = (() => {
     t.append(pr);
     p.seats.forEach((pid, i) => {
       const row = ctx.el('tr');
-      const name = ctx.player(pid)?.name ?? '?';
-      const nm = ctx.el('th', 'pp-name', name); nm.scope = 'row'; nm.style.color = colorOf(i);
+      const withdrawn = p.withdrawn?.[i];
+      const name = withdrawn ?? ctx.player(pid)?.name ?? '?';
+      const nm = ctx.el('th', 'pp-name', withdrawn ? `${name} · Withdrawn` : name); nm.scope = 'row'; nm.style.color = colorOf(i);
       row.append(nm, ctx.el('td', 'pp-total', String(p.totals[i])));
       let diff = 0;
       for (const hole of range) {
@@ -547,7 +609,13 @@ UI.putt = (() => {
     p.seats.forEach((pid, i) => {
       const s = p.cards[i][p.cards[i].length - 1];
       const r = ctx.el('div', 'pp-done-row');
-      const nm = ctx.el('span', '', ctx.player(pid)?.name ?? '?'); nm.style.color = colorOf(i);
+      const withdrawn = p.withdrawn?.[i];
+      const nm = ctx.el('span', '', withdrawn ?? ctx.player(pid)?.name ?? '?'); nm.style.color = colorOf(i);
+      if (withdrawn) {
+        r.append(nm, ctx.el('span', '', 'Withdrawn'));
+        rows.append(r);
+        return;
+      }
       const par = p.pars?.[p.hole - 1] ?? 3;
       const ls = longShot(i, p.hole);
       // (#394) why a ball that didn't sink stopped: picked up, the stroke limit, or the automatic stop with no limit
@@ -611,7 +679,7 @@ UI.putt = (() => {
           // a big hole gets its name on screen: a hole in one, or two or more under par
           // (#387) not for a long shot: its credited 1 was played in 2, and the server's own callout says so
           const sk = p.strokes?.[anim.by], par = p.par ?? 3, ls = longShot(anim.by, anim.hole ?? p.hole);
-          if (sk && !ls && typeof Kit !== 'undefined' && (sk === 1 || sk - par <= -2)) {
+          if (!p.drill && sk && !ls && typeof Kit !== 'undefined' && (sk === 1 || sk - par <= -2)) {
             const who = anim.by === p.me ? 'You' : (ctx.player(p.seats?.[anim.by])?.name ?? 'Someone');
             Kit.callout(`${sk === 1 ? '🎯 Hole in one' : '🦅 Eagle'}: ${who}!`, 'gold', { ms: 1800 });
             ctx.sfx?.('fanfare');
@@ -625,7 +693,7 @@ UI.putt = (() => {
     // while your ball rolls, the camera follows it; once it stops, it swings round behind it
     if (gl && mine && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
     const mineWaiting = me != null && queue.some((q) => q.by === me);
-    if (gl && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
+    if (gl && !cameraLocked && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
       // (#386) every putt, the first of a hole too: there the whole hole shows for a moment before the view steps behind the ball
       const k = `${p.hole}:${p.strokes[me]}`, wait = p.strokes[me] === 0 ? 2500 - (performance.now() - holeShownAt) : 0;
       if (k !== behindFor && wait <= 0) { behindFor = k; gl.view.behind(); }
@@ -643,6 +711,7 @@ UI.putt = (() => {
       fill.style.background = powerCss(shot.power); fill.style.boxShadow = `0 0 10px ${powerCss(shot.power, 0.8)}`;
     }
     (gl || flat)?.draw(now, shot, point);
+    if (p.drill) paintDrillResult(p.drill);
     hint();  // the putts finish rolling here, not in render
   }
 
@@ -1088,6 +1157,30 @@ UI.putt = (() => {
     }
     const hazardMaterials = new Map();
     const hazardPlane = new T.PlaneGeometry(0.65, 0.65);
+    // Resources reused across holes are released when this renderer is retired.
+    const sharedResources = new Set([
+      grass, planks, waterTex, waterMat, railMat, railCapMat, bumperStripeMat,
+      trunkGeo, ...pineGeo, ...pineFar, leafGeo, leafFar, rockGeo, bloomGeo, lampGeo, poleGeo, hazardPlane,
+      ballGeo, dimples, blob,
+    ]);
+    function disposeMeshes(root) {
+      const resources = new Set();
+      root.traverse((object) => {
+        if (object.isInstancedMesh) object.dispose();
+        if (object.geometry) resources.add(object.geometry);
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (!material) continue;
+          resources.add(material);
+          for (const value of Object.values(material)) {
+            if (value?.isTexture) resources.add(value);
+          }
+        }
+      });
+      for (const resource of resources) {
+        if (!sharedResources.has(resource)) resource.dispose();
+      }
+    }
     function addHazardMark(x, y, kind, p) {
       const mark = hazardMark(kind, p);
       if (!mark) return;
@@ -1097,7 +1190,10 @@ UI.putt = (() => {
           g.lineWidth = 6; g.strokeStyle = '#18232b'; g.fillStyle = '#fff4cf';
           g.strokeText(mark, 64, 64); g.fillText(mark, 64, 64);
         });
-        hazardMaterials.set(mark, new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+        const material = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+        hazardMaterials.set(mark, material);
+        sharedResources.add(material);
+        sharedResources.add(map);
       }
       const mesh = new T.Mesh(hazardPlane, hazardMaterials.get(mark));
       mesh.rotation.x = -Math.PI / 2;
@@ -1105,7 +1201,11 @@ UI.putt = (() => {
       course.add(mesh);
     }
     function build() {
-      scene.remove(course); course = new T.Group(); scene.add(course);
+      clearEffects();
+      scene.remove(course);
+      disposeMeshes(course);
+      course = new T.Group();
+      scene.add(course);
       bumperMeshes.length = 0;
       const p = S.putt, open = new Set(p.cells.map(([x, y]) => `${x},${y}`));
       const hills = new Set((p.hills || []).map((h) => `${h[0]},${h[1]}`));
@@ -1257,7 +1357,12 @@ UI.putt = (() => {
       resize();
     }
     function ensureBalls() {
-      while (balls.length > S.putt.seats.length) { const o = balls.pop(); scene.remove(o.mesh); scene.remove(o.sh); }  // a rematch with fewer players (#53)
+      while (balls.length > S.putt.seats.length) {
+        const { mesh, sh } = balls.pop();
+        scene.remove(mesh, sh);
+        disposeMeshes(mesh);
+        disposeMeshes(sh);
+      }
       while (balls.length < S.putt.seats.length) {
         const i = balls.length;
         const m = new T.Mesh(ballGeo, new T.MeshPhysicalMaterial({ color: new T.Color(colorOf(i)), map: dimples, bumpMap: dimples, bumpScale: 0.12, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, emissive: new T.Color(colorOf(i)), emissiveIntensity: 0.12 }));
@@ -1273,7 +1378,7 @@ UI.putt = (() => {
     function ripple(x, y, color, delay, big, dur, h = -0.055) {
       const m = new T.Mesh(new T.RingGeometry(0.04, 0.055, 32), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.position.set(x, h, -y); scene.add(m);
-      effects.push({ t: -delay, dur, step(k) { if (k <= 0) return; m.scale.setScalar(1 + k * big); m.material.opacity = 0.8 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); } });
+      effects.push({ t: -delay, dur, step(k) { if (k <= 0) return; m.scale.setScalar(1 + k * big); m.material.opacity = 0.8 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
     }
     function effect([, x, y, kind, speed]) {
       if (kind === 'splash') {  // into the water: rings spreading out and a spray of drops
@@ -1297,17 +1402,25 @@ UI.putt = (() => {
       m.rotation.x = -Math.PI / 2; m.position.copy(W(x, y)).setY(groundH(x, y) + 0.04);
       scene.add(m);
       const big = 2 + Math.min(4, speed * 1.4);
-      effects.push({ t: 0, dur: 0.45, step(k) { m.scale.setScalar(1 + k * big); m.material.opacity = 0.9 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); } });
+      effects.push({ t: 0, dur: 0.45, step(k) { m.scale.setScalar(1 + k * big); m.material.opacity = 0.9 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
       if (kind !== 'bumper') knock(kind === 'post' ? 760 : kind === 'rock' ? 240 : kind === 'mill' ? 420 : 330, Math.min(0.14, 0.02 + speed * 0.03));
     }
     function burst(x, y, color, n, power = 1) {
       const g = new T.SphereGeometry(0.018, 6, 4), mat = new T.MeshBasicMaterial({ color });
       const at = W(x, y);
+      let remaining = n;
       for (let i = 0; i < n; i++) {
         const m = new T.Mesh(g, mat), a = Math.random() * Math.PI * 2, s = (0.6 + Math.random() * 0.9) * power;
         const v = new T.Vector3(Math.cos(a) * s * 0.5, (1.4 + Math.random()) * power, Math.sin(a) * s * 0.5);
         m.position.copy(at).setY(at.y + 0.03); scene.add(m);
-        effects.push({ t: 0, dur: 0.9, step(k, dt) { v.y -= 4 * dt; m.position.addScaledVector(v, dt); }, done() { scene.remove(m); } });
+        effects.push({
+          t: 0, dur: 0.9,
+          step(k, dt) { v.y -= 4 * dt; m.position.addScaledVector(v, dt); },
+          done() {
+            scene.remove(m);
+            if (--remaining === 0) { g.dispose(); mat.dispose(); }
+          },
+        });
       }
     }
 
@@ -1494,7 +1607,18 @@ UI.putt = (() => {
     previewMarker.rotation.x = -Math.PI / 2;
     previewMarker.renderOrder = 5;
     scene.add(previewMarker);
+    const goalMarker = new T.Mesh(new T.RingGeometry(0.88, 1, 32),
+      new T.MeshBasicMaterial({ color: 0x9afde7, side: T.DoubleSide }));
+    goalMarker.rotation.x = -Math.PI / 2;
+    scene.add(goalMarker);
     function draw(now, shot, point) {
+      const target = S.putt.drill?.target;
+      goalMarker.visible = !!target;
+      if (target) {
+        const [x, y, radius] = target;
+        goalMarker.position.set(x, groundH(x, y) + 0.03, -y);
+        goalMarker.scale.setScalar(radius);
+      }
       previewMarker.visible = !!point;
       if (point) previewMarker.position.set(point[0], groundH(...point) + 0.06, -point[1]);
       ensureBalls();
@@ -1526,7 +1650,7 @@ UI.putt = (() => {
           b.sh.scale.setScalar(r * 1.5 * (1 + lift * 0.8)); b.sh.material.opacity = Math.max(0.1, 0.55 - lift * 1.6);
         }
       });
-      const clock = anim ? anim.clock + (now - anim.t0) / 1000 : now / 1000 + clockOff;
+      const clock = windmillClock(now);
       for (const m of mills) m.hub.rotation.z = (p.millSpeed || 1.2566) * clock;
       // the flag waves, more toward its free end
       if (cupGlow) {
@@ -1582,13 +1706,15 @@ UI.putt = (() => {
       renderer.render(scene, camera);
     }
     function dispose() {
-      hazardPlane.dispose();
-      for (const material of hazardMaterials.values()) { material.map?.dispose(); material.dispose(); }
-      previewMarker.geometry.dispose(); previewMarker.material.dispose();
+      clearEffects();
+      disposeMeshes(scene);
+      for (const resource of sharedResources) resource.dispose();
+      if (scene.background?.isTexture) scene.background.dispose();
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
     }
     const groundAt = (cx, cy) => { const g = toGround(cx, cy); return g ? [g.x, -g.z] : null; };   // (#395) course x, y under a screen point
-    return { build, draw, resize, dispose, screenDir, nearBall, ballOnScreen, effect, burst, groundAt, view: viewApi };
+    const clearEffects = () => effects.splice(0).forEach((effect) => effect.done());
+    return { build, draw, resize, dispose, screenDir, nearBall, ballOnScreen, effect, burst, clearEffects, groundAt, view: viewApi };
   }
 
   // ---------- flat top-down fallback
@@ -1646,7 +1772,7 @@ UI.putt = (() => {
         g.stroke();
       }
       for (const [mx, my] of p.mills || []) {  // the windmill's wall, its doorway open or shut right now
-        const clock = anim ? anim.clock + (now - anim.t0) / 1000 : now / 1000 + clockOff;
+        const clock = windmillClock(now);
         const a = ((p.millSpeed || 1.2566) * clock + Math.PI / 2) % (Math.PI / 2), shut = Math.min(a, Math.PI / 2 - a) < 0.32;
         g.fillStyle = '#f1e3c8';
         g.fillRect(X(mx), Y(my + 0.56), (0.5 - 0.17) * k, 0.12 * k); g.fillRect(X(mx + 0.67), Y(my + 0.56), (0.5 - 0.17) * k, 0.12 * k);
@@ -1661,6 +1787,12 @@ UI.putt = (() => {
         gr.addColorStop(0, '#000'); gr.addColorStop(0.7, '#0b0b0e'); gr.addColorStop(1, '#2b2d33');
         g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, cr, 0, 7); g.fill();
         g.strokeStyle = '#e6e9ee'; g.lineWidth = Math.max(1.5, cr * 0.12); g.beginPath(); g.arc(cx, cy, cr * 1.03, 0, 7); g.stroke();
+      }
+      if (p.drill) {
+        const [x, y, radius] = p.drill.target;
+        g.strokeStyle = '#9afde7';
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(X(x), Y(y), radius * k, 0, 7); g.stroke();
       }
       p.seats.forEach((_, i) => {
         if (unplayed(i)) return;
@@ -1706,8 +1838,9 @@ UI.putt = (() => {
     return { build: resize, draw, resize, groundAt, screenDir: (a, sx, sy) => [sx, -sy] };
   }
 
-  const turnText = (s) => (s.phase === 'playing' ? `⛳ Hole ${s.putt.hole} of ${s.putt.holes}` : null);
+  const turnText = (s) => (s.phase === 'playing'
+    ? s.putt.drill?.name ?? `⛳ Hole ${s.putt.hole} of ${s.putt.holes}` : null);
 
   // for the browser tests: ballOnScreen (where to start a putt; null in the flat view, where any drag putts), camera
-  return { mount, render, unmount, turnText, focus: true, ballOnScreen: () => gl?.ballOnScreen() ?? null, camera: () => gl?.view ?? null };
+  return { mount, render, unmount, resetReplay, turnText, focus: true, ballOnScreen: () => gl?.ballOnScreen() ?? null, camera: () => gl?.view ?? null };
 })();

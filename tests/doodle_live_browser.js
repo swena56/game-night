@@ -1,0 +1,44 @@
+// Start a test server, then run BASE=https://localhost:8799 node tests/doodle_live_browser.js.
+const { chromium } = require('playwright-core');
+const assert = require('assert');
+const BASE = process.env.BASE || 'https://localhost:8799';
+const MODE = process.env.DOODLE_MODE || 'levels';
+(async () => {
+  const browser = await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+  const context = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1100,height:800}});
+  const guestContext = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const errors = [];
+  const host = await context.newPage(), guest = await guestContext.newPage();
+  for (const page of [host,guest]) page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await host.goto(BASE); await host.locator('#name').fill('Doodle host'); await host.locator('#createBtn').click();
+    await host.locator('#lobbyCode').waitFor(); await host.locator('#shareBtn').click();
+    const invite=await host.locator('#modalBody input').inputValue(); await host.locator('#modalOk').click();
+    await guest.goto(new URL(new URL(invite).search,BASE).href); await guest.locator('#name').fill('Doodle guest'); await guest.locator('#joinBtn').click();
+    await host.waitForFunction(()=>S.players.length===2);
+    await host.evaluate(()=>act('settings',{settings:{game:'doodle'}}));
+    await host.waitForFunction(()=>S.gameId==='doodle');
+    await host.evaluate(mode=>act('settings',{settings:{progression:mode,pictures:6,drawtime:12}}), MODE);
+    await host.waitForFunction(mode=>S.settings.progression===mode, MODE);
+    await host.locator('#startBtn').click();
+    await host.waitForFunction(()=>S.doodle?.strokes.length>0);
+    if (MODE === 'board') {
+      assert.strictEqual(await host.locator('.dd-race-cell').count(),48);
+      assert.strictEqual(await host.locator('.dd-race-player').count(),2);
+    } else assert.strictEqual(await host.locator('.dd-board-cell').count(),6);
+    assert.strictEqual(await guest.evaluate(()=>S.doodle.answer),null);
+    await host.locator('#ddGuess').fill('unlikelywronganswer');
+    await host.locator('#ddGuess').press('Enter');
+    await host.waitForFunction(()=>S.doodle.locked>0);
+    assert(await host.locator('#ddSend').isDisabled());
+    await host.locator('#ddGuess').fill('next guess');
+    await host.locator('#ddGuess').press('Enter');
+    assert.strictEqual(await host.locator('#ddGuess').inputValue(),'next guess');
+    await host.waitForFunction(()=>S.doodle.stage==='reveal',{timeout:45000});
+    assert(await host.locator('#ddAnswer').isVisible());
+    await host.waitForFunction(()=>S.doodle.round===2,{timeout:12000});
+    assert.strictEqual(await host.locator('#ddGuess').inputValue(),'');
+    assert.deepStrictEqual(errors,[]);
+    console.log('ok live two-player settings, moving drawing, hidden answer, lockout and round transition');
+  } finally { await context.close(); await guestContext.close(); await browser.close(); }
+})().catch(e=>{console.error(e);process.exit(1)});

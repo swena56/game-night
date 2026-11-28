@@ -86,11 +86,23 @@ function renderOver() {
     });
     box.append(tbl);
   }
+  const daily = S.putt?.daily;
+  if (daily) box.append(el('div', 'over-note', `Daily ${daily.date} UTC · ${daily.assisted ? 'Preview-assisted' : 'Competitive'}`));
   if (mineRow && typeof mineRow.score === 'number') {
-    const best = Profile.bestLabel(last.game, last.record);
-    if (best) {
-      box.append(el('div', 'over-note', `🏅 Personal best · ${best}`));
-    }
+    const dailyBest = daily && last.record ? Profile.best(last.game, last.record) : null;
+    const best = daily ? (dailyBest == null ? '' : Profile.formatBenchmark(dailyBest, 'strokes'))
+      : Profile.bestLabel(last.game, last.record);
+    if (best) box.append(el('div', 'over-note', `🏅 Personal best · ${best}`));
+  }
+  const deltas = daily && Profile.dailyDeltas(S);
+  if (deltas?.length) {
+    box.append(el('div', 'over-note', 'Compared with your previous best'));
+    const list = el('ul', 'over-note putt-daily-deltas');
+    deltas.forEach((delta, i) => {
+      const change = delta === 0 ? 'same' : `${Math.abs(delta)} ${delta < 0 ? 'fewer' : 'more'}`;
+      list.append(el('li', '', `Hole ${i + 1} · ${change}`));
+    });
+    box.append(list);
   }
   const notes = [
     mineRow?.pts ? `You earned +${mineRow.pts} ⭐ (now ${player(me.id)?.points ?? 0})` : '',

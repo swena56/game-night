@@ -56,13 +56,15 @@ check("default limit is 8", g.cap == 8 and g.view(ann)["putt"]["cap"] == 8)
 check("pick up refused with a limit", refused(g, ann, {"type": "pickup"}) is not None)
 for _ in range(8):
     tap(g, ann); tap(g, bo)
-check("hole ends at 8 strokes", g.hole_no == 1 and g.between and g.cards[0][-1] == 8, f"cards {g.cards}")
+check("hole ends after 8 strokes", g.hole_no == 1 and g.between and g.strokes == [8, 8], f"strokes {g.strokes}")
 
 # 6
 r, g, ann, bo = course(6)
 for _ in range(6):
     tap(g, ann); tap(g, bo)
-check("limit 6 ends the hole at 6", g.between and g.cards == [[6], [6]], f"cards {g.cards}")
+score = max(6, g.hole["par"] + 1)
+check("limit 6 ends the hole after six strokes", g.between and g.strokes == [6, 6], f"strokes {g.strokes}")
+check("unfinished holes score the limit or one over par", g.cards == [[score], [score]], f"cards {g.cards}")
 
 # no limit: past 8, then pick up
 r, g, ann, bo = course(0)
@@ -107,6 +109,19 @@ check("the log says so, with what it costs", any(f"picks up automatically: {putt
 check("the setting and the rules state the stop", str(putt.SAFETY_CAP) in dict(putt.Putt.settings_schema["strokes"][1])[0]
       and any(f"{putt.SAFETY_CAP} strokes" in line for line in putt.Putt.howto)
       and any("Ball contact" in line for line in putt.Putt.howto))
+
+# Water adds a stroke and a penalty, crossing the safety limit in one putt.
+r, g, ann, bo = course(0)
+g.strokes[0] = putt.SAFETY_CAP - 1
+g.played_strokes[0] = g.strokes[0]
+with patch.object(putt, "simulate", return_value=(g.hole["tee"], "water", [g.hole["tee"]])):
+    g.putt(0, 0, 0.5)
+v = g.view(ann)["putt"]
+check("a splash across the safety limit marks the automatic pickup", v["autoPicked"][0] == [g.hole_no])
+check("a splash across the safety limit scores 21", v["holeScores"][0] == 21 and g.shot["outcome"] == [
+    "Water · +1 penalty · ball returned", "Automatic pickup · scores 21"])
+check("the log records both splash and automatic pickup", any("found the water" in e["text"] for e in r.log)
+      and any("picks up automatically: 21" in e["text"] for e in r.log))
 
 # a room saved before the setting existed plays to 8
 r, g, ann, bo = course(None)

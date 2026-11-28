@@ -36,7 +36,8 @@ MAX_SPEED = 4.6
 CUP_SPEED = 2.0                # faster than this and the ball lips out
 FRAME = 8                      # record every 8th step (30 fps)
 MAX_STEPS = 240 * 14
-STROKE_CAP = 8          # the default most a hole can cost
+STROKE_CAP = 8          # the default stroke limit
+DAILY_HOLES = 3
 SETTLE_MOVE = 0.004     # (#390) a ball that has moved less than this in 3/4 s has settled, slope or not
 RECENT_SHOTS = 4        # (#389) putts kept for browsers to replay in order
 SAFETY_CAP = 20         # with no limit (#68), a hole still ends here so a lost ball can't stall the game
@@ -180,6 +181,12 @@ def parse_course_code(value):
     return style.lower(), int(holes), int(seed, 16)
 
 
+def daily_course(timestamp):
+    date = time.strftime("%Y-%m-%d", time.gmtime(timestamp))
+    seed = int(date.replace("-", ""))
+    return date, f"P1-mixed-{DAILY_HOLES}-{seed:08x}"
+
+
 def valid_route(hole):
     path, kinds = hole["path"], hole["kinds"]
     cells = set(hole["cells"])
@@ -216,6 +223,16 @@ def practice_hole():
             "kinds": {"3,2": "sand", "3,6": "ramp", "3,7": "water"}, "slope": None,
             "bumpers": [], "banks": [(2, 1, 0, -1, 1, 0, "flat")],
             "mills": [(3, 4)], "style": "practice", "theme": "day"}
+
+
+# Name, goal, tee, and (x, y, radius) for the target.
+PRACTICE_DRILLS = {
+    "soft": ("Soft putt", "Sink the short putt without hitting a rail.", (3.5, 8.22), (3.5, 8.55, 0.17)),
+    "bank": ("Bank shot", "Bounce off a rail and finish inside the marked circle.", (2.55, 1.05), (3.55, 1.55, 0.3)),
+    "sand": ("Sand control", "Roll through the sand and stop in the circle on the fairway.", (3.5, 1.72), (3.5, 3.22, 0.32)),
+    "windmill": ("Windmill timing", "Time the doorway and stop in the circle beyond it.", (3.5, 3.55), (3.5, 5.25, 0.35)),
+    "ramp": ("Ramp speed", "Jump the water and finish in the circle on the far green.", (3.5, 5.8), (3.5, 8.42, 0.36)),
+}
 
 
 def hill_grad(a, u, v):
@@ -269,10 +286,10 @@ class Course:
         return self.kinds.get((math.floor(x), math.floor(y)))
 
 
-def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=()):
+def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(), *, min_hit_speed=HIT_MIN):
     """Returns (final position, 'cup' | 'water' | None, frames). Frames are [x, y], or [x, y, z] while the ball
-    is in the air or sinking. `others` are the positions of balls lying on the course that this one can bump off. With a `hits` list, every impact hard enough to show is added to it as
-    [frame (fractional), x, y, kind, speed]. t0 is the clock time of the putt (the windmills turn on it)."""
+    is in the air or sinking. `others` are balls this one can bump off. With a `hits` list, impacts at or above
+    `min_hit_speed` are added as [frame (fractional), x, y, kind, speed]. t0 is the clock time of the putt."""
     x, y = pos
     speed = 0.25 + max(0.0, min(1.0, power)) * (MAX_SPEED - 0.25)
     vx, vy = math.cos(angle) * speed, math.sin(angle) * speed
@@ -280,9 +297,10 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
     cx_, cy_ = course.cup
     air, air_t, air_h = 0.0, 0.0, 0.0   # time left in the air, the jump's length and height
 
-    def hit(step, kind, v):
-        if hits is not None and v >= HIT_MIN:
-            hits.append([round(step / FRAME + 1, 2), round(x, 3), round(y, 3), kind, round(v, 2)])
+    def hit(step, kind, v, at=None):
+        if hits is not None and v > 0 and v >= min_hit_speed:
+            hx, hy = at if at is not None else (x, y)
+            hits.append([round(step / FRAME + 1, 2), round(hx, 3), round(hy, 3), kind, round(v, 2)])
 
     def bounce(nxv, nyv, e):
         nonlocal vx, vy
@@ -321,20 +339,24 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
         nx = x + vx * DT
         cx, cy = math.floor(x), math.floor(y)
         if vx > 0 and nx + BALL > cx + 1 and not course.open(cx + 1, cy):
-            hit(step, "wall", abs(vx))
-            nx, vx = cx + 1 - BALL, -vx * WALL_BOUNCE
+            nx = cx + 1 - BALL
+            hit(step, "wall", abs(vx), at=(nx, y))
+            vx *= -WALL_BOUNCE
         elif vx < 0 and nx - BALL < cx and not course.open(cx - 1, cy):
-            hit(step, "wall", abs(vx))
-            nx, vx = cx + BALL, -vx * WALL_BOUNCE
+            nx = cx + BALL
+            hit(step, "wall", abs(vx), at=(nx, y))
+            vx *= -WALL_BOUNCE
         x = nx
         ny = y + vy * DT
         cx = math.floor(x)
         if vy > 0 and ny + BALL > cy + 1 and not course.open(cx, cy + 1):
-            hit(step, "wall", abs(vy))
-            ny, vy = cy + 1 - BALL, -vy * WALL_BOUNCE
+            ny = cy + 1 - BALL
+            hit(step, "wall", abs(vy), at=(x, ny))
+            vy *= -WALL_BOUNCE
         elif vy < 0 and ny - BALL < cy and not course.open(cx, cy - 1):
-            hit(step, "wall", abs(vy))
-            ny, vy = cy + BALL, -vy * WALL_BOUNCE
+            ny = cy + BALL
+            hit(step, "wall", abs(vy), at=(x, ny))
+            vy *= -WALL_BOUNCE
         # off the top of a ramp: into the air, further and higher the faster it goes
         if air <= 0 and course.kind(x, y) == "ramp" and vy > 0 and ny >= cy + 1:
             air = air_t = min(0.75, max(0.12, vy * 0.24))
@@ -348,8 +370,8 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
                 door = abs(x - (mx + 0.5)) < MILL_DOOR - BALL
                 blade = door and mill_blocked(t0 + step * DT)
                 if not door or blade:
-                    hit(step, "mill" if blade else "wall", abs(vy))
                     ny = line - BALL if vy > 0 else line + BALL
+                    hit(step, "mill" if blade else "wall", abs(vy), at=(x, ny))
                     vy = -vy * WALL_BOUNCE
         y = ny
         if not course.open(math.floor(x), math.floor(y)):  # squeezed through a corner: put it back
@@ -470,7 +492,7 @@ class Putt(Game):
         "🟫 Sand slows the ball, ↗ slopes push it, ⚪ bumpers bounce it, and 💧 water costs a stroke (you replay from where you hit).",
         f"🚀 Long shot (an option, on by default): sink a putt from 3.5 tiles or more away and a stroke comes off your hole (never below 1).",
         "The scorecard shows each hole’s par and stroke count, your running total and the distance of each putt that found the cup.",
-        f"Hole out in the fewest strokes; {STROKE_CAP} is the most a hole can cost (a setting: 6, 10 or ∞). With ∞ No limit, ⛳ Pick up takes your strokes +1, and a hole that reaches {SAFETY_CAP} strokes picks you up by itself: it counts {SAFETY_CAP + 1}. Lowest total wins.",
+        f"Hole out in the fewest strokes. The stroke limit ends your attempts. An unfinished hole with a limit scores the limit or par +1, whichever is higher. With ∞ No limit, ⛳ Pick up takes your strokes +1, and a hole that reaches {SAFETY_CAP} strokes picks you up by itself: it counts {SAFETY_CAP + 1}. Lowest total wins.",
     ]
     name = "Putt Party"
     icon = "⛳"
@@ -481,33 +503,56 @@ class Putt(Game):
     settings_schema = {
         "holes": ("Holes", [(6, "6"), (3, "3 (quick)"), (9, "9")], 6),
         "course": ("Course", [("classic", "Classic"), ("mixed", "🎲 Surprise each hole"), ("water", "🌊 Water hazards"),
-                              ("obstacles", "🌀 Obstacle alley"), ("hills", "⛰️ Hills and bowls"), ("practice", "Practice hole")], "classic"),
+                              ("obstacles", "🌀 Obstacle alley"), ("hills", "⛰️ Hills and bowls"),
+                              ("practice", "Practice hole"), ("daily", "Daily course")], "classic"),
+        "drill": ("Practice drill", [("full", "Full hole"), *((key, drill[0]) for key, drill in PRACTICE_DRILLS.items())], "full"),
         "preview": ("Shot preview", [(0, "Off"), (1, "Available to every player")], 0),
         "strokes": ("Stroke limit", [(8, "8"), (6, "6"), (10, "10"), (0, f"∞ No limit (at {SAFETY_CAP} strokes you pick up: {SAFETY_CAP + 1})")], 8),
         "contact": ("🎱 Ball contact", [(0, "Off"), (1, "On: balls in play block and bounce your putt")], 0),
         "longshot": ("🚀 Long shot", [(1, "On: holing out from 3.5+ tiles takes a stroke off"), (0, "Off")], 1),
     }
     low_wins = True  # strokes: the standings card ranks fewest first
+    PRACTICE_RULES = {"holes": 1, "preview": 1}
+    DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "contact": 0, "longshot": 0}
 
     # -- setup
+
+    def check_players(self, seated):
+        super().check_players(seated)
+        if self.s.get("course") == "daily" and len(seated) != 1:
+            raise GameError("Daily Putt Party is a solo round.")
+        if self.s.get("course") == "practice" and self.s.get("drill") in PRACTICE_DRILLS and len(seated) != 1:
+            raise GameError("Practice drills are for one player. Choose Full hole for a group.")
 
     def start(self, seated, rng):
         self.rng = rng
         self.course_code = ""
         code = self.s.get("course_code")
+        self.daily = None
+        if self.s.get("course") == "daily":
+            date, code = daily_course(getattr(self.room, "started_at", None) or time.time())
+            self.s = {**self.s, **self.DAILY_RULES}
+            self.daily = {"date": date, "assisted": bool(self.s.get("preview"))}
         if self.s.get("course") != "practice":
             style, holes, seed = (parse_course_code(code) if code else
                                   (self.s.get("course", "classic"), self.s["holes"], rng.getrandbits(32)))
             # Tests and restored/custom rooms may use counts outside the lobby's options.
             if style in (*STYLES, "mixed") and holes in (3, 6, 9):
                 self.course_code = f"P1-{style}-{holes}-{seed:08x}"
+            self.course_style = style
             self.rng = random.Random(seed)
         self.practice = self.s.get("course") == "practice"
+        self.drill_mode = None
         if self.practice:
-            self.s = {**self.s, "holes": 1, "preview": 1}
+            self.s = {**self.s, **self.PRACTICE_RULES}
+            if self.s.get("drill") in PRACTICE_DRILLS:
+                self.drill_mode = self.s["drill"]
+                self.drill_attempt = 1
+                self.drill_results = []
         self.previews = {}
         self.seats = [p.id for p in seated]
         self.score_history = [[] for _ in seated]
+        self.withdrawn = {}
         self.cards = [[] for _ in seated]   # strokes per finished hole
         self.made_putts = [{} for _ in seated]  # hole number to hole-out distance in tiles
         self.hole_no = 0
@@ -522,7 +567,11 @@ class Putt(Game):
         self.between = False
         self.mark_round()
         self.hole_no += 1
-        self.hole = practice_hole() if getattr(self, "practice", False) else generated_hole(self.rng, self.s.get("course", "classic"))
+        style = getattr(self, "course_style", self.s.get("course", "classic"))
+        self.hole = practice_hole() if getattr(self, "practice", False) else generated_hole(self.rng, style)
+        drill = PRACTICE_DRILLS.get(getattr(self, "drill_mode", None))
+        if drill:
+            self.hole["tee"] = drill[2]
         self.previews = {}
         self.pars = getattr(self, "pars", [3] * (self.hole_no - 1)) + [self.hole.get("par", 3)]
         self.course = None
@@ -538,6 +587,8 @@ class Putt(Game):
         self.shot_id = getattr(self, "shot_id", 0)
         self.room.add_log(f"⛳ Hole {self.hole_no}/{self.s['holes']}.")
         self.next_turn(-1)
+        if drill:
+            self.room.deadline = None
 
     def get_course(self):
         if self.course is None or self.course.h is not self.hole:
@@ -551,7 +602,7 @@ class Putt(Game):
 
     @property
     def cap(self):
-        """The most a hole can cost, or None with no limit (rooms saved before the setting: 8)."""
+        """Stroke limit for attempts, or None with no limit (older rooms: 8)."""
         return self.s.get("strokes", STROKE_CAP) or None
 
     def done(self, i):
@@ -561,10 +612,12 @@ class Putt(Game):
                 or p is None or p.eliminated)
 
     def hole_score(self, i):
-        """Strokes for the hole: as played if holed; the cap if capped; strokes +1 for picking up with no limit."""
+        """Score an unfinished capped hole at least one over par."""
         if self.holed[i]:
             return self.strokes[i]
-        return self.cap or self.strokes[i] + 1
+        if self.cap:
+            return max(self.cap, self.hole.get("par", 3) + 1)
+        return min(self.strokes[i], SAFETY_CAP) + 1
 
     def score_detail(self, i):
         status = "playing"
@@ -588,7 +641,10 @@ class Putt(Game):
         for k in range(1, n + 1):
             i = (after + k) % n
             if not self.done(i):
-                return self.room.begin_turn(self.seats[i])
+                self.room.begin_turn(self.seats[i])
+                if getattr(self, "daily", None):
+                    self.room.deadline = None
+                return
         self.end_hole()
 
     def end_hole(self):
@@ -625,7 +681,7 @@ class Putt(Game):
             best = [i for i, t in enumerate(totals) if t == low and self.pl(i) and not self.pl(i).eliminated]
             if len(best) == 1:
                 return r.finish(self.pl(best[0]), f"🏆 {names[best[0]]} wins Putt Party with {low} strokes!")
-            return r.finish(None, f"🤝 A tie on {low} strokes between {' & '.join(names[i] for i in best)}.")
+            return r.finish(None, f"🤝 A tie on {low} strokes between {' & '.join(names[i] for i in best)}.", draw=True)
         self.new_hole()
 
     # -- actions
@@ -634,6 +690,14 @@ class Putt(Game):
         return self.seats.index(p.id) if p.id in self.seats else None
 
     def act(self, p, a):
+        if getattr(self, "drill_mode", None):
+            self.require_turn(p)
+            if a.get("type") == "retry_drill":
+                return self.retry_drill()
+            if a.get("type") == "pickup":
+                raise GameError("Use Try again to reset the drill.")
+            if self.shot:
+                raise GameError("Choose Try again before taking another shot.")
         if a.get("type") == "pickup":
             return self.pickup(p)
         if a.get("type") not in ("putt", "preview"):
@@ -660,11 +724,48 @@ class Putt(Game):
         others = self.blockers(i, start) if self.s.get("contact") else ()
         hits = []
         end, result, _ = simulate(self.get_course(), start, angle, power, record=False, hits=hits,
-                                  t0=now, others=others)
+                                  t0=now, others=others, min_hit_speed=0.0)
         first = next((h for h in hits if h[3] in (*BANK_KINDS, "ball", "land")), None)
         previews[i] = {"at": now, "angle": angle, "power": power,
                        "point": first[1:3] if first else end, "kind": first[3] if first else result}
         self.previews = previews
+
+    def retry_drill(self):
+        if not self.shot:
+            return
+        self.drill_attempt += 1
+        self.balls[0] = list(self.hole["tee"])
+        self.strokes[0] = self.played_strokes[0] = self.water_penalties[0] = 0
+        self.holed[0] = False
+        self.previews.clear()
+        self.shot = None
+        self.recent = []
+
+    def finish_drill_shot(self, i, power, start, end, result, frames, hits, t0):
+        tx, ty, radius = PRACTICE_DRILLS[self.drill_mode][3]
+        distance = math.hypot(end[0] - tx, end[1] - ty)
+        banked = any(hit[3] == "wall" for hit in hits)
+        success = result != "water" and distance <= radius
+        if self.drill_mode == "soft":
+            success = result == "cup" and not banked
+        elif self.drill_mode == "bank":
+            success = success and banked
+        self.drill_results = (self.drill_results + [
+            {"distance": round(distance, 2), "power": round(power * 100), "success": success, "result": result},
+        ])[-2:]
+        if result != "water":
+            self.balls[i] = list(end)
+        self.holed[i] = result == "cup"
+        self.strokes[i] = self.played_strokes[i] = 1
+        self.water_penalties[i] = int(result == "water")
+        outcome = ["Goal reached" if success else "Water" if result == "water" else "Goal missed"]
+        self.save_shot(i, start, result, frames, hits, t0, outcome)
+
+    def drill_view(self):
+        drill = PRACTICE_DRILLS.get(getattr(self, "drill_mode", None))
+        if drill:
+            return {"name": drill[0], "goal": drill[1], "target": drill[3], "attempt": self.drill_attempt,
+                    "done": bool(self.shot), "results": self.drill_results}
 
     def name_of_seat(self, k):
         p = self.pl(k)
@@ -674,7 +775,7 @@ class Putt(Game):
         """With no stroke limit, a player who has had enough picks up: strokes so far +1."""
         self.require_turn(p)
         if self.cap:
-            raise GameError(f"Every hole ends at {self.cap} strokes anyway.")
+            raise GameError(f"Every hole ends after you reach the {self.cap}-stroke limit.")
         i = self.seat(p)
         if not self.strokes[i]:
             raise GameError("Have a go first!")
@@ -701,6 +802,8 @@ class Putt(Game):
         end, result, frames = simulate(self.get_course(), start, angle, power, hits=hits, t0=t0, others=others)
         getattr(self, "previews", {}).clear()
         self.pickup_notice = None
+        if getattr(self, "drill_mode", None):
+            return self.finish_drill_shot(i, power, start, end, result, frames, hits, t0)
         if hasattr(self, "played_strokes"):
             self.played_strokes[i] += 1
             self.water_penalties[i] += int(result == "water")
@@ -748,17 +851,18 @@ class Putt(Game):
                 self.moment(f"⛄ {name}: a snowman ({s})", "bad", None)
         else:
             self.balls[i] = [end[0], end[1]]
-            if self.strokes[i] >= (self.cap or SAFETY_CAP):
-                if self.cap:
-                    self.room.add_log(f"🙈 {name} picks up at {self.strokes[i]}.", "question")
-                else:   # (#394) no limit: the safety stop, said plainly with what it costs
-                    self.room.add_log(f"🙈 {name} reaches {SAFETY_CAP} strokes and picks up automatically: {SAFETY_CAP + 1} for the hole.", "question")
-                    if not hasattr(self, "auto_picked"):
-                        self.auto_picked = [{} for _ in self.seats]
-                    self.auto_picked[i][self.hole_no] = True
+        limit_reached = result != "cup" and self.strokes[i] >= (self.cap or SAFETY_CAP)
+        if limit_reached:
+            score = self.hole_score(i)
+            if self.cap:
+                self.room.add_log(f"🙈 {name} reaches the stroke limit and scores {score}.", "question")
             else:
-                self.room.add_log(f"🏌️ {name} putts ({self.strokes[i]}).", "question")
-        self.shot_id += 1
+                self.room.add_log(f"🙈 {name} reaches the {SAFETY_CAP}-stroke stop and picks up automatically: {score} for the hole.", "question")
+                if not hasattr(self, "auto_picked"):
+                    self.auto_picked = [{} for _ in self.seats]
+                self.auto_picked[i][self.hole_no] = True
+        elif result not in ("water", "cup"):
+            self.room.add_log(f"🏌️ {name} putts ({self.strokes[i]}).", "question")
         bump = [h for h in hits if h[3] == "ball"]
         if bump:  # name the ball that was hit
             hx, hy = bump[0][1], bump[0][2]
@@ -772,13 +876,9 @@ class Putt(Game):
             outcome.append("Long Shot · −1 stroke")
         elif result != "cup" and any(h[3] == "lip" for h in hits):
             outcome.append("Lip-out · too fast for the cup")
-        if result != "cup" and self.strokes[i] >= (self.cap or SAFETY_CAP):
+        if limit_reached:
             outcome.append(f"{'Stroke cap' if self.cap else 'Automatic pickup'} · scores {self.hole_score(i)}")
-        self.shot = {"by": i, "outcome": outcome, "frames": frames, "result": result, "id": self.shot_id, "from": list(start), "hits": hits[:40],
-                     "t0": round(t0, 3), "hole": self.hole_no}
-        # (#389) the last few putts, in order: a putt made while the one before was still rolling, or an update a
-        # browser missed, would otherwise drop the earlier putt from its replay
-        self.recent = (getattr(self, "recent", []) + [self.shot])[-RECENT_SHOTS:]
+        self.save_shot(i, start, result, frames, hits, t0, outcome)
         self.next_turn(i)
         # nobody putts again until this ball has stopped rolling on screen (a bot used to go after about a
         # second, cutting the animation short so the ball jumped to where it stopped)
@@ -788,6 +888,12 @@ class Putt(Game):
                 r.bot_at = max(r.bot_at, time.time() + wait + 0.8)
             if r.deadline:
                 r.deadline += wait
+
+    def save_shot(self, i, start, result, frames, hits, t0, outcome):
+        self.shot_id += 1
+        self.shot = {"by": i, "outcome": outcome, "frames": frames, "result": result, "id": self.shot_id,
+                     "from": list(start), "hits": hits[:40], "t0": round(t0, 3), "hole": self.hole_no}
+        self.recent = (getattr(self, "recent", []) + [self.shot])[-RECENT_SHOTS:]
 
     def on_timeout(self):
         r = self.room
@@ -800,6 +906,9 @@ class Putt(Game):
     def on_leave(self, p):
         r = self.room
         p.eliminated = True
+        if not hasattr(self, "withdrawn"):
+            self.withdrawn = {}
+        self.withdrawn[p.id] = p.name
         r.add_log(f"{p.name} left the course.")
         left = r.contenders()
         if len(self.seats) > 1 and len(left) == 1 and r.phase == "playing":
@@ -819,22 +928,36 @@ class Putt(Game):
 
     def meta(self, p):
         i = self.seat(p)
-        return "" if i is None else f"⛳ {self.running_total(i)}"
+        if i is None:
+            return ""
+        if getattr(self, "drill_mode", None):
+            return f"Attempt {self.drill_attempt}"
+        return f"⛳ {self.running_total(i)}"
 
     def final_scores(self):
         return {pid: sum(self.cards[i]) for i, pid in enumerate(self.seats)}
 
     def view(self, p):
         h = self.hole
+        withdrawn = []
+        eligible = set()
+        names = getattr(self, "withdrawn", {})
+        for i, pid in enumerate(self.seats):
+            player = self.pl(i)
+            if player and not player.eliminated:
+                eligible.add(pid)
+                withdrawn.append(None)
+            else:
+                withdrawn.append(names.get(pid, player.name if player else "Player"))
         return {"putt": {
             "seats": self.seats, "me": self.seat(p), "hole": self.hole_no, "holes": self.s["holes"],
             "cells": h["cells"], "kinds": h["kinds"], "slope": h["slope"], "bumpers": h["bumpers"],
             "tee": h["tee"], "cup": h["cup"], "path": h["path"], "par": h.get("par", 3), "pars": getattr(self, "pars", []),
             "hills": h.get("hills", []), "posts": h.get("posts", []), "rocks": h.get("rocks", []),
             "banks": h.get("banks", []), "mills": h.get("mills", []), "theme": h.get("theme", "day"), "style": h.get("style", "classic"), "millSpeed": MILL_OMEGA, "now": round(time.time(), 3), "cols": COLS, "rows": ROWS, "ball": BALL, "cupR": CUP, "roundR": ROUND,
-            "courseCode": getattr(self, "course_code", ""),
+            "courseCode": getattr(self, "course_code", ""), "daily": getattr(self, "daily", None),
             "previewOn": bool(self.s.get("preview")), "practice": getattr(self, "practice", False),
-            "preview": getattr(self, "previews", {}).get(self.seat(p)),
+            "preview": getattr(self, "previews", {}).get(self.seat(p)), "drill": self.drill_view(),
             "balls": self.balls, "strokes": self.strokes, "holed": self.holed, "cards": self.cards,
             "scoreHistory": getattr(self, "score_history", []),
             "liveScores": [self.score_detail(i) for i in range(len(self.seats))],
@@ -847,7 +970,8 @@ class Putt(Game):
             "holeScores": [self.hole_score(i) if self.done(i) else None for i in range(len(self.seats))],
             "pickupNotice": getattr(self, "pickup_notice", None),
             "shot": self.shot, "shots": getattr(self, "recent", []), "cap": self.cap, "picked": getattr(self, "picked", None), "between": getattr(self, "between", False),
-            "standings": self.standings() if getattr(self, "between", False) and len(self.seats) > 1 else None,
+            "withdrawn": withdrawn,
+            "standings": self.standings(eligible=eligible) if getattr(self, "between", False) and len(self.seats) > 1 else None,
         }}
 
     # -- bots: aim along the fairway, try many putts in the real physics, keep the best

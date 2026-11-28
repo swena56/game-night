@@ -206,10 +206,10 @@ async function test() {
     const inspect = document.querySelector('.ar-darts-inspect');
     const tabletop = document.querySelector('.ar-darts-tabletop');
     let pointerTime = 0;
-    const pointer = (type, x, y) => {
+    const pointer = (type, x, y, elapsed = 10) => {
       const event = new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
       Object.defineProperty(event, 'pointerId', { value: 1 });
-      Object.defineProperty(event, 'timeStamp', { value: pointerTime += 10 });
+      Object.defineProperty(event, 'timeStamp', { value: pointerTime += elapsed });
       currentBoard.dispatchEvent(event);
     };
     currentBoard.getBoundingClientRect = () => ({ left: 0, width: 250 });
@@ -247,10 +247,20 @@ async function test() {
     tick();
     assert.equal(currentSpread.hidden, false);
     closeTo(parseFloat(currentSpread.style.width), 4 * (0.03 + 0.012 * Math.hypot(6, 6)) * 98 / 250 * 100);
+    rejectThrow = true;
     pointer('pointerup', 130, 155);
     assert.equal(actions[count].type, 'throw');
     assert.equal(actions[count].payload.vx, -6);
     assert.equal(actions[count].payload.vy, -6);
+    await new Promise(setImmediate);
+
+    rejectThrow = false;
+    // The 105 ms boundary falls between two pointer samples as the drag slows.
+    pointer('pointerdown', 180, 100);
+    pointer('pointermove', 171, 100, 30);
+    pointer('pointermove', 153, 100, 60);
+    pointer('pointerup', 147, 100, 60);
+    closeTo(actions[count + 1].payload.vx, (147 - 166.5) * 1000 / (105 * 98));
     await new Promise(setImmediate);
 
     reducedMotion = true;
@@ -261,10 +271,10 @@ async function test() {
     pointer('pointerdown', 100, 100);
     pointer('pointermove', 150, 100);
     pointer('pointerup', 150, 100);
-    assert.equal(actions.length, count + 1);
+    assert.equal(actions.length, count + 2);
     pointer('pointerdown', 100, 100);
     pointer('pointerup', 100, 100);
-    assert.equal(actions.length, count + 1);
+    assert.equal(actions.length, count + 2);
     assert.match(document.querySelector('.ar-darts-turn').textContent, /Round complete/);
     assert.match(document.querySelector('.ar-darts-visit-card').textContent, /Restored to 301/);
     inspect.click();

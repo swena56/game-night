@@ -999,7 +999,7 @@ async function startReplay() {
     $('#rpPlay').click();  // it plays straight away; ⏸ or the slider stops it
   } catch (e) { toast(e.message); }
 }
-function showFrame() {
+function showFrame(seek = false) {
   const f = replay.frames[replay.i];
   const prev = replay.frames[replay.i - 1];
   $('#rpSlider').value = replay.i;
@@ -1008,12 +1008,14 @@ function showFrame() {
   const turnName = f.players.find((p) => p.id === f.turn)?.name;
   const caption = fresh || !turnName ? f.log.at(-1)?.text ?? '' : `${turnName} to move`;
   $('#replayCaption').textContent = `Move ${replay.i} / ${replay.frames.length - 1} — ${caption}`;
-  renderGame(f, true);
+  const reset = seek && mounted === f.gameId && UI[f.gameId]?.resetReplay;
+  if (reset) reset();
+  renderGame(f, true, Boolean(reset));
 }
-function stepReplay(to) {
+function stepReplay(to, seek = false) {
   if (!replay) return;
   replay.i = Math.max(0, Math.min(replay.frames.length - 1, to));
-  showFrame();
+  showFrame(seek);
   if (replay.i === replay.frames.length - 1) pauseReplay();
 }
 function pauseReplay() { if (replay) { clearInterval(replay.timer); replay.timer = null; $('#rpPlay').textContent = '▶'; } }
@@ -1460,15 +1462,19 @@ for (const e of REACTIONS) {
 }
 // replay controls
 // (a late tap after the replay closed does nothing)
-$('#rpFirst').onclick = () => replay && stepReplay(0);
-$('#rpPrev').onclick = () => { if (!replay) return; pauseReplay(); stepReplay(replay.i - 1); };
+function seekReplay(to) {
+  pauseReplay();
+  stepReplay(to, true);
+}
+$('#rpFirst').onclick = () => seekReplay(0);
+$('#rpPrev').onclick = () => { if (replay) seekReplay(replay.i - 1); };
 $('#rpNext').onclick = () => { if (!replay) return; pauseReplay(); stepReplay(replay.i + 1); };
-$('#rpLast').onclick = () => replay && stepReplay(Infinity);
-$('#rpSlider').oninput = () => { if (!replay) return; pauseReplay(); stepReplay(+$('#rpSlider').value); };
+$('#rpLast').onclick = () => seekReplay(Infinity);
+$('#rpSlider').oninput = () => seekReplay(+$('#rpSlider').value);
 $('#rpPlay').onclick = () => {
   if (!replay) return;
   if (replay.timer) return pauseReplay();
-  if (replay.i >= replay.frames.length - 1) replay.i = 0;
+  if (replay.i >= replay.frames.length - 1) stepReplay(0, true);
   $('#rpPlay').textContent = '⏸';
   replay.timer = setInterval(() => stepReplay(replay.i + 1), 1200);
 };

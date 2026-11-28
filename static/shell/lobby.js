@@ -294,6 +294,65 @@ function renderLobbyPlaylist(host, seated) {
   if (games.length) $('#startBtn').hidden = true;
 }
 
+function updateCourseCodeButton(form) {
+  const input = form.querySelector('input');
+  form.querySelector('button').disabled = input.disabled || Boolean(form.dataset.saving)
+    || input.value.trim().toLowerCase() === input.dataset.saved.toLowerCase();
+}
+
+function makeCourseCodeForm(roomCode) {
+  const form = el('form', 'putt-course-code');
+  form.dataset.room = roomCode;
+  const input = el('input');
+  input.id = 'puttCourseCode';
+  input.placeholder = 'Random course';
+  input.maxLength = 48;
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.setAttribute('autocapitalize', 'off');
+  const label = el('label', '', 'Course code');
+  label.htmlFor = input.id;
+  const apply = el('button', 'ghost-btn', 'Apply');
+  apply.type = 'submit';
+  const status = el('p', 'hint');
+  status.id = 'puttCourseCodeStatus';
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  input.setAttribute('aria-describedby', status.id);
+  const controls = el('div', 'putt-course-controls');
+  controls.append(input, apply);
+  form.append(label, controls, status);
+  const clearStatus = () => {
+    status.hidden = true;
+    status.textContent = '';
+    input.removeAttribute('aria-invalid');
+  };
+  input.oninput = () => {
+    clearStatus();
+    updateCourseCodeButton(form);
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (apply.disabled) return;
+    const value = input.value.trim();
+    clearStatus();
+    form.dataset.saving = '1';
+    updateCourseCodeButton(form);
+    try {
+      await act('settings', { settings: { course_code: value } });
+    } catch (error) {
+      if (input.value.trim() !== value) return;
+      status.textContent = error.message;
+      status.hidden = false;
+      if (!error.network) input.setAttribute('aria-invalid', 'true');
+    } finally {
+      delete form.dataset.saving;
+      updateCourseCodeButton(form);
+    }
+  };
+  return form;
+}
+
 function renderLobby() {
   const host = S.host === S.me.id;
   const info = gameInfo();
@@ -409,9 +468,16 @@ function renderLobby() {
     ul.append(li);
   }
 
-  const box = $('#settingsBox'); box.innerHTML = '';
+  const box = $('#settingsBox');
+  const daily = S.gameId === 'putt' && S.settings.course === 'daily';
+  const previousForm = box.querySelector('.putt-course-code');
+  const courseForm = S.gameId === 'putt' && !daily && previousForm?.dataset.room === S.code ? previousForm : null;
+  for (const child of [...box.children]) if (child !== courseForm) child.remove();
+  const fields = document.createDocumentFragment();
   for (const f of [...info.settings, ...S.roomSettings]) {
     if (darts && ['ends', 'wind'].includes(f.key)) continue;
+    if (S.gameId === 'putt' && f.key === 'drill' && S.settings.course !== 'practice') continue;
+    if (daily && ['holes', 'strokes', 'contact', 'longshot', 'timer'].includes(f.key)) continue;
     const label = f.key === 'timer' && S.gameId === 'heist' ? 'Night timer' : f.label;
     const lab = el('label', '', label);
     const sel = el('select');
@@ -422,20 +488,20 @@ function renderLobby() {
     if (f.options.some(([, l]) => [...String(l)].length > 23)) lab.classList.add('wide');
     sel.onchange = () => quiet(act('settings', { settings: { [f.key]: JSON.parse(sel.value) } }));
     if (!isDefault(f)) { lab.classList.add('changed'); lab.title = 'Changed from the default (' + (f.options.find(([v]) => sameVal(v, f.default))?.[1] ?? '?') + ')'; }
-    lab.append(sel); box.append(lab);
+    lab.append(sel); fields.append(lab);
     if (S.gameId === 'keyclash' && f.key === 'lesson') {
-      box.append(el('p', 'kc-lobby-rules', 'Everyone types the selected lesson words in each round. Mixed words keeps the regular stream.'));
+      fields.append(el('p', 'kc-lobby-rules', 'Everyone types the selected lesson words in each round. Mixed words keeps the regular stream.'));
     }
     if (S.gameId === 'keyclash' && f.key === 'mode') {
       const rules = keyClashRules(S.settings.mode, S.settings.secs);
       const seats = rules.min === rules.max ? rules.min : `${rules.min}–${rules.max}`;
-      box.append(el('p', 'kc-lobby-rules', `${seats} players. ${rules.goal} ${rules.details}`));
+      fields.append(el('p', 'kc-lobby-rules', `${seats} players. ${rules.goal} ${rules.details}`));
     }
   }
   if (S.gameId === 'keyclash') {
     const practice = el('button', 'ghost-btn kc-lobby-practice', 'Solo typing practice');
     practice.onclick = () => quiet(needUI('keyclash').then(() => UI.keyclash.openPractice()));
-    box.append(practice);
+    fields.append(practice);
   }
   if (S.keyclashTeams) {
     const choices = S.settings.tug_teams ?? {};
@@ -457,24 +523,34 @@ function renderLobby() {
       label.append(select);
       setup.append(label);
     }
-    box.append(setup);
+    fields.append(setup);
   }
-  if (S.gameId === 'putt') {
-    const saved = S.settings.course_code ?? '';
-    const label = el('label', 'wide', 'Course code');
-    const input = el('input');
-    input.value = saved;
-    input.placeholder = 'Random course';
-    input.maxLength = 48;
+  if (daily) {
+    const mode = S.settings.preview ? 'Preview-assisted' : 'Competitive';
+    fields.append(el('p', 'hint putt-course-code',
+      `Daily ${S.puttDaily?.date ?? ''} UTC · ${mode} · 3 mixed holes · 8-stroke limit · No timer or Long Shot discount`));
+  }
+  box.insertBefore(fields, courseForm);
+  if (S.gameId === 'putt' && !daily) {
+    const form = courseForm ?? makeCourseCodeForm(S.code);
+    const input = form.querySelector('input'), apply = form.querySelector('button');
+    const saved = S.settings.course_code ?? '', previous = input.dataset.saved ?? '';
+    if (!host || input.value === previous ||
+        (saved !== previous && input.value.trim().toLowerCase() === saved.toLowerCase())) {
+      if (input.value !== saved) input.value = saved;
+    }
+    input.dataset.saved = saved;
     input.disabled = !host;
-    input.onchange = () => quiet(act('settings', { settings: { course_code: input.value.trim() } }));
-    label.append(input);
-    box.append(label);
+    apply.hidden = !host;
+    updateCourseCodeButton(form);
+    if (!courseForm) box.append(form);
   }
   $('#defaultsBtn').hidden = !host || info.settings.every((f) => isDefault(f));
   $('#lobbyEditorBtn').hidden = !(S.gameId === 'pinball' && window.gnEditor);
   // table size: a Start that says what's missing, and one tap to seat the right number of bots
-  const limits = S.gameId === 'keyclash' ? keyClashRules(S.settings.mode, S.settings.secs) : info;
+  const drill = S.gameId === 'putt' && S.settings.course === 'practice' && S.settings.drill && S.settings.drill !== 'full';
+  const limits = daily || drill ? { min: 1, max: 1 }
+    : S.gameId === 'keyclash' ? keyClashRules(S.settings.mode, S.settings.secs) : info;
   const rec = recSeats({ ...info, min: limits.min, max: limits.max });
   const short = seated < limits.min, over = seated > limits.max;
   const emptySide = !!S.keyclashTeams && new Set(Object.values(S.keyclashTeams)).size < 2;
@@ -493,7 +569,7 @@ function renderLobby() {
     : over ? `▶ Start — ${limits.max} players at most`
     : emptySide ? 'Seat a typist on each team' : `▶ Start ${chosenInfo.icon} ${chosenInfo.name}`;
   $('#startBtn').classList.toggle('blocked', short || over || hasBots || emptySide);
-  $('#startBtn').disabled = hasBots || (S.gameId === 'keyclash' && (short || over || emptySide));
+  $('#startBtn').disabled = hasBots || ((daily || drill) && over) || (S.gameId === 'keyclash' && (short || over || emptySide));
   renderLobbyPlaylist(host, seated);
   $('#lobbyReplayBtn').hidden = !S.hasReplay;
   renderScores(host);

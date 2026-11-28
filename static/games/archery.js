@@ -860,6 +860,7 @@ UI.archery = (() => {
   const boardPlaneScale = (depth) => 98 * (1 - depth / BOARD_CAMERA_DISTANCE);
   const AXE_WINDUP_MS = 140;
   const AXE_RELEASE_WINDOW_MS = 190;
+  const DART_RELEASE_WINDOW_MS = 105;
   const AXE_FLICK_WINDOW_MS = 115;
   const AXE_FLICK_PAUSE_MS = 75;
   const AXE_FLICK_MIN_DISTANCE = 0.22; // Board radii.
@@ -2859,8 +2860,8 @@ UI.archery = (() => {
       const [first, next] = swipe.samples;
       const last = swipe.samples.at(-1);
       let { x, y, t } = first;
-      const cutoff = last.t - AXE_RELEASE_WINDOW_MS;
-      if (swipe.capture && next && t < cutoff) {
+      const cutoff = last.t - (swipe.capture ? AXE_RELEASE_WINDOW_MS : DART_RELEASE_WINDOW_MS);
+      if (next && t < cutoff) {
         const weight = (cutoff - t) / (next.t - t);
         x += (next.x - x) * weight;
         y += (next.y - y) * weight;
@@ -2893,9 +2894,9 @@ UI.archery = (() => {
       }
       swipe.dx = dx; swipe.dy = dy;
       swipe.samples.push({ t: e.timeStamp, x: dx, y: dy });
-      // Keep one axe sample before the cutoff to interpolate the start of the release window.
-      const cutoff = e.timeStamp - (capture ? AXE_RELEASE_WINDOW_MS : 105);
-      while (swipe.samples.length > 2 && swipe.samples[capture ? 1 : 0].t < cutoff) swipe.samples.shift();
+      // Keep the samples that bracket the start of the release window.
+      const cutoff = e.timeStamp - (capture ? AXE_RELEASE_WINDOW_MS : DART_RELEASE_WINDOW_MS);
+      while (swipe.samples.length > 2 && swipe.samples[1].t <= cutoff) swipe.samples.shift();
     }
 
     function axeSwipeStats() {

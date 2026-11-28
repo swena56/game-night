@@ -95,9 +95,11 @@ class Game:
         """Call when a round starts: the standings shown after it count gains from here."""
         self.round_start = dict(self.final_scores() or {})
 
-    def standings(self):
+    def standings(self, *, eligible=None):
         """[{id, total, gain, rank, was}] best first; `was` is the rank before this round."""
         now = self.final_scores() or {}
+        if eligible is not None:
+            now = {pid: score for pid, score in now.items() if pid in eligible}
         before = getattr(self, "round_start", {})
         def ranks(scores):
             order = sorted(scores, key=lambda i: scores[i], reverse=not self.low_wins)
