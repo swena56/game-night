@@ -3,23 +3,24 @@ UI.doodle = (() => {
   let hintSeen = { round: 0, hint: '' };
   let focusRound = 0;
   let boardKey = '';
-  let S, ctx, svg, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
+  let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
   const NS = 'http://www.w3.org/2000/svg';
   const MARKERS = ['#2b2140', '#1d4ed8', '#b91c1c', '#047857', '#7c3aed', '#c2410c'];
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; seenSolved = ''; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
+    drawnRound = 0; drawnCount = 0; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small><div class="dd-bar"><span id="ddBar"></span></div></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
         <div id="ddHint" class="dd-hint"></div>
         <button id="ddChime" class="dd-chime" type="button" hidden>🔔 Buzz in</button>
       </div>
+      <div id="ddAnswer" class="dd-answer" hidden></div>
       <form id="ddForm" class="row dd-form" autocomplete="off">
         <input id="ddGuess" maxlength="40" placeholder="What is it?" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button class="primary" id="ddSend">Guess</button>
@@ -28,19 +29,38 @@ UI.doodle = (() => {
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
-    $('ddForm').onsubmit = (e) => {
-      e.preventDefault();
+    const send = () => {
       if ($('ddSend').disabled) return;
       const text = $('ddGuess').value.trim();
       if (!text) return;
       $('ddGuess').value = '';
       ctx.quiet(ctx.act('guess', { text }));
     };
+    // (#476) swipe keyboards (Gboard, SwiftKey) put the word in through a composition, and their keys arrive as
+    // 'Unidentified': a send pressed while the word is still composing waits for it to land, and a word that
+    // lands in Chime in first rings the chime the way a typed key does
+    const guess = $('ddGuess');
+    let composing = false, sendAfter = false;
+    guess.addEventListener('compositionstart', () => { composing = true; });
+    guess.addEventListener('compositionend', () => {
+      composing = false;
+      if (sendAfter) { sendAfter = false; requestAnimationFrame(send); }
+    });
+    guess.addEventListener('input', () => { if (guess.value.trim()) chimeIfFree(); });
+    guess.addEventListener('beforeinput', (e) => {  // some keyboards send their ↵ as a line break rather than a submit
+      if (e.inputType === 'insertLineBreak') { e.preventDefault(); $('ddForm').requestSubmit?.(); }
+    });
+    $('ddForm').onsubmit = (e) => {
+      e.preventDefault();
+      if (composing) { sendAfter = true; setTimeout(() => { if (sendAfter) { sendAfter = false; send(); } }, 250); return; }
+      send();
+    };
     // a tap on Guess mustn't take focus from the box: closing the phone keyboard reflows the page (the side panel and
     // player list come back) and the button jumps away before the tap lands, so the first tap did nothing
     for (const id of ['ddSend', 'ddChime']) $(id).addEventListener('mousedown', (e) => { if (document.activeElement === $('ddGuess')) e.preventDefault(); });
     $('ddChime').onclick = () => {
       if ($('ddChime').disabled) return;
+      chimedAt = performance.now();
       ctx.quiet(ctx.act('chime', {}));
       $('ddGuess').focus();
     };
@@ -55,6 +75,12 @@ UI.doodle = (() => {
   // 🔔 in Chime in first, almost any key rings the chime — a letter also starts your answer in the guess box
   const NOT_CHIME = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'ContextMenu',
     'PageUp', 'PageDown', 'Home', 'End', 'Insert', 'PrintScreen', 'Pause', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute', 'Dead', 'Unidentified']);
+  // ring the chime for text that arrived without a key we could see (a swipe or a paste), if nobody holds it
+  let chimedAt = -1e9;
+  function chimeIfFree() {
+    const btn = $('ddChime');
+    if (btn && !btn.hidden && !btn.disabled && S?.doodle?.mode === 'chime' && !S.doodle.chime && performance.now() - chimedAt > 1200) btn.click();  // a key just rang it
+  }
   function keyChime(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || NOT_CHIME.has(e.key) || /^F\d+$/.test(e.key)) return;
     const btn = $('ddChime'), guess = $('ddGuess');
@@ -70,7 +96,7 @@ UI.doodle = (() => {
   }
 
   // the biggest square the column and the screen height allow, with the bar, hint and guess box still in view
-  let host = null, fitKey = '', fitSize = 0, fitTall = 0;
+  let host = null, fitKey = '', fitSize = 0, fitTall = 0, formH = 50;
   // On a big screen whose game column is wider than it is tall, the controls move into a column beside the paper and
   // the paper takes the whole height; otherwise they sit under it.
   const SIDE_W = 330, SIDE_GAP = 18;
@@ -81,15 +107,25 @@ UI.doodle = (() => {
     const width = dd.clientWidth, view = innerHeight;
     const ddTop = dd.getBoundingClientRect().top + scrollY;
     const wide = dd.classList.contains('wide');
-    // the controls' own height (head, bar, meter, hint, chime, guess box, status), the same in either layout
-    let controls = 0;
-    for (const el of dd.children) if (el !== paper && !el.hidden) { const cs = getComputedStyle(el); controls += el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom); }
+    // the controls' own height (head, bar, meter, hint, chime, guess box, status), the same in either layout. The
+    // answer card after a picture isn't counted (it may run below the fold rather than shrink the finished picture),
+    // and the guess box counts while hidden so the picture doesn't jump when it comes and goes.
+    let controls = 0, topH = 0;
+    for (const el of dd.children) {
+      if (el === paper || el.id === 'ddAnswer') continue;
+      if (el.id === 'ddForm') { if (!el.hidden) formH = el.offsetHeight + 8; controls += formH; continue; }
+      if (el.hidden || getComputedStyle(el).display === 'none') continue;
+      const cs = getComputedStyle(el), h = el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
+      controls += h;
+      if (el.classList.contains('dd-top')) topH = h;
+    }
     const key = `${width}:${view}:${Math.round(ddTop)}:${Math.round(controls / 8)}`;
     if (key === fitKey) return;
     fitKey = key;
     const stacked = Math.min(width, view - ddTop - controls - 16);
-    const beside = width >= 760 ? Math.min(width - SIDE_W - SIDE_GAP, view - ddTop - 16) : 0;
-    const useWide = !dd.classList.contains('race') && beside > stacked + 60 && view - ddTop - 16 >= controls;  // the side column must fit its controls
+    // beside: in a board race the player cards stay across the top, over both columns (#472)
+    const beside = width >= 760 ? Math.min(width - SIDE_W - SIDE_GAP, view - ddTop - topH - 16) : 0;
+    const useWide = beside > stacked + 60 && view - ddTop - 16 >= controls;  // the side column must fit its controls
     // stacked, the paper takes the column's whole width and as much height as is free (the drawing stays centred)
     let size = Math.floor(useWide ? Math.max(240, beside) : width);
     const tall = Math.floor(useWide ? size : Math.max(240, Math.min(width, view - ddTop - controls - 16)));
@@ -109,6 +145,7 @@ UI.doodle = (() => {
     clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null;
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
     board3d?.dispose(); board3d = null;
+    cancelAnimationFrame(fxFrame); fxFrame = 0; fxStopObserve?.(); fxStopObserve = null; fxCanvas = null; fx = null; rockets = [];
   }
 
   // after a board-race picture is finished, the paper turns into the 3D board for the rest of the reveal
@@ -116,7 +153,7 @@ UI.doodle = (() => {
   // while the board is up, the answer sits in a ribbon above the paper instead of on it
   function on3d(up) {
     host?.querySelector('.dd')?.classList.toggle('on3d', up);
-    $('ddRibbon').hidden = !up;
+    $('ddRibbon').hidden = S?.doodle?.stage !== 'reveal';  // (#475) every reveal: the answer sits above the paper, never on it
   }
   function scene3d(d) {
     const box = $('dd3d');
@@ -204,13 +241,17 @@ UI.doodle = (() => {
     chime.textContent = mine ? `🔔 Your answer — ${Math.ceil(chimeLeft)}s` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} — ${Math.ceil(chimeLeft)}s`
       : matchMedia('(hover: hover) and (pointer: fine)').matches ? '🔔 Buzz in · Space' : '🔔 Buzz in';
     // with a buzzer the guess box waits until someone buzzes in (or you've started typing)
-    const form = $('ddForm'), showForm = d.mode !== 'chime' || !!chimer || me || out || !!$('ddGuess').value || d.stage !== 'draw';
+    const form = $('ddForm'), showForm = d.stage === 'draw' && (d.mode !== 'chime' || !!chimer || me || out || !!$('ddGuess').value);  // a finished picture shows its answer card there instead
     if (form.hidden === showForm) {
       form.hidden = !showForm;
       if (showForm && mine && matchMedia('(hover: hover) and (pointer: fine)').matches) $('ddGuess').focus();
     }
     const secs = d.stage === 'draw' ? Math.max(0, Math.ceil(d.left - since)) : 0;
-    $('ddLeft').textContent = S.paused ? 'Paused' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…' : `${secs}s remaining`;
+    // (#474) once the drawing is finished the extra guessing time shows as its own last-chance countdown
+    if (last && graceSeen !== d.round && !me && !S.me.spectator && S.phase === 'playing') { graceSeen = d.round; ctx.sfx('pop'); }
+    $('ddLeft').textContent = S.paused ? 'Paused' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…'
+      : last ? `✏️ Drawing done · last ${secs}s!` : `${secs}s remaining`;
+    $('ddLeft').classList.toggle('last', last && !S.paused);
     if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
     $('ddStatus').textContent = S.paused ? '⏸️ Game paused'
       : d.stage !== 'draw' ? '🖼️ Picture complete — next picture soon'
@@ -524,6 +565,57 @@ UI.doodle = (() => {
     });
   }
 
+  // 🎆 fireworks over the paper when a picture is got: rockets climb from the bottom edge and burst near the top.
+  // Fx2D does the particles (nothing when animations are off, fewer on 🎨 Graphics: Low); the loop only runs while
+  // something is in the air.
+  let fx = null, fxCanvas = null, fxRatio = 1, fxFrame = 0, fxLast = 0, fxStopObserve = null, rockets = [];
+  function fxReady() {
+    const canvas = host?.querySelector('.dd-fx');
+    if (!canvas || typeof Fx2D === 'undefined') return false;
+    if (fxCanvas !== canvas) {
+      fxStopObserve?.(); fxCanvas = canvas; fx = Fx2D.create({ cap: 260 });
+      const size = () => { const r = canvas.parentElement.getBoundingClientRect(); fxRatio = Fx2D.fit(canvas, r.width, r.height); };
+      size(); fxStopObserve = Fx2D.observe(canvas.parentElement, size);
+    }
+    return true;
+  }
+  function fireworks(colors, count, scale = 1, delay = 0) {
+    if (!fxReady() || (typeof motionOK === 'function' && !motionOK())) return;
+    const w = fxCanvas.clientWidth, h = fxCanvas.clientHeight;
+    if (!w || !h) return;
+    for (let i = 0; i < count; i++) {
+      const x = w * (0.18 + 0.64 * (count === 1 ? 0.5 : i / (count - 1))) + (Math.random() - 0.5) * w * 0.08;
+      rockets.push({ x, y: h + 4, top: h * (0.16 + Math.random() * 0.22), vy: -(h * (1.5 + Math.random() * 0.4)), wait: delay / 1000 + i * 0.16,
+        color: colors[i % colors.length], colors, scale });
+    }
+    if (!fxFrame) { fxLast = performance.now(); fxFrame = requestAnimationFrame(fxLoop); }
+  }
+  function fxLoop(now) {
+    fxFrame = 0;
+    if (!fxCanvas?.isConnected) { rockets = []; return; }
+    const dt = Math.min(0.05, (now - fxLast) / 1000); fxLast = now;
+    const unit = Math.min(fxCanvas.clientWidth, fxCanvas.clientHeight) / 400;
+    for (const r of rockets) {
+      if ((r.wait -= dt) > 0) continue;
+      r.y += r.vy * dt; r.vy *= Math.exp(-1.6 * dt);
+      fx.splat(r.x, r.y, 1, { color: r.color, speed: [5, 25], size: [1.5, 2.5], life: [0.25, 0.45] });  // solid: additive sparks vanish on the cream paper
+      if (r.y <= r.top || r.vy > -60) {
+        r.done = true;
+        const k = r.scale * unit;
+        fx.burst(r.x, r.y, Math.round(26 * r.scale), { colors: r.colors, speed: [90 * k, 260 * k], gravity: 160, drag: 1.2, size: [3 * k + 1, 5 * k + 1], life: [0.8, 1.4] });
+        fx.spark(r.x, r.y, Math.round(14 * r.scale), { colors: ['#fff', r.color], speed: [40 * k, 200 * k], size: [2, 4], life: [0.5, 1] });
+        fx.ring(r.x, r.y, { r0: 4, r1: 70 * k, color: r.color, width: 3, life: 0.55 });
+      }
+    }
+    rockets = rockets.filter((r) => !r.done);
+    const live = fx.step(dt);
+    const g = fxCanvas.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    g.setTransform(fxRatio, 0, 0, fxRatio, 0, 0);
+    fx.begin(g); fx.draw(g); fx.end(g);
+    if (live || rockets.length) fxFrame = requestAnimationFrame(fxLoop);
+  }
+
   function render(s, c) {
     S = s; ctx = c;
     bubbles(); receivedAt = performance.now();
@@ -607,6 +699,8 @@ UI.doodle = (() => {
     hint.classList.toggle('reveal', d.stage === 'reveal');
     const ans = $('ddAnswer');
     ans.hidden = d.stage !== 'reveal';
+    $('ddScene').hidden = !(d.stage === 'reveal' && d.scene);
+    $('ddScene').textContent = d.stage === 'reveal' ? d.scene || '' : '';
     $('ddWait').hidden = !(d.stage === 'draw' && !d.strokes.length);
     renderStage(d, myRace);
     // the reveal card: what it was, its category, and who got it (first)
@@ -615,7 +709,6 @@ UI.doodle = (() => {
       const first = d.solvers[0] && ctx.player(d.solvers[0][0]);
       const mineAt = d.solvers.findIndex(([pid]) => pid === S.me.id);
       ans.append(ctx.el('small', 'dd-card-cat', `🏷️ ${d.category}`), ctx.el('b', 'dd-card-word', d.answer.toUpperCase()),
-        ...(d.scene ? [ctx.el('small', 'dd-card-scene', d.scene)] : []),
         ctx.el('span', 'dd-card-who', !first ? '🙈 Nobody got it'
           : `⚡ ${first.id === S.me.id ? 'You' : first.name} got it first (+${d.solvers[0][1]})`
             + (d.solvers.length > 1 ? ` · ${d.solvers.length} got it` : '')
@@ -623,7 +716,8 @@ UI.doodle = (() => {
       const rib = $('ddRibbon'); rib.innerHTML = '';
       const mover = first && d.board_race?.players.find((q) => q.id === first.id);
       rib.append(ctx.el('b', '', d.answer.toUpperCase()), ctx.el('span', '', !first ? '🙈 nobody got it'
-        : `⚡ ${first.id === S.me.id ? 'You' : first.name}${mover?.last ? ` +${mover.last} step${mover.last === 1 ? '' : 's'}` : ''}`));
+        : `⚡ ${first.id === S.me.id ? 'You' : first.name}${mover?.last ? ` +${mover.last} step${mover.last === 1 ? '' : 's'}` : d.board_race ? '' : ` +${d.solvers[0][1]}`}`));
+      rib.hidden = false;  // straight away, not only once the 3D board is decided on
       const st = ctx.el('div', 'dd-stand'); ans.append(st);
       standingsCard(st, d.standings, { title: d.board_race ? `Points after picture ${d.round}` : `After picture ${d.round} of ${d.rounds}` });
     }
@@ -632,9 +726,17 @@ UI.doodle = (() => {
     const solvedKey = `${d.round}:${d.solvers.length}`;
     if (seenSolved && solvedKey !== seenSolved && d.solvers.length && seenSolved.split(':')[0] === String(d.round)) {
       const [pid, pts] = d.solvers.at(-1), p = ctx.player(pid);
-      if (pid === S.me.id) { ctx.sfx('good'); Kit.callout(`✅ +${pts}`, 'good', { ms: 1100 }); if (d.solvers.length === 1) ctx.confetti(); }
-      else { ctx.sfx('tag'); Kit.flyText(svg, `${p?.name ?? '?'} got it!`, 'info'); }
+      if (pid === S.me.id) {
+        ctx.sfx('good'); Kit.callout(`✅ +${pts}`, 'good', { ms: 1100, placement: calloutPlacement() });
+        if (d.solvers.length === 1) ctx.confetti();
+        fireworks([ctx.player(S.me.id)?.color || '#ffd166', '#ffd166', '#fff'], d.solvers.length === 1 ? 5 : 3);  // (#473, #481)
+      } else { ctx.sfx('tag'); Kit.flyText(svg, `${p?.name ?? '?'} got it!`, 'info'); fireworks([p?.color || '#8ecae6', '#fff'], 1, 0.6); }
     }
+    // the picture's over: one last burst for whoever got it first
+    if (d.stage === 'reveal' && revealPopped !== d.round && seenSolved && d.solvers.length) {
+      fireworks([ctx.player(d.solvers[0][0])?.color || '#ffd166', '#ffd166'], 2, 0.8, 350);
+    }
+    if (d.stage === 'reveal') revealPopped = d.round;
     seenSolved = solvedKey;
     const box = $('ddSolvers'); box.innerHTML = '';
     if (!d.solvers.length) box.append(ctx.el('p', 'hint left', d.stage === 'draw' ? 'Nobody has it yet…' : 'Nobody got it.'));
@@ -1236,6 +1338,15 @@ UI.doodle = (() => {
   const myMove = (s) => s.doodle.stage === 'draw' && !s.doodle.solvers.some(([pid]) => pid === s.me.id) && !s.me.spectator;
 
   // the room's big callouts sit at the bottom edge in a board race, clear of the picture and the 3D board
-  const calloutPlacement = (s) => (s?.doodle?.board_race ? 'edge' : '');
+  // (#480) callouts sit on the top of the paper, clear of the letter blanks and the guess box under it
+  function calloutPlacement() {
+    const r = host?.querySelector('.dd-paper')?.getBoundingClientRect();
+    if (!r?.width) return '';
+    const root = document.documentElement.style;
+    root.setProperty('--callout-x', `${Math.round(r.left + r.width / 2)}px`);
+    root.setProperty('--callout-y', `${Math.round(r.top + Math.min(r.height * 0.24, 150))}px`);
+    root.setProperty('--callout-w', `${Math.round(r.width * 0.94)}px`);
+    return 'paper';
+  }
   return { mount, render, unmount, turnText, myMove, calloutPlacement, ownSounds: true, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
 })();

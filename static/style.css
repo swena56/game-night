@@ -1185,6 +1185,8 @@ body.lowgfx .bgo-cell.near::before { animation: none; }
   .piece { font-size: clamp(26px, 9.5cqw, 90px); }
 }
 .kit-callout.edge { top: auto; bottom: 8%; }
+/* placed by the game over its own play area (Doodle Dash: the top of the paper) */
+.kit-callout.paper { left: var(--callout-x, 50%); top: var(--callout-y, 30%); max-width: var(--callout-w, 92vw); font-size: clamp(26px, 6vw, 52px); }
 
 /* chess 3D */
 .chess3d { position: relative; width: min(100%, 600px, calc(var(--room) + 10px)); aspect-ratio: 1; margin: 8px auto; border-radius: var(--radius);

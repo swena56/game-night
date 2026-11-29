@@ -50,9 +50,16 @@
 .dd-under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 1.4em; }
 .dd-tries { color: var(--accent); font-size: 14px; }
 .dd-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8199; font-size: 20px; animation: pulse 1.2s infinite; pointer-events: none; }
-.dd-answer { position: absolute; left: 8%; right: 8%; bottom: 5%; display: flex; flex-direction: column; align-items: center; gap: 2px;
+/* (#475) the answer card sits under the dock, never on the picture */
+.dd-answer { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 10px;
   padding: 8px 10px; border-radius: 12px; background: #fffdf6f2; color: #2b2140; box-shadow: 0 6px 18px #0005, inset 0 0 0 2px #ef476f55;
-  animation: bannerIn .5s cubic-bezier(.2, 1.4, .4, 1); transform: rotate(-2deg); text-align: center; }
+  animation: bannerIn .5s cubic-bezier(.2, 1.4, .4, 1); text-align: center; }
+.dd-answer[hidden], .dd.race .dd-answer { display: none; }
+.dd-scene { position: absolute; left: 6%; right: 6%; bottom: 1.5%; z-index: 1; text-align: center; font-size: 12px; font-weight: 700; font-style: italic;
+  color: #7a6688; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: ddFade .8s .3s both; }
+@keyframes ddFade { from { opacity: 0; } }
+.dd-scene[hidden] { display: none; }
+.dd-fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: 14px; }
 .dd-card-cat { font-size: 12px; font-weight: 700; color: #6b5a8a; }
 .dd-card-word { font-size: clamp(24px, 7vw, 40px); font-weight: 900; color: #ef476f; line-height: 1.1; }
 .dd-card-who { font-size: 13px; font-weight: 700; }
@@ -88,12 +95,14 @@
   opacity: 0; transform: rotateY(-70deg) scale(.9); transform-origin: left center; transition: opacity .45s ease, transform .6s cubic-bezier(.2, 1.2, .4, 1); }
 .dd-3d.in { opacity: 1; transform: none; }
 .dd-3d canvas { display: block; width: 100%; height: 100%; }
-.dd-answer { z-index: 3; }
 /* big screens: the paper fills the height on the left, the controls stack in a column beside it */
-.dd.wide { display: grid; grid-template-columns: var(--dd-size) var(--dd-side, 330px); grid-template-rows: repeat(7, auto) 1fr;
+.dd.wide { display: grid; grid-template-columns: var(--dd-size) var(--dd-side, 330px); grid-template-rows: repeat(8, auto) 1fr;
   column-gap: 18px; justify-content: center; align-items: start; }
 .dd.wide > * { grid-column: 2; width: 100%; margin-inline: 0; }
-.dd.wide > .dd-paper { grid-column: 1; grid-row: 1 / span 8; width: var(--dd-size); }
+.dd.wide > .dd-paper { grid-column: 1; grid-row: 1 / span 9; width: var(--dd-size); }
+/* (#472) a board race on a big screen: the player cards across the top, then the tall paper and the column beside it */
+.dd.wide.race > .dd-top { grid-column: 1 / -1; grid-row: 1; }
+.dd.wide.race > .dd-paper { grid-row: 2 / span 8; }
 .dd.wide > .dd-head { margin-top: 4px; }
 .dd.wide .dd-bar { width: 100%; margin-top: 4px; }
 .dd.wide .dd-form { flex-wrap: wrap; }
@@ -139,6 +148,7 @@
 .dd-dock .dd-chime { flex: 1 1 200px; margin: 0; padding: 12px; font-size: 16px; text-transform: uppercase; }
 .dd-form { margin-top: 8px; }
 .dd.wide .dd-dock { flex-direction: column; align-items: stretch; }
+.dd.wide .dd-dock > * { flex: none; }  /* in a column the row's flex-basis widths would become heights */
 .dd.wide .dd-clock { max-width: none; }
 .dd-board.dd-board-race { gap: 10px; }
 .dd-lv { padding: 10px 12px 12px; border-radius: 12px; background: #ffffff0d; border: 2px solid transparent; transition: opacity .3s; }
@@ -177,7 +187,6 @@
 @keyframes ddRing2 { to { background: var(--c); transform: scale(1.3); } }
 .dd-card-scene { font-size: 12px; font-weight: 700; color: #7a6688; font-style: italic; }
 /* 🎲 while the 3D board is up nothing sits on it: the answer moves to a ribbon above the paper */
-.dd.on3d .dd-answer { display: none; }
 .dd-ribbon { display: inline-flex; align-items: baseline; gap: 8px; padding: 3px 12px; border-radius: 999px; background: #fffdf6; color: #2b2140;
   box-shadow: 0 2px 0 #ef476f55, 0 4px 10px #0004; animation: bannerIn .4s cubic-bezier(.2, 1.4, .4, 1); font-size: 13px; font-weight: 800; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dd-ribbon[hidden] { display: none; }
@@ -259,3 +268,4 @@ body.kb-open .dd .dd-top { display: none; }
   .dd:not(.wide) .dd-dock { gap: 8px 10px; padding: 9px 10px; }
   .dd:not(.wide) .dd-dock .dd-chime { flex-basis: 100%; }
 }
+.dd-clock small.last { color: #ffd166; font-weight: 800; animation: pulse 1s ease-in-out infinite; }

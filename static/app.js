@@ -187,8 +187,11 @@ function showHelp(id = S?.gameId) {
     }
     extra.append(el('h4', '', '🏅 Badges'), bl);
   }
+  // (#478) reading the rules mid-game against bots pauses it (holdGame does nothing where pausing isn't allowed)
+  const release = id === S?.gameId ? holdGame() : async () => {};
+  let handedOff = false;
   const report = el('button', 'ghost-btn', `🐞 Something wrong with ${g.name}? Tell us`);
-  report.onclick = () => reportDialog('bug');
+  report.onclick = () => { handedOff = true; reportDialog('bug').finally(release); };
   extra.append(report);
   body.append(ul, extra);
   // which variant this table is playing: the settings changed from the defaults, above the rules
@@ -205,7 +208,7 @@ function showHelp(id = S?.gameId) {
     body.prepend(box);
     if (S.phase === 'playing') seenTip(g.id);
   }
-  ask(g.blurb, { title: `${g.icon} How to play ${g.name}`, body, ok: 'Got it', cancel: '' });
+  ask(g.blurb, { title: `${g.icon} How to play ${g.name}`, body, ok: 'Got it', cancel: '' }).then(() => { if (!handedOff) release(); });
 }
 
 // ---------- bug reports & suggestions
