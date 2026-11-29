@@ -35,15 +35,21 @@ for count in (6, 10, 15):
         room.paused = time.time()
         assert g.now() == room.paused + g.skew
 
-# No new picture accepts an existing picture's exact answer or synonym.
-from games.doodle_art import BASE_COUNT
+# No active picture accepts another active picture's exact answer or synonym; retired pictures stay indexed for saves.
+from games.doodle_art import BASE_COUNT, RETIRED, RETIRED_INDICES
 assert BASE_COUNT == 249 and len(DRAWINGS) >= BASE_COUNT  # generated pictures append after the hand-drawn ones
 seen = {}
-for entry in DRAWINGS:
+for idx, entry in enumerate(DRAWINGS):
+    if entry[0] in RETIRED:
+        continue
     for name in {norm(x) for x in (entry[0], *entry[2])}:
-        if name in seen and (entry in DRAWINGS[199:] or seen[name] in DRAWINGS[199:]):
-            raise AssertionError((name, entry[0], seen[name][0]))
-        seen[name] = entry
+        if name in seen and (idx >= 199 or seen[name][0] >= 199):
+            raise AssertionError((name, entry[0], seen[name][1][0]))
+        seen[name] = (idx, entry)
+# Active pools never select retired drawings.
+from games import doodle as _D
+assert not (set(_D._ACTIVE_INDICES) & RETIRED_INDICES)
+assert all(not (set(grp) & RETIRED_INDICES) for grp in _D._BOARD_BY_GROUP)
 print('ok: levels, speeds, private strokes, board, pause, old settings and new answers')
 
 # Exercise whole matches using the same event scheduler used by bot simulation.
@@ -407,4 +413,42 @@ assert over['highlights']['quickest']['pid'] == a.id and over['highlights']['qui
 assert over['highlights']['streak'] == {'pid': a.id, 'count': 2}
 assert over['highlights']['most'] == {'pid': a.id, 'count': 2, 'total': 2}
 assert over['gallery'][0]['fastest']['pid'] == a.id
-print('ok: plural matching, room-level repeat avoidance, close-miss, and match highlights')
+# Hyphenated answers keep their hyphen in hints and never waste late-letter reveals on punctuation.
+room = server.Room('HYPHEN'); a, b = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='classic', mode='all'); room.start()
+g = room.game; g.pic = ('yo-yo', 'Thing', ['yoyo'], ['M0 0 L50 50']); g._extra_spots = None
+assert g.hint(0.6) == '__-__' and g.hint(0.9) == 'Y_-__'
+g.t0 = g.now() - g.draw_secs() - D.GRACE_SECS + 0.1
+assert 2 not in g.extra_letters() and g.hint(1.0)[2] == '-'
+# Picture twists (Golden 2x, Rainbow +2), streak tracking, streak breaker, and live table cheers.
+room = server.Room('FUN'); a, b = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='classic', mode='race', twists=True); room.start()
+g = room.game
+assert g.twist is None, 'round 1 stays twist-free'
+g.twist = 'golden'; g.t0 = g.now() - 2
+g.act(a, {'type': 'guess', 'text': g.pic[0]})
+assert g.solvers[0][1] >= 10 and g.gallery[-1]['twist'] == 'golden', (g.solvers, g.gallery[-1]['twist'])
+assert g.view(a)['doodle']['twist']['id'] == 'golden'
+# Cheers work during reveal via push_fast without bumping room version, and reject unknown emojis.
+ver_before, fast_before = room.version, room.fast_ver
+g.act(a, {'type': 'cheer', 'emoji': '😂'})
+assert room.no_bump is True and room.fast_ver == fast_before + 1 and room.version == ver_before
+assert _json.loads(room.fast)['kind'] == 'cheer' and _json.loads(room.fast)['emoji'] == '😂'
+try:
+    g.act(a, {'type': 'cheer', 'emoji': '🥒'})
+    raise AssertionError('unknown cheer accepted')
+except GameError:
+    pass
+# Breaking a rival's 3-streak logs a Streak Breaker moment and exposes live runs.
+a.g.run = 3
+g.new_picture(); g.twist = 'rainbow'; g.t0 = g.now() - 2
+assert g.view(b)['doodle']['runs'] == {a.id: 3}
+g.act(b, {'type': 'guess', 'text': g.pic[0]})
+assert a.g.run == 0 and any(m['kind'] == 'moment' and 'broke' in m['text'] for m in room.log)
+# Twists can be turned off in room settings.
+room = server.Room('NOTWIST'); room.add_player('Ann'); room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='classic', pictures=15, twists=False); room.start()
+for _ in range(14):
+    assert room.game.twist is None
+    room.game.new_picture()
+print('ok: plural matching, room-level repeat avoidance, close-miss, hyphen hints, twists, streaks, cheers, and match highlights')

@@ -18,7 +18,7 @@ import sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 from games.doodle import BOARD_GROUPS, BOARD_NAMES, stroke_points  # noqa: E402
-from games.doodle_art import DRAWINGS, SCENES, TIERS  # noqa: E402
+from games.doodle_art import DRAWINGS, RETIRED, SCENES, TIERS  # noqa: E402
 from games.doodle_scenes import bbox, pen_strokes  # noqa: E402
 from tools.doodle_gen import problems, read_batch  # noqa: E402
 
@@ -49,21 +49,25 @@ def _coverage(paths):
 
 
 def cmd_catalog(threshold=0.88, top=20):
-    print(f"Catalog: {len(DRAWINGS)} drawings, {sum(len(v) for v in SCENES.values())} scenes across {len(SCENES)} drawings")
+    active = [(i, d) for i, d in enumerate(DRAWINGS) if d[0] not in RETIRED]
+    print(f"Catalog: {len(active)} active drawings ({len(RETIRED)} retired, {len(DRAWINGS)} total), "
+          f"{sum(len(v) for v in SCENES.values())} scenes across {len(SCENES)} drawings")
     for name, grp in zip(BOARD_NAMES, BOARD_GROUPS):
-        cnt = sum(1 for d in DRAWINGS if d[1] in grp)
-        ts = [sum(1 for i, d in enumerate(DRAWINGS) if d[1] in grp and TIERS[i] == t) for t in (1, 2, 3)]
+        cnt = sum(1 for _, d in active if d[1] in grp)
+        ts = [sum(1 for i, d in active if d[1] in grp and TIERS[i] == t) for t in (1, 2, 3)]
         print(f"  {name:18s}: {cnt:3d} total  (T1:{ts[0]:3d}, T2:{ts[1]:3d}, T3:{ts[2]:3d})")
 
-    vecs = [_raster_vec(d[3]) for d in DRAWINGS]
+    vecs = [_raster_vec(d[3]) for _, d in active]
     pairs = []
-    n = len(DRAWINGS)
+    n = len(active)
     for i in range(n):
         vi = vecs[i]
+        di = active[i][1]
         for j in range(i + 1, n):
             sim = _cosine(vi, vecs[j])
             if sim >= threshold:
-                pairs.append((sim, DRAWINGS[i][0], DRAWINGS[j][0], DRAWINGS[i][1] == DRAWINGS[j][1]))
+                dj = active[j][1]
+                pairs.append((sim, di[0], dj[0], di[1] == dj[1]))
     pairs.sort(reverse=True)
     print(f"\nSilhouette pairs >= {threshold:.2f} similarity: {len(pairs)} found")
     for sim, a, b, same_cat in pairs[:top]:

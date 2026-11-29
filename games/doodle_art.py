@@ -130,7 +130,7 @@ DRAWINGS = [
         "M40 22 Q36 14 42 8", "M54 22 Q50 14 56 8"]),
     ("clock", "Thing", ["watch", "alarm clock"], [
         circle(50, 54, 30), poly((50, 54), (50, 34)), poly((50, 54), (64, 62)),
-        *rays(50, 54, 25, 29, 12, -90), circle(28, 24, 8), circle(72, 24, 8)]),
+        *rays(50, 54, 24, 29, 4, -90), circle(28, 24, 8), circle(72, 24, 8)]),
     ("guitar", "Thing", ["ukulele", "violin"], [
         "M40 62 Q24 64 26 78 Q30 92 50 90 Q70 92 74 78 Q76 64 60 62 Q66 52 58 46 Q50 42 42 46 Q34 52 40 62 Z",
         circle(50, 70, 6), poly((48, 46), (48, 10), (52, 10), (52, 46)), poly((46, 10), (46, 4), (54, 4), (54, 10)),
@@ -249,8 +249,8 @@ DRAWINGS = [
         "M50 30 Q34 22 12 26 L12 78 Q34 74 50 82 Q66 74 88 78 L88 26 Q66 22 50 30 Z", poly((50, 30), (50, 82)),
         poly((20, 38), (42, 40)), poly((20, 48), (42, 50)), poly((58, 40), (80, 38)), poly((58, 50), (80, 48))]),
     ("pencil", "Thing", ["crayon", "pen"], [
-        poly((24, 84), (16, 92), (20, 78), close=True), poly((20, 78), (70, 28), (80, 38), (30, 88), close=True),
-        poly((70, 28), (78, 20), (88, 30), (80, 38)), poly((24, 84), (30, 88)), poly((26, 74), (72, 30))]),
+        poly((20, 78), (70, 28), (80, 38), (30, 88), close=True), poly((20, 78), (14, 94), (30, 88)),
+        poly((70, 28), (78, 20), (88, 30), (80, 38)), poly((26, 74), (72, 30)), poly((18, 86), (22, 90))]),
     ("spoon", "Thing", ["ladle"], [
         ellipse(50, 26, 15, 20), "M46 45 L43 84 Q43 92 50 92 Q57 92 57 84 L54 45", "M42 20 Q44 13 51 12",
         "M42 30 Q50 38 58 30"]),
@@ -275,8 +275,12 @@ DRAWINGS = [
         ellipse(46, 66, 30, 15), circle(66, 38, 12), poly((77, 36), (92, 40), (77, 44), close=True), circle(68, 34, 2),
         "M28 62 Q42 52 56 64 Q42 74 28 62 Z", "M6 88 Q18 82 30 88 Q42 94 54 88 Q66 82 78 88 Q88 92 96 88"]),
     ("pig", "Animal", ["piglet", "hog", "piggy"], [
-        circle(50, 54, 26), poly((30, 36), (24, 18), (42, 30)), poly((70, 36), (76, 18), (58, 30)),
-        ellipse(50, 62, 11, 8), circle(46, 62, 2), circle(54, 62, 2), circle(40, 46, 2.5), circle(60, 46, 2.5)]),
+        ellipse(48, 54, 28, 20),
+        "M74 44 L86 44 Q92 44 92 52 Q92 60 86 60 L74 60",
+        poly((60, 36), (68, 22), (74, 38)),
+        poly((34, 72), (32, 86)), poly((44, 74), (44, 86)), poly((58, 74), (58, 86)), poly((66, 70), (68, 86)),
+        "M20 52 Q10 46 14 38 Q20 34 18 44 Q14 50 8 46",
+        circle(72, 46, 2), circle(86, 50, 1.5), circle(86, 55, 1.5)]),
     ("owl", "Animal", [], [
         "M28 84 Q20 50 30 30 Q50 22 70 30 Q80 50 72 84 Z", poly((10, 88), (90, 88)),
         poly((30, 30), (28, 14), (40, 26)), poly((70, 30), (72, 14), (60, 26)), circle(40, 42, 8), circle(60, 42, 8),
@@ -522,7 +526,8 @@ DRAWINGS = [
         circle(22, 68, 14), circle(78, 68, 14), poly((22, 68), (40, 52), (64, 52), (78, 68)), "M32 46 L54 46 Q58 52 52 52 L36 52 Z",
         poly((64, 52), (72, 30), (82, 30)), rect(42, 56, 16, 10), poly((40, 68), (66, 74))]),
     ("scooter", "Vehicle", ["kick scooter"], [
-        circle(20, 80, 8), circle(80, 80, 8), poly((24, 76), (74, 76)), poly((78, 80), (68, 18)), poly((58, 18), (78, 18))]),
+        poly((78, 80), (68, 18)), poly((24, 76), (74, 76)), poly((58, 18), (78, 18)),
+        circle(20, 80, 8), circle(80, 80, 8)]),
     ("canoe", "Vehicle", ["kayak", "rowboat", "rowing boat"], [
         "M8 50 Q50 80 92 50 Q50 62 8 50 Z", poly((30, 20), (66, 74)), "M62 68 Q70 74 72 86 Q64 84 62 74 Z",
         circle(46, 34, 6), poly((46, 40), (46, 56)), "M4 80 Q14 76 24 80 Q34 84 44 80 Q54 76 64 80 Q74 84 84 80 Q90 78 96 80"]),
@@ -553,7 +558,8 @@ DRAWINGS = [
         rect(36, 64, 26, 4)]),
     ("ferris wheel", "Place", ["big wheel", "fairground", "funfair", "observation wheel"], [
         circle(50, 42, 32), poly((50, 42), (30, 92)), poly((50, 42), (70, 92)), poly((20, 92), (80, 92)),
-        multi(*rays(50, 42, 4, 32, 8)), circle(50, 42, 4),
+        poly((18, 42), (82, 42)), poly((50, 10), (50, 74)),
+        poly((27.4, 19.4), (72.6, 64.6)), poly((72.6, 19.4), (27.4, 64.6)), circle(50, 42, 4),
         *[rect(round(50 + 32 * math.cos(math.radians(a)) - 4, 1), round(42 + 32 * math.sin(math.radians(a)), 1), 8, 7) for a in (0, 90, 180, 270)]]),
     ("fountain", "Place", ["water fountain"], [
         ellipse(50, 72, 40, 8), "M10 72 L14 88 L86 88 L90 72", rect(44, 42, 12, 28), "M30 42 Q50 54 70 42 Z",
@@ -739,8 +745,8 @@ DRAWINGS += [
     ("pinecone", "Nature", ["pine cone"], ["M50 10 Q17 30 25 66 Q30 85 50 91 Q70 85 75 66 Q83 30 50 10 Z", poly((29,38),(50,52),(71,38)), poly((26,55),(50,69),(74,55)), poly((32,72),(50,82),(68,72))]),
     ("coconut", "Food", [], [circle(50,54,34), circle(39,44,4), circle(56,39,4), circle(54,53,4), poly((50,20),(48,9))]),
     ("peacock", "Animal", [], ["M50 76 Q8 68 10 43 Q13 8 50 9 Q87 8 90 43 Q92 68 50 76 Z", ellipse(50,66,12,20), circle(50,38,7),
-        poly((50, 48), (50, 74)), poly((50, 64), (20, 39)), poly((50, 57), (29, 20)), poly((50, 55), (50, 13)),
-        poly((50, 57), (71, 20)), poly((50, 64), (80, 39)), multi(circle(20, 39, 4), circle(29, 20, 4), circle(50, 16, 4), circle(71, 20, 4), circle(80, 39, 4)),
+        poly((20, 39), (50, 64), (80, 39)), poly((29, 20), (50, 57), (71, 20)), poly((50, 55), (50, 16)),
+        multi(circle(20, 39, 4), circle(29, 20, 4), circle(50, 16, 4), circle(71, 20, 4), circle(80, 39, 4)),
         poly((50, 38), (56, 40), (50, 42))]),
     ("whistle", "Sport", [], ["M20 40 Q20 25 40 25 L85 25 L85 45 L63 45 Q62 75 38 75 Q15 75 15 55 Q15 47 20 40 Z", circle(38,53,8)]),
     ("bow tie", "Clothing", ["bowtie"], [poly((44,45),(18,30),(18,70),(44,55),close=True), poly((56,45),(82,30),(82,70),(56,55),close=True), rect(44,42,12,16)]),
@@ -762,7 +768,7 @@ DRAWINGS += [
     ("calculator", "Thing", [], [rect(22,8,56,84), rect(30,17,40,18), multi(*[rect(x,y,8,8) for y in (44,57,70) for x in (31,46,61)])]),
     ("ruler", "Thing", [], [rect(10,32,80,36), multi(*[poly((x,32),(x,45 if x%20 else 52)) for x in range(20,90,10)])]),
     ("protractor", "Thing", [], ["M10 75 Q10 15 50 15 Q90 15 90 75 Z", "M30 75 Q30 47 50 47 Q70 47 70 75", multi(poly((25,32),(30,40)),poly((50,16),(50,28)),poly((75,32),(70,40)))]),
-    ("compass", "Thing", ["drawing compass"], [circle(50,20,6), poly((46,26),(22,85)), poly((54,26),(78,85)), "M32 59 Q50 68 68 59"]),
+    ("compass", "Thing", ["drawing compass"], [poly((22,86),(47,26)), poly((78,86),(53,26)), circle(50,20,6), "M32 59 Q50 68 68 59", poly((50,8),(50,14))]),
     ("stapler", "Thing", [], [poly((14,70),(83,70),(88,80),(12,80),close=True), poly((14,63),(24,39),(78,39),(85,63),close=True), poly((24,48),(76,48))]),
     ("tape dispenser", "Thing", ["tape"], ["M12 78 L20 45 Q24 30 40 30 L55 30 Q70 30 75 50 L90 55 L83 78 Z", circle(44,52,14),circle(44,52,5),poly((75,50),(85,44),(90,55))]),
     ("trash can", "Thing", ["bin", "garbage can"], [poly((25,34),(30,88),(70,88),(75,34)), poly((20,30),(80,30)), poly((40,30),(43,20),(57,20),(60,30)), poly((42,42),(44,80)),poly((58,42),(56,80))]),
@@ -771,7 +777,9 @@ DRAWINGS += [
     ("shovel", "Thing", ["spade"], [poly((50,34),(50,65)), "M38 12 Q50 5 62 12 L60 30 L40 30 Z", "M30 64 L70 64 Q70 83 50 92 Q30 83 30 64 Z"]),
     ("garden fork", "Thing", ["pitchfork"], [poly((50,55),(50,91)), "M25 12 L25 38 Q25 55 50 55 Q75 55 75 38 L75 12", poly((42,12),(42,40)),poly((58,12),(58,40))]),
     ("saw", "Thing", ["hand saw"], [poly((30,33),(87,39),(82,69),(36,69),(32,64),(28,69),(24,64),(20,69),(16,64),(12,69),(12,41),close=True), "M30 33 Q18 16 12 27 L12 41", poly((20,37),(25,37))]),
-    ("wrench", "Thing", ["spanner"], ["M35 20 Q20 30 30 45 L64 79 Q75 90 84 80 Q93 70 80 60 L47 28 Q42 10 30 12 L38 22 Z"]),
+    ("wrench", "Thing", ["spanner"], [
+        "M28 12 L38 22 L26 34 L16 24 Q6 38 18 50 Q28 58 40 50 L70 80 Q80 90 88 82 Q96 74 86 64 L56 34 Q64 22 54 12 Q42 2 28 12 Z",
+        circle(78, 74, 4), poly((44, 42), (66, 64))]),
     ("screwdriver", "Thing", [], [poly((44,48),(44,18),(50,8),(56,18),(56,48)), "M39 48 L61 48 L65 82 Q50 92 35 82 Z", poly((42,55),(42,78)),poly((58,55),(58,78))]),
     ("nut and bolt", "Thing", ["screw"], [poly((15,30),(25,20),(40,20),(50,30),(40,40),(25,40),close=True), circle(32,30,6), rect(58,27,12,52), poly((52,20),(76,20),(76,27),(52,27),close=True),multi(poly((58,43),(70,38)),poly((58,53),(70,48)),poly((58,63),(70,58)),poly((58,73),(70,68)))]),
     ("comb", "Thing", [], [rect(14,20,72,20), multi(*[poly((x,40),(x,78)) for x in range(18,86,8)])]),
@@ -780,11 +788,14 @@ DRAWINGS += [
     ("soap", "Thing", ["bar of soap"], ["M20 40 Q20 28 32 28 L70 28 Q82 28 82 40 L82 68 Q82 80 70 80 L32 80 Q20 80 20 68 Z", ellipse(51,54,18,10),circle(30,17,5),circle(45,12,7)]),
     ("toilet paper", "Thing", ["toilet roll"], [ellipse(30,40,15,24), "M30 16 L68 16 Q83 16 83 40 L83 75 L48 75 L48 40 Q48 16 30 16", ellipse(30,40,5,9), poly((55,61),(75,61))]),
     ("tissue box", "Thing", ["tissues"], [poly((12,44),(72,44),(88,55),(88,85),(12,85),close=True), poly((72,44),(72,75),(88,85)), ellipse(43,48,16,4), "M36 47 Q24 30 38 18 Q45 28 50 17 Q58 34 50 47"]),
-    ("pill bottle", "Thing", ["medicine bottle"], [rect(35,12,30,12), "M35 24 Q35 32 27 37 L27 84 Q50 93 73 84 L73 37 Q65 32 65 24 Z", rect(34,48,32,25),poly((50,52),(50,69)),poly((42,60),(58,60))]),
+    ("pill bottle", "Thing", ["medicine bottle"], ["M35 24 Q35 32 27 37 L27 84 Q50 93 73 84 L73 37 Q65 32 65 24 Z", rect(35,12,30,12), rect(34,48,32,25),poly((50,52),(50,69)),poly((42,60),(58,60))]),
     ("syringe", "Thing", ["needle"], [poly((25,55),(58,22),(75,39),(42,72),close=True),poly((58,22),(65,15),(82,32),(75,39)),poly((25,55),(18,62)),poly((18,62),(8,72)),poly((42,72),(35,79)),poly((30,74),(40,84))]),
     ("bandage", "Thing", ["band aid", "plaster"], ["M22 35 Q12 25 22 15 Q32 5 42 15 L78 51 Q88 61 78 71 Q68 81 58 71 Z", poly((35,22),(71,58)),poly((28,29),(64,65)),multi(circle(46,40,2),circle(54,48,2))]),
     ("traffic light", "Thing", ["traffic signal"], [rect(32,8,36,76), circle(50,24,7),circle(50,46,7),circle(50,68,7),poly((50,84),(50,94))]),
-    ("stop sign", "Thing", ["stop"], [poly((35,10),(65,10),(85,30),(85,60),(65,80),(35,80),(15,60),(15,30),close=True),poly((50,80),(50,95)),poly((30,38),(70,38)),poly((30,50),(70,50))]),
+    ("stop sign", "Thing", ["stop"], [
+        poly((34,8),(66,8),(86,28),(86,56),(66,76),(34,76),(14,56),(14,28),close=True),
+        poly((36,14),(64,14),(80,30),(80,54),(64,70),(36,70),(20,54),(20,30),close=True),
+        poly((50,76),(50,95)), rect(28,38,44,8), poly((34,95),(66,95))]),
 ]
 
 # Small identifying details appear after the outlines, keeping early guesses challenging.
@@ -835,6 +846,109 @@ def _load(name, empty):
 from .doodle_scenes import LazyScenes as _LazyScenes
 
 DRAWINGS += [tuple(d) for d in _load("doodle_extra.json", [])]
+
+# ---------- soft-retired drawings (preserved in DRAWINGS at their original index so saved games never break,
+# but excluded from new-game selection pools). These are exact duplicates (merged onto surviving aliases below)
+# or monochrome-indistinguishable food/animal/building clones caught by the visual quality audit.
+RETIRED = frozenset({
+    # Exact / near-exact duplicates (merged as aliases onto surviving drawings)
+    "gift box", "plug socket", "city bus", "monarch butterfly", "snowy owl",
+    "blueberry muffin", "espresso", "smoothie", "passenger train",
+    # Monochrome-unreadable or copy-paste food clones
+    "fudge", "cornbread", "baklava", "tiramisu", "brownie", "lasagna",
+    "pork chop", "meatloaf", "shepherds pie", "fish sticks", "chicken nuggets",
+    "bread pudding", "rice pudding", "fruitcake", "quiche", "crab cake",
+    "scrambled eggs", "omelet", "pot pie", "macaroni and cheese", "enchilada",
+    "pita", "scone", "wrap", "curry", "oatmeal", "mayonnaise", "orange juice",
+    "chocolate milk", "blackberry", "spinach", "turnip", "falafel", "grapefruit",
+    "pistachios", "almonds", "green beans", "passion fruit",
+    # Copy-paste lookalike animals
+    "leopard", "hyena", "crane", "kingfisher", "raven", "lynx", "wild boar", "wombat",
+    # Copy-paste building / clothing / appliance / unreadable thing clones
+    "courthouse", "bookstore", "bakery", "grocery store", "pharmacy", "monastery",
+    "dryer", "blouse", "coat", "spruce", "uluru", "blanket", "brooch", "heater",
+})
+RETIRED_INDICES = frozenset(i for i, d in enumerate(DRAWINGS) if d[0] in RETIRED)
+
+# Merged aliases from retired duplicates plus natural synonyms backfilled for zero-alias drawings.
+_EXTRA_ALIASES = {
+    # Merged from retired duplicates / lookalikes
+    "present": ["gift box"],
+    "socket": ["plug socket", "outlet", "power outlet"],
+    "bus": ["city bus"],
+    "butterfly": ["monarch butterfly", "monarch"],
+    "owl": ["snowy owl"],
+    "cappuccino": ["espresso", "latte"],
+    "milkshake": ["smoothie", "shake"],
+    "washing machine": ["dryer", "clothes dryer", "laundry machine"],
+    "shirt": ["blouse"],
+    "jacket": ["coat"],
+    "cheetah": ["leopard", "jaguar"],
+    "heron": ["crane"],
+    "beet": ["turnip"],
+    "meatballs": ["falafel"],
+    "raspberry": ["blackberry"],
+    "blue jay": ["jay"],
+    "tram": ["passenger train"],
+    # Everyday synonyms for previously zero-alias drawings
+    "apple": ["red apple"], "banana": ["plantain"], "key": ["house key"], "leaf": ["tree leaf"],
+    "igloo": ["snow house"], "anchor": ["ship anchor"], "shark": ["great white"], "fox": ["red fox"],
+    "ruler": ["measuring stick"], "comb": ["hair comb"], "cello": ["double bass", "bass"],
+    "ant": ["insect"], "camel": ["dromedary"], "koala": ["koala bear"], "onion": ["red onion"],
+    "belt": ["waist belt"], "flute": ["recorder", "piccolo"], "oven": ["stove", "range"],
+    "tongs": ["kitchen tongs"], "whisk": ["egg beater"], "cave": ["cavern", "den"],
+    "deer": ["stag", "buck", "fawn", "elk"], "lake": ["pond", "lagoon"],
+    "desk": ["office desk", "writing desk"], "mop": ["floor mop"], "goat": ["billy goat"],
+    "llama": ["alpaca"], "seal": ["sea lion"], "skull": ["cranium"], "wolf": ["husky", "coyote"],
+    "fork": ["dinner fork"], "vase": ["flower vase"], "apron": ["kitchen apron"], "emu": ["rhea"],
+    "steak": ["beef", "ribeye"], "stew": ["pot", "casserole"], "carrot": ["baby carrot"],
+    "scissors": ["shears"], "penguin": ["emperor penguin"], "jellyfish": ["medusa"],
+    "tractor": ["farm tractor"], "whistle": ["referee whistle"], "ambulance": ["ems"],
+    "battery": ["aa battery"], "calculator": ["calc"], "toilet": ["wc", "loo"],
+    "mirror": ["hand mirror"], "airport": ["terminal"], "bacon": ["bacon strips"],
+    "hedgehog": ["porcupine"], "kangaroo": ["wallaby"], "cereal": ["bowl of cereal"],
+    "croissant": ["pastry"], "cucumber": ["pickle", "zucchini"], "escalator": ["moving stairs"],
+    "hospital": ["clinic", "er"], "mosque": ["minaret"], "clipboard": ["notepad"],
+    "lantern": ["oil lamp"], "toaster": ["bread toaster"], "donkey": ["mule", "burro"],
+    "polar bear": ["white bear"], "waterfall": ["falls", "cascade"], "lettuce": ["salad greens"],
+    "cabinet": ["cupboard"], "joystick": ["arcade stick"], "spatula": ["turner", "flipper"],
+    "wheelchair": ["mobility chair"], "restaurant": ["diner", "bistro"], "chipmunk": ["gopher"],
+    "hamster": ["gerbil"], "ostrich": ["big bird"], "parrot": ["parakeet"], "skeleton": ["bones"],
+    "swordfish": ["marlin", "sailfish"], "tooth": ["molar"], "wallet": ["billfold"],
+    "handcuffs": ["cuffs"], "anvil": ["blacksmith anvil"], "mermaid": ["siren"],
+    "lemonade": ["iced tea", "orange juice", "juice"], "badger": ["wolverine"],
+    "glacier": ["ice sheet"], "apple juice": ["juice box"], "peanut butter": ["pb", "jar"],
+    "mosquito": ["gnat"], "salmon": ["trout"], "valley": ["gorge"], "hummus": ["dip", "salsa"],
+    "papaya": ["cantaloupe"], "marina": ["docks"], "museum": ["gallery"],
+    "warehouse": ["storage", "hangar"], "mattress": ["bed mattress"],
+    "scanner": ["copier", "photocopier"], "statue": ["sculpture", "monument"],
+    "screwdriver": ["flathead"], "basketball court": ["bball court"],
+    "cinnamon roll": ["cinnamon bun"], "narwhal": ["sea unicorn"], "fishing boat": ["trawler"],
+    "monster truck": ["bigfoot"], "post office": ["mail office"], "bottle opener": ["churchkey"],
+    "can opener": ["tin opener"], "knitting needles": ["knitting"], "paint roller": ["roller"],
+    "wheelbarrow": ["garden cart"], "grasshopper": ["locust"], "ironing board": ["iron board"],
+    "shopping basket": ["grocery basket"], "armadillo": ["pangolin"],
+    "sewing machine": ["sew machine"], "fire extinguisher": ["extinguisher"],
+    "party hat": ["birthday hat"], "pizza cutter": ["pizza wheel"], "rocking chair": ["rocker"],
+    "solar panel": ["solar cell"], "baby bottle": ["milk bottle"], "parking meter": ["meter"],
+    "vending machine": ["snack machine"], "club sandwich": ["triple decker"],
+    "quesadilla": ["folded taco"], "guinea pig": ["cavy"], "fried rice": ["rice bowl", "rice"],
+    "hermit crab": ["shell crab"], "hammerhead shark": ["hammerhead"], "venus flytrap": ["flytrap"],
+    "weeping willow": ["willow", "willow tree"], "coral reef": ["coral"], "red panda": ["firefox"],
+    "sea turtle": ["marine turtle"], "flying squirrel": ["sugar glider"],
+    "electric eel": ["moray eel"], "mountain goat": ["ibex"], "king cobra": ["viper"],
+    "mashed potatoes": ["mash", "mashed potato"], "sweet potato": ["yam"],
+    "cream puff": ["profiterole"], "grape juice": ["wine glass"], "french toast": ["eggy bread"],
+    "art gallery": ["art museum"], "city hall": ["town hall", "capitol"],
+    "dentist office": ["dental office"], "office building": ["highrise"],
+    "police station": ["precinct"], "radio station": ["broadcast tower"],
+    "recording studio": ["music studio"],
+}
+DRAWINGS = [
+    (name, category, list(dict.fromkeys([*aliases, *_EXTRA_ALIASES.get(name, ())])), strokes)
+    for name, category, aliases, strokes in DRAWINGS
+]
+
 SCENES = _LazyScenes(_load("doodle_scenes.json", {}), DRAWINGS)
 
 
@@ -842,14 +956,41 @@ SCENES = _LazyScenes(_load("doodle_scenes.json", {}), DRAWINGS)
 # A rough score from the answer: long or multi-word names, no other accepted names, and very bare or very busy
 # drawings are harder. Pictures are ranked by it and split about 40 / 35 / 25. TIER_OVERRIDES pins one by name.
 TIER_OVERRIDES = {
-    # Iconic, unmistakable silhouettes that score too high heuristically due to spaces/word length
+    # Iconic, unmistakable classics promoted to Warm-up (Tier 1) despite long/multi-word names
+    "airplane": 1, "backpack": 1, "basketball": 1, "butterfly": 1, "campfire": 1, "caterpillar": 1,
+    "crocodile": 1, "dinosaur": 1, "dragonfly": 1, "elephant": 1, "flamingo": 1, "giraffe": 1,
+    "hamburger": 1, "helicopter": 1, "kangaroo": 1, "lighthouse": 1, "lightning": 1, "lollipop": 1,
+    "motorcycle": 1, "mountain": 1, "mushroom": 1, "necklace": 1, "octopus": 1, "parachute": 1,
+    "penguin": 1, "pineapple": 1, "popcorn": 1, "rainbow": 1, "sailboat": 1, "sandwich": 1,
+    "scissors": 1, "skateboard": 1, "skeleton": 1, "snowflake": 1, "snowman": 1, "starfish": 1,
+    "strawberry": 1, "submarine": 1, "suitcase": 1, "telescope": 1, "umbrella": 1, "volcano": 1,
+    "waterfall": 1, "watermelon": 1, "windmill": 1,
+    # Iconic multi-word silhouettes kept at Tier 2 instead of Tier 3
     "apple tree": 2, "apple juice": 2, "candy cane": 2, "chocolate bar": 2, "ferris wheel": 2,
-    "orange juice": 2, "peanut butter": 2, "polar bear": 2, "spider web": 2, "swimming pool": 2,
+    "peanut butter": 2, "polar bear": 2, "spider web": 2, "swimming pool": 2,
     "toilet paper": 2, "traffic light": 2,
-    # Niche or less-common single-word subjects that score too low heuristically
-    "badger": 2, "gazebo": 2, "heron": 2, "manatee": 2, "mantis": 2, "sloth": 2, "sphinx": 2, "vulture": 2,
-    "abacus": 3, "anteater": 3, "armadillo": 3, "chameleon": 3, "narwhal": 3, "platypus": 3,
-    "protractor": 3, "quesadilla": 3, "tiramisu": 3,
+    # Visually confusable, niche, or less-obvious drawings bumped out of Warm-up (Tier 1 -> Tier 2/3)
+    "arena": 2, "badger": 2, "bamboo": 2, "banjo": 2, "bank": 2, "banner": 2, "beet": 2,
+    "binder": 2, "bison": 2, "bonnet": 2, "cafe": 2, "cane": 2, "canyon": 2, "cello": 2,
+    "charger": 2, "churro": 2, "cinema": 2, "cradle": 2, "crib": 2, "crutch": 2, "curtain": 2,
+    "dam": 2, "diploma": 2, "dock": 2, "dresser": 2, "emu": 2, "falcon": 2, "faucet": 2,
+    "fern": 2, "ferry": 2, "fig": 2, "firefly": 2, "flour": 2, "flute": 2, "freezer": 2,
+    "galaxy": 2, "garlic": 2, "gazebo": 2, "gecko": 2, "glider": 2, "grater": 2, "harbor": 2,
+    "harp": 2, "heron": 2, "highway": 2, "hoe": 2, "hotel": 2, "iguana": 2, "iron": 2, "ivy": 2,
+    "jetpack": 2, "kebab": 2, "lily": 2, "lotus": 2, "lungs": 2, "macaw": 2, "manatee": 2,
+    "mantis": 2, "maple": 2, "maracas": 2, "marbles": 2, "marker": 2, "market": 2, "mop": 2,
+    "mustard": 2, "noodles": 2, "orca": 2, "orchard": 2, "oyster": 2, "peas": 2, "pitcher": 2,
+    "pliers": 2, "poppy": 2, "pump": 2, "puppet": 2, "razor": 2, "redwood": 2, "ribs": 2,
+    "rug": 2, "salad": 2, "sandal": 2, "shampoo": 2, "shrimp": 2, "skunk": 2, "slipper": 2,
+    "sloth": 2, "socket": 2, "soup": 2, "speaker": 2, "sphinx": 2, "stadium": 2, "stamp": 2,
+    "steak": 2, "stew": 2, "stork": 2, "tablet": 2, "taxi": 2, "theater": 2, "thermos": 2,
+    "ticket": 2, "tiger": 2, "tongs": 2, "tram": 2, "tuba": 2, "tugboat": 2, "vest": 2,
+    "vulture": 2, "walnuts": 2, "whisk": 2, "yogurt": 2, "zipper": 2, "zoo": 2,
+    "abacus": 3, "anteater": 3, "armadillo": 3, "beaker": 3, "bonsai": 3, "chameleon": 3,
+    "flan": 3, "flask": 3, "gavel": 3, "helipad": 3, "leek": 3, "lemur": 3, "level": 3,
+    "macaron": 3, "mussel": 3, "narwhal": 3, "organ": 3, "platypus": 3, "prism": 3, "prison": 3,
+    "protractor": 3, "quail": 3, "quesadilla": 3, "ranch": 3, "router": 3, "samosa": 3,
+    "squash": 3, "tick": 3,
 }
 
 

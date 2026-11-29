@@ -20,7 +20,12 @@
     .item { background: var(--panel); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; border-left: 4px solid var(--danger); }
     .item.idea { border-left-color: var(--accent2); }
     .item.table { border-left-color: var(--accent); }
-    .item.done { opacity: .6; }
+    .item.done { border-left-color: var(--muted); }
+    .item .badge { font-weight: 700; color: var(--accent); }
+    .item .badge.high { color: var(--danger); }
+    .item .secondary-actions summary { cursor: pointer; }
+    .item .secondary-actions .row { margin-top: 8px; }
+    @media (max-width: 520px) { .admin { padding: 12px; } .admin input[type=search] { min-width: 0; width: 100%; flex-basis: 100%; } }
     .item .meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; align-items: center; }
     .item .text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .item .note { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--tint-2); font-size: 13px; }
@@ -81,7 +86,9 @@
       <select id="fGame" aria-label="Game"><option value="*">All games</option></select>
       <select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="verify">Needs my check first</option><option value="priority">By priority</option><option value="game">Grouped by game</option></select>
       <input type="search" id="search" placeholder="Search text, notes, names, #id" aria-label="Search">
+      <button id="resetFilters" type="button">Reset filters</button>
     </div>
+    <p id="matches" class="hint left" role="status"></p>
     <div class="bulk row">
       <label class="row"><input type="checkbox" id="all"> <span id="picked">Select all shown</span></label>
       <button data-bulk='{"status":"done"}'>✅ Resolve</button>
@@ -417,6 +424,7 @@
       const open = items.filter((i) => i.status === 'open');
       $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.length - open.length} done`;
       const list = $('list'), rows = shown(), grouped = $('sort').value === 'game';
+      $('matches').textContent = `${rows.length} matching report${rows.length === 1 ? '' : 's'}`;
       const sizes = new Map();
       if (grouped) for (const i of rows) sizes.set(gameOf(i), (sizes.get(gameOf(i)) || 0) + 1);
       const fragment = document.createDocumentFragment();
@@ -443,10 +451,10 @@
         el('span', '', i.source === 'admin' ? `added here${i.name ? ` for ${i.name}` : ''}` : i.name ? `from ${i.name}` : 'anonymous'));
       if (ctx.game) meta.append(el('span', '', `${ctx.game} · ${ctx.phase}`));
       if (ctx.errors?.length) meta.append(el('span', '', `⚠️ ${ctx.errors.length} JS error(s)`));
-      if (i.priority) meta.append(el('span', i.priority === 'high' ? 'high' : '', { high: '▲ High', low: '▼ Low', none: '⊘ None' }[i.priority] || i.priority));
-      if (needsCheck(i)) meta.append(el('span', '', '👀 Needs your check'));
+      if (i.priority) meta.append(el('span', i.priority === 'high' ? 'badge high' : '', { high: '▲ High', low: '▼ Low', none: '⊘ None' }[i.priority] || i.priority));
+      if (needsCheck(i)) meta.append(el('span', 'badge', '👀 Needs your check'));
       if (i.touched_at) meta.append(el('span', '', `🔄 ${new Date(i.touched_at * 1000).toLocaleString()}`));
-      if (i.status === 'done') meta.append(el('span', '', '✅ Done'));
+      if (i.status === 'done') meta.append(el('span', 'badge', '✅ Done'));
       box.append(meta, el('div', 'text', i.text));
       if (i.note) box.append(el('div', 'note', `📝 ${i.note}`));
       if (i.images?.length) {
@@ -477,15 +485,18 @@
         button(ship ? '✅ Resolve…' : next === 'done' ? (i.verify ? '✅ Checked: resolve' : '✅ Resolve') : '↩︎ Reopen',
           () => ship ? openShip(i) : update([i.id], { status: next }, `#${i.id} is now ${next}.`), next === 'done' ? 'primary' : ''),
         button('✏️ Edit', () => { drafts.set(i.id, editor(i)); render(); }));
+      const secondary = el('details', 'secondary-actions');
+      secondary.append(el('summary', '', 'More actions'));
+      const more = el('div', 'row');
       if (i.status === 'open') {
-        actions.append(button(i.verify ? '🚫 Clear check' : '👀 Needs check',
+        more.append(button(i.verify ? '🚫 Clear check' : '👀 Needs check',
           () => update([i.id], { verify: !i.verify }, i.verify ? `#${i.id} is off your check list.` : `#${i.id} is waiting for your check.`)));
       }
       // 🔄 Refresh: the report counts as changed now, so the feedback queue (.claude/skills/feedback-queue) takes it up again
       if (i.kind !== 'table') {
         const r = button('🔄 Refresh', () => update([i.id], { touch: true }, `#${i.id} refreshed: the feedback queue will take it up.`));
         r.title = 'Mark as changed now, so the feedback queue works on it again';
-        actions.append(r);
+        more.append(r);
       }
       if (job?.state === 'running') {
         actions.append(button('⏹ Stop Claude', async () => {
@@ -493,6 +504,7 @@
         }));
       }
       box.append(actions);
+      if (more.childElementCount) { secondary.append(more); box.append(secondary); }
       if (job) box.append(steps(i, job));
       if (ships.has(i.id) && i.status === 'open') box.append(ships.get(i.id).box);
       if (job) box.append(runBox(i, job));
@@ -609,6 +621,11 @@
     $('add').onclick = () => { if (!$('addBox').firstChild) $('addBox').replaceChildren(editor()); $('addBox').querySelector('textarea').focus(); };
     $('refresh').onclick = async () => { if (await load()) say('Refreshed.'); };
     for (const id of ['fStatus', 'fKind', 'fPriority', 'fGame', 'sort']) $(id).onchange = () => { $('copyBox').replaceChildren(); render(); };
+    $('resetFilters').onclick = () => {
+      $('fStatus').value = 'open'; $('fKind').value = ''; $('fPriority').value = 'any';
+      $('fGame').value = '*'; $('sort').value = 'new'; $('search').value = '';
+      $('copyBox').replaceChildren(); render();
+    };
     let searchTimer = 0;
     $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); };
     $('all').onchange = () => { for (const i of shown()) $('all').checked ? picked.add(i.id) : picked.delete(i.id); render(); };

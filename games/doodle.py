@@ -8,7 +8,7 @@ import math
 from bisect import bisect_right
 
 from .base import Game, GameError
-from .doodle_art import DRAWINGS, SCENES, TIERS
+from .doodle_art import DRAWINGS, RETIRED_INDICES, SCENES, TIERS
 
 DRAW_SECS = 18     # time to draw a whole picture
 GRACE_SECS = 9     # extra guessing time once it's finished (hints get stronger)
@@ -24,6 +24,15 @@ BOARD_NAMES = ("Nature & animals", "Food", "Places & travel", "Everyday things")
 BOARD_LIMIT = 60
 SCENE_CHANCE = 0.4  # how often a picture that has scenes is drawn in one
 BOARD_SPACES = 16  # colored spaces on each level's track; the gate to the next level sits after the last one
+TWIST_CHANCE = 0.30  # chance of a twist picture from round 3 onwards
+TWISTS = {
+    "golden": ("✨", "Golden picture", "2× points!"),
+    "flip": ("🙃", "Upside-down", "Drawn upside down until reveal"),
+    "mirror": ("🪞", "Mirror sketch", "Flipped left-to-right until reveal"),
+    "ghost": ("👻", "Vanishing ink", "Older lines fade while drawing"),
+    "rainbow": ("🌈", "Rainbow marker", "Every line in a new color · +2 bonus"),
+}
+CHEERS = ("😂", "🔥", "🤯", "👏", "😱")
 # Board race stages, from a level (1 easy … 3 hard; a 2-level race goes 1 then 3, a 1-level one plays 2).
 # The leader's stage picks how hard the picture is; your own stage sets how much help you get on it.
 STAGES = {
@@ -59,6 +68,15 @@ def board_reveal_secs(steps, level_up=False):
     if not steps:
         return REVEAL_SECS
     return min(BOARD_REVEAL_SECS, REVEAL_SECS + 0.4 * steps + (1.5 if level_up else 0))
+
+
+def stroke_min_secs(length):
+    """Minimum animation slot for a pen stroke so tiny dots tap quickly while main lines take a full beat."""
+    if length < 12.0:
+        return 0.18
+    if length < 30.0:
+        return 0.32
+    return 0.50
 
 
 def stroke_length(path):
@@ -298,13 +316,15 @@ def is_close_miss(text, answer, aliases):
     return False
 
 
-ALL_NAMES = {norm(x) for d in DRAWINGS for x in [d[0], *d[2]]}
+_ACTIVE_INDICES = tuple(i for i in range(len(DRAWINGS)) if i not in RETIRED_INDICES)
+ALL_NAMES = {norm(x) for i in _ACTIVE_INDICES for x in [DRAWINGS[i][0], *DRAWINGS[i][2]]}
 RECENT_LIMIT = 120
 _HINT_FRACS = tuple(sorted({HINT_AT, LETTER_AT, *(v for st in STAGES.values() for v in (st["blanks"], st["letter"], CATEGORY_AT) if v)}))
 _BY_CAT = {}
-for _d in DRAWINGS:
+for _i in _ACTIVE_INDICES:
+    _d = DRAWINGS[_i]
     _BY_CAT.setdefault(_d[1], []).append(_d[0])
-_BOARD_BY_GROUP = [tuple(i for i, d in enumerate(DRAWINGS) if d[1] in grp) for grp in BOARD_GROUPS]
+_BOARD_BY_GROUP = [tuple(i for i in _ACTIVE_INDICES if DRAWINGS[i][1] in grp) for grp in BOARD_GROUPS]
 _BOARD_BY_GROUP_TIER = [
     {t: tuple(i for i in grp if TIERS[i] == t) for t in (1, 2, 3)}
     for grp in _BOARD_BY_GROUP
@@ -327,6 +347,7 @@ class Doodle(Game):
         "Catch-up help: if you are a level behind and solve while on Start or a color you already have, collect one missing color.",
         "Board levels get harder: the leader's level picks the pictures (simple objects, then scenes, then tricky ones drawn in a mixed-up order), and your own level sets your help — blanks and a letter early on level 1, blanks late and no letters on the expert level. Fall behind and you get more help.",
         "🔔 Chime in first: tap Chime (or just send a guess) to take the picture. The drawing waits while you answer; the host can choose 7, 12 or 20 seconds. Only the first right answer counts.",
+        "🎲 Picture twists: occasional rounds spice things up — ✨ Golden (2× points), 🙃 Upside-down, 🪞 Mirror, 👻 Vanishing ink, or 🌈 Rainbow (+2 bonus).",
         "After the match, browse the picture gallery with every guess and accepted answer.",
     ]
     name = "Doodle Dash"
@@ -344,6 +365,7 @@ class Doodle(Game):
         "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "board"),
         "board_levels": ("Board levels", [(1, "1 (quick)"), (2, "2"), (3, "3 (long)")], 2),
         "catch_up": ("Board catch-up help", [(True, "On"), (False, "Off")], True),
+        "twists": ("Picture twists", [(True, "🎲 On"), (False, "Off")], True),
     }
 
     def level(self):
@@ -365,13 +387,13 @@ class Doodle(Game):
             self.board_lazy = True
             self.board_layouts = [board_layout(rng) for _ in range(3)]
         else:
-            need = min(self.s["pictures"], len(DRAWINGS))
+            need = min(self.s["pictures"], len(_ACTIVE_INDICES))
             recent = set(getattr(self.room, "doodle_recent", ()))
-            fresh = [i for i in range(len(DRAWINGS)) if i not in recent]
+            fresh = [i for i in _ACTIVE_INDICES if i not in recent]
             if len(fresh) >= need:
                 self.queue = rng.sample(fresh, need)
             else:
-                rest = [i for i in range(len(DRAWINGS)) if i in recent]
+                rest = [i for i in _ACTIVE_INDICES if i in recent]
                 self.queue = fresh + rng.sample(rest, need - len(fresh))
                 rng.shuffle(self.queue)
         self.round = 0
@@ -447,11 +469,11 @@ class Doodle(Game):
         if group_pool:
             fresh = [i for i in group_pool if i not in recent]
             return rng.choice(fresh or group_pool)
-        all_pool = [i for i in range(len(DRAWINGS)) if i not in used]
+        all_pool = [i for i in _ACTIVE_INDICES if i not in used]
         if all_pool:
             fresh = [i for i in all_pool if i not in recent]
             return rng.choice(fresh or all_pool)
-        return rng.randrange(len(DRAWINGS))
+        return rng.choice(_ACTIVE_INDICES)
 
     def picture_limit(self):
         return BOARD_LIMIT if getattr(self, "board_lazy", False) else len(self.queue)
@@ -494,15 +516,27 @@ class Doodle(Game):
         # Sometimes the same picture in a scene ("cat in the rain"): same answer, a few prop strokes after it.
         looks = SCENES.get(original[0], [])
         chance = STAGES[stage]["scene"] if stage else SCENE_CHANCE
-        scene = getattr(self, "rng", random).choice(looks) if looks and getattr(self, "rng", random).random() < chance else None
+        rng = getattr(self, "rng", random)
+        scene = rng.choice(looks) if looks and rng.random() < chance else None
         self.scene = scene["phrase"] if scene else None
+        self.twist = None
+        if self.round >= 3 and self.s.get("twists", True) and rng.random() < TWIST_CHANCE:
+            prev = getattr(self, "last_twist", None)
+            pool = [k for k in TWISTS if k != prev]
+            self.twist = rng.choice(pool)
+            self.last_twist = self.twist
         paths = scene["strokes"] if scene else original[3]
         # Compound paths contain separate pen strokes; reveal those individually.
         strokes = [part for path in paths for part in re.split(r'(?=M)', path) if part.strip()]
+        prop_start = scene.get("prop_start") if scene else None
+        prop_flags = [prop_start is not None and i >= prop_start for i in range(len(strokes))]
         if stage == 3 and len(strokes) > 2:  # 🧩 expert pictures draw their lines in a mixed-up order, the outline last
-            rest = strokes[1:]
-            random.Random(f"{self.round} {original[0]}").shuffle(rest)
-            strokes = rest + strokes[:1]
+            order = list(range(1, len(strokes)))
+            random.Random(f"{self.round} {original[0]}").shuffle(order)
+            order.append(0)
+            strokes = [strokes[i] for i in order]
+            prop_flags = [prop_flags[i] for i in order]
+        self.prop_indices = [i for i, is_p in enumerate(prop_flags) if is_p]
         self.pic = (original[0], original[1], [*original[2], *([scene["phrase"]] if scene else [])], strokes)
         self.stroke_points = [stroke_points(path) for path in strokes]
         self.stroke_seg_lengths = [[math.dist(a, b) for a, b in zip(pts, pts[1:])] for pts in self.stroke_points]
@@ -511,17 +545,16 @@ class Doodle(Game):
         self._dots_cache = {}
         self._extra_spots = None
         self.ink_stamp = None
-        # Give even small marks a visible drawing interval. Detailed pictures may take longer.
-        self.stroke_minimum_time = 0.7 * len(strokes)
+        lengths = [max(0.01, tot) for tot in self.stroke_totals]
+        total_len = sum(lengths)
+        # Short dots/ticks animate briskly instead of stalling on a flat 0.7 s floor; spread the rest by length.
+        mins = [stroke_min_secs(length) for length in lengths]
+        self.stroke_minimum_time = sum(mins)
         self.stage = "draw"
         self.t0 = self.now() + 1.0  # a beat to read the category
         self.per = self.draw_secs() / len(self.pic[3])
-        lengths = [max(0.01, tot) for tot in self.stroke_totals]
-        total_len = sum(lengths)
-        # Reserve a short beat for small marks; spread the rest by distance travelled.
-        minimum = 0.7
-        remaining = self.draw_secs() - minimum * len(lengths)
-        self.stroke_durations = [minimum + remaining * length / total_len for length in lengths]
+        remaining = max(0.0, self.draw_secs() - self.stroke_minimum_time)
+        self.stroke_durations = [m + remaining * length / total_len for m, length in zip(mins, lengths)]
         self.stroke_starts = [0.0]
         for duration in self.stroke_durations[:-1]:
             self.stroke_starts.append(self.stroke_starts[-1] + duration)
@@ -541,6 +574,9 @@ class Doodle(Game):
             self.room.add_log(f"🖍️ Picture {self.round} · {STAGES[stage]['name']}.")
         else:
             self.room.add_log(f"🖍️ Picture {self.round}/{len(self.queue)} — category: {self.pic[1]}.")
+        if self.twist:
+            icon, label, desc = TWISTS[self.twist]
+            self.room.add_log(f"{icon} Twist! {label} — {desc}", "power")
 
     def plan_bots(self):
         """Each bot 'recognises' the picture at a random point in the drawing (sooner when harder), types
@@ -691,8 +727,39 @@ class Doodle(Game):
 
     def act(self, p, a):
         kind = a.get("type")
-        if kind not in ("guess", "chime"):
+        if kind not in ("guess", "chime", "cheer"):
             raise GameError("Unknown action.")
+        if kind == "cheer":
+            emoji = a.get("emoji")
+            if emoji not in CHEERS:
+                raise GameError("Unknown reaction.")
+            can_cheer = (
+                self.stage == "reveal"
+                or p.id in dict(self.solvers)
+                or self.tries_left(p) <= 0
+                or p.spectator
+            )
+            if not can_cheer:
+                raise GameError("Cheer after you guess or during the reveal.")
+            now = time.time()
+            cool = getattr(self, "_cheer_at", None)
+            if not isinstance(cool, dict):
+                self._cheer_at = cool = {}
+            if now - cool.get(p.id, 0) < 0.65:
+                self.room.no_bump = True
+                return
+            cool[p.id] = now
+            self.room.no_bump = True
+            with self.room.cond:
+                self.room.push_fast({
+                    "kind": "cheer",
+                    "r": self.round,
+                    "pid": p.id,
+                    "name": p.name,
+                    "color": getattr(p, "color", "#ffd166"),
+                    "emoji": emoji,
+                })
+            return
         if p.spectator or p.eliminated or not hasattr(p.g, "score"):
             raise GameError("You're watching this game.")
         text = a.get("text")
@@ -822,6 +889,11 @@ class Doodle(Game):
             frac = min(1.0, max(0.0, (at - self.t0) / self.draw_secs()))
             pts = 3 + round(7 * (1 - frac)) + (2 if self.s["mode"] == "all" and not self.solvers else 0)
             pts = max(1, pts - len(self.extra_letters(self.help_for(p))))  # the late letters make it easier, so it's worth less
+            twist = getattr(self, "twist", None)
+            if twist == "golden":
+                pts *= 2
+            elif twist == "rainbow":
+                pts += 2
             self.solvers.append((p.id, pts))
             solve_times = getattr(self, "solve_times", None)
             if not isinstance(solve_times, list):
@@ -860,9 +932,15 @@ class Doodle(Game):
             self.guesses = []
         answer = self.pic[0]
         got = {pid for pid, _ in self.solvers}
+        broken = []
         for q in self.room.contenders():
             if q.id not in got and hasattr(q.g, "run"):
+                if q.g.run >= 3 and winner and winner.id != q.id:
+                    broken.append((q.name, q.g.run))
                 q.g.run = 0
+        if broken and winner:
+            victim, streak_n = max(broken, key=lambda x: x[1])
+            self.moment(f"💥 {winner.name} broke {victim}'s {streak_n}-streak!", "gold", "tag")
         self.chime = None
         if self.s["mode"] in ("race", "chime") and winner:
             pts = dict(self.solvers)[winner.id]
@@ -875,10 +953,14 @@ class Doodle(Game):
         fastest = min(solve_times, key=lambda x: (x[1], x[2])) if solve_times else None
         entry = {
             "round": self.round, "category": self.pic[1], "answer": answer, "scene": getattr(self, "scene", None),
+            "twist": getattr(self, "twist", None),
             "aliases": list(self.pic[2]), "strokes": list(self.pic[3]),
             "solvers": [[pid, pts] for pid, pts in self.solvers],
             "guesses": list(self.guesses),
         }
+        props = getattr(self, "prop_indices", None)
+        if props:
+            entry["props"] = list(props)
         if fastest:
             entry["fastest"] = {"pid": fastest[0], "secs": fastest[1], "frac": fastest[2]}
         self.gallery.append(entry)
@@ -935,7 +1017,7 @@ class Doodle(Game):
         if cached and cached[0] == self.round and cached[1] == answer:
             spots = cached[2]
         else:
-            spots = [i for i, ch in enumerate(answer) if ch != " " and i > 0]
+            spots = [i for i, ch in enumerate(answer) if ch not in (" ", "-") and i > 0]
             random.Random(f"{self.round} {answer}").shuffle(spots)
             self._extra_spots = (self.round, answer, spots)
         n = min(int(late // (GRACE_SECS / (EXTRA_LETTERS + 1))), help["extra"], max(0, len(spots) - 2))
@@ -949,7 +1031,7 @@ class Doodle(Game):
             return ""
         extra = set(self.extra_letters(help))
         letter = help["letter"] is not None and frac >= help["letter"]
-        return "".join(ch if (ch == " " or (i == 0 and letter) or i in extra) else "_" for i, ch in enumerate(answer))
+        return "".join(ch if (ch in (" ", "-") or (i == 0 and letter) or i in extra) else "_" for i, ch in enumerate(answer))
 
     def view(self, p):
         now = self.draw_now()
@@ -980,14 +1062,19 @@ class Doodle(Game):
         help = self.help_for(p)
         stage = self.picture_stage()
         hide_cat = stage and help is STAGES[3] and self.stage == "draw" and frac < CATEGORY_AT and p.id not in solved
+        twist_id = getattr(self, "twist", None)
+        twist_info = {"id": twist_id, "icon": TWISTS[twist_id][0], "name": TWISTS[twist_id][1], "note": TWISTS[twist_id][2]} if twist_id in TWISTS else None
+        runs = {q.id: getattr(q.g, "run", 0) for q in self.room.contenders() if getattr(q.g, "run", 0) >= 2}
+        visible_props = [i for i in getattr(self, "prop_indices", ()) if i < n]
         out = {
             "stage": self.stage, "round": self.round, "rounds": len(self.queue), "category": None if hide_cat else self.pic[1],
             "level": self.level() if prog == "levels" else None,
             "board": positions,
-            "strokes": visible_strokes, "partial_ink": self.stage == "draw", "age": max(0.0, now - (self.t0 + stroke_start)) if n else 0,
+            "strokes": visible_strokes, "props": visible_props, "partial_ink": self.stage == "draw", "age": max(0.0, now - (self.t0 + stroke_start)) if n else 0,
             "per": stroke_per, "hint": self.hint(frac, help),
             "answer": self.pic[0] if self.stage == "reveal" or p.id in solved else None,
             "scene": getattr(self, "scene", None) if self.stage == "reveal" else None,
+            "twist": twist_info, "runs": runs,
             "solvers": [[pid, pts] for pid, pts in self.solvers], "mode": self.s["mode"],
             "standings": self.standings() if self.stage == "reveal" else None,
             "left": max(0.0, self.end - now),
@@ -1007,7 +1094,8 @@ class Doodle(Game):
                 # 🎲 the clock is the die: answering now moves you board_steps() of the time left over this window
                 "move": {"window": draw_secs + GRACE_SECS, "least": help["min_steps"], "max": 6},
                 "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos,
-                             "last": getattr(q.g, "board_last", 0), "got": getattr(q.g, "board_got", None), "catch_up": getattr(q.g, "board_catch_up", False), "score": getattr(q.g, "score", 0)} for q in self.room.contenders()],
+                             "last": getattr(q.g, "board_last", 0), "got": getattr(q.g, "board_got", None), "catch_up": getattr(q.g, "board_catch_up", False),
+                             "score": getattr(q.g, "score", 0), "run": getattr(q.g, "run", 0)} for q in self.room.contenders()],
             }
             out["rounds"] = None
             if stage:

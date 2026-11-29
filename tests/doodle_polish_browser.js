@@ -41,6 +41,9 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       // #472: a board race takes the wide layout too, cards across the top
       await render(page, `() => { state.doodle.board_race = ${RACE}; }`);
       await page.waitForTimeout(300);
+      assert(await page.locator('#ddMove').isVisible(), 'the move die remains visible');
+      assert.match(await page.locator('#ddLeft').textContent(), /\d+s remaining/, 'time remaining stays visible');
+      assert.strictEqual(await page.locator('.dd-dock .dd-bar').count(), 0, 'no redundant progress bar');
       const lay = await page.evaluate(() => { const p = document.querySelector('.dd-paper').getBoundingClientRect(), c = document.querySelector('#ddCards').getBoundingClientRect();
         return { wide: document.querySelector('.dd').classList.contains('wide'), h: p.height, w: p.width, under: p.top >= c.bottom - 1 }; });
       assert(lay.wide && lay.h > 450 && lay.under, `race fills the height beside its controls (${JSON.stringify(lay)})`);
@@ -105,9 +108,32 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       await render(page, () => { state.doodle.mode = 'chime'; state.doodle.chime = null; state.doodle.drawn = 0.5; state.doodle.left = 20; sent.length = 0; document.activeElement?.blur(); });
       await page.keyboard.press('Enter');
       assert.deepStrictEqual(await page.evaluate(() => sent.at(-1)), ['chime', {}], 'Enter chimes in');
+      // Picture twists, streak flames, and live table cheers.
+      await render(page, () => {
+        state.doodle.round = 4; state.doodle.stage = 'draw'; state.doodle.mode = 'all'; state.doodle.solvers = [];
+        state.doodle.strokes = ['M10 10 L40 40', 'M40 10 L10 40', 'M20 60 L80 60', 'M50 20 L50 80'];
+        state.doodle.twist = { id: 'flip', icon: '🙃', name: 'Upside-down', note: 'Drawn upside down until reveal' };
+        state.doodle.runs = { a: 3 };
+        state.doodle.board_race = { ...JSON.parse(JSON.stringify(state.doodle.board_race || null)) };
+        delete state.doodle.board_race;
+      });
+      assert(await page.locator('#ddTwist').isVisible() && /Upside-down/.test(await page.locator('#ddTwist').textContent()), 'twist pill shows');
+      assert(await page.evaluate(() => document.querySelector('.dd-paper').classList.contains('twist-active') && document.querySelector('.dd-paper').dataset.twist === 'flip'), 'flip twist active during draw');
+      assert(await page.locator('#ddStreak').isVisible() && /3 streak/.test(await page.locator('#ddStreak').textContent()), 'streak pill shows');
+      assert(await page.locator('#ddCheers').isHidden(), 'cheer bar stays hidden while still guessing');
+      await render(page, () => { state.doodle.twist = { id: 'ghost', icon: '👻', name: 'Vanishing ink', note: 'Older lines fade while drawing' }; });
+      assert(await page.evaluate(() => parseFloat(document.querySelectorAll('#ddSvg .dd-ink')[0].style.opacity) < 0.3), 'ghost twist fades older ink');
+      await render(page, () => { state.doodle.stage = 'reveal'; state.doodle.answer = 'kite'; state.doodle.standings = []; sent.length = 0; });
+      assert(await page.evaluate(() => !document.querySelector('.dd-paper').classList.contains('twist-active') && document.querySelectorAll('#ddSvg .dd-ink')[0].style.opacity === ''), 'reveal restores twist ink and orientation');
+      assert(await page.locator('#ddCheers').isVisible(), 'cheer bar appears on reveal');
+      await page.locator('.dd-cheer-btn').first().click();
+      assert.deepStrictEqual(await page.evaluate(() => sent.at(-1)), ['cheer', { emoji: '😂' }], 'clicking cheer sends action');
+      assert.strictEqual(await page.locator('.dd-cheer-pop').count(), 1, 'local cheer floats over the paper');
+      await page.evaluate(() => UI.doodle.fast({ kind: 'cheer', r: 4, pid: 'b', name: 'Bo', color: '#00d', emoji: '🔥' }));
+      assert.strictEqual(await page.locator('.dd-cheer-pop').count(), 2, 'remote cheer floats over the paper');
       await page.evaluate(() => UI.doodle.unmount());
       await context.close();
-      console.log('ok large screen: wide race, callout spot, fireworks, reveal clear of the picture, last seconds, Enter chimes');
+      console.log('ok large screen: wide race, callout spot, fireworks, reveal clear of the picture, last seconds, Enter chimes, twists, streaks & cheers');
     }
     // ---- a phone with a swipe keyboard
     {
@@ -138,6 +164,8 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       const { context, page } = await setup(browser, { viewport });
       for (const race of [false, true]) {
         await render(page, `() => { state.doodle.board_race = ${race ? RACE : 'null'}; }`);
+        assert(await page.locator('#ddLeft').isVisible(), 'time remains visible at each viewport');
+        if (race) assert(await page.locator('#ddMove').isVisible(), 'move die remains visible at each viewport');
         await page.waitForTimeout(250);
         const layout = await page.evaluate(() => {
           const rect = id => document.querySelector(id).getBoundingClientRect();
@@ -150,10 +178,44 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
         assert(!layout.overflow && layout.paperLeft >= -1 && layout.paperRight <= viewport.width + 1 &&
           layout.paperWidth > 0 && layout.formWidth > 0 && layout.inputWidth > 0 && layout.buttonWidth >= 44 && layout.separated,
           `responsive ${JSON.stringify(viewport)} race=${race}: ${JSON.stringify(layout)}`);
+        // Underscore and revealed hints stay on one line with no horizontal clipping, even for the longest answers.
+        for (const hint of ['M_______ ___ ______', 'F___ ____________', '____________', 'Y_-__']) {
+          await render(page, `() => { state.doodle.stage = 'draw'; state.doodle.hint = ${JSON.stringify(hint)}; }`);
+          const hCheck = await page.evaluate(() => {
+            const box = document.querySelector('#ddHint'), spans = [...box.querySelectorAll('span')];
+            const tops = spans.map((s) => s.offsetTop);
+            const r = box.getBoundingClientRect(), first = spans[0]?.getBoundingClientRect(), last = spans.at(-1)?.getBoundingClientRect();
+            return {
+              count: spans.length,
+              singleLine: tops.length ? Math.max(...tops) - Math.min(...tops) < 2 : true,
+              fits: !first || (first.left >= r.left - 1 && last.right <= r.right + 1),
+              overflow: document.documentElement.scrollWidth > innerWidth + 1,
+              label: box.getAttribute('aria-label') || '',
+              punct: box.querySelectorAll('span.punct').length,
+            };
+          });
+          assert(hCheck.count === hint.length && hCheck.singleLine && hCheck.fits && !hCheck.overflow && hCheck.label.length > 0,
+            `single-line hint ${JSON.stringify(hint)} at ${JSON.stringify(viewport)} race=${race}: ${JSON.stringify(hCheck)}`);
+          if (hint.includes('-')) assert.strictEqual(hCheck.punct, 1, 'hyphen renders as punctuation separator');
+        }
+        // Reveal ribbon never clips long answers on narrow screens.
+        await render(page, `() => { state.doodle.stage = 'reveal'; state.doodle.answer = 'macaroni and cheese'; state.doodle.hint = 'MACARONI AND CHEESE'; state.doodle.standings = []; state.doodle.solvers = []; }`);
+        const rCheck = await page.evaluate(() => {
+          const ribEl = document.querySelector('#ddRibbon'), rib = ribEl.getBoundingClientRect();
+          const box = document.querySelector('#ddHint'), spans = [...box.querySelectorAll('span')];
+          const tops = spans.map((s) => s.offsetTop);
+          return {
+            ribFits: rib.left >= -1 && rib.right <= innerWidth + 1 && ribEl.scrollWidth <= ribEl.clientWidth + 2,
+            singleLine: Math.max(...tops) - Math.min(...tops) < 2,
+            overflow: document.documentElement.scrollWidth > innerWidth + 1,
+          };
+        });
+        assert(rCheck.ribFits && rCheck.singleLine && !rCheck.overflow, `reveal fit at ${JSON.stringify(viewport)} race=${race}: ${JSON.stringify(rCheck)}`);
+        await render(page, `() => { state.doodle.stage = 'draw'; state.doodle.hint = '_____'; }`);
       }
       await page.evaluate(() => UI.doodle.unmount());
       await context.close();
     }
-    console.log('ok responsive classic and race layouts from narrow phones to desktop');
+    console.log('ok responsive classic and race layouts, single-line hints, and reveal ribbons from narrow phones to desktop');
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e); process.exit(1); });

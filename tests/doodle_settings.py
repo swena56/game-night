@@ -55,6 +55,38 @@ for seconds in (7, 12, 20):
     g.act(b, {'type': 'guess', 'text': g.pic[0]})
     assert g.stage == 'reveal' and g.solvers[0][0] == b.id
 
+# Actions at or after a deadline cannot beat the asynchronous ticker.
+for mode in ('all', 'race', 'chime'):
+    for action in ({'type': 'guess'}, {'type': 'chime'} if mode == 'chime' else None):
+        if action is None:
+            continue
+        room, g, a, b, clock = game(mode)
+        action = {**action, 'text': g.pic[0]}
+        clock[0] = g.end
+        try:
+            g.act(a, action)
+            raise AssertionError('accepted an action at the picture deadline')
+        except GameError as exc:
+            assert 'Time is up' in str(exc)
+        assert not g.solvers and a.g.score == 0
+        g.process()
+        assert g.stage == 'reveal'
+
+room, g, a, b, clock = game('chime')
+g.act(a, {'type': 'chime'})
+clock[0] = g.chime['until']
+for player, action in ((a, {'type': 'guess', 'text': g.pic[0]}), (b, {'type': 'chime'})):
+    try:
+        g.act(player, action)
+        raise AssertionError('accepted an action at the chime deadline')
+    except GameError as exc:
+        assert 'answer time is up' in str(exc)
+assert not g.solvers and a.g.score == 0
+g.process()
+assert g.chime is None and g.tries_left(a) == 1
+g.act(b, {'type': 'guess', 'text': g.pic[0]})
+assert g.solvers[0][0] == b.id
+
 # Bots use the same buzz duration and are barred once their configured tries are spent.
 room = server.Room('BOTSETTINGS')
 human = room.add_player('Ann')

@@ -34,6 +34,25 @@ const assert = require('assert');
       if (mobile) assert(!lay.wide, 'phones stack the controls under the paper');
       else assert(lay.wide && lay.paper > 600, `large view fills the height (${JSON.stringify(lay)})`);
       assert.strictEqual(await page.locator('.dd-board-cell').count(), 6);
+      if (mobile) {
+        const heights = await page.evaluate(async () => {
+          const paper = document.querySelector('.dd-paper'), before = paper.offsetHeight;
+          const vv = window.visualViewport, original = Object.getOwnPropertyDescriptor(vv, 'height');
+          Object.defineProperty(vv, 'height', { configurable: true, value: 360 });
+          document.querySelector('#ddGuess').focus();
+          vv.dispatchEvent(new Event('resize'));
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const during = paper.offsetHeight;
+          document.querySelector('#ddGuess').blur();
+          if (original) Object.defineProperty(vv, 'height', original); else delete vv.height;
+          vv.dispatchEvent(new Event('resize'));
+          await new Promise(requestAnimationFrame);
+          return { before, during, after: paper.offsetHeight };
+        });
+        assert(heights.during < heights.before && heights.during >= 120 && heights.after === heights.before,
+          `picture fits the keyboard viewport and restores afterward (${JSON.stringify(heights)})`);
+      }
       await page.focus('#ddGuess');
       // a miss spends one of two guesses but never disables the button: guess again straight away
       await page.evaluate(() => {state.doodle.tries_left=1; state.doodle.max_tries=2; UI.doodle.render(state,ctx);});

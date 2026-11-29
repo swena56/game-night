@@ -27,9 +27,9 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
-from games.doodle_art import DRAWINGS, BASE_COUNT, arc, circle, ellipse, poly, rect  # noqa: E402
+from games.doodle_art import DRAWINGS, BASE_COUNT, RETIRED, arc, circle, ellipse, poly, rect  # noqa: E402
 from games.doodle import norm, stroke_length, stroke_points  # noqa: E402
-from games.doodle_scenes import SCENE_TEMPLATES as SCENES, bbox, fit, pen_strokes, transform  # noqa: E402
+from games.doodle_scenes import SCENE_TEMPLATES as SCENES, bbox, fit, pen_strokes, scene_allowed, transform  # noqa: E402
 
 SCENES_FILE = os.path.join(ROOT, "games", "doodle_scenes.json")
 EXTRA_FILE = os.path.join(ROOT, "games", "doodle_extra.json")
@@ -76,9 +76,11 @@ def problems(entry):
 
 
 def drawn_names():
-    """norm(name) → the drawing it names (answers and aliases)."""
+    """norm(name) → the active drawing it names (answers and aliases)."""
     names = {}
     for d in DRAWINGS:
+        if d[0] in RETIRED:
+            continue
         for n in (d[0], *d[2]):
             names.setdefault(norm(n), d)
     return names
@@ -104,6 +106,8 @@ def make_scenes(words):
             base = names.get(norm(w[:-len(scene) - 1]))
             if not base:
                 skipped[scene] = skipped.get(scene, 0) + 1
+                continue
+            if not scene_allowed(base[0], base[1], base[2], scene, w):
                 continue
             box, align, props = SCENES[scene]
             strokes = fit(base[3], box, align) + list(props)
@@ -220,29 +224,65 @@ def cmd_add(path):
     print(f"added {added} of {len(new)} → {os.path.relpath(EXTRA_FILE, ROOT)} ({len(extra)} in all)")
 
 
+def cmd_prune_scenes():
+    """Remove redundant, self-referential, or nonsensical scene pairings from games/doodle_scenes.json."""
+    with open(SCENES_FILE) as f:
+        raw = json.load(f)
+    by_answer = {d[0]: d for d in DRAWINGS}
+    kept, removed = {}, 0
+    for ans, specs in sorted(raw.items()):
+        d = by_answer.get(ans)
+        if not d:
+            removed += len(specs)
+            continue
+        good = []
+        for sp in specs:
+            sc = sp[0] if isinstance(sp, list) else sp["scene"] if isinstance(sp, dict) else sp
+            ph = sp[1] if isinstance(sp, list) else sp.get("phrase", f"{ans} {sc}") if isinstance(sp, dict) else f"{ans} {sc}"
+            if scene_allowed(d[0], d[1], d[2], sc, ph):
+                good.append(sp)
+            else:
+                removed += 1
+        if good:
+            kept[ans] = good
+    with open(SCENES_FILE, "w") as f:
+        json.dump(kept, f, separators=(",", ":"), sort_keys=True)
+        f.write("\n")
+    total = sum(len(v) for v in kept.values())
+    print(f"pruned {removed} scenes → {total} scenes across {len(kept)} drawings in {os.path.relpath(SCENES_FILE, ROOT)}")
+
+
 def cmd_check():
     errs = []
     for i, d in enumerate(DRAWINGS[BASE_COUNT:]):
         errs += [f"extra #{i} {d[0]}: {e}" for e in problems(list(d))]
     seen = {}
-    for d in DRAWINGS:
+    for idx, d in enumerate(DRAWINGS):
+        if d[0] in RETIRED:
+            continue
         for n in {norm(x) for x in (d[0], *d[2])}:
-            if n in seen and seen[n] is not d and (DRAWINGS.index(d) >= BASE_COUNT):
+            if n in seen and seen[n] is not d and (idx >= BASE_COUNT or DRAWINGS.index(seen[n]) >= BASE_COUNT):
                 errs.append(f"name {n!r} used by {seen[n][0]} and {d[0]}")
             seen.setdefault(n, d)
     from games.doodle_art import SCENES as LOADED
-    answers = {d[0] for d in DRAWINGS}
+    by_answer = {d[0]: d for d in DRAWINGS}
     for answer, variants in LOADED.items():
-        if answer not in answers:
+        if answer not in by_answer:
             errs.append(f"scene for unknown drawing {answer!r}")
+            continue
+        d = by_answer[answer]
         for v in variants:
+            if not scene_allowed(d[0], d[1], d[2], v["scene"], v["phrase"]):
+                errs.append(f"scene {v['phrase']!r}: disallowed pairing ({v['scene']!r} on {answer!r})")
             errs += [f"scene {v['phrase']!r}: {e}" for e in problems([answer, "x", [v["phrase"]], v["strokes"]])]
     for e in errs:
         print(" ", e)
-    print(f"{'FAIL' if errs else 'ok'}: {len(DRAWINGS) - BASE_COUNT} extra drawings, "
+    active = sum(1 for d in DRAWINGS if d[0] not in RETIRED)
+    print(f"{'FAIL' if errs else 'ok'}: {active} active ({len(RETIRED)} retired), {len(DRAWINGS) - BASE_COUNT} extra drawings, "
           f"{sum(len(v) for v in LOADED.values())} scenes")
     from games.doodle_art import TIERS  # board-race difficulty split (games/doodle_art.py _tiers / TIER_OVERRIDES)
-    print("   tiers: " + ", ".join(f"{t} {TIERS.count(t)}" for t in (1, 2, 3)) + "  (1 easy … 3 hard)")
+    active_tiers = [TIERS[i] for i, d in enumerate(DRAWINGS) if d[0] not in RETIRED]
+    print("   active tiers: " + ", ".join(f"{t} {active_tiers.count(t)}" for t in (1, 2, 3)) + "  (1 easy … 3 hard)")
     return not errs
 
 
@@ -282,10 +322,13 @@ def cmd_sheet(out, what="scenes"):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if not args or args[0] not in {"scenes", "todo", "add", "check", "sheet"}:
+    if not args or args[0] not in {"scenes", "prune-scenes", "todo", "add", "check", "sheet"}:
         raise SystemExit(__doc__)
     if args[0] == "check":
         sys.exit(0 if cmd_check() else 1)
+    if args[0] == "prune-scenes":
+        cmd_prune_scenes()
+        sys.exit(0)
     if len(args) < 2:
         raise SystemExit(__doc__)
     {"scenes": cmd_scenes, "todo": cmd_todo, "add": cmd_add, "sheet": cmd_sheet}[args[0]](*args[1:])

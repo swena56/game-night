@@ -257,6 +257,17 @@ async function reportForm(kind, retry = {}) {
   const text = el('textarea'); text.id = 'reportText'; text.maxLength = 2000; text.rows = 5; text.value = draft;
   const placeholder = () => (body.querySelector('input[name=reportKind]:checked').value === 'bug'
     ? 'What happened, and what did you expect? Which game?' : 'What would make Game Night more fun?');
+  const textLabel = el('label', '', 'Describe your feedback'); textLabel.htmlFor = 'reportText';
+  const count = el('p', 'hint left'); count.id = 'reportCount';
+  text.setAttribute('aria-describedby', 'reportPrompt reportCount');
+  const prompt = el('p', 'hint left'); prompt.id = 'reportPrompt';
+  const updateTextHelp = () => {
+    prompt.textContent = body.querySelector('input[name=reportKind]:checked').value === 'bug'
+      ? 'Describe what happened, what you expected, and how to reproduce it.'
+      : 'Describe your idea and how it would make the game more fun.';
+    count.textContent = `${text.value.length} / 2000 characters`;
+  };
+  text.oninput = updateTextHelp;
   const details = el('label', 'check');
   const include = el('input'); include.type = 'checkbox'; include.checked = includeDetails; include.id = 'reportDetails';
   details.append(include, 'Include technical details');
@@ -272,10 +283,11 @@ async function reportForm(kind, retry = {}) {
     if (!pre.hidden) pre.textContent = JSON.stringify(context(), null, 2);
   };
   perfect.onchange();
-  body.append(kinds, perfectRow, text, details, peek, pre,
+  body.append(kinds, perfectRow, textLabel, prompt, text, count, details,
+    el('p', 'hint left', 'Technical details can include game settings, recent game events, browser information and recent errors.'), peek, pre,
     el('p', 'hint left', 'Sent to whoever runs this Game Night server, along with your name.'));
-  kinds.onchange = () => { text.placeholder = placeholder(); };
-  text.placeholder = placeholder();
+  kinds.onchange = () => { text.placeholder = placeholder(); updateTextHelp(); };
+  text.placeholder = placeholder(); updateTextHelp();
   // (#251) on a touch screen, leave the box unfocused: focus set by a timer often comes without the keyboard, and a tap
   // on an already-focused box may not bring it up. The player's own tap does.
   if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => (perfect.checked ? perfect : text).focus(), 50);
@@ -302,7 +314,7 @@ async function reportForm(kind, retry = {}) {
     toast(`Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`);
   } catch (e) {
     toast(e.message);
-    if (e.network) return reopen();
+    return reopen();
   }
 }
 const logHasEntries = () => $('#log').childElementCount > 0;

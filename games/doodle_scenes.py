@@ -117,11 +117,11 @@ SCENE_TEMPLATES = {
     "in the rain": ((20, 34, 80, 96), "center", [CLOUD, _poly((32, 27), (29, 33)), _poly((50, 27), (47, 33)), _poly((68, 27), (65, 33))]),
     "in snow": ((18, 16, 82, 86), "bottom", [GROUND, _circle(14, 14, 2), _circle(86, 22, 2), _circle(24, 40, 1.6)]),
     "in winter": ((16, 14, 84, 86), "bottom", [GROUND, _circle(10, 12, 2), _circle(90, 16, 2), _circle(88, 44, 1.6)]),
-    "at sunset": ((20, 18, 80, 84), "bottom", [_poly((4, 84), (96, 84)), _arc(80, 84, 12, 180, 360)]),
-    "at sunrise": ((20, 18, 80, 84), "bottom", [_poly((4, 84), (96, 84)), _arc(20, 84, 12, 180, 360), _poly((20, 66), (20, 60))]),
+    "at sunset": ((10, 18, 66, 84), "bottom", [_poly((4, 84), (96, 84)), _arc(82, 84, 11, 180, 360)]),
+    "at sunrise": ((34, 18, 90, 84), "bottom", [_poly((4, 84), (96, 84)), _arc(18, 84, 11, 180, 360), _poly((18, 69), (18, 63))]),
     "at night": ((16, 22, 78, 94), "center", ["M88 8 Q74 16 86 30 Q76 22 88 8 Z", _poly((70, 10), (72, 14), (76, 15), (72, 16), (70, 20), (68, 16), (64, 15), (68, 14), close=True)]),
     "beside a tree": ((6, 30, 64, 94), "bottom", TREE),
-    "resting under a tree": ((24, 62, 76, 94), "bottom", [_ellipse(50, 26, 36, 20), _rect(46, 46, 8, 14)]),
+    "resting under a tree": ((8, 42, 68, 94), "bottom", ["M26 32 Q18 20 34 14 Q46 4 64 10 Q80 4 90 16 Q96 28 84 34 Q70 38 56 34 Q40 38 26 32 Z", "M80 34 Q82 64 78 94 L92 94 Q88 64 86 34"]),
     "crossing a stream": ((18, 12, 82, 82), "bottom", [WAVES, "M4 95 Q20 90 36 95 Q52 100 68 95 Q84 90 96 95"]),
     "beside a stream": ((14, 8, 86, 76), "bottom", [WAVES, "M4 95 Q20 90 36 95 Q52 100 68 95 Q84 90 96 95"]),
     "drinking water": ((16, 10, 84, 80), "bottom", [WAVES]),
@@ -129,9 +129,9 @@ SCENE_TEMPLATES = {
     "on a rock": ((22, 6, 78, 70), "bottom", [ROCK]),
     "beside a rock": ((6, 18, 66, 94), "bottom", ["M66 94 Q64 80 78 77 Q94 78 95 94 Z"]),
     "looking over a rock": ((24, 10, 76, 72), "center", [ROCK]),
-    "standing on grass": ((14, 8, 86, 86), "bottom", [_poly((4, 90), (10, 84), (14, 90), (22, 82), (28, 90), (36, 84), (42, 90), (50, 82), (56, 90), (64, 84), (70, 90), (78, 82), (84, 90), (92, 84), (96, 90))]),
+    "standing on grass": ((14, 8, 86, 82), "bottom", [_poly((4, 90), (10, 84), (14, 90), (22, 82), (28, 90), (36, 84), (42, 90), (50, 82), (56, 90), (64, 84), (70, 90), (78, 82), (84, 90), (92, 84), (96, 90))]),
     "on a hill": ((26, 8, 74, 64), "bottom", ["M2 98 Q50 52 98 98"]),
-    "in a pot": ((26, 6, 74, 66), "bottom", [_poly((30, 66), (70, 66), (64, 96), (36, 96), close=True), _rect(27, 62, 46, 6)]),
+    "in a pot": ((24, 6, 76, 62), "bottom", [_poly((30, 68), (70, 68), (64, 96), (36, 96), close=True), _rect(26, 62, 48, 6)]),
     "in a garden": ((18, 8, 82, 74), "bottom", [FENCE]),
     "with a garden": ((14, 6, 86, 74), "bottom", [FENCE]),
     "on a branch": ((24, 6, 80, 72), "bottom", ["M2 76 Q40 70 98 80", _poly((72, 77), (84, 66))]),
@@ -147,15 +147,15 @@ SCENE_TEMPLATES = {
     "in space": ((16, 24, 78, 92), "center", [_circle(82, 18, 7), _ellipse(82, 18, 14, 3)]),
     "with stars": ((16, 24, 80, 94), "center", [_poly((16, 10), (18, 15), (23, 16), (18, 17), (16, 22), (14, 17), (9, 16), (14, 15), close=True), _poly((84, 12), (86, 16), (90, 17), (86, 18), (84, 22), (82, 18), (78, 17), (82, 16), close=True)]),
     # food
-    "on a plate": ((26, 18, 74, 74), "bottom", [_ellipse(50, 74, 42, 13), _ellipse(50, 74, 29, 8)]),
-    "on a dessert plate": ((30, 22, 70, 74), "bottom", [_ellipse(50, 74, 34, 11)]),
-    "in a bowl": ((26, 14, 74, 62), "bottom", ["M12 58 L88 58 Q86 94 50 94 Q14 94 12 58 Z"]),
+    "on a plate": ((24, 14, 76, 74), "bottom", ["M24 66 Q8 68 8 74 Q8 88 50 88 Q92 88 92 74 Q92 68 76 66", "M22 79 Q50 85 78 79"]),
+    "on a dessert plate": ((26, 14, 74, 74), "bottom", ["M26 67 Q14 69 14 75 Q14 87 50 87 Q86 87 86 75 Q86 69 74 67"]),
+    "in a bowl": ((24, 10, 76, 58), "bottom", ["M12 58 L88 58 Q86 94 50 94 Q14 94 12 58 Z"]),
     "on a tray": ((20, 18, 80, 80), "bottom", [_poly((8, 80), (92, 80), (86, 90), (14, 90), close=True)]),
     "on a cutting board": ((16, 16, 74, 74), "bottom", [_poly((6, 74), (80, 74), (80, 94), (6, 94), close=True), _poly((80, 80), (94, 80), (94, 88), (80, 88))]),
     "in a lunchbox": ((24, 40, 76, 86), "center", [_rect(16, 36, 68, 56), "M38 36 Q50 22 62 36"]),
-    "in a takeout box": ((28, 14, 72, 54), "bottom", [_poly((18, 50), (82, 50), (74, 94), (26, 94), close=True), _poly((18, 50), (10, 36)), _poly((82, 50), (90, 36))]),
-    "in a gift box": ((28, 6, 72, 50), "bottom", [_rect(22, 58, 56, 36), _rect(18, 50, 64, 9), _poly((50, 50), (50, 94))]),
-    "in a grocery bag": ((26, 6, 74, 54), "bottom", [_poly((20, 48), (80, 48), (75, 95), (25, 95), close=True), "M34 48 Q34 36 42 36 Q50 36 50 48"]),
+    "in a takeout box": ((24, 8, 76, 50), "bottom", [_poly((18, 50), (82, 50), (74, 94), (26, 94), close=True), _poly((18, 50), (10, 36)), _poly((82, 50), (90, 36))]),
+    "in a gift box": ((24, 4, 76, 50), "bottom", [_rect(22, 58, 56, 36), _rect(18, 50, 64, 9), _poly((50, 50), (50, 94))]),
+    "in a grocery bag": ((24, 6, 76, 50), "bottom", [_poly((20, 50), (80, 50), (75, 95), (25, 95), close=True), _poly((28, 60), (36, 66), (44, 60), (52, 66), (60, 60), (68, 66), (74, 60))]),
     "with a fork": ((4, 18, 70, 90), "center", ["M80 20 L80 34 Q86 42 92 34 L92 20", _poly((86, 38), (86, 94))]),
     "beside a knife": ((4, 18, 70, 90), "center", ["M86 10 Q96 36 90 58 L84 58 Z", _rect(83, 58, 8, 34)]),
     "with a drink": ((4, 24, 66, 92), "bottom", [_poly((72, 40), (92, 40), (89, 92), (75, 92), close=True), _poly((86, 40), (92, 22))]),
@@ -173,7 +173,7 @@ SCENE_TEMPLATES = {
     "in a display case": ((26, 26, 74, 84), "bottom", [_rect(16, 16, 68, 70), _poly((8, 90), (92, 90))]),
     "with a price tag": ((6, 26, 72, 94), "center", [_poly((72, 8), (94, 8), (94, 26), (72, 26), (64, 17), close=True), _circle(71, 17, 1.8)]),
     "beside a ruler": ((18, 6, 82, 72), "bottom", [_rect(6, 80, 88, 12), "M16 80 L16 86 L16 80 L28 80 L28 84 L28 80 L40 80 L40 86 L40 80 L52 80 L52 84 L52 80 L64 80 L64 86 L64 80 L76 80 L76 84 L76 80 L88 80 L88 86"]),
-    "under a spotlight": ((24, 28, 76, 86), "bottom", [_poly((42, 6), (58, 6), (86, 92), (14, 92), close=True), _ellipse(50, 90, 36, 5)]),
+    "under a spotlight": ((24, 24, 76, 86), "bottom", ["M10 90 L38 14 L38 6 L62 6 L62 14 L38 14 L62 14 L90 90", "M10 90 Q50 97 90 90"]),
     "on a stage": ((22, 14, 78, 76), "bottom", [_poly((6, 76), (94, 76), (98, 92), (2, 92), close=True), "M6 8 Q20 34 6 60", "M94 8 Q80 34 94 60"]),
     "in a shop window": ((24, 28, 76, 84), "bottom", [_rect(12, 24, 76, 64), "M10 24 L90 24 L86 14 L14 14 Z"]),
     "on a desk": ((16, 12, 72, 70), "bottom", [_rect(8, 70, 84, 7), _rect(64, 77, 22, 16), _poly((16, 77), (16, 93))]),
@@ -182,10 +182,91 @@ SCENE_TEMPLATES = {
 }
 
 
+_SCENE_STOPWORDS = frozenset({"in", "on", "at", "a", "an", "the", "with", "beside", "by", "under", "over", "of", "resting", "crossing", "drinking", "looking", "standing"})
+_HAS_BOWL = frozenset({
+    "bowl", "bread pudding", "cereal", "curry", "fried rice", "fruit basket", "hummus",
+    "macaroni and cheese", "noodles", "oatmeal", "popcorn", "ramen", "rice pudding",
+    "salad", "soup", "spaghetti", "stew", "sundae",
+})
+_HAS_PLATE = frozenset({
+    "banana split", "enchilada", "falafel", "fish sticks", "flan", "meatballs", "meatloaf",
+    "omelet", "paella", "pancake", "pie", "plate", "pork chop", "pot pie", "quiche",
+    "roast chicken", "scrambled eggs", "shepherds pie", "steak", "waffle",
+})
+_HAS_DRINK = frozenset({
+    "apple juice", "cappuccino", "chocolate milk", "espresso", "glass", "grape juice",
+    "hot chocolate", "lemonade", "milkshake", "mug", "orange juice", "smoothie", "soda",
+})
+_ANIMAL_ONLY_SCENES = frozenset({
+    "drinking water", "crossing a stream", "resting under a tree", "looking over a rock",
+    "standing on grass", "in a nest",
+})
+_TABLETOP_SCENES = frozenset({
+    "on a shelf", "on a desk", "on a wooden table", "in a display case", "in a shop window",
+    "in a gift box", "beside a ruler", "on a tray", "in a lunchbox",
+})
+_LARGE_OR_FIXED_THINGS = frozenset({
+    "air conditioner", "armchair", "banister", "barbecue grill", "bathtub", "bed", "bench",
+    "blanket", "bookshelf", "bunk bed", "cabinet", "chair", "chimney", "cradle", "crib",
+    "curtain", "desk", "diving board", "door", "dresser", "dryer", "exercise bike", "fence",
+    "fireplace", "freezer", "gate", "hammock", "ironing board", "ladder", "organ", "oven",
+    "piano", "pinball machine", "popcorn machine", "refrigerator", "rug", "shower", "sink",
+    "toilet", "treadmill", "vending machine", "washing machine", "wheelchair", "window",
+    "window blinds",
+})
+_INDOOR_OR_ANATOMY = frozenset({
+    "bone", "brain", "bowling alley", "dentist office", "ear", "elevator", "escalator",
+    "eye", "foot", "footprint", "hand", "heart", "ice rink", "skull", "tooth",
+    "vending machine",
+})
+_OUTDOOR_WEATHER_SCENES = frozenset({
+    "in the rain", "in snow", "in winter", "at sunset", "at sunrise", "at night",
+    "under a rainbow", "with a flag", "beside a road", "with a signpost", "with a garden",
+})
+
+
+def scene_allowed(answer, category, aliases, scene_name, phrase=None):
+    """Return False when a scene prop would be self-referential, double-nested, or physically nonsensical."""
+    if scene_name not in SCENE_TEMPLATES:
+        return False
+    ans = (answer or "").strip().lower()
+    scene_words = {w for w in re.findall(r"[a-z]+", scene_name.lower()) if w not in _SCENE_STOPWORDS}
+    ans_words = {w for w in re.findall(r"[a-z]+", ans)}
+    # Block self-referential pairings ("desk on a desk", "ruler beside a ruler", "bookshelf on a shelf", "cloud in the rain").
+    if scene_words & ans_words:
+        return False
+    if any(sw in ans for sw in scene_words if len(sw) >= 4):
+        return False
+    if ans == "cloud" and scene_name in ("in the rain", "under a rainbow", "on a cloud"):
+        return False
+    if ans in _HAS_BOWL and scene_name in ("in a bowl", "in a takeout box"):
+        return False
+    if ans in _HAS_PLATE and scene_name in ("on a plate", "on a dessert plate", "on a tray"):
+        return False
+    if ans in _HAS_DRINK and scene_name in ("with a drink", "beside a cup of tea", "in a bowl"):
+        return False
+    if scene_name in _ANIMAL_ONLY_SCENES and category != "Animal":
+        return False
+    if scene_name in _TABLETOP_SCENES and (category in ("Place", "Vehicle") or ans in _LARGE_OR_FIXED_THINGS):
+        return False
+    if scene_name in _OUTDOOR_WEATHER_SCENES and (ans in _INDOOR_OR_ANATOMY or category == "Sport"):
+        return False
+    if phrase and category == "Sport" and phrase.lower().startswith("gym "):
+        return False
+    return True
+
+
 def compose_scene(base_strokes, scene_name):
     """Fit base_strokes into SCENE_TEMPLATES[scene_name] and append prop strokes."""
     box, align, props = SCENE_TEMPLATES[scene_name]
     return fit(base_strokes, box, align) + list(props)
+
+
+def compose_scene_parts(base_strokes, scene_name):
+    """Return (strokes, prop_start) where prop_start is the pen-stroke index at which prop strokes begin."""
+    box, align, props = SCENE_TEMPLATES[scene_name]
+    fitted = fit(base_strokes, box, align)
+    return fitted + list(props), len(pen_strokes(fitted))
 
 
 class _LazyVariantList(Sequence):
@@ -216,13 +297,16 @@ class _LazyVariantList(Sequence):
             out = spec
         elif isinstance(spec, dict):
             sc = spec["scene"]
-            out = {"phrase": spec.get("phrase") or f"{self._answer} {sc}", "scene": sc, "strokes": compose_scene(self._base, sc)}
+            strokes, prop_start = compose_scene_parts(self._base, sc)
+            out = {"phrase": spec.get("phrase") or f"{self._answer} {sc}", "scene": sc, "strokes": strokes, "prop_start": prop_start}
         elif isinstance(spec, list):
             sc, phrase = spec[0], spec[1]
-            out = {"phrase": phrase, "scene": sc, "strokes": compose_scene(self._base, sc)}
+            strokes, prop_start = compose_scene_parts(self._base, sc)
+            out = {"phrase": phrase, "scene": sc, "strokes": strokes, "prop_start": prop_start}
         else:
             sc = spec
-            out = {"phrase": f"{self._answer} {sc}", "scene": sc, "strokes": compose_scene(self._base, sc)}
+            strokes, prop_start = compose_scene_parts(self._base, sc)
+            out = {"phrase": f"{self._answer} {sc}", "scene": sc, "strokes": strokes, "prop_start": prop_start}
         self._cache[index] = out
         return out
 

@@ -2,23 +2,32 @@
 UI.doodle = (() => {
   let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '', endSeen = false;
   let focusRound = 0, tried = { round: 0, set: new Set() }, lastSendAt = -1e9, dupeNote = '', dupeTimer = 0;
-  let inkLayer = null, penTip = null, penPath = null, penShape = '', penLength = 0, penAnim = null, penStartOffset = 0, penUseCss = false;
-  let boardKey = '', galleryKey = '', revealKey = '', solversKey = '', pausedInkKey = '';
+  let inkLayer = null, penTip = null, penHalo = null, penPath = null, penShape = '', penLength = 0, penAnim = null, penStartOffset = 0, penUseCss = false;
+  let boardKey = '', galleryKey = '', revealKey = '', solversKey = '', pausedInkKey = '', hintFitKey = '';
   let fitObserver = null, mqFine = null, mqCoarse = null;
-  let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
+  let S, ctx, svg, revealPopped = 0, graceSeen = 0, twistSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0, lastCheerAt = -1e9;
   const NS = 'http://www.w3.org/2000/svg';
   const MARKERS = ['#2b2140', '#1d4ed8', '#b91c1c', '#047857', '#7c3aed', '#c2410c'];
+  const RAINBOW = ['#e63946', '#f77f00', '#059669', '#2563eb', '#7c3aed', '#db2777'];
+  const CHEERS = ['😂', '🔥', '🤯', '👏', '😱'];
+  const TWIST_META = {
+    golden: ['✨', 'Golden · 2× pts'],
+    flip: ['🙃', 'Upside-down'],
+    mirror: ['🪞', 'Mirror flip'],
+    ghost: ['👻', 'Vanishing ink'],
+    rainbow: ['🌈', 'Rainbow · +2'],
+  };
   const $ = (id) => document.getElementById(id);
   const isFinePointer = () => (mqFine ||= matchMedia('(hover: hover) and (pointer: fine)')).matches;
   const isCoarsePointer = () => (mqCoarse ||= matchMedia('(pointer: coarse)')).matches;
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; galleryKey = ''; revealKey = ''; solversKey = ''; pausedInkKey = ''; stageSeen = null; upUntil = 0;
+    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; twistSeen = 0; focusRound = 0; boardKey = ''; galleryKey = ''; revealKey = ''; solversKey = ''; pausedInkKey = ''; hintFitKey = ''; stageSeen = null; upUntil = 0; moveShown = -1; heard = null; lastTick = 0; lastCheerAt = -1e9;
     tried = { round: 0, set: new Set() }; lastSendAt = -1e9; dupeNote = ''; clearTimeout(dupeTimer); dupeTimer = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden><span class="dd-3d-tip" aria-hidden="true">Tap to view drawing</span></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddTwist" class="dd-twist" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden><span class="dd-3d-tip" aria-hidden="true">Tap to view drawing</span></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
@@ -31,11 +40,26 @@ UI.doodle = (() => {
         <input id="ddGuess" aria-label="Your guess" aria-describedby="ddTries ddStatus" maxlength="40" placeholder="What is it?" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button class="primary" id="ddSend">Guess</button>
       </form>
-      <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
+      <div class="dd-under"><span id="ddStreak" class="dd-streak-pill" hidden></span><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div>
+      <div id="ddCheers" class="dd-cheers" role="group" aria-label="Table reactions" hidden>${CHEERS.map((e) => `<button type="button" class="dd-cheer-btn" data-emoji="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
+      <div id="ddHelp" class="dd-help" hidden></div></div>`;
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddHighlights" class="dd-highlights" hidden></div><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
-    inkLayer = null; penTip = penPath = penAnim = null; penShape = ''; penLength = 0; penStartOffset = 0; penUseCss = false;
+    inkLayer = null; penTip = penHalo = penPath = penAnim = null; penShape = ''; penLength = 0; penStartOffset = 0; penUseCss = false;
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
+    $('ddCheers').onclick = (e) => {
+      const btn = e.target.closest('.dd-cheer-btn');
+      if (!btn || !ctx?.act || !S?.doodle) return;
+      const now = performance.now();
+      if (now - lastCheerAt < 650) return;
+      lastCheerAt = now;
+      const emoji = btn.dataset.emoji;
+      btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+      const meP = ctx.player?.(S.me.id);
+      spawnCheer(emoji, 'You', meP?.color || '#ffd166', true);
+      ctx.sfx?.('pop');
+      ctx.quiet?.(ctx.act('cheer', { emoji }));
+    };
     const send = () => {
       if ($('ddSend').disabled) return;
       const text = $('ddGuess').value.trim();
@@ -75,6 +99,8 @@ UI.doodle = (() => {
       if (dupeNote) { dupeNote = ''; clearTimeout(dupeTimer); }
       if (guess.value.trim()) chimeIfFree();
     });
+    guess.addEventListener('focus', () => requestAnimationFrame(fit));
+    guess.addEventListener('blur', () => requestAnimationFrame(fit));
     guess.addEventListener('beforeinput', (e) => {  // some keyboards send their ↵ as a line break rather than a submit
       if (e.inputType === 'insertLineBreak') { e.preventDefault(); $('ddForm').requestSubmit?.(); }
     });
@@ -129,6 +155,52 @@ UI.doodle = (() => {
     if (e.key.length === 1 && e.key !== ' ' && !guess.disabled) { guess.value += e.key; guess.setSelectionRange?.(guess.value.length, guess.value.length); }
   }
 
+  function hintLabel(text, stage) {
+    if (!text) return '';
+    if (stage === 'reveal') return `Answer: ${text}`;
+    const words = text.split(' ').filter(Boolean);
+    const counts = words.map((w) => [...w].filter((c) => c !== '-').length);
+    const base = words.length === 1 ? `${counts[0]} letters`
+      : `${words.length} words: ${counts.join(', ')} letters`;
+    const first = text[0];
+    return first && first !== '_' && first !== ' ' ? `${base}, starts with ${first}` : base;
+  }
+
+  // Keep every underscore/letter hint on one crisp line at any viewport width or answer length.
+  function fitHint() {
+    const hint = $('ddHint');
+    if (!hint?.isConnected) return;
+    const text = S?.doodle?.hint || '';
+    const avail = Math.floor(hint.clientWidth || hint.parentElement?.clientWidth || 0);
+    if (!text || avail < 40) {
+      if (hintFitKey) { hintFitKey = ''; hint.style.removeProperty('--cell'); hint.style.removeProperty('--hint-gap'); }
+      return;
+    }
+    const wide = !!host?.querySelector('.dd')?.classList.contains('wide');
+    const key = `${avail}:${wide}:${text}`;
+    if (key === hintFitKey) return;
+    hintFitKey = key;
+    const chars = [...text];
+    let units = 0;
+    for (const ch of chars) units += ch === ' ' ? 0.7 : ch === '-' ? 0.55 : 1;
+    const gaps = Math.max(0, chars.length - 1);
+    const maxCell = wide ? 24 : 26;
+    const safeW = Math.max(40, avail - 8);
+    let cell = Math.min(maxCell, safeW / Math.max(1, units + gaps * 0.22));
+    let gap = Math.min(6, Math.max(1.5, cell * 0.22));
+    if (units * cell + gaps * gap > safeW) {
+      gap = Math.min(gap, Math.max(1, (safeW - units * 8) / Math.max(1, gaps)));
+      cell = Math.max(7, (safeW - gaps * gap) / Math.max(1, units));
+    }
+    cell = Math.floor(cell * 10) / 10;
+    gap = Math.floor(gap * 10) / 10;
+    if (units * cell + gaps * gap > safeW && gaps > 0) {
+      gap = Math.max(1, Math.floor(((safeW - units * cell) / gaps) * 10) / 10);
+    }
+    hint.style.setProperty('--cell', `${cell}px`);
+    hint.style.setProperty('--hint-gap', `${gap}px`);
+  }
+
   // the biggest square the column and the screen height allow, with the bar, hint and guess box still in view
   let host = null, fitKey = '', fitSize = 0, fitTall = 0, formH = 50;
   // On a big screen whose game column is wider than it is tall, the controls move into a column beside the paper and
@@ -138,16 +210,16 @@ UI.doodle = (() => {
     const dd = host?.querySelector('.dd'), paper = dd?.querySelector('.dd-paper');
     if (!paper?.isConnected) return;
     const typing = document.activeElement === $('ddGuess') && isCoarsePointer();
-    const width = dd.clientWidth, view = innerHeight;
+    const width = dd.clientWidth, view = typing ? (visualViewport?.height || innerHeight) : innerHeight;
     if (!width) return;
-    const ddTop = dd.getBoundingClientRect().top + scrollY;
+    const ddTop = typing ? Math.max(0, dd.getBoundingClientRect().top - (visualViewport?.offsetTop || 0)) : dd.getBoundingClientRect().top + scrollY;
     const wide = dd.classList.contains('wide');
     // the controls' own height (head, bar, meter, hint, chime, guess box, status), the same in either layout. The
     // answer card after a picture isn't counted (it may run below the fold rather than shrink the finished picture),
     // and the guess box counts while hidden so the picture doesn't jump when it comes and goes.
     let controls = 0, topH = 0;
     for (const el of dd.children) {
-      if (el === paper || el.id === 'ddAnswer') continue;
+      if (el === paper || el.id === 'ddAnswer' || el.id === 'ddCheers') continue;
       if (el.id === 'ddForm') { if (!el.hidden) formH = el.offsetHeight + 8; controls += formH; continue; }
       if (el.hidden || getComputedStyle(el).display === 'none') continue;
       const cs = getComputedStyle(el), h = el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
@@ -155,7 +227,7 @@ UI.doodle = (() => {
       if (el.classList.contains('dd-top')) topH = h;
     }
     const key = `${width}:${view}:${Math.round(ddTop)}:${Math.round(controls / 8)}:${typing}`;
-    if (key === fitKey) return;
+    if (key === fitKey) { fitHint(); return; }
     fitKey = key;
     const stacked = Math.min(width, view - ddTop - controls - 16);
     // beside: in a board race the player cards stay across the top, over both columns (#472)
@@ -163,25 +235,25 @@ UI.doodle = (() => {
     const useWide = beside > stacked + 60 && view - ddTop - 16 >= controls;  // the side column must fit its controls
     // stacked, the paper takes the column's whole width and as much height as is free (the drawing stays centred)
     const size = Math.floor(useWide ? Math.max(0, beside) : width);
-    const tall = Math.floor(useWide ? size : Math.min(width, Math.max(Math.min(240, width), view - ddTop - controls - 16)));
-    if (typing && tall < fitTall && width === fitSize && !wide) return;  // an on-screen keyboard shouldn't shrink the picture mid-guess
+    const tall = Math.floor(useWide ? size : Math.min(width, Math.max(Math.min(typing ? 120 : 240, width), view - ddTop - controls - 16)));
     if (useWide !== wide) dd.classList.toggle('wide', useWide);
-    else if (Math.abs(size - fitSize) < 2 && Math.abs(tall - fitTall) < 2) return;
+    else if (Math.abs(size - fitSize) < 2 && Math.abs(tall - fitTall) < 2) { fitHint(); return; }
     fitSize = size; fitTall = tall;
     dd.style.setProperty('--dd-size', `${size}px`);
     dd.style.setProperty('--dd-h', `${tall}px`);
     dd.style.setProperty('--dd-side', `${SIDE_W}px`);
+    fitHint();
   }
 
   function unmount() {
     removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
     fitObserver?.disconnect(); fitObserver = null;
     document.removeEventListener('keydown', keyChime, true);
-    host = null; fitKey = ''; fitSize = 0; fitTall = 0;
+    host = null; fitKey = ''; fitSize = 0; fitTall = 0; hintFitKey = ''; moveShown = -1; heard = null; lastTick = 0; twistSeen = 0; lastCheerAt = -1e9;
     clearInterval(tickTimer); cancelAnimationFrame(penFrame); penFrame = 0; for (const k in rings) delete rings[k];
     $('ddGallery')?.querySelectorAll('.dd-gallery-art').forEach((img) => img._replayStop?.());
     clearTimeout(dupeTimer); dupeTimer = 0; dupeNote = '';
-    inkLayer = penTip = penPath = penAnim = null;
+    inkLayer = penTip = penHalo = penPath = penAnim = null;
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
     board3d?.dispose(); board3d = null;
     cancelAnimationFrame(fxFrame); fxFrame = 0; fxStopObserve?.(); fxStopObserve = null; fxCanvas = null; fx = null; rockets = [];
@@ -235,22 +307,26 @@ UI.doodle = (() => {
   function ensurePen() {
     const active = penPath && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused && !S.doodle.chime;
     if (active) {
-      if (!penFrame) penFrame = requestAnimationFrame(drawPen);
-    } else if (penTip?.isConnected) {
-      penTip.style.display = 'none';
+      if (!penTip?.isConnected) drawPen();
+      else if (!penFrame) penFrame = requestAnimationFrame(drawPen);
+    } else {
+      if (penTip?.isConnected) penTip.style.display = 'none';
+      if (penHalo?.isConnected) penHalo.style.display = 'none';
     }
   }
 
   function drawPen() {
     penFrame = 0;
     if (!svg?.isConnected) return;
+    if (!penHalo?.isConnected) { penHalo = document.createElementNS(NS, 'circle'); penHalo.setAttribute('class', 'dd-pen-halo'); penHalo.setAttribute('r', '3.3'); svg.append(penHalo); }
     if (!penTip?.isConnected) { penTip = document.createElementNS(NS, 'circle'); penTip.setAttribute('class', 'dd-pen-tip'); penTip.setAttribute('r', '1.5'); svg.append(penTip); }
-    const tip = penTip, path = penPath;
+    const tip = penTip, halo = penHalo, path = penPath;
     const visible = path && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused && !S.doodle.chime;
-    tip.style.display = visible ? '' : 'none';
+    tip.style.display = halo.style.display = visible ? '' : 'none';
     if (!visible) return;
     const shape = path.getAttribute('d');
     if (penShape !== shape) { penShape = shape; penLength = path.getTotalLength(); }
+    if (!penLength) { tip.style.display = halo.style.display = 'none'; return; }
     let frac = 1;
     if (penAnim && penAnim.playState !== 'idle') {
       const progress = penAnim.effect?.getComputedTiming?.().progress;
@@ -260,8 +336,9 @@ UI.doodle = (() => {
       frac = 1 - offset;
     }
     const p = path.getPointAtLength(penLength * Math.max(0, Math.min(1, frac)));
+    halo.setAttribute('cx', p.x); halo.setAttribute('cy', p.y);
     tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y);
-    if (svg.lastChild !== tip) svg.append(tip);
+    if (svg.lastChild !== tip) svg.append(halo, tip);
     if (penUseCss || (penAnim && penAnim.playState === 'running')) penFrame = requestAnimationFrame(drawPen);
   }
 
@@ -279,12 +356,17 @@ UI.doodle = (() => {
       lastTick = Math.ceil(secsLeft); ctx.sfx('tickfast');
     }
     const tries = d.tries_left ?? 2, out = tries <= 0 && !me;
+    host?.querySelector('.dd')?.classList.toggle('urgent', last && secsLeft <= 5 && secsLeft > 0 && !me && !out && !S.paused && S.phase === 'playing');
+    const cheersEl = $('ddCheers');
+    if (cheersEl) cheersEl.hidden = !(S.phase === 'playing' && !S.paused && ctx.act && (d.stage === 'reveal' || me || out));
     const chimer = d.chime && d.chime.pid, mine = chimer === S.me.id, chimeLeft = d.chime ? Math.max(0, d.chime.left - wall) : 0;
     const live = S.phase === 'playing' && !S.paused && d.stage === 'draw' && !S.me.spectator && !me && !out && ctx.act;
     const ready = since >= (d.ready_in || 0);
     // Players can prepare a guess during a rival's chime, but cannot send it yet.
     const guess = $('ddGuess');
     guess.disabled = !live;
+    const ph = mine ? 'Type your guess!' : chimer ? 'Prepare your guess…' : me ? 'Got it!' : out ? 'Out of guesses' : 'What is it?';
+    if (guess.placeholder !== ph) guess.placeholder = ph;
     $('ddSend').disabled = !live || !ready || (!!chimer && !mine);
     const chime = $('ddChime');
     chime.hidden = d.mode !== 'chime' || d.stage !== 'draw' || me || S.me.spectator;
@@ -624,12 +706,15 @@ UI.doodle = (() => {
       const gotIt = solvedIds.includes(q.id);
       const moved = d.stage === 'reveal' && gotIt;
       const chiming = chimePid === q.id;
-      const card = ctx.el('div', `dd-pcard${me ? ' me' : ''}${moved ? ' moved' : ''}${chiming ? ' chiming' : ''}${d.stage === 'draw' && gotIt ? ' solved' : ''}`);
+      const run = q.run || d.runs?.[q.id] || 0;
+      const card = ctx.el('div', `dd-pcard${me ? ' me' : ''}${moved ? ' moved' : ''}${chiming ? ' chiming' : ''}${d.stage === 'draw' && gotIt ? ' solved' : ''}${run >= 3 ? ' onfire' : ''}`);
       card.style.setProperty('--pc', player?.color || '#777');
       const who = ctx.el('span', 'dd-pcard-who');
       const pts = `${q.score ?? 0} point${q.score === 1 ? '' : 's'}`;
       const nameTxt = `${chiming ? '🔔 ' : d.stage === 'draw' && gotIt ? '✓ ' : ''}${me ? 'You' : (player?.name || 'Player').replace(/^🤖\s*/, '')}`;
-      who.append(ctx.el('b', '', nameTxt),
+      const nameEl = ctx.el('b', '', nameTxt);
+      if (run >= 2) nameEl.append(ctx.el('span', `dd-streak${run >= 3 ? ' hot' : ''}`, `🔥${run}`));
+      who.append(nameEl,
         ctx.el('small', '', multiLevel ? `Lv ${q.level} · ${pts}` : pts));
       const rings = ctx.el('span', 'dd-rings');
       for (let i = 0; i < 4; i++) {
@@ -723,7 +808,13 @@ UI.doodle = (() => {
       const titleWrap = ctx.el('div', 'dd-gallery-title');
       titleWrap.append(ctx.el('h4', '', `Picture ${round.round}: ${round.answer}`));
       if (round.scene) titleWrap.append(ctx.el('p', 'dd-gallery-scene', round.scene));
-      titleWrap.append(ctx.el('p', 'dd-gallery-category', round.category));
+      const tags = ctx.el('div', 'dd-gallery-tags');
+      tags.append(ctx.el('span', 'dd-gallery-category', round.category));
+      if (round.twist && TWIST_META[round.twist]) {
+        const [ic, lb] = TWIST_META[round.twist];
+        tags.append(ctx.el('span', `dd-gallery-twist twist-${round.twist}`, `${ic} ${lb}`));
+      }
+      titleWrap.append(tags);
       const replayBtn = ctx.el('button', 'dd-replay-btn', '▶ Replay');
       replayBtn.type = 'button';
       replayBtn.setAttribute('aria-pressed', 'false');
@@ -732,12 +823,14 @@ UI.doodle = (() => {
       const image = document.createElementNS(NS, 'svg');
       image.setAttribute('viewBox', '-4 -4 108 108'); image.setAttribute('class', 'dd-gallery-art');
       image.setAttribute('title', 'Tap to replay stroke by stroke');
-      for (const d of round.strokes) {
+      const galleryProps = new Set(round.props || []);
+      round.strokes.forEach((d, idx) => {
         const path = document.createElementNS(NS, 'path');
-        path.setAttribute('d', d); path.setAttribute('class', 'dd-ink');
-        path.style.stroke = MARKERS[round.round % MARKERS.length];
+        path.setAttribute('d', d); path.setAttribute('class', galleryProps.has(idx) ? 'dd-ink dd-prop' : 'dd-ink');
+        path.style.stroke = round.twist === 'rainbow' ? RAINBOW[idx % RAINBOW.length]
+          : round.twist === 'golden' ? '#b45309' : MARKERS[round.round % MARKERS.length];
         image.append(path);
-      }
+      });
       replayBtn.onclick = () => replayCard(image, replayBtn);
       image.onclick = () => replayCard(image, replayBtn);
       card.append(image);
@@ -771,12 +864,48 @@ UI.doodle = (() => {
       const m = e.text.match(/^❌ (.+?): “(.*)”$/);
       if (!m) return;
       const b = ctx.el('div', 'dd-bubble');
-      b.append(ctx.el('b', '', m[1].replace(/^🤖\s*/, '')), ` ${m[2]}?`);
-      b.style.left = `${10 + ((e.id * 37) % 60)}%`;
+      const rawName = m[1].replace(/^🤖\s*/, '');
+      b.append(ctx.el('b', '', rawName), ` ${m[2]}?`);
+      b.style.left = `${10 + ((e.id * 37) % 58)}%`;
+      b.style.setProperty('--tilt', `${((e.id % 7) - 3) * 1.1}deg`);
       b.style.animationDelay = `${k * 0.25}s`;
       paper.append(b);
       setTimeout(() => b.remove(), 2600 + k * 250);
     });
+  }
+
+  function spawnCheer(emoji, name, color, mine) {
+    const paper = svg?.parentElement;
+    if (!paper) return;
+    const el = ctx.el('div', `dd-cheer-pop${mine ? ' mine' : ''}`);
+    el.append(ctx.el('span', 'dd-cheer-em', emoji), ctx.el('small', '', (name || '').replace(/^🤖\s*/, '').slice(0, 12)));
+    el.style.left = `${14 + Math.round(Math.random() * 68)}%`;
+    el.style.setProperty('--cc', color || '#ffd166');
+    paper.append(el);
+    setTimeout(() => el.remove(), 1900);
+  }
+
+  function applyTwistInk(d) {
+    const paths = (inkLayer || svg)?.querySelectorAll('.dd-ink');
+    if (!paths) return;
+    const tid = d.twist?.id || '';
+    const count = paths.length;
+    const propSet = new Set(d.props || []);
+    paths.forEach((path, i) => {
+      path.classList.toggle('dd-prop', propSet.has(i));
+      if (tid === 'rainbow') path.style.stroke = RAINBOW[i % RAINBOW.length];
+      else if (tid === 'golden') path.style.stroke = '#b45309';
+      else if (path.style.stroke) path.style.stroke = '';
+      if (tid === 'ghost' && d.stage === 'draw' && count > 2) {
+        const age = count - 1 - i;
+        path.style.opacity = age <= 1 ? '1' : age === 2 ? '0.45' : '0.14';
+      } else if (path.style.opacity) {
+        path.style.opacity = '';
+      }
+    });
+    if (tid === 'rainbow' && count) svg.style.setProperty('--ink', RAINBOW[(count - 1) % RAINBOW.length]);
+    else if (tid === 'golden') svg.style.setProperty('--ink', '#b45309');
+    else svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
   }
 
   // 🎆 fireworks over the paper when a picture is got: rockets climb from the bottom edge and burst near the top.
@@ -854,8 +983,14 @@ UI.doodle = (() => {
   }
 
   function fast(msg) {
-    if (!svg?.isConnected || !S?.doodle || S.doodle.stage !== 'draw' || S.paused || S.doodle.chime) return;
-    if (!msg || msg.r !== S.doodle.round || typeof msg.d !== 'string') return;
+    if (!svg?.isConnected || !S?.doodle || !msg) return;
+    if (msg.kind === 'cheer') {
+      if (msg.pid === S.me.id && performance.now() - lastCheerAt < 1500) return;
+      if (typeof msg.emoji === 'string') spawnCheer(msg.emoji, msg.pid === S.me.id ? 'You' : msg.name, msg.color, msg.pid === S.me.id);
+      return;
+    }
+    if (S.doodle.stage !== 'draw' || S.paused || S.doodle.chime) return;
+    if (msg.r !== S.doodle.round || typeof msg.d !== 'string') return;
     const paths = (inkLayer || svg).querySelectorAll('.dd-ink');
     const path = paths[msg.i];
     if (!path) return;
@@ -872,9 +1007,9 @@ UI.doodle = (() => {
     const triesNow = d.tries_left ?? 2;
     const form = $('ddForm');
     if (previousTries && previousTries.round === d.round && triesNow < previousTries.count && d.stage === 'draw') {
-      form.classList.remove('miss');
+      form.classList.remove('miss', 'close');
       void form.offsetWidth;
-      form.classList.add('miss');
+      form.classList.add(d.close_miss ? 'close' : 'miss');
       ctx.buzz?.(40);
       if (d.close_miss) {
         ctx.sfx?.('pop');
@@ -890,7 +1025,7 @@ UI.doodle = (() => {
       inkLayer = svg.querySelector('#ddInkLayer');
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
       if (d.round !== drawnRound) { $('ddGuess').value = ''; tried = { round: d.round, set: new Set() }; dupeNote = ''; clearTimeout(dupeTimer); }
-      drawnRound = d.round; drawnCount = 0; penTip = penPath = penAnim = null; penShape = ''; penStartOffset = 0; penUseCss = false;
+      drawnRound = d.round; drawnCount = 0; penTip = penHalo = penPath = penAnim = null; penShape = ''; penStartOffset = 0; penUseCss = false;
       inkChanged = true;
     }
     if (d.partial_ink) {
@@ -934,6 +1069,28 @@ UI.doodle = (() => {
       });
     }
     drawnCount = d.strokes.length;
+    applyTwistInk(d);
+    const paperEl = svg.parentElement;
+    const twistId = d.twist?.id || '';
+    if (paperEl) {
+      if (twistId) paperEl.dataset.twist = twistId;
+      else delete paperEl.dataset.twist;
+      paperEl.classList.toggle('twist-active', !!twistId && d.stage === 'draw');
+    }
+    const twistEl = $('ddTwist');
+    if (twistEl) {
+      const showTwist = !!d.twist && !(d.stage === 'reveal' && d.scene);
+      twistEl.hidden = !showTwist;
+      if (showTwist) {
+        const txt = `${d.twist.icon} ${d.twist.name} · ${d.twist.note}`;
+        if (twistEl.textContent !== txt) twistEl.textContent = txt;
+        twistEl.dataset.kind = twistId;
+      }
+      if (twistId && d.stage === 'draw' && twistSeen !== d.round && S.phase === 'playing') {
+        twistSeen = d.round;
+        ctx.sfx?.('power');
+      }
+    }
     // Warm-up help traces the parts of the lines that have not been drawn yet.
     let dots = svg.querySelector('#ddDots');
     if (!dots) { dots = document.createElementNS(NS, 'g'); dots.id = 'ddDots'; svg.append(dots); }
@@ -947,11 +1104,22 @@ UI.doodle = (() => {
         dots.append(c);
       }
       svg.append(dots);  // stays above the ink
+      if (penHalo?.isConnected) svg.append(penHalo);
       if (penTip?.isConnected) svg.append(penTip);
     }
     ensurePen();
 
     const myRace = d.board_race?.players.find((q) => q.id === S.me.id);
+    const myRun = myRace?.run || d.runs?.[S.me.id] || 0;
+    const streakEl = $('ddStreak');
+    if (streakEl) {
+      streakEl.hidden = myRun < 2;
+      if (myRun >= 2) {
+        const stTxt = myRun >= 3 ? `🔥 ${myRun} streak · +1 bonus!` : `🔥 ${myRun} in a row`;
+        if (streakEl.textContent !== stTxt) streakEl.textContent = stTxt;
+        streakEl.classList.toggle('hot', myRun >= 3);
+      }
+    }
     $('ddCat').textContent = d.board_race ? '' : `🏷️ ${d.category}`;
     $('ddChip').hidden = !d.board_race;
     $('ddChip').textContent = d.category ? `🏷️ ${d.category}` : '🏷️ ???';
@@ -966,12 +1134,34 @@ UI.doodle = (() => {
     const shownLetters = hintSeen.round === d.round ? hintSeen.hint : '';
     // Drawing updates arrive frequently; keep the same hint nodes until the letters actually change.
     if (hintSeen.round !== d.round || hintSeen.hint !== d.hint) {
-      hint.innerHTML = '';
-      [...d.hint].forEach((ch, i) => hint.append(ctx.el('span', (ch === ' ' ? 'gap' : ch === '_' ? 'blank' : 'letter') + (ch !== '_' && ch !== ' ' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : ''), ch === '_' ? '' : ch)));
-      if (d.stage === 'draw' && shownLetters && [...d.hint].some((ch, i) => ch !== '_' && shownLetters[i] === '_')) ctx.sfx('pop');
+      const chars = [...(d.hint || '')];
+      const reuse = hintSeen.round === d.round && hint.children.length === chars.length;
+      if (!reuse) hint.innerHTML = '';
+      chars.forEach((ch, i) => {
+        const cls = (ch === ' ' ? 'gap' : ch === '-' ? 'punct' : ch === '_' ? 'blank' : 'letter')
+          + (ch !== '_' && ch !== ' ' && ch !== '-' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : '');
+        const txt = ch === '_' ? '' : ch;
+        const node = reuse ? hint.children[i] : ctx.el('span', cls, txt);
+        if (reuse) {
+          if (node.className !== cls) node.className = cls;
+          if (node.textContent !== txt) node.textContent = txt;
+        } else {
+          node.style.setProperty('--i', i);
+          hint.append(node);
+        }
+        node.setAttribute('aria-hidden', ch === '_' || ch === ' ' ? 'true' : 'false');
+      });
+      if (d.stage === 'draw' && shownLetters && chars.some((ch, i) => ch !== '_' && ch !== ' ' && ch !== '-' && shownLetters[i] === '_')) ctx.sfx('pop');
       hintSeen = { round: d.round, hint: d.hint };
+      hintFitKey = '';
     }
+    const hLabel = hintLabel(d.hint, d.stage);
+    if (hLabel) hint.setAttribute('aria-label', hLabel);
+    else hint.removeAttribute('aria-label');
+    if (d.stage === 'draw' && !d.hint && S.phase === 'playing') hint.dataset.wait = 'Blanks appear soon…';
+    else delete hint.dataset.wait;
     hint.classList.toggle('reveal', d.stage === 'reveal');
+    fitHint();
     const ans = $('ddAnswer');
     ans.hidden = d.stage !== 'reveal';
     $('ddScene').hidden = !(d.stage === 'reveal' && d.scene);
@@ -1007,8 +1197,18 @@ UI.doodle = (() => {
       const [pid, pts] = d.solvers.at(-1), p = ctx.player(pid);
       if (pid === S.me.id) {
         ctx.sfx('good'); Kit.callout(`✅ +${pts}`, 'good', { ms: 1100, placement: calloutPlacement() });
+        const flair = d.twist?.id === 'golden' ? '✨ 2× GOLDEN!'
+          : d.drawn < 0.22 ? '⚡ LIGHTNING DRAW!'
+          : d.left <= 3.2 ? '😅 BUZZER BEATER!'
+          : d.twist?.id === 'rainbow' ? '🌈 +2 RAINBOW!' : '';
+        if (flair) Kit.flyText(svg, flair, 'good');
+        const pEl = svg.parentElement;
+        if (pEl) { pEl.classList.remove('solved-flash'); void pEl.offsetWidth; pEl.classList.add('solved-flash'); }
         if (d.solvers.length === 1) ctx.confetti();
-        fireworks([ctx.player(S.me.id)?.color || '#ffd166', '#ffd166', '#fff'], d.solvers.length === 1 ? 5 : 3);  // (#473, #481)
+        const fwColors = d.twist?.id === 'golden' ? ['#ffd166', '#f59e0b', '#fff']
+          : d.twist?.id === 'rainbow' ? RAINBOW : [ctx.player(S.me.id)?.color || '#ffd166', '#ffd166', '#fff'];
+        const fwCount = d.twist?.id === 'golden' || d.drawn < 0.22 ? 6 : (d.solvers.length === 1 ? 5 : 3);
+        fireworks(fwColors, fwCount);  // (#473, #481)
       } else { ctx.sfx('tag'); Kit.flyText(svg, `${p?.name ?? '?'} got it!`, 'info'); fireworks([p?.color || '#8ecae6', '#fff'], 1, 0.6); }
     }
     // the picture's over: one last burst for whoever got it first
@@ -1026,7 +1226,7 @@ UI.doodle = (() => {
         [0, 650, 1300, 2100].forEach((ms, i) => fireworks(colors, i === 3 ? 7 : 4, i === 3 ? 1.25 : 1, ms));
       }
     } else if (S.phase !== 'over') endSeen = false;
-    const sKey = JSON.stringify([d.stage, d.mode, d.solvers]);
+    const sKey = JSON.stringify([d.stage, d.mode, d.solvers, d.runs || null]);
     if (sKey !== solversKey) {
       solversKey = sKey;
       const box = $('ddSolvers'); box.innerHTML = '';
@@ -1035,7 +1235,8 @@ UI.doodle = (() => {
         const p = ctx.player(pid);
         const row = ctx.el('div', 'seat-row');
         const dot = ctx.el('span', 'mini-disc'); dot.style.background = p?.color ?? '#888';
-        row.append(dot, `${p?.name ?? '?'} +${pts}`);
+        const run = d.runs?.[pid] || 0;
+        row.append(dot, `${p?.name ?? '?'} +${pts}${run >= 2 ? ` 🔥${run}` : ''}`);
         box.append(row);
       }
       box.append(ctx.el('p', 'hint left', d.mode === 'chime' ? '🔔 First to chime in answers; only the first right answer counts.'
