@@ -114,7 +114,7 @@ and its local app data. For a custom-scoped token, enable `droplet:read`, then a
 `droplet:create` and `ssh_key:read` for creation, `droplet:update` for power-on and shutdown,
 or `droplet:delete` for deletion, along with the scopes required by DigitalOcean.
 
-`start.sh` keeps the server running after you close the terminal. On Android it also takes a
+`start.sh` keeps the server running after you close the terminal. Use `bash start.sh restart` to stop and restart the server on the selected `PORT`, including a server started directly or under `watchmedo`; `stop` and `status` use the same port. On Android it also takes a
 Termux wake lock when Termux:API is installed, so the phone doesn't pause the server with the
 screen off. To start it automatically when the phone boots, install the Termux:Boot app and add
 a one-line script: `~/.termux/boot/game-night` containing `~/guess-who/start.sh` (use the
