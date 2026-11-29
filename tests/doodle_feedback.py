@@ -211,7 +211,7 @@ g.act(ann, {'type': 'guess', 'text': 'qqqq'})
 try:
     g.act(ann, {'type': 'guess', 'text': g.pic[0]}); raise AssertionError('third guess allowed')
 except GameError as e:
-    assert 'both guesses' in str(e)
+    assert 'all your guesses' in str(e)
 assert g.stage == 'draw'
 g.act(bo, {'type': 'guess', 'text': 'zzzz'}); 
 g.act(bo, {'type': 'guess', 'text': 'qqqq'})

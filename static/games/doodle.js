@@ -2,6 +2,7 @@
 UI.doodle = (() => {
   let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '', endSeen = false;
   let focusRound = 0;
+  let penTip = null, penPath = null, penShape = '', penLength = 0;
   let boardKey = '';
   let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
   const NS = 'http://www.w3.org/2000/svg';
@@ -13,7 +14,7 @@ UI.doodle = (() => {
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small><div class="dd-bar"><span id="ddBar"></span></div></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
@@ -29,6 +30,7 @@ UI.doodle = (() => {
       <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
+    penTip = penPath = null; penShape = ''; penLength = 0;
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
     const send = () => {
       if ($('ddSend').disabled) return;
@@ -199,17 +201,19 @@ UI.doodle = (() => {
 
   function drawPen() {
     if (!svg?.isConnected) return;
-    let tip = svg.querySelector('.dd-pen-tip');
-    if (!tip) { tip = document.createElementNS(NS, 'circle'); tip.setAttribute('class', 'dd-pen-tip'); tip.setAttribute('r', '1.5'); svg.append(tip); }
-    const path = [...svg.querySelectorAll('.dd-ink')].at(-1);
+    if (!penTip?.isConnected) { penTip = document.createElementNS(NS, 'circle'); penTip.setAttribute('class', 'dd-pen-tip'); penTip.setAttribute('r', '1.5'); svg.append(penTip); }
+    const tip = penTip, path = penPath;
     const visible = path && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused;
     tip.style.display = visible ? '' : 'none';
     if (visible) {
-      const length = path.getTotalLength(), animation = path.getAnimations().at(-1);
+      const shape = path.getAttribute('d');
+      if (penShape !== shape) { penShape = shape; penLength = path.getTotalLength(); }
+      const animation = path.getAnimations().at(-1);
       const fraction = animation ? Math.min(1, Math.max(0, (animation.currentTime || 0) / 100)) : 1;
       const offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
-      const p = path.getPointAtLength(length * (animation ? 1 - offset : fraction));
-      tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y); svg.append(tip);
+      const p = path.getPointAtLength(penLength * (animation ? 1 - offset : fraction));
+      tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y);
+      if (svg.lastChild !== tip) svg.append(tip);
     }
     penFrame = requestAnimationFrame(drawPen);
   }
@@ -267,8 +271,8 @@ UI.doodle = (() => {
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
-      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? '❌ Not it — one more guess' : '';
-    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses' : tries < (d.max_tries ?? 2) ? `${tries} guess left` : '';
+      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? `❌ Not it — ${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
+    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses. Try again next picture' : tries < (d.max_tries ?? 2) ? `${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
     if ($('ddAnnounce').textContent !== announcement) $('ddAnnounce').textContent = announcement;
     moveDie(d, since, me, out, mine);
     const dots = $('ddTries');
@@ -324,6 +328,7 @@ UI.doodle = (() => {
       p.style.animation = `dddraw ${animSecs}s linear ${-delay}s both`;
     }
     svg.append(p);
+    penPath = p; penShape = '';
   }
 
   function renderBoard(d) {
@@ -459,7 +464,7 @@ UI.doodle = (() => {
       const parts = [];
       if (!solved) parts.push('😶 No move this picture');
       else {
-        if (Number.isInteger(mine.got)) parts.push(`🎨 Collected ${COLOR_NAMES[mine.got]}${start?.level === mine.level ? ` (${countColors(mine.colors)}/4)` : ''}`);
+        if (Number.isInteger(mine.got)) parts.push(`🎨 Collected ${COLOR_NAMES[mine.got]}${mine.catch_up ? " (catch-up help)" : ""}${start?.level === mine.level ? ` (${countColors(mine.colors)}/4)` : ''}`);
         parts.push(`🎲 Moved ${steps} ${steps === 1 ? 'space' : 'spaces'}`);
         if (mine.position > 16) parts.push('🏆 Through the last gate!');
         else if (start && mine.level > start.level) parts.push(`🏁 Through the gate: level ${mine.level}!`);
@@ -488,6 +493,9 @@ UI.doodle = (() => {
     paper.classList.toggle('prize', !box.hidden && prize != null);
     paper.style.setProperty('--prize', prize != null ? `var(--c${prize})` : '');
     if (box.hidden) return;
+    const key = JSON.stringify([on, prize, mine.colors]);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
     box.className = `dd-prize${prize != null ? ` color-${prize}` : ' none'}`;
     box.innerHTML = '';
     if (prize != null) box.append(ctx.el('small', '', 'Solve to collect'), ctx.el('i'), ctx.el('b', '', COLOR_NAMES[prize]));
@@ -495,20 +503,27 @@ UI.doodle = (() => {
       : mine.colors === 15 ? 'Gate open: get it to move on' : `${COLOR_NAMES[on]} already yours: get it to move on`));
   }
 
+  function showDrawingWait(wait) {
+    if (wait.dataset.mode === 'drawing') return;
+    wait.dataset.mode = 'drawing';
+    wait.classList.remove('up');
+    wait.innerHTML = `<div class="dd-wait-card"><svg class="dd-wait-art" viewBox="0 0 100 64" aria-hidden="true"><path class="dd-wait-sketch" d="M12 47 Q20 28 31 39 T52 34 T78 32"/><path class="dd-wait-pencil" d="M63 13 L71 7 L90 30 L82 37 Z M63 13 L59 24 L70 19"/></svg><b>Get ready to guess!</b><small>The next picture is about to draw</small><span class="dd-wait-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`;
+  }
+
   // 🧗 board stages: your own level's help (a line under the guess box), and a word on the paper when it changes
   let stageSeen = null, upUntil = 0;  // { round, mine }; a new level's word stays up a few seconds
   function renderStage(d, myRace) {
     const st = d.board_race?.stage, help = $('ddHelp'), wait = $('ddWait');
     help.hidden = !st;
-    if (!st) { wait.textContent = '🖍️ Get ready…'; return; }
+    if (!st) { showDrawingWait(wait); return; }
     help.textContent = `Level ${myRace?.level ?? 1} · ${st.name}: ${st.note}`;
     help.dataset.stage = st.mine;
     const up = stageSeen && stageSeen.mine !== st.mine && d.round !== stageSeen.round;
     if (d.stage === 'draw' && (!stageSeen || stageSeen.round !== d.round)) {
       wait.classList.toggle('up', !!up);
       wait.innerHTML = '';
-      if (up) { wait.append(ctx.el('b', '', `Level ${myRace?.level ?? ''} · ${st.name}`), ctx.el('small', '', st.note)); upUntil = performance.now() + 3500; }
-      else { wait.textContent = '🖍️ Get ready…'; upUntil = 0; }
+      if (up) { wait.dataset.mode = 'level'; wait.append(ctx.el('b', '', `Level ${myRace?.level ?? ''} · ${st.name}`), ctx.el('small', '', st.note)); upUntil = performance.now() + 3500; }
+      else { wait.dataset.mode = ''; showDrawingWait(wait); upUntil = 0; }
       stageSeen = { round: d.round, mine: st.mine };
     } else if (!stageSeen) stageSeen = { round: d.round, mine: st.mine };
     if (d.stage === 'draw' && performance.now() < upUntil) wait.hidden = false;
@@ -664,7 +679,7 @@ UI.doodle = (() => {
       svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale=".75"/></filter></defs>';
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
       if (d.round !== drawnRound) $('ddGuess').value = '';
-      drawnRound = d.round; drawnCount = 0;
+      drawnRound = d.round; drawnCount = 0; penTip = penPath = null; penShape = '';
     }
     if (d.partial_ink) {
       const paths = svg.querySelectorAll('.dd-ink');
@@ -731,11 +746,15 @@ UI.doodle = (() => {
     renderCards(d);
     renderPrize(d);
     raceResult(d, myRace);
-    const hint = $('ddHint'); hint.innerHTML = '';
+    const hint = $('ddHint');
     const shownLetters = hintSeen.round === d.round ? hintSeen.hint : '';
-    [...d.hint].forEach((ch, i) => hint.append(ctx.el('span', (ch === ' ' ? 'gap' : ch === '_' ? 'blank' : 'letter') + (ch !== '_' && ch !== ' ' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : ''), ch === '_' ? '' : ch)));
-    if (d.stage === 'draw' && shownLetters && [...d.hint].some((ch, i) => ch !== '_' && shownLetters[i] === '_')) ctx.sfx('pop');
-    hintSeen = { round: d.round, hint: d.hint };
+    // Drawing updates arrive frequently; keep the same hint nodes until the letters actually change.
+    if (hintSeen.round !== d.round || hintSeen.hint !== d.hint) {
+      hint.innerHTML = '';
+      [...d.hint].forEach((ch, i) => hint.append(ctx.el('span', (ch === ' ' ? 'gap' : ch === '_' ? 'blank' : 'letter') + (ch !== '_' && ch !== ' ' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : ''), ch === '_' ? '' : ch)));
+      if (d.stage === 'draw' && shownLetters && [...d.hint].some((ch, i) => ch !== '_' && shownLetters[i] === '_')) ctx.sfx('pop');
+      hintSeen = { round: d.round, hint: d.hint };
+    }
     hint.classList.toggle('reveal', d.stage === 'reveal');
     const ans = $('ddAnswer');
     ans.hidden = d.stage !== 'reveal';
@@ -889,11 +908,6 @@ UI.doodle = (() => {
       g.rotateX(-Math.PI / 2); g.translate(-ringMid(l), 0, 0);
       return g;
     }
-    const checkMat = keep(new T.MeshBasicMaterial({ map: tex((g, w, h) => {
-      g.strokeStyle = '#ffffff'; g.lineWidth = 16; g.lineCap = g.lineJoin = 'round';
-      g.beginPath(); g.moveTo(w * 0.24, h * 0.52); g.lineTo(w * 0.43, h * 0.72); g.lineTo(w * 0.78, h * 0.3); g.stroke();
-    }), transparent: true, depthWrite: false }));
-    const checkGeo = keep(new T.PlaneGeometry(1, 1));
     const tileMats = TILE_HEX.map((c) => std(c, { roughness: 0.32, metalness: 0.08 }));
     const tiles = {};  // `${level}:${pos}` -> mesh
     const gates = [];
@@ -956,9 +970,8 @@ UI.doodle = (() => {
           const pos = i + 1, mat = keep(tileMats[color].clone());
           const m = new T.Mesh(geo, mat);
           m.position.copy(polar(ringMid(l), angleOf(pos), top + 0.05)); m.rotation.y = angleOf(pos); m.castShadow = m.receiveShadow = true;
-          const check = new T.Mesh(checkGeo, checkMat); check.rotation.x = -Math.PI / 2; check.rotation.z = -angleOf(pos); check.scale.setScalar(0.9 * UNIT); check.position.y = 0.23; check.visible = false; m.add(check);
           addFlash(m, geo, TILE_HEX[color]);
-          scene.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, check, color, base: mat.color.clone() };
+          scene.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, color, base: mat.color.clone() };
         });
         // the bridge: a ramp up from GO to the next ring (or the hub), arrows running inwards
         const rA = ringIn(l) + 0.15, rB = ringIn(l) - GAP - 0.15, yA = top + 0.16, yB = tierY(l + 1) + 0.26;
@@ -1216,11 +1229,10 @@ UI.doodle = (() => {
       const levels = r.players.map((q) => q.level);
       if (levels.length) span = [Math.min(...levels, ...pawnLevels()), Math.max(...levels, ...pawnLevels())];
       const mine = r.players.find((q) => q.id === S.me.id);
-      // spaces in colors you already hold grey out with a ✓ on your level; your own space wears the gold ring
+      // Collected colors soften while the current space keeps its gold ring.
       for (const [key, t] of Object.entries(tileMat)) {
         const lv = +key.split(':')[0], held = mine && mine.level === lv && !!(mine.colors & (1 << t.color));
-        t.mat.color.copy(t.base); if (held) t.mat.color.lerp(GREY, 0.42);
-        t.check.visible = !!held;
+        t.mat.color.copy(t.base); if (held) t.mat.color.lerp(GREY, 0.25);
       }
       if (hereRing) {
         hereRing.visible = !!mine;

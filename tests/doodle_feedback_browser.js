@@ -19,6 +19,15 @@ const assert = require('assert');
         UI.doodle.mount(document.querySelector('main'),document.querySelector('aside')); UI.doodle.render(state,ctx);
       });
       assert.strictEqual(await page.evaluate(() => document.activeElement.id === 'ddGuess'), !mobile, 'desktop focus only');
+      assert(await page.locator('#ddWait').isVisible(), 'drawing wait is visible before the first stroke');
+      assert.match(await page.locator('#ddWait').textContent(), /Get ready to guess/);
+      assert.strictEqual(await page.locator('#ddWait .dd-wait-art').count(), 1, 'drawing wait has an illustration');
+
+      await page.evaluate(() => { state.doodle.hint='___'; UI.doodle.render(state,ctx); window.firstHint = document.querySelector('#ddHint span'); UI.doodle.render(state,ctx); });
+      assert(await page.evaluate(() => document.querySelector('#ddHint span') === firstHint), 'unchanged hints retain their nodes');
+      await page.evaluate(() => { state.doodle.hint='A__'; UI.doodle.render(state,ctx); });
+      assert.strictEqual(await page.locator('#ddHint span').first().textContent(), 'A', 'changed hints update');
+
       // a big screen puts the controls beside the paper so the paper can take the whole height
       await page.waitForTimeout(300);
       const lay = await page.evaluate(() => ({ wide: document.querySelector('.dd').classList.contains('wide'), paper: document.querySelector('.dd-paper').getBoundingClientRect().width }));
@@ -30,13 +39,19 @@ const assert = require('assert');
       await page.evaluate(() => {state.doodle.tries_left=1; state.doodle.max_tries=2; UI.doodle.render(state,ctx);});
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ddGuess', 'wrong guess keeps focus');
       assert(await page.locator('#ddSend').isEnabled(), 'no lockout after a miss');
-      assert.match(await page.locator('#ddStatus').textContent(), /one more guess/);
+      assert.match(await page.locator('#ddStatus').textContent(), /1 guess left/);
       assert.match(await page.locator('#ddTries').textContent(), /1 of 2 guesses left/);
+      await page.evaluate(() => {state.doodle.max_tries=3; state.doodle.tries_left=2; UI.doodle.render(state,ctx);});
+      assert.match(await page.locator('#ddStatus').textContent(), /2 guesses left/);
+      assert.match(await page.locator('#ddTries').textContent(), /2 of 3 guesses left/);
+      await page.evaluate(() => {state.doodle.max_tries=2; state.doodle.tries_left=1; UI.doodle.render(state,ctx);});
+
       await page.locator('#ddGuess').fill('next guess');
       await page.locator('#ddGuess').press('Enter');
       assert.strictEqual(await page.evaluate(() => sent.length), 1, 'second guess sends at once');
       await page.evaluate(() => {state.doodle.tries_left=2; UI.doodle.render(state,ctx);});
       await page.evaluate(() => {state.doodle.strokes=['M10 10 L90 90']; state.doodle.age=0; UI.doodle.render(state,ctx);});
+      assert(await page.locator('#ddWait').isHidden(), 'drawing wait clears when ink arrives');
       // the marker filter's region is fixed to the canvas: a bounding-box region hid flat strokes and made lines flicker
       assert.strictEqual(await page.locator('#ddMarker').getAttribute('filterUnits'), 'userSpaceOnUse');
       const stroke=page.locator('#ddSvg path');
@@ -68,10 +83,20 @@ const assert = require('assert');
       assert.strictEqual(await page.locator('#ddBoard .dd-pawn.me.hop[data-at="2:8"]').count(), 1, 'my pawn moves to space 8');
       assert.match(await page.locator('.dd-pcard.me small').textContent(), /4 points/);
       assert.match(await page.locator('#ddPrize').textContent(), /Solve to collect.*Purple/, 'space 8 is purple, which I lack');
+      await page.evaluate(() => { window.prizeNode = document.querySelector('#ddPrize small'); UI.doodle.render(state,ctx); });
+      assert(await page.evaluate(() => document.querySelector('#ddPrize small') === prizeNode), 'unchanged prize retains its nodes');
+      await page.evaluate(() => { state.doodle.board_race.players[0].colors=15; UI.doodle.render(state,ctx); });
+      assert.match(await page.locator('#ddPrize').textContent(), /Gate open/, 'changed prize updates');
+      await page.evaluate(() => { state.doodle.board_race.players[0].colors=7; UI.doodle.render(state,ctx); });
+
       assert.strictEqual(await page.locator('#ddBoard .dd-sp.prize[data-at="2:8"]').count(), 1);
       assert.strictEqual(await page.locator('.dd-pcard.me .dd-rings i.want.color-3').count(), 1);
       assert(await page.evaluate(() => document.querySelector('.dd-paper').classList.contains('prize')));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'board fits viewport');
+      await page.evaluate(() => { state.doodle.stage='reveal'; state.doodle.answer='TEST'; state.doodle.standings=[]; state.doodle.solvers=[['a',5]]; Object.assign(state.doodle.board_race.players[0], {got:3, catch_up:true}); UI.doodle.render(state,ctx); });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /Purple \(catch-up help\)/, 'catch-up award explained on reveal');
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'catch-up reveal fits viewport');
+
       // two guesses, then out; chime in first
       await page.evaluate(() => { state.doodle.stage='draw'; state.doodle.solvers=[]; state.doodle.tries_left=0; state.doodle.max_tries=2; UI.doodle.render(state,ctx); });
       assert(await page.locator('#ddGuess').isDisabled() && await page.locator('#ddSend').isDisabled(), 'no third guess');

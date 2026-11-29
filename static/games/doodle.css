@@ -32,8 +32,6 @@
 .dd-race-chip:not(.earned)::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--c) 55%, #fff); }
 .dd-race-chip:not(.earned) { font-size: 0; }
 .dd-race-chip.earned { background: var(--c); border: 2px solid var(--c-dark); box-shadow: 0 2px 0 var(--c-dark); animation: markIn .3s backwards; }
-.dd-race-chip.earned::after { content: '✓'; position: absolute; right: -5px; bottom: -5px; width: 14px; height: 14px; display: grid; place-items: center;
-  border-radius: 50%; background: #fff; color: var(--c-dark); font-size: 10px; font-weight: 900; box-shadow: 0 1px 2px #0004; }
 .dd-race-count { min-width: 26px; margin-left: 2px; text-align: center; font-size: 12px; font-weight: 900; color: #7a6688; }
 .dd-race-count.full { font-size: 16px; animation: ddGate 1s ease-in-out infinite alternate; }
 /* 🔔 chime in first, and the two-guess pips */
@@ -49,7 +47,20 @@
 @keyframes ddRing { from { transform: rotate(-1deg); } to { transform: rotate(1deg); } }
 .dd-under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 1.4em; }
 .dd-tries { color: var(--accent); font-size: 14px; }
-.dd-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8199; font-size: 20px; animation: pulse 1.2s infinite; pointer-events: none; }
+.dd-wait { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.dd-wait-card { display: grid; justify-items: center; gap: 3px; width: min(76%, 240px); padding: 16px 18px; border: 2px solid #e6d8c0; border-radius: 20px; background: #fffdf5f2; color: #47345d; box-shadow: 0 9px 24px #4a31521c; text-align: center; }
+.dd-wait-card b { font-size: clamp(16px, 4vw, 21px); line-height: 1.2; }
+.dd-wait-card small { font-size: 12px; line-height: 1.3; color: #746682; }
+.dd-wait-art { width: 92px !important; height: 58px !important; overflow: visible; fill: none; stroke: #805cc5; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.dd-wait-sketch { stroke: #efa65b; stroke-dasharray: 90; animation: ddSketch 1.8s ease-in-out infinite; }
+.dd-wait-pencil { transform-origin: 70px 20px; animation: ddPencil 1.8s ease-in-out infinite alternate; }
+.dd-wait-dots { display: flex; gap: 5px; margin-top: 5px; }
+.dd-wait-dots i { width: 6px; height: 6px; border-radius: 50%; background: #a586d0; animation: ddWaitDot 1.2s ease-in-out infinite; }
+.dd-wait-dots i:nth-child(2) { animation-delay: .15s; } .dd-wait-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes ddSketch { 0% { stroke-dashoffset: 90; } 65%, 100% { stroke-dashoffset: 0; } }
+@keyframes ddPencil { to { transform: translate(4px, -3px) rotate(-7deg); } }
+@keyframes ddWaitDot { 50% { opacity: .35; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .dd-wait-card * { animation: none !important; } }
 /* (#475) the answer card sits under the dock, never on the picture */
 .dd-answer { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 10px;
   padding: 8px 10px; border-radius: 12px; background: #fffdf6f2; color: #2b2140; box-shadow: 0 6px 18px #0005, inset 0 0 0 2px #ef476f55;
@@ -224,11 +235,11 @@
 .dd-top:not(:has(> :not([hidden]))) { display: none; }
 .dd .dd-top .dd-cards { flex: 1; min-width: 0; margin: 0; }
 .dd-mini { flex: none; width: 88px; aspect-ratio: 1; border-radius: 50%; padding: 3px; box-sizing: border-box;
-  background: radial-gradient(circle at 50% 45%, #3b2a6b, #171030 72%); box-shadow: 0 0 0 1.5px #46dcff55, 0 0 16px #6b4bd655, 0 4px 12px #0006; }
+  background: radial-gradient(circle at 40% 32%, #51447e, #241a48 65%, #17112f); box-shadow: inset 0 1px 2px #ffffff35, 0 0 0 1.5px #b9a0ff77, 0 5px 14px #0005; }
 .dd-mini[hidden] { display: none; }
 .dd-mini svg, .dd-rings-board svg { display: block; width: 100%; height: 100%; overflow: visible; }
-:is(.dd-mini, .dd-rings-board) .dd-sp { fill: var(--c); stroke: #120c26; stroke-width: .5; transition: opacity .3s; }
-:is(.dd-mini, .dd-rings-board) .held { opacity: .4; }
+:is(.dd-mini, .dd-rings-board) .dd-sp { fill: var(--c); stroke: #211735; stroke-width: .6; stroke-linejoin: round; transition: opacity .3s; }
+:is(.dd-mini, .dd-rings-board) .held { opacity: .65; }
 :is(.dd-mini, .dd-rings-board) .go { fill: #fff6e0; }
 :is(.dd-mini, .dd-rings-board) .here { stroke: #fff; stroke-width: 1.4; paint-order: stroke; }
 :is(.dd-mini, .dd-rings-board) .prize { animation: ddSpace 1s ease-in-out infinite alternate; }
@@ -240,7 +251,7 @@
 :is(.dd-mini, .dd-rings-board) .pawns circle { stroke: #fff; stroke-width: 1.1; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1); filter: drop-shadow(0 1px 1px #0008); }
 :is(.dd-mini, .dd-rings-board) .pawns circle.me { stroke: #ffd166; stroke-width: 1.6; animation: ddMiniMe 1.2s ease-in-out infinite alternate; }
 .dd-rings-board { width: min(100%, 300px); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; padding: 6px; box-sizing: border-box;
-  background: radial-gradient(circle at 50% 45%, #3b2a6b, #171030 72%); box-shadow: 0 0 0 2px #46dcff55, 0 0 22px #6b4bd655, 0 6px 16px #0006; }
+  background: radial-gradient(circle at 40% 32%, #51447e, #241a48 65%, #17112f); box-shadow: inset 0 1px 3px #ffffff35, 0 0 0 2px #b9a0ff77, 0 8px 20px #0005; }
 @keyframes ddMiniMe { to { stroke-width: 2.4; } }
 @media (min-width: 861px) { .dd-mini { width: 104px; } }  /* large view too: the round board sits beside the player cards */
 @media (max-width: 400px) { .dd-mini { width: 74px; } }
