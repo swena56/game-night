@@ -24,47 +24,7 @@
 .dd-board-number { width: 100%; text-align: center; font-size: 11px; line-height: 1; }
 .dd-board-marker { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 11px; text-shadow: 0 1px 2px #000; }
 .dd-board-current { margin: 0; font-weight: 800; }
-/* 🎲 board race: a little tabletop with three winding tracks of colored spaces */
-.dd-race-cell.color-0, .dd-race-chip.color-0, .dd-space-g.color-0, .dd-race-pill.color-0 { --c: #4fb873; --c-dark: #23733f; --c-soft: #c9efd5; }
-.dd-race-chip.color-1, .dd-space-g.color-1, .dd-race-pill.color-1 { --c: #f28a4b; --c-dark: #a4471a; --c-soft: #fdd9c0; }
-.dd-race-chip.color-2, .dd-space-g.color-2, .dd-race-pill.color-2 { --c: #56a6e6; --c-dark: #1f5f97; --c-soft: #cbe5f9; }
-.dd-race-chip.color-3, .dd-space-g.color-3, .dd-race-pill.color-3 { --c: #b88be6; --c-dark: #6a3aa0; --c-soft: #e8d9f8; }
-.dd-board-race { gap: 8px; padding: 10px; border-radius: 18px; color: #3c2a46;
-  background: radial-gradient(120% 80% at 30% 0%, #fffaf0, #f3e4c6); border: 3px solid #c99659;
-  box-shadow: inset 0 0 0 2px #fff9, 0 5px 0 #7c4e39, 0 10px 22px #0004; }
-.dd-race-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.dd-race-pill { padding: 5px 11px; border-radius: 999px; font-weight: 800; font-size: 13px; color: var(--c-dark); background: var(--c-soft);
-  box-shadow: inset 0 0 0 2px var(--c); }
-.dd-race-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.dd-level-bg { fill: #fff7; stroke: #c9965966; stroke-width: 2; }
-.dd-level.mine .dd-level-bg { fill: #fffdf6; stroke: #f08a24; stroke-width: 3; }
-.dd-level.empty:not(.mine) { opacity: .55; }
-.dd-level-name { text-anchor: middle; font-family: var(--font-display); font-weight: 800; font-size: 15px; fill: #8b6f99; letter-spacing: .05em; }
-.dd-level.mine .dd-level-name { fill: #a4471a; }
-.dd-road { fill: none; stroke: #d9bf93; stroke-width: 22; stroke-linecap: round; stroke-linejoin: round; }
-.dd-road-dash { fill: none; stroke: #fff8; stroke-width: 2; stroke-dasharray: 5 6; stroke-linecap: round; }
-.dd-space { fill: var(--c, #fff); stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 0 #5a3e3a55); }
-.dd-space-g .dd-space { stroke: color-mix(in srgb, var(--c) 55%, white); }
-.dd-space.start { fill: #fffdf6; stroke: #c99659; }
-.dd-space-word { text-anchor: middle; font-weight: 900; font-size: 12px; fill: #a4471a; }
-.dd-space-icon { text-anchor: middle; font-size: 15px; pointer-events: none; }
-.dd-gate-arch { fill: #6b4b7a; stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 0 #3c2a4666); }
-.dd-gate.open .dd-gate-arch { fill: #f0a020; animation: ddGate 1.2s ease-in-out infinite alternate; }
-.dd-gate-icon { text-anchor: middle; font-size: 15px; }
 @keyframes ddGate { to { filter: drop-shadow(0 0 6px #ffd166); } }
-.dd-pawn { transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); }
-.dd-pawn-shadow { fill: #3c2a4644; }
-.dd-pawn-body { stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 1px #0006); }
-.dd-pawn.me .dd-pawn-body { stroke: #ffd166; stroke-width: 3.5; }
-.dd-pawn-letter { text-anchor: middle; font-weight: 900; font-size: 11px; fill: #fff; paint-order: stroke; stroke: #0006; stroke-width: 2; pointer-events: none; }
-.dd-pawn-pop { text-anchor: middle; font-weight: 900; font-size: 15px; fill: #f08a24; paint-order: stroke; stroke: #fff; stroke-width: 3;
-  animation: ddPop 1.5s ease-out both; }
-@keyframes ddPop { from { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; transform: none; } 75% { opacity: 1; } to { opacity: 0; transform: translateY(-14px); } }
-.dd-race-players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.dd-race-player { display: flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 10px; background: #fff9; color: #3c2a46; font-weight: 700; font-size: 13px; }
-.dd-race-player.me { box-shadow: inset 0 0 0 2px #f08a24; }
-.dd-race-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dd-race-name small { color: #7a6688; font-weight: 600; }
 .dd-race-set { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .dd-race-chip { position: relative; display: inline-grid; place-items: center; width: 23px; height: 23px; border-radius: 7px; font-size: 13px;
   background: #fff8; border: 2px dashed color-mix(in srgb, var(--c) 70%, #fff); }
@@ -129,42 +89,6 @@
 .dd-3d.in { opacity: 1; transform: none; }
 .dd-3d canvas { display: block; width: 100%; height: 100%; }
 .dd-answer { z-index: 3; }
-.dd-answer.compact { top: 3%; bottom: auto; left: 12%; right: 12%; padding: 4px 10px; gap: 0; transform: rotate(-1deg); }
-.dd-answer.compact .dd-card-word { font-size: clamp(18px, 5vw, 28px); }
-.dd-answer.compact .dd-stand, .dd-answer.compact .dd-card-cat { display: none; }
-/* 2D board polish: colors you already hold fade back on your level; a landing tile pops */
-.dd-level.mine .dd-space-g.have { opacity: .45; }
-.dd-space-g.land .dd-space { animation: ddLand .7s cubic-bezier(.3, 1.6, .5, 1); transform-box: fill-box; transform-origin: center; }
-@keyframes ddLand { 40% { transform: scale(1.3); } }
-/* 🎲 under the progress bar: what a right answer is worth now, and the colors you still need */
-.dd-move { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; justify-content: center; margin: 6px auto 2px; padding: 5px 10px;
-  border-radius: 14px; background: linear-gradient(180deg, #fff8e8, #f3e4c6); color: #3c2a46; box-shadow: 0 3px 0 #c99659, 0 6px 14px #0004; }
-.dd-move.done { opacity: .75; }
-.dd-die { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 32px; height: 32px; padding: 4px; flex: none; box-sizing: border-box;
-  border-radius: 9px; background: #fff; box-shadow: inset 0 -3px 0 #e2d3b8, 0 2px 0 #a07a52; }
-.dd-die i { border-radius: 50%; }
-.dd-die i.on { background: #a4471a; }
-.dd-die.drop { animation: ddDrop .45s cubic-bezier(.3, 1.6, .5, 1); }
-@keyframes ddDrop { from { transform: rotate(-90deg) scale(.6); } }
-.dd-move.done .dd-die i.on { background: #9a8aa6; }
-.dd-move-words { display: grid; line-height: 1.05; }
-.dd-move-words small { font-size: 11px; font-weight: 700; color: #7a6688; }
-.dd-move-words b { font-size: 18px; font-weight: 900; color: #a4471a; }
-.dd-move-ladder { display: inline-flex; gap: 2px; }
-.dd-move-ladder i { width: 17px; height: 22px; display: grid; place-items: center; border-radius: 5px; font-style: normal; font-size: 11px; font-weight: 900;
-  background: #f0a02033; color: #a4471a; }
-.dd-move-ladder i.now { background: linear-gradient(#ffcf4a, #f08a24); color: #fff; transform: scale(1.15); box-shadow: 0 2px 0 #a4471a;
-  background-size: 100% 100%; position: relative; overflow: hidden; }
-.dd-move-ladder i.now::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--slide, 0) * 100%); background: #fff6; }
-.dd-move-ladder i.gone { opacity: .3; text-decoration: line-through; }
-.dd-move-need { display: grid; gap: 2px; line-height: 1.05; }
-.dd-move-need small { font-size: 11px; font-weight: 700; color: #7a6688; }
-.dd-need-chips { display: inline-flex; gap: 3px; }
-.dd-need { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 13px; background: var(--c-soft); box-shadow: inset 0 0 0 2px var(--c); }
-.dd-need.this { animation: ddGate 1s ease-in-out infinite alternate; box-shadow: inset 0 0 0 2px var(--c), 0 0 8px var(--c); }
-.dd-need.open { width: auto; padding: 0 8px; font-size: 12px; font-weight: 900; color: #a4471a; background: #ffe39a; box-shadow: inset 0 0 0 2px #f0a020; }
-.dd-need.color-0 { --c: #4fb873; --c-soft: #c9efd5; } .dd-need.color-1 { --c: #f28a4b; --c-soft: #fdd9c0; }
-.dd-need.color-2 { --c: #56a6e6; --c-soft: #cbe5f9; } .dd-need.color-3 { --c: #b88be6; --c-soft: #e8d9f8; }
 /* big screens: the paper fills the height on the left, the controls stack in a column beside it */
 .dd.wide { display: grid; grid-template-columns: var(--dd-size) var(--dd-side, 330px); grid-template-rows: repeat(7, auto) 1fr;
   column-gap: 18px; justify-content: center; align-items: start; }
@@ -173,24 +97,102 @@
 .dd.wide > .dd-head { margin-top: 4px; }
 .dd.wide .dd-bar { width: 100%; margin-top: 4px; }
 .dd.wide .dd-form { flex-wrap: wrap; }
-.dd.wide .dd-move { justify-content: flex-start; }
-.dd-race-pill.collect { animation: ddGate 1s ease-in-out infinite alternate; }
-.dd-race-pill:not([class*="color-"]) { color: #5b4868; background: #fff; box-shadow: inset 0 0 0 2px #d9bf93; }
-/* the space you're standing on: get the drawing here to collect its color */
-.dd-space-g.here .dd-space { stroke: #ffd166; stroke-width: 4; filter: drop-shadow(0 0 4px #f0a020); }
-/* the scoreboard under the 3D board */
-.dd-3d-hud { position: absolute; left: 3%; right: 3%; bottom: 3%; display: grid; gap: 4px; pointer-events: none; }
-.dd-3d-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 10px; background: #fffaf0e8; color: #3c2a46;
-  font-weight: 800; font-size: clamp(11px, 2.6cqi, 15px); box-shadow: 0 2px 0 #c99659, 0 4px 10px #0005; animation: bannerIn .4s backwards; }
-.dd-3d-row.me { box-shadow: inset 0 0 0 2px #f08a24, 0 2px 0 #c99659, 0 4px 10px #0005; }
-.dd-3d-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dd-3d-name small { color: #7a6688; font-weight: 700; }
 .dd-race-chip.fresh { animation: ddFresh 1s .9s cubic-bezier(.3, 1.6, .5, 1) backwards; }
 @keyframes ddFresh { from { transform: scale(2.2) rotate(-30deg); opacity: 0; } }
 .dd-3d { container-type: inline-size; }
-/* three levels fill the view: the scoreboard shrinks to a strip of chips */
-.dd-3d[data-levels="3"] .dd-3d-hud { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; bottom: 2%; }
-.dd-3d[data-levels="3"] .dd-3d-row { padding: 2px 6px; gap: 4px; }
-.dd-3d[data-levels="3"] .dd-3d-name small, .dd-3d[data-levels="3"] .dd-race-count { display: none; }
-.dd-3d[data-levels="3"] .dd-3d-name { flex: none; max-width: 7em; }
-.dd-3d[data-levels="3"] .dd-race-chip { width: 18px; height: 18px; font-size: 10px; }
+/* 🎲 board race, just colors: player cards on top, a grid of colored spaces per level in the side panel */
+.dd-race-chip.color-0, .dd-tile.color-0, .dd-rings .color-0 { --c: #5fc98a; --c-dark: #23733f; }
+.dd-race-chip.color-1, .dd-tile.color-1, .dd-rings .color-1 { --c: #f79a5e; --c-dark: #a4471a; }
+.dd-race-chip.color-2, .dd-tile.color-2, .dd-rings .color-2 { --c: #5fb2ec; --c-dark: #1f5f97; }
+.dd-race-chip.color-3, .dd-tile.color-3, .dd-rings .color-3 { --c: #b993ea; --c-dark: #6a3aa0; }
+.dd .dd-cards { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.dd-pcard { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--pc) 10%, var(--panel, #241d33)); border: 1.5px solid color-mix(in srgb, var(--pc) 65%, transparent); }
+.dd-pcard.me { border-width: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--pc) 40%, transparent); }
+.dd-pcard .avatar { flex: none; width: 36px; height: 36px; }
+.dd-pcard-who { display: grid; flex: 1; min-width: 0; line-height: 1.2; }
+.dd-pcard-who b { font-weight: 900; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dd-pcard-who small { color: var(--muted); font-size: 13px; }
+.dd-rings { display: inline-flex; gap: 5px; flex: none; }
+.dd-rings i { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--c); transition: background .3s; }
+.dd-rings i.got { background: var(--c); animation: markIn .3s backwards; }
+/* phones: three slim cards in a row, the rings under the name */
+@media (max-width: 520px) {
+  .dd .dd-cards { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+  .dd-pcard { flex-wrap: wrap; padding: 7px 9px; gap: 4px; }
+  .dd-pcard .avatar { display: none; }
+  .dd-pcard-who { flex-basis: 100%; }
+  .dd-pcard-who small { font-size: 12px; }
+}
+/* the cards replace the room's player chips during a board race */
+#game:has(.dd.race) #players { display: none; }
+.dd-chip { position: absolute; top: 4%; left: 4%; z-index: 1; padding: 5px 14px; border-radius: 999px; background: #fcd9a8; color: #8a3b12;
+  font-weight: 900; font-size: 13px; text-transform: uppercase; letter-spacing: .02em; pointer-events: none; }
+.dd.race .dd-head { justify-content: center; }
+.dd.race .dd-round { text-transform: uppercase; letter-spacing: .06em; }
+/* the dock under the paper: time left and its bar, the blanks, the buzzer */
+.dd-dock { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 10px; padding: 10px 14px; border-radius: 14px; background: var(--panel, #241d33); }
+.dd-clock { display: grid; gap: 4px; flex: 1 1 110px; max-width: 170px; }
+.dd-clock small { color: var(--muted); font-size: 13px; }
+.dd-dock .dd-bar { width: 100%; margin: 0; }
+.dd-dock .dd-hint { flex: 2 1 120px; margin: 0; --cell: clamp(14px, calc(var(--dd-size) / 34), 24px); gap: 6px; }
+.dd-dock .dd-chime { flex: 1 1 200px; margin: 0; padding: 12px; font-size: 16px; text-transform: uppercase; }
+.dd-form { margin-top: 8px; }
+.dd.wide .dd-dock { flex-direction: column; align-items: stretch; }
+.dd.wide .dd-clock { max-width: none; }
+.dd-board.dd-board-race { gap: 10px; }
+.dd-lv { padding: 10px 12px 12px; border-radius: 12px; background: #ffffff0d; border: 2px solid transparent; transition: opacity .3s; }
+.dd-lv.mine { background: #fbf1dc; border-color: #f5b13d; color: #6b4b2a; }
+.dd-lv.dim { opacity: .45; filter: saturate(.6); }
+.dd-lv-label { display: flex; align-items: center; gap: 4px; min-height: 18px; margin-bottom: 6px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; }
+.dd-lv-label .dd-dot { width: 14px; height: 14px; margin-left: 2px; }
+.dd-lv-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.dd-tile { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1px; aspect-ratio: 1; border-radius: 6px; background: var(--c); }
+.dd-dot { width: 64%; height: 64%; min-width: 9px; min-height: 9px; border-radius: 50%; box-sizing: border-box; border: 2.5px solid #fff; box-shadow: 0 1px 3px #0006; }
+.dd-tile:has(.dd-dot + .dd-dot) .dd-dot { width: 44%; height: 44%; border-width: 1.5px; }
+.dd-dot.me { outline: 2px solid #2b2140; }
+.dd-dot.hop { animation: ddHop .6s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes ddHop { from { transform: translateY(-10px) scale(1.4); opacity: 0; } }
+.dd-race-note { margin: 4px 0 0; text-align: center; color: var(--muted); font-size: 13px; }
+.dd-race-goal { margin: 0; padding: 7px 10px; border-radius: 10px; text-align: center; background: #ffffff0f; color: #f5c050; font-size: 13px; font-weight: 700; }
+/* stacked, the paper is as wide as the column and as tall as the screen allows; the square drawing sits in the middle */
+.dd:not(.wide) > .dd-paper { aspect-ratio: auto; height: var(--dd-h, auto); }
+.dd:not(.wide) .dd-hint { --cell: clamp(14px, calc(var(--dd-h, 400px) / 26), 26px); }
+/* 🎨 the color this drawing wins you: a badge on the paper, a glow round it, a pulse on your square and ring */
+.dd { --c0: #5fc98a; --c1: #f79a5e; --c2: #5fb2ec; --c3: #b993ea; }
+.dd-prize { position: absolute; top: 4%; right: 4%; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 55%; padding: 5px 12px 5px 10px;
+  border-radius: 999px; background: #fffdf6; color: #3c2a46; box-shadow: 0 2px 8px #0003, inset 0 0 0 2px var(--c, #d9bf93); pointer-events: none; font-size: 13px; }
+.dd-prize small { font-weight: 700; color: #7a6688; font-size: 12px; }
+.dd-prize i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); flex: none; }
+.dd-prize b { font-weight: 900; text-transform: uppercase; color: var(--c-dark); }
+.dd-prize:not(.none) { animation: ddPrize 1.4s ease-in-out infinite alternate; }
+.dd-prize.color-0 { --c: #5fc98a; --c-dark: #23733f; } .dd-prize.color-1 { --c: #f79a5e; --c-dark: #a4471a; }
+.dd-prize.color-2 { --c: #5fb2ec; --c-dark: #1f5f97; } .dd-prize.color-3 { --c: #b993ea; --c-dark: #6a3aa0; }
+@keyframes ddPrize { to { box-shadow: 0 2px 8px #0003, inset 0 0 0 2px var(--c), 0 0 14px var(--c); } }
+.dd-paper.prize { box-shadow: 0 0 0 4px var(--prize), 0 0 26px var(--prize), 0 12px 32px #0008; }
+.dd-tile.here { outline: 3px solid #fff; outline-offset: 1px; }
+.dd-tile.prize { animation: ddTile 1s ease-in-out infinite alternate; }
+@keyframes ddTile { to { outline-color: #ffd166; box-shadow: 0 0 12px var(--c); } }
+.dd-rings i.want { animation: ddRing2 .9s ease-in-out infinite alternate; }
+@keyframes ddRing2 { to { background: var(--c); transform: scale(1.3); } }
+.dd-card-scene { font-size: 12px; font-weight: 700; color: #7a6688; font-style: italic; }
+/* 🎲 while the 3D board is up nothing sits on it: the answer moves to a ribbon above the paper */
+.dd.on3d .dd-answer { display: none; }
+.dd-ribbon { display: inline-flex; align-items: baseline; gap: 8px; padding: 3px 12px; border-radius: 999px; background: #fffdf6; color: #2b2140;
+  box-shadow: 0 2px 0 #ef476f55, 0 4px 10px #0004; animation: bannerIn .4s cubic-bezier(.2, 1.4, .4, 1); font-size: 13px; font-weight: 800; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dd-ribbon[hidden] { display: none; }
+.dd-ribbon b { color: #ef476f; font-size: 18px; font-weight: 900; letter-spacing: .02em; }
+.dd.on3d .dd-round { display: none; }
+.dd-3d { cursor: pointer; }
+/* 🧗 board stages: your level's help under the guess box, a word on the paper when you go up a level */
+.dd-help { margin: 2px auto 0; text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); }
+.dd-help[data-stage="3"] { color: #c08cf0; }
+.dd-wait.up { inset: auto 8% auto 8%; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 14px; border-radius: 14px;
+  background: #fff3d6f2; color: #6b3a00; box-shadow: 0 6px 18px #0005, inset 0 0 0 2px #f0a020; animation: bannerIn .5s cubic-bezier(.2, 1.4, .4, 1); z-index: 1; }
+.dd-wait.up b { font-size: clamp(20px, 5vw, 30px); font-weight: 900; }
+.dd-wait.up small { font-size: 14px; font-weight: 700; color: #8a5a1a; }
+.dd-chip.mystery { background: #e5d8f8; color: #5a3a8a; }
+.dd-pcard.moved { animation: ddMoved .6s 1.9s ease-in-out 3 alternate backwards; }
+@keyframes ddMoved { to { transform: translateY(-3px); box-shadow: 0 0 0 2px #ffd166, 0 6px 16px #ffd16677; } }
+.dd-dot-hint { fill: var(--ink, #2b2140); opacity: .45; animation: ddDot 1.4s ease-in-out infinite alternate; }
+@keyframes ddDot { to { opacity: .7; } }

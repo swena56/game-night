@@ -972,7 +972,7 @@ function renderLog(ui, view) {
     if (moment && !ui.compactLog && typeof Kit !== 'undefined') Kit.callout(moment.text, moment.tone || 'gold', {
       ms: 1700,
       sound: moment.sound || null,
-      placement: (view.gameId === 'midway' && view.midway?.kind === 'hoops') || view.gameId === 'basketball' ? 'edge' : '',
+      placement: ui.calloutPlacement?.(view) || ((view.gameId === 'midway' && view.midway?.kind === 'hoops') || view.gameId === 'basketball' ? 'edge' : ''),
     });
     const e = view.log.at(-1);
     if (e && lastLogId && !replay && !firstState && view.phase === 'playing' && !ui.ownSounds) {

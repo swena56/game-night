@@ -36,7 +36,8 @@ for count in (6, 10, 15):
         assert g.now() == room.paused + g.skew
 
 # No new picture accepts an existing picture's exact answer or synonym.
-assert len(DRAWINGS) == 249
+from games.doodle_art import BASE_COUNT
+assert BASE_COUNT == 249 and len(DRAWINGS) >= BASE_COUNT  # generated pictures append after the hand-drawn ones
 seen = {}
 for entry in DRAWINGS:
     for name in {norm(x) for x in (entry[0], *entry[2])}:
@@ -118,7 +119,60 @@ print('ok: board steps by speed, color collection, gate laps and level ups')
 room = server.Room('BOARDREVEAL')
 room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle'); room.settings.update(progression='board'); room.start()
 g = room.game; g.reveal(None)
-assert abs((g.end - g.now()) - D.BOARD_REVEAL_SECS) < .1, 'board race lingers on the reveal for the 3D board'
+assert abs((g.end - g.now()) - D.REVEAL_SECS) < .1, 'nobody moved: no wait for the 3D board'
+assert D.board_reveal_secs(6) > D.board_reveal_secs(1) > D.REVEAL_SECS and D.board_reveal_secs(6, True) <= D.BOARD_REVEAL_SECS
+clock = [g.end + .01]; g.now = lambda: clock[0]; g.process(); clock[0] = g.t0 + 1
+ann = room.players[g.room.contenders()[0].id]
+g.guess(ann, g.pic[0])
+assert abs((g.end - g.now()) - D.board_reveal_secs(ann.g.board_last)) < .1, 'the board stays up for the hops'
+del g.now
+
+# 🧗 Board stages: the leader's level picks the picture's tier, each player's own level sets their help.
+from games.doodle_art import TIERS
+room = server.Room('STAGES')
+ann, bo = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='board', board_levels=3); room.start()
+g = room.game
+assert g.stage_of(1) == 1 and g.stage_of(2) == 2 and g.stage_of(3) == 3
+assert TIERS[g.queue[0]] == 1, 'everyone on level 1: warm-up pictures'
+assert g.view(ann)['doodle']['board_race']['stage']['mine'] == 1
+ann.g.board_level = 3
+for _ in range(6):
+    g.reveal(None); clock = [g.end + .01]; g.now = lambda: clock[0]; g.process(); del g.now
+    assert TIERS[g.queue[-1]] in (2, 3) or not any(TIERS[i] in (2, 3) and i not in g.queue[:-1] and DRAWINGS[i][1] in D.BOARD_GROUPS[(g.round - 1) % 4] for i in range(len(DRAWINGS))), 'a leader on level 3: expert pictures'
+assert len(set(g.queue)) == len(g.queue), 'no picture twice in a race'
+assert g.view(bo)['doodle']['board_race']['stage'] == {'picture': 3, 'picture_name': 'Expert', 'mine': 1, 'name': 'Warm-up', 'note': D.STAGES[1]['note']}
+clock = [g.t0 + .4 * g.draw_secs()]; g.now = lambda: clock[0]; g.draw_now = lambda: clock[0]
+assert set(g.view(bo)['doodle']['hint']) <= {'_', ' '} and g.view(bo)['doodle']['hint'], 'level 1: blanks at 35% drawn'
+assert g.view(ann)['doodle']['hint'] == '' and g.view(ann)['doodle']['category'], 'level 3: no blanks yet, category from 30%'
+clock[0] = g.t0 + .2 * g.draw_secs()
+assert g.view(ann)['doodle']['category'] is None, 'level 3: no category at first'
+clock[0] = g.t0 + .4 * g.draw_secs()
+assert g.view(bo)['doodle']['category'], 'level 1 always sees the category'
+clock[0] = g.t0 + g.draw_secs() + D.GRACE_SECS - .1
+assert g.view(ann)['doodle']['hint'][0] == '_' or g.pic[0][0] == ' ', 'level 3: never a first letter'
+assert sum(c not in '_ ' for c in g.view(ann)['doodle']['hint']) == 0, 'level 3: no late letters'
+assert sum(c not in '_ ' for c in g.view(bo)['doodle']['hint']) >= 1, 'level 1: letters by the end'
+assert D.board_steps(.99, D.STAGES[3]['min_steps']) == 2 and D.board_steps(.99) == 1
+clock[0] = g.t0 + .01
+vb, va = g.view(bo)['doodle'], g.view(ann)['doodle']
+assert len(vb['dots']) == len(g.pic[3]) - g.shown() and 'dots' not in va, 'warm-up players see where the lines start'
+assert vb['dots'][0] == [round(g.stroke_points[g.shown()][0][0], 1), round(g.stroke_points[g.shown()][0][1], 1)]
+del g.now, g.draw_now
+# expert pictures mix up their stroke order, the same way every time
+g2 = room.game
+g2.round = 4; g2.queue[3:] = [g2.queue[3]]; ann.g.board_level = 3; g2.round = 3
+import random as _r
+st = _r.getstate(); g2.rng = _r.Random(1); g2.new_picture(); a1 = list(g2.pic[3]); n1 = g2.queue[-1]
+g2.round = 3; g2.queue.pop(); g2.queue.append(n1); g2.queue.pop(); g2.rng = _r.Random(1); g2.new_picture()
+assert g2.pic[3] == a1 and g2.pic_stage == 3
+orig = [p for path in DRAWINGS[n1][3] for p in __import__('re').split(r'(?=M)', path) if p.strip()]
+if not g2.scene and len(orig) > 2:
+    assert sorted(a1) == sorted(orig) and a1[-1] == orig[0], 'outline drawn last'
+# classic rooms keep the usual hints
+room = server.Room('CLASSIC'); ann = room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle'); room.settings.update(progression='classic'); room.start()
+assert room.game.help_for(ann) is D.CLASSIC_HELP and room.game.picture_stage() is None
+print('ok: board stages pick harder pictures for the leader and give trailing players more help')
 
 # Two guesses per picture, then you sit it out; when everyone is out the picture ends.
 room = server.Room('TRIES')
@@ -244,3 +298,25 @@ room = server.Room('DEFAULTS')
 room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle')
 assert room.settings['progression'] == 'board' and room.settings['mode'] == 'chime', (room.settings['progression'], room.settings['mode'])
 print('ok: Doodle Dash defaults to a chime-in board race')
+
+# Generated art (tools/doodle_gen.py): every extra drawing and scene passes the same checks the generator uses,
+# and scenes come up in play with the answer unchanged and the phrase shown at the reveal.
+import subprocess
+assert subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), '..', 'tools', 'doodle_gen.py'), 'check'],
+                      capture_output=True).returncode == 0, 'tools/doodle_gen.py check'
+from games.doodle_art import SCENES
+import games.doodle as DD
+if SCENES:
+    old, DD.SCENE_CHANCE = DD.SCENE_CHANCE, 1.0
+    room = server.Room('SCENE'); room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle'); room.settings.update(progression='classic'); room.start()
+    g = room.game
+    if g.pic[0] not in SCENES:  # redraw this round as a picture that has scenes
+        g.queue[g.round - 1] = next(i for i, d in enumerate(DRAWINGS) if d[0] in SCENES)
+        g.round -= 1; g.new_picture()
+    assert g.scene and g.scene in g.pic[2], g.scene
+    look = next(v for v in SCENES[g.pic[0]] if v['phrase'] == g.scene)
+    assert g.pic[3] == [p for path in look['strokes'] for p in re.split(r'(?=M)', path) if p.strip()]
+    g.reveal(None)
+    assert g.view(room.players[room.order[0]])['doodle']['scene'] == g.scene
+    DD.SCENE_CHANCE = old
+print(f'ok: generated art checks out and {sum(map(len, SCENES.values()))} scenes play')

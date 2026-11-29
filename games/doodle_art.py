@@ -812,3 +812,51 @@ _DETAILS = {
 }
 DRAWINGS = [(name, category, aliases, strokes + _DETAILS.get(name, []))
             for name, category, aliases, strokes in DRAWINGS]
+
+# ---------- generated art (tools/doodle_gen.py), checked with the same stroke functions the server uses
+# doodle_extra.json: more pictures, appended after the hand-drawn ones (saved games remember pictures by index,
+# so the file only ever grows). doodle_scenes.json: {answer: [{phrase, scene, strokes}]}, other looks of a
+# picture ("cat in the rain"), the same answer with a few prop strokes after the subject.
+import json as _json
+import os as _os
+
+BASE_COUNT = len(DRAWINGS)
+
+
+def _load(name, empty):
+    path = _os.path.join(_os.path.dirname(__file__), name)
+    try:
+        with open(path) as f:
+            return _json.load(f)
+    except FileNotFoundError:
+        return empty
+
+
+DRAWINGS += [tuple(d) for d in _load("doodle_extra.json", [])]
+SCENES = _load("doodle_scenes.json", {})
+
+
+# ---------- how hard each picture is to guess (1 easy, 2 medium, 3 hard), for the board race's levels.
+# A rough score from the answer: long or multi-word names, no other accepted names, and very bare or very busy
+# drawings are harder. Pictures are ranked by it and split about 40 / 35 / 25. TIER_OVERRIDES pins one by name.
+TIER_OVERRIDES = {}
+
+
+def _difficulty(d):
+    name, _, aliases, strokes = d[:4]
+    n = sum(len([p for p in s.split("M") if p.strip()]) for s in strokes)
+    return ((" " in name) * 2 + (len(name) >= 8) + (len(name) >= 11) + (not aliases)
+            + (n <= 3) + (n >= 14) + (len(name) <= 4) * -1)
+
+
+def _tiers():
+    order = sorted(range(len(DRAWINGS)), key=lambda i: (_difficulty(DRAWINGS[i]), len(DRAWINGS[i][0]), DRAWINGS[i][0]))
+    out = [0] * len(DRAWINGS)
+    for rank, i in enumerate(order):
+        out[i] = 1 if rank < 0.4 * len(order) else 2 if rank < 0.75 * len(order) else 3
+    for i, d in enumerate(DRAWINGS):
+        out[i] = TIER_OVERRIDES.get(d[0], out[i])
+    return out
+
+
+TIERS = _tiers()
