@@ -49,7 +49,9 @@ const assert = require('assert');
       await page.locator('#ddGuess').fill('next guess');
       await page.locator('#ddGuess').press('Enter');
       assert.strictEqual(await page.evaluate(() => sent.length), 1, 'second guess sends at once');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id === 'ddGuess'), !mobile, 'submitting dismisses the touch keyboard and keeps desktop focus');
       await page.evaluate(() => {state.doodle.tries_left=2; UI.doodle.render(state,ctx);});
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id === 'ddGuess'), !mobile, 'a response does not reopen the touch keyboard');
       await page.evaluate(() => {state.doodle.strokes=['M10 10 L90 90']; state.doodle.age=0; UI.doodle.render(state,ctx);});
       assert(await page.locator('#ddWait').isHidden(), 'drawing wait clears when ink arrives');
       // the marker filter's region is fixed to the canvas: a bounding-box region hid flat strokes and made lines flicker
@@ -146,6 +148,46 @@ const assert = require('assert');
       await page.waitForTimeout(20);
       const shown = await partial.evaluate(e => 1 - (parseFloat(getComputedStyle(e).strokeDashoffset) || 0));
       assert(shown > 0.99, `finished line stays drawn (${shown})`);
+      // Expert hidden category never renders as "null" in turnText; trailing catch-up shows its color prize.
+      assert.strictEqual(await page.evaluate(() => UI.doodle.turnText({ phase: 'playing', doodle: { stage: 'draw', round: 4, board_race: {}, category: null } })), '✏️ Picture 4 — ???');
+      await page.evaluate(() => {
+        state.doodle.stage = 'draw';
+        state.doodle.board_race = { ...state.doodle.board_race, catch_up: true, players: [{ id: 'a', level: 1, position: 0, colors: 1, last: 0, score: 2 }, { id: 'b', level: 2, position: 3, colors: 0, last: 0, score: 8 }] };
+        UI.doodle.render(state, ctx);
+      });
+      assert.match(await page.locator('#ddPrize').textContent(), /Catch-up.*Orange/, 'trailing player sees catch-up color prize');
+      // Fast delta stroke updates animate in place without a full render; close-miss & duplicate-guess guard work.
+      await page.evaluate(() => {
+        state.doodle.round = 4; state.doodle.stage = 'draw'; state.doodle.partial_ink = true;
+        state.doodle.strokes = ['M0 0 L10 0']; state.doodle.tries_left = 2; state.doodle.max_tries = 2; state.doodle.close_miss = false;
+        UI.doodle.render(state, ctx);
+        UI.doodle.fast({ r: 4, i: 0, d: 'M0 0 L60 0', drawn: 0.6, left: 15 });
+      });
+      assert.strictEqual(await page.locator('#ddSvg path').getAttribute('d'), 'M0 0 L60 0', 'fast delta updates active stroke');
+      await page.evaluate(() => { sent.length = 0; state.doodle.tries_left = 1; state.doodle.close_miss = true; UI.doodle.render(state, ctx); });
+      assert.match(await page.locator('#ddStatus').textContent(), /So close!.*1 guess left/, 'close miss shows hot hint');
+      await page.locator('#ddGuess').fill('sandwich');
+      await page.locator('#ddGuess').press('Enter');
+      assert.strictEqual(await page.evaluate(() => sent.length), 1, 'first guess sends');
+      await page.waitForTimeout(400);
+      await page.locator('#ddGuess').fill('sandwich');
+      await page.locator('#ddGuess').press('Enter');
+      assert.strictEqual(await page.evaluate(() => sent.length), 1, 'duplicate guess on same picture blocked client-side');
+      assert.match(await page.locator('#ddStatus').textContent(), /Already tried/, 'duplicate guess shows nudge');
+      // Post-game gallery shows match highlights and supports stroke-by-stroke replay.
+      await page.evaluate(() => {
+        state.phase = 'over'; state.doodle.stage = 'reveal';
+        state.doodle.gallery = [{ round: 1, category: 'Animal', answer: 'cat', aliases: ['kitty'], strokes: ['M10 10 L90 10', 'M10 50 L90 50'], solvers: [['a', 9]], guesses: [{ pid: 'a', text: 'cat', accepted: true }], fastest: { pid: 'a', secs: 2.1, frac: 0.12 } }];
+        state.doodle.highlights = { quickest: { pid: 'a', answer: 'cat', secs: 2.1, pct: 12, round: 1 }, streak: { pid: 'a', count: 3 }, most: { pid: 'a', count: 5, total: 6 } };
+        UI.doodle.render(state, ctx);
+      });
+      assert(await page.locator('#ddHighlights').isVisible(), 'match highlights render in post-game gallery');
+      assert.match(await page.locator('#ddHighlights').textContent(), /Quickest draw.*2\.1s.*Longest streak.*3 in a row/s);
+      await page.locator('.dd-replay-btn').click();
+      assert.strictEqual(await page.locator('.dd-replay-btn').getAttribute('aria-pressed'), 'true', 'replay starts on click');
+      assert(await page.locator('.dd-gallery-art').evaluate((el) => el.classList.contains('replaying')));
+      await page.locator('.dd-replay-btn').click();
+      assert.strictEqual(await page.locator('.dd-replay-btn').getAttribute('aria-pressed'), 'false', 'replay stops on second click');
       await page.evaluate(()=>UI.doodle.unmount());
       await context.close();
       console.log(`ok ${mobile?'touch':'desktop'} focus, drawing, pause, board and layout`);

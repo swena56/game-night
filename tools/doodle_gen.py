@@ -29,6 +29,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 from games.doodle_art import DRAWINGS, BASE_COUNT, arc, circle, ellipse, poly, rect  # noqa: E402
 from games.doodle import norm, stroke_length, stroke_points  # noqa: E402
+from games.doodle_scenes import SCENE_TEMPLATES as SCENES, bbox, fit, pen_strokes, transform  # noqa: E402
 
 SCENES_FILE = os.path.join(ROOT, "games", "doodle_scenes.json")
 EXTRA_FILE = os.path.join(ROOT, "games", "doodle_extra.json")
@@ -36,45 +37,6 @@ GROUP_CATEGORY = {"Nature": "Nature", "Food": "Food", "Places & Travel": "Place"
 MAX_STROKES = 16       # pen strokes after splitting at M; each takes at least 0.7 s of the drawing clock
 MIN_STROKE_LEN = 0.5   # shorter marks don't show
 CANVAS = (-4, 104)     # the paper's viewBox
-TOKEN = re.compile(r"[MLCQZ]|-?(?:\d+\.?\d*|\.\d+)")
-ARGS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
-
-
-# -- paths ------------------------------------------------------------------------------------------------
-
-def pen_strokes(paths):
-    """The strokes exactly as the server reveals them (new_picture splits compound paths at each M)."""
-    return [part.strip() for path in paths for part in re.split(r"(?=M)", path) if part.strip()]
-
-
-def transform(path, fn):
-    """Map every coordinate pair of an absolute path through fn((x, y)) → (x, y)."""
-    out, tokens, i = [], TOKEN.findall(path), 0
-    while i < len(tokens):
-        cmd = tokens[i]; i += 1
-        if cmd not in ARGS:
-            raise ValueError(f"bad path command {cmd!r} in {path[:40]}")
-        nums = [float(t) for t in tokens[i:i + ARGS[cmd]]]; i += ARGS[cmd]
-        pts = [fn((nums[k], nums[k + 1])) for k in range(0, len(nums), 2)]
-        out.append(cmd + " ".join(f"{x:g} {y:g}" for x, y in ((round(a, 1), round(b, 1)) for a, b in pts)))
-    return " ".join(out)
-
-
-def bbox(paths):
-    pts = [p for s in pen_strokes(paths) for p in stroke_points(s)]
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-def fit(paths, box, align="center"):
-    """Scale (keeping the aspect) and move a drawing into box = (x0, y0, x1, y1); 'bottom' sits it on the box floor."""
-    ax0, ay0, ax1, ay1 = bbox(paths)
-    bx0, by0, bx1, by1 = box
-    s = min((bx1 - bx0) / max(1e-6, ax1 - ax0), (by1 - by0) / max(1e-6, ay1 - ay0))
-    w, h = (ax1 - ax0) * s, (ay1 - ay0) * s
-    ox = bx0 + ((bx1 - bx0) - w) / 2
-    oy = by1 - h if align == "bottom" else by0 + ((by1 - by0) - h) / 2
-    return [transform(p, lambda q: (ox + (q[0] - ax0) * s, oy + (q[1] - ay0) * s)) for p in paths]
 
 
 def problems(entry):
@@ -110,64 +72,7 @@ def problems(entry):
     return errs
 
 
-# -- scenes: a phrase from the list = an existing drawing + a few prop strokes ------------------------------
-# box: where the subject goes; props: strokes added after the subject (it stays the main clue, so it draws
-# first). Each prop path is one continuous pen line where possible: every M costs a 0.7 s stroke.
-WAVES = "M4 86 Q16 80 28 86 Q40 92 52 86 Q64 80 76 86 Q88 92 96 86"
-GROUND = "M4 88 Q30 82 50 88 Q72 94 96 86"
-CLOUD = "M20 22 Q20 11 32 13 Q38 4 50 8 Q60 2 68 11 Q81 10 80 22 Z"
-TREE = [rect(76, 58, 8, 34), circle(80, 40, 17)]
-ROCK = "M22 94 Q18 76 34 72 Q50 64 66 72 Q84 76 80 94 Z"
-FENCE = "M4 94 L4 80 L9 75 L14 80 L14 94 L24 94 L24 80 L29 75 L34 80 L34 94 L66 94 L66 80 L71 75 L76 80 L76 94 L86 94 L86 80 L91 75 L96 80 L96 94"
-SCENES = {
-    # nature
-    "in the rain": ((20, 34, 80, 96), "center", [CLOUD, poly((32, 27), (29, 33)), poly((50, 27), (47, 33)), poly((68, 27), (65, 33))]),
-    "in snow": ((18, 16, 82, 86), "bottom", [GROUND, circle(14, 14, 2), circle(86, 22, 2), circle(24, 40, 1.6)]),
-    "in winter": ((16, 14, 84, 86), "bottom", [GROUND, circle(10, 12, 2), circle(90, 16, 2), circle(88, 44, 1.6)]),
-    "at sunset": ((20, 18, 80, 84), "bottom", [poly((4, 84), (96, 84)), arc(80, 84, 12, 180, 360)]),
-    "at sunrise": ((20, 18, 80, 84), "bottom", [poly((4, 84), (96, 84)), arc(20, 84, 12, 180, 360), poly((20, 66), (20, 60))]),
-    "at night": ((16, 22, 78, 94), "center", ["M88 8 Q74 16 86 30 Q76 22 88 8 Z", poly((70, 10), (72, 14), (76, 15), (72, 16), (70, 20), (68, 16), (64, 15), (68, 14), close=True)]),
-    "beside a tree": ((6, 30, 64, 94), "bottom", TREE),
-    "resting under a tree": ((24, 62, 76, 94), "bottom", [ellipse(50, 26, 36, 20), rect(46, 46, 8, 14)]),
-    "crossing a stream": ((18, 12, 82, 82), "bottom", [WAVES, "M4 95 Q20 90 36 95 Q52 100 68 95 Q84 90 96 95"]),
-    "beside a stream": ((14, 8, 86, 76), "bottom", [WAVES, "M4 95 Q20 90 36 95 Q52 100 68 95 Q84 90 96 95"]),
-    "drinking water": ((16, 10, 84, 80), "bottom", [WAVES]),
-    "beside a pond": ((10, 8, 70, 78), "bottom", [ellipse(66, 87, 30, 8)]),
-    "on a rock": ((22, 6, 78, 70), "bottom", [ROCK]),
-    "beside a rock": ((6, 18, 66, 94), "bottom", ["M66 94 Q64 80 78 77 Q94 78 95 94 Z"]),
-    "looking over a rock": ((24, 10, 76, 72), "center", [ROCK]),
-    "standing on grass": ((14, 8, 86, 86), "bottom", [poly((4, 90), (10, 84), (14, 90), (22, 82), (28, 90), (36, 84), (42, 90), (50, 82), (56, 90), (64, 84), (70, 90), (78, 82), (84, 90), (92, 84), (96, 90))]),
-    "on a hill": ((26, 8, 74, 64), "bottom", ["M2 98 Q50 52 98 98"]),
-    "in a pot": ((26, 6, 74, 66), "bottom", [poly((30, 66), (70, 66), (64, 96), (36, 96), close=True), rect(27, 62, 46, 6)]),
-    "in a garden": ((18, 8, 82, 74), "bottom", [FENCE]),
-    "with a garden": ((14, 6, 86, 74), "bottom", [FENCE]),
-    "on a branch": ((24, 6, 80, 72), "bottom", ["M2 76 Q40 70 98 80", poly((72, 77), (84, 66))]),
-    "in a nest": ((24, 6, 76, 72), "bottom", ["M20 64 Q50 100 80 64", poly((24, 70), (32, 80), (40, 70), (50, 82), (60, 70), (68, 80), (76, 70))]),
-    "with a butterfly": ((6, 26, 72, 94), "center", ["M84 18 Q74 6 76 18 Q74 30 84 18 Q94 6 92 18 Q94 30 84 18"]),
-    # food
-    "on a plate": ((26, 18, 74, 74), "bottom", [ellipse(50, 74, 42, 13), ellipse(50, 74, 29, 8)]),
-    "on a dessert plate": ((30, 22, 70, 74), "bottom", [ellipse(50, 74, 34, 11)]),
-    "in a bowl": ((26, 14, 74, 62), "bottom", ["M12 58 L88 58 Q86 94 50 94 Q14 94 12 58 Z"]),
-    "on a tray": ((20, 18, 80, 80), "bottom", [poly((8, 80), (92, 80), (86, 90), (14, 90), close=True)]),
-    "on a cutting board": ((16, 16, 74, 74), "bottom", [poly((6, 74), (80, 74), (80, 94), (6, 94), close=True), poly((80, 80), (94, 80), (94, 88), (80, 88))]),
-    "in a lunchbox": ((24, 40, 76, 86), "center", [rect(16, 36, 68, 56), "M38 36 Q50 22 62 36"]),
-    "in a takeout box": ((28, 14, 72, 54), "bottom", [poly((18, 50), (82, 50), (74, 94), (26, 94), close=True), poly((18, 50), (10, 36)), poly((82, 50), (90, 36))]),
-    "in a gift box": ((28, 6, 72, 50), "bottom", [rect(22, 58, 56, 36), rect(18, 50, 64, 9), poly((50, 50), (50, 94))]),
-    "in a grocery bag": ((26, 6, 74, 54), "bottom", [poly((20, 48), (80, 48), (75, 95), (25, 95), close=True), "M34 48 Q34 36 42 36 Q50 36 50 48"]),
-    "with a fork": ((4, 18, 70, 90), "center", ["M80 20 L80 34 Q86 42 92 34 L92 20", poly((86, 38), (86, 94))]),
-    "beside a knife": ((4, 18, 70, 90), "center", ["M86 10 Q96 36 90 58 L84 58 Z", rect(83, 58, 8, 34)]),
-    "with a drink": ((4, 24, 66, 92), "bottom", [poly((72, 40), (92, 40), (89, 92), (75, 92), close=True), poly((86, 40), (92, 22))]),
-    "beside a cup of tea": ((4, 22, 64, 92), "bottom", ["M68 62 L92 62 Q92 90 80 90 Q68 90 68 62 Z", "M92 68 Q100 70 92 80", "M78 54 Q72 46 80 40 Q86 34 80 28"]),
-    # places
-    "with a flag": ((6, 26, 76, 94), "bottom", ["M88 94 L88 10 L66 18 L88 26"]),
-    "with a signpost": ((4, 26, 70, 94), "bottom", ["M84 94 L84 20", poly((70, 20), (94, 20), (99, 26), (94, 32), (70, 32), close=True)]),
-    "beside a road": ((14, 6, 86, 72), "bottom", [poly((2, 78), (98, 78)), poly((2, 96), (98, 96))]),
-    # things
-    "on a shelf": ((22, 10, 78, 76), "bottom", [rect(6, 76, 88, 6), poly((20, 82), (20, 94)), poly((80, 82), (80, 94))]),
-    "in a display case": ((26, 26, 74, 84), "bottom", [rect(16, 16, 68, 70), poly((8, 90), (92, 90))]),
-    "with a price tag": ((6, 26, 72, 94), "center", [poly((72, 8), (94, 8), (94, 26), (72, 26), (64, 17), close=True), circle(71, 17, 1.8)]),
-    "beside a ruler": ((18, 6, 82, 72), "bottom", [rect(6, 80, 88, 12), "M16 80 L16 86 L16 80 L28 80 L28 84 L28 80 L40 80 L40 86 L40 80 L52 80 L52 84 L52 80 L64 80 L64 86 L64 80 L76 80 L76 84 L76 80 L88 80 L88 86"]),
-}
+# -- scene helpers (templates live in games/doodle_scenes.py so runtime composes them dynamically) --------
 
 
 def drawn_names():
@@ -247,11 +152,13 @@ def bases(words):
 
 def cmd_scenes(path):
     out, skipped = make_scenes(load_words(path))
+    compact = {ans: [v["scene"] if v["phrase"] == f"{ans} {v['scene']}" else [v["scene"], v["phrase"]] for v in vs]
+               for ans, vs in out.items()}
     with open(SCENES_FILE, "w") as f:
-        json.dump(out, f, separators=(",", ":"), sort_keys=True)
+        json.dump(compact, f, separators=(",", ":"), sort_keys=True)
         f.write("\n")
-    n = sum(len(v) for v in out.values())
-    print(f"wrote {n} scenes for {len(out)} drawings → {os.path.relpath(SCENES_FILE, ROOT)}")
+    n = sum(len(v) for v in compact.values())
+    print(f"wrote {n} scenes for {len(compact)} drawings → {os.path.relpath(SCENES_FILE, ROOT)}")
     if skipped:
         print("phrases whose subject has no drawing yet (add it, then rerun):",
               ", ".join(f"{k} ×{v}" for k, v in sorted(skipped.items(), key=lambda kv: -kv[1])[:8]))

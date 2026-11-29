@@ -1,22 +1,26 @@
 // Doodle Dash: strokes arrive from the server as they start; each new stroke animates over its time slot.
 UI.doodle = (() => {
   let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '', endSeen = false;
-  let focusRound = 0;
-  let penTip = null, penPath = null, penShape = '', penLength = 0;
-  let boardKey = '';
+  let focusRound = 0, tried = { round: 0, set: new Set() }, lastSendAt = -1e9, dupeNote = '', dupeTimer = 0;
+  let inkLayer = null, penTip = null, penPath = null, penShape = '', penLength = 0, penAnim = null, penStartOffset = 0, penUseCss = false;
+  let boardKey = '', galleryKey = '', revealKey = '', solversKey = '', pausedInkKey = '';
+  let fitObserver = null, mqFine = null, mqCoarse = null;
   let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
   const NS = 'http://www.w3.org/2000/svg';
   const MARKERS = ['#2b2140', '#1d4ed8', '#b91c1c', '#047857', '#7c3aed', '#c2410c'];
   const $ = (id) => document.getElementById(id);
+  const isFinePointer = () => (mqFine ||= matchMedia('(hover: hover) and (pointer: fine)')).matches;
+  const isCoarsePointer = () => (mqCoarse ||= matchMedia('(pointer: coarse)')).matches;
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
+    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; galleryKey = ''; revealKey = ''; solversKey = ''; pausedInkKey = ''; stageSeen = null; upUntil = 0;
+    tried = { round: 0, set: new Set() }; lastSendAt = -1e9; dupeNote = ''; clearTimeout(dupeTimer); dupeTimer = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden><span class="dd-3d-tip" aria-hidden="true">Tap to view drawing</span></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
       <div class="dd-dock">
-        <div class="dd-clock"><small id="ddLeft"></small><div class="dd-bar"><span id="ddBar"></span></div></div>
+        <div class="dd-clock"><small id="ddLeft"></small></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
         <div id="ddRaceResult" class="dd-race-result" hidden></div>
         <div id="ddHint" class="dd-hint"></div>
@@ -28,15 +32,33 @@ UI.doodle = (() => {
         <button class="primary" id="ddSend">Guess</button>
       </form>
       <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
-    side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
+    side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddHighlights" class="dd-highlights" hidden></div><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
-    penTip = penPath = null; penShape = ''; penLength = 0;
+    inkLayer = null; penTip = penPath = penAnim = null; penShape = ''; penLength = 0; penStartOffset = 0; penUseCss = false;
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
     const send = () => {
       if ($('ddSend').disabled) return;
       const text = $('ddGuess').value.trim();
       if (!text) return;
+      const now = performance.now();
+      if (now - lastSendAt < 350) return;  // guard against accidental double-taps
+      const round = S?.doodle?.round || 0;
+      const key = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (tried.round !== round) { tried = { round, set: new Set() }; }
+      if (key && tried.set.has(key) && S?.doodle?.stage === 'draw') {
+        const form = $('ddForm');
+        form.classList.remove('miss'); void form.offsetWidth; form.classList.add('miss');
+        ctx.buzz?.(30);
+        dupeNote = `Already tried “${text.slice(0, 24)}”`;
+        clearTimeout(dupeTimer); dupeTimer = setTimeout(() => { dupeNote = ''; tick(); }, 1800);
+        $('ddGuess').select?.();
+        tick();
+        return;
+      }
+      if (key) tried.set.add(key);
+      lastSendAt = now; dupeNote = ''; clearTimeout(dupeTimer);
       $('ddGuess').value = '';
+      if (isCoarsePointer()) $('ddGuess').blur();
       ctx.quiet(ctx.act('guess', { text }));
     };
     // (#476) swipe keyboards (Gboard, SwiftKey) put the word in through a composition, and their keys arrive as
@@ -47,9 +69,12 @@ UI.doodle = (() => {
     guess.addEventListener('compositionstart', () => { composing = true; });
     guess.addEventListener('compositionend', () => {
       composing = false;
-      if (sendAfter) { sendAfter = false; requestAnimationFrame(send); }
+      if (sendAfter) { sendAfter = false; setTimeout(send, 0); }
     });
-    guess.addEventListener('input', () => { if (guess.value.trim()) chimeIfFree(); });
+    guess.addEventListener('input', () => {
+      if (dupeNote) { dupeNote = ''; clearTimeout(dupeTimer); }
+      if (guess.value.trim()) chimeIfFree();
+    });
     guess.addEventListener('beforeinput', (e) => {  // some keyboards send their ↵ as a line break rather than a submit
       if (e.inputType === 'insertLineBreak') { e.preventDefault(); $('ddForm').requestSubmit?.(); }
     });
@@ -73,8 +98,11 @@ UI.doodle = (() => {
     document.addEventListener('keydown', keyChime, true);
     addEventListener('resize', fit);
     visualViewport?.addEventListener('resize', fit);
+    if (typeof ResizeObserver === 'function') {
+      fitObserver = new ResizeObserver(fit);
+      fitObserver.observe(main.querySelector('.dd'));
+    }
     tickTimer = setInterval(tick, 200);
-    penFrame = requestAnimationFrame(drawPen);
   }
 
   // 🔔 in Chime in first, almost any key rings the chime — a letter also starts your answer in the guess box
@@ -94,6 +122,7 @@ UI.doodle = (() => {
     if (t !== guess && t?.matches?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;  // chat and the like
     if (['modal', 'chatPanel', 'prefsPanel', 'gameMenu'].some((id) => { const el = document.getElementById(id); return el && !el.hidden; })) return;
     if (t === guess && e.key === 'Enter' && guess.value.trim()) return;  // a typed answer sends (and chimes) as it is
+    if (t === guess && performance.now() - chimedAt < 1200) return;  // rapid typing while waiting for chime ack
     btn.click();
     if (t === guess && e.key.length === 1) return;  // the letter goes into the box on its own
     e.preventDefault();
@@ -108,7 +137,7 @@ UI.doodle = (() => {
   function fit() {
     const dd = host?.querySelector('.dd'), paper = dd?.querySelector('.dd-paper');
     if (!paper?.isConnected) return;
-    const typing = document.activeElement === $('ddGuess') && matchMedia('(pointer: coarse)').matches;
+    const typing = document.activeElement === $('ddGuess') && isCoarsePointer();
     const width = dd.clientWidth, view = innerHeight;
     if (!width) return;
     const ddTop = dd.getBoundingClientRect().top + scrollY;
@@ -146,9 +175,13 @@ UI.doodle = (() => {
 
   function unmount() {
     removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
+    fitObserver?.disconnect(); fitObserver = null;
     document.removeEventListener('keydown', keyChime, true);
     host = null; fitKey = ''; fitSize = 0; fitTall = 0;
-    clearInterval(tickTimer); cancelAnimationFrame(penFrame); for (const k in rings) delete rings[k];
+    clearInterval(tickTimer); cancelAnimationFrame(penFrame); penFrame = 0; for (const k in rings) delete rings[k];
+    $('ddGallery')?.querySelectorAll('.dd-gallery-art').forEach((img) => img._replayStop?.());
+    clearTimeout(dupeTimer); dupeTimer = 0; dupeNote = '';
+    inkLayer = penTip = penPath = penAnim = null;
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
     board3d?.dispose(); board3d = null;
     cancelAnimationFrame(fxFrame); fxFrame = 0; fxStopObserve?.(); fxStopObserve = null; fxCanvas = null; fx = null; rockets = [];
@@ -199,71 +232,91 @@ UI.doodle = (() => {
     }, 1300);  // first a moment on the finished drawing and its answer
   }
 
+  function ensurePen() {
+    const active = penPath && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused && !S.doodle.chime;
+    if (active) {
+      if (!penFrame) penFrame = requestAnimationFrame(drawPen);
+    } else if (penTip?.isConnected) {
+      penTip.style.display = 'none';
+    }
+  }
+
   function drawPen() {
+    penFrame = 0;
     if (!svg?.isConnected) return;
     if (!penTip?.isConnected) { penTip = document.createElementNS(NS, 'circle'); penTip.setAttribute('class', 'dd-pen-tip'); penTip.setAttribute('r', '1.5'); svg.append(penTip); }
     const tip = penTip, path = penPath;
-    const visible = path && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused;
+    const visible = path && S?.doodle?.stage === 'draw' && S.doodle.drawn < 1 && !S.paused && !S.doodle.chime;
     tip.style.display = visible ? '' : 'none';
-    if (visible) {
-      const shape = path.getAttribute('d');
-      if (penShape !== shape) { penShape = shape; penLength = path.getTotalLength(); }
-      const animation = path.getAnimations().at(-1);
-      const fraction = animation ? Math.min(1, Math.max(0, (animation.currentTime || 0) / 100)) : 1;
+    if (!visible) return;
+    const shape = path.getAttribute('d');
+    if (penShape !== shape) { penShape = shape; penLength = path.getTotalLength(); }
+    let frac = 1;
+    if (penAnim && penAnim.playState !== 'idle') {
+      const progress = penAnim.effect?.getComputedTiming?.().progress;
+      frac = progress == null ? 1 : 1 - penStartOffset * (1 - progress);
+    } else if (penUseCss) {
       const offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
-      const p = path.getPointAtLength(penLength * (animation ? 1 - offset : fraction));
-      tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y);
-      if (svg.lastChild !== tip) svg.append(tip);
+      frac = 1 - offset;
     }
-    penFrame = requestAnimationFrame(drawPen);
+    const p = path.getPointAtLength(penLength * Math.max(0, Math.min(1, frac)));
+    tip.setAttribute('cx', p.x); tip.setAttribute('cy', p.y);
+    if (svg.lastChild !== tip) svg.append(tip);
+    if (penUseCss || (penAnim && penAnim.playState === 'running')) penFrame = requestAnimationFrame(drawPen);
   }
 
-  // progress bar and lockout countdown move smoothly between server updates
+  // Update the remaining time and move die between server updates.
   function tick() {
-    if (!S?.doodle || !$('ddBar')) return;
-    fit();  // cheap when nothing moved; catches layout shifts between updates
+    if (!S?.doodle || !$('ddLeft')) return;
     const d = S.doodle, wall = S.paused ? 0 : (performance.now() - receivedAt) / 1000;
     const since = d.chime ? 0 : wall;  // the picture waits while someone who chimed in answers
     const drawn = d.stage === 'draw' ? d.drawn + Math.max(0, since - (d.ready_in || 0)) / d.secs : 1;
-    const last = drawn >= 1 && d.stage === 'draw';  // finished drawing: the bar becomes the last-chance timer
-    const width = last ? (d.left - since) / d.grace : drawn;
-    $('ddBar').style.width = `${Math.max(0, Math.min(1, width)) * 100}%`;
-    $('ddBar').parentElement.classList.toggle('last', last);
+    const last = drawn >= 1 && d.stage === 'draw';
     // hurry: the last five seconds tick
+    const me = S.doodle.solvers.some(([pid]) => pid === S.me.id);
     const secsLeft = last ? d.left - since : Infinity;
-    if (secsLeft < 5 && secsLeft > 0 && Math.ceil(secsLeft) !== lastTick && !S.doodle.solvers.some(([pid]) => pid === S.me.id) && S.phase === 'playing') {
+    if (secsLeft < 5 && secsLeft > 0 && Math.ceil(secsLeft) !== lastTick && !me && S.phase === 'playing') {
       lastTick = Math.ceil(secsLeft); ctx.sfx('tickfast');
     }
-    const me = S.doodle.solvers.some(([pid]) => pid === S.me.id);
     const tries = d.tries_left ?? 2, out = tries <= 0 && !me;
     const chimer = d.chime && d.chime.pid, mine = chimer === S.me.id, chimeLeft = d.chime ? Math.max(0, d.chime.left - wall) : 0;
     const live = S.phase === 'playing' && !S.paused && d.stage === 'draw' && !S.me.spectator && !me && !out && ctx.act;
     const ready = since >= (d.ready_in || 0);
     // Players can prepare a guess during a rival's chime, but cannot send it yet.
-    $('ddGuess').disabled = !live;
+    const guess = $('ddGuess');
+    guess.disabled = !live;
     $('ddSend').disabled = !live || !ready || (!!chimer && !mine);
     const chime = $('ddChime');
     chime.hidden = d.mode !== 'chime' || d.stage !== 'draw' || me || S.me.spectator;
     chime.disabled = !live || !ready || !!chimer;
     chime.classList.toggle('held', !!chimer);
     chime.classList.toggle('mine', mine);
-    chime.style.setProperty('--left', d.chime ? Math.max(0, Math.min(1, chimeLeft / (d.chime.secs || 7))) : 1);
-    chime.textContent = mine ? `🔔 Your answer — ${Math.ceil(chimeLeft)}s` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} — ${Math.ceil(chimeLeft)}s`
-      : matchMedia('(hover: hover) and (pointer: fine)').matches ? '🔔 Buzz in · Space' : '🔔 Buzz in';
+    const chimeFrac = d.chime ? Math.max(0, Math.min(1, chimeLeft / (d.chime.secs || 7))) : 1;
+    chime.style.setProperty('--left', chimeFrac);
+    const chimeTxt = mine ? `🔔 Your answer — ${Math.ceil(chimeLeft)}s` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} — ${Math.ceil(chimeLeft)}s`
+      : isFinePointer() ? '🔔 Buzz in · Space' : '🔔 Buzz in';
+    if (chime.textContent !== chimeTxt) chime.textContent = chimeTxt;
     // with a buzzer the guess box waits until someone buzzes in (or you've started typing)
-    const form = $('ddForm'), showForm = d.stage === 'draw' && (d.mode !== 'chime' || !!chimer || me || out || !!$('ddGuess').value || document.activeElement === $('ddGuess'));  // a finished picture shows its answer card there instead
+    const form = $('ddForm'), showForm = d.stage === 'draw' && (d.mode !== 'chime' || !!chimer || me || out || !!guess.value || document.activeElement === guess);  // a finished picture shows its answer card there instead
     if (form.hidden === showForm) {
       form.hidden = !showForm;
-      if (showForm && mine && matchMedia('(hover: hover) and (pointer: fine)').matches) $('ddGuess').focus();
+      if (showForm && mine && isFinePointer()) guess.focus();
+      fit();
     }
     const secs = d.stage === 'draw' ? Math.max(0, Math.ceil(d.left - since)) : 0;
     // (#474) once the drawing is finished the extra guessing time shows as its own last-chance countdown
     if (last && graceSeen !== d.round && !me && !S.me.spectator && S.phase === 'playing') { graceSeen = d.round; ctx.sfx('pop'); }
-    $('ddLeft').textContent = S.paused ? 'Paused' : S.phase === 'over' ? '🏁 Game over' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…'
+    const leftEl = $('ddLeft');
+    const leftTxt = S.paused ? 'Paused' : S.phase === 'over' ? '🏁 Game over' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…'
       : last ? `✏️ Drawing done · last ${secs}s!` : `${secs}s remaining`;
-    $('ddLeft').classList.toggle('last', last && !S.paused);
-    if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
-    $('ddStatus').textContent = S.paused ? '⏸️ Game paused'
+    if (leftEl.textContent !== leftTxt) leftEl.textContent = leftTxt;
+    leftEl.classList.toggle('last', last && !S.paused);
+    const totalSecs = Math.max(1, (d.secs || 18) + (d.grace || 0));
+    const clockPct = d.stage === 'draw' ? Math.max(0, Math.min(1, (d.left - since) / totalSecs)) : 0;
+    leftEl.parentElement.style.setProperty('--pct', clockPct.toFixed(3));
+    if ((d.stage !== 'draw' || me || out) && guess.value) guess.value = '';
+    const statusEl = $('ddStatus');
+    const statusTxt = S.paused ? '⏸️ Game paused'
       : S.phase === 'over' ? (S.winner === S.me.id ? '🏆 You won!' : S.winner ? `🏆 ${ctx.player(S.winner)?.name ?? 'Someone'} won!` : '🏁 Game over')
       : d.stage !== 'draw' ? '🖼️ Picture complete — next picture soon'
       : S.me.spectator ? '👀 Watching this picture'
@@ -271,14 +324,28 @@ UI.doodle = (() => {
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
-      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? `❌ Not it — ${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
-    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses. Try again next picture' : tries < (d.max_tries ?? 2) ? `${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
-    if ($('ddAnnounce').textContent !== announcement) $('ddAnnounce').textContent = announcement;
+      : dupeNote ? `🔁 ${dupeNote}`
+      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? `${d.close_miss ? '🔥 So close!' : '❌ Not it'} — ${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
+    const statusKind = S.paused ? 'paused'
+      : S.phase === 'over' ? (S.winner === S.me.id ? 'good' : 'info')
+      : d.stage !== 'draw' || S.me.spectator ? 'info'
+      : me ? 'good'
+      : (mine || chimer) ? 'chime'
+      : out ? 'miss'
+      : dupeNote ? 'dupe'
+      : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? (d.close_miss ? 'close' : 'miss') : '';
+    if (statusEl.textContent !== statusTxt) statusEl.textContent = statusTxt;
+    if (statusEl.dataset.kind !== statusKind) statusEl.dataset.kind = statusKind;
+    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses. Try again next picture' : dupeNote || (tries < (d.max_tries ?? 2) ? `${d.close_miss ? 'So close! ' : ''}${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '');
+    const annEl = $('ddAnnounce');
+    if (annEl.textContent !== announcement) annEl.textContent = announcement;
     moveDie(d, since, me, out, mine);
     const dots = $('ddTries');
     dots.hidden = d.stage !== 'draw' || me || S.me.spectator;
-    dots.title = `${tries} of ${d.max_tries ?? 2} guesses left`;
-    dots.textContent = `${tries} of ${d.max_tries ?? 2} guesses left`;
+    const triesTxt = `${tries} of ${d.max_tries ?? 2} guesses left`;
+    const triesState = tries <= 0 ? 'out' : tries === 1 ? 'low' : 'ok';
+    if (dots.textContent !== triesTxt) { dots.title = triesTxt; dots.textContent = triesTxt; }
+    if (dots.dataset.state !== triesState) dots.dataset.state = triesState;
   }
 
   // 🎲 the countdown is the die: what a right answer moves you right now, dropping a space every sixth of the time
@@ -326,9 +393,12 @@ UI.doodle = (() => {
     if (animSecs > 0) {
       p.style.strokeDasharray = '1';
       p.style.animation = `dddraw ${animSecs}s linear ${-delay}s both`;
+      penUseCss = true;
+    } else {
+      penUseCss = false;
     }
-    svg.append(p);
-    penPath = p; penShape = '';
+    (inkLayer?.isConnected ? inkLayer : svg).append(p);
+    penPath = p; penShape = ''; penAnim = null; penStartOffset = 0;
   }
 
   function renderBoard(d) {
@@ -482,23 +552,30 @@ UI.doodle = (() => {
   const countColors = (mask) => [0, 1, 2, 3].filter((i) => mask & (1 << i)).length;
   function prizeOf(r) {
     const mine = r?.players.find((q) => q.id === S.me.id);
-    if (!mine) return { mine: null, on: null, prize: null };
+    if (!mine) return { mine: null, on: null, prize: null, catchUp: false };
     const on = mine.position ? r.layouts[mine.level - 1][mine.position - 1] : null;
-    return { mine, on, prize: on != null && !(mine.colors & (1 << on)) ? on : null };
+    const direct = on != null && !(mine.colors & (1 << on)) ? on : null;
+    if (direct != null) return { mine, on, prize: direct, catchUp: false };
+    const leaderLevel = Math.max(...r.players.map((q) => q.level));
+    if (r.catch_up && mine.colors !== 15 && mine.level < leaderLevel) {
+      const missing = [0, 1, 2, 3].find((i) => !(mine.colors & (1 << i)));
+      if (missing != null) return { mine, on, prize: missing, catchUp: true };
+    }
+    return { mine, on, prize: null, catchUp: false };
   }
   function renderPrize(d) {
     const box = $('ddPrize'), paper = box.parentElement, r = d.board_race;
-    const { mine, on, prize } = prizeOf(r);
+    const { mine, on, prize, catchUp } = prizeOf(r);
     box.hidden = !mine || d.stage !== 'draw';
     paper.classList.toggle('prize', !box.hidden && prize != null);
     paper.style.setProperty('--prize', prize != null ? `var(--c${prize})` : '');
     if (box.hidden) return;
-    const key = JSON.stringify([on, prize, mine.colors]);
+    const key = JSON.stringify([on, prize, catchUp, mine.colors]);
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     box.className = `dd-prize${prize != null ? ` color-${prize}` : ' none'}`;
     box.innerHTML = '';
-    if (prize != null) box.append(ctx.el('small', '', 'Solve to collect'), ctx.el('i'), ctx.el('b', '', COLOR_NAMES[prize]));
+    if (prize != null) box.append(ctx.el('small', '', catchUp ? 'Catch-up · solve for' : 'Solve to collect'), ctx.el('i'), ctx.el('b', '', COLOR_NAMES[prize]));
     else box.append(ctx.el('small', '', on == null ? 'At start: get it to step onto the colors'
       : mine.colors === 15 ? 'Gate open: get it to move on' : `${COLOR_NAMES[on]} already yours: get it to move on`));
   }
@@ -534,19 +611,26 @@ UI.doodle = (() => {
     const box = $('ddCards'), r = d.board_race;
     box.hidden = !r;
     if (!r) return;
-    const key = JSON.stringify([r.players, S.me.id, d.stage]);
+    const multiLevel = r.layouts.length > 1;
     const { prize } = prizeOf(r);
+    const chimePid = d.stage === 'draw' ? (d.chime?.pid || '') : '';
+    const solvedIds = d.solvers.map(([pid]) => pid);
+    const key = JSON.stringify([r.players, S.me.id, d.stage, multiLevel, prize, chimePid, solvedIds]);
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     box.innerHTML = '';
     for (const q of r.players) {
       const player = ctx.player(q.id), me = q.id === S.me.id;
-      const moved = d.stage === 'reveal' && d.solvers.some(([pid]) => pid === q.id);
-      const card = ctx.el('div', `dd-pcard${me ? ' me' : ''}${moved ? ' moved' : ''}`);
+      const gotIt = solvedIds.includes(q.id);
+      const moved = d.stage === 'reveal' && gotIt;
+      const chiming = chimePid === q.id;
+      const card = ctx.el('div', `dd-pcard${me ? ' me' : ''}${moved ? ' moved' : ''}${chiming ? ' chiming' : ''}${d.stage === 'draw' && gotIt ? ' solved' : ''}`);
       card.style.setProperty('--pc', player?.color || '#777');
       const who = ctx.el('span', 'dd-pcard-who');
-      who.append(ctx.el('b', '', me ? 'You' : (player?.name || 'Player').replace(/^🤖\s*/, '')),
-        ctx.el('small', '', `${q.score ?? 0} point${q.score === 1 ? '' : 's'}`));
+      const pts = `${q.score ?? 0} point${q.score === 1 ? '' : 's'}`;
+      const nameTxt = `${chiming ? '🔔 ' : d.stage === 'draw' && gotIt ? '✓ ' : ''}${me ? 'You' : (player?.name || 'Player').replace(/^🤖\s*/, '')}`;
+      who.append(ctx.el('b', '', nameTxt),
+        ctx.el('small', '', multiLevel ? `Lv ${q.level} · ${pts}` : pts));
       const rings = ctx.el('span', 'dd-rings');
       for (let i = 0; i < 4; i++) {
         const ring = ctx.el('i', `color-${i}${q.colors & (1 << i) ? ' got' : ''}${me && i === prize && d.stage === 'draw' ? ' want' : ''}`);
@@ -558,26 +642,112 @@ UI.doodle = (() => {
     }
   }
 
-  function renderGallery(gallery) {
+  function replayCard(image, btn) {
+    const paths = [...image.querySelectorAll('.dd-ink')];
+    if (!paths.length) return;
+    if (image._replayStop) { image._replayStop(); return; }
+    const stop = () => {
+      clearTimeout(image._replayDone);
+      paths.forEach((p) => { p.getAnimations().forEach((a) => a.cancel()); p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; });
+      image._replayStop = null;
+      image.classList.remove('replaying');
+      btn.textContent = '▶ Replay';
+      btn.setAttribute('aria-pressed', 'false');
+    };
+    image._replayStop = stop;
+    image.classList.add('replaying');
+    btn.textContent = '⏹ Stop';
+    btn.setAttribute('aria-pressed', 'true');
+    const lens = paths.map((p) => Math.max(1, p.getTotalLength?.() || 10));
+    const totalLen = lens.reduce((a, b) => a + b, 0);
+    const totalMs = Math.min(4200, Math.max(1800, paths.length * 320));
+    const minMs = Math.min(160, totalMs / paths.length);
+    const extraMs = Math.max(0, totalMs - minMs * paths.length);
+    let delay = 0;
+    const motion = typeof motionOK !== 'function' || motionOK();
+    paths.forEach((p, idx) => {
+      const dur = Math.round(minMs + extraMs * (lens[idx] / totalLen));
+      p.setAttribute('pathLength', '1');
+      p.style.strokeDasharray = '1';
+      p.style.strokeDashoffset = '1';
+      if (motion && p.animate) {
+        p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: dur, delay, fill: 'forwards', easing: 'linear' });
+      } else {
+        setTimeout(() => { if (image._replayStop === stop) p.style.strokeDashoffset = '0'; }, delay);
+      }
+      delay += dur;
+    });
+    image._replayDone = setTimeout(() => { if (image._replayStop === stop) stop(); }, delay + 120);
+  }
+
+  function renderHighlights(highlights) {
+    const box = $('ddHighlights');
+    if (!box) return;
+    const entries = [];
+    const who = (pid) => (pid === S.me.id ? 'You' : (ctx.player(pid)?.name || 'Player').replace(/^🤖\s*/, ''));
+    if (highlights?.quickest) {
+      const q = highlights.quickest;
+      entries.push(['quickest', '⚡ Quickest draw', `${who(q.pid)} · ${q.answer} in ${q.secs}s (${q.pct}%)`]);
+    }
+    if (highlights?.streak) {
+      const s = highlights.streak;
+      entries.push(['streak', '🔥 Longest streak', `${who(s.pid)} · ${s.count} in a row`]);
+    }
+    if (highlights?.most) {
+      const m = highlights.most;
+      entries.push(['most', '🎯 Most solved', `${who(m.pid)} · ${m.count} of ${m.total}`]);
+    }
+    box.hidden = !entries.length;
+    if (!entries.length) return;
+    box.innerHTML = '';
+    for (const [kind, label, detail] of entries) {
+      const item = ctx.el('div', 'dd-hl');
+      item.dataset.kind = kind;
+      item.append(ctx.el('small', '', label), ctx.el('b', '', detail));
+      box.append(item);
+    }
+  }
+
+  function renderGallery(gallery, highlights) {
     const panel = $('ddGalleryPanel'), box = $('ddGallery');
     panel.hidden = !gallery?.length;
-    if (!gallery?.length) return;
+    if (!gallery?.length) { galleryKey = ''; return; }
+    const key = JSON.stringify([gallery.length, gallery.at(-1)?.round, gallery.at(-1)?.answer, highlights || null]);
+    if (key === galleryKey) return;
+    galleryKey = key;
+    renderHighlights(highlights);
     box.innerHTML = '';
     gallery.forEach((round) => {
       const card = ctx.el('article', 'dd-gallery-card');
-      card.append(ctx.el('h4', '', `Picture ${round.round}: ${round.answer}${round.scene ? ` (${round.scene})` : ''}`), ctx.el('p', 'dd-gallery-category', round.category));
+      const head = ctx.el('div', 'dd-gallery-head');
+      const titleWrap = ctx.el('div', 'dd-gallery-title');
+      titleWrap.append(ctx.el('h4', '', `Picture ${round.round}: ${round.answer}`));
+      if (round.scene) titleWrap.append(ctx.el('p', 'dd-gallery-scene', round.scene));
+      titleWrap.append(ctx.el('p', 'dd-gallery-category', round.category));
+      const replayBtn = ctx.el('button', 'dd-replay-btn', '▶ Replay');
+      replayBtn.type = 'button';
+      replayBtn.setAttribute('aria-pressed', 'false');
+      head.append(titleWrap, replayBtn);
+      card.append(head);
       const image = document.createElementNS(NS, 'svg');
       image.setAttribute('viewBox', '-4 -4 108 108'); image.setAttribute('class', 'dd-gallery-art');
+      image.setAttribute('title', 'Tap to replay stroke by stroke');
       for (const d of round.strokes) {
         const path = document.createElementNS(NS, 'path');
         path.setAttribute('d', d); path.setAttribute('class', 'dd-ink');
         path.style.stroke = MARKERS[round.round % MARKERS.length];
         image.append(path);
       }
+      replayBtn.onclick = () => replayCard(image, replayBtn);
+      image.onclick = () => replayCard(image, replayBtn);
       card.append(image);
       const accepted = round.guesses.filter((g) => g.accepted);
       const aliases = round.aliases?.length ? ` Accepted: ${round.aliases.join(', ')}.` : '';
       card.append(ctx.el('p', 'dd-gallery-answer', `Answer: ${round.answer}.${aliases}`));
+      if (round.fastest) {
+        const fp = ctx.player(round.fastest.pid);
+        card.append(ctx.el('p', 'dd-gallery-fast', `⚡ Fastest: ${round.fastest.pid === S.me.id ? 'You' : (fp?.name ?? 'Player')} in ${round.fastest.secs}s (${Math.round((round.fastest.frac || 0) * 100)}% drawn)`));
+      }
       const list = ctx.el('ul', 'dd-gallery-guesses');
       if (!round.guesses.length) list.append(ctx.el('li', 'hint', 'No guesses were submitted.'));
       for (const guess of round.guesses) {
@@ -660,6 +830,41 @@ UI.doodle = (() => {
     if (live || rockets.length) fxFrame = requestAnimationFrame(fxLoop);
   }
 
+  function updatePartialPath(path, shape) {
+    if (path.getAttribute('d') === shape) return false;
+    let offset = 0;
+    if (path === penPath && penAnim && penAnim.playState !== 'idle') {
+      const progress = penAnim.effect?.getComputedTiming?.().progress;
+      offset = progress == null ? 0 : penStartOffset * (1 - progress);
+    } else {
+      offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
+    }
+    const before = (path === penPath && penShape === path.getAttribute('d') ? penLength : path.getTotalLength()) * (1 - Math.max(0, Math.min(1, offset)));
+    path.getAnimations().forEach((animation) => animation.cancel());
+    path.setAttribute('d', shape);
+    const after = path.getTotalLength();
+    penPath = path; penShape = shape; penLength = after; penUseCss = false; penAnim = null; penStartOffset = 0;
+    if (after > before && !S.paused) {
+      const startOff = Math.max(0, 1 - before / after);
+      path.style.strokeDasharray = '1';
+      penStartOffset = startOff;
+      penAnim = path.animate([{strokeDashoffset: startOff}, {strokeDashoffset: 0}], {duration: 100, fill: 'forwards'});
+    }
+    return true;
+  }
+
+  function fast(msg) {
+    if (!svg?.isConnected || !S?.doodle || S.doodle.stage !== 'draw' || S.paused || S.doodle.chime) return;
+    if (!msg || msg.r !== S.doodle.round || typeof msg.d !== 'string') return;
+    const paths = (inkLayer || svg).querySelectorAll('.dd-ink');
+    const path = paths[msg.i];
+    if (!path) return;
+    S.doodle.strokes[msg.i] = msg.d;
+    if (typeof msg.drawn === 'number') S.doodle.drawn = msg.drawn;
+    if (typeof msg.left === 'number') { S.doodle.left = msg.left; receivedAt = performance.now(); }
+    if (updatePartialPath(path, msg.d)) ensurePen();
+  }
+
   function render(s, c) {
     S = s; ctx = c;
     bubbles(); receivedAt = performance.now();
@@ -671,54 +876,63 @@ UI.doodle = (() => {
       void form.offsetWidth;
       form.classList.add('miss');
       ctx.buzz?.(40);
+      if (d.close_miss) {
+        ctx.sfx?.('pop');
+        Kit.callout?.('🔥 So close!', 'info', { ms: 900, placement: calloutPlacement() });
+      }
     }
     previousTries = { round: d.round, count: triesNow };
     host.querySelector('.dd').dataset.stage = d.stage;
+    let inkChanged = false;
     if (d.round !== drawnRound || d.strokes.length < drawnCount) {
       // a fresh sheet, with a marker of its own colour (and a slightly wobbly, inky line)
-      svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale=".75"/></filter></defs>';
+      svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale=".75"/></filter></defs><g id="ddInkLayer" class="dd-ink-layer"></g>';
+      inkLayer = svg.querySelector('#ddInkLayer');
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
-      if (d.round !== drawnRound) $('ddGuess').value = '';
-      drawnRound = d.round; drawnCount = 0; penTip = penPath = null; penShape = '';
+      if (d.round !== drawnRound) { $('ddGuess').value = ''; tried = { round: d.round, set: new Set() }; dupeNote = ''; clearTimeout(dupeTimer); }
+      drawnRound = d.round; drawnCount = 0; penTip = penPath = penAnim = null; penShape = ''; penStartOffset = 0; penUseCss = false;
+      inkChanged = true;
     }
     if (d.partial_ink) {
-      const paths = svg.querySelectorAll('.dd-ink');
+      const paths = (inkLayer || svg).querySelectorAll('.dd-ink');
       d.strokes.forEach((shape, i) => {
         let path = paths[i];
-        if (!path) { addStroke(shape, 0, 0); return; }
-        if (path.getAttribute('d') === shape) return;
-        const offset = parseFloat(getComputedStyle(path).strokeDashoffset) || 0;
-        const before = path.getTotalLength() * (1 - Math.max(0, Math.min(1, offset)));
-        path.getAnimations().forEach((animation) => animation.cancel());
-        path.setAttribute('d', shape);
-        const after = path.getTotalLength();
-        if (after > before && !S.paused) {
-          path.style.strokeDasharray = '1';
-          path.animate([{strokeDashoffset: Math.max(0, 1 - before / after)}, {strokeDashoffset: 0}], {duration: 100, fill: 'forwards'});
-        }
+        if (!path) { addStroke(shape, 0, 0); inkChanged = true; return; }
+        if (updatePartialPath(path, shape)) inkChanged = true;
       });
     } else if (d.stage === 'draw') {
       // Compatibility with a server that still sends whole strokes.
       for (let i = drawnCount; i < d.strokes.length; i++) {
         const newest = i === d.strokes.length - 1;
         addStroke(d.strokes[i], newest && d.age < d.per ? d.per : 0, Math.min(d.age, d.per));
+        inkChanged = true;
       }
     } else {
       // A reveal can complete an existing partial stroke as well as add missing ones.
-      const paths = svg.querySelectorAll('.dd-ink');
+      const paths = (inkLayer || svg).querySelectorAll('.dd-ink');
       d.strokes.forEach((shape, i) => {
-        if (paths[i]) { paths[i].getAnimations().forEach((a) => a.cancel()); paths[i].style.strokeDasharray = ''; paths[i].setAttribute('d', shape); }
-        else addStroke(shape, 0, 0);
+        if (paths[i]) {
+          if (paths[i].getAttribute('d') !== shape || paths[i].style.strokeDasharray) {
+            paths[i].getAnimations().forEach((a) => a.cancel()); paths[i].style.strokeDasharray = ''; paths[i].setAttribute('d', shape);
+            inkChanged = true;
+          }
+        } else { addStroke(shape, 0, 0); inkChanged = true; }
+      });
+      penAnim = null; penUseCss = false;
+    }
+    const inkPlay = S.phase === 'playing' && !S.paused;
+    const pKey = `${d.round}:${inkPlay}`;
+    if (pKey !== pausedInkKey || (inkChanged && !inkPlay)) {
+      pausedInkKey = pKey;
+      (inkLayer || svg).querySelectorAll('.dd-ink').forEach((path) => {
+        path.style.animationPlayState = inkPlay ? 'running' : 'paused';
+        // resume only what a pause stopped: play() on a finished animation replays it, making done lines pulse
+        path.getAnimations().forEach((animation) => {
+          if (inkPlay) { if (animation.playState === 'paused') animation.play(); }
+          else if (animation.playState === 'running') animation.pause();
+        });
       });
     }
-    svg.querySelectorAll('.dd-ink').forEach((path) => {
-      path.style.animationPlayState = S.phase === 'playing' && !S.paused ? 'running' : 'paused';
-      // resume only what a pause stopped: play() on a finished animation replays it, making done lines pulse
-      path.getAnimations().forEach((animation) => {
-        if (S.phase === 'playing' && !S.paused) { if (animation.playState === 'paused') animation.play(); }
-        else if (animation.playState === 'running') animation.pause();
-      });
-    });
     drawnCount = d.strokes.length;
     // Warm-up help traces the parts of the lines that have not been drawn yet.
     let dots = svg.querySelector('#ddDots');
@@ -732,8 +946,10 @@ UI.doodle = (() => {
         c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 0.8); c.setAttribute('class', 'dd-dot-hint');
         dots.append(c);
       }
+      svg.append(dots);  // stays above the ink
+      if (penTip?.isConnected) svg.append(penTip);
     }
-    svg.append(dots);  // stays above the ink
+    ensurePen();
 
     const myRace = d.board_race?.players.find((q) => q.id === S.me.id);
     $('ddCat').textContent = d.board_race ? '' : `🏷️ ${d.category}`;
@@ -763,22 +979,26 @@ UI.doodle = (() => {
     $('ddWait').hidden = !(d.stage === 'draw' && !d.strokes.length);
     renderStage(d, myRace);
     // the reveal card: what it was, its category, and who got it (first)
-    ans.innerHTML = '';
-    if (d.stage === 'reveal') {
-      const first = d.solvers[0] && ctx.player(d.solvers[0][0]);
-      const mineAt = d.solvers.findIndex(([pid]) => pid === S.me.id);
-      ans.append(ctx.el('small', 'dd-card-cat', `🏷️ ${d.category}`), ctx.el('b', 'dd-card-word', d.answer.toUpperCase()),
-        ctx.el('span', 'dd-card-who', !first ? '🙈 Nobody got it'
-          : `⚡ ${first.id === S.me.id ? 'You' : first.name} got it first (+${d.solvers[0][1]})`
-            + (d.solvers.length > 1 ? ` · ${d.solvers.length} got it` : '')
-            + (mineAt > 0 ? ` · you were #${mineAt + 1}` : '')));
-      const rib = $('ddRibbon'); rib.innerHTML = '';
-      const mover = first && d.board_race?.players.find((q) => q.id === first.id);
-      rib.append(ctx.el('b', '', d.answer.toUpperCase()), ctx.el('span', '', !first ? '🙈 nobody got it'
-        : `⚡ ${first.id === S.me.id ? 'You' : first.name}${mover?.last ? ` +${mover.last} step${mover.last === 1 ? '' : 's'}` : d.board_race ? '' : ` +${d.solvers[0][1]}`}`));
-      rib.hidden = false;  // straight away, not only once the 3D board is decided on
-      const st = ctx.el('div', 'dd-stand'); ans.append(st);
-      standingsCard(st, d.standings, { title: d.board_race ? `Points after picture ${d.round}` : `After picture ${d.round} of ${d.rounds}` });
+    const rKey = d.stage === 'reveal' ? JSON.stringify([d.round, d.answer, d.category, d.solvers, d.standings, !!d.board_race]) : '';
+    if (rKey !== revealKey) {
+      revealKey = rKey;
+      ans.innerHTML = '';
+      if (d.stage === 'reveal') {
+        const first = d.solvers[0] && ctx.player(d.solvers[0][0]);
+        const mineAt = d.solvers.findIndex(([pid]) => pid === S.me.id);
+        ans.append(ctx.el('small', 'dd-card-cat', `🏷️ ${d.category}`), ctx.el('b', 'dd-card-word', d.answer.toUpperCase()),
+          ctx.el('span', 'dd-card-who', !first ? '🙈 Nobody got it'
+            : `⚡ ${first.id === S.me.id ? 'You' : first.name} got it first (+${d.solvers[0][1]})`
+              + (d.solvers.length > 1 ? ` · ${d.solvers.length} got it` : '')
+              + (mineAt > 0 ? ` · you were #${mineAt + 1}` : '')));
+        const rib = $('ddRibbon'); rib.innerHTML = '';
+        const mover = first && d.board_race?.players.find((q) => q.id === first.id);
+        rib.append(ctx.el('b', '', d.answer.toUpperCase()), ctx.el('span', '', !first ? '🙈 nobody got it'
+          : `⚡ ${first.id === S.me.id ? 'You' : first.name}${mover?.last ? ` +${mover.last} step${mover.last === 1 ? '' : 's'}` : d.board_race ? '' : ` +${d.solvers[0][1]}`}`));
+        rib.hidden = false;  // straight away, not only once the 3D board is decided on
+        const st = ctx.el('div', 'dd-stand'); ans.append(st);
+        standingsCard(st, d.standings, { title: d.board_race ? `Points after picture ${d.round}` : `After picture ${d.round} of ${d.rounds}` });
+      }
     }
 
     // someone getting it pops up over the picture with a ding (a big one when it's me)
@@ -806,18 +1026,22 @@ UI.doodle = (() => {
         [0, 650, 1300, 2100].forEach((ms, i) => fireworks(colors, i === 3 ? 7 : 4, i === 3 ? 1.25 : 1, ms));
       }
     } else if (S.phase !== 'over') endSeen = false;
-    const box = $('ddSolvers'); box.innerHTML = '';
-    if (!d.solvers.length) box.append(ctx.el('p', 'hint left', d.stage === 'draw' ? 'Nobody has it yet…' : 'Nobody got it.'));
-    for (const [pid, pts] of d.solvers) {
-      const p = ctx.player(pid);
-      const row = ctx.el('div', 'seat-row');
-      const dot = ctx.el('span', 'mini-disc'); dot.style.background = p?.color ?? '#888';
-      row.append(dot, `${p?.name ?? '?'} +${pts}`);
-      box.append(row);
+    const sKey = JSON.stringify([d.stage, d.mode, d.solvers]);
+    if (sKey !== solversKey) {
+      solversKey = sKey;
+      const box = $('ddSolvers'); box.innerHTML = '';
+      if (!d.solvers.length) box.append(ctx.el('p', 'hint left', d.stage === 'draw' ? 'Nobody has it yet…' : 'Nobody got it.'));
+      for (const [pid, pts] of d.solvers) {
+        const p = ctx.player(pid);
+        const row = ctx.el('div', 'seat-row');
+        const dot = ctx.el('span', 'mini-disc'); dot.style.background = p?.color ?? '#888';
+        row.append(dot, `${p?.name ?? '?'} +${pts}`);
+        box.append(row);
+      }
+      box.append(ctx.el('p', 'hint left', d.mode === 'chime' ? '🔔 First to chime in answers; only the first right answer counts.'
+        : d.mode === 'race' ? '⚡ First correct guess takes the picture.' : '🙌 Everyone can score; the first gets +2.'));
     }
-    box.append(ctx.el('p', 'hint left', d.mode === 'chime' ? '🔔 First to chime in answers; only the first right answer counts.'
-      : d.mode === 'race' ? '⚡ First correct guess takes the picture.' : '🙌 Everyone can score; the first gets +2.'));
-    renderGallery(d.gallery);
+    renderGallery(d.gallery, d.highlights);
     renderBoard(d);
     scene3d(d);
     tick();
@@ -825,7 +1049,7 @@ UI.doodle = (() => {
     // Focus once per picture on keyboard devices without interrupting another control.
     if (d.stage === 'draw' && S.phase === 'playing' && !$('ddGuess').disabled && focusRound !== d.round) {
       focusRound = d.round;
-      if (matchMedia('(hover: hover) and (pointer: fine)').matches &&
+      if (isFinePointer() &&
           (document.activeElement === document.body || document.activeElement === $('ddGuess'))) $('ddGuess').focus();
     }
   }
@@ -918,6 +1142,9 @@ UI.doodle = (() => {
       g.beginPath(); g.moveTo(w * 0.18, h * 0.3); g.lineTo(w * 0.5, h * 0.7); g.lineTo(w * 0.82, h * 0.3); g.stroke();
     });
     const anim = { chevrons: [], bulbs: null, bulbCount: 0, beams: null, trophy: null, halo: null, hub: null, moats: [], sparks: null, beam: null, chase: -1 };
+    const boardGroup = new T.Group();
+    scene.add(boardGroup);
+    const _c = new T.Color(), _v1 = new T.Vector3(), _v2 = new T.Vector3(), _v3 = new T.Vector3();
     // every space carries a hidden glow: a bright copy of the wedge and a halo of light that flash when a piece passes
     function addFlash(tile, geo, color) {
       const sheen = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
@@ -930,13 +1157,17 @@ UI.doodle = (() => {
       tile.userData.glow = tile.userData.emissive ? tile.material.emissiveIntensity : 0;
     }
     function build(layouts) {
+      while (boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
+      for (const k in tiles) delete tiles[k];
+      for (const k in tileMat) delete tileMat[k];
+      gates.length = 0; anim.chevrons.length = 0; anim.moats.length = 0; anim.chase = -1;
       N = layouts.length;
       UNIT = Math.max(0.62, Math.min(1, Math.min(ring().w, ringMid(N) * STEP_A) / 1.62));
       // a dark stage with a pool of light under the board
       const floor = new T.Mesh(keep(new T.CircleGeometry(60, 64)), std(0x120d22, { roughness: 1 }));
-      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.56; floor.receiveShadow = true; scene.add(floor);
+      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.56; floor.receiveShadow = true; boardGroup.add(floor);
       const pool = new T.Mesh(keep(new T.PlaneGeometry(1, 1)), glow(0x6b4bd6, 0.55));
-      pool.rotation.x = -Math.PI / 2; pool.position.y = -0.54; pool.scale.setScalar(ring().outer * 3.4); scene.add(pool);
+      pool.rotation.x = -Math.PI / 2; pool.position.y = -0.54; pool.scale.setScalar(ring().outer * 3.4); boardGroup.add(pool);
       const bulbAt = [];
       for (let l = 1; l <= N; l++) {
         const top = tierY(l) + 0.1, hue = HUE[(l - 1) % 3];
@@ -946,32 +1177,32 @@ UI.doodle = (() => {
         const pg = keep(new T.ExtrudeGeometry(plat, { depth: top + 0.6, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2, curveSegments: 96 }));
         pg.rotateX(-Math.PI / 2); pg.translate(0, -0.56, 0);
         const base = new T.Mesh(pg, std(l % 2 ? 0x2c2452 : 0x352a5e, { roughness: 0.36, metalness: 0.22 }));
-        base.castShadow = base.receiveShadow = true; scene.add(base);
+        base.castShadow = base.receiveShadow = true; boardGroup.add(base);
         for (const r of [ringOut(l) + 0.36, ringIn(l) - 0.26]) {
           const rim = new T.Mesh(keep(new T.TorusGeometry(r, 0.05, 6, 120)), keep(new T.MeshBasicMaterial({ color: hue })));
-          rim.rotation.x = Math.PI / 2; rim.position.y = top + 0.02; scene.add(rim);
+          rim.rotation.x = Math.PI / 2; rim.position.y = top + 0.02; boardGroup.add(rim);
         }
         const moat = new T.Mesh(keep(new T.RingGeometry(ringIn(l) - GAP - 0.1, ringIn(l) - 0.2, 96)), glow(hue, 0.35, null));
-        moat.rotation.x = -Math.PI / 2; moat.position.y = -0.5; scene.add(moat); anim.moats.push(moat);
+        moat.rotation.x = -Math.PI / 2; moat.position.y = -0.5; boardGroup.add(moat); anim.moats.push(moat);
         // marquee bulbs round the outside edge
         const nb = Math.round(ringOut(l) * 3.6);
         for (let i = 0; i < nb; i++) bulbAt.push([polar(ringOut(l) + 0.16, (i / nb) * Math.PI * 2, top + 0.1), l]);
         const label = new T.Sprite(keep(new T.SpriteMaterial({ map: pillTex(`LEVEL ${l}`, '#' + hue.toString(16).padStart(6, '0'), '#1a1030', 320, 96, 58), depthTest: false })));
         label.scale.set(1.9, 0.57, 1); label.renderOrder = 4;
-        label.position.copy(polar(ringOut(l) + 0.2, A0 - STEP_A * 1.9, top + 0.85)); scene.add(label);
+        label.position.copy(polar(ringOut(l) + 0.2, A0 - STEP_A * 1.9, top + 0.85)); boardGroup.add(label);
         // GO, the sixteen spaces round the ring, then the gate bridge into the next ring
         const geo = wedgeGeo(l);
         const go = new T.Mesh(geo, std(0xfff6e0, { roughness: 0.3, emissive: 0xffe2a8, emissiveIntensity: 0.25 }));
-        go.position.copy(polar(ringMid(l), A0, top + 0.05)); go.rotation.y = A0; go.castShadow = go.receiveShadow = true; scene.add(go);
+        go.position.copy(polar(ringMid(l), A0, top + 0.05)); go.rotation.y = A0; go.castShadow = go.receiveShadow = true; boardGroup.add(go);
         addFlash(go, geo, 0xffe08a); tiles[`${l}:0`] = go;
         const goWord = new T.Mesh(keep(new T.PlaneGeometry(1.5 * UNIT, 0.56 * UNIT)), keep(new T.MeshBasicMaterial({ map: wordTex('GO ›', '#c0391b', 256, 96, 76), transparent: true, depthWrite: false })));
-        goWord.rotation.x = -Math.PI / 2; goWord.position.copy(polar(ringMid(l), A0, top + 0.28)); scene.add(goWord);
+        goWord.rotation.x = -Math.PI / 2; goWord.position.copy(polar(ringMid(l), A0, top + 0.28)); boardGroup.add(goWord);
         layouts[l - 1].forEach((color, i) => {
           const pos = i + 1, mat = keep(tileMats[color].clone());
           const m = new T.Mesh(geo, mat);
           m.position.copy(polar(ringMid(l), angleOf(pos), top + 0.05)); m.rotation.y = angleOf(pos); m.castShadow = m.receiveShadow = true;
           addFlash(m, geo, TILE_HEX[color]);
-          scene.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, color, base: mat.color.clone() };
+          boardGroup.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, color, base: mat.color.clone() };
         });
         // the bridge: a ramp up from GO to the next ring (or the hub), arrows running inwards
         const rA = ringIn(l) + 0.15, rB = ringIn(l) - GAP - 0.15, yA = top + 0.16, yB = tierY(l + 1) + 0.26;
@@ -984,7 +1215,7 @@ UI.doodle = (() => {
           const c = new T.Mesh(keep(new T.PlaneGeometry(0.8 * UNIT, 0.5 * UNIT)), keep(new T.MeshBasicMaterial({ map: chevTex, color: hue, transparent: true, depthWrite: false, blending: T.AdditiveBlending })));
           c.rotation.x = -Math.PI / 2; c.rotation.z = Math.PI; c.position.set(0, 0.08, len * (0.22 - k * 0.44)); bridge.add(c); anim.chevrons.push({ m: c, k });
         }
-        scene.add(bridge);
+        boardGroup.add(bridge);
         const gp = at(l, 17), gate = new T.Group(), last = l === N;
         const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.15, 12, 28, Math.PI)), std(last ? 0xf0b429 : 0x9a7ab0, { metalness: last ? 0.5 : 0.15, roughness: 0.35, emissive: last ? 0x6a4500 : 0x000000 }));
         arch.position.y = 0.55; arch.castShadow = true;
@@ -999,20 +1230,20 @@ UI.doodle = (() => {
         const aura = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: last ? 0xffc94d : hue, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })));
         aura.scale.set(2.6, 2.6, 1); aura.position.y = 0.6;
         gate.add(aura, arch, sign); gate.position.copy(gp); gate.position.y -= 0.3; gate.scale.setScalar(1.2 * UNIT);
-        scene.add(gate); gates.push({ gate, sign, arch, sockets, aura, level: l, last });
+        boardGroup.add(gate); gates.push({ gate, sign, arch, sockets, aura, level: l, last });
       }
       const bulbs = new T.InstancedMesh(keep(new T.SphereGeometry(0.075, 8, 6)), keep(new T.MeshBasicMaterial({ color: 0xffffff })), bulbAt.length);
       const m4 = new T.Matrix4();
-      bulbAt.forEach(([v], i) => { m4.makeTranslation(v.x, v.y, v.z); bulbs.setMatrixAt(i, m4); bulbs.setColorAt(i, new T.Color(0x332a44)); });
-      scene.add(bulbs); anim.bulbs = bulbs; anim.bulbCount = bulbAt.length;
+      bulbAt.forEach(([v], i) => { m4.makeTranslation(v.x, v.y, v.z); bulbs.setMatrixAt(i, m4); bulbs.setColorAt(i, _c.setHex(0x332a44)); });
+      boardGroup.add(bulbs); anim.bulbs = bulbs; anim.bulbCount = bulbAt.length;
       // the hub: a raised drum with the trophy turning under light beams
       const hr = hubR() + 0.3, ht = tierY(N + 1) + 0.16;
       const hub = new T.Mesh(keep(new T.LatheGeometry([[0, -0.56], [hr, -0.56], [hr, ht - 0.12], [hr - 0.12, ht], [0, ht]].map(([x, y]) => new T.Vector2(x, y)), 64)), std(0x3d2f70, { roughness: 0.3, metalness: 0.35 }));
-      hub.castShadow = hub.receiveShadow = true; scene.add(hub);
+      hub.castShadow = hub.receiveShadow = true; boardGroup.add(hub);
       const hubRim = new T.Mesh(keep(new T.TorusGeometry(hr - 0.04, 0.06, 6, 96)), keep(new T.MeshBasicMaterial({ color: 0xffc94d })));
-      hubRim.rotation.x = Math.PI / 2; hubRim.position.y = ht - 0.02; scene.add(hubRim);
+      hubRim.rotation.x = Math.PI / 2; hubRim.position.y = ht - 0.02; boardGroup.add(hubRim);
       const halo = new T.Mesh(keep(new T.CircleGeometry(hr - 0.15, 48)), glow(0xffb347, 0.5));
-      halo.rotation.x = -Math.PI / 2; halo.position.y = ht + 0.01; scene.add(halo); anim.halo = halo;
+      halo.rotation.x = -Math.PI / 2; halo.position.y = ht + 0.01; boardGroup.add(halo); anim.halo = halo;
       const gold = std(0xf5c542, { metalness: 0.55, roughness: 0.22, emissive: 0x8a5a00, emissiveIntensity: 0.3 });
       const trophy = new T.Group();
       const cup = new T.Mesh(keep(new T.LatheGeometry([[0, 0], [0.55, 0], [0.55, 0.12], [0.22, 0.2], [0.13, 0.55], [0.2, 0.66], [0.6, 0.92], [0.7, 1.45], [0.62, 1.47], [0.5, 1.0], [0, 0.9]].map(([x, y]) => new T.Vector2(x, y)), 32)), gold);
@@ -1020,33 +1251,32 @@ UI.doodle = (() => {
       for (const s of [-1, 1]) { const handle = new T.Mesh(keep(new T.TorusGeometry(0.28, 0.06, 8, 20, Math.PI)), gold); handle.position.set(s * 0.68, 1.15, 0); handle.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; trophy.add(handle); }
       const star = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: 0xffd27a, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false })));
       star.scale.set(2.6, 2.6, 1); star.position.y = 1.0; trophy.add(star);
-      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); scene.add(trophy); anim.trophy = trophy; anim.trophyScale = trophy.scale.x;
+      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); boardGroup.add(trophy); anim.trophy = trophy; anim.trophyScale = trophy.scale.x;
       const beams = new T.Group(), beamGeo = keep(new T.CylinderGeometry(1.5, 0.12, 9, 20, 1, true));
       beamGeo.translate(0, 4.5, 0);
       for (let i = 0; i < 4; i++) {
         const b = new T.Mesh(beamGeo, glow([0xffc94d, 0xff4fa8, 0x46dcff, 0xffffff][i], 0.16, fadeUp));
         b.rotation.set(0.32, 0, 0); const arm = new T.Group(); arm.rotation.y = i * Math.PI / 2; arm.add(b); beams.add(arm);
       }
-      beams.position.y = ht; scene.add(beams); anim.beams = beams;
+      beams.position.y = ht; boardGroup.add(beams); anim.beams = beams;
       // drifting motes of light over the board
       const NS_ = 110, pts = new Float32Array(NS_ * 3);
       for (let i = 0; i < NS_; i++) { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * (ring().outer + 3); pts.set([Math.cos(a) * r, Math.random() * 7, Math.sin(a) * r], i * 3); }
       const pg2 = keep(new T.BufferGeometry()); pg2.setAttribute('position', new T.BufferAttribute(pts, 3));
       const sparks = new T.Points(pg2, keep(new T.PointsMaterial({ size: 0.22, map: glowTex, color: 0xffe9b0, transparent: true, opacity: 0.75, blending: T.AdditiveBlending, depthWrite: false })));
-      scene.add(sparks); anim.sparks = sparks;
+      boardGroup.add(sparks); anim.sparks = sparks;
       // your space wears a gold ring under a beam of light
       hereRing = new T.Mesh(keep(new T.TorusGeometry(0.7 * UNIT, 0.08, 8, 48)), std(0xffd166, { emissive: 0xc08a00, emissiveIntensity: 0.8, metalness: 0.4, roughness: 0.3 }));
-      hereRing.rotation.x = Math.PI / 2; hereRing.visible = false; scene.add(hereRing);
+      hereRing.rotation.x = Math.PI / 2; hereRing.visible = false; boardGroup.add(hereRing);
       anim.beam = new T.Mesh(keep(new T.CylinderGeometry(0.75 * UNIT, 0.75 * UNIT, 5, 24, 1, true)), glow(0xffd166, 0.32, fadeUp));
-      anim.beam.geometry.translate(0, 2.5, 0); anim.beam.visible = false; scene.add(anim.beam);
+      anim.beam.geometry.translate(0, 2.5, 0); anim.beam.visible = false; boardGroup.add(anim.beam);
     }
     // the lights that make it a show: bulbs chase round the rims, arrows run up the bridges, beams turn over the trophy
     function ambient(dt, t) {
       const chase = Math.floor(t * 9);
       if (anim.bulbs && chase !== anim.chase) {
         anim.chase = chase;
-        const c = new T.Color();
-        for (let i = 0; i < anim.bulbCount; i++) { const on = (i + chase) % 4 === 0, half = (i + chase) % 4 === 1; anim.bulbs.setColorAt(i, c.setHex(on ? 0xfff1b8 : half ? 0xb07a3a : 0x3a2f50)); }
+        for (let i = 0; i < anim.bulbCount; i++) { const on = (i + chase) % 4 === 0, half = (i + chase) % 4 === 1; anim.bulbs.setColorAt(i, _c.setHex(on ? 0xfff1b8 : half ? 0xb07a3a : 0x3a2f50)); }
         anim.bulbs.instanceColor.needsUpdate = true;
       }
       for (const { m, k } of anim.chevrons) m.material.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(t * 5 - k * 1.6));
@@ -1103,8 +1333,8 @@ UI.doodle = (() => {
       pawns.set(q.id, p);
       return p;
     }
-    // hops still to go (the jump onto a new level's start isn't one)
-    const hopsLeft = (p) => p.path.filter((h) => !h.big).length + (p.seg && !p.seg.h.big ? 1 : 0);
+    // hops still to go (the jump onto a new level's start or a locked-gate bounce isn't one)
+    const hopsLeft = (p) => p.path.filter((h) => !h.big && !h.bounce).length + (p.seg && !p.seg.h.big && !p.seg.h.bounce ? 1 : 0);
     function showCount(p) {
       const n = hopsLeft(p);
       p.count.visible = n > 0;
@@ -1128,9 +1358,11 @@ UI.doodle = (() => {
     }
     function sparkle(pos, color) { burst(pos, 14, [TILE_HEX[color], 0xffffff], 0.5); }
     function burst(pos, count, colors, power = 1) {
-      for (let i = 0; i < count; i++) {
+      const low = document.documentElement.dataset.gfx === 'low';
+      const n = low ? Math.max(6, Math.round(count * 0.4)) : count;
+      for (let i = 0; i < n; i++) {
         const m = new T.Mesh(bitGeo, new T.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, side: T.DoubleSide }));
-        m.position.copy(pos).add(new T.Vector3(0, 1, 0));
+        m.position.set(pos.x, pos.y + 1, pos.z);
         const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 3;
         scene.add(m);
         fx.push({ m, life: 1.6 * Math.max(0.6, power), age: 0, kind: 'bit', v: new T.Vector3(Math.cos(a) * s * 0.5 * power, (4 + Math.random() * 3) * power, Math.sin(a) * s * 0.5 * power), spin: new T.Vector3(Math.random() * 9, Math.random() * 9, 0) });
@@ -1197,7 +1429,8 @@ UI.doodle = (() => {
       for (let i = 0; i < 24 && (lv !== to[0] || pos !== to[1]); i++) {
         pos += 1;
         if (pos > 16) {
-          out.push({ level: lv, pos: 17 });
+          const lap = lv === to[0] && to[1] < 18;
+          out.push({ level: lv, pos: 17, bounce: lap });
           if (to[1] >= 18 && lv === to[0]) { out.push({ level: lv, pos: 18, big: true, win: true }); break; }
           if (lv !== to[0]) { out.push({ level: to[0], pos: 0, big: true }); lv = to[0]; pos = 0; continue; }
           pos = 0;
@@ -1329,9 +1562,9 @@ UI.doodle = (() => {
         else if (f.kind === 'trail') { f.m.scale.setScalar(0.9 * UNIT * (1 - k * 0.7)); f.m.material.opacity = 0.85 * (1 - k); }
         else if (f.kind === 'gem') {
           f.m.visible = true;
-          const target = f.p.g.position.clone().add(new T.Vector3(0, 2.4 * f.p.g.scale.y, 0));
+          _v1.set(f.p.g.position.x, f.p.g.position.y + 2.4 * f.p.g.scale.y, f.p.g.position.z);
           const e = Math.min(1, k);
-          f.m.position.lerpVectors(f.from, target, e * e); f.m.position.y += Math.sin(Math.PI * e) * 1.6;
+          f.m.position.lerpVectors(f.from, _v1, e * e); f.m.position.y += Math.sin(Math.PI * e) * 1.6;
           f.m.rotation.y += dt * 8; f.m.scale.setScalar(1.8 - 0.8 * e);
           if (k >= 1) { f.p.pending &= ~(1 << f.color); showGems(f.p); sparkle(f.m.position, f.color); }
         }
@@ -1367,20 +1600,20 @@ UI.doodle = (() => {
       const mine = pawns.get(S?.me?.id);
       if (anim.win && !n) n = -1;  // the finale: the trophy in the middle
       if (!n && mine) { mx = mine.g.position.x; mz = mine.g.position.z; n = 1; }
-      const focus = new T.Vector3(n ? mx / n : 0, 0, n ? mz / n : 0);
+      _v1.set(n ? mx / n : 0, 0, n ? mz / n : 0);
       // swing round the board so the piece in focus is in the front, with the trophy and the other rings behind it
-      const far = focus.length();
-      if (far > 1.5) cam.azWant = Math.atan2(focus.x, focus.z);
-      focus.multiplyScalar(0.5);  // aim between the piece and the middle: the piece sits low, the board rises behind
-      const look = new T.Vector3(focus.x, anim.win ? tierY(N + 1) + 0.9 : 0.8, focus.z);
+      const far = _v1.length();
+      if (far > 1.5) cam.azWant = Math.atan2(_v1.x, _v1.z);
+      _v1.multiplyScalar(0.5);  // aim between the piece and the middle: the piece sits low, the board rises behind
+      _v2.set(_v1.x, anim.win ? tierY(N + 1) + 0.9 : 0.8, _v1.z);
       const dW = R / (TAN * camera.aspect) + R * Math.cos(pitch) * 0.35;
       const dH = (R * Math.sin(pitch) + 2.4 * Math.cos(pitch)) / TAN * 1.06;
       if (!cam.ready || !dt) cam.az = cam.azWant;
       else { let d = cam.azWant - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.az += d * (1 - Math.exp(-dt * 1.6)); }
       const dist = Math.max(dW, dH) * ZOOM * (anim.win ? 0.72 : 1), a = cam.az + Math.sin(sway * 0.3) * 0.06;
-      const pos = new T.Vector3(look.x + Math.sin(a) * Math.cos(pitch) * dist, look.y + Math.sin(pitch) * dist, look.z + Math.cos(a) * Math.cos(pitch) * dist);
-      if (!cam.ready || !dt) { cam.pos.copy(pos); cam.look.copy(look); cam.ready = true; }
-      else { const e = 1 - Math.exp(-dt * 1.8); cam.pos.lerp(pos, e); cam.look.lerp(look, e); }
+      _v3.set(_v2.x + Math.sin(a) * Math.cos(pitch) * dist, _v2.y + Math.sin(pitch) * dist, _v2.z + Math.cos(a) * Math.cos(pitch) * dist);
+      if (!cam.ready || !dt) { cam.pos.copy(_v3); cam.look.copy(_v2); cam.ready = true; }
+      else { const e = 1 - Math.exp(-dt * 1.8); cam.pos.lerp(_v3, e); cam.look.lerp(_v2, e); }
       camera.position.copy(cam.pos); camera.lookAt(cam.look);
     }
     function frame(now) {
@@ -1443,7 +1676,7 @@ UI.doodle = (() => {
   function turnText(s) {
     const d = s.doodle;
     if (s.phase !== 'playing') return null;
-    return d.stage === 'reveal' ? `🎨 It was ${d.answer}!` : `✏️ Picture ${d.board_race ? d.round : `${d.round}/${d.rounds}`} — ${d.category}`;
+    return d.stage === 'reveal' ? `🎨 It was ${d.answer}!` : `✏️ Picture ${d.board_race ? d.round : `${d.round}/${d.rounds}`} — ${d.category || '???'}`;
   }
   const myMove = (s) => s.doodle.stage === 'draw' && !s.doodle.solvers.some(([pid]) => pid === s.me.id) && !s.me.spectator;
 
@@ -1458,5 +1691,5 @@ UI.doodle = (() => {
     root.setProperty('--callout-w', `${Math.round(r.width * 0.94)}px`);
     return 'paper';
   }
-  return { mount, render, unmount, turnText, myMove, calloutPlacement, ownSounds: true, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
+  return { mount, render, fast, unmount, turnText, myMove, calloutPlacement, ownSounds: true, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
 })();

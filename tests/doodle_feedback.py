@@ -312,9 +312,14 @@ clock = [100.5]; g.now = lambda: clock[0]
 ink = g.view(a)['doodle']
 assert ink['partial_ink'] and ink['strokes'] == ['M0.000 0.000 L25.000 0.000'] and ink['answer'] is None
 assert g.frame(clock[0]) and not g.frame(clock[0])
+fast_before = room.fast_ver
 clock[0] = 101
-assert g.frame(clock[0]) and g.view(b)['doodle']['strokes'] == ['M0.000 0.000 L50.000 0.000']
-print('ok: only reached pen coordinates are sent and frame updates advance')
+assert not g.frame(clock[0]) and room.fast_ver == fast_before + 1
+import json as _json
+delta = _json.loads(room.fast)
+assert delta['i'] == 0 and delta['d'] == 'M0.000 0.000 L50.000 0.000'
+assert g.view(b)['doodle']['strokes'] == ['M0.000 0.000 L50.000 0.000']
+print('ok: only reached pen coordinates are sent and mid-stroke deltas use push_fast')
 
 # New rooms default to a 🎲 board race with 🔔 chime in first.
 room = server.Room('DEFAULTS')
@@ -360,3 +365,46 @@ for _ in range(600):
 sat_out = {pid: 1 - n / 600 for pid, n in tries.items()}
 assert 0.18 < sat_out[easy.id] < 0.40 and 0.03 < sat_out[hard.id] < 0.15 and sat_out[easy.id] > sat_out[hard.id], sat_out
 print(f'ok: bots sometimes sit a picture out (easy {sat_out[easy.id]:.0%}, hard {sat_out[hard.id]:.0%})')
+
+# Irregular English plurals match without letting one picture steal another's name.
+for ans, guess in (('fox', 'foxes'), ('butterfly', 'butterflies'), ('leaf', 'leaves'), ('city', 'cities'),
+                   ('volcano', 'volcanoes'), ('scarf', 'scarves'), ('trophy', 'trophies'), ('wrench', 'wrenches')):
+    assert D.is_answer(D.norm(guess), {D.norm(ans)}), (ans, guess)
+assert not D.is_answer(D.norm('mouse'), {D.norm('house')}) and not D.is_answer(D.norm('lock'), {D.norm('clock')})
+
+# Consecutive matches in the same room remember recently drawn pictures and avoid repeats.
+room = server.Room('RECENT')
+room.add_player('Ann'); room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='classic', pictures=10)
+room.start()
+for _ in range(9):
+    room.game.new_picture()
+first = set(room.game.queue)
+room.game.finish_game()
+room.start(); second = set(room.game.queue)
+assert first.isdisjoint(second), (first, second)
+
+# Close misses give private feedback without giving away the answer.
+assert D.is_close_miss('sandwich', 'club sandwich', [])
+assert D.is_close_miss('elefant', 'elephant', [])
+assert D.is_close_miss('pine', 'pineapple', [])
+assert not D.is_close_miss('dog', 'cat', []) and not D.is_close_miss('hat', 'cat', [])
+room = server.Room('CLOSE'); a, b = room.add_player('Ann'), room.add_player('Bo')
+room.switch_game('doodle'); room.settings.update(progression='classic', mode='all'); room.start()
+g = room.game; g.pic = ('club sandwich', 'Food', [], ['M0 0 L50 50']); g.t0 = g.now() - 2
+g.act(a, {'type': 'guess', 'text': 'sandwich'})
+assert g.view(a)['doodle']['close_miss'] is True and g.view(b)['doodle']['close_miss'] is False
+# Post-game highlights include quickest draw, best streak, and most solved.
+g.act(a, {'type': 'guess', 'text': 'club sandwich'})
+g.reveal(a)
+g.new_picture()
+g.t0 = g.now() - 4
+g.act(a, {'type': 'guess', 'text': g.pic[0]})
+g.reveal(a)
+g.finish_game()
+over = g.view(a)['doodle']
+assert over['highlights']['quickest']['pid'] == a.id and over['highlights']['quickest']['answer'] == 'club sandwich'
+assert over['highlights']['streak'] == {'pid': a.id, 'count': 2}
+assert over['highlights']['most'] == {'pid': a.id, 'count': 2, 'total': 2}
+assert over['gallery'][0]['fastest']['pid'] == a.id
+print('ok: plural matching, room-level repeat avoidance, close-miss, and match highlights')

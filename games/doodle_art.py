@@ -808,7 +808,7 @@ _DETAILS = {
     "backpack": [poly((45, 27), (55, 27)), poly((48, 63), (48, 69)), poly((52, 63), (52, 69))],
     "school": [circle(50, 36, 5), poly((50, 32), (50, 36), (53, 38))],
     "ambulance": [rect(63, 33, 14, 6), poly((80, 66), (88, 66))],
-    "peacock": [poly((45, 45), (42, 37)), poly((55, 45), (58, 37)), poly((48, 85), (43, 92)), poly((52, 85), (57, 92))],
+    "peacock": [poly((48, 85), (43, 92)), poly((52, 85), (57, 92))],
 }
 DRAWINGS = [(name, category, aliases, strokes + _DETAILS.get(name, []))
             for name, category, aliases, strokes in DRAWINGS]
@@ -832,14 +832,25 @@ def _load(name, empty):
         return empty
 
 
+from .doodle_scenes import LazyScenes as _LazyScenes
+
 DRAWINGS += [tuple(d) for d in _load("doodle_extra.json", [])]
-SCENES = _load("doodle_scenes.json", {})
+SCENES = _LazyScenes(_load("doodle_scenes.json", {}), DRAWINGS)
 
 
 # ---------- how hard each picture is to guess (1 easy, 2 medium, 3 hard), for the board race's levels.
 # A rough score from the answer: long or multi-word names, no other accepted names, and very bare or very busy
 # drawings are harder. Pictures are ranked by it and split about 40 / 35 / 25. TIER_OVERRIDES pins one by name.
-TIER_OVERRIDES = {}
+TIER_OVERRIDES = {
+    # Iconic, unmistakable silhouettes that score too high heuristically due to spaces/word length
+    "apple tree": 2, "apple juice": 2, "candy cane": 2, "chocolate bar": 2, "ferris wheel": 2,
+    "orange juice": 2, "peanut butter": 2, "polar bear": 2, "spider web": 2, "swimming pool": 2,
+    "toilet paper": 2, "traffic light": 2,
+    # Niche or less-common single-word subjects that score too low heuristically
+    "badger": 2, "gazebo": 2, "heron": 2, "manatee": 2, "mantis": 2, "sloth": 2, "sphinx": 2, "vulture": 2,
+    "abacus": 3, "anteater": 3, "armadillo": 3, "chameleon": 3, "narwhal": 3, "platypus": 3,
+    "protractor": 3, "quesadilla": 3, "tiramisu": 3,
+}
 
 
 def _difficulty(d):
