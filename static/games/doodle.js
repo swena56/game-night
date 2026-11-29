@@ -11,7 +11,7 @@ UI.doodle = (() => {
   function mount(main, side) {
     drawnRound = 0; drawnCount = 0; seenSolved = ''; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
     main.innerHTML = `<div class="dd">
-      <div id="ddCards" class="dd-cards" hidden></div>
+      <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
       <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div></div>
       <div class="dd-dock">
@@ -36,6 +36,9 @@ UI.doodle = (() => {
       $('ddGuess').value = '';
       ctx.quiet(ctx.act('guess', { text }));
     };
+    // a tap on Guess mustn't take focus from the box: closing the phone keyboard reflows the page (the side panel and
+    // player list come back) and the button jumps away before the tap lands, so the first tap did nothing
+    for (const id of ['ddSend', 'ddChime']) $(id).addEventListener('mousedown', (e) => { if (document.activeElement === $('ddGuess')) e.preventDefault(); });
     $('ddChime').onclick = () => {
       if ($('ddChime').disabled) return;
       ctx.quiet(ctx.act('chime', {}));
@@ -281,7 +284,8 @@ UI.doodle = (() => {
     boardKey = key;
     panel.hidden = !d.board && !d.board_race;
     panel.querySelector('h3').textContent = d.board_race ? 'Board race' : '🗺️ Level board';
-    if (d.board_race) { renderRace(d); return; }
+    $('ddMini').hidden = !d.board_race;
+    if (d.board_race) { renderMini(d.board_race); renderRace(d); return; }
     race = null;
     if (!d.board) return;
     board.innerHTML = '';
@@ -312,6 +316,52 @@ UI.doodle = (() => {
   // 🎲 the board race, just colors: each level is a 2 × 8 grid of colored spaces (the second row runs back, so
   // space 9 sits under space 8); pawns are dots in the player's color, and players at the start wait by the label.
   let race = null;  // { key, at: Map(pid -> 'level:pos') }
+  // 🎡 the round board in miniature, beside the player cards: on a phone the side panel is far below the paper.
+  // Same rings as the 3D board: GO at the bottom, spaces running round counter-clockwise, the trophy in the middle.
+  let mini = null;  // { key, svg, pawns: Map(id -> <g>) }
+  function renderMini(r) {
+    const box = $('ddMini'), N = r.layouts.length, me = r.players.find((q) => q.id === S.me.id);
+    const W = { 1: 15, 2: 12, 3: 9.5 }[N] || 9.5, GAP = 3, STEP = Math.PI * 2 / 17, A0 = -Math.PI / 2;
+    const rOut = (l) => 48 - (l - 1) * (W + GAP), rMid = (l) => rOut(l) - W / 2;
+    const pt = (rad, a) => [+(Math.cos(a) * rad).toFixed(2), +(-Math.sin(a) * rad).toFixed(2)];
+    const key = JSON.stringify([r.layouts, me?.level, me?.colors]);
+    if (mini?.key !== key || !mini.svg.isConnected) {
+      const parts = [];
+      for (let l = 1; l <= N; l++) {
+        const ro = rOut(l) - 0.4, ri = rOut(l) - W + 0.4;
+        for (let pos = 0; pos <= 16; pos++) {
+          const a = A0 + pos * STEP, h = STEP / 2 - 0.035, [x1, y1] = pt(ro, a - h), [x2, y2] = pt(ro, a + h), [x3, y3] = pt(ri, a + h), [x4, y4] = pt(ri, a - h);
+          const color = pos ? r.layouts[l - 1][pos - 1] : null, held = color != null && me?.level === l && me.colors & (1 << color);
+          parts.push(`<path d="M${x1} ${y1}A${ro} ${ro} 0 0 0 ${x2} ${y2}L${x3} ${y3}A${ri} ${ri} 0 0 1 ${x4} ${y4}Z" class="${color == null ? 'go' : `c${color}${held ? ' held' : ''}`}"/>`);
+        }
+        const [gx, gy] = pt(rOut(l) - W - GAP / 2, A0);
+        parts.push(`<circle cx="${gx}" cy="${gy}" r="1.6" class="gate${me?.level === l && me.colors === 15 ? ' open' : ''}"/>`);
+      }
+      const hub = rOut(N) - W - GAP;
+      parts.push(`<circle r="${hub}" class="hub"/><text y="${(hub * 0.36).toFixed(1)}" font-size="${(hub * 1.05).toFixed(1)}" text-anchor="middle">🏆</text>`);
+      box.innerHTML = `<svg viewBox="-50 -50 100 100" role="img" aria-label="Board">${parts.join('')}<g class="pawns"></g></svg>`;
+      mini = { key, svg: box.firstChild, pawns: new Map() };
+    }
+    // pawns glide to their space; several on one space spread across it
+    const spots = {};
+    r.players.forEach((q) => (spots[`${q.level}:${q.position}`] ||= []).push(q.id));
+    const layer = mini.svg.querySelector('.pawns'), seen = new Set();
+    for (const q of r.players) {
+      seen.add(q.id);
+      let g = mini.pawns.get(q.id);
+      if (!g) {
+        g = document.createElementNS(NS, 'circle'); g.setAttribute('r', N === 3 ? 3.2 : 3.8);
+        g.style.fill = ctx.player(q.id)?.color || '#888'; g.classList.toggle('me', q.id === S.me.id);
+        layer.append(g); mini.pawns.set(q.id, g);
+      }
+      const ids = spots[`${q.level}:${q.position}`], k = ids.indexOf(q.id), spread = (k - (ids.length - 1) / 2) * 0.09;
+      const [x, y] = pt(rMid(q.level), A0 + q.position * STEP + spread);
+      g.style.transform = `translate(${x}px, ${y}px)`;
+      if (q.id === S.me.id) layer.append(g);  // yours on top
+    }
+    for (const [id, g] of mini.pawns) if (!seen.has(id)) { g.remove(); mini.pawns.delete(id); }
+  }
+
   function renderRace(d) {
     const r = d.board_race, board = $('ddBoard'), N = r.layouts.length;
     const panel = $('ddBoardPanel');

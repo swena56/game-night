@@ -226,3 +226,36 @@
 .dd-dock .dd-bar span { box-shadow: 0 0 10px #ffd16666; }
 /* the 3D board fades in with a soft zoom */
 .dd-3d { background: radial-gradient(ellipse at 50% 45%, #3b2a6b, #120d24 75%); }
+/* 🎡 phones: the round board in miniature beside the player cards (the side panel is far below the paper there) */
+.dd .dd-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dd-top:not(:has(> :not([hidden]))) { display: none; }
+.dd .dd-top .dd-cards { flex: 1; min-width: 0; margin: 0; }
+.dd-mini { flex: none; width: 88px; aspect-ratio: 1; border-radius: 50%; padding: 3px; box-sizing: border-box;
+  background: radial-gradient(circle at 50% 45%, #3b2a6b, #171030 72%); box-shadow: 0 0 0 1.5px #46dcff55, 0 0 16px #6b4bd655, 0 4px 12px #0006; }
+.dd-mini[hidden] { display: none; }
+.dd-mini svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dd-mini path { stroke: #120c26; stroke-width: .5; }
+.dd-mini .c0 { fill: var(--c0); } .dd-mini .c1 { fill: var(--c1); } .dd-mini .c2 { fill: var(--c2); } .dd-mini .c3 { fill: var(--c3); }
+.dd-mini .held { opacity: .4; }
+.dd-mini .go { fill: #fff6e0; }
+.dd-mini .hub { fill: #2a1f52; stroke: #ffc94d; stroke-width: 1; }
+.dd-mini .gate { fill: #9a7ab0; } .dd-mini .gate.open { fill: #ffc94d; filter: drop-shadow(0 0 2px #ffc94d); }
+.dd-mini .pawns circle { stroke: #fff; stroke-width: 1.1; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1); filter: drop-shadow(0 1px 1px #0008); }
+.dd-mini .pawns circle.me { stroke: #ffd166; stroke-width: 1.6; animation: ddMiniMe 1.2s ease-in-out infinite alternate; }
+@keyframes ddMiniMe { to { stroke-width: 2.4; } }
+@media (min-width: 861px) { .dd-mini { display: none !important; } }
+@media (max-width: 400px) { .dd-mini { width: 74px; } }
+body.kb-open .dd .dd-top { display: none; }
+@media (max-width: 520px) {
+  .dd .dd-top .dd-cards { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 5px; }
+  .dd-top .dd-pcard { padding: 6px 7px; gap: 3px; }
+  .dd-top .dd-pcard-who b { font-size: 14px; }
+  .dd-top .dd-pcard-who small { font-size: 11px; }
+  .dd-top .dd-rings { gap: 3px; }
+  .dd-top .dd-rings i { width: 11px; height: 11px; }
+  .dd-mini { width: 80px; }
+}
+@media (max-width: 520px) {
+  .dd:not(.wide) .dd-dock { gap: 8px 10px; padding: 9px 10px; }
+  .dd:not(.wide) .dd-dock .dd-chime { flex-basis: 100%; }
+}
