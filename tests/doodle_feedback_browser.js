@@ -79,7 +79,12 @@ const assert = require('assert');
       await page.evaluate(() => { state.doodle.tries_left=2; state.doodle.mode='chime'; state.doodle.chime=null; UI.doodle.render(state,ctx); });
       assert(await page.locator('#ddChime').isVisible() && await page.locator('#ddChime').isEnabled(), 'chime button');
       assert(await page.locator('#ddForm').isHidden(), 'the guess box waits for a buzz');
-      await page.locator('#ddChime').click();
+      if (mobile) await page.locator('#ddChime').tap();
+      else await page.locator('#ddChime').click();
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ddGuess', 'buzz focuses the visible guess input immediately');
+      assert(await page.locator('#ddForm').isVisible(), 'guess form opens with the buzz');
+      await page.evaluate(() => UI.doodle.render(state,ctx));
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ddGuess', 'focus survives a render before the buzz response');
       assert.deepStrictEqual(await page.evaluate(() => sent.at(-1)), ['chime', {}]);
       // almost any key chimes in, and a letter starts the answer
       await page.evaluate(() => { sent.length = 0; document.activeElement?.blur(); document.querySelector("#ddGuess").value = ""; });

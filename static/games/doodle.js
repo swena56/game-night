@@ -62,8 +62,10 @@ UI.doodle = (() => {
     $('ddChime').onclick = () => {
       if ($('ddChime').disabled) return;
       chimedAt = performance.now();
-      ctx.quiet(ctx.act('chime', {}));
+      // Reveal and focus during the tap itself: mobile browsers won't open the keyboard after a server reply.
+      $('ddForm').hidden = false;
       $('ddGuess').focus();
+      ctx.quiet(ctx.act('chime', {}));
     };
     host = main;
     document.addEventListener('keydown', keyChime, true);
@@ -245,7 +247,7 @@ UI.doodle = (() => {
     chime.textContent = mine ? `🔔 Your answer — ${Math.ceil(chimeLeft)}s` : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} — ${Math.ceil(chimeLeft)}s`
       : matchMedia('(hover: hover) and (pointer: fine)').matches ? '🔔 Buzz in · Space' : '🔔 Buzz in';
     // with a buzzer the guess box waits until someone buzzes in (or you've started typing)
-    const form = $('ddForm'), showForm = d.stage === 'draw' && (d.mode !== 'chime' || !!chimer || me || out || !!$('ddGuess').value);  // a finished picture shows its answer card there instead
+    const form = $('ddForm'), showForm = d.stage === 'draw' && (d.mode !== 'chime' || !!chimer || me || out || !!$('ddGuess').value || document.activeElement === $('ddGuess'));  // a finished picture shows its answer card there instead
     if (form.hidden === showForm) {
       form.hidden = !showForm;
       if (showForm && mine && matchMedia('(hover: hover) and (pointer: fine)').matches) $('ddGuess').focus();
