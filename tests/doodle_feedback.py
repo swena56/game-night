@@ -115,6 +115,8 @@ assert g.board_levels() == 2, 'board races default to two levels'
 ann.g.board_pos, ann.g.board_colors = 16, 0b0111
 g.guess(ann, g.pic[0])  # level 2 is the last: through its gate wins
 assert g.board_winner == ann.id and g.stage == 'reveal'
+assert ann.g.board_pos == 17 and g.view(bo)['doodle']['board_race']['players'][0]['position'] == 17, 'the winner ends on the trophy, past the last gate'
+assert g.end - g.now() >= D.BOARD_REVEAL_SECS + 2 - .01, 'time to watch the finale before the results'
 view = g.view(bo)['doodle']['board_race']
 assert view['spaces'] == 16 and len(view['layouts']) == 2 and view['players'][0]['id'] == ann.id
 clock[0] = g.end + .01
@@ -341,3 +343,20 @@ if SCENES:
     assert g.view(room.players[room.order[0]])['doodle']['scene'] == g.scene
     DD.SCENE_CHANCE = old
 print(f'ok: generated art checks out and {sum(map(len, SCENES.values()))} scenes play')
+
+# Bots don't always try: now and then each one is stumped and sits a picture out (easy bots more often).
+import random as _skip_r
+room = server.Room('STUMP'); room.add_player('Ann'); room.add_bot('easy'); room.add_bot('hard')
+easy, hard = [q for q in room.players.values() if q.bot]
+room.switch_game('doodle'); room.settings.update(progression='classic'); room.start()
+g = room.game
+g.pic_stage = None
+_skip_r.seed(7)
+tries = {easy.id: 0, hard.id: 0}
+for _ in range(600):
+    g.plan_bots()
+    for pid in {pid for _, pid, _ in g.plans}:
+        tries[pid] += 1
+sat_out = {pid: 1 - n / 600 for pid, n in tries.items()}
+assert 0.18 < sat_out[easy.id] < 0.40 and 0.03 < sat_out[hard.id] < 0.15 and sat_out[easy.id] > sat_out[hard.id], sat_out
+print(f'ok: bots sometimes sit a picture out (easy {sat_out[easy.id]:.0%}, hard {sat_out[hard.id]:.0%})')

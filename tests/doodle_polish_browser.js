@@ -44,6 +44,9 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       const lay = await page.evaluate(() => { const p = document.querySelector('.dd-paper').getBoundingClientRect(), c = document.querySelector('#ddCards').getBoundingClientRect();
         return { wide: document.querySelector('.dd').classList.contains('wide'), h: p.height, w: p.width, under: p.top >= c.bottom - 1 }; });
       assert(lay.wide && lay.h > 450 && lay.under, `race fills the height beside its controls (${JSON.stringify(lay)})`);
+      const mini = await page.evaluate(() => { const m = document.querySelector('#ddMini').getBoundingClientRect(), c = document.querySelector('#ddCards').getBoundingClientRect();
+        return { w: m.width, beside: m.right <= c.left + 1 && m.bottom > c.top && m.top < c.bottom, pawns: document.querySelectorAll('#ddMini .pawns circle').length }; });
+      assert(mini.w >= 90 && mini.beside && mini.pawns === 2, `mini round board beside the player cards on a large screen (${JSON.stringify(mini)})`);
       await render(page, () => { state.doodle.stage = 'reveal'; state.doodle.answer = 'kite'; state.doodle.standings = [];
         state.doodle.solvers = [['a', 5]]; state.doodle.board_race.players[0].last = 3; state.doodle.board_race.players[0].got = 0; });
       assert.match(await page.locator('#ddRaceResult').textContent(), /Collected Green.*Moved 3 spaces/);
@@ -61,7 +64,17 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       assert.match(await page.locator('#ddRaceResult').textContent(), /Around again: still need Blue, Purple/);
       await render(page, () => { state.doodle.solvers = []; });
       assert.match(await page.locator('#ddRaceResult').textContent(), /No move this picture/);
-      await render(page, () => { state.doodle.stage = 'draw'; });
+      // the winning move: through the last gate onto the trophy, then the game's over
+      await render(page, () => { const me = state.doodle.board_race.players[0]; state.doodle.round = 9; state.doodle.stage = 'draw'; me.level = 2; me.colors = 15; me.position = 14; });
+      await render(page, () => { const me = state.doodle.board_race.players[0]; state.doodle.stage = 'reveal'; state.doodle.solvers = [['a', 5]]; me.position = 17; me.last = 5; });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /Through the last gate/);
+      await render(page, () => { state.phase = 'over'; state.winner = 'a'; });
+      assert.match(await page.locator('#ddStatus').textContent(), /You won/);
+      assert.match(await page.locator('#ddLeft').textContent(), /Game over/);
+      assert.match(await page.locator('.dd-race-note').textContent(), /You reached the trophy/);
+      const onTrophy = await page.evaluate(() => { const t = getComputedStyle(document.querySelector('#ddRings .dd-pawn.me')).transform.match(/-?[\d.]+/g).slice(4).map(Number); return Math.hypot(...t); });
+      assert(onTrophy < 12, `my piece sits on the trophy in the middle (${onTrophy})`);
+      await render(page, () => { state.phase = 'playing'; state.winner = null; const me = state.doodle.board_race.players[0]; Object.assign(me, { level: 1, position: 3, colors: 5 }); state.doodle.round = 1; state.doodle.stage = 'draw'; state.doodle.solvers = []; });
       // #480: callouts go on the top of the paper, clear of the letter blanks
       assert.strictEqual(await page.evaluate(() => UI.doodle.calloutPlacement(state)), 'paper');
       const spot = await page.evaluate(() => {

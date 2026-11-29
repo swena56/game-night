@@ -1,6 +1,6 @@
 // Doodle Dash: strokes arrive from the server as they start; each new stroke animates over its time slot.
 UI.doodle = (() => {
-  let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '';
+  let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '', endSeen = false;
   let focusRound = 0;
   let boardKey = '';
   let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
@@ -9,7 +9,7 @@ UI.doodle = (() => {
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
+    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
@@ -144,7 +144,7 @@ UI.doodle = (() => {
     removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
     document.removeEventListener('keydown', keyChime, true);
     host = null; fitKey = ''; fitSize = 0; fitTall = 0;
-    clearInterval(tickTimer); cancelAnimationFrame(penFrame); race = null;
+    clearInterval(tickTimer); cancelAnimationFrame(penFrame); for (const k in rings) delete rings[k];
     clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
     board3d?.dispose(); board3d = null;
     cancelAnimationFrame(fxFrame); fxFrame = 0; fxStopObserve?.(); fxStopObserve = null; fxCanvas = null; fx = null; rockets = [];
@@ -161,7 +161,9 @@ UI.doodle = (() => {
     const box = $('dd3d');
     if (!box) return;
     // only when someone moved, and not once you've tapped it away
-    const want = !!d.board_race && d.stage === 'reveal' && S.phase === 'playing' && d.solvers.length > 0 && board3dGone !== d.round;
+    // the winner's finale on the trophy stays up behind the results
+    const finale = !!d.board_race && S.phase === 'over' && d.board_race.players.some((q) => q.position > 16);
+    const want = !!d.board_race && d.stage === 'reveal' && (S.phase === 'playing' || finale) && d.solvers.length > 0 && board3dGone !== d.round;
     if (d.board_race && !board3d && !board3dFailed && !board3dLoading && d.stage === 'draw') {
       // get three.js and the board ready while the first picture draws, so the reveal shows it straight away
       board3dLoading = true;
@@ -251,11 +253,12 @@ UI.doodle = (() => {
     const secs = d.stage === 'draw' ? Math.max(0, Math.ceil(d.left - since)) : 0;
     // (#474) once the drawing is finished the extra guessing time shows as its own last-chance countdown
     if (last && graceSeen !== d.round && !me && !S.me.spectator && S.phase === 'playing') { graceSeen = d.round; ctx.sfx('pop'); }
-    $('ddLeft').textContent = S.paused ? 'Paused' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…'
+    $('ddLeft').textContent = S.paused ? 'Paused' : S.phase === 'over' ? '🏁 Game over' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…'
       : last ? `✏️ Drawing done · last ${secs}s!` : `${secs}s remaining`;
     $('ddLeft').classList.toggle('last', last && !S.paused);
     if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
     $('ddStatus').textContent = S.paused ? '⏸️ Game paused'
+      : S.phase === 'over' ? (S.winner === S.me.id ? '🏆 You won!' : S.winner ? `🏆 ${ctx.player(S.winner)?.name ?? 'Someone'} won!` : '🏁 Game over')
       : d.stage !== 'draw' ? '🖼️ Picture complete — next picture soon'
       : S.me.spectator ? '👀 Watching this picture'
       : me ? `✅ You got it: ${(d.answer || '').toUpperCase()}`
@@ -263,7 +266,7 @@ UI.doodle = (() => {
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
       : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? '❌ Not it — one more guess' : '';
-    const announcement = S.paused ? 'Game paused' : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses' : tries < (d.max_tries ?? 2) ? `${tries} guess left` : '';
+    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses' : tries < (d.max_tries ?? 2) ? `${tries} guess left` : '';
     if ($('ddAnnounce').textContent !== announcement) $('ddAnnounce').textContent = announcement;
     moveDie(d, since, me, out, mine);
     const dots = $('ddTries');
@@ -331,7 +334,7 @@ UI.doodle = (() => {
     panel.querySelector('h3').textContent = d.board_race ? 'Board race' : '🗺️ Level board';
     $('ddMini').hidden = !d.board_race;
     if (d.board_race) { renderMini(d.board_race); renderRace(d); return; }
-    race = null;
+    delete rings.ddRings;
     if (!d.board) return;
     board.innerHTML = '';
     for (let level = 1; level <= 3; level++) {
@@ -358,94 +361,84 @@ UI.doodle = (() => {
     if (waiting.length) board.append(ctx.el('p', 'hint left', `Start: ${waiting.join(', ')}`));
   }
 
-  // 🎲 the board race, just colors: each level is a 2 × 8 grid of colored spaces (the second row runs back, so
-  // space 9 sits under space 8); pawns are dots in the player's color, and players at the start wait by the label.
-  let race = null;  // { key, at: Map(pid -> 'level:pos') }
-  // 🎡 the round board in miniature, beside the player cards: on a phone the side panel is far below the paper.
-  // Same rings as the 3D board: GO at the bottom, spaces running round counter-clockwise, the trophy in the middle.
-  let mini = null;  // { key, svg, pawns: Map(id -> <g>) }
-  function renderMini(r) {
-    const box = $('ddMini'), N = r.layouts.length, me = r.players.find((q) => q.id === S.me.id);
-    const W = { 1: 15, 2: 12, 3: 9.5 }[N] || 9.5, GAP = 3, STEP = Math.PI * 2 / 17, A0 = -Math.PI / 2;
-    const rOut = (l) => 48 - (l - 1) * (W + GAP), rMid = (l) => rOut(l) - W / 2;
-    const pt = (rad, a) => [+(Math.cos(a) * rad).toFixed(2), +(-Math.sin(a) * rad).toFixed(2)];
-    const key = JSON.stringify([r.layouts, me?.level, me?.colors]);
-    if (mini?.key !== key || !mini.svg.isConnected) {
+  // 🎡 the board race as rings, drawn the same way as the 3D board: level 1 outside, GO at the bottom, the sixteen
+  // spaces running round counter-clockwise, each level's gate beside its GO and the trophy in the middle. The same
+  // drawing serves the mini board beside the player cards and the big one in the side panel, so all three line up.
+  const RING_STEP = Math.PI * 2 / 17, RING_A0 = -Math.PI / 2;
+  function ringGeo(N) {
+    const W = { 1: 15, 2: 12, 3: 9.5 }[N] || 9.5, GAP = 3;
+    const rOut = (l) => 48 - (l - 1) * (W + GAP);
+    return { W, GAP, rOut, rMid: (l) => rOut(l) - W / 2, pt: (rad, a) => [+(Math.cos(a) * rad).toFixed(2), +(-Math.sin(a) * rad).toFixed(2)] };
+  }
+  const rings = {};  // box id -> { key, svg, pawns: Map(id -> <circle>), at: Map(id -> 'level:pos') }
+  function drawRings(boxId, r, big) {
+    const box = $(boxId), N = r.layouts.length, me = r.players.find((q) => q.id === S.me.id);
+    const { W, GAP, rOut, rMid, pt } = ringGeo(N);
+    const { prize } = prizeOf(r);
+    const key = JSON.stringify([r.layouts, me?.level, me?.colors, me?.position, prize, r.players.map((q) => q.level).sort()]);
+    let ring = rings[boxId];
+    if (ring?.key !== key || !ring.svg.isConnected) {
       const parts = [];
       for (let l = 1; l <= N; l++) {
         const ro = rOut(l) - 0.4, ri = rOut(l) - W + 0.4;
+        const dim = big && me?.level !== l && !r.players.some((q) => q.level === l);
+        parts.push(`<g class="dd-ring${me?.level === l ? ' mine' : ''}${dim ? ' dim' : ''}" data-level="${l}">`);
         for (let pos = 0; pos <= 16; pos++) {
-          const a = A0 + pos * STEP, h = STEP / 2 - 0.035, [x1, y1] = pt(ro, a - h), [x2, y2] = pt(ro, a + h), [x3, y3] = pt(ri, a + h), [x4, y4] = pt(ri, a - h);
-          const color = pos ? r.layouts[l - 1][pos - 1] : null, held = color != null && me?.level === l && me.colors & (1 << color);
-          parts.push(`<path d="M${x1} ${y1}A${ro} ${ro} 0 0 0 ${x2} ${y2}L${x3} ${y3}A${ri} ${ri} 0 0 1 ${x4} ${y4}Z" class="${color == null ? 'go' : `c${color}${held ? ' held' : ''}`}"/>`);
+          const a = RING_A0 + pos * RING_STEP, h = RING_STEP / 2 - 0.035, [x1, y1] = pt(ro, a - h), [x2, y2] = pt(ro, a + h), [x3, y3] = pt(ri, a + h), [x4, y4] = pt(ri, a - h);
+          const color = pos ? r.layouts[l - 1][pos - 1] : null, mine = me?.level === l;
+          const cls = color == null ? 'dd-sp go' : `dd-sp color-${color}${mine && me.colors & (1 << color) ? ' held' : ''}`
+            + (mine && me.position === pos ? ` here${prize != null ? ' prize' : ''}` : '');
+          parts.push(`<path d="M${x1} ${y1}A${ro} ${ro} 0 0 0 ${x2} ${y2}L${x3} ${y3}A${ri} ${ri} 0 0 1 ${x4} ${y4}Z" class="${cls}" data-at="${l}:${pos}">`
+            + `<title>${color == null ? `Level ${l} · GO` : `Level ${l} · space ${pos} · ${COLOR_NAMES[color]}`}</title></path>`);
         }
-        const [gx, gy] = pt(rOut(l) - W - GAP / 2, A0);
-        parts.push(`<circle cx="${gx}" cy="${gy}" r="1.6" class="gate${me?.level === l && me.colors === 15 ? ' open' : ''}"/>`);
+        if (big) { const [tx, ty] = pt(rMid(l), RING_A0); parts.push(`<text class="go-word" x="${tx}" y="${ty + 1.2}" font-size="${Math.min(4, W * 0.32)}" text-anchor="middle">GO</text>`); }
+        const [gx, gy] = pt(rOut(l) - W - GAP / 2, RING_A0);
+        parts.push(`<circle cx="${gx}" cy="${gy}" r="1.6" class="gate${me?.level === l && me.colors === 15 ? ' open' : ''}"><title>Level ${l} gate</title></circle></g>`);
       }
       const hub = rOut(N) - W - GAP;
       parts.push(`<circle r="${hub}" class="hub"/><text y="${(hub * 0.36).toFixed(1)}" font-size="${(hub * 1.05).toFixed(1)}" text-anchor="middle">🏆</text>`);
-      box.innerHTML = `<svg viewBox="-50 -50 100 100" role="img" aria-label="Board">${parts.join('')}<g class="pawns"></g></svg>`;
-      mini = { key, svg: box.firstChild, pawns: new Map() };
+      box.innerHTML = `<svg viewBox="-50 -50 100 100" role="img" aria-label="Board race: ${N} ${N === 1 ? 'ring' : 'rings'} of colored spaces">${parts.join('')}<g class="pawns"></g></svg>`;
+      ring = rings[boxId] = { key, svg: box.firstChild, pawns: new Map(), at: ring?.at || new Map() };
     }
     // pawns glide to their space; several on one space spread across it
     const spots = {};
     r.players.forEach((q) => (spots[`${q.level}:${q.position}`] ||= []).push(q.id));
-    const layer = mini.svg.querySelector('.pawns'), seen = new Set();
+    const layer = ring.svg.querySelector('.pawns'), seen = new Set();
     for (const q of r.players) {
       seen.add(q.id);
-      let g = mini.pawns.get(q.id);
+      let g = ring.pawns.get(q.id);
       if (!g) {
         g = document.createElementNS(NS, 'circle'); g.setAttribute('r', N === 3 ? 3.2 : 3.8);
-        g.style.fill = ctx.player(q.id)?.color || '#888'; g.classList.toggle('me', q.id === S.me.id);
-        layer.append(g); mini.pawns.set(q.id, g);
+        g.setAttribute('class', `dd-pawn${q.id === S.me.id ? ' me' : ''}`);
+        g.style.fill = ctx.player(q.id)?.color || '#888';
+        g.append(document.createElementNS(NS, 'title'));
+        layer.append(g); ring.pawns.set(q.id, g);
       }
-      const ids = spots[`${q.level}:${q.position}`], k = ids.indexOf(q.id), spread = (k - (ids.length - 1) / 2) * 0.09;
-      const [x, y] = pt(rMid(q.level), A0 + q.position * STEP + spread);
+      const at = `${q.level}:${q.position}`, ids = spots[at], k = ids.indexOf(q.id), spread = (k - (ids.length - 1) / 2) * 0.09;
+      const [x, y] = q.position > 16 ? pt((rOut(N) - W - GAP) * 0.55, RING_A0 + spread * 4) : pt(rMid(q.level), RING_A0 + q.position * RING_STEP + spread);
       g.style.transform = `translate(${x}px, ${y}px)`;
+      g.classList.toggle('hop', ring.at.has(q.id) && ring.at.get(q.id) !== at);
+      g.dataset.at = at; ring.at.set(q.id, at);
+      g.firstChild.textContent = `${q.id === S.me.id ? 'You' : ctx.player(q.id)?.name || 'Player'}: ${q.position > 16 ? 'on the trophy!' : `level ${q.level}, ${q.position ? `space ${q.position}` : 'GO'}`}`;
       if (q.id === S.me.id) layer.append(g);  // yours on top
     }
-    for (const [id, g] of mini.pawns) if (!seen.has(id)) { g.remove(); mini.pawns.delete(id); }
+    for (const [id, g] of ring.pawns) if (!seen.has(id)) { g.remove(); ring.pawns.delete(id); ring.at.delete(id); }
   }
+  const renderMini = (r) => drawRings('ddMini', r, false);
 
   function renderRace(d) {
     const r = d.board_race, board = $('ddBoard'), N = r.layouts.length;
-    const panel = $('ddBoardPanel');
-    panel.querySelector('p').hidden = true;
-    board.classList.add('dd-board-race');
-    const mine = r.players.find((q) => q.id === S.me.id);
-    const at = new Map(r.players.map((q) => [q.id, `${q.level}:${q.position}`]));
-    const moved = (q) => race?.at.has(q.id) && race.at.get(q.id) !== at.get(q.id);
-    const pawn = (q) => {
-      const player = ctx.player(q.id);
-      const dot = ctx.el('span', `dd-dot${q.id === S.me.id ? ' me' : ''}${moved(q) && motionOK() ? ' hop' : ''}`);
-      dot.style.background = player?.color || '#777';
-      dot.title = `${q.id === S.me.id ? 'You' : player?.name || 'Player'}: level ${q.level}, ${q.position ? `space ${q.position}` : 'start'}`;
-      return dot;
-    };
-    board.innerHTML = '';
-    for (let level = 1; level <= N; level++) {
-      const here = r.players.filter((q) => q.level === level);
-      const lv = ctx.el('div', `dd-lv${mine?.level === level ? ' mine' : ''}${!here.length && mine?.level !== level ? ' dim' : ''}`);
-      lv.dataset.level = level;
-      const label = ctx.el('div', 'dd-lv-label', `Level ${level}`);
-      here.filter((q) => !q.position).forEach((q) => label.append(pawn(q)));
-      const grid = ctx.el('div', 'dd-lv-grid');
-      r.layouts[level - 1].forEach((color, i) => {
-        const pos = i + 1, tile = ctx.el('span', `dd-tile color-${color}`);
-        tile.style.gridRow = pos <= 8 ? 1 : 2;
-        tile.style.gridColumn = pos <= 8 ? pos : 17 - pos;
-        tile.dataset.at = `${level}:${pos}`;
-        tile.title = COLOR_NAMES[color];
-        if (mine?.level === level && mine.position === pos) tile.classList.add('here', ...(prizeOf(r).prize != null ? ['prize'] : []));
-        here.filter((q) => q.position === pos).forEach((q) => tile.append(pawn(q)));
-        grid.append(tile);
-      });
-      lv.append(label, grid);
-      board.append(lv);
+    $('ddBoardPanel').querySelector('p').hidden = true;
+    if (!board.classList.contains('dd-board-race')) {
+      board.classList.add('dd-board-race');
+      board.innerHTML = '<div id="ddRings" class="dd-rings-board"></div><p class="dd-race-note"></p><p class="dd-race-goal"></p>';
     }
-    board.append(ctx.el('p', 'dd-race-note', 'Collect all 4 colors to advance.'),
-      ctx.el('p', 'dd-race-goal', N > 1 ? '🏆 Reach the final gate to win' : '🏆 Collect all 4 colors to win'));
-    race = { at };
+    drawRings('ddRings', r, true);
+    const mine = r.players.find((q) => q.id === S.me.id);
+    const champ = r.players.find((q) => q.position > 16);
+    board.querySelector('.dd-race-note').textContent = champ ? `🏆 ${champ.id === S.me.id ? 'You' : ctx.player(champ.id)?.name ?? 'Someone'} reached the trophy!` : mine ? `You: level ${mine.level} · ${[0, 1, 2, 3].filter((i) => mine.colors & (1 << i)).length}/4 colors. Collect all 4, then pass GO to go through the gate.`
+      : 'Collect all 4 colors, then pass GO to go through the gate.';
+    board.querySelector('.dd-race-goal').textContent = N > 1 ? '🏆 Reach the trophy in the middle to win' : '🏆 Collect all 4 colors to win';
   }
 
   // 🎨 what getting this drawing is worth to me: the color of the space I stand on, if I don't hold it yet
@@ -466,7 +459,8 @@ UI.doodle = (() => {
       else {
         if (Number.isInteger(mine.got)) parts.push(`🎨 Collected ${COLOR_NAMES[mine.got]}${start?.level === mine.level ? ` (${countColors(mine.colors)}/4)` : ''}`);
         parts.push(`🎲 Moved ${steps} ${steps === 1 ? 'space' : 'spaces'}`);
-        if (start && mine.level > start.level) parts.push(`🏁 Through the gate: level ${mine.level}!`);
+        if (mine.position > 16) parts.push('🏆 Through the last gate!');
+        else if (start && mine.level > start.level) parts.push(`🏁 Through the gate: level ${mine.level}!`);
         else if (start && steps && mine.position < steps) {
           const missing = COLOR_NAMES.filter((_, i) => !(mine.colors & (1 << i)));
           parts.push(`🔁 Around again${missing.length ? `: still need ${missing.join(', ')}` : ''}`);
@@ -475,7 +469,7 @@ UI.doodle = (() => {
       raceNote = parts.join(' · ');
     }
     box.hidden = !raceNote;
-    box.classList.toggle('up', raceNote.includes('🏁'));
+    box.classList.toggle('up', /🏁|🏆/u.test(raceNote));
     if (box.textContent !== raceNote) box.textContent = raceNote;
   }
   const countColors = (mask) => [0, 1, 2, 3].filter((i) => mask & (1 << i)).length;
@@ -782,6 +776,15 @@ UI.doodle = (() => {
     }
     if (d.stage === 'reveal') revealPopped = d.round;
     seenSolved = solvedKey;
+    // 🎆 the game's over: volleys of fireworks over the last picture in the winner's colors (a board race won at the
+    // last gate has its own finale on the 3D board instead)
+    if (S.phase === 'over' && !endSeen) {
+      endSeen = true;
+      if (!d.board_race?.players.some((q) => q.position > 16)) {
+        const win = S.winner && ctx.player(S.winner)?.color, colors = win ? [win, '#ffd166', '#fff'] : ['#ffd166', '#8ecae6', '#ef476f', '#fff'];
+        [0, 650, 1300, 2100].forEach((ms, i) => fireworks(colors, i === 3 ? 7 : 4, i === 3 ? 1.25 : 1, ms));
+      }
+    } else if (S.phase !== 'over') endSeen = false;
     const box = $('ddSolvers'); box.innerHTML = '';
     if (!d.solvers.length) box.append(ctx.el('p', 'hint left', d.stage === 'draw' ? 'Nobody has it yet…' : 'Nobody got it.'));
     for (const [pid, pts] of d.solvers) {
@@ -809,7 +812,9 @@ UI.doodle = (() => {
   // 🎲 the 3D board: shown over the paper once a board-race picture is finished. Stepped tiers (level 1 in front,
   // the last level high at the back) of rounded color tiles on a sheet of notebook paper, a dashed marker path, and
   // pawns that hop space by space from where the last look left them. The camera frames the tiers in play.
-  const TILE_HEX = [0x4fb873, 0xf28a4b, 0x56a6e6, 0xb88be6];
+  // tuned so the lit tiles come out as the page's colors (.dd-sp.color-N: #5fc98a #f79a5e #5fb2ec #b993ea) under the
+  // stage's warm key and pink rim light, so the 3D board, the side board and the mini board read as the same spaces
+  const TILE_HEX = [0x4ba974, 0xe07d4a, 0x4b94c7, 0x967bc6];
   function makeBoard3D(host) {
     const T = window.THREE;
     const renderer = window.GL3?.renderer({ alpha: false });
@@ -855,7 +860,8 @@ UI.doodle = (() => {
     const hubR = () => ringIn(N) - GAP;
     const angleOf = (pos) => A0 + (pos % SLOTS_N) * STEP_A;
     const polar = (r, a, y) => new T.Vector3(Math.cos(a) * r, y, -Math.sin(a) * r);
-    const at = (level, pos) => {  // pos 0 GO, 1..16 the spaces round the ring, 17 the gate bridge just inside GO
+    const at = (level, pos) => {  // pos 0 GO, 1..16 the spaces round the ring, 17 the gate bridge just inside GO, 18 the trophy
+      if (pos >= 18) return polar(hubR() * 0.58, A0, tierY(N + 1) + 0.16);
       if (pos >= 17) return polar(ringIn(level) - GAP / 2, A0, tierY(level) + 0.66);
       return polar(ringMid(level), angleOf(pos), tierY(level) + 0.36);
     };
@@ -999,7 +1005,7 @@ UI.doodle = (() => {
       for (const s of [-1, 1]) { const handle = new T.Mesh(keep(new T.TorusGeometry(0.28, 0.06, 8, 20, Math.PI)), gold); handle.position.set(s * 0.68, 1.15, 0); handle.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; trophy.add(handle); }
       const star = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: 0xffd27a, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false })));
       star.scale.set(2.6, 2.6, 1); star.position.y = 1.0; trophy.add(star);
-      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); scene.add(trophy); anim.trophy = trophy;
+      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); scene.add(trophy); anim.trophy = trophy; anim.trophyScale = trophy.scale.x;
       const beams = new T.Group(), beamGeo = keep(new T.CylinderGeometry(1.5, 0.12, 9, 20, 1, true));
       beamGeo.translate(0, 4.5, 0);
       for (let i = 0; i < 4; i++) {
@@ -1116,10 +1122,48 @@ UI.doodle = (() => {
       }
     }
     const bannerTex = {};
-    function banner(pos, text) {  // "LEVEL 2!" rises over the pawn that made it
-      const m = new T.Sprite(new T.SpriteMaterial({ map: (bannerTex[text] ||= pillTex(text, '#f0a020', '#3c2a00', 384, 110, 70)), depthTest: false, transparent: true }));
+    function banner(pos, text, life = 2.2, size = 1) {  // "LEVEL 2!" rises over the pawn that made it
+      const m = new T.Sprite(new T.SpriteMaterial({ map: (bannerTex[text] ||= pillTex(text, '#f0a020', '#3c2a00', 512, 110, 70)), depthTest: false, transparent: true }));
       m.scale.set(3.2, 0.92, 1); m.renderOrder = 7; m.position.copy(pos).add(new T.Vector3(0, 3.4, 0)); scene.add(m);
-      fx.push({ m, life: 2.2, age: 0, kind: 'banner', from: m.position.clone() });
+      fx.push({ m, life, age: 0, kind: 'banner', from: m.position.clone(), size: size * (text.length > 9 ? text.length / 9 : 1) });
+    }
+    // 🏆 the winner lands on the trophy: it leaps and spins, the beams flare, fireworks go up all round the hub,
+    // a banner names the winner and the camera moves in, and the show keeps going quietly behind the results
+    function finale(id, p) {
+      const who = id === S?.me?.id ? 'YOU WIN!' : `${(ctx.player(id)?.name || 'Winner').replace(/^\P{L}+/u, '').slice(0, 12).toUpperCase()} WINS!`;
+      anim.win = { id, p, t: 0, next: 0, colors: [...TILE_HEX, 0xffd166, 0xffffff, new T.Color(ctx.player(id)?.color || '#ffd166').getHex()] };
+      confetti(p.g.position);
+      burst(new T.Vector3(0, tierY(N + 1) + 1.2, 0), 70, anim.win.colors, 1.4);
+      puff(p.g.position, 0xffd166, 2.4);
+      banner(new T.Vector3(0, tierY(N + 1) - 1.6, -hubR() * 0.35), who, 1e9, 1.35);  // over the trophy, inside the camera's view
+      ctx.sfx?.(id === S?.me?.id ? 'fanfare' : 'good');
+    }
+    function endFinale() {
+      anim.win = null;
+      if (anim.trophy) anim.trophy.scale.setScalar(anim.trophyScale);
+      for (let i = fx.length - 1; i >= 0; i--) if (fx[i].kind === 'banner') { scene.remove(fx[i].m); fx[i].m.material.dispose(); fx.splice(i, 1); }
+    }
+    function finaleTick(dt) {
+      const w = anim.win;
+      if (!w) return;
+      w.t += dt; w.next -= dt;
+      const hot = Math.max(0, 1 - w.t / 3.5);  // the big moment, then a gentle party
+      if (anim.trophy) {
+        anim.trophy.rotation.y += dt * 5 * hot;
+        anim.trophy.scale.setScalar(anim.trophyScale * (1 + 0.35 * Math.min(1, w.t * 3) * (0.75 + 0.25 * Math.sin(w.t * 6))));
+        anim.trophy.position.y += Math.abs(Math.sin(w.t * 4)) * 0.5 * hot;
+      }
+      if (anim.beams) anim.beams.rotation.y += dt * 2.5 * hot;
+      if (anim.halo) anim.halo.material.opacity = 0.7 + Math.sin(w.t * 5) * 0.25;
+      if (!w.p.seg && !w.p.path.length && w.p.rest) {  // the winner jumps for joy
+        w.p.g.position.y = w.p.rest.y + Math.abs(Math.sin(w.t * 5)) * (0.25 + 0.6 * hot);
+        w.p.g.rotation.y += dt * 3;
+      }
+      if (w.next <= 0) {
+        w.next = hot > 0 ? 0.28 : 1.4;
+        const a = Math.random() * Math.PI * 2, r = hubR() * (0.4 + Math.random() * 1.6);
+        burst(new T.Vector3(Math.cos(a) * r, tierY(N + 1) + 1.5 + Math.random() * 2, -Math.sin(a) * r), hot > 0 ? 34 : 22, w.colors, 0.9);
+      }
     }
     function unflash(tile) {
       tile.scale.set(1, 1, 1);
@@ -1139,6 +1183,7 @@ UI.doodle = (() => {
         pos += 1;
         if (pos > 16) {
           out.push({ level: lv, pos: 17 });
+          if (to[1] >= 18 && lv === to[0]) { out.push({ level: lv, pos: 18, big: true, win: true }); break; }
           if (lv !== to[0]) { out.push({ level: to[0], pos: 0, big: true }); lv = to[0]; pos = 0; continue; }
           pos = 0;
         }
@@ -1177,7 +1222,7 @@ UI.doodle = (() => {
       }
       if (hereRing) {
         hereRing.visible = !!mine;
-        if (mine) { const v = at(mine.level, mine.position); hereRing.position.set(v.x, v.y - 0.02, v.z); }
+        if (mine) { const v = at(mine.level, mine.position > 16 ? 18 : mine.position); hereRing.position.set(v.x, v.y - 0.02, v.z); }
       }
       for (const gt of gates) {
         const passed = mine && mine.level > gt.level, here = mine?.level === gt.level;
@@ -1195,8 +1240,9 @@ UI.doodle = (() => {
       const seen = new Set();
       for (const q of r.players) {
         seen.add(q.id);
-        const p = pawnFor(q), now = [q.level, q.position];
+        const p = pawnFor(q), now = [q.level, q.position > 16 ? 18 : q.position];
         p.rest = spotFor(q.id, ...now); p.size = sizeFor(q.id);
+        if (p.at && (now[0] < p.at[0] || (p.at[1] >= 18 && now[1] < 18))) { p.at = null; if (anim.win?.id === q.id) endFinale(); }  // a new game: back to the start
         if (!p.at) { p.g.position.copy(p.rest); p.g.scale.setScalar(p.size); p.at = now; p.colors = q.colors; showGems(p); continue; }
         const fresh = q.colors & ~p.colors;  // collected on the space it stood on, before moving off
         if (fresh && p.at[0] === now[0]) { for (let i = 0; i < 4; i++) if (fresh & (1 << i)) gemRise(p, p.at, i, startDelay); }
@@ -1252,8 +1298,11 @@ UI.doodle = (() => {
             puff(p.g.position, s.final ? 0xffe39a : 0xffffff, s.final ? 1.5 : 1);
             if (s.h.pos <= 16) pulse(s.h.level, s.h.pos, s.final ? 1 : 0.65);
             ctx.sfx?.(s.final ? 'tap' : 'tick');
-            if (s.h.pos === 17 || s.h.big) confetti(p.g.position);
-            if (s.h.big) banner(p.g.position, `LEVEL ${s.h.level}!`);
+            if (s.h.win) finale(id, p);
+            else {
+              if (s.h.pos === 17 || s.h.big) confetti(p.g.position);
+              if (s.h.big) banner(p.g.position, `LEVEL ${s.h.level}!`);
+            }
             p.seg = null;
           }
         }
@@ -1273,9 +1322,9 @@ UI.doodle = (() => {
           if (k >= 1) { f.p.pending &= ~(1 << f.color); showGems(f.p); sparkle(f.m.position, f.color); }
         }
         else if (f.kind === 'banner') {
-          const pop = Math.min(1, k * 6), e = 1 - (1 - pop) ** 3;
-          f.m.position.copy(f.from); f.m.position.y += k * 1.2;
-          f.m.scale.set(3.2 * e, 0.92 * e, 1); f.m.material.opacity = 1 - Math.max(0, k - 0.75) / 0.25;
+          const k0 = Math.min(1, f.age / 2.2), pop = Math.min(1, k0 * 6), e = 1 - (1 - pop) ** 3;  // pop in and rise over 2.2 s
+          f.m.position.copy(f.from); f.m.position.y += k0 * 1.2;
+          const z = f.size || 1; f.m.scale.set(3.2 * e * z, 0.92 * e * z, 1); f.m.material.opacity = 1 - Math.max(0, k - 0.75) / 0.25;
         }
         else if (f.kind === 'bit') { f.v.y -= 9.8 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin.x * dt; f.m.rotation.y += f.spin.y * dt; f.m.material.opacity = 1 - Math.max(0, k - 0.6) / 0.4; }
         else if (f.kind === 'pulse') {
@@ -1302,18 +1351,19 @@ UI.doodle = (() => {
       let mx = 0, mz = 0, n = 0;
       for (const p of pawns.values()) if (p.seg || p.path.length) { mx += p.g.position.x; mz += p.g.position.z; n++; }
       const mine = pawns.get(S?.me?.id);
+      if (anim.win && !n) n = -1;  // the finale: the trophy in the middle
       if (!n && mine) { mx = mine.g.position.x; mz = mine.g.position.z; n = 1; }
       const focus = new T.Vector3(n ? mx / n : 0, 0, n ? mz / n : 0);
       // swing round the board so the piece in focus is in the front, with the trophy and the other rings behind it
       const far = focus.length();
       if (far > 1.5) cam.azWant = Math.atan2(focus.x, focus.z);
       focus.multiplyScalar(0.5);  // aim between the piece and the middle: the piece sits low, the board rises behind
-      const look = new T.Vector3(focus.x, 0.8, focus.z);
+      const look = new T.Vector3(focus.x, anim.win ? tierY(N + 1) + 0.9 : 0.8, focus.z);
       const dW = R / (TAN * camera.aspect) + R * Math.cos(pitch) * 0.35;
       const dH = (R * Math.sin(pitch) + 2.4 * Math.cos(pitch)) / TAN * 1.06;
       if (!cam.ready || !dt) cam.az = cam.azWant;
       else { let d = cam.azWant - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.az += d * (1 - Math.exp(-dt * 1.6)); }
-      const dist = Math.max(dW, dH) * ZOOM, a = cam.az + Math.sin(sway * 0.3) * 0.06;
+      const dist = Math.max(dW, dH) * ZOOM * (anim.win ? 0.72 : 1), a = cam.az + Math.sin(sway * 0.3) * 0.06;
       const pos = new T.Vector3(look.x + Math.sin(a) * Math.cos(pitch) * dist, look.y + Math.sin(pitch) * dist, look.z + Math.cos(a) * Math.cos(pitch) * dist);
       if (!cam.ready || !dt) { cam.pos.copy(pos); cam.look.copy(look); cam.ready = true; }
       else { const e = 1 - Math.exp(-dt * 1.8); cam.pos.lerp(pos, e); cam.look.lerp(look, e); }
@@ -1329,6 +1379,7 @@ UI.doodle = (() => {
       }
       step(dt);
       ambient(dt, now / 1000);
+      finaleTick(dt);
       aim(dt);
       renderer.render(scene, camera);
       raf = requestAnimationFrame(frame);
@@ -1354,7 +1405,8 @@ UI.doodle = (() => {
         for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.rotation.y = 0; p.g.scale.setScalar(p.size || UNIT); if (p.at) p.g.position.copy(spotFor(id, ...p.at)); showCount(p); }
         for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; if (f.kind === 'gem') { f.p.pending = 0; showGems(f.p); } if (f.kind !== 'pulse') { scene.remove(f.m); f.m.material.dispose(); } else unflash(f.m); fx.splice(i, 1); }
       },
-      advance(secs) { for (let t = 0; t < secs; t += 0.05) { step(0.05); sway += 0.05; aim(0.05); } },
+      advance(secs) { for (let t = 0; t < secs; t += 0.05) { step(0.05); finaleTick(0.05); sway += 0.05; aim(0.05); } },
+      winning: () => anim.win && { id: anim.win.id, t: anim.win.t },
       where: (id) => { const p = pawns.get(id); return p && [p.g.position.x, p.g.position.z, ...(p.at || [])]; },
       at: (level, pos) => { const v = at(level, pos); return [v.x, v.z]; },
       moving: () => [...pawns.values()].filter((p) => p.seg || p.path.length).length,

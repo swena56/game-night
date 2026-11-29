@@ -49,6 +49,11 @@ def board_steps(frac, least=1):
     return max(least, min(6, 6 - int(max(0.0, frac) * 6)))
 
 
+# per bot difficulty: when it tends to recognise the picture (fraction of the drawing), the chance of a wrong
+# guess first, and the chance it doesn't try this picture at all
+BOT_STYLE = {"easy": (0.85, 0.35, 0.25), "normal": (0.62, 0.25, 0.15), "hard": (0.42, 0.15, 0.08)}
+
+
 def board_reveal_secs(steps, level_up=False):
     """How long the 3D board stays up after a picture: just the answer when nobody moved, else time for the hops."""
     if not steps:
@@ -427,15 +432,19 @@ class Doodle(Game):
 
     def plan_bots(self):
         """Each bot 'recognises' the picture at a random point in the drawing (sooner when harder), types
-        for a moment, and sometimes blurts out a wrong guess first."""
+        for a moment, and sometimes blurts out a wrong guess first. Now and then a bot doesn't get it at all and
+        sits the picture out (more often when it's easy, or the picture is harder)."""
         self.plans = []
         answer, cat = self.pic[0], self.pic[1]
         decoys = [d[0] for d in DRAWINGS if d[1] == cat and d[0] != answer]
         for p in self.room.contenders():
             if not p.bot:
                 continue
-            mu, wrong = {"easy": (0.85, 0.35), "normal": (0.62, 0.25), "hard": (0.42, 0.15)}[p.bot]
-            mu += 0.07 * ((getattr(self, "pic_stage", None) or 1) - 1)  # harder pictures take bots longer too
+            mu, wrong, skip = BOT_STYLE[p.bot]
+            harder = (getattr(self, "pic_stage", None) or 1) - 1
+            if random.random() < skip + 0.05 * harder:
+                continue  # stumped: no guess from this bot this picture
+            mu += 0.07 * harder  # harder pictures take bots longer too
             f = random.gauss(mu, 0.17)
             at = self.t0 + max(0.12, f) * self.draw_secs() + random.uniform(1.2, 2.8)
             if random.random() < wrong and decoys:
@@ -608,6 +617,7 @@ class Doodle(Game):
             if p.g.board_colors == 15:
                 if p.g.board_level >= self.board_levels():
                     self.board_winner = p.id
+                    p.g.board_pos = BOARD_SPACES + 1  # through the last gate: on the trophy (the board's finale shows it)
                     self.room.add_log(f"🏆 {p.name} moves {steps} and goes through the last gate!", "big")
                     return
                 p.g.board_level += 1
@@ -700,6 +710,8 @@ class Doodle(Game):
             secs = board_reveal_secs(max((getattr(q.g, "board_last", 0) for q in movers), default=0), any(getattr(q.g, "board_up", False) for q in movers))
         else:
             secs = BOARD_REVEAL_SECS
+        if getattr(self, "board_winner", None):
+            secs = max(secs, BOARD_REVEAL_SECS + 2)  # time to watch the winner climb onto the trophy before the results
         self.end = self.now() + secs
         self.plans = []
         self.room.deadline = self.end - self.skew

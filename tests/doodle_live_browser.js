@@ -24,7 +24,7 @@ const SCORING = process.env.DOODLE_SCORING || 'all';
     await host.locator('#startBtn').click();
     await host.waitForFunction(()=>S.doodle?.strokes.length>0);
     if (MODE === 'board') {
-      assert.strictEqual(await host.locator('.dd-tile').count(),32, 'two levels of 16 spaces by default');
+      assert.strictEqual(await host.locator('#ddBoard .dd-sp:not(.go)').count(),32, 'two rings of 16 spaces by default');
       assert.strictEqual(await host.locator('.dd-pcard').count(),2);
     } else assert.strictEqual(await host.locator('.dd-board-cell').count(),6);
     assert.strictEqual(await guest.evaluate(()=>S.doodle.answer),null);
