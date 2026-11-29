@@ -24,8 +24,8 @@ const SCORING = process.env.DOODLE_SCORING || 'all';
     await host.locator('#startBtn').click();
     await host.waitForFunction(()=>S.doodle?.strokes.length>0);
     if (MODE === 'board') {
-      assert.strictEqual(await host.locator('.dd-space-g').count(),32, 'two levels of 16 spaces by default');
-      assert.strictEqual(await host.locator('.dd-race-player').count(),2);
+      assert.strictEqual(await host.locator('.dd-tile').count(),32, 'two levels of 16 spaces by default');
+      assert.strictEqual(await host.locator('.dd-pcard').count(),2);
     } else assert.strictEqual(await host.locator('.dd-board-cell').count(),6);
     assert.strictEqual(await guest.evaluate(()=>S.doodle.answer),null);
     if (SCORING === 'chime') {
@@ -45,7 +45,8 @@ const SCORING = process.env.DOODLE_SCORING || 'all';
     await host.waitForFunction(()=>S.doodle.tries_left===0 || S.doodle.stage==='reveal');
     if (await host.evaluate(()=>S.doodle.stage) === 'draw') assert(await host.locator('#ddSend').isDisabled(), 'out of guesses');
     await host.waitForFunction(()=>S.doodle.stage==='reveal',{timeout:45000});
-    assert(await host.locator('#ddAnswer').isVisible());
+    if (MODE === 'board') assert(await host.locator('#ddRibbon').isVisible());
+    else assert(await host.locator('#ddAnswer').isVisible());
     await host.waitForFunction(()=>S.doodle.round===2,{timeout:12000});
     assert.strictEqual(await host.locator('#ddGuess').inputValue(),'');
     assert.deepStrictEqual(errors,[]);

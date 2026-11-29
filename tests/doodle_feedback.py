@@ -16,7 +16,7 @@ for count in (6, 10, 15):
             g.round = number
             level = (number - 1) * 3 // count + 1
             assert g.level() == level
-            assert abs(g.draw_secs() - max(8, speed * (1 - .15 * (level - 1)))) < 1e-8
+            assert abs(g.draw_secs() - max(8, speed * (1 - .15 * (level - 1)), g.stroke_minimum_time)) < 1e-8
         g.round = 1
         g.stage = 'draw'
         g.t0 = g.now() + 10
@@ -95,6 +95,11 @@ next_picture()
 g.guess(ann, g.pic[0])  # standing on space 6 (color 1) and got the drawing: collects it, then moves on
 assert ann.g.board_colors == 0b0010 and ann.g.board_got == 1 and ann.g.board_pos == 12
 assert g.view(bo)['doodle']['board_race']['players'][0]['got'] == 1
+assert g.view(ann)['doodle']['board_race']['players'][0]['last'] == 6
+g.reveal(None)
+result = g.view(ann)['doodle']
+assert result['stage'] == 'reveal' and result['board_race']['players'][0]['got'] == 1
+assert result['board_race']['players'][0]['position'] == 12 and result['solvers'][0][0] == ann.id
 # Without every color the gate sends you round again.
 next_picture()
 ann.g.board_pos, ann.g.board_colors = 14, 0b0001
@@ -168,13 +173,22 @@ assert D.junction_dots(meets, 0) and D.junction_dots(meets, 3) == [], 'once ever
 assert D.junction_dots(meets, 2) == [[10.0, 15.0]], 'a joint stays while a line through it is still to come'
 # expert pictures mix up their stroke order, the same way every time
 g2 = room.game
-g2.round = 4; g2.queue[3:] = [g2.queue[3]]; ann.g.board_level = 3; g2.round = 3
+picture_id = g2.queue[3]
+g2.pick_board_picture = lambda: picture_id  # Replay the same picture in board mode.
 import random as _r
-st = _r.getstate(); g2.rng = _r.Random(1); g2.new_picture(); a1 = list(g2.pic[3]); n1 = g2.queue[-1]
-g2.round = 3; g2.queue.pop(); g2.queue.append(n1); g2.queue.pop(); g2.rng = _r.Random(1); g2.new_picture()
-assert g2.pic[3] == a1 and g2.pic_stage == 3
-orig = [p for path in DRAWINGS[n1][3] for p in __import__('re').split(r'(?=M)', path) if p.strip()]
-if not g2.scene and len(orig) > 2:
+
+def expert_picture():
+    g2.round = 3
+    g2.queue = g2.queue[:3]
+    g2.rng = _r.Random(1)
+    g2.new_picture()
+    return list(g2.pic[3]), g2.scene
+
+a1, scene1 = expert_picture()
+a2, scene2 = expert_picture()
+assert a1 == a2 and scene1 == scene2 and g2.pic_stage == 3
+orig = [p for path in DRAWINGS[picture_id][3] for p in __import__('re').split(r'(?=M)', path) if p.strip()]
+if not scene1 and len(orig) > 2:
     assert sorted(a1) == sorted(orig) and a1[-1] == orig[0], 'outline drawn last'
 # classic rooms keep the usual hints
 room = server.Room('CLASSIC'); ann = room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle'); room.settings.update(progression='classic'); room.start()

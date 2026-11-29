@@ -44,6 +44,24 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       const lay = await page.evaluate(() => { const p = document.querySelector('.dd-paper').getBoundingClientRect(), c = document.querySelector('#ddCards').getBoundingClientRect();
         return { wide: document.querySelector('.dd').classList.contains('wide'), h: p.height, w: p.width, under: p.top >= c.bottom - 1 }; });
       assert(lay.wide && lay.h > 450 && lay.under, `race fills the height beside its controls (${JSON.stringify(lay)})`);
+      await render(page, () => { state.doodle.stage = 'reveal'; state.doodle.answer = 'kite'; state.doodle.standings = [];
+        state.doodle.solvers = [['a', 5]]; state.doodle.board_race.players[0].last = 3; state.doodle.board_race.players[0].got = 0; });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /Collected Green.*Moved 3 spaces/);
+      assert.match(await page.locator('#ddAnnounce').textContent(), /^Picture complete\. Collected Green/);
+      await render(page, () => { state.doodle.stage = 'draw'; state.doodle.solvers = []; });
+      assert(await page.locator('#ddRaceResult').isHidden(), 'race result only appears on reveal');
+      // a gate pass and a lap round are told apart from where the picture started
+      await render(page, () => { state.doodle.round = 7; const me = state.doodle.board_race.players[0]; me.level = 1; me.colors = 15; me.position = 14; });
+      await render(page, () => { const me = state.doodle.board_race.players[0]; state.doodle.stage = 'reveal'; state.doodle.solvers = [['a', 5]];
+        me.level = 2; me.colors = 0; me.position = 0; me.last = 4; me.got = null; });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /Moved 4 spaces · .*level 2/);
+      assert(await page.locator('#ddRaceResult.up').count(), 'gate pass glows');
+      await render(page, () => { state.doodle.round = 8; state.doodle.stage = 'draw'; state.doodle.solvers = []; const me = state.doodle.board_race.players[0]; me.colors = 3; me.position = 15; });
+      await render(page, () => { const me = state.doodle.board_race.players[0]; state.doodle.stage = 'reveal'; state.doodle.solvers = [['a', 5]]; me.position = 2; me.last = 4; });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /Around again: still need Blue, Purple/);
+      await render(page, () => { state.doodle.solvers = []; });
+      assert.match(await page.locator('#ddRaceResult').textContent(), /No move this picture/);
+      await render(page, () => { state.doodle.stage = 'draw'; });
       // #480: callouts go on the top of the paper, clear of the letter blanks
       assert.strictEqual(await page.evaluate(() => UI.doodle.calloutPlacement(state)), 'paper');
       const spot = await page.evaluate(() => {
@@ -101,5 +119,28 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       await context.close();
       console.log('ok phone: stacked, swipe keyboard sends after composing and chimes in');
     }
+    // Responsive layouts keep the picture and controls within the viewport, including crowded races.
+    for (const viewport of [{width: 320, height: 568}, {width: 390, height: 844},
+      {width: 844, height: 390}, {width: 768, height: 1024}, {width: 1024, height: 768}, {width: 1440, height: 900}]) {
+      const { context, page } = await setup(browser, { viewport });
+      for (const race of [false, true]) {
+        await render(page, `() => { state.doodle.board_race = ${race ? RACE : 'null'}; }`);
+        await page.waitForTimeout(250);
+        const layout = await page.evaluate(() => {
+          const rect = id => document.querySelector(id).getBoundingClientRect();
+          const paper = rect('.dd-paper'), form = rect('#ddForm'), input = rect('#ddGuess'), button = rect('#ddSend');
+          return { overflow: document.documentElement.scrollWidth > innerWidth + 1,
+            paperWidth: paper.width, paperLeft: paper.left, paperRight: paper.right,
+            formWidth: form.width, inputWidth: input.width, buttonWidth: button.width,
+            separated: input.right <= button.left + 1 || input.bottom <= button.top + 1 };
+        });
+        assert(!layout.overflow && layout.paperLeft >= -1 && layout.paperRight <= viewport.width + 1 &&
+          layout.paperWidth > 0 && layout.formWidth > 0 && layout.inputWidth > 0 && layout.buttonWidth >= 44 && layout.separated,
+          `responsive ${JSON.stringify(viewport)} race=${race}: ${JSON.stringify(layout)}`);
+      }
+      await page.evaluate(() => UI.doodle.unmount());
+      await context.close();
+    }
+    console.log('ok responsive classic and race layouts from narrow phones to desktop');
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e); process.exit(1); });

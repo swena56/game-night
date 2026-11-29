@@ -1,6 +1,6 @@
 // Doodle Dash: strokes arrive from the server as they start; each new stroke animates over its time slot.
 UI.doodle = (() => {
-  let hintSeen = { round: 0, hint: '' };
+  let hintSeen = { round: 0, hint: '' }, previousTries = null, raceStart = null, raceNote = '';
   let focusRound = 0;
   let boardKey = '';
   let S, ctx, svg, revealPopped = 0, graceSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
@@ -9,7 +9,7 @@ UI.doodle = (() => {
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
+    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; focusRound = 0; boardKey = ''; stageSeen = null; upUntil = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
@@ -17,15 +17,16 @@ UI.doodle = (() => {
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small><div class="dd-bar"><span id="ddBar"></span></div></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
+        <div id="ddRaceResult" class="dd-race-result" hidden></div>
         <div id="ddHint" class="dd-hint"></div>
         <button id="ddChime" class="dd-chime" type="button" hidden>🔔 Buzz in</button>
       </div>
       <div id="ddAnswer" class="dd-answer" hidden></div>
       <form id="ddForm" class="row dd-form" autocomplete="off">
-        <input id="ddGuess" maxlength="40" placeholder="What is it?" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <input id="ddGuess" aria-label="Your guess" aria-describedby="ddTries ddStatus" maxlength="40" placeholder="What is it?" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button class="primary" id="ddSend">Guess</button>
       </form>
-      <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
+      <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
@@ -105,6 +106,7 @@ UI.doodle = (() => {
     if (!paper?.isConnected) return;
     const typing = document.activeElement === $('ddGuess') && matchMedia('(pointer: coarse)').matches;
     const width = dd.clientWidth, view = innerHeight;
+    if (!width) return;
     const ddTop = dd.getBoundingClientRect().top + scrollY;
     const wide = dd.classList.contains('wide');
     // the controls' own height (head, bar, meter, hint, chime, guess box, status), the same in either layout. The
@@ -119,7 +121,7 @@ UI.doodle = (() => {
       controls += h;
       if (el.classList.contains('dd-top')) topH = h;
     }
-    const key = `${width}:${view}:${Math.round(ddTop)}:${Math.round(controls / 8)}`;
+    const key = `${width}:${view}:${Math.round(ddTop)}:${Math.round(controls / 8)}:${typing}`;
     if (key === fitKey) return;
     fitKey = key;
     const stacked = Math.min(width, view - ddTop - controls - 16);
@@ -127,9 +129,9 @@ UI.doodle = (() => {
     const beside = width >= 760 ? Math.min(width - SIDE_W - SIDE_GAP, view - ddTop - topH - 16) : 0;
     const useWide = beside > stacked + 60 && view - ddTop - 16 >= controls;  // the side column must fit its controls
     // stacked, the paper takes the column's whole width and as much height as is free (the drawing stays centred)
-    let size = Math.floor(useWide ? Math.max(240, beside) : width);
-    const tall = Math.floor(useWide ? size : Math.max(240, Math.min(width, view - ddTop - controls - 16)));
-    if (typing && tall < fitTall) return;  // an on-screen keyboard shouldn't shrink the picture mid-guess
+    const size = Math.floor(useWide ? Math.max(0, beside) : width);
+    const tall = Math.floor(useWide ? size : Math.min(width, Math.max(Math.min(240, width), view - ddTop - controls - 16)));
+    if (typing && tall < fitTall && width === fitSize && !wide) return;  // an on-screen keyboard shouldn't shrink the picture mid-guess
     if (useWide !== wide) dd.classList.toggle('wide', useWide);
     else if (Math.abs(size - fitSize) < 2 && Math.abs(tall - fitTall) < 2) return;
     fitSize = size; fitTall = tall;
@@ -261,6 +263,8 @@ UI.doodle = (() => {
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
       : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? '❌ Not it — one more guess' : '';
+    const announcement = S.paused ? 'Game paused' : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses' : tries < (d.max_tries ?? 2) ? `${tries} guess left` : '';
+    if ($('ddAnnounce').textContent !== announcement) $('ddAnnounce').textContent = announcement;
     moveDie(d, since, me, out, mine);
     const dots = $('ddTries');
     dots.hidden = d.stage !== 'draw' || me || S.me.spectator;
@@ -446,6 +450,35 @@ UI.doodle = (() => {
 
   // 🎨 what getting this drawing is worth to me: the color of the space I stand on, if I don't hold it yet
   const COLOR_NAMES = ['Green', 'Orange', 'Blue', 'Purple'];
+
+  // Reveal line for a board race: what your answer did (color, steps, gate) or that you stayed put. The level and
+  // colors you started the picture with are noted while it's drawn, so a gate pass or a lap round can be told apart.
+  function raceResult(d, mine) {
+    const box = $('ddRaceResult');
+    if (d.stage === 'draw' && mine && raceStart?.round !== d.round) raceStart = { round: d.round, level: mine.level, colors: mine.colors };
+    raceNote = '';
+    if (d.stage === 'reveal' && mine) {
+      const start = raceStart?.round === d.round ? raceStart : null;
+      const solved = d.solvers.some(([pid]) => pid === S.me.id);
+      const steps = mine.last || 0;
+      const parts = [];
+      if (!solved) parts.push('😶 No move this picture');
+      else {
+        if (Number.isInteger(mine.got)) parts.push(`🎨 Collected ${COLOR_NAMES[mine.got]}${start?.level === mine.level ? ` (${countColors(mine.colors)}/4)` : ''}`);
+        parts.push(`🎲 Moved ${steps} ${steps === 1 ? 'space' : 'spaces'}`);
+        if (start && mine.level > start.level) parts.push(`🏁 Through the gate: level ${mine.level}!`);
+        else if (start && steps && mine.position < steps) {
+          const missing = COLOR_NAMES.filter((_, i) => !(mine.colors & (1 << i)));
+          parts.push(`🔁 Around again${missing.length ? `: still need ${missing.join(', ')}` : ''}`);
+        }
+      }
+      raceNote = parts.join(' · ');
+    }
+    box.hidden = !raceNote;
+    box.classList.toggle('up', raceNote.includes('🏁'));
+    if (box.textContent !== raceNote) box.textContent = raceNote;
+  }
+  const countColors = (mask) => [0, 1, 2, 3].filter((i) => mask & (1 << i)).length;
   function prizeOf(r) {
     const mine = r?.players.find((q) => q.id === S.me.id);
     if (!mine) return { mine: null, on: null, prize: null };
@@ -461,7 +494,7 @@ UI.doodle = (() => {
     if (box.hidden) return;
     box.className = `dd-prize${prize != null ? ` color-${prize}` : ' none'}`;
     box.innerHTML = '';
-    if (prize != null) box.append(ctx.el('small', '', 'Get it to win'), ctx.el('i'), ctx.el('b', '', COLOR_NAMES[prize]));
+    if (prize != null) box.append(ctx.el('small', '', 'Solve to collect'), ctx.el('i'), ctx.el('b', '', COLOR_NAMES[prize]));
     else box.append(ctx.el('small', '', on == null ? 'At start: get it to step onto the colors'
       : mine.colors === 15 ? 'Gate open: get it to move on' : `${COLOR_NAMES[on]} already yours: get it to move on`));
   }
@@ -620,6 +653,16 @@ UI.doodle = (() => {
     S = s; ctx = c;
     bubbles(); receivedAt = performance.now();
     const d = S.doodle;
+    const triesNow = d.tries_left ?? 2;
+    const form = $('ddForm');
+    if (previousTries && previousTries.round === d.round && triesNow < previousTries.count && d.stage === 'draw') {
+      form.classList.remove('miss');
+      void form.offsetWidth;
+      form.classList.add('miss');
+      ctx.buzz?.(40);
+    }
+    previousTries = { round: d.round, count: triesNow };
+    host.querySelector('.dd').dataset.stage = d.stage;
     if (d.round !== drawnRound || d.strokes.length < drawnCount) {
       // a fresh sheet, with a marker of its own colour (and a slightly wobbly, inky line)
       svg.innerHTML = '<defs><filter id="ddMarker" filterUnits="userSpaceOnUse" x="-8" y="-8" width="116" height="116"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale=".75"/></filter></defs>';
@@ -691,6 +734,7 @@ UI.doodle = (() => {
     $('ddSolversPanel').hidden = !!d.board_race;
     renderCards(d);
     renderPrize(d);
+    raceResult(d, myRace);
     const hint = $('ddHint'); hint.innerHTML = '';
     const shownLetters = hintSeen.round === d.round ? hintSeen.hint : '';
     [...d.hint].forEach((ch, i) => hint.append(ctx.el('span', (ch === ' ' ? 'gap' : ch === '_' ? 'blank' : 'letter') + (ch !== '_' && ch !== ' ' && shownLetters[i] === '_' && d.stage === 'draw' ? ' late' : ''), ch === '_' ? '' : ch)));

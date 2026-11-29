@@ -269,3 +269,37 @@ body.kb-open .dd .dd-top { display: none; }
   .dd:not(.wide) .dd-dock .dd-chime { flex-basis: 100%; }
 }
 .dd-clock small.last { color: #ffd166; font-weight: 800; animation: pulse 1s ease-in-out infinite; }
+
+/* A little sketchbook character without covering the picture or its clues. */
+.dd-head { gap: 8px; }
+.dd-cat, .dd-round { padding: 3px 9px; border-radius: 8px; background: #ffffff0d; }
+.dd-round { font-weight: 800; letter-spacing: .03em; }
+.dd-paper::before { content: ''; position: absolute; inset: 7px; border: 1px dashed #bcae974d; border-radius: 10px; pointer-events: none; }
+.dd-paper > svg { position: relative; z-index: 1; }  /* the ink sits over the dashed margin */
+.dd-wait { z-index: 1; }
+.dd[data-stage="draw"] .dd-clock small:not(.last)::before { content: '✏️ '; }
+.dd-form input:focus-visible, .dd-form button:focus-visible, .dd-chime:focus-visible { outline: 3px solid #ffd166; outline-offset: 3px; }
+.dd-form.miss input { animation: ddMiss .4s ease; }
+@keyframes ddMiss { 25% { transform: translateX(-4px); } 60% { transform: translateX(4px); } }
+.dd-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .dd *, .dd *::before, .dd *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+/* Keep the sketchbook and its controls inside narrow or short viewports. */
+.dd, .dd > *, .dd-dock, .dd-form, .dd-head, .dd-ribbon, .dd-dock .dd-clock, .dd-dock .dd-hint, .dd-move { min-width: 0; }
+.dd-head { flex-wrap: wrap; }
+.dd-form button, .dd-chime { min-height: 44px; }
+.dd-prize { box-sizing: border-box; overflow-wrap: anywhere; }
+.dd-prize small { min-width: 0; }
+@media (max-width: 360px) {
+  .dd .dd-top { align-items: flex-start; }
+  .dd-mini { width: 64px; }
+  .dd .dd-top .dd-cards { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+  .dd-prize { max-width: 54%; padding: 4px 7px; font-size: 11px; }
+  .dd-prize small { font-size: 10px; }
+}
+.dd-race-result { flex: 1 1 100%; padding: 7px 10px; border-radius: 10px; background: #fff1c9; color: #4b3151; text-align: center; font-size: 13px; font-weight: 900;
+  animation: bannerIn .45s cubic-bezier(.2, 1.4, .4, 1); }
+.dd-race-result.up { background: linear-gradient(90deg, #ffd166, #ffe9a8, #ffd166); box-shadow: 0 0 18px #ffd16688; }
+.dd-race-result[hidden] { display: none; }
