@@ -16,6 +16,7 @@ UI.doodle = (() => {
       <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><div id="ddAnswer" class="dd-answer" hidden></div><div id="ddWait" class="dd-wait" hidden>🖍️ Get ready…</div><div id="dd3d" class="dd-3d" hidden></div></div>
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small><div class="dd-bar"><span id="ddBar"></span></div></div>
+        <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
         <div id="ddHint" class="dd-hint"></div>
         <button id="ddChime" class="dd-chime" type="button" hidden>🔔 Buzz in</button>
       </div>
@@ -23,7 +24,7 @@ UI.doodle = (() => {
         <input id="ddGuess" maxlength="40" placeholder="What is it?" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button class="primary" id="ddSend">Guess</button>
       </form>
-      <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
+      <div class="dd-under"><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status" aria-live="polite"></span></div><div id="ddHelp" class="dd-help" hidden></div></div>`;
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
@@ -206,17 +207,58 @@ UI.doodle = (() => {
       if (showForm && mine && matchMedia('(hover: hover) and (pointer: fine)').matches) $('ddGuess').focus();
     }
     const secs = d.stage === 'draw' ? Math.max(0, Math.ceil(d.left - since)) : 0;
-    $('ddLeft').textContent = d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…' : `${secs}s remaining`;
+    $('ddLeft').textContent = S.paused ? 'Paused' : d.stage !== 'draw' ? 'Next picture soon' : !ready ? 'Get ready…' : `${secs}s remaining`;
     if (d.stage !== 'draw' || me || out) $('ddGuess').value = '';
-    $('ddStatus').textContent = me ? `✅ You got it: ${(d.answer || '').toUpperCase()}`
+    $('ddStatus').textContent = S.paused ? '⏸️ Game paused'
+      : d.stage !== 'draw' ? '🖼️ Picture complete — next picture soon'
+      : S.me.spectator ? '👀 Watching this picture'
+      : me ? `✅ You got it: ${(d.answer || '').toUpperCase()}`
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
       : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? '❌ Not it — one more guess' : '';
+    moveDie(d, since, me, out, mine);
     const dots = $('ddTries');
     dots.hidden = d.stage !== 'draw' || me || S.me.spectator;
     dots.title = `${tries} of ${d.max_tries ?? 2} guesses left`;
-    dots.textContent = '●'.repeat(Math.max(0, tries)) + '○'.repeat(Math.max(0, (d.max_tries ?? 2) - tries));
+    dots.textContent = `${tries} of ${d.max_tries ?? 2} guesses left`;
+  }
+
+  // 🎲 the countdown is the die: what a right answer moves you right now, dropping a space every sixth of the time
+  const PIPS = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  let moveShown = -1;
+  function moveDie(d, since, me, out, mine) {
+    const box = $('ddMove'), r = d.board_race;
+    if (!box) return;
+    const show = !!r?.move && d.stage === 'draw' && !S.me.spectator && S.phase === 'playing';
+    box.hidden = !show;
+    if (!show) { moveShown = -1; return; }
+    const step = r.move.window / r.move.max, left = Math.max(0, d.left - since);
+    let n, sub, state, drain = 1;
+    if (me) {
+      n = r.players.find((q) => q.id === S.me.id)?.last || 0;
+      sub = 'locked in — watch the board!'; state = 'done';
+    } else if (out) {
+      n = 0; sub = 'no guesses left: no move'; state = 'out';
+    } else {
+      const frac = Math.max(0, 1 - left / r.move.window);
+      n = Math.max(r.move.least, Math.min(r.move.max, r.move.max - Math.floor(frac * r.move.max)));
+      drain = n > r.move.least ? Math.max(0, Math.min(1, (left - (n - 1) * step) / step)) : 1;
+      const drop = Math.ceil(left - (n - 1) * step);
+      sub = mine ? 'clock stopped — type it!' : d.chime ? 'clock stopped' : n > r.move.least && drop > 0 ? `${n - 1} in ${drop}s` : 'right answer to move';
+      state = 'live';
+    }
+    $('ddMoveN').textContent = state === 'out' ? 'No move' : state === 'done' ? `Moving ${n}!` : `Move ${n}`;
+    $('ddMoveSub').textContent = sub;
+    box.dataset.state = state;
+    box.style.setProperty('--drain', drain);
+    if (n !== moveShown) {
+      box.querySelectorAll('.dd-die i').forEach((pip, i) => pip.classList.toggle('on', PIPS[Math.min(6, n)].includes(i)));
+      box.querySelectorAll('.dd-move-pips i').forEach((pip, i) => { pip.classList.toggle('on', i < n); pip.classList.toggle('now', i === n - 1 && state === 'live'); });
+      if (moveShown > 0 && state === 'live' && n < moveShown && motionOK()) { box.classList.remove('drop'); void box.offsetWidth; box.classList.add('drop'); }
+      if (state === 'done' && moveShown !== n && motionOK()) { box.classList.remove('lock'); void box.offsetWidth; box.classList.add('lock'); }
+      moveShown = n;
+    }
   }
 
   function addStroke(dPath, animSecs, delay) {
@@ -482,7 +524,7 @@ UI.doodle = (() => {
       });
     });
     drawnCount = d.strokes.length;
-    // 🟢 warm-up help: faint dots where the lines still to come will start
+    // Warm-up help traces the parts of the lines that have not been drawn yet.
     let dots = svg.querySelector('#ddDots');
     if (!dots) { dots = document.createElementNS(NS, 'g'); dots.id = 'ddDots'; svg.append(dots); }
     const dotKey = JSON.stringify(d.dots || []);
@@ -491,7 +533,7 @@ UI.doodle = (() => {
       dots.innerHTML = '';
       for (const [x, y] of d.dots || []) {
         const c = document.createElementNS(NS, 'circle');
-        c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 2); c.setAttribute('class', 'dd-dot-hint');
+        c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 0.8); c.setAttribute('class', 'dd-dot-hint');
         dots.append(c);
       }
     }
@@ -585,14 +627,15 @@ UI.doodle = (() => {
       const t = keep(new T.CanvasTexture(c)); t.encoding = T.sRGBEncoding;
       return t;
     };
-    // a dusk sky behind, warm near the table
+    // a night stage: deep violet in the middle, dark at the edges
     scene.background = tex((g, w, h) => {
-      const grad = g.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#2b1f4a'); grad.addColorStop(0.55, '#4a2f63'); grad.addColorStop(1, '#8a4f6e');
+      const grad = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, w * 0.75);
+      grad.addColorStop(0, '#46307e'); grad.addColorStop(0.5, '#21173f'); grad.addColorStop(1, '#0a0717');
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
-    }, 4, 256);
-    const st = GL3.stage(renderer, scene, { hemi: [0xfff4e0, 0x4f3f6a, 0.8], key: { pos: [-7, 20, 11], area: 14, i: 0.9 }, exposure: 'none', env: false });
-    const rim = new T.DirectionalLight(0xffb27a, 0.35); rim.position.set(6, 9, -14); scene.add(rim);
+    }, 256, 256);
+    const st = GL3.stage(renderer, scene, { hemi: [0xfff4e0, 0x3a2f66, 0.75], key: { pos: [-8, 22, 12], area: 17, i: 0.95 }, exposure: 'none', env: false });
+    const rim = new T.DirectionalLight(0xff6fb5, 0.45); rim.position.set(12, 7, -12); scene.add(rim);
+    const fill = new T.DirectionalLight(0x5fd8ff, 0.35); fill.position.set(-14, 6, 4); scene.add(fill);
     const camera = new T.PerspectiveCamera(40, 1, 0.5, 140);
     host.append(renderer.domElement);
     const emojiTex = (e, size = 92) => tex((g, w, h) => { g.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, w / 2, h / 2 + 6); });
@@ -605,97 +648,206 @@ UI.doodle = (() => {
       g.fillStyle = fg; g.fillText(text, w / 2, h / 2 + 4, w - 30);
     }, w, h);
     const std = (color, extra = {}) => keep(new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...extra }));
-    const SP = 2.05, ROWZ = 1.15;
-    let N = 3;
-    const tierY = (l) => (l - 1) * 1.15, tierZ = (l) => (N - 1) * 2.5 - (l - 1) * 5.0 - 0.1;
-    const at = (level, pos) => {  // pos 0 start, 1..16 spaces, 17 gate
-      const col = pos <= 8 ? pos : 17 - pos, row = pos <= 8 ? -1 : 1;
-      return new T.Vector3(-8.2 + col * SP, tierY(level) + 0.32, tierZ(level) + row * ROWZ);
+    // 🎡 the board is round: one ring of spaces per level, each ring a step higher than the one round it, GO at the
+    // front, a gate bridge from GO into the next ring and the trophy on a hub in the middle
+    let N = 3, UNIT = 1;
+    const RING = { 1: { outer: 8.2, w: 2.7 }, 2: { outer: 9.6, w: 2.4 }, 3: { outer: 11.2, w: 1.8 } };
+    const GAP = 1.0, SLOTS_N = 17, STEP_A = Math.PI * 2 / SLOTS_N, A0 = -Math.PI / 2;
+    const ring = () => RING[Math.max(1, Math.min(3, N))];
+    const tierY = (l) => (l - 1) * 0.6;
+    const ringOut = (l) => ring().outer - (l - 1) * (ring().w + GAP), ringIn = (l) => ringOut(l) - ring().w, ringMid = (l) => ringOut(l) - ring().w / 2;
+    const hubR = () => ringIn(N) - GAP;
+    const angleOf = (pos) => A0 + (pos % SLOTS_N) * STEP_A;
+    const polar = (r, a, y) => new T.Vector3(Math.cos(a) * r, y, -Math.sin(a) * r);
+    const at = (level, pos) => {  // pos 0 GO, 1..16 the spaces round the ring, 17 the gate bridge just inside GO
+      if (pos >= 17) return polar(ringIn(level) - GAP / 2, A0, tierY(level) + 0.66);
+      return polar(ringMid(level), angleOf(pos), tierY(level) + 0.36);
     };
-    // rounded, bevelled tiles: one shared shape, extruded upwards
-    const rounded = (s, r) => {
-      const sh = new T.Shape(), h = s / 2;
-      sh.moveTo(-h + r, -h); sh.lineTo(h - r, -h); sh.quadraticCurveTo(h, -h, h, -h + r); sh.lineTo(h, h - r); sh.quadraticCurveTo(h, h, h - r, h);
-      sh.lineTo(-h + r, h); sh.quadraticCurveTo(-h, h, -h, h - r); sh.lineTo(-h, -h + r); sh.quadraticCurveTo(-h, -h, -h + r, -h);
-      return sh;
-    };
-    const tileGeo = keep(new T.ExtrudeGeometry(rounded(1.62, 0.34), { depth: 0.2, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.08, bevelSegments: 2, curveSegments: 6 }));
-    tileGeo.rotateX(-Math.PI / 2); tileGeo.translate(0, -0.1, 0);
+    const HUE = [0x46dcff, 0xff4fa8, 0xffc94d];  // each level's neon
+    const glowTex = tex((g, w, h) => {
+      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, '#ffffffff'); gr.addColorStop(0.3, '#ffffffaa'); gr.addColorStop(1, '#ffffff00');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }, 64, 64);
+    const fadeUp = tex((g, w, h) => {  // bright at the bottom, gone at the top: light beams
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffffff00'); gr.addColorStop(0.7, '#ffffff55'); gr.addColorStop(1, '#ffffffdd');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }, 4, 128);
+    const glow = (color, opacity = 1, map = glowTex) => keep(new T.MeshBasicMaterial({ color, map, transparent: true, opacity, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+    // a ring's space: a bevelled wedge, built round its own centre so it can pulse in place
+    function wedgeGeo(l) {
+      const rIn = ringIn(l) + 0.06, rOut = ringOut(l) - 0.06, gap = 0.08;
+      const a1 = STEP_A / 2 - gap / rIn, a2 = STEP_A / 2 - gap / rOut, s = new T.Shape();
+      s.moveTo(Math.cos(-a1) * rIn, Math.sin(-a1) * rIn);
+      s.absarc(0, 0, rOut, -a2, a2, false);
+      s.absarc(0, 0, rIn, a1, -a1, true);
+      const g = keep(new T.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 10 }));
+      g.rotateX(-Math.PI / 2); g.translate(-ringMid(l), 0, 0);
+      return g;
+    }
     const checkMat = keep(new T.MeshBasicMaterial({ map: tex((g, w, h) => {
       g.strokeStyle = '#ffffff'; g.lineWidth = 16; g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(w * 0.24, h * 0.52); g.lineTo(w * 0.43, h * 0.72); g.lineTo(w * 0.78, h * 0.3); g.stroke();
     }), transparent: true, depthWrite: false }));
-    const checkGeo = keep(new T.PlaneGeometry(1.1, 1.1));
-    const tileMats = TILE_HEX.map((c) => std(c, { roughness: 0.42 }));
+    const checkGeo = keep(new T.PlaneGeometry(1, 1));
+    const tileMats = TILE_HEX.map((c) => std(c, { roughness: 0.32, metalness: 0.08 }));
     const tiles = {};  // `${level}:${pos}` -> mesh
-    const wood = std(0xc99659, { roughness: 0.8 }), woodDark = std(0x8a5a3c, { roughness: 0.85 });
     const gates = [];
     const tileMat = {};  // `${level}:${pos}` -> its own material, so spaces you already hold can grey out
-    const GREY = new T.Color(0xb9ada0), SOCKET = 0xe9dfcf;
-    // the dashed marker path through the space centres, start to gate (one instanced mesh for every level)
-    const dashGeo = keep(new T.BoxGeometry(0.3, 0.03, 0.09)), dashMat = keep(new T.MeshBasicMaterial({ color: 0x2b2140, transparent: true, opacity: 0.5 }));
-    function path(levels) {
-      const bits = [];
-      for (let l = 1; l <= levels; l++) for (let pos = 0; pos < 17; pos++) {
-        const a = at(l, pos), b = at(l, pos + 1), len = a.distanceTo(b), n = Math.max(1, Math.round(len / 0.5));
-        for (let k = 0; k < n; k++) bits.push([a.clone().lerp(b, (k + 0.5) / n), Math.atan2(b.z - a.z, b.x - a.x)]);
-      }
-      const mesh = new T.InstancedMesh(dashGeo, dashMat, bits.length), m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
-      bits.forEach(([v, ang], i) => { v.y += 0.01; q.setFromAxisAngle(up, -ang); m.compose(v, q, one); mesh.setMatrixAt(i, m); });
-      scene.add(mesh);
+    const GREY = new T.Color(0x8c8399), SOCKET = 0xe9dfcf;
+    const chevTex = tex((g, w, h) => {
+      g.strokeStyle = '#fff'; g.lineWidth = 22; g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(w * 0.18, h * 0.3); g.lineTo(w * 0.5, h * 0.7); g.lineTo(w * 0.82, h * 0.3); g.stroke();
+    });
+    const anim = { chevrons: [], bulbs: null, bulbCount: 0, beams: null, trophy: null, halo: null, hub: null, moats: [], sparks: null, beam: null, chase: -1 };
+    // every space carries a hidden glow: a bright copy of the wedge and a halo of light that flash when a piece passes
+    function addFlash(tile, geo, color) {
+      const sheen = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+      sheen.scale.set(1.03, 1.15, 1.03); sheen.position.y = 0.01; sheen.visible = false;
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(2.4 * UNIT); halo.position.y = 0.35; halo.visible = false;
+      tile.add(sheen, halo);
+      tile.userData.flash = [sheen, halo];
+      tile.userData.emissive = tile.material.emissive.getHex();
+      tile.userData.glow = tile.userData.emissive ? tile.material.emissiveIntensity : 0;
     }
     function build(layouts) {
       N = layouts.length;
-      // the table: a sheet of notebook paper on a dark desk
-      const paper = new T.Mesh(keep(new T.PlaneGeometry(26, 20)), keep(new T.MeshStandardMaterial({ roughness: 0.95, map: tex((g, w, h) => {
-        g.fillStyle = '#fbf6ea'; g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#a9c4e6'; g.lineWidth = 2; for (let y = 40; y < h; y += 26) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-        g.strokeStyle = '#ef9aa8'; g.beginPath(); g.moveTo(64, 0); g.lineTo(64, h); g.stroke();
-      }, 512, 400) })));
-      paper.rotation.x = -Math.PI / 2; paper.rotation.z = 0.035; paper.position.set(0.3, -0.53, -0.4); paper.receiveShadow = true; scene.add(paper);
-      const floor = new T.Mesh(keep(new T.CircleGeometry(40, 48)), std(0x2e2140, { roughness: 1 }));
+      UNIT = Math.max(0.62, Math.min(1, Math.min(ring().w, ringMid(N) * STEP_A) / 1.62));
+      // a dark stage with a pool of light under the board
+      const floor = new T.Mesh(keep(new T.CircleGeometry(60, 64)), std(0x120d22, { roughness: 1 }));
       floor.rotation.x = -Math.PI / 2; floor.position.y = -0.56; floor.receiveShadow = true; scene.add(floor);
+      const pool = new T.Mesh(keep(new T.PlaneGeometry(1, 1)), glow(0x6b4bd6, 0.55));
+      pool.rotation.x = -Math.PI / 2; pool.position.y = -0.54; pool.scale.setScalar(ring().outer * 3.4); scene.add(pool);
+      const bulbAt = [];
       for (let l = 1; l <= N; l++) {
-        const y = tierY(l), z = tierZ(l), h = y + 0.7;
-        const slab = new T.Mesh(keep(new T.BoxGeometry(20.6, h, 4.7)), wood);
-        slab.position.set(0.3, y + 0.17 - h / 2, z); slab.receiveShadow = true; slab.castShadow = true; scene.add(slab);
-        const lip = new T.Mesh(keep(new T.BoxGeometry(20.8, 0.12, 4.9)), woodDark);
-        lip.position.set(0.3, y + 0.2, z); lip.receiveShadow = true; scene.add(lip);
-        const label = new T.Sprite(keep(new T.SpriteMaterial({ map: tex((g, w, hh) => {
-          g.fillStyle = '#6b4b7a'; g.beginPath(); g.roundRect(8, 8, w - 16, hh - 16, 40); g.fill();
-          g.font = '900 76px "Baloo 2", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff3d6'; g.fillText(`LEVEL ${l}`, w / 2, hh / 2 + 6);
-        }, 512, 128) })));
-        label.scale.set(3.2, 0.8, 1); label.position.set(9.6, y + 1.35, z - 1.6); scene.add(label);
-        // start, the sixteen spaces and the gate
-        const go = new T.Mesh(tileGeo, std(0xfffdf6)); go.position.copy(at(l, 0)); go.position.y -= 0.17; go.castShadow = go.receiveShadow = true; scene.add(go);
-        const goWord = new T.Mesh(keep(new T.PlaneGeometry(1.5, 0.55)), keep(new T.MeshBasicMaterial({ map: wordTex('GO', '#a4471a', 256, 96, 80), transparent: true })));
-        goWord.rotation.x = -Math.PI / 2; goWord.position.copy(at(l, 0)); goWord.position.y += 0.02; scene.add(goWord);
+        const top = tierY(l) + 0.1, hue = HUE[(l - 1) % 3];
+        // the ring's plinth, its neon rims and the glowing moat inside it
+        const plat = new T.Shape(); plat.absarc(0, 0, ringOut(l) + 0.32, 0, Math.PI * 2, false);
+        const hole = new T.Path(); hole.absarc(0, 0, ringIn(l) - 0.22, 0, Math.PI * 2, true); plat.holes.push(hole);
+        const pg = keep(new T.ExtrudeGeometry(plat, { depth: top + 0.6, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2, curveSegments: 96 }));
+        pg.rotateX(-Math.PI / 2); pg.translate(0, -0.56, 0);
+        const base = new T.Mesh(pg, std(l % 2 ? 0x2c2452 : 0x352a5e, { roughness: 0.36, metalness: 0.22 }));
+        base.castShadow = base.receiveShadow = true; scene.add(base);
+        for (const r of [ringOut(l) + 0.36, ringIn(l) - 0.26]) {
+          const rim = new T.Mesh(keep(new T.TorusGeometry(r, 0.05, 6, 120)), keep(new T.MeshBasicMaterial({ color: hue })));
+          rim.rotation.x = Math.PI / 2; rim.position.y = top + 0.02; scene.add(rim);
+        }
+        const moat = new T.Mesh(keep(new T.RingGeometry(ringIn(l) - GAP - 0.1, ringIn(l) - 0.2, 96)), glow(hue, 0.35, null));
+        moat.rotation.x = -Math.PI / 2; moat.position.y = -0.5; scene.add(moat); anim.moats.push(moat);
+        // marquee bulbs round the outside edge
+        const nb = Math.round(ringOut(l) * 3.6);
+        for (let i = 0; i < nb; i++) bulbAt.push([polar(ringOut(l) + 0.16, (i / nb) * Math.PI * 2, top + 0.1), l]);
+        const label = new T.Sprite(keep(new T.SpriteMaterial({ map: pillTex(`LEVEL ${l}`, '#' + hue.toString(16).padStart(6, '0'), '#1a1030', 320, 96, 58), depthTest: false })));
+        label.scale.set(1.9, 0.57, 1); label.renderOrder = 4;
+        label.position.copy(polar(ringOut(l) + 0.2, A0 - STEP_A * 1.9, top + 0.85)); scene.add(label);
+        // GO, the sixteen spaces round the ring, then the gate bridge into the next ring
+        const geo = wedgeGeo(l);
+        const go = new T.Mesh(geo, std(0xfff6e0, { roughness: 0.3, emissive: 0xffe2a8, emissiveIntensity: 0.25 }));
+        go.position.copy(polar(ringMid(l), A0, top + 0.05)); go.rotation.y = A0; go.castShadow = go.receiveShadow = true; scene.add(go);
+        addFlash(go, geo, 0xffe08a); tiles[`${l}:0`] = go;
+        const goWord = new T.Mesh(keep(new T.PlaneGeometry(1.5 * UNIT, 0.56 * UNIT)), keep(new T.MeshBasicMaterial({ map: wordTex('GO ›', '#c0391b', 256, 96, 76), transparent: true, depthWrite: false })));
+        goWord.rotation.x = -Math.PI / 2; goWord.position.copy(polar(ringMid(l), A0, top + 0.28)); scene.add(goWord);
         layouts[l - 1].forEach((color, i) => {
-          const mat = keep(tileMats[color].clone());
-          const m = new T.Mesh(tileGeo, mat);
-          m.position.copy(at(l, i + 1)); m.position.y -= 0.17; m.castShadow = m.receiveShadow = true;
-          const check = new T.Mesh(checkGeo, checkMat); check.rotation.x = -Math.PI / 2; check.position.y = 0.19; check.visible = false; m.add(check);
-          scene.add(m); tiles[`${l}:${i + 1}`] = m; tileMat[`${l}:${i + 1}`] = { mat, check, color, base: mat.color.clone() };
+          const pos = i + 1, mat = keep(tileMats[color].clone());
+          const m = new T.Mesh(geo, mat);
+          m.position.copy(polar(ringMid(l), angleOf(pos), top + 0.05)); m.rotation.y = angleOf(pos); m.castShadow = m.receiveShadow = true;
+          const check = new T.Mesh(checkGeo, checkMat); check.rotation.x = -Math.PI / 2; check.rotation.z = -angleOf(pos); check.scale.setScalar(0.9 * UNIT); check.position.y = 0.23; check.visible = false; m.add(check);
+          addFlash(m, geo, TILE_HEX[color]);
+          scene.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, check, color, base: mat.color.clone() };
         });
-        const gp = at(l, 17), gate = new T.Group();
-        const last = l === N;
-        const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.16, 10, 24, Math.PI)), std(last ? 0xf0b429 : 0x9a7ab0, { metalness: last ? 0.5 : 0.05, roughness: 0.4 }));
+        // the bridge: a ramp up from GO to the next ring (or the hub), arrows running inwards
+        const rA = ringIn(l) + 0.15, rB = ringIn(l) - GAP - 0.15, yA = top + 0.16, yB = tierY(l + 1) + 0.26;
+        const len = Math.hypot(rA - rB, yB - yA), bridge = new T.Group();
+        bridge.position.copy(polar((rA + rB) / 2, A0, (yA + yB) / 2)); bridge.rotation.x = Math.atan2(yB - yA, rA - rB);
+        const plank = new T.Mesh(keep(new T.BoxGeometry(1.5 * UNIT, 0.14, len)), std(0x4a3d78, { roughness: 0.4, metalness: 0.3 }));
+        plank.castShadow = plank.receiveShadow = true; bridge.add(plank);
+        for (const s of [-1, 1]) { const rail = new T.Mesh(keep(new T.BoxGeometry(0.06, 0.05, len)), keep(new T.MeshBasicMaterial({ color: hue }))); rail.position.set(s * 0.75 * UNIT, 0.09, 0); bridge.add(rail); }
+        for (let k = 0; k < 2; k++) {
+          const c = new T.Mesh(keep(new T.PlaneGeometry(0.8 * UNIT, 0.5 * UNIT)), keep(new T.MeshBasicMaterial({ map: chevTex, color: hue, transparent: true, depthWrite: false, blending: T.AdditiveBlending })));
+          c.rotation.x = -Math.PI / 2; c.rotation.z = Math.PI; c.position.set(0, 0.08, len * (0.22 - k * 0.44)); bridge.add(c); anim.chevrons.push({ m: c, k });
+        }
+        scene.add(bridge);
+        const gp = at(l, 17), gate = new T.Group(), last = l === N;
+        const arch = new T.Mesh(keep(new T.TorusGeometry(0.75, 0.15, 12, 28, Math.PI)), std(last ? 0xf0b429 : 0x9a7ab0, { metalness: last ? 0.5 : 0.15, roughness: 0.35, emissive: last ? 0x6a4500 : 0x000000 }));
         arch.position.y = 0.55; arch.castShadow = true;
-        for (const s of [-1, 1]) { const post = new T.Mesh(keep(new T.CylinderGeometry(0.16, 0.18, 0.6, 10)), arch.material); post.position.set(s * 0.75, 0.25, 0); post.castShadow = true; gate.add(post); }
+        for (const s of [-1, 1]) { const post = new T.Mesh(keep(new T.CylinderGeometry(0.15, 0.18, 0.6, 12)), arch.material); post.position.set(s * 0.75, 0.25, 0); post.castShadow = true; gate.add(post); }
         // four sockets round the arch: they fill with the colors you hold, so the gate shows what you still need
         const sockets = [0, 1, 2, 3].map((i) => {
           const a = Math.PI * (0.82 - i * 0.213), s = new T.Mesh(keep(new T.SphereGeometry(0.19, 14, 10)), std(SOCKET, { roughness: 0.3, metalness: 0.2 }));
           s.position.set(Math.cos(a) * 0.75, 0.55 + Math.sin(a) * 0.75, 0.12); gate.add(s); return s;
         });
         const sign = new T.Sprite(keep(new T.SpriteMaterial({ map: emojiTex(last ? '🏆' : '🔒') })));
-        sign.scale.set(0.8, 0.8, 1); sign.position.y = 1.75;
-        gate.add(arch, sign); gate.position.copy(gp); gate.position.y -= 0.2; gate.scale.setScalar(1.25);
-        scene.add(gate); gates.push({ gate, sign, arch, sockets, level: l, last });
+        sign.scale.set(0.7, 0.7, 1); sign.position.y = 1.7;
+        const aura = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: last ? 0xffc94d : hue, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })));
+        aura.scale.set(2.6, 2.6, 1); aura.position.y = 0.6;
+        gate.add(aura, arch, sign); gate.position.copy(gp); gate.position.y -= 0.3; gate.scale.setScalar(1.2 * UNIT);
+        scene.add(gate); gates.push({ gate, sign, arch, sockets, aura, level: l, last });
       }
-      path(N);
-      // your space wears a gold ring
-      hereRing = new T.Mesh(keep(new T.TorusGeometry(1.05, 0.09, 8, 40)), std(0xffd166, { emissive: 0x8a5a00, metalness: 0.4, roughness: 0.3 }));
+      const bulbs = new T.InstancedMesh(keep(new T.SphereGeometry(0.075, 8, 6)), keep(new T.MeshBasicMaterial({ color: 0xffffff })), bulbAt.length);
+      const m4 = new T.Matrix4();
+      bulbAt.forEach(([v], i) => { m4.makeTranslation(v.x, v.y, v.z); bulbs.setMatrixAt(i, m4); bulbs.setColorAt(i, new T.Color(0x332a44)); });
+      scene.add(bulbs); anim.bulbs = bulbs; anim.bulbCount = bulbAt.length;
+      // the hub: a raised drum with the trophy turning under light beams
+      const hr = hubR() + 0.3, ht = tierY(N + 1) + 0.16;
+      const hub = new T.Mesh(keep(new T.LatheGeometry([[0, -0.56], [hr, -0.56], [hr, ht - 0.12], [hr - 0.12, ht], [0, ht]].map(([x, y]) => new T.Vector2(x, y)), 64)), std(0x3d2f70, { roughness: 0.3, metalness: 0.35 }));
+      hub.castShadow = hub.receiveShadow = true; scene.add(hub);
+      const hubRim = new T.Mesh(keep(new T.TorusGeometry(hr - 0.04, 0.06, 6, 96)), keep(new T.MeshBasicMaterial({ color: 0xffc94d })));
+      hubRim.rotation.x = Math.PI / 2; hubRim.position.y = ht - 0.02; scene.add(hubRim);
+      const halo = new T.Mesh(keep(new T.CircleGeometry(hr - 0.15, 48)), glow(0xffb347, 0.5));
+      halo.rotation.x = -Math.PI / 2; halo.position.y = ht + 0.01; scene.add(halo); anim.halo = halo;
+      const gold = std(0xf5c542, { metalness: 0.55, roughness: 0.22, emissive: 0x8a5a00, emissiveIntensity: 0.3 });
+      const trophy = new T.Group();
+      const cup = new T.Mesh(keep(new T.LatheGeometry([[0, 0], [0.55, 0], [0.55, 0.12], [0.22, 0.2], [0.13, 0.55], [0.2, 0.66], [0.6, 0.92], [0.7, 1.45], [0.62, 1.47], [0.5, 1.0], [0, 0.9]].map(([x, y]) => new T.Vector2(x, y)), 32)), gold);
+      cup.castShadow = true; trophy.add(cup);
+      for (const s of [-1, 1]) { const handle = new T.Mesh(keep(new T.TorusGeometry(0.28, 0.06, 8, 20, Math.PI)), gold); handle.position.set(s * 0.68, 1.15, 0); handle.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; trophy.add(handle); }
+      const star = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: 0xffd27a, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false })));
+      star.scale.set(2.6, 2.6, 1); star.position.y = 1.0; trophy.add(star);
+      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); scene.add(trophy); anim.trophy = trophy;
+      const beams = new T.Group(), beamGeo = keep(new T.CylinderGeometry(1.5, 0.12, 9, 20, 1, true));
+      beamGeo.translate(0, 4.5, 0);
+      for (let i = 0; i < 4; i++) {
+        const b = new T.Mesh(beamGeo, glow([0xffc94d, 0xff4fa8, 0x46dcff, 0xffffff][i], 0.16, fadeUp));
+        b.rotation.set(0.32, 0, 0); const arm = new T.Group(); arm.rotation.y = i * Math.PI / 2; arm.add(b); beams.add(arm);
+      }
+      beams.position.y = ht; scene.add(beams); anim.beams = beams;
+      // drifting motes of light over the board
+      const NS_ = 110, pts = new Float32Array(NS_ * 3);
+      for (let i = 0; i < NS_; i++) { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * (ring().outer + 3); pts.set([Math.cos(a) * r, Math.random() * 7, Math.sin(a) * r], i * 3); }
+      const pg2 = keep(new T.BufferGeometry()); pg2.setAttribute('position', new T.BufferAttribute(pts, 3));
+      const sparks = new T.Points(pg2, keep(new T.PointsMaterial({ size: 0.22, map: glowTex, color: 0xffe9b0, transparent: true, opacity: 0.75, blending: T.AdditiveBlending, depthWrite: false })));
+      scene.add(sparks); anim.sparks = sparks;
+      // your space wears a gold ring under a beam of light
+      hereRing = new T.Mesh(keep(new T.TorusGeometry(0.7 * UNIT, 0.08, 8, 48)), std(0xffd166, { emissive: 0xc08a00, emissiveIntensity: 0.8, metalness: 0.4, roughness: 0.3 }));
       hereRing.rotation.x = Math.PI / 2; hereRing.visible = false; scene.add(hereRing);
+      anim.beam = new T.Mesh(keep(new T.CylinderGeometry(0.75 * UNIT, 0.75 * UNIT, 5, 24, 1, true)), glow(0xffd166, 0.32, fadeUp));
+      anim.beam.geometry.translate(0, 2.5, 0); anim.beam.visible = false; scene.add(anim.beam);
+    }
+    // the lights that make it a show: bulbs chase round the rims, arrows run up the bridges, beams turn over the trophy
+    function ambient(dt, t) {
+      const chase = Math.floor(t * 9);
+      if (anim.bulbs && chase !== anim.chase) {
+        anim.chase = chase;
+        const c = new T.Color();
+        for (let i = 0; i < anim.bulbCount; i++) { const on = (i + chase) % 4 === 0, half = (i + chase) % 4 === 1; anim.bulbs.setColorAt(i, c.setHex(on ? 0xfff1b8 : half ? 0xb07a3a : 0x3a2f50)); }
+        anim.bulbs.instanceColor.needsUpdate = true;
+      }
+      for (const { m, k } of anim.chevrons) m.material.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(t * 5 - k * 1.6));
+      if (anim.beams) anim.beams.rotation.y += dt * 0.35;
+      if (anim.trophy) { anim.trophy.rotation.y += dt * 0.6; anim.trophy.position.y = tierY(N + 1) + 0.16 + Math.sin(t * 1.6) * 0.06; }
+      if (anim.halo) anim.halo.material.opacity = 0.4 + Math.sin(t * 2.2) * 0.15;
+      anim.moats.forEach((m, i) => { m.material.opacity = 0.28 + Math.sin(t * 1.4 + i) * 0.1; });
+      if (anim.sparks) {
+        const a = anim.sparks.geometry.attributes.position;
+        for (let i = 0; i < a.count; i++) { let y = a.getY(i) + dt * (0.25 + (i % 5) * 0.06); if (y > 7) y = 0; a.setY(i, y); }
+        a.needsUpdate = true;
+      }
+      if (hereRing?.visible) {
+        const s = 1 + Math.sin(t * 4) * 0.08; hereRing.scale.set(s, s, s); hereRing.rotation.z += dt * 1.2;
+        anim.beam.visible = true; anim.beam.position.set(hereRing.position.x, hereRing.position.y, hereRing.position.z);
+        anim.beam.material.opacity = 0.24 + Math.sin(t * 3) * 0.08;
+      } else if (anim.beam) anim.beam.visible = false;
+      for (const gt of gates) gt.aura.material.opacity = gt.open ? 0.55 + Math.sin(t * 4) * 0.25 : 0;
     }
     const unlockTex = emojiTex('🏁'), lockTex = emojiTex('🔒');
     const numTex = {};  // "+N" over a moving pawn, one texture per count
@@ -730,7 +882,7 @@ UI.doodle = (() => {
       if (me) { const ring = new T.Mesh(ringGeo, std(0xffd166, { emissive: 0x7a5200, metalness: 0.4 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; g.add(ring); }
       const gems = TILE_HEX.map((_, i) => { const m = new T.Mesh(gemGeo, gemMats[i]); m.visible = false; m.castShadow = true; g.add(m); return m; });
       scene.add(g);
-      p = { g, gems, tag, count, shownCount: 0, at: null, colors: 0, path: [], t: 0, seg: null, size: 1, rest: null, spin: Math.random() * 6 };
+      p = { g, gems, tag, count, color: new T.Color(player?.color || '#888'), trailT: 0, shownCount: 0, at: null, colors: 0, path: [], t: 0, seg: null, size: 1, rest: null, spin: Math.random() * 6 };
       pawns.set(q.id, p);
       return p;
     }
@@ -744,10 +896,15 @@ UI.doodle = (() => {
     // effects: landing puffs, color pops, level-up confetti and banners
     const fx = [];
     const puffGeo = keep(new T.RingGeometry(0.3, 0.45, 24)), bitGeo = keep(new T.BoxGeometry(0.12, 0.12, 0.03));
-    function puff(pos, color = 0xffffff) {
-      const m = new T.Mesh(puffGeo, new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide }));
-      m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y = pos.y - 0.28; scene.add(m);
-      fx.push({ m, life: 0.45, age: 0, kind: 'puff' });
+    function puff(pos, color = 0xffffff, size = 1) {  // a shockwave ring where a piece lands
+      const m = new T.Mesh(puffGeo, new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+      m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y = pos.y + 0.03; m.scale.setScalar(size * UNIT); scene.add(m);
+      fx.push({ m, life: 0.5, age: 0, kind: 'puff', size: size * UNIT });
+    }
+    function trail(pos, color) {  // glowing motes behind a hopping piece
+      const m = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      m.position.copy(pos); m.position.y += 0.7 * UNIT; m.scale.setScalar(0.9 * UNIT); scene.add(m);
+      fx.push({ m, life: 0.45, age: 0, kind: 'trail' });
     }
     function confetti(pos) {
       burst(pos, 46, TILE_HEX);
@@ -768,9 +925,16 @@ UI.doodle = (() => {
       m.scale.set(3.2, 0.92, 1); m.renderOrder = 7; m.position.copy(pos).add(new T.Vector3(0, 3.4, 0)); scene.add(m);
       fx.push({ m, life: 2.2, age: 0, kind: 'banner', from: m.position.clone() });
     }
-    function pulse(level, pos) {
+    function unflash(tile) {
+      tile.scale.set(1, 1, 1);
+      tile.material.emissive.setHex(tile.userData.emissive || 0); tile.material.emissiveIntensity = tile.userData.glow || 1;
+      for (const g of tile.userData.flash || []) { g.visible = false; g.material.opacity = 0; }
+    }
+    function pulse(level, pos, power = 1) {  // the space bounces and lights up in its own color
       const tile = tiles[`${level}:${pos}`];
-      if (tile) fx.push({ m: tile, life: 0.6, age: 0, kind: 'pulse' });
+      if (!tile) return;
+      for (let i = fx.length - 1; i >= 0; i--) if (fx[i].m === tile) fx.splice(i, 1);
+      fx.push({ m: tile, life: power >= 1 ? 0.9 : 0.7, age: 0, kind: 'pulse', power });
     }
     // route between two spots, through the gate when it lapped or went up a level
     function route(from, to) {
@@ -787,12 +951,15 @@ UI.doodle = (() => {
       return out;
     }
     let fanOf = new Map();  // id -> [dx, dz, size]
-    function spotFor(id, level, pos) {
+    function spotFor(id, level, pos) {  // slots turn with the space: across the ring and in towards the middle
       const v = at(level, pos), k = fanOf.get(id);
-      if (k) { v.x += k[0]; v.z += k[1]; }
+      if (k) {
+        const a = pos >= 17 ? A0 : angleOf(pos), dx = k[0] * UNIT, dz = k[1] * UNIT;
+        v.x += -Math.sin(a) * dx + Math.cos(a) * dz; v.z += -Math.cos(a) * dx - Math.sin(a) * dz;
+      }
       return v;
     }
-    const sizeFor = (id) => fanOf.get(id)?.[2] ?? 1;
+    const sizeFor = (id) => (fanOf.get(id)?.[2] ?? 1) * UNIT;
     let shown = false, raf = 0, last = 0, sway = 0, startDelay = 0, frames = 0;
     let span = [1, 1];  // the lowest and highest level with a pawn on it: what the camera frames
     function update(r) {
@@ -809,7 +976,7 @@ UI.doodle = (() => {
       // spaces in colors you already hold grey out with a ✓ on your level; your own space wears the gold ring
       for (const [key, t] of Object.entries(tileMat)) {
         const lv = +key.split(':')[0], held = mine && mine.level === lv && !!(mine.colors & (1 << t.color));
-        t.mat.color.copy(t.base); if (held) t.mat.color.lerp(GREY, 0.6);
+        t.mat.color.copy(t.base); if (held) t.mat.color.lerp(GREY, 0.42);
         t.check.visible = !!held;
       }
       if (hereRing) {
@@ -823,6 +990,7 @@ UI.doodle = (() => {
           s.material.color.set(has ? TILE_HEX[i] : SOCKET);
           s.material.emissive?.set(has ? TILE_HEX[i] : 0x000000); s.material.emissiveIntensity = has ? 0.35 : 0;
         });
+        gt.open = !!(here && mine.colors === 15);
         if (gt.last) continue;
         const open = passed || (here && mine.colors === 15);
         gt.sign.material.map = open ? unlockTex : lockTex;
@@ -878,12 +1046,15 @@ UI.doodle = (() => {
           const e = s.t < 0.5 ? 2 * s.t * s.t : 1 - (-2 * s.t + 2) ** 2 / 2;
           p.g.position.lerpVectors(s.from, s.to, e);
           p.g.position.y += Math.sin(Math.PI * s.t) * s.lift;
-          const squash = s.t > 0.85 ? 1 - (s.t - 0.85) * 1.6 : 1 + Math.sin(Math.PI * s.t) * 0.12, z = s.final ? p.size : 1;
+          p.trailT += dt;
+          if (p.trailT > 0.045) { p.trailT = 0; trail(p.g.position, p.color); }
+          const squash = s.t > 0.85 ? 1 - (s.t - 0.85) * 1.6 : 1 + Math.sin(Math.PI * s.t) * 0.12, z = s.final ? p.size : UNIT;
           p.g.scale.set((2 - squash) * z, squash * z, (2 - squash) * z);
           p.g.rotation.y += dt * (s.h.big ? 9 : 0);
           if (s.t >= 1) {
-            p.g.scale.setScalar(s.final ? p.size : 1); p.g.rotation.y = 0;
-            puff(p.g.position, s.final ? 0xffe39a : 0xffffff);
+            p.g.scale.setScalar(s.final ? p.size : UNIT); p.g.rotation.y = 0;
+            puff(p.g.position, s.final ? 0xffe39a : 0xffffff, s.final ? 1.5 : 1);
+            if (s.h.pos <= 16) pulse(s.h.level, s.h.pos, s.final ? 1 : 0.65);
             ctx.sfx?.(s.final ? 'tap' : 'tick');
             if (s.h.pos === 17 || s.h.big) confetti(p.g.position);
             if (s.h.big) banner(p.g.position, `LEVEL ${s.h.level}!`);
@@ -895,7 +1066,8 @@ UI.doodle = (() => {
       for (let i = fx.length - 1; i >= 0; i--) {
         const f = fx[i]; f.age += dt; const k = f.age / f.life;
         if (f.age < 0) continue;
-        if (f.kind === 'puff') { f.m.scale.setScalar(1 + k * 2.2); f.m.material.opacity = 0.8 * (1 - k); }
+        if (f.kind === 'puff') { f.m.scale.setScalar(f.size * (1 + k * 2.6)); f.m.material.opacity = 0.9 * (1 - k); }
+        else if (f.kind === 'trail') { f.m.scale.setScalar(0.9 * UNIT * (1 - k * 0.7)); f.m.material.opacity = 0.85 * (1 - k); }
         else if (f.kind === 'gem') {
           f.m.visible = true;
           const target = f.p.g.position.clone().add(new T.Vector3(0, 2.4 * f.p.g.scale.y, 0));
@@ -910,34 +1082,45 @@ UI.doodle = (() => {
           f.m.scale.set(3.2 * e, 0.92 * e, 1); f.m.material.opacity = 1 - Math.max(0, k - 0.75) / 0.25;
         }
         else if (f.kind === 'bit') { f.v.y -= 9.8 * dt; f.m.position.addScaledVector(f.v, dt); f.m.rotation.x += f.spin.x * dt; f.m.rotation.y += f.spin.y * dt; f.m.material.opacity = 1 - Math.max(0, k - 0.6) / 0.4; }
-        else if (f.kind === 'pulse') { const s = 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.35; f.m.scale.set(s, 1 + (s - 1) * 2, s); }
+        else if (f.kind === 'pulse') {
+          const b = Math.sin(Math.min(1, k) * Math.PI), s = 1 + b * 0.12 * f.power; f.m.scale.set(s, 1 + b * 0.8 * f.power, s);
+          const base = f.m.userData.glow || 0, flash = Math.min(1, k) < 0.12 ? k / 0.12 : Math.max(0, 1 - (k - 0.12) / 0.88);
+          f.m.material.emissive.copy(f.m.material.color); f.m.material.emissiveIntensity = base + flash * 0.85 * f.power;
+          for (const g of f.m.userData.flash || []) { g.visible = flash > 0.01; g.material.opacity = flash * (g.isSprite ? 0.75 : 0.5) * f.power; }
+        }
         if (k >= 1) {
-          if (f.kind === 'pulse') f.m.scale.set(1, 1, 1);
+          if (f.kind === 'pulse') unflash(f.m);
           else { scene.remove(f.m); f.m.material.dispose(); }
           fx.splice(i, 1);
         }
       }
     }
     // the camera frames the tiers in play: as close as their width and depth allow, drifting towards whoever is hopping
-    const cam = { pos: new T.Vector3(), look: new T.Vector3(), ready: false };
+    const cam = { pos: new T.Vector3(), look: new T.Vector3(), ready: false, az: 0, azWant: 0 };
     const TAN = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    // the camera sits close in and follows the action: whoever is hopping, else your own piece
+    const ZOOM = 0.6;
     function aim(dt) {
-      const lo = Math.max(1, Math.min(span[0], N)), hi = Math.max(lo, Math.min(span[1], N)), k = hi - lo + 1;
-      const pitch = T.MathUtils.degToRad(k === 1 ? 62 : k === 2 ? 57 : 53);
-      const yc = (tierY(lo) + tierY(hi)) / 2, zc = (tierZ(lo) + tierZ(hi)) / 2;
-      let mx = 0, n = 0;
-      for (const p of pawns.values()) if (p.seg || p.path.length) { mx += p.g.position.x; n++; }
-      const lean = n ? (mx / n) * 0.15 : 0;
-      const halfW = 11.6, depth = 5 * k + 0.6, rise = tierY(hi) - tierY(lo) + 2.2;
-      const dW = halfW / (TAN * camera.aspect) + depth / 2 * Math.cos(pitch);
-      const dH = (depth * Math.sin(pitch) + rise * Math.cos(pitch)) / 2 / TAN * 1.06;
-      const dist = Math.max(dW, dH), a = Math.sin(sway * 0.35) * 0.08;
-      // a narrow view can't get closer than the board's width: it has room for every tier, so centre on them all
-      const room = Math.min(1, Math.max(0, (dW / dH - 1) * 2)), yAll = tierY(N) / 2, zAll = (tierZ(1) + tierZ(N)) / 2;
-      const look = new T.Vector3(0.3 + lean, yc + (yAll - yc) * room + 0.5, zc + (zAll - zc) * room + 0.2);
+      const R = ring().outer + 0.7, narrow = camera.aspect < 0.95;
+      const pitch = T.MathUtils.degToRad(narrow ? 60 : camera.aspect > 1.6 ? 46 : 50);
+      let mx = 0, mz = 0, n = 0;
+      for (const p of pawns.values()) if (p.seg || p.path.length) { mx += p.g.position.x; mz += p.g.position.z; n++; }
+      const mine = pawns.get(S?.me?.id);
+      if (!n && mine) { mx = mine.g.position.x; mz = mine.g.position.z; n = 1; }
+      const focus = new T.Vector3(n ? mx / n : 0, 0, n ? mz / n : 0);
+      // swing round the board so the piece in focus is in the front, with the trophy and the other rings behind it
+      const far = focus.length();
+      if (far > 1.5) cam.azWant = Math.atan2(focus.x, focus.z);
+      focus.multiplyScalar(0.5);  // aim between the piece and the middle: the piece sits low, the board rises behind
+      const look = new T.Vector3(focus.x, 0.8, focus.z);
+      const dW = R / (TAN * camera.aspect) + R * Math.cos(pitch) * 0.35;
+      const dH = (R * Math.sin(pitch) + 2.4 * Math.cos(pitch)) / TAN * 1.06;
+      if (!cam.ready || !dt) cam.az = cam.azWant;
+      else { let d = cam.azWant - cam.az; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.az += d * (1 - Math.exp(-dt * 1.6)); }
+      const dist = Math.max(dW, dH) * ZOOM, a = cam.az + Math.sin(sway * 0.3) * 0.06;
       const pos = new T.Vector3(look.x + Math.sin(a) * Math.cos(pitch) * dist, look.y + Math.sin(pitch) * dist, look.z + Math.cos(a) * Math.cos(pitch) * dist);
       if (!cam.ready || !dt) { cam.pos.copy(pos); cam.look.copy(look); cam.ready = true; }
-      else { const e = 1 - Math.exp(-dt * 2.2); cam.pos.lerp(pos, e); cam.look.lerp(look, e); }
+      else { const e = 1 - Math.exp(-dt * 1.8); cam.pos.lerp(pos, e); cam.look.lerp(look, e); }
       camera.position.copy(cam.pos); camera.lookAt(cam.look);
     }
     function frame(now) {
@@ -949,6 +1132,7 @@ UI.doodle = (() => {
         renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
       }
       step(dt);
+      ambient(dt, now / 1000);
       aim(dt);
       renderer.render(scene, camera);
       raf = requestAnimationFrame(frame);
@@ -971,8 +1155,8 @@ UI.doodle = (() => {
       },
       hide() {
         shown = false;
-        for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.rotation.y = 0; p.g.scale.setScalar(p.size || 1); if (p.at) p.g.position.copy(spotFor(id, ...p.at)); showCount(p); }
-        for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; if (f.kind === 'gem') { f.p.pending = 0; showGems(f.p); } if (f.kind !== 'pulse') { scene.remove(f.m); f.m.material.dispose(); } else f.m.scale.set(1, 1, 1); fx.splice(i, 1); }
+        for (const [id, p] of pawns) { p.path = []; p.seg = null; p.wait = 0; p.g.rotation.y = 0; p.g.scale.setScalar(p.size || UNIT); if (p.at) p.g.position.copy(spotFor(id, ...p.at)); showCount(p); }
+        for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; if (f.kind === 'gem') { f.p.pending = 0; showGems(f.p); } if (f.kind !== 'pulse') { scene.remove(f.m); f.m.material.dispose(); } else unflash(f.m); fx.splice(i, 1); }
       },
       advance(secs) { for (let t = 0; t < secs; t += 0.05) { step(0.05); sway += 0.05; aim(0.05); } },
       where: (id) => { const p = pawns.get(id); return p && [p.g.position.x, p.g.position.z, ...(p.at || [])]; },
@@ -981,6 +1165,7 @@ UI.doodle = (() => {
       counting: (id) => { const p = pawns.get(id); return p && p.count.visible ? p.shownCount : 0; },
       sockets: (level) => gates.find((g) => g.level === level)?.sockets.map((s) => s.material.color.getHex() !== SOCKET),
       banners: () => fx.filter((f) => f.kind === 'banner').length,
+      flashing: () => fx.filter((f) => f.kind === 'pulse').map((f) => Object.keys(tiles).find((k) => tiles[k] === f.m)),
       span: () => [...span],
       frames: () => frames,
       dispose() {

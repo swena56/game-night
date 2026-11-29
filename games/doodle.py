@@ -27,7 +27,7 @@ BOARD_SPACES = 16  # colored spaces on each level's track; the gate to the next 
 # Board race stages, from a level (1 easy … 3 hard; a 2-level race goes 1 then 3, a 1-level one plays 2).
 # The leader's stage picks how hard the picture is; your own stage sets how much help you get on it.
 STAGES = {
-    1: {"name": "Warm-up", "tiers": (1,), "scene": 0.0, "blanks": 0.35, "letter": 0.70, "extra": 3, "min_steps": 1, "dots": True, "note": "dots show where lines start; blanks early"},
+    1: {"name": "Warm-up", "tiers": (1,), "scene": 0.0, "blanks": 0.35, "letter": 0.70, "extra": 3, "min_steps": 1, "dots": True, "note": "dots show where lines meet; blanks early"},
     2: {"name": "Scenes", "tiers": (1, 2), "scene": SCENE_CHANCE, "blanks": 0.5, "letter": 0.85, "extra": 2, "min_steps": 1, "note": "scenes; hints come later"},
     3: {"name": "Expert", "tiers": (2, 3), "scene": 0.6, "blanks": 0.7, "letter": None, "extra": 0, "min_steps": 2, "note": "no letters, mixed-up lines, at least 2 steps"},
 }
@@ -134,6 +134,65 @@ def partial_stroke(points, fraction):
             visible.append((a[0] + (b[0] - a[0])*t, a[1] + (b[1] - a[1])*t))
             break
     return 'M' + ' L'.join(f'{x:.3f} {y:.3f}' for x, y in visible)
+
+
+def _seg_dist(p, a, b):
+    """Distance from point p to the segment a-b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = 0.0 if not (dx or dy) else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.dist(p, (a[0] + dx * t, a[1] + dy * t))
+
+
+def _crossing(a, b, c, d):
+    """Where segments a-b and c-d cross, if they do."""
+    r, s = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) < 1e-9:
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+    return (a[0] + r[0] * t, a[1] + r[1] * t) if 0 <= t <= 1 and 0 <= u <= 1 else None
+
+
+def junctions(strokes, tol=4.0):
+    """The points where lines meet: a line's end touching another line, or two lines crossing. Each is
+    [x, y, {the strokes that meet there}], merged when they sit within `tol` of each other."""
+    boxes = [(min(x for x, _ in q) - tol, min(y for _, y in q) - tol, max(x for x, _ in q) + tol, max(y for _, y in q) + tol) if q else None for q in strokes]
+    near = lambda i, j: boxes[i] and boxes[j] and boxes[i][0] <= boxes[j][2] and boxes[j][0] <= boxes[i][2] and boxes[i][1] <= boxes[j][3] and boxes[j][1] <= boxes[i][3]
+    found = []
+    for i, q in enumerate(strokes):
+        if len(q) < 2:
+            continue
+        for e in {tuple(q[0]), tuple(q[-1])}:
+            for j, r in enumerate(strokes):
+                if j != i and len(r) > 1 and near(i, j) and min(_seg_dist(e, a, b) for a, b in zip(r, r[1:])) < tol:
+                    found.append([e[0], e[1], {i, j}])
+        for j in range(i + 1, len(strokes)):
+            r = strokes[j]
+            if len(r) < 2 or not near(i, j):
+                continue
+            for a, b in zip(q, q[1:]):
+                for c, d in zip(r, r[1:]):
+                    x = _crossing(a, b, c, d)
+                    if x:
+                        found.append([x[0], x[1], {i, j}])
+    merged = []
+    for x, y, ids in found:
+        for m in merged:
+            if math.dist((x, y), (m[0], m[1])) < tol:
+                m[2] |= ids
+                break
+        else:
+            merged.append([x, y, set(ids)])
+    return merged
+
+
+def junction_dots(meets, drawn, limit=6):
+    """🟢 warm-up help: a few dots where lines still to come meet others (from `junctions`), never the lines
+    themselves. Strokes before `drawn` have started; the busiest meeting points come first."""
+    todo = [m for m in meets if max(m[2]) >= drawn]
+    todo.sort(key=lambda m: -len(m[2]))
+    return [[round(x, 1), round(y, 1)] for x, y, _ in todo[:limit]]
 
 
 def norm(text):
@@ -744,6 +803,8 @@ class Doodle(Game):
                 "groups": BOARD_NAMES,
                 "spaces": BOARD_SPACES,
                 "layouts": [self.board_layout(level) for level in range(1, self.board_levels() + 1)],
+                # 🎲 the clock is the die: answering now moves you board_steps() of the time left over this window
+                "move": {"window": self.draw_secs() + GRACE_SECS, "least": help["min_steps"], "max": 6},
                 "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos,
                              "last": getattr(q.g, "board_last", 0), "got": getattr(q.g, "board_got", None), "score": getattr(q.g, "score", 0)} for q in self.room.contenders()],
             }
@@ -751,9 +812,11 @@ class Doodle(Game):
             if stage:
                 mine = self.stage_of(p.g.board_level) if hasattr(p.g, "board_level") else stage
                 if help.get("dots") and self.stage == "draw" and p.id not in solved:
-                    # 🟢 warm-up help: where each line still to come starts, like a dot-to-dot
-                    pts = getattr(self, "stroke_points", None) or [stroke_points(path) for path in self.pic[3]]
-                    out["dots"] = [[round(q[0][0], 1), round(q[0][1], 1)] for q in pts[n:] if q]
+                    # warm-up help: only where lines still to come meet or cross (worked out once per picture)
+                    if getattr(self, "junction_round", None) != self.round:
+                        pts = getattr(self, "stroke_points", None) or [stroke_points(path) for path in self.pic[3]]
+                        self.junction_list, self.junction_round = junctions(pts), self.round
+                    out["dots"] = junction_dots(self.junction_list, n)
                 out["board_race"]["stage"] = {"picture": stage, "picture_name": STAGES[stage]["name"], "mine": mine,
                                               "name": STAGES[mine]["name"], "note": STAGES[mine]["note"]}
         if self.room.phase == "over":

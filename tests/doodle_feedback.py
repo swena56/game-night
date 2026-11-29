@@ -156,9 +156,16 @@ assert sum(c not in '_ ' for c in g.view(bo)['doodle']['hint']) >= 1, 'level 1: 
 assert D.board_steps(.99, D.STAGES[3]['min_steps']) == 2 and D.board_steps(.99) == 1
 clock[0] = g.t0 + .01
 vb, va = g.view(bo)['doodle'], g.view(ann)['doodle']
-assert len(vb['dots']) == len(g.pic[3]) - g.shown() and 'dots' not in va, 'warm-up players see where the lines start'
-assert vb['dots'][0] == [round(g.stroke_points[g.shown()][0][0], 1), round(g.stroke_points[g.shown()][0][1], 1)]
+assert 'dots' in vb and 'dots' not in va, 'only warm-up players get dots'
+assert vb['dots'] == D.junction_dots(D.junctions(g.stroke_points), g.shown()) and len(vb['dots']) <= 6
 del g.now, g.draw_now
+
+# Dots only mark where lines meet: a T joint and a crossing, never points along a line or a loose end.
+lines = [D.stroke_points(p) for p in ('M0 0 L20 0', 'M10 0 L10 20', 'M0 15 L20 15', 'M40 40 L60 40')]
+meets = D.junctions(lines)
+assert sorted((round(x), round(y)) for x, y, _ in meets) == [(10, 0), (10, 15)], meets
+assert D.junction_dots(meets, 0) and D.junction_dots(meets, 3) == [], 'once every line through a joint has started, its dot goes'
+assert D.junction_dots(meets, 2) == [[10.0, 15.0]], 'a joint stays while a line through it is still to come'
 # expert pictures mix up their stroke order, the same way every time
 g2 = room.game
 g2.round = 4; g2.queue[3:] = [g2.queue[3]]; ann.g.board_level = 3; g2.round = 3
