@@ -123,3 +123,36 @@ g.act(a,{'type':'bid','amount':before+30}); assert r.turn=='b'
 # Existing saved games have no history until their next successful action.
 r,g=setup(); del g.history; g.act(r.players['a'],{'type':'roll'}); assert len(g.view(r.players['a'])['monopoly']['history'])==1
 print('Auction mortgages and statistics history: OK')
+
+# Monopoly achievements / badges (#537).
+r,g=setup(); awarded=[]; r.award=lambda p,gid,key,**kw: awarded.append((p.id if hasattr(p,'id') else p, gid, key))
+a,b=r.players['a'],r.players['b']
+# Monopolist + Hotelier
+g.owners[1]='a'; a.g.position=3; g.stage='buy'; g.act(a,{'type':'buy'})
+assert ('a','monopoly','monopolist') in awarded
+g.buildings[1]=4; g.buildings[3]=4; g.act(a,{'type':'build','property':1})
+assert ('a','monopoly','hotelier') in awarded
+# Rail baron
+g.owners.update({5:'a',15:'a',25:'a'}); a.g.position=35; g.stage='buy'; g.act(a,{'type':'buy'})
+assert ('a','monopoly','rail_baron') in awarded
+# Bargain hunter (auction win below list price)
+a.g.position=6; g.stage='buy'; g.act(a,{'type':'decline'})
+g.act(a,{'type':'bid','amount':25}); g.act(b,{'type':'pass'})
+assert ('a','monopoly','auction_shark') in awarded
+# Big rent (>= $500)
+g.owners.update({37:'a',39:'a'}); g.buildings[39]=3; b.g.money=2000; b.g.position=39; g.land(b)
+assert ('a','monopoly','landlord') in awarded
+# Lucky break (doubles out of jail)
+a.g.jail=1; g.stage='roll'; g.rng=type('R',(),{'randint':lambda self,lo,hi:3})()
+g.act(a,{'type':'roll'})
+assert ('a','monopoly','jailbird') in awarded
+# Real estate tycoon (win with >= $3,000 net worth)
+a.g.money=3500; b.g.money=10; g.owners={1:'a',3:'a'}; g.buildings={}; g.pay(b,500,a)
+assert ('a','monopoly','tycoon') in awarded
+assert {'monopolist','hotelier','rail_baron','landlord','auction_shark','tycoon','jailbird'} <= set(Monopoly.badges)
+# A swap must evaluate sets after both sides' properties have changed hands.
+r,g=setup(); awarded=[]; r.award=lambda p,gid,key,**kw: awarded.append((p.id, key))
+a,b=r.players['a'],r.players['b']; g.owners.update({1:'a',3:'b'})
+g.act(a,{'type':'trade','target':'b','give':[1],'receive':[3]}); g.act(b,{'type':'accept_trade'})
+assert not awarded and g.owners[1]=='b' and g.owners[3]=='a'
+print('Monopoly achievements: OK')

@@ -44,6 +44,16 @@ CHEST = [
 class Monopoly(Game):
     id='monopoly'; name='Monopoly'; icon='🎩'; category='classic'; min_players=2; max_players=6
     blurb='Buy streets, collect rent and build a skyline on a 3D board.'
+    badges = {
+        **Game.badges,
+        'monopolist': ('🏘️', 'Monopolist', 'Complete a full colour group'),
+        'hotelier': ('🏨', 'Hotelier', 'Build a hotel on a property'),
+        'rail_baron': ('🚂', 'Rail baron', 'Own all four railroads at once'),
+        'landlord': ('💰', 'Big rent', 'Collect $500 or more in a single rent payment'),
+        'auction_shark': ('🔨', 'Bargain hunter', 'Win a property at auction below list price'),
+        'tycoon': ('🎩', 'Real estate tycoon', 'Win a game with $3,000 or more net worth'),
+        'jailbird': ('🎲', 'Lucky break', 'Roll doubles to escape from jail'),
+    }
     settings_schema={'turn_limit': ('Game length', [(400, '400 turns, then largest estate'), (0, 'Until one player remains')], 400)}
     howto=['Roll and travel around the board. Passing GO pays $200.', 'Buy unowned properties; pay rent when you land on another player’s property.', 'Own every street in a colour group to build evenly: four houses become a hotel.', 'Use Sell building or Mortgage to raise cash. Last player solvent wins.', 'Declined properties go to auction. Trade properties and cash with other players.', 'Use a jail card, pay $50, or try doubles to leave jail. Debts trigger automatic liquidation. With the 400-turn limit, the largest estate wins; the host can instead play until one remains.']
     def start(self, seated, rng):
@@ -56,6 +66,10 @@ class Monopoly(Game):
         self.history=[]; self.record_history('Game started')
     def group(self, i): return [n for n,d in DATA.items() if d[2]==DATA[i][2]]
     def owns_group(self,p,i): return all(self.owners.get(n)==p.id for n in self.group(i))
+    def check_set_awards(self, p, i):
+        if i not in DATA or not self.owns_group(p, i): return
+        if DATA[i][4]: self.award(p, 'monopolist')
+        elif DATA[i][2] == 'rail': self.award(p, 'rail_baron')
     def rent(self,i,roll):
         d=DATA[i]; owner=self.room.players[self.owners[i]]
         if i in self.mortgaged: return 0
@@ -86,10 +100,14 @@ class Monopoly(Game):
                 for i in list(self.owners):
                     if self.owners[i]==p.id:
                         if creditor: self.owners[i]=creditor.id
-                        else: del self.owners[i]; self.mortgaged.remove(i)
+                        else:
+                            del self.owners[i]; self.buildings.pop(i,None)
+                            if i in self.mortgaged: self.mortgaged.remove(i)
                 self.room.add_log(f'{p.name} is bankrupt!', 'big')
                 alive=[self.room.players[x] for x in self.seats if x in self.room.players and not self.room.players[x].eliminated]
-                if len(alive)==1: self.room.finish(alive[0],f'🏆 {alive[0].name} wins Monopoly!')
+                if len(alive)==1:
+                    if self.net_worth(alive[0])>=3000: self.award(alive[0], 'tycoon')
+                    self.room.finish(alive[0],f'🏆 {alive[0].name} wins Monopoly!')
     def move_to(self,p,pos,collect=True, jump=False):
         old=p.g.position
         if collect and pos<old: p.g.money+=200
@@ -102,6 +120,7 @@ class Monopoly(Game):
             if i not in self.owners: self.stage='buy'; self.message=f'{DATA[i][0]} is available for ${DATA[i][1]}.'
             elif self.owners[i]!=p.id:
                 rent=self.rent(i,sum(self.dice)); rent=rent*2 if rent_mode=='rail' else sum(self.dice)*10 if rent_mode=='utility' and i not in self.mortgaged else rent; owner=self.room.players[self.owners[i]]; self.pay(p,rent,owner); self.message=f'{p.name} pays {owner.name} ${rent} rent.'
+                if rent>=500: self.award(owner, 'landlord')
             else: self.message=f'{p.name} lands on their own {DATA[i][0]}.'
         elif i in (4,38):
             amount=200 if i==4 else 100; self.pay(p,amount); self.message=f'{p.name} pays ${amount} tax.'
@@ -149,6 +168,8 @@ class Monopoly(Game):
         a=self.auction; remaining=a['bidders']
         if len(remaining)==1 and a['high'] is not None:
             winner=self.room.players[a['high']]; winner.g.money-=a['bid']; self.owners[a['property']]=winner.id
+            self.check_set_awards(winner, a['property'])
+            if a['bid']<DATA[a['property']][1]: self.award(winner, 'auction_shark')
             self.message=f"{winner.name} wins {DATA[a['property']][0]} for ${a['bid']}."
             self.room.add_log(self.message); roller=a['roller']; self.auction=None; self.stage='end'; self.room.begin_turn(roller); return
         if not remaining:
@@ -195,6 +216,8 @@ class Monopoly(Game):
                 if any(self.owners.get(i)!=proposer.id for i in give) or any(self.owners.get(i)!=target.id for i in receive) or proposer.g.money<cash or target.g.money<request: raise GameError('The offer is no longer valid.')
                 for i in give: self.owners[i]=target.id
                 for i in receive: self.owners[i]=proposer.id
+                for i in give: self.check_set_awards(target, i)
+                for i in receive: self.check_set_awards(proposer, i)
                 proposer.g.money+=request-cash; target.g.money+=cash-request
                 self.message=f'{target.name} accepted {proposer.name}’s trade.'
             else: self.message=f'{target.name} declined {proposer.name}’s trade.'
@@ -226,7 +249,7 @@ class Monopoly(Game):
             self.dice=[self.rng.randint(1,6),self.rng.randint(1,6)]; self.roll_id+=1
             double=self.dice[0]==self.dice[1]
             if p.g.jail:
-                if double: p.g.jail=0; self.doubles=0
+                if double: p.g.jail=0; self.doubles=0; self.award(p, 'jailbird')
                 elif p.g.jail<3: p.g.jail+=1; self.stage='end'; self.message=f'{p.name} stays in jail.'; return
                 else:
                     p.g.jail=0; self.pay(p,50)
@@ -243,7 +266,7 @@ class Monopoly(Game):
             i=p.g.position
             if t=='buy':
                 if p.g.money<DATA[i][1]: raise GameError('Not enough cash.')
-                p.g.money-=DATA[i][1]; self.owners[i]=p.id; self.message=f'{p.name} bought {DATA[i][0]}.'; self.room.add_log(self.message)
+                p.g.money-=DATA[i][1]; self.owners[i]=p.id; self.check_set_awards(p, i); self.message=f'{p.name} bought {DATA[i][0]}.'; self.room.add_log(self.message)
             if t=='decline': self.start_auction(p,i)
             else: self.stage='end'
         elif t in ('build','sell','mortgage','unmortgage'):
@@ -253,6 +276,7 @@ class Monopoly(Game):
                 if not d[4] or not self.owns_group(p,i) or any(n in self.mortgaged for n in group) or b>=5 or b>min(self.buildings.get(n,0) for n in group): raise GameError('Build evenly on an unmortgaged complete colour group.')
                 if p.g.money<d[4]: raise GameError('Not enough cash.')
                 p.g.money-=d[4]; self.buildings[i]=b+1
+                if self.buildings[i]==5: self.award(p, 'hotelier')
             elif t=='sell':
                 if not b or b<max(self.buildings.get(n,0) for n in group): raise GameError('Sell buildings evenly.')
                 p.g.money+=d[4]//2; self.buildings[i]=b-1
@@ -271,6 +295,7 @@ class Monopoly(Game):
                 if self.s.get('turn_limit',400) and self.turn_count>=self.s.get('turn_limit',400):
                     alive=[self.room.players[x] for x in self.seats if x in self.room.players and not self.room.players[x].eliminated]
                     winner=max(alive,key=lambda q:self.net_worth(q))
+                    if self.net_worth(winner)>=3000: self.award(winner, 'tycoon')
                     self.room.finish(winner,f'🏆 Time limit: {winner.name} wins with the largest estate!')
                 else: self.room.advance(); self.message='Roll to begin your turn.'
         else: raise GameError('Unknown action.')

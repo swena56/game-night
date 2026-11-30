@@ -98,12 +98,13 @@ print(json.dumps(g.view(r.players['p0'])))
         hidden2d: document.getElementById('mpScene').hidden,
         focusVisible: !document.getElementById('mpFocus').hidden,
         followVisible: !document.getElementById('mpFollow').hidden,
-        tiltVisible: !document.getElementById('mpTilt').hidden,
+        projVisible: !document.getElementById('mpProjection').hidden,
+        dockVisible: !document.getElementById('mpCamDock').hidden,
       };
     });
     assert(initCheck.hasCanvas && initCheck.w > 350 && initCheck.h > 300, `3D canvas missing or collapsed: ${JSON.stringify(initCheck)}`);
     assert(!initCheck.hidden3d && initCheck.hidden2d, '3D board should be active by default');
-    assert(initCheck.focusVisible && initCheck.followVisible && initCheck.tiltVisible, '3D camera controls should be visible');
+    assert(initCheck.focusVisible && initCheck.followVisible && initCheck.projVisible && initCheck.dockVisible, '3D camera controls and dock should be visible');
 
     // Shortcuts submit only the action appropriate to the current stage.
     await page.keyboard.press('Enter');
@@ -112,8 +113,27 @@ print(json.dumps(g.view(r.players['p0'])))
     await page.keyboard.press('Enter');
     assert.strictEqual((await page.evaluate(() => window.sent)).at(-1)[0], 'end');
     await page.evaluate(() => { window.state = structuredClone(window.state); window.state.monopoly.stage = 'buy'; UI.monopoly.render(window.state, window.ctx); });
+    // Verify Auction / Pass secondary button has readable dark-on-light contrast (#520)
+    const auctionContrast = await page.evaluate(() => {
+      const btn = document.querySelector('#mpActions button[data-action="decline"]');
+      const cs = getComputedStyle(btn);
+      const rgb = (s) => (s.match(/\d+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+      const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      return { text: btn.textContent, fgLum: lum(rgb(cs.color)), bgImg: cs.backgroundImage, color: cs.color };
+    });
+    assert(auctionContrast.fgLum < 80 && /255,\s*255,\s*255|#fff/i.test(auctionContrast.bgImg), `Auction / Pass button must have light surface + dark text: ${JSON.stringify(auctionContrast)}`);
     await page.keyboard.press('b');
     assert.strictEqual((await page.evaluate(() => window.sent)).at(-1)[0], 'buy');
+    // Verify ArrowLeft / ArrowRight rotate the 3D board (#522)
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const yawBeforeArrow = await page.evaluate(() => testMonopolyCamera.getCameraState().yaw);
+    await page.keyboard.press('ArrowRight');
+    const yawAfterRight = await page.evaluate(() => testMonopolyCamera.getCameraState().yaw);
+    assert(yawAfterRight > yawBeforeArrow + 0.2, `ArrowRight should rotate 3D board (${yawBeforeArrow} -> ${yawAfterRight})`);
+    await page.keyboard.press('ArrowLeft');
+    const yawAfterLeft = await page.evaluate(() => testMonopolyCamera.getCameraState().yaw);
+    assert(Math.abs(yawAfterLeft - yawBeforeArrow) < 0.01, 'ArrowLeft should rotate back');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(() => { window.state = structuredClone(window.state); window.state.monopoly.stage = 'roll'; UI.monopoly.render(window.state, window.ctx); });
     await page.focus('#mpSpaceSelect');
     const sentBefore = await page.evaluate(() => window.sent.length);
@@ -205,31 +225,81 @@ print(json.dumps(g.view(r.players['p0'])))
     const buildFloats = await page.evaluate(() => [...document.querySelectorAll('#mpFloatLayer .mp-float')].map((el) => el.textContent));
     assert(buildFloats.some((t) => /BUILT/i.test(t)), `Build floating badge missing: ${JSON.stringify(buildFloats)}`);
 
-    // 4. Camera controls: player card focus, Focus, Smart Cam toggle, Overhead, Reset, and Top 2D fallback
+    // 4. Camera controls: player card focus, My Piece, on-stage 90° dock & zoom, Top-Down, Full Board (Reset/Esc), Auto Cam & Top 2D
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.click('#mpPlayers .mp-player[data-player="p1"]');
     await page.click('#mpFocus');
-    await page.click('#mpTilt');
-    assert.strictEqual(await page.textContent('#mpTilt'), 'Angled');
+    assert((await page.evaluate(() => testMonopolyCamera.getCameraState().dist)) < 12.5, 'My Piece should zoom close onto token');
+    const yawBeforeDock = await page.evaluate(() => testMonopolyCamera.getCameraState().yaw);
+    await page.click('#mpTurnRight');
+    const yawAfterDock = await page.evaluate(() => testMonopolyCamera.getCameraState().yaw);
+    assert(Math.abs((yawAfterDock - yawBeforeDock) - Math.PI / 2) < 0.05 || Math.abs(yawAfterDock - yawBeforeDock) > 0.5, 'Dock ↷ should rotate board side');
+    const distBeforeZoom = await page.evaluate(() => testMonopolyCamera.getCameraState().dist);
+    await page.click('#mpZoomIn');
+    assert((await page.evaluate(() => testMonopolyCamera.getCameraState().dist)) < distBeforeZoom, 'Dock ＋ should zoom in');
+    await page.click('#mpProjection');
+    assert.strictEqual(await page.evaluate(() => testMonopolyCamera.getCameraState().projection), 'orthographic');
+    assert.strictEqual(await page.textContent('#mpProjection'), 'Angled 3D');
     await page.click('#mpResetCam');
-    assert.strictEqual(await page.textContent('#mpTilt'), 'Overhead');
+    assert.strictEqual(await page.evaluate(() => testMonopolyCamera.getCameraState().projection), 'perspective', 'Full Board must exit orthographic Top-Down');
+    assert.strictEqual(await page.textContent('#mpProjection'), '⬇ Top-Down');
+    // Escape returns cleanly from Top-Down to Full Board
+    await page.click('#mpProjection');
+    await page.keyboard.press('Escape');
+    assert.strictEqual(await page.evaluate(() => testMonopolyCamera.getCameraState().projection), 'perspective', 'Escape should return to Full Board perspective');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     if (await page.getAttribute('#mpFollow', 'aria-pressed') === 'false') await page.click('#mpFollow');
     await page.click('#mpFollow');
-    assert.strictEqual(await page.getAttribute('#mpFollow', 'aria-pressed'), 'false', 'Smart Cam toggle should turn off');
+    assert.strictEqual(await page.getAttribute('#mpFollow', 'aria-pressed'), 'false', 'Auto Cam toggle should turn off');
     await page.click('#mpFollow');
-    assert.strictEqual(await page.getAttribute('#mpFollow', 'aria-pressed'), 'true', 'Smart Cam toggle should turn back on');
+    assert.strictEqual(await page.getAttribute('#mpFollow', 'aria-pressed'), 'true', 'Auto Cam toggle should turn back on');
 
     await page.click('#mpView');
-    const in2d = await page.evaluate(() => ({
-      hidden3d: document.getElementById('mp3d').hidden,
-      visible2d: !document.getElementById('mpScene').hidden,
-      tiles: document.querySelectorAll('#mpTiles .mp-tile').length,
-    }));
+    const in2d = await page.evaluate(() => {
+      const stage = document.getElementById('mpScene').getBoundingClientRect();
+      const board = document.getElementById('mpBoard').getBoundingClientRect();
+      const tiles = [...document.querySelectorAll('#mpTiles .mp-tile')];
+      const overflowing = tiles.filter((t) => {
+        const r = t.getBoundingClientRect();
+        return r.left < board.left - 1 || r.right > board.right + 1 || r.top < board.top - 1 || r.bottom > board.bottom + 1
+          || t.scrollWidth > t.clientWidth + 2 || t.scrollHeight > t.clientHeight + 2;
+      }).map((t) => t.dataset.index);
+      return {
+        hidden3d: document.getElementById('mp3d').hidden,
+        visible2d: !document.getElementById('mpScene').hidden,
+        tiles: tiles.length,
+        boardW: Math.round(board.width),
+        boardH: Math.round(board.height),
+        stageH: Math.round(stage.height),
+        overflowing,
+      };
+    });
     assert(in2d.hidden3d && in2d.visible2d && in2d.tiles === 40, `Top 2D toggle failed: ${JSON.stringify(in2d)}`);
+    assert(in2d.boardW > 350 && Math.abs(in2d.boardW - in2d.boardH) <= 2, `Top 2D board should be large and square: ${JSON.stringify(in2d)}`);
+    assert(in2d.boardH >= in2d.stageH * 0.78, `Top 2D board should fill stage cleanly: ${JSON.stringify(in2d)}`);
+    assert.strictEqual(in2d.overflowing.length, 0, `Top 2D tiles must not overflow their bounds: ${JSON.stringify(in2d.overflowing)}`);
 
     await page.click('#mpView');
     assert.strictEqual(await page.evaluate(() => document.getElementById('mp3d').hidden), false, 'Should return cleanly to 3D');
 
-    // 5. Clean unmount releases WebGL context without errors
+    // 5. Game-over state renders winner banner & on-board victory celebration cleanly (#531), then unmount releases WebGL context
+    await page.evaluate(() => {
+      window.state = structuredClone(window.state);
+      window.state.phase = 'over';
+      window.state.winner = 'p0';
+      UI.monopoly.render(window.state, window.ctx);
+    });
+    const overCheck = await page.evaluate(() => ({
+      badge: document.getElementById('mpTurnBadge').textContent,
+      msg: document.getElementById('mpMessage').textContent,
+      vicVisible: !document.getElementById('mpVictoryBanner').hidden,
+      vicText: document.getElementById('mpVictoryBanner').textContent,
+      overDelay: UI.monopoly.overDelay,
+      hasMeBadge: !!document.querySelector('#mpTokens .mp-token.is-me .mp-tok-tag'),
+    }));
+    assert(/Alice wins/i.test(overCheck.badge) && /Alice wins/i.test(overCheck.msg) && !/turn/i.test(overCheck.msg), `Game-over banner wrong: ${JSON.stringify(overCheck)}`);
+    assert(overCheck.vicVisible && /Alice/i.test(overCheck.vicText) && overCheck.overDelay >= 2500, `On-board victory banner/delay missing: ${JSON.stringify(overCheck)}`);
+    assert(overCheck.hasMeBadge, '2D tokens should mark player piece with YOU badge');
     await page.evaluate(() => UI.monopoly.unmount());
     assert.strictEqual(errors.length, 0, 'Browser errors encountered: ' + errors.join('; '));
     console.log('ok: Monopoly 3D board, tokens, houses, dice, card draw, cash callouts, camera controls & 2D fallback');

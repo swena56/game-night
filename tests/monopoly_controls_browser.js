@@ -7,7 +7,17 @@ const assert = require('assert');
   try {
     const page = await browser.newPage();
     await page.setContent('<main></main><aside></aside><div id="modal" hidden></div>');
-    await page.evaluate(() => { window.UI = {}; });
+    await page.evaluate(() => {
+      window.UI = {};
+      window._sndCalls = 0;
+      window.Snd = {
+        play: (fn) => {
+          window._sndCalls++;
+          const K = { at: () => ({}), burst: () => {}, mode: () => {}, sweep: () => {} };
+          fn(0, K);
+        },
+      };
+    });
     await page.addScriptTag({ path: path.join(__dirname, '../static/games/monopoly.js') });
     await page.evaluate(() => {
       const spaces = Array.from({length:40}, (_, i) => ({name:'Space '+i, price:i===1?60:0, group:i===1?'brown':'', houseCost:0, owner:i===1?'a':null, buildings:0, mortgaged:false}));
@@ -33,6 +43,16 @@ const assert = require('assert');
     assert.equal(await page.getAttribute('#mpProperty button[data-action="mortgage"]', 'disabled'), null);
     await page.click('#mpProperty button[data-action="mortgage"]');
     assert.deepEqual(await page.evaluate(() => sent.at(-1)), ['mortgage', {property:1}]);
-    console.log('Monopoly keyboard, modal and auction controls: OK');
+    // Verify money sound effect triggers cleanly on cash change (#521)
+    const sndBefore = await page.evaluate(() => window._sndCalls);
+    await page.evaluate(() => {
+      state = structuredClone(state);
+      state.monopoly.players.a.money = 250;
+      UI.monopoly.render(state, ctx);
+    });
+    await page.waitForTimeout(120);
+    const sndAfter = await page.evaluate(() => window._sndCalls);
+    assert(sndAfter > sndBefore, `Money SFX should play on cash delta (${sndBefore} -> ${sndAfter})`);
+    console.log('Monopoly keyboard, modal, auction controls & money SFX: OK');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode=1; });

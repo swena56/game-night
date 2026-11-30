@@ -661,7 +661,22 @@ function needUI(id) {
 // what the lobby is about to play: fetch it while people get ready, so Start is instant
 const prefetchUI = (id) => setTimeout(() => needUI(id).catch(() => {}), 400);
 
+let overDelayTimer = 0, overDelayKey = null, lastGamePhase = null;
+function clearOverDelay() { clearTimeout(overDelayTimer); overDelayTimer = 0; }
+function revealOverBanner() {
+  clearOverDelay();
+  if (!S || replay || S.phase !== 'over') return;
+  const wasHidden = $('#overBanner').hidden;
+  $('#overBanner').hidden = false;
+  syncOverBack();
+  renderOver();
+  if (wasHidden) [$('#playNextBtn'), $('#rematchBtn'), $('#readyBtn'), $('#lobbyBtn')].find((b) => !b.hidden && !b.disabled)?.focus({ preventScroll: true });
+}
+
 function unmountUI() {
+  clearOverDelay();
+  overDelayKey = null;
+  lastGamePhase = null;
   if (mounted) UI[mounted]?.unmount?.();
   mounted = null;
   clearHelpHint(); dropTip();
@@ -938,7 +953,7 @@ function renderGame(view = S, readOnly = false, force = false) {
   ui.render(view, { readOnly, act: readOnly ? readOnlyAct : actTip, input: readOnly ? () => {} : inputTip, quiet, toast, el, ask, player: lookup, mark: (id) => mark(lookup(id)), myTurn,
     peek: readOnly ? null : (extra) => api('/api/peek', { ...session, ...extra }),
     logAxeDebug: readOnly ? null : (extra) => api('/api/axe-debug', { ...session, ...extra }),
-    confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
+    confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, showOver: revealOverBanner, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
   shapeDots($('#arena')); shapeDots($('#sideGame'));
   renderLog(ui, view);
 
@@ -949,13 +964,26 @@ function renderGame(view = S, readOnly = false, force = false) {
   $('#pauseBtn').ariaLabel = view.paused ? 'Resume game' : 'Pause game';
   const cover = $('#pausedCover'), paused = !readOnly && view.phase === 'playing' && !!view.paused;
   if (cover.hidden === paused) { cover.hidden = !paused; if (paused) $('#resumeBtn').hidden = !view.canPause; }
-  const wasHidden = $('#overBanner').hidden;
-  $('#overBanner').hidden = readOnly || view.phase !== 'over';
-  syncOverBack();
-  if (!readOnly && view.phase === 'over') {
-    renderOver();
-    // as the results appear, focus the main button so Enter starts the next round
-    if (wasHidden) [$('#playNextBtn'), $('#rematchBtn'), $('#readyBtn'), $('#lobbyBtn')].find((b) => !b.hidden && !b.disabled)?.focus({ preventScroll: true });
+  const prevPhase = lastGamePhase;
+  lastGamePhase = view.phase;
+  if (readOnly || view.phase !== 'over') {
+    clearOverDelay();
+    overDelayKey = null;
+    $('#overBanner').hidden = true;
+    syncOverBack();
+  } else {
+    const keyOver = `${view.gameId}:${view.history?.length ?? 0}:${view.winner ?? ''}`;
+    const delayMs = ui.overDelay && prevPhase === 'playing' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('calm') ? ui.overDelay : 0;
+    if (delayMs > 0 && overDelayKey !== keyOver) {
+      overDelayKey = keyOver;
+      $('#overBanner').hidden = true;
+      syncOverBack();
+      clearOverDelay();
+      overDelayTimer = setTimeout(revealOverBanner, delayMs);
+    } else if (!overDelayTimer) {
+      overDelayKey = keyOver;
+      revealOverBanner();
+    }
   }
 }
 
