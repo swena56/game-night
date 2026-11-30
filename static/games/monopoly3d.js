@@ -578,31 +578,31 @@ window.Monopoly3D = (() => {
     }, track);
   }
 
-  // Sculpted 3D tokens for seats 0..5
+  // Sculpted gleaming chrome 3D tokens for seats 0..5
   function buildTokenMesh(T, seat, colorHex, trackGeo, trackMat) {
     const group = new T.Group();
     const keepG = (g) => { trackGeo.push(g); return g; };
     const keepM = (m) => { trackMat.push(m); return m; };
 
     const metal = keepM(new T.MeshStandardMaterial({
-      color: 0xe2e8f0, metalness: 0.78, roughness: 0.22,
+      color: 0xf7fbff, metalness: 0.96, roughness: 0.08,
     }));
     const darkMetal = keepM(new T.MeshStandardMaterial({
-      color: 0x333c44, metalness: 0.65, roughness: 0.35,
+      color: 0x26313a, metalness: 0.85, roughness: 0.2,
     }));
     const gold = keepM(new T.MeshStandardMaterial({
-      color: 0xf0c966, metalness: 0.85, roughness: 0.2,
+      color: 0xffd768, metalness: 0.94, roughness: 0.12,
     }));
     const accent = keepM(new T.MeshStandardMaterial({
-      color: colorHex, metalness: 0.25, roughness: 0.32,
-      emissive: colorHex, emissiveIntensity: 0.14,
+      color: colorHex, metalness: 0.35, roughness: 0.22,
+      emissive: colorHex, emissiveIntensity: 0.2,
     }));
 
-    // Tinted metallic coin pedestal base so seat ownership is unmistakably clear
-    const base = new T.Mesh(keepG(new T.CylinderGeometry(0.24, 0.26, 0.06, 24)), accent);
-    base.position.y = 0.03; base.castShadow = true; base.receiveShadow = true;
-    const baseRim = new T.Mesh(keepG(new T.TorusGeometry(0.25, 0.018, 10, 28)), gold);
-    baseRim.rotation.x = Math.PI / 2; baseRim.position.y = 0.06;
+    // Glossy seat-colored metallic coin pedestal so player identity stands out crisply
+    const base = new T.Mesh(keepG(new T.CylinderGeometry(0.25, 0.27, 0.065, 24)), accent);
+    base.position.y = 0.032; base.castShadow = true; base.receiveShadow = true;
+    const baseRim = new T.Mesh(keepG(new T.TorusGeometry(0.26, 0.02, 10, 28)), gold);
+    baseRim.rotation.x = Math.PI / 2; baseRim.position.y = 0.064;
     group.add(base, baseRim);
 
     const fig = new T.Group();
@@ -696,7 +696,7 @@ window.Monopoly3D = (() => {
     return group;
   }
 
-  function create(stage, spaces, { onSelect, onHover, onRollClick, onStep, onLost }) {
+  function create(stage, spaces, { onSelect, onHover, onRollClick, onStep, onLost, onManualCamera }) {
     const T = window.THREE;
     if (!T) return null;
     const renderer = GL3.renderer({ alpha: true, antialias: true }, { onLost, idleFullResolution: false });
@@ -706,16 +706,18 @@ window.Monopoly3D = (() => {
     stage.append(renderer.domElement);
 
     const scene = new T.Scene();
-    const camera = new T.PerspectiveCamera(36, 1, 0.1, 140);
+    const perspectiveCamera = new T.PerspectiveCamera(36, 1, 0.1, 140);
+    const orthoCamera = new T.OrthographicCamera(-8, 8, 8, -8, 0.1, 140);
+    let camera = perspectiveCamera;
     const gfx = window.gfxLevel?.() || 'high';
     const tileTexScale = gfx === 'low' ? 0.65 : 1;
     const maxAniso = gfx === 'low' ? 1 : Math.min(gfx === 'medium' ? 4 : 8, renderer.capabilities?.getMaxAnisotropy?.() || 4);
     const stg = GL3.stage(renderer, scene, {
-      exposure: 1.02,
+      exposure: 1.04,
       still: true,
-      hemi: [0xfff6e5, 0x15322b, 0.7],
-      key: { i: 0.96, pos: [-9, 18, 11], area: 10.5, near: 2, far: 45 },
-      env: { walls: 0x102320, lamp: 0xffefd0, glow: 2.1, accent: 0xdcb45c, floor: 0x0d1f1c },
+      hemi: [0xfff8ec, 0x183830, 0.72],
+      key: { i: 0.98, pos: [-9, 18, 11], area: 10.5, near: 2, far: 45 },
+      env: { walls: 0x16312d, lamp: 0xfff4dd, glow: 3.1, accent: 0xebca70, floor: 0x102723 },
     });
 
     // Subtle warm fill light from opposite side so shadows stay soft & rich
@@ -1267,9 +1269,56 @@ window.Monopoly3D = (() => {
       kick();
     }
 
-    // ---------- Floating Glow Sparks Pool ----------
+    // ---------- Floating Glow Sparks & 3D Gold Coin Stream Pool ----------
     const sparks = [];
-    const sparkGeo = keepG(new T.PlaneGeometry(0.24, 0.24));
+    const coins = [];
+    const coinGeo = keepG(new T.CylinderGeometry(0.13, 0.13, 0.038, 16));
+    const coinMat = keepM(new T.MeshStandardMaterial({
+      color: 0xffd75e, metalness: 0.94, roughness: 0.14,
+      emissive: 0x8f5b00, emissiveIntensity: 0.22,
+    }));
+
+    function triggerCoinStream(fromId, toId, count = 7) {
+      const fromTok = fromId ? tokens.get(fromId) : null;
+      const toTok = toId ? tokens.get(toId) : null;
+      const sx = fromTok ? fromTok.group.position.x : 0;
+      const sz = fromTok ? fromTok.group.position.z : 0;
+      const ex = toTok ? toTok.group.position.x : 0;
+      const ez = toTok ? toTok.group.position.z : 0;
+      const now = performance.now();
+      for (let k = 0; k < count; k++) {
+        const mesh = new T.Mesh(coinGeo, coinMat);
+        mesh.position.set(sx, 0.35, sz);
+        mesh.castShadow = true;
+        mesh.visible = false;
+        boardGroup.add(mesh);
+        coins.push({
+          mesh,
+          start: now + k * 65,
+          dur: 640,
+          sx: sx + (Math.random() - 0.5) * 0.25,
+          sz: sz + (Math.random() - 0.5) * 0.25,
+          ex: ex + (Math.random() - 0.5) * 0.25,
+          ez: ez + (Math.random() - 0.5) * 0.25,
+          arcH: 1.8 + Math.random() * 0.9,
+          spin: (Math.random() > 0.5 ? 1 : -1) * (9 + Math.random() * 5),
+        });
+      }
+      kick();
+    }
+
+    function triggerRentBurst(tileIndex, ownerColor = 0xffd15c) {
+      triggerTileGlow(tileIndex, ownerColor, 1.35, true);
+      const t = tileTransform(tileIndex);
+      spawnSparks(t.x, t.z, 0xffe066, 16);
+    }
+
+    function triggerPurchaseCelebration(tileIndex, ownerColor = 0x4be08a) {
+      triggerTileGlow(tileIndex, ownerColor, 1.15, true);
+      const t = tileTransform(tileIndex);
+      spawnSparks(t.x, t.z, ownerColor, 12);
+    }
+
     function spawnSparks(wx, wz, colorHex, count = 8) {
       for (let k = 0; k < count; k++) {
         const mat = new T.SpriteMaterial({
@@ -1313,10 +1362,10 @@ window.Monopoly3D = (() => {
       kick();
     }
 
-    // ---------- 3D Tokens & Turn Aura ----------
-    const tokens = new Map(); // playerId -> { seat, group, pos, inJail, anim, color }
+    // ---------- 3D Tokens, Player Nameplate Badges & Turn Beacon ----------
+    const tokens = new Map(); // playerId -> { seat, group, pos, inJail, anim, color, label, labelSprite, labelTex, labelMat }
     const turnAuraMat = keepM(new T.MeshBasicMaterial({
-      map: glowTex, color: 0xffd76b, transparent: true, opacity: 0.72,
+      map: glowTex, color: 0xffd76b, transparent: true, opacity: 0.48,
       blending: T.AdditiveBlending, depthWrite: false,
     }));
     const turnAura = new T.Mesh(keepG(new T.PlaneGeometry(0.95, 0.95)), turnAuraMat);
@@ -1324,6 +1373,51 @@ window.Monopoly3D = (() => {
     turnAura.position.y = 0.036;
     turnAura.visible = false;
     boardGroup.add(turnAura);
+
+    // Floating golden diamond pointer above the active player's piece (#513)
+    const turnPointerMat = keepM(new T.MeshStandardMaterial({
+      color: 0xffdc6b, metalness: 0.88, roughness: 0.16,
+      emissive: 0xd99b18, emissiveIntensity: 0.45,
+    }));
+    const turnPointer = new T.Mesh(keepG(new T.OctahedronGeometry(0.14, 0)), turnPointerMat);
+    turnPointer.scale.set(0.85, 1.35, 0.85);
+    turnPointer.visible = false;
+    boardGroup.add(turnPointer);
+
+    function makeNameplateSprite(name, colorHex) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 72;
+      const g = c.getContext('2d');
+      const label = String(name || '').trim().slice(0, 11) || 'Player';
+      g.font = '800 32px system-ui, -apple-system, sans-serif';
+      const tw = Math.min(180, g.measureText(label).width);
+      const pw = Math.max(106, tw + 64);
+      const px = (256 - pw) / 2;
+      // Frosted dark emerald pill with seat-colored border & dot
+      g.fillStyle = 'rgba(11, 29, 25, 0.9)';
+      g.beginPath();
+      g.roundRect(px, 10, pw, 52, 26);
+      g.fill();
+      g.strokeStyle = colorHex;
+      g.lineWidth = 4;
+      g.stroke();
+      g.fillStyle = colorHex;
+      g.beginPath();
+      g.arc(px + 26, 36, 10, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#fffaf0';
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillText(label, px + 44, 37, 178);
+      const tex = new T.CanvasTexture(c);
+      tex.anisotropy = 2;
+      const mat = new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+      const sp = new T.Sprite(mat);
+      sp.position.set(0, 0.72, 0);
+      sp.scale.set(1.12, 0.315, 1);
+      sp.renderOrder = 20;
+      return { sp, tex, mat };
+    }
 
     let selectedTile = 0;
     let landedTile = -1;
@@ -1347,6 +1441,7 @@ window.Monopoly3D = (() => {
       currentTurnId = opts.turnId || null;
       selectedTile = opts.selected ?? selectedTile;
       landedTile = state.move ? state.move.to : -1;
+      const namesMap = opts.names || {};
 
       // 1. Update ownership, mortgages, and 3D buildings on all 40 tiles
       for (let i = 0; i < 40; i++) {
@@ -1354,11 +1449,12 @@ window.Monopoly3D = (() => {
         const rec = tileRecords[i];
         const ownerSeat = sp.owner ? state.seats.indexOf(sp.owner) : -1;
         if (ownerSeat >= 0) {
+          const seatCol = SEAT_COLORS[ownerSeat % SEAT_COLORS.length];
           rec.ownerBar.visible = true;
           rec.ownerFrame.visible = true;
-          rec.ownerFrameMat.color.set(SEAT_COLORS[ownerSeat % SEAT_COLORS.length]);
-          rec.ownerBarMat.color.set(SEAT_COLORS[ownerSeat % SEAT_COLORS.length]);
-          rec.ownerBarMat.emissive.set(SEAT_COLORS[ownerSeat % SEAT_COLORS.length]);
+          rec.ownerFrameMat.color.set(seatCol);
+          rec.ownerBarMat.color.set(seatCol);
+          rec.ownerBarMat.emissive.set(seatCol);
         } else {
           rec.ownerBar.visible = false;
           rec.ownerFrame.visible = false;
@@ -1381,6 +1477,8 @@ window.Monopoly3D = (() => {
       for (const [id, tok] of tokens) {
         if (!activeIds.has(id)) {
           boardGroup.remove(tok.group);
+          if (tok.labelTex) tok.labelTex.dispose();
+          if (tok.labelMat) tok.labelMat.dispose();
           tokens.delete(id);
         }
       }
@@ -1389,6 +1487,7 @@ window.Monopoly3D = (() => {
         const p = state.players[id];
         if (!p) return;
         const colorHex = SEAT_COLORS[seat % SEAT_COLORS.length];
+        const pname = namesMap[id] || '';
         let tok = tokens.get(id);
         const key = `${p.position}:${p.jail ? 1 : 0}`;
         const bucket = buckets.get(key) || [id];
@@ -1399,16 +1498,37 @@ window.Monopoly3D = (() => {
           const group = buildTokenMesh(T, seat, colorHex, trackGeo, trackMat);
           group.position.set(restPt.x, 0.01, restPt.z);
           boardGroup.add(group);
-          tok = { seat, group, pos: p.position, inJail: !!p.jail, color: colorHex, anim: null };
+          tok = { seat, group, pos: p.position, inJail: !!p.jail, color: colorHex, anim: null, label: '', labelSprite: null, labelTex: null, labelMat: null };
           tokens.set(id, tok);
         }
 
-        // Dim bankrupt players
+        // Crisp floating 3D player nameplate badge above each chrome piece (#507)
+        if (pname && tok.label !== pname) {
+          if (tok.labelSprite) {
+            tok.group.remove(tok.labelSprite);
+            tok.labelTex?.dispose();
+            tok.labelMat?.dispose();
+          }
+          const badge = makeNameplateSprite(pname, colorHex);
+          tok.group.add(badge.sp);
+          tok.label = pname;
+          tok.labelSprite = badge.sp;
+          tok.labelTex = badge.tex;
+          tok.labelMat = badge.mat;
+        }
+
+        // Hide bankrupt players
         tok.group.visible = !p.out;
 
         if (opts.newRoll && state.move && state.move.player === id && !opts.initial && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          // Anchor explicitly at move.from so the piece NEVER flickers at destination before animating (#510)
+          const startTile = typeof state.move.from === 'number' ? state.move.from : tok.pos;
+          if (tok.pos !== startTile) {
+            const startPt = seatWorldPoint(startTile, seat, false, 1, 0);
+            tok.group.position.set(startPt.x, 0.01, startPt.z);
+          }
           // Build exact hop sequence across every tile stepped on
-          const path = state.move.path || [{ from: tok.pos, to: p.position, jump: false }];
+          const path = state.move.path || [{ from: startTile, to: p.position, jump: false }];
           const hops = [];
           for (const seg of path) {
             const dist = (seg.to - seg.from + 40) % 40;
@@ -1440,7 +1560,7 @@ window.Monopoly3D = (() => {
             };
           } else {
             tok.group.position.set(restPt.x, 0.01, restPt.z);
-            triggerTileGlow(p.position, colorHex, 1.15, true);
+            triggerTileGlow(p.position, colorHex, 1.0, true);
           }
           tok.pos = p.position;
           tok.inJail = !!p.jail;
@@ -1451,11 +1571,13 @@ window.Monopoly3D = (() => {
         }
       });
 
-      // Turn aura color & intelligent camera choreography
+      // Turn aura & beacon color + intelligent camera choreography (#511)
       const prevTurn = prevTurnId;
       const turnSeat = state.seats.indexOf(currentTurnId);
       if (turnSeat >= 0) {
-        turnAuraMat.color.set(SEAT_COLORS[turnSeat % SEAT_COLORS.length]);
+        const seatCol = SEAT_COLORS[turnSeat % SEAT_COLORS.length];
+        turnAuraMat.color.set(seatCol);
+        turnPointerMat.emissive.set(seatCol);
       }
 
       if (opts.newRoll && !opts.initial) {
@@ -1469,18 +1591,27 @@ window.Monopoly3D = (() => {
             animateCameraTo({
               yaw: startYaw,
               pitch: 1.02,
-              dist: 14.4,
-              tx: Math.sin(startYaw) * 0.7,
-              tz: Math.cos(startYaw) * 0.7,
+              dist: 13.8,
+              tx: Math.sin(startYaw) * 0.65,
+              tz: Math.cos(startYaw) * 0.65,
             }, 340);
           } else if (mover) {
-            animateCameraTo(tileShowcasePose(mover.pos, 11.6), 480);
+            animateCameraTo(tileShowcasePose(mover.pos, 11.4), 480);
           }
         }
-      } else if (!opts.initial && currentTurnId && currentTurnId !== prevTurn && state.stage === 'roll') {
+      } else if (currentTurnId && currentTurnId !== prevTurn && state.stage === 'roll') {
         if (followCam && !overheadMode && !manualHold) {
           const nextTok = tokens.get(currentTurnId);
-          if (nextTok) animateCameraTo(overviewPoseForTile(nextTok.pos), 660);
+          if (nextTok) {
+            // Point the camera smoothly onto the active player's game piece on their turn (#511)
+            const pose = turnFocusPose(nextTok.pos);
+            if (opts.initial) {
+              // Start from clean board view and gently glide toward the active piece
+              animateCameraTo(pose, 650);
+            } else {
+              animateCameraTo(pose, 620);
+            }
+          }
         }
       }
       prevTurnId = currentTurnId;
@@ -1497,8 +1628,8 @@ window.Monopoly3D = (() => {
     }
 
     // ---------- Intelligent Orbit Camera: Side-Aware Framing, Auto-Track & Focus ----------
-    const HOME = { yaw: 0.0, pitch: 1.07, dist: 16.8, tx: 0, tz: 0.95 };
-    const TOP_3D = { yaw: 0.0, pitch: 1.49, dist: 22.0, tx: 0, tz: 0.1 };
+    const HOME = { yaw: 0.0, pitch: 1.08, dist: 15.8, tx: 0, tz: 0.92 };
+    const TOP_3D = { yaw: 0.0, pitch: 1.49, dist: 20.8, tx: 0, tz: 0.1 };
     let yaw = HOME.yaw, pitch = HOME.pitch, dist = HOME.dist, tx = HOME.tx, tz = HOME.tz;
     let camLerp = null, followCam = true, overheadMode = false, manualHold = false, prevTurnId = null;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1529,18 +1660,19 @@ window.Monopoly3D = (() => {
       return Math.PI / 2;
     }
 
-    function overviewPoseForTile(i) {
-      const y = sideOverviewYaw(i);
+    function turnFocusPose(i) {
+      const t = tileTransform(i);
+      const y = tileViewYaw(i);
       return {
         yaw: y,
-        pitch: HOME.pitch,
-        dist: HOME.dist,
-        tx: Math.sin(y) * 0.95,
-        tz: Math.cos(y) * 0.95,
+        pitch: 1.01,
+        dist: 13.4,
+        tx: clamp(t.x * 0.52, -3.5, 3.5),
+        tz: clamp(t.z * 0.52, -3.5, 3.5),
       };
     }
 
-    function tileShowcasePose(i, targetDist = 11.4) {
+    function tileShowcasePose(i, targetDist = 11.2) {
       const t = tileTransform(i);
       return {
         yaw: tileViewYaw(i),
@@ -1556,6 +1688,13 @@ window.Monopoly3D = (() => {
       dist = clamp(dist, 8.8, 31);
       tx = clamp(tx, -5.8, 5.8);
       tz = clamp(tz, -5.8, 5.8);
+      if (camera === orthoCamera) {
+        const aspect = (stage.clientWidth || 400) / (stage.clientHeight || 400);
+        const halfHeight = dist * Math.tan(22 * Math.PI / 180) / Math.min(aspect, 1);
+        camera.left = -halfHeight * aspect; camera.right = halfHeight * aspect;
+        camera.top = halfHeight; camera.bottom = -halfHeight;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(
         tx + Math.sin(yaw) * dist * Math.cos(pitch),
         dist * Math.sin(pitch),
@@ -1566,6 +1705,13 @@ window.Monopoly3D = (() => {
 
     function animateCameraTo(target, dur = 500) {
       const toYaw = target.yaw !== undefined ? yaw + angleDelta(yaw, target.yaw) : yaw;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        camLerp = null;
+        yaw = toYaw; pitch = target.pitch ?? pitch; dist = target.dist ?? dist;
+        tx = target.tx ?? tx; tz = target.tz ?? tz;
+        dirty = true; kick();
+        return;
+      }
       camLerp = {
         start: performance.now(), dur,
         from: { yaw, pitch, dist, tx, tz },
@@ -1580,6 +1726,13 @@ window.Monopoly3D = (() => {
       kick();
     }
 
+    function setOrthographic(on) {
+      camera = on ? orthoCamera : perspectiveCamera;
+      overheadMode = !!on;
+      manualHold = true;
+      resize();
+      animateCameraTo(on ? TOP_3D : HOME, 480);
+    }
     function resetCamera() {
       overheadMode = false;
       manualHold = false;
@@ -1593,10 +1746,7 @@ window.Monopoly3D = (() => {
     function setFollow(on) {
       followCam = !!on;
       manualHold = false;
-      if (!followCam) {
-        overheadMode = false;
-        animateCameraTo(HOME, 480);
-      } else {
+      if (followCam) {
         overheadMode = false;
         if (currentTurnId) focusPlayer(currentTurnId, 12.2);
       }
@@ -1617,7 +1767,7 @@ window.Monopoly3D = (() => {
       animateCameraTo(tileShowcasePose(tok.pos, targetDist), 520);
     }
     function getCameraState() {
-      return { yaw, pitch, dist, tx, tz, followCam, overheadMode };
+      return { yaw, pitch, dist, tx, tz, followCam, overheadMode, manualHold, projection: camera === orthoCamera ? 'orthographic' : 'perspective' };
     }
 
     const projVec = new T.Vector3();
@@ -1641,7 +1791,12 @@ window.Monopoly3D = (() => {
       return projectWorld(tok.group.position.x, tok.group.position.y + 0.85, tok.group.position.z);
     }
 
+    function manualCamera() {
+      if (followCam) onManualCamera?.();
+      manualHold = true;
+    }
     function pan(dx, dy) {
+      manualCamera();
       camLerp = null;
       manualHold = true;
       const k = (dist / (stage.clientHeight || 420)) * 0.95;
@@ -1650,6 +1805,7 @@ window.Monopoly3D = (() => {
       dirty = true; kick();
     }
     function zoom(factor) {
+      manualCamera();
       camLerp = null;
       manualHold = true;
       dist *= factor;
@@ -1660,10 +1816,11 @@ window.Monopoly3D = (() => {
       const w = stage.clientWidth || 400;
       const h = stage.clientHeight || 400;
       renderer.setSize(w, h, false);
-      camera.aspect = w / h;
+      perspectiveCamera.aspect = w / h;
       // Keep the entire 3D board comfortably framed even on narrower mobile screens
-      camera.fov = Math.max(36, (2 * Math.atan(Math.tan((22 * Math.PI) / 180) / Math.min(camera.aspect, 1.15)) * 180) / Math.PI);
-      camera.updateProjectionMatrix();
+      perspectiveCamera.fov = Math.max(36, (2 * Math.atan(Math.tan((22 * Math.PI) / 180) / Math.min(perspectiveCamera.aspect, 1.15)) * 180) / Math.PI);
+      perspectiveCamera.updateProjectionMatrix();
+      placeCamera();
       dirty = true;
       kick();
     }
@@ -1717,6 +1874,7 @@ window.Monopoly3D = (() => {
         const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
         down.lx = e.clientX; down.ly = e.clientY;
         if (down.pan) return pan(dx, dy);
+        manualCamera();
         camLerp = null;
         manualHold = true;
         yaw -= dx / 170;
@@ -1914,22 +2072,32 @@ window.Monopoly3D = (() => {
         }
       }
 
-      // Active turn token gentle pulse aura
+      // Active turn token gentle pulse aura + floating golden diamond pointer (#513)
       const turnTok = currentTurnId ? tokens.get(currentTurnId) : null;
       if (turnTok && turnTok.group.visible) {
         turnAura.visible = true;
-        const pulse = 0.96 + Math.sin(now * 0.004) * 0.16;
+        const pulse = 0.96 + Math.sin(now * 0.004) * 0.14;
         turnAura.position.set(turnTok.group.position.x, 0.036, turnTok.group.position.z);
         turnAura.scale.setScalar(pulse);
-        turnAuraMat.opacity = 0.56 + Math.sin(now * 0.004) * 0.22;
+        turnAuraMat.opacity = 0.36 + Math.sin(now * 0.004) * 0.14;
+
+        turnPointer.visible = true;
+        turnPointer.position.set(
+          turnTok.group.position.x,
+          turnTok.group.position.y + 1.08 + Math.sin(now * 0.0055) * 0.1,
+          turnTok.group.position.z
+        );
+        turnPointer.rotation.y = now * 0.0022;
+
         if (!activeLightPos) {
           activeLightPos = turnTok.group.position;
           activeLightCol = turnTok.color;
-          activeLightPow = 1.15 + Math.sin(now * 0.004) * 0.3;
+          activeLightPow = 0.55 + Math.sin(now * 0.004) * 0.18;
         }
         keepGoing = true;
       } else {
         turnAura.visible = false;
+        turnPointer.visible = false;
       }
 
       // Smoothly move dynamic point light
@@ -1942,7 +2110,7 @@ window.Monopoly3D = (() => {
         keepGoing = true; activeMotion = true; dirty = true;
       }
 
-      // 4. Update tile glows, ripples, landing beams, selection & hover rings
+      // 4. Update tile glows, ripples, landing beams, selection & hover rings (balanced so text stays crisp #505)
       const pulseSoft = 0.72 + Math.sin(now * 0.0045) * 0.28;
       for (const rec of tileRecords) {
         const isSel = rec.i === selectedTile;
@@ -1950,28 +2118,28 @@ window.Monopoly3D = (() => {
         const isHov = rec.i === hoveredTile;
 
         if (rec.glow > 0) {
-          rec.glow = Math.max(0, rec.glow - dt * 0.58);
+          rec.glow = Math.max(0, rec.glow - dt * 0.65);
           keepGoing = true; activeMotion = true; dirty = true;
         }
         if (rec.beamGlow > 0) {
-          rec.beamGlow = Math.max(0, rec.beamGlow - dt * 0.55);
+          rec.beamGlow = Math.max(0, rec.beamGlow - dt * 0.65);
           keepGoing = true; activeMotion = true; dirty = true;
         }
         if (rec.rippleT < 1) {
-          rec.rippleT = Math.min(1, rec.rippleT + dt * 1.45);
+          rec.rippleT = Math.min(1, rec.rippleT + dt * 1.55);
           rec.ripple.visible = true;
-          const sc = 0.76 + rec.rippleT * 0.7;
+          const sc = 0.78 + rec.rippleT * 0.62;
           rec.ripple.scale.set(sc, 1, sc);
-          rec.ripple.position.y = 0.045 + rec.rippleT * 0.26;
+          rec.ripple.position.y = 0.045 + rec.rippleT * 0.22;
           rec.rippleMat.color.copy(rec.glowColor);
-          rec.rippleMat.opacity = (1 - rec.rippleT) * 0.92;
+          rec.rippleMat.opacity = (1 - rec.rippleT) * 0.78;
           keepGoing = true; activeMotion = true; dirty = true;
         } else {
           rec.ripple.visible = false;
         }
 
-        // Combined tile glow intensity
-        const steady = isSel ? 0.62 * pulseSoft : isLand ? 0.45 * pulseSoft : isHov ? 0.34 : 0;
+        // Combined tile glow intensity (crisp rim frame + gentle surface tint so parchment text never washes out)
+        const steady = isSel ? 0.56 * pulseSoft : isLand ? 0.38 * pulseSoft : isHov ? 0.3 : 0;
         const total = Math.max(rec.glow, steady);
 
         if (total > 0.01) {
@@ -1985,20 +2153,20 @@ window.Monopoly3D = (() => {
             tmpCol.set(0xffe699);
           }
           rec.topMat.emissive.copy(tmpCol);
-          rec.topMat.emissiveIntensity = Math.min(0.75, total * 0.48);
+          rec.topMat.emissiveIntensity = Math.min(0.24, total * 0.18);
 
           rec.sheen.visible = true;
           rec.sheenMat.color.copy(tmpCol);
-          rec.sheenMat.opacity = Math.min(0.46, total * 0.34);
+          rec.sheenMat.opacity = Math.min(0.16, total * 0.13);
 
           rec.frame.visible = true;
           rec.frameMat.color.copy(tmpCol);
-          rec.frameMat.opacity = Math.min(0.98, total * 0.95);
+          rec.frameMat.opacity = Math.min(0.92, total * 0.88);
 
-          rec.halo.visible = rec.glow > 0.04 || isLand;
+          rec.halo.visible = rec.glow > 0.06 || isLand;
           rec.haloMat.color.copy(tmpCol);
-          rec.haloMat.opacity = Math.min(0.38, rec.glow * 0.32 + (isLand ? 0.12 * pulseSoft : 0));
-          rec.halo.scale.setScalar((rec.i % 10 === 0 ? 2.6 : 2.15) * (0.9 + rec.glow * 0.4));
+          rec.haloMat.opacity = Math.min(0.28, rec.glow * 0.22 + (isLand ? 0.09 * pulseSoft : 0));
+          rec.halo.scale.setScalar((rec.i % 10 === 0 ? 2.0 : 1.65) * (0.9 + rec.glow * 0.25));
         } else {
           rec.topMat.emissiveIntensity = 0;
           rec.sheen.visible = false;
@@ -2009,8 +2177,8 @@ window.Monopoly3D = (() => {
         if (rec.beamGlow > 0.01) {
           rec.beam.visible = true;
           rec.beamMat.color.copy(rec.glowColor);
-          rec.beamMat.opacity = rec.beamGlow * 0.55;
-          rec.beam.scale.set(1 + (1 - rec.beamGlow) * 0.28, 0.8 + rec.beamGlow * 0.55, 1 + (1 - rec.beamGlow) * 0.28);
+          rec.beamMat.opacity = rec.beamGlow * 0.34;
+          rec.beam.scale.set(1 + (1 - rec.beamGlow) * 0.24, 0.75 + rec.beamGlow * 0.45, 1 + (1 - rec.beamGlow) * 0.24);
         } else {
           rec.beam.visible = false;
         }
@@ -2021,14 +2189,13 @@ window.Monopoly3D = (() => {
         const p = popAnims[i];
         if (now < p.start) { keepGoing = true; continue; }
         const t = Math.min(1, (now - p.start) / p.dur);
-        // Overshoot spring bounce
         const s = t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * Math.cos(t * Math.PI * 2.5);
         p.mesh.scale.setScalar(Math.max(0.05, s));
         dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
         if (t >= 1) popAnims.splice(i, 1);
       }
 
-      // 6. Floating glow sparks
+      // 6. Floating glow sparks & 3D rent/payment coin stream (#497, #517)
       for (let i = sparks.length - 1; i >= 0; i--) {
         const sp = sparks[i];
         sp.age += dt;
@@ -2043,33 +2210,56 @@ window.Monopoly3D = (() => {
         sp.sprite.position.y += sp.vy * dt;
         sp.sprite.position.z += sp.vz * dt;
         sp.vy *= Math.pow(0.25, dt);
-        sp.mat.opacity = (1 - u) * 0.95;
+        sp.mat.opacity = (1 - u) * 0.85;
         dirty = true; keepGoing = true; activeMotion = true;
       }
 
-      // 6.5 Animated 3D Chance / Community Chest card lift & flip
+      for (let i = coins.length - 1; i >= 0; i--) {
+        const cn = coins[i];
+        if (now < cn.start) { keepGoing = true; continue; }
+        cn.mesh.visible = true;
+        const u = Math.min(1, (now - cn.start) / cn.dur);
+        const smooth = u * u * (3 - 2 * u);
+        cn.mesh.position.set(
+          cn.sx + (cn.ex - cn.sx) * smooth,
+          0.32 + Math.sin(u * Math.PI) * cn.arcH,
+          cn.sz + (cn.ez - cn.sz) * smooth
+        );
+        cn.mesh.rotation.set(u * cn.spin, u * cn.spin * 0.6, Math.PI / 2);
+        dirty = true; keepGoing = true; activeMotion = true;
+        if (u >= 1) {
+          boardGroup.remove(cn.mesh);
+          spawnSparks(cn.ex, cn.ez, 0xffe066, 3);
+          coins.splice(i, 1);
+        }
+      }
+
+      // 6.5 Animated 3D Chance / Community Chest card lift & flip toward active viewer (#512)
       if (cardAnim) {
         const t = Math.min(1, (now - cardAnim.start) / cardAnim.dur);
         const m = cardAnim.mesh;
         const faceYaw = yaw;
+        const hoverX = tx * 0.55;
+        const hoverZ = tz * 0.55;
         if (t < 0.28) {
-          // Lift off deck and flip 180° to face the viewer
           const u = t / 0.28;
           const e = 1 - Math.pow(1 - u, 3);
-          m.position.set(cardAnim.sx * (1 - e), 0.22 + e * 3.1, cardAnim.sz * (1 - e));
+          m.position.set(
+            cardAnim.sx + (hoverX - cardAnim.sx) * e,
+            0.22 + e * 3.15,
+            cardAnim.sz + (hoverZ - cardAnim.sz) * e
+          );
           m.rotation.set(e * Math.PI * 0.72, Math.PI / 4 + angleDelta(Math.PI / 4, faceYaw) * e, 0);
-          m.scale.setScalar(1 + e * 0.45);
-        } else if (t < 0.82) {
-          // Gently hover & shimmer in mid-air facing the active camera yaw
-          const bob = Math.sin((t - 0.28) * Math.PI * 3.5) * 0.1;
-          m.position.set(0, 3.32 + bob, 0);
-          m.rotation.set(Math.PI * 0.72, faceYaw + Math.sin((t - 0.28) * 3) * 0.08, 0);
-          m.scale.setScalar(1.45);
+          m.scale.setScalar(1 + e * 0.52);
+        } else if (t < 0.84) {
+          const bob = Math.sin((t - 0.28) * Math.PI * 3.5) * 0.08;
+          m.position.set(hoverX, 3.37 + bob, hoverZ);
+          m.rotation.set(Math.PI * 0.72, faceYaw + Math.sin((t - 0.28) * 3) * 0.06, 0);
+          m.scale.setScalar(1.52);
         } else {
-          // Smoothly glide down and vanish
-          const u = (t - 0.82) / 0.18;
-          m.position.set(0, 3.32 - u * 1.4, 0);
-          m.scale.setScalar(Math.max(0.01, 1.45 * (1 - u)));
+          const u = (t - 0.84) / 0.16;
+          m.position.set(hoverX, 3.37 - u * 1.4, hoverZ);
+          m.scale.setScalar(Math.max(0.01, 1.52 * (1 - u)));
         }
         dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
         if (t >= 1) {
@@ -2123,6 +2313,12 @@ window.Monopoly3D = (() => {
       el.removeEventListener('wheel', onWheel);
       for (const sp of sparks) { boardGroup.remove(sp.sprite); sp.mat.dispose(); }
       sparks.length = 0;
+      for (const cn of coins) { boardGroup.remove(cn.mesh); }
+      coins.length = 0;
+      for (const [, tok] of tokens) {
+        if (tok.labelTex) tok.labelTex.dispose();
+        if (tok.labelMat) tok.labelMat.dispose();
+      }
       if (cardAnim) { boardGroup.remove(cardAnim.mesh); cardAnim.faceMat.dispose(); cardAnim.faceTex.dispose(); cardAnim = null; }
       for (const g of trackGeo) g.dispose();
       for (const m of trackMat) m.dispose();
@@ -2137,6 +2333,7 @@ window.Monopoly3D = (() => {
       setSelected,
       resetCamera,
       setOverhead,
+      setOrthographic,
       setFollow,
       focusPlayer,
       focusTile,
@@ -2145,6 +2342,9 @@ window.Monopoly3D = (() => {
       projectTile,
       projectPlayer,
       triggerTileGlow,
+      triggerCoinStream,
+      triggerRentBurst,
+      triggerPurchaseCelebration,
       resize,
       dispose,
       TOKEN_NAMES,

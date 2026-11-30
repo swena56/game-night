@@ -65,6 +65,10 @@ print(json.dumps(g.view(r.players['p0'])))
       await page.addScriptTag({ path: path.join(root, file) });
     }
 
+    await page.evaluate(() => {
+      const create = Monopoly3D.create;
+      Monopoly3D.create = (...args) => (window.testMonopolyCamera = create(...args));
+    });
     await page.evaluate((data) => {
       window.state = { phase: 'playing', paused: false, turn: 'p0', me: { id: 'p0', spectator: false }, monopoly: data.monopoly };
       const names = { p0: 'Alice', p1: 'Ben', p2: 'Clara', p3: 'Devon', p4: 'Elena', p5: 'Finn' };
@@ -118,6 +122,22 @@ print(json.dumps(g.view(r.players['p0'])))
     await page.click('.mp-stats summary');
     assert((await page.textContent('#mpStats')).includes('Game started'));
 
+    // Inspection uses orthographic projection and holds the camera until following is resumed.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.click('#mpProjection');
+    let camera = await page.evaluate(() => testMonopolyCamera.getCameraState());
+    assert.equal(camera.projection, 'orthographic');
+    assert.equal(camera.followCam, false);
+    assert(Math.abs(camera.pitch - 1.49) < 0.001, 'Reduced-motion camera transition should finish immediately');
+    await page.evaluate(() => document.querySelector('#mp3d canvas').dispatchEvent(new WheelEvent('wheel', {deltaY: 30, bubbles:true, cancelable:true})));
+    camera = await page.evaluate(() => testMonopolyCamera.getCameraState());
+    await page.evaluate(() => { window.state = structuredClone(window.state); window.state.monopoly.rollId++; UI.monopoly.render(window.state, window.ctx); });
+    const held = await page.evaluate(() => testMonopolyCamera.getCameraState());
+    assert.equal(held.dist, camera.dist, 'A new roll should preserve the inspection camera');
+    await page.click('#mpFollow');
+    assert.equal(await page.evaluate(() => testMonopolyCamera.getCameraState().projection), 'perspective');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
     // Keyboard and screen reader access remains available while the 3D board is shown.
     await page.selectOption('#mpSpaceSelect', '1');
     assert((await page.textContent('#mpProperty')).includes(initial.monopoly.spaces[1].name));
@@ -136,11 +156,11 @@ print(json.dumps(g.view(r.players['p0'])))
     await page.evaluate(() => {
       const m = window.state.monopoly;
       m.dice = [4, 2];
-      m.rollId = 2;
+      m.rollId = 3;
       m.players.p0.position = 7;
       m.players.p0.money = 1650;
-      m.move = { player: 'p0', from: 1, to: 7, id: 2, path: [{ from: 1, to: 7, jump: false }] };
-      m.lastCard = { id: 2, deck: 'chance', text: 'Your investment matures: collect $150.', player: 'p0' };
+      m.move = { player: 'p0', from: 1, to: 7, id: 3, path: [{ from: 1, to: 7, jump: false }] };
+      m.lastCard = { id: 3, deck: 'chance', text: 'Your investment matures: collect $150.', player: 'p0' };
       m.message = 'Your investment matures: collect $150.';
       m.stage = 'end';
       UI.monopoly.render(window.state, window.ctx);
@@ -165,9 +185,9 @@ print(json.dumps(g.view(r.players['p0'])))
     await page.evaluate(() => {
       const m = window.state.monopoly;
       m.dice = [4, 3];
-      m.rollId = 3;
+      m.rollId = 4;
       m.players.p0.position = 14;
-      m.move = { player: 'p0', from: 7, to: 14, id: 3, path: [{ from: 7, to: 14, jump: false }] };
+      m.move = { player: 'p0', from: 7, to: 14, id: 4, path: [{ from: 7, to: 14, jump: false }] };
       m.message = 'Alice landed on Virginia Avenue.';
       m.stage = 'buy';
       UI.monopoly.render(window.state, window.ctx);
