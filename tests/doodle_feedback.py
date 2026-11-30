@@ -203,10 +203,20 @@ room = server.Room('CLASSIC'); ann = room.add_player('Ann'); room.add_player('Bo
 assert room.game.help_for(ann) is D.CLASSIC_HELP and room.game.picture_stage() is None
 print('ok: board stages pick harder pictures for the leader and give trailing players more help')
 
-# Two guesses per picture, then you sit it out; when everyone is out the picture ends.
+# New rooms default to one guess; older saves without the setting keep two.
+room = server.Room('DEFAULTTRIES'); room.add_player('Ann'); room.add_player('Bo'); room.switch_game('doodle')
+assert room.settings['attempts'] == 1
+room.start(); assert room.game.max_tries() == 1
+player = next(iter(room.players.values()))
+room.game.stage = 'draw'; room.game.t0 = room.game.now() - 1
+room.game.act(player, {'type': 'guess', 'text': 'zzzz'})
+assert room.game.view(player)['doodle']['tries_left'] == 0
+room.game.s.pop('attempts'); assert room.game.max_tries() == 2
+
+# Two guesses per picture when selected, then you sit it out; when everyone is out the picture ends.
 room = server.Room('TRIES')
 ann, bo = room.add_player('Ann'), room.add_player('Bo')
-room.switch_game('doodle'); room.start()
+room.switch_game('doodle'); room.settings['attempts'] = 2; room.start()
 g = room.game
 clock = [g.t0 + 1]; g.now = lambda: clock[0]
 g.act(ann, {'type': 'guess', 'text': 'zzzz'})
@@ -396,7 +406,7 @@ assert D.is_close_miss('elefant', 'elephant', [])
 assert D.is_close_miss('pine', 'pineapple', [])
 assert not D.is_close_miss('dog', 'cat', []) and not D.is_close_miss('hat', 'cat', [])
 room = server.Room('CLOSE'); a, b = room.add_player('Ann'), room.add_player('Bo')
-room.switch_game('doodle'); room.settings.update(progression='classic', mode='all'); room.start()
+room.switch_game('doodle'); room.settings.update(progression='classic', mode='all', attempts=2); room.start()
 g = room.game; g.pic = ('club sandwich', 'Food', [], ['M0 0 L50 50']); g.t0 = g.now() - 2
 g.act(a, {'type': 'guess', 'text': 'sandwich'})
 assert g.view(a)['doodle']['close_miss'] is True and g.view(b)['doodle']['close_miss'] is False

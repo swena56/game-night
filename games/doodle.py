@@ -14,7 +14,7 @@ DRAW_SECS = 18     # time to draw a whole picture
 GRACE_SECS = 9     # extra guessing time once it's finished (hints get stronger)
 REVEAL_SECS = 4.5  # pause on the answer before the next picture
 BOARD_REVEAL_SECS = 8  # board race: long enough to watch the pieces move on the 3D board
-MAX_TRIES = 2      # default attempts per picture (also used for older saved games)
+MAX_TRIES = 2      # fallback for older saved games without an attempts setting
 CHIME_SECS = 7     # default buzz-in answer window (also used for older saved games)
 HINT_AT, LETTER_AT = 0.5, 0.85  # fraction drawn when blanks / the first letter appear
 CATEGORY_AT = 0.3  # board race, expert stage: the category shows once this much is drawn
@@ -338,7 +338,7 @@ class Doodle(Game):
     howto = [
         "The computer draws a picture, one line at a time.",
         "Type what you think it is — everyone guesses at once.",
-        "The sooner you get it, the more points. You get two guesses per picture by default; the host can choose one, two or three.",
+        "The sooner you get it, the more points. You get one guess per picture by default; the host can choose one, two or three.",
         "Letter blanks appear halfway through the drawing, then the first letter.",
         "In Levels mode, drawings get faster through three levels.",
         "In Board race, a right answer moves you 6 spaces if it's quick, down to 1 at the last second.",
@@ -362,7 +362,7 @@ class Doodle(Game):
     settings_schema = {
         "pictures": ("Pictures", [(6, "6"), (10, "10"), (15, "15")], 10),
         "mode": ("Scoring", [("all", "🙌 Everyone can score"), ("race", "⚡ First correct only"), ("chime", "🔔 Chime in first")], "chime"),
-        "attempts": ("Attempts per picture", [(1, "1"), (2, "2"), (3, "3")], MAX_TRIES),
+        "attempts": ("Attempts per picture", [(1, "1"), (2, "2"), (3, "3")], 1),
         "answer_time": ("Buzz-in answer time", [(7, "7 seconds"), (12, "12 seconds"), (20, "20 seconds")], CHIME_SECS),
         "drawtime": ("Drawing speed", [(18, "Normal (18 s)"), (12, "⚡ Quick (12 s)"), (25, "🐢 Slow (25 s)")], 18),
         "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "board"),

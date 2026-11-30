@@ -19,7 +19,7 @@ const SCORING = process.env.DOODLE_SCORING || 'all';
     await host.waitForFunction(()=>S.players.length===2);
     await host.evaluate(()=>act('settings',{settings:{game:'doodle'}}));
     await host.waitForFunction(()=>S.gameId==='doodle');
-    await host.evaluate(mode=>act('settings',{settings:{progression:mode[0],mode:mode[1],pictures:6,drawtime:12}}), [MODE, SCORING]);
+    await host.evaluate(mode=>act('settings',{settings:{progression:mode[0],mode:mode[1],pictures:6,drawtime:12,attempts:2}}), [MODE, SCORING]);
     await host.waitForFunction(mode=>S.settings.progression===mode, MODE);
     await host.locator('#startBtn').click();
     await host.waitForFunction(()=>S.doodle?.strokes.length>0);
