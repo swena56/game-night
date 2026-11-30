@@ -108,7 +108,7 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       await render(page, () => { state.doodle.mode = 'chime'; state.doodle.chime = null; state.doodle.drawn = 0.5; state.doodle.left = 20; sent.length = 0; document.activeElement?.blur(); });
       await page.keyboard.press('Enter');
       assert.deepStrictEqual(await page.evaluate(() => sent.at(-1)), ['chime', {}], 'Enter chimes in');
-      // Picture twists, streak flames, and live table cheers.
+      // Picture twists and streak flames.
       await render(page, () => {
         state.doodle.round = 4; state.doodle.stage = 'draw'; state.doodle.mode = 'all'; state.doodle.solvers = [];
         state.doodle.strokes = ['M10 10 L40 40', 'M40 10 L10 40', 'M20 60 L80 60', 'M50 20 L50 80'];
@@ -120,20 +120,13 @@ const RACE = `{color:1,groups:['A','B','C','D'],spaces:16,layouts:[0,1].map(()=>
       assert(await page.locator('#ddTwist').isVisible() && /Upside-down/.test(await page.locator('#ddTwist').textContent()), 'twist pill shows');
       assert(await page.evaluate(() => document.querySelector('.dd-paper').classList.contains('twist-active') && document.querySelector('.dd-paper').dataset.twist === 'flip'), 'flip twist active during draw');
       assert(await page.locator('#ddStreak').isVisible() && /3 streak/.test(await page.locator('#ddStreak').textContent()), 'streak pill shows');
-      assert(await page.locator('#ddCheers').isHidden(), 'cheer bar stays hidden while still guessing');
       await render(page, () => { state.doodle.twist = { id: 'ghost', icon: '👻', name: 'Vanishing ink', note: 'Older lines fade while drawing' }; });
       assert(await page.evaluate(() => parseFloat(document.querySelectorAll('#ddSvg .dd-ink')[0].style.opacity) < 0.3), 'ghost twist fades older ink');
       await render(page, () => { state.doodle.stage = 'reveal'; state.doodle.answer = 'kite'; state.doodle.standings = []; sent.length = 0; });
       assert(await page.evaluate(() => !document.querySelector('.dd-paper').classList.contains('twist-active') && document.querySelectorAll('#ddSvg .dd-ink')[0].style.opacity === ''), 'reveal restores twist ink and orientation');
-      assert(await page.locator('#ddCheers').isVisible(), 'cheer bar appears on reveal');
-      await page.locator('.dd-cheer-btn').first().click();
-      assert.deepStrictEqual(await page.evaluate(() => sent.at(-1)), ['cheer', { emoji: '😂' }], 'clicking cheer sends action');
-      assert.strictEqual(await page.locator('.dd-cheer-pop').count(), 1, 'local cheer floats over the paper');
-      await page.evaluate(() => UI.doodle.fast({ kind: 'cheer', r: 4, pid: 'b', name: 'Bo', color: '#00d', emoji: '🔥' }));
-      assert.strictEqual(await page.locator('.dd-cheer-pop').count(), 2, 'remote cheer floats over the paper');
       await page.evaluate(() => UI.doodle.unmount());
       await context.close();
-      console.log('ok large screen: wide race, callout spot, fireworks, reveal clear of the picture, last seconds, Enter chimes, twists, streaks & cheers');
+      console.log('ok large screen: wide race, callout spot, fireworks, reveal clear of the picture, last seconds, Enter chimes, twists & streaks');
     }
     // ---- a phone with a swipe keyboard
     {

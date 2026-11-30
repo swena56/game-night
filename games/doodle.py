@@ -32,7 +32,6 @@ TWISTS = {
     "ghost": ("👻", "Vanishing ink", "Older lines fade while drawing"),
     "rainbow": ("🌈", "Rainbow marker", "Every line in a new color · +2 bonus"),
 }
-CHEERS = ("😂", "🔥", "🤯", "👏", "😱")
 # Board race stages, from a level (1 easy … 3 hard; a 2-level race goes 1 then 3, a 1-level one plays 2).
 # The leader's stage picks how hard the picture is; your own stage sets how much help you get on it.
 STAGES = {
@@ -344,6 +343,10 @@ class Doodle(Game):
         "In Levels mode, drawings get faster through three levels.",
         "In Board race, a right answer moves you 6 spaces if it's quick, down to 1 at the last second.",
         "To collect a color you must be standing on that color's space when you get the drawing. Collect all four on your level, then pass the gate to go up a level. First through the last gate wins (2 levels unless the room picks 1 or 3).",
+        "Team sketch race: players alternate between two teams and share one position and colors; the first teammate to solve moves the team once per picture.",
+        "Color bonus: collect the four colors in the displayed order for two extra spaces. Other orders still open the gate.",
+        "Special spaces: 🛡️ safe spaces block send-backs; ⭐ lucky spaces move you one extra space; ❓ mystery spaces give one extra space, a missing color, or send you to GO if you have all four colors. Effects happen once per move.",
+        "Optional send-back rule: when the first solver lands on an opponent, they challenge each other on the next picture. The first challenger to solve sends the other to GO; only a challenger with all four colors can be sent back. If neither solves, nobody is sent back. Teams challenge as a team. GO and safe spaces prevent challenges.",
         "Catch-up help: if you are a level behind and solve while on Start or a color you already have, collect one missing color.",
         "Board levels get harder: the leader's level picks the pictures (simple objects, then scenes, then tricky ones drawn in a mixed-up order), and your own level sets your help — blanks and a letter early on level 1, blanks late and no letters on the expert level. Fall behind and you get more help.",
         "🔔 Chime in first: tap Chime (or just send a guess) to take the picture. The drawing waits while you answer; the host can choose 7, 12 or 20 seconds. Only the first right answer counts.",
@@ -364,6 +367,12 @@ class Doodle(Game):
         "drawtime": ("Drawing speed", [(18, "Normal (18 s)"), (12, "⚡ Quick (12 s)"), (25, "🐢 Slow (25 s)")], 18),
         "progression": ("Progression", [("classic", "Classic"), ("levels", "Levels"), ("board", "🎲 Board race")], "board"),
         "board_levels": ("Board levels", [(1, "1 (quick)"), (2, "2"), (3, "3 (long)")], 2),
+        "team_race": ("Board teams", [(False, "Individual"), (True, "Two teams")], False),
+        "color_bonus": ("Board color order bonus", [(True, "On"), (False, "Off")], False),
+        "safe_spaces": ("Board safe spaces", [(True, "On"), (False, "Off")], False),
+        "lucky_spaces": ("Board lucky spaces", [(True, "On"), (False, "Off")], False),
+        "mystery_spaces": ("Board mystery spaces", [(True, "On"), (False, "Off")], False),
+        "send_back": ("Board send-back rule", [(True, "On"), (False, "Off")], False),
         "catch_up": ("Board catch-up help", [(True, "On"), (False, "Off")], True),
         "twists": ("Picture twists", [(True, "🎲 On"), (False, "Off")], True),
     }
@@ -399,7 +408,12 @@ class Doodle(Game):
         self.round = 0
         self.gallery = []
         self.board_winner = None
-        for p in seated:
+        self.board_challenges = []
+        self.color_orders = [rng.sample(range(4), 4) for _ in range(3)]
+        for index, p in enumerate(seated):
+            p.g.board_team = index % 2
+            p.g.board_order_progress = 0
+            p.g.board_order_failed = False
             p.g.score = 0
             p.g.got = 0
             p.g.run = 0
@@ -487,6 +501,17 @@ class Doodle(Game):
     def on_restore(self, shift):
         self.skew -= shift  # the picture resumes where it was when the server stopped
 
+    def team_members(self, p):
+        if not self.s.get("team_race", False) or not hasattr(p.g, "board_team"):
+            return [p]
+        return [q for q in self.room.contenders() if getattr(q.g, "board_team", None) == p.g.board_team]
+
+    def sync_team(self, p):
+        for q in self.team_members(p):
+            if q.id != p.id:
+                for field in ("board_level", "board_colors", "board_pos", "board_order_progress", "board_order_failed"):
+                    setattr(q.g, field, getattr(p.g, field, 0))
+
     def late_join(self, p):
         """Start guessing straight away, at 0 points."""
         p.g.score = 0
@@ -497,10 +522,20 @@ class Doodle(Game):
         p.g.board_colors = 0
         p.g.board_pos = 0
         p.g.board_last = 0
+        p.g.board_order_progress = 0
+        p.g.board_order_failed = False
+        if self.s.get("team_race", False):
+            others = [q for q in self.room.contenders() if q.id != p.id and hasattr(q.g, "board_team")]
+            counts = [sum(q.g.board_team == i for q in others) for i in range(2)]
+            p.g.board_team = 0 if counts[0] <= counts[1] else 1
+            mate = next((q for q in others if q.g.board_team == p.g.board_team), None)
+            if mate:
+                self.sync_team(mate)
 
     def new_picture(self):
         self.mark_round()
         self.round += 1
+        self.board_challenges = [c for c in getattr(self, "board_challenges", []) if c["round"] >= self.round]
         if getattr(self, "board_lazy", False):
             self.queue.append(self.pick_board_picture())
         stage = self.picture_stage()
@@ -727,39 +762,8 @@ class Doodle(Game):
 
     def act(self, p, a):
         kind = a.get("type")
-        if kind not in ("guess", "chime", "cheer"):
+        if kind not in ("guess", "chime"):
             raise GameError("Unknown action.")
-        if kind == "cheer":
-            emoji = a.get("emoji")
-            if emoji not in CHEERS:
-                raise GameError("Unknown reaction.")
-            can_cheer = (
-                self.stage == "reveal"
-                or p.id in dict(self.solvers)
-                or self.tries_left(p) <= 0
-                or p.spectator
-            )
-            if not can_cheer:
-                raise GameError("Cheer after you guess or during the reveal.")
-            now = time.time()
-            cool = getattr(self, "_cheer_at", None)
-            if not isinstance(cool, dict):
-                self._cheer_at = cool = {}
-            if now - cool.get(p.id, 0) < 0.65:
-                self.room.no_bump = True
-                return
-            cool[p.id] = now
-            self.room.no_bump = True
-            with self.room.cond:
-                self.room.push_fast({
-                    "kind": "cheer",
-                    "r": self.round,
-                    "pid": p.id,
-                    "name": p.name,
-                    "color": getattr(p, "color", "#ffd166"),
-                    "emoji": emoji,
-                })
-            return
         if p.spectator or p.eliminated or not hasattr(p.g, "score"):
             raise GameError("You're watching this game.")
         text = a.get("text")
@@ -822,12 +826,35 @@ class Doodle(Game):
         if self.stage == "draw" and all(q.id in solved or self.tries_left(q) <= 0 for q in self.room.contenders()):
             self.reveal(None)
 
-    def board_move(self, p, frac):
+    def board_side(self, p):
+        return f"team:{p.g.board_team}" if self.s.get("team_race", False) else f"player:{p.id}"
+
+    def resolve_challenges(self, p):
+        side = self.board_side(p)
+        for challenge in getattr(self, "board_challenges", []):
+            if challenge["round"] != self.round or challenge.get("resolved") or side not in challenge["sides"]:
+                continue
+            rival = next(s for s in challenge["sides"] if s != side)
+            loser = next((q for q in self.room.contenders() if self.board_side(q) == rival), None)
+            challenge["resolved"] = True
+            if loser and loser.g.board_colors == 15:
+                loser.g.board_pos = 0
+                for mate in self.team_members(loser):
+                    mate.g.board_sent_back_round = self.round
+                self.sync_team(loser)
+                self.room.add_log(f"💥 {p.name} wins the challenge! {loser.name} goes back to GO.", "power")
+            elif loser:
+                self.room.add_log(f"🛡️ {p.name} wins the challenge, but {loser.name} is safe without all four colors.", "power")
+
+    def board_move(self, p, frac, first=False):
         """Getting the drawing collects the color of the space you're standing on, then moves you along this level's
         track; the gate takes you up a level once all four colors are in hand."""
         steps = board_steps(frac, self.help_for(p)["min_steps"])
         p.g.board_up = False
         p.g.board_last = steps
+        p.g.board_die = steps
+        p.g.board_bonus = 0
+        p.g.board_extra = None
         p.g.board_got = None
         p.g.board_catch_up = False
         here = self.board_layout(p.g.board_level)[p.g.board_pos - 1] if p.g.board_pos else None
@@ -845,25 +872,84 @@ class Doodle(Game):
                 p.g.board_catch_up = True
                 have = p.g.board_colors.bit_count()
                 self.room.add_log(f"🎨 {p.name} gets {BOARD_NAMES[color]} as catch-up help ({have}/4)." + (" The gate is open!" if have == 4 else ""), "power")
+        if self.s.get("color_bonus", False) and p.g.board_got is not None and not getattr(p.g, "board_order_failed", False):
+            orders = getattr(self, "color_orders", [list(range(4))] * 3)
+            progress = getattr(p.g, "board_order_progress", 0)
+            if progress < 4 and p.g.board_got == orders[p.g.board_level - 1][progress]:
+                p.g.board_order_progress = progress + 1
+                if p.g.board_order_progress == 4:
+                    steps += 2
+                    p.g.board_bonus = 2
+                    p.g.board_last = steps
+                    self.room.add_log(f"🌈 {p.name} completed the color order: +2 spaces!", "power")
+            else:
+                p.g.board_order_failed = True
         target = p.g.board_pos + steps
         if target > BOARD_SPACES:  # past the last space: the gate
             if p.g.board_colors == 15:
                 if p.g.board_level >= self.board_levels():
                     self.board_winner = p.id
                     p.g.board_pos = BOARD_SPACES + 1  # through the last gate: on the trophy (the board's finale shows it)
+                    self.sync_team(p)
                     self.room.add_log(f"🏆 {p.name} moves {steps} and goes through the last gate!", "big")
                     return
                 p.g.board_level += 1
                 p.g.board_up = True
                 p.g.board_colors = 0
                 p.g.board_pos = 0
+                p.g.board_order_progress = 0
+                p.g.board_order_failed = False
+                self.sync_team(p)
                 self.room.add_log(f"🏁 {p.name} moves {steps} through the gate to level {p.g.board_level}!", "big")
                 self.moment(f"🏁 {p.name}: level {p.g.board_level}!", "gold", "win")
                 return
             target -= BOARD_SPACES + 1
             missing = ", ".join(BOARD_NAMES[i] for i in range(4) if not p.g.board_colors & (1 << i))
             self.room.add_log(f"🔁 {p.name} reached the gate without {missing} — around again!")
+        # Special effects resolve once, before collisions. Bonus moves wrap at GO and never chain.
+        if target in (4, 12) and self.s.get("lucky_spaces", False):
+            target += 1
+            p.g.board_extra = "lucky"
+            self.room.add_log(f"⭐ {p.name} found a lucky space: +1 space!", "power")
+        elif target in (6, 14) and self.s.get("mystery_spaces", False):
+            effect = self.rng.choice(("move", "color", "go"))
+            missing = [i for i in range(4) if not p.g.board_colors & (1 << i)]
+            if effect == "go" and p.g.board_colors != 15:
+                effect = "move"
+            if effect == "color" and (not missing or (self.s.get("color_bonus", False) and len(missing) == 1)):
+                effect = "move"
+            if effect == "move":
+                target += 1
+                text = "+1 space"
+            elif effect == "color":
+                color = self.rng.choice(missing)
+                p.g.board_colors |= 1 << color
+                if self.s.get("color_bonus", False) and not getattr(p.g, "board_order_failed", False):
+                    order = getattr(self, "color_orders", [list(range(4))] * 3)[p.g.board_level - 1]
+                    progress = getattr(p.g, "board_order_progress", 0)
+                    if progress < 4 and color == order[progress]:
+                        p.g.board_order_progress = progress + 1
+                    else:
+                        p.g.board_order_failed = True
+                text = f"collects {BOARD_NAMES[color]}"
+            else:
+                target = 0
+                text = "back to GO"
+            p.g.board_extra = "mystery_" + effect
+            self.room.add_log(f"❓ {p.name}'s mystery: {text}!", "power")
         p.g.board_pos = target
+        self.sync_team(p)
+        safe = self.s.get("safe_spaces", False) and target in (3, 11)
+        if first and target and not safe and self.s.get("send_back", False):
+            for other in self.room.contenders():
+                if other.id != p.id and (p.g.board_colors == 15 or getattr(other.g, "board_colors", 0) == 15) and (not self.s.get("team_race", False) or getattr(other.g, "board_team", None) != getattr(p.g, "board_team", None)) and getattr(other.g, "board_level", None) == p.g.board_level and getattr(other.g, "board_pos", None) == target:
+                    sides = [self.board_side(p), self.board_side(other)]
+                    challenges = getattr(self, "board_challenges", None)
+                    if challenges is None:
+                        self.board_challenges = challenges = []
+                    if not any(c["round"] == self.round + 1 and set(c["sides"]) == set(sides) for c in challenges):
+                        challenges.append({"round": self.round + 1, "sides": sides, "players": [p.id, other.id], "resolved": False})
+                        self.room.add_log(f"⚔️ {p.name} challenges {other.name}! First to solve the next picture wins; only a rival with all four colors goes to GO.", "power")
         landed = self.board_layout(p.g.board_level)[target - 1] if target else None
         if landed is None:
             where = "lands on Start"
@@ -904,7 +990,12 @@ class Doodle(Game):
             p.g.score += pts
             p.g.got += 1
             if self.s.get("progression") == "board":
-                self.board_move(p, (at - self.t0) / (self.draw_secs() + GRACE_SECS))
+                self.resolve_challenges(p)
+                mates = self.team_members(p)
+                already_moved = self.s.get("team_race", False) and any(getattr(q.g, "board_move_round", None) == self.round for q in mates)
+                if not already_moved:
+                    p.g.board_move_round = self.round
+                    self.board_move(p, (at - self.t0) / (self.draw_secs() + GRACE_SECS), first=len(self.solvers) == 1)
             # 🔥 on a roll: the third picture in a row pays one more, and the table hears about it
             p.g.run = getattr(p.g, "run", 0) + 1
             p.g.best_run = max(getattr(p.g, "best_run", 0), p.g.run)
@@ -968,7 +1059,7 @@ class Doodle(Game):
         if self.s.get("progression") != "board":
             secs = REVEAL_SECS
         elif getattr(self, "board_lazy", False):
-            movers = [q for q in self.room.contenders() if q.id in got]
+            movers = [q for q in self.room.contenders() if q.id in got and (not self.s.get("team_race", False) or getattr(q.g, "board_move_round", None) == self.round)]
             secs = board_reveal_secs(max((getattr(q.g, "board_last", 0) for q in movers), default=0), any(getattr(q.g, "board_up", False) for q in movers))
         else:
             secs = BOARD_REVEAL_SECS
@@ -983,12 +1074,22 @@ class Doodle(Game):
         winner = r.players.get(getattr(self, "board_winner", None))
         if winner and winner in r.contenders():
             n = self.board_levels()
+            if self.s.get("team_race", False):
+                team = self.team_members(winner)
+                return r.finish(winner, f"🏆 Team {winner.g.board_team + 1} wins the board race!", team_winner_ids=[q.id for q in team])
             return r.finish(winner, f"🏆 {winner.name} went through the last gate{f' of {n} levels' if n > 1 else ''}!")
         if self.s.get("progression") == "board":
             key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.board_pos, q.g.score)
             ranked = sorted(r.contenders(), key=key, reverse=True)
+            if self.s.get("team_race", False):
+                ranked = list({q.g.board_team: q for q in reversed(ranked)}.values())
+                key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.board_pos, sum(getattr(m.g, "score", 0) for m in self.team_members(q)))
+                ranked.sort(key=key, reverse=True)
             if len(ranked) > 1 and key(ranked[0]) == key(ranked[1]):
                 return r.finish(None, "🤝 Board race ends in a tie!")
+            if self.s.get("team_race", False):
+                winner = ranked[0]
+                return r.finish(winner, f"🏆 Team {winner.g.board_team + 1} leads the board after {self.round} pictures!", team_winner_ids=[q.id for q in self.team_members(winner)])
             return r.finish(ranked[0], f"🏆 {ranked[0].name} leads the board after {self.round} pictures!")
         ranked = sorted(r.contenders(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
@@ -1090,11 +1191,18 @@ class Doodle(Game):
                 "groups": BOARD_NAMES,
                 "spaces": BOARD_SPACES,
                 "catch_up": self.s.get("catch_up", False),
+                "send_back": self.s.get("send_back", False),
+                "team_race": self.s.get("team_race", False),
+                "challenges": [c for c in getattr(self, "board_challenges", []) if c["round"] in (self.round, self.round + 1) and not c.get("resolved")],
+                "color_orders": getattr(self, "color_orders", [list(range(4))] * 3) if self.s.get("color_bonus", False) else None,
+                "special_spaces": {"safe": [3, 11] if self.s.get("safe_spaces", False) else [], "lucky": [4, 12] if self.s.get("lucky_spaces", False) else [], "mystery": [6, 14] if self.s.get("mystery_spaces", False) else []},
                 "layouts": [self.board_layout(level) for level in range(1, self.board_levels() + 1)],
                 # 🎲 the clock is the die: answering now moves you board_steps() of the time left over this window
                 "move": {"window": draw_secs + GRACE_SECS, "least": help["min_steps"], "max": 6},
                 "players": [{"id": q.id, "level": q.g.board_level, "colors": q.g.board_colors, "position": q.g.board_pos,
-                             "last": getattr(q.g, "board_last", 0), "got": getattr(q.g, "board_got", None), "catch_up": getattr(q.g, "board_catch_up", False),
+                             "last": getattr(q.g, "board_last", 0), "die": getattr(q.g, "board_die", getattr(q.g, "board_last", 0)), "bonus": getattr(q.g, "board_bonus", 0), "extra": getattr(q.g, "board_extra", None), "got": getattr(q.g, "board_got", None), "catch_up": getattr(q.g, "board_catch_up", False),
+                             "team": getattr(q.g, "board_team", None) if self.s.get("team_race", False) else None, "order_progress": getattr(q.g, "board_order_progress", 0), "order_failed": getattr(q.g, "board_order_failed", False),
+                             "sent_back": getattr(q.g, "board_sent_back_round", None) == self.round, "moved": getattr(q.g, "board_move_round", None) == self.round,
                              "score": getattr(q.g, "score", 0), "run": getattr(q.g, "run", 0)} for q in self.room.contenders()],
             }
             out["rounds"] = None

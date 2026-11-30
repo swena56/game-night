@@ -5,11 +5,10 @@ UI.doodle = (() => {
   let inkLayer = null, penTip = null, penHalo = null, penPath = null, penShape = '', penLength = 0, penAnim = null, penStartOffset = 0, penUseCss = false;
   let boardKey = '', galleryKey = '', revealKey = '', solversKey = '', pausedInkKey = '', hintFitKey = '';
   let fitObserver = null, mqFine = null, mqCoarse = null;
-  let S, ctx, svg, revealPopped = 0, graceSeen = 0, twistSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0, lastCheerAt = -1e9;
+  let S, ctx, svg, revealPopped = 0, graceSeen = 0, twistSeen = 0, drawnRound = 0, drawnCount = 0, receivedAt = 0, tickTimer = 0, penFrame = 0, seenSolved = '', lastTick = 0;
   const NS = 'http://www.w3.org/2000/svg';
   const MARKERS = ['#2b2140', '#1d4ed8', '#b91c1c', '#047857', '#7c3aed', '#c2410c'];
   const RAINBOW = ['#e63946', '#f77f00', '#059669', '#2563eb', '#7c3aed', '#db2777'];
-  const CHEERS = ['😂', '🔥', '🤯', '👏', '😱'];
   const TWIST_META = {
     golden: ['✨', 'Golden · 2× pts'],
     flip: ['🙃', 'Upside-down'],
@@ -22,12 +21,12 @@ UI.doodle = (() => {
   const isCoarsePointer = () => (mqCoarse ||= matchMedia('(pointer: coarse)')).matches;
 
   function mount(main, side) {
-    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; twistSeen = 0; focusRound = 0; boardKey = ''; galleryKey = ''; revealKey = ''; solversKey = ''; pausedInkKey = ''; hintFitKey = ''; stageSeen = null; upUntil = 0; moveShown = -1; heard = null; lastTick = 0; lastCheerAt = -1e9;
+    drawnRound = 0; drawnCount = 0; previousTries = null; raceStart = null; raceNote = ''; endSeen = false; hintSeen = { round: 0, hint: '' }; seenSolved = ''; revealPopped = 0; graceSeen = 0; twistSeen = 0; focusRound = 0; boardKey = ''; galleryKey = ''; revealKey = ''; solversKey = ''; pausedInkKey = ''; hintFitKey = ''; stageSeen = null; upUntil = 0; moveShown = -1; heard = null; lastTick = 0;
     tried = { round: 0, set: new Set() }; lastSendAt = -1e9; dupeNote = ''; clearTimeout(dupeTimer); dupeTimer = 0;
     main.innerHTML = `<div class="dd">
       <div class="dd-top"><div id="ddMini" class="dd-mini" hidden></div><div id="ddCards" class="dd-cards" hidden></div></div>
       <div class="dd-head"><span id="ddCat" class="dd-cat"></span><span id="ddRound" class="dd-round"></span><span id="ddRibbon" class="dd-ribbon" hidden></span></div>
-      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddTwist" class="dd-twist" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden><span class="dd-3d-tip" aria-hidden="true">Tap to view drawing</span></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
+      <div class="dd-paper"><svg id="ddSvg" viewBox="-4 -4 108 108"></svg><span id="ddChip" class="dd-chip" hidden></span><span id="ddPrize" class="dd-prize" hidden></span><span id="ddTwist" class="dd-twist" hidden></span><span id="ddScene" class="dd-scene" hidden></span><div id="ddWait" class="dd-wait" hidden></div><div id="dd3d" class="dd-3d" hidden><div class="dd-3d-rules" hidden></div><span class="dd-3d-tip" aria-hidden="true">Tap to view drawing</span></div><canvas class="dd-fx" aria-hidden="true"></canvas></div>
       <div class="dd-dock">
         <div class="dd-clock"><small id="ddLeft"></small></div>
         <div id="ddMove" class="dd-move" hidden><div class="dd-die" aria-hidden="true">${'<i></i>'.repeat(9)}</div><div class="dd-move-txt"><b id="ddMoveN"></b><small id="ddMoveSub"></small><span class="dd-move-pips">${'<i></i>'.repeat(6)}</span></div></div>
@@ -41,25 +40,11 @@ UI.doodle = (() => {
         <button class="primary" id="ddSend">Guess</button>
       </form>
       <div class="dd-under"><span id="ddStreak" class="dd-streak-pill" hidden></span><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div>
-      <div id="ddCheers" class="dd-cheers" role="group" aria-label="Table reactions" hidden>${CHEERS.map((e) => `<button type="button" class="dd-cheer-btn" data-emoji="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       <div id="ddHelp" class="dd-help" hidden></div></div>`;
     side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddHighlights" class="dd-highlights" hidden></div><div id="ddGallery"></div></div>';
     svg = $('ddSvg');
     inkLayer = null; penTip = penHalo = penPath = penAnim = null; penShape = ''; penLength = 0; penStartOffset = 0; penUseCss = false;
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
-    $('ddCheers').onclick = (e) => {
-      const btn = e.target.closest('.dd-cheer-btn');
-      if (!btn || !ctx?.act || !S?.doodle) return;
-      const now = performance.now();
-      if (now - lastCheerAt < 650) return;
-      lastCheerAt = now;
-      const emoji = btn.dataset.emoji;
-      btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
-      const meP = ctx.player?.(S.me.id);
-      spawnCheer(emoji, 'You', meP?.color || '#ffd166', true);
-      ctx.sfx?.('pop');
-      ctx.quiet?.(ctx.act('cheer', { emoji }));
-    };
     const send = () => {
       if ($('ddSend').disabled) return;
       const text = $('ddGuess').value.trim();
@@ -219,7 +204,7 @@ UI.doodle = (() => {
     // and the guess box counts while hidden so the picture doesn't jump when it comes and goes.
     let controls = 0, topH = 0;
     for (const el of dd.children) {
-      if (el === paper || el.id === 'ddAnswer' || el.id === 'ddCheers') continue;
+      if (el === paper || el.id === 'ddAnswer') continue;
       if (el.id === 'ddForm') { if (!el.hidden) formH = el.offsetHeight + 8; controls += formH; continue; }
       if (el.hidden || getComputedStyle(el).display === 'none') continue;
       const cs = getComputedStyle(el), h = el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
@@ -249,7 +234,7 @@ UI.doodle = (() => {
     removeEventListener('resize', fit); visualViewport?.removeEventListener('resize', fit);
     fitObserver?.disconnect(); fitObserver = null;
     document.removeEventListener('keydown', keyChime, true);
-    host = null; fitKey = ''; fitSize = 0; fitTall = 0; hintFitKey = ''; moveShown = -1; heard = null; lastTick = 0; twistSeen = 0; lastCheerAt = -1e9;
+    host = null; fitKey = ''; fitSize = 0; fitTall = 0; hintFitKey = ''; moveShown = -1; heard = null; lastTick = 0; twistSeen = 0;
     clearInterval(tickTimer); cancelAnimationFrame(penFrame); penFrame = 0; for (const k in rings) delete rings[k];
     $('ddGallery')?.querySelectorAll('.dd-gallery-art').forEach((img) => img._replayStop?.());
     clearTimeout(dupeTimer); dupeTimer = 0; dupeNote = '';
@@ -269,6 +254,17 @@ UI.doodle = (() => {
   function scene3d(d) {
     const box = $('dd3d');
     if (!box) return;
+    const race = d.board_race, rules = box.querySelector('.dd-3d-rules');
+    if (race && rules) {
+      const me = race.players.find((p) => p.id === S.me.id), special = race.special_spaces || {};
+      const order = me && race.color_orders?.[me.level - 1];
+      const lines = [race.team_race && me ? `Team ${me.team + 1} · shared piece` : '',
+        special.safe?.length ? '🛡 Safe' : '', special.lucky?.length ? '★ Lucky +1' : '',
+        special.mystery?.length ? '? Mystery' : ''].filter(Boolean);
+      if (order) lines.push(`🌈 ${order.map((i) => COLOR_NAMES[i]).join(' → ')} · +2${me.order_failed ? ' (missed)' : ''}`);
+      rules.textContent = lines.join('   ·   ');
+      rules.hidden = !lines.length;
+    }
     // only when someone moved, and not once you've tapped it away
     // the winner's finale on the trophy stays up behind the results
     const finale = !!d.board_race && S.phase === 'over' && d.board_race.players.some((q) => q.position > 16);
@@ -277,7 +273,7 @@ UI.doodle = (() => {
       // get three.js and the board ready while the first picture draws, so the reveal shows it straight away
       board3dLoading = true;
       setTimeout(() => window.GL3?.load().then(() => {
-        if (!board3d && box.isConnected && S?.doodle?.board_race) { board3d = makeBoard3D(box); board3d?.prepare(S.doodle.board_race); }
+        if (!board3d && box.isConnected && S?.doodle?.board_race) { board3d = makeBoard3D(box); board3d?.prepare(boardDisplay(S.doodle.board_race)); }
         if (!board3d) board3dFailed = true;
       }).catch(() => { board3dFailed = true; }), 1500);
     }
@@ -287,7 +283,7 @@ UI.doodle = (() => {
       on3d(false);
       return;
     }
-    if (!box.hidden) { board3d?.show(d.board_race); return; }
+    if (!box.hidden) { board3d?.show(boardDisplay(d.board_race)); return; }
     if (board3dTimer || board3dRound === d.round || board3dFailed) return;
     board3dRound = d.round;
     board3dTimer = setTimeout(async () => {
@@ -300,7 +296,7 @@ UI.doodle = (() => {
       box.hidden = false;
       requestAnimationFrame(() => box.classList.add('in'));
       on3d(true);
-      board3d.show(now.board_race);
+      board3d.show(boardDisplay(now.board_race));
     }, 1300);  // first a moment on the finished drawing and its answer
   }
 
@@ -357,8 +353,6 @@ UI.doodle = (() => {
     }
     const tries = d.tries_left ?? 2, out = tries <= 0 && !me;
     host?.querySelector('.dd')?.classList.toggle('urgent', last && secsLeft <= 5 && secsLeft > 0 && !me && !out && !S.paused && S.phase === 'playing');
-    const cheersEl = $('ddCheers');
-    if (cheersEl) cheersEl.hidden = !(S.phase === 'playing' && !S.paused && ctx.act && (d.stage === 'reveal' || me || out));
     const chimer = d.chime && d.chime.pid, mine = chimer === S.me.id, chimeLeft = d.chime ? Math.max(0, d.chime.left - wall) : 0;
     const live = S.phase === 'playing' && !S.paused && d.stage === 'draw' && !S.me.spectator && !me && !out && ctx.act;
     const ready = since >= (d.ready_in || 0);
@@ -397,19 +391,27 @@ UI.doodle = (() => {
     const clockPct = d.stage === 'draw' ? Math.max(0, Math.min(1, (d.left - since) / totalSecs)) : 0;
     leftEl.parentElement.style.setProperty('--pct', clockPct.toFixed(3));
     if ((d.stage !== 'draw' || me || out) && guess.value) guess.value = '';
+    const racePlayers = d.board_race?.players || [];
+    const myTeam = racePlayers.find((q) => q.id === S.me.id)?.team;
+    const winningTeam = racePlayers.find((q) => q.id === S.winner)?.team;
+    const teamWon = d.board_race?.team_race && myTeam != null && winningTeam === myTeam;
+    const won = S.winner === S.me.id || teamWon;
+    const mySide = d.board_race?.team_race && myTeam != null ? `team:${myTeam}` : `player:${S.me.id}`;
+    const challenge = (d.board_race?.challenges || []).find((c) => c.round === d.round && c.sides.includes(mySide));
     const statusEl = $('ddStatus');
     const statusTxt = S.paused ? '⏸️ Game paused'
-      : S.phase === 'over' ? (S.winner === S.me.id ? '🏆 You won!' : S.winner ? `🏆 ${ctx.player(S.winner)?.name ?? 'Someone'} won!` : '🏁 Game over')
+      : S.phase === 'over' ? (won ? '🏆 You won!' : S.winner ? (d.board_race?.team_race && winningTeam != null ? `🏆 Team ${winningTeam + 1} won!` : `🏆 ${ctx.player(S.winner)?.name ?? 'Someone'} won!`) : '🏁 Game over')
       : d.stage !== 'draw' ? '🖼️ Picture complete — next picture soon'
       : S.me.spectator ? '👀 Watching this picture'
       : me ? `✅ You got it: ${(d.answer || '').toUpperCase()}`
+      : challenge && !chimer ? '⚔️ Challenge: first to solve wins. Only 4-color pieces risk GO!'
       : mine ? `⌨️ Type it! ${Math.ceil(chimeLeft)}s`
       : chimer ? `🔔 ${ctx.player(chimer)?.name ?? 'Someone'} is answering… ${Math.ceil(chimeLeft)}s`
       : out ? '🚫 Out of guesses — wait for the next picture'
       : dupeNote ? `🔁 ${dupeNote}`
       : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? `${d.close_miss ? '🔥 So close!' : '❌ Not it'} — ${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '';
     const statusKind = S.paused ? 'paused'
-      : S.phase === 'over' ? (S.winner === S.me.id ? 'good' : 'info')
+      : S.phase === 'over' ? (won ? 'good' : 'info')
       : d.stage !== 'draw' || S.me.spectator ? 'info'
       : me ? 'good'
       : (mine || chimer) ? 'chime'
@@ -418,7 +420,7 @@ UI.doodle = (() => {
       : tries < (d.max_tries ?? 2) && d.stage === 'draw' ? (d.close_miss ? 'close' : 'miss') : '';
     if (statusEl.textContent !== statusTxt) statusEl.textContent = statusTxt;
     if (statusEl.dataset.kind !== statusKind) statusEl.dataset.kind = statusKind;
-    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (S.winner === S.me.id ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses. Try again next picture' : dupeNote || (tries < (d.max_tries ?? 2) ? `${d.close_miss ? 'So close! ' : ''}${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '');
+    const announcement = S.paused ? 'Game paused' : S.phase === 'over' ? (won ? 'Game over. You won!' : 'Game over') : d.stage !== 'draw' ? `Picture complete${raceNote ? `. ${raceNote.replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '')}` : ''}` : S.me.spectator ? 'Watching this picture' : me ? 'You got it' : mine ? 'Your turn to answer' : chimer ? `${ctx.player(chimer)?.name ?? 'Someone'} is answering` : out ? 'Out of guesses. Try again next picture' : dupeNote || (tries < (d.max_tries ?? 2) ? `${d.close_miss ? 'So close! ' : ''}${tries} ${tries === 1 ? 'guess' : 'guesses'} left` : '');
     const annEl = $('ddAnnounce');
     if (annEl.textContent !== announcement) annEl.textContent = announcement;
     moveDie(d, since, me, out, mine);
@@ -442,8 +444,11 @@ UI.doodle = (() => {
     const step = r.move.window / r.move.max, left = Math.max(0, d.left - since);
     let n, sub, state, drain = 1;
     if (me) {
-      n = r.players.find((q) => q.id === S.me.id)?.last || 0;
-      sub = 'locked in — watch the board!'; state = 'done';
+      const player = r.players.find((q) => q.id === S.me.id);
+      n = r.team_race && !player?.moved ? 0 : (player?.die ?? player?.last ?? 0);
+      if (r.team_race && !player?.moved) sub = 'teammate already moved this picture';
+      else sub = player?.bonus ? `+${player.bonus} color bonus — watch the board!` : 'locked in — watch the board!';
+      state = 'done';
     } else if (out) {
       n = 0; sub = 'no guesses left: no move'; state = 'out';
     } else {
@@ -454,7 +459,7 @@ UI.doodle = (() => {
       sub = mine ? 'clock stopped — type it!' : d.chime ? 'clock stopped' : n > r.move.least && drop > 0 ? `${n - 1} in ${drop}s` : 'right answer to move';
       state = 'live';
     }
-    $('ddMoveN').textContent = state === 'out' ? 'No move' : state === 'done' ? `Moving ${n}!` : `Move ${n}`;
+    $('ddMoveN').textContent = state === 'out' ? 'No move' : state === 'done' ? (n ? `Moving ${n}!` : 'Team moved') : `Move ${n}`;
     $('ddMoveSub').textContent = sub;
     box.dataset.state = state;
     box.style.setProperty('--drain', drain);
@@ -530,11 +535,18 @@ UI.doodle = (() => {
     return { W, GAP, rOut, rMid: (l) => rOut(l) - W / 2, pt: (rad, a) => [+(Math.cos(a) * rad).toFixed(2), +(-Math.sin(a) * rad).toFixed(2)] };
   }
   const rings = {};  // box id -> { key, svg, pawns: Map(id -> <circle>), at: Map(id -> 'level:pos') }
+  function boardDisplay(r) {
+    if (!r.team_race) return r;
+    const groups = new Map();
+    for (const q of r.players) if (!groups.has(q.team) || q.id === S.me.id) groups.set(q.team, q);
+    return { ...r, players: [...groups.values()] };
+  }
   function drawRings(boxId, r, big) {
+    r = boardDisplay(r);
     const box = $(boxId), N = r.layouts.length, me = r.players.find((q) => q.id === S.me.id);
     const { W, GAP, rOut, rMid, pt } = ringGeo(N);
     const { prize } = prizeOf(r);
-    const key = JSON.stringify([r.layouts, me?.level, me?.colors, me?.position, prize, r.players.map((q) => q.level).sort()]);
+    const key = JSON.stringify([r.layouts, r.special_spaces, me?.level, me?.colors, me?.position, prize, r.players.map((q) => q.level).sort()]);
     let ring = rings[boxId];
     if (ring?.key !== key || !ring.svg.isConnected) {
       const parts = [];
@@ -547,8 +559,10 @@ UI.doodle = (() => {
           const color = pos ? r.layouts[l - 1][pos - 1] : null, mine = me?.level === l;
           const cls = color == null ? 'dd-sp go' : `dd-sp color-${color}${mine && me.colors & (1 << color) ? ' held' : ''}`
             + (mine && me.position === pos ? ` here${prize != null ? ' prize' : ''}` : '');
+          const special = pos && r.special_spaces ? Object.entries(r.special_spaces).filter(([, spaces]) => spaces.includes(pos)).map(([kind]) => ({ safe: '🛡', lucky: '★', mystery: '?' }[kind])).join('') : '';
           parts.push(`<path d="M${x1} ${y1}A${ro} ${ro} 0 0 0 ${x2} ${y2}L${x3} ${y3}A${ri} ${ri} 0 0 1 ${x4} ${y4}Z" class="${cls}" data-at="${l}:${pos}">`
             + `<title>${color == null ? `Level ${l} · GO` : `Level ${l} · space ${pos} · ${COLOR_NAMES[color]}`}</title></path>`);
+          if (special) { const [sx, sy] = pt(rMid(l), a); parts.push(`<text x="${sx}" y="${sy + 1.2}" font-size="${Math.min(4, W * 0.34)}" text-anchor="middle" pointer-events="none">${special}</text>`); }
         }
         if (big) { const [tx, ty] = pt(rMid(l), RING_A0); parts.push(`<text class="go-word" x="${tx}" y="${ty + 1.2}" font-size="${Math.min(4, W * 0.32)}" text-anchor="middle">GO</text>`); }
         const [gx, gy] = pt(rOut(l) - W - GAP / 2, RING_A0);
@@ -597,7 +611,11 @@ UI.doodle = (() => {
     const champ = r.players.find((q) => q.position > 16);
     board.querySelector('.dd-race-note').textContent = champ ? `🏆 ${champ.id === S.me.id ? 'You' : ctx.player(champ.id)?.name ?? 'Someone'} reached the trophy!` : mine ? `You: level ${mine.level} · ${[0, 1, 2, 3].filter((i) => mine.colors & (1 << i)).length}/4 colors. Collect all 4, then pass GO to go through the gate.`
       : 'Collect all 4 colors, then pass GO to go through the gate.';
-    board.querySelector('.dd-race-goal').textContent = N > 1 ? '🏆 Reach the trophy in the middle to win' : '🏆 Collect all 4 colors to win';
+    const order = mine && r.color_orders?.[mine.level - 1];
+    const specials = r.special_spaces || {};
+    const legend = [specials.safe?.length && '🛡 Safe', specials.lucky?.length && '★ Lucky: +1', specials.mystery?.length && '? Mystery'].filter(Boolean).join(' · ');
+    const challenges = (r.challenges || []).map(c => `⚔️ ${c.players.map(id => ctx.player(id)?.name || 'Player').join(' vs ')}: ${c.round === d.round ? 'first to solve wins; only 4-color pieces risk GO' : 'challenge next picture'}`).join(' · ');
+    board.querySelector('.dd-race-goal').textContent = [challenges, r.team_race && mine ? `Team ${mine.team + 1}: shared position and colors` : '', order ? `🌈 Order: ${order.map(i => COLOR_NAMES[i]).join(' → ')} (+2)${mine.order_failed ? ' · missed this level' : ''}` : '', legend, '🏆 Collect all 4 colors and pass the gate'].filter(Boolean).join(' · ');
   }
 
   // 🎨 what getting this drawing is worth to me: the color of the space I stand on, if I don't hold it yet
@@ -614,17 +632,25 @@ UI.doodle = (() => {
       const solved = d.solvers.some(([pid]) => pid === S.me.id);
       const steps = mine.last || 0;
       const parts = [];
-      if (!solved) parts.push('😶 No move this picture');
+      const teamMover = d.board_race.team_race && d.board_race.players.find((q) => q.team === mine.team && q.moved);
+      if (!mine.moved && d.board_race.team_race) parts.push(teamMover ? `🎲 ${teamMover.id === S.me.id ? 'You' : ctx.player(teamMover.id)?.name || 'Teammate'} moved the team` : '😶 Team did not move this picture');
+      else if (!solved) parts.push('😶 No move this picture');
       else {
         if (Number.isInteger(mine.got)) parts.push(`🎨 Collected ${COLOR_NAMES[mine.got]}${mine.catch_up ? " (catch-up help)" : ""}${start?.level === mine.level ? ` (${countColors(mine.colors)}/4)` : ''}`);
-        parts.push(`🎲 Moved ${steps} ${steps === 1 ? 'space' : 'spaces'}`);
+        const die = mine.die ?? steps;
+        parts.push(`🎲 Moved ${steps} ${steps === 1 ? 'space' : 'spaces'}${mine.bonus ? ` (${die} on die + ${mine.bonus} color bonus)` : ''}`);
+        if (mine.extra === 'lucky') parts.push('⭐ Lucky space: +1');
+        else if (mine.extra === 'mystery_move') parts.push('❓ Mystery: +1');
+        else if (mine.extra === 'mystery_color') parts.push('❓ Mystery: collected a color');
+        else if (mine.extra === 'mystery_go') parts.push('❓ Mystery: back to GO');
         if (mine.position > 16) parts.push('🏆 Through the last gate!');
         else if (start && mine.level > start.level) parts.push(`🏁 Through the gate: level ${mine.level}!`);
-        else if (start && steps && mine.position < steps) {
+        else if (start && steps && mine.position < steps && !mine.sent_back && mine.extra !== 'mystery_go') {
           const missing = COLOR_NAMES.filter((_, i) => !(mine.colors & (1 << i)));
           parts.push(`🔁 Around again${missing.length ? `: still need ${missing.join(', ')}` : ''}`);
         }
       }
+      if (mine.sent_back) parts.push('💥 Sent back to GO');
       raceNote = parts.join(' · ');
     }
     box.hidden = !raceNote;
@@ -715,7 +741,7 @@ UI.doodle = (() => {
       const nameEl = ctx.el('b', '', nameTxt);
       if (run >= 2) nameEl.append(ctx.el('span', `dd-streak${run >= 3 ? ' hot' : ''}`, `🔥${run}`));
       who.append(nameEl,
-        ctx.el('small', '', multiLevel ? `Lv ${q.level} · ${pts}` : pts));
+        ctx.el('small', '', `${r.team_race ? `Team ${q.team + 1} · ` : ""}${multiLevel ? `Lv ${q.level} · ` : ""}${pts}`));
       const rings = ctx.el('span', 'dd-rings');
       for (let i = 0; i < 4; i++) {
         const ring = ctx.el('i', `color-${i}${q.colors & (1 << i) ? ' got' : ''}${me && i === prize && d.stage === 'draw' ? ' want' : ''}`);
@@ -874,17 +900,6 @@ UI.doodle = (() => {
     });
   }
 
-  function spawnCheer(emoji, name, color, mine) {
-    const paper = svg?.parentElement;
-    if (!paper) return;
-    const el = ctx.el('div', `dd-cheer-pop${mine ? ' mine' : ''}`);
-    el.append(ctx.el('span', 'dd-cheer-em', emoji), ctx.el('small', '', (name || '').replace(/^🤖\s*/, '').slice(0, 12)));
-    el.style.left = `${14 + Math.round(Math.random() * 68)}%`;
-    el.style.setProperty('--cc', color || '#ffd166');
-    paper.append(el);
-    setTimeout(() => el.remove(), 1900);
-  }
-
   function applyTwistInk(d) {
     const paths = (inkLayer || svg)?.querySelectorAll('.dd-ink');
     if (!paths) return;
@@ -984,11 +999,6 @@ UI.doodle = (() => {
 
   function fast(msg) {
     if (!svg?.isConnected || !S?.doodle || !msg) return;
-    if (msg.kind === 'cheer') {
-      if (msg.pid === S.me.id && performance.now() - lastCheerAt < 1500) return;
-      if (typeof msg.emoji === 'string') spawnCheer(msg.emoji, msg.pid === S.me.id ? 'You' : msg.name, msg.color, msg.pid === S.me.id);
-      return;
-    }
     if (S.doodle.stage !== 'draw' || S.paused || S.doodle.chime) return;
     if (msg.r !== S.doodle.round || typeof msg.d !== 'string') return;
     const paths = (inkLayer || svg).querySelectorAll('.dd-ink');
@@ -1357,7 +1367,12 @@ UI.doodle = (() => {
       tile.userData.emissive = tile.material.emissive.getHex();
       tile.userData.glow = tile.userData.emissive ? tile.material.emissiveIntensity : 0;
     }
-    function build(layouts) {
+    const specialTex = {
+      safe: wordTex('🛡', '#ffffff', 128, 128, 90),
+      lucky: wordTex('★', '#fff6a5', 128, 128, 110),
+      mystery: wordTex('?', '#ffffff', 128, 128, 110),
+    };
+    function build(layouts, specials = {}) {
       while (boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
       for (const k in tiles) delete tiles[k];
       for (const k in tileMat) delete tileMat[k];
@@ -1404,6 +1419,14 @@ UI.doodle = (() => {
           m.position.copy(polar(ringMid(l), angleOf(pos), top + 0.05)); m.rotation.y = angleOf(pos); m.castShadow = m.receiveShadow = true;
           addFlash(m, geo, TILE_HEX[color]);
           boardGroup.add(m); tiles[`${l}:${pos}`] = m; tileMat[`${l}:${pos}`] = { mat, color, base: mat.color.clone() };
+          const kind = ['safe', 'lucky', 'mystery'].find((name) => (specials[name] || []).includes(pos));
+          if (kind) {
+            const badge = new T.Mesh(keep(new T.PlaneGeometry(1.05 * UNIT, 1.05 * UNIT)),
+              keep(new T.MeshBasicMaterial({ map: specialTex[kind], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })));
+            badge.rotation.x = -Math.PI / 2;
+            badge.position.copy(polar(ringMid(l), angleOf(pos), top + 0.28));
+            badge.renderOrder = 2; badge.userData.special = kind; boardGroup.add(badge);
+          }
         });
         // the bridge: a ramp up from GO to the next ring (or the hub), arrows running inwards
         const rA = ringIn(l) + 0.15, rB = ringIn(l) - GAP - 0.15, yA = top + 0.16, yB = tierY(l + 1) + 0.26;
@@ -1522,7 +1545,7 @@ UI.doodle = (() => {
       body.castShadow = head.castShadow = true;
       body.scale.setScalar(1.35); head.scale.setScalar(1.35); head.position.y = 1.32;
       g.add(body, head);
-      const name = me ? 'YOU' : (player?.name || '?').replace(/^🤖\s*/, '').slice(0, 6);
+      const name = q.team != null ? `TEAM ${q.team + 1}` : me ? 'YOU' : (player?.name || '?').replace(/^🤖\s*/, '').slice(0, 6);
       const tag = new T.Sprite(keep(new T.SpriteMaterial({ map: pillTex(name, player?.color || '#777', '#fff'), depthTest: false })));
       tag.scale.set(1.45, 0.54, 1); tag.position.y = 2.15; tag.renderOrder = 5; g.add(tag);
       const count = new T.Sprite(keep(new T.SpriteMaterial({ map: countTex(1), depthTest: false })));
@@ -1695,7 +1718,7 @@ UI.doodle = (() => {
         const fresh = q.colors & ~p.colors;  // collected on the space it stood on, before moving off
         if (fresh && p.at[0] === now[0]) { for (let i = 0; i < 4; i++) if (fresh & (1 << i)) gemRise(p, p.at, i, startDelay); }
         if (p.at[0] !== now[0] || p.at[1] !== now[1]) {
-          p.path.push(...route(p.at, now)); p.wait = startDelay + (fresh ? 0.7 : 0);
+          p.path.push(...(q.sent_back && now[1] === 0 ? [{ level: now[0], pos: 0, big: true }] : route(p.at, now))); p.wait = startDelay + (fresh ? 0.7 : 0);
         }
         p.at = now; p.colors = q.colors;
         showGems(p); showCount(p);
@@ -1835,15 +1858,15 @@ UI.doodle = (() => {
     let built = '';
     return {
       prepare(r) {
-        const key = JSON.stringify(r.layouts);
-        if (key !== built) { build(r.layouts); built = key; }
+        const key = JSON.stringify([r.layouts, r.special_spaces]);
+        if (key !== built) { build(r.layouts, r.special_spaces); built = key; }
         update(r);
         renderer.setSize(host.clientWidth || 300, host.clientHeight || 300, false);
         renderer.compile?.(scene, camera);
       },
       show(r) {
-        const key = JSON.stringify(r.layouts);
-        if (key !== built) { build(r.layouts); built = key; }
+        const key = JSON.stringify([r.layouts, r.special_spaces]);
+        if (key !== built) { build(r.layouts, r.special_spaces); built = key; }
         startDelay = shown ? 0 : 0.45;   // a beat to take the board in before anyone moves
         update(r);
         if (!shown) { shown = true; last = 0; cam.ready = false; raf ||= requestAnimationFrame(frame); }

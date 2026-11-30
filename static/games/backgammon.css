@@ -69,3 +69,19 @@
 .bg-cubeblock.mid { bottom: auto; top: -12px; }
 .bg-cubeblock.flip { animation: bgCube .6s cubic-bezier(.3, 1.4, .5, 1); }
 body.calm .bg-cubeblock.flip { animation: none; }
+
+/* 3D Backgammon Tabletop Stage */
+.bg-view-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bg-vbtn { border: 1px solid rgba(230, 198, 112, 0.36) !important; background: rgba(16, 40, 32, 0.72) !important;
+  color: #f8f0d8 !important; font-size: 11px !important; font-weight: 800; padding: 5px 9px !important;
+  border-radius: 8px !important; cursor: pointer; white-space: nowrap; }
+.bg-vbtn:hover { background: rgba(30, 74, 56, 0.85) !important; border-color: rgba(244, 217, 141, 0.75) !important; }
+.bg-3d { position: relative; width: 100%; aspect-ratio: 1.42; min-height: 290px; max-height: min(68vh, 620px);
+  border-radius: 16px; overflow: hidden; margin: 4px 0;
+  background: radial-gradient(circle at 50% 42%, rgba(35, 96, 68, 0.42) 0%, rgba(12, 31, 24, 0.85) 72%, rgba(6, 17, 14, 0.96) 100%);
+  border: 1px solid rgba(224, 189, 102, 0.28); box-shadow: inset 0 0 38px rgba(0, 0, 0, 0.45), 0 12px 28px rgba(0, 0, 0, 0.4); }
+.bg3d-canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; user-select: none; }
+.bg3d-canvas:active { cursor: grabbing; }
+.bg-3d-hint { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); padding: 3px 11px;
+  border-radius: 999px; background: rgba(9, 24, 19, 0.7); border: 1px solid rgba(230, 198, 112, 0.24);
+  color: rgba(247, 240, 216, 0.78); font-size: 10.5px; font-weight: 600; pointer-events: none; white-space: nowrap; }

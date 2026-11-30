@@ -420,7 +420,7 @@ g = room.game; g.pic = ('yo-yo', 'Thing', ['yoyo'], ['M0 0 L50 50']); g._extra_s
 assert g.hint(0.6) == '__-__' and g.hint(0.9) == 'Y_-__'
 g.t0 = g.now() - g.draw_secs() - D.GRACE_SECS + 0.1
 assert 2 not in g.extra_letters() and g.hint(1.0)[2] == '-'
-# Picture twists (Golden 2x, Rainbow +2), streak tracking, streak breaker, and live table cheers.
+# Picture twists (Golden 2x, Rainbow +2), streak tracking, and streak breaker.
 room = server.Room('FUN'); a, b = room.add_player('Ann'), room.add_player('Bo')
 room.switch_game('doodle'); room.settings.update(progression='classic', mode='race', twists=True); room.start()
 g = room.game
@@ -429,16 +429,6 @@ g.twist = 'golden'; g.t0 = g.now() - 2
 g.act(a, {'type': 'guess', 'text': g.pic[0]})
 assert g.solvers[0][1] >= 10 and g.gallery[-1]['twist'] == 'golden', (g.solvers, g.gallery[-1]['twist'])
 assert g.view(a)['doodle']['twist']['id'] == 'golden'
-# Cheers work during reveal via push_fast without bumping room version, and reject unknown emojis.
-ver_before, fast_before = room.version, room.fast_ver
-g.act(a, {'type': 'cheer', 'emoji': '😂'})
-assert room.no_bump is True and room.fast_ver == fast_before + 1 and room.version == ver_before
-assert _json.loads(room.fast)['kind'] == 'cheer' and _json.loads(room.fast)['emoji'] == '😂'
-try:
-    g.act(a, {'type': 'cheer', 'emoji': '🥒'})
-    raise AssertionError('unknown cheer accepted')
-except GameError:
-    pass
 # Breaking a rival's 3-streak logs a Streak Breaker moment and exposes live runs.
 a.g.run = 3
 g.new_picture(); g.twist = 'rainbow'; g.t0 = g.now() - 2
@@ -451,4 +441,34 @@ room.switch_game('doodle'); room.settings.update(progression='classic', pictures
 for _ in range(14):
     assert room.game.twist is None
     room.game.new_picture()
-print('ok: plural matching, room-level repeat avoidance, close-miss, hyphen hints, twists, streaks, cheers, and match highlights')
+print('ok: plural matching, room-level repeat avoidance, close-miss, hyphen hints, twists, streaks, and match highlights')
+
+# Optional collisions affect every other piece on the same colored space and level, preserving colors.
+room = server.Room('BUMP')
+a, b, c, d = [room.add_player(name) for name in ('A', 'B', 'C', 'D')]
+room.switch_game('doodle'); room.settings.update(progression='board', send_back=True, catch_up=False); room.start()
+g = room.game
+a.g.board_pos = 0
+b.g.board_pos, b.g.board_colors = 6, 15
+c.g.board_pos, c.g.board_colors = 6, 15
+d.g.board_pos, d.g.board_level = 6, 2
+g.board_move(a, 0, first=True)
+assert (b.g.board_pos, b.g.board_colors, c.g.board_pos, c.g.board_colors) == (6, 15, 6, 15)
+assert d.g.board_pos == 6 and len(g.board_challenges) == 2
+g.round += 1
+g.resolve_challenges(a)
+assert (b.g.board_pos, b.g.board_colors, c.g.board_pos, c.g.board_colors) == (0, 15, 0, 15)
+assert next(q for q in g.view(b)['doodle']['board_race']['players'] if q['id'] == b.id)['sent_back']
+g.round += 1
+assert not next(q for q in g.view(b)['doodle']['board_race']['players'] if q['id'] == b.id)['sent_back']
+# GO is safe, including when a move wraps around to it.
+a.g.board_pos, a.g.board_colors = 16, 0
+b.g.board_pos = 0
+g.board_move(a, 1)
+assert a.g.board_pos == 0 and b.g.board_pos == 0
+# The rule defaults off, including for old saved settings.
+g.s.pop('send_back', None)
+a.g.board_pos, b.g.board_pos = 0, 6
+g.board_move(a, 0)
+assert b.g.board_pos == 6
+print('ok: optional board send-back, safe GO, retained colors and level isolation')

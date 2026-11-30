@@ -15,7 +15,7 @@ from http.client import HTTPConnection
 from unittest import mock
 
 TMP = tempfile.mkdtemp()
-os.environ.update(FEEDBACK_FILE=os.path.join(TMP, "feedback.jsonl"), ADMIN_PASSWORD_FILE=os.path.join(TMP, "pw.json"),
+os.environ.update(DOODLE_EDITS_FILE=os.path.join(TMP, "doodle-edits.json"), DOODLE_REVIEW_FILE=os.path.join(TMP, "doodle-review.json"), FEEDBACK_FILE=os.path.join(TMP, "feedback.jsonl"), ADMIN_PASSWORD_FILE=os.path.join(TMP, "pw.json"),
                   ADMIN_NETWORK_FILE=os.path.join(TMP, "network-tools"),
                   ROOMS_FILE=os.path.join(TMP, "rooms.pickle"), PORT="8000")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,6 +71,42 @@ class AdminTest(unittest.TestCase):
         for path in ("/admin.html", "/api/admin/feedback", "/api/admin/image?name=1-000000000000.png"):
             self.assertEqual(self.call(path, headers=REMOTE)[0], 404, path)
         self.assertEqual(self.call("/api/admin/login", {"password": PASSWORD}, REMOTE)[0], 404)
+
+    def test_doodle_review_access_and_persistence(self):
+        from games.doodle_art import DRAWINGS
+        self.assertEqual(self.call('/doodle-review.html')[0], 200)
+        status, data, _ = self.call('/api/admin/doodle-review')
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data['drawings']), len(DRAWINGS))
+        drawing = data['drawings'][0]
+        self.assertEqual((drawing['answer'], drawing['category'], drawing['strokes']), (DRAWINGS[0][0], DRAWINGS[0][1], DRAWINGS[0][3]))
+        self.assertEqual(self.call('/api/admin/doodle-review', {'id': drawing['id'], 'needs_fix': True})[0], 200)
+        self.assertTrue(self.call('/api/admin/doodle-review')[1]['drawings'][0]['needs_fix'])
+        self.assertEqual(self.call('/api/admin/doodle-review', {'id': drawing['id'], 'needs_fix': 'yes'})[0], 400)
+        self.assertEqual(self.call('/api/admin/doodle-review', {'id': 'unknown', 'needs_fix': True})[0], 400)
+        admin_auth.set_password(PASSWORD)
+        self.assertEqual(self.call('/api/admin/doodle-review', headers=REMOTE)[0], 401)
+        self.assertEqual(self.call('/api/admin/doodle-review', {'id': drawing['id'], 'needs_fix': False}, REMOTE)[0], 404)
+        _, _, session = self.sign_in()
+        self.assertTrue(self.call('/api/admin/doodle-review', headers=session)[1]['drawings'][0]['needs_fix'])
+        self.assertEqual(self.call('/api/admin/doodle-review', {'id': drawing['id'], 'needs_fix': False}, session)[0], 200)
+        self.assertFalse(self.call('/api/admin/doodle-review')[1]['drawings'][0]['needs_fix'])
+
+    def test_doodle_edit_persists_and_loads_into_game(self):
+        status, data, _ = self.call('/api/admin/doodle-review')
+        drawing, other = data['drawings'][:2]
+        entry = {'id': drawing['id'], 'answer': 'uniquely renamed cat', 'strokes': ['M10 10 L90 90']}
+        self.assertEqual(self.call('/api/admin/doodle-edit', entry, REMOTE)[0], 404)
+        self.assertEqual(self.call('/api/admin/doodle-edit', {**entry, 'strokes': []})[0], 400)
+        self.assertEqual(self.call('/api/admin/doodle-edit', {**entry, 'strokes': ['M1 1 L']})[0], 400)
+        self.assertEqual(self.call('/api/admin/doodle-edit', {**entry, 'answer': other['answer']})[0], 400)
+        self.assertEqual(self.call('/api/admin/doodle-edit', entry)[0], 200)
+        updated = self.call('/api/admin/doodle-review')[1]['drawings'][0]
+        self.assertEqual((updated['id'], updated['answer'], updated['strokes']), (drawing['id'], entry['answer'], entry['strokes']))
+        check = subprocess.run([sys.executable, '-c', 'import json; from games.doodle_art import DRAWINGS; print(json.dumps(DRAWINGS[0]))'], capture_output=True, text=True, check=True)
+        loaded = json.loads(check.stdout)
+        self.assertEqual((loaded[0], loaded[2], loaded[3]), (entry['answer'], [], entry['strokes']))
+        os.remove(os.environ['DOODLE_EDITS_FILE'])
 
     def test_sign_in(self):
         admin_auth.set_password(PASSWORD)

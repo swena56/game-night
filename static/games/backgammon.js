@@ -3,13 +3,71 @@
 UI.backgammon = (() => {
   let seenEnd = null, seenCube = null;  // the last game-end line shown; the cube's value last drawn
   let S, ctx, sel = null, seenMoves = null, seenRoll = '', seenOff = null, prevBar = null;
+  let mode2d = false, overhead = false, gl = null, glLoading = false, glFailed = false, lastTapFn = null;
   const $ = (id) => document.getElementById(id);
 
+  function cleanup3d() {
+    if (gl) { gl.dispose(); gl = null; }
+    glLoading = false;
+  }
+
+  function applyView() {
+    const show3d = !mode2d && !!gl;
+    const s3 = $('bg3d'), s2 = $('bgBoard');
+    if (s3) s3.hidden = !show3d;
+    if (s2) s2.hidden = show3d;
+    const tilt = $('bgTilt'), reset = $('bgReset'), toggle = $('bgView');
+    if (tilt) tilt.hidden = !show3d;
+    if (reset) reset.hidden = !show3d;
+    if (toggle) {
+      toggle.hidden = glFailed;
+      toggle.textContent = show3d ? 'Top 2D' : '3D view';
+      toggle.setAttribute('aria-pressed', String(!show3d));
+    }
+    if (show3d && gl) {
+      gl.resize();
+      if (S && ctx) render(S, ctx);
+    } else if (!mode2d && !gl && !glLoading && !glFailed) {
+      init3d();
+    }
+  }
+
+  function init3d() {
+    if (gl || glLoading || glFailed || !window.Backgammon3D || !window.GL3) return;
+    const stage = $('bg3d');
+    if (!stage || !stage.isConnected) return;
+    glLoading = true;
+    GL3.load().then(() => {
+      glLoading = false;
+      const cur = $('bg3d');
+      if (!cur || !cur.isConnected || gl) return;
+      const wasHidden = cur.hidden;
+      if (!mode2d) cur.hidden = false;
+      gl = Backgammon3D.create(cur, {
+        onTap: (where) => lastTapFn?.(where),
+        onRollClick: () => {
+          const btn = $('bgRoll');
+          if (btn && !btn.hidden) btn.click();
+        },
+        onLost: () => {
+          cleanup3d();
+          if (!mode2d && S) setTimeout(init3d, 120);
+        },
+      });
+      if (!gl) { glFailed = true; cur.hidden = wasHidden; }
+      applyView();
+    }).catch(() => { glLoading = false; glFailed = true; applyView(); });
+  }
+
   function mount(main, side) {
+    cleanup3d();
     sel = null; seenMoves = null; seenRoll = ''; seenOff = null; prevBar = null;
+    glFailed = false; overhead = false; lastTapFn = null;
+    try { mode2d = localStorage.getItem('backgammon.view') === '2d'; } catch { mode2d = false; }
     main.innerHTML = `<div class="bg">
-      <div class="bg-info"><span id="bgOpp"></span><span id="bgScore"></span></div>
+      <div class="bg-info"><span id="bgOpp"></span><div class="bg-view-tools"><span id="bgScore"></span><button id="bgTilt" class="bg-vbtn" type="button" hidden>Overhead</button><button id="bgReset" class="bg-vbtn" type="button" hidden>↺ Reset</button><button id="bgView" class="bg-vbtn" type="button">Top 2D</button></div></div>
       <div id="bgRace" class="bg-race" title="The pip race: fewer pips to bear off is ahead"><i></i><b></b></div>
+      <div id="bg3d" class="bg-3d" hidden><div class="bg-3d-hint" aria-hidden="true">Drag to orbit · Scroll to zoom · Click a point or checker</div></div>
       <div id="bgBoard" class="bg-board"></div>
       <div class="bg-info"><span id="bgMe"></span><span id="bgDice" class="bg-dice"></span></div>
       <div class="row bg-actions">
@@ -36,7 +94,27 @@ UI.backgammon = (() => {
     $('bgDrop').onclick = async () => (await ctx.ask(`Drop and lose ${S.backgammon.cube} point${S.backgammon.cube > 1 ? 's' : ''} now?`, { ok: '🏳️ Drop', danger: true })) && ctx.quiet(ctx.act('drop'));
     $('bgUndo').onclick = () => { sel = null; ctx.quiet(ctx.act('undo')); };
     $('bgEnd').onclick = () => { sel = null; ctx.quiet(ctx.act('end')); };
+    $('bgView').onclick = () => {
+      mode2d = !mode2d;
+      try { localStorage.setItem('backgammon.view', mode2d ? '2d' : '3d'); } catch {}
+      applyView();
+    };
+    $('bgTilt').onclick = () => {
+      if (!gl) return;
+      overhead = !overhead;
+      gl.setOverhead(overhead);
+      $('bgTilt').textContent = overhead ? 'Angled' : 'Overhead';
+    };
+    $('bgReset').onclick = () => {
+      if (!gl) return;
+      overhead = false;
+      $('bgTilt').textContent = 'Overhead';
+      gl.resetCamera();
+    };
+    if (!mode2d) init3d();
   }
+
+  function unmount() { cleanup3d(); S = null; ctx = null; lastTapFn = null; }
 
   function render(s, c) {
     S = s; ctx = c;
@@ -70,11 +148,13 @@ UI.backgammon = (() => {
       }
       ctx.rerender();
     };
+    lastTapFn = tap;
 
     const board = $('bgBoard');
     // where each point's top checker sat before this redraw, so a checker just moved can glide over
     const movesKey = JSON.stringify([g.moves, g.last]);
-    const glideFrom = seenMoves != null && movesKey !== seenMoves ? topRects(board) : null;
+    const movedNow = seenMoves != null && movesKey !== seenMoves;
+    const glideFrom = movedNow ? topRects(board) : null;
     seenMoves = movesKey;
     board.innerHTML = '';
     const point = (v, top) => {
@@ -121,6 +201,7 @@ UI.backgammon = (() => {
       half([12, 11, 10, 9, 8, 7], false), barEl(myColor, false), half([6, 5, 4, 3, 2, 1], false), tray(myColor, false));
 
     // the newest move glides from where it started (a hit checker flies to the bar too)
+    let wasHit = false;
     if (glideFrom) {
       const mv = (g.moves.length ? g.moves : g.last).at(-1);
       const fromKey = (f, color) => (String(f) === 'bar' ? 'bar-' + color : String(f));
@@ -131,12 +212,16 @@ UI.backgammon = (() => {
         ctx.sfx(String(t) === 'off' ? 'chip' : 'place');
         const victim = mover === 'w' ? 'b' : 'w';
         if (prevBar && g.bar[victim] > prevBar[victim]) {
+          wasHit = true;
           glide(board, glideFrom.get(toKey), 'bar-' + victim); ctx.sfx('capture');
           // a hit: your checker sent to the bar, or theirs
           if (victim === myColor && g.me) { Kit.callout('💥 Hit!', 'bad', { ms: 1000 }); ctx.buzz(70); }
           else if (g.me) Kit.flyText(board.querySelector(`[data-k="bar-${victim}"]`) || board, 'Hit!', 'good');
         }
       }
+    }
+    if (gl && !mode2d) {
+      gl.sync(g, { sel, sources, dests, last, animateMove: movedNow, wasHit });
     }
     // dice, buttons, names: real dice with pips, tumbling when they're freshly rolled
     const dice = $('bgDice'); dice.innerHTML = '';
@@ -234,5 +319,5 @@ UI.backgammon = (() => {
       { transform: 'none', zIndex: 5 }], { duration: 340, easing: 'cubic-bezier(.3, .9, .4, 1)' });
   }
 
-  return { mount, render, ownSounds: true };
+  return { mount, render, unmount, ownSounds: true };
 })();

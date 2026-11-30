@@ -36,7 +36,7 @@ from games import CATEGORIES, FAMILIES, GAME_INFO, GAME_LIST, GAMES, GameError
 from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
 from games.putt import DAILY_HOLES, daily_course, parse_course_code
-from games import admin_auth, garden, implement, release, wordbomb
+from games import admin_auth, garden, implement, release, wordbomb, doodle_edits
 from games.wordsmith import warm_up, words
 
 PORT = int(os.environ.get("PORT", 8000))
@@ -85,6 +85,8 @@ SAVE_FILE = os.environ.get("ROOMS_FILE") or os.path.join(DATA_DIR, f"rooms{_SUFF
 FEEDBACK_FILE = os.environ.get("FEEDBACK_FILE") or os.path.join(DATA_DIR, f"feedback{_SUFFIX}.jsonl")
 AXE_DEBUG_FILE = os.environ.get("AXE_DEBUG_FILE") or os.path.join(DATA_DIR, f"axe-debug{_SUFFIX}.jsonl")
 AXE_DEBUG_LOCK = threading.Lock()
+DOODLE_REVIEW_FILE = os.environ.get("DOODLE_REVIEW_FILE") or os.path.join(DATA_DIR, f"doodle-review{_SUFFIX}.json")
+DOODLE_REVIEW_LOCK = threading.Lock()
 FEEDBACK_STATUS = FEEDBACK_FILE.rsplit(".", 1)[0] + "-status.json"
 FEEDBACK_KINDS = ("bug", "idea", "table")      # "table" = a pinball table a player suggests for the curated list
 FEEDBACK_MAX_BYTES = 8 * 1024 * 1024
@@ -99,7 +101,7 @@ SHOT_TYPES = {"png": ("image/png", b"\x89PNG\r\n\x1a\n"), "jpg": ("image/jpeg", 
 SHOT_NAME = re.compile(r"[0-9]{1,9}-[0-9a-f]{12}\.(?:png|jpg|webp)")
 SHOT_MAX_BYTES, SHOTS_PER_REPORT = 2 * 1024 * 1024, 4
 SHOT_TOTAL_BYTES = 100 * 1024 * 1024
-ADMIN_FILES = ("/admin.html",)
+ADMIN_FILES = ("/admin.html", "/doodle-review.html")
 # where the developer tools may be reached from once switched on: home and office networks, never loopback (a tunnel on
 # this machine arrives from there) and never a public address
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
@@ -1619,6 +1621,107 @@ def profile_put(body):
 
 
 FEEDBACK_LOCK = threading.Lock()
+def doodle_review_catalog():
+    """Stable identifiers survive drawing edits and library reordering."""
+    from games.doodle_art import ORIGINAL_DRAWINGS, RETIRED_INDICES
+    edits = doodle_edits.read_edits()
+    drawings = doodle_edits.apply_edits(ORIGINAL_DRAWINGS, edits)
+    return [{"id": doodle_edits.picture_id(ORIGINAL_DRAWINGS[i][0], category),
+             "index": i, "answer": answer, "category": category, "strokes": strokes,
+             "retired": i in RETIRED_INDICES}
+            for i, (answer, category, _aliases, strokes) in enumerate(drawings)]
+
+
+def doodle_review_marks():
+    try:
+        with open(DOODLE_REVIEW_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("Drawing review data is invalid.")
+    return data
+
+
+def list_doodle_review():
+    with DOODLE_REVIEW_LOCK:
+        marks = doodle_review_marks()
+    return {"drawings": [{**d, "needs_fix": bool(marks.get(d["id"], False))} for d in doodle_review_catalog()]}
+
+
+def set_doodle_review(body):
+    drawing_id, needs_fix = body.get("id"), body.get("needs_fix")
+    if not isinstance(drawing_id, str) or type(needs_fix) is not bool or drawing_id not in {d["id"] for d in doodle_review_catalog()}:
+        raise GameError("Invalid drawing or review status.")
+    with DOODLE_REVIEW_LOCK:
+        marks = doodle_review_marks()
+        if needs_fix:
+            marks[drawing_id] = True
+        else:
+            marks.pop(drawing_id, None)
+        os.makedirs(os.path.dirname(os.path.abspath(DOODLE_REVIEW_FILE)), exist_ok=True)
+        tmp = DOODLE_REVIEW_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(marks, f, sort_keys=True)
+        os.replace(tmp, DOODLE_REVIEW_FILE)
+    return {"ok": True, "id": drawing_id, "needs_fix": needs_fix}
+
+
+_DRAWING_TOKEN = re.compile(r"[MLCQZ]|-?(?:\d+\.?\d*|\.\d+)")
+def validate_doodle_path(path):
+    if not isinstance(path, str) or not path or len(path) > 12000 or not re.fullmatch(r"[MLCQZ0-9.,\s-]+", path):
+        return False
+    tokens = _DRAWING_TOKEN.findall(path)
+    if not tokens or tokens[0] != "M" or _DRAWING_TOKEN.sub("", path).strip(" ,\t\r\n"):
+        return False
+    arity = {"M": 2, "L": 2, "Q": 4, "C": 6}
+    i, command, started = 0, None, False
+    while i < len(tokens):
+        if tokens[i] in "MLCQZ":
+            command = tokens[i]; i += 1
+            if command == "Z":
+                if not started: return False
+                command = None
+                continue
+        if command not in arity or (command != "M" and not started): return False
+        count = arity[command]
+        if i + count > len(tokens) or any(t in "MLCQZ" for t in tokens[i:i + count]): return False
+        if any(abs(float(t)) > 1000 for t in tokens[i:i + count]): return False
+        i += count
+        if command == "M": started, command = True, "L"
+    return started
+
+
+def save_doodle_edit(body):
+    from games.doodle import norm
+    drawing_id, answer, strokes = body.get("id"), body.get("answer"), body.get("strokes")
+    if not isinstance(drawing_id, str) or not isinstance(answer, str):
+        raise GameError("Invalid drawing or answer.")
+    answer = " ".join(answer.split())
+    if not answer or len(answer) > 40 or not norm(answer):
+        raise GameError("Enter an answer of up to 40 characters.")
+    if not isinstance(strokes, list) or not 1 <= len(strokes) <= 200 or sum(len(x) if isinstance(x, str) else 12001 for x in strokes) > 100000 or not all(validate_doodle_path(x) for x in strokes):
+        raise GameError("Draw at least one valid stroke (up to 200 strokes).")
+    with DOODLE_REVIEW_LOCK:
+        drawings = doodle_review_catalog()
+        drawing = next((d for d in drawings if d["id"] == drawing_id), None)
+        if not drawing: raise GameError("Drawing not found.")
+        from games.doodle_art import ORIGINAL_DRAWINGS, RETIRED_INDICES
+        edits = doodle_edits.read_edits()
+        current = doodle_edits.apply_edits(ORIGINAL_DRAWINGS, edits)
+        for i, (name, _category, aliases, _paths) in enumerate(current):
+            if i != drawing["index"] and i not in RETIRED_INDICES and norm(answer) in {norm(v) for v in [name, *aliases]}:
+                raise GameError("That answer is already used by another active drawing.")
+        edits[drawing_id] = {"answer": answer, "strokes": strokes}
+        path = doodle_edits.edits_file()
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(edits, f, ensure_ascii=False, sort_keys=True)
+        os.replace(tmp, path)
+    return {"ok": True, "restart_required": True}
+
+
 def submit_feedback(body):
     kind = body.get("kind")
     if kind not in FEEDBACK_KINDS:
@@ -2365,13 +2468,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Bad request."})
             except GameError as e:
                 return self.send_json(400, {"error": str(e)})
-        if url.path in ("/api/admin/feedback", "/api/admin/image"):
+        if url.path in ("/api/admin/feedback", "/api/admin/image", "/api/admin/doodle-review"):
             if not self.admin_ok():
                 if self.admin_remote():
                     return self.send_json(401, {"error": "Sign in first."})
                 return self.send_json(404, {"error": "Not found"})
             if url.path == "/api/admin/feedback":
                 return self.send_json(200, {**list_feedback(), "remote": not self.admin_local()})
+            if url.path == "/api/admin/doodle-review":
+                return self.send_json(200, list_doodle_review())
             return self.send_shot((parse_qs(url.query).get("name") or [""])[0])
         if url.path == "/api/pinball-clones":   # Golden Hour and Neon Arcade as editor tables, derived from the live production layouts
             from games.pinball_clone import BLURBS, clone_specs
@@ -2461,6 +2566,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.dev_local():   # on this machine and not through a proxy
             routes["/api/feedback/import"] = import_feedback
         if self.admin_ok():
+            routes["/api/admin/doodle-review"] = set_doodle_review
+            routes["/api/admin/doodle-edit"] = save_doodle_edit
             routes["/api/admin/feedback/add"] = admin_add_feedback
             routes["/api/admin/feedback/update"] = admin_update_feedback
         if self.dev_tools():   # not admin_ok: a sign-in alone (as in production) must never start Claude here
@@ -2486,6 +2593,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.send_json(400, {"error": "Invalid request body length."})
         if not route or length > (PROFILE_WITH_BENCHMARKS_MAX if path == "/api/profile/put" else 200_000 if path in ("/api/pinball-tables/save", "/api/pinball-check")
+                                  else 120_000 if path == "/api/admin/doodle-edit"
                                   else 12_000_000 if path in ("/api/admin/feedback/add", "/api/admin/feedback/update", "/api/feedback/import")
                                   else 10_000):
             self.close_connection = True   # the unread body would otherwise be parsed as the next request

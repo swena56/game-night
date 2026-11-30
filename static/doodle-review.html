@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doodle Dash drawing review</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .review { max-width: 1300px; margin: auto; padding: 16px; }
+    .review h1 { margin-bottom: 4px; }
+    .review [hidden] { display: none !important; }
+    .review-tools, .review-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
+    .review-tools input { flex: 1; min-width: 170px; }
+    .review-tools select { width: auto; }
+    .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+    .drawing { display: flex; flex-direction: column; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+    .drawing.flagged { border-color: var(--danger); }
+    .drawing svg { display: block; width: 100%; aspect-ratio: 1; background: #fffdf7; border-radius: 8px; }
+    .drawing h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+    .drawing .meta { color: var(--muted); font-size: 13px; }
+    .drawing label { display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: auto; }
+    .drawing input { width: 19px; height: 19px; margin: 0; }
+    .review-login { display: grid; gap: 8px; max-width: 320px; }
+    .review-login label { display: grid; gap: 4px; }
+    #reviewMessage { min-height: 1.4em; }
+    .editor { width: min(94vw, 620px); max-height: 92vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); background: var(--panel); padding: 16px; }
+    .editor::backdrop { background: #000a; }
+    .editor h2 { margin: 0 0 8px; }
+    .editor label { display: grid; gap: 4px; }
+    .editor svg { display: block; width: min(100%, 480px); aspect-ratio: 1; margin: 12px auto; background: #fffdf7; border: 1px solid var(--line); border-radius: 8px; touch-action: none; cursor: crosshair; }
+    .editor svg.erase { cursor: pointer; }
+    .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .editor-actions button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+    #editorMessage { min-height: 1.4em; }
+  </style>
+</head>
+<body>
+  <main class="review">
+    <p><a href="/admin.html">← Feedback admin</a></p>
+    <h1>✏️ Doodle Dash drawing review</h1>
+    <p class="hint left">Browse the picture library and mark drawings that need fixing. Marks are saved on the server. Retired pictures are labeled.</p>
+    <p id="reviewMessage" role="status" aria-live="polite"></p>
+    <form id="login" class="review-login" hidden>
+      <label>Admin password<input id="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+      <button class="primary">Sign in</button>
+    </form>
+    <section id="reviewTool" hidden>
+      <div class="review-tools">
+        <input id="search" type="search" placeholder="Search answers" aria-label="Search answers">
+        <select id="category" aria-label="Category"><option value="">All categories</option></select>
+        <select id="status" aria-label="Review filter"><option value="all">All drawings</option><option value="fix">Needs fixing</option><option value="unmarked">Not marked</option><option value="active">Active drawings</option><option value="retired">Retired drawings</option></select>
+        <select id="pageSize" aria-label="Drawings per page"><option value="48">48 per page</option><option value="96">96 per page</option><option value="all">All on one page</option></select>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+      <p id="counts" aria-live="polite"></p>
+      <div id="pagesTop" class="review-pages"></div>
+      <div id="grid" class="review-grid"></div>
+      <div id="pagesBottom" class="review-pages"></div>
+    </section>
+    <dialog id="editor" class="editor" aria-labelledby="editorTitle">
+      <h2 id="editorTitle">Edit drawing</h2>
+      <label>Answer<input id="editAnswer" maxlength="40" autocomplete="off"></label>
+      <p class="hint left" id="editCategory"></p>
+      <div class="editor-actions" role="group" aria-label="Drawing tools">
+        <button type="button" id="drawMode" aria-pressed="true">✏️ Draw</button>
+        <button type="button" id="eraseMode" aria-pressed="false">🧽 Remove stroke</button>
+        <button type="button" id="previewDrawing">▶ Show drawing animation</button>
+        <button type="button" id="undo">Undo</button>
+        <button type="button" id="clear">Clear drawing</button>
+      </div>
+      <svg id="editCanvas" viewBox="0 0 100 100" role="img" aria-label="Drawing canvas"></svg>
+      <p class="hint left">Draw with a mouse or finger. Choose Remove stroke and tap a line to delete it. Renaming removes the old answer's synonyms. Restart the server to use saved edits in games.</p>
+      <p id="editorMessage" role="status"></p>
+      <div class="editor-actions"><button type="button" class="primary" id="saveDrawing">Save drawing</button><button type="button" id="closeEditor">Cancel</button></div>
+    </dialog>
+  </main>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+      let drawings = [], page = 0;
+      const message = (text) => { $('reviewMessage').textContent = text; };
+      async function api(path, body) {
+        const response = await fetch(path, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+        const data = await response.json();
+        if (!response.ok) { const error = new Error(data.error || 'Request failed'); error.status = response.status; throw error; }
+        return data;
+      }
+      async function load() {
+        try {
+          const data = await api('/api/admin/doodle-review');
+          drawings = data.drawings;
+          const selected = $('category').value;
+          $('category').replaceChildren(new Option('All categories', ''), ...[...new Set(drawings.map(d => d.category))].sort().map(c => new Option(c, c)));
+          $('category').value = selected;
+          $('login').hidden = true; $('reviewTool').hidden = false; message(''); render();
+        } catch (e) {
+          if (e.status === 401) { $('reviewTool').hidden = true; $('login').hidden = false; message('Sign in with the admin password.'); }
+          else message(`Could not load drawings: ${e.message}`);
+        }
+      }
+      $('login').onsubmit = async (event) => {
+        event.preventDefault();
+        try { await api('/api/admin/login', {password: $('password').value}); $('password').value = ''; await load(); }
+        catch (e) { message(e.message); }
+      };
+      function navigation(container, total, pageSize) {
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const previous = document.createElement('button'), next = document.createElement('button'), label = document.createElement('span');
+        previous.type = next.type = 'button'; previous.textContent = '← Previous'; next.textContent = 'Next →';
+        previous.disabled = page === 0; next.disabled = page >= pages - 1;
+        label.textContent = `Page ${page + 1} of ${pages}`;
+        previous.onclick = () => { page--; render(); window.scrollTo(0, 0); };
+        next.onclick = () => { page++; render(); window.scrollTo(0, 0); };
+        container.replaceChildren(previous, label, next);
+      }
+      function card(d) {
+        const article = document.createElement('article'); article.className = `drawing${d.needs_fix ? ' flagged' : ''}`;
+        const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '-4 -4 108 108');
+        svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Drawing: ${d.answer}`);
+        for (const stroke of d.strokes) {
+          const path = document.createElementNS(NS, 'path'); path.setAttribute('d', stroke); path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', '#302839'); path.setAttribute('stroke-width', '2.5'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round'); svg.append(path);
+        }
+        const title = document.createElement('h2'); title.textContent = d.answer;
+        const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${d.category}${d.retired ? ' · Retired' : ''}`;
+        const label = document.createElement('label'), checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = d.needs_fix;
+        label.append(checkbox, document.createTextNode('Needs fixing'));
+        checkbox.onchange = async () => {
+          const value = checkbox.checked; checkbox.disabled = true;
+          try { await api('/api/admin/doodle-review', {id: d.id, needs_fix: value}); d.needs_fix = value; message(value ? `Marked ${d.answer} for fixing.` : `Cleared ${d.answer}.`); render(); }
+          catch (e) { checkbox.checked = d.needs_fix; checkbox.disabled = false; message(`Could not save ${d.answer}: ${e.message}${e.status === 404 ? ' Refresh and sign in again if needed.' : ''}`); }
+        };
+        const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = 'Edit drawing / answer'; edit.onclick = () => openEditor(d);
+        article.append(svg, title, meta, label, edit); return article;
+      }
+      let editing = null, strokes = [], history = [], mode = 'draw', active = null, previewVersion = 0, previewing = false;
+      function stopPreview() { previewVersion++; previewing = false; $('previewDrawing').textContent = '▶ Show drawing animation'; for (const path of $('editCanvas').children) { path.getAnimations().forEach(a => a.cancel()); path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; } }
+      function drawEditor() {
+        stopPreview();
+        const canvas = $('editCanvas'); canvas.replaceChildren();
+        strokes.forEach((stroke, index) => {
+          const path = document.createElementNS(NS, 'path');
+          path.setAttribute('d', stroke); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#302839');
+          path.setAttribute('stroke-width', '2.5'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+          path.dataset.index = index; canvas.append(path);
+        });
+        $('undo').disabled = !history.length;
+        $('drawMode').setAttribute('aria-pressed', String(mode === 'draw'));
+        $('eraseMode').setAttribute('aria-pressed', String(mode === 'erase'));
+        canvas.classList.toggle('erase', mode === 'erase');
+      }
+      function remember() { history.push(strokes.slice()); if (history.length > 100) history.shift(); }
+      function openEditor(d) {
+        editing = d; strokes = d.strokes.slice(); history = []; mode = 'draw'; active = null;
+        $('editAnswer').value = d.answer; $('editCategory').textContent = `Category: ${d.category}${d.retired ? ' · Retired' : ''}`;
+        $('editorMessage').textContent = ''; drawEditor(); $('editor').showModal();
+      }
+      $('previewDrawing').onclick = async () => {
+        if (previewing) { stopPreview(); return; }
+        if (!strokes.length) { $('editorMessage').textContent = 'Draw something to preview it.'; return; }
+        const paths = [...$('editCanvas').children], lengths = paths.map(p => Math.max(0.1, p.getTotalLength()));
+        const total = lengths.reduce((a, b) => a + b, 0), version = ++previewVersion;
+        previewing = true; $('previewDrawing').textContent = '■ Stop animation';
+        paths.forEach((p, i) => { p.style.strokeDasharray = `${lengths[i]} ${lengths[i]}`; p.style.strokeDashoffset = lengths[i]; });
+        for (let i = 0; i < paths.length && version === previewVersion; i++) {
+          const anim = paths[i].animate([{strokeDashoffset: lengths[i]}, {strokeDashoffset: 0}], {duration: Math.max(180, 12000 * lengths[i] / total), fill: 'forwards'});
+          try { await anim.finished; } catch { return; }
+        }
+        if (version === previewVersion) stopPreview();
+      };
+      $('drawMode').onclick = () => { mode = 'draw'; drawEditor(); };
+      $('eraseMode').onclick = () => { mode = 'erase'; drawEditor(); };
+      $('undo').onclick = () => { if (history.length) { strokes = history.pop(); drawEditor(); } };
+      $('clear').onclick = () => { if (strokes.length) { remember(); strokes = []; drawEditor(); } };
+      $('closeEditor').onclick = () => $('editor').close();
+      $('editor').addEventListener('close', stopPreview);
+      function point(event) {
+        const rect = $('editCanvas').getBoundingClientRect();
+        return [Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)), Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100))].map(n => Math.round(n * 10) / 10);
+      }
+      $('editCanvas').addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        if (previewing) stopPreview();
+        if (mode === 'erase') {
+          const index = event.target.dataset.index;
+          if (index !== undefined) { remember(); strokes.splice(Number(index), 1); drawEditor(); }
+          return;
+        }
+        event.preventDefault(); remember();
+        const [x, y] = point(event); active = `M${x} ${y} L${x} ${y}`;
+        strokes.push(active); $('editCanvas').setPointerCapture(event.pointerId); drawEditor();
+      });
+      $('editCanvas').addEventListener('pointermove', event => {
+        if (active === null) return;
+        const [x, y] = point(event); active += ` L${x} ${y}`; strokes[strokes.length - 1] = active;
+        const last = $('editCanvas').lastElementChild; if (last) last.setAttribute('d', active);
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('editCanvas').addEventListener(type, () => { active = null; });
+      $('saveDrawing').onclick = async () => {
+        const answer = $('editAnswer').value.trim();
+        if (!answer || !strokes.length) { $('editorMessage').textContent = 'Enter an answer and draw at least one stroke.'; return; }
+        $('saveDrawing').disabled = true; $('editorMessage').textContent = 'Saving…';
+        try {
+          await api('/api/admin/doodle-edit', {id: editing.id, answer, strokes});
+          editing.answer = answer.replace(/\s+/g, ' '); editing.strokes = strokes.slice();
+          $('editor').close(); render(); message('Drawing saved. Restart the server to use it in games.');
+        } catch (e) { $('editorMessage').textContent = `Could not save: ${e.message}`; }
+        finally { $('saveDrawing').disabled = false; }
+      };
+      function render() {
+        const query = $('search').value.trim().toLowerCase(), category = $('category').value, status = $('status').value;
+        const filtered = drawings.filter(d => (!query || d.answer.toLowerCase().includes(query)) && (!category || d.category === category)
+          && (status === 'all' || (status === 'fix' && d.needs_fix) || (status === 'unmarked' && !d.needs_fix) || (status === 'active' && !d.retired) || (status === 'retired' && d.retired)));
+        const pageSize = $('pageSize').value === 'all' ? Math.max(1, filtered.length) : Number($('pageSize').value);
+        page = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
+        $('counts').textContent = `${filtered.length} shown · ${drawings.filter(d => d.needs_fix).length} marked for fixing · ${drawings.length} drawings total`;
+        $('grid').replaceChildren(...filtered.slice(page * pageSize, (page + 1) * pageSize).map(card));
+        navigation($('pagesTop'), filtered.length, pageSize); navigation($('pagesBottom'), filtered.length, pageSize);
+      }
+      for (const id of ['search', 'category', 'status', 'pageSize']) $(id).addEventListener('input', () => { page = 0; render(); });
+      $('refresh').onclick = load;
+      load();
+    })();
+  </script>
+</body>
+</html>
