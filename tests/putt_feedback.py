@@ -164,6 +164,8 @@ assert rules_view == {
     "course": "water",
     "holes": 9,
     "strokes": 8,
+    "scoring": "stroke",
+    "suddenDeath": False,
     "preview": False,
     "contact": False,
     "longshot": True,
@@ -203,5 +205,33 @@ for course_name, expected_diff in (("open_meadow", "Easy"), ("dogleg_links", "Me
     assert len(g.cards[0]) == 3 and len(g.cards[1]) == 3
     total_par = sum(g.pars)
     assert sum(g.cards[0]) <= total_par + 6 and sum(g.cards[1]) <= total_par + 6, (course_name, g.cards, total_par)
+
+mr, mh = lobby()
+mr.change_settings(mh, {"scoring": "match", "holes": 3, "sudden_death": 1})
+try:
+    mr.start()
+except GameError as error:
+    assert "at least 2 players" in str(error)
+else:
+    raise AssertionError("Match play started with 1 player")
+
+mp2 = mr.add_player("Rival")
+mr.start()
+mg = mr.game
+assert mg.view(mh)["putt"]["scoring"] == "match"
+# Hole 1: host wins despite rival blow-up; Hole 2: rival wins; Hole 3: halved -> tied 1-1 -> sudden death
+for s0, s1 in ((2, 8), (4, 3), (3, 3)):
+    mg.strokes = [s0, s1]
+    mg.holed = [True, True]
+    mg.end_hole()
+    mg.after_hole()
+assert mg.match_points == [1, 1] and mg.hole_winners == [0, 1, None]
+assert mr.phase == "playing" and mg.sudden_death_active and mg.hole_no == 4
+assert mg.view(mh)["putt"]["holes"] == 4 and mg.view(mh)["putt"]["suddenDeathActive"]
+mg.strokes = [2, 3]
+mg.holed = [True, True]
+mg.end_hole()
+mg.after_hole()
+assert mr.phase == "over" and mr.winner == mh.id
 
 print("Putt Party feedback checks passed")

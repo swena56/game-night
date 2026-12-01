@@ -642,12 +642,14 @@ class Putt(Game):
         "drill": ("Practice drill", [("full", "Full hole"), *((key, drill[0]) for key, drill in PRACTICE_DRILLS.items())], "full"),
         "preview": ("Shot preview", [(0, "Off"), (1, "Available to every player")], 0),
         "strokes": ("Stroke limit", [(8, "8"), (6, "6"), (10, "10"), (0, f"∞ No limit (at {SAFETY_CAP} strokes you pick up: {SAFETY_CAP + 1})")], 8),
+        "scoring": ("Scoring", [("stroke", "Stroke play (fewest total strokes)"), ("match", "Match play (win holes)")], "stroke"),
+        "sudden_death": ("Sudden-death tiebreaker", [(0, "Off (ties share the win)"), (1, "On: play extra hole(s) if tied")], 0),
         "contact": ("🎱 Ball contact", [(0, "Off"), (1, "On: balls in play block and bounce your putt")], 0),
         "longshot": ("🚀 Long shot", [(1, "On: holing out from 3.5+ tiles takes a stroke off"), (0, "Off")], 1),
     }
     low_wins = True  # strokes: the standings card ranks fewest first
-    PRACTICE_RULES = {"holes": 1, "preview": 1}
-    DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "contact": 0, "longshot": 0}
+    PRACTICE_RULES = {"holes": 1, "preview": 1, "scoring": "stroke", "sudden_death": 0}
+    DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "scoring": "stroke", "sudden_death": 0, "contact": 0, "longshot": 0}
 
     # -- setup
 
@@ -657,6 +659,8 @@ class Putt(Game):
             raise GameError("Daily Putt Party is a solo round.")
         if self.s.get("course") == "practice" and self.s.get("drill") in PRACTICE_DRILLS and len(seated) != 1:
             raise GameError("Practice drills are for one player. Choose Full hole for a group.")
+        if self.s.get("scoring") == "match" and self.s.get("course") not in ("daily", "practice") and len(seated) < 2:
+            raise GameError("Match play needs at least 2 players.")
 
     def start(self, seated, rng):
         self.rng = rng
@@ -685,13 +689,19 @@ class Putt(Game):
                 self.drill_results = []
         self.previews = {}
         self.seats = [p.id for p in seated]
+        self.low_wins = self.s.get("scoring", "stroke") != "match"
+        self.match_points = [0] * len(seated)
+        self.hole_winners = []
+        self.sudden_death_active = False
+        self.sd_contenders = None
         self.score_history = [[] for _ in seated]
         self.withdrawn = {}
         self.cards = [[] for _ in seated]   # strokes per finished hole
         self.made_putts = [{} for _ in seated]  # hole number to hole-out distance in tiles
         self.hole_no = 0
         self.pars = []
-        self.room.add_log(f"⛳ Putt Party: {self.s['holes']} holes. Fewest strokes wins.", "big")
+        mode_note = " Match play (most holes won)." if self.s.get("scoring") == "match" else " Fewest strokes wins."
+        self.room.add_log(f"⛳ Putt Party: {self.s['holes']} holes.{mode_note}", "big")
         self.new_hole()
 
     def pl(self, i):
@@ -792,6 +802,18 @@ class Putt(Game):
             self.cards[i].append(self.hole_score(i))
         names = [self.pl(i).name if self.pl(i) else "?" for i in range(len(self.seats))]
         r.add_log(f"🏁 Hole {self.hole_no}: " + " · ".join(f"{names[i]} {self.cards[i][-1]}" for i in range(len(self.seats))), "big")
+        if self.s.get("scoring") == "match" and not getattr(self, "sudden_death_active", False):
+            active = [i for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated]
+            if active:
+                best_hole = min(self.cards[i][-1] for i in active)
+                winners = [i for i in active if self.cards[i][-1] == best_hole]
+                if len(winners) == 1:
+                    self.match_points[winners[0]] += 1
+                    self.hole_winners.append(winners[0])
+                    r.add_log(f"🏅 {names[winners[0]]} wins Hole {self.hole_no} ({best_hole} strokes).")
+                else:
+                    self.hole_winners.append(None)
+                    r.add_log(f"🤝 Hole {self.hole_no} halved on {best_hole} strokes.")
         # Let the last putt roll in on everyone's screen, then show the hole's scores, before moving on:
         # the next hole used to replace this one in the same update, so the final putt was never seen.
         self.between = True
@@ -807,16 +829,49 @@ class Putt(Game):
         self.between = False
         totals = [sum(c) for c in self.cards]
         names = [self.pl(i).name if self.pl(i) else "?" for i in range(len(self.seats))]
+        if getattr(self, "sudden_death_active", False):
+            contenders = [i for i in (getattr(self, "sd_contenders", None) or range(len(self.seats))) if self.pl(i) and not self.pl(i).eliminated]
+            if contenders:
+                low_sd = min(self.cards[i][-1] for i in contenders)
+                best_sd = [i for i in contenders if self.cards[i][-1] == low_sd]
+                if len(best_sd) == 1:
+                    w = best_sd[0]
+                    if self.s.get("scoring") == "match":
+                        self.match_points[w] += 1
+                    return r.finish(self.pl(w), f"⚡ {names[w]} wins the sudden-death playoff on Hole {self.hole_no}!")
+                if self.hole_no >= self.s["holes"] + 3:
+                    return r.finish(None, f"🤝 Still tied after 3 sudden-death holes between {' & '.join(names[i] for i in best_sd)}.", draw=True)
+                self.sd_contenders = best_sd
+                r.add_log("⚡ Still tied — playing another sudden-death hole!", "big")
+                return self.new_hole()
         if self.hole_no >= self.s["holes"]:
             if len(self.seats) == 1:
                 par = sum(getattr(self, "pars", [])) or 3 * self.s["holes"]  # each hole's par: 3, or 4 for a tricky one
                 won = totals[0] <= par
                 return r.finish(self.pl(0) if won else None,
                                 f"{'🏆' if won else '⛳'} {names[0]} finishes on {totals[0]} (par {par}){'!' if won else '.'}")
+            if self.s.get("scoring") == "match":
+                active = [i for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated]
+                pts = getattr(self, "match_points", [0] * len(self.seats))
+                high = max(pts[i] for i in active)
+                best = [i for i in active if pts[i] == high]
+                if len(best) == 1:
+                    return r.finish(self.pl(best[0]), f"🏆 {names[best[0]]} wins Match Play with {high} hole{'s' if high != 1 else ''} won!")
+                if self.s.get("sudden_death"):
+                    self.sudden_death_active = True
+                    self.sd_contenders = best
+                    r.add_log(f"⚡ Match tied on {high} hole{'s' if high != 1 else ''} won — sudden-death playoff!", "big")
+                    return self.new_hole()
+                return r.finish(None, f"🤝 Match Play ends level on {high} hole{'s' if high != 1 else ''} won between {' & '.join(names[i] for i in best)}.", draw=True)
             low = min(totals[i] for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated)
             best = [i for i, t in enumerate(totals) if t == low and self.pl(i) and not self.pl(i).eliminated]
             if len(best) == 1:
                 return r.finish(self.pl(best[0]), f"🏆 {names[best[0]]} wins Putt Party with {low} strokes!")
+            if self.s.get("sudden_death"):
+                self.sudden_death_active = True
+                self.sd_contenders = best
+                r.add_log(f"⚡ Tied on {low} strokes — sudden-death playoff!", "big")
+                return self.new_hole()
             return r.finish(None, f"🤝 A tie on {low} strokes between {' & '.join(names[i] for i in best)}.", draw=True)
         self.new_hole()
 
@@ -1068,9 +1123,15 @@ class Putt(Game):
             return ""
         if getattr(self, "drill_mode", None):
             return f"Attempt {self.drill_attempt}"
+        if self.s.get("scoring") == "match":
+            pts = getattr(self, "match_points", [0] * len(self.seats))[i]
+            return f"🏅 {pts} {'hole' if pts == 1 else 'holes'}"
         return f"⛳ {self.running_total(i)}"
 
     def final_scores(self):
+        if self.s.get("scoring") == "match":
+            pts = getattr(self, "match_points", [0] * len(self.seats))
+            return {pid: pts[i] for i, pid in enumerate(self.seats)}
         return {pid: sum(self.cards[i]) for i, pid in enumerate(self.seats)}
 
     def view(self, p):
@@ -1086,17 +1147,24 @@ class Putt(Game):
             else:
                 withdrawn.append(names.get(pid, player.name if player else "Player"))
         return {"putt": {
-            "seats": self.seats, "me": self.seat(p), "hole": self.hole_no, "holes": self.s["holes"],
+            "seats": self.seats, "me": self.seat(p), "hole": self.hole_no, "holes": max(self.s["holes"], self.hole_no),
             "cells": h["cells"], "kinds": h["kinds"], "slope": h["slope"], "bumpers": h["bumpers"],
             "tee": h["tee"], "cup": h["cup"], "path": h["path"], "par": h.get("par", 3), "pars": getattr(self, "pars", []),
             "hills": h.get("hills", []), "posts": h.get("posts", []), "rocks": h.get("rocks", []),
             "banks": h.get("banks", []), "mills": h.get("mills", []), "theme": h.get("theme", "day"), "style": h.get("style", "classic"), "millSpeed": MILL_OMEGA, "now": round(time.time(), 3), "cols": COLS, "rows": ROWS, "ball": BALL, "cupR": CUP, "roundR": ROUND,
             "courseCode": getattr(self, "course_code", ""), "daily": getattr(self, "daily", None),
             "previewOn": bool(self.s.get("preview")), "practice": getattr(self, "practice", False),
+            "scoring": self.s.get("scoring", "stroke"),
+            "suddenDeath": bool(self.s.get("sudden_death")),
+            "suddenDeathActive": bool(getattr(self, "sudden_death_active", False)),
+            "matchPoints": getattr(self, "match_points", [0] * len(self.seats)),
+            "holeWinners": getattr(self, "hole_winners", []),
             "rules": {
                 "course": getattr(self, "course_style", self.s.get("course", "classic")),
                 "holes": self.s["holes"],
                 "strokes": self.cap,
+                "scoring": self.s.get("scoring", "stroke"),
+                "suddenDeath": bool(self.s.get("sudden_death")),
                 "preview": bool(self.s.get("preview")),
                 "contact": bool(self.s.get("contact")),
                 "longshot": bool(self.s.get("longshot")),

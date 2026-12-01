@@ -812,7 +812,7 @@ UI.putt = (() => {
         queue.push(item);
       }
     }
-    $('ppHole').textContent = p.drill?.name ?? `⛳ Hole ${p.hole} of ${p.holes} · par ${p.par ?? 3}`;
+    $('ppHole').textContent = p.drill?.name ?? (p.suddenDeathActive ? `⚡ Sudden-death Hole ${p.hole} · par ${p.par ?? 3}` : `⛳ Hole ${p.hole} of ${p.holes} · par ${p.par ?? 3}`);
     const turn = p.seats.indexOf(S.turn);
     $('ppTurn').textContent = p.drill ? `Attempt ${p.drill.attempt}` : p.between ? `Hole ${p.hole} done` : turn >= 0 ? `${turn === p.me ? 'Your' : (ctx.player(S.turn)?.name ?? '?') + "'s"} putt · stroke ${p.strokes[turn] + 1}${p.cap ? ` of ${p.cap}` : ''}` : '';
     // with no stroke limit (#68), you can give up on a hole once you've had a go
@@ -987,8 +987,10 @@ UI.putt = (() => {
     const course = COURSE_LABELS[r.course] || r.course || 'Classic';
     const strokes = r.strokes ?? p.cap;
     const capText = strokes ? `${strokes}-stroke cap` : 'No stroke limit';
+    const scoring = (r.scoring ?? p.scoring) === 'match' ? 'Match play' : 'Stroke play';
     const preview = (r.preview ?? p.previewOn) ? 'On' : 'Off';
-    const parts = [course, `${p.holes} holes`, capText, `Preview ${preview}`];
+    const parts = [course, `${p.holes} holes`, scoring, capText, `Preview ${preview}`];
+    if (r.suddenDeath ?? p.suddenDeath) parts.push('Sudden-death tiebreaker');
     if (r.contact != null) parts.push(`Ball contact ${r.contact ? 'On' : 'Off'}`);
     if (r.longshot != null) parts.push(`Long shot ${r.longshot ? 'On' : 'Off'}`);
     return parts.join(' · ');
@@ -996,15 +998,17 @@ UI.putt = (() => {
 
   function formatResultsCopy(p) {
     const totalPar = (p.pars || []).reduce((a, b) => a + (b ?? 3), 0);
+    const match = p.scoring === 'match';
     const lines = [`⛳ Putt Party — ${p.holes} holes (Par ${totalPar})`];
     if (p.courseCode) lines.push(`Course: ${p.courseCode}${p.daily ? ` (Daily ${p.daily.date} UTC)` : ''}`);
     lines.push(`Rules: ${effectiveRulesText(p)}`);
-    const rows = (p.seats || []).map((_, i) => ({ i, ...playerReviewStats(p, i) }))
-      .sort((a, b) => a.total - b.total);
+    const rows = (p.seats || []).map((_, i) => ({ i, matchPoints: p.matchPoints?.[i] ?? 0, ...playerReviewStats(p, i) }))
+      .sort((a, b) => (match ? b.matchPoints - a.matchPoints || a.total - b.total : a.total - b.total));
     rows.forEach((st, idx) => {
       const putt = st.longestPutt != null ? `${st.longestPutt.toFixed(1)} tiles` : '—';
       const imp = st.biggestImp ? ` · Best improvement Hole ${st.biggestImp.hole} (−${st.biggestImp.gain}: ${st.biggestImp.prev}→${st.biggestImp.cur})` : '';
-      lines.push(`${idx + 1}. ${st.name}: ${st.total} (${toPar(st.diff)}) · Longest putt ${putt} · Penalties ${st.water} water, ${st.caps} cap${st.caps === 1 ? '' : 's'}${imp}`);
+      const scoreText = match ? `${st.matchPoints} hole${st.matchPoints === 1 ? '' : 's'} won (${st.total} strokes, ${toPar(st.diff)})` : `${st.total} (${toPar(st.diff)})`;
+      lines.push(`${idx + 1}. ${st.name}: ${scoreText} · Longest putt ${putt} · Penalties ${st.water} water, ${st.caps} cap${st.caps === 1 ? '' : 's'}${imp}`);
     });
     return lines.join('\n');
   }
@@ -1018,13 +1022,16 @@ UI.putt = (() => {
     if (!show) { box.innerHTML = ''; return; }
     box.innerHTML = '';
     box.append(ctx.el('h4', 'pp-review-title', 'Post-round review'));
+    const match = p.scoring === 'match';
     (p.seats || []).forEach((_, i) => {
       const st = playerReviewStats(p, i);
+      const pts = p.matchPoints?.[i] ?? 0;
       const item = ctx.el('div', 'pp-review-row');
       const head = ctx.el('div', 'pp-review-head');
       const nm = ctx.el('strong', '', (ballMarks ? `${markOf(i)} ` : '') + st.name);
       nm.style.color = colorOf(i);
-      head.append(nm, ctx.el('span', 'pp-review-score', `${st.total} (${toPar(st.diff)})`));
+      const scoreLabel = match ? `${pts} hole${pts === 1 ? '' : 's'} won · ${st.total} (${toPar(st.diff)})` : `${st.total} (${toPar(st.diff)})`;
+      head.append(nm, ctx.el('span', 'pp-review-score', scoreLabel));
       const longest = st.longestPutt != null ? `${st.longestPutt.toFixed(1)} tiles` : '—';
       const stats = ctx.el('div', 'pp-review-meta', `Longest putt: ${longest} · Penalties: ${st.water} water · Caps: ${st.caps}`);
       item.append(head, stats);
@@ -1044,10 +1051,11 @@ UI.putt = (() => {
     box.innerHTML = '';
     const t = ctx.el('table', 'scores');
     const live = !p.between && S.phase === 'playing';
+    const match = p.scoring === 'match';
     const pars = p.pars || [];
     const head = ctx.el('tr');
     const range = Array.from({ length: p.holes }, (_, k) => k + 1);
-    head.append(ctx.el('th', 'pp-name', 'Hole'), ctx.el('th', 'pp-total', 'Total'));
+    head.append(ctx.el('th', 'pp-name', 'Hole'), ctx.el('th', 'pp-total', match ? 'Holes' : 'Total'));
     head.append(...range.map((hole) => ctx.el('th', hole === p.hole ? 'now' : '', String(hole))));
     head.append(ctx.el('th', '', 'To par'));
     t.append(head);
@@ -1069,7 +1077,7 @@ UI.putt = (() => {
       const withdrawn = p.withdrawn?.[i];
       const name = withdrawn ?? ctx.player(pid)?.name ?? '?';
       const nm = ctx.el('th', 'pp-name', (ballMarks ? `${markOf(i)} ` : '') + (withdrawn ? `${name} · Withdrawn` : name)); nm.scope = 'row'; nm.style.color = colorOf(i);
-      row.append(nm, ctx.el('td', 'pp-total', String(p.totals[i])));
+      row.append(nm, ctx.el('td', 'pp-total', String(match ? (p.matchPoints?.[i] ?? 0) : p.totals[i])));
       let diff = 0;
       for (const hole of range) {
         const finished = p.cards[i][hole - 1] ?? (live && hole === p.hole ? p.holeScores?.[i] : null);
@@ -1090,6 +1098,11 @@ UI.putt = (() => {
             const holeDelta = finished - par;
             const deltaCls = holeDelta < 0 ? 'pp-under' : holeDelta > 0 ? 'pp-over' : '';
             td.append(ctx.el('small', `pp-made-putt pp-delta ${deltaCls}`, toPar(holeDelta)));
+          }
+          if (match && hole <= (p.holeWinners?.length ?? 0)) {
+            const hw = p.holeWinners[hole - 1];
+            if (hw === i) td.append(ctx.el('small', 'pp-made-putt pp-hole-win', '★ Won'));
+            else if (hw == null) td.append(ctx.el('small', 'pp-made-putt pp-hole-halve', '½ Halved'));
           }
           if (d && d.status !== 'playing') td.append(ctx.el('small', 'pp-made-putt', d.status));
           const distance = p.madePutts?.[i]?.[hole];
@@ -1120,7 +1133,13 @@ UI.putt = (() => {
   function renderDone() {
     const p = S.putt;
     if (!p.between) { $('ppDone').hidden = true; return; }
-    $('ppDoneTitle').textContent = `🏁 Hole ${p.hole} of ${p.holes}`;
+    const match = p.scoring === 'match';
+    let title = `🏁 Hole ${p.hole} of ${p.holes}`;
+    if (match && p.hole <= (p.holeWinners?.length ?? 0)) {
+      const hw = p.holeWinners[p.hole - 1];
+      title += hw == null ? ' · Halved' : ` · ${seatName(p, hw) || 'Player'} wins hole`;
+    }
+    $('ppDoneTitle').textContent = title;
     const rows = $('ppDoneRows'); rows.innerHTML = '';
     p.seats.forEach((pid, i) => {
       const s = p.cards[i][p.cards[i].length - 1];
@@ -1139,7 +1158,7 @@ UI.putt = (() => {
       r.append(nm, ctx.el('b', 'pp-res ' + markCls(s, par), p.holed[i] ? (s === 1 && !ls ? '🎯 Hole in one!' : `${s} · ${vsPar(s, par, ls)}`) : `${s} (${why})`));
       rows.append(r);
     });
-    standingsCard($('ppStand'), p.standings, { title: 'Total so far', note: 'Fewest strokes wins.', lower: true });
+    standingsCard($('ppStand'), p.standings, match ? { title: 'Match standings', note: 'Most holes won wins.', lower: false } : { title: 'Total so far', note: 'Fewest strokes wins.', lower: true });
   }
 
   // where each ball is drawn: on its putt's path while that plays, at the start of a putt still waiting

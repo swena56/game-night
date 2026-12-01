@@ -119,3 +119,5 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-review-meta { color: var(--muted); font-size: 11px; }
 .pp-review-imp { font-size: 11px; color: var(--muted); }
 .pp-review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pp-hole-win { font-size: 10px; color: #57cc99; font-weight: 700; }
+.pp-hole-halve { font-size: 10px; color: var(--muted); }
