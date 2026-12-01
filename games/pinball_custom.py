@@ -15,15 +15,15 @@ X_MIN, X_MAX = 0.45, 8.35        # the shooter lane wall is at x = 8.8
 Y_MIN, Y_MAX = 0.45, 14.2        # flippers start near y = 14.95
 SEGMENT = (0.25, 4.5)
 GLYPHS = ("star", "heart", "bolt", "diamond", "moon", "ring", "dot")      # painted under the glass: no collision, no score
-RADIUS = {"bump": (0.3, 1.0), "post": (0.07, 0.3), "saucer": (0.25, 0.6), "hole": (0.25, 0.6), "magnet": (0.6, 2.0), **{g: (0.25, 1.6) for g in GLYPHS}, "dot": (0.1, 1.6)}
-DEFAULT_RADIUS = {"bump": 0.6, "post": 0.11, "saucer": 0.3, "magnet": 1.1}
+RADIUS = {"bump": (0.3, 1.0), "post": (0.07, 0.3), "saucer": (0.25, 0.6), "hole": (0.25, 0.6), "magnet": (0.6, 2.0), "bash": (0.35, 0.75), **{g: (0.25, 1.6) for g in GLYPHS}, "dot": (0.1, 1.6)}
+DEFAULT_RADIUS = {"bump": 0.6, "post": 0.11, "saucer": 0.3, "magnet": 1.1, "bash": 0.48}
 LIMITS = {"bump": 12, "sling": 6, "target": 8, "lane": 6, "post": 16, "wall": 16, "spinner": 1, "saucer": 1, "magnet": 1, "kick": 1,
-          "ramp": 1, "subway": 1, "orbit": 1, "arc": 6, "flap": 4, "portal": 1, "rubber": 6, "mover": 3, "hole": 3, "flip": 4, **dict.fromkeys(GLYPHS, 12)}
+          "ramp": 1, "subway": 1, "orbit": 1, "arc": 6, "flap": 4, "portal": 1, "rubber": 6, "mover": 3, "hole": 3, "flip": 4, "boost": 3, "bash": 2, **dict.fromkeys(GLYPHS, 12)}
 # kind -> number layout: "p" a point, "r" a radius, "s" a segment, "w" a wire path of 2-6 points, "" nothing
-SHAPE = {"bump": "pr", "post": "pr", "saucer": "pr", "magnet": "pr", "lane": "p", "spinner": "p",
+SHAPE = {"bump": "pr", "post": "pr", "saucer": "pr", "magnet": "pr", "bash": "pr", "lane": "p", "spinner": "p",
          "sling": "s", "target": "s", "wall": "s", "kick": "", "ramp": "s", "subway": "s", "orbit": "w",
-         "flap": "s", "portal": "s", "arc": "a", "rubber": "s", "mover": "s", "hole": "pr", "flip": "p", **dict.fromkeys(GLYPHS, "pr")}
-SEGMENTS = {"ramp": (1.5, 9.0), "subway": (0.6, 9.0), "portal": (0.8, 9.0), "arc": (0.8, 6.0), "flap": (0.4, 2.5), "rubber": (0.3, 4.5), "mover": (0.8, 4.5)}      # long runs: the default 0.25-4.5 applies to everything else
+         "flap": "s", "portal": "s", "arc": "a", "rubber": "s", "mover": "s", "boost": "s", "hole": "pr", "flip": "p", **dict.fromkeys(GLYPHS, "pr")}
+SEGMENTS = {"ramp": (1.5, 9.0), "subway": (0.6, 9.0), "portal": (0.8, 9.0), "arc": (0.8, 6.0), "flap": (0.4, 2.5), "rubber": (0.3, 4.5), "mover": (0.8, 4.5), "boost": (0.6, 2.5)}      # long runs: the default 0.25-4.5 applies to everything else
 Y_RANGE = {"flip": (5.0, 12.2)}                              # an extra flipper lives mid-table, clear of the lower pair
 Y_FLOOR = {"ramp": 4.8}                                     # a ramp arcs 4.8 up the table, so its ends stay below that line
 PATH_POINTS = (2, 6)
@@ -129,9 +129,10 @@ def wires(parts, classic=False):
     return out
 
 
-PART_VALUE = {"bump": "bump", "sling": "sling", "target": "target", "lane": "lane", "mover": "mover"}      # parts that can carry their own score
+PART_VALUE = {"bump": "bump", "sling": "sling", "target": "target", "lane": "lane", "mover": "mover", "boost": "boost", "bash": "bash"}      # parts that can carry their own score
 POINTS = {"bumper": (100, "bump"), "sling": (50, "sling"), "target": (250, "target"), "lane": (500, "lane"), "spinner": (100, "spinner"),
           "ramp": (6000, "ramp"), "bank_points": (2000, "target"), "saucer": (1000, "saucer"), "portal": (250, "portal"), "mover": (300, "mover"),
+          "boost": (200, "boost"), "bash": (400, "bash"), "bash_burst": (3000, "bash"),
           "jackpot": (12000, ""), "hurry": (15000, "")}
 CABINETS = ("smooth", "classic")           # classic = the original sharp-cornered cabinet of Golden Hour and Neon Arcade
 LOOKS = {"custom": "custom", "golden": "", "neon": "neon"}      # which printed art the playfield wears
@@ -222,9 +223,9 @@ def funnel_walls(ends, rest, steps=14):
 
 FX_MODES = ("steady", "flash", "cycle", "pulse", "twinkle")
 FX_TRIGGERS = ("always", "timer", "motion", "hit", "event")
-FX_SOURCE = {"bump": "bumper", "sling": "sling", "target": "target", "lane": "lane", "mover": "mover", "spinner": "spinner", "ramp": "ramp"}
+FX_SOURCE = {"bump": "bumper", "sling": "sling", "target": "target", "lane": "lane", "mover": "mover", "spinner": "spinner", "ramp": "ramp", "boost": "boost", "bash": "bash"}
 # game events a light can follow: the first five last while they are true, the rest are moments (the light stays on for its hold time)
-FX_EVENTS = ("bank", "multiball", "jackpot", "save", "tilt", "hurry", "skill", "extra", "mult", "lock", "mission", "orbit", "kickback", "special", "saucer", "subway", "magnet", "drain")
+FX_EVENTS = ("bank", "multiball", "jackpot", "save", "tilt", "hurry", "skill", "extra", "mult", "lock", "mission", "orbit", "kickback", "special", "saucer", "subway", "magnet", "drain", "bash_burst")
 FX_TRIGGER_MAX = 3
 HOLD_DEFAULT = 1.4
 
@@ -451,6 +452,7 @@ def build(spec, mode="classic"):
     layout = Layout(
         rails=base + walls, guides_from=guides_from, guide_run=guide_run,
         part_pts=part_pts, flaps=tuple(parts["flap"]), portals=portals, rubbers=tuple(parts["rubber"]), holes=holes,
+        boosts=tuple(parts["boost"]), bashes=tuple(parts["bash"]),
         movers=tuple((*m, 1.0) for m in parts["mover"]), flippers=flippers, launch=cabinet.LAUNCH, gate=cabinet.GATE,
         bumps=tuple(parts["bump"]), slings=tuple(parts["sling"]), targets=tuple(parts["target"]),
         lanes=tuple(parts["lane"]), posts=tuple(parts["post"]),
@@ -460,12 +462,13 @@ def build(spec, mode="classic"):
         # with no side drains there are no side lanes for a kickback or its lamps to sit in
         outlane=cabinet.OUTLANE if parts["kick"] and not choice.get("closed_sides") else None,
         special=cabinet.SPECIAL if parts["kick"] and not choice.get("closed_sides") else None,
+        outlane_guards=() if choice.get("closed_sides") else cabinet.OUTLANE_GUARDS,
         **wires(parts, classic),
         width=cabinet.WIDTH, height=cabinet.HEIGHT, ball=cabinet.BALL, flipper_length=cabinet.LENGTH,
         flipper_radius=cabinet.FLIP_RADIUS, skill_charge=cabinet.SKILL_CHARGE, theme=LOOKS[choice.get("look", "custom")],
         paint={"bumps": paint["bump"], "slings": paint["sling"], "targets": paint["target"], "lanes": paint["lane"],
                "posts": paint["post"], "walls": wall_paint, "base": len(base), "decals": decals,
-               "flaps": paint["flap"], "rubbers": paint["rubber"], "movers": paint["mover"], "holes": paint["hole"], "flips": paint["flip"], "portal": paint["portal"][0] if paint["portal"] else None, "ramp": paint["ramp"][0] if paint["ramp"] else None,
+               "flaps": paint["flap"], "rubbers": paint["rubber"], "movers": paint["mover"], "holes": paint["hole"], "boosts": paint["boost"], "bashes": paint["bash"], "flips": paint["flip"], "portal": paint["portal"][0] if paint["portal"] else None, "ramp": paint["ramp"][0] if paint["ramp"] else None,
                "orbit": paint["orbit"][0] if paint["orbit"] else None, "subway": paint["subway"][0] if paint["subway"] else None, "spinner": paint["spinner"][0] if paint["spinner"] else None,
                "saucer": paint["saucer"][0] if paint["saucer"] else None, "magnet": paint["magnet"][0] if paint["magnet"] else None,
                "kick": paint["kick"][0] if paint["kick"] else None, "name": name})

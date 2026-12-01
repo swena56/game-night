@@ -524,6 +524,8 @@ const SFX = {
   pflip: () => { tone(190, 90, 0.05, 'square', 0.07); noise(0.025, 1500, 1.2, 0.3); },
   pflipup: () => { tone(130, 90, 0.03, 'triangle', 0.04); noise(0.015, 1000, 1, 0.12); },
   plaunch: () => { tone(120, 380, 0.14, 'sawtooth', 0.05); noise(0.08, 1800, 0.8, 0.3); tone(380, 200, 0.1, 'sine', 0.05, 0.1); },
+  pspring: (t = 0) => { const f = 190 + t * 240; tone(f, f * 1.12, 0.028, 'triangle', 0.032); noise(0.014, 1600 + t * 1400, 2, 0.07); },
+  pband: () => { tone(1047, 1319, 0.06, 'sine', 0.055); },
   psave: () => [523, 784, 1047].forEach((f, i) => tone(f, f * 1.02, 0.14, 'sine', 0.08, i * 0.07)),
   pskill: () => { [880, 1175, 1568, 2093].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.07, i * 0.05)); noise(0.2, 5000, 0.8, 0.1, 0.1); },
   // pinball lane rollovers climb the scale left to right; target bank hits are a dull woody knock; countdown tick

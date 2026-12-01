@@ -20,7 +20,7 @@
     saucer: { label: 'Saucer', icon: '🥣', shape: 'pr', color: '#ffd383', r: [.25, .6], r0: .3, max: 1 },
     magnet: { label: 'Magnet', icon: '🧲', shape: 'pr', color: '#59edd2', r: [.6, 2], r0: 1.1, max: 1 },
     ramp: { label: 'Ramp', icon: '🛝', shape: 's', color: '#59edd2', len: 2.6, max: 1, paint: true, seg: [1.5, 9], yMin: 4.8,
-      hint: 'Start = the mouth: shoot a fast ball up into it once the targets are cleared. End = where the ball comes out.' },
+      hint: 'Start = the mouth: shoot up into it to ride the ramp (clears a target, or pays 3x once targets are cleared). End = where the ball comes out.' },
     subway: { label: 'Subway', icon: '🚇', shape: 's', color: '#c699ff', len: 3, max: 1, paint: true, seg: [.6, 9],
       hint: 'Start = the mouth that swallows the ball. End = where it comes back, fired down the table.' },
     orbit: { label: 'Orbit wire', icon: '🔄', shape: 'w', color: '#9ce9ff', max: 1, paint: true,
@@ -43,6 +43,10 @@
       hint: 'Holds the ball for a moment, then fires it down the table toward the middle (+1,000).' },
     flip: { label: 'Extra flipper', icon: '🏓', shape: 'p', color: '#42cfeb', max: 4, group: 'Mechanisms', yMin: 5, yMax: 12.2,
       hint: 'A mid-table flipper. Left of the middle it follows the left button, right of the middle the right button.' },
+    boost: { label: 'Turbo pad', icon: '⚡', shape: 's', color: '#59edd2', len: 1.4, max: 3, paint: true, seg: [.6, 2.5], group: 'Mechanisms',
+      hint: 'Accelerates the ball along the arrow (+200). Aim it toward a ramp, orbit, or bumper pit.' },
+    bash: { label: 'Bash core', icon: '💎', shape: 'pr', color: '#ff78bc', r: [.35, .75], r0: .48, max: 2, paint: true, group: 'Mechanisms',
+      hint: 'Armored 3-hit toy: each hit scores +400 and lights a segment; the 3rd hit triggers a +3,000 Core Overload and spots a target.' },
   });
   const GLYPH = { star: ['⭐', 'Star'], heart: ['💗', 'Heart'], bolt: ['⚡', 'Bolt'], diamond: ['🔷', 'Diamond'], moon: ['🌙', 'Moon'], ring: ['⭕', 'Ring'], dot: ['🔴', 'Dot lamp'] };
   for (const [g, [icon, label]] of Object.entries(GLYPH)) KINDS[g] = { label: label + ' decal', icon, shape: 'pr', color: '#ffd383', r: g === 'dot' ? [.1, 1.6] : [.25, 1.6], r0: g === 'dot' ? .2 : .6, max: 12, paint: true, group: 'Decals',
@@ -68,6 +72,8 @@
     portal: 'Portal pair: two linked holes. A ball that rolls into one comes out of the other at the same speed (+250).',
     mover: 'Moving target: a target that slides back and forth along its track. A firm hit scores 300.',
     flip: 'Extra flipper: a mid-table flipper. Left of the middle it follows the left button, right of the middle the right button.',
+    boost: 'Turbo pad: an accelerator strip that launches passing balls along the chevrons (+200).',
+    bash: 'Bash core: a tough 3-hit crystal target. Hit it 3 times to unleash a +3,000 Core Overload burst and spot a drop target.',
   };
   for (const [k, text] of Object.entries(DESC)) if (KINDS[k]) KINDS[k].desc = text;
   for (const g of Object.keys(GLYPH)) KINDS[g].desc = 'Decal: a picture painted on the playfield under the glass. It only decorates: the ball rolls straight over it.';
@@ -78,8 +84,9 @@
   // the table's own point values (defaults match the game's rules)
   const POINTS = { bumper: [100, 'Pop bumper'], sling: [50, 'Slingshot'], target: [250, 'Target'], lane: [500, 'Rollover lane'], spinner: [100, 'Spinner'],
     ramp: [6000, 'Ramp'], saucer: [1000, 'Saucer / kicker hole'], portal: [250, 'Portal'], mover: [300, 'Moving target'],
+    boost: [200, 'Turbo pad'], bash: [400, 'Bash core hit'], bash_burst: [3000, 'Bash core overload'],
     bank_points: [2000, 'Target bank cleared (no ramp)'], jackpot: [12000, 'Jackpot'], hurry: [15000, 'Hurry-up top prize'] };
-  const OWN_POINTS = new Set(['bump', 'sling', 'target', 'lane', 'mover']);   // parts that can carry their own score
+  const OWN_POINTS = new Set(['bump', 'sling', 'target', 'lane', 'mover', 'boost', 'bash']);   // parts that can carry their own score
   const SWATCHES = ['#ff6854', '#ff9b59', '#ffd383', '#fff0ca', '#59edd2', '#42cfeb', '#c699ff', '#ff78bc', '#c1d2e5'];
   // the fixed cabinet, as in the game: outer walls, shooter lane, outlane walls, inlane guides, flippers
   // same corner rounding as games/pinball.py fillet(): arcs instead of sharp joins
@@ -415,6 +422,11 @@
     }
     ctx.fillStyle = '#ffffff0c'; ctx.fillRect(X[0] - .1, Y[1], X[1] - X[0] + .2, 14.95 - Y[1] + .5);   // too close to the flippers
     for (const r of cabinetRails()) { seg(...r, '#17152f', .3); seg(...r, '#c1d2e5', .14); }
+    if (!(state.closed && state.cabinet !== 'classic')) {                // one-way outlane guards
+      for (const g of [[0.36, 11.65, 0.0, 10.65], [8.8, 10.65, 8.44, 11.65]]) {
+        seg(...g, '#17152f', .2); seg(...g, '#ffd383', .09);
+      }
+    }
     seg(8.8, 1.2, 8.8, 3.1, '#ffd383', .1);                              // the one-way gate
     flipPair(restOf(), flipsNow()).forEach(([fx, fy, a], i) => {
       seg(fx, fy, fx + FLIP_LEN * Math.cos(a), fy + FLIP_LEN * Math.sin(a), '#211b40', .5); seg(fx, fy, fx + FLIP_LEN * Math.cos(a), fy + FLIP_LEN * Math.sin(a), '#42cfeb', .32);
@@ -490,10 +502,16 @@
       it.k === 'ring' ? ctx.stroke() : ctx.fill(); ctx.restore();
       if (it.fx && !live) { ctx.setLineDash([.08, .07]); disc(it.x, it.y, it.r + .14, null, it.fx.c2); ctx.setLineDash([]); }        // marks a decal with a light effect
       if (on) disc(it.x, it.y, it.r + .1, null, glow);
+    } else if (it.k === 'boost') {
+      seg(it.x, it.y, it.x2, it.y2, '#17152f', .42); seg(it.x, it.y, it.x2, it.y2, it.c + '66', .3);
+      const dx = it.x2 - it.x, dy = it.y2 - it.y;
+      arrow((it.x + it.x2) / 2, (it.y + it.y2) / 2, dx, dy, it.c);
+      if (on) seg(it.x, it.y, it.x2, it.y2, '#ffffff55', .48);
     } else if (d.shape === 'pr') {
       if (it.k === 'magnet') { ctx.setLineDash([.12, .12]); disc(it.x, it.y, it.r, '#59edd214', '#59edd2'); ctx.setLineDash([]); disc(it.x, it.y, .16, it.c); }
       else if (it.k === 'saucer') { disc(it.x, it.y, it.r + .07, '#252049'); disc(it.x, it.y, it.r, '#0c0a1c', it.c); }
       else if (it.k === 'post') { disc(it.x, it.y, it.r + .05, '#252049'); disc(it.x, it.y, it.r, it.c); }
+      else if (it.k === 'bash') { disc(it.x, it.y, it.r + .12, '#ffd383'); disc(it.x, it.y, it.r + .04, '#252049'); disc(it.x, it.y, it.r, it.c); disc(it.x, it.y, it.r * .45, '#fff0ca'); }
       else { disc(it.x, it.y, it.r + .1, '#fff3a8'); disc(it.x, it.y, it.r + .02, '#211c3d'); disc(it.x, it.y, it.r - .08, it.c); disc(it.x, it.y, .18, '#fff0ca'); }
       if (on) disc(it.x, it.y, it.r + .16, null, glow);
     } else if (d.shape === 'a') {

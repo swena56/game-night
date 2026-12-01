@@ -14,11 +14,11 @@ from uuid import uuid4
 from .layout import STEP, Layout, closest
 from .rules import Rules
 
-SHOT_OF = dict(orbit="orbit", lane="lane", skill="lane", target="target", spinner="spinner", ramp="ramp", jackpot="ramp", super="ramp", hurry="spinner")
+SHOT_OF = dict(orbit="orbit", lane="lane", skill="lane", target="target", spinner="spinner", ramp="ramp", ramp_base="ramp", jackpot="ramp", super="ramp", hurry="spinner", boost="boost", bash="bash", bash_burst="bash")
 SPEED_CAP = 42
 # Per-ball state: the table swaps these between the main ball and each extra multiball ball.
 BALL_STATE = ("x", "y", "vx", "vy", "height", "ramp_ticks", "rollovers", "skill", "smooth_launch",
-              "still", "still_origin", "jackpot_shot", "saucer_ticks", "subway_ticks", "english", "orbit_ticks", "hole_ticks", "hole_at", "portal_cool")
+              "still", "still_origin", "jackpot_shot", "lit_ramp_shot", "saucer_ticks", "subway_ticks", "english", "orbit_ticks", "hole_ticks", "hole_at", "portal_cool")
 
 
 @dataclass
@@ -76,6 +76,10 @@ class Table:
     sling_cool: dict = field(default_factory=dict)   # sling index -> ticks until it can fire again
     sling_run: int = 0           # sling kicks in a row with nothing else in between
     sling_rest: int = 0          # ticks the slings stay soft after juggling the ball
+    boost_cool: dict = field(default_factory=dict)   # boost pad index -> cooldown ticks
+    bash_charge: list = field(default_factory=list)  # hits accumulated on each bash core (resets on overload)
+    clack_pos: tuple = None                          # (x, y) of a hard multiball ball-to-ball collision this tick
+    clack_ticks: int = 0                             # keeps clack_pos visible across 30 Hz snapshots briefly
     spin: float = 0
     spin_left: float = 0
     still: int = 0
@@ -85,6 +89,7 @@ class Table:
     save_used: bool = False
     jackpot_ticks: int = 0
     jackpot_shot: bool = False
+    lit_ramp_shot: bool = True
     lane_bits: int = 0
     mult: int = 1
     bumper_hits: int = 0
@@ -143,6 +148,8 @@ class Table:
         self.still_origin = lay.launch if self.still_origin is None else self.still_origin
         self.lit = self.next_shot(rules.first_lit) if self.lit is None else self.lit
         self.skill_lane = len(lay.lanes) // 2     # the lit skill-shot lane starts in the middle and rotates each ball
+        if not self.bash_charge and lay.bashes:
+            self.bash_charge = [0] * len(lay.bashes)
 
     # -- scoring ---------------------------------------------------------------------------------
 
@@ -339,6 +346,11 @@ class Table:
         self.lane_bits = self.locked = 0
         self.others.clear()
         self.hurry_ticks = 0
+        self.boost_cool.clear()
+        self.clack_pos = None
+        self.clack_ticks = 0
+        if self.bash_charge:
+            self.bash_charge[:] = [0] * len(self.bash_charge)
         if self.hold and not self.tilt:
             self.hold = False                  # the bonus and its multiplier carry to the next ball
         else:
@@ -404,34 +416,50 @@ class Table:
     def move_flippers(self):
         previous = self.angles[:]
         for i, (_, _, rest, up) in enumerate(self.layout.flippers):
-            side = i % 2                       # extra flippers follow the left / right button of their side
+            side = i if i < 2 else (1 if rest > math.pi / 2 else 0)  # extra flippers follow the left / right button of their side
             active = not self.tilt and (self.held & (1 << side) or self.buffer[side])
             target = up if active else rest
-            speed = (31 * self.rules.flipper_power[i % 2] if active else 20) * STEP
+            speed = (31 * self.rules.flipper_power[side] if active else 20) * STEP
             self.angles[i] += max(-speed, min(speed, target - self.angles[i]))
             self.buffer[side] = max(0, self.buffer[side] - 1) if i < 2 else self.buffer[side]
         return previous
 
     def flipper_contact(self, i, start, elapsed):
         lay = self.layout
-        ax, ay, _, _ = lay.flippers[i]
+        ax, ay, rest, up = lay.flippers[i]
         travel = self.angles[i] - start
         angle = start + travel * elapsed
         bx, by = ax + lay.flipper_length * math.cos(angle), ay + lay.flipper_length * math.sin(angle)
         cx, cy = closest(self.x, self.y, ax, ay, bx, by)
         speed = travel / STEP
-        # a still (resting or held) flipper gives a dead catch; a swinging one gives a live bounce
+        # a held raised bat gives a soft live catch / cradle; a resting bat gives a lively dead-flipper bounce
         moving = abs(speed) > 1
-        # a slow ball rolled along a swinging bat is dribbled off softly instead of being thrown
-        bounce = 0.3 if not moving else 0.35 if math.hypot(self.vx, self.vy) < 3 else 0.55
-        touched = self.contact(cx, cy, lay.ball + lay.flipper_radius, bounce, 0,
-                               -(cy - ay) * speed, (cx - ax) * speed)
+        raised = abs(self.angles[i] - up) < 1e-6
+        if not moving:
+            bounce = 0.16 if raised else 0.36
+        else:
+            # a slow ball rolled along a swinging bat is dribbled off softly instead of being thrown
+            bounce = 0.35 if math.hypot(self.vx, self.vy) < 3 else 0.50
+        rx, ry = cx - ax, cy - ay
+        touched = self.contact(cx, cy, lay.ball + lay.flipper_radius, bounce, 0, -ry * speed, rx * speed)
+        if touched and moving:
+            if (up - rest) * travel > 0:
+                # rubber grip along the swinging bat fans shots smoothly from base backhands to tip cross-shots
+                tx, ty = math.cos(angle), math.sin(angle)
+                along = math.hypot(rx, ry) / max(lay.flipper_length, 0.1)
+                sweep = (along - 0.45) * 4.8
+                self.vx += tx * sweep
+                self.vy += ty * sweep
+            spd = math.hypot(self.vx, self.vy)
+            if spd > 46.0:
+                scale = 46.0 / spd
+                self.vx *= scale
+                self.vy *= scale
         self.flip_contact = self.flip_contact or touched
-        raised = abs(self.angles[i] - lay.flippers[i][3]) < 1e-6
         if touched and raised and not moving \
-                and math.hypot(self.vx, self.vy) < 4:   # (#269) only a raised bat catches: on a resting one the ball rolls free
-            self.vx *= 0.96        # a slow ball cradles on the bat and rolls to a stop
-            self.vy *= 0.96
+                and math.hypot(self.vx, self.vy) < 5.5:   # (#269) only a raised bat catches: on a resting one the ball rolls free
+            self.vx *= 0.90        # a slow ball cradles cleanly on the raised bat
+            self.vy *= 0.90
 
     def mechanisms(self, old_y):
         lay, rules = self.layout, self.rules
@@ -444,6 +472,10 @@ class Table:
             # a one-way flap is a wall only for a ball on its left side (travelling a -> b); from the right it swings open
             if (bx - ax) * (self.y - ay) - (by - ay) * (self.x - ax) > 0:
                 self.segment((ax, ay, bx, by), bounce=0.5)
+        for ax, ay, bx, by in lay.outlane_guards:
+            # cabinet outlane deflectors steer falling wall-hugging balls inward, while opening freely for upward kickback / orbit shots
+            if (bx - ax) * (self.y - ay) - (by - ay) * (self.x - ax) > 0:
+                self.segment((ax, ay, bx, by), bounce=0.55)
         for i in list(self.sling_cool):
             self.sling_cool[i] -= 1
             if self.sling_cool[i] <= 0:
@@ -579,6 +611,40 @@ class Table:
                         if not self.tilt:
                             self.signal("portal", rules.portal)
                         break
+        for i, (ax, ay, bx, by) in enumerate(lay.boosts):
+            if i in self.boost_cool or self.height:
+                continue
+            cx, cy = closest(self.x, self.y, ax, ay, bx, by)
+            if math.hypot(self.x - cx, self.y - cy) < ball + 0.24:
+                dx, dy = bx - ax, by - ay
+                length = math.hypot(dx, dy) or 1.0
+                ux, uy = dx / length, dy / length
+                along = self.vx * ux + self.vy * uy
+                if along >= -2.5:
+                    perp = self.vx * -uy + self.vy * ux
+                    launch = min(32.0, max(along + 8.5, rules.boost_speed))
+                    self.vx = ux * launch - uy * perp * 0.55
+                    self.vy = uy * launch + ux * perp * 0.55
+                    self.english *= 0.4
+                    self.boost_cool[i] = rules.boost_cooldown
+                    if not self.tilt:
+                        self.signal(f"boost{i}", self.pts("boost", i, rules.boost))
+        for i, (x, y, radius) in enumerate(lay.bashes):
+            if self.contact(x, y, ball + radius, 0.82, 0 if self.tilt else 10.5):
+                if not self.tilt:
+                    while len(self.bash_charge) <= i:
+                        self.bash_charge.append(0)
+                    self.bash_charge[i] += 1
+                    if self.bash_charge[i] >= rules.bash_hits:
+                        self.bash_charge[i] = 0
+                        for t_idx in range(len(lay.targets)):
+                            if not (self.bank & (1 << t_idx)):
+                                self.bank |= 1 << t_idx
+                                break
+                        self.jackpot_pool += rules.jackpot_growth * 5
+                        self.signal("bash_burst", rules.bash_burst)
+                    else:
+                        self.signal(f"bash{i}", self.pts("bash", i, rules.bash))
         if lay.saucer and not self.saucer_ticks:
             cx, cy, radius = lay.saucer
             if math.hypot(self.x - cx, self.y - cy) < radius * 0.7 and math.hypot(self.vx, self.vy) < 22:
@@ -602,12 +668,15 @@ class Table:
             rx, ry = lay.ramp
             jackpot = bool(self.jackpot_ticks or self.others)
             lit = jackpot or self.bank == (1 << len(lay.targets)) - 1
-            if lit and -7 <= self.vy < -2 and self.y <= ry < old_y and abs(self.x - rx) < 0.65:
-                self.vy = abs(self.vy) * 0.6        # an under-powered shot rolls back down the ramp mouth
-                self.signal("rampfall")
-            if lit and self.vy < -7 and self.y <= ry < old_y and abs(self.x - rx) < 0.65:
-                self.ramp_ticks = 1
-                self.jackpot_shot = jackpot
+            if self.y <= ry < old_y and abs(self.x - rx) < 0.74:
+                fast = self.vy < -5.8 or (self.vy < -4.5 and math.hypot(self.vx, self.vy) >= 7.2)
+                if fast:
+                    self.ramp_ticks = 1
+                    self.jackpot_shot = jackpot
+                    self.lit_ramp_shot = lit
+                elif self.vy < -2:
+                    self.vy = abs(self.vy) * 0.6        # an under-powered shot rolls back down the ramp mouth
+                    self.signal("rampfall")
 
     # -- simulation ------------------------------------------------------------------------------
 
@@ -625,6 +694,14 @@ class Table:
             return
         self.ticks += 1
         self.post_glow = max(0, self.post_glow - 1)
+        if self.clack_ticks:
+            self.clack_ticks -= 1
+            if not self.clack_ticks:
+                self.clack_pos = None
+        for i in list(self.boost_cool):
+            self.boost_cool[i] -= 1
+            if self.boost_cool[i] <= 0:
+                del self.boost_cool[i]
         self.streak_ticks = max(0, self.streak_ticks - 1)
         self.bumper_heat *= 0.998
         self.save_ticks = max(0, self.save_ticks - 1)
@@ -679,6 +756,55 @@ class Table:
             else:
                 self.swap(k)
                 k += 1
+        if self.others:
+            self.collide_balls()
+
+    def collide_balls(self):
+        """Elastic steel-on-steel collisions between ground balls during multiball."""
+        min_d = 2 * self.layout.ball
+        def free_main():
+            return (not self.staged and not self.height and not self.ramp_ticks and not self.orbit_ticks
+                    and not self.subway_ticks and not self.saucer_ticks and not self.hole_ticks)
+        def free_other(b):
+            return (not b["height"] and not b["ramp_ticks"] and not b["orbit_ticks"]
+                    and not b["subway_ticks"] and not b["saucer_ticks"] and not b["hole_ticks"])
+        active = []
+        if free_main():
+            active.append(None)
+        for idx, b in enumerate(self.others):
+            if free_other(b):
+                active.append(idx)
+        for a_i in range(len(active)):
+            ia = active[a_i]
+            ax, ay, avx, avy = (self.x, self.y, self.vx, self.vy) if ia is None else (
+                self.others[ia]["x"], self.others[ia]["y"], self.others[ia]["vx"], self.others[ia]["vy"])
+            for b_i in range(a_i + 1, len(active)):
+                ib = active[b_i]
+                ob = self.others[ib]
+                dx, dy = ob["x"] - ax, ob["y"] - ay
+                d = math.hypot(dx, dy)
+                if 1e-6 < d < min_d:
+                    nx, ny = dx / d, dy / d
+                    push = (min_d - d) * 0.5 + 1e-4
+                    ax -= nx * push
+                    ay -= ny * push
+                    ob["x"] += nx * push
+                    ob["y"] += ny * push
+                    vn = (ob["vx"] - avx) * nx + (ob["vy"] - avy) * ny
+                    if vn < 0:
+                        j = -1.9 * vn * 0.5
+                        avx -= j * nx
+                        avy -= j * ny
+                        ob["vx"] += j * nx
+                        ob["vy"] += j * ny
+                        if -vn > 4.5:
+                            self.clack_pos = ((ax + ob["x"]) * 0.5, (ay + ob["y"]) * 0.5)
+                            self.clack_ticks = 12
+            if ia is None:
+                self.x, self.y, self.vx, self.vy = ax, ay, avx, avy
+            else:
+                oa = self.others[ia]
+                oa["x"], oa["y"], oa["vx"], oa["vy"] = ax, ay, avx, avy
 
     # -- multiball: extra balls are kept as state dicts and swapped in to reuse the one-ball physics ----
 
@@ -696,7 +822,7 @@ class Table:
 
     def free_ball(self, x, y, vx, vy):
         return dict(x=x, y=y, vx=vx, vy=vy, height=0, ramp_ticks=0, rollovers=0, skill=False,
-                    smooth_launch=False, still=0, still_origin=(x, y), jackpot_shot=False, saucer_ticks=0, subway_ticks=0, english=0.0, orbit_ticks=0, hole_ticks=0, hole_at=0, portal_cool=0)
+                    smooth_launch=False, still=0, still_origin=(x, y), jackpot_shot=False, lit_ramp_shot=True, saucer_ticks=0, subway_ticks=0, english=0.0, orbit_ticks=0, hole_ticks=0, hole_at=0, portal_cool=0)
 
     def run_ball(self, previous):
         lay = self.layout
@@ -873,7 +999,7 @@ class Table:
         self.ramp_ticks += 1
         if self.ramp_ticks > 115:
             self.ramp_ticks = 0
-            self.vx, self.vy = -4 if lay.ramp_exit[0] > lay.width * 0.44 else 4, 9      # roll off toward the middle
+            self.vx, self.vy = -4 if lay.ramp_exit[0] > lay.width * 0.44 else 4, 8.2      # roll off toward the middle
             if not self.tilt:
                 self.ramps += 1
                 if self.jackpot_shot:
@@ -885,7 +1011,7 @@ class Table:
                     self.jackpot_pool = 0
                     if rules.wizard_at and self.jackpots == rules.wizard_at and not self.wizards:
                         self.wizard()
-                else:
+                elif self.lit_ramp_shot:
                     self.bank = 0
                     self.jackpot_ticks = rules.jackpot_ticks
                     self.signal("ramp", rules.ramp)
@@ -893,6 +1019,13 @@ class Table:
                         self.start_mission()
                     if rules.lock_balls and not self.others:
                         self.lock_ball()
+                else:
+                    # an unlit ramp still rides physically, pays base ramp points and spots one standing target toward lighting 3x Ramp
+                    for i in range(len(lay.targets)):
+                        if not (self.bank & (1 << i)):
+                            self.bank |= 1 << i
+                            break
+                    self.signal("ramp_base", max(500, rules.ramp // 3))
 
     def wizard(self):
         """The reward for a run of jackpots: three extra balls, a full jackpot window and a big bonus."""
@@ -1022,6 +1155,10 @@ class Table:
                  "post": self.post_glow, "streak": self.bumper_streak if self.streak_ticks else 0, "hold": int(self.saucer_ticks > 0 or self.hole_ticks > 0), "held": self.holding(),
                  "movers": [[round(v, 2) for v in self.mover_at(i)] for i in range(len(self.layout.movers))],
                  "flips2": [round(a, 3) for a in self.angles[2:]],
-                 "under": int(self.subway_ticks > 0), "magnet": 2 if self.magnet_ticks else 1 if self.magnet_armed() and not self.magnet_cool else 0,
+                 "bash": self.bash_charge[:] if self.layout.bashes else [],
+                 "clack": [round(self.clack_pos[0], 2), round(self.clack_pos[1], 2)] if self.clack_pos else 0,
+                 "under": round(max(0.01, 1 - self.subway_ticks / self.rules.subway_ticks), 2) if self.subway_ticks and self.rules.subway_ticks else 0,
+                 "orbit_t": round(self.orbit_ticks / self.rules.orbit_ticks, 2) if self.orbit_ticks and self.rules.orbit_ticks else 0,
+                 "magnet": 2 if self.magnet_ticks else 1 if self.magnet_armed() and not self.magnet_cool else 0,
                  "mission": ([self.rules.missions[self.mission][0], self.mission_progress, self.rules.missions[self.mission][2],
                               math.ceil(self.mission_ticks / 240)] if self.mission >= 0 else None), "mode": self.mode, "clock": math.ceil(self.clock / 240)}]

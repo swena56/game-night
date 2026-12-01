@@ -24,6 +24,8 @@ RAILS = (
 )
 # Outlanes run down the walls outside the inlane guides; the left one holds a one-time kickback.
 OUTLANE = (0.9, 13.9)
+# One-way wall guards above both outlanes: steer falling wall-hugging balls inward while opening freely for upward kickback / orbit shots.
+OUTLANE_GUARDS = ((0.36, 11.65, 0.0, 10.65), (8.8, 10.65, 8.44, 11.65))
 # One-way gate: closed once the ball has left the shooter lane, so it cannot re-enter from the top.
 GATE = (8.8, 1.2, 8.8, 3.1)
 SLINGS = ((1.35, 10.75, 2.85, 12.5), (7.73, 10.75, 6.48, 12.6))
@@ -53,7 +55,7 @@ RAMP_EXIT = (7.75, 8.6)
 GOLDEN_HOUR = Layout(
     rails=RAILS, gate=GATE, slings=SLINGS, bumps=BUMPS, targets=TARGETS, lanes=ROLLOVERS,
     spinner=SPINNER, ramp=RAMP, ramp_exit=RAMP_EXIT, flippers=FLIPPERS, launch=LAUNCH,
-    outlane=OUTLANE, saucer=SAUCER, orbit=ORBIT, orbit_path=ORBIT_PATH, orbit_exit=ORBIT_EXIT, special=SPECIAL, posts=POSTS, magnet=MAGNET, subway=SUBWAY, subway_exit=SUBWAY_EXIT, width=WIDTH, height=HEIGHT, ball=BALL, flipper_length=LENGTH,
+    outlane=OUTLANE, outlane_guards=OUTLANE_GUARDS, saucer=SAUCER, orbit=ORBIT, orbit_path=ORBIT_PATH, orbit_exit=ORBIT_EXIT, special=SPECIAL, posts=POSTS, magnet=MAGNET, subway=SUBWAY, subway_exit=SUBWAY_EXIT, width=WIDTH, height=HEIGHT, ball=BALL, flipper_length=LENGTH,
     flipper_radius=FLIP_RADIUS, skill_charge=SKILL_CHARGE)
 LAYOUT = GOLDEN_HOUR.public()
 
@@ -65,7 +67,7 @@ NEON_RAILS = RAILS[:-2] + ((2.3, 9.4, 3.05, 10.3), (7.7, 9.4, 6.95, 10.3))
 NEON_ARCADE = Layout(
     rails=NEON_RAILS, gate=GATE, slings=SLINGS, bumps=NEON_BUMPS, targets=TARGETS, lanes=ROLLOVERS,
     spinner=SPINNER, ramp=RAMP, ramp_exit=RAMP_EXIT, flippers=NEON_FLIPPERS, launch=LAUNCH,
-    outlane=OUTLANE, saucer=SAUCER, orbit=ORBIT, orbit_path=ORBIT_PATH, orbit_exit=ORBIT_EXIT, special=SPECIAL, posts=POSTS, magnet=MAGNET, subway=SUBWAY, subway_exit=SUBWAY_EXIT, width=WIDTH, height=HEIGHT, ball=BALL, flipper_length=LENGTH,
+    outlane=OUTLANE, outlane_guards=OUTLANE_GUARDS, saucer=SAUCER, orbit=ORBIT, orbit_path=ORBIT_PATH, orbit_exit=ORBIT_EXIT, special=SPECIAL, posts=POSTS, magnet=MAGNET, subway=SUBWAY, subway_exit=SUBWAY_EXIT, width=WIDTH, height=HEIGHT, ball=BALL, flipper_length=LENGTH,
     flipper_radius=FLIP_RADIUS, skill_charge=SKILL_CHARGE, theme="neon")
 
 
@@ -120,7 +122,7 @@ SMOOTH_GUIDES = LEFT_GUIDE + RIGHT_GUIDE
 BASE_RAILS = SMOOTH_WALL + ((8.8, 3.1, 8.8, 17), (8.8, 16.25, 10, 16.25)) + SMOOTH_GUIDES
 # rails from here on are the livelier metal guides: the right inlane guide, then anything the table adds
 GUIDES_FROM = len(BASE_RAILS) - len(RIGHT_GUIDE)
-BARE_TABLE = Layout(rails=BASE_RAILS, flippers=FLIPPERS, launch=LAUNCH, gate=GATE, width=WIDTH, height=HEIGHT, ball=BALL,
+BARE_TABLE = Layout(rails=BASE_RAILS, flippers=FLIPPERS, launch=LAUNCH, gate=GATE, outlane_guards=OUTLANE_GUARDS, width=WIDTH, height=HEIGHT, ball=BALL,
                     flipper_length=LENGTH, flipper_radius=FLIP_RADIUS, skill_charge=SKILL_CHARGE, theme="custom",
                     guides_from=GUIDES_FROM, guide_run=len(RIGHT_GUIDE))
 
@@ -184,9 +186,9 @@ class Pinball(Game):
     howto = [
         "Pull down on the plunger shaft at the right side of the playfield and release to launch. You can also hold and release Space or Launch. Aim for the gold charge band for a skill shot: the lit gold lane pays 5,000 and changes every ball.",
         "Tap or click either half of the playfield to flip on that side. A and D, Z and /, either Shift key, the arrow keys, and the Flip buttons also work. On a gamepad use the triggers, bumpers or d-pad to flip, A to launch, and X, Y and B to nudge. Use Q, W, E or the nudge buttons to move the table; the fourth nudge tilts it and ends scoring until that ball drains.",
-        "Clear every target (the last one standing blinks), then shoot the ramp for 6,000 and start a 20-second jackpot round (12,000 per ramp shot; every fourth is a 50,000 super jackpot). The first ramp shot also locks your ball; the second releases it plus a spare for three-ball MULTIBALL, where every ramp shot is a jackpot and bumpers pay double. Each ramp shot also starts a 30-second mission (bumpers, spinner, slings or rollovers) worth a bonus. Eight jackpots in a game start a free four-ball Wizard multiball.",
+        "Shoot the ramp anytime for a base score and to spot a drop target. Clear every target (the last one standing blinks) to light the 3× Ramp for 6,000 and start a 20-second jackpot round (12,000 per ramp shot; every fourth is a 50,000 super jackpot). The first lit ramp shot also locks your ball; the second releases it plus a spare for three-ball MULTIBALL, where every ramp shot is a jackpot and bumpers pay double. Each lit ramp shot also starts a 30-second mission (bumpers, spinner, slings or rollovers) worth a bonus. Eight jackpots in a game start a free four-ball Wizard multiball.",
         "Complete all rollover lanes for a multiplier, a re-armed left kickback and an 8-second spinner hurry-up worth up to 15,000. The spinner and bumpers pay more the more you hit them, and five quick bumper hits in a row set off a Bumper Frenzy bonus that grows if the run keeps going. Every third hit on the lit 2× shot awards a mystery prize: bonus points, a ball save, a multiplier, or a held bonus that carries to your next ball.",
-        "Each ball has one automatic save during its first four seconds on the playfield, and once per game a centre post catches a draining ball. Neon Arcade is a busier table with four bumpers and bigger scores; its extra balls come at 60,000 and 160,000. Reach 40,000 and 120,000 on Golden Hour for an extra ball. Everyone plays three balls on a separate table. Highest score wins.",
+        "Each ball has one automatic save during its first six seconds on the playfield, and once per game a centre post catches a draining ball. Neon Arcade is a busier table with four bumpers and bigger scores; its extra balls come at 60,000 and 160,000. Reach 40,000 and 120,000 on Golden Hour for an extra ball. Everyone plays three balls on a separate table. Highest score wins.",
     ]
 
     def check_players(self, seated):
@@ -303,7 +305,8 @@ class Pinball(Game):
 
     def view(self, p):
         table = self.tables.get(p.id)
+        rules = table.rules if table else next((t.rules for t in self.tables.values()), TABLES[getattr(self, "table_id", "golden")][1].rules)
         return {"pinball": {**self.snapshot(), "layout": self.layout_public(), "table": getattr(self, "table_id", "golden"),
-                            "extra": list(TABLES[getattr(self, "table_id", "golden")][1].rules.extra_ball_scores), "solo": self.solo,
+                            "extra": list(rules.extra_ball_scores), "solo": self.solo,
                             "me": p.id if table and not table.departed else None,
                             "epoch": table.epoch if table else None}}

@@ -6,13 +6,13 @@
     KeyQ: -1, KeyW: -2, KeyE: -3,
   };
   const messages = {
-    skill: 'Skill shot +5,000', spinner: 'Spinner +100', ramp: 'Ramp +6,000 · Jackpot lit', jackpot: 'Jackpot +12,000', save: 'Ball saved · Auto launch',
+    skill: 'Skill shot +5,000', spinner: 'Spinner +100', ramp: 'Ramp +6,000 · Jackpot lit', ramp_base: 'Ramp +2,000 · Target spotted', jackpot: 'Jackpot +12,000', save: 'Ball saved · Auto launch',
     tilt: 'TILT · scoring suspended', nudge: 'Table nudged', mult: 'Multiplier up!', kickback: 'Kickback!', extra: 'EXTRA BALL!', post: 'Centre post save!', hurry: 'HURRY-UP +15,000', super: 'SUPER JACKPOT +50,000',
     mystery_points: 'Mystery · +10,000', mystery_save: 'Mystery · Ball save 10s', mystery_mult: 'Mystery · Multiplier up!', mystery_hold: 'Mystery · Bonus held', lock: 'Ball locked', mission: 'Mission complete +5,000', bank: 'Target bank cleared +2,000', wizard: 'WIZARD MODE · Four balls, jackpots lit!', multiball: 'MULTIBALL · Shoot the ramp for jackpots +5,000',
-    frenzy: 'BUMPER FRENZY +2,500', portal: 'Portal +250', hole: 'Kicker hole +1,000', mover: 'Moving target +300', saucer: 'Saucer +1,000', subway: 'Subway +2,000', magnet: 'Magnet grab +1,500', special: 'SPECIAL · Ball save +5,000', danger: 'DANGER · One more nudge tilts', rampfall: 'Ramp shot fell back', orbit: 'Orbit +3,000', search: 'Ball search', drain: 'Ball drained', done: 'Run complete', recovery: 'Ball freed',
+    frenzy: 'BUMPER FRENZY +2,500', bash_burst: 'CORE OVERLOAD +3,000', portal: 'Portal +250', hole: 'Kicker hole +1,000', mover: 'Moving target +300', saucer: 'Saucer +1,000', subway: 'Subway +2,000', magnet: 'Magnet grab +1,500', special: 'SPECIAL · Ball save +5,000', danger: 'DANGER · One more nudge tilts', rampfall: 'Ramp shot fell back', orbit: 'Orbit +3,000', search: 'Ball search', drain: 'Ball drained', done: 'Run complete', recovery: 'Ball freed',
   };
-  const sounds = { frenzy: 'pbank', portal: 'psave', skill: 'pskill', ramp: 'pramp', jackpot: 'pjackpot', save: 'psave', tilt: 'wrong', nudge: 'thud', mult: 'cheer', kickback: 'pkick', extra: 'pknock', danger: 'wrong', rampfall: 'rail', search: 'pkick', post: 'psave', hurry: 'pjackpot', super: 'pjackpot', mystery_points: 'cheer', mystery_save: 'psave', mystery_mult: 'cheer', mystery_hold: 'pskill', lock: 'psave', multiball: 'pjackpot', wizard: 'pjackpot', mission: 'cheer', saucer: 'ptarget', subway: 'pramp', magnet: 'pskill', special: 'psave', orbit: 'pramp', search: 'pkick', bonus: 'cheer', spinner: 'pspin', drain: 'groan', done: 'groan' };
-  const prefixes = { bumper: 'Bumper +100', sling: 'Slingshot +50', lane: 'Rollover +500', target: 'Target +250', mover: 'Moving target +300' };
+  const sounds = { frenzy: 'pbank', bash_burst: 'pjackpot', portal: 'psave', skill: 'pskill', ramp: 'pramp', ramp_base: 'pramp', jackpot: 'pjackpot', save: 'psave', tilt: 'wrong', nudge: 'thud', mult: 'cheer', kickback: 'pkick', extra: 'pknock', danger: 'wrong', rampfall: 'rail', search: 'pkick', post: 'psave', hurry: 'pjackpot', super: 'pjackpot', mystery_points: 'cheer', mystery_save: 'psave', mystery_mult: 'cheer', mystery_hold: 'pskill', lock: 'psave', multiball: 'pjackpot', wizard: 'pjackpot', mission: 'cheer', saucer: 'ptarget', subway: 'pramp', magnet: 'pskill', special: 'psave', orbit: 'pramp', bonus: 'cheer', spinner: 'pspin', drain: 'groan', done: 'groan' };
+  const prefixes = { bumper: 'Bumper +100', sling: 'Slingshot +50', lane: 'Rollover +500', target: 'Target +250', mover: 'Moving target +300', boost: 'Turbo boost +200', bash: 'Bash core +400' };
   const label = (event, row) => {
     if (event === 'bonus' && row) return `Ball bonus +${row[BONUS].toLocaleString()}`;
     const text = messages[event] || prefixes[event?.replace(/[0-9]$/, '')] || '';
@@ -20,9 +20,9 @@
     return row?.[POINTS] > 0 && !event.startsWith('mystery_') ? text.replace(/\+[\d,]+/, `+${row[POINTS].toLocaleString()}`) : text;
   };
   const sound = (event) => sounds[event] || (/^bumper/.test(event) ? 'pbumper' : /^sling/.test(event) ? 'psling' :
-    /^lane/.test(event) ? 'plane' : /^target/.test(event) ? 'ptarget' : 'pop');
+    /^lane/.test(event) ? 'plane' : /^target/.test(event) ? 'ptarget' : /^boost/.test(event) ? 'pramp' : /^bash/.test(event) ? 'ptarget' : 'pop');
   const soundArg = (event, row) => (/^bumper/.test(event) ? (Number(event.slice(6)) || 0) + 100 * (row?.[STATS]?.streak || 0) : /^lane/.test(event) ? Number(event.slice(4)) || 0 :
-    /^target/.test(event) ? Number(event.slice(6)) || 0 : undefined);
+    /^target/.test(event) ? Number(event.slice(6)) || 0 : /^bash/.test(event) ? (row?.[STATS]?.bash?.[Number(event.slice(4)) || 0] || 0) : undefined);
   // each table keeps its own personal best and top-scores list
   // the ball's trail warms from ivory to hot orange as the bonus multiplier climbs (1x..5x)
   const TRAIL_TINT = ['255,240,202', '255,226,150', '255,200,110', '255,160,90', '255,110,90'];
@@ -100,8 +100,8 @@
   const calm = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   // The backglass: an animated skyline painted behind the score panel. Golden Hour is a dusk with a sun, drifting
-  // ridges and twinkling stars; Neon Arcade a magenta sun over a scrolling city. Big events flare through it.
-  function glassArt(marquee, neon) {
+  // ridges and twinkling stars; Neon Arcade a magenta sun over a scrolling city; Star Cadet a deep cosmic nebula.
+  function glassArt(marquee, style) {
     const canvas = document.createElement('canvas');
     canvas.className = 'pb-glass';
     canvas.setAttribute('aria-hidden', 'true');
@@ -109,7 +109,8 @@
     const c = canvas.getContext('2d');
     if (!c) return null;
     const size = sizeOf(marquee);
-    const stars = Array.from({ length: 26 }, (_, i) => [((i * 37) % 100) / 100, ((i * 53) % 55) / 100, (i % 5) + 1]);
+    const neon = style === 'neon', star = style === 'star';
+    const stars = Array.from({ length: star ? 42 : 26 }, (_, i) => [((i * 37) % 100) / 100, ((i * 53) % (star ? 90 : 55)) / 100, (i % 5) + 1]);
     const towers = Array.from({ length: 22 }, (_, i) => [i / 22, .05 + (((i * 7) % 9) / 9) * .5, .035 + (i % 3) * .012]);
     let react = { kind: '', at: -1e9 };
     const ridge = (w, h, base, amp, speed, now, color, seed) => {
@@ -130,20 +131,29 @@
         const flare = Math.max(0, 1 - age / 1.6);
         const sky = c.createLinearGradient(0, 0, 0, H);
         if (neon) { sky.addColorStop(0, '#0c0624'); sky.addColorStop(.6, '#3a0f55'); sky.addColorStop(1, '#8a1f78'); }
+        else if (star) { sky.addColorStop(0, '#070b24'); sky.addColorStop(.55, '#191d4f'); sky.addColorStop(1, '#312361'); }
         else { sky.addColorStop(0, '#241a45'); sky.addColorStop(.55, '#7a3a5c'); sky.addColorStop(1, '#f08a4b'); }
         c.fillStyle = sky; c.fillRect(0, 0, W, H);
-        if (!neon) for (const [x, y, k] of stars) { c.globalAlpha = .35 + .35 * Math.sin(t / 500 * k + x * 9); c.fillStyle = '#fff0ca'; c.fillRect(x * W, y * H, 1.4, 1.4); }
+        if (!neon) for (const [x, y, k] of stars) { c.globalAlpha = .35 + .45 * Math.sin(t / 480 * k + x * 9); c.fillStyle = star && k === 1 ? '#59edd2' : '#fff0ca'; c.fillRect(x * W, y * H, star && k > 3 ? 1.8 : 1.4, star && k > 3 ? 1.8 : 1.4); }
         c.globalAlpha = 1;
-        // the sun, swelling with jackpot-type events
-        const sx = W * .5, sy = H * (neon ? .5 : .8), sr = H * (.34 + .12 * flare * (react.kind === 'jackpot' || react.kind === 'super' ? 1 : .4)) + Math.sin(t / 1800) * 1.5;
+        // the sun or ringed planet, swelling with jackpot-type events
+        const sx = W * .5, sy = H * (neon ? .5 : star ? .56 : .8), sr = H * ((star ? .28 : .34) + .12 * flare * (react.kind === 'jackpot' || react.kind === 'super' ? 1 : .4)) + Math.sin(t / 1800) * 1.5;
         if (flare && ['jackpot', 'super', 'hurry', 'mission', 'extra'].includes(react.kind)) {
           c.save(); c.translate(sx, sy); c.rotate(t / 4000); c.fillStyle = `rgba(255,222,150,${.35 * flare})`;
           for (let i = 0; i < 12; i++) { c.rotate(Math.PI / 6); c.beginPath(); c.moveTo(0, 0); c.lineTo(W * .7, -7); c.lineTo(W * .7, 7); c.closePath(); c.fill(); }
           c.restore();
         }
         const sun = c.createLinearGradient(0, sy - sr, 0, sy + sr);
-        if (neon) { sun.addColorStop(0, '#ff6ad5'); sun.addColorStop(1, '#ff3ea5'); } else { sun.addColorStop(0, '#fff0ca'); sun.addColorStop(1, '#ffb25a'); }
+        if (neon) { sun.addColorStop(0, '#ff6ad5'); sun.addColorStop(1, '#ff3ea5'); }
+        else if (star) { sun.addColorStop(0, '#75e6ff'); sun.addColorStop(1, '#4a6cff'); }
+        else { sun.addColorStop(0, '#fff0ca'); sun.addColorStop(1, '#ffb25a'); }
         c.fillStyle = sun; c.beginPath(); c.arc(sx, sy, sr, 0, Math.PI * 2); c.fill();
+        if (star) {
+          c.save(); c.translate(sx, sy); c.rotate(-.24);
+          c.strokeStyle = 'rgba(255,211,131,.7)'; c.lineWidth = 2;
+          c.beginPath(); c.ellipse(0, 0, sr * 1.9, sr * .38, 0, 0, Math.PI * 2); c.stroke();
+          c.restore();
+        }
         if (neon) { c.fillStyle = '#3a0f55'; for (let i = 1; i < 5; i++) c.fillRect(sx - sr, sy + (i - 2) * sr * .28, sr * 2, i * .9); }
         if (neon) {
           for (const [x, hgt, wid] of towers) {
@@ -151,7 +161,7 @@
             c.fillStyle = '#150a2e'; c.fillRect(tx, H - th, wid * W, th);
             c.fillStyle = '#ff9bf0'; for (let r = 0; r < 3; r++) c.fillRect(tx + 2 + r * 4, H - th + 4 + ((x * 100 | 0) % 3) * 5, 1.5, 1.5);
           }
-        } else {
+        } else if (!star) {
           ridge(W, H, H * .98, H * .1, .004, t, '#3a2a5e', 1);
           ridge(W, H, H * 1.0, H * .09, .009, t, '#2a2049', 3);
           ridge(W, H, H * 1.04, H * .08, .016, t, '#1a1633', 5);
@@ -200,7 +210,7 @@
 
   // Flasher domes: bright lamps under coloured domes that flare on big awards and glow while a jackpot round runs.
   const FLASHERS = [[3, 1.8], [5.5, 1.8]];
-  const FLASH_EVENTS = new Set(['ramp', 'jackpot', 'super', 'multiball', 'wizard', 'lock', 'mission', 'extra', 'hurry', 'mult']);
+  const FLASH_EVENTS = new Set(['ramp', 'jackpot', 'super', 'multiball', 'wizard', 'lock', 'mission', 'extra', 'hurry', 'mult', 'bash_burst']);
   const flasherColor = (row, flash) => row[TILT] ? null : FLASH_EVENTS.has(flash) ? palette.ivory : row[OTHERS]?.length ? palette.teal :
     row[JACKPOT] ? palette.gold : null;
 
@@ -333,6 +343,16 @@
       return Math.max(0, Math.min(1, (left - Math.min(1, (now - since) / 1000)) / total));
     };
   };
+  // Shared playfield visual helpers (2D + 3D)
+  const flipperSide = (geo, i) => (i < 2 ? i : (geo.flips[i][2] > Math.PI / 2 ? 1 : 0));
+  const drainCenter = (geo) => (geo.flips?.length >= 2 ? (geo.flips[0][0] + geo.flips[1][0]) / 2 : 5);
+  const inSkillBand = (geo, row) => !!row[STAGED] && geo.skill && row[CHARGE] >= geo.skill[0] && row[CHARGE] <= geo.skill[1];
+  const saveLampOn = (row, now, still) => !row[TILT] && row[SAVE] > 0 && !row[STAGED] && (row[SAVE] > 1 || still || Math.floor(now / 125) % 2 === 0);
+  const orbitPoint = (path, t) => {
+    if (!path?.length) return null;
+    const u = Math.max(0, Math.min(1, t)) * (path.length - 1), i = Math.min(path.length - 2, Math.floor(u)), f = u - i;
+    return [path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f];
+  };
 
   function flatRenderer(stage, geo, art) {
     const still = calm();
@@ -384,7 +404,16 @@
       return { ball, halo, unit };
     };
     // the ball keeps one size and stays round: swelling or stretching it reads as the ball itself changing size
-    const drawBall = (x, y) => c.drawImage(sprites.ball, x - geo.radius, y - geo.radius, geo.radius * 2, geo.radius * 2);
+    let rollPhase = 0, prevBall = null;
+    const drawBall = (x, y, phase = 0) => {
+      c.drawImage(sprites.ball, x - geo.radius, y - geo.radius, geo.radius * 2, geo.radius * 2);
+      if (!still) {
+        // subtle moving glint inside the steel sphere so slow rolls visibly read as rolling
+        const gx = x + Math.cos(phase) * geo.radius * .36, gy = y + Math.sin(phase) * geo.radius * .36;
+        c.fillStyle = 'rgba(255,250,240,.35)';
+        c.beginPath(); c.arc(gx, gy, geo.radius * .2, 0, Math.PI * 2); c.fill();
+      }
+    };
     let rippleTag = '', rippleAt = 0;
     const sweepState = {};
     const disc = (x, y, radius, color) => {
@@ -396,10 +425,48 @@
     const rail = ([ax, ay, bx, by], color, width) => line([[ax, ay], [bx, by]], width, color);
     const lamps = PinballArt.lights(geo);       // decals with a light effect are drawn live, not baked into the art
     const hits = hitTracker(), plungeAt = plungerSpring(), hurryLeft = hurryClock();
+    const sparks2d = [];
+    let lastSparkEv = -1, lastClackKey = '', lastSparkT = 0;
+    const spawnSparks2d = (x, y, color, count, speed = 5.5, dirAngle = null) => {
+      if (still) return;
+      for (let k = 0; k < count; k++) {
+        const a = dirAngle == null ? (k / count) * Math.PI * 2 + Math.random() * .5 : dirAngle + (Math.random() - .5) * .9;
+        const s = speed * (.45 + Math.random() * .75);
+        sparks2d.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, decay: 2.2 + Math.random() * 1.4, color });
+      }
+      if (sparks2d.length > 72) sparks2d.splice(0, sparks2d.length - 72);
+    };
     return {
-      draw(row, ball, flash, trail = [], gate = 0, others = []) {
+      draw(row, ball, flash, trail = [], gate = 0, others = [], _idle = false, flipAt = [0, 0]) {
         const tNow = performance.now();
+        const dtS = lastSparkT ? Math.min(.05, (tNow - lastSparkT) / 1000) : .016;
+        lastSparkT = tNow;
         hits.note(row, tNow);
+        if (!still && row[EVENT_ID] !== lastSparkEv) {
+          lastSparkEv = row[EVENT_ID];
+          const ev = row[EVENT] || '';
+          if (/^bumper\d+$/.test(ev)) {
+            const bi = Number(ev.slice(6)), b = geo.bumps[bi];
+            if (b) spawnSparks2d(b[0], b[1], paintOf(geo, 'bumps', bi, bumperColors[bi] || palette.gold), 9, 6.2);
+          } else if (/^target\d+$/.test(ev)) {
+            const ti = Number(ev.slice(6)), tr = geo.targets[ti];
+            if (tr) spawnSparks2d((tr[0] + tr[2]) / 2, (tr[1] + tr[3]) / 2, paintOf(geo, 'targets', ti, palette.red), 7, 5.2);
+          } else if (/^boost\d+$/.test(ev)) {
+            const bi = Number(ev.slice(5)), br = geo.boosts?.[bi];
+            if (br) spawnSparks2d((br[0] + br[2]) / 2, (br[1] + br[3]) / 2, paintOf(geo, 'boosts', bi, palette.teal), 10, 7.5, Math.atan2(br[3] - br[1], br[2] - br[0]));
+          } else if (/^bash\d+$/.test(ev)) {
+            const bi = Number(ev.slice(4)), bc = geo.bashes?.[bi];
+            if (bc) spawnSparks2d(bc[0], bc[1], paintOf(geo, 'bashes', bi, '#ff78bc'), 12, 6.8);
+          } else if (ev === 'bash_burst') {
+            (geo.bashes || []).forEach((bc, bi) => spawnSparks2d(bc[0], bc[1], bi ? palette.gold : palette.ivory, 20, 8.8));
+          }
+        }
+        const clack = row[STATS]?.clack;
+        const clackKey = clack ? `${clack[0]},${clack[1]}` : '';
+        if (clack && clackKey !== lastClackKey) {
+          lastClackKey = clackKey;
+          spawnSparks2d(clack[0], clack[1], palette.ivory, 10, 6.5);
+        } else if (!clack) lastClackKey = '';
         const ratio = GL3.level() === 'low' ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
         const width = Math.round(size.w * ratio);
         const height = Math.round(size.h * ratio);
@@ -459,8 +526,17 @@
           line(geo.orbit_path, .3, '#252049');
           line(geo.orbit_path, .08, open || flash === 'orbit' ? palette.teal : paintOf(geo, 'orbit', undefined, palette.steel));
           disc(ox, oy, orad * .6, flash === 'orbit' ? palette.ivory : open ? '#59edd266' : '#0c0a1c');
+          if (open && !still) {
+            c.beginPath(); c.arc(ox, oy, orad * (.7 + .2 * Math.sin(tNow / 240)), 0, Math.PI * 2);
+            c.strokeStyle = 'rgba(89,237,210,.45)'; c.lineWidth = .045; c.stroke();
+          }
           const ends = orbitEnds(geo), rim = open || flash === 'orbit' ? palette.teal : paintOf(geo, 'orbit', undefined, palette.steel);
           for (const g of [...ends.funnel, ...ends.flare]) { rail(g, '#252049', .13); rail(g, rim, .06); }
+          const ot = row[STATS]?.orbit_t || 0;
+          if (ot > 0) {
+            const pt = orbitPoint(geo.orbit_path, ot);
+            if (pt) { disc(pt[0], pt[1], .36, 'rgba(89,237,210,.35)'); disc(pt[0], pt[1], .16, palette.ivory); }
+          }
         }
         // the two outlane lamps: gold = ready; once the kickback has fired (red ✕) or the special has paid out (green ✓) it goes dark until re-armed
         const lampMark = (sx, sy, mark, color) => {
@@ -505,11 +581,69 @@
         (geo.flaps || []).forEach((r, i) => {          // one-way flaps: a thin hinged gate with a hinge dot
           rail(r, '#17152f', .2); rail(r, paintOf(geo, 'flaps', i, palette.gold), .09); disc(r[0], r[1], .1, palette.ivory);
         });
+        (geo.guards || []).forEach((r) => {            // cabinet one-way outlane guards: brushed chrome deflectors with brass wall mount
+          rail(r, '#17152f', .24); rail(r, palette.steel, .11); rail(r, '#ffffff66', .03);
+          disc(r[0], r[1], .09, palette.gold); disc(r[2], r[3], .09, palette.gold);
+        });
+        // Turbo boost pads: illuminated chevron accelerator strips
+        (geo.boosts || []).forEach(([x1, y1, x2, y2], i) => {
+          const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+          const col = paintOf(geo, 'boosts', i, palette.teal);
+          const age = hits.age('boost' + i, tNow, 420), fired = !still && age < 1;
+          rail([x1, y1, x2, y2], '#17152f', .44);
+          rail([x1, y1, x2, y2], fired ? palette.ivory : col + '55', .32);
+          const chase = still ? 0 : (tNow / 240) % 1;
+          for (let k = 0; k < 3; k++) {
+            const f = ((k / 3 + chase) % 1) * .76 + .12;
+            const cx = x1 + dx * f, cy = y1 + dy * f;
+            const tipX = cx + ux * .14, tipY = cy + uy * .14;
+            const lX = cx - ux * .08 + nx * .13, lY = cy - uy * .08 + ny * .13;
+            const rX = cx - ux * .08 - nx * .13, rY = cy - uy * .08 - ny * .13;
+            line([[lX, lY], [tipX, tipY], [rX, rY]], fired ? .08 : .055, fired ? palette.ivory : col);
+          }
+        });
+        // Bash cores: armored 3-hit crystal toys with radial charge segments and overload shockwaves
+        (geo.bashes || []).forEach(([bx, by, br], i) => {
+          const col = paintOf(geo, 'bashes', i, '#ff78bc');
+          const charge = row[STATS]?.bash?.[i] || 0;
+          const hitAge = hits.age('bash' + i, tNow, 460), burstAge = hits.age('bash_burst', tNow, 680);
+          const pop = still ? 1 : (hitAge < 1 ? 1 + .22 * Math.exp(-5 * hitAge) * Math.cos(hitAge * 16) : 1);
+          const r = br * pop;
+          disc(bx + .06, by + .06, r + .1, '#120d26aa');
+          disc(bx, by, r + .08, '#252049');
+          disc(bx, by, r, burstAge < 1 || hitAge < .25 ? palette.ivory : col);
+          // 3 radial charge arcs around the core showing progress to overload
+          for (let seg = 0; seg < 3; seg++) {
+            const a0 = -Math.PI / 2 + seg * (Math.PI * 2 / 3) + .14, a1 = a0 + Math.PI * 2 / 3 - .28;
+            const litSeg = charge > seg || (!still && burstAge < .6);
+            c.beginPath(); c.arc(bx, by, r + .14, a0, a1);
+            c.strokeStyle = litSeg ? palette.gold : '#38325c';
+            c.lineWidth = litSeg ? .09 : .05; c.stroke();
+          }
+          // inner faceted gem highlight
+          c.beginPath();
+          for (let v = 0; v < 6; v++) {
+            const va = v * Math.PI / 3 + (still ? 0 : tNow / 1400);
+            const vx = bx + Math.cos(va) * r * .52, vy = by + Math.sin(va) * r * .52;
+            v ? c.lineTo(vx, vy) : c.moveTo(vx, vy);
+          }
+          c.closePath(); c.fillStyle = charge >= 2 ? palette.gold : palette.ivory + 'bb'; c.fill();
+          if (!still && burstAge < 1) {
+            c.beginPath(); c.arc(bx, by, r + .2 + 1.8 * burstAge, 0, Math.PI * 2);
+            c.strokeStyle = `rgba(255,211,131,${.95 * (1 - burstAge)})`; c.lineWidth = .1 * (1 - burstAge) + .02; c.stroke();
+          }
+        });
         if (geo.portals) {
-          const [x1, y1, x2, y2, pr] = geo.portals, col = paintOf(geo, 'portal', undefined, palette.teal), t = performance.now() / 600;
+          const [x1, y1, x2, y2, pr] = geo.portals, col = paintOf(geo, 'portal', undefined, palette.teal), t = still ? 0 : tNow / 480;
+          const pAge = hits.age('portal', tNow, 520);
           for (const [px, py] of [[x1, y1], [x2, y2]]) {
             disc(px, py, pr + .1, '#252049'); disc(px, py, pr, '#0c0a1c');
-            c.beginPath(); c.arc(px, py, pr * (.55 + .25 * Math.abs(Math.sin(t))), 0, Math.PI * 2); c.strokeStyle = col; c.lineWidth = .05; c.stroke();
+            c.beginPath(); c.arc(px, py, pr * (.58 + .18 * Math.abs(Math.sin(t))), t, t + Math.PI * 1.35); c.strokeStyle = col; c.lineWidth = .055; c.stroke();
+            c.beginPath(); c.arc(px, py, pr * .36, -t * 1.4, -t * 1.4 + Math.PI * 1.15); c.strokeStyle = palette.ivory; c.lineWidth = .035; c.stroke();
+            if (!still && pAge < 1) {
+              c.beginPath(); c.arc(px, py, pr + .12 + .85 * pAge, 0, Math.PI * 2);
+              c.strokeStyle = `rgba(89,237,210,${.85 * (1 - pAge)})`; c.lineWidth = .06 * (1 - pAge) + .01; c.stroke();
+            }
           }
           if (row[EVENT] === 'portal') { disc(x1, y1, pr, '#ffffff66'); disc(x2, y2, pr, '#ffffff66'); }
         }
@@ -622,20 +756,45 @@
         });
         const sweep = laneSweep(sweepState, flash, geo.lanes.length);
         geo.lanes.forEach(([x, y], i) => {
+          const base = paintOf(geo, 'lanes', i, palette.teal);
+          const litLane = !row[TILT] && !!(row[LANES] & (1 << i));
+          const skillTarget = !row[TILT] && row[STAGED] && row[STATS]?.skill_lane === i;
+          const activeFlash = flash === 'lane' + i || flash === 'skill' || sweep === i;
+          if (litLane || skillTarget || activeFlash) {
+            const halo = skillTarget ? palette.gold : activeFlash ? palette.ivory : base;
+            c.globalAlpha = skillTarget ? (.35 + .25 * Math.sin(tNow / 180)) : .32;
+            disc(x, y, .36, halo);
+            c.globalAlpha = 1;
+          }
           disc(x, y, .26, '#252049');
-          disc(x, y, .2, flash === 'lane' + i || flash === 'skill' || sweep === i ? palette.ivory : row[STAGED] && row[STATS]?.skill_lane === i ? palette.gold : paintOf(geo, 'lanes', i, palette.teal));
+          if (activeFlash) disc(x, y, .2, palette.ivory);
+          else if (skillTarget) {
+            disc(x, y, .2, palette.gold);
+            if (!still) {
+              c.beginPath(); c.arc(x, y, .33 + .09 * Math.sin(tNow / 160), 0, Math.PI * 2);
+              c.strokeStyle = palette.gold; c.lineWidth = .045; c.stroke();
+            }
+          } else if (litLane) {
+            disc(x, y, .2, base);
+            disc(x, y, .08, '#ffffffcc');
+          } else {
+            disc(x, y, .2, '#1a1636');
+            c.beginPath(); c.arc(x, y, .18, 0, Math.PI * 2);
+            c.strokeStyle = row[TILT] ? '#38325c' : base + '88'; c.lineWidth = .045; c.stroke();
+          }
         });
         const lit = rampLit(row);
-        const rampHit = flash === 'ramp' || flash === 'jackpot';
+        const rampHit = flash === 'ramp' || flash === 'ramp_base' || flash === 'jackpot';
         const glow = rampHit ? palette.ivory : rampColor(row);
         if (geo.ramp) {
           const { rails, ties, arrows, mouth } = rampDetail(track), on = rampHit || lit, edge = on ? glow : paintOf(geo, 'ramp', undefined, palette.steel);
+          const chaseArrow = on && !still ? Math.floor(tNow / 170) % arrows.length : -1;
           c.beginPath();
           [...rails[0], ...[...rails[1]].reverse()].forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
           c.closePath(); c.fillStyle = on ? glow + '66' : '#8fb7ff4d'; c.fill();
           for (const tie of ties) line(tie, .045, edge);
           for (const side of rails) line(side, .09, edge);
-          for (const arrow of arrows) line(arrow, .07, on ? palette.ivory : '#fff0ca');
+          arrows.forEach((arrow, k) => line(arrow, chaseArrow === k ? .11 : .07, chaseArrow === k ? '#ffffff' : on ? palette.ivory : '#fff0ca88'));
           for (const flare of mouth) line(flare, .11, edge);
           if (rampHit || lit) disc(...geo.ramp, .35, glow + '55');
           disc(...geo.ramp, .21, rampHit || lit ? glow : '#38325c');
@@ -653,9 +812,31 @@
           c.lineCap = 'round';
         }
         if (geo.subway) {
-          const [wx, wy, wr] = geo.subway;
+          const [wx, wy, wr] = geo.subway, under = row[STATS]?.under || 0;
           disc(wx, wy, wr + .07, paintOf(geo, 'subway', undefined, '#252049'));
-          disc(wx, wy, wr, row[EVENT] === 'subway' || row[STATS]?.under ? '#59edd288' : '#0c0a1c');   // lit while a ball is underneath
+          disc(wx, wy, wr, row[EVENT] === 'subway' || under ? '#59edd288' : '#0c0a1c');   // lit while a ball is underneath
+          if (under > 0 && geo.subway_exit) {
+            const [ex, ey] = geo.subway_exit, gx = wx + (ex - wx) * under, gy = wy + (ey - wy) * under;
+            c.save(); c.setLineDash([.1, .14]); rail([wx, wy, ex, ey], 'rgba(89,237,210,.26)', .05); c.setLineDash([]); c.restore();
+            disc(gx, gy, geo.radius * 1.45, 'rgba(89,237,210,.26)');
+            disc(gx, gy, geo.radius * .9, 'rgba(255,240,202,.55)');
+          }
+        }
+        // Live Ball Save / Shoot Again diamond insert + Center Post pop-up between the main flippers
+        {
+          const dx = drainCenter(geo), dy = 15.76, saveOn = saveLampOn(row, tNow, still), postAge = hits.age('post', tNow, 720);
+          c.beginPath(); c.moveTo(dx, dy - .22); c.lineTo(dx + .22, dy); c.lineTo(dx, dy + .22); c.lineTo(dx - .22, dy); c.closePath();
+          c.fillStyle = flash === 'save' || flash === 'post' ? palette.ivory : saveOn ? palette.teal : '#1b1738';
+          c.fill();
+          c.strokeStyle = saveOn ? palette.ivory : '#59edd255'; c.lineWidth = .04; c.stroke();
+          if (saveOn) { c.globalAlpha = .28; disc(dx, dy, .38, palette.teal); c.globalAlpha = 1; }
+          if (!still && postAge < 1) {
+            const lift = Math.sin(postAge * Math.PI);
+            c.beginPath(); c.arc(dx, dy, .18 + .7 * postAge, 0, Math.PI * 2);
+            c.strokeStyle = `rgba(255,211,131,${.85 * (1 - postAge)})`; c.lineWidth = .055; c.stroke();
+            disc(dx, dy, .15 + .1 * lift, palette.gold);
+            disc(dx, dy, .08, palette.ivory);
+          }
         }
         if (geo.spinner) {
           const [sx, sy] = geo.spinner;
@@ -671,11 +852,12 @@
           }
         }
         geo.flips.forEach(([x, y], i) => {
-          const angle = i < 2 ? ball[3 + i] : row[STATS]?.flips2?.[i - 2] ?? geo.flips[i][2];
+          const side = flipperSide(geo, i), angle = i < 2 ? ball[3 + i] : row[STATS]?.flips2?.[i - 2] ?? geo.flips[i][2];
+          const firing = !still && tNow - (flipAt[side] || 0) < 110;
           // tapered rubber: round pivot end (r .26) to round tip (r .15)
           const ex = x + geo.length * Math.cos(angle), ey = y + geo.length * Math.sin(angle);
           const nx = -Math.sin(angle), ny = Math.cos(angle);
-          for (const [color, grow] of [['#211b40', .05], [flipperColors[i % 2], 0]]) {
+          for (const [color, grow] of [['#211b40', .05], [flipperColors[side], 0]]) {
             c.beginPath();
             c.moveTo(x + nx * (.26 + grow), y + ny * (.26 + grow));
             c.lineTo(ex + nx * (.15 + grow), ey + ny * (.15 + grow));
@@ -686,25 +868,47 @@
             c.fillStyle = color;
             c.fill();
           }
-          disc(x, y, .1, palette.gold);
+          if (firing) rail([x, y, ex, ey], '#ffffffbb', .09);
+          disc(x, y, .1, firing ? palette.ivory : palette.gold);
+          if (i >= 2) {
+            c.save(); c.fillStyle = '#17152f'; c.font = 'bold .22px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText(side ? 'R' : 'L', x, y + .01); c.restore();
+          }
         });
         const [launchX, launchY] = geo.launch;
         const pull = plungeAt(row[CHARGE] / 240, tNow, still), plungerY = launchY + .39 + .25 * pull, baseY = 17.15;
+        const inBand = inSkillBand(geo, row);
+        // subtle gold skill-shot release zone bracket right next to the plunger travel path
+        if (geo.skill) {
+          const sy0 = launchY + .39 + .25 * (geo.skill[0] / 240), sy1 = launchY + .39 + .25 * (geo.skill[1] / 240);
+          rail([launchX + .34, sy0, launchX + .34, sy1], inBand ? palette.ivory : palette.gold + 'cc', inBand ? .09 : .055);
+        }
         // the launch spring: a coil that squeezes (and warms to gold) as the plunger is pulled, a rod down its middle and a domed head
         const coil = [];
         for (let i = 0; i <= 18; i++) coil.push([launchX + (i % 2 ? .19 : -.19) * (i && i < 18 ? 1 : 0), plungerY + .12 + (baseY - plungerY - .12) * i / 18]);
-        rail([launchX, plungerY, launchX, baseY, ], '#2b2750', .09);
+        rail([launchX, plungerY, launchX, baseY], '#2b2750', .09);
         line(coil, .085, '#17152f');
-        line(coil, .05, pull > .8 ? palette.gold : palette.steel);
+        line(coil, .05, inBand ? palette.ivory : pull > .8 ? palette.gold : palette.steel);
         line(coil.map(([x, y]) => [x - .02, y]), .014, '#ffffff66');
-        if (pull > .02) disc(launchX, plungerY, .34, `rgba(255,211,131,${.28 * pull})`);
+        if (pull > .02) disc(launchX, plungerY, inBand ? .44 : .34, inBand ? 'rgba(255,211,131,.55)' : `rgba(255,211,131,${.28 * pull})`);
         rail([launchX - .2, plungerY, launchX + .2, plungerY], '#17152f', .27);
-        rail([launchX - .2, plungerY, launchX + .2, plungerY], palette.gold, .19);
+        rail([launchX - .2, plungerY, launchX + .2, plungerY], inBand ? palette.ivory : palette.gold, .19);
         rail([launchX - .15, plungerY - .05, launchX + .15, plungerY - .05], '#fff0ca99', .035);
         if (row[BALLS] && ball[2] > -.5) {
-          const tint = TRAIL_TINT[Math.min(row[MULT], 5) - 1] || TRAIL_TINT[0];
-          trail.forEach(([tx, ty], i) => disc(tx, ty, geo.radius * (.3 + .5 * i / trail.length), `rgba(${tint},${.05 + .14 * i / trail.length})`));
+          const hot = row[OTHERS]?.length > 0 || row[COMBO] >= 3;
+          const tint = hot ? '89,237,210' : (TRAIL_TINT[Math.min(row[MULT], 5) - 1] || TRAIL_TINT[0]);
+          if (trail.length > 1) {
+            for (let i = 1; i < trail.length; i++) {
+              const f = i / trail.length;
+              c.beginPath(); c.moveTo(trail[i - 1][0], trail[i - 1][1]); c.lineTo(trail[i][0], trail[i][1]);
+              c.strokeStyle = `rgba(${tint},${(.06 + .28 * f) * (hot ? 1.15 : 1)})`;
+              c.lineWidth = geo.radius * (.35 + 1.15 * f); c.stroke();
+            }
+          }
+          trail.forEach(([tx, ty], i) => disc(tx, ty, geo.radius * (.25 + .45 * i / trail.length), `rgba(${tint},${.06 + .16 * i / trail.length})`));
           const [x, y, z] = ball;
+          if (prevBall) rollPhase += Math.hypot(x - prevBall[0], y - prevBall[1]) / geo.radius;
+          prevBall = [x, y];
           // a fast ball burns brighter: a warm halo that grows with its speed
           const last = trail[trail.length - 1], speed = last ? Math.hypot(x - last[0], y - last[1]) : 0;
           if (!still && speed > .12) {
@@ -713,7 +917,9 @@
             c.drawImage(sprites.halo, x - reach, y - z * .14 - reach, reach * 2, reach * 2);
             c.globalAlpha = 1;
           }
-          disc(x + .1, y + .1, geo.radius * 1.25, '#26141483');
+          const heldBall = !!row[STATS]?.held;
+          const shOff = heldBall ? .03 : .1 + z * .09, shScale = heldBall ? 1.05 : 1.25 + z * .18;
+          disc(x + shOff, y + shOff, geo.radius * shScale, z > .15 ? '#1b0f1b58' : '#26141483');
           const ballY = y - z * .14;
           const bumperHit = flash?.startsWith('bumper');
           if (bumperHit) {
@@ -723,7 +929,7 @@
             c.lineWidth = .055;
             c.stroke();
           }
-          if (row[SAVE] > 0 && !row[STAGED]) {
+          if (saveLampOn(row, tNow, still)) {
             c.beginPath();
             c.arc(x, ballY, geo.radius * 1.9, 0, Math.PI * 2);
             c.fillStyle = 'rgba(94,230,200,.16)';
@@ -732,14 +938,31 @@
             c.lineWidth = .03;
             c.stroke();
           }
-          drawBall(x, ballY);
+          drawBall(x, ballY, rollPhase);
+        } else {
+          prevBall = null;
         }
         // multiball: the other balls in play
-        others.forEach(([ox, oy, oz]) => {
+        others.forEach(([ox, oy, oz], k) => {
           const oyy = oy - oz * .14;
-          disc(ox + .1, oy + .1, geo.radius * 1.25, '#26141483');
-          drawBall(ox, oyy);
+          disc(ox + .1 + oz * .09, oy + .1 + oz * .09, geo.radius * (1.25 + oz * .18), '#26141483');
+          drawBall(ox, oyy, rollPhase + k * 2.1);
         });
+        // live 2D impact spark particles + combo/multiball cabinet aura
+        for (let k = sparks2d.length - 1; k >= 0; k--) {
+          const p = sparks2d[k];
+          p.x += p.vx * dtS; p.y += p.vy * dtS; p.vx *= .92; p.vy *= .92; p.life -= p.decay * dtS;
+          if (p.life <= 0) { sparks2d.splice(k, 1); continue; }
+          c.globalAlpha = Math.max(0, p.life);
+          rail([p.x, p.y, p.x - p.vx * .03, p.y - p.vy * .03], p.color, .065 * p.life + .02);
+          c.globalAlpha = 1;
+        }
+        if (!still && !row[TILT] && (row[COMBO] >= 2 || others.length > 0 || row[JACKPOT] > 0)) {
+          const auraCol = others.length ? '89,237,210' : row[JACKPOT] > 0 ? '255,211,131' : '255,120,188';
+          const auraA = (.12 + .08 * Math.sin(tNow / 200)) * (others.length ? 1.3 : 1);
+          c.strokeStyle = `rgba(${auraCol},${auraA})`; c.lineWidth = .24;
+          c.strokeRect(.12, .12, geo.width - .24, geo.height - .24);
+        }
       },
       dispose: () => { canvas.remove(); back.remove(); },
     };
@@ -833,7 +1056,8 @@
     }
     const texture = new T.CanvasTexture(art);
     texture.anisotropy = lighting.low ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    const bedMaterial = material('#ffffff', 0, .7);
+    const bedMaterial = material('#ffffff', 0, .88);
+    if (!lighting.low) bedMaterial.envMapIntensity = .25;
     bedMaterial.map = texture;
     box(10.8, 18.3, .55, dark, 5, 8.5, -.31);
     const bed = mesh(new T.PlaneGeometry(10, 17), bedMaterial, 5, 8.5, 0);
@@ -885,6 +1109,7 @@
       disc(l.x, l.y, .17, .02, .035, dark);
       disc(l.x, l.y, .12, .03, .06, lamp(l.tag, INSERT_OFF, (row) => { const c = insertColor(l, row); return c === INSERT_OFF ? null : c.slice(0, 7); }));
     });
+    let orbitOrb = null;
     if (geo.orbit) {
       const orbitRail = lamp('orbit', paintOf(geo, 'orbit', undefined, palette.steel), row => row[STATS]?.orbit ? palette.teal : paintOf(geo, 'orbit', undefined, palette.steel));
       orbitRail.metalness = chrome.metalness;
@@ -896,6 +1121,9 @@
       }
       const ends = orbitEnds(geo);
       for (const g of [...ends.funnel, ...ends.flare]) rail(g, .07, .3, .32, chrome);
+      orbitOrb = new T.Mesh(new T.SphereGeometry(.2, 12, 8), new T.MeshBasicMaterial({ color: palette.teal, transparent: true, opacity: .85, depthWrite: false }));
+      orbitOrb.visible = false;
+      scene.add(orbitOrb);
     }
     if (geo.special) {
       const sx = (geo.special[0] + geo.width - 1.2) / 2, sy = geo.special[1] - 1;
@@ -907,13 +1135,24 @@
       disc(sx, sy, .27, .03, .04, brass);
       disc(sx, sy, .2, .04, .08, lamp('kicklamp', '#ff6854', row => row[KICK] ? palette.gold : '#ff6854'));
     }
+    let magnetField = null, magnetRing = null;
     if (geo.magnet) {
-      const [mx, my] = geo.magnet;
+      const [mx, my, mr] = geo.magnet;
       disc(mx, my, .24, .03, .03, brass);
       disc(mx, my, .16, .05, .05, lamp('magnet', '#38325c', row => row[STATS]?.magnet === 2 ? palette.ivory : row[STATS]?.magnet ? palette.teal : '#38325c'));
+      magnetField = new T.Mesh(new T.CircleGeometry(mr, 32), new T.MeshBasicMaterial({ color: palette.teal, transparent: true, opacity: 0, depthWrite: false }));
+      magnetField.rotation.x = -Math.PI / 2; magnetField.position.set(mx, .025, my); magnetField.visible = false;
+      scene.add(magnetField);
+      magnetRing = new T.Mesh(new T.TorusGeometry(mr * .65, .032, 6, 36), new T.MeshBasicMaterial({ color: palette.teal, transparent: true, opacity: 0, depthWrite: false }));
+      magnetRing.rotation.x = Math.PI / 2; magnetRing.position.set(mx, .06, my); magnetRing.visible = false;
+      scene.add(magnetRing);
     }
     (geo.rubbers || []).forEach((r, i) => rail(r, .15, .3, .2, material(paintOf(geo, 'rubbers', i, '#f2ecdd'), .8, .1)));
-    (geo.holes || []).forEach(([hx, hy, hr], i) => { disc(hx, hy, hr + .07, .05, .03, brass); disc(hx, hy, hr, .06, .02, material('#0c0a1c', .9, .1)); });
+    (geo.holes || []).forEach(([hx, hy, hr, ha], i) => {
+      const a = ha * Math.PI / 180, aimCol = material(paintOf(geo, 'holes', i, palette.gold), .4, .3);
+      disc(hx, hy, hr + .07, .05, .03, brass); disc(hx, hy, hr, .06, .02, material('#0c0a1c', .9, .1));
+      rail([hx + Math.cos(a) * hr * .65, hy + Math.sin(a) * hr * .65, hx + Math.cos(a) * (hr + .32), hy + Math.sin(a) * (hr + .32)], .08, .05, .04, aimCol);
+    });
     const moverMeshes = (geo.movers || []).map(([x1, y1, x2, y2], i) => {
       const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1);
       rail([x1, y1, x2, y2], .04, .5, .05, chrome);
@@ -921,11 +1160,21 @@
       m.rotation.y = -ang; return m;
     });
     (geo.flaps || []).forEach((r, i) => rail(r, .1, .5, .12, material(paintOf(geo, 'flaps', i, palette.gold), .4, .3)));
+    (geo.guards || []).forEach((r) => {
+      rail(r, .11, .34, .18, chrome);
+      disc(r[0], r[1], .09, .38, .2, brass);
+      disc(r[2], r[3], .09, .38, .2, brass);
+    });
+    const portalRings = [];
     if (geo.portals) {
       const [x1, y1, x2, y2, pr] = geo.portals, col = paintOf(geo, 'portal', undefined, palette.teal);
       const hole = material('#0c0a1c', .9, .1), glow = lamp('portal', col, row => row[EVENT] === 'portal' ? palette.ivory : null);
       for (const [px, py] of [[x1, y1], [x2, y2]]) {          // a bright ring round a dark mouth with a spark in it: a hole to aim at, not a lamp
         disc(px, py, pr + .09, .05, .03, brass); disc(px, py, pr + .02, .06, .05, glow); disc(px, py, pr * .72, .07, .06, hole); disc(px, py, pr * .22, .08, .07, glow);
+        const burst = new T.Mesh(new T.TorusGeometry(pr + .08, .035, 6, 32), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false }));
+        burst.rotation.x = Math.PI / 2; burst.position.set(px, .12, py); burst.visible = false;
+        scene.add(burst);
+        portalRings.push(burst);
       }
     }
     (geo.posts || []).forEach(([x, y, r], i) => disc(x, y, r, .4, .2, lamp('post', paintOf(geo, 'posts', i, '#f2ecdd'), (row) => row[STATS]?.post > 0 ? palette.gold : null)));
@@ -947,8 +1196,13 @@
       const arm = disc((r[0] + r[2]) / 2 - pose.nx * .13, (r[1] + r[3]) / 2 - pose.ny * .13, .11, .24, .3, chrome);
       slingBars.push({ r, band, piece, arm });
     });
-    geo.targets.forEach((r, i) =>
-      rail(r, .26, .58, .3, lamp('target' + i, paintOf(geo, 'targets', i, palette.red), row => row[BANK] & (1 << i) ? '#38325c' : lastTarget(row, i) && Math.floor(performance.now() / 220) % 2 ? palette.gold : paintOf(geo, 'targets', i, palette.red))));
+    const targetItems = geo.targets.map((r, i) => {
+      const m = rail(r, .26, .58, .3, lamp('target' + i, paintOf(geo, 'targets', i, palette.red), row => row[BANK] & (1 << i) ? '#252049' : lastTarget(row, i) && Math.floor(performance.now() / 220) % 2 ? palette.gold : paintOf(geo, 'targets', i, palette.red)));
+      const away = slingPose(r, 1, true, geo.width);
+      const ring = flashRing((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, .48, palette.gold);
+      ring.position.y = .08;
+      return { m, cx: (r[0] + r[2]) / 2, cy: (r[1] + r[3]) / 2, nx: away.nx, ny: away.ny, ring, drop: 0 };
+    });
     geo.bumps.forEach(([x, y, radius], i) => {
       const parts = [
         disc(x, y, radius - .05, .31, .18, chrome),
@@ -965,14 +1219,75 @@
     const hurryRing = geo.spinner ? flashRing(...geo.spinner, .7, palette.gold) : null;      // shrinks as the hurry-up runs out
     const holdRing = geo.saucer || geo.holes?.length ? flashRing(0, 0, .6, palette.teal) : null;      // closes in as a caught ball's wait runs out
     const kickerRings = [...(geo.holes || []).map(([x, y, r]) => [x, y, r]), ...(geo.saucer ? [geo.saucer] : [])].map(([x, y, r]) => ({ x, y, r, grab: flashRing(x, y, r + .08, '#fff0ca'), out: flashRing(x, y, r + .08, '#ffd383') }));
-    geo.lanes.forEach(([x, y], i) => {
+    const laneRings = geo.lanes.map(([x, y], i) => {
       disc(x, y, .29, .075, .05, brass);
-      disc(x, y, .21, .04, .1, lamp('lane' + i, paintOf(geo, 'lanes', i, palette.teal), (row) => row[STAGED] && row[STATS]?.skill_lane === i ? palette.gold : null));
+      disc(x, y, .21, .04, .1, lamp('lane' + i, '#1b1738', (row) => row[TILT] ? null : row[STAGED] && row[STATS]?.skill_lane === i ? palette.gold : (row[LANES] & (1 << i)) ? paintOf(geo, 'lanes', i, palette.teal) : null));
+      const r = flashRing(x, y, .33, palette.gold);
+      r.position.y = .11;
+      return r;
     });
+    // 3D Turbo boost pads: recessed pad strip with 3 animated glowing chevron bars
+    const boostItems = (geo.boosts || []).map(([x1, y1, x2, y2], i) => {
+      const col = paintOf(geo, 'boosts', i, palette.teal);
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ang = -Math.atan2(dy, dx);
+      const base = box(len, .04, .44, material('#17152f', .25, .6), (x1 + x2) / 2, (y1 + y2) / 2, .02);
+      base.rotation.y = ang; base.castShadow = false;
+      const chevrons = [0, 1, 2].map((k) => {
+        const f = .2 + k * .3;
+        const m = material(col, .15, .35);
+        const bar = box(.14, .05, .32, m, x1 + dx * f, y1 + dy * f, .045);
+        bar.rotation.y = ang; bar.castShadow = false;
+        return m;
+      });
+      const ring = flashRing((x1 + x2) / 2, (y1 + y2) / 2, .45, col);
+      ring.position.y = .09;
+      return { chevrons, col, ring };
+    });
+    // 3D Bash cores: armored faceted crystal core with 3 elevated charge pips and dual overload rings
+    const bashItems = (geo.bashes || []).map(([bx, by, br], i) => {
+      const col = paintOf(geo, 'bashes', i, '#ff78bc');
+      const coreMat = material(col, .3, .28);
+      const base = disc(bx, by, br + .06, .16, .08, dark);
+      const body = mesh(new T.CylinderGeometry(br * .82, br, .48, 8), coreMat, bx, by, .32);
+      const cap = mesh(new T.OctahedronGeometry(br * .52, 0), material(palette.ivory, .4, .2), bx, by, .66);
+      const pips = [0, 1, 2].map((seg) => {
+        const a = -Math.PI / 2 + seg * (Math.PI * 2 / 3);
+        const pm = material('#38325c', .2, .4);
+        disc(bx + Math.cos(a) * (br + .16), by + Math.sin(a) * (br + .16), .1, .12, .06, pm);
+        return pm;
+      });
+      const ring = flashRing(bx, by, br + .14, palette.gold);
+      const ring2 = flashRing(bx, by, br + .22, palette.ivory);
+      ring.position.y = .14; ring2.position.y = .18;
+      return { body, cap, coreMat, pips, col, ring, ring2, x: bx, y: by };
+    });
+    // 3D pooled impact sparks & multiball clack ring
+    const spark3dGeo = new T.BoxGeometry(.09, .09, .24);
+    const spark3d = Array.from({ length: 28 }, () => {
+      const m = new T.Mesh(spark3dGeo, new T.MeshBasicMaterial({ color: palette.gold, transparent: true, opacity: 0, depthWrite: false }));
+      m.visible = false; scene.add(m);
+      return { m, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, decay: 3 };
+    });
+    let spark3dNext = 0, last3dEv = -1, last3dClack = '', last3dT = 0;
+    const spawnSparks3d = (x, y, color, count, speed = 6.5, dirAngle = null) => {
+      if (still) return;
+      for (let k = 0; k < count; k++) {
+        const s = spark3d[spark3dNext++ % spark3d.length];
+        const a = dirAngle == null ? (k / count) * Math.PI * 2 + Math.random() * .5 : dirAngle + (Math.random() - .5) * .9;
+        const sp = speed * (.5 + Math.random() * .7);
+        s.x = x; s.y = .35; s.z = y; s.vx = Math.cos(a) * sp; s.vy = 2.4 + Math.random() * 2.5; s.vz = Math.sin(a) * sp;
+        s.life = 1; s.decay = 2.5 + Math.random() * 1.4;
+        s.m.material.color.set(color); s.m.visible = true;
+      }
+    };
+    const clackRing = flashRing(4.4, 8, .32, palette.ivory);
+    clackRing.position.y = .25;
+    let clack3dAt = -1e9;
     const track = geo.ramp ? rampPoints(geo) : [];
     const rampRail = lamp('ramp', paintOf(geo, 'ramp', undefined, palette.steel), row => rampLit(row) ? rampColor(row) : paintOf(geo, 'ramp', undefined, palette.steel));
     rampRail.metalness = chrome.metalness;
     rampRail.roughness = chrome.roughness;
+    const rampArrowMats = [];
     if (geo.ramp) {
       const { rails, ties, arrows, mouth } = rampDetail(track), lift = .07;
       const v = ([x, y, z]) => new T.Vector3(x, z + lift, y);
@@ -990,8 +1305,12 @@
       mesh(floorGeo, floor, 0, 0, 0).castShadow = false;
       for (const side of rails) wire(side.map(([x, y, z]) => [x, y, z + .06]), .055, rampRail, 32);
       for (const tie of ties) wire(tie, .022, chrome);
-      const mark = lamp('ramp', '#fff0ca', (row) => rampLit(row) ? rampColor(row) : '#fff0ca');
-      for (const [a, tip, b] of arrows) { wire([a, tip].map(([x, y, z]) => [x, y, z + .03]), .03, mark); wire([tip, b].map(([x, y, z]) => [x, y, z + .03]), .03, mark); }
+      arrows.forEach(([a, tip, b], k) => {
+        const mark = material('#fff0ca', .15, .35);
+        rampArrowMats.push(mark);
+        wire([a, tip].map(([x, y, z]) => [x, y, z + .03]), .032, mark);
+        wire([tip, b].map(([x, y, z]) => [x, y, z + .03]), .032, mark);
+      });
       for (const flare of mouth) wire(flare.map(([x, y, z]) => [x, y, z + .06]), .06, chrome);
       for (const side of rails) for (const i of [7, 25]) {      // thin legs: the ramp stands on the table instead of floating
         const [x, y, z] = side[i];
@@ -1002,13 +1321,29 @@
     if (geo.saucer) {
       const [ux, uy, ur] = geo.saucer;
       disc(ux, uy, ur + .07, .05, .03, brass);
-      disc(ux, uy, ur, .06, .06, material('#0c0a1c', .6, .2));
+      disc(ux, uy, ur, .06, .06, lamp('saucer', '#0c0a1c', row => row[STATS]?.hold && Math.floor(performance.now() / 150) % 2 ? palette.gold : null));
     }
+    let subwayGhost = null;
     if (geo.subway) {
       const [wx, wy, wr] = geo.subway;
       disc(wx, wy, wr + .07, .05, .03, geo.paint?.subway ? material(geo.paint.subway, .4, .3) : brass);
-      disc(wx, wy, wr, .06, .06, material('#0c0a1c', .6, .2));
+      disc(wx, wy, wr, .06, .06, lamp('subway', '#0c0a1c', row => row[STATS]?.under ? palette.teal : null));
+      if (geo.subway_exit) {
+        subwayGhost = new T.Mesh(new T.SphereGeometry(geo.radius * 1.15, 14, 10),
+          new T.MeshBasicMaterial({ color: palette.teal, transparent: true, opacity: .55, depthWrite: false }));
+        subwayGhost.visible = false;
+        scene.add(subwayGhost);
+      }
     }
+    // Live Ball Save / Shoot Again diamond insert + Center Post pop-up between the main flippers
+    const drainX = drainCenter(geo), saveMat = material('#1b1738', .15, .35);
+    const saveDiamond = box(.3, .3, .035, saveMat, drainX, 15.76, .025);
+    saveDiamond.rotation.y = Math.PI / 4;
+    saveDiamond.castShadow = false;
+    const centerPost = disc(drainX, 15.76, .18, .44, .22, brass);
+    centerPost.visible = false;
+    const centerPostRing = flashRing(drainX, 15.76, .22, palette.gold);
+    centerPostRing.position.y = .15;
     const [sx, sy] = geo.spinner || [0, 0];
     if (geo.spinner) {
       disc(sx, sy, .2, .04, .08, material('#c1d2e5', .2, .3));
@@ -1016,9 +1351,11 @@
     }
     const spinner = geo.spinner ? box(.91, .085, .3, lamp('spinner', paintOf(geo, 'spinner', undefined, palette.steel)), sx, sy, .35) : null;
 
+    const paddleMats = [];
     const paddles = geo.flips.map(([x, y], i) => {
       // a rubber-sleeved flipper: fat at the pivot (.26), tapering to the tip (.15, the collision radius)
-      const paddle = rubber(flipperColors[i % 2]);
+      const side = flipperSide(geo, i), paddle = rubber(flipperColors[side]);
+      paddleMats.push({ m: paddle, side });
       const pivot = new T.Group();
       scene.add(pivot);
       pivot.position.set(x, .15, y);
@@ -1041,6 +1378,12 @@
       return pivot;
     });
     const sphere = mesh(new T.SphereGeometry(geo.radius, lighting.low ? 20 : 32, lighting.low ? 14 : 22), ballSteel, 0, 0, 0);
+    // grounded contact shadow beneath the main ball so ramp height and table contact read crisply
+    const ballShadow = new T.Mesh(new T.CircleGeometry(geo.radius * 1.25, 20),
+      new T.MeshBasicMaterial({ color: '#090616', transparent: true, opacity: .45, depthWrite: false }));
+    ballShadow.rotation.x = -Math.PI / 2;
+    ballShadow.visible = false;
+    scene.add(ballShadow);
     const extraBalls = [];
     const still = calm();
     const size = sizeOf(stage);
@@ -1063,20 +1406,26 @@
       return dot;
     });
     // the plunger: a brass head on a rod, over a coil spring that squeezes when the plunger is pulled back
-    const plunger = disc(geo.launch[0], geo.launch[1] + .4, .22, .16, .16, brass);
+    const plungerMat = material(palette.gold, .38, .32);
+    const plunger = disc(geo.launch[0], geo.launch[1] + .4, .22, .16, .16, plungerMat);
     box(.09, 1.1, .09, chrome, geo.launch[0], 16.75, .14);
+    const springMat = material(palette.steel, lighting.low ? .28 : .95, .2);
     const springRings = Array.from({ length: 10 }, () => {
-      const ring = new T.Mesh(new T.TorusGeometry(.17, .028, 6, 16), chrome);
+      const ring = new T.Mesh(new T.TorusGeometry(.17, .028, 6, 16), springMat);
       ring.position.set(geo.launch[0], .15, 0);
       scene.add(ring);
       return ring;
     });
+    if (geo.skill) {
+      const sy0 = geo.launch[1] + .4 + .33 * (geo.skill[0] / 240), sy1 = geo.launch[1] + .4 + .33 * (geo.skill[1] / 240);
+      rail([geo.launch[0] + .36, sy0, geo.launch[0] + .36, sy1], .07, .08, .08, brass);
+    }
     const canvas = renderer.domElement;
     canvas.className = 'pb-three';
     stage.prepend(canvas);
     let width = 0, height = 0;
     return {
-      draw(row, ball, flash, trail = [], gate = 0, others = [], idle = false) {
+      draw(row, ball, flash, trail = [], gate = 0, others = [], idle = false, flipAt = [0, 0]) {
         if (!size.w || !size.h) return;
         if (width !== size.w || height !== size.h) {
           width = size.w;
@@ -1090,17 +1439,97 @@
           camera.updateProjectionMatrix();
         }
         dots.forEach((dot, i) => {
-          dot.material.color.set(TRAIL_HEX[Math.min(row[MULT], 5) - 1] || TRAIL_HEX[0]);
+          const hot = row[OTHERS]?.length > 0 || row[COMBO] >= 3;
+          dot.material.color.set(hot ? palette.teal : (TRAIL_HEX[Math.min(row[MULT], 5) - 1] || TRAIL_HEX[0]));
           const point = trail[i - (dots.length - trail.length)];
           dot.visible = !!point && row[BALLS] > 0;
           if (point) {
             dot.position.set(point[0], geo.radius, Math.min(17.25, point[1]));
-            dot.scale.setScalar(.35 + .55 * (i + 1) / dots.length);
-            dot.material.opacity = .08 + .25 * (i + 1) / dots.length;
+            dot.scale.setScalar(.38 + .62 * (i + 1) / dots.length);
+            dot.material.opacity = (.1 + .3 * (i + 1) / dots.length) * (hot ? 1.2 : 1);
           }
         });
         const tNow = performance.now();
+        const dt3 = last3dT ? Math.min(.05, (tNow - last3dT) / 1000) : .016;
+        last3dT = tNow;
         hits.note(row, tNow);
+        if (!still && row[EVENT_ID] !== last3dEv) {
+          last3dEv = row[EVENT_ID];
+          const ev = row[EVENT] || '';
+          if (/^bumper\d+$/.test(ev)) {
+            const bi = Number(ev.slice(6)), b = geo.bumps[bi];
+            if (b) spawnSparks3d(b[0], b[1], paintOf(geo, 'bumps', bi, bumperColors[bi] || palette.gold), 8, 6.4);
+          } else if (/^target\d+$/.test(ev)) {
+            const ti = Number(ev.slice(6)), tr = geo.targets[ti];
+            if (tr) spawnSparks3d((tr[0] + tr[2]) / 2, (tr[1] + tr[3]) / 2, paintOf(geo, 'targets', ti, palette.red), 6, 5.2);
+          } else if (/^boost\d+$/.test(ev)) {
+            const bi = Number(ev.slice(5)), br = geo.boosts?.[bi];
+            if (br) spawnSparks3d((br[0] + br[2]) / 2, (br[1] + br[3]) / 2, paintOf(geo, 'boosts', bi, palette.teal), 9, 7.6, Math.atan2(br[3] - br[1], br[2] - br[0]));
+          } else if (/^bash\d+$/.test(ev)) {
+            const bi = Number(ev.slice(4)), bc = geo.bashes?.[bi];
+            if (bc) spawnSparks3d(bc[0], bc[1], paintOf(geo, 'bashes', bi, '#ff78bc'), 10, 7.0);
+          } else if (ev === 'bash_burst') {
+            (geo.bashes || []).forEach((bc, bi) => spawnSparks3d(bc[0], bc[1], bi ? palette.gold : palette.ivory, 16, 8.8));
+          }
+        }
+        const clack = row[STATS]?.clack;
+        const clackKey = clack ? `${clack[0]},${clack[1]}` : '';
+        if (clack && clackKey !== last3dClack) {
+          last3dClack = clackKey;
+          clack3dAt = tNow;
+          clackRing.position.set(clack[0], .25, clack[1]);
+          spawnSparks3d(clack[0], clack[1], palette.ivory, 8, 6.2);
+        } else if (!clack) last3dClack = '';
+        const clackAge = (tNow - clack3dAt) / 360;
+        clackRing.visible = !still && clackAge >= 0 && clackAge < 1;
+        if (clackRing.visible) { clackRing.scale.setScalar(1 + 2.4 * clackAge); clackRing.material.opacity = .9 * (1 - clackAge); }
+        spark3d.forEach((s) => {
+          if (!s.m.visible) return;
+          s.x += s.vx * dt3; s.y += s.vy * dt3; s.z += s.vz * dt3;
+          s.vy -= 9 * dt3; s.vx *= .94; s.vz *= .94; s.life -= s.decay * dt3;
+          if (s.life <= 0 || s.y < .02) { s.m.visible = false; return; }
+          s.m.position.set(s.x, s.y, s.z);
+          s.m.rotation.y = -Math.atan2(s.vz, s.vx);
+          s.m.scale.setScalar(.5 + .6 * s.life);
+          s.m.material.opacity = Math.min(1, s.life * 1.2);
+        });
+        // 3D Turbo boost pads & Bash cores update
+        boostItems.forEach(({ chevrons, col, ring }, i) => {
+          const age = hits.age('boost' + i, tNow, 420), fired = !still && age < 1;
+          const chase = still ? -1 : Math.floor(tNow / 140) % chevrons.length;
+          chevrons.forEach((m, k) => {
+            const bright = fired || chase === k;
+            m.color.set(fired ? palette.ivory : col);
+            m.emissive.set(bright ? (fired ? palette.ivory : col) : '#000000');
+            m.emissiveIntensity = fired ? 2.2 : bright ? 1.1 : .25;
+          });
+          ring.visible = fired;
+          if (fired) { ring.scale.setScalar(1 + 2.2 * age); ring.material.opacity = .85 * (1 - age); }
+        });
+        bashItems.forEach(({ body, cap, coreMat, pips, col, ring, ring2 }, i) => {
+          const charge = row[STATS]?.bash?.[i] || 0;
+          const hitAge = hits.age('bash' + i, tNow, 480), burstAge = hits.age('bash_burst', tNow, 700);
+          const spring = still ? 1 : (hitAge < 1 ? 1 + .22 * Math.exp(-5 * hitAge) * Math.cos(hitAge * 16) : 1);
+          body.scale.set(spring, 1, spring);
+          cap.position.y = .66 + (still ? 0 : .05 * Math.sin(tNow / 300) + Math.max(0, spring - 1) * .8);
+          if (!still) cap.rotation.y = tNow / 700;
+          const hot = (!still && (hitAge < .35 || burstAge < .6));
+          coreMat.color.set(hot ? palette.ivory : col);
+          coreMat.emissive.set(hot ? palette.ivory : charge >= 2 ? palette.gold : col);
+          coreMat.emissiveIntensity = hot ? 1.9 : charge >= 2 ? .95 : .35;
+          pips.forEach((pm, seg) => {
+            const on = charge > seg || (!still && burstAge < .6);
+            pm.color.set(on ? palette.gold : '#38325c');
+            pm.emissive.set(on ? palette.gold : '#000000');
+            pm.emissiveIntensity = on ? 1.4 : 0;
+          });
+          ring.visible = !still && burstAge < 1;
+          ring2.visible = !still && burstAge < 1;
+          if (ring.visible) {
+            ring.scale.setScalar(1 + 3.2 * burstAge); ring.material.opacity = .95 * (1 - burstAge);
+            ring2.scale.setScalar(1 + 2.1 * burstAge); ring2.material.opacity = .85 * (1 - burstAge);
+          }
+        });
         geo.bumps.forEach((_, i) => {
           // a hit: the whole bumper pops up and rings back to rest while two shock rings expand across the felt
           const age = hits.age('bumper' + i, tNow, 600), spring = still ? 1 : 1 + .22 * Math.exp(-5 * age) * Math.cos(age * 15);
@@ -1140,6 +1569,95 @@
           if (e) { k.out.scale.setScalar(1 + 3 * ejectAge); k.out.material.opacity = .9 * (1 - ejectAge); }             // bursts out
         });
         if (lampMeshes.length) lamps.update(performance.now(), lampEnv(row, ball, others, flash)).forEach((l, i) => { lampMeshes[i].material.color.set(l.color); lampMeshes[i].material.opacity = l.alpha; });
+        // 3D drop targets smoothly sink flush into the playfield when hit, recoil on impact, and highlight the last standing target
+        targetItems.forEach((t, i) => {
+          const down = !!(row[BANK] & (1 << i));
+          t.drop += ((down ? 1 : 0) - t.drop) * (still ? 1 : .28);
+          const age = hits.age('target' + i, tNow, 380), rock = still || age >= 1 ? 0 : .14 * Math.exp(-4 * age) * Math.cos(age * 14);
+          t.m.position.set(t.cx - t.nx * rock, .3 - .27 * t.drop, t.cy - t.ny * rock);
+          const last = lastTarget(row, i);
+          t.ring.visible = last;
+          if (last) {
+            t.ring.scale.setScalar(1 + (still ? 0 : .12 * Math.sin(tNow / 140)));
+            t.ring.material.opacity = still || Math.floor(tNow / 220) % 2 ? .9 : .3;
+          }
+        });
+        // Rollover lane skill-shot pulsing beacon ring
+        laneRings.forEach((ring, i) => {
+          const skillTarget = !row[TILT] && row[STAGED] && row[STATS]?.skill_lane === i;
+          ring.visible = skillTarget;
+          if (skillTarget) {
+            ring.scale.setScalar(1 + (still ? 0 : .16 * Math.sin(tNow / 160)));
+            ring.material.opacity = .85;
+          }
+        });
+        // Magnet field pulse
+        if (magnetField && magnetRing) {
+          const mag = row[TILT] ? 0 : (row[STATS]?.magnet || 0);
+          magnetField.visible = magnetRing.visible = mag > 0;
+          if (mag > 0) {
+            const wave = still ? .5 : .5 + .5 * Math.sin(tNow / (mag === 2 ? 120 : 320));
+            magnetField.material.opacity = mag === 2 ? .24 + .1 * wave : .09 + .05 * wave;
+            magnetField.scale.setScalar(mag === 2 ? .88 : .6);
+            magnetRing.scale.setScalar((mag === 2 ? 1.15 : .78) + .12 * wave);
+            magnetRing.material.color.set(mag === 2 ? palette.ivory : palette.teal);
+            magnetRing.material.opacity = mag === 2 ? .85 : .45;
+          }
+        }
+        // Subway under-glass ghost ball
+        if (subwayGhost && geo.subway && geo.subway_exit) {
+          const under = row[STATS]?.under || 0;
+          subwayGhost.visible = under > 0;
+          if (under > 0) {
+            const [wx, wy] = geo.subway, [ex, ey] = geo.subway_exit;
+            subwayGhost.position.set(wx + (ex - wx) * under, .05, wy + (ey - wy) * under);
+          }
+        }
+        // Orbit wire travelling glow orb
+        if (orbitOrb) {
+          const ot = row[STATS]?.orbit_t || 0;
+          orbitOrb.visible = ot > 0;
+          if (ot > 0) {
+            const pt = orbitPoint(geo.orbit_path, ot);
+            if (pt) orbitOrb.position.set(pt[0], .48, pt[1]);
+          }
+        }
+        // Portal burst rings
+        if (portalRings.length) {
+          const pAge = hits.age('portal', tNow, 520);
+          portalRings.forEach((ring) => {
+            ring.visible = !still && pAge < 1;
+            if (ring.visible) { ring.scale.setScalar(1 + 2.4 * pAge); ring.material.opacity = .9 * (1 - pAge); }
+          });
+        }
+        // Live Ball Save diamond & Center Post pop-up
+        {
+          const saveOn = saveLampOn(row, tNow, still), hitSave = flash === 'save' || flash === 'post';
+          saveMat.color.set(hitSave ? palette.ivory : saveOn ? palette.teal : '#1b1738');
+          saveMat.emissive.set(hitSave ? palette.ivory : saveOn ? palette.teal : '#000000');
+          saveMat.emissiveIntensity = hitSave ? 2.1 : saveOn ? 1.05 : 0;
+          const postAge = hits.age('post', tNow, 720);
+          centerPost.visible = !still && postAge < 1;
+          centerPostRing.visible = !still && postAge < 1;
+          if (centerPost.visible) {
+            const lift = Math.sin(postAge * Math.PI);
+            centerPost.position.y = .02 + .24 * lift;
+            centerPostRing.scale.setScalar(1 + 2.8 * postAge);
+            centerPostRing.material.opacity = .9 * (1 - postAge);
+          }
+        }
+        // Chasing ramp entrance arrows when ramp is lit
+        if (rampArrowMats.length) {
+          const on = rampLit(row) || flash === 'ramp' || flash === 'ramp_base' || flash === 'jackpot';
+          const chaseArrow = on && !still ? Math.floor(tNow / 170) % rampArrowMats.length : -1;
+          const baseCol = on ? rampColor(row) : '#fff0ca';
+          rampArrowMats.forEach((m, k) => {
+            const bright = chaseArrow === k || flash === 'ramp' || flash === 'ramp_base' || flash === 'jackpot';
+            m.color.set(bright ? '#ffffff' : baseCol);
+            m.emissive.set(on ? (bright ? palette.ivory : baseCol) : '#000000');
+            m.emissiveIntensity = bright ? 2.1 : on ? .75 : 0;
+          });
+        }
         if (gateFlap) gateFlap.rotation.y = -(Math.PI / 2 - 1.25 * gate);
         while (extraBalls.length < others.length) extraBalls.push(mesh(new T.SphereGeometry(geo.radius, 20, 14), ballSteel, 0, 0, 0));
         extraBalls.forEach((m, i) => {
@@ -1149,27 +1667,49 @@
         {
           const last = trail[trail.length - 1];
           const speed = last ? Math.hypot(ball[0] - last[0], ball[1] - last[1]) : 0;
-          halo.visible = row[BALLS] > 0 && speed > .12 && !still;
+          const visibleBall = row[BALLS] > 0 && ball[2] > -.5;
+          const heldBall = !!row[STATS]?.held;
+          const bz = Math.min(17.25, ball[1]);
+          halo.visible = visibleBall && speed > .12 && !still;
           halo.material.opacity = Math.min(.4, speed * .8);
           halo.scale.setScalar(.6 + Math.min(speed, .6) * 1.6);
-          halo.position.set(ball[0], .03, Math.min(17.25, ball[1]));
-          bubble.visible = row[BALLS] > 0 && row[SAVE] > 0 && !row[STAGED];
-          bubble.position.set(ball[0], geo.radius + ball[2], Math.min(17.25, ball[1]));
+          halo.position.set(ball[0], .03, bz);
+          ballShadow.visible = visibleBall;
+          if (visibleBall) {
+            ballShadow.position.set(ball[0] + .06 + ball[2] * .06, .016, bz + .06 + ball[2] * .06);
+            ballShadow.scale.setScalar(heldBall ? .85 : 1 + ball[2] * .18);
+            ballShadow.material.opacity = heldBall ? .55 : Math.max(.18, .44 - ball[2] * .12);
+          }
+          const saveBubbleOn = saveLampOn(row, tNow, still);
+          bubble.visible = visibleBall && saveBubbleOn;
+          bubble.position.set(ball[0], (heldBall ? geo.radius * .68 : geo.radius) + ball[2], bz);
+          sphere.visible = visibleBall;
+          sphere.position.set(ball[0], (heldBall ? geo.radius * .68 : geo.radius) + ball[2], bz);
         }
-        sphere.visible = row[BALLS] > 0 && ball[2] > -.5;
-        sphere.position.set(ball[0], geo.radius + ball[2], Math.min(17.25, ball[1]));
         moverMeshes.forEach((m, i) => { const p = row[STATS]?.movers?.[i]; if (p) m.position.set(p[0], .3, p[1]); });
         paddles.forEach((paddle, i) => { paddle.rotation.y = -(i < 2 ? ball[3 + i] : row[STATS]?.flips2?.[i - 2] ?? geo.flips[i][2]); });
+        paddleMats.forEach(({ m, side }) => {
+          const firing = !still && tNow - (flipAt[side] || 0) < 100;
+          m.emissive.set(firing ? palette.ivory : '#000000');
+          m.emissiveIntensity = firing ? .48 : 0;
+        });
+        const inBand = inSkillBand(geo, row);
         plunger.position.z = geo.launch[1] + .4 + .33 * plungeAt(row[CHARGE] / 240, tNow, still);
+        plungerMat.color.set(inBand ? palette.ivory : palette.gold);
+        plungerMat.emissive.set(inBand ? palette.gold : '#000000');
+        plungerMat.emissiveIntensity = inBand ? 1.15 : 0;
+        springMat.color.set(inBand ? palette.gold : row[CHARGE] > 190 ? palette.gold : palette.steel);
+        springMat.emissive.set(inBand ? palette.gold : '#000000');
+        springMat.emissiveIntensity = inBand ? .65 : 0;
         springRings.forEach((ring, i) => { ring.position.z = plunger.position.z + .14 + (17.1 - plunger.position.z - .14) * (i + .5) / springRings.length; });
         if (spinner) spinner.rotation.x = row[SPIN] * 2 * Math.PI;
         const pulse = .58 + .32 * Math.sin(performance.now() / 190);
         const sweep = laneSweep(sweepState, flash, geo.lanes.length);
         for (const { m, tag, normal, active, color } of lights) {
-          const hit = tag.startsWith('flash') && !row[TILT] && FLASH_EVENTS.has(flash) || flash === tag || flash === 'jackpot' && tag === 'ramp' || flash === 'skill' && tag.startsWith('lane') ||
+          const hit = tag.startsWith('flash') && !row[TILT] && FLASH_EVENTS.has(flash) || flash === tag || (flash === 'jackpot' || flash === 'ramp_base') && tag === 'ramp' || flash === 'skill' && tag.startsWith('lane') ||
             flash === 'mult' && tag === 'lane' + sweep;
           const lit = active?.(row);
-          const glow = hit ? color : rampLit(row) && tag === 'ramp' ? rampColor(row) : tag.startsWith('ins_') && lit ? lit : tag.startsWith('flash') ? flasherColor(row, '') : null;
+          const glow = hit ? color : rampLit(row) && tag === 'ramp' ? rampColor(row) : (tag.startsWith('ins_') || tag.startsWith('lane') || tag === 'saucer' || tag === 'subway') && lit ? lit : tag.startsWith('flash') ? flasherColor(row, '') : null;
           m.color.set(hit ? palette.ivory : lit || normal);
           m.emissive.set(glow || '#000000');
           m.emissiveIntensity = hit ? 1.8 + pulse : glow ? pulse : 0;
@@ -1206,6 +1746,7 @@
         <div class="pb-status"><span class="pb-ramp">Ramp</span><span class="pb-message" role="status"></span><span class="pb-nudges"></span></div>
         <div class="pb-stage" aria-label="Golden Hour pinball playfield">
           <span class="pb-pull" hidden>Pull ↓</span>
+          <span class="pb-callout" aria-hidden="true" hidden></span>
           <span class="pb-popup" aria-hidden="true" hidden></span>
           <div class="pb-inserts" aria-hidden="true">
             <span class="pb-save">Ball save</span>
@@ -1218,14 +1759,14 @@
           <div class="pb-charge-fill"></div><div class="pb-skill-band" title="Skill shot window"></div>
         </div>
         <div class="pb-controls">
-          <button type="button" data-control="1" aria-label="Left flipper (A or left arrow)">◀ Flip</button>
-          <button type="button" data-control="4" aria-label="Hold and release Launch (Space)">Launch</button>
-          <button type="button" data-control="2" aria-label="Right flipper (D or right arrow)">Flip ▶</button>
+          <button type="button" data-control="1" aria-label="Left flipper (A or left arrow)">◀ Flip<kbd class="pb-key">A</kbd></button>
+          <button type="button" data-control="4" aria-label="Hold and release Launch (Space)">Launch<kbd class="pb-key">Space</kbd></button>
+          <button type="button" data-control="2" aria-label="Right flipper (D or right arrow)">Flip ▶<kbd class="pb-key">D</kbd></button>
         </div>
         <div class="pb-nudge-buttons" aria-label="Nudge controls">
-          <button type="button" data-control="-1" aria-label="Nudge left (Q)">↤</button>
-          <button type="button" data-control="-2" aria-label="Nudge up (W)">Nudge ↑</button>
-          <button type="button" data-control="-3" aria-label="Nudge right (E)">↦</button>
+          <button type="button" data-control="-1" aria-label="Nudge left (Q)">↤<kbd class="pb-key">Q</kbd></button>
+          <button type="button" data-control="-2" aria-label="Nudge up (W)">Nudge ↑<kbd class="pb-key">W</kbd></button>
+          <button type="button" data-control="-3" aria-label="Nudge right (E)">↦<kbd class="pb-key">E</kbd></button>
         </div>
         <button type="button" class="pb-gear" aria-label="Options" aria-expanded="false" title="Options">⚙</button>
         <div class="pb-opts" role="group" aria-label="Display and control options" hidden>
@@ -1275,7 +1816,12 @@
     const find = (s) => found.get(s) || (found.set(s, root.querySelector('.pb-' + s)), found.get(s));
     const stage = find('stage');
     const listeners = new AbortController();
-    const g = game = { root, stage, find, listeners, trail: [], sources: new Map(), pulls: new Map(), held: 0, tick: -1, flashAt: 0 };
+    const popPool = [find('popup'), ...Array.from({ length: 4 }, () => {
+      const s = document.createElement('span');
+      s.className = 'pb-popup'; s.setAttribute('aria-hidden', 'true'); s.hidden = true;
+      stage.appendChild(s); return s;
+    })];
+    const g = game = { root, stage, find, listeners, trail: [], sources: new Map(), pulls: new Map(), held: 0, tick: -1, flashAt: 0, flipAt: [0, 0], popPool, popNext: 0 };
     const on = (target, event, handler) => target.addEventListener(event, handler, { signal: listeners.signal });
     const setHeld = () => {
       const previous = g.held;
@@ -1283,8 +1829,11 @@
       if (previous !== g.held) {
         // a flipper's solenoid clack on press (bits 1 and 2), a softer one on release
         const flip = (g.held ^ previous) & 3;
-        if (flip && g.enabled && !g.ctx.readOnly) g.ctx.sfx((g.held & flip) ? 'pflip' : 'pflipup');
-        if (flip & g.held) navigator.vibrate?.(6);
+        const pressed = flip & g.held;
+        if (pressed & 1) g.flipAt[0] = performance.now();
+        if (pressed & 2) g.flipAt[1] = performance.now();
+        if (flip && g.enabled && !g.ctx.readOnly) g.ctx.sfx(pressed ? 'pflip' : 'pflipup');
+        if (pressed) navigator.vibrate?.(6);
         send(g, {}, true);
       }
       paintControls(g);
@@ -1435,9 +1984,10 @@
     find('save').classList.toggle('lit', row[SAVE] > 0);
     find('save').classList.toggle('urgent', row[SAVE] === 1);   // the last second blinks, like the real ball-save lamp
     setText(find('save'), row[SAVE] > 0 ? `Ball save ${row[SAVE]}s` : 'Ball save');
-    const lanes = '●'.repeat([0, 1, 2].filter(i => row[LANES] >> i & 1).length).padEnd(3, '○');
+    const laneCount = g.geo?.lanes?.length ?? 3;
+    const lanes = laneCount ? Array.from({ length: laneCount }, (_, i) => (row[LANES] >> i & 1) ? '●' : '○').join('') : '';
     find('mult').hidden = !(row[MULT] > 1 || row[LANES] || row[HOLD] || !row[STAGED] && row[BONUS]);
-    setText(find('mult'), `${row[MULT]}× ${lanes}${!row[STAGED] && row[BONUS] ? ` · Bonus ${row[BONUS].toLocaleString()}` : ''}${row[HOLD] ? ' · Hold' : ''}`);
+    setText(find('mult'), `${row[MULT]}×${lanes ? ' ' + lanes : ''}${!row[STAGED] && row[BONUS] ? ` · Bonus ${row[BONUS].toLocaleString()}` : ''}${row[HOLD] ? ' · Hold' : ''}`);
     const shot = ['Lane', 'Targets', 'Spinner', 'Ramp'][row[LIT]];
     const mission = row[STATS]?.mission;
     // a table with fewer than two kinds of shot has no lit 2× (row[LIT] is -1), and one without side lanes no kickback
@@ -1445,14 +1995,16 @@
       mission && `${mission[0]} ${mission[1]}/${mission[2]} · ${mission[3]}s`].filter(Boolean).join(' · ');
     setText(find('shot'), chip);
     find('shot').hidden = !chip;
+    const jpEnding = !row[TILT] && ((row[HURRY] > 0 && row[HURRY] <= 3) || (!row[OTHERS]?.length && row[JACKPOT] > 0 && row[JACKPOT] <= 3));
     find('jackpot').hidden = !jackpotLit(row) && !(row[HURRY] && !row[TILT]);
+    find('jackpot').classList.toggle('urgent', jpEnding);
     setText(find('jackpot'), row[HURRY] ? `Spinner hurry-up · ${row[HURRY]}s` :
       row[OTHERS]?.length ? 'Multiball · Jackpot lit' : row[JACKPOT] ? `Jackpot · ${row[JACKPOT]}s` : '');
     const [skillStart, skillEnd] = g.skill;
     const inBand = !!row[STAGED] && row[CHARGE] >= skillStart && row[CHARGE] <= skillEnd;
     const skillLane = ['left', 'middle', 'right'][row[STATS]?.skill_lane] || 'lit';
-    const launchCue = inBand ? `Release for skill shot · ${skillLane} lane pays most` : row[CHARGE] > skillEnd ? 'Release to launch' :
-      row[CHARGE] ? 'Charge into the gold band' : 'Pull the plunger shaft down or hold Launch';
+    const launchCue = inBand ? `Release for skill shot · ${skillLane} lane` : row[CHARGE] > skillEnd ? 'Release to launch' :
+      row[CHARGE] ? 'Aim for the gold band' : 'Pull plunger or hold Launch';
     const feedback = performance.now() < g.flashAt ? label(row[EVENT], row) : '';
     setText(find('message'), g.record ? 'New personal best' : row[TILT] ? messages.tilt :
       row[STAGED] && row[CHARGE] ? launchCue : feedback || (row[STAGED] ? launchCue : row[BALLS] ? '' : 'Run complete'));
@@ -1510,7 +2062,7 @@
   }
 
   // what just changed since the last event: the bank filled up (the ramp is now open), or a combo grew
-  const rampOpened = (row, prior) => !!prior && !!row[STATS]?.ramp && targetCount(row) > 0 && /^target/.test(row[EVENT]) && rampLit(row) && !rampLit(prior);
+  const rampOpened = (row, prior) => !!prior && !!row[STATS]?.ramp && targetCount(row) > 0 && (/^target/.test(row[EVENT]) || row[EVENT] === 'ramp_base' || row[EVENT] === 'bash_burst') && rampLit(row) && !rampLit(prior);
   const comboGrew = (row, prior) => !!prior && row[COMBO] >= 2 && row[COMBO] > prior[COMBO];
   const popupText = (row, prior) => {
     const text = label(row[EVENT], row);
@@ -1527,53 +2079,77 @@
   const CHASE_FROM = .7;          // show what is left from 70% of the best
   const chaseText = (g, score) => (g.solo && g.me && !g.over && g.mode !== 'practice' && g.best > 0 && score >= g.best * CHASE_FROM ?
     score > g.best ? 'beaten!' : `${(g.best - score + 1).toLocaleString()} to go` : '');
+  const CALLOUT_EVENTS = new Set(['ramp', 'jackpot', 'super', 'hurry', 'extra', 'multiball', 'wizard', 'mission', 'frenzy', 'special', 'tilt', 'bash_burst']);
+  function showCallout(g, text, huge = false) {
+    if (calm() || !text) return;
+    const el = g.find('callout');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    el.classList.toggle('huge', huge);
+    el.classList.remove('go');
+    void el.offsetWidth;
+    el.classList.add('go');
+  }
   function celebrateBest(g) {
-    const el = g.find('popup');
     g.stage.dataset.pulse = 'extra';
     g.ctx.sfx('fanfare');
-    if (calm()) return;
-    el.textContent = '🏆 NEW BEST! 🏆';
-    el.hidden = false;
-    el.style.left = '50%'; el.style.top = '38%';
-    el.classList.add('big', 'huge');
-    el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+    showCallout(g, '🏆 NEW BEST! 🏆', true);
   }
 
   function popup(g, row, prior) {
-    const el = g.find('popup'), text = popupText(row, prior), opened = rampOpened(row, prior);
+    const text = popupText(row, prior), opened = rampOpened(row, prior);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (text && g.me === g.viewer && !reduce) {
-      el.textContent = text;
-      // the end-of-ball bonus is tallied up from zero instead of appearing at once
-      clearInterval(g.tally);
-      if (row[EVENT] === 'bonus' && row[BONUS] > 0) {
-        const total = row[BONUS], t0 = performance.now();
-        g.tally = setInterval(() => {
-          const k = Math.min(1, (performance.now() - t0) / 700);
-          el.textContent = `Ball bonus +${Math.round(total * (1 - (1 - k) ** 2)).toLocaleString()}`;
-          if (k >= 1) clearInterval(g.tally);
-        }, 40);
+    if (g.me === g.viewer && !reduce) {
+      // Major events get a dedicated priority callout banner so fast bumper hits never overwrite them
+      const ev = row[EVENT];
+      const banner = opened ? 'RAMP LIT! Shoot it'
+        : ev === 'wizard' ? '★ WIZARD MODE ★'
+        : ev === 'super' ? `SUPER JACKPOT ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'jackpot' ? `JACKPOT! ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'multiball' ? 'MULTIBALL!'
+        : ev === 'extra' ? '★ EXTRA BALL ★'
+        : ev === 'frenzy' ? `BUMPER FRENZY! ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'bash_burst' ? `CORE OVERLOAD! ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'mission' ? `MISSION ✓ ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'hurry' ? `HURRY-UP! ${/\+[\d,]+/.exec(label(ev, row))?.[0] || ''}`
+        : ev === 'special' ? '★ SPECIAL SAVE ★'
+        : ev === 'tilt' ? 'TILT' : '';
+      if (banner) showCallout(g, banner, ['extra', 'wizard', 'super', 'multiball'].includes(ev));
+      if (text && (!banner || ev === 'bonus')) {
+        const el = ev === 'bonus' ? g.popPool[0] : g.popPool[g.popNext++ % g.popPool.length];
+        el.textContent = text;
+        // the end-of-ball bonus is tallied up from zero instead of appearing at once
+        clearInterval(g.tally);
+        if (ev === 'bonus' && row[BONUS] > 0) {
+          const total = row[BONUS], t0 = performance.now();
+          g.tally = setInterval(() => {
+            const k = Math.min(1, (performance.now() - t0) / 700);
+            el.textContent = `Ball bonus +${Math.round(total * (1 - (1 - k) ** 2)).toLocaleString()}`;
+            if (k >= 1) clearInterval(g.tally);
+          }, 40);
+        }
+        el.hidden = false;
+        el.style.left = `${Math.max(26, Math.min(74, 100 * (g.ball?.[0] ?? row[X]) / 10))}%`;
+        el.style.top = `${Math.max(12, Math.min(84, 100 * ((g.ball?.[1] ?? row[Y]) + .85) / 18.7))}%`;
+        el.classList.toggle('big', CALLOUT_EVENTS.has(ev) || ev === 'bonus' || ev === 'skill' || opened || (comboGrew(row, prior) && !!text));
+        el.classList.toggle('huge', ev === 'extra' || ev === 'wizard');
+        el.classList.remove('go');
+        void el.offsetWidth;
+        el.classList.add('go');
       }
-      el.hidden = false;
-      el.style.left = `${Math.max(30, Math.min(70, 100 * (g.ball?.[0] ?? row[X]) / 10))}%`;      // one line, clear of both edges
-      el.style.top = `${100 * ((g.ball?.[1] ?? row[Y]) + .85) / 18.7}%`;
-      el.classList.toggle('big', ['ramp', 'jackpot', 'super', 'hurry', 'bonus', 'skill', 'multiball', 'wizard', 'mission', 'frenzy'].includes(row[EVENT]) || opened || comboGrew(row, prior) && !!text);
-      el.classList.toggle('huge', row[EVENT] === 'extra' || row[EVENT] === 'wizard');
-      el.classList.remove('go');
-      void el.offsetWidth;
-      el.classList.add('go');
     }
     // table shake scales with the moment: a nudge is a shove, a jackpot or multiball a slam
-    const shove = { nudge: 3, danger: 4, tilt: 4, jackpot: 5, super: 8, multiball: 7, extra: 6, wizard: 9 }[row[EVENT]];
+    const shove = { nudge: 3, danger: 4, tilt: 4, ramp: 2, frenzy: 4, bash_burst: 6, jackpot: 5, super: 8, multiball: 7, extra: 6, wizard: 9 }[row[EVENT]];
     if (shove && !reduce) {
       g.stage.style.setProperty('--shake', `${shove}px`);
       g.stage.classList.remove('shake');
       void g.stage.offsetWidth;
       g.stage.classList.add('shake');
     }
-    g.stage.classList.toggle('white', ['extra', 'super', 'wizard'].includes(row[EVENT]));
+    g.stage.classList.toggle('white', ['extra', 'super', 'wizard', 'bash_burst'].includes(row[EVENT]));
     // a jackpot, super, multiball or extra ball throws a ring of sparks from the ball; the table pulse takes the event's colour
-    const sparks = { jackpot: 14, super: 28, multiball: 22, extra: 22, hurry: 14, wizard: 40, frenzy: 18 }[row[EVENT]];
+    const sparks = { jackpot: 14, super: 28, multiball: 22, extra: 22, hurry: 14, wizard: 40, frenzy: 18, bash_burst: 24, ramp: 12, orbit: 10 }[row[EVENT]];
     g.stage.dataset.pulse = row[EVENT];
     if (sparks && !reduce && g.me === g.viewer) {
       const cx = 100 * (g.ball?.[0] ?? row[X]) / 10, cy = 100 * (g.ball?.[1] ?? row[Y]) / 18.7;
@@ -1586,15 +2162,15 @@
         g.stage.appendChild(spark);
       }
     }
-    if (['ramp', 'jackpot', 'super', 'kickback', 'bonus', 'extra', 'lock', 'multiball', 'wizard', 'drain', 'done'].includes(row[EVENT]) && !reduce) {
+    if (['ramp', 'ramp_base', 'bash_burst', 'jackpot', 'super', 'kickback', 'bonus', 'extra', 'lock', 'multiball', 'wizard', 'drain', 'done'].includes(row[EVENT]) && !reduce) {
       g.stage.classList.remove('thump');
       void g.stage.offsetWidth;
       g.stage.classList.add('thump');
     }
     if (g.me === g.viewer) {
-      if (/^(bumper|sling)/.test(row[EVENT])) navigator.vibrate?.(12);
-      else if (['jackpot', 'super', 'extra'].includes(row[EVENT])) navigator.vibrate?.([30, 40, 30, 40, 60]);
-      else if (['ramp', 'kickback'].includes(row[EVENT])) navigator.vibrate?.(30);
+      if (/^(bumper|sling|bash)/.test(row[EVENT])) navigator.vibrate?.(12);
+      else if (['jackpot', 'super', 'extra', 'bash_burst'].includes(row[EVENT])) navigator.vibrate?.([30, 40, 30, 40, 60]);
+      else if (['ramp', 'ramp_base', 'kickback'].includes(row[EVENT])) navigator.vibrate?.(30);
     }
   }
 
@@ -1687,6 +2263,12 @@
     }
     const held = row[STATS]?.held, was = prior?.[STATS]?.held;
     if (held && was && held[3] <= .35 && was[3] > .35 && viewer === g.me && !g.ctx.readOnly) g.ctx.sfx('ptick');
+    // plunger spring tension ticks as you pull back, plus a soft gold ping when entering the skill-shot band
+    if (prior && row[STAGED] && row[CHARGE] > prior[CHARGE] && viewer === g.me && !g.ctx.readOnly) {
+      const [s0, s1] = g.skill || [197, 228];
+      if (prior[CHARGE] < s0 && row[CHARGE] >= s0 && row[CHARGE] <= s1) g.ctx.sfx('pband');
+      else if (Math.floor(row[CHARGE] / 36) > Math.floor(prior[CHARGE] / 36)) g.ctx.sfx('pspring', row[CHARGE] / 240);
+    }
     // the plunger lets go: a spring thwack as the ball shoots up the lane
     if (prior && prior[STAGED] && !row[STAGED] && prior[BALLS] === row[BALLS] && viewer === g.me && !g.ctx.readOnly) g.ctx.sfx('plaunch');
     g.enabled = !!(g.active && g.me && row[BALLS]);
@@ -1754,7 +2336,7 @@
     const others = (row[OTHERS] || []).filter((o) => o[4] > -.5).map(([x, y, vx, vy, z]) => [x + vx * ahead, y + vy * ahead, z]);
     // the backglass repaints at ~20 fps (10 on Low graphics) and only crawls under reduced motion
     if (g.glass && now - (g.glassAt ?? -1e9) > (window.gfxLevel?.() === 'low' ? 100 : 50)) { g.glassAt = now; g.glass.draw(now, row, calm()); }
-    (g.three || g.flat)?.draw(row, g.ball, shown, g.trail, g.gate, others, !!idle);
+    (g.three || g.flat)?.draw(row, g.ball, shown, g.trail, g.gate, others, !!idle, g.flipAt);
   }
 
   function initRenderer(g, geo) {
@@ -1800,7 +2382,8 @@
         g.solo = data.solo;
         g.table = data.table || 'golden';
         g.mode = Object.values(data.tables)[0]?.[STATS]?.mode || 'classic';
-        g.stage.setAttribute('aria-label', `${g.table === 'neon' ? 'Neon Arcade' : g.table === 'star' ? 'Star Cadet' : g.table === 'custom' ? 'Custom' : g.table?.startsWith('t_') ? 'Curated' : 'Golden Hour'} pinball playfield`);
+        const tableName = data.layout.paint?.name || (g.table === 'neon' ? 'Neon Arcade' : g.table === 'star' ? 'Star Cadet' : g.table === 'custom' ? 'Custom' : 'Golden Hour');
+        g.stage.setAttribute('aria-label', `${tableName} pinball playfield`);
         g.skill = data.layout.skill;
         g.extra = data.extra || [];
         const saved = load(bestKey(g));
@@ -1809,7 +2392,8 @@
         band.style.left = `${100 * data.layout.skill[0] / 240}%`;
         band.style.width = `${100 * (data.layout.skill[1] - data.layout.skill[0] + 1) / 240}%`;
         initRenderer(g, data.layout);
-        g.glass = glassArt(g.find('marquee'), g.table === 'neon');
+        const glassStyle = data.layout.theme === 'neon' ? 'neon' : g.table === 'star' ? 'star' : 'golden';
+        g.glass = glassArt(g.find('marquee'), glassStyle);
       }
       g.ctx = ctx;
       g.me = data.me;
@@ -1838,6 +2422,7 @@
       clearTimeout(game.bestTimer);
       window.Snd?.bed('pin-roll').set(0);
       window.Snd?.bed('pin-whir').set(0);
+      window.Snd?.bed('pin-hum').set(0);
       game.three?.dispose();
       game.flat?.dispose();
       game.root.remove();

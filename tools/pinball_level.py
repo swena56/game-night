@@ -28,7 +28,7 @@ MAX_SLING_RUN = 5      # slingshot kicks in a row with nothing else hit
 INSTANT = 5.0          # a ball gone this many seconds after it was launched never really got played
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, "tests", "pinball_shot_baseline.json")
-GOALS = ("lane", "target", "mover", "hole", "spinner", "ramp", "orbit", "saucer", "subway", "magnet", "portal")  # not bumpers or slings
+GOALS = ("lane", "target", "mover", "hole", "spinner", "ramp", "orbit", "saucer", "subway", "magnet", "portal", "boost", "bash")  # not bumpers or slings
 MATTERS, KEEP = 8, 0.5  # a goal that took 8+ shots must keep at least half of them
 
 

@@ -45,9 +45,12 @@ class Layout:
     rubbers: tuple = ()               # (x1, y1, x2, y2) dead-rubber bands: bouncy, no score
     movers: tuple = ()                # (x1, y1, x2, y2, speed) a target that slides along a track
     holes: tuple = ()                 # (x, y, radius, angle in degrees) extra kicker holes: hold the ball, then fire it out
+    boosts: tuple = ()                # (x1, y1, x2, y2) turbo speed pads: accelerate a passing ball along a->b
+    bashes: tuple = ()                # (x, y, radius) armored bash cores: 3 hits trigger a high-value overload burst
     part_pts: dict = field(default_factory=dict, hash=False, compare=False)   # custom tables: {'bump': {index: points}} overrides the rules' score for one part
     portals: tuple | None = None      # (x1, y1, x2, y2, radius): a linked pair of holes; a ball entering one leaves from the other
     flaps: tuple = ()                 # (x1, y1, x2, y2) one-way flaps: solid from the left of a->b, the ball passes from the right
+    outlane_guards: tuple = ()        # cabinet-level one-way deflectors above the outlanes: steer falling balls inward without blocking kickback/orbits
     guide_run: int = 2                # how many of the guide rails (from guides_from) are the violet inlane guides
     width: float = 10
     height: float = 17
@@ -76,7 +79,7 @@ class Layout:
                     exit=self.ramp_exit, flips=self.flippers, length=self.flipper_length,
                     radius=self.ball, skill=self.skill_charge, width=self.width,
                     height=self.height, launch=self.launch, theme=self.theme, paint=self.paint,
-                    outlane=self.outlane, portals=self.portals, flaps=self.flaps, rubbers=self.rubbers, movers=self.movers, holes=self.holes, guides=self.guides_from, guide_run=self.guide_run)
+                    outlane=self.outlane, portals=self.portals, flaps=self.flaps, guards=self.outlane_guards, rubbers=self.rubbers, movers=self.movers, holes=self.holes, boosts=self.boosts, bashes=self.bashes, guides=self.guides_from, guide_run=self.guide_run)
 
 
 def flipper_pair(y, left_x, right_x, rest=0.42, up=0.66):

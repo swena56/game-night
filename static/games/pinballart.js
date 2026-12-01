@@ -215,9 +215,14 @@
     c.beginPath();
     c.arc(5, 10.15, .07, 0, Math.PI * 2);
     c.fill();
+    // bezel guide for the live Ball Save / Shoot Again insert centred between the main flippers
+    const drainX = geo.flips?.length >= 2 ? (geo.flips[0][0] + geo.flips[1][0]) / 2 : 5;
+    c.strokeStyle = '#59edd255';
+    c.lineWidth = .04;
     c.beginPath();
-    c.arc(4.9, 15.8, .14, 0, Math.PI * 2);
-    c.fill();
+    c.moveTo(drainX, 15.48); c.lineTo(drainX + .28, 15.76); c.lineTo(drainX, 16.04); c.lineTo(drainX - .28, 15.76);
+    c.closePath();
+    c.stroke();
     c.restore();
 
     c.save();
@@ -239,12 +244,10 @@
     c.font = 'bold 25px sans-serif';
     c.fillText('S K I L L   S H O T', 425, 268);
     if (geo.ramp) c.fillText('3× RAMP', geo.ramp[0] * 100, (geo.ramp[1] + .94) * 100);
-    c.fillText('D R A I N', 500, 1681);
-    // the apron card, as printed under the flippers of a real machine
     c.save();
-    c.font = 'bold 14px sans-serif';
-    c.fillStyle = palette.gold + 'bb';
-    c.fillText('FLIP  A · D  or  ← →     PLUNGE  SPACE     NUDGE  Q · W · E', 500, 1656);
+    c.font = 'bold 16px sans-serif';
+    c.fillStyle = '#59edd2aa';
+    c.fillText('S H O O T   A G A I N', drainX * 100, 1624);
     c.restore();
     for (const [glyph, gx, gy, gr, gc, fx] of geo.paint?.decals || []) {     // custom-table decals painted under the glass (lights are drawn live: see lights())
       if (fx) continue;
@@ -255,11 +258,11 @@
     c.fillStyle = palette.teal;
     c.font = 'bold 21px sans-serif';
     const stock = geo.theme !== 'custom';   // the printed labels below sit where Golden Hour's parts are
-    if (geo.lanes.length && stock) c.fillText('ROLLOVER LANES', 500, 231);
+    if (geo.lanes.length && stock) c.fillText('ROLLOVER LANES', 425, 234);
     if (geo.targets.length) c.fillText('TARGET BANK', targetX * 100, (targetEnd + .5) * 100);
     c.fillStyle = palette.gold;
     if (geo.spinner) c.fillText('SPINNER', geo.spinner[0] * 100, (geo.spinner[1] + .42) * 100);
-    if (geo.bumps.length && stock) c.fillText('BUMPERS', 487, 451);
+    if (geo.bumps.length && stock) c.fillText('BUMPERS', 487, 466);
     c.translate(940, 1100);
     c.rotate(-Math.PI / 2);
     c.fillText('L A U N C H', 0, 9);

@@ -488,7 +488,9 @@ class PinballRules(unittest.TestCase):
         self.assertEqual(table.score, 500)
         x, y = SPINNER
         table = placed(x, y - .01, vy=13)
-        for _ in range(100):
+        table.step()                         # cross the back of the paddle, then clear the ball while the spinner coasts
+        table.x, table.y, table.vx, table.vy = 4.4, 8.0, 0, 0
+        for _ in range(99):
             table.step()
         # a ball dropping onto the back of the paddle pays half: two rotations at 50 each (the spinner coasts to a stop)
         self.assertEqual((table.event, table.score), ("spinner", 100))
@@ -554,7 +556,76 @@ class PinballRules(unittest.TestCase):
         self.assertEqual((table.event, table.score, table.jackpot_ticks), ("jackpot", 12000, 0))
         table.x, table.y, table.vx, table.vy = x, y + .01, 0, -15
         table.step()
-        self.assertEqual(table.ramp_ticks, 0)
+        # unlit ramps still ride up for base points and spot a drop target (without awarding a jackpot)
+        self.assertEqual(table.ramp_ticks, 1)
+        for _ in range(115):
+            table.step()
+        self.assertEqual(table.event, "ramp_base")
+        self.assertEqual(table.score, 12000 + table.rules.ramp // 3)
+        self.assertEqual(table.bank, 1)
+
+    def test_unlit_ramp_spots_targets_and_angled_entry_works(self):
+        x, y = RAMP
+        table = placed(x + 0.55, y + 0.01, vx=-6.0, vy=-5.2)
+        table.lit = 0
+        full = (1 << len(table.layout.targets)) - 1
+        table.bank = full - 1                # one target left standing
+        table.step()
+        self.assertEqual(table.ramp_ticks, 1)
+        for _ in range(115):
+            table.step()
+        self.assertEqual(table.event, "ramp_base")
+        self.assertEqual(table.bank, full)   # last target spotted -> bank full, lighting 3x Ramp!
+
+    def test_outlane_guards_deflect_down_and_pass_up(self):
+        # downward ball hugging the left wall hits the guard and bounces inward (vx > 0)
+        down = placed(0.22, 10.9, vx=0.0, vy=8.0)
+        for _ in range(25):
+            down.step()
+        self.assertGreater(down.vx, 0.5)
+        self.assertGreater(down.x, 0.35)
+        # upward kickback ball in the left outlane passes cleanly through the one-way guard
+        up = placed(0.24, 12.1, vx=0.0, vy=-18.0)
+        for _ in range(30):
+            up.step()
+        self.assertLess(up.y, 10.2)
+        self.assertLess(up.vy, -10.0)
+
+    def test_boost_pad_and_bash_core(self):
+        from games.pinball import CustomTable
+        from games.pinball_custom import build, build_rules
+        spec = {"items": [["boost", 4.4, 9.5, 4.4, 8.2, "#59edd2"], ["bash", 4.4, 6.0, 0.48, "#ff78bc"],
+                          ["target", 1.2, 6.0, 1.2, 6.8, "#ff6854"]]}
+        layout, _ = build(spec)
+        t = CustomTable(layout_override=layout, rules_override=build_rules(spec), balls=3)
+        t.staged = False
+        # rolling upward onto the turbo pad accelerates along (0, -1) and scores boost0
+        t.x, t.y, t.vx, t.vy = 4.4, 9.2, 0.5, -4.0
+        t.step()
+        self.assertEqual(t.event, "boost0")
+        self.assertLessEqual(t.vy, -15.0)
+        self.assertEqual(t.score, 200)
+        # 3 hits on the bash core trigger Core Overload (+3,000) and spot the standing target
+        for hit in (1, 2, 3):
+            t.x, t.y, t.vx, t.vy = 4.4, 6.0 + 0.48 + BALL - 0.02, 0.0, -12.0
+            t.step()
+            if hit < 3:
+                self.assertEqual(t.event, "bash0")
+                self.assertEqual(t.bash_charge, [hit])
+            else:
+                self.assertEqual(t.event, "bash_burst")
+                self.assertEqual(t.bash_charge, [0])
+                self.assertEqual(t.bank, 1)
+                self.assertGreater(t.jackpot_pool, 0)
+
+    def test_multiball_ball_to_ball_collision(self):
+        table = placed(4.4, 11.2, vx=10.0, vy=0.0)
+        table.others.append(table.free_ball(4.4 + 2 * BALL - 0.02, 11.2, -10.0, 0.0))
+        table.step()
+        # elastic clack reverses both horizontal velocities and records clack_pos for VFX
+        self.assertLess(table.vx, -5.0)
+        self.assertGreater(table.others[0]["vx"], 5.0)
+        self.assertIsNotNone(table.clack_pos)
 
     def test_opening_save_relaunches_once(self):
         table = launch(212)
@@ -1392,13 +1463,13 @@ class CustomTables(unittest.TestCase):
             for kind, limit in LIMITS.items():
                 for _ in range(rng.randint(0, min(limit, 5))):
                     x, y, c = rng.uniform(.5, 8.3), rng.uniform(.5, 14.1), "#%06x" % rng.randrange(1 << 24)
-                    if kind in ("bump", "post", "saucer", "magnet", "hole") or kind in GLYPHS:
+                    if kind in ("bump", "post", "saucer", "magnet", "hole", "bash") or kind in GLYPHS:
                         items.append([kind, x, y, rng.uniform(.05, 2), c])
                     elif kind == "arc":
                         items.append([kind, x, y, rng.uniform(.5, 8), rng.uniform(.5, 14), rng.uniform(.5, 8), rng.uniform(.5, 14), c])
                     elif kind == "orbit":
                         items.append([kind, *[rng.uniform(.5, 8.3) for _ in range(rng.randint(2, 6) * 2)], c])
-                    elif kind in ("sling", "target", "wall", "ramp", "subway", "flap", "portal", "rubber", "mover"):
+                    elif kind in ("sling", "target", "wall", "ramp", "subway", "flap", "portal", "rubber", "mover", "boost"):
                         items.append([kind, x, y, rng.uniform(.5, 8), rng.uniform(.5, 14), c])
                     elif kind == "kick":
                         items.append([kind, c])
@@ -1566,6 +1637,43 @@ class CustomTables(unittest.TestCase):
         self.assertIs(table.layout, room.game.custom_layout)
         import pickle
         pickle.dumps(room.game.tables)
+
+    def test_single_right_extra_flipper_follows_right_button(self):
+        from games.pinball_custom import build, build_rules
+        spec = {"items": [["flip", 7.0, 9.0, "#ff78bc"], ["bump", 4.0, 5.0, 0.5, "#ff9b59"]]}
+        layout, _ = build(spec)
+        t = CustomTable(layout_override=layout, rules_override=build_rules(spec), balls=3)
+        t.staged = False
+        rest = t.angles[2]
+        t.input(1, 0, 0)                                     # left button must NOT move a right-side extra flipper
+        for _ in range(30):
+            t.step()
+        self.assertAlmostEqual(t.angles[2], rest)
+        t.input(2, 0, 0.2)                                   # right button MUST raise it
+        for _ in range(60):
+            t.step()
+        self.assertGreater(t.angles[2], rest + 0.2)
+
+    def test_view_reports_custom_extra_ball_scores_and_wire_progress(self):
+        room = Room("PINEXT")
+        host = room.add_player("Builder")
+        room.switch_game("pinball")
+        room.act(host, {"type": "settings", "settings": {"table": "custom"}})
+        spec = {**self.SPEC, "feel": {"extra_balls": [25000, 90000]}}
+        room.act(host, {"type": "pinball_table", "table": spec})
+        room.act(host, {"type": "start"})
+        self.assertEqual(room.game.view(host)["pinball"]["extra"], [25000, 90000])
+        t = Table(staged=False, x=5, y=8)
+        t.subway_ticks = t.rules.subway_ticks
+        self.assertGreater(t.public()[-1]["under"], 0)
+        t.subway_ticks = t.rules.subway_ticks // 2
+        self.assertAlmostEqual(t.public()[-1]["under"], 0.5)
+        t.subway_ticks = 0
+        self.assertEqual(t.public()[-1]["under"], 0)
+        t.orbit_ticks = t.rules.orbit_ticks // 2
+        self.assertAlmostEqual(t.public()[-1]["orbit_t"], 0.5)
+        t.orbit_ticks = 0
+        self.assertEqual(t.public()[-1]["orbit_t"], 0)
 
 
 if __name__ == "__main__":

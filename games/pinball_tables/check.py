@@ -17,7 +17,7 @@ MIN_PARTS = 6                 # fewer is an empty table
 MIN_BALL_SECONDS = 6          # a ball that drains faster than this on average is an instant-drain table
 MAX_BALL_SECONDS = 70         # ...and one that never ends is stuck or has no drain
 MIN_AVG_SCORE = 2000          # the bot has to be able to score on it
-SCORING = {"bump", "sling", "target", "lane", "spinner", "ramp", "saucer", "subway", "orbit", "mover", "hole", "portal", "magnet"}
+SCORING = {"bump", "sling", "target", "lane", "spinner", "ramp", "saucer", "subway", "orbit", "mover", "hole", "portal", "magnet", "boost", "bash"}
 GAMES, BALLS, TICK_LIMIT = 6, 3, 240 * 150
 
 

@@ -1,6 +1,6 @@
 {
  "name": "Portal Run",
- "blurb": "Run the portals: shoot one and fly out of the other, ride the wire lane over the top, and knock down the bank.",
+ "blurb": "Ride the turbo pad into the portals, fly across the wire lane, and knock down the bank.",
  "author": "Game Night",
  "spec": {
   "v": 1,
@@ -412,6 +412,14 @@
     1.71,
     0.32,
     "#c699ff"
+   ],
+   [
+    "boost",
+    3.35,
+    9.5,
+    2.35,
+    8.3,
+    "#59edd2"
    ]
   ],
   "fx": [

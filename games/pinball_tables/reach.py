@@ -23,9 +23,10 @@ def parts_of(layout):
 
     out = {}
     for kind, label, items in (("bumper", "Bumper", layout.bumps), ("sling", "Slingshot", layout.slings), ("target", "Target", layout.targets),
-                               ("lane", "Rollover", layout.lanes), ("mover", "Moving target", layout.movers), ("hole", "Kicker hole", layout.holes)):
+                               ("lane", "Rollover", layout.lanes), ("mover", "Moving target", layout.movers), ("hole", "Kicker hole", layout.holes),
+                               ("boost", "Turbo pad", layout.boosts), ("bash", "Bash core", layout.bashes)):
         for i, p in enumerate(items):
-            segment = kind in ("sling", "target", "mover")
+            segment = kind in ("sling", "target", "mover", "boost")
             x, y = ((p[0] + p[2]) / 2, (p[1] + p[3]) / 2) if segment else p[:2]
             out[f"{kind}{i}"] = f"{label} ({where(x, y)})"
     for kind, label, spot in (("spinner", "Spinner", layout.spinner), ("ramp", "Ramp", layout.ramp), ("orbit", "Wire lane", layout.orbit),
@@ -59,7 +60,7 @@ def _shot(layout, rules, parts, side, fraction, dropping, lit, seed):
         table.step()
         if table.event_id != event_id:
             event_id = table.event_id
-            event = {"hurry": "spinner", "jackpot": "ramp", "super": "ramp"}.get(table.event, table.event)
+            event = {"hurry": "spinner", "jackpot": "ramp", "super": "ramp", "ramp_base": "ramp", "bash_burst": "bash0"}.get(table.event, table.event)
             hit.add(event)
         if table.ramp_ticks:
             hit.add("ramp")
