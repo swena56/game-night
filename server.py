@@ -1335,6 +1335,8 @@ def create_room(body):
         if body.get("game") in GAMES:
             room.settings = default_settings(body["game"])
         p = room.add_player(name)
+        if body.get("game") == "putt" and body.get("course_code"):
+            room.change_settings(p, {"course_code": str(body["course_code"]).strip()})
         room.bump()
     return {"code": code, "pid": p.id, "token": p.token}
 

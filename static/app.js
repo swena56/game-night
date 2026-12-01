@@ -1893,7 +1893,15 @@ setInterval(() => keepAwake(!!S && !replay && S.phase === 'playing' && !document
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+const puttCourseParam = (new URLSearchParams(location.search).get('putt') || '').trim();
 if (roomParam) $('#code').value = roomParam;
-if (session && (!roomParam || roomParam === session.code)) connect();
+if (puttCourseParam && !roomParam) {
+  const cleanUrl = new URL(location.href);
+  cleanUrl.searchParams.delete('putt');
+  history.replaceState(history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  api('/api/create', { name: $('#name').value, game: 'putt', course_code: puttCourseParam })
+    .then(enter)
+    .catch((e) => { show('home'); toast(e.message); });
+} else if (session && (!roomParam || roomParam === session.code)) connect();
 else if (location.hash === '#utils') { history.replaceState(history.state, '', location.pathname + location.search); show('home'); openUtils(); }
 else show('home');

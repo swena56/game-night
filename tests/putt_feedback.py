@@ -152,4 +152,11 @@ room.change_settings(host, {"drill": "full"})
 room.start()
 assert room.game.view(host)["putt"]["drill"] is None
 
+created = server.create_room({"name": "Player", "game": "putt", "course_code": "p1-water-9-12345678"})
+linked_room = server.get_room(created["code"])
+assert linked_room.settings["game"] == "putt"
+assert linked_room.settings["course"] == "water"
+assert linked_room.settings["holes"] == 9
+assert linked_room.settings["course_code"] == "P1-water-9-12345678"
+
 print("Putt Party feedback checks passed")

@@ -69,6 +69,9 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-preview-result:empty { display: none; }
 .pp-hazards { margin: 5px 0; }
 #ppCode { user-select: text; -webkit-user-select: text; }
+.pp-code { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
+.pp-code[hidden] { display: none; }
+.pp-code-btn { padding: 2px 8px; font-size: 12px; }
 
 .pp-card .scores { border-collapse: separate; border-spacing: 0; }
 .pp-card .pp-name, .pp-card .pp-total {

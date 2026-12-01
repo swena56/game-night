@@ -229,13 +229,50 @@ UI.putt = (() => {
         <div class="pp-done" id="ppDone" hidden><h3 id="ppDoneTitle"></h3><div id="ppDoneRows"></div><div id="ppStand" hidden></div></div>
       </div>
       <p class="hint pp-hazards">⠿ Sand · ╵╵╵ Rough · ≈ Water · Arrows show downhill or up a ramp</p>
-      <p id="ppCode" class="hint" hidden>Course code <code></code></p>
+      <p id="ppCode" class="hint pp-code" hidden>
+        <span>Course code <code id="ppCodeText"></code></span>
+        <button id="ppCopyCode" type="button" class="ghost-btn pp-code-btn">Copy code</button>
+        <button id="ppCopyHole" type="button" class="ghost-btn pp-code-btn" title="Copy course code and current hole number">Copy code + hole</button>
+        <button id="ppCopyLink" type="button" class="ghost-btn pp-code-btn">Copy link</button>
+      </p>
       <p id="ppHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
     $('ppDrillRetry').onclick = () => ctx.quiet(ctx.act('retry_drill'));
+    const copyTimers = new WeakMap();
+    const copyWithFeedback = async (btn, text, doneLabel) => {
+      if (!text) return;
+      if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+        else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+          document.body.append(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        btn.textContent = doneLabel;
+        clearTimeout(copyTimers.get(btn));
+        copyTimers.set(btn, setTimeout(() => { btn.textContent = btn.dataset.label; }, 1600));
+      } catch {}
+    };
+    $('ppCopyCode').onclick = (e) => copyWithFeedback(e.currentTarget, S?.putt?.courseCode || '', 'Copied');
+    $('ppCopyHole').onclick = (e) => {
+      const p = S?.putt;
+      if (!p?.courseCode) return;
+      copyWithFeedback(e.currentTarget, `${p.courseCode} (Hole ${p.hole}/${p.holes})`, 'Copied');
+    };
+    $('ppCopyLink').onclick = (e) => {
+      const code = S?.putt?.courseCode;
+      if (!code) return;
+      copyWithFeedback(e.currentTarget, `${location.origin}/?putt=${encodeURIComponent(code)}`, 'Link copied');
+    };
     $('ppAimBtn').onclick = () => (aimSet ? closeAim() : openAim());
     $('ppAim').addEventListener('click', (e) => {
       const a = e.target.closest('button')?.dataset.a;
@@ -483,7 +520,8 @@ UI.putt = (() => {
       behindFor = '';
     }
     $('ppCode').hidden = !p.courseCode;
-    $('ppCode').firstElementChild.textContent = p.courseCode || '';
+    $('ppCodeText').textContent = p.courseCode || '';
+    $('ppCopyHole').hidden = !p.courseCode || !!p.drill;
     $('ppPreview').hidden = !p.previewOn;
     $('ppDaily').hidden = !p.daily;
     if (p.daily) $('ppDaily').textContent = `Daily ${p.daily.date} UTC · ${p.daily.assisted ? 'Preview-assisted' : 'Competitive'}`;
