@@ -221,7 +221,7 @@ class Patience(Game):
             if not st:
                 raise GameError("Nothing to take back.")
             self.boards[p.id] = st.pop()
-            self.moves[p.id] = self.moves.get(p.id, 0) + 1
+            self.moves[p.id] = max(0, self.moves.get(p.id, 0) - 1)
             self.hint.pop(p.id, None)
             return
         if kind == "auto":
@@ -362,6 +362,7 @@ class Patience(Game):
         b = self.boards.get(p.id) or self.deal
         out = {
             "stage": self.stage, "round": self.round, "rounds": self.s["rounds"], "deal": self.deal_no,
+            "daily": bool(self.s.get("daily")),
             "board": self.public_board(b),
             "moves": self.moves.get(p.id, 0),
             "undo": bool(self.undo.get(p.id)),

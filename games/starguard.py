@@ -37,11 +37,28 @@ BOT = {  # reaction interval (s), dodge radius, uses bombs
 }
 
 
-class Alien:
-    __slots__ = ("gx", "gy", "hp", "kind", "dive")
+def shot_intersection(x0, y0, x1, y1, cx, cy, rx, ry):
+    """First point where a shot segment enters a target rectangle, or None if it misses."""
+    enter, leave = 0.0, 1.0
+    for start, delta, low, high in ((x0, x1 - x0, cx - rx, cx + rx),
+                                     (y0, y1 - y0, cy - ry, cy + ry)):
+        if abs(delta) < 1e-12:
+            if not low <= start <= high:
+                return None
+            continue
+        a, b = (low - start) / delta, (high - start) / delta
+        enter, leave = max(enter, min(a, b)), min(leave, max(a, b))
+        if enter > leave:
+            return None
+    return enter
 
-    def __init__(self, gx, gy, hp, kind):
+
+class Alien:
+    __slots__ = ("gx", "gy", "hp", "kind", "dive", "uid")
+
+    def __init__(self, gx, gy, hp, kind, uid=None):
         self.gx, self.gy, self.hp, self.kind, self.dive = gx, gy, hp, kind, None  # dive: [x, y, vx]
+        self.uid = uid
 
 
 class Ship:
@@ -54,6 +71,7 @@ class Ship:
         self.rapid = 0.0
         self.spread = 0.0
         self.fire_at = 0.0
+        self.shots_fired = 0
         self.score = 0
         self.bombs = 1
         self.kills = 0
@@ -71,9 +89,10 @@ class StarGuard(Game):
     category = "action"
     howto = [
         "Drag left and right to slide your ship along the bottom. It fires on its own.",
-        "Shoot the alien waves before they reach the bottom, and dodge their shots. Lives are shared: when the team runs out, it's over.",
-        "Catch falling power-ups: ⚡ rapid fire, 🔱 spread shot, 🛡️ shield, ❤️ extra life.",
+        "Shoot the alien waves before they reach the dashed breach line, and dodge their shots. A breakthrough or running out of shared lives ends the game.",
+        "Catch falling power-ups: ⚡ rapid fire, 🔱 spread shot, 🛡️ shield, ❤️ extra life, and 💣 spare bomb.",
         "🔥 Quick kills build a combo (x2 at 10, x3 at 20). A wave with no ship lost is Flawless: +50 each.",
+        "🌀 Let an enemy shot pass close by without hitting you for +3. Shoot the occasional 🛸 saucer for +100 and a power-up.",
         "💣 Tap Bomb to wipe the shots and hurt every alien: you start with one, and a dropped 💣 gives a spare (up to 3). Every 5th wave is a boss!",
     ]
     name = "Star Guard"
@@ -105,6 +124,8 @@ class StarGuard(Game):
         self.pbul = []      # [x, y, seat, vx, dmg]
         self.ebul = []      # [x, y, vx, vy]
         self.pups = []      # [x, y, kind]
+        self.pickup_seq = 0
+        self.pickup_events = []  # recent [sequence, seat, kind, x, time], for reliable client feedback
         self.fx = self.fy = 0.0
         self.fdir = 1
         self.fspeed = 0.1
@@ -153,7 +174,7 @@ class StarGuard(Game):
                     tough = w >= 3 and r == 0
                     kind = "tough" if tough else "diver" if (w >= 4 and r == rows - 1 and c % 3 == 1) else "grunt"
                     self.aliens.append(Alien((c - (GRID_COLS - 1) / 2) * GRID_STEP_X, r * GRID_STEP_Y,
-                                             2 if tough else 1, kind))
+                                             2 if tough else 1, kind, r * GRID_COLS + c))
             self.room.add_log(f"🛸 Wave {w} of {self.s['waves']}: {len(self.aliens)} aliens!", "power")
         self.total = len(self.aliens)
         self.clean = True
@@ -247,6 +268,7 @@ class StarGuard(Game):
             s.spread = max(0.0, s.spread - dt)
             if self.stage == "fight" and now >= s.fire_at:
                 s.fire_at = now + (RAPID_EVERY if s.rapid else FIRE_EVERY)
+                s.shots_fired = getattr(s, "shots_fired", 0) + 1
                 i = self.ships.index(s)
                 self.pbul.append([s.x, SHIP_Y - 0.04, i, 0.0, 1])
                 if s.spread:
@@ -261,10 +283,12 @@ class StarGuard(Game):
                 s.alive, s.respawn, s.invuln = True, 0.0, INVULN
                 s.x = s.tx = W * (i + 1) / (len(self.ships) + 1)
         # my bullets
+        paths = []
         for b in self.pbul:
+            start = (b[0], b[1])
             b[1] -= BULLET_SPEED * dt
             b[0] += b[3] * dt
-        self.pbul = [b for b in self.pbul if b[1] > -0.05 and -0.05 < b[0] < W + 0.05]
+            paths.append((b, start))
         # formation
         if self.aliens:
             xs = [self.fx + a.gx for a in self.aliens if not a.dive]
@@ -325,62 +349,93 @@ class StarGuard(Game):
         self.pups = [u for u in self.pups if u[1] < H + 0.05]
         # hits: my bullets on aliens / boss
         keep = []
-        for b in self.pbul:
-            hit = False
-            if getattr(self, "ufo", None) and abs(b[0] - self.ufo[0]) < 0.06 and abs(b[1] - UFO_Y) < 0.045:
+        for b, (x0, y0) in paths:
+            hits = []
+            min_x, max_x = min(x0, b[0]), max(x0, b[0])
+            min_y, max_y = min(y0, b[1]), max(y0, b[1])
+            def candidate(kind, target, x, y, rx, ry):
+                # Most shots are far from most targets. Reject those pairs before
+                # the more expensive segment intersection, including spread shots.
+                if max_x < x - rx or min_x > x + rx or max_y < y - ry or min_y > y + ry:
+                    return
+                t = shot_intersection(x0, y0, b[0], b[1], x, y, rx, ry)
+                if t is not None:
+                    hits.append((t, kind, target))
+            if getattr(self, "ufo", None):
+                candidate("ufo", None, self.ufo[0], UFO_Y, 0.06, 0.045)
+            if self.boss:
+                candidate("boss", None, self.boss["x"], self.boss["y"], 0.14, 0.07)
+            for a in self.aliens:
+                x, y = self.apos(a)
+                candidate("alien", a, x, y, 0.04, 0.036)
+            if not hits:
+                if b[1] > -0.05 and -0.05 < b[0] < W + 0.05:
+                    keep.append(b)
+                continue
+            _, kind, target = min(hits, key=lambda hit: hit[0])
+            if kind == "ufo":
                 self.ufo_down(b[2], now)
                 changed = True
-                continue
-            if self.boss and abs(b[0] - self.boss["x"]) < 0.14 and abs(b[1] - self.boss["y"]) < 0.07:
+            elif kind == "boss":
                 self.boss["hp"] -= b[4]
-                hit = True
                 if self.boss["hp"] <= 0:
                     self.kill_boss(b[2], now)
                     changed = True
             else:
-                for a in self.aliens:
-                    x, y = self.apos(a)
-                    if abs(b[0] - x) < 0.04 and abs(b[1] - y) < 0.036:
-                        self.hurt(a, b[4], b[2])
-                        hit = True
-                        break
-            if not hit:
-                keep.append(b)
+                self.hurt(target, b[4], b[2])
         self.pbul = keep
-        # hits on ships
-        for i, s in enumerate(self.ships):
-            if not s.alive:
+        # A drop within reach of overlapping ships belongs to the closest one,
+        # rather than always favouring the first seat in the room.
+        for u in list(self.pups):
+            if abs(u[1] - SHIP_Y) >= 0.06:
                 continue
-            for u in list(self.pups):
-                if abs(u[0] - s.x) < 0.06 and abs(u[1] - SHIP_Y) < 0.06:
-                    self.pups.remove(u)
-                    self.take(i, u[2])
-            if s.invuln > 0:
+            eligible = [(abs(u[0] - s.x), i) for i, s in enumerate(self.ships)
+                        if s.alive and abs(u[0] - s.x) < 0.06]
+            if eligible:
+                _, i = min(eligible)
+                self.pups.remove(u)
+                self.take(i, u[2], now)
+        # A shot can graze more than one ship, even if it hits another.
+        for i, s in enumerate(self.ships):
+            if not s.alive or s.invuln > 0:
                 continue
             for b in self.ebul:
-                if len(b) == 4 and SHIP_R <= abs(b[0] - s.x) < GRAZE_R and abs(b[1] - SHIP_Y) < 0.04:
-                    b.append(True)  # one graze per bullet
+                grazed = b[4] if len(b) > 4 else 0  # bit per seat: each player can graze the same shot once
+                if not grazed & (1 << i) and SHIP_R <= abs(b[0] - s.x) < GRAZE_R and abs(b[1] - SHIP_Y) < 0.04:
+                    if len(b) == 4:
+                        b.append(0)
+                    b[4] |= 1 << i
                     s.score += GRAZE_PTS
                     s.grazes += 1
                     if s.grazes % GRAZE_CALL == 0:
                         self.moment(f"🌀 {self.name_of(i)}: close shave x{s.grazes}", "good", "pop")
-            for b in self.ebul:
-                if abs(b[0] - s.x) < SHIP_R and abs(b[1] - SHIP_Y) < 0.04:
-                    self.ebul.remove(b)
-                    if self.ship_hit(i, now):
-                        return True
-                    changed = True
-                    break
-            else:
-                for a in self.aliens:
-                    if a.dive:
-                        x, y = a.dive[0], a.dive[1]
-                        if abs(x - s.x) < 0.05 and abs(y - SHIP_Y) < 0.05:
-                            self.hurt(a, 9, i)
-                            if self.ship_hit(i, now):
-                                return True
-                            changed = True
-                            break
+        # Resolve each shot against the closest eligible ship. A ship can take
+        # at most one hit in a frame, including a hit absorbed by a shield.
+        hit_ships = set()
+        for b in list(self.ebul):
+            if abs(b[1] - SHIP_Y) >= 0.04:
+                continue
+            eligible = [(abs(b[0] - s.x), i) for i, s in enumerate(self.ships)
+                        if s.alive and s.invuln <= 0 and i not in hit_ships and abs(b[0] - s.x) < SHIP_R]
+            if eligible:
+                _, i = min(eligible)
+                self.ebul.remove(b)
+                hit_ships.add(i)
+                if self.ship_hit(i, now):
+                    return True
+                changed = True
+        for a in list(self.aliens):
+            if not a.dive or abs(a.dive[1] - SHIP_Y) >= 0.05:
+                continue
+            eligible = [(abs(a.dive[0] - s.x), i) for i, s in enumerate(self.ships)
+                        if s.alive and s.invuln <= 0 and i not in hit_ships and abs(a.dive[0] - s.x) < 0.05]
+            if eligible:
+                _, i = min(eligible)
+                self.hurt(a, 9, i)
+                hit_ships.add(i)
+                if self.ship_hit(i, now):
+                    return True
+                changed = True
         if not self.aliens and not self.boss and self.stage == "fight":
             return self.wave_clear(now)
         return changed
@@ -414,7 +469,7 @@ class StarGuard(Game):
         self.pups.append([max(0.06, min(W - 0.06, x)), UFO_Y + 0.03, self.rng.choice(["rapid", "spread", "shield", "bomb"])])
         self.moment(f"🛸 {self.name_of(seat)} downs the bonus saucer! +{UFO_POINTS}", "gold", "pop")
 
-    def take(self, i, kind):
+    def take(self, i, kind, now=None):
         s = self.ships[i]
         if kind == "rapid":
             s.rapid = POWER_SECS
@@ -429,6 +484,9 @@ class StarGuard(Game):
             self.lives += 1
             self.room.add_log(f"❤️ {self.name_of(i)} grabs an extra life: {self.lives} left.", "power")
         s.score += 5
+        self.pickup_seq = getattr(self, "pickup_seq", 0) + 1
+        self.pickup_events = (getattr(self, "pickup_events", []) +
+                              [[self.pickup_seq, i, kind, round(s.x, 3), time.time() if now is None else now]])[-16:]
 
     def ship_hit(self, i, now):
         """A ship is hit. Returns True if that ended the game."""
@@ -454,7 +512,7 @@ class StarGuard(Game):
         self.ebul.clear()
         s = self.ships[seat]
         s.score += 200
-        s.bombs += 1
+        s.bombs = min(3, s.bombs + 1)
         p = self.room.players.get(self.seats[seat])
         if p:
             self.award(p, "boss")
@@ -486,8 +544,9 @@ class StarGuard(Game):
 
     def wave_clear(self, now):
         w = self.wave
-        for s in self.ships:
-            if s.alive:
+        for i, s in enumerate(self.ships):
+            p = self.room.players.get(self.seats[i])
+            if p and not p.eliminated:
                 s.score += 25 * w + (50 if self.clean else 0)
         if self.clean:
             self.moment("✨ Flawless wave! +50 each", "gold", "pop")
@@ -496,22 +555,29 @@ class StarGuard(Game):
         self.moment(f"✅ Wave {w} cleared!", "good", "fanfare")
         self.next_wave(now)
         kind = self.rng.choice(("rapid", "spread"))
-        for s in self.ships:
-            if s.alive:
+        for i, s in enumerate(self.ships):
+            p = self.room.players.get(self.seats[i])
+            if p and not p.eliminated:
                 setattr(s, kind, max(getattr(s, kind), SUPPLY_SECS))
         self.room.add_log(f"🎁 Supply drop: {'rapid fire' if kind == 'rapid' else 'spread shot'} for everyone.", "power")
         return True
 
     def win(self):
         self.over = True
-        best = max(range(len(self.ships)), key=lambda k: self.ships[k].score)
+        eligible = [i for i, pid in enumerate(self.seats)
+                    if (p := self.room.players.get(pid)) and not p.eliminated]
+        if not eligible:
+            self.room.finish(None, "🏆 The sky is saved!")
+            return True
+        best = max(eligible, key=lambda k: self.ships[k].score)
         p = self.room.players.get(self.seats[best])
         if all(s.deaths == 0 for s in self.ships):
             for pid in self.seats:
                 q = self.room.players.get(pid)
-                if q and not q.bot:
+                if q and q.human() and not q.eliminated:
                     self.award(q, "untouched")
-        self.room.finish(p, f"🏆 The sky is saved! MVP {self.name_of(best)} with {self.ships[best].score}.")
+        self.room.finish(p, f"🏆 The sky is saved! MVP {self.name_of(best)} with {self.ships[best].score}.",
+                         team_winner_ids=[self.seats[i] for i in eligible])
         return True
 
     def lose(self, why):
@@ -548,14 +614,16 @@ class StarGuard(Game):
             if level != "easy":
                 goal += self.fdir * self.fspeed * 0.7
         if threats:
-            # slip into the safest gap: score each spot by the shots that will cross it soon, then by distance from where I wanted to be
+            # Score each destination against where the ship can actually be when each shot arrives.
+            # A distant safe-looking destination may require crossing the path of an earlier shot.
             incoming = [lands(b) for b in self.ebul if b[1] < SHIP_Y and lands(b)[1] < 1.6]
             want = goal if goal is not None else s.x
             best = None
             for k in range(21):
                 x = SHIP_R + (W - 2 * SHIP_R) * k / 20
-                reach = abs(x - s.x) / SHIP_SPEED
-                danger = sum(1 for lx, t in incoming if abs(lx - x) < dodge + 0.02 and t > reach * 0.8)
+                direction = 1 if x > s.x else -1
+                danger = sum(1 for lx, t in incoming
+                             if abs(lx - (s.x + direction * min(abs(x - s.x), SHIP_SPEED * t))) < dodge + 0.02)
                 cost = danger * 10 + abs(x - want) + 0.6 * abs(x - s.x)
                 if best is None or cost < best[0]:
                     best = (cost, x)
@@ -577,7 +645,7 @@ class StarGuard(Game):
         if i is not None:
             self.ships[i].alive = False
             self.ships[i].respawn = 0.0
-        if not any((q := self.room.players.get(pid)) and not q.bot and not q.eliminated for pid in self.seats):
+        if not any((q := self.room.players.get(pid)) and q.human() and not q.eliminated for pid in self.seats):
             self.over = True
             self.room.finish(None, "Everyone left.")
 
@@ -589,7 +657,7 @@ class StarGuard(Game):
         return {pid: self.ships[i].score for i, pid in enumerate(self.seats)}
 
     def ship_data(self):
-        return [[round(s.x, 3), int(s.alive), round(s.invuln, 1), int(s.shield), int(s.rapid > 0), int(s.spread > 0), s.score, s.bombs, s.combo if self.last_frame and self.last_frame - s.combo_at < 2.0 else 0]
+        return [[round(s.x, 3), int(s.alive), round(s.invuln, 1), int(s.shield), int(s.rapid > 0), int(s.spread > 0), s.score, s.bombs, s.combo if self.last_frame and self.last_frame - s.combo_at < 2.0 else 0, round(s.rapid, 1), round(s.spread, 1), getattr(s, "shots_fired", 0)]
                 for s in self.ships]
 
     def snapshot(self, now=None):
@@ -597,10 +665,11 @@ class StarGuard(Game):
         t = time.time() if now is None else now
         return {
             "sh": self.ship_data(),
-            "al": [[r(self.apos(a)[0]), r(self.apos(a)[1]), a.hp, 0 if a.kind == "grunt" else 1 if a.kind == "tough" else 2] for a in self.aliens],
-            "pb": [[r(b[0]), r(b[1]), b[2]] for b in self.pbul],
-            "eb": [[r(b[0]), r(b[1])] for b in self.ebul],
+            "al": [[r(self.apos(a)[0]), r(self.apos(a)[1]), a.hp, 0 if a.kind == "grunt" else 1 if a.kind == "tough" else 2, getattr(a, "uid", None)] for a in self.aliens],
+            "pb": [[r(b[0]), r(b[1]), b[2], r(b[3])] for b in self.pbul],
+            "eb": [[r(b[0]), r(b[1]), r(b[2]), r(b[3])] for b in self.ebul],
             "pu": [[r(u[0]), r(u[1]), u[2]] for u in self.pups],
+            "ev": [event[:4] for event in getattr(self, "pickup_events", []) if t - event[4] <= 2.0],
             "uf": r(self.ufo[0]) if getattr(self, "ufo", None) else None,
             "bo": [r(self.boss["x"]), r(self.boss["y"]), round(self.boss["hp"]), self.boss["max"], int(bool(self.boss.get("rage")))] if self.boss else None,
             "lv": self.lives, "wv": self.wave, "st": self.stage, "intro": round(max(0.0, self.stage_until - t), 1) if self.stage == "intro" else 0,
@@ -610,5 +679,5 @@ class StarGuard(Game):
         self.room.push_fast(self.snapshot(now))
 
     def view(self, p):
-        return {"starguard": {"W": W, "H": H, "shipY": SHIP_Y, "seats": self.seats, "me": self.seat(p), "waves": self.s["waves"],
+        return {"starguard": {"W": W, "H": H, "shipY": SHIP_Y, "bottomY": BOTTOM_LINE, "seats": self.seats, "me": self.seat(p), "waves": self.s["waves"],
                               **self.snapshot()}}

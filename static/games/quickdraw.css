@@ -1,0 +1,35 @@
+.qd { display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; }
+.qd-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; }
+.qd-round { font-size: var(--fs-md); color: var(--accent); }
+.qd-note { font-size: var(--fs-sm); color: var(--muted); }
+.qd-pad {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-height: 220px; padding: 24px 16px; border-radius: 22px; border: 3px solid var(--line);
+  background: radial-gradient(circle at 50% 30%, #262040, #141024); color: #fff;
+  cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: transform .08s, background .12s, border-color .12s, box-shadow .12s;
+  box-shadow: 0 12px 32px #0006;
+}
+.qd-pad:active:not(:disabled) { transform: scale(.97); }
+.qd-pad.fake { border-color: #ffb703; background: radial-gradient(circle at 50% 30%, #3a2a12, #1b1409); }
+.qd-pad.go {
+  border-color: #06d6a0; color: #052219;
+  background: radial-gradient(circle at 50% 30%, #6ef3c5, #06d6a0);
+  box-shadow: 0 0 40px #06d6a088, 0 12px 32px #0006;
+  animation: qdPulse .45s ease-out;
+}
+.qd-pad.misfired { border-color: #ef476f; background: radial-gradient(circle at 50% 30%, #521426, #240812); }
+.qd-pad.drawn { border-color: #4dabf7; background: radial-gradient(circle at 50% 30%, #193654, #0d1d30); color: #fff; }
+.qd-emoji { font-size: 52px; line-height: 1; }
+.qd-prompt { font: 900 clamp(26px, 6vw, 42px)/1.1 var(--font-display, sans-serif); letter-spacing: .02em; }
+.qd-sub { font-size: var(--fs-sm); opacity: .85; }
+@keyframes qdPulse { 0% { transform: scale(.94); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
+.qd-roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.qd-card { padding: 10px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.qd-card.me { border-color: var(--accent); }
+.qd-card.win { border-color: #06d6a0; box-shadow: 0 0 0 2px #06d6a044; }
+.qd-card.out { opacity: .52; }
+.qd-card-top { display: flex; align-items: center; gap: 6px; font-weight: 700; min-width: 0; }
+.qd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qd-hearts { font-size: var(--fs-sm); }
+.qd-status { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; }

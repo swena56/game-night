@@ -1,7 +1,7 @@
 // Solitaire (Klondike): the stock and the waste, then four foundations across the top, seven columns
 // below (static/patience.js does the drawing and the dragging; games/klondike.py is the referee).
 UI.klondike = Patience.screen({
-  key: 'klondike', prefix: 'kl', cols: 7, icon: '♣️', maxCw: 92, kingsOnly: true, foundationBack: true,
+  key: 'klondike', prefix: 'kl', cols: 7, icon: '♣️', maxCw: 92, kingsOnly: true, foundationBack: true, moveRecords: true,
   drawTop(top, { B, slot, cardNode, Cards }) {
     // the stock: tap to turn cards over; when it's empty, ↻ turns the waste back over
     const st = slot('s', 'pt-stock' + (B.stock ? '' : ' empty'));

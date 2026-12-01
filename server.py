@@ -74,6 +74,7 @@ PLAYER_COLORS = ["#4dabf7", "#ff922b", "#ff6b6b", "#20c997", "#fcc419", "#cc5de8
 BOT_NAMES = ["Robo", "Beep", "Sprocket", "Nova", "Bolt", "Pixel"]
 BOT_LEVELS = ("easy", "normal", "hard")
 REACTIONS = ["😂", "😱", "🤔", "😏", "🔥", "👀", "🙈", "🎉"]
+TAUNTS = ["Nice! 👏", "Nooo! 💀", "Rematch! ⚔️", "Lucky! 🍀", "GG! 🤝", "Panic! 🚨"]
 # Pages send a presence heartbeat every 10s. Dead connections often look alive to the
 # server for minutes, so presence is judged by heartbeats, not by open streams.
 AWAY_AFTER = 20                                            # seconds of silence before "away"
@@ -117,6 +118,7 @@ if len(RELEASE) != 16 or any(char not in "0123456789abcdef" for char in RELEASE)
 REQUEST_LIMITS = {
     "/api/create": (6, 60),
     "/api/join": (40, 60),
+    "/api/join-public": (40, 60),
     "/api/feedback": (5, 600),
     "/api/axe-debug": (180, 60),
     "/api/profile/put": (60, 60),
@@ -318,6 +320,7 @@ class Room:
         self.host = None
         self.settings = default_settings("unmask")
         self.phase = "lobby"
+        self.public = False
         self.game = None
         self.turn = None
         self.deadline = None
@@ -353,7 +356,7 @@ class Room:
         self.__dict__.update({"chat": [], "ready": set(), "votes": {}, "ledger": {}, "history": [], "replay": [],
                               "_replay_key": None, "saved": {}, "fast": None, "fast_ver": 0, "game_no": 0, "no_bump": False,
                               "later": [], "paused": 0, "playlist": [], "playlist_index": None,
-                              "playlist_revision": 0})
+                              "playlist_revision": 0, "public": False})
         self.__dict__.update(state)
         for k, (_, _, d) in ROOM_SETTINGS.items():
             self.settings.setdefault(k, d)
@@ -683,11 +686,17 @@ class Room:
         if phase and self.phase != phase:
             raise GameError("Not right now.")
 
+    def set_public(self, p, on):
+        self.require_host(p, "lobby")
+        if not isinstance(on, bool):
+            raise GameError("Choose whether the room is public.")
+        self.public = on
+
     def react(self, p, emoji):
-        if emoji not in REACTIONS:
+        if emoji not in REACTIONS and emoji not in TAUNTS:
             raise GameError("Unknown reaction.")
         self._eid += 1
-        self.reactions = self.reactions[-19:] + [{"id": self._eid, "pid": p.id, "emoji": emoji}]
+        self.reactions = self.reactions[-19:] + [{"id": self._eid, "pid": p.id, "emoji": emoji, "taunt": emoji in TAUNTS}]
 
     def toggle_ready(self, p):
         if self.phase != "over":
@@ -894,6 +903,7 @@ class Room:
         "reset_scores": lambda r, p, a: r.reset_scores(p),
         "leave": lambda r, p, a: r.leave(p),
         "settings": lambda r, p, a: r.change_settings(p, a.get("settings") or {}),
+        "set_public": lambda r, p, a: r.set_public(p, a.get("on")),
         "pinball_table": lambda r, p, a: r.set_pinball_table(p, a.get("table")),
         "add_bot": lambda r, p, a: r.host_add_bot(p, a.get("level")),
         "remove_bot": lambda r, p, a: r.remove_bot(p, a.get("bot")),
@@ -1247,6 +1257,7 @@ class Room:
             "lan": lan_url(),
             "palette": PLAYER_COLORS,
             "phase": self.phase,
+            "public": self.public,
             "settings": self.settings,
             "gameId": self.settings["game"], "gameNo": self.game_no,
             "games": GAME_INFO,
@@ -1335,10 +1346,30 @@ def get_room(code):
     return room
 
 
-def join_room(body):
+def public_room_open(room):
+    return (room.public and not room.settings["locked"]
+            and len(room.players) < 16 and room.host in room.players)
+
+
+def public_rooms():
+    rooms = []
+    for room in list(ROOMS.values()):
+        with room.cond:
+            if not public_room_open(room):
+                continue
+            info = GAMES[room.settings["game"]]
+            rooms.append({"code": room.code, "host": room.players[room.host].name,
+                          "game": info.name, "icon": info.icon, "players": len(room.seated()),
+                          "phase": room.phase, "spectator": room.phase != "lobby" or len(room.seated()) >= MAX_PLAYERS})
+    return rooms
+
+
+def join_room(body, public_only=False):
     name = clean_name(body.get("name"))
     room = get_room(body.get("code"))
     with room.cond:
+        if public_only and not public_room_open(room):
+            raise GameError("This public room is no longer available.")
         if room.settings["locked"]:
             raise GameError("This room is locked.")
         if len(room.players) >= 16:
@@ -1740,12 +1771,12 @@ def submit_feedback(body):
         context = {"pinball_table": code, "parts": parts}
     elif len(json.dumps(context)) > 6000:
         context = {"note": "details too large, dropped"}
-    entry = append_feedback(kind, text, clean_name(body.get("name")), context)
+    entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context)
     print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
     return {"ok": True, "id": entry["id"]}
 
 
-def clean_name(name):
+def clean_feedback_name(name):
     return " ".join(str(name or "").split())[:16] or None
 
 
@@ -1846,7 +1877,7 @@ def admin_fields(body):
             raise GameError("The report text needs 5 to 2,000 characters.")
         fields["text"] = text
     if "name" in body:
-        fields["name"] = clean_name(body["name"])
+        fields["name"] = clean_feedback_name(body["name"])
     if "note" in body:
         if not isinstance(body["note"], str) or len(body["note"].strip()) > 4000:
             raise GameError("A note can be up to 4,000 characters.")
@@ -1945,7 +1976,7 @@ def import_feedback(body):
         context = item.get("context") if isinstance(item.get("context"), dict) else {}
         if len(json.dumps(context)) > 10_000:
             context = {"note": "details too large, dropped"}
-        entry = append_feedback(kind, text, clean_name(item.get("name")), context, at=at,
+        entry = append_feedback(kind, text, clean_feedback_name(item.get("name")), context, at=at,
                                 origin={"source": source, "id": item["id"]})
         have.add((source, item["id"]))
         added.append(entry["id"])
@@ -2499,6 +2530,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, health())
         if url.path == "/api/games":  # the catalogue for the home screen's game picker (#98)
             return self.send_json(200, {"games": GAME_LIST, "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()}})
+        if url.path == "/api/public-rooms":
+            return self.send_json(200, {"rooms": public_rooms()}, headers=(("Cache-Control", "no-store"),))
         if url.path == "/games/list.js":  # the games and their groups, loaded before app.js so the page never keeps its own copy
             data = {"categories": CATEGORIES, "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots")} for g in GAME_LIST]}
             return self.send_script(f"window.GAME_CATALOG={json.dumps(data, ensure_ascii=False)};")
@@ -2557,7 +2590,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        routes = {"/api/create": create_room, "/api/join": join_room, "/api/action": do_action, "/api/input": realtime_input,
+        routes = {"/api/create": create_room, "/api/join": join_room, "/api/join-public": lambda body: join_room(body, public_only=True), "/api/action": do_action, "/api/input": realtime_input,
                   "/api/status": status, "/api/replay": replay, "/api/peek": peek,
                   "/api/profile/get": profile_get, "/api/profile/put": profile_put,
                   "/api/feedback": submit_feedback, "/api/axe-debug": log_axe_debug}

@@ -60,6 +60,12 @@
         <input id="code" maxlength="4" placeholder="CODE" class="code-input" autocapitalize="characters">
         <button id="joinBtn">Join</button>
       </div>
+      <details id="publicRooms" class="public-rooms">
+        <summary>🌐 Find a public room</summary>
+        <p class="hint">Discover rooms on this server looking for players.</p>
+        <div class="row"><input id="publicRoomSearch" type="search" placeholder="Search games or hosts" aria-label="Search public rooms"><button id="publicRoomRefresh" type="button">Refresh</button></div>
+        <div id="publicRoomList" aria-live="polite"></div>
+      </details>
       <section id="homeShelf" class="home-shelf" aria-label="Pick a game to play solo">
         <div class="home-shelf-head"><h3>Pick a game</h3><button id="homeAllBtn" class="chip-btn" type="button" aria-haspopup="dialog">All games →</button></div>
         <div id="homeTiles" class="picker-group"></div>
@@ -90,6 +96,7 @@
         <button id="shareBtn" class="ghost-btn" title="Invite: link &amp; QR code">📲 Invite</button>
         <button id="leaveBtn" class="ghost-btn">🚪 Leave room</button>
       </header>
+      <div class="room-visibility"><button id="roomPublicBtn" type="button" class="chip-btn" aria-pressed="false">🌐 List room publicly</button><span id="roomPublicNote" class="hint"></span></div>
       <button id="buildPlaylistBtn" hidden>Build playlist</button>
       <section id="lobbyPlaylist" class="playlist" aria-label="Playlist" hidden>
         <h3>Playlist</h3>
@@ -106,6 +113,7 @@
         <button id="pickerFits" class="chip-btn" aria-pressed="false" title="Show only games for the players here">👥 Fits us</button>
         <button id="pickerCards" class="chip-btn kind-chip" aria-pressed="false" title="Show only card games">🃏 Cards</button>
         <button id="pickerFeedback" class="chip-btn" aria-pressed="false" title="Filter by whether you have left feedback on a game">💬 Feedback</button>
+        <button id="pickerSurprise" class="chip-btn" title="Pick a random game that fits the players and filters">🎲 Surprise me</button>
       </div>
       <div id="pickerBar" class="picker-bar"></div>
       <div id="gamePicker" class="picker" aria-label="Games (arrow keys move, Enter picks)"></div>
@@ -126,6 +134,13 @@
         <button id="addBotBtn">🤖 Add computer player</button>
         <button id="fillBtn" hidden></button>
       </div>
+      <details class="lobby-icebreaker">
+        <summary>✨ Break the ice</summary>
+        <p class="hint">A little question to ask the table while you wait.</p>
+        <p id="icebreakerPrompt" class="icebreaker-prompt" aria-live="polite">Ready for a question?</p>
+        <button id="icebreakerBtn" type="button">🎲 Deal a question</button>
+        <p class="hint icebreaker-note">Only visible on your device — read it aloud or share it in chat.</p>
+      </details>
       </div>
       </div>
       <div class="lobby-go">

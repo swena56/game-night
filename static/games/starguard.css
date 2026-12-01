@@ -3,5 +3,12 @@
 .sg-stage { width: 100%; display: grid; justify-items: center; }
 .sg-stage canvas { border-radius: var(--r-md); box-shadow: var(--sh-2); background: #060a1c; max-width: 100%; }
 .sg-hud { font-weight: 700; margin-bottom: 6px; }
-.sg-bomb { width: 100%; margin: 8px 0; min-height: 44px; font-size: 18px; }
+.sg-controls { width: 100%; max-width: 520px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: var(--muted, #ccc); font-size: .85rem; font-weight: 700; }
+.sg-controls > span { min-width: 0; }
+.sg-bomb { min-width: 112px; min-height: 44px; font-size: 1rem; white-space: nowrap; }
 .sg-bomb:disabled { opacity: .45; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .sg-stage { grid-template-columns: minmax(0, 1fr) minmax(112px, 170px); align-items: start; gap: 8px; }
+  .sg-stage canvas { grid-column: 1; grid-row: 1; }
+  .sg-controls { grid-column: 2; grid-row: 1; flex-direction: column; align-items: stretch; margin: 0; }
+}

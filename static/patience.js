@@ -32,7 +32,11 @@ const Patience = (() => {
           <button type="button" id="${P}Bank" title="Stop here and keep the cards you've sent home">🏳️<small>Done</small></button>
         </div>
         <div class="pt-note" id="${P}Note"></div></div>`;
-      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div><p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point.</p></div>`;
+      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div>${cfg.moveRecords ? `<label class="check"><input type="checkbox" id="${P}MoveCount"> Show move count and personal best</label>` : ''}<p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point.</p></div>`;
+      if (cfg.moveRecords) {
+        $('MoveCount').checked = load('klondike.showMoves') !== false;
+        $('MoveCount').onchange = () => { store('klondike.showMoves', $('MoveCount').checked); render(S, ctx); };
+      }
       $('Undo').onclick = () => send('undo');
       $('Hint').onclick = () => send('hint');
       $('Auto').onclick = () => send('auto');
@@ -407,7 +411,18 @@ const Patience = (() => {
       // a stale selection (the board moved under it) is dropped
       if (sel && JSON.stringify(grab(sel.src, sel.i)) !== JSON.stringify(sel.cards)) sel = null;
       $('Round').textContent = `${cfg.icon} Deal ${view.round}/${view.rounds}`;
-      $('Info').textContent = `${Object.values(B.f).reduce((a, b) => a + b, 0)}/52 home · ${view.moves} moves`;
+      let moveText = `${view.moves} moves`;
+      if (cfg.moveRecords) {
+        const key = `${view.daily ? 'daily' : 'random'}:${B.draw}:${view.deal}`;
+        const records = load('klondike.moveRecords') || {};
+        if (view.playing && view.done && Number.isInteger(view.moves) && (records[key] == null || view.moves < records[key])) {
+          records[key] = view.moves;
+          store('klondike.moveRecords', records);
+        }
+        if (records[key] != null) moveText += ` · best ${records[key]}`;
+        if (load('klondike.showMoves') === false) moveText = '';
+      }
+      $('Info').textContent = `${Object.values(B.f).reduce((a, b) => a + b, 0)}/52 home${moveText ? ' · ' + moveText : ''}`;
       if (!drag) paint();
       const can = live();
       $('Undo').disabled = !can || !view.undo;

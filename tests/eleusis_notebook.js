@@ -1,0 +1,26 @@
+// The notebook persists through table redraws and never dispatches game actions.
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const assert = require('assert');
+const dom = new JSDOM('<div class="panel"><p class="hint"></p></div>', { runScripts: 'outside-only' });
+const w = dom.window;
+w.eval(`const UI = {}; let hook; const CardTable = { screen(id, hooks) { hook = hooks.decorate; return {}; } };\n` + fs.readFileSync('static/games/eleusis.js', 'utf8') + '\nwindow.decorate = hook;');
+let actions = 0;
+const ctx = { el(tag, cls, text) { const el = w.document.createElement(tag); el.className = cls || ''; if (text != null) el.textContent = text; return el; }, act() { actions++; } };
+const parts = { hint: w.document.querySelector('.hint') };
+w.decorate({}, parts, ctx);
+const notes = w.document.querySelector('textarea');
+assert.strictEqual(w.document.querySelector('label').htmlFor, notes.id);
+notes.value = 'Maybe red follows black; 8H after 3D was rejected.';
+notes.dispatchEvent(new w.Event('input', { bubbles: true }));
+w.decorate({}, parts, ctx);
+assert.strictEqual(w.document.querySelectorAll('textarea').length, 1);
+assert.match(notes.value, /8H/);
+assert.strictEqual(actions, 0);
+w.document.querySelector('button').click();
+assert.strictEqual(notes.value, '');
+assert.strictEqual(w.document.activeElement, notes);
+assert.strictEqual(actions, 0);
+assert.match(w.document.querySelector('.eleusis-notebook .hint').textContent, /reload/);
+dom.window.close();
+console.log('eleusis notebook: all checks passed');

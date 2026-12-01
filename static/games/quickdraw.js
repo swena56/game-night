@@ -1,0 +1,131 @@
+// Quick Draw: tense reflex showdown — wait for the flash, tap first, don't jump the gun!
+UI.quickdraw = (() => {
+  let S, ctx, prevStage = '', prevRound = 0, keyFn = null;
+  const $ = (id) => document.getElementById(id);
+
+  function mount(main, side) {
+    main.innerHTML = `<div class="qd">
+      <div class="qd-head"><span id="qdRound" class="qd-round"></span><span id="qdNote" class="qd-note"></span></div>
+      <button id="qdPad" class="qd-pad" type="button">
+        <span id="qdEmoji" class="qd-emoji">🤠</span>
+        <span id="qdPrompt" class="qd-prompt">GET READY…</span>
+        <span id="qdSub" class="qd-sub">Tap here or press Space when it flashes ⚡ DRAW!</span>
+      </button>
+      <div id="qdRoster" class="qd-roster"></div>
+    </div>`;
+    side.innerHTML = `<div class="panel"><h3>How it works</h3><ul class="rules">
+      <li>🤫 Hold your nerve during the standoff — tapping early is a <b>💥 misfire</b>.</li>
+      <li>⚡ The instant the pad flashes <b>DRAW!</b>, tap or press <b>Space</b>!</li>
+      <li>🐢 The slowest valid draw (or anyone who misfires) loses a ❤️ life.</li>
+      <li>🌵 Last sheriff standing wins the showdown!</li>
+    </ul></div>`;
+    $('qdPad').onclick = fire;
+    keyFn = (e) => {
+      if (e.code !== 'Space' && e.key !== 'Enter') return;
+      if (e.target?.matches?.('input, textarea, select, [contenteditable]')) return;
+      if (S?.phase !== 'playing') return;
+      e.preventDefault();
+      fire();
+    };
+    document.addEventListener('keydown', keyFn);
+  }
+
+  function fire() {
+    if (!S || S.phase !== 'playing' || S.me.spectator || S.me.eliminated) return;
+    const g = S.quickdraw;
+    if (!g || g.stage === 'reveal') return;
+    if (g.times?.[S.me.id] !== undefined || g.misfires?.includes(S.me.id)) return;
+    if (g.stage === 'wait') {
+      ctx.sfx('wrong');
+      ctx.buzz([60, 30, 80]);
+      ctx.shake?.('hard');
+    } else {
+      ctx.sfx('good');
+      ctx.buzz(25);
+    }
+    ctx.quiet(ctx.act('draw'));
+  }
+
+  function render(s, c) {
+    S = s; ctx = c;
+    const g = s.quickdraw;
+    if (!g) return;
+    if (g.round !== prevRound) { prevRound = g.round; prevStage = ''; }
+    if (g.stage !== prevStage) {
+      if (g.stage === 'go') { ctx.sfx('pop'); ctx.buzz(35); }
+      else if (g.stage === 'reveal') {
+        if (g.roundWinner === s.me.id) ctx.sfx('rise', g.round);
+        else if (g.losers?.includes(s.me.id)) { ctx.sfx('bad'); ctx.shake?.('soft'); }
+      }
+      prevStage = g.stage;
+    }
+
+    $('qdRound').textContent = `Round ${g.round}`;
+    $('qdNote').textContent = g.lastNote || '';
+
+    const pad = $('qdPad'), emo = $('qdEmoji'), prompt = $('qdPrompt'), sub = $('qdSub');
+    const meOut = (g.lives?.[s.me.id] ?? 0) <= 0 || s.me.spectator;
+    const meMisfired = g.misfires?.includes(s.me.id);
+    const meTime = g.times?.[s.me.id];
+
+    pad.className = 'qd-pad ' + g.stage + (g.fakeText ? ' fake' : '') + (meMisfired ? ' misfired' : '') + (meTime != null ? ' drawn' : '');
+    pad.disabled = meOut || g.stage === 'reveal' || meMisfired || meTime !== undefined;
+
+    if (meOut) {
+      emo.textContent = s.me.spectator ? '👁' : '💀';
+      prompt.textContent = s.me.spectator ? 'WATCHING' : 'ELIMINATED';
+      sub.textContent = 'Cheering from the sidelines!';
+    } else if (meMisfired) {
+      emo.textContent = '💥';
+      prompt.textContent = 'MISFIRE!';
+      sub.textContent = 'You jumped the gun — -1 ❤️';
+    } else if (g.stage === 'wait') {
+      emo.textContent = g.fakeText ? '👀' : '🤫';
+      prompt.textContent = g.fakeText || 'WAIT FOR IT…';
+      sub.textContent = 'Hands steady… do not tap yet!';
+    } else if (g.stage === 'go') {
+      if (meTime != null) {
+        emo.textContent = '⚡';
+        prompt.textContent = `${meTime} ms!`;
+        sub.textContent = 'Waiting for the rest of the table…';
+      } else {
+        emo.textContent = '⚡';
+        prompt.textContent = 'DRAW!';
+        sub.textContent = 'TAP NOW!';
+      }
+    } else {
+      const w = ctx.player(g.roundWinner);
+      emo.textContent = g.roundWinner === s.me.id ? '🏆' : '🤠';
+      prompt.textContent = g.roundWinner ? `${w?.name || 'Winner'} takes Round ${g.round}!` : 'No valid draws!';
+      sub.textContent = 'Next round starting…';
+    }
+
+    const roster = $('qdRoster');
+    roster.innerHTML = '';
+    for (const pid of g.order || []) {
+      const p = ctx.player(pid);
+      if (!p) continue;
+      const lives = g.lives?.[pid] ?? 0;
+      const card = ctx.el('div', 'qd-card' + (pid === s.me.id ? ' me' : '') + (lives <= 0 ? ' out' : '') + (g.roundWinner === pid && g.stage === 'reveal' ? ' win' : ''));
+      const top = ctx.el('div', 'qd-card-top');
+      top.append(ctx.mark(pid), ctx.el('span', 'qd-name', p.name));
+      const hearts = ctx.el('div', 'qd-hearts', lives > 0 ? '❤️'.repeat(lives) : '💀 Out');
+      let statusTxt = 'Ready';
+      if (lives <= 0 && g.stage !== 'reveal') statusTxt = 'Eliminated';
+      else if (g.misfires?.includes(pid)) statusTxt = '💥 Misfire';
+      else if (g.times?.[pid] != null) statusTxt = `⚡ ${g.times[pid]} ms`;
+      else if (pid in (g.times || {})) statusTxt = '⏰ Too slow';
+      else if (g.stage === 'go') statusTxt = 'Waiting…';
+      const st = ctx.el('div', 'qd-status', statusTxt);
+      card.append(top, hearts, st);
+      roster.append(card);
+    }
+  }
+
+  function unmount() {
+    if (keyFn) document.removeEventListener('keydown', keyFn);
+    keyFn = null;
+  }
+
+  return { mount, render, turnText: (s) => s.quickdraw?.stage === 'go' ? '⚡ DRAW!' : '🤠 Hold steady…', unmount };
+})();

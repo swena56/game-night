@@ -140,6 +140,15 @@ check("rivals show only progress", all(set(r) == {"id", "home", "done", "banked"
 g.plans = []
 g.act(ann, {"type": "draw"})
 check("drawing three turns three cards", len(b["waste"]) == 3 and len(b["stock"]) == 21)
+check("a draw counts as one move", g.view(ann)["klondike"]["moves"] == 1)
+g.act(ann, {"type": "undo"})
+check("undo removes the restored move from the count", g.view(ann)["klondike"]["moves"] == 0 and len(g.boards[ann.id]["stock"]) == 24)
+g.act(ann, {"type": "draw"})
+b = g.boards[ann.id]
+check("the view identifies random deals", not g.view(ann)["klondike"]["daily"])
+g.s["daily"] = True
+check("the view identifies daily deals", g.view(ann)["klondike"]["daily"])
+g.s["daily"] = False
 for _ in range(7):
     g.act(ann, {"type": "draw"})
 check("the stock runs out", not b["stock"] and len(b["waste"]) == 24)

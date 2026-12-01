@@ -89,3 +89,9 @@ body.lowgfx .ct-table::after { display: none; }
 .ct-who b { max-width: 10ch; font-size: var(--fs-sm); }
 @media (max-width: 420px) { .ct-who .avatar { width: 20px; height: 20px; } .ct-seat { max-width: 118px; } .ct-who b { max-width: 8ch; } }
 .ct-badge { flex: none; font-size: var(--fs-xs); }
+
+/* Eleusis: the notebook stays beside the public rule list. */
+.eleusis-notebook { margin-top: 1rem; }
+.eleusis-notebook label { display: block; font-weight: bold; margin-bottom: .35rem; }
+.eleusis-notebook textarea { box-sizing: border-box; width: 100%; min-height: 6rem; resize: vertical; }
+.eleusis-notebook .hint { margin: .35rem 0; }

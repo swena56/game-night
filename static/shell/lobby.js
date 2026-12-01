@@ -74,6 +74,31 @@ function feedbackChip(btn) {
   btn.textContent = '💬 Needs feedback'; btn.setAttribute('aria-pressed', on);
 }
 const toggleFeedback = () => store('pickerFeedback', load('pickerFeedback') ? null : 'none');
+// Surprise choices follow the active filters, but never include hidden, current or ill-fitting games.
+function surpriseGames(games, seated, current, query = '') {
+  query = query.trim().toLowerCase();
+  const hidden = hiddenGames(), kind = load('pickerKind');
+  const fed = load('feedbackGames') || [], fedFilter = load('pickerFeedback');
+  return games.filter((g) => g.id !== current && !hidden.includes(g.id)
+    && (!seated || (seated >= g.min && seated <= g.max))
+    && (!query || g.name.toLowerCase().includes(query) || (g.category || '').includes(query) || (g.family || '').toLowerCase().includes(query))
+    && (!kind || g.category === kind) && (!fedFilter || !fed.includes(g.id)));
+}
+function chooseLobbyGame(id) {
+  if (S.host === S.me.id && id === S.gameId && wideLobby?.matches) return;
+  if (S.host === S.me.id && id === S.gameId) { pickerFolded = true; renderLobby(); $('#gameChosen').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
+  else if (S.host === S.me.id) { pickedGame = id; quiet(act('settings', { settings: { game: id } })); }
+  else quiet(act('wish', { game: id }));
+}
+function surpriseLobbyGame() {
+  const seated = S.players.filter((p) => !p.spectator).length;
+  const candidates = surpriseGames(S.games, seated, S.gameId, $('#pickerFind').value)
+    .filter((g) => S.host === S.me.id || g.id !== S.players.find((p) => p.id === S.me.id)?.wish);
+  if (!candidates.length) { toast('No surprise game fits. Try changing the filters or player count.'); return; }
+  const game = candidates[Math.floor(Math.random() * candidates.length)];
+  chooseLobbyGame(game.id);
+  toast(S.host === S.me.id ? `Surprise: ${game.name}!` : `Asked for ${game.name}!`);
+}
 // fills `pick` with the games in groups; tile(b, g) wires each tile (clicks, wishes)
 function renderPickerGrid(pick, opts) {
   let { games, seated = 0, current = null, query = '', onlyFits = false, kind = load('pickerKind'), tile, redraw } = opts;
@@ -170,12 +195,29 @@ async function pickGameSheet({ title = '🎮 Choose a game', current = null, sea
   const fedBtn = el('button', 'chip-btn', '');
   fedBtn.title = 'Show only games you have not left feedback on';
   fedBtn.onclick = () => { toggleFeedback(); draw(); };
+  const surprise = el('button', 'chip-btn', '🎲 Surprise me');
+  surprise.type = 'button';
+  surprise.title = 'Pick a random game matching these filters';
+  const surpriseStatus = el('p', 'hint picker-surprise-status');
+  surpriseStatus.setAttribute('role', 'status');
+  surprise.onclick = () => {
+    const soloIds = new Set(SOLO_GAMES.map(([id]) => id));
+    const candidates = surpriseGames(games, seated, current, find.value)
+      .filter((game) => seated || soloIds.has(game.id));
+    if (!candidates.length) {
+      surpriseStatus.textContent = 'No surprise game matches. Try changing the filters.';
+      return;
+    }
+    chosen = candidates[Math.floor(Math.random() * candidates.length)].id;
+    ask.close?.(true);
+  };
   const tools = el('div', 'picker-tools');
-  tools.append(find, cards, fedBtn);
+  tools.append(find, cards, fedBtn, surprise);
   const bar = el('div', 'picker-bar'), pick = el('div', 'picker');
-  body.append(tools, bar, pick);
+  body.append(tools, surpriseStatus, bar, pick);
   let chosen = null;
   const draw = () => {
+    surpriseStatus.textContent = '';
     cards.setAttribute('aria-pressed', load('pickerKind') === 'cards');
     feedbackChip(fedBtn);
     renderPickerBar(bar, pick, draw);
@@ -357,6 +399,14 @@ function renderLobby() {
   const host = S.host === S.me.id;
   const info = gameInfo();
   $('#lobbyCode').textContent = S.code;
+  const publicBtn = $('#roomPublicBtn');
+  publicBtn.hidden = !host;
+  publicBtn.setAttribute('aria-pressed', !!S.public);
+  publicBtn.textContent = S.public ? '🌐 Public room' : '🔒 Private room';
+  publicBtn.onclick = () => quiet(act('set_public', { on: !S.public }));
+  $('#roomPublicNote').textContent = S.public
+    ? (S.settings.locked ? 'Locked rooms are hidden from the directory.' : 'Listed on this server, including during games.')
+    : (host ? 'Only people with the invite can find this room. Tap to list it publicly.' : 'This room is private.');
 
   const pick = $('#gamePicker');
   const focused = document.activeElement?.closest?.('#gamePicker .game-tile')?.dataset.game;  // keep keyboard focus across redraws (#37)
@@ -380,12 +430,7 @@ function renderLobby() {
         b.append(w);
       }
       b.title = host ? '' : g.id === S.gameId ? 'The host picked this game' : 'Ask the host for this game (tap again to take it back)';
-      b.onclick = () => {
-        if (host && g.id === S.gameId && wideLobby?.matches) return;  // already chosen and in view
-        if (host && g.id === S.gameId) { pickerFolded = true; renderLobby(); $('#gameChosen').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
-        else if (host) { pickedGame = g.id; quiet(act('settings', { settings: { game: g.id } })); }
-        else quiet(act('wish', { game: g.id }));
-      };
+      b.onclick = () => chooseLobbyGame(g.id);
     },
   });
   fitPicker();

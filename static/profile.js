@@ -91,6 +91,55 @@ const Profile = (() => {
   const fmt = (n) => (typeof n === 'number' ? (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1)) : '');
   const MILESTONES = () => [[5, '🧭', 'Explorer'], [15, '🗺️', 'Globetrotter'], [30, '🌍', 'World tour'], [SOLO_GAMES.length, '👑', 'Played them all']];
 
+  // ---------- Daily Nightly Quests
+  const QUEST_POOL = [
+    { id: 'play2', icon: '🎮', label: 'Play 2 different games', target: 2, xp: 30 },
+    { id: 'win1', icon: '🏆', label: 'Win a game', target: 1, xp: 30 },
+    { id: 'party1', icon: '🎉', label: 'Play a Party or Action game', target: 1, xp: 25 },
+    { id: 'cards1', icon: '🃏', label: 'Play a Cards or Dice game', target: 1, xp: 25 },
+    { id: 'react3', icon: '💬', label: 'Send 3 reactions or taunts', target: 3, xp: 20 },
+    { id: 'streak2', icon: '🔥', label: 'Win 2 games in a row', target: 2, xp: 40 },
+    { id: 'finish3', icon: '⚡', label: 'Finish 3 games tonight', target: 3, xp: 35 },
+  ];
+  function todaysQuests() {
+    const d = today();
+    let h = 0;
+    for (let i = 0; i < d.length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0;
+    const pool = [...QUEST_POOL], picked = [];
+    while (picked.length < 3 && pool.length) {
+      picked.push(pool.splice(h % pool.length, 1)[0]);
+      h = (h * 1664525 + 1013904223) >>> 0;
+    }
+    return picked;
+  }
+  function ensureDQ(p) {
+    const d = today();
+    if (!p.dq || p.dq.date !== d) p.dq = { date: d, prog: {}, done: {}, games: [] };
+    return p.dq;
+  }
+  function advanceQuests(p, updates, lines = null) {
+    const dq = ensureDQ(p), qs = todaysQuests(), news = [];
+    for (const q of qs) {
+      if (dq.done[q.id] || !(q.id in updates)) continue;
+      const val = Math.min(q.target, updates[q.id](dq.prog[q.id] || 0));
+      dq.prog[q.id] = val;
+      if (val >= q.target) {
+        dq.done[q.id] = true;
+        if (lines) lines.push([`🎯 ${q.label}`, q.xp]);
+        else news.push(...upNews(gain(p, [[`🎯 ${q.label}`, q.xp]])));
+        news.push(`🎯 Quest complete: ${q.label} (+${q.xp} XP)`);
+      }
+    }
+    return news;
+  }
+  function onReaction() {
+    const p = get();
+    const news = advanceQuests(p, { react3: (v) => v + 1 });
+    store(KEY, p);
+    if (news.length) sync(300);
+    return news;
+  }
+
   // Called with every new state. Records each finished game once (by room + finish time) and counts badges
   // earned since the last state. Returns lines worth telling the player (a new star, best or milestone).
   function onState(S) {
@@ -262,6 +311,18 @@ const Profile = (() => {
       if (m) { news.push(`${m[1]} ${m[2]}: you've played ${now} different games!`); lines.push([`${m[1]} ${m[2]}`, XP.milestone]); }
     }
     if (last.secs >= 180) lines.push(['⏳ A long game', XP.long]);
+    const cat = (window.GAME_CATALOG?.games?.find((x) => x.id === gid) || {}).category;
+    const dq = ensureDQ(p);
+    if (!dq.games.includes(gid)) dq.games.push(gid);
+    const qUpd = {
+      play2: () => dq.games.length,
+      finish3: (v) => v + 1,
+      streak2: (v) => (me.won ? v + 1 : 0),
+    };
+    if (me.won) qUpd.win1 = (v) => v + 1;
+    if (cat === 'party' || cat === 'action') qUpd.party1 = (v) => v + 1;
+    if (cat === 'cards' || cat === 'dice') qUpd.cards1 = (v) => v + 1;
+    news.push(...advanceQuests(p, qUpd, lines));
     // badges earned during play (already counted in p.xp) go on this card too
     const pend = p.pend || [], pendXp = p.pendXp || 0;
     delete p.pend; delete p.pendXp;
@@ -388,8 +449,11 @@ const Profile = (() => {
   // the home screen's compact level line (opens the record)
   function homeLine(btn) {
     if (!btn) return;
-    btn.replaceChildren(levelBar(get(), true));
-    btn.title = 'Your level and XP: open 🏆 My record';
+    const p = get(), dq = ensureDQ(p), qs = todaysQuests();
+    const doneN = qs.filter((q) => dq.done[q.id]).length;
+    const pill = el('span', 'dq-pill' + (doneN === qs.length ? ' all' : ''), `🎯 ${doneN}/${qs.length}`);
+    btn.replaceChildren(levelBar(p, true), pill);
+    btn.title = 'Your level, XP, and nightly quests: open 🏆 My record';
   }
   const setLook = (kind, id) => { const p = get(); p.look = { ...(p.look || {}), [kind]: id }; store(KEY, p); sync(); onLook?.(); };
   let onLook = null;
@@ -404,13 +468,28 @@ const Profile = (() => {
     return n >= 3 ? `${starText(3)} ladder complete` : `${starText(n)} — beat ${LEVEL_NAME[n]} bots for the next star`;
   }
 
+  function questBox(p) {
+    const dq = ensureDQ(p), qs = todaysQuests();
+    const wrap = el('div', 'dq-box');
+    const doneN = qs.filter((q) => dq.done[q.id]).length;
+    wrap.append(el('h4', '', `🎯 Tonight's Quests (${doneN}/${qs.length})`));
+    for (const q of qs) {
+      const cur = Math.min(q.target, dq.done[q.id] ? q.target : (dq.prog[q.id] || 0));
+      const row = el('div', 'dq-row' + (dq.done[q.id] ? ' done' : ''));
+      const left = el('span', 'dq-label', `${q.icon} ${q.label}`);
+      const right = el('span', 'dq-prog', dq.done[q.id] ? `✓ +${q.xp} XP` : `${cur}/${q.target} · +${q.xp} XP`);
+      row.append(left, right);
+      wrap.append(row);
+    }
+    return wrap;
+  }
   // the 🏆 My record dialog; `pick(gid)` (home screen only) lets a "not tried yet" chip choose that game
   function show(pick = null) {
     const p = get(), games = Object.entries(p.games).filter(([, g]) => g.played), triedN = triedCount(p);
     const played = games.reduce((s, [, g]) => s + g.played, 0), wins = games.reduce((s, [, g]) => s + g.wins, 0);
     const starSum = games.reduce((s, [, g]) => s + (g.stars || 0), 0);
     const body = el('div', 'record');
-    body.append(levelBar(p), unlockTrack(p), lookPickers(p), iconPicker());
+    body.append(levelBar(p), questBox(p), unlockTrack(p), lookPickers(p), iconPicker());
     const stat = (big, small) => { const d = el('div', 'rec-stat'); d.append(el('b', '', big), el('small', '', small)); return d; };
     const head = el('div', 'rec-stats');
     head.append(stat(played, 'games'), stat(played ? Math.round((100 * wins) / played) + '%' : '–', `won (${wins})`),
@@ -602,7 +681,7 @@ const Profile = (() => {
   const played = (gid) => get().games[gid]?.played || 0;
   const lastAt = (gid) => get().games[gid]?.lastAt || '';
 
-  return { chessElo, onState, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
+  return { chessElo, onState, onReaction, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
     xpCard, homeLine, iconPicker, look, level, levelOf, xpFor, unlocked, unlockAt, titleName, lockText, sync, dev, migrate, UNLOCKS, PACKS,
     saveLessonProgress,
     set onSynced(f) { onSynced = f; }, set onLook(f) { onLook = f; } };

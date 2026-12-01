@@ -1,0 +1,142 @@
+// Run with node tests/starguard_controls.js. Exercise controls against the mounted UI.
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+let now = 1000, frame;
+const listeners = {};
+const el = (id) => ({ id, style: {}, hidden: false, disabled: false, children: [],
+  addEventListener(name, fn) { (this.events ||= {})[name] = fn; },
+  append(...items) { this.children.push(...items); }, setPointerCapture() {},
+  getBoundingClientRect() { return { left: 0, width: 500 }; }, clientWidth: 500,
+});
+const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower'].map(id => [id, el(id)]));
+const gradient = () => ({ addColorStop() {} });
+let flashes = 0, motion = true, drawnText = [], drawnShipX = null;
+const drawing = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
+  fillText(text) { drawnText.push(text); },
+  translate(x, y) { if (Math.abs(y - ids.sgCanvas.width * 1.5) < 0.01) drawnShipX = x / ids.sgCanvas.width; },
+  fillRect() { if (typeof this.fillStyle === 'string' && this.fillStyle.startsWith('rgba(239,71,111,')) flashes++; } }, { get: (o, k) => o[k] || (() => {}) });
+ids.sgCanvas.getContext = () => drawing;
+let bursts = 0, effectText = [], effectPoints = [];
+const fx = { clear() {}, step() {}, begin() {}, end() {}, draw() {}, burst() { bursts++; }, ring() {}, spark() {}, text(x, y, text) { effectText.push(text); effectPoints.push([x, text]); }, shake() {}, flash() {} };
+const sandbox = { UI: {}, Fx2D: { create: () => fx, fit: (c, w, h) => { c.width = w; c.height = h; } },
+  document: { getElementById: id => ids[id], body: { classList: { contains: () => false } } },
+  window: { innerHeight: 900 }, performance: { now: () => now },
+  requestAnimationFrame: fn => { frame = fn; return 1; }, cancelAnimationFrame() {},
+  addEventListener: (name, fn) => { listeners[name] = fn; }, removeEventListener: name => { delete listeners[name]; },
+  motionOK: () => motion, Math, JSON };
+vm.runInNewContext(fs.readFileSync('static/games/starguard.js', 'utf8'), sandbox);
+const ui = sandbox.UI.starguard, sent = [], actions = [], sounds = [];
+const ctx = { input: data => sent.push(data.x), act: name => { actions.push(name); }, quiet() {},
+  sfx: name => sounds.push(name),
+  player: () => ({ name: 'Pilot', color: '#fff' }), el: (_, cls, text) => ({ className: cls, textContent: text, style: {}, append() {} }) };
+const h = { W: 1, H: 1.6, me: 0, seats: ['p'], waves: 5, shipY: 1.5,
+  sh: [[0.5, 1, 0, 0, 0, 0, 0, 1, 0]], al: [], pu: [], pb: [], eb: [], lv: 5, wv: 1, st: 'fight' };
+ui.mount({}, {}); ui.render({ phase: 'playing', starguard: h }, ctx); ui.fast(h);
+now += 16; frame(now);
+assert.equal(ids.sgBomb.disabled, false, 'bomb available during combat');
+assert(drawnText.includes('BREACH LINE'), 'the loss boundary is labeled on the playfield');
+const powered = { ...h, sh: [[0.5, 1, 0, 1, 1, 1, 0, 1, 0, 3.2, 2.1]] };
+ui.fast(powered); now += 16; frame(now);
+assert.match(ids.sgPower.textContent, /Shield.*Rapid 4s.*Spread 3s/, 'active powers and time are visible');
+const blocked = { ...powered, sh: [[0.5, 1, 0.8, 0, 1, 1, 0, 1, 0, 3.1, 2]] };
+ui.fast(blocked); now += 16; frame(now); now += 16; frame(now);
+assert.equal(effectText.filter(t => t === 'BLOCKED').length, 1, 'a shield save is shown once');
+assert.equal(sounds.filter(s => s === 'lock').length, 1, 'a shield save plays one cue');
+ui.fast({ ...powered, st: 'intro' }); now += 16; frame(now);
+assert.equal(ids.sgBomb.disabled, true, 'bomb is unavailable during wave introductions');
+drawnText = [];
+ui.fast({ ...h, sh: [h.sh[0], [0.5, 1, 0, 0, 0, 0, 0, 1, 0]] }); now += 16; frame(now);
+assert(drawnText.includes('YOU 1') && drawnText.includes('2'), 'overlapping ships have numbered labels');
+const closeShips = [[0.45, 1, 0, 0, 0, 0, 0, 1, 0], [0.51, 1, 0, 0, 0, 0, 0, 1, 0]];
+ui.fast({ ...h, sh: closeShips, pu: [[0.5, 1.48, 'shield']] }); now += 16; frame(now);
+ui.fast({ ...h, sh: closeShips, pu: [] }); now += 16; frame(now);
+assert(Math.abs(effectPoints.at(-1)[0] / ids.sgCanvas.width - 0.51) < 0.001, 'pickup effect follows the closest ship');
+ui.fast({ ...h, sh: closeShips, ev: [] }); now += 16; frame(now);
+const movedShips = [closeShips[0], [0.8, 1, 0, 0, 0, 0, 0, 1, 0]];
+const eventCount = effectPoints.length;
+ui.fast({ ...h, sh: movedShips, ev: [[7, 1, 'shield', 0.51]] }); now += 16; frame(now);
+ui.fast({ ...h, sh: movedShips, ev: [[7, 1, 'shield', 0.51]] }); now += 16; frame(now);
+assert.equal(effectPoints.length, eventCount + 1, 'a pickup event is displayed only once');
+assert(Math.abs(effectPoints.at(-1)[0] / ids.sgCanvas.width - 0.51) < 0.001, 'pickup effect uses the server position, not a later ship position');
+ui.fast({ ...h, sh: movedShips, pu: [[0.5, 1.48, 'shield']], ev: [[7, 1, 'shield', 0.51]] }); now += 16; frame(now);
+ui.fast({ ...h, sh: movedShips, pu: [], ev: [[7, 1, 'shield', 0.51]] }); now += 16; frame(now);
+assert.equal(effectPoints.length, eventCount + 1, 'a disappearing uncollected drop does not show a pickup');
+ui.fast({ ...h, al: [[0.4, 0.2, 1, 0, 1], [0.5, 0.2, 1, 0, 2]] }); now += 16; frame(now);
+ui.fast({ ...h, al: [[0.5, 0.2, 1, 0, 2]] }); now += 16; frame(now);
+assert.equal(bursts, 1, 'an alien explodes even next to another alien');
+assert.equal(sounds.filter(s => s === 'sgimpact').length, 1, 'destruction has an impact cue');
+const withShots = count => ({ ...h, al: [[0.5, 0.2, 1, 0, 2]], sh: [[0.5, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, count]] });
+ui.fast(withShots(5)); now += 16; frame(now);
+ui.fast(withShots(6)); now += 16; frame(now); now += 16; frame(now);
+assert.equal(sounds.filter(s => s === 'sglaser').length, 1, 'a volley produces one sound even across animation frames');
+ui.fast({ ...h, wv: 2, al: [] }); now += 16; frame(now);
+assert.equal(bursts, 1, 'wave transitions do not create false explosions');
+drawnText = [];
+ui.fast({ ...h, wv: 5, bo: [0.5, 0.28, 37, 100, 1] }); now += 16; frame(now);
+assert(drawnText.includes('ENRAGED BOSS · 37%'), 'boss bar identifies its health and phase');
+assert.match(ids.sgHud.textContent, /Enraged boss 37%/, 'boss status is also available as text');
+ui.fast({ ...h, wv: 5, bo: [0.5, 0.28, 25, 100, 1] }); now += 16; frame(now);
+assert.match(ids.sgHud.textContent, /Enraged boss 25%/, 'boss status updates as health changes');
+motion = false;
+ui.fast({ ...h, lv: 4 }); now += 16; frame(now);
+assert.equal(flashes, 0, 'reduced motion suppresses the damage flash');
+motion = true;
+ui.fast(h);
+const event = (extra = {}) => ({ pointerId: 1, button: 0, clientX: 250, preventDefault() {}, ...extra });
+ids.sgCanvas.events.pointermove(event({ clientX: 400 }));
+assert.equal(sent.length, 0, 'hover must not steer');
+ids.sgCanvas.events.pointerdown(event());
+ids.sgCanvas.events.pointermove(event({ clientX: 300 }));
+ids.sgCanvas.events.pointerup(event({ clientX: 450 }));
+assert.equal(sent.at(-1), 0.9, 'release sends the final target even inside the throttle interval');
+const key = (key, repeat = false) => ({ key, repeat, target: { closest: () => false }, preventDefault() {} });
+listeners.keydown(key(' ')); listeners.keydown(key(' ', true));
+assert.equal(actions.length, 1, 'holding space spends only one bomb');
+listeners.keydown(key('D')); now += 16; frame(now); now += 50; frame(now);
+assert(sent.at(-1) > 0.9, 'uppercase D steers');
+listeners.blur(); const count = sent.length; now += 50; frame(now);
+assert.equal(sent.length, count, 'blur releases held controls');
+const focusedBomb = (k) => ({ key: k, target: { closest: () => ids.sgBomb }, preventDefault() {} });
+listeners.keydown(focusedBomb('ArrowLeft')); now += 50; frame(now);
+assert(sent.length > count && sent.at(-1) < 0.965, 'arrow keys steer while the bomb button has focus');
+listeners.keyup(focusedBomb('ArrowLeft'));
+const actionsBeforeSpace = actions.length;
+listeners.keydown(focusedBomb(' '));
+assert.equal(actions.length, actionsBeforeSpace, 'focused bomb keeps native Space activation without a second action');
+ui.render({ phase: 'playing', paused: true, starguard: h }, ctx);
+ui.fast({ ...h, lv: 1 }); // A late fast event must not replace the paused authoritative view.
+now += 50; frame(now);
+assert.match(ids.sgPower.textContent, /paused/i);
+assert.match(ids.sgHud.textContent, /5 lives/, 'paused HUD uses the full state');
+assert.equal(ids.sgBomb.disabled, true);
+const pausedInputs = sent.length, pausedActions = actions.length;
+ids.sgCanvas.events.pointerdown(event({ clientX: 100 })); listeners.keydown(key(' ')); listeners.keydown(key('D'));
+now += 50; frame(now);
+assert.equal(sent.length, pausedInputs, 'paused steering does not send input');
+assert.equal(actions.length, pausedActions, 'paused bomb does not send an action');
+ui.render({ phase: 'over', starguard: { ...h, lv: 0 } }, ctx);
+ui.fast({ ...h, lv: 5 }); now += 50; frame(now);
+assert.match(ids.sgHud.textContent, /0 lives/, 'final HUD ignores stale fast events');
+ui.unmount(); assert(!listeners.blur, 'unmount removes listeners');
+const beforeReconnect = effectPoints.length;
+ui.mount({}, {});
+ui.render({ phase: 'playing', starguard: { ...h, ev: [[8, 0, 'shield', 0.5]] } }, ctx);
+ui.fast({ ...h, ev: [[8, 0, 'shield', 0.5]] }); now += 16; frame(now);
+assert.equal(effectPoints.length, beforeReconnect, 'reconnecting does not replay an old pickup');
+ui.fast({ ...h, ev: [[8, 0, 'shield', 0.5], [9, 0, 'rapid', 0.5]] }); now += 16; frame(now);
+assert.equal(effectPoints.length, beforeReconnect + 1, 'new pickups still display after reconnecting');
+ui.unmount();
+
+function predictedAfterOneSecond(fps) {
+  now = 1000; drawnShipX = null;
+  ui.mount({}, {}); ui.render({ phase: 'playing', starguard: h }, ctx); ui.fast(h);
+  frame(now);
+  ids.sgCanvas.events.pointerdown(event({ clientX: 400 }));
+  for (let i = 1; i <= fps; i++) { now = 1000 + i * 1000 / fps; frame(now); }
+  ui.unmount();
+  return drawnShipX;
+}
+const at30 = predictedAfterOneSecond(30), at120 = predictedAfterOneSecond(120);
+assert(Math.abs(at30 - at120) < 0.015, `prediction should be consistent across frame rates: ${at30} vs ${at120}`);
+console.log('Star Guard controls OK');

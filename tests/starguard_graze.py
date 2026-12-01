@@ -43,6 +43,15 @@ with room.cond:
     g.fight(0.016, now)
     check("graze scores once", s.score == sg.GRAZE_PTS and s.grazes == 1, f"score={s.score} grazes={s.grazes}")
     check("graze costs no life", g.lives == 3)
+    other = g.ships[1]
+    other.invuln = 0.0
+    other.x = other.tx = 0.6
+    g.ebul = [[0.55, sg.SHIP_Y, 0.0, 0.0]]
+    scores = [ship.score for ship in g.ships]
+    g.fight(0.016, now)
+    g.fight(0.016, now)
+    check("each teammate scores the same near miss once", all(ship.score == score + sg.GRAZE_PTS for ship, score in zip(g.ships, scores)))
+    other.x = other.tx = 0.9
     s.grazes = sg.GRAZE_CALL - 1
     g.ebul = [[0.55, sg.SHIP_Y, 0.0, 0.0]]
     g.fight(0.016, now)

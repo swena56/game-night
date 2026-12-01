@@ -7,6 +7,7 @@
 //   unmount?()          stop loops / listeners when the game screen goes away
 const $ = (s) => document.querySelector(s);
 const REACTIONS = ['😂', '😱', '🤔', '😏', '🔥', '👀', '🙈', '🎉'];
+const TAUNTS = ['Nice! 👏', 'Nooo! 💀', 'Rematch! ⚔️', 'Lucky! 🍀', 'GG! 🤝', 'Panic! 🚨'];
 const QUICK_CHAT = ['gg', 'nice! 👏', 'hmm… 🤔', 'your turn 😴', 'rematch? 🔁', 'no way 😱'];
 // the games and their groups come from the server's registry (games/__init__.py), by way of /games/list.js
 const { games: CATALOG, categories: CATEGORIES } = window.GAME_CATALOG;
@@ -483,6 +484,8 @@ const SFX = {
   dice: () => { for (let i = 0; i < 5; i++) noise(0.025, 2600 + Math.random() * 1600, 2, 0.35, i * 0.045 + Math.random() * 0.02); },
   pop: () => tone(520, 880, 0.09, 'sine', 0.1),
   tick: () => tone(1100, 1100, 0.03, 'triangle', 0.04),
+  sglaser: () => tone(960, 520, 0.055, 'triangle', 0.035),
+  sgimpact: () => { tone(320, 170, 0.07, 'triangle', 0.055); noise(0.025, 1800, 1.2, 0.1); },
   good: () => [659, 880].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.1, i * 0.09)),
   bad: () => tone(300, 150, 0.25, 'triangle', 0.08),
   // Paint Blast (#6): a bomb set down, a paint blast, a power-up, catching a rival
@@ -535,6 +538,20 @@ const SFX = {
   rail: () => { noise(0.04, 900, 1.4, 0.22); tone(240, 180, 0.05, 'sine', 0.06); },
   cheer: () => { noise(0.9, 1400, 0.35, 0.18); [659, 784, 988].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.08, 0.12 + i * 0.09)); },
   groan: () => { tone(330, 196, 0.5, 'triangle', 0.07); tone(262, 165, 0.5, 'triangle', 0.05, 0.04); },
+  react: (e) => {
+    const map = {
+      '😂': () => [660, 880, 740, 988].forEach((f, i) => tone(f, f * 1.06, 0.07, 'triangle', 0.07, i * 0.05)),
+      '😱': () => { tone(440, 880, 0.18, 'sine', 0.09); tone(880, 620, 0.14, 'sine', 0.06, 0.16); },
+      '🤔': () => tone(360, 460, 0.16, 'sine', 0.07),
+      '😏': () => { tone(520, 660, 0.09, 'triangle', 0.06); tone(660, 780, 0.09, 'triangle', 0.06, 0.09); },
+      '🔥': () => { noise(0.18, 1200, 0.6, 0.28); tone(300, 640, 0.16, 'sawtooth', 0.04); },
+      '👀': () => { tone(700, 1050, 0.06, 'sine', 0.07); tone(700, 1050, 0.06, 'sine', 0.07, 0.08); },
+      '🙈': () => tone(480, 240, 0.14, 'triangle', 0.08),
+      '🎉': () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.11, 'triangle', 0.08, i * 0.05)),
+    };
+    if (map[e]) return map[e]();
+    tone(560, 840, 0.1, 'triangle', 0.07);
+  },
 };
 const CATEGORY_SFX = { strategy: 'place', classic: 'place', cards: 'card', dice: 'dice', words: 'pop', party: 'pop' };
 function sfx(kind, arg) {
@@ -740,7 +757,14 @@ function onState(s) {
     const last = s.history.at(-1);
     const won = s.winner === s.me.id || last?.teamWinnerIds?.includes(s.me.id);
     blip(isDraw(last) ? 'draw' : won ? 'win' : 'lose');
-    if (won) confetti();
+    if (won) {
+      confetti();
+      const meP = player(s.me.id);
+      if (meP?.streak >= 2) {
+        showStreakBanner(meP.streak);
+        shakeScreen('soft');
+      }
+    }
   }
   if (!replay) {
     if (s.phase === 'lobby') { if (prev?.phase !== 'lobby') pickerFolded = false; show('lobby'); renderLobby(); unmountUI(); prefetchUI(s.gameId); }
@@ -768,6 +792,36 @@ loadCatalog().then(() => { if (S?.phase === 'lobby' && !$('#lobby').hidden) rend
 window.addEventListener('resize', () => { if (!$('#lobby').hidden) fitPicker(); for (const p of document.querySelectorAll('.picker-sheet .picker')) fitPicker(p); });
 $('#pickerFind').oninput = () => S && renderLobby();
 $('#pickerFits').onclick = () => { store('pickerFits', !load('pickerFits') || null); renderLobby(); };
+$('#pickerSurprise').onclick = () => S && surpriseLobbyGame();
+// A local deck gives the table something to talk about while everyone joins.
+const icebreakerQuestions = [
+  'What game would you be ridiculously good at in a movie montage?',
+  'What is your most questionable game-night snack?',
+  'If your game-night strategy had a dramatic name, what would it be?',
+  'Which fictional character would you want on your team?',
+  'What tiny, useless superpower would you choose?',
+  'What is the funniest house rule you could add to a game?',
+  'If you had a victory dance, what would it look like?',
+  'Which animal would be the most chaotic board game opponent?',
+  'What song should play when you make a spectacular comeback?',
+  'Would you rather win by a mile or by one glorious point?',
+  'What everyday task deserves its own championship?',
+  'What would your wrestler entrance name be?',
+];
+let icebreakerDeck = [], lastIcebreaker = -1;
+$('#icebreakerBtn').onclick = () => {
+  if (!icebreakerDeck.length) {
+    icebreakerDeck = icebreakerQuestions.map((_, i) => i);
+    for (let i = icebreakerDeck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [icebreakerDeck[i], icebreakerDeck[j]] = [icebreakerDeck[j], icebreakerDeck[i]];
+    }
+    if (icebreakerDeck.at(-1) === lastIcebreaker) [icebreakerDeck[0], icebreakerDeck[icebreakerDeck.length - 1]] = [icebreakerDeck[icebreakerDeck.length - 1], icebreakerDeck[0]];
+  }
+  lastIcebreaker = icebreakerDeck.pop();
+  $('#icebreakerPrompt').textContent = icebreakerQuestions[lastIcebreaker];
+  $('#icebreakerBtn').textContent = '🎲 Another question';
+};
 const pickerCards = $('#pickerCards');
 const pickerFeedback = $('#pickerFeedback');
 if (pickerFeedback) pickerFeedback.onclick = () => { toggleFeedback(); renderLobby(); };
@@ -955,7 +1009,7 @@ function renderGame(view = S, readOnly = false, force = false) {
   ui.render(view, { readOnly, act: readOnly ? readOnlyAct : actTip, input: readOnly ? () => {} : inputTip, quiet, toast, el, ask, player: lookup, mark: (id) => mark(lookup(id)), myTurn,
     peek: readOnly ? null : (extra) => api('/api/peek', { ...session, ...extra }),
     logAxeDebug: readOnly ? null : (extra) => api('/api/axe-debug', { ...session, ...extra }),
-    confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, showOver: revealOverBanner, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
+    confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, shake: readOnly ? () => {} : shakeScreen, showOver: revealOverBanner, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
   shapeDots($('#arena')); shapeDots($('#sideGame'));
   renderLog(ui, view);
 
@@ -1114,16 +1168,43 @@ function sendChat(text) {
 }
 
 // ---------- reactions
+let hypeTimes = [], lastHypeAt = 0;
 function renderReactions() {
   for (const r of S.reactions) {
     if (seenReactions.has(r.id)) continue;
     seenReactions.add(r.id);
-    if (firstState || !prefs.motion) continue;
-    const f = el('div', 'floater', r.emoji);
-    f.style.left = 10 + Math.random() * 80 + '%';
-    f.append(el('small', '', player(r.pid)?.name ?? ''));
+    if (firstState) continue;
+    if (r.pid === S.me?.id) {
+      const questNews = Profile.onReaction?.();
+      if (questNews?.length) setTimeout(() => toast(questNews.join(' · ')), 350);
+    }
+    sfx('react', r.emoji);
+    if (!prefs.motion) continue;
+    const isTaunt = r.taunt || TAUNTS.includes(r.emoji);
+    const who = player(r.pid);
+    const f = el('div', 'floater' + (isTaunt ? ' floater-taunt' : ''), r.emoji);
+    f.style.left = (isTaunt ? 12 + Math.random() * 58 : 10 + Math.random() * 80) + '%';
+    if (isTaunt && who?.color) f.style.setProperty('--pcol', who.color);
+    f.append(el('small', '', who?.name ?? ''));
     $('#floaters').append(f);
     setTimeout(() => f.remove(), 2700);
+    // Hype meter: 3+ reactions within 4s builds a combo; x5 pops confetti!
+    const now = Date.now();
+    hypeTimes = hypeTimes.filter((t) => now - t < 4000);
+    hypeTimes.push(now);
+    if (hypeTimes.length >= 3 && now - lastHypeAt > 1200) {
+      lastHypeAt = now;
+      const n = hypeTimes.length;
+      const h = el('div', 'hype-pop', n >= 5 ? `🎉 PARTY HYPE x${n}!` : `🔥 HYPE x${n}!`);
+      $('#floaters').append(h);
+      setTimeout(() => h.remove(), 1700);
+      if (n >= 5) {
+        confetti(32);
+        sfx('fanfare');
+        shakeScreen('soft');
+        hypeTimes = [];
+      }
+    }
   }
 }
 
@@ -1227,17 +1308,40 @@ function gridKeys(box, cols) {
 // a short vibration for game events (hits, crashes), if the player allows it; games call it directly
 function buzz(pattern) { if (prefs.vibrate) try { navigator.vibrate?.(pattern); } catch {} }
 const fmtNum = (n) => (typeof n === 'number' ? n.toLocaleString() : n);
-function confetti() {
+function shakeScreen(level = 'soft') {
+  if (!motionOK()) return;
+  const cls = level === 'hard' ? 'screen-shake-hard' : 'screen-shake';
+  document.body.classList.remove('screen-shake', 'screen-shake-hard');
+  void document.body.offsetWidth;
+  document.body.classList.add(cls);
+  setTimeout(() => document.body.classList.remove(cls), 420);
+}
+function showStreakBanner(n) {
+  if (!motionOK()) return;
+  const b = el('div', 'streak-banner', `🔥 ${n} WIN STREAK!`);
+  $('#floaters').append(b);
+  setTimeout(() => b.remove(), 2400);
+}
+function confetti(count) {
   if (!motionOK()) return;
   const colors = ['#ffb703', '#ef476f', '#06d6a0', '#8ecae6', '#cc5de8', '#fff'];
-  for (let i = 0, n = gfxLevel() === 'low' ? 28 : 70; i < n; i++) {
-    const c = el('div', 'confetti');
-    c.style.left = Math.random() * 100 + '%';
+  const total = count ?? (gfxLevel() === 'low' ? 28 : 76);
+  for (let i = 0; i < total; i++) {
+    const c = el('div', 'confetti' + (i % 3 === 0 ? ' round' : ''));
+    const cannon = i < total * 0.35;
+    if (cannon) {
+      const leftSide = i % 2 === 0;
+      c.style.left = (leftSide ? 4 + Math.random() * 8 : 88 + Math.random() * 8) + '%';
+      c.style.top = (55 + Math.random() * 20) + '%';
+      c.style.setProperty('--x', (leftSide ? 1 : -1) * (12 + Math.random() * 28) + 'vw');
+    } else {
+      c.style.left = Math.random() * 100 + '%';
+      c.style.setProperty('--x', (Math.random() - 0.5) * 30 + 'vw');
+    }
     c.style.background = colors[i % colors.length];
-    c.style.setProperty('--x', (Math.random() - 0.5) * 30 + 'vw');
     c.style.setProperty('--r', (Math.random() - 0.5) * 1440 + 'deg');
     c.style.setProperty('--t', 1.8 + Math.random() * 1.6 + 's');
-    c.style.animationDelay = Math.random() * 0.4 + 's';
+    c.style.animationDelay = Math.random() * 0.35 + 's';
     $('#floaters').append(c);
     setTimeout(() => c.remove(), 4000);
   }
@@ -1360,6 +1464,39 @@ $('#bingoToolsBtn').onclick = () => needUI('bingotools').then(() => {
 }).catch(() => toast('The Bingo tools did not load: check the connection.'));
 $('#lobbyRecordBtn').onclick = () => Profile.show();
 $('#createBtn').onclick = () => api('/api/create', { name: $('#name').value }).then(enter).catch((e) => toast(e.message));
+let publicRoomData = [];
+function renderPublicRooms() {
+  const list = $('#publicRoomList'), query = $('#publicRoomSearch').value.trim().toLowerCase();
+  const rooms = publicRoomData.filter((room) => `${room.game} ${room.host}`.toLowerCase().includes(query));
+  list.replaceChildren();
+  if (!rooms.length) { list.append(el('p', 'hint', query ? 'No rooms match your search.' : 'No public rooms are available right now.')); return; }
+  for (const room of rooms) {
+    const row = el('div', 'public-room-row');
+    const info = el('div');
+    const phase = room.phase === 'playing' ? 'Playing now' : room.phase === 'over' ? 'Game over' : 'In the lobby';
+    info.append(el('b', '', `${room.icon} ${room.game}`), el('div', 'hint', `Hosted by ${room.host} · ${room.players} at the table · ${phase}`));
+    const join = el('button', '', room.spectator ? 'Watch' : 'Join'); join.type = 'button';
+    if (room.spectator) join.title = 'Join as a spectator';
+    join.onclick = async () => {
+      join.disabled = true;
+      try { enter(await api('/api/join-public', { name: $('#name').value, code: room.code })); }
+      catch (error) { toast(error.message); join.disabled = false; }
+    };
+    row.append(info, join); list.append(row);
+  }
+}
+async function refreshPublicRooms() {
+  $('#publicRoomList').textContent = 'Looking for rooms…';
+  try {
+    const response = await fetch('/api/public-rooms', { cache: 'no-store' });
+    if (!response.ok) throw new Error();
+    publicRoomData = (await response.json()).rooms;
+    renderPublicRooms();
+  } catch { $('#publicRoomList').textContent = 'Could not load rooms. Try refreshing.'; }
+}
+$('#publicRooms').ontoggle = () => { if ($('#publicRooms').open) refreshPublicRooms(); };
+$('#publicRoomRefresh').onclick = refreshPublicRooms;
+$('#publicRoomSearch').oninput = renderPublicRooms;
 // Play solo starts at once; Options first stops in the lobby (bots seated) to change settings before Start.
 async function solo(startNow) {
   const game = $('#soloGame').value;
@@ -1505,6 +1642,16 @@ for (const e of REACTIONS) {
   const d = b.cloneNode(true); d.onclick = () => { quiet(act('react', { emoji: e })); setReactOpen(false); };
   $('#reactBar').append(b); $('#dockReactBar').append(d);
 }
+const tauntRow = el('div', 'react-taunts');
+const dockTauntRow = el('div', 'react-taunts');
+for (const t of TAUNTS) {
+  const b = el('button', 'taunt-btn', t); b.onclick = () => quiet(act('react', { emoji: t }));
+  b.setAttribute('aria-label', 'Taunt ' + t);
+  const d = b.cloneNode(true); d.onclick = () => { quiet(act('react', { emoji: t })); setReactOpen(false); };
+  tauntRow.append(b); dockTauntRow.append(d);
+}
+$('#reactBar').after(tauntRow);
+$('#dockReactBar').append(dockTauntRow);
 // replay controls
 // (a late tap after the replay closed does nothing)
 function seekReplay(to) {
