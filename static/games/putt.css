@@ -81,6 +81,9 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
 .pp-replay[hidden] { display: none; }
 #ppCardReplay { margin-top: 8px; }
+.pp-prefs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
+.pp-prefs[hidden] { display: none; }
+.pp-prefs label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 
 .pp-card .scores { border-collapse: separate; border-spacing: 0; }
 .pp-card .pp-name, .pp-card .pp-total {

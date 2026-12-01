@@ -113,10 +113,28 @@ UI.putt = (() => {
   const $ = (id) => document.getElementById(id);
   const cameraModes = ['Behind ball', 'Overhead'];
   let cameraMode = 0, cameraLocked = false, overview = false;
+  let autoFollow = true, rotateInertia = true, holeIntro = true, view2d = false, webglReady = false;
+  const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   let minimapOn = (() => { try { return localStorage.getItem('putt-minimap') !== '0'; } catch { return true; } })();
   const cameraHeld = () => cameraLocked && !overview;
   function saveCamera() {
     try { localStorage.setItem('putt-camera', JSON.stringify([cameraMode, cameraLocked])); } catch {}
+  }
+  function saveMotion() {
+    try { localStorage.setItem('putt-motion', JSON.stringify({ autoFollow, rotateInertia, holeIntro, view2d })); } catch {}
+  }
+  function loadMotion() {
+    const def = !reducedMotion();
+    autoFollow = def; rotateInertia = def; holeIntro = def; view2d = false;
+    try {
+      const m = JSON.parse(localStorage.getItem('putt-motion') || 'null');
+      if (m && typeof m === 'object') {
+        if (typeof m.autoFollow === 'boolean') autoFollow = m.autoFollow;
+        if (typeof m.rotateInertia === 'boolean') rotateInertia = m.rotateInertia;
+        if (typeof m.holeIntro === 'boolean') holeIntro = m.holeIntro;
+        if (typeof m.view2d === 'boolean') view2d = m.view2d;
+      }
+    } catch {}
   }
   function saveMinimap() {
     try { localStorage.setItem('putt-minimap', minimapOn ? '1' : '0'); } catch {}
@@ -194,12 +212,18 @@ UI.putt = (() => {
     gl = null; flat = null; holeKey = ''; aim = null; scoreSelection = null;
     anim = null; queue = []; seenShot = 0; primed = false; pickupKey = ''; resultUntil = 0;
     pts = new Map(); gest = null; behindFor = ''; overview = false;
+    loadMotion();
     try {
       const saved = JSON.parse(localStorage.getItem('putt-camera'));
       cameraMode = saved?.[0] === 1 ? 1 : 0;
       cameraLocked = saved?.[1] === true;
     } catch {}
-    main.innerHTML = `<div class="pp"><div class="pp-hud"><span id="ppHole"></span><span id="ppTurn"></span><button id="ppAimBtn" class="ghost-btn pp-pick" hidden title="Aim with buttons or keys instead of dragging (Z X turn, C V power, Enter putts)">🎯 Aim</button><button id="ppPick" class="ghost-btn pp-pick" hidden title="Pick up your ball: this hole costs your strokes so far +1">⛳ Pick up</button></div>
+    main.innerHTML = `<div class="pp"><div class="pp-hud"><span id="ppHole"></span><span id="ppTurn"></span><button id="ppViewBtn" class="ghost-btn pp-pick" hidden title="Switch between 3D and 2D overhead view">2D</button><button id="ppPrefsBtn" class="ghost-btn pp-pick" aria-expanded="false" title="Camera and motion preferences">⚙️ Camera</button><button id="ppAimBtn" class="ghost-btn pp-pick" hidden title="Aim with buttons or keys instead of dragging (Z X turn, C V power, Enter putts)">🎯 Aim</button><button id="ppPick" class="ghost-btn pp-pick" hidden title="Pick up your ball: this hole costs your strokes so far +1">⛳ Pick up</button></div>
+      <div class="pp-prefs" id="ppPrefs" hidden role="group" aria-label="Camera and motion preferences">
+        <label><input type="checkbox" id="ppPrefFollow"> Auto-follow ball</label>
+        <label><input type="checkbox" id="ppPrefInertia"> Rotate inertia</label>
+        <label><input type="checkbox" id="ppPrefIntro"> Hole-intro pan</label>
+      </div>
       <div class="pp-aim" id="ppAim" hidden role="group" aria-label="Aim your putt">
         <button data-a="left" title="Turn the aim left (Z; Shift for fine)" aria-label="Turn the aim left">⟲</button>
         <button data-a="right" title="Turn the aim right (X; Shift for fine)" aria-label="Turn the aim right">⟳</button>
@@ -415,7 +439,7 @@ UI.putt = (() => {
       if (gest && ['orbit', 'aim-tap'].includes(gest.kind) && aimSet && Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 6 && tapAim(e)) { gest = null; return; }
       if (gest) {
         // (#385) a flick keeps the view turning for a moment, slowing to a stop
-        if (gest.kind === 'orbit' && gl && !cameraLocked && performance.now() - gest.t < 80 && Math.abs(gest.vx) > 0.0004) gl.view.spin(gest.vx * 1000, gest.vy * 1000);
+        if (gest.kind === 'orbit' && gl && !cameraLocked && rotateInertia && performance.now() - gest.t < 80 && Math.abs(gest.vx) > 0.0004) gl.view.spin(gest.vx * 1000, gest.vy * 1000);
         if (!pts.size || gest.kind === 'two') gest = null;
         return;
       }
@@ -452,14 +476,52 @@ UI.putt = (() => {
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
+    const syncPrefsUI = () => {
+      $('ppPrefFollow').checked = autoFollow;
+      $('ppPrefInertia').checked = rotateInertia;
+      $('ppPrefIntro').checked = holeIntro;
+      const vb = $('ppViewBtn');
+      if (vb) {
+        vb.hidden = !webglReady;
+        vb.textContent = view2d ? '3D' : '2D';
+        vb.setAttribute('aria-pressed', String(view2d));
+      }
+    };
+    const applyView = () => {
+      if (!stage.isConnected) return;
+      if (view2d || !webglReady) {
+        gl?.dispose(); gl = null;
+        if (!flat) flat = make2d(stage);
+      } else {
+        flat = null;
+        if (!gl) gl = make3d(stage);
+      }
+      holeKey = '';
+      if ($('ppCam')) $('ppCam').hidden = !gl;
+      syncPrefsUI();
+    };
+    $('ppPrefsBtn').onclick = () => {
+      const box = $('ppPrefs');
+      box.hidden = !box.hidden;
+      $('ppPrefsBtn').setAttribute('aria-expanded', String(!box.hidden));
+    };
+    $('ppPrefFollow').onchange = (e) => { autoFollow = e.target.checked; saveMotion(); };
+    $('ppPrefInertia').onchange = (e) => { rotateInertia = e.target.checked; saveMotion(); if (!rotateInertia) gl?.view.stop(true); };
+    $('ppPrefIntro').onchange = (e) => { holeIntro = e.target.checked; saveMotion(); };
+    $('ppViewBtn').onclick = () => { view2d = !view2d; saveMotion(); applyView(); };
+    syncPrefsUI();
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     const ready = GL3.load();
-    ready.then(() => { if (stage.isConnected && !gl) gl = make3d(stage); }).catch(() => {})
+    ready.then(() => {
+      webglReady = true;
+      if (stage.isConnected && !view2d && !gl) gl = make3d(stage);
+    }).catch(() => { webglReady = false; })
       .finally(() => {
         if (stage.isConnected && !gl && !flat) flat = make2d(stage);
         holeKey = '';
         if ($('ppCam')) $('ppCam').hidden = !gl;  // the flat view always shows the whole hole
+        syncPrefsUI();
       });
     raf = requestAnimationFrame(loop);
   }
@@ -913,11 +975,11 @@ UI.putt = (() => {
     if (now >= resultUntil) $('ppResult').hidden = true;
     const me = p.me, mine = !!anim && anim.by === me;
     // while your ball rolls, the camera follows it; once it stops, it swings round behind it
-    if (gl && mine && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
+    if (gl && autoFollow && mine && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
     const mineWaiting = me != null && queue.some((q) => q.by === me);
-    if (gl && !cameraLocked && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
+    if (gl && autoFollow && !cameraLocked && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
       // (#386) every putt, the first of a hole too: there the whole hole shows for a moment before the view steps behind the ball
-      const k = `${p.hole}:${p.strokes[me]}`, wait = p.strokes[me] === 0 ? 2500 - (performance.now() - holeShownAt) : 0;
+      const k = `${p.hole}:${p.strokes[me]}`, wait = holeIntro && p.strokes[me] === 0 ? 2500 - (performance.now() - holeShownAt) : 0;
       if (k !== behindFor && wait <= 0) { behindFor = k; gl.view.behind(); }
       else if (k !== behindFor && !behindTimer) behindTimer = setTimeout(() => { behindTimer = 0; ctx.rerender?.(); }, wait + 50);
     }
