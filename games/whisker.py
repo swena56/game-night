@@ -19,6 +19,10 @@ DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]  # up, right, down, left
 # Widths are 1 mod 4 (so the centre column is a passage) and heights 3 mod 4 (so the den sits on a room row).
 SIZES = {1: (21, 19), 2: (25, 19), 3: (25, 23)}   # by mice; 4+ → BIG
 BIG = (29, 23)
+# #46: the same crowds on a portrait phone get a maze about as many cells big but taller than wide, so it fills
+# the screen instead of leaving a band empty. The host's browser asks for one with {fit: width / height}.
+TALL_SIZES = {1: (17, 23), 2: (21, 23), 3: (21, 27)}
+TALL_BIG = (25, 27)
 OPEN, HEDGE, HOLE = 0, 1, 2       # cell kinds; a 🕳️ mouse hole lets mice through and stops cats
 # Each round has a theme: a look (the browser paints it) and a layout. bias favours long corridors one way;
 # holes is how many mirrored pairs of mouse holes are cut.
@@ -51,8 +55,18 @@ NO_LIMIT_CAP = 600                # "No time limit" shows no clock, but a round 
 INF = 10 ** 6
 
 
-def size_for(mice):
+def size_for(mice, tall=False):
+    if tall:
+        return TALL_SIZES.get(max(1, mice), TALL_BIG)
     return SIZES.get(max(1, mice), BIG)
+
+
+def wants_tall(aspect, mice):
+    """True when a screen of `aspect` (width / height) shows the tall maze bigger than the wide one."""
+    def used(shape):  # the share of the screen a maze of this shape covers
+        r = shape[0] / shape[1]
+        return min(aspect / r, r / aspect)
+    return used(size_for(mice, True)) > used(size_for(mice))
 
 
 def den_of(w, h):
@@ -245,12 +259,16 @@ class Whisker(Game):
         c = 1 if n <= 3 else 2
         return {(r + j * (n // c)) % n for j in range(c)}
 
-    def new_round(self, now):
-        self.round += 1
+    def new_round(self, now, again=False):
+        """Lay out the next round; again=True lays the same round out afresh (a reshaped maze) without a new
+        countdown, log line or callouts."""
+        if not again:
+            self.round += 1
         cats = self.hunters(self.round - 1)
         here = [i for i, pid in enumerate(self.seats)
                 if (p := self.room.players.get(pid)) and not p.eliminated]
-        self.w, self.h = size_for(sum(1 for i in here if i not in cats))
+        self.mice_here = sum(1 for i in here if i not in cats)
+        self.w, self.h = size_for(self.mice_here, getattr(self, "tall", False))
         self.den = den_of(self.w, self.h)
         self.theme = THEMES[(self.round - 1) % len(THEMES)]
         self.walls, self.tunnel = make_maze(self.rng, self.s.get("maze", 0.3), self.w, self.h,
@@ -288,6 +306,8 @@ class Whisker(Game):
         self.zoom_back = []
         self.eaten = []  # [tick, cell] lately eaten, for the fast channel
         self.stage = "countdown"
+        if again:
+            return
         self.next_at = now + COUNTDOWN
         self.end_at = None
         self.synced = self.last_frame = now
@@ -395,7 +415,23 @@ class Whisker(Game):
     def act(self, p, a):
         raise GameError("Steer with swipes, the arrows or the arrow keys.")
 
+    def fit(self, aspect):
+        """#46: the host's screen is `aspect` wide per unit high; switch the maze between wide and tall if the
+        other shape fills it better. Only while counting down, so nothing moves under a critter."""
+        if self.stage != "countdown" or not math.isfinite(aspect) or aspect <= 0:
+            return
+        tall = wants_tall(aspect, getattr(self, "mice_here", 1))
+        if tall == getattr(self, "tall", False):
+            return
+        self.tall = tall
+        self.new_round(time.time(), again=True)
+        self.refit = True
+
     def on_input(self, p, a):
+        if "fit" in a:  # the host's browser asks for a maze shaped like its screen; anyone else's wish is ignored
+            if p.id == self.room.host and isinstance(a["fit"], (int, float)) and not isinstance(a["fit"], bool):
+                self.fit(float(a["fit"]))
+            return
         i = self.seat(p)
         if i is None or p.eliminated:
             raise GameError("You're watching this game.")
@@ -424,6 +460,9 @@ class Whisker(Game):
     def frame(self, now):
         dt = min(0.25, max(0.0, now - self.last_frame))
         self.last_frame = now
+        if getattr(self, "refit", False):
+            self.refit = False
+            return True
         if self.stage == "countdown":
             if now >= self.next_at:
                 self.stage = "play"

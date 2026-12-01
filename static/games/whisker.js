@@ -5,7 +5,7 @@
 UI.whisker = (() => {
   let S, ctx, root = null, canvas = null, g = null, fx = null, raf = 0, stopObs = null, keyHandler = null;
   const trails = [];
-  let walls = null, food = new Map(), ents = [], pos = [], round = 0, lastEv = 0, lastTick = 0;
+  let walls = null, food = new Map(), ents = [], pos = [], round = 0, lastEv = 0, lastTick = 0, wallsHex = '', fitFor = 0, fitAsked = 1;
   let mazeImg = null, foodImg = null, foodDirty = true, cell = 16, offX = 0, offY = 0, cssW = 0, cssH = 0, ratio = 1, last = 0;
   let pend = null, swipe = null, showPad = true, timeLeft = null, timeAt = 0, lastCount = '', nibbleAt = 0, sentDir = null, sentAt = 0;
   const RESEND_MS = 400;  // the same direction again is worth sending after this long (a lost one, a new round)
@@ -14,7 +14,7 @@ UI.whisker = (() => {
   const ICON = { m: '🐭', c: '🐱', a: '🐈‍⬛', spook: '🙀', basket: '😾' };
 
   function mount(main, side) {
-    trails.length = 0; S = null; walls = null; food = new Map(); ents = []; pos = []; round = 0; lastEv = 0; lastTick = 0;
+    trails.length = 0; S = null; walls = null; food = new Map(); ents = []; pos = []; round = 0; lastEv = 0; lastTick = 0; wallsHex = ''; fitFor = 0;
     mazeImg = foodImg = null; foodDirty = true; pend = null; swipe = null; sentDir = null; timeLeft = null; lastCount = ''; sprites.clear(); hudCache = null;
     showPad = load('whisker.pad') ?? true;
     main.innerHTML = `<div class="wk" id="wkRoot"><div class="wk-stage" id="wkStage">
@@ -99,9 +99,9 @@ UI.whisker = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const k = s.whisker;
-    const fresh = k.round !== round;
+    const fresh = k.round !== round || k.walls !== wallsHex;   // (a reshaped maze keeps its round number)
     if (fresh || !walls) {
-      walls = new Uint8Array(k.walls.match(/../g).map((h) => parseInt(h, 16)));
+      walls = new Uint8Array(k.walls.match(/../g).map((h) => parseInt(h, 16))); wallsHex = k.walls;
       round = k.round; mazeImg = null; pos = []; pend = null; sentDir = null; hudCache = null;
       lastEv = Math.max(lastEv, ...k.ev.map((e) => e[0]), 0);
     }
@@ -120,6 +120,19 @@ UI.whisker = (() => {
     events(k.ev, fresh);
     if (!mazeImg) resize();
     renderSide();
+    askFit();
+  }
+
+  // #46: during the countdown the host's browser asks for a maze shaped like its stage (tall on a portrait phone).
+  // Asked again if the stage settles into a different shape (the first view can land before the layout does);
+  // the server ignores a shape that wouldn't change the maze.
+  function askFit() {
+    const k = S?.whisker, stage = $('wkStage');
+    if (!k || S.phase !== 'playing' || k.stage !== 'countdown' || S.host !== S.me?.id || !stage?.clientWidth || !stage.clientHeight) return;
+    const a = stage.clientWidth / stage.clientHeight;
+    if (fitFor === k.round && Math.abs(a - fitAsked) < 0.05 * fitAsked) return;
+    fitFor = k.round; fitAsked = a;
+    ctx.input({ fit: a }, true);
   }
 
   function fast(data) {
@@ -237,6 +250,7 @@ UI.whisker = (() => {
     offX = Math.floor((bw - cell * w) / 2); offY = Math.floor((bh - cell * h) / 2);
     ratio = typeof Fx2D !== 'undefined' ? Fx2D.fit(canvas, bw, bh) : 1;
     mazeImg = foodImg = null; foodDirty = true; sprites.clear();
+    askFit();
   }
   const px = (x, y) => [(offX + x * cell) * ratio, (offY + y * cell) * ratio];
 

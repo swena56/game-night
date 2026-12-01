@@ -50,7 +50,7 @@ def reach(g, start, cats):
 # -- mazes
 rng = random.Random(7)
 bad = []
-for size in list(wk.SIZES.values()) + [wk.BIG]:
+for size in list(wk.SIZES.values()) + [wk.BIG] + list(wk.TALL_SIZES.values()) + [wk.TALL_BIG]:
     for t in wk.THEMES:
         for _ in range(15):
             w, h = size
@@ -181,6 +181,36 @@ base = g.speed_of(mz, now)
 g.nibble(mz, zc, now)
 check("zoomies makes a mouse faster", g.speed_of(mz, now) > base * 1.3 and mz["zoom_until"] > now)
 check("and wears off", g.speed_of(mz, now + wk.ZOOM_SECS + 0.1) == base)
+
+# -- #46: a tall maze for a portrait host screen
+r, g, _ = table(3)
+host = r.players[r.host]
+wide = (g.w, g.h)
+g.on_input(host, {"fit": 485 / 600})
+check("a portrait host screen during the countdown gets a tall maze", g.h > g.w and (g.w, g.h) == wk.TALL_SIZES[2], (wide, g.w, g.h))
+check("the reshape keeps the round and its countdown", g.round == 1 and g.stage == "countdown")
+check("and asks for a full view", g.frame(time.time()) is True)
+open_cells = [c for c in range(g.w * g.h) if g.walls[c] == wk.OPEN]
+check("tall maze: cats reach every open cell", set(open_cells) <= reach(g, g.ents[0]["spawn"], True))
+check("tall maze: every critter starts on an open cell", all(g.walls[e["cell"]] == wk.OPEN for e in g.ents))
+other = next(p for p in r.players.values() if p.id != r.host)
+g.on_input(other, {"fit": 2.0})
+check("a guest's screen shape is ignored", g.h > g.w)
+g.on_input(host, {"fit": 1.9})
+check("a landscape host screen gets the wide maze back", (g.w, g.h) == wide, (g.w, g.h))
+g.on_input(host, {"fit": float("nan")})
+check("a broken shape changes nothing", (g.w, g.h) == wide)
+g.on_input(host, {"fit": 0.8})
+g.frame(time.time()); g.frame(g.next_at + 0.01)
+g.on_input(host, {"fit": 2.0})
+check("no reshape once the round is running", g.h > g.w and g.stage == "play")
+for n in (2, 3, 5, 6):
+    r, g, _ = table(n)
+    g.on_input(r.players[r.host], {"fit": 0.8})
+    t = 0
+    while r.game is g and t < 4000 and g.round == 1:
+        g.frame(time.time() + t * 0.05); t += 1
+    check(f"{n} players: a tall-maze round plays out with bots", g.round >= 1 and g.h > g.w)
 
 print("\nall ok" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)
