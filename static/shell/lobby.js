@@ -5,9 +5,18 @@
 const PICKER_SORTS = [['type', '📂 Type'], ['az', '🔤 A–Z'], ['recent', '🕘 Recent'], ['most', '🔥 Most played'], ['untried', '✨ Untried']];
 let familyOrder = {};  // category -> its families in order, from /api/games
 let catalog = null;    // the slim catalogue, for screens without a room (the home screen)
+function fallbackCatalog() {
+  const bundled = window.GAME_CATALOG;
+  if (!Object.keys(familyOrder).length && bundled?.families) familyOrder = bundled.families;
+  if (bundled?.games?.length) return bundled.games.map((g) => ({ category: '', family: '', min: 1, max: 6, ...g }));
+  return SOLO_GAMES.map(([id, label]) => ({ id, icon: label.split(' ')[0], name: label.replace(/^\S+ /, ''), category: '', family: '', min: 1, max: 6 }));
+}
 function loadCatalog() {
   if (catalog) return Promise.resolve(catalog);
-  return fetch('/api/games').then((r) => r.json()).then((d) => { familyOrder = d.families || {}; return (catalog = d.games); });
+  return fetch('/api/games')
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => { familyOrder = d.families || {}; return (catalog = d.games); })
+    .catch(() => (catalog = fallbackCatalog()));
 }
 const playersText = (g) => (g.min === g.max ? `${g.min} players` : `${g.min}–${g.max} players`);
 // what kind of game a tile is, from its category (#189): card games sit on a playing card, dice games on a die,
@@ -184,7 +193,7 @@ function renderPickerGrid(pick, opts) {
 async function pickGameSheet({ title = '🎮 Choose a game', current = null, seated = 0 } = {}) {
   let games = S?.games?.length ? S.games : null;
   if (!games) {
-    try { games = await loadCatalog(); } catch { games = SOLO_GAMES.map(([id, label]) => ({ id, icon: label.split(' ')[0], name: label.replace(/^\S+ /, ''), category: '', min: 1, max: 6 })); }
+    try { games = await loadCatalog(); } catch { games = fallbackCatalog(); }
   }
   const body = el('div', 'picker-sheet');
   const find = el('input'); find.type = 'search'; find.placeholder = '🔎 Find a game'; find.autocomplete = 'off';

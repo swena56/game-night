@@ -2537,7 +2537,11 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/public-rooms":
             return self.send_json(200, {"rooms": public_rooms()}, headers=(("Cache-Control", "no-store"),))
         if url.path == "/games/list.js":  # the games and their groups, loaded before app.js so the page never keeps its own copy
-            data = {"categories": CATEGORIES, "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots")} for g in GAME_LIST]}
+            data = {
+                "categories": CATEGORIES,
+                "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()},
+                "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max") if k in g} for g in GAME_LIST],
+            }
             return self.send_script(f"window.GAME_CATALOG={json.dumps(data, ensure_ascii=False)};")
         if url.path == "/games/css.js":  # which games have their own stylesheet (static/games/*.css): app.js needUI loads only those
             if time.time() - Handler.scanned > 5:

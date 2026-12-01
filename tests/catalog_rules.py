@@ -46,7 +46,16 @@ assert reply.status == 200 and reply.getheader("Content-Type").startswith("text/
 data = json.loads(script.removeprefix("window.GAME_CATALOG=").removesuffix(";"))
 assert [g["id"] for g in data["games"]] == list(GAMES)
 assert data["categories"] == [list(c) for c in CATEGORIES]
-assert all(g["soloBots"] == GAMES[g["id"]].solo_bots and g["name"] == GAMES[g["id"]].name for g in data["games"])
+assert data["families"] == {c: [f for f, _ in fs] for c, fs in FAMILIES.items()}
+assert all(
+    g["soloBots"] == GAMES[g["id"]].solo_bots
+    and g["name"] == GAMES[g["id"]].name
+    and g["category"] == GAMES[g["id"]].category
+    and g["min"] == GAMES[g["id"]].min_players
+    and g["max"] == GAMES[g["id"]].max_players
+    and "family" in g
+    for g in data["games"]
+)
 
 page, app = read("static/index.html"), read("static/app.js")
 assert page.index("/games/list.js") < page.index("/app.js"), "the list must load before app.js"
