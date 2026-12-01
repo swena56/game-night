@@ -80,3 +80,9 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-card th { white-space: nowrap; }
 .pp-score-button { padding: 2px 6px; min-width: 27px; color: inherit; background: transparent; cursor: pointer; }
 #ppScoreDetail { font-size: 13px; margin-bottom: 0; }
+.pp-best { margin: 0 0 6px; font-size: 12px; }
+.pp-card tr.pp-best-row td { color: var(--muted); font-size: 12px; }
+.pp-imp { font-size: 10px; }
+.pp-imp-better { color: #57cc99; font-weight: 700; }
+.pp-imp-worse { color: #ef476f; }
+.pp-imp-same { color: var(--muted); }

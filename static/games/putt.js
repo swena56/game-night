@@ -19,6 +19,90 @@ UI.putt = (() => {
   }
   let scoreSelection = null;
   let pickupKey = '', resultUntil = 0;
+  const BEST_STORAGE = 'putt-bests';
+  const BEST_LIMIT = 80;
+  let bestRound = { key: '', room: '', baseline: null, recordedRound: false, recordedHoles: 0 };
+  const bestCategory = (p) => (p.previewOn ? 'assisted' : 'competitive');
+  const bestLabel = (cat) => (cat === 'assisted' ? 'Preview-assisted' : 'Competitive');
+  const bestKey = (p) => (p.courseCode && !p.practice && !p.drill && p.me != null ? `${p.courseCode}:${bestCategory(p)}` : '');
+  function loadBests() {
+    try {
+      const data = JSON.parse(localStorage.getItem(BEST_STORAGE) || '{}');
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch { return {}; }
+  }
+  function readBest(key) {
+    const rec = key ? loadBests()[key] : null;
+    if (!rec || typeof rec !== 'object') return null;
+    return {
+      total: typeof rec.total === 'number' ? rec.total : null,
+      holes: Array.isArray(rec.holes) ? rec.holes.slice() : [],
+      bestHoles: Array.isArray(rec.bestHoles) ? rec.bestHoles.slice() : [],
+      updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : 0,
+    };
+  }
+  function saveBest(key, rec) {
+    if (!key) return;
+    const all = loadBests();
+    all[key] = { ...rec, updatedAt: Date.now() };
+    const entries = Object.entries(all);
+    if (entries.length > BEST_LIMIT) {
+      entries.sort((a, b) => (a[1]?.updatedAt || 0) - (b[1]?.updatedAt || 0));
+      for (const [oldKey] of entries.slice(0, entries.length - BEST_LIMIT)) delete all[oldKey];
+    }
+    try { localStorage.setItem(BEST_STORAGE, JSON.stringify(all)); } catch {}
+  }
+  function syncBest(p) {
+    const key = bestKey(p);
+    const roomKey = `${S.room || ''}:${p.seats?.[p.me] || ''}`;
+    const myCard = p.me != null ? (p.cards?.[p.me] || []) : [];
+    if (key !== bestRound.key || roomKey !== bestRound.room || myCard.length < bestRound.recordedHoles) {
+      bestRound = { key, room: roomKey, baseline: readBest(key), recordedRound: false, recordedHoles: 0 };
+    }
+    if (!key) return;
+    let dirty = false;
+    const rec = readBest(key) || { total: null, holes: [], bestHoles: [], updatedAt: 0 };
+    for (let h = bestRound.recordedHoles; h < myCard.length; h++) {
+      const score = myCard[h];
+      if (typeof score === 'number' && (rec.bestHoles[h] == null || score < rec.bestHoles[h])) {
+        rec.bestHoles[h] = score;
+        dirty = true;
+      }
+    }
+    bestRound.recordedHoles = myCard.length;
+    if (myCard.length === p.holes && S.phase === 'over' && !bestRound.recordedRound && !p.withdrawn?.[p.me]) {
+      const total = p.totals?.[p.me];
+      if (typeof total === 'number' && (rec.total == null || total < rec.total)) {
+        rec.total = total;
+        rec.holes = myCard.slice();
+        dirty = true;
+      }
+      bestRound.recordedRound = true;
+    }
+    if (dirty) saveBest(key, rec);
+  }
+  function renderBest(p) {
+    const el = $('ppBest');
+    if (!el) return;
+    const key = bestKey(p);
+    if (!key) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    const catLabel = bestLabel(bestCategory(p));
+    const prev = bestRound.baseline;
+    const myCard = p.cards?.[p.me] || [];
+    if (prev?.total != null) {
+      if (S.phase === 'over' && myCard.length === p.holes && !p.withdrawn?.[p.me]) {
+        const diff = p.totals[p.me] - prev.total;
+        if (diff < 0) el.textContent = `New personal best (${catLabel}): ${p.totals[p.me]} (${diff} vs ${prev.total})`;
+        else if (diff === 0) el.textContent = `Tied personal best (${catLabel}): ${prev.total}`;
+        else el.textContent = `Personal best (${catLabel}): ${prev.total} (+${diff} this round)`;
+      } else {
+        el.textContent = `Personal best (${catLabel}): ${prev.total}`;
+      }
+    } else {
+      el.textContent = `Personal best (${catLabel}): none yet`;
+    }
+  }
   function showResult(by, message) {
     const who = by === S.putt.me ? 'You' : (ctx.player(S.putt.seats[by])?.name ?? 'Player');
     $('ppResult').textContent = `${who} · ${message}`;
@@ -147,7 +231,7 @@ UI.putt = (() => {
       <p class="hint pp-hazards">⠿ Sand · ╵╵╵ Rough · ≈ Water · Arrows show downhill or up a ramp</p>
       <p id="ppCode" class="hint" hidden>Course code <code></code></p>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
@@ -439,6 +523,8 @@ UI.putt = (() => {
     $('ppAimBtn').hidden = !myTurn() || !!p.between;
     if (aimSet && (!myTurn() || p.between)) closeAim();
     else if (aimSet) paintAim();
+    syncBest(p);
+    renderBest(p);
     hint();
     if (!p.drill) renderCard();
     renderDone();
@@ -561,6 +647,14 @@ UI.putt = (() => {
     pr.append(...range.map((hole) => ctx.el('td', '', String(pars[hole - 1] ?? '—'))));
     pr.append(ctx.el('td'));
     t.append(pr);
+    const bestHoles = bestRound.baseline?.bestHoles;
+    if (!p.drill && bestHoles?.some((v) => v != null)) {
+      const br = ctx.el('tr', 'pp-best-row');
+      br.append(ctx.el('td', 'pp-name', 'Best'), ctx.el('td', 'pp-total', bestRound.baseline?.total != null ? String(bestRound.baseline.total) : '—'));
+      br.append(...range.map((hole) => ctx.el('td', '', bestHoles[hole - 1] != null ? String(bestHoles[hole - 1]) : '—')));
+      br.append(ctx.el('td'));
+      t.append(br);
+    }
     p.seats.forEach((pid, i) => {
       const row = ctx.el('tr');
       const withdrawn = p.withdrawn?.[i];
@@ -586,6 +680,13 @@ UI.putt = (() => {
           if (d && d.status !== 'playing') td.append(ctx.el('small', 'pp-made-putt', d.status));
           const distance = p.madePutts?.[i]?.[hole];
           if (distance != null) td.append(ctx.el('small', 'pp-made-putt', `${distance.toFixed(1)} tiles`));
+          const prevHole = i === p.me && finished != null ? bestRound.baseline?.bestHoles?.[hole - 1] : null;
+          if (prevHole != null) {
+            const imp = finished - prevHole;
+            const cls = imp < 0 ? 'pp-imp-better' : imp > 0 ? 'pp-imp-worse' : 'pp-imp-same';
+            const label = imp < 0 ? `−${Math.abs(imp)} vs best` : imp > 0 ? `+${imp} vs best` : '= best';
+            td.append(ctx.el('small', `pp-made-putt pp-imp ${cls}`, label));
+          }
         } else {
           td.textContent = '—';
         }
