@@ -158,5 +158,15 @@ assert linked_room.settings["game"] == "putt"
 assert linked_room.settings["course"] == "water"
 assert linked_room.settings["holes"] == 9
 assert linked_room.settings["course_code"] == "P1-water-9-12345678"
+linked_room.start()
+rules_view = linked_room.game.view(linked_room.players[created["pid"]])["putt"]["rules"]
+assert rules_view == {
+    "course": "water",
+    "holes": 9,
+    "strokes": 8,
+    "preview": False,
+    "contact": False,
+    "longshot": True,
+}, rules_view
 
 print("Putt Party feedback checks passed")

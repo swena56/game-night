@@ -35,10 +35,17 @@ UI.putt = (() => {
   function readBest(key) {
     const rec = key ? loadBests()[key] : null;
     if (!rec || typeof rec !== 'object') return null;
+    const players = {};
+    if (rec.players && typeof rec.players === 'object') {
+      for (const [name, holes] of Object.entries(rec.players)) {
+        if (Array.isArray(holes)) players[name] = holes.slice();
+      }
+    }
     return {
       total: typeof rec.total === 'number' ? rec.total : null,
       holes: Array.isArray(rec.holes) ? rec.holes.slice() : [],
       bestHoles: Array.isArray(rec.bestHoles) ? rec.bestHoles.slice() : [],
+      players,
       updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : 0,
     };
   }
@@ -53,6 +60,9 @@ UI.putt = (() => {
     }
     try { localStorage.setItem(BEST_STORAGE, JSON.stringify(all)); } catch {}
   }
+  function seatName(p, i) {
+    return p.withdrawn?.[i] ?? ctx?.player(p.seats?.[i])?.name ?? '';
+  }
   function syncBest(p) {
     const key = bestKey(p);
     const roomKey = `${S.room || ''}:${p.seats?.[p.me] || ''}`;
@@ -62,7 +72,7 @@ UI.putt = (() => {
     }
     if (!key) return;
     let dirty = false;
-    const rec = readBest(key) || { total: null, holes: [], bestHoles: [], updatedAt: 0 };
+    const rec = readBest(key) || { total: null, holes: [], bestHoles: [], players: {}, updatedAt: 0 };
     for (let h = bestRound.recordedHoles; h < myCard.length; h++) {
       const score = myCard[h];
       if (typeof score === 'number' && (rec.bestHoles[h] == null || score < rec.bestHoles[h])) {
@@ -70,6 +80,19 @@ UI.putt = (() => {
         dirty = true;
       }
     }
+    (p.seats || []).forEach((_, i) => {
+      const name = seatName(p, i);
+      const card = p.cards?.[i] || [];
+      if (!name || !card.length) return;
+      const prev = rec.players[name] || (rec.players[name] = []);
+      for (let h = 0; h < card.length; h++) {
+        const score = card[h];
+        if (typeof score === 'number' && (prev[h] == null || score < prev[h])) {
+          prev[h] = score;
+          dirty = true;
+        }
+      }
+    });
     bestRound.recordedHoles = myCard.length;
     if (myCard.length === p.holes && S.phase === 'over' && !bestRound.recordedRound && !p.withdrawn?.[p.me]) {
       const total = p.totals?.[p.me];
@@ -283,7 +306,7 @@ UI.putt = (() => {
         <button id="ppReplayLast" type="button" class="ghost-btn pp-code-btn">↺ Replay last putt</button>
       </div>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><div id="ppReview" class="pp-review" hidden></div><div class="pp-review-actions"><button id="ppCopyResults" type="button" class="ghost-btn pp-code-btn" hidden>📋 Copy results</button><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
@@ -319,6 +342,11 @@ UI.putt = (() => {
       const code = S?.putt?.courseCode;
       if (!code) return;
       copyWithFeedback(e.currentTarget, `${location.origin}/?putt=${encodeURIComponent(code)}`, 'Link copied');
+    };
+    $('ppCopyResults').onclick = (e) => {
+      const p = S?.putt;
+      if (!p) return;
+      copyWithFeedback(e.currentTarget, formatResultsCopy(p), 'Results copied');
     };
     const replayLast = () => {
       if (!lastShot || !S?.putt || lastShot.hole !== S.putt.hole || rolling()) return;
@@ -901,6 +929,115 @@ UI.putt = (() => {
     line.textContent = parts.join(' · ');
   }
 
+  const COURSE_LABELS = {
+    classic: 'Classic', mixed: 'Surprise each hole', water: 'Water hazards',
+    obstacles: 'Obstacle alley', hills: 'Hills and bowls', practice: 'Practice hole',
+  };
+
+  function playerBaselineHoles(p, i) {
+    if (!p.courseCode || p.practice || p.drill) return null;
+    const byName = bestRound.baseline?.players?.[seatName(p, i)];
+    if (i === p.me && bestRound.baseline?.bestHoles?.length) return bestRound.baseline.bestHoles;
+    return byName?.length ? byName : null;
+  }
+
+  function playerReviewStats(p, i) {
+    const pars = p.pars || [];
+    const card = p.cards?.[i] || [];
+    let diff = 0, water = 0, caps = 0;
+    for (let h = 1; h <= p.holes; h++) {
+      const finished = card[h - 1];
+      if (finished != null) diff += finished - (pars[h - 1] ?? 3);
+      const d = scoreDetail(i, h);
+      if (d) {
+        if (d.water) water += d.water;
+        if (d.status === 'capped' || d.status === 'automatic pickup') caps += 1;
+      }
+    }
+    const putts = Object.values(p.madePutts?.[i] || {}).map(Number).filter((v) => Number.isFinite(v));
+    const longestPutt = putts.length ? Math.max(...putts) : null;
+    const base = playerBaselineHoles(p, i);
+    const hasPrev = Boolean(base?.some((v) => v != null));
+    let biggestImp = null;
+    if (hasPrev) {
+      for (let h = 0; h < card.length; h++) {
+        const cur = card[h], prev = base[h];
+        if (typeof cur === 'number' && typeof prev === 'number') {
+          const gain = prev - cur;
+          if (gain > 0 && (!biggestImp || gain > biggestImp.gain)) {
+            biggestImp = { hole: h + 1, gain, prev, cur };
+          }
+        }
+      }
+    }
+    return {
+      name: seatName(p, i) || '?',
+      total: p.totals?.[i] ?? 0,
+      diff,
+      water,
+      caps,
+      longestPutt,
+      hasPrev,
+      biggestImp,
+    };
+  }
+
+  function effectiveRulesText(p) {
+    const r = p.rules || {};
+    const course = COURSE_LABELS[r.course] || r.course || 'Classic';
+    const strokes = r.strokes ?? p.cap;
+    const capText = strokes ? `${strokes}-stroke cap` : 'No stroke limit';
+    const preview = (r.preview ?? p.previewOn) ? 'On' : 'Off';
+    const parts = [course, `${p.holes} holes`, capText, `Preview ${preview}`];
+    if (r.contact != null) parts.push(`Ball contact ${r.contact ? 'On' : 'Off'}`);
+    if (r.longshot != null) parts.push(`Long shot ${r.longshot ? 'On' : 'Off'}`);
+    return parts.join(' · ');
+  }
+
+  function formatResultsCopy(p) {
+    const totalPar = (p.pars || []).reduce((a, b) => a + (b ?? 3), 0);
+    const lines = [`⛳ Putt Party — ${p.holes} holes (Par ${totalPar})`];
+    if (p.courseCode) lines.push(`Course: ${p.courseCode}${p.daily ? ` (Daily ${p.daily.date} UTC)` : ''}`);
+    lines.push(`Rules: ${effectiveRulesText(p)}`);
+    const rows = (p.seats || []).map((_, i) => ({ i, ...playerReviewStats(p, i) }))
+      .sort((a, b) => a.total - b.total);
+    rows.forEach((st, idx) => {
+      const putt = st.longestPutt != null ? `${st.longestPutt.toFixed(1)} tiles` : '—';
+      const imp = st.biggestImp ? ` · Best improvement Hole ${st.biggestImp.hole} (−${st.biggestImp.gain}: ${st.biggestImp.prev}→${st.biggestImp.cur})` : '';
+      lines.push(`${idx + 1}. ${st.name}: ${st.total} (${toPar(st.diff)}) · Longest putt ${putt} · Penalties ${st.water} water, ${st.caps} cap${st.caps === 1 ? '' : 's'}${imp}`);
+    });
+    return lines.join('\n');
+  }
+
+  function renderReview(p) {
+    const box = $('ppReview'), copyBtn = $('ppCopyResults');
+    if (!box || !copyBtn) return;
+    const show = S.phase === 'over' && !p.drill;
+    box.hidden = !show;
+    copyBtn.hidden = !show;
+    if (!show) { box.innerHTML = ''; return; }
+    box.innerHTML = '';
+    box.append(ctx.el('h4', 'pp-review-title', 'Post-round review'));
+    (p.seats || []).forEach((_, i) => {
+      const st = playerReviewStats(p, i);
+      const item = ctx.el('div', 'pp-review-row');
+      const head = ctx.el('div', 'pp-review-head');
+      const nm = ctx.el('strong', '', (ballMarks ? `${markOf(i)} ` : '') + st.name);
+      nm.style.color = colorOf(i);
+      head.append(nm, ctx.el('span', 'pp-review-score', `${st.total} (${toPar(st.diff)})`));
+      const longest = st.longestPutt != null ? `${st.longestPutt.toFixed(1)} tiles` : '—';
+      const stats = ctx.el('div', 'pp-review-meta', `Longest putt: ${longest} · Penalties: ${st.water} water · Caps: ${st.caps}`);
+      item.append(head, stats);
+      if (p.courseCode && !p.practice) {
+        const impText = st.biggestImp
+          ? `Biggest improvement: Hole ${st.biggestImp.hole} (−${st.biggestImp.gain}: ${st.biggestImp.prev}→${st.biggestImp.cur})`
+          : st.hasPrev ? 'Biggest improvement: None vs previous' : 'Biggest improvement: First attempt at code';
+        item.append(ctx.el('div', `pp-review-imp${st.biggestImp ? ' pp-imp-better' : ''}`, impText));
+      }
+      box.append(item);
+    });
+  }
+
   function renderCard() {
     const p = S.putt, box = $('ppCard'), scroll = box.scrollLeft;
     const selected = document.activeElement?.dataset.score;
@@ -949,6 +1086,11 @@ UI.putt = (() => {
           if (finished != null) mark.classList.add('pp-mark', ...markCls(score, par).split(' ').filter(Boolean));
           mark.onclick = () => { scoreSelection = [i, hole]; paintScoreDetail(); };
           td.append(mark);
+          if (finished != null) {
+            const holeDelta = finished - par;
+            const deltaCls = holeDelta < 0 ? 'pp-under' : holeDelta > 0 ? 'pp-over' : '';
+            td.append(ctx.el('small', `pp-made-putt pp-delta ${deltaCls}`, toPar(holeDelta)));
+          }
           if (d && d.status !== 'playing') td.append(ctx.el('small', 'pp-made-putt', d.status));
           const distance = p.madePutts?.[i]?.[hole];
           if (distance != null) td.append(ctx.el('small', 'pp-made-putt', `${distance.toFixed(1)} tiles`));
@@ -971,6 +1113,7 @@ UI.putt = (() => {
     box.scrollLeft = scroll;
     if (selected) box.querySelector(`[data-score="${selected}"]`)?.focus({ preventScroll: true });
     paintScoreDetail();
+    renderReview(p);
   }
 
   // between holes: this hole's strokes and the standings, once the last putt has rolled in (see loop)

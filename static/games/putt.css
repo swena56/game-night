@@ -108,3 +108,14 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-imp-better { color: #57cc99; font-weight: 700; }
 .pp-imp-worse { color: #ef476f; }
 .pp-imp-same { color: var(--muted); }
+.pp-delta { font-size: 10px; color: var(--muted); }
+.pp-delta.pp-under { color: #57cc99; }
+.pp-delta.pp-over { color: #ef476f; }
+.pp-review { margin-top: 8px; padding-top: 8px; border-top: 1px solid #ffffff1a; display: flex; flex-direction: column; gap: 6px; }
+.pp-review-title { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pp-review-row { padding: 6px 8px; border-radius: 6px; background: #ffffff08; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.pp-review-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.pp-review-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pp-review-meta { color: var(--muted); font-size: 11px; }
+.pp-review-imp { font-size: 11px; color: var(--muted); }
+.pp-review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
