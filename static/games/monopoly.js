@@ -1,5 +1,5 @@
 UI.monopoly = (() => {
-  let S, ctx, selected = 0, lastRoll = null, lastCardId = null, lastAuctionKey = null, hoverIdx = -1, celebratedOver = false, tokenPos = {}, prevMoney = {}, prevBuildings = {}, prevOwners = {}, timers = [], generations = {};
+  let S, ctx, selected = 0, lastRoll = null, lastCardId = null, lastAuctionKey = null, hoverIdx = -1, celebratedOver = false, tokenPos = {}, prevMoney = {}, prevBuildings = {}, prevOwners = {}, timers = [], generations = {}, shownPos = {}, shownJail = {};
   let mode2d = false, orthographic = false, follow = true, gl = null, glLoading = false, glFailed = false, glSyncedOnce = false, cardTimer = 0, diceTimers = [], shortcutPending = false;
   const $ = (id) => document.getElementById(id);
   const special = { 0: '→', 2: '✉', 4: '$200', 7: '?', 10: '♜', 17: '✉', 20: '★', 22: '?', 30: '↘', 33: '✉', 36: '?', 38: '$100' };
@@ -118,6 +118,21 @@ UI.monopoly = (() => {
     return { left, top, width, height, cx: left + width / 2, cy: top + height / 2, side };
   }
 
+  // Board-print abbreviations so every Top 2D name fits whole words, never "TENNESS-EE" or "ST. CHARL…" (#542)
+  const SHORT_NAMES = {
+    'Mediterranean Avenue': 'Medit. Ave', 'Connecticut Avenue': 'Conn. Ave', 'North Carolina Avenue': 'N. Carolina',
+    'Pennsylvania Avenue': 'Penn. Ave', 'Pennsylvania Railroad': 'Penn. R.R.', 'Community Chest': 'Comm. Chest',
+    'Electric Company': 'Electric Co.', 'Marvin Gardens': 'Marvin Gdns', 'St. Charles Place': 'St. Charles',
+    'St. James Place': 'St. James', 'Tennessee Avenue': 'Tenn. Ave', 'B. & O. Railroad': 'B.&O. R.R.',
+  };
+  function tileLabel(sp, i) {
+    if (i === 0) return 'GO';
+    if (i === 10) return 'JAIL';
+    if (i === 20) return 'FREE PARKING';
+    if (i === 30) return 'GO TO JAIL';
+    return SHORT_NAMES[sp.name] || sp.name.replace(/\bAvenue\b/g, 'Ave').replace(/\bRailroad\b/g, 'R.R.').replace(/\bCompany\b/g, 'Co.').replace(/\bPlace\b/g, 'Pl.');
+  }
+
   function spawnFloat(text, kind, xPct, yPct) {
     const layer = $('mpFloatLayer');
     if (!layer) return;
@@ -170,9 +185,12 @@ UI.monopoly = (() => {
     timers.forEach(clearTimeout); timers = [];
     diceTimers.forEach(clearTimeout); diceTimers = [];
     clearTimeout(cardTimer); cardTimer = 0;
-    lastRoll = null; lastCardId = null; lastAuctionKey = null; hoverIdx = -1; celebratedOver = false; tokenPos = {}; prevMoney = {}; prevBuildings = {}; prevOwners = {}; generations = {}; selected = 0;
+    lastRoll = null; lastCardId = null; lastAuctionKey = null; hoverIdx = -1; celebratedOver = false; tokenPos = {}; prevMoney = {}; prevBuildings = {}; prevOwners = {}; generations = {}; shownPos = {}; shownJail = {}; selected = 0;
     glFailed = false; glSyncedOnce = false; orthographic = false; follow = true; shortcutPending = false;
-    try { mode2d = localStorage.getItem('monopoly.view') === '2d'; } catch { mode2d = false; }
+    // A saved choice wins; otherwise phones open on the readable Top 2D board and larger screens on 3D (#540)
+    let savedView = null;
+    try { savedView = localStorage.getItem('monopoly.view'); } catch {}
+    mode2d = savedView ? savedView === '2d' : !!window.matchMedia?.('(max-width: 600px)').matches;
 
     main.innerHTML = `<div class="mp ${mode2d ? 'is-2d' : 'is-3d'}">
       <div class="mp-toolbar">
@@ -202,6 +220,7 @@ UI.monopoly = (() => {
               <div class="mp-deck mp-deck-chance" aria-hidden="true"><span>?</span><small>CHANCE</small></div>
               <div class="mp-deck mp-deck-chest" aria-hidden="true"><span>✉</span><small>COMMUNITY<br>CHEST</small></div>
               <div class="mp-center-inner"><small>THE CLASSIC GAME OF</small><strong>MONOPOLY</strong><span>BUY · BUILD · WIN</span></div>
+              <button id="mpBoardDice" class="mp-board-dice" type="button" aria-label="Dice" disabled></button>
             </div>
             <div id="mpTiles"></div>
             <div id="mpTokens"></div>
@@ -265,6 +284,11 @@ UI.monopoly = (() => {
     $('mpTurnRight').onclick = () => { gl?.rotateSide(1); };
     $('mpZoomIn').onclick = () => { gl?.zoomBy(0.8); };
     $('mpZoomOut').onclick = () => { gl?.zoomBy(1.25); };
+    $('mpBoardDice').onclick = () => {
+      const stage = S?.monopoly?.stage;
+      if (S?.phase !== 'playing' || S.paused || !ctx?.myTurn || ctx.readOnly || S.me?.spectator || shortcutPending) return;
+      if (stage === 'roll' || stage === 'end') $('mpActions')?.querySelector(`[data-action="${stage}"]:not(:disabled)`)?.click();
+    };
 
     side.innerHTML = `<div class="panel mp-panel">
       <div class="mp-panel-title">THE TABLE <span>✦</span></div>
@@ -594,41 +618,81 @@ UI.monopoly = (() => {
   }
 
   function player(id) { return ctx.player(id)?.name || 'Player'; }
-  function placeToken(el, pos, seat, inJail = false) {
+  // Top 2D pieces park on the open felt just inside their space, so names, prices and houses stay readable (#539, #542).
+  // Pieces sharing a space line up side by side, then in rows further in; corners keep them in the corner square.
+  const TOKEN_PCT = 3.5, TOKEN_GAP = 3.8;
+  function tokenSpot(pos, slot, count, inJail) {
     const r = tileRect2d(pos);
-    let x = r.cx, y = r.cy;
-    const dx = ((seat % 3) - 1) * 1.15;
-    const dy = (Math.floor(seat / 3) - 0.5) * 1.35;
     if (pos === 10) {
-      // Keep jailed players inside the upper-right Jail cell and visitors along the outer edge
-      if (inJail) {
-        x = r.left + r.width * (0.56 + (seat % 2) * 0.24);
-        y = r.top + r.height * (0.30 + Math.floor(seat / 2) * 0.22);
-      } else {
-        x = r.left + r.width * (0.20 + (seat % 3) * 0.24);
-        y = r.top + r.height * 0.84;
-      }
-    } else if (r.side === 'bottom') {
-      // Sit neatly in the open gap between the street name and the price footer (#539)
-      x += dx * 0.78;
-      y = r.top + r.height * 0.54 + dy * 0.45;
-    } else if (r.side === 'top') {
-      x += dx * 0.78;
-      y = r.top + r.height * 0.42 + dy * 0.45;
-    } else if (r.side === 'left') {
-      // Dock near the inner color band clear of the left-aligned street name & price (#539)
-      x = r.left + r.width * 0.65 + dx * 0.42;
-      y += dy * 0.6;
-    } else if (r.side === 'right') {
-      // Dock near the inner color band clear of the right-aligned street name & price (#539)
-      x = r.left + r.width * 0.35 + dx * 0.42;
-      y += dy * 0.6;
-    } else {
-      x += dx;
-      y += dy;
+      // Jailed players sit inside the upper-right Jail cell, visitors along the outer edge
+      if (inJail) return { x: r.left + r.width * (0.58 + (slot % 2) * 0.24), y: r.top + r.height * (0.24 + Math.floor(slot / 2) * 0.2), side: 'corner' };
+      return { x: r.left + r.width * (0.14 + (slot % 3) * 0.2), y: r.top + r.height * (0.86 - Math.floor(slot / 3) * 0.2), side: 'corner' };
     }
-    el.style.left = `${x}%`;
-    el.style.top = `${y}%`;
+    if (r.side === 'corner') {
+      const perRow = Math.min(3, count), row = Math.floor(slot / 3), col = slot % 3;
+      const span = (perRow - 1) * TOKEN_GAP;
+      const x = r.cx - span / 2 + col * TOKEN_GAP;
+      const innerTop = pos === 0 || pos === 10; // bottom corners: inner edge is their top
+      const y = innerTop ? r.top + TOKEN_PCT * 0.75 + row * TOKEN_GAP : r.top + r.height - TOKEN_PCT * 0.75 - row * TOKEN_GAP;
+      return { x, y, side: 'corner' };
+    }
+    const perRow = Math.min(2, count), row = Math.floor(slot / 2), col = slot % 2;
+    const along = (col - (perRow - 1) / 2) * TOKEN_GAP;
+    const inward = TOKEN_PCT * 0.62 + row * TOKEN_GAP;
+    if (r.side === 'bottom') return { x: r.cx + along, y: r.top - inward, side: 'bottom' };
+    if (r.side === 'top') return { x: r.cx + along, y: r.top + r.height + inward, side: 'top' };
+    if (r.side === 'left') return { x: r.left + r.width + inward, y: r.cy + along, side: 'left' };
+    return { x: r.left - inward, y: r.cy + along, side: 'right' };
+  }
+  function layoutTokens2d() {
+    const m = S?.monopoly;
+    if (!m) return;
+    const groups = {};
+    m.seats.forEach((id, seat) => {
+      if (shownPos[seat] === undefined) return;
+      const key = `${shownPos[seat]}:${shownPos[seat] === 10 && shownJail[seat] ? 'j' : ''}`;
+      (groups[key] = groups[key] || []).push(seat);
+    });
+    for (const seats of Object.values(groups)) {
+      seats.forEach((seat, slot) => {
+        const el = document.getElementById('mpToken' + seat);
+        if (!el) return;
+        const spot = tokenSpot(shownPos[seat], slot, seats.length, shownJail[seat]);
+        el.style.left = `${spot.x}%`;
+        el.style.top = `${spot.y}%`;
+        el.dataset.side = spot.side;
+      });
+    }
+  }
+  function placeToken(el, pos, seat, inJail = false) {
+    shownPos[seat] = pos;
+    shownJail[seat] = !!inJail;
+    layoutTokens2d();
+  }
+  // Pip dice printed on the Top 2D board's centre; they tumble on each roll and double as the roll / end-turn button (#542)
+  const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function paintBoardDice(vals, rolling) {
+    const box = $('mpBoardDice');
+    if (!box) return;
+    const dice = vals.map((n, k) => {
+      const v = Math.max(1, Math.min(6, n || 1));
+      const pips = Array.from({ length: 9 }, (_, c) => `<i class="${PIPS[v].includes(c) ? 'on' : ''}"></i>`).join('');
+      return `<span class="mp-pipdie ${rolling ? 'tumble' : ''}" style="--k:${k}">${pips}</span>`;
+    }).join('');
+    box.querySelector('.mp-pipdice')?.remove();
+    box.insertAdjacentHTML('afterbegin', `<span class="mp-pipdice">${dice}</span>`);
+  }
+  function syncBoardDiceState(active, stage) {
+    const box = $('mpBoardDice');
+    if (!box) return;
+    const live = active && !S.paused && !ctx.readOnly && !S.me?.spectator && (stage === 'roll' || stage === 'end');
+    box.disabled = !live;
+    box.classList.toggle('is-live', live);
+    const label = live ? (stage === 'roll' ? 'Tap to roll' : 'End turn') : '';
+    let tag = box.querySelector('.mp-dice-cta');
+    if (!tag) { tag = document.createElement('b'); tag.className = 'mp-dice-cta'; box.append(tag); }
+    if (tag.textContent !== label) tag.textContent = label;
+    box.setAttribute('aria-label', `Dice: ${S.monopoly.dice.join(' and ')}${live ? ` · ${label}` : ''}`);
   }
   function flashTile2d(tileIdx, colorHex) {
     const btn = $('mpTiles')?.querySelector(`[data-index="${tileIdx}"]`);
@@ -705,6 +769,7 @@ UI.monopoly = (() => {
         if (!box) return;
         box.innerHTML = vals.map((n) => `<span class="mp-die-face ${rolling ? 'mp-die-rolling' : ''}">${faces[Math.max(0, Math.min(5, (n || 1) - 1))]}</span>`).join('')
           + `<span class="mp-dice-sum">${sumText}</span>`;
+        paintBoardDice(vals, rolling);
       };
       const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('calm');
       if (newRoll && !reduced) {
@@ -725,6 +790,7 @@ UI.monopoly = (() => {
       }
     }
     $('mpDice').setAttribute('aria-label', `Dice: ${m.dice.join(' and ')}`);
+    syncBoardDiceState(active, m.stage);
     updateHintText();
     const vicBanner = $('mpVictoryBanner');
     if (s.phase === 'over') {
@@ -854,7 +920,7 @@ UI.monopoly = (() => {
       const r = tileRect2d(i), owner = m.seats.indexOf(sp.owner), b = sp.buildings, landed = m.move && m.move.to === i;
       const sideCls = r.side !== 'corner' ? `mp-${r.side}` : `corner mp-corner-${i}`;
       const hasBand = !!(sp.group && sp.group !== 'rail' && sp.group !== 'utility');
-      const shortName = i === 0 ? 'GO' : i === 10 ? 'JAIL' : i === 20 ? 'FREE PARKING' : i === 30 ? 'GO TO JAIL' : sp.name.replace(/\bAvenue\b/g, 'Ave').replace(/\bRailroad\b/g, 'R.R.').replace(/\bCompany\b/g, 'Co.');
+      const shortName = tileLabel(sp, i);
       const footer = sp.price ? '$' + sp.price : i === 0 ? '→ $200' : special[i] || '✦';
       return `<button class="mp-tile ${sideCls} ${hasBand ? 'has-band' : ''} ${selected === i ? 'selected' : ''} ${landed ? 'landed' : ''} ${sp.group}" style="left:${r.left.toFixed(4)}%;top:${r.top.toFixed(4)}%;width:${r.width.toFixed(4)}%;height:${r.height.toFixed(4)}%;${owner >= 0 ? `--owner-color:${colors[owner % colors.length]};` : ''}" data-index="${i}" aria-pressed="${selected === i}" aria-label="${esc([sp.name, sp.price ? 'Price $' + sp.price : '', sp.owner ? 'Owned by ' + player(sp.owner) : sp.price ? 'Available for purchase' : '', b ? (b === 5 ? 'Hotel' : b + (b === 1 ? ' house' : ' houses')) : '', sp.mortgaged ? 'Mortgaged' : ''].filter(Boolean).join(', '))}" title="${esc(sp.name)}${sp.price ? ' · $' + sp.price : ''}${sp.owner ? ' · ' + esc(player(sp.owner)) : ''}${b ? ' · ' + (b === 5 ? 'Hotel' : b + ' houses') : ''}">${hasBand ? '<span class="mp-band"></span>' : ''}<span class="mp-tile-body"><span class="mp-tile-name">${esc(shortName)}</span><span class="mp-price">${footer}</span></span>${owner >= 0 ? `<i class="mp-owner" style="background:${colors[owner % colors.length]}"></i>` : ''}${b ? `<span class="mp-buildings">${b === 5 ? '<i class="hotel"></i>' : '<i></i>'.repeat(b)}</span>` : ''}${sp.mortgaged ? '<span class="mp-mortgage">M</span>' : ''}</button>`;
     }).join('');

@@ -667,23 +667,26 @@
   justify-content: center;
   align-items: flex-start;
   text-align: left;
-  padding: 2px 22% 2px 4px;
-  gap: 1px;
+  padding: 2px 4px 2px 5px;
+  gap: 2px;
 }
 .mp-tile.mp-right .mp-tile-body {
   justify-content: center;
   align-items: flex-end;
   text-align: right;
-  padding: 2px 4px 2px 22%;
-  gap: 1px;
+  padding: 2px 5px 2px 4px;
+  gap: 2px;
 }
+.mp-tile.mp-bottom .mp-tile-body,
+.mp-tile.mp-top .mp-tile-body { padding: 3px 1px; }
 .mp-tile.corner .mp-tile-body { justify-content: center; gap: 5%; }
 
 .mp-tile-name {
-  font-size: clamp(4.5px, 1.1cqw, 8px);
+  /* Pieces park off the tile now, so names get the whole space: bigger type, whole words (#542) */
+  font-size: clamp(5px, 1.32cqw, 10px);
   font-weight: 900;
-  line-height: 1.05;
-  letter-spacing: -0.025em;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
   text-transform: uppercase;
   color: #07140e;
   max-width: 100%;
@@ -697,7 +700,7 @@
 .mp-tile.mp-left .mp-tile-name,
 .mp-tile.mp-right .mp-tile-name {
   -webkit-line-clamp: 2;
-  font-size: clamp(4.5px, 1.24cqw, 8.6px);
+  font-size: clamp(5.5px, 1.5cqw, 11px);
 }
 
 .mp-tile.corner .mp-tile-name {
@@ -711,7 +714,7 @@
 }
 
 .mp-price {
-  font-size: clamp(4.5px, 1.18cqw, 8.2px);
+  font-size: clamp(5px, 1.4cqw, 10.5px);
   font-weight: 800;
   line-height: 1;
   color: #152b21;
@@ -786,6 +789,71 @@
   line-height: 1.15;
 }
 
+/* Top 2D board-centre pip dice: tumble on each roll, tap to roll or end the turn (#542) */
+.mp-board-dice {
+  position: absolute;
+  top: 12%;
+  right: 10%;
+  z-index: 3;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6cqw;
+  padding: 0.6cqw !important;
+  min-width: 0 !important;
+  border: 0 !important;
+  border-radius: 1.2cqw !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: default;
+  opacity: 1 !important;
+}
+.mp-board-dice.is-live { cursor: pointer; }
+.mp-board-dice:focus-visible { outline: 3px solid #ffe37a; outline-offset: 2px; }
+.mp-pipdice { display: flex; gap: 1.4cqw; }
+.mp-pipdie {
+  width: 5.4cqw;
+  height: 5.4cqw;
+  min-width: 18px;
+  min-height: 18px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  padding: 14%;
+  border-radius: 20%;
+  background: linear-gradient(145deg, #ffffff 0%, #f1ead6 70%, #ddd2b4 100%);
+  box-shadow: inset 0 -2px 0 rgba(120, 96, 50, 0.35), 0 3px 6px rgba(6, 30, 20, 0.45);
+  transform: rotate(calc(var(--k) * 11deg - 6deg));
+}
+.mp-pipdie i { display: block; margin: 12%; border-radius: 50%; }
+.mp-pipdie i.on { background: radial-gradient(circle at 35% 35%, #5a1010, #1a0505); }
+.mp-pipdie.tumble { animation: mp-pip-tumble 0.42s cubic-bezier(0.24, 0.85, 0.35, 1) both; animation-delay: calc(var(--k) * 0.05s); }
+@keyframes mp-pip-tumble {
+  0% { transform: translate(-1.5cqw, -2cqw) rotate(-160deg) scale(0.85); }
+  40% { transform: translate(0.6cqw, 0.4cqw) rotate(40deg) scale(1.08); }
+  70% { transform: rotate(-14deg); }
+  100% { transform: rotate(calc(var(--k) * 11deg - 6deg)); }
+}
+.mp-dice-cta {
+  font: 900 clamp(7px, 1.5cqw, 11px) system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #11241c;
+  background: #ffe37a;
+  border: 1px solid #18362a;
+  border-radius: 999px;
+  padding: 0.15cqw 1cqw;
+  white-space: nowrap;
+}
+.mp-dice-cta:empty { display: none; }
+.mp-board-dice.is-live .mp-pipdie { animation: mp-dice-beckon 1.6s ease-in-out infinite; }
+.mp-board-dice.is-live .mp-pipdie.tumble { animation: mp-pip-tumble 0.42s cubic-bezier(0.24, 0.85, 0.35, 1) both; }
+@keyframes mp-dice-beckon {
+  0%, 100% { box-shadow: inset 0 -2px 0 rgba(120, 96, 50, 0.35), 0 3px 6px rgba(6, 30, 20, 0.45); }
+  50% { box-shadow: inset 0 -2px 0 rgba(120, 96, 50, 0.35), 0 0 0 2px #ffe37a, 0 0 12px rgba(255, 227, 122, 0.8); }
+}
+
 /* Colour Group Variables (#519 rich matte classic palette) */
 .brown { --group: #8a3c16; }
 .lightblue { --group: #22a9e8; }
@@ -805,15 +873,15 @@
   transform: translate(-50%, -50%);
   transition: left 0.16s ease-out, top 0.16s ease-out;
   pointer-events: none;
-  width: clamp(13px, 3.35cqw, 21px);
-  height: clamp(13px, 3.35cqw, 21px);
+  width: clamp(12px, 3.5cqw, 26px);
+  height: clamp(12px, 3.5cqw, 26px);
   border-radius: 50%;
   background: var(--token);
   border: 1.5px solid #fff4d2;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.5);
   display: grid;
   place-items: center;
-  font-size: clamp(7.5px, 1.95cqw, 12.5px);
+  font-size: clamp(7.5px, 2.05cqw, 15px);
   line-height: 1;
 }
 
@@ -857,6 +925,12 @@
 .mp-token.is-turn .mp-tok-tag,
 .mp-token.is-winner .mp-tok-tag {
   display: block;
+}
+
+/* Top-row pieces sit under the board edge, so their tag hangs on the felt below them */
+.mp-token[data-side="top"] .mp-tok-tag {
+  top: auto;
+  bottom: -1.85cqw;
 }
 
 .mp-token.is-turn:not(.is-me) .mp-tok-tag {
@@ -1368,6 +1442,7 @@
   .mp-token.hop span,
   .mp-die-rolling,
   .mp-tile.step-glow { animation: none; }
+  .mp-pipdie.tumble, .mp-board-dice.is-live .mp-pipdie { animation: none; }
 }
 
 .mp-space-preview {
