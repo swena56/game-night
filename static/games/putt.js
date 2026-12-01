@@ -112,9 +112,13 @@ UI.putt = (() => {
   const $ = (id) => document.getElementById(id);
   const cameraModes = ['Behind ball', 'Overhead'];
   let cameraMode = 0, cameraLocked = false, overview = false;
+  let minimapOn = (() => { try { return localStorage.getItem('putt-minimap') !== '0'; } catch { return true; } })();
   const cameraHeld = () => cameraLocked && !overview;
   function saveCamera() {
     try { localStorage.setItem('putt-camera', JSON.stringify([cameraMode, cameraLocked])); } catch {}
+  }
+  function saveMinimap() {
+    try { localStorage.setItem('putt-minimap', minimapOn ? '1' : '0'); } catch {}
   }
   function cameraLabels() {
     $('ppPreset').textContent = cameraModes[cameraMode];
@@ -216,6 +220,10 @@ UI.putt = (() => {
       </div>
       <div class="pp-stage" id="ppStage"><div class="pp-power" id="ppPower" hidden><span></span></div>
         <div id="ppResult" class="pp-result" role="status" hidden></div>
+        <div class="pp-map-wrap" id="ppMapWrap" hidden>
+          <button id="ppMapBtn" type="button" class="pp-map-btn" aria-pressed="true" title="Toggle overhead course map">🗺️ Map</button>
+          <canvas id="ppMap" class="pp-map" width="124" height="156"></canvas>
+        </div>
         <div class="pp-cam" id="ppCam" hidden>
           <button id="ppPreset" data-c="preset" title="Switch aiming camera"></button>
           <button id="ppLock" data-c="lock" title="Lock camera and disable follow and inertia"></button>
@@ -286,6 +294,13 @@ UI.putt = (() => {
     // only the course takes over touches (aiming, turning the view): the page above and below still scrolls (#72)
     stage.style.touchAction = 'none';
     $('ppCam').addEventListener('pointerdown', (e) => e.stopPropagation());
+    $('ppMapWrap').addEventListener('pointerdown', (e) => e.stopPropagation());
+    $('ppMapBtn').onclick = () => {
+      minimapOn = !minimapOn;
+      saveMinimap();
+      syncMinimapToggle();
+    };
+    syncMinimapToggle();
     $('ppCam').addEventListener('click', (e) => {
       const c = e.target.closest('button')?.dataset.c, v = gl?.view;
       if (!c || !v) return;
@@ -850,8 +865,144 @@ UI.putt = (() => {
       fill.style.background = powerCss(shot.power); fill.style.boxShadow = `0 0 10px ${powerCss(shot.power, 0.8)}`;
     }
     (gl || flat)?.draw(now, shot, point);
+    drawMinimap(now, shot, point);
     if (p.drill) paintDrillResult(p.drill);
     hint();  // the putts finish rolling here, not in render
+  }
+
+  function syncMinimapToggle() {
+    const btn = $('ppMapBtn'), canvas = $('ppMap');
+    if (!btn || !canvas) return;
+    btn.setAttribute('aria-pressed', String(minimapOn));
+    canvas.hidden = !minimapOn;
+  }
+
+  function drawMinimap(now, shot, point) {
+    const wrap = $('ppMapWrap'), canvas = $('ppMap'), p = S?.putt;
+    if (!wrap || !canvas || !p) return;
+    const show = !!gl && !p.between && !p.drill;
+    wrap.hidden = !show;
+    if (!show || !minimapOn) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = 124, h = 156;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    g.save();
+    g.scale(dpr, dpr);
+    g.clearRect(0, 0, w, h);
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [cx, cy] of p.cells) {
+      if (cx < minX) minX = cx;
+      if (cy < minY) minY = cy;
+      if (cx + 1 > maxX) maxX = cx + 1;
+      if (cy + 1 > maxY) maxY = cy + 1;
+    }
+    if (!Number.isFinite(minX)) { g.restore(); return; }
+    const pad = 10;
+    const spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
+    const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanY);
+    const ox = (w - spanX * scale) / 2, oy = (h - spanY * scale) / 2;
+    const px = (x) => ox + (x - minX) * scale;
+    const py = (y) => h - oy - (y - minY) * scale;
+
+    for (const [cx, cy] of p.cells) {
+      const k = p.kinds[`${cx},${cy}`];
+      g.fillStyle = k ? COLORS[k] : COLORS.fair[(cx + cy) & 1];
+      g.fillRect(px(cx), py(cy + 1), scale + 0.4, scale + 0.4);
+    }
+
+    if (p.path?.length > 1) {
+      g.save();
+      g.strokeStyle = '#ffffff45';
+      g.lineWidth = 1.5;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      p.path.forEach(([cx, cy], idx) => {
+        const x = px(cx + 0.5), y = py(cy + 0.5);
+        if (idx === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      g.stroke();
+      g.restore();
+
+      // Highlight the next bend ahead of the local ball along the path.
+      const mePos = p.me != null ? ballPos(p.me, now) : null;
+      if (mePos) {
+        let near = 0, bestD = Infinity;
+        p.path.forEach(([cx, cy], idx) => {
+          const d = Math.hypot(cx + 0.5 - mePos[0], cy + 0.5 - mePos[1]);
+          if (d < bestD) { bestD = d; near = idx; }
+        });
+        for (let idx = near + 1; idx < p.path.length - 1; idx++) {
+          const [ax, ay] = p.path[idx - 1], [bx, by] = p.path[idx], [cx, cy] = p.path[idx + 1];
+          if ((bx - ax) !== (cx - bx) || (by - ay) !== (cy - by)) {
+            g.fillStyle = '#ffd166';
+            g.beginPath();
+            g.arc(px(bx + 0.5), py(by + 0.5), 3, 0, Math.PI * 2);
+            g.fill();
+            break;
+          }
+        }
+      }
+    }
+
+    for (const [bx, by, br] of (p.bumpers || [])) {
+      g.fillStyle = '#ff6b6b';
+      g.beginPath(); g.arc(px(bx), py(by), Math.max(2, br * scale), 0, Math.PI * 2); g.fill();
+    }
+    for (const [rx, ry, rr] of (p.rocks || [])) {
+      g.fillStyle = '#8d99ae';
+      g.beginPath(); g.arc(px(rx), py(ry), Math.max(2, rr * scale), 0, Math.PI * 2); g.fill();
+    }
+    for (const [mx, my] of (p.mills || [])) {
+      g.fillStyle = '#ffd166';
+      g.fillRect(px(mx + 0.25), py(my + 0.75), Math.max(3, scale * 0.5), Math.max(3, scale * 0.5));
+    }
+
+    // Cup
+    g.fillStyle = '#0b1626';
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.arc(px(p.cup[0]), py(p.cup[1]), Math.max(3, (p.cupR || 0.14) * scale), 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+
+    // Directional aim ray only (no trajectory prediction when previews are off).
+    if (shot && p.me != null) {
+      const [bx, by] = ballPos(p.me, now);
+      const len = (0.6 + shot.power * 2.4) * scale;
+      const sx = px(bx), sy = py(by);
+      const ex = sx + Math.cos(shot.angle) * len;
+      const ey = sy - Math.sin(shot.angle) * len;
+      g.save();
+      g.strokeStyle = powerCss(shot.power);
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+      g.restore();
+    }
+    if (p.previewOn && point) {
+      g.fillStyle = '#ffe066';
+      g.beginPath(); g.arc(px(point[0]), py(point[1]), 2.5, 0, Math.PI * 2); g.fill();
+    }
+
+    p.balls.forEach((_, i) => {
+      const [bx, by] = ballPos(i, now);
+      g.fillStyle = colorOf(i);
+      g.beginPath();
+      g.arc(px(bx), py(by), i === p.me ? 3.8 : 3, 0, Math.PI * 2);
+      g.fill();
+      if (i === p.me) {
+        g.strokeStyle = '#fff';
+        g.lineWidth = 1.2;
+        g.stroke();
+      }
+    });
+    g.restore();
   }
 
   // ---------- three.js course: world x = course x, world y = up, world z = -course y

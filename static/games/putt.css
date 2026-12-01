@@ -72,6 +72,12 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-code { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
 .pp-code[hidden] { display: none; }
 .pp-code-btn { padding: 2px 8px; font-size: 12px; }
+.pp-map-wrap { position: absolute; left: 8px; top: 34px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.pp-map-wrap[hidden] { display: none; }
+.pp-map-btn { padding: 3px 8px; font-size: 11px; border-radius: 999px; background: #0b1626cc; border: 1px solid #ffffff2a; color: #fff; }
+.pp-map-btn[aria-pressed="true"] { border-color: #f5d77a; color: #f5d77a; }
+.pp-map { width: 124px; height: 156px; border-radius: 10px; background: #0b1626cc; border: 1px solid #ffffff2a; pointer-events: none; }
+.pp-map[hidden] { display: none; }
 
 .pp-card .scores { border-collapse: separate; border-spacing: 0; }
 .pp-card .pp-name, .pp-card .pp-total {
