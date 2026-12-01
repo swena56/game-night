@@ -95,8 +95,8 @@ check("all three rings pays the bonus", P.score("rings", {"rings": rings[:2] + [
 check("distance scores metres", P.score("far", {}, [], (31.6, 4), 1)[0] == 32)
 check("airtime scores tenths", P.score("air", {}, [], (5, 0), 6.27)[0] == 63)
 
-# -- a round
-r, g, (a, b) = game()
+# -- a round (two planes, the old default, keeps these checks short)
+r, g, (a, b) = game(planes=2)
 check("starts on the countdown", g.stage == "count" and r.deadline)
 check("no throws before the whistle", refused(g, a, {"type": "throw", "fold": "dart", "pitch": 5, "yaw": 0, "power": 0.5}) is not None)
 goal(g, "far")
@@ -123,6 +123,26 @@ g.on_timeout()
 check("standings between rounds", g.stage == "between" and g.view(a)["planes"]["standings"])
 g.on_timeout()
 check("next round", g.round_no == 2 and g.stage == "count")
+
+# -- #47: three planes by default, the last round counts double
+r, g, (a, b) = game(rounds=3)
+goal(g, "far")
+g.wind, g.vents = (0.0, 0.0), []
+for _ in range(3):
+    throw(g, a, "glider", 10, 0, 0.6)
+check("three planes a round by default", a.g.left == 0 and len(a.g.shots) == 3 and g.view(a)["planes"]["throws"] == 3)
+check("a fourth is refused", refused(g, a, {"type": "throw", "fold": "dart", "pitch": 5, "yaw": 0, "power": 0.5}) is not None)
+plain = a.g.shots[0]["pts"]
+check("early rounds count once", g.mult == 1 and plain == P.score("far", {}, [], a.g.shots[0]["land"], 1)[0])
+g.round_no = g.total
+goal(g, "far")
+g.wind, g.vents = (0.0, 0.0), []
+s = throw(g, a, "glider", 10, 0, 0.6)
+check("the last round counts double", g.mult == 2 and s["pts"] == 2 * plain and g.view(a)["planes"]["mult"] == 2, (s["pts"], plain))
+r, g, _ = game(planes=5)
+check("the planes setting", g.throws == 5 and all(p.g.left == 5 for p in g.players()))
+r, g, _ = game(rounds=3, planes=7)
+check("a bad planes setting falls back to 3", g.throws == 3)
 
 # -- the paperclip
 r, g, (a, b) = game()

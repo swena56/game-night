@@ -1,4 +1,4 @@
-// Paper Planes: a park in 3D (three.js) or flat from above. Everyone throws at once, two planes a round.
+// Paper Planes: a park in 3D (three.js) or flat from above. Everyone throws at once, three planes a round (a setting).
 // Pick a fold, swipe up on the park (sideways aims, the length is the power), ▲ ▼ set the loft; or the arrow keys,
 // W/S for loft, 1/2/3 for the fold and Space to throw. The server flies every plane and sends its path; the page
 // plays it back, so everyone sees what scored.
@@ -55,7 +55,7 @@ UI.planes = (() => {
     stage.addEventListener('pointerdown', (e) => {
       if (!canThrow() || e.target.closest('button, .pl-done')) return;
       try { stage.setPointerCapture(e.pointerId); } catch {}
-      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, a: yaw, p: power };
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, a: yaw, p: power, hist: [[e.timeStamp, e.clientY]] };
     });
     stage.addEventListener('pointermove', (e) => {
       if (!swipe || e.pointerId !== swipe.id) return;
@@ -63,12 +63,14 @@ UI.planes = (() => {
       yaw = clamp(30 * dx / Math.max(80, r.width * 0.4), -30, 30);      // looking down the park, +z is to your right
       power = clamp(dy / Math.max(120, r.height * 0.6), 0, 1);
       swipe.moved = Math.max(swipe.moved || 0, dy);
+      swipe.hist.push([e.timeStamp, e.clientY]); if (swipe.hist.length > 12) swipe.hist.shift();
       controls();
     });
     stage.addEventListener('pointerup', (e) => {
       if (!swipe || e.pointerId !== swipe.id) return;
       const ok = (swipe.moved || 0) > 24;
       if (!ok) { yaw = swipe.a; power = swipe.p; }
+      else power = Math.max(power, flick(swipe.hist, e));
       swipe = null; controls();
       if (ok) fire();
     });
@@ -120,6 +122,16 @@ UI.planes = (() => {
     return { set(l) { g.gain.setTargetAtTime(0.05 * l, A.currentTime, 0.8); }, stop() { try { src.stop(); } catch {} } };
   };
 
+  // #47: a quick flick throws hard however short it is (on a phone a full-power drag was ~300 px, so a natural
+  // flick threw at a third): the upward speed over the last ~100 ms, 0.3 px/ms and under is nothing, 3 px/ms is full
+  function flick(hist, e) {
+    const now = e.timeStamp, y = e.clientY;
+    const old = hist.find(([t]) => now - t <= 100) || hist[hist.length - 1];
+    if (!old || now - old[0] < 8) return 0;
+    const v = (old[1] - y) / (now - old[0]);
+    return clamp((v - 0.3) / 2.7, 0, 1);
+  }
+
   function fire() {
     if (!canThrow()) return;
     lastThrow = performance.now();
@@ -159,7 +171,7 @@ UI.planes = (() => {
   }
 
   function hud() {
-    $('plGoal').textContent = `${GOAL_ICON[V.goal]} ${V.goalName.replace(/^\S+ /, '')} · ${V.round}/${V.rounds}`;
+    $('plGoal').textContent = `${GOAL_ICON[V.goal]} ${V.goalName.replace(/^\S+ /, '')} · ${V.round}/${V.rounds}${V.mult > 1 ? ` · 💥 ×${V.mult}` : ''}`;
     const f = mine();
     const n = f?.left ?? 0;
     $('plLeft').textContent = f ? '✈'.repeat(n) + '·'.repeat(Math.max(0, V.throws - n)) + (f.roundPts ? `  ${f.roundPts} pts` : '') : '';
@@ -236,7 +248,7 @@ UI.planes = (() => {
   function hint() {
     const t = S.phase !== 'playing' ? '' : V.stage === 'count' ? 'Get ready…'
       : V.stage === 'between' ? '' : !V.me ? 'Everyone throws at once: watch the planes fly.'
-        : left() === 0 ? 'Both planes thrown: watch the others land.'
+        : left() === 0 ? 'All your planes are thrown: watch the others land.'
           : { far: 'Longest throw: a glider thrown flat and hard goes furthest; ride a tail wind.',
               hoop: 'Through the hoop: a steady dart at low loft is easiest to aim. 60 points through, a little for close.',
               blanket: 'Land on the blanket: 50 in the middle. Gentler throws come down sooner.',

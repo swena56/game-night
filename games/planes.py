@@ -1,8 +1,8 @@
 """Paper Planes: an original paper-plane throwing contest for 2–6 players, everyone throwing at once.
 
 Each round sets one challenge in a park: 📏 longest throw, ⭕ through the hoop, 🎯 land on the picnic blanket,
-💫 through the rings, ⏱ longest time in the air. Everybody throws in the same park at the same time, two planes each,
-and the better plane counts. Before each throw you pick a fold:
+💫 through the rings, ⏱ longest time in the air. Everybody throws in the same park at the same time, three planes
+each (a setting), and the best plane counts. The last round counts double, so nobody is out of it until the end. Before each throw you pick a fold:
 
 - 🎯 Dart: fast and straight; the wind barely touches it, but it comes down sooner.
 - 🕊 Glider: slow and floaty; rides a long way and soars on warm air, but the wind pushes it about.
@@ -39,7 +39,8 @@ YAW = 30.0            # degrees each way
 GOALS = ("far", "hoop", "blanket", "rings", "air")
 GOAL_NAMES = {"far": "📏 Longest throw", "hoop": "⭕ Through the hoop", "blanket": "🎯 Picnic blanket",
               "rings": "💫 Through the rings", "air": "⏱ Longest flight"}
-THROWS = 2
+THROWS = 3          # planes each a round (the "planes" setting; 2 was the first default, #47)
+FINAL_X = 2         # the last round's points are multiplied by this
 COUNT = 3.0
 CLOCK = 35.0
 BETWEEN = 6.0
@@ -51,9 +52,9 @@ BLANKET_PTS = (50, 35, 20, 10)
 VENT_R, VENT_TOP = 3.2, 9.0
 WINDS = {"calm": (0.0, 1.2, 0.08), "breezy": (1.0, 3.0, 0.15), "gusty": (2.5, 5.0, 0.28)}
 
-BOT_SIG = {"easy": (4.0, 4.0, 0.08), "normal": (2.0, 2.0, 0.04), "hard": (0.9, 0.9, 0.018)}   # pitch°, yaw°, power
+BOT_SIG = {"easy": (7.0, 7.0, 0.14), "normal": (2.0, 2.0, 0.04), "hard": (0.9, 0.9, 0.018)}   # pitch°, yaw°, power
 BOT_PACE = {"easy": (4.0, 7.0), "normal": (3.0, 5.5), "hard": (2.0, 4.0)}
-BOT_SAMPLES = {"easy": 5, "normal": 12, "hard": 18}
+BOT_SAMPLES = {"easy": 2, "normal": 12, "hard": 18}
 
 
 def fly(fold, pitch, yaw, power, wind, vents, jitter=(0.0, 0.0, 0.0), gust=0.0, telemetry=None):
@@ -162,9 +163,9 @@ class Planes(Game):
     family = None
     howto = [
         "After a flight, the results list shows its launch speed, initial lift, effective wind and how it ended.",
-        "Each round is one challenge in the park, and everyone throws at once: two paper planes each, the better one counts.",
+        "Each round is one challenge in the park, and everyone throws at once: three paper planes each (a setting), the best one counts. 💥 The last round counts double.",
         "Pick a fold: 🎯 Dart flies fast and straight, 🕊 Glider floats far but the wind pushes it, 🌀 Stunt loops when thrown hard and high and curls right.",
-        "Swipe up on the park to throw: sideways aims, a longer swipe throws harder. ▲ ▼ set the loft (how steeply it climbs).",
+        "Swipe up on the park to throw: sideways aims, a longer or quicker flick throws harder. ▲ ▼ set the loft (how steeply it climbs).",
         "Watch the windsock: the wind is the same for everyone this round. 🔥 Warm air over the grills lifts a plane that crosses it.",
         "📎 Once a game, clip on a paperclip: that throw flies true, with no wobble and no gust. Most points after the last round wins.",
     ]
@@ -179,6 +180,7 @@ class Planes(Game):
               "bull": ("🧺", "Picnic bullseye", "Land in the middle of the blanket")}
     settings_schema = {
         "rounds": ("Rounds", [(5, "5 (one of each)"), (3, "3"), (8, "8")], 5),
+        "planes": ("Planes a round", [(3, "3"), (2, "2"), (5, "5")], THROWS),
         "wind": ("Wind", [("breezy", "🍃 Breezy"), ("calm", "🪶 Calm"), ("gusty", "🌬 Gusty")], "breezy"),
     }
 
@@ -204,13 +206,24 @@ class Planes(Game):
             p.g.points, p.g.best_round, p.g.clip = 0, 0, True
         self.room.turn = None
         self.room.bot_at = 0
-        self.room.add_log(f"✈️ Paper Planes: {n} rounds, {THROWS} planes each per round. Fold well!", "big")
+        self.room.add_log(f"✈️ Paper Planes: {n} rounds, {self.throws} planes each per round, the last round counts "
+                          f"double. Fold well!", "big")
         self.new_round()
 
     @property
     def total(self):
         v = self.s.get("rounds", 5)
         return v if v in (3, 5, 8) else 5
+
+    @property
+    def throws(self):
+        v = self.s.get("planes", THROWS)
+        return v if v in (2, 3, 5) else THROWS
+
+    @property
+    def mult(self):
+        """Points multiplier this round: the last round counts double (with more than one round)."""
+        return FINAL_X if self.total > 1 and self.round_no == self.total else 1
 
     @property
     def wind_set(self):
@@ -259,12 +272,15 @@ class Planes(Game):
         self.targets = t
         for p in self.players():
             g = p.g
-            g.left = THROWS
+            g.left = self.throws
             g.shots = []
             g.round_pts = 0
             g.busy_until = 0.0
             g.next_at = self.t0 + random.uniform(1.0, 3.0)
-        r.add_log(f"🏁 Round {self.round_no} of {self.total}: {GOAL_NAMES[goal]}. Wind {self.wind_desc()}.", "info")
+        r.add_log(f"🏁 Round {self.round_no} of {self.total}: {GOAL_NAMES[goal]}. Wind {self.wind_desc()}."
+                  + (" 💥 Double points!" if self.mult > 1 else ""), "big" if self.mult > 1 else "info")
+        if self.mult > 1:
+            self.moment("💥 Last round: DOUBLE POINTS!", "gold", "fanfare")
 
     def wind_desc(self):
         wx, wz = self.wind
@@ -301,7 +317,7 @@ class Planes(Game):
         if self.stage != "play":
             raise GameError("This round is over.")
         if p.g.left <= 0:
-            raise GameError("You've thrown both planes: watch the others.")
+            raise GameError("You've thrown all your planes: watch the others.")
         if clip and not p.g.clip:
             raise GameError("You've already used your paperclip.")
         if time.time() < p.g.busy_until - 0.3:
@@ -316,6 +332,7 @@ class Planes(Game):
         telemetry = {}
         path, land, air = fly(fold, pitch, yaw, power, self.wind, self.vents, jit, gust, telemetry=telemetry)
         pts, info = score(self.goal, self.targets, path, land, air)
+        pts *= self.mult
         if clip:
             g.clip = False
         g.left -= 1
@@ -507,7 +524,7 @@ class Planes(Game):
         me = p.id if p.id in self.seats else None
         return {"planes": {
             "seats": self.seats, "me": me, "round": self.round_no, "rounds": self.total, "order": self.order,
-            "goal": self.goal, "goalName": GOAL_NAMES[self.goal], "stage": self.stage, "throws": THROWS,
+            "goal": self.goal, "goalName": GOAL_NAMES[self.goal], "stage": self.stage, "throws": self.throws, "mult": self.mult,
             "startIn": max(0.0, round(self.t0 - now, 2)) if self.stage == "count" else 0,
             "timeLeft": max(0.0, round((r.deadline or now) - now, 2)) if self.stage in ("play", "settle") else 0,
             "busyIn": max(0.0, round(p.g.busy_until - now, 2)) if me and hasattr(p.g, "busy_until") else 0,
