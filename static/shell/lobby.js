@@ -570,6 +570,11 @@ function renderLobby() {
     }
     fields.append(setup);
   }
+  if (S.gameId === 'putt' && S.puttCourseInfo) {
+    const ci = S.puttCourseInfo;
+    fields.append(el('p', 'hint putt-course-info',
+      `Difficulty: ${ci.difficulty} · Likely strokes: ${ci.estStrokes} (Par ${ci.par}) · ${ci.summary}`));
+  }
   if (daily) {
     const mode = S.settings.preview ? 'Preview-assisted' : 'Competitive';
     fields.append(el('p', 'hint putt-course-code',

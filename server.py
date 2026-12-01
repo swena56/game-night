@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 from games import CATEGORIES, FAMILIES, GAME_INFO, GAME_LIST, GAMES, GameError
 from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
-from games.putt import DAILY_HOLES, daily_course, parse_course_code
+from games.putt import DAILY_HOLES, course_preview, daily_course, parse_course_code
 from games import admin_auth, garden, implement, release, wordbomb, doodle_edits
 from games.wordsmith import warm_up, words
 
@@ -1281,9 +1281,11 @@ class Room:
             "me": {"id": p.id, "name": p.name, "spectator": p.spectator,
                    "eliminated": p.eliminated, "ghost": ghost},
         }
-        if self.phase == "lobby" and v["gameId"] == "putt" and self.settings["course"] == "daily":
-            date, code = daily_course(time.time())
-            v["puttDaily"] = {"date": date, "code": code}
+        if self.phase == "lobby" and v["gameId"] == "putt":
+            v["puttCourseInfo"] = course_preview(self.settings)
+            if self.settings["course"] == "daily":
+                date, code = daily_course(time.time())
+                v["puttDaily"] = {"date": date, "code": code}
         if self.phase == "lobby" and v["gameId"] == "keyclash" and self.settings["mode"] == "tug":
             v["keyclashTeams"] = self.game_for("keyclash").teams_for(self.seated())
         hide_ghost_chat = self.phase == "playing" and not ghost

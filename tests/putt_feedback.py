@@ -169,4 +169,39 @@ assert rules_view == {
     "longshot": True,
 }, rules_view
 
+from games.putt import CURATED_COURSES, valid_route
+
+for course_name, holes in CURATED_COURSES.items():
+    assert len(holes) == 3, course_name
+    for idx, hole in enumerate(holes):
+        assert valid_route(hole), f"{course_name} hole {idx + 1} failed valid_route"
+
+for course_name, expected_diff in (("open_meadow", "Easy"), ("dogleg_links", "Medium"), ("gauntlet_peaks", "Hard")):
+    r, h = lobby()
+    r.change_settings(h, {"course": course_name, "holes": 3})
+    lobby_view = r.view(h)
+    ci = lobby_view.get("puttCourseInfo")
+    assert ci and ci["difficulty"] == expected_diff and ci["estStrokes"] and ci["par"] > 0, (course_name, ci)
+    r.add_bot("hard")
+    bot = next(p for p in r.players.values() if p.bot)
+    r.start()
+    g = r.game
+    guard = 0
+    while r.phase == "playing" and guard < 120:
+        guard += 1
+        if getattr(g, "between", False):
+            g.after_hole()
+            continue
+        turn_pid = r.turn
+        if turn_pid == bot.id:
+            g.bot_turn(bot)
+        else:
+            seat = g.seat(h)
+            angle, power = g.plan_shot(seat, "hard")
+            g.act(h, {"type": "putt", "angle": angle, "power": power})
+    assert r.phase == "over", f"{course_name} did not finish ({r.phase})"
+    assert len(g.cards[0]) == 3 and len(g.cards[1]) == 3
+    total_par = sum(g.pars)
+    assert sum(g.cards[0]) <= total_par + 6 and sum(g.cards[1]) <= total_par + 6, (course_name, g.cards, total_par)
+
 print("Putt Party feedback checks passed")

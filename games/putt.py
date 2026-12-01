@@ -170,7 +170,7 @@ def make_hole(rng, style="classic"):
             "rocks": rocks, "banks": banks, "mills": mills, "style": style, "theme": rng.choice(THEMES)}
 
 
-COURSE_CODE = re.compile(r"P1-(classic|mixed|water|obstacles|hills)-(3|6|9)-([0-9a-f]{8})", re.IGNORECASE)
+COURSE_CODE = re.compile(r"P1-(classic|mixed|water|obstacles|hills|open_meadow|dogleg_links|gauntlet_peaks)-(3|6|9)-([0-9a-f]{8})", re.IGNORECASE)
 
 
 def parse_course_code(value):
@@ -214,6 +214,138 @@ def generated_hole(rng, style):
         hole = make_hole(rng, style)
         if valid_route(hole):
             return hole
+
+
+def _curated(par, path, extra_cells=(), kinds=None, slope=None, bumpers=(), hills=(), posts=(), rocks=(), banks=(), mills=(), style="classic", theme="day"):
+    cells = sorted(set(path) | set(extra_cells))
+    return {
+        "par": par, "cells": cells, "kinds": dict(kinds or {}), "slope": slope,
+        "bumpers": list(bumpers), "tee": (path[0][0] + 0.5, 0.35), "cup": (path[-1][0] + 0.5, path[-1][1] + 0.55),
+        "path": list(path), "hills": list(hills), "posts": list(posts), "rocks": list(rocks),
+        "banks": list(banks), "mills": list(mills), "style": style, "theme": theme,
+    }
+
+
+CURATED_COURSES = {
+    "open_meadow": [
+        _curated(
+            3, [(2, y) for y in range(9)],
+            extra_cells=[(1, y) for y in range(1, 9)] + [(3, y) for y in range(1, 9)],
+            kinds={"1,4": "fringe", "3,4": "fringe", "1,7": "fringe", "3,7": "fringe"},
+            bumpers=[(1.4, 3.5, 0.12), (3.6, 5.5, 0.12)],
+            style="open_meadow", theme="day",
+        ),
+        _curated(
+            3, [(2, 0), (2, 1), (2, 2), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6), (3, 7), (3, 8)],
+            extra_cells=[(1, 2), (4, 3), (4, 4), (2, 6), (2, 7), (2, 8), (4, 6), (4, 7), (4, 8)],
+            kinds={"1,2": "sand", "4,4": "fringe"},
+            hills=[(3, 7, -0.12)],
+            banks=[(2, 2, 0, -1, 1, 0, "curve")],
+            style="open_meadow", theme="sunset",
+        ),
+        _curated(
+            3, [(1, 0), (1, 1), (1, 2), (2, 2), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6), (2, 6), (2, 7), (2, 8)],
+            extra_cells=[(1, 7), (1, 8), (3, 7), (3, 8)],
+            kinds={"1,7": "fringe", "3,7": "fringe"},
+            bumpers=[(2.5, 4.5, 0.12)],
+            banks=[(1, 2, 0, -1, 1, 0, "curve"), (3, 2, -1, 0, 0, 1, "curve"), (3, 6, 0, -1, -1, 0, "curve")],
+            style="open_meadow", theme="day",
+        ),
+    ],
+    "dogleg_links": [
+        _curated(
+            3, [(1, 0), (1, 1), (1, 2), (1, 3), (2, 3), (3, 3), (4, 3), (4, 4), (4, 5), (4, 6), (4, 7), (4, 8)],
+            extra_cells=[(2, 2), (3, 7)],
+            kinds={"2,2": "sand", "3,7": "fringe"},
+            posts=[(4.28, 5.5, 0.09)],
+            banks=[(1, 3, 0, -1, 1, 0, "curve"), (4, 3, -1, 0, 0, 1, "flat")],
+            style="dogleg_links", theme="day",
+        ),
+        _curated(
+            4, [(2, 0), (2, 1), (2, 2), (1, 2), (1, 3), (1, 4), (1, 5), (2, 5), (2, 6), (2, 7), (2, 8)],
+            extra_cells=[(3, 2), (3, 3), (3, 4), (3, 5), (4, 3)],
+            kinds={"1,3": "sand", "3,3": "slope", "4,3": "water"},
+            slope=(-1, 0),
+            posts=[(2.72, 6.4, 0.09)],
+            style="dogleg_links", theme="autumn",
+        ),
+        _curated(
+            4, [(4, 0), (4, 1), (4, 2), (3, 2), (2, 2), (1, 2), (1, 3), (1, 4), (1, 5), (2, 5), (3, 5), (3, 6), (3, 7), (3, 8)],
+            extra_cells=[(4, 3), (2, 6)],
+            kinds={"4,3": "water", "2,6": "sand"},
+            bumpers=[(2.5, 2.5, 0.14)],
+            banks=[(4, 2, 0, -1, -1, 0, "flat"), (1, 2, 1, 0, 0, 1, "curve"), (1, 5, 0, -1, 1, 0, "curve"), (3, 5, -1, 0, 0, 1, "flat")],
+            style="dogleg_links", theme="sunset",
+        ),
+    ],
+    "gauntlet_peaks": [
+        _curated(
+            4, [(2, 0), (2, 1), (2, 2), (2, 3), (2, 4), (2, 5), (3, 5), (3, 6), (3, 7), (3, 8)],
+            extra_cells=[(1, 5), (4, 6)],
+            kinds={"1,5": "sand", "4,6": "water"},
+            hills=[(2, 1, 0.14)],
+            bumpers=[(2.7, 5.5, 0.14)],
+            rocks=[(3.25, 7.4, 0.1)],
+            mills=[(2, 3)],
+            style="gauntlet_peaks", theme="night",
+        ),
+        _curated(
+            4, [(2, 0), (2, 1), (2, 2), (2, 3), (2, 4), (2, 5), (2, 6), (2, 7), (2, 8)],
+            extra_cells=[(3, 2), (4, 2), (4, 3), (4, 4), (4, 5), (3, 5)],
+            kinds={"2,3": "ramp", "2,4": "water", "4,3": "fringe", "4,4": "sand"},
+            bumpers=[(2.5, 6.5, 0.15)],
+            posts=[(2.28, 7.4, 0.09)],
+            style="gauntlet_peaks", theme="sunset",
+        ),
+        _curated(
+            4, [(1, 0), (1, 1), (2, 1), (2, 2), (2, 3), (3, 3), (3, 4), (3, 5), (2, 5), (2, 6), (2, 7), (2, 8)],
+            extra_cells=[(4, 4), (1, 6)],
+            kinds={"4,4": "water", "1,6": "sand"},
+            hills=[(2, 2, 0.14), (3, 4, -0.12)],
+            bumpers=[(2.4, 3.4, 0.14), (2.6, 5.5, 0.15)],
+            rocks=[(2.75, 6.5, 0.1)],
+            banks=[(1, 1, 0, -1, 1, 0, "curve"), (3, 3, -1, 0, 0, 1, "flat")],
+            style="gauntlet_peaks", theme="night",
+        ),
+    ],
+}
+
+
+def curated_hole(style, index):
+    holes = CURATED_COURSES[style]
+    h = holes[index % len(holes)]
+    return {**h, "cells": list(h["cells"]), "kinds": dict(h["kinds"]), "bumpers": list(h["bumpers"]),
+            "path": list(h["path"]), "hills": list(h["hills"]), "posts": list(h["posts"]),
+            "rocks": list(h["rocks"]), "banks": list(h["banks"]), "mills": list(h["mills"])}
+
+
+COURSE_INFO = {
+    "classic": ("Medium", (3, 4), "Balanced mix of turns, bunkers, and ponds"),
+    "mixed": ("Varied", (3, 4), "A different layout style on every hole"),
+    "water": ("Hard", (3, 5), "Extra ponds and ramp jumps over water"),
+    "obstacles": ("Hard", (3, 5), "Windmills, bumpers, posts, and rocks"),
+    "hills": ("Medium", (3, 4), "Sloping greens, humps, and bowls"),
+    "open_meadow": ("Easy", (2, 3), "Open greens, gentle bowls, and forgiving banks"),
+    "dogleg_links": ("Medium", (3, 4), "Sharp doglegs and alternate hazard routes"),
+    "gauntlet_peaks": ("Hard", (3, 5), "Windmill gates, canyon ramp jumps, and tight hazards"),
+    "practice": ("Easy", (3, 4), "Fixed practice hole with bank, sand, mill, and jump"),
+    "daily": ("Varied", (3, 4), "Daily 3-hole mixed course"),
+}
+
+
+def course_preview(settings):
+    style = settings.get("course", "classic")
+    holes = 1 if style == "practice" else (DAILY_HOLES if style == "daily" else int(settings.get("holes", 6)))
+    diff, per_hole, summary = COURSE_INFO.get(style, COURSE_INFO["classic"])
+    if style in CURATED_COURSES:
+        curated = CURATED_COURSES[style]
+        par = sum(curated[i % len(curated)]["par"] for i in range(holes))
+        low = max(holes, par - (1 if diff == "Easy" else 0))
+        high = par + (1 if diff == "Easy" else 2 if diff == "Medium" else 3)
+    else:
+        par = holes * 3 + (holes // 3 if style in ("water", "obstacles") else 0)
+        low, high = holes * per_hole[0], holes * per_hole[1]
+    return {"difficulty": diff, "estStrokes": f"{low}–{high}", "par": par, "summary": summary}
 
 
 def practice_hole():
@@ -504,6 +636,8 @@ class Putt(Game):
         "holes": ("Holes", [(6, "6"), (3, "3 (quick)"), (9, "9")], 6),
         "course": ("Course", [("classic", "Classic"), ("mixed", "🎲 Surprise each hole"), ("water", "🌊 Water hazards"),
                               ("obstacles", "🌀 Obstacle alley"), ("hills", "⛰️ Hills and bowls"),
+                              ("open_meadow", "🌿 Open Meadow (Easy)"), ("dogleg_links", "↪️ Dogleg Links (Medium)"),
+                              ("gauntlet_peaks", "⛰️ Gauntlet Peaks (Hard)"),
                               ("practice", "Practice hole"), ("daily", "Daily course")], "classic"),
         "drill": ("Practice drill", [("full", "Full hole"), *((key, drill[0]) for key, drill in PRACTICE_DRILLS.items())], "full"),
         "preview": ("Shot preview", [(0, "Off"), (1, "Available to every player")], 0),
@@ -537,7 +671,7 @@ class Putt(Game):
             style, holes, seed = (parse_course_code(code) if code else
                                   (self.s.get("course", "classic"), self.s["holes"], rng.getrandbits(32)))
             # Tests and restored/custom rooms may use counts outside the lobby's options.
-            if style in (*STYLES, "mixed") and holes in (3, 6, 9):
+            if style in (*STYLES, *CURATED_COURSES, "mixed") and holes in (3, 6, 9):
                 self.course_code = f"P1-{style}-{holes}-{seed:08x}"
             self.course_style = style
             self.rng = random.Random(seed)
@@ -568,7 +702,9 @@ class Putt(Game):
         self.mark_round()
         self.hole_no += 1
         style = getattr(self, "course_style", self.s.get("course", "classic"))
-        self.hole = practice_hole() if getattr(self, "practice", False) else generated_hole(self.rng, style)
+        self.hole = (practice_hole() if getattr(self, "practice", False)
+                     else curated_hole(style, self.hole_no - 1) if style in CURATED_COURSES
+                     else generated_hole(self.rng, style))
         drill = PRACTICE_DRILLS.get(getattr(self, "drill_mode", None))
         if drill:
             self.hole["tee"] = drill[2]
