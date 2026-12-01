@@ -221,7 +221,7 @@ UI.putt = (() => {
       cameraMode = saved?.[0] === 1 ? 1 : 0;
       cameraLocked = saved?.[1] === true;
     } catch {}
-    main.innerHTML = `<div class="pp"><div class="pp-hud"><span id="ppHole"></span><span id="ppTurn"></span><button id="ppViewBtn" class="ghost-btn pp-pick" hidden title="Switch between 3D and 2D overhead view">2D</button><button id="ppPrefsBtn" class="ghost-btn pp-pick" aria-expanded="false" title="Camera and motion preferences">⚙️ Camera</button><button id="ppAimBtn" class="ghost-btn pp-pick" hidden title="Aim with buttons or keys instead of dragging (Z X turn, C V power, Enter putts)">🎯 Aim</button><button id="ppPick" class="ghost-btn pp-pick" hidden title="Pick up your ball: this hole costs your strokes so far +1">⛳ Pick up</button></div>
+    main.innerHTML = `<div class="pp"><div class="pp-hud"><span id="ppHole"></span><span id="ppCupDist" class="pp-cup-dist"></span><span id="ppTurn"></span><button id="ppViewBtn" class="ghost-btn pp-pick" hidden title="Switch between 3D and 2D overhead view">2D</button><button id="ppPrefsBtn" class="ghost-btn pp-pick" aria-expanded="false" title="Camera and motion preferences">⚙️ Camera</button><button id="ppAimBtn" class="ghost-btn pp-pick" hidden title="Aim with buttons or keys instead of dragging (Z X turn, C V power, Enter putts)">🎯 Aim</button><button id="ppPick" class="ghost-btn pp-pick" hidden title="Pick up your ball: this hole costs your strokes so far +1">⛳ Pick up</button></div>
       <div class="pp-prefs" id="ppPrefs" hidden role="group" aria-label="Camera and motion preferences">
         <label><input type="checkbox" id="ppPrefFollow"> Auto-follow ball</label>
         <label><input type="checkbox" id="ppPrefInertia"> Rotate inertia</label>
@@ -231,9 +231,11 @@ UI.putt = (() => {
       <div class="pp-aim" id="ppAim" hidden role="group" aria-label="Aim your putt">
         <button data-a="left" title="Turn the aim left (Z; Shift for fine)" aria-label="Turn the aim left">⟲</button>
         <button data-a="right" title="Turn the aim right (X; Shift for fine)" aria-label="Turn the aim right">⟳</button>
-        <button data-a="less" title="Less power (C)" aria-label="Less power">−</button>
-        <output id="ppAimPow" aria-live="polite">40%</output>
-        <button data-a="more" title="More power (V)" aria-label="More power">+</button>
+        <button data-a="less" title="Less power by 1% (C; Shift for 5%)" aria-label="Less power">−</button>
+        <input id="ppPowSlider" class="pp-pow-slider" type="range" min="4" max="100" step="1" value="40" aria-label="Power percentage slider">
+        <label class="pp-pow-num-wrap"><input id="ppPowNum" class="pp-pow-num" type="number" min="4" max="100" step="1" value="40" aria-label="Power percentage">%</label>
+        <output id="ppAimPow" class="pp-sr" aria-live="polite">40%</output>
+        <button data-a="more" title="More power by 1% (V; Shift for 5%)" aria-label="More power">+</button>
         <button id="ppPreview" data-a="preview" title="Estimate from current conditions. Windmill timing changes as you wait." hidden>Preview</button>
         <button data-a="go" class="primary" title="Putt (Enter)">⛳ Putt</button>
         <button data-a="close" title="Close (Esc)" aria-label="Close the aim panel">✕</button>
@@ -349,6 +351,16 @@ UI.putt = (() => {
       if (a) aimStep(a, e.shiftKey);
     });
     $('ppAim').addEventListener('pointerdown', (e) => e.stopPropagation());
+    const setPowPct = (raw) => {
+      const pct = Math.max(4, Math.min(100, Math.round(Number(raw) || 40)));
+      if (!aimSet) openAim();
+      if (!aimSet) return;
+      aimSet.power = pct / 100;
+      paintAim();
+    };
+    $('ppPowSlider').oninput = (e) => setPowPct(e.target.value);
+    $('ppPowNum').onchange = (e) => setPowPct(e.target.value);
+    $('ppPowNum').onkeydown = (e) => e.stopPropagation();
     $('ppPick').onclick = async () => {
       const n = (S.putt.strokes[S.putt.me] ?? 0) + 1;
       if (await ctx.ask(`Pick up? This hole will cost you ${n}.`, { ok: '⛳ Pick up' })) ctx.quiet(ctx.act('pickup'));
@@ -673,11 +685,11 @@ UI.putt = (() => {
     }
     if (!aimSet && a !== 'close') openAim();
     if (!aimSet) return;
-    const turn = fine ? Math.PI / 180 * 0.5 : Math.PI / 180 * 3, step = fine ? 0.01 : 0.05;
+    const turn = fine ? Math.PI / 180 * 0.5 : Math.PI / 180 * 3, step = fine ? 0.05 : 0.01;
     if (a === 'left') aimSet.angle += turn;
     else if (a === 'right') aimSet.angle -= turn;
-    else if (a === 'less') aimSet.power = Math.max(0.02, aimSet.power - step);
-    else if (a === 'more') aimSet.power = Math.min(1, aimSet.power + step);
+    else if (a === 'less') aimSet.power = Math.max(0.04, Math.round((aimSet.power - step) * 100) / 100);
+    else if (a === 'more') aimSet.power = Math.min(1, Math.round((aimSet.power + step) * 100) / 100);
     else if (a === 'go') { const shot = { ...aimSet }; closeAim(); fire(shot); return; }
     else if (a === 'close') { closeAim(); return; }
     paintAim();
@@ -687,7 +699,12 @@ UI.putt = (() => {
     if (!box) return;
     box.hidden = !aimSet;
     $('ppAimBtn')?.classList.toggle('on', !!aimSet);
-    if (aimSet) $('ppAimPow').textContent = `${Math.round(aimSet.power * 100)}%`;
+    if (aimSet) {
+      const pct = Math.round(aimSet.power * 100);
+      $('ppAimPow').textContent = `${pct}%`;
+      if ($('ppPowSlider')) $('ppPowSlider').value = String(pct);
+      if ($('ppPowNum') && document.activeElement !== $('ppPowNum')) $('ppPowNum').value = String(pct);
+    }
     const previewLabel = { land: 'Predicted landing', water: 'Predicted splash', cup: 'Predicted hole-out' };
     const prediction = matchingPreview(aimSet, S.putt.preview);
     $('ppPreviewResult').textContent = prediction ? (previewLabel[prediction.kind] ??
@@ -1074,6 +1091,17 @@ UI.putt = (() => {
       fill.style.width = `${shot.power * 100}%`;
       bar.dataset.pct = `${Math.round(shot.power * 100)}%`;   // (#395) the number beside the colour
       fill.style.background = powerCss(shot.power); fill.style.boxShadow = `0 0 10px ${powerCss(shot.power, 0.8)}`;
+    }
+    const distEl = $('ppCupDist');
+    if (distEl) {
+      if (p.me != null && p.cup && !p.drill && !p.between && !p.holed?.[p.me]) {
+        const [bx, by] = ballPos(p.me, now);
+        const d = Math.hypot(p.cup[0] - bx, p.cup[1] - by);
+        distEl.textContent = `📏 ${d < 2 ? d.toFixed(2) : d.toFixed(1)} tiles to cup`;
+        distEl.hidden = false;
+      } else {
+        distEl.hidden = true;
+      }
     }
     (gl || flat)?.draw(now, shot, point);
     drawMinimap(now, shot, point);

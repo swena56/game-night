@@ -87,6 +87,10 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-hazards-list { margin: 2px 0 4px; font-size: 12px; }
 .pp-hazards-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .pp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pp-cup-dist { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pp-pow-slider { width: 100px; accent-color: var(--accent); }
+.pp-pow-num-wrap { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.pp-pow-num { width: 3.6em; padding: 2px 4px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .pp-card .scores { border-collapse: separate; border-spacing: 0; }
 .pp-card .pp-name, .pp-card .pp-total {
