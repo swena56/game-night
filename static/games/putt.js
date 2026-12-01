@@ -113,7 +113,9 @@ UI.putt = (() => {
   const $ = (id) => document.getElementById(id);
   const cameraModes = ['Behind ball', 'Overhead'];
   let cameraMode = 0, cameraLocked = false, overview = false;
-  let autoFollow = true, rotateInertia = true, holeIntro = true, view2d = false, webglReady = false;
+  let autoFollow = true, rotateInertia = true, holeIntro = true, view2d = false, ballMarks = true, webglReady = false;
+  const BALL_MARKS = ['●', '▲', '■', '◆', '★', '✦'];
+  const markOf = (i) => BALL_MARKS[i % BALL_MARKS.length];
   const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   let minimapOn = (() => { try { return localStorage.getItem('putt-minimap') !== '0'; } catch { return true; } })();
   const cameraHeld = () => cameraLocked && !overview;
@@ -121,11 +123,11 @@ UI.putt = (() => {
     try { localStorage.setItem('putt-camera', JSON.stringify([cameraMode, cameraLocked])); } catch {}
   }
   function saveMotion() {
-    try { localStorage.setItem('putt-motion', JSON.stringify({ autoFollow, rotateInertia, holeIntro, view2d })); } catch {}
+    try { localStorage.setItem('putt-motion', JSON.stringify({ autoFollow, rotateInertia, holeIntro, view2d, ballMarks })); } catch {}
   }
   function loadMotion() {
     const def = !reducedMotion();
-    autoFollow = def; rotateInertia = def; holeIntro = def; view2d = false;
+    autoFollow = def; rotateInertia = def; holeIntro = def; view2d = false; ballMarks = true;
     try {
       const m = JSON.parse(localStorage.getItem('putt-motion') || 'null');
       if (m && typeof m === 'object') {
@@ -133,6 +135,7 @@ UI.putt = (() => {
         if (typeof m.rotateInertia === 'boolean') rotateInertia = m.rotateInertia;
         if (typeof m.holeIntro === 'boolean') holeIntro = m.holeIntro;
         if (typeof m.view2d === 'boolean') view2d = m.view2d;
+        if (typeof m.ballMarks === 'boolean') ballMarks = m.ballMarks;
       }
     } catch {}
   }
@@ -223,6 +226,7 @@ UI.putt = (() => {
         <label><input type="checkbox" id="ppPrefFollow"> Auto-follow ball</label>
         <label><input type="checkbox" id="ppPrefInertia"> Rotate inertia</label>
         <label><input type="checkbox" id="ppPrefIntro"> Hole-intro pan</label>
+        <label><input type="checkbox" id="ppPrefMarks"> Ball symbols</label>
       </div>
       <div class="pp-aim" id="ppAim" hidden role="group" aria-label="Aim your putt">
         <button data-a="left" title="Turn the aim left (Z; Shift for fine)" aria-label="Turn the aim left">⟲</button>
@@ -262,6 +266,8 @@ UI.putt = (() => {
         <div class="pp-done" id="ppDone" hidden><h3 id="ppDoneTitle"></h3><div id="ppDoneRows"></div><div id="ppStand" hidden></div></div>
       </div>
       <p class="hint pp-hazards">⠿ Sand · ╵╵╵ Rough · ≈ Water · Arrows show downhill or up a ramp</p>
+      <div id="ppHazardsList" class="hint pp-hazards-list" tabindex="0" aria-label="Nearby hazards and cup"></div>
+      <p id="ppLiveAnnounce" class="pp-sr" aria-live="polite" aria-atomic="true"></p>
       <p id="ppCode" class="hint pp-code" hidden>
         <span>Course code <code id="ppCodeText"></code></span>
         <button id="ppCopyCode" type="button" class="ghost-btn pp-code-btn">Copy code</button>
@@ -480,6 +486,7 @@ UI.putt = (() => {
       $('ppPrefFollow').checked = autoFollow;
       $('ppPrefInertia').checked = rotateInertia;
       $('ppPrefIntro').checked = holeIntro;
+      $('ppPrefMarks').checked = ballMarks;
       const vb = $('ppViewBtn');
       if (vb) {
         vb.hidden = !webglReady;
@@ -508,6 +515,7 @@ UI.putt = (() => {
     $('ppPrefFollow').onchange = (e) => { autoFollow = e.target.checked; saveMotion(); };
     $('ppPrefInertia').onchange = (e) => { rotateInertia = e.target.checked; saveMotion(); if (!rotateInertia) gl?.view.stop(true); };
     $('ppPrefIntro').onchange = (e) => { holeIntro = e.target.checked; saveMotion(); };
+    $('ppPrefMarks').onchange = (e) => { ballMarks = e.target.checked; saveMotion(); ctx.rerender?.(); };
     $('ppViewBtn').onclick = () => { view2d = !view2d; saveMotion(); applyView(); };
     syncPrefsUI();
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
@@ -532,6 +540,77 @@ UI.putt = (() => {
     onKey = null;
   }
 
+  let lastAnnounced = '', lastHazardsKey = '';
+  function relativeDir(dx, dy, yaw) {
+    // Course +x is right, +y is up; view yaw=0 looks along +y, positive yaw turns left.
+    const rx = dx * Math.cos(yaw) - dy * Math.sin(yaw);
+    const ry = dx * Math.sin(yaw) + dy * Math.cos(yaw);
+    const a = Math.atan2(rx, ry) * 180 / Math.PI;
+    if (Math.abs(a) <= 22.5) return 'ahead';
+    if (a > 22.5 && a <= 67.5) return 'ahead-right';
+    if (a > 67.5 && a <= 112.5) return 'right';
+    if (a > 112.5 && a <= 157.5) return 'behind-right';
+    if (a < -22.5 && a >= -67.5) return 'ahead-left';
+    if (a < -67.5 && a >= -112.5) return 'left';
+    if (a < -112.5 && a >= -157.5) return 'behind-left';
+    return 'behind';
+  }
+  function updateHazardsList(p) {
+    const el = $('ppHazardsList');
+    if (!el || !p || p.me == null || p.drill) { if (el) el.hidden = true; return; }
+    el.hidden = false;
+    const [bx, by] = p.balls[p.me] || p.tee;
+    const yaw = gl?.view ? (gl.view.yaw?.() ?? 0) : 0;
+    const key = `${p.hole}:${bx.toFixed(1)},${by.toFixed(1)}:${yaw.toFixed(1)}`;
+    if (key === lastHazardsKey) return;
+    lastHazardsKey = key;
+    const items = [];
+    if (p.cup) {
+      const dx = p.cup[0] - bx, dy = p.cup[1] - by;
+      items.push({ dist: Math.hypot(dx, dy), text: `Cup ${Math.hypot(dx, dy).toFixed(1)} tiles ${relativeDir(dx, dy, yaw)}`, cup: true });
+    }
+    const nearby = [];
+    const seen = new Set();
+    const pushItem = (label, x, y) => {
+      const dx = x - bx, dy = y - by, dist = Math.hypot(dx, dy);
+      if (dist > 6.5) return;
+      const k = `${label}:${Math.round(x)},${Math.round(y)}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      nearby.push({ dist, text: `${label} ${dist.toFixed(1)} tiles ${relativeDir(dx, dy, yaw)}` });
+    };
+    for (const [cx, cy] of (p.cells || [])) {
+      const k = p.kinds?.[`${cx},${cy}`];
+      if (k && k !== 'fair') pushItem(k, cx + 0.5, cy + 0.5);
+    }
+    for (const [x, y] of (p.bumpers || [])) pushItem('bumper', x, y);
+    for (const [x, y] of (p.rocks || [])) pushItem('rock', x, y);
+    for (const [x, y] of (p.mills || [])) pushItem('windmill', x + 0.5, y + 0.5);
+    nearby.sort((a, b) => a.dist - b.dist);
+    const lines = [...items, ...nearby.slice(0, 4)].map((it) => it.text);
+    el.textContent = lines.length ? `Nearby: ${lines.join(' · ')}` : 'No hazards within 6 tiles.';
+  }
+  function announceTurn(p) {
+    const el = $('ppLiveAnnounce');
+    if (!el || !p) return;
+    const turn = p.seats.indexOf(S.turn);
+    let text = '';
+    if (p.between) {
+      text = `Hole ${p.hole} finished.`;
+    } else if (S.phase === 'over') {
+      text = 'Round finished.';
+    } else if (turn >= 0) {
+      const who = turn === p.me ? 'Your turn' : `${ctx.player(S.turn)?.name ?? 'Player'}'s turn`;
+      const used = p.strokes[turn] ?? 0;
+      const rem = p.cap ? `${Math.max(0, p.cap - used)} stroke${p.cap - used === 1 ? '' : 's'} remaining` : `stroke ${used + 1}`;
+      const outcome = anim?.outcome?.length ? ` · Last shot: ${anim.outcome.join(', ')}` : '';
+      text = `${who}, ${rem}${outcome}.`;
+    }
+    if (text && text !== lastAnnounced) {
+      lastAnnounced = text;
+      el.textContent = text;
+    }
+  }
   function resetReplay() {
     anim = null;
     queue = [];
@@ -699,6 +778,8 @@ UI.putt = (() => {
     syncBest(p);
     renderBest(p);
     syncReplayBar();
+    updateHazardsList(p);
+    announceTurn(p);
     hint();
     if (!p.drill) renderCard();
     renderDone();
@@ -833,7 +914,7 @@ UI.putt = (() => {
       const row = ctx.el('tr');
       const withdrawn = p.withdrawn?.[i];
       const name = withdrawn ?? ctx.player(pid)?.name ?? '?';
-      const nm = ctx.el('th', 'pp-name', withdrawn ? `${name} · Withdrawn` : name); nm.scope = 'row'; nm.style.color = colorOf(i);
+      const nm = ctx.el('th', 'pp-name', (ballMarks ? `${markOf(i)} ` : '') + (withdrawn ? `${name} · Withdrawn` : name)); nm.scope = 'row'; nm.style.color = colorOf(i);
       row.append(nm, ctx.el('td', 'pp-total', String(p.totals[i])));
       let diff = 0;
       for (const hole of range) {
@@ -885,7 +966,7 @@ UI.putt = (() => {
       const s = p.cards[i][p.cards[i].length - 1];
       const r = ctx.el('div', 'pp-done-row');
       const withdrawn = p.withdrawn?.[i];
-      const nm = ctx.el('span', '', withdrawn ?? ctx.player(pid)?.name ?? '?'); nm.style.color = colorOf(i);
+      const nm = ctx.el('span', '', (ballMarks ? `${markOf(i)} ` : '') + (withdrawn ?? ctx.player(pid)?.name ?? '?')); nm.style.color = colorOf(i);
       if (withdrawn) {
         r.append(nm, ctx.el('span', '', 'Withdrawn'));
         rows.append(r);
@@ -1130,6 +1211,13 @@ UI.putt = (() => {
         g.strokeStyle = '#fff';
         g.lineWidth = 1.2;
         g.stroke();
+      }
+      if (ballMarks) {
+        g.fillStyle = '#0b1626';
+        g.font = 'bold 7px system-ui, sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(markOf(i), px(bx), py(by) + 0.5);
       }
     });
     g.restore();
@@ -2230,6 +2318,12 @@ UI.putt = (() => {
         g.beginPath(); g.arc(bx, by, br, 0, 7); g.fill(); g.stroke();
         g.fillStyle = bg; g.globalAlpha = ghost ? 0.2 : 0.65; g.beginPath(); g.arc(bx, by, br, 0, 7); g.fill(); g.globalAlpha = ghost ? 0.3 : 1;
         g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(bx - br * 0.35, by - br * 0.38, br * 0.2, 0, 7); g.fill();
+        if (ballMarks) {
+          g.fillStyle = '#0b1626';
+          g.font = `bold ${Math.max(9, Math.round(br * 1.1))}px system-ui, sans-serif`;
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(markOf(i), bx, by + 0.5);
+        }
         g.globalAlpha = 1;
       });
       if (point) {
