@@ -8,6 +8,7 @@ UI.putt = (() => {
   let S, ctx, gl = null, flat = null, raf = 0, ro = null, holeKey = '', aim = null;
   // shots play back in order: `anim` is the one rolling now, `queue` the ones still to come
   let anim = null, queue = [], seenShot = 0, primed = false;
+  let replayPaused = false, replaySpeed = 1, replayLastNow = 0, lastShot = null;
   let aimSet = null;   // (#395) a shot set by the aim panel, keys or a tap instead of a drag: {angle, power}
   let pts = new Map(), gest = null, lastTap = null, behindFor = '', onKey = null, clockOff = 0, holeShownAt = 0, behindTimer = 0;
   const COLORS = { fair: ['#2f9e44', '#37b24d'], sand: '#e9c46a', water: '#3a86ff', slope: '#74c69d', fringe: '#2b7a3b', long: '#1f5f2e', ramp: '#b5835a' };
@@ -243,8 +244,14 @@ UI.putt = (() => {
         <button id="ppCopyHole" type="button" class="ghost-btn pp-code-btn" title="Copy course code and current hole number">Copy code + hole</button>
         <button id="ppCopyLink" type="button" class="ghost-btn pp-code-btn">Copy link</button>
       </p>
+      <div id="ppReplay" class="pp-replay" hidden>
+        <button id="ppReplayPause" type="button" class="ghost-btn pp-code-btn">⏸ Pause</button>
+        <button id="ppReplaySpeed" type="button" class="ghost-btn pp-code-btn">1×</button>
+        <button id="ppReplaySkip" type="button" class="ghost-btn pp-code-btn">⏭ Skip to live</button>
+        <button id="ppReplayLast" type="button" class="ghost-btn pp-code-btn">↺ Replay last putt</button>
+      </div>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
@@ -281,6 +288,31 @@ UI.putt = (() => {
       if (!code) return;
       copyWithFeedback(e.currentTarget, `${location.origin}/?putt=${encodeURIComponent(code)}`, 'Link copied');
     };
+    const replayLast = () => {
+      if (!lastShot || !S?.putt || lastShot.hole !== S.putt.hole || rolling()) return;
+      replayPaused = false;
+      queue.push({ ...lastShot, replay: true });
+      syncReplayBar();
+    };
+    $('ppReplayPause').onclick = () => {
+      if (!rolling()) return;
+      replayPaused = !replayPaused;
+      syncReplayBar();
+    };
+    $('ppReplaySpeed').onclick = () => {
+      replaySpeed = replaySpeed === 1 ? 0.5 : replaySpeed === 0.5 ? 0.25 : 1;
+      syncReplayBar();
+    };
+    $('ppReplaySkip').onclick = () => {
+      anim = null;
+      queue = [];
+      replayPaused = false;
+      gl?.clearEffects();
+      syncReplayBar();
+    };
+    $('ppReplayLast').onclick = replayLast;
+    $('ppCardReplay').onclick = replayLast;
+    syncReplayBar();
     $('ppAimBtn').onclick = () => (aimSet ? closeAim() : openAim());
     $('ppAim').addEventListener('click', (e) => {
       const a = e.target.closest('button')?.dataset.a;
@@ -442,10 +474,29 @@ UI.putt = (() => {
     anim = null;
     queue = [];
     primed = false;
+    replayPaused = false;
+    replayLastNow = 0;
+    lastShot = null;
     pickupKey = '';
     resultUntil = 0;
     $('ppResult').hidden = true;
     gl?.clearEffects();
+    syncReplayBar();
+  }
+
+  function syncReplayBar() {
+    const bar = $('ppReplay'), cardBtn = $('ppCardReplay'), p = S?.putt;
+    if (!bar || !p) return;
+    const active = rolling();
+    const canReplay = !active && !!lastShot && lastShot.hole === p.hole && !p.between;
+    bar.hidden = !active && !canReplay;
+    $('ppReplayPause').hidden = !active;
+    $('ppReplayPause').textContent = replayPaused ? '▶ Resume' : '⏸ Pause';
+    $('ppReplaySpeed').hidden = !active && !canReplay;
+    $('ppReplaySpeed').textContent = `${replaySpeed}×`;
+    $('ppReplaySkip').hidden = !active;
+    $('ppReplayLast').hidden = !canReplay;
+    if (cardBtn) cardBtn.hidden = !canReplay || !!p.drill;
   }
 
   const myTurn = () => S?.phase === 'playing' && ctx?.myTurn && !S.putt.between && !S.putt.drill?.done;
@@ -560,12 +611,19 @@ UI.putt = (() => {
     // (#389) every putt since the last one seen, in order (the server keeps the last few), so a quick second putt
     // or a missed update doesn't drop one from the replay
     const recent = (p.shots?.length ? p.shots : p.shot ? [p.shot] : []).slice().sort((a, b) => a.id - b.id);
-    if (!primed) { primed = true; seenShot = recent.length ? recent[recent.length - 1].id : 0; }  // a putt from before you opened the page isn't replayed
+    if (!primed) {
+      primed = true;
+      seenShot = recent.length ? recent[recent.length - 1].id : 0;
+      const latest = [...recent].reverse().find((sh) => sh.frames?.length && sh.by < p.balls.length && (sh.hole ?? p.hole) === p.hole);
+      if (latest) lastShot = { by: latest.by, frames: latest.frames, from: latest.from, result: latest.result, outcome: latest.outcome, hits: latest.hits || [], hole: latest.hole ?? p.hole, clock: latest.t0 };
+    }  // a putt from before you opened the page isn't replayed
     for (const sh of recent) {
       if (sh.id <= seenShot) continue;
       seenShot = sh.id;
       if (sh.frames?.length && sh.by < p.balls.length && (sh.hole ?? p.hole) === p.hole) {   // never an old hole's putt on this course
-        queue.push({ by: sh.by, frames: sh.frames, from: sh.from, result: sh.result, outcome: sh.outcome, hits: sh.hits || [], hole: sh.hole ?? p.hole, clock: sh.t0 });
+        const item = { by: sh.by, frames: sh.frames, from: sh.from, result: sh.result, outcome: sh.outcome, hits: sh.hits || [], hole: sh.hole ?? p.hole, clock: sh.t0 };
+        lastShot = item;
+        queue.push(item);
       }
     }
     $('ppHole').textContent = p.drill?.name ?? `⛳ Hole ${p.hole} of ${p.holes} · par ${p.par ?? 3}`;
@@ -578,6 +636,7 @@ UI.putt = (() => {
     else if (aimSet) paintAim();
     syncBest(p);
     renderBest(p);
+    syncReplayBar();
     hint();
     if (!p.drill) renderCard();
     renderDone();
@@ -785,7 +844,7 @@ UI.putt = (() => {
   function ballPos(i, now) {
     const p = S.putt;
     if (anim && anim.by === i) {
-      const k = Math.max(0, Math.floor(((now - anim.t0) / 1000) * 30));
+      const k = Math.max(0, Math.floor(anim.frame ?? ((now - anim.t0) / 1000) * 30));
       return anim.frames[Math.min(k, anim.frames.length - 1)];
     }
     const waiting = queue.find((q) => q.by === i);
@@ -806,21 +865,28 @@ UI.putt = (() => {
   function loop(now) {
     if (!document.getElementById('ppStage')) { raf = 0; return; }  // the game view is gone: stop drawing
     raf = requestAnimationFrame(loop);
+    const dt = replayLastNow ? Math.min(0.1, Math.max(0, (now - replayLastNow) / 1000)) : 0;
+    replayLastNow = now;
     if (!S?.putt) return;
     const p = S.putt, key = `${p.hole}:${JSON.stringify(p.cells)}`;
     if (key !== holeKey && (gl || flat)) {
       holeKey = key; behindFor = ''; overview = false; holeShownAt = performance.now();
+      replayPaused = false;
       queue = queue.filter((q) => q.hole === p.hole); if (anim && anim.hole !== p.hole) anim = null;
+      if (lastShot && lastShot.hole !== p.hole) lastShot = null;
       (gl || flat).build();
+      syncReplayBar();
     }
     // play the putts one after another, with their knocks and splashes
     if (!anim && queue.length) {
-      anim = { ...queue.shift(), t0: now, hi: 0, ended: false };
+      anim = { ...queue.shift(), t0: now, frame: 0, hi: 0, ended: false };
       // the tock for every putt, unless it's the one you just struck yourself (that one already sounded)
-      if (!(anim.by === p.me && now - struckAt < 2500)) strike(0.5);
+      if (!(anim.by === p.me && !anim.replay && now - struckAt < 2500)) strike(0.5);
+      syncReplayBar();
     }
     if (anim) {
-      const f = ((now - anim.t0) / 1000) * 30;
+      if (!replayPaused) anim.frame += dt * 30 * replaySpeed;
+      const f = anim.frame;
       // (advance the index outside gl?.effect(): an optional call skips its arguments, which froze the flat view)
       while (anim.hi < anim.hits.length && anim.hits[anim.hi][0] <= f) { const h = anim.hits[anim.hi++]; gl?.effect(h); }
       if (!anim.ended && f >= anim.frames.length - 1) {
@@ -829,18 +895,20 @@ UI.putt = (() => {
         const [x, y] = anim.frames[anim.frames.length - 1];
         if (anim.result === 'cup') {
           gl?.burst(x, y, 0xffffff, 18); knock(1400, 0.12); setTimeout(() => knock(1000, 0.1), 90);
-          if (anim.by === p.me) ctx.confetti?.();
-          // a big hole gets its name on screen: a hole in one, or two or more under par
-          // (#387) not for a long shot: its credited 1 was played in 2, and the server's own callout says so
-          const sk = p.strokes?.[anim.by], par = p.par ?? 3, ls = longShot(anim.by, anim.hole ?? p.hole);
-          if (!p.drill && sk && !ls && typeof Kit !== 'undefined' && (sk === 1 || sk - par <= -2)) {
-            const who = anim.by === p.me ? 'You' : (ctx.player(p.seats?.[anim.by])?.name ?? 'Someone');
-            Kit.callout(`${sk === 1 ? '🎯 Hole in one' : '🦅 Eagle'}: ${who}!`, 'gold', { ms: 1800 });
-            ctx.sfx?.('fanfare');
+          if (!anim.replay) {
+            if (anim.by === p.me) ctx.confetti?.();
+            // a big hole gets its name on screen: a hole in one, or two or more under par
+            // (#387) not for a long shot: its credited 1 was played in 2, and the server's own callout says so
+            const sk = p.strokes?.[anim.by], par = p.par ?? 3, ls = longShot(anim.by, anim.hole ?? p.hole);
+            if (!p.drill && sk && !ls && typeof Kit !== 'undefined' && (sk === 1 || sk - par <= -2)) {
+              const who = anim.by === p.me ? 'You' : (ctx.player(p.seats?.[anim.by])?.name ?? 'Someone');
+              Kit.callout(`${sk === 1 ? '🎯 Hole in one' : '🦅 Eagle'}: ${who}!`, 'gold', { ms: 1800 });
+              ctx.sfx?.('fanfare');
+            }
           }
         }
       }
-      if (f >= anim.frames.length + 8) anim = null;  // a short rest at the end
+      if (f >= anim.frames.length + 8) { anim = null; syncReplayBar(); }  // a short rest at the end
     }
     if (now >= resultUntil) $('ppResult').hidden = true;
     const me = p.me, mine = !!anim && anim.by === me;
