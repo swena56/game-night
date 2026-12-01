@@ -121,3 +121,4 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pp-hole-win { font-size: 10px; color: #57cc99; font-weight: 700; }
 .pp-hole-halve { font-size: 10px; color: var(--muted); }
+.pp-timer-warn { margin: 4px 0 0; padding: 6px 10px; border-radius: 6px; background: #ef476f26; border: 1px solid #ef476f80; color: #ffd166; font-size: 12px; font-weight: 700; }

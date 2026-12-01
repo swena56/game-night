@@ -10,7 +10,7 @@ UI.putt = (() => {
   let anim = null, queue = [], seenShot = 0, primed = false;
   let replayPaused = false, replaySpeed = 1, replayLastNow = 0, lastShot = null;
   let aimSet = null;   // (#395) a shot set by the aim panel, keys or a tap instead of a drag: {angle, power}
-  let pts = new Map(), gest = null, lastTap = null, behindFor = '', onKey = null, clockOff = 0, holeShownAt = 0, behindTimer = 0;
+  let pts = new Map(), gest = null, lastTap = null, behindFor = '', onKey = null, clockOff = 0, holeShownAt = 0, behindTimer = 0, turnStateAt = 0;
   const COLORS = { fair: ['#2f9e44', '#37b24d'], sand: '#e9c46a', water: '#3a86ff', slope: '#74c69d', fringe: '#2b7a3b', long: '#1f5f2e', ramp: '#b5835a' };
   const HAZARD_MARKS = { sand: '⠿', water: '≈', fringe: '╵╵╵', long: '╿╿╿', ramp: '↑' };
   function hazardMark(kind, p) {
@@ -290,6 +290,7 @@ UI.putt = (() => {
         </div>
         <div class="pp-done" id="ppDone" hidden><h3 id="ppDoneTitle"></h3><div id="ppDoneRows"></div><div id="ppStand" hidden></div></div>
       </div>
+      <p id="ppTimerWarn" class="pp-timer-warn" role="alert" hidden></p>
       <p class="hint pp-hazards">⠿ Sand · ╵╵╵ Rough · ≈ Water · Arrows show downhill or up a ramp</p>
       <div id="ppHazardsList" class="hint pp-hazards-list" tabindex="0" aria-label="Nearby hazards and cup"></div>
       <p id="ppLiveAnnounce" class="pp-sr" aria-live="polite" aria-atomic="true"></p>
@@ -765,7 +766,7 @@ UI.putt = (() => {
 
   function render(s, c) {
     const previousAttempt = S?.putt?.drill?.attempt;
-    S = s; ctx = c;
+    S = s; ctx = c; turnStateAt = performance.now();
     const p = S.putt;
     if (p.drill && previousAttempt != null && p.drill.attempt !== previousAttempt) {
       resetReplay();
@@ -982,6 +983,8 @@ UI.putt = (() => {
     };
   }
 
+  const TIMEOUT_LABELS = { autoputt: 'Conservative auto-putt', penalty: '+1 penalty stroke', pass: 'Pass turn' };
+
   function effectiveRulesText(p) {
     const r = p.rules || {};
     const course = COURSE_LABELS[r.course] || r.course || 'Classic';
@@ -991,6 +994,8 @@ UI.putt = (() => {
     const preview = (r.preview ?? p.previewOn) ? 'On' : 'Off';
     const parts = [course, `${p.holes} holes`, scoring, capText, `Preview ${preview}`];
     if (r.suddenDeath ?? p.suddenDeath) parts.push('Sudden-death tiebreaker');
+    const tm = r.timeoutMode ?? p.timeoutMode;
+    if (tm && TIMEOUT_LABELS[tm]) parts.push(`Timer expiry: ${TIMEOUT_LABELS[tm]}`);
     if (r.contact != null) parts.push(`Ball contact ${r.contact ? 'On' : 'Off'}`);
     if (r.longshot != null) parts.push(`Long shot ${r.longshot ? 'On' : 'Off'}`);
     return parts.join(' · ');
@@ -1263,6 +1268,22 @@ UI.putt = (() => {
         distEl.hidden = false;
       } else {
         distEl.hidden = true;
+      }
+    }
+    const warnEl = $('ppTimerWarn');
+    if (warnEl) {
+      const left = S.timeLeft != null ? Math.max(0, S.timeLeft - (now - turnStateAt) / 1000) : null;
+      if (myTurn() && left != null && left <= 8) {
+        const secs = Math.max(1, Math.ceil(left));
+        const tm = p.timeoutMode || 'autoputt';
+        warnEl.textContent = tm === 'autoputt'
+          ? (p.mills?.length ? `⚠️ ${secs}s left — auto-putt will fire regardless of the windmill!` : `⚠️ ${secs}s left — conservative auto-putt on expiry!`)
+          : tm === 'penalty'
+            ? `⚠️ ${secs}s left — +1 penalty stroke on expiry!`
+            : `⚠️ ${secs}s left — turn passes on expiry!`;
+        warnEl.hidden = false;
+      } else {
+        warnEl.hidden = true;
       }
     }
     (gl || flat)?.draw(now, shot, point);

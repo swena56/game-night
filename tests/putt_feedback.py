@@ -166,6 +166,7 @@ assert rules_view == {
     "strokes": 8,
     "scoring": "stroke",
     "suddenDeath": False,
+    "timeoutMode": "autoputt",
     "preview": False,
     "contact": False,
     "longshot": True,
@@ -233,5 +234,23 @@ mg.holed = [True, True]
 mg.end_hole()
 mg.after_hole()
 assert mr.phase == "over" and mr.winner == mh.id
+
+for tmode, expected_label in (("autoputt", "Conservative auto-putt"), ("penalty", "+1 penalty stroke"), ("pass", "Pass turn")):
+    tr, th = lobby()
+    tp2 = tr.add_player("Second")
+    tr.change_settings(th, {"course": "open_meadow", "holes": 3, "timeout_mode": tmode})
+    assert tr.view(th)["puttCourseInfo"]["timeoutLabel"] == expected_label
+    tr.start()
+    tg = tr.game
+    assert tg.view(th)["putt"]["timeoutMode"] == tmode
+    start_ball = list(tg.balls[0])
+    tg.on_timeout()
+    if tmode == "autoputt":
+        assert tg.strokes[0] == 1 and tg.balls[0] != start_ball
+    elif tmode == "penalty":
+        assert tg.strokes[0] == 1 and tg.balls[0] == start_ball and tg.water_penalties[0] == 1
+    else:
+        assert tg.strokes[0] == 0 and tg.balls[0] == start_ball
+    assert tr.turn == tp2.id
 
 print("Putt Party feedback checks passed")

@@ -572,8 +572,9 @@ function renderLobby() {
   }
   if (S.gameId === 'putt' && S.puttCourseInfo) {
     const ci = S.puttCourseInfo;
+    const timerNote = ci.timeoutLabel ? ` · Timer expiry: ${ci.timeoutLabel}` : '';
     fields.append(el('p', 'hint putt-course-info',
-      `Difficulty: ${ci.difficulty} · Likely strokes: ${ci.estStrokes} (Par ${ci.par}) · ${ci.summary}`));
+      `Difficulty: ${ci.difficulty} · Likely strokes: ${ci.estStrokes} (Par ${ci.par})${timerNote} · ${ci.summary}`));
   }
   if (daily) {
     const mode = S.settings.preview ? 'Preview-assisted' : 'Competitive';

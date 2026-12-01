@@ -333,6 +333,13 @@ COURSE_INFO = {
 }
 
 
+TIMEOUT_LABELS = {
+    "autoputt": "Conservative auto-putt",
+    "penalty": "+1 penalty stroke",
+    "pass": "Pass turn",
+}
+
+
 def course_preview(settings):
     style = settings.get("course", "classic")
     holes = 1 if style == "practice" else (DAILY_HOLES if style == "daily" else int(settings.get("holes", 6)))
@@ -345,7 +352,9 @@ def course_preview(settings):
     else:
         par = holes * 3 + (holes // 3 if style in ("water", "obstacles") else 0)
         low, high = holes * per_hole[0], holes * per_hole[1]
-    return {"difficulty": diff, "estStrokes": f"{low}–{high}", "par": par, "summary": summary}
+    tmode = settings.get("timeout_mode", "autoputt")
+    return {"difficulty": diff, "estStrokes": f"{low}–{high}", "par": par, "summary": summary,
+            "timeoutMode": tmode, "timeoutLabel": TIMEOUT_LABELS.get(tmode, TIMEOUT_LABELS["autoputt"])}
 
 
 def practice_hole():
@@ -644,12 +653,13 @@ class Putt(Game):
         "strokes": ("Stroke limit", [(8, "8"), (6, "6"), (10, "10"), (0, f"∞ No limit (at {SAFETY_CAP} strokes you pick up: {SAFETY_CAP + 1})")], 8),
         "scoring": ("Scoring", [("stroke", "Stroke play (fewest total strokes)"), ("match", "Match play (win holes)")], "stroke"),
         "sudden_death": ("Sudden-death tiebreaker", [(0, "Off (ties share the win)"), (1, "On: play extra hole(s) if tied")], 0),
+        "timeout_mode": ("Turn timer expiry", [("autoputt", "Conservative auto-putt"), ("penalty", "+1 penalty stroke (ball stays)"), ("pass", "Pass turn (no stroke)")], "autoputt"),
         "contact": ("🎱 Ball contact", [(0, "Off"), (1, "On: balls in play block and bounce your putt")], 0),
         "longshot": ("🚀 Long shot", [(1, "On: holing out from 3.5+ tiles takes a stroke off"), (0, "Off")], 1),
     }
     low_wins = True  # strokes: the standings card ranks fewest first
-    PRACTICE_RULES = {"holes": 1, "preview": 1, "scoring": "stroke", "sudden_death": 0}
-    DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "scoring": "stroke", "sudden_death": 0, "contact": 0, "longshot": 0}
+    PRACTICE_RULES = {"holes": 1, "preview": 1, "scoring": "stroke", "sudden_death": 0, "timeout_mode": "autoputt"}
+    DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "scoring": "stroke", "sudden_death": 0, "timeout_mode": "autoputt", "contact": 0, "longshot": 0}
 
     # -- setup
 
@@ -1086,13 +1096,51 @@ class Putt(Game):
                      "from": list(start), "hits": hits[:40], "t0": round(t0, 3), "hole": self.hole_no}
         self.recent = (getattr(self, "recent", []) + [self.shot])[-RECENT_SHOTS:]
 
+    def plan_conservative_shot(self, i):
+        """Aim a low-risk, capped-power shot along the fairway that avoids water."""
+        course = self.get_course()
+        bx, by = self.balls[i]
+        path = self.hole["path"]
+        targets = [self.hole["cup"]] + [(c[0] + 0.5, c[1] + 0.5) for c in path]
+        angles = {math.atan2(ty - by, tx - bx) for tx, ty in targets if (tx, ty) != (bx, by)}
+        t0 = time.time()
+        others = self.blockers(i, (bx, by)) if self.s.get("contact") else ()
+        best, best_score = (0.0, 0.25), float("inf")
+        for a in angles:
+            for pw in (0.18, 0.35, 0.5, 0.65):
+                end, result, _ = simulate(course, (bx, by), a, pw, record=False, t0=t0, others=others)
+                score = -100 if result == "cup" else 100 if result == "water" else self.path_distance(*end)
+                if score < best_score:
+                    best, best_score = (a, pw), score
+        return best
+
     def on_timeout(self):
         r = self.room
         if getattr(self, "between", False):
             return self.after_hole()
         i = self.seats.index(r.turn)
-        r.add_log(f"⏰ {self.pl(i).name} ran out of time.", "power")
-        self.putt(i, *self.plan_shot(i, "easy"))
+        name = self.pl(i).name
+        mode = self.s.get("timeout_mode", "autoputt")
+        if mode == "penalty":
+            self.strokes[i] += 1
+            self.water_penalties[i] += 1
+            limit = self.cap or SAFETY_CAP
+            if self.strokes[i] >= limit:
+                if not self.cap:
+                    if not hasattr(self, "auto_picked"):
+                        self.auto_picked = [set() for _ in self.seats]
+                    self.auto_picked[i].add(self.hole_no)
+                r.add_log(f"⏰ {name} ran out of time (+1 penalty · capped at {self.hole_score(i)}).", "power")
+            else:
+                r.add_log(f"⏰ {name} ran out of time (+1 penalty stroke).", "power")
+            self.next_turn(i)
+            return
+        if mode == "pass":
+            r.add_log(f"⏰ {name} ran out of time (turn passed).", "power")
+            self.next_turn(i)
+            return
+        r.add_log(f"⏰ {name} ran out of time (conservative auto-putt).", "power")
+        self.putt(i, *self.plan_conservative_shot(i))
 
     def on_leave(self, p):
         r = self.room
@@ -1157,6 +1205,7 @@ class Putt(Game):
             "scoring": self.s.get("scoring", "stroke"),
             "suddenDeath": bool(self.s.get("sudden_death")),
             "suddenDeathActive": bool(getattr(self, "sudden_death_active", False)),
+            "timeoutMode": self.s.get("timeout_mode", "autoputt"),
             "matchPoints": getattr(self, "match_points", [0] * len(self.seats)),
             "holeWinners": getattr(self, "hole_winners", []),
             "rules": {
@@ -1165,6 +1214,7 @@ class Putt(Game):
                 "strokes": self.cap,
                 "scoring": self.s.get("scoring", "stroke"),
                 "suddenDeath": bool(self.s.get("sudden_death")),
+                "timeoutMode": self.s.get("timeout_mode", "autoputt"),
                 "preview": bool(self.s.get("preview")),
                 "contact": bool(self.s.get("contact")),
                 "longshot": bool(self.s.get("longshot")),
