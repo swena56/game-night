@@ -1,0 +1,71 @@
+/* brickblitz: the 3D brick-breaker field, its HUD, banners and the race list (#546) */
+.bb-wrap { max-width: 720px; margin: 0 auto; user-select: none; -webkit-user-select: none; }
+.bb-hud { display: flex; align-items: baseline; gap: 10px; padding: 4px 6px 6px; font-variant-numeric: tabular-nums; }
+.bb-hud b { font-size: 22px; color: var(--accent); min-width: 4ch; }
+.bb-hud #bbLevel { font-size: 13px; opacity: .85; }
+.bb-fx { flex: 1; font-size: 13px; text-align: right; white-space: nowrap; overflow: hidden; }
+.bb-time { font-weight: 700; font-size: 15px; }
+.bb-time.hurry { color: #ff6b6b; animation: bb-pulse .6s ease-in-out infinite alternate; }
+@keyframes bb-pulse { to { opacity: .55; } }
+.bb-stage { position: relative; height: clamp(320px, calc(var(--room, 100vh) - 150px), 760px); overflow: hidden; isolation: isolate; border-radius: calc(var(--radius, 12px) + 3px);
+  background: radial-gradient(ellipse at 50% 15%, #2b2462 0, #120f2c 55%, #08071a 100%); border: 1px solid #8f7dff33; touch-action: none; cursor: crosshair; }
+.bb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bb-fog { position: absolute; inset: 0 0 45% 0; pointer-events: none; opacity: 0; transition: opacity .5s; z-index: 2;
+  background: linear-gradient(#cfd3ffee 0, #b9bdf0dd 60%, #b9bdf000 100%); }
+.bb-fog.on { opacity: 1; }
+.bb-banners { position: absolute; top: 18%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 3; }
+.bb-banner { padding: 6px 14px; border-radius: 999px; background: #000a; font-weight: 800; font-size: 15px; letter-spacing: .02em; animation: bb-pop 1.6s ease-out forwards; box-shadow: var(--sh-2, 0 6px 18px #0008); }
+.bb-banner.gold { color: #ffd54a; }
+.bb-banner.good { color: #7dffb0; }
+.bb-banner.bad { color: #ff7b7b; }
+.bb-banner.cool { color: #c9a6ff; }
+@keyframes bb-pop { 0% { transform: scale(.6); opacity: 0; } 12% { transform: scale(1.08); opacity: 1; } 75% { opacity: 1; } 100% { transform: translateY(-18px); opacity: 0; } }
+.bb-count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 84px; font-weight: 900; color: #fff; text-shadow: 0 4px 24px #6c5cff; pointer-events: none; z-index: 4; }
+.bb-tap { position: absolute; bottom: 16%; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: #0009; font-size: 14px; pointer-events: none; z-index: 3; animation: bb-pulse .9s ease-in-out infinite alternate; }
+.bb-count[hidden], .bb-tap[hidden] { display: none; }
+.bb-rivals { display: grid; gap: 5px; margin-bottom: 8px; }
+.bb-rival { display: grid; grid-template-columns: 1.4em auto minmax(0, 1fr) 60px auto auto; gap: 7px; align-items: center; padding: 4px 8px; border-radius: var(--r-md, 8px); background: #ffffff08; font-size: 13px; }
+.bb-rival.me { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-a20, #ffd54a22); }
+.bb-rank { opacity: .7; font-variant-numeric: tabular-nums; }
+.bb-dot { width: 11px; height: 11px; border-radius: 50%; }
+.bb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-bar { height: 7px; border-radius: 9px; background: #ffffff18; overflow: hidden; }
+.bb-bar i { display: block; height: 100%; transition: width .3s; }
+.bb-pts { font-weight: 800; font-variant-numeric: tabular-nums; }
+.bb-lv { font-size: 11px; opacity: .7; }
+body.focus .bb-stage { height: max(300px, calc(var(--room, 100vh) - 140px)); }
+@media (prefers-reduced-motion: reduce) { .bb-banner, .bb-time.hurry, .bb-tap { animation: none; } }
+
+/* An arcade cabinet HUD keeps the important information readable at a glance. */
+.bb-wrap { max-width: 720px; }
+.bb-hud { align-items: center; gap: 16px; padding: 12px 16px; margin-bottom: 8px; color: #f5f5ff; background: linear-gradient(120deg, #24204a, #15152d); border: 1px solid #8d82ed55; border-radius: 14px; box-shadow: 0 8px 24px #08071a40; }
+.bb-score, .bb-clock, .bb-status { display: flex; flex-direction: column; }
+.bb-score small, .bb-clock small { color: #b2abd7; font-size: 10px; letter-spacing: .14em; font-weight: 800; }
+.bb-hud b { color: #ffe17a; font-size: 26px; line-height: 1.1; }
+.bb-status { flex: 1; gap: 3px; min-width: 0; }
+.bb-hud #bbLevel { font-weight: 700; opacity: 1; }
+.bb-fx { flex: none; min-height: 1em; color: #9cf4df; text-align: left; }
+.bb-clock { align-items: end; white-space: nowrap; }
+.bb-time { font-size: 20px; }
+.bb-stage { border: 2px solid #8376e088; box-shadow: inset 0 0 35px #7770ff22, 0 12px 35px #08071a55; }
+.bb-tap { color: white; font-weight: 800; background: #292058e8; border: 1px solid #b5a9ff88; box-shadow: 0 0 22px #8b7bff66; white-space: nowrap; }
+.bb-panel h3 { margin-bottom: 12px; }
+.bb-rival { padding: 9px; border: 1px solid #ffffff0e; }
+.bb-rival.me { border-color: #ffe17a66; }
+.bb-guide { margin-top: 18px; font-size: 13px; line-height: 1.5; opacity: .85; }
+.bb-guide strong { font-size: 10px; letter-spacing: .14em; }
+.bb-guide p { margin: 8px 0; }
+.bb-guide span { display: inline-block; min-width: 58px; color: #e8c86e; font-size: 10px; font-weight: 900; letter-spacing: .05em; }
+@media (max-width: 480px) { .bb-hud { gap: 8px; padding: 9px 10px; } .bb-hud b { font-size: 21px; } .bb-time { font-size: 16px; } .bb-hud #bbLevel, .bb-fx { font-size: 11px; } }
+.bb-rival { grid-template-columns: 1.4em 11px minmax(4.5em, .9fr) minmax(36px, 1fr) auto auto; }
+.bb-rank { text-align: center; font-weight: 800; }
+.bb-rival.me .bb-rank { color: #ffe17a; opacity: 1; }
+.bb-dot { box-shadow: 0 0 8px currentColor; }
+.bb-bar i { min-width: 2px; border-radius: inherit; box-shadow: 0 0 8px currentColor; }
+.bb-rival.me .bb-pts { color: #ffe17a; }
+.bb-guide { padding-top: 12px; border-top: 1px solid #ffffff18; }
+.bb-stage:focus-visible { outline: 3px solid #ffe17a; outline-offset: 3px; }
+@media (max-width: 480px) { .bb-rival { gap: 5px; padding: 7px 5px; font-size: 12px; } }
+.bb-stage { background-image: radial-gradient(ellipse at 50% 12%, #4940a055, transparent 48%), linear-gradient(180deg, #171437 0%, #09091b 100%); }
+.bb-banner { backdrop-filter: blur(8px); border: 1px solid #ffffff24; }
+.bb-fog { backdrop-filter: blur(4px); }

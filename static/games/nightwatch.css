@@ -1,0 +1,46 @@
+/* nightwatch: 🏮 Night Watch's town map, torches and clues, loaded with static/games/nightwatch.js. */
+.nw-wrap { width: min(100%, 620px, var(--room, calc(100vh - 150px))); margin: 6px auto; padding: 8px; border-radius: var(--radius);
+  background: radial-gradient(circle at 70% 15%, #2a3358, #0c1022 75%); box-shadow: inset 0 0 0 1px #ffffff12, 0 10px 30px #0008; }
+.nw-map { display: block; width: 100%; height: auto; aspect-ratio: 1; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.nw-map text { text-anchor: middle; dominant-baseline: middle; font-size: .62px; pointer-events: none; }
+.nw-cell rect { transition: fill .4s; }
+.nw-street rect { fill: #2b3560; }
+.nw-bldg rect { fill: #06080f; stroke: #ffffff08; stroke-width: .03; }
+.nw-house rect { fill: #3a2d1c; stroke: #6b5534; stroke-width: .05; }
+.nw-house text { opacity: .7; }
+.nw-house.lit rect { fill: #ffd56b; stroke: #fff2b0; filter: drop-shadow(0 0 .25px #ffcf4d); animation: nwlit 1.6s ease-in-out infinite alternate; }
+.nw-house.lit text { opacity: 1; }
+.nw-gate rect { fill: #1b3b34; stroke: #3c8c74; stroke-width: .05; }
+.nw-gate.open rect { fill: #25705c; animation: nwlit 1s ease-in-out infinite alternate; }
+.nw-cell:not(.nw-bldg) { cursor: pointer; }
+.nw-map > g:not(:first-child) { pointer-events: none; }  /* overlays never steal a tap from the square below */
+.nw-noise { fill: #ff9f1c22; stroke: #ff9f1c88; stroke-width: .06; stroke-dasharray: .25 .15; animation: nwpulse 1.2s ease-in-out infinite alternate; }
+.nw-noise-t { font-size: 1.1px !important; opacity: .55; }
+.nw-maybe { fill: #9ad1ff; opacity: .45; }
+.nw-beam { fill: #ffe68a; opacity: .32; }
+.nw-aim { fill: #fff4bf; opacity: .45; }
+.nw-trail { fill: none; stroke-width: .08; stroke-dasharray: .12 .12; stroke-linecap: round; opacity: .7; }
+.nw-route { fill: none; stroke: #fff1a1; stroke-width: .13; stroke-dasharray: .17 .13; stroke-linecap: round; pointer-events: none; }
+.nw-reach { fill: #4cc9f055; stroke: #4cc9f0; stroke-width: .04; }
+.nw-reach.loud { fill: #ff9f1c44; stroke: #ff9f1c; }
+.nw-reach.picked { stroke: #fff; stroke-width: .09; animation: pulse .7s infinite; }
+.nw-reach.stay { fill: none; stroke: #ffffff66; stroke-dasharray: .1 .1; }
+.nw-seen text { opacity: .55; }
+.nw-seen.fresh text { opacity: 1; }
+.nw-seen-n { font-size: .3px !important; fill: #fff; font-weight: 900; }
+.nw-guard circle { stroke: #0008; stroke-width: .05; }
+.nw-guard.now circle { stroke: #fff; stroke-width: .08; }
+.nw-guard.me circle { filter: drop-shadow(0 0 .12px #fff); }
+.nw-thief circle { fill: #6d2bd9; stroke: #d8b4ff; stroke-width: .07; filter: drop-shadow(0 0 .15px #b47cff); }
+.nw-ghost { fill: none; stroke: #fff; stroke-width: .06; stroke-dasharray: .14 .1; }
+.nw-thiefview .nw-street rect { fill: #252d52; }
+.nw-torch { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 6px auto; }
+.nw-torch[hidden] { display: none; }
+.nw-dir { min-width: 52px; font-size: 1.3rem; }
+.nw-role { font-weight: 800; }
+.nw-chips { opacity: .85; margin: 4px 0; }
+.nw-score { padding: 5px 8px; border-radius: 10px; }
+.nw-score.now { background: #ffb7031a; box-shadow: inset 0 0 0 1px #ffb70355; }
+.nw-score .grow { flex: 1; }
+@keyframes nwlit { to { filter: drop-shadow(0 0 .45px #ffcf4d); } }
+@keyframes nwpulse { to { fill: #ff9f1c3a; } }

@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Brick Blitz (#546): shared levels, progress checks, pranks aimed at the leader, the clock deciding the winner.
+
+    python3 tests/brickblitz_rules.py
+"""
+import os
+import random
+import sys
+import time
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from games import brickblitz as B  # noqa: E402
+from games.base import GameError  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{f'  ({detail})' if detail else ''}")
+    if not ok:
+        fails.append(name)
+
+
+rng = random.Random(4)
+levels = [B.make_level(rng, n) for n in range(1, B.LEVELS + 1)]
+check("every level has bricks to break", all(B.needed(l) >= 10 for l in levels), [B.needed(l) for l in levels])
+check("levels are mirror images", all(row == row[::-1] or set(row) & set("gx") for l in levels for row in l))
+check("one gift and one prank brick on level 1", "".join(levels[0]).count("g") == 2 and "".join(levels[0]).count("x") == 1)
+check("steel turns up later", "#" not in "".join(levels[0]) and any("#" in "".join(l) for l in levels[4:]))
+check("chains pay up to triple", B.points(2, 0) == 20 and B.points(2, 4) == 40 and B.points(2, 99) == 60)
+
+
+class Room:
+    def __init__(self, n, bots=()):
+        self.settings = {"time": 90, "pranks": True, "speed": "normal"}
+        self.players = {}
+        for i in range(n):
+            self.players[f"p{i}"] = SimpleNamespace(id=f"p{i}", name=f"P{i}", bot=bots[i] if i < len(bots) else None,
+                                                    g=SimpleNamespace(), eliminated=False)
+        self.phase = "playing"
+        self.result = None
+        self.log, self.fast = [], []
+
+    def add_log(self, text, kind="info", **k): self.log.append(text)
+    def push_fast(self, d): self.fast.append(d)
+    def contenders(self): return list(self.players.values())
+    def finish(self, winner, text): self.result = (winner, text); self.phase = "over"
+
+
+r = Room(3)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(1))
+p0, p1, p2 = r.players["p0"], r.players["p1"], r.players["p2"]
+check("the clock is the game's length plus the countdown", abs(r.deadline - (time.time() + B.COUNTDOWN + 90)) < 1)
+g.act(p0, {"type": "progress", "score": 300, "level": 1, "left": 20, "chain": 4})
+check("progress is recorded and goes out on the fast channel", p0.g.score == 300 and r.fast and r.fast[-1]["blitz"][0]["score"] == 300)
+for bad in ({"score": "x", "level": 1, "left": 1}, {"score": 1, "level": 5, "left": 1}, {"score": 1, "level": 1, "left": 999},
+            {"score": True, "level": 1, "left": 1}):
+    try:
+        g.act(p0, {"type": "progress", "chain": 0, **bad})
+        check(f"rejects {bad}", False)
+    except GameError:
+        check(f"rejects {bad}", True)
+g.act(p0, {"type": "progress", "score": 900, "level": 2, "left": 30, "chain": 4})
+check("a level clear moves you on", p0.g.level == 2 and p0.g.cleared == 1)
+g.act(p1, {"type": "progress", "score": 100, "level": 1, "left": 25, "chain": 0})
+g.act(p1, {"type": "prank"})
+check("a prank goes to the leader", len(p0.g.events) == 1 and p0.g.events[0]["kind"] in B.PRANKS and not p2.g.events)
+g.act(p0, {"type": "prank"})
+check("the leader's prank goes to someone else", len(p1.g.events) + len(p2.g.events) == 1)
+for _ in range(2):
+    g.act(p1, {"type": "prank"})
+try:
+    g.act(p1, {"type": "prank"})
+    check("pranks are limited per level", False)
+except GameError:
+    check("pranks are limited per level", True)
+r.settings["pranks"] = False
+before = len(p0.g.events)
+g.act(p2, {"type": "prank"})
+check("pranks off: nothing sent", len(p0.g.events) == before)
+# The final board must be awarded once, rather than repeating level 15 forever.
+p2.g.level = B.LEVELS
+p2.g.cleared = B.LEVELS - 1
+p2.g.left = 1
+g.act(p2, {"type": "progress", "score": 1200, "level": B.LEVELS, "left": 0, "chain": 3})
+g.act(p2, {"type": "progress", "score": 1200, "level": B.LEVELS, "left": 0, "chain": 3})
+check("last level clears exactly once", p2.g.finished and p2.g.cleared == B.LEVELS and p2.g.left == 0)
+# Keep the earlier winner assertion independent of the final-level scenario.
+p2.g.score = 0
+g.on_timeout()
+check("time: the best score wins", r.result and r.result[0] is p0, r.result)
+
+# bots: they play until their share of the clock is used, then the clock ends it; hard scores more than easy
+wins = {"hard": 0, "easy": 0}
+for seed in range(6):
+    r = Room(2, ("hard", "easy"))
+    g = B.BrickBlitz(r)
+    g.start(list(r.players.values()), random.Random(seed))
+    for _ in range(5000):
+        for o in r.players.values():
+            o.g.next_at = 0
+        if not g.bot_ready():
+            break
+        g.bot_tick()
+    g.on_timeout()
+    if r.result[0]:
+        wins[r.result[0].bot] += 1
+check("bots stop when their time is up", all(o.g.vt >= 90 for o in r.players.values()))
+check("hard bots beat easy ones", wins["hard"] >= 5, wins)
+
+print("all ok" if not fails else "FAILED")
+sys.exit(1 if fails else 0)

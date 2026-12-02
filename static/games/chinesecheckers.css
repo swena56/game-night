@@ -1,0 +1,33 @@
+/* chinesecheckers: the star board (SVG), its pegs and the seat list (#547) */
+.zc-wrap { display: flex; justify-content: center; }
+.zc-board { width: min(100%, 640px, calc(var(--room, 100vh) - 150px)); aspect-ratio: 13 / 14.6; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.zc-star { fill: #e9d3a6; stroke: #b48a4e; stroke-width: .08; stroke-linejoin: round; }
+.zc-tint { fill: color-mix(in srgb, var(--c) 30%, transparent); stroke: color-mix(in srgb, var(--c) 70%, transparent); stroke-width: .07; stroke-linejoin: round; }
+.zc-tint.goal-only { fill: color-mix(in srgb, var(--c) 12%, transparent); stroke-dasharray: .25 .18; }
+.zc-hole { fill: #7a5a33; stroke: transparent; stroke-width: .5; cursor: pointer; transition: fill .15s; }
+.zc-hole.dest { fill: #fff6c2; filter: drop-shadow(0 0 .18px #ffd54a); animation: zc-glow 1.1s ease-in-out infinite alternate; }
+@keyframes zc-glow { from { opacity: .7; } to { opacity: 1; } }
+.zc-path polyline { fill: none; stroke-width: .12; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: .3 .2; opacity: .7; }
+.zc-path .zc-from { fill: none; stroke-width: .07; stroke-dasharray: .14 .1; opacity: .8; }
+.zc-hops { pointer-events: none; }
+.zc-hops rect { fill: #1d1530e6; stroke: #ffd54a; stroke-width: .04; }
+.zc-hops text { fill: #ffe9a3; font-size: .3px; font-weight: 800; text-anchor: middle; font-family: inherit; }
+.zc-hops.big rect { fill: #ffd54a; }
+.zc-hops.big text { fill: #2a1a00; }
+.zc-homed { fill: #fffc; stroke: #0006; stroke-width: .03; pointer-events: none; }
+.zc-peg { cursor: default; }
+.zc-peg .zc-body { stroke: #0007; stroke-width: .05; }
+.zc-peg.mine { cursor: pointer; }
+.zc-peg.mine .zc-body { animation: zc-pulse 1.6s ease-in-out infinite; }
+@keyframes zc-pulse { 50% { stroke: #fff; stroke-width: .09; } }
+.zc-peg.sel .zc-body { stroke: #fff; stroke-width: .14; animation: none; }
+.zc-seats { display: grid; gap: 6px; margin-bottom: 8px; }
+.zc-seat { display: grid; grid-template-columns: auto minmax(0, 1fr) 70px auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: var(--r-md, 8px); background: #ffffff08; font-size: 13px; }
+.zc-seat.turn { background: var(--accent-a20, #ffd54a33); box-shadow: inset 3px 0 0 var(--accent); }
+.zc-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 1px 2px #0008; }
+.zc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zc-bar { height: 7px; border-radius: 9px; background: #ffffff18; overflow: hidden; }
+.zc-bar i { display: block; height: 100%; transition: width .4s; }
+.zc-home { font-variant-numeric: tabular-nums; font-weight: 700; }
+.zc-info { opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .zc-hole.dest, .zc-peg.mine .zc-body { animation: none; } }
