@@ -1,46 +1,35 @@
 UI.switchyard = (() => {
-  const depots = [
-    ['●', 'Circle', '#ffae74'], ['◆', 'Diamond', '#72e6c2'],
-    ['▲', 'Triangle', '#f7dc71'], ['■', 'Square', '#c6adff'],
+  const DEPOTS = [
+    ['●', 'Circle', '#ffae74'],
+    ['◆', 'Diamond', '#72e6c2'],
+    ['▲', 'Triangle', '#f7dc71'],
+    ['■', 'Square', '#c6adff'],
   ];
-  const nodes = {
-    entry: [50, 10], main: [50, 34], west: [27, 57], east: [73, 57],
-    0: [12, 87], 1: [36, 87], 2: [64, 87], 3: [88, 87],
-  };
-  const routes = { main: ['west', 'east'], west: [0, 1], east: [2, 3] };
-  const names = { main: 'Main fork', west: 'West switch', east: 'East switch' };
-  const heading = { west: 'West', east: 'East' };
-  const cars = new Map(), pending = new Map();
-  let yard, canvas, header, clock, beatBar, incoming, feedback, attribution, trains, buttons, bays, previews;
-  let state, context, timer, deadline, lastArrival, trackKey, queueKey, resize, scene, animateScene;
+  const DIRS = ['N', 'E', 'S', 'W'];
+  const DELTA = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
+  const ARROW = { N: '↑', E: '→', S: '↓', W: '←' };
+  const OPPOSITE = { N: 'S', E: 'W', S: 'N', W: 'E' };
+  const TOOL_META = [
+    { id: 'select', icon: '👆', label: 'Inspect', desc: 'Tap any placed tile to edit its direction/filters, or flip a Switch.' },
+    { id: 'track', icon: '🛤️', label: 'Track', desc: 'Tap a cell to place a rail pointing one way. Tap again to rotate.' },
+    { id: 'sorter', icon: '🔀', label: 'Sorter', desc: 'Sends chosen shapes (●◆▲■) onto Branch; all other shapes go Main.' },
+    { id: 'splitter', icon: '⚖️', label: 'Splitter', desc: 'Alternates trains 1-by-1 between Main and Branch.' },
+    { id: 'switch', icon: '🎛️', label: 'Switch', desc: 'Manual junction. Tap it anytime (even mid-wave!) to flip.' },
+    { id: 'bridge', icon: '🌉', label: 'Bridge', desc: 'Lets N/S and E/W tracks cross over each other without crashing.' },
+    { id: 'signal', icon: '🚦', label: 'Signal', desc: 'Holds a train 1 beat if the next tile is busy to prevent crashes.' },
+    { id: 'erase', icon: '🧹', label: 'Erase', desc: 'Tap a tile to remove it and refund its part to your budget.' },
+  ];
 
-  function drawBoard() {
-    if (scene && state) scene.render(state.switchyard, animateScene);
-    else draw();
-  }
-
-  function loadScene(board) {
-    const layer = board.querySelector('.sy-scene');
-    const current = () => board === yard && board.isConnected;
-    const onLost = () => {
-      if (!current() || !scene) return;
-      scene.dispose();
-      scene = null;
-      board.classList.remove('sy-3d');
-      trackKey = undefined;
-      drawBoard();
-    };
-    GL3.load().then((T) => {
-      if (!current()) return;
-      scene = Switchyard3D.create(T, layer, { nodes, routes, depots, onLost });
-      if (!scene) return;
-      board.classList.add('sy-3d');
-      drawBoard();
-    }).catch(() => onLost());
-  }
+  let root, header, clock, beatBar, queueEl, dispatchBtn, resetBtn, speedBtn, routeCheckEl, helpToggleBtn, helpBoxEl;
+  let entryRow, gridEl, canvas, depotRow, paletteEl, toolDescEl, inspectorEl, feedbackEl, attrEl;
+  let cells = [], trainLayer, trainEls = new Map();
+  let state, context, timer, deadline = 0, lastFeedbackId, resizeObs;
+  let activeTool = 'track';
+  let selected = null; // { x, y }
+  let drawKey = '';
 
   function token(target) {
-    const [symbol, name, color] = depots[target];
+    const [symbol, name, color] = DEPOTS[target];
     const el = document.createElement('span');
     el.className = 'sy-token';
     el.style.setProperty('--depot', color);
@@ -50,349 +39,678 @@ UI.switchyard = (() => {
     return el;
   }
 
-  function place(element, node) {
-    const [x, y] = nodes[node];
-    element.style.left = x + '%';
-    element.style.top = y + '%';
+  function cellMap(board) {
+    const map = new Map();
+    for (const c of board.cells) map.set(`${c.x},${c.y}`, c);
+    return map;
   }
 
-  function draw() {
+  function act(type, payload = {}) {
+    if (!context || !state) return;
+    context.quiet(context.act(type, { ...payload, gameNo: state.gameNo }));
+  }
+
+  function nextDir(d) {
+    return DIRS[(DIRS.indexOf(d) + 1) % 4];
+  }
+
+  function nextBranchDir(dir, current) {
+    const options = DIRS.filter((d) => d !== dir);
+    const idx = options.indexOf(current);
+    return options[(idx + 1) % options.length];
+  }
+
+  function onCellClick(x, y) {
     if (!state) return;
     const board = state.switchyard;
-    const key = JSON.stringify([canvas.clientWidth, canvas.clientHeight, devicePixelRatio,
-      board.switches, board.trains.map(({ node, route, target }) => [node, route, target])]);
-    if (key === trackKey) return;
-    trackKey = key;
-    const width = canvas.clientWidth, height = canvas.clientHeight;
-    canvas.width = Math.round(width * devicePixelRatio);
-    canvas.height = Math.round(height * devicePixelRatio);
-    const pen = canvas.getContext('2d');
-    if (!pen) return;
-    pen.scale(devicePixelRatio, devicePixelRatio);
-    function line(from, to, selected, color) {
-      const [x, y] = nodes[from].map((v, i) => v * (i ? height : width) / 100);
-      const [endX, endY] = nodes[to].map((v, i) => v * (i ? height : width) / 100);
-      const dx = endX - x, dy = endY - y, length = Math.hypot(dx, dy);
-      pen.beginPath();
-      if (color) {
-        // The committed route belongs to this train. Keep it beside the turnout indicator.
-        const offsetX = 8 * dy / length, offsetY = -8 * dx / length;
-        pen.moveTo(x + offsetX, y + offsetY);
-        pen.lineTo(x + dx * .82 + offsetX, y + dy * .82 + offsetY);
-        pen.setLineDash([5, 5]);
-        pen.lineWidth = 3;
-        pen.strokeStyle = color;
-        pen.stroke();
-        pen.setLineDash([]);
-        return;
+    if (!board.canEdit) return;
+    const map = cellMap(board);
+    const tile = map.get(`${x},${y}`);
+
+    if (activeTool === 'erase') {
+      if (tile && tile.kind !== 'rock') {
+        act('remove_tile', { x, y });
+        if (selected && selected.x === x && selected.y === y) selected = null;
       }
-      pen.moveTo(x, y);
-      pen.lineTo(endX, endY);
-      pen.lineWidth = 14;
-      pen.strokeStyle = '#48595b';
-      pen.stroke();
-      pen.lineWidth = 8;
-      pen.strokeStyle = selected ? '#eef6f8' : '#829393';
-      pen.stroke();
-      pen.lineWidth = 4;
-      pen.strokeStyle = '#1a292e';
-      pen.stroke();
-      pen.lineWidth = 3;
-      pen.setLineDash([2, 6]);
-      pen.strokeStyle = '#90a3a0';
-      pen.stroke();
-      pen.setLineDash([]);
-      if (selected) {
-        const tipX = x + dx * .53, tipY = y + dy * .53;
-        const backX = tipX - dx / length * 8, backY = tipY - dy / length * 8;
-        const wingX = dy / length * 5, wingY = -dx / length * 5;
-        pen.beginPath();
-        pen.moveTo(backX + wingX, backY + wingY);
-        pen.lineTo(tipX, tipY);
-        pen.lineTo(backX - wingX, backY - wingY);
-        pen.lineWidth = 6;
-        pen.strokeStyle = '#1a292e';
-        pen.stroke();
-        pen.lineWidth = 3;
-        pen.strokeStyle = '#eef6f8';
-        pen.stroke();
+      return;
+    }
+
+    if (activeTool === 'select') {
+      if (tile && tile.kind === 'switch' && board.stage === 'running') {
+        act('toggle_switch', { x, y });
       }
+      selected = tile && tile.kind !== 'rock' ? { x, y } : null;
+      renderInspector();
+      highlightSelected();
+      return;
     }
-    line('entry', 'main', false);
-    for (const [node, ends] of Object.entries(routes)) {
-      ends.forEach((end, i) => line(node, end, i === board.switches[node]));
+
+    if (tile && tile.kind === 'rock') return;
+
+    if (tile && tile.kind === activeTool) {
+      if (tile.kind === 'switch' && board.stage === 'running') {
+        act('toggle_switch', { x, y });
+      } else {
+        act('place_tile', { x, y, kind: activeTool });
+      }
+      selected = { x, y };
+      renderInspector();
+      highlightSelected();
+      return;
     }
-    for (const train of board.trains) {
-      if (train.route !== undefined) line(train.node, train.route, false, depots[train.target][2]);
+
+    if ((board.inventory[activeTool] ?? 0) <= 0) {
+      // No parts left for this tool; select existing tile instead if present.
+      if (tile && tile.kind !== 'rock') {
+        selected = { x, y };
+        renderInspector();
+        highlightSelected();
+      }
+      return;
+    }
+
+    const defaultDir = y === 4 && x !== 0 && x !== 1 && x !== 3 && x !== 4 ? 'E' : 'S';
+    act('place_tile', { x, y, kind: activeTool, dir: tile?.dir || defaultDir });
+    selected = { x, y };
+    renderInspector();
+    highlightSelected();
+  }
+
+  function highlightSelected() {
+    for (const btn of cells) {
+      const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+      btn.classList.toggle('sy-selected', !!selected && selected.x === x && selected.y === y);
     }
   }
 
   function tick() {
     if (!state) return;
     const board = state.switchyard;
+    if (state.phase === 'over') {
+      clock.textContent = board.rush ? `Rush hour over · ${board.delivered} trains` : board.won ? 'Yard complete' : 'Yard shut down';
+      beatBar.style.transform = 'scaleX(0)';
+      return;
+    }
+    if (board.stage === 'build') {
+      clock.textContent = board.rush && board.rushWave ? `Rush wave ${board.wave} · build, then dispatch` : 'Build phase · Program your yard';
+      beatBar.style.transform = 'scaleX(1)';
+      return;
+    }
     const left = state.paused ? board.timeLeft : Math.max(0, (deadline - performance.now()) / 1000);
-    const label = state.phase === 'over' ? '' : state.paused ? `Paused · ${Math.ceil(left)}s`
-      : `${board.countdown ? 'Wave starts' : 'Next beat'} · ${Math.ceil(left)}s`;
+    const label = state.paused ? `Paused · ${Math.ceil(left)}s` : `Running${board.fast ? ' 2×' : ''} · ${Math.ceil(left)}s`;
     if (clock.textContent !== label) clock.textContent = label;
-    beatBar.style.transform = `scaleX(${Math.min(1, left / board.beatLength)})`;
+    beatBar.style.transform = `scaleX(${Math.min(1, left / Math.max(0.1, board.beatLength))})`;
+  }
+
+  function drawTracks() {
+    if (!state || !canvas) return;
+    const board = state.switchyard;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const key = JSON.stringify([w, h, devicePixelRatio, board.cells, board.entries, board.stage]);
+    if (key === drawKey) return;
+    drawKey = key;
+
+    canvas.width = Math.round(w * devicePixelRatio);
+    canvas.height = Math.round(h * devicePixelRatio);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+
+    const cw = w / board.cols, ch = h / board.rows;
+    const center = (x, y) => [(x + 0.5) * cw, (y + 0.5) * ch];
+    const map = cellMap(board);
+
+    function drawSegment(x1, y1, x2, y2, color, width, dashed = false) {
+      ctx.beginPath();
+      ctx.setLineDash(dashed ? [5, 5] : []);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Draw directional arrowheads on each rail segment
+    function drawArrowHead(x1, y1, x2, y2, color) {
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      const sz = 5;
+      ctx.beginPath();
+      ctx.moveTo(mx + Math.cos(ang) * sz, my + Math.sin(ang) * sz);
+      ctx.lineTo(mx + Math.cos(ang + 2.4) * sz, my + Math.sin(ang + 2.4) * sz);
+      ctx.lineTo(mx + Math.cos(ang - 2.4) * sz, my + Math.sin(ang - 2.4) * sz);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    // Entry arrows into row 0
+    for (const [ex, ey] of board.entries) {
+      const [cx, cy] = center(ex, ey);
+      drawSegment(cx, 0, cx, cy, '#97f9df', 4, false);
+    }
+
+    // Depot stubs from row 4
+    for (const d of board.depots) {
+      const tile = map.get(`${d.col},4`);
+      if (tile && tile.kind !== 'rock') {
+        const [cx, cy] = center(d.col, 4);
+        drawSegment(cx, cy, cx, h, DEPOTS[d.depot][2], 3, true);
+      }
+    }
+
+    for (const tile of board.cells) {
+      if (tile.kind === 'rock') continue;
+      const [cx, cy] = center(tile.x, tile.y);
+
+      if (tile.kind === 'bridge') {
+        drawSegment(cx, cy - ch * 0.48, cx, cy + ch * 0.48, '#55737d', 10);
+        drawSegment(cx, cy - ch * 0.48, cx, cy + ch * 0.48, '#b9d4db', 3);
+        drawSegment(cx - cw * 0.48, cy, cx + cw * 0.48, cy, '#3a525b', 10);
+        drawSegment(cx - cw * 0.48, cy, cx + cw * 0.48, cy, '#eef6f8', 3);
+        continue;
+      }
+
+      const dirs = [];
+      if (tile.dir) dirs.push({ d: tile.dir, active: tile.state !== 1, branch: false });
+      if (tile.branch) dirs.push({ d: tile.branch, active: tile.state === 1 || tile.kind === 'sorter' || tile.kind === 'splitter', branch: true });
+
+      for (const { d, active, branch } of dirs) {
+        const [dx, dy] = DELTA[d];
+        const ex = cx + dx * cw * 0.48, ey = cy + dy * ch * 0.48;
+        const nx = tile.x + dx, ny = tile.y + dy;
+        const inBounds = nx >= 0 && nx < board.cols && ny >= 0 && ny < board.rows;
+        const destTile = inBounds ? map.get(`${nx},${ny}`) : null;
+        const isDepotExit = ny === board.rows && d === 'S' && board.depots.some((dp) => dp.col === nx);
+        const deadEnd = (!inBounds && !isDepotExit) || (inBounds && (!destTile || destTile.kind === 'rock'));
+
+        drawSegment(cx, cy, ex, ey, '#354e57', 10);
+        const railColor = deadEnd ? '#ffae74' : active ? '#eef6f8' : '#738e96';
+        drawSegment(cx, cy, ex, ey, railColor, active ? 3.5 : 2, branch && tile.kind === 'sorter');
+        drawArrowHead(cx, cy, ex, ey, railColor);
+      }
+    }
+  }
+
+  function simulateRoutes(board, map) {
+    // Trace each shape (0..3) from each entry to see if a static/auto path reaches its matching depot.
+    const status = [false, false, false, false];
+    for (let target = 0; target < 4; target++) {
+      let allEntriesOk = true;
+      for (const [ex, ey] of board.entries) {
+        let x = ex, y = ey, from = 'N', steps = 0, ok = false;
+        const seen = new Set();
+        while (steps++ < 30) {
+          const stateKey = `${x},${y},${from}`;
+          if (seen.has(stateKey)) break;
+          seen.add(stateKey);
+          const tile = map.get(`${x},${y}`);
+          if (!tile || tile.kind === 'rock') break;
+          let out = tile.dir;
+          if (tile.kind === 'bridge') out = OPPOSITE[from];
+          else if (tile.kind === 'sorter') out = (tile.shapes || []).includes(target) ? tile.branch : tile.dir;
+          else if (tile.kind === 'switch') out = tile.state === 1 ? tile.branch : tile.dir;
+          else if (tile.kind === 'splitter') out = tile.dir;
+          const [dx, dy] = DELTA[out];
+          const nx = x + dx, ny = y + dy;
+          if (ny === board.rows && out === 'S') {
+            const dp = board.depots.find((d) => d.col === nx);
+            ok = !!dp && dp.depot === target;
+            break;
+          }
+          if (nx < 0 || nx >= board.cols || ny < 0 || ny >= board.rows) break;
+          x = nx; y = ny; from = OPPOSITE[out];
+        }
+        if (!ok) { allEntriesOk = false; break; }
+      }
+      status[target] = allEntriesOk;
+    }
+    return status;
+  }
+
+  function renderRouteCheck(board) {
+    if (!routeCheckEl) return;
+    const map = cellMap(board);
+    const status = simulateRoutes(board, map);
+    routeCheckEl.innerHTML = '<span class="sy-rc-label">Auto-routes:</span>' +
+      DEPOTS.map(([sym, name, color], i) => {
+        const ok = status[i];
+        return `<span class="sy-rc-pill ${ok ? 'sy-rc-ok' : 'sy-rc-miss'}" style="--depot:${color}" title="${name}: ${ok ? 'Connected' : 'Not connected'}">${sym} ${ok ? '✓' : '✗'}</span>`;
+      }).join('');
+  }
+
+  function renderCells(board) {
+    const map = cellMap(board);
+    for (const btn of cells) {
+      const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+      const tile = map.get(`${x},${y}`);
+      btn.className = 'sy-cell';
+      if (selected && selected.x === x && selected.y === y) btn.classList.add('sy-selected');
+      if (!tile) {
+        btn.innerHTML = '';
+        btn.setAttribute('aria-label', `Empty tile ${x + 1}, ${y + 1}`);
+        continue;
+      }
+      btn.classList.add(`sy-tile-${tile.kind}`);
+      if (tile.kind === 'rock') {
+        btn.innerHTML = '<span class="sy-rock-icon">🪨</span>';
+        btn.setAttribute('aria-label', `Obstacle at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'track') {
+        btn.innerHTML = `<span class="sy-dir">${ARROW[tile.dir]}</span>`;
+        btn.setAttribute('aria-label', `Track pointing ${tile.dir} at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'bridge') {
+        btn.innerHTML = '<span class="sy-badge">🌉</span>';
+        btn.setAttribute('aria-label', `Overpass bridge at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'signal') {
+        btn.innerHTML = `<span class="sy-badge">🚦</span><small>${ARROW[tile.dir]}</small>`;
+        btn.setAttribute('aria-label', `Signal pointing ${tile.dir} at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'splitter') {
+        const activeDir = tile.state === 1 ? tile.branch : tile.dir;
+        btn.innerHTML = `<span class="sy-badge">⚖️</span><small>${ARROW[tile.dir]}/${ARROW[tile.branch]} (${ARROW[activeDir]})</small>`;
+        btn.setAttribute('aria-label', `Splitter ${tile.dir}/${tile.branch} at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'switch') {
+        const activeDir = tile.state === 1 ? tile.branch : tile.dir;
+        btn.innerHTML = `<span class="sy-badge">🎛️</span><small class="sy-sw-dir">${ARROW[activeDir]}</small>`;
+        btn.setAttribute('aria-label', `Manual switch set to ${activeDir} at ${x + 1}, ${y + 1}`);
+      } else if (tile.kind === 'sorter') {
+        const badges = (tile.shapes || []).map((s) => `<span style="color:${DEPOTS[s][2]}">${DEPOTS[s][0]}</span>`).join('') || '∅';
+        btn.innerHTML = `<span class="sy-sorter-shapes">${badges}</span><small>${ARROW[tile.branch]} · ${ARROW[tile.dir]}</small>`;
+        btn.setAttribute('aria-label', `Sorter at ${x + 1}, ${y + 1}`);
+      }
+    }
+  }
+
+  function renderTrains(board, animate) {
+    const active = new Set();
+    for (const t of board.trains) {
+      active.add(t.id);
+      let el = trainEls.get(t.id);
+      if (!el) {
+        el = token(t.target);
+        el.classList.add('sy-train');
+        trainEls.set(t.id, el);
+        trainLayer.append(el);
+      }
+      el.classList.toggle('sy-moving', animate);
+      el.classList.toggle('sy-held', !!t.held);
+      el.style.left = `${((t.x + 0.5) / board.cols) * 100}%`;
+      el.style.top = `${((t.y + 0.5) / board.rows) * 100}%`;
+    }
+    for (const [id, el] of trainEls) {
+      if (!active.has(id)) {
+        el.remove();
+        trainEls.delete(id);
+      }
+    }
+  }
+
+  function renderPalette(board) {
+    for (const btn of paletteEl.children) {
+      const tool = btn.dataset.tool;
+      btn.setAttribute('aria-pressed', String(activeTool === tool));
+      const countEl = btn.querySelector('small');
+      if (countEl) {
+        const left = board.inventory[tool] ?? 0;
+        countEl.textContent = String(left);
+        btn.classList.toggle('sy-empty-tool', left <= 0);
+      }
+    }
+    const meta = TOOL_META.find((t) => t.id === activeTool);
+    if (toolDescEl && meta) toolDescEl.textContent = `${meta.icon} ${meta.label}: ${meta.desc}`;
+  }
+
+  function renderInspector() {
+    if (!state) return;
+    const board = state.switchyard;
+    if (!selected) {
+      inspectorEl.innerHTML = '<span class="sy-hint">Tap a cell to place the selected tool, or tap an existing tile to rotate/configure it.</span>';
+      return;
+    }
+    const map = cellMap(board);
+    const tile = map.get(`${selected.x},${selected.y}`);
+    if (!tile || tile.kind === 'rock') {
+      selected = null;
+      inspectorEl.innerHTML = '<span class="sy-hint">Tap a cell to place the selected tool, or tap an existing tile to rotate/configure it.</span>';
+      return;
+    }
+
+    const { x, y } = selected;
+    const wrap = document.createElement('div');
+    wrap.className = 'sy-insp-row';
+
+    const title = document.createElement('strong');
+    title.textContent = `${tile.kind[0].toUpperCase() + tile.kind.slice(1)} (${x + 1},${y + 1})`;
+    wrap.append(title);
+
+    if (tile.kind !== 'bridge') {
+      const rotBtn = document.createElement('button');
+      rotBtn.type = 'button';
+      rotBtn.textContent = `↻ Main ${ARROW[tile.dir]}`;
+      rotBtn.disabled = !board.canEdit;
+      rotBtn.onclick = () => act('configure_tile', { x, y, dir: nextDir(tile.dir) });
+      wrap.append(rotBtn);
+    }
+
+    if (tile.kind === 'sorter' || tile.kind === 'splitter' || tile.kind === 'switch') {
+      const brBtn = document.createElement('button');
+      brBtn.type = 'button';
+      brBtn.textContent = `↱ Branch ${ARROW[tile.branch]}`;
+      brBtn.disabled = !board.canEdit;
+      brBtn.onclick = () => act('configure_tile', { x, y, branch: nextBranchDir(tile.dir, tile.branch) });
+      wrap.append(brBtn);
+    }
+
+    if (tile.kind === 'switch') {
+      const flipBtn = document.createElement('button');
+      flipBtn.type = 'button';
+      flipBtn.textContent = `⚡ Flip (${ARROW[tile.state === 1 ? tile.branch : tile.dir]})`;
+      flipBtn.disabled = !board.canEdit;
+      flipBtn.onclick = () => act('toggle_switch', { x, y });
+      wrap.append(flipBtn);
+    }
+
+    if (tile.kind === 'sorter') {
+      const chips = document.createElement('span');
+      chips.className = 'sy-shape-chips';
+      DEPOTS.forEach(([sym, name, color], idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'sy-chip';
+        chip.textContent = sym;
+        chip.title = `Branch ${name}`;
+        chip.style.setProperty('--depot', color);
+        const on = (tile.shapes || []).includes(idx);
+        chip.setAttribute('aria-pressed', String(on));
+        chip.disabled = !board.canEdit;
+        chip.onclick = () => {
+          const cur = new Set(tile.shapes || []);
+          if (cur.has(idx)) cur.delete(idx);
+          else cur.add(idx);
+          act('configure_tile', { x, y, shapes: [...cur] });
+        };
+        chips.append(chip);
+      });
+      wrap.append(chips);
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'sy-del-btn';
+    delBtn.textContent = '🗑 Remove';
+    delBtn.disabled = !board.canEdit;
+    delBtn.onclick = () => {
+      act('remove_tile', { x, y });
+      selected = null;
+      renderInspector();
+    };
+    wrap.append(delBtn);
+
+    inspectorEl.replaceChildren(wrap);
+  }
+
+  function renderQueue(board) {
+    queueEl.innerHTML = '';
+    if (!board.upcoming.length) {
+      const empty = document.createElement('span');
+      empty.className = 'sy-hint';
+      empty.textContent = board.stage === 'running' ? 'All trains launched' : 'Queue clear';
+      queueEl.append(empty);
+      return;
+    }
+    const multiEntry = board.entries.length > 1;
+    for (const item of board.upcoming) {
+      const wrap = document.createElement('span');
+      wrap.className = 'sy-q-item';
+      if (multiEntry) {
+        const tag = document.createElement('small');
+        tag.textContent = 'ABCD'[item.entry];
+        wrap.append(tag);
+      }
+      wrap.append(token(item.target));
+      queueEl.append(wrap);
+    }
+    if (board.upcomingCount > board.upcoming.length) {
+      const more = document.createElement('small');
+      more.className = 'sy-q-more';
+      more.textContent = `+${board.upcomingCount - board.upcoming.length}`;
+      queueEl.append(more);
+    }
   }
 
   function mount(main) {
     main.innerHTML = `<section class="sy">
       <div class="sy-header"><strong class="sy-score"></strong><span class="sy-clock"></span></div>
       <div class="sy-beat" aria-hidden="true"><span></span></div>
-      <div class="sy-board" role="group" aria-label="Rail yard">
-        <canvas class="sy-flat" aria-hidden="true"></canvas>
-        <div class="sy-scene" aria-hidden="true"></div>
-        <span class="sy-entry">Entry</span>
-        <div class="sy-incoming" role="group" aria-label="Next arrivals"></div>
-        <div class="sy-trains"></div>
+      <div class="sy-guide">
+        <span class="sy-guide-goal">🎯 Connect <strong>▼ Entry</strong> to matching <strong>● ◆ ▲ ■</strong> depots below, then press <strong>▶ Dispatch</strong>.</span>
+        <button type="button" class="sy-help-btn" aria-expanded="false">? Guide</button>
       </div>
+      <div class="sy-help-box" hidden>
+        <p><strong>How to play:</strong></p>
+        <ul>
+          <li><strong>1. Build:</strong> Pick a tool below and tap grid cells to lay rails. Tap an existing tile to rotate it, or use <strong>👆 Inspect</strong> to set <strong>🔀 Sorter</strong> shape filters.</li>
+          <li><strong>2. Watch Route Check:</strong> The <code>Auto-routes</code> bar turns <strong>✓</strong> when a shape has a working path from Entry to its matching Depot.</li>
+          <li><strong>3. Dispatch:</strong> Press <strong>▶ Dispatch Wave</strong> to launch trains. Use <strong>🎛️ Switch</strong> for manual overrides, <strong>🌉 Bridge</strong> to cross lines, and <strong>🚦 Signal</strong> to prevent crashes.</li>
+        </ul>
+      </div>
+      <div class="sy-top-bar">
+        <div class="sy-queue" aria-label="Upcoming trains"></div>
+        <div class="sy-run-controls">
+          <button type="button" class="sy-dispatch">▶ Dispatch Wave</button>
+          <button type="button" class="sy-reset">↺ Reset</button>
+          <button type="button" class="sy-speed" aria-pressed="false">2× Speed</button>
+        </div>
+      </div>
+      <div class="sy-route-check" aria-live="polite"></div>
+      <div class="sy-yard-wrap">
+        <div class="sy-entries" aria-hidden="true"></div>
+        <div class="sy-board" role="group" aria-label="5 by 5 rail yard">
+          <canvas class="sy-canvas" aria-hidden="true"></canvas>
+          <div class="sy-grid"></div>
+          <div class="sy-trains" aria-hidden="true"></div>
+        </div>
+        <div class="sy-depots" aria-label="Depots"></div>
+      </div>
+      <div class="sy-palette" role="toolbar" aria-label="Yard tools"></div>
+      <p class="sy-tool-desc"></p>
+      <div class="sy-inspector" aria-live="polite"></div>
       <p class="sy-feedback" role="status"></p>
       <p class="sy-attribution"></p>
     </section>`;
-    yard = main.querySelector('.sy-board');
-    canvas = yard.querySelector('canvas');
-    header = main.querySelector('.sy-score');
-    clock = main.querySelector('.sy-clock');
-    beatBar = main.querySelector('.sy-beat span');
-    incoming = main.querySelector('.sy-incoming');
-    feedback = main.querySelector('.sy-feedback');
-    attribution = main.querySelector('.sy-attribution');
-    trains = yard.querySelector('.sy-trains');
-    lastArrival = trackKey = queueKey = undefined;
-    previews = ['Next', 'Then'].map(buildPreview);
-    incoming.append(...previews.map((preview) => preview.slot));
-    place(yard.querySelector('.sy-entry'), 'entry');
-    bays = depots.map((_, index) => {
-      const depot = token(index);
-      depot.classList.add('sy-depot');
-      place(depot, index);
-      yard.append(depot);
-      return depot;
-    });
-    buttons = Object.entries(names).map(([node, label]) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'sy-switch';
-      button.dataset.switch = node;
-      button.append(document.createElement('strong'), document.createElement('span'));
-      button.firstChild.textContent = label;
-      place(button, node);
-      button.onclick = () => {
-        const { switches, canSwitch, wave, beat } = state.switchyard;
-        if (!canSwitch || pending.has(node)) return;
-        const position = 1 - switches[node];
-        const request = { position };
-        pending.set(node, request);
-        syncPending(button);
-        const clear = () => {
-          if (pending.get(node) !== request) return;
-          pending.delete(node);
-          syncPending(button);
-        };
-        context.quiet(context.act('set_switch', { switch: node, position, gameNo: state.gameNo, wave, beat }).then(() => {
-          // SSE confirmation can arrive after the HTTP response.
-          setTimeout(clear, 350);
-        }, (error) => {
-          clear();
-          throw error;
-        }));
+
+    root = main.querySelector('.sy');
+    header = root.querySelector('.sy-score');
+    clock = root.querySelector('.sy-clock');
+    beatBar = root.querySelector('.sy-beat span');
+    helpToggleBtn = root.querySelector('.sy-help-btn');
+    helpBoxEl = root.querySelector('.sy-help-box');
+    routeCheckEl = root.querySelector('.sy-route-check');
+    queueEl = root.querySelector('.sy-queue');
+    dispatchBtn = root.querySelector('.sy-dispatch');
+    resetBtn = root.querySelector('.sy-reset');
+    speedBtn = root.querySelector('.sy-speed');
+    entryRow = root.querySelector('.sy-entries');
+    canvas = root.querySelector('.sy-canvas');
+    gridEl = root.querySelector('.sy-grid');
+    trainLayer = root.querySelector('.sy-trains');
+    depotRow = root.querySelector('.sy-depots');
+    paletteEl = root.querySelector('.sy-palette');
+    toolDescEl = root.querySelector('.sy-tool-desc');
+    inspectorEl = root.querySelector('.sy-inspector');
+    feedbackEl = root.querySelector('.sy-feedback');
+    attrEl = root.querySelector('.sy-attribution');
+
+    helpToggleBtn.onclick = () => {
+      const open = helpBoxEl.hidden;
+      helpBoxEl.hidden = !open;
+      helpToggleBtn.setAttribute('aria-expanded', String(open));
+    };
+
+    dispatchBtn.onclick = () => act('dispatch');
+    resetBtn.onclick = () => act('reset_yard', { starter: state?.switchyard?.wave === 1 });
+    speedBtn.onclick = () => act('set_speed', { fast: !state?.switchyard?.fast });
+
+    cells = [];
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 5; x++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sy-cell';
+        btn.dataset.x = x;
+        btn.dataset.y = y;
+        btn.onclick = () => onCellClick(x, y);
+        gridEl.append(btn);
+        cells.push(btn);
+      }
+    }
+
+    for (const meta of TOOL_META) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sy-tool';
+      btn.dataset.tool = meta.id;
+      btn.innerHTML = `<span>${meta.icon}</span><strong>${meta.label}</strong>` +
+        (meta.id !== 'select' && meta.id !== 'erase' ? '<small>0</small>' : '');
+      btn.onclick = () => {
+        activeTool = meta.id;
+        if (state) renderPalette(state.switchyard);
       };
-      yard.append(button);
-      return button;
+      paletteEl.append(btn);
+    }
+
+    lastFeedbackId = undefined;
+    drawKey = '';
+    selected = null;
+    trainEls.clear();
+    resizeObs = new ResizeObserver(() => {
+      drawKey = '';
+      drawTracks();
     });
-    resize = new ResizeObserver(drawBoard);
-    resize.observe(yard);
+    resizeObs.observe(gridEl);
     timer = setInterval(tick, 50);
-    loadScene(yard);
-  }
-
-  function buildPreview(label) {
-    const slot = document.createElement('div');
-    slot.className = 'sy-preview';
-    const title = document.createElement('strong');
-    title.textContent = label;
-    const mark = document.createElement('span');
-    const controls = document.createElement('span');
-    controls.className = 'sy-call-controls';
-    const caption = document.createElement('small');
-    caption.className = 'sy-route-call';
-    slot.append(title, mark, controls, caption);
-    const preview = { slot, mark, controls, caption };
-    preview.buttons = Object.entries(heading).map(([branch, name]) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = branch === 'west' ? '↙' : '↘';
-      button.title = `Call ${name}`;
-      button.onclick = () => {
-        if (!state.switchyard.canCall || !preview.train) return;
-        context.quiet(context.act('call_route', { train: preview.train.id, branch, gameNo: state.gameNo }));
-      };
-      controls.append(button);
-      return { button, branch, name };
-    });
-    return preview;
-  }
-
-  function updateQueue(board) {
-    const upcoming = board.upcoming ?? board.incoming.map((target, id) => ({ id, target }));
-    incoming.hidden = upcoming.length === 0;
-    const key = JSON.stringify([upcoming, board.canCall, state.paused,
-      state.players?.filter((player) => !player.spectator && !player.bot).length]);
-    if (queueKey === key) return;
-    queueKey = key;
-    const shared = (state.players?.filter((player) => !player.spectator && !player.bot).length ?? 0) > 1;
-    previews.forEach((preview, index) => {
-      const train = upcoming[index];
-      preview.train = train;
-      preview.slot.hidden = !train;
-      if (!train) return;
-      if (preview.target !== train.target) {
-        preview.target = train.target;
-        preview.mark.replaceChildren(token(train.target));
-      }
-      preview.controls.hidden = !shared || state.me?.spectator;
-      for (const { button, branch, name } of preview.buttons) {
-        button.disabled = !board.canCall;
-        button.setAttribute('aria-label', `Call ${name} for upcoming ${depots[train.target][1]} train ${index + 1}`);
-        button.setAttribute('aria-pressed', String(train.call?.branch === branch));
-      }
-      preview.caption.textContent = train.call ? `${train.call.name} calls ${heading[train.call.branch]}` : '';
-    });
-  }
-
-  function animateFlatArrival(board, animate) {
-    const arrival = board.feedback;
-    const car = arrival && cars.get(arrival.id);
-    if (scene || !animate || !car?.animate || board.trains.some((train) => train.id === arrival.id)) return;
-    const departure = car.cloneNode(true);
-    departure.removeAttribute('data-train');
-    departure.setAttribute('aria-hidden', 'true');
-    trains.append(departure);
-    const [x, y] = nodes[arrival.depot];
-    const motion = departure.animate([
-      { left: car.style.left, top: car.style.top },
-      { left: x + '%', top: y + '%', transform: 'translate(-50%, -50%)', opacity: 0 },
-    ], { duration: 260, fill: 'forwards', easing: 'ease-out' });
-    motion.onfinish = motion.oncancel = () => departure.remove();
-  }
-
-  function syncPending(button) {
-    const sending = pending.has(button.dataset.switch);
-    button.classList.toggle('sy-pending', sending);
-    button.setAttribute('aria-busy', String(sending));
-  }
-
-  function moveTrains(board, animate) {
-    const active = new Set();
-    for (const train of board.trains) {
-      active.add(train.id);
-      let car = cars.get(train.id);
-      if (!car) {
-        car = token(train.target);
-        car.classList.add('sy-train');
-        car.dataset.train = train.id;
-        car.append(document.createElement('small'));
-        cars.set(train.id, car);
-        trains.append(car);
-      }
-      const route = train.route;
-      car.classList.toggle('sy-moving', animate);
-      car.dataset.node = train.node;
-      car.dataset.route = route ?? '';
-      const destination = route === undefined ? '' : heading[route] || depots[route][1];
-      car.title = depots[train.target][1] + (destination ? ` train bound for ${destination}` : ' train at entry');
-      car.setAttribute('role', 'img');
-      car.setAttribute('aria-label', car.title);
-      car.lastChild.textContent = route === undefined ? '' : heading[route] ? (route === 'west' ? '↙' : '↘') : depots[route][0];
-      car.classList.toggle('sy-misrouted', !!train.missAt);
-      place(car, train.node);
-    }
-    for (const [id, car] of cars) {
-      if (!active.has(id)) {
-        car.remove();
-        cars.delete(id);
-      }
-    }
   }
 
   function render(view, ctx) {
     const board = view.switchyard;
-    const previous = state?.switchyard;
-    const sameBeat = previous?.wave === board.wave && previous.beat === board.beat;
-    if (view !== state && (!sameBeat || view.paused !== state?.paused)) {
+    if (!board.cells) {
+      if (feedbackEl) {
+        feedbackEl.className = 'sy-feedback sy-wrong';
+        feedbackEl.textContent = 'Restart the dev server to load the updated Switchyard rules.';
+      }
+      return;
+    }
+    const prev = state?.switchyard;
+    const sameBeat = prev?.wave === board.wave && prev?.beat === board.beat && prev?.stage === board.stage;
+    if (view !== state && (!sameBeat || view.paused !== state?.paused || prev?.fast !== board.fast)) {
       deadline = performance.now() + board.timeLeft * 1000;
     }
     const motion = typeof motionOK === 'function' ? motionOK() : !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const contiguous = previous?.wave === board.wave && (sameBeat || board.beat === previous.beat + 1)
-      || board.wave === previous?.wave + 1 && board.beat === 0;
-    const animate = motion && state?.phase === 'playing' && !view.paused && !state.paused && contiguous;
-    const receivedArrival = board.feedback && board.feedback.id !== lastArrival;
+    const animate = motion && state?.phase === 'playing' && !view.paused && !state.paused && board.stage === 'running';
+
     state = view;
     context = ctx;
-    animateScene = animate;
-    header.textContent = `Wave ${board.wave}/${board.waves} · ${board.delivered}/${board.total} delivered · `
-      + (board.goal ? `Goal ${board.goal} · Streak ${board.streak}` : `${board.strikes}/3 strikes`);
-    tick();
-    updateQueue(board);
-    animateFlatArrival(board, animate);
-    moveTrains(board, animate);
-    const misses = new Set(board.trains.map((train) => train.missAt));
-    if (board.feedback?.missAt) misses.add(board.feedback.missAt);
-    const approaching = new Set(board.trains.map(({ node, route }) => node === 'entry' ? 'main' : node === 'main' ? route : null));
-    for (const button of buttons) {
-      const node = button.dataset.switch;
-      const position = board.switches[node];
-      const route = routes[node][position];
-      const label = heading[route] || depots[route][0] + ' ' + depots[route][1];
-      const due = view.phase === 'playing' && approaching.has(node);
-      button.lastChild.textContent = heading[route] ? (position ? '↘ East' : '↙ West') : label;
-      const suggested = board.hints?.[node];
-      const hint = suggested === undefined ? '' : suggested === position ? ' · Ready' : ' · Flip';
-      button.lastChild.textContent += hint;
-      button.lastChild.style.color = heading[route] ? '' : depots[route][2];  // a depot's name wears its colour (#317)
-      button.classList.toggle('sy-suggest', suggested !== undefined && suggested !== position);
-      button.setAttribute('aria-label', `${names[node]}, set to ${label}${hint}.${due ? ' Train arriving next beat.' : ''}${misses.has(node) ? ' A train went off route here.' : ''} Flip switch.`);
-      button.classList.toggle('sy-due', due);
-      button.classList.toggle('sy-missed-switch', misses.has(node));
-      button.disabled = !board.canSwitch;
-      if (pending.get(node)?.position === position) pending.delete(node);
-      syncPending(button);
+
+    const pips = [0, 1, 2].map((i) => `<i class="sy-pip${i < board.strikes ? ' on' : ''}"></i>`).join('');
+    const strikesEl = `<span class="sy-strikes" title="${board.strikes} of 3 strikes" aria-label="${board.strikes} of 3 strikes">${pips}</span>`;
+    if (board.rush) {
+      header.innerHTML = `<span class="sy-rush-tag">🚦 ${board.rushWave ? 'Rush' : 'Warm-up'}</span> Wave ${board.wave} · ${board.delivered} delivered ${strikesEl}` +
+        (board.record ? `<small class="sy-record">🏆 Record ${board.record}</small>` : '');
+    } else {
+      header.innerHTML = `Wave ${board.wave}/${board.waves} · ${board.delivered}/${board.total} delivered ` +
+        (board.goal ? `· Goal ${board.goal} · Streak ${board.streak}` : strikesEl);
     }
-    drawBoard();
-    const change = board.lastSwitch;
-    const route = change && routes[change.switch][change.position];
-    const note = change ? `${change.name} set ${names[change.switch]} to ${heading[route] || depots[route][1]}.` : '';
-    if (attribution.textContent !== note) attribution.textContent = note;
-    const arrival = board.feedback;
-    if (receivedArrival) {
-      lastArrival = arrival.id;
-      feedback.className = 'sy-feedback ' + (arrival.correct ? 'sy-correct' : 'sy-wrong');
-      feedback.textContent = arrival.correct ? `${depots[arrival.target][1]} train delivered!`
-        : `${depots[arrival.target][0]} ${depots[arrival.target][1]} reached ${depots[arrival.depot][0]} ${depots[arrival.depot][1]}. ${board.goal ? 'Miss' : 'Strike'}${arrival.missAt ? ' at the ' + names[arrival.missAt].toLowerCase() : ''}!`;
-      if (previous) context.sfx?.(arrival.correct ? 'good' : 'bad');
-      const bay = bays[arrival.depot];
-      if (motion) {
-        bay.animate?.([{ boxShadow: `0 0 0 5px ${arrival.correct ? '#72e6c2' : '#ffae9d'}` },
-          { boxShadow: '0 0 0 12px transparent' }], { duration: 450 });
+
+    dispatchBtn.hidden = board.stage !== 'build' || view.phase === 'over';
+    resetBtn.hidden = board.stage !== 'build' || view.phase === 'over';
+    speedBtn.hidden = board.stage !== 'running' || view.phase === 'over';
+    dispatchBtn.disabled = !board.canEdit;
+    resetBtn.disabled = !board.canEdit;
+    speedBtn.disabled = !board.canEdit;
+    speedBtn.setAttribute('aria-pressed', String(!!board.fast));
+
+    // Entry row
+    entryRow.innerHTML = '';
+    for (let x = 0; x < board.cols; x++) {
+      const slot = document.createElement('span');
+      const idx = board.entries.findIndex(([ex]) => ex === x);
+      if (idx !== -1) {
+        slot.className = 'sy-entry-tag';
+        slot.textContent = board.entries.length > 1 ? `▼ ${'ABCD'[idx]}` : '▼ Entry';
       }
+      entryRow.append(slot);
+    }
+
+    // Depot row
+    depotRow.innerHTML = '';
+    for (let x = 0; x < board.cols; x++) {
+      const slot = document.createElement('span');
+      const dp = board.depots.find((d) => d.col === x);
+      if (dp) {
+        const tok = token(dp.depot);
+        tok.classList.add('sy-depot-tag');
+        tok.dataset.depot = dp.depot;
+        slot.append(tok);
+      }
+      depotRow.append(slot);
+    }
+
+    tick();
+    renderQueue(board);
+    renderRouteCheck(board);
+    renderCells(board);
+    drawTracks();
+    renderTrains(board, animate);
+    renderPalette(board);
+    renderInspector();
+
+    attrEl.textContent = board.lastEdit ? `${board.lastEdit.name} ${board.lastEdit.text}.` : '';
+
+    if (board.rockfall && board.stage === 'build') {
+      cells.find((c) => Number(c.dataset.x) === board.rockfall[0] && Number(c.dataset.y) === board.rockfall[1])?.classList.add('sy-rockfall');
+    }
+
+    const fb = board.feedback;
+    if (fb && fb.id !== lastFeedbackId) {
+      const fresh = !!prev;
+      lastFeedbackId = fb.id;
+      if (fresh && fb.correct) {
+        depotRow.querySelector(`[data-depot="${fb.depot}"]`)?.classList.add('sy-depot-hit');
+      } else if (fresh && fb.x != null && fb.y != null && fb.y < board.rows) {
+        cells.find((c) => Number(c.dataset.x) === fb.x && Number(c.dataset.y) === fb.y)?.classList.add('sy-crash');
+      } else if (fresh && fb.depot != null) {
+        depotRow.querySelector(`[data-depot="${fb.depot}"]`)?.classList.add('sy-depot-wrong');
+      }
+      feedbackEl.className = 'sy-feedback ' + (fb.correct ? 'sy-correct' : 'sy-wrong');
+      if (fb.correct) {
+        feedbackEl.textContent = `${DEPOTS[fb.target][0]} ${DEPOTS[fb.target][1]} delivered!`;
+      } else if (fb.reason === 'wrong_depot') {
+        feedbackEl.textContent = `${DEPOTS[fb.target][0]} ${DEPOTS[fb.target][1]} entered ${DEPOTS[fb.depot][0]} ${DEPOTS[fb.depot][1]}!`;
+      } else if (fb.reason === 'collision') {
+        feedbackEl.textContent = `Collision at (${fb.x + 1},${fb.y + 1})!`;
+      } else if (fb.reason === 'rock') {
+        feedbackEl.textContent = `Train hit an obstacle at (${fb.x + 1},${fb.y + 1})!`;
+      } else {
+        feedbackEl.textContent = `Train derailed near (${fb.x + 1},${fb.y + 1})!`;
+      }
+      if (prev) context.sfx?.(fb.correct ? 'good' : 'bad');
     }
   }
 
   return {
-    mount, render,
+    mount,
+    render,
     unmount() {
       clearInterval(timer);
-      resize.disconnect();
-      scene?.dispose();
-      scene = null;
-      yard = null;
-      cars.clear();
-      pending.clear();
+      resizeObs?.disconnect();
+      trainEls.clear();
       state = null;
     },
-    turnText: (s) => s.phase === 'over' ? (s.switchyard.won ? 'Crew wins!' : 'Yard closed')
-      : s.me.spectator ? 'Watching the yard' : 'Route the trains',
+    turnText: (s) => s.phase === 'over'
+      ? (s.switchyard.rush ? `Rush over · ${s.switchyard.delivered} trains` : s.switchyard.won ? 'Crew wins!' : 'Yard closed')
+      : s.me.spectator ? 'Watching the yard'
+        : s.switchyard.stage === 'build' ? 'Build your yard' : 'Yard running',
   };
 })();
