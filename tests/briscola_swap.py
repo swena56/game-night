@@ -25,6 +25,7 @@ def table(swap=None):
     room = server.Room("TEST")
     for k in range(2):
         room.add_player(f"P{k}")
+    room.players[room.host].unlocked_games = ["briscola"]
     room.switch_game("briscola")
     if swap is not None:
         room.settings["swap"] = swap
@@ -86,6 +87,7 @@ for seed in range(4):
     room = server.Room("B%d" % seed)
     for k in range(3):
         room.add_player(f"B{k}")
+    room.players[room.host].unlocked_games = ["briscola"]
     room.switch_game("briscola"); room.start(); g = room.game; random.seed(seed)
     for _ in range(200):
         if room.phase != "playing":

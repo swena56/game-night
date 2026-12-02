@@ -70,5 +70,13 @@ check("comparison identifies the exact category bonuses",
 g.act(me, {"type": "score", "cat": "sixes"})
 check("banked total matches the shown comparison", g.total(me) - before == 115)
 
+# #570: the how-to's solo targets match target() with the upper bonus off and on
+import re  # noqa: E402
+r, g, me = table(None)
+m = re.search(r"reach (\d+) to win \((\d+)", " ".join(g.howto), re.I)
+g.s["bonus"] = False; off = g.target()
+g.s["bonus"] = True; on = g.target()
+check("how-to solo targets match target() (#570)", bool(m) and [int(m[1]), int(m[2])] == [off, on], (m and m.groups(), off, on))
+
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

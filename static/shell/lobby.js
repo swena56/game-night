@@ -22,6 +22,15 @@ const playersText = (g) => (g.min === g.max ? `${g.min} players` : `${g.min}–$
 // what kind of game a tile is, from its category (#189): card games sit on a playing card, dice games on a die,
 // word games on a letter tile (style.css .game-tile[data-cat]); the name is read out for screen readers
 const TILE_KINDS = { cards: 'card game', dice: 'dice game', words: 'word game' };
+// In a room the host's level controls access; at home use this device's level.
+function gameAvailable(g) {
+  const inRoom = typeof S !== 'undefined' && S?.me && document.querySelector('#home')?.hidden;
+  if (inRoom ? S.hostAdmin : window.gnAdmin) return true;  // a signed-in admin sees every game
+  const unlocked = inRoom ? (S.hostUnlockedGames || []) : Profile.unlockedGames();
+  if (unlocked.includes(g.id)) return true;
+  const levels = inRoom ? (S.hostCategoryLevels || {}) : Profile.categoryLevels();
+  return (levels[g.category] || 1) >= (g.unlockLevel || 1);
+}
 // one game tile: icon, name, players (or why it doesn't fit), this device's ★ stars or a "new" tag
 function gameTile(g, seated, current, newTags = Profile.showNew()) {
   const fit = !seated ? '' : seated < g.min ? `needs ${g.min}+` : seated > g.max ? `max ${g.max}` : '';
@@ -88,7 +97,7 @@ function surpriseGames(games, seated, current, query = '') {
   query = query.trim().toLowerCase();
   const hidden = hiddenGames(), kind = load('pickerKind');
   const fed = load('feedbackGames') || [], fedFilter = load('pickerFeedback');
-  return games.filter((g) => g.id !== current && !hidden.includes(g.id)
+  return games.filter((g) => gameAvailable(g) && g.id !== current && !hidden.includes(g.id)
     && (!seated || (seated >= g.min && seated <= g.max))
     && (!query || g.name.toLowerCase().includes(query) || (g.category || '').includes(query) || (g.family || '').toLowerCase().includes(query))
     && (!kind || g.category === kind) && (!fedFilter || !fed.includes(g.id)));
@@ -115,6 +124,7 @@ function renderPickerGrid(pick, opts) {
   pick.innerHTML = '';
   pick.classList.toggle('as-list', load('pickerView') === 'list');
   query = query.trim().toLowerCase();
+  games = games.filter(gameAvailable);
   const hidden = hiddenGames();
   // 🙈 hidden games leave every group, unless you're searching or it's the game picked right now
   const hide = (g) => hidden.includes(g.id) && !query && g.id !== current;
@@ -150,13 +160,33 @@ function renderPickerGrid(pick, opts) {
   }
   const hiddenList = games.filter(hide);
   if (showHidden && hiddenList.length) groups.push([`🙈 Hidden · ${hiddenList.length}`, hiddenList, '', false, true]);
-  if (!shown.length) pick.append(el('p', 'hint', fedFilter ? 'No games needing feedback match the active filters.' : query ? `No game matches “${query}”.` : kind ? `No ${TILE_KINDS[kind] || kind} fits this many players.` : 'No game fits this many players.'));
+  if (!shown.length) {
+    const empty = el('div', 'empty-filter');
+    empty.append(el('p', 'hint', fedFilter ? 'No games needing feedback match the active filters.' : query ? `No game matches “${query}”.` : kind ? `No ${TILE_KINDS[kind] || kind} fits this many players.` : 'No game fits this many players.'));
+    const clearBtn = el('button', 'ghost', 'Clear filters');
+    clearBtn.type = 'button';
+    clearBtn.onclick = () => {
+      store('pickerKind', null); store('pickerFeedback', null); showHidden = false;
+      const search = document.getElementById('pickerSearch');
+      if (search) search.value = '';
+      if (typeof opts.onClearFilters === 'function') opts.onClearFilters();
+      else renderPickerGrid(pick, { ...opts, query: '', onlyFits: false, kind: null });
+    };
+    empty.append(clearBtn);
+    pick.append(empty);
+  }
   for (const [label, list, cat, sub, flat] of groups) {
     // games that fit the players here come first in each group (a flat sort keeps its own order)
     const gs = flat ? list : [...list].sort((a, b) => fits(b) - fits(a));
     if (!gs.length && !(cat && !sub && groups.some(([, l, c, s]) => s && c === cat && l.length))) continue;
     const head = el('div', sub ? 'picker-cat picker-sub' : 'picker-cat', label);
-    if (cat && !sub) head.dataset.cat = cat;
+    if (cat && !sub) {
+      head.dataset.cat = cat;
+      const inRoom = typeof S !== 'undefined' && S?.me && document.querySelector('#home')?.hidden;
+      const info = Profile.categoryInfo(cat), lvl = inRoom ? (S.hostCategoryLevels?.[cat] || 1) : info.lvl;
+      const progress = !inRoom || S.host === S.me.id ? ` · ${info.into}/${info.need || 'MAX'} XP` : " · host's progress";
+      head.textContent += ` · Lv ${lvl}${progress}`;
+    }
     pick.append(head);
     if (!gs.length) continue;
     const group = el('div', 'picker-group');

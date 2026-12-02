@@ -209,10 +209,17 @@ class WordBomb(Game):
     def on_timeout(self):
         r = self.room
         if self.stage == "boom":
-            nxt = self.boom["by"]
-            r.turn = nxt
-            r.advance()
-            self.light(r.turn)
+            # The exploded player may have left during the pause. Their seat
+            # still anchors the original order even after Room removes them.
+            origin = self.boom["by"]
+            start = self.seats.index(origin) if origin in self.seats else -1
+            next_id = next((self.seats[(start + step) % len(self.seats)]
+                            for step in range(1, len(self.seats) + 1)
+                            if self.seats[(start + step) % len(self.seats)] in r.players
+                            and not r.players[self.seats[(start + step) % len(self.seats)]].eliminated
+                            and not r.players[self.seats[(start + step) % len(self.seats)]].spectator), None)
+            if next_id is not None:
+                self.light(next_id)
             return
         p = r.players.get(r.turn)
         if not p:

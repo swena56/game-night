@@ -142,6 +142,26 @@ const base = process.env.BASE || 'http://localhost:8794';
     await page.locator('#peSaved .pe-item', { hasText: 'Wire test' }).locator('text=Open').click();
     assert.deepEqual((await spec()).items, wires.items);
 
+    // A rejected named save must leave the table editable and offer a usable share code (#451).
+    const beforeFailedSave = await spec();
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'pinball.editor.slots') throw new DOMException('Full', 'QuotaExceededError');
+        return original.call(this, key, value);
+      };
+      window.restoreStorageSetItem = () => { Storage.prototype.setItem = original; };
+    });
+    await page.locator('#peTables').click();
+    await page.locator('#peSaveAs').click();
+    assert.match(await page.locator('#peSaveMsg').textContent(), /couldn't update.*share code/i);
+    assert.deepEqual(await spec(), beforeFailedSave);
+    await page.locator('#peTablesDlg button[value="close"]').click();
+    await page.locator('#peShare').click();
+    assert.match(await page.locator('#peShareText').inputValue(), /^PT1\.[\w-]+$/);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.restoreStorageSetItem());
+
     // the production Golden Hour clone has every kind of part; recolour a bumper and play it
     await page.locator('#peTables').click();
     await page.locator('#peClones .pe-item', { hasText: 'Golden Hour' }).first().locator('text=Clone').click();

@@ -22,6 +22,18 @@ const Profile = (() => {
     while (lvl < MAX_LVL && into >= need(lvl)) { into -= need(lvl); lvl++; }
     return { lvl, into, need: lvl < MAX_LVL ? need(lvl) : 0, xp: Math.floor(xp || 0) };
   }
+  const categoryLevels = (p = get()) => Object.fromEntries((globalThis.GAME_CATALOG?.categories || []).map(([cat]) => [cat, levelOf(p.categoryXp?.[cat] || 0).lvl]));
+  function gainCategory(p, cat, amount) {
+    if (!cat || !amount) return [];
+    const totals = p.categoryXp ||= {}, before = levelOf(totals[cat] || 0).lvl;
+    totals[cat] = (totals[cat] || 0) + amount;
+    const after = levelOf(totals[cat]).lvl;
+    if (after === before) return [];
+    const name = globalThis.GAME_CATALOG?.categories?.find(([id]) => id === cat)?.[1] || cat;
+    const opened = (globalThis.GAME_CATALOG?.games || []).filter((g) => g.category === cat && g.unlockLevel > before && g.unlockLevel <= after);
+    return [`🆙 ${name} level ${after}!${opened.length ? ' 🔓 ' + opened.map((g) => g.name).join(', ') : ''}`];
+  }
+  const categoryInfo = (cat, p = get()) => levelOf(p.categoryXp?.[cat] || 0);
   const xpFor = (lvl) => { let t = 0; for (let n = 1; n < Math.min(lvl, MAX_LVL); n++) t += need(n); return t; };
   const XP = { finish: 10, win: 15, star: 20, best: 15, badge: 10, firstBadge: 25, firstPlay: 30, milestone: 50, long: 5 };
   const BOT_MULT = [1, 1.5, 2];
@@ -155,6 +167,11 @@ const Profile = (() => {
       const rec = p.badges[k] ||= { n: 0, emo: b?.[0] || '🏅', name: b?.[1] || key, how: b?.[2] || '' };
       const more = n - (snap[k] || 0);
       badgeXp.push([`${rec.emo} ${rec.name}` + (rec.n ? '' : ' (first!)'), (rec.n ? 0 : XP.firstBadge - XP.badge) + more * XP.badge]);
+      const cat = globalThis.GAME_CATALOG?.games?.find((g) => g.id === gid)?.category;
+      const badgeAmount = badgeXp.at(-1)[1];
+      const lastKey = S.history?.length && `${S.code}:${S.history.at(-1).at}`;
+      if (S.phase === 'over' && p.last?.key === lastKey) news.push(...gainCategory(p, cat, badgeAmount));
+      else if (cat) { const pending = p.pendingCategoryXp ||= {}; pending[cat] = (pending[cat] || 0) + badgeAmount; }
       rec.n += more;
       dirty = synced = true;
     }
@@ -305,13 +322,17 @@ const Profile = (() => {
         news.push(`${starText(g.stars)} ${name}: you beat ${LEVEL_NAME[lvl]} bots!` + (lvl < 2 ? ` Try ${LEVEL_NAME[lvl + 1]} next.` : ' Top of the ladder.'));
       }
     }
+    const categoryAmount = lines.reduce((sum, [, amount]) => sum + amount, 0) + (last.secs >= 180 ? XP.long : 0);
     const now = triedCount(p);
     if (now > before) {
       const m = MILESTONES().find(([n]) => n === now);
       if (m) { news.push(`${m[1]} ${m[2]}: you've played ${now} different games!`); lines.push([`${m[1]} ${m[2]}`, XP.milestone]); }
     }
     if (last.secs >= 180) lines.push(['⏳ A long game', XP.long]);
-    const cat = (window.GAME_CATALOG?.games?.find((x) => x.id === gid) || {}).category;
+    const cat = (globalThis.GAME_CATALOG?.games?.find((x) => x.id === gid) || {}).category;
+    const pendingCategory = p.pendingCategoryXp?.[cat] || 0;
+    if (p.pendingCategoryXp) delete p.pendingCategoryXp[cat];
+    news.push(...gainCategory(p, cat, categoryAmount + pendingCategory));
     const dq = ensureDQ(p);
     if (!dq.games.includes(gid)) dq.games.push(gid);
     const qUpd = {
@@ -360,7 +381,7 @@ const Profile = (() => {
         if (!r.ok || !j.profile?.games) return;
         if (localStorage.getItem(KEY) !== sent) { sync(); return; }
         store(KEY, j.profile);
-        if (level() !== was || sent == null) onSynced?.();
+        if (level() !== was || sent == null || sent !== JSON.stringify(j.profile)) onSynced?.();
       } catch {}
     }, delay);
   }
@@ -551,6 +572,55 @@ const Profile = (() => {
       }
       body.append(row);
     }
+    const recBox = el('div', 'rec-backup');
+    recBox.append(el('h4', '', '💾 Backup & recovery'));
+    const recRow = el('div', 'rec-backup-row');
+    const expBtn = el('button', 'ghost', '⬇️ Export record');
+    expBtn.type = 'button';
+    expBtn.onclick = () => {
+      const payload = {
+        v: 1, exportedAt: new Date().toISOString(), profile: get(), dev: dev(),
+        prefs: load('unmask.prefs'), favGames: load('favGames'), icon: load('gn.icon'), name: load('unmask.name'),
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `game-night-record-${today()}.json` });
+      a.click(); URL.revokeObjectURL(a.href);
+      toast('Record backup downloaded.');
+    };
+    const impInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json', hidden: true });
+    const impBtn = el('button', 'ghost', '⬆️ Restore record');
+    impBtn.type = 'button';
+    impBtn.onclick = () => impInput.click();
+    impInput.onchange = async () => {
+      const file = impInput.files?.[0]; impInput.value = '';
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!data?.profile || typeof data.profile.games !== 'object') throw new Error('Invalid backup file.');
+        const rp = migrate(data.profile), gCount = Object.values(rp.games || {}).filter((g) => g.played).length;
+        const wrap = el('div');
+        wrap.append(el('p', '', `Restore record from ${rp.since || 'backup'} (Lv ${level(rp)}, ${gCount} games played, ${Object.keys(rp.badges || {}).length} badges)? This replaces the current device record.`));
+        const incPrefs = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true });
+        const lab = el('label', 'row-check'); lab.append(incPrefs, ' Also restore preferences, favourites, name & icon');
+        wrap.append(lab);
+        if (!await ask('', { title: 'Restore record', body: wrap, ok: 'Restore' })) return;
+        store(KEY, rp);
+        if (data.dev?.id && data.dev?.key) store('gn.dev', data.dev);
+        if (incPrefs.checked) {
+          if (data.prefs) { store('unmask.prefs', data.prefs); if (typeof prefs !== 'undefined') Object.assign(prefs, data.prefs); if (typeof applyPrefs === 'function') applyPrefs(); }
+          if (Array.isArray(data.favGames)) store('favGames', data.favGames);
+          if (data.icon !== undefined) store('gn.icon', data.icon);
+          if (data.name) store('unmask.name', data.name);
+        }
+        sync(0);
+        toast('Record restored.');
+        ask.close?.(false);
+        show(pick);
+      } catch (err) { toast(err.message || 'Could not read backup file.'); }
+    };
+    recRow.append(expBtn, impBtn, impInput);
+    recBox.append(recRow);
+    body.append(recBox);
     body.append(el('p', 'hint', `Kept since ${p.since}, on this device and backed up on the server (device ${dev().id.slice(0, 6)}).`));
     return ask('', { title: '🏆 My record', body, ok: 'Close', cancel: '' });
   }
@@ -648,8 +718,22 @@ const Profile = (() => {
   }
 
   // a random game not tried yet, else one with the fewest stars
+  const unlockedGames = (p = get()) => Array.isArray(p.unlockedGames) ? p.unlockedGames : [];
+  function unlockNextGame(preferGameId = '') {
+    const p = get(), games = globalThis.GAME_CATALOG?.games || [];
+    const have = new Set(unlockedGames(p));
+    const locked = games.filter((g) => !have.has(g.id) && categoryInfo(g.category, p).lvl < (g.unlockLevel || 1));
+    if (!locked.length) return null;
+    const preferCat = games.find((g) => g.id === preferGameId)?.category;
+    locked.sort((a, b) => Number((b.category === preferCat)) - Number((a.category === preferCat)) || (a.unlockLevel || 1) - (b.unlockLevel || 1));
+    const pick = locked[0];
+    p.unlockedGames = [...have, pick.id];
+    store(KEY, p);
+    sync(300);
+    return pick;
+  }
   function suggest() {
-    const p = get(), ids = SOLO_GAMES.map(([id]) => id);
+    const p = get(), ids = SOLO_GAMES.map(([id]) => id).filter((id) => { const g = globalThis.GAME_CATALOG?.games?.find((x) => x.id === id); return !g || globalThis.gnAdmin || unlockedGames(p).includes(id) || categoryInfo(g.category, p).lvl >= (g.unlockLevel || 1); });
     const fresh = ids.filter((id) => !tried(id, p));
     const pool = fresh.length ? fresh : ids.filter((id) => stars(id, p) === Math.min(...ids.map((i) => stars(i, p))));
     return pool[Math.floor(Math.random() * pool.length)];
@@ -682,7 +766,7 @@ const Profile = (() => {
   const lastAt = (gid) => get().games[gid]?.lastAt || '';
 
   return { chessElo, onState, onReaction, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
-    xpCard, homeLine, iconPicker, look, level, levelOf, xpFor, unlocked, unlockAt, titleName, lockText, sync, dev, migrate, UNLOCKS, PACKS,
+    xpCard, homeLine, iconPicker, look, level, levelOf, xpFor, categoryLevels, categoryInfo, unlockedGames, unlockNextGame, unlocked, unlockAt, titleName, lockText, sync, dev, migrate, UNLOCKS, PACKS,
     saveLessonProgress,
     set onSynced(f) { onSynced = f; }, set onLook(f) { onLook = f; } };
 })();

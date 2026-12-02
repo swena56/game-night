@@ -231,7 +231,7 @@ class Belote(TrickGame):
         tgt = self.s["target"]
         if max(self.score) >= tgt and self.score[0] != self.score[1]:
             w = 0 if self.score[0] > self.score[1] else 1
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(w)} win Belote, {self.score[w]} to {self.score[1 - w]}!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} win Belote, {self.score[w]} to {self.score[1 - w]}!")
         self.stage = "score"
         self.pause(self.deal, 4)
 

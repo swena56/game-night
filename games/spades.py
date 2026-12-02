@@ -97,10 +97,10 @@ class Spades(TrickGame):
                     over = got - bid
                     pts += 10 * bid + over
                     self.bags[t] += over
-                    if self.bags[t] >= 10:
-                        self.bags[t] -= 10
-                        pts -= 100
-                        self.moment(f"👜 {self.team_name(t)} hit 10 bags: −100!", "bad", "groan")
+                    penalties, self.bags[t] = divmod(self.bags[t], 10)
+                    if penalties:
+                        pts -= 100 * penalties
+                        self.moment(f"👜 {self.team_name(t)} hit {penalties * 10} bags: −{100 * penalties}!", "bad", "groan")
                 else:
                     pts -= 10 * bid
                     self.moment(f"💥 {self.team_name(t)} set! ({got} of {bid})", "bad", "groan")
@@ -111,7 +111,7 @@ class Spades(TrickGame):
         target = self.s["target"]
         if max(self.team_score) >= target and self.team_score[0] != self.team_score[1]:
             w = 0 if self.team_score[0] > self.team_score[1] else 1
-            return self.room.finish(self.pl(w), f"🏆 {self.team_name(w)} win Spades, {self.team_score[w]} to {self.team_score[1 - w]}!")
+            return self.finish_side(w, f"🏆 {self.team_name(w)} win Spades, {self.team_score[w]} to {self.team_score[1 - w]}!")
         self.stage = "score"
         self.pause(self.deal, 4.0)
 

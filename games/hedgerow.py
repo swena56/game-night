@@ -10,7 +10,7 @@ from .base import Game, GameError
 SIDES = ("S", "N", "W", "E")  # where each seat starts; it races to the opposite edge
 SIDE_NAME = {"S": "bottom", "N": "top", "W": "left", "E": "right"}
 STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1))
-PLY_CAP = 400  # a stalemate guard: after this many turns, the pawn closest to home wins
+PLY_CAP = 400  # stalemate guard: closest pawn wins, or tied closest pawns draw
 
 
 class Hedgerow(Game):
@@ -274,6 +274,10 @@ class Hedgerow(Game):
         self.ply += 1
         if self.ply >= PLY_CAP:
             ranked = sorted(self.racers(), key=lambda q: self.dist(q.g.side, q.g.pos))
+            closest = self.dist(ranked[0].g.side, ranked[0].g.pos)
+            tied = [q for q in ranked if self.dist(q.g.side, q.g.pos) == closest]
+            if len(tied) > 1:
+                return self.room.finish(None, f"⌛ The garden gate closes — {' & '.join(q.name for q in tied)} are tied at {closest} steps from home.", draw=True)
             return self.room.finish(ranked[0], f"⌛ The garden gate closes — {ranked[0].name} was closest to home and wins!")
         self.room.advance()
 

@@ -257,7 +257,7 @@ class Relay(Game):
         ranked = sorted(self.live(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Scribble Relay! {text}")
 
     def on_leave(self, p):

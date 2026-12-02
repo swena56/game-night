@@ -80,6 +80,12 @@ UI.tide = (() => {
   }
 
   function tap(r, c) {
+    if (S?.phase === 'playing' && V?.stage === 'tide' && (V.patches?.[V.me] || 0) > 0) {
+      cursor = { r, c, at: performance.now() }; hover = null;
+      ctx.act('patch', { r, c }).then(() => { SN.thud?.(); (gl || flat)?.puff?.(r, c, 8); ctx.buzz?.(16); })
+        .catch((e) => { SN.nope(); ctx.toast?.(e?.message || 'Not there.'); });
+      return;
+    }
     if (!building()) return;
     const mine = V.plots[V.me]; if (!mine) return;
     const cell = mine.g[r][c], placed = V.placed.some(([pr, pc]) => pr === r && pc === c);
@@ -224,7 +230,9 @@ UI.tide = (() => {
       const k = el.dataset.t;
       el.disabled = !b || (k !== 'keep' && V.left[V.me] < (G().cost[k] ?? 9) && !(k === 'tower' && V.left[V.me] >= 1));
     }
-    $('tcSand').textContent = V.me != null ? `🪣 ${V.left[V.me]}/${V.sand}` : '';
+    $('tcSand').textContent = V.stage === 'tide' && V.me != null && (V.patches?.[V.me] || 0) > 0
+      ? '🪨 Sandbag ready: tap a square!'
+      : V.me != null ? `🪣 ${V.left[V.me]}/${V.sand}` : '';
     $('tcSand').classList.toggle('tc-low', V.me != null && V.left[V.me] <= 2);
     $('tcReady').disabled = !b || V.ready[V.me];
     $('tcTest').disabled = !b; $('tcTest').classList.toggle('on', b && test);

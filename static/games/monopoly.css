@@ -235,6 +235,31 @@
   transform: translate(-50%, -50%) scale(1);
 }
 
+/* Hold-click property build/manage modal (#543) */
+.mp-hold-modal[hidden] { display: none !important; }
+.mp-hold-modal { position: absolute; inset: 0; z-index: 22; display: grid; place-items: center; background: rgba(6, 20, 19, 0.54); }
+.mp-hold-card { background: #fbf7ea; color: #19362e; border: 2px solid #d4af5c; border-radius: 14px; padding: 12px 14px; width: min(300px, 88%); box-shadow: 0 14px 30px rgba(0,0,0,0.45); overflow: hidden; }
+.mp-hold-band { display: block; height: 8px; margin: -12px -14px 9px; background: var(--group, #8a9e91); border-bottom: 1px solid rgba(24, 46, 36, 0.25); }
+.mp-hold-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.mp-hold-close { border: 0; background: transparent; color: #19362e; font-size: 16px; font-weight: 800; cursor: pointer; padding: 2px 6px; }
+.mp-hold-meta { margin: 0 0 10px; font-size: 12.5px; color: #476057; }
+.mp-hold-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.mp-hold-btns button { flex: 1 1 auto; padding: 7px 10px; font-size: 12.5px; border-radius: 9px; }
+.mp-hold-btns button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mp-hold-hint { margin: 8px 0 0; font-size: 11.5px; font-weight: 700; color: #476057; line-height: 1.3; }
+
+.mp-tile-icon { font-size: clamp(6px, 1.5cqw, 11px); line-height: 1; }
+.mp-bid-step { padding: 5px 9px !important; font-size: 12px !important; font-weight: 800; }
+
+.mp.is-2d .mp-victory-banner { top: 50%; max-width: min(320px, 68%); }
+
+@media (max-width: 600px) {
+  .mp-flat .mp-board { width: min(98vw, 100%, calc(100dvh - 190px)); height: auto; aspect-ratio: 1; }
+  .mp-card-popup { max-width: min(250px, 52%); padding: 8px 11px; font-size: 12.5px; }
+  .mp-controls { padding: 6px 8px; gap: 6px; }
+  .mp-controls p { font-size: 12.5px; }
+}
+
 /* On-board Victory Celebration Banner shown before #overBanner (#531) */
 .mp-victory-banner[hidden] { display: none !important; }
 .mp-victory-banner {

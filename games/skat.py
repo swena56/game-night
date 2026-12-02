@@ -221,8 +221,9 @@ class Skat(TrickGame):
             text = f"{GAME_NAME[g]}: {pts} points" + (" schneider" if schneider else "") + (" schwarz" if schwarz else "")
         if v < self.bid:
             won = False
-            base = 23 if g == "N" else BASE[g]
-            v = max(v, ((self.bid + base - 1) // base) * base)
+            if g != "N":
+                base = BASE[g]
+                v = max(v, ((self.bid + base - 1) // base) * base)
             text += f" (overbid at {self.bid})"
         gain = v if won else -2 * v
         if self.bock:

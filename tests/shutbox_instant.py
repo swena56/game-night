@@ -1,4 +1,4 @@
-"""Shut the Box 📦 Shut it, win it (off by default): shutting the box wins the game at once (with company).
+"""Shut the Box 📦 Shut it, win it (off by default): shutting the box wins the game at once.
 
     python3 tests/shutbox_instant.py
 """
@@ -38,6 +38,20 @@ check("off by default: the game goes on", r.phase == "playing")
 r, g, me = box(True)
 g.shut(me, [4])
 check("on: shutting the box wins at once", r.phase == "over" and r.winner == me.id)
+
+for instant in (False, True):
+    r = server.Room("SOLO")
+    me = r.add_player("Ann")
+    me.unlocked_games = ["shutbox"]
+    r.switch_game("shutbox")
+    r.settings.update(instant=instant, rounds=3)
+    r.start()
+    g = r.game
+    me.g.tiles = [4]
+    g.dice, g.rolled = [1, 3], True
+    g.act(me, {"type": "shut", "tiles": [4]})
+    check(f"solo instant={instant}: {'wins immediately' if instant else 'continues'}", (r.phase == "over" and r.winner == me.id) if instant else r.phase == "playing")
+    check("solo shut recorded once", me.g.scores == [0], me.g.scores)
 
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

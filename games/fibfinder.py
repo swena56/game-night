@@ -2,12 +2,13 @@
 answer, then everyone tries to pick the truth from the pile. You score for finding the truth and for
 every player your fib fools."""
 import random
+import re
 import time
 
 from .base import Game, GameError
 from .fib_facts import FACTS, TOPICS
 from .fib_notes import NOTES
-from .textmatch import norm, same
+from .textmatch import norm
 
 WRITE_SECS = 75
 PICK_SECS = 45
@@ -15,6 +16,11 @@ REVEAL_SECS = 12  # time to read the fact card too
 MIN_OPTIONS = 4
 TRUTH_PTS, FOOL_PTS = 3, 2
 SURE_WIN, SURE_LOSS = 5, 2  # ✌️ a "sure" pick: the truth pays this instead of TRUTH_PTS, a miss costs this
+
+
+def truth_key(text):
+    """Compare answer spellings exactly while retaining decimal points in numbers."""
+    return norm(re.sub(r"(?<=\d)\.(?=\d)", " decimal ", text))
 
 
 class FibFinder(Game):
@@ -108,7 +114,7 @@ class FibFinder(Game):
             text = self.house_style(" ".join(text.split()))
             if not text:
                 raise GameError("Write a fake answer (up to 40 characters).")
-            if any(same(text, x) for x in self.truths()):
+            if any(truth_key(text) == truth_key(x) for x in self.truths()):
                 raise GameError("🤫 That's actually the real answer! Write a fake one.")
             self.fibs[p.id] = text
             return self.maybe_next()
@@ -227,7 +233,7 @@ class FibFinder(Game):
         ranked = sorted(self.live(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Fib Finder! {text}")
 
     def on_leave(self, p):

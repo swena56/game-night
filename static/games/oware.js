@@ -162,6 +162,7 @@ UI.oware = (() => {
     baseHint = S.phase !== 'playing' ? ''
       : ctx.myTurn ? `Your turn: tap a glowing pit to sow it.${last >= 0 ? ` The blue ring is the pit ${rivalShort} last sowed from.` : ''}`
       : `${rivalShort} is thinking…`;
+    if (S.phase === 'playing' && o.quiet >= o.quietLimit - 20) baseHint += ` ${o.quiet}/${o.quietLimit} moves without a capture; then each side keeps its row.`;
     $('owHint').textContent = baseHint;
     $('owPreviewToggle').hidden = !ctx.myTurn;
     $('owPreviewToggle').classList.toggle('on', previewMode);

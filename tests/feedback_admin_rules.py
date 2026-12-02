@@ -117,7 +117,7 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.sign_in("\ud800" * 12)[0], 401)
         status, cookie, session = self.sign_in()
         self.assertEqual(status, 200)
-        for flag in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/admin"):
+        for flag in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/;"):
             self.assertIn(flag, cookie)
         status, data, _ = self.call("/api/admin/feedback", headers=session)
         self.assertEqual((status, data["remote"]), (200, True))
@@ -472,6 +472,20 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "all fixed"}})
         self.assertEqual((first["origin"], first["at"], first["status"]), ({"source": "prod", "id": 7}, 1000.5, "done"))
         self.assertEqual(second["status"], "open")
         self.assertEqual(self.call("/api/feedback/import", body, REMOTE)[0], 404)
+
+    def test_admin_add_and_update_game(self):
+        status, data, _ = self.call("/api/admin/feedback/add", {"kind": "bug", "text": "Board layout issue", "game": "chess"})
+        self.assertEqual(status, 200)
+        rid = data["id"]
+        got = {e["id"]: e for e in self.call("/api/feedback")[1]["items"]}
+        self.assertEqual(got[rid]["context"].get("game"), "chess")
+        self.assertEqual(self.call("/api/admin/feedback/update", {"ids": [rid], "game": "checkers"})[0], 200)
+        got = {e["id"]: e for e in self.call("/api/feedback")[1]["items"]}
+        self.assertEqual(got[rid]["context"].get("game"), "checkers")
+        self.assertEqual(self.call("/api/admin/feedback/update", {"ids": [rid], "game": ""})[0], 200)
+        got = {e["id"]: e for e in self.call("/api/feedback")[1]["items"]}
+        self.assertNotIn("game", got[rid]["context"])
+        self.assertEqual(self.call("/api/admin/feedback/update", {"ids": [rid], "game": "no-such-game"})[0], 400)
 
 
 if __name__ == "__main__":

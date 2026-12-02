@@ -230,7 +230,7 @@ class Checkers(Undo, Game):
     def answer_draw(self, p, accept):
         self.draw_offer = None
         if accept:
-            return self.room.finish(None, f"🤝 {p.name} accepted the draw.")
+            return self.room.finish(None, f"🤝 {p.name} accepted the draw.", draw=True)
         self.room.add_log(f"{p.name} declined the draw.")
 
     def undo_state(self):
@@ -275,7 +275,7 @@ class Checkers(Undo, Game):
                 self.award(p, "triple")
             return r.finish(p, f"🏆 {p.name} wins — {r.players[opp_id].name} has no moves left!")
         if self.quiet >= NO_PROGRESS_LIMIT:
-            return r.finish(None, "🤝 Draw — 40 moves each with no capture or crowning.")
+            return r.finish(None, "🤝 Draw — 40 moves each with no capture or crowning.", draw=True)
         r.advance()
 
     def meta(self, p):

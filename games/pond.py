@@ -395,7 +395,7 @@ class Pond(Game):
         tied = [o for o in ranked if (o.g.points, o.g.biggest, len(o.g.catches)) == (top.g.points, top.g.biggest, len(top.g.catches))]
         r.add_log("📯 Lines up! " + ", ".join(f"{o.name} {o.g.points}" for o in ranked) + ".", "big")
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.")
+            return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.", draw=True)
         n = len(top.g.catches)
         return r.finish(top, f"🏆 {top.name} wins Frozen Pond with {top.g.points} points ({n} fish)!")
 

@@ -81,7 +81,7 @@ class Kindred(Game):
         "16 pieces, each a mix of four traits: ☀️ sun or 🌙 moon, ● round or ■ square, big or small, ✦ starred or plain.",
         "Your turn: tap an empty square and the piece your rival handed you lands there (the numbers show what it scores). Then tap the piece they must place next.",
         "Fill the last gap of a row, column or long diagonal and you score it, trait by trait: all four alike 2 points, three alike 1, a 2–2 split 0.",
-        "Example: big ☀️●, small ☀️■, big ☀️■✦, big ☀️● → sun 4 alike (2) + big 3 alike (1) + round 3 alike (1) + plain 3 alike (1) = 5 points.",
+        "Example: big ☀️●, small ☀️●, big ☀️■, big ☀️●✦ → sun 4 alike (2) + big 3 alike (1) + round 3 alike (1) + plain 3 alike (1) = 5 points.",
         "So hand your rival a piece that splits the traits 2–2 wherever they could finish a line, and keep the good ones for yourself.",
         "⭐ One square on each board is marked: whoever fills it scores 2 extra, whatever it finishes (an option).",
         "No instant win: every finished line pays points, and the board always fills up. Highest total after the rounds wins; who gives first takes turns.",
@@ -227,7 +227,7 @@ class Kindred(Game):
         self.stage = "over"
         a, b = self.scores
         if a == b:
-            return r.finish(None, f"🤝 A draw, {a}–{b}.")
+            return r.finish(None, f"🤝 A draw, {a}–{b}.", draw=True)
         w = 0 if a > b else 1
         r.finish(r.players.get(self.seats[w]), f"🏆 {names[w]} wins Kindred, {self.scores[w]}–{self.scores[1 - w]}!")
 

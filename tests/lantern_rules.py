@@ -106,5 +106,34 @@ g.act(ann, {"type": "bid", "bid": 4})
 g.on_timeout()
 check("on time-out the slow bidder plays their lowest tile", 1 not in g.hands[bo.id] and len(g.rounds) == 1)
 
+import random
+hand = [1, 2, 3, 4, 5]
+g.hands[ann.id] = list(hand)
+g.hands[bo.id] = list(hand)
+g.table, g.deck, g.hidden = [1, 8], [2, 3, 10, 11], {8}
+pot_a = g.bot_pot()
+bid_a = g.guess(hand, pot_a, random.Random(0), noise=0)
+hard_a = g.lookahead_choice(ann, random.Random(0))
+g.table, g.deck, g.hidden = [1, 2], [3, 8, 10, 11], {2}
+pot_b = g.bot_pot()
+bid_b = g.guess(hand, pot_b, random.Random(0), noise=0)
+hard_b = g.lookahead_choice(ann, random.Random(0))
+check("bots with an unsold mystery lot depend only on public unseen values",
+      abs(pot_a - 7.8) < 1e-9 and abs(pot_b - 7.8) < 1e-9 and bid_a == bid_b and hard_a == hard_b,
+      (pot_a, bid_a, hard_a, pot_b, bid_b, hard_b))
+
+def read_after_hidden_lot(hidden, deck):
+    room, players, game = new_room(2)
+    game.table, game.hidden, game.deck = [1, hidden], {hidden}, deck
+    game.event = None
+    game.hands = {p.id: [1, 2, 3, 4, 5] for p in players}
+    game.choices = {p.id: [3, False] for p in players}
+    game.new_round = lambda: None
+    game.resolve()
+    return [game.reads[p.id] for p in players]
+
+check("opponent reads don't reveal the hidden pot after tied bids",
+      read_after_hidden_lot(8, [2, 3, 10, 11]) == read_after_hidden_lot(2, [3, 8, 10, 11]))
+
 print(f"\n{len(fails)} failed" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

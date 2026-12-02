@@ -252,6 +252,10 @@ class LiarsDice(Game):
             p.eliminated = True
             p.g.count = 0
             r.add_log(f"{p.name} left the game.")
+            if self.bid and self.bid[2] == p.id:
+                self.bid = None
+                self.bids = []
+                r.add_log("🎲 The last bidder left, so that bid is cancelled. Make a new opening bid.", "power")
             left = self.players()
             if len(left) == 1:
                 return r.finish(left[0], f"🏳️ {p.name} left — {left[0].name} wins!")

@@ -1086,7 +1086,7 @@ class Doodle(Game):
                 key = lambda q: (q.g.board_level, q.g.board_colors.bit_count(), q.g.board_pos, sum(getattr(m.g, "score", 0) for m in self.team_members(q)))
                 ranked.sort(key=key, reverse=True)
             if len(ranked) > 1 and key(ranked[0]) == key(ranked[1]):
-                return r.finish(None, "🤝 Board race ends in a tie!")
+                return r.finish(None, "🤝 Board race ends in a tie!", draw=True)
             if self.s.get("team_race", False):
                 winner = ranked[0]
                 return r.finish(winner, f"🏆 Team {winner.g.board_team + 1} leads the board after {self.round} pictures!", team_winner_ids=[q.id for q in self.team_members(winner)])
@@ -1094,7 +1094,7 @@ class Doodle(Game):
         ranked = sorted(r.contenders(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 It's a tie! {text}")
+            return r.finish(None, f"🤝 It's a tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Doodle Dash! {text}")
 
     def final_scores(self):

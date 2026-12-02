@@ -25,6 +25,7 @@ def check(name, ok, detail=""):
 def table(double=None):
     room = server.Room("TEST")
     ps = [room.add_player(f"P{k}") for k in range(3)]
+    ps[0].unlocked_games = ["ninetynine"]
     room.switch_game("ninetynine")
     if double is not None:
         room.settings["double"] = double
@@ -44,6 +45,14 @@ def end(g, bids, took, dbl):
     g.scores = [0] * 3
     g.end_hand()
 
+
+room, ps, g = table()
+g.bids, g.tricks, g.dbl = [3, 2, 4], [3, 1, 5], set()
+g.bidcards = [["AC", "2C", "3C"], ["AH", "2H", "3H"], ["AS", "2S", "3S"]]
+g.scores = [g.s["target"], 0, 0]
+g.end_hand()
+info = g.table(ps[0], 0)["info"]
+check("final hand reveals each bid and result", room.phase == "over" and all(info[k]["show"] == g.bidcards[k] and ("✅" if k == 0 else "❌") in info[k]["tags"][0] for k in range(3)), info)
 
 room, ps, g = table()
 check("button offered", len(btn(g, ps[0])) == 1)
@@ -83,6 +92,7 @@ for seed in range(3):
     room = server.Room("B%d" % seed)
     for k in range(3):
         room.add_player(f"B{k}")
+    room.players[room.host].unlocked_games = ["ninetynine"]
     room.switch_game("ninetynine"); room.settings["target"] = 60; room.start(); g = room.game
     def legal_play(i, c, _play=g.play):
         assert g.stage == "play" and c in g.hands[i] and c in g.legal(i), f"illegal bot card {c} for seat {i}"

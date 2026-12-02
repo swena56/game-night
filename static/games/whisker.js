@@ -124,11 +124,11 @@ UI.whisker = (() => {
   }
 
   // #46: during the countdown the host's browser asks for a maze shaped like its stage (tall on a portrait phone).
-  // Asked again if the stage settles into a different shape (the first view can land before the layout does);
-  // the server ignores a shape that wouldn't change the maze.
+  // Asked again if the stage settles into a different shape (the first view can land before the layout does, and a
+  // phone can turn); one that comes after the countdown shapes the next round's maze.
   function askFit() {
     const k = S?.whisker, stage = $('wkStage');
-    if (!k || S.phase !== 'playing' || k.stage !== 'countdown' || S.host !== S.me?.id || !stage?.clientWidth || !stage.clientHeight) return;
+    if (!k || S.phase !== 'playing' || !['countdown', 'play'].includes(k.stage) || S.host !== S.me?.id || !stage?.clientWidth || !stage.clientHeight) return;
     const a = stage.clientWidth / stage.clientHeight;
     if (fitFor === k.round && Math.abs(a - fitAsked) < 0.05 * fitAsked) return;
     fitFor = k.round; fitAsked = a;

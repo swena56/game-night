@@ -392,7 +392,7 @@ class Wordsmith(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} wins with {top} points!")
         else:
-            r.finish(None, f"🤝 Tie at {top} between {' & '.join(p.name for p in best)}.")
+            r.finish(None, f"🤝 Tie at {top} between {' & '.join(p.name for p in best)}.", draw=True)
 
     def meta(self, p):
         return f"{self.scores[p.id]} pts" if p.id in self.scores else ""

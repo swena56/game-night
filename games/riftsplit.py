@@ -91,6 +91,7 @@ class Board:
     def setup(self, level):
         self.level = level
         self.elapsed, self.rush = 0.0, 1.0
+        self.slow_until = 0.0   # a slow sealed just before the clear ends with the level (#545)
         self.lives = start_lives(level)
         self.hold = 0.0
         self.holding = False
@@ -209,6 +210,7 @@ class Board:
                             self.grid[y][x] = 1
                             self.filled += 1
                     half["st"] = "done"
+                    self.rev += 1   # (#558) the client stops drawing a done half: send the grid that now holds it
         if all(h["st"] != "grow" for h in w["h"]):
             self.walls.remove(w)
             before = self.event_id
@@ -444,6 +446,10 @@ class RiftSplit(Game):
         if self.frames % 2 == 0:
             self.room.push_fast(self.snapshot(now))
             for b in self.boards.values():
+                if b.rev != b.sent:
+                    b.regrid = 3   # (#558) a phone can miss a coalesced push: repeat a changed grid a few times
+                elif getattr(b, "regrid", 0):
+                    b.regrid -= 1
                 b.sent = b.rev
         return False
 
@@ -478,7 +484,7 @@ class RiftSplit(Game):
     def snapshot(self, now, full=False):
         every = full or self.frames % 30 == 0
         return {"rift": self.run, "tick": self.frames,
-                "boards": {pid: b.public(now, every or b.rev != b.sent) for pid, b in self.boards.items() if not b.departed}}
+                "boards": {pid: b.public(now, every or b.rev != b.sent or getattr(b, "regrid", 0) > 0) for pid, b in self.boards.items() if not b.departed}}
 
     def view(self, p):
         board = self.boards.get(p.id)

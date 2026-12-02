@@ -189,10 +189,10 @@ class NinetyNine(TrickGame):
         self.room.add_log("🧮 " + ", ".join(f"{self.nm(k)} {self.tricks[k]}/{self.bids[k]}" + (" ✅" if k in made else "") for k in range(3)), "big")
         if made:
             self.moment(("🎯 " + " & ".join(self.nm(k) for k in made) + f" made it: +{bonus}!"), "gold", "fanfare")
+        self.stage = "score"
         tgt = self.s["target"]
         if max(self.scores) >= tgt:
             return self.win_by_score(self.scores)
-        self.stage = "score"
         self.pause(self.deal, 4)
 
     # -- view

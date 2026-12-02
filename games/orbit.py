@@ -620,7 +620,7 @@ class Orbit(Game):
             best = min(tot[i] for i in here)
             tied = [i for i in here if tot[i] == best]
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {best} strokes between {' & '.join(self.name_of(i) for i in tied)}.")
+                return r.finish(None, f"🤝 A tie on {best} strokes between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
             w = tied[0]
             pars = sum(PAR[f] for f in self.features[:self.hole_no])
             rel = best - pars

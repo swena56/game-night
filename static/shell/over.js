@@ -227,7 +227,7 @@ let overNextOpen = null;  // { at, open }: the 🗳️ section's fold, for this 
 function renderVote(host, others) {
   const box = $('#overVote'); box.innerHTML = '';
   const seated = S.players.filter((p) => !p.spectator).length;
-  const fit = S.games.filter((g) => g.min <= seated && seated <= g.max);
+  const fit = S.games.filter((g) => gameAvailable(g) && g.min <= seated && seated <= g.max);
   const votes = S.votes || {}, mine = others ? votes[S.me.id] : overPick?.game;
   const voters = (id) => Object.entries(votes).filter(([, v]) => v === id).map(([pid]) => player(pid)).filter(Boolean);
   const tonight = S.history.map((h) => h.game);

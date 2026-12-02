@@ -92,7 +92,7 @@ for k, d in enumerate(G.sol):   # fill the rest
     if not st["g"][k]:
         room.act(ann, {"type": "put", "cell": k, "digit": d})
 check("sudoku: finishing ends Ann's puzzle", ann.id in G.done)
-pts = st["mine"] - 1 - 1 + 10 + 5
+pts = st["mine"] - st["wrong"] - st["hints"] + 10 + 5
 G.bank(room.players[[p for p in room.players if p != ann.id][0]])
 check("sudoku: score = right digits − slips − hints + finish + first", ann.g.score == pts, f"{ann.g.score} vs {pts}")
 check("sudoku: the solution shows after the puzzle", G.view(ann)["sudoku"]["sol"] == G.sol)
@@ -101,7 +101,7 @@ check("sudoku: the solution shows after the puzzle", G.view(ann)["sudoku"]["sol"
 room, ann = room_for("sudoku", bots=("easy",), hints=1, secs=0)
 G = room.game
 v = G.view(ann)["sudoku"]
-check("sudoku no clock: the view says so, and the round runs for hours", v["clock"] is False and v["left"] > 3600)
+check("sudoku no clock: the view says so and no round deadline is set", v["clock"] is False and G.end is None)
 check("sudoku hints=1: the view counts it", v["hintsLeft"] == 1)
 room.act(ann, {"type": "hint"})
 check("sudoku hints=1: one hint taken", G.view(ann)["sudoku"]["hintsLeft"] == 0)

@@ -271,7 +271,7 @@ class Safecracker(Game):
         ranked = sorted(live, key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 It's a tie! {text}")
+            return r.finish(None, f"🤝 It's a tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Safecracker! {text}")
 
     def on_timeout(self):

@@ -105,6 +105,7 @@
     <div id="list"></div>
     </div>
   </main>
+  <script src="/games/list.js"></script>
   <script>
     // Everything from a report goes into the page through textContent or .value: reports are untrusted input.
     const KINDS = { bug: '🐞 Bug', idea: '💡 Idea', table: '🎱 Table' };
@@ -450,7 +451,7 @@
       tick.onchange = () => { tick.checked ? picked.add(i.id) : picked.delete(i.id); syncBulk(); };
       meta.append(tick, el('b', '', `${KINDS[i.kind] || i.kind} #${i.id}`), el('span', '', new Date(i.at * 1000).toLocaleString()),
         el('span', '', i.source === 'admin' ? `added here${i.name ? ` for ${i.name}` : ''}` : i.name ? `from ${i.name}` : 'anonymous'));
-      if (ctx.game) meta.append(el('span', '', `${ctx.game} · ${ctx.phase}`));
+      if (ctx.game) meta.append(el('span', '', ctx.phase ? `${ctx.game} · ${ctx.phase}` : ctx.game));
       if (ctx.errors?.length) meta.append(el('span', '', `⚠️ ${ctx.errors.length} JS error(s)`));
       if (i.priority) meta.append(el('span', i.priority === 'high' ? 'badge high' : '', { high: '▲ High', low: '▼ Low', none: '⊘ None' }[i.priority] || i.priority));
       if (needsCheck(i)) meta.append(el('span', 'badge', '👀 Needs your check'));
@@ -570,17 +571,22 @@
       const isTable = i?.kind === 'table';
       const [kindRow, kind] = field('Kind', choose(Object.entries(KINDS).filter(([k]) => isTable ? k === 'table' : k !== 'table')), i?.kind || 'bug');
       const [prioRow, priority] = field('Priority', choose(PRIORITIES), i?.priority || '');
+      const curGame = gameOf(i || {});
+      const catalogGames = (window.GAME_CATALOG?.games || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+      const gameOpts = [['', 'General (no game)'], ...catalogGames.map((g) => [g.id, g.name])];
+      if (curGame && !catalogGames.some((g) => g.id === curGame)) gameOpts.push([curGame, curGame]);
+      const [gameRow, game] = field('Game', choose(gameOpts), curGame);
       const [nameRow, name] = field('From (optional)', Object.assign(el('input'), { maxLength: 16 }), i?.name || '');
       const [textRow, text] = field('Report', Object.assign(el('textarea'), { rows: 4, maxLength: 2000, required: true, minLength: 5 }), i?.text || '');
       const [noteRow, note] = field('Admin note (players never see this)', Object.assign(el('textarea'), { rows: 2, maxLength: 4000 }), i?.note || '');
-      const top = el('div', 'row'); top.append(kindRow, prioRow, nameRow);
+      const top = el('div', 'row'); top.append(kindRow, prioRow, gameRow, nameRow);
       const close = () => { if (i) { drafts.delete(i.id); render(); } else $('addBox').replaceChildren(); };
       const submit = el('button', 'primary', i ? '💾 Save' : '➕ Add'); submit.type = 'submit';
       const buttons = el('div', 'row'); buttons.append(submit, button('Cancel', close));
       const shots = shotField(form, i?.images || []);
       form.append(el('b', '', i ? `Editing #${i.id}` : 'New report'), top, textRow, shots.box, noteRow, buttons);
       // only what was changed is sent, so saving a note can't undo someone else's edit of the text
-      const read = () => ({ kind: kind.value, priority: priority.value, name: name.value, text: text.value, note: note.value });
+      const read = () => ({ kind: kind.value, priority: priority.value, game: game.value, name: name.value, text: text.value, note: note.value });
       const before = read();
       form.onsubmit = async (event) => {
         event.preventDefault();

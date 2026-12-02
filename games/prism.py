@@ -688,7 +688,7 @@ class Prism(Game):
             w = r.players[leaders[0]]
             r.finish(w, f"🏆 {w.name} wins Prism Pop with {top:,} points!")
         else:
-            r.finish(None, f"🤝 A tie at {top:,} points!")
+            r.finish(None, f"🤝 A tie at {top:,} points!", draw=True)
 
     def on_leave(self, p):
         r = self.room

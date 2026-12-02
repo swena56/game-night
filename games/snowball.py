@@ -858,7 +858,7 @@ class Snowball(Game):
         tied = [i for i in ranked if (self.kids[i].points, self.kids[i].hits) == (self.kids[top].points, self.kids[top].hits)]
         self.stage = "done"
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {self.kids[top].points} between {' & '.join(self.name_of(i) for i in tied)}.")
+            return r.finish(None, f"🤝 A tie on {self.kids[top].points} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
         if not self.frozen_ever[top] and self.pl(top):
             self.award(self.seats[top], "untouched")
         pts = self.kids[top].points
@@ -872,7 +872,7 @@ class Snowball(Game):
         pts = [self.team_points(0), self.team_points(1)]
         hits = [sum(self.kids[i].hits for i in here if self.side(i) == t) for t in (0, 1)]
         if (pts[0], hits[0]) == (pts[1], hits[1]):
-            return r.finish(None, f"🤝 A draw: {self.TEAM_NAMES[0]} {pts[0]}, {self.TEAM_NAMES[1]} {pts[1]}.")
+            return r.finish(None, f"🤝 A draw: {self.TEAM_NAMES[0]} {pts[0]}, {self.TEAM_NAMES[1]} {pts[1]}.", draw=True)
         w = 0 if (pts[0], hits[0]) > (pts[1], hits[1]) else 1
         team = [i for i in here if self.side(i) == w]
         best = max(team, key=lambda i: (self.kids[i].points, self.kids[i].hits))

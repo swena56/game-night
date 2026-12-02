@@ -121,6 +121,10 @@ class TwentyOne(Game):
             self.room.add_log("🔀 Fresh shoe.")
         return self.shoe.pop()
 
+    def present(self, i):
+        p = self.pl(i)
+        return p is not None and not p.eliminated
+
     def live(self, i):
         p = self.pl(i)
         return p is not None and not p.eliminated and self.chips[i] > 0
@@ -260,6 +264,10 @@ class TwentyOne(Game):
 
     def next_player(self, after):
         for i in range(after + 1, len(self.seats)):
+            if not self.present(i):  # left the table: their hands stand as they are
+                for h in self.hands[i]:
+                    h["done"] = True
+                continue
             if self.bets[i] and not all(h["done"] for h in self.hands[i]):
                 self.cur[i] = next(k for k, h in enumerate(self.hands[i]) if not h["done"])
                 return self.room.begin_turn(self.seats[i])
@@ -407,15 +415,20 @@ class TwentyOne(Game):
     def finish_game(self):
         r = self.room
         names = [self.pl(i).name if self.pl(i) else "?" for i in range(len(self.seats))]
-        if len(self.seats) == 1:
+        if len(self.seats) == 1 and self.present(0):
             c = self.chips[0]
             if c > START_CHIPS:
                 return r.finish(self.pl(0), f"🏆 {names[0]} leaves the table with {c} chips (+{c - START_CHIPS})!")
             return r.finish(None, f"🎩 The house wins: {names[0]} leaves with {c} chips.")
-        order = sorted(range(len(self.seats)), key=lambda i: -self.chips[i])
+        order = sorted((i for i in range(len(self.seats)) if self.present(i)), key=lambda i: -self.chips[i])
+        if not order:
+            return r.finish(None, "Everyone left.")
+        if len(order) == 1:  # everyone else left: the last one at the table takes it
+            w = order[0]
+            return r.finish(self.pl(w), f"🏆 {names[w]} wins with {self.chips[w]} chips — the last one at the table!")
         text = " · ".join(f"{names[i]} {self.chips[i]}" for i in order)
         if self.chips[order[0]] == self.chips[order[1]]:
-            return r.finish(None, f"🤝 A tie at the top! {text}")
+            return r.finish(None, f"🤝 A tie at the top! {text}", draw=True)
         r.finish(self.pl(order[0]), f"🏆 {names[order[0]]} wins with {self.chips[order[0]]} chips! {text}")
 
     # -- actions
@@ -497,10 +510,11 @@ class TwentyOne(Game):
         if self.stage == "bet" and not self.bets[i]:
             if all(self.bets[j] or not self.live(j) for j in range(len(self.seats))) and any(self.bets):
                 self.deal()
-        elif self.stage == "play" and r.turn == p.id:
-            for h in self.hands[i]:
+        else:
+            for h in self.hands[i]:  # whatever they hold stands; nobody waits on them
                 h["done"] = True
-            self.next_player(i)
+            if self.stage == "play" and r.turn == p.id:
+                self.next_player(i)
 
     # -- view
 

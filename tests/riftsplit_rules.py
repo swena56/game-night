@@ -31,6 +31,25 @@ check("third wall refused", not b.can_place(30, 10))
 for _ in range(600):
     b.step(R.STEP, 0)
 check("both walls finish", not b.walls)
+# #558: when one half of a wall reaches its end the grid changes, so rev moves on and the grid is sent;
+# otherwise the client drops the done half and it blinks out until the next full grid
+b = R.Board(random.Random(3), 1)
+b.sim = True
+b.balls = [[30.5, 20.5, 0.0, 0.0]]
+check("short-half wall placed", b.place(5, 2, True))
+w = b.walls[0]
+rev0, done = b.rev, False
+for _ in range(600):
+    b.step(R.STEP, 0)
+    if b.walls and any(h["st"] == "done" and h["room"] for h in w["h"]) and any(h["st"] == "grow" for h in w["h"]):
+        done = True
+        break
+check("one half done while the other grows", done)
+check("a finished half bumps rev (#558)", b.rev > rev0, (rev0, b.rev))
+grid = b.public(0, b.rev != rev0).get("g", "")
+short = next(h for h in w["h"] if h["st"] == "done")
+check("the sent grid holds the finished half", grid and all(grid[y * R.W + x] == "1" for x, y in b.half_cells(w, short)))
+
 for level, speed in enumerate((4.9, 5.7, 6.5, 6.62), start=1):
     board = R.Board(random.Random(1), level)
     check(f"level {level} orb speed is {speed}", math.isclose(R.ball_speed(level), speed)
@@ -48,6 +67,10 @@ check("level 4 onward retains orb counts, lives, and seal goals",
 check("early goals are gentle", abs(R.level_goal(1) - 0.52) < 1e-9 and R.level_goal(5) < 0.6)
 check("walls slow down gently with level, floor 12", R.grow_speed(1) == 15.0 and R.grow_speed(31) == 12.0 and R.grow_speed(50) == 12.0)
 check("fewer power-ups from level 9", len([q for q in R.Board(random.Random(1), 10).pickups if q[2] != "heart"]) == 1)
+_s = R.Board(random.Random(1), 1)
+_s.slow_until = 10 ** 12
+_s.next_level()
+check("a slow power-up does not carry into the next level (#545)", _s.slow_until == 0.0)
 check("orbs capped", len(R.Board(random.Random(1), 40).balls) <= R.MAX_ORBS)
 check("lives capped", R.Board(random.Random(1), 40).lives <= R.MAX_LIVES)
 check("speed capped", R.ball_speed(99) <= 11.0)

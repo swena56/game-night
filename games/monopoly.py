@@ -53,6 +53,9 @@ class Monopoly(Game):
         'auction_shark': ('🔨', 'Bargain hunter', 'Win a property at auction below list price'),
         'tycoon': ('🎩', 'Real estate tycoon', 'Win a game with $3,000 or more net worth'),
         'jailbird': ('🎲', 'Lucky break', 'Roll doubles to escape from jail'),
+        'utilities': ('💡', 'Power couple', 'Own both utilities at once'),
+        'first_build': ('🏠', 'First foundation', 'Build your first house on a monopoly'),
+        'skyline': ('🏙️', 'Skyline builder', 'Own 10 or more buildings at once'),
     }
     settings_schema={'turn_limit': ('Game length', [(400, '400 turns, then largest estate'), (0, 'Until one player remains')], 400)}
     howto=['Roll and travel around the board. Passing GO pays $200.', 'Buy unowned properties; pay rent when you land on another player’s property.', 'Own every street in a colour group to build evenly: four houses become a hotel.', 'Use Sell building or Mortgage to raise cash. Last player solvent wins.', 'Declined properties go to auction. Trade properties and cash with other players.', 'Use a jail card, pay $50, or try doubles to leave jail. Debts trigger automatic liquidation. With the 400-turn limit, the largest estate wins; the host can instead play until one remains.']
@@ -70,6 +73,7 @@ class Monopoly(Game):
         if i not in DATA or not self.owns_group(p, i): return
         if DATA[i][4]: self.award(p, 'monopolist')
         elif DATA[i][2] == 'rail': self.award(p, 'rail_baron')
+        elif DATA[i][2] == 'utility': self.award(p, 'utilities')
     def rent(self,i,roll):
         d=DATA[i]; owner=self.room.players[self.owners[i]]
         if i in self.mortgaged: return 0
@@ -276,7 +280,9 @@ class Monopoly(Game):
                 if not d[4] or not self.owns_group(p,i) or any(n in self.mortgaged for n in group) or b>=5 or b>min(self.buildings.get(n,0) for n in group): raise GameError('Build evenly on an unmortgaged complete colour group.')
                 if p.g.money<d[4]: raise GameError('Not enough cash.')
                 p.g.money-=d[4]; self.buildings[i]=b+1
+                self.award(p, 'first_build')
                 if self.buildings[i]==5: self.award(p, 'hotelier')
+                if sum(n for idx, n in self.buildings.items() if self.owners.get(idx) == p.id) >= 10: self.award(p, 'skyline')
             elif t=='sell':
                 if not b or b<max(self.buildings.get(n,0) for n in group): raise GameError('Sell buildings evenly.')
                 p.g.money+=d[4]//2; self.buildings[i]=b-1

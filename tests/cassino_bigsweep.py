@@ -25,6 +25,7 @@ def table(on=None):
     r = server.Room("TEST")
     for k in range(2):
         r.add_player(f"P{k}")
+    r.players[r.host].unlocked_games = ["cassino"]
     r.switch_game("cassino")
     if on is not None:
         r.settings["bigsweep"] = on

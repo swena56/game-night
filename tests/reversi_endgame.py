@@ -26,6 +26,12 @@ check("the X-square move reports its exact immediate corner danger", 9 in hints 
 check("a move with no corner reply is reported as safer", 20 in hints and not hints[20]["corners"], str(hints.get(20)))
 check("flip counts match the move rules", all(h["flips"] == len(R.flips(board, 0, c)) for c, h in hints.items()))
 
+wave = [None] * 64
+for cell, owner in [(0, 0), (1, 1), (2, 1), (3, 1), (4, 1), (13, 1), (21, 1), (29, 1), (37, 1), (45, 0), (56, 0), (57, 1)]:
+    wave[cell] = owner
+check("tidal wave is labeled as another turn", R.endgame_hints(tuple(wave), 0, True)[5]["again"] is True)
+check("same move without tidal gives no extra turn", R.endgame_hints(tuple(wave), 0, False)[5]["again"] is False)
+
 r = server.Room("ENDGAME")
 white, black = r.add_player("White"), r.add_player("Black")
 r.switch_game("reversi")

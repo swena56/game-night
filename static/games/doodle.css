@@ -158,6 +158,8 @@
 .dd-3d { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: 12px; background: #2a1d3d;
   opacity: 0; transform: rotateY(-70deg) scale(.9); transform-origin: left center; transition: opacity .45s ease, transform .6s cubic-bezier(.2, 1.2, .4, 1); }
 .dd-3d.in { opacity: 1; transform: none; }
+.dd-3d.out { opacity: 0; transform: rotateY(55deg) scale(.88); transform-origin: right center; pointer-events: none;
+  transition: opacity .55s ease .25s, transform .65s cubic-bezier(.4, 0, .2, 1) .25s; }
 .dd-3d canvas { display: block; width: 100%; height: 100%; }
 .dd-3d-tip { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 4px 12px; border-radius: 999px;
   background: #140f24cc; color: #e8dff8; border: 1px solid #ffffff28; font-size: 11px; font-weight: 800; letter-spacing: .03em; white-space: nowrap; pointer-events: none; backdrop-filter: blur(4px); }
@@ -408,3 +410,13 @@ body.kb-open .dd .dd-top { display: none; }
 /* The 3D board keeps the house rules visible while pieces move. */
 .dd-3d-rules { position: absolute; z-index: 3; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 6px 12px; border-radius: 12px; background: #17102de8; color: #fff; text-align: center; font-size: clamp(10px, 2.4cqw, 14px); font-weight: 700; line-height: 1.35; pointer-events: none; }
 .dd-3d-rules[hidden] { display: none; }
+
+/* Collapsible level board details & compact mobile keyboard layout (#482, #488) */
+#ddBoardDetails > summary { cursor: pointer; font-weight: 800; font-size: 1.05em; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+#ddBoardDetails > summary::after { content: '▾'; font-size: 12px; opacity: .7; transition: transform .2s; }
+#ddBoardDetails:not([open]) > summary::after { transform: rotate(-90deg); }
+.dd.typing .dd-top { gap: 4px; margin-bottom: 2px; }
+.dd.typing .dd-pcard { padding: 3px 6px; font-size: 11px; }
+.dd.typing .dd-bar { margin: 2px 0; }
+.dd.typing .dd-hint { margin: 2px 0; }
+.dd.typing .dd-status { display: none; }

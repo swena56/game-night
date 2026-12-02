@@ -187,10 +187,10 @@ UI.monopoly = (() => {
     clearTimeout(cardTimer); cardTimer = 0;
     lastRoll = null; lastCardId = null; lastAuctionKey = null; hoverIdx = -1; celebratedOver = false; tokenPos = {}; prevMoney = {}; prevBuildings = {}; prevOwners = {}; generations = {}; shownPos = {}; shownJail = {}; selected = 0;
     glFailed = false; glSyncedOnce = false; orthographic = false; follow = true; shortcutPending = false;
-    // A saved choice wins; otherwise phones open on the readable Top 2D board and larger screens on 3D (#540)
+    // A saved choice wins; otherwise default to the readable Top 2D board (#540)
     let savedView = null;
     try { savedView = localStorage.getItem('monopoly.view'); } catch {}
-    mode2d = savedView ? savedView === '2d' : !!window.matchMedia?.('(max-width: 600px)').matches;
+    mode2d = savedView ? savedView === '2d' : true;
 
     main.innerHTML = `<div class="mp ${mode2d ? 'is-2d' : 'is-3d'}">
       <div class="mp-toolbar">
@@ -229,6 +229,7 @@ UI.monopoly = (() => {
         <div id="mpSpacePreview" class="mp-space-preview" aria-hidden="true" hidden></div>
         <div id="mpFloatLayer" class="mp-float-layer" aria-hidden="true"></div>
         <div id="mpCardPopup" class="mp-card-popup" role="status" aria-live="polite" hidden></div>
+        <div id="mpHoldModal" class="mp-hold-modal" role="dialog" aria-label="Manage property" hidden></div>
         <div id="mpVictoryBanner" class="mp-victory-banner" role="status" aria-live="polite" hidden></div>
       </div>
       <div class="mp-controls"><p id="mpMessage" role="status" aria-live="polite"></p><div id="mpActions"></div></div>
@@ -552,6 +553,13 @@ UI.monopoly = (() => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
         ['modal', 'chatPanel', 'prefsPanel', 'gameMenu'].some((id) => $(id)?.hidden === false)) return;
 
+    const holdModal = $('mpHoldModal');
+    if (e.key === 'Escape' && holdModal && !holdModal.hidden) {
+      e.preventDefault();
+      holdModal.hidden = true;
+      return;
+    }
+
     const inTextControl = !!e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
     const k = e.key.toLowerCase();
     // 3D board view & navigation shortcuts work even after clicking a toolbar button (still yield to text/select inputs)
@@ -634,7 +642,7 @@ UI.monopoly = (() => {
       const x = r.cx - span / 2 + col * TOKEN_GAP;
       const innerTop = pos === 0 || pos === 10; // bottom corners: inner edge is their top
       const y = innerTop ? r.top + TOKEN_PCT * 0.75 + row * TOKEN_GAP : r.top + r.height - TOKEN_PCT * 0.75 - row * TOKEN_GAP;
-      return { x, y, side: 'corner' };
+      return { x, y, side: innerTop ? 'corner' : 'top' };
     }
     const perRow = Math.min(2, count), row = Math.floor(slot / 2), col = slot % 2;
     const along = (col - (perRow - 1) / 2) * TOKEN_GAP;
@@ -824,13 +832,24 @@ UI.monopoly = (() => {
     }
     if (active && m.stage === 'buy') actions = `<button class="primary" data-action="buy" ${m.players[s.me.id].money < m.spaces[m.players[s.me.id].position].price ? 'disabled' : ''}>Buy for $${m.spaces[m.players[s.me.id].position].price} <small>(B)</small></button><button data-action="decline">Auction / Pass</button>`;
     if (active && m.stage === 'end') actions = '<button class="primary" data-action="end">End turn → <small>(Enter)</small></button>';
-    if (active && m.stage === 'auction') actions = `<label class="mp-bid-wrap">Bid $ <input id="mpBid" type="number" min="${m.auction.bid + 1}" max="${m.players[s.me.id].money}" value="${m.auction.bid + 10}"></label><button class="primary" data-action="bid">Bid</button><button data-action="pass">Pass</button>`;
+    if (active && m.stage === 'auction') actions = `<label class="mp-bid-wrap">Bid $ <input id="mpBid" type="number" min="${m.auction.bid + 1}" max="${m.players[s.me.id].money}" value="${Math.min(m.players[s.me.id].money, m.auction.bid + 10)}"></label><button type="button" class="mp-bid-step" data-step="10">+$10</button><button type="button" class="mp-bid-step" data-step="50">+$50</button><button class="primary" data-action="bid">Bid</button><button data-action="pass">Pass</button>`;
     if (active && m.stage === 'trade') actions = '<button class="primary" data-action="accept_trade">Accept trade</button><button data-action="reject_trade">Decline</button>';
     if ($('mpActions').dataset.markup !== actions) {
       $('mpActions').innerHTML = actions;
       $('mpActions').dataset.markup = actions;
     }
     $('mpActions').querySelectorAll('button').forEach((b) => {
+      if (b.dataset.step) {
+        b.onclick = () => {
+          const inp = $('mpBid');
+          if (!inp) return;
+          const max = Number(inp.max) || 0;
+          const min = Number(inp.min) || 1;
+          const cur = Number(inp.value) || (min - 1);
+          inp.value = String(Math.min(max, Math.max(min, cur + Number(b.dataset.step))));
+        };
+        return;
+      }
       b.onclick = () => (b.dataset.action === 'bid'
         ? ctx.quiet(ctx.act('bid', { amount: Number($('mpBid').value) }))
         : action(b.dataset.action));
@@ -920,9 +939,10 @@ UI.monopoly = (() => {
       const r = tileRect2d(i), owner = m.seats.indexOf(sp.owner), b = sp.buildings, landed = m.move && m.move.to === i;
       const sideCls = r.side !== 'corner' ? `mp-${r.side}` : `corner mp-corner-${i}`;
       const hasBand = !!(sp.group && sp.group !== 'rail' && sp.group !== 'utility');
+      const tileIcon = sp.group === 'rail' ? '🚂' : sp.group === 'utility' ? (i === 12 ? '💡' : '🚰') : '';
       const shortName = tileLabel(sp, i);
       const footer = sp.price ? '$' + sp.price : i === 0 ? '→ $200' : special[i] || '✦';
-      return `<button class="mp-tile ${sideCls} ${hasBand ? 'has-band' : ''} ${selected === i ? 'selected' : ''} ${landed ? 'landed' : ''} ${sp.group}" style="left:${r.left.toFixed(4)}%;top:${r.top.toFixed(4)}%;width:${r.width.toFixed(4)}%;height:${r.height.toFixed(4)}%;${owner >= 0 ? `--owner-color:${colors[owner % colors.length]};` : ''}" data-index="${i}" aria-pressed="${selected === i}" aria-label="${esc([sp.name, sp.price ? 'Price $' + sp.price : '', sp.owner ? 'Owned by ' + player(sp.owner) : sp.price ? 'Available for purchase' : '', b ? (b === 5 ? 'Hotel' : b + (b === 1 ? ' house' : ' houses')) : '', sp.mortgaged ? 'Mortgaged' : ''].filter(Boolean).join(', '))}" title="${esc(sp.name)}${sp.price ? ' · $' + sp.price : ''}${sp.owner ? ' · ' + esc(player(sp.owner)) : ''}${b ? ' · ' + (b === 5 ? 'Hotel' : b + ' houses') : ''}">${hasBand ? '<span class="mp-band"></span>' : ''}<span class="mp-tile-body"><span class="mp-tile-name">${esc(shortName)}</span><span class="mp-price">${footer}</span></span>${owner >= 0 ? `<i class="mp-owner" style="background:${colors[owner % colors.length]}"></i>` : ''}${b ? `<span class="mp-buildings">${b === 5 ? '<i class="hotel"></i>' : '<i></i>'.repeat(b)}</span>` : ''}${sp.mortgaged ? '<span class="mp-mortgage">M</span>' : ''}</button>`;
+      return `<button class="mp-tile ${sideCls} ${hasBand ? 'has-band' : ''} ${selected === i ? 'selected' : ''} ${landed ? 'landed' : ''} ${sp.group}" style="left:${r.left.toFixed(4)}%;top:${r.top.toFixed(4)}%;width:${r.width.toFixed(4)}%;height:${r.height.toFixed(4)}%;${owner >= 0 ? `--owner-color:${colors[owner % colors.length]};` : ''}" data-index="${i}" aria-pressed="${selected === i}" aria-label="${esc([sp.name, sp.price ? 'Price $' + sp.price : '', sp.owner ? 'Owned by ' + player(sp.owner) : sp.price ? 'Available for purchase' : '', b ? (b === 5 ? 'Hotel' : b + (b === 1 ? ' house' : ' houses')) : '', sp.mortgaged ? 'Mortgaged' : ''].filter(Boolean).join(', '))}" title="${esc(sp.name)}${sp.price ? ' · $' + sp.price : ''}${sp.owner ? ' · ' + esc(player(sp.owner)) : ''}${b ? ' · ' + (b === 5 ? 'Hotel' : b + ' houses') : ''}">${hasBand ? '<span class="mp-band"></span>' : ''}<span class="mp-tile-body">${tileIcon ? `<span class="mp-tile-icon" aria-hidden="true">${tileIcon}</span>` : ''}<span class="mp-tile-name">${esc(shortName)}</span><span class="mp-price">${footer}</span></span>${owner >= 0 ? `<i class="mp-owner" style="background:${colors[owner % colors.length]}"></i>` : ''}${b ? `<span class="mp-buildings">${b === 5 ? '<i class="hotel"></i>' : '<i></i>'.repeat(b)}</span>` : ''}${sp.mortgaged ? '<span class="mp-mortgage">M</span>' : ''}</button>`;
     }).join('');
     if ($('mpTiles').dataset.markup !== tileMarkup) {
       $('mpTiles').innerHTML = tileMarkup;
@@ -938,7 +958,29 @@ UI.monopoly = (() => {
       b.onblur = () => previewSpace(-1);
       b.onmouseenter = () => previewSpace(Number(b.dataset.index));
       b.onmouseleave = () => { if (document.activeElement !== b) previewSpace(-1); };
+      let holdTimer = 0, heldLong = false, startX = 0, startY = 0;
+      b.onpointerdown = (e) => {
+        heldLong = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          heldLong = true;
+          const idx = +b.dataset.index;
+          selected = idx;
+          if (gl) gl.setSelected(selected);
+          openHoldModal(idx);
+        }, 450);
+      };
+      b.onpointermove = (e) => {
+        if (holdTimer && Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+          clearTimeout(holdTimer);
+          holdTimer = 0;
+        }
+      };
+      b.onpointerup = b.onpointercancel = b.onpointerleave = () => { clearTimeout(holdTimer); holdTimer = 0; };
       b.onclick = () => {
+        if (heldLong) { heldLong = false; return; }
         selected = +b.dataset.index;
         pauseFollow();
         if (gl) gl.setSelected(selected);
@@ -1081,6 +1123,51 @@ UI.monopoly = (() => {
       }
     });
     lastRoll = m.rollId;
+  }
+
+  function openHoldModal(idx) {
+    const modal = $('mpHoldModal'), m = S?.monopoly;
+    if (!modal || !m) return;
+    const sp = m.spaces[idx];
+    if (!sp || !sp.price) return;
+    const mine = sp.owner === S.me?.id, active = S.turn === S.me?.id && S.phase === 'playing' && !S.paused && !ctx?.readOnly && !S.me?.spectator;
+    const group = m.spaces.filter((x) => x.group && x.group === sp.group);
+    const ownedInGrp = sp.owner && group.length ? group.filter((x) => x.owner === sp.owner).length : 0;
+    const complete = !!(sp.group && group.length && group.every((x) => x.owner === sp.owner));
+    const clear = group.every((x) => !x.mortgaged);
+    const money = m.players?.[S.me?.id]?.money || 0;
+    const min = group.length ? Math.min(...group.map((x) => x.buildings)) : 0;
+    const max = group.length ? Math.max(...group.map((x) => x.buildings)) : 0;
+    const canBuild = !!(active && mine && sp.houseCost && complete && clear && sp.buildings < 5 && sp.buildings <= min && money >= sp.houseCost && m.stage !== 'auction');
+    const canSell = !!(active && mine && sp.buildings && sp.buildings >= max && m.stage !== 'auction');
+    const canMortgage = !!(active && mine && (sp.mortgaged ? money >= Math.ceil(sp.price / 2 * 1.1) : group.every((x) => !x.buildings)) && (m.stage !== 'auction' || !sp.mortgaged));
+    const hasBand = !!(sp.group && sp.group !== 'rail' && sp.group !== 'utility');
+    const hint = !mine ? (sp.owner ? `Owned by ${player(sp.owner)}` : 'Unowned property')
+      : !active ? 'Manage properties on your turn.'
+      : sp.houseCost && !complete ? `Own all ${group.length} in this colour set to build (${ownedInGrp}/${group.length}).`
+      : sp.houseCost && !clear ? 'Lift mortgages in this group before building.'
+      : sp.houseCost && sp.buildings > min ? 'Build evenly across the colour group.'
+      : sp.houseCost && sp.buildings < 5 && money < sp.houseCost ? `Need $${sp.houseCost} to build.`
+      : '';
+    modal.innerHTML = `<div class="mp-hold-card ${esc(sp.group || '')}">
+      ${hasBand ? '<span class="mp-hold-band"></span>' : ''}
+      <div class="mp-hold-head"><strong>${esc(sp.name)}</strong><button type="button" class="mp-hold-close" aria-label="Close">✕</button></div>
+      <p class="mp-hold-meta">${sp.owner ? `Owner: ${esc(player(sp.owner))}` : `Unowned · $${sp.price}`}${sp.houseCost ? ` · House $${sp.houseCost}` : ''}${sp.buildings ? ` · ${sp.buildings === 5 ? '🏨 Hotel' : sp.buildings + ' 🏠'}` : ''}${sp.mortgaged ? ' · Mortgaged' : ''}</p>
+      ${mine ? `<div class="mp-hold-btns">
+        ${sp.houseCost ? `<button type="button" class="primary" data-act="build" ${canBuild ? '' : 'disabled'}>🏠 Build ($${sp.houseCost})</button><button type="button" data-act="sell" ${canSell ? '' : 'disabled'}>Sell</button>` : ''}
+        <button type="button" data-act="${sp.mortgaged ? 'unmortgage' : 'mortgage'}" ${canMortgage ? '' : 'disabled'}>${sp.mortgaged ? `Lift ($${Math.ceil(sp.price / 2 * 1.1)})` : `Mortgage (+$${Math.floor(sp.price / 2)})`}</button>
+      </div>` : ''}
+      ${hint ? `<p class="mp-hold-hint">${esc(hint)}</p>` : ''}
+    </div>`;
+    modal.hidden = false;
+    modal.querySelector('.mp-hold-close').onclick = () => { modal.hidden = true; };
+    modal.onclick = (e) => { if (e.target === modal) modal.hidden = true; };
+    modal.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.onclick = () => {
+        ctx.act(btn.dataset.act, { property: idx });
+        modal.hidden = true;
+      };
+    });
   }
 
   return { mount, render, unmount, overDelay: 3400 };

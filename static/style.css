@@ -1987,3 +1987,5 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
 .picker.as-list .game-tile small { display: block; position: static; transform: none; flex: none; height: auto; max-width: 40%; padding: 0; border: 0; background: none; font-size: var(--fs-xs); }
 .picker.as-list .game-tile :is(.tile-stars, .tile-new, .wishes) { position: static; flex: none; }
 .picker.as-list .game-tile .tile-unhide { position: static; }
+
+.game-tile.locked { opacity: .55; filter: grayscale(.65); cursor: not-allowed; }

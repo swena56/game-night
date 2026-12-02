@@ -51,15 +51,15 @@ check("payout: bonus only for a winner in the set", D.payout({1: 12, 2: 5, 3: 0,
 # off: a long-trailing winner pays the plain 5
 r, g, (ann, bo) = room(longshot=False)
 finish_with(r, g, 4, [4, 5], D.LAG + 3)
-check("off: no bonus, no moment", ann.g.score == 6 and g.result["long"] == [] and not any("Long shot" in m.get("text", "") for m in r.log if isinstance(m, dict)))
+check("off: no bonus, no moment", ann.g.score == 8 and g.result["long"] == [] and not any("Long shot" in m.get("text", "") for m in r.log if isinstance(m, dict)))
 
 # on: lag at the threshold pays +3 a ticket; one short pays nothing extra
 r, g, (ann, bo) = room(longshot=True, races=1)
 finish_with(r, g, 4, [4, 5], D.LAG)
-check("on: winner that trailed by 6 pays 5+3", ann.g.score == 9 and bo.g.score == 9 and g.result["long"] == [4], ann.g.score)
+check("on: winner that trailed by 6 pays 5+3", ann.g.score == 11 and bo.g.score == 11 and g.result["long"] == [4], ann.g.score)
 r, g, (ann, bo) = room(longshot=True, races=1)
 finish_with(r, g, 4, [4, 5], D.LAG - 1)
-check("on: one square short pays plain", ann.g.score == 6 and g.result["long"] == [])
+check("on: one square short pays plain", ann.g.score == 8 and g.result["long"] == [])
 # both copies of the horse in one hand pay twice; a 2nd place horse never gets the bonus
 r, g, (ann, bo) = room(longshot=True, races=1)
 finish_with(r, g, 4, [4, 4], D.LAG)
@@ -142,7 +142,7 @@ g.lag[2] = D.LAG + 2
 a = r.players[r.turn]
 g.dice = [1, 3, 4]
 g.act(a, {"type": "move", "order": [0, 1, 2]})
-check("edge: a qualified 2nd-place horse gets no bonus", g.result["long"] == [] and ann.g.score == 3 and bo.g.score == 5, (ann.g.score, bo.g.score))
+check("edge: a qualified 2nd-place horse gets no bonus", g.result["long"] == [] and ann.g.score == 4 and bo.g.score == 6, (ann.g.score, bo.g.score))
 
 # edge: dead heat, only one of the two winners qualified; holders of other horses get nothing extra
 r, g, (ann, bo) = room(longshot=True, races=1)
@@ -154,7 +154,7 @@ g.lag[1] = D.LAG
 a = r.players[r.turn]
 g.dice = [1, 2, 3]        # 1 gallops to 12, 2 trots to 12, 3 stumbles (stays 0)
 g.act(a, {"type": "move", "order": [0, 1, 2]})
-check("edge: dead heat pays the bonus only to the qualified winner", g.result["long"] == [1] and ann.g.score == 9 and bo.g.score == 6, (ann.g.score, bo.g.score, g.result["long"]))
+check("edge: crossing stops the next horse before it can tie", g.result["long"] == [1] and ann.g.score == 9 and bo.g.score == 4, (ann.g.score, bo.g.score, g.result["long"]))
 
 # edge: a player with no ticket on the long shot gets nothing extra
 r, g, (ann, bo) = room(longshot=True, races=1)
@@ -171,7 +171,7 @@ g.lag[4] = D.LAG
 a = r.players[r.turn]
 g.dice = [4, 5, 6]
 g.act(a, {"type": "move", "order": [0, 1, 2]})
-check("edge: holders of other horses get no bonus", ann.g.score == 11 and bo.g.score == 2, (ann.g.score, bo.g.score))
+check("edge: holders of other horses get no bonus", ann.g.score == 11 and bo.g.score == 6, (ann.g.score, bo.g.score))
 
 # edge: lag is measured from the leader after each move; a tie for the lead and the opening are no gap
 r, g, (ann, bo) = room(longshot=True)

@@ -357,7 +357,8 @@ class Archery(Game):
         if not so:
             self.streak[i] = self.streak[i] + 1 if gold else 0
             bonus = 1 if self.streak[i] >= STREAK else 0
-        prize_pts = sum(q["pts"] for q in hit)
+        burnt_out = fire and not gold
+        prize_pts = 0 if burnt_out else sum(q["pts"] for q in hit)
         pts = 0 if so else base + bonus + prize_pts
         self.shot_id += 1
         arrow = {"o": i, "x": round(x, 3), "y": round(y, 3), "ax": round(ax, 3), "ay": round(ay, 3), "ring": ring, "id": self.shot_id}
@@ -387,18 +388,19 @@ class Archery(Game):
         elif is_x:
             self.moment(f"🎯 {nm}: DEAD CENTRE", "gold", "good", at=at)
         for q in hit:
+            prize_note = "no bonus: fire arrow burned out" if burnt_out else f"+{q['pts']}"
             if q["k"] == "apple":
                 self.award(self.seats[i], "apple")
-                self.moment(f"🍎 {nm} shoots the apple: +{q['pts']}", "gold", "fanfare", at=at)
+                self.moment(f"🍎 {nm} shoots the apple: {prize_note}", "gold", "fanfare", at=at)
             elif q["k"] == "gold":
-                self.moment(f"🎈 {nm} pops the GOLD balloon: +{q['pts']}", "gold", "fanfare", at=at)
+                self.moment(f"🎈 {nm} pops the GOLD balloon: {prize_note}", "gold", "fanfare", at=at)
         if split:
             self.award(self.seats[i], "split")
             self.moment(f"🏹 {nm} SPLITS AN ARROW", "cool", "boom", at=at)
         if bonus and self.streak[i] == STREAK:
             self.award(self.seats[i], "streak")
             self.moment(f"✨ {nm}: three golds in a row! +1 a gold while it lasts", "good", None, at=at)
-        self.shot = {**arrow, "pts": pts, "x10": is_x, "prizes": [dict(q) for q in hit], "split": split,
+        self.shot = {**arrow, "pts": pts, "x10": is_x, "prizes": [{**q, "pts": 0 if burnt_out else q["pts"]} for q in hit], "split": split,
                      "apple": next(({"x": q["x"], "y": q["y"]} for q in hit if q["k"] == "apple"), None),
                      "breath": breath, "fire": fire, "bonus": bonus, "streak": self.streak[i], "t": t, "fly": fly, "slow": slow,
                      "ph": round(age, 3) if self.swing else None, "so": so}
@@ -452,7 +454,7 @@ class Archery(Game):
                 left = [i for i in self.shootoff if self.present(i)]
                 if len(left) == 1:
                     return r.finish(self.pl(left[0]), f"🏆 {self.name_of(left[0])} wins Wind Archery with {self.points[left[0]]} points!")
-                return r.finish(None, f"🤝 A tie on {self.points[left[0]] if left else 0}, even after a shoot-off.")
+                return r.finish(None, f"🤝 A tie on {self.points[left[0]] if left else 0}, even after a shoot-off.", draw=True)
             ranked = self.ranking(here)
             top = ranked[0]
             tied = [i for i in ranked if self.points[i] == self.points[top]]

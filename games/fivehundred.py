@@ -327,15 +327,15 @@ class FiveHundred(TrickGame):
         self.moment(text, "gold" if made else "bad", "fanfare" if made else "boom")
         tgt = self.s["target"]
         if self.score[bs] >= tgt and made:
-            return self.room.finish(self.pl(bs), f"🏆 {self.side_name(bs)} {self.verb()} {self.score[bs]} and win{self.s_()} Five Hundred!")
+            return self.finish_side(bs, f"🏆 {self.side_name(bs)} {self.verb()} {self.score[bs]} and win{self.s_()} Five Hundred!")
         if self.score[bs] <= -tgt:
             others = [s for s in range(self.sides) if s != bs]
             w = max(others, key=lambda s: self.score[s])
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(bs)} sink to {self.score[bs]}: {self.side_name(w)} win{'' if self.teams else 's'}!")
+            return self.finish_side(w, f"🏆 {self.side_name(bs)} sink to {self.score[bs]}: {self.side_name(w)} win{'' if self.teams else 's'}!")
         over = [s for s in range(self.sides) if self.score[s] >= tgt]
         if over:
             w = max(over, key=lambda s: self.score[s])
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(w)} {self.verb()} {self.score[w]} and win{self.s_()} Five Hundred!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} {self.verb()} {self.score[w]} and win{self.s_()} Five Hundred!")
         self.stage = "score"
         self.pause(self.deal, 4)
 

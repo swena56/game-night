@@ -267,3 +267,5 @@ body.focus .rs-cabinet { width: min(100%, 1100px); }
 .rs-clock { display: block; font-size: .7rem; line-height: 1.1; color: #9fb8ee; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rs-clock[hidden] { display: none; }
 .rs-clock.rs-low { color: #ff7a8a; font-weight: 800; }
+/* (#550) a tall screen shows the field turned on its side (24 wide × 40 tall), so it fills the phone instead of a third of it */
+.rs-cabinet.rs-tall .rs-stage { aspect-ratio: 24 / 40; width: min(100%, calc((var(--room) - 180px) * 3 / 5)); }   /* score row, goal bar and controls take ~175px */

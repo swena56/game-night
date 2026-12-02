@@ -22,10 +22,8 @@ class PuzzleRace(Game):
     noun = "puzzle"
     BOT = {"easy": 9.0, "normal": 6.0, "hard": 3.5}   # seconds per bot move (± 30%)
     first_bonus = FIRST   # 0 for games with no race to finish first
-    NO_CLOCK = 6 * 3600   # what a "secs" setting of 0 (no clock) means
-
     def round_secs(self):
-        return self.s["secs"] or self.NO_CLOCK
+        return self.s["secs"]
 
     # -- for subclasses
     def new_puzzle(self, rng):
@@ -99,6 +97,11 @@ class PuzzleRace(Game):
         p.g.cleared = 0
         p.g.secs = 0.0
         self.ids.append(p.id)
+        if len(self.ids) > 1:
+            # Keep the current grid's rules fixed, including old saved games.
+            if not hasattr(self, "round_solo") and getattr(self, "stage", None) == "play":
+                self.round_solo = self.solo
+            self.solo = False
         if getattr(self, "stage", None) == "play":
             self.st[p.id] = self.fresh()
 
@@ -107,16 +110,18 @@ class PuzzleRace(Game):
 
     def next_round(self):
         self.round += 1
+        self.round_solo = self.solo
         self.mark_round()
         about = self.new_puzzle(self.prng)
         self.st = {pid: self.fresh() for pid in self.ids}
         self.done = {}         # pid -> seconds to finish
+        self.first_bonus_id = None
         self.banked = set()
         self.gained = {}
         self.plans = []
         self.stage = "play"
         self.t0 = self.now()
-        self.end = self.t0 + self.round_secs()
+        self.end = self.t0 + self.round_secs() if self.round_secs() else None
         for p in self.live():
             if p.bot:
                 self.plan(p)
@@ -131,19 +136,27 @@ class PuzzleRace(Game):
         self.plans.sort()
 
     def sync(self):
-        self.room.deadline = self.next_event() - self.skew
+        event = self.next_event()
+        self.room.deadline = event - self.skew if event is not None else None
 
     def next_event(self):
-        return min([self.end] + [t for t, _ in self.plans[:1]])
+        # Ignore old saved six-hour deadlines for untimed play rounds.
+        end = self.end if self.stage != "play" or self.round_secs() else None
+        events = ([end] if end is not None else []) + [t for t, _ in self.plans[:1]]
+        return min(events) if events else None
 
     def bot_ready(self):
-        return self.room.phase == "playing" and self.now() >= self.next_event()
+        event = self.next_event()
+        return self.room.phase == "playing" and event is not None and self.now() >= event
 
     def bot_tick(self):
         self.process()
 
     def on_timeout(self):
-        gap = self.next_event() - self.now()
+        event = self.next_event()
+        if event is None:
+            return
+        gap = event - self.now()
         if gap > 0:
             self.skew += gap
         self.process()
@@ -171,7 +184,7 @@ class PuzzleRace(Game):
                 self.plan(p)
         if self.stage != "play":
             return
-        if now >= self.end or not self.waiting_on():
+        if (self.round_secs() and now >= self.end) or not self.waiting_on():
             return self.reveal()
         self.sync()
 
@@ -183,7 +196,7 @@ class PuzzleRace(Game):
     def act(self, p, a):
         if p.id not in self.ids or p.eliminated:
             raise GameError("You're watching this game.")
-        if self.stage != "play" or self.now() >= self.end:
+        if self.stage != "play" or (self.round_secs() and self.now() >= self.end):
             raise GameError(f"This {self.noun} is over.")
         if p.id in self.done:
             raise GameError(f"You've finished this {self.noun}.")
@@ -203,6 +216,8 @@ class PuzzleRace(Game):
         secs = self.now() - self.t0
         self.done[p.id] = secs
         first = len(self.done) == 1 and not self.solo and self.first_bonus
+        if first:
+            self.first_bonus_id = p.id
         p.g.cleared += 1
         p.g.secs += secs
         self.plans = [x for x in self.plans if x[1] != p.id]
@@ -232,13 +247,13 @@ class PuzzleRace(Game):
         return [p for p in self.live() if self.playing(p.id)] if self.stage == "play" else []
 
     def reveal(self):
-        first = min(self.done, key=self.done.get) if self.done and not self.solo else None
+        first = getattr(self, "first_bonus_id", min(self.done, key=self.done.get) if self.done and not self.solo else None)
         for p in self.live():
             pts = self.points(p) if p.id in self.st else 0
             if p.id in self.done:
                 pts += CLEAR + (self.first_bonus if p.id == first else 0)
             else:
-                p.g.secs += self.round_secs()
+                p.g.secs += self.round_secs() or max(0.0, self.now() - self.t0)
             pts = max(0, pts)
             if not self.scored_live():
                 p.g.score += pts
@@ -265,7 +280,7 @@ class PuzzleRace(Game):
         ranked = sorted(live, key=lambda q: (-q.g.score, q.g.secs))
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score and abs(ranked[0].g.secs - ranked[1].g.secs) < 1:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins {self.name}! {text}")
 
     def on_leave(self, p):
@@ -296,7 +311,8 @@ class PuzzleRace(Game):
             "stage": self.stage, "round": self.round, "rounds": self.s["rounds"],
             "done": p.id in self.done, "banked": p.id in self.banked,
             "playing": p.id in self.ids and not p.eliminated,
-            "left": max(0.0, self.end - self.now()), "secs": self.round_secs() if self.stage == "play" else REVEAL_SECS,
+            "left": max(0.0, self.end - self.now()) if self.end is not None and (self.stage != "play" or self.round_secs()) else 0,
+            "secs": self.round_secs() if self.stage == "play" else REVEAL_SECS,
             "clock": bool(self.s.get("secs")),
             "rivals": [{"id": q.id, "prog": self.progress(q.id) if q.id in self.st else [0, 1],
                         "done": round(self.done[q.id]) if q.id in self.done else None, "banked": q.id in self.banked,

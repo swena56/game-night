@@ -39,7 +39,7 @@ class ShipCrew(Game):
         "The cargo forecast compares docking with the next reroll. It shows your chances of gaining or losing cargo and reaching any active pot or raid threshold.",
         "No crew after three rolls scores 0. Most cargo after the last round wins.",
         f"Alone, average {SOLO_PER_ROUND} cargo a round to win.",
-        "🍺 Pub pot: everyone antes 1 💰 a round and the round's best cargo takes the pot (a tie rolls it over). Most coins wins.",
+        "🍺 Pub pot: everyone antes 1 💰 a round and the round's best cargo takes the pot (a tie rolls it over). On the last round tied best cargo splits it evenly; leftover coins stay unawarded. If nobody scores cargo, the pot is unawarded. Most coins wins.",
         "🦜 Parrot (once a game): after your first roll, ask the parrot for a 4th roll that turn.",
         "🏴‍☠️ Raids: dock with 11 or 12 cargo and you plunder 2 from whoever leads (not you).",
     ]
@@ -69,6 +69,7 @@ class ShipCrew(Game):
             p.g.best = 0
             p.g.coins = PURSE
             p.g.haul = None  # this round's cargo, for the pot
+            p.g.round_played = False
             p.g.parrot = bool(self.s.get("parrot", True))  # the extra roll is still unspent
         self.pot = 0
         self.round = 1
@@ -105,7 +106,10 @@ class ShipCrew(Game):
             share, self.pot = divmod(self.pot, len(best))
             for q in best:
                 q.g.coins += share
-            self.room.add_log(f"🍺 A tie on the last round: {' & '.join(q.name for q in best)} split the pot.", "question")
+            remainder = f" {self.pot} 💰 remain unawarded." if self.pot else ""
+            self.room.add_log(f"🍺 A tie on the last round: {' & '.join(q.name for q in best)} receive {share} 💰 each.{remainder}", "question")
+        elif self.round >= self.s["rounds"]:
+            self.room.add_log(f"🍺 No cargo scored on the last round: {self.pot} 💰 remain unawarded.", "question")
         else:
             self.room.add_log(f"🍺 No single best cargo: the pot ({self.pot} 💰) rolls over.")
 
@@ -222,6 +226,7 @@ class ShipCrew(Game):
         p.g.score += pts
         p.g.best = max(p.g.best, pts)
         p.g.haul = pts
+        p.g.round_played = True
         raided = None
         if self.loaded():
             r.add_log(f"⚓ {p.name} docks with {pts} cargo → {p.g.score}.", "question")
@@ -238,6 +243,14 @@ class ShipCrew(Game):
             self.award(p, "full_hold")
             self.moment(f"📦 {p.name}: FULL HOLD, 12 cargo!", "gold", "fanfare")
         self.turns += 1
+        self.finish_round_if_ready()
+        if r.phase != "playing":
+            return
+        r.advance()
+        self.begin(r.turn)
+
+    def finish_round_if_ready(self):
+        r = self.room
         live = self.players()
         if self.turns >= len(live):
             self.settle()
@@ -245,10 +258,10 @@ class ShipCrew(Game):
                 return self.finish()
             self.round += 1
             self.turns = 0
+            for q in live:
+                q.g.round_played = False
             r.add_log(f"🔔 Round {self.round} of {self.s['rounds']}.")
             self.ante()
-        r.advance()
-        self.begin(r.turn)
 
     def finish(self):
         r = self.room
@@ -265,12 +278,12 @@ class ShipCrew(Game):
             best = [q for q in live if rank(q) == top]
             if len(best) == 1:
                 return r.finish(best[0], f"🏆 {best[0].name} wins with {top[0]} 💰!")
-            return r.finish(None, f"🤝 Tie at {top[0]} 💰 and {top[1]} cargo between {' & '.join(q.name for q in best)}.")
+            return r.finish(None, f"🤝 Tie at {top[0]} 💰 and {top[1]} cargo between {' & '.join(q.name for q in best)}.", draw=True)
         top = max(q.g.score for q in live)
         best = [q for q in live if q.g.score == top]
         if len(best) == 1:
             return r.finish(best[0], f"🏆 {best[0].name} wins with {top} cargo!")
-        r.finish(None, f"🤝 Tie at {top} cargo between {' & '.join(q.name for q in best)}.")
+        r.finish(None, f"🤝 Tie at {top} cargo between {' & '.join(q.name for q in best)}.", draw=True)
 
     def on_timeout(self):
         p = self.room.players.get(self.room.turn)
@@ -283,12 +296,25 @@ class ShipCrew(Game):
         r = self.room
         if p.id in self.seats and len(self.seats) > 1:
             was_turn = r.turn == p.id
+            if not hasattr(p.g, "round_played"):
+                # Older saves have only a turn count; reconstruct the seats
+                # already played from the current turn and table order.
+                order = [pid for pid in r.order if pid in self.seats and pid in r.players and not r.players[pid].eliminated]
+                index = order.index(r.turn) if r.turn in order else 0
+                played = {order[(index - step) % len(order)] for step in range(1, min(self.turns, len(order)) + 1)}
+                for pid in order:
+                    r.players[pid].g.round_played = pid in played
+            if getattr(p.g, "round_played", False):
+                self.turns = max(0, self.turns - 1)
             self.seats.remove(p.id)
             p.eliminated = True
             r.add_log(f"{p.name} left the game.")
             if len(self.seats) == 1:
                 w = r.players[self.seats[0]]
                 return r.finish(w, f"🏳️ {p.name} left — {w.name} wins!")
+            self.finish_round_if_ready()
+            if r.phase != "playing":
+                return
             if was_turn:
                 r.advance()
                 self.begin(r.turn)

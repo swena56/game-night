@@ -69,6 +69,13 @@ function toast(msg, action = null) {
   }
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), action ? 5000 : 2800);
 }
+function parseRetryAfter(header) {
+  if (!header) return 0;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) return Math.max(0, parseInt(trimmed, 10));
+  const at = Date.parse(trimmed);
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0;
+}
 async function api(path, body) {
   let r;
   try {
@@ -78,7 +85,14 @@ async function api(path, body) {
   }
   const j = await r.json().catch(() => ({ error: 'Bad response' }));
   // 5xx from a proxy or a restarting server is worth retrying; a bug in the game (j.bug) isn't
-  if (!r.ok) throw Object.assign(new Error(j.error || 'Request failed'), { network: r.status >= 500 && !j.bug });
+  if (!r.ok) {
+    const retryAfter = r.status === 429 ? parseRetryAfter(r.headers.get('Retry-After')) : 0;
+    throw Object.assign(new Error(j.error || 'Request failed'), {
+      network: r.status >= 500 && !j.bug,
+      status: r.status,
+      retryAfter,
+    });
+  }
   return j;
 }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -144,7 +158,7 @@ function ask(text, { ok = 'OK', cancel = 'Cancel', danger = false, title = '', b
     $('#modalTitle').textContent = title; $('#modalTitle').hidden = !title;
     $('#modalText').textContent = text; $('#modalText').hidden = !text;
     $('#modalBody').innerHTML = ''; if (body) $('#modalBody').append(body);
-    $('#modalOk').textContent = ok; $('#modalOk').className = danger ? 'danger' : 'primary';
+    $('#modalOk').textContent = ok; $('#modalOk').className = danger ? 'danger' : 'primary'; $('#modalOk').disabled = false;
     $('#modalCancel').textContent = cancel || ''; $('#modalCancel').hidden = !cancel;
     const before = document.activeElement;
     const key = (e) => {
@@ -243,12 +257,26 @@ async function reportDialog(kind = 'bug') {
   try { await reportForm(kind); } finally { release(); }
 }
 
+function formatRetryWait(secs) {
+  const s = Math.max(0, Math.ceil(secs));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60), rem = s % 60;
+  return rem ? `${m}m ${rem}s` : `${m}m`;
+}
+
 async function reportForm(kind, retry = {}) {
   const {
     draft = '', includeDetails = true, endorsed = false,
     game = S && gameInfo(), gameContext = game ? reportContext() : null,
+    errorMsg = '', retryAt = 0,
   } = retry;
   const body = el('div', 'report');
+  let statusNotice = null;
+  if (errorMsg || retryAt > Date.now()) {
+    statusNotice = el('p', 'hint left', errorMsg);
+    statusNotice.setAttribute('role', 'status');
+    statusNotice.style.color = 'var(--danger)';
+  }
   const kinds = el('div', 'seg');
   for (const [value, label] of [['bug', '🐞 Bug'], ['idea', '💡 Suggestion']]) {
     const lab = el('label', 'seg-opt');
@@ -276,14 +304,22 @@ async function reportForm(kind, retry = {}) {
   const pre = el('pre', 'report-pre'); pre.hidden = true;
   const perfect = el('input'); perfect.type = 'checkbox'; perfect.id = 'reportPerfect'; perfect.checked = endorsed;
   const context = () => perfect.checked ? gameContext : reportContext();
-  peek.onclick = () => { pre.textContent = JSON.stringify(context(), null, 2); pre.hidden = !pre.hidden; };
+  const baseGameId = () => (perfect.checked ? game?.id : S?.gameId) || null;
+  const payloadContext = () => {
+    if (include.checked) return context();
+    const id = baseGameId();
+    return id ? { game: id } : {};
+  };
+  peek.onclick = () => { pre.textContent = JSON.stringify(payloadContext(), null, 2); pre.hidden = !pre.hidden; };
+  include.onchange = () => { if (!pre.hidden) pre.textContent = JSON.stringify(payloadContext(), null, 2); };
   const perfectRow = el('label', 'check'); perfectRow.append(perfect, `👍 ${game?.name || 'This game'} is perfect, nothing to fix`);
   perfectRow.hidden = !game;
   perfect.onchange = () => {
     text.disabled = perfect.checked; kinds.hidden = perfect.checked;
-    if (!pre.hidden) pre.textContent = JSON.stringify(context(), null, 2);
+    if (!pre.hidden) pre.textContent = JSON.stringify(payloadContext(), null, 2);
   };
   perfect.onchange();
+  if (statusNotice) body.append(statusNotice);
   body.append(kinds, perfectRow, textLabel, prompt, text, count, details,
     el('p', 'hint left', 'Technical details can include game settings, recent game events, browser information and recent errors.'), peek, pre,
     el('p', 'hint left', 'Sent to whoever runs this Game Night server, along with your name.'));
@@ -293,29 +329,65 @@ async function reportForm(kind, retry = {}) {
   // on an already-focused box may not bring it up. The player's own tap does.
   if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => (perfect.checked ? perfect : text).focus(), 50);
 
-  if (!(await ask('', { title: 'Report a bug or suggest an idea', body, ok: 'Send' }))) return;
+  const askPromise = ask('', { title: 'Report a bug or suggest an idea', body, ok: 'Send' });
+  let retryTimer = 0;
+  if (retryAt > Date.now() && statusNotice) {
+    const okBtn = $('#modalOk');
+    const atTime = new Date(retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const tick = () => {
+      const rem = Math.ceil((retryAt - Date.now()) / 1000);
+      if (rem > 0) {
+        statusNotice.textContent = `Too many reports sent. Try again in ${formatRetryWait(rem)} (at ${atTime}).`;
+        okBtn.disabled = true;
+        okBtn.textContent = `Send (${formatRetryWait(rem)})`;
+      } else {
+        clearInterval(retryTimer);
+        retryTimer = 0;
+        statusNotice.textContent = 'You can try sending again now.';
+        statusNotice.style.color = 'var(--ok)';
+        okBtn.disabled = false;
+        okBtn.textContent = 'Send';
+      }
+    };
+    tick();
+    retryTimer = setInterval(tick, 1000);
+  }
+  const confirmed = await askPromise;
+  if (retryTimer) clearInterval(retryTimer);
+  if (!confirmed) return;
   const selected = body.querySelector('input[name=reportKind]:checked').value;
   const chosen = perfect.checked ? 'idea' : selected;
   const note = perfect.checked ? `👍 Perfect as is: ${game.name}` : text.value;
-  const reopen = () => reportForm(selected, {
-    draft: text.value, includeDetails: include.checked, endorsed: perfect.checked, game, gameContext,
+  const reopen = (extra = {}) => reportForm(selected, {
+    draft: text.value, includeDetails: include.checked, endorsed: perfect.checked, game, gameContext, ...extra,
   });
   if (note.trim().length < 5) {
     toast('Please describe it in a few words.');
-    return reopen();
+    return reopen({ errorMsg: 'Please describe it in a few words.' });
   }
-  const gameId = perfect.checked ? game.id : S?.gameId;
+  const gameId = baseGameId();
   try {
     const res = await api('/api/feedback', {
       kind: chosen, text: note, name: S?.me.name || $('#name').value,
-      context: include.checked ? context() : {},
+      context: payloadContext(),
     });
     if (gameId) store('feedbackGames', [...new Set([...(load('feedbackGames') || []), gameId])]);
+    const unlocked = Profile.unlockNextGame(gameId);
+    if (unlocked) {
+      if (S) quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
+      if (typeof fillSoloGames === 'function') fillSoloGames();
+    }
     if (S?.phase === 'lobby' && !$('#lobby').hidden) renderLobby();
-    toast(`Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`);
+    const baseMsg = `Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`;
+    toast(unlocked ? `${baseMsg} 🔓 Unlocked ${unlocked.icon} ${unlocked.name}!` : baseMsg);
   } catch (e) {
-    toast(e.message);
-    return reopen();
+    const retryAfter = e.retryAfter || 0;
+    const nextRetryAt = retryAfter > 0 ? Date.now() + retryAfter * 1000 : 0;
+    const msg = retryAfter > 0
+      ? `Too many reports sent. Try again in ${formatRetryWait(retryAfter)}.`
+      : e.message;
+    toast(msg);
+    return reopen({ errorMsg: msg, retryAt: nextRetryAt });
   }
 }
 const logHasEntries = () => $('#log').childElementCount > 0;
@@ -647,7 +719,7 @@ addEventListener('beforeunload', (e) => {
 // the first time that game is picked or shown (it used to be 50+ scripts, ~1 MB, before the first screen).
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
-const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'] };  // helpers a game's screen needs first
+const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'] };  // helpers a game's screen needs first
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
 // (a game with no rules of its own) or a slow one never holds the game up: the board just draws unstyled for a moment.
@@ -735,7 +807,7 @@ function syncLook(s, force = false) {
   quiet(act('look', want));
 }
 Profile.onLook = () => { if (S) syncLook(S, true); };
-Profile.onSynced = () => { if (S) syncLook(S, true); if (!$('#home').hidden) { Profile.homeLine($('#homeLevel')); paintHomeIcon(); } };
+Profile.onSynced = () => { if (S) { syncLook(S, true); quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() })); } if (!$('#home').hidden) { Profile.homeLine($('#homeLevel')); paintHomeIcon(); } };
 function onState(s) {
   const prev = S;
   s.games ??= prev?.games ?? [];  // the server sends the game catalogue once per connection
@@ -751,6 +823,10 @@ function onState(s) {
     store('recentGames', [s.gameId, ...(load('recentGames') || []).filter((g) => g !== s.gameId)].slice(0, 6));
   }
   const news = Profile.onState(s);  // 🏆 lifetime record on this device: a new ★, personal best or milestone
+  const mineLevels = s.players.find((p) => p.id === s.me.id)?.categoryLevels || {};
+  const levels = Profile.categoryLevels();
+  const unlockedGames = Profile.unlockedGames();
+  if (Object.entries(levels).some(([cat, lvl]) => (mineLevels[cat] || 1) !== lvl)) quiet(act('category_progress', { levels, unlockedGames }));
   if (news.length) setTimeout(() => toast(news.join(' · ')), 1500);
   if (news.some((n) => n.startsWith('🆙'))) syncLook(s, true);  // a level-up shows at the table straight away
   if (prev && prev.phase === 'playing' && s.phase === 'over' && !firstState) {
@@ -1086,9 +1162,9 @@ function renderLog(ui, view) {
 // ---------- replays
 async function startReplay() {
   try {
-    const { frames } = await api('/api/replay', session);
+    const { frames, dropped = 0 } = await api('/api/replay', session);
     if (frames.length < 2) return toast('No replay for that game.');
-    replay = { frames, i: 0, timer: null };
+    replay = { frames, dropped, i: 0, timer: null };
     $('#rpSlider').max = frames.length - 1;
     $('#replayBar').hidden = false;
     document.body.classList.add('replaying');
@@ -1106,7 +1182,9 @@ function showFrame(seek = false) {
   const fresh = !prev || f.log.at(-1)?.id !== prev.log.at(-1)?.id;
   const turnName = f.players.find((p) => p.id === f.turn)?.name;
   const caption = fresh || !turnName ? f.log.at(-1)?.text ?? '' : `${turnName} to move`;
-  $('#replayCaption').textContent = `Move ${replay.i} / ${replay.frames.length - 1} — ${caption}`;
+  const off = replay.dropped || 0;
+  const tag = off ? ` (latest ${replay.frames.length}, ${off} earlier trimmed)` : '';
+  $('#replayCaption').textContent = `Move ${replay.i + off} / ${replay.frames.length - 1 + off}${tag} — ${caption}`;
   const reset = seek && mounted === f.gameId && UI[f.gameId]?.resetReplay;
   if (reset) reset();
   renderGame(f, true, Boolean(reset));
@@ -1379,7 +1457,9 @@ function fillSoloGames() {
     const o = el('option', '', label + (st ? '  ' + Profile.starText(st) : newTags && !Profile.tried(id) ? '  · new' : ''));
     o.value = id; sel.append(o);
   }
-  sel.value = was || load('unmask.soloGame') || 'unmask';
+  const wanted = was || load('unmask.soloGame') || 'unmask';
+  const choice = CATALOG.find((g) => g.id === wanted);
+  sel.value = choice && gameAvailable(choice) ? wanted : (CATALOG.find((g) => gameAvailable(g))?.id || 'unmask');
   showSoloPick();
   $('#gameCount').textContent = SOLO_GAMES.length;
   Profile.homeLine($('#homeLevel'));
@@ -1397,7 +1477,7 @@ async function renderHomeShelf() {
   const mix = (id) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 100003, day);
   const mine = [...(load('favGames') || []), ...(load('recentGames') || [])];
   const ids = [...new Set([...mine, ...games.map((g) => g.id).sort((a, b) => mix(a) - mix(b))])].filter((id) => !isHidden(id));
-  const list = ids.map((id) => games.find((g) => g.id === id)).filter((g) => g && SOLO_GAMES.some(([s]) => s === g.id));
+  const list = ids.map((id) => games.find((g) => g.id === id)).filter((g) => g && gameAvailable(g) && SOLO_GAMES.some(([s]) => s === g.id));
   const grid = $('#homeTiles'), current = $('#soloGame').value;
   const tile = (g) => {
     const b = gameTile(g, 0, current);
@@ -1429,9 +1509,37 @@ $('#recordBtn').onclick = () => Profile.show(pickSolo).then(() => { Profile.home
 $('#homeLevel').onclick = () => $('#recordBtn').click();
 Profile.sync(300);  // ✨ back up (and on a cleared browser, bring back) the lifetime record
 // 🧰 Utilities: the tools that are not games, in a box over the home screen. ✕, Escape, a tap outside or Back closes it.
-function onUtilsBack() { $('#utils').hidden = true; }
+let utilsBefore = null;
+function utilsFocusables() {
+  return [...$('#utils').querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((x) => !x.disabled && x.offsetParent !== null);
+}
+function onUtilsKey(e) {
+  if ($('#utils').hidden || !$('#modal').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUtils(); return; }
+  if (e.key !== 'Tab') return;
+  const f = utilsFocusables();
+  if (!f.length) return;
+  const i = f.indexOf(document.activeElement);
+  if (i < 0) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+  else if (e.shiftKey && i === 0) { e.preventDefault(); f.at(-1).focus(); }
+  else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+}
+function onUtilsBack() {
+  $('#utils').hidden = true;
+  document.removeEventListener('keydown', onUtilsKey);
+  const target = utilsBefore?.isConnected && document.contains(utilsBefore) ? utilsBefore : $('#utilsBtn');
+  utilsBefore = null;
+  if (target && target.offsetParent !== null) try { target.focus({ preventScroll: true }); } catch {}
+}
 function closeUtils() { if (!$('#utils').hidden) { onUtilsBack(); backClosed(onUtilsBack); } }
-function openUtils() { $('#utils').hidden = false; backOpen(onUtilsBack); $('#bingoToolsBtn').focus(); }
+function openUtils() {
+  utilsBefore = document.activeElement;
+  $('#utils').hidden = false;
+  document.addEventListener('keydown', onUtilsKey);
+  backOpen(onUtilsBack);
+  $('#bingoToolsBtn').focus();
+}
 // Close the box, then load the page. Closing steps back over the box's history entry, so wait for that to land first:
 // a page load started before it would be cancelled.
 function leaveUtils(url) {
@@ -1442,7 +1550,6 @@ function leaveUtils(url) {
 $('#utilsBtn').onclick = openUtils;
 $('#utilsX').onclick = closeUtils;
 $('#utils').onclick = (e) => { if (e.target === e.currentTarget) closeUtils(); };
-$('#utils').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeUtils(); $('#utilsBtn').focus(); } };
 // the feedback inbox only opens on the device running the server, so only that device gets the link
 const isLocalhost = () => ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 $('#feedbackInboxLink').addEventListener('click', (e) => {
@@ -1455,18 +1562,24 @@ $('#feedbackInboxLink').hidden = !isLocalhost();
 // 🔵 Bingo tools: a local-only screen (no room); Back returns to Utilities
 $('#bingoToolsBtn').onclick = () => needUI('bingotools').then(() => {
   let open = true;
-  const toUtils = () => { show('home'); $('#utils').hidden = false; };  // its Back entry is still on the stack
+  const toUtils = () => { show('home'); $('#utils').hidden = false; document.addEventListener('keydown', onUtilsKey); $('#bingoToolsBtn').focus(); };  // its Back entry is still on the stack
   const onBack = () => { if (!open) return; open = false; toUtils(); };
   show('bingoTools');
+  document.removeEventListener('keydown', onUtilsKey);
   $('#utils').hidden = true;
   backOpen(onBack);
   UI.bingotools.open($('#bingoTools'), { toast, sfx, confetti, ask, back: () => { if (!open) return; open = false; backClosed(onBack); toUtils(); } });
 }).catch(() => toast('The Bingo tools did not load: check the connection.'));
 $('#lobbyRecordBtn').onclick = () => Profile.show();
-$('#createBtn').onclick = () => api('/api/create', { name: $('#name').value }).then(enter).catch((e) => toast(e.message));
+$('#createBtn').onclick = () => api('/api/create', { name: $('#name').value, categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }).then(enter).catch((e) => toast(e.message));
 let publicRoomData = [];
+let publicRoomTimer = null, publicRoomRequest = 0, publicRoomPendingRender = false;
 function renderPublicRooms() {
-  const list = $('#publicRoomList'), query = $('#publicRoomSearch').value.trim().toLowerCase();
+  const list = $('#publicRoomList');
+  // Keep a focused Join/Watch button in place until the player leaves the list.
+  if (list.contains(document.activeElement)) { publicRoomPendingRender = true; return; }
+  publicRoomPendingRender = false;
+  const query = $('#publicRoomSearch').value.trim().toLowerCase();
   const rooms = publicRoomData.filter((room) => `${room.game} ${room.host}`.toLowerCase().includes(query));
   list.replaceChildren();
   if (!rooms.length) { list.append(el('p', 'hint', query ? 'No rooms match your search.' : 'No public rooms are available right now.')); return; }
@@ -1485,24 +1598,51 @@ function renderPublicRooms() {
     row.append(info, join); list.append(row);
   }
 }
-async function refreshPublicRooms() {
-  $('#publicRoomList').textContent = 'Looking for rooms…';
+async function refreshPublicRooms({ quiet = false } = {}) {
+  const request = ++publicRoomRequest;
+  if (!quiet && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').textContent = 'Looking for rooms…';
   try {
     const response = await fetch('/api/public-rooms', { cache: 'no-store' });
     if (!response.ok) throw new Error();
-    publicRoomData = (await response.json()).rooms;
+    const rooms = (await response.json()).rooms;
+    if (request !== publicRoomRequest) return;
+    if (quiet && JSON.stringify(rooms) === JSON.stringify(publicRoomData)) return;
+    publicRoomData = rooms;
     renderPublicRooms();
-  } catch { $('#publicRoomList').textContent = 'Could not load rooms. Try refreshing.'; }
+  } catch {
+    if (!quiet && request === publicRoomRequest && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').textContent = 'Could not load rooms. Try refreshing.';
+  }
 }
-$('#publicRooms').ontoggle = () => { if ($('#publicRooms').open) refreshPublicRooms(); };
-$('#publicRoomRefresh').onclick = refreshPublicRooms;
+function schedulePublicRooms() {
+  clearTimeout(publicRoomTimer);
+  publicRoomTimer = null;
+  if (!$('#publicRooms').open || document.hidden) return;
+  publicRoomTimer = setTimeout(() => {
+    if (!$('#home').hidden) refreshPublicRooms({ quiet: true });
+    schedulePublicRooms();
+  }, 15000);
+}
+$('#publicRooms').ontoggle = () => {
+  if ($('#publicRooms').open && !document.hidden) refreshPublicRooms();
+  else publicRoomRequest++;
+  schedulePublicRooms();
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) publicRoomRequest++;
+  else if ($('#publicRooms').open && !$('#home').hidden) refreshPublicRooms({ quiet: true });
+  schedulePublicRooms();
+});
+$('#publicRoomList').addEventListener('focusout', () => {
+  setTimeout(() => { if (publicRoomPendingRender) renderPublicRooms(); }, 0);
+});
+$('#publicRoomRefresh').onclick = () => refreshPublicRooms();
 $('#publicRoomSearch').oninput = renderPublicRooms;
 // Play solo starts at once; Options first stops in the lobby (bots seated) to change settings before Start.
 async function solo(startNow) {
   const game = $('#soloGame').value;
   store('unmask.soloGame', game);
   try {
-    enter(await api('/api/create', { name: $('#name').value, game }));
+    enter(await api('/api/create', { name: $('#name').value, game, categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
     for (let i = 0; i < (SOLO_BOTS[game] ?? 1); i++) await act('add_bot', { level: $('#soloLevel').value });
     if (startNow) await act('start');
     else scrollToSettings(SOLO_BOTS[game] ?? 1);
@@ -1517,7 +1657,7 @@ function scrollToSettings(bots, tries = 40) {
 $('#pinballEditorBtn').onclick = () => leaveUtils('/pinball-editor.html');
 $('#lobbyEditorBtn').onclick = () => { location.href = '/pinball-editor.html'; };
 // the button shows unless the server has the table editor switched off (GAME_NIGHT_EDITOR=0)
-fetch('/api/dev').then((r) => r.json()).then((d) => { window.gnEditor = !!d.editor; $('#pinballEditorBtn').hidden = !d.editor; inboxLink(d.inbox); }).catch(() => {});
+fetch('/api/dev').then((r) => r.json()).then((d) => { window.gnEditor = !!d.editor; window.gnAdmin = !!d.admin; if (d.admin && typeof renderHomeShelf === 'function') renderHomeShelf(); $('#pinballEditorBtn').hidden = !d.editor; inboxLink(d.inbox); }).catch(() => {});
 // on another device the server says whether this one may have the feedback admin (a development server, never production)
 function inboxLink(state) {
   const a = $('#feedbackInboxLink');
@@ -1899,7 +2039,7 @@ if (puttCourseParam && !roomParam) {
   const cleanUrl = new URL(location.href);
   cleanUrl.searchParams.delete('putt');
   history.replaceState(history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-  api('/api/create', { name: $('#name').value, game: 'putt', course_code: puttCourseParam })
+  api('/api/create', { name: $('#name').value, game: 'putt', categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames(), course_code: puttCourseParam })
     .then(enter)
     .catch((e) => { show('home'); toast(e.message); });
 } else if (session && (!roomParam || roomParam === session.code)) connect();

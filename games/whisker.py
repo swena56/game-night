@@ -19,10 +19,11 @@ DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]  # up, right, down, left
 # Widths are 1 mod 4 (so the centre column is a passage) and heights 3 mod 4 (so the den sits on a room row).
 SIZES = {1: (21, 19), 2: (25, 19), 3: (25, 23)}   # by mice; 4+ → BIG
 BIG = (29, 23)
-# #46: the same crowds on a portrait phone get a maze about as many cells big but taller than wide, so it fills
-# the screen instead of leaving a band empty. The host's browser asks for one with {fit: width / height}.
-TALL_SIZES = {1: (17, 23), 2: (21, 23), 3: (21, 27)}
-TALL_BIG = (25, 27)
+# #46: the maze takes the shape of the host's screen (the browser sends {fit: width / height}): about as many
+# cells as SIZES gives, laid out tall on a portrait phone and long on a wide landscape one, so it fills the stage
+# instead of leaving bands empty.
+FIT_CELLS = 0.15                  # a fitted maze has within this share of the usual cell count
+FIT_MIN, FIT_MAX = (13, 11), (45, 35)
 OPEN, HEDGE, HOLE = 0, 1, 2       # cell kinds; a 🕳️ mouse hole lets mice through and stops cats
 # Each round has a theme: a look (the browser paints it) and a layout. bias favours long corridors one way;
 # holes is how many mirrored pairs of mouse holes are cut.
@@ -55,18 +56,23 @@ NO_LIMIT_CAP = 600                # "No time limit" shows no clock, but a round 
 INF = 10 ** 6
 
 
-def size_for(mice, tall=False):
-    if tall:
-        return TALL_SIZES.get(max(1, mice), TALL_BIG)
-    return SIZES.get(max(1, mice), BIG)
-
-
-def wants_tall(aspect, mice):
-    """True when a screen of `aspect` (width / height) shows the tall maze bigger than the wide one."""
-    def used(shape):  # the share of the screen a maze of this shape covers
-        r = shape[0] / shape[1]
-        return min(aspect / r, r / aspect)
-    return used(size_for(mice, True)) > used(size_for(mice))
+def size_for(mice, aspect=None):
+    """The maze for this many mice: the usual size, or with aspect (width / height) the shape nearest it with
+    about as many cells (widths 1 mod 4, heights 3 mod 4, see SIZES)."""
+    w0, h0 = SIZES.get(max(1, mice), BIG)
+    if not aspect:
+        return w0, h0
+    n = w0 * h0
+    best, key = (w0, h0), None
+    for w in range(FIT_MIN[0], FIT_MAX[0] + 1, 4):
+        for h in range(FIT_MIN[1], FIT_MAX[1] + 1, 4):
+            if abs(w * h - n) > FIT_CELLS * n:
+                continue
+            r = w / h
+            k = (round(min(aspect / r, r / aspect), 2), -abs(w * h - n))   # fills the stage best, then the usual size
+            if key is None or k > key:
+                best, key = (w, h), k
+    return best
 
 
 def den_of(w, h):
@@ -268,7 +274,9 @@ class Whisker(Game):
         here = [i for i, pid in enumerate(self.seats)
                 if (p := self.room.players.get(pid)) and not p.eliminated]
         self.mice_here = sum(1 for i in here if i not in cats)
-        self.w, self.h = size_for(self.mice_here, getattr(self, "tall", False))
+        # the host's screen shape: this game's, else the last game's in this room (a rematch fits from round 1)
+        aspect = getattr(self, "aspect", None) or getattr(self.room, "whisker_aspect", None)
+        self.w, self.h = size_for(self.mice_here, aspect)
         self.den = den_of(self.w, self.h)
         self.theme = THEMES[(self.round - 1) % len(THEMES)]
         self.walls, self.tunnel = make_maze(self.rng, self.s.get("maze", 0.3), self.w, self.h,
@@ -416,14 +424,15 @@ class Whisker(Game):
         raise GameError("Steer with swipes, the arrows or the arrow keys.")
 
     def fit(self, aspect):
-        """#46: the host's screen is `aspect` wide per unit high; switch the maze between wide and tall if the
-        other shape fills it better. Only while counting down, so nothing moves under a critter."""
-        if self.stage != "countdown" or not math.isfinite(aspect) or aspect <= 0:
+        """#46: the host's screen is `aspect` wide per unit high; reshape the maze to fill it. Only while counting
+        down, so nothing moves under a critter (later, it shapes the next round's maze)."""
+        if not math.isfinite(aspect) or aspect <= 0:
             return
-        tall = wants_tall(aspect, getattr(self, "mice_here", 1))
-        if tall == getattr(self, "tall", False):
+        # kept for later rounds: a shape that settles only after the countdown still shapes the next maze
+        self.aspect = aspect = min(4.0, max(0.25, aspect))
+        self.room.whisker_aspect = aspect
+        if self.stage != "countdown" or size_for(getattr(self, "mice_here", 1), aspect) == (self.w, self.h):
             return
-        self.tall = tall
         self.new_round(time.time(), again=True)
         self.refit = True
 

@@ -43,9 +43,28 @@ g.act(p, {"type": "line", "d": "v", "r": 0, "c": 2})
 check("three in a turn pays +2", p.g.score == s0 + 3 + 2 and p.g.boxes == 3, p.g.score)
 
 r, g, p = row()
-g.run = 5
+g.run, g.run_by = 5, p.id
 g.act(p, {"type": "line", "d": "v", "r": 0, "c": 1})
 check("sixth box pays +4", p.g.score == 1 + 4, p.g.score)
+
+# #568: a leaver's run isn't inherited — the next player's one box is just one box
+r = server.Room("TEST")
+ps = [r.add_player(n) for n in ("Ann", "Bo", "Cy")]
+r.switch_game("boxes")
+r.settings.update(size=3, gems=False)
+r.start()
+g = r.game
+for c in range(3):
+    g.h[0][c] = g.h[1][c] = -1
+g.v[0][0] = g.v[0][3] = -1
+a = r.players[r.turn]
+g.act(a, {"type": "line", "d": "v", "r": 0, "c": 1})   # one box; A keeps the turn
+g.run = 2                                                  # as if A had closed two
+r.leave(a)
+b = r.players[r.turn]
+s0 = b.g.score
+g.act(b, {"type": "line", "d": "v", "r": 0, "c": 2})   # closes the last two boxes of the strip
+check("no inherited streak after a leave (#568)", b.g.score == s0 + 2 and g.run == 2, (b.g.score - s0, g.run))
 
 r, g, p = row(streak=False)
 g.act(p, {"type": "line", "d": "v", "r": 0, "c": 1})

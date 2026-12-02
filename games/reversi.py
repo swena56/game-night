@@ -106,13 +106,15 @@ def tidal_eval(st, me):
     return evaluate(st[0], me)
 
 
-def endgame_hints(board, me):
+def endgame_hints(board, me, tidal=False):
     """For every legal square, count immediate flips and opponent corner replies after the move."""
     out = {}
     for c in placements(board, me):
         after = play(board, me, c)
         exposed = [corner for corner in CORNERS if after[corner] is None and flips(after, 1 - me, corner)]
-        out[c] = {"flips": len(flips(board, me, c)), "corners": sorted(exposed)}
+        count = len(flips(board, me, c))
+        again = bool(tidal and count >= WAVE and placements(after, me))
+        out[c] = {"flips": count, "corners": sorted(exposed), "again": again}
     return out
 
 
@@ -213,7 +215,7 @@ class Reversi(Undo, Game):
         counts = [self.board.count(0), self.board.count(1)]
         names = [r.players[pid].name if pid in r.players else "?" for pid in self.seats]
         if counts[0] == counts[1]:
-            return r.finish(None, f"🤝 A draw, {counts[0]}–{counts[1]}.")
+            return r.finish(None, f"🤝 A draw, {counts[0]}–{counts[1]}.", draw=True)
         w = 0 if counts[0] > counts[1] else 1
         if counts[1 - w] == 0:
             self.award(self.seats[w], "wipeout")
@@ -236,7 +238,7 @@ class Reversi(Undo, Game):
             "legal": placements(self.board, i) if mine and i is not None else [],
             "flipCounts": {c: len(flips(self.board, i, c)) for c in placements(self.board, i)}
             if mine and i is not None and self.s.get("hints") else {},
-            "endHints": endgame_hints(self.board, i) if mine and i is not None and self.board.count(None) <= 16 else {},
+            "endHints": endgame_hints(self.board, i, self.s.get("tidal", False)) if mine and i is not None and self.board.count(None) <= 16 else {},
             "undo": self.undo_view(p),
             "counts": [self.board.count(0), self.board.count(1)],
         }}

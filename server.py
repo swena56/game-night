@@ -185,6 +185,82 @@ def static_files():
     return files
 
 
+# 🌍 World leaderboard (#548): the best scores from every room on this server, one board per record key
+# (same game, settings and line-up as a room record), each name's best kept once; data/world_boards.json
+WORLD_FILE = os.environ.get("WORLD_FILE") or os.path.join(DATA_DIR, "world_boards.json")
+WORLD_TOP = 10
+WORLD_KEYS_MAX = 2000
+_world_lock = threading.Lock()
+_world = None
+WORLD_SAVE = os.environ.get("WORLD_FILE") is not None   # the running server turns this on; tests that import server leave the real file alone
+
+
+def _world_boards():
+    global _world
+    if _world is None:
+        try:
+            with open(WORLD_FILE) as f:
+                _world = json.load(f)
+            if not isinstance(_world, dict):
+                _world = {}
+        except (OSError, ValueError):
+            _world = {}
+        if not WORLD_SAVE and os.environ.get("WORLD_FILE") is None:
+            _world = {}   # imported by a test: start empty, never read or write the server's boards
+    return _world
+
+
+def world_add(record, rows, at=None):
+    """Put each human score from a finished game on its board; returns True if any board changed."""
+    kind = record.get("kind")
+    if kind in ("wins", "crew", "progress"):
+        return False
+    low = kind in ("lowPoints", "strokes", "time")
+    changed = False
+    with _world_lock:
+        boards = _world_boards()
+        board = boards.get(record["key"]) or {"label": record.get("label", ""), "kind": kind, "game": None, "rows": []}
+        for row in rows:
+            value = row.get("recordScore")
+            if row.get("bot") or not isinstance(value, (int, float)) or isinstance(value, bool):
+                continue
+            name = str(row.get("name") or "")[:24]
+            old = next((r for r in board["rows"] if r["name"].casefold() == name.casefold()), None)
+            if old and (value >= old["value"] if low else value <= old["value"]):
+                continue
+            if old:
+                board["rows"].remove(old)
+            board["rows"].append({"name": name, "value": value, "at": round(at or time.time())})
+            changed = True
+        if not changed:
+            return False
+        board["rows"].sort(key=lambda r: (r["value"] if low else -r["value"], r["at"]))
+        board["rows"] = board["rows"][:WORLD_TOP]
+        board["game"] = record.get("game") or board.get("game")
+        board["label"] = record.get("label", board["label"])
+        board["updated"] = round(time.time())
+        boards[record["key"]] = board
+        if len(boards) > WORLD_KEYS_MAX:  # drop the boards nobody has added to for longest
+            for key in sorted(boards, key=lambda k: boards[k].get("updated", 0))[:len(boards) - WORLD_KEYS_MAX]:
+                del boards[key]
+        if not WORLD_SAVE:
+            return True
+        try:
+            os.makedirs(os.path.dirname(WORLD_FILE), exist_ok=True)
+            tmp = WORLD_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(boards, f, separators=(",", ":"))
+            os.replace(tmp, WORLD_FILE)
+        except OSError as e:
+            print("world board save failed:", e, file=sys.stderr)
+    return True
+
+
+def world_top(key):
+    board = _world_boards().get(key) if key else None
+    return {"label": board["label"], "kind": board["kind"], "rows": board["rows"]} if board else None
+
+
 RECORD = ("wins", "played", "streak", "best_streak", "by_game", "points", "quits", "badges")  # survives leave + rejoin
 
 
@@ -338,6 +414,7 @@ class Room:
         self.ledger = {}       # name -> evening record of a human who left, restored if they rejoin
         self.history = []      # finished games, oldest first
         self.replay = []       # JSON frames of the current/last game
+        self.replay_dropped = 0
         self._replay_key = None
         self.saved = {}        # game id -> that game's settings, restored when switching back
         self.game_no = 0       # counts games started; clients rebuild the game screen for each new one
@@ -354,7 +431,7 @@ class Room:
 
     def __setstate__(self, state):
         self.__dict__.update({"chat": [], "ready": set(), "votes": {}, "ledger": {}, "history": [], "replay": [],
-                              "_replay_key": None, "saved": {}, "fast": None, "fast_ver": 0, "game_no": 0, "no_bump": False,
+                              "replay_dropped": 0, "_replay_key": None, "saved": {}, "fast": None, "fast_ver": 0, "game_no": 0, "no_bump": False,
                               "later": [], "paused": 0, "playlist": [], "playlist_index": None,
                               "playlist_revision": 0, "public": False})
         self.__dict__.update(state)
@@ -620,6 +697,7 @@ class Room:
                             "value": value, "name": row["name"], "kind": record["kind"],
                             "label": record["label"], "game": gid, "id": row["id"], "at": entry["at"],
                         }
+                world_add(dict(record, game=gid), entry["players"], entry["at"])
         if team_winner_ids is not None:
             self.history[-1]["teamWinnerIds"] = [p.id for p in seated if p.id in winners]
         if draw:
@@ -663,7 +741,9 @@ class Room:
         self._replay_key = key
         # Kept compressed: a long game's 500 frames are mostly the same view again (~8x smaller).
         self.replay.append(zlib.compress(json.dumps(v, separators=(",", ":")).encode(), 6))
-        self.replay = self.replay[-500:]
+        if len(self.replay) > 500:
+            self.replay_dropped += len(self.replay) - 500
+            self.replay = self.replay[-500:]
 
     # -- actions
 
@@ -750,6 +830,32 @@ class Room:
         p.wish = gid
         self.add_log(f"🙏 {p.name} would like to play {GAMES[gid].icon} {GAMES[gid].name}.")
 
+    def set_category_progress(self, p, progress, unlocked=None):
+        if progress is not None:
+            if not isinstance(progress, dict):
+                raise GameError("Bad category progress.")
+            p.category_progress = {cat: min(50, max(1, value)) for cat, _ in CATEGORIES
+                                   if isinstance((value := progress.get(cat)), int) and not isinstance(value, bool)}
+        if unlocked is not None:
+            if not isinstance(unlocked, list):
+                raise GameError("Bad unlocked games list.")
+            p.unlocked_games = sorted({gid for gid in unlocked if isinstance(gid, str) and gid in GAMES})
+
+    def game_unlocked(self, gid):
+        info = next((g for g in GAME_INFO if g["id"] == gid), None)
+        host = self.players.get(self.host)
+        if getattr(host, "admin", False):  # a signed-in admin sees every game
+            return bool(info)
+        if gid in (getattr(host, "unlocked_games", None) or ()):
+            return bool(info)
+        levels = getattr(host, "category_progress", {}) if host else {}
+        return bool(info and levels.get(info.get("category"), 1) >= info.get("unlockLevel", 1))
+
+    def require_unlocked(self, gid):
+        if not self.game_unlocked(gid):
+            info = next((g for g in GAME_INFO if g["id"] == gid), {})
+            raise GameError(f"The host needs category level {info.get('unlockLevel', 1)} to play {info.get('name', 'that game')}.")
+
     def vote(self, p, gid):
         """Pick the next game (game over only); voting again for it takes the vote back, and a unanimous vote starts it."""
         if self.phase != "over":
@@ -758,6 +864,7 @@ class Room:
             raise GameError("The playlist sets the next game.")
         if gid not in GAMES or not self.fits(gid):
             raise GameError("That game doesn't fit this many players.")
+        self.require_unlocked(gid)
         if self.votes.get(p.id) == gid:
             del self.votes[p.id]
             return
@@ -814,7 +921,11 @@ class Room:
         if len(votes) < len(needs):
             self.add_log(f"🔁 {p.name} agrees to restart ({len(votes)}/{len(needs)}).")
             return
-        self.start()
+        try:  # the game already passed the unlock check when it began; a new host's level doesn't block a replay (#555)
+            self.start(check_unlock=False)
+        except GameError:
+            self.restart_votes = []  # don't leave everyone marked as agreed to a restart that can't happen
+            raise
         self.add_log("🔁 The game starts over.", "big")
 
     def restart_needs(self):
@@ -834,6 +945,8 @@ class Room:
             not isinstance(gid, str) or gid not in GAMES for gid in games
         ):
             raise GameError("Choose up to 8 games from the catalog.")
+        for gid in games:
+            self.require_unlocked(gid)
         self.playlist = games.copy()
         self.playlist_revision += 1
 
@@ -851,6 +964,8 @@ class Room:
             next_index = self.playlist_index + 1
             entries = enumerate(self.playlist[next_index:next_index + 1], next_index)
         for index, gid in entries:
+            if not self.game_unlocked(gid):
+                return f"Game {index + 1}, {GAMES[gid].name}: the host has not unlocked it."
             try:
                 self.game_for(gid).check_players(self.seated())
             except GameError as e:
@@ -898,6 +1013,7 @@ class Room:
         "icon": lambda r, p, a: r.set_icon(p, a.get("icon")),
         "elo": lambda r, p, a: r.set_elo(p, a.get("elo")),
         "look": lambda r, p, a: r.set_look(p, a),
+        "category_progress": lambda r, p, a: r.set_category_progress(p, a.get("levels"), a.get("unlockedGames")),
         "ready": lambda r, p, a: r.toggle_ready(p),
         "kick": lambda r, p, a: r.kick(p, a.get("player")),
         "reset_scores": lambda r, p, a: r.reset_scores(p),
@@ -990,6 +1106,9 @@ class Room:
         tally = {}
         for gid in self.votes.values():
             tally[gid] = tally.get(gid, 0) + 1
+        tally = {gid: n for gid, n in tally.items() if self.game_unlocked(gid)}
+        if not tally:
+            raise GameError("No votes are for games unlocked by the host.")
         top = max(tally.values())
         tied = [g for g in GAMES if tally.get(g) == top]
         gid = self.votes.get(self.host) if self.votes.get(self.host) in tied else tied[0]
@@ -1011,6 +1130,7 @@ class Room:
         if "game" in s:
             if s["game"] not in GAMES:
                 raise GameError("Unknown game.")
+            self.require_unlocked(s["game"])
             if s["game"] != self.settings["game"]:
                 return self.switch_game(s["game"])
         if self.settings["game"] == "keyclash" and self.settings.get("mode") == "tug" and "tug_team" in s:
@@ -1041,7 +1161,9 @@ class Room:
                 self.settings.pop("course_code", None)
             self.settings[k] = v
 
-    def start(self):
+    def start(self, check_unlock=True):
+        if check_unlock:
+            self.require_unlocked(self.settings["game"])
         cls = GAMES[self.settings["game"]]
         game = cls(self)
         seated = self.seated()
@@ -1062,6 +1184,7 @@ class Room:
         self.ready = set()
         self.votes = {}
         self.replay = []
+        self.replay_dropped = 0
         self._replay_key = None
         self.game_no += 1
         self.started_at = time.time()
@@ -1263,6 +1386,9 @@ class Room:
             "games": GAME_INFO,
             "roomSettings": ROOM_SETTINGS_INFO,
             "host": self.host,
+            "hostCategoryLevels": getattr(self.players.get(self.host), "category_progress", {}),
+            "hostUnlockedGames": getattr(self.players.get(self.host), "unlocked_games", []),
+            "hostAdmin": bool(getattr(self.players.get(self.host), "admin", False)),
             "turn": self.turn,
             "timeLeft": max(0.0, self.deadline - (self.paused or time.time())) if self.deadline else None,
             "paused": bool(self.paused), "canPause": self.can_pause(p), "hintsOk": self.hints_ok(),
@@ -1270,7 +1396,7 @@ class Room:
             "reactions": self.reactions,
             "log": [e for e in self.log if e["to"] is None or e["to"] == p.id or see_all][-80:],
             "players": [{
-                "id": o.id, "name": o.name, "color": o.color, "icon": getattr(o, "icon", None), "look": getattr(o, "look", None), "elo": getattr(o, "elo", None), "spectator": o.spectator,
+                "id": o.id, "name": o.name, "color": o.color, "categoryLevels": getattr(o, "category_progress", {}), "icon": getattr(o, "icon", None), "look": getattr(o, "look", None), "elo": getattr(o, "elo", None), "spectator": o.spectator,
                 "watching": o.watching, "wish": o.wish,
                 "eliminated": o.eliminated, "online": not o.shown_away, "wins": o.wins,
                 "bot": None if o.standin else o.bot, "meta": self.game.meta(o) if self.game else "",
@@ -1303,6 +1429,7 @@ class Room:
         v["history"] = self.history[-15:]
         v["roomRecords"] = getattr(self, "room_records", {})
         v["roundRecord"] = getattr(self, "round_record", None)
+        v["worldBoard"] = world_top((v["roundRecord"] or {}).get("key"))
         v["hasReplay"] = len(self.replay) > 1
         if self.game:
             gv = self.game.view(p)
@@ -1323,8 +1450,13 @@ def clean_name(name):
     return name
 
 
+def room_player_name(name):
+    cleaned = " ".join(str(name or "").split())[:16]
+    return cleaned or f"Player{random.randint(1000, 9999)}"
+
+
 def create_room(body):
-    name = clean_name(body.get("name"))
+    name = room_player_name(body.get("name"))
     with ROOMS_LOCK:
         if len(ROOMS) >= MAX_ROOMS:
             raise CapacityError("The server has reached its room limit. Try again later.")
@@ -1337,6 +1469,8 @@ def create_room(body):
         if body.get("game") in GAMES:
             room.settings = default_settings(body["game"])
         p = room.add_player(name)
+        p.admin = body.get("_admin") is True
+        room.set_category_progress(p, body.get("categoryLevels", {}), body.get("unlockedGames"))
         if body.get("game") == "putt" and body.get("course_code"):
             room.change_settings(p, {"course_code": str(body["course_code"]).strip()})
         room.bump()
@@ -1369,7 +1503,7 @@ def public_rooms():
 
 
 def join_room(body, public_only=False):
-    name = clean_name(body.get("name"))
+    name = room_player_name(body.get("name"))
     room = get_room(body.get("code"))
     with room.cond:
         if public_only and not public_room_open(room):
@@ -1379,6 +1513,7 @@ def join_room(body, public_only=False):
         if len(room.players) >= 16:
             raise GameError("Room is full.")
         p = room.add_player(name)
+        p.admin = body.get("_admin") is True
         room.bump()
     return {"code": room.code, "pid": p.id, "token": p.token}
 
@@ -1400,6 +1535,8 @@ def player_session(body):
 
 def do_action(body):
     with player_session(body) as (room, p):
+        if "_admin" in body:
+            p.admin = body["_admin"] is True
         back = room.seen(p)
         aid = str(body.get("aid") or "")[:40]
         seen = room.aids.setdefault(p.id, {})
@@ -1497,7 +1634,8 @@ def replay(body):
         if room.phase == "playing":
             raise GameError("Replays unlock when the game ends.")
         # rooms saved before frames were compressed hold plain JSON strings
-        return {"frames": [json.loads(zlib.decompress(f) if isinstance(f, bytes) else f) for f in room.replay]}
+        return {"frames": [json.loads(zlib.decompress(f) if isinstance(f, bytes) else f) for f in room.replay],
+                "dropped": getattr(room, "replay_dropped", 0)}
 
 
 PROFILE_LOCK = threading.Lock()
@@ -1540,6 +1678,10 @@ def merge_profile(old, new):
     new = new if isinstance(new, dict) else {}
     out = {**old, **new}
     num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    old_cat = old.get("categoryXp") if isinstance(old.get("categoryXp"), dict) else {}
+    new_cat = new.get("categoryXp") if isinstance(new.get("categoryXp"), dict) else {}
+    out["categoryXp"] = {cat: max(0, *(num(v) or 0 for v in (old_cat.get(cat), new_cat.get(cat))))
+                         for cat, _ in CATEGORIES}
     for k in ("xp", "lvl"):
         vals = [v for v in (num(old.get(k)), num(new.get(k))) if v is not None]
         if vals:
@@ -1774,7 +1916,8 @@ def submit_feedback(body):
         parts = len(build(decode_table(code))[1]["items"])
         context = {"pinball_table": code, "parts": parts}
     elif len(json.dumps(context)) > 6000:
-        context = {"note": "details too large, dropped"}
+        game = context.get("game") if isinstance(context.get("game"), str) else None
+        context = {"note": "details too large, dropped", **({"game": game} if game else {})}
     entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context)
     print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
     return {"ok": True, "id": entry["id"]}
@@ -1898,6 +2041,12 @@ def admin_fields(body):
         if type(body["verify"]) is not bool:
             raise GameError("Bad check flag.")
         fields["verify"] = body["verify"]
+    if "game" in body:
+        raw_game = body["game"]
+        game = "" if raw_game is None else raw_game.strip() if isinstance(raw_game, str) else None
+        if game is None or (game and game not in GAMES):
+            raise GameError("Unknown game.")
+        fields["game"] = game
     return fields
 
 
@@ -1951,9 +2100,11 @@ def admin_add_feedback(body):
     fields = admin_fields({"kind": None, "text": None, **body})
     if fields["kind"] == "table":
         raise GameError("Table suggestions come from the pinball editor, which attaches the share code.")
+    game = fields.pop("game", "")
+    context = {"game": game} if game else {}
     extra = {k: fields[k] for k in ("note", "priority") if fields.get(k)}
     shots = decode_shots(body.get("add_images", []))
-    entry = append_feedback(fields["kind"], fields["text"], fields.get("name"), {}, source="admin", **extra)
+    entry = append_feedback(fields["kind"], fields["text"], fields.get("name"), context, source="admin", **extra)
     if shots:   # the files are named after the report, so they are attached once it has its number
         admin_update_feedback({"ids": [entry["id"]], "add_images": body["add_images"]})
     return {"ok": True, "id": entry["id"]}
@@ -1980,8 +2131,12 @@ def import_feedback(body):
         context = item.get("context") if isinstance(item.get("context"), dict) else {}
         if len(json.dumps(context)) > 10_000:
             context = {"note": "details too large, dropped"}
-        entry = append_feedback(kind, text, clean_feedback_name(item.get("name")), context, at=at,
-                                origin={"source": source, "id": item["id"]})
+        extra = {"origin": {"source": source, "id": item["id"]}}
+        if item.get("priority") in FEEDBACK_PRIORITIES:
+            extra["priority"] = item["priority"]
+        if isinstance(item.get("note"), str) and item["note"].strip():
+            extra["note"] = item["note"].strip()[:4000]
+        entry = append_feedback(kind, text, clean_feedback_name(item.get("name")), context, at=at, **extra)
         have.add((source, item["id"]))
         added.append(entry["id"])
         if item.get("status") == "done":
@@ -2025,7 +2180,16 @@ def admin_update_feedback(body):
             if e.get("id") not in ids:
                 continue
             found.add(e["id"])
-            new = {k: v for k, v in fields.items() if v != e.get(k, {"name": None, "verify": False}.get(k, ""))}
+            new = {k: v for k, v in fields.items() if k != "game" and v != e.get(k, {"name": None, "verify": False}.get(k, ""))}
+            if "game" in fields:
+                ctx = e.get("context") if isinstance(e.get("context"), dict) else {}
+                if fields["game"] != (ctx.get("game") or ""):
+                    ctx = dict(ctx)
+                    if fields["game"]:
+                        ctx["game"] = fields["game"]
+                    else:
+                        ctx.pop("game", None)
+                    new["context"] = ctx
             have = e.get("images", [])
             if not new and not shots and not set(drop) & set(have):
                 continue
@@ -2453,7 +2617,8 @@ class Handler(BaseHTTPRequestHandler):
         return ""
 
     def admin_cookie(self, value, max_age):
-        return ("Set-Cookie", f"{ADMIN_COOKIE}={value}; Path=/api/admin; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict")
+        # Path=/ so game requests carry it too: a signed-in admin sees every game unlocked (Room.game_unlocked)
+        return ("Set-Cookie", f"{ADMIN_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict")
 
     def admin_sign_in(self, body):
         token = admin_auth.login(body.get("password"))
@@ -2463,7 +2628,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin_sign_out(self, body):
         admin_auth.logout(self.admin_token())
-        self.send_json(200, {"ok": True}, headers=[self.admin_cookie("", 0)])
+        old_path = ("Set-Cookie", f"{ADMIN_COOKIE}=; Path=/api/admin; Max-Age=0; HttpOnly; Secure; SameSite=Strict")  # sign-ins before Path=/
+        self.send_json(200, {"ok": True}, headers=[self.admin_cookie("", 0), old_path])
 
     def admin_local(self):
         """No password needed: only a server on port 8000, opened as localhost on the device running it. The Host check
@@ -2523,7 +2689,7 @@ class Handler(BaseHTTPRequestHandler):
                                                    for i, e in CURATED.items()]})
         if url.path == "/api/dev":
             return self.send_json(200, {"editor": self.editor_ok(), "local": self.dev_local() and self.editor_ok(),
-                                        "inbox": self.inbox_link()})
+                                        "inbox": self.inbox_link(), "admin": self.admin_ok()})
         if url.path == "/api/feedback":
             if not self.local():
                 return self.send_json(403, {"error": "Open the feedback inbox on the device running the server."})
@@ -2540,7 +2706,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {
                 "categories": CATEGORIES,
                 "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()},
-                "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max") if k in g} for g in GAME_LIST],
+                "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max", "unlockLevel") if k in g} for g in GAME_LIST],
             }
             return self.send_script(f"window.GAME_CATALOG={json.dumps(data, ensure_ascii=False)};")
         if url.path == "/games/css.js":  # which games have their own stylesheet (static/games/*.css): app.js needUI loads only those
@@ -2658,6 +2824,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise GameError("The table editor is switched off on this server.")
             if path in sign_in:
                 return route(body)
+            if path in ("/api/create", "/api/join", "/api/join-public", "/api/action"):
+                body["_admin"] = self.admin_ok()  # never the client's word: an admin sees every game unlocked
             self.send_json(200, route(body))
         except CapacityError as e:
             self.send_json(503, {"error": str(e)}, retry_after=30)
@@ -2882,6 +3050,7 @@ SCHEME = "https" if SSL_CONTEXT else "http"
 
 
 if __name__ == "__main__":
+    WORLD_SAVE = True
     warm_up()
     threading.Thread(target=settle_gc, daemon=True).start()
     load_rooms()

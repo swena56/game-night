@@ -24,8 +24,14 @@
 /* #332: a wide screen is short of height, not width, so the arrow pad goes beside the maze and the maze takes the
    height the pad had (the sizes above stay for phones) */
 @media (min-width: 861px) and (orientation: landscape) {
-  .wk { flex-direction: row; align-items: flex-end; gap: 8px; }
+  .wk { flex-direction: row; align-items: center; gap: 8px; }   /* centred: the floating buttons sit bottom right */
   .wk:has(.wk-pad:not([hidden])) { --padH: 0px; }
   .wk-stage { flex: 1; min-width: 0; }
   .wk-pad { flex: none; }
+}
+/* landscape feedback after #46: a wide screen gives the maze the whole width (the scores are already on its chips),
+   so the side panel goes underneath and the maze grows long to fill it (the host's stage shapes the maze) */
+@media (min-width: 861px) {
+  #game .layout:has(.wk) { grid-template-columns: minmax(0, 1fr); max-width: none; }
+  #game .layout:has(.wk) > aside { position: static; max-height: none; overflow: visible; }
 }

@@ -8,11 +8,12 @@
 .d4-cell::after { content: ''; position: absolute; inset: 6%; border-radius: 50%; background: var(--disc); transition: background .2s; }
 .d4-cell.filled::after { background: radial-gradient(circle at 35% 30%, #ffffff70, transparent 42%), var(--disc);
   box-shadow: inset 0 -4px 0 #0004, inset 0 0 0 3px #0002, inset 0 2px 3px #ffffff50; }
-/* a disc falls into place and bounces */
+/* a disc falls into place from the top of the board and bounces slightly */
+.d4-cell.last { z-index: 3; }
 .d4-cell.last::after { outline: 0; box-shadow: inset 0 -4px 0 #0004, 0 0 0 3px #fff, 0 0 14px #fff8;
-  animation: d4drop calc(.25s + var(--fall, 1) * .06s) cubic-bezier(.5, 0, .75, 1), d4bounce .25s ease-out calc(.25s + var(--fall, 1) * .06s); }
-@keyframes d4drop { from { transform: translateY(calc(var(--fall, 1) * -112%)); } }
-@keyframes d4bounce { 40% { transform: translateY(-9%); } }
+  animation: d4drop calc(.22s + var(--fall, 1) * .055s) cubic-bezier(.5, 0, .75, 1), d4bounce .2s ease-out calc(.22s + var(--fall, 1) * .055s); }
+@keyframes d4drop { from { transform: translateY(calc((var(--fall, 1) + 0.35) * -112%)); } }
+@keyframes d4bounce { 40% { transform: translateY(-7%); } }
 .d4-cell.pullable::after { outline: 3px dashed #fff; outline-offset: 2px; animation: pulse 1s ease-in-out infinite alternate; }
 .d4.pulling .d4-cell:disabled { opacity: .55; }
 .d4-cell.win::after { animation: d4win .9s calc(var(--k, 0) * .12s) both, pulse .8s calc(.9s + var(--k, 0) * .12s) infinite; outline: 3px solid var(--accent); }

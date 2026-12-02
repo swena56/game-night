@@ -21,7 +21,7 @@ class Gops(CardGame):
         "The diamonds are prizes (ace 1 … king 13). Everyone holds a whole suit of their own.",
         "Each round a prize is turned up and everyone bids one card at once, face down.",
         "Highest bid takes the prize. A tie at the top carries it over: the next winner takes both.",
-        "✌️ Double down (once a game): win the prize for 2x, but lose the round and you drop 3 points.",
+        "✌️ Double down (once a game): win the prize for 2x, but lose the round and you drop 3 points (never below 0).",
         "The bid history shows each resolved prize, the bids spent on it, and what was won or carried over.",
         "Every card bid is spent. After thirteen prizes, most points wins.",
     ]
@@ -91,8 +91,10 @@ class Gops(CardGame):
                 self.award(self.pl(w), "steal")
             for k in self.dbl:
                 if k != w:
-                    self.scores[k] = max(0, self.scores[k] - 3)
-                    self.moment(f"✌️ {self.nm(k)} doubled down and lost: -3", "bad")
+                    lost = min(3, self.scores[k])  # scores never go below 0 (#567)
+                    self.scores[k] -= lost
+                    self.moment(f"✌️ {self.nm(k)} doubled down and lost: -{lost}" if lost else
+                                f"✌️ {self.nm(k)} doubled down and lost (nothing left to drop)", "bad")
             self.result = {"winner": w, "pot": self.pot[:], "bids": [[k, c] for k, c in sorted(self.bids.items())]}
             self.pot = []
         else:
@@ -198,7 +200,7 @@ class Gops(CardGame):
             t["banner"] = f"{self.nm(w)} takes it!" if w is not None else "Tie: carried over!"
         if i is not None and self.stage == "bid" and i in self.waiting:
             t["moves"] = [{"card": c, "a": {"type": "bid", "card": c}} for c in self.hands[i]]
-            t["note"] = f"Bid a card for {self.worth()} point{'s' if self.worth() != 1 else ''}." + (" ✌️ Doubled: win for 2x, lose -3." if i in self.armed else "")
+            t["note"] = f"Bid a card for {self.worth()} point{'s' if self.worth() != 1 else ''}." + (" ✌️ Doubled: win for 2x, lose -3 (never below 0)." if i in self.armed else "")
             if self.can_double(i):
                 t["buttons"] = [{"label": "✌️ Double down: ON" if i in self.armed else "✌️ Double down", "a": {"type": "double"}}]
             t["turnText"] = f"🎯 Bid for {self.worth()}"

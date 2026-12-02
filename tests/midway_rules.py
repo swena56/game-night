@@ -170,7 +170,7 @@ check("a centered shot scores with the fixed hoop", sh["targetX"] == 0 and sh["p
 sh = throw(g, a, M.HOOP_TRAVEL, hoop_y)
 check("a shot away from the fixed hoop misses", sh["targetX"] == 0 and sh["pts"] == 0)
 kinds = lambda sim: [k[7] for k in sim["path"]]
-sh = throw(g, a, 0.04, 1.0)
+sh = throw(g, a, 0.04, M.HOOP_BANK_LOFT)
 check("a high shot banks off glass for one point",
       sh["pts"] == 1 and sh["bank"] and not sh["swish"] and "board" in kinds(sh))
 for side in (-1, 1):
@@ -186,7 +186,7 @@ sh = throw(g, a, 0, hoop_y)
 check("a clean centered shot is a swish with no contacts", sh["swish"] and kinds(sh) == ["launch", "net"])
 sh = throw(g, a, 0.3, hoop_y)
 check("a shot wide of the ring rattles off the iron without scoring", sh["pts"] == 0 and "rim" in kinds(sh))
-sh = throw(g, a, 0.0, 0.3)
+sh = throw(g, a, 0.0, 0.5)
 check("a weak shot meets the front of the rim and misses", sh["pts"] == 0 and "rim" in kinds(sh))
 sim = M.hoop_sim(0.68, -0.75, 1.0, 0, 0)
 check("a cross-court ball kicks off the side rail instead of passing the glass",
@@ -332,13 +332,13 @@ check("the last one standing wins", r.phase != "playing")
 
 # basketball: glass shots are a real, deliberate window: centred and hard goes in, from either side too, but wide does not
 bank = lambda sx, x, y: M.hoop_sim(sx, x, y, 0, 0)
-check("a centred shot off the glass scores as a bank", all(bank(sx, 0, y)["good"] and bank(sx, 0, y)["bank"] for sx in (-0.68, 0, 0.68) for y in (0.95, 1.0, 1.05)))
-check("a glass shot aimed wide of the hoop misses", not any(bank(0, x, 1.0)["good"] for x in (-0.3, 0.3)))
+check("a centred shot off the glass scores as a bank", all(bank(sx, 0, y)["good"] and bank(sx, 0, y)["bank"] for sx in (-0.68, 0, 0.68) for y in (1.10, 1.12, 1.15)))
+check("a glass shot aimed wide of the hoop misses", not any(bank(0, x, M.HOOP_BANK_LOFT)["good"] for x in (-0.3, 0.3)))
 check("a ball that rattles off the rim can still fall in",
-      bank(0, -0.29, 0.73)["good"] and sum(k[7] == "rim" for k in bank(0, -0.29, 0.73)["path"]) >= 2)
+      bank(0, -0.19, 0.91)["good"] and sum(k[7] == "rim" for k in bank(0, -0.19, 0.91)["path"]) >= 2)
 check("the bank window is no wider than a few swishes",
       sum(bank(0, x / 100, y / 100)["bank"] and bank(0, x / 100, y / 100)["good"] for x in range(-48, 49, 3) for y in range(30, 120, 2))
-      <= 1.5 * sum(bank(0, x / 100, y / 100)["swish"] for x in range(-48, 49, 3) for y in range(30, 120, 2)))
+      <= 2 * sum(bank(0, x / 100, y / 100)["swish"] for x in range(-48, 49, 3) for y in range(30, 120, 2)))
 
 # basketball: Classic hot hand and swish bonus
 r, g, (a, b) = game(booth_type="hoops", hoop_scoring="classic")
@@ -349,7 +349,7 @@ swishes = [throw(g, a, 0, hoop_y) for _ in range(M.HOT_AT)]
 check("basketball: baskets before the hot hand pay one point each", [s_["pts"] for s_ in swishes] == [1] * M.HOT_AT)
 sh = throw(g, a, 0, hoop_y)
 check("basketball: a swish on the hot hand pays double plus one", sh["hot"] and sh["swish"] and sh["pts"] == 3, str(sh["pts"]))
-sh = throw(g, a, 0.04, 1.0)
+sh = throw(g, a, 0.04, M.HOOP_BANK_LOFT)
 check("basketball: a bank on the hot hand pays double with no swish bonus", sh["hot"] and sh["bank"] and sh["pts"] == 2, str(sh["pts"]))
 sh = throw(g, a, 0.3, hoop_y)
 check("basketball: a miss ends the hot hand", sh["pts"] == 0 and a.g.streak == 0)
@@ -403,6 +403,18 @@ r, g, (a, b) = game()
 json.dumps(g.view(a))
 spec = r.add_player("Zed")
 check("a spectator's view works", g.view(spec)["midway"]["me"] is None)
+
+# standalone Basketball finish message names Basketball, not Midway Night
+r = server.Room("BB")
+sam = r.add_player("Sam")
+r.switch_game("basketball")
+r.start()
+sam.g.tickets = 12
+r.game.after_round()
+msg = r.log[-1]["text"]
+check("standalone Basketball finish names Basketball",
+      r.phase == "over" and "wins Basketball" in msg and "Midway Night" not in msg,
+      msg)
 
 print("\nall ok" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

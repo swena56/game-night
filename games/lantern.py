@@ -149,8 +149,8 @@ class Lantern(Game):
         rec = {"round": self.round, "table": list(self.table), "bids": {}, "winner": win, "pot": pot,
                "event": self.event, "auto": auto}
         reads, seen = self.reads, self.bot_pot()
-        rest = self.deck + [seen]
-        q = sum(v < pot for v in rest) / max(1, len(rest) - 1)
+        rest = self.public_deck() + [seen]
+        q = sum(v < seen for v in rest) / max(1, len(rest) - 1)
         for pid, (bid, lit) in self.choices.items():
             h = self.hands[pid]
             if len(h) > 1:  # how far from a plain bid this was: public, and what the hard bot reads its rivals by
@@ -223,7 +223,7 @@ class Lantern(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} takes the market with {top[0]} points!")
         else:
-            r.finish(None, f"🤝 Tie at {top[0]} points between {' & '.join(p.name for p in best)}.")
+            r.finish(None, f"🤝 Tie at {top[0]} points between {' & '.join(p.name for p in best)}.", draw=True)
 
     def on_timeout(self):
         for p in self.waiting_on():
@@ -288,9 +288,19 @@ class Lantern(Game):
             self.choices[p.id] = self.bot_choice(p)
         self.maybe_resolve()
 
+    def public_deck(self, rng=None):
+        """Remaining lots from public knowledge only: when mystery lots are unsold, sample a possible future deck."""
+        if not self.hidden:
+            return list(self.deck)
+        unseen = sorted(self.deck + list(self.hidden))
+        future = max(0, len(unseen) - len(self.hidden))
+        if rng is not None and hasattr(rng, "sample"):
+            return rng.sample(unseen, future)
+        return unseen
+
     def guess(self, hand, pot, rng, noise=1.2, deck=None):
         """A plain bidder: the richer the pot compared with the lots still to come, the higher up their own tiles."""
-        rest = (self.deck if deck is None else deck) + [pot]
+        rest = (self.public_deck(rng) if deck is None else deck) + [pot]
         q = sum(v < pot for v in rest) / max(1, len(rest) - 1)
         i = round(q * (len(hand) - 1) + rng.gauss(0, noise))
         return hand[max(0, min(len(hand) - 1, i))]
@@ -323,8 +333,9 @@ class Lantern(Game):
         if p.bot == "easy":
             return [rng.choice(hand), bool(lamp and rng.random() < 0.12)]
         if p.bot == "normal":
-            bid = self.guess(hand, pot, rng, 1.0)
-            return [bid, bool(lamp and self.plain_lamp(hand, bid, pot, self.deck))]
+            pub = self.public_deck(rng)
+            bid = self.guess(hand, pot, rng, 1.0, pub)
+            return [bid, bool(lamp and self.plain_lamp(hand, bid, pot, pub))]
         return self.lookahead_choice(p, rng)
 
     def lookahead_choice(self, p, rng):
@@ -335,16 +346,18 @@ class Lantern(Game):
         wild = {o: self.wildness(o) for o in rivals}
         tries, wins = 400, {b: 0 for b in hand}
         for _ in range(tries):
-            others = {o: self.rival_bid(self.hands[o], pot, rng, self.deck, wild[o]) for o in rivals}
+            deck = self.public_deck(rng)
+            others = {o: self.rival_bid(self.hands[o], pot, rng, deck, wild[o]) for o in rivals}
             for b in hand:
                 wins[b] += winner_of({**others, me: b}) == me
+        pub = self.public_deck(rng)
         style = 0.8 + 0.4 * random.Random(me).random()  # each hard bot prices its tiles a little differently
-        worth = style * (self.KAPPA if rivals[1:] else self.KAPPA2) * (sum(self.deck) + pot) / max(1, sum(hand))  # points a tile-pip buys, on average
-        lamp_worth = self.LAMP * max(self.deck, default=0)
+        worth = style * (self.KAPPA if rivals[1:] else self.KAPPA2) * (sum(pub) + pot) / max(1, sum(hand))  # points a tile-pip buys, on average
+        lamp_worth = self.LAMP * max(pub, default=0)
         moves = []
         pick = hand
         if rivals[1:]:  # 3+ players: stay near the plain bid (bidding to the lot holds up well in a crowd), or dump the lowest tile
-            rest = self.deck + [pot]
+            rest = pub + [pot]
             i0 = round(sum(v < pot for v in rest) / max(1, len(rest) - 1) * (len(hand) - 1))
             pick = sorted({hand[0], *hand[max(0, i0 - self.SPAN):i0 + self.SPAN + 1]})
         for b in pick:
@@ -353,8 +366,8 @@ class Lantern(Game):
             if lamp:
                 moves.append((pw * pot * 2 - worth * b - lamp_worth, b, True))
         if rivals[1:]:  # in a crowd, bid plainly unless the lookahead finds something clearly better
-            b0 = self.guess(hand, pot, rng, 0.8)
-            l0 = bool(lamp and self.plain_lamp(hand, b0, pot, self.deck))
+            b0 = self.guess(hand, pot, rng, 0.8, pub)
+            l0 = bool(lamp and self.plain_lamp(hand, b0, pot, pub))
             base = next((m[0] for m in moves if m[1:] == (b0, l0)), None)
             if base is None:
                 pw = wins[b0] / tries

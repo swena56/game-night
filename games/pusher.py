@@ -383,7 +383,7 @@ class Pusher(Game):
         top = max(here, key=key)
         tied = [i for i in here if key(i) == key(top)]
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {self.points[top]} between {' & '.join(self.name_of(i) for i in tied)}.")
+            return r.finish(None, f"🤝 A tie on {self.points[top]} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
         return r.finish(self.pl(top), f"🏆 {self.name_of(top)} wins Coin Cascade with {self.points[top]} points!")
 
     # -- bots: try drops in their head on a copy of the pile and keep the best

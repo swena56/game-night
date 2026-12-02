@@ -84,6 +84,40 @@ print(json.dumps(g.view(r.players['p0'])))
       UI.monopoly.render(window.state, window.ctx);
     }, initial);
 
+    await page.waitForTimeout(250);
+
+    // 0. Top 2D is active by default (#540), board is square, YOU badge is shown, and hold-click opens manage modal (#543)
+    const default2d = await page.evaluate(() => {
+      const b = document.getElementById('mpBoard')?.getBoundingClientRect() || { width: 0, height: 0 };
+      return {
+        hidden3d: document.getElementById('mp3d').hidden,
+        hidden2d: document.getElementById('mpScene').hidden,
+        bw: Math.round(b.width),
+        bh: Math.round(b.height),
+        youTag: document.querySelector('#mpToken0 .mp-tok-tag')?.textContent || '',
+      };
+    });
+    assert(default2d.hidden3d && !default2d.hidden2d, `Top 2D board should be active by default: ${JSON.stringify(default2d)}`);
+    assert(default2d.bw > 300 && Math.abs(default2d.bw - default2d.bh) <= 2, `2D board should be a large square: ${JSON.stringify(default2d)}`);
+    assert.strictEqual(default2d.youTag, 'YOU', 'Player 0 token should show YOU tag');
+
+    // Hold-click on owned Mediterranean Ave (tile 1, complete brown set) opens #mpHoldModal without errors
+    await page.evaluate(() => {
+      const btn = document.querySelector('#mpTiles button[data-index="1"]');
+      const r = btn.getBoundingClientRect();
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    });
+    await page.waitForFunction(() => !document.getElementById('mpHoldModal').hidden, null, { timeout: 5000 });
+    await page.evaluate(() => {
+      const btn = document.querySelector('#mpTiles button[data-index="1"]');
+      btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      document.querySelector('#mpHoldModal button[data-act="build"]').click();
+    });
+    assert.deepStrictEqual((await page.evaluate(() => window.sent)).at(-1), ['build', { property: 1 }]);
+    assert(await page.evaluate(() => document.getElementById('mpHoldModal').hidden), 'Hold modal should close after build');
+
+    // Switch to 3D view and verify 3D canvas + controls
+    await page.evaluate(() => document.getElementById('mpView').click());
     await page.waitForTimeout(450);
 
     // 1. 3D canvas mounted, visible, and 3D controls exposed
@@ -103,7 +137,7 @@ print(json.dumps(g.view(r.players['p0'])))
       };
     });
     assert(initCheck.hasCanvas && initCheck.w > 350 && initCheck.h > 300, `3D canvas missing or collapsed: ${JSON.stringify(initCheck)}`);
-    assert(!initCheck.hidden3d && initCheck.hidden2d, '3D board should be active by default');
+    assert(!initCheck.hidden3d && initCheck.hidden2d, '3D board should be active after clicking 3D view');
     assert(initCheck.focusVisible && initCheck.followVisible && initCheck.projVisible && initCheck.dockVisible, '3D camera controls and dock should be visible');
 
     // Shortcuts submit only the action appropriate to the current stage.
@@ -304,6 +338,7 @@ print(json.dumps(g.view(r.players['p0'])))
     assert.strictEqual(errors.length, 0, 'Browser errors encountered: ' + errors.join('; '));
     console.log('ok: Monopoly 3D board, tokens, houses, dice, card draw, cash callouts, camera controls & 2D fallback');
   } finally {
+    if (errors.length) console.error('Browser errors:', errors);
     await browser.close();
   }
 })();

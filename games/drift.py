@@ -281,7 +281,7 @@ class Drift(Game):
         tied = [p for p in ranked if self.score[p.id] == self.score[top.id] and near(p) == near(top)]
         n = self.score[top.id]
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {n} pennant{'s' if n != 1 else ''} between {' & '.join(p.name for p in tied)}.")
+            return r.finish(None, f"🤝 A tie on {n} pennant{'s' if n != 1 else ''} between {' & '.join(p.name for p in tied)}.", draw=True)
         how = "" if len(ranked) < 2 or self.score[ranked[1].id] < n else " (nearest a pennant)"
         if len(ps) == 1:
             return r.finish(top, f"🎈 {top.name} sweeps up {n} pennant{'s' if n != 1 else ''}!")

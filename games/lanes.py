@@ -486,7 +486,7 @@ class Lanes(Game):
         top = self.total(ranked[0])
         tied = [p for p in ranked if self.total(p) == top]
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {top} between {' & '.join(p.name for p in tied)}.")
+            return r.finish(None, f"🤝 A tie on {top} between {' & '.join(p.name for p in tied)}.", draw=True)
         if len(ps) == 1:
             return r.finish(ranked[0], f"🎳 {ranked[0].name} bowls a {top}!")
         return r.finish(ranked[0], f"🏆 {ranked[0].name} wins Lane Night with {top}!")

@@ -672,7 +672,7 @@ class Tops(Game):
         top = ranked[0]
         tied = [i for i in ranked if key(i) == key(top)]
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie on {self.tops[top].points} between {' & '.join(self.name_of(i) for i in tied)}.")
+            return r.finish(None, f"🤝 A tie on {self.tops[top].points} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
         if self.tops[top].wins == self.rounds and self.pl(top):
             self.award(self.seats[top], "flawless")
         pts = self.tops[top].points

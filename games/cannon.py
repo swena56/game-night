@@ -684,7 +684,7 @@ class Cannon(Game):
             top = ranked[0]
             tied = [i for i in ranked if (self.wins[i], self.dealt[i]) == (self.wins[top], self.dealt[top])]
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie between {' & '.join(self.name_of(i) for i in tied)}.")
+                return r.finish(None, f"🤝 A tie between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
             w = self.wins[top]
             extra = "" if len(ranked) < 2 or w > self.wins[ranked[1]] else f" (most damage dealt: {self.dealt[top]})"
             return r.finish(self.pl(top), f"🏆 {self.name_of(top)} wins Cannon Hills with {w} round{'s' if w != 1 else ''}{extra}!")

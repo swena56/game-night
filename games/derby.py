@@ -58,6 +58,8 @@ def apply(pos, dice, order):
     for d_i, step in zip(order, MOVES):
         h = dice[d_i]
         pos[h] = max(0, min(TRACK, pos[h] + step))
+        if pos[h] == TRACK:
+            break
     return pos
 
 
@@ -67,7 +69,7 @@ class Derby(Game):
     category = "dice"
     howto = [
         "Six horses, 1–6. Each race you're dealt two secret 🎟️ tickets: the horses you're backing.",
-        "On your turn roll three dice and use all three: one die's horse gallops +2, another trots +1, and the third stumbles −1.",
+        "On your turn assign the three dice: gallop +2, then trot +1, then stumble −1. Any remaining jobs stop when a horse reaches the line.",
         f"The race ends the moment a horse reaches the line ({TRACK}). Tickets on 1st, 2nd and 3rd pay 5, 3 and 1 (tied horses share the better place).",
         "Everyone sees what you push and what you hold back — help your horses without giving your tickets away.",
         "Your 🎟️ portfolio (only you see it) shows what each ticket pays right now, the horse to pass ▲ and the one to keep back ▼, and the points your picked jobs would add or cost.",
@@ -162,12 +164,18 @@ class Derby(Game):
         dice = self.dice
         self.prev_pos = dict(self.pos)
         self.pos = apply(self.pos, dice, order)
+        self.trail = []
+        current = dict(self.prev_pos)
         for d_i, step in zip(order, MOVES):
-            p.g.pushed[dice[d_i]] = p.g.pushed.get(dice[d_i], 0) + step
-        g, t, s = (dice[i] for i in order)
-        self.trail = [[g, 2], [t, 1], [s, -1]]
+            h = dice[d_i]
+            current[h] = max(0, min(TRACK, current[h] + step))
+            p.g.pushed[h] = p.g.pushed.get(h, 0) + step
+            self.trail.append([h, step])
+            if current[h] == TRACK:
+                break
         self.n += 1
-        r.add_log(f"🏇 {p.name}: horse {g} gallops, {t} trots, {s} stumbles.")
+        jobs = ("gallops", "trots", "stumbles")
+        r.add_log(f"🏇 {p.name}: " + ", ".join(f"horse {h} {jobs[k]}" for k, (h, _) in enumerate(self.trail)) + ".")
         lead = max(self.pos.values())
         for h in self.lag:
             self.lag[h] = max(self.lag[h], lead - self.pos[h])
@@ -208,7 +216,7 @@ class Derby(Game):
         best = [q for q in live if q.g.score == top]
         if len(best) == 1:
             return r.finish(best[0], f"🏆 {best[0].name} wins the meeting with {top} points!")
-        r.finish(None, f"🤝 Tie at {top} points between {' & '.join(q.name for q in best)}.")
+        r.finish(None, f"🤝 Tie at {top} points between {' & '.join(q.name for q in best)}.", draw=True)
 
     def on_timeout(self):
         p = self.room.players.get(self.room.turn)

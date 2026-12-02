@@ -22,6 +22,7 @@ def check(name, ok, detail=""):
 def table(n=2, gamble=None):
     room = server.Room("TEST")
     ps = [room.add_player(f"P{k}") for k in range(n)]
+    ps[0].unlocked_games = ["war"]
     room.switch_game("war")
     if gamble is not None:
         room.settings["gamble"] = gamble
@@ -102,6 +103,7 @@ for seed in range(6):
     room = server.Room("T%d" % seed)
     for k in range(4):
         room.add_player(f"B{k}")
+    room.players[room.host].unlocked_games = ["war"]
     room.switch_game("war"); room.settings["limit"] = 30; room.start(); g = room.game; g.rng = random.Random(seed)
     for _ in range(300):
         if room.phase != "playing":
@@ -140,6 +142,12 @@ play(g, ps)
 g.next_battle()
 check("battle limit keeps the final resolved history",
       room.phase == "over" and g.view(ps[1])["war"]["battleHistory"][-1]["battle"] == g.s["limit"])
+
+room, ps, g = table(n=3)
+check("three-player deal uses all 52 cards (18/17/17)",
+      [len(p) for p in g.piles] == [18, 17, 17] and len({c for p in g.piles for c in p}) == 52
+      and any("All 52 cards dealt" in entry["text"] for entry in room.log),
+      [len(p) for p in g.piles])
 
 print("all ok" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

@@ -250,7 +250,7 @@ class Trivia(Game):
         if not ranked:
             return r.finish(None, "Everyone left.")
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Trivia Rush! {text}")
 
     def on_leave(self, p):

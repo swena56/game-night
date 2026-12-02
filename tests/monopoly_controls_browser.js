@@ -41,6 +41,8 @@ const assert = require('assert');
     assert.equal(await page.evaluate(() => sent.length), 3);
     await page.evaluate(() => {document.querySelector('#modal').hidden=true; state=structuredClone(state); state.monopoly.stage='auction'; state.monopoly.auction={property:3,bid:0,high:null}; UI.monopoly.render(state,ctx); document.querySelector('#mpSpaceSelect').value='1'; document.querySelector('#mpSpaceSelect').dispatchEvent(new Event('change'));});
     assert.equal(await page.getAttribute('#mpProperty button[data-action="mortgage"]', 'disabled'), null);
+    await page.click('#mpActions button.mp-bid-step[data-step="10"]');
+    assert.equal(await page.inputValue('#mpBid'), '20');
     await page.click('#mpProperty button[data-action="mortgage"]');
     assert.deepEqual(await page.evaluate(() => sent.at(-1)), ['mortgage', {property:1}]);
     // Verify money sound effect triggers cleanly on cash change (#521)

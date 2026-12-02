@@ -25,6 +25,7 @@ def table(on=None, deals=None, tag="K"):
     r = server.Room(tag)
     for k in range(3):
         r.add_player(f"P{k}")
+    r.players[r.host].unlocked_games = ["skat"]
     r.switch_game("skat")
     if on is not None:
         r.settings["bock"] = on
@@ -46,6 +47,17 @@ def finish(g, win, bock=None):
         g.bock = bock
     g.end_hand()
 
+
+r, g = table()
+g.declarer, g.game, g.bid, g.hand_game = 0, "N", 24, False
+g.put_away, g.won, g.tricks = [], [[], [], []], [0, 0, 0]
+g.end_hand()
+check("overbid Null loses twice its fixed value", g.score[0] == -46, g.score)
+r, g = table()
+g.declarer, g.game, g.bid, g.hand_game = 0, "N", 36, True
+g.put_away, g.won, g.tricks = [], [[], [], []], [0, 0, 0]
+g.end_hand()
+check("overbid Null hand loses twice its fixed value", g.score[0] == -70, g.score)
 
 r, g = table()
 check("default Off", g.s["bock"] is False)
@@ -90,6 +102,7 @@ for seed in range(12):
     r = server.Room("B%d" % seed)
     for k in range(3):
         r.add_player(f"B{k}")
+    r.players[r.host].unlocked_games = ["skat"]
     r.switch_game("skat"); r.settings["bock"] = True; r.settings["deals"] = 3; r.start(); g = r.game
     msgs = []
     om = g.moment

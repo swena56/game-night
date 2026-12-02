@@ -100,7 +100,7 @@ UI.gridhunt = (() => {
     const w = word(), traced = [...path];
     clear(); paint();
     if (!w || !live()) return;
-    ctx.act('word', { word: w }).then(() => {
+    ctx.act('word', { word: w, ...(traced.length ? { path: traced } : {}) }).then(() => {
       const got = S.gridhunt.mine.find(([x]) => x === w.toUpperCase());
       note = `✅ ${w.toUpperCase()}${got ? ` +${got[1]}` : ''}`;
       // found: a rising chime (higher for longer words) and a ripple along the tiles it used

@@ -68,8 +68,8 @@ HOOP_CENTER_PAUSE = 0.50
 HOOP_GAP = 0.10
 HOOP_FLIGHT = SHOW["hoops"] * 0.73
 HOOP_FLOATER_TIME = 1.15
-HOOP_BANK_LOFT = 1.0
-HOOP_BANK_FLIGHT = 0.907  # time for a centered bank at HOOP_BANK_LOFT to reach the net
+HOOP_BANK_LOFT = 1.12
+HOOP_BANK_FLIGHT = 0.8781  # time for a centered bank at HOOP_BANK_LOFT to reach the net
 HOOP_COMBO_BONUS = 3
 RAIL_LIMIT = 0.765        # furthest ball-centre reach before the side rail: the ramp's wall less the ball's radius
 RAIL_BOUNCE = 0.55
@@ -230,7 +230,7 @@ def hoop_sim(start_x, x, y, elapsed, travel, flight=HOOP_FLIGHT, spin=0.0, backs
 
 
 BOT_SIGMA = {"easy": 0.10, "normal": 0.055, "hard": 0.03}
-BOT_HOOP_SIGMA = {"easy": 0.15, "normal": 0.087, "hard": 0.058}    # basketball: about 51%, 76% and 90% of shots go in
+BOT_HOOP_SIGMA = {"easy": 0.19, "normal": 0.087, "hard": 0.058}    # basketball: about 51%, 76% and 90% of shots go in
 BOT_PACE = {"easy": (2.6, 4.4), "normal": (2.2, 3.6), "hard": (1.9, 3.0)}
 
 
@@ -666,11 +666,12 @@ class Midway(Game):
             ranked = self.ranking(here)
             top = ranked[0]
             tied = [o for o in ranked if (o.g.tickets, o.g.jackpots) == (top.g.tickets, top.g.jackpots)]
+            unit = "points" if self.id == "basketball" else "tickets"
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {top.g.tickets} tickets between {' & '.join(o.name for o in tied)}.",
+                return r.finish(None, f"🤝 A tie on {top.g.tickets} {unit} between {' & '.join(o.name for o in tied)}.",
                                 draw=True)
             by_jack = len(ranked) > 1 and ranked[1].g.tickets == top.g.tickets
-            return r.finish(top, f"🏆 {top.name} wins Midway Night with {top.g.tickets} tickets"
+            return r.finish(top, f"🏆 {top.name} wins {self.name} with {top.g.tickets} {unit}"
                             + (f" and {top.g.jackpots} jackpot{'s' if top.g.jackpots != 1 else ''}!" if by_jack else "!"))
         self.new_round()
 

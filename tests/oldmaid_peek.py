@@ -23,6 +23,7 @@ def check(name, ok, detail=""):
 def table(peek=None, n=3):
     room = server.Room("TEST")
     ps = [room.add_player(f"P{k}") for k in range(n)]
+    ps[0].unlocked_games = ["oldmaid"]
     room.switch_game("oldmaid")
     if peek is not None:
         room.settings["peek"] = peek
@@ -100,6 +101,7 @@ for seed in range(8):
     room = server.Room("B%d" % seed)
     for k in range(4):
         room.add_player(f"B{k}")
+    room.players[room.host].unlocked_games = ["oldmaid"]
     room.switch_game("oldmaid"); room.start(); g = room.game; g.rng = random.Random(seed); random.seed(seed)
     for _ in range(600):
         if room.phase != "playing":

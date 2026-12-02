@@ -37,6 +37,7 @@ def test_playlist():
     room = server.Room("TEST")
     server.ROOMS[room.code] = room
     host = room.add_player("Host")
+    room.set_category_progress(host, {cat: 50 for cat, _ in server.CATEGORIES})
     guest = room.add_player("Guest")
     observer = room.add_player("Observer")
     observer.spectator = True

@@ -25,6 +25,7 @@ def table(doom=None, n=4, bots=None):
     r = server.Room("T")
     for k in range(n):
         r.add_player(f"P{k}")
+    r.players[r.host].unlocked_games = ["ranter"]
     r.switch_game("ranter")
     if doom is not None:
         r.settings["doom"] = doom
@@ -100,6 +101,7 @@ def mid(doom):
     r = server.Room("M")
     for k in range(4):
         r.add_player(f"B{k}")
+    r.players[r.host].unlocked_games = ["ranter"]
     r.switch_game("ranter")
     r.settings["doom"] = doom
     r.start()
@@ -148,6 +150,7 @@ for seed in range(24):
     r = server.Room("B%d" % seed)
     for k in range(3 + seed % 4):
         r.add_player(f"B{k}")
+    r.players[r.host].unlocked_games = ["ranter"]
     r.switch_game("ranter")
     r.settings["doom"] = 1
     r.settings["lives"] = 2

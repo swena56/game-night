@@ -10,7 +10,6 @@ Play one card a turn:
 Clearing the table is a sweep. When the deck is out the last to capture takes what's left. Scoring each
 deal: most cards 3, most spades 1, the 10♦ (big casino) 2, the 2♠ (little casino) 1, each ace 1, each
 sweep 1 (an option: a sweep of 3+ piles counts 2). First to 21 wins."""
-import itertools
 import random
 
 from .cardbase import CardGame, GameError, deck, rank, suit, pretty, show
@@ -22,6 +21,19 @@ SORT = lambda c: (ORDER.index(rank(c)), suit(c))
 
 def num(c):
     return NUM.get(rank(c))
+
+
+def groups_with_total(items, indices, limit):
+    """Yield nonempty index groups with total at most limit; values are positive."""
+    def visit(start, total, group):
+        for pos in range(start, len(indices)):
+            k = indices[pos]
+            new_total = total + items[k]["value"]
+            if new_total <= limit:
+                chosen = group + (k,)
+                yield chosen, new_total
+                yield from visit(pos + 1, new_total, chosen)
+    yield from visit(0, 0, ())
 
 
 class Cassino(CardGame):
@@ -84,10 +96,9 @@ class Cassino(CardGame):
             sums = []
             if v:
                 singles = [k for k in idx if items[k]["value"] and k not in pairs and (items[k]["owner"] is not None or len(items[k]["cards"]) == 1)]
-                for n in range(1, min(len(singles), 5) + 1):
-                    for combo in itertools.combinations(singles, n):
-                        if sum(items[k]["value"] for k in combo) == v and all(items[k]["value"] <= v for k in combo):
-                            sums.append(combo)
+                for combo, total in groups_with_total(items, singles, v):
+                    if total == v:
+                        sums.append(combo)
             caps = set()
             if pairs or sums:
                 # take every matching card at once, plus any one of the sum groups (or none)
@@ -102,17 +113,28 @@ class Cassino(CardGame):
             if v:
                 loose = [k for k in idx if items[k]["value"] and (len(items[k]["cards"]) == 1 or items[k]["owner"] is not None)]
                 targets = {num(x) for x in hand if x != c and num(x)}
-                for n in range(1, min(len(loose), 3) + 1):
-                    for combo in itertools.combinations(loose, n):
-                        total = v + sum(items[k]["value"] for k in combo)
-                        if total in targets and total <= 10 and not any(items[k]["value"] >= total for k in combo):
-                            if sum(1 for k in combo if items[k]["owner"] is not None) <= 1:
-                                out.append({"card": c, "kind": "build", "items": list(combo), "value": total})
+                for combo, subtotal in groups_with_total(items, loose, 10 - v):
+                    total = v + subtotal
+                    if total in targets and sum(1 for k in combo if items[k]["owner"] is not None) <= 1:
+                        out.append({"card": c, "kind": "build", "items": list(combo), "value": total})
             if not self.owns_build(i):
                 out.append({"card": c, "kind": "trail", "items": []})
-        if not out:      # owns a build but holds nothing else useful: trailing is the only way on
-            out = [{"card": c, "kind": "trail", "items": []} for c in hand]
-        return out
+        # A move may consume or raise a build, but every build left in our
+        # ownership must still have its capture card in the remaining hand.
+        def keeps_commitments(move):
+            remaining = list(hand)
+            remaining.remove(move["card"])
+            targets = {num(c) for c in remaining}
+            removed = set(move["items"]) if move["kind"] in ("take", "build") else set()
+            owned = [it["value"] for k, it in enumerate(items) if it["owner"] == i and k not in removed]
+            if move["kind"] == "build":
+                owned.append(move["value"])
+            return all(value in targets for value in owned)
+
+        legal = [move for move in out if keeps_commitments(move)]
+        if not legal:  # If nothing else is playable, trail only an uncommitted card.
+            legal = [m for c in hand if keeps_commitments(m := {"card": c, "kind": "trail", "items": []})]
+        return legal
 
     def label(self, m):
         items = self.table_items

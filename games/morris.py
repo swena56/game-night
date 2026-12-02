@@ -198,9 +198,9 @@ class Morris(Undo, Game):
                 self.moment(f"⚠️ {q.name} is down to three men", "bad", "capture")
         if not legal(self.state, nxt, self.fly, self.twelve, self.lasker, self.safe):
             if self.state[2] >= QUIET_LIMIT:
-                return r.finish(None, f"🤝 {QUIET_LIMIT} moves without a capture — a draw.")
+                return r.finish(None, f"🤝 {QUIET_LIMIT} moves without a capture — a draw.", draw=True)
             if None not in self.state[0]:
-                return r.finish(None, "🤝 The board is full — a draw.")
+                return r.finish(None, "🤝 The board is full — a draw.", draw=True)
             q = r.players.get(self.seats[nxt])
             why = "is down to two men" if not self.state[1][nxt] and self.state[0].count(nxt) < 3 else "has no move"
             if self.state[0].count(me) + self.state[1][me] == (12 if self.twelve else 10 if self.lasker else 9):

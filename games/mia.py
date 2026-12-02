@@ -199,8 +199,9 @@ class Mia(Game):
             return self.new_round(loser.id)
         # the next player still in, after the one who just went out
         i = self.seats.index(loser.id)
-        nxt = next(self.seats[(i + k) % len(self.seats)] for k in range(1, len(self.seats) + 1)
-                   if not r.players[self.seats[(i + k) % len(self.seats)]].eliminated)
+        nxt = next(sid for k in range(1, len(self.seats) + 1)
+                   for sid in (self.seats[(i + k) % len(self.seats)],)
+                   if sid in r.players and not r.players[sid].eliminated)
         self.new_round(nxt)
 
     def on_timeout(self):

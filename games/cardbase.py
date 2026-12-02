@@ -85,6 +85,11 @@ class CardGame(Game):
     def pl(self, i):
         return self.room.players.get(self.seats[i])
 
+    def finish_side(self, side, text):
+        """Record both opposite partners when this game uses partnership sides."""
+        winners = [self.seats[side], self.seats[side + 2]] if getattr(self, "teams", False) else None
+        return self.room.finish(self.pl(side), text, team_winner_ids=winners)
+
     def seat(self, p):
         return self.seats.index(p.id) if p.id in self.seats else None
 
@@ -115,7 +120,15 @@ class CardGame(Game):
     def to(self, i):
         self.waiting = set()
         self.after = None
-        self.room.begin_turn(self.seats[i])
+        r, pid = self.room, self.seats[i]
+        if pid in r.players:
+            r.begin_turn(pid)
+        else:  # the player left: their seat still takes its turn, played by itself (#579)
+            r.turn = pid
+            t = r.settings.get("timer")
+            r.deadline = time.time() + t if t else None
+        if self.auto(i):
+            r.bot_at = time.time() + random.uniform(1.0, 2.2)
 
     def open_all(self, seats, secs=None):
         """A simultaneous stage: everyone in `seats` acts, in any order."""
@@ -212,4 +225,4 @@ class CardGame(Game):
         if len(top) == 1:
             unit = what[:-1] if best in (1, -1) and what.endswith("s") else what
             return self.room.finish(self.pl(top[0]), f"🏆 {self.nm(top[0])} wins {self.name} with {best} {unit}!")
-        return self.room.finish(None, f"🤝 A tie at {best} between {' & '.join(self.nm(k) for k in top)}.")
+        return self.room.finish(None, f"🤝 A tie at {best} between {' & '.join(self.nm(k) for k in top)}.", draw=True)

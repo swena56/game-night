@@ -344,7 +344,7 @@ class Lucky(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} wins Lucky Letters with {top:,} points!")
         else:
-            r.finish(None, f"🤝 Tie at {top:,} between {' & '.join(p.name for p in best)}.")
+            r.finish(None, f"🤝 Tie at {top:,} between {' & '.join(p.name for p in best)}.", draw=True)
 
     def on_timeout(self):
         if self.stage == "wheel":

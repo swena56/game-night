@@ -81,9 +81,16 @@ class Qork(Game):
         self.skew -= shift
 
     def new_round(self):
-        alive = [pid for pid in self.seats if not self.room.players[pid].eliminated]
+        def here(pid):
+            q = self.room.players.get(pid)
+            return q is not None and not q.eliminated
         self.round += 1
-        self.cupper = alive[(self.round - 1) % len(alive)]
+        # the cup passes to the next seat still at the table (departed seats are skipped, so no one is
+        # skipped or holds it twice in a row when someone leaves)
+        prev = getattr(self, "cupper", None)
+        k = self.seats.index(prev) + 1 if prev in self.seats else 0
+        self.cupper = next(self.seats[(k + j) % len(self.seats)] for j in range(len(self.seats))
+                           if here(self.seats[(k + j) % len(self.seats)]))
         self.rolls = []        # this round's dice, oldest first
         self.roll_no = 0
         self.dice = None
@@ -224,6 +231,8 @@ class Qork(Game):
         self.sched()
 
     def react(self, p, ms):
+        if self.stage != "snap":
+            ms = -1  # preserve that this was a penalized early action, regardless of client timing
         self.acted[p.id] = ms
         cup = p.id == self.cupper
         if self.stage != "snap" or ms < 0:
@@ -239,11 +248,13 @@ class Qork(Game):
         r = self.room
         cup = r.players[self.cupper]
         slam = self.acted.get(self.cupper)
+        if slam is not None and slam < 0:
+            slam = None
         corkers = [q for q in r.contenders() if q.id != self.cupper]
         escaped, trapped, frozen = [], [], []
         for q in corkers:
             y = self.acted.get(q.id)
-            if y is not None and (slam is None or y < slam):
+            if y is not None and y >= 0 and (slam is None or y < slam):
                 escaped.append(q)
                 q.g.score += 1
                 q.g.escapes += 1
@@ -293,7 +304,7 @@ class Qork(Game):
         ranked = sorted(r.contenders(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 It's a tie! {text}")
+            return r.finish(None, f"🤝 It's a tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Qork! {text}")
 
     def final_scores(self):

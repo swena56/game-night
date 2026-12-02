@@ -131,7 +131,10 @@ class Boxes(Game):
         drawn = self.drawn()
         won = [b for b in self.boxes_of(line) if all(s in drawn for s in self.sides_of(b))]
         self.claimed_last = [list(b) for b in won]
-        # a run of boxes in one turn (🏅 at 6)
+        # a run of boxes in one turn (🏅 at 6); it belongs to its player, so a turn passed on by a leaver starts fresh (#568)
+        if getattr(self, "run_by", None) != p.id:
+            self.run = 0
+        self.run_by = p.id
         self.run = (getattr(self, "run", 0) + len(won)) if won else 0
         if self.run >= 6:
             self.award(p, "chain")
@@ -168,7 +171,7 @@ class Boxes(Game):
         ranked = sorted((r.players[i] for i in self.seats if i in r.players), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 Tie at the top! {text}")
+            return r.finish(None, f"🤝 Tie at the top! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins! {text}")
 
     def final_scores(self):

@@ -68,7 +68,7 @@ UI.heist = (() => {
     paintLms(h);
     // ♾️ endless: the host decides when everyone cashes out (#63)
     let out = document.getElementById('hCashout');
-    if (!h.rounds && h.host && S.phase === 'playing' && h.night > 1) {
+    if (!h.rounds && !h.lms && h.host && S.phase === 'playing' && h.night > 1) {
       if (!out) {
         out = ctx.el('button', 'ghost-btn h-cashout', '🏁 Cash out');
         out.id = 'hCashout';

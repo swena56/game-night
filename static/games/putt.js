@@ -307,7 +307,7 @@ UI.putt = (() => {
         <button id="ppReplayLast" type="button" class="ghost-btn pp-code-btn">↺ Replay last putt</button>
       </div>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><div id="ppReview" class="pp-review" hidden></div><div class="pp-review-actions"><button id="ppCopyResults" type="button" class="ghost-btn pp-code-btn" hidden>📋 Copy results</button><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><div id="ppReview" class="pp-review" hidden></div><div id="ppWorld" class="pp-world" hidden></div><div class="pp-review-actions"><button id="ppCopyResults" type="button" class="ghost-btn pp-code-btn" hidden>📋 Copy results</button><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div></div>';
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
@@ -1132,6 +1132,31 @@ UI.putt = (() => {
     if (selected) box.querySelector(`[data-score="${selected}"]`)?.focus({ preventScroll: true });
     paintScoreDetail();
     renderReview(p);
+    renderWorld(p);
+  }
+
+  // 🌍 the best rounds on this server for exactly this course and line-up (#548): one line while playing, the top 10 at the end
+  function renderWorld(p) {
+    const box = $('ppWorld');
+    if (!box) return;
+    const board = S.worldBoard, rows = board?.rows || [];
+    box.hidden = !rows.length || !!p.drill;
+    box.innerHTML = '';
+    if (box.hidden) return;
+    const unit = (v) => `${v} stroke${v === 1 ? '' : 's'}`;
+    const myName = ctx.player(S.me.id)?.name ?? S.me.name;
+    if (S.phase !== 'over') {
+      box.append(ctx.el('p', 'hint pp-world-line', `🌍 World best: ${unit(rows[0].value)} · ${rows[0].name}`));
+      return;
+    }
+    box.append(ctx.el('h4', 'pp-review-title', '🌍 World leaderboard'));
+    const list = ctx.el('ol', 'pp-world-list');
+    rows.forEach((r) => {
+      const li = ctx.el('li', r.name === myName ? 'pp-world-me' : '');
+      li.append(ctx.el('span', 'pp-world-name', r.name), ctx.el('span', 'pp-world-val', unit(r.value)));
+      list.append(li);
+    });
+    box.append(list, ctx.el('p', 'hint pp-world-note', 'Best round per name on this server, for this course and line-up.'));
   }
 
   // between holes: this hole's strokes and the standings, once the last putt has rolled in (see loop)

@@ -1931,7 +1931,7 @@ window.Monopoly3D = (() => {
 
     // ---------- Intelligent Orbit Camera: Readable Close-Ups, Cursor Zoom & Map Pan ----------
     const HOME = { yaw: 0.0, pitch: 1.10, dist: 19.6, tx: 0, tz: 0.22 };
-    const TOP_3D = { yaw: 0.0, pitch: 1.49, dist: 21.8, tx: 0, tz: 0.0 };
+    const TOP_3D = { yaw: 0.0, pitch: 1.49, dist: 20.0, tx: 0, tz: 0.0 };
     let yaw = HOME.yaw, pitch = HOME.pitch, dist = HOME.dist, tx = HOME.tx, tz = HOME.tz;
     let camLerp = null, followCam = true, overheadMode = false, manualHold = false, prevTurnId = null;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2129,7 +2129,7 @@ window.Monopoly3D = (() => {
         }
       }
     }
-    function focusTile(tileIdx, targetDist = 9.2) {
+    function focusTile(tileIdx, targetDist = 7.4) {
       if (tileIdx < 0 || tileIdx >= 40) return;
       ensurePerspective();
       overheadMode = false;
@@ -2137,7 +2137,7 @@ window.Monopoly3D = (() => {
       triggerTileGlow(tileIdx, 0xffd76b, 0.95, false);
       animateCameraTo(tileCloseupPose(tileIdx, targetDist), 480);
     }
-    function focusPlayer(playerId, targetDist = 8.8) {
+    function focusPlayer(playerId, targetDist = 7.2) {
       const tok = tokens.get(playerId);
       if (!tok || !tok.group.visible) return;
       ensurePerspective();
@@ -2576,20 +2576,20 @@ window.Monopoly3D = (() => {
               activeLightCol = tok.color;
               activeLightPow = 0.65;
               if (followCam && !overheadMode && !manualHold && !isReducedMotion()) {
-                // Keep camera steady enough that the piece unmistakably hops across stationary properties
+                // Zoom in and track the moving piece across properties in auto mode (#541)
                 camLerp = null;
                 const ahead = a.waypoints[Math.min(idx + 1, a.waypoints.length - 1)] || wp;
                 const wantYaw = sideOverviewYaw(ahead.tile);
-                const wantTx = clamp(px * 0.28, -2.2, 2.2);
-                const wantTz = clamp(pz * 0.28, -2.2, 2.2);
-                const posK = 1 - Math.exp(-2.8 * dt);
+                const wantTx = clamp(px * 0.65, -3.8, 3.8);
+                const wantTz = clamp(pz * 0.65, -3.8, 3.8);
+                const posK = 1 - Math.exp(-3.4 * dt);
                 const rotK = 1 - Math.exp(-3.2 * dt);
-                const zoomK = 1 - Math.exp(-2.6 * dt);
+                const zoomK = 1 - Math.exp(-3.2 * dt);
                 tx += (wantTx - tx) * posK;
                 tz += (wantTz - tz) * posK;
                 yaw += angleDelta(yaw, wantYaw) * rotK;
-                pitch += (1.06 - pitch) * rotK;
-                dist += (17.2 - dist) * zoomK;
+                pitch += (0.94 - pitch) * rotK;
+                dist += (10.4 - dist) * zoomK;
               }
             }
           }

@@ -248,16 +248,16 @@
           }
           c.drawImage(icon(p[2]), p[0] + 0.5 - sz / 2, p[1] + 0.5 - sz / 2, sz, sz);
         }
-        // growing walls: a bright core inside a pulsing glow
+        // Growing walls keep a steady glow while they extend.
         c.save();
                 for (const [x0, x1, y0, y1, st, i] of wallList(s).flatMap(wallRects)) {
           const wide = x1 - x0 >= y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hc = HALF[i];
-          c.globalAlpha = 0.3 + 0.2 * Math.sin(now / 90); c.fillStyle = hc; if (!g.nofx) c.fillRect(x0 - 0.2, y0 - 0.2, x1 - x0 + 0.4, y1 - y0 + 0.4);   // glow without shadowBlur (slow on phones)
+          c.globalAlpha = 0.34;
+          c.fillStyle = hc; if (!g.nofx) c.fillRect(x0 - 0.2, y0 - 0.2, x1 - x0 + 0.4, y1 - y0 + 0.4);   // glow without shadowBlur (slow on phones)
           c.globalAlpha = 0.5; c.fillRect(x0, y0, x1 - x0, y1 - y0);
           c.globalAlpha = 1; c.fillStyle = '#fff';
           c.fillRect(x0, y0, x1 - x0, y1 - y0);   // the growing line is as wide as a finished one
           const hx = wide ? (i === 0 ? x0 : x1) : cx, hy = wide ? cy : (i === 0 ? y0 : y1);
-          if (fx && Math.random() < 0.4) burst(hx, hy, 1, hc, 2);
           if (!g.nofx) {
             const tip = c.createRadialGradient(hx, hy, 0, hx, hy, 1.4);
             tip.addColorStop(0, '#ffffffee'); tip.addColorStop(0.4, hc + 'aa'); tip.addColorStop(1, hc + '00');
@@ -618,19 +618,17 @@
         });
         const rects = [], wl = wallList(s);
         wl.forEach((w, wi) => { for (const r of wallRects(w)) rects[wi * 2 + r[5]] = r; });
-        const pulse = 0.35 + 0.15 * Math.sin(now / 90);
         halves.forEach((m, k) => {
           m.visible = glows[k].visible = tips[k].visible = false;
           const r = rects[k], i = k & 1, w = wl[k >> 1];
           if (r) {
             box(m, r[0], r[1], r[2], r[3], 0.45, 1.0);   // as wide as a finished line
             box(glows[k], r[0], r[1], r[2], r[3], 0.45, 1.5);
-            mats.glow[i].opacity = 0.3 + 0.2 * Math.sin(now / 90);
+            mats.glow[i].opacity = 0.34;
             const v = w[0], head = i === 0 ? [v ? r[2] : r[0]] : [v ? r[3] : r[1]];
             tips[k].visible = true;
             tips[k].position.set(gx(v ? w[1] + 0.5 : head[0]), gy(v ? head[0] : w[2] + 0.5), 0.8);
-            tips[k].scale.set(2.6 + pulse, 2.6 + pulse, 1); tips[k].material.color.set(HALF[i]);
-            if (fx && Math.random() < 0.4) burst(v ? w[1] + 0.5 : head[0], v ? head[0] : w[2] + 0.5, 1, HALF[i], 2);
+            tips[k].scale.set(2.95, 2.95, 1); tips[k].material.color.set(HALF[i]);
           }
         });
         const hits = shattersAll(prevHalf, s);
@@ -684,12 +682,48 @@
     };
   }
 
+  // ---------- portrait view (#550) ----------
+  // The server's field is 40×24. On a tall screen it is shown transposed (24 wide × 40 tall): orbs, walls and the
+  // physics are symmetric under swapping x and y, so only the wire data is converted, coming in and going out.
+  const wantTall = () => innerHeight > innerWidth * 1.1;
+  const swap = (q) => [q[1], q[0], ...q.slice(2)];
+  const tpWall = (w) => (w && w.length ? [1 - w[0], w[2], w[1], ...w.slice(3)] : w);
+  function tpGrid(grid, w, h) {   // grid is w×h row-major; returns the h×w transpose
+    let out = '';
+    for (let y = 0; y < w; y++) for (let x = 0; x < h; x++) out += grid[x * w + y];
+    return out;
+  }
+  function tpWire(b) {   // a board as the server sends it, in view space
+    const o = { ...b, b: b.b.map(swap), w: tpWall(b.w), w2: tpWall(b.w2), p: (b.p || []).map(swap) };
+    if (b.g) o.g = tpGrid(b.g, g.BW, g.BH);
+    return o;
+  }
+  // the screen turned: re-lay every stored board and rebuild the renderers for the new shape
+  function setTall(tall) {
+    if (!g || !g.BW || !!g.T === tall) return;
+    const [vw, vh] = [g.W, g.H];
+    g.T = tall; g.W = vh; g.H = vw;
+    for (const b of Object.values(g.boards)) {
+      b.grid = tpGrid(b.grid, vw, vh);
+      for (const k of ['b', 'bs', 'bv', 'last', 'p']) if (b[k]) b[k] = b[k].map(swap);
+      b.w = tpWall(b.w); b.w2 = tpWall(b.w2);
+    }
+    relayout();
+  }
+  function relayout() {   // the field's shape changed: renderers size their textures and camera from g.W × g.H
+    g.wallShow = null; g.ghostCache = null; g.hover = null;
+    g.root?.classList.toggle('rs-tall', !!g.T);
+    if (g.flat) { g.flat.dispose(); g.flat = flatRenderer(g.stage); }
+    if (g.three) { g.three.dispose(); g.three = null; g.rebuild?.(); }
+  }
+
   // ---------- state ----------
   function receive(data) {
     if (!g || !data?.boards) return;
     if (data.tick < g.tick && data.rift === g.run) return;
     g.tick = data.tick; g.receivedAt = performance.now();
-    Object.entries(data.boards).forEach(([pid, b], i) => {
+    Object.entries(data.boards).forEach(([pid, b0], i) => {
+      const b = g.T ? tpWire(b0) : b0;
       const prev = g.boards[pid] || (g.boards[pid] = { grid: '0'.repeat(g.W * g.H), color: COLORS[g.order.indexOf(pid) % 6] || COLORS[i % 6], b: [], bs: [], evSeen: b.ev[0], lv: b.lv });
       if (b.g) prev.grid = b.g;
       else if (b.rev !== prev.rev) prev.stale = true;
@@ -786,7 +820,7 @@
       g.stage.classList.remove('rs-place'); void g.stage.offsetWidth; g.stage.classList.add('rs-place');
       g.placeTimer = setTimeout(() => g.stage?.classList.remove('rs-place'), 420);
     }
-    g.ctx.input({ x: cell.x, y: cell.y, v: vertical });
+    g.ctx.input(g.T ? { x: cell.y, y: cell.x, v: !vertical } : { x: cell.x, y: cell.y, v: vertical });   // back to the server's 40×24 field
     if (!voice('place')) g.ctx.sfx('pop');
   }
 
@@ -906,8 +940,24 @@
       if (aim.getAttribute('aria-label') !== detail) aim.setAttribute('aria-label', detail);
       aim.title = detail;
     }
-    r.draw({ ...s, b: s.bs, ghost }, now);
+    r.draw({ ...s, b: s.bs, w: smoothWall(s, s.w, 0, now), w2: smoothWall(s, s.w2, 1, now), ghost }, now);
     if (g.lockFx) { g.lockFx = false; if (s === g.boards[g.me]) voice('lock'); }
+  }
+
+  // (#549) a growing wall extends every frame at the server's growth rate instead of stepping with each ~30 Hz packet;
+  // the shown length never runs backwards and never passes the server's by more than one packet's worth
+  function smoothWall(s, w, k, now) {
+    if (!w || !w.length) return w;
+    const key = `${w[0]},${w[1]},${w[2]}`, mem = (g.wallShow ||= [{}, {}]);
+    if (mem[k].key !== key) mem[k] = { key, len: [0, 0] };
+    const ahead = Math.min(0.07, Math.max(0, (now - (s.at ?? now)) / 1000)), out = w.slice();
+    for (let i = 0; i < 2; i++) {
+      const j = 3 + i * 3, len = w[j], room = w[j + 1], st = w[j + 2];
+      if (st !== 'g') { mem[k].len[i] = len; continue; }
+      const want = Math.min(room, len + (s.gr || 15) * ahead);
+      out[j] = mem[k].len[i] = Math.min(room, Math.max(mem[k].len[i], want));
+    }
+    return out;
   }
 
   function mount(arena) {
@@ -1039,6 +1089,7 @@
     on(stage, 'pointercancel', (e) => lift(e, false));
     on(stage, 'pointerleave', () => { if (!down) g.hover = null; });
     on(stage, 'contextmenu', (e) => { e.preventDefault(); toggle(); });
+    on(window, 'resize', () => setTall(wantTall()));
     on(window, 'keydown', (e) => {
       if (e.code !== 'Space' || e.target.closest?.('input, textarea, select, button, [contenteditable], dialog[open]')) return;
       e.preventDefault();
@@ -1072,8 +1123,11 @@
       if (!g || !d) return;
       g.ctx = ctx;
       if (g.run !== d.rift) {
-        g.run = d.rift; g.tick = -1; g.syncTheme?.(1); g.ghostCache = null; g.lastScore = null; g.lastLives = null; g.lastLv = null; g.beat = false; g.startBest = g.best; g.W = d.layout.w; g.H = d.layout.h; g.solo = d.solo; g.boards = {};
+        g.run = d.rift; g.tick = -1; g.syncTheme?.(1); g.ghostCache = null; g.lastScore = null; g.lastLives = null; g.lastLv = null; g.beat = false; g.startBest = g.best; g.BW = d.layout.w; g.BH = d.layout.h; g.solo = d.solo; g.boards = {};
         g.order = Object.keys(d.boards);
+        const t = wantTall(), shape = [t ? g.BH : g.BW, t ? g.BW : g.BH];
+        if (t !== !!g.T || shape[0] !== g.W) { g.T = t; [g.W, g.H] = shape; relayout(); }
+        g.wallShow = null;
       }
       g.me = d.me;
       g.watch = g.watch || Object.keys(d.boards)[0];
@@ -1081,7 +1135,7 @@
       receive(d);
     },
     fast(data) { receive(data); },
-    testPlace(x, y, v) { place({ x, y }, v); },
+    testPlace(x, y, v) { place(g.T ? { x: y, y: x } : { x, y }, g.T ? !v : v); },   // server (40×24) coordinates
     disconnect() { if (g) g.enabled = false; },
     unmount() {
       if (!g) return;

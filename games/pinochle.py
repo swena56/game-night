@@ -241,7 +241,7 @@ class Pinochle(TrickGame):
             w = bs if bs in over else over[0]
             if len(over) == 2 and bs not in over:
                 w = 0 if self.score[0] > self.score[1] else 1
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(w)} win Pinochle, {self.score[w]} to {self.score[1 - w]}!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} win Pinochle, {self.score[w]} to {self.score[1 - w]}!")
         self.stage = "score"
         self.pause(self.deal, 4.5)
 

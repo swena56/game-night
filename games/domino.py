@@ -194,7 +194,7 @@ class Domino(Game):
         "After the last build turn every starter is pushed at once. Your run scores 🔔 bells 10 and ⛩ gates 20 (falling through along the gate), and carries on past them; 🏯 the tower 50 ends it. Plus 1 a domino.",
         "Runs can merge: whoever's push reaches a domino first owns everything after it, so hijack a rival's run, or cut it off.",
         "🔥 Combo: every target your run reaches after its first is worth 5 more than the last. ⤴ Ramps (along them) leap the next square; 🎆 poppers burst and knock dominoes every way.",
-        "Each table: one ✂ split (forks the run both ways) and one 🏴 pirate domino: put it in a rival's path and their run scores for you too from there on. Most points after the last table wins.",
+        "Each table: one ✂ split (forks the run both ways) and one 🏴 pirate domino: put it in a rival's path and their run scores for you too from there on. Most points after the last table wins; tied points go to whoever reached the tower more often. If tower hits are tied too, it's a draw.",
     ]
     name = "Domino Run"
     icon = "🁫"
@@ -474,12 +474,16 @@ class Domino(Game):
         if self.table_no >= self.total or len(here) <= 1:
             best = max(self.points[i] for i in here)
             tied = [i for i in here if self.points[i] == best]
+            points_tied = len(tied) > 1
             if len(tied) > 1:
                 tb = max(self.tower_hits[i] for i in tied)
                 tied = [i for i in tied if self.tower_hits[i] == tb]
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {best} points between {' & '.join(self.name_of(i) for i in tied)}.")
-            return r.finish(self.pl(tied[0]), f"🏆 {self.name_of(tied[0])} wins Domino Run with {best} points!")
+                hits = self.tower_hits[tied[0]]
+                return r.finish(None, f"🤝 A tie on {best} points and {hits} tower hit{'s' if hits != 1 else ''} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
+            hits = self.tower_hits[tied[0]]
+            detail = f"; {hits} tower hit{'s' if hits != 1 else ''} breaks the points tie" if points_tied else ""
+            return r.finish(self.pl(tied[0]), f"🏆 {self.name_of(tied[0])} wins Domino Run with {best} points{detail}!")
         self.new_table()
 
     def on_timeout(self):

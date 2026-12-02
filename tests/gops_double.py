@@ -22,6 +22,7 @@ def check(name, ok, detail=""):
 def table(double=None):
     room = server.Room("TEST")
     ps = [room.add_player(f"P{k}") for k in range(2)]
+    ps[0].unlocked_games = ["gops"]
     room.switch_game("gops")
     if double is not None:
         room.settings["double"] = double
@@ -97,6 +98,7 @@ for seed in range(4):
     room = server.Room("B%d" % seed)
     for k in range(3):
         room.add_player(f"B{k}")
+    room.players[room.host].unlocked_games = ["gops"]
     room.switch_game("gops"); room.start(); g = room.game; random.seed(seed)
     for _ in range(80):
         if room.phase != "playing":
@@ -109,6 +111,16 @@ for seed in range(4):
         if g.stage == "show":
             g.next_prize()
     check(f"seed {seed}: game ends", room.phase != "playing")
+
+# #567: a losing double with 1 point drops to 0 and says -1, not -3
+room, ps, g = table()
+g.scores = [1, 0]
+g.act(ps[0], {"type": "double"})
+g.act(ps[0], {"type": "bid", "card": "2C"})
+g.act(ps[1], {"type": "bid", "card": "KS"})
+moments = " ".join(str(m) for m in room.log[-6:])
+check("low score: floor at 0", g.scores[0] == 0, g.scores)
+check("low score: reports the real loss", "-1" in moments and "-3" not in moments, moments[-160:])
 
 print("all ok" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

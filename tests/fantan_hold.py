@@ -10,7 +10,12 @@ import random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import server  # noqa: E402
+import testkit  # noqa: E402
+testkit.seasoned_players()  # these rules play a locked card game (#556)
 
+from games.fantan import IDX  # noqa: E402
+
+IDX7 = IDX["7"]
 fails = []
 
 
@@ -70,8 +75,7 @@ room, ps, g = table()
 g.sneaks = None
 check("old saves: no hold, views work", not g.can_hold(0) and g.view(ps[0]) is not None)
 
-# whole bot games stay legal and conserve cards; hard bots do hold sometimes
-used = 0
+# whole bot games stay legal and conserve cards
 for seed in range(8):
     room = server.Room("B%d" % seed)
     for k in range(4):
@@ -84,8 +88,19 @@ for seed in range(8):
         if i is None:
             break
         g.bot_move(i, "hard")
-    used += 4 - sum(g.sneaks)
     check(f"seed {seed}: 52 cards kept", sum(len(h) for h in g.hands) + sum(len(v) for v in [[0] * (g.hi[s] - g.lo[s] + 1) for s in g.lo]) == 52) if room.phase == "playing" or True else None
-check("hard bots hold back sometimes", used > 0, used)
+# hard bots do hold back sometimes: late in a round, when their only plays are 7s that would open a suit.
+# Holds are rare in whole games (about 1 in 12), so test the position itself rather than hope a deal reaches it.
+held = 0
+for seed in range(40):
+    room, ps, g = table()
+    g.lo, g.hi = {"D": IDX7, "C": IDX7}, {"D": IDX7, "C": IDX7}   # diamonds and clubs open at their 7s
+    g.hands[0] = ["7H", "2D", "3C", "KS"]                      # 7♥ is the only play, and it would open hearts
+    g.sneaks = [1] * g.n
+    room.turn = ps[0].id
+    g.rng = random.Random(seed)
+    g.bot_move(0, "hard")
+    held += g.sneaks[0] == 0
+check("hard bots hold back sometimes", 0 < held < 40, held)
 print("all ok" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

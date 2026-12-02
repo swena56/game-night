@@ -40,6 +40,9 @@ check("a rematch plays new pairs", not first & set(map(tuple, r.game.pairs[:r.ga
 r, g, ps = table(True)
 odd = r.players[g.odd]
 check("blank: the odd one has the blank", odd.g.word == oddone.BLANK and all(p.g.word == g.common for p in ps if p.id != g.odd))
+g.room.begin_turn(odd.id)
+g.act(odd, {"type": "clue", "text": "cloud"})
+check("blank: a human can give an ordinary clue", g.clues[-1]["text"] == "cloud")
 for p in ps:
     p.bot = "normal"
 for _ in range(300):
@@ -70,6 +73,13 @@ try:
 except GameError:
     rejected = True
 check("only accused player can defend", rejected)
+ps[1].g.word = "doctor"
+try:
+    g.act(ps[1], {"type": "defend", "text": "doctorsoup"})
+    rejected = False
+except GameError:
+    rejected = True
+check("defense cannot contain the secret word", rejected)
 g.act(ps[1], {"type": "defend", "text": "careful"})
 check("defense is shown before resolution and votes stay locked",
       g.stage == "defense_reveal" and g.defense == "careful" and g.votes == locked_votes and g.result is None)

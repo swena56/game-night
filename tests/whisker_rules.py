@@ -50,7 +50,8 @@ def reach(g, start, cats):
 # -- mazes
 rng = random.Random(7)
 bad = []
-for size in list(wk.SIZES.values()) + [wk.BIG] + list(wk.TALL_SIZES.values()) + [wk.TALL_BIG]:
+FITTED = sorted({wk.size_for(m, a) for m in (1, 2, 3, 4) for a in (0.3, 0.5, 0.7, 0.85, 1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 4.0)})
+for size in list(wk.SIZES.values()) + [wk.BIG] + FITTED:
     for t in wk.THEMES:
         for _ in range(15):
             w, h = size
@@ -187,7 +188,7 @@ r, g, _ = table(3)
 host = r.players[r.host]
 wide = (g.w, g.h)
 g.on_input(host, {"fit": 485 / 600})
-check("a portrait host screen during the countdown gets a tall maze", g.h > g.w and (g.w, g.h) == wk.TALL_SIZES[2], (wide, g.w, g.h))
+check("a portrait host screen during the countdown gets a tall maze", g.h > g.w and (g.w, g.h) == wk.size_for(2, 485 / 600), (wide, g.w, g.h))
 check("the reshape keeps the round and its countdown", g.round == 1 and g.stage == "countdown")
 check("and asks for a full view", g.frame(time.time()) is True)
 open_cells = [c for c in range(g.w * g.h) if g.walls[c] == wk.OPEN]
@@ -197,20 +198,35 @@ other = next(p for p in r.players.values() if p.id != r.host)
 g.on_input(other, {"fit": 2.0})
 check("a guest's screen shape is ignored", g.h > g.w)
 g.on_input(host, {"fit": 1.9})
-check("a landscape host screen gets the wide maze back", (g.w, g.h) == wide, (g.w, g.h))
+check("a wide landscape host screen gets a long maze", g.w / g.h > 1.7 and g.w > wide[0], (g.w, g.h))
+cells = wk.SIZES[2][0] * wk.SIZES[2][1]
+check("a fitted maze keeps about the usual number of cells", abs(g.w * g.h - cells) <= wk.FIT_CELLS * cells, (g.w, g.h))
+g.on_input(host, {"fit": 1.3})
+check("a 4:3 host screen gets the usual maze", (g.w, g.h) == wide, (g.w, g.h))
 g.on_input(host, {"fit": float("nan")})
 check("a broken shape changes nothing", (g.w, g.h) == wide)
+for m in (1, 2, 3, 4):
+    for a in (0.3, 0.5, 0.85, 1.3, 1.8, 2.7, 4.0):
+        w, h = wk.size_for(m, a)
+        if w % 4 != 1 or h % 4 != 3:
+            check(f"fitted maze {w}×{h} keeps the parity rules", False)
 g.on_input(host, {"fit": 0.8})
 g.frame(time.time()); g.frame(g.next_at + 0.01)
 g.on_input(host, {"fit": 2.0})
 check("no reshape once the round is running", g.h > g.w and g.stage == "play")
+g.end_round(time.time(), "test")
+g.new_round(time.time())
+check("a shape sent mid-round shapes the next maze", g.w / g.h > 1.7, (g.w, g.h))
+r.finish(None, "test")
+r.start()
+check("a rematch in the room starts with the host's shape", r.game is not g and r.game.w / r.game.h > 1.7, (r.game.w, r.game.h))
 for n in (2, 3, 5, 6):
     r, g, _ = table(n)
-    g.on_input(r.players[r.host], {"fit": 0.8})
+    g.on_input(r.players[r.host], {"fit": 0.8 if n % 2 else 2.4})
     t = 0
     while r.game is g and t < 4000 and g.round == 1:
         g.frame(time.time() + t * 0.05); t += 1
-    check(f"{n} players: a tall-maze round plays out with bots", g.round >= 1 and g.h > g.w)
+    check(f"{n} players: a fitted-maze round plays out with bots", g.round >= 1 and (g.h > g.w) == bool(n % 2))
 
 print("\nall ok" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

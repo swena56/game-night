@@ -373,7 +373,7 @@ class Planes(Game):
         if goal == "rings" and len(shot.get("rings", [])) == len(self.targets["rings"]):
             self.award(p, "allrings", at=at)
             self.moment(f"💫 {nm} flies through EVERY ring!", "gold", "fanfare", at=at)
-        if goal == "blanket" and shot["pts"] == BLANKET_PTS[0]:
+        if goal == "blanket" and shot["pts"] == BLANKET_PTS[0] * self.mult:
             self.award(p, "bull", at=at)
             self.moment(f"🧺 {nm} lands it in the middle of the blanket!", "gold", "fanfare", at=at)
         if goal == "far" and shot["far"] >= 45:
@@ -409,7 +409,7 @@ class Planes(Game):
             top = ranked[0]
             tied = [o for o in ranked if (o.g.points, o.g.best_round) == (top.g.points, top.g.best_round)]
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.")
+                return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.", draw=True)
             return r.finish(top, f"🏆 {top.name} wins Paper Planes with {top.g.points} points!")
         self.new_round()
 

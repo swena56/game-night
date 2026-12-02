@@ -440,7 +440,7 @@ class Chess(Undo, Game):
         self.clock[p.id] = 0.0
         foe = "wb"[self.seats.index(opp.id)]
         if all(not x or x[0] != foe or x[1] == "K" for row in self.pos.b for x in row):
-            return r.finish(None, f"⏰ {p.name} ran out of time, but {opp.name} can't checkmate — draw.")
+            return r.finish(None, f"⏰ {p.name} ran out of time, but {opp.name} can't checkmate — draw.", draw=True)
         r.finish(opp, f"⏰ {p.name} ran out of time — {opp.name} wins!")
 
     def hill(self):
@@ -493,7 +493,7 @@ class Chess(Undo, Game):
     def answer_draw(self, p, accept):
         self.draw_offer = None
         if accept:
-            return self.room.finish(None, f"🤝 {p.name} accepted the draw.")
+            return self.room.finish(None, f"🤝 {p.name} accepted the draw.", draw=True)
         self.room.add_log(f"{p.name} declined the draw.")
 
     def play(self, p, move):
@@ -531,7 +531,7 @@ class Chess(Undo, Game):
                 if before.b[move[0]][move[1]][1] == "P":
                     self.award(p, "pawnmate")
                 return r.finish(p, f"♚ Checkmate! {p.name} wins.")
-            return r.finish(None, "🤝 Stalemate — it's a draw.")
+            return r.finish(None, "🤝 Stalemate — it's a draw.", draw=True)
         r.add_log(f"{p.name}: {text}{'+' if check else ''}", "question")
         if self.three() and check:
             self.checks = {**self.checks, before.turn: self.checks[before.turn] + 1}
@@ -542,11 +542,11 @@ class Chess(Undo, Game):
         if self.hill() and on_hill(self.pos.b, before.turn):
             return r.finish(p, f"👑 {p.name}'s king takes the hill — {p.name} wins!")
         if self.pos.half >= 100:
-            return r.finish(None, "🤝 Draw by the 50-move rule.")
+            return r.finish(None, "🤝 Draw by the 50-move rule.", draw=True)
         if self.seen[key] >= 3:
-            return r.finish(None, "🤝 Draw by threefold repetition.")
+            return r.finish(None, "🤝 Draw by threefold repetition.", draw=True)
         if insufficient(self.pos.b):
-            return r.finish(None, "🤝 Draw — not enough material to checkmate.")
+            return r.finish(None, "🤝 Draw — not enough material to checkmate.", draw=True)
         r.advance()
         self.start_clock()
 

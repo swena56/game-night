@@ -117,7 +117,9 @@ UI.reversi = (() => {
     moves.sort((a, b) => a[1].corners.length - b[1].corners.length || b[1].flips - a[1].flips || a[0] - b[0]);
     for (const [cell, info] of moves) {
       const where = `${'abcdefgh'[cell % 8]}${Math.floor(cell / 8) + 1}`;
-      const risk = info.corners.length ? `immediately gives ${info.corners.map((c) => `${'abcdefgh'[c % 8]}${Math.floor(c / 8) + 1}`).join(', ')} to your rival` : 'no immediate corner reply';
+      const corners = info.corners.map((c) => `${'abcdefgh'[c % 8]}${Math.floor(c / 8) + 1}`).join(', ');
+      const risk = info.again ? (corners ? `you move again; ${corners} would be exposed if the board stayed as it is` : 'you move again; no corner exposed on this board')
+        : (corners ? `immediately gives ${corners} to your rival` : 'no immediate corner reply');
       list.append(ctx.el('li', '', `${where}: ${info.flips} flip${info.flips === 1 ? '' : 's'} · ${risk}`));
     }
   }

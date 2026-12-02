@@ -355,7 +355,57 @@ UI.bingotools = (() => {
     const nb = el('button', '', '📚 New book');
     nb.title = 'A book is a pad of sheets of one colour: keep its pages together and switch the whole book on or off';
     nb.onclick = () => editBook(null);
-    addRow.append(scn, typ, rnd, nb);
+    const exp = el('button', '', '⬇️ Export');
+    exp.title = 'Save your paper books and cards to a file (excludes called numbers)';
+    exp.disabled = !st.cards.length;
+    exp.onclick = () => {
+      const payload = { v: 1, cards: st.cards, books: st.books, addTo: st.addTo };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `bingo-cards-${new Date().toLocaleDateString('en-CA')}.json` });
+      a.click(); URL.revokeObjectURL(a.href);
+      api.toast('Paper cards exported.');
+    };
+    const impIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json', hidden: true });
+    const imp = el('button', '', '⬆️ Import');
+    imp.title = 'Load paper books and cards from a backup file';
+    imp.onclick = () => impIn.click();
+    impIn.onchange = async () => {
+      const file = impIn.files?.[0]; impIn.value = '';
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        const cards = Array.isArray(data?.cards) ? data.cards.filter((c) => Array.isArray(c?.nums) && c.nums.length === 25) : [];
+        const books = Array.isArray(data?.books) ? data.books.filter((b) => b && typeof b.name === 'string') : [];
+        if (!cards.length) throw new Error('No valid Bingo cards found in that file.');
+        const p = overlay('⬆️ Import cards');
+        p.append(el('p', '', `Found ${cards.length} card${cards.length > 1 ? 's' : ''}${books.length ? ` across ${books.length} book${books.length > 1 ? 's' : ''}` : ''}. Called numbers are not imported.`));
+        const row = el('div', 'row bgt-row');
+        const applyImport = (replace) => {
+          const bookMap = new Map([[0, 0]]);
+          if (replace) {
+            st.books = [{ id: 0, name: 'Loose cards', on: true, open: true }];
+            st.cards = []; st.calls = []; st.alerted = []; st.nextId = 1; st.nextBook = 1; st.addTo = 0;
+          }
+          for (const b of books) {
+            if (!b.id) continue;
+            const nid = st.nextBook++;
+            bookMap.set(b.id, nid);
+            st.books.push({ id: nid, name: b.name.slice(0, 40), on: b.on !== false, open: b.open !== false, color: b.color });
+          }
+          for (const c of cards) {
+            st.cards.push({ id: st.nextId++, nums: c.nums.slice(0, 25), name: String(c.name || '').slice(0, 40), serial: c.serial ? String(c.serial).slice(0, 40) : undefined, book: bookMap.get(c.book || 0) ?? 0 });
+          }
+          save(); closeOverlay(); paint();
+          api.toast(`Imported ${cards.length} card${cards.length > 1 ? 's' : ''}.`);
+        };
+        const addBtn = el('button', 'primary', 'Add to existing'); addBtn.onclick = () => applyImport(false);
+        const repBtn = el('button', '', 'Replace current'); repBtn.onclick = () => applyImport(true);
+        const canBtn = el('button', 'ghost', 'Cancel'); canBtn.onclick = closeOverlay;
+        row.append(addBtn, repBtn, canBtn);
+        p.append(row);
+      } catch (err) { api.toast(err.message || 'Could not read Bingo backup.'); }
+    };
+    addRow.append(scn, typ, rnd, nb, exp, imp, impIn);
     const to = el('label', 'bgt-addto');
     to.append('New cards go to ');
     const sel = bookSelect(st.addTo, (id) => { st.addTo = id; save(); });
@@ -713,6 +763,7 @@ UI.bingotools = (() => {
 
   function checkWins() {
     const called = new Set(st.calls), pattern = pat(st.pattern, st.custom);
+    const wins = [];
     st.cards.forEach((card, idx) => {
       if (!playing(card)) return;
       const w = K.wins(daubsOf(card.nums, called), pattern);
@@ -720,19 +771,27 @@ UI.bingotools = (() => {
       const sig = `${card.id}:${st.pattern}:${w.cells.join('.')}`;
       if (st.alerted.includes(sig)) return;
       st.alerted.push(sig);
-      save();
-      winScreen(card, idx, w, called);
+      wins.push({ card, idx, w });
     });
+    if (!wins.length) return;
+    save();
+    winScreen(wins, called);
   }
 
-  function winScreen(card, idx, w, called) {
+  function winScreen(wins, called) {
     const panel = overlay('', 'win');
     const word = el('div', 'bgo-word bgt-word');
     panel.append(word);
     K.wordPop(word, { top: patName(st.pattern) });
     word.classList.add('stay');
-    panel.append(el('h2', '', `${fullLabel(card)}: shout it!`));
-    panel.append(cardView(card.nums, called, { win: w, seed: card.id }));
+    const heading = wins.length === 1 ? `${fullLabel(wins[0].card)}: shout it!` : `${wins.length} cards won! Shout it!`;
+    panel.append(el('h2', '', heading));
+    const list = el('div', wins.length > 1 ? 'bgt-win-list' : '');
+    for (const { card, w } of wins) {
+      if (wins.length > 1) list.append(el('b', 'bgt-sub', fullLabel(card)));
+      list.append(cardView(card.nums, called, { win: w, seed: card.id }));
+    }
+    panel.append(list);
     const last = st.calls[st.calls.length - 1];
     panel.append(el('p', 'muted', `Won on ${K.name(last)} · ${st.calls.length} calls. Read your numbers out to the caller.`));
     const ok = el('button', 'primary big', '👍 Got it');

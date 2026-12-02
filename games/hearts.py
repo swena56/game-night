@@ -241,7 +241,7 @@ class Hearts(Game):
             best = [i for i, v in enumerate(self.scores) if v == low]
             if len(best) == 1:
                 return r.finish(self.pl(best[0]), f"🏆 {names[best[0]]} wins Hearts with {low} points!")
-            return r.finish(None, f"🤝 A tie at {low} between {' & '.join(names[i] for i in best)}.")
+            return r.finish(None, f"🤝 A tie at {low} between {' & '.join(names[i] for i in best)}.", draw=True)
         self.stage = "score"
         r.turn = None
         r.deadline = time.time() + HAND_PAUSE

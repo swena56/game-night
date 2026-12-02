@@ -212,8 +212,10 @@ class Midnight(Game):
     def end_turn(self, p):
         r = self.room
         h1, h4, pts = self.status()
-        if self.kept and len(self.kept) < DICE:   # ran out of time: the dice still on the table count as kept
+        if self.dice and len(self.kept) < DICE:   # ran out of time: the dice still on the table count as kept
+            r.add_log(f"⏰ {p.name} keeps the dice on the table: {' '.join(map(str, self.dice))}.")
             self.kept = sorted(self.kept + self.dice, reverse=True)
+            self.dice = []
             h1, h4, pts = self.status()
         ok = h1 and h4 and len(self.kept) == DICE
         score = pts if ok else 0
@@ -225,11 +227,22 @@ class Midnight(Game):
                 self.award(p, "midnight")
                 self.moment(f"🕛 {p.name} hits MIDNIGHT: 24!", "gold", "fanfare")
         else:
-            miss = " and ".join(str(x) for x, h in ((1, h1), (4, h4)) if not h)
-            r.add_log(f"💤 {p.name} has no {miss}: 0 this turn.", "power")
+            if len(self.kept) < DICE:
+                r.add_log(f"💤 {p.name} did not roll all six dice: 0 this turn.", "power")
+            else:
+                miss = " and ".join(str(x) for x, h in ((1, h1), (4, h4)) if not h)
+                r.add_log(f"💤 {p.name} has no {miss}: 0 this turn.", "power")
         self.last = {"by": p.id, "kept": list(self.kept), "pts": score, "ok": ok, "n": self.n}
         self.n += 1
         self.turns += 1
+        self.finish_round_if_ready()
+        if r.phase != "playing":
+            return
+        r.advance()
+        self.begin(r.turn)
+
+    def finish_round_if_ready(self):
+        r = self.room
         if self.turns >= len(self.players()):
             self.settle()
             if self.round >= self.s["rounds"]:
@@ -239,8 +252,6 @@ class Midnight(Game):
             for q in self.players():
                 q.g.this = None
             r.add_log(f"🔔 Round {self.round} of {self.s['rounds']}.")
-        r.advance()
-        self.begin(r.turn)
 
     def settle(self):
         if not self.mooned():
@@ -271,7 +282,7 @@ class Midnight(Game):
         unit = f"{top[0]} 🌙" if self.mooned() else f"{top[0]} points"
         if len(best) == 1:
             return r.finish(best[0], f"🏆 {best[0].name} wins with {unit}!")
-        r.finish(None, f"🤝 Tie at {unit} between {' & '.join(q.name for q in best)}.")
+        r.finish(None, f"🤝 Tie at {unit} between {' & '.join(q.name for q in best)}.", draw=True)
 
     def on_timeout(self):
         p = self.room.players.get(self.room.turn)
@@ -284,12 +295,17 @@ class Midnight(Game):
         r = self.room
         if p.id in self.seats and len(self.seats) > 1:
             was_turn = r.turn == p.id
+            if getattr(p.g, "this", None) is not None:
+                self.turns = max(0, self.turns - 1)
             self.seats.remove(p.id)
             p.eliminated = True
             r.add_log(f"{p.name} left the game.")
             if len(self.seats) == 1:
                 w = r.players[self.seats[0]]
                 return r.finish(w, f"🏳️ {p.name} left — {w.name} wins!")
+            self.finish_round_if_ready()
+            if r.phase != "playing":
+                return
             if was_turn:
                 r.advance()
                 self.begin(r.turn)

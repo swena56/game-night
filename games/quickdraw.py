@@ -54,6 +54,17 @@ class QuickDraw(Game):
         self.losers = []
         self._begin_round()
 
+    def on_leave(self, p):
+        """A departed player leaves Quick Draw's own roster too, so a round never times them out or looks them up (#594)."""
+        if p.id in self.order:
+            self.order.remove(p.id)
+        self.lives.pop(p.id, None)
+        self.times.pop(p.id, None)
+        self.misfires.discard(p.id)
+        self.bot_times.pop(p.id, None)
+        self.bot_fake_misfire.discard(p.id)
+        super().on_leave(p)
+
     def alive(self):
         return [pid for pid in self.order if self.lives.get(pid, 0) > 0]
 
@@ -223,7 +234,7 @@ class QuickDraw(Game):
                 else:
                     best = max(self.order, key=lambda pid: self.wins[pid])
                     if sum(1 for pid in self.order if self.wins[pid] == self.wins[best]) > 1:
-                        return self.room.finish(None, "💥 Everyone's out at once, level on round wins: a draw!")
+                        return self.room.finish(None, "💥 Everyone's out at once, level on round wins: a draw!", draw=True)
                     w = self.room.players[best]
                     self.room.finish(w, f"⚡ {w.name} wins on round wins!")
             elif not any(not self.room.players[pid].bot for pid in alive) and any(not self.room.players[pid].bot for pid in self.order):

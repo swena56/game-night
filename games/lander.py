@@ -780,7 +780,7 @@ class Lander(Game):
             top = ranked[0]
             tied = [o for o in ranked if key(o) == key(top)]
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.")
+                return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.", draw=True)
             return r.finish(top, f"🏆 {top.name} wins Moon Lander with {top.g.points} points!")
         self.new_round(now)
 

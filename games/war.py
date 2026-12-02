@@ -24,7 +24,7 @@ class War(CardGame):
     icon = "🪖"
     blurb = "Flip your top card, highest takes all. Tie? It's war: three down, one up, winner takes the lot."
     howto = [
-        "The deck is dealt out. Everyone flips their top card together: highest takes them all (aces high).",
+        "The 52-card deck is dealt out round-robin (with 3 players, one seat starts with 18 cards and two start with 17). Everyone flips their top card together: highest takes them all (aces high).",
         "A tie at the top means war: three cards face down, one face up, highest takes everything.",
         "Open Recent battles to see the flips, face-down war cards and cards awarded after each battle resolves.",
         "Won cards go under your pile. Run out and you're out.",
@@ -44,8 +44,7 @@ class War(CardGame):
         self.seat_up(seated, rng)
         cards = deck()
         rng.shuffle(cards)
-        per = 52 // self.n
-        self.piles = [cards[k * per:(k + 1) * per] for k in range(self.n)]
+        self.piles = [cards[k::self.n] for k in range(self.n)]
         self.battle = 0
         self.shown = None
         self.battle_history = []
@@ -53,6 +52,9 @@ class War(CardGame):
         self.bets = set()
         self.last_bets = ()
         self.room.add_log("⚔️ War! Flip together; highest card takes the lot.", "big")
+        if 52 % self.n:
+            counts = ", ".join(f"{self.nm(k)} ({len(self.piles[k])})" for k in range(self.n))
+            self.room.add_log(f"🃏 All 52 cards dealt: {counts}.")
         self.next_battle()
 
     def is_out(self, i):

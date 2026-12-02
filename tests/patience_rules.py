@@ -38,6 +38,7 @@ def refused(name, fn):
 def room_for(gid, bots=(), **settings):
     room = server.Room("TEST")
     ann = room.add_player("Ann")
+    ann.unlocked_games = [gid]
     for lvl in bots:
         room.add_bot(lvl)
     room.switch_game(gid)

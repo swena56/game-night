@@ -11,6 +11,7 @@ import server  # noqa: E402
 
 room = server.Room("TEST")
 ps = [room.add_player(f"P{k}") for k in range(3)]
+ps[0].unlocked_games = ["ohhell"]
 room.switch_game("ohhell")
 room.start()
 g = room.game
@@ -41,4 +42,10 @@ g.bids = [None] * g.n
 g.bids[others[0]] = 2
 g.s["hook"] = False
 check("off with setting", "🪝" not in g.table(ps[0], 0)["scores"]["hint"])
+g.size = 1
+g.start_tricks = lambda leader: None
+for bids, label in (([0, 0, 1], "exactly bid"), ([0, 0, 0], "underbid"), ([1, 1, 0], "overbid")):
+    g.bids = [bids[0], bids[1], None]
+    g.do_bid(2, bids[2])
+    check(f"bid total: {label}", label in room.log[-1]["text"], room.log[-1]["text"])
 sys.exit(1 if fails else 0)

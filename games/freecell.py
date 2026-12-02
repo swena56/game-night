@@ -357,10 +357,9 @@ class FreeCell(Patience):
                     changed = True
         return seq
 
-    def do(self, p, a):
+    def move_applied(self, p, a):
         if isinstance(a.get("dst"), str) and a["dst"][:1] == "c":
             self.cell_used = getattr(self, "cell_used", set()) | {p.id}
-        super().do(p, a)
 
     def next_round(self):
         self.cell_used = set()

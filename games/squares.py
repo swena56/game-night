@@ -177,8 +177,20 @@ class Squares(Game):
     def place(self, p, cell, d):
         p.g.grid[cell] = self.dice[d]
         self.placed[p.id] = cell
+
+    def reveal_placements(self):
+        """Publish scores and line celebrations only once all placements are visible."""
+        for p in self.players():
+            if p.id not in self.placed:
+                continue
+            cell = self.placed[p.id]
+            self.score_placement(p, cell)
+
+    def score_placement(self, p, cell):
         before = p.g.score
         p.g.score = total(p.g.grid, self.n)
+        if p.g.score <= before:  # also avoids repeating awards for an old mid-roll save
+            return
         n = self.n
         for ln in lines(n):
             if cell in ln and all(p.g.grid[i] for i in ln):
@@ -192,6 +204,7 @@ class Squares(Game):
     def maybe_next(self):
         if self.waiting_on():
             return
+        self.reveal_placements()
         self.recent = dict(self.placed)
         if self.t >= self.n * self.n:
             return self.finish()
@@ -211,7 +224,7 @@ class Squares(Game):
         best = [q for q in live if q.g.score == top]
         if len(best) == 1:
             return r.finish(best[0], f"🏆 {best[0].name} wins with {top} points!")
-        r.finish(None, f"🤝 Tie at {top} points between {' & '.join(q.name for q in best)}.")
+        r.finish(None, f"🤝 Tie at {top} points between {' & '.join(q.name for q in best)}.", draw=True)
 
     def on_timeout(self):
         for p in self.waiting_on():
@@ -227,6 +240,7 @@ class Squares(Game):
             p.eliminated = True
             r.add_log(f"{p.name} left the game.")
             if len(self.seats) == 1:
+                self.reveal_placements()
                 w = r.players[self.seats[0]]
                 return r.finish(w, f"🏳️ {p.name} left — {w.name} wins!")
             return self.maybe_next()
@@ -290,8 +304,15 @@ class Squares(Game):
 
     # -- view
 
+    def visible_score(self, p):
+        if self.room.phase == "playing" and p.id in self.placed:
+            grid = list(p.g.grid)
+            grid[self.placed[p.id]] = 0
+            return total(grid, self.n)
+        return p.g.score
+
     def meta(self, p):
-        return f"{p.g.score} pts" if hasattr(p.g, "score") else ""
+        return f"{self.visible_score(p)} pts" if hasattr(p.g, "score") else ""
 
     def final_scores(self):
         return {i: self.room.players[i].g.score for i in self.seats if i in self.room.players}
@@ -319,7 +340,7 @@ class Squares(Game):
             "n": n, "t": self.t, "of": n * n, "dice": self.dice, "seats": self.seats,
             "grid": mine, "lines": mylines, "placed": p.id in self.placed, "mine": p.id in self.placed or p.id not in self.seats,
             "waiting": [q.id for q in self.waiting_on()], "recent": self.recent.get(p.id),
-            "rivals": rivals, "scores": {i: r.players[i].g.score for i in self.seats if i in r.players},
+            "rivals": rivals, "scores": {i: self.visible_score(r.players[i]) for i in self.seats if i in r.players},
             # 🔮 your own grid only, and only while this roll is still yours to place
             "forecast": forecast(mine, self.dice, n) if mine and not over and p.id in self.seats and p.id not in self.placed else None,
             "hands": [[lbl, pts] for _, lbl, pts in HANDS[n]], "solo": len(self.seats) == 1, "goal": SOLO_GOAL[n, bool(self.s.get("two"))],

@@ -79,6 +79,7 @@ class Eleusis(CardGame):
         self.crossed = []
         self.guessing = set()
         self.knows = set()
+        self.guessed = set()
         self.last = None
         self.room.add_log("🔮 Eleusis: the rule is secret. Play cards and watch what it accepts.", "big")
         self.room.add_log(f"The line starts with {pretty(self.line[0]['card'])}.")
@@ -142,6 +143,10 @@ class Eleusis(CardGame):
         self.end_turn(i)
 
     def guess(self, i, r):
+        guessed = self.__dict__.setdefault("guessed", set(self.knows))
+        if i in guessed:
+            raise GameError("You've already named a rule.")
+        guessed.add(i)
         self.guessing.discard(i)
         if r == self.rule:
             if len(self.line) < 6 and self.pl(i):
@@ -184,16 +189,16 @@ class Eleusis(CardGame):
             self.guessing.discard(i)
             return self.no_play(i)
         if t == "guessmode":
-            if i in self.knows:
-                raise GameError("You've already named it.")
+            if i in getattr(self, "guessed", self.knows):
+                raise GameError("You've already named a rule.")
             (self.guessing.discard if i in self.guessing else self.guessing.add)(i)
             return
         if t == "guess":
             r = a.get("rule")
             if r not in RULE or r in self.crossed:
                 raise GameError("Pick a rule from the list.")
-            if i in self.knows:
-                raise GameError("You've already named it.")
+            if i in getattr(self, "guessed", self.knows):
+                raise GameError("You've already named a rule.")
             return self.guess(i, r)
         raise GameError("Unknown action.")
 
@@ -216,9 +221,10 @@ class Eleusis(CardGame):
 
     def bot_move(self, i, level):
         live = [self.rule] if i in self.knows else self.alive(level) or [k for k, _, _ in RULES if k not in self.crossed]
-        if i not in self.knows and len(live) == 1 and (level == "hard" or random.random() < (0.6 if level == "normal" else 0.3)):
+        can_guess = i not in getattr(self, "guessed", self.knows)
+        if can_guess and len(live) == 1 and (level == "hard" or random.random() < (0.6 if level == "normal" else 0.3)):
             return self.guess(i, live[0])
-        if level == "hard" and i not in self.knows and len(live) == 2 and len(self.hands[i]) > 4 and random.random() < 0.5:
+        if level == "hard" and can_guess and len(live) == 2 and len(self.hands[i]) > 4 and random.random() < 0.5:
             return self.guess(i, random.choice(live))
         prob = {c: sum(1 for r in live if self.ok(c, r)) / len(live) for c in self.hands[i]}
         best = max(prob.values())
@@ -260,7 +266,7 @@ class Eleusis(CardGame):
             t["turnText"] = "🔮 Name the rule"
             return t
         t["moves"] = [{"card": c, "a": {"type": "play", "card": c}} for c in self.hands[i]]
-        t["buttons"] = [{"label": "🙅 No play", "a": {"type": "noplay"}}] + ([] if i in self.knows else [{"label": "🔮 Name the rule", "a": {"type": "guessmode"}}])
+        t["buttons"] = [{"label": "🙅 No play", "a": {"type": "noplay"}}] + ([] if i in getattr(self, "guessed", self.knows) else [{"label": "🔮 Name the rule", "a": {"type": "guessmode"}}])
         if i in self.knows:
             t["note"] = f"🔮 You know the rule: {RULE[self.rule][0]}."
         elif self.line:

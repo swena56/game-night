@@ -258,8 +258,8 @@ UI.keyclash = (() => {
   }
 
   function addLetter(letter) {
-    if (!target()) return;
     const [, expected] = activeChoice();
+    if (!expected) return;
     if (typed.length > expected.length) return;
     typed += letter;
     const [, word] = activeChoice();
@@ -798,22 +798,39 @@ UI.keyclash = (() => {
     const me = local(), k = K();
     const key = JSON.stringify([offer, active, me?.hp, me?.shield]);
     if (box.hidden || offerKey === key) return;
+    const offerSig = JSON.stringify(offer);
+    if (box.dataset.sig === offerSig) {
+      for (const chip of box.children) {
+        const kind = chip.dataset.kind;
+        const on = active === kind;
+        chip.classList.toggle('on', on);
+        chip.setAttribute('aria-pressed', String(on));
+        chip.title = on ? 'Cancel power (Escape)' : `Select ${POWER_NAMES[kind]} (Alt+${POWER_KEYS.indexOf(kind) + 1})`;
+        const small = chip.querySelector('.kc-pw-what');
+        if (small && chip.dataset.effect != null) small.textContent = on ? `${chip.dataset.effect} · tap to cancel` : chip.dataset.effect;
+      }
+      offerKey = key;
+      return;
+    }
+    box.dataset.sig = offerSig;
     offerKey = key;
     box.replaceChildren(...Object.entries(offer).map(([kind, word]) => {
       const label = POWER_NAMES[kind];
       const chip = ctx.el('button', 'kc-pw kc-pw-' + kind + (active === kind ? ' on' : ''));
       const key = POWER_KEYS.indexOf(kind) + 1;
       chip.type = 'button';
+      chip.dataset.kind = kind;
       chip.setAttribute('aria-pressed', String(active === kind));
       chip.setAttribute('aria-keyshortcuts', `Alt+${key}`);
       chip.title = active === kind ? 'Cancel power (Escape)' : `Select ${label} (Alt+${key})`;
-      chip.onmousedown = (event) => event.preventDefault();
-      chip.onclick = () => selectPower(kind);
+      chip.onpointerdown = (event) => { event.preventDefault(); selectPower(kind); };
+      chip.onclick = (event) => { if (!event.detail) selectPower(kind); };  // keyboard Enter/Space still works
       const letters = ctx.el('b', 'kc-power-letters');
       let effect = k.effects?.[kind] ?? '';
       if (kind === 'heal' && k.healAmount != null) effect = `+${Math.min(k.healAmount, k.hp - me.hp)} health`;
       if (kind === 'shield' && k.shieldAmount != null) effect = `${me.shield} → ${k.shieldAmount} shield`;
       if (kind === 'strike' && k.strikeBase != null) effect += ` · ${k.strikeBase + word.length} power`;
+      chip.dataset.effect = effect;
       paintLetters(letters, word, '');
       chip.append(`${ICON[kind]} ${label} `, letters, ctx.el('small', 'kc-pw-what', active === kind ? `${effect} · tap to cancel` : effect));
       return chip;

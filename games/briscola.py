@@ -122,9 +122,8 @@ class Briscola(TrickGame):
     def end_hand(self):
         sc = self.side_scores()
         top = max(sc)
-        best = [k for k in range(self.n) if sc[k] == top]
-        if self.teams:
-            best = [best[0] % 2]
+        sides = range(2) if self.teams else range(self.n)
+        best = [k for k in sides if sc[k] == top]
         if len(best) == 1:
             w = best[0]
             for k in ([w, w + 2] if self.teams else [w]):
@@ -135,9 +134,14 @@ class Briscola(TrickGame):
             self.room.add_log(f"🤝 A tie at {top}: nobody takes the hand.", "big")
         need = self.s["hands"] // 2 + 1
         if max(self.wins) >= need or self.hand_no >= self.s["hands"] + 2:
-            w = max(range(self.n), key=lambda k: (self.wins[k], sc[k]))
+            standings = max((self.wins[k], sc[k]) for k in sides)
+            leaders = [k for k in sides if (self.wins[k], sc[k]) == standings]
+            if len(leaders) > 1:
+                return self.room.finish(None, "🤝 Briscola ends in a tie!", draw=True)
+            w = leaders[0]
             who = f"{self.nm(w)} & {self.nm((w + 2) % 4)} win" if self.teams else f"{self.nm(w)} wins"
-            return self.room.finish(self.pl(w), f"🏆 {who} Briscola with {sc[w]} points!")
+            winners = [self.seats[w], self.seats[w + 2]] if self.teams else None
+            return self.room.finish(self.pl(w), f"🏆 {who} Briscola with {sc[w]} points!", team_winner_ids=winners)
         self.stage = "score"
         self.pause(self.deal, 4)
 

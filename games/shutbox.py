@@ -265,7 +265,7 @@ class ShutBox(Game):
         self.award(p, "shut")
         self.room.add_log(f"🎉 {p.name} SHUTS THE BOX! 0 points.", "big")
         self.moment(f"📦 {p.name} SHUTS THE BOX!", "gold", "fanfare")
-        if self.s.get("instant") and len(self.seats) > 1:
+        if self.s.get("instant"):
             p.g.scores.append(0)
             return self.room.finish(p, f"📦 {p.name} shut the box and wins on the spot!")
         self.end_box(p)
@@ -310,7 +310,7 @@ class ShutBox(Game):
         best = [p for p in live if self.total(p) == low]
         if len(best) == 1:
             return r.finish(best[0], f"🏆 {best[0].name} wins Shut the Box with {low} point{'s' * (low != 1)}!")
-        r.finish(None, f"🤝 A tie at {low} between {' & '.join(p.name for p in best)}.")
+        r.finish(None, f"🤝 A tie at {low} between {' & '.join(p.name for p in best)}.", draw=True)
 
     def on_timeout(self):
         r = self.room

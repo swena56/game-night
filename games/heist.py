@@ -122,8 +122,8 @@ class Heist(Game):
 
     def act(self, p, a):
         if a.get("type") == "cashout":  # ♾️ endless nights: the host ends the heist, most gold wins
-            if self.limit:
-                raise GameError("This heist ends after its last night.")
+            if self.s["rounds"] != 0:
+                raise GameError("Cash out is only available in endless mode.")
             if p.id != self.room.host:
                 raise GameError("Only the host can cash out.")
             self.room.add_log(f"🏁 {p.name} calls it a night: everyone cashes out after {self.night - 1} nights.", "big")
@@ -292,7 +292,7 @@ class Heist(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} escapes with 💰{top}!")
         else:
-            r.finish(None, f"🤝 Tie at 💰{top} between {' & '.join(p.name for p in best)}.")
+            r.finish(None, f"🤝 Tie at 💰{top} between {' & '.join(p.name for p in best)}.", draw=True)
 
     def on_timeout(self):
         for p in self.waiting_on():

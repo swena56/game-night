@@ -152,7 +152,7 @@ class WordSearch(PuzzleRace):
         super().start(seated, rng)
 
     def grab(self):
-        return self.s.get("mode") == "grab" and not self.solo
+        return self.s.get("mode") == "grab" and not getattr(self, "round_solo", self.solo)
 
     def new_puzzle(self, rng):
         self.size = self.s.get("size", 10) if self.s.get("size") in COUNT else 10
@@ -189,6 +189,12 @@ class WordSearch(PuzzleRace):
     def scored_live(self):
         return self.grab()   # grab points (and hint costs) land as they happen
 
+    def grab_base(self, p, st):
+        """Keep earlier rounds separate while flooring only this grid's net score."""
+        if "score_base" not in st:
+            st["score_base"] = p.g.score - max(0, self.points(p))
+        return st["score_base"]
+
     def reveal(self):
         if self.grab() and self.claims:
             for p in self.live():
@@ -224,11 +230,12 @@ class WordSearch(PuzzleRace):
                     and not any(h == self.where[w][:2] for h in st["hints"])]
             if not left:
                 raise GameError("No words left to hint at.")
+            base = self.grab_base(p, st) if self.grab() else None
             w = self.rng.choice(left)
             st["hints"].append(self.where[w][:2])
             st["seq"] += 1
             if self.grab():
-                p.g.score = max(0, p.g.score - HINT_COST)
+                p.g.score = base + max(0, self.points(p))
             return
         raise GameError("Unknown action.")
 
@@ -238,6 +245,7 @@ class WordSearch(PuzzleRace):
         if self.grab() and w in self.claims:
             q = self.room.players.get(self.claims[w])
             raise GameError(f"{q.name if q else 'Someone'} already grabbed {w}.")
+        base = self.grab_base(p, st) if self.grab() else None
         st["found"].append(w)
         st.setdefault("at", {})[w] = pos
         st["seq"] += 1
@@ -250,7 +258,7 @@ class WordSearch(PuzzleRace):
         st["lastBonus"] = extra
         if self.grab():
             self.claims[w] = p.id
-            p.g.score += len(w) + extra   # grab points land at once, so the scoreboard moves
+            p.g.score = base + max(0, self.points(p))  # pending hint costs apply to later finds
             left = len(self.words) - len(self.claims)
             self.room.add_log(f"🔍 {p.name} grabbed {w} (+{len(w)})" + (f", {left} left." if left else "."))
             if len(w) >= 8:

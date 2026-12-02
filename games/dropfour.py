@@ -208,9 +208,9 @@ class DropFour(Game):
         if all(v is not None for v in self.grid[0]):
             nxt = self.next_seat(seat)
             if not (self.s.get("pull") and nxt is not None and pulls_for(self.grid, nxt)):
-                return r.finish(None, "🤝 The board is full — it's a draw.")
+                return r.finish(None, "🤝 The board is full — it's a draw.", draw=True)
         if len(self.moves) >= MOVE_CAP:
-            return r.finish(None, f"🤝 {MOVE_CAP} moves and nobody connected — it's a draw.")
+            return r.finish(None, f"🤝 {MOVE_CAP} moves and nobody connected — it's a draw.", draw=True)
         self.bonus_now = False
         if blocked and self.s.get("block"):
             self.bonus_now = True

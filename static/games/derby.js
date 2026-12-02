@@ -38,7 +38,10 @@ UI.derby = (() => {
 
     // where each horse would land with the jobs picked so far
     const ghost = { ...d.pos };
-    order.forEach((di, k) => { const h = d.dice[di]; ghost[h] = Math.max(0, Math.min(d.track, ghost[h] + STEP[k])); });
+    for (const [k, di] of order.entries()) {
+      const h = d.dice[di]; ghost[h] = Math.max(0, Math.min(d.track, ghost[h] + STEP[k]));
+      if (ghost[h] === d.track) break;
+    }
     const trail = Object.fromEntries((d.trail || []).map(([h, st]) => [h, st]));
     const tickets = d.tickets || [];
 

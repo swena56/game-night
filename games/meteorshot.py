@@ -262,7 +262,7 @@ class MeteorShot(Game):
             return self.room.finish(winners[0], f"🏆 {winners[0].name} wins Meteor Shot with {top} points!")
         if getattr(self, "shootoffs", 0) < self.SHOOT_OFFS:
             return self.start_shoot_off(winners, top)
-        return self.room.finish(None, f"🤝 Meteor Shot tied at {top} points!")
+        return self.room.finish(None, f"🤝 Meteor Shot tied at {top} points!", draw=True)
 
     def start_shoot_off(self, tied, top):
         """⚔️ Sudden death: each tied player takes one more shot at a fresh ring; the best shot wins."""
@@ -306,7 +306,7 @@ class MeteorShot(Game):
         if self.shootoffs < self.SHOOT_OFFS:
             return self.start_shoot_off(tied, max(self.final_scores().values()))
         self.sd = None
-        return self.room.finish(None, f"🤝 Meteor Shot tied at {max(self.final_scores().values())} points, even after {self.SHOOT_OFFS} shoot-offs!")
+        return self.room.finish(None, f"🤝 Meteor Shot tied at {max(self.final_scores().values())} points, even after {self.SHOOT_OFFS} shoot-offs!", draw=True)
 
     def on_timeout(self):
         r = self.room

@@ -133,6 +133,7 @@ class Farkle(Game):
         for p in seated:
             p.g.score, p.g.farkles, p.g.on_board = 0, 0, False
         self.final_from = None
+        self.final_pending = None
         self.solo_turns = 0
         self.event, self.event_id = None, 0  # the last farkle or bank, so every screen can show it
         first = rng.choice(seated)
@@ -242,7 +243,7 @@ class Farkle(Game):
         p.g.on_board = True
         p.g.score += pts
         left = self.dice_left - len(keep)
-        self.next_pig = {"pts": pts, "dice": left or 6, "from": p.name} if self.s.get("piggyback") and len(self.seats) > 1 else None
+        self.next_pig = {"pts": pts, "dice": left, "from": p.name} if left > 0 and self.s.get("piggyback") and len(self.seats) > 1 else None
         p.g.farkles = 0
         r.add_log(f"🏦 {p.name} banks {pts:,} → {p.g.score:,}.", "question")
         self.event_id += 1
@@ -253,11 +254,17 @@ class Farkle(Game):
             self.moment(f"🏦 {p.name} banks {pts:,}!", "gold", "fanfare")
         if p.g.score >= self.s["target"] and self.final_from is None and len(self.seats) > 1:
             self.final_from = p.id
+            self.final_pending = set(self.seats) - {p.id}
             r.add_log(f"🏁 {p.name} reaches {self.s['target']:,}! Everyone else gets one last turn.", "big")
         self.end_turn(p)
 
     def end_turn(self, p):
         r = self.room
+        pending = self.pending_final_turns()
+        if pending is not None:
+            pending.discard(p.id)
+            if not pending:
+                return self.finish()
         if len(self.seats) == 1:
             self.solo_turns += 1
             if p.g.score >= self.s["target"]:
@@ -270,6 +277,21 @@ class Farkle(Game):
             return self.finish()
         self.begin(r.turn)
 
+    def pending_final_turns(self):
+        """Last turns still owed, including migration of games saved before this field existed."""
+        if not self.final_from:
+            return None
+        if getattr(self, "final_pending", None) is None:
+            order = [pid for pid in self.room.order if pid in self.seats]
+            pending = set()
+            if self.room.turn in order and self.final_from in order:
+                index = order.index(self.room.turn)
+                while order[index] != self.final_from:
+                    pending.add(order[index])
+                    index = (index + 1) % len(order)
+            self.final_pending = pending
+        return self.final_pending
+
     def finish(self):
         r = self.room
         live = [r.players[i] for i in self.seats if i in r.players]
@@ -278,7 +300,7 @@ class Farkle(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} wins Farkle with {top:,}!")
         else:
-            r.finish(None, f"🤝 Tie at {top:,} between {' & '.join(q.name for q in best)}.")
+            r.finish(None, f"🤝 Tie at {top:,} between {' & '.join(q.name for q in best)}.", draw=True)
 
     def on_timeout(self):
         r = self.room
@@ -293,14 +315,17 @@ class Farkle(Game):
         r = self.room
         if p.id in self.seats and len(self.seats) > 1:
             was_turn = r.turn == p.id
+            pending = self.pending_final_turns()
+            if pending is not None:
+                pending.discard(p.id)
             self.seats.remove(p.id)
-            if self.final_from == p.id:
-                self.final_from = None
             if len(self.seats) == 1:
                 w = r.players[self.seats[0]]
                 return r.finish(w, f"🏳️ {p.name} left — {w.name} wins!")
             r.add_log(f"{p.name} left the game.")
             p.eliminated = True
+            if pending is not None and not pending:
+                return self.finish()
             if was_turn:
                 self.end_turn(p)
             return

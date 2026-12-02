@@ -23,10 +23,10 @@ class OldMaid(CardGame):
     icon = "👵"
     blurb = "Pair up your cards and pass the odd queen along. Don't be left holding the Old Maid!"
     howto = [
-        "One queen is removed, so one queen can never pair: the Old Maid.",
+        "One queen is removed; the queen of spades is the Old Maid and cannot be paired.",
         "Put down your pairs. Then take turns drawing a hidden card from the player on your left, pairing what you can.",
         "Draw history shows the pairs made on resolved draws. After the game it also reveals the Old Maid’s route around the table.",
-        "Empty your hand and you're safe. The first out wins; whoever is stuck with the Old Maid loses.",
+        "Empty your hand and you're safe. The first out wins; players who go out together in the opening pair-off share first place. Whoever is stuck with the Old Maid loses.",
         "🔍 Once a game, press Peek before you draw to see one random card of your neighbour's, just for you. It stays put until you draw.",
     ]
     min_players, max_players = 2, 6
@@ -53,13 +53,22 @@ class OldMaid(CardGame):
         for k in range(self.n):
             self.pair_off(k, quiet=True)
             self.had[k] = self.maid in self.hands[k]
+        self.opening_out = [k for k in range(self.n) if not self.hands[k]]
+        self.out.extend(self.opening_out)
+        if self.opening_out:
+            self.room.add_log(f"🎉 {' & '.join(self.nm(k) for k in self.opening_out)} go out in the opening pair-off and share first place." if len(self.opening_out) > 1
+                              else f"🎉 {self.nm(self.opening_out[0])} goes out first in the opening pair-off!", "power")
         self.stage = "draw"
         live = [k for k in range(self.n) if self.hands[k]]
+        if len(live) <= 1:
+            return self.finish_game(live[0] if live else None)
         self.to(self.rng.choice(live))
 
     def pair_off(self, i, quiet=False):
         count = {}
         for c in self.hands[i]:
+            if c == self.maid:
+                continue  # the designated Old Maid remains unpaired throughout the game
             count.setdefault(rank(c), []).append(c)
         made = []
         for r, cs in count.items():
@@ -123,12 +132,18 @@ class OldMaid(CardGame):
                     self.room.add_log(f"😌 {self.nm(x)} is out.")
         live = [x for x in range(self.n) if self.hands[x]]
         if len(live) <= 1:
-            loser = live[0] if live else None
-            if loser is not None:
-                self.room.add_log(f"👵 {self.nm(loser)} is left holding the Old Maid!", "big")
-            w = self.out[0]
-            return self.room.finish(self.pl(w), f"🏆 {self.nm(w)} went out first and wins Old Maid!" + (f" ({self.nm(loser)} got the Old Maid.)" if loser is not None else ""))
+            return self.finish_game(live[0] if live else None)
         self.to(self.next_seat(i))
+
+    def finish_game(self, loser):
+        if loser is not None:
+            self.room.add_log(f"👵 {self.nm(loser)} is left holding the Old Maid!", "big")
+        winners = getattr(self, "opening_out", []) or self.out[:1]
+        if len(winners) > 1:
+            names = " & ".join(self.nm(k) for k in winners)
+            return self.room.finish(self.pl(winners[0]), f"🏆 {names} went out together and share the Old Maid win!", team_winner_ids=[self.seats[k] for k in winners])
+        w = winners[0]
+        return self.room.finish(self.pl(w), f"🏆 {self.nm(w)} went out first and wins Old Maid!" + (f" ({self.nm(loser)} got the Old Maid.)" if loser is not None else ""))
 
     # -- actions
 

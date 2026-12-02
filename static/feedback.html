@@ -68,7 +68,7 @@
         meta.append(el('b', '', `${i.kind === 'bug' ? '🐞 Bug' : '💡 Idea'} #${i.id}`),
           el('span', '', new Date(i.at * 1000).toLocaleString()),
           el('span', '', i.name ? `from ${i.name}` : 'anonymous'));
-        if (ctx.game) meta.append(el('span', '', `${ctx.game} · ${ctx.phase}`));
+        if (ctx.game) meta.append(el('span', '', ctx.phase ? `${ctx.game} · ${ctx.phase}` : ctx.game));
         if (ctx.errors?.length) meta.append(el('span', '', `⚠️ ${ctx.errors.length} JS error(s)`));
         card.append(meta, el('div', 'text', i.text));  // textContent only: reports are untrusted input
         if (Object.keys(ctx).length) {

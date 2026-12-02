@@ -111,8 +111,10 @@ class Ranter(CardGame):
         else:
             self.moment(f"💔 {who} lose{'s' if len(losers) == 1 else ''} a life", "bad", "groan")
         left = [k for k in range(self.n) if not self.is_out(k)]
-        if len(left) <= 1:
-            w = left[0] if left else max(range(self.n), key=lambda k: low(self.card[k]) if self.card[k] else -1)
+        if not left:
+            return self.room.finish(None, f"🤝 {' & '.join(self.nm(k) for k in losers)} lose their last lives together: a draw!", draw=True)
+        if len(left) == 1:
+            w = left[0]
             return self.room.finish(self.pl(w), f"🏆 {self.nm(w)} is the last one in and wins Ranter-Go-Round!")
         self.stage = "show"
         self.pause(self.deal, 3.5)

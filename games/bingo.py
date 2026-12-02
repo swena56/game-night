@@ -760,7 +760,7 @@ class Bingo(Game):
         text = " · ".join(f"{q.name} {key(q)}{unit}" for q in ranked)
         head = f"⬛ {blackout.name} blacked out a card! " if blackout else ""
         if len(ranked) > 1 and key(ranked[0]) == key(ranked[1]):
-            return r.finish(None, f"{head}🤝 It's a tie! {text}")
+            return r.finish(None, f"{head}🤝 It's a tie! {text}", draw=True)
         r.finish(ranked[0], f"{head}🏆 {ranked[0].name} wins Bingo Bash! {text}")
 
     def final_scores(self):

@@ -211,7 +211,7 @@ class LastCard(Game):
             elif k == "8":
                 skip = True
                 extra = f" — {self.next_player().name} is skipped"
-            elif k == "Q" and len(self.seats) > 2:
+            elif k == "Q" and sum(1 for pid in self.seats if pid in r.players and not r.players[pid].eliminated) > 2:
                 self.direction *= -1
                 extra = " — direction reversed 🔄"
             elif k == "Q":

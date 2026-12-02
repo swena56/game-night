@@ -17,6 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["ROOMS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="gn-bench-"), "rooms.pickle")
 import server  # noqa: E402
+import testkit  # noqa: E402
+testkit.seasoned_players()  # these rules play a locked card game (#556)
 
 SECS = float(next((a for a in sys.argv[1:] if not a.startswith("-")), 20))
 stop = threading.Event()

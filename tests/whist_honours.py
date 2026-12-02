@@ -10,6 +10,8 @@ import random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import server  # noqa: E402
+import testkit  # noqa: E402
+testkit.seasoned_players()  # these rules play a locked card game (#556)
 
 fails = []
 

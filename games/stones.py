@@ -546,7 +546,7 @@ class Stones(Game):
                 self.moment(f"⚖️ EXTRA END: {' v '.join(self.name_of(i) for i in tied)}", "cool")
                 return self.new_end(only=tied)
             if len(tied) > 1:
-                return r.finish(None, f"🤝 A tie on {self.points[top]} between {' & '.join(self.name_of(i) for i in tied)}.")
+                return r.finish(None, f"🤝 A tie on {self.points[top]} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
             return r.finish(self.pl(top), f"🏆 {self.name_of(top)} wins Ice Stones with {self.points[top]} point{'s' if self.points[top] != 1 else ''}!")
         self.new_end()
 

@@ -55,7 +55,7 @@ class Yacht(Game):
         "Roll five dice up to three times. Tap dice to hold them between rolls.",
         "Then score the roll in one empty box. If it doesn't fit, you must still pick one (it scores 0).",
         "Ones–Sixes: that number's total. Full House: all dice. Four of a Kind: the four. Straights 1–5 or 2–6: 30. Choice: all dice. Yacht (five alike): 50.",
-        "Twelve rounds; the highest total wins. Alone, reach 150 to win (175 with the upper bonus on).",
+        "Twelve rounds; the highest total wins. Alone, reach 150 to win (185 with the upper bonus on: 150 + its 35).",
         "Optional bonuses: +35 when Ones–Sixes add up to 63 or more, and +50 for each extra Yacht once your Yacht box holds 50.",
         "The scorecard highlights a suggested box and shows its score against par, plus any bonuses you would earn by scoring now.",
         "With ⭐ Bonus roll on, everyone has one extra roll for the whole game: spend it on a turn after your third roll.",
@@ -87,6 +87,11 @@ class Yacht(Game):
         first = rng.choice(seated)
         self.room.add_log(f"🎲 Yacht! Twelve rounds, twelve boxes. {first.name} rolls first.", "big")
         self.begin(first.id)
+
+    def on_leave(self, p):
+        if self.room.turn == p.id:  # the next player starts a fresh three-roll turn, not the leaver's dice (#569)
+            self.held, self.rolls_left = [False] * 5, 3
+        super().on_leave(p)
 
     def begin(self, pid):
         self.held, self.rolls_left = [False] * 5, 3
@@ -207,7 +212,7 @@ class Yacht(Game):
         if len(best) == 1:
             r.finish(best[0], f"🏆 {best[0].name} wins Yacht with {top} points!")
         else:
-            r.finish(None, f"🤝 Tie at {top} between {' & '.join(p.name for p in best)}.")
+            r.finish(None, f"🤝 Tie at {top} between {' & '.join(p.name for p in best)}.", draw=True)
 
     def on_timeout(self):
         r = self.room

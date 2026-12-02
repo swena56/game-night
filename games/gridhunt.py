@@ -101,6 +101,7 @@ class GridHunt(Game):
         "Everyone hunts in the same letter grid at the same time.",
         "Trace a word through touching tiles (diagonals too, no tile twice): drag across them, or tap them one by one and tap the last tile again to send. On a keyboard, just type.",
         "Words need 3+ letters on the 4×4 grid, 4+ on the 5×5. Points: length − 2. A word through the ⭐ star tile scores double.",
+        "A traced word uses the tiles you chose. For a typed word, the game picks a path through the star if one exists.",
         f"🧵 The round's longest word that nobody else found (5+ letters) earns +{LONGEST_BONUS}.",
         "When time is up, a word anyone else also found scores nothing. Find the words nobody else sees!",
         "Alone, every word counts: reach the target score to win.",
@@ -152,6 +153,7 @@ class GridHunt(Game):
         """Start hunting straight away, at 0 points."""
         p.g.score = 0
         p.g.words = []
+        p.g.word_paths = {}
         p.g.round_pts = 0
 
     def grid_rng(self):
@@ -185,6 +187,7 @@ class GridHunt(Game):
         self.results = None
         for p in self.room.contenders():
             p.g.words = []
+            p.g.word_paths = {}
             p.g.late = set()
             p.g.round_pts = 0
         self.plan_bots()
@@ -256,20 +259,33 @@ class GridHunt(Game):
             raise GameError(f"You already have {w}.")
         if w not in self.all:
             raise GameError(f"{w} isn't in the dictionary." if w not in words() else f"{w} can't be traced on this grid.")
-        self.add_word(p, w)
+        path = a.get("path")
+        if path is not None:
+            if (not isinstance(path, list) or not path or
+                any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < self.n * self.n for i in path) or
+                len(set(path)) != len(path) or
+                any(b not in neighbours(a, self.n) for a, b in zip(path, path[1:])) or
+                "".join(self.tiles[i] for i in path) != w):
+                raise GameError("That path doesn't trace the word.")
+        self.add_word(p, w, path)
 
     def frenzy(self):
         """⚡ The last FRENZY_SECS of a round, when the option is on."""
         return bool(self.s.get("frenzy")) and self.stage == "hunt" and self.end - self.now() <= FRENZY_SECS
 
-    def add_word(self, p, w):
+    def add_word(self, p, w, path=None):
         p.g.words.append(w)
+        paths = getattr(p.g, "word_paths", {})
+        paths[w] = list(path) if path is not None else trace(self.tiles, self.n, w, self.star)
+        p.g.word_paths = paths
         if self.frenzy():
             p.g.late = getattr(p.g, "late", set()) | {w}
 
     def worth(self, p, w):
         """A word's points for p: doubled if p found it during the frenzy."""
-        return self.points(w) * (2 if w in getattr(p.g, "late", ()) else 1)
+        path = getattr(p.g, "word_paths", {}).get(w)
+        star = self.all[w] if path is None else self.star in path
+        return value(w) * (2 if star else 1) * (2 if w in getattr(p.g, "late", ()) else 1)
 
     def points(self, w):
         return value(w) * (2 if self.all[w] else 1)
@@ -284,7 +300,7 @@ class GridHunt(Game):
         # 🧵 the longest unique word of the round earns a bonus (one holder only, and 5+ letters)
         uniq = sorted(((len(w), w, p) for p in live for w in set(p.g.words) if counts[w] == 1), key=lambda x: (-x[0], x[1]))
         self.longest = None
-        if uniq and uniq[0][0] >= 5 and (len(uniq) == 1 or uniq[1][0] < uniq[0][0]) and len(live) > 1:
+        if uniq and uniq[0][0] >= 5 and (len(uniq) == 1 or uniq[1][0] < uniq[0][0]):
             n, w, p = uniq[0]
             p.g.round_pts += LONGEST_BONUS
             self.longest = [p.id, w]
@@ -313,7 +329,8 @@ class GridHunt(Game):
         best-scoring words p missed (only built once time is up)."""
         heat = [0] * (self.n * self.n)
         for w in p.g.words:
-            for i in trace(self.tiles, self.n, w, self.star) or ():
+            path = getattr(p.g, "word_paths", {}).get(w)
+            for i in (path if path is not None else trace(self.tiles, self.n, w, self.star)) or ():
                 heat[i] += 1
         have = set(p.g.words)
         miss = sorted((w for w in self.all if w not in have), key=lambda w: (-self.points(w), -len(w), w))[:MY_MISSES]
@@ -334,7 +351,7 @@ class GridHunt(Game):
         ranked = sorted(r.contenders(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 It's a tie! {text}")
+            return r.finish(None, f"🤝 It's a tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Grid Hunt! {text}")
 
     def final_scores(self):

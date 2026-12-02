@@ -89,7 +89,8 @@ class OhHell(TrickGame):
         if None in self.bids:
             return self.to((i + 1) % self.n)
         total = sum(self.bids)
-        self.room.add_log(f"Bids total {total} for {self.size} tricks: {'overbid' if total > self.size else 'underbid'}.")
+        status = "overbid" if total > self.size else "underbid" if total < self.size else "exactly bid"
+        self.room.add_log(f"Bids total {total} for {self.size} tricks: {status}.")
         self.start_tricks((self.dealer + 1) % self.n)
 
     def end_hand(self):

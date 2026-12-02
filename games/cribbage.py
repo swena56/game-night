@@ -377,12 +377,22 @@ class Cribbage(Game):
         elif not left:
             r.finish(None, "Everyone left.")
         else:  # three players: carry on with two (their cards stay out of play)
+            i = self.seats.index(p.id)
+            prev = self.seats[i - 1]
+            dealer_id = self.seats[self.dealer]
+            if dealer_id == p.id:  # the next seat takes over the deal (and its crib)
+                dealer_id = self.seats[(i + 1) % len(self.seats)]
+                r.add_log(f"🔘 {self.pl(dealer_id).name} takes over the deal.")
             self.seats.remove(p.id)
-            self.dealer %= len(self.seats)
-            if self.stage == "discard" and all(o.g.discarded for o in self.players()):
-                self.cut()
+            self.dealer = self.seats.index(dealer_id)
+            if self.last_player == p.id:  # a go or last card can't go to someone who left
+                self.last_player = None
+            if self.stage == "discard":  # 5-card hands and a 1-card throw are three-player rules: deal again for two
+                self.deal_no -= 1
+                r.add_log("🔁 Two players left: the hand is dealt again.")
+                self.deal()
             elif self.stage == "peg" and r.turn == p.id:
-                self.next_peg(p.id)
+                self.next_peg(prev)
 
     # -- actions
 

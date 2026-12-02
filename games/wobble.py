@@ -731,7 +731,7 @@ class Wobble(Game):
         top = here[0]
         tied = [k for k in here if key(k) == key(top)]
         if len(tied) > 1:
-            return r.finish(None, f"🤝 A tie between {' & '.join(self.name_of(k) for k in tied)}.")
+            return r.finish(None, f"🤝 A tie between {' & '.join(self.name_of(k) for k in tied)}.", draw=True)
         st = self.stars[top]
         return r.finish(self.pl(top), f"🏆 {self.name_of(top)} is the last builder standing ({st} ⭐)!"
                         if sum(1 for k in here if self.lives[k] > 0) <= 1 else

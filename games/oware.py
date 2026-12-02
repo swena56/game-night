@@ -102,7 +102,7 @@ class Oware(Undo, Game):
         "Point at a pit with a mouse, or turn on 🔍 Preview sow on a touch screen, to see the sowing path and any pits it captures. Tap the selected pit again to sow.",
         "You can't capture every rival seed at once (that captures nothing). If your rival has no seeds, you must give them some.",
         "🌶️ Hot pits (an option): pits of 4 are captured too, not just 2 and 3.",
-        "More than half the seeds wins (25 of 48). If nobody can capture any more, each side keeps the seeds in its row.",
+        "More than half the seeds wins (25 of 48). If play cannot continue, or 80 moves pass without a capture, each side keeps the seeds in its row.",
         "Seeds per pit (an option): 3 for a quick game (19 of 36 wins) or 5 for a long one (31 of 60).",
         "↶ Undo asks your rival to take back your last move.",
     ]
@@ -179,13 +179,15 @@ class Oware(Undo, Game):
         self.room.begin_turn(self.seats[nxt])
 
     def end(self, to_move):
+        if self.state[2] >= QUIET_LIMIT:
+            self.room.add_log(f"⏳ {QUIET_LIMIT} moves without a capture: each side keeps the seeds in its row.", "big")
         st = final(self.state, to_move)
         if st != list(self.state[1]):  # the seeds left on the board went to their own sides
             self.state = ((0,) * 12, tuple(st), self.state[2])
         r = self.room
         names = [r.players[pid].name if pid in r.players else "?" for pid in self.seats]
         if st[0] == st[1]:
-            return r.finish(None, f"🤝 A draw, {st[0]}–{st[1]}.")
+            return r.finish(None, f"🤝 A draw, {st[0]}–{st[1]}.", draw=True)
         w = 0 if st[0] > st[1] else 1
         if st[w] * 4 >= 36 * self.s.get("seeds", 4):  # 36 of 48, or the same share of the board
             self.award(self.seats[w], "harvest")
@@ -205,7 +207,7 @@ class Oware(Undo, Game):
             "pits": self.state[0], "stores": self.state[1], "seats": self.seats,
             "me": i, "last": self.last,
             "legal": legal(self.state, i) if mine and i is not None else [],
-            "goal": half(self.state) + 1, "caps": list(self.caps()),
+            "goal": half(self.state) + 1, "caps": list(self.caps()), "quiet": self.state[2], "quietLimit": QUIET_LIMIT,
             "undo": self.undo_view(p),
         }}
 

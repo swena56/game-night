@@ -41,7 +41,14 @@ UI.doodle = (() => {
       </form>
       <div class="dd-under"><span id="ddStreak" class="dd-streak-pill" hidden></span><span id="ddTries" class="dd-tries"></span><span id="ddStatus" class="dd-status"></span><span id="ddAnnounce" class="dd-sr" role="status" aria-live="polite"></span></div>
       <div id="ddHelp" class="dd-help" hidden></div></div>`;
-    side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><h3>🗺️ Level board</h3><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddHighlights" class="dd-highlights" hidden></div><div id="ddGallery"></div></div>';
+    side.innerHTML = '<div id="ddBoardPanel" class="panel" hidden><details id="ddBoardDetails"><summary>🗺️ Level board</summary><p class="hint left">Markers show the last picture each player guessed.</p><div id="ddBoard" class="dd-board"></div></details></div><div id="ddSolversPanel" class="panel"><h3>This picture</h3><div id="ddSolvers"></div></div><div id="ddGalleryPanel" class="panel dd-gallery-panel" hidden><h3>🖼️ Round gallery</h3><div id="ddHighlights" class="dd-highlights" hidden></div><div id="ddGallery"></div></div>';
+    const det = $('ddBoardDetails');
+    if (det) {
+      let open = true;
+      try { open = localStorage.getItem('doodle.boardDetails') !== '0'; } catch {}
+      det.open = open;
+      det.ontoggle = () => { try { localStorage.setItem('doodle.boardDetails', det.open ? '1' : '0'); } catch {} };
+    }
     svg = $('ddSvg');
     inkLayer = null; penTip = penHalo = penPath = penAnim = null; penShape = ''; penLength = 0; penStartOffset = 0; penUseCss = false;
     $('dd3d').onclick = () => { board3dGone = S?.doodle?.round || 0; if (S) scene3d(S.doodle); };  // tap: back to the picture
@@ -195,6 +202,7 @@ UI.doodle = (() => {
     const dd = host?.querySelector('.dd'), paper = dd?.querySelector('.dd-paper');
     if (!paper?.isConnected) return;
     const typing = document.activeElement === $('ddGuess') && isCoarsePointer();
+    dd.classList.toggle('typing', typing);
     const width = dd.clientWidth, view = typing ? (visualViewport?.height || innerHeight) : innerHeight;
     if (!width) return;
     const ddTop = typing ? Math.max(0, dd.getBoundingClientRect().top - (visualViewport?.offsetTop || 0)) : dd.getBoundingClientRect().top + scrollY;
@@ -239,13 +247,14 @@ UI.doodle = (() => {
     $('ddGallery')?.querySelectorAll('.dd-gallery-art').forEach((img) => img._replayStop?.());
     clearTimeout(dupeTimer); dupeTimer = 0; dupeNote = '';
     inkLayer = penTip = penHalo = penPath = penAnim = null;
-    clearTimeout(board3dTimer); board3dTimer = 0; board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
+    clearTimeout(board3dTimer); board3dTimer = 0; clearTimeout(board3dHideTimer); board3dHideTimer = 0;
+    board3dRound = 0; board3dLoading = false; board3dFailed = false; board3dGone = 0;
     board3d?.dispose(); board3d = null;
     cancelAnimationFrame(fxFrame); fxFrame = 0; fxStopObserve?.(); fxStopObserve = null; fxCanvas = null; fx = null; rockets = [];
   }
 
   // after a board-race picture is finished, the paper turns into the 3D board for the rest of the reveal
-  let board3d = null, board3dTimer = 0, board3dRound = 0, board3dFailed = false, board3dLoading = false, board3dGone = 0;
+  let board3d = null, board3dTimer = 0, board3dHideTimer = 0, board3dRound = 0, board3dFailed = false, board3dLoading = false, board3dGone = 0;
   // while the board is up, the answer sits in a ribbon above the paper instead of on it
   function on3d(up) {
     host?.querySelector('.dd')?.classList.toggle('on3d', up);
@@ -279,11 +288,26 @@ UI.doodle = (() => {
     }
     if (!want) {
       clearTimeout(board3dTimer); board3dTimer = 0;
-      if (!box.hidden) { box.hidden = true; box.classList.remove('in'); board3d?.hide(); }
+      if (!box.hidden && !board3dHideTimer) {
+        box.classList.remove('in');
+        box.classList.add('out');
+        board3dHideTimer = setTimeout(() => {
+          board3dHideTimer = 0;
+          box.hidden = true;
+          box.classList.remove('out');
+          board3d?.hide();
+        }, 850);
+      }
       on3d(false);
       return;
     }
-    if (!box.hidden) { board3d?.show(boardDisplay(d.board_race)); return; }
+    clearTimeout(board3dHideTimer); board3dHideTimer = 0;
+    box.classList.remove('out');
+    if (!box.hidden) {
+      if (!box.classList.contains('in')) requestAnimationFrame(() => box.classList.add('in'));
+      board3d?.show(boardDisplay(d.board_race));
+      return;
+    }
     if (board3dTimer || board3dRound === d.round || board3dFailed) return;
     board3dRound = d.round;
     board3dTimer = setTimeout(async () => {
@@ -495,7 +519,8 @@ UI.doodle = (() => {
     if (!d.board_race) { panel.querySelector('p').hidden = false; board.classList.remove('dd-board-race'); }
     boardKey = key;
     panel.hidden = !d.board && !d.board_race;
-    panel.querySelector('h3').textContent = d.board_race ? 'Board race' : '🗺️ Level board';
+    const sum = $('ddBoardDetails')?.querySelector('summary');
+    if (sum) sum.textContent = d.board_race ? 'Board race' : '🗺️ Level board';
     $('ddMini').hidden = !d.board_race;
     if (d.board_race) { renderMini(d.board_race); renderRace(d); return; }
     delete rings.ddRings;
@@ -552,7 +577,7 @@ UI.doodle = (() => {
       const parts = [];
       for (let l = 1; l <= N; l++) {
         const ro = rOut(l) - 0.4, ri = rOut(l) - W + 0.4;
-        const dim = big && me?.level !== l && !r.players.some((q) => q.level === l);
+        const dim = me?.level !== l && !r.players.some((q) => q.level === l);
         parts.push(`<g class="dd-ring${me?.level === l ? ' mine' : ''}${dim ? ' dim' : ''}" data-level="${l}">`);
         for (let pos = 0; pos <= 16; pos++) {
           const a = RING_A0 + pos * RING_STEP, h = RING_STEP / 2 - 0.035, [x1, y1] = pt(ro, a - h), [x2, y2] = pt(ro, a + h), [x3, y3] = pt(ri, a + h), [x4, y4] = pt(ri, a - h);
@@ -564,12 +589,12 @@ UI.doodle = (() => {
             + `<title>${color == null ? `Level ${l} · GO` : `Level ${l} · space ${pos} · ${COLOR_NAMES[color]}`}</title></path>`);
           if (special) { const [sx, sy] = pt(rMid(l), a); parts.push(`<text x="${sx}" y="${sy + 1.2}" font-size="${Math.min(4, W * 0.34)}" text-anchor="middle" pointer-events="none">${special}</text>`); }
         }
-        if (big) { const [tx, ty] = pt(rMid(l), RING_A0); parts.push(`<text class="go-word" x="${tx}" y="${ty + 1.2}" font-size="${Math.min(4, W * 0.32)}" text-anchor="middle">GO</text>`); }
+        const [tx, ty] = pt(rMid(l), RING_A0); parts.push(`<text class="go-word" x="${tx}" y="${ty + 1.2}" font-size="${Math.min(4, W * 0.32)}" text-anchor="middle">GO</text>`);
         const [gx, gy] = pt(rOut(l) - W - GAP / 2, RING_A0);
         parts.push(`<circle cx="${gx}" cy="${gy}" r="1.6" class="gate${me?.level === l && me.colors === 15 ? ' open' : ''}"><title>Level ${l} gate</title></circle></g>`);
       }
       const hub = rOut(N) - W - GAP;
-      parts.push(`<circle r="${hub}" class="hub"/><text y="${(hub * 0.36).toFixed(1)}" font-size="${(hub * 1.05).toFixed(1)}" text-anchor="middle">🏆</text>`);
+      parts.push(`<circle r="${hub}" class="hub"/><text y="${(hub * 0.36).toFixed(1)}" font-size="${(hub * 1.05).toFixed(1)}" text-anchor="middle">👑</text>`);
       box.innerHTML = `<svg viewBox="-50 -50 100 100" role="img" aria-label="Board race: ${N} ${N === 1 ? 'ring' : 'rings'} of colored spaces">${parts.join('')}<g class="pawns"></g></svg>`;
       ring = rings[boxId] = { key, svg: box.firstChild, pawns: new Map(), at: ring?.at || new Map() };
     }
@@ -737,7 +762,7 @@ UI.doodle = (() => {
       card.style.setProperty('--pc', player?.color || '#777');
       const who = ctx.el('span', 'dd-pcard-who');
       const pts = `${q.score ?? 0} point${q.score === 1 ? '' : 's'}`;
-      const nameTxt = `${chiming ? '🔔 ' : d.stage === 'draw' && gotIt ? '✓ ' : ''}${me ? 'You' : (player?.name || 'Player').replace(/^🤖\s*/, '')}`;
+      const nameTxt = `${chiming ? '🔔 ' : ''}${me ? 'You' : (player?.name || 'Player').replace(/^🤖\s*/, '')}`;
       const nameEl = ctx.el('b', '', nameTxt);
       if (run >= 2) nameEl.append(ctx.el('span', `dd-streak${run >= 3 ? ' hot' : ''}`, `🔥${run}`));
       who.append(nameEl,
@@ -1316,8 +1341,8 @@ UI.doodle = (() => {
     const hubR = () => ringIn(N) - GAP;
     const angleOf = (pos) => A0 + (pos % SLOTS_N) * STEP_A;
     const polar = (r, a, y) => new T.Vector3(Math.cos(a) * r, y, -Math.sin(a) * r);
-    const at = (level, pos) => {  // pos 0 GO, 1..16 the spaces round the ring, 17 the gate bridge just inside GO, 18 the trophy
-      if (pos >= 18) return polar(hubR() * 0.58, A0, tierY(N + 1) + 0.16);
+    const at = (level, pos) => {  // pos 0 GO, 1..16 the spaces round the ring, 17 the gate bridge just inside GO, 18 the center crown showcase
+      if (pos >= 18) return new T.Vector3(0, tierY(N + 1) + 0.16, 0);
       if (pos >= 17) return polar(ringIn(level) - GAP / 2, A0, tierY(level) + 0.66);
       return polar(ringMid(level), angleOf(pos), tierY(level) + 0.36);
     };
@@ -1468,14 +1493,25 @@ UI.doodle = (() => {
       hubRim.rotation.x = Math.PI / 2; hubRim.position.y = ht - 0.02; boardGroup.add(hubRim);
       const halo = new T.Mesh(keep(new T.CircleGeometry(hr - 0.15, 48)), glow(0xffb347, 0.5));
       halo.rotation.x = -Math.PI / 2; halo.position.y = ht + 0.01; boardGroup.add(halo); anim.halo = halo;
-      const gold = std(0xf5c542, { metalness: 0.55, roughness: 0.22, emissive: 0x8a5a00, emissiveIntensity: 0.3 });
+      const gold = std(0xf5c542, { metalness: 0.6, roughness: 0.2, emissive: 0x8a5a00, emissiveIntensity: 0.35 });
+      const gemCrown = std(0xff4fa8, { metalness: 0.2, roughness: 0.15, emissive: 0xaa1155, emissiveIntensity: 0.45 });
       const trophy = new T.Group();
-      const cup = new T.Mesh(keep(new T.LatheGeometry([[0, 0], [0.55, 0], [0.55, 0.12], [0.22, 0.2], [0.13, 0.55], [0.2, 0.66], [0.6, 0.92], [0.7, 1.45], [0.62, 1.47], [0.5, 1.0], [0, 0.9]].map(([x, y]) => new T.Vector2(x, y)), 32)), gold);
-      cup.castShadow = true; trophy.add(cup);
-      for (const s of [-1, 1]) { const handle = new T.Mesh(keep(new T.TorusGeometry(0.28, 0.06, 8, 20, Math.PI)), gold); handle.position.set(s * 0.68, 1.15, 0); handle.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; trophy.add(handle); }
-      const star = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: 0xffd27a, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false })));
-      star.scale.set(2.6, 2.6, 1); star.position.y = 1.0; trophy.add(star);
-      trophy.position.y = ht; trophy.scale.setScalar(Math.min(1.3, hr / 2.2)); boardGroup.add(trophy); anim.trophy = trophy; anim.trophyScale = trophy.scale.x;
+      const band = new T.Mesh(keep(new T.CylinderGeometry(0.62, 0.54, 0.42, 24, 1, true)), gold);
+      band.position.y = 0.24; band.castShadow = true; trophy.add(band);
+      const baseRim = new T.Mesh(keep(new T.TorusGeometry(0.54, 0.06, 8, 28)), gold);
+      baseRim.rotation.x = Math.PI / 2; baseRim.position.y = 0.04; trophy.add(baseRim);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const spire = new T.Mesh(keep(new T.ConeGeometry(0.17, 0.46, 6)), gold);
+        spire.position.set(Math.cos(a) * 0.56, 0.64, Math.sin(a) * 0.56);
+        spire.castShadow = true; trophy.add(spire);
+        const jewel = new T.Mesh(keep(new T.OctahedronGeometry(0.09)), gemCrown);
+        jewel.position.set(Math.cos(a) * 0.56, 0.9, Math.sin(a) * 0.56);
+        trophy.add(jewel);
+      }
+      const star = new T.Sprite(keep(new T.SpriteMaterial({ map: glowTex, color: 0xffd27a, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false })));
+      star.scale.set(2.8, 2.8, 1); star.position.y = 0.7; trophy.add(star);
+      trophy.position.y = ht + 1.5; trophy.scale.setScalar(Math.min(1.25, hr / 2.2)); boardGroup.add(trophy); anim.trophy = trophy; anim.trophyScale = trophy.scale.x;
       const beams = new T.Group(), beamGeo = keep(new T.CylinderGeometry(1.5, 0.12, 9, 20, 1, true));
       beamGeo.translate(0, 4.5, 0);
       for (let i = 0; i < 4; i++) {
@@ -1505,7 +1541,7 @@ UI.doodle = (() => {
       }
       for (const { m, k } of anim.chevrons) m.material.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(t * 5 - k * 1.6));
       if (anim.beams) anim.beams.rotation.y += dt * 0.35;
-      if (anim.trophy) { anim.trophy.rotation.y += dt * 0.6; anim.trophy.position.y = tierY(N + 1) + 0.16 + Math.sin(t * 1.6) * 0.06; }
+      if (anim.trophy) { anim.trophy.rotation.y += dt * 0.6; anim.trophy.position.y = tierY(N + 1) + 1.5 + Math.sin(t * 1.6) * 0.08; }
       if (anim.halo) anim.halo.material.opacity = 0.4 + Math.sin(t * 2.2) * 0.15;
       anim.moats.forEach((m, i) => { m.material.opacity = 0.28 + Math.sin(t * 1.4 + i) * 0.1; });
       if (anim.sparks) {
@@ -1915,5 +1951,5 @@ UI.doodle = (() => {
     root.setProperty('--callout-w', `${Math.round(r.width * 0.94)}px`);
     return 'paper';
   }
-  return { mount, render, fast, unmount, turnText, myMove, calloutPlacement, ownSounds: true, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
+  return { mount, render, fast, unmount, turnText, myMove, calloutPlacement, ownSounds: true, overDelay: 3200, board3d: () => board3d };  // wrong guesses stay quiet; a rival's solve has its own sound
 })();

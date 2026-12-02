@@ -101,6 +101,8 @@ class Patience(Game):
         p.g.cleared = 0
         p.g.secs = 0.0
         self.ids.append(p.id)
+        if len(self.ids) > 1:
+            self.solo = False
         if getattr(self, "deal", None):
             self.boards[p.id] = copy.deepcopy(self.deal)
 
@@ -117,6 +119,7 @@ class Patience(Game):
         self.hints = {}
         self.hint = {}
         self.done = {}         # pid -> seconds to clear
+        self.first_bonus_id = None  # decided when the first player clears, never retroactively on a join
         self.banked = set()    # called it a day
         self.gained = {}
         self.plans = []
@@ -226,12 +229,18 @@ class Patience(Game):
             return
         if kind == "auto":
             b = self.boards[p.id]
-            seq = self.auto_moves(b)
-            if not seq:
+            trial = copy.deepcopy(b)
+            moves = self.auto_moves(trial)
+            if not moves:
                 raise GameError("Nothing can go up to the foundations yet.")
+            # Each move may itself send safe cards home; calculate the next
+            # choice from the updated board and commit only after all succeed.
+            while moves:
+                self.apply(trial, moves[0])
+                moves = self.auto_moves(trial)
             self.undo.setdefault(p.id, []).append(copy.deepcopy(b))
-            for mv in seq:
-                self.apply(b, mv)
+            b.clear()
+            b.update(trial)
             self.moves[p.id] = self.moves.get(p.id, 0) + 1
             self.after_move(p)
             return
@@ -241,12 +250,17 @@ class Patience(Game):
         b = self.boards[p.id]
         before = copy.deepcopy(b)
         self.apply(b, a)
+        self.move_applied(p, a)
         st = self.undo.setdefault(p.id, [])
         st.append(before)
         del st[:-UNDO_DEPTH]
         self.moves[p.id] = self.moves.get(p.id, 0) + 1
         self.hint.pop(p.id, None)
         self.after_move(p)
+
+    def move_applied(self, p, a):
+        """Hook for tracking a successfully applied move before checking completion."""
+        pass
 
     def find_hint(self, p, b):
         """One useful move for the 💡 button: what a normal bot would do next."""
@@ -272,6 +286,8 @@ class Patience(Game):
             secs = self.now() - self.t0
             self.done[p.id] = secs
             first = len(self.done) == 1 and not self.solo
+            if first:
+                self.first_bonus_id = p.id
             p.g.cleared += 1
             p.g.secs += secs
             self.plans = [x for x in self.plans if x[1] != p.id]
@@ -300,7 +316,7 @@ class Patience(Game):
         return [p for p in self.live() if self.playing(p.id)] if self.stage == "play" else []
 
     def reveal(self):
-        first = min(self.done, key=self.done.get) if self.done and not self.solo else None
+        first = getattr(self, "first_bonus_id", min(self.done, key=self.done.get) if self.done and not self.solo else None)
         for p in self.live():
             b = self.boards.get(p.id)
             pts = self.home(b) if b else 0
@@ -332,7 +348,7 @@ class Patience(Game):
         ranked = sorted(live, key=lambda q: (-q.g.score, q.g.secs))
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score and abs(ranked[0].g.secs - ranked[1].g.secs) < 1:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins {self.name}! {text}")
 
     def on_leave(self, p):

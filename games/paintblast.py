@@ -503,7 +503,7 @@ class PaintBlast(Game):
         text = " · ".join(f"{r.players[self.seats[i]].name} {self.total[i]}" for i in ranked)
         self.stage = "done"
         if len(ranked) > 1 and self.total[ranked[0]] == self.total[ranked[1]]:
-            return r.finish(None, f"🤝 It's a tie! {text}")
+            return r.finish(None, f"🤝 It's a tie! {text}", draw=True)
         r.finish(r.players[self.seats[ranked[0]]], f"🏆 {r.players[self.seats[ranked[0]]].name} wins Paint Blast! {text}")
 
     def snapshot(self, now):

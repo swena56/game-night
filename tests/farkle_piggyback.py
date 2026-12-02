@@ -23,6 +23,7 @@ def check(name, ok, detail=""):
 def table(pig):
     r = server.Room("TEST")
     ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
+    ann.unlocked_games = ["farkle"]
     r.switch_game("farkle")
     if pig is not None:
         r.settings["piggyback"] = pig
@@ -64,6 +65,11 @@ r, g, first, other = table(True)
 g.rng.randint = lambda a, b, seq=iter([2, 2, 3, 4, 6] + [2] * 50): next(seq)
 g.act(other, {"type": "piggy"})
 check("farkle on a piggyback loses it all", r.players[other.id].g.score == 0 and r.turn == first.id)
+
+r, g, first, other = table(True)
+g.roll, g.rolled, g.dice_left, g.turn_pts = [1, 2, 3, 4, 5, 6], True, 6, 0
+g.bank(other, list(range(6)))
+check("banking all six dice gives no piggyback offer", g.view(first)["farkle"]["pig"] is None)
 
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

@@ -302,7 +302,7 @@ class Rummy(Game):
             best = [j for j, v in enumerate(self.scores) if v == low]
             if len(best) == 1:
                 return r.finish(self.pl(best[0]), f"🏆 {names[best[0]]} wins Contract Rummy with {low}!")
-            return r.finish(None, f"🤝 A tie at {low} between {' & '.join(names[j] for j in best)}.")
+            return r.finish(None, f"🤝 A tie at {low} between {' & '.join(names[j] for j in best)}.", draw=True)
         self.deal()
 
     @staticmethod

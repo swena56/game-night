@@ -2,7 +2,8 @@
 
 Your move's square inside a small board sends your rival to the matching small board. If that board
 is already won or full, they may play anywhere. Win a small board with three in a row; win the
-game with three small boards in a row. With no line left to make, the game is a draw."""
+game with three small boards in a row. With no line left to make, the game is a draw unless the
+most-boards option is on, in which case the remaining boards are played out."""
 from .base import Game, GameError
 from .search import WIN, best_move
 from .undo import Undo
@@ -26,6 +27,11 @@ def big_result(boards):
     if all(v is not None for v in boards):
         return DRAWN
     return None
+
+
+def line_possible(boards):
+    """Whether either player can still complete a line of small boards."""
+    return any(all(boards[i] in (None, player) for i in line) for line in LINES for player in (0, 1))
 
 
 def legal(state, me):
@@ -84,7 +90,7 @@ class Ultimate(Undo, Game):
         "Win three small boards in a row to win the game.",
         "↶ Undo asks your rival to take back your last move.",
         "⭐ Star board: one board is marked at the start. Win it and you move again, anywhere you like.",
-        "If nobody can make a line, it's a draw, or, with the 🏆 Most small boards setting, a win for whoever took more boards.",
+        "If nobody can make a line, it's a draw. With 🏆 Most small boards, play the remaining boards and whoever takes more wins; equal totals draw.",
     ]
     name = "Ultimate Tic-Tac-Toe"
     icon = "🪟"
@@ -93,7 +99,7 @@ class Ultimate(Undo, Game):
     max_players = 2
     badges = {**Game.badges, "sniper": ("🎯", "No wasted boards", "Win with exactly three small boards")}
     settings_schema = {
-        "tiebreak": ("When no line is left", [("draw", "🤝 It's a draw"), ("boards", "🏆 Most small boards wins")], "draw"),
+        "tiebreak": ("When no line is left", [("draw", "🤝 It's a draw"), ("boards", "🏆 Finish boards; most wins")], "draw"),
         "star": ("⭐ Star board", [(True, "On: win it to move again"), (False, "Off")], True),
     }
 
@@ -154,13 +160,14 @@ class Ultimate(Undo, Game):
             if self.state[1].count(me) == 3:
                 self.award(p, "sniper")
             return r.finish(p, f"🏆 {p.name} wins three boards in a row!")
-        if not legal(self.state, 1 - me):
+        no_line = not line_possible(self.state[1])
+        if (no_line and self.s.get("tiebreak", "draw") == "draw") or not legal(self.state, 1 - me):
             won = [self.state[1].count(k) for k in (0, 1)]
             if self.s.get("tiebreak") == "boards" and won[0] != won[1]:
                 k = 0 if won[0] > won[1] else 1
                 w = self.room.players.get(self.seats[k])
                 return r.finish(w, f"🏆 No lines left: {w.name if w else '?'} wins on boards, {max(won)} to {min(won)}!")
-            return r.finish(None, "🤝 No lines left to win — a draw.")
+            return r.finish(None, "🤝 No lines left to win — a draw.", draw=True)
         if starred:  # ⭐ star board won: same player moves again, anywhere
             self.star = None
             self.state = (self.state[0], self.state[1], None)

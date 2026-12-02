@@ -356,9 +356,9 @@ class Bridge(TrickGame):
     def next_deal(self):
         if self.deal_no >= self.s["deals"]:
             if self.score[0] == self.score[1]:
-                return self.room.finish(None, f"🤝 A tie at {self.score[0]}!")
+                return self.room.finish(None, f"🤝 A tie at {self.score[0]}!", draw=True)
             w = 0 if self.score[0] > self.score[1] else 1
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(w)} win the Chicago, {self.score[w]} to {self.score[1 - w]}!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} win the Chicago, {self.score[w]} to {self.score[1 - w]}!")
         self.stage = "score"
         self.pause(self.deal, 5)
 

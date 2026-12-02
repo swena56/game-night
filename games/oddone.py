@@ -121,7 +121,7 @@ class OddOne(Game):
                 raise GameError("One word only (letters, up to 20).")
             text = text.strip()
             w = norm(p.g.word)
-            if w in norm(text) or same(text, p.g.word):
+            if w and (w in norm(text) or same(text, p.g.word)):
                 raise GameError("That's your secret word! Try another.")
             if any(norm(text) == norm(c["text"]) for c in self.clues):
                 raise GameError("Someone already said that.")
@@ -153,7 +153,8 @@ class OddOne(Game):
                 if not isinstance(text, str) or not CLUE_RE.match(text.strip()):
                     raise GameError("Give a one-word clue or pass.")
                 text = text.strip()
-                if same(text, p.g.word) or any(norm(text) == norm(c["text"]) for c in self.clues):
+                w = norm(p.g.word)
+                if (w and (w in norm(text) or same(text, p.g.word))) or any(norm(text) == norm(c["text"]) for c in self.clues):
                     raise GameError("Use a new clue that doesn't say your word.")
                 self.defense = text
             return self.show_defense()
@@ -189,21 +190,27 @@ class OddOne(Game):
         if not self.waiting_on():
             self.count_votes()
 
-    def count_votes(self):
-        r = self.room
+    def vote_result(self):
         tally = {}
         for target in self.votes.values():
             tally[target] = tally.get(target, 0) + 1
         top = max(tally.values(), default=0)
         leaders = [pid for pid, n in tally.items() if n == top]
         caught = len(leaders) == 1 and leaders[0] == self.odd
+        return {"tally": tally, "leaders": leaders, "caught": caught}
+
+    def count_votes(self):
+        r = self.room
+        pending = self.vote_result()
+        tally, leaders, caught = pending["tally"], pending["leaders"], pending["caught"]
+        top = max(tally.values(), default=0)
         self.defender = None
         self.defense = None
         shown = ", ".join(f"{r.players[pid].name} {n}" for pid, n in sorted(tally.items(), key=lambda x: -x[1]) if pid in r.players)
         r.add_log(f"🗳️ Votes: {shown or 'none'}", "question")
         if len(tally) == 1 and top >= 3:
             self.moment("🗳️ UNANIMOUS!", "gold" if caught else "bad", "tag")
-        self.pending_vote = {"tally": tally, "leaders": leaders, "caught": caught}
+        self.pending_vote = pending
         if len(leaders) == 1:
             self.defender = leaders[0]
             self.defense = None
@@ -299,7 +306,7 @@ class OddOne(Game):
         ranked = sorted(self.live(), key=lambda q: -q.g.score)
         text = " · ".join(f"{q.name} {q.g.score}" for q in ranked)
         if len(ranked) > 1 and ranked[0].g.score == ranked[1].g.score:
-            return r.finish(None, f"🤝 Tie! {text}")
+            return r.finish(None, f"🤝 Tie! {text}", draw=True)
         r.finish(ranked[0], f"🏆 {ranked[0].name} wins Odd One Out! {text}")
 
     def on_leave(self, p):
@@ -313,9 +320,17 @@ class OddOne(Game):
             r.add_log(f"🚪 The odd one left — the words were “{self.common}” and “{self.odd_word}”.", "power")
             self.result = {"votes": {}, "caught": False, "guess": None, "guessed": False}
             return self.reveal()
-        if self.stage == "defense" and p.id == self.defender:
-            self.defense = "passed"
-            return self.show_defense()
+        if self.stage in ("defense", "defense_reveal"):
+            updated = self.vote_result()
+            leaders = updated["leaders"]
+            if len(leaders) != 1:
+                self.pending_vote = updated
+                r.add_log("🗳️ The remaining votes are tied or empty after the departure.", "question")
+                return self.resolve_votes()
+            if leaders[0] != self.defender:
+                r.add_log("🗳️ The accused changed after the departure; recounting the remaining votes.", "question")
+                return self.count_votes()
+            self.pending_vote = updated
         if self.stage == "clue" and r.turn == p.id:
             self.next_clue()
         elif self.stage == "vote":

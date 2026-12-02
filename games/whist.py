@@ -61,7 +61,7 @@ class Whist(TrickGame):
         self.room.add_log(f"🧮 {self.team_name(0)} {got[0]} – {got[1]} {self.team_name(1)}: {self.team_name(w)} +{pts} "
                           f"({self.team_score[0]}–{self.team_score[1]})", "big")
         if self.team_score[w] >= self.s["target"]:
-            return self.room.finish(self.pl(w), f"🏆 {self.team_name(w)} win Whist, {self.team_score[w]} to {self.team_score[1 - w]}!")
+            return self.finish_side(w, f"🏆 {self.team_name(w)} win Whist, {self.team_score[w]} to {self.team_score[1 - w]}!")
         # 👑 honours are counted after the tricks: three of the top four trumps between partners = 1, all four = 2
         hon = self.honours if self.s.get("honours", True) else None
         for t in (0, 1):
@@ -72,7 +72,7 @@ class Whist(TrickGame):
                 self.moment(f"👑 {self.team_name(t)}: {n} honours, +{bonus}", "gold", "fanfare")
                 self.room.add_log(f"👑 {self.team_name(t)} held {n} of the top four {SUIT_NAME[self.trump]}: +{bonus} ({self.team_score[0]}–{self.team_score[1]})", "power")
                 if self.team_score[t] >= self.s["target"]:
-                    return self.room.finish(self.pl(t), f"🏆 {self.team_name(t)} win Whist, {self.team_score[t]} to {self.team_score[1 - t]}!")
+                    return self.finish_side(t, f"🏆 {self.team_name(t)} win Whist, {self.team_score[t]} to {self.team_score[1 - t]}!")
         self.stage = "score"
         self.pause(self.deal, 3.5)
 

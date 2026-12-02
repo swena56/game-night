@@ -42,12 +42,12 @@ def counts(mine, nb):
     return [sum(mine[j] for j in nb[i]) for i in range(len(mine))]
 
 
-def flood(o, mine, cnt, nb, i):
-    """Open cell i (a safe one); a 0 opens its neighbours too. Returns how many cells opened."""
+def flood(o, mine, cnt, nb, i, flags=None):
+    """Open a safe cell and its zero area, leaving flagged squares closed."""
     opened, stack = 0, [i]
     while stack:
         k = stack.pop()
-        if o[k] or mine[k]:
+        if o[k] or mine[k] or (flags is not None and flags[k]):
             continue
         o[k] = 1
         opened += 1
@@ -65,7 +65,7 @@ class Minesweeper(PuzzleRace):
     blurb = "The mine-clearing puzzle as a race: same minefield for everyone, every safe square scores."
     howto = [
         "Numbers say how many of the 8 squares around them hide a mine. Uncover every safe square and none of the mines. Everyone gets the same field, with a patch already open.",
-        "Tap a square to uncover it (+1 each). Hit a mine and you lose 4 points, but you play on. 🚩 switches to flags: mark a mine you've worked out (a right flag scores +1 when the field ends, a wrong one −1). Tap a number whose flags are all placed to uncover the rest around it.",
+        "Tap a square to uncover it (+1 each). Hit a mine and you lose 4 points, but you play on. 🚩 switches to flags: mark a mine you've worked out (a right flag scores +1 when the field ends, a wrong one −1). Tap a number once its neighboring mines are flagged or revealed to uncover the rest around it.",
         "💀 With Instant death (a room setting), your first mine ends your field: you keep your other points, less the 4, and the others play on.",
         "💡 uncovers a square that is safe, for 1 point (3 per field unless the host changes it). 🔥 Six safe uncovers in a row, with no mine between, pay +3.",
         "Clearing every safe square scores +10, and +5 more for finishing first. Most points after the last field wins.",
@@ -150,8 +150,8 @@ class Minesweeper(PuzzleRace):
             if st["o"][i] != 1 or not self.cnt[i]:
                 raise GameError("Tap an open number.")
             around = self.nb[i]
-            if sum(st["f"][j] for j in around) != self.cnt[i]:
-                raise GameError("Place that many flags around it first.")
+            if sum(bool(st["f"][j]) or st["o"][j] == 2 for j in around) != self.cnt[i]:
+                raise GameError("Identify that many mines around it first.")
             for j in around:
                 if not st["o"][j] and not st["f"][j]:
                     self.open(st, j)
@@ -204,10 +204,7 @@ class Minesweeper(PuzzleRace):
             st["run"] = 0
             return
         st["miss"] = None
-        got = flood(st["o"], self.mine, self.cnt, self.nb, i)
-        for j in range(self.n * self.n):
-            if st["o"][j] == 1:
-                st["f"][j] = 0
+        got = flood(st["o"], self.mine, self.cnt, self.nb, i, st["f"])
         st["mine"] += got
         if not hint:
             st["run"] = st.get("run", 0) + 1
