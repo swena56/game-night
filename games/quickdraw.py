@@ -3,6 +3,7 @@ import time
 from .base import Game, GameError
 
 
+MIN_MS = 100                     # a reported reaction faster than this is clamped (humans can't beat ~100 ms)
 FAKES = ["STEADY...", "DON'T BLINK...", "HOLD IT...", "WAIT FOR IT..."]
 
 
@@ -93,7 +94,7 @@ class QuickDraw(Game):
         self.room.bot_at = min(pending) if pending else time.time() + 10
 
     def act(self, p, a):
-        if a.get("action") != "draw":
+        if (a.get("type") or a.get("action")) != "draw":   # the browser's act() sends {type: "draw"}
             raise GameError("Unknown action.")
         if p.id not in self.lives or self.lives[p.id] <= 0:
             raise GameError("You're out!")
@@ -101,9 +102,10 @@ class QuickDraw(Game):
             raise GameError("Wait for the next round.")
         if p.id in self.times or p.id in self.misfires:
             raise GameError("Already drew this round.")
-        self._record_draw(p.id)
+        cms = a.get("ms")   # the browser's own reaction time, from when it showed DRAW! (no network lag in it)
+        self._record_draw(p.id, cms if isinstance(cms, (int, float)) and not isinstance(cms, bool) else None)
 
-    def _record_draw(self, pid):
+    def _record_draw(self, pid, client_ms=None):
         p = self.room.players[pid]
         if self.stage == "wait":
             self.misfires.add(pid)
@@ -116,6 +118,11 @@ class QuickDraw(Game):
             return
         if self.stage == "go":
             ms = max(1, round((time.time() - self.go_at) * 1000))
+            planned = self.bot_times.get(pid)
+            if p.bot and planned and planned >= self.go_at:   # a late server tick mustn't slow a bot (or tie them all)
+                ms = min(ms, max(1, round((planned - self.go_at) * 1000)))
+            if client_ms is not None:   # never slower than the server saw, never faster than a human can be
+                ms = min(ms, max(MIN_MS, round(client_ms)))
             self.times[pid] = ms
             if ms < 200 and not p.bot:
                 self.award(p, "lightning")
@@ -197,7 +204,10 @@ class QuickDraw(Game):
     def on_timeout(self):
         if self.stage == "wait":
             self.stage = "go"
-            self.go_at = time.time()
+            now = time.time()
+            shift = now - self.go_at        # DRAW! came early or late (a busy tick): the bots' reactions move with it
+            self.bot_times = {pid: t + shift if t >= self.go_at else t for pid, t in self.bot_times.items()}
+            self.go_at = now
             self.room.deadline = self.go_at + 3.0
             self._sync_bot_at()
         elif self.stage == "go":
@@ -212,8 +222,15 @@ class QuickDraw(Game):
                     self.room.finish(w, f"⚡ {w.name} is the fastest draw in the west!")
                 else:
                     best = max(self.order, key=lambda pid: self.wins[pid])
+                    if sum(1 for pid in self.order if self.wins[pid] == self.wins[best]) > 1:
+                        return self.room.finish(None, "💥 Everyone's out at once, level on round wins: a draw!")
                     w = self.room.players[best]
                     self.room.finish(w, f"⚡ {w.name} wins on round wins!")
+            elif not any(not self.room.players[pid].bot for pid in alive) and any(not self.room.players[pid].bot for pid in self.order):
+                # every person is out: don't make them watch the bots shoot it out
+                best = max(alive, key=lambda pid: (self.lives[pid], self.wins[pid]))
+                w = self.room.players[best]
+                self.room.finish(w, f"⚡ {w.name} outlasts the table!")
             else:
                 self._begin_round()
 
@@ -246,10 +263,13 @@ class QuickDraw(Game):
     def view(self, p):
         now = time.time()
         fake_showing = self.stage == "wait" and self.fake_at and now >= self.fake_at
-        return {
+        return {"quickdraw": {   # the browser reads state.quickdraw
             "round": self.round,
             "stage": self.stage,
             "fakeText": self.fake_text if fake_showing else "",
+            # the fake-out comes at a moment no update marks, so the browser gets its time and words ahead
+            "fakeIn": max(0.0, self.fake_at - now) if self.stage == "wait" and self.fake_at and not fake_showing else None,
+            "fakeSoon": self.fake_text if self.stage == "wait" and self.fake_at and not fake_showing else "",
             "lives": self.lives,
             "wins": self.wins,
             "times": self.times,
@@ -258,4 +278,4 @@ class QuickDraw(Game):
             "losers": self.losers,
             "lastNote": self.last_note,
             "order": self.order,
-        }
+        }}

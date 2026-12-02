@@ -1,6 +1,6 @@
 // Quick Draw: tense reflex showdown — wait for the flash, tap first, don't jump the gun!
 UI.quickdraw = (() => {
-  let S, ctx, prevStage = '', prevRound = 0, keyFn = null;
+  let S, ctx, prevStage = '', prevRound = 0, keyFn = null, goSeen = 0, fakeTimer = 0, fakeShown = '';
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
@@ -43,16 +43,23 @@ UI.quickdraw = (() => {
       ctx.sfx('good');
       ctx.buzz(25);
     }
-    ctx.quiet(ctx.act('draw'));
+    ctx.quiet(ctx.act('draw', g.stage === 'go' && goSeen ? { ms: Math.round(performance.now() - goSeen) } : {}));
   }
 
   function render(s, c) {
     S = s; ctx = c;
     const g = s.quickdraw;
     if (!g) return;
-    if (g.round !== prevRound) { prevRound = g.round; prevStage = ''; }
+    if (g.round !== prevRound) { prevRound = g.round; prevStage = ''; fakeShown = ''; clearTimeout(fakeTimer); fakeTimer = 0; }
+    // the fake-out shows on time even though no update arrives for it
+    if (g.stage === 'wait' && g.fakeSoon && g.fakeIn != null && !fakeTimer && !fakeShown) {
+      const text = g.fakeSoon, round = g.round;
+      fakeTimer = setTimeout(() => { fakeTimer = 0; if (S?.quickdraw?.round === round && S.quickdraw.stage === 'wait') { fakeShown = text; ctx.sfx('tick'); ctx.rerender(); } }, g.fakeIn * 1000);
+    }
+    if (g.stage !== 'wait') { clearTimeout(fakeTimer); fakeTimer = 0; fakeShown = ''; }
+    const fakeText = g.fakeText || fakeShown;
     if (g.stage !== prevStage) {
-      if (g.stage === 'go') { ctx.sfx('pop'); ctx.buzz(35); }
+      if (g.stage === 'go') { goSeen = performance.now(); ctx.sfx('pop'); ctx.buzz(35); }
       else if (g.stage === 'reveal') {
         if (g.roundWinner === s.me.id) ctx.sfx('rise', g.round);
         else if (g.losers?.includes(s.me.id)) { ctx.sfx('bad'); ctx.shake?.('soft'); }
@@ -68,7 +75,7 @@ UI.quickdraw = (() => {
     const meMisfired = g.misfires?.includes(s.me.id);
     const meTime = g.times?.[s.me.id];
 
-    pad.className = 'qd-pad ' + g.stage + (g.fakeText ? ' fake' : '') + (meMisfired ? ' misfired' : '') + (meTime != null ? ' drawn' : '');
+    pad.className = 'qd-pad ' + g.stage + (fakeText ? ' fake' : '') + (meMisfired ? ' misfired' : '') + (meTime != null ? ' drawn' : '');
     pad.disabled = meOut || g.stage === 'reveal' || meMisfired || meTime !== undefined;
 
     if (meOut) {
@@ -80,8 +87,8 @@ UI.quickdraw = (() => {
       prompt.textContent = 'MISFIRE!';
       sub.textContent = 'You jumped the gun — -1 ❤️';
     } else if (g.stage === 'wait') {
-      emo.textContent = g.fakeText ? '👀' : '🤫';
-      prompt.textContent = g.fakeText || 'WAIT FOR IT…';
+      emo.textContent = fakeText ? '👀' : '🤫';
+      prompt.textContent = fakeText || 'WAIT FOR IT…';
       sub.textContent = 'Hands steady… do not tap yet!';
     } else if (g.stage === 'go') {
       if (meTime != null) {
@@ -123,6 +130,7 @@ UI.quickdraw = (() => {
   }
 
   function unmount() {
+    clearTimeout(fakeTimer); fakeTimer = 0; fakeShown = '';
     if (keyFn) document.removeEventListener('keydown', keyFn);
     keyFn = null;
   }

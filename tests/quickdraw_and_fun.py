@@ -80,6 +80,62 @@ def test_quickdraw_rules():
     print("ok   quickdraw rules & badges")
 
 
+def test_quickdraw_browser_draws():
+    """The browser sends {type: "draw", ms}: it must count, and its own (lag-free) time is used, clamped."""
+    r = FakeRoom({"lives": 2, "fakeouts": "off"})
+    p1, p2 = FakePlayer("p1", "Ann"), FakePlayer("p2", "Bob")
+    r.players = {"p1": p1, "p2": p2}
+    g = GAMES["quickdraw"](r)
+    g.start([p1, p2], random.Random(3))
+    g.on_timeout()                              # → go
+    g.go_at -= 0.6                              # the server saw 600 ms (lag included)
+    g.act(p1, {"type": "draw", "ms": 240})
+    assert g.times["p1"] == 240, g.times
+    g.act(p2, {"type": "draw", "ms": 5})        # impossible: clamped to the human floor
+    assert g.times["p2"] == 100, g.times
+    v = g.view(p1)
+    assert set(v) == {"quickdraw"} and v["quickdraw"]["order"] == ["p1", "p2"], v   # static/games/quickdraw.js reads state.quickdraw
+    print("ok   quickdraw browser draws use the browser's reaction time; view under state.quickdraw")
+
+
+def test_quickdraw_ends_when_people_are_out():
+    r = FakeRoom({"lives": 1, "fakeouts": "off"})
+    p1, b1, b2 = FakePlayer("p1", "Ann"), FakePlayer("b1", "Robo", "normal"), FakePlayer("b2", "Beep", "normal")
+    r.players = {"p1": p1, "b1": b1, "b2": b2}
+    g = GAMES["quickdraw"](r)
+    g.start([p1, b1, b2], random.Random(4))
+    g.act(p1, {"type": "draw"})                # misfire in the standoff: Ann's only life
+    g.on_timeout()                             # → go
+    g._record_draw("b1"); g._record_draw("b2") # the bots draw → reveal
+    assert g.lives["p1"] == 0 and g.stage == "reveal", (g.stage, g.lives)
+    if not r.finished:
+        g.on_timeout()                         # reveal → ends instead of another bots-only round
+    assert r.finished and r.finished[0] in ("b1", "b2"), (r.finished, g.stage, g.lives)
+    print("ok   quickdraw ends once every person is out")
+
+    r = FakeRoom({"lives": 1, "fakeouts": "off"})        # everyone out in the same round, level on wins: a draw
+    a, b = FakePlayer("p1", "Ann"), FakePlayer("p2", "Bob")
+    r.players = {"p1": a, "p2": b}
+    g = GAMES["quickdraw"](r)
+    g.start([a, b], random.Random(5))
+    g.on_timeout(); g.on_timeout()             # → go; nobody draws → both lose their only life
+    g.on_timeout()
+    assert r.finished and r.finished[0] is None, r.finished
+    print("ok   quickdraw: everyone out at once and level is a draw")
+
+    r = FakeRoom({"lives": 3, "fakeouts": "off"})        # DRAW! fires late (busy server): bots react from then on
+    a, b = FakePlayer("p1", "Ann"), FakePlayer("b1", "Robo", "hard")
+    r.players = {"p1": a, "b1": b}
+    g = GAMES["quickdraw"](r)
+    g.start([a, b], random.Random(6))
+    react = g.bot_times["b1"] - g.go_at
+    g.go_at -= 1.0                              # the scheduled moment passed a second ago
+    g.bot_times["b1"] -= 1.0
+    g.on_timeout()
+    assert abs((g.bot_times["b1"] - g.go_at) - react) < 0.05, (g.bot_times["b1"] - g.go_at, react)
+    print("ok   quickdraw: bot reactions count from the real DRAW! moment")
+
+
 def test_taunt_reactions():
     room = server.Room("TEST")
     p = server.Player("p1", "Alice", "#4dabf7")
@@ -98,5 +154,7 @@ def test_taunt_reactions():
 
 if __name__ == "__main__":
     test_quickdraw_rules()
+    test_quickdraw_browser_draws()
+    test_quickdraw_ends_when_people_are_out()
     test_taunt_reactions()
     print("all ok")
