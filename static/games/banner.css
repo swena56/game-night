@@ -1,0 +1,65 @@
+/* banner: Hidden Banner's field (flat buttons and the 3D view), tokens, fight card and side panel (#544) */
+.hb-wrap { position: relative; display: flex; justify-content: center; }
+.hb-board { --rows: 10; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 2px; padding: 6px;
+  width: min(100%, 560px, calc((var(--room, 100vh) - 150px) * 8 / var(--rows))); aspect-ratio: 8 / var(--rows);
+  background: linear-gradient(#4a3524, #3a2a1c); border-radius: var(--r-md, 10px); box-shadow: var(--sh-2, 0 8px 24px #0007); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.hb-sq { position: relative; padding: 0; border: 0; border-radius: 4px; background: #5f8f4a; display: grid; place-items: center; min-width: 0; min-height: 0; cursor: default; }
+.hb-sq.alt { background: #547f41; }
+.hb-sq.ruin { background: repeating-linear-gradient(45deg, #77736a 0 6px, #6b6658 6px 12px); box-shadow: inset 0 0 0 2px #0003; }
+.hb-sq.mine-zone { background: #7fa86a; cursor: pointer; }
+.hb-sq.mine-zone.alt { background: #739c5e; }
+.hb-sq.last { box-shadow: inset 0 0 0 3px #f2d38acc; }
+.hb-sq.can { cursor: pointer; }
+.hb-sq.can .hb-tok { animation: hb-pulse 1.6s ease-in-out infinite; }
+@keyframes hb-pulse { 50% { box-shadow: 0 0 0 3px #fff8, 0 2px 4px #0006; } }
+.hb-sq.sel { box-shadow: inset 0 0 0 3px #fff; background: #2b8a3e; }
+.hb-sq.target { cursor: pointer; }
+.hb-sq.target::after { content: ''; position: absolute; width: 32%; height: 32%; border-radius: 50%; background: #ffe066; box-shadow: 0 0 8px #ffe066; pointer-events: none; }
+.hb-sq.target.hit::after { width: 86%; height: 86%; background: transparent; border: 3px solid #ff8a3d; box-shadow: 0 0 10px #ff8a3d; }
+.hb-sq.peekable { cursor: zoom-in; box-shadow: inset 0 0 0 3px #9b7bff; }
+.hb-tok { position: relative; width: 86%; height: 86%; border-radius: 22%; display: grid; place-items: center; pointer-events: none;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 82%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+  box-shadow: 0 2px 4px #0006, inset 0 -3px 0 #0003; }
+.hb-tok.hidden.foe { background: linear-gradient(160deg, #3b3544, #221e29); box-shadow: 0 2px 4px #0007, inset 0 0 0 3px var(--c); }
+.hb-tok .hb-em { font-size: clamp(14px, 4.2vmin, 30px); line-height: 1; filter: drop-shadow(0 1px 1px #0006); }
+.hb-tok.hidden.foe .hb-em { opacity: .55; font-size: clamp(11px, 3vmin, 22px); }
+.hb-tok .hb-rk { position: absolute; right: 3%; bottom: 1%; font-size: clamp(9px, 2.2vmin, 15px); font-weight: 900; color: #fff; text-shadow: 0 1px 2px #000; }
+.hb-tok .hb-badge { position: absolute; left: 2%; top: 0; font-size: clamp(8px, 1.8vmin, 13px); }
+.hb-tok.known.foe { outline: 2px dashed #fff8; outline-offset: -3px; }
+.hb-3d { position: relative; width: min(100%, 620px, calc(var(--room, 100vh) - 130px)); aspect-ratio: 4 / 5; margin: 0 auto; border-radius: var(--r-md, 10px); overflow: hidden;
+  background: radial-gradient(ellipse at 50% 25%, #45608a, #121826 75%); box-shadow: inset 0 0 0 1px #ffffff12, 0 10px 30px #0008; }
+.hb-3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hb-pad { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 12px); z-index: 1; }
+.hb-pad button { width: 32px; height: 32px; padding: 0; border-radius: 8px; font-size: 16px; line-height: 1; background: #0009; color: #fff; border: 1px solid #ffffff2a; opacity: .7; }
+.hb-pad button:hover, .hb-pad button:focus-visible { opacity: 1; }
+@media (min-width: 861px) { .hb-3d { width: min(100%, 900px, calc((var(--room, 100vh) - 60px) * 0.8)); } }
+/* the fight card: both pieces side by side over the field */
+.hb-clash { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 3; display: grid; grid-template-columns: auto auto auto; gap: 10px; align-items: center;
+  padding: 12px 16px; border-radius: 16px; background: #1b1626ee; color: #fff; box-shadow: 0 12px 30px #000a; pointer-events: none; }
+.hb-clash.show { animation: hb-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes hb-pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } }
+.hb-cside { display: grid; justify-items: center; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--c) 45%, #000); border: 2px solid var(--c); min-width: 64px; }
+.hb-cside .hb-em { font-size: 34px; }
+.hb-cside b { font-size: 20px; }
+.hb-cside small { font-size: 12px; opacity: .85; }
+.hb-cside.fell { filter: grayscale(.8); opacity: .6; transform: rotate(-6deg); }
+.hb-cside.won { box-shadow: 0 0 16px var(--c); }
+.hb-vs { font-size: 26px; }
+.hb-res { grid-column: 1 / -1; text-align: center; font-weight: 800; font-size: 15px; }
+/* side panel */
+.hb-seats { display: grid; gap: 6px; margin-bottom: 8px; }
+.hb-seat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 6px 8px; border-radius: var(--r-md, 8px); background: #ffffff08; font-size: 13px; }
+.hb-seat.turn { background: var(--accent-a20, #ffd54a33); box-shadow: inset 3px 0 0 var(--accent); }
+.hb-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 1px 2px #0008; }
+.hb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-stat { opacity: .8; font-variant-numeric: tabular-nums; }
+.hb-lost { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1px; font-size: 14px; min-height: 0; opacity: .85; }
+.hb-lost:empty { display: none; }
+.hb-btns { flex-wrap: wrap; gap: 6px; }
+.hb-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; margin: 8px 0; font-size: 12px; }
+.hb-leghead { grid-column: 1 / -1; font-weight: 800; opacity: .75; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.hb-leg { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px; align-items: center; }
+.hb-leg .hb-em { font-size: 15px; }
+.hb-leg.gone { opacity: .35; text-decoration: line-through; }
+.hb-left { font-weight: 800; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .hb-sq.can .hb-tok, .hb-clash.show { animation: none; } }

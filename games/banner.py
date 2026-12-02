@@ -1,0 +1,562 @@
+"""Hidden Banner (feedback #544, an original hidden-rank battle game): two armies set up face-down, march one step
+at a time and fight when they meet. Both pieces in a fight are shown to everyone; the higher rank wins and equal ranks
+fall together. Capture the rival's 🚩 banner, or leave them with nothing that can move.
+
+Its own roster and board: a dragon (8) down to an assassin (1) who slays the dragon when she strikes first, scouts
+that run in a straight line, sappers that clear 🪤 snares, and a ruined keep in the middle of the field that splits it
+into two lanes. A 🔭 spyglass (an option) lets each side look at one hidden enemy once.
+
+Board: W columns × H rows, row 0 at the north (seat 1's back row), seat 0 at the south. Each army fills DEPTH rows."""
+import random
+import time
+
+from .base import Game, GameError
+
+W = 8
+KINDS = {  # kind: (rank, name, emoji, mobile)
+    "B": (0, "Banner", "🚩", False),
+    "S": (0, "Snare", "🪤", False),
+    "A": (1, "Assassin", "🗡️", True),
+    "C": (2, "Scout", "🏹", True),
+    "M": (3, "Sapper", "⛏️", True),
+    "G": (4, "Guard", "🛡️", True),
+    "P": (5, "Captain", "🎖️", True),
+    "K": (6, "Knight", "🐴", True),
+    "T": (7, "Giant", "🗿", True),
+    "D": (8, "Dragon", "🐉", True),
+}
+ARMIES = {  # size: (rows per army, the roster)
+    "full": (3, {"B": 1, "S": 4, "D": 1, "T": 1, "K": 2, "P": 3, "G": 4, "M": 3, "C": 4, "A": 1}),
+    "quick": (2, {"B": 1, "S": 2, "D": 1, "T": 1, "K": 1, "P": 2, "G": 2, "M": 2, "C": 3, "A": 1}),
+}
+VALUE = {"B": 1000, "S": 2.5, "A": 5, "C": 1.6, "M": 3.6, "G": 3, "P": 4, "K": 5, "T": 7, "D": 9.5}
+STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+PLY_CAP = 400                   # moves in all; then the stronger army left on the field wins
+
+
+def rank(k):
+    return KINDS[k][0]
+
+
+def mobile(k):
+    return KINDS[k][3]
+
+
+def label(k):
+    return f"{KINDS[k][2]} {KINDS[k][1]}"
+
+
+def fight(att, dfn):
+    """'win' | 'lose' | 'tie' for the attacker's kind against the defender's kind."""
+    if dfn == "B":
+        return "win"
+    if dfn == "S":
+        return "win" if att == "M" else "lose"
+    if att == "A" and dfn == "D":
+        return "win"
+    a, d = rank(att), rank(dfn)
+    return "win" if a > d else "lose" if a < d else "tie"
+
+
+class HiddenBanner(Game):
+    id = "banner"
+    category = "strategy"
+    name = "Hidden Banner"
+    icon = "🚩"
+    blurb = "Two hidden armies, one banner each. March, bluff and ambush until someone's banner falls."
+    howto = [
+        "Arrange your army on your side (tap two pieces to swap them), then Deploy. The rival only sees the backs of your pieces.",
+        "On your turn move one piece one square (no diagonals). 🏹 Scouts run any distance in a straight line. 🚩 Banners and 🪤 snares never move.",
+        "Move onto an enemy to fight: both pieces are shown, the higher rank wins and equal ranks both fall.",
+        "🗡️ The assassin (1) slays the 🐉 dragon (8) if she strikes first. A 🪤 snare beats every attacker except a ⛏️ sapper.",
+        "Capture the enemy 🚩 banner, or leave them with nothing that can move, to win.",
+    ]
+    min_players, max_players = 2, 2
+    badges = {**Game.badges,
+              "slayer": ("🗡️", "Dragonslayer", "Strike down a dragon with your assassin"),
+              "defuse": ("⛏️", "Sapper", "Clear two snares in one game")}
+    settings_schema = {
+        "army": ("Army", [("full", "24 pieces (8×10 field)"), ("quick", "16 pieces (8×8, quick)")], "full"),
+        "spyglass": ("🔭 Spyglass", [(1, "One look each"), (0, "Off")], 1),
+    }
+
+    # ----- set up
+    def army(self):
+        return ARMIES.get(self.s.get("army"), ARMIES["full"])
+
+    def start(self, seated, rng):
+        self.rng = rng
+        rng.shuffle(seated)
+        self.seats = [p.id for p in seated]
+        self.depth, self.roster = self.army()
+        self.h = 2 * self.depth + 4
+        mid = self.h // 2
+        self.ruins = {(r, c) for r in (mid - 1, mid) for c in (3, 4)}
+        self.board = {}            # (r, c) -> piece {id, seat, k, known, moved, far}
+        self.stage = "setup"
+        self.ply = 0
+        self.last = None
+        self.lost = [[], []]       # kinds each seat has lost, in order
+        self.recent = [[], []]     # each seat's last few moves, for the back-and-forth rule
+        self.next_id = 0
+        for i, p in enumerate(seated):
+            p.g.seat = i
+            p.g.layout = None
+            p.g.suggest = self.suggest(i, "normal")
+            p.g.spy = int(self.s.get("spyglass", 1) or 0)
+            p.g.peeked = []        # piece ids this player has looked at
+            p.g.defused = 0
+        t = self.s.get("timer") or 0
+        self.room.deadline = time.time() + max(90, 3 * t) if t else None
+        self.room.add_log("🚩 Arrange your army: your banner somewhere safe, then Deploy.", "big")
+
+    def suggest(self, seat, level):
+        """A sensible random layout (rows from the back): the banner in the back row, snares round it on harder
+        levels, scouts and some fighters at the front."""
+        rng = self.rng if hasattr(self, "rng") else random
+        depth, roster = self.army()
+        kinds = [k for k, n in roster.items() for _ in range(n)]
+        grid = [None] * (depth * W)
+        bc = rng.randrange(W)
+        grid[bc] = "B"
+        kinds.remove("B")
+        if level != "easy":
+            guards = [i for i in (bc - 1, bc + 1) if 0 <= i < W] + ([W + bc] if depth > 1 else [])
+            rng.shuffle(guards)
+            for i in guards:
+                if "S" in kinds and rng.random() < (0.85 if level == "hard" else 0.6):
+                    grid[i] = "S"
+                    kinds.remove("S")
+        front = list(range((depth - 1) * W, depth * W))
+        rng.shuffle(kinds)
+        if level != "easy":   # a few scouts and a middling fighter or two up front, the big pieces a row back
+            kinds.sort(key=lambda k: {"C": 0, "G": 1, "P": 1, "M": 2, "S": 3}.get(k, 2) + rng.random() * 1.6)
+            for i in front:
+                if grid[i] is None and kinds:
+                    grid[i] = kinds.pop(0)
+            rng.shuffle(kinds)
+        for i in range(depth * W):
+            if grid[i] is None:
+                grid[i] = kinds.pop()
+        return grid
+
+    def to_board(self, seat, i):
+        """Layout index (row from the back, column from the owner's left) → board square."""
+        j, c = divmod(i, W)
+        return (self.h - 1 - j, c) if seat == 0 else (j, W - 1 - c)
+
+    def deploy(self, p, layout):
+        depth, roster = self.depth, self.roster
+        if not isinstance(layout, list) or len(layout) != depth * W or not all(isinstance(k, str) for k in layout):
+            raise GameError("Place your whole army.")
+        count = {}
+        for k in layout:
+            count[k] = count.get(k, 0) + 1
+        if count != roster:
+            raise GameError("That isn't your army.")
+        seat = p.g.seat
+        for (r, c), piece in list(self.board.items()):
+            if piece["seat"] == seat:
+                del self.board[(r, c)]
+        for i, k in enumerate(layout):
+            self.board[self.to_board(seat, i)] = {"id": self.next_id, "seat": seat, "k": k, "known": False,
+                                                  "moved": False, "far": False}
+            self.next_id += 1
+        p.g.layout = list(layout)
+
+    def players_in(self):
+        return [self.room.players[i] for i in self.seats if i in self.room.players]
+
+    def maybe_begin(self):
+        ps = self.players_in()
+        if len(ps) == 2 and all(p.g.layout for p in ps):
+            self.stage = "battle"
+            first = ps[0]
+            self.room.add_log(f"⚔️ Both armies are in the field. {first.name} marches first!", "big")
+            self.room.begin_turn(first.id)
+
+    # ----- rules
+    def player(self, seat):
+        return self.room.players.get(self.seats[seat])
+
+    def inside(self, r, c):
+        return 0 <= r < self.h and 0 <= c < W and (r, c) not in self.ruins
+
+    def moves_for(self, seat, board=None):
+        """[(src, dst)] every legal move for this side (the back-and-forth rule included)."""
+        board = self.board if board is None else board
+        out = []
+        rec = self.recent[seat][-3:]
+        for (r, c), pc in board.items():
+            if pc["seat"] != seat or not mobile(pc["k"]):
+                continue
+            for dr, dc in STEPS:
+                n = 1
+                while True:
+                    t = (r + dr * n, c + dc * n)
+                    if not self.inside(*t):
+                        break
+                    other = board.get(t)
+                    if other and other["seat"] == seat:
+                        break
+                    out.append(((r, c), t))
+                    if other or pc["k"] != "C":
+                        break
+                    n += 1
+        if len(rec) == 3:
+            (a, b), (b2, a2), (a3, b3) = rec
+            if a == a2 == a3 and b == b2 == b3:   # the same piece shuttling A→B→A→B: not a fourth time
+                out = [m for m in out if m != (b, a)]
+        return out
+
+    def act(self, p, a):
+        if p.id not in self.seats:
+            raise GameError("You're not playing.")
+        t = a.get("type")
+        if t == "deploy":
+            if self.stage != "setup":
+                raise GameError("The battle has already begun.")
+            first = not p.g.layout
+            self.deploy(p, a.get("layout"))
+            if first:
+                self.room.add_log(f"🚩 {p.name} has deployed.")
+            return self.maybe_begin()
+        if self.stage != "battle":
+            raise GameError("Both armies must deploy first.")
+        if t == "peek":
+            sq = self.square(a)
+            pc = self.board.get(sq)
+            if not getattr(p.g, "spy", 0):
+                raise GameError("Your spyglass is used up.")
+            if not pc or pc["seat"] == p.g.seat or pc["known"] or pc["id"] in p.g.peeked:
+                raise GameError("Look at a hidden enemy piece.")
+            self.require_turn(p)
+            p.g.spy -= 1
+            p.g.peeked.append(pc["id"])
+            self.room.add_log(f"🔭 {p.name} peers through the spyglass…")
+            self.room.add_log(f"🔭 That piece is a {label(pc['k'])}.", "private", to=p.id)
+            return
+        if t != "move":
+            raise GameError("Unknown action.")
+        self.require_turn(p)
+        src, dst = self.square(a, "fr", "fc"), self.square(a)
+        if (src, dst) not in self.moves_for(p.g.seat):
+            pc = self.board.get(src)
+            if pc and pc["seat"] == p.g.seat and not mobile(pc["k"]):
+                raise GameError(f"Your {KINDS[pc['k']][1].lower()} can't move.")
+            rec = self.recent[p.g.seat][-3:]
+            if len(rec) == 3 and rec[0] == rec[2] == (dst, src) and rec[1] == (src, dst):
+                raise GameError("That piece can't shuttle between the same two squares a fourth time.")
+            raise GameError("That piece can't move there.")
+        self.play(p, src, dst)
+
+    def square(self, a, rk="r", ck="c"):
+        r, c = a.get(rk), a.get(ck)
+        if not (isinstance(r, int) and isinstance(c, int)) or isinstance(r, bool) or isinstance(c, bool):
+            raise GameError("Pick a square.")
+        if not self.inside(r, c):
+            raise GameError("Pick a square on the field.")
+        return r, c
+
+    def play(self, p, src, dst):
+        room, seat = self.room, p.g.seat
+        pc = self.board.pop(src)
+        far = abs(src[0] - dst[0]) + abs(src[1] - dst[1]) > 1
+        pc["moved"] = True
+        if far:
+            pc["far"] = True
+        self.recent[seat] = (self.recent[seat] + [(src, dst)])[-4:]
+        self.ply += 1
+        foe = self.board.get(dst)
+        self.last = {"seat": seat, "from": list(src), "to": list(dst), "id": pc["id"]}
+        if not foe:
+            self.board[dst] = pc
+            room.add_log(f"{p.name} {'sends a scout running' if far else 'moves'} {self.sq(src)} → {self.sq(dst)}", "question")
+            return self.after(p)
+        o = self.player(foe["seat"])
+        res = fight(pc["k"], foe["k"])
+        pc["known"] = foe["known"] = True
+        self.last.update({"fight": res, "a": pc["k"], "d": foe["k"]})
+        who = f"{p.name}'s {label(pc['k'])} attacks {o.name if o else 'the'}'s {label(foe['k'])}"
+        if res == "win":
+            self.board[dst] = pc
+            self.lost[foe["seat"]].append(foe["k"])
+            if foe["k"] == "B":
+                room.add_log(f"{who}!", "question")
+                return room.finish(p, f"🚩 {p.name} captured {o.name if o else 'the rival'}'s banner!")
+            if foe["k"] == "S":
+                p.g.defused = getattr(p.g, "defused", 0) + 1
+                room.add_log(f"{who} and clears it. ⛏️", "question")
+                if p.g.defused >= 2:
+                    self.award(p, "defuse")
+            else:
+                room.add_log(f"{who} and wins.", "question")
+            if pc["k"] == "A" and foe["k"] == "D":
+                self.award(p, "slayer")
+                self.moment(f"🗡️ {p.name}'s assassin slays the dragon!", "gold", "fanfare")
+            elif rank(foe["k"]) >= 7:
+                self.moment(f"💥 {p.name}'s {KINDS[pc['k']][1].lower()} topples a {KINDS[foe['k']][1].lower()}!", "good")
+        elif res == "lose":
+            self.lost[seat].append(pc["k"])
+            if foe["k"] == "S":
+                room.add_log(f"{who}: 🪤 it springs the trap!", "question")
+                if rank(pc["k"]) >= 6:
+                    self.moment(f"🪤 A {KINDS[pc['k']][1].lower()} walks into a snare!", "bad")
+            else:
+                room.add_log(f"{who} and falls.", "question")
+                if pc["k"] == "D" or rank(pc["k"]) >= 7:
+                    self.moment(f"💥 {o.name if o else 'The rival'}'s {KINDS[foe['k']][1].lower()} holds firm!", "cool")
+        else:
+            self.board.pop(dst)
+            self.lost[seat].append(pc["k"])
+            self.lost[foe["seat"]].append(foe["k"])
+            room.add_log(f"{who}: equal ranks, both fall.", "question")
+        return self.after(p)
+
+    def sq(self, s):
+        return f"{'ABCDEFGH'[s[1]]}{self.h - s[0]}"
+
+    def strength(self, seat):
+        return sum(VALUE[pc["k"]] for pc in self.board.values() if pc["seat"] == seat and pc["k"] != "B")
+
+    def after(self, p):
+        room = self.room
+        o = self.player(1 - p.g.seat)
+        if o and not self.moves_for(o.g.seat):
+            return room.finish(p, f"🚩 {o.name} has nothing left that can move. {p.name} wins!")
+        if not self.moves_for(p.g.seat):
+            return room.finish(o, f"🚩 {p.name} has nothing left that can move. {o.name} wins!") if o else None
+        if self.ply >= PLY_CAP:
+            a, b = self.strength(0), self.strength(1)
+            if abs(a - b) < 0.5:
+                return room.finish(None, f"⏳ {PLY_CAP} moves: the armies are even. A draw.", draw=True)
+            w = self.player(0 if a > b else 1)
+            return room.finish(w, f"⏳ {PLY_CAP} moves: {w.name if w else 'one side'} has the stronger army left.")
+        room.advance()
+
+    # ----- the room's hooks
+    def on_timeout(self):
+        r = self.room
+        if self.stage == "setup":
+            for p in self.players_in():
+                if not p.g.layout:
+                    self.deploy(p, p.g.suggest)
+                    r.add_log(f"⏰ {p.name}'s army deployed as it stood.", "power")
+            return self.maybe_begin()
+        p = r.players.get(r.turn)
+        if p and p.id in self.seats:
+            r.add_log(f"⏰ {p.name} ran out of time, so a cautious captain moves for them.", "power")
+            return self.bot_move(p, "easy")
+        r.advance()
+
+    def on_leave(self, p):
+        if self.stage == "setup" and p.id in self.seats:
+            o = next((x for x in self.players_in() if x.id != p.id), None)
+            p.eliminated = True
+            return self.room.finish(o, f"🏳️ {p.name} left — {o.name} wins!" if o else "Everyone left.")
+        super().on_leave(p)
+
+    def meta(self, p):
+        if self.stage == "setup":
+            return "🚩 deployed" if getattr(p.g, "layout", None) else ("arranging…" if p.id in self.seats else "")
+        seat = getattr(p.g, "seat", None)
+        if seat is None:
+            return ""
+        return f"⚔️ {sum(1 for pc in self.board.values() if pc['seat'] == seat and mobile(pc['k']))} left"
+
+    def final_scores(self):
+        return {pid: round(self.strength(i)) for i, pid in enumerate(self.seats)}
+
+    def view(self, p):
+        room = self.room
+        seat = getattr(p.g, "seat", None) if p.id in self.seats else None
+        see_all = room.phase == "over" or (seat is None and (p.spectator or p.eliminated))
+        peeked = set(getattr(p.g, "peeked", ())) if seat is not None else set()
+        cells = []
+        for (r, c), pc in sorted(self.board.items()):
+            if self.stage == "setup" and pc["seat"] != seat and not see_all:
+                continue
+            show = see_all or pc["seat"] == seat or pc["known"] or pc["id"] in peeked
+            cells.append({"r": r, "c": c, "s": pc["seat"], "id": pc["id"], "k": pc["k"] if show else None,
+                          "known": pc["known"], "peek": pc["id"] in peeked and not pc["known"],
+                          "moved": pc["moved"], "far": pc["far"]})
+        moves = []
+        if seat is not None and room.turn == p.id and room.phase == "playing" and self.stage == "battle":
+            moves = [[a[0], a[1], b[0], b[1]] for a, b in self.moves_for(seat)]
+        ready = {pid: bool(getattr(room.players[pid].g, "layout", None)) for pid in self.seats if pid in room.players}
+        return {"banner": {
+            "stage": self.stage, "h": self.h, "w": W, "depth": self.depth, "ruins": sorted(map(list, self.ruins)),
+            "seats": self.seats, "me": seat, "cells": cells, "moves": moves, "last": self.last,
+            "lost": self.lost, "roster": self.roster, "ready": ready, "ply": self.ply, "cap": PLY_CAP,
+            "layout": (p.g.layout or p.g.suggest) if seat is not None else None,
+            "spy": getattr(p.g, "spy", 0) if seat is not None else 0,
+            "kinds": {k: [v[0], v[1], v[2]] for k, v in KINDS.items()},
+        }}
+
+    # ----- bots
+    def unready_bots(self):
+        return [p for p in self.room.contenders() if p.bot and p.id in self.seats and not p.g.layout]
+
+    def bot_ready(self):
+        if self.stage == "setup":
+            return bool(self.unready_bots())
+        return super().bot_ready()
+
+    def bot_tick(self):
+        if self.stage != "setup":
+            return super().bot_tick()
+        for p in self.unready_bots():
+            self.deploy(p, self.suggest(p.g.seat, p.bot or "normal"))
+            self.room.add_log(f"🚩 {p.name} has deployed.")
+        self.maybe_begin()
+
+    def bot_turn(self, p):
+        if self.stage == "setup":
+            return self.bot_tick()
+        self.bot_move(p, p.bot or "normal")
+
+    def belief(self, seat, pc, peeked, sharp=False):
+        """What a hidden enemy piece could be, from what everyone has seen: {kind: probability}."""
+        if pc["known"] or pc["id"] in peeked:
+            return {pc["k"]: 1.0}
+        if pc["far"]:
+            return {"C": 1.0}
+        foe = 1 - seat
+        left = dict(self.roster)
+        for k in self.lost[foe]:
+            left[k] -= 1
+        for other in self.board.values():   # pieces already seen are spoken for
+            if other["seat"] == foe and (other["known"] or other["id"] in peeked):
+                left[other["k"]] -= 1
+        if pc["moved"]:
+            left = {k: n for k, n in left.items() if mobile(k)}
+        elif sharp and "B" in left and left["B"] > 0:
+            # banners hide in the back row: a still piece there is more likely one, one further up less so
+            r = next((sq[0] for sq, o in self.board.items() if o is pc), None)
+            back = 0 if foe == 1 else self.h - 1
+            left = dict(left)
+            left["B"] *= 3.0 if r == back else 0.3
+        total = sum(n for n in left.values() if n > 0)
+        return {k: n / total for k, n in left.items() if n > 0} if total else {"G": 1.0}
+
+    def bot_move(self, p, level):
+        seat = p.g.seat
+        legal = self.moves_for(seat)
+        if not legal:
+            return self.after(p)
+        rnd = self.rng if hasattr(self, "rng") else random
+        peeked = set(getattr(p.g, "peeked", ()))
+        if level != "easy" and getattr(p.g, "spy", 0) and self.ply > 6 and self.try_peek(p, peeked, rnd):
+            self.room.bot_at = time.time() + 0.9
+            return
+        noise = {"easy": 3.0, "normal": 0.9}.get(level, 0.25)
+        scored = [(self.score(seat, src, dst, peeked, level) + rnd.uniform(0, noise), src, dst) for src, dst in legal]
+        if level == "easy" and rnd.random() < 0.3:
+            _, src, dst = rnd.choice(scored)
+        else:
+            _, src, dst = max(scored, key=lambda x: x[0])
+        self.play(p, src, dst)
+
+    def try_peek(self, p, peeked, rnd):
+        """Look at the hidden enemy piece that most threatens one of this side's big pieces."""
+        seat = p.g.seat
+        best, best_v = None, 0
+        for (r, c), pc in self.board.items():
+            if pc["seat"] != seat or rank(pc["k"]) < 6:
+                continue
+            for dr, dc in STEPS:
+                o = self.board.get((r + dr, c + dc))
+                if o and o["seat"] != seat and not o["known"] and o["id"] not in peeked and o["moved"]:
+                    v = VALUE[pc["k"]] + rnd.random()
+                    if v > best_v:
+                        best, best_v = o, v
+        if not best:
+            return False
+        p.g.spy -= 1
+        p.g.peeked.append(best["id"])
+        self.room.add_log(f"🔭 {p.name} peers through the spyglass…")
+        return True
+
+    def outcome(self, seat, att, foe_pc, peeked, sharp=False):
+        """Expected material swing for att attacking foe_pc, and the chance it takes the banner."""
+        swing, flag = 0.0, 0.0
+        for k, pr in self.belief(seat, foe_pc, peeked, sharp).items():
+            res = fight(att, k)
+            if k == "B":
+                flag += pr
+            if res == "win":
+                swing += pr * VALUE[k]
+            elif res == "lose":
+                swing -= pr * VALUE[att]
+            else:
+                swing += pr * (VALUE[k] - VALUE[att])
+        return swing, flag
+
+    def threat(self, seat, at, kind, peeked, ignore=None):
+        """Expected loss if an enemy next to `at` attacks a piece of `kind` there."""
+        worst = 0.0
+        r, c = at
+        for dr, dc in STEPS:
+            o = self.board.get((r + dr, c + dc))
+            if not o or o["seat"] == seat or o is ignore:
+                continue
+            loss = 0.0
+            for k, pr in self.belief(seat, o, peeked).items():
+                if not mobile(k):
+                    continue
+                res = fight(k, kind)
+                loss += pr * (VALUE[kind] if res == "win" else -VALUE[k] if res == "lose" else VALUE[kind] - VALUE[k])
+            worst = max(worst, loss)
+        return worst
+
+    def score(self, seat, src, dst, peeked, level):
+        pc = self.board[src]
+        k = pc["k"]
+        foe = self.board.get(dst)
+        fwd = (src[0] - dst[0]) if seat == 0 else (dst[0] - src[0])
+        s = 0.0
+        if foe:
+            swing, flag = self.outcome(seat, k, foe, peeked, level == "hard")
+            s += swing + flag * 200
+            if not foe["known"] and foe["id"] not in peeked and VALUE[k] <= 2:
+                s += 0.9      # cheap pieces probe the unknown
+            if level == "hard" and not foe["moved"] and not foe["known"] and k == "M":
+                s += 0.6      # sappers go for pieces that never moved (snares, the banner)
+        else:
+            s += 0.18 * fwd * (1.4 if k in "CM" else 1.0 if rank(k) <= 5 else 0.6)
+            if level != "easy":
+                s -= 0.04 * abs(dst[1] - 3.5) * (k == "C")
+        if level != "easy":
+            # don't leave a piece where something stronger can take it, and step away from danger
+            s -= 0.8 * self.threat(seat, dst, k, peeked, ignore=foe)
+            s += 0.6 * self.threat(seat, src, k, peeked)
+            if pc["known"] or pc["id"] in peeked:
+                s -= 0.1
+        if level != "easy" and foe and foe["moved"]:
+            # an enemy marching on our banner gets met
+            home = next((sq for sq, mine in self.board.items() if mine["seat"] == seat and mine["k"] == "B"), None)
+            if home and abs(dst[0] - home[0]) + abs(dst[1] - home[1]) <= 2:
+                s += 2.5 if level == "hard" else 1.2
+        if level == "hard" and not foe:
+            # head for still pieces in the enemy back row once the field has opened up
+            back = 0 if seat == 0 else self.h - 1
+            if self.ply > 40 and rank(k) >= 3:
+                targets = [sq for sq, o in self.board.items() if o["seat"] != seat and sq[0] == back and not o["moved"]]
+                if targets:
+                    d0 = min(abs(src[0] - t[0]) + abs(src[1] - t[1]) for t in targets)
+                    d1 = min(abs(dst[0] - t[0]) + abs(dst[1] - t[1]) for t in targets)
+                    s += 0.12 * (d0 - d1)
+        if level == "hard":
+            # keep someone home: punish moves that open the square in front of the banner
+            for (r, c), mine in self.board.items():
+                if mine["seat"] == seat and mine["k"] == "B":
+                    if abs(src[0] - r) + abs(src[1] - c) == 1 and not foe:
+                        s -= 0.5
+                    break
+            # chase known weak enemies with something that beats them
+            for dr, dc in STEPS:
+                o = self.board.get((dst[0] + dr, dst[1] + dc))
+                if o and o["seat"] != seat and (o["known"] or o["id"] in peeked) and mobile(o["k"]):
+                    if fight(k, o["k"]) == "win":
+                        s += 0.3 * VALUE[o["k"]]
+        return s

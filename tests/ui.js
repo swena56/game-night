@@ -259,6 +259,15 @@ const MOVES = {
     if (ok.length) { click(ok[0]); return click(enabled(d, '#lcSuitPick button')[0]); }
     click(enabled(d, '#lcPass')[0] || enabled(d, '#lcDraw')[0]);
   },
+  banner(d, S, n) {  // setup: swap two pieces then Deploy; battle: tap a glowing piece, then a glowing square
+    if (S.banner.stage === 'setup') {
+      const zone = enabled(d, '.hb-sq.mine-zone');
+      click(zone[0]); click(zone[zone.length - 1]);
+      return click(d.querySelector('#hbDeploy'));
+    }
+    click(pick(enabled(d, '.hb-sq.can')));
+    click(pick(enabled(d, '.hb-sq.target')));
+  },
   seabattle(d, S) {
     if (S.sea.stage === 'placing') { click(d.querySelector('#sbRandom')); return click(d.querySelector('#sbReady')); }
     click(pick(enabled(d, '#sbEnemy .sea-cell')));
@@ -1045,6 +1054,7 @@ async function playSolo(game, seconds = 60) {
       || ((game === 'freecell' || game === 'klondike' || game === 'sudoku' || game === 'minesweeper' || game === 'wordsearch' || game === 'garden') && s[game].stage === 'play' && s[game].playing && !s[game].done && !s[game].banked)
       || (game === 'qork' && (s.qork.stage === 'snap' ? !(s.me.id in s.qork.acted) : s.qork.cupper === s.me.id && ['wait', 'dice'].includes(s.qork.stage)))
       || (CT_GAMES.has(game) && s[game]?.mine)
+      || (game === 'banner' && s.banner.stage === 'setup' && s.banner.me != null && !s.banner.ready[s.me.id])
       || (game === 'twentyone' && s.twentyone.stage === 'bet' && !s.twentyone.bets[s.twentyone.me] && s.twentyone.chips[s.twentyone.me] > 0);
     if (game === 'lucky' && s.lucky.stage === 'wheel') { await sleep(300); continue; }
     if (mine) { try { (MOVES[game] || ((d2, s2) => ctMove(game, d2, s2)))(d, s, report.moves, w); report.moves++; } catch (e) { errors.push('driver: ' + e.stack); } }
