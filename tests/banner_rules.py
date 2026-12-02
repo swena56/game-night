@@ -170,5 +170,60 @@ for _ in range(60):
     g.bot_turn(r.players[r.turn])
 check("hard bots play on without errors", True)
 
+# 3–4 players: a free-for-all on the 11×11 cross
+class Room4(Room):
+    def __init__(self, n, **settings):
+        super().__init__(**settings)
+        self.players = {f"p{i}": SimpleNamespace(id=f"p{i}", name=f"P{i}", bot="hard", g=SimpleNamespace(),
+                                                 spectator=False, eliminated=False) for i in range(n)}
+
+    def advance(self):
+        ids = [i for i in self.game.seats if not self.players[i].eliminated]
+        cur = self.game.seats.index(self.turn)
+        for k in range(1, len(self.game.seats) + 1):
+            nxt = self.game.seats[(cur + k) % len(self.game.seats)]
+            if nxt in ids:
+                self.turn = nxt
+                return
+
+
+for n in (3, 4):
+    r = Room4(n)
+    g = H.HiddenBanner(r); r.game = g
+    g.start(list(r.players.values()), random.Random(n))
+    ps = [r.players[i] for i in g.seats]
+    check(f"{n} players: 11×11 field, 14 pieces each", g.h == g.w == 11 and all(len(p.g.suggest) == 14 for p in ps))
+    for p in ps:
+        g.act(p, {"type": "deploy", "layout": p.g.suggest})
+    check(f"{n} players: every army on the field", len(g.board) == 14 * n and g.stage == "battle")
+    check(f"{n} players: no piece on a cut-off corner or the ruins", all(g.inside(*sq) for sq in g.board))
+    homes = {g.sides[pc["seat"]] for pc in g.board.values()}
+    check(f"{n} players: armies on their own edges", homes == set(H.SIDES[n]))
+    check(f"{n} players: banners on their back edge", all(g.is_back(pc["seat"], sq) for sq, pc in g.board.items() if pc["k"] == "B"))
+    v = g.view(ps[1])["banner"]
+    check(f"{n} players: other armies stay hidden", all(c["k"] is None for c in v["cells"] if c["s"] != 1))
+
+r = Room4(4)
+g = H.HiddenBanner(r); r.game = g
+g.start(list(r.players.values()), random.Random(9))
+ps = [r.players[i] for i in g.seats]
+for p in ps:
+    g.act(p, {"type": "deploy", "layout": p.g.suggest})
+g.board = {}
+for seat in range(4):
+    sq = g.to_board(seat, 0)
+    put(sq, seat, "B")
+    put(g.to_board(seat, 1), seat, "G")
+bsq = g.to_board(2, 0)
+put((bsq[0] + 1, bsq[1]), 0, "C")
+r.turn = ps[0].id
+g.act(ps[0], {"type": "move", "fr": bsq[0] + 1, "fc": bsq[1], "r": bsq[0], "c": bsq[1]})
+check("4 players: a captured banner knocks that army out", ps[2].eliminated and not any(pc["seat"] == 2 for pc in g.board.values()))
+check("4 players: the game goes on", r.phase == "playing" and r.result is None)
+check("4 players: the turn passes to the next army still in", r.turn == ps[1].id, r.turn)
+g.on_leave(ps[1])
+g.on_leave(ps[3])
+check("4 players: last army standing wins", r.result and r.result[0] is ps[0], r.result)
+
 print("\n" + ("ALL OK" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

@@ -1,18 +1,20 @@
-// Hidden Banner (#544): a hidden-rank battle on an 8×10 (or 8×8) field. The board is drawn flat (buttons) and,
+// Hidden Banner (#544): a hidden-rank battle on an 8×10 (or 8×8) field, or an 11×11 cross for 3–4 players. The board is drawn flat (buttons) and,
 // where WebGL works, in 3D (static/games/banner3d.js); the flat board stays the source of truth for highlights.
 // Setup: tap two of your pieces to swap them, then Deploy. Battle: tap a piece, then a glowing square.
 UI.banner = (() => {
   let S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, shownKey = null, clashT = 0;
-  let view3d = null, gl = null, slide = null;
+  let view3d = null, gl = null, slide = null, offered = false;
   const $ = (id) => document.getElementById(id);
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
   const B = () => S.banner;
   const K = (k) => B().kinds[k];          // [rank, name, emoji]
 
   function mount(main, side) {
-    sel = null; lay = null; layFrom = null; peekMode = false; shownKey = null; slide = null; view3d = null;
+    sel = null; lay = null; layFrom = null; peekMode = false; shownKey = null; slide = null; view3d = null; offered = false;
     main.innerHTML = `<div class="hb-wrap"><div class="hb-board" id="hbBoard" role="grid" aria-label="Hidden Banner field"></div>
-      <div class="hb-3d" id="hb3d" hidden></div><div class="hb-clash" id="hbClash" hidden></div></div>`;
+      <div class="hb-3d" id="hb3d" hidden></div><div class="hb-clash" id="hbClash" hidden></div>
+      <div class="hb-hud" id="hbHud" hidden><div class="hb-hudtop"><div id="hbHudSeats" class="hb-hudseats"></div><button id="hbHudTrain" type="button" class="hb-hudtrain" aria-label="Training and strategy">🎓</button><p id="hbHudHint"></p></div>
+        <div class="hb-hudbtns" id="hbHudBtns"></div></div></div>`;
     side.innerHTML = `<div class="panel">
       <div id="hbSeats" class="hb-seats"></div>
       <p id="hbHint" class="hint left"></p>
@@ -22,8 +24,8 @@ UI.banner = (() => {
         <button id="hbDeploy" type="button" class="primary">🚩 Deploy</button></div>
       <div id="hbBattle" class="row hb-btns" hidden><button id="hbSpy" type="button">🔭 Spyglass</button></div>
       <div id="hbLegend" class="hb-legend"></div>
-      <div class="row"><button id="hbView" type="button" hidden></button></div>
-      <p class="hint left" id="hbViewHint" hidden>3D: tap a piece, then a square. Drag to turn the field (a mouse also tilts it), scroll or pinch to zoom; double-tap resets.</p></div>`;
+      <div class="row"><button id="hbTrainBtn" type="button">🎓 Training &amp; strategy</button><button id="hbView" type="button" hidden></button></div>
+      <p class="hint left" id="hbViewHint" hidden>3D: tap a piece, then a square. Drag to turn and tilt the field, pinch (or scroll) to zoom, move two fingers to slide it; double-tap or ⌂ resets. To scroll the page, drag outside the field.</p></div>`;
     boardEl = $('hbBoard');
     boardEl.addEventListener('click', (e) => {
       const b = e.target.closest('.hb-sq');
@@ -38,28 +40,62 @@ UI.banner = (() => {
       setView(!view3d);
     };
     if (want3d()) load3d();
+    $('hbTrainBtn').onclick = $('hbHudTrain').onclick = () => train();
+  }
+  function train() {
+    if (typeof BannerTrain === 'undefined' || !S?.banner) return;
+    BannerTrain.open(ctx, S.banner.kinds, { onClose: () => { try { localStorage.setItem('banner.trained', '1'); } catch {} } });
+  }
+  // the first time someone sits down to play, the training opens by itself (until they close it once)
+  function offerTraining() {
+    if (offered) return;
+    offered = true;
+    try { if (localStorage.getItem('banner.trained')) return; } catch { return; }
+    setTimeout(() => { if (boardEl?.isConnected && S?.banner?.stage === 'setup' && !document.getElementById('hbTrain')) train(); else offered = false; }, 900);
   }
 
-  function unmount() { gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); }
+  function unmount() { gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); document.body.classList.remove('hb-full'); document.getElementById('hbTrain')?.remove(); }
 
   // ----- geometry: display index ↔ board square (seat 1 sees the field turned round)
-  const flip = () => B().me === 1;
-  const sqOf = (i) => { const r = Math.floor(i / 8), c = i % 8; return flip() ? [B().h - 1 - r, 7 - c] : [r, c]; };
-  const idxOf = (r, c) => (flip() ? (B().h - 1 - r) * 8 + (7 - c) : r * 8 + c);
+  // the field is turned so your own army is at the bottom (3–4 players: a quarter turn for the side armies)
+  const side = () => (B().me != null ? B().sides[B().me] : 'S');
+  const cols = () => B().w;
+  function toDisp(r, c) {
+    const { h, w } = B();
+    switch (side()) {
+      case 'N': return [h - 1 - r, w - 1 - c];
+      case 'W': return [w - 1 - c, r];
+      case 'E': return [c, h - 1 - r];
+      default: return [r, c];
+    }
+  }
+  function sqOf(i) {   // display index → board square
+    const { h, w } = B(), dr = Math.floor(i / w), dc = i % w;
+    switch (side()) {
+      case 'N': return [h - 1 - dr, w - 1 - dc];
+      case 'W': return [dc, w - 1 - dr];
+      case 'E': return [h - 1 - dc, dr];
+      default: return [dr, dc];
+    }
+  }
+  const idxOf = (r, c) => { const [dr, dc] = toDisp(r, c); return dr * cols() + dc; };
   const colorOf = (seat) => ctx.player(B().seats[seat])?.color || (seat ? '#4dabf7' : '#ef476f');
   // setup layout index (row from the back, column from the left) ↔ display index
-  const layIdx = (i) => { const r = Math.floor(i / 8), j = B().h - 1 - r; return j < B().depth ? j * 8 + (i % 8) : -1; };
+  const layIdx = (i) => {
+    const b = B(), r = Math.floor(i / b.w), c = i % b.w - b.x0, j = b.h - 1 - r;
+    return j < b.depth && c >= 0 && c < b.zw ? j * b.zw + c : -1;
+  };
 
   function arrange(style) {
     const b = B(), kinds = [];
     for (const [k, n] of Object.entries(b.roster)) for (let x = 0; x < n; x++) kinds.push(k);
-    const n = b.depth * 8, grid = new Array(n).fill(null);
+    const zw = b.zw, n = b.depth * zw, grid = new Array(n).fill(null);
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const take = (k) => kinds.splice(kinds.indexOf(k), 1);
-    const bc = Math.floor(Math.random() * 8);
+    const bc = Math.floor(Math.random() * zw);
     grid[bc] = 'B'; take('B');
     if (style === 'fort') {
-      for (const i of [bc - 1, bc + 1].filter((c) => c >= 0 && c < 8).concat(b.depth > 1 ? [8 + bc] : [])) if (kinds.includes('S')) { grid[i] = 'S'; take('S'); }
+      for (const i of [bc - 1, bc + 1].filter((c) => c >= 0 && c < zw).concat(b.depth > 1 ? [zw + bc] : [])) if (kinds.includes('S')) { grid[i] = 'S'; take('S'); }
     }
     shuffle(kinds);
     if (style === 'fort') kinds.sort((x, y) => (x === 'S') - (y === 'S'));   // spare snares go deep, not up front
@@ -72,18 +108,20 @@ UI.banner = (() => {
     S = state; ctx = context;
     const b = B();
     if (!b) return;
-    if (boardEl.childElementCount !== b.h * 8) {
+    if (boardEl.childElementCount !== b.h * b.w) {
       boardEl.innerHTML = '';
       boardEl.style.setProperty('--rows', b.h);
-      for (let i = 0; i < b.h * 8; i++) {
+      boardEl.style.setProperty('--cols', b.w);
+      for (let i = 0; i < b.h * b.w; i++) {
         const q = document.createElement('button');
         q.type = 'button'; q.className = 'hb-sq'; q.dataset.i = i;
         boardEl.append(q);
       }
-      gridKeys(boardEl, 8);
+      gridKeys(boardEl, b.w);
     }
+    if (b.stage === 'setup' && b.me != null && S.phase !== 'over' && ctx.act) offerTraining();
     if (b.stage !== 'setup' || b.me == null) { lay = null; layFrom = null; }
-    else if (!lay || lay.length !== b.depth * 8) lay = [...b.layout];
+    else if (!lay || lay.length !== b.depth * b.zw) lay = [...b.layout];
     if (!ctx.myTurn) { sel = null; peekMode = false; }
     if (!b.spy) peekMode = false;
     const key = b.last ? `${b.ply}:${b.last.id}` : null;
@@ -99,7 +137,7 @@ UI.banner = (() => {
   }
 
   function draw() {
-    const b = B(), cells = cellAt(), ruins = new Set(b.ruins.map(([r, c]) => idxOf(r, c)));
+    const b = B(), cells = cellAt(), ruins = new Set(b.ruins.map(([r, c]) => idxOf(r, c))), voids = new Set((b.voids || []).map(([r, c]) => idxOf(r, c)));
     const dests = new Set(), movable = new Set();
     for (const [fr, fc, tr, tc] of b.moves) {
       movable.add(idxOf(fr, fc));
@@ -114,7 +152,7 @@ UI.banner = (() => {
         pc = null; k = null; seat = null;
         if (j >= 0) { k = lay[j]; seat = b.me; pc = { k, s: b.me }; }
       }
-      q.className = 'hb-sq' + (ruins.has(i) ? ' ruin' : '') + (((Math.floor(i / 8) + i) % 2) ? ' alt' : '')
+      q.className = 'hb-sq' + (ruins.has(i) ? ' ruin' : '') + (((Math.floor(i / b.w) + i % b.w) % 2) ? ' alt' : '') + (voids.has(i) ? ' void' : '')
         + (dests.has(i) ? (pc ? ' target hit' : ' target') : '') + (i === sel ? ' sel' : '')
         + (i === lastFrom || i === lastTo ? ' last' : '') + (movable.has(i) && ctx.myTurn && !peekMode ? ' can' : '')
         + (setup && layIdx(i) >= 0 ? ' mine-zone' : '') + (setup && layIdx(i) === layFrom ? ' sel' : '')
@@ -126,6 +164,7 @@ UI.banner = (() => {
       tok.className = 'hb-tok' + (seat === b.me ? ' own' : ' foe') + (hidden ? ' hidden' : '') + (pc.known ? ' known' : '') + (pc.peek ? ' peeked' : '');
       tok.style.setProperty('--c', colorOf(seat));
       if (pc.id != null) tok.dataset.id = pc.id;
+      if (k || pc.far) tok.dataset.k = k || 'C';
       const kk = k || (scoutGuess ? 'C' : null);
       tok.append(ctx.el('span', 'hb-em', kk ? K(kk)[2] : '❔'));
       if (kk && K(kk)[0]) tok.append(ctx.el('span', 'hb-rk', String(K(kk)[0])));
@@ -168,13 +207,24 @@ UI.banner = (() => {
           : peekMode ? 'Tap a hidden enemy piece to look at it (only you will see it).'
             : !mine ? 'The rival is thinking…'
               : sel == null ? 'Your move: tap a piece that can move (it glows), then a square.' : 'Tap a glowing square. Moving onto an enemy starts a fight.';
+    // the 3D view's overlay: the same hint, a one-line score, and the action buttons moved onto the field
+    $('hbHudHint').textContent = $('hbHint').textContent;
+    const hs = $('hbHudSeats');
+    hs.innerHTML = '';
+    b.seats.forEach((pid, seat) => {
+      const chip = ctx.el('span', 'hb-hudseat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : ''));
+      chip.style.setProperty('--c', colorOf(seat));
+      chip.append(ctx.el('i'), ctx.el('b', '', seat === b.me ? 'You' : (ctx.player(pid)?.name || 'Rival')),
+        ctx.el('span', '', b.stage === 'setup' ? (b.ready[pid] ? '🚩' : '…') : String(b.cells.filter((c) => c.s === seat).length)));
+      hs.append(chip);
+    });
     // legend: every kind, its rank and how many the enemy still has
     const leg = $('hbLegend');
     leg.innerHTML = '';
-    leg.append(ctx.el('div', 'hb-leghead', b.me == null ? 'North army still standing' : 'The enemy still has'));
-    const foe = b.me == null ? 1 : 1 - b.me;
+    const foes = (b.alive || b.seats.map((_, i) => i)).filter((i) => i !== b.me);
+    leg.append(ctx.el('div', 'hb-leghead', b.me == null ? 'Still on the field' : foes.length > 1 ? `The ${foes.length} enemy armies still have` : 'The enemy still has'));
     for (const k of ['D', 'T', 'K', 'P', 'G', 'M', 'C', 'A', 'S', 'B']) {
-      const left = b.roster[k] - b.lost[foe].filter((x) => x === k).length;
+      const left = foes.reduce((n, f) => n + b.roster[k] - b.lost[f].filter((x) => x === k).length, 0);
       const it = ctx.el('div', 'hb-leg' + (left ? '' : ' gone'));
       it.append(ctx.el('span', 'hb-em', K(k)[2]), ctx.el('span', 'hb-lname', `${K(k)[0] || '–'} ${K(k)[1]}`), ctx.el('span', 'hb-left', `×${left}`));
       leg.append(it);
@@ -183,11 +233,13 @@ UI.banner = (() => {
   }
 
   function onNewMove(last) {
-    slide = { from: idxOf(...last.from), to: idxOf(...last.to), id: last.id };
+    slide = { from: idxOf(...last.from), to: idxOf(...last.to), id: last.id, fight: last.fight, a: last.a, d: last.d,
+      aColor: colorOf(last.seat), dColor: colorOf(last.dseat ?? 1 - last.seat), aOwn: last.seat === B().me, dOwn: (last.dseat ?? 1 - last.seat) === B().me };
     if (!last.fight) return ctx.sfx('place');
     const b = B(), mineAtt = last.seat === b.me;
-    const good = last.fight === 'tie' ? null : (last.fight === 'win') === mineAtt;
-    ctx.sfx(last.d === 'S' && last.fight === 'lose' ? 'boom' : last.fight === 'tie' ? 'thud' : b.me == null ? 'capture' : good ? 'good' : 'bad');
+    const mineDef = (last.dseat ?? 1 - last.seat) === b.me;
+    const good = last.fight === 'tie' || (!mineAtt && !mineDef) ? null : (last.fight === 'win') === mineAtt;
+    ctx.sfx(last.d === 'S' && last.fight === 'lose' ? 'boom' : last.fight === 'tie' ? 'thud' : good === null ? 'capture' : good ? 'good' : 'bad');
     const box = $('hbClash');
     box.innerHTML = '';
     const side = (k, seat, won) => {
@@ -196,12 +248,16 @@ UI.banner = (() => {
       d.append(ctx.el('span', 'hb-em', K(k)[2]), ctx.el('b', '', K(k)[0] ? String(K(k)[0]) : ''), ctx.el('small', '', K(k)[1]));
       return d;
     };
-    box.append(side(last.a, last.seat, last.fight === 'win'), ctx.el('span', 'hb-vs', '⚔️'), side(last.d, 1 - last.seat, last.fight === 'lose'));
+    box.append(side(last.a, last.seat, last.fight === 'win'), ctx.el('span', 'hb-vs', '⚔️'), side(last.d, last.dseat ?? 1 - last.seat, last.fight === 'lose'));
     box.append(ctx.el('div', 'hb-res', last.fight === 'tie' ? 'Equal ranks: both fall' : last.d === 'S' ? (last.fight === 'win' ? 'Snare cleared' : 'Caught in the snare') : last.d === 'B' ? 'The banner falls!' : `${K(last.fight === 'win' ? last.a : last.d)[1]} wins`));
-    box.hidden = false;
-    box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
     clearTimeout(clashT);
-    clashT = setTimeout(() => { box.hidden = true; }, 2200);
+    box.hidden = true;
+    const show = () => {   // in 3D the card waits for the charge to land
+      box.hidden = false;
+      box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
+      clashT = setTimeout(() => { box.hidden = true; }, 2200);
+    };
+    if (view3d) clashT = setTimeout(show, 650); else show();
   }
 
   function onSquare(i) {
@@ -260,7 +316,7 @@ UI.banner = (() => {
         if (view3d) load3d();
       }) || false;
       setView(!!gl);
-    }).catch(() => { gl = false; setView(false); });
+    }).catch((e) => { console.warn('Hidden Banner 3D off:', e); gl = false; setView(false); });
   }
   function setView(on) {
     if (on && gl === null) return load3d();
@@ -271,6 +327,11 @@ UI.banner = (() => {
     btn.hidden = gl === false;
     btn.textContent = view3d ? '▦ Flat field' : '🧊 3D field';
     $('hbViewHint').hidden = !view3d;
+    $('hbHud').hidden = !view3d;
+    boardEl.parentElement.classList.toggle('is-3d', view3d);
+    document.body.classList.toggle('hb-full', view3d);
+    const home = view3d ? $('hbHudBtns') : $('hbHint').parentElement;
+    for (const id of ['hbSetup', 'hbBattle']) if ($(id).parentElement !== home) (view3d ? home.append($(id)) : $('hbLegend').before($(id)));
     if (S) draw();
   }
   function sync3d() {
@@ -281,10 +342,9 @@ UI.banner = (() => {
       const t = q.querySelector('.hb-tok');
       if (!t) return;
       const own = t.classList.contains('own');
-      list.push({ i, color: t.style.getPropertyValue('--c'), emoji: t.querySelector('.hb-em').textContent, rank: t.querySelector('.hb-rk')?.textContent || '',
-        hidden: t.classList.contains('hidden'), own, peek: t.classList.contains('peeked'), id: t.dataset.id != null ? +t.dataset.id : null });
+      list.push({ i, color: t.style.getPropertyValue('--c'), kind: t.dataset.k || null, own, peek: t.classList.contains('peeked'), id: t.dataset.id != null ? +t.dataset.id : null });
     });
-    gl.sync(list, [...boardEl.children], B().h, s);
+    gl.sync(list, [...boardEl.children], B().h, s, B().w);
   }
 
   return { mount, render, unmount, turnText, myMove };

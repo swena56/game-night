@@ -29,6 +29,10 @@ ARMIES = {  # size: (rows per army, the roster)
     "full": (3, {"B": 1, "S": 4, "D": 1, "T": 1, "K": 2, "P": 3, "G": 4, "M": 3, "C": 4, "A": 1}),
     "quick": (2, {"B": 1, "S": 2, "D": 1, "T": 1, "K": 1, "P": 2, "G": 2, "M": 2, "C": 3, "A": 1}),
 }
+# 3–4 players: a free-for-all on an 11×11 field with the corners cut off, one army of 14 along each edge
+FFA = (2, {"B": 1, "S": 2, "D": 1, "T": 1, "K": 1, "P": 2, "G": 1, "M": 2, "C": 2, "A": 1})
+SIDES = {2: "SN", 3: "SWE", 4: "SWNE"}   # clockwise from the bottom
+FWD = {"S": (-1, 0), "N": (1, 0), "W": (0, 1), "E": (0, -1)}
 VALUE = {"B": 1000, "S": 2.5, "A": 5, "C": 1.6, "M": 3.6, "G": 3, "P": 4, "K": 5, "T": 7, "D": 9.5}
 STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 PLY_CAP = 400                   # moves in all; then the stronger army left on the field wins
@@ -63,20 +67,21 @@ class HiddenBanner(Game):
     category = "strategy"
     name = "Hidden Banner"
     icon = "🚩"
-    blurb = "Two hidden armies, one banner each. March, bluff and ambush until someone's banner falls."
+    blurb = "Hidden armies, one banner each. March, bluff and ambush until a banner falls. 2 players, or a 3–4 player free-for-all."
     howto = [
         "Arrange your army on your side (tap two pieces to swap them), then Deploy. The rival only sees the backs of your pieces.",
         "On your turn move one piece one square (no diagonals). 🏹 Scouts run any distance in a straight line. 🚩 Banners and 🪤 snares never move.",
         "Move onto an enemy to fight: both pieces are shown, the higher rank wins and equal ranks both fall.",
         "🗡️ The assassin (1) slays the 🐉 dragon (8) if she strikes first. A 🪤 snare beats every attacker except a ⛏️ sapper.",
         "Capture the enemy 🚩 banner, or leave them with nothing that can move, to win.",
+        "3–4 players: a free-for-all on a cross-shaped field. Losing your banner (or every piece that moves) knocks your army out; the last army standing wins.",
     ]
-    min_players, max_players = 2, 2
+    min_players, max_players = 2, 4
     badges = {**Game.badges,
               "slayer": ("🗡️", "Dragonslayer", "Strike down a dragon with your assassin"),
               "defuse": ("⛏️", "Sapper", "Clear two snares in one game")}
     settings_schema = {
-        "army": ("Army", [("full", "24 pieces (8×10 field)"), ("quick", "16 pieces (8×8, quick)")], "full"),
+        "army": ("Army (2 players)", [("full", "24 pieces (8×10 field)"), ("quick", "16 pieces (8×8, quick)")], "full"),
         "spyglass": ("🔭 Spyglass", [(1, "One look each"), (0, "Off")], 1),
     }
 
@@ -88,16 +93,26 @@ class HiddenBanner(Game):
         self.rng = rng
         rng.shuffle(seated)
         self.seats = [p.id for p in seated]
-        self.depth, self.roster = self.army()
-        self.h = 2 * self.depth + 4
-        mid = self.h // 2
-        self.ruins = {(r, c) for r in (mid - 1, mid) for c in (3, 4)}
+        n = len(seated)
+        self.sides = SIDES[n]
+        if n == 2:
+            self.depth, self.roster = self.army()
+            self.h, self.w, self.zw, self.x0 = 2 * self.depth + 4, W, W, 0
+            mid = self.h // 2
+            self.ruins = {(r, c) for r in (mid - 1, mid) for c in (3, 4)}
+            self.voids = set()
+        else:
+            self.depth, self.roster = FFA
+            self.h = self.w = 11
+            self.zw, self.x0 = 7, 2
+            self.ruins = {(5, 5), (4, 5), (6, 5), (5, 4), (5, 6)}
+            self.voids = {(r, c) for r in (0, 1, 9, 10) for c in (0, 1, 9, 10)}
         self.board = {}            # (r, c) -> piece {id, seat, k, known, moved, far}
         self.stage = "setup"
         self.ply = 0
         self.last = None
-        self.lost = [[], []]       # kinds each seat has lost, in order
-        self.recent = [[], []]     # each seat's last few moves, for the back-and-forth rule
+        self.lost = [[] for _ in seated]     # kinds each seat has lost, in order
+        self.recent = [[] for _ in seated]   # each seat's last few moves, for the back-and-forth rule
         self.next_id = 0
         for i, p in enumerate(seated):
             p.g.seat = i
@@ -114,7 +129,7 @@ class HiddenBanner(Game):
         """A sensible random layout (rows from the back): the banner in the back row, snares round it on harder
         levels, scouts and some fighters at the front."""
         rng = self.rng if hasattr(self, "rng") else random
-        depth, roster = self.army()
+        depth, roster, W = self.depth, self.roster, self.zw
         kinds = [k for k, n in roster.items() for _ in range(n)]
         grid = [None] * (depth * W)
         bc = rng.randrange(W)
@@ -142,12 +157,24 @@ class HiddenBanner(Game):
 
     def to_board(self, seat, i):
         """Layout index (row from the back, column from the owner's left) → board square."""
-        j, c = divmod(i, W)
-        return (self.h - 1 - j, c) if seat == 0 else (j, W - 1 - c)
+        j, c = divmod(i, self.zw)
+        side, x0, zw = self.sides[seat], self.x0, self.zw
+        if side == "S":
+            return self.h - 1 - j, x0 + c
+        if side == "N":
+            return j, x0 + zw - 1 - c
+        if side == "W":
+            return x0 + c, j
+        return x0 + zw - 1 - c, self.w - 1 - j
+
+    def is_back(self, seat, sq):
+        """Is this square on that seat's back edge?"""
+        side = self.sides[seat]
+        return sq[0] == self.h - 1 if side == "S" else sq[0] == 0 if side == "N" else sq[1] == 0 if side == "W" else sq[1] == self.w - 1
 
     def deploy(self, p, layout):
         depth, roster = self.depth, self.roster
-        if not isinstance(layout, list) or len(layout) != depth * W or not all(isinstance(k, str) for k in layout):
+        if not isinstance(layout, list) or len(layout) != depth * self.zw or not all(isinstance(k, str) for k in layout):
             raise GameError("Place your whole army.")
         count = {}
         for k in layout:
@@ -169,10 +196,10 @@ class HiddenBanner(Game):
 
     def maybe_begin(self):
         ps = self.players_in()
-        if len(ps) == 2 and all(p.g.layout for p in ps):
+        if len(ps) == len(self.seats) and all(p.g.layout for p in ps if not p.eliminated):
             self.stage = "battle"
-            first = ps[0]
-            self.room.add_log(f"⚔️ Both armies are in the field. {first.name} marches first!", "big")
+            first = next(p for p in ps if not p.eliminated)
+            self.room.add_log(f"⚔️ {'Both' if len(ps) == 2 else 'All'} armies are in the field. {first.name} marches first!", "big")
             self.room.begin_turn(first.id)
 
     # ----- rules
@@ -180,7 +207,20 @@ class HiddenBanner(Game):
         return self.room.players.get(self.seats[seat])
 
     def inside(self, r, c):
-        return 0 <= r < self.h and 0 <= c < W and (r, c) not in self.ruins
+        return 0 <= r < self.h and 0 <= c < self.w and (r, c) not in self.ruins and (r, c) not in self.voids
+
+    def alive(self):
+        ps = self.room.players
+        return [i for i, pid in enumerate(self.seats) if pid in ps and not ps[pid].eliminated]
+
+    def eliminate(self, seat, why):
+        """Knock an army out of a 3–4 player game: it leaves the field."""
+        p = self.player(seat)
+        if p:
+            p.eliminated = True
+        for sq in [sq for sq, pc in self.board.items() if pc["seat"] == seat]:
+            del self.board[sq]
+        self.room.add_log(f"☠️ {why}: {p.name if p else 'that army'} is out.", "big")
 
     def moves_for(self, seat, board=None):
         """[(src, dst)] every legal move for this side (the back-and-forth rule included)."""
@@ -268,7 +308,7 @@ class HiddenBanner(Game):
         self.recent[seat] = (self.recent[seat] + [(src, dst)])[-4:]
         self.ply += 1
         foe = self.board.get(dst)
-        self.last = {"seat": seat, "from": list(src), "to": list(dst), "id": pc["id"]}
+        self.last = {"seat": seat, "from": list(src), "to": list(dst), "id": pc["id"], "dseat": None}
         if not foe:
             self.board[dst] = pc
             room.add_log(f"{p.name} {'sends a scout running' if far else 'moves'} {self.sq(src)} → {self.sq(dst)}", "question")
@@ -276,14 +316,18 @@ class HiddenBanner(Game):
         o = self.player(foe["seat"])
         res = fight(pc["k"], foe["k"])
         pc["known"] = foe["known"] = True
-        self.last.update({"fight": res, "a": pc["k"], "d": foe["k"]})
+        self.last.update({"fight": res, "a": pc["k"], "d": foe["k"], "dseat": foe["seat"]})
         who = f"{p.name}'s {label(pc['k'])} attacks {o.name if o else 'the'}'s {label(foe['k'])}"
         if res == "win":
             self.board[dst] = pc
             self.lost[foe["seat"]].append(foe["k"])
             if foe["k"] == "B":
                 room.add_log(f"{who}!", "question")
-                return room.finish(p, f"🚩 {p.name} captured {o.name if o else 'the rival'}'s banner!")
+                if len(self.alive()) <= 2:
+                    return room.finish(p, f"🚩 {p.name} captured {o.name if o else 'the rival'}'s banner!")
+                self.moment(f"🚩 {p.name} captures {o.name if o else 'a'}'s banner!", "gold", "fanfare")
+                self.eliminate(foe["seat"], f"{o.name if o else 'An army'} lost their banner")
+                return self.after(p)
             if foe["k"] == "S":
                 p.g.defused = getattr(p.g, "defused", 0) + 1
                 room.add_log(f"{who} and clears it. ⛏️", "question")
@@ -314,25 +358,38 @@ class HiddenBanner(Game):
         return self.after(p)
 
     def sq(self, s):
-        return f"{'ABCDEFGH'[s[1]]}{self.h - s[0]}"
+        return f"{'ABCDEFGHIJK'[s[1]]}{self.h - s[0]}"
 
     def strength(self, seat):
         return sum(VALUE[pc["k"]] for pc in self.board.values() if pc["seat"] == seat and pc["k"] != "B")
 
     def after(self, p):
-        room = self.room
-        o = self.player(1 - p.g.seat)
-        if o and not self.moves_for(o.g.seat):
-            return room.finish(p, f"🚩 {o.name} has nothing left that can move. {p.name} wins!")
-        if not self.moves_for(p.g.seat):
-            return room.finish(o, f"🚩 {p.name} has nothing left that can move. {o.name} wins!") if o else None
-        if self.ply >= PLY_CAP:
-            a, b = self.strength(0), self.strength(1)
-            if abs(a - b) < 0.5:
-                return room.finish(None, f"⏳ {PLY_CAP} moves: the armies are even. A draw.", draw=True)
-            w = self.player(0 if a > b else 1)
-            return room.finish(w, f"⏳ {PLY_CAP} moves: {w.name if w else 'one side'} has the stronger army left.")
-        room.advance()
+        room, me = self.room, p.g.seat
+        last_out = None
+        for o in self.alive():
+            if o != me and not self.moves_for(o):
+                last_out = f"🚩 {self.player(o).name} has nothing left that can move"
+                if len(self.alive()) <= 2:
+                    return room.finish(p, f"{last_out}. {p.name} wins!")
+                self.eliminate(o, last_out[2:])
+        if not self.moves_for(me):
+            left = [o for o in self.alive() if o != me]
+            if len(left) == 1:
+                w = self.player(left[0])
+                return room.finish(w, f"🚩 {p.name} has nothing left that can move. {w.name} wins!")
+            self.eliminate(me, f"{p.name} has nothing left that can move")
+        alive = self.alive()
+        if len(alive) == 1:
+            w = self.player(alive[0])
+            return room.finish(w, f"🏆 {w.name}'s army is the last one standing!")
+        if self.ply >= PLY_CAP * (1 if len(self.seats) == 2 else 1.5):
+            ranked = sorted(alive, key=self.strength, reverse=True)
+            if self.strength(ranked[0]) - self.strength(ranked[1]) < 0.5:
+                return room.finish(None, f"⏳ {self.ply} moves: the strongest armies are even. A draw.", draw=True)
+            w = self.player(ranked[0])
+            return room.finish(w, f"⏳ {self.ply} moves: {w.name if w else 'one side'} has the strongest army left.")
+        if room.turn not in [self.seats[i] for i in alive] or room.turn == p.id:
+            room.advance()
 
     # ----- the room's hooks
     def on_timeout(self):
@@ -350,11 +407,21 @@ class HiddenBanner(Game):
         r.advance()
 
     def on_leave(self, p):
-        if self.stage == "setup" and p.id in self.seats:
-            o = next((x for x in self.players_in() if x.id != p.id), None)
-            p.eliminated = True
-            return self.room.finish(o, f"🏳️ {p.name} left — {o.name} wins!" if o else "Everyone left.")
-        super().on_leave(p)
+        room = self.room
+        if p.id not in self.seats or p.eliminated:
+            return
+        room.add_log(f"{p.name} left the game.")
+        self.eliminate(p.g.seat, f"{p.name} left")
+        alive = self.alive()
+        if len(alive) == 1:
+            w = self.player(alive[0])
+            return room.finish(w, f"🏳️ {p.name} left — {w.name} wins!")
+        if not alive:
+            return room.finish(None, "Everyone left.")
+        if self.stage == "setup":
+            return self.maybe_begin()
+        if room.turn == p.id:
+            room.advance()
 
     def meta(self, p):
         if self.stage == "setup":
@@ -385,7 +452,9 @@ class HiddenBanner(Game):
             moves = [[a[0], a[1], b[0], b[1]] for a, b in self.moves_for(seat)]
         ready = {pid: bool(getattr(room.players[pid].g, "layout", None)) for pid in self.seats if pid in room.players}
         return {"banner": {
-            "stage": self.stage, "h": self.h, "w": W, "depth": self.depth, "ruins": sorted(map(list, self.ruins)),
+            "stage": self.stage, "h": self.h, "w": self.w, "zw": self.zw, "x0": self.x0, "sides": self.sides,
+            "voids": sorted(map(list, self.voids)), "alive": self.alive(),
+            "depth": self.depth, "ruins": sorted(map(list, self.ruins)),
             "seats": self.seats, "me": seat, "cells": cells, "moves": moves, "last": self.last,
             "lost": self.lost, "roster": self.roster, "ready": ready, "ply": self.ply, "cap": PLY_CAP,
             "layout": (p.g.layout or p.g.suggest) if seat is not None else None,
@@ -421,7 +490,7 @@ class HiddenBanner(Game):
             return {pc["k"]: 1.0}
         if pc["far"]:
             return {"C": 1.0}
-        foe = 1 - seat
+        foe = pc["seat"]
         left = dict(self.roster)
         for k in self.lost[foe]:
             left[k] -= 1
@@ -432,10 +501,9 @@ class HiddenBanner(Game):
             left = {k: n for k, n in left.items() if mobile(k)}
         elif sharp and "B" in left and left["B"] > 0:
             # banners hide in the back row: a still piece there is more likely one, one further up less so
-            r = next((sq[0] for sq, o in self.board.items() if o is pc), None)
-            back = 0 if foe == 1 else self.h - 1
+            at = next((sq for sq, o in self.board.items() if o is pc), None)
             left = dict(left)
-            left["B"] *= 3.0 if r == back else 0.3
+            left["B"] *= 3.0 if at and self.is_back(foe, at) else 0.3
         total = sum(n for n in left.values() if n > 0)
         return {k: n / total for k, n in left.items() if n > 0} if total else {"G": 1.0}
 
@@ -513,7 +581,8 @@ class HiddenBanner(Game):
         pc = self.board[src]
         k = pc["k"]
         foe = self.board.get(dst)
-        fwd = (src[0] - dst[0]) if seat == 0 else (dst[0] - src[0])
+        fr, fc = FWD[self.sides[seat]]
+        fwd = (dst[0] - src[0]) * fr + (dst[1] - src[1]) * fc
         s = 0.0
         if foe:
             swing, flag = self.outcome(seat, k, foe, peeked, level == "hard")
@@ -525,7 +594,7 @@ class HiddenBanner(Game):
         else:
             s += 0.18 * fwd * (1.4 if k in "CM" else 1.0 if rank(k) <= 5 else 0.6)
             if level != "easy":
-                s -= 0.04 * abs(dst[1] - 3.5) * (k == "C")
+                s -= 0.04 * (abs(dst[1] - (self.w - 1) / 2) if fr else abs(dst[0] - (self.h - 1) / 2)) * (k == "C")
         if level != "easy":
             # don't leave a piece where something stronger can take it, and step away from danger
             s -= 0.8 * self.threat(seat, dst, k, peeked, ignore=foe)
@@ -539,9 +608,8 @@ class HiddenBanner(Game):
                 s += 2.5 if level == "hard" else 1.2
         if level == "hard" and not foe:
             # head for still pieces in the enemy back row once the field has opened up
-            back = 0 if seat == 0 else self.h - 1
-            if self.ply > 40 and rank(k) >= 3:
-                targets = [sq for sq, o in self.board.items() if o["seat"] != seat and sq[0] == back and not o["moved"]]
+            if self.ply > 40 * (len(self.seats) - 1) and rank(k) >= 3:
+                targets = [sq for sq, o in self.board.items() if o["seat"] != seat and self.is_back(o["seat"], sq) and not o["moved"]]
                 if targets:
                     d0 = min(abs(src[0] - t[0]) + abs(src[1] - t[1]) for t in targets)
                     d1 = min(abs(dst[0] - t[0]) + abs(dst[1] - t[1]) for t in targets)
