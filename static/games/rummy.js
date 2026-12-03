@@ -10,6 +10,7 @@ UI.rummy = (() => {
   const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
   const $ = (id) => document.getElementById(id);
   const joker = (c) => c[0] === 'X';
+  const penalty = (c) => joker(c) ? 25 : c[0] === 'A' ? 15 : 'TJQK'.includes(c[0]) ? 10 : 5;
 
   // two decks: a card code carries its deck as a third character ('5C0'), which isn't part of the face
   const face = (card, cls = '') => (joker(card) ? Cards.joker(cls) : Cards.face(card.slice(0, 2), cls));
@@ -213,7 +214,10 @@ UI.rummy = (() => {
   let recapSeen = null;
   function renderRecap(r) {
     const box = $('ruRecap'), rc = r.recap;
-    if (recapSeen === null) { recapSeen = rc?.hand ?? 0; return; }  // opened the page mid-game: no old recap
+    if (recapSeen === null) {
+      recapSeen = S.phase === 'over' ? 0 : (rc?.hand ?? 0); // don't reopen a previous hand mid-game
+      if (!rc || rc.hand <= recapSeen) return;
+    }
     if (!rc || rc.hand <= recapSeen) return;
     recapSeen = rc.hand;
     box.innerHTML = ''; box.hidden = false;
@@ -221,7 +225,15 @@ UI.rummy = (() => {
     rc.cards.forEach((cards, i) => {
       const row = ctx.el('div', 'ru-recap-row' + (i === rc.out ? ' out' : ''));
       const cs = ctx.el('span', 'ru-cards');
-      cards.forEach((x) => cs.append(face(x, 'small')));
+      for (const value of [5, 10, 15, 25]) {
+        const group = cards.filter(card => penalty(card) === value);
+        if (!group.length) continue;
+        const section = ctx.el('span', 'ru-recap-group');
+        section.append(ctx.el('small', '', `${value} each · ${group.length * value} pts`));
+        const faces = ctx.el('span', 'ru-cards');
+        group.forEach(card => faces.append(face(card, 'small')));
+        section.append(faces); cs.append(section);
+      }
       if (!cards.length) cs.append(ctx.el('small', '', '🎉 went out'));
       const pts = ctx.el('b', 'ru-recap-pts'), n = ctx.el('span', '', '0');
       pts.append('+', n, ctx.el('small', '', ` (${rc.totals[i]})`));
@@ -229,11 +241,13 @@ UI.rummy = (() => {
       box.append(row);
       Kit.tally(n, 0, rc.got[i], 900);
     });
+    box.append(ctx.el('h4', '', 'Standings · lowest total wins'));
+    rc.totals.map((total, i) => ({ i, total })).sort((a, b) => a.total - b.total || a.i - b.i)
+      .forEach(({ i, total }) => box.append(ctx.el('div', 'ru-recap-standing', `${name(i)}: ${total}`)));
     const ok = ctx.el('button', 'primary', 'Next hand ▶');
     ok.onclick = () => { box.hidden = true; };
     box.append(ok);
     ctx.sfx('sweep');
-    clearTimeout(renderRecap.t); renderRecap.t = setTimeout(() => { box.hidden = true; }, 9000);
   }
 
   // #31: cards new to the hand since it was last drawn are dealt in from the deck, one after another (the

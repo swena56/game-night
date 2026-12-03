@@ -42,4 +42,8 @@
 .ru-recap-pts { font-size: var(--fs-lg); color: var(--danger); white-space: nowrap; }
 .ru-recap-pts small { color: var(--muted); font-size: var(--fs-xs); }
 .ru-recap .ru-cards { flex-wrap: wrap; }
+.ru-recap-group { display: inline-flex; flex-direction: column; gap: 2px; margin: 2px 6px 2px 0; }
+.ru-recap-group > small { color: var(--muted); }
+.ru-recap h4 { margin: 10px 0 3px; }
+.ru-recap-standing { font-size: var(--fs-sm); }
 .ru-recap > button { display: block; margin: 10px auto 0; }
