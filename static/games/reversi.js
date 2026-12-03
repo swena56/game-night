@@ -6,8 +6,8 @@ UI.reversi = (() => {
 
   function mount(main, side) {
     seen = ''; counted = false;
-    main.innerHTML = '<div class="rv"><div id="rvBar" class="rv-bar"><i></i><b></b><b></b></div><div class="rv-board" id="rvBoard"></div><p id="rvHint" class="hint"></p><div id="rvUndo" class="row center"></div></div>';
-    side.innerHTML = '<div class="panel"><div id="rvSeats"></div><div class="row"><button id="rvResign" class="danger">🏳️ Resign</button></div></div><div class="panel rv-end-panel" id="rvEndPanel" hidden><h3>♟ Endgame comparison</h3><p id="rvEndNote"></p><ol id="rvEndList"></ol></div>';
+    main.innerHTML = '<div class="rv"><div id="rvBar" class="rv-bar"><i></i><b></b><b></b></div><div class="rv-board" id="rvBoard"></div><p id="rvHint" class="hint"></p><div id="rvLegal" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div><div id="rvUndo" class="row center"></div></div>';
+    side.innerHTML = '<div class="panel"><div id="rvSeats"></div><p class="hint left">Dark discs have stripes; light discs have a ring.</p><div class="row"><button id="rvResign" class="danger">🏳️ Resign</button></div></div><div class="panel rv-end-panel" id="rvEndPanel" hidden><h3>♟ Endgame comparison</h3><p id="rvEndNote"></p><ol id="rvEndList"></ol></div>';
     board = $('rvBoard');
     for (let c = 0; c < 64; c++) {
       const b = ctx?.el ? ctx.el('button', 'rv-cell') : Object.assign(document.createElement('button'), { className: 'rv-cell' });
@@ -55,6 +55,9 @@ UI.reversi = (() => {
       b.classList.toggle('last', i === r.last);
       b.disabled = !(legal.has(i) && ctx.myTurn);
       const n = ctx.myTurn ? r.flipCounts?.[i] : null;  // flip hint: how many discs this square flips
+      const coord = `${'abcdefgh'[i % 8]}${Math.floor(i / 8) + 1}`;
+      const status = v === 'x' ? 'blocked' : v === 0 ? 'dark disc' : v === 1 ? 'light disc' : legal.has(i) && ctx.myTurn ? 'legal move' : 'empty';
+      b.setAttribute('aria-label', `${coord}, ${status}${n != null ? `, flips ${n} disc${n === 1 ? '' : 's'}` : ''}`);
       if (n) b.dataset.flips = n; else delete b.dataset.flips;
       // corners can't be flipped back; the squares diagonally next to them hand the corner to your rival
       b.classList.toggle('corner', [0, 7, 56, 63].includes(i));
@@ -65,6 +68,9 @@ UI.reversi = (() => {
       if (!disc) { disc = ctx.el('span', 'rv-disc'); b.append(disc); }
       disc.className = 'rv-disc ' + (v === 0 ? 'dark' : 'light') + (fresh && flipped.has(i) ? ' flip' : '') + (fresh && i === r.last ? ' drop' : '');
     });
+    const counts = ctx.myTurn ? r.flipCounts || {} : {};
+    const moves = Object.entries(counts).map(([cell, n]) => `${'abcdefgh'[Number(cell) % 8]}${Math.floor(Number(cell) / 8) + 1}: ${n} flip${n === 1 ? '' : 's'}`);
+    $('rvLegal').textContent = moves.length ? `Legal moves: ${moves.join(', ')}.` : '';
     // flips ripple outwards from the disc just placed, each one ticking
     if (fresh && r.last != null) {
       const lr = Math.floor(r.last / 8), lc = r.last % 8;

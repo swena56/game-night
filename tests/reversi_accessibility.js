@@ -1,0 +1,28 @@
+// Feedback #2393: legal coordinates and flip counts are announced only when hints are provided.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="main"></div><div id="side"></div>').window.document;
+const context = { UI: {}, document, gridKeys() {}, undoRow() {}, Kit: {}, setTimeout, clearTimeout };
+vm.createContext(context);
+vm.runInContext(fs.readFileSync('static/games/reversi.js', 'utf8'), context);
+const game = context.UI.reversi;
+const ctx = { myTurn: true, el: (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' }), player: id => ({ name: id }), sfx() {} };
+game.mount(document.getElementById('main'), document.getElementById('side'));
+const board = Array(64).fill(null); board[27] = 0; board[28] = 1; board[0] = 'x';
+const state = { phase: 'playing', log: [], reversi: { board, legal: [19, 34], flipCounts: { 19: 1, 34: 3 }, flipped: [], last: null, counts: [1, 1], seats: ['A', 'B'], me: 0 } };
+game.render(state, ctx);
+const cells = document.querySelectorAll('.rv-cell');
+assert.equal(cells[0].getAttribute('aria-label'), 'a1, blocked');
+assert.equal(cells[27].getAttribute('aria-label'), 'd4, dark disc');
+assert.equal(cells[28].getAttribute('aria-label'), 'e4, light disc');
+assert.equal(cells[19].getAttribute('aria-label'), 'd3, legal move, flips 1 disc');
+assert.equal(cells[34].getAttribute('aria-label'), 'c5, legal move, flips 3 discs');
+assert.match(document.getElementById('rvLegal').textContent, /d3: 1 flip, c5: 3 flips/);
+state.reversi.flipCounts = {};
+game.render(state, ctx);
+assert.equal(document.getElementById('rvLegal').textContent, '');
+assert.equal(cells[19].getAttribute('aria-label'), 'd3, legal move');
+assert.match(document.getElementById('side').textContent, /Dark discs have stripes; light discs have a ring/);
+console.log('Reversi accessibility checks passed');
