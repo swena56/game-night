@@ -1,0 +1,17 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const doc = new JSDOM('<div id="piles"></div><div id="buttons"><button>Hold</button></div>').window.document;
+let hooks; const context = { UI: {}, CardTable: { screen: (_id, h) => { hooks = h; return {}; } } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/fantan.js', 'utf8'), context);
+let confirm = false, sent = 0;
+const ctx = { el: (tag, cls, text) => Object.assign(doc.createElement(tag), { className: cls || '', textContent: text ?? '' }), ask: async () => confirm, act: () => { sent++; }, quiet() {} };
+const R = { piles: doc.getElementById('piles'), btns: doc.getElementById('buttons') };
+hooks.decorate({ runs: [{ suit: 'S', glyph: '♠', lo: 5, hi: 7, next: [4, 8] }, { suit: 'H', glyph: '♥', lo: 0, hi: 12, next: [] }, { suit: 'C', glyph: '♣', lo: null, hi: null, next: [6] }], buttons: [{ a: { type: 'hold' } }], holdConfirm: 'Confirm?' }, R, ctx);
+const rows = doc.querySelectorAll('.ft-run');
+assert.match(rows[0].getAttribute('aria-label'), /played 6 through 8; next 5 and 9/);
+assert.deepEqual([...rows[0].querySelectorAll('.next')].map(x => x.textContent), ['5', '9']);
+assert.match(rows[1].getAttribute('aria-label'), /complete/);
+assert.match(rows[2].getAttribute('aria-label'), /not started; next 7/);
+(async () => { const b = R.btns.querySelector('button'); b.click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(sent, 0); confirm = true; b.click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(sent, 1); console.log('Fan Tan display and confirmation passed'); })().catch(e => { console.error(e); process.exitCode = 1; });

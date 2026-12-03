@@ -1,0 +1,10 @@
+/* Fan Tan's suit runs: filled ranks are down, outlined ranks can be played next. */
+.ct-fantan .ct-piles { display: grid; gap: 3px; width: min(100%, 390px); }
+.ft-run { display: grid; grid-template-columns: 18px repeat(13, minmax(0, 1fr)) 56px; align-items: center; gap: 2px; font-size: 11px; color: #fff; }
+.ft-suit { font-size: 17px; text-align: center; }
+.ft-run.red .ft-suit { color: #ff9a9a; }
+.ft-rank { text-align: center; border: 1px solid transparent; border-radius: 3px; opacity: .36; }
+.ft-rank.played { background: #fff; color: #172126; opacity: 1; font-weight: 700; }
+.ft-run.red .ft-rank.played { color: #a60018; }
+.ft-rank.next { border-color: #ffd166; color: #ffe39a; opacity: 1; font-weight: 700; }
+.ft-state { font-size: 9px; color: #d5ece0; }

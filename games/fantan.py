@@ -190,17 +190,17 @@ class FanTan(CardGame):
         return {pid: -self.scores[k] for k, pid in enumerate(self.seats)}
 
     def table(self, p, i):
-        piles = []
+        runs = []
         for s in "SHDC":
             if s in self.lo:
-                lo, hi = ORDER[self.lo[s]] + s, ORDER[self.hi[s]] + s
-                cards = [lo] + (["7" + s] if lo != "7" + s and hi != "7" + s else []) + ([hi] if hi != lo else [])
-                piles.append({"cards": cards, "fan": True, "small": True,
-                              "label": f"{GLYPH[s]} {('10' if ORDER[self.lo[s]] == 'T' else ORDER[self.lo[s]])}–{('10' if ORDER[self.hi[s]] == 'T' else ORDER[self.hi[s]])}"})
+                lo, hi = self.lo[s], self.hi[s]
+                runs.append({"suit": s, "glyph": GLYPH[s], "lo": lo, "hi": hi,
+                             "next": [k for k in (lo - 1, hi + 1) if 0 <= k < len(ORDER)]})
             else:
-                piles.append({"cards": [], "small": True, "label": f"{GLYPH[s]} waits for its 7"})
+                runs.append({"suit": s, "glyph": GLYPH[s], "lo": None, "hi": None,
+                             "next": [IDX['7']] if self.lo or s == 'D' else []})
         info = [{"count": len(self.hands[k]), "tags": [f"✊ {self.passes[k]}"] if self.passes[k] else []} for k in range(self.n)]
-        t = {"info": info, "piles": piles, "hand": self.hands[i] if i is not None else [],
+        t = {"info": info, "runs": runs, "hand": self.hands[i] if i is not None else [],
              "banner": (f"🪙 Pot: {self.pot}" if self.s.get("pay") else None),
              "scores": {"title": "Penalty points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: self.scores[k])],
                         "hint": f"Round {self.round} of {self.s['rounds']}. Lowest total wins."}}
@@ -215,4 +215,6 @@ class FanTan(CardGame):
                 t["note"] = "Play a 7, or the next card on a started suit."
                 if self.can_hold(i):
                     t["buttons"] = [{"label": f"🛑 Hold back (+{self.HOLD_COST})", "a": {"type": "hold"}}]
+                    t["holdConfirm"] = (f"Hold back a playable card? This adds {self.HOLD_COST} penalty points and can be used only once per round. "
+                                        + ("Pay or Play also adds one chip to the pot." if self.s.get("pay") else "Pay or Play is off, so no chip is added."))
         return t
