@@ -38,3 +38,4 @@ body.calm .gd-c.bloom, body.calm .gd-word.nope { animation: none; }
   .gd-plot { padding: 7px; }
   .gd-word { margin-top: 4px; font-size: 21px; }
 }
+.gd-c:not(.gd-x):not(.got):empty { cursor: pointer; }   /* #670: tap an empty square to water its word */

@@ -157,6 +157,9 @@ class Lucky(Game):
     def hidden(self):
         return [ch for ch in set(self.answer) if ch.isalpha() and ch not in self.called]
 
+    def consonants_left(self):
+        return any(c not in self.called for c in CONSONANTS)
+
     def masked(self):
         return "".join(ch if not ch.isalpha() or ch in self.called else "_" for ch in self.answer)
 
@@ -174,6 +177,8 @@ class Lucky(Game):
         if t == "spin":
             if self.stage != "spin":
                 raise GameError("Call a letter first.")
+            if not self.consonants_left():   # #671: nothing left to call after a spin
+                raise GameError("Every consonant has been called: buy a vowel or solve the puzzle.")
             return self.do_spin(p)
         if t == "letter":
             return self.call_letter(p, str(a.get("letter") or "").upper())
@@ -383,6 +388,7 @@ class Lucky(Game):
             "standings": self.standings() if self.stage == "solved" else None,
             "buy": VOWEL_COST if self.s.get("buy") else None, "clock": self.s.get("clock") or self.room.settings["timer"] or None,
             "archive": self.archive(), "gameNo": getattr(self.room, "game_no", 0),
+            "consLeft": self.consonants_left(),
         }}
 
     # -- bots
@@ -406,6 +412,8 @@ class Lucky(Game):
                 self.buy_vowel(p)
                 self.room.bot_at = time.time() + 1.0
                 return
+            if not self.consonants_left():   # #671: no spinning with nothing to call: solve
+                return self.solve(p, self.answer)
             return self.do_spin(p)
         if self.room.turn == p.id and self.stage == "spin":
             self.room.bot_at = time.time() + 1.3  # let humans read the reveal before the next spin

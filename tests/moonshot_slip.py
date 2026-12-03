@@ -111,5 +111,11 @@ for lvl in ("easy", "normal", "hard"):
 print(f"games with a slipstream: {fired}/{games}")
 check("fires in bot play", fired >= 1)
 
+# #676: a bot banks a free slipstream up to a rival (route() already knows about it)
+r, g, me, others = race(True)
+me.bot = "normal"
+g.pos[others[0].id] = 12; g.pos[me.id] = 6; g.fuel = 4     # lands on 10, two behind: drafts to 12
+check("a bot banks a draft", g.route(me.id, 4, 0)["draft"] == 12 and g.should_roll(me) is False)
+
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

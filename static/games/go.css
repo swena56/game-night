@@ -45,3 +45,5 @@
 .go-ghost { position: absolute; inset: 8%; border-radius: 50%; z-index: 2; opacity: .55; box-shadow: 0 0 0 2px var(--accent); pointer-events: none; }
 .go-ghost.b { background: #111; }
 .go-ghost.w { background: #f4f4f4; }
+/* #658: a ko point the player to move can't take this turn */
+.go-ko { position: absolute; inset: 18%; display: grid; place-items: center; border: 2px dashed #b3261e; border-radius: 50%; color: #b3261e; font: 800 clamp(7px, 1.6vw, 11px)/1 inherit; background: #fff8; pointer-events: none; z-index: 1; }

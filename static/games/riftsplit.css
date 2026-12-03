@@ -269,3 +269,42 @@ body.focus .rs-cabinet { width: min(100%, 1100px); }
 .rs-clock.rs-low { color: #ff7a8a; font-weight: 800; }
 /* (#550) a tall screen shows the field turned on its side (24 wide × 40 tall), so it fills the phone instead of a third of it */
 .rs-cabinet.rs-tall .rs-stage { aspect-ratio: 24 / 40; width: min(100%, calc((var(--room) - 180px) * 3 / 5)); }   /* score row, goal bar and controls take ~175px */
+
+/* (#559) phone landscape fills the width: score and goal on the left, the field in the middle, controls on the right,
+   so there is no dead strip beside the field, and the cabinet drops its frame so the field can be as tall as the screen */
+@media (orientation: landscape) and (max-height: 540px) {
+  .rs-cabinet { grid-template-columns: minmax(130px, 1fr) auto minmax(130px, 1fr); grid-template-rows: auto auto 1fr; justify-content: stretch;
+    gap: 6px 8px; padding: 2px 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .rs-stage { grid-column: 2; grid-row: 1 / span 3; justify-self: center; width: min(calc((var(--room) - 6px) * 5 / 3), calc(100vw - 290px)); }
+  .rs-hud { grid-column: 1; grid-row: 1; align-self: start; }
+  .rs-bar { grid-column: 1; grid-row: 2; align-self: start; }
+  .rs-controls { grid-column: 3; grid-row: 1 / span 2; align-self: start; }
+  .rs-standings { grid-column: 3; grid-row: 3; align-self: end; }
+}
+
+/* (#677) the level-clear card: the bonuses tick in and the total counts up during the clear pause */
+.rs-clearcard { position: absolute; left: 50%; top: 50%; z-index: 3; transform: translate(-50%, -50%); min-width: min(340px, 88%); display: grid; gap: 4px;
+  padding: 12px 18px 14px; border-radius: 16px; background: linear-gradient(160deg, #0d1640f2, #070b22f2); border: 1px solid #ffd16688;
+  box-shadow: 0 0 40px color-mix(in srgb, var(--rs-glow, #3cf5e0) 45%, transparent), 0 14px 30px #000a; pointer-events: none; animation: rsCardIn .35s cubic-bezier(.2, 1.4, .4, 1) both; }
+.rs-clearcard > b { text-align: center; white-space: nowrap; font-size: clamp(1rem, 3.4vw, 1.6rem); font-weight: 900; letter-spacing: .14em; color: #ffd166; text-shadow: 0 0 18px #ffd16699; margin-bottom: 4px; }
+.rs-cc-row, .rs-cc-total { display: flex; justify-content: space-between; gap: 18px; font-size: clamp(.8rem, 2.8vw, 1rem); font-variant-numeric: tabular-nums; opacity: 0; animation: rsRowIn .3s ease-out forwards; }
+.rs-cc-row span:last-child { color: #9dffd9; font-weight: 800; }
+.rs-cc-total { margin-top: 4px; padding-top: 6px; border-top: 1px solid #ffffff22; font-weight: 800; color: #fff; }
+.rs-cc-total strong { color: #ffd166; font-size: 1.15em; text-shadow: 0 0 10px #ffd16688; }
+.rs-clearcard.rs-cc-out { animation: rsCardOut .4s ease-in forwards; }
+@keyframes rsCardIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.7); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes rsCardOut { to { opacity: 0; transform: translate(-50%, -60%) scale(.96); } }
+@keyframes rsRowIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+/* (#677) the next level sweeps in behind a band of light */
+.rs-wipe { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.rs-wipe::before { content: ''; position: absolute; top: -10%; bottom: -10%; width: 45%; left: -50%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rs-glow, #3cf5e0) 55%, transparent) 45%, #ffffffcc 50%, color-mix(in srgb, var(--rs-glow, #3cf5e0) 55%, transparent) 55%, transparent);
+  transform: skewX(-14deg); animation: rsWipe .85s cubic-bezier(.5, 0, .3, 1) forwards; }
+@keyframes rsWipe { to { left: 110%; } }
+@media (prefers-reduced-motion: reduce) { .rs-clearcard, .rs-cc-row, .rs-cc-total { animation-duration: .01s; animation-delay: 0s !important; } .rs-wipe { display: none; } }
+/* (#677) a phone on its side: the player chips and the bottom dock give their height to the field (the score column and
+   the standings already show everyone), so the field can run the full height of the screen */
+@media (orientation: landscape) and (max-height: 540px) {
+  #game .layout:has(.rs-cabinet) #players, #game:has(.rs-cabinet) #dock { display: none; }
+  #game .layout:has(.rs-cabinet) { padding-bottom: 2px; }
+}

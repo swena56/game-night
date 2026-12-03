@@ -123,10 +123,13 @@ try:
                 for i in sorted(g.waiting):
                     g.bot_move(i, level)
                 continue
+            if g.after:   # a pause (a failed blind card showing, #666): let it run out
+                g.on_timeout()
+                continue
             i = g.seats.index(r.turn)
             before = (len(g.hands[i]), len(g.pile))
             g.bot_move(i, level)
-            if g.source(i) is None and r.phase == "playing":
+            if g.source(i) is None and r.phase == "playing" and not g.after:   # (mid-pause a flipped last card is on the pile)
                 check("card count sane", False)
         games += 1
         check(f"bot game {n}p {level} finished", r.phase != "playing", str(steps)) if r.phase == "playing" else None

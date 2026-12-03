@@ -27,3 +27,7 @@ body:not(.calm) .mm-pt.empty.warn { animation: pulse 1.2s ease-in-out infinite a
 .mm-pt.safe.man { filter: drop-shadow(0 0 3px #ffd866); }
 .mm-pt.empty.risk-loss { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 3 2; }
 .mm-pt.empty.risk-draw { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 1 2.5; }
+/* #659: quiet-move counter toward the draw */
+.mm-quiet { margin: 2px 0 0; text-align: center; font-size: 12.5px; opacity: .8; font-variant-numeric: tabular-nums; }
+.mm-quiet.near { opacity: 1; color: #ffb74d; font-weight: 700; }
+.mm-quiet[hidden] { display: none; }

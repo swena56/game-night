@@ -1,7 +1,7 @@
 // Lucky Letters: a three.js prize wheel (SVG fallback without WebGL) and a phrase board.
 // The server picks where the wheel stops; every client animates the same spin to it.
 UI.lucky = (() => {
-  let S, ctx, gfx = null, raf = 0, resizeObs = null;
+  let S, ctx, gfx = null, raf = 0, resizeObs = null, keyHandler = null;
   let rest = 0, anim = null, seenSpin = 0, prevBoard = '', cheered = 0, prevBank = null, prevTotal = null, flipAt = {};
   const N = 16, SLICE = (Math.PI * 2) / N;
   const COLORS = ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#3a86ff', '#06d6a0'];
@@ -194,6 +194,7 @@ UI.lucky = (() => {
         <button id="lkBuy" class="lk-buy" hidden></button>
         <div id="lkKeys" class="lk-keys"></div>
         <form id="lkSolveForm" class="row"><input id="lkSolve" placeholder="Solve the puzzle…" autocomplete="off"><button>Solve</button></form>
+        <small id="lkFit" class="lk-fit" aria-live="polite"></small>
       </div>
       <table id="lkScores" class="scores"></table>
       <details id="lkArchive" class="lk-archive" hidden><summary></summary><div id="lkArcList"></div></details></div>`;
@@ -203,14 +204,40 @@ UI.lucky = (() => {
     $('lkSolveForm').onsubmit = (e) => {
       e.preventDefault();
       const guess = $('lkSolve').value.trim();
-      if (guess) { ctx.quiet(ctx.act('solve', { guess })); $('lkSolve').value = ''; }
+      if (!guess) return;
+      // #671: a guess with the wrong word lengths can't be right: say so instead of losing the turn
+      const want = shape(S.lucky.board), got = shape(guess);
+      if (want !== got) return ctx.toast(`The puzzle's words have ${want.replaceAll(' ', '·')} letters; yours have ${got.replaceAll(' ', '·') || 'none'}.`);
+      ctx.quiet(ctx.act('solve', { guess })); $('lkSolve').value = ''; $('lkFit').textContent = '';
     };
+    $('lkSolve').oninput = () => {
+      const want = shape(S.lucky.board), got = shape($('lkSolve').value);
+      $('lkFit').textContent = !got ? '' : want === got ? '✓ The word lengths fit' : `Letters per word: ${got.replaceAll(' ', '·')} (needs ${want.replaceAll(' ', '·')})`;
+      $('lkFit').classList.toggle('ok', !!got && want === got);
+    };
+    // #671: type a letter to call it when a letter is due
+    keyHandler = (e) => {
+      const L = S?.lucky;
+      if (!L || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, textarea, select')) return;
+      const ch = e.key.length === 1 ? e.key.toUpperCase() : '';
+      if (!/^[A-Z]$/.test(ch) || S.turn !== S.me?.id || !(L.stage === 'letter' || L.stage === 'vowel')) return;
+      if (!(L.stage === 'vowel' ? VOW : CONS).includes(ch)) return ctx.toast(L.stage === 'vowel' ? 'Call a vowel: A E I O U.' : 'Call a consonant.');
+      if (L.called.includes(ch)) return ctx.toast(`${ch} has been called.`);
+      e.preventDefault();
+      ctx.quiet(ctx.act('letter', { letter: ch }));
+    };
+    addEventListener('keydown', keyHandler);
     resizeObs = window.ResizeObserver ? new ResizeObserver(resize) : null;
     resizeObs?.observe($('lkStage'));
     raf = requestAnimationFrame(tick);
   }
 
+  // letters per word, e.g. "4 5 3", for the solve check (#671)
+  const shape = (text) => String(text || '').toUpperCase().split(/\s+/).map((w) => w.replace(/[^A-Z_]/g, '').length).filter(Boolean).join(' ');
+
   function unmount() {
+    if (keyHandler) removeEventListener('keydown', keyHandler);
+    keyHandler = null;
     cancelAnimationFrame(raf);
     resizeObs?.disconnect();
     if (gfx) { gfx.stg?.dispose(); gfx.renderer.dispose(); gfx = null; }
@@ -287,6 +314,8 @@ UI.lucky = (() => {
     $('lkJackpot').textContent = `⚡ Jackpot: ${num(L.jackpot)}`;
     clockFrom = performance.now(); clockLeft = S.timeLeft ?? null;
     $('lkSpin').hidden = !(mine && stage === 'spin');
+    $('lkSpin').disabled = L.consLeft === false;
+    $('lkSpin').textContent = L.consLeft === false ? '🎡 No consonants left: solve!' : '🎡 SPIN';
     const buy = $('lkBuy'), bank = L.bank[S.me.id] ?? 0, vowelsLeft = [...VOW].some((v) => !L.called.includes(v));
     buy.hidden = !(mine && stage === 'spin' && L.buy);
     buy.disabled = bank < (L.buy ?? 0) || !vowelsLeft;

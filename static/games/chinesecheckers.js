@@ -1,9 +1,11 @@
 // Chinese Checkers (#547): the 121-hole star as SVG, turned so your own point is at the bottom.
-// Tap one of your pegs, then a glowing hole; hop chains play out hop by hop.
+// Tap one of your pegs, then a glowing hole, or drag the marble onto a hole (#656); hop chains play out hop by hop.
+// #557: a round wooden board, recessed holes and glass marbles shaded in each player's colour.
 UI.chinesecheckers = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const HOP_MS = 230;
-  let S, ctx, svg, gZones, gHoles, gPath, gPegs, gFx, sel = null, shownKey = null, anim = 0, rot = null, xy = [];
+  let S, ctx, svg, defs, gZones, gHoles, gPath, gPegs, gFx, sel = null, shownKey = null, anim = 0, rot = null, xy = [], drag = null, noClick = 0;
+  const grads = new Map();
   const $ = (id) => document.getElementById(id);
   const mk = (tag, attrs = {}, parent) => {
     const e = document.createElementNS(NS, tag);
@@ -13,20 +15,45 @@ UI.chinesecheckers = (() => {
   };
 
   function mount(main, side) {
-    sel = null; shownKey = null; rot = null; xy = []; cancelAnimationFrame(anim); anim = 0;
+    sel = null; shownKey = null; rot = null; xy = []; drag = null; grads.clear(); cancelAnimationFrame(anim); anim = 0;
     main.innerHTML = '<div class="zc-wrap"><svg class="zc-board" id="zcBoard" role="group" aria-label="Chinese Checkers star board"></svg></div>';
     side.innerHTML = `<div class="panel">
       <div id="zcSeats" class="zc-seats"></div>
       <p id="zcHint" class="hint left"></p>
       <p id="zcInfo" class="hint left zc-info"></p></div>`;
     svg = $('zcBoard');
-    const defs = mk('defs', {}, svg);
-    const grad = mk('radialGradient', { id: 'zcShine', cx: '35%', cy: '30%', r: '70%' }, defs);
-    mk('stop', { offset: '0%', 'stop-color': '#fff', 'stop-opacity': '.75' }, grad);
-    mk('stop', { offset: '45%', 'stop-color': '#fff', 'stop-opacity': '0' }, grad);
+    defs = mk('defs', {}, svg);
+    const grad = mk('radialGradient', { id: 'zcShine', cx: '34%', cy: '28%', r: '62%' }, defs);
+    mk('stop', { offset: '0%', 'stop-color': '#fff', 'stop-opacity': '.9' }, grad);
+    mk('stop', { offset: '35%', 'stop-color': '#fff', 'stop-opacity': '.18' }, grad);
+    mk('stop', { offset: '60%', 'stop-color': '#fff', 'stop-opacity': '0' }, grad);
+    // wood: warm centre, darker towards the rim
+    const wood = mk('radialGradient', { id: 'zcWood', cx: '45%', cy: '40%', r: '65%' }, defs);
+    [['0%', '#f3dcae'], ['60%', '#e2bf82'], ['100%', '#b98547']].forEach(([o, c]) => mk('stop', { offset: o, 'stop-color': c }, wood));
+    const rim = mk('linearGradient', { id: 'zcRim', x1: '0', y1: '0', x2: '0', y2: '1' }, defs);
+    [['0%', '#8a5a2b'], ['100%', '#4e2f14']].forEach(([o, c]) => mk('stop', { offset: o, 'stop-color': c }, rim));
+    // a hole: dark in the middle, light lip at the bottom-right edge
+    const hole = mk('radialGradient', { id: 'zcHole', cx: '40%', cy: '38%', r: '65%' }, defs);
+    [['0%', '#3b2510'], ['70%', '#5c3c1c'], ['100%', '#d9b77c']].forEach(([o, c]) => mk('stop', { offset: o, 'stop-color': c }, hole));
     gZones = mk('g', {}, svg); gHoles = mk('g', {}, svg); gPath = mk('g', { class: 'zc-path' }, svg);
     gPegs = mk('g', {}, svg); gFx = mk('g', {}, svg);
     svg.addEventListener('click', onClick);
+    svg.addEventListener('pointerdown', onDown);
+    svg.addEventListener('pointermove', onMove);
+    svg.addEventListener('pointerup', onUp);
+    svg.addEventListener('pointercancel', endDrag);
+  }
+
+  // a glass marble in a player's colour: light core, the colour, a deep edge
+  function marbleFill(color) {
+    if (grads.has(color)) return grads.get(color);
+    const id = `zcM${grads.size}`;
+    const g = mk('radialGradient', { id, cx: '38%', cy: '32%', r: '70%' }, defs);
+    mk('stop', { offset: '0%', 'stop-color': `color-mix(in srgb, ${color} 45%, #fff)` }, g).style.stopColor = `color-mix(in srgb, ${color} 45%, #fff)`;
+    mk('stop', { offset: '55%', 'stop-color': color }, g);
+    mk('stop', { offset: '100%', 'stop-color': color }, g).style.stopColor = `color-mix(in srgb, ${color} 55%, #000)`;
+    grads.set(color, `url(#${id})`);
+    return grads.get(color);
   }
 
   function unmount() { cancelAnimationFrame(anim); anim = 0; }
@@ -45,15 +72,22 @@ UI.chinesecheckers = (() => {
     const c = Math.cos(a), s = Math.sin(a);
     xy = base.map(([x, y]) => [x * c - y * s, x * s + y * c]);
     const xs = xy.map((p) => p[0]), ys = xy.map((p) => p[1]);
-    const pad = 0.75, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+    const R0 = Math.max(...xy.map(([x, y]) => Math.hypot(x, y))) * 1.12 + 0.45;
+    xs.push(-R0 - 0.15, R0 + 0.15); ys.push(-R0 - 0.15, R0 + 0.3);
+    const pad = 0.05, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
     svg.setAttribute('viewBox', `${x0.toFixed(2)} ${y0.toFixed(2)} ${(Math.max(...xs) + pad - x0).toFixed(2)} ${(Math.max(...ys) + pad - y0).toFixed(2)}`);
     gZones.innerHTML = ''; gHoles.innerHTML = '';
+    // a round wooden board under the star, with a dark rim, so its edge is always clear
+    const R = Math.max(...xy.map(([x, y]) => Math.hypot(x, y))) * 1.12 + 0.45;   // clears the star's tips
+    mk('circle', { r: R + 0.12, cy: 0.1, class: 'zc-shadow' }, gZones);
+    mk('circle', { r: R, fill: 'url(#zcRim)' }, gZones);
+    mk('circle', { r: R - 0.22, fill: 'url(#zcWood)', class: 'zc-disc' }, gZones);
     // the star itself: the two big triangles through the six tips
     const tip = (k) => xy[z.tips[k]].map((v) => v * 1.12);
     for (const tri of [[0, 2, 4], [1, 3, 5]]) mk('polygon', { points: tri.map((k) => tip(k).join(',')).join(' '), class: 'zc-star' }, gZones);
     z.cells.forEach((_, i) => {
       const [x, y] = xy[i];
-      mk('circle', { cx: x, cy: y, r: 0.3, class: 'zc-hole', 'data-i': i }, gHoles);
+      mk('circle', { cx: x, cy: y, r: 0.3, class: 'zc-hole', fill: 'url(#zcHole)', 'data-i': i }, gHoles);
     });
   }
 
@@ -117,11 +151,18 @@ UI.chinesecheckers = (() => {
     z.board.forEach((seat, i) => {
       if (seat < 0) return;
       const g = mk('g', { class: 'zc-peg' + (i === sel ? ' sel' : '') + (moves[i] ? ' mine' : ''), 'data-i': i, transform: `translate(${xy[i][0]} ${xy[i][1]})` }, gPegs);
-      mk('circle', { r: 0.4, fill: colorOf(seat), class: 'zc-body' }, g);
-      mk('circle', { r: 0.4, fill: 'url(#zcShine)' }, g);
+      mk('ellipse', { cx: 0.07, cy: 0.12, rx: 0.37, ry: 0.33, class: 'zc-drop' }, g);
+      mk('circle', { r: 0.38, fill: marbleFill(colorOf(seat)), class: 'zc-body' }, g);
+      mk('circle', { r: 0.38, fill: 'url(#zcShine)', class: 'zc-glint' }, g);
       if (z.zone[i] === z.targets[seat]) mk('circle', { r: 0.12, class: 'zc-homed' }, g);   // already in its goal
     });
     if (fresh) hopAnim(z.last);
+    if (drag?.live) {   // a state push mid-drag: keep the marble in the hand
+      const el = gPegs.querySelector(`.zc-peg[data-i="${drag.from}"]`);
+      if (el && moves[drag.from]) { el.classList.add('lift'); el.setAttribute('transform', drag.el?.getAttribute('transform') || el.getAttribute('transform')); gPegs.append(el); drag.el = el; }
+      else endDrag();
+    }
+    svg.classList.toggle('zc-live', !!ctx.myTurn && z.me != null);
     renderSide(z);
   }
 
@@ -157,15 +198,73 @@ UI.chinesecheckers = (() => {
     const mine = z.me != null && S.turn === z.seats[z.me] && S.phase === 'playing';
     $('zcHint').textContent = z.me == null ? 'Watching. Pegs race to the point opposite their own.'
       : !mine ? 'Your point is at the bottom; your goal is the point at the top.'
-        : sel == null ? 'Your move: tap one of your pegs (they pulse), then a glowing hole.'
-          : 'Tap a glowing hole to move there, or another peg to switch.';
+        : sel == null ? 'Your move: drag one of your marbles (they pulse) onto a glowing hole, or tap it then the hole.'
+          : 'Drop or tap on a glowing hole to move there, or pick another marble.';
     const most = Math.max(...z.count);
     $('zcInfo').textContent = `${z.super ? '🚀 Super hops · ' : ''}Move ${Math.min(most + 1, z.cap)} of ${z.cap}${z.pegs === 6 ? ' · Quick (6 pegs)' : ''}`;
+  }
+
+  // ---- drag a marble onto a hole (#656). A short press with no travel stays a tap (handled by onClick).
+  const toBoard = (e) => {
+    const m = svg.getScreenCTM();
+    if (!m) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return [p.x, p.y];
+  };
+  function nearestDest(p) {
+    const dests = drag ? myMoves()[drag.from] || {} : {};
+    let best = null, bd = 0.62;
+    for (const d in dests) { const dd = Math.hypot(xy[d][0] - p[0], xy[d][1] - p[1]); if (dd < bd) { bd = dd; best = +d; } }
+    return best;
+  }
+  function onDown(e) {
+    const z = S?.chinesecheckers;
+    if (!z || !ctx.myTurn || e.button > 0) return;
+    const pegEl = e.target.closest('.zc-peg.mine');
+    if (!pegEl) return;
+    const from = +pegEl.dataset.i, p = toBoard(e);
+    if (!p) return;
+    drag = { from, id: e.pointerId, x: e.clientX, y: e.clientY, live: false, el: pegEl, over: null };
+  }
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.live) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+      drag.live = true;
+      try { svg.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (sel !== drag.from) { sel = drag.from; ctx.rerender(); drag.el = gPegs.querySelector(`.zc-peg[data-i="${drag.from}"]`); }
+      drag.el?.classList.add('lift'); gPegs.append(drag.el);   // on top of the others
+    }
+    e.preventDefault();
+    const p = toBoard(e);
+    if (!p || !drag.el) return;
+    drag.el.setAttribute('transform', `translate(${p[0]} ${p[1] - 0.25}) scale(1.18)`);
+    const over = nearestDest([p[0], p[1] - 0.25]);
+    if (over !== drag.over) {
+      gHoles.querySelector('.zc-hole.over')?.classList.remove('over');
+      if (over != null) gHoles.querySelector(`.zc-hole[data-i="${over}"]`)?.classList.add('over');
+      drag.over = over;
+    }
+  }
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    endDrag();
+    if (!d.live) return;   // a tap: the click handler does the rest
+    noClick = performance.now();
+    if (d.over != null) { sel = null; ctx.quiet(ctx.act('move', { frm: d.from, to: d.over })); ctx.sfx?.('place'); }
+    ctx.rerender();   // a drop off any glowing hole puts the marble back (still selected)
+  }
+  function endDrag() {
+    if (!drag) return;
+    gHoles?.querySelector('.zc-hole.over')?.classList.remove('over');
+    drag = null;
   }
 
   function onClick(e) {
     const z = S?.chinesecheckers;
     if (!z || !ctx.myTurn) return;
+    if (performance.now() - noClick < 350) return;   // the click that ends a drag
     const target = e.target.closest('[data-i]');
     if (!target) { sel = null; return ctx.rerender(); }
     const i = +target.dataset.i, moves = myMoves();

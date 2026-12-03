@@ -34,3 +34,9 @@
 .hh-seat.moonish::after { content: '🌙'; position: absolute; top: -10px; right: -8px; font-size: 16px; }
 @keyframes hhMoon { 50% { box-shadow: 0 0 0 2px #c8b6ff, 0 0 28px #c8b6ff; } }
 body.calm .hh-seat.moonish { animation: none; }
+/* #662: the moon shooter's choice */
+.hh-moon { display: grid; gap: 8px; margin: 8px auto; max-width: 420px; padding: 12px; border-radius: 14px; background: #1b1840e6; border: 1px solid #ffd54a88; box-shadow: 0 0 22px #ffd54a33; }
+.hh-moon[hidden] { display: none; }
+.hh-moon-title { font-weight: 800; text-align: center; color: #ffe17a; }
+.hh-moon button { display: grid; gap: 2px; text-align: left; }
+.hh-moon button small { font-size: 12px; opacity: .8; font-weight: 500; }

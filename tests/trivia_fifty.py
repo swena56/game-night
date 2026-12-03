@@ -71,5 +71,15 @@ g.reveal()
 check("explanation appears after answers lock",
       g.view(ann)["trivia"]["reveal"]["explanation"] == "A brief reason for the correct answer.")
 
+# #673: in an all true-or-false game the 50:50 sits out (and says so) rather than hiding for the whole match
+r = server.Room("TEST")
+ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
+r.switch_game("trivia")
+r.settings.update(fifty=True, style="tf")
+r.start()
+g = r.game
+check("TF game: no lifeline in the view", g.view(ann)["trivia"]["fifty"] is None)
+check("TF game: the log explains", any("50:50 sits out" in e["text"] for e in r.log))
+
 print("\nall passed" if not fails else f"\n{len(fails)} FAILED: {', '.join(fails)}")
 sys.exit(1 if fails else 0)

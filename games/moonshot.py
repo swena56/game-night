@@ -145,6 +145,8 @@ class MoonShot(Game):
         route = self.route(p.id, fuel, self.shields[p.id])
         land, kind, here = route["cell"], route["tile"], route["end"]
         self.pos[p.id] = here
+        # #676: why each rocket that went backwards did, so the board labels it right
+        self.knocks = {}
         msg = f"🚀 {p.name} flew {fuel} to {min(land, self.goal)}"
         if fuel >= 15 and land < self.goal:
             self.moment(f"🚀 {p.name} flies {fuel}!", "gold", "whoosh")
@@ -155,11 +157,13 @@ class MoonShot(Game):
                 self.shields[p.id] -= 1
                 msg += ", where the 🛡️ shield blocked a ☄️ meteor"
             else:
+                self.knocks[p.id] = "meteor"
                 msg += f" — ☄️ meteor! Knocked back to {max(0, land - 5)}"
         elif kind == "wormhole":
             leader = route["swap"]
             if leader is not None:
                 self.pos[leader] = land
+                self.knocks[leader] = "wormhole"
                 self.award(p, "wormhole")
                 self.moment(f"🌀 {p.name} swaps places with {r.players[leader].name}!", "gold", "whoosh")
                 msg += f" — 🌀 wormhole! Swapped places with {r.players[leader].name}"
@@ -171,6 +175,7 @@ class MoonShot(Game):
         if route["bumped"]:
             for i in route["bumped"]:
                 self.pos[i] = max(0, here - 3)
+                self.knocks[i] = "bump"
             msg += f" and 💥 bumped {' & '.join(r.players[i].name for i in route['bumped'])} back to {max(0, here - 3)}"
         r.add_log(msg + ".", "question")
         if self.pos[p.id] >= self.goal:
@@ -224,6 +229,7 @@ class MoonShot(Game):
         return {"moon": {
             "goal": self.goal, "seats": self.seats, "turnsLeft": self.limit() - self.turns if self.solo() else None, "pos": self.pos, "shields": self.shields,
             "tiles": {str(k): v for k, v in self.tiles.items()}, "fuel": self.fuel, "dice": self.dice,
+            "knocks": getattr(self, "knocks", {}),
             "preview": preview, "rolls": rolls, "tileText": TILE_TEXT,
         }}
 
@@ -249,6 +255,12 @@ class MoonShot(Game):
         kind = self.tiles.get(land)
         if kind == "star":
             return False
+        # #676: where the flight really ends (slipstream and bumps included), as route() works it out
+        rt = self.route(p.id, self.fuel, self.shields[p.id])
+        if rt["end"] >= self.goal:
+            return False
+        if rt["bumped"] or (rt["draft"] is not None and kind != "meteor"):
+            return False   # knocking a rival back, or a free draft up to them: bank it
         if kind == "meteor" and not self.shields[p.id]:
             return True
         others = [self.pos[i] for i in self.seats if i != p.id and i in self.room.players]

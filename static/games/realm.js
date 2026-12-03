@@ -5,7 +5,7 @@
 // Attack: tap one of your lands, then a rival neighbour, and roll (or blitz). Fortify: tap a land, then one
 // joined to it, and move. Press and hold a land for its details; pinch, drag or ＋/− to zoom the map.
 UI.realm = (() => {
-  let S, ctx, built = null, sel = null, tgt = null, amt = 1, moveN = null, fortMode = false;
+  let S, ctx, built = null, sel = null, tgt = null, amt = 1, moveN = null, fortMode = false, cardPick = [];
   let seenEv = null, seenLast = null, seenOwner = null, colours = '', stormKey = '', chain = null;
   let W = 600, H = 660, vb = null, suppress = false, press = null, infoTimer = null, autoZoomed = false;
   let cellPaths = [], seenTurn = null, playEnd = 0, lastManual = 0, tween = null, lens = 0, advise = false;
@@ -175,13 +175,14 @@ UI.realm = (() => {
       <div id="rwBattle" class="rw-battle" hidden><div class="rw-side"><div id="rwAtk" class="ya-dice"></div><span id="rwAtkTxt"></span></div>
         <b class="rw-vs">⚔</b><div class="rw-side"><div id="rwDef" class="ya-dice"></div><span id="rwDefTxt"></span></div></div>
       <div id="rwBar" class="rw-bar"></div></div>`;
-    side.innerHTML = `<div class="panel"><div id="rwRound" class="hint left"></div><div class="rw-powerwrap"><div id="rwPower" class="rw-power"></div><i id="rwDomMark" class="rw-dommark" hidden></i></div><div id="rwDomTxt" class="hint left rw-domtxt" hidden></div><div id="rwSeats"></div></div>
+    side.innerHTML = `<div id="rwFinal" class="panel rw-final" hidden><h3>🏁 Final tally</h3><div id="rwFinalRows"></div></div>
+      <div class="panel"><div id="rwRound" class="hint left"></div><div class="rw-powerwrap"><div id="rwPower" class="rw-power"></div><i id="rwDomMark" class="rw-dommark" hidden></i></div><div id="rwDomTxt" class="hint left rw-domtxt" hidden></div><div id="rwSeats"></div></div>
       <div id="rwAmbBox" class="panel" hidden><h3>🎯 Your ambition</h3><div id="rwAmb" class="rw-amb"></div></div>
       <div class="panel"><h3>📜 Chronicle</h3><div id="rwChron" class="rw-chron"></div></div>
       <div class="panel"><h3>🎴 Your banners</h3><div id="rwHand" class="rw-hand"></div><div class="row"><button id="rwTrade">Trade a set</button></div>
       <p class="hint left">Three alike, or one of each (⭐ is wild). You earn one each turn you take a land.</p></div>
       <div class="panel"><h3>🏝️ Islands</h3><div id="rwIsles"></div></div>`;
-    $('rwTrade').onclick = () => ctx.quiet(ctx.act('trade'));
+    $('rwTrade').onclick = () => { const cards = cardPick.length === 3 ? [...cardPick] : undefined; cardPick = []; ctx.quiet(ctx.act('trade', cards ? { cards } : {})); };
     $('rwZin').onclick = () => { lastManual = now(); zoomBy(1 / 1.5); };
     $('rwZout').onclick = () => { lastManual = now(); zoomBy(1.5); };
     $('rwZfit').onclick = () => { lastManual = now(); tweenVB(0, 0, W); };
@@ -1040,7 +1041,36 @@ UI.realm = (() => {
     box.append(wrap, legend);
   }
 
+  // #661: when the game ends, everyone's lands, troops, islands and ambitions side by side
+  function finalTally(m) {
+    const box = $('rwFinal');
+    box.hidden = S.phase === 'playing' || m.phase === 'claim';
+    if (box.hidden) return;
+    const rows = m.seats.map((pid, k) => {
+      const lands = m.owner.filter((o) => o === k).length;
+      const troops = m.owner.reduce((t, o, i) => t + (o === k ? m.troops[i] : 0), 0);
+      return { pid, k, lands, troops, isles: m.isles[k]?.length || 0, amb: m.ambDone?.[k] || 0, forts: m.forts.filter((t) => m.owner[t] === k).length };
+    }).sort((a, b) => b.lands - a.lands || b.troops - a.troops);
+    const list = $('rwFinalRows'); list.replaceChildren();
+    const head = ctx.el('div', 'rw-final-row head');
+    head.append(ctx.el('span', 'grow', ''), ctx.el('span', '', '🏴'), ctx.el('span', '', '🪖'), ctx.el('span', '', '🏝️'));
+    if (m.ambitionsOn) head.append(ctx.el('span', '', '🎯'));
+    if (m.fortsOn) head.append(ctx.el('span', '', '🏰'));
+    list.append(head);
+    rows.forEach((r) => {
+      const row = ctx.el('div', 'rw-final-row' + (r.k === m.me ? ' me' : ''));
+      const dot = ctx.el('span', 'mini-disc'); dot.style.background = colourOf(m, r.k);
+      const name = ctx.el('span', 'grow'); name.append(dot, ' ', ctx.player(r.pid)?.name ?? 'Player');
+      row.append(name, ctx.el('span', '', String(r.lands)), ctx.el('span', '', String(r.troops)), ctx.el('span', '', String(r.isles)));
+      if (m.ambitionsOn) row.append(ctx.el('span', '', `${r.amb}/3`));
+      if (m.fortsOn) row.append(ctx.el('span', '', String(r.forts)));
+      list.append(row);
+    });
+    box.style.setProperty('--cols', 3 + (m.ambitionsOn ? 1 : 0) + (m.fortsOn ? 1 : 0));
+  }
+
   function side(m) {
+    finalTally(m);
     $('rwRound').textContent = m.phase === 'claim' ? '🚩 Claiming the map' : `Round ${m.round}${m.limit ? ` of ${m.limit}` : ''} · ${m.goal === 'capitals' ? '👑 hold every capital' : 'rule the whole map'}`;
     // share of the map: one bar split by ruler
     const pow = $('rwPower'); pow.replaceChildren();
@@ -1096,9 +1126,23 @@ UI.realm = (() => {
     }
     const hand = $('rwHand'); hand.replaceChildren();
     if (!m.hand.length) hand.append(ctx.el('span', 'hint', m.me == null ? 'Watching.' : 'None yet.'));
-    for (const c of m.hand) hand.append(ctx.el('span', 'rw-card k' + c, KINDS[c]));
-    $('rwTrade').disabled = !(mineTurn() && m.phase === 'draft' && m.canTrade);
-    $('rwTrade').textContent = `Trade a set (+${m.tradeValue})`;
+    // #661: while drafting, tap three banners to choose the set to trade (otherwise the best set goes, wilds last)
+    const choosing = mineTurn() && m.phase === 'draft' && m.canTrade;
+    if (!choosing || cardPick.some((i) => i >= m.hand.length)) cardPick = [];
+    m.hand.forEach((c, i) => {
+      const card = ctx.el(choosing ? 'button' : 'span', 'rw-card k' + c + (cardPick.includes(i) ? ' picked' : ''), KINDS[c]);
+      if (choosing) {
+        card.type = 'button';
+        card.setAttribute('aria-pressed', String(cardPick.includes(i)));
+        card.onclick = () => { cardPick = cardPick.includes(i) ? cardPick.filter((x) => x !== i) : [...cardPick, i].slice(-3); side(S.realm); };
+      }
+      hand.append(card);
+    });
+    const pickedKinds = cardPick.map((i) => m.hand[i]), plain = pickedKinds.filter((k) => k !== 3);
+    const okPick = cardPick.length === 3 && (new Set(plain).size <= 1 || new Set(plain).size === plain.length);
+    $('rwTrade').disabled = !choosing || (cardPick.length > 0 && !okPick);
+    $('rwTrade').textContent = okPick ? `Trade these 3 (+${m.tradeValue})` : cardPick.length ? `Pick ${3 - cardPick.length} more (or a valid set)` : `Trade a set (+${m.tradeValue})`;
+    $('rwTrade').title = choosing ? 'Tap three banners to choose the set, or trade the best set' : '';
     const isles = $('rwIsles'); isles.replaceChildren();
     m.map.islands.forEach(([name, bonus, colour], j) => {
       const holder = m.isles.findIndex((l) => l.includes(j));

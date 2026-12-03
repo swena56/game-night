@@ -275,6 +275,20 @@ class Gin(CardGame):
     def final_scores(self):
         return {pid: self.scores[k] for k, pid in enumerate(self.seats)}
 
+    @staticmethod
+    def group_tags(melds, dead, laid=()):
+        """Per card, in meld-then-deadwood order: which group it's in, for the card table's grouping (#663).
+        Laid-off cards (the defender's) are part of the deadwood list in the reveal."""
+        tags = []
+        for g, m in enumerate(melds):
+            tags += [{"kind": "meld", "g": g, "start": k == 0} for k in range(len(m))]
+        laid, prev = set(laid), None
+        for c in dead:
+            kind = "lay" if c in laid else "dead"
+            tags.append({"kind": kind, "start": kind != prev})
+            prev = kind
+        return tags
+
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": [f"{self.scores[k]} pts"]} for k in range(2)]
         mine = i is not None and self.room.turn == p.id
@@ -293,12 +307,19 @@ class Gin(CardGame):
             else:
                 k, o = rv["knocker"], 1 - rv["knocker"]
                 t["banner"] = (f"🍸 {self.nm(k)} goes gin!" if rv["gin"] else f"👊 {self.nm(k)} knocks") + f" · {self.nm(rv['winner'])} +{rv['pts']}"
-                t["piles"] = [{"cards": [c for m in rv["hands"][s][0] for c in m] + rv["hands"][s][1], "fan": True, "small": True,
+                # #663: each hand as melds, then (the defender's) laid-off cards, then deadwood
+                rest = lambda s: (list(rv["laid"]) if s == o else []) + rv["hands"][s][1]
+                t["piles"] = [{"cards": [c for m in rv["hands"][s][0] for c in m] + rest(s), "fan": True, "small": True,
+                               "tags": self.group_tags(rv["hands"][s][0], rest(s), rv["laid"] if s == o else []),
                                "label": f"{self.nm(s)}: {len(rv['hands'][s][0])} meld{'s' if len(rv['hands'][s][0]) != 1 else ''}, deadwood {rv['dw'][s]}"
                                + (f" (laid off {show(rv['laid'])})" if s == o and rv["laid"] else "")} for s in (k, o)]
             return t
         if i is not None:
             v, melds, dead = best(self.hands[i])
+            # #663: the hand shows each meld together, then the deadwood (dimmed)
+            t["hand"] = [c for m in melds for c in m] + [c for c in self.hands[i] if c in dead]
+            tags = self.group_tags(melds, [c for c in self.hands[i] if c in dead])
+            t["handTags"] = dict(zip(t["hand"], tags))
             t["note"] = f"Deadwood {v}" + (f": {show(dead)}" if dead and len(dead) <= 6 else "") + (f" · melds: {' | '.join(show(m) for m in melds)}" if melds else "")
         if draw_now:
             t["turnText"] = "🃏 Draw a card"

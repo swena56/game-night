@@ -161,7 +161,7 @@ UI.banner = (() => {
       if (!pc) { q.setAttribute('aria-label', ruins.has(i) ? 'ruins' : 'empty'); return; }
       const tok = document.createElement('span');
       const hidden = !k, scoutGuess = hidden && pc.far;
-      tok.className = 'hb-tok' + (seat === b.me ? ' own' : ' foe') + (hidden ? ' hidden' : '') + (pc.known ? ' known' : '') + (pc.peek ? ' peeked' : '');
+      tok.className = 'hb-tok' + (seat === b.me ? ' own' : ' foe') + (hidden ? ' hidden' : '') + (pc.known ? ' known' : '') + (pc.peek ? ' peeked' : '') + (hidden && pc.moved ? ' moved' : '');
       tok.style.setProperty('--c', colorOf(seat));
       if (pc.id != null) tok.dataset.id = pc.id;
       if (k || pc.far) tok.dataset.k = k || 'C';
@@ -274,6 +274,8 @@ UI.banner = (() => {
     }
     if (!ctx.myTurn) return;
     const [r, c] = sqOf(i), pc = cellAt().get(i);
+    const cl = boardEl.children[i]?.classList;
+    if (cl?.contains('ruin') || cl?.contains('void')) return ctx.toast(cl.contains('ruin') ? '🏚️ Ruins: no piece can stand or pass here.' : 'Off the field.');   // #719
     if (peekMode) {
       if (pc && pc.s !== b.me && !pc.k) { peekMode = false; ctx.quiet(ctx.act('peek', { r, c })); }
       else ctx.toast('Tap a hidden enemy piece.');
@@ -287,8 +289,18 @@ UI.banner = (() => {
         return;
       }
     }
+    if (sel != null && b.shuttle) {   // #732: the one square the back-and-forth rule rules out
+      const [fr, fc] = sqOf(sel);
+      if (b.shuttle[0] === fr && b.shuttle[1] === fc && b.shuttle[2] === r && b.shuttle[3] === c) {
+        return ctx.toast('↔ Back-and-forth rule: a piece can\'t shuttle between the same two squares a fourth time in a row.');
+      }
+    }
     if (pc && pc.s === b.me) {
-      if (b.moves.some((m) => m[0] === r && m[1] === c)) sel = sel === i ? null : i;
+      if (b.moves.some((m) => m[0] === r && m[1] === c)) {
+        sel = sel === i ? null : i;
+        const [sr, sc] = sel != null ? sqOf(sel) : [];
+        if (sel != null && b.shuttle?.[0] === sr && b.shuttle?.[1] === sc) ctx.toast('↔ This piece has gone back and forth three times: it can\'t step straight back again.');
+      }
       else { sel = null; ctx.toast(pc.k === 'B' || pc.k === 'S' ? `Your ${K(pc.k)[1].toLowerCase()} never moves.` : 'That piece has nowhere to go.'); }
     } else sel = null;
     draw();
@@ -342,7 +354,7 @@ UI.banner = (() => {
       const t = q.querySelector('.hb-tok');
       if (!t) return;
       const own = t.classList.contains('own');
-      list.push({ i, color: t.style.getPropertyValue('--c'), kind: t.dataset.k || null, own, peek: t.classList.contains('peeked'), id: t.dataset.id != null ? +t.dataset.id : null });
+      list.push({ i, color: t.style.getPropertyValue('--c'), kind: t.dataset.k || null, own, peek: t.classList.contains('peeked'), moved: t.classList.contains('moved'), id: t.dataset.id != null ? +t.dataset.id : null });
     });
     gl.sync(list, [...boardEl.children], B().h, s, B().w);
   }

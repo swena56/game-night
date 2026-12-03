@@ -1,6 +1,6 @@
 // Scribble Relay: write / draw / caption on your own phone, then reveal the chains and vote.
 UI.relay = (() => {
-  let handedKey = '', tallied = false, tickTimer = 0, lastTick = 0, replaySeq = 0, renderedReplay = 0;
+  let browse = null, handedKey = '', tallied = false, tickTimer = 0, lastTick = 0, replaySeq = 0, renderedReplay = 0;
   let S, ctx, pad, padKey = '', strokes = [], cur = null, color = 0, size = 0, ints = 0, shownKey = '';
   const NS = 'http://www.w3.org/2000/svg';
   const INK = ['#1d1a26', '#e63946', '#1d7bd8', '#2a9d4b', '#f4a300', '#8e44ad'];
@@ -87,7 +87,7 @@ UI.relay = (() => {
 
   function mount(main, side) {
     padKey = ''; strokes = []; cur = null; ints = 0; color = 0; size = 0; shownKey = '';
-    replaySeq = 0; renderedReplay = 0; tallied = false;
+    replaySeq = 0; renderedReplay = 0; tallied = false; browse = null;
     main.innerHTML = `<div class="rl">
       <div class="rl-head"><span id="rlStep"></span><span id="rlTask" class="rl-task"></span></div>
       <div id="rlPrompt" class="rl-prompt"></div>
@@ -157,7 +157,13 @@ UI.relay = (() => {
 
   function render(s, c) {
     S = s; ctx = c;
-    const g = S.relay;
+    let g = S.relay;
+    // #672: after the game, page through every chain (each can be replayed and saved)
+    if (S.phase !== 'playing' && g.all?.length) {
+      if (browse == null || browse >= g.all.length) browse = g.show;
+      const pick = g.all[browse];
+      g = { ...g, show: browse, chain: pick.chain, starter: pick.starter, tally: pick.tally, myVote: null };
+    } else browse = null;
     if (!tickTimer) tickTimer = setInterval(tick, 250);
     const key = `${g.stage}:${g.step}`;
     if (key !== padKey) { padKey = key; strokes = []; ints = 0; cur = null; $('rlText').value = ''; redraw(); }
@@ -256,6 +262,15 @@ UI.relay = (() => {
     save.onclick = () => saveChain(g).catch(() => ctx.toast("Couldn't make the picture on this device."));
     const replay = ctx.el('button', 'ghost-btn rl-replay', '↻ Replay this chain');
     replay.onclick = () => { replaySeq++; ctx.rerender(); };
+    if (browse != null && g.chains > 1) {
+      const nav = ctx.el('div', 'row center rl-browse');
+      const prev = ctx.el('button', 'ghost-btn', '‹ Previous chain'), next = ctx.el('button', 'ghost-btn', 'Next chain ›');
+      prev.disabled = browse <= 0; next.disabled = browse >= g.chains - 1;
+      prev.onclick = () => { browse--; ctx.rerender(); };
+      next.onclick = () => { browse++; ctx.rerender(); };
+      nav.append(prev, next);
+      box.append(nav);
+    }
     box.append(replay, save);
     const mine = playing() && g.myVote == null && g.waiting.includes(S.me.id);
     $('rlStatus').textContent = S.phase === 'playing'

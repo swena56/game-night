@@ -512,7 +512,10 @@ UI.sumo = (() => {
         const gh = new T.Mesh(body, new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false })); gh.scale.set(r, r * 0.32, r);
         const gd = new T.Mesh(dome, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, depthWrite: false })); gd.scale.setScalar(r * 1.1); gd.position.y = r * 0.15;
         ghost.add(gh, gd); ghost.visible = false; scene.add(ghost);
-        const aim = new T.Mesh(new T.RingGeometry(0.75, 0.95, 32), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: i === S.sumo.me ? 0.9 : 0.35, side: T.DoubleSide, depthWrite: false }));
+        // #675: the aiming ring is the meteor's real blast (3 units), with a dot where it lands
+        const MR = S.sumo.meteorR ?? 3;
+        const aim = new T.Mesh(new T.RingGeometry(MR - 0.18, MR, 48), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: i === S.sumo.me ? 0.9 : 0.35, side: T.DoubleSide, depthWrite: false }));
+        aim.add(new T.Mesh(new T.CircleGeometry(0.28, 16), aim.material));
         aim.rotation.x = -Math.PI / 2; aim.visible = false; scene.add(aim);
         // 👑 the crown that floats over whoever leads on rounds won
         const crown = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 64, (cg, n) => { cg.font = `${n * 0.8}px serif`; cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('👑', n / 2, n / 2 + 2); }), transparent: true, depthWrite: false }));
@@ -735,7 +738,9 @@ UI.sumo = (() => {
         if (s[6] === 2) {
           if (S.sumo.ghosts && snap.st === 'play' && ctx.player(S.sumo.seats[i])) {
             g.globalAlpha = i === S.sumo.me ? 0.6 : 0.3; g.strokeStyle = colorOf(i); g.lineWidth = 0.15 * k;
-            g.beginPath(); g.arc(c + s[8] * k, c + s[9] * k, 0.85 * k, 0, 7); g.stroke(); g.globalAlpha = 1;
+            const mr = (S.sumo.meteorR ?? 3) * k;   // #675: the real blast radius
+            g.beginPath(); g.arc(c + s[8] * k, c + s[9] * k, mr, 0, 7); g.stroke();
+            g.beginPath(); g.arc(c + s[8] * k, c + s[9] * k, 0.25 * k, 0, 7); g.fillStyle = colorOf(i); g.fill(); g.globalAlpha = 1;
           }
           return;
         }

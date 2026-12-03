@@ -4,7 +4,7 @@
 // #177: each end is a course (🍎 apple, 🎈 balloons, 🪝 a swinging face you lead), 🔥 a fire arrow once an end
 // (gold doubles, else nothing), ✨ golden streaks, slow motion on big shots, a crowd, and a 🏹 shoot-off for ties.
 UI.archery = (() => {
-  let S, ctx, gl = null, flat = null, raf = 0, ro = null;
+  let S, ctx, gl = null, flat = null, raf = 0, ro = null, rangeKeys = null;
   let anim = null, queue = [], seen = 0, primed = false, lastDraw = 0, shotAt = 0, endSeen = 0;
   let aim = { x: 0, y: 0 }, breath = false, fire = false, hold = null, popT = 0;
   let rangeReadyAt = 0, rangePending = false;
@@ -104,6 +104,31 @@ UI.archery = (() => {
     const cancelHold = (e) => { if (hold?.id === e.pointerId) hold = null; };
     stage.addEventListener('pointercancel', cancelHold);
     stage.addEventListener('lostpointercapture', cancelHold);
+    // #686: the keyboard: arrows move the sight (Shift for fine steps), hold Space or Enter to draw and let go to
+    // loose, Escape eases the string down, B for a steady breath, F for a fire arrow
+    rangeKeys = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select') || !V()) return;
+      const k = e.key, down = e.type === 'keydown';
+      const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[k];
+      if (dir && down) {
+        if (!myTurn()) return;
+        e.preventDefault();
+        const step = V().range.ring / (e.shiftKey ? 8 : 2);
+        setAim(aim.x + dir[0] * step, aim.y + dir[1] * step);
+        return controls();
+      }
+      if ((k === ' ' || k === 'Enter') && !e.target.closest?.('button')) {
+        e.preventDefault();
+        if (down && !e.repeat && !hold && canShoot()) hold = { id: 'key', t0: performance.now(), moved: 0 };
+        else if (!down && hold?.id === 'key') { if (performance.now() - hold.t0 > 350) loose(); else hold = null; }
+        return;
+      }
+      if (!down || e.repeat) return;
+      if (k === 'Escape' && hold?.id === 'key') { hold = null; SND.letdown(); }
+      else if ((k === 'b' || k === 'B') && myTurn() && V().breath[V().me]) { breath = !breath; controls(); }
+      else if ((k === 'f' || k === 'F') && myTurn() && V().fire?.[V().me] && V().kind !== 'shootoff') { fire = !fire; if (fire) SND.ignite(); controls(); }
+    };
+    addEventListener('keydown', rangeKeys); addEventListener('keyup', rangeKeys);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     GL3.load().then(() => { if (stage.isConnected && !gl) GL3.revive(stage, { build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } }); })
@@ -112,6 +137,7 @@ UI.archery = (() => {
   }
 
   function unmountRange() {
+    if (rangeKeys) { removeEventListener('keydown', rangeKeys); removeEventListener('keyup', rangeKeys); rangeKeys = null; }
     clearTimeout(course.t);
     S = null;
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; hold = null;
@@ -193,6 +219,12 @@ UI.archery = (() => {
       x: A * (Math.sin(t * 1.7) + 0.5 * Math.sin(t * 3.1 + 1)) / 1.5 + J * (Math.sin(t * 11.3) + 0.6 * Math.sin(t * 17.9 + 2)) / 1.6,
       y: A * (Math.cos(t * 1.3) + 0.5 * Math.sin(t * 2.7)) / 1.5 + J * (Math.cos(t * 12.7 + 1) + 0.6 * Math.sin(t * 19.3)) / 1.6,
     };
+  }
+  // #685: how much draw is left (0..1) and its colour, for the arc round the sight itself
+  function stamAt(now) {
+    const held = heldFor(now);
+    if (held < 0 || breath) return null;
+    return { left: 1 - c01(held / GIVE), col: held < STEADY ? '#3ddc97' : held < TREMOR ? '#ffd23f' : '#ef476f' };
   }
   // the stamina ring while drawing, and the arm giving out
   function stamina(now) {
@@ -285,7 +317,7 @@ UI.archery = (() => {
       : !myTurn() ? (busy() ? '' : `Watch where ${v.next != null ? nameOf(v.next) : 'the next archer'} aims and where the arrow lands: it tells you the wind.`)
         : v.kind === 'shootoff' ? 'One arrow: closest to the middle wins the game.'
         : v.kind === 'swing' ? `The target swings: aim where it will be when the arrow arrives. Wind ${v.wind[0] > 0 ? '→, aim left of it' : '←, aim right of it'}.`
-        : `Drag to move the sight, hold to draw, let go to loose. The wind blows ${v.wind[0] > 0 ? 'to the right →, so aim left' : 'to the left ←, so aim right'}.`;
+        : `Drag to move the sight, hold to draw, let go to loose (keys: arrows, hold Space). The wind blows ${v.wind[0] > 0 ? 'to the right →, so aim left' : 'to the left ←, so aim right'}.`;
     if ($('arHint').textContent !== t) $('arHint').textContent = t;
   }
 
@@ -389,10 +421,10 @@ UI.archery = (() => {
     const sw = mode === 'aim' ? sway(now) : { x: 0, y: 0 };
     const shooter = sh ? sh.o : v.next;
     return {
-      mode, dist: sh?.dist ?? v.dist, wind: v.wind, arrows, apple, prizes, shooter,
+      mode, dist: sh?.dist ?? v.dist, wind: v.wind, drift: v.drift, arrows, apple, prizes, shooter,
       bx: bossX(now), swing: !!(v.swing || anim?.shot?.ph != null),
       slow: anim && !landed && inSlow(anim.shot, r),
-      sight: mode === 'aim' ? { x: aim.x + sw.x, y: aim.y + sw.y, drawn: !!hold, calm: breath, fire } : null,
+      sight: mode === 'aim' ? { x: aim.x + sw.x, y: aim.y + sw.y, drawn: !!hold, calm: breath, fire, stam: stamAt(now) } : null,
       fly: anim && !landed ? { ...arrowAt(anim.shot, u), u, o: anim.shot.o, fire: !!anim.shot.fire, next: arrowAt(anim.shot, Math.min(1, u + 0.02)) } : null,
       shot: anim?.shot || null, last: !anim && !queue.length ? v.shot : anim?.shot,
       span: span(sh?.dist ?? v.dist),
@@ -600,9 +632,16 @@ UI.archery = (() => {
     sight.add(new T.Mesh(new T.CircleGeometry(0.008, 12), basic(0xff3355)));
     for (let k = 0; k < 4; k++) { const tick = new T.Mesh(new T.PlaneGeometry(0.05, 0.008), sightMat); tick.position.set(Math.cos(k * Math.PI / 2) * 0.12, Math.sin(k * Math.PI / 2) * 0.12, 0); tick.rotation.z = k * Math.PI / 2; sight.add(tick); }
     const fireRing = new T.Mesh(new T.RingGeometry(0.1, 0.112, 40), basic(0xff8a2a, { opacity: 0.85 })); fireRing.visible = false; sight.add(fireRing);
+    // #683: a small wind tick inside the sight: where the flag's wind would carry the arrow (hints on)
+    const STAM_SEGS = 48, stamArc = new T.Mesh(new T.RingGeometry(0.135, 0.148, STAM_SEGS, 1, Math.PI / 2, Math.PI * 2), basic(0x3ddc97, { opacity: 0.9 }));
+    stamArc.visible = false; sight.add(stamArc);   // #685: the draw's stamina, round the sight
+    const windTick = new T.Mesh(new T.CircleGeometry(0.012, 4), basic(0x7fd8ff, { opacity: 0.9 })); windTick.visible = false; sight.add(windTick);
+    const windLine = new T.Mesh(new T.PlaneGeometry(1, 0.004), basic(0x7fd8ff, { opacity: 0.55 })); windLine.visible = false; sight.add(windLine);
     sight.traverse((m) => { m.renderOrder = 10; }); boss.add(sight);
     const ghostMat = basic(0xffffff, { opacity: 0.8 });
     const ghost = new T.Mesh(new T.RingGeometry(0.03, 0.04, 24), ghostMat); ghost.renderOrder = 9; boss.add(ghost);
+    // #684: faint rings where every earlier arrow of this end was aimed, in its archer's colour
+    const aimGeo = new T.RingGeometry(0.022, 0.028, 20), aims = [];
     // the archer on the line (seen as the arrow leaves): a simple figure in the shooter's colour with a bow
     const archer = new T.Group();
     const bodyMat = std(0x8888ff, { roughness: 0.6 });
@@ -649,7 +688,9 @@ UI.archery = (() => {
       stuck.forEach((a, k) => {
         const s = sc.arrows[k];
         a.visible = !!s; if (!s) return;
-        a.position.set(s.x, CY + s.y, s.ring ? -0.1 : -0.1);
+        // #682: an arrow sinks deeper in the soft middle and from closer range, and sits proud near the rim
+        const sink = s.ring ? 0.03 * Math.min(10, s.ring) / 10 + 0.02 * Math.max(0, 1 - (sc.dist || 50) / 90) + ((s.id * 29) % 7) * 0.001 : 0;
+        a.position.set(s.x, CY + s.y, -0.1 + sink);   // up to ~5 cm deeper
         if (!s.ring) a.position.set(s.x + (s.cx || 0) - bx, Math.max(0.05, Math.min(CY + s.y, 0.2)), 0.6 + (s.id % 5) * 0.25);   // a miss lies in the grass in front
         a.rotation.set(s.ring ? ((s.id * 37) % 10 - 5) * 0.012 - 0.05 : -0.5, ((s.id * 53) % 10 - 5) * 0.012, 0);
         a.paint(colorOf(s.o));
@@ -669,6 +710,7 @@ UI.archery = (() => {
         const f = sc.fly, n = f.next;
         flying.position.set(f.x, CY + f.y, -f.d);
         flying.lookAt(2 * f.x - n.x, CY + 2 * f.y - n.y, -(2 * f.d - n.d));   // +z (the nock) points back along the flight
+        flying.rotateZ((f.u || 0) * 14);   // #682: the fletching spins the arrow round its shaft
         flying.paint(colorOf(f.o));
         flying.flame.visible = f.fire;
         if (f.fire) {
@@ -688,10 +730,26 @@ UI.archery = (() => {
         const k = sc.span / 1.05 * (sc.sight.drawn ? 0.85 : 1); sight.scale.set(k, k, 1);
         sightMat.color.set(sc.sight.calm ? 0x7dffb0 : sc.sight.drawn ? 0xffe066 : 0xffffff);
         fireRing.visible = !!sc.sight.fire; if (fireRing.visible) { const p = 1 + 0.06 * Math.sin(now / 120); fireRing.scale.set(p, p, 1); }
+        const st = sc.sight.stam;
+        stamArc.visible = !!st;
+        if (st) { stamArc.geometry.setDrawRange(0, Math.round(st.left * STAM_SEGS) * 6); stamArc.material.color.set(st.col); }
+        const dr = sc.drift, show = !!dr && Math.hypot(dr[0], dr[1]) > 0.004;
+        windTick.visible = windLine.visible = show;
+        if (show) {
+          const tx = dr[0] / k, ty = dr[1] / k, len = Math.hypot(tx, ty);
+          windTick.position.set(tx, ty, 0);
+          windLine.scale.set(len, 1, 1); windLine.position.set(tx / 2, ty / 2, 0); windLine.rotation.z = Math.atan2(ty, tx);
+        }
       }
       const last = sc.mode !== 'flight' ? sc.last : null;
       ghost.visible = !!last && sc.arrows.some((a) => a.id === last.id);
       if (ghost.visible) { ghost.position.set(last.ax, CY + last.ay, 0.055); ghostMat.color.set(colorOf(last.o)); }
+      const aimed = sc.mode === 'flight' ? [] : sc.arrows.filter((a) => a && a.ax != null && a.id !== last?.id);
+      while (aims.length < aimed.length) { const m = new T.Mesh(aimGeo, basic(0xffffff, { opacity: 0.35 })); m.renderOrder = 9; boss.add(m); aims.push(m); }
+      aims.forEach((m, k) => {
+        const a = aimed[k]; m.visible = !!a; if (!a) return;
+        m.position.set(a.ax, CY + a.ay, 0.054); m.material.color.set(colorOf(a.o));
+      });
       archer.visible = sc.mode === 'flight' && sc.shooter != null && !sc.slow;
       if (archer.visible) bodyMat.color.set(colorOf(sc.shooter));
       for (let k = bits.length - 1; k >= 0; k--) {
@@ -744,7 +802,11 @@ UI.archery = (() => {
       },
       dispose() {
         stg.dispose();
-        scene3.traverse((m) => { m.geometry?.dispose(); for (const mat of [].concat(m.material || [])) { mat.map?.dispose(); mat.dispose(); } });
+        // #681: each shared geometry and material once, plus the ember pieces (no live ember may hold them)
+        const geos = new Set([emberGeo]), mats = new Set(emberMats);
+        scene3.traverse((m) => { if (m.geometry) geos.add(m.geometry); for (const mat of [].concat(m.material || [])) mats.add(mat); });
+        geos.forEach((g) => g.dispose());
+        mats.forEach((mat) => { mat.map?.dispose(); mat.dispose(); });
         renderer.dispose(); canvas.remove();
       },
     };
@@ -812,6 +874,7 @@ UI.archery = (() => {
       if (sc.sight) {
         const sx = X0(sc.sight.x), sy = Y(sc.sight.y), r = 0.085 * k * (sc.sight.drawn ? 0.85 : 1);
         if (sc.sight.fire) { g.lineWidth = 2; g.strokeStyle = '#ff8a2a'; g.beginPath(); g.arc(sx, sy, r * 1.3, 0, 7); g.stroke(); }
+        if (sc.sight.stam) { g.lineWidth = 3; g.strokeStyle = sc.sight.stam.col; g.beginPath(); g.arc(sx, sy, r * 1.55, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sc.sight.stam.left); g.stroke(); }   // #685
         g.lineWidth = 2.5; g.strokeStyle = sc.sight.calm ? '#7dffb0' : sc.sight.drawn ? '#ffe066' : '#fff';
         g.beginPath(); g.arc(sx, sy, r, 0, 7); g.stroke();
         g.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(sx + dx * r * 1.15, sy + dy * r * 1.15); g.lineTo(sx + dx * r * 1.7, sy + dy * r * 1.7); } g.stroke();
@@ -857,6 +920,7 @@ UI.archery = (() => {
   const DART_LODGED_ANGLE = -34;
   const AXE_SCALE = 1.4;
   const BOARD_CAMERA_DISTANCE = 345;
+  const SISAL_CACHE = new Map();   // painted board faces by size and ring radii (#679)
   const boardPlaneScale = (depth) => 98 * (1 - depth / BOARD_CAMERA_DISTANCE);
   const AXE_WINDUP_MS = 140;
   const AXE_RELEASE_WINDOW_MS = 190;
@@ -1259,6 +1323,7 @@ UI.archery = (() => {
     scene.add(rimLight);
     const dartLight = new T.PointLight(0xe8f3ff, 0, 84, 1);
     scene.add(dartLight);
+    let flare = null;   // #691
     if (renderer.shadowMap && GL3.level?.() !== 'low') {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFShadowMap;
@@ -1513,6 +1578,10 @@ UI.archery = (() => {
           .map(([radius, depth]) => new T.Vector2(radius, depth));
         mesh(face, new T.LatheGeometry(backingProfile, 96), walnut).rotation.x = Math.PI / 2;
         mesh(face, new T.CircleGeometry(98, 96), boardMaterial, 0, 0, AXE_BOARD_DEPTH).receiveShadow = true;
+        // #680: earlier axes leave gashes in the wood, painted on an overlay like the dartboard's holes
+        holes = new T.CanvasTexture(holeCanvas);
+        if (T.SRGBColorSpace) holes.colorSpace = T.SRGBColorSpace;
+        holeLayer = mesh(face, new T.CircleGeometry(98, 64), new T.MeshBasicMaterial({ map: holes, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0, AXE_BOARD_DEPTH + 0.3);
         const photo = new Image();
         photo.onload = () => {
           if (disposed) return;
@@ -1574,7 +1643,17 @@ UI.archery = (() => {
 
     // One painted face: sisal fibre dashes, mottling, pressed grooves under the wire, plus a matching bump map.
     function sisalFace(rings) {
-      const N = 1024, half = N / 2, unit = half / 113, [bullR, outerR, tripleIn, tripleOut, doubleIn, edge] = rings;
+      // #679: the painted face is built once per page (half size on low graphics) and reused on every mount
+      const N = GL3.level?.() === 'low' ? 512 : 1024, key = `${N}:${rings.join()}`;
+      const texOf = (canvas, srgb) => {
+        const texture = new T.CanvasTexture(canvas);
+        if (srgb && T.SRGBColorSpace) texture.colorSpace = T.SRGBColorSpace;
+        texture.anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy?.() ?? 1);
+        return texture;
+      };
+      const cached = SISAL_CACHE.get(key);
+      if (cached) return [texOf(cached[0], true), texOf(cached[1], false)];
+      const half = N / 2, unit = half / 113, [bullR, outerR, tripleIn, tripleOut, doubleIn, edge] = rings;
       const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
       const rgbChannels = (hex) => hex.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
       const [paletteDark, paletteLight, paletteRed, paletteGreen] = Object.values(DART_PALETTE).map(rgbChannels);
@@ -1624,13 +1703,8 @@ UI.archery = (() => {
         bmp.data[o + 3] = 255;
       }
       cg.putImageData(img, 0, 0); rg.putImageData(bmp, 0, 0);
-      const make = (canvas, srgb) => {
-        const texture = new T.CanvasTexture(canvas);
-        if (srgb && T.SRGBColorSpace) texture.colorSpace = T.SRGBColorSpace;
-        texture.anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy?.() ?? 1);
-        return texture;
-      };
-      return [make(color, true), make(relief, false)];
+      SISAL_CACHE.set(key, [color, relief]);
+      return [texOf(color, true), texOf(relief, false)];
     }
     // Holes left by earlier darts, painted onto a transparent overlay on the board.
     const holeCanvas = document.createElement('canvas');
@@ -1641,6 +1715,22 @@ UI.archery = (() => {
       holeCount = list.length;
       const g = holeCanvas.getContext('2d'), unit = 512 / 113;
       g.clearRect(0, 0, 1024, 1024);
+      if (axe) {   // #680: a blade-shaped gash in the wood where each earlier axe stuck
+        for (const h of list) {
+          const x = 512 + h.x * 512, y = 512 - h.y * 512, tilt = ((h.seed ?? 0.5) - 0.5) * 0.5, len = 52 + 20 * ((h.seed * 7) % 1);
+          g.save(); g.translate(x, y); g.rotate(tilt);
+          g.fillStyle = 'rgba(40,24,12,0.35)'; g.fillRect(-7, -len / 2 - 3, 14, len + 6);       // bruised wood
+          g.fillStyle = '#1c0f07'; g.beginPath(); g.ellipse(0, 0, 3.2, len / 2, 0, 0, 7); g.fill();   // the cut
+          g.strokeStyle = 'rgba(245,214,160,0.8)'; g.lineWidth = 1.6;                          // raw wood on the lit side
+          g.beginPath(); g.ellipse(1.2, 0, 4.6, len / 2, 0, -1.3, 1.3); g.stroke();
+          g.strokeStyle = 'rgba(232,200,150,0.55)'; g.lineWidth = 1;                           // splinters at the ends
+          for (const e of [-1, 1]) for (let n = 0; n < 3; n++) { g.beginPath(); g.moveTo(0, e * len / 2); g.lineTo((n - 1) * 5, e * (len / 2 + 6 + n * 2)); g.stroke(); }
+          g.restore();
+        }
+        holes.needsUpdate = true;
+        lastFrame = null;
+        return;
+      }
       for (const h of list) {
         const x = 512 + h.x * 98 * unit, y = 512 - h.y * 98 * unit, r = 1.5 * unit;
         // a small hard-edged pit and a lit lower lip: as sharp as the board around it (a wide soft halo looked
@@ -1956,7 +2046,10 @@ UI.archery = (() => {
       const handColor = hand ? ownerColor(hand.owner) : null;
       const flightColor = flight ? ownerColor(flight.owner) : null;
       const pinColors = pins.map((pin) => ownerColor(pin.o));
-      const signature = [pins.map((p) => p.id).join(), ...pinColors, handColor, flightColor, hand?.x, hand?.y, hand?.angle, hand?.orientation?.join(','), hand?.lift, hand?.aiming, flight?.u, flight?.tumble, flight?.rotation, flight?.orientation?.join(','), impact?.angle, angle.pitch, angle.yaw].join('|');
+      // #691: a big hit flares the lamp over the dart in the thrower's colour, fading over ~0.9 s
+      const flareK = flare ? Math.max(0, 1 - (performance.now() - flare.at) / 900) : 0;
+      if (flare && !flareK) flare = null;
+      const signature = [Math.round(flareK * 30), pins.map((p) => p.id).join(), ...pinColors, handColor, flightColor, hand?.x, hand?.y, hand?.angle, hand?.orientation?.join(','), hand?.lift, hand?.aiming, flight?.u, flight?.tumble, flight?.rotation, flight?.orientation?.join(','), impact?.angle, angle.pitch, angle.yaw].join('|');
       if (signature === lastFrame) return;
       lastFrame = signature;
       const pitch = angle.pitch * -Math.PI / 180 || 0;
@@ -2036,6 +2129,12 @@ UI.archery = (() => {
         dartLight.intensity = 1.15 * (1 - flight.u);
       }
       if (!hand && (!flight || flight.tumble != null)) dartLight.intensity = 0;
+      if (flareK > 0) {
+        const k = planeScale(0);
+        dartLight.position.set(flare.x * k, flare.y * k, 34);
+        dartLight.color.set(flare.color);
+        dartLight.intensity = 2.6 * flareK;
+      } else if (!hand && !flight) dartLight.color.set(0xe8f3ff);
       while (lodged.length < pins.length) lodged.push(dart());
       lodged.forEach((obj, i) => {
         const p = pins[i];
@@ -2061,7 +2160,7 @@ UI.archery = (() => {
       surface.classList.toggle('ar-darts-3d-numbers', axe || numbers.size > 0);
     }
 
-    api = { paint, draw, releasePoint, setNumberTarget, dispose() {
+    api = { paint, draw, releasePoint, setNumberTarget, flare(x, y, color) { flare = { x, y, color, at: performance.now() }; lastFrame = null; }, dispose() {
       if (disposed) return;
       disposed = true;
       surface.classList.remove('ar-darts-is3d', 'ar-darts-3d-numbers');
@@ -2256,7 +2355,10 @@ UI.archery = (() => {
             <rect class="ar-darts-axe-grab" x="-22" y="-36" width="44" height="72" rx="8" hidden
               role="group" aria-label="Axe starting position. Drag to move, or use arrow keys. Hold Shift for larger steps."></rect>
           </svg>
-        </div><p class="ar-darts-axe-live" hidden></p></div><div class="ar-darts-callout" aria-hidden="true" hidden></div></div>
+        </div><p class="ar-darts-axe-live" hidden></p>
+        <svg class="ar-darts-spin" viewBox="-50 -48 100 54" aria-hidden="true" hidden>
+          <path class="ar-spin-track" d="M-40 0A40 40 0 0 1 40 0"/><path class="ar-spin-ok" d=""/><line class="ar-spin-needle" x1="0" y1="0" x2="0" y2="-38"/><circle r="3"/>
+        </svg></div><div class="ar-darts-callout" aria-hidden="true" hidden></div></div>
         <div class="ar-darts-footer">
           <p class="ar-darts-result" role="status"></p>
           <button type="button" class="ar-darts-swipe" aria-label="Swipe toward the board to throw, or press Enter to throw">Swipe to throw</button>
@@ -2265,6 +2367,7 @@ UI.archery = (() => {
           <legend>Adjust aim</legend>
           <label>Horizontal aim <input class="ar-darts-aim-x" type="range" min="-100" max="100" value="0"></label>
           <label>Vertical aim <input class="ar-darts-aim-y" type="range" min="-100" max="100" value="0"></label>
+          <label class="check ar-darts-fine"><input type="checkbox" class="ar-darts-fineaim"> Fine aim near the middle</label>
           <button type="button" class="ar-darts-release">Release dart</button>
         </fieldset>
         <div class="ar-darts-axe-placement" hidden>
@@ -2309,7 +2412,7 @@ UI.archery = (() => {
       </section>`;
       side.innerHTML = '<div class="panel ar-darts-score-panel"><h3>Scoreboard</h3><div class="ar-darts-score"></div></div>';
       root = main.firstElementChild; score = side.querySelector('.ar-darts-score');
-      const find = (name) => root.querySelector('.ar-darts-' + name);
+      const find = (name) => root.querySelector('.ar-darts-' + name) || axeDebug?.querySelector('.ar-darts-' + name);   // the diagnostics panel may already be detached (#695)
       board = find('input'); grip = find('grip'); held = find('held');
       guide = find('direction'); dartModel = find('model'); tabletop = find('tabletop'); stage = find('stage'); swipeButton = find('swipe'); visitPanel = find('visit-card'); hintButton = find('hintbtn'); aim = find('aim'); spreadEl = find('spread'); hitFlash = find('hitflash'); landing = find('landing'); trail = find('trail'); impactMark = find('impact');
       geometry = find('board'); holeG = find('holes'); pins = find('pins'); past = []; pastIds = new Set();
@@ -2344,6 +2447,7 @@ UI.archery = (() => {
       axeContactSummary = find('axe-contact-summary'); axeContactMarker = find('axe-contact-marker');
       axeSwipeSummary = find('axe-swipe-summary'); axeLogStatus = find('axe-log-status');
       axeSliders = [...axeDebug.querySelectorAll('input[data-axis]')];
+      if (!showAxeDiagnostics) axeDebug.remove();   // #695: out of the page unless ?axeDebug=1 (references stay valid)
       for (const slider of axeSliders) {
         const axis = slider.dataset.axis;
         slider.value = axeStart[axis];
@@ -2475,6 +2579,9 @@ UI.archery = (() => {
         resetView();
         announceAim(adjustPayload());
       };
+      const fineBox = find('fineaim');
+      fineBox.checked = fineAim();
+      fineBox.onchange = () => { try { localStorage.setItem('ar.fineAim', fineBox.checked ? '1' : '0'); } catch {} updateAdjustment(); };
       for (const slider of [aimX, aimY]) {
         slider.addEventListener('input', updateAdjustment);
         slider.addEventListener('focus', updateAdjustment);
@@ -2732,6 +2839,19 @@ UI.archery = (() => {
       cornerButton.setAttribute('aria-pressed', String(callCorner));
     }
 
+    // the middle of a named bed ("T20", "D16", "S5", "Bull", "Outer bull") in board units, for highlighting it
+    function bedPoint(name) {
+      if (!name) return null;
+      const [bull, outer, t0, t1, d0, edge] = view.radii;
+      if (name === 'Bull') return { x: 0, y: 0 };
+      if (name === 'Outer bull') return { x: 0, y: (bull + outer) / 2 };
+      const m = /^([SDT]?)(\d+)$/.exec(name);
+      const i = m ? view.numbers.indexOf(Number(m[2])) : -1;
+      if (i < 0) return null;
+      const r = m[1] === 'T' ? (t0 + t1) / 2 : m[1] === 'D' ? (d0 + edge) / 2 : (t1 + d0) / 2;
+      return { x: Math.sin(i * STEP) * r, y: Math.cos(i * STEP) * r };
+    }
+
     function paintHint() {
       const hint = callCorner
         ? { x: view.axeCorners[1][0], y: view.axeCorners[1][1], label: '7-point corner', reason: 'Either green target scores.' }
@@ -2741,7 +2861,12 @@ UI.archery = (() => {
       setText(hintAdvice, hintOn && hint ? `Aim for ${hint.label}. ${hint.reason ?? ''}`.trim() : '');
       hintButton.textContent = hintOn && hint ? `💡 Aim: ${hint.label}` : '💡 Hint';
       // the target itself lights up, in its own shape, then fades away; a new target or a new dart lights it again
-      const shape = hint && state?.hintsOk ? sectionShape(hint.x, hint.y) : '';
+      let shape = hint && state?.hintsOk ? sectionShape(hint.x, hint.y) : '';
+      // #694: with hints on and a finish in reach, the checkout's first bed glows on the board by itself
+      const bed = !hintOn && state?.hintsOk && mine() && !view.axeRings ? bedPoint(view.checkout?.[0]) : null;
+      if (bed) shape = `<g class="ar-darts-checkout-bed">${sectionShape(bed.x, bed.y)}</g>`;
+      // #696: a called corner lights both green 7-point targets (either one scores), hints or not
+      if (callCorner && view.axeCorners) shape = `<g class="ar-darts-corner-glow">${view.axeCorners.map(([cx, cy, radius]) => `<circle cx="${xAt(cx)}" cy="${yAt(cy)}" r="${radius * SCALE}"/>`).join('')}</g>`;
       if (aim.dataset.shape !== shape) {
         aim.dataset.shape = shape;
         aim.innerHTML = shape;
@@ -2809,10 +2934,14 @@ UI.archery = (() => {
       return { x: a * (0.8 * Math.sin(t * 3.5) + 0.2 * Math.sin(t * 8.3 + 1)), y: a * (0.75 * Math.sin(t * 4.7 + 2) + 0.25 * Math.sin(t * 2.1)) };
     }
 
+    // #692: with Fine aim on, the sliders move slowly round their middle and faster towards the ends, so the narrow
+    // triple and double beds are easier to settle on (a power curve keeps both ends reachable)
+    const fineAim = () => { try { return localStorage.getItem('ar.fineAim') === '1'; } catch { return false; } };
+    const sliderAt = (el) => { const u = Number(el.value) / 100; return fineAim() ? Math.sign(u) * Math.abs(u) ** 1.7 : u; };
     function adjustPayload() {
       const { x, y } = origin(), drift = aimSway();
-      const dx = Number(aimX.value) / 100 + drift.x - x;
-      return throwPayload(axePlacement ? dx : Math.min(-0.05, dx), Number(aimY.value) / 100 + drift.y - y, 0, 0);
+      const dx = sliderAt(aimX) + drift.x - x;
+      return throwPayload(axePlacement ? dx : Math.min(-0.05, dx), sliderAt(aimY) + drift.y - y, 0, 0);
     }
 
     function announceAim({ dx, dy, vx, vy }) {
@@ -2829,6 +2958,19 @@ UI.archery = (() => {
       const spread = 2 * (view.spreadBase + view.spreadPerPace * Math.hypot(vx, vy));
       const blade = axeBladeFeedback(vx, vy, radius <= 1);
       setText(aimStatus, `${target}. Spread radius ${Math.round(spread * 100)}% of the board radius.${blade ? ` ${blade}.` : ''}`);
+    }
+
+    // #695: while dragging an axe, a half-dial shows the spin it will land with: the green arc is blade-first
+    function spinGauge(spin) {
+      const g = root.querySelector('.ar-darts-spin');
+      if (!g) return;
+      g.toggleAttribute('hidden', !spin);
+      if (!spin) return;
+      const span = spin.limit * 3, at = (a) => Math.max(-90, Math.min(90, a / span * 90)) * Math.PI / 180;
+      const p = (a, r = 40) => `${(Math.sin(at(a)) * r).toFixed(1)} ${(-Math.cos(at(a)) * r).toFixed(1)}`;
+      g.querySelector('.ar-spin-ok').setAttribute('d', `M${p(-spin.limit)}A40 40 0 0 1 ${p(spin.limit)}`);
+      g.querySelector('.ar-spin-needle').setAttribute('transform', `rotate(${(at(spin.angle) * 180 / Math.PI).toFixed(1)})`);
+      g.classList.toggle('ok', Math.abs(spin.angle) <= spin.limit);
     }
 
     function axeBladeFeedback(vx, vy, onBoard) {
@@ -3051,7 +3193,10 @@ UI.archery = (() => {
           } else {
             K.burst(dst, t, { type: 'bandpass', f: 1950, q: 2, vol: 0.26, tau: 0.015 });
             K.mode(dst, t, 310, 0.12, 0.05);
+            // #697: the steel glances off: a bright, slightly detuned clang that rings on
+            [1120, 1687, 2534].forEach((f, k) => K.mode(dst, t + 0.004 * k, f, 0.06 / (k + 1), 0.35 - k * 0.08, { type: 'triangle' }));
           }
+          if (shot.value === 7) [0, 4, 7].forEach((n, k) => K.mode(dst, t + 0.12 + k * 0.07, 523 * 2 ** (n / 12), 0.05, 0.18));   // a called corner pays
           return;
         }
         const hit = !!shot.number;
@@ -3064,6 +3209,12 @@ UI.archery = (() => {
           K.mode(dst, t + 0.038, 420, 0.075, 0.042);
           K.mode(dst, t + 0.076, 510, 0.033, 0.026);
         }
+        // #697: outcome cues on top of the thud: a deep sisal thunk for trebles and bulls, a falling buzz for a
+        // bust, a little fanfare for a checkout
+        if (shot.multiplier === 3 || shot.number === 25) K.mode(dst, t + 0.01, 96, 0.14, 0.12);
+        const cue = K.at({ room: 'room', send: 0.2, vol: 0.5 });
+        if (shot.bust) { K.mode(cue, t + 0.18, 220, 0.09, 0.22, { type: 'sawtooth' }); K.mode(cue, t + 0.36, 165, 0.09, 0.3, { type: 'sawtooth' }); }
+        else if (shot.win) [0, 4, 7, 12].forEach((n, k) => K.mode(cue, t + 0.16 + k * 0.09, 659 * 2 ** (n / 12), 0.07, 0.25 + 0.1 * (k === 3)));
       });
     }
 
@@ -3137,9 +3288,20 @@ UI.archery = (() => {
       impactMark.classList.remove('ar-darts-impact-active');
     }
 
+    // #678: a triple or a bull pushes in on the dart for a moment (the whole tabletop, so every layer stays aligned)
+    function closeUp(shot) {
+      if (reduce() || view.axeRings || !(shot.multiplier === 3 || shot.number === 25)) return;
+      tabletop.style.setProperty('--zx', `${(shot.x === undefined ? 125 : xAt(shot.x)) / 2.5}%`);
+      tabletop.style.setProperty('--zy', `${(shot.y === undefined ? 125 : yAt(shot.y)) / 2.5}%`);
+      tabletop.classList.remove('ar-darts-closeup'); void tabletop.offsetWidth; tabletop.classList.add('ar-darts-closeup');
+      clearTimeout(closeUp.t); closeUp.t = setTimeout(() => tabletop.classList.remove('ar-darts-closeup'), 1500);
+    }
+
     function flashHit(shot) {
       clearImpact();
       flashSection(shot);
+      closeUp(shot);
+      if (!view.axeRings && (shot.multiplier === 3 || shot.number === 25 || shot.win)) darts3d?.flare?.(shot.x, shot.y, ownerColor(shot.o) || '#ffd780');   // #691
       const x = xAt(shot.x), y = yAt(shot.y);
       if (visibleImpact(shot.x, shot.y)) {
         impactMark.dataset.kind = shot.number === 25 ? 'bull' : shot.number ? 'hit' : 'miss';
@@ -3227,7 +3389,7 @@ UI.archery = (() => {
         spreadEl.style.top = `${yAt(o.y + preview.dy) / WIDTH * 100}%`;
         spreadEl.style.width = `${2 * radius * SCALE / WIDTH * 100}%`;
       }
-      aim.toggleAttribute('hidden', !(hintOn && view.hint && show));  // hiding and showing restarts the fade
+      aim.toggleAttribute('hidden', !(((hintOn && view.hint) || /ar-darts-(checkout-bed|corner-glow)/.test(aim.dataset.shape || '')) && show));  // hiding and showing restarts the fade
       swipeButton.hidden = !!view.roundRecap;
       held.toggleAttribute('hidden', !drawHand);
       guide.toggleAttribute('hidden', hand.aiming || !!view.axeRings);
@@ -3346,6 +3508,7 @@ UI.archery = (() => {
         const aim = stroke && origin();
         const alignment = stroke && axeBladeFeedback(stroke.vx, stroke.vy, Math.hypot(aim.x + stroke.dx, aim.y + stroke.dy) <= 1);
         axeLive.hidden = !flickReady && !alignment && (!axeDebug.open || !position);
+        spinGauge(stroke && alignment ? axeSwipeSpin(stroke.vx, stroke.vy) : null);
         axeCopyFlight.disabled = !position || !!alignment || flickReady;
         if (flickReady) {
           setText(axeLive, "Ready to release");
@@ -3384,7 +3547,7 @@ UI.archery = (() => {
       if (!view) return;
       let added = false;
       for (const d of view.darts) {
-        if (!d.number || pastIds.has(d.id) || d.id === flight?.shot.id) continue;
+        if (!(view.axeRings ? d.value || d.number : d.number) || pastIds.has(d.id) || d.id === flight?.shot.id) continue;   // axes count too (#680)
         pastIds.add(d.id);
         past.push({ x: d.x, y: d.y, seed: (d.id * 0.6180339) % 1 });
         added = true;
@@ -3491,6 +3654,12 @@ UI.archery = (() => {
       root.querySelector('.ar-darts-strip').replaceChildren(...view.seats.map((_, i) => {
         const chip = ctx.el('span', (view.next === i ? 'now' : '') + (view.active.includes(i) ? '' : ' out'));
         chip.append(ctx.el('i', '', player(i)?.name ?? '?'), ctx.el('b', '', total(i)));
+        if (cricket) {   // #693: each target's marks at a glance (15 16 17 18 19 20 Bull), without the side scoreboard
+          const mini = ctx.el('small', 'ar-darts-mini');
+          view.marks[i].forEach((m, k) => { const t = ctx.el('span', m === 3 ? 'shut' : '', ['·', '/', '×', '⊗'][m]); t.title = `${targets[k]}: ${m === 3 ? 'closed' : `${m} of 3`}`; mini.append(t); });
+          mini.setAttribute('aria-label', targets.map((t, k) => `${t} ${view.marks[i][k]}`).join(', '));
+          chip.append(mini);
+        }
         chip.style.setProperty('--pc', ownerColor(i) ?? '#888');
         return chip;
       }));

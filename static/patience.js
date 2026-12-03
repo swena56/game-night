@@ -15,7 +15,7 @@ const Patience = (() => {
     const K = cfg.key, P = cfg.prefix, NCOL = cfg.cols;
     let S, ctx, B, view, receivedAt = 0, tickTimer = 0, lastTick = 0, busy = false;
     let sel = null, drag = null, flyFrom = null, seenCards = null, seenRound = null, seenDone = false, ro = null;
-    let lastTap = { at: 0, card: null };
+    let lastTap = { at: 0, card: null }, keysOn = false;
     const $ = (id) => document.getElementById(P + id);
 
     function mount(main, side) {
@@ -39,6 +39,18 @@ const Patience = (() => {
       }
       $('Undo').onclick = () => send('undo');
       $('Hint').onclick = () => send('hint');
+      // #669: Space draws (where there's a stock), Z takes back, H asks for a hint
+      if (!keysOn) {
+        keysOn = true;
+        addEventListener('keydown', (e) => {
+          if (!$('Root')?.isConnected || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"]')) return;
+          const k = e.key.toLowerCase();
+          if (k === ' ' && B?.stock != null && live()) { e.preventDefault(); sel = null; ctx.sfx('flip'); send('draw'); }
+          else if (k === 'z' && !$('Undo').disabled) { e.preventDefault(); send('undo'); }
+          else if (k === 'h' && !$('Hint').hidden && !$('Hint').disabled) { e.preventDefault(); send('hint'); }
+        });
+      }
       $('Auto').onclick = () => send('auto');
       $('Bank').onclick = async () => {
         if (!live()) return;
@@ -117,10 +129,23 @@ const Patience = (() => {
       }
       return false;
     }
+    // a card is safe to send home when nothing in play could still need it as a place to build on:
+    // aces and twos, or when both foundations of the other colour are at least one below it (#669)
+    function safeHome(c) {
+      const r = rank(c);
+      if (r <= 2) return true;
+      const other = c[1] === 'H' || c[1] === 'D' ? ['C', 'S'] : ['H', 'D'];
+      return other.every((s) => (B.f[s] || 0) >= r - 1);
+    }
     // where a picked-up card should go when tapped again: home, then a column with cards, then an
-    // empty column, then a free cell
+    // empty column, then a free cell. A card that isn't safe home yet prefers a column with cards (#669)
     function best(src, cards) {
-      const order = [...SUITS].map((_, k) => `f${k}`).concat(
+      const homes = [...SUITS].map((_, k) => `f${k}`), built = B.t.map((col, k) => col.length ? `t${k}` : null).filter(Boolean);
+      if (cards.length === 1 && !safeHome(cards[0])) {
+        const keep = built.find((d) => legal(src, cards, d));
+        if (keep) return keep;
+      }
+      const order = homes.concat(
         B.t.map((col, k) => col.length ? `t${k}` : null).filter(Boolean),
         B.t.map((col, k) => col.length ? null : `t${k}`).filter(Boolean),
         (B.c || []).map((_, k) => `c${k}`));

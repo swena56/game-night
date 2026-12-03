@@ -91,6 +91,16 @@ ann.g.cards = [0, 0, 0]
 g.act(ann, {"type": "place", "land": t, "n": 1})
 g.act(ann, {"type": "trade"})
 refused("can't undo past a trade", lambda: g.act(ann, {"type": "unplace"}))
+# #661: the player picks which three banners to trade
+ann.g.cards = [0, 0, 1, 2, 3]
+refused("a chosen non-set is refused", lambda: g.act(ann, {"type": "trade", "cards": [0, 1, 2]}))
+refused("the same banner twice is refused", lambda: g.act(ann, {"type": "trade", "cards": [0, 0, 1]}))
+refused("out-of-range picks are refused", lambda: g.act(ann, {"type": "trade", "cards": [0, 1, 9]}))
+g.act(ann, {"type": "trade", "cards": [0, 1, 4]})
+check("a chosen set with the ⭐ goes, the rest stay", ann.g.cards == [1, 2], ann.g.cards)
+ann.g.cards = [0, 1, 2, 3, 0]
+g.act(ann, {"type": "trade"})
+check("with no choice the best set keeps the ⭐", 3 in ann.g.cards, ann.g.cards)
 
 # -- forts
 res = g.reserve

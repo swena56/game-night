@@ -20,6 +20,9 @@ def strength(c):
     return 20 if r == "T" else 15 if r == "2" else ORDER.index(r)
 
 
+BLIND_PAUSE = 1.8   # seconds a failed blind card shows on the pile before it's picked up (#666)
+
+
 class Palace(CardGame):
     id = "palace"
     solo_bots = 3
@@ -94,6 +97,12 @@ class Palace(CardGame):
             return True
         return strength(c) >= strength(top)
 
+    def need(self):
+        """What goes on the pile now, in words (#666: under the 🔻 7 rule a 7 asks for 7 or lower)."""
+        if self.s.get("seven") and rank(self.top()) == "7":
+            return "7 or lower (or a 2 or 10)"
+        return f"{pretty(self.top())} or higher"
+
     def playable(self, i):
         src = self.source(i)
         cards = self.hands[i] if src == "hand" else self.up[i] if src == "up" else []
@@ -143,6 +152,16 @@ class Palace(CardGame):
         if self.ok(c):
             return self.play(i, [c], blind=True)
         self.room.add_log(f"🙈 {self.nm(i)} turns up {pretty(c)}: it doesn't go!", "power")
+        # #666: the turned-up card sits on the pile a moment so the table sees it, then the pile is taken
+        self.pile.append(c)
+        self.flash = "🙈"
+        self.flipped = (i, c)
+        self.pause(lambda: self.take_flipped(i, c), BLIND_PAUSE)
+
+    def take_flipped(self, i, c):
+        if self.pile and self.pile[-1] == c:
+            self.pile.pop()
+        self.flipped = None
         self.pick_up(i, [c])
 
     # -- actions
@@ -240,8 +259,9 @@ class Palace(CardGame):
              "piles": [{"cards": ["??"] if self.stock else [], "count": len(self.stock), "label": "Stock", "corner": True},
                        {"cards": top, "fan": True, "count": len(self.pile) or None,
                         "label": ("↺ reset by a 2" if self.flash == "↺" and self.pile else
-                                  f"⏭ 8 skipped a player: play {pretty(self.top())} or higher" if self.flash == "⏭" and self.pile else
-                                  f"Play {pretty(self.top())} or higher" if self.pile else "🔥 Burned: play anything" if self.flash == "🔥" else "Empty: play anything")}],
+                                  f"🙈 {self.nm(self.flipped[0])} turned up {pretty(self.flipped[1])}: it doesn't go, so they take the pile" if self.flash == "🙈" and getattr(self, "flipped", None) else
+                                  f"⏭ 8 skipped a player: play {self.need()}" if self.flash == "⏭" and self.pile else
+                                  f"Play {self.need()}" if self.pile else "🔥 Burned: play anything" if self.flash == "🔥" else "Empty: play anything")}],
              "scores": {"title": "Cards left", "rows": [{"seat": k, "value": len(self.hands[k]) + len(self.up[k]) + len(self.down[k])}
                                                         for k in sorted(range(self.n), key=lambda k: len(self.hands[k]) + len(self.up[k]) + len(self.down[k]))],
                         "hint": f"2 resets · 10 burns · {self.burned} burned so far."}}

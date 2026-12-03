@@ -1,5 +1,5 @@
 UI.seabattle = (() => {
-  let S, ctx, layout = [], pick = 0, horizontal = true, sonarMode = false, torp = null, layoutFor = '', drag = null, dragged = false, N = 0;  // N: the sea's size (10 or 12)
+  let S, ctx, layout = [], pick = 0, horizontal = true, sonarMode = false, torp = null, layoutFor = '', drag = null, dragged = false, N = 0, lastPointer = 'mouse', torpAim = -1;  // N: the sea's size (10 or 12)
   const $ = (id) => document.getElementById(id);
   let seenShots = null, seenIncoming = null;
   // a ship drawn as a hull: rounded bow, square stern, joined along its length
@@ -41,21 +41,27 @@ UI.seabattle = (() => {
     $('sbSonar').onclick = () => { sonarMode = !sonarMode; torp = null; ctx.rerender(); if (sonarMode) ctx.toast('Tap the centre of the area to scan.'); };
     // 💥 torpedo: tap once to aim across, again to aim down, again to put it away; then tap the middle square
     $('sbTorp').onclick = () => {
-      torp = torp === null ? 'h' : torp === 'h' ? 'v' : null; sonarMode = false; ctx.rerender();
+      torp = torp === null ? 'h' : torp === 'h' ? 'v' : null; sonarMode = false; torpAim = -1; ctx.rerender();
       if (torp) ctx.toast(`Tap the middle of the line: three squares ${torp === 'h' ? 'across ↔' : 'down ↕'}.`);
     };
     // aiming the torpedo: the three squares it would hit light up under the finger or pointer
     $('sbEnemy').addEventListener('pointerover', (e) => {
-      const cells = [...$('sbEnemy').children];
-      cells.forEach((c) => c.classList.remove('aim'));
-      const i = cells.indexOf(e.target.closest?.('.sea-cell'));
-      if (!torp || i < 0) return;
-      const r = Math.floor(i / N), c = i % N;
-      for (const k of [-1, 0, 1]) {
-        const y = r + (torp === 'v' ? k : 0), x = c + (torp === 'h' ? k : 0);
-        if (y >= 0 && y < N && x >= 0 && x < N) cells[y * N + x].classList.add('aim');
-      }
+      if (e.pointerType !== 'mouse') return;   // a finger aims with a first tap instead (#660)
+      paintAim([...$('sbEnemy').children].indexOf(e.target.closest?.('.sea-cell')));
     });
+    $('sbEnemy').addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  }
+
+  // the three squares a torpedo aimed at cell i would hit
+  function paintAim(i) {
+    const cells = [...$('sbEnemy').children];
+    cells.forEach((c) => c.classList.remove('aim'));
+    if (!torp || i < 0) return;
+    const r = Math.floor(i / N), c = i % N;
+    for (const k of [-1, 0, 1]) {
+      const y = r + (torp === 'v' ? k : 0), x = c + (torp === 'h' ? k : 0);
+      if (y >= 0 && y < N && x >= 0 && x < N) cells[y * N + x].classList.add('aim');
+    }
   }
 
   function buildGrids(n) {
@@ -199,12 +205,13 @@ UI.seabattle = (() => {
     $('sbSonar').hidden = !sea.sonar;
     $('sbSonar').disabled = !ctx.myTurn;
     $('sbSonar').classList.toggle('on', sonarMode);
-    if (!sea.torpedo || !ctx.myTurn) torp = null;
+    if (!sea.torpedo || !ctx.myTurn) { torp = null; torpAim = -1; }
     $('sbTorp').hidden = !sea.torpedo;
     $('sbTorp').disabled = !ctx.myTurn;
     $('sbTorp').classList.toggle('on', !!torp);
     $('sbTorp').textContent = torp === 'h' ? '💥 Torpedo ↔' : torp === 'v' ? '💥 Torpedo ↕' : '💥 Torpedo';
     $('sbEnemy').classList.toggle('torp', !!torp);
+    if (torp && torpAim >= 0) paintAim(torpAim);   // keep the previewed line through a redraw
     // each fleet as ship silhouettes, one segment per square: hit squares of your own ships are marked,
     // and sunk ships are struck through
     const fleet = (label, ships, own) => {
@@ -279,8 +286,12 @@ UI.seabattle = (() => {
     if (!ctx.myTurn) return;
     const r = Math.floor(i / N), c = i % N;
     if (sonarMode) { sonarMode = false; return ctx.quiet(ctx.act('sonar', { r, c })); }
+    if (torp && lastPointer !== 'mouse' && torpAim !== i) {   // #660: on a touch screen the first tap shows the line, the second fires
+      torpAim = i; paintAim(i);
+      return ctx.toast('Tap the same square again to fire, or another square to move the line.');
+    }
     if (torp) {
-      const dir = torp; torp = null;
+      const dir = torp; torp = null; torpAim = -1;
       for (const cell of $('sbEnemy').children) cell.classList.remove('aim');
       ctx.sfx('whoosh');
       return ctx.quiet(ctx.act('torpedo', { r, c, dir }));

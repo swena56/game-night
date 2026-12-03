@@ -5,6 +5,7 @@ game ends after the last end, and ties go to a shoot-off. #177: the course (appl
 
     python3 tests/archery_rules.py
 """
+import math
 import os
 import sys
 import time
@@ -68,7 +69,7 @@ check("off the face scores nothing", A.score_at(A.FACE + 0.001, 0) == (0, False)
 # the game
 r, g, (ann, bo) = game(2, ends=2)
 check("2 players shoot 3 arrows each an end", len(g.order) == 6 and g.order.count(0) == 3)
-check("the first end is at 30 m", g.dist == 30)
+check("the first end is the nearest", g.dist == g.dist_of(1) == min(g.dist_of(e) for e in (1, 2)))
 check("the view hides the bias", "bias" not in g.view(ann)["archery"])
 still(g)
 me = next(p for p in (ann, bo) if p.id == r.turn)
@@ -110,7 +111,7 @@ g.act(other, {"type": "shoot", "ax": -dx, "ay": 0.0})
 check("without it the gust pushes the arrow", g.shot["x"] > 0.005, f"{g.shot['x']}")
 check("the end is over after six arrows", g.between and r.turn is None and len(g.ends_log) == 1)
 g.after_end()
-check("the second end is at 50 m", g.end_no == 2 and g.dist == 50 and not g.arrows)
+check("the second end is further away", g.end_no == 2 and g.dist == g.dist_of(2) and g.dist_of(2) > g.dist_of(1) and not g.arrows)
 still(g)
 me2 = r.players[r.turn]
 if me2 is me:
@@ -246,11 +247,11 @@ old.ready_at = 0
 check("an old save shoots and views", refused(old, r.players[r.turn], {"type": "shoot", "ax": 0.0, "ay": 0.0}) is None and old.view(ann)["archery"]["kind"] == "apple")
 check("a room pickles", pickle.loads(pickle.dumps(r)).game.kind == "apple")
 
-# timeouts shoot at the middle; bots play from any state, and the better ones score more
+# a timeout looses a rushed arrow well off the middle (#687); bots play from any state, and the better ones score more
 r, g, ps = game(3, ends=2)
 n0 = g.shots_done
 g.on_timeout()
-check("a timeout shoots at the middle", g.shots_done == n0 + 1 and g.shot["ax"] == 0)
+check("a timeout looses a rushed arrow, not one at the middle", g.shots_done == n0 + 1 and math.hypot(g.shot["ax"], g.shot["ay"]) > 0.3 * A.FACE, g.shot)
 p = r.players[r.turn]
 p.bot = "hard"
 t0 = time.time()
@@ -313,6 +314,41 @@ for course in ("301", "cricket", "clock", "countup", "archery"):
         else:
             g.on_timeout()
     check(f"solo {course} finishes", r.phase == "over", f"{n} steps")
+
+# #688: in the last end a bot far behind gambles on its fire arrow; one safely ahead never does
+r, g, ps = game(2, ends=2)
+g.end_no = g.total_ends
+i = g.seats.index(r.turn)
+g.fire[i] = True
+g.points[i], g.points[1 - i] = 0, 60
+check("far behind in the last end: fire", all(g.plan(i, "normal")[3] for _ in range(5)))
+g.points[i], g.points[1 - i] = 80, 0
+check("safely ahead in the last end: no fire", not any(g.plan(i, "hard")[3] for _ in range(5)))
+
+# #689: 2-end matches see every course and distance over many games
+kinds, dists = set(), set()
+for _ in range(40):
+    r, g, ps = game(2, ends=2)
+    kinds |= set(g.short_course)
+    dists |= set(g.short_dists)
+    assert g.dist == g.short_dists[0] and g.kind == g.short_course[0]
+check("2-end matches draw from all courses and distances", kinds == {"apple", "balloons", "swing"} and dists == set(A.DISTS), (kinds, dists))
+
+# #690: shoot-off arrows stay covered until every tied archer has loosed
+r, g, ps = game(2, ends=2)
+g.new_end(shootoff=[0, 1])
+first = r.players[r.turn]
+fi = g.seats.index(first.id)
+g.ready_at = 0
+g.act(first, {"type": "shoot", "ax": 0.0, "ay": 0.0})
+second = r.players[r.turn]
+v = g.view(second)["archery"]
+check("the first shoot-off arrow is hidden from the rival", v["arrows"] == [] and v["shot"] is None, v["arrows"])
+check("…but the shooter sees their own", len(g.view(first)["archery"]["arrows"]) == 1)
+check("…and the log doesn't give it away", "covered" in r.log[-1]["text"], r.log[-1]["text"])
+g.ready_at = 0
+g.act(second, {"type": "shoot", "ax": 0.0, "ay": 0.0})
+check("both arrows show once everyone has shot", len(g.view(second)["archery"]["arrows"]) == 2)
 
 print("\n" + ("all ok" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

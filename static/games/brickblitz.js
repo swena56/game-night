@@ -179,8 +179,17 @@ UI.brickblitz = (() => {
     const grid = new T.GridHelper(FH + 2, FH + 2, 0x3a3170, 0x231f4a);
     grid.scale.x = (FW + 1.2) / (FH + 2); grid.position.copy(at(0, FH / 2 - 0.5, -0.01)); scene.add(grid);
     const railMat = new T.MeshStandardMaterial({ color: 0x8b7aff, emissive: 0x5643ed, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.35 });
-    for (const sx of [-1, 1]) { const rail = new T.Mesh(new T.BoxGeometry(0.3, 0.5, FH + 1.6), railMat); rail.position.copy(at(sx * (FW / 2 + 0.15), FH / 2 - 0.3, 0.25)); rail.castShadow = true; scene.add(rail); }
-    const back = new T.Mesh(new T.BoxGeometry(FW + 0.6, 0.6, 0.3), railMat); back.position.copy(at(0, FH + 0.15, 0.3)); scene.add(back);
+    // #632: thicker rails with a bright top strip, so the field's edges read clearly on a phone
+    const capMat = new T.MeshBasicMaterial({ color: 0xd9d2ff });
+    for (const sx of [-1, 1]) {
+      const rail = new T.Mesh(new T.BoxGeometry(0.42, 0.55, FH + 1.6), railMat); rail.position.copy(at(sx * (FW / 2 + 0.21), FH / 2 - 0.3, 0.27)); rail.castShadow = true; scene.add(rail);
+      const cap = new T.Mesh(new T.BoxGeometry(0.16, 0.04, FH + 1.6), capMat); cap.position.copy(at(sx * (FW / 2 + 0.21), FH / 2 - 0.3, 0.56)); scene.add(cap);
+    }
+    const back = new T.Mesh(new T.BoxGeometry(FW + 0.84, 0.6, 0.36), railMat); back.position.copy(at(0, FH + 0.18, 0.3)); scene.add(back);
+    const backCap = new T.Mesh(new T.BoxGeometry(FW + 0.84, 0.04, 0.12), capMat); backCap.position.copy(at(0, FH + 0.18, 0.61)); scene.add(backCap);
+    // the open end below the paddle: a faint red line where a ball is lost
+    const drain = new T.Mesh(new T.PlaneGeometry(FW, 0.08), new T.MeshBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0.55 }));
+    drain.rotation.x = -Math.PI / 2; drain.position.copy(at(0, -0.9, 0.005)); scene.add(drain);
     const brickGeo = new T.BoxGeometry(BRICK_W, 0.5, BRICK_H);
     const edgeGeo = new T.EdgesGeometry(brickGeo);
     const edgeMat = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.38 });
@@ -214,11 +223,13 @@ UI.brickblitz = (() => {
       renderer.setSize(w, h, false); camera.aspect = w / h;
       camera.updateProjectionMatrix();
       // Fit the raised rails as well as the playfield, including on narrow screens.
-      const corners = [-FW / 2 - 0.3, FW / 2 + 0.3].flatMap(x =>
+      const corners = [-FW / 2 - 0.42, FW / 2 + 0.42].flatMap(x =>
         [-1.1, FH + 0.3].flatMap(y => [0, 0.6].map(z => at(x, y, z))));
+      // a tall phone stage looks down more steeply, so the far end isn't squeezed into a thin strip (#632)
+      const lean = 11.2 * Math.min(1, Math.max(0.32, (camera.aspect - 0.45) / 0.6));
       let scale = 1;
       for (let i = 0; i < 80; i++, scale *= 1.05) {
-        eye.set(0, 12.5 * scale, -FH / 2 + 11.2 * scale);
+        eye.set(0, 12.5 * scale, -FH / 2 + lean * scale);
         camera.position.copy(eye); camera.lookAt(target); camera.updateMatrixWorld();
         if (corners.every(p => { const v = p.clone().project(camera); return Math.abs(v.x) <= 0.94 && Math.abs(v.y) <= 0.94 && v.z < 1; })) break;
       }
@@ -267,7 +278,7 @@ UI.brickblitz = (() => {
         renderer.render(scene, camera);
       },
       dispose() {
-        ro.disconnect(); world.dispose(); edgeGeo.dispose(); edgeMat.dispose();
+        ro.disconnect(); world.dispose(); edgeGeo.dispose(); edgeMat.dispose(); capMat.dispose(); drain.material.dispose();
         scene.traverse((m) => { m.geometry?.dispose(); });
         Object.values(mats).concat(Object.values(partMats), Object.values(dropMats)).forEach((m) => m.dispose());
         renderer.dispose(); renderer.domElement.remove();
@@ -347,7 +358,8 @@ UI.brickblitz = (() => {
     if (F) {
       $('bbScore').textContent = F.score.toLocaleString();
       const mult = Math.min(3, 1 + 0.25 * F.chain);
-      $('bbLevel').textContent = F.done && F.left === 0 ? 'All levels cleared!' : `Level ${F.level} · ${F.left} left${F.chain >= 2 ? ` · 🔗 ×${+mult.toFixed(2)}` : ''}`;
+      const goal = S.brickblitz?.goal, race = goal ? ` · 🏁 ${Math.min(goal, F.level - (S.brickblitz.start || 1) + (F.done && F.left === 0 ? 1 : 0))}/${goal}` : '';
+      $('bbLevel').textContent = F.done && F.left === 0 ? 'All levels cleared!' : `Level ${F.level} · ${F.left} left${race}${F.chain >= 2 ? ` · 🔗 ×${+mult.toFixed(2)}` : ''}`;
     }
     const sec = Math.ceil(left);
     if (z.playing && sec !== tickSec) { if (sec <= 5 && sec > 0 && tickSec > sec) ctx.sfx('tick'); tickSec = sec; }

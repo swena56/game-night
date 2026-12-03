@@ -1967,7 +1967,11 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
 }
 // --app-h is the height actually visible (minus browser bars and the keyboard); boards size against it.
 // While typing on a phone, chrome around the game hides so the board and the input both stay in view.
+// (#635) a pinch-zoomed page shrinks the visual viewport by the zoom: measuring it then resized the board on every
+// step of the pinch, so the page jumped. While zoomed in, keep the layout measured at normal zoom.
+const pinchZoomed = () => (window.visualViewport?.scale || 1) > 1.01;
 function fitViewport() {
+  if (pinchZoomed()) return;
   const vv = window.visualViewport, h = vv ? vv.height : innerHeight;
   document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
   const typing = !!document.activeElement?.matches?.('#arena input, #arena textarea');
@@ -1984,7 +1988,7 @@ function fitViewport() {
 // the top; games size against it (style.css "fit-stage") instead of guessing the chrome's height.
 function measureStage() {
   const a = $('#arena');
-  if (!a || $('#game').hidden) return;
+  if (!a || $('#game').hidden || pinchZoomed()) return;
   const vv = window.visualViewport, h = vv ? vv.height : innerHeight;
   const dock = $('#dock'), dockH = dock && getComputedStyle(dock).display !== 'none' ? dock.offsetHeight : 0;
   const top = a.getBoundingClientRect().top + scrollY;

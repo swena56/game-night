@@ -317,9 +317,17 @@ class Board:
             self.state = "clear"
             self.walls = []
             self.until = now + CLEAR_PAUSE
+            # #677: the clear's bonuses, line by line, for the level-clear card
+            bits = [["Level " + str(self.level), 500 * self.level], ["❤️ Lives × " + str(self.lives), 250 * self.lives]]
             if self.timed:
-                self.score += int(max(0.0, level_time(self.level) - self.elapsed)) * TIME_BONUS * self.level
-            self.score += 500 * self.level + 250 * self.lives + max(0, int((self.pct - level_goal(self.level)) * 100)) * 40   # overshoot bonus: every % past the goal
+                secs = int(max(0.0, level_time(self.level) - self.elapsed))
+                if secs:
+                    bits.append([f"⏱ {secs}s to spare", secs * TIME_BONUS * self.level])
+            over = max(0, int((self.pct - level_goal(self.level)) * 100))   # overshoot bonus: every % past the goal
+            if over:
+                bits.append([f"🎯 {over}% past the goal", over * 40])
+            self.score += sum(v for _, v in bits)
+            self.clear_bits = bits
             self.emit("clear")
 
     def next_level(self, now=0.0):
@@ -380,6 +388,8 @@ class Board:
                "p": self.pickups, "gr": self.grow, "mu": min(5, 1 + self.streak // 2), "hd": max(0, round(self.hold - now, 1)), "sh": self.shield, "slow": max(0, round(self.slow_until - now, 1)),
                "ev": [self.event_id, self.event], "rev": self.rev,
                "tl": math.ceil(level_time(self.level) - self.elapsed) if self.timed else None, "rush": round(self.rush, 2)}
+        if self.state == "clear":
+            out["cb"] = getattr(self, "clear_bits", [])
         if full:
             out["g"] = self.grid_str()
         return out

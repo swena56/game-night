@@ -180,6 +180,12 @@ UI.garden = (() => {
 
   // -- the garden
 
+  async function aimHint(r, c) {
+    if (!canHint() || !S.hintsOk || v.grid[r][c]) return;
+    const cost = v.hintCost ?? 1;
+    if (await ctx.ask(`Water this word? A 💧 shows one of its letters for −${cost} (you have ${v.drops} 💧).`, { ok: `💧 Water it · −${cost}` })) send('hint', { r, c });
+  }
+
   function buildGrid() {
     const grid = $('gdGrid');
     grid.innerHTML = '';
@@ -188,7 +194,9 @@ UI.garden = (() => {
     for (let r = 0; r < v.h; r++) {
       for (let c = 0; c < v.w; c++) {
         const has = v.grid[r][c] != null;
-        grid.append(ctx.el('span', has ? 'gd-c' : 'gd-c gd-x'));
+        const cell = ctx.el('span', has ? 'gd-c' : 'gd-c gd-x');
+        if (has) cell.onclick = () => aimHint(r, c);   // #670: tap a square of an unfound word to water that word
+        grid.append(cell);
       }
     }
   }
@@ -261,8 +269,10 @@ UI.garden = (() => {
     $('gdRoot').classList.toggle('over', v.stage !== 'play');
 
     const bonus = $('gdBonus'); bonus.innerHTML = '';
+    // #670: the bonus count shows from the start, so new players know bonus words earn drops
+    bonus.append(ctx.el('span', 'gd-bl', v.bonus.length ? `Bonus words · ${v.dropEvery - (v.bonus.length % v.dropEvery)} more for a 💧`
+      : `🌱 Bonus words: 0 · find ${v.dropEvery} other real words for a free 💧`));
     if (v.bonus.length) {
-      bonus.append(ctx.el('span', 'gd-bl', `Bonus words · ${v.dropEvery - (v.bonus.length % v.dropEvery)} more for a 💧`));
       for (const w of [...v.bonus].reverse()) bonus.append(ctx.el('span', 'gd-bw', w));
     }
     if (newGarden && v.stage === 'play' && v.round === 1 && !v.bonus.length && v.found === 0) say('Drag across the letters, or tap them, to spell a word.', '');

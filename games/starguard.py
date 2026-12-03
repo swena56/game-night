@@ -671,7 +671,9 @@ class StarGuard(Game):
             "pu": [[r(u[0]), r(u[1]), u[2]] for u in self.pups],
             "ev": [event[:4] for event in getattr(self, "pickup_events", []) if t - event[4] <= 2.0],
             "uf": r(self.ufo[0]) if getattr(self, "ufo", None) else None,
-            "bo": [r(self.boss["x"]), r(self.boss["y"]), round(self.boss["hp"]), self.boss["max"], int(bool(self.boss.get("rage")))] if self.boss else None,
+            # the 6th number: seconds to the boss's next spread, so screens can show it winding up (#674)
+            "bo": [r(self.boss["x"]), r(self.boss["y"]), round(self.boss["hp"]), self.boss["max"], int(bool(self.boss.get("rage"))),
+                   round(max(0.0, self.alien_fire - t), 2)] if self.boss else None,
             "lv": self.lives, "wv": self.wave, "st": self.stage, "intro": round(max(0.0, self.stage_until - t), 1) if self.stage == "intro" else 0,
         }
 

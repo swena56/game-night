@@ -110,5 +110,35 @@ for seed in range(6):
 check("bots stop when their time is up", all(o.g.vt >= 90 for o in r.players.values()))
 check("hard bots beat easy ones", wins["hard"] >= 5, wins)
 
+# #633: start at a later level; a level race ends the moment someone clears enough levels
+r = Room(2)
+r.settings.update(start=5, goal=3)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(2))
+p0, p1 = r.players["p0"], r.players["p1"]
+check("start level: everyone begins on level 5", p0.g.level == 5 and p0.g.left == B.needed(g.levels[4]), p0.g.level)
+check("the view carries start and goal", g.view(p0)["brickblitz"]["start"] == 5 and g.view(p0)["brickblitz"]["goal"] == 3)
+for lv in (6, 7):
+    g.act(p0, {"type": "progress", "score": 500 * lv, "level": lv, "left": 20, "chain": 1})
+check("two levels cleared: still racing", r.phase == "playing" and p0.g.cleared == 2)
+g.act(p0, {"type": "progress", "score": 4000, "level": 8, "left": 20, "chain": 1})
+check("third clear wins the race at once", r.phase == "over" and r.result[0] is p0, r.result)
+r = Room(2)
+r.settings.update(start=99, goal=7)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(2))
+check("bad settings fall back to level 1 and the clock", r.players["p0"].g.level == 1 and g.goal() == 0)
+r = Room(2, ("hard", "easy"))
+r.settings.update(goal=3, time=240)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(3))
+for _ in range(5000):
+    for o in r.players.values():
+        o.g.next_at = 0
+    if r.phase != "playing" or not g.bot_ready():
+        break
+    g.bot_tick()
+check("bots can win a level race", r.phase == "over" and r.result[0] and r.result[0].g.cleared >= 3, r.result)
+
 print("all ok" if not fails else "FAILED")
 sys.exit(1 if fails else 0)

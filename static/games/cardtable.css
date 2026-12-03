@@ -95,3 +95,28 @@ body.lowgfx .ct-table::after { display: none; }
 .eleusis-notebook label { display: block; font-weight: bold; margin-bottom: .35rem; }
 .eleusis-notebook textarea { box-sizing: border-box; width: 100%; min-height: 6rem; resize: vertical; }
 .eleusis-notebook .hint { margin: .35rem 0; }
+
+/* #663: cards grouped on the table: melds (coloured underline per meld), laid-off cards, deadwood (dimmed);
+   a small gap opens before each new group */
+.ct-tag { position: relative; }
+.ct-tag::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: -5px; height: 3px; border-radius: 3px; background: var(--ct-g, #7dffb0); }
+.ct-tag[data-g="1"] { --ct-g: #7fc8ff; }
+.ct-tag[data-g="2"] { --ct-g: #ffd54a; }
+.ct-tag[data-g="3"] { --ct-g: #ff9ad5; }
+.ct-lay { --ct-g: #c9a6ff; }
+.ct-dead { filter: saturate(.55) brightness(.9); }
+.ct-dead::after { background: #ff6b6b; height: 2px; }
+.ct-gstart:not(:first-child) { margin-left: 10px !important; }
+/* #664: hand sort toggle and the timed-window bar */
+.ct-handbar { display: flex; justify-content: flex-end; min-height: 0; }
+.ct-sort { font-size: 12px; padding: 3px 10px; min-height: 0; border-radius: 999px; opacity: .85; }
+.ct-sort[hidden] { display: none; }
+.ct-clock { width: min(220px, 70%); height: 6px; margin: 6px auto 0; border-radius: 6px; background: #ffffff22; overflow: hidden; }
+.ct-clock i { display: block; height: 100%; background: linear-gradient(90deg, #ff6b6b, #ffd54a); transform-origin: left; transition-property: transform; transition-timing-function: linear; }
+.ct-hint { white-space: pre-line; }   /* #665: multi-line hints (Mao penalties seen) */
+/* #667: a results card in the middle of the felt */
+.ct-standings { display: grid; gap: 3px; min-width: min(240px, 70vw); margin: 6px auto 0; padding: 8px 12px; border-radius: 12px; background: #0b1f17e6; border: 1px solid #ffd54a66; box-shadow: 0 6px 18px #0007; font-size: 13px; z-index: 2; position: relative; }
+.ct-standings > b { text-align: center; color: #ffe17a; margin-bottom: 2px; }
+.ct-st-row { display: flex; justify-content: space-between; gap: 12px; }
+.ct-st-row .v { font-variant-numeric: tabular-nums; font-weight: 700; }
+.ct-st-row.me { color: var(--accent, #ffd54a); }

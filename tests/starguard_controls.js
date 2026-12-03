@@ -83,13 +83,18 @@ ui.fast({ ...h, lv: 4 }); now += 16; frame(now);
 assert.equal(flashes, 0, 'reduced motion suppresses the damage flash');
 motion = true;
 ui.fast(h);
-const event = (extra = {}) => ({ pointerId: 1, button: 0, clientX: 250, preventDefault() {}, ...extra });
+const event = (extra = {}) => ({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: 250, preventDefault() {}, ...extra });
 ids.sgCanvas.events.pointermove(event({ clientX: 400 }));
 assert.equal(sent.length, 0, 'hover must not steer');
 ids.sgCanvas.events.pointerdown(event());
 ids.sgCanvas.events.pointermove(event({ clientX: 300 }));
 ids.sgCanvas.events.pointerup(event({ clientX: 450 }));
 assert.equal(sent.at(-1), 0.9, 'release sends the final target even inside the throttle interval');
+// #674: a finger steers relative to where it lands: sliding 50px of a 500px canvas moves the ship W/10 × gain
+ids.sgCanvas.events.pointerdown(event({ pointerType: 'touch', pointerId: 2, clientX: 100 }));
+ids.sgCanvas.events.pointerup(event({ pointerType: 'touch', pointerId: 2, clientX: 50 }));
+assert(Math.abs(sent.at(-1) - (0.9 - (50 / 500) * h.W * 1.25)) < 1e-3, `touch drag is relative (${sent.at(-1)})`);
+ids.sgCanvas.events.pointerdown(event({ pointerId: 3, clientX: 450 })); ids.sgCanvas.events.pointerup(event({ pointerId: 3, clientX: 450 }));   // back to 0.9
 const key = (key, repeat = false) => ({ key, repeat, target: { closest: () => false }, preventDefault() {} });
 listeners.keydown(key(' ')); listeners.keydown(key(' ', true));
 assert.equal(actions.length, 1, 'holding space spends only one bomb');

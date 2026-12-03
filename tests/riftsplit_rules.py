@@ -101,5 +101,18 @@ f = R.Board(random.Random(4), 1, timed=False)
 f.elapsed = 500
 f.step(R.STEP, 10.0)
 check("the clock can be switched off", f.rush == 1 and f.public(10.0)["tl"] is None)
+# #677: a clear lists its bonuses for the level-clear card, and they add up to the score it earned
+h = R.Board(random.Random(5), 2)
+h.balls = [[20.5, 12.0, 0.0, 0.0]]
+h.elapsed = 10.0
+h.filled = int((R.level_goal(2) + 0.05) * R.W * R.H) + 1
+before = h.score
+h.step(R.STEP, 20.0)
+cb = h.public(20.0).get("cb")
+check("a clear sends its bonus lines", h.state == "clear" and cb and cb[0][0] == "Level 2", cb)
+check("…which add up to the points it earned", sum(v for _, v in cb) == h.score - before, (cb, h.score - before))
+check("…including time to spare and overshoot", any("to spare" in k for k, _ in cb) and any("past the goal" in k for k, _ in cb), cb)
+h.next_level(25.0)
+check("no bonus lines once the next level starts", "cb" not in h.public(25.0))
 print("FAILED" if fails else "all ok")
 sys.exit(1 if fails else 0)

@@ -129,6 +129,14 @@ def trade_value(n):
     return TRADES[n] if n < len(TRADES) else TRADES[-1] + 5 * (n - len(TRADES) + 1)
 
 
+def is_set(kinds):
+    """Three banners that trade: three alike or one of each, ⭐ (3) standing in for anything."""
+    if len(kinds) != 3:
+        return False
+    plain = [k for k in kinds if k != 3]
+    return len(set(plain)) <= 1 or len(set(plain)) == len(plain)
+
+
 def find_set(hand):
     """Indices of a tradeable set in `hand` (wilds used last), or None."""
     by = {k: [i for i, c in enumerate(hand) if c == k] for k in range(4)}
@@ -492,7 +500,16 @@ class Realm(Game):
     def do_trade(self, p, s, a):
         if self.phase != "draft":
             raise GameError("Trade banners while drafting.")
-        pick = find_set(p.g.cards)
+        chosen = a.get("cards")
+        if chosen is not None:   # #661: the player picks which three banners go
+            if (not isinstance(chosen, list) or len(chosen) != 3 or len(set(chosen)) != 3
+                    or not all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(p.g.cards) for i in chosen)):
+                raise GameError("Pick three of your banners.")
+            if not is_set([p.g.cards[i] for i in chosen]):
+                raise GameError("Those three don't make a set: three alike or one of each (⭐ is wild).")
+            pick = list(chosen)
+        else:
+            pick = find_set(p.g.cards)
         if pick is None:
             raise GameError("You don't have a set to trade.")
         got = trade_value(self.trades)

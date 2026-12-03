@@ -356,8 +356,30 @@ class Go(Game):
         c = self.color(p)
         return "" if not c else f"{'⚫' if c == 'b' else '⚪'} {self.captures[c]} caught"
 
+    def ko_points(self):
+        """Empty points the player to move can't take because the capture would repeat a position (#658).
+        Only a capture can repeat one, so just the last liberties of the rival's groups in atari are checked."""
+        if self.room.turn not in self.seats:
+            return []
+        color = "bw"[self.seats.index(self.room.turn)]
+        opp = "w" if color == "b" else "b"
+        n, seen, out = len(self.board), set(), []
+        for r in range(n):
+            for c in range(n):
+                if self.board[r][c] != opp or (r, c) in seen:
+                    continue
+                stones, libs = group(self.board, r, c)
+                seen |= set(stones)
+                if len(libs) == 1:
+                    (y, x), = libs
+                    res = place(self.board, y, x, color)
+                    if res and key(res[0]) in self.history and [y, x] not in out:
+                        out.append([y, x])
+        return out
+
     def view(self, p):
         return {"go": {"board": self.board, "seats": self.seats, "me": self.color(p), "last": self.last,
+                       "ko": self.ko_points(),
                        "captures": self.captures, "score": self.scores(), "passes": self.passes, "komi": self.komi,
                        "territory": [[r, c, owner] for region, owner in regions(self.board) if owner
                                      for r, c in region],
@@ -380,10 +402,11 @@ class Go(Game):
         n = len(self.board)
         b = self.board
         found = []
+        atari = self.s.get("variant") == "atari"
         # Settled areas: don't fill our own territory or throw stones into small enemy pockets.
         skip = set()
         for region, owner in regions(b):
-            if owner == color or (owner == opp and len(region) < 8 and self.moves > n):
+            if not atari and (owner == color or (owner == opp and len(region) < 8 and self.moves > n)):
                 skip |= region
         for r in range(n):
             for c in range(n):
@@ -396,15 +419,17 @@ class Go(Game):
                     continue
                 nb, captured = res
                 score = captured * 10
+                if captured and atari:
+                    score += 1000  # Atari Go: the first capture wins on the spot
                 stones, libs = group(nb, r, c)
                 if len(libs) == 1 and not captured:
-                    score -= 12 + 3 * len(stones)  # self-atari
+                    score -= 12 + 3 * len(stones) + (400 if atari else 0)  # self-atari (in Atari Go it loses)
                 for y, x in neighbors(n, r, c):
                     v = b[y][x]
                     if v == color:
                         _, old_libs = group(b, y, x)
                         if len(old_libs) == 1 and len(libs) > 1:
-                            score += 8 + 2 * len(stones)  # rescue a group in atari
+                            score += 8 + 2 * len(stones) + (200 if atari else 0)  # rescue a group in atari
                     elif v == opp and nb[y][x] == opp:
                         o_stones, o_libs = group(nb, y, x)
                         if len(o_libs) == 1:
@@ -454,7 +479,9 @@ class Go(Game):
         noise = {"easy": 12, "normal": 4, "hard": 1.5}[p.bot]
         found = self.candidates(color, noise)
         best, best_score = (found[0][1:], found[0][0]) if found else (None, -1e9)
-        shortlist = {9: 12, 13: 6}.get(n, 0) if p.bot == "hard" else 0
+        atari = self.s.get("variant") == "atari"
+        # Monte Carlo playouts score area, which is the wrong goal in Atari Go (first capture wins)
+        shortlist = {9: 12, 13: 6}.get(n, 0) if p.bot == "hard" and not atari else 0
         if shortlist and best_score >= 1.5 and self.moves < n * n * 2:
             top = [m for m in found if m[0] >= 1.5][:shortlist]
             if len(top) > 1:
@@ -466,6 +493,8 @@ class Go(Game):
             res = self.try_move(n // 2, n // 2, color)
             if res:
                 return self.play(p, n // 2, n // 2, res)
+        if atari and best is not None:   # Atari Go: passing only hands the rival time; play on (#658)
+            return self.play(p, *best)
         if best is None or best_score < 1.5 or (self.passes and ahead) or self.moves > n * n * 2:
             return self.do_pass(p)
         self.play(p, *best)

@@ -66,7 +66,10 @@ UI.moonshot = (() => {
       if (now === was) continue;
       if (now === 0 && was > 0 && m.dice?.[0] === 1 && m.dice?.[1] === 1) { Kit.callout('💥 CRASH', 'bad'); ctx.sfx('boom'); ctx.buzz(90); }
       else if (now > was) { ctx.sfx('whoosh'); if (m.tiles[now] === 'star' || m.tiles[now - 5] === 'star') Kit.flyText(cell, '⭐ +5', 'gold'); }
-      else Kit.flyText(cell, m.tiles[now + 5] === 'meteor' ? '☄️ −5' : '🌀', 'bad');
+      else {   // #676: the server says why it went back: a meteor, a bump, or a wormhole swap
+        const why = m.knocks?.[pid] ?? (m.tiles[now + 5] === 'meteor' ? 'meteor' : 'wormhole');
+        Kit.flyText(cell, { meteor: '☄️ −5', bump: '💥 −3', wormhole: '🌀 swap' }[why] || '⬇', 'bad');
+      }
     }
     shownPos = { ...m.pos };
     // real dice with pips, tumbling in on a fresh roll

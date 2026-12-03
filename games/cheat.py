@@ -146,6 +146,7 @@ class Cheat(CardGame):
             if t == "call":
                 return self.do_call(i)
             self.waiting.discard(i)
+            self.believed.add(i)
             if not self.waiting:
                 self.window_closed()
             return
@@ -181,6 +182,7 @@ class Cheat(CardGame):
             if self.bot_calls(i, level):
                 return self.do_call(i)
             self.waiting.discard(i)
+            self.believed.add(i)
             if not self.waiting:
                 self.window_closed()
 
@@ -266,6 +268,12 @@ class Cheat(CardGame):
     def table(self, p, i):
         c, rv = self.claim, self.reveal
         info = [{"count": len(self.hands[k]), "tags": [f"🐽 {self.catches[k]}"] if self.catches[k] else []} for k in range(self.n)]
+        if self.stage == "call" and not self.after:   # #664: who has answered the call so far
+            for k in range(self.n):
+                if k in getattr(self, "believed", ()):
+                    info[k]["tags"].append("✓ believes")
+                elif k in self.waiting:
+                    info[k]["tags"].append("🤔 deciding")
         piles = []
         banner = None
         if rv:
@@ -279,6 +287,10 @@ class Cheat(CardGame):
         t = {"info": info, "piles": piles, "banner": banner, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Cards left", "rows": [{"seat": k, "value": len(self.hands[k])} for k in sorted(range(self.n), key=lambda k: len(self.hands[k]))],
                         "hint": "Fewest cards is closest to winning."}}
+        t["sortable"] = True   # #664: claims are by rank, so let players sort their hand by rank
+        if self.stage == "call" and not self.after and self.room.deadline:
+            t["clock"] = {"left": round(max(0.0, self.room.deadline - time.time()), 2), "total": self.s.get("window", 6),
+                          "end": self.room.deadline}
         mine = i is not None and self.room.turn == p.id and self.stage == "play"
         opts = self.claimable()
         if mine:

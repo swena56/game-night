@@ -136,6 +136,10 @@ const Banner3D = (() => {
         const col = mesh(geo(new T.CylinderGeometry(0.12, 0.14, 0.6 + (n % 3) * 0.35, 14)), M.white, p.x + 0.26, 0.55 + n * 0.1, p.z - 0.26);
         field.add(col);
         const vine = mesh(geo(new T.TorusGeometry(0.15, 0.03, 6, 14)), M.leaf2, p.x + 0.26, 0.45, p.z - 0.26); vine.rotation.x = Math.PI / 2; field.add(vine);
+        // #719: moss on the broken stones and a crenellated top edge, so a ruin never looks like open ground
+        const moss = mesh(geo(new T.CylinderGeometry(0.3, 0.34, 0.04, 10)), mat('#4e6b34', { roughness: 1 }), p.x - 0.12, 0.33 + n * 0.12 + 0.02, p.z + 0.1);
+        moss.scale.set(1, 1, 0.7); field.add(moss);
+        for (let k = 0; k < 3; k++) field.add(mesh(geo(new T.BoxGeometry(0.2, 0.14, 0.2)), M.stone2, p.x - 0.3 + k * 0.3, 0.38 + n * 0.12, p.z - 0.36));
       });
       // trees, rocks, grass tufts and flowers round the moat (fixed places, so the scene is the same each time)
       const trunk = geo(new T.CylinderGeometry(0.08, 0.12, 0.6, 8)), crown = geo(new T.ConeGeometry(0.55, 1.3, 10)), crown2 = geo(new T.IcosahedronGeometry(0.55, 1));
@@ -276,7 +280,7 @@ const Banner3D = (() => {
         const wing = new T.Shape(); wing.moveTo(0, 0); wing.lineTo(0.48, 0.3); wing.lineTo(0.4, 0.05); wing.lineTo(0.3, 0.1); wing.lineTo(0.22, -0.05); wing.lineTo(0.12, 0.02); wing.lineTo(0, -0.1);
         const wg = geo(new T.ShapeGeometry(wing)), wm = mat(new T.Color(c).getStyle(), { side: T.DoubleSide, roughness: 0.7, transparent: true, opacity: 0.92 });
         for (const s of [-1, 1]) {
-          const w = mesh(wg, wm, s * 0.08, 0.46, -0.04); w.rotation.set(-0.3, s > 0 ? -0.35 : Math.PI + 0.35, s * 0.15); g.add(w);
+          const w = mesh(wg, wm, s * 0.08, 0.46, -0.04); w.rotation.set(-0.3, s > 0 ? -0.35 : Math.PI + 0.35, s * 0.15); w.name = s > 0 ? 'wingR' : 'wingL'; g.add(w);
         }
         const tail = mesh(geo(new T.ConeGeometry(0.07, 0.42, 10)), skin, 0, 0.22, -0.36); tail.rotation.x = -1.9; g.add(tail);
         g.scale.setScalar(1.12);
@@ -297,7 +301,8 @@ const Banner3D = (() => {
         const flagGeo = geo(new T.PlaneGeometry(0.46, 0.3, 10, 1)), pa = flagGeo.attributes.position;
         for (let k = 0; k < pa.count; k++) { const x = pa.getX(k); pa.setZ(k, Math.sin((x + 0.23) * 9) * 0.04 * (x + 0.23) * 3); }
         flagGeo.computeVertexNormals();
-        g.add(mesh(flagGeo, mat(new T.Color(c).getStyle(), { side: T.DoubleSide, roughness: 0.8 }), 0.12, 0.98, 0));
+        const flag = mesh(flagGeo, mat(new T.Color(c).getStyle(), { side: T.DoubleSide, roughness: 0.8 }), 0.12, 0.98, 0);
+        flag.name = 'flag'; g.add(flag);   // #722: it ripples while idle
         g.add(mesh(geo(new T.CylinderGeometry(0.12, 0.16, 0.12, 12)), M.stone, -0.12, 0.12, 0));
         return g;
       },
@@ -333,16 +338,30 @@ const Banner3D = (() => {
       return s;
     }
     const RANK = { D: '8', T: '7', K: '6', P: '5', G: '4', M: '3', C: '2', A: '1', S: '🪤', B: '🚩' };
+    // #723: each kind (in each colour) is built once; pieces are clones sharing its geometry and materials
+    const models = new Map();
+    function modelFor(kind, color) {
+      const key = `${kind || '?'}|${color}`;
+      if (!models.has(key)) models.set(key, kind ? KIND[kind](color) : shrouded(color));
+      return models.get(key).clone(true);
+    }
     function piece(p, facing) {
       const g = new T.Group();
       const plinth = mesh(G.plinth, mat(p.color, { roughness: 0.35, metalness: 0.25 }), 0, 0, 0); g.add(plinth);
       const rim = new T.Mesh(G.rim, M.gold); rim.rotation.x = Math.PI / 2; rim.position.y = 0.1; g.add(rim);
-      const model = p.kind ? KIND[p.kind](p.color) : shrouded(p.color);
+      const model = modelFor(p.kind, p.color);
       model.position.y = 0.1; model.rotation.y = facing; g.add(model);
       const top = p.kind === 'B' ? 1.45 : p.kind === 'D' || p.kind === 'T' ? 1.25 : p.kind === 'S' ? 0.6 : 1.18;
       const b = p.kind ? (p.kind === 'S' || p.kind === 'B' ? null : badge(RANK[p.kind], p.color, false)) : badge('?', p.color, true);
       if (b) { b.position.y = top; g.add(b); }
-      if (p.peek) { const r = new T.Mesh(G.rim, mat('#9b7bff', { emissive: '#6b4bff', emissiveIntensity: 0.8 })); r.rotation.x = Math.PI / 2; r.position.y = 0.14; r.scale.setScalar(1.12); g.add(r); }
+      if (p.peek) {
+        const r = new T.Mesh(G.rim, mat('#9b7bff', { emissive: '#6b4bff', emissiveIntensity: 0.8 })); r.rotation.x = Math.PI / 2; r.position.y = 0.14; r.scale.setScalar(1.12); g.add(r);
+        const eye = badge('🔭', '#9b7bff', true);   // #727: a floating spyglass over a piece only you have looked at
+        if (eye) { eye.position.set(0.28, top + 0.1, 0); eye.scale.setScalar(0.24); g.add(eye); }
+      } else if (!p.kind && p.moved) {   // #726: a hidden enemy that has moved (so it isn't a snare or the banner)
+        const foot = badge('👣', p.color, true);
+        if (foot) { foot.position.set(0.28, top + 0.08, 0); foot.scale.setScalar(0.22); g.add(foot); }
+      }
       g.userData.model = model;
       return g;
     }
@@ -408,13 +427,23 @@ const Banner3D = (() => {
         pieces.children.forEach((g) => { if (g.userData.sel && !anims.length) g.position.y = 0.12 + 0.06 * k; });
         if (now - (frameLoop.lastPulse || 0) > 33) { frameLoop.lastPulse = now; dirty = true; }
       }
+      // #722: flags ripple and dragons beat their wings while idle (not on low graphics), at ~20 fps
+      let idle = false;
+      if (!low && !document.hidden) {
+        const t = now / 1000;
+        pieces.traverse((o) => {
+          if (o.name === 'flag') { idle = true; o.rotation.y = 0.18 * Math.sin(t * 2.6 + o.id); o.scale.x = 1 + 0.04 * Math.sin(t * 5.1 + o.id); }
+          else if (o.name === 'wingR' || o.name === 'wingL') { idle = true; const s = o.name === 'wingR' ? 1 : -1; o.rotation.z = s * (0.15 + 0.12 * Math.sin(t * 2.2 + (o.parent?.id || 0))); }
+        });
+        if (idle && now - (frameLoop.lastIdle || 0) > 50) { frameLoop.lastIdle = now; dirty = true; }
+      }
       if (dirty || shaking) {
         place(); GL3.tickShake(camera, dt);
         if (lightDirty) { stg.relight(); lightDirty = false; }
-        if (anims.length || camera.userData.shake) renderer.render(scene, camera); else renderer.renderStill(scene, camera);   // still: full resolution
+        if (anims.length || camera.userData.shake || idle) renderer.render(scene, camera); else renderer.renderStill(scene, camera);   // still: full resolution
         dirty = false;
       }
-      if (anims.length || camera.userData.shake || (pulsing && !low) || Math.abs(dist - zoomTo) > 0.004) kick(); else lastT = 0;
+      if (anims.length || camera.userData.shake || (pulsing && !low) || idle || Math.abs(dist - zoomTo) > 0.004) kick(); else lastT = 0;
     }
     const kick = () => { if (!raf) raf = requestAnimationFrame(frameLoop); };
     const ease = (t) => 1 - (1 - t) ** 3;
@@ -437,6 +466,25 @@ const Banner3D = (() => {
         puffs.forEach((p) => { p.position.set(x + p.userData.d[0] * 0.38 * ease(k), 0.05 + 0.12 * k, z + p.userData.d[1] * 0.38 * ease(k)); p.scale.setScalar(1 + k * 1.6); });
         mt.opacity = 0.6 * (1 - k);
       }, done() { puffs.forEach((p) => fx.remove(p)); g1.dispose(); mt.dispose(); } });
+    }
+    const pieceKind = (g) => g?.userData?.sig?.split('|')[0] || null;   // the kind a pooled piece shows (null when hidden)
+    function dashTrail(f, t, start, dur, color) {
+      if (low) return;
+      const n = Math.max(3, Math.round(Math.hypot(t.x - f.x, t.z - f.z) * 2.2));
+      const g1 = new T.CircleGeometry(0.22, 16); g1.rotateX(-Math.PI / 2);
+      const mt = new T.MeshBasicMaterial({ color: new T.Color(color || '#ffffff'), transparent: true, opacity: 0, depthWrite: false });
+      const marks = [];
+      for (let k = 0; k < n; k++) { const m = new T.Mesh(g1, mt.clone()); m.position.set(f.x + (t.x - f.x) * (k / n), 0.03, f.z + (t.z - f.z) * (k / n)); m.scale.setScalar(0.6 + 0.4 * (k / n)); fx.add(m); marks.push(m); }
+      anims.push({ start, dur: dur + 600, step(u) {
+        const head = Math.min(1, u * (dur + 600) / dur);
+        marks.forEach((m, k) => { const at = k / n, age = head - at; m.material.opacity = age < 0 ? 0 : Math.max(0, 0.55 - age * 0.9); });
+      }, done() { marks.forEach((m) => { fx.remove(m); m.material.dispose(); }); g1.dispose(); mt.dispose(); } });
+    }
+    function slash(at, start) {
+      const g1 = new T.PlaneGeometry(1.4, 0.07), mts = [0xff2d55, 0x9b5bff].map((c) => new T.MeshBasicMaterial({ color: c, transparent: true, side: T.DoubleSide, depthWrite: false }));
+      const cuts = mts.map((m, k) => { const c = new T.Mesh(g1, m); c.position.set(at.x, 0.75, at.z); c.rotation.set(0, 0.6, k ? -0.7 : 0.7); c.scale.x = 0.01; fx.add(c); return c; });
+      anims.push({ start, dur: 520, step(u) { cuts.forEach((c, k) => { c.scale.x = Math.min(1, u * 3 - k * 0.3); c.material.opacity = 1 - u * u; }); },
+        done() { cuts.forEach((c) => fx.remove(c)); g1.dispose(); mts.forEach((m) => m.dispose()); } });
     }
     const CONFETTI = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x6a4c93, 0xffffff];
     function sparks(x, z, at, big, confetti) {
@@ -530,8 +578,47 @@ const Banner3D = (() => {
       b.onclick = fn;
       pad.append(b);
     }
+    // #725: the pad folds away to one button (remembered), and keys drive the camera: Q/E turn, +/- zoom, R reset
+    const fold = document.createElement('button');
+    fold.type = 'button'; fold.className = 'hb-pad-fold'; fold.title = 'Show or hide the camera buttons';
+    const setFold = (on) => { pad.classList.toggle('folded', on); fold.textContent = on ? '🎥' : '✕'; fold.setAttribute('aria-expanded', String(!on)); try { localStorage.setItem('hb.padFolded', on ? '1' : '0'); } catch {} };
+    fold.onclick = () => setFold(!pad.classList.contains('folded'));
+    pad.prepend(fold);
+    let folded = false; try { folded = localStorage.getItem('hb.padFolded') === '1'; } catch {}
+    setFold(folded);
+    const keys = (e) => {
+      if (!el.isConnected || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'q') { yaw += Math.PI / 8; redraw(); }
+      else if (k === 'e') { yaw -= Math.PI / 8; redraw(); }
+      else if (k === '+' || k === '=') zoom(0.85);
+      else if (k === '-' || k === '_') zoom(1 / 0.85);
+      else if (k === 'r') reset();
+      else return;
+      e.preventDefault();
+    };
+    addEventListener('keydown', keys);
     stage.append(pad);
     const pieces = new T.Group(); scene.add(pieces);
+    const pool = new Map();   // #721: piece id → its 3D group
+    let lastSquares = [], hoverI = null;
+    // #718: a mouse over a piece that can move (or a square it can go to) lifts and lights it
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || down || pinch) return;
+      const rect = el.getBoundingClientRect();
+      ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(ptr, camera);
+      let o = ray.intersectObjects([...tiles.filter((t) => t.visible), ...pieces.children], true)[0]?.object;
+      while (o && o.userData.i == null) o = o.parent;
+      const i = o?.userData.i ?? null, cl = i != null ? lastSquares[i]?.classList : null;
+      const next = cl && (cl.contains('can') || cl.contains('target') || cl.contains('peekable')) ? i : null;
+      el.style.cursor = next != null ? 'pointer' : '';
+      if (next === hoverI) return;
+      if (hoverI != null) { const tl = tiles[hoverI]; tl?.material.emissive?.setHex(tl.userData.hoverWas ?? 0); }
+      hoverI = next;
+      if (hoverI != null) { const tl = tiles[hoverI]; if (tl) { tl.userData.hoverWas = tl.material.emissive?.getHex() ?? 0; tl.material.emissive?.setHex(0x3a3410); } }
+      redraw();
+    });
     const ro = window.ResizeObserver ? new ResizeObserver(resize) : null;
     ro?.observe(stage);
     resize();
@@ -540,18 +627,38 @@ const Banner3D = (() => {
      *  move: the newest move to act out, {from, to, id, fight, a, d, aColor, dColor} in display indices, or null */
     function sync(list, squares, h, move, w = 8) {
       buildField(h, squares, w);
-      pieces.clear();
+      lastSquares = squares;
       const now = performance.now();
       const pos = (i) => tiles[i].position;
       const byId = new Map();
+      // #721: a piece keeps its 3D group from turn to turn (by id) unless what it shows changed; leftovers and
+      // last turn's stand-ins go
+      const keep = new Set();
       for (const p of list) {
-        const g = piece(p, p.own ? Math.PI + 0.35 : 0.35);
+        const sel = !!squares[p.i]?.classList.contains('sel');
+        const sig = `${p.kind}|${p.color}|${p.peek}|${p.moved}|${p.own}|${sel}`;
+        let g = p.id != null ? pool.get(p.id) : null;
+        if (!g || g.userData.sig !== sig || g.parent !== pieces) {
+          if (g) pieces.remove(g);
+          g = piece(p, p.own ? Math.PI + 0.35 : 0.35);
+          g.userData.sig = sig;
+          if (sel) {
+            g.userData.sel = true;
+            const glow = new T.Mesh(G.rim, mat('#7dffa0', { emissive: '#3dff7a', emissiveIntensity: 1.2 })); glow.rotation.x = Math.PI / 2; glow.position.y = 0.13;
+            glow.scale.setScalar(low ? 1.3 : 1.15); g.add(glow);   // #718: no bobbing on low graphics, so a bigger ring
+            if (low) g.position.y = 0.12;
+          }
+          pieces.add(g);
+          if (p.id != null) pool.set(p.id, g);
+        }
         const t = pos(p.i);
-        g.position.set(t.x, 0, t.z); g.userData.i = p.i;
-        if (squares[p.i]?.classList.contains('sel')) { g.userData.sel = true; const glow = new T.Mesh(G.rim, mat('#7dffa0', { emissive: '#3dff7a', emissiveIntensity: 1.2 })); glow.rotation.x = Math.PI / 2; glow.position.y = 0.13; glow.scale.setScalar(1.15); g.add(glow); }
-        pieces.add(g);
+        g.position.set(t.x, g.userData.sel && low ? 0.12 : 0, t.z); g.userData.i = p.i;
+        g.userData.model.rotation.set(0, p.own ? Math.PI + 0.35 : 0.35, 0); g.userData.model.scale.set(1, 1, 1);
+        keep.add(g);
         if (p.id != null) byId.set(p.id, g);
       }
+      for (const g of [...pieces.children]) if (!keep.has(g)) pieces.remove(g);
+      for (const [id, g] of pool) if (!keep.has(g)) pool.delete(id);
       if (move && move.from !== move.to && tiles[move.from] && tiles[move.to]) {
         const f = pos(move.from), t = pos(move.to);
         const span = Math.hypot(t.x - f.x, t.z - f.z), dur = 360 + 150 * Math.min(span, 6);
@@ -577,6 +684,10 @@ const Banner3D = (() => {
           } });
         };
         const mover = byId.get(move.id);
+        // #724: a scout running several squares leaves a fading dash trail behind it
+        if (span > 1.5 && (move.a === 'C' || pieceKind(mover) === 'C')) dashTrail(f, t, now, dur, move.aColor || '#ffffff');
+        // …and an assassin felling a dragon gets its own crimson-violet slash
+        if (move.fight === 'win' && move.a === 'A' && move.d === 'D') slash(t, now + dur * 0.78);
         if (!move.fight) {
           if (mover) { mover.position.set(f.x, 0, f.z); march(mover, 1, false); }
         } else {
@@ -608,7 +719,7 @@ const Banner3D = (() => {
         const cl = q.classList;
         const m = tiles[i]?.material;
         if (!m) return;
-        m.color.setHex(cl.contains('ruin') ? 0x6b6658 : tiles[i].userData.base);
+        m.color.setHex(cl.contains('ruin') ? 0x4a463d : tiles[i].userData.base);
         if (marks[i]) { marks[i].visible = cl.contains('target'); marks[i].material.color.setHex(cl.contains('hit') ? 0xff7a2e : 0xffe066); }
         m.emissive?.setHex(0);
         const mark = cl.contains('sel') ? MARK.sel : cl.contains('hit') ? MARK.hit : cl.contains('target') ? MARK.target
@@ -619,14 +730,26 @@ const Banner3D = (() => {
           if (!soft) m.emissive?.setHex(mark).multiplyScalar(0.25);
         }
       });
+      // #720: setting up, the camera leans in over your own deployment zone; when battle starts it pulls back
+      const zone = squares.map((q, i) => (q.classList.contains('mine-zone') ? i : -1)).filter((i) => i >= 0 && tiles[i]);
+      if (zone.length && !setupFramed) {
+        setupFramed = true;
+        const cx = zone.reduce((a, i) => a + tiles[i].position.x, 0) / zone.length, cz = zone.reduce((a, i) => a + tiles[i].position.z, 0) / zone.length;
+        tx = cx * 0.85; tz = cz * 0.85 + 0.6; zoomTo = HOME.dist * 0.74;
+      } else if (!zone.length && setupFramed) {
+        setupFramed = false;
+        ({ yaw, pitch, tx, tz } = HOME); zoomTo = HOME.dist;
+      }
       redraw();
     }
+    let setupFramed = false;
 
     function dispose() {
       cancelAnimationFrame(raf); ro?.disconnect();
       tiles.forEach((t) => t.material.dispose()); grassTex?.dispose(); parts.forEach((g) => g.dispose()); Object.values(G).forEach((g) => g.dispose()); tileGeo.dispose();
       mats.forEach((m) => m.dispose());
       badgeCache.forEach((m) => { m?.map?.dispose(); m?.dispose(); });
+      removeEventListener('keydown', keys);
       stg.dispose(); renderer.dispose(); el.remove(); pad.remove();
     }
     return { sync, dispose };

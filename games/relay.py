@@ -10,6 +10,7 @@ from .textmatch import words
 
 STEP_SECS = {"write": 50, "draw": 80, "caption": 40}
 SHOW_SECS, SHOW_PER_ENTRY = 25, 3
+TALLY_SECS = 2.5   # the hearts settle on a finished chain before the next one (#672)
 COLORS = 6
 MAX_STROKES, MAX_INTS = 300, 2400
 ADJECTIVES = ["a sleepy", "a giant", "a tiny", "a dancing", "an angry", "a happy", "a flying", "a spooky",
@@ -127,7 +128,7 @@ class Relay(Game):
             self.subs[p.id] = entry
             return self.maybe_next()
         if t == "vote":
-            if self.stage() != "show":
+            if self.stage() != "show" or getattr(self, "tallying", False):
                 raise GameError("No voting right now.")
             i = a.get("i")
             chain = self.chains[self.show]
@@ -180,6 +181,9 @@ class Relay(Game):
                     if pid in r.players:
                         r.add_log(f"⏰ Time! 🤖 Autopilot finished {r.players[pid].name}'s entry.", "power")
             return self.collect()
+        if getattr(self, "tallying", False):   # #672: the hearts have been seen: on to the next chain
+            self.tallying = False
+            return self.next_chain()
         self.end_chain()
 
     # -- the show
@@ -219,6 +223,8 @@ class Relay(Game):
 
     def end_chain(self):
         r = self.room
+        if getattr(self, "tallying", False):
+            return
         chain = self.chains[self.show]
         for pid, i in self.votes.items():
             author = r.players.get(chain[i]["by"])
@@ -238,6 +244,8 @@ class Relay(Game):
         tally = {}
         for i in self.votes.values():
             tally[i] = tally.get(i, 0) + 1
+        self.tallies = getattr(self, "tallies", {})
+        self.tallies[self.show] = dict(tally)
         if tally:
             best = max(tally.values())
             stars = [r.players[chain[i]["by"]].name for i, n in tally.items() if n == best and chain[i]["by"] in r.players]
@@ -249,7 +257,11 @@ class Relay(Game):
                     winner = next((i for i, n in tally.items() if n == best), None)
                     if winner is not None:
                         self.award(chain[winner]["by"], "masterpiece")
-        self.next_chain()
+        # #672: hold the chain with its hearts on show a moment before the next one
+        self.tallying = True
+        r.turn = None
+        r.deadline = time.time() + TALLY_SECS
+        r.bot_at = r.deadline + 1
 
     def finish(self):
         r = self.room
@@ -305,6 +317,10 @@ class Relay(Game):
             out["chain"] = [self.public(e) for e in self.chains[self.show]]
             out["starter"] = self.ids[self.show]
             out["myVote"] = getattr(self, "votes", {}).get(p.id)
+            if self.room.phase == "over":   # #672: every chain stays browsable (and savable) at the end
+                out["all"] = [{"chain": [self.public(e) for e in ch], "starter": self.ids[k],
+                               "tally": {str(i): n for i, n in getattr(self, "tallies", {}).get(k, {}).items()}}
+                              for k, ch in enumerate(self.chains)]
             out["tally"] = ({str(i): sum(1 for v in self.votes.values() if v == i) for i in set(self.votes.values())}
                             if self.room.phase == "over" or not self.waiting_on() else None)
         return {"relay": out}
@@ -312,7 +328,7 @@ class Relay(Game):
     # -- bots
 
     def bot_ready(self):
-        return any(p.bot for p in self.waiting_on())
+        return not getattr(self, "tallying", False) and any(p.bot for p in self.waiting_on())
 
     def bot_tick(self):
         p = random.choice([q for q in self.waiting_on() if q.bot])

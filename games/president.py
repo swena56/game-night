@@ -314,6 +314,11 @@ class President(CardGame):
         t = {"info": info, "piles": piles, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: -self.scores[k])],
                         "hint": f"Hand {self.hand_no} of {self.s['hands']}. President scores {self.n - 1}, Scum 0."}}
+        if self.stage == "score" and self.out_order:   # #667: the hand's results while the next deal waits
+            t["standings"] = {"title": f"📜 Hand {self.hand_no} of {self.s['hands']}",
+                              "rows": [{"label": f"{names[place]} {self.nm(k)}", "value": f"+{self.n - 1 - place} → {self.scores[k]}", "me": k == i}
+                                       for place, k in enumerate(self.out_order)]}
+            t["note"] = "Next hand: the Scum hands the President their two best cards."
         if i is None:
             return t
         if self.stage == "swap" and i in self.waiting:
@@ -324,7 +329,14 @@ class President(CardGame):
                          f" (your weakest: {show(junk)}).")
             t["turnText"] = "🔁 Pick cards to give back"
         elif self.stage == "swap":
-            t["note"] = "Waiting for the swap…"
+            # #667: the low seats see what they handed over (and, once it's back, what they got)
+            mine = next((p for p in self.swaps if p[1] == i), None)
+            if mine:
+                top, _, k = mine
+                gave = [c for c in self.got.get(top, [])]
+                t["note"] = f"You handed {self.nm(top)} your best: {show(gave)}. Waiting for {k} card{'s' if k > 1 else ''} back…"
+            else:
+                t["note"] = "Waiting for the swap…"
         elif self.stage == "play" and self.room.turn == p.id:
             opts = self.options(i)
             need = len(top) if top and not self.s.get("bomb") else None
@@ -337,4 +349,13 @@ class President(CardGame):
                 t["note"] = "Your lead: any single, pair, three or four."
             if self.got.get(i) and self.hand_no > 1 and not self.out_order and len(self.hands[i]) >= 52 // self.n - 1:
                 t["note"] += f" (Swapped in: {show(self.got[i])})"
+        elif self.stage == "play" and self.hand_no > 1 and not self.out_order and not self.pile:
+            # #667: at the start of a hand, the swap in plain words for both sides of it
+            swap = next((p for p in getattr(self, "swaps", []) if i in p[:2]), None)
+            if swap:
+                top, low, _ = swap
+                if i == low:
+                    t["note"] = f"Swap: you gave {self.nm(top)} {show(self.got.get(top, []))} and got back {show(self.got.get(low, []))}."
+                else:
+                    t["note"] = f"Swap: {self.nm(low)} gave you {show(self.got.get(top, []))}; you gave back {show(self.got.get(low, []))}."
         return t

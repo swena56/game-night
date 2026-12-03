@@ -445,3 +445,28 @@
   #game .layout:has(#arStage) #sideGame .ar-scores td b { font-size: 21px; font-family: var(--font-display); }
   #game .layout:has(#arStage) #sideGame .ar-scores .ar-left { font-size: 12px; text-align: right; }
 }
+/* #678: a short push-in on a triple or bull, centred on the dart */
+.ar-darts-tabletop.ar-darts-closeup { animation: arCloseup 1.4s cubic-bezier(.3, .7, .3, 1); transform-origin: var(--zx, 50%) var(--zy, 50%); }
+@keyframes arCloseup { 0% { scale: 1; } 30% { scale: 1.16; } 70% { scale: 1.16; } 100% { scale: 1; } }
+@media (prefers-reduced-motion: reduce) { .ar-darts-tabletop.ar-darts-closeup { animation: none; } }
+/* #693: Cricket marks in the score strip above the board */
+.ar-darts-strip .ar-darts-mini { display: inline-flex; gap: 1px; margin-left: 6px; font-size: 11px; letter-spacing: 0; font-variant-numeric: tabular-nums; opacity: .9; }
+.ar-darts-strip .ar-darts-mini span { min-width: 1.05em; text-align: center; border-radius: 3px; background: #ffffff10; }
+.ar-darts-strip .ar-darts-mini span.shut { background: color-mix(in srgb, var(--pc, #888) 45%, transparent); font-weight: 800; }
+/* #694: the suggested checkout bed, gently pulsing */
+.ar-darts-checkout-bed { fill: #7dffb0; fill-opacity: .4; stroke: #7dffb0; stroke-width: .8; animation: arBed 1.4s ease-in-out infinite alternate; }
+@keyframes arBed { from { fill-opacity: .18; } to { fill-opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .ar-darts-checkout-bed { animation: none; } }
+.ar-darts-aim:has(.ar-darts-checkout-bed) { animation: none; opacity: 1; }   /* #694: the checkout bed stays lit */
+/* #695: the axe spin dial while dragging */
+.ar-darts-spin { position: absolute; left: 50%; bottom: 8%; width: min(34%, 150px); transform: translateX(-50%); z-index: 4; pointer-events: none; overflow: visible; }
+.ar-darts-spin[hidden] { display: none; }
+.ar-darts-spin path { fill: none; stroke-width: 7; stroke-linecap: round; }
+.ar-spin-track { stroke: #00000080; }
+.ar-spin-ok { stroke: #7dffb0; }
+.ar-spin-needle { stroke: #ff8a6b; stroke-width: 3.5; stroke-linecap: round; }
+.ar-darts-spin.ok .ar-spin-needle { stroke: #fff; }
+.ar-darts-spin circle { fill: #fff; }
+/* #696: both called 7-point corners glow */
+.ar-darts-aim:has(.ar-darts-corner-glow) { animation: none; opacity: 1; }
+.ar-darts-corner-glow { fill: #7dffb055; stroke: #b8ffd8; stroke-width: 1.6; filter: drop-shadow(0 0 4px #7dffb0); animation: arBed 1s ease-in-out infinite alternate; }

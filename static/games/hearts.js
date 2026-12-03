@@ -29,6 +29,7 @@ UI.hearts = (() => {
     main.innerHTML = `<div class="hh">
       <div id="hhTable" class="table hh-table"><div id="hhSeats"></div><div id="hhTrick" class="hh-trick"></div></div>
       <div id="hhNote" class="hh-note"></div>
+      <div id="hhMoon" class="hh-moon" hidden></div>
       <p id="hhPassPreview" class="hint" hidden></p>
       <div id="hhHand" class="hh-hand"></div>
       <button id="hhPass" class="primary big" hidden></button></div>`;
@@ -115,7 +116,8 @@ UI.hearts = (() => {
     else if (h.stage === 'score' && h.handPoints) note = 'This hand: ' + h.handPoints.map((v, i) => `${i === me ? 'You' : name(i)} ${v < 0 ? '−' + -v : '+' + v}`).join(' · ');
     else if (h.received) note = 'You received: ' + h.received.map((c) => (c[0] === 'T' ? '10' : c[0]) + SUIT[c[1]]).join(' ');
     else if (h.stage === 'play' && S.turn === S.me.id) note = h.broken ? 'Your turn.' : 'Your turn. Hearts not broken yet.';
-    $('hhNote').textContent = note;
+    $('hhNote').textContent = h.stage === 'moon' && !h.moon ? `🌙 ${ctx.player(S.turn)?.name ?? 'The shooter'} shot the moon and is choosing…` : note;
+    moonChoice(h);
 
     // my hand, fanned; a new hand is dealt in, and the cards passed to me glow for the first trick
     const hand = $('hhHand'); hand.innerHTML = '';
@@ -188,7 +190,25 @@ UI.hearts = (() => {
     seenHandPts = hp; seenBroken = h.broken; seenLast = lastKey; seenTrick = h.trick.length ? showing.length : 0;
   }
 
-  const turnText = (s) => (s.phase === 'playing' && s.hearts.stage === 'pass' ? (s.hearts.myPass ? '🔁 Waiting for the others to pass…' : '🔁 Pick 3 cards to pass') : null);
+  // #662: 🌙 Shooter's choice: you shot the moon, so pick where the 26 points go
+  function moonChoice(h) {
+    const box = $('hhMoon');
+    box.hidden = !h.moon;
+    if (!h.moon) return box.replaceChildren();
+    const me = h.me, best = h.moon.best;
+    const line = (arr) => arr.map((v, i) => `${i === me ? 'You' : name(i)} ${v}`).join(' · ');
+    const opt = (pick, label, arr) => {
+      const b = ctx.el('button', pick === best ? 'primary' : '', '');
+      b.append(ctx.el('b', '', label + (pick === best ? ' ★' : '')), ctx.el('small', '', line(arr)));
+      b.onclick = () => ctx.quiet(ctx.act('moon', { pick }));
+      return b;
+    };
+    box.replaceChildren(ctx.el('div', 'hh-moon-title', '🌙 You shot the moon! Choose:'),
+      opt('others', '+26 to everyone else', h.moon.others), opt('self', '−26 off your score', h.moon.self),
+      ctx.el('p', 'hint', h.moon.best === 'others' ? '★ The others taking 26 helps you more here.' : '★ Taking 26 off your own score helps you more here.'));
+  }
+
+  const turnText = (s) => (s.phase === 'playing' && s.hearts.moon ? '🌙 Choose where the 26 go' : s.phase === 'playing' && s.hearts.stage === 'pass' ? (s.hearts.myPass ? '🔁 Waiting for the others to pass…' : '🔁 Pick 3 cards to pass') : null);
   const myMove = (s) => s.phase === 'playing' && s.hearts.stage === 'pass' && !s.hearts.myPass && s.hearts.me != null;
 
   return { mount, render, turnText, myMove, ownSounds: true };

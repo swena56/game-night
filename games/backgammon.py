@@ -17,6 +17,7 @@ from .base import Game, GameError
 
 WHITE, BLACK = 1, -1
 START = {24: 2, 13: 5, 8: 3, 6: 5}         # White's opening layout; Black mirrors it (point → 25 - point)
+BETWEEN_SECS = 4.0                       # pause on a finished match game before the next opening roll (#657)
 HYPER = {24: 1, 23: 1, 22: 1}             # Hypergammon: three checkers each, on the rival's three deepest points
 # roughly how many of the 36 rolls hit a blot at a given distance (for the bots)
 SHOTS = {1: 11, 2: 12, 3: 14, 4: 15, 5: 15, 6: 17, 7: 6, 8: 6, 9: 5, 10: 3, 11: 2, 12: 3, 15: 1, 16: 1, 18: 1, 20: 1, 24: 1}
@@ -276,6 +277,8 @@ class Backgammon(Game):
         "match": ("Play", [(1, "One game"), (3, "Match to 3"), (5, "Match to 5")], 1),
         "cube": ("Doubling cube", [(True, "🎲 On"), (False, "Off")], True),
         "variant": ("Checkers", [("classic", "15 each (classic)"), ("hyper", "⚡ Hypergammon: 3 each")], "classic"),
+        # #709: no choice to make? the turn plays (or passes) by itself
+        "autoend": ("Forced turns", [(False, "Play them yourself"), (True, "⏩ Play themselves")], False),
     }
     cube, owner, offer = 1, None, None  # stakes, who may double next (None = either), a double waiting
     crawford, crawford_done = False, False  # the one game after someone first reaches match point: no doubling
@@ -347,14 +350,26 @@ class Backgammon(Game):
         if self.offer:
             raise GameError("Take or drop the double first.")
         if t == "roll":
-            return self.roll()
+            self.roll()
+            return self.auto_forced(p)
         if t == "move":
             frm, to = a.get("from"), a.get("to")
-            return self.move(frm, to)
+            self.move(frm, to)
+            return self.auto_forced(p)
         if t == "undo":
             if not self.turn_moves:
                 raise GameError("Nothing to undo.")
+            if a.get("all"):
+                self.pos, self.dice, self.turn_moves = self.turn_start, list(self.rolled), []
+                return
+            # #710: take back just the last checker moved: replay the turn without it
+            keep = self.turn_moves[:-1]
             self.pos, self.dice, self.turn_moves = self.turn_start, list(self.rolled), []
+            for frm, to, die, _ in keep:
+                hit = to != "off" and self.pos[to] == -self.turn_side
+                self.pos = apply(self.pos, self.turn_side, frm, to)
+                self.dice.remove(die)
+                self.turn_moves.append([frm, to, die, hit])
             return
         if t == "end":
             if not self.rolled:
@@ -390,10 +405,33 @@ class Backgammon(Game):
 
     def cube_call(self, side, level, offered):
         """A bot's doubling decisions, from the race: double with a clear lead, take unless far behind."""
-        mine, theirs = pips(self.pos, side), pips(self.pos, -side)
+        mine, theirs = self.cube_load(side), self.cube_load(-side)
         if offered:  # take or drop
             return level == "easy" or mine <= theirs * (1.2 if level == "hard" else 1.25)
         return level != "easy" and mine <= theirs * (0.9 if level == "hard" else 0.85)
+
+    def cube_load(self, side):
+        """#714: how far a side really has to go: its pips, plus the time its checkers on the bar lose against
+        the rival's home board, plus being stuck behind a rival prime. Lower is better."""
+        pos, rival = self.pos, -side
+        load = pips(pos, side)
+        if not contact(pos):
+            return load
+        made = [i for i in range(1, 25) if pos[i] * rival >= 2]
+        rival_home = sum(1 for i in made if home(i, rival))
+        load += bar(pos, side) * (6 + 3 * rival_home)            # entering against a strong board costs turns
+        run = best = 0
+        prime_end = None
+        for i in range(1, 25):                                   # the rival's longest wall of made points
+            run = run + 1 if pos[i] * rival >= 2 else 0
+            if run > best:
+                best, prime_end = run, i
+        if best >= 4:
+            lo, hi = prime_end - best + 1, prime_end
+            behind = sum(abs(pos[i]) for i in range(1, 25) if pos[i] * side > 0 and (i > hi if side == WHITE else i < lo))
+            behind += bar(pos, side)
+            load += behind * 3 * (best - 3)
+        return load
 
     closed_called = None
 
@@ -421,6 +459,23 @@ class Backgammon(Game):
         self.turn_moves.append([frm, to, die, hit])
         if off(self.pos, side) == self.total():
             return self.win(side)
+
+    def auto_forced(self, p):
+        """#709 (room option): with no move left the turn ends, and when every legal way to play the roll ends in
+        the same position the checkers move themselves."""
+        if not self.s.get("autoend") or p.bot or self.room.phase != "playing" or self.room.turn != p.id or not self.rolled:
+            return
+        if not self.legal():
+            return self.end_turn()
+        outcomes = finals(self.pos, self.turn_side, self.dice, must_use_larger=not self.turn_moves)
+        if len(outcomes) == 1:
+            for frm, to, _ in next(iter(outcomes.values())):
+                self.move(frm, to)
+                if self.room.phase != "playing":
+                    return
+            self.room.add_log(f"⏩ {self.name_of(self.turn_side)}'s only play was made for them.", "info")
+            if not self.legal():
+                self.end_turn()
 
     def hyper(self):
         return self.s.get("variant") == "hyper"
@@ -489,17 +544,32 @@ class Backgammon(Game):
             score = f" ({self.points[WHITE]}–{self.points[BLACK]})" if target > 1 else ""
             return r.finish(w, f"🏆 {self.name_of(side)} wins Backgammon{kind and ' with' + kind}{score}!")
         r.add_log(f"📊 Match score: ⚪ {self.points[WHITE]} – ⚫ {self.points[BLACK]} (to {target}).")
-        self.new_game()
+        # #657: hold the finished board (or the dropped cube) a few seconds before the next game's opening roll
+        self.between = True
+        self.rolled, self.dice = [], []
+        r.turn = None
+        r.deadline = time.time() + BETWEEN_SECS
 
     def on_timeout(self):
         r = self.room
+        if getattr(self, "between", False):
+            self.between = False
+            return self.new_game()
         if self.offer:
             r.add_log(f"⏰ {self.name_of(-self.offer)} ran out of time and takes the double.", "power")
             return self.answer(True)
         r.add_log(f"⏰ {self.name_of(self.turn_side)} ran out of time; the moves were played for them.", "power")
         if not self.rolled:
             self.roll()
-        while self.legal() and r.phase == "playing":
+        # #715: play the best-looking full move (the normal bot's judgement), not just the first legal one
+        ends = finals(self.pos, self.turn_side, self.dice, must_use_larger=not self.turn_moves)
+        if ends:
+            best = max(ends, key=lambda e: evaluate(e, self.turn_side, "normal"))
+            for frm, to, _ in ends[best]:
+                if r.phase != "playing":
+                    break
+                self.move(frm, to)
+        while self.legal() and r.phase == "playing":   # (anything left over, just in case)
             frm, to, _ = self.legal()[0]
             self.move(frm, to)
         if r.phase == "playing":
@@ -539,6 +609,7 @@ class Backgammon(Game):
             "cube": self.cube, "owner": {WHITE: "w", BLACK: "b"}.get(self.owner),
             "offer": {WHITE: "w", BLACK: "b"}.get(self.offer), "canDouble": self.can_double() and p.id == self.room.turn,
             "cubeOn": bool(self.s.get("cube")), "crawford": self.crawford,
+            "between": max(0.0, self.room.deadline - time.time()) if getattr(self, "between", False) and self.room.deadline else 0,
         }}
 
     # -- bots: pick the best end-of-turn position, then play it one checker at a time

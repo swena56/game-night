@@ -308,11 +308,63 @@ class SeaBattle(Game):
             self.room.add_log(f"⚓ {p.name} is ready.")
         self.maybe_begin()
 
+    def scan_info(self, p):
+        """What the bot's own sonar scans say: squares a 0-count scan cleared, and squares of scans that found
+        ships no hit or sunk ship yet explains (#660)."""
+        clear, hot = set(), set()
+        for r, c, count in getattr(p.g, "scans", []):
+            area = {(y, x) for y in range(r - 1, r + 2) for x in range(c - 1, c + 2) if 0 <= y < self.n and 0 <= x < self.n}
+            known = sum(1 for x in area if p.g.shots.get(x) in ("hit", "sunk"))
+            if count == 0:
+                clear |= area
+            elif count > known:
+                hot |= {x for x in area if x not in p.g.shots}
+        return clear, hot
+
+    def bot_power(self, p, hits, open_cells):
+        """Sonar while hunting with nothing to chase; a torpedo down a line of hits (or, for a hard bot, through
+        the likeliest squares). Returns True when the turn's shot was used (#660)."""
+        lvl = p.bot
+        if hits and getattr(p.g, "torpedo", 0) and (lvl != "easy" or random.random() < 0.4):
+            hs = set(hits)
+            for r, c in hits:
+                for dr, dc, d in ((0, 1, "h"), (1, 0, "v")):
+                    if (r + dr, c + dc) not in hs:
+                        continue
+                    # two hits in a row: the three squares running on past either end of the line
+                    for (y, x), u in (((r - dr, c - dc), -1), ((r + 2 * dr, c + 2 * dc), 1)):
+                        line = [(y + k * u * dr, x + k * u * dc) for k in (0, 1, 2)]
+                        fresh = [q for q in line if 0 <= q[0] < self.n and 0 <= q[1] < self.n and q not in p.g.shots]
+                        if len(fresh) >= 2 and (y, x) in fresh:
+                            self.room.add_log(f"💥 {p.name} aims a torpedo {'across' if d == 'h' else 'down'}.", "info")
+                            self.torpedo(p, fresh)
+                            return True
+        if not hits and getattr(p.g, "sonar", 0) and (lvl != "easy" or random.random() < 0.3):
+            clear, hot = self.scan_info(p)
+            if not hot and len(open_cells) > 9:
+                # the 3×3 with the most unexplored squares, away from what the scans already cleared
+                best, best_n = None, -1
+                for r in range(1, self.n - 1):
+                    for c in range(1, self.n - 1):
+                        k = sum(1 for y in range(r - 1, r + 2) for x in range(c - 1, c + 2) if (y, x) not in p.g.shots and (y, x) not in clear)
+                        if k > best_n or (k == best_n and random.random() < 0.3):
+                            best, best_n = (r, c), k
+                if best and best_n >= 6:
+                    self.scan(p, *best)
+                    return True
+        return False
+
     def bot_turn(self, p):
         opp = self.opponent(p)
         shots = p.g.shots
-        open_cells = [(r, c) for r in range(self.n) for c in range(self.n) if (r, c) not in shots]
+        clear, hot = self.scan_info(p)
+        open_cells = [(r, c) for r in range(self.n) for c in range(self.n) if (r, c) not in shots and (r, c) not in clear] \
+            or [(r, c) for r in range(self.n) for c in range(self.n) if (r, c) not in shots]
         hits = [cell for cell, v in shots.items() if v == "hit"]
+        if self.bot_power(p, hits, open_cells):
+            return
+        if hot and not hits and p.bot != "easy":   # a scan found ships: search there first
+            open_cells = sorted(hot)
         if p.bot == "easy":
             target = self.adjacent_target(hits, shots) if hits and random.random() < 0.5 else None
             r, c = target or random.choice(open_cells)
@@ -324,7 +376,7 @@ class SeaBattle(Game):
             r, c = target
         else:
             remaining = [len(s["cells"]) for s in opp.g.ships if len(s["hits"]) < len(s["cells"])]
-            r, c = self.density_target(shots, hits, remaining, open_cells)
+            r, c = self.density_target(shots, hits, remaining, open_cells, clear, hot if not hits else None)
         self.fire(p, r, c)
 
     def adjacent_target(self, hits, shots):
@@ -343,9 +395,9 @@ class SeaBattle(Game):
                 return random.choice(ok)
         return None
 
-    def density_target(self, shots, hits, remaining, open_cells):
+    def density_target(self, shots, hits, remaining, open_cells, clear=(), only=None):
         hs = set(hits)
-        blocked = {cell for cell, v in shots.items() if v in ("miss", "sunk")}
+        blocked = {cell for cell, v in shots.items() if v in ("miss", "sunk")} | set(clear)
         score = {}
         for length in remaining:
             for r in range(self.n):
@@ -362,6 +414,8 @@ class SeaBattle(Game):
                         for x in cells:
                             if x not in shots:
                                 score[x] = score.get(x, 0) + weight
+        if only:
+            score = {x: v for x, v in score.items() if x in only} or score
         if not score:
             return random.choice(open_cells)
         top = max(score.values())

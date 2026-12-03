@@ -16,7 +16,7 @@ UI.morris = (() => {
     main.innerHTML = `<div class="mm"><div id="mmRes1" class="mm-res"></div><svg id="mmSvg" class="mm-board" viewBox="0 0 200 200">
       <defs><radialGradient id="mmDark" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#5a4e70"/><stop offset=".55" stop-color="#1c1726"/><stop offset="1" stop-color="#0c0a12"/></radialGradient>
       <radialGradient id="mmLight" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f4eedd"/><stop offset="1" stop-color="#c9bfa4"/></radialGradient></defs></svg>
-      <div id="mmRes0" class="mm-res"></div><p id="mmHint" class="hint"></p><div id="mmUndo" class="row center"></div></div>`;
+      <div id="mmRes0" class="mm-res"></div><p id="mmHint" class="hint"></p><p id="mmQuiet" class="mm-quiet" hidden></p><div id="mmUndo" class="row center"></div></div>`;
     side.innerHTML = `<div class="panel"><div id="mmSeats"></div>
       <div class="row"><button id="mmWarn" aria-pressed="false">⚠ Show threats</button></div>
       <p class="hint left">Threats ring the empty points where your rival could finish a mill next move.</p></div>`;
@@ -43,6 +43,7 @@ UI.morris = (() => {
     const legal = m.legal;
     if (pending) {  // choosing which rival man to take
       if (legal.some(([s, d, r]) => s === pending[0] && d === pending[1] && r === i)) send([pending[0], pending[1], i]);
+      else { pending = null; pick = null; paint(); }   // #659: anything else cancels the move, so another can be picked
       return;
     }
     // a placement (with men in hand), or a step from the picked man; in Lasker Morris you may do either
@@ -109,7 +110,11 @@ UI.morris = (() => {
     }
     const risky = [...targets].map((d) => [d, riskOf(d)]).filter(([, k]) => k);
     const riskNote = risky.length && !pending ? ` ⚠ ${risky.some(([, k]) => k === 'loss') ? 'Dashed points can leave you with no move (a loss)' : ''}${risky.some(([, k]) => k === 'draw') ? ' Dotted points end the game as a draw (60 quiet moves)' : ''}.` : '';
-    $('mmHint').textContent = (!mine || S.phase !== 'playing' ? '' : pending ? '🎯 Mill! Tap a rival man to take.'
+    // #659: the quiet-move clock towards the draw, once moving has started (it never runs while men are placed)
+    const q = $('mmQuiet'), left = (m.limit || 60) - (m.quiet || 0);
+    q.hidden = S.phase !== 'playing' || !m.quiet;
+    if (!q.hidden) { q.textContent = `🤝 ${m.quiet}/${m.limit || 60} quiet moves: a draw in ${left} unless a man is taken`; q.classList.toggle('near', left <= 10); }
+    $('mmHint').textContent = (!mine || S.phase !== 'playing' ? '' : pending ? '🎯 Mill! Tap a rival man to take (tap anywhere else to undo the move).'
       : pick != null ? 'Tap where it goes.' : placing ? (m.lasker && sources.size ? `Tap an empty point to place (${m.hand[m.me]} left), or one of your men to move it.` : `Tap an empty point to place a man (${m.hand[m.me]} left).`) : 'Tap one of your men to move it.') + (!mine || S.phase !== 'playing' ? '' : riskNote);
   }
 

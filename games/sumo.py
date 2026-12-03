@@ -610,9 +610,11 @@ class Sumo(Game):
             return
         near = min(math.hypot(s.x - me.x, s.y - me.y) for _, s in rivals)
         # an orb close by, and nobody close enough to charge us: grab it
-        if self.orbs and near > 3.5:
+        # (#675: in the 🍩 ring, never one whose straight path crosses the pit)
+        orbs = [o for o in self.orbs if not self.crosses_pit(me.x, me.y, o[0], o[1])] if pit else self.orbs
+        if orbs and near > 3.5:
             reach = {"easy": 3.0, "normal": 4.5, "hard": 6.0}[level]
-            ox, oy, _ = min(self.orbs, key=lambda o: math.hypot(o[0] - me.x, o[1] - me.y))
+            ox, oy, _ = min(orbs, key=lambda o: math.hypot(o[0] - me.x, o[1] - me.y))
             if math.hypot(ox - me.x, oy - me.y) < reach:
                 self.steer(me, ox - me.x, oy - me.y)
                 return
@@ -645,6 +647,13 @@ class Sumo(Game):
             self.steer(me, bx - me.x, by - me.y)
         else:
             self.steer(me, t.x - me.x, t.y - me.y)
+
+    def crosses_pit(self, ax, ay, bx, by):
+        """Does the straight line from a to b pass over the ring arena's pit (with a saucer's width to spare)?"""
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        t = 0.0 if L == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L))
+        return math.hypot(ax + t * dx, ay + t * dy) < self.pit + SAUCER
 
     def ghost_think(self, i, level, now):
         """👻 a bot ghost hunts the leader still floating (most wins), aiming where it's heading."""
@@ -703,7 +712,7 @@ class Sumo(Game):
         return {"sumo": {
             **self.state(now),
             "seats": self.seats, "me": self.seat(p), "round": self.round, "wins": self.wins,
-            "target": self.s["target"], "stage": self.stage, "R0": RADIUS, "saucer": SAUCER,
+            "target": self.s["target"], "stage": self.stage, "R0": RADIUS, "saucer": SAUCER, "meteorR": METEOR_R,
             "pit": self.pit, "nb": BUMPERS, "ghosts": bool(self.s.get("ghosts", True)),
             "countdown": max(0.0, self.next_at - now) if self.stage in ("countdown", "over") else 0,
             "dashCool": DASH_COOL, "meteorCool": METEOR_COOL, "seq": self.ev_seq,

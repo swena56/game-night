@@ -450,12 +450,18 @@ class HiddenBanner(Game):
         moves = []
         if seat is not None and room.turn == p.id and room.phase == "playing" and self.stage == "battle":
             moves = [[a[0], a[1], b[0], b[1]] for a, b in self.moves_for(seat)]
+        # #732: the square a piece may not go back to (the back-and-forth rule), so the board can say why
+        shuttle = None
+        rec = self.recent[seat][-3:] if seat is not None and room.turn == p.id and self.stage == "battle" else []
+        if len(rec) == 3 and rec[0] == rec[2] and rec[1] == (rec[0][1], rec[0][0]):
+            (a_, b_) = rec[0]
+            shuttle = [b_[0], b_[1], a_[0], a_[1]]
         ready = {pid: bool(getattr(room.players[pid].g, "layout", None)) for pid in self.seats if pid in room.players}
         return {"banner": {
             "stage": self.stage, "h": self.h, "w": self.w, "zw": self.zw, "x0": self.x0, "sides": self.sides,
             "voids": sorted(map(list, self.voids)), "alive": self.alive(),
             "depth": self.depth, "ruins": sorted(map(list, self.ruins)),
-            "seats": self.seats, "me": seat, "cells": cells, "moves": moves, "last": self.last,
+            "seats": self.seats, "me": seat, "cells": cells, "moves": moves, "last": self.last, "shuttle": shuttle,
             "lost": self.lost, "roster": self.roster, "ready": ready, "ply": self.ply, "cap": PLY_CAP,
             "layout": (p.g.layout or p.g.suggest) if seat is not None else None,
             "spy": getattr(p.g, "spy", 0) if seat is not None else 0,

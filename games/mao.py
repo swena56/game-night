@@ -90,6 +90,14 @@ class Mao(CardGame):
         self.pens[i] += 1
         self.draw(i)
         self.room.add_log(f"🚨 {self.nm(i)}: penalty card for {why}.", "power")
+        # #665: a running list of penalty reasons, so the secret rules can be pieced together on a phone too
+        seen = getattr(self, "clues", None)
+        if seen is None:
+            seen = self.clues = []
+        if why in [c["why"] for c in seen]:
+            next(c for c in seen if c["why"] == why)["n"] += 1
+        else:
+            seen.append({"why": why, "n": 1, "rule": rule is not None})
         self.moment(f"🚨 {self.nm(i)}: {why}!", "bad", "boom")
         if rule:
             for k in range(self.n):
@@ -218,6 +226,17 @@ class Mao(CardGame):
     def final_scores(self):
         return {pid: -len(self.hands[k]) for k, pid in enumerate(self.seats)}
 
+    def clue_text(self):
+        """#665: the 'Penalties seen' list under the scores: each reason once, with how often it came up."""
+        seen = getattr(self, "clues", [])
+        if not seen:
+            return ""
+        lines = []
+        for c in seen[-12:]:
+            times = f" ×{c['n']}" if c["n"] > 1 else ""
+            lines.append(f"{'🔎' if c['rule'] else '·'} {c['why']}{times}")
+        return "\n\n🚨 Penalties seen (🔎 = a secret rule):\n" + "\n".join(lines)
+
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": [f"🚨 {self.pens[k]}"] if self.pens[k] else []} for k in range(self.n)]
         top = self.top()
@@ -227,13 +246,15 @@ class Mao(CardGame):
                        {"cards": [top], "count": len(self.pile), "label": f"Named: {SUIT_NAME[self.want_suit]}" if self.want_suit else "Pile"}],
              "banner": (f"{self.nm(lst['seat'])} said: " + (", ".join("Mao" if r == "mao" else PHRASES[r][0] for r in lst["said"]) or "nothing")) if lst else None,
              "scores": {"title": "Cards", "rows": [{"seat": k, "value": len(self.hands[k]), "sub": f"{self.pens[k]} penalties" if self.pens[k] else ""} for k in sorted(range(self.n), key=lambda k: len(self.hands[k]))],
-                        "hint": f"{len(self.rules)} secret rules in play. {'→' if self.dir == 1 else '←'} direction."}}
+                        "hint": f"{len(self.rules)} secret rules in play. {'→' if self.dir == 1 else '←'} direction."
+                        + self.clue_text()}}
         if i is None or self.room.turn != p.id:
             return t
         if self.stage == "play":
             t["moves"] = [{"card": c, "a": {"type": "play", "card": c}} for c in self.hands[i]]
             t["buttons"] = [{"label": "🂠 Draw", "a": {"type": "draw"}}]
-            t["note"] = "Match suit or rank (J names a suit). A wrong card costs a penalty."
+            t["note"] = (f"Play {SUIT_NAME[self.want_suit]} (the jack named it, so matching rank doesn't count now) or a jack. A wrong card costs a penalty."
+                         if self.want_suit else "Match suit or rank (J names a suit). A wrong card costs a penalty.")
             t["turnText"] = "🤐 Your turn"
         elif self.stage == "suit":
             t["buttons"] = [{"label": f"{g} {SUIT_NAME[s].title()}", "a": {"type": "suit", "suit": s}, "kind": "primary"} for s, g in zip("CDHS", "♣♦♥♠")]

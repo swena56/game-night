@@ -74,5 +74,35 @@ r, g, ann, bo = battle(True, shots="chain")
 g.act(ann, {"type": "torpedo", "r": 0, "c": 1, "dir": "h"})
 check("with Hit = fire again, a torpedo hit keeps the turn", r.turn == ann.id)
 
+# #660: bots use their torpedo down a line of hits, and sonar while they have nothing to chase
+r, g, ann, bo = battle(True)
+bo.bot = "normal"
+g.act(ann, {"type": "fire", "r": 9, "c": 9})
+bo.g.shots[(5, 5)] = "hit"
+bo.g.shots[(6, 5)] = "hit"
+for s_ in ann.g.ships:
+    if s_["name"] == "Raft":
+        s_["cells"] = [(4, 5), (5, 5), (6, 5), (7, 5)]
+        s_["hits"] = {(5, 5), (6, 5)}
+g.bot_turn(bo)
+check("a bot torpedoes down its line of hits", bo.g.torpedo == 0 and ({(4, 5), (3, 5)} <= set(bo.g.shots) or {(7, 5), (8, 5)} <= set(bo.g.shots)), sorted(bo.g.shots))
+
+r = server.Room("TEST")
+ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
+r.switch_game("seabattle")
+r.settings["sonar"] = True
+r.start()
+g = r.game
+for p in (ann, bo):
+    p.bot = "hard"
+for _ in range(400):
+    if r.phase != "playing":
+        break
+    if g.bot_ready():
+        g.bot_tick()
+check("hard bots scan with sonar during a game", any(p.g.scans for p in (ann, bo)) and r.phase == "over", [p.g.scans for p in (ann, bo)])
+clear, hot = g.scan_info(ann)
+check("scan results feed the bot's search", all(isinstance(x, tuple) for x in clear | hot))
+
 print("\nall passed" if not fails else f"\n{len(fails)} FAILED: {', '.join(fails)}")
 sys.exit(1 if fails else 0)

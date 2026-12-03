@@ -69,3 +69,4 @@ body.focus .bb-stage { height: max(300px, calc(var(--room, 100vh) - 140px)); }
 .bb-stage { background-image: radial-gradient(ellipse at 50% 12%, #4940a055, transparent 48%), linear-gradient(180deg, #171437 0%, #09091b 100%); }
 .bb-banner { backdrop-filter: blur(8px); border: 1px solid #ffffff24; }
 .bb-fog { backdrop-filter: blur(4px); }
+.bb-tap { bottom: 27%; }   /* clear of the paddle now the field fills the stage (#632) */

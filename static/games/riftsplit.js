@@ -746,7 +746,7 @@
             const gl = b.goal || 0.75, goal = before < gl && b.pct >= gl, half = before < 0.5 && b.pct >= 0.5, q = before < 0.25 && b.pct >= 0.25;
             g.msg(goal ? `🎯 ${tot}% · goal reached! every extra % scores` : half ? `Halfway there · +${gain}% (${tot}%)` : q ? `A quarter done · +${gain}% (${tot}%)` : `${b.ev[1] === 'big' ? 'Huge seal' : 'Sealed'} +${gain}% · ${tot}% of the field`);
           } else g.msg(MSG[b.ev[1]] || '');
-        } g.fx(b.ev[1]); try { const v = { hit: [60, 40, 90], over: [200], big: [30, 30, 30], life: [30, 30, 30], clear: [40, 40, 80] }[b.ev[1]]; if (v && (typeof prefs === 'undefined' || prefs.sound !== false)) navigator.vibrate?.(v); } catch { /* no haptics */ } }
+        } g.fx(b.ev[1], b); try { const v = { hit: [60, 40, 90], over: [200], big: [30, 30, 30], life: [30, 30, 30], clear: [40, 40, 80] }[b.ev[1]]; if (v && (typeof prefs === 'undefined' || prefs.sound !== false)) navigator.vibrate?.(v); } catch { /* no haptics */ } }
       }
     });
     paint();
@@ -775,6 +775,7 @@
     const gp = Math.round((s.goal || 0.75) * 100) + '%';
     if (g.goalTxt !== gp) { g.goalTxt = gp; const gm = g.find('goal'); gm.style.left = gp; gm.dataset.g = gp; gm.title = gp + ' to clear'; }
     if (s === g.boards[g.me]) {
+      if (g.lastLv != null && s.lv > g.lastLv && s.st === 'play') g.wipe();   // #677: the new field sweeps in
       if (g.lastLv != null && s.lv > g.lastLv && s.st === 'play') g.banner('LEVEL ' + s.lv + ' · ' + s.b.length + (s.b.length === 1 ? ' ORB' : ' ORBS') + ' · SEAL ' + Math.round((s.goal || 0.75) * 100) + '%', 'rs-banner-lv');
       g.lastLv = s.lv;
       if (g.syncTheme?.(s.lv)) g.banner('NEW WORLD · ' + THM().name.toUpperCase(), 'rs-banner-lv');
@@ -988,7 +989,14 @@
         setTimeout(() => el.remove(), 1200);
       },
       // full-field feedback: a red flash when a wall shatters, a glow on a seal, a banner for a cleared level
-      fx(kind) {
+      // #677: a band of light sweeps across as the next level's field comes in
+      wipe() {
+        if (typeof motionOK === 'function' && !motionOK()) return;
+        stage.querySelector('.rs-wipe')?.remove();
+        const w = document.createElement('div'); w.className = 'rs-wipe';
+        stage.append(w); setTimeout(() => w.remove(), 900);
+      },
+      fx(kind, board) {
         const cls = { over: 'rs-flash-hit', hit: 'rs-flash-hit', seal: 'rs-flash-seal', close: 'rs-flash-seal', big: 'rs-flash-seal', life: 'rs-flash-seal', clear: 'rs-flash-clear' }[kind];
         if (!cls) return;
         stage.classList.remove('rs-flash-hit', 'rs-flash-seal', 'rs-flash-clear');
@@ -996,9 +1004,36 @@
         stage.classList.add(cls);
         clearTimeout(g.flashTimer);
         g.flashTimer = setTimeout(() => stage.classList.remove('rs-flash-hit', 'rs-flash-seal', 'rs-flash-clear'), 1100);
-        if (kind === 'clear' || kind === 'over') {
+        if (kind === 'clear' && board?.cb?.length) g.clearCard(board);   // #677: the bonuses add up on a card
+        else if (kind === 'clear' || kind === 'over') {
           g.banner(kind === 'clear' ? 'LEVEL CLEAR' : 'GAME OVER');
         }
+      },
+      // #677: LEVEL n CLEAR, then each bonus line ticks in and the total counts up, through the clear pause
+      clearCard(board) {
+        stage.querySelectorAll('.rs-banner, .rs-clearcard').forEach((o) => o.remove());
+        const card = document.createElement('div');
+        card.className = 'rs-clearcard';
+        const head = document.createElement('b'); head.textContent = `LEVEL ${board.lv} CLEAR`; card.append(head);
+        const total = board.cb.reduce((t, [, v]) => t + v, 0);
+        board.cb.forEach(([label, v], i) => {
+          const row = document.createElement('div'); row.className = 'rs-cc-row'; row.style.animationDelay = (0.25 + i * 0.22) + 's';
+          const a = document.createElement('span'); a.textContent = label;
+          const b = document.createElement('span'); b.textContent = '+' + v.toLocaleString();
+          row.append(a, b); card.append(row);
+        });
+        const sum = document.createElement('div'); sum.className = 'rs-cc-total'; sum.style.animationDelay = (0.3 + board.cb.length * 0.22) + 's';
+        const n = document.createElement('strong'); n.textContent = '+0'; sum.append('Bonus ', n); card.append(sum);
+        stage.append(card);
+        const t0 = performance.now() + (0.3 + board.cb.length * 0.22) * 1000, dur = 600;
+        const tick = (now) => {
+          if (!card.isConnected) return;
+          const f = Math.max(0, Math.min(1, (now - t0) / dur));
+          n.textContent = '+' + Math.round(total * (1 - (1 - f) ** 3)).toLocaleString();
+          if (f < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        setTimeout(() => { card.classList.add('rs-cc-out'); setTimeout(() => card.remove(), 400); }, 2300);
       },
       banner(text, cls = '') {
         stage.querySelectorAll('.rs-banner').forEach((o) => o.remove());   // one banner at a time

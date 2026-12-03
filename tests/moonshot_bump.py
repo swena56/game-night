@@ -75,5 +75,17 @@ g.bank(me)
 check("forecast matches the actual bump",
       route["bumped"] == [them.id] and route["end"] == g.pos[me.id] and g.pos[them.id] == 12)
 
+# #676: the view says a bump knocked them back (not a wormhole), and bots bank a bump or a sure finish
+r, g, me, them = race(True)
+g.pos[them.id] = 10; g.pos[me.id] = 2; g.fuel = 8
+g.bank(me)
+check("a bump is labelled a bump", g.view(me)["moon"]["knocks"] == {them.id: "bump"}, g.view(me)["moon"]["knocks"])
+r, g, me, them = race(True)
+me.bot = "normal"
+g.pos[them.id] = 10; g.pos[me.id] = 6; g.fuel = 4
+check("a bot banks a bump on the leader", g.should_roll(me) is False)
+g.pos[them.id] = 30; g.fuel = 4
+check("…but rolls on a short plain flight", g.should_roll(me) is True)
+
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

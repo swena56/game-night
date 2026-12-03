@@ -217,3 +217,13 @@ body:not(.lowgfx) .rw-alert { animation: rwalert 1.6s ease-in-out infinite; }
 .rw-power i.free { background: repeating-linear-gradient(45deg, #ffffff22 0 4px, #ffffff0a 4px 8px); }
 body.lowgfx *, body.lowgfx *::before, body.lowgfx *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 body.lowgfx::before { animation: none; }
+/* #661: banners are buttons while you can trade: tap three to choose the set */
+button.rw-card { cursor: pointer; padding: 0; font: inherit; font-size: 22px; transition: transform .12s, box-shadow .12s; }
+button.rw-card.picked { transform: translateY(-6px); box-shadow: 0 0 0 3px var(--accent, #ffd54a), 0 6px 12px #0006; }
+/* #661: the final tally when a game ends */
+.rw-final-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--cols, 3), 3.2em); gap: 4px; align-items: center; padding: 4px 6px; border-radius: 8px; font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.rw-final-row span:not(.grow) { text-align: center; }
+.rw-final-row .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rw-final-row.head { font-size: 12px; opacity: .8; }
+.rw-final-row.me { background: var(--accent-a20, #ffd54a22); }
+.rw-final-row:nth-child(2) { font-weight: 800; }

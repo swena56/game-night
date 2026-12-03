@@ -121,3 +121,5 @@
 .hb-tstrat li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 10px; border-radius: 12px; background: #ffffff0a; font-size: 14px; line-height: 1.4; }
 .hb-ticon { font-size: 20px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .hb-tp { transition: none; } .hb-tp.clash, .hb-tboard.won { animation: none; } }
+.hb-pad.folded > button:not(.hb-pad-fold) { display: none; }   /* #725: folded to one button */
+.hb-pad .hb-pad-fold { opacity: .9; }

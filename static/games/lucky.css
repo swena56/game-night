@@ -42,3 +42,4 @@
 .lk-arc small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
 .lk-arc b { min-width: 0; overflow-wrap: anywhere; font-size: 13px; letter-spacing: .03em; }
 .lk-arc-by { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.lk-fit { display: block; min-height: 1.2em; font-size: 12px; opacity: .8; } .lk-fit.ok { color: #7dffb0; opacity: 1; }   /* #671 */

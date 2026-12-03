@@ -4,23 +4,44 @@
 // in the middle, my hand fanned below. A game's own file is just `UI.<id> = CardTable.screen('<id>')`,
 // with optional hooks: { decorate(t, parts, ctx) } to add its own touches after each render.
 var CardTable = window.CardTable || (() => {   // var: several games load this helper; the first copy wins
+  // a card's group on the table (#663): { kind: 'meld' | 'lay' | 'dead', start: true on a group's first card, g: group no. }
+  function tagCard(el, tag) {
+    if (!tag) return;
+    el.classList.add('ct-tag', 'ct-' + tag.kind);
+    if (tag.start) el.classList.add('ct-gstart');
+    if (tag.g != null) el.dataset.g = tag.g % 4;
+  }
   function screen(id, hooks = {}) {
-    let S, ctx, t, R = {}, keyCard = new Map(), picked = [], pickKey = '', choice = null, seenLast = null, seenTrick = 0, seenPiles = {};
+    let S, ctx, t, R = {}, keyCard = new Map(), picked = [], pickKey = '', choice = null, seenLast = null, seenTrick = 0, seenPiles = {}, keysOn = false;
 
     function mount(main, side) {
       picked = []; pickKey = ''; choice = null; seenLast = null; seenTrick = 0; seenPiles = {};
       main.innerHTML = `<div class="ct ct-${id}">
         <div class="table ct-table"><div class="ct-seats"></div><div class="ct-trick"></div>
           <div class="ct-mid"><div class="ct-banner"></div><div class="ct-piles"></div></div><div class="ct-corner"></div></div>
-        <div class="ct-note"></div><div class="ct-rows"></div><div class="ct-hand"></div>
+        <div class="ct-note"></div><div class="ct-rows"></div><div class="ct-handbar"><button type="button" class="ct-sort" hidden></button></div><div class="ct-hand"></div>
         <div class="ct-choice"></div><div class="ct-btns"></div></div>`;
       side.innerHTML = '<div class="panel"><h3 class="ct-st">Scores</h3><div class="ct-scores"></div><p class="hint left ct-hint"></p></div>';
-      for (const k of ['table', 'seats', 'trick', 'mid', 'banner', 'piles', 'corner', 'note', 'rows', 'hand', 'choice', 'btns'])
+      for (const k of ['table', 'seats', 'trick', 'mid', 'banner', 'piles', 'corner', 'note', 'rows', 'hand', 'choice', 'btns', 'sort'])
         R[k] = main.querySelector('.ct-' + k);
       for (const k of ['st', 'scores', 'hint']) R[k] = side.querySelector('.ct-' + k);
+      if (!keysOn) {   // #668: a game may map keys to actions (Space to slap in Ratscrew); one listener per screen
+        keysOn = true;
+        addEventListener('keydown', (e) => {
+          if (!R.table?.isConnected || !t?.keys || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"]')) return;   // a focused button already takes Space
+          const a = t.keys[e.key];
+          if (!a) return;
+          e.preventDefault();
+          ctx.sfx?.('card');
+          send(a);
+        });
+      }
     }
 
     const name = (i) => (i === t.me ? 'You' : ctx.player(t.seats[i])?.name ?? '?');
+    const RANKS = '23456789TJQKA';
+    const sortPref = () => { try { return localStorage.getItem('ct.sort.' + id) || 'suit'; } catch { return 'suit'; } };
     // where seat i sits: k steps round from the bottom seat (me), going left, over the top and right
     function spot(i) {
       const k = (i - (t.me ?? 0) + t.n) % t.n, a = (k * 2 * Math.PI) / t.n;
@@ -32,7 +53,7 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
     function render(s, c) {
       S = s; ctx = c; t = S[id];
       if (!t) return;
-      const key = JSON.stringify([t.stage, t.hand, t.pick?.act, t.rows]);
+      const key = JSON.stringify([t.stage, t.hand, t.pick?.act, t.rows, t.handTags]);
       if (key !== pickKey) { picked = []; pickKey = key; choice = null; }
       seatsView(); middle(); handView(); buttons(); scores();
       R.note.textContent = t.note || '';
@@ -103,6 +124,32 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
 
       R.banner.textContent = t.banner || '';
       R.banner.hidden = !t.banner;
+      // #667: a results card in the middle of the felt (between hands): { title, rows: [{ label, value, me }] }
+      R.mid.querySelector('.ct-standings')?.remove();
+      if (t.standings) {
+        const card = ctx.el('div', 'ct-standings');
+        card.append(ctx.el('b', '', t.standings.title || ''));
+        for (const row of t.standings.rows || []) {
+          const line = ctx.el('div', 'ct-st-row' + (row.me ? ' me' : ''));
+          line.append(ctx.el('span', '', row.label), ctx.el('span', 'v', row.value ?? ''));
+          card.append(line);
+        }
+        R.banner.after(card);
+      }
+      // #664: a timed window (calling Cheat, say) drains a bar under the banner
+      let bar = R.mid.querySelector('.ct-clock');
+      if (t.clock && t.clock.left > 0) {
+        const stamp = `${t.clock.total}:${Math.round(t.clock.end || 0)}`;
+        if (!bar || bar.dataset.stamp !== stamp) {
+          bar?.remove();
+          bar = ctx.el('div', 'ct-clock'); bar.dataset.stamp = stamp;
+          const fill = ctx.el('i'); bar.append(fill);
+          fill.style.transform = `scaleX(${Math.min(1, t.clock.left / t.clock.total)})`;
+          fill.style.transitionDuration = '0s';
+          R.banner.after(bar);
+          requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.transitionDuration = `${t.clock.left}s`; fill.style.transform = 'scaleX(0)'; }));
+        }
+      } else bar?.remove();
       R.piles.innerHTML = '';
       R.corner.innerHTML = '';
       R.mid.classList.toggle('with-trick', !!showing.length);
@@ -114,6 +161,7 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         if (!cards.length) stack.append(ctx.el('span', 'pc empty'));
         cards.forEach((card, j) => {
           const f = Cards.face(card, pile.small ? 'small' : '');
+          tagCard(f, pile.tags?.[j]);
           if (hooks.previewCards) f.dataset.previewCard = card;
           if (j === cards.length - 1 && seenPiles[k] !== undefined && seenPiles[k] !== top && motionOK()) f.classList.add('toss');
           stack.append(f);
@@ -171,10 +219,16 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         R.rows.append(line);
       }
       R.hand.innerHTML = '';
-      const hand = t.hand || [];
+      // #664: a game can let you sort your hand by rank instead of by suit (your choice is kept per game)
+      R.sort.hidden = !t.sortable || !(t.hand || []).length;
+      const byRank = !!t.sortable && sortPref() === 'rank';
+      R.sort.textContent = byRank ? '⇅ Sorted by rank' : '⇅ Sorted by suit';
+      R.sort.onclick = () => { try { localStorage.setItem('ct.sort.' + id, byRank ? 'suit' : 'rank'); } catch {} handView(); };
+      const hand = byRank ? [...(t.hand || [])].sort((a, b) => RANKS.indexOf(a[0]) - RANKS.indexOf(b[0]) || a.localeCompare(b)) : t.hand || [];
       const fresh = Kit.fresh(id, hand), dealt = [];
       for (const card of hand) {
         const b = button(card, card);
+        tagCard(b, t.handTags?.[card]);
         if (fresh?.has(card)) dealt.push(b);
         R.hand.append(b);
       }

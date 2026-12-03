@@ -2,7 +2,25 @@
 // play). Tap a checker (or the bar), then a highlighted point or the tray to move. Undo until you end.
 UI.backgammon = (() => {
   let seenEnd = null, seenCube = null;  // the last game-end line shown; the cube's value last drawn
-  let S, ctx, sel = null, seenMoves = null, seenRoll = '', seenOff = null, prevBar = null;
+  let planIdx = null;   // #711: the plan row being looked at
+  let flipped = false;  // #716
+  let S, ctx, sel = null, seenMoves = null, seenRoll = '', seenOff = null, prevBar = null, openingSeen = '';
+  // #708: a dice cup's rattle and tumble, and the wooden clack of a checker set down (Snd kit, static/sfx.js)
+  function diceRattle() {
+    window.Snd?.play((t, K) => {
+      const d = K.at({ room: 'room', send: 0.3, vol: 0.6 });
+      for (let n = 0; n < 7; n++) K.burst(d, t + n * 0.045 + Math.random() * 0.02, { type: 'bandpass', f: 2400 + Math.random() * 1600, q: 3, vol: 0.06, tau: 0.008 });   // shaken in the cup
+      for (let n = 0; n < 5; n++) { const at = t + 0.38 + n * (0.07 + n * 0.02); K.burst(d, at, { type: 'bandpass', f: 1500 + Math.random() * 900, q: 4, vol: 0.12 / (n + 1), tau: 0.012 }); K.mode(d, at, 520 + Math.random() * 200, 0.04 / (n + 1), 0.05); }   // bouncing on the felt
+    });
+  }
+  function clack(hard = 2) {
+    window.Snd?.play((t, K) => {
+      const d = K.at({ room: 'room', send: 0.25, vol: 0.55 });
+      K.burst(d, t, { type: 'bandpass', f: 1800 + 400 * hard, q: 3.5, vol: 0.09 * hard, tau: 0.01 });
+      K.mode(d, t, 620 + 60 * hard, 0.06 * hard, 0.06);
+      K.mode(d, t + 0.002, 1430, 0.025 * hard, 0.03);
+    });
+  }
   let mode2d = false, overhead = false, gl = null, glLoading = false, glFailed = false, lastTapFn = null;
   const $ = (id) => document.getElementById(id);
 
@@ -49,23 +67,30 @@ UI.backgammon = (() => {
           const btn = $('bgRoll');
           if (btn && !btn.hidden) btn.click();
         },
+        onCubeClick: () => {   // #657: the 3D cube offers the double, like the side button
+          const btn = $('bgDouble');
+          if (btn && !btn.hidden) btn.click();
+          else if (S?.backgammon?.cubeOn) ctx.toast(S.backgammon.crawford ? 'Crawford game: no doubling.' : 'You can double before you roll, on your own turn, if the cube is in the middle or yours.');
+        },
         onLost: () => {
           cleanup3d();
           if (!mode2d && S) setTimeout(init3d, 120);
         },
       });
       if (!gl) { glFailed = true; cur.hidden = wasHidden; }
+      else if (overhead) { gl.setOverhead(true); const tb = $('bgTilt'); if (tb) tb.textContent = 'Angled'; }
       applyView();
     }).catch(() => { glLoading = false; glFailed = true; applyView(); });
   }
 
   function mount(main, side) {
     cleanup3d();
-    sel = null; seenMoves = null; seenRoll = ''; seenOff = null; prevBar = null;
-    glFailed = false; overhead = false; lastTapFn = null;
+    sel = null; seenMoves = null; seenRoll = ''; seenOff = null; prevBar = null; flipped = false; planIdx = null;
+    glFailed = false; lastTapFn = null;
+    try { overhead = localStorage.getItem('backgammon.overhead') === '1'; } catch { overhead = false; }   // #704
     try { mode2d = localStorage.getItem('backgammon.view') === '2d'; } catch { mode2d = false; }
     main.innerHTML = `<div class="bg">
-      <div class="bg-info"><span id="bgOpp"></span><div class="bg-view-tools"><span id="bgScore"></span><button id="bgTilt" class="bg-vbtn" type="button" hidden>Overhead</button><button id="bgReset" class="bg-vbtn" type="button" hidden>↺ Reset</button><button id="bgView" class="bg-vbtn" type="button">Top 2D</button></div></div>
+      <div class="bg-info"><span id="bgOpp"></span><div class="bg-view-tools"><span id="bgScore"></span><button id="bgTilt" class="bg-vbtn" type="button" hidden>Overhead</button><button id="bgReset" class="bg-vbtn" type="button" hidden>↺ Reset</button><button id="bgFlip" class="bg-vbtn" type="button" hidden title="See the board from the other side">⇅ Flip</button><button id="bgView" class="bg-vbtn" type="button">Top 2D</button></div></div>
       <div id="bgRace" class="bg-race" title="The pip race: fewer pips to bear off is ahead"><i></i><b></b></div>
       <div id="bg3d" class="bg-3d" hidden><div class="bg-3d-hint" aria-hidden="true">Drag to orbit · Scroll to zoom · Click a point or checker</div></div>
       <div id="bgBoard" class="bg-board"></div>
@@ -75,7 +100,8 @@ UI.backgammon = (() => {
         <button id="bgTake" class="primary big">✋ Take</button>
         <button id="bgDrop" class="big danger">🏳️ Drop</button>
         <button id="bgRoll" class="primary big">🎲 Roll</button>
-        <button id="bgUndo" class="big">↩ Undo</button>
+        <button id="bgUndo" class="big" title="Take back the last checker you moved">↩ Undo</button>
+        <button id="bgUndoAll" title="Take back the whole turn">↩↩ Undo turn</button>
         <button id="bgEnd" class="primary big">✅ End turn</button>
       </div>
       <p id="bgHint" class="hint"></p>
@@ -92,7 +118,9 @@ UI.backgammon = (() => {
     $('bgDouble').onclick = async () => (await ctx.ask(`Offer to double? The game would be worth ${S.backgammon.cube * 2}, and your rival takes the cube.`, { ok: '🎲 Double' })) && ctx.quiet(ctx.act('double'));
     $('bgTake').onclick = () => ctx.quiet(ctx.act('take'));
     $('bgDrop').onclick = async () => (await ctx.ask(`Drop and lose ${S.backgammon.cube} point${S.backgammon.cube > 1 ? 's' : ''} now?`, { ok: '🏳️ Drop', danger: true })) && ctx.quiet(ctx.act('drop'));
-    $('bgUndo').onclick = () => { sel = null; ctx.quiet(ctx.act('undo')); };
+    $('bgUndo').onclick = () => { sel = null; ctx.quiet(ctx.act('undo')); };   // #710: one move at a time
+    $('bgFlip').onclick = () => { flipped = !flipped; sel = null; ctx.rerender(); };
+    $('bgUndoAll').onclick = () => { sel = null; ctx.quiet(ctx.act('undo', { all: true })); };
     $('bgEnd').onclick = () => { sel = null; ctx.quiet(ctx.act('end')); };
     $('bgView').onclick = () => {
       mode2d = !mode2d;
@@ -104,11 +132,13 @@ UI.backgammon = (() => {
       overhead = !overhead;
       gl.setOverhead(overhead);
       $('bgTilt').textContent = overhead ? 'Angled' : 'Overhead';
+      try { localStorage.setItem('backgammon.overhead', overhead ? '1' : '0'); } catch {}
     };
     $('bgReset').onclick = () => {
       if (!gl) return;
       overhead = false;
       $('bgTilt').textContent = 'Overhead';
+      try { localStorage.setItem('backgammon.overhead', '0'); } catch {}
       gl.resetCamera();
     };
     if (!mode2d) init3d();
@@ -119,7 +149,11 @@ UI.backgammon = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const g = S.backgammon;
-    const view = g.me || 'w';                       // spectators watch from White's side
+    // spectators watch from White's side; #716: watchers (and anyone once the game is over) can flip the board
+    const canFlip = !g.me || S.phase !== 'playing';
+    if (!canFlip) flipped = false;
+    const view = flipped ? ((g.me || 'w') === 'w' ? 'b' : 'w') : (g.me || 'w');
+    const fb = $('bgFlip'); if (fb) { fb.hidden = !canFlip; fb.setAttribute('aria-pressed', String(flipped)); }
     const toV = (i) => (view === 'w' ? i : 25 - i);  // real point → displayed number (home = 1..6)
     const mine = ctx.myTurn && S.phase === 'playing';
     const legal = mine ? g.legal : [];
@@ -128,6 +162,9 @@ UI.backgammon = (() => {
     if (sel == null && sources.size === 1 && sources.has('bar')) sel = 'bar';
     const dests = new Set(legal.filter(([f]) => String(f) === String(sel)).map(([, t]) => String(t)));
     const last = new Set((g.moves.length ? g.moves : g.last).flatMap(([f, t]) => [String(f), String(t)]));
+    const plan = planIdx != null ? g.analysis?.plans?.[planIdx] : null;
+    if (!plan) planIdx = null;
+    const planned = new Set((plan || []).flatMap(([f, t]) => [String(f), String(t)]));
     const myColor = view, oppColor = view === 'w' ? 'b' : 'w';
 
     const tap = (where) => {
@@ -166,6 +203,7 @@ UI.backgammon = (() => {
       if (dests.has(String(i))) el.classList.add('dest');
       if (sources.has(String(i)) && sel == null) el.classList.add('src');
       if (last.has(String(i))) el.classList.add('last');
+      if (planned.has(String(i))) el.classList.add('plan');
       const stack = ctx.el('div', 'bg-stack');
       const color = n > 0 ? 'w' : 'b', count = Math.abs(n);
       for (let k = 0; k < Math.min(count, 5); k++) stack.append(ctx.el('span', `bg-ck ${color}`, k === 4 && count > 5 ? String(count) : ''));
@@ -209,25 +247,30 @@ UI.backgammon = (() => {
         const [f, t] = mv, mover = g.moves.length ? g.turn : (g.turn === 'w' ? 'b' : 'w');
         const toKey = String(t) === 'off' ? 'off-' + mover : String(t);
         glide(board, glideFrom.get(fromKey(f, mover)), toKey);
-        ctx.sfx(String(t) === 'off' ? 'chip' : 'place');
+        if (String(t) === 'off' || !window.Snd) ctx.sfx(String(t) === 'off' ? 'chip' : 'place'); else clack(2);   // #708
         const victim = mover === 'w' ? 'b' : 'w';
         if (prevBar && g.bar[victim] > prevBar[victim]) {
           wasHit = true;
-          glide(board, glideFrom.get(toKey), 'bar-' + victim); ctx.sfx('capture');
+          glide(board, glideFrom.get(toKey), 'bar-' + victim); ctx.sfx('capture'); clack(3);
           // a hit: your checker sent to the bar, or theirs
           if (victim === myColor && g.me) { Kit.callout('💥 Hit!', 'bad', { ms: 1000 }); ctx.buzz(70); }
           else if (g.me) Kit.flyText(board.querySelector(`[data-k="bar-${victim}"]`) || board, 'Hit!', 'good');
         }
       }
     }
+    // #713: a game's opening roll tumbles too (it's already on the table at the first render of that game)
+    const gameKey = `${S.code}:${g.game}:${g.score?.w},${g.score?.b}`;
+    const opening = g.rolled.length && !g.moves.length && !g.last?.length && openingSeen !== gameKey;
+    if (g.rolled.length) openingSeen = gameKey;
     if (gl && !mode2d) {
-      gl.sync(g, { sel, sources, dests, last, animateMove: movedNow, wasHit });
+      gl.sync(g, { view, sel, sources, dests, last, plan: planned, animateMove: movedNow, wasHit, freshRoll: opening });
     }
     // dice, buttons, names: real dice with pips, tumbling when they're freshly rolled
     const dice = $('bgDice'); dice.innerHTML = '';
     const left = [...g.dice];
     const rollKey = `${g.turn}|${g.rolled.join()}|${g.last?.length ?? 0}|${g.score?.w},${g.score?.b}`;
-    const fresh = g.rolled.length && seenRoll && rollKey !== seenRoll && !g.moves.length;
+    const fresh = g.rolled.length && (opening || (seenRoll && rollKey !== seenRoll && !g.moves.length));
+    if (fresh) diceRattle();   // #708
     seenRoll = rollKey;
     for (const d of g.rolled) {
       const used = !left.includes(d); if (!used) left.splice(left.indexOf(d), 1);
@@ -242,6 +285,19 @@ UI.backgammon = (() => {
     race.firstChild.className = 'me-' + myColor;
     race.lastChild.textContent = pm === po ? 'Even race' : pm < po ? `You lead by ${po - pm} pips` : `Behind by ${pm - po} pips`;
     if (!g.me) race.lastChild.textContent = `Pips: ${pm}–${po}`;
+    // #717: one side bearing off while the other has none off: a gammon (or backgammon) is on
+    let threat = '';
+    for (const [lead, trail] of [['w', 'b'], ['b', 'w']]) {
+      if (g.off[lead] > 0 && g.off[trail] === 0) {
+        const homeOfLead = lead === 'w' ? [1, 6] : [19, 24];
+        const stuck = g.bar[trail] > 0 || g.points.some((n, k) => (trail === 'w' ? n > 0 : n < 0) && k + 1 >= homeOfLead[0] && k + 1 <= homeOfLead[1]);
+        const who = lead === myColor && g.me ? 'You threaten' : trail === myColor && g.me ? 'You face' : `${lead === 'w' ? '⚪' : '⚫'} threatens`;
+        threat = `${stuck ? '⚠️⚠️' : '⚠️'} ${who} a ${stuck ? 'backgammon (×3)' : 'gammon (×2)'}`;
+      }
+    }
+    race.dataset.threat = threat;
+    race.classList.toggle('threat', !!threat);
+    if (threat) race.lastChild.textContent += ` · ${threat}`;
     // bearing off: each checker into the tray clicks; the last one is a moment
     const offNow = g.off.w + g.off.b;
     if (seenOff != null && offNow > seenOff && g.off[g.turn === 'w' ? 'b' : 'w'] === (g.total || 15)) Kit.callout('🏁 All home!', 'gold');
@@ -257,7 +313,9 @@ UI.backgammon = (() => {
     const name = (col) => ctx.player(g.names[col])?.name ?? '?';
     $('bgOpp').textContent = `${oppColor === 'w' ? '⚪' : '⚫'} ${name(oppColor)} · ${g.pips[oppColor]} pips`;
     $('bgMe').textContent = `${myColor === 'w' ? '⚪' : '⚫'} ${g.me ? 'You' : name(myColor)} · ${g.pips[myColor]} pips`;
-    $('bgScore').textContent = g.match > 1 ? `Match to ${g.match}: ${g.score[myColor]}–${g.score[oppColor]}` : '';
+    // #712: the cube and Crawford at the top of the board too, not only in the side panel below the fold
+    const cubeTag = !g.cubeOn ? '' : g.crawford ? ' · 🎲 Crawford' : ` · 🎲${g.cube}${g.owner ? (g.owner === myColor && g.me ? ' yours' : ` ${g.owner === 'w' ? '⚪' : '⚫'}`) : ''}`;
+    $('bgScore').textContent = (g.match > 1 ? `Match to ${g.match}: ${g.score[myColor]}–${g.score[oppColor]}` : '') + (g.cube > 1 || g.crawford || g.owner ? cubeTag : '');
     const answering = mine && !!g.offer;
     $('bgRoll').hidden = !mine || g.rolled.length > 0 || answering;
     $('bgDouble').hidden = !g.canDouble;
@@ -274,8 +332,10 @@ UI.backgammon = (() => {
       : g.owner === myColor && g.me ? 'only you can double' : `only ${name(g.owner)} can double`}`;
     renderPlans(g);
     $('bgUndo').hidden = !mine || !g.moves.length;
+    $('bgUndoAll').hidden = !mine || g.moves.length < 2;
     $('bgEnd').hidden = !mine || !g.canEnd;
-    $('bgHint').textContent = answering ? `${name(g.offer)} doubles! Take to play on for ${g.cube * 2}, or drop and lose ${g.cube}.`
+    $('bgHint').textContent = g.between > 0 ? `🏁 Game ${g.game} is over: match ${g.score.w}–${g.score.b}, to ${g.match}. Next game in a moment…`
+      : answering ? `${name(g.offer)} doubles! Take to play on for ${g.cube * 2}, or drop and lose ${g.cube}.`
       : !mine ? (S.phase === 'playing' ? (g.offer ? `Waiting for ${ctx.player(S.turn)?.name ?? ''} to take or drop…` : `${ctx.player(S.turn)?.name ?? ''} is moving…`) : '')
       : !g.rolled.length ? 'Roll the dice.' : g.canEnd ? (g.moves.length ? 'Done? End your turn (or undo).' : "No legal moves. End your turn.")
       : sel != null ? 'Now tap a highlighted point.' : g.bar[myColor] ? 'Bring your checker in from the bar first.' : 'Tap a glowing checker to move it.';
@@ -293,9 +353,17 @@ UI.backgammon = (() => {
       note.textContent += ' If only one die can be played, the higher playable die takes priority.';
     }
     const pointName = (x) => x === 'bar' || x === 'off' ? x : String(g.turn === 'w' ? x : 25 - x);
-    a.plans.slice(0, 3).forEach((path) => {
-      const item = ctx.el('li', '');
+    a.plans.slice(0, 3).forEach((path, n) => {
+      const item = ctx.el('li', planIdx === n ? 'on' : '');
       item.textContent = path.length ? path.map(([from, to, die]) => `d${die}: ${pointName(from)} → ${pointName(to)}`).join(' · ') : 'No moves available';
+      // #711: hover (or tap) a plan to see its checkers' starts and landings light up on the board
+      if (path.length) {
+        item.tabIndex = 0;
+        const show = (on) => { const was = planIdx; planIdx = on ? n : null; if (was !== planIdx) ctx.rerender(); };
+        item.onmouseenter = item.onfocus = () => show(true);
+        item.onmouseleave = item.onblur = () => show(false);
+        item.onclick = () => show(planIdx !== n);
+      }
       list.append(item);
     });
   }

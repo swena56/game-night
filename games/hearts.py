@@ -19,6 +19,7 @@ TEN = "TC"          # with the 10♣ option, whoever takes it doubles their hand
 JACK = "JD"        # with the jack option, taking the J♦ is −10
 REMOVE = ["2D", "3D", "3C", "4D"]  # taken out so the deck divides evenly
 HAND_PAUSE = 5.0   # pause on the hand's points
+MOON_SECS = 25     # a human moon shooter's time to choose (#662)
 
 
 def points(card):
@@ -35,6 +36,7 @@ def sort_key(card):
 
 class Hearts(Game):
     id = "hearts"
+    low_wins = True   # #662: the fewest points wins, so the podium ranks low scores first
     solo_bots = 3
     category = "cards"
     howto = [
@@ -209,13 +211,31 @@ class Hearts(Game):
             m = self.pl(moon)
             if m:
                 self.award(m, "moon")
-            if self.s.get("moon") == "choice" and not self.moon_to_others(moon):
+            # #662: with 🌙 Shooter's choice a human shooter picks; bots (and a timeout) take the better one
+            if self.s.get("moon") == "choice" and m and not m.bot and not m.eliminated:
+                self.stage = "moon"
+                self.moon_by = moon
+                r.turn = m.id
+                r.deadline = time.time() + MOON_SECS
+                r.add_log(f"🌙 {m.name} shot the moon! They choose: +26 to everyone else, or −26 off their own score.", "big")
+                self.moment(f"🌙 {m.name} SHOT THE MOON", "gold", "fanfare")
+                return
+            return self.settle(moon, self.s.get("moon") == "choice" and not self.moon_to_others(moon))
+        return self.settle(None, False)
+
+    def settle(self, moon, to_self, announced=False):
+        """Score the hand. A moon shot gives everyone else 26, or (to_self) takes 26 off the shooter."""
+        r = self.room
+        got = [sum(points(c) for c in t) for t in self.taken]
+        if moon is not None:
+            m = self.pl(moon)
+            if to_self:
                 got = [-26 if i == moon else 0 for i in range(len(got))]
                 r.add_log(f"🌙 {m.name if m else '?'} shot the moon and takes 26 off their own score!", "big")
-                self.moment(f"🌙 {m.name if m else '?'} SHOT THE MOON", "gold", "fanfare")
             else:
                 got = [0 if i == moon else 26 for i in range(len(got))]
                 r.add_log(f"🌙 {m.name if m else '?'} shot the moon! Everyone else takes 26.", "big")
+            if not announced:
                 self.moment(f"🌙 {m.name if m else '?'} SHOT THE MOON", "gold", "fanfare")
         if self.ten() and moon is None:
             for i, t in enumerate(self.taken):
@@ -256,6 +276,14 @@ class Hearts(Game):
         if i is None or p.eliminated:
             raise GameError("You're watching this game.")
         t = a.get("type")
+        if t == "moon":
+            if self.stage != "moon" or i != getattr(self, "moon_by", None):
+                raise GameError("There's no moon shot to choose for.")
+            pick = a.get("pick")
+            if pick not in ("others", "self"):
+                raise GameError("Choose +26 to the others or −26 for you.")
+            self.moon_by = None
+            return self.settle(i, pick == "self", announced=True)
         if t == "pass":
             if self.stage != "pass" or i in self.passes:
                 raise GameError("Not passing now.")
@@ -278,6 +306,9 @@ class Hearts(Game):
         r = self.room
         if self.stage == "score":
             return self.deal()
+        if self.stage == "moon":   # no answer: take the better choice for them
+            i, self.moon_by = self.moon_by, None
+            return self.settle(i, not self.moon_to_others(i), announced=True)
         if self.stage == "pass":
             for i in range(len(self.seats)):
                 if i not in self.passes:
@@ -330,7 +361,14 @@ class Hearts(Game):
             "legal": self.legal(i) if mine and self.stage == "play" and self.room.turn == p.id else [],
             "handPoints": self.hand_points if self.stage == "score" else None, "target": self.s["target"],
             "n": n,
+            "moon": self.moon_choice(i) if mine and self.stage == "moon" and i == getattr(self, "moon_by", None) else None,
         }}
+
+    def moon_choice(self, i):
+        """What each 🌙 choice leaves the scores at, for the shooter's two buttons."""
+        others = [v + (0 if k == i else 26) for k, v in enumerate(self.scores)]
+        mine = [v - (26 if k == i else 0) for k, v in enumerate(self.scores)]
+        return {"others": others, "self": mine, "best": "others" if self.moon_to_others(i) else "self"}
 
     # -- bots
 
@@ -344,6 +382,9 @@ class Hearts(Game):
         return self.auto(self.seats.index(self.room.turn))
 
     def bot_tick(self):
+        if self.stage == "moon":   # the shooter left before choosing
+            i, self.moon_by = self.moon_by, None
+            return self.settle(i, not self.moon_to_others(i), announced=True)
         if self.stage == "pass":
             for i in range(len(self.seats)):
                 if self.auto(i) and i not in self.passes and self.stage == "pass":

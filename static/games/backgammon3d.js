@@ -188,7 +188,7 @@ window.Backgammon3D = (() => {
     }, track);
   }
 
-  function create(stage, { onTap, onRollClick, onLost }) {
+  function create(stage, { onTap, onRollClick, onCubeClick, onLost }) {
     const T = window.THREE;
     if (!T) return null;
     const renderer = GL3.renderer({ alpha: true, antialias: true }, { onLost, idleFullResolution: false });
@@ -327,9 +327,41 @@ window.Backgammon3D = (() => {
     barGlow.visible = false;
     boardGroup.add(barGlow);
 
+    // #705: brass notches every five checkers along both halves of the bear-off tray
+    const notchGeo = keepG(new T.BoxGeometry(0.5, 0.02, 0.035));
+    for (const dir of [-1, 1]) for (const k of [4, 9, 14]) {
+      const n = new T.Mesh(notchGeo, brassMat);
+      n.position.set(7.22, 0.2, dir * (0.48 + (k + 0.5) * 0.24));
+      boardGroup.add(n);
+    }
+    // …and a count of the checkers borne off, at the far end of each half
+    const offLabels = [-1, 1].map((dir) => {
+      const c = document.createElement('canvas'); c.width = 96; c.height = 48;
+      const tex = new T.CanvasTexture(c); trackTex.push(tex);
+      const spr = new T.Sprite(keepM(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false })));
+      spr.scale.set(0.9, 0.45, 1); spr.renderOrder = 20; spr.visible = false;
+      spr.position.set(7.22, 0.75, dir * 4.25);
+      spr.userData.paint = (n, total = 15) => {
+        const g = c.getContext('2d'); g.clearRect(0, 0, 96, 48);
+        g.fillStyle = '#1e1109d9'; g.beginPath(); g.roundRect?.(4, 4, 88, 40, 12); g.fill();
+        g.fillStyle = n >= total ? '#7dffb0' : '#ffe9a8'; g.font = 'bold 26px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(`${n}/${total}`, 48, 26); tex.needsUpdate = true;
+      };
+      boardGroup.add(spr);
+      return spr;
+    });
+
     // ---------- 24 Inlaid Tapered Triangular Points + Glow Layers ----------
-    const creamTriMat = keepM(new T.MeshStandardMaterial({ color: 0xe6d2a4, roughness: 0.58, metalness: 0.04 }));
-    const crimsonTriMat = keepM(new T.MeshStandardMaterial({ color: 0xa4272c, roughness: 0.54, metalness: 0.06 }));
+    // #707: a fine leather grain on the inlaid points (a light texture, tinted by each colour)
+    const grainTex = makeCanvasTex(T, 128, 256, (g, w, h) => {
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+      let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let n = 0; n < 900; n++) { g.fillStyle = `rgba(0,0,0,${0.025 + rnd() * 0.05})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 4 + rnd() * 18); }
+      for (let n = 0; n < 500; n++) { g.fillStyle = `rgba(255,255,255,${0.05 + rnd() * 0.08})`; g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 6); }
+    }, trackTex);
+    grainTex.wrapS = grainTex.wrapT = T.RepeatWrapping; grainTex.repeat.set(1.6, 0.45);
+    const creamTriMat = keepM(new T.MeshStandardMaterial({ color: 0xe6d2a4, map: grainTex, roughness: 0.62, metalness: 0.04 }));
+    const crimsonTriMat = keepM(new T.MeshStandardMaterial({ color: 0xa4272c, map: grainTex, roughness: 0.58, metalness: 0.06 }));
 
     function makeTriGeo(w, l) {
       const s = new T.Shape();
@@ -352,6 +384,22 @@ window.Backgammon3D = (() => {
 
     const hitTargets = [centerBar, trayWellBottom];
     const pointRecs = []; // indexed by displayed v = 1..24 (array index 0..23)
+
+    // #698: point numbers 1-24 painted on the top and bottom rails (the viewer's own numbering, like the 2D board)
+    const numGeo = keepG(new T.PlaneGeometry(0.42, 0.3));
+    numGeo.rotateX(-Math.PI / 2);
+    for (let v = 1; v <= 24; v++) {
+      const p = dispPointPos(v);
+      const tex = makeCanvasTex(T, 64, 46, (g, w, h) => {
+        g.clearRect(0, 0, w, h);
+        g.font = 'bold 32px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = '#2a170b'; g.fillText(String(v), w / 2 + 1, h / 2 + 2);
+        g.fillStyle = '#f3dca6'; g.fillText(String(v), w / 2, h / 2);
+      }, trackTex);
+      const num = new T.Mesh(numGeo, keepM(new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
+      num.position.set(p.x, 0.375, p.top ? -4.64 : 4.64);
+      boardGroup.add(num);
+    }
 
     for (let v = 1; v <= 24; v++) {
       const p = dispPointPos(v);
@@ -417,8 +465,16 @@ window.Backgammon3D = (() => {
       new T.Vector2(0.0, 0.115),
     ];
     const checkerGeo = keepG(new T.LatheGeometry(ckPts, 28));
-    const whiteCkMat = keepM(new T.MeshStandardMaterial({ color: 0xf4ebd6, roughness: 0.22, metalness: 0.08 }));
-    const blackCkMat = keepM(new T.MeshStandardMaterial({ color: 0x20252b, roughness: 0.24, metalness: 0.22 }));
+    // #707: turned rings along the lathe profile: concentric bands of light and shade on each checker's face
+    const latheTex = makeCanvasTex(T, 8, 256, (g, w, h) => {
+      for (let y = 0; y < h; y++) {
+        const v = y / h, band = 0.9 + 0.1 * Math.sin(v * Math.PI * 22) * (0.6 + 0.4 * Math.sin(v * 7));
+        const c = Math.round(255 * Math.min(1, band));
+        g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(0, y, w, 1);
+      }
+    }, trackTex);
+    const whiteCkMat = keepM(new T.MeshStandardMaterial({ color: 0xf4ebd6, map: latheTex, roughness: 0.22, metalness: 0.08 }));
+    const blackCkMat = keepM(new T.MeshStandardMaterial({ color: 0x2a3038, map: latheTex, roughness: 0.24, metalness: 0.22 }));
     const checkerRimW = keepM(new T.MeshStandardMaterial({ color: 0xd8c398, roughness: 0.3, metalness: 0.15 }));
     const checkerRimB = keepM(new T.MeshStandardMaterial({ color: 0x525d6a, roughness: 0.3, metalness: 0.35 }));
 
@@ -448,7 +504,7 @@ window.Backgammon3D = (() => {
     };
 
     const diceMeshes = [];
-    for (let d = 0; d < 2; d++) {
+    for (let d = 0; d < 4; d++) {   // #701: four dice, so doubles show all four moves
       const m = new T.Mesh(diceGeo, dieMatsW);
       m.rotation.order = 'YXZ';
       m.castShadow = true; m.receiveShadow = true;
@@ -472,7 +528,12 @@ window.Backgammon3D = (() => {
     doublingCube.rotation.order = 'YXZ';
     doublingCube.castShadow = true; doublingCube.receiveShadow = true;
     doublingCube.position.set(0, 0.58, 0);
+    doublingCube.userData.hit = { type: 'cube' };
     boardGroup.add(doublingCube);
+    // #702: a gold ring pulses round the cube's foot while you may double
+    const cubeGlowGeo = keepG(new T.RingGeometry(0.5, 0.78, 40)); cubeGlowGeo.rotateX(-Math.PI / 2);
+    const cubeGlowMat = keepM(new T.MeshBasicMaterial({ color: 0xffcf40, transparent: true, opacity: 0, depthWrite: false }));
+    const cubeGlow = new T.Mesh(cubeGlowGeo, cubeGlowMat); cubeGlow.visible = false; boardGroup.add(cubeGlow);
 
     // Floating sparks
     const sparks = [];
@@ -501,9 +562,27 @@ window.Backgammon3D = (() => {
     let currentView = 'w';
     let lastPositions = new Map(); // `${col}:${idx}` -> {x,y,z}
     let lastRollSig = '';
+    // #699: a little number sprite over any stack of six or more, so tiers don't hide the count
+    const badges = new Map();
+    function badgeFor(v) {
+      if (badges.has(v)) return badges.get(v);
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const tex = new T.CanvasTexture(c); trackTex.push(tex);
+      const spr = new T.Sprite(keepM(new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true })));
+      spr.scale.set(0.5, 0.5, 1); spr.renderOrder = 20;
+      spr.userData.paint = (n, col) => {
+        const g = c.getContext('2d'); g.clearRect(0, 0, 64, 64);
+        g.fillStyle = col === 'w' ? '#f4ebd6' : '#20252b'; g.strokeStyle = '#ffcf4d'; g.lineWidth = 5;
+        g.beginPath(); g.arc(32, 32, 27, 0, 7); g.fill(); g.stroke();
+        g.fillStyle = col === 'w' ? '#20252b' : '#f4ebd6'; g.font = 'bold 30px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(String(n), 32, 34); tex.needsUpdate = true;
+      };
+      boardGroup.add(spr); badges.set(v, spr);
+      return spr;
+    }
 
     function sync(g, opts = {}) {
-      currentView = g.me || 'w';
+      currentView = opts.view || g.me || 'w';   // #716: the page may flip the board
       const myColor = currentView;
       const oppColor = myColor === 'w' ? 'b' : 'w';
       const toDisp = (realPt) => (currentView === 'w' ? realPt : 25 - realPt);
@@ -522,6 +601,7 @@ window.Backgammon3D = (() => {
         rec.isDest = dests.has(key);
         rec.isSrc = sources.has(key) && sel == null;
         rec.isLast = lastSet.has(key);
+        rec.isPlan = !!opts.plan?.has(key);   // #711
       }
 
       // Bear-off & bar glows
@@ -531,6 +611,7 @@ window.Backgammon3D = (() => {
 
       // 2. Place all 30 turned 3D checkers cleanly
       const placed = { w: [], b: [] };
+      badges.forEach((b) => { b.visible = false; });   // #699: count badges on tall stacks
       for (let i = 1; i <= 24; i++) {
         const n = g.points[i - 1];
         if (!n) continue;
@@ -538,6 +619,11 @@ window.Backgammon3D = (() => {
         const cnt = Math.abs(n);
         const v = toDisp(i);
         const isSelPt = String(sel) === String(i);
+        if (cnt >= 6) {
+          const top = checkerSlotPos(v, cnt - 1), b = badgeFor(v);
+          b.position.set(top.x, top.y + 0.55, top.z); b.visible = true;
+          if (b.userData.n !== cnt) { b.userData.n = cnt; b.userData.paint(cnt, col); }
+        }
         for (let k = 0; k < cnt; k++) {
           const p = checkerSlotPos(v, k);
           // Slightly lift the top checker of the selected point!
@@ -569,6 +655,9 @@ window.Backgammon3D = (() => {
       for (const col of ['w', 'b']) {
         const isTop = col === oppColor;
         const cnt = g.off[col] || 0;
+        const lab = offLabels[isTop ? 0 : 1];
+        lab.visible = cnt > 0;
+        if (cnt > 0 && lab.userData.n !== cnt) { lab.userData.n = cnt; lab.userData.paint(cnt, g.total || 15); }
         for (let k = 0; k < cnt; k++) {
           const p = traySlotPos(isTop, k);
           placed[col].push({
@@ -599,7 +688,19 @@ window.Backgammon3D = (() => {
       // Sync checker pool meshes
       const nextPositions = new Map();
       for (const col of ['w', 'b']) {
-        const items = placed[col];
+        // #706: each checker keeps its own mesh: meshes stay with the place they were in, and only the ones whose
+        // place changed (the moved checker, a hit blot) fly, from where they really were
+        const loc = (key) => key.slice(0, key.lastIndexOf('-')), kOf = (key) => +key.slice(key.lastIndexOf('-') + 1);
+        const items = new Array(15).fill(null), left = [...placed[col]];
+        const freeSlots = [];
+        const bySlotPrev = [...Array(15).keys()].map((k) => ({ k, prev: lastPositions.get(`${col}:${k}`) }))
+          .sort((a, b) => (a.prev?.key ? kOf(a.prev.key) : 99) - (b.prev?.key ? kOf(b.prev.key) : 99));
+        for (const { k, prev } of bySlotPrev) {
+          const j = prev?.key ? left.findIndex((t) => t && loc(t.key) === loc(prev.key)) : -1;
+          if (j >= 0) { items[k] = left[j]; left[j] = null; } else freeSlots.push(k);
+        }
+        const rest = left.filter(Boolean);
+        freeSlots.sort((a, b) => a - b).forEach((k, n) => { items[k] = rest[n] || null; });
         for (let k = 0; k < 15; k++) {
           const slot = pool[col][k];
           const target = items[k];
@@ -623,7 +724,7 @@ window.Backgammon3D = (() => {
             slot.mesh.position.set(target.x, target.y, target.z);
             slot.mesh.rotation.set(target.rx, 0, target.rz);
           }
-          nextPositions.set(`${col}:${k}`, { x: target.x, y: target.y, z: target.z });
+          nextPositions.set(`${col}:${k}`, { x: target.x, y: target.y, z: target.z, key: target.key });
         }
       }
       lastPositions = nextPositions;
@@ -637,18 +738,23 @@ window.Backgammon3D = (() => {
         const cubeZ = !g.owner ? 0 : g.owner === myColor ? 3.55 : -3.55;
         doublingCube.position.set(0, 0.58, cubeZ);
       }
+      cubeGlow.visible = doublingCube.visible && !!g.canDouble;
+      if (cubeGlow.visible) cubeGlow.position.set(0, 0.24, doublingCube.position.z);
 
       // 4. Update 3D Dice in the felt half!
       const rolled = g.rolled || [];
       const rollSig = `${g.turn}|${rolled.join(',')}|${g.last?.length || 0}`;
-      const isFreshRoll = rolled.length >= 2 && lastRollSig && rollSig !== lastRollSig && !g.moves.length;
+      const isFreshRoll = rolled.length >= 2 && ((opts.freshRoll && rollSig !== lastRollSig) || (lastRollSig && rollSig !== lastRollSig && !g.moves.length));   // #713: the opening roll tumbles too
       lastRollSig = rollSig;
 
       const darkDice = g.turn === 'b';
       const leftRem = [...(g.dice || [])];
       if (rolled.length >= 2) {
         const sideX = g.turn === myColor ? 3.35 : -3.35;
-        for (let d = 0; d < 2; d++) {
+        const nDice = Math.min(4, rolled.length);
+        const DX = [-0.58, 0.58, -0.58, 0.58], DZ = [0.16, -0.18, 0.98, -1.0];
+        diceMeshes.forEach((m, d) => { if (d >= nDice) m.visible = false; });
+        for (let d = 0; d < nDice; d++) {
           const val = Math.max(1, Math.min(6, rolled[d] || 1));
           const used = !leftRem.includes(val);
           if (!used) leftRem.splice(leftRem.indexOf(val), 1);
@@ -658,19 +764,19 @@ window.Backgammon3D = (() => {
           m.scale.setScalar(used ? 0.84 : 1.0);
           if (!isFreshRoll && !diceAnim) {
             const [rx, rz] = FACE_ROT[val];
-            m.position.set(sideX + (d === 0 ? -0.58 : 0.58), 0.32, d === 0 ? 0.16 : -0.18);
-            m.rotation.set(rx, d === 0 ? 0.22 : -0.3, rz);
+            m.position.set(sideX + DX[d], 0.32, DZ[d]);
+            m.rotation.set(rx, d % 2 ? -0.3 : 0.22, rz);
           }
         }
         if (isFreshRoll) {
           const now = performance.now();
           diceAnim = {
             start: now, dur: 650,
-            items: [0, 1].map((d) => {
+            items: [...Array(nDice).keys()].map((d) => {
               const val = Math.max(1, Math.min(6, rolled[d] || 1));
               const [tx, tz] = FACE_ROT[val];
-              const ex = sideX + (d === 0 ? -0.58 : 0.58) + (Math.random() - 0.5) * 0.25;
-              const ez = (d === 0 ? 0.18 : -0.2) + (Math.random() - 0.5) * 0.35;
+              const ex = sideX + DX[d] + (Math.random() - 0.5) * 0.25;
+              const ez = DZ[d] + (Math.random() - 0.5) * 0.3;
               const spin = (Math.random() - 0.5) * 0.8;
               return {
                 mesh: diceMeshes[d],
@@ -697,7 +803,14 @@ window.Backgammon3D = (() => {
     const HOME = { yaw: 0.0, pitch: 0.86, dist: 17.6, tx: 0, tz: 0.1 };
     const TOP_3D = { yaw: 0.0, pitch: 1.5, dist: 18.6, tx: 0, tz: 0 };
     let yaw = HOME.yaw, pitch = HOME.pitch, dist = HOME.dist, tx = HOME.tx, tz = HOME.tz;
-    let camLerp = null;
+    let camLerp = null, zoomTo = null;   // #703: wheel zoom eases toward zoomTo
+    // #703: move the look-at point across the table, in screen directions (right = camera right, up = away)
+    function pan(dxPx, dyPx) {
+      const k = dist / Math.max(300, stage.clientHeight || 300) * 1.6;
+      tx += (-Math.cos(yaw) * dxPx - Math.sin(yaw) * dyPx) * k;
+      tz += (Math.sin(yaw) * dxPx - Math.cos(yaw) * dyPx) * k;
+      camLerp = null; dirty = true; kick();
+    }
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
     function placeCamera() {
@@ -717,8 +830,9 @@ window.Backgammon3D = (() => {
       camLerp = { start: performance.now(), dur, from: { yaw, pitch, dist, tx, tz }, to: { ...target } };
       kick();
     }
-    const resetCamera = () => animateCameraTo(HOME);
-    const setOverhead = (on) => animateCameraTo(on ? TOP_3D : HOME);
+    let userMoved = false, overheadNow = false;
+    const resetCamera = () => { userMoved = false; overheadNow = false; animateCameraTo(HOME); };
+    const setOverhead = (on) => { userMoved = false; overheadNow = on; animateCameraTo(on ? TOP_3D : HOME); };
 
     function resize() {
       const w = stage.clientWidth || 400;
@@ -727,6 +841,11 @@ window.Backgammon3D = (() => {
       camera.aspect = w / h;
       camera.fov = Math.max(35, (2 * Math.atan(Math.tan((20 * Math.PI) / 180) / Math.min(camera.aspect, 1.35)) * 180) / Math.PI);
       camera.updateProjectionMatrix();
+      // #704: back off far enough that the whole case, bear-off tray included, fits a narrow portrait screen
+      const halfH = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect);
+      const fit = Math.min(26, 8.9 / Math.tan(halfH));
+      HOME.dist = Math.max(17.6, fit); TOP_3D.dist = Math.max(18.6, fit * 1.04);
+      if (!userMoved && !camLerp) dist = overheadNow ? TOP_3D.dist : HOME.dist;
       dirty = true;
       kick();
     }
@@ -752,6 +871,7 @@ window.Backgammon3D = (() => {
       const visibleCheckers = [...pool.w, ...pool.b].filter((s) => s.mesh.visible && s.mesh.userData.hit).map((s) => s.mesh);
       const ckHits = ray.intersectObjects(visibleCheckers, false);
       if (ckHits.length) return ckHits[0].object.userData.hit;
+      if (doublingCube.visible && ray.intersectObject(doublingCube, false).length) return doublingCube.userData.hit;   // #657
       const hits = ray.intersectObjects(hitTargets, false);
       if (hits.length) return hits[0].object.userData.hit;
       return null;
@@ -760,32 +880,61 @@ window.Backgammon3D = (() => {
     const onPointerDown = (e) => {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) { down = null; pinch = mid(); return; }
-      down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, pan: e.button === 2 || e.shiftKey };
+      // #700: pressing on a checker that can move starts a drag of that checker (empty felt still orbits)
+      const h = down.pan ? null : pickAt(e.clientX, e.clientY);
+      if (h?.type === 'point' && pointRecs[h.v - 1]?.isSrc) down.drag = { real: toRealV(h.v) };
+      else if (h?.type === 'bar' && barGlow.visible) down.drag = { real: 'bar' };
     };
+    const toRealV = (v) => (currentView === 'w' ? v : 25 - v);
+    function setHover(v) {
+      for (const rec of pointRecs) rec.isHover = rec.v === v;
+      dirty = true; kick();
+    }
+    const hoverTarget = (h) => (h?.type === 'point' && (pointRecs[h.v - 1]?.isSrc || pointRecs[h.v - 1]?.isDest || down?.drag) ? h.v : null);
     const onPointerMove = (e) => {
       if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && touches.size === 2) {
         const m = mid();
         dist *= pinch.d / m.d;
+        pan(m.x - pinch.x, m.y - pinch.y);   // #703: two fingers also drag the table
+        userMoved = true;
         pinch = m; dirty = true; kick();
         return;
       }
       if (down) {
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) down.moved = true;
         if (!down.moved) return;
+        if (down.drag) {   // dragging a checker: the point under it lights up
+          el.style.cursor = 'grabbing';
+          setHover(hoverTarget(pickAt(e.clientX, e.clientY)));
+          return;
+        }
         const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
         down.lx = e.clientX; down.ly = e.clientY;
         camLerp = null;
+        userMoved = true;
+        if (down.pan) { pan(dx, dy); return; }   // #703: right-drag or Shift-drag pans
         yaw -= dx / 180; pitch += dy / 220;
         dirty = true; kick();
       } else if (e.pointerType === 'mouse') {
-        el.style.cursor = pickAt(e.clientX, e.clientY) ? 'pointer' : 'grab';
+        const h = pickAt(e.clientX, e.clientY);
+        el.style.cursor = h ? 'pointer' : 'grab';
+        const v = hoverTarget(h);   // #700: a mouse over a checker that can move, or a place it can go, lights it
+        if (pointRecs.some((r) => r.isHover !== (r.v === v))) setHover(v);
       }
     };
     const lift = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
     const onPointerUp = (e) => {
       lift(e);
       const d = down; down = null;
+      if (d?.drag && d.moved) {   // #700: drop the dragged checker: pick it, then the place it was dropped
+        setHover(null); el.style.cursor = 'grab';
+        const t = pickAt(e.clientX, e.clientY);
+        const to = t?.type === 'point' ? toRealV(t.v) : t?.type === 'off' ? 'off' : null;
+        if (to != null && String(to) !== String(d.real)) { onTap?.(d.real); onTap?.(to); }
+        return;
+      }
       if (!d || d.moved) return;
       const now = performance.now();
       const hit = pickAt(e.clientX, e.clientY);
@@ -796,6 +945,7 @@ window.Backgammon3D = (() => {
       }
       lastTap = 0;
       if (hit.type === 'die') onRollClick?.();
+      else if (hit.type === 'cube') onCubeClick?.();
       else if (hit.type === 'bar') onTap?.('bar');
       else if (hit.type === 'off') onTap?.('off');
       else if (hit.type === 'point') {
@@ -805,7 +955,7 @@ window.Backgammon3D = (() => {
     };
     const onPointerCancel = (e) => { lift(e); down = null; };
     const onContextMenu = (e) => e.preventDefault();
-    const onWheel = (e) => { e.preventDefault(); camLerp = null; dist *= Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0014)); dirty = true; kick(); };
+    const onWheel = (e) => { e.preventDefault(); camLerp = null; userMoved = true; zoomTo = Math.max(9, Math.min(26, (zoomTo ?? dist) * Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0014)))); dirty = true; kick(); };
 
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
@@ -827,7 +977,13 @@ window.Backgammon3D = (() => {
       lastTime = now;
       let keepGoing = false, activeMotion = false;
 
+      if (zoomTo != null) {   // #703: ease toward the wheel's zoom
+        dist += (zoomTo - dist) * 0.22;
+        if (Math.abs(zoomTo - dist) < 0.01) { dist = zoomTo; zoomTo = null; }
+        dirty = true; keepGoing = true;
+      }
       if (camLerp) {
+        zoomTo = null;
         const t = Math.min(1, (now - camLerp.start) / camLerp.dur);
         const e = 1 - Math.pow(1 - t, 3);
         yaw = camLerp.from.yaw + (camLerp.to.yaw - camLerp.from.yaw) * e;
@@ -873,6 +1029,7 @@ window.Backgammon3D = (() => {
 
       // Point glows, destination beacons, landing flashes & dynamic light
       const pulse = 0.65 + Math.sin(now * 0.0055) * 0.35;
+      if (cubeGlow.visible) { cubeGlowMat.opacity = 0.25 + 0.45 * pulse; const k = 1 + 0.08 * pulse; cubeGlow.scale.set(k, 1, k); keepGoing = true; }
       let lightPow = 0, lightX = 0, lightZ = 0, lightCol = 0xffd76b;
 
       for (const rec of pointRecs) {
@@ -880,7 +1037,7 @@ window.Backgammon3D = (() => {
           rec.flash = Math.max(0, rec.flash - dt * 1.1);
           activeMotion = true; keepGoing = true; dirty = true;
         }
-        const showGlow = rec.flash > 0.02 || rec.isSel || rec.isDest || rec.isSrc || rec.isLast;
+        const showGlow = rec.flash > 0.02 || rec.isSel || rec.isDest || rec.isSrc || rec.isLast || rec.isHover || rec.isPlan;
         if (showGlow) {
           rec.glowMesh.visible = true;
           if (rec.flash > 0.05) {
@@ -890,6 +1047,13 @@ window.Backgammon3D = (() => {
             lightX = pt.x - 0.45; lightZ = pt.zBase + pt.dir * 1.4;
             lightCol = rec.flashColor.getHex();
             lightPow = Math.max(lightPow, rec.flash * 2.2);
+          } else if (rec.isPlan) {
+            rec.glowMat.color.set(0x5ad7ff);
+            rec.glowMat.opacity = 0.42 * pulse;
+            keepGoing = true;
+          } else if (rec.isHover) {
+            rec.glowMat.color.set(0xffffff);
+            rec.glowMat.opacity = 0.42;
           } else if (rec.isSel) {
             rec.glowMat.color.set(0xffcf40);
             rec.glowMat.opacity = 0.44 * pulse;

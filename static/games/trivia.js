@@ -1,7 +1,7 @@
 // Trivia Rush: the question, a shrinking time bar and four big answer buttons. After everyone answers
 // (or time runs out) the right answer lights up with who picked what.
 UI.trivia = (() => {
-  let S, ctx, receivedAt = 0, tickTimer = 0, seenQ = '', myRank = null, lastTick = 0;
+  let S, ctx, receivedAt = 0, tickTimer = 0, seenQ = '', myRank = null, lastTick = 0, keyHandler = null;
   const $ = (id) => document.getElementById(id);
   const LETTERS = 'ABCD';
   // 🔊 read each new question aloud (#281): off unless the player turns it on, and only on devices that can speak
@@ -35,7 +35,7 @@ UI.trivia = (() => {
       <button id="tvFifty" class="tv-fifty" hidden>✂️ 50:50</button>
       <div id="tvNote" class="tv-note"></div>
       <button id="tvRead" class="tv-read ghost-btn" type="button" hidden></button></div>`;
-    side.innerHTML = '<div class="panel"><h3>Scores</h3><div id="tvScores"></div><p class="hint left">Right answers score 100, plus up to 100 for speed. The last question counts double.</p></div>';
+    side.innerHTML = '<div class="panel"><h3>Scores</h3><div id="tvScores"></div><p class="hint left">Right answers score 100, plus up to 100 for speed. The last question counts double. Keys: 1–4 or A–D (T / F).</p></div>';
     tickTimer = setInterval(tick, 150);
     $('tvRead').onclick = () => {
       try { localStorage.setItem('trivia.read', reading() ? '0' : '1'); } catch {}
@@ -44,9 +44,22 @@ UI.trivia = (() => {
     };
     paintRead();
     $('tvFifty').onclick = () => { ctx.sfx('whoosh'); ctx.quiet(ctx.act('fifty')); };
+    // #673: answer from the keyboard: 1–4 or A–D (T / F on a true-or-false question)
+    keyHandler = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, textarea, select')) return;
+      const k = e.key.toLowerCase(), btns = [...($('tvOpts')?.children || [])];
+      let i = '1234'.indexOf(k);
+      if (i < 0) i = 'abcd'.indexOf(k);
+      if (btns.length === 2 && (k === 't' || k === 'f')) i = k === 't' ? 0 : 1;
+      const b = btns[i];
+      if (i < 0 || !b || b.disabled) return;
+      e.preventDefault();
+      b.click();
+    };
+    addEventListener('keydown', keyHandler);
   }
 
-  function unmount() { clearInterval(tickTimer); hush(); }
+  function unmount() { clearInterval(tickTimer); hush(); if (keyHandler) removeEventListener('keydown', keyHandler); keyHandler = null; }
 
   function tick() {
     if (!S?.trivia || !$('tvBar')) return;

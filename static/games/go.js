@@ -48,6 +48,7 @@ UI.go = (() => {
   const confirmTaps = () => size >= 13 && !!window.matchMedia?.('(pointer: coarse)').matches;
   function tapPoint(r, c) {
     if (!ctx.myTurn) return;
+    if ((S.go.ko || []).some(([y, x]) => y === r && x === c)) { ghost = null; return ctx.toast('Ko: taking back here would repeat the board. Play somewhere else first.'); }
     if (confirmTaps() && (!ghost || ghost[0] !== r || ghost[1] !== c)) { ghost = [r, c]; return ctx.rerender(); }
     ghost = null;
     ctx.quiet(ctx.act('move', { r, c }));
@@ -62,6 +63,7 @@ UI.go = (() => {
     shownLast = lastKey;
     const area = showArea || S.phase !== 'playing' ? new Map(g.territory.map(([r, col, o]) => [r * n + col, o])) : new Map();
     const unsettled = new Set((g.unsettled || []).map(([r, col]) => r * n + col));
+    const ko = new Set(ctx.myTurn ? (g.ko || []).map(([r, col]) => r * n + col) : []);   // #658
     // stones that vanished since the last redraw were captured: they lift off the board
     const gone = prevBoard && prevBoard.length === n ? prevBoard.flatMap((row, r) => row.map((v, col) => (v && !g.board[r][col] ? [r, col, v] : null))).filter(Boolean) : [];
     // when the game ends, territory fills in from the centre outwards
@@ -86,6 +88,7 @@ UI.go = (() => {
         if (fillIn) a.style.animationDelay = Math.hypot(r - (n - 1) / 2, col - (n - 1) / 2) * 0.06 + 's';
         pt.append(a);
       }
+      else if (ko.has(i)) { const k = ctx.el('span', 'go-ko', 'ko'); k.title = 'Ko: you can’t retake here this turn'; pt.append(k); }
       else if (ctx.myTurn) pt.append(ctx.el('span', 'ghost-stone ' + g.me));
     });
     // captured stones lift off and fly into the capturer's bowl of prisoners

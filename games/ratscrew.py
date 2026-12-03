@@ -14,6 +14,8 @@ from .cardbase import CardGame, GameError, deck, rank, pretty, show
 TRIES = {"J": 1, "Q": 2, "K": 3, "A": 4}
 REACT = {"easy": (0.9, 1.7), "normal": (0.6, 1.1), "hard": (0.38, 0.75)}
 WINDOW = 1.5          # seconds after each flip before the next one may come
+BEGGAR_BEAT = 0.4     # Beggar My Neighbour (no slaps): just long enough to see the card (#668)
+BEGGAR_TAKE = 1.0     # …and to see a challenge won
 MISS = {"easy": 0.35, "normal": 0.15, "hard": 0.04}   # a bot misses a slap this often
 
 
@@ -113,7 +115,10 @@ class Ratscrew(CardGame):
         self.pending_next = nxt
         self.room.turn = None
         self.waiting = set()
-        self.room.deadline = self.last_flip + WINDOW
+        # #668: Beggar My Neighbour has no slaps, so only a short beat to see the card (a little longer when the
+        # flip settles a challenge and someone is about to take the pile)
+        wait = (BEGGAR_BEAT if nxt is not None else BEGGAR_TAKE) if self.variant() == "beggar" else WINDOW
+        self.room.deadline = self.last_flip + wait
         if self.react:
             self.room.bot_at = self.last_flip + min(self.react.values())
         if not self.piles[i] and nxt == i:
@@ -262,6 +267,11 @@ class Ratscrew(CardGame):
             t["turnText"] = "🂠 Flip!" if not ch else f"🂠 Answer the face card ({ch['left']} left)"
         if (self.piles[i] or self.slappable()) and self.variant() != "beggar":
             btns.append({"label": "👋 SLAP", "a": {"type": "slap"}, "kind": "slap"})
+            # #668: tap the pile itself, or press Space, to slap
+            t["piles"][0]["act"] = {"type": "slap"}
+            t["keys"] = {" ": {"type": "slap"}}
+        elif self.stage == "flip" and self.room.turn == p.id and self.piles[i]:
+            t["keys"] = {" ": {"type": "flip"}}
         t["buttons"] = btns
         t["piles"].insert(0, {"cards": ["??"] if self.piles[i] else [], "count": len(self.piles[i]), "label": "Your stack", "corner": True})
         return t

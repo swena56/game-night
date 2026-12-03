@@ -247,7 +247,9 @@ class Garden(PuzzleRace):
             return self.say(p, st, w.upper())
         if kind == "hint":
             self.require_hints()
-            return self.hint(p, st)
+            at = (a.get("r"), a.get("c"))
+            ok = all(isinstance(x, int) and not isinstance(x, bool) for x in at)
+            return self.hint(p, st, at if ok else None)
         raise GameError("Unknown action.")
 
     def say(self, p, st, w):
@@ -290,7 +292,7 @@ class Garden(PuzzleRace):
                 st["found"].append(s[0])
                 st["pts"][s[0]] = 0
 
-    def hint(self, p, st):
+    def hint(self, p, st, at_cell=None):
         if p.g.drops <= 0:
             raise GameError(f"No 💧 left. Every {DROP_EVERY} bonus words earn one.")
         known = {tuple(x) for x in st["shown"]}
@@ -302,8 +304,14 @@ class Garden(PuzzleRace):
         if not left:
             raise GameError("Your garden is already in bloom.")
         left.sort(key=lambda s: (sum(at in known for at in slot_cells(s)) / len(s[0]), self.rng.random()))
+        # #670: a tapped square waters the word through it (that square first, if it's still hidden)
+        if at_cell is not None:
+            aimed = [s for s in left if at_cell in slot_cells(s)]
+            if not aimed:
+                raise GameError("That word is already grown: tap a square of a word still to find.")
+            left = aimed + [s for s in left if s not in aimed]
         spots = [at for at in slot_cells(left[0]) if at not in known]
-        at = self.rng.choice(spots)
+        at = at_cell if at_cell in spots else self.rng.choice(spots)
         st["shown"].append(list(at))
         st["hinted"] += 1
         st["charged"] = st.get("charged", 0) + HINT_COST

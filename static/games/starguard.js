@@ -3,7 +3,8 @@
 // instant, and sends the finger's x position (~30/s). Drag to steer; the ship fires by itself.
 UI.starguard = (() => {
   let S, ctx, canvas, g2, raf = 0, ro = null, net = null, stars = [];
-  let own = null, target = null, lastSent = 0, shown = [], bossShown = null, keys = {}, keyHandler = null, keyUp = null, blurHandler = null, pointerId = null;
+  const DRAG_GAIN = 1.25;   // a finger's slide moves the ship a little further than the finger (#674)
+  let grab = null, own = null, target = null, lastSent = 0, shown = [], bossShown = null, keys = {}, keyHandler = null, keyUp = null, blurHandler = null, pointerId = null;
   let lastLives = null, flash = 0, prevAl = [], prevPu = [], prevUfo = null, lastUfoSnap = null, hadBoss = false, lastSnap = null, lastFrame = 0, ownAlive = null, lastOwnShots = null, lastImpact = 0, lastPickupEvent = null;
   const fx = Fx2D.create({ cap: 260 }), KIND_COLOR = ['#7bd88f', '#ffb703', '#ef476f'];
   const SPEED = 1.1;  // must match SHIP_SPEED in games/starguard.py
@@ -15,12 +16,18 @@ UI.starguard = (() => {
     S = null; net = null; own = null; ownAlive = null; lastOwnShots = null; lastImpact = 0; lastPickupEvent = null; target = null; shown = []; bossShown = null; keys = {}; pointerId = null; lastSent = 0; lastFrame = 0; sideKey = ''; lastLives = null; flash = 0; prevAl = []; prevPu = []; prevUfo = null; lastUfoSnap = null; hadBoss = false; lastSnap = null; fx.clear?.();
     main.innerHTML = `<div class="sg"><div class="sg-stage" id="sgStage"><div class="sg-controls"><span id="sgPower">🛸 Drag to steer · auto-fire</span><button id="sgBomb" class="primary sg-bomb" type="button">💣 Bomb</button></div><canvas id="sgCanvas" aria-label="Star Guard playfield. Use left and right arrows to steer and space to use a bomb."></canvas></div></div>`;
     side.innerHTML = `<div class="panel"><div id="sgHud" class="sg-hud"></div><div id="sgCrew"></div>
-      <p class="hint left" id="sgHint">Drag to slide your ship (or use ← →). It fires on its own. Space or 💣 drops your bomb.</p></div>`;
+      <p class="hint left" id="sgHint">Drag anywhere to slide your ship: it follows your finger’s slide, so your thumb needn’t cover it (or use ← →). It fires on its own. Space or 💣 drops your bomb.</p></div>`;
     canvas = $('sgCanvas');
     g2 = canvas.getContext?.('2d');
     if (!g2) { $('sgStage').append('Your browser cannot draw this game.'); return; }
     canvas.style.touchAction = 'none';
-    canvas.addEventListener('pointerdown', (e) => { if (pointerId != null || e.button !== 0 || !S || S.paused || S.phase !== 'playing') return; pointerId = e.pointerId; canvas.setPointerCapture?.(e.pointerId); point(e, true); });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (pointerId != null || e.button !== 0 || !S || S.paused || S.phase !== 'playing') return;
+      pointerId = e.pointerId; canvas.setPointerCapture?.(e.pointerId);
+      // #674: a finger steers relative to where it lands (so it needn't cover the ship); a mouse points straight at the spot
+      grab = e.pointerType === 'mouse' ? null : { x: e.clientX, ship: target ?? own ?? 0.5 };
+      if (!grab) point(e, true);
+    });
     canvas.addEventListener('pointermove', (e) => { if (e.pointerId === pointerId) point(e); });
     canvas.addEventListener('pointerup', (e) => { if (e.pointerId === pointerId) { point(e, true); pointerId = null; } });
     canvas.addEventListener('pointercancel', (e) => { if (e.pointerId === pointerId) pointerId = null; });
@@ -79,7 +86,8 @@ UI.starguard = (() => {
     const h = S?.starguard;
     if (!h || h.me == null || S.phase !== 'playing' || S.paused) return;
     const r = canvas.getBoundingClientRect();
-    target = Math.min(h.W - 0.035, Math.max(0.035, ((e.clientX - r.left) / r.width) * h.W));
+    const x = grab ? grab.ship + ((e.clientX - grab.x) / r.width) * h.W * DRAG_GAIN : ((e.clientX - r.left) / r.width) * h.W;
+    target = Math.min(h.W - 0.035, Math.max(0.035, x));
     const now = performance.now();
     if (force || now - lastSent > 33) { lastSent = now; ctx.input({ x: +target.toFixed(4) }); }
     e.preventDefault?.();
@@ -208,7 +216,13 @@ UI.starguard = (() => {
       const bx = X(bossShown[0]), by = Y(bossShown[1]), w = u * 0.14;
       g2.save(); g2.translate(bx, by); g2.shadowColor = '#ef476f'; g2.shadowBlur = u * (src.bo[4] ? 0.1 : 0.06);
       g2.fillStyle = src.bo[4] ? '#d1345b' : '#8e3b9b'; g2.beginPath(); g2.ellipse(0, 0, w, w * 0.55, 0, Math.PI, 0); g2.lineTo(w, w * 0.4); g2.lineTo(w * 0.5, w * 0.2); g2.lineTo(0, w * 0.45); g2.lineTo(-w * 0.5, w * 0.2); g2.lineTo(-w, w * 0.4); g2.closePath(); g2.fill();
-      g2.fillStyle = '#ffd166'; g2.beginPath(); g2.arc(-w * 0.35, -w * 0.1, w * 0.12, 0, 7); g2.arc(w * 0.35, -w * 0.1, w * 0.12, 0, 7); g2.arc(0, -w * 0.25, w * 0.12, 0, 7); g2.fill(); g2.restore();
+      // #674: the eyes charge up (and a ring tightens under it) in the half second before a spread
+      const charge = src.bo[5] != null ? Math.max(0, Math.min(1, 1 - (src.bo[5] - dt) / 0.6)) : 0;
+      g2.fillStyle = charge > 0 ? `rgb(255, ${Math.round(209 - 150 * charge)}, ${Math.round(102 - 80 * charge)})` : '#ffd166';
+      if (charge > 0) { g2.shadowColor = '#ff3b3b'; g2.shadowBlur = u * 0.05 * charge; }
+      g2.beginPath(); g2.arc(-w * 0.35, -w * 0.1, w * 0.12 * (1 + 0.4 * charge), 0, 7); g2.arc(w * 0.35, -w * 0.1, w * 0.12 * (1 + 0.4 * charge), 0, 7); g2.arc(0, -w * 0.25, w * 0.12 * (1 + 0.4 * charge), 0, 7); g2.fill();
+      if (charge > 0 && motion) { g2.strokeStyle = `rgba(255, 80, 80, ${charge})`; g2.lineWidth = u * 0.006; g2.beginPath(); g2.arc(0, w * 0.5, w * (1.4 - charge * 0.9), 0, 7); g2.stroke(); }
+      g2.restore();
       const health = Math.max(0, Math.min(1, src.bo[2] / Math.max(1, src.bo[3])));
       g2.fillStyle = '#050817dd'; g2.fillRect(canvas.width * 0.12, u * 0.018, canvas.width * 0.76, u * 0.095);
       g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = `800 ${u * 0.032}px system-ui, sans-serif`;

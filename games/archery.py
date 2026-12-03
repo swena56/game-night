@@ -160,6 +160,7 @@ class Archery(Game):
         self.shootoff = None            # the seats in a shoot-off for first place
         self.so_winner = None
         ends = self.total_ends
+        self.pick_short_course(rng)
         self.room.add_log(f"🎯 Wind Archery: {ends} end{'s' if ends != 1 else ''}, {ARROWS} arrows each per end. Aim into the wind!", "big")
         self.new_end()
 
@@ -209,8 +210,19 @@ class Archery(Game):
         return bool(p and not p.eliminated)
 
     def course(self, end_no):
-        c = COURSE.get(self.total_ends, COURSE[3])
+        c = getattr(self, "short_course", None) or COURSE.get(self.total_ends, COURSE[3])
         return c[(end_no - 1) % len(c)]
+
+    def dist_of(self, end_no):
+        d = getattr(self, "short_dists", None) or DISTS
+        return d[(end_no - 1) % len(d)]
+
+    def pick_short_course(self, rng):
+        """#689: a 2-end match draws two of the three courses and two of the three distances (nearer first), so
+        quick games see balloons and 70 m too."""
+        if self.total_ends == 2:
+            self.short_course = tuple(rng.sample(("apple", "balloons", "swing"), 2))
+            self.short_dists = tuple(sorted(rng.sample(DISTS, 2)))
 
     def new_end(self, shootoff=None):
         self.between = False
@@ -229,7 +241,7 @@ class Archery(Game):
             here = [i for i in ((first + k) % n for k in range(n)) if self.present(i)]
             self.order = here * ARROWS
             self.kind = self.course(self.end_no)
-            self.dist = DISTS[(self.end_no - 1) % len(DISTS)]
+            self.dist = self.dist_of(self.end_no)
         self.shots_done = 0
         self.arrows = []                 # {"o", "x", "y", "ax", "ay", "ring", "id"} (+ "cx" on a swinging end, "fire")
         self.end_pts = [0] * n
@@ -374,7 +386,10 @@ class Archery(Game):
         calm = ("takes a steady breath 🧘 and " if breath else "") + ("looses a 🔥 fire arrow: " if fire else "")
         far = f" ({round(math.hypot(x, y) * 100)} cm out)" if so else ""
         burnt = " It burns out: 0." if fire and not gold else f" Doubled: {base}!" if fire else ""
-        self.room.add_log(f"🏹 {nm} {calm}hits {what}{f' for {ring}' if gold and not fire else ''}{far}.{burnt}", "info")
+        if so and self.shots_done < len(self.order):   # #690: covered until every tied archer has loosed
+            self.room.add_log(f"🏹 {nm} {calm}looses. The arrow stays covered until everyone has shot.", "info")
+        else:
+            self.room.add_log(f"🏹 {nm} {calm}hits {what}{f' for {ring}' if gold and not fire else ''}{far}.{burnt}", "info")
         big = is_x or bool(hit) or split or (fire and gold)
         slow = SLOW if big else 0.0
         t = round(fly + slow, 2)
@@ -410,6 +425,16 @@ class Archery(Game):
 
     # -- ends
 
+    def covered(self):
+        """#690: in a shoot-off, arrows stay hidden until every tied archer has loosed."""
+        return self.kind == "shootoff" and not self.between and self.shots_done < len(self.order)
+
+    def visible_arrows(self, i):
+        return [a for a in self.arrows if a["o"] == i] if self.covered() else self.arrows
+
+    def shot_visible(self, i):
+        return not self.covered() or (self.shot is not None and self.shot.get("o") == i)
+
     def ranking(self, seats):
         return sorted(seats, key=lambda i: (self.points[i], self.xs[i]), reverse=True)
 
@@ -418,6 +443,8 @@ class Archery(Game):
         here = [i for i in range(len(self.seats)) if self.present(i)]
         if self.kind == "shootoff":
             shot = {s["o"]: math.hypot(s["x"], s["y"]) for s in self.arrows if self.present(s["o"])}
+            if len(shot) > 1:   # #690: the covered arrows are revealed together
+                r.add_log("🏹 Arrows uncovered: " + " · ".join(f"{self.name_of(i)} {round(d * 100)} cm" for i, d in sorted(shot.items(), key=lambda kv: kv[1])), "info")
             if shot:
                 best = min(shot.values())
                 win = [i for i, d in shot.items() if d - best < 1e-4]
@@ -475,8 +502,11 @@ class Archery(Game):
         if r.turn not in self.seats:
             return
         i = self.seats.index(r.turn)
-        r.add_log(f"⏰ {self.name_of(i)} ran out of time and looses straight at the middle.", "power")
-        self.shoot(i, 0.0, 0.0)
+        # #687: a rushed arrow, not a free one at the middle: the sight wanders well off the gold and sags
+        ang = self.rng.uniform(0, 2 * math.pi)
+        miss = self.rng.uniform(0.45, 0.85) * FACE
+        r.add_log(f"⏰ {self.name_of(i)} ran out of time: a rushed arrow, loosed half-drawn.", "power")
+        self.shoot(i, round(miss * math.cos(ang), 3), round(miss * math.sin(ang) - 0.25 * FACE, 3))
 
     def on_leave(self, p):
         if self.darts:
@@ -524,10 +554,13 @@ class Archery(Game):
         return {"archery": {
             "seats": self.seats, "me": i, "end": self.end_no, "ends": self.total_ends,
             "dist": self.dist, "wind": list(self.wind), "kmh": kmh(self.wind), "apple": self.apple,
+            # #683: with hints on, where the flag's wind alone would carry an arrow from the sight (the end's
+            # hidden bias and each gust still apply)
+            "drift": [round(v, 4) for v in drift(self.wind, self.dist)] if self.room.hints_ok() else None,
             "kind": self.kind, "prizes": self.prizes, "fire": self.fire, "streak": self.streak,
             "swing": {**self.swing, "age": round(self.swing_age(), 3)} if self.swing else None,
             "shootoff": self.shootoff if self.kind == "shootoff" else None,
-            "arrows": self.arrows, "shot": self.shot, "points": self.points, "xs": self.xs,
+            "arrows": self.visible_arrows(i), "shot": self.shot if self.shot_visible(i) else None, "points": self.points, "xs": self.xs,
             "endPts": self.end_pts, "endsLog": self.ends_log, "breath": self.breath,
             "order": self.order, "done": self.shots_done, "next": nxt, "between": self.between,
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),
@@ -557,7 +590,7 @@ class Archery(Game):
         sigma = {"easy": 0.12, "normal": 0.1, "hard": 0.075}.get(level, 0.1)
         so = self.kind == "shootoff"
         last_end = self.end_no == self.total_ends
-        far_end = max(e for e in range(1, self.total_ends + 1) if DISTS[(e - 1) % len(DISTS)] == max(DISTS[(k - 1) % len(DISTS)] for k in range(1, self.total_ends + 1)))
+        far_end = max(e for e in range(1, self.total_ends + 1) if self.dist_of(e) == max(self.dist_of(k) for k in range(1, self.total_ends + 1)))
         breath = self.breath[i] and (so or (level == "hard" and self.end_no == far_end) or (level == "normal" and last_end))
         if breath:
             sigma *= 0.5
@@ -599,6 +632,16 @@ class Archery(Game):
                 fire = True
             if fire:
                 tx = ty = 0.0
+        # #688: the score race changes the gamble in the last end: well behind, take the fire arrow on any fair
+        # chance and go for prizes; safely ahead, no gambles, just the middle
+        if level != "easy" and last_end and not so and len(self.seats) > 1:
+            rivals = [self.points[k] for k in range(len(self.seats)) if k != i]
+            margin = self.points[i] - max(rivals)
+            left = sum(1 for k in self.order[self.shots_done:] if k == i)
+            if margin < -6 * left and self.fire[i] and p_gold > 0.2:
+                fire, tx, ty = True, 0.0, 0.0
+            elif margin > 10 * left:
+                fire, tx, ty = False, 0.0, 0.0
         ax = max(-AIM, min(AIM, tx + lead + rng.gauss(0, tsig) - dx * f + rng.gauss(0, sigma)))
         ay = max(-AIM, min(AIM, ty - dy * f + rng.gauss(0, sigma)))
         return round(ax, 3), round(ay, 3), bool(breath), fire

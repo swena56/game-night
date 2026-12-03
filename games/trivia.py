@@ -68,6 +68,8 @@ class Trivia(Game):
         self.room.bot_at = 0
         topic = TOPICS.get(self.s["topic"], "🎲 Everything")
         self.room.add_log(f"🧠 Trivia Rush! {len(self.queue)} questions · {topic}. Faster right answers score more.", "big")
+        if self.s.get("fifty") and self.s.get("style") == "tf":   # #673: nothing to cut on a two-way question
+            self.room.add_log("✂️ The 50:50 sits out a True-or-false game: there's only one wrong answer to cut.", "info")
         self.next_question()
 
     def now(self):
@@ -289,7 +291,7 @@ class Trivia(Game):
             "solo": self.solo, "goal": int(-(-len(self.queue) * SOLO_GOAL // 1)),
             "reveal": None,
             # ✂️ 50:50: whether I still have it, and the two answers it took away on this question
-            "fifty": (getattr(p.g, "fifty", None) is None) if self.s.get("fifty") and p.id in self.ids else None,
+            "fifty": (getattr(p.g, "fifty", None) is None) if self.s.get("fifty") and self.s.get("style") != "tf" and p.id in self.ids else None,
             "cut": getattr(p.g, "cut", []) if getattr(p.g, "fifty", None) == self.n else [],
         }
         if reveal:

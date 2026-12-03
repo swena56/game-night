@@ -89,7 +89,7 @@ known = {ch for row in v["grid"] for ch in row if ch}
 check("nothing shows before any word is found", not known, str(known))
 check("ring is the base word scrambled", sorted(v["ring"]) == sorted(g.base) and v["ring"] != g.base)
 check("answers aren't in the view", all(s[4] is None for s in v["slots"]) and v["base"] is None)
-check("no clock by default", not v["clock"] and g.end - g.now() > 3600)
+check("no clock by default", not v["clock"] and (g.end is None or g.end - g.now() > 3600))
 
 short = min(g.answers, key=len)
 room.act(ann, {"type": "word", "word": short.lower()})
@@ -188,6 +188,26 @@ check("the bot finishes and the garden is revealed", g.stage == "reveal")
 v = g.view(ann)["garden"]
 check("after the round every word shows", all(s[4] for s in v["slots"]) and v["base"] == g.base)
 json.dumps(room.state_for(ann) if hasattr(room, "state_for") else v)
+
+# #670: a tapped square aims the 💧 at the word through it
+room, ann = room_for()
+g = room.game
+st = g.st[ann.id]
+ann.g.drops = 3
+target = max(g.slots, key=lambda s: len(s[0]))     # aim at the longest word
+cells = G.slot_cells(target)
+pick = cells[-1]
+room.act(ann, {"type": "hint", "r": pick[0], "c": pick[1]})
+check("an aimed hint shows the tapped square", list(pick) in st["shown"], (pick, st["shown"]))
+room.act(ann, {"type": "hint", "r": pick[0], "c": pick[1]})
+check("tapping a shown square waters the same word", sum(1 for x in st["shown"] if tuple(x) in cells) == 2 or target[0] in st["found"], st["shown"])
+other = next(s for s in g.slots if s[0] != target[0])
+for w in [s[0] for s in g.slots if s[0] != target[0]]:
+    if w not in st["found"]:
+        room.act(ann, {"type": "word", "word": w})
+if target[0] not in st["found"]:
+    oc = next(c for c in G.slot_cells(other) if c not in cells)
+    refused("a grown word can't be watered", lambda: room.act(ann, {"type": "hint", "r": oc[0], "c": oc[1]}))
 
 print("\nALL OK" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)
