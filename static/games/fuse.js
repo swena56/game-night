@@ -16,7 +16,7 @@ UI.fuse = (() => {
     S = null; net = null; shown = []; keys = {}; lastItems = []; lastShield = null; lastCarrier = -1; lastRound = 0; lastAlive = null; lastTickSec = -1;
     drag = null; direction = ''; steering = null; lastFrame = 0; flash = 0; blast = null; goal = guide = lastTap = null; touchMode = savedMode();
     main.innerHTML = `<div class="fz"><div class="fz-hud"><strong id="fzRole" aria-live="polite"></strong>
-      <span id="fzClock" role="timer"></span></div><div class="fz-stage" id="fzStage"><canvas id="fzCanvas"></canvas>
+      <span id="fzClock" role="timer"></span></div><div id="fzCarrier" class="fz-status"></div><div id="fzStatus" class="fz-status"></div><div class="fz-stage" id="fzStage"><canvas id="fzCanvas"></canvas>
       <div class="fz-banner" id="fzBanner" hidden></div></div>
       <div class="fz-deck"><div class="fz-pad" id="fzPad" aria-hidden="true">🕹️ Drag here to steer</div><button class="btn fz-dash" id="fzDash" type="button">⚡ Dash</button></div>
       <button class="ghost-btn fz-mode" id="fzMode" type="button"></button>
@@ -171,7 +171,7 @@ UI.fuse = (() => {
     if (!stage || !S?.fuse) return;
     const ratio = S.fuse.H / S.fuse.W;
     const deck = matchMedia('(pointer: coarse)').matches ? 70 : 0;   // the thumb pad is taller than a lone Dash button
-    const available = window.innerHeight - (document.body.classList.contains('focus') ? 176 : 232) - deck;
+    const available = window.innerHeight - (document.body.classList.contains('focus') ? 212 : 268) - deck;
     const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), 520);
     Fx2D.fit(canvas, width, width * ratio);
     $('fzRole').parentElement.style.width = `${width}px`;
@@ -258,6 +258,17 @@ UI.fuse = (() => {
       g2.fillStyle = grad; g2.beginPath(); g2.arc(sx, sy, r, 0, 7); g2.fill();
       g2.lineWidth = r * (i === f.me ? 0.22 : 0.1); g2.strokeStyle = i === f.me ? '#fff' : '#0008'; g2.stroke();
       g2.restore();
+      if (isC) {
+        g2.save(); g2.beginPath(); g2.arc(sx, sy, r * 1.3, 0, 7);
+        g2.lineWidth = Math.max(3, r * 0.2); g2.strokeStyle = '#111'; g2.stroke();
+        g2.setLineDash([Math.max(3, r * 0.35), Math.max(2, r * 0.22)]);
+        g2.lineWidth = Math.max(2, r * 0.1); g2.strokeStyle = '#fff'; g2.stroke(); g2.setLineDash([]);
+        g2.font = `900 ${Math.max(10, r * 0.65)}px system-ui, sans-serif`; g2.textAlign = 'center';
+        g2.textBaseline = 'middle'; g2.lineWidth = 3; g2.strokeStyle = '#111'; g2.fillStyle = '#fff';
+        const labelY = Math.max(10, sy - r * 2.8);
+        const labelX = Math.max(22, Math.min(canvas.width - 22, sx));
+        g2.strokeText('BOMB', labelX, labelY); g2.fillText('BOMB', labelX, labelY); g2.restore();
+      }
       if (i === f.me) {   // (#253) which one is me, at a glance
         g2.save(); g2.font = `900 ${Math.max(11, r * 0.8)}px system-ui, sans-serif`; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.lineWidth = Math.max(3, r * 0.22);
         const ly = sy + r * 1.75 > canvas.height - r * 0.5 ? sy - r * 2.7 : sy + r * 1.75;
@@ -283,6 +294,8 @@ UI.fuse = (() => {
     const roleText = S.phase !== 'playing' ? 'Match over' : S.paused ? 'Paused' : gone ? `💥 ${gone} is out!`
       : me == null || !src.a[me] ? 'Watching' : hunting ? '💣 Tag someone!' : '🏃 Dodge the bomb';
     if (role.textContent !== roleText) role.textContent = roleText;
+    const carrierName = src.a[src.c] ? (ctx.player(f.seats[src.c])?.name ?? 'A runner') : 'none';
+    $('fzCarrier').textContent = `Bomb carrier: ${carrierName}`;
     const clockText = S.phase === 'playing' ? `${left.toFixed(1)}s` : '';
     if (clock.textContent !== clockText) clock.textContent = clockText;
     clock.classList.toggle('fz-hot', hot);
@@ -295,6 +308,8 @@ UI.fuse = (() => {
       const label = cd > 0 ? `⚡ Dash ${cd.toFixed(1)}` : '⚡ Dash';
       if (btn.textContent !== label) btn.textContent = label;
       btn.hidden = me == null;
+      $('fzStatus').textContent = me == null || !src.a[me] ? ''
+        : `Dash: ${cd > 0 ? `ready in ${cd.toFixed(1)} seconds` : 'ready'} · Shield: ${src.sh?.[me] ? 'active' : 'none'}`;
       $('fzPad').classList.toggle('fz-off', me == null || !src.a[me]);
     }
     // the countdown ticks over the last 3 seconds
