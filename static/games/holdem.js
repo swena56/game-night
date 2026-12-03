@@ -34,7 +34,8 @@ UI.holdem = (() => {
         </div>
         <div class="he-raise">
           <div class="row he-presets"><button data-p="half">½ pot</button><button data-p="pot">Pot</button><button data-p="all">All-in</button></div>
-          <input id="heAmount" type="range" min="0" max="0" step="1">
+          <input id="heAmount" type="range" min="0" max="0" step="1" aria-label="Raise to" aria-describedby="heRaiseSummary">
+          <div id="heRaiseSummary" class="hint left" aria-live="polite" aria-atomic="true"></div>
           <button id="heRaise"></button>
         </div>
       </div></div>`;
@@ -69,6 +70,10 @@ UI.holdem = (() => {
   function labelRaise() {
     const h = S.holdem, to = +$('heAmount').value;
     $('heRaise').textContent = to >= h.maxRaise ? `🔥 All-in ${num(h.maxRaise)}` : `${h.curBet ? 'Raise to' : 'Bet'} ${num(to)}`;
+    const minFull = h.minFullRaise ?? h.minRaise;
+    const short = h.maxRaise < minFull;
+    const call = h.toCall > h.maxRaise - h.myBet ? `Call ${num(h.toCall)} (only ${num(h.maxRaise - h.myBet)} available)` : `Call ${num(h.toCall)}`;
+    $('heRaiseSummary').textContent = `${call} · minimum full ${h.curBet ? 'raise to' : 'bet'} ${num(minFull)}${short ? ' (short all-in only)' : ''} · already committed ${num(h.myBet)} · selected total ${num(to)} · remaining ${num(Math.max(0, h.maxRaise - to))}`;
   }
 
   // a seat's nameplate: avatar, name (cut short with … if long), stack, blinds, and the dealer button
@@ -274,7 +279,7 @@ UI.holdem = (() => {
     $('heFold').disabled = !acting || !h.toCall;  // never fold when a check is free
     const canRaise = acting && h.maxRaise > h.curBet && (mine?.chips ?? 0) > h.toCall;
     $('heAmount').min = String(h.minRaise); $('heAmount').max = String(h.maxRaise);
-    $('heAmount').step = String(Math.max(1, Math.floor(h.blinds[0] / 2)));
+    $('heAmount').step = '1'; // every legal chip amount, including an uneven all-in, must be selectable
     const key = `${h.hand}:${h.stage}:${h.curBet}:${S.turn}`;
     if (acting && raiseFor !== key) { raiseFor = key; $('heAmount').value = String(h.minRaise); }
     $('heRaise').disabled = $('heAmount').disabled = !canRaise;
