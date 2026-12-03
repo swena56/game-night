@@ -58,6 +58,8 @@ class FanTan(CardGame):
         self.pot = 0
         self.passes = [0] * self.n
         self.sneaks = [1 if self.s.get("hold", True) else 0] * self.n
+        self.hold_costs = [0] * self.n
+        self.round_breakdown = None
         self.last = None
         self.stage = "play"
         first = next(k for k in range(self.n) if "7D" in self.hands[k])
@@ -98,6 +100,8 @@ class FanTan(CardGame):
     def hold_back(self, i):
         self.sneaks[i] -= 1
         self.scores[i] += self.HOLD_COST
+        if hasattr(self, "hold_costs"):
+            self.hold_costs[i] += self.HOLD_COST
         self.moment(f"🛑 {self.nm(i)} holds back! (+{self.HOLD_COST})", "red", "pop")
         self.knock(i, held=True)
 
@@ -115,6 +119,8 @@ class FanTan(CardGame):
             self.scores[k] += pen[k]
         if self.s.get("pay") and self.pot:
             self.scores[w] -= self.pot
+        self.round_breakdown = {"cards": pen, "holds": getattr(self, "hold_costs", None),
+                                "winner": w, "pot": self.pot if self.s.get("pay") else 0}
         if self.passes[w] == 0 and self.pl(w):
             self.award(self.pl(w), "blocker")
         self.moment(f"🪭 {self.nm(w)} is out first!", "gold", "fanfare")
@@ -200,9 +206,19 @@ class FanTan(CardGame):
                 runs.append({"suit": s, "glyph": GLYPH[s], "lo": None, "hi": None,
                              "next": [IDX['7']] if self.lo or s == 'D' else []})
         info = [{"count": len(self.hands[k]), "tags": [f"✊ {self.passes[k]}"] if self.passes[k] else []} for k in range(self.n)]
+        breakdown = getattr(self, "round_breakdown", None)
+        def score_row(k):
+            row = {"seat": k, "value": self.scores[k]}
+            if breakdown:
+                holds = breakdown["holds"]
+                row["sub"] = (f"Cards +{breakdown['cards'][k]} · "
+                              + (f"holds +{holds[k]} (already charged)" if holds is not None else "hold penalties unavailable")
+                              + (f" · pot −{breakdown['pot']}" if k == breakdown["winner"] and breakdown["pot"] else ""))
+            return row
         t = {"info": info, "runs": runs, "hand": self.hands[i] if i is not None else [],
              "banner": (f"🪙 Pot: {self.pot}" if self.s.get("pay") else None),
-             "scores": {"title": "Penalty points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: self.scores[k])],
+             "scores": {"title": "Round breakdown & totals" if breakdown else "Penalty points",
+                        "rows": [score_row(k) for k in sorted(range(self.n), key=lambda k: self.scores[k])],
                         "hint": f"Round {self.round} of {self.s['rounds']}. Lowest total wins."}}
         if i is not None and self.stage == "play" and self.room.turn == p.id:
             legal = self.legal(i)
