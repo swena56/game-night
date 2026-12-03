@@ -186,6 +186,7 @@ class Ultimate(Undo, Game):
         nxt = self.seats.index(self.room.turn) if self.room.turn in self.seats else None
         return {"ultimate": {
             "cells": self.state[0], "boards": self.state[1], "seats": self.seats, "me": i, "last": self.last, "star": self.star,
+            "forced": self.state[2],
             "open": sorted({m // 9 for m in legal(self.state, nxt)}) if nxt is not None else [],
             "legal": legal(self.state, i) if mine and i is not None else [],
             "undo": self.undo_view(p),

@@ -4,6 +4,8 @@
 .ut-big { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px; border-radius: 14px; background: var(--line); }
 .ut-small { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 4px; border-radius: 8px; background: var(--panel); position: relative; transition: box-shadow .2s; }
 .ut-small.open { box-shadow: 0 0 0 3px var(--accent); }
+.ut-small.open { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ut-destination { margin: 8px 0 2px; font-weight: 700; text-align: center; }
 .ut-small.done .ut-cell { opacity: .35; }
 .ut-cell { aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px; background: var(--panel2); font-size: clamp(12px, 4vw, 22px); font-weight: 900; }
 .ut-cell:disabled { opacity: 1; cursor: default; }

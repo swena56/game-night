@@ -28,7 +28,7 @@ UI.ultimate = (() => {
   }
 
   function mount(main, side) {
-    main.innerHTML = '<div class="ut"><div class="ut-big" id="utBig"></div><p id="utHint" class="hint"></p><div id="utUndo" class="row center"></div></div>';
+    main.innerHTML = '<div class="ut"><div class="ut-big" id="utBig"></div><p id="utDestination" class="ut-destination" role="status" aria-live="polite"></p><p id="utHint" class="hint"></p><div id="utUndo" class="row center"></div></div>';
     side.innerHTML = '<div class="panel"><div id="utSeats"></div><p class="hint left">Where you play in a small board sends your rival to that board on the big grid.</p></div>';
     big = $('utBig'); prevCells = null; prevOpen = ''; struck = '';
     for (let b = 0; b < 9; b++) {
@@ -52,6 +52,14 @@ UI.ultimate = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const u = S.ultimate, legal = new Set(u.legal), open = new Set(u.open);
+    const nextName = ctx.player(S.turn)?.name ?? 'Next player';
+    const next = S.turn === S.me.id ? 'You' : nextName;
+    const forced = u.forced;
+    $('utDestination').textContent = S.phase !== 'playing' || !u.open.length ? ''
+      : forced != null && u.boards[forced] != null ? `Board ${forced + 1} is closed; ${next} may play in any outlined open board.`
+      : forced != null ? `${next} ${next === 'You' ? 'play' : 'plays'} in outlined board ${forced + 1}.`
+      : u.last != null ? `⭐ Star board: ${next} ${next === 'You' ? 'play' : 'plays'} again in any outlined open board.`
+      : `${next} may play in any outlined open board.`;
     const tx = threats(u.boards, 0), to = threats(u.boards, 1);
     // when play is sent to a single board, it zooms up for a moment so you see where you're sent
     const openKey = u.open.join();
