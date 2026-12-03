@@ -16,7 +16,7 @@ UI.morris = (() => {
     main.innerHTML = `<div class="mm"><div id="mmRes1" class="mm-res"></div><svg id="mmSvg" class="mm-board" viewBox="0 0 200 200">
       <defs><radialGradient id="mmDark" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#5a4e70"/><stop offset=".55" stop-color="#1c1726"/><stop offset="1" stop-color="#0c0a12"/></radialGradient>
       <radialGradient id="mmLight" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f4eedd"/><stop offset="1" stop-color="#c9bfa4"/></radialGradient></defs></svg>
-      <div id="mmRes0" class="mm-res"></div><p id="mmHint" class="hint"></p><p id="mmQuiet" class="mm-quiet" hidden></p><div id="mmUndo" class="row center"></div></div>`;
+      <div id="mmRes0" class="mm-res"></div><p id="mmPhase" class="mm-phase" role="status" aria-live="polite"></p><p id="mmHint" class="hint"></p><p id="mmQuiet" class="mm-quiet" hidden></p><div id="mmUndo" class="row center"></div></div>`;
     side.innerHTML = `<div class="panel"><div id="mmSeats"></div>
       <div class="row"><button id="mmWarn" aria-pressed="false">⚠ Show threats</button></div>
       <p class="hint left">Threats ring the empty points where your rival could finish a mill next move.</p></div>`;
@@ -79,6 +79,11 @@ UI.morris = (() => {
 
   function paint() {
     const m = S.morris, legal = m.legal, mine = ctx.myTurn;
+    const turnSeat = m.seats.indexOf(S.turn), remaining = turnSeat < 0 ? 0 : m.hand[turnSeat];
+    const men = m.board.filter(v => v === turnSeat).length;
+    const phase = remaining ? 'Placing' : m.fly !== false && men === 3 ? 'Flying' : 'Moving';
+    $('mmPhase').textContent = S.phase !== 'playing' || turnSeat < 0 ? ''
+      : `${phase}${remaining && m.lasker ? ' · Lasker: place or move an existing man when possible' : ''}`;
     const danger = warn && m.me != null && S.phase === 'playing' ? threats(m, 1 - m.me) : new Set();
     const wb = $('mmWarn');
     if (wb) { wb.hidden = m.me == null; wb.classList.toggle('on', warn); wb.setAttribute('aria-pressed', String(warn));
@@ -183,7 +188,7 @@ UI.morris = (() => {
       const p = ctx.player(pid), row = ctx.el('div', 'seat-row');
       const disc = ctx.el('span', 'mini-disc'); disc.style.background = i === 0 ? '#1c1726' : '#f4eedd'; disc.style.border = `2px solid ${p?.color ?? '#777'}`;
       row.append(disc, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === m.me ? ' (you)' : ''}`),
-        ctx.el('span', 'hint', `${m.board.filter((v) => v === i).length} on board${m.hand[i] ? ` · ${m.hand[i]} to place` : ''}`));
+        ctx.el('span', 'hint', `${m.board.filter((v) => v === i).length} on board · ${m.hand[i]} to place`));
       info.append(row);
     });
   }

@@ -1,0 +1,24 @@
+// Feedback #2366: show the active phase and both reserves, including Lasker.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="main"></div><div id="side"></div>').window.document;
+const context = { UI: {}, document, undoRow() {}, Kit: { callout() {} }, setTimeout };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/morris.js', 'utf8'), context);
+const game = context.UI.morris;
+const ctx = { myTurn: true, el: (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' }), player: id => ({ name: id, color: 'red' }) };
+game.mount(document.getElementById('main'), document.getElementById('side'));
+const m = { seats: ['A', 'B'], board: Array(24).fill(null), hand: [9, 8], legal: [], me: 0, last: null, fly: true, lasker: false, quiet: 0 };
+const state = { phase: 'playing', turn: 'A', morris: m };
+game.render(state, ctx);
+assert.equal(document.getElementById('mmPhase').textContent, 'Placing');
+assert.match(document.getElementById('mmSeats').textContent, /9 to place.*8 to place/);
+m.lasker = true; game.render(state, ctx);
+assert.match(document.getElementById('mmPhase').textContent, /Lasker: place or move an existing man when possible/);
+m.hand = [0, 0]; m.board[0] = m.board[1] = m.board[2] = m.board[3] = 0;
+game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textContent, 'Moving');
+assert.match(document.getElementById('mmSeats').textContent, /0 to place/);
+m.board[3] = null; game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textContent, 'Flying');
+m.fly = false; game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textContent, 'Moving');
+console.log('Morris phase and reserves passed');
