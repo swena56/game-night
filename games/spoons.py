@@ -60,6 +60,7 @@ class Spoons(CardGame):
         self.discard = []
         self.spoons = len(self.alive()) - 1
         self.grabbed = []          # seats in grab order
+        self.false_grabs = []      # false grabs this hand; each already cost a letter
         self.react = {}
         self.result = None
         while self.is_out(self.dealer):
@@ -111,13 +112,17 @@ class Spoons(CardGame):
         now = time.time()
         if self.stage == "pass":
             if not self.quads(i):
+                if not hasattr(self, "false_grabs"):
+                    self.false_grabs = []  # game restored from an older save
+                self.false_grabs.append(i)
                 self.room.add_log(f"🙈 {self.nm(i)} grabbed a spoon without four of a kind: a letter!", "power")
                 self.moment(f"🙈 False grab by {self.nm(i)}!", "bad", "wrong")
                 self.letter(i)
-                if self.room.phase != "playing":
-                    return
                 if self.is_out(i):
-                    return self.next_round()
+                    self.result = {"kind": "false", "loser": i}
+                    self.stage = "result"
+                    if self.room.phase == "playing":
+                        self.pause(self.next_round, 3.5)
                 return
             self.firsts[i] += 1
             if self.firsts[i] == 3 and self.pl(i):
@@ -154,12 +159,12 @@ class Spoons(CardGame):
     def resolve(self, slow=None):
         loser = slow if slow is not None else next(k for k in self.alive() if k not in self.grabbed)
         first = self.grabbed[0]
-        self.result = {"first": first, "loser": loser, "order": self.grabbed[:]}
+        self.result = {"kind": "missed", "first": first, "loser": loser, "order": self.grabbed[:]}
         self.room.add_log(f"🥄 {self.nm(first)} grabbed first ({show([c for c in self.hands[first]])}). {self.nm(loser)} is left without a spoon!", "big")
         self.moment(f"🥄 {self.nm(loser)} missed out: {self.word()[:self.letters[loser] + 1]}", "bad", "groan")
         self.letter(loser)
+        self.stage = "result"
         if self.room.phase == "playing":
-            self.stage = "result"
             self.pause(self.next_round, 3.5)
 
     def letter(self, i):
@@ -269,15 +274,22 @@ class Spoons(CardGame):
              "hand": self.hands[i] if i is not None and not self.is_out(i) else [],
              "scores": {"title": "Letters", "rows": [{"seat": k, "value": w[:self.letters[k]] or "–", "sub": "out" if self.is_out(k) else ""}
                                                      for k in sorted(range(self.n), key=lambda k: self.letters[k])],
-                        "hint": f"{len(self.alive()) - 1} spoons for {len(self.alive())} players."}}
+                        "hint": f"Spell {w} ({len(w)} letters) and you're out. {max(0, len(self.alive()) - 1)} spoons for {len(self.alive())} players."}}
         if self.stage == "grab":
             # The base table's waiting-seat highlights otherwise identify who grabbed first.
             t["waiting"] = []
             t["turnText"] = "🥄 Spoon grab in progress"
         if self.result:
             r = self.result
-            t["banner"] = f"{self.nm(r['loser'])} missed out!"
-            t["piles"] = [{"cards": [c for c in self.hands[r['first']]], "fan": True, "glow": True, "label": f"{self.nm(r['first'])}'s hand"}]
+            false = getattr(self, "false_grabs", [])
+            t["banner"] = (f"{self.nm(r['loser'])} grabbed incorrectly and is out!" if r.get("kind") == "false"
+                           else f"{self.nm(r['loser'])} missed a spoon!")
+            if false:
+                t["banner"] += " False grabs: " + ", ".join(self.nm(k) for k in false) + "."
+            if r.get("first") is not None:
+                t["piles"] = [{"cards": [c for c in self.hands[r['first']]], "fan": True, "glow": True, "label": f"{self.nm(r['first'])}'s hand"}]
+            else:
+                t["piles"] = []
         if i is None or self.is_out(i):
             return t
         if self.stage == "pass" and i in self.waiting:
