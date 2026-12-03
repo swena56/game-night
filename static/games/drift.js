@@ -1,8 +1,23 @@
 // Sky Drift: the map in 3D (three.js) with wind arrows streaming through four layers of sky, or a flat map.
 // Pick ⬆ / ⏸ / ⬇ (and 🔥) — the dotted line shows where that would carry you — then ✅ Lock in. When
 // everyone has, every balloon changes height and drifts at once, and this plays the turn back.
+// Ideas #858–#877: drop-line + capture square under the preview, altitude tethers, the storm's danger square and
+// heading, a 🔮 second-turn forecast, slipstream rings, keys, a foldable gauge and swipes, instanced countryside,
+// balloons leaning into the wind, tracked disposal, a richer flat map, streak pips, a turn-clock bar, sounds for
+// the burner / climb / descend / wind shifts, multi-colour pennant bursts, and playback synced to readyIn.
 UI.drift = (() => {
   let still = false;
+  let forecastOn = true, gaugeMin = null, keyFn = null, lastWinds = '', tickS = -1, renderedAt = 0;
+  try { forecastOn = localStorage.getItem('sk.forecast') !== '0'; } catch { /* private mode */ }
+  // #875: a few cues of our own (pennants and the storm already have theirs)
+  const snd = (fn, pan = 0, vol = 1) => window.Snd?.play?.((t, K) => fn(t, K, K.at({ room: 'outdoor', send: 0.15, pan, vol })));
+  const SND = {
+    burner: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 700, q: 0.8, vol: 0.16, tau: 0.35 }); K.burst(d, t + 0.05, { type: 'lowpass', f: 300, q: 0.7, vol: 0.12, tau: 0.5 }); }),
+    up: () => snd((t, K, d) => { K.mode(d, t, 520, 0.06, 0.08); K.mode(d, t + 0.07, 700, 0.06, 0.1); }),
+    down: () => snd((t, K, d) => { K.mode(d, t, 600, 0.06, 0.08); K.mode(d, t + 0.07, 430, 0.06, 0.1); }),
+    hold: () => snd((t, K, d) => { K.mode(d, t, 560, 0.05, 0.08); }),
+    wind: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 500, q: 0.6, vol: 0.08, tau: 0.9 }); K.sweep(d, t, { f0: 300, f1: 900, dur: 0.9, vol: 0.03, type: 'sine', attack: 0.2 }); }),
+  };
   let S, ctx, gl = null, flat = null, raf = 0, ro = null;
   let pick = 'hold', burn = false, seenTurn = 0, primed = false, play = null, lastDraw = 0;
   const $ = (id) => document.getElementById(id);
@@ -19,9 +34,9 @@ UI.drift = (() => {
 
   function mount(main, side) {
     gl = null; flat = null; play = null; seenTurn = 0; primed = false; pick = 'hold'; burn = false;
-    main.innerHTML = `<div class="sk"><div class="sk-hud"><span id="skTurn"></span><span id="skMe"></span></div>
+    main.innerHTML = `<div class="sk"><div class="sk-timer" id="skTimer" hidden><i></i></div><div class="sk-hud"><span id="skTurn"></span><span id="skMe"></span></div>
       <div class="sk-stage" id="skStage"><div class="sk-gauge" id="skGauge"></div><div class="sk-pop" id="skPop" hidden></div>
-        <div class="sk-view" aria-label="View"><button data-v="in" aria-label="Zoom in">＋</button><button data-v="out" aria-label="Zoom out">－</button><button data-v="l" aria-label="Turn left">⟲</button><button data-v="r" aria-label="Turn right">⟳</button><button data-v="me" aria-label="Find my balloon">🎯</button><button data-v="home" aria-label="Whole map">⌂</button></div></div>
+        <div class="sk-view" aria-label="View"><button data-v="in" aria-label="Zoom in">＋</button><button data-v="out" aria-label="Zoom out">－</button><button data-v="l" aria-label="Turn left">⟲</button><button data-v="r" aria-label="Turn right">⟳</button><button data-v="me" aria-label="Find my balloon">🎯</button><button data-v="home" aria-label="Whole map">⌂</button><button data-v="fc" aria-label="Second-turn forecast" title="🔮 Show the next turn too (Hold, forecast wind)">🔮</button></div></div>
       <div class="sk-ctl" id="skCtl">
         <div class="sk-picks" id="skPicks">
           <button data-p="up"><b>⬆ Climb</b><small></small></button>
@@ -34,9 +49,9 @@ UI.drift = (() => {
     side.innerHTML = '<div class="panel"><h3>Pennants</h3><div id="skBoard" class="sk-board"></div></div>';
     $('skCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !canPick()) return;
-      if (b.dataset.p) pick = b.dataset.p;
-      else if (b.id === 'skBurn') burn = !burn && (D().fuel[S.me.id] > 0);
-      else if (b.id === 'skGo') { ctx.sfx?.('pop'); ctx.quiet(ctx.act('fly', { choice: pick, burn })); }
+      if (b.dataset.p) return choose(b.dataset.p);
+      if (b.id === 'skBurn') { burn = !burn && (D().fuel[S.me.id] > 0); if (burn) SND.burner(); }
+      else if (b.id === 'skGo') return lockIn();
       controls();
     });
     const stage = $('skStage');
@@ -50,7 +65,7 @@ UI.drift = (() => {
       return { mx: (ax + bx) / 2, my: (ay + by) / 2, d: Math.hypot(bx - ax, by - ay), a: Math.atan2(by - ay, bx - ax) };
     };
     stage.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.sk-view')) return;
+      if (e.target.closest('.sk-view, .sk-gauge')) return;
       fingers.set(e.pointerId, [e.clientX, e.clientY, e.button === 2 || e.shiftKey]);
       try { stage.setPointerCapture(e.pointerId); } catch {}
       if (fingers.size === 2) two = pair();
@@ -80,8 +95,36 @@ UI.drift = (() => {
     stage.addEventListener('contextmenu', (e) => e.preventDefault());
     stage.querySelector('.sk-view').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !gl) return;
-      ({ in: () => gl.zoom(0.8), out: () => gl.zoom(1.25), l: () => gl.turn(-Math.PI / 4), r: () => gl.turn(Math.PI / 4), me: () => gl.findMe(), home: () => gl.home() })[b.dataset.v]?.();
+      ({ in: () => gl.zoom(0.8), out: () => gl.zoom(1.25), l: () => gl.turn(-Math.PI / 4), r: () => gl.turn(Math.PI / 4), me: () => gl.findMe(), home: () => gl.home(),
+        fc: () => { forecastOn = !forecastOn; try { localStorage.setItem('sk.forecast', forecastOn ? '1' : '0'); } catch { /* private */ } viewBtns(); } })[b.dataset.v]?.();
     });
+    // #864: the gauge folds to just my layer (tap it); phones start folded
+    gaugeMin = gaugeMin ?? (window.innerWidth < 520);
+    $('skGauge').addEventListener('click', () => { gaugeMin = !gaugeMin; gauge(); });
+    // #864: swipe up / down on the controls to climb / descend
+    let sy = null;
+    $('skCtl').addEventListener('touchstart', (e) => { sy = e.touches[0]?.clientY ?? null; }, { passive: true });
+    $('skCtl').addEventListener('touchend', (e) => {
+      const y = e.changedTouches[0]?.clientY; if (sy == null || y == null || !canPick()) return;
+      const dy = y - sy; sy = null;
+      if (Math.abs(dy) > 45) choose(dy < 0 ? 'up' : 'down');
+    });
+    // #863: keys: ↑/W climb, ↓/S descend, H hold, B burner, Enter lock in; Q/E turn, +/- zoom, F find me, 0 home
+    keyFn = (e) => {
+      if (!S?.drift || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      const k = e.key.toLowerCase();
+      const cam = { q: () => gl?.turn(-Math.PI / 8), e: () => gl?.turn(Math.PI / 8), '+': () => gl?.zoom(0.85), '=': () => gl?.zoom(0.85), '-': () => gl?.zoom(1.18), f: () => gl?.findMe(), 0: () => gl?.home() }[k];
+      if (cam) { cam(); e.preventDefault(); return; }
+      if (!canPick()) return;
+      if (k === 'arrowup' || k === 'w') choose('up');
+      else if (k === 'arrowdown' || k === 's') choose('down');
+      else if (k === 'h' || k === 'arrowleft' || k === 'arrowright') choose('hold');
+      else if (k === 'b') { burn = !burn && (D().fuel[S.me.id] > 0); if (burn) SND.burner(); controls(); }
+      else if (k === 'enter' && !e.target.closest?.('button')) lockIn();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', keyFn);
     stage.addEventListener('wheel', (e) => { if (!gl) return; e.preventDefault(); gl.zoom(e.deltaY < 0 ? 0.9 : 1.1); }, { passive: false });
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
@@ -90,7 +133,16 @@ UI.drift = (() => {
     raf = requestAnimationFrame(loop);
   }
 
-  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; }
+  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; if (keyFn) window.removeEventListener('keydown', keyFn); keyFn = null; }
+
+  function choose(ch) {
+    const pos = D().pos[S.me?.id];
+    if (!pos || (ch === 'up' && pos[2] === D().layers - 1) || (ch === 'down' && pos[2] === 0)) return;
+    if (ch !== pick) SND[ch]?.();
+    pick = ch; controls();
+  }
+  function lockIn() { if (!canPick()) return; ctx.sfx?.('pop'); ctx.quiet(ctx.act('fly', { choice: pick, burn })); controls(); }
+  function viewBtns() { const b = document.querySelector('.sk-view [data-v="fc"]'); b?.classList.toggle('on', forecastOn); }
 
   const optKey = () => pick + (burn ? '+' : '');
 
@@ -155,14 +207,21 @@ UI.drift = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const v = D();
+    renderedAt = performance.now();
     if (!primed) { primed = true; seenTurn = v.last?.id ?? 0; }
     if (v.last && v.last.id !== seenTurn) {
       seenTurn = v.last.id;
-      play = { last: v.last, t0: performance.now(), said: 0 };
+      // #877: a late or reconnecting phone joins the playback where it is now, not from the start
+      const ago = Math.max(0, (v.play ?? PLAY) - (v.readyIn ?? PLAY));
+      play = ago < PLAY - 0.2 ? { last: v.last, t0: performance.now() - ago * 1000, said: 0, skipTo: ago } : null;
       // the next turn starts from the hold position: keep the player's habit of a choice, but not the burn
       burn = false;
     }
     $('skTurn').textContent = `🎈 Turn ${v.turn} of ${v.turns}${v.next ? ' · 🌬️ winds shift next turn' : ''}`;
+    const wk = JSON.stringify(v.winds);
+    if (lastWinds && wk !== lastWinds && S.phase === 'playing') SND.wind();
+    lastWinds = wk;
+    viewBtns();
     const me = S.me?.id;
     $('skMe').textContent = v.score[me] != null ? `🚩 ${v.score[me]}` : '';
     gauge(); board(); controls(); hint();
@@ -185,7 +244,10 @@ UI.drift = (() => {
   function gauge() {
     const v = D(), g = $('skGauge'), me = S.me?.id, z = v.pos[me]?.[2];
     g.innerHTML = '';
+    g.classList.toggle('sk-min', !!gaugeMin);
+    g.title = gaugeMin ? 'Tap for every layer' : 'Tap to fold';
     for (let k = v.layers - 1; k >= 0; k--) {
+      if (gaugeMin && z != null && k !== z) continue;
       const row = ctx.el('div', 'sk-layer' + (k === z ? ' me' : ''));
       row.style.setProperty('--lc', LAYER_COL[k]);
       row.append(ctx.el('span', 'sk-ln', LAYER_NAME[k]), ctx.el('b', '', `${arrow(v.winds[k])} ${v.winds[k][1]}`));
@@ -202,7 +264,11 @@ UI.drift = (() => {
       const r = ctx.el('div', 'sk-brow' + (id === S.me?.id ? ' me' : ''));
       const nm = ctx.el('span', 'sk-bname', p?.name ?? '?'); nm.style.color = colorOf(id);
       const z = v.pos[id]?.[2];
-      r.append(nm, ctx.el('span', 'sk-bl', z != null ? LAYER_NAME[z] : ''), ctx.el('span', '', `🔥${v.fuel[id]}`), ctx.el('b', '', `🚩 ${v.score[id]}`),
+      // #869: the pennant streak as pips toward the next spare burner
+      const every = v.streakEvery || 3, st = v.streaks?.[id] || 0, into = st % every;
+      const pips = ctx.el('span', 'sk-pips', st ? '●'.repeat(into || every).padEnd(every, '○') : '');
+      pips.title = st ? `${st} turn${st === 1 ? '' : 's'} running: ${every - into || every} more for a spare burner` : '';
+      r.append(nm, ctx.el('span', 'sk-bl', z != null ? LAYER_NAME[z] : ''), ctx.el('span', '', `🔥${v.fuel[id]}`), pips, ctx.el('b', '', `🚩 ${v.score[id]}`),
         ctx.el('span', 'sk-lock', v.locked.includes(id) && S.phase === 'playing' ? '✅' : ''));
       box.append(r);
     }
@@ -247,21 +313,37 @@ UI.drift = (() => {
         const at = ev.kind === 'storm' ? 0.45 + PLAY - 0.9 : 0.45 + ((ev.k) / steps) * (PLAY - 0.9);
         if (!ev.shown && t >= at) {
           ev.shown = true;
+          if (play.skipTo && at < play.skipTo) continue;   // #877: already happened before this phone joined
           if (ev.kind === 'pennant') {
             const mine = ev.by.includes(S.me?.id);
             ctx.sfx?.(mine ? 'good' : 'pop');
             if (mine) pop('🚩 +1');
-            gl?.burst(ev.at, colorOf(ev.by[0]));
+            gl?.burst(ev.at, ev.by.map(colorOf));   // #876: every taker's colour
           } else { ctx.sfx?.('crack'); if (ev.by.includes(S.me?.id)) pop('🌩 Thrown!'); gl?.flash(); }
         }
       }
+      if (!play.burned && t > 0.1) { play.burned = true; if (Object.values(L.choices || {}).some((c) => c[1])) SND.burner(); }
       if (t > PLAY + 0.3) { play = null; controls(); hint(); }
     }
+    timerBar(now);
     const idle = !play && !gl?.busy?.();
     if (idle && now - lastDraw < (gl?.low ? 66 : 33)) return;
     lastDraw = now;
     still = idle;  // idle redraws are drawn sharp and kept out of the frame-rate watch (#107/#109)
     (gl || flat)?.draw(now);
+  }
+
+  // #874: the room's turn clock as a bar, ticking in my last five seconds
+  function timerBar(now) {
+    const el = $('skTimer'), v = D();
+    const on = S.phase === 'playing' && !play && v.timer > 0 && S.timeLeft != null && amIn();
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    const left = Math.max(0, S.timeLeft - (S.paused ? 0 : (now - renderedAt) / 1000)), frac = Math.max(0, Math.min(1, left / v.timer));
+    el.firstElementChild.style.width = `${(frac * 100).toFixed(1)}%`;
+    el.classList.toggle('sk-hurry', left < 5.5);
+    const sec = Math.ceil(left);
+    if (!locked() && left > 0 && left < 5.5 && sec !== tickS) { tickS = sec; ctx.sfx?.('tick'); }
   }
 
   function pop(text) {
@@ -339,15 +421,18 @@ UI.drift = (() => {
       }
     });
     trees.castShadow = !low; scene.add(trees);
+    // #865: cottages as two instanced meshes (walls and roofs), not two meshes each
     const houseGeo = new T.BoxGeometry(0.22, 0.16, 0.18), roofGeo = new T.ConeGeometry(0.19, 0.14, 4);
     const houseMat = new T.MeshStandardMaterial({ color: 0xf1e3c8 }), roofMat = new T.MeshStandardMaterial({ color: 0xb5523b });
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const t = v0.terrain[y][x];
-      if (t > 0.3 && t < 0.34) {
-        const h = (t - 0.12) * 0.7, hs = new T.Mesh(houseGeo, houseMat), rf = new T.Mesh(roofGeo, roofMat);
-        hs.position.set(cx(x), h + 0.08, cz(y)); rf.position.set(cx(x), h + 0.23, cz(y)); rf.rotation.y = Math.PI / 4;
-        hs.castShadow = !low; scene.add(hs, rf);
-      }
+    const homes = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = v0.terrain[y][x]; if (t > 0.3 && t < 0.34) homes.push([x, y, (t - 0.12) * 0.7]); }
+    if (homes.length) {
+      const hs = new T.InstancedMesh(houseGeo, houseMat, homes.length), rf = new T.InstancedMesh(roofGeo, roofMat, homes.length), q4 = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 4), one = new T.Vector3(1, 1, 1);
+      homes.forEach(([x, y, h], i) => {
+        m4.makeTranslation(cx(x), h + 0.08, cz(y)); hs.setMatrixAt(i, m4);
+        m4.compose(new T.Vector3(cx(x), h + 0.23, cz(y)), q4, one); rf.setMatrixAt(i, m4);
+      });
+      hs.castShadow = !low; scene.add(hs, rf);
     }
 
     countryside();
@@ -359,14 +444,19 @@ UI.drift = (() => {
       const R = Math.max(W, H);
       // patchwork fields
       const fieldCols = [0x9ccc65, 0xb5d47a, 0x8bbf56, 0xd6cf7a, 0x6fae4f, 0xa3c26a];
-      const patchGeo = new T.PlaneGeometry(1, 1);
-      for (let i = 0; i < (low ? 40 : 90); i++) {
+      // #865: one instanced mesh for the whole patchwork, coloured per field
+      const patchGeo = new T.PlaneGeometry(1, 1), nP = low ? 40 : 90;
+      const patches = new T.InstancedMesh(patchGeo, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), nP);
+      let np = 0;
+      const e3 = new T.Euler(), q3 = new T.Quaternion(), col = new T.Color();
+      for (let i = 0; i < nP; i++) {
         const a = rnd() * 6.283, d = R * 0.6 + rnd() * R * 2.2, x = Math.cos(a) * d, z = Math.sin(a) * d;
         if (!outside(x, z, 1.5)) continue;
-        const m = new T.Mesh(patchGeo, new T.MeshStandardMaterial({ color: fieldCols[i % fieldCols.length], roughness: 1 }));
-        m.rotation.x = -Math.PI / 2; m.rotation.z = rnd() * 0.6 - 0.3; m.scale.set(2 + rnd() * 4, 1.5 + rnd() * 3, 1);
-        m.position.set(x, -0.07 + i * 0.0001, z); scene.add(m);
+        e3.set(-Math.PI / 2, 0, rnd() * 0.6 - 0.3); q3.setFromEuler(e3);
+        m4.compose(new T.Vector3(x, -0.07 + i * 0.0001, z), q3, new T.Vector3(2 + rnd() * 4, 1.5 + rnd() * 3, 1));
+        patches.setMatrixAt(np, m4); patches.setColorAt(np, col.setHex(fieldCols[i % fieldCols.length])); np++;
       }
+      patches.count = np; scene.add(patches);
       // a lake off one side
       const la = rnd() * 6.283, ld = R * 1.1;
       const lake = new T.Mesh(new T.CircleGeometry(1, 28), new T.MeshStandardMaterial({ color: 0x4a9fd8, roughness: 0.25, metalness: 0.1 }));
@@ -386,12 +476,14 @@ UI.drift = (() => {
       // far hills: a ring of soft, low domes fading into the haze
       const hillMat = new T.MeshStandardMaterial({ color: 0x6f9a5a, roughness: 1, flatShading: true });
       const hillGeo = new T.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-      for (let i = 0; i < (low ? 14 : 26); i++) {
-        const a = (i / (low ? 14 : 26)) * 6.283 + rnd() * 0.2, d = R * 3 + rnd() * R * 1.5;
-        const hl = new T.Mesh(hillGeo, hillMat);
-        hl.scale.set(R * (0.5 + rnd() * 0.6), R * (0.15 + rnd() * 0.25), R * (0.4 + rnd() * 0.4));
-        hl.position.set(Math.cos(a) * d, -0.1, Math.sin(a) * d); hl.rotation.y = rnd() * 3; scene.add(hl);
+      const nH = low ? 14 : 26, hills = new T.InstancedMesh(hillGeo, hillMat, nH);
+      for (let i = 0; i < nH; i++) {
+        const a = (i / nH) * 6.283 + rnd() * 0.2, d = R * 3 + rnd() * R * 1.5;
+        const sc = new T.Vector3(R * (0.5 + rnd() * 0.6), R * (0.15 + rnd() * 0.25), R * (0.4 + rnd() * 0.4));
+        m4.compose(new T.Vector3(Math.cos(a) * d, -0.1, Math.sin(a) * d), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), rnd() * 3), sc);
+        hills.setMatrixAt(i, m4);
       }
+      scene.add(hills);
     }
     // fair-weather clouds in a slow ring round the horizon, past the map's edge (never between you and the map)
     const puffs = new T.Group();
@@ -441,6 +533,7 @@ UI.drift = (() => {
       g.fillStyle = '#1a1a1a'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center'; g.fillText('YOU', w / 2, 34);
     });
     const balloons = new Map();
+    const slipGeo = new T.TorusGeometry(0.5, 0.025, 6, 40);
     function balloon(id) {
       const grp = new T.Group();
       const e = new T.Mesh(env, new T.MeshStandardMaterial({ map: stripes(colorOf(id)), roughness: 0.55 }));
@@ -456,7 +549,14 @@ UI.drift = (() => {
       const ring = new T.Sprite(new T.SpriteMaterial({ map: youTex, transparent: true, depthTest: false }));
       ring.scale.set(0.55, 0.3, 1); ring.position.y = 1.25; ring.visible = false; grp.add(ring);
       scene.add(grp);
-      return { grp, fl, shadow, ring };
+      // #859: a tether down to the shadow with a tick at every layer it rises through
+      const tether = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: colorOf(id), transparent: true, opacity: 0.45, depthWrite: false }));
+      tether.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(2 * 3 * (1 + 2 * LAYER_COL.length)), 3));
+      tether.frustumCulled = false; scene.add(tether);
+      // #862: a slipstream ring while it drafts
+      const slip = new T.Mesh(slipGeo, new T.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.6, depthWrite: false, blending: T.AdditiveBlending }));
+      slip.rotation.x = Math.PI / 2; slip.visible = false; grp.add(slip);
+      return { grp, fl, shadow, ring, tether, slip };
     }
     // pennants: a pole, a flag, a beam of light, and the square they can be taken from
     const poleGeo = new T.CylinderGeometry(0.02, 0.02, 1.2, 6), poleMat = new T.MeshStandardMaterial({ color: 0xeeeeee, metalness: 0.4, roughness: 0.4 });
@@ -497,10 +597,25 @@ UI.drift = (() => {
     for (let i = 0; i < 6; i++) { const d = new T.Mesh(dotGeo, new T.MeshBasicMaterial({ color: 0xffe066 })); d.visible = false; scene.add(d); dots.push(d); }
     const ghost = new T.Mesh(new T.TorusGeometry(0.32, 0.03, 6, 28), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
     ghost.rotation.x = Math.PI / 2; ghost.visible = false; scene.add(ghost);
+    // #858: a line from the ghost straight down, and the 3x3 it can take pennants from
+    const drop = new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3(0, 1, 0)]), new T.LineDashedMaterial({ color: 0xffffff, dashSize: 0.12, gapSize: 0.08, transparent: true, opacity: 0.75 }));
+    drop.visible = false; scene.add(drop);
+    const reach = new T.Mesh(new T.PlaneGeometry(3, 3), new T.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.22, depthWrite: false }));
+    reach.rotation.x = -Math.PI / 2; reach.visible = false; scene.add(reach);
+    // #861: the second turn (Hold, in the forecast wind) as smaller violet dots
+    const fdots = [];
+    for (let i = 0; i < 5; i++) { const d = new T.Mesh(dotGeo, new T.MeshBasicMaterial({ color: 0xc77dff, transparent: true, opacity: 0.8 })); d.scale.setScalar(0.7); d.visible = false; scene.add(d); fdots.push(d); }
+    // #860: the storm's danger square on the ground and an arrow for where it's heading
+    const danger = new T.Mesh(new T.PlaneGeometry(3, 3), new T.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.2, depthWrite: false }));
+    danger.rotation.x = -Math.PI / 2; danger.visible = false; scene.add(danger);
+    const headGeo = new T.ConeGeometry(0.22, 0.6, 8); headGeo.rotateZ(-Math.PI / 2);
+    const heading = new T.Mesh(headGeo, new T.MeshBasicMaterial({ color: 0xff6b6b, transparent: true, opacity: 0.85 }));
+    heading.visible = false; scene.add(heading);
     // bursts when a pennant is taken
     const NB = 60, bp = new Float32Array(NB * 3), bv = [];
     const bGeo = new T.BufferGeometry(); bGeo.setAttribute('position', new T.BufferAttribute(bp, 3));
-    const bMat = new T.PointsMaterial({ size: 0.09, color: 0xffd23f, transparent: true, depthWrite: false });
+    const bCol = new Float32Array(NB * 3); bGeo.setAttribute('color', new T.BufferAttribute(bCol, 3));
+    const bMat = new T.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, depthWrite: false });
     const burstPts = new T.Points(bGeo, bMat); burstPts.frustumCulled = false; burstPts.visible = false; scene.add(burstPts);
     let burstT = 0, flashT = 0;
     function burst(at, col) {
@@ -510,7 +625,9 @@ UI.drift = (() => {
         const a = Math.random() * 6.283, s = 0.8 + Math.random() * 1.8;
         bv[k] = [Math.cos(a) * s, 1 + Math.random() * 2.5, Math.sin(a) * s];
       }
-      bMat.color.setStyle(col); burstT = 1;
+      const cols = [].concat(col).map((c) => new T.Color().setStyle(c));
+      for (let k = 0; k < NB; k++) { const c = cols[k % cols.length]; bCol[k * 3] = c.r; bCol[k * 3 + 1] = c.g; bCol[k * 3 + 2] = c.b; }
+      bGeo.attributes.color.needsUpdate = true; burstT = 1;
     }
 
     // camera: orbit round the map
@@ -571,6 +688,25 @@ UI.drift = (() => {
         const bob = Math.sin(now / 700 + id.length) * 0.05;
         b.grp.position.set(cx(p.x), alt(p.z) + bob, cz(p.y));
         b.grp.rotation.y = p.spin ? p.spin * 6 : 0;
+        // #866: lean into the wind while it drifts
+        const path = play?.last?.paths?.[id];
+        let lx = 0, lz = 0;
+        if (path && path.length > 1) {
+          const t = (now - play.t0) / 1000, k = Math.max(0, Math.min(1, (t - 0.45) / (PLAY - 0.9)));
+          const a = path[0], e = path[path.length - 1], n = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1, lean = 0.14 * Math.sin(k * Math.PI);
+          lx = ((e[0] - a[0]) / n) * lean; lz = ((e[1] - a[1]) / n) * lean;
+        }
+        b.grp.rotation.z = -lx; b.grp.rotation.x = lz;
+        // #859 tether + ticks
+        const gy = Math.max(0, (hAt(p.x, p.y) - 0.12) * 0.7), top = alt(p.z) + bob, X = cx(p.x), Z = cz(p.y), tp = b.tether.geometry.attributes.position;
+        let q = 0;
+        const put = (x1, y1, z1, x2, y2, z2) => { tp.setXYZ(q++, x1, y1, z1); tp.setXYZ(q++, x2, y2, z2); };
+        put(X, gy + 0.03, Z, X, top - 0.05, Z);
+        for (let L = 0; L < LAYER_COL.length; L++) { const yy = alt(L); if (yy < top - 0.1) { put(X - 0.12, yy, Z, X + 0.12, yy, Z); put(X, yy, Z - 0.12, X, yy, Z + 0.12); } }
+        while (q < tp.count) tp.setXYZ(q++, X, gy, Z);
+        tp.needsUpdate = true; b.tether.visible = b.grp.visible;
+        b.slip.visible = !play && (v.drafts || []).includes(id);
+        if (b.slip.visible) { b.slip.rotation.z = now / 400; b.slip.scale.setScalar(1 + 0.08 * Math.sin(now / 220)); }
         b.shadow.position.set(cx(p.x), Math.max(0, (hAt(p.x, p.y) - 0.12) * 0.7) + 0.03, cz(p.y));
         b.fl.visible = !!(play && play.last.choices[id]?.[1]) || (id === S.me?.id && burn && canPick());
         if (b.fl.visible) b.fl.scale.set(0.12, 0.2 + Math.random() * 0.08, 1);
@@ -590,11 +726,26 @@ UI.drift = (() => {
         bolt.intensity = flashT > 0 ? 3 : Math.random() < 0.01 ? 2.5 : bolt.intensity * 0.85;
       }
       if (flashT > 0) flashT -= dt;
+      danger.visible = heading.visible = !!v.storm;
+      if (v.storm) {
+        const gy = Math.max(0, (hAt(v.storm.x, v.storm.y) - 0.12) * 0.7) + 0.05;
+        danger.position.set(storm.position.x, gy, storm.position.z); danger.material.opacity = 0.16 + 0.06 * Math.sin(now / 300);
+        const [hx, hy] = v.dirs[v.storm.d];
+        heading.position.set(storm.position.x + hx * 1.5, alt(3) + 0.75, storm.position.z + hy * 1.5);
+        heading.rotation.set(0, Math.atan2(-hy, hx), 0);
+      }
       // my preview path
       const opt = canPick() ? v.options[optKey()] : null;
       dots.forEach((d, i) => { const c = opt?.[i + 1]; d.visible = !!c; if (c) d.position.set(cx(c[0]), alt(c[2]), cz(c[1])); });
-      ghost.visible = !!opt;
-      if (opt) { const e = opt[opt.length - 1]; ghost.position.set(cx(e[0]), alt(e[2]) - 0.02, cz(e[1])); ghost.material.color.setStyle(LAYER_COL[e[2]]); }
+      ghost.visible = drop.visible = reach.visible = !!opt;
+      if (opt) {
+        const e = opt[opt.length - 1]; ghost.position.set(cx(e[0]), alt(e[2]) - 0.02, cz(e[1])); ghost.material.color.setStyle(LAYER_COL[e[2]]);
+        const gy = Math.max(0, (hAt(e[0], e[1]) - 0.12) * 0.7);
+        drop.position.set(cx(e[0]), gy, cz(e[1])); drop.scale.y = alt(e[2]) - gy - 0.05; drop.computeLineDistances?.();
+        reach.position.set(cx(e[0]), gy + 0.05, cz(e[1])); reach.material.color.setStyle(LAYER_COL[e[2]]);
+      }
+      const fc = opt && forecastOn ? forecastHold(opt[opt.length - 1], v.next || v.winds) : null;
+      fdots.forEach((d, i) => { const c = fc?.[i + 1]; d.visible = !!c; if (c) d.position.set(cx(c[0]), alt(c[2]), cz(c[1])); });
       if (burstT > 0) {
         burstT -= dt;
         for (let k = 0; k < NB; k++) { bp[k * 3] += bv[k][0] * dt; bp[k * 3 + 1] += bv[k][1] * dt; bv[k][1] -= 3 * dt; bp[k * 3 + 2] += bv[k][2] * dt; }
@@ -618,9 +769,14 @@ UI.drift = (() => {
       renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); moved = true;
     }
     resize();
+    // #867: everything the scene holds, each freed once (shared geometry, textures and flag parts included,
+    // and the flag groups that were swapped out along the way)
     function dispose() {
-      stg.dispose(); renderer.dispose(); renderer.domElement.remove();
-      scene.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); });
+      stg.dispose();
+      const own = new Set([poleGeo, poleMat, flagGeo, flagMat, beamGeo, beamMat, zoneGeo, zoneMat, flameTex, youTex, fields, slipGeo, dotGeo, headGeo]);
+      scene.traverse((o) => { if (o.geometry) own.add(o.geometry); for (const m of [].concat(o.material || [])) { own.add(m); if (m.map) own.add(m.map); } if (o.isInstancedMesh) own.add(o); });
+      for (const x of own) x.dispose?.();
+      renderer.dispose(); renderer.domElement.remove();
     }
     return { draw, resize, dispose, orbit, zoom, turn, pan, home, findMe, gliding: () => !!glide, burst, flash: () => { flashT = 0.3; if (!low) GL3.shake(camera, 0.2); }, busy: () => burstT > 0 || !!glide, low };
   }
@@ -650,7 +806,26 @@ UI.drift = (() => {
         g.fillStyle = 'rgba(255,224,102,.25)'; g.fillRect(ox + (x - 1) * k, oy + (y - 1) * k, 3 * k, 3 * k);
         g.font = `${k * 0.7}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🚩', ...C(x, y));
       }
-      if (v.storm) { g.fillStyle = 'rgba(60,64,80,.55)'; g.beginPath(); g.arc(...C(v.storm.x, v.storm.y), k * 1.5, 0, 7); g.fill(); }
+      if (v.storm) {
+        g.fillStyle = 'rgba(255,59,59,.18)'; g.fillRect(ox + (v.storm.x - 1) * k, oy + (v.storm.y - 1) * k, 3 * k, 3 * k);
+        g.fillStyle = 'rgba(60,64,80,.55)'; g.beginPath(); g.arc(...C(v.storm.x, v.storm.y), k * 1.5, 0, 7); g.fill();
+        // #868: where the storm is heading
+        const [hx, hy] = v.dirs[v.storm.d], [sx, sy] = C(v.storm.x, v.storm.y);
+        arrow2d(sx + hx * k * 1.6, sy + hy * k * 1.6, Math.atan2(hy, hx), k * 0.5, '#ff6b6b');
+      }
+      // #868: each layer's wind, as a row of arrows in a corner key, and faint arrows across the map for mine
+      const myZ = v.pos[S.me?.id]?.[2];
+      for (let z = 0; z < v.layers; z++) {
+        const [hx, hy] = v.dirs[v.winds[z][0]], kx = ox + 8 + z * k * 0.9, ky = oy + 8;
+        g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(kx - 2, ky - 2, k * 0.8, k * 0.8);
+        arrow2d(kx + k * 0.38, ky + k * 0.38, Math.atan2(hy, hx), k * 0.3, LAYER_COL[z]);
+      }
+      if (myZ != null) {
+        const [hx, hy] = v.dirs[v.winds[myZ][0]];
+        g.globalAlpha = 0.25;
+        for (let y = 1; y < v.h; y += 3) for (let x = 1; x < v.w; x += 3) arrow2d(...C(x, y), Math.atan2(hy, hx), k * 0.3, LAYER_COL[myZ]);
+        g.globalAlpha = 1;
+      }
       const opt = canPick() ? v.options[optKey()] : null;
       if (opt) {
         g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(...C(opt[0][0], opt[0][1]));
@@ -662,7 +837,15 @@ UI.drift = (() => {
         g.fillStyle = colorOf(id); g.beginPath(); g.arc(x, y, k * 0.36, 0, 7); g.fill();
         g.strokeStyle = LAYER_COL[Math.round(p.z)]; g.lineWidth = 3; g.stroke();
         g.fillStyle = '#000'; g.font = `bold ${k * 0.34}px sans-serif`; g.fillText(String(Math.round(p.z) + 1), x, y);
+        // #868: a name under each balloon
+        const nm = id === S.me?.id ? 'YOU' : (ctx.player(id)?.name || '?').replace(/^🤖\s*/, '').slice(0, 8);
+        g.font = `bold ${Math.max(10, k * 0.3)}px sans-serif`; g.lineWidth = 3; g.strokeStyle = '#000a'; g.strokeText(nm, x, y + k * 0.62); g.fillStyle = '#fff'; g.fillText(nm, x, y + k * 0.62);
       }
+    }
+    function arrow2d(x, y, a, len, col) {
+      g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = Math.max(2, len * 0.25);
+      g.beginPath(); g.moveTo(-len, 0); g.lineTo(len * 0.3, 0); g.stroke();
+      g.beginPath(); g.moveTo(len, 0); g.lineTo(len * 0.2, -len * 0.5); g.lineTo(len * 0.2, len * 0.5); g.closePath(); g.fill(); g.restore();
     }
     resize();
     return { draw, resize };
@@ -671,5 +854,5 @@ UI.drift = (() => {
   const turnText = (s) => (s.phase === 'playing' ? `🎈 Turn ${s.drift.turn} of ${s.drift.turns}` : null);
   const myMove = (s) => s.phase === 'playing' && !!s.drift?.options && Object.keys(s.drift.options).length > 0 && !s.drift.mine;
 
-  return { mount, render, unmount, turnText, myMove, focus: true };
+  return { mount, render, unmount, turnText, myMove, focus: true, _test: { gl: () => gl, flat: () => flat, play: () => play, gaugeMin: () => gaugeMin, pick: () => pick, burn: () => burn } };
 })();

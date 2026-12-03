@@ -7,6 +7,10 @@ pennant to take it (a new one appears somewhere else). The winds shift every few
 one turn ahead. A 🌩 storm wanders the map and throws any balloon that ends its turn inside it. Two or
 more balloons that start a turn together in the same cell and layer draft each other: +1 cell each.
 Most pennants after the last turn wins; ties go to whoever is nearest a pennant.
+
+Ideas #858–#877 (server): the view carries streaks and the room timer, pennants keep out of the map's corners,
+the storm never throws a balloon back next to itself, and bots value a burn that finishes a 3-turn streak or
+catches a draft, and spend their fuel freely on the last turn.
 """
 import math
 import random
@@ -124,8 +128,12 @@ class Drift(Game):
 
     def place_pennant(self):
         taken = {(p[0], p[1]) for p in self.pennants} | {(v[0], v[1]) for v in self.pos.values()}
-        free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken
+        # #870: not in a corner's 2x2, where the winds pin balloons against two walls
+        corner = lambda x, y: min(x, self.w - 1 - x) <= 1 and min(y, self.h - 1 - y) <= 1
+        free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken and not corner(x, y)
                 and all(dist((x, y), (v[0], v[1])) >= 3 for v in self.pos.values())]
+        if not free:
+            free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken and not corner(x, y)]
         if not free:
             free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken]
         x, y = self.rng.choice(free)
@@ -223,9 +231,11 @@ class Drift(Game):
             st["x"], st["y"] = nx, ny
             for pid, v in self.pos.items():
                 if self.pl(pid) and not self.pl(pid).eliminated and dist(v, (st["x"], st["y"])) <= 1:
-                    d = DIRS[self.rng.randrange(8)]
-                    v[0] = max(0, min(self.w - 1, v[0] + d[0] * 2))
-                    v[1] = max(0, min(self.h - 1, v[1] + d[1] * 2))
+                    # #871: thrown clear of the storm, never back beside it (any way that lands 2+ cells off)
+                    land = lambda d: (max(0, min(self.w - 1, v[0] + d[0] * 2)), max(0, min(self.h - 1, v[1] + d[1] * 2)))
+                    ways = [d for d in DIRS if dist(land(d), (st["x"], st["y"])) >= 2] or DIRS
+                    d = self.rng.choice(ways)
+                    v[0], v[1] = land(d)
                     v[2] = max(0, v[2] - 1)
                     flung[pid] = list(v)
                     events.append({"k": longest, "kind": "storm", "by": [pid], "at": list(v)})
@@ -337,6 +347,9 @@ class Drift(Game):
             "locked": [pid for pid in self.choices], "mine": list(self.choices[p.id]) if p.id in self.choices else None,
             "options": self.options(p.id) if mine else {}, "drafts": sorted(self.drafts()),
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),
+            "streaks": {pid: getattr(self, "streaks", {}).get(pid, 0) for pid in self.seats}, "streakEvery": self.STREAK,   # #869
+            "timer": self.room.settings.get("timer") or 0,     # #874
+            "play": PLAY,
         }}
 
     # -- bots: try every choice (and, for hard, every follow-up) in the known winds
@@ -360,6 +373,23 @@ class Drift(Game):
             v -= 3
         return v, got
 
+    def burn_bonus(self, pid, path, got, burn):
+        """#872: what a move is worth beyond its pennants: finishing a 3-turn streak refills the burner, and ending
+        where another balloon will hold (same cell and layer) means a draft next turn."""
+        v = 0.0
+        streak = getattr(self, "streaks", {}).get(pid, 0)
+        if got and (streak + 1) % self.STREAK == 0:
+            v += 2.5 if burn else 2.0        # the refill pays the burn back
+        end = path[-1]
+        for q in self.flyers():
+            if q.id == pid:
+                continue
+            x, y, z = self.pos[q.id]
+            if self.path(x, y, z, "hold", False, self.winds)[-1] == end:
+                v += 1.0
+                break
+        return v
+
     def bot_choice(self, p):
         level = p.bot
         x, y, z = self.pos[p.id]
@@ -372,8 +402,10 @@ class Drift(Game):
         for ch, burn in opts:
             path = self.path(x, y, z, ch, burn, self.winds, draft)
             v, got = self.value(path, self.pennants, self.storm if level != "easy" else None)
-            if burn:
-                v -= 1.5 if level == "hard" else 0.8   # fuel is worth keeping
+            if burn and self.turn_no < self.turns:
+                v -= 1.5 if level == "hard" else 0.8   # fuel is worth keeping (#873: not on the last turn)
+            if level != "easy":
+                v += self.burn_bonus(p.id, path, got, burn)
             if level == "hard":
                 ex, ey, ez = path[-1]
                 rest = [pn for pn in self.pennants if pn not in got]

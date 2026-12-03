@@ -26,7 +26,7 @@
 .sk-go { min-width: 140px; min-height: 44px; font-size: 16px; }
 .sk-go.sk-ready { animation: pulse 1.6s infinite; }
 .sk-board { display: flex; flex-direction: column; gap: 4px; }
-.sk-brow { display: grid; grid-template-columns: 1fr auto auto auto 1.4em; gap: 8px; align-items: center; font-size: 13px; padding: 3px 6px; border-radius: 8px; }
+.sk-brow { display: grid; grid-template-columns: 1fr auto auto auto auto 1.4em; gap: 8px; align-items: center; font-size: 13px; padding: 3px 6px; border-radius: 8px; }
 .sk-brow.me { background: var(--panel2); }
 .sk-bname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .sk-bl { color: var(--muted); font-size: 11px; }
@@ -42,3 +42,16 @@
   background: rgba(20, 30, 60, .55); box-shadow: 0 1px 4px rgba(0,0,0,.3); backdrop-filter: blur(4px); cursor: pointer; }
 .sk-view button:active { background: rgba(20, 30, 60, .8); }
 body.calm .sk-view button { backdrop-filter: none; }
+
+/* ideas #858–#877 */
+.sk { position: relative; }
+.sk-timer { height: 5px; margin: 0 0 4px; border-radius: 3px; background: #0003; overflow: hidden; }
+.sk-timer[hidden] { display: none; }
+.sk-timer i { display: block; height: 100%; width: 100%; background: #ffd166; transition: width .25s linear; }
+.sk-timer.sk-hurry i { background: #ff5a4a; animation: skHurry .5s ease-in-out infinite alternate; }
+@keyframes skHurry { to { opacity: .5; } }
+.sk-gauge { cursor: pointer; pointer-events: auto; }
+.sk-gauge.sk-min::after { content: '▾ all layers'; display: block; font-size: 10px; opacity: .7; text-align: right; }
+.sk-pips { letter-spacing: 1px; color: #ff9a3c; font-size: 10px; }
+.sk-view button.on { background: #c77dff55; }
+@media (prefers-reduced-motion: reduce) { .sk-timer.sk-hurry i { animation: none; } }

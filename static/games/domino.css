@@ -45,5 +45,30 @@
 .dm-bar i { display: block; height: 100%; transition: width .5s; }
 .dm-row b { font-variant-numeric: tabular-nums; text-align: right; }
 .dm-row small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+/* #829 turn clock bar */
+.dm-timer { position: absolute; left: 0; right: 0; top: 0; height: 5px; z-index: 3; background: #0006; pointer-events: none; }
+.dm-timer i { display: block; height: 100%; width: 100%; transition: width .25s linear, background .3s; }
+.dm-timer.dm-hurry { height: 7px; animation: dmHurry .5s ease-in-out infinite alternate; }
+@keyframes dmHurry { to { opacity: .55; } }
+/* #826 the turn/place popover by the selected square */
+.dm-pv { position: absolute; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px;
+  background: #1a120cee; border: 1px solid #ffd23f66; box-shadow: 0 4px 14px #0008; cursor: default; }
+.dm-pv button { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 18px; touch-action: manipulation; }
+.dm-pv small { min-width: 2.2em; text-align: center; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.dm-pv small.up { color: #6cff8a; }
+.dm-pv small.down { color: #ff7a6a; }
+.dm-pv small:empty { display: none; }
+/* #818/#828 corner tools */
+.dm-tools { position: absolute; right: 8px; bottom: 46px; z-index: 3; display: flex; gap: 6px; }
+.dm-tools button { height: 34px; min-width: 34px; padding: 0 10px; border-radius: 999px; font-size: 13px; background: #1a120cd8; color: #fff; border: 1px solid #ffffff33; touch-action: manipulation; }
+.dm-tools button.on { border-color: #ffd23f; color: #ffd23f; }
+/* #830 table-by-table history */
+.dm-hist:empty { display: none; }
+.dm-htab { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dm-htab th, .dm-htab td { padding: 2px 4px; text-align: right; border-bottom: 1px solid #ffffff14; }
+.dm-htab th:first-child, .dm-htab td:first-child { text-align: left; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-htab td.top { color: #ffd23f; font-weight: 700; }
+.dm-done .dm-go { display: block; margin: 10px auto 2px; min-width: 150px; height: 40px; border-radius: 999px; }
+.dm-done .dm-go[hidden] { display: none; }
 @media (max-width: 420px) { .dm-stage { height: 56vh; } .dm-ctl button { height: 38px; padding: 0 10px; font-size: 14px; } }
-@media (prefers-reduced-motion: reduce) { .dm-pop-in, .dm-done, .dm-go.dm-ready, .dm-tip, .dm-fl { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dm-pop-in, .dm-done, .dm-go.dm-ready, .dm-tip, .dm-fl, .dm-timer.dm-hurry { animation: none; } }

@@ -16,6 +16,11 @@ target a run reaches after its first is worth +5 more than the last (the k-th ge
 ✂ split domino (forks the run 45° both ways) and one 🏴 pirate domino: whoever's run knocks it over, the run scores
 for you too from there on. The topple has a short lead-in and slow motion round the tower and poppers (the same
 `slow` windows on the server, for the deadline and callouts, and in the browser, for playback).
+
+Ideas #818–#837: ↶ undo a domino you stood this turn (before the third), ⏭ everyone can skip the rest of a topple
+and the wait between tables (the "next" action: all players still in say so), tables spread their targets across
+the four quarters, and bots aim at a gate's or ramp's mouth (along its axis) and value a split by whether it
+really forks toward two targets.
 """
 import math
 import random
@@ -227,6 +232,7 @@ class Domino(Game):
         self.theme = None
         self.table_no = 0
         self.history = []
+        self.tower_log = []          # per table: the seats whose run brought down the tower
         self.recent = []
         self.room.add_log(f"🁫 Domino Run: {self.total} table{'s' if self.total > 1 else ''}, {self.turns} build turns each.", "big")
         self.new_table()
@@ -264,6 +270,8 @@ class Domino(Game):
         self.stage = "build"
         self.topple_res = None
         self.recent = []
+        self.this_turn = []              # (x, y) of the dominoes the player on turn stood so far: undo takes them back
+        self.skip = set()
         self.split = [True] * n          # specials come back every table
         self.pirate = [True] * n
         self.block = [False] * n
@@ -292,14 +300,25 @@ class Domino(Game):
         self.targets[tc] = {"kind": "tower", "axis": 0}
         taken.add(tc)
         gates, bells, ramps, pops = THEMES[self.theme][1](n)
+        # #836: spread the targets over the four quarters, so no starter faces an empty corner: each one goes in
+        # the quarter with the least target value so far (ties broken at random)
+        load = [0] * 4
+        quarter = lambda c: (c[0] > mid) + 2 * (c[1] > mid)
         for kind, cnt in (("pop", pops), ("gate", gates), ("ramp", ramps), ("bell", bells)):
             for _ in range(cnt):
+                cands = []
                 for _ in range(200):
                     c = (rng.randrange(2, N - 2), rng.randrange(2, N - 2))
-                    if free(c, 3 if kind in ("gate", "pop") else 2):
-                        self.targets[c] = {"kind": kind, "axis": rng.randrange(4)}
-                        taken.add(c)
-                        break
+                    if c not in cands and free(c, 3 if kind in ("gate", "pop") else 2):
+                        cands.append(c)
+                        if len(cands) >= 12:
+                            break
+                if cands:
+                    low = min(load[quarter(c)] for c in cands)
+                    c = rng.choice([c for c in cands if load[quarter(c)] == low])
+                    self.targets[c] = {"kind": kind, "axis": rng.randrange(4)}
+                    taken.add(c)
+                    load[quarter(c)] += TARGETS[kind]
         self.order = [i for i in range(n) if self.present(i)]
         rot = (self.table_no - 1) % max(1, len(self.order))
         self.order = self.order[rot:] + self.order[:rot]
@@ -316,6 +335,7 @@ class Domino(Game):
         if k >= len(self.order) * self.turns:
             return self.push()
         self.placed = 0
+        self.this_turn = []
         self.room.begin_turn(self.seats[self.order[k % len(self.order)]])
 
     @property
@@ -329,9 +349,13 @@ class Domino(Game):
                 and all((x, y) != c for x, y, _, _ in self.starters))
 
     def act(self, p, a):
+        if a.get("type") == "next":
+            return self.vote_next(p)
         if self.stage != "build":
             raise GameError("Watch them fall!")
         self.require_turn(p)
+        if a.get("type") == "undo":
+            return self.undo(self.seat(p))
         if a.get("type") != "place":
             raise GameError("Unknown action.")
         x, y, axis, kind = a.get("x"), a.get("y"), a.get("axis", 0), a.get("kind", "domino")
@@ -358,6 +382,7 @@ class Domino(Game):
         if i in self.tower_owners() and i not in tower_before:
             self.moment(f"🏯 {self.name_of(i)}'s run now reaches the tower!", "gold", None)
         self.recent = (self.recent + [[x, y, i]])[-PER_TURN:]
+        self.this_turn = getattr(self, "this_turn", []) + [(x, y)]
         if kind == "split":
             self.split[i] = False
             self.room.add_log(f"✂ {self.name_of(i)} stands a split domino.", "power")
@@ -374,6 +399,38 @@ class Domino(Game):
             self.room.add_log(f"🁫 {self.name_of(i)} builds (their run reaches {pv} now).", "info")
             self.turn_k += 1
             self.begin()
+
+    def undo(self, i):
+        """#825: take back the last domino you stood this turn (the third one ends the turn, so up to two)."""
+        if not getattr(self, "this_turn", None):
+            raise GameError("Nothing to take back this turn.")
+        x, y = self.this_turn.pop()
+        piece = self.pieces.pop((x, y))
+        if piece["kind"] == "split":
+            self.split[i] = True
+        elif piece["kind"] == "pirate":
+            self.pirate[i] = True
+        if [x, y, i] in self.recent:
+            self.recent.remove([x, y, i])
+        self.placed = max(0, self.placed - 1)
+        self.room.add_log(f"↶ {self.name_of(i)} takes a domino back.", "info")
+
+    def vote_next(self, p):
+        """#828: everyone still in can skip the rest of a topple and the pause between tables."""
+        i = self.seat(p)
+        if i is None or not self.present(i):
+            raise GameError("Only players can skip.")
+        if self.stage not in ("topple", "between"):
+            raise GameError("Not right now.")
+        self.skip = getattr(self, "skip", set()) ^ {i}
+        need = [k for k in range(len(self.seats)) if self.present(k) and not self.pl(k).bot]
+        if need and all(k in self.skip for k in need):
+            self.skip = set()
+            if self.stage == "topple":
+                self.stage = "between"
+                self.room.deadline = time.time() + BETWEEN
+            else:
+                self.after_topple()
 
     # -- the topple
 
@@ -459,6 +516,8 @@ class Domino(Game):
         here = [i for i in range(n) if self.present(i)]
         r.add_log(f"💥 Table {self.table_no} topples! " + ", ".join(f"{self.name_of(i)} +{pts.get(i, 0)}" for i in sorted(here, key=lambda k: -pts.get(k, 0))) + ".", "big")
         self.history.append([pts.get(i, 0) for i in range(n)])
+        self.__dict__.setdefault("tower_log", []).append(sorted(set().union(*[o for c, (t, o) in rings.items() if self.targets[c]["kind"] == "tower"])))
+        self.skip = set()
         r.deadline = now + real_end + TOPPLE_PAD
         self.ready_at = now + real_end + TOPPLE_PAD
 
@@ -469,6 +528,7 @@ class Domino(Game):
             return r.finish(None, "Everyone left.")
         if self.stage == "topple":
             self.stage = "between"
+            self.skip = set()
             r.deadline = time.time() + BETWEEN
             return
         if self.table_no >= self.total or len(here) <= 1:
@@ -530,6 +590,9 @@ class Domino(Game):
         st.setdefault("pirate", [True] * len(st.get("seats", [])))
         st.setdefault("theme", "classic")
         st.setdefault("recent", [])
+        st.setdefault("this_turn", [])
+        st.setdefault("skip", set())
+        st.setdefault("tower_log", [])
         self.__dict__.update(st)
 
     def view(self, p):
@@ -563,6 +626,11 @@ class Domino(Game):
             "ends": [[x, y, d, sorted(o)] for x, y, d, o in ends if self.cell_free((x, y))],
             "recent": self.recent, "theme": THEMES.get(self.theme, THEMES["classic"])[0],
             "topple": self.topple_res, "values": TARGETS, "comboStep": COMBO, "step": STEP,
+            "towerLog": getattr(self, "tower_log", []), "towerHits": self.tower_hits,
+            "undo": len(getattr(self, "this_turn", [])) if self.stage == "build" else 0,
+            "skip": sorted(getattr(self, "skip", set())),
+            "skipNeed": [k for k in range(len(self.seats)) if self.present(k) and not self.pl(k).bot],
+            "timer": self.room.settings.get("timer") or 0,
             "readyIn": max(0.0, round(getattr(self, "ready_at", 0) - time.time(), 2)),
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
         }}
@@ -597,11 +665,43 @@ class Domino(Game):
             return 0.0
         best = 0.0
         for (tx, ty) in free_t:
-            v = TARGETS[self.targets[(tx, ty)]["kind"]]
+            tg = self.targets[(tx, ty)]
+            v = TARGETS[tg["kind"]]
             for x, y, d in ends:
-                dist = max(abs(tx - x), abs(ty - y))
+                dist = self.reach_dist(x, y, d, tx, ty, tg)
                 best = max(best, v / (1 + dist) ** 1.3)
         return best
+
+    @staticmethod
+    def reach_dist(x, y, d, tx, ty, tg):
+        """#834: squares from a run's end (x, y, pushing d) to a target. A gate or ramp only counts along its axis,
+        so it's measured to the nearer of its two mouths, plus a step for every 45° the run still has to turn."""
+        if tg["kind"] not in ("gate", "ramp"):
+            return max(abs(tx - x), abs(ty - y))
+        best = None
+        for e in axis_dirs(tg["axis"]):          # the run arrives heading e, from the square behind the mouth
+            ex, ey = DIRS[e]
+            mx, my = tx - ex, ty - ey
+            turn = min((d - e) % 8, (e - d) % 8)
+            dist = max(abs(mx - x), abs(my - y)) + 1 + turn
+            if (x, y) == (tx, ty):
+                dist = 99
+            best = dist if best is None else min(best, dist)
+        return best
+
+    def fork_value(self, i, c, pieces):
+        """#835: a split is worth it when its two branches head for two different free targets."""
+        falls, rings, fr = topple(self.size, pieces, self.targets, self.starters)
+        if c not in falls:
+            return -4.0
+        free_t = [t for t in self.targets if t not in rings]
+        heads = [(x, y, d) for x, y, d, o in fr if i in o and max(abs(x - c[0]), abs(y - c[1])) <= 1]
+        aims = set()
+        for x, y, d in heads:
+            near = min(free_t, key=lambda t: self.reach_dist(x, y, d, t[0], t[1], self.targets[t]), default=None)
+            if near and self.reach_dist(x, y, d, near[0], near[1], self.targets[near]) <= 5:
+                aims.add(near)
+        return 3.0 if len(aims) >= 2 else -4.0
 
     def options(self, i, level, pieces):
         """[(value, (x, y, axis, kind), pieces after)] for every placement worth a look, on the table `pieces`."""
@@ -632,9 +732,11 @@ class Domino(Game):
                     v = gain * 3 + (self.dist_value(i, trial) if level != "easy" else 0) * 2
                     v -= rivals * {"hard": 0.8, "normal": 0.4}.get(level, 0)
                     if kind == "split":
-                        v -= 4      # save it for a fork worth having
+                        v += self.fork_value(i, c, trial) if level != "easy" else -4    # save it for a real fork
                     if kind == "pirate":
-                        v -= 2 if self.build_round < self.turns else -1      # play it while it can still pay
+                        # it pays what the rival's run still does after it (already in `gain`); hold a weak one
+                        if gain < 5:
+                            v -= 2 if self.build_round < self.turns else -1      # play it while it can still pay
                         v += 3      # a rival's tip that is now mine too: the run so far is theirs, the rest ours
                     v += rng.uniform(0, {"easy": 6, "normal": 4, "hard": 0.3}.get(level, 4))
                     out.append((v, (c[0], c[1], axis, kind), trial))

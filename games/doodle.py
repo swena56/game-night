@@ -16,6 +16,8 @@ REVEAL_SECS = 4.5  # pause on the answer before the next picture
 BOARD_REVEAL_SECS = 8  # board race: long enough to watch the pieces move on the 3D board
 MAX_TRIES = 2      # fallback for older saved games without an attempts setting
 CHIME_SECS = 7     # default buzz-in answer window (also used for older saved games)
+UNCHIME_SECS = 1.5  # #843: how long after chiming in you can take it back
+CHIME_COOL = 3.0   # #844: seconds (of drawing) before someone whose chime ran out may chime in again
 HINT_AT, LETTER_AT = 0.5, 0.85  # fraction drawn when blanks / the first letter appear
 CATEGORY_AT = 0.3  # board race, expert stage: the category shows once this much is drawn
 EXTRA_LETTERS = 3  # once the picture is done, up to this many more letters show through the last-chance time (a point less each)
@@ -219,7 +221,7 @@ def junction_dots(meets, drawn, limit=6):
     themselves. Strokes before `drawn` have started; the busiest meeting points come first."""
     todo = [m for m in meets if max(m[2]) >= drawn]
     todo.sort(key=lambda m: -len(m[2]))
-    return [[round(x, 1), round(y, 1)] for x, y, _ in todo[:limit]]
+    return [[round(x, 1), round(y, 1), len(ids)] for x, y, ids in todo[:limit]]   # #847: how many lines meet there
 
 
 def norm(text):
@@ -297,22 +299,32 @@ def _edit_dist_le2(a, b):
 
 def is_close_miss(text, answer, aliases):
     """True when a wrong guess is close: <=2 edits on longer words, a 4+ letter stem, or a shared compound word."""
+    return bool(close_kind(text, answer, aliases))
+
+
+def close_kind(text, answer, aliases):
+    """#850: how a wrong guess is close, without giving anything away: "typo" (a letter or two off) or "root" (it
+    shares a word or stem with the answer); None when it isn't close."""
     g = norm(text)
     if len(g) < 3:
-        return False
+        return None
     g_words = {w for w in re.findall(r"[a-z]+", text.lower().replace("-", " ")) if len(w) >= 4}
     for target in (answer, *aliases):
         t = norm(target)
         if not t:
             continue
         if len(t) >= 5 and _edit_dist_le2(g, t):
-            return True
+            return "typo"
+    for target in (answer, *aliases):
+        t = norm(target)
+        if not t:
+            continue
         if len(g) >= 4 and (t.startswith(g) or (len(t) >= 4 and g.startswith(t))):
-            return True
+            return "root"
         t_words = {w for w in re.findall(r"[a-z]+", target.lower().replace("-", " ")) if len(w) >= 4}
         if g_words and t_words and (g_words & t_words):
-            return True
-    return False
+            return "root"
+    return None
 
 
 _ACTIVE_INDICES = tuple(i for i in range(len(DRAWINGS)) if i not in RETIRED_INDICES)
@@ -601,6 +613,7 @@ class Doodle(Game):
         self.tries = {}  # wrong guesses (and chimes that ran out) per player on this picture
         self.close_misses = {}  # per player: whether their latest miss was close
         self.chime = None  # 🔔 chime-in mode: {"pid", "at", "until"[, "bot_text", "bot_at"]}
+        self.chime_cool = {}  # #844: pid -> game time before which they can't chime in again
         self.room.deadline = self.end - self.skew
         self.plan_bots()
         if self.s.get("progression") == "levels" and (self.round == 1 or ((self.round - 2) * 3 // len(self.queue)) + 1 != self.level()):
@@ -628,6 +641,10 @@ class Doodle(Game):
             if random.random() < skip + 0.05 * harder:
                 continue  # stumped: no guess from this bot this picture
             mu += 0.07 * harder  # harder pictures take bots longer too
+            # #848: a twisted picture (upside down, mirrored, fading ink) or extra scene props slow them down too
+            mu += {"flip": 0.1, "mirror": 0.07, "ghost": 0.08}.get(getattr(self, "twist", None), 0)
+            if getattr(self, "scene", None):
+                mu += 0.05
             f = random.gauss(mu, 0.17)
             at = self.t0 + max(0.12, f) * self.draw_secs() + random.uniform(1.2, 2.8)
             if random.random() < wrong and decoys:
@@ -744,6 +761,10 @@ class Doodle(Game):
                 self.release_chime()
                 if p:
                     self.room.add_log(f"⌛ {p.name} chimed in but ran out of time.")
+                    cool = getattr(self, "chime_cool", None)
+                    if not isinstance(cool, dict):
+                        self.chime_cool = cool = {}
+                    cool[p.id] = self.now() + CHIME_COOL
                     self.miss(p)
             return
         self.sent = self.shown()
@@ -751,6 +772,11 @@ class Doodle(Game):
             _, pid, text = self.plans.pop(0)
             p = self.room.players.get(pid)
             if p and not p.eliminated and pid not in dict(self.solvers) and self.tries_left(p) > 0:
+                wait = getattr(self, "chime_cool", {}).get(pid, 0) - now
+                if self.s["mode"] == "chime" and wait > 0:
+                    self.plans.append((now + wait + 0.1, pid, text))
+                    self.plans.sort()
+                    continue
                 if self.s["mode"] == "chime":
                     self.ring(p, bot_text=text)
                 else:
@@ -762,8 +788,10 @@ class Doodle(Game):
 
     def act(self, p, a):
         kind = a.get("type")
-        if kind not in ("guess", "chime"):
+        if kind not in ("guess", "chime", "unchime"):
             raise GameError("Unknown action.")
+        if kind == "unchime":
+            return self.unchime(p)
         if p.spectator or p.eliminated or not hasattr(p.g, "score"):
             raise GameError("You're watching this game.")
         text = a.get("text")
@@ -790,6 +818,9 @@ class Doodle(Game):
             raise GameError(f"{who.name if who else 'Someone'} chimed in first.")
         if kind == "chime":
             if not chime:
+                wait = getattr(self, "chime_cool", {}).get(p.id, 0) - self.now()
+                if wait > 0:
+                    raise GameError(f"Catch your breath: you can chime in again in {math.ceil(wait)}s.")
                 self.ring(p)
         else:
             self.guess(p, text.strip())
@@ -800,9 +831,30 @@ class Doodle(Game):
         secs = self.answer_time()
         self.chime = {"pid": p.id, "at": now, "until": now + secs, "secs": secs}
         if bot_text:
-            self.chime.update(bot_text=bot_text, bot_at=now + random.uniform(0.8, 1.8))
+            # #849: a bot thinks for a moment like anyone would, longer when it's less sure, and now and then
+            # freezes up and lets the time run out
+            style = {"easy": (0.14, 0.55), "normal": (0.07, 0.4), "hard": (0.03, 0.25)}.get(p.bot, (0.07, 0.4))
+            if random.random() < style[0]:
+                at = now + secs + 1           # never answers: the chime runs out
+            else:
+                at = now + min(secs - 0.4, random.uniform(0.8, max(1.0, secs * style[1] + 1.2)))
+            self.chime.update(bot_text=bot_text, bot_at=at)
         self.room.deadline = self.chime["until"] - self.skew
         self.moment(f"🔔 {p.name} chimed in!", "info", "tag")
+
+    def unchime(self, p):
+        """#843: a chime rung by a stray key can be taken back straight away: no try spent, a short cooldown."""
+        chime = getattr(self, "chime", None)
+        if not chime or chime["pid"] != p.id or self.stage != "draw":
+            raise GameError("Nothing to take back.")
+        if self.now() - chime["at"] > UNCHIME_SECS:
+            raise GameError("Too late to take it back: answer!")
+        self.release_chime()
+        cool = getattr(self, "chime_cool", None)
+        if not isinstance(cool, dict):
+            self.chime_cool = cool = {}
+        cool[p.id] = self.now() + CHIME_COOL
+        self.room.add_log(f"↩ {p.name} takes the chime back.")
 
     def release_chime(self):
         """The drawing picks up exactly where it stopped."""
@@ -957,7 +1009,9 @@ class Doodle(Game):
             where = f"lands on {BOARD_NAMES[landed]} (already has it)"
         else:
             where = f"lands on {BOARD_NAMES[landed]} — get the next drawing to collect it"
-        self.room.add_log(f"🎲 {p.name} moves {steps} and {where}.")
+        extra = {"lucky": " (+1 ⭐)", "mystery_move": " (+1 ❓)", "mystery_go": " (❓ back to GO)"}.get(p.g.board_extra, "")
+        p.g.board_landed = landed
+        self.room.add_log(f"🎲 {p.name} moves {steps}{extra} and {where}.")
 
     def guess(self, p, text):
         answer, _, aliases, _ = self.pic
@@ -967,7 +1021,7 @@ class Doodle(Game):
         if not isinstance(guesses, list):
             self.guesses = guesses = []
         if len(guesses) < 120:
-            guesses.append({"pid": p.id, "text": text, "accepted": accepted})
+            guesses.append({"pid": p.id, "text": text, "accepted": accepted, "round": self.round})
         if getattr(self, "chime", None) and not accepted:
             self.release_chime()  # a right answer keeps the clock stopped at the chime for its move
         if accepted:
@@ -1012,11 +1066,13 @@ class Doodle(Game):
             close_misses = getattr(self, "close_misses", None)
             if not isinstance(close_misses, dict):
                 self.close_misses = close_misses = {}
-            close_misses[p.id] = is_close_miss(text, answer, aliases)
+            close_misses[p.id] = close_kind(text, answer, aliases)
             self.room.add_log(f"❌ {p.name}: “{text[:40]}”")
             self.miss(p)
 
     def reveal(self, winner):
+        if self.stage != "draw":
+            return
         if not isinstance(getattr(self, "gallery", None), list):
             self.gallery = []
         if not isinstance(getattr(self, "guesses", None), list):
@@ -1181,6 +1237,17 @@ class Doodle(Game):
             "left": max(0.0, self.end - now),
             "tries_left": self.tries_left(p) if hasattr(p.g, "score") else 0, "max_tries": self.max_tries(), "answer_time": self.answer_time(),
             "close_miss": bool(getattr(self, "close_misses", {}).get(p.id, False)) if self.stage == "draw" else False,
+            "close_kind": (getattr(self, "close_misses", {}).get(p.id) or None) if self.stage == "draw" and isinstance(getattr(self, "close_misses", {}).get(p.id), str) else None,
+            # #857: once I'm out of guesses (or watching, or solved) I see the table's recent misses; close ones are
+            # masked so the feed never walks anyone to the answer
+            "feed": ([{"pid": x["pid"], "text": "🔥 (close)" if close_kind(x["text"], self.pic[0], self.pic[2]) else x["text"][:24]}
+                      for x in getattr(self, "guesses", [])[-40:] if not x.get("accepted") and x.get("round", self.round) == self.round][-5:]
+                     if self.stage == "draw" and (p.spectator or p.id in solved or not hasattr(p.g, "score") or self.tries_left(p) <= 0) else None),
+            # #844: seconds before I may chime in again after one ran out
+            "chime_wait": max(0.0, round(getattr(self, "chime_cool", {}).get(p.id, 0) - self.now(), 2)) if self.stage == "draw" else 0,
+            # #854: in a team race, my team's piece already moved on this picture
+            "team_moved": bool(prog == "board" and self.s.get("team_race", False) and p.id not in solved
+                               and any(getattr(q.g, "board_move_round", None) == self.round for q in self.team_members(p))),
             "chime": {"pid": self.chime["pid"], "left": max(0.0, self.chime["until"] - self.now()), "secs": self.chime.get("secs", self.chime["until"] - self.chime["at"])} if getattr(self, "chime", None) else None,
             "ready_in": max(0.0, self.t0 - now) if self.stage == "draw" else 0,
             "drawn": min(1.0, max(0.0, frac)) if self.stage == "draw" else 1.0, "secs": draw_secs, "grace": GRACE_SECS,
@@ -1203,6 +1270,7 @@ class Doodle(Game):
                              "last": getattr(q.g, "board_last", 0), "die": getattr(q.g, "board_die", getattr(q.g, "board_last", 0)), "bonus": getattr(q.g, "board_bonus", 0), "extra": getattr(q.g, "board_extra", None), "got": getattr(q.g, "board_got", None), "catch_up": getattr(q.g, "board_catch_up", False),
                              "team": getattr(q.g, "board_team", None) if self.s.get("team_race", False) else None, "order_progress": getattr(q.g, "board_order_progress", 0), "order_failed": getattr(q.g, "board_order_failed", False),
                              "sent_back": getattr(q.g, "board_sent_back_round", None) == self.round, "moved": getattr(q.g, "board_move_round", None) == self.round,
+                             "landed": getattr(q.g, "board_landed", None) if getattr(q.g, "board_move_round", None) == self.round else None,
                              "score": getattr(q.g, "score", 0), "run": getattr(q.g, "run", 0)} for q in self.room.contenders()],
             }
             out["rounds"] = None

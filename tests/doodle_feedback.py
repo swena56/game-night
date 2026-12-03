@@ -178,7 +178,7 @@ lines = [D.stroke_points(p) for p in ('M0 0 L20 0', 'M10 0 L10 20', 'M0 15 L20 1
 meets = D.junctions(lines)
 assert sorted((round(x), round(y)) for x, y, _ in meets) == [(10, 0), (10, 15)], meets
 assert D.junction_dots(meets, 0) and D.junction_dots(meets, 3) == [], 'once every line through a joint has started, its dot goes'
-assert D.junction_dots(meets, 2) == [[10.0, 15.0]], 'a joint stays while a line through it is still to come'
+assert D.junction_dots(meets, 2) == [[10.0, 15.0, 2]], 'a joint stays while a line through it is still to come'
 # expert pictures mix up their stroke order, the same way every time
 g2 = room.game
 picture_id = g2.queue[3]
