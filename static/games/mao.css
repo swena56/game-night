@@ -1,0 +1,6 @@
+.mao-notebook { margin-top: 10px; }
+.mao-notebook summary { cursor: pointer; font-weight: 700; }
+.mao-notebook label { display: block; margin-top: 6px; font-size: 12px; }
+.mao-notebook textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; resize: vertical; }
+.mao-notebook-clues { margin-top: 6px; white-space: pre-line; font-size: 12px; }
+.mao-notebook[hidden] { display: none; }

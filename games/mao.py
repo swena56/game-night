@@ -248,6 +248,9 @@ class Mao(CardGame):
              "scores": {"title": "Cards", "rows": [{"seat": k, "value": len(self.hands[k]), "sub": f"{self.pens[k]} penalties" if self.pens[k] else ""} for k in sorted(range(self.n), key=lambda k: len(self.hands[k]))],
                         "hint": f"{len(self.rules)} secret rules in play. {'→' if self.dir == 1 else '←'} direction."
                         + self.clue_text()}}
+        if i is not None:
+            t["notebookKey"] = f"{self.room.code}:{self.room.game_no}:{p.id}"
+            t["penaltyClues"] = self.clue_text().strip()
         if i is None or self.room.turn != p.id:
             return t
         if self.stage == "play":

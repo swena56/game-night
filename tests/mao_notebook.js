@@ -1,0 +1,26 @@
+// Feedback #2358: notes stay local to the player, room and game while public clues update.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const dom = new JSDOM('<div id="buttons"></div><div id="panel"><p id="hint"></p></div>', { url: 'https://example.test' });
+const { document, sessionStorage } = dom.window;
+let hooks;
+const context = { UI: {}, document, sessionStorage, CardTable: { screen: (_id, h) => { hooks = h; return {}; } } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/mao.js', 'utf8'), context);
+const R = { btns: document.getElementById('buttons'), hint: document.getElementById('hint') };
+const t = { notebookKey: 'room:1:alice', penaltyClues: '🚨 Penalties seen:\nTalking' };
+hooks.decorate(t, R, {});
+const notebook = document.querySelector('.mao-notebook'), notes = notebook.querySelector('textarea');
+notes.value = 'Maybe sevens need a greeting'; notes.dispatchEvent(new dom.window.Event('input'));
+t.penaltyClues = '🚨 Penalties seen:\nTalking\nFailure to say Mao';
+hooks.decorate(t, R, {});
+assert.equal(notes.value, 'Maybe sevens need a greeting');
+assert.match(notebook.textContent, /Failure to say Mao/);
+t.notebookKey = 'room:1:bob'; hooks.decorate(t, R, {});
+assert.equal(notes.value, '', 'another player cannot see this notebook');
+t.notebookKey = 'room:2:alice'; hooks.decorate(t, R, {});
+assert.equal(notes.value, '', 'new game starts with blank notes');
+t.notebookKey = 'room:1:alice'; hooks.decorate(t, R, {});
+assert.equal(notes.value, 'Maybe sevens need a greeting');
+console.log('Mao local notebook checks passed');
