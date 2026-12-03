@@ -21,4 +21,20 @@ game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textCon
 assert.match(document.getElementById('mmSeats').textContent, /0 to place/);
 m.board[3] = null; game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textContent, 'Flying');
 m.fly = false; game.render(state, ctx); assert.equal(document.getElementById('mmPhase').textContent, 'Moving');
+// Feedback #2367: only the server-authorized capture is highlighted, with protection explained.
+m.board = Array(24).fill(null); m.board[0] = m.board[1] = 0; m.board[3] = m.board[4] = 1;
+m.hand = [3, 3]; m.safe = 3; m.last = null; m.legal = [[-1, 2, 4]];
+game.render(state, ctx);
+document.querySelector('.mm-pt[data-i="2"]').dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true }));
+assert.deepEqual([...document.querySelectorAll('.mm-pt.take')].map(x => +x.dataset.i), [4]);
+assert.match(document.getElementById('mmHint').textContent, /safe point is protected.*men in mills are protected/);
+assert.equal(document.querySelector('.mm-pt[data-i="3"]').classList.contains('safe'), false);
+// With no outside man, legal targets in a mill remain selectable.
+document.querySelector('.mm-pt[data-i="0"]').dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true }));
+m.board = Array(24).fill(null); m.board[0] = m.board[1] = 0; m.board[3] = m.board[4] = m.board[5] = 1;
+m.safe = null; m.legal = [[-1, 2, 3], [-1, 2, 4], [-1, 2, 5]];
+game.render(state, ctx);
+document.querySelector('.mm-pt[data-i="2"]').dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true }));
+assert.equal(document.querySelectorAll('.mm-pt.take').length, 3);
+assert.match(document.getElementById('mmHint').textContent, /No eligible man is outside a mill/);
 console.log('Morris phase and reserves passed');

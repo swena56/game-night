@@ -101,6 +101,8 @@ UI.morris = (() => {
     // ⚠ points where this move lets the rival block me for the loss, or runs out the quiet-move clock for a draw
     const riskOf = (d) => m.risk?.find(([a, b]) => a === (pick != null ? pick : -1) && b === d)?.[2];
     const last = m.last || [-1, -1, -1];
+    const lines = [...MILLS, ...(m.twelve ? DIAGS : [])];
+    const inMill = i => lines.some(line => line.includes(i) && line.every(j => m.board[j] === m.board[i]));
     for (const g of svg.querySelectorAll('.mm-pt')) {
       const i = +g.dataset.i;
       let v = m.board[i];
@@ -111,7 +113,7 @@ UI.morris = (() => {
       g.style.fill = v == null ? '' : v === 0 ? 'url(#mmDark)' : 'url(#mmLight)';  // bevelled, lit from the top left
       g.style.stroke = color || '';
       g.setAttribute('class', 'mm-pt' + (v == null ? ' empty' : ' man') + (targets.has(i) ? ' can' : '') + (sources.has(i) ? ' src' : '')
-        + (i === pick ? ' picked' : '') + (takes.has(i) ? ' take' : '') + (i === last[1] ? ' last' : '') + (danger.has(i) ? ' warn' : '') + (m.safe === i ? ' safe' : '') + (targets.has(i) && riskOf(i) ? ` risk-${riskOf(i)}` : ''));
+        + (i === pick ? ' picked' : '') + (takes.has(i) ? ' take' : '') + (!pending && i === last[1] ? ' last' : '') + (!pending && danger.has(i) ? ' warn' : '') + (!pending && m.safe === i ? ' safe' : '') + (targets.has(i) && riskOf(i) ? ` risk-${riskOf(i)}` : ''));
     }
     const risky = [...targets].map((d) => [d, riskOf(d)]).filter(([, k]) => k);
     const riskNote = risky.length && !pending ? ` ⚠ ${risky.some(([, k]) => k === 'loss') ? 'Dashed points can leave you with no move (a loss)' : ''}${risky.some(([, k]) => k === 'draw') ? ' Dotted points end the game as a draw (60 quiet moves)' : ''}.` : '';
@@ -119,7 +121,8 @@ UI.morris = (() => {
     const q = $('mmQuiet'), left = (m.limit || 60) - (m.quiet || 0);
     q.hidden = S.phase !== 'playing' || !m.quiet;
     if (!q.hidden) { q.textContent = `🤝 ${m.quiet}/${m.limit || 60} quiet moves: a draw in ${left} unless a man is taken`; q.classList.toggle('near', left <= 10); }
-    $('mmHint').textContent = (!mine || S.phase !== 'playing' ? '' : pending ? '🎯 Mill! Tap a rival man to take (tap anywhere else to undo the move).'
+    const takeNote = pending ? `🎯 Mill! Take a highlighted rival man; tap elsewhere to cancel. The safe point is protected while another rival man remains; among the rest, men in mills are protected while any outside a mill remain.${takes.has(m.safe) ? ' The safe man is the only one left, so it can be taken.' : ''}${[...takes].some(inMill) ? ' No eligible man is outside a mill, so a man in a mill can be taken.' : ''}` : '';
+    $('mmHint').textContent = (!mine || S.phase !== 'playing' ? '' : pending ? takeNote
       : pick != null ? 'Tap where it goes.' : placing ? (m.lasker && sources.size ? `Tap an empty point to place (${m.hand[m.me]} left), or one of your men to move it.` : `Tap an empty point to place a man (${m.hand[m.me]} left).`) : 'Tap one of your men to move it.') + (!mine || S.phase !== 'playing' ? '' : riskNote);
   }
 
