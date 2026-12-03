@@ -1,0 +1,35 @@
+// Feedback #2402: keyboard navigation and private pencil marks are announced.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const dom = new JSDOM('<div id="main"></div><div id="side"></div>');
+const document = dom.window.document;
+const context = { document, window: dom.window, UI: {}, Kit: { clock: () => ({ set() {}, stop() {} }) } };
+vm.createContext(context);
+vm.runInContext(fs.readFileSync('static/games/sudoku.js', 'utf8'), context);
+const game = context.UI.sudoku;
+const actions = [];
+const ctx = { el: (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' }), act: (...args) => { actions.push(args); return Promise.resolve(); }, sfx() {}, player: () => null };
+game.mount(document.getElementById('main'), document.getElementById('side'));
+const puzzle = [1, ...Array(35).fill(0)];
+const state = { phase: 'playing', hintsOk: true, me: { id: 'p1' }, sudoku: { n: 6, bh: 2, bw: 3, grid: [...puzzle], puzzle, round: 1, rounds: 1, seq: 0, stage: 'play', playing: true, done: false, rivals: [], level: 'easy', secs: 60, left: 60 } };
+game.render(state, ctx);
+const cells = document.querySelectorAll('.sd-cell');
+assert.match(cells[0].getAttribute('aria-label'), /1, given/);
+cells[0].focus();
+dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+assert.equal(document.activeElement, cells[0]); // event target is window, but focus remains within the board
+assert.equal(cells[0].getAttribute('aria-pressed'), 'true');
+dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+assert.equal(document.activeElement, cells[1]);
+assert.match(document.getElementById('sdSelection').textContent, /Row 1, column 2: empty/);
+document.getElementById('sdPencil').click();
+dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: '3', bubbles: true }));
+assert.match(cells[1].getAttribute('aria-label'), /pencil marks 3/);
+assert.match(document.getElementById('sdSelection').textContent, /pencil marks 3/);
+assert.deepEqual(actions, []);
+document.getElementById('sdErase').click();
+assert.doesNotMatch(cells[1].getAttribute('aria-label'), /pencil marks/);
+game.unmount();
+console.log('Sudoku accessibility checks passed');

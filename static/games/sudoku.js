@@ -12,6 +12,7 @@ UI.sudoku = (() => {
       <div class="pt-head"><span id="sdRound"></span><span id="sdInfo" class="pt-info"></span><b id="sdClock" class="pt-clock"></b></div>
       <div class="dd-bar"><span id="sdBar"></span></div>
       <div class="sd-board" id="sdBoard" role="grid" aria-label="Sudoku grid"></div>
+      <div id="sdSelection" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div class="sd-pad" id="sdPad"></div>
       <div class="pt-tools">
         <button type="button" id="sdPencil" title="Pencil marks: notes only you see (N)" aria-pressed="false">✏️<small>Notes</small></button>
@@ -74,11 +75,13 @@ UI.sudoku = (() => {
     const mv = { ArrowUp: -n, ArrowDown: n, ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (mv) {
       e.preventDefault();
+      const inBoard = $('sdBoard').contains(document.activeElement);
       if (sel < 0) sel = 0;
       else if (mv === -1 && sel % n === 0) sel += n - 1;
       else if (mv === 1 && sel % n === n - 1) sel -= n - 1;
       else sel = (sel + mv + n * n) % (n * n);
       draw();
+      if (inBoard) $('sdBoard').children[sel]?.focus();
     }
   }
 
@@ -186,8 +189,14 @@ UI.sudoku = (() => {
         for (let k = 1; k <= n; k++) g.append(ctx.el('i', '', notes[i] >> k & 1 ? String(k) : ''));
         b.append(g);
       }
-      b.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${d || 'empty'}`);
+      const marks = !d && !missed && notes[i]
+        ? Array.from({ length: n }, (_, k) => k + 1).filter(k => notes[i] & (1 << k)) : [];
+      const value = d ? `${d}${puzzle[i] ? ', given' : ', filled'}`
+        : missed ? `${sol[i]}, solution` : 'empty';
+      b.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${value}${marks.length ? `, pencil marks ${marks.join(', ')}` : ''}`);
+      b.setAttribute('aria-pressed', String(i === sel));
     }
+    $('sdSelection').textContent = sel >= 0 ? board.children[sel].getAttribute('aria-label') : '';
     // the pad: one button per digit, dimmed once all of that digit are in
     const pad = $('sdPad');
     if (pad.children.length !== n) {
