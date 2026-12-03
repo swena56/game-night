@@ -72,6 +72,7 @@ class ShipCrew(Game):
             p.g.round_played = False
             p.g.parrot = bool(self.s.get("parrot", True))  # the extra roll is still unspent
         self.pot = 0
+        self.pot_result = None
         self.round = 1
         self.turns = 0          # turns taken this round
         self.last = None        # the latest finished turn, for every screen
@@ -85,11 +86,15 @@ class ShipCrew(Game):
     def ante(self):
         if not self.potted():
             return
+        self.pot_carry_in = self.pot
+        self.pot_antes = {}
         for q in self.players():
             q.g.haul = None
+            self.pot_antes[q.id] = 0
             if q.g.coins > 0:
                 q.g.coins -= 1
                 self.pot += 1
+                self.pot_antes[q.id] = 1
         self.room.add_log(f"🍺 Everyone antes: {self.pot} 💰 in the pot.")
 
     def settle(self):
@@ -98,7 +103,10 @@ class ShipCrew(Game):
         live = [q for q in self.players() if q.g.haul is not None]
         top = max((q.g.haul for q in live), default=0)
         best = [q for q in live if q.g.haul == top]
+        pot_before = self.pot
+        payouts = {}
         if top and len(best) == 1:
+            payouts[best[0].id] = self.pot
             best[0].g.coins += self.pot
             self.room.add_log(f"🍺 {best[0].name} takes the pot: {self.pot} 💰 for {top} cargo!", "question")
             self.pot = 0
@@ -106,12 +114,21 @@ class ShipCrew(Game):
             share, self.pot = divmod(self.pot, len(best))
             for q in best:
                 q.g.coins += share
+                payouts[q.id] = share
             remainder = f" {self.pot} 💰 remain unawarded." if self.pot else ""
             self.room.add_log(f"🍺 A tie on the last round: {' & '.join(q.name for q in best)} receive {share} 💰 each.{remainder}", "question")
         elif self.round >= self.s["rounds"]:
             self.room.add_log(f"🍺 No cargo scored on the last round: {self.pot} 💰 remain unawarded.", "question")
         else:
             self.room.add_log(f"🍺 No single best cargo: the pot ({self.pot} 💰) rolls over.")
+        self.pot_result = {
+            "round": self.round, "carryIn": getattr(self, "pot_carry_in", None),
+            "antes": getattr(self, "pot_antes", {}), "pot": pot_before,
+            "cargo": {q.id: q.g.haul for q in live},
+            "winners": [q.id for q in best] if top else [], "payouts": payouts,
+            "remainder": self.pot, "carried": self.round < self.s["rounds"] and self.pot > 0,
+            "coins": {q.id: q.g.coins for q in self.players()},
+        }
 
     def begin(self, pid):
         self.found = []          # the needed faces found so far, in order
@@ -378,5 +395,6 @@ class ShipCrew(Game):
             "scores": {i: r.players[i].g.score for i in self.seats if i in r.players},
             "solo": len(self.seats) == 1, "goal": SOLO_PER_ROUND * self.s["rounds"],
             "pot": self.pot if self.potted() else None,
+            "potResult": getattr(self, "pot_result", None) if self.potted() else None,
             "coins": {i: r.players[i].g.coins for i in self.seats if i in r.players} if self.potted() else None,
         }}

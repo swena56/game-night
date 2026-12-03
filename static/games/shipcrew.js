@@ -25,7 +25,7 @@ UI.shipcrew = (() => {
       <div class="row crew-actions"><button id="scRoll" class="primary big"></button><button id="scDock" class="big">⚓ Dock</button><button id="scParrot" class="big" hidden>🦜 Parrot: +1 roll</button></div>
       <p id="scHint" class="hint"></p>
       <div id="scLast" class="crew-last"></div></div>`;
-    side.innerHTML = `<div class="panel"><h3>Cargo</h3><div id="scScores"></div><p class="hint left">Find 6 → 5 → 4 in order. The other two dice are your cargo.</p>
+    side.innerHTML = `<div class="panel"><h3>Cargo</h3><div id="scScores"></div><div id="scPotResult" class="crew-pot-result" hidden></div><p class="hint left">Find 6 → 5 → 4 in order. The other two dice are your cargo.</p>
       <div id="scBest" hidden><h3>🏅 Best solo hauls</h3><ol class="ya-best"></ol><p class="hint left">Kept on this device, for this number of rounds.</p></div></div>`;
     $('scRoll').onclick = () => {
       const sc = S.shipcrew;
@@ -132,6 +132,20 @@ UI.shipcrew = (() => {
       box.append(row);
     }
     if (sc.pot != null) box.append(ctx.el('div', 'crew-pot', `🍺 Pot: ${sc.pot} 💰`));
+    const potResult = $('scPotResult'), result = sc.potResult;
+    potResult.hidden = !result;
+    potResult.innerHTML = '';
+    if (result) {
+      const name = pid => ctx.player(pid)?.name ?? 'Left player';
+      const entries = object => Object.entries(object).map(([pid, value]) => `${name(pid)} ${value}`).join(' · ') || 'none';
+      potResult.append(ctx.el('b', '', `🍺 Round ${result.round} pot: ${result.pot} coins`));
+      potResult.append(ctx.el('div', '', `Carry in: ${result.carryIn ?? 'unknown'} · Antes: ${entries(result.antes)}`));
+      potResult.append(ctx.el('div', '', `Cargo: ${entries(result.cargo)}`));
+      potResult.append(ctx.el('div', '', `${result.winners.length > 1 ? 'Tied best cargo' : 'Best cargo'}: ${result.winners.length ? result.winners.map(name).join(', ') : 'none'}`));
+      potResult.append(ctx.el('div', '', `Payouts: ${entries(result.payouts)} · ${result.carried ? 'Carried' : 'Unawarded'}: ${result.remainder}`));
+      const standings = Object.entries(result.coins).sort((a, b) => b[1] - a[1]);
+      potResult.append(ctx.el('div', '', `Coins after payout: ${standings.map(([pid, coins]) => `${name(pid)} ${coins}`).join(' · ')}`));
+    }
     if (sc.solo) box.append(ctx.el('div', 'hint left', `Solo goal: ${sc.goal} cargo`));
     if (sc.solo && sc.seats[0] === S.me.id && !!ctx.act) soloBest($('scBest'), `shipcrew.best.${sc.rounds}`, `${S.code}#${S.gameNo}`, sc.scores[S.me.id] ?? 0, S.phase === 'over', { fmt: (v) => `${v} cargo` });
   }

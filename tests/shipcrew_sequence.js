@@ -20,4 +20,9 @@ sc.found = [6, 5, 4]; sc.loaded = true; sc.free = [4, 6]; game.render(state, ctx
 assert.equal(document.querySelector('.crew-slot.next'), null);
 assert.match(document.getElementById('scLabel').textContent, /All three secured. Cargo: 10/);
 assert.match(document.querySelector('.crew-sequence').textContent, /Ship 6.*Captain 5.*Crew 4/);
+sc.potResult = { round: 1, pot: 5, carryIn: 2, antes: { A: 1, B: 1 }, cargo: { A: 8, B: 8 }, winners: ['A', 'B'], payouts: {}, remainder: 5, carried: true, coins: { A: 9, B: 8 } };
+game.render(state, ctx);
+const recap = document.getElementById('scPotResult');
+assert.equal(recap.hidden, false);
+assert.match(recap.textContent, /Carry in: 2.*Antes: A 1.*Cargo: A 8.*Tied best cargo: A, B.*Payouts: none.*Carried: 5.*Coins after payout: A 9/s);
 console.log('Ship Captain Crew sequence checks passed');
