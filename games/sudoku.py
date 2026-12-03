@@ -8,7 +8,7 @@ hard ones may need more."""
 import random
 
 from .base import GameError
-from .puzzlerace import PuzzleRace
+from .puzzlerace import CLEAR, PuzzleRace
 
 LEVELS = {  # level -> (logic the puzzle must yield to: 1 naked singles, 2 + hidden singles, 9 any; fewest givens per size)
     "easy": (1, {9: 38, 6: 18}),
@@ -308,4 +308,18 @@ class Sudoku(PuzzleRace):
                "sol": None}
         if self.stage == "reveal" or self.room.phase == "over":
             out["sol"] = self.sol
+            first = getattr(self, "first_bonus_id", min(self.done, key=self.done.get) if self.done and not self.solo else None)
+            breakdown = []
+            for q in self.live():
+                state = self.st.get(q.id)
+                if not state or q.id not in self.gained:
+                    continue
+                correct, wrong, hints = state["mine"], state["wrong"], state["hints"]
+                clear = CLEAR if q.id in self.done else 0
+                first_points = self.first_bonus if q.id in self.done and q.id == first else 0
+                raw = correct - wrong - HINT_COST * hints + clear + first_points
+                breakdown.append({"id": q.id, "correct": correct, "wrong": wrong, "hints": hints,
+                                  "hintCost": HINT_COST * hints, "clear": clear, "first": first_points,
+                                  "floor": max(0, -raw), "total": self.gained[q.id]})
+            out["breakdown"] = breakdown
         return out

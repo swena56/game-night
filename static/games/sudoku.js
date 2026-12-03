@@ -253,6 +253,12 @@ UI.sudoku = (() => {
       bar.append(fill, ctx.el('b', '', `${r.prog[0]}/${r.prog[1]}`));
       row.append(bar);
       box.append(row);
+      const result = v.breakdown?.find(x => x.id === r.id);
+      if (result) {
+        const detail = `${result.correct} correct +${result.correct} · ${result.wrong} wrong −${result.wrong} · ${result.hints} hints −${result.hintCost} · finish +${result.clear} · first +${result.first}`
+          + (result.floor ? ` · zero floor +${result.floor}` : '') + ` = ${result.total} this puzzle`;
+        box.append(ctx.el('div', 'hint left sd-score-detail', detail));
+      }
     }
   }
 

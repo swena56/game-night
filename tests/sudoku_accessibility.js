@@ -31,5 +31,14 @@ assert.match(document.getElementById('sdSelection').textContent, /pencil marks 3
 assert.deepEqual(actions, []);
 document.getElementById('sdErase').click();
 assert.doesNotMatch(cells[1].getAttribute('aria-label'), /pencil marks/);
+// Feedback #2403: the comparison appears only when the server sends the reveal breakdown.
+ctx.player = id => ({ id, name: id, color: 'red' });
+state.sudoku.rivals = [{ id: 'p1', score: 0, prog: [1, 10], done: null }];
+game.render(state, ctx);
+assert.equal(document.querySelector('.sd-score-detail'), null);
+state.sudoku.stage = 'reveal';
+state.sudoku.breakdown = [{ id: 'p1', correct: 1, wrong: 4, hints: 2, hintCost: 2, clear: 0, first: 0, floor: 5, total: 0 }];
+game.render(state, ctx);
+assert.match(document.querySelector('.sd-score-detail').textContent, /1 correct \+1.*4 wrong −4.*2 hints −2.*zero floor \+5 = 0/);
 game.unmount();
 console.log('Sudoku accessibility checks passed');
