@@ -109,6 +109,7 @@ class Gin(CardGame):
     def start(self, seated, rng):
         self.seat_up(seated, rng)
         self.scores = [0, 0]
+        self.ledger = []
         self.dealer = rng.randrange(2)
         self.room.add_log(f"🍸 Gin Rummy to {self.s['target']}.", "big")
         self.deal()
@@ -155,6 +156,7 @@ class Gin(CardGame):
         self.room.add_log(f"{self.nm(i)} discards {pretty(c)}.")
         if len(self.stock) <= 2:
             self.room.add_log("📭 The stock is down to two: this hand is a draw.", "big")
+            self.record_deal("draw", None, 0, 0)
             self.reveal = {"draw": True, "hands": [best(h)[1:] for h in self.hands]}
             self.stage = "show"
             return self.pause(self.deal, 4)
@@ -172,18 +174,22 @@ class Gin(CardGame):
             ov = dw(od)
         if gin:
             pts, w = ov + GIN, i
+            kind, difference, bonus = "gin", ov, GIN
             self.moment(f"🍸 GIN! {self.nm(i)} +{pts}", "gold", "fanfare")
             if self.pl(i):
                 self.award(self.pl(i), "gin")
         elif kv < ov:
             pts, w = ov - kv, i
+            kind, difference, bonus = "knock", ov - kv, 0
             self.room.add_log(f"👊 {self.nm(i)} knocks with {kv}: {self.nm(o)} has {ov}" + (f" after laying off {show(laid)}" if laid else "") + f". +{pts}", "big")
         else:
             pts, w = kv - ov + UNDERCUT, o
+            kind, difference, bonus = "undercut", kv - ov, UNDERCUT
             self.moment(f"🗡️ UNDERCUT! {self.nm(o)} +{pts}", "bad", "groan")
             if self.pl(o):
                 self.award(self.pl(o), "undercut")
         self.scores[w] += pts
+        self.record_deal(kind, w, difference, bonus)
         self.reveal = {"knocker": i, "gin": gin, "winner": w, "pts": pts, "laid": laid,
                        "hands": {i: [km, kd], o: [om, od]}, "dw": {i: kv, o: ov}}
         self.room.add_log(f"🧮 {self.nm(0)} {self.scores[0]} · {self.nm(1)} {self.scores[1]}")
@@ -192,6 +198,14 @@ class Gin(CardGame):
             return self.room.finish(self.pl(w), f"🏆 {self.nm(w)} wins Gin Rummy, {self.scores[w]} to {self.scores[1 - w]}!")
         self.stage = "show"
         self.pause(self.deal, 6)
+
+    def record_deal(self, kind, winner, difference, bonus):
+        ledger = getattr(self, "ledger", None)
+        if ledger is None:
+            self.ledger = ledger = []  # restored games may predate the ledger
+        ledger.append({"kind": kind, "winner": winner, "name": self.nm(winner) if winner is not None else None,
+                       "difference": difference, "bonus": bonus, "points": difference + bonus,
+                       "totals": list(self.scores)})
 
     @staticmethod
     def risk_tag(left):
@@ -295,6 +309,17 @@ class Gin(CardGame):
         t = {"info": info, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k]} for k in (0, 1)],
                         "hint": f"Game to {self.s['target']}. Gin +{GIN}, undercut +{UNDERCUT}."}}
+        ledger = getattr(self, "ledger", [])
+        if ledger:
+            lines = []
+            for n, entry in enumerate(ledger, 1):
+                if entry["kind"] == "draw":
+                    outcome = "draw, +0"
+                else:
+                    outcome = (f"{entry['name']}: {entry['kind']} · deadwood difference {entry['difference']}"
+                               + (f" + bonus {entry['bonus']}" if entry['bonus'] else "") + f" = +{entry['points']}")
+                lines.append(f"{n}. {outcome} · totals {entry['totals'][0]}–{entry['totals'][1]}")
+            t["scores"]["hint"] += "\nScore ledger (seat order):\n" + "\n".join(lines)
         draw_now = mine and self.stage == "draw"
         t["piles"] = [{"cards": ["??"] if self.stock else [], "count": len(self.stock), "label": "Stock",
                        "act": {"type": "draw", "from": "stock"} if draw_now else None},
