@@ -15,6 +15,7 @@ UI.twentyone = (() => {
         <svg class="to-arc" viewBox="0 0 300 44" aria-hidden="true"><path id="toArcPath" d="M18 6 Q150 52 282 6" fill="none"/>
           <text><textPath href="#toArcPath" startOffset="50%" text-anchor="middle" id="toArcText">PAYS 3 TO 2 · DEALER STANDS ON 17</textPath></text></svg></div>
       <div id="toBar" class="row to-bar"></div>
+      <p id="toBetSummary" class="hint" role="status" aria-live="polite" aria-atomic="true" hidden></p>
       <p id="toNote" class="hint"></p>
       <div id="toPlan" class="to-plan" hidden></div>
       <div id="toSeats" class="to-seats"></div></div>`;  // the buttons sit above the seats, which grow with every card (#18)
@@ -26,6 +27,7 @@ UI.twentyone = (() => {
   function betBar(bar, t, me) {
     const chips = t.chips[me], last = Math.min(t.lastBets?.[me] || 0, chips), min = t.minBet || 5;
     const draw = () => {
+      const focusIndex = [...bar.querySelectorAll('button')].indexOf(document.activeElement);
       bar.innerHTML = '';
       const pile = ctx.el('div', 'to-chips');
       for (const amt of t.betOptions) {
@@ -44,12 +46,18 @@ UI.twentyone = (() => {
       row.append(clear, all);
       if (last) {
         const again = ctx.el('button', '', `↺ ${last}`);
-        again.title = 'Bet the same as last hand';
-        again.onclick = () => ctx.quiet(ctx.act('bet', { amount: last, pair: !!(t.pairs && t.lastPairs?.[me] && last + t.pairBet <= chips) }));
+        again.title = 'Set the same bet as last hand';
+        again.onclick = () => { stake = last; pairOn = !!(t.pairs && t.lastPairs?.[me] && last + t.pairBet <= chips); draw(); };
         row.append(again);
       }
       // 👯 the Perfect Pairs side bet (a room option): a toggle that rides on top of the main bet
       const pairOk = t.pairs && stake + t.pairBet <= chips;
+      const pairStake = pairOn && pairOk ? t.pairBet : 0;
+      const remaining = chips - stake - pairStake;
+      const summary = $('toBetSummary');
+      summary.textContent = stake
+        ? `Total wager ${stake + pairStake} chips${pairStake ? ` (${stake} main, ${pairStake} pairs)` : ''}. ${remaining} chips remaining. ${remaining >= stake ? 'Enough' : 'Not enough'} chips to double or split the main bet; those moves also depend on the cards${pairStake ? ', and the pairs result may change your chips' : ''}.`
+        : `No wager selected. ${chips} chips available.`;
       if (t.pairs) {
         const pb = ctx.el('button', 'to-pairbtn' + (pairOn && pairOk ? ' on' : ''), `👯 Pair +${t.pairBet}`);
         pb.title = `A ${t.pairBet}-chip side bet on your first two cards being a pair: ${t.pairPays.mixed}:1 mixed, ${t.pairPays.coloured}:1 same colour, ${t.pairPays.perfect}:1 same suit`;
@@ -65,6 +73,10 @@ UI.twentyone = (() => {
       const stack = ctx.el('div', 'hint to-stake', stake ? `Your bet: ${stake} of ${chips}` : `Tap chips to build a bet (you have ${chips}).`);
       if (stake) stack.prepend(Chips.stack(stake, { label: false, max: 10 }));
       bar.append(pile, stack, row);
+      if (focusIndex >= 0) {
+        const target = bar.querySelectorAll('button')[focusIndex];
+        (target && !target.disabled ? target : bar.querySelector('button:not(:disabled)'))?.focus();
+      }
     };
     draw();
   }
@@ -184,11 +196,13 @@ UI.twentyone = (() => {
     }
 
     const bar = $('toBar'); bar.innerHTML = '';
+    $('toBetSummary').hidden = true;
     const playing = S.phase === 'playing' && me != null;
     let note = '';
     if (playing && t.stage === 'bet' && !t.bets[me] && t.chips[me] > 0) {
       if (stakeHand !== t.hand) { stakeHand = t.hand; stake = 0; }
       betBar(bar, t, me);
+      $('toBetSummary').hidden = false;
       note = '';
     } else if (playing && t.stage === 'play' && ctx.myTurn) {
       for (const [type, label, cls] of [['hit', '➕ Hit', 'primary'], ['stand', '✋ Stand', ''], ['double', '💰 Double', ''], ['split', '✂️ Split', ''], ['surrender', '🏳️ Surrender', '']]) {
