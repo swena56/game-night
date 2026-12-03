@@ -270,5 +270,54 @@ check("bots play real shots on the lucky table", shots > 0 and (g.lucky is None 
 import pickle  # noqa: E402
 check("a lucky game pickles", pickle.loads(pickle.dumps(g.lucky)) == g.lucky)
 
+# #775: a foul and when it shows in the playback
+fr = [[100, 100, 300, 300], [120, 100, 300, 300], [140, 100, 305, 300], [-1, -1, 310, 300]]
+check("#775 a wrong first contact shows when the object ball starts moving", b.foul_time(fr, [0, 3], "the 3 was hit first") == round(1 / 30, 2))
+check("#775 a scratch shows when the cue ball drops", b.foul_time(fr, [0, 3], "the cue ball went in") == round(3 / 30, 2))
+script(sunk=(0,), first="low")
+g, room, a, bo = new_game("9")
+shoot(g, a)
+check("#775 the view's shot carries the foul", g.view(a)["billiards"]["shot"]["foul"] == "the cue ball went in" and g.view(a)["billiards"]["shot"]["foulT"] is not None)
+
+# #774: the shot clock starts once the balls stop
+import time as _t  # noqa: E402
+script(sunk=(), first="low")
+g, room, a, bo = new_game("9", shot_clock=30)
+g.busy_until = 0.0
+g.act(a, {"type": "shoot", "angle": 0.0, "power": 0.5})
+check("#774 the shot clock runs from when the balls stop", room.deadline is not None
+      and abs(room.deadline - (max(_t.time(), g.busy_until) + 30)) < 0.5, (room.deadline, g.busy_until))
+check("#774 the view carries the shot clock", g.view(a)["billiards"]["shotClock"] == 30)
+g, room, a, bo = new_game("9")
+g.busy_until = 0.0
+g.act(a, {"type": "shoot", "angle": 0.0, "power": 0.5})
+check("#774 no clock when it's off and the room timer is off", room.deadline is None)
+
+# #771-#773: the bots' new shots, through the real engine
+b.simulate = real_simulate
+g, room, a, bo = new_game("9")
+g.breaking, g.in_hand = False, None
+g.pos = {0: (20.0, b.TH / 2), 1: (b.TW - 30.0, 6.0), 9: (b.TW - 12.0, b.TH - 10.0)}
+push = g.push_out(*g.pos[0])
+check("#771 a push-out is found that doesn't scratch", push is not None and 0 <= push[1] <= 1, push)
+ang, power = g.safety(*g.pos[0], [1], "hard")
+final, sunk, first, _ = real_simulate(g.pos, ang, b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * power, record=False, friction=g.table[0])
+check("#771 a hard safety hits the legal ball first and doesn't scratch", first == 1 and 0 not in sunk, (first, sunk))
+# a combination: the 1 sits right in front of the 3, which sits in front of a corner pocket
+g.pos = {0: (b.TW / 2, b.TH / 2), 1: (b.TW - 30.0, b.TH - 14.0), 3: (b.TW - 30.0 + 2.2 * b.R * 0.89, b.TH - 14.0 + 2.2 * b.R * 0.45), 9: (30.0, 10.0)}
+ks = g.kick_shots(*g.pos[0], [1])
+ok = False
+for sc, ang, power, hole in ks:
+    final, sunk, first, _ = real_simulate(g.pos, ang, b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * power, record=False, friction=g.table[0])
+    ok = ok or (first == 1 and 0 not in sunk and len(sunk) > 0)
+check("#772 kick_shots finds a bank or combination that pots a ball", ok, ks[:2])
+g2, room2, a2, bo2 = new_game("8")
+g2.breaking, g2.in_hand = False, None
+g2.groups = {"a": "solids", "b": "stripes"}
+g2.pos = {0: (60.0, b.TH / 2), 2: (b.TW - 40.0, b.TH - 20.0), 8: (90.0, 20.0), 12: (110.0, 40.0)}
+shots = g2.candidates(*g2.pos[0], [2])
+pick = g2.test_run(Player("a", "Ann", "hard"), shots[:3], None) if shots else None
+check("#773 hard bots weigh side spin (the pick carries a side value or falls back cleanly)", pick is None or len(pick) in (4, 6), pick)
+
 print(f"\n{len(fails)} failed" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

@@ -653,10 +653,11 @@ const Billiards3D = (() => {
     const handRing = ringMesh(R * 1.9, R * 2.25, 0xffb703);
     const luckyRing = ringMesh(R * 1.35, R * 1.7, 0xffd166);  // ⭐ the lucky ball's gold ring
     const callRings = b.pockets.map(([x, y, cap]) => { const m = ringMesh(cap + 2.3, cap + 3.1, 0xffd166); m.position.set(x, RAIL_TOP + 0.6, y); return m; });
+    const targetRings = Array.from({ length: 7 }, () => ringMesh(R * 1.18, R * 1.42, 0xa0ffbe));   // #761: the balls you may hit first
 
     // the colours above were picked as sRGB: light works in linear, so convert them once; the overlays (aim
     // guide, ghost ball, rings) skip tone mapping so they keep exactly the colours picked
-    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, ...callRings.map((m) => m.material)]);
+    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, ...callRings.map((m) => m.material), ...targetRings.map((m) => m.material)]);
     scene.traverse((o) => {
       const m = o.material;
       if (!m || m.userData.lin) return;
@@ -866,7 +867,9 @@ const Billiards3D = (() => {
           const r = d < 84.77 ? 0.53 + (0.42 * (d - 2.77)) / 82 : buttR(d);
           need = Math.max(need, Math.atan2(RAIL_TOP + 0.45 + r - (R + lift0), d));
         }
-        need = Math.min(0.55, need); cueNeed = need;
+        need = Math.min(0.55, need);
+        need = Math.max(need, ((s.elev || 0) * Math.PI) / 180);   // #758: a raised butt (swerve, massé) shows on the stick
+        cueNeed = need;
         cueLift = cueLift == null ? need : cueLift + (need - cueLift) * Math.min(1, dt * 12);
         if (Math.abs(need - cueLift) < 0.002) cueLift = need;
         tilt.rotation.z = -cueLift;
@@ -912,7 +915,16 @@ const Billiards3D = (() => {
       handRing.visible = !!st.ring;
       if (st.ring) { handRing.position.set(st.ring.x, 0.1, st.ring.y); handRing.material.color.set(st.ring.ok ? 0xffb703 : 0xef476f); }
       const pulse = 0.45 + 0.35 * Math.sin(now / 250);
-      callRings.forEach((m, i) => { m.visible = st.call === i || (st.callAll && st.call == null); m.material.opacity = st.call === i ? 0.95 : pulse; });
+      // #768: the called pocket turns green; the one under the mouse glows white before it is clicked
+      callRings.forEach((m, i) => {
+        m.visible = st.call === i || st.hover === i || (st.callAll && st.call == null);
+        m.material.color.set(st.call === i && !st.animating ? 0x7dffa0 : st.hover === i ? 0xffffff : 0xffd166);
+        m.material.opacity = st.call === i || st.hover === i ? 0.95 : pulse;
+        m.scale.setScalar(st.hover === i && st.call !== i ? 1.12 : 1);
+      });
+      let tr = 0;
+      if (st.targets) for (const [n, x, y] of st.balls) if (tr < targetRings.length && st.targets.includes(n)) { const m = targetRings[tr++]; m.visible = true; m.position.set(x, 0.08, y); m.material.opacity = 0.5; }
+      for (let i = tr; i < targetRings.length; i++) targetRings[i].visible = false;
       // camera: the overview stays put; behind-the-cue eases after the aim
       let moving = false;
       if (mode === 'cue' && st.cam) {
@@ -925,7 +937,15 @@ const Billiards3D = (() => {
           camGoal.pos.set(x - dx * 70 - W / 2, 150, y - dy * 70 - H / 2);
           camGoal.look.set(lx - W / 2, 0, ly - H / 2);
         } else {
-          camGoal.pos.set(x - dx * 46 - W / 2, Math.max(21, 46 * Math.tan(cueLift ?? 0) + 12), y - dy * 46 - H / 2);  // (over a jacked-up cue)
+          // #764: back off 46 units, but not out through the room round the table: shorter (and higher) near a wall
+          let back = 46;
+          const bx = W / 2 + RAIL + 34, by = H / 2 + RAIL + 34;
+          for (const [d, lim] of [[dx, bx], [dy, by]]) {
+            const p0 = d === dx ? x - W / 2 : y - H / 2;
+            if (Math.abs(d) > 1e-6) { const room = (Math.sign(-d) * lim - p0) / -d; if (room > 0) back = Math.min(back, room); }
+          }
+          back = Math.max(18, back);
+          camGoal.pos.set(x - dx * back - W / 2, Math.max(21, back * Math.tan(cueLift ?? 0) + 12) + (46 - back) * 0.35, y - dy * back - H / 2);  // (over a jacked-up cue)
           camGoal.look.set(x + dx * 22 - W / 2, 0, y + dy * 22 - H / 2);
         }
         if (up !== lifted) { lifted = up; ease = 3.2; }
@@ -938,7 +958,7 @@ const Billiards3D = (() => {
       const fxOn = stepFx(dt), shaking = !!camera.userData.shake;
       if (shaking) GL3.tickShake(camera, dt);
       // draw only when something changed
-      const k = JSON.stringify([st.lucky, st.balls, s && [s.x, s.y, s.aim, s.power, s.spin, s.english], gd && [gd.mode, gd.g, gd.objPath?.length, gd.cuePath?.length, gd.cuePath?.at(-1)], st.ring, st.call, mode]);
+      const k = frameKey(st, s, gd);   // #765: a cheap rolling hash, no JSON per frame
       // (once the balls stop, one more frame at full resolution: the shot may have drawn at a lower one)
       const busy = st.animating || falling.length || moving || fxOn || shaking || streaks || lifting;
       if (k === key && !busy && sharp && !(st.callAll && st.call == null)) return;
@@ -946,6 +966,32 @@ const Billiards3D = (() => {
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);
     }
 
+    // #765: everything that changes the picture, folded into one number (no strings, no garbage)
+    function frameKey(st, s, gd) {
+      let h = 17;
+      const add = (v) => { h = (Math.imul(h, 31) + ((v == null ? -7 : typeof v === 'number' ? Math.round(v * 1000) : v === true ? 1 : v === false ? 2 : v.length || 3) | 0)) | 0; };
+      add(st.lucky); add(st.balls.length);
+      for (const q of st.balls) { add(q[0]); add(q[1]); add(q[2]); }
+      if (s) { add(s.x); add(s.y); add(s.aim); add(s.power); add(s.spin); add(s.english); add(s.elev); } else add(-1);
+      if (gd) {
+        add(gd.mode); add(gd.g[0]); add(gd.g[1]); add(gd.objPath?.length); add(gd.cuePath?.length);
+        const e = gd.cuePath?.at(-1); if (e) { add(e[0]); add(e[1]); }
+      } else add(-2);
+      if (st.ring) { add(st.ring.x); add(st.ring.y); add(st.ring.ok); } else add(-3);
+      add(st.call); add(st.hover); add(st.targets?.length); add(mode === 'cue' ? 1 : 0);
+      return h;
+    }
+    // #759: where a table point sits across the screen, -1 (left edge) to 1 (right edge), for the sounds' panning
+    function panOf(x, y) {
+      tmp.set(x - W / 2, R, y - H / 2).project(camera);
+      return Math.max(-1, Math.min(1, tmp.x));
+    }
+    // #763: a table point in the canvas's CSS pixels (for zooming onto it)
+    function screenOf(x, y) {
+      camera.updateMatrixWorld();
+      tmp.set(x - W / 2, R, y - H / 2).project(camera);
+      return [((tmp.x + 1) / 2) * size[0], ((1 - tmp.y) / 2) * size[1]];
+    }
     // screen point -> table units, on the plane through the balls' centres
     const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0, 1, 0), -R), ndc = new T.Vector2();
     function pick(clientX, clientY) {
@@ -954,7 +1000,10 @@ const Billiards3D = (() => {
       ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       camera.updateMatrixWorld();
       ray.setFromCamera(ndc, camera);
-      return ray.ray.intersectPlane(plane, tmp) ? [tmp.x + W / 2, tmp.z + H / 2] : null;
+      if (!ray.ray.intersectPlane(plane, tmp)) return null;
+      // #764: at a grazing angle a pixel spans many table units and a near-miss lands far off: keep it near the table
+      const m = RAIL + 8;
+      return [Math.max(-m, Math.min(W + m, tmp.x + W / 2)), Math.max(-m, Math.min(H + m, tmp.z + H / 2))];
     }
 
     function dispose() {
@@ -962,7 +1011,7 @@ const Billiards3D = (() => {
       env.dispose(); macro.dispose(); glow.dispose(); fade.dispose(); soft.dispose(); maple.dispose();
       renderer.dispose(); canvas.remove();
     }
-    return { canvas, resize, render, pick, setMode, setZoom, setYaw, yaw: () => yaw, dispose, effect, mode: () => mode };
+    return { canvas, resize, render, pick, setMode, setZoom, setYaw, yaw: () => yaw, dispose, effect, mode: () => mode, panOf, screenOf };
   }
 
   return { create };

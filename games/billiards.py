@@ -308,6 +308,25 @@ def throw_angle(cos, skidding, arrive=150.0):
     return math.atan(min(mu * j * (1 if skidding else sin), sin / 7) / j) if j else 0.0
 
 
+def foul_time(frames, order, foul):
+    """#775: seconds into the balls' playback at which a foul becomes plain: the frame the cue ball vanishes for a
+    scratch, the frame the first object ball starts to move for a wrong first contact, else near the end."""
+    if not frames:
+        return 0.0
+    ci = order.index(0) if 0 in order else -1
+    if "cue ball" in foul and ci >= 0:
+        for f, fr in enumerate(frames):
+            if fr[2 * ci] < 0:
+                return round(f / 30, 2)
+    if "hit first" in foul:
+        first = frames[0]
+        for f, fr in enumerate(frames):
+            for j, n in enumerate(order):
+                if n and fr[2 * j] >= 0 and (fr[2 * j] != first[2 * j] or fr[2 * j + 1] != first[2 * j + 1]):
+                    return round(max(0, f - 1) / 30, 2)
+    return round(len(frames) * 0.8 / 30, 2)
+
+
 def rack(rng):
     """A triangle at the foot spot: the 8 in the middle, a solid and a stripe in the back corners."""
     rest = [n for n in range(1, 16) if n not in (1, 8)]
@@ -392,6 +411,8 @@ class Billiards(Game):
         "cloth": ("Cloth", [("classic", "🐢 Classic (slow, short rolls)"), ("fast", "🏎️ Fast (rolls like a real table)")], "classic"),
         "lucky": ("⭐ Lucky ball", [(True, "On: pot it for ball in hand"), (False, "Off")], True),
         "race": ("Match", [(1, "1 rack"), (2, "🏁 Race to 2"), (3, "🏁 Race to 3"), (5, "🏁 Race to 5")], 1),
+        # #774: a clock per shot that starts once the balls stop (the room's turn timer would also count the roll)
+        "shot_clock": ("⏱️ Shot clock", [(0, "Off"), (30, "30 s"), (45, "45 s"), (60, "60 s")], 0),
     }
 
     lucky = None  # 8-ball ⭐: the marked ball this rack (rooms saved before it have none)
@@ -460,6 +481,7 @@ class Billiards(Game):
         else:
             r.add_log(f"{game}! {first.name} breaks.", "big")
         r.begin_turn(first.id)
+        self.arm_clock()
 
     # -- helpers
 
@@ -531,6 +553,7 @@ class Billiards(Game):
         self.last = f"↩️ {p.name} hands it back."
         r.add_log(f"↩️ {p.name} hands the table back: {r.players[other].name if other in r.players else 'their rival'} shoots from there.")
         r.begin_turn(other)
+        self.arm_clock()
 
     def shoot(self, p, angle, power, cue=None, spin=0.0, pocket=None, side=0.0, push=False, elev=0.0):
         r = self.room
@@ -562,6 +585,10 @@ class Billiards(Game):
             foul = "no ball was hit"
         elif not breaking and first not in targets:
             foul = f"the {first} was hit first"
+        if foul:
+            # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact
+            self.shot["foul"] = foul
+            self.shot["foulT"] = foul_time(frames, order, foul)
         if self.nine:
             return self.after_nine(p, sunk, foul, breaking, push)
         objects = [n for n in sunk if n not in (0, 8)]
@@ -618,6 +645,7 @@ class Billiards(Game):
             r.add_log(f"🎱 {p.name} {'sank ' + names + ' (not theirs)' if objects else 'potted nothing'}.")
             r.advance()
         r.bot_at = max(r.bot_at, self.busy_until + 0.7)
+        self.arm_clock()
 
     def after_nine(self, p, sunk, foul, breaking, push=False):
         """Nine-ball: hit the lowest ball first; pocket anything on a legal shot and you shoot again; the 9 on a
@@ -648,6 +676,7 @@ class Billiards(Game):
                       f"{r.players[other_id].name if other_id in r.players else 'Their rival'} shoots from there or hands it back.", "question")
             r.advance()
             r.bot_at = max(r.bot_at, self.busy_until + 0.7)
+            self.arm_clock()
             return
         if 9 in sunk and not foul:
             self.last = f"🏆 {p.name} sinks the 9!"
@@ -676,6 +705,14 @@ class Billiards(Game):
             r.add_log(f"🎱 {p.name} potted nothing.")
             r.advance()
         r.bot_at = max(r.bot_at, self.busy_until + 0.7)
+        self.arm_clock()
+
+    def arm_clock(self):
+        """#774: start the shot clock (or the room's turn timer) from when the balls stop, not from the stroke."""
+        r = self.room
+        clock = self.s.get("shot_clock") or r.settings.get("timer") or 0
+        if clock and r.turn and not getattr(self, "ending", None) and not getattr(self, "between", False) and r.phase == "playing":
+            r.deadline = max(time.time(), self.busy_until) + clock
 
     def finish(self, winner, text):
         """The game is decided, but the shot is still rolling on everyone's screen: hold the result
@@ -723,10 +760,11 @@ class Billiards(Game):
         r = self.room
         if getattr(self, "between", False):
             return self.new_rack()
-        r.add_log(f"⏰ {r.players[r.turn].name} ran out of time. Ball in hand for the other player.", "power")
+        r.add_log(f"⏰ {r.players[r.turn].name} ran out of time{' on the shot clock' if self.s.get('shot_clock') else ''}. Ball in hand for the other player.", "power")
         self.in_hand = self.in_hand or "anywhere"
         self.push_ok, self.push_choice = False, None
         r.advance()
+        self.arm_clock()
 
     # -- what each player sees
 
@@ -749,7 +787,7 @@ class Billiards(Game):
     def view(self, p):
         shot = None
         if self.shot:
-            shot = {k: self.shot.get(k) for k in ("id", "by", "order", "frames", "called", "stroke")}
+            shot = {k: self.shot.get(k) for k in ("id", "by", "order", "frames", "called", "stroke", "foul", "foulT")}
             shot["age"] = max(0.0, time.time() - self.shot["at"])
         return {"billiards": {
             "W": TW, "H": TH, "R": R, "headX": HEAD_X, "pockets": [[x, y, c] for x, y, c in POCKETS],
@@ -770,7 +808,7 @@ class Billiards(Game):
             "edges": [list(e) for e in EDGES],
             "calling": self.calling(self.room.turn) if self.room.turn and self.room.phase == "playing" else False,
             "pushOk": bool(getattr(self, "push_ok", False)), "pushChoice": getattr(self, "push_choice", None),
-            "fouls": getattr(self, "fouls", {}),
+            "fouls": getattr(self, "fouls", {}), "shotClock": self.s.get("shot_clock") or 0,
             "race": self.race, "racks": getattr(self, "racks", {}), "rackNo": getattr(self, "rack_no", 1),
             "between": getattr(self, "between", False), "rackWinner": getattr(self, "rack_winner", None),
             "standings": self.standings() if getattr(self, "between", False) else None,
@@ -792,10 +830,16 @@ class Billiards(Game):
             cue = self.place_cue(p, targets)
         cx, cy = cue or self.pos[0]
         shots = self.candidates(cx, cy, targets)
+        if not shots and p.bot != "easy":
+            shots = self.kick_shots(cx, cy, targets)   # #772: no direct pot: a one-rail bank or a combination
         if self.push_choice == p.id and (not shots or shots[0][0] < PUSH_TAKE[p.bot]):
             return self.hand_back(p)  # the rival pushed out to a poor spot: make them shoot it
+        if self.nine and self.push_ok and p.bot != "easy" and (not shots or shots[0][0] < PUSH_TAKE[p.bot]):
+            push = self.push_out(cx, cy)   # #771: nothing good after the break: push out to a spot the rival won't like
+            if push:
+                return self.shoot(p, push[0] + random.gauss(0, noise), push[1], cue, push=True)
         if not shots:
-            angle, power = self.safety(cx, cy, targets)
+            angle, power = self.safety(cx, cy, targets, p.bot)
             hole = None
             if self.calling(p.id):  # a safety on the 8 still names a pocket: the one nearest the 8
                 ex, ey = self.pos[8]
@@ -811,7 +855,7 @@ class Billiards(Game):
         if not self.calling(p.id):
             hole = None
         self.shoot(p, angle + random.gauss(0, noise), min(1.0, power * random.uniform(0.95, 1.1)), cue,
-                   spin=rest[0] if rest else 0.0, pocket=hole)
+                   spin=rest[0] if rest else 0.0, pocket=hole, side=rest[1] if len(rest) > 1 else 0.0)
 
     def candidates(self, cx, cy, targets):
         """[(score, angle, power)] for direct pots, best first."""
@@ -862,8 +906,10 @@ class Billiards(Game):
         out.sort(reverse=True)
         return out
 
-    def safety(self, cx, cy, targets):
-        """No clear pot: roll softly into the nearest legal ball we can see (or any legal ball)."""
+    def safety(self, cx, cy, targets, level="easy"):
+        """No clear pot: roll softly into the nearest legal ball we can see (or any legal ball). #771: the normal and
+        hard bots try a few hits and speeds in the engine and keep the one that leaves the rival the worst shot,
+        ideally with the cue ball hidden behind another ball."""
         pos = dict(self.pos)
         pos[0] = (cx, cy)
         seen = [t for t in targets if seg_clear(cx, cy, *pos[t], pos, {0, t})] or targets
@@ -871,7 +917,118 @@ class Billiards(Game):
         tx, ty = pos[t]
         fric, top = self.table  # enough to reach it and push it on a little, on either cloth
         v0 = cue_speed(math.hypot(tx - cx, ty - cy), 70, friction=fric)
-        return math.atan2(ty - cy, tx - cx), max(0.05, min(1.0, (v0 - MIN_SPEED) / (top - MIN_SPEED)))
+        plain = (math.atan2(ty - cy, tx - cx), max(0.05, min(1.0, (v0 - MIN_SPEED) / (top - MIN_SPEED))))
+        if level == "easy":
+            return plain
+        start, best, best_v = time.time(), plain, None
+        for t in seen[:3]:
+            tx, ty = pos[t]
+            d = math.hypot(tx - cx, ty - cy)
+            if d < 1e-6:
+                continue
+            base = math.atan2(ty - cy, tx - cx)
+            for off in (0.0, 0.6, -0.6, 0.9, -0.9):   # full ball, half ball and thin either side
+                ang = base + math.asin(max(-1.0, min(1.0, off * 2 * R / d)))
+                for arrive in (50, 110, 180):
+                    if time.time() - start > (1.2 if level == "hard" else 0.6):
+                        return best
+                    v = cue_speed(d, arrive, friction=fric)
+                    power = max(0.05, min(1.0, (v - MIN_SPEED) / (top - MIN_SPEED)))
+                    final, sunk, first, _ = simulate(pos, ang, MIN_SPEED + (top - MIN_SPEED) * power, record=False, friction=fric)
+                    if 0 in sunk or first not in targets or (self.nine and 9 in sunk) or (not self.nine and 8 in sunk):
+                        continue
+                    val = self.leave_value(final)
+                    if best_v is None or val < best_v:
+                        best, best_v = (ang, power), val
+        return best
+
+    def leave_value(self, final):
+        """#771: how good a table this leaves the next shooter (lower is a better safety): their best direct pot, and
+        a penalty-free bonus when the cue ball can't even see their ball."""
+        if 0 not in final:
+            return 1000
+        saved = self.pos
+        self.pos = final
+        try:
+            if self.nine:
+                low = [n for n in final if n]
+                rival = [min(low)] if low else []
+            else:
+                rival = [n for n in final if n not in (0, 8)]
+            cx, cy = final[0]
+            shots = self.candidates(cx, cy, rival)
+            hidden = not any(seg_clear(cx, cy, *final[t], final, {0, t}) for t in rival)
+        finally:
+            self.pos = saved
+        return (shots[0][0] if shots else -60) - (40 if hidden else 0)
+
+    def push_out(self, cx, cy):
+        """#771, 9-ball: a soft push to the spot (no scratch) that leaves the rival the least to shoot at."""
+        pos = dict(self.pos)
+        pos[0] = (cx, cy)
+        fric, top = self.table
+        best, best_v, start = None, None, time.time()
+        for k in range(12):
+            ang = math.tau * k / 12
+            for power in (0.08, 0.16):
+                if time.time() - start > 1.0:
+                    return best
+                final, sunk, _, _ = simulate(pos, ang, MIN_SPEED + (top - MIN_SPEED) * power, record=False, friction=fric)
+                if 0 in sunk or 9 in sunk:
+                    continue
+                val = self.leave_value(final)
+                if best_v is None or val < best_v:
+                    best, best_v = (ang, power), val
+        return best
+
+    def kick_shots(self, cx, cy, targets):
+        """#772: when no direct pot is open, one-rail banks of a legal ball and combinations (legal ball into another
+        that drops; in 8-ball only into the bot's own), each checked in the engine with no wobble. Same tuples as
+        candidates(), scored below any direct pot."""
+        pos = dict(self.pos)
+        pos[0] = (cx, cy)
+        fric, top = self.table
+        ideas = []
+        lo, hi_x, hi_y = R, TW - R, TH - R
+        for t in targets:
+            tx, ty = pos[t]
+            # banks: aim the object ball at a pocket mirrored in one cushion line
+            for hole, (px, py, _) in enumerate(POCKETS):
+                for mx, my in ((2 * lo - px, py), (2 * hi_x - px, py), (px, 2 * lo - py), (px, 2 * hi_y - py)):
+                    ideas.append((t, tx, ty, mx, my, hole, "bank", None))
+            # combinations: the legal ball into another ball that heads for a pocket
+            for o, (ox, oy) in pos.items():
+                if o in (0, t) or (not self.nine and (o == 8 or o not in targets)):
+                    continue
+                for hole, (px, py, _) in enumerate(POCKETS):
+                    ux, uy = px - ox, py - oy
+                    d = math.hypot(ux, uy)
+                    if d < 1e-6:
+                        continue
+                    ideas.append((t, tx, ty, ox - ux / d * 2 * R, oy - uy / d * 2 * R, hole, "combo", o))
+        out, start = [], time.time()
+        for t, tx, ty, ax, ay, hole, kind, o in ideas:
+            if time.time() - start > 1.2 or len(out) >= 4:
+                break
+            ux, uy = ax - tx, ay - ty
+            d2 = math.hypot(ux, uy)
+            if d2 < 1e-6:
+                continue
+            ux, uy = ux / d2, uy / d2
+            gx, gy = tx - ux * 2 * R, ty - uy * 2 * R
+            vx, vy = gx - cx, gy - cy
+            d1 = math.hypot(vx, vy)
+            if d1 < 1e-6 or (vx * ux + vy * uy) / d1 < 0.3 or not seg_clear(cx, cy, gx, gy, pos, {0, t}):
+                continue
+            ang = math.atan2(vy, vx)
+            for power in (0.45, 0.65, 0.85):
+                final, sunk, first, _ = simulate(pos, ang, MIN_SPEED + (top - MIN_SPEED) * power, record=False, friction=fric)
+                good = first == t and 0 not in sunk and (o in sunk if kind == "combo" else t in sunk)
+                if good and (self.nine or 8 not in sunk):
+                    out.append((20 - (5 if kind == "combo" else 0) - 0.05 * d1, ang, power, hole))
+                    break
+        out.sort(reverse=True)
+        return out
 
     def place_cue(self, p, targets):
         best, best_score = None, -1e9
@@ -906,20 +1063,22 @@ class Billiards(Game):
                 val = shot[0] * 0.1 + self.try_shot(pos, shot[1] + nudge, shot[2], 0.0, targets, mine)
                 if val > best_val:
                     best, best_val = (shot[0], shot[1] + nudge, shot[2], shot[3]), val
-        # then play position: the same shot with follow or draw, if that leaves a better next shot
+        # then play position: the same shot with follow or draw, and (#773) with english either side, which bends the
+        # cue ball's path off a cushion toward the next ball, if that leaves a better next shot
         if best_val > 0:
-            for spin in (0.6, -0.6):
+            base = best
+            for spin, side in ((0.6, 0.0), (-0.6, 0.0), (0.0, 0.5), (0.0, -0.5), (0.5, 0.5), (0.5, -0.5)):
                 if time.time() - start > 2.5:
                     break
-                val = best[0] * 0.1 + self.try_shot(pos, best[1], best[2], spin, targets, mine)
+                val = base[0] * 0.1 + self.try_shot(pos, base[1], base[2], spin, targets, mine, side)
                 if val > best_val + 2:
-                    best, best_val = (*best[:4], spin), val
+                    best, best_val = (*base[:4], spin, side), val
         return best
 
-    def try_shot(self, pos, angle, power, spin, targets, mine):
+    def try_shot(self, pos, angle, power, spin, targets, mine, side=0.0):
         """Hard bot: how well a shot works out in the real engine, including the next shot it leaves."""
         fric, top = self.table
-        final, sunk, first, _ = simulate(pos, angle, MIN_SPEED + (top - MIN_SPEED) * power, record=False, spin=spin, friction=fric)
+        final, sunk, first, _ = simulate(pos, angle, MIN_SPEED + (top - MIN_SPEED) * power, record=False, spin=spin, side=side, friction=fric)
         val = 0.0
         if 0 in sunk or first is None or first not in targets:
             val -= 120
