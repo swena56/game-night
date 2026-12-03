@@ -76,4 +76,15 @@ btns = [...doc.querySelectorAll('#knPool .kn-pp')];
 assert.ok(!btns[0].classList.contains('danger'), 'no dimming when Hints are off');
 assert.ok(!btns[1].classList.contains('danger'));
 
+// Feedback #2395: the symbols, full trait labels and recipient are available without color.
+assert.match(btns[0].getAttribute('aria-label'), /small sun round plain.*Bob will place/);
+assert.match(btns[1].getAttribute('aria-label'), /big moon square starred.*Bob will place/);
+assert.equal(btns[0].querySelector('svg text').textContent, '☀');
+assert.equal(btns[1].querySelector('svg text').textContent, '☾');
+assert.match(doc.getElementById('knAnnounce').textContent, /Bob will place/);
+assert.match(doc.getElementById('side').textContent, /Piece key:.*sun.*moon/);
+ctx.myTurn = false;
+mod.render(state, ctx);
+assert.match(doc.getElementById('knAnnounce').textContent, /Alice is choosing a piece for Bob to place/);
+
 console.log('Kindred dangerous-gift hints checks passed');

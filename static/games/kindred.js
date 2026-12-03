@@ -27,6 +27,15 @@ UI.kindred = (() => {
       st.setAttribute('fill', '#fff'); st.setAttribute('stroke', edge); st.setAttribute('stroke-width', 2);
       svg.append(st);
     }
+    // A contrasting badge distinguishes the sun and moon even without color.
+    const badge = document.createElementNS(SVGNS, 'circle');
+    badge.setAttribute('cx', 50); badge.setAttribute('cy', 87); badge.setAttribute('r', 12);
+    badge.setAttribute('fill', '#fff'); badge.setAttribute('stroke', '#171426'); badge.setAttribute('stroke-width', 2);
+    const symbol = document.createElementNS(SVGNS, 'text');
+    symbol.setAttribute('x', 50); symbol.setAttribute('y', 93); symbol.setAttribute('text-anchor', 'middle');
+    symbol.setAttribute('font-size', 18); symbol.setAttribute('font-family', 'sans-serif'); symbol.setAttribute('fill', '#171426');
+    symbol.textContent = moon ? '☾' : '☀';
+    svg.append(badge, symbol);
     return svg;
   }
 
@@ -48,10 +57,12 @@ UI.kindred = (() => {
     main.innerHTML = `<div class="kn">
       <div class="kn-top"><div id="knSeats" class="kn-seats"></div></div>
       <div id="knHand" class="kn-hand"></div>
+      <div id="knAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="knBoard" class="kn-board" aria-label="Board"></div>
       <div id="knPoolHead" class="kn-poolhead"></div>
       <div id="knPool" class="kn-pool"></div></div>`;
     side.innerHTML = `<div class="panel"><h3>🦋 Scoring a line</h3>
+      <p class="hint left">Piece key: ☀ sun or ☾ moon; round or square; big or small; ✦ starred or plain.</p>
       <p class="hint left">Per trait: <b>4 alike = 2</b>, <b>3 alike = 1</b>, 2–2 = 0. Up to 8 a line.</p>
       <div id="knLast" class="kn-lastline" hidden></div>
       <div id="knStand" class="kn-stand" hidden></div>
@@ -110,6 +121,9 @@ UI.kindred = (() => {
         : first ? `🎁 ${mover} is choosing your first piece…` : `🎁 ${mover} is choosing your next piece…`;
     } else if (ctx.myTurn) say = lastMove() ? 'Last square: tap it to place your piece.' : '① Tap a square: your piece lands there (the numbers are what it scores).';
     else say = `${mover} is placing…`;
+    const recipient = ctx.player(kd.seats.find(pid => pid !== S.turn))?.name ?? 'the other player';
+    $('knAnnounce').textContent = kd.stage === 'give' && S.phase === 'playing'
+      ? (ctx.myTurn ? `${recipient} will place the piece you choose.` : `${mover} is choosing a piece for ${recipient} to place.`) : '';
     if (kd.hand != null && kd.stage === 'place') {
       const box = ctx.el('div', 'kn-inhand');
       box.append(pieceSvg(kd.hand));
@@ -160,7 +174,7 @@ UI.kindred = (() => {
       const danger = choosing && hints && n >= 3;
       const b = ctx.el('button', 'kn-pp' + (choosing ? ' can' + (danger ? ' danger' : '') : ''));
       b.disabled = !choosing;
-      b.setAttribute('aria-label', name(p) + (danger ? `, risky (+${n} for rival)` : ''));
+      b.setAttribute('aria-label', name(p) + (danger ? `, risky (+${n} for rival)` : '') + (choosing ? `, ${rival} will place` : ''));
       b.append(pieceSvg(p));
       if (choosing) {
         b.append(ctx.el('span', 'kn-risk' + (n >= 4 ? ' hot' : n ? '' : ' safe'), n ? `+${n}` : '0'));
