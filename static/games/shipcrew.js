@@ -18,8 +18,9 @@ UI.shipcrew = (() => {
         <g class="part mast"><path class="pole" d="M100 58 V12"/><path class="sail" d="M102 16 Q132 32 102 50 Z"/><path class="sail2" d="M98 20 Q74 34 98 48 Z"/><path class="flag" d="M100 12 L114 16 L100 20 Z"/></g>
         <g class="part crew"><circle cx="70" cy="51" r="4"/><circle cx="84" cy="51" r="4"/><circle cx="118" cy="51" r="4"/><circle cx="132" cy="51" r="4"/></g>
       </svg>
+      <p class="crew-sequence">🚢 Ship 6 → 🧭 Captain 5 → 👥 Crew 4</p>
       <div id="scSlots" class="crew-slots"></div>
-      <div id="scLabel" class="crew-label"></div>
+      <div id="scLabel" class="crew-label" role="status" aria-live="polite"></div>
       <div class="ya-tray"><div id="scFree" class="ya-dice crew-free"></div></div>
       <div class="row crew-actions"><button id="scRoll" class="primary big"></button><button id="scDock" class="big">⚓ Dock</button><button id="scParrot" class="big" hidden>🦜 Parrot: +1 roll</button></div>
       <p id="scHint" class="hint"></p>
@@ -51,7 +52,9 @@ UI.shipcrew = (() => {
     SLOTS.forEach(([v, icon, label], i) => {
       const slot = ctx.el('div', 'crew-slot' + (i < sc.found.length ? ' got' : i === sc.found.length ? ' next' : '')
         + (shake && i < sc.found.length && i >= seenFound ? ' landed' : ''));
-      slot.append(i < sc.found.length ? die(v) : ctx.el('span', 'crew-empty', String(v)), ctx.el('small', '', `${icon} ${label}`));
+      const state = i < sc.found.length ? 'secured' : i === sc.found.length ? 'needed next' : 'waiting';
+      slot.setAttribute('aria-label', `${label}, ${v}, ${state}`);
+      slot.append(i < sc.found.length ? die(v) : ctx.el('span', 'crew-empty', String(v)), ctx.el('small', '', `${icon} ${label}${state === 'needed next' ? ' · NEXT' : ''}`));
       slots.append(slot);
     });
 
@@ -68,7 +71,8 @@ UI.shipcrew = (() => {
     }
     if (shake && sc.loaded && sc.free[0] + sc.free[1] === 12) Kit.callout('Full hold! 12', 'gold', { sound: 'fanfare' });
     seenFound = sc.found.length;
-    $('scLabel').textContent = sc.loaded ? `Cargo: ${sc.free[0] + sc.free[1]}` : sc.rolls ? `Still looking for a ${SLOTS[sc.found.length][0]} (${SLOTS[sc.found.length][2].toLowerCase()})` : '';
+    $('scLabel').textContent = sc.loaded ? `All three secured. Cargo: ${sc.free[0] + sc.free[1]}`
+      : `Next: ${SLOTS[sc.found.length][2]} (${SLOTS[sc.found.length][0]}). Cargo scores only after ship, captain and crew are secured.`;
     const free = $('scFree'); free.innerHTML = '';
     sc.free.forEach((v, i) => {
       const canPick = mine && sc.loaded && sc.rolls < sc.maxRolls;
