@@ -38,7 +38,7 @@
 @media (min-width: 861px) { .hb-3d { width: min(100%, 900px, calc((var(--room, 100vh) - 60px) * 0.8)); } }
 /* the fight card: both pieces side by side over the field */
 .hb-clash { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 3; display: grid; grid-template-columns: auto auto auto; gap: 10px; align-items: center;
-  padding: 12px 16px; border-radius: 16px; background: #1b1626ee; color: #fff; box-shadow: 0 12px 30px #000a; pointer-events: none; }
+  padding: 12px 16px; border-radius: 16px; background: #1b1626ee; color: #fff; box-shadow: 0 12px 30px #000a; cursor: pointer; }
 .hb-clash.show { animation: hb-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes hb-pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } }
 .hb-cside { display: grid; justify-items: center; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--c) 45%, #000); border: 2px solid var(--c); min-width: 64px; }
@@ -123,3 +123,27 @@
 @media (prefers-reduced-motion: reduce) { .hb-tp { transition: none; } .hb-tp.clash, .hb-tboard.won { animation: none; } }
 .hb-pad.folded > button:not(.hb-pad-fold) { display: none; }   /* #725: folded to one button */
 .hb-pad .hb-pad-fold { opacity: .9; }
+/* #734: who fought where, on the fight card */
+.hb-cwho { grid-column: 1 / -1; text-align: center; font-size: 12px; opacity: .8; max-width: 260px; }
+/* #733: the move counter, amber near the cap */
+.hb-ply { margin: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.hb-hudtop .hb-ply { padding: 3px 10px; border-radius: 99px; background: #0b1020a6; color: #f3f0ff; }
+.hb-ply.warn { color: #ffb347; font-weight: 800; }
+/* #731: an army knocked out of a free-for-all */
+.hb-seat.out, .hb-hudseat.out { opacity: .5; filter: grayscale(1); }
+.hb-seat.out .hb-name, .hb-hudseat.out b { text-decoration: line-through; }
+/* #730: the roster drawer in the 3D HUD */
+.hb-hudlow { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.hb-drawer { pointer-events: auto; max-width: min(260px, 55%); margin-right: 130px; border-radius: 12px; background: #0b1020d0; color: #fff; font-size: 12px; backdrop-filter: blur(4px); box-shadow: 0 2px 8px #0006; }
+.hb-drawer summary { padding: 6px 10px; cursor: pointer; font-weight: 700; }
+.hb-drawer[open] > div { max-height: 40vh; overflow-y: auto; padding: 0 10px 8px; }
+.hb-drawer .hb-legend { margin: 0 0 6px; }
+.hb-fline { display: flex; gap: 6px; align-items: baseline; border-left: 3px solid var(--c); padding-left: 6px; margin: 2px 0; }
+.hb-fline span { word-break: break-all; }
+.hb-hudbtns { max-width: none; }
+/* #728: the piece being dragged during setup */
+.hb-ghost { position: fixed; z-index: 70; pointer-events: none; transform: translate(-50%, -60%) scale(1.15); opacity: .9; }
+.hb-sq.mine-zone { touch-action: none; }   /* #728: a drag in your setup zone moves a piece, not the page */
+.hb-hudlow .hb-hudbtns { flex: 1 1 auto; min-width: 0; }
+.hb-hudlow .hb-hudbtns button { white-space: nowrap; }
+.hb-hudlow .hb-drawer { flex: 0 0 auto; }

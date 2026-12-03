@@ -225,5 +225,53 @@ g.on_leave(ps[1])
 g.on_leave(ps[3])
 check("4 players: last army standing wins", r.result and r.result[0] is ps[0], r.result)
 
+# #733: the move cap is in the view (half as many again for 3–4 players)
+r, g = new()
+ps = [r.players[i] for i in g.seats]
+check("#733 the view carries the move cap", g.view(ps[0])["banner"]["cap"] == H.PLY_CAP)
+r4 = Room4(3); g4 = H.HiddenBanner(r4); r4.game = g4; g4.start(list(r4.players.values()), random.Random(1))
+check("#733 3 players: the cap is 1.5×", g4.view(r4.players[g4.seats[0]])["banner"]["cap"] == int(H.PLY_CAP * 1.5))
+
+# #735/#736: bots keep their last sapper for the snares, and big pieces leave still pieces to a nearby sapper
+r, g = new()
+ps = [r.players[i] for i in g.seats]
+for p in ps:
+    g.act(p, {"type": "deploy", "layout": p.g.suggest})
+g.board = {}
+put((9, 0), 0, "B"); put((0, 7), 1, "B"); put((0, 6), 1, "S")
+put((5, 1), 0, "M"); put((4, 1), 1, "G")
+g.board[(4, 1)]["moved"] = True; g.board[(4, 1)]["known"] = True
+r.turn = ps[0].id
+g.lost[1] = []
+check("#735 enemy snares are counted", g.snares_left(0) == 4)
+s_last = g.score(0, (5, 1), (4, 1), set(), "hard")
+put((8, 5), 0, "M")
+s_two = g.score(0, (5, 1), (4, 1), set(), "hard")
+check("#735 the last sapper won't trade into a known guard", s_last < s_two - 1.5, f"{s_last:.2f} vs {s_two:.2f}")
+g.board = {}
+put((9, 0), 0, "B"); put((0, 7), 1, "B")
+put((2, 2), 0, "D"); put((1, 2), 1, "G")     # a still, hidden piece one row from the enemy back
+s_alone = g.score(0, (2, 2), (1, 2), set(), "hard")
+put((3, 3), 0, "M")
+s_near = g.score(0, (2, 2), (1, 2), set(), "hard")
+check("#736 the dragon leaves a still piece to a nearby sapper", s_near < s_alone - 2.5, f"{s_near:.2f} vs {s_alone:.2f}")
+# #735: with no big piece in danger the spyglass looks at a still piece by the enemy back row
+g.ply = 30
+ps[0].g.spy = 1; ps[0].g.peeked = []
+ok = g.try_peek(ps[0], set(), random.Random(2))
+check("#735 the spyglass looks at a still back-row piece", ok and ps[0].g.peeked[0] in (g.board[(1, 2)]["id"], g.board[(0, 7)]["id"]), ps[0].g.peeked)
+
+# #732: the view names the square the back-and-forth rule rules out
+r, g = new()
+ps = [r.players[i] for i in g.seats]
+for p in ps:
+    g.act(p, {"type": "deploy", "layout": p.g.suggest})
+g.board = {}
+put((9, 0), 0, "B"); put((0, 7), 1, "B"); put((8, 3), 0, "K"); put((3, 0), 1, "G")
+r.turn = ps[0].id
+for a, b in [((8, 3), (8, 4)), ((3, 0), (3, 1)), ((8, 4), (8, 3)), ((3, 1), (3, 0)), ((8, 3), (8, 4)), ((3, 0), (3, 1))]:
+    g.act(r.players[r.turn], {"type": "move", "fr": a[0], "fc": a[1], "r": b[0], "c": b[1]})
+check("#732 the shuttle square is in the view", g.view(ps[0])["banner"]["shuttle"] == [8, 4, 8, 3], g.view(ps[0])["banner"]["shuttle"])
+
 print("\n" + ("ALL OK" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

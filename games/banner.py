@@ -360,6 +360,10 @@ class HiddenBanner(Game):
     def sq(self, s):
         return f"{'ABCDEFGHIJK'[s[1]]}{self.h - s[0]}"
 
+    def cap(self):
+        """Moves in all before the stronger army wins (#733: shown in the HUD); half as many again for 3–4 players."""
+        return int(PLY_CAP * (1 if len(self.seats) == 2 else 1.5))
+
     def strength(self, seat):
         return sum(VALUE[pc["k"]] for pc in self.board.values() if pc["seat"] == seat and pc["k"] != "B")
 
@@ -382,7 +386,7 @@ class HiddenBanner(Game):
         if len(alive) == 1:
             w = self.player(alive[0])
             return room.finish(w, f"🏆 {w.name}'s army is the last one standing!")
-        if self.ply >= PLY_CAP * (1 if len(self.seats) == 2 else 1.5):
+        if self.ply >= self.cap():
             ranked = sorted(alive, key=self.strength, reverse=True)
             if self.strength(ranked[0]) - self.strength(ranked[1]) < 0.5:
                 return room.finish(None, f"⏳ {self.ply} moves: the strongest armies are even. A draw.", draw=True)
@@ -462,7 +466,7 @@ class HiddenBanner(Game):
             "voids": sorted(map(list, self.voids)), "alive": self.alive(),
             "depth": self.depth, "ruins": sorted(map(list, self.ruins)),
             "seats": self.seats, "me": seat, "cells": cells, "moves": moves, "last": self.last, "shuttle": shuttle,
-            "lost": self.lost, "roster": self.roster, "ready": ready, "ply": self.ply, "cap": PLY_CAP,
+            "lost": self.lost, "roster": self.roster, "ready": ready, "ply": self.ply, "cap": self.cap(),
             "layout": (p.g.layout or p.g.suggest) if seat is not None else None,
             "spy": getattr(p.g, "spy", 0) if seat is not None else 0,
             "kinds": {k: [v[0], v[1], v[2]] for k, v in KINDS.items()},
@@ -544,12 +548,31 @@ class HiddenBanner(Game):
                     v = VALUE[pc["k"]] + rnd.random()
                     if v > best_v:
                         best, best_v = o, v
+        if not best and self.ply > 20 * (len(self.seats) - 1):
+            # #735: nothing big under threat: look at a still piece on (or just ahead of) an enemy back row, where
+            # the banner and its snares hide, so the sappers know where to go
+            for sq, o in self.board.items():
+                if o["seat"] == seat or o["known"] or o["id"] in peeked or o["moved"]:
+                    continue
+                fr, fc = FWD[self.sides[o["seat"]]]
+                back = self.is_back(o["seat"], sq) or self.is_back(o["seat"], (sq[0] - fr, sq[1] - fc))
+                if back:
+                    v = 1 + rnd.random()
+                    if v > best_v:
+                        best, best_v = o, v
         if not best:
             return False
         p.g.spy -= 1
         p.g.peeked.append(best["id"])
         self.room.add_log(f"🔭 {p.name} peers through the spyglass…")
         return True
+
+    def snares_left(self, seat):
+        """How many snares the enemy armies still have on the field (#735)."""
+        return sum(self.roster.get("S", 0) - self.lost[o].count("S") for o in self.alive() if o != seat)
+
+    def sappers(self, seat):
+        return [sq for sq, pc in self.board.items() if pc["seat"] == seat and pc["k"] == "M"]
 
     def outcome(self, seat, att, foe_pc, peeked, sharp=False):
         """Expected material swing for att attacking foe_pc, and the chance it takes the banner."""
@@ -597,13 +620,24 @@ class HiddenBanner(Game):
                 s += 0.9      # cheap pieces probe the unknown
             if level == "hard" and not foe["moved"] and not foe["known"] and k == "M":
                 s += 0.6      # sappers go for pieces that never moved (snares, the banner)
+            hidden_still = not foe["moved"] and not foe["known"] and foe["id"] not in peeked
+            if level != "easy" and k == "M" and len(self.sappers(seat)) == 1 and self.snares_left(seat):
+                # #735: the last sapper is the only answer to the snares left: it fights only what may be a snare
+                if self.belief(seat, foe, peeked).get("S", 0) < 0.3:
+                    s -= 2.0
+            if level == "hard" and hidden_still and rank(k) >= 6 and self.snares_left(seat):
+                # #736: a big piece doesn't charge a still, hidden piece (snare bait) when a sapper is near enough
+                # to do it instead
+                if any(abs(m[0] - dst[0]) + abs(m[1] - dst[1]) <= 3 for m in self.sappers(seat)):
+                    s -= 3.0
         else:
             s += 0.18 * fwd * (1.4 if k in "CM" else 1.0 if rank(k) <= 5 else 0.6)
             if level != "easy":
                 s -= 0.04 * (abs(dst[1] - (self.w - 1) / 2) if fr else abs(dst[0] - (self.h - 1) / 2)) * (k == "C")
         if level != "easy":
             # don't leave a piece where something stronger can take it, and step away from danger
-            s -= 0.8 * self.threat(seat, dst, k, peeked, ignore=foe)
+            last_m = k == "M" and len(self.sappers(seat)) == 1 and self.snares_left(seat)
+            s -= (1.4 if last_m else 0.8) * self.threat(seat, dst, k, peeked, ignore=foe)   # #735: keep it safe
             s += 0.6 * self.threat(seat, src, k, peeked)
             if pc["known"] or pc["id"] in peeked:
                 s -= 0.1

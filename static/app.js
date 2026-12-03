@@ -608,6 +608,11 @@ const SFX = {
   ptarget: (n = 0) => { tone(260 + n * 40, 150 + n * 20, 0.07, 'triangle', 0.09); noise(0.03, 1400, 1.5, 0.3); },
   ptick: () => { tone(1500, 1500, 0.03, 'square', 0.04); },
   rail: () => { noise(0.04, 900, 1.4, 0.22); tone(240, 180, 0.05, 'sine', 0.06); },
+  // Hidden Banner (#737): a spyglass shimmer, a scout's dash, the assassin's dragonslay, a banner taken
+  hbspy: () => { tone(1200, 1800, 0.18, 'sine', 0.05); tone(1800, 2400, 0.12, 'sine', 0.03, 0.1); },
+  hbdash: () => { noise(0.18, 2200, 0.7, 0.3); tone(500, 900, 0.14, 'triangle', 0.04); },
+  hbslay: () => { noise(0.08, 3800, 1.4, 0.4); tone(1400, 300, 0.22, 'sawtooth', 0.05, 0.02); [392, 311].forEach((f, i) => tone(f, f, 0.25, 'triangle', 0.07, 0.18 + i * 0.12)); },
+  hbbanner: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.1, i * 0.09)); noise(0.4, 1800, 0.4, 0.15, 0.3); },
   cheer: () => { noise(0.9, 1400, 0.35, 0.18); [659, 784, 988].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.08, 0.12 + i * 0.09)); },
   groan: () => { tone(330, 196, 0.5, 'triangle', 0.07); tone(262, 165, 0.5, 'triangle', 0.05, 0.04); },
   react: (e) => {

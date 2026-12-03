@@ -3,7 +3,7 @@
 // Setup: tap two of your pieces to swap them, then Deploy. Battle: tap a piece, then a glowing square.
 UI.banner = (() => {
   let S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, shownKey = null, clashT = 0;
-  let view3d = null, gl = null, slide = null, offered = false;
+  let view3d = null, gl = null, slide = null, offered = false, dragged = false, syncT = 0, aliveWas = null;
   const $ = (id) => document.getElementById(id);
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
   const B = () => S.banner;
@@ -13,33 +13,41 @@ UI.banner = (() => {
     sel = null; lay = null; layFrom = null; peekMode = false; shownKey = null; slide = null; view3d = null; offered = false;
     main.innerHTML = `<div class="hb-wrap"><div class="hb-board" id="hbBoard" role="grid" aria-label="Hidden Banner field"></div>
       <div class="hb-3d" id="hb3d" hidden></div><div class="hb-clash" id="hbClash" hidden></div>
-      <div class="hb-hud" id="hbHud" hidden><div class="hb-hudtop"><div id="hbHudSeats" class="hb-hudseats"></div><button id="hbHudTrain" type="button" class="hb-hudtrain" aria-label="Training and strategy">🎓</button><p id="hbHudHint"></p></div>
-        <div class="hb-hudbtns" id="hbHudBtns"></div></div></div>`;
+      <div class="hb-hud" id="hbHud" hidden><div class="hb-hudtop"><div id="hbHudSeats" class="hb-hudseats"></div><button id="hbHudTrain" type="button" class="hb-hudtrain" aria-label="Training and strategy">🎓</button><p id="hbHudHint"></p><span id="hbHudPly" class="hb-ply" hidden></span></div>
+        <div class="hb-hudlow"><div class="hb-hudbtns" id="hbHudBtns"></div>
+        <details class="hb-drawer" id="hbDrawer"><summary>🪦 Roster</summary><div id="hbDrawerBody"></div></details></div></div></div>`;
     side.innerHTML = `<div class="panel">
       <div id="hbSeats" class="hb-seats"></div>
       <p id="hbHint" class="hint left"></p>
       <div id="hbSetup" class="row hb-btns" hidden>
         <button id="hbShuffle" type="button">🎲 Shuffle</button>
         <button id="hbFort" type="button">🏰 Fortress</button>
+        <button id="hbAggro" type="button" title="Big pieces and scouts up front">⚔️ Aggressive</button>
         <button id="hbDeploy" type="button" class="primary">🚩 Deploy</button></div>
       <div id="hbBattle" class="row hb-btns" hidden><button id="hbSpy" type="button">🔭 Spyglass</button></div>
+      <p id="hbPly" class="hint left hb-ply" hidden></p>
       <div id="hbLegend" class="hb-legend"></div>
       <div class="row"><button id="hbTrainBtn" type="button">🎓 Training &amp; strategy</button><button id="hbView" type="button" hidden></button></div>
       <p class="hint left" id="hbViewHint" hidden>3D: tap a piece, then a square. Drag to turn and tilt the field, pinch (or scroll) to zoom, move two fingers to slide it; double-tap or ⌂ resets. To scroll the page, drag outside the field.</p></div>`;
     boardEl = $('hbBoard');
     boardEl.addEventListener('click', (e) => {
+      if (dragged) { dragged = false; return; }
       const b = e.target.closest('.hb-sq');
       if (b) onSquare(+b.dataset.i);
     });
-    $('hbShuffle').onclick = () => { lay = arrange('shuffle'); layFrom = null; draw(); };
-    $('hbFort').onclick = () => { lay = arrange('fort'); layFrom = null; draw(); };
+    dragSwap();
+    const preset = (style) => { lay = arrange(style); layFrom = null; changed(); draw(); };
+    $('hbShuffle').onclick = () => preset('shuffle');
+    $('hbFort').onclick = () => preset('fort');
+    $('hbAggro').onclick = () => preset('aggro');
     $('hbDeploy').onclick = () => { layFrom = null; ctx.quiet(ctx.act('deploy', { layout: lay })); };
+    $('hbClash').onclick = () => { clearTimeout(clashT); $('hbClash').hidden = true; };   // #734: tap to dismiss
     $('hbSpy').onclick = () => { peekMode = !peekMode; sel = null; draw(); };
     $('hbView').onclick = () => {
       try { localStorage.setItem('banner.view', view3d ? '2d' : '3d'); } catch {}
       setView(!view3d);
     };
-    if (want3d()) load3d();
+    if (want3d()) load3d(); else setView(false);   // flat chosen earlier: still offer the 3D switch
     $('hbTrainBtn').onclick = $('hbHudTrain').onclick = () => train();
   }
   function train() {
@@ -54,7 +62,52 @@ UI.banner = (() => {
     setTimeout(() => { if (boardEl?.isConnected && S?.banner?.stage === 'setup' && !document.getElementById('hbTrain')) train(); else offered = false; }, 900);
   }
 
-  function unmount() { gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); document.body.classList.remove('hb-full'); document.getElementById('hbTrain')?.remove(); }
+  // #729: once deployed, a changed layout goes to the server by itself (shortly, so a run of swaps is one send)
+  function changed() {
+    const b = B();
+    if (!b || b.stage !== 'setup' || b.me == null || !b.ready[b.seats[b.me]]) return;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => { if (B()?.stage === 'setup') ctx.quiet(ctx.act('deploy', { layout: lay })); }, 350);
+  }
+  // #728: setting up on the flat field, drag one of your pieces onto another to swap them
+  function dragSwap() {
+    let from = null, ghost = null;
+    const sqAt = (x, y) => document.elementFromPoint(x, y)?.closest?.('.hb-sq');
+    boardEl.addEventListener('pointerdown', (e) => {
+      const b = B(), q = e.target.closest('.hb-sq');
+      if (!b || b.stage !== 'setup' || b.me == null || !q || layIdx(+q.dataset.i) < 0 || S.phase !== 'playing') return;
+      from = { i: +q.dataset.i, x: e.clientX, y: e.clientY, id: e.pointerId };
+    });
+    boardEl.addEventListener('pointermove', (e) => {
+      if (!from || e.pointerId !== from.id) return;
+      if (!ghost && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 10) return;
+      if (!ghost) {
+        const tok = boardEl.children[from.i]?.querySelector('.hb-tok');
+        if (!tok) { from = null; return; }
+        ghost = tok.cloneNode(true); ghost.classList.add('hb-ghost');
+        const r = tok.getBoundingClientRect(); ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+        document.body.append(ghost);
+        try { boardEl.setPointerCapture(e.pointerId); } catch {}
+      }
+      ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
+      e.preventDefault();
+    });
+    const end = (e) => {
+      if (!from || e.pointerId !== from.id) return;
+      const was = from; from = null;
+      if (!ghost) return;
+      ghost.remove(); ghost = null; dragged = true;
+      setTimeout(() => { dragged = false; }, 0);
+      const q = e.type === 'pointerup' ? sqAt(e.clientX, e.clientY) : null;
+      const a = layIdx(was.i), b2 = q ? layIdx(+q.dataset.i) : -1;
+      if (a < 0 || b2 < 0 || a === b2) return;
+      [lay[a], lay[b2]] = [lay[b2], lay[a]]; layFrom = null; ctx.sfx('place'); changed(); draw();
+    };
+    boardEl.addEventListener('pointerup', end);
+    boardEl.addEventListener('pointercancel', end);
+  }
+
+  function unmount() { clearTimeout(syncT); document.querySelector('.hb-ghost')?.remove(); gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); document.body.classList.remove('hb-full'); document.getElementById('hbTrain')?.remove(); }
 
   // ----- geometry: display index ↔ board square (seat 1 sees the field turned round)
   // the field is turned so your own army is at the bottom (3–4 players: a quarter turn for the side armies)
@@ -98,6 +151,12 @@ UI.banner = (() => {
       for (const i of [bc - 1, bc + 1].filter((c) => c >= 0 && c < zw).concat(b.depth > 1 ? [zw + bc] : [])) if (kinds.includes('S')) { grid[i] = 'S'; take('S'); }
     }
     shuffle(kinds);
+    if (style === 'aggro') {   // #728: the dragon, giant, knights and scouts in the front row; snares stay back
+      const pri = { D: 0, T: 1, K: 2, C: 3, P: 4, G: 5, M: 6, A: 7, S: 9 };
+      kinds.sort((x, y) => (pri[x] ?? 8) - (pri[y] ?? 8) + (Math.random() - 0.5) * 0.5);
+      for (let i = n - 1; i >= 0; i--) if (!grid[i]) grid[i] = kinds.shift();
+      return grid;
+    }
     if (style === 'fort') kinds.sort((x, y) => (x === 'S') - (y === 'S'));   // spare snares go deep, not up front
     for (let i = n - 1; i >= 0; i--) if (!grid[i]) grid[i] = style === 'fort' ? kinds.shift() : kinds.pop();
     return grid;
@@ -120,8 +179,18 @@ UI.banner = (() => {
       gridKeys(boardEl, b.w);
     }
     if (b.stage === 'setup' && b.me != null && S.phase !== 'over' && ctx.act) offerTraining();
-    if (b.stage !== 'setup' || b.me == null) { lay = null; layFrom = null; }
+    if (b.stage !== 'setup' || b.me == null) { lay = null; layFrom = null; clearTimeout(syncT); }
     else if (!lay || lay.length !== b.depth * b.zw) lay = [...b.layout];
+    // #731: an army knocked out of a 3–4 player game gets its own banner
+    const alive = (b.alive || []).join(',');
+    if (aliveWas != null && alive !== aliveWas && b.stage === 'battle') {
+      const out = aliveWas.split(',').filter((x) => x !== '' && !(b.alive || []).includes(+x)).map(Number);
+      for (const seat of out) {
+        const who = seat === b.me ? 'Your army is' : `${ctx.player(b.seats[seat])?.name || 'An army'}'s army is`;
+        ctx.toast(`☠️ ${who} out of the battle`);
+      }
+    }
+    aliveWas = alive;
     if (!ctx.myTurn) { sel = null; peekMode = false; }
     if (!b.spy) peekMode = false;
     const key = b.last ? `${b.ply}:${b.last.id}` : null;
@@ -183,9 +252,10 @@ UI.banner = (() => {
     box.innerHTML = '';
     b.seats.forEach((pid, seat) => {
       const p = ctx.player(pid);
-      const row = ctx.el('div', 'hb-seat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : '') + (seat === b.me ? ' me' : ''));
+      const out = b.stage === 'battle' && b.alive && !b.alive.includes(seat);
+      const row = ctx.el('div', 'hb-seat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : '') + (seat === b.me ? ' me' : '') + (out ? ' out' : ''));
       const dot = ctx.el('span', 'hb-dot'); dot.style.background = colorOf(seat);
-      const status = b.stage === 'setup' ? (b.ready[pid] ? '🚩 deployed' : 'arranging…') : `${b.cells.filter((c) => c.s === seat).length} on the field`;
+      const status = b.stage === 'setup' ? (b.ready[pid] ? '🚩 deployed' : 'arranging…') : out ? '☠️ out' : `${b.cells.filter((c) => c.s === seat).length} on the field`;
       row.append(dot, ctx.el('span', 'hb-name', (p?.name || 'Player') + (seat === b.me ? ' (you)' : '')), ctx.el('span', 'hb-stat', status));
       const lost = ctx.el('div', 'hb-lost');
       lost.title = 'Fallen';
@@ -201,8 +271,8 @@ UI.banner = (() => {
     $('hbSpy').disabled = !ctx.myTurn;
     const mine = ctx.myTurn && b.stage === 'battle';
     $('hbHint').textContent = b.me == null ? 'Watching. Each side sees only its own pieces until they fight.'
-      : setup ? (b.ready[b.seats[b.me]] ? 'Deployed. You can still swap pieces and deploy again until the rival is ready.'
-        : layFrom != null ? 'Now tap the piece to swap it with.' : 'Your army is at the bottom. Tap two pieces to swap them, then Deploy. Keep the 🚩 banner safe!')
+      : setup ? (b.ready[b.seats[b.me]] ? 'Deployed. Swaps you make now are sent at once, until every army is ready.'
+        : layFrom != null ? 'Now tap the piece to swap it with.' : 'Your army is at the bottom. Tap (or drag) two pieces to swap them, then Deploy. Keep the 🚩 banner safe!')
         : S.phase !== 'playing' ? 'Every piece is shown now.'
           : peekMode ? 'Tap a hidden enemy piece to look at it (only you will see it).'
             : !mine ? 'The rival is thinking…'
@@ -212,10 +282,11 @@ UI.banner = (() => {
     const hs = $('hbHudSeats');
     hs.innerHTML = '';
     b.seats.forEach((pid, seat) => {
-      const chip = ctx.el('span', 'hb-hudseat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : ''));
+      const out = b.stage === 'battle' && b.alive && !b.alive.includes(seat);   // #731
+      const chip = ctx.el('span', 'hb-hudseat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : '') + (out ? ' out' : ''));
       chip.style.setProperty('--c', colorOf(seat));
       chip.append(ctx.el('i'), ctx.el('b', '', seat === b.me ? 'You' : (ctx.player(pid)?.name || 'Rival')),
-        ctx.el('span', '', b.stage === 'setup' ? (b.ready[pid] ? '🚩' : '…') : String(b.cells.filter((c) => c.s === seat).length)));
+        ctx.el('span', '', b.stage === 'setup' ? (b.ready[pid] ? '🚩' : '…') : out ? '☠️' : String(b.cells.filter((c) => c.s === seat).length)));
       hs.append(chip);
     });
     // legend: every kind, its rank and how many the enemy still has
@@ -230,16 +301,40 @@ UI.banner = (() => {
       leg.append(it);
     }
     leg.title = 'The enemy pieces still on the field';
+    // #730: in 3D the panel is out of sight, so the same roster (and what has fallen) folds out of the HUD
+    const dr = $('hbDrawerBody');
+    if (dr) {
+      dr.innerHTML = '';
+      dr.append(leg.cloneNode(true));
+      const fallen = ctx.el('div', 'hb-fallen');
+      b.seats.forEach((pid, seat) => {
+        if (!b.lost[seat].length) return;
+        const line = ctx.el('div', 'hb-fline');
+        line.style.setProperty('--c', colorOf(seat));
+        line.append(ctx.el('b', '', seat === b.me ? 'You' : (ctx.player(pid)?.name || 'Rival')), ctx.el('span', '', b.lost[seat].map((k) => K(k)[2]).join('')));
+        fallen.append(line);
+      });
+      if (fallen.childElementCount) { dr.append(ctx.el('div', 'hb-leghead', 'Fallen'), fallen); }
+      $('hbDrawer').hidden = b.stage !== 'battle';
+    }
+    // #733: the move count, and a warning when the cap is near
+    const left = (b.cap || 0) - (b.ply || 0), plyTxt = b.stage === 'battle' && b.cap ? `⏳ Move ${b.ply} of ${b.cap}` + (left <= 40 ? ` — ${left} left, then the stronger army wins` : '') : '';
+    for (const id of ['hbPly', 'hbHudPly']) { const e = $(id); e.textContent = plyTxt; e.hidden = !plyTxt; e.classList.toggle('warn', !!plyTxt && left <= 40); }
   }
 
   function onNewMove(last) {
     slide = { from: idxOf(...last.from), to: idxOf(...last.to), id: last.id, fight: last.fight, a: last.a, d: last.d,
       aColor: colorOf(last.seat), dColor: colorOf(last.dseat ?? 1 - last.seat), aOwn: last.seat === B().me, dOwn: (last.dseat ?? 1 - last.seat) === B().me };
-    if (!last.fight) return ctx.sfx('place');
+    const far = Math.abs(last.from[0] - last.to[0]) + Math.abs(last.from[1] - last.to[1]) > 1;
+    if (!last.fight) return ctx.sfx(far ? 'hbdash' : 'place');   // #737: a scout's run whooshes
     const b = B(), mineAtt = last.seat === b.me;
     const mineDef = (last.dseat ?? 1 - last.seat) === b.me;
     const good = last.fight === 'tie' || (!mineAtt && !mineDef) ? null : (last.fight === 'win') === mineAtt;
     ctx.sfx(last.d === 'S' && last.fight === 'lose' ? 'boom' : last.fight === 'tie' ? 'thud' : good === null ? 'capture' : good ? 'good' : 'bad');
+    // #737: the big reveals get their own cues on top
+    if (last.d === 'B') setTimeout(() => ctx.sfx('hbbanner'), 250);
+    else if (last.a === 'A' && last.d === 'D' && last.fight === 'win') setTimeout(() => ctx.sfx('hbslay'), 150);
+    else if (far) ctx.sfx('hbdash');
     const box = $('hbClash');
     box.innerHTML = '';
     const side = (k, seat, won) => {
@@ -249,6 +344,10 @@ UI.banner = (() => {
       return d;
     };
     box.append(side(last.a, last.seat, last.fight === 'win'), ctx.el('span', 'hb-vs', '⚔️'), side(last.d, last.dseat ?? 1 - last.seat, last.fight === 'lose'));
+    // #734: where it happened and who fought; a tap on the card dismisses it
+    const name = (seat) => (seat === b.me ? 'You' : ctx.player(b.seats[seat])?.name || 'Rival');
+    const at = (sq) => `${'ABCDEFGHIJK'[sq[1]]}${b.h - sq[0]}`;
+    box.append(ctx.el('div', 'hb-cwho', `${name(last.seat)} ${at(last.from)} → ${at(last.to)} · ${name(last.dseat ?? 1 - last.seat)}`));
     box.append(ctx.el('div', 'hb-res', last.fight === 'tie' ? 'Equal ranks: both fall' : last.d === 'S' ? (last.fight === 'win' ? 'Snare cleared' : 'Caught in the snare') : last.d === 'B' ? 'The banner falls!' : `${K(last.fight === 'win' ? last.a : last.d)[1]} wins`));
     clearTimeout(clashT);
     box.hidden = true;
@@ -269,7 +368,7 @@ UI.banner = (() => {
       if (j < 0) { layFrom = null; return draw(); }
       if (layFrom == null) layFrom = j;
       else if (layFrom === j) layFrom = null;
-      else { [lay[layFrom], lay[j]] = [lay[j], lay[layFrom]]; layFrom = null; ctx.sfx('place'); }
+      else { [lay[layFrom], lay[j]] = [lay[j], lay[layFrom]]; layFrom = null; ctx.sfx('place'); changed(); }
       return draw();
     }
     if (!ctx.myTurn) return;
@@ -277,7 +376,7 @@ UI.banner = (() => {
     const cl = boardEl.children[i]?.classList;
     if (cl?.contains('ruin') || cl?.contains('void')) return ctx.toast(cl.contains('ruin') ? '🏚️ Ruins: no piece can stand or pass here.' : 'Off the field.');   // #719
     if (peekMode) {
-      if (pc && pc.s !== b.me && !pc.k) { peekMode = false; ctx.quiet(ctx.act('peek', { r, c })); }
+      if (pc && pc.s !== b.me && !pc.k) { peekMode = false; ctx.sfx('hbspy'); ctx.quiet(ctx.act('peek', { r, c })); }   // #737
       else ctx.toast('Tap a hidden enemy piece.');
       return;
     }
