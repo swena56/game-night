@@ -9,7 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from droplet import DigitalOcean, DropletError, find_droplet, ssh_command, ssh_environment
@@ -35,15 +35,14 @@ if ids:
     missing = ids - known.keys()
     if missing:
         sys.exit("Unknown report IDs: " + ", ".join(map(str, sorted(missing))))
-    for report_id in sorted(ids):
-        if known[report_id] == status:
-            continue
-        request = Request(inbox + "/status",
-                          data=json.dumps({"id": report_id, "status": status}).encode(),
+    changed = sorted(report_id for report_id in ids if known[report_id] != status)
+    if changed:
+        request = Request("http://127.0.0.1:8000/api/admin/feedback/update",
+                          data=json.dumps({"ids": changed, "status": status}).encode(),
                           headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=10) as response:
+        with urlopen(request, timeout=30) as response:
             if not json.load(response).get("ok"):
-                sys.exit(f"Status update failed for report #{report_id}")
+                sys.exit("Status update failed")
     data = read()
     data["items"] = [item for item in data["items"] if item["id"] in ids]
     if {item["id"] for item in data["items"] if item["status"] == status} != ids:
@@ -55,11 +54,41 @@ print(json.dumps(data, indent=2))
 
 
 def merge_local(items, source, url):
-    """Add the reports to the local server's inbox; ones merged before are skipped."""
-    request = Request(url.rstrip("/") + "/api/feedback/import", data=json.dumps({"source": source, "items": items}).encode(),
-                      headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=30) as response:
-        return json.load(response)["added"]
+    """Import in bounded batches; retrying after an interrupted batch is safe."""
+    added = []
+    batch = []
+    batch_bytes = 0
+
+    def send():
+        request = Request(url.rstrip("/") + "/api/feedback/import",
+                          data=json.dumps({"source": source, "items": batch}).encode(),
+                          headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=30) as response:
+            added.extend(json.load(response)["added"])
+
+    try:
+        for item in items:
+            size = len(json.dumps(item).encode()) + 2
+            if batch and (len(batch) >= 1000 or batch_bytes + size > 1_000_000):
+                send()
+                batch, batch_bytes = [], 0
+            batch.append(item)
+            batch_bytes += size
+        if batch:
+            send()
+    except (URLError, OSError, ValueError, KeyError) as error:
+        detail = str(error)
+        if isinstance(error, HTTPError):
+            try:
+                payload = json.load(error)
+                if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+                    detail = payload["error"]
+            except (ValueError, OSError):
+                pass
+        raise RuntimeError(f"Merge stopped after {len(added)} confirmed additions. "
+                           "The last batch may have been applied; retry --merge to continue. "
+                           f"Local server error: {detail}") from error
+    return added
 
 
 def main():
@@ -120,11 +149,11 @@ def main():
         if args.merge:
             try:
                 added = merge_local(data["items"], droplet["name"][:60], args.local)
-            except URLError as error:
-                print(f"Could not reach the local server at {args.local}: {error.reason}. Is it running, and up to date?", file=sys.stderr)
+            except RuntimeError as error:
+                print(str(error), file=sys.stderr)
                 return 1
             print(f"Merged {len(added)} new report(s) of {len(data['items'])} from {droplet['name']}"
-                  + (f" as local #{added[0]}–#{added[-1]}." if added else "; nothing new."))
+                  + (f" (local IDs {min(added)}–{max(added)})." if added else "; nothing new."))
             return 0
         print(json.dumps(data, indent=2))
         return 0

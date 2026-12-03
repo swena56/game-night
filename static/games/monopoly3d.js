@@ -14,6 +14,7 @@ window.Monopoly3D = (() => {
     rail: '#1f2b36',
     utility: '#536c7a',
   };
+  const usd = (n) => Number(n || 0).toLocaleString('en-US');
   const SEAT_COLORS = ['#eb2f2f', '#1592eb', '#eba60a', '#933ce6', '#12b568', '#eb3b8c'];
   const TOKEN_NAMES = ['Top Hat', 'Roadster', 'Battleship', 'Scottie', 'Thimble', 'Crown'];
 
@@ -346,7 +347,7 @@ window.Monopoly3D = (() => {
       }
 
       // Bold Price / Tax footer pill raised clear of the outer ownership bar for effortless reading
-      const footer = sp.price ? `$${sp.price}` : i === 4 ? 'PAY $200' : i === 38 ? 'PAY $100' : '';
+      const footer = sp.price ? `$${usd(sp.price)}` : i === 4 ? 'PAY $200' : i === 38 ? 'PAY $100' : '';
       if (footer) {
         g.fillStyle = 'rgba(14, 38, 28, 0.15)';
         g.fillRect(24, h - 104, w - 48, 62);
@@ -1658,7 +1659,10 @@ window.Monopoly3D = (() => {
     let pendingTurnFocusId = null;
     let lastStage = null;
     let lastAuctionProp = null;
+    let showOwners = false;
     const groupHighlight = new Set();
+    const whiteColor = new T.Color(0xffffff);
+    const ownerTintColor = new T.Color();
 
     function isReducedMotion() {
       return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('calm');
@@ -1743,14 +1747,21 @@ window.Monopoly3D = (() => {
           rec.ownerBar.visible = true;
           rec.ownerFrame.visible = true;
           rec.ownerFrameMat.color.set(seatCol);
+          rec.ownerFrameMat.opacity = showOwners ? 1.0 : 0.8;
           rec.ownerBarMat.color.set(seatCol);
           rec.ownerBarMat.emissive.set(seatCol);
+          rec.ownerBarMat.emissiveIntensity = showOwners ? 0.85 : 0.25;
         } else {
           rec.ownerBar.visible = false;
           rec.ownerFrame.visible = false;
         }
         rec.mortgageBar.visible = !!sp.mortgaged;
-        rec.topMat.color.setHex(sp.mortgaged ? 0xa5a096 : 0xffffff);
+        if (showOwners && ownerSeat >= 0) {
+          ownerTintColor.set(SEAT_COLORS[ownerSeat % SEAT_COLORS.length]);
+          rec.topMat.color.copy(whiteColor).lerp(ownerTintColor, sp.mortgaged ? 0.26 : 0.42);
+        } else {
+          rec.topMat.color.setHex(sp.mortgaged ? 0xa5a096 : 0xffffff);
+        }
         syncTileBuildings(rec, sp.buildings || 0, !opts.initial && !reduced);
       }
 
@@ -1811,6 +1822,10 @@ window.Monopoly3D = (() => {
           tok.labelSprite = badge.sp;
           tok.labelTex = badge.tex;
           tok.labelMat = badge.mat;
+        }
+
+        if (tok.labelSprite) {
+          tok.labelSprite.position.y = 0.96 + (bucket.length > 1 ? (occIdx % 3) * 0.28 : 0);
         }
 
         // Hide bankrupt players
@@ -1962,6 +1977,32 @@ window.Monopoly3D = (() => {
       groupHighlight.clear();
       if (indices) {
         for (const idx of indices) groupHighlight.add(idx);
+      }
+      dirty = true;
+      kick();
+    }
+
+    function setShowOwners(on) {
+      showOwners = !!on;
+      if (lastState) {
+        for (let i = 0; i < 40; i++) {
+          const sp = lastState.spaces[i];
+          const rec = tileRecords[i];
+          const ownerSeat = sp?.owner ? lastState.seats.indexOf(sp.owner) : -1;
+          if (ownerSeat >= 0) {
+            const seatCol = SEAT_COLORS[ownerSeat % SEAT_COLORS.length];
+            rec.ownerFrameMat.opacity = showOwners ? 1.0 : 0.8;
+            rec.ownerBarMat.emissiveIntensity = showOwners ? 0.85 : 0.25;
+            if (showOwners) {
+              ownerTintColor.set(seatCol);
+              rec.topMat.color.copy(whiteColor).lerp(ownerTintColor, sp.mortgaged ? 0.26 : 0.42);
+            } else {
+              rec.topMat.color.setHex(sp.mortgaged ? 0xa5a096 : 0xffffff);
+            }
+          } else {
+            rec.topMat.color.setHex(sp?.mortgaged ? 0xa5a096 : 0xffffff);
+          }
+        }
       }
       dirty = true;
       kick();
@@ -2124,7 +2165,7 @@ window.Monopoly3D = (() => {
     function zoomBy(factor) {
       manualCamera();
       const baseDist = camLerp ? camLerp.to.dist : dist;
-      const nextDist = clamp(baseDist * factor, 7.2, 33);
+      const nextDist = clamp(baseDist * factor, 5.0, 33);
       const nextTx = factor > 1 && nextDist > 16 ? tx * 0.72 : tx;
       const nextTz = factor > 1 && nextDist > 16 ? tz * 0.72 : tz;
       animateCameraTo({ dist: nextDist, tx: nextTx, tz: nextTz }, 200);
@@ -2343,7 +2384,7 @@ window.Monopoly3D = (() => {
       if (touches.size === 2) { down = null; pinch = mid(); return; }
       down = {
         x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY,
-        moved: false, pan: e.button === 2 || e.shiftKey,
+        moved: false, pan: e.button === 2 || e.shiftKey, button: e.button,
       };
       if (!down.pan && e.button === 0) {
         const hit = pickAt(e.clientX, e.clientY);
@@ -2403,7 +2444,18 @@ window.Monopoly3D = (() => {
       cancelHold();
       lift(e);
       const d = down; down = null;
-      if (!d || d.moved || d.pan || d.held) return;
+      if (!d || d.moved || d.held) return;
+      if (d.button === 2) {
+        const hit = pickAt(e.clientX, e.clientY);
+        if (hit?.type === 'tile') {
+          selectedTile = hit.index;
+          triggerTileGlow(hit.index, 0xffd76b, 0.55, false);
+          onHold?.(hit.index);
+          dirty = true; kick();
+        }
+        return;
+      }
+      if (d.pan) return;
       const now = performance.now();
       const hit = pickAt(e.clientX, e.clientY);
       if (!hit) {
@@ -2792,14 +2844,14 @@ window.Monopoly3D = (() => {
         const t = Math.min(1, (now - p.start) / p.dur);
         const s = t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * Math.cos(t * Math.PI * 2.5);
         p.mesh.scale.setScalar(Math.max(0.05, s));
-        dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
-        if (t >= 1) popAnims.splice(i, 1);
+        dirty = true; keepGoing = true; activeMotion = true;
+        if (t >= 1) { popAnims.splice(i, 1); needShadow = true; }
       }
       for (let i = sellAnims.length - 1; i >= 0; i--) {
         const p = sellAnims[i], t = Math.min(1, (now - p.start) / p.dur);
         p.mesh.scale.setScalar(Math.max(0.001, p.scale * (1 - t * t)));
-        dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
-        if (t >= 1) { p.mesh.parent?.remove(p.mesh); sellAnims.splice(i, 1); }
+        dirty = true; keepGoing = true; activeMotion = true;
+        if (t >= 1) { p.mesh.parent?.remove(p.mesh); sellAnims.splice(i, 1); needShadow = true; }
       }
 
       // 6. Floating glow sparks & 3D rent/payment coin stream (#497, #517)
@@ -2851,27 +2903,29 @@ window.Monopoly3D = (() => {
         const facePitch = Math.PI / 2 + pitch;
         const hoverX = tx * 0.55;
         const hoverZ = tz * 0.55;
+        const hoverY = Math.max(1.2, Math.min(3.8, dist * 0.19));
+        const hoverScale = Math.max(0.85, Math.min(1.52, dist * 0.085));
         if (t < 0.28) {
           const u = t / 0.28;
           const e = 1 - Math.pow(1 - u, 3);
           m.position.set(
             cardAnim.sx + (hoverX - cardAnim.sx) * e,
-            0.22 + e * 3.15,
+            0.22 + e * (hoverY - 0.22),
             cardAnim.sz + (hoverZ - cardAnim.sz) * e
           );
           m.rotation.set(e * facePitch, Math.PI / 4 + angleDelta(Math.PI / 4, faceYaw) * e, 0);
-          m.scale.setScalar(1 + e * 0.52);
+          m.scale.setScalar(1 + e * (hoverScale - 1));
         } else if (t < 0.84) {
           const bob = Math.sin((t - 0.28) * Math.PI * 3.5) * 0.08;
-          m.position.set(hoverX, 3.37 + bob, hoverZ);
+          m.position.set(hoverX, hoverY + bob, hoverZ);
           m.rotation.set(facePitch, faceYaw + Math.sin((t - 0.28) * 3) * 0.06, 0);
-          m.scale.setScalar(1.52);
+          m.scale.setScalar(hoverScale);
         } else {
           const u = (t - 0.84) / 0.16;
-          m.position.set(hoverX, 3.37 - u * 1.4, hoverZ);
-          m.scale.setScalar(Math.max(0.01, 1.52 * (1 - u)));
+          m.position.set(hoverX, hoverY - u * (hoverY * 0.42), hoverZ);
+          m.scale.setScalar(Math.max(0.01, hoverScale * (1 - u)));
         }
-        dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
+        dirty = true; keepGoing = true; activeMotion = true;
         if (t >= 1) {
           boardGroup.remove(m);
           cardAnim.faceMat.dispose();
@@ -2887,12 +2941,22 @@ window.Monopoly3D = (() => {
         const vPulse = 1 + Math.sin(now * 0.005) * 0.12;
         vicRing.scale.setScalar(vPulse);
         vicBeamMat.opacity = 0.36 + Math.sin(now * 0.004) * 0.14;
-        if (now - victoryState.lastBurst > 950 && now - victoryState.start < 9000) {
+        const inBurst = now - victoryState.start < 9000;
+        if (inBurst && now - victoryState.lastBurst > 950) {
           victoryState.lastBurst = now;
           spawnSparks(victoryState.wx, victoryState.wz, 0xffdf68, 12);
         }
-        keepGoing = true;
-        dirty = true;
+        if (inBurst) {
+          keepGoing = true;
+          dirty = true;
+          activeMotion = true;
+        } else if (!victoryState.lastIdle || now - victoryState.lastIdle >= 250) {
+          victoryState.lastIdle = now;
+          keepGoing = true;
+          dirty = true;
+        } else {
+          keepGoing = true;
+        }
       }
 
       let renderMs = 0;
@@ -2962,6 +3026,7 @@ window.Monopoly3D = (() => {
       sync,
       setSelected,
       setGroupHighlight,
+      setShowOwners,
       resetCamera,
       setOverhead,
       setOrthographic,

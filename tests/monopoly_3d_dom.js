@@ -80,6 +80,10 @@ const assert = require('assert');
   const dx=moving.x-start.x, dz=moving.z-start.z, distance=Math.hypot(dx,dz);
   assert(distance>0.01,'roadster is moving');
   assert((Math.cos(moving.yaw)*dx-Math.sin(moving.yaw)*dz)/distance > 0.98,'roadster nose points in its direction of travel');
+  // #1752: stationary right-click on a 3D tile triggers onHold
+  const rPt=cam.projectTile(5), rx=rPt.x*800, ry=rPt.y*600;
+  for (const type of ['pointerdown','pointerup']) { const ev=new w.MouseEvent(type,{bubbles:true,button:2,clientX:rx,clientY:ry}); Object.defineProperty(ev,'pointerId',{value:9}); canvas.dispatchEvent(ev); }
+  assert.deepEqual(events.at(-1),['hold',5],'stationary right-click triggers onHold');
   cam.dispose(); dom.window.close();
   console.log('Monopoly 3D input DOM: OK');
 })().catch(err=>{console.error(err); process.exitCode=1;});

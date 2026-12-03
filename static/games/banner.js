@@ -8,6 +8,13 @@ UI.banner = (() => {
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
   const B = () => S.banner;
   const K = (k) => B().kinds[k];          // [rank, name, emoji]
+  // #2207: 'Selected: 🐎 Knight (rank 7). ' for the hint over the field
+  function selLabel() {
+    const b = B(); if (sel == null) return '';
+    const pc = b.cells.find((c) => idxOf(c.r, c.c) === sel);
+    const kind = pc?.k && b.kinds[pc.k];
+    return kind ? `Selected: ${kind[2]} ${kind[1]}${kind[0] ? ` (rank ${kind[0]})` : ''}. ` : '';
+  }
 
   function mount(main, side) {
     sel = null; lay = null; layFrom = null; peekMode = false; shownKey = null; slide = null; view3d = null; offered = false;
@@ -132,7 +139,28 @@ UI.banner = (() => {
     }
   }
   const idxOf = (r, c) => { const [dr, dc] = toDisp(r, c); return dr * cols() + dc; };
-  const colorOf = (seat) => ctx.player(B().seats[seat])?.color || (seat ? '#4dabf7' : '#ef476f');
+  // #2207: armies in deeper, richer versions of the players' colours (the light seat colours looked washed out on the field)
+  const deepCache = new Map();
+  function deep(hex) {
+    if (deepCache.has(hex)) return deepCache.get(hex);
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return hex;
+    const n = parseInt(m[1], 16), rgb = [n >> 16 & 255, n >> 8 & 255, n & 255].map((v) => v / 255);
+    const mx = Math.max(...rgb), mn = Math.min(...rgb), d = mx - mn;
+    let h = 0, s = 0, l = (mx + mn) / 2;
+    if (d) {
+      s = d / (1 - Math.abs(2 * l - 1));
+      h = mx === rgb[0] ? ((rgb[1] - rgb[2]) / d) % 6 : mx === rgb[1] ? (rgb[2] - rgb[0]) / d + 2 : (rgb[0] - rgb[1]) / d + 4;
+      h *= 60; if (h < 0) h += 360;
+    }
+    s = Math.min(1, s * 1.15 + 0.08); l = Math.min(l, 0.5) * 0.86;
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), o = l - c / 2;
+    const [r, g, bl] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    const out = '#' + [r, g, bl].map((v) => Math.round((v + o) * 255).toString(16).padStart(2, '0')).join('');
+    deepCache.set(hex, out);
+    return out;
+  }
+  const colorOf = (seat) => deep(ctx.player(B().seats[seat])?.color || (seat ? '#4dabf7' : '#ef476f'));
   // setup layout index (row from the back, column from the left) ↔ display index
   const layIdx = (i) => {
     const b = B(), r = Math.floor(i / b.w), c = i % b.w - b.x0, j = b.h - 1 - r;
@@ -237,6 +265,8 @@ UI.banner = (() => {
       const kk = k || (scoutGuess ? 'C' : null);
       tok.append(ctx.el('span', 'hb-em', kk ? K(kk)[2] : '❔'));
       if (kk && K(kk)[0]) tok.append(ctx.el('span', 'hb-rk', String(K(kk)[0])));
+      // #2207: the selected piece says what it is
+      if (kk && (i === sel || (setup && layIdx(i) === layFrom))) q.append(ctx.el('span', 'hb-tag', K(kk)[1]));
       if (pc.peek) tok.append(ctx.el('span', 'hb-badge', '🔭'));
       else if (hidden && pc.moved && !scoutGuess) tok.append(ctx.el('span', 'hb-badge', '👣'));
       q.append(tok);
@@ -276,7 +306,7 @@ UI.banner = (() => {
         : S.phase !== 'playing' ? 'Every piece is shown now.'
           : peekMode ? 'Tap a hidden enemy piece to look at it (only you will see it).'
             : !mine ? 'The rival is thinking…'
-              : sel == null ? 'Your move: tap a piece that can move (it glows), then a square.' : 'Tap a glowing square. Moving onto an enemy starts a fight.';
+              : sel == null ? 'Your move: tap a piece that can move (it glows), then a square.' : selLabel() + 'Tap a glowing square. Moving onto an enemy starts a fight.';
     // the 3D view's overlay: the same hint, a one-line score, and the action buttons moved onto the field
     $('hbHudHint').textContent = $('hbHint').textContent;
     const hs = $('hbHudSeats');
@@ -330,7 +360,8 @@ UI.banner = (() => {
     const b = B(), mineAtt = last.seat === b.me;
     const mineDef = (last.dseat ?? 1 - last.seat) === b.me;
     const good = last.fight === 'tie' || (!mineAtt && !mineDef) ? null : (last.fight === 'win') === mineAtt;
-    ctx.sfx(last.d === 'S' && last.fight === 'lose' ? 'boom' : last.fight === 'tie' ? 'thud' : good === null ? 'capture' : good ? 'good' : 'bad');
+    ctx.sfx('hbclash');   // #2207: every fight rings out: steel on steel, then how it went
+    setTimeout(() => ctx.sfx(last.d === 'S' && last.fight === 'lose' ? 'boom' : last.fight === 'tie' ? 'thud' : good === null ? 'capture' : good ? 'good' : 'bad'), 170);
     // #737: the big reveals get their own cues on top
     if (last.d === 'B') setTimeout(() => ctx.sfx('hbbanner'), 250);
     else if (last.a === 'A' && last.d === 'D' && last.fight === 'win') setTimeout(() => ctx.sfx('hbslay'), 150);

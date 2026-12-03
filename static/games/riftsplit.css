@@ -308,3 +308,10 @@ body.focus .rs-cabinet { width: min(100%, 1100px); }
   #game .layout:has(.rs-cabinet) #players, #game:has(.rs-cabinet) #dock { display: none; }
   #game .layout:has(.rs-cabinet) { padding-bottom: 2px; }
 }
+
+.rs-clock.rs-rush { color: #ff5a6e; font-weight: 900; }
+.rs-aim.rs-aim-touch { padding: 4px 9px; font-size: .74rem; }
+.rs-standings.rs-watchable li { cursor: pointer; transition: background .15s, box-shadow .15s; }
+.rs-standings.rs-watchable li:hover { background: #ffffff1c; }
+.rs-standings.rs-watchable li.rs-watching { background: #22357a; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rs-c, #3cf5e0) 70%, transparent); }
+.rs-daily { margin-top: 6px; padding: 5px 10px; border-radius: 8px; background: #ffffff0a; border: 1px solid #ffd16633; color: #ffe6a3; font-size: .74rem; text-align: center; }

@@ -13,6 +13,7 @@ import gc
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import pickle
 import random
@@ -1797,6 +1798,10 @@ def profile_put(body):
     return {"profile": merged}
 
 
+class FeedbackStorageError(Exception):
+    """The feedback status file needs repair before it can be read or changed."""
+
+
 FEEDBACK_LOCK = threading.Lock()
 def doodle_review_catalog():
     """Stable identifiers survive drawing edits and library reordering."""
@@ -1918,8 +1923,12 @@ def submit_feedback(body):
     elif len(json.dumps(context)) > 6000:
         game = context.get("game") if isinstance(context.get("game"), str) else None
         context = {"note": "details too large, dropped", **({"game": game} if game else {})}
-    entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context)
-    print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
+    request_id = body.get("request_id")
+    if request_id is not None and (not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id)):
+        raise GameError("Invalid feedback request ID.")
+    entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context, request_id=request_id)
+    if not entry.get("_replayed"):
+        print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
     return {"ok": True, "id": entry["id"]}
 
 
@@ -1927,44 +1936,95 @@ def clean_feedback_name(name):
     return " ".join(str(name or "").split())[:16] or None
 
 
-def append_feedback(kind, text, name, context, **extra):
+def parse_feedback_line(line, number, seen):
+    """Reject damaged inbox lines instead of silently hiding reports."""
+    try:
+        entry = json.loads(line)
+    except json.JSONDecodeError as error:
+        raise FeedbackStorageError(f"Feedback inbox line {number} is invalid; restore or repair it before continuing.") from error
+    if not line.endswith("\n") or not isinstance(entry, dict) or type(entry.get("id")) is not int or entry["id"] <= 0:
+        raise FeedbackStorageError(f"Feedback inbox line {number} is invalid; restore or repair it before continuing.")
+    if entry["id"] in seen:
+        raise FeedbackStorageError(f"Feedback inbox line {number} has a duplicate ID; restore or repair it before continuing.")
+    seen.add(entry["id"])
+    return entry
+
+
+def append_feedback(kind, text, name, context, *, shots=None, request_id=None, **extra):
+    legacy_fingerprint = hashlib.sha256(json.dumps([kind, text, context.get("pinball_table") if kind == "table" else None]).encode()).hexdigest() if request_id else None
+    fingerprint = hashlib.sha256(json.dumps([kind, text, name, context], ensure_ascii=False,
+                                            sort_keys=True, separators=(",", ":")).encode()).hexdigest() if request_id else None
     with FEEDBACK_LOCK:
+        previous = None
         try:
-            if os.path.getsize(FEEDBACK_FILE) >= FEEDBACK_MAX_BYTES:
-                raise CapacityError("The feedback inbox is full.")
+            size = os.path.getsize(FEEDBACK_FILE)
             with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                next_id = sum(1 for _ in f) + 1
+                next_id, seen = 1, set()
+                for number, line in enumerate(f, 1):
+                    entry = parse_feedback_line(line, number, seen)
+                    if request_id and entry.get("request_id") == request_id:
+                        previous = entry
+                    next_id = max(next_id, number + 1, entry["id"] + 1)
         except FileNotFoundError:
-            next_id = 1
+            size, next_id = 0, 1
+        except UnicodeDecodeError as error:
+            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
+        if previous is not None:
+            expected = fingerprint if previous.get("request_fingerprint_version") == 2 else legacy_fingerprint
+            if previous.get("request_fingerprint") != expected:
+                raise GameError("This request ID was already used for different feedback.")
+            return {**previous, "_replayed": True}
+        statuses = feedback_status()
+        while str(next_id) in statuses:
+            next_id += 1  # preserve status IDs from a newer or partially restored inbox
         entry = {"id": next_id, "at": time.time(), "kind": kind, "text": text, "name": name, "context": context, **extra}
-        with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if request_id:
+            entry.update(request_id=request_id, request_fingerprint=fingerprint, request_fingerprint_version=2)
+        names = save_shots(next_id, shots or [])
+        try:
+            if names:
+                entry["images"] = names
+            line = json.dumps(entry, ensure_ascii=False) + "\n"
+            if size + len(line.encode("utf-8")) > FEEDBACK_MAX_BYTES:
+                raise CapacityError("The feedback inbox is full.")
+            with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
+                f.write(line)
+        except Exception:
+            delete_shots(names)
+            raise
     return entry
 
 
 def feedback_status():
     try:
         with open(FEEDBACK_STATUS, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+            status = json.load(f)
+    except FileNotFoundError:
         return {}
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.") from error
+    if (not isinstance(status, dict)
+            or any(not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key) for key in status)
+            or any(value not in ("open", "done") for value in status.values())):
+        raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.")
+    return status
 
 
 def list_feedback():
-    status = feedback_status()
     items = []
     with FEEDBACK_LOCK:
+        status = feedback_status()
         try:
             with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        e = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    e["status"] = status.get(str(e["id"]), "open")
+                seen = set()
+                for number, line in enumerate(f, 1):
+                    e = parse_feedback_line(line, number, seen)
+                    e["status"] = status.get(str(e["id"]), "done" if e.get("imported_done") is True else "open")
                     items.append(e)
         except FileNotFoundError:
             pass
+        except UnicodeDecodeError as error:
+            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
     return {"items": items[::-1]}
 
 
@@ -1994,11 +2054,10 @@ def delete_listed_table(body):
 
 
 def set_feedback_status(body):
-    if body.get("status") not in ("open", "done") or not isinstance(body.get("id"), int):
+    if body.get("status") not in ("open", "done") or type(body.get("id")) is not int:
         raise GameError("Bad status.")
-    with FEEDBACK_LOCK:
-        write_feedback_status([body["id"]], body["status"])
-    return {"ok": True}
+    # Use the same validation and reopen behavior as the admin page.
+    return admin_update_feedback({"ids": [body["id"]], "status": body["status"]})
 
 
 def write_feedback_status(ids, value):
@@ -2080,10 +2139,14 @@ def save_shots(report_id, shots):
     if used + sum(len(raw) for _, raw in shots) > SHOT_TOTAL_BYTES:
         raise CapacityError("The screenshot folder is full. Remove some screenshots first.")
     names = []
-    for ext, raw in shots:
-        names.append(f"{report_id}-{secrets.token_hex(6)}.{ext}")
-        with open(os.path.join(SHOT_DIR, names[-1]), "wb") as f:
-            f.write(raw)
+    try:
+        for ext, raw in shots:
+            names.append(f"{report_id}-{secrets.token_hex(6)}.{ext}")
+            with open(os.path.join(SHOT_DIR, names[-1]), "wb") as f:
+                f.write(raw)
+    except OSError:
+        delete_shots(names)
+        raise
     return names
 
 
@@ -2104,9 +2167,7 @@ def admin_add_feedback(body):
     context = {"game": game} if game else {}
     extra = {k: fields[k] for k in ("note", "priority") if fields.get(k)}
     shots = decode_shots(body.get("add_images", []))
-    entry = append_feedback(fields["kind"], fields["text"], fields.get("name"), context, source="admin", **extra)
-    if shots:   # the files are named after the report, so they are attached once it has its number
-        admin_update_feedback({"ids": [entry["id"]], "add_images": body["add_images"]})
+    entry = append_feedback(fields["kind"], fields["text"], fields.get("name"), context, shots=shots, source="admin", **extra)
     return {"ok": True, "id": entry["id"]}
 
 
@@ -2118,32 +2179,61 @@ def import_feedback(body):
         raise GameError("Name the inbox the reports come from.")
     if not isinstance(items, list) or len(items) > 2000:
         raise GameError("Send a list of up to 2,000 reports.")
-    local = list_feedback()["items"]
-    have = {(e["origin"]["source"], e["origin"]["id"]) for e in local if isinstance(e.get("origin"), dict)}
-    texts = {(e.get("kind"), e.get("text"), round(e.get("at", 0))) for e in local}   # the same report, copied by hand
-    added, done = [], []
-    for item in sorted((i for i in items if isinstance(i, dict) and type(i.get("id")) is int), key=lambda i: i["id"]):
-        kind, text, at = item.get("kind"), str(item.get("text") or "").strip()[:2000], item.get("at")
-        if kind not in FEEDBACK_KINDS or not text or type(at) not in (int, float):
-            continue
-        if (source, item["id"]) in have or (kind, text, round(at)) in texts:
-            continue
-        context = item.get("context") if isinstance(item.get("context"), dict) else {}
-        if len(json.dumps(context)) > 10_000:
-            context = {"note": "details too large, dropped"}
-        extra = {"origin": {"source": source, "id": item["id"]}}
-        if item.get("priority") in FEEDBACK_PRIORITIES:
-            extra["priority"] = item["priority"]
-        if isinstance(item.get("note"), str) and item["note"].strip():
-            extra["note"] = item["note"].strip()[:4000]
-        entry = append_feedback(kind, text, clean_feedback_name(item.get("name")), context, at=at, **extra)
-        have.add((source, item["id"]))
-        added.append(entry["id"])
-        if item.get("status") == "done":
-            done.append(entry["id"])
-    if done:
-        with FEEDBACK_LOCK:
-            write_feedback_status(done, "done")
+    for position, item in enumerate(items, 1):
+        if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
+            raise GameError(f"Invalid report ID at import position {position}.")
+        at = item.get("at")
+        if (item.get("kind") not in FEEDBACK_KINDS or not str(item.get("text") or "").strip()
+                or type(at) not in (int, float) or (type(at) is float and not math.isfinite(at))):
+            raise GameError(f"Invalid kind, text or time for imported report #{item['id']}.")
+    # Serialize the read, deduplication and append with all other inbox writes. A
+    # single scan also avoids rereading the whole file for every imported item.
+    with FEEDBACK_LOCK:
+        try:
+            size = os.path.getsize(FEEDBACK_FILE)
+            seen, have, line_count, max_id = set(), set(), 0, 0
+            with open(FEEDBACK_FILE, encoding="utf-8") as f:
+                for line_count, line in enumerate(f, 1):
+                    entry = parse_feedback_line(line, line_count, seen)
+                    max_id = max(max_id, entry["id"])
+                    origin = entry.get("origin")
+                    if isinstance(origin, dict):
+                        have.add((origin.get("source"), origin.get("id")))
+        except FileNotFoundError:
+            size, line_count, max_id, have = 0, 0, 0, set()
+        except UnicodeDecodeError as error:
+            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
+        added, new_lines = [], []
+        next_id = max(line_count, max_id) + 1
+        statuses = feedback_status()
+        for item in sorted(items, key=lambda i: i["id"]):
+            kind, text, at = item.get("kind"), str(item.get("text") or "").strip()[:2000], item.get("at")
+            if (source, item["id"]) in have:
+                continue
+            context = item.get("context") if isinstance(item.get("context"), dict) else {}
+            if len(json.dumps(context)) > 10_000:
+                context = {"note": "details too large, dropped"}
+            extra = {"origin": {"source": source, "id": item["id"]}}
+            if item.get("status") == "done":
+                extra["imported_done"] = True
+            if item.get("priority") in FEEDBACK_PRIORITIES:
+                extra["priority"] = item["priority"]
+            if isinstance(item.get("note"), str) and item["note"].strip():
+                extra["note"] = item["note"].strip()[:4000]
+            while str(next_id) in statuses:
+                next_id += 1
+            report_id = next_id
+            next_id += 1
+            entry = {"id": report_id, "at": at, "kind": kind, "text": text,
+                     "name": clean_feedback_name(item.get("name")), "context": context, **extra}
+            new_lines.append(json.dumps(entry, ensure_ascii=False) + "\n")
+            have.add((source, item["id"]))
+            added.append(report_id)
+        if size + sum(len(line.encode("utf-8")) for line in new_lines) > FEEDBACK_MAX_BYTES:
+            raise CapacityError("The feedback inbox is full.")
+        if new_lines:
+            with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
+                f.writelines(new_lines)
     return {"ok": True, "added": added}
 
 
@@ -2166,20 +2256,24 @@ def admin_update_feedback(body):
     if status == "open":   # reopened: whatever was waiting to be checked didn't do it
         fields["verify"] = False
     with FEEDBACK_LOCK:
+        if status:
+            feedback_status()  # refuse before editing reports if the status file needs repair
         try:
             with open(FEEDBACK_FILE, encoding="utf-8") as f:
                 lines = f.readlines()
         except FileNotFoundError:
             lines = []
-        found, changed, added, dropped = set(), False, [], []
-        for n, line in enumerate(lines):
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
-                continue   # kept as it is: new ids come from the number of lines, so none may be dropped
+        except UnicodeDecodeError as error:
+            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
+        seen = set()
+        entries = [parse_feedback_line(line, number, seen) for number, line in enumerate(lines, 1)]
+        known_ids = {e["id"] for e in entries}
+        if ids - known_ids:
+            raise GameError("Unknown report IDs: " + ", ".join(map(str, sorted(ids - known_ids))))
+        changed, added, dropped = False, [], []
+        for n, e in enumerate(entries):
             if e.get("id") not in ids:
                 continue
-            found.add(e["id"])
             new = {k: v for k, v in fields.items() if k != "game" and v != e.get(k, {"name": None, "verify": False}.get(k, ""))}
             if "game" in fields:
                 ctx = e.get("context") if isinstance(e.get("context"), dict) else {}
@@ -2211,8 +2305,6 @@ def admin_update_feedback(body):
             e.update(new, edited_at=time.time())
             lines[n] = json.dumps(e, ensure_ascii=False) + "\n"
             changed = True
-        if ids - found:
-            raise GameError("Unknown report IDs: " + ", ".join(map(str, sorted(ids - found))))
         if changed:
             tmp = FEEDBACK_FILE + ".tmp"
             try:
@@ -2675,7 +2767,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(401, {"error": "Sign in first."})
                 return self.send_json(404, {"error": "Not found"})
             if url.path == "/api/admin/feedback":
-                return self.send_json(200, {**list_feedback(), "remote": not self.admin_local()})
+                try:
+                    return self.send_json(200, {**list_feedback(), "remote": not self.admin_local()})
+                except FeedbackStorageError as error:
+                    return self.send_json(503, {"error": str(error)})
             if url.path == "/api/admin/doodle-review":
                 return self.send_json(200, list_doodle_review())
             return self.send_shot((parse_qs(url.query).get("name") or [""])[0])
@@ -2693,7 +2788,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/feedback":
             if not self.local():
                 return self.send_json(403, {"error": "Open the feedback inbox on the device running the server."})
-            return self.send_json(200, list_feedback())
+            try:
+                return self.send_json(200, list_feedback())
+            except FeedbackStorageError as error:
+                return self.send_json(503, {"error": str(error)})
         if url.path == "/api/health":
             if not self.local():
                 return self.send_json(403, {"error": "Health numbers are for the device running the server."})
@@ -2829,6 +2927,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, route(body))
         except CapacityError as e:
             self.send_json(503, {"error": str(e)}, retry_after=30)
+        except FeedbackStorageError as e:
+            message = "Feedback is temporarily unavailable. Please try again later." if path == "/api/feedback" else str(e)
+            self.send_json(503, {"error": message})
         except GameError as e:
             self.send_json(400, {"error": str(e)})
         except json.JSONDecodeError:

@@ -140,5 +140,30 @@ for _ in range(5000):
     g.bot_tick()
 check("bots can win a level race", r.phase == "over" and r.result[0] and r.result[0].g.cleared >= 3, r.result)
 
+# #792: when you lead, the prank goes to your closest challenger, every time
+r = Room(3)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(4))
+a, b, c = r.players["p0"], r.players["p1"], r.players["p2"]
+a.g.score, b.g.score, c.g.score = 900, 600, 100
+for _ in range(3):
+    g.act(a, {"type": "prank"})
+check("#792 the leader's pranks hit the runner-up", len(b.g.events) == 3 and not c.g.events)
+# #796: best chain and balls lost reach the board and the result log
+g.act(b, {"type": "miss"}); g.act(b, {"type": "progress", "score": 650, "level": 1, "left": 20, "chain": 9})
+row = next(x for x in g.board() if x["id"] == "p1")
+check("#796 the board carries best chain and misses", row["chain"] == 9 and row["misses"] == 1)
+g.on_timeout()
+check("#796 the finish logs everyone's stats", any(t.startswith("📊") and "P1 🔗9 · 💥1" in t for t in r.log), r.log[-2:])
+# #793: steel slows a bot down
+r = Room(1, ("normal",))
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(5))
+bot = r.players["p0"]
+random.seed(7); bot.g.level = 1; t0 = bot.g.vt; g.bot_step(bot, 0); plain = bot.g.vt - t0
+g.levels[0] = ["#" * 10] * 3 + list(g.levels[0][3:])
+bot.g.burst = 0; random.seed(7); t0 = bot.g.vt; g.bot_step(bot, 0); steel = bot.g.vt - t0
+check("#793 a steel-heavy level slows a bot", steel > plain * 2, (plain, steel))
+
 print("all ok" if not fails else "FAILED")
 sys.exit(1 if fails else 0)

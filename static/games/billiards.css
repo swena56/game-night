@@ -148,3 +148,10 @@ body.focus #game .layout:has(.bl-fill) .bl-side:not(.open) .bl-tablevol { displa
 @media (max-width: 520px) { .bl-scrubshot { font-size: 9px; white-space: normal; max-width: 74px; line-height: 1.1; } }
 /* #1513: the two groups still up on an open table */
 .bl-rack.bl-open { background: #ffffff05; padding: 3px 8px; }
+/* #2188: the drill's goal and score, the practice table's buttons, the match recap */
+.bl-drill { margin: 6px 0; padding: 6px 8px; border-radius: 10px; background: #ffd1661a; }
+.bl-drill[hidden], .bl-recap[hidden], .bl-practice[hidden] { display: none; }
+.bl-drill p { margin: 4px 0 0; }
+.bl-practice { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.bl-practice button, .bl-practice select { padding: 4px 8px; font-size: 13px; }
+.bl-recap { display: grid; gap: 2px; margin: 6px 0; padding: 6px 8px; border-radius: 10px; background: #ffffff0d; font-size: 13px; }

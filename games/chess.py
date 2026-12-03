@@ -185,14 +185,18 @@ def in_check(pos):
 
 
 def insufficient(b):
+    """No sequence of legal moves can mate: a bare king v king and at most one minor piece, or only bishops left
+    and every one of them on the same colour of square (#812). K+N+N v K stays playable: a mate exists there."""
     minors = []
-    for row in b:
-        for p in row:
+    for r, row in enumerate(b):
+        for c, p in enumerate(row):
             if p and p[1] != "K":
                 if p[1] in "PRQ":
                     return False
-                minors.append(p)
-    return len(minors) <= 1
+                minors.append((p[1], (r + c) % 2))
+    if len(minors) <= 1:
+        return True
+    return all(k == "B" for k, _ in minors) and len({sq for _, sq in minors}) == 1
 
 
 HILL = {(3, 3), (3, 4), (4, 3), (4, 4)}  # d5 e5 d4 e4: King of the Hill's centre
@@ -202,13 +206,22 @@ def on_hill(b, color):
     return find_king(b, color) in HILL
 
 
-def evaluate(b, me, hill=False):
+def evaluate(b, me, hill=False, checks=None):
     score = 0
+    if checks is not None:  # 3️⃣ Three-check: each check given is worth most of a minor piece, the second far more
+        for side, sign in ((me, 1), (other(me), -1)):
+            score += sign * (0, 220, 700, MATE)[min(3, checks[side])]
     if hill:  # 👑 King of the Hill: a king nearer the centre is worth a lot more
         for side, sign in ((me, 1), (other(me), -1)):
             k = find_king(b, side)
             if k:
                 score += sign * int(40 * (3.5 - (abs(3.5 - k[0]) + abs(3.5 - k[1])) / 2))
+                # one king step from a hill square nobody guards: that walk wins next move (#814)
+                for hr, hc in HILL:
+                    if max(abs(hr - k[0]), abs(hc - k[1])) == 1 and not (b[hr][hc] and b[hr][hc][0] == side) \
+                            and not attacked(b, hr, hc, other(side)):
+                        score += sign * (900 if side != me else 300)
+                        break
     kings, pieces = {}, {"w": 0, "b": 0}
     for r in range(8):
         for c in range(8):
@@ -235,13 +248,43 @@ def evaluate(b, me, hill=False):
     return score
 
 
-def search(pos, depth, alpha, beta, deadline, hill=False):
+QDEPTH = 4  # plies of captures searched past the horizon (#813)
+
+
+def quiesce(pos, alpha, beta, deadline, hill=False, depth=QDEPTH, checks=None):
+    """#813: past the horizon, keep playing captures (best victim first) until the position is quiet, so a bot
+    doesn't stop counting halfway through a trade. 'Stand pat' lets the side to move decline every capture."""
+    if time.time() > deadline:
+        raise Timeout
+    stand = evaluate(pos.b, pos.turn, hill, checks)
+    if stand >= beta or depth == 0:
+        return stand
+    alpha = max(alpha, stand)
+    caps = [m for m in pseudo(pos) if pos.b[m[2]][m[3]] or m[4]]
+    caps.sort(key=lambda m: -(VALUE[pos.b[m[2]][m[3]][1]] if pos.b[m[2]][m[3]] else 800) * 10 + VALUE[pos.b[m[0]][m[1]][1]] // 10)
+    for m in caps:
+        target = pos.b[m[2]][m[3]]
+        if target and target[1] == "K":
+            return MATE
+        n, _ = apply(pos, m)
+        val = -quiesce(n, -beta, -alpha, deadline, hill, depth - 1, checks)
+        if val >= beta:
+            return val
+        alpha = max(alpha, val)
+    return alpha
+
+
+def search(pos, depth, alpha, beta, deadline, hill=False, checks=None, quiet=True):
+    """Negamax with alpha-beta. checks: Three-check counts {"w": n, "b": n} so the search itself sees a third check
+    coming (#814); quiet=False skips the capture search at the leaves (the review keeps its old, quick count)."""
     if time.time() > deadline:
         raise Timeout
     if hill and on_hill(pos.b, other(pos.turn)):
         return -MATE  # the side that just moved has climbed the hill
+    if checks is not None and checks[other(pos.turn)] >= 3:
+        return -MATE  # the side that just moved gave its third check
     if depth == 0:
-        return evaluate(pos.b, pos.turn, hill)
+        return quiesce(pos, alpha, beta, deadline, hill, QDEPTH, checks) if quiet else evaluate(pos.b, pos.turn, hill, checks)
     moves = pseudo(pos)
     moves.sort(key=lambda m: -VALUE[pos.b[m[2]][m[3]][1]] if pos.b[m[2]][m[3]] else 0)
     best = -MATE * 2
@@ -250,7 +293,10 @@ def search(pos, depth, alpha, beta, deadline, hill=False):
         if target and target[1] == "K":
             return MATE  # the previous move left a king en prise
         n, _ = apply(pos, m)
-        val = -search(n, depth - 1, -beta, -alpha, deadline, hill)
+        after = checks
+        if checks is not None and in_check(n):
+            after = {**checks, pos.turn: checks[pos.turn] + 1}
+        val = -search(n, depth - 1, -beta, -alpha, deadline, hill, after, quiet)
         if val > best:
             best = val
         alpha = max(alpha, val)
@@ -331,7 +377,7 @@ def review_trail(trail, hill=False, pause=0.01):
                 elif mate_in_one(n):  # …or lets the rival mate straight away
                     v = -2000
                 else:
-                    v = -search(n, REVIEW_DEPTH - 1, -MATE * 2, MATE * 2, deadline, hill)
+                    v = -search(n, REVIEW_DEPTH - 1, -MATE * 2, MATE * 2, deadline, hill, quiet=False)
                 scored.append((max(-2000, min(2000, v)), m))
         except Timeout:
             continue
@@ -412,7 +458,7 @@ class Chess(Undo, Game):
     def left(self, pid):
         t = self.clock[pid]
         if pid == self.room.turn and self.room.phase == "playing":
-            t -= time.time() - self.turn_at
+            t -= (getattr(self.room, "paused", 0) or time.time()) - self.turn_at  # #811: paused, the clock stands still
         return max(0.0, t)
 
     def spent(self, pid):
@@ -593,6 +639,7 @@ class Chess(Undo, Game):
             "used": {pid: round(self.spent(pid), 1) for pid in self.seats} if self.used and not self.clock else None,
             "hill": self.hill(), "checks": dict(self.checks) if self.three() else None, "undo": None if self.clock else self.undo_view(p),
             "review": self.review_view(),
+            "played": [list(m[:4]) + [m[4]] for _, m in self.trail],
         }}
 
     # -- bot
@@ -619,10 +666,13 @@ class Chess(Undo, Game):
                 for m in moves:
                     n, _ = apply(self.pos, m)
                     repeat = 150 if ahead and n.key() in self.seen else 0  # don't drift into a draw
-                    gives = 0
-                    if self.three() and in_check(n):  # 3️⃣ checks count: the third wins, the others are worth chasing
-                        gives = 5000 if self.checks[self.pos.turn] + 1 >= self.CHECKS_TO_WIN else 60
-                    scored.append((-search(n, depth - 1, -MATE * 2, MATE * 2, deadline, self.hill())
+                    gives, counts = 0, None
+                    if self.three():  # 3️⃣ the search counts checks itself (#814); the third wins on the spot
+                        counts = dict(self.checks)
+                        if in_check(n):
+                            counts[self.pos.turn] += 1
+                            gives = 5000 if counts[self.pos.turn] >= self.CHECKS_TO_WIN else 0
+                    scored.append((-search(n, depth - 1, -MATE * 2, MATE * 2, deadline, self.hill(), counts, p.bot != "easy")
                                    - repeat + gives + random.uniform(0, noise), m))
                 scored.sort(key=lambda x: -x[0])
                 best = scored[0][1]

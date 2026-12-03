@@ -264,6 +264,14 @@ function formatRetryWait(secs) {
   return rem ? `${m}m ${rem}s` : `${m}m`;
 }
 
+function newFeedbackRequestId() {
+  try {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch { return null; } // older browsers still send feedback without retry deduplication
+}
+
 async function reportForm(kind, retry = {}) {
   const {
     draft = '', includeDetails = true, endorsed = false,
@@ -358,28 +366,26 @@ async function reportForm(kind, retry = {}) {
   const selected = body.querySelector('input[name=reportKind]:checked').value;
   const chosen = perfect.checked ? 'idea' : selected;
   const note = perfect.checked ? `👍 Perfect as is: ${game.name}` : text.value;
+  const submittedName = S?.me.name || $('#name').value;
+  const submittedContext = payloadContext();
+  const fingerprint = JSON.stringify([chosen, note.trim(), submittedName, submittedContext]);
+  const requestId = retry.sentFingerprint && retry.sentFingerprint === fingerprint
+    ? retry.requestId : newFeedbackRequestId();
   const reopen = (extra = {}) => reportForm(selected, {
-    draft: text.value, includeDetails: include.checked, endorsed: perfect.checked, game, gameContext, ...extra,
+    draft: text.value, includeDetails: include.checked, endorsed: perfect.checked, game, gameContext,
+    requestId, sentFingerprint: fingerprint, ...extra,
   });
   if (note.trim().length < 5) {
     toast('Please describe it in a few words.');
     return reopen({ errorMsg: 'Please describe it in a few words.' });
   }
   const gameId = baseGameId();
+  let res;
   try {
-    const res = await api('/api/feedback', {
-      kind: chosen, text: note, name: S?.me.name || $('#name').value,
-      context: payloadContext(),
+    res = await api('/api/feedback', {
+      kind: chosen, text: note, name: submittedName,
+      context: submittedContext, ...(requestId && { request_id: requestId }),
     });
-    if (gameId) store('feedbackGames', [...new Set([...(load('feedbackGames') || []), gameId])]);
-    const unlocked = Profile.unlockNextGame(gameId);
-    if (unlocked) {
-      if (S) quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
-      if (typeof fillSoloGames === 'function') fillSoloGames();
-    }
-    if (S?.phase === 'lobby' && !$('#lobby').hidden) renderLobby();
-    const baseMsg = `Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`;
-    toast(unlocked ? `${baseMsg} 🔓 Unlocked ${unlocked.icon} ${unlocked.name}!` : baseMsg);
   } catch (e) {
     const retryAfter = e.retryAfter || 0;
     const nextRetryAt = retryAfter > 0 ? Date.now() + retryAfter * 1000 : 0;
@@ -389,6 +395,22 @@ async function reportForm(kind, retry = {}) {
     toast(msg);
     return reopen({ errorMsg: msg, retryAt: nextRetryAt });
   }
+  // The server accepted the report. Local progress is optional and must not
+  // make a successful submission look like a failed one that needs resending.
+  let unlocked = null;
+  try {
+    if (gameId) store('feedbackGames', [...new Set([...(load('feedbackGames') || []), gameId])]);
+    unlocked = Profile.unlockNextGame(gameId);
+    if (unlocked) {
+      if (S) quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
+      if (typeof fillSoloGames === 'function') fillSoloGames();
+    }
+    if (S?.phase === 'lobby' && !$('#lobby').hidden) renderLobby();
+  } catch (e) {
+    console.warn('Feedback was sent, but local progress could not be updated.', e);
+  }
+  const baseMsg = `Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`;
+  toast(unlocked ? `${baseMsg} 🔓 Unlocked ${unlocked.icon} ${unlocked.name}!` : baseMsg);
 }
 const logHasEntries = () => $('#log').childElementCount > 0;
 function show(id) {
@@ -584,6 +606,8 @@ const SFX = {
   lock: () => { tone(1000, 1000, 0.03, 'triangle', 0.06); tone(520, 520, 0.05, 'triangle', 0.06, 0.03); },
   wrong: () => { tone(220, 160, 0.18, 'triangle', 0.08); tone(208, 150, 0.18, 'triangle', 0.07, 0.02); },
   // air hockey: a hard plastic puck clack (louder for a harder hit), a dull rail knock, a crowd swell and a groan
+  bbpad: (k = 0) => { noise(0.025, 3200 + 2200 * k, 2.2, 0.26); tone(1200 + 1100 * k, 800 + 900 * k, 0.04, 'square', 0.028); },   // #795: climbs with chain and speed
+  bbwarn: () => { tone(880, 880, 0.07, 'triangle', 0.07); tone(660, 660, 0.09, 'triangle', 0.07, 0.11); },   // #795: a power-up about to end
   puck: (hard = 0) => { noise(0.025, 3400, 2.2, 0.28 + hard * 0.2); tone(1500, 900, 0.03, 'square', 0.025 + hard * 0.02); },
   // pinball: a pop bumper's bright electric boing (pitch by bumper), a slingshot's rubber thwack
   pbumper: (n = 0) => { const f = (640 + (n % 100 % 3) * 150) * 2 ** (Math.max(0, Math.min(8, Math.floor(n / 100)) - 1) / 12); tone(f * 1.8, f, 0.11, 'square', 0.04); tone(f * 2.7, f * 1.5, 0.07, 'triangle', 0.05, 0.01); noise(0.02, 3000, 1.5, 0.15); },
@@ -612,6 +636,7 @@ const SFX = {
   hbspy: () => { tone(1200, 1800, 0.18, 'sine', 0.05); tone(1800, 2400, 0.12, 'sine', 0.03, 0.1); },
   hbdash: () => { noise(0.18, 2200, 0.7, 0.3); tone(500, 900, 0.14, 'triangle', 0.04); },
   hbslay: () => { noise(0.08, 3800, 1.4, 0.4); tone(1400, 300, 0.22, 'sawtooth', 0.05, 0.02); [392, 311].forEach((f, i) => tone(f, f, 0.25, 'triangle', 0.07, 0.18 + i * 0.12)); },
+  hbclash: () => { noise(0.06, 4200, 1.6, 0.35); [1760, 2350].forEach((f, i) => tone(f, f * 0.97, 0.3, 'square', 0.025, i * 0.012)); tone(220, 110, 0.12, 'triangle', 0.06); },   // #2207: swords meet
   hbbanner: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.1, i * 0.09)); noise(0.4, 1800, 0.4, 0.15, 0.3); },
   cheer: () => { noise(0.9, 1400, 0.35, 0.18); [659, 784, 988].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.08, 0.12 + i * 0.09)); },
   groan: () => { tone(330, 196, 0.5, 'triangle', 0.07); tone(262, 165, 0.5, 'triangle', 0.05, 0.04); },

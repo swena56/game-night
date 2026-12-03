@@ -91,8 +91,12 @@ python3 fetch_feedback.py                # List all reports
 python3 fetch_feedback.py --merge        # Copy new ones into the local inbox (local server running)
 ```
 
-A merged report keeps its text, time and details and records its Droplet ID, so merging
-again adds only new reports. Resolving it locally does not resolve it on the Droplet.
+A merged report keeps its text, time and details and records its source name and public report ID,
+shown on its card in the admin tool. Merging again adds only new reports. Resolving it
+locally does not resolve it on the Droplet. Use the public ID when resolving there. Imports deduplicate by source name and report ID; a manually copied report may appear twice.
+Large inboxes are imported in batches. If a merge is interrupted, run the same command again;
+previously imported reports are skipped. An invalid report stops its batch and the CLI identifies it;
+correct the source report before retrying.
 
 Fix and verify the report locally, deploy, and reproduce the original scenario
 at the public URL. Close only reports verified on that instance.
@@ -526,20 +530,30 @@ or the ❓ How-to-play dialog during a game ("Something wrong with …?").
   phase, settings, bot levels, the last few log lines, screen size, browser, and the **last 5 JavaScript
   errors** the page hit. The seat token and player id are never sent.
 - **Storage:** reports are appended to `data/feedback.jsonl`, one JSON object per line, with done/open
-  status in `data/feedback-status.json`. The server console prints each new report as it arrives.
+  status overrides in `data/feedback-status.json` (imported reports retain their initial status in the inbox). The server console prints each new report as it arrives.
+- **Retries:** when the browser supports secure random numbers, retrying an unchanged report in the
+  reopened form uses the same request ID, so a report saved before a lost response is not added twice.
+  Changing its text, kind, name or included details starts a new request. Closing the form and starting over, reloading the page,
+  or using an older browser without secure random numbers does not preserve that retry protection.
 - **Limits:** 5 reports per 10 minutes per address, 2000 characters each, and details are capped.
 - **Reading them:** open **http://localhost:8000/feedback.html on the device running the server.** The
   inbox filters open, done, bugs and ideas, expands details, and marks reports done. The inbox and its
   data API only answer the server's own device (loopback), so players can't read each other's reports.
   If you ever put the server behind a reverse proxy, all requests look local, so protect the inbox
   another way.
+- **Recovery:** if the inbox reports a damaged line or invalid status file, keep copies of both files
+  before repairing them. Restore the affected records from a known-good backup where possible, and
+  reconcile reports or status changes made since that backup. Each inbox line must contain one JSON
+  object with its original positive integer ID and end in a newline; the status file is a JSON object
+  mapping IDs to `open` or `done`. Do not remove or renumber lines: IDs connect reports, statuses,
+  screenshots, and queue history. Reload the inbox and check the affected reports after repair.
 
 ### Feedback admin tool
 
 Open **http://localhost:8000/admin.html** on the device running the server to review, add, edit and resolve
 reports. The **Review Doodle Dash drawings** link opens a picture library with answer, category, retired status, search and filters; mark drawings that need fixing. Open a picture to rename its answer, draw or remove strokes, and preview its drawing animation. Edits are stored in `data/doodle-edits.json` and take effect after a server restart; renaming removes the previous answer’s synonyms. Marks are saved in `data/doodle-review.json` and can be cleared after a fix.
-- **Review:** filter by status, kind, priority or game, search (or type `#12`), sort, or group by game.
-- **Work in bulk:** tick reports (or all shown) to resolve, reopen, set priority, or copy them as a list.
+- **Review:** filter by status, kind, priority or game, search (use `#12` for a local ID or `origin:#12` for a source ID), sort, or group by game.
+- **Work in bulk:** tick reports (or all shown) to resolve, reopen, set priority, or copy them as a list. The inbox initially shows 50 matching reports; use **Show next** to reveal more. Bulk actions only affect selected reports currently shown.
 - **Add and edit:** add your own bugs and ideas, and give any report a priority and a private note. When you
   edit a report's text, the original is kept. Table suggestions can't be added here or change kind.
 - **Screenshots:** paste one (Ctrl+V) while typing in the add or edit form, or use **📎 Add screenshot**.

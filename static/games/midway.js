@@ -529,12 +529,16 @@ UI.midway = (() => {
     }
     // #753: a compact streak badge in the top display, readable on a narrow phone
     const streak = $('mwStreak');
-    streak.hidden = !(b && V.kind === 'hoops' && b.streak > 0 && V.stage !== 'between');
-    if (!streak.hidden) { streak.textContent = b.streak >= V.hotAt ? `🔥×2 ${b.streak}` : `🔥${b.streak}`; streak.classList.toggle('on', b.streak >= V.hotAt); }
+    // #2205: the badge keeps its slot (only fades) so the centred scoreboard doesn't jump when a streak starts or ends
+    streak.hidden = !(b && V.kind === 'hoops');
+    const streakOn = !streak.hidden && b.streak > 0 && V.stage !== 'between';
+    streak.style.visibility = streakOn ? '' : 'hidden';
+    if (streakOn) { streak.textContent = b.streak >= V.hotAt ? `🔥×2 ${b.streak}` : `🔥${b.streak}`; streak.classList.toggle('on', b.streak >= V.hotAt); }
     // #756: with rivals, where you stand and by how much
     const rank = $('mwRank');
     const mine = V.booths[V.me];
-    rank.hidden = !(V.kind === 'hoops' && mine && V.seats.length > 1 && V.stage !== 'count');
+    rank.hidden = !(V.kind === 'hoops' && mine && V.seats.length > 1);
+    rank.style.visibility = V.stage === 'count' ? 'hidden' : '';   // #2205: keep the slot through the countdown
     if (!rank.hidden) {
       const others = V.seats.filter((pid) => pid !== V.me && !V.booths[pid]?.out).map((pid) => V.booths[pid].tickets);
       const place = 1 + others.filter((t) => t > mine.tickets).length;
@@ -1223,6 +1227,9 @@ UI.midway = (() => {
         }
       }
       ck.classList.toggle('low', s <= 5);
+    } else if (V.kind === 'hoops') {
+      setLed(ck, 'TIME', '--', roundLabel);   // #2205: an empty clock box shrank the scoreboard between rounds
+      ck.classList.remove('low');
     } else { ck.textContent = ''; delete ck.dataset.led; }
     if (rackBalls.filter((ball) => ball.ready && !ball.transient).length !== availableBefore || $('mwGo').disabled === (canThrow() || canGrab())) controls();
     if (charge) { power = clamp((now - charge.start) / chargeDuration(), 0, 1); meter(); }

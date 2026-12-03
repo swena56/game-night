@@ -1140,6 +1140,29 @@ class TableSuggestionsAndTool(unittest.TestCase):
         layout = Layout(rails=(), flippers=flippers, launch=(9, 15))
         self.assertEqual([check.drain_lane(x, layout) for x in (.5, 3, 6, 8.2)], ["left_outlane", "left", "right", "right_outlane"])
 
+    def test_suggestion_retry_reuses_id_but_changed_table_is_rejected(self):
+        import copy, os, tempfile
+        from unittest.mock import patch
+        from games.base import GameError
+        import server
+        with tempfile.TemporaryDirectory() as folder:
+            inbox = os.path.join(folder, "feedback.jsonl")
+            with patch.object(server, "FEEDBACK_FILE", inbox), patch.object(server, "FEEDBACK_STATUS", os.path.join(folder, "feedback-status.json")):
+                original = self.code(self.GOOD)
+                changed = copy.deepcopy(self.GOOD)
+                changed["items"][0][1] += .2
+                request = {"kind": "table", "text": "Table suggestion: Tool Test", "request_id": "ab" * 16,
+                           "context": {"pinball_table": original}}
+                with patch("builtins.print"):
+                    first = server.submit_feedback(request)
+                    self.assertEqual(server.submit_feedback(request)["id"], first["id"])
+                    with self.assertRaisesRegex(GameError, "different feedback"):
+                        server.submit_feedback({**request, "context": {"pinball_table": self.code(changed)}})
+                    second = server.submit_feedback({**request, "request_id": "cd" * 16,
+                                                     "context": {"pinball_table": self.code(changed)}})
+                self.assertNotEqual(first["id"], second["id"])
+                self.assertEqual(len(server.list_feedback()["items"]), 2)
+
     def test_suggestions_are_checked_on_arrival_and_the_tool_reads_them(self):
         import contextlib, io, json, os, tempfile
         import server
@@ -1149,7 +1172,7 @@ class TableSuggestionsAndTool(unittest.TestCase):
         import pinball_table as tool
         with tempfile.TemporaryDirectory() as folder:
             inbox = os.path.join(folder, "feedback.jsonl")
-            with patch.object(server, "FEEDBACK_FILE", inbox), patch.object(pinball_tables, "FOLDER", folder):
+            with patch.object(server, "FEEDBACK_FILE", inbox), patch.object(server, "FEEDBACK_STATUS", os.path.join(folder, "feedback-status.json")), patch.object(pinball_tables, "FOLDER", folder):
                 result = server.submit_feedback({"kind": "table", "text": 'Table suggestion: "Tool Test" (8 parts)', "name": "Sam",
                                                  "context": {"pinball_table": self.code(self.GOOD)}})
                 self.assertEqual(result["id"], 1)

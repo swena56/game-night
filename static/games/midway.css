@@ -234,3 +234,9 @@
 .mw-stat { display: grid; justify-items: center; padding: 6px 4px; border-radius: 10px; background: #ffffff0d; }
 .mw-stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .mw-stat small { font-size: 11px; opacity: .75; }
+
+/* #2205: the scoreboard holds its shape: fixed-width rank and streak pills (they fade instead of leaving),
+   and a fixed-width points column on the side scoreboard */
+.mw-basketball .mw-hud .mw-rank { min-width: 9ch; text-align: center; justify-content: center; }
+.mw-basketball .mw-hud .mw-streak { min-width: 7.5ch; text-align: center; justify-content: center; }
+.mw-row b { min-width: 4ch; }

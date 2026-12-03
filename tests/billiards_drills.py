@@ -1,0 +1,205 @@
+"""Billiards practice table and drills (#2188): every mode starts, plays through the real engine to its end, and
+the match extras (call every shot, the recap, the best shot) behave. Run: python3 tests/billiards_drills.py"""
+import math
+import os
+import random
+import sys
+import time
+import types
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from games import billiards as b  # noqa: E402
+from games import billiards_drills as dr  # noqa: E402
+from games.base import GameError  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{f'  ({detail})' if detail else ''}")
+    if not ok:
+        fails.append(name)
+
+
+class Player:
+    def __init__(self, pid, name, bot=None):
+        self.id, self.name, self.bot = pid, name, bot
+        self.g = types.SimpleNamespace()
+        self.spectator = self.eliminated = False
+
+
+class Room:
+    def __init__(self, settings, players):
+        self.settings = dict(b.Billiards.defaults(), timer=0, **settings)
+        self.players = {p.id: p for p in players}
+        self.order = [p.id for p in players]
+        self.turn = self.deadline = self.winner = None
+        self.bot_at, self.phase, self.logs = 0.0, "playing", []
+        self.started_at = time.time()
+
+    def add_log(self, text, kind="info", **_):
+        self.logs.append(text)
+
+    def begin_turn(self, pid):
+        self.turn = pid
+
+    def advance(self):
+        self.turn = self.order[(self.order.index(self.turn) + 1) % len(self.order)]
+
+    def finish(self, winner, text):
+        self.phase, self.winner, self.turn = "over", winner.id if winner else None, None
+        self.logs.append(text)
+
+
+def game(mode, people=1, bot=True, **settings):
+    ps = [Player("a", "Ann"), Player("b", "Bo")][:people] + ([Player("z", "Robo", "normal")] if bot else [])
+    room = Room({"mode": mode, **settings}, ps)
+    g = b.Billiards(room)
+    room.game = g
+    g.check_players(ps)
+    g.start(ps, random.Random(4))
+    return g, room, {p.id: p for p in ps}
+
+
+def play(g, room, ps, limit=80):
+    """Shoot like a decent player: the best direct pot at the drill's targets, else a soft safety."""
+    n = 0
+    while room.phase == "playing" and n < limit:
+        n += 1
+        if g.ending:
+            g.bot_tick()
+            continue
+        p = ps[room.turn]
+        check_human = not p.bot
+        if not check_human:
+            raise AssertionError("a bot got a turn in a drill")
+        targets = g.legal_targets(p.id)
+        cue = None
+        if g.in_hand:
+            cue = g.place_cue(p, targets)
+        cx, cy = cue or g.pos[0]
+        shots = g.candidates(cx, cy, targets)
+        if shots:
+            _, ang, power, _ = shots[0]
+        else:
+            ang, power = g.safety(cx, cy, targets, "normal")
+        g.busy_until = 0.0
+        a = {"type": "shoot", "angle": ang, "power": power}
+        if cue:
+            a["cue"] = list(cue)
+        g.act(p, a)
+    if g.ending:
+        g.bot_tick()
+    return n
+
+
+for mode in ("lesson", "clear", "bank", "position", "escape", "trick", "daily"):
+    t0 = time.time()
+    g, room, ps = game(mode)
+    check(f"{mode}: starts with a person's turn and a goal", room.turn == "a" and bool(g.view(ps['a'])["billiards"]["drill"]["goal"]))
+    n = play(g, room, ps, 70)
+    v = g.view(ps["a"])["billiards"]["drill"]
+    finite = mode != "lesson"
+    check(f"{mode}: plays through to a result ({n} shots, {time.time() - t0:.1f}s)", room.phase == "over" or (mode == "lesson" and v["rack"] >= 0),
+          room.logs[-1] if room.phase == "over" else v)
+
+# the lesson's steps judge the cue ball, and a pot without the right finish doesn't pass
+g, room, ps = game("lesson")
+start = dict(g.pos)
+ok, _ = dr.lesson_check(g, "draw", start, {0: start[0], 1: start[1]}, [])
+check("lesson: no pot, no pass", not ok)
+gx = start[1][0] - math.sqrt(0.5) * 2 * b.R
+ok, _ = dr.lesson_check(g, "stun", start, {0: (gx, start[1][1] - math.sqrt(0.5) * 2 * b.R)}, [1])
+check("lesson: a dead stop at the contact point passes stun", ok)
+for kind in ("follow", "stun", "draw"):
+    g.drill["rack"] = [k for k, _ in dr.LESSON].index(kind)
+    dr.new_layout(g)
+    ok = False
+    for spin in ({"follow": 0.8, "stun": 0.0, "draw": -0.9}[kind],):
+        for power in (0.25, 0.35, 0.45, 0.6, 0.75):
+            pos = dict(g.pos)
+            ang = math.atan2(pos[1][1] - pos[0][1], pos[1][0] - pos[0][0])
+            final, sunk, _ = dr.sim(g, pos, ang, power, spin)
+            ok = ok or dr.lesson_check(g, kind, pos, final, sunk)[0]
+    check(f"lesson: {kind} can be done in the engine", ok)
+g.drill["rack"] = 3
+dr.new_layout(g)
+check("lesson: the side-spin step has a ring found in the engine", len(g.drill["zones"]) == 1 and g.drill["zones"][0][2] == dr.RING, (g.drill["zones"], g.drill.get("side")))
+
+# escapes are made so a kick reaches the ball, and the direct line is blocked
+g, room, ps = game("escape")
+pos = g.pos
+check("escape: the straight line to the 1 is blocked", not b.seg_clear(*pos[0], *pos[1], pos, {0, 1}))
+check("escape: a one-rail kick reaches it", dr.any_escape(g, pos))
+
+# bank detection
+g, room, ps = game("bank")
+g.pos = {0: (60.0, 30.0), 1: (100.0, 20.0)}
+frames = [[600, 300, 600, 200], [600, 300, 600, b.R * 10], [600, 300, 1200, 400], [600, 300, -1, -1]]
+check("banked: a ball that touched a rail counts", dr.banked(frames, [0, 1], 1))
+frames = [[600, 300, 1000, 500], [600, 300, 1500, 700], [600, 300, -1, -1]]
+check("banked: straight in doesn't", not dr.banked(frames, [0, 1], 1))
+
+# practice: place, undo, rerack, end; two people take turns
+g, room, ps = game("practice", people=2, bot=False)
+g.act(ps["a"], {"type": "place", "n": 1, "x": 30.0, "y": 80.0})
+check("practice: a ball goes where it's put", g.pos[1] == (30.0, 80.0))
+try:
+    g.act(ps["a"], {"type": "place", "n": 2, "x": 30.0, "y": 80.0})
+    check("practice: two balls can't share a spot", False)
+except GameError:
+    check("practice: two balls can't share a spot", True)
+before = dict(g.pos)
+g.busy_until = 0.0
+g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.6, "cue": [40.0, 50.0]})
+check("practice: two players take turns", room.turn == "b")
+g.busy_until = 0.0
+g.act(ps["b"], {"type": "undo"})
+check("practice: undo puts the last shot back", g.pos[1] == before[1])
+g.act(ps["b"], {"type": "rerack", "style": "nine"})
+check("practice: re-rack nine", len([n for n in g.pos if n]) == 9)
+g.act(ps["b"], {"type": "end"})
+g.bot_tick()
+check("practice: Finish ends it", room.phase == "over", room.logs[-1])
+
+# drills are for one person, a match for two
+try:
+    game("clear", people=2, bot=False)
+    check("a solo drill refuses two people", False)
+except GameError:
+    check("a solo drill refuses two people", True)
+try:
+    game("match", people=1, bot=False)
+    check("a match needs two", False)
+except GameError:
+    check("a match needs two", True)
+
+# daily: the same table for everyone today
+g1, _, _ = game("daily")
+g2, _, _ = game("daily")
+check("daily: the same layout for everyone", g1.pos == g2.pos and len(g1.pos) == 9, g1.drill.get("date"))
+
+# match extras: call every shot, recap, best shot
+g, room, ps = game("match", people=2, bot=False, call8="all", lucky=False)
+g.breaking, g.in_hand = False, None
+check("call every shot: calling on any shot", g.calling("a"))
+real = b.simulate
+
+
+def fake(pos, angle, speed, **kw):
+    final = {n: xy for n, xy in pos.items() if n != 3}
+    if kw.get("holes") is not None:
+        kw["holes"][3] = 2
+    return final, [3], 3, [[0] * (2 * len(pos))]
+
+
+b.simulate = fake
+g.busy_until = 0.0
+g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.5, "pocket": 4})
+check("call every shot: a ball in another pocket passes the turn", room.turn == "b", room.logs[-2:])
+b.simulate = real
+check("recap: pots and runs counted", g.stats["a"]["pots"] == 0 and g.stats["b"]["run"] == 0)
+g.tally("b", 2, False); g.tally("b", 1, False); g.tally("a", 0, True)
+check("recap: best run kept, fouls counted", g.stats["b"]["best"] == 3 and g.stats["a"]["fouls"] == 1, g.recap())
+print(f"\n{len(fails)} failed" if fails else "\nall passed")
+sys.exit(1 if fails else 0)

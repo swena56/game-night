@@ -3,6 +3,9 @@ UI.chess = (() => {
   // premove: picked during the rival's turn ([fromR, fromC, toR, toC]), sent the moment it's our turn if it's legal
   let pre = null, preSel = null, arrowFit = null;
   let S, ctx, boardEl, sel = null, promo = null, shownLast, view3d = null, slide = null, clockTimer = 0, clockAt = 0, shownTaken = null, shownW = 0;
+  // #808: stepping through the game (the board after `viewPly` moves; null = the live board) and the move to point at
+  let viewPly = null, viewArrow = null, shown = null, keyFn = null, drag = null, noClick = 0, lowTick = -1;
+  let prePromo = 'Q';   // #817: what a premoved pawn promotes to
   const want3d = () => { try { return localStorage.getItem('chess.view') !== '2d'; } catch { return true; } };
   const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
   const NAME = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' };
@@ -11,11 +14,13 @@ UI.chess = (() => {
 
   function mount(main, side) {
     sel = null; promo = null; pre = null; preSel = null; shownLast = undefined; slide = null; shownTaken = null; shownW = 0;
-    main.innerHTML = `<div id="chClock" class="ch-clocks" hidden></div><div id="chBal" class="ch-bal" aria-hidden="true"><i></i></div><div class="chess-wrap"><div class="chessboard"></div>
+    viewPly = null; viewArrow = null; drag = null; lowTick = -1;
+    main.innerHTML = `<div id="chClock" class="ch-clocks" hidden></div><div id="chBal" class="ch-bal" aria-hidden="true"><i></i></div><div id="chMat" class="ch-mat"></div><div class="chess-wrap"><div class="chessboard"></div>
       <svg id="chArrow" class="ch-arrow" viewBox="0 0 8 8" aria-hidden="true"><defs><marker id="chHead" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0 0 L4 2 L0 4 z"/></marker></defs><line marker-end="url(#chHead)"/></svg><div class="chess3d" id="ch3d" hidden></div></div>`;
     side.innerHTML = `<div class="panel">
       <div id="chStatus" class="seat-row"></div>
       <div id="chTaken" class="taken"></div>
+      <div id="chNav" class="row ch-nav" hidden></div>
       <ol id="chMoves" class="ch-moves"></ol>
       <div id="chReview" class="ch-review" hidden></div>
       <div id="chPromo" class="row promo" hidden></div>
@@ -23,15 +28,53 @@ UI.chess = (() => {
       <div id="chUndo" class="row"></div>
       <div class="row"><button id="chResign" class="danger">🏳️ Resign</button></div>
       <div class="row"><button id="chView" hidden></button></div>
-      <p class="hint left" id="chViewHint" hidden>3D: tap a piece, then its square. Drag to turn the board (with a mouse, up and down tilts it), right-drag or shift-drag to pan, scroll or pinch to zoom, or use the buttons; double-tap resets.</p></div>`;
+      <p class="hint left" id="chViewHint" hidden>3D: tap a piece, then its square, or drag the piece there. Drag the board to turn it (up and down tilts it), right-drag or shift-drag to pan, scroll or pinch to zoom, or use the buttons; double-tap resets.</p>
+      <p class="hint left ch-keys">Keys: V flat/3D · Q E turn · W S tilt · + − zoom · 0 reset · , . step through the moves · Esc back to the game. Right-click cancels a selection or premove.</p></div>`;
     boardEl = main.querySelector('.chessboard');
     for (let i = 0; i < 64; i++) {
       const sq = document.createElement('button');
       sq.className = 'csq';
-      sq.onclick = () => onSquare(i);
+      sq.onclick = () => { if (performance.now() - noClick > 400) onSquare(i); };
       boardEl.append(sq);
     }
     gridKeys(boardEl, 8);
+    // #806: drag a piece to its square (a tap-tap still works); #817: right-click cancels
+    boardEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const sq = e.target.closest?.('.csq'), i = [...boardEl.children].indexOf(sq);
+      if (i < 0 || !canDrag(i)) return;
+      drag = { i, x: e.clientX, y: e.clientY, moved: false, ghost: null };
+      boardEl.setPointerCapture?.(e.pointerId);
+    });
+    boardEl.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+        drag.moved = true;
+        pick(drag.i);
+        const src = boardEl.children[drag.i].querySelector('.piece'), r = boardEl.children[drag.i].getBoundingClientRect();
+        if (src) {
+          drag.ghost = src.cloneNode(true); drag.ghost.classList.add('ch-ghost');
+          Object.assign(drag.ghost.style, { width: r.width + 'px', height: r.height + 'px' });
+          document.body.append(drag.ghost);
+          boardEl.children[drag.i].classList.add('dragging');
+        }
+      }
+      if (drag.ghost) { const w = parseFloat(drag.ghost.style.width) / 2; drag.ghost.style.transform = `translate(${e.clientX - w}px, ${e.clientY - w}px)`; }
+    });
+    const endDrag = (e, cancel) => {
+      const d = drag; drag = null;
+      if (!d) return;
+      d.ghost?.remove(); boardEl.children[d.i]?.classList.remove('dragging');
+      if (!d.moved) return;
+      noClick = performance.now();
+      const j = cancel ? -1 : [...boardEl.children].indexOf(document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.csq'));
+      if (j >= 0 && j !== d.i) dropOn(j); else ctx.rerender();
+    };
+    boardEl.addEventListener('pointerup', (e) => endDrag(e, false));
+    boardEl.addEventListener('pointercancel', (e) => endDrag(e, true));
+    boardEl.addEventListener('contextmenu', (e) => { e.preventDefault(); cancelPick(); });
+    keyFn = (e) => onKey(e);
+    addEventListener('keydown', keyFn);
     arrowFit?.disconnect(); arrowFit = new ResizeObserver(() => S && drawArrow(S.chess.last)); arrowFit.observe(boardEl);
     $('chView').onclick = () => {
       try { localStorage.setItem('chess.view', view3d ? '2d' : '3d'); } catch {}
@@ -56,14 +99,20 @@ UI.chess = (() => {
       const want = pre, hits = moves.filter((m) => m[0] === want[0] && m[1] === want[1] && m[2] === want[2] && m[3] === want[3]);
       pre = null;
       if (hits.length) {  // a premoved pawn promotes to a queen
-        const m = hits.find((x) => !x[4] || x[4] === 'Q') ?? hits[0];
+        const m = hits.find((x) => !x[4] || x[4] === prePromo) ?? hits[0];
         setTimeout(() => ctx.quiet(ctx.act('move', { move: m })), 0);
       } else ctx.toast('Premove cancelled: it isn\'t legal now.');
     }
+    // #808: back to the live board when it's your move; otherwise the chosen position, read-only
+    const played = ch.played || [];
+    if (viewPly != null && (viewPly >= played.length || (ctx.myTurn && S.phase === 'playing'))) { viewPly = null; viewArrow = null; }
+    const browsing = viewPly != null;
+    shown = browsing ? replay(played, viewPly) : { board: ch.board, last: ch.last };
+    if (browsing) sel = null;
     const targets = new Set(sel ? moves.filter((m) => m[0] === sel[0] && m[1] === sel[1]).map((m) => m[2] * 8 + m[3]) : []);
-    const movable = new Set(moves.map((m) => m[0] * 8 + m[1]));
-    const lastKey = ch.last?.join() ?? null, animate = shownLast !== undefined && lastKey && lastKey !== shownLast;
-    shownLast = lastKey;
+    const movable = new Set(browsing ? [] : moves.map((m) => m[0] * 8 + m[1]));
+    const lastKey = ch.last?.join() ?? null, animate = !browsing && shownLast !== undefined && lastKey && lastKey !== shownLast;
+    if (!browsing) shownLast = lastKey;
     // a capture: the taken piece lingers on its square and fades off while the capturer slides in
     const taken = ch.captured.w.length + ch.captured.b.length;
     const victim = animate && shownTaken != null && taken > shownTaken
@@ -76,10 +125,10 @@ UI.chess = (() => {
     prevBoard = ch.board.map((row) => [...row]);
     [...boardEl.children].forEach((sq, i) => {
       const [r, col] = rc(i);
-      const p = ch.board[r][col];
+      const p = shown.board[r][col], lst = shown.last;
       sq.className = 'csq ' + ((r + col) % 2 ? 'dark' : 'light');
-      if (ch.last && ((ch.last[0] === r && ch.last[1] === col) || (ch.last[2] === r && ch.last[3] === col))) sq.classList.add('last');
-      if (ch.check && ch.check[0] === r && ch.check[1] === col) sq.classList.add('check');
+      if (lst && ((lst[0] === r && lst[1] === col) || (lst[2] === r && lst[3] === col))) sq.classList.add('last');
+      if (!browsing && ch.check && ch.check[0] === r && ch.check[1] === col) sq.classList.add('check');
       if (sel && sel[0] === r && sel[1] === col) sq.classList.add('sel');
       if (preSel && preSel[0] === r && preSel[1] === col) sq.classList.add('sel');
       if (pre && ((pre[0] === r && pre[1] === col) || (pre[2] === r && pre[3] === col))) sq.classList.add('premove');
@@ -103,11 +152,12 @@ UI.chess = (() => {
     });
 
     sync3d();
-    drawArrow(ch.last);
+    drawArrow(viewArrow || shown.last);
     // big moments: check (the king's square pulses) and the end of the game
     if (animate && ch.check && S.phase === 'playing') { Kit.callout('Check!', ch.turnColor === ch.me ? 'bad' : 'gold', { ms: 900 }); ctx.sfx('rise'); }
     if (castled) { Kit.callout('🏰 Castled', 'cool', { ms: 900 }); ctx.sfx('sweep'); }
     if (promoted) { Kit.callout(`♛ Promoted to a ${NAME[ch.board[ch.last[2]][ch.last[3]][1]]}!`, 'gold', { ms: 1200 }); ctx.sfx('tag'); }
+    if (animate && !castled && !promoted && !(ch.check && S.phase === 'playing')) ctx.sfx(victim ? 'capture' : 'place');   // #807
     if (S.phase === 'over' && animate && ch.hill && !ch.check && S.winner) Kit.callout('👑 King of the Hill!', S.winner === S.me.id ? 'gold' : 'bad', { sound: S.winner === S.me.id ? 'fanfare' : 'thud', ms: 1800 });
     if (S.phase === 'over' && animate && ch.checks && S.winner && ch.checks.w + ch.checks.b && Math.max(ch.checks.w, ch.checks.b) >= 3) Kit.callout('3️⃣ Third check!', S.winner === S.me.id ? 'gold' : 'bad', { sound: S.winner === S.me.id ? 'fanfare' : 'thud', ms: 1800 });
     else if (S.phase === 'over' && animate && ch.check) Kit.callout('♚ Checkmate!', S.winner === S.me.id ? 'gold' : 'bad', { sound: S.winner === S.me.id ? 'fanfare' : 'thud', ms: 1800 });
@@ -119,6 +169,13 @@ UI.chess = (() => {
       const x = ctx.el('button', 'ghost-btn', '✕');
       x.onclick = () => { pre = preSel = null; ctx.rerender(); };
       $('chStatus').append(ctx.el('span', 'ch-pre', pre ? ` · ⏩ Premove ${sqName(pre[0], pre[1])}→${sqName(pre[2], pre[3])}` : ' · ⏩ Premove: pick a square'), x);
+      const pawn = pre && ch.board[pre[0]][pre[1]]?.[1] === 'P' && (pre[2] === 0 || pre[2] === 7);
+      if (pawn) {   // #817: a premoved pawn on its last step: pick what it becomes
+        const pb = ctx.el('button', 'ghost-btn ch-prepromo', `= ${GLYPH[prePromo]}${TEXT}`);
+        pb.title = 'Promote to (tap to change)';
+        pb.onclick = () => { prePromo = 'QRBN'['QRBN'.indexOf(prePromo) + 1] || 'Q'; ctx.rerender(); };
+        $('chStatus').append(pb);
+      }
     }
     // captured material, most valuable first, and who is ahead (+N in pawns)
     const VAL = { Q: 9, R: 5, B: 3, N: 3, P: 1, K: 0 };
@@ -139,12 +196,38 @@ UI.chess = (() => {
     bal.title = lead ? `${lead > 0 ? 'White' : 'Black'} is ${Math.abs(lead)} ahead in material` : 'Material is level';
     $('chTaken').innerHTML = '';
     $('chTaken').append(tray('White took:', 'b', lead), tray('Black took:', 'w', -lead));
+    const mat = $('chMat'), mineC = ch.me || 'w', foeC = mineC === 'w' ? 'b' : 'w', myLead = mineC === 'w' ? lead : -lead;
+    const strip = (color, plus, label) => `<span class="ch-mat-side"><small>${label}</small>${[...ch.captured[color]].sort((a, b) => VAL[b] - VAL[a]).map((k) => `<i class="piece ${color} p${k}">${GLYPH[k]}${TEXT}</i>`).join('')}${plus > 0 ? `<b>+${plus}</b>` : ''}</span>`;
+    const matHtml = (ch.captured.w.length + ch.captured.b.length)
+      ? strip(foeC, myLead, ch.me ? 'You' : (mineC === 'w' ? 'White' : 'Black')) + strip(mineC, -myLead, ch.me ? 'Rival' : (foeC === 'w' ? 'White' : 'Black')) : '';
+    if (mat.innerHTML !== matHtml) mat.innerHTML = matHtml;
+    mat.hidden = !matHtml;
 
     const list = $('chMoves'), sans = ch.sans || [];
     list.innerHTML = '';
-    for (let i = 0; i < sans.length; i += 2) list.append(ctx.el('li', '', sans.slice(i, i + 2).join('  ')));
+    const canBrowse = played.length === sans.length;
+    for (let i = 0; i < sans.length; i += 2) {
+      const li = ctx.el('li', '');
+      for (const k of [i, i + 1]) {
+        if (k >= sans.length) break;
+        const b = ctx.el(canBrowse ? 'button' : 'span', 'ch-mv' + (viewPly === k + 1 ? ' on' : ''), sans[k]);
+        if (canBrowse) { b.type = 'button'; b.onclick = () => browse(k + 1); }
+        li.append(b);
+      }
+      list.append(li);
+    }
     list.hidden = !sans.length;
-    list.scrollTop = list.scrollHeight;
+    if (!browsing) list.scrollTop = list.scrollHeight;
+    const nav = $('chNav');
+    nav.hidden = !canBrowse || !played.length;
+    nav.innerHTML = '';
+    if (!nav.hidden) {
+      const btn = (t, title, ply, off) => { const b = ctx.el('button', 'ghost-btn', t); b.title = title; b.disabled = off; b.onclick = () => browse(ply); return b; };
+      const at = browsing ? viewPly : played.length;
+      nav.append(btn('⏮', 'The start', 0, at === 0), btn('◀', 'Back a move (,)', Math.max(0, at - 1), at === 0),
+        ctx.el('span', 'ch-navat', browsing ? `Move ${at}/${played.length}` : 'Live'),
+        btn('▶', 'Forward a move (.)', at + 1, !browsing), btn('⏭', 'Back to the game (Esc)', null, !browsing));
+    }
 
     // 🔎 after the game: the biggest turning points, each with the best move the engine found instead (a quick search, not gospel)
     const rv = $('chReview'), rev = S.phase === 'over' ? ch.review : null;
@@ -155,7 +238,8 @@ UI.chess = (() => {
       else if (!rev.swings.length) rv.append(ctx.el('p', 'hint', 'No big swings: nobody gave much away.'));
       for (const sw of [...rev.swings].sort((a, b) => a.ply - b.ply)) {
         const n = Math.floor(sw.ply / 2) + 1, who = sw.color === 'w' ? 'White' : 'Black';
-        const li = ctx.el('p', 'ch-turn', `${n}${sw.color === 'w' ? '.' : '…'} ${who} played ${sw.played} (−${(sw.loss / 100).toFixed(1)}). Better: ${sw.best}`);
+        const li = ctx.el(canBrowse ? 'button' : 'p', 'ch-turn' + (viewPly === sw.ply && viewArrow ? ' on' : ''), `${n}${sw.color === 'w' ? '.' : '…'} ${who} played ${sw.played} (−${(sw.loss / 100).toFixed(1)}). Better: ${sw.best}`);
+        if (canBrowse) { li.type = 'button'; li.title = 'Show this position and the better move'; li.onclick = () => browse(sw.ply, sw.bestMove); }   // #808
         rv.append(li);
       }
     }
@@ -210,7 +294,7 @@ UI.chess = (() => {
         if (!gl) return;
         gl.dispose(); gl = null;
         if (view3d) load3d();
-      }) || false;
+      }, { canDrag, onDrop: (from, to) => { pick(from); dropOn(to); }, onCancel: cancelPick }) || false;
       setView(!!gl);
     }).catch(() => { gl = false; setView(false); });
   }
@@ -230,13 +314,73 @@ UI.chess = (() => {
     if (!view3d || !gl) return;
     const list = [];
     [...boardEl.children].forEach((sq, i) => {
-      const [r, c] = rc(i), p = S.chess.board[r][c];
+      const [r, c] = rc(i), p = (shown || S.chess).board[r][c];
       if (p) list.push({ i, color: p[0], kind: p[1] });
     });
     gl.sync(list, [...boardEl.children], flip() ? 'b' : 'w', s);
   }
 
-  function unmount() { if (gl) gl.dispose(); gl = null; view3d = null; clearInterval(clockTimer); arrowFit?.disconnect(); arrowFit = null; }
+  function unmount() {
+    if (gl) gl.dispose(); gl = null; view3d = null; clearInterval(clockTimer); arrowFit?.disconnect(); arrowFit = null;
+    if (keyFn) removeEventListener('keydown', keyFn); keyFn = null; drag?.ghost?.remove(); drag = null;
+  }
+
+  // #808: the board after the first `n` moves, replayed from the start (castling, en passant and promotion included)
+  function replay(played, n) {
+    const b = [['bR', 'bN', 'bB', 'bQ', 'bK', 'bB', 'bN', 'bR'], Array(8).fill('bP'), ...Array.from({ length: 4 }, () => Array(8).fill(null)),
+      Array(8).fill('wP'), ['wR', 'wN', 'wB', 'wQ', 'wK', 'wB', 'wN', 'wR']];
+    let last = null;
+    for (const [fr, fc, tr, tc, pr] of played.slice(0, n)) {
+      const p = b[fr][fc];
+      if (!p) continue;
+      if (p[1] === 'P' && fc !== tc && !b[tr][tc]) b[fr][tc] = null;   // en passant
+      if (p[1] === 'K' && Math.abs(tc - fc) === 2) { const [rf, rt] = tc === 6 ? [7, 5] : [0, 3]; b[fr][rt] = b[fr][rf]; b[fr][rf] = null; }
+      b[tr][tc] = pr ? p[0] + pr : p; b[fr][fc] = null;
+      last = [fr, fc, tr, tc];
+    }
+    return { board: b, last };
+  }
+  function browse(ply, arrow) {
+    const n = (S.chess.played || []).length;
+    viewPly = ply == null || ply >= n ? null : Math.max(0, ply);
+    viewArrow = viewPly != null && arrow ? arrow : null;
+    sel = null; promo = null;
+    ctx.rerender();
+  }
+
+  // #806: who may pick up the piece on square i
+  function canDrag(i) {
+    const ch = S?.chess;
+    if (!ch || viewPly != null || !ch.me || S.phase !== 'playing' || promo) return false;
+    const [r, c] = rc(i);
+    if (ctx.myTurn) return ch.moves.some((m) => m[0] === r && m[1] === c);
+    return ch.board[r][c]?.[0] === ch.me && !!ctx.act;
+  }
+  function pick(i) {   // select without toggling (a drag starts on the piece)
+    const [r, c] = rc(i);
+    if (ctx.myTurn) sel = [r, c]; else { preSel = [r, c]; pre = null; }
+  }
+  function dropOn(j) { if (ctx.myTurn) onSquare(j); else premove(j); }
+  function cancelPick() {   // #817
+    if (!(sel || pre || preSel || promo)) return;
+    sel = null; pre = null; preSel = null; promo = null;
+    ctx.rerender();
+  }
+  // #816: keys for the view and for stepping through the game
+  function onKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+    if (document.querySelector('#modal:not([hidden]), #chatPanel:not([hidden])')) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, n = (S?.chess?.played || []).length;
+    const at = viewPly ?? n;
+    if (k === 'v') { $('chView')?.hidden || $('chView').click(); }
+    else if (view3d && gl?.key?.(k)) { /* turned, tilted or zoomed */ }
+    else if (k === ',' || k === 'PageUp') browse(Math.max(0, at - 1));
+    else if (k === '.' || k === 'PageDown') { if (viewPly != null) browse(at + 1); else return; }
+    else if (k === 'Home' && n) browse(0);
+    else if (k === 'Escape' && (viewPly != null || sel || pre || preSel)) { if (viewPly != null) browse(null); else cancelPick(); }
+    else return;
+    e.preventDefault();
+  }
 
   // chess clock: the server sends both clocks; the mover's counts down locally between updates
   const fmt = (t) => { t = Math.max(0, t); const m = Math.floor(t / 60), sec = t - m * 60; return t < 20 ? `${m}:${sec.toFixed(1).padStart(4, '0')}` : `${m}:${String(Math.floor(sec)).padStart(2, '0')}`; };
@@ -254,12 +398,17 @@ UI.chess = (() => {
       const p = ctx.player(pid);
       const t = times[pid] + (pid === running ? (ch.clock ? -since : since) : 0);
       const row = ctx.el('div', 'ch-clock' + (pid === running ? ' on' : '') + (ch.clock && pid === running && t < 20 ? ' low' : ''));
+      if (ch.clock && pid === running && pid === S.me?.id && t < 10 && t > 0) {   // #810: your last ten seconds tick
+        const sec = Math.ceil(t);
+        if (sec !== lowTick) { lowTick = sec; ctx.sfx(sec <= 3 ? 'tickfast' : 'tick'); }
+      }
       row.append(ctx.el('span', '', `${ch.seats[0] === pid ? '♔' : '♚'} ${p?.name ?? '?'}${ch.inc ? ` · +${ch.inc}s` : ''}`), ctx.el('b', '', ch.clock ? fmt(t) : `⏱ ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`));
       box.append(row);
     }
   }
 
   function onSquare(i) {
+    if (viewPly != null) return browse(null);   // a tap on a past position goes back to the game
     if (!ctx.myTurn) return premove(i);
     if (promo) return;
     const [r, c] = rc(i);

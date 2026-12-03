@@ -7,11 +7,12 @@
 // ramp, gap) with the half-width at every sample; a craft in a jump has its height in row [13].
 UI.rally = (() => {
   let shownPlace = 0;  // my place at the last look, for the ▲/▼ flash
-  let S, ctx, gl = null, flat = null, raf = 0, ro = null, keyDown = null, keyUp = null;
+  let S, ctx, gl = null, flat = null, raf = 0, ro = null, keyDown = null, keyUp = null, onBlur = null, onVis = null;
   let crafts = [], gotAt = 0, steerNow = 0, keys = new Set(), touch = null, countdownAt = 0, trackKey = '';
   // ⏱ lap splits and 👻 a ghost of your best lap so far this race (recorded in the browser)
   let laps = [], lapRun = null, ghost = null, lapFlash = 0, lapMsg = '';
   let prevMine = null, beeped = 0, missiles = [], mines = [], pk = [], warnAt = 0;
+  let prevStage = '', goUntil = 0, wasBoost = false, boostEnd = 0, wasShield = false, shieldEnd = 0, wasDraft = false;
   const MISSILE_SPEED = 30;  // as on the server
   const ITEM = ['🎁', '🚀', '💣', '🛡️'];  // craft row [9]: nothing held, or the item
   const $ = (id) => document.getElementById(id);
@@ -19,29 +20,37 @@ UI.rally = (() => {
   function mount(main, side) {
     gl = null; flat = null; crafts = []; steerNow = 0; keys = new Set(); touch = null; trackKey = '';
     laps = []; lapRun = null; ghost = null; lapFlash = 0; prevMine = null; beeped = 0; missiles = []; mines = []; pk = [];
+    prevStage = ''; goUntil = 0; wasBoost = false; boostEnd = 0; wasShield = false; shieldEnd = 0; wasDraft = false;
     main.innerHTML = `<div class="ra"><div class="ra-hud"><span id="raLap"></span><b id="raPlace"></b><span id="raSpeed"></span></div>
       <div class="ra-stage" id="raStage"><div class="lr-banner" id="raBanner" hidden></div>
+        <div class="ra-haz" id="raHaz" hidden></div>
+        <div class="ra-cd" id="raCd" hidden><div class="ra-cd-fill" id="raCdFill"></div><div class="ra-cd-mark"></div></div>
         <div class="ra-half left">◀</div><div class="ra-half right">▶</div></div>
-      <div class="sm-bar"><span class="hint">Hold a side to steer · swipe up to boost, down to use an item</span><button id="raFire" hidden>🎁</button><button id="raBoost" class="primary">⚡ Boost</button></div></div>`;
+      <div class="sm-bar"><span class="hint">Hold a side to steer · swipe up to boost, down to use an item</span><button id="raFire" hidden>🎁</button><button id="raBoost" class="primary"><span id="raBoostTxt">⚡ Boost</span><span class="ra-bbar" id="raBoostBar" hidden></span></button></div></div>`;
     side.innerHTML = '<div class="panel"><div id="raOrder"></div><div id="raSplits" class="ra-splits"></div><div id="raDaily" class="ra-splits"></div></div>';
     main.querySelector('.ra').style.touchAction = 'none';
     $('raBoost').addEventListener('pointerdown', (e) => { e.preventDefault(); boost(); });
     $('raFire').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
     const stage = $('raStage');
     stage.addEventListener('pointerdown', (e) => {
+      if (touch) return;
       const r = stage.getBoundingClientRect();
-      touch = { y: e.clientY, boosted: false, fired: false };
+      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, boosted: false, fired: false, swiping: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
       steer(analog(e.clientX - r.left, r.width || 320));
     });
     stage.addEventListener('pointermove', (e) => {
-      if (!touch) return;
-      const r = stage.getBoundingClientRect();
-      if (!touch.boosted && touch.y - e.clientY > 50) { touch.boosted = true; boost(); }
-      if (!touch.fired && e.clientY - touch.y > 50) { touch.fired = true; fire(); }
-      steer(analog(e.clientX - r.left, r.width || 320));
+      if (!touch || e.pointerId !== touch.id) return;
+      const r = stage.getBoundingClientRect(), dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+      if (!touch.swiping && Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.2) touch.swiping = true;
+      if (!touch.boosted && -dy > 50) { touch.boosted = true; boost(); }
+      if (!touch.fired && dy > 50) { touch.fired = true; fire(); }
+      if (!touch.swiping) steer(analog(e.clientX - r.left, r.width || 320));
     });
-    for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, () => { touch = null; steer(0); });
+    for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, (e) => {
+      if (!touch || e.pointerId !== touch.id) return;
+      touch = null; steer(0);
+    });
     const KEY = { ArrowLeft: 1, KeyA: 1, ArrowRight: -1, KeyD: -1 };
     keyDown = (e) => {
       if (e.target?.closest?.('input, textarea, select')) return;
@@ -50,7 +59,10 @@ UI.rally = (() => {
       else if (e.code === 'KeyF' || e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); if (!e.repeat) fire(); }
     };
     keyUp = (e) => { if (keys.delete(e.code)) steer(Math.sign([...keys].reduce((a, k) => a + KEY[k], 0))); };
+    onBlur = () => { keys.clear(); touch = null; steer(0); };
+    onVis = () => { if (document.hidden) onBlur(); };
     addEventListener('keydown', keyDown); addEventListener('keyup', keyUp);
+    addEventListener('blur', onBlur); document.addEventListener('visibilitychange', onVis);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     const ready = GL3.load();
@@ -62,6 +74,7 @@ UI.rally = (() => {
   function unmount() {
     cancelAnimationFrame(raf); ro?.disconnect();
     removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
+    removeEventListener('blur', onBlur); document.removeEventListener('visibilitychange', onVis);
     gl?.dispose(); gl = null; flat = null;
     snd.stop();
   }
@@ -110,6 +123,8 @@ UI.rally = (() => {
       jump: () => { noise(0.4, 400, 1800, 1.4, 0.4); tone(300, 600, 0.3, 'triangle', 0.04); },   // off the ramp
       land: () => { tone(120, 50, 0.2, 'sine', 0.3); noise(0.1, 700, 300, 1, 0.4); },
       fall: () => { tone(700, 90, 0.9, 'triangle', 0.08); noise(0.5, 300, 80, 0.8, 0.5, 0.6); },   // down the gap, then a crunch
+      refill: () => [587, 880, 1175].forEach((f, k) => tone(f, f, 0.1, 'triangle', 0.06, k * 0.06)),
+      draft: () => noise(0.25, 900, 2200, 2, 0.25),
     };
     function play(kind, now) {
       if (!on()) return;
@@ -196,7 +211,10 @@ UI.rally = (() => {
     missiles = m || []; pk = p || []; mines = mn || [];
     S.rally.m = missiles; S.rally.pk = pk; S.rally.mn = mines;
     const mine = S.rally.me != null ? crafts[S.rally.me] : null;
-    if (mine && prevMine && mine[4] < prevMine[4]) snd.play('boost');  // one of my own boosts fired
+    if (mine && prevMine) {
+      if (mine[4] < prevMine[4]) snd.play('boost');  // one of my own boosts fired
+      else if (mine[4] > prevMine[4]) snd.play('refill');  // pit refill
+    }
     prevMine = mine;
     gotAt = performance.now();
     S.rally.c = list; S.rally.stage = stage;
@@ -223,8 +241,8 @@ UI.rally = (() => {
   // from the curvature smoothed over a few units, at most about 16°.
   let hills = null;
   function hillsNow() {
-    const r = S.rally, n = r.track.length, L = r.length;
-    if (hills?.key === r.length) return hills;
+    const r = S.rally, n = r.track.length, L = r.length, key = `${L} ${r.race} ${gl ? 1 : 0}`;
+    if (hills?.key === key) return hills;
     const h = new Array(n).fill(0), bank = new Array(n).fill(0);
     if (gl) {
       const pts = r.track, dir = pts.map((p, k) => Math.atan2(pts[(k + 1) % n][1] - p[1], pts[(k + 1) % n][0] - p[0]));
@@ -245,7 +263,7 @@ UI.rally = (() => {
         bank[k] = w * Math.max(-0.3, Math.min(0.3, (c / 21) * 3));
       }
     }
-    hills = { key: r.length, h, bank };
+    hills = { key, h, bank };
     return hills;
   }
   const hillAt = (s) => at(s, 0).h;
@@ -288,7 +306,7 @@ UI.rally = (() => {
   }
 
   const mNow = (m, now) => m[0] + (S.rally.stage === 'race' ? MISSILE_SPEED * Math.min(0.15, (now - gotAt) / 1000) : 0);
-  const incoming = () => S.rally.me != null && missiles.some((m) => m[2] === S.rally.me);
+  const incoming = () => S.rally.me != null ? missiles.find((m) => m[2] === S.rally.me) || null : null;
 
   function order() {
     return crafts.map((c, i) => i).sort((a, b) => (crafts[a][6] || 99) - (crafts[b][6] || 99) || crafts[b][0] - crafts[a][0]);
@@ -307,7 +325,7 @@ UI.rally = (() => {
       box.append(row);
     });
     const mine = r.me != null ? crafts[r.me] : null;
-    $('raBoost').textContent = mine ? `⚡ ${mine[4]}` : '⚡';
+    $('raBoostTxt').textContent = mine ? `⚡ ${mine[4]}` : '⚡';
     // during the countdown the button is live for a 🚀 start boost (press it just before GO)
     $('raBoost').disabled = !mine || (r.stage === 'race' ? !mine[4] || !!mine[6] : r.stage !== 'countdown');
     $('raBoost').parentElement.hidden = r.me == null;
@@ -380,8 +398,9 @@ UI.rally = (() => {
   function trackLap(now) {
     const r = S.rally, c = r.me != null ? crafts[r.me] : null;
     if (!c) return;
-    // (a lap that ends the race is counted even when the race is already over in the same update)
-    if (!lapRun && (r.stage !== 'race' || S.phase !== 'playing')) return;
+    // (a lap that ends the race is counted even when the race is already over in the same update;
+    // start timing Lap 1 when crossing s >= 0, matching the server's lap_t0)
+    if (!lapRun && (r.stage !== 'race' || S.phase !== 'playing' || c[0] < 0)) return;
     if (!lapRun) lapRun = { lap: c[5], t0: now, pts: [] };
     if (c[5] !== lapRun.lap) {
       const ms = now - lapRun.t0, best = laps.length ? Math.min(...laps) : Infinity;
@@ -407,33 +426,75 @@ UI.rally = (() => {
     let lo = 0, hi = p.length - 1;
     while (lo < hi - 1) { const m = (lo + hi) >> 1; if (p[m][0] <= t) lo = m; else hi = m; }
     const a = p[lo], b = p[hi], f = b[0] > a[0] ? Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0]))) : 0;
-    return at(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
+    const gs = a[1] + (b[1] - a[1]) * f;
+    return Object.assign(at(gs, a[2] + (b[2] - a[2]) * f), { s: gs });
   }
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
     if (!S?.rally) return;
-    const r = S.rally, key = `${r.length}`, race = `${key} ${r.race}`;
+    const r = S.rally, key = `${r.length} ${r.race}`, race = key;
     if (key !== trackKey && (gl || flat)) { trackKey = key; (gl || flat).build(); }
     if (race !== trackLap.key) { trackLap.key = race; laps = []; lapRun = null; ghost = storedGhost(); splits(); }
     trackLap(now);
     (gl || flat)?.draw(now);
     const mine = r.me != null ? crafts[r.me] : null;
-    $('raSpeed').textContent = mine ? `${Math.round(mine[2] * 10)} km/h${mine[11] ? ' 🛡️' : ''}${mine[3] ? ' ⚡' : mine[8] ? ' 💨' : ''}` : '';
+    if (prevStage === 'countdown' && r.stage === 'race') goUntil = now + 600;
+    prevStage = r.stage;
+    if (mine && mine[3] && !wasBoost) boostEnd = now + 1200;
+    if (!mine?.[3]) boostEnd = 0;
+    wasBoost = !!mine?.[3];
+    if (mine && mine[11] && !wasShield) shieldEnd = now + 6000;
+    if (!mine?.[11]) shieldEnd = 0;
+    wasShield = !!mine?.[11];
+    const bBar = $('raBoostBar');
+    if (bBar) {
+      const rem = Math.max(0, boostEnd - now);
+      bBar.hidden = !rem;
+      if (rem) bBar.style.width = `${Math.min(100, rem / 12)}%`;
+    }
+    const shTxt = mine?.[11] ? ` 🛡️${Math.max(0, (shieldEnd - now) / 1000).toFixed(1)}s` : '';
+    $('raSpeed').textContent = mine ? `${Math.round(mine[2] * 10)} km/h${shTxt}${mine[3] ? ' ⚡' : mine[8] ? ' 💨' : ''}` : '';
     const cd = (countdownAt - now) / 1000;
+    const cdBox = $('raCd');
+    if (cdBox) {
+      cdBox.hidden = !(S.phase === 'playing' && r.stage === 'countdown');
+      if (!cdBox.hidden) {
+        const fill = $('raCdFill');
+        fill.style.width = `${Math.max(0, Math.min(100, (1 - cd / 3) * 100))}%`;
+        fill.classList.toggle('sweet', cd > 0 && cd <= 0.45);
+      }
+    }
     // 3, 2, 1 beeps and a higher one for GO
     if (mine && S.phase === 'playing' && r.stage === 'countdown') {
       const n = Math.ceil(cd);
       if (n > 0 && n <= 3 && n !== beeped) { beeped = n; snd.play('beep'); }
     } else if (beeped && r.stage === 'race') { beeped = 0; snd.play('go'); }
-    if (mine && !mine[6] && S.phase === 'playing' && r.stage === 'race') {
+    if (mine && !mine[6] && S.phase === 'playing' && !S.paused && r.stage === 'race') {
       snd.engine(mine[2], r.top, !!mine[3]);
       if (mine[7]) snd.play('scrape', now);
-    } else snd.engine(null);
-    const warn = mine && !mine[6] && incoming();
-    if (warn && now > warnAt) { warnAt = now + 220; snd.play('warn'); }
-    const text = S.phase === 'playing' && r.stage === 'countdown' ? (cd > 0 ? String(Math.ceil(cd)) : 'GO!') : mine?.[6] && S.phase === 'playing' ? (mine[12] ? '💥 Out!' : '🏁 Finished!')
-      : mine?.[10] ? '💫 Hit!' : warn ? '⚠️ Missile behind!' : now < lapFlash ? lapMsg : '';
+      if (mine[8] && !wasDraft) snd.play('draft');
+      wasDraft = !!mine[8];
+    } else { snd.engine(null); wasDraft = false; }
+    const mIn = mine && !mine[6] ? incoming() : null;
+    const mDir = mIn ? (mIn[1] - mine[1] > 0.35 ? 'left' : mIn[1] - mine[1] < -0.35 ? 'right' : 'behind') : '';
+    if (mIn && now > warnAt) { warnAt = now + 220; snd.play('warn'); }
+    let haz = '';
+    if (mine && !mine[6] && r.stage === 'race' && S.phase === 'playing') {
+      if (mines.some((m) => { const ds = ((m[0] - mine[0]) % r.length + r.length) % r.length; return ds > 0 && ds < 18 && Math.abs(m[1] - mine[1]) < 1.6; })) haz = '💣 Mine ahead!';
+      else for (const d of [4, 12, 20, 28]) {
+        const z = zoneAt(mine[0] + d, ['ice', 'ramp', 'narrow']);
+        if (z) { haz = { ice: '❄️ Ice ahead', ramp: '⏫ Ramp ahead', narrow: '🚧 Narrow ahead' }[z[0]]; break; }
+      }
+    }
+    const hazEl = $('raHaz'); if (hazEl) { hazEl.hidden = !haz; hazEl.textContent = haz; }
+    const activeTail = r.elim && mine && !mine[6] && !mine[12] && order().filter((i) => !crafts[i][6]).at(-1) === r.me;
+    const leadS = activeTail ? Math.max(...crafts.filter((c) => !c[6]).map((c) => c[0])) : 0;
+    const atRisk = activeTail && leadS > r.length - 25 && (r.length - (leadS % r.length)) <= 25;
+    const text = S.phase === 'playing' && r.stage === 'countdown' ? (cd > 0 ? String(Math.ceil(cd)) : 'GO!')
+      : S.phase === 'playing' && now < goUntil ? 'GO!'
+      : mine?.[6] && S.phase === 'playing' ? (mine[12] ? '💥 Out!' : '🏁 Finished!')
+      : mine?.[10] ? '💫 Hit!' : mIn ? `⚠️ Missile ${mDir}!` : atRisk ? '⚠️ At risk!' : now < lapFlash ? lapMsg : '';
     $('raBanner').hidden = !text; $('raBanner').textContent = text;
     $('raBanner').classList.toggle('small', !!text && (text === lapMsg || text.startsWith('⚠️')));
   }
@@ -454,7 +515,7 @@ UI.rally = (() => {
     const scene = new T.Scene(); scene.background = new T.Color(0x070512);
     const camera = new T.PerspectiveCamera(65, 1, 0.1, 400);
     const stg = GL3.stage(renderer, scene, { exposure: 1.1, fog: [0x070512, 40, 140], hemi: [0xbfd9ff, 0x221133, 0.8], key: { i: 0.7, pos: [20, 40, 10], shadow: false } });
-    const grid = new T.GridHelper(260, 52, 0x3a2a6a, 0x1c1438); grid.position.y = -0.05; scene.add(grid);
+    const grid = new T.GridHelper(260, 52, 0x3a2a6a, 0x1c1438); grid.position.y = -0.05; grid.renderOrder = 2; scene.add(grid);
     // the sky: a dome glowing violet at the horizon and black overhead, stars, and a ringed planet; it rides
     // along with the camera so it's always far away, and the fog leaves it alone
     const sky = new T.Group(); scene.add(sky);
@@ -532,8 +593,31 @@ UI.rally = (() => {
     roadMap.wrapT = T.RepeatWrapping;
     roadMap.anisotropy = stg.low ? 2 : 8;
     const roadMat = new T.MeshStandardMaterial({ map: roadMap, roughness: 0.84, side: T.DoubleSide });
+    const sharedMats = new Set([padMat, pickMat, roadMat]);
+    const sharedTex = new Set([dot, chevron, roadMap]);
+    function disposeObj(obj) {
+      obj.traverse?.((o) => {
+        o.geometry?.dispose?.();
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        for (const m of mats) {
+          if (sharedMats.has(m)) continue;
+          if (m.map && !sharedTex.has(m.map)) m.map.dispose?.();
+          m.dispose?.();
+        }
+      });
+    }
+    function clearPools() {
+      for (const g of laid) { scene.remove(g); disposeObj(g); } laid.length = 0;
+      for (const g of flying) { scene.remove(g); disposeObj(g); } flying.length = 0;
+      for (const g of ships) {
+        if (g.userData.trail?.mesh) { scene.remove(g.userData.trail.mesh); disposeObj(g.userData.trail.mesh); }
+        scene.remove(g); disposeObj(g);
+      }
+      ships.length = 0;
+    }
     function build() {
-      scene.remove(track); track = new T.Group(); scene.add(track);
+      disposeObj(track); scene.remove(track); track = new T.Group(); scene.add(track);
+      clearPools();
       hills = null;  // worked out afresh now that there's a 3D view
       const r = S.rally, n = r.track.length, W = r.width, L = r.length;
       // the surface, with a hole where a gap is; the edge lines break there too
@@ -614,6 +698,9 @@ UI.rally = (() => {
     })();
     const iceMat = new T.MeshStandardMaterial({ color: 0xbfeaff, emissive: 0x3a7ca5, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.08,
       transparent: true, opacity: 0.6, side: T.DoubleSide, depthWrite: false });
+    const railMat = new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.78, side: T.DoubleSide });
+    const rampArchMat = new T.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.3 });
+    sharedMats.add(iceMat); sharedMats.add(railMat); sharedMats.add(rampArchMat); sharedTex.add(stripes);
     const glints = [];
     function features() {
       const r = S.rally, W = r.width, n = r.track.length;
@@ -626,20 +713,39 @@ UI.rally = (() => {
             const sp = new T.Sprite(new T.SpriteMaterial(glowMat(0xffffff, 0))), p = at(a + (b - a) * (k + 0.5) / 6, (k % 3 - 1) * W * 0.55);
             sp.position.copy(V(p, 0.08)); sp.scale.set(0.7, 0.7, 1); track.add(sp); glints.push(sp);
           }
-        } else if (kind === 'ramp') {  // a striped wedge up to the lip, with a face dropping off at the take-off
+        } else if (kind === 'ramp') {  // a striped wedge up to the lip, with a face dropping off at the take-off and a tall jump gate
           strip(a, b, () => W, (s) => 0.01 + RAMP_TOP * (s - a) / (b - a), new T.MeshStandardMaterial({ map: stripes, roughness: 0.6, side: T.DoubleSide }));
           const p = at(b, 0), face = new T.Mesh(new T.PlaneGeometry(W * 2, RAMP_TOP), new T.MeshStandardMaterial({ color: 0x2a2440, side: T.DoubleSide }));
           face.position.copy(V(p, RAMP_TOP / 2)); face.rotation.y = Math.atan2(p.uy, p.ux) + Math.PI / 2; track.add(face);
-        } else if (kind === 'gap') {  // a pit with a red glow far below
+          const pe = at(a, 0), gate = new T.Group(), gw = wAt(a) + 0.5, top = 4.2;
+          for (const z of [gw, -gw]) {
+            const post = new T.Mesh(new T.BoxGeometry(0.28, top, 0.28), rampArchMat); post.position.set(0, top / 2, z); gate.add(post);
+          }
+          const bar = new T.Mesh(new T.BoxGeometry(0.32, 0.45, gw * 2 + 0.35), rampArchMat); bar.position.y = top; gate.add(bar);
+          gate.position.copy(V(pe, 0)); gate.rotation.y = Math.atan2(pe.uy, pe.ux); track.add(gate);
+        } else if (kind === 'gap') {  // a pit with a red glow far below, and a depth-only occluder so the background grid doesn't cut across
           const p = at((a + b) / 2, 0), len = b - a, depth = 6;
           const pit = new T.Mesh(new T.BoxGeometry(len, depth, W * 2), new T.MeshStandardMaterial({ color: 0x120c22, emissive: 0x3a0610, emissiveIntensity: 0.6, side: T.BackSide }));
           pit.position.copy(V(p, -depth / 2 - 0.01)); pit.rotation.y = Math.atan2(p.uy, p.ux); track.add(pit);
           const glow = new T.Sprite(new T.SpriteMaterial(glowMat(0xff3b3b, 0.5))); glow.position.copy(V(p, -depth + 0.3)); glow.scale.set(len, len, 1); track.add(glow);
-        } else if (kind === 'narrow') {  // orange and white bollards where it pinches in and opens out
+          const mask = new T.Mesh(new T.PlaneGeometry(len, W * 2), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: T.DoubleSide }));
+          mask.position.copy(V(p, -0.03)); mask.rotation.x = -Math.PI / 2; mask.rotation.z = Math.atan2(p.uy, p.ux); mask.renderOrder = 1; track.add(mask);
+        } else if (kind === 'narrow') {  // orange and white bollards + continuous glowing barrier rails
           for (const s of [a, a + 5, b - 5, b]) for (const side of [1, -1]) {
             const p = at(s, side * (wAt(s) + 0.25)), post = new T.Group();
             const lo = new T.Mesh(bollardGeo, bollardMat[0]), hi = new T.Mesh(bollardGeo, bollardMat[1]);
             lo.position.y = 0.2; hi.position.y = 0.6; post.add(lo, hi); post.position.copy(V(p, 0)); track.add(post);
+          }
+          const steps = Math.max(2, Math.ceil((b - a) / 0.5));
+          for (const side of [1, -1]) {
+            const rpos = [], ridx = [];
+            for (let k = 0; k <= steps; k++) {
+              const s = a + (b - a) * k / steps, p = at(s, side * (wAt(s) + 0.1));
+              rpos.push(p.x, p.h + 0.2, -p.y, p.x, p.h + 0.45, -p.y);
+              if (k < steps) { const o = k * 2; ridx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+            }
+            const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.Float32BufferAttribute(rpos, 3)); rg.setIndex(ridx);
+            track.add(new T.Mesh(rg, railMat));
           }
         }
       }
@@ -656,6 +762,7 @@ UI.rally = (() => {
       for (let x = 0; x < 16; x++) for (let y = 0; y < 4; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 8, y * 8, 8, 8); }
       return new T.CanvasTexture(c);
     })();
+    sharedMats.add(pylonMat); sharedMats.add(archMat); sharedTex.add(checker);
     function scenery() {
       const r = S.rally, L = r.length, n = r.track.length, every = 12, count = Math.floor(L / every);
       const wAt = (s) => hwAt(Math.round(n * (((s % L) + L) % L) / L));
@@ -749,6 +856,7 @@ UI.rally = (() => {
     }
     const bollardGeo = new T.CylinderGeometry(0.16, 0.18, 0.4, 10);
     const bollardMat = [new T.MeshStandardMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 0.4 }), new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666 })];
+    sharedMats.add(crystalMat); sharedMats.add(bollardMat[0]); sharedMats.add(bollardMat[1]);
 
     // ---- craft: a wedge hull with a cockpit, two engine pods and a tail fin, leaning into its turns.
     // The group faces +x; `tilt` inside it carries the lean (about x) and the nose lift on boost (about z).
@@ -786,13 +894,17 @@ UI.rally = (() => {
       held[1].scale.setScalar(0.7); held[2].scale.setScalar(0.6); held[3].rotation.x = Math.PI / 2;
       for (const h of held.slice(1)) { h.position.set(-0.1, 0.42, 0); h.visible = false; tilt.add(h); }
       const bubble = new T.Mesh(bubbleGeo, bubbleMat.clone()); bubble.scale.set(1.5, 0.8, 1.05); bubble.visible = false; g.add(bubble);
+      const wakeGeo = new T.ConeGeometry(0.95, 5.5, 12, 1, true); wakeGeo.rotateZ(-Math.PI / 2);
+      const wake = new T.Mesh(wakeGeo, new T.MeshBasicMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.16, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      wake.position.x = -3.8; wake.visible = false; g.add(wake);
       const trail = ribbon(col); scene.add(trail.mesh);
-      Object.assign(g.userData, { tilt, paint, flames, under, trail, held, bubble, d: null, vd: 0, lean: 0, lift: 0, flare: 0, spin: 0 });
+      Object.assign(g.userData, { tilt, paint, flames, under, trail, held, bubble, wake, d: null, vd: 0, lean: 0, steer: 0, lift: 0, flare: 0, spin: 0 });
       return g;
     }
     // ---- missiles: a slim body with a red nose and fins, facing +x
     const rMetal = new T.MeshStandardMaterial({ color: 0xe8ecf4, metalness: 0.6, roughness: 0.3 });
     const rRed = new T.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff2020, emissiveIntensity: 0.5 });
+    sharedMats.add(rMetal); sharedMats.add(rRed);
     function rocket() {
       const g = new T.Group();
       const bodyGeo = new T.CylinderGeometry(0.11, 0.11, 0.8, 8); bodyGeo.rotateZ(Math.PI / 2);
@@ -809,6 +921,7 @@ UI.rally = (() => {
     const shieldMat = new T.MeshStandardMaterial({ color: 0x7fdcff, emissive: 0x3aa9ff, emissiveIntensity: 0.7 });
     const bubbleGeo = new T.SphereGeometry(1, 20, 14);
     const bubbleMat = new T.MeshBasicMaterial({ color: 0x7fdcff, transparent: true, opacity: 0.22, blending: T.AdditiveBlending, depthWrite: false });
+    sharedMats.add(mineBody); sharedMats.add(shieldMat); sharedMats.add(bubbleMat);
     function mineMesh() {
       const g = new T.Group(), studGeo = new T.ConeGeometry(0.07, 0.18, 6);
       g.add(new T.Mesh(new T.IcosahedronGeometry(0.32, 0), mineBody));
@@ -860,13 +973,13 @@ UI.rally = (() => {
       mesh.frustumCulled = false;
       return { mesh, pts: [], color };
     }
-    function trailTick(tr, p, boosting, y = 0.42) {  // p: the point behind the craft, from at(); y: its height
+    function trailTick(tr, p, boosting, y = 0.42, alpha = 1) {  // p: the point behind the craft, from at(); y: its height
       const head = { x: p.x, y, z: -p.y, nx: -p.uy, nz: -p.ux }, pts = tr.pts;
       if (pts[0] && Math.hypot(pts[0].x - head.x, pts[0].z - head.z) > 6) pts.length = 0;  // jumped: a new race
       if (pts.length < 2 || Math.hypot(pts[1].x - head.x, pts[1].z - head.z) > 0.45) pts.unshift(head); else pts[0] = head;
       if (pts.length > TRAIL) pts.length = TRAIL;
       const pos = tr.mesh.geometry.attributes.position, col = tr.mesh.geometry.attributes.color;
-      const w0 = boosting ? 0.42 : 0.26, bright = boosting ? 1.3 : 0.7;
+      const w0 = boosting ? 0.42 : 0.26, bright = (boosting ? 1.3 : 0.7) * alpha;
       for (let k = 0; k < TRAIL; k++) {
         const q = pts[Math.min(k, pts.length - 1)], f = 1 - k / (TRAIL - 1), w = w0 * f;
         if (!q) break;
@@ -989,11 +1102,19 @@ UI.rally = (() => {
         for (const m of mines) { const p = at(m[0], m[1]); g.fillRect(X(p.x) - 1.3 * dpr, Y(p.y) - 1.3 * dpr, 2.6 * dpr, 2.6 * dpr); }
         g.fillStyle = '#ffb347';
         for (const m of missiles) { const p = at(mNow(m, now), m[1]); g.beginPath(); g.arc(X(p.x), Y(p.y), 1.8 * dpr, 0, 7); g.fill(); }
-        // rivals first so you're drawn on top
+        // rivals first so you're drawn on top, with heading noses
         for (const i of crafts.map((c, i) => i).sort((a, b) => (a === focus) - (b === focus))) {
-          const p = at(sNow(i, now), crafts[i][1]), big = i === focus;
-          g.fillStyle = colorOf(i); g.beginPath(); g.arc(X(p.x), Y(p.y), (big ? 3.6 : 2.6) * dpr, 0, 7); g.fill();
-          if (big) { g.strokeStyle = '#fff'; g.lineWidth = 1.5 * dpr; g.stroke(); }
+          const p = at(sNow(i, now), crafts[i][1]), big = i === focus, rad = (big ? 3.6 : 2.6) * dpr;
+          const x = X(p.x), y = Y(p.y);
+          g.save(); if (crafts[i][12]) g.globalAlpha = 0.35;
+          g.fillStyle = colorOf(i); g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+          if (big) {
+            g.strokeStyle = '#fff'; g.lineWidth = 1.5 * dpr; g.stroke();
+            g.beginPath(); g.moveTo(x + p.ux * rad * 1.9, y - p.uy * rad * 1.9);
+            g.lineTo(x - p.uy * rad * 0.8, y - p.ux * rad * 0.8); g.lineTo(x + p.uy * rad * 0.8, y + p.ux * rad * 0.8);
+            g.closePath(); g.fillStyle = '#fff'; g.fill();
+          }
+          g.restore();
         }
       }
       return { size, draw };
@@ -1019,13 +1140,14 @@ UI.rally = (() => {
     })();
     ghostShip.visible = false; scene.add(ghostShip);
     // chase camera: eases after the craft, widens its view with speed, drops lower on boost and banks with the lean
-    const cam = { ready: false, pos: new T.Vector3(), look: new T.Vector3(), boost: 0 }, want = new T.Vector3();
+    const cam = { ready: false, pos: new T.Vector3(), look: new T.Vector3(), boost: 0, draft: 0 }, want = new T.Vector3();
     let last = 0;
     function draw(now) {
       ensureShips();
       const dt = Math.min(0.05, last ? (now - last) / 1000 : 0); last = now;
       const ease = (rate) => 1 - Math.exp(-dt * rate);
-      const r = S.rally, gp = ghostAt(now), W = r.width;
+      const r = S.rally, gp = ghostAt(now), W = r.width, n = r.track.length;
+      const wAt = (s) => hwAt(Math.round(n * (((s % r.length) + r.length) % r.length) / r.length));
       padMat.opacity = 0.65 + 0.35 * Math.sin(now / 140);
       pickMat.color.setHSL((now / 2500) % 1, 0.85, 0.6); pickMat.emissive.setHSL((now / 2500) % 1, 0.9, 0.35);
       pickups.forEach((g, k) => { g.visible = !!pk[k]; g.rotation.y = now / 400; g.position.y = g.userData.y + 0.12 * Math.sin(now / 250 + k); });
@@ -1034,7 +1156,14 @@ UI.rally = (() => {
       cheer(now, dt);
       drawMissiles(now); drawMines(now);
       ghostShip.visible = !!gp;
-      if (gp) { ghostShip.position.copy(V(gp, 0.45)); ghostShip.rotation.y = Math.atan2(gp.uy, gp.ux); const f = Math.sin(now / 150); ghostMat.opacity = 0.22 + 0.08 * f; ghostEdge.opacity = 0.5 + 0.2 * f; }
+      if (gp) {
+        const gs = gp.s ?? 0;
+        ghostShip.position.copy(V(gp, 0.45 + rampLift(gs)));
+        ghostShip.rotation.set(0, Math.atan2(gp.uy, gp.ux), Math.atan((hillAt(gs + 1) - hillAt(gs - 1)) / 2));
+        const f = Math.sin(now / 150); ghostMat.opacity = 0.22 + 0.08 * f; ghostEdge.opacity = 0.5 + 0.2 * f;
+      }
+      const meC = r.me != null ? crafts[r.me] : null;
+      const draftingLead = meC && meC[8] ? crafts.findIndex((o, j) => j !== r.me && !o[6] && !o[12] && !o[13] && ((o[0] - meC[0] + r.length) % r.length) < 8) : -1;
       ships.forEach((g, i) => {
         const c = crafts[i], u = g.userData; if (!c) return;
         // glide sideways toward the server's offset rather than jumping each update; its rate of change is the lean
@@ -1055,32 +1184,38 @@ UI.rally = (() => {
         u.held.forEach((h, k) => h && (h.visible = c[9] === k));
         u.bubble.visible = !!c[11];
         if (c[11]) u.bubble.material.opacity = 0.18 + 0.08 * Math.sin(now / 90 + i);
+        if (u.wake) { u.wake.visible = i === draftingLead; if (u.wake.visible) u.wake.material.opacity = 0.12 + 0.06 * Math.sin(now / 80); }
         // left is +d and leaning left is a negative turn about the forward axis
-        const lean = Math.max(-0.5, Math.min(0.5, -(u.vd * 0.07 + (i === r.me ? steerNow * 0.22 : 0))));
+        u.steer = (u.steer || 0) + ((i === r.me ? steerNow : 0) - (u.steer || 0)) * ease(10);
+        const lean = Math.max(-0.5, Math.min(0.5, -(u.vd * 0.07 + u.steer * 0.22)));
         u.lean += (lean - u.lean) * ease(10); u.lift += ((boosting ? 0.08 : 0) - u.lift) * ease(6); u.flare *= Math.exp(-dt * 4);
         const pitch = Math.atan((hillAt(s + 1) - hillAt(s - 1)) / 2);  // nose up the hills, down over the crests
         u.bank = -Math.atan(p.tilt || 0);  // rolled with a banked bend
         u.tilt.rotation.set(u.lean + u.bank, 0, u.lift + pitch + 0.03 * Math.sin(now / 260 + i));
-        u.paint.emissiveIntensity = boosting ? 0.8 : 0.15 + 0.6 * u.flare;
+        u.paint.emissiveIntensity = (boosting ? 0.8 : 0.15 + 0.6 * u.flare) * (1 - u.sink);
         const k = Math.min(1.4, c[2] / r.top), fl = (0.35 + 0.35 * k + (boosting ? 0.5 : 0) * (0.85 + 0.3 * Math.random())) * (1 - u.sink);
-        for (const f of u.flames) f.scale.set(fl, fl * 0.8, 1);
-        // the glow underneath stays on the ground (fainter the higher you are) and is gone over a gap
+        const turnSig = i === r.me ? u.steer : Math.max(-1, Math.min(1, u.vd / 6));
+        u.flames.forEach((f, fi) => {
+          const boostSide = 1 + 0.35 * Math.max(0, (fi ? 1 : -1) * turnSig);
+          f.scale.set(fl * boostSide, fl * 0.8 * boostSide, 1);
+        });
+        // the glow underneath stays on the ground (fainter the higher you are) and is gone over a gap or when knocked out
         u.under.position.y = -0.4 - Math.max(0, up);
-        u.under.material.opacity = zoneAt(s, ['gap']) ? 0 : (0.45 + 0.1 * Math.sin(now / 120 + i) + 0.5 * u.flare) / (1 + Math.max(0, u.h));
+        u.under.material.opacity = zoneAt(s, ['gap']) ? 0 : ((0.45 + 0.1 * Math.sin(now / 120 + i) + 0.5 * u.flare) / (1 + Math.max(0, u.h))) * (1 - u.sink);
         const tp = at(s - 0.85, u.d);
-        trailTick(u.trail, tp, boosting, 0.42 + up + tp.h);
+        trailTick(u.trail, tp, boosting, 0.42 + up + tp.h, 1 - u.sink);
         if (!dt || c[6]) return;
         const vx = -p.ux * c[2] * 0.3, vz = p.uy * c[2] * 0.3;
         if (boosting) for (const z of [-0.5, 0.5]) {
           const e = V(at(s - 0.9, u.d - z), 0.45);
           spawn(1, e.x, e.y, e.z, vx * 2, 0.3, vz * 2, 1.2, 0x9be7ff, 0.25);
         }
-        if (c[8] && i === r.me && Math.random() < 0.5) {  // in a slipstream: wind streaks rushing past
+        if (c[8] && i === r.me && Math.random() < 0.7) {  // in a slipstream: wind streaks rushing past
           const e = V(at(s + 2.5, u.d + (Math.random() - 0.5) * 2.4), 0.3 + Math.random() * 0.8);
           spawn(1, e.x, e.y, e.z, vx * 6, 0, vz * 6, 0.2, 0xdff4ff, 0.3);
         }
-        if (c[7]) {  // scraping: sparks off the wall it's touching
-          const w = V(at(s, Math.sign(u.d) * W), 0.3);
+        if (c[7]) {  // scraping: sparks off the wall it's touching (using actual hwAt for narrows)
+          const w = V(at(s, Math.sign(u.d) * wAt(s)), 0.3);
           spawn(2, w.x, w.y, w.z, vx, 1.5, vz, 3, 0xffa94d, 0.4, 12, w.y - 0.27);
           if (i === r.me) GL3.shake(camera, 0.12);
         }
@@ -1089,16 +1224,20 @@ UI.rally = (() => {
       const who = r.me ?? (S.phase === 'playing' ? order()[0] : null);
       mini.draw(now, who);
       if (who != null && crafts[who] && ships[who]) {
-        const c = crafts[who], u = ships[who].userData, p = at(sNow(who, now), u.d ?? c[1]);
+        const c = crafts[who], u = ships[who].userData, sCur = sNow(who, now), p = at(sCur, u.d ?? c[1]);
         cam.boost += ((c[3] ? 1 : 0) - cam.boost) * ease(4);
-        const back = 7 - 1.3 * cam.boost, k = Math.min(1.4, c[2] / r.top);
+        cam.draft += ((c[8] ? 1 : 0) - cam.draft) * ease(5);
+        const cdView = r.stage === 'countdown' ? 1 : 0;
+        const back = 7 + 3.5 * cdView - 1.3 * cam.boost, k = Math.min(1.4, c[2] / r.top);
         const up = 0.6 * ((u.h || 0) + (u.ramp || 0));  // rise a little with a jump
-        want.set(p.x - p.ux * back, 3.6 - 0.7 * cam.boost + up + Math.max(p.h, hillAt(sNow(who, now) - back)), -(p.y - p.uy * back));
+        let camH = p.h;
+        for (let f = 0.25; f <= 1; f += 0.25) camH = Math.max(camH, hillAt(sCur - back * f));
+        want.set(p.x - p.ux * back, 3.6 + 2.2 * cdView - 0.7 * cam.boost + up + camH, -(p.y - p.uy * back));
         if (!cam.ready) cam.pos.copy(want); else cam.pos.lerp(want, ease(8));
-        want.set(p.x + p.ux * 6, 0.5 + up + hillAt(sNow(who, now) + 6), -(p.y + p.uy * 6));
+        want.set(p.x + p.ux * 6, 0.5 + up + hillAt(sCur + 6), -(p.y + p.uy * 6));
         if (!cam.ready) cam.look.copy(want); else cam.look.lerp(want, ease(10));
         cam.ready = true;
-        const fov = 60 + 10 * k + 10 * cam.boost;
+        const fov = 60 + 10 * k + 10 * cam.boost + 4 * cam.draft;
         if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
         camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.rotateZ(-u.lean * 0.35 - (u.bank || 0) * 0.6);
       } else {
@@ -1109,7 +1248,14 @@ UI.rally = (() => {
       tickParts(dt);
       renderer.render(scene, camera);
     }
-    function dispose() { roadMap.dispose(); roadMat.dispose(); stg.dispose(); renderer.dispose(); renderer.domElement.remove(); stage.querySelector('.ra-mini')?.remove(); }
+    function dispose() {
+      disposeObj(track); clearPools(); disposeObj(sky); disposeObj(ghostShip);
+      for (const g of [pickGeo, bollardGeo, bubbleGeo, pgeo, grid.geometry]) g.dispose();
+      for (const tx of sharedTex) tx.dispose();
+      for (const m of sharedMats) m.dispose();
+      for (const m of [ghostMat, ghostEdge, points.material, grid.material]) m.dispose();
+      stg.dispose(); renderer.dispose(); renderer.domElement.remove(); stage.querySelector('.ra-mini')?.remove();
+    }
     return { build, draw, resize, dispose, fx };
   }
 
@@ -1148,6 +1294,16 @@ UI.rally = (() => {
       }
       for (const [kind, zp] of zones) { g.fillStyle = ZONE_INK[kind]; g.globalAlpha = kind === 'ice' ? 0.55 : 1; g.fill(zp); }
       g.globalAlpha = 1;
+      // checkered finish line and boost pads
+      const f0 = at(0, 0), f1 = at(0, r.width), f2 = at(0, -r.width);
+      g.save(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, 0.45 * k); g.setLineDash([Math.max(2, 0.5 * k), Math.max(2, 0.5 * k)]);
+      g.beginPath(); g.moveTo(X(f1.x), Y(f1.y)); g.lineTo(X(f2.x), Y(f2.y)); g.stroke(); g.restore();
+      g.fillStyle = '#ffd166';
+      for (const [pi, lat] of r.pads || []) {
+        const p = at(r.cum[pi % r.track.length], lat), q = Math.max(2.5, 0.55 * k);
+        g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(Math.atan2(-p.uy, p.ux));
+        g.fillRect(-q, -q * 0.7, q * 2, q * 1.4); g.restore();
+      }
       g.fillStyle = '#ff5d5d';
       (r.pickups || []).forEach(([pi, lat], j) => {
         if (!pk[j]) return;
@@ -1161,10 +1317,19 @@ UI.rally = (() => {
       const gp = ghostAt(now);
       if (gp) { g.strokeStyle = '#bfe9ffaa'; g.lineWidth = 2; g.beginPath(); g.arc(X(gp.x), Y(gp.y), Math.max(3, 0.8 * k), 0, 7); g.stroke(); }
       crafts.forEach((c, i) => {
-        const p = at(sNow(i, now), c[1]);
+        const p = at(sNow(i, now), c[1]), rad = Math.max(3, 0.8 * k), x = X(p.x), y = Y(p.y);
+        g.save();
+        if (c[12]) g.globalAlpha = 0.35;  // knocked out in Elimination
         g.fillStyle = colorOf(i); g.strokeStyle = i === r.me ? '#fff' : '#000'; g.lineWidth = 2;
-        g.beginPath(); g.arc(X(p.x), Y(p.y), Math.max(3, 0.8 * k), 0, 7); g.fill(); g.stroke();
-        if (c[11]) { g.strokeStyle = '#7fdcff'; g.beginPath(); g.arc(X(p.x), Y(p.y), Math.max(5, 1.3 * k), 0, 7); g.stroke(); }  // shielded
+        g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); g.stroke();
+        // heading nose
+        g.beginPath(); g.moveTo(x + p.ux * rad * 1.65, y - p.uy * rad * 1.65);
+        g.lineTo(x - p.uy * rad * 0.7, y - p.ux * rad * 0.7); g.lineTo(x + p.uy * rad * 0.7, y + p.ux * rad * 0.7);
+        g.closePath(); g.fillStyle = i === r.me ? '#fff' : '#111'; g.fill();
+        if (c[3]) { g.strokeStyle = '#ffd166'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, Math.max(5, 1.15 * k), 0, 7); g.stroke(); }  // boosting
+        if (c[10]) { g.strokeStyle = '#ff5d5d'; g.lineWidth = 2; g.setLineDash([3, 3]); g.beginPath(); g.arc(x, y, Math.max(5, 1.2 * k), 0, 7); g.stroke(); g.setLineDash([]); }  // spinning
+        if (c[11]) { g.strokeStyle = '#7fdcff'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, Math.max(5, 1.3 * k), 0, 7); g.stroke(); }  // shielded
+        g.restore();
       });
     }
     resize();

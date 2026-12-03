@@ -86,9 +86,10 @@
       <select id="fPriority" aria-label="Priority"><option value="any">Any priority</option><option value="high">High</option><option value="">Normal</option><option value="low">Low</option><option value="none">None</option></select>
       <select id="fGame" aria-label="Game"><option value="*">All games</option></select>
       <select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="verify">Needs my check first</option><option value="priority">By priority</option><option value="game">Grouped by game</option></select>
-      <input type="search" id="search" placeholder="Search text, notes, names, #id" aria-label="Search">
+      <input type="search" id="search" placeholder="Search text, source, #id" aria-label="Search reports" aria-describedby="searchHelp">
       <button id="resetFilters" type="button">Reset filters</button>
     </div>
+    <p id="searchHelp" class="hint left">Search #12 for a local ID, or origin:#12 for an imported report’s original ID. Filters still apply.</p>
     <p id="matches" class="hint left" role="status"></p>
     <div class="bulk row">
       <label class="row"><input type="checkbox" id="all"> <span id="picked">Select all shown</span></label>
@@ -103,6 +104,7 @@
     <p id="message" role="status"></p>
     <div id="copyBox"></div>
     <div id="list"></div>
+    <button id="showMore" type="button" hidden>Show more reports</button>
     </div>
   </main>
   <script src="/games/list.js"></script>
@@ -116,11 +118,14 @@
     const picked = new Set();
     const drafts = new Map();   // report id -> its open edit form, kept across redraws so typing isn't lost
     let items = [];
+    const PAGE_SIZE = 50;
+    let visibleLimit = PAGE_SIZE;
+    let searchPending = false;
     let jobs = null;            // report id -> its Claude run; null where the server doesn't offer Implement to this device
     const openRuns = new Map(); // report id -> whether its run output is unfolded, kept across redraws
     const logs = new Map();     // report id -> its live log view, kept across redraws so it keeps its lines and scroll position
     const MAX_LOG_LINES = 1500;
-    let poll = 0;
+    let poll = 0, jobsGeneration = 0;
     let dev = null;             // the dev server: when it loaded its code, and which files changed since
     let restarting = false;
     const ships = new Map();    // report id -> its open "commit, push & resolve" panel, kept across redraws
@@ -131,9 +136,19 @@
     // Redraws only when a run changed (a running one reports through its live log), and keeps checking while one is going.
     async function loadJobs() {
       clearTimeout(poll);
+      if (signedOut) return;
+      const request = ++jobsGeneration, generation = loadGeneration;
+      const current = () => !signedOut && generation === loadGeneration && request === jobsGeneration;
       const key = () => JSON.stringify([jobs && Object.entries(jobs).map(([id, j]) => [id, j.state, j.started, j.files, j.commit, j.pushed]), dev?.stale, dev?.cant]);
       const was = key(), before = jobs;
-      try { ({ jobs, server: dev = null } = await api('/api/admin/implement')); } catch (e) { if (e.status === 404) jobs = dev = null; }
+      try {
+        const result = await api('/api/admin/implement');
+        if (!current()) return;
+        ({ jobs, server: dev = null } = result);
+      } catch (e) {
+        if (!current()) return;
+        if (e.status === 404) jobs = dev = null;
+      }
       for (const [id, j] of Object.entries(jobs || {})) {
         if (before?.[id]?.state !== 'running' || j.state === 'running') continue;
         openRuns.set(+id, true);
@@ -351,9 +366,10 @@
     }
 
     const sayLogin = (text) => { $('loginMessage').textContent = text; };
-    let remote = false;
+    let remote = false, signedOut = false, loadGeneration = 0;
     // The tool is hidden, not emptied, so a half-typed report survives a sign-in that ran out.
     function showLogin(text) {
+      signedOut = true; loadGeneration++;
       $('tool').hidden = true; $('login').hidden = false;
       sayLogin(text);
       $('password').focus();
@@ -361,8 +377,11 @@
 
     let loadedAt = 0;
     async function load() {
+      if (signedOut) return false;
+      const generation = ++loadGeneration;
       try {
         const data = await api('/api/admin/feedback');
+        if (signedOut || generation !== loadGeneration) return false;
         loadedAt = Date.now();
         items = data.items;
         remote = !!data.remote;
@@ -370,6 +389,7 @@
         $('tool').hidden = false; $('login').hidden = true;
         sayLogin('');
       } catch (e) {
+        if (signedOut || generation !== loadGeneration) return false;
         if (e.status === 401) showLogin(remote ? 'Your sign-in ended. Sign in again.' : '');
         else { $('tool').hidden = false; say(`⚠️ Couldn't load the inbox: ${e.message}`); }
         return false;
@@ -395,14 +415,19 @@
       say(done);
       return true;
     }
-    const update = async (ids, change, done) => { if (await save('/api/admin/feedback/update', { ids, ...change }, done)) await load(); };
+    const update = async (ids, change, done) => {
+      if (await save('/api/admin/feedback/update', { ids, ...change }, done)) {
+        for (const id of ids) picked.delete(id);
+        await load();
+      }
+    };
 
     function shown() {
       const status = $('fStatus').value, kind = $('fKind').value, priority = $('fPriority').value, game = $('fGame').value;
       const q = $('search').value.trim().toLowerCase();
       const list = items.filter((i) => (!status || (status === 'verify' ? needsCheck(i) : i.status === status)) && (!kind || i.kind === kind)
         && (priority === 'any' || (i.priority || '') === priority) && (game === '*' || gameOf(i) === game)
-        && (!q || (q[0] === '#' ? `#${i.id}` === q : [i.text, i.note, i.name, gameOf(i)].join('\n').toLowerCase().includes(q))));
+        && (!q || (q.startsWith('origin:#') ? `origin:#${i.origin?.id}` === q : q[0] === '#' ? `#${i.id}` === q : [i.text, i.note, i.name, gameOf(i), i.origin?.source].join('\n').toLowerCase().includes(q))));
       // each report's sort keys are worked out once, not on every comparison
       const rank = (i) => PRIORITIES.findIndex(([v]) => v === (i.priority || ''));
       const keyed = list.map((i) => ({ i, check: needsCheck(i) ? 1 : 0, rank: rank(i), game: gameOf(i) }));
@@ -412,23 +437,28 @@
     }
 
     // The actions apply only to ticked reports you can see, so a filter never leaves hidden ones to be changed by surprise.
-    const selected = (list = shown()) => list.filter((i) => picked.has(i.id));
+    const visible = () => shown().slice(0, visibleLimit);
+    const selected = (list = visible()) => list.filter((i) => picked.has(i.id));
 
-    function syncBulk(list = shown()) {
+    function syncBulk(list = visible()) {
       const n = selected(list).length;
       $('picked').textContent = n ? `${n} selected` : 'Select all shown';
+      $('all').disabled = searchPending || !list.length;
+      $('showMore').disabled = searchPending;
       $('all').checked = n > 0 && n === list.length;
       $('all').indeterminate = n > 0 && n < list.length;
-      for (const c of document.querySelectorAll('.bulk button, #bulkPriority')) c.disabled = !n;
+      for (const c of document.querySelectorAll('.bulk button, #bulkPriority')) c.disabled = searchPending || !n;
     }
 
     function render() {
       const open = items.filter((i) => i.status === 'open');
       $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.length - open.length} done`;
-      const list = $('list'), rows = shown(), grouped = $('sort').value === 'game';
-      $('matches').textContent = `${rows.length} matching report${rows.length === 1 ? '' : 's'}`;
+      const list = $('list'), matches = shown(), rows = matches.slice(0, visibleLimit), grouped = $('sort').value === 'game';
+      $('matches').textContent = `${matches.length} matching report${matches.length === 1 ? '' : 's'} · ${rows.length} shown`;
+      $('showMore').hidden = rows.length >= matches.length;
+      $('showMore').textContent = `Show next ${Math.min(PAGE_SIZE, matches.length - rows.length)} reports`;
       const sizes = new Map();
-      if (grouped) for (const i of rows) sizes.set(gameOf(i), (sizes.get(gameOf(i)) || 0) + 1);
+      if (grouped) for (const i of matches) sizes.set(gameOf(i), (sizes.get(gameOf(i)) || 0) + 1);
       const fragment = document.createDocumentFragment();
       if (!rows.length) fragment.append(el('p', 'empty', 'No reports match. 🎉'));
       let group = null;
@@ -617,25 +647,33 @@
         return;
       }
       $('password').value = '';
+      signedOut = false;
       load();
     };
     $('signOut').onclick = async () => {
+      signedOut = true; loadGeneration++; jobsGeneration++;
+      clearTimeout(poll);
+      for (const view of logs.values()) clearTimeout(view.timer);
       await api('/api/admin/logout', {}).catch(() => {});
-      items = []; remote = false; picked.clear(); drafts.clear(); logs.clear(); ships.clear();
+      items = []; jobs = dev = null; remote = false; picked.clear(); drafts.clear(); logs.clear(); ships.clear(); openRuns.clear();
       for (const id of ['list', 'addBox', 'copyBox', 'restartBox']) $(id).replaceChildren();
       showLogin('Signed out.');
     };
     $('add').onclick = () => { if (!$('addBox').firstChild) $('addBox').replaceChildren(editor()); $('addBox').querySelector('textarea').focus(); };
     $('refresh').onclick = async () => { if (await load()) say('Refreshed.'); };
-    for (const id of ['fStatus', 'fKind', 'fPriority', 'fGame', 'sort']) $(id).onchange = () => { $('copyBox').replaceChildren(); render(); };
+    for (const id of ['fStatus', 'fKind', 'fPriority', 'fGame', 'sort']) $(id).onchange = () => { visibleLimit = PAGE_SIZE; $('copyBox').replaceChildren(); render(); };
+    $('showMore').onclick = () => { visibleLimit += PAGE_SIZE; render(); };
     $('resetFilters').onclick = () => {
       $('fStatus').value = 'open'; $('fKind').value = ''; $('fPriority').value = 'any';
       $('fGame').value = '*'; $('sort').value = 'new'; $('search').value = '';
-      $('copyBox').replaceChildren(); render();
+      visibleLimit = PAGE_SIZE; $('copyBox').replaceChildren(); render();
     };
     let searchTimer = 0;
-    $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); };
-    $('all').onchange = () => { for (const i of shown()) $('all').checked ? picked.add(i.id) : picked.delete(i.id); render(); };
+    $('search').oninput = () => {
+      clearTimeout(searchTimer); searchPending = true; syncBulk();
+      searchTimer = setTimeout(() => { searchPending = false; visibleLimit = PAGE_SIZE; render(); }, 150);
+    };
+    $('all').onchange = () => { for (const i of visible()) $('all').checked ? picked.add(i.id) : picked.delete(i.id); render(); };
     for (const b of document.querySelectorAll('[data-bulk]')) {
       b.onclick = () => {
         const change = JSON.parse(b.dataset.bulk), ids = selected().map((i) => i.id);
@@ -644,7 +682,6 @@
         if (unshipped.length) {
           if (!confirm(`Mark ${ids.length} report(s) done? This commits and pushes nothing, including Claude's changes for #${unshipped.join(', #')}.`)) return;
         } else if (ids.length > 1 && !confirm(`${what[0].toUpperCase()}${what.slice(1)}: ${ids.length} reports?`)) return;
-        picked.clear();
         update(ids, change, change.status ? `${ids.length} report(s) now ${change.status}.` : `${ids.length} report(s) updated.`);
       };
     }

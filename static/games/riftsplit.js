@@ -5,18 +5,20 @@
     'shield+': 'Shield ready', life: 'Giant seal · +1 life', slow: 'Orbs slowed', clear: 'Level clear!', over: 'Out of lives',
   };
   const POWER = { slow: ['⏳', 'SLOW DOWN', 'Every orb crawls for 8 seconds'], 'shield+': ['🛡️', 'SHIELD READY', 'Blocks the next hit'], life: ['❤️', 'EXTRA LIFE', '+1 life'] };
-  const SND = { seal: 'lock', close: 'cheer', big: 'cheer', hit: 'wrong', shield: 'lock', 'shield+': 'pop', slow: 'pop', clear: 'cheer', life: 'cheer', over: 'groan' };
+  const SND = { seal: 'lock', close: 'close', big: 'cheer', hit: 'wrong', shield: 'shield', 'shield+': 'pop', slow: 'pop', clear: 'cheer', life: 'cheer', over: 'groan' };
   // Rift Split's own sounds, synthesised on the shared Snd kit: pitched glass-and-chime tones instead of the app's generic blips
   const NOTE = (n) => 220 * 2 ** (n / 12);
   const VOICE = {
     lock: (t, K) => { const d = K.at({ send: 0.3 }); K.sweep(d, t, { f0: 160, f1: 60, dur: 0.16, vol: 0.2 }); K.mode(d, t, 1800, 0.1, 0.03); K.mode(d, t + 0.02, 950, 0.09, 0.06); K.burst(d, t, { type: 'bandpass', f: 2600, q: 2, vol: 0.1, tau: 0.012 }); },
     place: (t, K) => { const d = K.at({ send: 0.3 }); K.sweep(d, t, { f0: 70, f1: 150, dur: 0.85, vol: 0.07, type: 'sawtooth', attack: 0.12 }); K.sweep(d, t, { f0: 74, f1: 158, dur: 0.85, vol: 0.05, type: 'triangle', attack: 0.12 }); K.sweep(d, t + 0.04, { f0: 300, f1: 520, dur: 0.6, vol: 0.025, type: 'sine', attack: 0.2 }); },   // a slow light-saber ignition hum while the wall extends
     seal: (t, K) => { const d = K.at({ send: 0.5 }); [0, 4, 7].forEach((n, i) => K.mode(d, t + i * 0.055, NOTE(n + 12), 0.13, 0.16)); K.sweep(d, t, { f0: 180, f1: 70, dur: 0.18, vol: 0.12 }); },
+    close: (t, K) => { const d = K.at({ send: 0.55 }); [12, 16, 19, 24].forEach((n, i) => K.mode(d, t + i * 0.035, NOTE(n + 12), 0.1, 0.18)); K.sweep(d, t, { f0: 720, f1: 1480, dur: 0.18, vol: 0.08, type: 'triangle' }); },
     big: (t, K) => { const d = K.at({ send: 0.7 }); [0, 4, 7, 12, 16].forEach((n, i) => { K.mode(d, t + i * 0.06, NOTE(n + 12), 0.14, 0.24); K.mode(d, t + i * 0.06, NOTE(n + 24), 0.05, 0.3); }); K.burst(d, t, { f: 2500, f1: 9000, q: 1.2, vol: 0.06, dur: 0.35, tau: 0.08 }); },
     hit: (t, K) => { const d = K.at({ send: 0.4 }); K.sweep(d, t, { f0: 420, f1: 70, dur: 0.3, vol: 0.2, type: 'sawtooth' }); K.burst(d, t, { type: 'lowpass', f: 3000, f1: 300, vol: 0.2, dur: 0.25, tau: 0.06 }); K.mode(d, t, 1400, 0.1, 0.05); },
-    shield: (t, K) => { const d = K.at({ send: 0.5 }); [7, 12, 19].forEach((n, i) => K.mode(d, t + i * 0.05, NOTE(n), 0.12, 0.3)); },
+    shield: (t, K) => { const d = K.at({ send: 0.6 }); [7, 12, 19, 24].forEach((n, i) => K.mode(d, t + i * 0.04, NOTE(n + 5), 0.14, 0.32)); K.sweep(d, t, { f0: 980, f1: 320, dur: 0.26, vol: 0.12, type: 'triangle' }); },
     'shield+': (t, K) => { const d = K.at({ send: 0.5 }); [0, 7, 12].forEach((n, i) => K.mode(d, t + i * 0.05, NOTE(n + 12), 0.1, 0.22)); K.sweep(d, t, { f0: 400, f1: 1200, dur: 0.2, vol: 0.06, type: 'triangle' }); },
     slow: (t, K) => { const d = K.at({ send: 0.6, room: 'hall' }); K.sweep(d, t, { f0: 900, f1: 180, dur: 0.6, vol: 0.12, type: 'sine', attack: 0.03 }); K.sweep(d, t, { f0: 905, f1: 187, dur: 0.6, vol: 0.08, type: 'triangle', attack: 0.03 }); },
+    rush: (t, K) => { const d = K.at({ send: 0.55 }); [0, 7, 12].forEach((n, i) => K.mode(d, t + i * 0.06, NOTE(n + 10), 0.11, 0.22, { type: 'sawtooth' })); K.sweep(d, t, { f0: 360, f1: 880, dur: 0.28, vol: 0.09, type: 'triangle' }); },
     life: (t, K) => { const d = K.at({ send: 0.7 }); [0, 7, 12, 16, 19].forEach((n, i) => K.mode(d, t + i * 0.05, NOTE(n + 12), 0.13, 0.26)); K.sweep(d, t, { f0: 300, f1: 900, dur: 0.3, vol: 0.07, type: 'triangle' }); },
     clear: (t, K) => { const d = K.at({ send: 0.8 }); [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => { K.mode(d, t + i * 0.075, NOTE(n + 12), 0.14, 0.3); }); K.burst(d, t + 0.4, { f: 3000, f1: 11000, q: 1, vol: 0.07, dur: 0.5, tau: 0.1 }); },
     over: (t, K) => { const d = K.at({ send: 0.7, room: 'hall' }); [7, 3, 0, -5].forEach((n, i) => { K.mode(d, t + i * 0.16, NOTE(n), 0.16, 0.28, { type: 'triangle' }); K.sweep(d, t + i * 0.16, { f0: NOTE(n), f1: NOTE(n) * 0.97, dur: 0.3, vol: 0.06, type: 'sawtooth' }); }); },
@@ -86,31 +88,34 @@
 
   // A wall half that was growing and is now gone was struck by an orb. Updates `prev` and returns the head [x, y] of each shattered half.
   const wallList = (s) => [s.w || [], s.w2 || []];   // up to two walls grow at once
-  const shattersAll = (prev, s) => wallList(s).flatMap((w, k) => shatters(prev[k], w).map((q) => [...q, k]));
   // a struck wall flashes red where it was: strikes hold the rect it had on its last frame
-  const STRIKE_MS = 520;
-  function trackStrikes(strikes, lastRects, s, now, hits) {
-    for (const [, , i, k] of hits) { const r = lastRects[k * 2 + i]; if (r) strikes.push({ r, t: now }); }
+  const STRIKE_MS = 520, LOCK_MS = 260;
+  function trackStrikes(strikes, lastRects, s, now, hits, locks) {
+    for (const [, , i, k] of hits) { const r = lastRects[k * 2 + i]; if (r) strikes.push({ r, t: now, lock: false }); }
+    if (locks) for (const [i, k] of locks) { const r = lastRects[k * 2 + i]; if (r) strikes.push({ r, t: now, lock: true }); }
     lastRects.length = 0;
     wallList(s).forEach((w, k) => { for (const r of wallRects(w)) lastRects[k * 2 + r[5]] = r; });
-    for (let q = strikes.length - 1; q >= 0; q--) if (now - strikes[q].t > STRIKE_MS) strikes.splice(q, 1);
+    for (let q = strikes.length - 1; q >= 0; q--) if (now - strikes[q].t > (strikes[q].lock ? LOCK_MS : STRIKE_MS)) strikes.splice(q, 1);
   }
-  // cells on the lines of the growing walls: a second wall can't start on, or cross, them
+  // cells on the lines of the growing walls: a second wall can't start on, or cross, them (dead halves no longer block)
   function lineCells(s) {
     const out = new Set();
     for (const w of wallList(s)) {
       if (!w.length) continue;
       const v = w[0], c = v ? w[2] : w[1];
-      for (let i = 0; i < w[4]; i++) { const k = c - i; out.add(v ? `${w[1]},${k}` : `${k},${w[2]}`); }
-      for (let i = 0; i < w[7]; i++) { const k = c + 1 + i; out.add(v ? `${w[1]},${k}` : `${k},${w[2]}`); }
+      if (w[5] !== 'x') for (let i = 0; i < w[4]; i++) { const k = c - i; out.add(v ? `${w[1]},${k}` : `${k},${w[2]}`); }
+      if (w[8] !== 'x') for (let i = 0; i < w[7]; i++) { const k = c + 1 + i; out.add(v ? `${w[1]},${k}` : `${k},${w[2]}`); }
     }
     return out;
   }
-  function shatters(prev, w) {
+  function shatters(prev, w, locks, k) {
     const out = [];
     for (let i = 0; i < 2; i++) {
       const st = w.length ? w[5 + i * 3] : '';
-      if (prev[i] === 'g' && (st === 'd' || st === '') && g) g.lockFx = true;   // grew to the barrier and locked in
+      if (prev[i] === 'g' && (st === 'd' || st === '')) {
+        if (g) g.lockFx = true;   // grew to the barrier and locked in
+        if (locks) locks.push([i, k]);
+      }
       if (prev[i] === 'g' && st === 'x') {
         const v = w[0], c = v ? w[2] : w[1], head = i === 0 ? c + 1 - w[3 + i * 3] : c + 1 + w[3 + i * 3];
         out.push(v ? [w[1] + 0.5, head, i] : [head, w[2] + 0.5, i]);
@@ -119,6 +124,7 @@
     }
     return out;
   }
+  const shattersAll = (prev, s, locks) => wallList(s).flatMap((w, k) => shatters(prev[k], w, locks, k).map((q) => [...q, k]));
 
   // Pickup icons drawn with canvas paths (no emoji font needed): a shield with a check, an hourglass. 128x128 box.
   function drawPickupIcon(x, kind) {
@@ -164,7 +170,10 @@
     return {
       pick(e) {
         const r = canvas.getBoundingClientRect();
-        return { x: Math.floor((e.clientX - r.left) / r.width * g.W), y: Math.floor((e.clientY - r.top) / r.height * g.H) };
+        const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+        const bx = g.zoom > 1 ? (nx - 0.5) / g.zoom + 0.5 + g.panX / g.W : nx;
+        const by = g.zoom > 1 ? (ny - 0.5) / g.zoom + 0.5 - g.panY / g.H : ny;
+        return { x: Math.floor(bx * g.W), y: Math.floor(by * g.H) };
       },
       draw(s, now) {
         const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
@@ -265,20 +274,32 @@
           }
         }
         c.restore();
-        const hits = shattersAll(prevHalf, s);
+        const locks = [], hits = shattersAll(prevHalf, s, locks);
         for (const [x, y, i] of hits) { burst(x, y, 34, '#ff4d4d', 8); shake = 0.3; }
-        trackStrikes(strikes, lastRects, s, now, hits);
-        for (const q of strikes) {   // the struck line flashes white, then red, and fades
-          const a = 1 - (now - q.t) / STRIKE_MS, on = Math.floor((now - q.t) / 70) % 2 === 0;
-          c.globalAlpha = Math.max(0, a) * (on ? 1 : 0.55); c.fillStyle = on ? '#ff2a4d' : '#ffb3bf';
+        trackStrikes(strikes, lastRects, s, now, hits, locks);
+        for (const q of strikes) {   // the struck line flashes white, then red, and fades; locked lines flash bright white-cyan
+          const dur = q.lock ? LOCK_MS : STRIKE_MS;
+          const a = 1 - (now - q.t) / dur, on = Math.floor((now - q.t) / 70) % 2 === 0;
+          c.globalAlpha = Math.max(0, a) * (q.lock ? 0.85 : (on ? 1 : 0.55));
+          c.fillStyle = q.lock ? '#c8fff8' : (on ? '#ff2a4d' : '#ffb3bf');
           c.fillRect(q.r[0] - 0.1, q.r[2] - 0.1, q.r[1] - q.r[0] + 0.2, q.r[3] - q.r[2] + 0.2);
         }
         c.globalAlpha = 1;
-        if (s.ghost) {   // where the wall would run: a faint fill with a dashed outline
+        if (s.ghost) {   // where the wall would run: a faint fill with a dashed outline and origin crosshair
           const pulse = 0.65 + 0.25 * Math.sin(now / 180);
           c.fillStyle = s.ghost[4] ? `rgba(255,64,80,${0.12 * pulse})` : `rgba(109,240,200,${0.13 * pulse})`;
           c.shadowColor = s.ghost[4] ? '#ff4050' : '#6df0c8'; c.shadowBlur = 0.25 + pulse * 0.3; c.fillRect(...s.ghost.slice(0, 4)); c.shadowBlur = 0;
           c.setLineDash([0.35, 0.22]); c.lineWidth = 0.09; c.strokeStyle = s.ghost[4] ? '#ff6677' : '#9dffe0'; c.strokeRect(s.ghost[0] + 0.045, s.ghost[1] + 0.045, s.ghost[2] - 0.09, s.ghost[3] - 0.09); c.setLineDash([]);
+          if (s.ghost.length >= 8) {
+            const ox = s.ghost[6] + 0.5, oy = s.ghost[7] + 0.5;
+            c.strokeStyle = s.ghost[4] ? '#ff8a99' : '#ffffff'; c.lineWidth = 0.11;
+            c.beginPath(); c.moveTo(ox - 0.35, oy); c.lineTo(ox + 0.35, oy); c.moveTo(ox, oy - 0.35); c.lineTo(ox, oy + 0.35); c.stroke();
+          }
+        }
+        if (g.swipeAnchor) {
+          c.strokeStyle = '#6df0c8'; c.fillStyle = '#ffffff'; c.lineWidth = 0.1;
+          c.beginPath(); c.arc(g.swipeAnchor.x + 0.5, g.swipeAnchor.y + 0.5, 0.28, 0, Math.PI * 2); c.stroke();
+          c.beginPath(); c.arc(g.swipeAnchor.x + 0.5, g.swipeAnchor.y + 0.5, 0.12, 0, Math.PI * 2); c.fill();
         }
         // orbs: tail, glow, core
         s.b.forEach((b, i) => {
@@ -404,6 +425,9 @@
     })() }), g.W * g.H);   // unlit: colour is exactly what is set per cell
     blocks.setColorAt(0, new T.Color(0xffffff));   // allocates the per-cell colour buffer; this three.js sizes it from .count, so it must run before count is zeroed
     blocks.count = 0; scene.add(blocks);
+    // Crisp bright border outline around sealed regions facing open space (#1219)
+    const rimBorders = new T.InstancedMesh(new T.BoxGeometry(1, 1, 0.08), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }), g.W * g.H * 4);
+    rimBorders.count = 0; scene.add(rimBorders);
     const rimCol = new T.Color(), pending = [];   // pending: seal sparks waiting for the ripple to reach their cell
     const born = new Float32Array(g.W * g.H);
     let lastGrid = '0'.repeat(g.W * g.H), animUntil = 0;
@@ -411,8 +435,8 @@
     const dummy = new T.Object3D(), white = new T.Color(0xffffff), rimF = new Uint8Array(g.W * g.H);
     let rimFor = null;
 
-    // Effects (glow, trails, sparks) are skipped on the app's Low graphics setting.
-    const fx = true;
+    // Effects (glow, trails, sparks, rings) are skipped on the app's Low graphics setting (#1222).
+    const fx = GL3.level() !== 'low';
     const glowTex = (() => {
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const x = c.getContext('2d'), grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -466,10 +490,23 @@
       x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
       return new T.CanvasTexture(c);
     })();
-    const rings = Array.from({ length: 10 }, () => { const m = new T.Sprite(new T.SpriteMaterial({ map: ringTex, color: 0xff8a8a, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); m.visible = false; m.userData = { t: 1 }; scene.add(m); return m; });
+    const rings = fx ? Array.from({ length: 10 }, () => { const m = new T.Sprite(new T.SpriteMaterial({ map: ringTex, color: 0xff8a8a, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); m.visible = false; m.userData = { t: 1 }; scene.add(m); return m; }) : [];
     let ringNext = 0;
-    const ring = (x, y) => { const m = rings[ringNext++ % rings.length]; m.position.set(gx(x), gy(y), 0.55); m.userData.t = 0; m.visible = true; };
-    const stepRings = (dt) => { for (const m of rings) { if (m.userData.t >= 1) continue; m.userData.t = Math.min(1, m.userData.t + dt * 3.2); const k = m.userData.t; m.scale.set(0.8 + k * 3.4, 0.8 + k * 3.4, 1); m.material.opacity = 0.9 * (1 - k); if (k >= 1) m.visible = false; } };
+    const ring = (x, y, color = 0xff8a8a, big = false) => {
+      if (!fx || !rings.length) return;
+      const m = rings[ringNext++ % rings.length];
+      m.position.set(gx(x), gy(y), 0.55); m.material.color.set(color); m.userData = { t: 0, big }; m.visible = true;
+    };
+    const stepRings = (dt) => {
+      if (!fx) return;
+      for (const m of rings) {
+        if (m.userData.t >= 1) continue;
+        m.userData.t = Math.min(1, m.userData.t + dt * (m.userData.big ? 2.2 : 3.2));
+        const k = m.userData.t, s = m.userData.big ? (1.2 + k * 5.2) : (0.8 + k * 3.4);
+        m.scale.set(s, s, 1); m.material.opacity = 0.9 * (1 - k);
+        if (k >= 1) m.visible = false;
+      }
+    };
     const mats = {
       ball: (() => {   // red upper hemisphere, white lower; the mesh spins so the split turns. Mostly self-lit, with a glossy highlight
         const c = document.createElement('canvas'); c.width = 64; c.height = 128;
@@ -492,6 +529,16 @@
     const prevHalf = [['', ''], ['', '']];
     const ghost = new T.Mesh(new T.BoxGeometry(1, 1, 0.3), mats.ghost); ghost.visible = false; scene.add(ghost);
     ghost.add(new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0xffffff })));   // the outline hint
+    // Exact split origin crosshair on ghost preview (#1221)
+    const ghostOrigin = new T.Group();
+    const crossGeoH = new T.BoxGeometry(0.75, 0.1, 0.08), crossGeoV = new T.BoxGeometry(0.1, 0.75, 0.08);
+    const crossMat = new T.MeshBasicMaterial({ color: 0xffffff });
+    ghostOrigin.add(new T.Mesh(crossGeoH, crossMat), new T.Mesh(crossGeoV, crossMat));
+    ghostOrigin.visible = false; scene.add(ghostOrigin);
+    // Swipe anchor dot (#1970)
+    const swipeDot = new T.Mesh(new T.RingGeometry(0.16, 0.34, 24), new T.MeshBasicMaterial({ color: 0x6df0c8, side: T.DoubleSide, transparent: true, opacity: 0.9 }));
+    swipeDot.visible = false; scene.add(swipeDot);
+    const pickFloorGeo = new T.RingGeometry(0.36, 0.48, 24);
     const pickMeshes = new Map();
     const pickTexs = {};
     const pickTex = (kind) => pickTexs[kind] ||= (() => {
@@ -503,17 +550,17 @@
     const sphere = new T.SphereGeometry(0.34, 20, 14);
     let lastNow = 0;
     const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0, 0, 1), 0), hit = new T.Vector3();
-    let w = 0, h = 0, lastDpr = 0, lastTilt = null;
+    let w = 0, h = 0, lastDpr = 0;
     const camBase = new T.Vector3();
 
     function resize() {
       const cw = stage.clientWidth, ch = stage.clientHeight, dpr = devicePixelRatio || 1;
-      if (!cw || !ch || (cw === w && ch === h && dpr === lastDpr && g.tilt === lastTilt)) return;   // zooming changes the pixel ratio even when the CSS size holds
-      w = cw; h = ch; lastDpr = dpr; lastTilt = g.tilt; renderer.setSize(w, h, false);
+      if (!cw || !ch || (cw === w && ch === h && dpr === lastDpr)) return;   // zooming changes the pixel ratio even when the CSS size holds
+      w = cw; h = ch; lastDpr = dpr; renderer.setSize(w, h, false);
       cam.aspect = w / h;
-      const need = Math.max((g.H / 2 + 1.2) / Math.tan(cam.fov * Math.PI / 360), (g.W / 2 + 1.2) / (Math.tan(cam.fov * Math.PI / 360) * cam.aspect));
-      const tilt = g.tilt && cam.aspect <= g.W / g.H ? 0.22 : 0;   // straight down by default; a very wide stage has no spare height for the tilt
-      cam.position.set(0, -need * tilt, need * (tilt ? 0.97 : 1)); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
+      const hMargin = cam.aspect > g.W / g.H ? 1.55 : 1.2;
+      const need = Math.max((g.H / 2 + hMargin) / Math.tan(cam.fov * Math.PI / 360), (g.W / 2 + 1.2) / (Math.tan(cam.fov * Math.PI / 360) * cam.aspect));
+      cam.position.set(0, 0, need); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
       camBase.copy(cam.position);
     }
     // cross < 1 thins the box across its short side (a bright core inside a wider glow)
@@ -534,7 +581,9 @@
         const col = new T.Color(s.color);
         mats.ghost.color.set(s.ghost?.[4] ? 0xff4050 : 0xffffff);
         mats.ghost.opacity = s.ghost?.[4] ? 0.22 : 0.12;
-        edgeMat.color.copy(col); edgeMat.opacity = 0.6 + 0.2 * Math.sin(now / 700);
+        if (s.rush > 1) { edgeMat.color.set(0xff2a4d); edgeMat.opacity = 0.65 + 0.35 * Math.sin(now / 140); }
+        else if (s.slow > 0) { edgeMat.color.set(0x4de8ff); edgeMat.opacity = 0.72 + 0.18 * Math.sin(now / 360); }
+        else { edgeMat.color.copy(col); edgeMat.opacity = 0.6 + 0.2 * Math.sin(now / 700); }
         const dt = Math.min(0.05, Math.max(0, (now - (lastNow || now)) / 1000)); lastNow = now;
         if (s.grid !== lastGrid) {
           const r = ripple(lastGrid, s.grid, now, born);
@@ -543,12 +592,29 @@
         }
         if (now < animUntil + 60 || blocks.userData.col !== s.color) {
           // no allocations in here: it runs for every sealed cell on every frame of the rise animation
-          if (rimFor !== s.grid) {   // which cells touch open space only changes with the grid, not per frame
+          const gridChanged = rimFor !== s.grid;
+          if (gridChanged) {   // which cells touch open space only changes with the grid, not per frame
             rimFor = s.grid;
+            let bn = 0;
+            const addEdge = (ex, ey, ew, eh) => {
+              dummy.position.set(ex - g.W / 2, g.H / 2 - ey, 0.46);
+              dummy.scale.set(ew, eh, 1);
+              dummy.updateMatrix();
+              rimBorders.setMatrixAt(bn++, dummy.matrix);
+            };
             for (let i = 0; i < s.grid.length; i++) {
+              if (s.grid[i] !== '1') { rimF[i] = 0; continue; }
               const x = i % g.W, y = (i - x) / g.W;
-              rimF[i] = (x > 0 && s.grid[i - 1] === '0') || (x < g.W - 1 && s.grid[i + 1] === '0') || (y > 0 && s.grid[i - g.W] === '0') || (y < g.H - 1 && s.grid[i + g.W] === '0') ? 1 : 0;
+              const l = x > 0 && s.grid[i - 1] === '0', r = x < g.W - 1 && s.grid[i + 1] === '0';
+              const u = y > 0 && s.grid[i - g.W] === '0', d = y < g.H - 1 && s.grid[i + g.W] === '0';
+              rimF[i] = (l || r || u || d) ? 1 : 0;
+              if (l) addEdge(x + 0.045, y + 0.5, 0.09, 1);
+              if (r) addEdge(x + 0.955, y + 0.5, 0.09, 1);
+              if (u) addEdge(x + 0.5, y + 0.045, 1, 0.09);
+              if (d) addEdge(x + 0.5, y + 0.955, 1, 0.09);
             }
+            rimBorders.count = bn;
+            rimBorders.instanceMatrix.needsUpdate = true;
           }
           let n = 0;
           const settled = now >= animUntil;
@@ -557,7 +623,7 @@
             const x = i % g.W, y = (i - x) / g.W, k = settled ? 1 : Math.max(0, Math.min(1, (now - born[i]) / FADE_MS)), z = 0.15 + 0.35 * (1 - (1 - k) ** 3);
             dummy.position.set(x + 0.5 - g.W / 2, g.H / 2 - (y + 0.5), z / 2 - 0.05);
             dummy.scale.set(1, 1, z); dummy.updateMatrix();
-            if (rimF[i]) rimCol.copy(col).lerp(white, 0.3); else rimCol.copy(col).multiplyScalar(0.62 + 0.06 * ((x + y) & 1));   // deep, faintly checkered interior; bright lit rim
+            if (rimF[i]) rimCol.copy(col).lerp(white, 0.5); else rimCol.copy(col).multiplyScalar(0.62 + 0.06 * ((x + y) & 1));   // deep, faintly checkered interior; bright lit rim
             blocks.setColorAt(n, rimCol);
             blocks.setMatrixAt(n++, dummy.matrix);
           }
@@ -583,7 +649,12 @@
           if (u.last && u.dir) {
             const dx = bx - u.last[0], dy = by - u.last[1];
             if (Math.abs(dx) > 0.004 && Math.abs(u.dir[0]) > 0.004 && dx * u.dir[0] < 0 || Math.abs(dy) > 0.004 && Math.abs(u.dir[1]) > 0.004 && dy * u.dir[1] < 0) {
-              u.pulse = 1; burst(bx, by, 9, RED, 4.5); ring(bx, by); if (window.Snd && now - (g.bounceT ?? 0) > 90) { g.bounceT = now; Snd.play((t, K) => { const d = K.at({ send: 0.15 }); K.mode(d, t, 1500, 0.05, 0.05); }); }
+              u.pulse = 1; burst(bx, by, 9, s.slow > 0 ? 0x4de8ff : RED, 4.5); ring(bx, by);
+              if (window.Snd && now - (g.bounceT ?? 0) > 90) {
+                g.bounceT = now;
+                const pan = Math.max(-0.85, Math.min(0.85, (bx / g.W) * 2 - 1));
+                Snd.play((t, K) => { const d = K.at({ send: 0.15, pan }); K.mode(d, t, 1500, 0.05, 0.05); });
+              }
             }
             if (Math.abs(dx) + Math.abs(dy) > 0.002) u.dir = [dx, dy];
           } else if (u.last) u.dir = [bx - u.last[0], by - u.last[1]];
@@ -598,10 +669,11 @@
             m.rotateOnWorldAxis(zAxis, Math.sin(u.wob * 1.7 + i) * 0.012);
           }
           u.px = bx; u.py = by;
+          const haloHex = s.slow > 0 ? '#4de8ff' : '#ff6a6a';
           const light = orbLights[i];
-          if (light) { light.position.set(gx(bx), gy(by), 1.4); light.color.set('#ff8a8a'); light.intensity = 1.1 + u.pulse * 1.2; }
+          if (light) { light.position.set(gx(bx), gy(by), 1.4); light.color.set(s.slow > 0 ? '#66eeff' : '#ff8a8a'); light.intensity = 1.1 + u.pulse * 1.2; }
           const gs = 3.2 + u.pulse * 2.4;
-          u.halo.scale.set(gs, gs, 1); u.halo.material.color.set('#ff6a6a');
+          u.halo.scale.set(gs, gs, 1); u.halo.material.color.set(haloHex);
           const tr = trails[i];
           if (tr) {   // a fading tail: each sprite follows the one ahead of it
             u.hist = u.hist || [];
@@ -612,7 +684,7 @@
               if (!q) return;
               sp.position.set(gx(q[0]), gy(q[1]), 0.45);
               const k = 1 - (j + 1) / (tr.length + 1);
-              sp.scale.set(1.5 * k, 1.5 * k, 1); sp.material.opacity = 0.4 * k; sp.material.color.set('#ff6a6a');
+              sp.scale.set(1.5 * k, 1.5 * k, 1); sp.material.opacity = 0.4 * k; sp.material.color.set(haloHex);
             });
           }
         });
@@ -625,23 +697,45 @@
             box(m, r[0], r[1], r[2], r[3], 0.45, 1.0);   // as wide as a finished line
             box(glows[k], r[0], r[1], r[2], r[3], 0.45, 1.5);
             mats.glow[i].opacity = 0.34;
-            const v = w[0], head = i === 0 ? [v ? r[2] : r[0]] : [v ? r[3] : r[1]];
+            const v = w[0], head = i === 0 ? (v ? r[2] : r[0]) : (v ? r[3] : r[1]);
+            const tx = v ? w[1] + 0.5 : head, ty = v ? head : w[2] + 0.5;
+            const near = s.b.some(([bx, by]) => Math.hypot(bx - tx, by - ty) < 1.25);
+            const tipSz = near ? 1.8 + 0.55 * (0.5 + 0.5 * Math.sin(now / 55)) : 1.8;
             tips[k].visible = true;
-            tips[k].position.set(gx(v ? w[1] + 0.5 : head[0]), gy(v ? head[0] : w[2] + 0.5), 0.8);
-            tips[k].scale.set(2.95, 2.95, 1); tips[k].material.color.set(HALF[i]);
+            tips[k].position.set(gx(tx), gy(ty), 0.8);
+            tips[k].scale.set(tipSz, tipSz, 1);
+            tips[k].material.color.set(near ? 0xffb347 : HALF[i]);
           }
         });
-        const hits = shattersAll(prevHalf, s);
-        for (const [x, y] of hits) { burst(x, y, 34, 0xff4d4d, 8); GL3.shake(cam, 0.32); }
-        trackStrikes(strikes, lastRects, s, now, hits);
-        strikeMeshes.forEach((m, j) => {   // the struck line flashes white, then red, and fades
+        const locks = [], hits = shattersAll(prevHalf, s, locks);
+        const shieldSaved = hits.length && g.shieldFlash && now - g.shieldFlash < 500;
+        for (const [x, y] of hits) {
+          burst(x, y, 34, shieldSaved ? 0x4de8ff : 0xff4d4d, 8);
+          if (shieldSaved) ring(x, y, 0x4de8ff, true);
+          GL3.shake(cam, shieldSaved ? 0.2 : 0.32);
+        }
+        trackStrikes(strikes, lastRects, s, now, hits, locks);
+        strikeMeshes.forEach((m, j) => {   // the struck line flashes white, then red, and fades; locked segments flash cyan-white
           const q = strikes[j];
           if (!q) { m.visible = false; return; }
+          const dur = q.lock ? LOCK_MS : STRIKE_MS;
           const on = Math.floor((now - q.t) / 70) % 2 === 0;
           box(m, q.r[0] - 0.1, q.r[1] + 0.1, q.r[2] - 0.1, q.r[3] + 0.1, 0.6, 1);
-          m.material.color.set(on ? 0xff2a4d : 0xffb3bf); m.material.opacity = Math.max(0, 1 - (now - q.t) / STRIKE_MS) * (on ? 1 : 0.6);
+          m.material.color.set(q.lock ? 0xc8fff8 : (on ? 0xff2a4d : 0xffb3bf));
+          m.material.opacity = Math.max(0, 1 - (now - q.t) / dur) * (q.lock ? 0.85 : (on ? 1 : 0.6));
         });
-        if (s.ghost) box(ghost, s.ghost[0], s.ghost[0] + s.ghost[2], s.ghost[1], s.ghost[1] + s.ghost[3], 0.2); else ghost.visible = false;
+        if (s.ghost) {
+          box(ghost, s.ghost[0], s.ghost[0] + s.ghost[2], s.ghost[1], s.ghost[1] + s.ghost[3], 0.2);
+          if (s.ghost.length >= 8) {
+            ghostOrigin.visible = true;
+            ghostOrigin.position.set(gx(s.ghost[6] + 0.5), gy(s.ghost[7] + 0.5), 0.38);
+            crossMat.color.set(s.ghost[4] ? 0xff8a99 : 0xffffff);
+          } else ghostOrigin.visible = false;
+        } else { ghost.visible = false; ghostOrigin.visible = false; }
+        if (g.swipeAnchor) {
+          swipeDot.visible = true;
+          swipeDot.position.set(gx(g.swipeAnchor.x + 0.5), gy(g.swipeAnchor.y + 0.5), 0.32);
+        } else swipeDot.visible = false;
         ghost.material.color.set(s.ghost?.[4] ? 0xff4050 : 0xffffff);
         ghost.children[0].material.color.set(s.ghost?.[4] ? 0xff6677 : 0xffffff);
         // pickups persist between frames (keyed by cell) and only spin
@@ -653,17 +747,23 @@
           if (!m) {
             m = new T.Sprite(new T.SpriteMaterial({ map: pickTex(p[2]), transparent: true, depthWrite: false }));
             m.position.set(gx(p[0] + 0.5), gy(p[1] + 0.5), 0.7);
-            m.userData = { pos: [p[0] + 0.5, p[1] + 0.5], tint: p[2] === 'shield' ? 0x59ff9a : p[2] === 'heart' ? 0xff6fa0 : 0xffd84a };
-            const halo = sprite(0.28); halo.visible = true; halo.material.color.set(m.userData.tint); halo.scale.set(1.9, 1.9, 1); m.add(halo);
+            const tint = p[2] === 'shield' ? 0x59ff9a : p[2] === 'heart' ? 0xff6fa0 : 0xffd84a;
+            const floorRing = new T.Mesh(pickFloorGeo, new T.MeshBasicMaterial({ color: tint, side: T.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false }));
+            floorRing.position.set(gx(p[0] + 0.5), gy(p[1] + 0.5), 0.04);
+            scene.add(floorRing);
+            m.userData = { pos: [p[0] + 0.5, p[1] + 0.5], tint, floorRing };
+            const halo = sprite(0.28); halo.visible = true; halo.material.color.set(tint); halo.scale.set(1.9, 1.9, 1); m.add(halo);
             halo.renderOrder = 1; m.renderOrder = 2;   // (#257) the glow goes behind: drawn on top it washed the icon into a blank dot
             scene.add(m); pickMeshes.set(key, m);
           }
           const bob = 1.7 + 0.12 * Math.sin(now / 260 + p[0]);
           m.scale.set(bob, bob, 1);
+          if (m.userData.floorRing) m.userData.floorRing.material.opacity = 0.5 + 0.3 * Math.sin(now / 260 + p[0]);
         }
         for (const [key, m] of pickMeshes) {
           if (keep.has(key)) continue;
           burst(m.userData.pos[0], m.userData.pos[1], 22, m.userData.tint, 6);   // collected (sealed in)
+          if (m.userData.floorRing) { scene.remove(m.userData.floorRing); m.userData.floorRing.material.dispose(); }
           scene.remove(m); m.material.dispose(); pickMeshes.delete(key);
         }
         for (let q = pending.length - 1; q >= 0; q--) if (pending[q][0] <= now) { burst(pending[q][1], pending[q][2], pending[q][3], s.color, 4); pending.splice(q, 1); }
@@ -678,7 +778,23 @@
         } else sparks.visible = true;
         renderer.render(scene, cam);
       },
-      dispose() { renderer.dispose(); canvas.remove(); },
+      dispose() {
+        const seen = new Set();
+        const drop = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); } };
+        scene.traverse((o) => {
+          drop(o.geometry);
+          const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+          for (const m of ms) {
+            for (const v of Object.values(m)) if (v && v.isTexture) drop(v);
+            drop(m);
+          }
+        });
+        [floorTex, glowTex, ringTex, beamGeo, sphere, pickFloorGeo, crossGeoH, crossGeoV, crossMat].forEach(drop);
+        Object.values(pickTexs).forEach(drop);
+        [mats.ball, ...mats.core, ...mats.glow, mats.ghost].forEach(drop);
+        renderer.dispose();
+        canvas.remove();
+      },
     };
   }
 
@@ -725,11 +841,11 @@
     Object.entries(data.boards).forEach(([pid, b0], i) => {
       const b = g.T ? tpWire(b0) : b0;
       const prev = g.boards[pid] || (g.boards[pid] = { grid: '0'.repeat(g.W * g.H), color: COLORS[g.order.indexOf(pid) % 6] || COLORS[i % 6], b: [], bs: [], evSeen: b.ev[0], lv: b.lv });
-      if (b.g) prev.grid = b.g;
+      if (b.g) { prev.grid = b.g; prev.stale = false; }
       else if (b.rev !== prev.rev) prev.stale = true;
       prev.rev = b.rev;
       const before = prev.pct ?? 0;
-      Object.assign(prev, { goal: b.goal || 0.75, w: b.w, p: b.p, lives: b.lives, score: b.score, pct: b.pct, st: b.st, lv: b.lv, mu: b.mu || 1, sh: b.sh, slow: b.slow, hd: b.hd || 0, w2: b.w2 || [], b: b.b, tl: b.tl, rush: b.rush || 1 });
+      Object.assign(prev, { goal: b.goal || 0.75, w: b.w, p: b.p, lives: b.lives, score: b.score, pct: b.pct, st: b.st, lv: b.lv, mu: b.mu || 1, sk: b.sk ?? 0, sh: b.sh, slow: b.slow, hd: b.hd || 0, w2: b.w2 || [], b: b.b, tl: b.tl, rush: b.rush || 1 });
       if (!prev.bs || prev.bs.length !== b.b.length) { prev.bs = b.b.map((q) => q.slice()); prev.bv = b.b.map(() => [0, 0]); }
       // orb velocity from the last two packets, so the drawn orbs keep moving between the ~30 Hz updates
       const dt = (g.receivedAt - (prev.at ?? 0)) / 1000;
@@ -739,7 +855,7 @@
       if (dt > 0.01 || !prev.at) { prev.last = b.b; prev.at = g.receivedAt; }
       if (b.ev[0] !== prev.evSeen) {
         prev.evSeen = b.ev[0];
-        if (pid === g.me && g.ctx && !g.ctx.readOnly) { if (!voice(b.ev[1])) g.ctx.sfx(SND[b.ev[1]] || 'pop'); {
+        if (pid === g.me && g.ctx && !g.ctx.readOnly) { if (b.ev[1] === 'shield') g.shieldFlash = performance.now(); if (!voice(b.ev[1])) g.ctx.sfx(SND[b.ev[1]] || 'pop'); {
           const pw = POWER[b.ev[1]], gain = Math.round((b.pct - before) * 100), tot = Math.floor(b.pct * 100);
           if (pw) g.power(...pw);
           else if ((b.ev[1] === 'seal' || b.ev[1] === 'big') && gain > 0) {   // how much that wall took, and where the level stands
@@ -757,6 +873,9 @@
   function paint() {
     const s = mine();
     if (!s) return;
+    if (s.st === 'play') g.stage.querySelector('.rs-clearcard')?.remove();   // (#1973) never overlap the 3-2-1 hold
+    const coach = g.root.querySelector('.rs-coach');
+    if (coach) coach.hidden = !g.enabled || s.st !== 'play';   // (#1971) hide when spectating or not playing
     const sc = g.find('score'), scText = s.score.toLocaleString();
     if (sc.textContent !== scText) { sc.textContent = scText; sc.classList.remove('rs-bump'); void sc.offsetWidth; sc.classList.add('rs-bump'); }
     g.find('level').textContent = s.lv;
@@ -766,16 +885,17 @@
     if (timed) {
       const text = s.tl > 0 ? `⏱ ${Math.floor(s.tl / 60)}:${String(s.tl % 60).padStart(2, '0')}` : s.rush > 1 ? `⚡ +${Math.round((s.rush - 1) * 100)}%` : '⏱ 0:00';
       if (clock.textContent !== text) clock.textContent = text;
-      clock.classList.toggle('rs-low', s.tl <= 10);
+      clock.classList.toggle('rs-low', s.tl > 0 && s.tl <= 10);
+      clock.classList.toggle('rs-rush', s.tl <= 0 && s.rush > 1);
       if (s === g.boards[g.me]) {
-        if (s.rush > (g.lastRush || 1)) { g.banner(`⚡ TIME! ORBS +${Math.round((s.rush - 1) * 100)}%`, 'rs-banner-lv'); g.ctx?.sfx?.('rise'); }
+        if (s.rush > (g.lastRush || 1)) { g.banner(`⚡ TIME! ORBS +${Math.round((s.rush - 1) * 100)}%`, 'rs-banner-lv'); if (!voice('rush')) g.ctx?.sfx?.('rise'); }
         g.lastRush = s.rush;
       }
     }
     const gp = Math.round((s.goal || 0.75) * 100) + '%';
     if (g.goalTxt !== gp) { g.goalTxt = gp; const gm = g.find('goal'); gm.style.left = gp; gm.dataset.g = gp; gm.title = gp + ' to clear'; }
     if (s === g.boards[g.me]) {
-      if (g.lastLv != null && s.lv > g.lastLv && s.st === 'play') g.wipe();   // #677: the new field sweeps in
+      if (g.lastLv != null && s.lv > g.lastLv && s.st === 'play') { g.lastRush = 1; g.wipe(); }   // #677: the new field sweeps in (#1961 reset lastRush)
       if (g.lastLv != null && s.lv > g.lastLv && s.st === 'play') g.banner('LEVEL ' + s.lv + ' · ' + s.b.length + (s.b.length === 1 ? ' ORB' : ' ORBS') + ' · SEAL ' + Math.round((s.goal || 0.75) * 100) + '%', 'rs-banner-lv');
       g.lastLv = s.lv;
       if (g.syncTheme?.(s.lv)) g.banner('NEW WORLD · ' + THM().name.toUpperCase(), 'rs-banner-lv');
@@ -788,7 +908,14 @@
     g.find('lives').textContent = (s.lives + (s.sh ? 1 : 0) > 3 ? '❤️×' + s.lives : '❤️'.repeat(Math.max(0, s.lives))) + (s.sh ? '🛡️' : '');   // (#262) the tile holds 3 icons, the shield included: beyond that the hearts collapse to ❤️×N
     const cb = g.find('combo');
     cb.hidden = !(s.mu > 1 && s.st === 'play');
-    if (!cb.hidden && cb.dataset.mu !== String(s.mu)) { cb.dataset.mu = s.mu; cb.textContent = '🔥 ×' + s.mu + ' combo'; cb.classList.remove('rs-bump'); void cb.offsetWidth; cb.classList.add('rs-bump'); }
+    if (!cb.hidden) {
+      const cbKey = `${s.mu}:${s.sk || 0}`;
+      if (cb.dataset.muKey !== cbKey) {
+        cb.dataset.muKey = cbKey;
+        cb.textContent = s.mu >= 5 ? '🔥 ×5 MAX' : `🔥 ×${s.mu} combo · ${(s.sk || 0) % 2}/2`;
+        if (cb.dataset.mu !== String(s.mu)) { cb.dataset.mu = s.mu; cb.classList.remove('rs-bump'); void cb.offsetWidth; cb.classList.add('rs-bump'); }
+      }
+    }
     g.find('slow').hidden = !(s.slow > 0);
     if (s.slow > 0) g.find('slow').textContent = '⏳ ' + Math.ceil(s.slow);
     if (s === g.boards[g.me] && g.lastScore != null && s.score > g.lastScore && s.st === 'play') g.pop('+' + (s.score - g.lastScore).toLocaleString());
@@ -798,12 +925,23 @@
     const list = g.find('standings');
     list.hidden = Object.keys(g.boards).length < 2;
     if (!list.hidden) {
+      const canWatch = !g.enabled;
+      list.classList.toggle('rs-watchable', canWatch);
       list.replaceChildren(...Object.entries(g.boards).sort((a, b) => b[1].score - a[1].score).map(([pid, b]) => {
         const li = document.createElement('li');
         li.style.setProperty('--rs-c', b.color);
         const cell = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
-        li.append(cell('rs-n', g.ctx.player(pid)?.name || '?'), cell('rs-m', `Lv ${b.lv} · ${Math.floor(b.pct * 100)}%`), cell('rs-v', b.score.toLocaleString() + (b.st === 'over' ? ' ✖' : '')));
-        if (pid === g.me) li.className = 'rs-me';
+        const livesStr = b.st === 'over' ? '' : (b.lives > 3 ? ` · ❤️×${b.lives}` : ` · ${'❤️'.repeat(Math.max(0, b.lives))}`);
+        const stStr = b.st === 'over' ? ' ✖' : b.st === 'clear' ? ' ✓' : '';
+        li.append(cell('rs-n', g.ctx.player(pid)?.name || '?'), cell('rs-m', `Lv ${b.lv} · ${Math.floor(b.pct * 100)}%${livesStr}`), cell('rs-v', b.score.toLocaleString() + stStr));
+        if (pid === g.me) li.classList.add('rs-me');
+        if (canWatch) {
+          li.classList.toggle('rs-watching', pid === g.watch);
+          li.tabIndex = 0; li.setAttribute('role', 'button');
+          li.title = 'Watch this field';
+          li.onclick = () => { g.watch = pid; g.ghostCache = null; paint(); };
+          li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.watch = pid; g.ghostCache = null; paint(); } };
+        }
         return li;
       }));
     }
@@ -811,7 +949,7 @@
 
   function place(cell, vertical) {
     const s = g.boards[g.me];
-    if (!cell || !s || !g.enabled || s.st !== 'play' || s.w2?.length) return;
+    if (!cell || !s || !g.enabled || s.st !== 'play' || s.hd > 0 || s.w2?.length) return;
     if (!cellFree(s.grid, cell.x, cell.y) || lineCells(s).has(`${cell.x},${cell.y}`)) return;
     g.root.querySelector('.rs-coach')?.remove();
     clearTimeout(g.placeTimer);
@@ -827,39 +965,47 @@
 
   function ghostFor(cell) {
     const s = mine();
-    if (!cell || !s || s.st !== 'play' || s.w2?.length || !g.enabled) return null;
-    const cacheKey = `${g.tick}:${s.rev}:${cell.x}:${cell.y}:${g.vertical}`;
-    if (g.ghostCache?.key === cacheKey) return g.ghostCache.value;
+    if (!cell || !s || s.st !== 'play' || s.hd > 0 || s.w2?.length || !g.enabled) return null;
     const occ = lineCells(s), free = (x, y) => cellFree(s.grid, x, y) && !occ.has(`${x},${y}`);
     if (!free(cell.x, cell.y)) return null;
-    const sealedEstimate = (cells) => {
-      const grid = s.grid.split('');
-      occ.forEach((key) => { const [x, y] = key.split(',').map(Number); grid[y * g.W + x] = '1'; });
-      cells.forEach(([x, y]) => { if (x >= 0 && y >= 0 && x < g.W && y < g.H) grid[y * g.W + x] = '1'; });
-      const seen = new Uint8Array(grid.length), occupied = new Set(s.b.map(([x, y]) => Math.floor(y) * g.W + Math.floor(x)));
+    const occKey = s.w?.length ? `${s.w[0]},${s.w[1]},${s.w[2]},${s.w[5]},${s.w[8]}` : '';
+    const cacheKey = `${g.tick}:${s.rev}:${occKey}:${cell.x}:${cell.y}:${g.vertical}:${s.stale ? 1 : 0}`;
+    if (g.ghostCache?.key === cacheKey) return g.ghostCache.value;
+    const sealKey = `${s.rev}:${occKey}:${cell.x}:${cell.y}:${g.vertical}`;
+    const sealedEstimate = (x0, x1, y0, y1) => {
+      if (s.stale) return null;   // (#1962) grid is out of date while a fast packet was dropped
+      if (g.sealCache?.key === sealKey) return g.sealCache.value;   // (#1227) independent of g.tick
+      const len = g.W * g.H;
+      const grid = (g.sealBuf && g.sealBuf.length === len) ? g.sealBuf : (g.sealBuf = new Uint8Array(len));
+      for (let i = 0; i < len; i++) grid[i] = s.grid.charCodeAt(i) === 49 ? 1 : 0;
+      occ.forEach((key) => { const [x, y] = key.split(',').map(Number); if (x >= 0 && y >= 0 && x < g.W && y < g.H) grid[y * g.W + x] = 1; });
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) grid[y * g.W + x] = 1;
+      const seen = (g.seenBuf && g.seenBuf.length === len) ? g.seenBuf.fill(0) : (g.seenBuf = new Uint8Array(len));
+      const occupied = new Set(s.b.map(([x, y]) => Math.floor(y) * g.W + Math.floor(x)));
       let total = 0;
-      for (let start = 0; start < grid.length; start++) {
-        if (grid[start] === '1' || seen[start]) continue;
+      for (let start = 0; start < len; start++) {
+        if (grid[start] || seen[start]) continue;
         let region = 0, alive = false, stack = [start]; seen[start] = 1;
         while (stack.length) {
-          const at = stack.pop(), x = at % g.W, y = Math.floor(at / g.W); region++; alive ||= occupied.has(at);
+          const at = stack.pop(), x = at % g.W, y = (at - x) / g.W; region++; alive ||= occupied.has(at);
           for (const next of [x ? at - 1 : -1, x + 1 < g.W ? at + 1 : -1, y ? at - g.W : -1, y + 1 < g.H ? at + g.W : -1]) {
-            if (next >= 0 && grid[next] === '0' && !seen[next]) { seen[next] = 1; stack.push(next); }
+            if (next >= 0 && !grid[next] && !seen[next]) { seen[next] = 1; stack.push(next); }
           }
         }
         if (!alive) total += region;
       }
+      g.sealCache = { key: sealKey, value: total };
       return total;
     };
     const danger = (x0, x1, y0, y1) => s.b.some(([x, y], i) => {
       const [vx, vy] = s.bv?.[i] || [0, 0];
       let px = x, py = y, dx = vx, dy = vy;
+      const blocked = (bx, by) => [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]].some(([ox, oy]) => {
+        const cx = Math.floor(bx + ox), cy = Math.floor(by + oy);
+        return cx < 0 || cy < 0 || cx >= g.W || cy >= g.H || s.grid[cy * g.W + cx] === '1' || occ.has(`${cx},${cy}`);
+      });
       for (let t = 0.1; t <= 1.4; t += 0.1) {
         const step = 0.1;
-        const blocked = (bx, by) => [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]].some(([ox, oy]) => {
-          const cx = Math.floor(bx + ox), cy = Math.floor(by + oy);
-          return cx < 0 || cy < 0 || cx >= g.W || cy >= g.H || s.grid[cy * g.W + cx] === '1';
-        });
         if (blocked(px + dx * step, py)) dx = -dx; else px += dx * step;
         if (blocked(px, py + dy * step)) dy = -dy; else py += dy * step;
         const grown = Math.min(t * (s.gr || 15), 20);
@@ -875,14 +1021,12 @@
     let a = cell.x, b = cell.x, c = cell.y, d = cell.y;
     if (g.vertical) {
       while (free(cell.x, c - 1)) c--; while (free(cell.x, d + 1)) d++;
-      const cells = Array.from({ length: d - c + 1 }, (_, i) => [cell.x, c + i]);
-      const preview = [cell.x, c, 1, d - c + 1, danger(cell.x, cell.x + 1, c, d + 1), sealedEstimate(cells)];
+      const preview = [cell.x, c, 1, d - c + 1, danger(cell.x, cell.x + 1, c, d + 1), sealedEstimate(cell.x, cell.x + 1, c, d + 1), cell.x, cell.y];
       g.ghostCache = { key: cacheKey, value: preview };
       return preview;
     }
     while (free(a - 1, cell.y)) a--; while (free(b + 1, cell.y)) b++;
-    const cells = Array.from({ length: b - a + 1 }, (_, i) => [a + i, cell.y]);
-    const preview = [a, cell.y, b - a + 1, 1, danger(a, b + 1, cell.y, cell.y + 1), sealedEstimate(cells)];
+    const preview = [a, cell.y, b - a + 1, 1, danger(a, b + 1, cell.y, cell.y + 1), sealedEstimate(a, b + 1, cell.y, cell.y + 1), cell.x, cell.y];
     g.ghostCache = { key: cacheKey, value: preview };
     return preview;
   }
@@ -905,7 +1049,7 @@
     if (s.slow > 0) { sp.firstChild.textContent = '⏳ SLOW ' + Math.ceil(s.slow) + 's'; sp.lastChild.style.width = Math.min(100, s.slow / 8 * 100) + '%'; }
     const rd = g.find('ready'), hd = s.hd || 0;   // a slow 3-2-1 before each level
     rd.hidden = !(hd > 0 && s.st === 'play');
-    if (!rd.hidden) { const n = String(Math.ceil(hd / 0.7)); if (rd.textContent !== n) { rd.textContent = n; rd.classList.remove('rs-tick'); void rd.offsetWidth; rd.classList.add('rs-tick'); if (window.Snd) Snd.play((t, K) => { const d = K.at({ send: 0.2 }); K.mode(d, t, n === '1' ? 880 : 660, 0.12, 0.12, { type: 'triangle' }); }); } }
+    if (!rd.hidden) { const n = String(Math.ceil(hd / 0.7)); if (rd.textContent !== n) { rd.textContent = n; rd.classList.remove('rs-tick'); void rd.offsetWidth; rd.classList.add('rs-tick'); if (window.Snd && s === g.boards[g.me] && g.enabled) Snd.play((t, K) => { const d = K.at({ send: 0.2 }); K.mode(d, t, n === '1' ? 880 : 660, 0.12, 0.12, { type: 'triangle' }); }); } }
     if (g.glow !== s.color) { g.glow = s.color; g.stage.style.setProperty('--rs-glow', s.color); }
     const k = 1 - Math.exp(-Math.min(60, now - (g.drawn ?? now)) / 38);
     g.drawn = now;
@@ -932,12 +1076,24 @@
     const aim = g.find('aim');
     aim.hidden = !ghost;
     if (ghost) {
-      const scoreEstimate = ghost[5] * 10 * (s.mu || 1);
-      const fieldPercent = (ghost[5] * 100 / (g.W * g.H)).toFixed(1);
-      const text = `${ghost[4] ? '⚠ Risk · ' : ''}+${fieldPercent}% · ~${scoreEstimate.toLocaleString()} pts`;
+      const scoreEstimate = ghost[5] == null ? 0 : ghost[5] * 10 * (s.mu || 1);
+      const fieldPercent = ghost[5] == null ? null : (ghost[5] * 100 / (g.W * g.H)).toFixed(1);
+      const text = fieldPercent == null
+        ? `${ghost[4] ? '⚠ Risk · ' : ''}Syncing…`
+        : `${ghost[4] ? '⚠ Risk · ' : ''}+${fieldPercent}% · ~${scoreEstimate.toLocaleString()} pts`;
       if (aim.textContent !== text) aim.textContent = text;
       aim.classList.toggle('rs-risk', ghost[4]);
-      const detail = `${ghost[4] ? 'Risk of orb collision. ' : ''}Estimated seal ${fieldPercent} percent of the field for about ${scoreEstimate.toLocaleString()} points.`;
+      aim.classList.toggle('rs-aim-touch', !!g.touching);
+      if (g.touching && ghost.length >= 8) {
+        const px = Math.max(15, Math.min(85, (ghost[6] + 0.5) / g.W * 100));
+        const py = Math.max(12, Math.min(88, (ghost[7] / g.H) * 100));
+        aim.style.left = px + '%';
+        aim.style.top = `calc(${py}% - 38px)`;
+      } else {
+        aim.style.left = '';
+        aim.style.top = '';
+      }
+      const detail = fieldPercent == null ? 'Syncing board state.' : `${ghost[4] ? 'Risk of orb collision. ' : ''}Estimated seal ${fieldPercent} percent of the field for about ${scoreEstimate.toLocaleString()} points.`;
       if (aim.getAttribute('aria-label') !== detail) aim.setAttribute('aria-label', detail);
       aim.title = detail;
     }
@@ -974,6 +1130,7 @@
         <div class="rs-stage" aria-label="Rift Split field"><span class="rs-msg" role="status"></span><span class="rs-aim" aria-live="off" hidden></span><span class="rs-power" role="status" hidden></span><span class="rs-slowpill" hidden><span></span><i></i></span><span class="rs-ready" aria-hidden="true" hidden></span><div class="rs-coach" aria-hidden="true"><b>Tap</b> or <b>swipe</b> to grow a wall<small>Seal off the orbs; don't let them hit a growing wall. Two walls can grow at once.</small></div></div>
         <div class="rs-controls"><div class="rs-dirs" role="group" aria-label="Wall direction"><button type="button" class="rs-dir" data-v="0" aria-pressed="true"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h20M4 14l5-5M4 14l5 5M24 14l-5-5M24 14l-5 5"/></svg><span>Across</span></button><button type="button" class="rs-dir rs-v" data-v="1" aria-pressed="false"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h20M4 14l5-5M4 14l5 5M24 14l-5-5M24 14l-5 5"/></svg><span>Down</span></button><button type="button" class="rs-swipe" aria-pressed="false" title="Swipe to draw: the wall runs the way you drag"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 22C8 8 16 6 24 8M24 8l-6-3M24 8l-4 5"/></svg><span>Swipe</span></button></div><button type="button" class="rs-gear" aria-label="More options" title="More options" aria-expanded="false">⚙</button><div class="rs-more" hidden><button type="button" class="rs-fxbtn" aria-pressed="true" title="Blur and glow on/off"><span aria-hidden="true">✨</span> Blur</button></div></div>
         <ol class="rs-standings" aria-label="Scores" hidden></ol>
+        <div class="rs-daily" hidden></div>
       </section>`;
     const root = arena.querySelector('.rs-cabinet');
     const stage = root.querySelector('.rs-stage');
@@ -1053,7 +1210,6 @@
         clearTimeout(g.msgTimer); g.msgTimer = setTimeout(() => el.classList.remove('on'), 1600);
       },
     };
-    g.tilt = false;   // always straight down
     const pref = (k, d) => { try { return localStorage.getItem('riftsplit.' + k) ?? d; } catch { return d; } };
     const setPref = (k, v) => { try { localStorage.setItem('riftsplit.' + k, v); } catch { /* private mode */ } };
     g.nofx = pref('nofx', '0') === '1';   // ✨ Blur button in the ⚙ menu: off = crisp, no glow or blur
@@ -1078,6 +1234,15 @@
 
     for (const b of root.querySelectorAll('.rs-dir')) on(b, 'click', () => setDirection(b.dataset.v === '1'));
     g.zoom = 1; g.panX = 0; g.panY = 0;
+    const clampView = () => {
+      if (g.zoom <= 1.03) { g.zoom = 1; g.panX = 0; g.panY = 0; }
+      else {
+        const maxX = g.W * (1 - 1 / g.zoom) / 2, maxY = g.H * (1 - 1 / g.zoom) / 2;
+        g.panX = Math.max(-maxX, Math.min(maxX, g.panX));
+        g.panY = Math.max(-maxY, Math.min(maxY, g.panY));
+      }
+      g.flat?.view?.();
+    };
     try { g.swipe = localStorage.getItem('riftsplit.swipe') === '1'; } catch { g.swipe = false; }
     const syncSwipe = () => { g.find('swipe').setAttribute('aria-pressed', String(g.swipe)); g.root.classList.toggle('rs-swiping', g.swipe); };
     syncSwipe();
@@ -1087,28 +1252,71 @@
       g.msg(g.swipe ? 'Swipe: drag the way the wall should run' : 'Tap mode: pick Across or Down');
     });
     on(g.find('gear'), 'click', () => { const m = g.find('more'); m.hidden = !m.hidden; g.find('gear').setAttribute('aria-expanded', String(!m.hidden)); });
-    on(stage, 'wheel', (e) => e.preventDefault(), { passive: false });
+    on(stage, 'wheel', (e) => {
+      e.preventDefault();
+      if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 4) return;
+      g.zoom = Math.max(1, Math.min(3.2, g.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+      clampView();
+    }, { passive: false });
     let swipeFrom = null;   // swipe mode: where the finger landed and where the wall will start
     let down = false;
     // Hold to see where the wall would run, slide to aim, release to place it (a mouse previews on hover).
-    const fingers = new Set();
-    let pinched = false;   // a second finger landed: ignore the gesture rather than place a wall
+    const fingers = new Map();
+    let pinched = false, pinchDist = 0, pinchMid = null;
+    const insideStage = (e) => {
+      const r = stage.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    };
+    const cancelAim = () => { down = false; swipeFrom = null; g.swipeAnchor = null; g.hover = null; };
     on(stage, 'pointerdown', (e) => {
       if (e.button === 2) return;
       e.preventDefault();
-      fingers.add(e.pointerId);
-      if (fingers.size > 1) { pinched = true; down = false; g.hover = null; swipeFrom = null; return; }
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size > 1) {
+        pinched = true; cancelAim();
+        const pts = [...fingers.values()];
+        pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        pinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        return;
+      }
       stage.setPointerCapture?.(e.pointerId);
       g.touching = e.pointerType !== 'mouse';
       down = true;
       g.hover = (g.three || g.flat)?.pick(e);
-      swipeFrom = g.swipe && g.hover ? { x: e.clientX, y: e.clientY, cell: g.hover } : null;
+      swipeFrom = g.swipe && g.hover ? { x: e.clientX, y: e.clientY, cell: g.hover, locked: false } : null;
+      g.swipeAnchor = swipeFrom ? swipeFrom.cell : null;
     });
     on(stage, 'pointermove', (e) => {
-      if (swipeFrom && down && !pinched) {   // the drag picks the direction; the wall starts where the finger landed
-        const dx = e.clientX - swipeFrom.x, dy = e.clientY - swipeFrom.y;
-        if (Math.hypot(dx, dy) > 12 && g.vertical !== (Math.abs(dy) > Math.abs(dx))) setDirection(Math.abs(dy) > Math.abs(dx));
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinched && fingers.size >= 2) {
+        const pts = [...fingers.values()];
+        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        const rect = stage.getBoundingClientRect();
+        g.zoom = Math.max(1, Math.min(3.2, g.zoom * (d / pinchDist)));
+        if (rect.width && rect.height && g.zoom > 1) {
+          g.panX -= (mid.x - pinchMid.x) / rect.width * g.W / g.zoom;
+          g.panY += (mid.y - pinchMid.y) / rect.height * g.H / g.zoom;
+        }
+        clampView();
+        pinchDist = d; pinchMid = mid;
+        return;
+      }
+      if (down && !insideStage(e)) {
+        g.hover = null; g.swipeAnchor = null;
+        return;
+      }
+      if (swipeFrom && down && !pinched) {   // the drag picks the direction; slight adjustment allowed before locking
+        const dx = e.clientX - swipeFrom.x, dy = e.clientY - swipeFrom.y, dist = Math.hypot(dx, dy);
+        if (dist > 12) {
+          swipeFrom.locked = true;
+          if (g.vertical !== (Math.abs(dy) > Math.abs(dx))) setDirection(Math.abs(dy) > Math.abs(dx));
+        } else if (!swipeFrom.locked) {
+          const picked = (g.three || g.flat)?.pick(e);
+          if (picked) swipeFrom.cell = picked;
+        }
         g.hover = swipeFrom.cell;
+        g.swipeAnchor = swipeFrom.cell;
         return;
       }
       const r = g.three || g.flat;
@@ -1116,8 +1324,10 @@
     });
     const lift = (e, placeIt) => {
       fingers.delete(e.pointerId);
-      if (placeIt && down && !pinched) place(swipeFrom ? swipeFrom.cell : ((g.three || g.flat)?.pick(e) || g.hover), g.vertical);
-      swipeFrom = null;
+      if (placeIt && down && !pinched && insideStage(e)) {
+        place(swipeFrom ? swipeFrom.cell : ((g.three || g.flat)?.pick(e) || g.hover), g.vertical);
+      }
+      swipeFrom = null; g.swipeAnchor = null;
       if (!fingers.size) { down = false; pinched = false; if (g.touching || !placeIt) g.hover = null; }
     };
     on(stage, 'pointerup', (e) => lift(e, true));
@@ -1126,9 +1336,19 @@
     on(stage, 'contextmenu', (e) => { e.preventDefault(); toggle(); });
     on(window, 'resize', () => setTall(wantTall()));
     on(window, 'keydown', (e) => {
-      if (e.code !== 'Space' || e.target.closest?.('input, textarea, select, button, [contenteditable], dialog[open]')) return;
-      e.preventDefault();
-      toggle();
+      if (e.target.closest?.('input, textarea, select, button, [contenteditable], dialog[open]')) return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); return; }
+      if (e.key === 'Escape') { if (down || swipeFrom || g.hover) { e.preventDefault(); cancelAim(); } return; }
+      const step = e.shiftKey ? 5 : 1;
+      const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step], KeyA: [-step, 0], KeyD: [step, 0], KeyW: [0, -step], KeyS: [0, step] }[e.code];
+      if (mv) {
+        e.preventDefault();
+        g.touching = false;
+        const cur = g.hover || { x: Math.floor(g.W / 2), y: Math.floor(g.H / 2) };
+        g.hover = { x: Math.max(0, Math.min(g.W - 1, cur.x + mv[0])), y: Math.max(0, Math.min(g.H - 1, cur.y + mv[1])) };
+        return;
+      }
+      if (e.key === 'Enter' && g.hover) { e.preventDefault(); place(g.hover, g.vertical); }
     });
     g.flat = flatRenderer(stage);
     GL3.load().then((T) => {
@@ -1158,15 +1378,23 @@
       if (!g || !d) return;
       g.ctx = ctx;
       if (g.run !== d.rift) {
-        g.run = d.rift; g.tick = -1; g.syncTheme?.(1); g.ghostCache = null; g.lastScore = null; g.lastLives = null; g.lastLv = null; g.beat = false; g.startBest = g.best; g.BW = d.layout.w; g.BH = d.layout.h; g.solo = d.solo; g.boards = {};
+        g.run = d.rift; g.tick = -1; g.syncTheme?.(1); g.ghostCache = null; g.sealCache = null; g.lastScore = null; g.lastLives = null; g.lastLv = null; g.lastRush = 1; g.beat = false; g.startBest = g.best; g.BW = d.layout.w; g.BH = d.layout.h; g.solo = d.solo; g.boards = {};
         g.order = Object.keys(d.boards);
         const t = wantTall(), shape = [t ? g.BH : g.BW, t ? g.BW : g.BH];
         if (t !== !!g.T || shape[0] !== g.W) { g.T = t; [g.W, g.H] = shape; relayout(); }
         g.wallShow = null;
       }
       g.me = d.me;
-      g.watch = g.watch || Object.keys(d.boards)[0];
+      if (!g.watch || !d.boards[g.watch]) g.watch = Object.keys(d.boards)[0];
       g.enabled = view.phase === 'playing' && !view.paused && !ctx.readOnly && !view.me?.eliminated && !!d.me;
+      const dailyBox = g.find('daily');
+      if (dailyBox) {
+        dailyBox.hidden = !d.daily;
+        if (d.daily) {
+          const top = (d.daily.board || []).slice(0, 3).map((r, i) => `${i + 1}. ${r.name} ${r.score.toLocaleString()}`).join(' · ');
+          dailyBox.textContent = `📅 Daily (${d.daily.date})` + (top ? ` — ${top}` : ' — First run today!');
+        }
+      }
       receive(d);
     },
     fast(data) { receive(data); },

@@ -6,7 +6,7 @@ progress. Browsers report their score, level and bricks left. Bots play server-s
 bricks at a pace set by their level.
 
 Bricks: '1' '2' '3' take that many hits, '#' is steel (never breaks, not needed to clear), 'g' a gift brick (drops a
-power-up), 'x' a prank brick (breaking it pranks the leader, or a random rival when you lead)."""
+power-up), 'x' a prank brick (breaking it pranks the leader, or your closest challenger when you lead)."""
 import random
 import time
 
@@ -89,7 +89,7 @@ class BrickBlitz(Game):
         "Everyone plays the same levels at once. The best score when the clock runs out wins.",
         "Chain bricks between paddle touches for up to triple points. Clearing a level pays a big bonus.",
         "🎁 Gift bricks drop a power-up: wide paddle, multi-ball, fireball or slow ball. Catch it with your paddle.",
-        "🃏 Prank bricks hit the leader (or a random rival when you lead): a small paddle, fog or a fast ball for a few seconds.",
+        "🃏 Prank bricks hit the leader (or your closest challenger when you lead): a small paddle, fog or a fast ball for a few seconds.",
         "Dropping the ball costs 50 points and your chain; a new ball waits on your paddle.",
         "Settings: start at a later level, or play a 🏁 Level race where the first to clear 3 or 5 levels wins on the spot.",
     ]
@@ -157,8 +157,8 @@ class BrickBlitz(Game):
         rivals = [o for o in self.players() if o.id != p.id and not o.eliminated]
         if not rivals:
             return
-        lead = max(rivals, key=lambda o: o.g.score)
-        target = lead if lead.g.score > p.g.score else self.rng.choice(rivals)
+        # #792: the leader; or, when you lead, whoever is closest behind you (the best-scoring rival)
+        target = max(rivals, key=lambda o: (o.g.score, o.g.level))
         kind = self.rng.choice(PRANKS)
         self.eid += 1
         target.g.events = (target.g.events + [{"id": self.eid, "kind": kind, "secs": PRANK_SECS, "from": p.name}])[-20:]
@@ -166,6 +166,15 @@ class BrickBlitz(Game):
             target.g.next_at += 0.8   # a prank slows a bot down too
         label = {"shrink": "🤏 a tiny paddle", "fog": "🌫️ fog", "rush": "⚡ a fast ball"}[kind]
         self.room.add_log(f"🃏 {p.name} pranks {target.name}: {label}!", "power")
+
+    def stats_line(self):
+        """#796: the run's numbers for everyone, logged with the result."""
+        parts = [f"{o.name} 🔗{o.g.best_chain} · 💥{o.g.misses} · 🧱{o.g.cleared}" for o in sorted(self.players(), key=lambda o: -o.g.score)]
+        return "📊 Best chain · balls lost · levels cleared: " + " | ".join(parts)
+
+    def finish(self, winner, text):
+        self.room.add_log(self.stats_line(), "info")
+        self.room.finish(winner, text)
 
     def level_up(self, p):
         g = p.g
@@ -185,7 +194,7 @@ class BrickBlitz(Game):
             g.hp = hits_needed(self.levels[g.level - 1])
         goal = self.goal()
         if goal and g.cleared >= goal and self.room.phase == "playing":
-            self.room.finish(p, f"🏁 {p.name} clears {goal} levels first and wins the race! ({g.score:,} points)")
+            self.finish(p, f"🏁 {p.name} clears {goal} levels first and wins the race! ({g.score:,} points)")
 
     # ----- actions from the browsers
     def act(self, p, a):
@@ -228,7 +237,8 @@ class BrickBlitz(Game):
 
     def board(self):
         return [{"id": o.id, "score": o.g.score, "level": o.g.level, "left": o.g.left,
-                 "of": needed(self.levels[o.g.level - 1])} for o in self.players()]
+                 "of": needed(self.levels[o.g.level - 1]), "chain": o.g.best_chain, "misses": o.g.misses,
+                 "cleared": o.g.cleared, "done": o.g.finished} for o in self.players()]
 
     # ----- the clock
     def on_timeout(self):
@@ -243,8 +253,8 @@ class BrickBlitz(Game):
         best = ranked[0]
         tie = len(ranked) > 1 and key(ranked[1]) == key(best)
         if tie:
-            return r.finish(None, f"⏱️ Time! A dead heat at {best.g.score} points.")
-        r.finish(best, f"⏱️ Time! {best.name} wins with {best.g.score:,} points (level {best.g.level}).")
+            return self.finish(None, f"⏱️ Time! A dead heat at {best.g.score:,} points.")
+        self.finish(best, f"⏱️ Time! {best.name} wins with {best.g.score:,} points (level {best.g.level}).")
 
     def on_leave(self, p):
         p.eliminated = True
@@ -272,7 +282,14 @@ class BrickBlitz(Game):
     def bot_step(self, o, now):
         """One brick (or one drop of the ball). Returns True when something everyone should see happened."""
         g, lvl = o.g, o.bot or "normal"
-        pace = BOT_PACE[lvl] * (1 + 0.04 * (g.level - 1))
+        rows = self.levels[g.level - 1]
+        steel = sum(row.count("#") for row in rows)
+        # #793: steel walls make the ball wander (slower), and a gift brick's multi-ball breaks a few bricks in a burst
+        pace = BOT_PACE[lvl] * (1 + 0.04 * (g.level - 1)) * (1 + 0.05 * steel)
+        burst = getattr(g, "burst", 0)
+        if burst:
+            g.burst = burst - 1
+            pace *= 0.35
         wait = pace * random.uniform(0.6, 1.4)
         g.next_at = now + wait
         g.vt = getattr(g, "vt", 0.0) + wait
@@ -291,6 +308,9 @@ class BrickBlitz(Game):
         if broke:
             g.left -= 1
             g.score += points(g.level, g.chain)
+            gifts = sum(row.count("g") for row in rows)
+            if not getattr(g, "burst", 0) and random.random() < gifts / max(1, total) * 0.5:
+                g.burst = random.randint(2, 4)
             if random.random() < 2 / max(1, total) * (3 if lvl == "hard" else 1):
                 self.prank(o)
                 return True

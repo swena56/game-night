@@ -464,6 +464,10 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "all fixed"}})
                  {"id": 8, "kind": "idea", "text": "Add a clock please", "at": 2000.0, "context": {}, "status": "open"},
                  {"id": 9, "kind": "nonsense", "text": "ignored", "at": 3.0}]
         body = {"source": "prod", "items": items}
+        status, error, _ = self.call("/api/feedback/import", body)
+        self.assertEqual(status, 400)
+        self.assertIn("#9", error["error"])
+        body["items"] = items[:2]
         status, data, _ = self.call("/api/feedback/import", body)
         self.assertEqual((status, len(data["added"])), (200, 2))
         self.assertEqual(self.call("/api/feedback/import", body)[1]["added"], [])

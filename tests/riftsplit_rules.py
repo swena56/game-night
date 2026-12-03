@@ -114,5 +114,117 @@ check("…which add up to the points it earned", sum(v for _, v in cb) == h.scor
 check("…including time to spare and overshoot", any("to spare" in k for k, _ in cb) and any("past the goal" in k for k, _ in cb), cb)
 h.next_level(25.0)
 check("no bonus lines once the next level starts", "cb" not in h.public(25.0))
+
+# #1228 & #1960: stuck orb does not tunnel, and high-speed rush orb sub-steps instead of tunneling 1-cell wall
+t1 = R.Board(random.Random(6), 1)
+for y in range(R.H):
+    t1.grid[y][20] = 1
+t1.balls = [[19.5, 12.0, 17.6, 0.0]]   # MAX_SPEED * 1.6 = 17.6; dt=0.05 -> 0.88 cells > 2*RADIUS
+t1.move_ball(t1.balls[0], 0.05)
+check("high-speed rush orb cannot tunnel through 1-cell wall (#1960)", t1.balls[0][0] < 20.0 and t1.balls[0][2] < 0, t1.balls[0])
+
+t2 = R.Board(random.Random(6), 1)
+t2.grid[10][10] = 1
+t2.balls = [[10.5, 10.5, 5.0, 0.0]]   # center inside solid cell
+t2.move_ball(t2.balls[0], 0.016)
+check("stuck orb is nudged out to a free cell (#1228)", not t2.solid(t2.balls[0][0], t2.balls[0][1]), t2.balls[0])
+
+# #1229 & #1976: pickups and orbs spawn on distinct non-overlapping cells
+overlap_ok = True
+for lv in (5, 7, 15, 25):
+    bd = R.Board(random.Random(lv), lv)
+    p_cells = [(p[0], p[1]) for p in bd.pickups]
+    b_cells = [(int(b[0] // 1), int(b[1] // 1)) for b in bd.balls]
+    if len(p_cells) != len(set(p_cells)) or any(pc in b_cells for pc in p_cells):
+        overlap_ok = False
+check("pickups and orbs spawn on distinct cells (#1229, #1976)", overlap_ok)
+
+# #1230: shattered dead half does not block line_cells()
+dw = R.Board(random.Random(7), 1)
+dw.place(10, 10, True)
+dw.walls[0]["h"][0]["st"] = "dead"
+check("dead wall half excluded from line_cells (#1230)", (10, 5) not in dw.line_cells() and (10, 15) in dw.line_cells())
+
+# #1959: growing wall stops at newly sealed cells ahead of it
+rw = R.Board(random.Random(8), 1)
+rw.sim = True
+rw.balls = [[30.5, 20.5, 0.0, 0.0]]
+rw.place(10, 10, False)
+rw.grid[10][15] = 1   # another wall sealed cell (15, 10)
+rw.step_wall(rw.walls[0], R.STEP, 1.0)
+check("growing wall clamps room when cells ahead are sealed (#1959)", rw.walls[0]["h"][1]["room"] <= 4, rw.walls[0]["h"][1]["room"])
+
+# #1231: collect() uses passed now timestamp
+cl = R.Board(random.Random(9), 1)
+cl.pickups = [[5, 5, "slow"]]
+cl.grid[5][5] = 1
+cl.collect(123.0)
+check("collect uses passed now timestamp for slow_until (#1231)", abs(cl.slow_until - (123.0 + R.SLOW_SECS)) < 1e-9, cl.slow_until)
+
+# #1232: giant seal at MAX_LIVES awards score bonus
+gs = R.Board(random.Random(10), 1)
+gs.lives = R.MAX_LIVES
+gs.balls = [[1.5, 1.5, 0.0, 0.0]]
+for y in range(R.H):
+    gs.grid[y][10] = 1
+sc_before = gs.score
+sealed_n = gs.seal(1.0)
+check("giant seal at MAX_LIVES awards bonus score (#1232)", sealed_n >= 150 and gs.lives == R.MAX_LIVES and gs.score > sc_before + sealed_n * 10, (sealed_n, gs.score - sc_before))
+
+# #1235 & #1964: probe values pickups and bot_move samples free cells
+pb = R.Board(random.Random(11), 5)
+pb.lives = 1
+pb.balls = [[2.5, 2.5, 0.0, 0.0]]
+pb.pickups = [[35, 12, "heart"]]
+for y in range(R.H):
+    pb.grid[y][20] = 1
+val_with = pb.probe(30, 12, True)
+pb.pickups = []
+val_without = pb.probe(30, 12, True)
+check("probe values sealing a needed heart (#1235)", val_with > val_without, (val_with, val_without))
+check("public wire includes streak sk (#1972)", "sk" in pb.public(0.0))
+
+# #1958: RiftSplit.on_input validates phase, bounds, and hold
+class _DummyRoom:
+    phase = "paused"
+    players = {}
+    settings = {}
+    turn = deadline = None
+class _DummyPlayer:
+    id = "p1"
+    name = "Tester"
+    bot = False
+    eliminated = False
+game = R.RiftSplit(_DummyRoom())
+game.start([_DummyPlayer()], random.Random(1))
+err_phase = False
+try:
+    game.on_input(_DummyPlayer(), {"x": 5, "y": 5, "v": True})
+except R.GameError:
+    err_phase = True
+check("on_input rejects non-playing phase (#1958)", err_phase)
+game.room.phase = "playing"
+err_bounds = False
+try:
+    game.on_input(_DummyPlayer(), {"x": 99, "y": 5, "v": True})
+except R.GameError:
+    err_bounds = True
+check("on_input rejects out-of-bounds (#1958)", err_bounds)
+err_hold = False
+try:
+    game.on_input(_DummyPlayer(), {"x": 5, "y": 5, "v": True})
+except R.GameError:
+    err_hold = True
+check("on_input rejects during hold (#1958)", err_hold)
+
+# #655: daily field uses deterministic seed
+g1 = R.RiftSplit(_DummyRoom())
+g1.s = {"daily": 1}
+g1.start([_DummyPlayer()], random.Random(1))
+g2 = R.RiftSplit(_DummyRoom())
+g2.s = {"daily": 1}
+g2.start([_DummyPlayer()], random.Random(999))
+check("daily field gives identical orb layout regardless of room rng (#655)", g1.boards["p1"].balls == g2.boards["p1"].balls)
+
 print("FAILED" if fails else "all ok")
 sys.exit(1 if fails else 0)

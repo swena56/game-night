@@ -398,19 +398,30 @@ class Billiards(Game):
         "Sink the 9 on a legal shot (even on the break, or knocked in off another ball) to win.",
         "🔀 9-ball push-out: the first shot after the break may be a push. It needn't hit anything (only a scratch is a foul), "
         "then your rival shoots from there or hands it back to you. Three fouls in a row lose.",
+        "🧪 Mode (in the settings) also has a practice table (drag any ball anywhere, ↩️ undo a shot, re-rack) and drills: "
+        "a spin lesson, clearing seven balls in the fewest shots, bank shots, position rings, snooker escapes, "
+        "trick-shot puzzles to solve together, and a 📅 daily layout that's the same for everyone.",
+        "📣 Calling: 'Call every shot' makes each shot name its pocket; a ball in another pocket stays down but ends your turn.",
     ]
     name = "Billiards"
     icon = "🎱"
     blurb = "Eight-ball or nine-ball pool with real physics. Clear your group and sink the 8, or run the balls to the 9."
-    min_players = 2
+    min_players = 1   # a match needs 2 (check_players); the practice table and drills are for 1, or 2 together
     max_players = 2
     settings_schema = {
+        # #2188: a match, or practice and drills (games/billiards_drills.py)
+        "mode": ("Mode", [("match", "🎱 Match"), ("practice", "🧪 Practice table (place balls anywhere)"),
+                          ("lesson", "🎓 Spin lesson: follow, stun, draw, side"), ("clear", "🧹 Clear 7 in the fewest shots"),
+                          ("bank", "↩️ Bank challenge: pot off a cushion"), ("position", "📍 Position drill: pot and land in the ring"),
+                          ("escape", "🧱 Snooker escapes"), ("trick", "🤝 Trick-shot puzzles (co-op for 2)"),
+                          ("daily", "📅 Daily layout")], "match"),
         "rules": ("Game", [("8", "🎱 8-ball"), ("9", "9️⃣ 9-ball")], "8"),
-        "guide": ("Aim guide", [("full", "🎯 Full (where both balls go)"), ("light", "Light (ghost ball and a hint of the angle)"), ("short", "Short"), ("off", "Off")], "full"),
-        "call8": ("The 8 ball", [(True, "📣 Call its pocket"), (False, "Any pocket")], True),
+        "guide": ("Aim guide", [("full", "🎯 Full (where both balls go)"), ("long", "🐣 Beginner (full, with long paths)"),
+                                ("light", "Light (ghost ball and a hint of the angle)"), ("short", "Short"), ("off", "Off")], "full"),
+        "call8": ("Calling", [(True, "📣 Call the 8's pocket"), (False, "Any pocket"), ("all", "📣 Call every shot (pro)")], True),
         "cloth": ("Cloth", [("classic", "🐢 Classic (slow, short rolls)"), ("fast", "🏎️ Fast (rolls like a real table)")], "classic"),
         "lucky": ("⭐ Lucky ball", [(True, "On: pot it for ball in hand"), (False, "Off")], True),
-        "race": ("Match", [(1, "1 rack"), (2, "🏁 Race to 2"), (3, "🏁 Race to 3"), (5, "🏁 Race to 5")], 1),
+        "race": ("Match", [(1, "1 rack"), (2, "🏁 Race to 2 (best of 3)"), (3, "🏁 Race to 3 (best of 5)"), (5, "🏁 Race to 5 (best of 9)")], 1),
         # #774: a clock per shot that starts once the balls stop (the room's turn timer would also count the roll)
         "shot_clock": ("⏱️ Shot clock", [(0, "Off"), (30, "30 s"), (45, "45 s"), (60, "60 s")], 0),
     }
@@ -430,9 +441,31 @@ class Billiards(Game):
     def nine(self):
         return self.s.get("rules") == "9"
 
+    @property
+    def mode(self):
+        return self.s.get("mode") or "match"
+
+    @property
+    def drilling(self):
+        return self.mode != "match" and getattr(self, "drill", None) is not None
+
+    def check_players(self, seated):
+        super().check_players(seated)
+        people = [p for p in seated if not getattr(p, "bot", None)]
+        if self.mode == "match" and len(seated) < 2:
+            raise GameError("A Billiards match needs 2 players. Pick 🧪 Practice or a drill in Mode to play on your own.")
+        if self.mode != "match" and not people:
+            raise GameError("Practice and drills need a person at the table.")
+        if self.mode in ("lesson", "clear", "bank", "position", "escape", "daily") and len(people) != 1:
+            raise GameError("This drill is for one player. Try 🤝 Trick-shot puzzles or 🧪 Practice for two.")
+
     def calling(self, pid):
-        """Shooting at the 8 with calls on: the shot must name a pocket."""
-        return bool(self.s.get("call8")) and not self.nine and not self.breaking and self.legal_targets(pid) == [8]
+        """Shooting at the 8 with calls on: the shot must name a pocket. #2188: "Call every shot" names one each shot."""
+        if self.nine or self.breaking or self.drilling:
+            return False
+        if self.s.get("call8") == "all":
+            return True
+        return bool(self.s.get("call8")) and self.legal_targets(pid) == [8]
 
     # -- setup
 
@@ -448,6 +481,13 @@ class Billiards(Game):
         self.shot_seq = 0                # never restarts, so every shot of a match has its own id
         for p in seated:
             p.g.sunk = 0
+        # #2188: a recap at the end (pots, fouls, the longest run) and the rack's best shot, to watch again
+        self.stats = {p.id: {"pots": 0, "fouls": 0, "run": 0, "best": 0} for p in seated}
+        self.best_shot = None
+        self.drill = None
+        if self.mode != "match":
+            from . import billiards_drills
+            return billiards_drills.setup(self)
         self.breaker = rng.choice(seated).id
         self.new_rack()
 
@@ -472,6 +512,7 @@ class Billiards(Game):
         # ⭐ one marked ball per rack (not the 8): sink it legally and you shoot again with ball in hand
         self.lucky = sorted(SOLIDS | STRIPES)[int(self.rng.random() * 14)] if self.lucky_on else None
         self.mark_round()
+        self.best_shot = None
         if self.breaker not in r.players:  # the breaker left: the other player breaks
             self.breaker = next((i for i in self.seats if i in r.players), self.breaker)
         first = r.players[self.breaker]
@@ -490,6 +531,9 @@ class Billiards(Game):
         return {n for n in GROUPS[g] if n in self.pos} if g else None
 
     def legal_targets(self, pid):
+        if self.drilling:
+            from . import billiards_drills
+            return billiards_drills.targets(self)
         if self.nine:  # always the lowest ball on the table
             low = [n for n in self.pos if n]
             return [min(low)] if low else []
@@ -509,6 +553,9 @@ class Billiards(Game):
 
     def act(self, p, a):
         kind = a.get("type")
+        if kind in ("place", "undo", "rerack", "end") and self.drilling:
+            from . import billiards_drills
+            return billiards_drills.act(self, p, a)
         if kind not in ("shoot", "pass"):
             raise GameError("Unknown action.")
         self.require_turn(p)
@@ -565,6 +612,7 @@ class Billiards(Game):
         fric, top = (BREAK_FRICTION, BREAK_MAX_SPEED) if self.breaking else self.table
         speed = MIN_SPEED + (top - MIN_SPEED) * power
         order = sorted(self.pos)
+        start = dict(self.pos)
         holes = {}
         cx, cy = self.pos[0]
         final, sunk, first, frames = simulate(self.pos, angle, speed, spin=spin, holes=holes, side=side, friction=fric, elev=elev)
@@ -585,10 +633,14 @@ class Billiards(Game):
             foul = "no ball was hit"
         elif not breaking and first not in targets:
             foul = f"the {first} was hit first"
+        if self.drilling:
+            from . import billiards_drills
+            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order)
         if foul:
             # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact
             self.shot["foul"] = foul
             self.shot["foulT"] = foul_time(frames, order, foul)
+        self.rate_shot(p, sunk, foul, frames, order)
         if self.nine:
             return self.after_nine(p, sunk, foul, breaking, push)
         objects = [n for n in sunk if n not in (0, 8)]
@@ -621,7 +673,12 @@ class Billiards(Game):
 
         own = GROUPS[self.groups[p.id]] if p.id in self.groups else None
         scored = [n for n in objects if own is None or n in own]
+        if scored and pocket is not None and self.s.get("call8") == "all" and not breaking and not any(holes.get(n) == pocket for n in scored):
+            # #2188 call every shot: a ball in a pocket you didn't call stays down, but the turn passes
+            r.add_log(f"📣 {p.name} sank {', '.join(map(str, scored))}, but not in the called pocket.")
+            scored = []
         names = ", ".join(str(n) for n in objects)
+        self.tally(p.id, len(scored) if not foul else 0, bool(foul))
         if foul:
             # a scratch on the break: ball in hand behind the head line; any other foul: anywhere
             self.in_hand = "kitchen" if breaking and 0 in sunk else "anywhere"
@@ -659,6 +716,7 @@ class Billiards(Game):
         p.g.sunk += len([n for n in objects if n != 9])
         names = ", ".join(str(n) for n in objects)
         other_id = next((i for i in self.seats if i != p.id), None)
+        self.tally(p.id, 0 if foul or push else len(objects), bool(foul))
         if foul:
             self.fouls[p.id] = self.fouls.get(p.id, 0) + 1
             if self.fouls[p.id] >= 3:
@@ -709,6 +767,48 @@ class Billiards(Game):
         r.bot_at = max(r.bot_at, self.busy_until + 0.7)
         self.arm_clock()
 
+    def tally(self, pid, pots, foul):
+        """#2188 recap: pots and fouls, and runs: balls potted in one visit to the table."""
+        st = getattr(self, "stats", None)
+        if st is None or pid not in st:
+            return
+        s = st[pid]
+        s["pots"] += pots
+        s["fouls"] += 1 if foul else 0
+        if pots and not foul:
+            s["run"] += pots
+            s["best"] = max(s["best"], s["run"])
+        else:
+            s["run"] = 0
+        for other in st:
+            if other != pid:
+                st[other]["run"] = 0
+
+    def rate_shot(self, p, sunk, foul, frames, order):
+        """#2188: the rack's best shot (most balls down, a bank counts extra), kept to watch again after the rack."""
+        if foul or not hasattr(self, "stats"):
+            return
+        from .billiards_drills import banked
+        objects = [n for n in sunk if n]
+        banks = [n for n in objects if banked(frames, order, n)]
+        value = 2 * len(objects) + 3 * len(banks)
+        if value < 3 or (getattr(self, "best_shot", None) and self.best_shot["value"] >= value):
+            return
+        what = f"a bank on the {banks[0]}" if banks else f"{len(objects)} balls in one shot"
+        self.best_shot = {"value": value, "text": f"⭐ {p.name}: {what}", "shot": {k: self.shot.get(k) for k in ("id", "by", "order", "frames", "called", "stroke")}}
+
+    def recap(self):
+        st = getattr(self, "stats", None)
+        if not st:
+            return ""
+        parts = []
+        for i in self.seats:
+            pl = self.room.players.get(i)
+            if pl and i in st:
+                s = st[i]
+                parts.append(f"{pl.name} {s['pots']} potted, {s['fouls']} foul{'s' if s['fouls'] != 1 else ''}, best run {s['best']}")
+        return "📊 " + " · ".join(parts) if parts else ""
+
     def arm_clock(self):
         """#774: start the shot clock (or the room's turn timer) from when the balls stop, not from the stroke."""
         r = self.room
@@ -745,11 +845,15 @@ class Billiards(Game):
         r = self.room
         racks = getattr(self, "racks", None)
         winner = r.players.get(wid)
-        if racks is None or self.race <= 1 or wid not in racks:
+        if racks is None or self.race <= 1 or wid not in racks or self.drilling:
+            if not self.drilling and self.recap():
+                r.add_log(self.recap())
             return r.finish(winner, text)
         racks[wid] += 1
         score = "–".join(str(racks[i]) for i in sorted(racks, key=lambda i: -racks[i]))
         if racks[wid] >= self.race:
+            if self.recap():
+                r.add_log(self.recap())
             return r.finish(winner, f"{text} 🏁 {winner.name if winner else '?'} takes the match {score}.")
         r.add_log(f"{text} Rack {self.rack_no} to {winner.name if winner else '?'}: {score}.", "big")
         self.between = True
@@ -762,6 +866,10 @@ class Billiards(Game):
         r = self.room
         if getattr(self, "between", False):
             return self.new_rack()
+        if self.drilling:
+            from . import billiards_drills
+            r.add_log(f"⏰ {r.players[r.turn].name} ran out of time.")
+            return billiards_drills.pass_turn(self, r.players[r.turn])
         if getattr(self, "push_choice", None) == r.turn:
             # #1507: no answer to a push-out is not a foul: the pusher shoots from where the balls lie
             r.add_log(f"⏰ {r.players[r.turn].name} didn't choose in time, so the table goes back to the pusher.", "power")
@@ -779,6 +887,9 @@ class Billiards(Game):
     def meta(self, p):
         if not hasattr(p.g, "sunk"):
             return ""
+        if self.drilling:
+            d = self.drill
+            return f"{d['shots']} shots" if d["mode"] in ("practice", "clear", "daily", "lesson") else f"score {d['score']}"
         if self.nine:
             return f"{p.g.sunk} sunk"
         g = self.groups.get(p.id)
@@ -788,6 +899,10 @@ class Billiards(Game):
         return f"{GROUP_LABEL[g]} · {left} left" if left else f"{GROUP_LABEL[g]} · on the 8!"
 
     def final_scores(self):
+        if self.drilling:
+            d = self.drill
+            v = -d["shots"] if d["mode"] in ("clear", "daily", "lesson") else d["shots"] if d["mode"] == "practice" else d["score"]
+            return {i: v for i in self.seats if i in self.room.players}
         if self.race > 1 and hasattr(self, "racks"):
             return {i: self.racks[i] for i in self.seats if i in self.room.players}
         return {i: self.room.players[i].g.sunk for i in self.seats if i in self.room.players}
@@ -802,9 +917,10 @@ class Billiards(Game):
             # exact positions: the aim guide re-runs the shot from them, and a ball rounded to 0.01 sent a hard
             # shot near the foot rail almost a unit off the server's path
             "balls": [[n, x, y] for n, (x, y) in sorted(self.pos.items())],
-            "rules": "9" if self.nine else "8", "lucky": self.lucky if self.lucky in self.pos else None, "groups": self.groups, "inHand": self.in_hand, "breaking": self.breaking,
+            "rules": "9" if self.nine else "8", "mode": self.mode, "lucky": self.lucky if self.lucky in self.pos else None, "groups": self.groups, "inHand": self.in_hand, "breaking": self.breaking,
             "targets": self.legal_targets(self.room.turn) if self.room.turn else [],
-            "shot": shot, "last": self.last, "guide": self.s["guide"],
+            "shot": shot, "last": self.last, "guide": "full" if self.s["guide"] == "long" else self.s["guide"],
+            "guideLong": self.s["guide"] == "long", "callAll": self.s.get("call8") == "all",
             "lead": STROKE_LEAD, "minSpeed": MIN_SPEED, "maxSpeed": self.table[1], "friction": self.table[0],
             "breakMaxSpeed": BREAK_MAX_SPEED, "breakFriction": BREAK_FRICTION,
             # the engine's constants, so the aim guide runs the same physics in the browser
@@ -820,7 +936,18 @@ class Billiards(Game):
             "race": self.race, "racks": getattr(self, "racks", {}), "rackNo": getattr(self, "rack_no", 1),
             "between": getattr(self, "between", False), "rackWinner": getattr(self, "rack_winner", None),
             "standings": self.standings() if getattr(self, "between", False) else None,
+            "stats": getattr(self, "stats", None),
+            # the rack's best shot, to watch again once the rack (or the game) is over
+            "best": ({"text": self.best_shot["text"], **self.best_shot["shot"]}
+                     if getattr(self, "best_shot", None) and (getattr(self, "between", False) or self.room.phase != "playing") else None),
+            "drill": self.drill_view(p),
         }}
+
+    def drill_view(self, p):
+        if not self.drilling:
+            return None
+        from . import billiards_drills
+        return billiards_drills.view(self, p)
 
     # -- bots: ghost-ball aiming; the hard bot test-runs its best ideas in the real engine
 

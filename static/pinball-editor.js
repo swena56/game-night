@@ -1181,36 +1181,57 @@
   // ---- suggest a table for the curated list ------------------------------------------------------------
   // The suggestion goes to the same inbox as player feedback (kind "table"); the server checks that it builds. What happens next is
   // described in docs/pinball-tables.md: an automatic check, a play-through by a person, then it is added to games/pinball_tables.
+  function feedbackRequestId() {
+    try {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } catch { return null; }
+  }
+  const retryKey = (previous, fingerprint) => previous?.fingerprint === fingerprint
+    ? previous : { fingerprint, id: feedbackRequestId() };
+  let suggestionRetry = null, suggestionSending = false, suggestionSent = false;
+  let feedbackRetry = null, feedbackSending = false, feedbackSent = false;
   const sugDlg = $('peSuggestDlg');
   $('peSuggest').onclick = () => {
+    if (suggestionSent) { suggestionRetry = null; suggestionSent = false; }
     const spec = toSpec();
     $('peSugName').value = state.name || '';
     $('peSugMsg').textContent = spec.items.length < 6 ? 'A table needs at least 6 parts before it can be suggested.' : '';
-    $('peSugSend').disabled = spec.items.length < 6;
+    $('peSugSend').disabled = suggestionSending || spec.items.length < 6;
     sugDlg.showModal();
   };
   $('peSugSend').onclick = async () => {
+    if (suggestionSending || suggestionSent) return;
     const name = $('peSugName').value.replace(/\s+/g, ' ').trim();
     const msg = $('peSugMsg');
     if (name.length < 3 || name.length > 24) { msg.textContent = 'Give the table a name of 3 to 24 characters.'; return; }
     const spec = { ...toSpec(), name };
+    suggestionSending = true;
     try {
       msg.textContent = 'Sending…'; $('peSugSend').disabled = true;
       const code = await shareCode(spec);
       if (code.length > 8000) throw new Error('This table is too big to send. Remove some parts.');
       const credit = $('peSugBy').value.replace(/\s+/g, ' ').trim().slice(0, 16);
-      const r = await post('/api/feedback', { kind: 'table', text: `Table suggestion: "${name}" (${spec.items.length} parts)`, name: credit || undefined, context: { pinball_table: code } });
+      const text = `Table suggestion: "${name}" (${spec.items.length} parts)`;
+      suggestionRetry = retryKey(suggestionRetry, JSON.stringify([text, credit, code]));
+      const r = await post('/api/feedback', { kind: 'table', text, name: credit || undefined, context: { pinball_table: code }, ...(suggestionRetry.id && {request_id: suggestionRetry.id}) });
+      suggestionSent = true;
       msg.textContent = `Thanks! Suggestion #${r.id} is in the queue. If it passes the checks and plays well it joins the table list.`;
     } catch (e) { msg.textContent = e.message; }
-    $('peSugSend').disabled = false;
+    finally { suggestionSending = false; $('peSugSend').disabled = suggestionSent || toSpec().items.length < 6; }
   };
   // 💬 feedback about the editor itself, into the same inbox as the app's reports (#276)
   const fbDlg = $('peFbDlg');
-  $('peFeedback').onclick = () => { $('peFbMsg').textContent = ''; $('peFbSend').disabled = false; fbDlg.showModal(); };
+  $('peFeedback').onclick = () => {
+    if (feedbackSent) { feedbackRetry = null; feedbackSent = false; }
+    $('peFbMsg').textContent = ''; $('peFbSend').disabled = feedbackSending; fbDlg.showModal();
+  };
   $('peFbSend').onclick = async () => {
+    if (feedbackSending || feedbackSent) return;
     const msg = $('peFbMsg'), text = $('peFbText').value.trim();
     if (text.length < 5) { msg.textContent = 'Please describe it in a few words.'; return; }
-    msg.textContent = 'Sending…'; $('peFbSend').disabled = true;
+    msg.textContent = 'Sending…'; $('peFbSend').disabled = true; feedbackSending = true;
     try {
       const context = { view: 'pinball editor', screen: `${innerWidth}×${innerHeight}`, userAgent: navigator.userAgent.slice(0, 200) };
       if ($('peFbTable').checked) {
@@ -1218,10 +1239,14 @@
         if (code.length <= 4500) context.pinball_table = code;  // the server drops details over 6,000 characters
         else context.note = 'table too big to include';
       }
-      const r = await post('/api/feedback', { kind: $('peFbKind').value, text, context });
+      const kind = $('peFbKind').value;
+      feedbackRetry = retryKey(feedbackRetry, JSON.stringify([kind, text, context]));
+      const r = await post('/api/feedback', { kind, text, context, ...(feedbackRetry.id && {request_id: feedbackRetry.id}) });
+      feedbackSent = true;
       $('peFbText').value = '';
       msg.textContent = `Thanks! Sent as #${r.id}.`;
-    } catch (e) { msg.textContent = e.message; $('peFbSend').disabled = false; }
+    } catch (e) { msg.textContent = e.message; }
+    finally { feedbackSending = false; $('peFbSend').disabled = feedbackSent; }
   };
   // On the server's own device only (the server refuses anyone else): write the editor's table into games/pinball_tables.
   async function listedCall(path, body, done) {

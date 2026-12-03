@@ -541,8 +541,9 @@ UI.putt = (() => {
         gl?.dispose(); gl = null;
         if (!flat) flat = make2d(stage);
       } else {
-        flat = null;
+        flat?.dispose?.(); flat = null;
         if (!gl) gl = make3d(stage);
+        if (!gl) flat = make2d(stage);
       }
       holeKey = '';
       if ($('ppCam')) $('ppCam').hidden = !gl;
@@ -576,7 +577,7 @@ UI.putt = (() => {
   }
 
   function unmount() {
-    cancelAnimationFrame(raf); clearTimeout(behindTimer); behindTimer = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null;
+    cancelAnimationFrame(raf); clearTimeout(behindTimer); behindTimer = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat?.dispose?.(); flat = null;
     if (onKey) window.removeEventListener('keydown', onKey);
     onKey = null;
   }
@@ -2585,7 +2586,8 @@ UI.putt = (() => {
       const r = canvas.getBoundingClientRect(), px = (cx - r.left) * (canvas.width / r.width), py = (cy - r.top) * (canvas.height / r.height);
       return [px / k, (canvas.height - py) / k];
     };
-    return { build: resize, draw, resize, groundAt, screenDir: (a, sx, sy) => [sx, -sy] };
+    // (#2206) switching back to 3D must take the flat canvas out, or it lingers beside the 3D one
+    return { build: resize, draw, resize, groundAt, screenDir: (a, sx, sy) => [sx, -sy], dispose: () => canvas.remove() };
   }
 
   const turnText = (s) => (s.phase === 'playing'

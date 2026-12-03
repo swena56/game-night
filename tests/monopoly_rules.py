@@ -215,3 +215,87 @@ g.act(a,{'type':'trade','target':'b','give':[1],'receive':[6]})
 g.act(b,{'type':'counter_trade','target':'a','give':[6],'receive':[1]})
 g.act(a,{'type':'counter_trade','target':'b','give':[1],'receive':[6]})
 g.on_leave(a); assert r.turn=='b' and g.stage=='roll' and g.trade is None
+
+# High bidder leaving a 2-bidder auction closes the auction cleanly instead of stranding 1 bidder at $0.
+r,g=setup(); a,b=r.players['a'],r.players['b']; c=Player('c'); c.g.money=1500; c.g.position=0; c.g.jail=0; c.g.jail_cards=[]
+r.players['c']=c; r.order.append('c'); g.seats.append('c'); a.g.position=1; g.stage='buy'
+g.act(a,{'type':'decline'}); g.act(a,{'type':'pass'}); g.act(b,{'type':'bid','amount':30})
+g.on_leave(b); assert g.auction is None and g.stage=='end' and r.turn=='a' and 1 not in g.owners
+
+# Bankrupting to a creditor transfers Get Out of Jail Free cards to the creditor.
+r,g=setup(); a,b=r.players['a'],r.players['b']; b.g.jail_cards=[('chance',7)]; b.g.money=10; g.pay(b,50,a)
+assert b.eliminated and a.g.jail_cards==[('chance',7)] and not b.g.jail_cards
+
+# Bots bid up to 1.5x list price when completing/blocking a set, and reject one-sided monopoly trades.
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a'}; r.begin_turn('b'); b.g.position=3; g.stage='buy'
+g.act(b,{'type':'decline'}); g.auction['bid']=60; g.auction['high']='b'; r.turn='a'
+g.bot_turn(a); assert g.auction['bid']==70 and g.auction['high']=='a'
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a',3:'b',6:'a'}; g.stage='end'
+g.act(a,{'type':'trade','target':'b','give':[6],'receive':[3],'cash':200,'request':0})
+g.bot_turn(b); assert g.owners[3]=='b' and g.stage=='end'
+
+# bot_trade includes railroads/utilities, bot_turn builds before proposing, and jailed bots mortgage to pay $50.
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={12:'a',28:'b',5:'b',15:'b',25:'b',35:'a'}; g.stage='end'
+assert g.bot_trade(a) and g.trade['give']==[35] and g.trade['receive']==[28]
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a',3:'a',12:'a',28:'b'}; g.stage='end'
+g.bot_turn(a); assert g.buildings.get(3,0)==1 and g.stage=='end'
+r,g=setup(); a,b=r.players['a'],r.players['b']; a.g.jail=1; a.g.money=20; g.owners={1:'a'}; g.stage='roll'
+g.bot_turn(a); assert 1 in g.mortgaged and a.g.money==50
+g.bot_turn(a); assert a.g.jail==0 and a.g.money==0
+
+# Selling a building is allowed during auctions, and view() downsamples long history.
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a',3:'a',6:'b'}; g.buildings={1:1}; a.g.position=8; g.stage='buy'
+g.act(a,{'type':'decline'}); g.act(a,{'type':'sell','property':1}); assert g.buildings[1]==0 and a.g.money==1525
+for k in range(150): g.record_history(f'ev-{k}')
+vh=g.view(a)['monopoly']['history']
+assert len(vh)<=95 and vh[-1]['event']=='ev-149' and vh[-30]['event']=='ev-120'
+print('Monopoly #1738-#1745 rules: OK')
+
+# Interactive debt stage for human players, bank supply cap, house rules, and trade enhancements.
+r,g=setup(); a,b=r.players['a'],r.players['b']
+a.bot=None; b.bot=None
+g.owners.update({1:'a',3:'a',5:'a'}); a.g.money=20; a.g.position=38
+g.stage='end'; g.rng=type('R',(),{'randint':lambda self,lo,hi:1})()
+g.land(a, interactive=True)
+assert g.stage=='debt' and a.g.money==-80
+g.act(a, {'type':'mortgage', 'property':5})
+assert a.g.money==20 and 5 in g.mortgaged
+g.act(a, {'type':'pay_debt'})
+assert g.stage=='end' and g.debt is None
+
+# Bank supply limit (32 houses, 12 hotels) and hotel downgrade house check
+r,g=setup(); a=r.players['a']; a.g.money=50000
+g.owners.update({1:'a',3:'a',6:'a',8:'a',9:'a',11:'a',13:'a',14:'a',16:'a',18:'a',19:'a',21:'a',23:'a',24:'a',26:'a',27:'a',29:'a'})
+for idx in [1,3,6,8,9,11,13,14,16,18,19,21,23,24,26,27]:
+    g.buildings[idx]=2
+assert g.bank_supply()==(0, 12)
+try:
+    g.act(a, {'type':'build', 'property':29}); raise AssertionError('built beyond 32 houses')
+except GameError: pass
+# Upgrade 1->hotel frees 4 houses, allowing further building
+g.buildings[1]=4; g.buildings[3]=4
+g.act(a, {'type':'build', 'property':1})
+assert g.buildings[1]==5 and g.bank_supply()[1]==11
+
+# House rules: starting_cash, free_parking jackpot, double_go, auctions off
+r=Room(); r.settings={'starting_cash':2000,'free_parking':'jackpot','double_go':'double','auctions':'off'}
+g=Monopoly(r); r.game=g; g.start(list(r.players.values()), random.Random(2))
+a,b=r.players['a'],r.players['b']
+assert a.g.money==2000
+a.g.position=4; g.land(a); assert g.pot==200
+a.g.position=20; before=a.g.money; g.land(a); assert a.g.money==before+200 and g.pot==0
+a.g.position=38; g.move_to(a, 0, collect=True); assert a.g.money==before+200+400
+a.g.position=1; g.stage='buy'; g.act(a, {'type':'decline'}); assert g.stage=='end' and g.auction is None and 1 not in g.owners
+
+# Tradeable jail cards, cancel_trade, and 10% mortgage transfer fee
+r,g=setup(); a,b=r.players['a'],r.players['b']
+a.g.jail_cards=[('chance',7)]; g.owners[1]='a'; g.mortgaged=[1]; g.stage='end'
+g.act(a, {'type':'trade','target':'b','give':[1],'receive':[],'give_jail':1,'cash':0,'request':0})
+assert g.stage=='trade' and r.turn=='b'
+g.act(a, {'type':'cancel_trade'})
+assert g.stage=='end' and r.turn=='a' and g.trade is None
+g.act(a, {'type':'trade','target':'b','give':[1],'receive':[],'give_jail':1,'cash':0,'request':0})
+before_b=b.g.money
+g.act(b, {'type':'accept_trade'})
+assert g.owners[1]=='b' and len(b.g.jail_cards)==1 and len(a.g.jail_cards)==0 and b.g.money==before_b-3
+print('20 Monopoly improvements backend: OK')

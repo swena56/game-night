@@ -122,14 +122,20 @@ const Billiards3D = (() => {
     });
   }
   // the bed's colour, 1024×512 over the whole W×H table: canvas x, y are table x, y
-  function feltMacro(T, aniso, W, H, headX) {
+  // #2188 (#14): the cloth's colour: its base (r, g, b) in the macro map, the cushions' and pocket lips' colour, and its sheen
+  const CLOTHS3D = {
+    green: [[22, 114, 64], 0x146b3a, 0x3d7a52], blue: [[24, 70, 140], 0x173f78, 0x4a6fa0], red: [[128, 26, 32], 0x6e1820, 0x9a4048],
+    purple: [[80, 38, 118], 0x46226a, 0x7a5a9a], grey: [[62, 68, 76], 0x383e45, 0x6a7078],
+  };
+  const CUES3D = { maple: [0x3a1f0f, 0x2b160a], ebony: [0x141414, 0x0c0c0c], ruby: [0x6b0f1a, 0x3e0810], ocean: [0x123a63, 0x0a2340] };
+  function feltMacro(T, aniso, W, H, headX, base = CLOTHS3D.green[0]) {
     const w = 1024, h = 512, sx = w / W, sy = h / H;
     const slow = valueNoise(w, h, 6, 3), soft = valueNoise(w, h, 28, 14);
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d');
     const im = g.createImageData(w, h), d = im.data;
     for (let i = 0; i < w * h; i++) {
       const v = (slow[i] - 0.5) * 0.05 + (soft[i] - 0.5) * 0.025, k = i * 4;
-      d[k] = 22 * (1 + v); d[k + 1] = 114 * (1 + v); d[k + 2] = 64 * (1 + v * 0.8); d[k + 3] = 255;
+      d[k] = base[0] * (1 + v); d[k + 1] = base[1] * (1 + v); d[k + 2] = base[2] * (1 + v * 0.8); d[k + 3] = 255;
     }
     g.putImageData(im, 0, 0);
     const blob = (x, y, rx, ry, col, a) => {
@@ -330,10 +336,11 @@ const Billiards3D = (() => {
     const FELT = FELT_TILE;  // table units per tile of the baize's detail
     const [feltMap, feltBump] = feltDetail(T, aniso);
     // wool: rough, with a soft sheen that rises where you look along the cloth (the behind-the-cue view)
-    const wool = (o) => new T.MeshPhysicalMaterial({ bumpScale: 0.025, roughness: 0.9, metalness: 0, sheen: new T.Color(0x3d7a52), ...o });
+    const look = CLOTHS3D[hooks.look?.cloth] || CLOTHS3D.green, cueLook = CUES3D[hooks.look?.cue] || CUES3D.maple;
+    const wool = (o) => new T.MeshPhysicalMaterial({ bumpScale: 0.025, roughness: 0.9, metalness: 0, sheen: new T.Color(look[2]), ...o });
     // the bed: detail tiled at FELT units, the colour from feltMacro laid once over the whole table
     const tiled = (t, u, v) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(u, v); return c; };
-    const macro = feltMacro(T, aniso, W, H, b.headX);
+    const macro = feltMacro(T, aniso, W, H, b.headX, look[0]);
     const cloth = wool({ map: tiled(feltMap, 1 / FELT, 1 / FELT), bumpMap: tiled(feltBump, 1 / FELT, 1 / FELT) });
     cloth.onBeforeCompile = (sh) => {
       // the shape's uv is (x, -y) in table units, so vUv (after the map's 1/FELT repeat) * FELT/W is 0..1 across
@@ -363,7 +370,7 @@ const Billiards3D = (() => {
     const netMap = pocketTexture(T, aniso);
     netMap.repeat.set(3, 1);
     const pocketMat = new T.MeshStandardMaterial({ map: netMap, roughness: 0.75, side: T.DoubleSide, envMap: env, envMapIntensity: 0.15 });
-    const lipMat = wool({ map: tiled(feltMap, 7, 0.4), bumpMap: tiled(feltBump, 7, 0.4), color: 0x146a3b, side: T.DoubleSide });
+    const lipMat = wool({ map: tiled(feltMap, 7, 0.4), bumpMap: tiled(feltBump, 7, 0.4), color: look[1], side: T.DoubleSide });
     for (const [x, y, cap] of b.pockets) {
       const r = cap + HOLE, arc = arcWhere(x, y, r, (qx, qy) => qx > 0 && qx < W && qy > 0 && qy < H);
       if (arc) {  // the cloth's rolled edge: a bullnose from the hole's rim, curling down inside it
@@ -397,7 +404,7 @@ const Billiards3D = (() => {
     // rolls back up to the rail. The profile is swept along each rail; its ends lean back into the pocket jaws.
     const PROFILE = [[0.7, 0], [0.45, 0.55], [0.25, 1.15], [0.11, 1.75], [0.03, 2.35], [0, 2.8], [0.04, 3.08], [0.18, 3.28],
       [0.42, 3.4], [0.8, 3.47], [1.4, 3.52], [CUSH + 0.3, 3.55]];
-    const cushMat = wool({ map: feltMap, bumpMap: feltBump, color: 0x146b3a });  // (its uvs are already in FELT tiles)
+    const cushMat = wool({ map: feltMap, bumpMap: feltBump, color: look[1] });  // (its uvs are already in FELT tiles)
     function cushionGeo(p0, p1, out, jaw0, jaw1) {
       const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), u = [(p1[0] - p0[0]) / len, (p1[1] - p0[1]) / len];
       const at = (d, h, end) => {  // a profile point at one end of the cushion, in table space
@@ -573,10 +580,10 @@ const Billiards3D = (() => {
     const buttR = (d) => 0.95 + (0.3 * (d - 84.77)) / 56;  // the butt's radius d from the tip
     const varnish = { envMap: env, envMapIntensity: 0.6 };
     part(buttR(84.77) + 0.02, buttR(85.77) + 0.02, 1, 84.77, 0xf0ece0, 0.3, varnish);  // the joint
-    part(buttR(85.77), buttR(110), 24.23, 85.77, 0x3a1f0f, 0.3, varnish);  // the forearm
+    part(buttR(85.77), buttR(110), 24.23, 85.77, cueLook[0], 0.3, varnish);  // the forearm
     part(buttR(110), buttR(128), 18, 110, 0x1b1b20, 0.85);  // the wrap
     part(buttR(128) + 0.03, buttR(128.8) + 0.03, 0.8, 128, 0xc9a14e, 0.3, { metalness: 0.85, envMap: env, envMapIntensity: 1 });  // a brass ring
-    part(buttR(128.8), buttR(140.77), 11.97, 128.8, 0x2b160a, 0.3, varnish);  // the sleeve
+    part(buttR(128.8), buttR(140.77), 11.97, 128.8, cueLook[1], 0.3, varnish);  // the sleeve
     part(1.25, 1.25, 1.2, 140.77, 0x111111);
     tilt.rotation.z = -0.09;  // butt raised over the rails
 
@@ -660,10 +667,12 @@ const Billiards3D = (() => {
     const targetRings = Array.from({ length: 7 }, () => ringMesh(R * 1.18, R * 1.42, 0xa0ffbe));   // #761: the balls you may hit first
     // #1500: the pocket the guide says a ball drops into: green for the object ball, red for a scratch
     const potRing = ringMesh(4.6, 5.6, 0x7dffa0), scratchRing = ringMesh(4.6, 5.6, 0xef476f);
+    const zoneRings = [ringMesh(0.9, 1, 0xffd166), ringMesh(0.9, 1, 0xffd166)];   // #2188: a drill's target ring (scaled to its radius)
+    const lastPaths = [ribbon(0xffffff, 0.22, false), ribbon(0xffd166, 0.22, false), ribbon(0xffd166, 0.22, false)];   // #2188 (#12)
 
     // the colours above were picked as sRGB: light works in linear, so convert them once; the overlays (aim
     // guide, ghost ball, rings) skip tone mapping so they keep exactly the colours picked
-    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, prePath.material, potRing.material, scratchRing.material, headLine.material, ...callRings.map((m) => m.material), ...targetRings.map((m) => m.material)]);
+    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, prePath.material, ...zoneRings.map((m) => m.material), ...lastPaths.map((m) => m.material), potRing.material, scratchRing.material, headLine.material, ...callRings.map((m) => m.material), ...targetRings.map((m) => m.material)]);
     scene.traverse((o) => {
       const m = o.material;
       if (!m || m.userData.lin) return;
@@ -927,6 +936,13 @@ const Billiards3D = (() => {
           if (gd.deflect) cueLine.set(gx, gy, gx + gd.deflect[0], gy + gd.deflect[1], 0.55);
         }
       }
+      zoneRings.forEach((m, i) => {
+        const z = st.zones?.[i];
+        m.visible = !!z;
+        if (z) { m.position.set(z[0], 0.09, z[1]); m.scale.set(z[2], z[2], 1); m.material.opacity = 0.6 + 0.3 * Math.sin(now / 300); }
+      });
+      const ps = st.paths ? [st.paths.find((q) => q.n === 0), ...st.paths.filter((q) => q.n !== 0)].filter(Boolean) : [];
+      lastPaths.forEach((m, i) => { if (ps[i]) m.set(ps[i].pts, 0.35); else m.visible = false; });
       headLine.material.opacity = st.kitchen ? 0.5 + 0.25 * Math.sin(now / 300) : 0.22;   // #1516
       headLine.material.color.set(st.kitchen ? 0xffd166 : 0xffffff);
       const lk = st.lucky != null && st.balls.find(([n]) => n === st.lucky);
@@ -981,7 +997,7 @@ const Billiards3D = (() => {
       const k = frameKey(st, s, gd);   // #765: a cheap rolling hash, no JSON per frame
       // (once the balls stop, one more frame at full resolution: the shot may have drawn at a lower one)
       const busy = st.animating || falling.length || moving || fxOn || shaking || streaks || lifting;
-      if (k === key && !busy && sharp && !(st.callAll && st.call == null) && !st.kitchen && !(gd?.pot != null || gd?.scratchAt != null)) return;
+      if (k === key && !busy && sharp && !(st.callAll && st.call == null) && !st.kitchen && !st.zones?.length && !(gd?.pot != null || gd?.scratchAt != null)) return;
       key = k; sharp = !busy;
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);
     }
@@ -997,6 +1013,7 @@ const Billiards3D = (() => {
         add(gd.mode); add(gd.g[0]); add(gd.g[1]); add(gd.objPath?.length); add(gd.cuePath?.length);
         const e = gd.cuePath?.at(-1); if (e) { add(e[0]); add(e[1]); }
         add(gd.pre?.length); add(gd.pot); add(gd.scratchAt);
+        add(st.paths?.length); add(st.zones?.length);
       } else add(-2);
       if (st.ring) { add(st.ring.x); add(st.ring.y); add(st.ring.ok); } else add(-3);
       add(st.call); add(st.hover); add(st.targets?.length); add(mode === 'cue' ? 1 : 0);

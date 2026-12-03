@@ -296,7 +296,7 @@ class SwitchyardRules(unittest.TestCase):
         self.act("dispatch")
         while self.room.phase == "playing":
             self.tick()
-        self.assertEqual(game.strikes, 3)
+        self.assertGreaterEqual(game.strikes, 3)  # both entries can miss on the same beat
         self.assertTrue(game.won)                 # past the standard yard counts as a crew win
         self.assertEqual(self.room.switch_rush_best, delivered)
         self.assertIn(f"{delivered} delivered", self.room.history[-1]["result"] if "result" in self.room.history[-1]

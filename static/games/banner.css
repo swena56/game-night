@@ -19,7 +19,7 @@
 .hb-sq.target.hit::after { width: 86%; height: 86%; background: transparent; border: 3px solid #ff8a3d; box-shadow: 0 0 10px #ff8a3d; }
 .hb-sq.peekable { cursor: zoom-in; box-shadow: inset 0 0 0 3px #9b7bff; }
 .hb-tok { position: relative; width: 86%; height: 86%; border-radius: 22%; display: grid; place-items: center; pointer-events: none;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 82%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 92%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 62%, #000));
   box-shadow: 0 2px 4px #0006, inset 0 -3px 0 #0003; }
 .hb-tok.hidden.foe { background: linear-gradient(160deg, #3b3544, #221e29); box-shadow: 0 2px 4px #0007, inset 0 0 0 3px var(--c); }
 .hb-tok .hb-em { font-size: clamp(14px, 4.2vmin, 30px); line-height: 1; filter: drop-shadow(0 1px 1px #0006); }
@@ -147,3 +147,8 @@
 .hb-hudlow .hb-hudbtns { flex: 1 1 auto; min-width: 0; }
 .hb-hudlow .hb-hudbtns button { white-space: nowrap; }
 .hb-hudlow .hb-drawer { flex: 0 0 auto; }
+
+/* #2207: the selected piece's name, on a tag over its square */
+.hb-sq { position: relative; }
+.hb-tag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -2px); z-index: 4; pointer-events: none; white-space: nowrap;
+  padding: 2px 7px; border-radius: 99px; background: #0b1020e6; color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 2px 6px #0008; border: 1px solid #ffffff33; }

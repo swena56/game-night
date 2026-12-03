@@ -1707,7 +1707,7 @@ body.lowgfx .logo { animation: none; }
 @keyframes ckCrown { from { transform: translateY(-160%) scale(1.8) rotate(-20deg); opacity: 0; } }
 
 /* a phone held sideways: the shot controls stand in a column beside the table, which gets the full height */
-@media (orientation: landscape) and (max-height: 520px) { .bl { display: grid; grid-template-columns: minmax(0, 1fr) 168px; gap: 8px; align-items: start; } }
+@media (orientation: landscape) and (max-height: 520px) { .bl { display: grid; grid-template-columns: minmax(0, 1fr) 144px; gap: 6px; align-items: start; } }  /* #2204: a slimmer control column, a wider table */
 /* phone keyboard open while chatting (#61): the sheet rides on top of the keyboard */
 body.chat-typing .drawer { bottom: var(--kb, 0px) !important; max-height: calc(var(--app-h, 100vh) - 12px); padding-bottom: 10px !important; }
 #overBanner.folded .over-head { cursor: pointer; }

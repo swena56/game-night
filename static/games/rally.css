@@ -19,4 +19,13 @@
 .ra-split small.faster { color: #57cc99; }
 .ra-split small.slower { color: #ef476f; }
 .ra-split.mine span { color: var(--text); font-weight: 700; }
+.ra-cd { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); width: min(200px, 60%); height: 10px;
+  border-radius: 999px; background: rgba(255,255,255,.16); overflow: hidden; pointer-events: none; border: 1px solid rgba(255,255,255,.25); }
+.ra-cd-fill { height: 100%; width: 0%; background: #4cc9f0; transition: background .1s; }
+.ra-cd-fill.sweet { background: #57cc99; box-shadow: 0 0 10px #57cc99; }
+.ra-cd-mark { position: absolute; top: 0; bottom: 0; left: 85%; width: 2px; background: #ffd166; }
+.ra-haz { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 999px; background: rgba(7,5,18,.7);
+  color: #ffd166; font-size: 12px; font-weight: 700; pointer-events: none; }
+#raBoost { position: relative; overflow: hidden; }
+#raBoost .ra-bbar { position: absolute; left: 0; bottom: 0; height: 3px; background: #fff; opacity: .85; pointer-events: none; }
 body.focus .ra-stage { height: max(220px, calc(var(--room) - 155px)); }

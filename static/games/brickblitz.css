@@ -70,3 +70,22 @@ body.focus .bb-stage { height: max(300px, calc(var(--room, 100vh) - 140px)); }
 .bb-banner { backdrop-filter: blur(8px); border: 1px solid #ffffff24; }
 .bb-fog { backdrop-filter: blur(4px); }
 .bb-tap { bottom: 27%; }   /* clear of the paddle now the field fills the stage (#632) */
+
+/* #791: your place in the race, on the HUD */
+.bb-rankbadge { padding: 1px 8px; border-radius: 99px; background: #ffffff14; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bb-rankbadge.lead { background: #2e7d4f55; color: #b9ffcf; }
+.bb-rankbadge[hidden] { display: none; }
+/* #796: the run's numbers after the bell */
+.bb-rival .bb-stats { flex-basis: 100%; grid-column: 1 / -1; font-size: 11px; color: var(--muted, #aab); }
+/* #797: the live race over the field for spectators and players who cleared everything */
+.bb-watch { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); z-index: 4; width: min(92%, 380px); padding: 10px 12px;
+  border-radius: 14px; background: #0b0a1ee6; color: #fff; box-shadow: 0 10px 30px #000a; border: 1px solid #8b7aff66; pointer-events: none; }
+.bb-watch[hidden] { display: none; }
+.bb-watch h4 { margin: 0 0 6px; text-align: center; }
+.bb-wrow { display: grid; grid-template-columns: 1.4em 10px minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+.bb-wrow > i { width: 10px; height: 10px; border-radius: 50%; }
+.bb-wrow > span:not(.bb-wbar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-wrow em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
+.bb-wrow small { color: #c9c2ff; font-size: 11px; }
+.bb-wbar { grid-column: 2 / -1; height: 5px; border-radius: 3px; background: #ffffff1a; overflow: hidden; }
+.bb-wbar i { display: block; height: 100%; }

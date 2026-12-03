@@ -137,9 +137,28 @@ def make_track(rng):
             b = math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0])
             turn = (a - b + math.pi) % math.tau - math.pi
             curv.append(turn / max(1e-6, (seg[i] + seg[i - 1]) / 2))
-        # keep bends drivable: nothing tighter than a radius of about 10
+        # keep bends drivable: nothing tighter than a radius of about 10, and non-adjacent segments clear of each other
         if max(abs(c) for c in curv) < 1 / 10:
-            return pts, seg, sum(seg), curv
+            total = sum(seg)
+            cum = [0.0]
+            for s_ in seg:
+                cum.append(cum[-1] + s_)
+            min_arc = 4 * HALF_WIDTH
+            min_d2 = (2 * HALF_WIDTH) ** 2
+            clear = True
+            for i in range(0, n, 4):
+                px, py = pts[i]
+                for j in range(i + 4, n, 4):
+                    arc = abs(cum[j] - cum[i])
+                    if min(arc, total - arc) > min_arc:
+                        qx, qy = pts[j]
+                        if (px - qx) ** 2 + (py - qy) ** 2 <= min_d2:
+                            clear = False
+                            break
+                if not clear:
+                    break
+            if clear:
+                return pts, seg, total, curv
 
 
 class Craft:
@@ -386,6 +405,12 @@ class Rally(Game):
             if z:   # not on a ramp or over the gap: just before the ramp
                 ramp = z if z[0] == "ramp" else self.zones[self.zones.index(z) - 1]
                 s -= (s - ramp[1]) % self.length + 0.5
+            for pi_, lat in self.pads:
+                ps = self.cum[pi_ % len(self.pts)]
+                ds = (s - ps + self.length / 2) % self.length - self.length / 2
+                if abs(ds) < 1.8 and abs(c.d - lat) < 1.1:
+                    s -= ds + 1.8
+                    break
             self.mines.append({"s": s, "d": c.d, "owner": i, "armed": now + MINE_ARM, "until": now + MINE_LIFE})
             del self.mines[:-MINES]
             self.ev.append(["drop", i])
@@ -409,6 +434,8 @@ class Rally(Game):
             if t is not None:
                 want = self.crafts[t].d - m["d"]
                 m["d"] += max(-MISSILE_TURN * dt, min(MISSILE_TURN * dt, want))
+            lim = self.half_width(self.index(m["s"])) - 0.35
+            m["d"] = max(-lim, min(lim, m["d"]))
             hit = self.touch(m, 1.0, 1.1, now, m["owner"])
             if hit is not None:
                 self.strike(hit, m["owner"], "missile", now)
@@ -479,7 +506,7 @@ class Rally(Game):
                 c.v = max(0.0, c.v - ACCEL * dt) if c.finished is not None else 0.0
                 c.s += c.v * dt
                 continue
-            c.draft = self.drafting(i)
+            c.draft = False if (c.air or now < c.spin_until) else self.drafting(i, now)
             top = (BOOST_SPEED if now < c.boost_until else DRAFT_SPEED if c.draft else TOP_SPEED) * self.k()
             acc = ACCEL * self.k() * (0.5 if now < c.stall_until else 1.0)
             c.v = min(top, c.v + acc * dt) if c.v < top else max(top, c.v - ACCEL * self.k() * 0.6 * dt)
@@ -551,6 +578,12 @@ class Rally(Game):
                         self.first_done = now
                     changed = True
         self.bump()
+        for i, c in enumerate(self.crafts):
+            if c.finished is None and self.active(i) and not c.air:
+                edge = self.half_width(self.index(c.s)) - 0.35
+                if abs(c.d) > edge:
+                    c.d = math.copysign(edge, c.d)
+                    c.wall = True
         self.fly(dt, now)
         self.lead_check(now)
         racing = [i for i, c in enumerate(self.crafts) if c.finished is None and self.active(i)]
@@ -616,7 +649,9 @@ class Rally(Game):
         if c.air[3] is not None:
             return round(-9 * (now - c.air[3]) ** 2, 2)
         flown, span = c.s - c.air[0], c.air[1]
-        f = flown / span
+        if span <= 0:
+            return 0.0
+        f = max(0.0, min(1.0, flown / span))
         return round(4 * JUMP_H * f * (1 - f), 2)
 
     def pit_refill(self, i, p):
@@ -626,7 +661,7 @@ class Rally(Game):
         if self.elim or not self.s.get("pit", True) or c.finished is not None or c.boosts >= BOOSTS \
                 or c.lap >= self.s["laps"]:
             return False
-        rivals = [o for o in self.crafts if o is not c and o.finished is None]
+        rivals = [o for j, o in enumerate(self.crafts) if o is not c and o.finished is None and self.active(j)]
         if not rivals or any(o.s <= c.s for o in rivals):
             return False
         c.boosts += 1
@@ -688,11 +723,14 @@ class Rally(Game):
         p = self.room.players.get(self.seats[i])
         return bool(p and not p.eliminated)
 
-    def drafting(self, i):
-        """Is craft i close behind another racer (not finished) and roughly in line with it?"""
+    def drafting(self, i, now=None):
+        """Is craft i close behind another grounded, non-spinning racer and roughly in line with it?"""
+        now = time.time() if now is None else now
         c = self.crafts[i]
+        if c.air or now < c.spin_until:
+            return False
         for j, o in enumerate(self.crafts):
-            if j != i and o.finished is None and self.active(j):
+            if j != i and o.finished is None and self.active(j) and not o.air and now >= o.spin_until:
                 ds = (o.s - c.s) % self.length
                 if 2 * CRAFT < ds < DRAFT_LEN and abs(o.d - c.d) < DRAFT_W:
                     return True
@@ -741,9 +779,10 @@ class Rally(Game):
     def end_race(self):
         r = self.room
         self.stage = "done"
-        # unfinished craft are ranked by distance covered
-        rest = sorted((i for i, c in enumerate(self.crafts) if c.finished is None), key=lambda i: -self.crafts[i].s)
-        for i in rest:
+        # unfinished active craft are ranked by distance covered; departed players' stale craft rank after them
+        rest = sorted((i for i, c in enumerate(self.crafts) if c.finished is None and self.active(i)), key=lambda i: -self.crafts[i].s)
+        gone = sorted((i for i, c in enumerate(self.crafts) if c.finished is None and not self.active(i)), key=lambda i: -self.crafts[i].s)
+        for i in rest + gone:
             self.places += 1
             self.crafts[i].finished = self.places
         winner = min(range(len(self.crafts)), key=lambda i: self.crafts[i].finished)
@@ -797,11 +836,19 @@ class Rally(Game):
         inside = {"easy": 0.6, "normal": 1.3, "hard": 1.8}[level]
         target = math.copysign(min(inside, abs(k) * 25), k) if abs(k) > 0.01 else 0.0
         if level == "hard":
+            npts = len(self.pts)
             idx = self.index(look + 4)
+            aimed_pad = False
             for pi_, lat in self.pads:
-                if 0 <= (pi_ - idx) % SAMPLES <= 18:
+                if 0 <= (pi_ - idx) % npts <= 18:
                     target = lat
+                    aimed_pad = True
                     break
+            if not aimed_pad and not c.item and self.pickups:
+                for n_, (pi_, lat) in enumerate(self.pickups):
+                    if now >= self.pickup_at[n_] and 0 <= (pi_ - idx) % npts <= 18:
+                        target = lat
+                        break
         # normal and hard tuck into a slipstream on the straights; everyone pulls out to pass when close
         straight = all(abs(self.curvature(c.s + x)) < 0.02 for x in (3, 8, 14))
         for j, o in enumerate(self.crafts):
@@ -811,6 +858,12 @@ class Rally(Game):
                     target = o.d + (1.6 if o.d < 0 else -1.6)
                 elif level != "easy" and straight and 2.5 <= ds < DRAFT_LEN - 1:
                     target = o.d
+        # align toward center before ramps and on ice before mine avoidance so ice centering doesn't steer into a mine
+        if level != "easy" and any(z[0] == "ramp" and 0 < (z[1] - c.s) % self.length < 16 for z in self.zones):
+            target *= 0.25
+        icy = self.zone(c.s, ("ice",)) or self.zone(look, ("ice",))
+        if icy and level != "easy":
+            target *= 0.3
         # normal and hard steer round mines ahead and sidestep a missile closing in on them
         incoming = any(m["target"] == i and 0 < (c.s - m["s"]) % self.length < 12 for m in self.missiles)
         if level != "easy":
@@ -819,13 +872,9 @@ class Rally(Game):
                     target = m["d"] + (1.7 if m["d"] < 0 else -1.7)
             if incoming and (level == "hard" or random.random() < 0.5) and now >= c.shield_until:
                 target = c.d + (2.0 if c.d < 0 else -2.0)
-        # 🚧 stay inside a narrows; on ice (normal and hard) hold the middle and steer harder,
-        # since the grip is mostly gone
+        # 🚧 stay inside a narrows; on ice (normal and hard) steer harder, since the grip is mostly gone
         lim = min(self.half_width(self.index(c.s)), self.half_width(self.index(look))) - 0.5
         target = max(-lim, min(lim, target))
-        icy = self.zone(c.s, ("ice",)) or self.zone(look, ("ice",))
-        if icy and level != "easy":
-            target *= 0.3
         push = k * c.v * c.v * PUSH * skill * (ICE_PUSH / ICE_GRIP if icy and level != "easy" else 1.0)
         c.steer = max(-1.0, min(1.0, (push + (target - c.d) * gain) / STEER + random.gauss(0, 0.08 if level == "easy" else 0.02)))
         # items: fire at a rival a little way ahead, drop a mine in front of one close behind,
