@@ -60,6 +60,7 @@
 }
 
 .mp-turn-badge {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -511,6 +512,17 @@
   position: absolute;
   inset: 2.8%;
   border: 1.5px solid rgba(229, 178, 50, 0.72);
+  pointer-events: none;
+}
+
+.mp-felt-status {
+  position: absolute;
+  left: 14%; right: 14%; top: 8%;
+  z-index: 2;
+  text-align: center;
+  color: #fffdf0;
+  text-shadow: 0 1px 2px #143829;
+  font: 700 clamp(7px, 1.5cqw, 12px) system-ui, sans-serif;
   pointer-events: none;
 }
 
@@ -1546,6 +1558,22 @@
 }
 .mp-player { width: 100%; text-align: left; font: inherit; }
 .mp-player:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
+.mp-cash small { display: block; font-size: .7em; white-space: nowrap; }
+.mp-turn-clock { display: block; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 3px; border-radius: 4px; overflow: hidden; background: #152e2777; }
+.mp-turn-clock span { display: block; height: 100%; background: #ffca50; }
+.mp-trade-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mp-trade-compare .mp-deed { margin-top: 4px; }
+.mp-trade-compare .mp-deed small { display: block; }
+.mp-group-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+.mp-group-pill { border: 1px solid currentColor; border-radius: 999px; padding: 3px 8px; background: #f8f1dc; color: #243c30; font: 700 11px system-ui, sans-serif; cursor: pointer; }
+.mp-group-pill.brown { border-left: 7px solid #814528; }
+.mp-group-pill.lightblue { border-left: 7px solid #59bddd; }
+.mp-group-pill.pink { border-left: 7px solid #d83a9a; }
+.mp-group-pill.orange { border-left: 7px solid #ef8e19; }
+.mp-group-pill.red { border-left: 7px solid #df3034; }
+.mp-group-pill.yellow { border-left: 7px solid #ebc42d; }
+.mp-group-pill.green { border-left: 7px solid #269b59; }
+.mp-group-pill.blue { border-left: 7px solid #2058b1; }
 .mp-stats { margin-top: 10px; color: #19362e; }
 .mp-stats summary { cursor: pointer; font-weight: 800; }
 .mp-stats svg { display: block; width: 100%; min-height: 100px; background: #fff; border: 1px solid #b1c5b7; }
@@ -1633,4 +1661,10 @@
     width: min(100cqw, 100cqh);
     height: min(100cqw, 100cqh);
   }
+}
+
+/* #634: on a portrait phone the 3D stage is a square the width of the screen, like the Top 2D board,
+   so the top-down 3D board is just as big (it was a 455×320 strip, shrinking the board to 320px). */
+@media (max-width: 600px) and (orientation: portrait) {
+  .mp-3d, .mp.is-3d .mp-3d { flex: none; width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: 1 / 1; }
 }

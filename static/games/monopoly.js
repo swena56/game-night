@@ -1,6 +1,8 @@
 UI.monopoly = (() => {
   let S, ctx, selected = 0, lastRoll = null, lastCardId = null, lastAuctionKey = null, hoverIdx = -1, celebratedOver = false, tokenPos = {}, prevMoney = {}, prevBuildings = {}, prevOwners = {}, timers = [], generations = {}, shownPos = {}, shownJail = {};
   let mode2d = false, orthographic = false, follow = true, gl = null, glLoading = false, glFailed = false, glSyncedOnce = false, cardTimer = 0, diceTimers = [], shortcutPending = false;
+  let turnClock = 0;
+  let previousEvents = null;
   const $ = (id) => document.getElementById(id);
   const special = { 0: '→', 2: '✉', 4: '$200', 7: '?', 10: '♜', 17: '✉', 20: '★', 22: '?', 30: '↘', 33: '✉', 36: '?', 38: '$100' };
   const colors = ['#eb2f2f', '#1592eb', '#eba60a', '#933ce6', '#12b568', '#eb3b8c'];
@@ -80,6 +82,14 @@ UI.monopoly = (() => {
         K.burst(d, t, { type: 'bandpass', f: 900, f1: 2800, q: 1.0, vol: 0.18, dur: 0.14, tau: 0.03 });
         K.mode(d, t + 0.12, 659.25, 0.13, 0.14);
         K.mode(d, t + 0.2, 987.77, 0.14, 0.22);
+      });
+    } else if (['jail', 'gavel', 'mortgage', 'doubles'].includes(kind)) {
+      Snd.play((t, K) => {
+        const d = K.at({ room: 'room', send: 0.38, vol: 0.75 });
+        if (kind === 'jail') { K.mode(d, t, 180, 0.2, 0.17); K.mode(d, t + 0.09, 135, 0.2, 0.2); }
+        if (kind === 'gavel') { K.burst(d, t, { f: 950, q: 1.2, vol: 0.22, tau: 0.02 }); K.mode(d, t, 240, 0.2, 0.07); }
+        if (kind === 'mortgage') { K.burst(d, t, { f: 1800, f1: 700, q: 1.2, vol: 0.15, tau: 0.04 }); K.mode(d, t + 0.04, 310, 0.12, 0.1); }
+        if (kind === 'doubles') { K.mode(d, t, 660, 0.15, 0.12); K.mode(d, t + 0.1, 990, 0.15, 0.17); }
       });
     } else if (kind === 'build') {
       Snd.play((t, K) => {
@@ -182,6 +192,8 @@ UI.monopoly = (() => {
 
   function mount(main, side) {
     cleanup3d();
+    clearInterval(turnClock); turnClock = 0;
+    previousEvents = null;
     timers.forEach(clearTimeout); timers = [];
     diceTimers.forEach(clearTimeout); diceTimers = [];
     clearTimeout(cardTimer); cardTimer = 0;
@@ -220,6 +232,7 @@ UI.monopoly = (() => {
               <div class="mp-deck mp-deck-chance" aria-hidden="true"><span>?</span><small>CHANCE</small></div>
               <div class="mp-deck mp-deck-chest" aria-hidden="true"><span>✉</span><small>COMMUNITY<br>CHEST</small></div>
               <div class="mp-center-inner"><small>THE CLASSIC GAME OF</small><strong>MONOPOLY</strong><span>BUY · BUILD · WIN</span></div>
+              <div id="mpFeltStatus" class="mp-felt-status" aria-hidden="true"></div>
               <button id="mpBoardDice" class="mp-board-dice" type="button" aria-label="Dice" disabled></button>
             </div>
             <div id="mpTiles"></div>
@@ -295,6 +308,7 @@ UI.monopoly = (() => {
       <div class="mp-panel-title">THE TABLE <span>✦</span></div>
       <div id="mpPlayers"></div>
       <div class="mp-panel-title">PROPERTY DETAILS <span>↗</span></div>
+      <div id="mpGroupQuick" class="mp-group-quick" aria-label="Your complete colour sets"></div>
       <label class="mp-space-picker">Inspect a board space <select id="mpSpaceSelect"></select></label>
       <div id="mpProperty"></div>
       <div id="mpTrade"></div>
@@ -488,6 +502,14 @@ UI.monopoly = (() => {
           updateHintText();
           if (S && ctx) render(S, ctx);
         },
+        onHold: (idx) => { selected = idx; pauseFollow(); openHoldModal(idx); },
+        onPlayerSelect: (id) => {
+          const pos = S?.monopoly?.players[id]?.position;
+          if (pos === undefined) return;
+          selected = pos; pauseFollow(); gl?.setSelected(pos); gl?.focusPlayer(id);
+          orthographic = false; syncViewButtons(); updateHintText();
+          if (S && ctx) render(S, ctx);
+        },
         onHover: previewSpace,
         onManualCamera: pauseFollow,
         onRollClick: () => {
@@ -607,7 +629,7 @@ UI.monopoly = (() => {
     if (inTextControl || e.target?.closest?.('button, a')) return;
     if (e.shiftKey || e.repeat || S?.phase !== 'playing' || S.paused || !ctx?.myTurn || ctx.readOnly || S.me?.spectator || S.me?.eliminated || shortcutPending) return;
     const stage = S.monopoly.stage;
-    const type = k === 'enter' && ['roll', 'end'].includes(stage) ? stage : k === 'r' && stage === 'roll' ? 'roll' : k === 'b' && stage === 'buy' ? 'buy' : null;
+    const type = k === 'enter' && ['roll', 'end'].includes(stage) ? stage : k === 'r' && stage === 'roll' ? 'roll' : k === 'b' && stage === 'buy' ? 'buy' : stage === 'auction' && k === 'b' ? 'bid' : stage === 'auction' && k === 'p' ? 'pass' : null;
     const button = type && $('mpActions')?.querySelector(`[data-action="${type}"]:not(:disabled)`);
     if (!button) return;
     e.preventDefault();
@@ -618,6 +640,7 @@ UI.monopoly = (() => {
 
   function unmount() {
     window.removeEventListener('keydown', onKey);
+    clearInterval(turnClock); turnClock = 0;
     timers.forEach(clearTimeout); timers = [];
     diceTimers.forEach(clearTimeout); diceTimers = [];
     clearTimeout(cardTimer); cardTimer = 0;
@@ -748,6 +771,7 @@ UI.monopoly = (() => {
     const turnSeat = m.seats.indexOf(s.turn);
     const turnBadge = $('mpTurnBadge');
     if (turnBadge) {
+      clearInterval(turnClock); turnClock = 0;
       if (s.phase === 'over') {
         const winId = s.winner || m.seats.find((id) => m.players[id] && !m.players[id].out);
         turnBadge.classList.remove('is-mine');
@@ -758,7 +782,23 @@ UI.monopoly = (() => {
         const dotCol = colors[turnSeat % colors.length];
         turnBadge.classList.remove('is-over');
         turnBadge.classList.toggle('is-mine', active);
-        turnBadge.innerHTML = `<i style="background:${dotCol}"></i><b>${esc(player(s.turn))}</b>${s.paused ? ' · Paused' : active ? ' · YOUR TURN' : '’s turn'}`;
+        const doubles = m.doubles || 0;
+        const doublesHint = doubles && m.stage !== 'auction' && m.stage !== 'trade' ? ` · ${doubles} double${doubles === 1 ? '' : 's'}${doubles >= 2 ? ' — next double sends you to jail' : ''}` : '';
+        turnBadge.innerHTML = `<i style="background:${dotCol}"></i><b>${esc(player(s.turn))}</b>${s.paused ? ' · Paused' : active ? ' · YOUR TURN' : '’s turn'}${doublesHint}`;
+        if (typeof s.timeLeft === 'number' && s.settings?.timer > 0) {
+          const clock = document.createElement('span');
+          clock.className = 'mp-turn-clock';
+          clock.innerHTML = '<span></span>';
+          turnBadge.append(clock);
+          const started = performance.now(), initial = s.timeLeft, limit = s.settings.timer;
+          const paintClock = () => {
+            const left = Math.max(0, initial - (s.paused ? 0 : (performance.now() - started) / 1000));
+            clock.firstElementChild.style.width = `${Math.min(100, left / limit * 100)}%`;
+            clock.title = `${Math.ceil(left)} seconds left${s.paused ? ' (paused)' : ''}`;
+          };
+          paintClock();
+          if (!s.paused) turnClock = setInterval(paintClock, 250);
+        }
         turnBadge.hidden = false;
       } else {
         turnBadge.hidden = true;
@@ -832,13 +872,21 @@ UI.monopoly = (() => {
     }
     if (active && m.stage === 'buy') actions = `<button class="primary" data-action="buy" ${m.players[s.me.id].money < m.spaces[m.players[s.me.id].position].price ? 'disabled' : ''}>Buy for $${m.spaces[m.players[s.me.id].position].price} <small>(B)</small></button><button data-action="decline">Auction / Pass</button>`;
     if (active && m.stage === 'end') actions = '<button class="primary" data-action="end">End turn → <small>(Enter)</small></button>';
-    if (active && m.stage === 'auction') actions = `<label class="mp-bid-wrap">Bid $ <input id="mpBid" type="number" min="${m.auction.bid + 1}" max="${m.players[s.me.id].money}" value="${Math.min(m.players[s.me.id].money, m.auction.bid + 10)}"></label><button type="button" class="mp-bid-step" data-step="10">+$10</button><button type="button" class="mp-bid-step" data-step="50">+$50</button><button class="primary" data-action="bid">Bid</button><button data-action="pass">Pass</button>`;
-    if (active && m.stage === 'trade') actions = '<button class="primary" data-action="accept_trade">Accept trade</button><button data-action="reject_trade">Decline</button>';
+    if (active && m.stage === 'auction') actions = `<label class="mp-bid-wrap">Bid $ <input id="mpBid" type="number" min="${m.auction.bid + 1}" max="${m.players[s.me.id].money}" value="${Math.min(m.players[s.me.id].money, m.auction.bid + 10)}"></label><button type="button" class="mp-bid-step" data-step="10">+$10</button><button type="button" class="mp-bid-step" data-step="50">+$50</button><button type="button" class="mp-bid-step" data-step="100">+$100</button><button type="button" class="mp-bid-max">Max</button><button class="primary" data-action="bid" ${m.players[s.me.id].money <= m.auction.bid ? 'disabled' : ''}>Bid <small>(B)</small></button><button data-action="pass">Pass <small>(P)</small></button>`;
+    if (active && m.stage === 'trade') actions = '<button class="primary" data-action="accept_trade">Accept trade</button><button data-action="reject_trade">Decline</button><button type="button" class="mp-counter">Counter</button>';
     if ($('mpActions').dataset.markup !== actions) {
       $('mpActions').innerHTML = actions;
       $('mpActions').dataset.markup = actions;
     }
     $('mpActions').querySelectorAll('button').forEach((b) => {
+      if (b.classList.contains('mp-counter')) {
+        b.onclick = () => { const form = $('mpTrade')?.querySelector('details'); if (form) { form.open = true; form.scrollIntoView({ block: 'nearest' }); } };
+        return;
+      }
+      if (b.classList.contains('mp-bid-max')) {
+        b.onclick = () => { const inp = $('mpBid'); if (inp) inp.value = inp.max; };
+        return;
+      }
       if (b.dataset.step) {
         b.onclick = () => {
           const inp = $('mpBid');
@@ -854,7 +902,8 @@ UI.monopoly = (() => {
         ? ctx.quiet(ctx.act('bid', { amount: Number($('mpBid').value) }))
         : action(b.dataset.action));
     });
-    if (m.auction) $('mpMessage').textContent = `Auction: ${m.spaces[m.auction.property].name} · ${m.auction.high ? player(m.auction.high) + ' bid $' + m.auction.bid : 'No bids yet'} · ${player(s.turn)} to bid`;
+    if (m.auction) $('mpMessage').textContent = `Auction: ${m.spaces[m.auction.property].name} · ${m.auction.high ? player(m.auction.high) + ' bid $' + m.auction.bid : 'No bids yet'} · ${player(s.turn)} to bid · ${m.seats.filter((id) => m.players[id] && !m.players[id].out).map((id) => `${player(id)}: ${(m.auction.bidders || []).includes(id) ? 'in' : 'passed'}`).join(' · ')}`;
+    $('mpFeltStatus').textContent = m.auction ? `🔨 ${m.spaces[m.auction.property].name} · ${m.auction.high ? '$' + m.auction.bid : 'No bids yet'}` : m.rollId ? `🎲 ${m.dice[0]} + ${m.dice[1]} = ${m.dice[0] + m.dice[1]}` : 'Roll to begin';
     if (m.trade) {
       const names = (ids) => ids.map((i) => m.spaces[i].name).join(', ') || 'no property';
       $('mpMessage').textContent = `${player(m.trade.from)} offers ${names(m.trade.give)} + $${m.trade.cash} for ${names(m.trade.receive)} + $${m.trade.request}.`;
@@ -883,6 +932,13 @@ UI.monopoly = (() => {
 
     // Detect cash deltas, rent coin transfers, purchases & builds for rich 3D animations + SFX (#497, #517, #521)
     const isInitial = lastRoll === null;
+    if (previousEvents && !isInitial) {
+      if (m.seats.some((id) => m.players[id]?.jail && !previousEvents.jail[id])) playSfx('jail');
+      if (m.spaces.some((sp, i) => !!sp.mortgaged !== previousEvents.mortgaged[i])) playSfx('mortgage');
+      if (previousEvents.auction && !m.auction && previousEvents.auction.high && m.spaces[previousEvents.auction.property]?.owner === previousEvents.auction.high) playSfx('gavel');
+      if (newRoll && m.dice[0] === m.dice[1] && !m.players[m.move?.player]?.jail) playSfx('doubles');
+    }
+    previousEvents = { jail: Object.fromEntries(m.seats.map((id) => [id, !!m.players[id]?.jail])), mortgaged: m.spaces.map((sp) => !!sp.mortgaged), auction: m.auction ? { ...m.auction } : null };
     const payers = [], payees = [];
     let meDelta = 0;
     const cashDelay = newRoll ? 700 : 40;
@@ -953,6 +1009,20 @@ UI.monopoly = (() => {
     const options = m.spaces.map((space, i) => `<option value="${i}">${esc(space.name)}</option>`).join('');
     if (picker.innerHTML !== options) picker.innerHTML = options;
     picker.value = String(selected);
+    const ownGroups = [...new Set(m.spaces.filter((sp) => sp.houseCost && sp.group).map((sp) => sp.group))].filter((group) => {
+      const members = m.spaces.filter((sp) => sp.group === group);
+      return members.length && members.every((sp) => sp.owner === s.me.id);
+    });
+    $('mpGroupQuick').innerHTML = ownGroups.map((group) => `<button type="button" class="mp-group-pill ${esc(group)}" data-group="${esc(group)}" title="Cycle through your ${esc(group)} properties">${esc(group === 'lightblue' ? 'light blue' : group)}</button>`).join('');
+    $('mpGroupQuick').querySelectorAll('button').forEach((button) => {
+      button.onclick = () => {
+        const indices = m.spaces.map((sp, i) => sp.group === button.dataset.group ? i : -1).filter((i) => i >= 0);
+        selected = indices[(indices.indexOf(selected) + 1) % indices.length];
+        pauseFollow();
+        if (gl && !mode2d) { gl.setSelected(selected); gl.focusTile(selected); orthographic = false; syncViewButtons(); updateHintText(); }
+        render(S, ctx);
+      };
+    });
     $('mpTiles').querySelectorAll('button').forEach((b) => {
       b.onfocus = () => previewSpace(Number(b.dataset.index));
       b.onblur = () => previewSpace(-1);
@@ -996,11 +1066,11 @@ UI.monopoly = (() => {
       const hotels = estate.filter((x) => x.buildings === 5).length;
       const col = colors[i % colors.length];
       const loc = p.out ? 'Bankrupt' : p.jail ? '🔒 Jail' : m.spaces[p.position].name;
-      const summary = `${loc} · ${estate.length}p${houses ? ` · ${houses}🏠` : ''}${hotels ? ` · ${hotels}🏨` : ''}`;
+      const summary = `${loc} · ${estate.length}p${houses ? ` · ${houses}🏠` : ''}${hotels ? ` · ${hotels}🏨` : ''}${p.jailCards ? ` · ${p.jailCards} jail card${p.jailCards === 1 ? '' : 's'}` : ''}`;
       return `<button type="button" class="mp-player ${s.turn === id ? 'current' : ''} ${p.out ? 'bankrupt' : ''}" data-player="${esc(id)}" style="--seat-color:${col}" title="${esc(player(id))} (${tokenLabels[i % tokenLabels.length]}) — click to focus 3D camera">
         <span class="mp-player-badge" style="background:${col}">${tokenIcons[i % tokenIcons.length]}</span>
         <span class="mp-player-info"><b>${esc(player(id))}</b><small>${esc(summary)}</small></span>
-        <strong class="mp-cash">$${p.money}</strong>
+        <strong class="mp-cash">$${p.money}<small>Worth $${p.worth ?? p.money}</small></strong>
       </button>`;
     }).join('');
     $('mpPlayers').querySelectorAll('.mp-player[data-player]').forEach((card) => {
@@ -1050,18 +1120,38 @@ UI.monopoly = (() => {
     renderStats(m);
 
     const own = m.spaces.map((sp, i) => ({ sp, i })).filter((x) => x.sp.owner === s.me.id);
-    const opponents = m.seats.filter((id) => id !== s.me.id && m.players[id] && !m.players[id].out);
+    const counter = active && m.stage === 'trade' && m.trade?.to === s.me.id;
+    const opponents = m.seats.filter((id) => id !== s.me.id && m.players[id] && !m.players[id].out && (!counter || id === m.trade.from));
     const choices = (items) => (items.length ? items.map((x) => `<label class="mp-choice"><input type="checkbox" value="${x.i}"> <span>${esc(x.sp.name)}${x.sp.mortgaged ? ' · mortgaged' : ''}</span></label>`).join('') : '<p class="mp-empty">No properties</p>');
-    const tradeKey = JSON.stringify([active, m.stage, s.me.id, own.map((x) => [x.i, x.sp.mortgaged]), opponents, m.spaces.map((x) => [x.owner, x.mortgaged])]);
+    const tradeKey = JSON.stringify([active, m.stage, m.trade, s.me.id, own.map((x) => [x.i, x.sp.mortgaged]), opponents, m.spaces.map((x) => [x.owner, x.mortgaged])]);
     if ($('mpTrade').dataset.key !== tradeKey) {
       $('mpTrade').dataset.key = tradeKey;
-      $('mpTrade').innerHTML = active && ['roll', 'end'].includes(m.stage) && opponents.length ? `<details class="mp-trade"><summary>🤝 Offer a trade</summary><label>Player<select id="mpTarget">${opponents.map((id) => `<option value="${esc(id)}">${esc(player(id))}</option>`).join('')}</select></label><div class="mp-trade-label">Your properties</div><div id="mpGive" class="mp-choices">${choices(own)}</div><div class="mp-trade-label">Their properties</div><div id="mpReceive" class="mp-choices"></div><label>You add $<input id="mpCash" type="number" min="0" value="0"></label><label>They add $<input id="mpRequest" type="number" min="0" value="0"></label><button id="mpOffer">Send offer</button></details>` : '';
+      const comparison = counter ? `<div class="mp-trade-compare">${[['You receive',m.trade.give],['You give',m.trade.receive]].map(([label, ids]) => `<div><b>${label}</b>${ids.map((i) => `<div class="mp-deed ${esc(m.spaces[i].group)}"><span class="mp-deed-band"></span><strong>${esc(m.spaces[i].name)}</strong><small>List $${m.spaces[i].price}${m.spaces[i].mortgaged ? ' · Mortgaged' : ''}${m.spaces[i].rents ? ' · Base rent $' + m.spaces[i].rents[0] : ''}</small></div>`).join('') || '<small>No properties</small>'}</div>`).join('')}</div>` : '';
+      $('mpTrade').innerHTML = active && (['roll', 'end'].includes(m.stage) || counter) && opponents.length ? `${comparison}<details class="mp-trade"><summary>🤝 ${counter ? 'Counter offer' : 'Offer a trade'}</summary><label>Player<select id="mpTarget">${opponents.map((id) => `<option value="${esc(id)}">${esc(player(id))}</option>`).join('')}</select></label><div class="mp-trade-label">Your properties</div><div id="mpGive" class="mp-choices">${choices(own)}</div><div class="mp-trade-label">Their properties</div><div id="mpReceive" class="mp-choices"></div><label>You add $<input id="mpCash" type="number" min="0" step="1" value="${counter ? m.trade.request : 0}"></label><label>They add $<input id="mpRequest" type="number" min="0" step="1" value="${counter ? m.trade.cash : 0}"></label><p id="mpTradeValue" aria-live="polite"></p><button id="mpOffer">${counter ? 'Send counter' : 'Send offer'}</button></details>` : '';
       if ($('mpOffer')) {
-        const refresh = () => { $('mpReceive').innerHTML = choices(m.spaces.map((sp, i) => ({ sp, i })).filter((x) => x.sp.owner === $('mpTarget').value)); };
+        const updateValue = () => {
+          const model = S.monopoly;
+          const value = (id, cashId) => [...$(id).querySelectorAll('input:checked')].reduce((sum, input) => {
+            const deed = model.spaces[Number(input.value)];
+            return sum + (deed.mortgaged ? Math.floor(deed.price / 2) : deed.price);
+          }, Math.max(0, Number($(cashId).value) || 0));
+          $('mpCash').max = model.players[S.me.id].money;
+          $('mpRequest').max = model.players[$('mpTarget').value]?.money ?? 0;
+          $('mpTradeValue').textContent = `Estimated value (list price; mortgaged deeds at half): You offer $${value('mpGive', 'mpCash')} · They offer $${value('mpReceive', 'mpRequest')}`;
+        };
+        const refresh = () => { $('mpReceive').innerHTML = choices(S.monopoly.spaces.map((sp, i) => ({ sp, i })).filter((x) => x.sp.owner === $('mpTarget').value)); updateValue(); };
         $('mpTarget').onchange = refresh; refresh();
-        $('mpOffer').onclick = () => { const values = (id) => [...$(id).querySelectorAll('input:checked')].map((o) => Number(o.value)); ctx.quiet(ctx.act('trade', { give: values('mpGive'), receive: values('mpReceive'), target: $('mpTarget').value, cash: Number($('mpCash').value), request: Number($('mpRequest').value) })); };
+        if (counter) {
+          $('mpGive').querySelectorAll('input').forEach((el) => { el.checked = m.trade.receive.includes(Number(el.value)); });
+          $('mpReceive').querySelectorAll('input').forEach((el) => { el.checked = m.trade.give.includes(Number(el.value)); });
+          updateValue();
+        }
+        $('mpTrade').oninput = updateValue;
+        $('mpTrade').onchange = updateValue;
+        $('mpOffer').onclick = () => { if (!$('mpCash').reportValidity() || !$('mpRequest').reportValidity()) return; const values = (id) => [...$(id).querySelectorAll('input:checked')].map((o) => Number(o.value)); ctx.quiet(ctx.act(counter ? 'counter_trade' : 'trade', { give: values('mpGive'), receive: values('mpReceive'), target: $('mpTarget').value, cash: Number($('mpCash').value), request: Number($('mpRequest').value) })); };
       }
     }
+    if ($('mpCash')) { $('mpCash').max = m.players[s.me.id].money; $('mpRequest').max = m.players[$('mpTarget').value]?.money ?? 0; }
 
     // 2D token stepping, visual player clues (#538) + stepping glow
     const layer = $('mpTokens');

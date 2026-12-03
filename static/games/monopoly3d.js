@@ -747,7 +747,7 @@ window.Monopoly3D = (() => {
     return group;
   }
 
-  function create(stage, spaces, { onSelect, onHover, onRollClick, onStep, onLost, onManualCamera }) {
+  function create(stage, spaces, { onSelect, onHold, onPlayerSelect, onHover, onRollClick, onStep, onLost, onManualCamera }) {
     const T = window.THREE;
     if (!T) return null;
     const renderer = GL3.renderer({ alpha: true, antialias: true }, { onLost, idleFullResolution: false });
@@ -890,6 +890,18 @@ window.Monopoly3D = (() => {
         boardGroup.add(cap);
       }
     }
+    // A small brass gateway on the outer rim marks GO without covering its tile.
+    const goGate = new T.Group();
+    const gatePostGeo = keepG(new T.BoxGeometry(0.055, 0.30, 0.07));
+    for (const x of [-0.35, 0.35]) {
+      const post = new T.Mesh(gatePostGeo, goldTrimMat);
+      post.position.set(x, 0.15, 0); post.castShadow = true; goGate.add(post);
+    }
+    const gateTop = new T.Mesh(keepG(new T.BoxGeometry(0.76, 0.07, 0.07)), goldTrimMat);
+    gateTop.position.y = 0.32; gateTop.castShadow = true; goGate.add(gateTop);
+    const goTile = tileTransform(0);
+    goGate.position.set(goTile.x, 0.03, 6.26);
+    boardGroup.add(goGate);
 
     // ---------- Center Courtyard + 3D Stacked Card Decks ----------
     const centerTex = paintCenterTexture(T, trackTex);
@@ -905,11 +917,16 @@ window.Monopoly3D = (() => {
     const deckMats = {};
     const cardEdgeMat = keepM(new T.MeshStandardMaterial({ color: 0xefe5c8, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.05 }));
     const cardGeo = keepG(new T.BoxGeometry(1.84, 0.024, 1.21));
+    const deckPedestalGeo = keepG(new T.BoxGeometry(2.04, 0.055, 1.41));
 
     function addCardDeck(kind, x, z) {
       const deck = new T.Group();
       deck.position.set(x, 0.0, z);
       deck.rotation.y = Math.PI / 4;
+      const pedestal = new T.Mesh(deckPedestalGeo, goldTrimMat);
+      pedestal.position.y = 0.027;
+      pedestal.receiveShadow = true;
+      deck.add(pedestal);
       const topTex = paintDeckTexture(T, kind, trackTex);
       const topMat = keepM(new T.MeshStandardMaterial({ map: topTex, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.05 }));
       deckMats[kind] = topMat;
@@ -917,7 +934,7 @@ window.Monopoly3D = (() => {
         keepG(new T.BoxGeometry(1.85, 0.19, 1.22)),
         [cardEdgeMat, cardEdgeMat, topMat, cardEdgeMat, cardEdgeMat, cardEdgeMat]
       );
-      stack.position.y = 0.095;
+      stack.position.y = 0.15;
       stack.castShadow = true; stack.receiveShadow = true;
       deck.add(stack);
       // Slight angled top card resting organically on top of the deck
@@ -925,7 +942,7 @@ window.Monopoly3D = (() => {
         cardGeo,
         [cardEdgeMat, cardEdgeMat, topMat, cardEdgeMat, cardEdgeMat, cardEdgeMat]
       );
-      topCard.position.set(0.02, 0.199, -0.015);
+      topCard.position.set(0.02, 0.254, -0.015);
       topCard.rotation.y = 0.035;
       topCard.castShadow = true;
       deck.add(topCard);
@@ -973,6 +990,7 @@ window.Monopoly3D = (() => {
       const backMat = deckMats[isChance ? 'chance' : 'chest'] || cardEdgeMat;
       // BoxGeometry: +Y (2) is back initially facing up; -Y (3) is face revealed when flipped 180°
       const mesh = new T.Mesh(cardGeo, [cardEdgeMat, cardEdgeMat, backMat, faceMat, cardEdgeMat, cardEdgeMat]);
+      mesh.userData.drawnCard = true;
       mesh.rotation.order = 'YXZ';
       mesh.position.set(sx, 0.22, sz);
       mesh.rotation.set(0, Math.PI / 4, 0);
@@ -1097,7 +1115,7 @@ window.Monopoly3D = (() => {
 
       // Mortgaged indicator strip
       const mortgageBar = new T.Mesh(keepG(new T.BoxGeometry(t.w * 0.72, 0.032, 0.14)), mortgageBadgeMat);
-      mortgageBar.position.set(0, 0.02, 0.18);
+      mortgageBar.position.set(0, 0.23, 0.18);
       mortgageBar.rotation.y = 0.25;
       mortgageBar.visible = false;
       holder.add(mortgageBar);
@@ -1213,19 +1231,29 @@ window.Monopoly3D = (() => {
     }
 
     // Pop-in animations for newly constructed houses/hotels
-    const popAnims = [];
+    const popAnims = [], sellAnims = [];
 
     function syncTileBuildings(rec, count, animate) {
       if (rec.buildingCount === count) return;
       const prev = rec.buildingCount;
       rec.buildingCount = count;
+      const oldBuildings = [...rec.buildingsGroup.children];
+      for (let i = popAnims.length - 1; i >= 0; i--) if (oldBuildings.includes(popAnims[i].mesh)) popAnims.splice(i, 1);
       while (rec.buildingsGroup.children.length) {
         rec.buildingsGroup.remove(rec.buildingsGroup.children[0]);
+      }
+      if (animate && count < prev) {
+        const sold = prev >= 5 ? oldBuildings : oldBuildings.slice(count);
+        for (const mesh of sold) {
+          rec.holder.add(mesh);
+          sellAnims.push({ mesh, start: performance.now(), dur: 360, scale: mesh.scale.x });
+        }
       }
       if (!count) return;
       const zBand = -D / 2 + 0.185;
       if (count >= 5) {
         const hotel = makeHotelMesh();
+        hotel.userData.buildingTile = rec.i;
         hotel.position.set(0, 0.025, zBand);
         rec.buildingsGroup.add(hotel);
         if (animate && count > prev) {
@@ -1238,6 +1266,7 @@ window.Monopoly3D = (() => {
         const startX = -((count - 1) * spacing) / 2;
         for (let k = 0; k < count; k++) {
           const h = makeHouseMesh();
+          h.userData.buildingTile = rec.i;
           h.position.set(startX + k * spacing, 0.025, zBand);
           rec.buildingsGroup.add(h);
           if (animate && k >= prev) {
@@ -1679,7 +1708,17 @@ window.Monopoly3D = (() => {
       return buckets;
     }
 
+    let shadowStateKey = null;
     function sync(state, opts = {}) {
+      // Only changes to shadow-casting geometry need a new shadow map; UI-only
+      // renders and selection updates can reuse the existing map.
+      const nextShadowKey = JSON.stringify([
+        state.seats.map((id) => [id, state.players[id]?.position, state.players[id]?.jail, state.players[id]?.out]),
+        state.spaces.map((sp) => [sp.owner, sp.mortgaged, sp.buildings]),
+        state.dice,
+      ]);
+      if (nextShadowKey !== shadowStateKey || opts.newRoll) needShadow = true;
+      shadowStateKey = nextShadowKey;
       currentTurnId = opts.turnId || null;
       selectedTile = opts.selected ?? selectedTile;
       landedTile = state.move ? state.move.to : -1;
@@ -1712,7 +1751,7 @@ window.Monopoly3D = (() => {
         }
         rec.mortgageBar.visible = !!sp.mortgaged;
         rec.topMat.color.setHex(sp.mortgaged ? 0xa5a096 : 0xffffff);
-        syncTileBuildings(rec, sp.buildings || 0, !opts.initial);
+        syncTileBuildings(rec, sp.buildings || 0, !opts.initial && !reduced);
       }
 
       // 2. Dice roll or instant placement
@@ -1910,7 +1949,6 @@ window.Monopoly3D = (() => {
       prevTurnId = currentTurnId;
 
       dirty = true;
-      needShadow = true;
       kick();
     }
 
@@ -2171,6 +2209,7 @@ window.Monopoly3D = (() => {
         x: tok.group.position.x,
         y: tok.group.position.y,
         z: tok.group.position.z,
+        yaw: tok.group.rotation.y,
         animating: !!tok.anim,
       };
     }
@@ -2284,20 +2323,40 @@ window.Monopoly3D = (() => {
       if (!rect.width || !rect.height) return null;
       ptr.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(ptr, camera);
-      const dieHits = ray.intersectObjects(diceMeshes, false);
-      if (dieHits.length) return { type: 'die' };
-      const tileHits = ray.intersectObjects(tileMeshes, false);
-      if (tileHits.length) return { type: 'tile', index: tileHits[0].object.userData.tileIndex };
-      return null;
+      const hits = [];
+      for (const hit of ray.intersectObjects(diceMeshes, false)) hits.push({ distance: hit.distance, type: 'die' });
+      for (const [id, tok] of tokens) {
+        if (!tok.group.visible) continue;
+        for (const hit of ray.intersectObject(tok.group, true)) {
+          if (hit.object.isMesh && hit.object.visible) hits.push({ distance: hit.distance, type: 'player', id });
+        }
+      }
+      for (const hit of ray.intersectObjects(tileMeshes, false)) hits.push({ distance: hit.distance, type: 'tile', index: hit.object.userData.tileIndex });
+      return hits.sort((a, b) => a.distance - b.distance)[0] || null;
     }
 
+    let holdTimer = 0;
+    const cancelHold = () => { clearTimeout(holdTimer); holdTimer = 0; };
     const onPointerDown = (e) => {
+      cancelHold();
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) { down = null; pinch = mid(); return; }
       down = {
         x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY,
         moved: false, pan: e.button === 2 || e.shiftKey,
       };
+      if (!down.pan && e.button === 0) {
+        const hit = pickAt(e.clientX, e.clientY);
+        if (hit?.type === 'tile') {
+          const gesture = down;
+          holdTimer = setTimeout(() => {
+            holdTimer = 0;
+            if (down !== gesture || gesture.moved || touches.size !== 1) return;
+            gesture.held = true;
+            onHold?.(hit.index);
+          }, 550);
+        }
+      }
     };
 
     const onPointerMove = (e) => {
@@ -2310,7 +2369,7 @@ window.Monopoly3D = (() => {
         return;
       }
       if (down) {
-        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) down.moved = true;
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) { down.moved = true; cancelHold(); }
         if (!down.moved) return;
         const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
         down.lx = e.clientX; down.ly = e.clientY;
@@ -2341,9 +2400,10 @@ window.Monopoly3D = (() => {
     };
 
     const onPointerUp = (e) => {
+      cancelHold();
       lift(e);
       const d = down; down = null;
-      if (!d || d.moved || d.pan) return;
+      if (!d || d.moved || d.pan || d.held) return;
       const now = performance.now();
       const hit = pickAt(e.clientX, e.clientY);
       if (!hit) {
@@ -2354,6 +2414,8 @@ window.Monopoly3D = (() => {
       lastTap = 0;
       if (hit.type === 'die') {
         onRollClick?.();
+      } else if (hit.type === 'player') {
+        onPlayerSelect?.(hit.id);
       } else if (hit.type === 'tile') {
         selectedTile = hit.index;
         triggerTileGlow(hit.index, 0xffd76b, 0.55, false);
@@ -2362,8 +2424,8 @@ window.Monopoly3D = (() => {
       }
     };
 
-    const onPointerCancel = (e) => { lift(e); down = null; };
-    const onPointerLeave = () => { if (hoveredTile !== -1) { hoveredTile = -1; onHover?.(-1); dirty = true; kick(); } };
+    const onPointerCancel = (e) => { cancelHold(); lift(e); down = null; };
+    const onPointerLeave = () => { cancelHold(); if (hoveredTile !== -1) { hoveredTile = -1; onHover?.(-1); dirty = true; kick(); } };
     const onContextMenu = (e) => e.preventDefault();
     const onWheel = (e) => {
       e.preventDefault();
@@ -2536,7 +2598,7 @@ window.Monopoly3D = (() => {
               const u = Math.max(0, Math.min(1, (elapsed - idx * a.stepDur) / a.stepDur));
               // Face travel direction
               if (Math.hypot(wp.x - prevX, wp.z - prevZ) > 0.05) {
-                tok.group.rotation.y = Math.atan2(wp.x - prevX, wp.z - prevZ);
+                tok.group.rotation.y = Math.atan2(wp.x - prevX, wp.z - prevZ) - (tok.seat % 6 >= 1 && tok.seat % 6 <= 3 ? Math.PI / 2 : 0);
               }
               let px, pz, lift;
               if (u < 0.78) {
@@ -2733,6 +2795,12 @@ window.Monopoly3D = (() => {
         dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
         if (t >= 1) popAnims.splice(i, 1);
       }
+      for (let i = sellAnims.length - 1; i >= 0; i--) {
+        const p = sellAnims[i], t = Math.min(1, (now - p.start) / p.dur);
+        p.mesh.scale.setScalar(Math.max(0.001, p.scale * (1 - t * t)));
+        dirty = true; needShadow = true; keepGoing = true; activeMotion = true;
+        if (t >= 1) { p.mesh.parent?.remove(p.mesh); sellAnims.splice(i, 1); }
+      }
 
       // 6. Floating glow sparks & 3D rent/payment coin stream (#497, #517)
       for (let i = sparks.length - 1; i >= 0; i--) {
@@ -2777,7 +2845,10 @@ window.Monopoly3D = (() => {
       if (cardAnim) {
         const t = Math.min(1, (now - cardAnim.start) / cardAnim.dur);
         const m = cardAnim.mesh;
-        const faceYaw = yaw;
+        // The printed face is the box's -Y side. Aim that normal toward the
+        // camera as its pitch changes, including in the overhead view.
+        const faceYaw = yaw + Math.PI;
+        const facePitch = Math.PI / 2 + pitch;
         const hoverX = tx * 0.55;
         const hoverZ = tz * 0.55;
         if (t < 0.28) {
@@ -2788,12 +2859,12 @@ window.Monopoly3D = (() => {
             0.22 + e * 3.15,
             cardAnim.sz + (hoverZ - cardAnim.sz) * e
           );
-          m.rotation.set(e * Math.PI * 0.72, Math.PI / 4 + angleDelta(Math.PI / 4, faceYaw) * e, 0);
+          m.rotation.set(e * facePitch, Math.PI / 4 + angleDelta(Math.PI / 4, faceYaw) * e, 0);
           m.scale.setScalar(1 + e * 0.52);
         } else if (t < 0.84) {
           const bob = Math.sin((t - 0.28) * Math.PI * 3.5) * 0.08;
           m.position.set(hoverX, 3.37 + bob, hoverZ);
-          m.rotation.set(Math.PI * 0.72, faceYaw + Math.sin((t - 0.28) * 3) * 0.06, 0);
+          m.rotation.set(facePitch, faceYaw + Math.sin((t - 0.28) * 3) * 0.06, 0);
           m.scale.setScalar(1.52);
         } else {
           const u = (t - 0.84) / 0.16;
@@ -2854,6 +2925,7 @@ window.Monopoly3D = (() => {
     resize();
 
     function dispose() {
+      cancelHold();
       if (raf) cancelAnimationFrame(raf);
       if (idleTimer) clearTimeout(idleTimer);
       raf = 0; idleTimer = 0;

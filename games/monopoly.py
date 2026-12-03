@@ -91,10 +91,12 @@ class Monopoly(Game):
                            and self.buildings[i]==max(self.buildings.get(n,0) for n in self.group(i))]
                 if not developed: break
                 i=max(developed,key=lambda n: DATA[n][4]); self.buildings[i]-=1; p.g.money+=DATA[i][4]//2
+                self.room.add_log(f'{p.name} automatically sold a building on {DATA[i][0]} for ${DATA[i][4]//2}.')
             for i in list(self.owners):
                 if p.g.money>=0: break
                 if self.owners[i]==p.id and i not in self.mortgaged and not any(self.buildings.get(n,0) for n in self.group(i)):
                     p.g.money+=DATA[i][1]//2; self.mortgaged.append(i)
+                    self.room.add_log(f'{p.name} automatically mortgaged {DATA[i][0]} for ${DATA[i][1]//2}.')
             if p.g.money<0:
                 if creditor: creditor.g.money += p.g.money  # only the available assets can be paid
                 p.g.money=0
@@ -211,7 +213,7 @@ class Monopoly(Game):
             elif t=='pass': auction['bidders'].remove(p.id)
             else: raise GameError('Bid or pass in the auction.')
             self.auction_next(p.id); return
-        if self.stage=='trade':
+        if self.stage=='trade' and t!='counter_trade':
             offer=self.trade
             if t not in ('accept_trade','reject_trade'): raise GameError('Respond to the trade first.')
             proposer=self.room.players[offer['from']]; target=self.room.players[offer['to']]
@@ -225,10 +227,15 @@ class Monopoly(Game):
                 proposer.g.money+=request-cash; target.g.money+=cash-request
                 self.message=f'{target.name} accepted {proposer.name}’s trade.'
             else: self.message=f'{target.name} declined {proposer.name}’s trade.'
-            self.room.add_log(self.message); self.stage=offer['stage']; self.trade=None; self.room.begin_turn(proposer.id); return
-        if t=='trade':
-            if self.stage not in ('roll','end'): raise GameError('Finish the current action first.')
+            self.room.add_log(self.message); self.stage=offer['stage']; self.trade=None; self.room.begin_turn(offer.get('resume',proposer.id)); return
+        if t in ('trade','counter_trade'):
+            counter=t=='counter_trade'
+            if counter:
+                if self.stage!='trade' or not self.trade or self.trade['to']!=p.id: raise GameError('No trade to counter.')
+                original=self.trade
+            elif self.stage not in ('roll','end'): raise GameError('Finish the current action first.')
             target=a.get('target'); give=a.get('give'); receive=a.get('receive'); cash=a.get('cash',0); request=a.get('request',0)
+            if counter and target!=original['from']: raise GameError('Counter the player who made the offer.')
             if isinstance(give,int) and not isinstance(give,bool): give=[give]
             if isinstance(receive,int) and not isinstance(receive,bool): receive=[receive]
             if not isinstance(target,str) or not isinstance(give,list) or not isinstance(receive,list) or any(isinstance(n,bool) or not isinstance(n,int) for n in give+receive): raise GameError('Choose valid properties and a player.')
@@ -237,8 +244,10 @@ class Monopoly(Game):
             if any(self.buildings.get(n,0) for i in give+receive for n in self.group(i)): raise GameError('Sell all buildings in the traded colour groups first.')
             if any(isinstance(n,bool) or not isinstance(n,int) or n<0 for n in (cash,request)) or cash>p.g.money or request>self.room.players[target].g.money: raise GameError('Check the cash amounts.')
             if not (give or receive or cash or request): raise GameError('Add a property or cash to the offer.')
-            self.trade={'from':p.id,'to':target,'give':give,'receive':receive,'cash':cash,'request':request,'stage':self.stage}
-            self.stage='trade'; self.room.begin_turn(target); self.message=f'{p.name} made {self.room.players[target].name} a trade offer.'; return
+            self.trade={'from':p.id,'to':target,'give':give,'receive':receive,'cash':cash,'request':request,'stage':original['stage'] if counter else self.stage,'resume':original.get('resume',original['from']) if counter else p.id}
+            self.stage='trade'; self.room.begin_turn(target)
+            self.message=f'{p.name} countered {self.room.players[target].name}’s trade offer.' if counter else f'{p.name} made {self.room.players[target].name} a trade offer.'
+            return
         if t in ('pay_jail','use_jail_card'):
             if self.stage!='roll' or not p.g.jail: raise GameError('You are not waiting in jail.')
             if t=='pay_jail':
@@ -306,7 +315,7 @@ class Monopoly(Game):
                 else: self.room.advance(); self.message='Roll to begin your turn.'
         else: raise GameError('Unknown action.')
     def view(self,p):
-        return {'monopoly':{'seats':self.seats,'spaces':[{'name':DATA[i][0] if i in DATA else SPECIAL[i], 'price':DATA[i][1] if i in DATA else 0,'group':DATA[i][2] if i in DATA else '', 'houseCost':DATA[i][4] if i in DATA else 0,'rents':RENTS.get(i),'owner':self.owners.get(i),'buildings':self.buildings.get(i,0),'mortgaged':i in self.mortgaged} for i in range(40)],'players':{i:{'money':self.room.players[i].g.money,'position':self.room.players[i].g.position,'jail':self.room.players[i].g.jail,'jailCards':len(self.room.players[i].g.jail_cards),'out':self.room.players[i].eliminated} for i in self.seats if i in self.room.players},'auction':self.auction,'trade':self.trade,'dice':self.dice,'rollId':self.roll_id,'move':self.move,'lastCard':getattr(self,'last_card',None),'stage':self.stage,'message':self.message,'history':getattr(self,'history',[])}}
+        return {'monopoly':{'seats':self.seats,'spaces':[{'name':DATA[i][0] if i in DATA else SPECIAL[i], 'price':DATA[i][1] if i in DATA else 0,'group':DATA[i][2] if i in DATA else '', 'houseCost':DATA[i][4] if i in DATA else 0,'rents':RENTS.get(i),'owner':self.owners.get(i),'buildings':self.buildings.get(i,0),'mortgaged':i in self.mortgaged} for i in range(40)],'players':{i:{'money':self.room.players[i].g.money,'worth':self.net_worth(self.room.players[i]),'position':self.room.players[i].g.position,'jail':self.room.players[i].g.jail,'jailCards':len(self.room.players[i].g.jail_cards),'out':self.room.players[i].eliminated} for i in self.seats if i in self.room.players},'auction':self.auction,'trade':self.trade,'dice':self.dice,'doubles':self.doubles,'rollId':self.roll_id,'move':self.move,'lastCard':getattr(self,'last_card',None),'stage':self.stage,'message':self.message,'history':getattr(self,'history',[])}}
     def net_worth(self,p):
         return p.g.money + sum((DATA[i][1]//2 if i in self.mortgaged else DATA[i][1]) + self.buildings.get(i,0)*DATA[i][4] for i in self.owners if self.owners[i]==p.id)
     def on_timeout(self):
@@ -332,8 +341,11 @@ class Monopoly(Game):
             self.room.finish(alive[0] if alive else None, f'{alive[0].name} wins!' if alive else 'Everyone left.'); return
         if self.trade and p.id in (self.trade['from'],self.trade['to']):
             offer=self.trade; self.trade=None; self.stage=offer['stage']
-            if offer['from']!=p.id: self.room.begin_turn(offer['from'])
-            else: self.room.advance(); self.stage='roll'; self.doubles=0
+            resume=offer.get('resume',offer['from'])
+            if resume!=p.id: self.room.begin_turn(resume)
+            else:
+                if self.room.turn!=p.id: self.room.begin_turn(p.id)
+                self.room.advance(); self.stage='roll'; self.doubles=0
         elif self.auction:
             a=self.auction
             if p.id==a['roller']:
@@ -350,27 +362,35 @@ class Monopoly(Game):
     def meta(self,p): return f'${p.g.money}' if hasattr(p.g,'money') else ''
     def final_scores(self): return {i:self.net_worth(self.room.players[i]) for i in self.seats if i in self.room.players}
     def bot_trade(self,p):
-        """Offer a swap only when both players complete a street colour group."""
+        """Offer a balanced one- or two-deed swap that completes both sides' sets."""
         attempts=getattr(self,'bot_trade_attempts',[])
         self.bot_trade_attempts=attempts
-        for receive, target_id in list(self.owners.items()):
-            if target_id==p.id or target_id not in self.room.players or self.room.players[target_id].eliminated or not DATA[receive][4]: continue
-            want=self.group(receive)
-            if any(self.owners.get(i)!=p.id for i in want if i!=receive): continue
-            for give in self.owners:
-                if self.owners[give]!=p.id or not DATA[give][4] or give in want: continue
-                theirs=self.group(give)
-                if any(self.owners.get(i)!=target_id for i in theirs if i!=give): continue
-                if any(self.buildings.get(i,0) or i in self.mortgaged for i in want+theirs): continue
-                signature=(p.id,target_id,give,receive,tuple(sorted(self.owners.items())))
-                if signature in attempts: continue
-                price_diff=DATA[receive][1]-DATA[give][1]
-                cash=max(0,price_diff); request=max(0,-price_diff)
-                target=self.room.players[target_id]
-                if p.g.money<cash+100 or target.g.money<request+100: continue
-                attempts.append(signature)
-                self.act(p,{'type':'trade','target':target_id,'give':[give],'receive':[receive],'cash':cash,'request':request})
-                return True
+        for target_id in self.seats:
+            if target_id==p.id or target_id not in self.room.players or self.room.players[target_id].eliminated: continue
+            target=self.room.players[target_id]
+            # Each side supplies all missing deeds in one street group. No developed
+            # or mortgaged group is offered, and no unrelated property is bundled.
+            def missing_sets(buyer, seller):
+                result=[]; seen=set()
+                for i,d in DATA.items():
+                    if not d[4] or d[2] in seen: continue
+                    seen.add(d[2]); group=self.group(i)
+                    if any(self.buildings.get(n,0) or n in self.mortgaged for n in group): continue
+                    if not any(self.owners.get(n)==buyer for n in group): continue
+                    missing=tuple(n for n in group if self.owners.get(n)!=buyer)
+                    if 1<=len(missing)<=2 and all(self.owners.get(n)==seller for n in missing): result.append(missing)
+                return result
+            for receive in missing_sets(p.id,target_id):
+                for give in missing_sets(target_id,p.id):
+                    if len(give)+len(receive)>3 or DATA[give[0]][2]==DATA[receive[0]][2]: continue
+                    signature=(p.id,target_id,tuple(sorted(self.owners.items())))
+                    if signature in attempts: continue
+                    price_diff=sum(DATA[i][1] for i in receive)-sum(DATA[i][1] for i in give)
+                    cash=max(0,price_diff); request=max(0,-price_diff)
+                    if p.g.money<cash+100 or target.g.money<request+100: continue
+                    attempts.append(signature)
+                    self.act(p,{'type':'trade','target':target_id,'give':list(give),'receive':list(receive),'cash':cash,'request':request})
+                    return True
         return False
     def bot_turn(self,p):
         self.room.bot_at=time.time()+1.2
@@ -381,12 +401,30 @@ class Monopoly(Game):
             offer=self.trade
             value_give=sum(DATA[i][1] for i in offer['give'])+offer['cash']; value_receive=sum(DATA[i][1] for i in offer['receive'])+offer['request']
             self.act(p,{'type':'accept_trade' if value_give>=value_receive and p.g.money>=offer['request'] else 'reject_trade'})
-        elif self.stage=='roll': self.act(p,{'type':'roll'})
+        elif self.stage=='roll':
+            if p.g.jail and p.g.jail_cards:
+                self.act(p,{'type':'use_jail_card'})
+            elif p.g.jail and p.g.money>=300:
+                self.act(p,{'type':'pay_jail'})
+            else:
+                self.act(p,{'type':'roll'})
         elif self.stage=='buy': self.act(p,{'type':'buy' if p.g.money>=DATA[p.g.position][1]+100 else 'decline'})
         else:
             if self.bot_trade(p): return
-            for i in DATA:
-                if self.owners.get(i)==p.id and DATA[i][4] and p.g.money>DATA[i][4]+300:
-                    try: self.act(p,{'type':'build','property':i}); break
-                    except GameError: pass
+            # Recover income-producing deeds while keeping a cash buffer.
+            mortgaged=[i for i in self.mortgaged if self.owners.get(i)==p.id]
+            for i in sorted(mortgaged, key=lambda n: DATA[n][1], reverse=True):
+                cost=(DATA[i][1]//2*110+99)//100
+                if p.g.money>=cost+300:
+                    self.act(p,{'type':'unmortgage','property':i}); return
+            # Prioritize the increase in rent per dollar, subject to even-building rules.
+            choices=[]
+            for i,d in DATA.items():
+                if self.owners.get(i)!=p.id or not d[4] or not self.owns_group(p,i): continue
+                group=self.group(i); b=self.buildings.get(i,0)
+                if b>=5 or b>min(self.buildings.get(n,0) for n in group) or any(n in self.mortgaged for n in group) or p.g.money<d[4]+300: continue
+                current=RENTS[i][b] if b else RENTS[i][0]*2
+                choices.append(((RENTS[i][b+1]-current)/d[4],i))
+            if choices:
+                self.act(p,{'type':'build','property':max(choices)[1]}); return
             self.act(p,{'type':'end'})

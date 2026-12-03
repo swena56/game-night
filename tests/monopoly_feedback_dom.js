@@ -1,0 +1,62 @@
+// Run with: node tests/monopoly_feedback_dom.js
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+const dom = new JSDOM('<main></main><aside></aside><div id="modal" hidden></div>', {
+  url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true,
+});
+const w = dom.window;
+w.UI = {};
+w.matchMedia = () => ({matches:false, addEventListener(){}, removeEventListener(){}});
+w.eval(fs.readFileSync(path.join(__dirname, '../static/games/monopoly.js'), 'utf8'));
+const spaces = Array.from({length:40}, (_, i) => ({name:`Space ${i}`, price:0, group:'', houseCost:0, owner:null, buildings:0, mortgaged:false}));
+Object.assign(spaces[1], {price:60, group:'brown', houseCost:50, owner:'a'});
+Object.assign(spaces[3], {price:60, group:'brown', houseCost:50, owner:'a'});
+Object.assign(spaces[6], {price:100, group:'lightblue', houseCost:50, owner:'b'});
+const state = {phase:'playing', turn:'a', me:{id:'a'}, settings:{timer:60}, timeLeft:30, paused:true,
+  monopoly:{seats:['a','b'],spaces,players:{a:{money:300,worth:420,position:1,jailCards:1},b:{money:200,position:6}},stage:'roll',dice:[2,2],doubles:2,rollId:1,message:'Roll',history:[]}};
+const sent=[];
+const ctx={myTurn:true, player:id=>({name:id}), act:(type,payload)=>sent.push([type,payload]), quiet:()=>{}};
+const ui=w.UI.monopoly;
+ui.mount(w.document.querySelector('main'), w.document.querySelector('aside'));
+ui.render(state,ctx);
+const $=selector=>w.document.querySelector(selector);
+assert($('#mpTurnBadge').textContent.includes('next double sends you to jail'));
+assert.equal($('.mp-turn-clock span').style.width,'50%');
+assert($('#mpPlayers').textContent.includes('1 jail card'));
+assert($('#mpPlayers').textContent.includes('Worth $420'));
+$('.mp-group-pill.brown').click();
+assert.equal($('#mpSpaceSelect').value,'1');
+$('.mp-group-pill.brown').click();
+assert.equal($('#mpSpaceSelect').value,'3');
+$('#mpGive input[value="1"]').click();
+assert($('#mpTradeValue').textContent.includes('You offer $60'));
+assert.equal($('#mpCash').max,'300');
+assert.equal($('#mpRequest').max,'200');
+state.paused=false;
+state.monopoly.stage='trade';
+state.monopoly.trade={from:'b',to:'a',give:[6],receive:[1],cash:25,request:10,stage:'roll'};
+ui.render(state,ctx);
+assert($('#mpGive input[value="1"]').checked);
+assert($('#mpReceive input[value="6"]').checked);
+assert.equal($('#mpCash').value,'10');
+assert.equal($('#mpRequest').value,'25');
+$('#mpOffer').click();
+assert.equal(sent.at(-1)[0], 'counter_trade');
+assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1)[1])), {give:[1],receive:[6],target:'b',cash:10,request:25});
+state.monopoly.stage='auction'; state.monopoly.trade=null;
+state.monopoly.auction={property:6,bid:50,high:'b',bidders:['a']};
+ui.render(state,ctx);
+assert($('#mpMessage').textContent.includes('b: passed'));
+$('#mpActions [data-step="100"]').click();
+assert.equal($('#mpBid').value,'160');
+$('.mp-bid-max').click();
+assert.equal($('#mpBid').value,'300');
+$('#mpActions [data-action="bid"]').click();
+assert.equal(sent.at(-1)[0], 'bid');
+assert.equal(sent.at(-1)[1].amount,300);
+ui.unmount();
+dom.window.close();
+console.log('Monopoly feedback DOM: OK');

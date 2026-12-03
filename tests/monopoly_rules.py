@@ -156,3 +156,62 @@ a,b=r.players['a'],r.players['b']; g.owners.update({1:'a',3:'b'})
 g.act(a,{'type':'trade','target':'b','give':[1],'receive':[3]}); g.act(b,{'type':'accept_trade'})
 assert not awarded and g.owners[1]=='b' and g.owners[3]=='a'
 print('Monopoly achievements: OK')
+
+# The roster reports the same estate valuation used for the turn-limit winner,
+# and automatic debt liquidation explains each sale and mortgage in the log.
+r,g=setup(); a=r.players['a']; logs=[]; r.add_log=lambda text,*args: logs.append(text)
+g.owners.update({1:'a',3:'a',5:'a'}); g.buildings.update({1:1,3:1}); a.g.money=0
+g.doubles=2
+v=g.view(a)['monopoly']
+assert v['doubles']==2 and v['players']['a']['worth']==g.net_worth(a)
+g.pay(a,80)
+assert len([x for x in logs if 'automatically sold' in x])==2
+assert any('automatically mortgaged' in x for x in logs)
+assert g.view(a)['monopoly']['players']['a']['worth']==g.net_worth(a)
+
+# Bots spend jail cards or a modest fee, recover mortgaged deeds, and select
+# legal development with the best immediate rent gain per dollar.
+r,g=setup(); a=r.players['a']; a.g.jail=1; a.g.jail_cards=[('chance',7)]
+g.decks['chance'].remove(7); g.bot_turn(a)
+assert not a.g.jail and not a.g.jail_cards and 7 in g.decks['chance']
+a.g.jail=1; g.bot_turn(a); assert not a.g.jail and a.g.money==1450
+g.stage='end'; g.owners={1:'a',3:'a',16:'a',18:'a',19:'a'}; g.mortgaged=[1]
+g.bot_trade=lambda p: False
+g.bot_turn(a); assert 1 not in g.mortgaged
+g.bot_turn(a); assert g.buildings.get(19)==1
+
+# A bot can trade two missing deeds for one, with cash balancing list prices.
+r,g=setup(); a,b=r.players['a'],r.players['b']
+g.owners={1:'a',3:'b',6:'b',8:'a',9:'a'}
+assert g.bot_trade(a)
+assert set(g.trade['give'])=={8,9} and g.trade['receive']==[3]
+assert g.trade['request']==160 and g.trade['cash']==0
+g.act(b,{'type':'accept_trade'})
+assert g.owns_group(a,1) and g.owns_group(b,6)
+
+# Counter-offers reverse the two sides but retain the original turn owner.
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a',6:'b'}; g.stage='end'
+g.act(a,{'type':'trade','target':'b','give':[1],'receive':[6],'cash':30,'request':0})
+try:
+    g.act(b,{'type':'counter_trade','target':'a','give':[1],'receive':[6]})
+    raise AssertionError('counter offered a property not owned by the sender')
+except GameError: pass
+assert g.trade['from']=='a' and r.turn=='b'
+g.act(b,{'type':'counter_trade','target':'a','give':[6],'receive':[1],'cash':0,'request':40})
+assert g.trade['resume']=='a' and r.turn=='a'
+g.act(a,{'type':'accept_trade'})
+assert r.turn=='a' and g.stage=='end' and g.owners[1]=='b' and g.owners[6]=='a'
+assert a.g.money==1460 and b.g.money==1540
+
+# Declining a counter resumes the original turn even if its recipient sent
+# the first proposal; leaving during a counter advances from that same seat.
+r,g=setup(); a,b=r.players['a'],r.players['b']; g.owners={1:'a',6:'b'}; g.stage='end'
+g.act(a,{'type':'trade','target':'b','give':[1],'receive':[6]})
+g.act(b,{'type':'counter_trade','target':'a','give':[6],'receive':[1]})
+g.act(a,{'type':'reject_trade'}); assert r.turn=='a' and g.stage=='end'
+r,g=setup(); a,b=r.players['a'],r.players['b']; c=Player('c'); c.g.money=1500; c.g.position=0; c.g.jail=0; c.g.jail_cards=[]
+r.players['c']=c; r.order.append('c'); g.seats.append('c'); g.owners={1:'a',6:'b'}; g.stage='end'
+g.act(a,{'type':'trade','target':'b','give':[1],'receive':[6]})
+g.act(b,{'type':'counter_trade','target':'a','give':[6],'receive':[1]})
+g.act(a,{'type':'counter_trade','target':'b','give':[1],'receive':[6]})
+g.on_leave(a); assert r.turn=='b' and g.stage=='roll' and g.trade is None
