@@ -2,7 +2,7 @@
 // Your turn: tap a square and the piece in your hand lands there at once (each square shows what it would
 // score), then tap the piece your rival must place next (each one shows the most your rival could score with it).
 UI.kindred = (() => {
-  let S, ctx, seen = '';
+  let S, ctx, seen = '', dismissed = '';
   const $ = (id) => document.getElementById(id);
   const BITS = [[1, 'big', 'small'], [2, 'moon', 'sun'], [4, 'square', 'round'], [8, 'starred', 'plain']];
   const name = (p) => BITS.map(([b, a, z]) => (p & b ? a : z)).join(' ');
@@ -53,7 +53,7 @@ UI.kindred = (() => {
   const bestReply = (board, lines, piece) => Math.max(0, ...board.map((v, c) => (v == null ? gainAt(board, lines, c, piece) : 0)));
 
   function mount(main, side) {
-    seen = '';
+    seen = ''; dismissed = '';
     main.innerHTML = `<div class="kn">
       <div class="kn-top"><div id="knSeats" class="kn-seats"></div></div>
       <div id="knHand" class="kn-hand"></div>
@@ -184,18 +184,25 @@ UI.kindred = (() => {
     }
     // the last finished line(s), trait by trait, so the score makes sense
     const ll = $('knLast'), sc = (kd.scored || []);
-    ll.hidden = !sc.length || kd.last == null;
-    if (sc.length) {
+    const bonus = kd.last != null && kd.last === kd.bonus ? 2 : 0;
+    ll.hidden = kd.last == null || (!sc.length && !bonus) || dismissed === fresh;
+    if (!ll.hidden) {
       ll.innerHTML = '';
-      ll.append(ctx.el('b', '', `Last placement: +${sc.reduce((t, x) => t + x.pts, 0)}`));
+      const title = ctx.el('div', 'kn-lasthead');
+      title.append(ctx.el('b', '', `Last placement: +${sc.reduce((t, x) => t + x.pts, bonus)}`));
+      const close = ctx.el('button', 'kn-dismiss', 'Dismiss');
+      close.type = 'button';
+      close.onclick = () => { dismissed = fresh; ll.hidden = true; };
+      title.append(close); ll.append(title);
       for (const x of sc) {
         const ps = x.cells.map((c) => kd.board[c]);
         const parts = BITS.map(([b, a, z]) => {
           const n = ps.filter((v) => v & b).length;
-          return n === 2 ? `${a}/${z} split 0` : `${Math.max(n, 4 - n)} ${n > 2 ? a : z} +${Math.abs(n - 2)}`;
+          return n === 2 ? `${a}/${z}: 2–2 split +0` : `${n > 2 ? a : z}: ${Math.max(n, 4 - n)} alike +${Math.abs(n - 2)}`;
         });
         ll.append(ctx.el('div', 'kn-ll' + (x.kin?.length ? ' kin' : ''), `${x.kin?.length ? x.kin.join(', ') + ' · ' : ''}${parts.join(' · ')} = ${x.pts}`));
       }
+      if (bonus) ll.append(ctx.el('div', 'kn-ll', '⭐ Star square bonus +2'));
     }
     // between boards: the standings card
     const st = $('knStand');

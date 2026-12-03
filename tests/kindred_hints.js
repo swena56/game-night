@@ -87,4 +87,37 @@ ctx.myTurn = false;
 mod.render(state, ctx);
 assert.match(doc.getElementById('knAnnounce').textContent, /Alice is choosing a piece for Bob to place/);
 
+// Feedback #2394: scored traits and the star bonus are explained once per placement.
+state.kindred.board = [0, 0, 0, 0, ...Array(12).fill(null)];
+state.kindred.last = 3;
+state.kindred.bonus = 3;
+state.kindred.scored = [{ cells: [0, 1, 2, 3], pts: 8, kin: [] }];
+mod.render(state, ctx);
+const breakdown = doc.getElementById('knLast');
+assert.equal(breakdown.hidden, false);
+assert.match(breakdown.textContent, /Last placement: \+10/);
+assert.match(breakdown.textContent, /small: 4 alike \+2/);
+assert.match(breakdown.textContent, /Star square bonus \+2/);
+breakdown.querySelector('button').click();
+mod.render(state, ctx);
+assert.equal(breakdown.hidden, true, 'dismissal persists through a rerender');
+state.kindred.board[4] = 1;
+state.kindred.last = 4;
+state.kindred.bonus = 4;
+state.kindred.scored = [];
+mod.render(state, ctx);
+assert.equal(breakdown.hidden, false, 'a later bonus gets a new breakdown');
+assert.match(breakdown.textContent, /Last placement: \+2/);
+state.kindred.round++;
+state.kindred.board = [0, 0, 0, 1, ...Array(12).fill(null)];
+state.kindred.last = 3; state.kindred.bonus = null;
+state.kindred.scored = [{ cells: [0, 1, 2, 3], pts: 7, kin: [] }];
+mod.render(state, ctx);
+assert.match(breakdown.textContent, /small: 3 alike \+1/);
+state.kindred.round++;
+state.kindred.board[2] = 1;
+state.kindred.scored[0].pts = 6;
+mod.render(state, ctx);
+assert.match(breakdown.textContent, /big\/small: 2–2 split \+0/);
+
 console.log('Kindred dangerous-gift hints checks passed');
