@@ -257,6 +257,9 @@ class Eleusis(CardGame):
              "scores": {"title": "Cards left", "rows": [{"seat": k, "value": len(self.hands[k])} for k in sorted(range(self.n), key=lambda k: len(self.hands[k]))],
                         "hint": "The rule is one of: " + " / ".join(name for k, name, _ in RULES if k not in self.crossed)},
              "note": f"Line: {len(self.line)} accepted · stock {len(self.stock)}. The first card of each column was accepted; the rest (❌) were rejected after it."}
+        if i is not None:
+            t["checklistKey"] = f"{self.room.code}:{self.room.game_no}:{p.id}"
+            t["candidates"] = [{"id": k, "label": name, "crossed": k in self.crossed} for k, name, _ in RULES]
         if i is None or self.room.turn != p.id:
             return t
         if i in self.guessing:

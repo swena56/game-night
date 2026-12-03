@@ -1,0 +1,7 @@
+.eleusis-checklist { margin: 8px 0; }
+.eleusis-checklist summary { cursor: pointer; font-weight: 700; }
+.eleusis-candidates { display: grid; gap: 5px; max-height: 240px; overflow: auto; }
+.eleusis-candidate { display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
+.eleusis-candidate input { flex: none; }
+.eleusis-checklist[hidden] { display: none; }
+.eleusis-notebook textarea { display: block; width: 100%; box-sizing: border-box; }
