@@ -73,6 +73,9 @@ class Fuse(Game):
         self.immune = [0.0] * n
         self.survived = [0] * n
         self.passes = [0] * n
+        self.eliminations = []
+        self.last_blast = None
+        self.pending_fuse = None
         self.bot_next = [0.0] * n
         self.shield = [False] * n
         self.boost_until = [0.0] * n
@@ -113,12 +116,16 @@ class Fuse(Game):
             self.boost_until[i] = 0.0
         self.items = []
         self.carrier = self.rng.choice(live)
-        base = float(self.s.get("fuse", 11))
-        self.fuse_len = max(FUSE_MIN, base - FUSE_STEP * (self.round - 1) + self.rng.uniform(-0.8, 1.4))
+        pending = getattr(self, "pending_fuse", None)
+        self.fuse_len = pending if pending is not None else self.fuse_for_round(self.round)
+        self.pending_fuse = None
         self.paused_until = now + READY
         self.fuse_end = self.paused_until + self.fuse_len
         self.next_item = self.paused_until + self.rng.uniform(2.0, 4.0)
         self.room.add_log(f"💣 Round {self.round}: {self.name_of(self.carrier)} has the bomb! ({len(live)} left)", "power")
+
+    def fuse_for_round(self, round_no):
+        return max(FUSE_MIN, float(self.s.get("fuse", 11)) - FUSE_STEP * (round_no - 1) + self.rng.uniform(-0.8, 1.4))
 
     def name_of(self, i):
         p = self.room.players.get(self.seats[i])
@@ -326,6 +333,13 @@ class Fuse(Game):
             p.eliminated = True
         self.moment(f"💥 {self.name_of(c)} BLOWS UP!", "bad", "boom")
         live = [i for i, a in enumerate(self.alive) if a]
+        if not hasattr(self, "eliminations"):
+            self.eliminations = []
+        self.eliminations.append({"seat": c, "name": self.name_of(c), "reason": "explosion"})
+        self.pending_fuse = self.fuse_for_round(self.round + 1) if len(live) > 1 else None
+        self.last_blast = {"seat": c, "round": self.round, "order": list(self.eliminations), "previousFuse": round(self.fuse_len, 2),
+                           "nextFuse": round(self.pending_fuse, 2) if self.pending_fuse is not None else None,
+                           "arena": self.s.get("arena", "closing")}
         # the blast is watched in full either way: the third entry marks the one that ends the match
         self.boom = [c, now + AFTERMATH, "last"] if len(live) <= 1 else [c, now + AFTERMATH]
         self.broadcast(now)
@@ -340,6 +354,8 @@ class Fuse(Game):
         self.room.finish(winner, f"🏆 {winner.name} is the last runner standing!" if winner else "💥 Nobody left.")
 
     def snapshot(self, now):
+        last = getattr(self, "last_blast", None)
+        recap = last if last and (self.boom or (self.round == last["round"] + 1 and now < self.paused_until)) else None
         return {
             "p": [[round(x, 3), round(y, 3)] for x, y in self.pos],
             "a": [int(v) for v in self.alive],
@@ -350,6 +366,7 @@ class Fuse(Game):
             "c": self.carrier, "boom": self.boom[0] if self.boom else None, "rd": self.round, "edge": round(self.inset, 3),
             "f": round(max(0.0, self.fuse_end - max(now, self.paused_until)), 2), "len": round(self.fuse_len, 2),
             "pause": round(max(0.0, self.paused_until - now), 2),
+            "recap": recap,
         }
 
     def broadcast(self, now):
@@ -415,6 +432,9 @@ class Fuse(Game):
         if i is None or not self.alive[i]:
             return
         self.alive[i] = False
+        if not hasattr(self, "eliminations"):
+            self.eliminations = []
+        self.eliminations.append({"seat": i, "name": p.name, "reason": "left"})
         self.survived[i] = self.round - 1
         p.eliminated = True
         live = [k for k, a in enumerate(self.alive) if a]

@@ -10,6 +10,7 @@
 .fz-stage canvas { display: block; border-radius: 18px; box-shadow: 0 0 0 4px #2a3b5e, 0 0 30px #ff7a2f44, 0 14px 40px #000a; }
 .fz-banner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 40px; font-weight: 900; color: #fff;
   white-space: nowrap; text-shadow: 0 0 20px #ff7a2f; pointer-events: none; }
+.fz-recap { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 6px 9px; border-radius: 8px; background: #101827eb; color: #fff; font-size: 12px; line-height: 1.35; pointer-events: none; }
 .fz .fz-out, .fz-out { opacity: .45; text-decoration: line-through; }
 .fz-dash { width: 100%; max-width: 520px; min-height: 48px; margin-top: 10px; font-size: 18px; font-weight: 800; touch-action: manipulation; }
 .fz-deck { display: flex; gap: 10px; width: 100%; max-width: 520px; margin-top: 10px; }

@@ -17,7 +17,7 @@ UI.fuse = (() => {
     drag = null; direction = ''; steering = null; lastFrame = 0; flash = 0; blast = null; goal = guide = lastTap = null; touchMode = savedMode();
     main.innerHTML = `<div class="fz"><div class="fz-hud"><strong id="fzRole" aria-live="polite"></strong>
       <span id="fzClock" role="timer"></span></div><div id="fzCarrier" class="fz-status"></div><div id="fzStatus" class="fz-status"></div><div class="fz-stage" id="fzStage"><canvas id="fzCanvas"></canvas>
-      <div class="fz-banner" id="fzBanner" hidden></div></div>
+      <div class="fz-banner" id="fzBanner" hidden></div><div id="fzRecap" class="fz-recap" role="status" aria-live="polite" hidden></div></div>
       <div class="fz-deck"><div class="fz-pad" id="fzPad" aria-hidden="true">🕹️ Drag here to steer</div><button class="btn fz-dash" id="fzDash" type="button">⚡ Dash</button></div>
       <button class="ghost-btn fz-mode" id="fzMode" type="button"></button>
       <div class="fz-stick" id="fzStick" hidden><i></i></div></div>`;
@@ -296,6 +296,16 @@ UI.fuse = (() => {
     if (role.textContent !== roleText) role.textContent = roleText;
     const carrierName = src.a[src.c] ? (ctx.player(f.seats[src.c])?.name ?? 'A runner') : 'none';
     $('fzCarrier').textContent = `Bomb carrier: ${carrierName}`;
+    const recap = src.recap, recapBox = $('fzRecap');
+    recapBox.hidden = !recap || S.phase !== 'playing';
+    if (!recapBox.hidden) {
+      const name = i => ctx.player(f.seats[i])?.name ?? recap.order.find(x => x.seat === i)?.name ?? 'A runner';
+      const order = recap.order.map((x, i) => `${i + 1}. ${x.name || name(x.seat)}${x.reason === 'left' ? ' (left)' : ''}`).join(' · ');
+      const next = recap.nextFuse == null ? 'Final explosion.'
+        : `Next fuse: ${recap.nextFuse}s (was ${recap.previousFuse}s). ${recap.arena === 'closing' ? 'Walls reset, then close again.' : 'Classic arena remains open.'}`;
+      const text = `💥 ${name(recap.seat)} held the bomb. Out in order: ${order}. ${next}`;
+      if (recapBox.textContent !== text) recapBox.textContent = text;
+    }
     const clockText = S.phase === 'playing' ? `${left.toFixed(1)}s` : '';
     if (clock.textContent !== clockText) clock.textContent = clockText;
     clock.classList.toggle('fz-hot', hot);
