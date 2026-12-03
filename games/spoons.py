@@ -259,15 +259,21 @@ class Spoons(CardGame):
         w = self.word()
         info = [{"tags": [("🐷 " + w[:self.letters[k]]) if self.letters[k] else "no letters"]
                  + (["✓ passed"] if self.stage == "pass" and k in self.passed else [])
-                 + (["🥄"] if k in self.grabbed and self.stage != "pass" else []),
+                 + (["🥄"] if k in self.grabbed and self.stage == "result" else []),
                  "out": self.is_out(k)} for k in range(self.n)]
         spoons = "🥄" * max(0, self.spoons)
-        t = {"info": info, "banner": spoons or "No spoons left!",
+        count = max(0, self.spoons)
+        t = {"info": info, "banner": f"{spoons} {count} spoon{'s' if count != 1 else ''} left" if count else "No spoons left!",
+             "spoonCount": count,
              "piles": [{"cards": ["??"], "count": len(self.stock), "label": "Stock"}],
              "hand": self.hands[i] if i is not None and not self.is_out(i) else [],
              "scores": {"title": "Letters", "rows": [{"seat": k, "value": w[:self.letters[k]] or "–", "sub": "out" if self.is_out(k) else ""}
                                                      for k in sorted(range(self.n), key=lambda k: self.letters[k])],
                         "hint": f"{len(self.alive()) - 1} spoons for {len(self.alive())} players."}}
+        if self.stage == "grab":
+            # The base table's waiting-seat highlights otherwise identify who grabbed first.
+            t["waiting"] = []
+            t["turnText"] = "🥄 Spoon grab in progress"
         if self.result:
             r = self.result
             t["banner"] = f"{self.nm(r['loser'])} missed out!"

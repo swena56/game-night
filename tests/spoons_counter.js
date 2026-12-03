@@ -1,0 +1,24 @@
+// Feedback #2400: announce disappearing spoons without identifying a player.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="table"></div>').window.document;
+let hooks;
+const context = { document, UI: {}, CardTable: { screen: (_id, h) => { hooks = h; return {}; } } };
+vm.createContext(context);
+vm.runInContext(fs.readFileSync('static/games/spoons.js', 'utf8'), context);
+const R = { table: document.getElementById('table') };
+const ctx = { sfx() {}, buzz() {} };
+hooks.decorate({ stage: 'pass', spoonCount: 3 }, R, ctx);
+const status = R.table.querySelector('[role="status"]');
+assert.equal(status.textContent, '');
+hooks.decorate({ stage: 'grab', spoonCount: 2, mine: true }, R, ctx);
+assert.equal(status.textContent, 'A spoon is gone. 2 spoons left.');
+hooks.decorate({ stage: 'grab', spoonCount: 1 }, R, ctx);
+assert.equal(status.textContent, 'A spoon is gone. 1 spoon left.');
+hooks.decorate({ stage: 'result', spoonCount: 0 }, R, ctx);
+assert.equal(status.textContent, 'A spoon is gone. No spoons left.');
+hooks.decorate({ stage: 'pass', spoonCount: 3 }, R, ctx);
+assert.equal(status.textContent, '');
+console.log('Spoons announcements passed');
