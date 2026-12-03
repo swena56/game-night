@@ -128,7 +128,7 @@ for cloth in ("classic", "fast"):
     g.s = {"cloth": cloth}
     fric, top = g.table
     rng, made, tried = random.Random(7), 0, 0
-    b.MAX_STEPS = 360
+    b.MAX_STEPS = 600  # 5 s: a soft pot on the Fast cloth (#1512) can take a while to get there
     for _ in range(30):
         t = (rng.uniform(25, 90), rng.uniform(15, 85))
         c = (rng.uniform(t[0] + 15, 180), rng.uniform(10, 90))

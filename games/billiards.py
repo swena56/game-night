@@ -610,7 +610,9 @@ class Billiards(Game):
                 return self.finish(other, f"💥 {p.name} sank the 8 ({why}). {other.name if other else 'Their rival'} wins!")
 
         if not foul and not breaking and p.id not in self.groups and objects:
-            g = "solids" if objects[0] in SOLIDS else "stripes"
+            # #1505: both groups dropped: the group of the ball struck first, if one of those went in
+            lead = first if first in objects else objects[0]
+            g = "solids" if lead in SOLIDS else "stripes"
             self.groups[p.id] = g
             for i in self.seats:
                 if i != p.id:
@@ -632,7 +634,7 @@ class Billiards(Game):
         elif scored:
             self.last = f"✅ {p.name} sank {names}."
             r.add_log(f"✅ {p.name} sank {names}{' on the break' if breaking else ''} and shoots again.", "question")
-            if self.lucky in scored:  # ⭐ the lucky ball: the shooter also picks up the cue ball
+            if own is not None and self.lucky in scored:  # ⭐ the lucky ball: the shooter also picks up the cue ball (#1506: not on the break or an open table)
                 self.in_hand = "anywhere"
                 self.last = f"⭐ {p.name} sank the lucky {self.lucky}: ball in hand!"
                 r.add_log(f"⭐ {p.name} sank the lucky {self.lucky}: ball in hand for the next shot.", "power")
@@ -760,6 +762,12 @@ class Billiards(Game):
         r = self.room
         if getattr(self, "between", False):
             return self.new_rack()
+        if getattr(self, "push_choice", None) == r.turn:
+            # #1507: no answer to a push-out is not a foul: the pusher shoots from where the balls lie
+            r.add_log(f"⏰ {r.players[r.turn].name} didn't choose in time, so the table goes back to the pusher.", "power")
+            self.push_choice = None
+            r.advance()
+            return self.arm_clock()
         r.add_log(f"⏰ {r.players[r.turn].name} ran out of time{' on the shot clock' if self.s.get('shot_clock') else ''}. Ball in hand for the other player.", "power")
         self.in_hand = self.in_hand or "anywhere"
         self.push_ok, self.push_choice = False, None
@@ -883,7 +891,9 @@ class Billiards(Game):
                 cos = (vx * ux + vy * uy) / dist1
                 if cos < 0.25:
                     continue
-                v_obj = math.sqrt((dist2 + 25) / reach_k(fric))  # the object ball leaves skidding, then rolls
+                # the object ball leaves skidding, then rolls; it should still have a little pace at the pocket (#1512:
+                # the margin is in distance, so on the slick 🏎️ Fast cloth a shorter one: 25 units overhit there)
+                v_obj = math.sqrt((dist2 + max(15.0, 25 * fric / FRICTION)) / reach_k(fric))
                 arrive = v_obj / (cos * (1 + BOUNCE) / 2)
                 v0, skidding = cue_speed(dist1, arrive, True, fric)
                 # throw: the cut drags the object ball toward the cue ball's line, so cut a little thinner
@@ -918,8 +928,19 @@ class Billiards(Game):
         fric, top = self.table  # enough to reach it and push it on a little, on either cloth
         v0 = cue_speed(math.hypot(tx - cx, ty - cy), 70, friction=fric)
         plain = (math.atan2(ty - cy, tx - cx), max(0.05, min(1.0, (v0 - MIN_SPEED) / (top - MIN_SPEED))))
-        if level == "easy":
+        def no_scratch():
+            # #1511: check the roll-up doesn't scratch: else another ball we can see, or softer or firmer
+            for t2 in [t] + [n for n in seen if n != t][:3]:
+                tx, ty = pos[t2]
+                for arrive in (70, 35, 120):
+                    v = cue_speed(math.hypot(tx - cx, ty - cy), arrive, friction=fric)
+                    shot = (math.atan2(ty - cy, tx - cx), max(0.05, min(1.0, (v - MIN_SPEED) / (top - MIN_SPEED))))
+                    _, sunk, _, _ = simulate(pos, shot[0], MIN_SPEED + (top - MIN_SPEED) * shot[1], record=False, friction=fric)
+                    if 0 not in sunk:
+                        return shot
             return plain
+        if level == "easy":
+            return no_scratch()
         start, best, best_v = time.time(), plain, None
         for t in seen[:3]:
             tx, ty = pos[t]
@@ -931,7 +952,7 @@ class Billiards(Game):
                 ang = base + math.asin(max(-1.0, min(1.0, off * 2 * R / d)))
                 for arrive in (50, 110, 180):
                     if time.time() - start > (1.2 if level == "hard" else 0.6):
-                        return best
+                        return best if best_v is not None else no_scratch()
                     v = cue_speed(d, arrive, friction=fric)
                     power = max(0.05, min(1.0, (v - MIN_SPEED) / (top - MIN_SPEED)))
                     final, sunk, first, _ = simulate(pos, ang, MIN_SPEED + (top - MIN_SPEED) * power, record=False, friction=fric)
@@ -940,7 +961,7 @@ class Billiards(Game):
                     val = self.leave_value(final)
                     if best_v is None or val < best_v:
                         best, best_v = (ang, power), val
-        return best
+        return best if best_v is not None else no_scratch()
 
     def leave_value(self, final):
         """#771: how good a table this leaves the next shooter (lower is a better safety): their best direct pot, and
@@ -1042,6 +1063,16 @@ class Billiards(Game):
                 score = c[0][0] if c else -500
                 if score > best_score:
                     best, best_score = (x, y), score
+        if best is not None:  # #1511: then a finer look round the best grid spot (half a cell either way)
+            step = (HEAD_X / 6 if zone == "kitchen" else TW / 12) / 2
+            bx, by = best
+            for dx in (-step, -step / 2, 0, step / 2, step):
+                for dy in (-TH / 14, -TH / 28, 0, TH / 28, TH / 14):
+                    x, y = bx + dx, by + dy
+                    if (dx or dy) and self.place_ok(x, y, zone):
+                        c = self.candidates(x, y, targets)
+                        if c and c[0][0] > best_score:
+                            best, best_score = (x, y), c[0][0]
         if best is None:  # crowded table: the first legal spot
             best = next(((x, y) for x in xs for y in (TH * k / 14 for k in range(1, 14)) if self.place_ok(x, y, zone)), (HEAD_X / 2, TH / 2))
         return best

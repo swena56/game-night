@@ -319,5 +319,44 @@ shots = g2.candidates(*g2.pos[0], [2])
 pick = g2.test_run(Player("a", "Ann", "hard"), shots[:3], None) if shots else None
 check("#773 hard bots weigh side spin (the pick carries a side value or falls back cleanly)", pick is None or len(pick) in (4, 6), pick)
 
+# #1505-#1507, #1511, #1512
+g, room, a, bo = new_game("8", lucky=False)
+g.breaking, g.in_hand = False, None
+script(sunk=(3, 11), first=11)
+shoot(g, a)
+check("#1505 both groups drop: the group of the ball struck first (11 → stripes)", g.groups.get("a") == "stripes", g.groups)
+g, room, a, bo = new_game("8", lucky=True)
+g.lucky = 5
+script(sunk=(5,), first=5)
+shoot(g, a)
+check("#1506 the lucky ball on the break gives no ball in hand", room.turn == "a" and g.in_hand is None, (room.turn, g.in_hand))
+g, room, a, bo = new_game("9")
+g.breaking, g.in_hand = False, None
+g.push_choice = "b"; room.turn = "b"
+g.on_timeout()
+check("#1507 a push-choice timeout hands the table back without ball in hand", room.turn == "a" and g.in_hand is None and g.push_choice is None, (room.turn, g.in_hand))
+b.simulate = real_simulate
+g, room, a, bo = new_game("8", cloth="fast")
+fa = b.Billiards.candidates  # the fast-cloth margin is shorter than the classic one
+g.breaking, g.in_hand = False, None
+g.pos = {0: (60.0, b.TH / 2), 2: (b.TW - 40.0, b.TH - 20.0)}
+fast = g.candidates(*g.pos[0], [2])
+g.s["cloth"] = "classic"
+slow = g.candidates(*g.pos[0], [2])
+g.s["cloth"] = "fast"
+ok = bool(fast) and all(0 < s_[2] <= 1 for s_ in fast)
+if fast:
+    final, sunk, first, _ = real_simulate(g.pos, fast[0][1], b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * fast[0][2], record=False, friction=g.table[0])
+    ok = ok and 2 in sunk and 0 not in sunk
+check("#1512 a straightforward pot on Fast cloth goes in", ok, fast[:1])
+g.in_hand = "anywhere"
+spot = g.place_cue(a, [2])
+check("#1511 place_cue gives a legal spot", g.place_ok(*spot, "anywhere"), spot)
+# the 3 sits right by a corner pocket with the cue ball lined up behind it: a plain full roll-up would follow in
+g.pos = {0: (b.TW - 30.0, b.TH - 30.0), 3: (b.TW - 9.0, b.TH - 9.0), 5: (40.0, 30.0)}
+ang, power = g.safety(*g.pos[0], [3, 5], "easy")
+final, sunk, first, _ = real_simulate(g.pos, ang, b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * power, record=False, friction=g.table[0])
+check("#1511 the easy safety doesn't scratch", 0 not in sunk, (first, sunk))
+
 print(f"\n{len(fails)} failed" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

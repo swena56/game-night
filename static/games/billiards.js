@@ -196,6 +196,10 @@ UI.billiards = (() => {
       return hit;
     };
     let first = null, hit = null;  // the first ball the cue ball touches, and where both balls were at that moment
+    // #1499: the cue ball's own path up to the first hit, through at most one cushion (a kick or bank)
+    let rails = 0;
+    const pre = [[cue[0], cue[1]]], preAt = () => { const l = pre[pre.length - 1]; if (Math.hypot(cb[0] - l[0], cb[1] - l[1]) >= 1) pre.push([cb[0], cb[1]]); };
+    const bank = (o) => (rails ? { pre: [...pre, o] } : {});
     const collide = (h) => {
       const live = [...balls];
       for (let i = 0; i < live.length; i++) {
@@ -232,6 +236,7 @@ UI.billiards = (() => {
             first = n1 === 0 ? n2 : n1;
             const ob = n1 === 0 ? b2 : b1;
             hit = { cue: [cb[0], cb[1]], ball: [ob[0], ob[1]] };
+            pre.push([cb[0], cb[1]]);
           }
           for (const o of [b1, b2]) { o[0] += o[2] * back; o[1] += o[3] * back; }
         }
@@ -261,25 +266,29 @@ UI.billiards = (() => {
           paths.set(0, { pts: [hit.cue], len: 0 }); paths.set(first, { pts: [hit.ball], len: 0 });
         }
         for (const [n, o] of [...balls]) {
-          const inPocket = POCK.some(([px, py, cap]) => Math.hypot(o[0] - px, o[1] - py) < cap);
-          if (inPocket) {
-            if (paths.has(n) && !done.has(n)) { paths.get(n).pts.push([o[0], o[1]]); paths.get(n).sunk = true; done.add(n); }
+          const pocket = POCK.findIndex(([px, py, cap]) => Math.hypot(o[0] - px, o[1] - py) < cap);
+          if (pocket >= 0) {
+            if (paths.has(n) && !done.has(n)) { const q = paths.get(n); q.pts.push([o[0], o[1]]); q.sunk = true; q.pocket = pocket; done.add(n); }  // #1500
             balls.delete(n);
-            if (n === 0 && first == null) return (pred = { scratch: [o[0], o[1]] });
+            if (n === 0 && first == null) return (pred = { scratch: [o[0], o[1]], pocket, ...bank([o[0], o[1]]) });
             continue;
           }
           const wall = edges(o);
-          if (n === 0 && first == null && wall) return (pred = null);  // a cushion first: the plain aim line says it all
+          if (n === 0 && first == null && wall) {  // a cushion first: follow it through one (#1499); a second one, the plain line
+            pre.push([o[0], o[1]]);
+            if (++rails > 1) return (pred = null);
+          }
           if (paths.has(n) && wall) track(n, o, true);
         }
       }
+      if (first == null) preAt();
       if (first == null && !(cb[2] || cb[3])) { stopAt = [cb[0], cb[1]]; break; }  // runs out before reaching anything
       for (const [n, p] of paths) if (!done.has(n)) { const o = balls.get(n); if (o) track(n, o, false); else done.add(n); }
       if (!moving || (paths.size && paths.size === done.size)) break;
     }
-    if (stopAt) return (pred = { stop: stopAt });
+    if (stopAt) return (pred = { stop: stopAt, ...bank(stopAt) });
     if (first == null) return (pred = null);
-    return (pred = { ghost: hit.cue, ball: hit.ball, obj: paths.get(first), cue: paths.get(0) });
+    return (pred = { ghost: hit.cue, ball: hit.ball, obj: paths.get(first), cue: paths.get(0), ...bank(hit.cue) });
   }
 
   // ---------- drawing
@@ -297,6 +306,17 @@ UI.billiards = (() => {
     }
     if (replay) ctx?.rerender?.();  // (a live shot arrives inside render already)
     replayBar();
+  }
+  // #1508: a paused room freezes the shot where it is (its end timer too), and it runs on from there on resume
+  function holdForPause() {
+    if (!anim) return;
+    if (S?.paused && !anim.paused) {
+      anim.pauseT = shotTime(); anim.paused = true; anim.roomHeld = true; clearTimeout(animEnd);
+    } else if (!S?.paused && anim.roomHeld) {
+      const t = anim.pauseT; anim.roomHeld = false; anim.paused = false;
+      anim.start = performance.now() - (t * 1000) / anim.slow;
+      animEnd = setTimeout(() => { anim = null; ctx?.rerender?.(); }, ((anim.lead + anim.frames.length / 30 - t) * 1000) / anim.slow);
+    }
   }
   function stopReplay() {
     if (!anim?.replay) return;
@@ -328,6 +348,15 @@ UI.billiards = (() => {
     const r = $('blScrubRange'), d = replayDur();
     r.max = String(Math.round(d * 30)); r.value = String(Math.round(shotTime() * 30));
     $('blScrubPlay').textContent = anim.paused ? '▶' : '⏸';
+    // #1515: how the shot was struck
+    const st = anim.stroke, out = $('blScrubShot');
+    if (out) out.textContent = st ? strokeText(st) : '';
+  }
+  function strokeText([, pw, sp, sd]) {
+    const bits = [`💪 ${Math.round(pw * 100)}%`];
+    bits.push(sp ? `${sp > 0 ? 'follow' : 'draw'} ${Math.round(Math.abs(sp) * 100)}%` : 'centre');
+    if (sd) bits.push(`${sd > 0 ? 'right' : 'left'} ${Math.round(Math.abs(sd) * 100)}%`);
+    return bits.join(' · ');
   }
   // the shooter's cue during the stroke: pulled back a little further, then driven through to the ball
   function strokeNow() {
@@ -377,7 +406,10 @@ UI.billiards = (() => {
       // the full guide runs the shot engine, as the flat view does: where the cue ball really meets the first
       // ball (squirt, spin and all), or stops, or drops, and both balls' paths after the hit
       const p = b.guide === 'full' ? predict(cue) : null, end = p && (p.ghost || p.stop || p.scratch);
-      if (end) guide = { mode: b.guide, cue, g: end, ball: p.ball, objPath: p.obj?.pts, cuePath: p.cue?.pts, stop: !!p.stop, scratch: !!p.scratch };
+      if (end) {
+        guide = { mode: b.guide, cue, g: end, ball: p.ball, objPath: p.obj?.pts, cuePath: p.cue?.pts, stop: !!p.stop, scratch: !!p.scratch, pre: p.pre || null,
+          pot: p.obj?.sunk ? p.obj.pocket ?? null : null, scratchAt: p.scratch ? p.pocket ?? null : p.cue?.sunk ? p.cue.pocket ?? null : null };   // #1499, #1500
+      }
       else {
         const tr = trace(cue);
         guide = { mode: b.guide, cue, g: [tr.gx, tr.gy], ball: tr.ball, deflect: tr.ball && b.guide === 'full' ? deflection(cue, tr.gx, tr.gy, tr.ball) : null };
@@ -385,7 +417,12 @@ UI.billiards = (() => {
     }
     // behind-the-cue camera: follows the cue ball and the aim, but holds still while the cue ball is dragged or a shot plays
     const resting = ballMap()[0];
-    if (!anim && drag !== 'cue') { const at = cue || resting; if (at) camAt = { x: at[0], y: at[1], aim }; }
+    if (!anim && drag !== 'cue') {
+      const at = cue || resting;
+      if (at) camAt = { x: at[0], y: at[1], aim };
+      // #1502: the cue ball is in someone's hand (after a scratch): look down the table from behind the head string
+      else camAt = { x: Math.max(b.R * 2, b.headX * 0.55), y: b.H / 2, aim: 0 };
+    }
     gl.render({
       balls: ballsNow(), animating: !!anim, lucky: b.lucky ?? null,
       stick: cue ? { x: cue[0], y: cue[1], aim, power, spin, english, elev } : strokeNow(),
@@ -394,6 +431,7 @@ UI.billiards = (() => {
       guide, ring: shooting && b.inHand && cuePos ? { x: cuePos[0], y: cuePos[1], ok: placeOk(...cuePos) } : null,
       call: anim ? anim.called ?? null : b.calling && shooting ? called : null, callAll: !!(b.calling && shooting),
       cam: camAt, follow: pref('shotcam', '1') === '1',
+      kitchen: b.inHand === 'kitchen' && !anim,   // #1516
     });
   }
 
@@ -768,7 +806,21 @@ UI.billiards = (() => {
     // the full guide runs the shot engine: the ghost ball sits where the cue ball really meets the first ball
     // (or where it stops short, or the pocket it would drop into), with both balls' real paths after the hit
     const p = predict(cue), end = p?.ghost || p?.stop || p?.scratch || [gx, gy], [hx, hy] = toScreen(...end);
-    guideLine(g, [from(hx, hy), [hx, hy]], 'rgba(255,255,255,0.8)', 1.2, [5, 4]);
+    if (p?.pre) {  // #1499: off a cushion first: the cue ball's real path to the hit
+      const pts = p.pre.map((q) => toScreen(...q));
+      pts[0] = from(...pts[1]);
+      guideLine(g, pts, 'rgba(255,255,255,0.8)', 1.2, [5, 4]);
+    } else guideLine(g, [from(hx, hy), [hx, hy]], 'rgba(255,255,255,0.8)', 1.2, [5, 4]);
+    // #1500: the pocket a ball is headed for: green for a pot, red when the cue ball follows it in
+    const rim = (k, colour) => {
+      const q = B().pockets[k]; if (!q) return;
+      const [px, py] = toScreen(q[0], q[1]), rr = q[2] * geo.k * view.z + 3 * lw;
+      g.strokeStyle = colour; g.lineWidth = 2.4 * lw; g.globalAlpha = calm() ? 0.9 : 0.7 + 0.25 * Math.sin(performance.now() / 160);
+      g.beginPath(); g.arc(px, py, rr, 0, 7); g.stroke(); g.globalAlpha = 1;
+    };
+    if (p?.scratch && p.pocket != null) rim(p.pocket, '#ef476f');
+    if (p?.obj?.sunk && p.obj.pocket != null) rim(p.obj.pocket, '#7dffa0');
+    if (p?.cue?.sunk && p.cue.pocket != null) rim(p.cue.pocket, '#ef476f');
     ghostBall(g, hx, hy, rpx, p?.scratch ? '239,71,111' : '255,255,255', !!p?.stop);  // dashed: it runs out of pace and stops here
     const line = (path, colour, width, dash, glow) => {
       if (!path || path.pts.length < 2) return;
@@ -860,6 +912,7 @@ UI.billiards = (() => {
       g.rotate(th);
       g.fillStyle = '#111'; g.font = `bold ${Math.round(h * 0.62)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(String(n), 0, h * 0.04);
+      if (n === 6 || n === 9) g.fillRect(-h * 0.17, h * 0.27, h * 0.34, Math.max(1, h * 0.07));  // #1498: tells a 6 from a 9, as in 3D
       g.restore();
     }
     o.img = cv; o.imgVer = o.ver;
@@ -984,6 +1037,10 @@ UI.billiards = (() => {
       if (!e.repeat) shoot();
     } else if ((k === 'c' || k === 'C') && view3d) {
       setCam(cam === 'cue' ? 'table' : 'cue');
+    } else if (k === '[' || k === ']') {   // #1517: lower / raise the butt of the cue
+      setElev(elev + (k === ']' ? 5 : -5));
+    } else if (k === 'r' || k === 'R') {   // #1517: back to a centre hit, cue level
+      setTip?.(0, 0); setElev(0);
     } else if (B().inHand && k.length === 1 && 'wasd'.includes(k.toLowerCase())) {
       // nudge the cue ball in screen directions (the table stands upright on portrait screens)
       const key = k.toLowerCase(), step = e.shiftKey ? 0.5 : 2;
@@ -1019,7 +1076,10 @@ UI.billiards = (() => {
         if (c && !d) { out.push({ t: f / 30, kind: 'pocket', v: a ? Math.hypot(c[0] - a[0], c[1] - a[1]) : 3, p: c, n }); return; }
         if (!a || !c || !d) return;
         const dv = jolt(f, j);
-        if (dv < 0.5 || (quiet.get(n) ?? -9) > f - 3) return;  // friction and spin change it far less than an impact
+        // friction and spin change it far less than an impact. #1504: a soft kiss (a safety's touch, a thin cut) is
+        // a smaller jolt, so look for one down to 0.15 only when another ball is right there
+        if (dv < 0.15 || (quiet.get(n) ?? -9) > f - 3) return;
+        if (dv < 0.5 && !order.some((m, k) => k !== j && (() => { const q = at(f, k); return q && Math.hypot(q[0] - c[0], q[1] - c[1]) < 2 * R + 0.4; })())) return;
         quiet.set(n, f);
         // another ball close by at this frame or the next means a ball-on-ball hit, else the cushion
         const reach = 2 * R + Math.hypot(d[0] - c[0], d[1] - c[1]) + 0.6;
@@ -1297,7 +1357,7 @@ UI.billiards = (() => {
       if (drag === 'aim' && cue) {
         const R = B().R, dx = x - cue[0], dy = y - cue[1], along = -(dx * Math.cos(aim) + dy * Math.sin(aim)), across = Math.abs(-dx * Math.sin(aim) + dy * Math.cos(aim));
         const onStick = along > R * 1.2 && along < R * 34 && across < Math.max(R * 2.4, 22 / (geo?.k || 1));
-        dial = behind() ? { x0: e.clientX, aim0: aim, fine: false }
+        dial = behind() ? { x0: e.clientX, y0: e.clientY, lastX: e.clientX, aim0: aim, fine: false }
           : onStick ? { fine: true, sx: x, sy: y, aim0: aim, lever: Math.max(along, R * 8) }
             : { from: Math.atan2(dy, dx), aim0: aim, fine: false };
         aimMode = dial.fine ? 'fine' : 'quick'; aimModeAt = performance.now();
@@ -1311,7 +1371,14 @@ UI.billiards = (() => {
       if (phase !== 'down') cuePos = [Math.max(b.R, Math.min(b.W - b.R, x + ox)), Math.max(b.R, Math.min(b.H - b.R, y + oy))];
     } else {
       const cue = cueAt();
-      if (dial && dial.x0 != null) aim = dial.aim0 + (e.clientX - dial.x0) * 0.0035;  // behind the cue: drag sideways to turn
+      if (dial && dial.x0 != null) {
+        // behind the cue: drag sideways to turn. #1510: Shift, or the finger slid down the screen first, turns it finer
+        // (down to a fifth), counted step by step so changing the rate never jumps the aim
+        const low = Math.max(0, e.clientY - dial.y0), gain = 0.0035 / (e.shiftKey ? 5 : 1 + Math.min(4, low / 60));
+        aim += (e.clientX - dial.lastX) * gain; dial.lastX = e.clientX;
+        const fine = gain < 0.0025;
+        if (fine !== dial.fine) { dial.fine = fine; aimMode = fine ? 'fine' : 'quick'; aimModeAt = performance.now(); }
+      }
       else if (dial?.fine) {
         // moving the butt sideways turns the cue a quarter as much as it would at that distance: a long, slow lever
         const mx = x - dial.sx, my = y - dial.sy, side = -mx * Math.sin(dial.aim0) + my * Math.cos(dial.aim0);
@@ -1431,7 +1498,7 @@ UI.billiards = (() => {
           <button id="blPush" hidden aria-pressed="false" title="9-ball: the first shot after the break may be a push-out. It needn't hit anything; your rival then shoots from there or hands it back.">🔀 Push out</button>
           <button id="blPass" hidden title="Make your rival shoot from where their push-out left the balls">↩️ Hand it back</button></div>
         <div id="blScrub" class="bl-scrub" hidden><button id="blScrubBack" aria-label="Back one frame">⏮</button><button id="blScrubPlay" aria-label="Pause or play">⏸</button><button id="blScrubFwd" aria-label="Forward one frame">⏭</button>
-          <input id="blScrubRange" type="range" min="0" max="100" value="0" aria-label="Replay position"></div>
+          <input id="blScrubRange" type="range" min="0" max="100" value="0" aria-label="Replay position"><small id="blScrubShot" class="bl-scrubshot"></small></div>
         <div id="blFoul" class="bl-foul" hidden role="status"></div>
         <div id="blPotted" class="bl-potted" hidden aria-label="Balls potted"></div>
         <div id="blChip" class="bl-chip" hidden aria-live="polite"></div>
@@ -1447,6 +1514,7 @@ UI.billiards = (() => {
           aria-label="Where the cue strikes the cue ball (arrow keys move it, 0 centres it)"
           title="Tap where the cue hits the cue ball: high = follow, low = draw (back spin), left or right = side spin off the cushions. Double-tap to centre."><i id="blTip"></i></div>
           <small id="blSpinVal">centre</small>
+          <span class="bl-presets" role="group" aria-label="Quick spin"><button type="button" data-tip="0,-0.6" title="Follow: hit high, the cue ball rolls on after the hit">⤒ Follow</button><button type="button" data-tip="0,0" title="Stun: a centre hit, it stops dead on a straight shot">● Stun</button><button type="button" data-tip="0,0.6" title="Draw: hit low, the cue ball comes back">⤓ Draw</button></span>
           <label class="bl-elev" title="Raise the butt of the cue: with side spin the cue ball curves toward the side you hit (a swerve; steep, a massé)">⤴
             <input id="blElev" type="range" min="0" max="60" step="5" value="0" aria-label="Cue elevation"><span id="blElevVal">level</span></label></div>
         <button id="blShoot" class="primary">🎱 Shoot</button>
@@ -1460,7 +1528,7 @@ UI.billiards = (() => {
         <select id="blTableVol"><option value="normal">Normal</option><option value="quiet">Quiet</option><option value="off">Off</option></select></label>
       <label class="bl-tablevol" title="In the behind-the-cue view, rise up over the table while the balls run, then drop back behind the cue.">🎥 Follow the shot
         <input type="checkbox" id="blShotCam"></label>
-      <p class="hint left bl-keys">Keys: ← → turn the cue (hold to turn faster, Shift for fine aim) · ↑ ↓ or 1–9, 0 power · Space shoots · W A S D move the cue ball in hand · C switches the 3D camera · hold V to peek from above · Z zooms on the cue ball (or use the mouse wheel). Tap a ball to aim straight at it.</p></div>`;
+      <p class="hint left bl-keys">Keys: ← → turn the cue (hold to turn faster, Shift for fine aim) · ↑ ↓ or 1–9, 0 power · Space shoots · W A S D move the cue ball in hand · C switches the 3D camera · hold V to peek from above · Z zooms on the cue ball (or use the mouse wheel) · [ ] raise or lower the cue · R centre hit. Tap a ball to aim straight at it. Behind the cue, Shift (or sliding your finger down first) turns finer.</p></div>`;
     const c = $('blCanvas');
     c.style.touchAction = 'none';
     c.addEventListener('pointerdown', (e) => pointer(e, 'down'));
@@ -1512,6 +1580,8 @@ UI.billiards = (() => {
     pad.onpointermove = (e) => padDrag && padAt(e);
     pad.onpointerup = pad.onpointercancel = () => { padDrag = false; };
     pad.ondblclick = () => canShoot() && setTip(0, 0);
+    // #1503: one tap for the common hits (they keep any side spin already set)
+    for (const btn of main.querySelectorAll('.bl-presets button')) btn.onclick = () => { if (!canShoot()) return; const [, fy] = btn.dataset.tip.split(',').map(Number); setTip(english, fy); };
     pad.onkeydown = (e) => {
       if (!canShoot()) return;
       const step = { ArrowLeft: [-0.2, 0], ArrowRight: [0.2, 0], ArrowUp: [0, -0.2], ArrowDown: [0, 0.2] }[e.key];
@@ -1585,6 +1655,7 @@ UI.billiards = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const b = B();
+    holdForPause();
     if (!geo || geo.focus !== document.body.classList.contains('focus')) layout();
     if (gl === null && pref('view', '3d') === '3d') load3d();
     else if (gl === null) $('blView').hidden = false;
@@ -1637,6 +1708,7 @@ UI.billiards = (() => {
     for (const id of ['blLeft', 'blRight', 'blPower']) $(id).disabled = !canShoot();
     $('blStroke').classList.toggle('off', !canShoot());
     $('blSpin').classList.toggle('off', !canShoot());
+    for (const btn of document.querySelectorAll('.bl-presets button')) btn.disabled = !canShoot();
     $('blElev').disabled = !canShoot();
     // a match: racks won, and between racks a card with the score
     $('blRackDone').hidden = !b.between;
@@ -1700,6 +1772,14 @@ UI.billiards = (() => {
       if (!g) row.append(ctx.el('span', 'hint', ' open table'));
       else dots(row, groupBalls(g));
       racks.append(row);
+    }
+    if (b.rules !== '9' && !Object.keys(b.groups).length) {   // #1513: before anyone claims a group, what's still up of each
+      for (const grp of ['solids', 'stripes']) {
+        const row = ctx.el('div', 'bl-rack bl-open');
+        row.append(ctx.el('b', '', grp === 'solids' ? '🔵 Solids' : '🟠 Stripes'));
+        dots(row, groupBalls(grp));
+        racks.append(row);
+      }
     }
     if (mine) $('blHint').textContent = `You have ${mine === 'solids' ? '🔵 solids (1–7)' : '🟠 stripes (9–15)'}. Drag to turn the cue, ◀ ▶ fine-tune.`;
   }

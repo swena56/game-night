@@ -512,7 +512,8 @@ const Billiards3D = (() => {
       m.position.set(W / 2, -30, H / 2);
     }
     const chalk = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false });
-    lay(new T.PlaneGeometry(0.4, H), chalk, 0.02).position.set(b.headX, 0.02, H / 2);
+    const headLine = lay(new T.PlaneGeometry(0.4, H), chalk.clone(), 0.02);   // #1516: its own material, lit up for a kitchen ball in hand
+    headLine.position.set(b.headX, 0.02, H / 2);
     lay(new T.CircleGeometry(0.7, 24), chalk, 0.02).position.set(W * 0.73, 0.02, H / 2);
 
     // balls: glossy, clear-coated spheres that reflect the lamps, each turned as it rolls, each with a soft
@@ -581,8 +582,10 @@ const Billiards3D = (() => {
 
     // aim guide: flat strips just above the cloth (a dashed texture for the aim line), a ghost ball, rings
     const soft = alphaTexture(T, false);  // the guide's lines fade out at their edges instead of stopping hard
+    const dashes = [];   // #1514: every dash texture made here, freed in dispose()
+    const dash = () => { const t = dashTexture(T); dashes.push(t); return t; };
     const strip = (color, opacity, dashed) => {
-      const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, map: dashed ? dashTexture(T) : null, alphaMap: soft });
+      const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, map: dashed ? dash() : null, alphaMap: soft });
       const m = new T.Mesh(new T.PlaneGeometry(1, 1), mat); m.rotation.x = -Math.PI / 2; m.renderOrder = 2;
       const g = new T.Group(); g.add(m); table.add(g); g.visible = false;
       g.set = (ax, ay, bx, by, w) => {
@@ -597,7 +600,7 @@ const Billiards3D = (() => {
     // a ribbon along a path (the engine's predicted paths bend with spin and off cushions); rebuilt only
     // when it's handed a new path
     const ribbon = (color, opacity, dashed) => {
-      const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide, map: dashed ? dashTexture(T) : null, alphaMap: soft });
+      const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide, map: dashed ? dash() : null, alphaMap: soft });
       const m = new T.Mesh(new T.BufferGeometry(), mat);
       m.renderOrder = 2; m.visible = false; m.frustumCulled = false; table.add(m);
       m.set = (pts, w) => {
@@ -629,6 +632,7 @@ const Billiards3D = (() => {
     };
     const aimLine = strip(0xffffff, 0.75, true), objLine = strip(0xffd166, 0.9, false), cueLine = strip(0xbfe9ff, 0.8, true);
     const objPath = ribbon(0xffd166, 0.9, false), cuePath = ribbon(0xbfe9ff, 0.8, true);
+    const prePath = ribbon(0xffffff, 0.75, true);   // #1499: the cue ball's way to the first ball, off a cushion
     const ghost = new T.Mesh(ballGeo, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }));
     table.add(ghost);
     // a bright rim round the ghost ball: its back faces, a little larger, show only at the edge
@@ -654,10 +658,12 @@ const Billiards3D = (() => {
     const luckyRing = ringMesh(R * 1.35, R * 1.7, 0xffd166);  // ⭐ the lucky ball's gold ring
     const callRings = b.pockets.map(([x, y, cap]) => { const m = ringMesh(cap + 2.3, cap + 3.1, 0xffd166); m.position.set(x, RAIL_TOP + 0.6, y); return m; });
     const targetRings = Array.from({ length: 7 }, () => ringMesh(R * 1.18, R * 1.42, 0xa0ffbe));   // #761: the balls you may hit first
+    // #1500: the pocket the guide says a ball drops into: green for the object ball, red for a scratch
+    const potRing = ringMesh(4.6, 5.6, 0x7dffa0), scratchRing = ringMesh(4.6, 5.6, 0xef476f);
 
     // the colours above were picked as sRGB: light works in linear, so convert them once; the overlays (aim
     // guide, ghost ball, rings) skip tone mapping so they keep exactly the colours picked
-    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, ...callRings.map((m) => m.material), ...targetRings.map((m) => m.material)]);
+    const overlays = new Set([ghost.material, ghostRim.material, arrow.material, handRing.material, luckyRing.material, objPath.material, cuePath.material, prePath.material, potRing.material, scratchRing.material, headLine.material, ...callRings.map((m) => m.material), ...targetRings.map((m) => m.material)]);
     scene.traverse((o) => {
       const m = o.material;
       if (!m || m.userData.lin) return;
@@ -868,6 +874,14 @@ const Billiards3D = (() => {
           need = Math.max(need, Math.atan2(RAIL_TOP + 0.45 + r - (R + lift0), d));
         }
         need = Math.min(0.55, need);
+        // #1501: and over any ball lying under the cue behind the cue ball (its top is 2R above the cloth)
+        for (const [n, bx, by] of st.balls) {
+          if (n === 0) continue;
+          const d = -((bx - s.x) * ux + (by - s.y) * uy) - pull, across = Math.abs(-(bx - s.x) * uy + (by - s.y) * ux);
+          if (d < 0.5 || d > 141) continue;
+          const r = d < 84.77 ? 0.53 + (0.42 * Math.max(0, d - 2.77)) / 82 : buttR(d);
+          if (across < R + r + 0.2) need = Math.max(need, Math.min(1.1, Math.atan2(2 * R + 0.3 + r - (R + lift0), d)));
+        }
         need = Math.max(need, ((s.elev || 0) * Math.PI) / 180);   // #758: a raised butt (swerve, massé) shows on the stick
         cueNeed = need;
         cueLift = cueLift == null ? need : cueLift + (need - cueLift) * Math.min(1, dt * 12);
@@ -876,7 +890,8 @@ const Billiards3D = (() => {
       }
       const lifting = !!s && cueLift !== cueNeed;
       const gd = st.guide;
-      aimLine.visible = objLine.visible = cueLine.visible = objPath.visible = cuePath.visible = ghost.visible = arrow.visible = false;
+      aimLine.visible = objLine.visible = cueLine.visible = objPath.visible = cuePath.visible = prePath.visible = ghost.visible = arrow.visible = false;
+      potRing.visible = scratchRing.visible = false;
       if (gd && gd.mode !== 'off') {
         const [cx, cy] = gd.cue, [gx, gy] = gd.g, full = gd.mode === 'full', L = Math.hypot(gx - cx, gy - cy) || 1;
         const light = gd.mode === 'light';  // #50: the ghost ball and a short hint of the object ball's line
@@ -894,6 +909,9 @@ const Billiards3D = (() => {
             pointArrow([[bx, by], [bx + (nx / n) * 9, by + (ny / n) * 9]]);
           }
         } else if (full) {
+          if (gd.pre) { aimLine.visible = false; prePath.set(gd.pre, 0.45 + pw * 0.7); }   // #1499
+          const rimAt = (m, k) => { const q = k != null && b.pockets[k]; if (!q) return; m.visible = true; m.position.set(q[0], RAIL_TOP + 0.7, q[1]); m.material.opacity = 0.65 + 0.3 * Math.sin(now / 160); };
+          rimAt(potRing, gd.pot); rimAt(scratchRing, gd.scratchAt);   // #1500
           ghost.visible = true; ghost.position.set(gx, R, gy);
           // red: the cue ball would drop; fainter: it runs out of pace and stops here
           ghost.material.color.set(gd.scratch ? 0xef476f : 0xffffff); ghost.material.opacity = gd.stop ? 0.12 : 0.22;
@@ -909,6 +927,8 @@ const Billiards3D = (() => {
           if (gd.deflect) cueLine.set(gx, gy, gx + gd.deflect[0], gy + gd.deflect[1], 0.55);
         }
       }
+      headLine.material.opacity = st.kitchen ? 0.5 + 0.25 * Math.sin(now / 300) : 0.22;   // #1516
+      headLine.material.color.set(st.kitchen ? 0xffd166 : 0xffffff);
       const lk = st.lucky != null && st.balls.find(([n]) => n === st.lucky);
       luckyRing.visible = !!lk;
       if (lk) { luckyRing.position.set(lk[1], 0.1, lk[2]); luckyRing.material.opacity = 0.65 + 0.3 * Math.sin(now / 300); }
@@ -961,7 +981,7 @@ const Billiards3D = (() => {
       const k = frameKey(st, s, gd);   // #765: a cheap rolling hash, no JSON per frame
       // (once the balls stop, one more frame at full resolution: the shot may have drawn at a lower one)
       const busy = st.animating || falling.length || moving || fxOn || shaking || streaks || lifting;
-      if (k === key && !busy && sharp && !(st.callAll && st.call == null)) return;
+      if (k === key && !busy && sharp && !(st.callAll && st.call == null) && !st.kitchen && !(gd?.pot != null || gd?.scratchAt != null)) return;
       key = k; sharp = !busy;
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);
     }
@@ -976,6 +996,7 @@ const Billiards3D = (() => {
       if (gd) {
         add(gd.mode); add(gd.g[0]); add(gd.g[1]); add(gd.objPath?.length); add(gd.cuePath?.length);
         const e = gd.cuePath?.at(-1); if (e) { add(e[0]); add(e[1]); }
+        add(gd.pre?.length); add(gd.pot); add(gd.scratchAt);
       } else add(-2);
       if (st.ring) { add(st.ring.x); add(st.ring.y); add(st.ring.ok); } else add(-3);
       add(st.call); add(st.hover); add(st.targets?.length); add(mode === 'cue' ? 1 : 0);
@@ -1009,6 +1030,7 @@ const Billiards3D = (() => {
     function dispose() {
       scene.traverse((o) => { o.geometry?.dispose(); const m = o.material; if (m) { m.map?.dispose(); m.bumpMap?.dispose(); m.dispose(); } });
       env.dispose(); macro.dispose(); glow.dispose(); fade.dispose(); soft.dispose(); maple.dispose();
+      for (const t of dashes) t.dispose();
       renderer.dispose(); canvas.remove();
     }
     return { canvas, resize, render, pick, setMode, setZoom, setYaw, yaw: () => yaw, dispose, effect, mode: () => mode, panOf, screenOf };
