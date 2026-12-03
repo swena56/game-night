@@ -30,6 +30,8 @@ UI.seabattle = (() => {
       </div>
       <div id="sbFire">
         <div class="row sb-tools"><button id="sbSonar" class="big">📡 Use sonar</button><button id="sbTorp" class="big" hidden>💥 Torpedo</button></div>
+        <p class="hint left">Target key: blank = untried · M = miss · H = hit · S = sunk.</p>
+        <div id="sbScanLog" class="sb-scan-log" hidden></div>
         <div id="sbReview" class="hint left" hidden></div>
         <div id="sbFleets" class="hint left"></div>
       </div></div>`;
@@ -73,7 +75,11 @@ UI.seabattle = (() => {
       for (let i = 0; i < n * n; i++) {
         const cell = document.createElement('button');
         cell.className = 'sea-cell';
-        cell.onclick = () => (id === 'sbEnemy' ? onEnemy(i) : onMine(i));
+        if (id === 'sbEnemy' && (i < n || i % n === 0)) cell.dataset.edge = `${i % n === 0 ? 'ABCDEFGHIJKL'[Math.floor(i / n)] : ''}${i < n ? i % n + 1 : ''}`;
+        cell.onclick = () => {
+          if (id === 'sbEnemy') { if (cell.getAttribute('aria-disabled') !== 'true') onEnemy(i); }
+          else onMine(i);
+        };
         cell.setAttribute('aria-label', `${'ABCDEFGHIJKL'[Math.floor(i / n)]}${i % n + 1}`);
         grid.append(cell);
       }
@@ -157,7 +163,11 @@ UI.seabattle = (() => {
     const shots = new Map(sea.myShots.map(([r, c, v]) => [`${r},${c}`, v]));
     const revealed = new Set(sea.enemy.filter((s) => s.cells).flatMap((s) => s.cells.map((x) => x.join())));
     const scanned = new Map();
-    for (const [r, c, n] of sea.scans) for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) scanned.set(`${y},${x}`, n);
+    for (const [r, c, n] of sea.scans) for (let y = Math.max(0, r - 1); y <= Math.min(N - 1, r + 1); y++) for (let x = Math.max(0, c - 1); x <= Math.min(N - 1, c + 1); x++) {
+      const key = `${y},${x}`, records = scanned.get(key) || [];
+      records.push({ centre: `${'ABCDEFGHIJKL'[r]}${c + 1}`, count: n });
+      scanned.set(key, records);
+    }
     const scanCentre = new Map(sea.scans.map(([r, c, n]) => [`${r},${c}`, n]));
     const enemyHull = hulls(sea.enemy.map((x) => x.cells), new Map());
     const newOut = seenShots != null && sea.myShots.length > seenShots;
@@ -167,8 +177,14 @@ UI.seabattle = (() => {
       cell.className = 'sea-cell' + (revealed.has(k) ? ' ship ' + (enemyHull.get(k) || '') : '') + (v === 'sunk' ? ' sunk' : '') + (scanned.has(k) ? ' scanned' : '')
         + (isLast ? ' last' : '') + (isLast && newOut ? (v === 'miss' ? ' plop' : ' boom') : '');
       cell.textContent = scanCentre.has(k) && !v ? String(scanCentre.get(k)) : '';
+      const row = Math.floor(i / N), col = i % N;
+      cell.dataset.result = v || 'untried';
+      const scanInfo = (scanned.get(k) || []).map(x => `sonar centered ${x.centre}, ${x.count} ship squares in scan`).join('; ');
+      cell.setAttribute('aria-label', `Target row ${'ABCDEFGHIJKL'[row]}, column ${col + 1}: ${v || 'untried'}${scanInfo ? `; ${scanInfo}` : ''}`);
+      cell.title = v ? v[0].toUpperCase() + v.slice(1) : 'Untried';
       if (v) { cell.classList.add(v === 'miss' ? 'peg-miss' : 'peg-hit'); cell.title = v === 'miss' ? 'Miss' : v === 'sunk' ? 'Sunk' : 'Hit'; }
-      cell.disabled = !ctx.myTurn || (!!v && !sonarMode && !torp);
+      cell.disabled = false; // keep previous shots reachable for keyboard and screen-reader review
+      cell.setAttribute('aria-disabled', String(!ctx.myTurn || (!!v && !sonarMode && !torp)));
     }
 
     // sounds: a splash for a miss, a boom for a hit, and a callout when a ship goes down
@@ -210,6 +226,16 @@ UI.seabattle = (() => {
     $('sbTorp').disabled = !ctx.myTurn;
     $('sbTorp').classList.toggle('on', !!torp);
     $('sbTorp').textContent = torp === 'h' ? '💥 Torpedo ↔' : torp === 'v' ? '💥 Torpedo ↕' : '💥 Torpedo';
+    const scanLog = $('sbScanLog');
+    scanLog.hidden = !sea.scans.length;
+    scanLog.innerHTML = '';
+    if (sea.scans.length) {
+      scanLog.append(ctx.el('b', '', 'Your sonar scans'));
+      for (const [r, c, count] of sea.scans) {
+        const coord = (y, x) => `${'ABCDEFGHIJKL'[y]}${x + 1}`;
+        scanLog.append(ctx.el('div', '', `${coord(r, c)}: ${coord(Math.max(0, r - 1), Math.max(0, c - 1))}–${coord(Math.min(N - 1, r + 1), Math.min(N - 1, c + 1))}, ${count} ship squares (scan, not a hit)`));
+      }
+    }
     $('sbEnemy').classList.toggle('torp', !!torp);
     if (torp && torpAim >= 0) paintAim(torpAim);   // keep the previewed line through a redraw
     // each fleet as ship silhouettes, one segment per square: hit squares of your own ships are marked,
