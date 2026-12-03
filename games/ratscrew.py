@@ -51,6 +51,7 @@ class Ratscrew(CardGame):
         self.slaps = [0] * self.n
         self.challenge = None      # {by, left}
         self.flash = None
+        self.last_pile = None
         self.react = {}
         self.flips = 0
         self.ends = time.time() + self.s["limit"] if self.s.get("limit") else None
@@ -137,7 +138,7 @@ class Ratscrew(CardGame):
         ch = self.challenge
         if ch and self.pending_next is None:
             w = ch["by"]
-            self.take(w, f"🃏 {self.nm(w)}'s face card wins: they take the pile ({len(self.pile)}).")
+            self.take(w, f"🃏 {self.nm(w)}'s face card wins: they take the pile ({len(self.pile)}).", "unanswered face-card challenge")
             return
         if self.end_check():
             return
@@ -151,7 +152,8 @@ class Ratscrew(CardGame):
         if self.auto(nxt):
             self.room.bot_at = time.time() + random.uniform(0.3, 0.7)
 
-    def take(self, w, text):
+    def take(self, w, text, reason):
+        self.last_pile = {"winner": w, "name": self.nm(w), "reason": reason, "count": len(self.pile)}
         self.piles[w] += self.pile
         self.pile = []
         self.challenge = None
@@ -183,7 +185,7 @@ class Ratscrew(CardGame):
                 self.award(self.pl(i), "fast")
             self.moment(f"{'💍' if kind == 'marriage' else '👋'} {self.nm(i)} slaps the {kind}!", "good", "crack")
             self.room.deadline = None
-            return self.take(i, f"👋 {self.nm(i)} slaps the {kind} and takes {len(self.pile)} cards.")
+            return self.take(i, f"👋 {self.nm(i)} slaps the {kind} and takes {len(self.pile)} cards.", f"{kind} slap")
         if not self.piles[i]:
             raise GameError("Nothing to burn: wait for a real slap.")
         c = self.piles[i].pop(0)
@@ -251,12 +253,24 @@ class Ratscrew(CardGame):
         label = f"{len(self.pile)} cards"
         if ch:
             label += f" · {self.nm(ch['by'])}'s {rank(self.pile[-1]) if rank(self.pile[-1]) in TRIES else 'face card'} challenge"
+        variant = self.variant()
+        if variant == "beggar":
+            rules = "No slaps. Face-card challenges: J 1, Q 2, K 3, A 4 attempts."
+        elif variant == "slapjack":
+            rules = "Slap jacks. No face-card challenges."
+        elif variant == "snap":
+            rules = "Slap matching consecutive ranks (pairs). No face-card challenges."
+        else:
+            rules = "Slap doubles (7 7)" + (" and sandwiches (7 4 7)" if self.s.get("slaps", "both") == "both" else "")
+            rules += (", and marriages (K Q or Q K)." if self.s.get("marriage") else ".")
+            rules += " Face-card challenges: J 1, Q 2, K 3, A 4 attempts."
+        recap = getattr(self, "last_pile", None)
+        if recap:
+            rules += f"\nLast pile: {recap['name']} collected {recap['count']} cards — {recap['reason']}."
         t = {"info": info, "piles": [{"cards": self.pile[-3:], "fan": True, "label": label}],
              "banner": self.flash or (f"Answer within {ch['left']}!" if ch and self.stage == "flip" else None),
              "scores": {"title": "Cards", "rows": [{"seat": k, "value": len(self.piles[k])} for k in sorted(range(self.n), key=lambda k: -len(self.piles[k]))],
-                        "hint": {"beggar": "Face cards demand an answer: J 1, Q 2, K 3, A 4.", "slapjack": "Slap every jack!", "snap": "Slap two of a kind in a row!"}.get(
-                            self.variant(), "Slap doubles (7 7)" + (" and sandwiches (7 4 7)" if self.s.get("slaps", "both") == "both" else "")
-                            + (", and marriages (K Q)." if self.s.get("marriage") else "."))}}
+                        "hint": rules}}
         if self.ends:
             t["scores"]["hint"] += f" {max(0, int(self.ends - time.time())) // 60}:{max(0, int(self.ends - time.time())) % 60:02d} left."
         if i is None:
