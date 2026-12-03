@@ -47,7 +47,16 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
       const k = (i - (t.me ?? 0) + t.n) % t.n, a = (k * 2 * Math.PI) / t.n;
       return { k, x: -Math.sin(a), y: Math.cos(a) };
     }
-    const send = (a) => { if (!a) return; const { type, ...rest } = a; ctx.quiet(ctx.act(type, rest)); };
+    const send = (a) => {
+      if (!a) return;
+      const table = t, screen = R.table, actionCtx = ctx;
+      const dispatch = () => { const { type, ...rest } = a; actionCtx.quiet(actionCtx.act(type, rest)); };
+      const confirmation = hooks.confirmAction?.(a, table, actionCtx);
+      if (confirmation == null) return dispatch();
+      Promise.resolve(confirmation).then(ok => {
+        if (ok && screen?.isConnected && (t === table || hooks.confirmStillValid?.(a, table, t))) dispatch();
+      });
+    };
     const place = (node, at) => { node.style.setProperty('--x', at.x.toFixed(3)); node.style.setProperty('--y', at.y.toFixed(3)); };
 
     function render(s, c) {

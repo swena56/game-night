@@ -332,7 +332,9 @@ class Gin(CardGame):
                 moves.append({"card": c, "label": "Discard", "a": {"type": "discard", "card": c}})
                 label = self.knock_label(self.hands[i], c)
                 if label:
-                    moves.append({"card": c, "label": label, "a": {"type": "discard", "card": c, "knock": True}})
+                    moves.append({"card": c, "label": label, "review": {"discard": pretty(c),
+                                 "deadwood": best([x for x in self.hands[i] if x != c])[0], "estimate": label},
+                                  "a": {"type": "discard", "card": c, "knock": True}})
             t["moves"] = moves
             t["turnText"] = "🗑️ Discard (or knock)"
         return t
