@@ -217,3 +217,20 @@
   text-shadow: 0 0 9px #80e76065;
 }
 .mw-basketball .gl3-retry { top: auto; right: auto; bottom: 8px; left: 8px; }
+
+/* #742/#746: what the flick will be, shown while swiping */
+.mw-shotbadge { position: absolute; z-index: 3; left: 50%; bottom: 34%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px;
+  background: #0d1a22e8; color: #a9f3ff; border: 1px solid #57e6ff88; font: 800 13px/1.2 system-ui, sans-serif; letter-spacing: .06em; pointer-events: none; white-space: nowrap; }
+.mw-shotbadge[data-mode="bank"] { color: #ffc28a; border-color: #ffa35a; }
+.mw-shotbadge[data-mode="floater"] { color: #dcc6ff; border-color: #c8a2ff; }
+/* #753: a gold sweet-spot band around the power target, and a compact streak badge */
+.mw-power-mark::before { content: ''; position: absolute; left: -1px; right: -1px; top: -6px; bottom: -6px; background: #ffdf7240; border-top: 1px solid #ffdf72aa; border-bottom: 1px solid #ffdf72aa; }
+.mw-hud .mw-streak, .mw-hud .mw-rank { align-self: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mw-hud .mw-streak.on { background: #a73e2de8; color: #fff2da; }
+.mw-hud .mw-rank.lead { color: #aaff9d; }
+@media (min-width: 861px) { .mw-hud .mw-streak { display: none; } }
+/* #751: the run's numbers on the done card */
+.mw-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 6px 0 10px; }
+.mw-stat { display: grid; justify-items: center; padding: 6px 4px; border-radius: 10px; background: #ffffff0d; }
+.mw-stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.mw-stat small { font-size: 11px; opacity: .75; }

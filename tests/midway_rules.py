@@ -224,8 +224,8 @@ for _ in range(5):
     got.append((sh["pts"], sh["hot"]))
     check("every shot in the streak scored", sh["hoop"] == 0 and not sh["jack"], str(sh))
 check("the hot hand starts on the fourth basket, and a clean swish on it pays one more",
-      got == [(1, False), (1, False), (1, False), (3, True), (3, True)], str(got))
-check("the score counts the bonuses", a.g.booth_pts == 9)
+      got == [(1, False), (1, False), (1, False), (3, True), (3 + M.MONEY_BONUS, True)], str(got))
+check("the score counts the bonuses (the fifth is the money ball, #752)", a.g.booth_pts == 9 + M.MONEY_BONUS)
 sh = throw(g, a, -moving_hoop_x(), hoop_y)
 check("a shot on the opposite side misses", sh["hoop"] is None and sh["pts"] == 0 and a.g.streak == 0)
 import random as _rr
@@ -350,7 +350,7 @@ check("basketball: baskets before the hot hand pay one point each", [s_["pts"] f
 sh = throw(g, a, 0, hoop_y)
 check("basketball: a swish on the hot hand pays double plus one", sh["hot"] and sh["swish"] and sh["pts"] == 3, str(sh["pts"]))
 sh = throw(g, a, 0.04, M.HOOP_BANK_LOFT)
-check("basketball: a bank on the hot hand pays double with no swish bonus", sh["hot"] and sh["bank"] and sh["pts"] == 2, str(sh["pts"]))
+check("basketball: a bank on the hot hand pays double with no swish bonus (+1 money ball, #752)", sh["hot"] and sh["bank"] and sh["money"] and sh["pts"] == 2 + M.MONEY_BONUS, str(sh["pts"]))
 sh = throw(g, a, 0.3, hoop_y)
 check("basketball: a miss ends the hot hand", sh["pts"] == 0 and a.g.streak == 0)
 sh = throw(g, a, 0, hoop_y)
@@ -415,6 +415,47 @@ msg = r.log[-1]["text"]
 check("standalone Basketball finish names Basketball",
       r.phase == "over" and "wins Basketball" in msg and "Midway Night" not in msg,
       msg)
+
+# #748 (checked, no change needed): when the rim shoves a ball onto the glass, the board rebound is taken at the same
+# instant, so no keyframe is left pinned to the glass still heading into it
+stuck = glass_after_rim = 0
+rr = random.Random(1)
+for _ in range(2500):
+    path = M.hoop_sim(rr.uniform(-0.68, 0.68), rr.uniform(-0.45, 0.45), rr.uniform(0.6, 1.5), rr.uniform(0, 10),
+                      rr.choice([0, M.HOOP_TRAVEL]), spin=rr.uniform(-1, 1), backspin=rr.choice([0, rr.random()]))["path"]
+    for i, k in enumerate(path[1:], 1):
+        if k[3] <= M.SIM_BOARD_Z + 1e-6 and k[6] < 0:
+            stuck += 1
+        if k[7] in ("board", "wall") and path[i - 1][7] == "rim" and k[0] == path[i - 1][0]:
+            glass_after_rim += 1
+check("#748 no keyframe is pinned to the glass moving into it", stuck == 0, f"{stuck} pinned, {glass_after_rim} rim-to-glass rebounds")
+
+# #750, #752, #757: buzzer-beaters, the money ball, bots bank after a swish and hurry late
+r, g, (a, b) = game(booth_type="hoops", hoop_scoring="combo")
+g.on_timeout()
+g.rng = Still()
+_, hoop_y, _, _, _ = M.HOOPS[0]
+shots = [throw(g, a, 0, hoop_y) for _ in range(M.MONEY_EVERY)]
+check("#752 only every fifth shot is the money ball", [bool(x.get("money")) for x in shots] == [False] * (M.MONEY_EVERY - 1) + [True])
+check("#751 the view carries the best streak", g.view(a)["midway"]["booths"][a.id]["bestStreak"] == M.MONEY_EVERY)
+r.deadline = time.time() + 0.2
+sh = throw(g, a, 0, hoop_y)
+check("#750 a shot still flying at the buzzer is marked and still scores", sh.get("buzzer") and sh["pts"] > 0, str(sh.get("pts")))
+r.deadline = time.time() + 30
+b.bot = "hard"
+b.g.shots = [{"swish": True}]
+b.g.next_at = 0
+seen = {}
+orig = g.throw
+g.throw = lambda p, aim, power, **k: seen.update(k)
+g.bot_tick()
+check("#757 a bot banks its shot after a swish", seen.get("mode") == "bank", seen)
+r.deadline = time.time() + 5
+b.g.next_at = 0
+g.bot_tick()
+lo, hi = M.BOT_PACE["hard"]
+check("#757 bots shoot faster in the last 10 seconds", b.g.next_at - time.time() < hi * 0.75)
+g.throw = orig
 
 print("\nall ok" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

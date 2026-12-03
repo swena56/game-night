@@ -71,6 +71,8 @@ HOOP_FLOATER_TIME = 1.15
 HOOP_BANK_LOFT = 1.12
 HOOP_BANK_FLIGHT = 0.8781  # time for a centered bank at HOOP_BANK_LOFT to reach the net
 HOOP_COMBO_BONUS = 3
+MONEY_EVERY = 5           # #752: every fifth shot is the gold money ball, +1 if it drops
+MONEY_BONUS = 1
 RAIL_LIMIT = 0.765        # furthest ball-centre reach before the side rail: the ramp's wall less the ball's radius
 RAIL_BOUNCE = 0.55
 
@@ -600,6 +602,12 @@ class Midway(Game):
         if kind == "hoops" and shot["bank"] and self.bank_ready(g):
             shot["combo"] = HOOP_COMBO_BONUS
             pts += HOOP_COMBO_BONUS
+        if kind == "hoops" and len(g.shots) % MONEY_EVERY == MONEY_EVERY - 1:
+            shot["money"] = True          # #752: the gold ball
+            if good:
+                pts += MONEY_BONUS
+        if kind == "hoops" and self.room.deadline is not None and now + shot["landAt"] >= self.room.deadline:
+            shot["buzzer"] = True         # #750: still in the air when the clock runs out; it counts
         g.streak = g.streak + 1 if good else 0
         g.best_streak = max(g.best_streak, g.streak)
         if jack:
@@ -622,6 +630,8 @@ class Midway(Game):
         elif kind == "rings":
             what = f"rings a {dict(g='green', b='blue', r='red')[self.colours[shot['b']]]} bottle" if shot["b"] is not None else "misses"
         elif kind == "hoops":
+            if shot.get("buzzer") and shot["hoop"] is not None:
+                self.moment(f"🚨 {nm} beats the buzzer!", "gold", "good", at=at)
             what = ("completes a swish-and-bank combo" if shot.get("combo") else
                     "sinks a basket" if shot["hoop"] is not None else "misses the basket")
         else:
@@ -727,8 +737,10 @@ class Midway(Game):
             if self.can_bot_throw(o, now):
                 aim, power = self.plan(o)
                 lo, hi = BOT_PACE.get(o.bot, BOT_PACE["normal"])
-                o.g.next_at = now + random.uniform(lo, hi)
-                self.throw(o, aim, power)
+                hurry = self.kind == "hoops" and self.room.deadline is not None and self.room.deadline - now < 10
+                o.g.next_at = now + random.uniform(lo, hi) * (0.72 if hurry else 1)   # #757: quicker in the last 10 s
+                mode = "bank" if self.kind == "hoops" and self.bank_ready(o.g) else ""   # #757: bank after a swish
+                self.throw(o, aim, power, mode=mode)
 
     def targets(self, o):
         """[(name, x, y)] spots on this booth worth aiming at, in its own metres."""
@@ -832,7 +844,8 @@ class Midway(Game):
         for o in self.players():
             g = o.g
             booths[o.id] = {"tickets": g.tickets, "jackpots": g.jackpots, "left": None if self.kind == "hoops" else g.left, "streak": g.streak,
-                            "pts": g.booth_pts, "shots": g.shots, "cans": g.cans, "stacks": g.stacks, "out": o.eliminated}
+                            "pts": g.booth_pts, "shots": g.shots, "cans": g.cans, "stacks": g.stacks, "out": o.eliminated,
+                            "bestStreak": g.best_streak}
         kind = self.kind
         layout = ({"jack": list(self.jack)} if kind == "skee" else
                   {"colours": self.colours, "jack": self.jack} if kind == "rings" else {"jack": self.jack})
@@ -844,7 +857,7 @@ class Midway(Game):
                 "pts": CAN_PTS, "sweep": SWEEP})
         if kind == "hoops":
             geo = {"map": BB_MAP, "hoops": HOOPS, "travel": self.hoop_travel, "period": HOOP_PERIOD,
-                   "centerPause": HOOP_CENTER_PAUSE}
+                   "centerPause": HOOP_CENTER_PAUSE, "moneyEvery": MONEY_EVERY, "moneyBonus": MONEY_BONUS}
             if self.hoop_combos:
                 geo["combo"] = {"bonus": HOOP_COMBO_BONUS, "swishPower": HOOPS[0][1] / BB_MAP[1],
                                 "bankPower": HOOP_BANK_LOFT / BB_MAP[1]}

@@ -6,9 +6,9 @@ UI.midway = (() => {
   let anims = [], seen = new Set(), watchId = null, watchKey = '', lastV = null, goAt = 0, endAt = 0, hoopAt = 0;
   let basketballRound;
   let bestBasketballRun = false;
-  let charge, cancelCharge, heldBall = false, pendingShots = [], netStrike = null, rimStrikeAt = -Infinity;
+  let charge, cancelCharge, heldBall = false, pendingShots = [], netStrike = null, rimStrikeAt = -Infinity, boardStrike = null;
   let aim = 0, power = 0.5, swipe = null, lastThrow = 0, popT = 0, lastDraw = 0, lastTick = 0, fallAt = [];
-  let shotSpin = 0, shotBackspin = 0, shotMode = '';
+  let shotSpin = 0, shotBackspin = 0, shotMode = '', pageKeys = null;
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const basketballSwipeMode = (dx, dy, dragRange, height) => {
@@ -60,13 +60,32 @@ UI.midway = (() => {
         distance = d;
       }
     }
+    if (!best && y > rect.height * 0.5) {   // #743: a touch near the rack (not quite on a ball) takes the nearest one
+      for (const target of rackTargets) {
+        if (!target.ball.ready || !rackBalls.includes(target.ball)) continue;
+        const d = Math.abs(target.x - x) + Math.abs(target.y - y) * 0.5;
+        if (d < distance) { best = target.ball; distance = d; }
+      }
+    }
     if (!best) return;
+    hold(best);
+  }
+  function hold(best) {
     heldBall = best;
     heldBallX = best.x;
     aim = 0;
     rackBalls = takeRackBall(rackBalls, best);
     power = 0;
     controls();
+  }
+  // #744: the Shoot button (or Space/Enter on it) picks up the ready ball nearest the middle when none is in hand
+  const readyRack = () => rackBalls.filter((ball) => ball.ready && !ball.transient);
+  const canGrab = () => V?.kind === 'hoops' && canPlay() && !heldBall && readyRack().length > 0
+    && performance.now() - lastThrow > (V.gap ?? 0.8) * 1000 + 80;
+  function grabAny() {
+    if (!canGrab()) return false;
+    hold(readyRack().reduce((a, b) => (Math.abs(b.x) < Math.abs(a.x) ? b : a)));
+    return true;
   }
 
   function mount(main, side) {
@@ -78,12 +97,13 @@ UI.midway = (() => {
         <div id="mwSkeeBestCard" hidden><span>Personal best</span><strong id="mwSkeeBest">—</strong></div>
       </div>
       <div class="mw-stage" id="mwStage">
-        <div class="mw-hud"><span id="mwBooth"></span><div class="mw-display"><span id="mwScore" class="mw-score"></span><span id="mwClock" class="mw-clock"></span><span id="mwBest" class="mw-best" hidden></span></div></div>
+        <div class="mw-hud"><span id="mwBooth"></span><div class="mw-display"><span id="mwScore" class="mw-score"></span><span id="mwClock" class="mw-clock"></span><span id="mwBest" class="mw-best" hidden></span></div><span id="mwRank" class="mw-rank" hidden></span><span id="mwStreak" class="mw-streak" hidden></span></div>
+        <div class="mw-shotbadge" id="mwShotBadge" hidden></div>
         <div class="mw-sub"><span id="mwThrowCount" class="mw-balls"></span><span id="mwHot" class="mw-hot" hidden>🔥 ×2</span><span id="mwJack" class="mw-jack"></span></div>
         <div class="mw-watch" id="mwWatch" hidden></div>
         <div class="mw-count" id="mwCount" hidden></div>
         <div class="mw-pop" id="mwPop" hidden></div>
-        <div class="mw-done" id="mwDone" hidden><h3 id="mwDoneTitle"></h3><div id="mwStand"></div><div id="mwNextBooth" class="mw-next-booth" hidden></div></div>
+        <div class="mw-done" id="mwDone" hidden><h3 id="mwDoneTitle"></h3><div id="mwStats" class="mw-stats" hidden></div><div id="mwStand"></div><div id="mwNextBooth" class="mw-next-booth" hidden></div></div>
       </div>
       <div class="mw-ctl" id="mwCtl">
         <button data-a="-1" aria-label="Aim left">◀</button>
@@ -120,6 +140,7 @@ UI.midway = (() => {
     }
     cancelCharge = () => finishCharge();
     roll.addEventListener('pointerdown', (e) => {
+      if (holdToThrow() && !charge && !swipe && e.button === 0) grabAny();   // #744
       if (!holdToThrow() || !canThrow() || charge || swipe || e.button !== 0) return;
       try { roll.setPointerCapture(e.pointerId); } catch {}
       charge = { id: e.pointerId, start: performance.now(), target: roll };
@@ -130,6 +151,7 @@ UI.midway = (() => {
     roll.addEventListener('keydown', (e) => {
       if (!holdToThrow() || !chargeKey(e)) return;
       e.preventDefault();
+      if (!e.repeat && !charge && !swipe) grabAny();   // #744
       if (!e.repeat && canThrow() && !charge && !swipe) {
         charge = { id: null, start: performance.now() };
         power = 0;
@@ -146,6 +168,20 @@ UI.midway = (() => {
     roll.addEventListener('pointercancel', finishCharge);
     roll.addEventListener('lostpointercapture', finishCharge);
     window.addEventListener('blur', cancelCharge);
+    // #744: in Basketball the on-screen buttons are folded away, so Space or Enter anywhere on the page (not in a
+    // text box or on another button) picks up a ball, charges while held and shoots on release
+    pageKeys = (e) => {
+      if (V?.kind !== 'hoops' || !chargeKey(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"], dialog') || !$('mwStage')) return;
+      e.preventDefault();
+      if (e.type === 'keydown') {
+        if (e.repeat || charge || swipe) return;
+        grabAny();
+        if (canThrow()) { charge = { id: null, start: performance.now() }; power = 0; meter(); }
+      } else if (charge?.id === null) finishCharge(null, true);
+    };
+    window.addEventListener('keydown', pageKeys);
+    window.addEventListener('keyup', pageKeys);
     const stage = $('mwStage');
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
@@ -178,9 +214,9 @@ UI.midway = (() => {
         power = clamp(swipe.dy / Math.max(75, r.height * 0.42) * hoopHeightScale, 0, 1);
         shotMode = basketballSwipeMode(dx, swipe.dy, dragRange, r.height);
         if (shotMode === 'bank') power = V.geo.combo?.bankPower ?? 1 / V.geo.map[1];
-        if (swipe.lastY != null && dy < swipe.lastY && swipe.dy > r.height * 0.2) {
-          shotBackspin = clamp((swipe.lastY - dy) / Math.max(24, r.height * 0.1), 0, 1);
-        }
+        // #746: backspin needs a real dip down from the top of the flick, not a few pixels of jitter
+        const dip = swipe.dy - dy, dipMin = Math.max(14, r.height * 0.04);
+        shotBackspin = swipe.dy > r.height * 0.2 && dip > dipMin ? clamp((dip - dipMin) / Math.max(24, r.height * 0.1), 0, 1) : 0;
         swipe.lastY = dy;
         meter();
         return;
@@ -241,6 +277,7 @@ UI.midway = (() => {
   function unmount() {
     cancelCharge?.();
     window.removeEventListener('blur', cancelCharge); cancelCharge = null;
+    if (pageKeys) { window.removeEventListener('keydown', pageKeys); window.removeEventListener('keyup', pageKeys); pageKeys = null; }
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; swipe = null;
     window.Snd?.bed('mw.crowd').set(0);
   }
@@ -296,6 +333,12 @@ UI.midway = (() => {
       K.sweep(d, t, { f0: 153, f1: 147, dur: duration, vol: 0.14, type: 'sawtooth', attack: 0.018 });
       K.sweep(d, t, { f0: 310, f1: 300, dur: duration, vol: 0.05, type: 'square', attack: 0.025 });
     }),
+    // #754: a swish-and-bank combo's bright run, a rim-out rattle, a ball dropping back onto the ramp
+    combo: () => snd((t, K, d) => { [988, 1319, 1760].forEach((f, n) => K.mode(d, t + n * 0.07, f, 0.07, 0.18)); K.burst(d, t, { type: 'bandpass', f: 3000, q: 0.8, vol: 0.06, tau: 0.12, buf: 'pink' }); }),
+    rattle: () => snd((t, K, d) => { for (let n = 0; n < 4; n++) K.mode(d, t + n * 0.055, K.R(180, 240), 0.12 / (n + 1), 0.05, { f1: 130 }); }),
+    drop: () => snd((t, K, d) => { K.mode(d, t, 95, 0.16, 0.09, { f1: 70 }); K.burst(d, t, { type: 'lowpass', f: 420, q: 0.6, vol: 0.12, tau: 0.04, buf: 'brown' }); }, 0, 0.8),
+    // #755: an arena shot-clock beep for the last five seconds
+    shotClock: (last) => snd((t, K, d) => K.sweep(d, t, { f0: last ? 1046 : 880, f1: last ? 1046 : 880, dur: 0.09, vol: 0.07, type: 'square', attack: 0.004 })),
     // the bell that opens a booth
     bell: () => snd((t, K, d) => { for (let n = 0; n < 3; n++) { K.mode(d, t + n * 0.12, 1760, 0.1, 0.3); K.mode(d, t + n * 0.12, 2640, 0.04, 0.2); } }),
   };
@@ -318,7 +361,7 @@ UI.midway = (() => {
       // Show the chosen shot immediately; the server's path replaces this prediction when it arrives.
       const guess = spot(aim, power);
       pending.anim = {
-        shot: { id: -(++ballUid), t: hoopShowTime, x: guess.x, y: guess.y, startX: heldBallX, aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, hoop: null, k: 'hoops' },
+        shot: { id: -(++ballUid), t: hoopShowTime, x: guess.x, y: guess.y, startX: heldBallX, aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, hoop: null, k: 'hoops', money: moneyNext() },
         t0: performance.now(), hit: true, nextContact: 1e9, predicted: true, ball: pending.ball,
       };
       pending.anim.flightPath = basketballPath(pending.anim.shot);
@@ -338,13 +381,20 @@ UI.midway = (() => {
     controls();
   }
 
+  // #752: every fifth shot is the gold money ball (counting shots still waiting for the server)
+  function moneyNext() {
+    const every = V?.geo?.moneyEvery;
+    if (V?.kind !== 'hoops' || !every) return false;
+    return ((V.booths[V.me]?.shots.length ?? 0) + pendingShots.length) % every === every - 1;
+  }
+
   // ---------- state
   function resync() {
     // a new booth (or a different one to watch): what's already happened isn't replayed
     const b = watched();
     seen = new Set((b?.shots || []).map((s) => s.id));
     anims = [];
-    heldBall = false; pendingShots = []; netStrike = null; rackTargets = [];
+    heldBall = false; pendingShots = []; netStrike = null; boardStrike = null; rackTargets = [];
     lastRackTick = rackDebt = 0;
     rackBalls = V.kind === 'hoops'
       ? Array.from({ length: hoopRackSize }, (_, i) => rackBall((i - (hoopRackSize - 1) / 2) * 0.34))
@@ -477,6 +527,23 @@ UI.midway = (() => {
       hot.textContent = '🔥 ×2';
       hot.classList.remove('mw-hot-active');
     }
+    // #753: a compact streak badge in the top display, readable on a narrow phone
+    const streak = $('mwStreak');
+    streak.hidden = !(b && V.kind === 'hoops' && b.streak > 0 && V.stage !== 'between');
+    if (!streak.hidden) { streak.textContent = b.streak >= V.hotAt ? `🔥×2 ${b.streak}` : `🔥${b.streak}`; streak.classList.toggle('on', b.streak >= V.hotAt); }
+    // #756: with rivals, where you stand and by how much
+    const rank = $('mwRank');
+    const mine = V.booths[V.me];
+    rank.hidden = !(V.kind === 'hoops' && mine && V.seats.length > 1 && V.stage !== 'count');
+    if (!rank.hidden) {
+      const others = V.seats.filter((pid) => pid !== V.me && !V.booths[pid]?.out).map((pid) => V.booths[pid].tickets);
+      const place = 1 + others.filter((t) => t > mine.tickets).length;
+      const best = Math.max(0, ...others);
+      const gap = place === 1 ? mine.tickets - best : mine.tickets - best;
+      const ord = ['1st', '2nd', '3rd'][place - 1] || `${place}th`;
+      rank.textContent = `${ord} · ${gap > 0 ? '+' : gap < 0 ? '−' : '±'}${Math.abs(gap)}`;
+      rank.classList.toggle('lead', place === 1 && gap > 0);
+    }
     $('mwJack').textContent = V.kind === 'hoops' ? '' : V.jackBy ? `🔔 ${V.jackBy} got the jackpot` : '🔔 Jackpot up!';
     $('mwJack').classList.toggle('taken', !!V.jackBy);
     if (V.kind === 'hoops') basketballCall();
@@ -514,6 +581,21 @@ UI.midway = (() => {
     const basketball = V?.kind === 'hoops';
     const fill = $('mwPow');
     if (fill) fill.style.height = basketball && !charge && !swipe ? '0%' : percent;
+    // #742/#746: say what the flick will be (bank, floater, backspin, hook) before it is released
+    const badge = $('mwShotBadge');
+    if (badge) {
+      const parts = [];
+      if (basketball && swipe) {
+        if (shotMode === 'bank') parts.push('BANK');
+        else if (shotMode === 'floater') parts.push('FLOATER');
+        if (shotBackspin > 0.05) parts.push('↺ BACKSPIN');
+        if (Math.abs(shotSpin) > 0.15) parts.push(shotSpin < 0 ? '⤺ HOOK' : 'HOOK ⤻');
+      }
+      const text = parts.join(' · ');
+      badge.hidden = !text;
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.dataset.mode = shotMode || (shotBackspin > 0.05 ? 'spin' : '');
+    }
     const button = $('mwGo');
     if (!button) return;
     const label = holdToThrow()
@@ -546,8 +628,8 @@ UI.midway = (() => {
 
   function controls() {
     if (!V) return;
-    const go = canThrow();
-    if (!go) cancelCharge?.();
+    const go = canThrow() || canGrab();
+    if (!canThrow()) cancelCharge?.();
     $('mwCtl').classList.toggle('mw-hold', holdToThrow());
     $('mwGo').disabled = !go;
     $('mwGo').classList.toggle('mw-ready', go);
@@ -594,10 +676,10 @@ UI.midway = (() => {
   }
 
   function done() {
-    const show = V.stage === 'between' && !!V.standings;
+    const basketball = S.gameId === 'basketball';
+    const show = V.stage === 'between' && (!!V.standings || (basketball && !!V.booths[V.me]?.shots.length));   // #751: solo runs too
     $('mwDone').hidden = !show;
     if (!show) return;
-    const basketball = S.gameId === 'basketball';
     $('mwDoneTitle').textContent = basketball
       ? bestBasketballRun && V.seats.length === 1 ? '🏆 New personal best!' : '🏁 Time!'
       : `🏁 Round ${V.round} complete`;
@@ -605,6 +687,20 @@ UI.midway = (() => {
     const nextKind = V.order[V.round];
     next.hidden = basketball || !nextKind;
     next.textContent = basketball ? '' : nextKind ? `UP NEXT  ${ICON[nextKind]}  ${nextKind === 'hoops' ? 'Basketball' : ({ skee: 'Skee Roll', rings: 'Ring Toss', cans: 'Can Slam' })[nextKind]}` : 'Final round complete';
+    // #751: how the run went: accuracy, swishes, banks, money balls and the longest hot streak
+    const stats = $('mwStats');
+    const mine = V.booths[V.me] ?? watched();
+    const shots = basketball && mine ? mine.shots : [];
+    stats.hidden = !shots.length;
+    if (shots.length) {
+      const made = shots.filter((x) => x.good).length;
+      const cell = (label, value) => { const d = ctx.el('div', 'mw-stat'); d.append(ctx.el('b', '', String(value)), ctx.el('small', '', label)); return d; };
+      stats.replaceChildren(
+        cell('accuracy', `${Math.round(100 * made / shots.length)}%`), cell('made', `${made}/${shots.length}`),
+        cell('swishes', shots.filter((x) => x.swish).length), cell('banks', shots.filter((x) => x.bank).length),
+        cell('money balls', shots.filter((x) => x.money && x.good).length), cell('best streak', mine.bestStreak ?? 0));
+    }
+    if (!V.standings) { $('mwStand').replaceChildren(); return; }
     standingsCard($('mwStand'), V.standings, {
       title: basketball ? '🏀 Final score' : '🎟 Tickets',
       note: basketball ? 'Thanks for playing!' : nextKind ? 'Standings after this booth' : 'Final standings',
@@ -618,7 +714,7 @@ UI.midway = (() => {
           : { skee: 'Drag sideways to aim. Pull back and hold to charge, then release to roll. Aim for 50, 40 or 30, or the corner 100s.',
               rings: 'Swipe up to toss: a longer swipe reaches the back rows. Red bottles pay 80.',
               hoops: !watched()?.shots?.length
-                ? 'Tap a ball, then flick up to shoot. Match the gold power tick for rim-center height; the dotted arc previews your path. Flick sideways to aim.'
+                ? 'Tap a ball, then flick up to shoot. Match the gold power tick for rim-center height; the dotted arc previews your path. Flick sideways to aim. Keyboard: hold Space, let go to shoot.'
                 : V.geo.combo
                   ? 'Match the gold tick for rim-center height. Flick up for a floater, diagonally for a bank, or dip at release for backspin.'
                   : 'Tap a ball to pick it up. Match the gold tick for rim-center height; use a slight left or right flick to adjust aim.',
@@ -631,9 +727,12 @@ UI.midway = (() => {
     const words = sh.k === 'skee' ? (sh.jack ? '🔔 Jackpot!' :
       sh.where === 'short' ? 'Short · 0' : sh.rattle ? 'Rattled in!' :
         sh.where === 'cup' ? 'Corner cup!' : sh.where === 'gutter' ? 'Gutter' : 'Pocket')
-      : sh.k === 'hoops' ? (sh.combo ? 'SWISH & BANK!' : sh.mode === 'bank' ? 'BANK SHOT!' : sh.mode === 'floater' ? 'FLOATER!' : sh.swish ? 'SWISH!' : sh.bank ? 'BANK!' : sh.good ? 'BASKET' : 'MISS')
+      // the call is what happened, not the kind of flick: a bank-style flick that swished is a swish, one that missed a miss
+      : sh.k === 'hoops' ? (sh.combo ? 'SWISH & BANK!' : !sh.good ? 'MISS' : sh.bank ? 'BANK SHOT!' : sh.swish ? 'SWISH!' : sh.mode === 'floater' ? 'FLOATER!' : 'BASKET')
         : sh.k === 'rings' ? (sh.b == null ? 'Miss' : 'RINGER!') : (sh.fell.length ? `${sh.fell.length} can${sh.fell.length > 1 ? 's' : ''}` : 'Miss');
-    el.textContent = `${words}${sh.pts ? ` +${sh.pts}` : ''}${sh.hot ? ' 🔥' : ''}${sh.jack && sh.k !== 'skee' ? '  🔔 JACKPOT' : ''}${sh.sweep ? '  🥫 SWEEP' : ''}`.trim();
+    const extra = sh.k !== 'hoops' ? '' : `${sh.money && sh.good ? ' 💰' : ''}${sh.buzzer && sh.good ? ' 🚨 BUZZER BEATER' : ''}`
+      + (V.geo?.combo && sh.swish && !sh.combo && V.stage === 'play' ? '  ·  NEXT: BANK!' : '');
+    el.textContent = `${words}${sh.pts ? ` +${sh.pts}` : ''}${sh.hot ? ' 🔥' : ''}${extra}${sh.jack && sh.k !== 'skee' ? '  🔔 JACKPOT' : ''}${sh.sweep ? '  🥫 SWEEP' : ''}`.trim();
     const madeBasket = sh.k === 'hoops' && sh.hoop != null;
     el.classList.toggle('mw-made', madeBasket);
     el.classList.toggle('mw-jackpot', sh.k === 'skee' && !!sh.jack);
@@ -661,8 +760,10 @@ UI.midway = (() => {
       if (sh.hoop != null) {
         netStrike = { at: now, offset: (sh.path?.at(-1)?.[1] ?? sh.x) - (sh.targetX ?? sh.x) };
         SND.basketSwoosh(sh.swish === true && !sh.bank);
-        if (sh.hot || sh.combo) SND.basketHot();
-      } else if (!sh.path?.some((k) => k[7] === 'rim' || k[7] === 'board' || k[7] === 'wall')) SND.flop();
+        if (sh.combo) SND.combo();   // #754
+        else if (sh.hot) SND.basketHot();
+      } else if ((sh.path || []).filter((k) => k[7] === 'rim').length >= 2) SND.rattle();   // #754: rattled out
+      else if (!sh.path?.some((k) => k[7] === 'rim' || k[7] === 'board' || k[7] === 'wall')) SND.flop();
     }
     else if (sh.fell.length) {
       SND.clatter(sh.fell.length);
@@ -695,6 +796,9 @@ UI.midway = (() => {
           p.flightPath = a.flightPath;
           p.flightAge = (now - a.t0) / 1000;
           p.inFlight = true;
+          p.money = !!a.shot.money;
+          p.backspin = a.shot.backspin ?? 0;
+          p.hook = a.shot.spin ?? 0;
           basketballs.push(p);
         }
       } else fly.push({ shot: a.shot, u: Math.min(1, u), landU: HIT[a.shot.k] });
@@ -703,12 +807,15 @@ UI.midway = (() => {
     const preview = canThrow() || swipe ? { ...spot(aim, power), aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, startX: heldBall ? heldBallX : hoopHandX(aim) } : null;
     if (V.kind === 'hoops') {
       basketballs.push(...rackBalls.map((ball) => ({ ...ball, uid: ball.uid ??= ++ballUid })));
-      if (heldBall) basketballs.push({ x: heldBallX, y: 1.17, z: hoopLaunchZ, spin: heldBall.spin ?? 0, uid: heldBall.uid ??= ++ballUid });
+      if (heldBall) basketballs.push({ x: heldBallX, y: 1.17, z: hoopLaunchZ, spin: heldBall.spin ?? 0, uid: heldBall.uid ??= ++ballUid, held: true, money: moneyNext() });
     }
     const movingHoop = V.kind === 'hoops' && V.geo.travel > 0 && (V.stage === 'play' || V.stage === 'settle');
     const elapsed = movingHoop && !S.paused ? Math.max(0, (now - hoopAt) / 1000) : V.hoopElapsed ?? 0;
     const { hoopX, netDrift } = basketballHoopMotion(movingHoop ? elapsed : 0, V.geo);
+    const boardAge = boardStrike ? (now - boardStrike.at) / 1000 : Infinity;
     return {
+      boardHit: boardAge < 0.7 ? { age: boardAge, x: boardStrike.x, y: boardStrike.y } : null,   // #740
+      hot: V.kind === 'hoops' && (b?.streak ?? 0) >= V.hotAt && V.stage !== 'between',          // #749
       rack: rackBalls.filter((ball) => ball.ready && !ball.transient), hoopX, netHit, netDrift, scoreGlow, rimBounce, rimFlash, movingHoop: movingHoop && !S.paused,
       kind: V.kind, geo: V.geo, layout: V.layout, jackLive: !V.jackBy && !(V.kind === 'cans' && b?.stacks),
       shots: (b?.shots || []).filter((s) => !pending.has(s.id)), fly, basketballs, fallAt, now, preview, swiping: !!swipe, charging: !!charge, chargePower: charge ? power : 0, left: b?.left ?? 0,
@@ -790,6 +897,13 @@ UI.midway = (() => {
     return ball.parked;
   }
 
+  // #747: the rack's five resting places; a returning ball rolls for the nearest one no ball is sitting in
+  const rackSlots = [-0.68, -0.34, 0, 0.34, 0.68];   // where resync() lays out the five rack balls
+  function rackSlotFor(ball, balls) {
+    const taken = (x) => balls.some((o) => o !== ball && !o.returning && o.ready && Math.abs(o.x - x) < 0.17);
+    const free = rackSlots.filter((x) => !taken(x));
+    return (free.length ? free : rackSlots).reduce((a, b) => (Math.abs(b - ball.x) < Math.abs(a - ball.x) ? b : a));
+  }
   function stepBasketballReturn(balls) {
     if (balls.every((ball) => ball.sleeping)) return false;
     const bodies = balls.map((ball) => ({
@@ -807,7 +921,7 @@ UI.midway = (() => {
         for (let i = 0; i < 3; i++) velocity[i] -= (velocity[i] - returnFloor[i] * normalSpeed) * drag;
         // A gentle centerward bias on the final stretch guides returning balls
         // toward the middle of the backstop at an easy roll.
-        if (body.ball.returning && body.ball.z > -2.1) velocity[0] -= position[0] * 0.72 * hoopStep;
+        if (body.ball.returning && body.ball.z > -2.1) velocity[0] -= (position[0] - rackSlotFor(body.ball, balls)) * 0.72 * hoopStep;
       }
       if (!body.ball.sleeping) velocity[1] -= gravity * cabinetHeightScale * hoopStep;
     }
@@ -1044,7 +1158,8 @@ UI.midway = (() => {
       for (const path = a.shot.path; path && a.nextContact < path.length && elapsed >= path[a.nextContact][0]; a.nextContact++) {
         const kind = path[a.nextContact][7];
         if (kind === 'rim') { rimStrikeAt = now; SND.rimHit(); }
-        else if (kind === 'board' || kind === 'wall') SND.backboard();
+        else if (kind === 'board') { boardStrike = { at: now, x: path[a.nextContact][1], y: path[a.nextContact][2] }; SND.backboard(); }   // #740
+        else if (kind === 'wall') SND.backboard();
         else if (kind === 'rail') SND.backboard(0.5);
       }
       if (!a.hit && elapsed >= (a.shot.landAt ?? a.shot.t * HIT[a.shot.k])) { a.hit = true; land(a, now); }
@@ -1052,6 +1167,7 @@ UI.midway = (() => {
         const ball = a.ball ?? { transient: true };
         ball.uid = a.uid ?? ball.uid ?? ++ballUid;
         rackBalls.push(beginBasketballReturn(ball, a.shot, a.flightPath.at(-1)));
+        if (!ctx.readOnly) setTimeout(() => SND.drop(), 120);   // #754: it drops back onto the ramp
         a.returned = true;
         rackMoved = true;
       }
@@ -1101,11 +1217,14 @@ UI.midway = (() => {
       const s = Math.max(0, Math.ceil((endAt - now) / 1000));
       const txt = V.kind === 'hoops' ? String(s).padStart(2, '0') : `⏱ ${s}`;
       if (V.kind === 'hoops' ? setLed(ck, 'TIME', txt, roundLabel) : ck.textContent !== txt && (ck.textContent = txt, true)) {
-        if (s <= 5 && s > 0 && V.stage === 'play' && hasShots(V) && now - lastTick > 500) { lastTick = now; ctx.sfx?.('tickfast'); }
+        if (s <= 5 && s > 0 && V.stage === 'play' && hasShots(V) && now - lastTick > 500) {
+          lastTick = now;
+          if (V.kind === 'hoops' && !S.paused) SND.shotClock(s === 1); else ctx.sfx?.('tickfast');
+        }
       }
       ck.classList.toggle('low', s <= 5);
     } else { ck.textContent = ''; delete ck.dataset.led; }
-    if (rackBalls.filter((ball) => ball.ready && !ball.transient).length !== availableBefore || $('mwGo').disabled === canThrow()) controls();
+    if (rackBalls.filter((ball) => ball.ready && !ball.transient).length !== availableBefore || $('mwGo').disabled === (canThrow() || canGrab())) controls();
     if (charge) { power = clamp((now - charge.start) / chargeDuration(), 0, 1); meter(); }
     window.Snd?.bed('mw.crowd', crowdBed).set(S.phase === 'playing' && !S.paused ? 1 : 0);
     const sc = scene(now);
@@ -1138,7 +1257,8 @@ UI.midway = (() => {
     const renderer = GL3.renderer({}, {
       min: 0.6, frameWindow: 8, frameGap: 500, idleFullResolution: false,
       onLost: () => GL3.revive(stage, {
-        build: () => { gl?.dispose(); gl = null; return (gl = make3d(stage)); },
+        // #745: a rebuilt scene starts from the page's own ball state; stale screen targets from the lost one go
+        build: () => { gl?.dispose(); gl = null; rackTargets = []; boardStrike = null; return (gl = make3d(stage)); },
         flat: () => { flat ||= make2d(stage); },
         unflat: () => { flat?.dispose?.(); flat = null; },
       }),
@@ -1548,7 +1668,8 @@ UI.midway = (() => {
     const netColors = [new T.Color(0x73eaff), new T.Color(0xf3e4cc), new T.Color(0xffa36f), new T.Color(0xf3e4cc)];
     const hoopRimMat = std(0xff7138, { metalness: 0.55, roughness: 0.3, emissive: 0xff4a1a, emissiveIntensity: 0.08 });
     const hoopPoint = (x, y) => new T.Vector3(x, 1 + y, hoopDepth);
-    let hoopBall;
+    let hoopBall, ballMats = null, shooterSquare = null, glassRing = null;
+    const spinState = new Map(), spinQ = new T.Quaternion(), spinAxis = new T.Vector3(), spinMove = new T.Vector3();
     function basketballGeometry(model) {
       const bytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
       const geometry = new T.BufferGeometry();
@@ -1574,6 +1695,10 @@ UI.midway = (() => {
       ballMesh.scale.setScalar(hoopRadius);
       hoopBall = new T.Group();
       hoopBall.add(ballMesh);
+      // #752: the money ball's gold leather; #749: a fiery aura on the ball while the hand is hot
+      const gold = std(0xffc93c, { roughness: 0.42, metalness: 0.35, emissive: 0x8a5a00, emissiveIntensity: 0.35 });
+      const fiery = std(0xff6a1c, { roughness: 0.6, emissive: 0xff3a00, emissiveIntensity: 0.9 });
+      ballMats = { plain: ballMesh.material, money: model ? [gold, seam] : gold, hot: model ? [fiery, seam] : fiery, fiery };
       hoopBall.scale.set(1, 1 / cabinetHeightScale, 1 / cabinetDepthScale);
       hoops.add(hoopBall);
       hoopBalls.push(hoopBall);
@@ -1856,6 +1981,33 @@ UI.midway = (() => {
           std(0xffffff, { map: squareTex, roughness: 0.28, transparent: true, depthWrite: false }));
         board.position.set(0, 0.17, hoopBoardZ - hoopDepth + 0.004);
         target.add(board);
+        shooterSquare = board;
+        // #740: a ring that spreads across the glass where a bank shot strikes it
+        glassRing = new T.Mesh(new T.RingGeometry(0.05, 0.075, 40), new T.MeshBasicMaterial({
+          color: 0xbff8ff, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
+        }));
+        glassRing.visible = false; glassRing.renderOrder = 4;
+        hoops.add(glassRing);
+        // #741: a moving hoop rides a motorised rail behind the glass, with a carriage under the backboard square
+        if (geo.travel > 0) {
+          const railMetal = std(0x5d6874, { metalness: 0.8, roughness: 0.3 });
+          const span = 2 * (geo.travel + 0.22);
+          for (const dy of [0.02, 0.32]) {
+            const rail = new T.Mesh(new T.CylinderGeometry(0.012, 0.012, span, 10), railMetal);
+            rail.rotation.z = Math.PI / 2; rail.position.set(0, 1 + y + dy, hoopBoardZ - 0.05);
+            hoops.add(rail);
+          }
+          for (const side of [-1, 1]) {
+            const motor = new T.Mesh(new T.BoxGeometry(0.08, 0.36, 0.07), std(0x232a31, { metalness: 0.4, roughness: 0.5 }));
+            motor.position.set(side * (span / 2 + 0.03), 1 + y + 0.17, hoopBoardZ - 0.05);
+            hoops.add(motor);
+            const lamp = new T.Mesh(new T.SphereGeometry(0.012, 8, 6), cyan); lamp.position.set(side * (span / 2 + 0.03), 1 + y + 0.3, hoopBoardZ - 0.012);
+            hoops.add(lamp);
+          }
+          const carriage = new T.Mesh(new T.BoxGeometry(0.34, 0.36, 0.03), railMetal);
+          carriage.position.set(0, 0.17, hoopBoardZ - hoopDepth - 0.035);
+          target.add(carriage);
+        }
         const centerMark = new T.Mesh(new T.RingGeometry(0.035, 0.047, 32), cyan);
         centerMark.position.set(0, 0.17, hoopBoardZ - hoopDepth + 0.006);
         target.add(centerMark);
@@ -1900,6 +2052,11 @@ UI.midway = (() => {
         hoopNet = new T.InstancedMesh(strand, std(0xffecd3, { roughness: 0.96 }), netWeave.length * netSubdivisions);
         hoopNet.instanceMatrix.setUsage(T.DynamicDrawUsage);
         hoopNet.frustumCulled = false;
+        // #738: the strand colours never change, so they go to the GPU once, here, not every net frame
+        for (let index = 0; index < netWeave.length; index++) {
+          for (let segment = 0; segment < netSubdivisions; segment++) hoopNet.setColorAt(index * netSubdivisions + segment, netColors[index % netColors.length]);
+        }
+        if (hoopNet.instanceColor) hoopNet.instanceColor.needsUpdate = true;
         rimAssembly.add(hoopNet);
       }
     }
@@ -2094,7 +2251,21 @@ UI.midway = (() => {
         rimAssembly.position.y = sc.rimBounce ?? 0;
         rimAssembly.rotation.x = basketballRimTilt(sc.netHit);
         const flash = sc.scoreGlow ?? 0;
-        hoopRimMat.emissiveIntensity = flash * 1.7 + (sc.rimFlash ?? 0) * 0.75;
+        const fire = sc.hot && !low ? 0.35 + 0.2 * Math.sin(now / 140) : sc.hot ? 0.4 : 0;   // #749: the rim burns while the hand is hot
+        if (ballMats) ballMats.fiery.emissiveIntensity = 0.7 + fire;
+        hoopRimMat.emissiveIntensity = flash * 1.7 + (sc.rimFlash ?? 0) * 0.75 + fire;
+        // #740: the glass answers a bank: the shooter's square flashes and a ring spreads from the contact
+        const bh = sc.boardHit, bk = bh ? Math.max(0, 1 - bh.age / 0.7) : 0;
+        if (shooterSquare?.material.emissive) { shooterSquare.material.emissive.setHex(0x9ff4ff); shooterSquare.material.emissiveIntensity = bk * 1.1; }
+        if (glassRing) {
+          glassRing.visible = bk > 0.02;
+          if (glassRing.visible) {
+            const grow = 1 + bh.age * 5;
+            glassRing.position.set(bh.x, bh.y, hoopBoardZ + 0.012);
+            glassRing.scale.set(grow, grow / cabinetHeightScale, 1);
+            glassRing.material.opacity = bk * 0.9;
+          }
+        }
         if (impactHalo) {
           impactHalo.visible = (sc.rimFlash ?? 0) > 0.025;
           impactHalo.material.opacity = (sc.rimFlash ?? 0) * 0.68;
@@ -2117,12 +2288,10 @@ UI.midway = (() => {
               cord.quaternion.setFromUnitVectors(cordAxis, cordDirection.normalize());
               cord.updateMatrix();
               hoopNet.setMatrixAt(index * netSubdivisions + segment - 1, cord.matrix);
-              hoopNet.setColorAt(index * netSubdivisions + segment - 1, netColors[index % netColors.length]);
               a = b;
             }
           });
           hoopNet.instanceMatrix.needsUpdate = true;
-          if (hoopNet.instanceColor) hoopNet.instanceColor.needsUpdate = true;
         }
         while (hoopBalls.length < sc.basketballs.length) {
           const ball = hoopBall.clone();
@@ -2153,11 +2322,41 @@ UI.midway = (() => {
           shadow.scale.set(grow, grow / cabinetDepthScale, 1);
           shadow.material.opacity = clamp(0.5 - height * 0.3, 0.12, 0.5);
         });
-        sc.basketballs.forEach(({ x, y, z, spin, uid }, i) => {
-          const ball = hoopBalls[i];
-          ball.position.set(x, y, z);
-          ball.children[0].rotation.set(spin + 0.55, -1.1 + ((uid ?? i) * 0.97) % 2.2, 0.12);
+        // #739: each ball turns about the axis its own motion gives it: rolling on the ramp (up × travel), backspin
+        // in flight (the other way, faster with more backspin), and a hook adds a twist about the line of flight
+        const live = new Set();
+        sc.basketballs.forEach((b, i) => {
+          const ball = hoopBalls[i], key = b.uid ?? -1 - i;
+          ball.position.set(b.x, b.y, b.z);
+          live.add(key);
+          let st = spinState.get(key);
+          if (!st) {
+            st = { q: new T.Quaternion().setFromEuler(new T.Euler(0.55, -1.1 + (Math.abs(key) * 0.97) % 2.2, 0.12)), x: b.x, y: b.y, z: b.z };
+            spinState.set(key, st);
+          }
+          spinMove.set(b.x - st.x, (b.y - st.y) * cabinetHeightScale, (b.z - st.z) * cabinetDepthScale);
+          const d = spinMove.length();
+          if (d > 1e-5 && d < 1.5) {
+            const flat = Math.hypot(spinMove.x, spinMove.z);
+            if (flat > 1e-6) {
+              spinAxis.set(spinMove.z, 0, -spinMove.x).normalize();
+              const turn = b.inFlight ? -(0.5 + 1.5 * (b.backspin ?? 0)) : 1;
+              spinQ.setFromAxisAngle(spinAxis, (turn * flat) / hoopRadius);
+              st.q.premultiply(spinQ);
+            }
+            if (b.inFlight && Math.abs(b.hook ?? 0) > 0.05) {
+              spinAxis.copy(spinMove).normalize();
+              spinQ.setFromAxisAngle(spinAxis, (b.hook * 1.4 * d) / hoopRadius);
+              st.q.premultiply(spinQ);
+            }
+          }
+          st.x = b.x; st.y = b.y; st.z = b.z;
+          const mesh = ball.children[0];
+          mesh.quaternion.copy(st.q);
+          // #752 the gold money ball; #749 a ball in hand or in the air burns while the hand is hot
+          if (ballMats) mesh.material = b.money ? ballMats.money : sc.hot && (b.inFlight || b.held) ? ballMats.hot : ballMats.plain;
         });
+        if (spinState.size > live.size + 8) for (const k of spinState.keys()) if (!live.has(k)) spinState.delete(k);
         const flyingBall = sc.basketballs.find((ball) => ball.inFlight);
         if (flyingBall && hoopFlightTrail.length) {
           hoopFlightTrail.forEach((streak, i) => {
@@ -2206,7 +2405,7 @@ UI.midway = (() => {
         if (dot.visible) {
           const { x, y, z } = basketballGuide(pv, i, hoopDots.length);
           dot.position.set(x, y, z);
-          dot.material.color.setHex(i === hoopDots.length - 1 ? 0xffdf72 : 0x64edff);
+          dot.material.color.setHex(i === hoopDots.length - 1 ? 0xffdf72 : pv.mode === 'bank' ? 0xffa35a : pv.mode === 'floater' ? 0xc8a2ff : 0x64edff);   // #742
           dot.scale.setScalar(i === hoopDots.length - 1 ? 1.8 : 1.23 - 0.5 * i / (hoopDots.length - 1));
         }
       });
@@ -2580,7 +2779,8 @@ UI.midway = (() => {
             const { x, y, z } = basketballGuide(sc.preview, i, count);
             g.beginPath();
             g.arc(X(x), ballY(y, z), clamp(k * 0.02, 2.2, 4) * (1 - 0.52 * t), 0, 2 * Math.PI);
-            g.fillStyle = i === count - 1 ? '#ffdf72' : `rgba(100, 237, 255, ${0.96 - 0.62 * t})`;
+            const tint = sc.preview.mode === 'bank' ? '255, 163, 90' : sc.preview.mode === 'floater' ? '200, 162, 255' : '100, 237, 255';   // #742
+            g.fillStyle = i === count - 1 ? '#ffdf72' : `rgba(${tint}, ${0.96 - 0.62 * t})`;
             g.fill();
           }
         }
@@ -2593,8 +2793,9 @@ UI.midway = (() => {
           g.beginPath(); g.ellipse(x, floorY + r * 0.1, r * (1 - 0.3 * lift), r * 0.28 * (1 - 0.3 * lift), 0, 0, 2 * Math.PI); g.fill();
           g.beginPath(); g.arc(x, py, r, 0, 2 * Math.PI);
           const rubber = g.createRadialGradient(x - r * 0.35, py - r * 0.4, 0, x, py, r);
-          rubber.addColorStop(0, '#ffe1ad'); rubber.addColorStop(0.33, '#ff9b4e');
-          rubber.addColorStop(0.68, '#e46120'); rubber.addColorStop(1, '#8e3313');
+          if (ball.money) { rubber.addColorStop(0, '#fff6c8'); rubber.addColorStop(0.35, '#ffd447'); rubber.addColorStop(0.7, '#d79a12'); rubber.addColorStop(1, '#7a5208'); }   // #752
+          else { rubber.addColorStop(0, '#ffe1ad'); rubber.addColorStop(0.33, '#ff9b4e'); rubber.addColorStop(0.68, '#e46120'); rubber.addColorStop(1, '#8e3313'); }
+          if (sc.hot && (ball.inFlight || ball.held)) { g.save(); g.shadowColor = '#ff7a1a'; g.shadowBlur = r * 1.4; g.fillStyle = '#ff7a1a55'; g.beginPath(); g.arc(x, py, r * 1.25, 0, 2 * Math.PI); g.fill(); g.restore(); g.beginPath(); g.arc(x, py, r, 0, 2 * Math.PI); }   // #749
           g.fillStyle = rubber; g.fill();
           g.strokeStyle = '#723514'; g.lineWidth = Math.max(0.8, r * 0.055); g.stroke();
           g.save();

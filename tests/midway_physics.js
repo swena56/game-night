@@ -3,7 +3,7 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 const src = fs.readFileSync(__dirname + '/../static/games/midway.js', 'utf8');
 const body = src.slice(src.indexOf('  const HIT = {'), src.indexOf('  function loop(now)'));
-const P = new Function('clamp', body + '\nreturn { basketballSample, basketballPath, basketballNet, netCordPoint, hoopRampY, hoopRadius, hoopRackZ, beginBasketballReturn, rackBall, takeRackBall, stepBasketballReturn, advanceBasketballReturn, cabinetDepthScale, cabinetHeightScale };')(
+const P = new Function('clamp', body + '\nreturn { basketballSample, basketballPath, basketballNet, netCordPoint, hoopRampY, hoopRadius, hoopRackZ, beginBasketballReturn, rackBall, takeRackBall, stepBasketballReturn, advanceBasketballReturn, cabinetDepthScale, cabinetHeightScale, rackSlotFor };')(
   (v, a, b) => Math.min(b, Math.max(a, v)));
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) failed++; };
@@ -139,4 +139,12 @@ check('a net cord curves while keeping its endpoints attached',
   gap(P.netCordPoint(net[0], net[12], 0), net[0]) < 1e-10 &&
   gap(P.netCordPoint(net[0], net[12], 1), net[12]) < 1e-10 &&
   P.netCordPoint(net[0], net[12], 0.5).y < (net[0].y + net[12].y) / 2);
+// #747: a returning ball heads for the nearest empty rack slot, not the middle
+{
+  const sitting = [P.rackBall(0), P.rackBall(0.34)];
+  const coming = Object.assign(P.rackBall(0.1), { returning: true, ready: false });
+  check('#747 a returning ball aims for the nearest free slot', P.rackSlotFor(coming, [...sitting, coming]) === -0.34);
+  const full = [-0.68, -0.34, 0, 0.34, 0.68].map((x) => P.rackBall(x));
+  check('#747 with every slot taken it still picks the nearest', P.rackSlotFor(Object.assign(P.rackBall(0.6), { returning: true }), full) === 0.68);
+}
 process.exit(failed ? 1 : 0);
