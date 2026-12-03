@@ -216,7 +216,7 @@ g.land([101, A.x, A.y, n.x, n.y, clock - 1, clock, 0, -1], clock)
 check("hitting the pirate ship silences it and plunders a ball", n.quiet > clock + 5 and A.ammo == 1)
 json.dumps(g.view(a))
 st = g.state(clock)
-check("state streams ammo, the ship, kegs and balls", len(st["b"][0]) == 15 and st["np"] and "kg" in st and "bl" in st)
+check("state streams ammo, the ship, kegs and balls (and hits, #1197)", len(st["b"][0]) == 16 and st["np"] and "kg" in st and "bl" in st)
 # pirates off: plain racing
 r2, g2, (a2, b2) = game(2, pirates="off")
 check("pirates off: no ship, no kegs", not g2.guns and g2.npc is None and not g2.kegs)

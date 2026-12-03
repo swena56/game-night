@@ -36,7 +36,27 @@ FISH = {
     "trout": {"pts": 25, "L": 7.0, "k": 1.05, "pull": (0.6, 1.4), "rest": (1.0, 2.2), "weight": (0.8, 5.0), "icon": "🐠", "name": "trout"},
     "pike":  {"pts": 60, "L": 11.0, "k": 1.35, "pull": (0.9, 2.0), "rest": (1.0, 2.0), "weight": (2.0, 18.0), "icon": "🦈", "name": "pike"},
     "char":  {"pts": 150, "L": 9.0, "k": 1.7, "pull": (0.5, 1.0), "rest": (0.7, 1.4), "weight": (1.0, 8.0), "icon": "✨", "name": "golden char"},
+    # #2159.1 the old muskie: circles a few holes (teasing, no bites) before it settles on one
+    "muskie": {"pts": 100, "L": 12.0, "k": 1.25, "pull": (1.4, 2.4), "rest": (1.6, 2.6), "weight": (8.0, 25.0), "icon": "🐊", "name": "old muskie"},
+    # #2159.18 the last-minute mystery fish: what it is worth only shows when it is landed
+    "mystery": {"pts": 0, "L": 8.0, "k": 1.3, "pull": (0.6, 1.5), "rest": (0.9, 1.8), "weight": (1.0, 20.0), "icon": "❓", "name": "mystery fish"},
 }
+MYSTERY_PTS = (20, 40, 80, 120, 200)
+MYSTERY_SECS, MYSTERY_WARN = 30.0, 8.0
+# #2159.4 lures: each favours one species (the rest bite a little less)
+LURES = {"plain": (None, "🪝 Plain hook"), "jig": ("perch", "🟢 Jig: perch"), "minnow": ("trout", "🐟 Minnow: trout"),
+         "spoon": ("pike", "🥄 Spoon: pike & muskie")}
+LURE_MATCH, LURE_MISS = 1.6, 0.85
+BOBBERS = ("red", "green", "pink", "camo", "gold", "silver")     # #2159.19 cosmetic, unlocked on the player's device
+# #2159.5 upgrades: one for every UPGRADE_EVERY fish landed; reel speed or a stronger line, two of each at most
+UPGRADE_EVERY, UPGRADE_MAX, UPGRADE_REEL, UPGRADE_LINE = 3, 2, 0.15, 0.12
+MIXED_BONUS = 30            # #2159.6 three different species
+DOUBLE_SECS, DOUBLE_BONUS = 1.5, 10      # #2159.16 two anglers hook within this of each other
+GENTLE_TAU, GENTLE_FRAC = 0.35, 0.4      # #2159.2 catch-and-release: landed with the line this slack → +40%
+DEEP_R, DEEP_PTS, DEEP_W, DEEP_K = 2.6, 1.5, 1.6, 1.2   # #2159.7 the deep hole: bigger fish, harder fights
+CUR_SIGMA, CUR_BOOST = 3.2, 0.7          # #2159.8 the warm current: schools near it bite more
+BAIT_START, BAIT_TIN, TIN_EVERY, TIN_MAX, TIN_REACH = 6, 3, 22.0, 3, 1.6   # #2159.14
+NUDGE_AFTER = 18.0          # #2159.15 a quiet hole gets a hint after this long (or two misses in a row)
 REEL_V, SLACK_V, LUNGE_TAKE, LUNGE_REEL = 2.4, 0.9, 0.8, 0.4
 BOT_HOOK = {"easy": (0.78, 0.25), "normal": (0.5, 0.15), "hard": (0.34, 0.08)}
 BOT_LAG = {"easy": 0.42, "normal": 0.26, "hard": 0.13}
@@ -45,9 +65,44 @@ BOT_FORGET = {"easy": 0.22, "normal": 0.07, "hard": 0.0}
 
 def school_pos(s, t):
     """Where a school's centre is at game time t."""
+    if s.get("path"):
+        return path_pos(s["path"], t)
     x = s["cx"] + s["a1"] * math.cos(s["w1"] * t + s["p1"]) + s["a2"] * math.cos(s["w2"] * t + s["p2"])
     y = s["cy"] + s["b1"] * math.sin(s["w1"] * t + s["p1"]) + s["b2"] * math.sin(s["w2"] * t + s["p2"])
     return x, y
+
+
+def path_pos(path, t):
+    """#2159.1: a fish visiting holes: it glides from one to the next and circles each one (2 laps a stop)."""
+    if t <= path[0][2]:
+        x, y, t0 = path[0]
+        return x + 0.9, y
+    for k in range(len(path)):
+        x, y, t0 = path[k]
+        t1 = path[k + 1][2] if k + 1 < len(path) else 1e9
+        if t < t1 - 2.0 or k + 1 == len(path):
+            a = (t - t0) * 1.6
+            return x + 0.9 * math.cos(a), y + 0.9 * math.sin(a)
+        if t < t1:
+            u = (t - (t1 - 2.0)) / 2.0
+            a = (t1 - 2.0 - t0) * 1.6
+            sx, sy = x + 0.9 * math.cos(a), y + 0.9 * math.sin(a)
+            nx, ny = path[k + 1][0] + 0.9, path[k + 1][1]
+            return sx + (nx - sx) * u, sy + (ny - sy) * u
+    return path[-1][0], path[-1][1]
+
+
+def current_pos(c, t):
+    """#2159.8: the warm current's centre drifts on a slow loop."""
+    return c["cx"] + c["a"] * math.cos(c["w"] * t + c["p"]), c["cy"] + c["b"] * math.sin(c["w"] * t + c["p"])
+
+
+def lure_factor(s, lure):
+    want = LURES.get(lure or "plain", LURES["plain"])[0]
+    if not want:
+        return 1.0
+    kind = "pike" if s["kind"] == "muskie" else s["kind"]
+    return LURE_MATCH if kind == want else LURE_MISS
 
 
 def school_live(s, t):
@@ -65,16 +120,20 @@ def depth_factor(s, depth):
     return DEPTH_MATCH if bool(s.get("deep")) == (depth == "deep") else DEPTH_MISS
 
 
-def bite_rate(schools, x, y, t, depth="mid"):
+def bite_rate(schools, x, y, t, depth="mid", lure=None, current=None):
     """Bites per second at (x, y) at time t, and each school's share."""
     parts = []
+    cxy = current_pos(current, t) if current else None
     for s in schools:
-        if not school_live(s, t):
+        if not school_live(s, t) or t < s.get("bite_from", -1e9):
             parts.append(0.0)
             continue
         sx, sy = school_pos(s, t)
         d2 = (x - sx) ** 2 + (y - sy) ** 2
-        parts.append(s["rate"] * depth_factor(s, depth) * math.exp(-d2 / (2 * BITE_SIGMA ** 2)))
+        v = s["rate"] * depth_factor(s, depth) * lure_factor(s, lure) * math.exp(-d2 / (2 * BITE_SIGMA ** 2))
+        if cxy:
+            v *= 1 + CUR_BOOST * math.exp(-((sx - cxy[0]) ** 2 + (sy - cxy[1]) ** 2) / (2 * CUR_SIGMA ** 2))
+        parts.append(v)
     return sum(parts), parts
 
 
@@ -83,6 +142,7 @@ def fight_state(f, upto):
     toggles = f["toggles"]
     segs = f["segs"]
     fish = FISH[f["kind"]]
+    rv, km, L = REEL_V * f.get("rv", 1.0), fish["k"] * f.get("km", 1.0), f.get("L", fish["L"])
     p = tau = 0.0
     reel = False
     ti = 0
@@ -98,19 +158,19 @@ def fight_state(f, upto):
             seg_end += segs[si][0]
         lunge = segs[si][1]
         if reel and not lunge:
-            p += REEL_V * FIGHT_DT
+            p += rv * FIGHT_DT
             tau += 0.04 * FIGHT_DT
         elif reel and lunge:
             p += LUNGE_REEL * FIGHT_DT
-            tau += fish["k"] * FIGHT_DT
+            tau += km * FIGHT_DT
         else:
             tau = max(0.0, tau - SLACK_V * FIGHT_DT)
             if lunge:
                 p = max(0.0, p - LUNGE_TAKE * FIGHT_DT)
         if tau >= 1.0:
             return p, 1.0, "snap", (step + 1) * FIGHT_DT
-        if p >= fish["L"]:
-            return fish["L"], tau, "land", (step + 1) * FIGHT_DT
+        if p >= L:
+            return L, tau, "land", (step + 1) * FIGHT_DT
     if upto >= FIGHT_MAX:
         return p, tau, "escape", FIGHT_MAX
     return p, tau, None, n * FIGHT_DT
@@ -137,6 +197,8 @@ class Pond(Game):
         "Then fight it: hold to reel while the fish is tired, let go when it lunges (the line goes taut and red), or the line snaps. Reel it all the way in to land it.",
         "The catch log records each landed fish and escape with its species, weight, hole location and result.",
         "Everyone fishes the same frozen pond at once. 🐟 Perch 10, 🐠 trout 25, 🦈 pike 60, ✨ the golden char 150 (once a pond). ❄️ Squalls hide the shadows and the pings. Most points when time runs out wins.",
+        "🪝 Lures (L): a jig for perch, a minnow for trout, a spoon for pike and the muskie. 🕳️ The deep hole holds bigger fish (×1.5) that fight harder; ♨️ the warm current makes the schools near it bite more.",
+        "🐊 The old muskie (100) circles a few holes before it takes one; ❓ the mystery fish comes in for the last 30 s, worth 20–200. Three different species: 🎨 +30. Two anglers hooked at once: 👯 +10 each. Every 3 fish: 🛠 an upgrade (faster reel or a stronger line).",
     ]
     name = "Frozen Pond"
     icon = "🧊"
@@ -149,6 +211,10 @@ class Pond(Game):
               "creel": ("🧺", "Full creel", "Land 8 fish in one pond")}
     settings_schema = {
         "minutes": ("Time", [(3, "3 minutes"), (2, "2 minutes"), (4, "4 minutes")], 3),
+        "squalls": ("❄️ Squalls", [(True, "On"), (False, "Off: a quiet pond")], True),
+        "bait": ("🪱 Bait", [(False, "Unlimited"), (True, f"Limited: {BAIT_START} each + bait tins on the ice")], False),
+        "release": ("🫧 Catch & release", [(False, "Off"), (True, f"On: a gently landed fish (slack line) is worth +{int(GENTLE_FRAC * 100)}%")], False),
+        "goal": ("🤝 Pond goal", [(True, "On: everyone gets a bonus when the pond's total hits the goal"), (False, "Off")], True),
     }
 
     # -- the clock: game time T (seconds since the start); on_timeout may jump it forward (simulate.py)
@@ -176,18 +242,40 @@ class Pond(Game):
         while t < self.t_end - 20:
             sq.append([round(t, 1), round(t + rng.uniform(8, 12), 1)])
             t += rng.uniform(55, 80)
-        self.squalls = sq
+        self.squalls = sq if self.s.get("squalls", True) else []
+        # #2159.7 the deep hole: a marked patch of dark ice, off the middle
+        a, d = rng.uniform(0, 6.28), rng.uniform(4.5, R - 4.0)
+        self.deep = {"x": round(d * math.cos(a), 2), "y": round(d * math.sin(a), 2), "r": DEEP_R}
+        # #2159.8 the warm current: a slow loop round the pond
+        self.current = {"cx": 0.0, "cy": 0.0, "a": round(rng.uniform(4, 6.5), 2), "b": round(rng.uniform(4, 6.5), 2),
+                        "w": round(rng.uniform(0.05, 0.08) * rng.choice((1, -1)), 4), "p": round(rng.uniform(0, 6.28), 3)}
+        self.tins, self.tin_id, self.tin_at = [], 0, TIN_EVERY * 0.5     # #2159.14 bait tins (limited bait only)
+        self.last_hook = None                   # #2159.16 (pid, t) of the latest hook
+        self.close = None                       # #2159.20 the closest escape so far
+        self.goal = {"target": 0, "got": 0, "done": False}
+        if self.s.get("goal", True):
+            self.goal["target"] = int(round(len(seated) * 70 * self.total / 180 / 10) * 10)
         for p in seated:
             g = p.g
             g.points, g.catches, g.biggest, g.history = 0, [], 0, []
             g.line = {"st": "idle"}
             g.depth = "mid"
+            g.lure = "plain"
+            g.tokens, g.ups = 0, {"reel": 0, "line": 0}
+            g.kinds, g.mixed = [], False
+            g.heavy = None                      # #2159.13 heaviest fish landed {kind, weight}
+            g.bait = BAIT_START if self.s.get("bait") else None
+            g.miss_run = 0
+            g.bobber = "red"
             g.drilling = None
             g.act_at = rng.uniform(0.3, 1.5) if p.bot else None
             g.hook_ok = True
         self.room.turn = None
         self.room.bot_at = 0
         self.room.add_log(f"🎣 Frozen Pond: {int(self.total // 60)} minutes on the ice. Drill, drop, hook and reel!", "big")
+        # #2159.18 a clear warning before the mystery fish swims in
+        self.moment(f"❓ Something big stirs under the ice… a MYSTERY FISH arrives in {int(MYSTERY_WARN)} s!", "cool", "good",
+                    at=self.real(self.t_end - MYSTERY_SECS - MYSTERY_WARN))
         self.schedule()
 
     @property
@@ -231,6 +319,19 @@ class Pond(Game):
                     "w1": round(rng.uniform(0.07, 0.1) * rng.choice((1, -1)), 4), "w2": round(rng.uniform(0.12, 0.18) * rng.choice((1, -1)), 4),
                     "p1": round(rng.uniform(0, 6.28), 3), "p2": round(rng.uniform(0, 6.28), 3),
                     "t0": round(t0, 1), "t1": round(self.t_end - 2, 1), "run": True})
+        # #2159.1 the old muskie: turns up a little after halfway, tours a few holes, then takes one
+        t0 = rng.uniform(0.5, 0.62) * self.t_end
+        sch.append({"kind": "muskie", "deep": True, "n": 1, "rate": 0.9, "cx": 0.0, "cy": 0.0, "a1": 4.0, "a2": 2.0, "b1": 4.0, "b2": 2.0,
+                    "w1": 0.09, "w2": -0.15, "p1": round(rng.uniform(0, 6.28), 3), "p2": round(rng.uniform(0, 6.28), 3),
+                    "t0": round(t0, 1), "t1": round(t0 + 45, 1), "rare": True})
+        # #2159.18 the mystery fish, for the last half minute
+        t0 = self.t_end - MYSTERY_SECS
+        room = R - 2.5
+        sch.append({"kind": "mystery", "deep": False, "n": 1, "rate": 0.5, "cx": 0.0, "cy": 0.0,
+                    "a1": round(room * 0.5, 2), "a2": round(room * 0.3, 2), "b1": round(room * 0.5, 2), "b2": round(room * 0.3, 2),
+                    "w1": round(rng.uniform(0.15, 0.2), 4), "w2": round(-rng.uniform(0.22, 0.3), 4),
+                    "p1": round(rng.uniform(0, 6.28), 3), "p2": round(rng.uniform(0, 6.28), 3),
+                    "t0": round(t0, 1), "t1": round(self.t_end - 1, 1)})
         self.schools = sch
 
     def on_restore(self, shift):
@@ -253,8 +354,9 @@ class Pond(Game):
         rng = self.rng
         t = t0
         depth = getattr(p.g, "depth", "mid")
+        lure = getattr(p.g, "lure", "plain")
         while t < min(self.t_end, t0 + 45):
-            lam, _ = bite_rate(self.schools, h["x"], h["y"], t, depth)
+            lam, _ = bite_rate(self.schools, h["x"], h["y"], t, depth, lure, self.current)
             if lam > 0 and rng.random() < 1 - math.exp(-lam * BITE_STEP):
                 return round(t + rng.uniform(0, BITE_STEP), 3)
             t += BITE_STEP
@@ -278,6 +380,11 @@ class Pond(Game):
                 ts.append(ln["until"])
             if p.bot and g.act_at is not None:
                 ts.append(g.act_at)
+        mk = self.muskie()
+        if mk and not mk.get("path"):
+            ts.append(mk["t0"])
+        if getattr(self, "s", {}).get("bait") and self.tin_at < self.t_end:
+            ts.append(self.tin_at)
         self.room.deadline = self.real(max(min(ts), self.T() if self.T() >= 0 else -1e9))
 
     def on_timeout(self):
@@ -292,22 +399,74 @@ class Pond(Game):
         if r.phase == "playing":
             self.schedule()
 
+    def muskie(self):
+        return next((s for s in getattr(self, "schools", []) if s.get("rare")), None)
+
+    def tour(self, now):
+        """#2159.1: when the muskie arrives it picks a tour of open holes: two or three to circle, then one to bite at."""
+        mk = self.muskie()
+        if not mk or mk.get("path") or now < mk["t0"]:
+            return
+        open_ = [h for h in self.holes if not h.get("frozen") and h["at"] <= now]
+        self.rng.shuffle(open_)
+        if len(open_) < 2:
+            open_ = open_ + [{"x": round(5 * math.cos(a), 2), "y": round(5 * math.sin(a), 2)} for a in (0.5, 2.6, 4.4)]
+        stops = open_[:4]
+        path, t = [], mk["t0"]
+        for h in stops:
+            path.append([h["x"], h["y"], round(t, 2)])
+            t += 7.0
+        mk["path"] = path
+        mk["bite_from"] = path[-1][2]
+        mk["t1"] = round(path[-1][2] + 25, 1)
+        self.room.add_log("🐊 The old muskie is cruising under the holes… it will pick one.", "big")
+        for p in self.present():               # lines already waiting: work their next bite out again
+            if p.g.line["st"] == "wait":
+                p.g.line["bite_at"] = self.plan_bite(p, now)
+
+    def tins_tick(self, now):
+        if not self.s.get("bait") or now < self.tin_at:
+            return
+        self.tin_at = now + TIN_EVERY
+        if len(self.tins) >= TIN_MAX:
+            return
+        for _ in range(20):
+            a, d = self.rng.uniform(0, 6.28), self.rng.uniform(2, R - 2)
+            x, y = d * math.cos(a), d * math.sin(a)
+            if all(math.hypot(h["x"] - x, h["y"] - y) > 1.5 for h in self.holes if not h.get("frozen")):
+                self.tin_id += 1
+                self.tins.append({"id": self.tin_id, "x": round(x, 2), "y": round(y, 2)})
+                return
+
+    def in_deep(self, h):
+        return math.hypot(h["x"] - self.deep["x"], h["y"] - self.deep["y"]) <= self.deep["r"]
+
     def advance(self, now):
         if now >= self.t_end:
             return self.finish_pond()
+        self.tour(now)
+        self.tins_tick(now)
         for p in self.present():
             g, ln = p.g, p.g.line
             if ln["st"] == "wait" and now >= ln["bite_at"]:
                 h = self.holes[ln["h"]]
-                lam, parts = bite_rate(self.schools, h["x"], h["y"], ln["bite_at"], getattr(g, "depth", "mid"))
+                lam, parts = bite_rate(self.schools, h["x"], h["y"], ln["bite_at"], getattr(g, "depth", "mid"),
+                                       getattr(g, "lure", "plain"), self.current)
                 if lam <= 0:
                     ln["bite_at"] = self.plan_bite(p, now)
                     continue
                 k = self.rng.choices(range(len(parts)), weights=parts)[0]
                 kind = self.schools[k]["kind"]
                 weight = round(self.rng.uniform(*FISH[kind]["weight"]), 1)
+                deepw = self.in_deep(h)
+                if deepw:
+                    weight = round(weight * DEEP_W, 1)
                 g.line = {"st": "bite", "h": ln["h"], "kind": kind, "school": k, "weight": weight,
                           "at": round(now, 3), "until": round(now + WINDOW, 3)}
+                if deepw:
+                    g.line["deepw"] = True
+                if getattr(g, "bait", None) is not None:
+                    g.bait = max(0, g.bait - 1)          # #2159.14 a strike takes the bait, hooked or not
                 if p.bot:
                     mu, sd = BOT_HOOK.get(p.bot, BOT_HOOK["normal"])
                     rt = random.gauss(mu, sd)
@@ -317,10 +476,14 @@ class Pond(Game):
                 self.room.add_log(f"💨 {p.name} was too slow: the {FISH[ln['kind']]['name']} got away.", "info")
                 event_id = self.record_event(p, "missed strike", ln, ln["until"])
                 g.last = {"what": "escape", "kind": ln["kind"], "id": -event_id}
+                g.miss_run = getattr(g, "miss_run", 0) + 1
                 self.back_in(p, now, MISS_REST)
             elif ln["st"] == "fight" and now >= ln["next"]:
                 self.fight_tick(p, now)
             elif ln["st"] == "retie" and now >= ln["until"]:
+                if getattr(g, "bait", None) == 0:
+                    g.line = {"st": "idle"}        # #2159.14 out of bait: the line stays out
+                    continue
                 g.line = {"st": "wait", "h": ln["h"], "since": round(now, 3)}
                 g.line["bite_at"] = self.plan_bite(p, now)
 
@@ -357,14 +520,54 @@ class Pond(Game):
         nm = p.name
         when = self.real(at) + 0.05
         if out == "land":
-            if ln["kind"] == "char" and self.char_by is None:
-                self.char_by = p.id
+            if ln["kind"] in ("char", "muskie", "mystery") and not self.schools[ln["school"]].get("gone"):
+                if ln["kind"] == "char" and self.char_by is None:
+                    self.char_by = p.id
                 self.schools[ln["school"]]["gone"] = True
+            g.miss_run = 0
             event_id = self.record_event(p, "landed", ln, at)
-            g.points += fish["pts"]
-            g.catches.append({"id": event_id, "kind": ln["kind"], "pts": fish["pts"], "h": ln["h"]})
-            g.biggest = max(g.biggest, fish["pts"])
-            self.room.add_log(f"{fish['icon']} {nm} lands a {fish['name']}! +{fish['pts']}", "big" if fish["pts"] >= 60 else "info")
+            base = fish["pts"]
+            extras = []
+            if ln["kind"] == "mystery":
+                base = ln.get("mpts") or self.rng.choice(MYSTERY_PTS)
+                extras.append(f"❓ it was worth {base}")
+            pts = base
+            if ln.get("deepw"):
+                pts = int(round(base * DEEP_PTS))
+                extras.append("🕳️ deep hole ×1.5")
+            if self.s.get("release") and ln.get("tau", 1) <= GENTLE_TAU:
+                b = int(round(base * GENTLE_FRAC))
+                pts += b
+                extras.append(f"🫧 gently released +{b}")
+            if ln.get("dbl"):
+                pts += DOUBLE_BONUS
+                extras.append(f"👯 double header +{DOUBLE_BONUS}")
+            g.points += pts
+            g.catches.append({"id": event_id, "kind": ln["kind"], "pts": pts, "h": ln["h"]})
+            g.biggest = max(g.biggest, pts)
+            w = ln.get("weight", 0)
+            if not g.heavy or w > g.heavy["weight"]:
+                g.heavy = {"kind": ln["kind"], "weight": w}
+            self.room.add_log(f"{fish['icon']} {nm} lands a {fish['name']}! +{pts}" + (f" ({', '.join(extras)})" if extras else ""),
+                              "big" if pts >= 60 else "info")
+            # #2159.6 three different species: a mixed-bag bonus, once
+            if ln["kind"] not in g.kinds:
+                g.kinds.append(ln["kind"])
+            if len(g.kinds) >= 3 and not g.mixed:
+                g.mixed = True
+                g.points += MIXED_BONUS
+                self.moment(f"🎨 {nm}: three different species! Mixed bag +{MIXED_BONUS}", "good", "good", to=p.id, at=when)
+                self.room.add_log(f"🎨 {nm} has a mixed bag (3 species): +{MIXED_BONUS}", "info")
+            # #2159.5 an upgrade for every few fish
+            if len(g.catches) % UPGRADE_EVERY == 0 and sum(g.ups.values()) + g.tokens < 2 * UPGRADE_MAX:
+                g.tokens += 1
+                if not p.bot:
+                    self.moment("🛠 Upgrade ready: faster reel or a stronger line (the 🛠 button)", "cool", None, to=p.id, at=when)
+            self.pond_goal(at, when)
+            if ln["kind"] == "muskie":
+                self.moment(f"🐊 {nm} lands the OLD MUSKIE: +{pts}!", "gold", "fanfare", at=when)
+            if ln["kind"] == "mystery":
+                self.moment(f"❓ {nm}'s mystery fish was worth {base}!", "gold" if base >= 80 else "good", "good", at=when)
             if ln["kind"] == "pike":
                 self.award(p, "pike", at=when)
                 self.moment(f"🦈 {nm} lands a PIKE: +60!", "good", "good", at=when)
@@ -375,6 +578,11 @@ class Pond(Game):
                 self.award(p, "creel", at=when)
                 self.moment(f"🧺 {nm} has a full creel: 8 fish!", "cool", "good", at=when)
             g.last = {"what": "land", "kind": ln["kind"], "id": event_id}
+        else:
+            g.miss_run = getattr(g, "miss_run", 0) + 1
+            self.closest(p, ln, at)
+        if out == "land":
+            pass
         elif out == "snap":
             self.room.add_log(f"💥 {nm}'s line snaps: the {fish['name']} is gone.", "info")
             event_id = self.record_event(p, "line snapped", ln, at)
@@ -384,6 +592,28 @@ class Pond(Game):
             event_id = self.record_event(p, "escaped", ln, at)
             g.last = {"what": "escape", "kind": ln["kind"], "id": -event_id}
         self.back_in(p, at, RETIE)
+
+    def closest(self, p, ln, at):
+        """#2159.20: remember the escape that came closest to the hole, to replay at the end."""
+        frac = ln.get("p", 0) / max(0.1, ln.get("L", FISH[ln["kind"]]["L"]))
+        if frac < 0.3 or (self.close and frac <= self.close["frac"]):
+            return
+        self.close = {"pid": p.id, "kind": ln["kind"], "frac": round(frac, 3), "segs": ln["segs"], "toggles": list(ln["toggles"]),
+                      "at": round(at - ln["t0"], 2), "L": ln.get("L"), "rv": ln.get("rv", 1.0), "km": ln.get("km", 1.0),
+                      "left": round(max(0.0, ln.get("L", FISH[ln["kind"]]["L"]) - ln.get("p", 0)), 2)}
+
+    def pond_goal(self, at, when):
+        """#2159.11: the pond-wide goal; when everyone's points together reach it, everyone gets a bonus."""
+        gl = self.goal
+        if not gl["target"] or gl["done"]:
+            return
+        gl["got"] = sum(o.g.points for o in self.players())
+        if gl["got"] >= gl["target"]:
+            gl["done"] = True
+            for o in self.present():
+                o.g.points += 25
+            self.moment(f"🤝 Pond goal reached ({gl['target']})! Everyone gets +25", "good", "fanfare", at=when)
+            self.room.add_log("🤝 The pond goal is reached: +25 each.", "big")
 
     def record_event(self, p, result, line, at):
         """Keep a public round log entry without changing catch scoring or counts."""
@@ -407,6 +637,10 @@ class Pond(Game):
         top = ranked[0]
         tied = [o for o in ranked if (o.g.points, o.g.biggest, len(o.g.catches)) == (top.g.points, top.g.biggest, len(top.g.catches))]
         r.add_log("📯 Lines up! " + ", ".join(f"{o.name} {o.g.points}" for o in ranked) + ".", "big")
+        hv = [o for o in ranked if getattr(o.g, "heavy", None)]
+        if hv:
+            b = max(hv, key=lambda o: o.g.heavy["weight"])
+            r.add_log(f"⚖️ Biggest catch: {b.name}'s {b.g.heavy['weight']:.1f} lb {FISH[b.g.heavy['kind']]['name']}.", "info")
         if len(tied) > 1:
             return r.finish(None, f"🤝 A tie on {top.g.points} points between {' & '.join(o.name for o in tied)}.", draw=True)
         n = len(top.g.catches)
@@ -436,6 +670,15 @@ class Pond(Game):
             self.reel(p, a.get("on"), now)
         elif kind == "depth":
             self.set_depth(p, a.get("depth"), now)
+        elif kind == "lure":
+            self.set_lure(p, a.get("lure"), now)
+        elif kind == "upgrade":
+            self.upgrade(p, a.get("what"))
+        elif kind == "bobber":
+            b = a.get("bobber")
+            if b not in BOBBERS:
+                raise GameError("Bad bobber.")
+            p.g.bobber = b
         elif kind == "lift":
             if p.g.line["st"] in ("fight", "bite"):
                 raise GameError("You've got a fish on!")
@@ -468,6 +711,14 @@ class Pond(Game):
                 p.g.line = {"st": "idle"}
         self.holes.append({"x": round(float(x), 2), "y": round(float(y), 2), "o": i, "at": round(now + DRILL, 2)})
         k = len(self.holes) - 1
+        for tn in list(self.tins):           # #2159.14 drilling by a bait tin picks it up
+            if math.hypot(tn["x"] - x, tn["y"] - y) <= TIN_REACH:
+                self.tins.remove(tn)
+                if getattr(p.g, "bait", None) is not None:
+                    p.g.bait += BAIT_TIN
+                    self.room.add_log(f"🪱 {p.name} finds a bait tin: +{BAIT_TIN} bait.", "info")
+        if getattr(p.g, "bait", None) == 0:
+            return
         if p.g.line["st"] == "idle":
             # the line goes in as soon as the hole is through
             p.g.line = {"st": "retie", "h": k, "until": round(now + DRILL, 3)}
@@ -486,6 +737,8 @@ class Pond(Game):
             raise GameError("You've got a fish on!")
         if p.g.line.get("h") == k and p.g.line["st"] == "wait":
             return
+        if getattr(p.g, "bait", None) == 0:
+            raise GameError("Out of bait: drill a hole by a 🪱 bait tin.")
         p.g.line = {"st": "wait", "h": k, "since": round(now, 3)}
         p.g.line["bite_at"] = self.plan_bite(p, now + 0.6)
 
@@ -500,23 +753,81 @@ class Pond(Game):
             ln["since"] = round(now, 3)
             ln["bite_at"] = self.plan_bite(p, now + 0.6)
 
+    def set_lure(self, p, lure, now):
+        if lure not in LURES:
+            raise GameError("Bad lure.")
+        if p.g.line["st"] in ("bite", "fight"):
+            raise GameError("You've got a fish on!")
+        if lure == getattr(p.g, "lure", "plain"):
+            return
+        p.g.lure = lure
+        ln = p.g.line
+        if ln["st"] == "wait":
+            ln["since"] = round(now, 3)
+            ln["bite_at"] = self.plan_bite(p, now + 0.8)
+
+    def upgrade(self, p, what):
+        g = p.g
+        if what not in ("reel", "line"):
+            raise GameError("Bad upgrade.")
+        if g.tokens <= 0:
+            raise GameError(f"Land {UPGRADE_EVERY} fish for an upgrade.")
+        if g.ups[what] >= UPGRADE_MAX:
+            raise GameError("That's as good as it gets.")
+        g.tokens -= 1
+        g.ups[what] += 1
+        self.room.add_log(f"🛠 {p.name} fits a {'faster reel' if what == 'reel' else 'stronger line'}.", "info")
+
+    def rhythm(self, kind, rng):
+        """#2159.9: each species fights its own way (rest, pull) pairs; the first rest is short (it's stunned)."""
+        fish = FISH[kind]
+        segs, tot, n = [], 0.0, 0
+        while tot < FIGHT_MAX:
+            rest = rng.uniform(*fish["rest"])
+            pull = rng.uniform(*fish["pull"])
+            if kind == "perch":                 # quick little darts
+                rest, pull = rest * 0.75, pull * 0.7
+            elif kind == "pike" and n % 3 == 2:  # every third run is a long one, then it sulks
+                pull, rest = pull * 1.6, rest * 1.3
+            elif kind == "char" and n % 2 == 1:  # a double lunge: a breath, then it goes again
+                segs += [[round(0.35, 2), False], [round(pull * 0.8, 2), True]]
+                tot += 0.35 + pull * 0.8
+            elif kind == "muskie":               # long heavy runs, long sulks
+                rest = rest * 1.1
+            elif kind == "mystery":
+                rest, pull = rng.uniform(0.5, 2.2), rng.uniform(0.4, 1.8)
+            if not segs:
+                rest *= 0.6
+            segs += [[round(rest, 2), False], [round(pull, 2), True]]
+            tot += rest + pull
+            n += 1
+        return segs
+
     def hook(self, p, now):
         ln = p.g.line
         if ln["st"] != "bite":
             raise GameError("Nothing's biting yet.")
         rng = self.rng
         fish = FISH[ln["kind"]]
-        segs = []
-        tot = 0.0
-        while tot < FIGHT_MAX:
-            rest = round(rng.uniform(*fish["rest"]), 2)
-            pull = round(rng.uniform(*fish["pull"]), 2)
-            if not segs:
-                rest = round(rest * 0.6, 2)      # it's a little stunned at first
-            segs += [[rest, False], [pull, True]]
-            tot += rest + pull
+        segs = self.rhythm(ln["kind"], rng)
+        ups = getattr(p.g, "ups", {"reel": 0, "line": 0})
+        km = (1 - UPGRADE_LINE * ups["line"]) * (DEEP_K if ln.get("deepw") else 1.0)
         p.g.line = {"st": "fight", "h": ln["h"], "kind": ln["kind"], "school": ln["school"], "t0": round(now, 3),
-                    "segs": segs, "toggles": [], "p": 0.0, "tau": 0.0, "L": fish["L"], "k": fish["k"], "reel": False}
+                    "segs": segs, "toggles": [], "p": 0.0, "tau": 0.0, "L": fish["L"], "k": round(fish["k"] * km, 3), "reel": False,
+                    "weight": ln.get("weight"), "rv": round(1 + UPGRADE_REEL * ups["reel"], 3), "km": round(km, 3)}
+        if ln.get("deepw"):
+            p.g.line["deepw"] = True
+        if ln["kind"] == "mystery":
+            p.g.line["mpts"] = rng.choice(MYSTERY_PTS)
+        # #2159.16 a double header: two anglers hook up within a moment of each other
+        lh = self.last_hook
+        if lh and lh[0] != p.id and now - lh[1] <= DOUBLE_SECS:
+            o = self.room.players.get(lh[0])
+            if o and o.g.line.get("st") == "fight":
+                o.g.line["dbl"] = True
+                p.g.line["dbl"] = True
+                self.moment(f"👯 Double header! {o.name} and {p.name} both have one on: +{DOUBLE_BONUS} each if landed", "cool", "good")
+        self.last_hook = (p.id, now)
         self.fight_tick(p, now)
         if p.bot:
             p.g.act_at = now + BOT_LAG.get(p.bot, 0.26)
@@ -617,6 +928,14 @@ class Pond(Game):
         want = max(DEPTHS, key=lambda d: tot[d])
         if want != getattr(o.g, "depth", "mid"):
             self.set_depth(o, want, now)
+        if level == "hard":                    # #2159.4 hard bots also pick the lure for the fish about
+            val = {}
+            for lu in LURES:
+                _, parts = bite_rate(self.schools, h["x"], h["y"], now, want, lu, self.current)
+                val[lu] = sum(v * FISH[self.schools[j]["kind"]]["pts"] for j, v in enumerate(parts))
+            best = max(LURES, key=lambda lu: val[lu])
+            if val[best] > 1.15 * val.get(getattr(o.g, "lure", "plain"), 0) and best != getattr(o.g, "lure", "plain"):
+                self.set_lure(o, best, now)
 
     def bot_step(self, o, now):
         g, ln = o.g, o.g.line
@@ -642,6 +961,24 @@ class Pond(Game):
             return
         mine = [k for k, h in enumerate(self.holes) if h["o"] == i and not h.get("frozen")]
         drilling = any(self.holes[k]["at"] > now for k in mine)
+        if getattr(g, "tokens", 0) > 0:        # #2159.5 bots fit upgrades, reel first
+            what = "reel" if g.ups["reel"] <= g.ups["line"] and g.ups["reel"] < UPGRADE_MAX else "line"
+            try:
+                self.upgrade(o, what)
+            except GameError:
+                g.tokens = 0
+        if getattr(g, "bait", None) == 0:      # #2159.14 out of bait: go for the nearest tin
+            if self.tins and not drilling:
+                my = [self.holes[k] for k in mine] or [{"x": 0, "y": 0}]
+                tn = min(self.tins, key=lambda t: min(math.hypot(t["x"] - h["x"], t["y"] - h["y"]) for h in my))
+                for dx, dy in ((0, 0), (0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8)):
+                    try:
+                        self.drill(o, tn["x"] + dx, tn["y"] + dy, now)
+                        break
+                    except GameError:
+                        continue
+            g.act_at = now + DRILL + random.uniform(0.5, 1.5)
+            return
         # where to fish: the best of my ready holes right now
         ready = [k for k in mine if self.holes[k]["at"] <= now]
         vals = {k: self.spot_value(self.holes[k]["x"], self.holes[k]["y"], now, level) for k in ready}
@@ -671,6 +1008,26 @@ class Pond(Game):
 
     # -- view
 
+    def nudge(self, p, now):
+        """#2159.15: a quiet hole (long wait, or two misses in a row) gets a hint: which way the nearest fish are."""
+        g, ln = p.g, p.g.line
+        if ln["st"] != "wait" or self.squall(now):
+            return None
+        if now - ln.get("since", now) < NUDGE_AFTER and getattr(g, "miss_run", 0) < 2:
+            return None
+        h = self.holes[ln["h"]]
+        best, bd = None, 1e9
+        for s in self.schools:
+            if not school_live(s, now) or now < s.get("bite_from", -1e9):
+                continue
+            sx, sy = school_pos(s, now)
+            d = math.hypot(sx - h["x"], sy - h["y"])
+            if BITE_SIGMA < d < bd:
+                best, bd = (sx, sy), d
+        if not best:
+            return None
+        return {"h": ln["h"], "a": round(math.atan2(best[1] - h["y"], best[0] - h["x"]), 2), "d": round(bd, 1)}
+
     def meta(self, p):
         if not hasattr(p.g, "points"):
             return ""
@@ -689,16 +1046,30 @@ class Pond(Game):
                 ln.pop("bite_at", None)          # nobody gets to know when the bite comes
             if ln.get("st") == "fight":
                 ln["age"] = round(now - ln["t0"], 3)
+            ln.pop("mpts", None)
             anglers[o.id] = {"points": g.points, "catches": g.catches[-12:], "history": getattr(g, "history", []),
                              "n": len(g.catches), "line": ln,
                              "last": getattr(g, "last", None), "out": o.eliminated, "seat": self.seat(o),
-                             "depth": getattr(g, "depth", "mid")}
+                             "depth": getattr(g, "depth", "mid"), "lure": getattr(g, "lure", "plain"),
+                             "tokens": getattr(g, "tokens", 0), "ups": getattr(g, "ups", {"reel": 0, "line": 0}),
+                             "bait": getattr(g, "bait", None), "heavy": getattr(g, "heavy", None),
+                             "kinds": getattr(g, "kinds", []), "bobber": getattr(g, "bobber", "red")}
+        nudge = None
+        if p.id in self.seats and not p.eliminated:
+            nudge = self.nudge(p, now)
         return {"pond": {
             "seats": self.seats, "me": p.id if p.id in self.seats else None, "t": round(now, 3), "end": self.t_end,
             "R": R, "holes": self.holes, "schools": self.schools, "squalls": self.squalls, "anglers": anglers,
             "charBy": (self.room.players[self.char_by].name if self.char_by in self.room.players else None),
             "fish": {k: {"pts": v["pts"], "L": v["L"], "k": v["k"], "icon": v["icon"], "name": v["name"]} for k, v in FISH.items()},
             "depths": {"match": DEPTH_MATCH, "miss": DEPTH_MISS},
+            "lures": {k: v[1] for k, v in LURES.items()}, "lureFav": {k: v[0] for k, v in LURES.items()},
+            "lureF": {"match": LURE_MATCH, "miss": LURE_MISS},
+            "deep": self.deep, "current": self.current, "cur": {"sigma": CUR_SIGMA, "boost": CUR_BOOST},
+            "tins": self.tins, "goal": self.goal, "nudge": nudge,
+            "close": self.close if self.room.phase != "playing" else None,
+            "rules": {"release": bool(self.s.get("release")), "bait": bool(self.s.get("bait")), "upEvery": UPGRADE_EVERY,
+                      "upMax": UPGRADE_MAX, "mixed": MIXED_BONUS, "dbl": DOUBLE_BONUS, "gentle": GENTLE_TAU},
             "geo": {"sigma": BITE_SIGMA, "holes": HOLES, "gap": HOLE_GAP, "drill": DRILL, "window": WINDOW, "dt": FIGHT_DT, "max": FIGHT_MAX,
                     "reel": REEL_V, "slack": SLACK_V, "take": LUNGE_TAKE, "lreel": LUNGE_REEL},
         }}

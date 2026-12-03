@@ -23,7 +23,12 @@ UI.pond = (() => {
   const myDepth = () => me()?.depth || 'mid';
   const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 && T() < V.end;
   const squall = (t) => (V?.squalls || []).some(([a, b]) => t >= a && t < b);
-  const FISHCOL = { perch: [0x7a9a3a, 0x2a3a1a], trout: [0xc8c0c8, 0xd87a8a], pike: [0x5a7a4a, 0xc8d090], char: [0xffc83a, 0xff8a2a] };
+  const FISHCOL = { perch: [0x7a9a3a, 0x2a3a1a], trout: [0xc8c0c8, 0xd87a8a], pike: [0x5a7a4a, 0xc8d090], char: [0xffc83a, 0xff8a2a], muskie: [0x8a9a6a, 0x3a4a2a], mystery: [0x9a6aff, 0x4a2a8a] };
+  // #2159.19 bobbers: cosmetic, unlocked on this device by species milestones
+  const BOBBERS = { red: ['#ff3a3a', 'Red', null], green: ['#3ad86a', 'Green', ['perch', 5]], pink: ['#ff7ab8', 'Pink', ['trout', 3]], camo: ['#6a7a3a', 'Camo', ['pike', 1]], gold: ['#ffc83a', 'Gold', ['char', 1]], silver: ['#d8e0ea', 'Silver', ['muskie', 1]] };
+  const tally = () => { try { return JSON.parse(localStorage.getItem('fp.tally') || '{}'); } catch { return {}; } };
+  const unlocked = (b) => { const need = BOBBERS[b]?.[2]; return !need || (tally()[need[0]] || 0) >= need[1]; };
+  let practice = null, turnSeen = new Map(), trailPts = [], lastTrail = 0, replayT0 = 0, closeKey = '';
 
   function mount(main, side) {
     gl = null; flat = null; recvAt = 0; holding = false; lastNote = {}; lastCount = ''; lastBite = ''; historyKey = ''; pings = []; pingAt = 0; nibAt = -1e9; quietFor = 0; lastLoop = 0;
@@ -32,7 +37,7 @@ UI.pond = (() => {
         <div class="fp-sub"><span id="fpState"></span><span id="fpSquall" class="fp-squall" hidden>❄️ Squall!</span><span id="fpChar" class="fp-char" hidden></span></div>
         <div class="fp-count" id="fpCount" hidden></div>
         <div class="fp-pop" id="fpPop" hidden></div>
-        <div class="fp-tags"><div class="fp-tag drill" id="fpTagDrill" hidden>⛏ Drill here</div><div class="fp-tag me" id="fpTagMe" hidden></div></div>
+        <div class="fp-tags"><div class="fp-tag drill" id="fpTagDrill" hidden>⛏ Drill here</div><div class="fp-tag me" id="fpTagMe" hidden></div><div class="fp-nudge" id="fpNudge" hidden>➜</div><div class="fp-tag zone" id="fpTagDeep" hidden>🕳️ Deep hole ×1.5</div><div class="fp-tag zone warm" id="fpTagCur" hidden>♨️ Warm current</div><div id="fpTins"></div></div>
         <div class="fp-sonar" id="fpSonarBox" hidden title="Sonar: tap to fold"><canvas id="fpSonar" width="96" height="150"></canvas><div id="fpSonarTxt"></div><b class="fp-sonar-chip">📡</b></div>
         <div class="fp-fight" id="fpFight" hidden>
           <div class="fp-mood" id="fpMood"></div>
@@ -41,9 +46,10 @@ UI.pond = (() => {
         </div>
       </div>
       <div class="fp-steps" id="fpSteps"><span>⛏ Drill</span><i>→</i><span>🎣 Drop</span><i>→</i><span>〰 Wait</span><i>→</i><span>❗ Hook &amp; reel</span></div>
-      <div class="fp-ctl"><button class="fp-go" id="fpGo">🎣</button><button class="fp-drill" id="fpDrill" hidden>⛏ New hole</button><button class="fp-depth" id="fpDepth" title="Lure depth: shallow schools show as shadows, deep ones as bubbles (D)">↕ Mid</button></div>
+      <div class="fp-ctl"><button class="fp-go" id="fpGo">🎣</button><button class="fp-drill" id="fpDrill" hidden>⛏ New hole</button><button class="fp-depth" id="fpDepth" title="Lure depth: shallow schools show as shadows, deep ones as bubbles (D)">↕ Mid</button><button class="fp-depth" id="fpLure" title="Lure: each favours one species (L)">🪝 Plain hook</button><button class="fp-up" id="fpUp" hidden>🛠 Upgrade</button><button class="fp-depth" id="fpPractice" hidden title="Try a strike: tap when it turns red">🎯 Practice strike</button></div>
+      <div class="fp-upbox" id="fpUpBox" hidden><button id="fpUpReel">🌀 Faster reel</button><button id="fpUpLine">🧵 Stronger line</button></div>
       <p id="fpHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>🎣 Anglers</h3><div id="fpRace" class="fp-race"></div><h3>📖 Catch log</h3><div id="fpCatchLog" class="fp-catch-log" aria-live="polite"></div></div>';
+    side.innerHTML = '<div class="panel"><h3>🎣 Anglers</h3><div id="fpRace" class="fp-race"></div><div id="fpGoal" class="fp-goal" hidden></div><div id="fpEnd"></div><h3>📖 Catch log</h3><div id="fpCatchLog" class="fp-catch-log" aria-live="polite"></div><div class="fp-bobbers"><b>Bobber</b> <span id="fpBobbers"></span></div></div>';
     const go = $('fpGo');
     // one big button: drop / HOOK / hold to reel
     go.addEventListener('pointerdown', (e) => { e.preventDefault(); press(true); });
@@ -53,6 +59,12 @@ UI.pond = (() => {
     go.addEventListener('contextmenu', (e) => e.preventDefault());
     $('fpDrill').addEventListener('click', () => drillPing());
     $('fpDepth').addEventListener('click', () => cycleDepth());
+    $('fpLure').addEventListener('click', () => cycleLure());
+    $('fpUp').addEventListener('click', () => { $('fpUpBox').hidden = !$('fpUpBox').hidden; });
+    $('fpUpReel').addEventListener('click', () => { $('fpUpBox').hidden = true; ctx.act('upgrade', { what: 'reel' }).catch((e) => ctx.toast?.(e?.message || String(e))); });
+    $('fpUpLine').addEventListener('click', () => { $('fpUpBox').hidden = true; ctx.act('upgrade', { what: 'line' }).catch((e) => ctx.toast?.(e?.message || String(e))); });
+    $('fpPractice').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); practiceTap(); });
+    practice = null; turnSeen = new Map(); trailPts = []; closeKey = '';
     // the sonar folds to a 📡 chip on a tap (remembered on this device)
     const sb = $('fpSonarBox');
     sb.classList.toggle('mini', sonarMini());
@@ -94,6 +106,7 @@ UI.pond = (() => {
       if (!V || e.target.closest?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === ' ' || e.key === 'Enter') { if (e.target.closest?.('button') && e.target.id !== 'fpGo') return; e.preventDefault(); if (!e.repeat) press(true); }
       else if ((e.key === 'd' || e.key === 'D') && !e.repeat) cycleDepth();
+      else if ((e.key === 'l' || e.key === 'L') && !e.repeat) cycleLure();
     };
     keyUp = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault?.(); press(false); } };
     window.addEventListener('keydown', keyFn); window.addEventListener('keyup', keyUp);
@@ -111,6 +124,28 @@ UI.pond = (() => {
     window.Snd?.bed('fp.wind').set(0);
   }
 
+  // #2159.4 lures
+  function cycleLure() {
+    if (!V?.me || S?.phase !== 'playing' || ['bite', 'fight'].includes(line().st)) return;
+    const order = Object.keys(V.lures || { plain: 1 }), cur = me()?.lure || 'plain';
+    ctx.quiet(ctx.act('lure', { lure: order[(order.indexOf(cur) + 1) % order.length] }));
+  }
+  // #2159.10 a practice strike: the button goes red after a moment; tap it within the strike window
+  function practiceTap() {
+    const now = performance.now(), b = $('fpPractice');
+    if (!practice) { practice = { at: now + 900 + Math.random() * 1800 }; b.textContent = '〰 Wait for red…'; b.classList.remove('strike'); return; }
+    if (now < practice.at) { practice = null; b.textContent = '😬 Too early! Try again'; SND.whiff(); return; }
+    const rt = (now - practice.at) / 1000, w = V?.geo?.window ?? 1;
+    practice = null; b.classList.remove('strike');
+    if (rt <= w) { b.textContent = `✅ Hooked in ${rt.toFixed(2)} s! Again?`; SND.land(false); } else { b.textContent = `⏱ ${rt.toFixed(2)} s: too slow. Again?`; SND.whiff(); }
+  }
+  function practiceTick(now) {
+    const b = $('fpPractice'); if (!b) return;
+    const show = !!V?.me && S.phase === 'playing' && (T() < 0 || (!myHoles().length && !(me()?.n)));
+    b.hidden = !show; if (!show) { practice = null; return; }
+    if (practice && now >= practice.at && !practice.lit) { practice.lit = true; b.textContent = '❗ STRIKE! Tap!'; b.classList.add('strike'); SND.bite(0); ctx.buzz?.([40, 30, 40]); }
+    if (practice && now - practice.at > 2500) { practice = null; b.classList.remove('strike'); b.textContent = '⏱ Missed it. Again?'; }
+  }
   const pinchLen = (m) => { const [a, b] = [...m.values()]; return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 1; };
   function cycleDepth() {
     if (!V?.me || S?.phase !== 'playing') return;
@@ -190,7 +225,7 @@ UI.pond = (() => {
 
   // ---------- the fight, as the server runs it (static/… must match games/pond.py fight_state)
   function fightNow(ln, upto) {
-    const G = V.geo, F = V.fish[ln.kind], tg = [...ln.toggles];
+    const G = V.geo, F0 = V.fish[ln.kind], F = { k: F0.k * (ln.km ?? 1), L: ln.L ?? F0.L }, RV = G.reel * (ln.rv ?? 1), tg = [...ln.toggles];
     const serverReel = tg.length % 2 === 1;
     if (holding !== serverReel) tg.push(Math.max(tg[tg.length - 1] ?? 0, Math.floor(upto / G.dt)));    // our press, not yet echoed
     let p = 0, tau = 0, reel = false, ti = 0, si = 0, segEnd = ln.segs[0][0];
@@ -200,7 +235,7 @@ UI.pond = (() => {
       const t = s * G.dt;
       while (t >= segEnd && si < ln.segs.length - 1) { si++; segEnd += ln.segs[si][0]; }
       const lunge = ln.segs[si][1];
-      if (reel && !lunge) { p += G.reel * G.dt; tau += 0.04 * G.dt; }
+      if (reel && !lunge) { p += RV * G.dt; tau += 0.04 * G.dt; }
       else if (reel && lunge) { p += G.lreel * G.dt; tau += F.k * G.dt; }
       else { tau = Math.max(0, tau - G.slack * G.dt); if (lunge) p = Math.max(0, p - G.take * G.dt); }
       if (tau >= 1) return { p, tau: 1, lunge, reel };
@@ -222,7 +257,7 @@ UI.pond = (() => {
       if (k !== lastNote[pid] && a.last) {
         lastNote[pid] = k;
         const F = V.fish[a.last.kind], mine = pid === V.me, h = V.holes[a.line?.h ?? -1];
-        if (a.last.what === 'land') { if (mine) { SND.land(F.pts >= 60); ctx.buzz?.([30, 40, 60]); pop(`${F.icon} ${cap(F.name)} +${F.pts}`, F.pts >= 60 ? '#ffd23f' : '#fff'); } (gl || flat)?.landed?.(pid, a.last.kind, h); }
+        if (a.last.what === 'land') { if (mine) { try { const tl = tally(); tl[a.last.kind] = (tl[a.last.kind] || 0) + 1; localStorage.setItem('fp.tally', JSON.stringify(tl)); } catch {} bobbers(); SND.land(F.pts >= 60); ctx.buzz?.([30, 40, 60]); pop(`${F.icon} ${cap(F.name)} +${F.pts}`, F.pts >= 60 ? '#ffd23f' : '#fff'); } (gl || flat)?.landed?.(pid, a.last.kind, h); }
         else if (mine) { if (a.last.what === 'snap') { SND.snap(); ctx.buzz?.(60); pop('💥 Snap!', '#ff9a9a'); } else if (performance.now() - (missKey.at || 0) > 3000) { SND.whiff(); pop('💨 It got away', '#ffd0d0'); } }
       }
     }
@@ -230,13 +265,71 @@ UI.pond = (() => {
     const bk = ln.st === 'bite' ? `${ln.h}:${ln.at}` : '';
     if (bk && bk !== lastBite) { SND.bite(0); ctx.buzz?.([60, 40, 60]); pop('❗ STRIKE! Tap now', '#ff6a4a'); }
     lastBite = bk;
-    hud(); race(); catchLog(); hint();
+    hud(); race(); catchLog(); hint(); goal(); endCards(); bobbers();
+  }
+  // #2159.11 the pond-wide goal
+  function goal() {
+    const box = $('fpGoal'), G = V.goal; box.hidden = !G?.target; if (!G?.target) return;
+    const got = Math.min(G.target, V.seats.reduce((a, pid) => a + (V.anglers[pid]?.points || 0), 0));
+    box.innerHTML = `<b>🤝 Pond goal</b> <span>${G.done ? '✅ reached: +25 each' : `${got} / ${G.target}`}</span><i style="width:${(100 * got / G.target).toFixed(0)}%"></i>`;
+    box.classList.toggle('done', !!G.done);
+  }
+  // #2159.13 biggest catches, #2159.20 the closest escape (with a replay of its fight meters)
+  function endCards() {
+    const box = $('fpEnd'); if (!box) return;
+    if (S.phase === 'playing') { if (box.textContent) box.textContent = ''; closeKey = ''; return; }
+    const key = JSON.stringify([V.close?.pid, V.close?.at, V.seats.map((pid) => V.anglers[pid]?.heavy?.weight)]);
+    if (key === closeKey) return; closeKey = key;
+    box.textContent = '';
+    const rows = V.seats.map((pid) => ({ pid, h: V.anglers[pid]?.heavy })).filter((r) => r.h).sort((a, b) => b.h.weight - a.h.weight);
+    if (rows.length) {
+      const c = ctx.el('div', 'fp-card'); c.append(ctx.el('h4', '', '⚖️ Biggest catches'));
+      rows.forEach((r, i) => c.append(ctx.el('div', 'fp-big' + (i === 0 ? ' top' : ''), `${i === 0 ? '🏆' : `${i + 1}.`} ${nameOf(r.pid)} · ${V.fish[r.h.kind].icon} ${r.h.weight.toFixed(1)} lb ${V.fish[r.h.kind].name}`)));
+      box.append(c);
+    }
+    const cl = V.close;
+    if (cl) {
+      const c = ctx.el('div', 'fp-card'); const F = V.fish[cl.kind];
+      c.append(ctx.el('h4', '', '😱 Closest escape'), ctx.el('p', '', `${nameOf(cl.pid)}'s ${F.icon} ${F.name} got away ${cl.left.toFixed(1)} m from the hole.`));
+      const tb = ctx.el('div', 'fp-bar fp-tension'), ti = ctx.el('i'); tb.append(ti, ctx.el('b', '', 'Tension'));
+      const lb = ctx.el('div', 'fp-bar fp-line'), li = ctx.el('i'); lb.append(li, ctx.el('b', '', 'line'));
+      const btn = ctx.el('button', 'btn small', '▶ Replay');
+      c.append(tb, lb, btn); box.append(c);
+      const run = () => {
+        const t0 = performance.now();
+        const step = () => {
+          if (!c.isConnected) return;
+          const el = Math.min(cl.at, (performance.now() - t0) / 1000 * 1.5), saveH = holding; holding = (cl.toggles.length % 2 === 1);
+          const f = fightNow({ kind: cl.kind, segs: cl.segs, toggles: cl.toggles, L: cl.L, rv: cl.rv, km: cl.km }, el); holding = saveH;
+          ti.style.width = `${(f.tau * 100).toFixed(0)}%`; tb.style.setProperty('--tension-color', lineColor(f));
+          li.style.width = `${(100 * f.p / (cl.L || F.L)).toFixed(0)}%`;
+          if (el < cl.at) requestAnimationFrame(step);
+        };
+        step();
+      };
+      btn.addEventListener('click', run); run();
+    }
+  }
+  // #2159.19 the bobber picker
+  function bobbers() {
+    const box = $('fpBobbers'); if (!box || !V?.me) { if (box) box.parentElement.hidden = true; return; }
+    box.parentElement.hidden = false;
+    const cur = me()?.bobber || 'red', key = cur + Object.keys(BOBBERS).map(unlocked).join('');
+    if (box.dataset.k === key) return; box.dataset.k = key; box.textContent = '';
+    for (const [k, [col, nm, need]] of Object.entries(BOBBERS)) {
+      const ok = unlocked(k), b = ctx.el('button', 'fp-bob' + (k === cur ? ' on' : '') + (ok ? '' : ' locked'));
+      b.style.setProperty('--bob', col); b.type = 'button';
+      b.title = ok ? `${nm} bobber` : `${nm}: land ${need[1]} ${V.fish[need[0]]?.name || need[0]}${need[1] > 1 ? '' : ''} to unlock`;
+      b.textContent = ok ? '' : '🔒';
+      if (ok) b.addEventListener('click', () => ctx.quiet(ctx.act('bobber', { bobber: k })));
+      box.append(b);
+    }
   }
   const cap = (w) => w[0].toUpperCase() + w.slice(1);
 
   function hud() {
     const m = me();
-    $('fpPts').textContent = m ? `🎣 ${m.points} pts · ${m.n} fish` : '🎣 Frozen Pond';
+    $('fpPts').textContent = m ? `🎣 ${m.points} pts · ${m.n} fish${m.bait != null ? ` · 🪱 ${m.bait}` : ''}${m.ups && (m.ups.reel || m.ups.line) ? ` · 🛠${m.ups.reel ? ` 🌀${m.ups.reel}` : ''}${m.ups.line ? ` 🧵${m.ups.line}` : ''}` : ''}` : '🎣 Frozen Pond';
     const run = V.schools?.some((s) => s.run && T() >= s.t0 && T() <= s.t1);
     $('fpChar').hidden = !V.charBy && !run; $('fpChar').textContent = V.charBy ? `✨ ${V.charBy} has the char` : run ? '🐠 Trout run! A big shoal is passing through' : '';
   }
@@ -328,6 +421,10 @@ UI.pond = (() => {
     if (showDb) { const n = V.geo.holes - mine.length, lt = n > 0 ? `⛏ New hole · ${n} left` : '⛏ Move: new hole'; if (db.textContent !== lt) db.textContent = lt; }
     const db2 = $('fpDepth'); db2.hidden = !V.me; const dl = DEPTH_LABEL[myDepth()]; if (db2.textContent !== dl) db2.textContent = dl;
     db2.disabled = !(V.me && S.phase === 'playing') || ['bite', 'fight'].includes(ln.st);
+    const lb = $('fpLure'); lb.hidden = !V.me; const ll = V.lures?.[me()?.lure || 'plain'] || '🪝 Plain hook'; if (lb.textContent !== ll) lb.textContent = ll;
+    lb.disabled = db2.disabled;
+    const up = $('fpUp'), tk = me()?.tokens || 0; up.hidden = !V.me || !tk || S.phase !== 'playing'; if (up.hidden) $('fpUpBox').hidden = true;
+    else { const ut = `🛠 Upgrade${tk > 1 ? ` ×${tk}` : ''}`; if (up.textContent !== ut) up.textContent = ut; const u = me().ups || {}; $('fpUpReel').disabled = u.reel >= (V.rules?.upMax ?? 2); $('fpUpLine').disabled = u.line >= (V.rules?.upMax ?? 2); }
     $('fpState').textContent = ln.st === 'wait' ? '〰 line in' : ln.st === 'bite' ? '❗ BITE' : ln.st === 'fight' ? `${V.fish[ln.kind].icon} on the line` : '';
     fightBox.hidden = ln.st !== 'fight';
     if (ln.st === 'fight') {
@@ -370,10 +467,23 @@ UI.pond = (() => {
   const live = (s, t) => !s.gone && t >= (s.t0 ?? -1e9) && t <= (s.t1 ?? 1e9);
   const schoolXY = (s, t) => [s.cx + s.a1 * Math.cos(s.w1 * t + s.p1) + s.a2 * Math.cos(s.w2 * t + s.p2),
     s.cy + s.b1 * Math.sin(s.w1 * t + s.p1) + s.b2 * Math.sin(s.w2 * t + s.p2)];
+  const schoolXYp = (s, t) => (s.path ? pathXY(s.path, t) : schoolXY(s, t));
+  // #2159.1 games/pond.py path_pos: the muskie glides between holes and circles each one
+  function pathXY(path, t) {
+    if (t <= path[0][2]) return [path[0][0] + 0.9, path[0][1]];
+    for (let k = 0; k < path.length; k++) {
+      const [x, y, t0] = path[k], t1 = k + 1 < path.length ? path[k + 1][2] : 1e9;
+      if (t < t1 - 2 || k + 1 === path.length) { const a = (t - t0) * 1.6; return [x + 0.9 * Math.cos(a), y + 0.9 * Math.sin(a)]; }
+      if (t < t1) { const u = (t - (t1 - 2)) / 2, a = (t1 - 2 - t0) * 1.6, sx = x + 0.9 * Math.cos(a), sy = y + 0.9 * Math.sin(a), nx = path[k + 1][0] + 0.9, ny = path[k + 1][1]; return [sx + (nx - sx) * u, sy + (ny - sy) * u]; }
+    }
+    return [path.at(-1)[0], path.at(-1)[1]];
+  }
+  const curXY = (c, t) => [c.cx + c.a * Math.cos(c.w * t + c.p), c.cy + c.b * Math.sin(c.w * t + c.p)];
   function schools(t) {
     const out = [];
     V.schools.forEach((s, k) => {
       if (!live(s, t)) return;
+      if (s.path) { const [x, y] = pathXY(s.path, t), [x2, y2] = pathXY(s.path, t + 0.1); out.push({ k, s, x, y, h: Math.atan2(y2 - y, x2 - x) }); return; }
       const [x, y] = schoolXY(s, t);
       const dx = -s.a1 * s.w1 * Math.sin(s.w1 * t + s.p1) - s.a2 * s.w2 * Math.sin(s.w2 * t + s.p2);
       const dy = s.b1 * s.w1 * Math.cos(s.w1 * t + s.p1) + s.b2 * s.w2 * Math.cos(s.w2 * t + s.p2);
@@ -385,9 +495,16 @@ UI.pond = (() => {
   const SIG = () => V.geo.sigma ?? 2.3;
   // the lure's depth favours schools in that layer (games/pond.py depth_factor)
   const depthF = (s, depth) => (depth !== 'shallow' && depth !== 'deep' ? 1 : (!!s.deep === (depth === 'deep') ? V.depths?.match ?? 1.5 : V.depths?.miss ?? 0.4));
-  function rateAt(x, y, t, depth = 'mid') {
-    let r = 0; const s2 = 2 * SIG() ** 2;
-    for (const s of V.schools) { if (!live(s, t)) continue; const [sx, sy] = schoolXY(s, t); r += s.rate * depthF(s, depth) * Math.exp(-((x - sx) ** 2 + (y - sy) ** 2) / s2); }
+  const lureF = (s, lure) => { const want = V.lureFav?.[lure || 'plain']; if (!want) return 1; const kind = s.kind === 'muskie' ? 'pike' : s.kind; return kind === want ? V.lureF?.match ?? 1.6 : V.lureF?.miss ?? 0.85; };
+  function rateAt(x, y, t, depth = 'mid', lure = 'plain') {
+    let r = 0; const s2 = 2 * SIG() ** 2, C = V.current, cxy = C ? curXY(C, t) : null, c2 = 2 * (V.cur?.sigma ?? 3.2) ** 2;
+    for (const s of V.schools) {
+      if (!live(s, t) || t < (s.bite_from ?? -1e9)) continue;
+      const [sx, sy] = schoolXYp(s, t);
+      let v = s.rate * depthF(s, depth) * lureF(s, lure) * Math.exp(-((x - sx) ** 2 + (y - sy) ** 2) / s2);
+      if (cxy) v *= 1 + (V.cur?.boost ?? 0.7) * Math.exp(-((sx - cxy[0]) ** 2 + (sy - cxy[1]) ** 2) / c2);
+      r += v;
+    }
     return r;
   }
   // sonar pings: the two best places for a new hole over the next few seconds (what a sharp eye on the shadows and
@@ -427,7 +544,7 @@ UI.pond = (() => {
     const dt = Math.min(0.2, lastLoop ? (now - lastLoop) / 1000 : 0); lastLoop = now;
     const ln = line(), h = V.holes[ln.h ?? -1];
     if (ln.st !== 'wait' || !h || !playing()) { nibLam = 0; quietFor = 0; return; }
-    nibLam = rateAt(h.x, h.y, t, myDepth());
+    nibLam = rateAt(h.x, h.y, t, myDepth(), me()?.lure);
     quietFor = nibLam < 0.03 ? quietFor + dt : 0;
     if (t - (ln.since ?? 0) > 1.5 && Math.random() < nibLam * dt * 1.6) { nibAt = performance.now(); SND.nibble(); ctx.buzz?.(8); }
   }
@@ -462,9 +579,9 @@ UI.pond = (() => {
       for (const sc of schools(t)) {
         const dx = sc.x - h.x, dy = sc.y - h.y, dist = Math.hypot(dx, dy);
         if (dist > span + 1) continue;
-        const near = dist < reach, n = Math.min(sc.s.n, 4), col = sc.s.kind === 'char' ? '#ffc83a' : sc.s.kind === 'pike' ? '#9fd08a' : sc.s.kind === 'trout' ? '#f0b8c4' : '#b8d878';
+        const near = dist < reach, n = Math.min(sc.s.n, 4), col = sc.s.kind === 'mystery' ? '#b08aff' : sc.s.kind === 'muskie' ? '#c8d8a0' : sc.s.kind === 'char' ? '#ffc83a' : sc.s.kind === 'pike' ? '#9fd08a' : sc.s.kind === 'trout' ? '#f0b8c4' : '#b8d878';
         // #1094: is the school coming toward your line or leaving it? (how its distance changes over the next second)
-        const [nx, ny] = schoolXY(sc.s, t + 1), closing = dist - Math.hypot(nx - h.x, ny - h.y);
+        const [nx, ny] = schoolXYp(sc.s, t + 1), closing = dist - Math.hypot(nx - h.x, ny - h.y);
         if (Math.abs(closing) > 0.08) {
           const ax = X(Math.sign(dx || 1) * dist), ay = Y(deepOf(sc.s)) - 12, toward = closing > 0, side = Math.sign(dx || 1);
           const dir = toward ? -side : side;            // toward: point at the line (the middle); away: point outward
@@ -523,6 +640,23 @@ UI.pond = (() => {
       mt.hidden = false; mt.style.transform = `translate(${sx.toFixed(0)}px, ${(sy + 12).toFixed(0)}px) translateX(-50%)`;
       mt.className = 'fp-tag me' + (ln.st === 'bite' ? ' strike' : '');
     } else mt.hidden = true;
+    // #2159.15 a quiet hole: an arrow toward the nearest fish
+    const nu = $('fpNudge'), nd = V.nudge, nh = nd && ln.st === 'wait' && ln.h === nd.h ? V.holes[nd.h] : null;
+    if (nh && R3?.toScreen) {
+      const [ax, ay] = R3.toScreen(nh.x, nh.y), [bx, by] = R3.toScreen(nh.x + Math.cos(nd.a) * 1.6, nh.y + Math.sin(nd.a) * 1.6);
+      const ang = Math.atan2(by - ay, bx - ax), pulse = 6 * Math.sin(performance.now() / 260);
+      nu.hidden = false; nu.title = `Fish ${nd.d.toFixed(0)} m that way`;
+      nu.style.transform = `translate(${(bx + Math.cos(ang) * pulse).toFixed(0)}px, ${(by + Math.sin(ang) * pulse).toFixed(0)}px) translate(-50%, -50%) rotate(${ang.toFixed(2)}rad)`;
+    } else nu.hidden = true;
+    const zt = (el, x, y, show) => { if (show && R3?.toScreen) { const [sx, sy] = R3.toScreen(x, y); el.hidden = false; el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -50%)`; } else el.hidden = true; };
+    zt($('fpTagDeep'), V.deep?.x, V.deep?.y, !!V.deep && S.phase === 'playing' && !squall(t));
+    const cxy = V.current ? curXY(V.current, t) : null;
+    zt($('fpTagCur'), cxy?.[0], cxy?.[1], !!cxy && S.phase === 'playing' && !squall(t) && t >= 0);
+    // #2159.14 bait tins on the ice
+    const tb = $('fpTins'), tins = S.phase === 'playing' ? V.tins || [] : [];
+    while (tb.children.length > tins.length) tb.lastChild.remove();
+    while (tb.children.length < tins.length) tb.append(ctx.el('div', 'fp-tag tin', '🪱'));
+    tins.forEach((tn, i) => zt(tb.children[i], tn.x, tn.y, true));
   }
 
   function loop(now) {
@@ -560,12 +694,27 @@ UI.pond = (() => {
     }
     updatePings(t, now);
     nibbles(t, now);
+    practiceTick(now);
     const fight = controls(t);
     window.Snd?.bed('fp.wind', windBed).set(S.phase === 'playing' && !S.paused ? (sq ? 2 : 0.7) : 0);
     if (now - lastDraw < 33) return;       // the fish never stop moving: ~30 fps is plenty
     lastDraw = now;
     hint();
-    const sc = { t, now, sq, schools: schools(t), fight, holding, pings: canDrill() || t < 0 ? pings : [], focus: !V.me ? focusPid : null, orbit, nib: performance.now() - nibAt, lure: (pid) => lureDepth(V.anglers[pid], t, pid === V.me ? fight : null) };
+    const scs = schools(t);
+    // #2159.3 a school that swings round leaves a brief ripple trail; #2159.17 the golden char leaves a gold one
+    const turns = [];
+    for (const o of scs) {
+      const prev = turnSeen.get(o.k);
+      if (prev && now - prev.at > 350) {
+        let d = Math.abs(o.h - prev.h); if (d > Math.PI) d = 2 * Math.PI - d;
+        if (d > 0.35 && !o.s.deep && !sq) turns.push({ x: o.x, y: o.y });
+        turnSeen.set(o.k, { h: o.h, at: now });
+      } else if (!prev) turnSeen.set(o.k, { h: o.h, at: now });
+    }
+    const ch = scs.find((o) => o.s.kind === 'char');
+    if (ch && now - lastTrail > 140) { lastTrail = now; trailPts.push({ x: ch.x, y: ch.y, at: now }); }
+    trailPts = trailPts.filter((q) => now - q.at < 2600);
+    const sc = { t, now, sq, schools: scs, turns, trail: ch ? trailPts : [], fight, holding, pings: canDrill() || t < 0 ? pings : [], focus: !V.me ? focusPid : null, orbit, nib: performance.now() - nibAt, lure: (pid) => lureDepth(V.anglers[pid], t, pid === V.me ? fight : null) };
     (gl || flat)?.draw(now, sc, false);
     drawSonar(t, now, fight);
     tags(t);
@@ -677,6 +826,10 @@ UI.pond = (() => {
       m.rotation.x = -Math.PI / 2; m.renderOrder = 0; scene3.add(m); return (shadows[i] = m);
     }
     // #1083: a fixed pool of ripple rings, reused (no new material per bubble)
+    const deepM = new T3.Mesh(new T3.CircleGeometry(V.deep?.r ?? 2.6, 40), new T3.MeshBasicMaterial({ color: 0x06182a, map: glowTex, transparent: true, opacity: 0.32, depthWrite: false }));
+    deepM.rotation.x = -Math.PI / 2; scene3.add(deepM);
+    const curM = new T3.Mesh(new T3.CircleGeometry(3.4, 40), new T3.MeshBasicMaterial({ color: 0xff9a4a, map: glowTex, transparent: true, opacity: 0.18, depthWrite: false, blending: T3.AdditiveBlending }));
+    curM.rotation.x = -Math.PI / 2; curM.visible = false; scene3.add(curM);
     const ringGeo = new T3.RingGeometry(0.25, 0.32, 24);
     const rings = Array.from({ length: 48 }, () => { const m = new T3.Mesh(ringGeo, new T3.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.userData = { t: 1, op: 0.6 }; scene3.add(m); return m; });
     let ringNext = 0;
@@ -771,7 +924,7 @@ UI.pond = (() => {
     const flops = [], bucketV = new T3.Vector3();
     function fishMesh(kind) {
       const [c1, c2] = FISHCOL[kind] || FISHCOL.perch, g = new T3.Group();
-      const long = kind === 'pike' ? 1.6 : kind === 'char' ? 1.25 : kind === 'trout' ? 1.15 : 0.9;
+      const long = kind === 'muskie' ? 1.9 : kind === 'pike' ? 1.6 : kind === 'char' || kind === 'mystery' ? 1.25 : kind === 'trout' ? 1.15 : 0.9;
       const body = new T3.Mesh(new T3.SphereGeometry(0.18, 14, 10), std(c1, { roughness: 0.35, metalness: 0.2, emissive: kind === 'char' ? c2 : 0x000000, emissiveIntensity: kind === 'char' ? 0.4 : 0 })); body.scale.set(long * 1.6, 0.7, 0.45); g.add(body);
       const tail = new T3.Mesh(new T3.ConeGeometry(0.14, 0.24, 4), std(c2)); tail.rotation.z = Math.PI / 2; tail.position.x = -0.3 * long; tail.scale.z = 0.3; g.add(tail);
       return g;
@@ -814,12 +967,17 @@ UI.pond = (() => {
           m.rotation.z = s.h + Math.PI + wob;
           const size = s.s.kind === 'pike' ? 1.7 : s.s.kind === 'trout' ? 0.9 : char ? 1.1 : 0.6;
           m.scale.set(size, size, 1);
-          m.material.color.set(char ? 0xffc83a : 0x1a3048);
+          m.material.color.set(char ? 0xffc83a : s.s.kind === 'mystery' ? 0x7a4ad8 : 0x1a3048);
           m.material.opacity = (char ? 0.75 + 0.25 * Math.sin(now / 200) : 0.6) * (1 - sqFade);
           m.visible = true;
         }
       }
       for (let k = n; k < shadows.length; k++) shadows[k].visible = false;
+      for (const q of sc.turns) for (let j = 0; j < 3; j++) ripple(q.x + (Math.random() - 0.5) * 1.4, q.y + (Math.random() - 0.5) * 1.4, 0xd8f0ff, 0.5);
+      if (sc.trail.length && sc.trail.at(-1).at === lastTrail && !sc.sq) { const q = sc.trail.at(-1); ripple(q.x, q.y, 0xffc83a, 0.7); }
+      // the deep hole and the warm current
+      deepM.visible = !!V.deep; if (V.deep) { deepM.position.copy(W(V.deep.x, V.deep.y, 0.006)); deepM.material.opacity = 0.32 * (1 - sqFade); }
+      if (V.current) { const [x, y] = curXY(V.current, sc.t); curM.visible = sc.t >= 0; curM.position.copy(W(x, y, 0.008)); curM.material.opacity = (0.16 + 0.05 * Math.sin(now / 400)) * (1 - sqFade); curM.rotation.z = now / 4000; }
       for (const m of rings) { if (!m.visible) continue; m.userData.t += dt; const u = m.userData.t / 1.4; m.scale.setScalar(1 + u * 3); m.material.opacity = m.userData.op * (1 - u); if (u >= 1) m.visible = false; }
       for (const m of chips) { if (!m.visible) continue; const u = m.userData; u.life -= dt; u.v.y -= 7 * dt; m.position.addScaledVector(u.v, dt); m.rotation.x += dt * 9; if (u.life <= 0 || m.position.y < 0.01) m.visible = false; }
       // holes and lines
@@ -839,6 +997,7 @@ UI.pond = (() => {
         const L = lineHoles.get(k), st = L?.a.line.st;
         hm.pole.visible = !!L && !drilling;
         hm.bob.visible = !!L && st !== 'retie' && !drilling;
+        if (L) { const bc = BOBBERS[L.a.bobber || 'red']?.[0] || '#ff3a3a'; if (hm.bob.userData.c !== bc) { hm.bob.userData.c = bc; hm.bob.material.color.set(bc); } }
         const bite = st === 'bite', fight = st === 'fight';
         hm.pole.rotation.z = bite || fight ? 0 : -1.45;     // the flag springs up on a bite
         if (bite) hm.pole.rotation.x = Math.sin(now / 50) * 0.15; else hm.pole.rotation.x = 0;
@@ -982,11 +1141,14 @@ UI.pond = (() => {
       g.fillStyle = '#eef3f9'; g.fillRect(0, 0, w, h);
       const gr = g.createRadialGradient(cx, cy, 0, cx, cy, V.R * k); gr.addColorStop(0, '#9cc4e4'); gr.addColorStop(1, '#d4e6f4');
       g.beginPath(); g.arc(cx, cy, V.R * k, 0, 7); g.fillStyle = gr; g.fill();
+      if (V.deep && !sc.sq) { const dg = g.createRadialGradient(X(V.deep.x), Y(V.deep.y), 0, X(V.deep.x), Y(V.deep.y), V.deep.r * k); dg.addColorStop(0, '#0a2440aa'); dg.addColorStop(1, '#0a244000'); g.fillStyle = dg; g.beginPath(); g.arc(X(V.deep.x), Y(V.deep.y), V.deep.r * k, 0, 7); g.fill(); }
+      if (V.current && !sc.sq && sc.t >= 0) { const [ux, uy] = curXY(V.current, sc.t), cg = g.createRadialGradient(X(ux), Y(uy), 0, X(ux), Y(uy), 3.4 * k); cg.addColorStop(0, '#ff9a4a55'); cg.addColorStop(1, '#ff9a4a00'); g.fillStyle = cg; g.beginPath(); g.arc(X(ux), Y(uy), 3.4 * k, 0, 7); g.fill(); }
+      if (!sc.sq) { for (const q of sc.turns) pops.push({ x: q.x, y: q.y, t: now }); for (const q of sc.trail) { const u = (now - q.at) / 2600; g.fillStyle = `rgba(255,200,58,${0.7 * (1 - u)})`; g.beginPath(); g.arc(X(q.x), Y(q.y), (2 + 3 * (1 - u)), 0, 7); g.fill(); } }
       if (!sc.sq) for (const s of sc.schools) {
         if (s.s.deep) { if (Math.random() < 0.05) pops.push({ x: s.x + (Math.random() - 0.5), y: s.y + (Math.random() - 0.5), t: now }); continue; }
         for (let j = 0; j < s.s.n; j++) {
           const a = j * 2.4 + s.k + sc.t * 0.2, r = s.s.n > 1 ? 0.5 + (j % 3) * 0.45 : 0, size = s.s.kind === 'pike' ? 1.7 : s.s.kind === 'trout' ? 0.9 : s.s.kind === 'char' ? 1.1 : 0.6;
-          g.save(); g.translate(X(s.x + Math.cos(a) * r), Y(s.y + Math.sin(a) * r)); g.rotate(-s.h); g.fillStyle = s.s.kind === 'char' ? '#ffc83acc' : '#1a304855';
+          g.save(); g.translate(X(s.x + Math.cos(a) * r), Y(s.y + Math.sin(a) * r)); g.rotate(-s.h); g.fillStyle = s.s.kind === 'char' ? '#ffc83acc' : s.s.kind === 'mystery' ? '#7a4ad8aa' : '#1a304855';
           g.beginPath(); g.ellipse(0, 0, size * k * 0.4, size * k * 0.15, 0, 0, 7); g.fill(); g.restore();
         }
       }
@@ -1024,7 +1186,8 @@ UI.pond = (() => {
         for (const pid of V.seats) {
           const a = V.anglers[pid]; if (a?.line?.h !== i || a.line.st === 'idle') continue;
           g.font = `${Math.max(12, k)}px system-ui`; g.textAlign = 'center';
-          g.fillText(a.line.st === 'bite' ? '🚩' : a.line.st === 'fight' ? '🎣' : '•', X(ho.x), Y(ho.y) - 0.7 * k);
+          if (a.line.st === 'wait' || a.line.st === 'retie') { g.fillStyle = BOBBERS[a.bobber || 'red']?.[0] || '#ff3a3a'; g.beginPath(); g.arc(X(ho.x), Y(ho.y) - 0.7 * k, Math.max(4, 0.18 * k), 0, 7); g.fill(); }
+          else g.fillText(a.line.st === 'bite' ? '🚩' : '🎣', X(ho.x), Y(ho.y) - 0.7 * k);
         }
       });
       // #1084: landed fish pop up out of their hole and arc to the angler; a fight shows a tension ring

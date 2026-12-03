@@ -84,3 +84,26 @@ button.fp-row:hover, button.fp-row:focus-visible { border-color: var(--line, #ff
 .fp-depth { min-width: 6.5em; }
 /* #1088: the golden char / trout run callout is bigger */
 .fp-pop.big { font-size: clamp(22px, 6.4vw, 40px); white-space: normal; text-align: center; width: 92%; text-shadow: 0 2px 0 #6a3a00, 0 0 16px #ffb000; }
+/* #2159 more-fun ideas: lures, upgrades, practice strike, nudge arrow, zones, bait tins, goal, end cards, bobbers */
+.fp-up { background: #2a9a5a; color: #fff; font-weight: 800; animation: pulse 1.2s infinite; }
+.fp-upbox { display: flex; gap: 8px; justify-content: center; margin: 6px 0; }
+.fp-upbox button { font-weight: 800; }
+#fpPractice.strike { background: #ff3a2a; color: #fff; }
+.fp-nudge { position: absolute; left: 0; top: 0; font-size: 22px; font-weight: 900; color: #21e6ff; text-shadow: 0 0 6px #0008; will-change: transform; }
+.fp-tag.zone { background: #0a2440cc; color: #cfe6ff; font-size: 11px; }
+.fp-tag.zone.warm { background: #ff8a3acc; color: #fff; }
+.fp-tag.tin { background: #fff; color: #000; font-size: 16px; padding: 1px 5px; box-shadow: 0 2px 6px #0006; }
+.fp-goal { position: relative; margin: 6px 0 8px; padding: 6px 8px; border-radius: 8px; background: #ffffff10; overflow: hidden; display: flex; justify-content: space-between; font-size: 13px; }
+.fp-goal > i { position: absolute; left: 0; bottom: 0; height: 3px; background: #3ad86a; }
+.fp-goal.done { background: #3ad86a33; }
+.fp-card { margin: 8px 0; padding: 8px; border-radius: 8px; background: #ffffff10; }
+.fp-card h4 { margin: 0 0 4px; }
+.fp-card p { margin: 0 0 6px; font-size: 13px; }
+.fp-card .fp-bar { position: relative; margin: 4px 0; }
+.fp-big { font-size: 13px; padding: 2px 0; }
+.fp-big.top { font-weight: 800; }
+.fp-bobbers { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.fp-bob { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 50%; background: var(--bob); border: 2px solid #fff4; font-size: 10px; }
+.fp-bob.on { border-color: #fff; box-shadow: 0 0 0 2px #ffe14a; }
+.fp-bob.locked { filter: grayscale(.8) brightness(.6); cursor: default; }
+@media (prefers-reduced-motion: reduce) { .fp-up { animation: none; } }

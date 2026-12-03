@@ -43,3 +43,6 @@
 @media (max-width: 420px) { .rg-ctl { gap: 6px; } .rg-ctl button { min-width: 52px; } .rg-ctl .rg-tack { min-width: 100px; } .rg-ctl .rg-fire { min-width: 98px; }
   .rg-stage { height: 56vh; } .rg-map { width: 96px; height: 96px; } .rg-stage canvas.rg-map { width: 96px; height: 96px; } .rg-sub { right: 110px; } }
 @media (prefers-reduced-motion: reduce) { .rg-in, .rg-warn, .rg-ctl .rg-fire.rg-armed { animation: none; } }
+/* #1197: pirate regattas show each crew's hits on the results card */
+.rg-res:has(.rg-hits) { grid-template-columns: 1fr auto auto auto; }
+.rg-hits { color: #ffb04a; }

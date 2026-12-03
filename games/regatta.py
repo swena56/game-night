@@ -242,7 +242,12 @@ class Regatta(Game):
                 t = rng.uniform(0.4, 0.6)
                 L = math.hypot(bx - ax, by - ay) or 1
                 side = rng.uniform(-10, 10)
-                self.kegs.append([round(ax + (bx - ax) * t - (by - ay) / L * side, 1), round(ay + (by - ay) * t + (bx - ax) / L * side, 1), 0.0])
+                kx, ky = ax + (bx - ax) * t - (by - ay) / L * side, ay + (by - ay) * t + (bx - ax) / L * side
+                n = self.npc
+                if n and math.hypot(kx - n.cx, ky - n.cy) < NPC_LOOP + NPC_R + KEG_R + 2:
+                    # (#1193) not inside Black Jack's loop: move it out to the far side of the leg
+                    kx, ky = ax + (bx - ax) * t + (by - ay) / L * abs(side) * n.d, ay + (by - ay) * t - (bx - ax) / L * abs(side) * n.d
+                self.kegs.append([round(kx, 1), round(ky, 1), 0.0])
 
     def new_gust(self, rng, y=None):
         return [rng.uniform(-80, 80), 230.0 if y is None else y, rng.uniform(16, 26)]
@@ -299,7 +304,10 @@ class Regatta(Game):
                 raise GameError("Bad fire.")
             if not self.guns:
                 raise GameError("No cannons in this regatta.")
-            self.fire(i, time.time())
+            self.fire_fail = None
+            if not self.fire(i, self.last or time.time()) and self.fire_fail:
+                # (#1191) say why nothing fired: no ball, too soon, or nobody in range
+                self.event(self.last or time.time(), "nofire", i, self.fire_fail)
 
     def tack(self, i):
         """Turn through the wind (or, sailing downwind, gybe) to the same angle on the other side."""
@@ -458,7 +466,10 @@ class Regatta(Game):
                     self.moment(f"⛵ {self.name_of(i)} rounds the first buoy in the lead!", "good")
             return
         (ax, ay), (bx, by) = self.course["finish"]
-        if ax <= b.x <= bx and b.y <= ay:
+        # (#1187) over the line from the course side: last step above it, this step on or below it
+        was = getattr(b, "py", None)
+        b.py = b.y
+        if ax <= b.x <= bx and b.y <= ay and (was is None or was > ay):
             b.done_at = now
             self.finished.append(i)
             place = len(self.finished)
@@ -480,11 +491,11 @@ class Regatta(Game):
         bs = self.boats
         for i in range(len(bs)):
             a = bs[i]
-            if not self.active(i):
+            if not self.active(i) or a.done_at:      # (#1192) a finished boat drifting on no longer bumps the racers
                 continue
             for j in range(i + 1, len(bs)):
                 c = bs[j]
-                if not self.active(j):
+                if not self.active(j) or c.done_at:
                     continue
                 dx, dy = c.x - a.x, c.y - a.y
                 d = math.hypot(dx, dy)
@@ -547,10 +558,14 @@ class Regatta(Game):
     def fire(self, i, now):
         """💥 A broadside from boat i at whoever it's aiming at (nothing happens without a target or a ball)."""
         b = self.boats[i]
-        if self.stage != "race" or b.done_at or b.ammo <= 0 or now < b.fire_at:
+        if self.stage != "race" or b.done_at:
+            return False
+        if b.ammo <= 0 or now < b.fire_at:
+            self.fire_fail = "reload" if b.ammo <= 0 else "gap"
             return False
         t = self.aim(i, now)
         if not t:
+            self.fire_fail = "target"
             return False
         _, j, d, side = t
         off = abs(abs(wrap(math.atan2(self.ty(j) - b.y, self.tx(j) - b.x) - b.h)) - math.pi / 2)
@@ -639,6 +654,20 @@ class Regatta(Game):
         n = self.npc
         if not n:
             return
+        # (#1190) Black Jack moves on with the race: it lies off the side of the leg the leading boats are sailing
+        live = [o for k, o in enumerate(self.boats) if self.active(k) and not o.done_at]
+        if live:
+            marks = self.course["marks"]
+            leg = min(max(o.mark for o in live), len(marks) - 1)
+            pts = [(0.0, 0.0)] + [tuple(m) for m in marks]
+            (ax, ay), (bx, by) = pts[leg], pts[leg + 1]
+            L = math.hypot(bx - ax, by - ay) or 1
+            tx, ty = (ax + bx) / 2 - (by - ay) / L * n.d * 33, (ay + by) / 2 + (bx - ax) / L * n.d * 33
+            dd = math.hypot(tx - n.cx, ty - n.cy)
+            if dd > 0.5:
+                step = min(dd, NPC_V * 1.5 * dt)
+                n.cx += (tx - n.cx) / dd * step
+                n.cy += (ty - n.cy) / dd * step
         n.ang = wrap(n.ang + n.d * NPC_V / NPC_LOOP * dt)
         n.x, n.y = n.cx + math.cos(n.ang) * NPC_LOOP, n.cy + math.sin(n.ang) * NPC_LOOP
         n.h = wrap(n.ang + n.d * math.pi / 2)
@@ -782,7 +811,7 @@ class Regatta(Game):
             "g": [[r(x), r(y), r(rr)] for x, y, rr in self.gusts],
             "b": [[r(b.x), r(b.y), round(b.h, 3), r(b.v), b.mark, b.place if b.done_at or self.stage != "race" else 0,
                    int(b.irons), int(b.shadow), int(b.gust), b.pts, r(b.steer),
-                   b.ammo, r(b.reload / RELOAD), r(max(0.0, b.stun - now)), r(max(0.0, b.guard - now))] for b in self.boats],
+                   b.ammo, r(b.reload / RELOAD), r(max(0.0, b.stun - now)), r(max(0.0, b.guard - now)), b.hits] for b in self.boats],
             "np": [r(self.npc.x), r(self.npc.y), round(self.npc.h, 3), r(max(0.0, self.npc.quiet - now))] if self.npc else None,
             "kg": [[k[0], k[1], int(now >= k[2])] for k in self.kegs],
             "bl": [[bl[0], r(bl[1]), r(bl[2]), r(bl[3]), r(bl[4]), r(now - bl[5]), r(bl[6] - bl[5]), bl[7]] for bl in self.balls],
@@ -833,6 +862,22 @@ class Regatta(Game):
                     if abs(wrap(math.atan2(ky - b.y, kx - b.x) - math.atan2(ty - b.y, tx - b.x))) < 0.5:
                         tx, ty = kx, ky
                         break
+        # (#1194) sharper bots keep out of Black Jack's gun range while it's firing, and dodge a ball coming at them
+        n = self.npc
+        if n and level != "easy" and now >= n.quiet:
+            dn = math.hypot(b.x - n.x, b.y - n.y)
+            if dn < NPC_RANGE + 6:
+                away = math.atan2(b.y - n.y, b.x - n.x)
+                k = (NPC_RANGE + 6 - dn) / (NPC_RANGE + 6)
+                tx, ty = tx + math.cos(away) * 25 * k, ty + math.sin(away) * 25 * k
+        dodge = None
+        if level != "easy":
+            for bl in self.balls:
+                if bl[8] == i and math.hypot(bl[3] - b.x, bl[4] - b.y) < HIT_R + 4:
+                    dodge = math.atan2(b.y - bl[4], b.x - bl[3])
+                    break
+        if dodge is not None:
+            tx, ty = b.x + math.cos(dodge) * 20 + math.cos(b.h) * 10, b.y + math.sin(dodge) * 20 + math.sin(b.h) * 10
         want = math.atan2(ty - b.y, tx - b.x)
         into = self.wind_dir                                  # heading straight into the wind
         close = math.radians(NOGO + 7 + 4 * (1 - layline))
@@ -847,6 +892,9 @@ class Regatta(Game):
                 self.tack(i)
                 return
             want = cur
+            # (#1195) stalled in irons (a wind shift, a slow tack): bear away firmly on the side it's on, don't wobble
+            if b.irons or b.v < 1.2:
+                want = wrap(into + side * close * 1.35)
         elif abs(wrap(want - (into + math.pi))) < math.radians(18):
             # dead downwind is slow: sail a little off it
             want = wrap(into + math.pi + (b.side or 1) * math.radians(25))

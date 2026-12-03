@@ -151,14 +151,18 @@ UI.kindred = (() => {
     // the pool: pieces left to hand over; while choosing, each shows the most the rival could score with it
     const pool = $('knPool'); pool.innerHTML = '';
     const choosing = ctx.myTurn && kd.stage === 'give';
-    $('knPoolHead').textContent = choosing ? `Hand ${rival} a piece: the number is the most they could score with it` : `Pieces left (${kd.pool.length})`;
+    const hints = !!S.hintsOk;
+    $('knPoolHead').textContent = choosing
+      ? `Hand ${rival} a piece: the number is the most they could score with it` + (hints ? ' (dimmed = 3+ pts)' : '')
+      : `Pieces left (${kd.pool.length})`;
     for (const p of kd.pool) {
-      const b = ctx.el('button', 'kn-pp' + (choosing ? ' can' : ''));
+      const n = choosing ? bestReply(kd.board, kd.lines, p) : 0;
+      const danger = choosing && hints && n >= 3;
+      const b = ctx.el('button', 'kn-pp' + (choosing ? ' can' + (danger ? ' danger' : '') : ''));
       b.disabled = !choosing;
-      b.setAttribute('aria-label', name(p));
+      b.setAttribute('aria-label', name(p) + (danger ? `, risky (+${n} for rival)` : ''));
       b.append(pieceSvg(p));
       if (choosing) {
-        const n = bestReply(kd.board, kd.lines, p);
         b.append(ctx.el('span', 'kn-risk' + (n >= 4 ? ' hot' : n ? '' : ' safe'), n ? `+${n}` : '0'));
       }
       b.onclick = () => tapPiece(p);

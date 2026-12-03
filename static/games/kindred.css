@@ -35,6 +35,8 @@
 .kn-pp { aspect-ratio: 1; padding: 5px; position: relative; border-radius: 8px; background: var(--panel2); }
 .kn-pp:disabled { opacity: .8; }
 .kn-pp.can { border-color: var(--accent); }
+.kn-pp.can.danger { opacity: .42; }
+.kn-pp.can.danger:hover, .kn-pp.can.danger:focus-visible { opacity: .75; }
 .kn-risk { position: absolute; top: -6px; right: -4px; font-size: 11px; font-weight: 800; padding: 0 4px; border-radius: 999px; background: #ef476f; color: #fff; }
 .kn-risk.safe { background: #06d6a0; color: #032; }
 .kn-risk.hot { background: #d00000; }

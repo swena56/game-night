@@ -479,6 +479,9 @@ class Riders(Game):
             self.boosting[i] = BOOST_TICKS
 
     def start_brake(self, i):
+        # (#1211) not while a 🐌 already holds the bike to every other tick: the brake would do nothing and waste a charge
+        if getattr(self, "slow", None) and self.slow[i] > 0:
+            return
         if not self.snake and self.stage == "ride" and self.alive[i] and self.brakes[i] > 0 and not self.braking[i]:
             self.brakes[i] -= 1
             self.braking[i] = BRAKE_TICKS
@@ -573,6 +576,7 @@ class Riders(Game):
                 self.slow[i] -= 1
                 if self.tick % 2 and self.alive[i]:
                     holding.add(i)
+        fresh = {}   # (#1207) cells a rider took in the first half of this tick: running into one in the second half is head-on
         for sub in range(2):
             movers = [i for i in range(len(self.seats))
                       if self.alive[i] and i not in crashed and i not in holding
@@ -612,6 +616,12 @@ class Riders(Game):
                     continue
                 dx, dy = DIRS[self.dirs[i]]
                 x, y = hx + dx, hy + dy
+                if sub == 1 and self.inside(x, y) and fresh.get(y * self.w + x, i) != i:
+                    j = fresh[y * self.w + x]   # two boosting riders crossing in the same tick: a head-on, both go
+                    crashed.add(i)
+                    if self.alive[j]:
+                        crashed.add(j)
+                    continue
                 if not self.inside(x, y) or self.grid[y * self.w + x] or self.walled(x, y):
                     crashed.add(i)
                     if self.inside(x, y) and self.grid[y * self.w + x] and self.grid[y * self.w + x] - 1 != i:
@@ -627,6 +637,8 @@ class Riders(Game):
                 i = who[0]
                 if i not in crashed:
                     self.occupy(i, c % self.w, c // self.w)
+                    if sub == 0 and not self.snake:
+                        fresh[c] = i
                     if self.snake:
                         self.held[i] = False
         for i in range(len(self.seats)):
@@ -688,6 +700,7 @@ class Riders(Game):
         if not p or p.bot or held[i]:
             return False
         held[i] = True
+        self.__dict__.setdefault("saves", []).append([i, self.tick])   # (#1212) shown on the page: a flash and a warning tick
         return True
 
     def grinding(self, i):
@@ -695,6 +708,7 @@ class Riders(Game):
         🐍 A snake only grinds off other snakes: neither the edge nor its own body can hurt it."""
         t = self.trails[i]
         head, prev = t[-1], (t[-2] if len(t) > 1 else None)
+        mine = set(t[-6:-1])   # (#1208) your own trail just behind you (a zig-zag) doesn't count as a wall to grind
         x, y = head % self.w, head // self.w
         for dx, dy in DIRS:
             xx, yy = x + dx, y + dy
@@ -703,7 +717,7 @@ class Riders(Game):
                     continue
                 return True
             c = yy * self.w + xx
-            if self.blocked(c, i) if self.snake else c != prev and self.grid[c]:
+            if self.blocked(c, i) if self.snake else c != prev and c not in mine and self.grid[c]:
                 return True
         return False
 
@@ -719,10 +733,26 @@ class Riders(Game):
         w, cells = self.w, self.w * self.h
         self.respawn_at[i] = None
         heads = [self.trails[j][-1] for j in range(len(self.seats)) if self.alive[j] and self.trails[j]]
+        # (#1209) the lane a rival is riding down is no place to appear: as far ahead as it can go before you can move
+        lanes = set()
+        for j in range(len(self.seats)):
+            if j == i or not self.alive[j] or not self.trails[j]:
+                continue
+            hx, hy = self.trails[j][-1] % w, self.trails[j][-1] // w
+            dx, dy = DIRS[self.dirs[j]]
+            reach = 6 + (2 * GHOST_TICKS + 4 if self.boosting[j] else GHOST_TICKS + 2)
+            for k in range(1, reach + 1):
+                for side in (-1, 0, 1):
+                    lanes.add((hx + dx * k - dy * side, hy + dy * k + dx * side))
+        ring = getattr(self, "ring", 0)
+        margin = 2 if ring else 0   # (#1210) clear of the next ring of 🧱 walls coming in
         best, best_score = None, -1
         for _ in range(60):
             c = self.rng.randrange(cells)
-            if self.grid[c] or self.walled(c % w, c // w) or any(abs(h % w - c % w) + abs(h // w - c // w) < 4 for h in heads):
+            cx, cy = c % w, c // w
+            if self.grid[c] or self.walled(cx, cy) or any(abs(h % w - cx) + abs(h // w - cy) < 4 for h in heads):
+                continue
+            if (cx, cy) in lanes or (margin and min(cx, cy, self.w - 1 - cx, self.h - 1 - cy) < ring + margin):
                 continue
             score = self.space(c, 200) * 10 + max(self.run(c, d) for d in range(4))
             if score > best_score:
@@ -788,10 +818,13 @@ class Riders(Game):
         self.next_at = now + (SNAKE_PAUSE if self.snake else ROUND_PAUSE)
 
     def broadcast(self, now):
+        if self.__dict__.get("saves"):
+            self.saves = [s for s in self.saves if self.tick - s[1] <= 3]
         self.room.push_fast({
             "k": self.tick, "st": self.stage, "w": getattr(self, "ring", 0),
             "it": [[c, k] for c, k in getattr(self, "items", {}).items()],
             "sl": [int(x > 0) for x in getattr(self, "slow", [])], "gr": getattr(self, "grabs", []),
+            "hd": [i for i, t in self.__dict__.get("saves", []) if self.tick - t <= 3],
             **({"sq": list(self.seq), "sz": list(self.size), "oc": self.orb_changes(),
                 "wn": self.won, "eat": self.meal_events()} if self.snake else {}),
             "p": [[len(t), int(self.alive[i]), self.dirs[i], self.boosts[i], int(self.boosting[i] > 0),
@@ -881,6 +914,15 @@ class Riders(Game):
                     score -= 40 if level == "normal" else 100000
             if o == d:
                 score += 3  # a little preference for going straight
+            # (#1214) riding beside a wall or a trail (not your own just behind) builds a boost: worth a little
+            if level == "hard" or level == "normal":
+                x2, y2 = nxt % self.w, nxt // self.w
+                near_own = set(self.trails[i][-6:])
+                for ddx, ddy in DIRS:
+                    xx, yy = x2 + ddx, y2 + ddy
+                    if not self.inside(xx, yy) or (self.grid[yy * self.w + xx] and yy * self.w + xx not in near_own):
+                        score += 6 if level == "hard" else 3
+                        break
             if self.items:  # 🎁 a power-up straight ahead is worth a small detour
                 c, k = nxt, 0
                 while c is not None and k < 10:
@@ -898,11 +940,18 @@ class Riders(Game):
             self.queue[i].clear()
             self.queue[i].append(best)
         if level == "hard" and self.boosts[i] and not self.boosting[i] and best_score > 3000 and random.random() < 0.03:
-            c, clear = head, 0
+            c, clear, end = head, 0, None
             while clear < 8 and (c := self.free(c, *DIRS[best])) is not None:
                 clear += 1
-            if clear == 8:  # only boost onto an open straight
+                end = c
+            # only boost onto an open straight that opens out at its end (#1213: not into a pocket)
+            if clear == 8 and end is not None and self.space(end, 80) >= 60:
                 self.start_boost(i)
+        # (#1214) heading into a tight spot with no way out yet: brake, to buy time to turn
+        if level != "easy" and self.brakes[i] and not self.braking[i] and not self.boosting[i]:
+            ahead = self.run(head, best)
+            if ahead <= 2 and best_score < 400:
+                self.start_brake(i)
 
     # -- 🐍 snake bots: stay off other snakes and go for orbs by a route round whatever's in the way; normal and hard ones cut in front of rivals (#358), and hard ones also go out of their way for richer orbs
 
@@ -1029,7 +1078,20 @@ class Riders(Game):
 
     def stalk(self, i, far):
         """No cut to be had yet: head for the space in front of the nearest rival, leading it by more the farther off
-        it is, so as to get there ahead of it. A gold orb close by comes first."""
+        it is, so as to get there ahead of it. A gold orb close by comes first. (#1215) A chosen spot is kept for a few
+        ticks while it stays open, so the route isn't searched again every tick and the snake commits to its cut."""
+        locks = self.__dict__.setdefault("stalk_lock", {})
+        held = locks.get(i)
+        if held and self.tick < held[1] and not self.blocked(held[0], i) and held[0] != self.trails[i][-1]:
+            return held[0]
+        goal = self.stalk_spot(i, far)
+        if goal is not None:
+            locks[i] = (goal, self.tick + 6)
+        else:
+            locks.pop(i, None)
+        return goal
+
+    def stalk_spot(self, i, far):
         w = self.w
         head = self.trails[i][-1]
         x, y = head % w, head // w

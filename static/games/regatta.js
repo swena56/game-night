@@ -7,6 +7,8 @@
 UI.regatta = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null, keyFn = null, keyUp = null;
   let auto = false, autoTackAt = 0, steer = 0, drag = null, keys = new Set(), lastSent = 0, sentSteer = 0, lastSeq = -1, flash = null, sideAt = 0, holdBtn = 0;
+  let blurFn = null, wasIrons = false, kegHintAt = 0;
+  const calm = () => document.body.classList.contains('calm');
   // #150: drag points the boat: goal = the heading you pointed at (shown as a white arrow until the boat gets there)
   let goal = null, goalShow = 0, sentHead = null, headAt = 0;
   // 🏴‍☠️ balls in flight (id → flight), effects to show (fire smoke, splashes, hits), foam trails behind each boat
@@ -74,6 +76,9 @@ UI.regatta = (() => {
     };
     keyUp = (e) => { const k = e.key.toLowerCase(); if (keys.delete(k)) update(true); };
     window.addEventListener('keydown', keyFn); window.addEventListener('keyup', keyUp);
+    // (#1184) let go of everything when the window loses focus (alt-tab, chat), or the rudder stays hard over
+    blurFn = () => { if (keys.size || holdBtn) { keys.clear(); holdBtn = 0; update(true); } };
+    window.addEventListener('blur', blurFn);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     GL3.load().then(() => { if (stage.isConnected && !gl) GL3.revive(stage, { build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } }); })
@@ -84,6 +89,7 @@ UI.regatta = (() => {
   function unmount() {
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null;
     if (keyFn) window.removeEventListener('keydown', keyFn); if (keyUp) window.removeEventListener('keyup', keyUp); keyFn = keyUp = null;
+    if (blurFn) window.removeEventListener('blur', blurFn); blurFn = null;
     window.Snd?.bed('rg.water').set(0); window.Snd?.bed('rg.wind').set(0);
   }
 
@@ -121,6 +127,18 @@ UI.regatta = (() => {
       h = wrap(from + side * (nogo + 0.14));
       if (nav.tackNow && now - autoTackAt > 3000) { autoTackAt = now; ctx.input({ tack: true }, true); SND.luff(); goal = null; sentHead = null; return; }
     }
+    // (#1185) give Black Jack's guns a wide berth, and slip out of a rival's wind shadow by bearing off a little
+    const np = snap.np, R = (V().cannon?.[6] || 28) + 6;
+    if (np && !(np[3] > 0)) {
+      const d = Math.hypot(m.x - np[0], m.y - np[1]);
+      if (d < R) {
+        const away = Math.atan2(m.y - np[1], m.x - np[0]), k = (R - d) / R;
+        const bias = clamp(wrap(away - h), -0.6, 0.6) * k;
+        const nh = wrap(h + bias);
+        if (Math.abs(wrap(nh - from)) > nogo + 0.1) h = nh;    // never steer into the no-go wedge to do it
+      }
+    }
+    if (m.shadow && !nav.upwind) h = wrap(h + 0.18 * (Math.sign(wrap(h - from)) || 1));
     goal = h; goalShow = now; sendHead();
   }
   function tack() {
@@ -223,7 +241,8 @@ UI.regatta = (() => {
     else if (kind === 'finish') { if (a[0] === i) { SND.horn(); showFlash(a[1] === 1 ? '🏆 You win the race!' : `🏁 You finish ${a[1]}${['st', 'nd', 'rd'][a[1] - 1] || 'th'}!`, 2500); } else if (a[1] === 1) SND.horn(); }
     else if (kind === 'bump' && (a[0] === i || a[1] === i)) { SND.bump(); ctx.buzz?.(30); }
     else if (kind === 'shift' && Math.abs(a[0]) >= 6) showFlash(`🌬 The wind shifts ${Math.abs(a[0])}°`, 1800);
-    else if (kind === 'tack' && a[0] !== i) { /* rivals' tacks: just the sail in the scene */ }
+    else if (kind === 'tack' && a[0] === i && performance.now() - (onEvent.luffAt || 0) > 600) { onEvent.luffAt = performance.now(); SND.luff(); }   // (#1196)
+    else if (kind === 'nofire' && a[0] === i) showFlash({ reload: '⏳ No ball loaded yet', gap: '⏳ Guns still reloading', target: '🎯 Nobody abeam in range' }[a[1]] || '💥 No shot', 1100);   // (#1191)
     // 🏴‍☠️ cannons: [src, side, sx, sy, px, py, T] / [src, target, x, y] / [x, y, near] / [i] / [src, x, y]
     else if (kind === 'fire') { const [src, side, sx, sy] = a, [pan, vol] = earOf(sx, sy); SND.boom(pan, vol); fx('fire', sx, sy, { src, side }); if (src === i) { shk(0.12); } }
     else if (kind === 'hit') {
@@ -243,7 +262,7 @@ UI.regatta = (() => {
     if (!snap) return [];
     const dt = snap.st === 'race' ? Math.min(0.15, (now - gotAt) / 1000) : 0;
     return snap.b.map((b, i) => ({ i, x: b[0] + Math.cos(b[2]) * b[3] * dt, y: b[1] + Math.sin(b[2]) * b[3] * dt, h: b[2], v: b[3], mark: b[4], place: b[5], irons: !!b[6], shadow: !!b[7], gust: !!b[8], pts: b[9], steer: b[10], color: colorOf(i),
-      ammo: b[11] ?? 0, rl: b[12] ?? 0, stun: b[13] ?? 0, guard: b[14] ?? 0, on: !ctx?.player(V()?.seats[i])?.eliminated }));
+      ammo: b[11] ?? 0, rl: b[12] ?? 0, stun: b[13] ?? 0, guard: b[14] ?? 0, hits: b[15] ?? 0, on: !ctx?.player(V()?.seats[i])?.eliminated }));
   }
   function standingsNow() {
     if (!snap) return [];
@@ -269,11 +288,18 @@ UI.regatta = (() => {
     const v = V(), show = snap?.st === 'results' && v.results?.length && S.phase === 'playing';
     $('rgDone').hidden = !show;
     if (!show) return;
-    $('rgDoneTitle').textContent = `🏁 Race ${v.race} of ${v.races}`;
+    // (#1197) the time to the next race, and each crew's cannon hits in a pirate regatta
+    const nx = snap.nx >= 0 ? Math.max(0, Math.ceil(snap.nx - (performance.now() - gotAt) / 1000)) : -1;
+    $('rgDoneTitle').textContent = `🏁 Race ${v.race} of ${v.races}${nx >= 0 && v.race < v.races ? ` · next race in ${nx} s` : ''}`;
+    const key = JSON.stringify([v.results.length, snap.b.map((b) => [b[9], b[15]])]);
+    if (done.key === key) return;
+    done.key = key;
     const box = $('rgStand'); box.innerHTML = '';
     for (const [n, [i, t]] of v.results[v.results.length - 1].entries()) {
       const row = ctx.el('div', 'rg-res'); const nm = ctx.el('b', '', `${n + 1}. ${nameOf(i)}`); nm.style.color = colorOf(i);
-      row.append(nm, ctx.el('span', '', t ? `${t.toFixed(1)} s` : 'still sailing'), ctx.el('span', '', `${snap.b[i][9]} pts`)); box.append(row);
+      row.append(nm, ctx.el('span', '', t ? `${t.toFixed(1)} s` : 'still sailing'), ctx.el('span', '', `${snap.b[i][9]} pts`));
+      if (v.guns) row.append(ctx.el('span', 'rg-hits', `💥 ${snap.b[i][15] ?? 0}`));
+      box.append(row);
     }
   }
 
@@ -300,6 +326,9 @@ UI.regatta = (() => {
     M.forEach(([x, y], n) => { g.beginPath(); g.arc(X(x), Y(y), n === my ? 4.5 : 3, 0, 7); g.fillStyle = n === my ? '#ffd23f' : '#ff8a3a'; g.fill(); g.fillStyle = '#fff'; g.font = '9px system-ui'; g.fillText(String(n + 1), X(x) + 5, Y(y) + 3); });
     const [[fx0, fy], [fx1]] = v.course.finish; g.strokeStyle = my >= M.length ? '#ffd23f' : '#fff8'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(fx0), Y(fy)); g.lineTo(X(fx1), Y(fy)); g.stroke();
     for (const [x, y, on] of snap.kg) if (on) { g.fillStyle = '#c08040'; g.fillRect(X(x) - 2, Y(y) - 2, 4, 4); }
+    // (#1186) gusts, and Black Jack's gun range while it isn't silenced
+    for (const [gx, gy, gr] of snap.g || []) { g.beginPath(); g.arc(X(gx), Y(gy), Math.max(2, gr * k), 0, 7); g.fillStyle = '#9fd8ff33'; g.fill(); }
+    if (snap.np && !(snap.np[3] > 0)) { g.beginPath(); g.arc(X(snap.np[0]), Y(snap.np[1]), (v.cannon?.[6] || 28) * k, 0, 7); g.strokeStyle = '#ff4a4a88'; g.setLineDash([3, 3]); g.lineWidth = 1; g.stroke(); g.setLineDash([]); }
     if (snap.np) { g.beginPath(); g.arc(X(snap.np[0]), Y(snap.np[1]), 4, 0, 7); g.fillStyle = snap.np[3] > 0 ? '#888' : '#111'; g.fill(); g.strokeStyle = '#ff4a4a'; g.lineWidth = 1.5; g.stroke(); }
     for (const b of bs) { g.save(); g.translate(X(b.x), Y(b.y)); g.rotate(-b.h); g.fillStyle = b.color; g.beginPath(); g.moveTo(5, 0); g.lineTo(-3.5, 3); g.lineTo(-3.5, -3); g.closePath(); g.fill(); if (b.i === me()) { g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke(); } g.restore(); }
     // the wind: an arrow along the way it blows
@@ -321,6 +350,8 @@ UI.regatta = (() => {
     $('rgSpd').textContent = m ? `${(m.v * 1.94).toFixed(1)} kn${m.gust ? ' 💨' : ''}${m.shadow ? ' 🌫' : ''}` : '';
     const warn = $('rgWarn'), w = m && !m.place && snap.st === 'race' ? (m.stun > 0 ? '💥 Hit! Sails knocked flat' : m.irons ? '⚠ In irons! Turn away from the wind' : m.shadow ? '🌫 In a rival\'s wind shadow' : '') : '';
     warn.hidden = !w; if (w && warn.textContent !== w) warn.textContent = w;
+    if (m && snap.st === 'race' && m.irons && !wasIrons) SND.luff();   // (#1196) the sails flap as you go into irons
+    wasIrons = !!(m && m.irons);
     const cnt = $('rgCount');
     if (S.phase === 'playing' && snap.st === 'countdown') { const c = Math.ceil(snap.go - el); const txt = c > 0 ? String(c) : 'GO!'; if (cnt.textContent !== txt) { cnt.textContent = txt; if (c > 0) ctx.sfx?.('tick'); } cnt.hidden = false; }
     else cnt.hidden = true;
@@ -336,7 +367,11 @@ UI.regatta = (() => {
       fb.classList.toggle('rg-armed', armed);
       fb.style.setProperty('--rl', m.ammo >= MAX ? 1 : m.rl);
       const pips = '●'.repeat(m.ammo) + '○'.repeat(Math.max(0, MAX - m.ammo));
-      const txt = `${pips}${armed ? ` → ${tgt.j < 0 ? '🏴‍☠️' : nameOf(tgt.j)}` : ''}`;
+      // (#1190) how long Black Jack stays silent after a hit
+      const quiet = snap.np && snap.np[3] > 0 ? ` · 🏳 ${Math.ceil(Math.max(0, snap.np[3] - (now - gotAt) / 1000))} s` : '';
+      const txt = `${pips}${armed ? ` → ${tgt.j < 0 ? '🏴‍☠️' : nameOf(tgt.j)}` : ''}${quiet}`;
+      // (#1193) a keg can't be picked up with a full rack: say so as you sail up to one
+      if (m.ammo >= MAX && now - kegHintAt > 8000 && snap.kg.some(([x, y, on]) => on && Math.hypot(x - m.x, y - m.y) < 9)) { kegHintAt = now; showFlash('🛢 Rack full: keep the keg for later', 1400); }
       if ($('rgAmmo').textContent !== txt) $('rgAmmo').textContent = txt;
     }
   }
@@ -490,7 +525,7 @@ UI.regatta = (() => {
     const waterGeo = new T.PlaneGeometry(SIZE, SIZE, SEG, SEG); waterGeo.rotateX(-Math.PI / 2);
     const waterMat = waterMaterial(T, { nw: low ? 3 : 5, disp: low ? 0 : 2, spec: low ? 260 : 700 });
     const water = new T.Mesh(waterGeo, waterMat); water.frustumCulled = false; water.renderOrder = -0.5; scene3.add(water);
-    let ws = null, wsRace = -1;
+    let ws = null, wsRace = -1, wsTo = 0;
     const lift = low ? 0.07 : 0.62;     // flat guides float above the swell
     const sea = (x, y, t) => (ws ? waveAt(ws, x, -y, t) : { h: 0, gx: 0, gz: 0 });
     // Two ridgelines give the lake a sense of scale. Both sit beyond the race course.
@@ -537,13 +572,17 @@ UI.regatta = (() => {
     const lineG = new T.Group(); scene3.add(lineG);
     function course(v) {
       const key = JSON.stringify(v.course); if (key === builtCourse) return; builtCourse = key;
-      while (buoyG.children.length) buoyG.remove(buoyG.children[0]);
-      while (lineG.children.length) lineG.remove(lineG.children[0]);
+      // (#1179) free the old course's meshes, materials and textures (the shared buoy paints stay)
+      const keep = new Set([orange, gold, buoyBand, ringMat]);
+      for (const grp of [buoyG, lineG]) while (grp.children.length) {
+        const c = grp.children[0]; grp.remove(c);
+        c.traverse((o) => { o.geometry?.dispose(); for (const mt of [].concat(o.material || [])) if (!keep.has(mt)) { mt.map?.dispose(); mt.dispose(); } });
+      }
       buoys.length = 0;
       v.course.marks.forEach(([x, y], n) => {
         const g = new T.Group(); g.position.copy(W(x, y));
         const body = new T.Mesh(new T.CylinderGeometry(0.9, 1.1, 2.4, 16), orange); body.position.y = 0.9; body.castShadow = true; g.add(body);
-        const top = new T.Mesh(new T.ConeGeometry(0.9, 1.2, 16), orange); top.position.y = 2.7; g.add(top);
+        const top = new T.Mesh(new T.ConeGeometry(0.9, 1.2, 16), orange); top.position.y = 2.7; top.castShadow = true; g.add(top);
         const stripe = new T.Mesh(new T.CylinderGeometry(0.97, 1.0, 0.3, 16), buoyBand);
         stripe.position.y = 0.34; body.add(stripe);
         const lb = label(String(n + 1)); lb.position.y = 4.6; g.add(lb);
@@ -558,6 +597,15 @@ UI.regatta = (() => {
         flag.position.copy(W(x + (x < 0 ? 0.8 : -0.8), y0, 5.4)); lineG.add(flag);
       }
       for (let x = x0 + 2; x < x1 - 1; x += 3) { const d = new T.Mesh(new T.SphereGeometry(0.25, 6, 4), std(0xffffff)); d.position.copy(W(x, y0, lift)); lineG.add(d); }
+      // (#1188) the start: green flags on tall poles and a dotted line between them
+      if (v.course.start) {
+        const [[sx0, sy], [sx1]] = v.course.start, green = tex(32, 20, (g) => { g.fillStyle = '#2fcf6f'; g.fillRect(0, 0, 32, 20); g.fillStyle = '#fff'; g.fillRect(0, 8, 32, 4); });
+        for (const x of [sx0, sx1]) {
+          const pole = new T.Mesh(new T.CylinderGeometry(0.14, 0.14, 7, 6), std(0xeeeeee)); pole.position.copy(W(x, sy, 3.5)); pole.castShadow = !low; lineG.add(pole);
+          const flag = new T.Mesh(new T.PlaneGeometry(1.8, 1.1), new T.MeshBasicMaterial({ map: green, side: T.DoubleSide })); flag.position.copy(W(x + (x < 0 ? 0.9 : -0.9), sy, 6.4)); lineG.add(flag);
+        }
+        for (let x = sx0 + 2; x < sx1 - 1; x += 3) { const d = new T.Mesh(new T.SphereGeometry(0.22, 6, 4), std(0x7dffb0, { emissive: 0x1a8a4a, emissiveIntensity: 0.5 })); d.position.copy(W(x, sy, lift)); lineG.add(d); }
+      }
     }
     // boats: a hull with a pointed bow, a mast, a mainsail and a jib. 🏴‍☠️ Pirate sloops: a tarred wooden hull with a
     // stripe in the sailor's colour, canvas sails, a skull flag at the masthead and a gun port each side.
@@ -584,6 +632,7 @@ UI.regatta = (() => {
     }
     const wakeGeo = (n) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 6), 3)); const uv = new Float32Array(n * 4), idx = []; for (let k = 0; k < n; k++) { uv.set([k / (n - 1), 0, k / (n - 1), 1], k * 4); if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k); } g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setIndex(idx); return g; };
     const WAKE_N = low ? 14 : 24;
+    const shadeGeo = new T.CircleGeometry(28, 12, -0.314, 0.628);
     const boatMs = [];
     function build(color, o = {}) {
       const g = new T.Group();
@@ -596,7 +645,7 @@ UI.regatta = (() => {
           const gun = new T.Mesh(gunGeo, gunMat); gun.rotation.x = Math.PI / 2; gun.position.set(-0.3, 0.75, z * 0.95); roll.add(gun);
         }
       }
-      const mast = new T.Mesh(new T.CylinderGeometry(0.07, 0.09, 7.5, 6), guns ? std(0x6b4a2a, { roughness: 0.8 }) : std(0xdddddd, { metalness: 0.5, roughness: 0.3 })); mast.position.set(0.6, 4.3, 0); roll.add(mast);
+      const mast = new T.Mesh(new T.CylinderGeometry(0.07, 0.09, 7.5, 6), guns ? std(0x6b4a2a, { roughness: 0.8 }) : std(0xdddddd, { metalness: 0.5, roughness: 0.3 })); mast.position.set(0.6, 4.3, 0); mast.castShadow = !low; roll.add(mast);
       const boomPivot = new T.Group(); boomPivot.position.set(0.6, 1.2, 0); roll.add(boomPivot);
       const boom = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3.2, 5), guns ? std(0x6b4a2a) : std(0xbbbbbb)); boom.rotation.z = Math.PI / 2; boom.position.x = -1.6; boomPivot.add(boom);
       const sailC = o.sail != null ? new T.Color(o.sail) : guns ? new T.Color(0xf0e2c0).lerp(new T.Color(color), 0.28) : new T.Color(color).lerp(new T.Color(0xffffff), 0.35);
@@ -606,8 +655,14 @@ UI.regatta = (() => {
       let flag = null;
       if (guns) { flag = new T.Mesh(new T.PlaneGeometry(1.3, 0.8), new T.MeshBasicMaterial({ map: o.flag ?? skull, side: T.DoubleSide })); flag.position.set(-0.05, 7.6, 0); roll.add(flag); }
       const wake = new T.Mesh(wakeGeo(WAKE_N), new T.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0.8 })); wake.frustumCulled = false; scene3.add(wake);
+      // (#1181) cannon guard: a faint shimmering bubble while the boat can't be hit again
+      const guard = new T.Mesh(new T.SphereGeometry(4.2, 18, 10), new T.MeshBasicMaterial({ color: 0x8fe0ff, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+      guard.scale.set(1.2, 0.8, 0.7); guard.position.y = 2.2; guard.visible = false; g.add(guard);
+      // (#1189) the wind shadow it casts: a faint dark wedge on the water downwind (28 m long, ±18°)
+      const shade = new T.Mesh(shadeGeo, new T.MeshBasicMaterial({ color: 0x06203a, transparent: true, opacity: 0, depthWrite: false }));
+      shade.rotation.x = -Math.PI / 2; shade.position.y = lift; shade.visible = false; scene3.add(shade);
       scene3.add(g);
-      return { g, roll, boomPivot, jibPivot, wake, flag, main, jib };
+      return { g, roll, boomPivot, jibPivot, wake, flag, main, jib, guard, shade };
     }
     function boatFor(i, color) {
       if (boatMs[i]) return boatMs[i];
@@ -616,7 +671,7 @@ UI.regatta = (() => {
       return (boatMs[i] = b);
     }
     // a wake: the stern's trail as a foam ribbon that spreads and fades
-    function wake(m, tr, b, now, t) {
+    function wake(m, tr, b, now, t, wide = 1) {
       const pos = m.wake.geometry.attributes.position, A = pos.array, n = WAKE_N;
       const pts = [{ x: b.x - Math.cos(b.h) * 2.3, y: b.y - Math.sin(b.h) * 2.3, t: now }];
       for (let k = (tr?.length || 0) - 1; k >= 0 && pts.length < n; k--) pts.push(tr[k]);
@@ -624,7 +679,7 @@ UI.regatta = (() => {
       for (let k = 0; k < n; k++) {
         const p = pts[k], q = pts[Math.min(n - 1, k + 1)], r = pts[Math.max(0, k - 1)];
         let dx = r.x - q.x, dy = r.y - q.y; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
-        const age = clamp((now - p.t) / 3500, 0, 1), half = 0.7 + age * 4.2, y = low ? 0.06 : sea(p.x, p.y, t).h + 0.14;
+        const age = clamp((now - p.t) / 3500, 0, 1), half = (0.7 + age * 4.2) * wide, y = low ? 0.06 : sea(p.x, p.y, t).h + 0.14;
         A.set([p.x - dy * half, y, -(p.y + dx * half), p.x + dy * half, y, -(p.y - dx * half)], k * 6);
       }
       pos.needsUpdate = true;
@@ -653,6 +708,7 @@ UI.regatta = (() => {
     }
     // cannonballs
     const ballGeo = new T.SphereGeometry(0.32, 10, 8), ballMat = std(0x111111, { metalness: 0.7, roughness: 0.35 }), ballMs = new Map();
+    const ballShadowGeo = new T.CircleGeometry(0.45, 14), ballShadowMat = new T.MeshBasicMaterial({ color: 0x041424, transparent: true, opacity: 0.45, depthWrite: false });
     // effects: a pool of sprites (smoke, flashes, spray), splinters and foam rings, each with its own life
     const parts = [], MAXP = low ? 24 : 60;
     const sprite = (color, add) => { const s = new T.Sprite(new T.SpriteMaterial({ map: puffTex, color, transparent: true, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending })); s.visible = false; scene3.add(s); return s; };
@@ -737,7 +793,8 @@ UI.regatta = (() => {
       const t = now / 1000, v = sc.V; course(v);
       const wdir = sc.snap.w[0], to = wdir + Math.PI;
       // the sea keeps the wind direction it had when the race began (turning it with every shift would swirl it)
-      if (!ws || wsRace !== sc.snap.race) { ws = waveSet(to, low ? 3 : 5); wsRace = sc.snap.race; waterMat.setWaves(ws); }
+      // (#1178) ...but once the wind has really shifted (over ~6°), the crests turn to match it
+      if (!ws || wsRace !== sc.snap.race || Math.abs(wrap(to - wsTo)) > 0.1) { ws = waveSet(to, low ? 3 : 5); wsRace = sc.snap.race; wsTo = to; waterMat.setWaves(ws); }
       waterMat.uniforms.uT.value = t;
       for (let k = 0; k < 6; k++) { const gg = sc.snap.g[k]; if (gg) gustV[k].set(gg[0], -gg[1], gg[2]); else gustV[k].set(0, 0, 0); }
       const myMark = sc.m ? sc.m.mark : 0;
@@ -769,6 +826,15 @@ UI.regatta = (() => {
         wake(m, sc.trails[b.i], b, now, t);
         m.tag.visible = b.i !== me();
         m.g.visible = m.wake.visible = b.on;
+        const guarded = b.on && b.guard > 0 && guns;
+        m.guard.visible = guarded;
+        if (guarded) m.guard.material.opacity = Math.min(1, b.guard) * (0.1 + 0.06 * Math.sin(now / 120 + b.i));
+        const racing = b.on && !b.place && sc.snap.st === 'race';
+        m.shade.visible = racing && !calm();
+        if (m.shade.visible) {
+          m.shade.position.set(b.x, lift, -b.y); m.shade.rotation.z = to;   // pointing the way the wind blows
+          m.shade.material.opacity = sc.m && sc.m.shadow && b.i !== me() && Math.hypot(sc.m.x - b.x, sc.m.y - b.y) < 30 ? 0.22 : 0.07;
+        }
       }
       // 🏴‍☠️ Black Jack, kegs, balls and the effects
       if (npc) {
@@ -779,18 +845,26 @@ UI.regatta = (() => {
           npc.boomPivot.rotation.y = 0.9 + (quiet ? Math.sin(now / 70) * 0.35 : 0); npc.jibPivot.rotation.y = 0.7;
           npc.roll.rotation.x = -s.gz * 0.5 + 0.06; npc.roll.rotation.z = s.gx * 0.5;
           npc.flag.material.map = quiet ? whiteFlag : npc.redFlag; npc.flag.rotation.y = Math.sin(now / 160) * 0.3;
-          wake(npc, sc.trails.npc, { x: np[0], y: np[1], h: np[2], v: 3 }, now, t);
+          wake(npc, sc.trails.npc, { x: np[0], y: np[1], h: np[2], v: 3 }, now, t, 1.45);
           if (sc.m && !quiet) { const d = Math.hypot(sc.m.x - np[0], sc.m.y - np[1]); npc.reach.visible = d < (v.cannon?.[6] || 28) + 30; npc.reach.position.copy(W(np[0], np[1], lift)); npc.reach.material.opacity = 0.14 + 0.08 * Math.sin(now / 250); }
           if (quiet && Math.random() < dt * 3) part('smoke', W(np[0], np[1], 3), { color: 0x444444, life: 2, s0: 1.5, s1: 5, a0: 0.5, v: new T.Vector3(0, 1.4, 0) });
         }
       }
       sc.snap.kg.forEach(([x, y, on], k) => { const g = kegFor(k); g.visible = !!on; if (on) { const s = sea(x, y, t); g.position.copy(W(x, y, s.h)); g.rotation.y = t * 0.3 + k; g.rotation.x = Math.sin(t * 1.3 + k) * 0.15; } });
       for (const [id, f] of sc.balls) {
-        let o = ballMs.get(id); if (!o) { o = new T.Mesh(ballGeo, ballMat); o.castShadow = !low; scene3.add(o); ballMs.set(id, o); }
-        const u = clamp((now - f.t0) / (f.T * 1000), 0, 1), apex = 1.6 + 3 * f.T;
-        o.position.copy(W(f.x0 + (f.x1 - f.x0) * u, f.y0 + (f.y1 - f.y0) * u, 1.3 * (1 - u) + apex * 4 * u * (1 - u)));
+        let o = ballMs.get(id);
+        if (!o) {
+          o = new T.Mesh(ballGeo, ballMat); o.castShadow = !low; scene3.add(o); ballMs.set(id, o);
+          // (#1180) a shadow on the water under the ball, to judge where it'll come down
+          o.userData.sh = new T.Mesh(ballShadowGeo, ballShadowMat); o.userData.sh.rotation.x = -Math.PI / 2; scene3.add(o.userData.sh);
+        }
+        const u = clamp((now - f.t0) / (f.T * 1000), 0, 1), apex = 1.6 + 3 * f.T, bx = f.x0 + (f.x1 - f.x0) * u, by = f.y0 + (f.y1 - f.y0) * u, hgt = 1.3 * (1 - u) + apex * 4 * u * (1 - u);
+        o.position.copy(W(bx, by, hgt));
+        o.userData.sh.position.copy(W(bx, by, lift + 0.02)); o.userData.sh.scale.setScalar(1 + hgt * 0.08); o.userData.sh.material.opacity = 0.45;
+        // ...and a thin smoke trail behind it
+        if (!calm() && now - (o.userData.puff || 0) > (low ? 120 : 60)) { o.userData.puff = now; part('smoke', o.position.clone(), { color: 0x9a9a9a, life: 0.9, s0: 0.4, s1: 1.4, a0: 0.35, v: new T.Vector3(0, 0.3, 0) }); }
       }
-      for (const [id, o] of ballMs) if (!sc.balls.has(id)) { scene3.remove(o); ballMs.delete(id); }
+      for (const [id, o] of ballMs) if (!sc.balls.has(id)) { scene3.remove(o, o.userData.sh); ballMs.delete(id); }
       for (const e of sc.fxq) if (e.id > fxDone) { fxDone = e.id; if (now - e.t0 < 800) spawnFx(e, sc.bs, now); }
       tickParts(now, dt);
       const mine = sc.m && !sc.m.place && sc.snap.st !== 'results';
@@ -824,7 +898,8 @@ UI.regatta = (() => {
       if (focus) {
         const k = cam.init ? 1 - Math.exp(-dt * (sc.dragging ? 0.9 : 1.8)) : 1;
         cam.yaw += wrap(focus.h - cam.yaw) * k;
-        const back = 24, up = 12, f = W(focus.x, focus.y);
+        // (#1182) a tall, narrow screen: further back and higher, so the side arcs and nearby buoys stay in view
+        const narrow = camera.aspect < 0.8, back = narrow ? 33 : 24, up = narrow ? 17 : 12, f = W(focus.x, focus.y);
         const want = f.clone().add(new T.Vector3(-Math.cos(cam.yaw) * back, up, Math.sin(cam.yaw) * back));
         const look = f.clone().add(new T.Vector3(Math.cos(cam.yaw) * 14, 0, -Math.sin(cam.yaw) * 14));
         cam.pos.lerp(want, cam.init ? 1 - Math.exp(-dt * 4) : 1); cam.look.lerp(look, cam.init ? 1 - Math.exp(-dt * 4) : 1); cam.init = true;
@@ -897,6 +972,14 @@ UI.regatta = (() => {
       const my = sc.m ? sc.m.mark : 0;
       M.forEach(([x, y], n) => { g.beginPath(); g.arc(X(x), Y(y), Math.max(7, 2.2 * k) + Math.sin(t * 2 + n), 0, 7); g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2; g.stroke(); if (n === my) { g.beginPath(); g.arc(X(x), Y(y), v.markR * k, 0, 7); g.strokeStyle = '#ffd23f88'; g.lineWidth = 2; g.stroke(); } g.beginPath(); g.arc(X(x), Y(y), Math.max(4, 1.2 * k), 0, 7); g.fillStyle = n === my ? '#ffd23f' : '#ff7a1a'; g.fill(); g.fillStyle = '#fff'; g.font = '12px system-ui'; g.fillText(String(n + 1), X(x) + 7, Y(y) + 4); });
       const [[fx0, fy], [fx1]] = v.course.finish; g.setLineDash([4, 4]); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(fx0), Y(fy)); g.lineTo(X(fx1), Y(fy)); g.stroke(); g.setLineDash([]);
+      if (v.course.start) {   // (#1188) the start line with its green flags
+        const [[sx0, sy], [sx1]] = v.course.start; g.setLineDash([6, 4]); g.strokeStyle = '#7dffb0'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(sx0), Y(sy)); g.lineTo(X(sx1), Y(sy)); g.stroke(); g.setLineDash([]);
+        for (const x of [sx0, sx1]) { g.fillStyle = '#2fcf6f'; g.fillRect(X(x) - 1, Y(sy) - 14, 2, 14); g.fillRect(X(x) + (x < 0 ? 1 : -9), Y(sy) - 14, 8, 6); }
+      }
+      if (sc.snap.st === 'race') {   // (#1189) each boat's wind shadow, faintly, downwind of it
+        const to2 = -(sc.snap.w[0] + Math.PI);
+        for (const b of sc.bs) { if (!b.on || b.place) continue; g.fillStyle = sc.m?.shadow && b.i !== me() ? 'rgba(6,32,58,.22)' : 'rgba(6,32,58,.08)'; g.beginPath(); g.moveTo(X(b.x), Y(b.y)); g.arc(X(b.x), Y(b.y), 28 * k, to2 - 0.314, to2 + 0.314); g.closePath(); g.fill(); }
+      }
       for (const [x, y, on] of sc.snap.kg) if (on) { const s = Math.max(5, 1.3 * k); g.beginPath(); g.arc(X(x), Y(y), s * 1.6, 0, 7); g.strokeStyle = '#ffd23f99'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#8a5a2a'; g.fillRect(X(x) - s, Y(y) - s * 0.6, s * 2, s * 1.2); g.fillStyle = '#333'; g.fillRect(X(x) - s * 0.5, Y(y) - s * 0.6, 2, s * 1.2); g.fillRect(X(x) + s * 0.5 - 2, Y(y) - s * 0.6, 2, s * 1.2); }
       const [RANGE = 32, ARCd = 50, , , , , NPCR = 28] = v.cannon || [];
       if (sc.m && !sc.m.place && sc.snap.st !== 'results') {

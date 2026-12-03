@@ -181,9 +181,16 @@ UI.tide = (() => {
   // #157 🔍 Test: the biggest wave of the forecast rolled up my beach as it stands now (games/tide.py run_tide, one
   // wave): the squares it reaches with their force, what it would wear and what the keep would lose
   function testWave(p) {
-    const g0 = G(), C = g0.cols, R = g0.rows, F = Math.max(...V.waves), best = new Map(), wet = [], hits = [], br = bracedSet(p.g);
+    const g0 = G(), C = g0.cols, R = g0.rows, hi = Math.max(...V.waves), st = V.storm;
+    const wIdx = st && V.waves[st.wave] >= hi ? st.wave : V.waves.indexOf(hi);
+    const F = V.waves[wIdx], best = new Map(), wet = [], hits = [], br = bracedSet(p.g);
     let front = [], keepF = 0;
-    for (let c = 0; c < C; c++) front.push([0, c, F]);
+    if (st && st.wave === wIdx) {
+      const sc = st.side === 'left' ? 0 : C - 1;
+      for (let r = 0; r < R; r++) front.push([r, sc, F]);
+    } else {
+      for (let c = 0; c < C; c++) front.push([0, c, F]);
+    }
     while (front.length) {
       front.sort((a, b) => b[2] - a[2]);
       const [r, c, f] = front.shift(), k = `${r},${c}`;
@@ -243,12 +250,19 @@ UI.tide = (() => {
     $('tcGoal').classList.toggle('tc-met', !!mineRes?.parts?.goal && V.stage !== 'build');
     const fore = $('tcFore'); fore.innerHTML = '';
     // the forecast as waves sized by their force
-    const lo = Math.min(...V.waves), hi = Math.max(...V.waves);
-    V.waves.forEach((w, k) => { const s = ctx.el('span', 'tc-w' + (k === V.waves.length - 1 ? ' big' : '')); s.textContent = `${w}`; s.style.setProperty('--wz', (0.8 + 0.5 * (w - lo) / Math.max(1, hi - lo)).toFixed(2)); s.dataset.k = k; fore.append(s); });
+    const lo = Math.min(...V.waves), hi = Math.max(...V.waves), st = V.storm;
+    V.waves.forEach((w, k) => {
+      const isStorm = st && st.wave === k;
+      const s = ctx.el('span', 'tc-w' + (k === V.waves.length - 1 ? ' big' : '') + (isStorm ? ' storm' : ''));
+      s.textContent = isStorm ? `${w}${st.side === 'left' ? '→' : '←'}` : `${w}`;
+      if (isStorm) { s.title = `Storm wave from the ${st.side} side`; s.setAttribute('aria-label', `Wave ${k + 1}, force ${w}, storm from the ${st.side}`); }
+      s.style.setProperty('--wz', (0.8 + 0.5 * (w - lo) / Math.max(1, hi - lo)).toFixed(2)); s.dataset.k = k; fore.append(s);
+    });
     $('tcHint').textContent = !b ? (V.stage === 'tide' ? 'Here come the waves…' : V.stage === 'between' ? 'The tide goes out…' : '')
       : tool === 'keep' ? (V.moved[V.me] ? 'You moved your keep this tide (you can move it back).' : 'Tap a back-row square to move your keep (once a tide).')
       : tool === 'flag' ? 'Tap a tower 2+ high to fly a flag: +3 every tide its tower isn\'t worn.'
       : test && V.plots[V.me] ? (() => { const tw = testWave(V.plots[V.me]), worn = tw.hits.filter((h) => h[3]).length; return `🔍 The ${tw.F} wave: ${tw.keepF ? (tw.dmg ? `your keep loses ${tw.dmg} of ${G().keepHp}` : 'a trickle reaches your keep (no harm)') : 'your keep stays dry'}${worn ? `, ${worn} piece${worn > 1 ? 's' : ''} worn` : ''}.`; })()
+      : st ? `⛈️ Storm tide: wave ${st.wave + 1} (${V.waves[st.wave]}) comes from the ${st.side} side!`
       : `The waves swell to the big one. A wave wears a piece a level when it hits ${G().wear ?? 4} harder than it's tall (${(G().wear ?? 4) + (G().brace ?? 1)} in a 🧱 rampart of 3+).`;
     if (V.stage === 'build') { $('tcTally').hidden = true; tallied = ''; }
   }
@@ -264,7 +278,8 @@ UI.tide = (() => {
     const labels = { wall: 'Wall', tower: 'Tower', moat: 'Moat', shell: 'Shell' };
     result.waves.forEach((wave, i) => {
       const detail = ctx.el('details', 'tc-recap-wave');
-      const summary = ctx.el('summary', '', `Wave ${i + 1} · force ${tide.forces[i]} · ${wave.wet.length} water cells reached`);
+      const stormNote = tide.storm && tide.storm.wave === i ? ` · ⛈️ from ${tide.storm.side}` : '';
+      const summary = ctx.el('summary', '', `Wave ${i + 1} · force ${tide.forces[i]}${stormNote} · ${wave.wet.length} water cells reached`);
       detail.append(summary);
       const hits = wave.hit.map(([r, c, f, lost, kind, h, braced]) =>
         `${labels[kind] || kind} at row ${r + 1}, column ${c + 1} took force ${f}: ${lost ? `wore down ${lost} level${lost > 1 ? 's' : ''}${braced ? ' despite its rampart brace' : ''}` : `held at height ${h}${braced ? ' with its rampart brace' : ''}`}.`);
@@ -365,8 +380,9 @@ UI.tide = (() => {
       if (w === -1 && lastWave === -2) { SN.swell(); pop('🌊 Here comes the tide!', 1400, 'tc-pop-tide'); }
       if (w >= 0 && w < nW) {
         SN.wave(w === nW - 1);
-        wb.hidden = false; wb.textContent = `${w === nW - 1 ? '🌊🌊 The big one' : `🌊 Wave ${w + 1} of ${nW}`} · 💪 ${V.waves[w]}`;
-        wb.classList.toggle('big', w === nW - 1); wb.classList.remove('tc-wave-in'); void wb.offsetWidth; wb.classList.add('tc-wave-in');
+        const isStorm = V.storm && V.storm.wave === w;
+        wb.hidden = false; wb.textContent = `${isStorm ? `⛈️ Storm wave ${w + 1} (from ${V.storm.side})` : w === nW - 1 ? '🌊🌊 The big one' : `🌊 Wave ${w + 1} of ${nW}`} · 💪 ${V.waves[w]}`;
+        wb.classList.toggle('big', w === nW - 1); wb.classList.toggle('storm', !!isStorm); wb.classList.remove('tc-wave-in'); void wb.offsetWidth; wb.classList.add('tc-wave-in');
         const mine = V.result?.[V.me]?.waves?.[w];
         if (w === nW - 1) gl?.shake(0.12);
         setTimeout(() => {
@@ -742,12 +758,25 @@ UI.tide = (() => {
       for (let i = 0; i < n; i++) {
         const res = V.result?.[i], cm = crests[i], wv = w >= 0 && w < g0.waves ? res?.waves?.[w] : w === -1 && res ? res.waves[0] : null;
         if (!wv) { cm.visible = false; continue; }
-        const reach = wv.wet.reduce((m, qq) => Math.max(m, qq[0]), 0);
-        let row, fade = 1, big = 1;
-        if (el < IN) { row = -0.5 - Math.min(14, 7 * (IN - el) / IN); big = 1.5 - Math.min(0.6, (IN - el) * 0.3); }
-        else { const e2 = el - IN; row = Math.min(reach, e2 / STEP - 0.5); const stopAt = (reach + 0.5) * STEP; fade = Math.max(0, 1 - Math.max(0, e2 - stopAt) / 0.35); big = 1 + 0.6 * Math.max(0, 1 - e2 / 0.3); }
-        cm.visible = fade > 0.02; cm.position.set(ox(i) + C / 2 - 0.5, (0.12 + 0.1 * (big - 1)) * fade + 0.06 * Math.sin(el * 6), oz + row - 0.2);
-        cm.scale.set(fade * big, 1, (0.6 + 0.4 * fade) * big); crestMat.opacity = 0.92 * fade;
+        const isStorm = V.storm && V.storm.wave === w;
+        if (isStorm) {
+          const fromLeft = V.storm.side === 'left';
+          const reachC = fromLeft ? wv.wet.reduce((m, qq) => Math.max(m, qq[1]), 0) : wv.wet.reduce((m, qq) => Math.min(m, qq[1]), C - 1);
+          const span = fromLeft ? reachC : C - 1 - reachC;
+          let col, fade = 1, big = 1;
+          if (el < IN) { col = fromLeft ? -0.5 - Math.min(8, 5 * (IN - el) / IN) : C - 0.5 + Math.min(8, 5 * (IN - el) / IN); big = 1.4; }
+          else { const e2 = el - IN; col = fromLeft ? Math.min(reachC, e2 / STEP - 0.5) : Math.max(reachC, C - 0.5 - e2 / STEP); const stopAt = (span + 0.5) * STEP; fade = Math.max(0, 1 - Math.max(0, e2 - stopAt) / 0.35); big = 1 + 0.5 * Math.max(0, 1 - e2 / 0.3); }
+          cm.visible = fade > 0.02; cm.rotation.y = fromLeft ? Math.PI / 2 : -Math.PI / 2;
+          cm.position.set(ox(i) + col, (0.12 + 0.1 * (big - 1)) * fade + 0.06 * Math.sin(el * 6), oz + R / 2 - 0.5);
+          cm.scale.set(fade * big, 1, (0.6 + 0.4 * fade) * big); crestMat.opacity = 0.92 * fade;
+        } else {
+          const reach = wv.wet.reduce((m, qq) => Math.max(m, qq[0]), 0);
+          let row, fade = 1, big = 1;
+          if (el < IN) { row = -0.5 - Math.min(14, 7 * (IN - el) / IN); big = 1.5 - Math.min(0.6, (IN - el) * 0.3); }
+          else { const e2 = el - IN; row = Math.min(reach, e2 / STEP - 0.5); const stopAt = (reach + 0.5) * STEP; fade = Math.max(0, 1 - Math.max(0, e2 - stopAt) / 0.35); big = 1 + 0.6 * Math.max(0, 1 - e2 / 0.3); }
+          cm.visible = fade > 0.02; cm.rotation.y = 0; cm.position.set(ox(i) + C / 2 - 0.5, (0.12 + 0.1 * (big - 1)) * fade + 0.06 * Math.sin(el * 6), oz + row - 0.2);
+          cm.scale.set(fade * big, 1, (0.6 + 0.4 * fade) * big); crestMat.opacity = 0.92 * fade;
+        }
         if (w < 0) continue;
         for (const [r, c, fo, worn] of wv.hit) {
           const key = `${V.tide}:${w}:${i}:${r}:${c}`;

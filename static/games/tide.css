@@ -15,6 +15,8 @@
   box-shadow: 0 2px 0 #0e6f8c88; transition: transform .2s, background .2s; }
 .tc-w::before { content: '🌊'; font-size: calc(10px * var(--wz, 1)); margin-right: 2px; }
 .tc-w.big { background: #1667b0ee; }
+.tc-w.storm { background: #6b2fb5ee; box-shadow: 0 2px 0 #3f1875aa; }
+.tc-w.storm::before { content: '⛈️'; }
 .tc-w.now { background: #ffd23f; color: #7a3b00; transform: scale(1.2); }
 .tc-all { position: absolute; right: 8px; bottom: 8px; z-index: 2; min-height: 36px; padding: 4px 10px; border-radius: 999px; background: #fff7e6e6; color: #7a3b00; border: 0; font-weight: 700; }
 .tc-all.on { background: #ffd23f; }
@@ -34,6 +36,7 @@
 .tc-wave { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 3px 12px; border-radius: 999px; background: #1aa3c8e6; color: #fff;
   font: 800 15px/1.3 var(--font-display); white-space: nowrap; pointer-events: none; box-shadow: 0 2px 0 #0e6f8c88; }
 .tc-wave.big { background: #1667b0; font-size: 17px; }
+.tc-wave.storm { background: #6b2fb5; }
 .tc-wave[hidden] { display: none; }
 .tc-wave-in { animation: tcWave .45s cubic-bezier(.3, 1.6, .5, 1) both; }
 @keyframes tcWave { from { transform: translateX(-50%) translateY(-12px) scale(.6); opacity: 0; } }

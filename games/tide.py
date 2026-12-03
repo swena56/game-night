@@ -96,7 +96,7 @@ def braced(g):
     return {rc for run in runs(g, HEIGHT) for rc in run}
 
 
-def run_tide(plot, waves, hp=KEEP_HP):
+def run_tide(plot, waves, hp=KEEP_HP, storm=None):
     """Roll the waves up a plot (changed in place: worn structures, washed shells, moats drain after).
     Returns (per-wave records, waves the keep stood through, the keep's strength left).
     A record: {"wet": [[r, c, force]…], "hit": [[r, c, force, worn]…], "soak": [[r, c]…], "keep": bool (water
@@ -111,8 +111,13 @@ def run_tide(plot, waves, hp=KEEP_HP):
     for w, F in enumerate(waves):
         best = {}
         pq = []
-        for c in range(COLS):
-            heapq.heappush(pq, (-F, 0, c))
+        if storm and storm.get("wave") == w:
+            sc = 0 if storm.get("side") == "left" else COLS - 1
+            for r in range(ROWS):
+                heapq.heappush(pq, (-F, r, sc))
+        else:
+            for c in range(COLS):
+                heapq.heappush(pq, (-F, 0, c))
         wet, hits, soak, washed = [], {}, [], []
         keep_hit = False
         keep_f = 0
@@ -284,6 +289,7 @@ class Tide(Game):
         self.tide += 1
         self.mark_round()
         self.waves = forecast(self.rng, self.tide - 1)
+        self.storm = {"wave": self.rng.randrange(1, WAVES), "side": self.rng.choice(("left", "right"))} if self.tide == TIDES else None
         done = set(getattr(self, "goals", []))
         self.goal = self.rng.choice([k for k in GOALS if k not in done] or list(GOALS))
         self.goals = getattr(self, "goals", []) + [self.goal]
@@ -299,7 +305,8 @@ class Tide(Game):
                          for i in range(len(self.seats))]
         secs = int(self.s.get("build", BUILD_T))
         self.room.deadline = now + secs
-        self.room.add_log(f"🌊 Tide {self.tide} of {TIDES}: waves of {', '.join(map(str, self.waves))}. 🎯 {GOALS[self.goal][0]}. Build!", "info")
+        storm_note = f" ⛈️ Storm tide: wave {self.storm['wave'] + 1} hits from the {self.storm['side']} side!" if self.storm else ""
+        self.room.add_log(f"🌊 Tide {self.tide} of {TIDES}: waves of {', '.join(map(str, self.waves))}.{storm_note} 🎯 {GOALS[self.goal][0]}. Build!", "info")
 
     # -- building
 
@@ -416,7 +423,7 @@ class Tide(Game):
             if not self.present(i):
                 self.result.append(None)
                 continue
-            waves, survived, hp = run_tide(plot, self.waves)
+            waves, survived, hp = run_tide(plot, self.waves, storm=getattr(self, "storm", None))
             parts, shells = tally(plot, survived, hp, waves, self.goal)
             pts = sum(parts.values())
             self.points[i] += pts
@@ -428,7 +435,7 @@ class Tide(Game):
                 self.award(self.seats[i], "fortress", at=now + LEAD + WAVE_T * WAVES)
             if parts["flags"] >= 3 * FLAG_PTS and self.pl(i):
                 self.award(self.seats[i], "standard", at=now + LEAD + WAVE_T * WAVES)
-        self.wave_history.append({"tide": self.tide, "forces": list(self.waves),
+        self.wave_history.append({"tide": self.tide, "forces": list(self.waves), "storm": getattr(self, "storm", None),
                                   "before": self.before, "result": self.result})
         self.history.append([res["pts"] if res else 0 for res in self.result])
         self.standing = [self.plot_view(i) for i in range(len(self.seats))]   # what rivals see while everyone builds next
@@ -460,7 +467,8 @@ class Tide(Game):
         plot = copy_plot(base[i])
         if r == KEEP_ROW and c == plot["keep"]:
             raise GameError("That's your keep.")
-        pre_waves, pre_surv, pre_hp = run_tide(plot, self.waves[:w_idx]) if w_idx else ([], 0, KEEP_HP)
+        storm = getattr(self, "storm", None)
+        pre_waves, pre_surv, pre_hp = run_tide(plot, self.waves[:w_idx], storm=storm) if w_idx else ([], 0, KEEP_HP)
         cell = plot["g"][r][c]
         if cell is None:
             plot["g"][r][c] = ["wall", 1]
@@ -470,7 +478,8 @@ class Tide(Game):
                 cell[0] = "tower"
         else:
             raise GameError("Can't sandbag that square.")
-        post_waves, post_surv, post_hp = run_tide(plot, self.waves[w_idx:], hp=pre_hp)
+        post_storm = {"wave": storm["wave"] - w_idx, "side": storm["side"]} if storm and storm["wave"] >= w_idx else None
+        post_waves, post_surv, post_hp = run_tide(plot, self.waves[w_idx:], hp=pre_hp, storm=post_storm)
         waves = pre_waves + post_waves
         survived = pre_surv + post_surv
         parts, shells = tally(plot, survived, post_hp, waves, self.goal)
@@ -536,7 +545,7 @@ class Tide(Game):
                     trial["flags"].add((r, c))
             # easy plans for gentler waves than forecast
             waves = [w + {"easy": -2}.get(level, 0) for w in self.waves]
-            recs, survived, hp = run_tide(trial, waves)
+            recs, survived, hp = run_tide(trial, waves, storm=getattr(self, "storm", None))
             pts, _ = score_tide(trial, survived, hp, recs, self.goal if level != "easy" else None)
             # (hard) what's left standing is worth something for the next tide
             if level == "hard" and self.tide < TIDES:
@@ -688,6 +697,7 @@ class Tide(Game):
                 plots.append(self.plot_view(i))
         return {"tide": {
             "seats": self.seats, "me": me, "tide": self.tide, "tides": TIDES, "stage": self.stage, "waves": self.waves,
+            "storm": getattr(self, "storm", None),
             "plots": plots, "points": self.points, "left": self.left, "ready": self.ready, "moved": self.moved,
             "patches": getattr(self, "patches", [0] * len(self.seats)),
             "placed": [[r, c] for (r, c) in self.spent[me]] if me is not None and sealed else [],
