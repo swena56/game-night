@@ -1,0 +1,22 @@
+// Feedback #2370: the risk display separates a single 1 from double 1s.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="main"></div><div id="side"></div>').window.document;
+const context = { UI: {}, document, Dice: { die: n => Object.assign(document.createElement('span'), { textContent: n }), roll() {} }, Kit: { snap() {}, glide() {} } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/moonshot.js', 'utf8'), context);
+const game = context.UI.moonshot;
+const ctx = { myTurn: true, el: (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' }), player: id => ({ name: id, color: 'red' }) };
+game.mount(document.getElementById('main'), document.getElementById('side'));
+const moon = { goal: 30, tiles: {}, seats: ['A'], pos: { A: 12 }, shields: { A: 1 }, fuel: 7, dice: null, turnsLeft: null, preview: null, rolls: [{ dice: [1, 1], lost: true, shielded: true, end: 12 }, { dice: [1, 2], lost: true, shielded: false, end: 12 }] };
+const state = { moon, turn: 'A', me: { id: 'A' } };
+game.render(state, ctx);
+assert.match(document.getElementById('msRisk').textContent, /7 fuel.*18 spaces.*1 shield.*single 1 \(28%\).*double 1s \(3%\).*spend a shield/);
+assert.match(document.getElementById('msRolls').textContent, /1 \+ 1.*Double 1s: lost fuel, shield prevents crash/);
+assert.match(document.getElementById('msRolls').textContent, /1 \+ 2.*Single 1: lost fuel/);
+moon.shields.A = 0; moon.rolls[0].shielded = false; moon.rolls[0].end = 0;
+game.render(state, ctx);
+assert.match(document.getElementById('msRisk').textContent, /0 shields.*crash to the start/);
+assert.match(document.getElementById('msRolls').textContent, /Double 1s: lost fuel, crash to start/);
+console.log('Moonshot risk and forecast checks passed');

@@ -83,7 +83,10 @@ UI.moonshot = (() => {
     const describe = (route) => {
       const end = route.end ?? route.cell;
       const effects = [];
-      if (route.lost) effects.push(route.shielded ? 'Lost fuel · 🛡️ shield spent' : 'Lost fuel');
+      if (route.lost) {
+        const doubleOne = route.dice?.[0] === 1 && route.dice?.[1] === 1;
+        effects.push(doubleOne ? (route.shielded ? 'Double 1s: lost fuel, shield prevents crash' : 'Double 1s: lost fuel, crash to start') : 'Single 1: lost fuel');
+      }
       if (route.tile === 'star') effects.push('⭐ boost');
       if (route.tile === 'meteor') effects.push(route.shielded ? '🛡️ blocked meteor' : '☄️ meteor');
       if (route.tile === 'wormhole') effects.push(route.swap ? `🌀 swap with ${ctx.player(route.swap)?.name ?? 'leader'}` : '🌀 no swap');
@@ -97,10 +100,10 @@ UI.moonshot = (() => {
     $('msRoutes').hidden = !rolls.length;
     $('msRolls').replaceChildren(...rolls.map((route) =>
       ctx.el('div', '', `${route.dice.join(' + ')} → ${describe(route)}`)));
-    // the odds of the next roll: any 1 on two dice is 11 in 36; double 1s are 1 in 36
-    const mine = m.pos[S.turn] ?? 0, shield = m.shields?.[S.turn];
-    $('msRisk').textContent = !ctx.myTurn ? '' : `Next roll: 💨 31% lose ${m.fuel ? `${m.fuel} fuel` : 'the turn'}` +
-      (mine > 0 && !shield ? ' · 💥 3% crash to Earth' : '');
+    // Exactly one 1 is 10/36; two 1s are another 1/36, and the shield only stops the crash.
+    const mine = m.pos[S.turn] ?? 0, shield = m.shields?.[S.turn] ?? 0;
+    $('msRisk').textContent = !ctx.myTurn ? '' : `At risk: ${m.fuel} fuel · ${Math.max(0, m.goal - mine)} spaces to the moon · ${shield} shield${shield === 1 ? '' : 's'}. ` +
+      `Next roll: single 1 (28%) loses the fuel; double 1s (3%) lose the fuel and ${shield ? 'spend a shield to prevent a crash' : 'crash to the start'}.`;
     $('msRoll').disabled = !ctx.myTurn;
     $('msBank').disabled = !ctx.myTurn || !m.fuel;
   }
