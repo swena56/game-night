@@ -22,7 +22,11 @@ UI.mia = (() => {
       <p id="miaHint" class="hint"></p>
       <div id="miaReport" class="mia-report" hidden></div></div>`;
     side.innerHTML = `<div class="panel"><h3>Lives</h3><div id="miaLives"></div><h3>This round</h3><ol id="miaCalls" class="mia-calls"></ol>
-      <p class="hint left">Lowest to highest: 31 … 65, then doubles 1·1 … 6·6, then 🎭 Mia (2-1).</p></div>`;
+      <details open><summary>🎲 Dice rank reference</summary>
+        <p class="hint left">Read the higher die first: 2 and 6 make 62, not 26. Ordinary rolls run from 31 to 65.</p>
+        <p class="hint left">Every double beats every ordinary roll: double 1s beats 65. Doubles rise from 1·1 to 6·6.</p>
+        <p class="hint left">🎭 Mia (2 and 1) beats even double 6s. Lifting a Mia claim costs the loser two lives; conceding costs one without revealing the dice.</p>
+      </details></div>`;
     $('miaRoll').onclick = () => ctx.quiet(ctx.act('roll', {}));
     $('miaLift').onclick = () => ctx.quiet(ctx.act('lift', {}));
     $('miaConcede').onclick = () => ctx.quiet(ctx.act('concede', {}));
@@ -80,7 +84,7 @@ UI.mia = (() => {
         setTimeout(() => {
           if (!$('miaLives')) return;
           Kit.stamp(document.querySelector('.mia-table'), r.honest === null ? 'Conceded' : r.honest ? 'True!' : 'Bluff!', r.honest === false ? 'bad' : 'good');
-          Kit.flyText($('miaLives').querySelector(`[data-pid="${r.loser}"]`), `−${r.cost} ❤️`, 'bad');
+          Kit.flyText($('miaLives').querySelector(`[data-pid="${r.loser}"]`), `−${r.lost ?? r.cost} ❤️`, 'bad');
         }, 350);
       }
       seenReveal = r.n;
@@ -88,8 +92,11 @@ UI.mia = (() => {
       if (r.dice) {
         line.append(ctx.el('span', '', `${by?.name ?? '?'} called ${long(r.claim)} and had `));
         r.dice.forEach((v) => line.append(Dice.die(v, 'small')));
-      } else line.append(ctx.el('span', '', `${loser?.name ?? '?'} wouldn't lift ${by?.name ?? '?'}'s Mia.`));
-      line.append(ctx.el('span', 'mia-loss', ` · ${loser?.name ?? '?'} −${r.cost} ❤️`));
+        line.append(ctx.el('span', '', ` (${long(read(r.dice))}) · ${r.honest ? 'true' : 'bluff'}`));
+      } else line.append(ctx.el('span', '', `${loser?.name ?? '?'} conceded ${by?.name ?? '?'}'s ${long(r.claim)}; dice not revealed.`));
+      const lost = r.lost ?? r.cost;
+      line.append(ctx.el('span', 'mia-loss', ` · ${loser?.name ?? '?'} lost ${lost} ${lost === 1 ? 'life' : 'lives'}`));
+      line.append(ctx.el('span', 'hint', r.dice && r.claim === 21 ? ` · Mia lift: 2-life penalty${lost < r.cost ? ' (limited by lives remaining)' : ''}` : !r.dice ? ' · concession: 1 life' : ' · ordinary lift: 1 life'));
       rev.append(line);
     }
 

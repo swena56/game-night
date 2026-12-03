@@ -182,7 +182,8 @@ class Mia(Game):
         elif not honest and self.claim == MIA and c:
             self.moment(f"🫳 {p.name} catches {c.name}'s fake Mia!", "good", "whoosh")
         self.reveal = {"dice": list(self.truth), "claim": self.claim, "by": self.claimer, "lifter": p.id,
-                       "loser": loser.id if loser else None, "cost": cost, "honest": honest, "n": self.n}
+                       "loser": loser.id if loser else None, "cost": cost,
+                       "lost": min(loser.g.lives, cost) if loser else 0, "honest": honest, "n": self.n}
         self.lose(loser, cost)
 
     def do_concede(self, p):
@@ -192,7 +193,7 @@ class Mia(Game):
                 rep["through"] += 1
         self.room.add_log(f"🏳️ {p.name} won't lift the Mia and gives up a life.", "power")
         self.reveal = {"dice": None, "claim": self.claim, "by": self.claimer, "lifter": p.id,
-                       "loser": p.id, "cost": 1, "honest": None, "n": self.n}
+                       "loser": p.id, "cost": 1, "lost": min(p.g.lives, 1), "honest": None, "n": self.n}
         self.lose(p, 1)
 
     def lose(self, loser, cost):
