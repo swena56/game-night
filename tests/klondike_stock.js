@@ -1,0 +1,25 @@
+// Feedback #2344: stock passes, waste count, and the exposed top card are labeled.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="top"></div>').window.document;
+let cfg;
+const context = { UI: {}, document, Patience: { screen: c => { cfg = c; return {}; } } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/klondike.js', 'utf8'), context);
+const top = document.getElementById('top');
+const makeSlot = (id, cls) => { const d = document.createElement('div'); d.className = cls; d.dataset.pile = id; return d; };
+const cardNode = c => { const n = document.createElement('span'); n.dataset.pile = 'w'; n.textContent = c; return n; };
+const Cards = { back: () => document.createElement('span') };
+const B = { stock: 17, waste: ['2C', 'TH', 'AS'], wasted: 7, draw: 3, passes: 0 };
+cfg.drawTop(top, { B, slot: makeSlot, cardNode, Cards });
+assert.equal(cfg.note({ board: B }), 'Draw 3 · pass 1 · stock 17 · waste 7');
+assert.match(top.children[0].getAttribute('aria-label'), /Stock: 17 cards, draw 3, pass 1/);
+assert.equal(top.children[1].getAttribute('aria-label'), 'Waste: 7 cards');
+assert.equal(top.children[1].lastElementChild.getAttribute('aria-label'), 'Top waste card: ace of spades');
+assert.equal(top.children[1].firstElementChild.getAttribute('aria-hidden'), 'true');
+top.innerHTML = ''; Object.assign(B, { stock: 0, passes: 1, draw: 1 });
+cfg.drawTop(top, { B, slot: makeSlot, cardNode, Cards });
+assert.match(top.children[0].getAttribute('aria-label'), /pass 2; turn waste over/);
+assert.equal(cfg.note({ board: B }), 'Draw 1 · pass 2 · stock 0 · waste 7');
+console.log('Klondike stock and waste labels passed');
