@@ -264,5 +264,8 @@ class Mao(CardGame):
             t["buttons"] = [{"label": ("☑ " if k in self.said else "☐ ") + lbl, "a": {"type": "say", "what": k}, "kind": "primary" if k in self.said else ""} for k, lbl in opts] + \
                 [{"label": "✅ Done", "a": {"type": "done"}, "kind": "primary", "big": True}]
             t["note"] = f"You played {pretty(self.played['card'])}. Say anything it needs, then tap Done."
+            phrases = ["Mao" if k == "mao" else PHRASES[k][0].split(" ", 1)[1] for k in sorted(self.said)]
+            suit_note = f"; named {SUIT_NAME[self.want_suit]}" if self.want_suit else ""
+            t["phrasePreview"] = f"Played {pretty(self.played['card'])}{suit_note}. Say: " + (", ".join(phrases) if phrases else "nothing") + ". Submit?"
             t["turnText"] = "🗣️ Say it?"
         return t

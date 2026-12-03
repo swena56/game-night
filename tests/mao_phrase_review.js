@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div id="buttons"><button>Say</button><button>Done</button></div>').window.document;
+let hooks;
+const context = { UI: {}, CardTable: { screen: (_id, h) => { hooks = h; return {}; } } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/mao.js', 'utf8'), context);
+let answer = false, prompt, actions = 0;
+const ctx = { ask: async text => { prompt = text; return answer; }, act: type => { assert.equal(type, 'done'); actions++; }, quiet() {} };
+const R = { btns: document.getElementById('buttons') };
+const t = { phrasePreview: 'Played 7♠. Say: Spades. Submit?', buttons: [{ a: { type: 'say' } }, { a: { type: 'done' } }] };
+hooks.decorate(t, R, ctx);
+(async () => { const b = R.btns.children[1]; b.click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(actions, 0); assert.equal(prompt, t.phrasePreview); answer = true; b.click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(actions, 1); console.log('Mao phrase review confirmation passed'); })().catch(e => { console.error(e); process.exitCode = 1; });
