@@ -26,3 +26,6 @@
 .cc-now { box-shadow: inset 3px 0 0 var(--accent); }
 body.focus .cc-stage { height: max(260px, calc(var(--room) - 190px)); }
 @media (prefers-reduced-motion: reduce) { .cc-pop-in, .cc-ctl button.cc-ready { animation: none; } }
+
+/* #1098: camera toggle on the machine */
+.cc-view { position: absolute; right: 8px; bottom: 8px; z-index: 3; background: #10162ad9; color: #fff; border: 1px solid #ffffff44; border-radius: 999px; padding: 4px 10px; font-size: 12px; }

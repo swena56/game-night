@@ -187,7 +187,7 @@ class Sudoku(PuzzleRace):
         "rounds": ("Puzzles", [(1, "1"), (2, "2"), (3, "3")], 1),
         "secs": ("Time per puzzle", [(900, "15 min"), (600, "10 min"), (1200, "20 min"), (300, "5 min"), (0, "🌿 No clock")], 900),
         "hints": ("💡 Hints per puzzle", [(3, "3"), (1, "1"), (5, "5"), (0, "None"), (-1, "Unlimited")], 3),
-        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's puzzles (the same everywhere)")], False),
+        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's puzzles (UTC; the same everywhere)")], False),
     }
     badges = {**PuzzleRace.badges, "clean": ("✨", "Clean sheet", "Finish a 9×9 grid with no mistakes and no hints")}
     # seconds a bot spends per digit, before the puzzle's difficulty and size

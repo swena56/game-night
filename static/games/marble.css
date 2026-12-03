@@ -51,3 +51,13 @@ body.focus .mb-stage { height: max(260px, calc(var(--room) - 80px)); }
   .mb-hint { display: none; }
   .mb-count { font-size: 60px; }
 }
+
+/* ideas #938–#957 */
+.mb-ret { position: absolute; right: 10px; bottom: 10px; z-index: 3; width: 52px; height: 52px; border-radius: 50%; border: 2px solid #ffffffaa;
+  background: radial-gradient(circle, #ffffff22 0 3px, transparent 4px), #0006; pointer-events: none; display: grid; place-items: center; }
+.mb-ret[hidden] { display: none; }
+.mb-ret i { width: 14px; height: 14px; border-radius: 50%; background: #7c5cff; box-shadow: 0 0 8px #7c5cff; transition: transform .08s linear; }
+.mb-ret.wait { border-style: dashed; animation: mbRet 1s linear infinite; }
+@keyframes mbRet { to { transform: rotate(360deg); } }
+.mb-tiltbtn.on { border-color: #7c5cff; }
+@media (prefers-reduced-motion: reduce) { .mb-ret.wait { animation: none; } }

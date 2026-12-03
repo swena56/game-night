@@ -53,3 +53,15 @@
 .og-ctl .og-mag.on { background: #ff7ad8; color: #1a0620; box-shadow: 0 0 12px #ff7ad8aa; }
 .og-ctl .og-mag[hidden] { display: none; }
 @media (max-height: 560px) { .og-view { flex-direction: row; } }
+
+/* ideas #1018–#1037 */
+.og-timer { position: absolute; left: 0; right: 0; top: 0; height: 4px; z-index: 3; background: #0006; pointer-events: none; }
+.og-timer[hidden] { display: none; }
+.og-timer i { display: block; height: 100%; width: 100%; background: #5affb0; transition: width .25s linear; }
+.og-timer.hurry i { background: #ff5a5a; }
+.og-dead { position: absolute; z-index: 3; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 2px dashed #ffffffaa; pointer-events: none; }
+.og-dead[hidden] { display: none; }
+.og-dead.past { border-style: solid; border-color: #5affb0; }
+.og-read { min-width: 6.5em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-align: center; }
+.og-same[hidden] { display: none; }
+#ogStroke.warn { color: #ffb0b0; }

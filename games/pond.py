@@ -54,7 +54,18 @@ def school_live(s, t):
     return s.get("t0", -1e9) <= t <= s.get("t1", 1e9) and not s.get("gone")
 
 
-def bite_rate(schools, x, y, t):
+# #1081: the lure's depth. "mid" fishes both layers as before; jigging shallow or deep favours that layer's schools
+DEPTHS = ("shallow", "mid", "deep")
+DEPTH_MATCH, DEPTH_MISS = 1.5, 0.4
+
+
+def depth_factor(s, depth):
+    if depth not in ("shallow", "deep"):
+        return 1.0
+    return DEPTH_MATCH if bool(s.get("deep")) == (depth == "deep") else DEPTH_MISS
+
+
+def bite_rate(schools, x, y, t, depth="mid"):
     """Bites per second at (x, y) at time t, and each school's share."""
     parts = []
     for s in schools:
@@ -63,7 +74,7 @@ def bite_rate(schools, x, y, t):
             continue
         sx, sy = school_pos(s, t)
         d2 = (x - sx) ** 2 + (y - sy) ** 2
-        parts.append(s["rate"] * math.exp(-d2 / (2 * BITE_SIGMA ** 2)))
+        parts.append(s["rate"] * depth_factor(s, depth) * math.exp(-d2 / (2 * BITE_SIGMA ** 2)))
     return sum(parts), parts
 
 
@@ -170,6 +181,7 @@ class Pond(Game):
             g = p.g
             g.points, g.catches, g.biggest, g.history = 0, [], 0, []
             g.line = {"st": "idle"}
+            g.depth = "mid"
             g.drilling = None
             g.act_at = rng.uniform(0.3, 1.5) if p.bot else None
             g.hook_ok = True
@@ -240,8 +252,9 @@ class Pond(Game):
         h = self.holes[p.g.line["h"]]
         rng = self.rng
         t = t0
+        depth = getattr(p.g, "depth", "mid")
         while t < min(self.t_end, t0 + 45):
-            lam, _ = bite_rate(self.schools, h["x"], h["y"], t)
+            lam, _ = bite_rate(self.schools, h["x"], h["y"], t, depth)
             if lam > 0 and rng.random() < 1 - math.exp(-lam * BITE_STEP):
                 return round(t + rng.uniform(0, BITE_STEP), 3)
             t += BITE_STEP
@@ -286,7 +299,7 @@ class Pond(Game):
             g, ln = p.g, p.g.line
             if ln["st"] == "wait" and now >= ln["bite_at"]:
                 h = self.holes[ln["h"]]
-                lam, parts = bite_rate(self.schools, h["x"], h["y"], ln["bite_at"])
+                lam, parts = bite_rate(self.schools, h["x"], h["y"], ln["bite_at"], getattr(g, "depth", "mid"))
                 if lam <= 0:
                     ln["bite_at"] = self.plan_bite(p, now)
                     continue
@@ -421,6 +434,8 @@ class Pond(Game):
             self.hook(p, now)
         elif kind == "reel":
             self.reel(p, a.get("on"), now)
+        elif kind == "depth":
+            self.set_depth(p, a.get("depth"), now)
         elif kind == "lift":
             if p.g.line["st"] in ("fight", "bite"):
                 raise GameError("You've got a fish on!")
@@ -435,15 +450,22 @@ class Pond(Game):
         if math.hypot(x, y) > R - 0.8:
             raise GameError("Too close to the shore.")
         i = self.seat(p)
-        mine = [h for h in self.holes if h["o"] == i]
-        if len(mine) >= HOLES:
-            raise GameError(f"You have {HOLES} holes already.")
-        if any(h["at"] > now for h in mine):
+        mine = [k for k, h in enumerate(self.holes) if h["o"] == i and not h.get("frozen")]
+        if any(self.holes[k]["at"] > now for k in mine):
             raise GameError("Finish drilling the first one.")
         if p.g.line["st"] in ("bite", "fight"):
             raise GameError("You've got a fish on!")
-        if any(math.hypot(h["x"] - x, h["y"] - y) < HOLE_GAP for h in self.holes):
+        if any(math.hypot(h["x"] - x, h["y"] - y) < HOLE_GAP for h in self.holes if not h.get("frozen")):
             raise GameError("Too close to another hole.")
+        if len(mine) >= HOLES:
+            # #1079: at the cap, your oldest hole that your line isn't in freezes over to make room
+            cur = p.g.line.get("h") if p.g.line["st"] != "idle" else None
+            spare = [k for k in mine if k != cur]
+            if not spare:
+                raise GameError(f"You have {HOLES} holes already.")
+            self.holes[spare[0]]["frozen"] = True
+            if p.g.line.get("h") == spare[0]:
+                p.g.line = {"st": "idle"}
         self.holes.append({"x": round(float(x), 2), "y": round(float(y), 2), "o": i, "at": round(now + DRILL, 2)})
         k = len(self.holes) - 1
         if p.g.line["st"] == "idle":
@@ -456,6 +478,8 @@ class Pond(Game):
         h = self.holes[k]
         if h["o"] != self.seat(p):
             raise GameError("That's someone else's hole.")
+        if h.get("frozen"):
+            raise GameError("That hole has frozen over.")
         if h["at"] > now + 0.05:
             raise GameError("Still drilling.")
         if p.g.line["st"] in ("bite", "fight"):
@@ -464,6 +488,17 @@ class Pond(Game):
             return
         p.g.line = {"st": "wait", "h": k, "since": round(now, 3)}
         p.g.line["bite_at"] = self.plan_bite(p, now + 0.6)
+
+    def set_depth(self, p, depth, now):
+        if depth not in DEPTHS:
+            raise GameError("Bad depth.")
+        if depth == getattr(p.g, "depth", "mid"):
+            return
+        p.g.depth = depth
+        ln = p.g.line
+        if ln["st"] == "wait":                    # the lure moves: the next bite is worked out again from here
+            ln["since"] = round(now, 3)
+            ln["bite_at"] = self.plan_bite(p, now + 0.6)
 
     def hook(self, p, now):
         ln = p.g.line
@@ -551,23 +586,37 @@ class Pond(Game):
             for _ in range(30):
                 a, r = rng.uniform(0, 6.28), rng.uniform(1, R - 1.5)
                 x, y = r * math.cos(a), r * math.sin(a)
-                if all(math.hypot(h["x"] - x, h["y"] - y) >= HOLE_GAP for h in self.holes):
+                if all(math.hypot(h["x"] - x, h["y"] - y) >= HOLE_GAP for h in self.holes if not h.get("frozen")):
                     return x, y
             return None
         best, bv = None, -1
         lead = 10 if level == "hard" else 5
+        i = self.seat(o)
+        others = [h for h in self.holes if not h.get("frozen") and h["o"] != i]
         for s in self.schools:
             if not school_live(s, now + lead):
                 continue
             sx, sy = school_pos(s, now + lead)
             for _ in range(5):
                 x, y = sx + rng.gauss(0, 1.2), sy + rng.gauss(0, 1.2)
-                if math.hypot(x, y) > R - 1.2 or any(math.hypot(h["x"] - x, h["y"] - y) < HOLE_GAP for h in self.holes):
+                if math.hypot(x, y) > R - 1.2 or any(math.hypot(h["x"] - x, h["y"] - y) < HOLE_GAP for h in self.holes if not h.get("frozen")):
                     continue
-                v = self.spot_value(x, y, now + 2, level) * (FISH[s["kind"]]["pts"] / 25) ** (0.5 if level == "hard" else 0)
+                # #1091: the char and the trout run are worth chasing; a spot crowded by other anglers' holes is not
+                v = self.spot_value(x, y, now + 2, level) * (FISH[s["kind"]]["pts"] / 25) ** (0.5 if level == "hard" else 0.3)
+                v /= 1 + 0.5 * sum(1 for h in others if math.hypot(h["x"] - x, h["y"] - y) < 3.0)
                 if v > bv:
                     best, bv = (x, y), v
         return best
+
+    def bot_depth(self, o, k, now, level):
+        """Normal and hard bots jig at the depth of the schools nearest their line."""
+        if level == "easy":
+            return
+        h = self.holes[k]
+        tot = {d: bite_rate(self.schools, h["x"], h["y"], now, d)[0] for d in DEPTHS}
+        want = max(DEPTHS, key=lambda d: tot[d])
+        if want != getattr(o.g, "depth", "mid"):
+            self.set_depth(o, want, now)
 
     def bot_step(self, o, now):
         g, ln = o.g, o.g.line
@@ -591,15 +640,20 @@ class Pond(Game):
             if ln.get("st") == "fight":
                 g.act_at = ln["t0"] + seg_end + lag
             return
-        mine = [k for k, h in enumerate(self.holes) if h["o"] == i]
+        mine = [k for k, h in enumerate(self.holes) if h["o"] == i and not h.get("frozen")]
         drilling = any(self.holes[k]["at"] > now for k in mine)
         # where to fish: the best of my ready holes right now
         ready = [k for k in mine if self.holes[k]["at"] <= now]
         vals = {k: self.spot_value(self.holes[k]["x"], self.holes[k]["y"], now, level) for k in ready}
         cur = ln.get("h") if ln["st"] in ("wait", "retie") else None
         best = max(ready, key=lambda k: vals[k]) if ready else None
-        # drill another hole when there's room and the current spots look thin
-        if len(mine) < HOLES and not drilling and (not ready or vals[best] < (0.12 if level == "hard" else 0.08) or (len(mine) < 2 and level != "easy")):
+        # drill another hole when there's room and the current spots look thin; normal and hard bots also move on
+        # from a dead spot once all three holes are cut (the oldest spare one freezes over)
+        thin = not ready or vals[best] < (0.12 if level == "hard" else 0.08)
+        room = len(mine) < HOLES or (level != "easy" and thin and now - getattr(g, "moved_at", -99) > 12)
+        if room and not drilling and (thin or (len(mine) < 2 and level != "easy")):
+            if len(mine) >= HOLES:
+                g.moved_at = now
             spot = self.best_spot(o, now, level)
             if spot:
                 try:
@@ -610,6 +664,9 @@ class Pond(Game):
                 return
         if best is not None and (cur is None or (level != "easy" and vals[best] > 1.6 * vals.get(cur, 0) + 0.02 and best != cur)):
             self.drop(o, best, now)
+            cur = best
+        if cur is not None and o.g.line["st"] in ("wait", "retie"):
+            self.bot_depth(o, cur, now, level)
         g.act_at = now + random.uniform(3.0, 6.0) * (1.4 if level == "easy" else 1.0)
 
     # -- view
@@ -634,12 +691,14 @@ class Pond(Game):
                 ln["age"] = round(now - ln["t0"], 3)
             anglers[o.id] = {"points": g.points, "catches": g.catches[-12:], "history": getattr(g, "history", []),
                              "n": len(g.catches), "line": ln,
-                             "last": getattr(g, "last", None), "out": o.eliminated, "seat": self.seat(o)}
+                             "last": getattr(g, "last", None), "out": o.eliminated, "seat": self.seat(o),
+                             "depth": getattr(g, "depth", "mid")}
         return {"pond": {
             "seats": self.seats, "me": p.id if p.id in self.seats else None, "t": round(now, 3), "end": self.t_end,
             "R": R, "holes": self.holes, "schools": self.schools, "squalls": self.squalls, "anglers": anglers,
             "charBy": (self.room.players[self.char_by].name if self.char_by in self.room.players else None),
             "fish": {k: {"pts": v["pts"], "L": v["L"], "k": v["k"], "icon": v["icon"], "name": v["name"]} for k, v in FISH.items()},
+            "depths": {"match": DEPTH_MATCH, "miss": DEPTH_MISS},
             "geo": {"sigma": BITE_SIGMA, "holes": HOLES, "gap": HOLE_GAP, "drill": DRILL, "window": WINDOW, "dt": FIGHT_DT, "max": FIGHT_MAX,
                     "reel": REEL_V, "slack": SLACK_V, "take": LUNGE_TAKE, "lreel": LUNGE_REEL},
         }}

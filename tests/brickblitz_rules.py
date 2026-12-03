@@ -164,6 +164,28 @@ random.seed(7); bot.g.level = 1; t0 = bot.g.vt; g.bot_step(bot, 0); plain = bot.
 g.levels[0] = ["#" * 10] * 3 + list(g.levels[0][3:])
 bot.g.burst = 0; random.seed(7); t0 = bot.g.vt; g.bot_step(bot, 0); steel = bot.g.vt - t0
 check("#793 a steel-heavy level slows a bot", steel > plain * 2, (plain, steel))
+# #636: named levels and boss boards on 5, 10, 15 with 2x clear bonus
+v = g.view(bot)["brickblitz"]
+check("#636 view carries 15 level names", len(v["levelNames"]) == B.LEVELS and v["levelNames"][0] == "Wall", v["levelNames"][:3])
+check("#636 boss level names on 5, 10, 15", (v["levelNames"][4], v["levelNames"][9], v["levelNames"][14]) == ("Steel Gate", "Regrowth Core", "Grand Citadel"))
+check("#636 boss levels pay double clear bonus", B.clear_bonus(5) == 1500 and B.clear_bonus(10) == 3000 and B.clear_bonus(4) == 600)
+check("#636 boss levels 10 and 15 have regrowing bricks", any("r" in row for row in g.levels[9]) and any("r" in row for row in g.levels[14]))
+# #637: shield power-up blocks the next prank and logs it
+r = Room(2)
+g = B.BrickBlitz(r)
+g.start(list(r.players.values()), random.Random(3))
+a, b = r.players["p0"], r.players["p1"]
+a.g.score, b.g.score = 1000, 200
+g.act(a, {"type": "shield"})
+check("#637 shield stored on player and view", g.view(a)["brickblitz"]["me"]["shield"] is True)
+g.act(b, {"type": "prank"})
+check("#637 shield blocks the prank and consumes itself", a.g.shield is False and a.g.events[-1]["kind"] == "blocked")
+check("#637 shield block is logged", any("shield blocked" in t for t in r.log), r.log[-2:])
+g.act(b, {"type": "prank"})
+check("#637 next prank lands once shield is gone", a.g.events[-1]["kind"] in B.PRANKS)
+# #638: Blitz finale doubles brick points in the final 20 seconds
+check("#638 finale doubles brick points", B.points(2, 1, finale=True) == 2 * B.points(2, 1))
+check("#638 view exposes finaleSecs", g.view(a)["brickblitz"]["finaleSecs"] == B.FINALE_SECS)
 
 print("all ok" if not fails else "FAILED")
 sys.exit(1 if fails else 0)

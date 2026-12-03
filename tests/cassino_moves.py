@@ -27,4 +27,10 @@ assert any(m["card"] == "8C" and m["kind"] == "take" and 0 in m["items"] for m i
 assert not any(m["card"] == "8C" and 0 not in m["items"] for m in moves)
 g.hands = [["8C", "8H"]]
 assert any(m["card"] == "8C" and m["kind"] == "take" and m["items"] == [1] for m in g.moves_for(0))
+
+# One matching card must be able to take multiple builds it is committed to (#2416).
+g.hands = [["5S"]]
+g.table_items = [{"cards": ["2C", "3C"], "value": 5, "owner": 0, "rank": None},
+                 {"cards": ["AD", "4D"], "value": 5, "owner": 0, "rank": None}]
+assert any(m["kind"] == "take" and m["items"] == [0, 1] for m in g.moves_for(0))
 print("Cassino move checks passed")

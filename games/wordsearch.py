@@ -141,7 +141,7 @@ class WordSearch(PuzzleRace):
         "dirs": ("Words run", [("normal", "Across, down and diagonally"), ("easy", "Only across and down"), ("hard", "Any way, backwards too")], "normal"),
         "rounds": ("Grids", [(3, "3"), (1, "1"), (5, "5")], 3),
         "secs": ("Time per grid", [(180, "3 min"), (120, "2 min"), (300, "5 min"), (0, "🌿 No clock")], 180),
-        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's grids (the same everywhere)")], False),
+        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's grids (UTC; the same everywhere)")], False),
     }
     badges = {**PuzzleRace.badges, "sweep": ("🧹", "Clean sweep", "Grab more than half the words of a shared grid")}
     BOT = {"easy": 16.0, "normal": 10.0, "hard": 6.5}   # seconds per word found

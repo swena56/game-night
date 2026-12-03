@@ -240,3 +240,15 @@
 .mw-basketball .mw-hud .mw-rank { min-width: 9ch; text-align: center; justify-content: center; }
 .mw-basketball .mw-hud .mw-streak { min-width: 7.5ch; text-align: center; justify-content: center; }
 .mw-row b { min-width: 4ch; }
+
+/* ideas #978–#997 */
+.mw-ready { display: block; margin: 10px auto 2px; min-width: 150px; height: 38px; border-radius: 999px; font-weight: 800; }
+.mw-ready[hidden] { display: none; }
+.mw-f.pinned { border-left: 3px solid #ffc83a; padding-left: 4px; }
+.mw-f.mine { background: #ffffff10; border-radius: 6px; }
+.mw-prize-shop { margin: 10px 0; padding: 8px; border-radius: var(--r-md); background: #ffffff08; }
+.mw-prize-shop[hidden] { display: none; }
+.mw-prize-head { font-weight: 800; font-size: 13px; margin-bottom: 6px; }
+.mw-prize-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.mw-prize-btns button { font-size: 12px; padding: 5px 8px; }
+.mw-prize-btns button.owned { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

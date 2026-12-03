@@ -33,3 +33,7 @@
 .qd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qd-hearts { font-size: var(--fs-sm); }
 .qd-status { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; }
+.qd-best { font-size: var(--fs-xs); color: var(--accent); font-weight: 700; }
+.qd-records { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; font-size: var(--fs-sm); }
+.qd-pb { padding: 6px 12px; border-radius: 99px; background: #ffd16622; border: 1px solid #ffd16688; color: #ffd166; font-weight: 800; }
+.qd-rec { color: var(--muted); font-weight: 700; }

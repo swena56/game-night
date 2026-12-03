@@ -88,7 +88,7 @@ class Ladder(Game):
         "size": ("Word length", [(4, "4 letters"), (3, "3 letters"), (5, "5 letters (harder)")], 4),
         "rounds": ("Ladders", [(3, "3"), (5, "5"), (1, "1")], 3),
         "secs": ("Time per ladder", [(90, "90 s"), (120, "2 min"), (60, "60 s")], 90),
-        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's ladders (the same everywhere)")], False),
+        "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's ladders (UTC; the same everywhere)")], False),
         "clean": ("🧼 Clean climb bonus", [(True, f"On: +{CLEAN} for par or better with no undo or hints"), (False, "Off")], True),
         "sprint": ("🏃 Sprint", [(False, "Off"), (True, "On: the first to finish cuts everyone else to 15 s")], False),
     }
@@ -103,7 +103,7 @@ class Ladder(Game):
         self.n_len = self.s["size"]
         self.used = set()
         # 📅 daily: the puzzles come from the date alone, so every room plays the same ladders today
-        today = time.strftime("%Y-%m-%d")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
         self.prng = random.Random(f"ladder {today} {self.n_len}") if self.s.get("daily") else rng
         self.ids = []
         self.round = 0
@@ -113,7 +113,7 @@ class Ladder(Game):
         self.room.turn = None
         self.room.bot_at = 0
         self.room.add_log(f"🧗 Word Ladder! {self.s['rounds']} ladders of {self.n_len}-letter words"
-                          + (f" (📅 the ladders for {today})" if self.s.get("daily") else "") + ". Change one letter at a time.", "big")
+                          + (f" (📅 the ladders for {today} UTC)" if self.s.get("daily") else "") + ". Change one letter at a time.", "big")
         self.next_round()
 
     def now(self):
@@ -321,8 +321,9 @@ class Ladder(Game):
         p.g.finished += 1
         self.gained[p.id] = pts
         self.plans = [x for x in self.plans if x[1] != p.id]
-        extra = f", {steps - self.par} over par" if steps > self.par else ", on par!"
-        self.room.add_log(f"🏁 {p.name} reached {self.target} in {steps} steps{extra} +{pts}" + (" (first!)" if first else "") + (f" 🧼 clean +{CLEAN}" if clean else ""), "power")
+        extra = (f", {steps - self.par} over par" if steps > self.par else
+                 f", {self.par - steps} under par" if steps < self.par else ", on par!")
+        self.room.add_log(f"🏁 {p.name} reached {self.target} in {steps} step{'s' if steps != 1 else ''}{extra} +{pts}" + (" (first!)" if first else "") + (f" 🧼 clean +{CLEAN}" if clean else ""), "power")
         if clean:
             self.moment(f"🧼 {p.name}: a clean climb! +{CLEAN}", "cool", "tag")
         if first:

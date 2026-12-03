@@ -136,7 +136,7 @@ class TicTacToe(Game):
                 score = " – ".join(str(st["wins"][i]) for i in st["ids"])
                 text += f" 🏁 Series over ({score}): {names.get(champ, '?')} takes best of {st['n']}!"
                 st["done"] = True
-        return r.finish(winner, text)
+        return r.finish(winner, text, draw=winner is None)
 
     def seat(self, p):
         return self.seats.index(p.id) if p.id in self.seats else None

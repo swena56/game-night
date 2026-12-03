@@ -46,8 +46,37 @@ PUZZLES = {
     "Things": ["PAPER AIRPLANE", "BICYCLE HELMET", "ALARM CLOCK", "SUNGLASSES", "BIRTHDAY CANDLES",
                "UMBRELLA STAND", "POCKET KNIFE", "TELESCOPE", "SNOW GLOBE", "ROLLER SKATES"],
     "On the Job": ["FIREFIGHTER", "PASTRY CHEF", "SCHOOL TEACHER", "AIRLINE PILOT", "LIGHTHOUSE KEEPER",
-                   "VETERINARIAN", "MARINE BIOLOGIST", "TAXI DRIVER"],
+                   "VETERINARIAN", "MARINE BIOLOGIST", "TAXI DRIVER",
+                   "PARK RANGER", "ZOOKEEPER", "TOUR GUIDE", "MAIL CARRIER", "PIZZA DELIVERY DRIVER", "WEDDING PHOTOGRAPHER"],
+    # #937: more phrases everywhere, and three new categories
+    "Places": ["AMUSEMENT PARK", "PUBLIC LIBRARY", "FARMERS MARKET", "TRAIN STATION", "HAUNTED HOUSE",
+               "COUNTY FAIR", "ICE SKATING RINK", "BOWLING ALLEY", "SANDY BEACH", "AQUARIUM GIFT SHOP"],
+    "Animals": ["GIANT PANDA", "BOTTLENOSE DOLPHIN", "SNOWY OWL", "BUMBLEBEE", "GOLDEN RETRIEVER",
+                "SEA TURTLE", "FLAMINGO", "PORCUPINE", "HUMMINGBIRD", "KOALA BEAR"],
+    "Event": ["SURPRISE BIRTHDAY PARTY", "SCHOOL TALENT SHOW", "FAMILY REUNION", "SUMMER CAMP",
+              "FIREWORKS DISPLAY", "BAKE SALE", "SCIENCE FAIR", "MOVIE MARATHON", "GARAGE SALE", "SPELLING BEE"],
 }
+_EXTRA = {
+    "Food & Drink": ["FRENCH TOAST", "TACO TUESDAY", "APPLE PIE A LA MODE", "LEMONADE STAND", "FRUIT SALAD", "BANANA SPLIT"],
+    "Around the House": ["LAUNDRY BASKET", "FRONT PORCH SWING", "SQUEAKY FLOORBOARDS", "JUNK DRAWER", "SMOKE DETECTOR"],
+    "Phrase": ["TIME FLIES WHEN YOU ARE HAVING FUN", "PRACTICE MAKES PERFECT", "NO PLACE LIKE HOME", "EASY AS PIE",
+               "SPILL THE BEANS", "UNDER THE WEATHER"],
+    "Nature": ["NORTHERN LIGHTS", "DESERT SAND DUNES", "TIDE POOLS", "MOSSY BOULDER", "WATERFALL MIST"],
+    "Fun & Games": ["TIC TAC TOE", "JIGSAW PUZZLE", "SCAVENGER HUNT", "SACK RACE", "FRISBEE GOLF"],
+    "Space": ["BLACK HOLE", "LUNAR ECLIPSE", "METEOR SHOWER", "MISSION CONTROL", "ALIEN SPACESHIP"],
+    "Things": ["FLASHLIGHT", "WIND CHIMES", "TOOTHBRUSH", "WATERING CAN", "MAGNIFYING GLASS"],
+}
+for _cat, _more in _EXTRA.items():
+    PUZZLES[_cat] = PUZZLES[_cat] + _more
+_RARE = set("JKQXZVWY")
+
+
+def difficulty(phrase):
+    """#937: a rough tier for a phrase: short phrases with common letters are easy, long ones full of different
+    and rare letters are hard. 1 easy, 2 medium, 3 hard."""
+    letters = [c for c in phrase if c.isalpha()]
+    score = len(set(letters)) + 2 * len(set(letters) & _RARE) + len(phrase.split()) - 0.15 * len(letters)
+    return 1 if score < 9 else 2 if score < 13 else 3
 
 
 def norm(text):
@@ -89,6 +118,7 @@ class Lucky(Game):
         "rounds": ("Rounds", [(2, "2 puzzles"), (3, "3 puzzles"), (5, "5 puzzles")], 3),
         "clock": ("Time to call a letter", [(0, "No limit"), (10, "10 s"), (15, "15 s"), (20, "20 s")], 15),
         "buy": ("Buy a vowel", [(False, "Off: ✨ wedge only"), (True, f"💰 On ({VOWEL_COST} from your round)")], False),
+        "level": ("Puzzles", [("mixed", "🎲 Mixed"), ("easy", "🙂 Easier"), ("hard", "🧠 Harder")], "mixed"),   # #937
     }
 
     def letter_clock(self):
@@ -103,6 +133,10 @@ class Lucky(Game):
         self.total = {p.id: 0 for p in seated}
         self.bank = {p.id: 0 for p in seated}
         pool = [(cat, phrase) for cat, phrases in PUZZLES.items() for phrase in phrases]
+        lv = self.s.get("level", "mixed")
+        if lv in ("easy", "hard"):
+            tiered = [q for q in pool if (difficulty(q[1]) <= 2 if lv == "easy" else difficulty(q[1]) >= 2)]
+            pool = tiered if len(tiered) >= self.s["rounds"] else pool
         # puzzles played in this room tonight are kept back on a rematch (so the 📚 archive never holds a
         # puzzle that's on the board), until the pool runs low
         seen = getattr(self.room, "lucky_seen", set())
@@ -136,6 +170,9 @@ class Lucky(Game):
         self.category, self.answer = self.queue[self.round]
         self.round += 1
         self.called = set()
+        self.wrong = set()          # #933 wrong solves already tried this round
+        self.wild_letter = None     # #927
+        self.vowels_only = False    # #936
         self.bank = {i: 0 for i in self.seats}
         self.stage = "spin"
         self.value = 0
@@ -227,6 +264,7 @@ class Lucky(Game):
                 ch = self.rng.choice(hidden)
                 n = self.answer.count(ch)
                 self.called.add(ch)
+                self.wild_letter = ch
                 self.bank[p.id] += 250 * n
                 r.add_log(f"🎁 WILD! The {ch}{'s' if n > 1 else ''} light up for {p.name} (+{250 * n:,}). Spin again or solve!", "power")
             self.stage = "spin"
@@ -270,6 +308,9 @@ class Lucky(Game):
             return self.next_player()
         self.called.add(ch)
         n = self.answer.count(ch)
+        if n and self.hidden() and not any(c in CONSONANTS for c in self.hidden()) and not getattr(self, "vowels_only", False):
+            self.vowels_only = True
+            r.add_log("🔤 Only vowels are hidden now: buy one, land on ✨, or solve!", "power")   # #936
         if not n:
             r.add_log(f"❌ No {ch}. {p.name}'s turn ends.")
             return self.next_player()
@@ -286,7 +327,7 @@ class Lucky(Game):
             extra = f" plus the ⚡ jackpot of {self.jackpot:,}!"
             self.jackpot = 1000
         if self.wedge == "steal":
-            others = [i for i in self.seats if i != p.id and i in r.players]
+            others = [i for i in self.seats if i != p.id and i in r.players and not r.players[i].eliminated]   # #928
             if others:
                 leader = max(others, key=lambda i: self.total[i])
                 taken = min(STEAL, self.total[leader])
@@ -303,6 +344,10 @@ class Lucky(Game):
     def solve(self, p, guess):
         r = self.room
         if norm(guess) != norm(self.answer):
+            g = norm(guess)
+            if g and g in getattr(self, "wrong", set()):
+                raise GameError("That's already been tried this round: try something else.")   # #933 (no turn lost)
+            getattr(self, "wrong", set()).add(g)
             r.add_log(f"🙅 {p.name} guessed “{str(guess)[:60]}” — not quite.", "power")
             return self.next_player()
         won = max(self.bank[p.id], SOLVE_MIN)
@@ -313,7 +358,11 @@ class Lucky(Game):
             won += MIND_READER
             self.award(p, "mind_reader")
         self.total[p.id] += won
-        self.last_answer = {"category": self.category, "answer": self.answer, "by": p.name, "won": won}
+        bank = self.bank[p.id]
+        self.last_answer = {"category": self.category, "answer": self.answer, "by": p.name, "won": won,
+                            # #931: how the win adds up
+                            "parts": [["Round bank", bank]] + ([["Solve minimum top-up", SOLVE_MIN - bank]] if bank < SOLVE_MIN else [])
+                                     + ([["🔮 Mind reader", MIND_READER]] if mind else [])}
         self.file_puzzle(p, won, bool(mind))
         self.called |= set(self.answer)
         r.add_log(f"🎉 {p.name} solved it: “{self.answer}” and banks {won:,}!" + (f" 🔮 Mind reader: {hidden} letters were still hidden, +{MIND_READER}." if mind else ""), "big")
@@ -357,8 +406,32 @@ class Lucky(Game):
         if self.stage == "solved":
             return self.new_round()
         r = self.room
-        r.add_log(f"⏰ {r.players[r.turn].name} ran out of time.", "power")
+        p = r.players.get(r.turn)
+        if p and self.stage == "vowel" and self.wedge == "bought":
+            self.bank[p.id] += VOWEL_COST            # #929: a bought vowel that was never called is refunded
+            r.add_log(f"⏰ {p.name} ran out of time: the {VOWEL_COST} for the vowel goes back to their round bank.", "power")
+        else:
+            r.add_log(f"⏰ {p.name if p else 'The player'} ran out of time.", "power")
         self.next_player()
+
+    def on_leave(self, p):
+        """#930: a player leaving mid-turn: whatever their wheel or letter was doing ends, and the next player
+        spins; the last one left wins."""
+        r = self.room
+        was_turn = r.turn == p.id
+        p.eliminated = True
+        r.add_log(f"{p.name} left the game." + (f" (Their bought vowel's {VOWEL_COST} is lost.)" if was_turn and self.stage == "vowel" and self.wedge == "bought" else ""))
+        left = r.contenders()
+        if r.phase != "playing":
+            return
+        if len(left) == 1:
+            return r.finish(left[0], f"🏳️ {p.name} left — {left[0].name} wins!")
+        if not left:
+            return r.finish(None, "Everyone left.")
+        if was_turn and self.stage != "solved":
+            if self.stage == "wheel":
+                self.spin = None
+            self.next_player()
 
     # -- view
 
@@ -389,6 +462,10 @@ class Lucky(Game):
             "buy": VOWEL_COST if self.s.get("buy") else None, "clock": self.s.get("clock") or self.room.settings["timer"] or None,
             "archive": self.archive(), "gameNo": getattr(self.room, "game_no", 0),
             "consLeft": self.consonants_left(),
+            "wild": getattr(self, "wild_letter", None) if self.wedge == "wild" else None,           # #927
+            "vowelsOnly": bool(self.hidden()) and not any(c in CONSONANTS for c in self.hidden()),   # #936
+            "jackpotBase": 1000, "jackpotStep": 100,                                                   # #932
+            "level": difficulty(self.answer),
         }}
 
     # -- bots
@@ -401,7 +478,21 @@ class Lucky(Game):
             self.call_letter(p, self.pick_consonant(p))
         elif self.stage == "vowel":
             left = [v for v in "EAOIU" if v not in self.called]
-            self.call_letter(p, left[0] if left else "E")
+            pick = left[0] if left else "E"
+            if p.bot == "hard" and left:
+                # #934: the vowel the fitting words share most
+                score = defaultdict(float)
+                for mask, fits in self.candidates():
+                    if not fits or len(fits) > 4000:
+                        continue
+                    for w in fits:
+                        for c in set(w[i] for i, m in enumerate(mask) if m == "_"):
+                            if c in VOWELS:
+                                score[c] += 1 / len(fits)
+                best = [c for c in sorted(score, key=score.get, reverse=True) if c in left]
+                if best:
+                    pick = best[0]
+            self.call_letter(p, pick)
         else:
             guess = self.try_solve(p)
             if guess:
@@ -441,13 +532,27 @@ class Lucky(Game):
         return None
 
     def candidates(self):
-        """Dictionary words that fit each partially hidden word of the puzzle."""
+        """Dictionary words that fit each partially hidden word of the puzzle. #935: worked out once per board
+        (the same mask and called letters give the same answer), and a scan stops past 4000 fits."""
+        key = (self.answer, self.masked(), "".join(sorted(self.called)))
+        cache = getattr(self, "_cand", None)
+        if cache and cache[0] == key:
+            return cache[1]
+        out = self._candidates()
+        self._cand = (key, out)
+        return out
+
+    def _candidates(self):
         out = []
         for word, mask in zip(self.answer.split(), self.masked().split()):
             if "_" not in mask:
                 continue
-            fits = [w for w in words_by_len().get(len(word), [])
-                    if all((m == "_" and c not in self.called) or c == m for c, m in zip(w, mask))]
+            fits = []
+            for w in words_by_len().get(len(word), []):
+                if all((m == "_" and c not in self.called) or c == m for c, m in zip(w, mask)):
+                    fits.append(w)
+                    if len(fits) > 4000:
+                        break
             out.append((mask, fits))
         return out
 

@@ -290,7 +290,7 @@ class Canasta(CardGame):
             if len(win) > 1:
                 return self.room.finish(None, f"🤝 A tie at {top}!", draw=True)
             w = win[0]
-            return self.room.finish(self.pl(w), f"🏆 {self.side_name(w)} win{'' if self.teams else 's'} Canasta with {self.score[w]} points!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} win{'' if self.teams else 's'} Canasta with {self.score[w]} points!")
         self.stage = "score"
         self.pause(self.deal, 5)
 

@@ -7,7 +7,7 @@ UI.whisker = (() => {
   const trails = [];
   let walls = null, food = new Map(), ents = [], pos = [], round = 0, lastEv = 0, lastTick = 0, wallsHex = '', fitFor = 0, fitAsked = 1;
   let mazeImg = null, foodImg = null, foodDirty = true, cell = 16, offX = 0, offY = 0, cssW = 0, cssH = 0, ratio = 1, last = 0;
-  let pend = null, swipe = null, showPad = true, timeLeft = null, timeAt = 0, lastCount = '', nibbleAt = 0, sentDir = null, sentAt = 0;
+  let pend = null, swipe = null, showPad = true, timeLeft = null, timeAt = 0, lastCount = '', nibbleAt = 0, sentDir = null, sentAt = 0, cheeseProg = 0;
   const RESEND_MS = 400;  // the same direction again is worth sending after this long (a lost one, a new round)
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   const $ = (id) => document.getElementById(id);
@@ -144,6 +144,8 @@ UI.whisker = (() => {
       foodDirty = true;
       if (me != null && ents[me] && ents[me].role === 'm' && data.p[me]?.[0] === c) nibble(c);
     }
+    if (data.gc != null && food.get(data.gc) !== 'g') { food.set(data.gc, 'g'); foodDirty = true; }
+    cheeseProg = data.ch || 0;
     data.p.forEach(([c, dir, st, v, lives, sp, lead], i) => {
       const e = ents[i]; if (!e) return;
       const was = e.st;
@@ -436,12 +438,16 @@ UI.whisker = (() => {
     if (foodImg) g.drawImage(foodImg, offX * ratio, offY * ratio);
     g.save(); g.scale(ratio, ratio); g.translate(offX, offY);
     const w = W(), now = performance.now(), pulse = 0.5 + 0.5 * Math.sin(t / 220);
-    for (const [c, kind] of food) {  // bells pulse, so they're drawn each frame (there are only a few)
-      if (kind !== 'b' && kind !== 'z') continue;
+    for (const [c, kind] of food) {  // bells, zoomies and golden cheese pulse, so they're drawn each frame
+      if (kind !== 'b' && kind !== 'z' && kind !== 'g') continue;
       const x = (c % w + 0.5) * cell, y = (Math.floor(c / w) + 0.5) * cell;
       g.fillStyle = kind === 'z' ? `rgba(120, 220, 255, ${0.15 + 0.25 * pulse})` : `rgba(255, 209, 102, ${0.15 + 0.25 * pulse})`;
-      g.beginPath(); g.arc(x, y, cell * (0.5 + 0.15 * pulse), 0, 6.3); g.fill();
-      const sp = sprite(kind === 'z' ? '⚡' : '🔔', Math.round(cell * 0.85)), sz = sp.width / ratio;
+      g.beginPath(); g.arc(x, y, cell * ((kind === 'g' ? 0.62 : 0.5) + 0.15 * pulse), 0, 6.3); g.fill();
+      if (kind === 'g' && cheeseProg > 0) {
+        g.strokeStyle = '#ffd166'; g.lineWidth = Math.max(2, cell * 0.13);
+        g.beginPath(); g.arc(x, y, cell * 0.64, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cheeseProg); g.stroke();
+      }
+      const sp = sprite(kind === 'z' ? '⚡' : kind === 'g' ? '🧀' : '🔔', Math.round(cell * (kind === 'g' ? 0.95 : 0.85))), sz = sp.width / ratio;
       g.drawImage(sp, x - sz / 2, y - sz / 2, sz, sz);
     }
     // 🐾 a fading trail of paw prints in each mouse's colour, so you can read who went where

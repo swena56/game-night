@@ -713,6 +713,22 @@ const Banner3D = (() => {
             topple(ag, hitAt + 90, -1, heading);
             if (move.fight === 'tie') topple(ghost(move.d, move.dColor, t, move.dOwn), hitAt + 90, 1, heading);
           }
+          // #646: briefly zoom to the fight square, hold through the reveal, then ease back
+          if (move.fightCam && !low) {
+            const saved = { tx, tz, zoomTo, pitch };
+            const gx = clamp(t.x * 0.85, -4.5, 4.5), gz = clamp(t.z * 0.85 + 0.4, -6, 6);
+            const gZoom = Math.min(saved.zoomTo, 8.2), gPitch = clamp(saved.pitch, 0.72, 1.05);
+            const total = dur + 1400, inEnd = 420 / total, outStart = (dur + 900) / total;
+            anims.push({ start: now, dur: total, step(k) {
+              if (down || pinch) return;
+              const u = k < inEnd ? ease(k / inEnd) : k > outStart ? 1 - ease((k - outStart) / (1 - outStart)) : 1;
+              tx = saved.tx + (gx - saved.tx) * u;
+              tz = saved.tz + (gz - saved.tz) * u;
+              zoomTo = saved.zoomTo + (gZoom - saved.zoomTo) * u;
+              pitch = saved.pitch + (gPitch - saved.pitch) * u;
+              place();
+            } });
+          }
         }
       }
       squares.forEach((q, i) => {

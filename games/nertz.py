@@ -58,7 +58,6 @@ class Nertz(CardGame):
         self.found = []                 # [[(card, owner), ...], ...]
         self.played = [0] * self.n      # cards each put in the middle this round
         self.last = None
-        self.idle = 0
         self.stage = "play"
         r = self.room
         r.turn = None
@@ -146,7 +145,6 @@ class Nertz(CardGame):
             else:
                 self.found[f].append((c, i))
             self.played[i] += 1
-            self.idle = 0
             self.last = {"seat": i, "card": c}
         else:
             k = int(dst[1])
@@ -158,10 +156,6 @@ class Nertz(CardGame):
             return self.call_nertz(i)
 
     def flip(self, i):
-        self.idle += 1
-        if self.idle > 60 * self.n:
-            self.room.add_log("😵 Everyone's stuck: the round ends.", "big")
-            return self.end_round()
         if not self.stock[i]:
             if not self.waste[i]:
                 raise GameError("Nothing left to flip.")
@@ -186,7 +180,7 @@ class Nertz(CardGame):
         self.gains = gains
         self.room.add_log("🧮 " + " · ".join(f"{self.nm(k)} {gains[k]:+} ({self.scores[k]})" for k in range(self.n)), "big")
         self.waiting = set()
-        if max(self.scores) >= self.s["target"]:
+        if any(self.scores[k] >= self.s["target"] for k in self.scoring_seats(self.scores)):
             return self.win_by_score(self.scores)
         self.stage = "score"
         self.pause(self.deal, 5)

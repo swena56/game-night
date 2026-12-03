@@ -172,7 +172,7 @@ class Garden(PuzzleRace):
         "letters": ("Letters", [(6, "6 letters"), (5, "5 letters (gentle)"), (7, "7 letters (big garden)")], 6),
         "rounds": ("Gardens", [(3, "3"), (1, "1"), (5, "5")], 3),
         "secs": ("Clock", [(0, "🌿 No clock"), (300, "5 min per garden"), (600, "10 min per garden")], 0),
-        "daily": ("Gardens", [(False, "🎲 Random"), (True, "📅 Today's gardens (the same everywhere)")], False),
+        "daily": ("Gardens", [(False, "🎲 Random"), (True, "📅 Today's gardens (UTC; the same everywhere)")], False),
     }
     badges = {**PuzzleRace.badges, "thumb": ("🌱", "Green thumb", "Grow a whole garden without a 💧")}
     first_bonus = 0

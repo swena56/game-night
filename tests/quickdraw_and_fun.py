@@ -34,7 +34,7 @@ class FakeRoom:
         pid = p.id if hasattr(p, "id") else p
         self.awarded.append((pid, gid, key))
 
-    def finish(self, winner, text):
+    def finish(self, winner, text, **kw):
         self.finished = (winner.id if winner else None, text)
 
 
@@ -134,6 +134,27 @@ def test_quickdraw_ends_when_people_are_out():
     g.on_timeout()
     assert abs((g.bot_times["b1"] - g.go_at) - react) < 0.05, (g.bot_times["b1"] - g.go_at, react)
     print("ok   quickdraw: bot reactions count from the real DRAW! moment")
+
+    # #648: personal best and room record persist across matches
+    r = FakeRoom({"lives": 3, "fakeouts": "off"})
+    a, b = FakePlayer("p1", "Andy"), FakePlayer("p2", "Bo")
+    r.players = {"p1": a, "p2": b}
+    g = GAMES["quickdraw"](r)
+    g.start([a, b], random.Random(7))
+    g.on_timeout()  # -> go
+    g.go_at = time.time() - 0.5
+    g.act(a, {"type": "draw", "ms": 213})
+    g.act(b, {"type": "draw", "ms": 198})
+    v1 = g.view(a)["quickdraw"]
+    assert v1["newPb"] == 213 and v1["record"] == {"pid": "p2", "name": "Bo", "ms": 198}, v1
+    g2 = GAMES["quickdraw"](r)
+    g2.start([a, b], random.Random(8))
+    g2.on_timeout()
+    g2.go_at = time.time() - 0.5
+    g2.act(a, {"type": "draw", "ms": 250})
+    v2 = g2.view(a)["quickdraw"]
+    assert v2["newPb"] is None and v2["pb"]["p1"] == 213 and v2["record"]["ms"] == 198, v2
+    print("ok   quickdraw: personal best & room record")
 
 
 def test_taunt_reactions():

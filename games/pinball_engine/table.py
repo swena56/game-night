@@ -1161,4 +1161,4 @@ class Table:
                  "orbit_t": round(self.orbit_ticks / self.rules.orbit_ticks, 2) if self.orbit_ticks and self.rules.orbit_ticks else 0,
                  "magnet": 2 if self.magnet_ticks else 1 if self.magnet_armed() and not self.magnet_cool else 0,
                  "mission": ([self.rules.missions[self.mission][0], self.mission_progress, self.rules.missions[self.mission][2],
-                              math.ceil(self.mission_ticks / 240)] if self.mission >= 0 else None), "mode": self.mode, "clock": math.ceil(self.clock / 240)}]
+                              math.ceil(self.mission_ticks / 240), self.rules.missions[self.mission][1]] if self.mission >= 0 else None), "mode": self.mode, "clock": math.ceil(self.clock / 240)}]

@@ -1,4 +1,6 @@
 """Golden Hour: the Game Night pinball table, built on the reusable games.pinball_engine."""
+import math
+import random
 import time
 from uuid import uuid4
 
@@ -167,6 +169,11 @@ def refresh_curated():
                                                   ("custom", "🛠️ My table (from the editor)")], "golden")
 
 
+# bot flipper timing: how far ahead (seconds) it reads the ball, and how often it fumbles an approach
+BOT_LEAD = {"easy": 0.06, "normal": 0.02, "hard": 0.0}
+BOT_MISS = {"easy": 0.35, "normal": 0.12, "hard": 0.02}
+
+
 class Pinball(Game):
     id = "pinball"
     solo_bots = 0
@@ -250,12 +257,7 @@ class Pinball(Game):
                 continue
             player = self.room.players.get(pid)
             if player and player.bot:
-                # Bots and stand-ins launch and pulse the flippers while the ball is in reach.
-                balls = [(table.x, table.y), *((o["x"], o["y"]) for o in table.others)]
-                near = [x for x, y in balls if 13.3 < y < 15.15]   # multiball: cover every ball in reach
-                held = (4 if table.charge < 200 else 0) if table.staged else (
-                    (1 if near[0] < 5 else 2) if near and self.frames % 20 < 10 else 0)
-                table.input(held, 0, now)
+                table.input(self.bot_held(table, player.bot), 0, now)
             else:
                 table.expire(now)
         for _ in range(4):
@@ -267,6 +269,58 @@ class Pinball(Game):
         if self.frames % 2 == 0:
             self.room.push_fast(self.snapshot())
         return False
+
+    def bot_held(self, table, level):
+        """A bot's buttons this frame: it pulls the plunger to a launch strength (the skill band unless easy),
+        then swings each side only when a ball is about to meet that bat, letting go to re-arm and
+        never for a ball already heading back up the table. Easier bots fumble more approaches."""
+        level = level if level in ("easy", "normal", "hard") else "normal"
+        if table.staged:
+            low, high = table.layout.skill_charge
+            want = getattr(table, "bot_pull", None)
+            if want is None:
+                want = table.bot_pull = random.randint(low + 3, high - 3) if level != "easy" else random.randint(150, 235)
+            if table.charge < want:
+                return 4
+            table.bot_pull = None
+            return 0
+        lead, miss = BOT_LEAD[level], BOT_MISS[level]
+        lay = table.layout
+        bats = lay.flippers[:2]
+        reach = lay.flipper_length + lay.ball + 0.25
+        balls = [(table.x, table.y, table.vx, table.vy), *((o["x"], o["y"], o["vx"], o["vy"]) for o in table.others)]
+        want = 0
+        for x, y, vx, vy in balls:
+            if vy < -3:
+                continue                                    # already on its way up: let the bat drop
+            px, py = x + vx * lead, y + max(0.0, vy) * lead
+            for side, (fx, fy, rest, _up) in zip((1, 2), bats):
+                dx = px - fx
+                along = dx * math.cos(rest) + (py - fy) * math.sin(rest)
+                if not -0.2 < along < reach:
+                    continue
+                line = fy + dx * math.tan(rest)             # the resting bat's height under the ball
+                gap = line - py
+                if -0.35 < gap < 0.9:
+                    want |= side
+        # a swing lasts a few frames, then the bat drops to re-arm
+        hold = table.__dict__.setdefault("bot_hold", [0, 0])
+        held = 0
+        for i, side in enumerate((1, 2)):
+            if want & side:
+                if hold[i] == 0 and table.__dict__.get("bot_roll", 1.0) < miss:
+                    want &= ~side                            # this approach is fumbled
+                    continue
+                if 0 <= hold[i] < 9:
+                    hold[i] += 1
+                    held |= side
+                else:
+                    hold[i] = -5 if hold[i] >= 0 else hold[i] + 1
+            else:
+                hold[i] = min(0, hold[i] + 1) if hold[i] < 0 else 0
+        if not want:
+            table.bot_roll = random.random()                # one late-or-missed decision per approach, not per frame
+        return held
 
     def complete(self):
         remaining = [(pid, t) for pid, t in self.tables.items() if not t.departed and pid in self.room.players]

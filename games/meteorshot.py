@@ -4,6 +4,11 @@ Each player fires `shots` comets, one each per round, in turn. A launch has an a
 (left/right); wind bends the comet sideways the longer it flies. The ring drifts during flight, and the ring, wind
 and gravity change every round. Each round also hangs ⭐ stars along one route to the ring (fly through them
 for points; all of them and the ring is a constellation) and, from round 2, 🪨 asteroids that stop a comet.
+
+Ideas #958–#977 (server): asteroids keep clear of every way to the drifting ring, the ring's drift starts with each
+round, only a comet through the ring (1.45 + the comet) scores on it, a player leaving can end a round, no MVP bonus
+when alone, easy bots aim sloppier and bots take their time, a gale never makes the ring unreachable, and the
+host picks how much the ring moves; each shot reports its miss distance and how its points add up.
 """
 import math
 import time
@@ -56,9 +61,16 @@ def along(shot, target, wind, gravity, stars, rocks, steps=90):
     return [[i, s] for i, s in got.items()], None
 
 
+RING_R, COMET_R = 1.45, 0.15          # #972: the ring as drawn, and how far a comet's edge reaches
+
+
 def points_for(x, y, target, center_y=RING_Y, center_x=None):
+    """100 dead centre, falling off with distance; nothing unless the comet passes through the ring (#972)."""
     center_x = target[0] if center_x is None else center_x
-    return max(0, 100 - int(math.hypot(x - center_x, y - center_y) * 22))
+    d = math.hypot(x - center_x, y - center_y)
+    if d > RING_R + COMET_R:
+        return 0
+    return max(1, 100 - int(d * 22))
 
 
 class MeteorShot(Game):
@@ -85,7 +97,9 @@ class MeteorShot(Game):
         "The best-scoring shot each round earns a 25-point Round MVP bonus. Tied best shots all earn it.",
     ]
     settings_schema = {"shots": ("Shots", [(3, "3 shots"), (5, "5 shots")], 3),
-                       "guide": ("Aim help", [("part", "Start of the arc"), ("full", "Whole path and score estimate (easy)")], "part")}
+                       "guide": ("Aim help", [("part", "Start of the arc"), ("full", "Whole path and score estimate (easy)")], "part"),
+                       "motion": ("Ring motion", [("normal", "🌀 Drifts"), ("calm", "😌 Calm"), ("wild", "🌪️ Wild")], "normal")}   # #977
+    MOTION = {"calm": (0.35, 0.6), "normal": (1.0, 1.0), "wild": (1.6, 1.4)}
     stars, rocks, route = (), (), None  # games saved before the star field have none
 
     def start(self, seated, rng):
@@ -112,8 +126,10 @@ class MeteorShot(Game):
     def new_target(self):
         self.target = [round(self.rng.uniform(-2.45, 2.45), 2), round(self.rng.uniform(8.5, 12.0), 2)]
         self.target_phase = self.rng.uniform(0, math.tau)
-        self.target_drift = self.rng.uniform(0.35, 0.7)
-        self.target_speed = self.rng.uniform(0.75, 1.05)
+        md, ms = self.MOTION.get(self.s.get("motion", "normal"), (1.0, 1.0))
+        self.target_drift = self.rng.uniform(0.35, 0.7) * md
+        self.target_speed = self.rng.uniform(0.75, 1.05) * ms
+        self.round_at = time.time()          # #971: the drift starts with the round
         self.wind = round(self.rng.uniform(-0.7, 0.7), 2)
         self.gravity = self.rng.choice((3.4, 4.9, 6.4))
         # 🌀 from round 2 a twist changes the rules of the round: a gale doubles the wind, a lucky ring pays half again
@@ -121,6 +137,12 @@ class MeteorShot(Game):
         if self.twist == "gale":
             self.wind = round(math.copysign(max(0.9, min(1.4, abs(self.wind) * 2)), self.wind or 1), 2)
         self.new_field()
+        # #976: a gale that left no launch able to reach the ring is eased off until one can
+        for _ in range(8):
+            if self.route is not None or abs(self.wind) < 0.2:
+                break
+            self.wind = round(self.wind * 0.85, 2)
+            self.new_field()
 
     def new_field(self):
         """Hang this round's stars along one shot that reaches the ring, and asteroids clear of that route."""
@@ -144,6 +166,12 @@ class MeteorShot(Game):
         self.stars = [[round(v, 2) for v in at(angle, power, aim, self.wind, self.gravity, total * f)] for f in (0.3, 0.52, 0.74)]
         want = 0 if getattr(self, "round", 0) == 0 else 2 if self.round >= getattr(self, "shots", 3) - 1 else 1
         way = [at(angle, power, aim, self.wind, self.gravity, total * k / 40) for k in range(41)]
+        # #970: and the ways to where the drifting ring may be (either side of its middle), so no rock sits
+        # across a shot at the ring wherever it has drifted to
+        dr = getattr(self, "target_drift", 0)
+        for off in (-dr, dr):
+            a2 = math.degrees(math.atan((self.target[0] + off - self.wind * total * total * 0.8) / self.target[1]))
+            way += [at(angle, power, a2, self.wind, self.gravity, total * k / 40) for k in range(41)]
         for _ in range(80):
             if len(self.rocks) >= want:
                 break
@@ -152,13 +180,16 @@ class MeteorShot(Game):
             if all(math.dist(rock, p) > ROCK_R + 0.8 for p in way) and all(math.dist(rock, o) > 1.8 for o in self.rocks):
                 self.rocks.append(rock)
 
+    def round_elapsed(self):
+        return time.time() - getattr(self, "round_at", getattr(self, "started_at", time.time()))
+
     def target_at(self, elapsed):
         phase = getattr(self, "target_phase", 0) + elapsed * getattr(self, "target_speed", 0)
         drift = getattr(self, "target_drift", 0)
         return (self.target[0] + drift * math.sin(phase), RING_Y + drift * 0.2 * math.cos(phase * 0.8))
 
     def live_seats(self):
-        return [i for i in self.seats if i in self.room.players and not self.room.players[i].spectator]
+        return [i for i in self.seats if i in self.room.players and not self.room.players[i].spectator and not self.room.players[i].eliminated]
 
     def act(self, p, a):
         self.require_turn(p)
@@ -174,7 +205,7 @@ class MeteorShot(Game):
         if nova and not getattr(p.g, "nova", True):
             raise GameError("Your Nova shot has already been used.")
         angle, power, aim = round(clamp(angle, ANGLE), 1), round(clamp(power, POWER), 1), round(clamp(aim, AIM), 1)
-        elapsed = time.time() - getattr(self, "started_at", time.time())
+        elapsed = self.round_elapsed()
         flight = self.target[1] / (power * math.cos(math.radians(angle)))
         impact_target = self.target_at(elapsed + flight)
         x, y = fly(angle, power, aim, self.target, self.wind, self.gravity)
@@ -197,7 +228,12 @@ class MeteorShot(Game):
         p.g.score += bonus
         if nova:
             p.g.nova = False
+        miss = round(math.hypot(x - impact_target[0], y - impact_target[1]), 2)
+        parts = [["Ring", pts]] + ([["🌟 Nova ×1.5", None]] if nova else []) + ([["🏁 Finale ×2", None]] if finale else []) \
+            + ([["🍀 Lucky ×1.5", None]] if lucky else []) + ([[f"⭐ Stars ×{len(got)}", STAR_PTS * len(got)]] if got else []) \
+            + ([["🌌 Constellation", CONSTELLATION]] if constellation else []) + ([[f"🔥 Streak {p.g.streak}", bonus]] if bonus else [])
         self.last = {"pid": p.id, "angle": angle, "power": power, "aim": aim, "landing": [round(x, 3), round(y, 3)],
+                     "miss": miss, "parts": parts,                                                  # #968 #977
                      "points": scored + bonus, "base": pts, "nova": nova, "finale": finale, "bonus": bonus, "streak": p.g.streak,
                      "target": list(self.target), "targetImpact": [round(impact_target[0], 3), round(impact_target[1], 3)],
                      "elapsed": elapsed, "wind": self.wind, "gravity": self.gravity,
@@ -214,22 +250,28 @@ class MeteorShot(Game):
             self.moment(f"🌌 {p.name}: CONSTELLATION!", "gold", "fanfare")
         if pts >= 90:
             self.moment(f"🎯 {p.name}: {scored + bonus}!", "gold", "fanfare")
-        live = self.live_seats()
         self.fired = getattr(self, "fired", 0) + 1
         self.round_scores = getattr(self, "round_scores", {})
         self.round_scores[p.id] = scored + bonus
-        if live and self.fired >= len(live):   # everyone's shot is in: award the round's best hit
-            top = max(self.round_scores.values())
-            winners = [i for i, score in self.round_scores.items() if score == top]
-            for pid in winners:
-                self.room.players[pid].g.score += 25
-            self.mvp = {"round": self.round + 1, "pids": winners, "points": top, "bonus": 25}
-            names = [self.room.players[i].name for i in winners]
-            if len(names) == 1:
-                self.room.add_log(f"🏅 {names[0]} wins Round MVP (+25)!", "big")
-                self.moment(f"🏅 Round MVP: {names[0]} +25", "gold", "fanfare")
-            else:
-                self.room.add_log(f"🏅 Round MVP tie: {', '.join(names)} each earn +25!", "big")
+        return self.after_shot()
+
+    def after_shot(self):
+        """When everyone still playing has shot this round: the MVP, then the next round (or the end)."""
+        live = self.live_seats()
+        shot = [i for i in getattr(self, "round_scores", {}) if i in live]
+        if live and len(shot) >= len(live):   # everyone's shot is in: award the round's best hit
+            top = max(self.round_scores[i] for i in shot)
+            winners = [i for i in shot if self.round_scores[i] == top]
+            if len(live) > 1:                 # #974: no MVP bonus when you're the only one shooting
+                for pid in winners:
+                    self.room.players[pid].g.score += 25
+                self.mvp = {"round": self.round + 1, "pids": winners, "points": top, "bonus": 25}
+                names = [self.room.players[i].name for i in winners]
+                if len(names) == 1:
+                    self.room.add_log(f"🏅 {names[0]} wins Round MVP (+25)!", "big")
+                    self.moment(f"🏅 Round MVP: {names[0]} +25", "gold", "fanfare")
+                else:
+                    self.room.add_log(f"🏅 Round MVP tie: {', '.join(names)} each earn +25!", "big")
             self.fired = 0
             self.round_scores = {}
             if all(self.room.players[i].g.shots >= self.shots for i in live):
@@ -244,6 +286,37 @@ class MeteorShot(Game):
         elif live and all(self.room.players[i].g.shots >= self.shots for i in live):
             return self.end()
         self.room.advance()
+        self.pace_bot()
+
+    def pace_bot(self):
+        """#975: a bot takes a moment to line up its shot (easy ones dither longer), so turns don't snap past."""
+        r = self.room
+        q = r.players.get(r.turn)
+        if q and q.bot:
+            lo, hi = {"easy": (2.2, 4.0), "normal": (1.6, 3.0), "hard": (1.1, 2.2)}.get(q.bot, (1.6, 3.0))
+            r.bot_at = time.time() + self.rng.uniform(lo, hi)
+
+    def on_leave(self, p):
+        """#973: a player leaving mid-round: if everyone left has shot, the round ends now; a shoot-off loses them."""
+        r = self.room
+        was_turn = r.turn == p.id
+        p.eliminated = True
+        r.add_log(f"{p.name} left the game.")
+        left = r.contenders()
+        if r.phase != "playing":
+            return
+        if not left:
+            return r.finish(None, "Everyone left.")
+        if len(left) == 1 and len(self.seats) > 1:
+            return r.finish(left[0], f"🏳️ {p.name} left — {left[0].name} wins!")
+        if getattr(self, "sd", None):
+            if p.id in self.sd and p.id not in self.sd_scores:
+                self.sd_scores[p.id] = -1
+            return self.sd_next() if was_turn or len(self.sd_scores) >= len(self.sd) else None
+        getattr(self, "round_scores", {}).pop(p.id, None)
+        if was_turn or all(i in self.round_scores for i in self.live_seats()):
+            res = self.after_shot()
+            return res
 
     def wind_text(self):
         w = self.wind
@@ -327,7 +400,7 @@ class MeteorShot(Game):
         return {"meteor": {"score": getattr(g, "score", 0) if seated else None, "shots": getattr(g, "shots", 0) if seated else 0,
                 "shotsMax": self.shots, "finale": getattr(self, "round", 0) == self.shots - 1, "round": getattr(self, "round", 0) + 1, "target": self.target, "wind": self.wind, "twist": getattr(self, "twist", None),
                 "stars": [list(s) for s in self.stars], "rocks": [list(r) for r in self.rocks], "guide": self.s.get("guide", "part"),
-                "gravity": getattr(self, "gravity", 4.9), "elapsed": time.time() - getattr(self, "started_at", time.time()),
+                "gravity": getattr(self, "gravity", 4.9), "elapsed": self.round_elapsed(), "motionLevel": self.s.get("motion", "normal"),
                 "motion": {"phase": getattr(self, "target_phase", 0), "drift": getattr(self, "target_drift", 0),
                            "speed": getattr(self, "target_speed", 0)},
                 "last": self.last, "board": [{"id": i, "name": self.room.players[i].name, "score": self.room.players[i].g.score,
@@ -357,13 +430,16 @@ class MeteorShot(Game):
     def bot_turn(self, p):
         # the best launch on a coarse grid, then a level-sized wobble in the hand
         best = (-1, 45, 14, 0)
-        elapsed = time.time() - getattr(self, "started_at", time.time())
-        for angle in range(18, 73, 2):
-            for power in range(8, 21):
+        elapsed = self.round_elapsed()
+        easy = (p.bot or "normal") == "easy"
+        # #975: an easy bot looks on a coarser grid and half the time forgets the wind and the ring's drift
+        sloppy = easy and self.rng.random() < 0.5
+        for angle in range(18, 73, 6 if easy else 2):
+            for power in range(8, 21, 2 if easy else 1):
                 rad = math.radians(angle)
                 t = self.target[1] / (power * math.cos(rad))
-                drift = self.wind * t * t * 0.8
-                impact = self.target_at(elapsed + t)
+                drift = 0 if sloppy else self.wind * t * t * 0.8
+                impact = (self.target[0], RING_Y) if sloppy else self.target_at(elapsed + t)
                 aim = clamp(math.degrees(math.atan((impact[0] - drift) / self.target[1])), AIM)
                 value = self.worth(angle, power, aim, elapsed)
                 if value > best[0]:

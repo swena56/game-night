@@ -679,7 +679,9 @@ class Orbit(Game):
             "geo": {"dt": DT, "vmax": VMAX, "drag": DRAG, "friction": FRICTION, "mass": MASS_K, "bhMass": BH_MASS, "bhR": BH_R,
                     "probe": PROBE_R, "cupR": CUP_R, "rock": ROCK_R, "worm": WORM_R, "xMax": X_MAX, "yMax": Y_MAX, "play": PLAY,
                     "fenceX": FENCE_X, "fenceY": FENCE_Y, "fenceK": FENCE_K, "fenceDrag": FENCE_DRAG, "star": STAR_R,
-                    "cometR": COMET_R, "tail": COMET_TAIL, "magR": MAG_R, "magCupR": MAG_CUP_R, "dustMax": DUST_MAX},
+                    "cometR": COMET_R, "tail": COMET_TAIL, "magR": MAG_R, "magCupR": MAG_CUP_R, "dustMax": DUST_MAX,
+                    "maxStrokes": MAX_STROKES, "cupV": CUP_V},                                 # #1033 #1025
+            "timer": self.room.settings.get("timer") or 0,                                         # #1037
         }}
 
     # -- bots: try launches in their head with the same physics and take the one that ends nearest the cup
@@ -705,9 +707,22 @@ class Orbit(Game):
             stars = sum(1 for e in ev if e[1] == "star") if self.dust[i] < DUST_MAX else 0
             return math.hypot(end[0] - cx, end[1] - cy) - 1.5 * stars
 
+        # #1031: besides near-straight shots, normal and hard bots look all the way round (a planet slingshot can
+        # start well over 90° off the line), and on a ring hole they aim where the gap in the asteroids will be
+        aims = []
         for k in range(tries):
-            c = (straight + rng.uniform(-75, 75) if k % 3 else straight + rng.gauss(0, 15),
-                 rng.uniform(0.15, 1.0) if k % 2 else min(1.0, max(0.05, 0.1 + d / 40 + rng.gauss(0, 0.12))))
+            if level != "easy" and k % 5 == 4:
+                a = straight + rng.uniform(-180, 180)
+            else:
+                a = straight + rng.uniform(-75, 75) if k % 3 else straight + rng.gauss(0, 15)
+            aims.append((a, rng.uniform(0.15, 1.0) if k % 2 else min(1.0, max(0.05, 0.1 + d / 40 + rng.gauss(0, 0.12)))))
+        if self.hole.get("feature") == "ring" and level != "easy" and self.hole["rocks"]:
+            gap = self.ring_gap(tau0 + 0.8)
+            if gap:
+                ga = math.degrees(math.atan2(gap[0] - start[0], gap[1] - start[1]))
+                for _ in range(tries // 2):
+                    aims.append((ga + rng.gauss(0, 4), min(1.0, max(0.1, 0.15 + math.hypot(cx - start[0], cy - start[1]) / 38 + rng.gauss(0, 0.1)))))
+        for c in aims:
             v = judge(c)
             if v < best_v:
                 best, best_v = c, v
@@ -732,6 +747,18 @@ class Orbit(Game):
         ang = best[0] + rng.gauss(0, sa)
         power = max(0.03, min(1.0, best[1] + rng.gauss(0, sp)))
         return round(((ang + 180) % 360) - 180, 2), round(power, 3), use
+
+    def ring_gap(self, tau):
+        """Where the gap in a ring hole's orbiting asteroids is at course time tau: (x, y), or None."""
+        rocks = [rk for rk in self.hole["rocks"] if len(rk) >= 6 and rk[2]]
+        if len(rocks) < 3:
+            return None
+        cx, cy, R, _, w, _ = rocks[0]
+        angs = sorted(((rk[3] + w * tau) % math.tau) for rk in rocks)
+        gaps = [((angs[(k + 1) % len(angs)] - angs[k]) % math.tau, angs[k]) for k in range(len(angs))]
+        size, a0 = max(gaps)
+        mid = a0 + size / 2
+        return cx + R * math.cos(mid), cy + R * math.sin(mid)
 
     def bot_ready(self):
         if self.between:

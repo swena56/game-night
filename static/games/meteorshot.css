@@ -30,3 +30,7 @@ body.focus .meteor-stage { height: max(240px, calc(var(--room) - 230px)); }
   .meteor-controls { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .meteor-controls button { grid-column: 1 / -1; }
 }
+
+/* ideas #958–#977 */
+.meteor-pop .meteor-parts { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; opacity: .9; white-space: normal; }
+.meteor-stage { cursor: grab; }

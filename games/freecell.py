@@ -223,7 +223,7 @@ class FreeCell(Patience):
     settings_schema = {
         "rounds": ("Deals", [(1, "1"), (3, "3")], 1),
         "secs": ("Time per deal", [(480, "8 min"), (300, "5 min"), (720, "12 min")], 480),
-        "daily": ("Deals", [(False, "🎲 Random"), (True, "📅 Today's deals (the same everywhere)")], False),
+        "daily": ("Deals", [(False, "🎲 Random"), (True, "📅 Today's deals (UTC; the same everywhere)")], False),
         "automove": ("Safe cards", [(True, "Fly home on their own"), (False, "Stay until I move them")], True),
     }
     BOT = {"easy": 3.4, "normal": 2.6, "hard": 1.6}   # seconds per move

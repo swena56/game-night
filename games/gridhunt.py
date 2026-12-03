@@ -119,7 +119,7 @@ class GridHunt(Game):
         "size": ("Grid", [(4, "4×4"), (5, "5×5"), (6, "6×6 (big tables)")], 4),
         "secs": ("Time per round", [(60, "1 min"), (90, "1½ min"), (120, "2 min"), (180, "3 min")], 90),
         "rounds": ("Rounds", [(1, "1"), (2, "2"), (3, "3")], 2),
-        "daily": ("Grids", [(False, "🎲 Random"), (True, "📅 Today's grids (the same everywhere)")], False),
+        "daily": ("Grids", [(False, "🎲 Random"), (True, "📅 Today's grids (UTC; the same everywhere)")], False),
         "frenzy": ("⚡ Frenzy", [(False, "Off"), (True, "On: words found in the last 15 s score double")], False),
     }
 
@@ -128,7 +128,7 @@ class GridHunt(Game):
     def start(self, seated, rng):
         self.rng = rng
         # 📅 daily: the grids come from the date alone, so every room hunts the same ones today
-        self.today = time.strftime("%Y-%m-%d")
+        self.today = time.strftime("%Y-%m-%d", time.gmtime())
         self.grng = random.Random(f"gridhunt {self.today} {self.s['size']}") if self.s.get("daily") else rng
         self.skew = 0.0  # the bot simulator fast-forwards this virtual clock
         self.n = self.s["size"]
@@ -139,7 +139,7 @@ class GridHunt(Game):
         self.room.turn = None
         self.room.bot_at = 0
         self.room.add_log(f"🔎 Grid Hunt! {self.s['rounds']} round{'s' if self.s['rounds'] > 1 else ''} on a "
-                          f"{self.n}×{self.n} grid" + (f" (📅 the grids for {self.today})" if self.s.get("daily") else "")
+                          f"{self.n}×{self.n} grid" + (f" (📅 the grids for {self.today} UTC)" if self.s.get("daily") else "")
                           + ". Words a rival also finds score nothing.", "big")
         self.new_round()
 

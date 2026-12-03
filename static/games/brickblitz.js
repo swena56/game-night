@@ -4,24 +4,38 @@
 UI.brickblitz = (() => {
   const FW = 10, FH = 16, PAD_Y = 1.1, PAD_H = 0.34, BALL_R = 0.2, BRICK_W = 0.94, BRICK_H = 0.46;
   const PAD_W = 2.3, SPEED = { chill: 7.2, normal: 8.8, fast: 10.6 };
-  const POWER = { wide: ['↔️', 'WIDE PADDLE', 10], multi: ['🔮', 'MULTI-BALL', 0], fire: ['🔥', 'FIREBALL', 7], slow: ['🐢', 'SLOW BALL', 8] };
-  const DROP_COLOR = { wide: 0x7dffb0, multi: 0xc58bff, fire: 0xff7a2a, slow: 0x5fd0ff };   // a falling gift shows which it is
+  const POWER = { wide: ['↔️', 'WIDE PADDLE', 10], multi: ['🔮', 'MULTI-BALL', 0], fire: ['🔥', 'FIREBALL', 7], slow: ['🐢', 'SLOW BALL', 8], shield: ['🛡️', 'SHIELD', 0] };
+  const DROP_COLOR = { wide: 0x7dffb0, multi: 0xc58bff, fire: 0xff7a2a, slow: 0x5fd0ff, shield: 0x72d8ff };   // a falling gift shows which it is
   const PRANK = { shrink: '🤏 Tiny paddle', fog: '🌫️ Fog', rush: '⚡ Fast ball' };
-  const COLORS = { 1: 0x3ec9ff, 2: 0xff5fa2, 3: 0xffa53a, s: 0x8b93a6, g: 0xffd54a, x: 0xb06bff };
+  const COLORS = { 1: 0x3ec9ff, 2: 0xff5fa2, 3: 0xffa53a, s: 0x8b93a6, g: 0xffd54a, x: 0xb06bff, r: 0x2ee59d };
   const css = (n) => '#' + n.toString(16).padStart(6, '0');
   const $ = (id) => document.getElementById(id);
 
   let S, ctx, stage, F = null, raf = 0, lastT = 0, gl = null, flat = null, three = '?', seenEv = 0, startAt = 0, endAt = 0;
   let keys = { l: false, r: false }, tickSec = -1, pointerX = null, sentAt = 0, sentKey = '', keyHandler = null, keyUp = null, mountId = 0, finalSent = false;
-  let press = null, warned = {}, rankTxt = '';
-  const AIM_MAX = 0.45, STUCK_SECS = 8;
+  let press = null, warned = {}, rankTxt = '', finaleShown = false;
+  const AIM_MAX = 0.45, STUCK_SECS = 8, FINALE_SECS = 20;
   // #782: while the ball waits on the paddle an arrow sweeps side to side; the launch goes where it points
   const aimAngle = () => AIM_MAX * Math.sin(now() * 2.2);
+  const inFinale = () => playing() && (endAt - performance.now()) / 1000 <= (S?.brickblitz?.finaleSecs || FINALE_SECS);
 
   // ----- the field (your own game)
   function newField(z) {
     return { level: 1, score: 0, chain: 0, bestChain: 0, left: 0, bricks: [], balls: [], drops: [], parts: [],
-      px: 0, fx: {}, respawn: 0, speed: SPEED[z.speed] || SPEED.normal, levels: z.levels, done: false };
+      px: 0, fx: {}, shield: !!z.me?.shield, respawn: 0, speed: SPEED[z.speed] || SPEED.normal, levels: z.levels, levelNames: z.levelNames || [], done: false };
+  }
+  let cardTimer = 0;
+  function showLevelCard(f, n) {
+    const card = $('bbLevelCard');
+    if (!card) return;
+    const title = f.levelNames?.[n - 1] || '';
+    const boss = n % 5 === 0;
+    const note = boss ? (n === 5 ? 'Sliding steel · 2× bonus' : n === 10 ? 'Regrowing bricks · 2× bonus' : 'Sliding steel + regrowth · 2× bonus') : '';
+    card.className = `bb-levelcard${boss ? ' boss' : ''}`;
+    card.innerHTML = `<div class="bb-lctitle">${boss ? '👑 ' : ''}Level ${n}${title ? ` · ${title}` : ''}</div>${note ? `<div class="bb-lcnote">${note}</div>` : ''}`;
+    card.hidden = false;
+    clearTimeout(cardTimer);
+    cardTimer = setTimeout(() => { if ($('bbLevelCard')) $('bbLevelCard').hidden = true; }, 1900);
   }
   function loadLevel(f, n) {
     f.level = n;
@@ -29,13 +43,17 @@ UI.brickblitz = (() => {
     f.bricks = [];
     rows.forEach((row, r) => [...row].forEach((ch, c) => {
       if (ch === '.') return;
-      const kind = ch === '#' ? 's' : ch === 'g' ? 'g' : ch === 'x' ? 'x' : 'n';
-      f.bricks.push({ r, c, x: c - FW / 2 + 0.5, y: FH - 1.3 - r * 0.58, hp: kind === 'n' ? +ch : kind === 's' ? Infinity : 1, hp0: kind === 'n' ? +ch : 1, kind, alive: true, mesh: null });
+      const kind = ch === '#' ? 's' : ch === 'g' ? 'g' : ch === 'x' ? 'x' : ch === 'r' ? 'r' : 'n';
+      const x = c - FW / 2 + 0.5;
+      f.bricks.push({ r, c, x, baseX: x, slide: (n === 5 || n === 15) && kind === 's' && r === 3,
+        y: FH - 1.3 - r * 0.58, hp: kind === 'n' ? +ch : kind === 's' ? Infinity : 1, hp0: kind === 'n' ? +ch : 1,
+        kind, alive: true, regrowAt: 0, regrown: false, mesh: null });
     }));
     f.left = f.bricks.filter((b) => b.kind !== 's').length;
     f.balls = [{ x: f.px, y: PAD_Y + 0.4, vx: 0, vy: 0, stuck: true }];
     f.drops = [];
     gl?.build(f);
+    showLevelCard(f, n);
   }
   const now = () => performance.now() / 1000;
   const active = (f, k) => (f.fx[k] || 0) > now();
@@ -65,7 +83,15 @@ UI.brickblitz = (() => {
 
   function step(f, dt) {
     const half = movePaddle(f, dt);
-    if (f.respawn && now() >= f.respawn) { f.respawn = 0; f.balls = [{ x: f.px, y: PAD_Y + 0.4, vx: 0, vy: 0, stuck: true }]; }
+    const tNow = now();
+    for (const br of f.bricks) {
+      if (br.slide && br.alive) br.x = br.baseX + Math.sin(tNow * 1.1) * 1.25;
+      else if (!br.alive && br.regrowAt && tNow >= br.regrowAt) {
+        br.regrowAt = 0; br.regrown = true; br.alive = true; br.hp = 1; f.left++;
+        gl?.revive(br); ctx.sfx('pickup'); banner('🌱 Boss brick regrew!', 'cool');
+      }
+    }
+    if (f.respawn && tNow >= f.respawn) { f.respawn = 0; f.balls = [{ x: f.px, y: PAD_Y + 0.4, vx: 0, vy: 0, stuck: true }]; }
     const s = ballSpeed(f), fire = active(f, 'fire');
     for (const b of f.balls) {
       if (b.stuck) { b.x = f.px; b.y = PAD_Y + PAD_H / 2 + BALL_R + 0.02; continue; }
@@ -131,7 +157,8 @@ UI.brickblitz = (() => {
     if (br.hp > 0) { f.score += 5; ctx.sfx('tick'); gl?.tint(br); return; }
     if (ball) ball.since = 0;
     br.alive = false; f.left--; f.chain++; f.bestChain = Math.max(f.bestChain, f.chain);
-    const gain = pts(f.level, f.chain); f.score += gain;
+    if (br.kind === 'r' && !br.regrown && !fire && f.left > 0) br.regrowAt = now() + 4.5;
+    const gain = pts(f.level, f.chain) * (inFinale() ? 2 : 1); f.score += gain;
     ctx.sfx(f.chain >= 6 ? 'rise' : 'pop', Math.min(f.chain, 12));
     burst(f, br);
     gl?.kill(br);
@@ -151,14 +178,19 @@ UI.brickblitz = (() => {
     if (kind === 'multi') {
       const src = f.balls.find((b) => !b.stuck) || f.balls[0];
       if (src) for (const a of [-0.5, 0.5]) f.balls.push({ x: src.x, y: Math.max(src.y, PAD_Y + 0.5), vx: ballSpeed(f) * Math.sin(a), vy: ballSpeed(f) * Math.cos(a), stuck: false });
+    } else if (kind === 'shield') {
+      f.shield = true;
+      ctx.quiet(ctx.act('shield'));
     } else f.fx[kind] = now() + secs;
     ctx.sfx('pickup'); banner(`${icon} ${label}`, 'good');
   }
 
   function clearLevel(f) {
-    const bonus = 150 * f.level;
+    const boss = f.level % 5 === 0, bonus = 150 * f.level * (boss ? 2 : 1);
+    const title = f.levelNames?.[f.level - 1];
     f.score += bonus; f.chain = 0;
-    ctx.sfx('fanfare'); banner(`🧱 Level ${f.level} clear! +${bonus}`, 'gold');
+    ctx.sfx('fanfare');
+    banner(boss ? `👑 Boss Level ${f.level}${title ? ` · ${title}` : ''} clear! +${bonus}` : `🧱 Level ${f.level}${title ? ` · ${title}` : ''} clear! +${bonus}`, 'gold');
     if (f.level === f.levels.length) {
       f.done = true; f.balls = []; f.drops = [];
       banner('🏆 All levels cleared!', 'gold');
@@ -255,6 +287,9 @@ UI.brickblitz = (() => {
     const capGeo = new T.CylinderGeometry(PAD_H / 2 + 0.02, PAD_H / 2 + 0.02, 0.24, 16);
     const endMat = new T.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xff8a2a, emissiveIntensity: 0.8, roughness: 0.35 });
     const ends = [-1, 1].map(() => { const m = new T.Mesh(capGeo, endMat); m.castShadow = true; scene.add(m); return m; });
+    const shieldMat = new T.MeshBasicMaterial({ color: 0x72d8ff, transparent: true, opacity: 0.28, depthWrite: false });
+    const shieldMesh = new T.Mesh(new T.SphereGeometry(0.62, 20, 12), shieldMat);
+    shieldMesh.visible = false; scene.add(shieldMesh);
     // #782: the launch arrow
     const arrowMat = new T.MeshBasicMaterial({ color: 0xfff2a8, transparent: true, opacity: 0.85, depthWrite: false });
     const arrow = new T.Group();
@@ -315,22 +350,26 @@ UI.brickblitz = (() => {
         ray.setFromCamera(pointer, camera);
         return ray.ray.intersectPlane(fieldPlane, hit) ? hit.x : 0;
       },
+      addBrick(br) {
+        const m = new T.Mesh(brickGeo, mat(br.kind === 'n' ? Math.min(3, br.hp) : br.kind));
+        m.position.copy(at(br.x, br.y, 0.25)); m.castShadow = true; m.receiveShadow = true;
+        const edge = new T.LineSegments(edgeGeo, edgeMat); m.add(edge);
+        // #778: gift and prank bricks look different, not just in colour: a ribbon and 🎁, or horns and 🃏
+        if (br.kind === 'g' || br.kind === 'x') {
+          const em = new T.Mesh(emblemGeo, decalMat(br.kind, emojiTex(br.kind === 'g' ? '🎁' : '🃏')));
+          em.rotation.x = -Math.PI / 2; em.position.y = 0.3; m.add(em);
+          if (br.kind === 'g') { const a = new T.Mesh(ribbonX, ribbonMat), b2 = new T.Mesh(ribbonZ, ribbonMat); a.position.y = b2.position.y = 0.25; m.add(a, b2); }
+          else for (const sx of [-0.34, 0.34]) { const h = new T.Mesh(hornGeo, hornMat); h.position.set(sx, 0.33, 0); h.rotation.z = -sx * 0.9; m.add(h); }
+        }
+        br.mesh = m; bricks.add(m);
+      },
       build(f) {
         bricks.clear();
-        for (const br of f.bricks) {
-          const m = new T.Mesh(brickGeo, mat(br.kind === 'n' ? Math.min(3, br.hp) : br.kind));
-          m.position.copy(at(br.x, br.y, 0.25)); m.castShadow = true; m.receiveShadow = true;
-          const edge = new T.LineSegments(edgeGeo, edgeMat); m.add(edge);
-          // #778: gift and prank bricks look different, not just in colour: a ribbon and 🎁, or horns and 🃏
-          if (br.kind === 'g' || br.kind === 'x') {
-            const em = new T.Mesh(emblemGeo, decalMat(br.kind, emojiTex(br.kind === 'g' ? '🎁' : '🃏')));
-            em.rotation.x = -Math.PI / 2; em.position.y = 0.3; m.add(em);
-            if (br.kind === 'g') { const a = new T.Mesh(ribbonX, ribbonMat), b2 = new T.Mesh(ribbonZ, ribbonMat); a.position.y = b2.position.y = 0.25; m.add(a, b2); }
-            else for (const sx of [-0.34, 0.34]) { const h = new T.Mesh(hornGeo, hornMat); h.position.set(sx, 0.33, 0); h.rotation.z = -sx * 0.9; m.add(h); }
-          }
-          br.mesh = m; bricks.add(m);
-        }
+        for (const br of f.bricks) this.addBrick(br);
         world.relight();
+      },
+      revive(br) {
+        if (!br.mesh) this.addBrick(br);
       },
       tint(br) {
         if (!br.mesh) return;
@@ -353,12 +392,19 @@ UI.brickblitz = (() => {
       },
       bump() { bumpT = 0.12; },
       draw(f, dt) {
+        for (const br of f.bricks) if (br.slide && br.alive && br.mesh) br.mesh.position.x = br.x;
         const w = padW(f);
         bumpT = Math.max(0, bumpT - dt);
         paddle.scale.set(w, 1, 1); paddle.position.copy(at(f.px, PAD_Y, 0.21 - bumpT));
         const padColor = active(f, 'shrink') ? 0xff5050 : active(f, 'wide') ? 0x7dffb0 : 0x58c7ff;
         paddle.material.emissive.setHex(padColor); padGlow.color.setHex(padColor); padGlow.position.copy(at(f.px, PAD_Y, 0.8));
         ends.forEach((m, i) => { m.rotation.z = Math.PI / 2; m.position.copy(at(f.px + (i ? 1 : -1) * (w / 2 - 0.1), PAD_Y, 0.21 - bumpT)); });
+        shieldMesh.visible = !!f.shield;
+        if (f.shield) {
+          const pulse = 1 + 0.04 * Math.sin(now() * 5);
+          shieldMesh.scale.set((w / 2 + 0.22) * pulse / 0.62, 0.72 * pulse / 0.62, 0.9 * pulse / 0.62);
+          shieldMesh.position.copy(at(f.px, PAD_Y, 0.24 - bumpT));
+        }
         const stuck = S?.brickblitz?.playing && !f.done && f.balls.find((b) => b.stuck);
         arrow.visible = !!stuck;
         if (stuck) { arrow.position.copy(at(stuck.x, stuck.y, 0.3)); arrow.rotation.y = -aimAngle(); }
@@ -460,8 +506,8 @@ UI.brickblitz = (() => {
             g.save(); g.beginPath(); g.rect(bx, by, bw, bh); g.clip(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5 * dpr;
             for (let x = -bh; x < bw; x += 7 * dpr) { g.beginPath(); g.moveTo(bx + x, by + bh); g.lineTo(bx + x + bh, by); g.stroke(); }
             g.restore();
-          } else if (br.kind === 'g' || br.kind === 'x') {
-            g.font = `${Math.round(bh * 0.8)}px sans-serif`; g.fillText(br.kind === 'g' ? '🎁' : '🃏', bx + bw / 2, by + bh / 2 + 1);
+          } else if (br.kind === 'g' || br.kind === 'x' || br.kind === 'r') {
+            g.font = `${Math.round(bh * 0.8)}px sans-serif`; g.fillText(br.kind === 'g' ? '🎁' : br.kind === 'x' ? '🃏' : '🌱', bx + bw / 2, by + bh / 2 + 1);
           } else if (br.hp > 1 || br.hp0 > 1) {
             g.fillStyle = 'rgba(10,8,30,.75)'; g.font = `bold ${Math.round(bh * 0.7)}px sans-serif`; g.fillText(String(br.hp), bx + bw / 2, by + bh / 2 + 1);
           }
@@ -470,6 +516,10 @@ UI.brickblitz = (() => {
         g.fillStyle = '#e8f4ff'; g.fillRect(X(f.px - pw / 2), Y(PAD_Y + PAD_H / 2), pw * k, PAD_H * k);
         g.fillStyle = '#ff8a2a';   // the steep-angle ends
         g.fillRect(X(f.px - pw / 2), Y(PAD_Y + PAD_H / 2), 0.2 * k, PAD_H * k); g.fillRect(X(f.px + pw / 2) - 0.2 * k, Y(PAD_Y + PAD_H / 2), 0.2 * k, PAD_H * k);
+        if (f.shield) {
+          g.save(); g.strokeStyle = 'rgba(114, 216, 255, 0.9)'; g.fillStyle = 'rgba(114, 216, 255, 0.16)'; g.lineWidth = 2.5 * dpr;
+          g.beginPath(); g.ellipse(X(f.px), Y(PAD_Y), (pw / 2 + 0.22) * k, (PAD_H + 0.22) * k, 0, 0, 7); g.fill(); g.stroke(); g.restore();
+        }
         const stuck = S?.brickblitz?.playing && !f.done && f.balls.find((b) => b.stuck);
         if (stuck) {   // #782: the launch arrow
           const a = aimAngle(), x1 = X(stuck.x + Math.sin(a) * 1.9), y1 = Y(stuck.y + Math.cos(a) * 1.9);
@@ -522,12 +572,21 @@ UI.brickblitz = (() => {
     const ms = performance.now();
     const left = Math.max(0, (endAt - Math.max(ms, startAt)) / 1000), cd = (startAt - ms) / 1000;
     $('bbTime').textContent = `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    const finale = inFinale();
     $('bbTime').classList.toggle('hurry', left < 15 && left > 0);
+    stage?.classList.toggle('finale', finale);
+    if (finale && !finaleShown) {
+      finaleShown = true; ctx.sfx('alarm');
+      const boardRows = (z.board || []).map((b) => ({ id: b.id, score: b.id === S.me?.id && F ? F.score : b.score })).sort((a, b) => b.score - a.score);
+      const leader = boardRows[0] ? ctx.player(boardRows[0].id) : null;
+      banner(leader ? `⚡ BLITZ FINALE · 2× points! Leader: ${leader.name}` : '⚡ BLITZ FINALE · 2× brick points!', 'gold');
+    }
     if (F) {
       $('bbScore').textContent = F.score.toLocaleString();
       const mult = Math.min(3, 1 + 0.25 * F.chain);
+      const title = F.levelNames?.[F.level - 1];
       const goal = S.brickblitz?.goal, race = goal ? ` · 🏁 ${Math.min(goal, F.level - (S.brickblitz.start || 1) + (F.done && F.left === 0 ? 1 : 0))}/${goal}` : '';
-      $('bbLevel').textContent = F.done && F.left === 0 ? 'All levels cleared!' : `Level ${F.level} · ${F.left} left${race}${F.chain >= 2 ? ` · 🔗 ×${+mult.toFixed(2)}` : ''}`;
+      $('bbLevel').textContent = F.done && F.left === 0 ? 'All levels cleared!' : `${F.level % 5 === 0 ? '👑 ' : ''}Level ${F.level}${title ? ` · ${title}` : ''} · ${F.left} left${race}${finale ? ' · ⚡ 2×' : ''}${F.chain >= 2 ? ` · 🔗 ×${+mult.toFixed(2)}` : ''}`;
     }
     const sec = Math.ceil(left);
     if (z.playing && sec !== tickSec) { if (sec <= 5 && sec > 0 && tickSec > sec) ctx.sfx('tick'); tickSec = sec; }
@@ -553,15 +612,17 @@ UI.brickblitz = (() => {
       const i = rows.findIndex((r) => r.id === S.me?.id);
       if (i >= 0) {
         const ord = ['1st', '2nd', '3rd'][i] || `${i + 1}th`;
-        const gap = i === 0 ? rows[0].score - rows[1].score : rows[i - 1].score - rows[i].score;
-        rt = i === 0 ? `🥇 ${ord} · +${gap.toLocaleString()}` : `${ord} · −${gap.toLocaleString()}`;
+        const gap = i === 0 ? rows[0].score - rows[1].score : (finale ? rows[0].score : rows[i - 1].score) - rows[i].score;
+        rt = i === 0 ? `🥇 ${ord} · +${gap.toLocaleString()}` : `${ord} · −${gap.toLocaleString()}${finale && i > 1 ? ' to 1st' : ''}`;
       }
     }
     if (rt !== rankTxt) { rankTxt = rt; rk.textContent = rt; rk.hidden = !rt; rk.classList.toggle('lead', rt.startsWith('🥇')); }
     const watch = $('bbWatch'), showWatch = (!z.playing && S.phase === 'playing') || (z.playing && !!F?.done && F.left === 0 && performance.now() < endAt);
     if (watch.hidden === showWatch) { watch.hidden = !showWatch; if (showWatch) renderWatch(z.board || []); }
     const fx = $('bbFx'); const list = F ? Object.keys(F.fx).filter((k) => active(F, k)) : [];
-    const txt = list.map((k) => (POWER[k]?.[0] || PRANK[k]?.split(' ')[0]) + ' ' + Math.ceil(F.fx[k] - now())).join('  ');
+    const pills = list.map((k) => (POWER[k]?.[0] || PRANK[k]?.split(' ')[0]) + ' ' + Math.ceil(F.fx[k] - now()));
+    if (F?.shield) pills.unshift('🛡️ Shield');
+    const txt = pills.join('  ');
     if (fx.textContent !== txt) fx.textContent = txt;
   }
 
@@ -602,10 +663,12 @@ UI.brickblitz = (() => {
   function mount(main, side) {
     const thisMount = ++mountId;
     cancelAnimationFrame(raf); raf = 0; lastT = 0; F = null; gl = null; three = '?'; seenEv = -1; sentAt = 0; sentKey = ''; finalSent = false; pointerX = null; tickSec = -1; keys = { l: false, r: false };
-    press = null; warned = {}; rankTxt = '';
+    clearTimeout(cardTimer);
+    press = null; warned = {}; rankTxt = ''; finaleShown = false;
     main.innerHTML = `<div class="bb-wrap"><div class="bb-hud"><div class="bb-score"><small>SCORE</small><b id="bbScore">0</b></div><div class="bb-status"><span id="bbLevel">Level 1</span><span id="bbRank" class="bb-rankbadge" hidden></span><span id="bbFx" class="bb-fx"></span></div><div class="bb-clock"><small>TIME LEFT</small><span id="bbTime" class="bb-time"></span></div></div>
       <div class="bb-stage" id="bbStage" aria-label="Brick Blitz field: drag to move the paddle, tap to launch">
         <div id="bbFog" class="bb-fog"></div><div id="bbBanners" class="bb-banners" aria-live="polite"></div>
+        <div id="bbLevelCard" class="bb-levelcard" hidden></div>
         <div id="bbCount" class="bb-count" hidden></div><div id="bbTap" class="bb-tap" hidden>Tap to launch</div><div id="bbWatch" class="bb-watch" hidden></div></div></div>`;
     side.innerHTML = `<div class="panel bb-panel"><h3>🏁 The race</h3><div id="bbRivals" class="bb-rivals"></div>
       <div class="bb-guide"><strong>HOW TO PLAY</strong><p>Move your paddle with your mouse, touch, or ← →. The arrow sweeps while the ball waits: tap (lift your finger without dragging) or press Space to launch along it.</p><p><span>GOLD</span> Catch falling power-ups<br><span>PURPLE</span> Send a prank<br><span>STEEL</span> Unbreakable — leave it!</p><p>Keep the ball in play for bigger chain bonuses. A lost ball costs 50 points.</p></div></div>`;
@@ -660,8 +723,13 @@ UI.brickblitz = (() => {
     for (const e of evs) {
       if (e.id <= seenEv) continue;
       seenEv = e.id;
-      F.fx[e.kind] = now() + e.secs;
-      ctx.sfx('alarm'); banner(`🃏 ${e.from}: ${PRANK[e.kind] || 'Prank'}!`, 'bad');
+      if (e.kind === 'blocked') {
+        F.shield = false;
+        ctx.sfx('lock'); banner(`🛡️ Shield blocked ${e.from}'s prank!`, 'good');
+      } else {
+        F.fx[e.kind] = now() + e.secs;
+        ctx.sfx('alarm'); banner(`🃏 ${e.from}: ${PRANK[e.kind] || 'Prank'}!`, 'bad');
+      }
     }
     renderRivals(z.board);
   }

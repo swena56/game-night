@@ -34,6 +34,8 @@ UI.qork = (() => {
       <p class="hint">Triggers: any doubles, or a total of 7. Tap the mat or press Space.</p>
       <h3>Reactions</h3><div id="qkSpark" class="qk-spark"><p class="hint left">Times show here after each snap.</p></div></div>`;
     $('qkGo').addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
+    // Keyboard and assistive-technology activation fires click without pointerdown.
+    $('qkGo').addEventListener('click', (e) => { if (e.detail === 0) press(); });
     $('qkMat').addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
     $('qkRoll').onclick = () => ctx.quiet(ctx.act('roll'));
     window.addEventListener('keydown', onKey);

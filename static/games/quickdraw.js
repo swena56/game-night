@@ -12,6 +12,7 @@ UI.quickdraw = (() => {
         <span id="qdSub" class="qd-sub">Tap here or press Space when it flashes ⚡ DRAW!</span>
       </button>
       <div id="qdRoster" class="qd-roster"></div>
+      <div id="qdRecords" class="qd-records"></div>
     </div>`;
     side.innerHTML = `<div class="panel"><h3>How it works</h3><ul class="rules">
       <li>🤫 Hold your nerve during the standoff — tapping early is a <b>💥 misfire</b>.</li>
@@ -124,9 +125,16 @@ UI.quickdraw = (() => {
       else if (pid in (g.times || {})) statusTxt = '⏰ Too slow';
       else if (g.stage === 'go') statusTxt = 'Waiting…';
       const st = ctx.el('div', 'qd-status', statusTxt);
+      const best = g.best?.[pid];
+      const bestEl = best != null ? ctx.el('div', 'qd-best', `Best: ${best} ms`) : null;
       card.append(top, hearts, st);
+      if (bestEl) card.append(bestEl);
       roster.append(card);
     }
+    const recs = $('qdRecords');
+    recs.innerHTML = '';
+    if (s.phase === 'over' && g.newPb != null) recs.append(ctx.el('div', 'qd-pb', `⚡ New personal best: ${g.newPb} ms`));
+    if (g.record) recs.append(ctx.el('div', 'qd-rec', `Fastest draw tonight: ${g.record.name}, ${g.record.ms} ms`));
   }
 
   function unmount() {

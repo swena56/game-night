@@ -84,6 +84,7 @@ class Mia(Game):
             p.g.lives = self.s["lives"]
         self.reveal = None
         self.n = 0
+        self.report = {p.id: {"lies": 0, "caught": 0, "through": 0, "wrong": 0} for p in seated}
         self.room.add_log(f"🎭 Mia: {self.s['lives']} lives each. Beat the last call, or lift the cup!", "big")
         self.new_round(rng.choice(seated).id)
 
@@ -143,12 +144,20 @@ class Mia(Game):
         raise GameError("Unknown action.")
 
     def do_roll(self, p):
+        if self.claim and self.claimer and self.truth and RANK[read(*self.truth)] < RANK[self.claim]:
+            rep = getattr(self, "report", {}).get(self.claimer)
+            if rep is not None:
+                rep["through"] += 1
         self.dice = [self.rng.randint(1, 6), self.rng.randint(1, 6)]
         self.n += 1
         self.room.add_log(f"🥤 {p.name} {'believes it and ' if self.claim else ''}shakes the cup.")
         self.room.add_log(f"🎲 You rolled {name(read(*self.dice))}.", "private", to=p.id)
 
     def do_claim(self, p, v):
+        if RANK[read(*self.dice)] < RANK[v]:
+            rep = getattr(self, "report", {}).get(p.id)
+            if rep is not None:
+                rep["lies"] += 1
         self.claim, self.claimer, self.truth = v, p.id, list(self.dice)
         self.calls.append([p.id, v])
         self.n += 1
@@ -163,6 +172,9 @@ class Mia(Game):
         honest = RANK[real] >= RANK[self.claim]
         loser = p if honest else c
         cost = 2 if self.claim == MIA else 1
+        rep = getattr(self, "report", {}).get(p.id)
+        if rep is not None:
+            rep["wrong" if honest else "caught"] += 1
         r.add_log(f"🫳 {p.name} lifts the cup: {name(real)}. {'True' if honest else 'A bluff'}!", "big")
         if honest and real == MIA and c:
             self.award(c, "real_mia")
@@ -174,6 +186,10 @@ class Mia(Game):
         self.lose(loser, cost)
 
     def do_concede(self, p):
+        if self.claimer and self.truth and RANK[read(*self.truth)] < RANK[self.claim]:
+            rep = getattr(self, "report", {}).get(self.claimer)
+            if rep is not None:
+                rep["through"] += 1
         self.room.add_log(f"🏳️ {p.name} won't lift the Mia and gives up a life.", "power")
         self.reveal = {"dice": None, "claim": self.claim, "by": self.claimer, "lifter": p.id,
                        "loser": p.id, "cost": 1, "honest": None, "n": self.n}
@@ -318,4 +334,5 @@ class Mia(Game):
             "dice": self.dice if mine else None, "rolled": bool(self.dice),
             "lives": {i: r.players[i].g.lives for i in self.seats if i in r.players},
             "maxLives": self.s["lives"], "reveal": self.reveal,
+            "report": getattr(self, "report", None) if r.phase == "over" else None,
         }}

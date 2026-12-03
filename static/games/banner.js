@@ -6,6 +6,7 @@ UI.banner = (() => {
   let view3d = null, gl = null, slide = null, offered = false, dragged = false, syncT = 0, aliveWas = null;
   const $ = (id) => document.getElementById(id);
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
+  const wantFightCam = () => { try { return localStorage.getItem('banner.fightCam') !== '0'; } catch { return true; } };
   const B = () => S.banner;
   const K = (k) => B().kinds[k];          // [rank, name, emoji]
   // #2207: 'Selected: 🐎 Knight (rank 7). ' for the hint over the field
@@ -30,11 +31,14 @@ UI.banner = (() => {
         <button id="hbShuffle" type="button">🎲 Shuffle</button>
         <button id="hbFort" type="button">🏰 Fortress</button>
         <button id="hbAggro" type="button" title="Big pieces and scouts up front">⚔️ Aggressive</button>
+        <button id="hbSaveLay" type="button" title="Save this layout for this army size">💾 Save</button>
+        <button id="hbLoadLay" type="button" title="Use your saved layout">📋 My layout</button>
         <button id="hbDeploy" type="button" class="primary">🚩 Deploy</button></div>
       <div id="hbBattle" class="row hb-btns" hidden><button id="hbSpy" type="button">🔭 Spyglass</button></div>
       <p id="hbPly" class="hint left hb-ply" hidden></p>
       <div id="hbLegend" class="hb-legend"></div>
       <div class="row"><button id="hbTrainBtn" type="button">🎓 Training &amp; strategy</button><button id="hbView" type="button" hidden></button></div>
+      <label class="hb-opt" id="hbFightCamWrap"><input type="checkbox" id="hbFightCam"> 🎥 Zoom to fights</label>
       <p class="hint left" id="hbViewHint" hidden>3D: tap a piece, then a square. Drag to turn and tilt the field, pinch (or scroll) to zoom, move two fingers to slide it; double-tap or ⌂ resets. To scroll the page, drag outside the field.</p></div>`;
     boardEl = $('hbBoard');
     boardEl.addEventListener('click', (e) => {
@@ -43,10 +47,28 @@ UI.banner = (() => {
       if (b) onSquare(+b.dataset.i);
     });
     dragSwap();
+    const savedKey = (n) => `banner.layout.${n}`;
+    const validSaved = (arr) => Array.isArray(arr) && lay && arr.length === lay.length
+      && [...arr].sort().join(',') === [...lay].sort().join(',');
+    const readSaved = () => {
+      try { const a = JSON.parse(localStorage.getItem(savedKey(lay?.length || 0)) || 'null'); return validSaved(a) ? a : null; }
+      catch { return null; }
+    };
     const preset = (style) => { lay = arrange(style); layFrom = null; changed(); draw(); };
     $('hbShuffle').onclick = () => preset('shuffle');
     $('hbFort').onclick = () => preset('fort');
     $('hbAggro').onclick = () => preset('aggro');
+    $('hbSaveLay').onclick = () => {
+      if (!lay) return;
+      try { localStorage.setItem(savedKey(lay.length), JSON.stringify(lay)); ctx.toast(`Saved ${lay.length}-piece layout.`); }
+      catch { ctx.toast('Could not save layout in this browser.'); }
+      renderSide();
+    };
+    $('hbLoadLay').onclick = () => {
+      const a = readSaved();
+      if (!a) return ctx.toast('No saved layout for this army size yet.');
+      lay = a.slice(); layFrom = null; changed(); draw();
+    };
     $('hbDeploy').onclick = () => { layFrom = null; ctx.quiet(ctx.act('deploy', { layout: lay })); };
     $('hbClash').onclick = () => { clearTimeout(clashT); $('hbClash').hidden = true; };   // #734: tap to dismiss
     $('hbSpy').onclick = () => { peekMode = !peekMode; sel = null; draw(); };
@@ -55,6 +77,9 @@ UI.banner = (() => {
       setView(!view3d);
     };
     if (want3d()) load3d(); else setView(false);   // flat chosen earlier: still offer the 3D switch
+    const fc = $('hbFightCam');
+    fc.checked = wantFightCam();
+    fc.onchange = () => { try { localStorage.setItem('banner.fightCam', fc.checked ? '1' : '0'); } catch {} };
     $('hbTrainBtn').onclick = $('hbHudTrain').onclick = () => train();
   }
   function train() {
@@ -295,6 +320,14 @@ UI.banner = (() => {
     });
     const setup = b.stage === 'setup' && b.me != null;
     $('hbSetup').hidden = !setup || S.phase !== 'playing';
+    if (setup && lay) {
+      let hasSaved = false;
+      try {
+        const a = JSON.parse(localStorage.getItem(`banner.layout.${lay.length}`) || 'null');
+        hasSaved = Array.isArray(a) && a.length === lay.length && [...a].sort().join(',') === [...lay].sort().join(',');
+      } catch {}
+      $('hbLoadLay').disabled = !hasSaved;
+    }
     $('hbDeploy').textContent = b.ready[b.seats[b.me]] ? '🚩 Deploy again' : '🚩 Deploy';
     $('hbBattle').hidden = b.stage !== 'battle' || b.me == null || !b.spy;
     $('hbSpy').textContent = peekMode ? '✖ Cancel spyglass' : `🔭 Spyglass (${b.spy})`;
@@ -354,7 +387,8 @@ UI.banner = (() => {
 
   function onNewMove(last) {
     slide = { from: idxOf(...last.from), to: idxOf(...last.to), id: last.id, fight: last.fight, a: last.a, d: last.d,
-      aColor: colorOf(last.seat), dColor: colorOf(last.dseat ?? 1 - last.seat), aOwn: last.seat === B().me, dOwn: (last.dseat ?? 1 - last.seat) === B().me };
+      aColor: colorOf(last.seat), dColor: colorOf(last.dseat ?? 1 - last.seat), aOwn: last.seat === B().me, dOwn: (last.dseat ?? 1 - last.seat) === B().me,
+      fightCam: wantFightCam() };
     const far = Math.abs(last.from[0] - last.to[0]) + Math.abs(last.from[1] - last.to[1]) > 1;
     if (!last.fight) return ctx.sfx(far ? 'hbdash' : 'place');   // #737: a scout's run whooshes
     const b = B(), mineAtt = last.seat === b.me;
@@ -469,6 +503,7 @@ UI.banner = (() => {
     btn.hidden = gl === false;
     btn.textContent = view3d ? '▦ Flat field' : '🧊 3D field';
     $('hbViewHint').hidden = !view3d;
+    $('hbFightCamWrap').hidden = !view3d;
     $('hbHud').hidden = !view3d;
     boardEl.parentElement.classList.toggle('is-3d', view3d);
     document.body.classList.toggle('hb-full', view3d);

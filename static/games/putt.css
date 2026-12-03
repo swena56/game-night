@@ -132,3 +132,6 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 .pp-world-val { float: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pp-world-me { background: #ffd54a22; }
 .pp-world-note { margin: 4px 0 0; font-size: 11px; }
+/* #1129: inside the dead zone, the bar says that letting go cancels */
+.pp-power.cancel { background: #3a0d14cc; outline: 1px dashed #ff8a8a; }
+.pp-power.cancel[data-pct]::after { color: #ffc2c2; }

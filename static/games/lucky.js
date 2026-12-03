@@ -3,6 +3,9 @@
 UI.lucky = (() => {
   let S, ctx, gfx = null, raf = 0, resizeObs = null, keyHandler = null;
   let rest = 0, anim = null, seenSpin = 0, prevBoard = '', cheered = 0, prevBank = null, prevTotal = null, flipAt = {};
+  // ideas #918–#937: pending flip sounds (cancelled on unmount / new round), the pointer's swing
+  let flipTimers = [], ptr = { a: 0, v: 0 }, lastFrame = 0;
+  const clearFlips = () => { flipTimers.forEach(clearTimeout); flipTimers = []; };
   const N = 16, SLICE = (Math.PI * 2) / N;
   const COLORS = ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#3a86ff', '#06d6a0'];
   const SPECIAL = { bust: '#111111', skip: '#6c757d', wild: '#9b5de5', steal: '#f77f00', jackpot: '#ffd60a', vowel: '#00b4d8' };
@@ -52,6 +55,7 @@ UI.lucky = (() => {
     });
     const tex = new T.CanvasTexture(c);
     tex.anisotropy = 4;
+    tex.colorSpace = T.SRGBColorSpace;   // #919: the wedge colours as painted
     return tex;
   }
 
@@ -68,7 +72,7 @@ UI.lucky = (() => {
     stage.prepend(renderer.domElement);
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(38, 1, 0.1, 100);
     camera.position.set(0, -1.2, 15); camera.lookAt(0, 0.2, 0);
-    const stg = GL3.stage(renderer, scene, { exposure: 1.1, hemi: [0xffffff, 0x5a4630, 0.6], key: false });  // the room shows in the gold rim
+    const stg = GL3.stage(renderer, scene, { exposure: 1.1, hemi: [0xffffff, 0x5a4630, 0.6], key: false, env: true });  // the room shows in the gold rim (#919)
     const key = new T.SpotLight(0xffffff, 1.0, 60, Math.PI / 5, 0.4); key.position.set(4, 8, 14); scene.add(key);
     const wheel = new T.Group(); scene.add(wheel);
     const face = new T.Mesh(new T.CircleGeometry(5, 96), new T.MeshStandardMaterial({ map: tex, roughness: 0.55 }));
@@ -99,8 +103,10 @@ UI.lucky = (() => {
       const p = (a) => `${r + r * Math.cos(a)},${r + r * Math.sin(a)}`;
       parts.push(`<path d="M${r},${r} L${p(a0)} A${r},${r} 0 0,1 ${p(a1)} Z" fill="${colorOf(w, i)}" stroke="#fff8"/>`);
       const mid = (a0 + SLICE / 2) * 180 / Math.PI;
-      parts.push(`<text x="${r * 1.88}" y="${r}" transform="rotate(${mid} ${r} ${r})" text-anchor="end" dominant-baseline="middle"
-        font-size="9" font-weight="700" fill="${inkOf(colorOf(w, i))}">${textOf(w)}</text>`);
+      // #925: a long label gets smaller type (and a tighter run) so it stays inside its slice
+      const label = textOf(w), fs = Math.max(5.5, Math.min(9, 58 / Math.max(1, [...label].length)));
+      parts.push(`<text x="${r * 1.9}" y="${r}" transform="rotate(${mid} ${r} ${r})" text-anchor="end" dominant-baseline="middle"
+        font-size="${fs.toFixed(1)}" font-weight="700" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="62" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
     });
     return `<svg viewBox="0 0 200 200" class="lk-wheel"><g id="lkSvgWheel">${parts.join('')}</g>
       <circle cx="100" cy="100" r="14" fill="#ffd166"/></svg><div class="lk-pointer">▼</div>`;
@@ -120,30 +126,38 @@ UI.lucky = (() => {
   let clockFrom = 0, clockLeft = null;
   function tickClock(now) {
     const bar = $('lkClock'), L = S?.lucky;
-    const due = L && S.phase === 'playing' && (L.stage === 'letter' || L.stage === 'vowel') && clockLeft != null && L.clock;
+    // #926: the bar runs whenever a turn clock is running: calling a letter, or spinning / solving
+    const due = L && S.phase === 'playing' && (L.stage === 'letter' || L.stage === 'vowel' || L.stage === 'spin') && clockLeft != null && L.clock;
     if (!bar) return;
     bar.hidden = !due;
     if (!due) return;
     const left = Math.max(0, clockLeft - (now - clockFrom) / 1000), fill = bar.firstElementChild;
     fill.firstElementChild.style.width = `${(left / L.clock) * 100}%`;
     fill.classList.toggle('last', left < 5);
-    bar.lastElementChild.textContent = `⏱️ ${Math.ceil(left)}s to call a letter`;
+    const span = L.stage === 'spin' ? Math.max(L.clock, clockLeft) : L.clock;
+    fill.firstElementChild.style.width = `${(left / span) * 100}%`;
+    bar.lastElementChild.textContent = L.stage === 'spin' ? `⏱️ ${Math.ceil(left)}s to spin, buy or solve` : `⏱️ ${Math.ceil(left)}s to call a letter`;
   }
 
   function tick(now) {
     raf = requestAnimationFrame(tick);
     tickClock(now);
+    const dt = Math.min(0.05, lastFrame ? (now - lastFrame) / 1000 : 0.016); lastFrame = now;
+    const endAt = anim ? anim.start + anim.dur : 0;
     const spinning = !!anim, a = currentAngle(now);
     // a ratchet click each time a peg passes the pointer, and the wedge's own sound where it stops
     const peg = Math.floor(a / SLICE);
-    if (anim && peg !== lastPeg && lastPeg != null) ctx?.sfx?.('tick');
+    const pegPassed = anim && peg !== lastPeg && lastPeg != null;
+    if (pegPassed) ctx?.sfx?.('tick');
     lastPeg = peg;
-    if (spinning && !anim) landSound();
+    // #923: a spin that ended while the tab was hidden lands quietly (no stale bust or jackpot cue later)
+    if (spinning && !anim && now - endAt < 800) landSound();
     if (gfx) {
       gfx.wheel.rotation.z = -a;
-      // the pointer flicks as pegs pass under it
-      const phase = ((a % SLICE) + SLICE) % SLICE / SLICE;
-      gfx.pointer.rotation.z = Math.PI + (anim ? Math.max(0, 0.35 - phase) : 0);
+      // #920: the pointer is a damped pendulum: each peg kicks it, a spring brings it back
+      if (pegPassed) ptr.v += 7 * Math.min(1, (anim ? (anim.to - anim.from) / anim.dur * 60 : 0.3));
+      ptr.v += (-90 * ptr.a - 7 * ptr.v) * dt; ptr.a = Math.max(-0.15, Math.min(0.6, ptr.a + ptr.v * dt));
+      gfx.pointer.rotation.z = Math.PI + ptr.a;
       gfx.renderer.render(gfx.scene, gfx.camera);
     } else {
       const g = $('lkSvgWheel');
@@ -159,7 +173,9 @@ UI.lucky = (() => {
     if (v === 'bust') { ctx.sfx('wrong'); Kit.callout('💀 BUST', 'bad', { ms: 1100 }); }
     else if (v === 'jackpot') { ctx.sfx('fanfare'); Kit.callout('⚡ JACKPOT', 'gold'); }
     else if (v === 'steal') { ctx.sfx('whoosh'); Kit.callout('🦊 Steal!', 'gold', { ms: 1100 }); }
-    else if (v === 'skip') ctx.sfx('thud');
+    else if (v === 'skip') { ctx.sfx('thud'); Kit.callout('⛔ SKIP', 'bad', { ms: 900 }); }
+    else if (v === 'wild') { ctx.sfx('power'); Kit.callout('🎁 WILD', 'gold', { ms: 1100 }); }      // #922
+    else if (v === 'vowel') { ctx.sfx('tag'); Kit.callout('✨ VOWEL', 'info', { ms: 900 }); }
     else {
       ctx.sfx('place');  // a cash wedge is only a chance: a neutral clack, the chime waits for a right letter
       const stage = document.getElementById('lkStage');
@@ -173,7 +189,8 @@ UI.lucky = (() => {
     if (!e || e.id === heard) return;
     const first = heard == null; heard = e.id;
     if (first || ctx.peek == null) return;
-    if (/^(❌|🙅|🔁|⏰)/.test(e.text)) ctx.sfx('bad');
+    if (/🔮/.test(e.text)) { ctx.sfx('win'); Kit.callout('🔮 MIND READER', 'gold', { ms: 1400 }); }   // #922
+    else if (/^(❌|🙅|🔁|⏰)/.test(e.text)) ctx.sfx('bad');
     else if (/^✅/.test(e.text)) ctx.sfx('good');
   }
 
@@ -184,6 +201,8 @@ UI.lucky = (() => {
       <div id="lkStage" class="lk-stage"><div id="lkSvg"></div><div id="lkResult" class="lk-result"></div><div id="lkStand" class="st-float" hidden></div></div>
       <div class="lk-cat" id="lkCat"></div>
       <div id="lkBoard" class="lk-board"></div>
+      <div id="lkKeys" class="lk-keys lk-keys-main"></div>
+      <div id="lkWarn" class="lk-warn" hidden></div>
     </div>`;
     side.innerHTML = `<div class="panel">
       <div id="lkStatus" class="seat-row"></div>
@@ -192,7 +211,6 @@ UI.lucky = (() => {
         <div id="lkClock" class="lk-clock" hidden><div class="dd-bar"><span></span></div><small></small></div>
         <button id="lkSpin" class="primary big">🎡 SPIN</button>
         <button id="lkBuy" class="lk-buy" hidden></button>
-        <div id="lkKeys" class="lk-keys"></div>
         <form id="lkSolveForm" class="row"><input id="lkSolve" placeholder="Solve the puzzle…" autocomplete="off"><button>Solve</button></form>
         <small id="lkFit" class="lk-fit" aria-live="polite"></small>
       </div>
@@ -208,7 +226,7 @@ UI.lucky = (() => {
       // #671: a guess with the wrong word lengths can't be right: say so instead of losing the turn
       const want = shape(S.lucky.board), got = shape(guess);
       if (want !== got) return ctx.toast(`The puzzle's words have ${want.replaceAll(' ', '·')} letters; yours have ${got.replaceAll(' ', '·') || 'none'}.`);
-      ctx.quiet(ctx.act('solve', { guess })); $('lkSolve').value = ''; $('lkFit').textContent = '';
+      ctx.act('solve', { guess }).then(() => { $('lkSolve').value = ''; $('lkFit').textContent = ''; }).catch((err) => ctx.toast(err?.message || String(err)));   // #933: a repeat says so
     };
     $('lkSolve').oninput = () => {
       const want = shape(S.lucky.board), got = shape($('lkSolve').value);
@@ -240,7 +258,13 @@ UI.lucky = (() => {
     keyHandler = null;
     cancelAnimationFrame(raf);
     resizeObs?.disconnect();
-    if (gfx) { gfx.stg?.dispose(); gfx.renderer.dispose(); gfx = null; }
+    clearFlips();
+    // #918: free the wheel's meshes, materials and textures too
+    if (gfx) {
+      const seen = new Set();
+      gfx.scene.traverse((o) => { for (const x of [o.geometry, ...[].concat(o.material || [])]) if (x && !seen.has(x)) { seen.add(x); x.map?.dispose?.(); x.dispose?.(); } });
+      gfx.stg?.dispose(); gfx.renderer.dispose(); gfx.renderer.domElement?.remove(); gfx = null;
+    }
   }
 
   function render(s, c) {
@@ -262,7 +286,9 @@ UI.lucky = (() => {
     }
     standingsCard($('lkStand'), L.standings, { title: `After puzzle ${L.round} of ${L.rounds}`, fmt: num });
     if (L.stage === 'solved' && L.last) {
-      $('lkResult').textContent = `🎉 ${L.last.by} +${num(L.last.won)}`;
+      // #931: how it adds up
+      const res = $('lkResult'); res.replaceChildren(ctx.el('b', '', `🎉 ${L.last.by} +${num(L.last.won)}`));
+      if (L.last.parts?.length > 1) { const ul = ctx.el('div', 'lk-parts'); for (const [label, n] of L.last.parts) ul.append(ctx.el('small', '', `${label} ${n >= 0 ? '+' : ''}${num(n)}`)); res.append(ul); }
       if (cheered !== L.round) { cheered = L.round; ctx.confetti?.(); }
     } else if (L.stage !== 'wheel' && L.spin && L.wedge != null) {
       const w = L.wedges[L.spin.wedge];
@@ -276,7 +302,7 @@ UI.lucky = (() => {
     // newly found letters turn over one after another, each with a click, like a host turning tiles
     let k = 0, turned = 0;
     const now = performance.now();
-    if (L.board.length !== prevBoard.length) flipAt = {};
+    if (L.board.length !== prevBoard.length) { flipAt = {}; clearFlips(); }
     const solving = L.stage === 'solved' || S.phase !== 'playing';
     for (const word of L.board.split(' ')) {
       const wEl = ctx.el('div', 'lk-word');
@@ -286,11 +312,11 @@ UI.lucky = (() => {
         if (fresh && motionOK()) {
           const at = turned++ * (solving ? 0.06 : 0.32);
           flipAt[k] = now + at * 1000;
-          if (!solving) setTimeout(() => ctx.sfx('flip'), at * 1000);
+          if (!solving) flipTimers.push(setTimeout(() => ctx.sfx('flip'), at * 1000));
         }
         // a tile still turning (its flip may have been scheduled a render or two ago) carries on where it was
         const turning = shown && flipAt[k] != null && flipAt[k] + 500 > now;
-        const t = ctx.el('span', 'lk-tile' + (shown ? ' on' : '') + (turning ? ' flip' : ''), shown ? ch : '');
+        const t = ctx.el('span', 'lk-tile' + (shown ? ' on' : '') + (turning ? ' flip' : '') + (shown && L.wild && ch === L.wild ? ' wild' : ''), shown ? ch : '');
         if (turning) t.style.animationDelay = (flipAt[k] - now) / 1000 + 's';
         wEl.append(t); k++;
       }
@@ -311,7 +337,9 @@ UI.lucky = (() => {
       : !mine ? `${turnName}'s turn`
       : stage === 'letter' ? `Call a consonant — ${num(L.value)} each${L.wedge === 'jackpot' ? ` + ⚡ ${num(L.jackpot)}` : L.wedge === 'steal' ? ' + 🦊 steal' : ''}`
       : stage === 'vowel' ? (L.wedge === 'bought' ? 'Call your vowel 💰' : 'Call a vowel ✨') : 'Spin the wheel or solve!';
-    $('lkJackpot').textContent = `⚡ Jackpot: ${num(L.jackpot)}`;
+    $('lkJackpot').textContent = `⚡ Jackpot: ${num(L.jackpot)} · grows +${num(L.jackpotStep || 100)} every spin that misses it, back to ${num(L.jackpotBase || 1000)} once won`;   // #932
+    const warn = $('lkWarn'), wt = S.phase === 'playing' && L.vowelsOnly && L.stage !== 'solved' ? `🔤 Only vowels are hidden: ${L.buy ? `buy one (${num(L.buy)}), ` : ''}land on ✨ VOWEL, or solve!` : '';
+    if (warn.textContent !== wt) { warn.textContent = wt; warn.hidden = !wt; }   // #936
     clockFrom = performance.now(); clockLeft = S.timeLeft ?? null;
     $('lkSpin').hidden = !(mine && stage === 'spin');
     $('lkSpin').disabled = L.consLeft === false;
@@ -377,5 +405,5 @@ UI.lucky = (() => {
   const turnText = (s) => s.phase !== 'playing' ? null
     : s.lucky.stage === 'wheel' ? '🎡 Spinning…' : s.lucky.stage === 'solved' ? '🎉 Solved!' : null;
   const ownTimer = (s) => s.lucky.stage === 'solved';  // the reveal pause isn't anyone's turn clock
-  return { mount, render, unmount, turnText, ownTimer, ownSounds: true };
+  return { mount, render, unmount, turnText, ownTimer, ownSounds: true, _test: { gfx: () => gfx, flips: () => flipTimers.length } };
 })();

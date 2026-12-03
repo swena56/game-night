@@ -106,6 +106,11 @@ class Cassino(CardGame):
                     caps.add(tuple(sorted(set(pairs) | set(g))))
                 if pairs and sums:
                     caps.add(tuple(sorted(pairs)))
+            # Several builds can each match the same capture card. Taking them together
+            # is necessary when that card is the only commitment for multiple builds.
+            matching_builds = [k for k in idx if v and items[k]["owner"] is not None and items[k]["value"] == v]
+            if len(matching_builds) > 1:
+                caps.add(tuple(sorted(set(pairs) | set(matching_builds))))
             for cap in caps:
                 if cap:
                     out.append({"card": c, "kind": "take", "items": list(cap)})
@@ -214,8 +219,9 @@ class Cassino(CardGame):
             self.scores[k] += pts[k]
         self.summary = [{"seat": k, "pts": pts[k], "why": why[k]} for k in range(self.n)]
         self.room.add_log("🧮 " + " · ".join(f"{self.nm(k)} +{pts[k]} ({', '.join(why[k]) or '—'})" for k in range(self.n)), "big")
-        top = max(self.scores)
-        if top >= self.s["target"] and self.scores.count(top) == 1:
+        eligible = [self.scores[k] for k in self.scoring_seats(self.scores)]
+        top = max(eligible, default=None)
+        if top is not None and top >= self.s["target"] and eligible.count(top) == 1:
             return self.win_by_score(self.scores)
         self.stage = "score"
         self.pause(self.new_deal, 5)

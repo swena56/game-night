@@ -48,3 +48,8 @@
 .mia-meter { height: 8px; margin: 3px 0; border-radius: 4px; background: var(--panel); overflow: hidden; }
 .mia-meter i { display: block; height: 100%; background: linear-gradient(90deg, #06d6a0, #ffd166, var(--danger)); }
 .mia-blodds { color: var(--muted); }
+.mia-report { margin-top: 12px; padding: 10px; border-radius: var(--r-md); background: var(--panel); text-align: left; }
+.mia-report h3 { margin: 0 0 8px; font-size: 14px; }
+.mia-repgrid { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, auto); gap: 4px 10px; font-size: 12px; font-variant-numeric: tabular-nums; align-items: center; }
+.mia-reph { color: var(--muted); font-size: 11px; }
+.mia-repname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }

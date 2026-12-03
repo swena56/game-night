@@ -52,6 +52,8 @@ class QuickDraw(Game):
         self.last_note = ""
         self.round_winner = None
         self.losers = []
+        self.best_match = {}
+        self.new_pb = {}
         self._begin_round()
 
     def on_leave(self, p):
@@ -135,6 +137,16 @@ class QuickDraw(Game):
             if client_ms is not None:   # never slower than the server saw, never faster than a human can be
                 ms = min(ms, max(MIN_MS, round(client_ms)))
             self.times[pid] = ms
+            self.best_match[pid] = min(self.best_match.get(pid, 10**9), ms)
+            room_best = getattr(self.room, "qd_best", None)
+            if room_best is None:
+                self.room.qd_best = room_best = {}
+            if pid not in room_best or ms < room_best[pid]:
+                room_best[pid] = ms
+                self.new_pb[pid] = ms
+            rec = getattr(self.room, "qd_record", None)
+            if rec is None or ms < rec["ms"]:
+                self.room.qd_record = {"pid": pid, "name": p.name, "ms": ms}
             if ms < 200 and not p.bot:
                 self.award(p, "lightning")
             alive = self.alive()
@@ -289,4 +301,8 @@ class QuickDraw(Game):
             "losers": self.losers,
             "lastNote": self.last_note,
             "order": self.order,
+            "best": getattr(self, "best_match", {}),
+            "pb": getattr(self.room, "qd_best", {}),
+            "newPb": getattr(self, "new_pb", {}).get(p.id),
+            "record": getattr(self.room, "qd_record", None),
         }}

@@ -48,6 +48,7 @@ class NightWatch(Game):
     howto = [
         "One player is the 🦹 thief and moves in secret; everyone else is a 💂 guard everyone can see.",
         "Thief: creep up to 2 steps quietly, or run 3 and the whole town hears footsteps in your part of town.",
+        "💨 Smoke step: once per heist, the thief can pop smoke to run 3 squares silently without giving away their sector.",
         "Step into a house to rob it (its windows light up for all to see). Rob enough, then escape by a 🚪 gate.",
         "Guards: walk up to 2 steps (3 for a lone guard), then shine your torch down a street.",
         "A guard who walks into the thief, or shines a torch on them from next door, makes the catch. Further off it's a sighting. Dawn wins it for the guards too.",
@@ -93,6 +94,9 @@ class NightWatch(Game):
         corners = [(0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1)]
         self.tpos = list(rng.choice(corners))
         self.looted, self.sightings, self.noise, self.beams, self.trails = [], [], [], {}, {}
+        self.pins = {}
+        self.thief_route = [{"rc": list(self.tpos), "round": 0, "loud": False, "path": [list(self.tpos)]}]
+        self.smoke = True
         self.seen_ever = False
         self.round = 1
         self.belief = {tuple(c) for c in corners}   # where the thief could be, from public clues only (bots, hints)
@@ -174,10 +178,17 @@ class NightWatch(Game):
     def act(self, p, a):
         if self.done:
             raise GameError("This heist is over.")
-        self.require_turn(p)
         t = a.get("type")
+        if t == "pin" and p.id in self.guards:
+            to = a.get("to")
+            if to is None:
+                self.pins.pop(p.id, None)
+            else:
+                self.pins[p.id] = list(self.parse(to))
+            return
+        self.require_turn(p)
         if t == "sneak" and p.id == self.thief:
-            return self.sneak(p, a.get("to"))
+            return self.sneak(p, a.get("to"), bool(a.get("smoke")))
         if t == "patrol" and p.id in self.guards:
             return self.patrol(p, a.get("to"), a.get("dir"))
         raise GameError("Unknown action.")
@@ -189,22 +200,34 @@ class NightWatch(Game):
             raise GameError("That's not a street or a house.")
         return tuple(to)
 
-    def sneak(self, p, to):
+    def sneak(self, p, to, smoke=False):
         r = self.room
         dest = self.parse(to) if to is not None else tuple(self.tpos)
         tree = self.bfs(self.tpos, RUN, blocked=self.guard_cells())
         if dest not in tree:
             raise GameError(f"The thief moves up to {RUN} squares, and never through a guard.")
         dist = tree[dest][0]
+        if smoke and not getattr(self, "smoke", False):
+            raise GameError("You already used your smoke step this heist.")
+        used_smoke = bool(smoke)
+        if used_smoke:
+            self.smoke = False
+        loud = dist > QUIET and not used_smoke
+        path = self.path_to(tree, dest)
         self.tpos = list(dest)
-        # the guards' picture: a quiet move is at most QUIET steps; a run is exactly RUN and heard in a sector
-        grow = {v for b in self.belief for v, (d, _) in self.bfs(b, RUN).items() if (d <= QUIET if dist <= QUIET else d == RUN)}
-        if dist > QUIET:
+        self.thief_route.append({"rc": list(dest), "round": self.round, "loud": loud, "smoke": used_smoke, "path": [list(c) for c in path]})
+        # the guards' picture: a quiet move is <= QUIET; smoke is <= RUN anywhere; a run is == RUN in a sector
+        if used_smoke:
+            grow = {v for b in self.belief for v in self.bfs(b, RUN)}
+            r.add_log("💨 A smoke bomb pops somewhere in the dark! The thief slips away silently.", "power")
+        elif loud:
+            grow = {v for b in self.belief for v, (d, _) in self.bfs(b, RUN).items() if d == RUN}
             sr, sc = self.sector(dest)
             grow = {v for v in grow if self.sector(v) == (sr, sc)}
             self.noise.append([sr, sc, self.round])
             r.add_log(f"👂 Running footsteps in the {SECTOR_NAMES[sr][sc]} of town!", "question")
         else:
+            grow = {v for b in self.belief for v, (d, _) in self.bfs(b, RUN).items() if d <= QUIET}
             r.add_log("🤫 The thief creeps on… not a sound." if dist else "🤫 The thief holds still… not a sound.")
         self.belief = grow - self.guard_cells() or grow
         if self.cell(dest) == "H" and list(dest) not in self.looted:
@@ -263,6 +286,7 @@ class NightWatch(Game):
                     return self.dawn()
             pid = self.order[self.step]
             if pid in r.players and (pid == self.thief or pid in self.guards):
+                self.pins.pop(pid, None)
                 return r.begin_turn(pid)
 
     # -- endings
@@ -329,6 +353,7 @@ class NightWatch(Game):
         if p.id in self.guards:
             self.guards.remove(p.id)
             self.gpos.pop(p.id, None)
+            self.pins.pop(p.id, None)
         if p.id == self.thief or not self.guards:
             self.done = "left"
             r.add_log("🏮 The heist is called off.", "big")
@@ -358,6 +383,9 @@ class NightWatch(Game):
             "thief": self.thief, "guards": self.gpos, "beams": self.beams, "trails": self.trails,
             "sightings": self.sightings[-6:], "noise": self.noise[-3:], "sectorNames": SECTOR_NAMES,
             "me": list(self.tpos) if is_thief or over else None,
+            "thiefRoute": self.thief_route if is_thief or over else None,
+            "smoke": getattr(self, "smoke", False) if is_thief else False,
+            "pins": {} if is_thief and not over else getattr(self, "pins", {}),
             "guardSteps": self.guard_steps(), "beamLen": BEAM, "collar": COLLAR, "quiet": QUIET, "run": RUN,
             "routes": routes,
             "maybe": sorted(list(c) for c in self.belief) if hint and len(self.belief) <= 60 else None,

@@ -73,7 +73,9 @@ def gen_course(rng, size="medium", hazards="some"):
     on_path = {tuple(p) for p in path}
     n = len(path)
     fork = find_fork(walls, path)
-    if not fork and carve_fork(walls, path, rng):  # no loop round any stretch: knock one through
+    # #953: where the flags will roughly go, so a carved loop keeps clear of them
+    near_flags = [path[n // 3], path[2 * n // 3]] if n >= 9 else []
+    if not fork and carve_fork(walls, path, rng, near_flags):  # no loop round any stretch: knock one through
         dist = bfs(walls, goal)
         fork = find_fork(walls, path)
     # flags at a third and two thirds of the way, nudged off the fork so both ways pass them
@@ -124,7 +126,9 @@ def gen_course(rng, size="medium", hazards="some"):
     straight = [i for i in range(2, n - 2)
                 if path[i][0] - path[i - 1][0] == path[i + 1][0] - path[i][0]
                 and path[i][1] - path[i - 1][1] == path[i + 1][1] - path[i][1]
-                and path[i] not in flags and not any(int(x["x"]) == path[i][0] and int(x["z"]) == path[i][1] for x in holes)]
+                and path[i] not in flags and not any(int(x["x"]) == path[i][0] and int(x["z"]) == path[i][1] for x in holes)
+                # #954: nor just before a hole (a shove straight into a corner hole is a trap, not a boost)
+                and not any((int(x["x"]), int(x["z"])) in {tuple(path[i + 1]), tuple(path[min(n - 1, i + 2)])} for x in holes)]
     if fork:  # no plain pads on the shortcut: its reward is being short
         straight = [i for i in straight if path[i] not in fork["short"]]
     rng.shuffle(straight)
@@ -145,11 +149,10 @@ def gen_course(rng, size="medium", hazards="some"):
             "gems": gems, "boosts": boosts, "fork": fork}
 
 
-def carve_fork(walls, path, rng):
+def carve_fork(walls, path, rng, flags=()):
     """Knock one wall between a side pocket hanging off route cell a and a later (or earlier) route cell b,
     so the pocket becomes a longer way round the stretch a…b. Only where that way is 2–10 cells longer (4+ preferred), so
     the quick route stays the quick route."""
-    flags = []
     h, w = len(walls), len(walls[0])
     idx = {tuple(q): i for i, q in enumerate(path)}
     root, depth, q = {}, {}, []
@@ -338,6 +341,8 @@ class Marble(Game):
             raise GameError("You're watching this race.")
         if t == "perk":
             return self.pick_perk(p, a)
+        if t == "retry":
+            return self.retry(p)
         if self.stage != "race":
             raise GameError("Between boards — get ready for the next one.")
         if a.get("r") != self.round:
@@ -354,6 +359,12 @@ class Marble(Game):
                     or not (0 <= x <= c["w"] and 0 <= z <= c["h"]) or cp not in (0, 1, 2):
                 raise GameError("Bad position.")
             g.x, g.z, g.cp = round(float(x), 3), round(float(z), 3), cp
+            # #955: one ghost push per ~80 ms however many browsers report (the next report or bot tick sends it)
+            now = time.time()
+            if now - getattr(self, "_ghost_at", 0) < 0.08:
+                self._ghost_dirty = True
+                self.room.no_bump = True
+                return None
             return self.quiet_ghosts()
         if t == "fall":
             g.falls += 1
@@ -369,6 +380,21 @@ class Marble(Game):
                 raise GameError("That finish doesn't add up.")
             return self.finished(p, ms, gems)
         raise GameError("Unknown action.")
+
+    def retry(self, p):
+        """#957: alone with bots (or alone), start this board over: the same maze (it comes from the seed), the same perks."""
+        humans = [o for o in self.room.contenders() if not o.bot]
+        if len(humans) != 1 or humans[0].id != p.id:
+            raise GameError("Retry is for solo races.")
+        if self.stage != "race":
+            raise GameError("Retry during a board.")
+        for i in self.seats:
+            o = self.room.players.get(i)
+            if o:
+                o.g.pick = list(getattr(o.g, "perks", []))
+        self.round -= 1
+        self.room.add_log(f"🔁 {p.name} retries board {self.round + 2}.", "info")
+        self.begin_round()
 
     def perk_picks(self, p):
         """How many perks this player may pick for the next board: two for whoever is last on time."""
@@ -443,7 +469,7 @@ class Marble(Game):
         for i in self.seats:  # bots pick their perks straight away
             o = r.players.get(i)
             if o and o.bot and not o.eliminated:
-                o.g.pick = self.rng.sample(sorted(PERKS), self.perk_picks(o))
+                o.g.pick = self.bot_perks(o)
         lead = min(self.racing() or self.seats, key=lambda i: r.players[i].g.total)
         if len(self.seats) > 1:
             r.add_log(f"📊 After board {self.round + 1}: {r.players[lead].name} leads on {fmt(r.players[lead].g.total)}.", "question")
@@ -484,6 +510,17 @@ class Marble(Game):
 
     # -- bots: each rolls along the shortest path on its own clock (vt = its seconds of play)
 
+    def bot_perks(self, o):
+        """#956: what suits the next board (same size and hazards as this one): a 🛡️ shield where holes are many
+        (and the bot falls a lot), a 🧲 magnet where gems sit off the route, else ⚡ turbo. Easy bots pick at random."""
+        n = self.perk_picks(o)
+        if o.bot == "easy":
+            return self.rng.sample(sorted(PERKS), n)
+        holes = len(self.course["holes"])
+        gems = sum(1 for gm in self.course["gems"] if not gm.get("fork"))
+        score = {"shield": holes * BOT[o.bot]["fall"] * 12 + o.g.falls * 1.5, "magnet": gems * BOT[o.bot]["gems"] * 1.2, "turbo": 2.0}
+        return sorted(PERKS, key=lambda k: -score[k])[:n]
+
     def bot_plan(self, o):
         """The bot's whole run, decided at the start: which way at the fork, which gems it fetches, which
         holes catch it. Perks: 🛡️ skips the first fall, ⚡ a little faster, 🧲 gems a cell off the route are free."""
@@ -520,13 +557,17 @@ class Marble(Game):
         corners = {i for i in range(1, len(path) - 1)
                    if (path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]) != (path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1])}
         speed = k["speed"] * self.rng.uniform(0.9, 1.1) * (1.06 if "turbo" in perks else 1)
+        # #956: boost pads along its way give it a free shove (a little extra rolling)
+        boosts = {cells[(int(b["x"]), int(b["z"]))] for b in self.course["boosts"] if (int(b["x"]), int(b["z"])) in cells}
         return {"speed": speed, "falls": falls, "gems": ngems, "detours": detours, "corners": corners,
-                "corner": k["corner"], "path": path, "cells": cells, "pos": 0.0, "wait": 0.0, "cp": 0}
+                "corner": k["corner"], "path": path, "cells": cells, "pos": 0.0, "wait": 0.0, "cp": 0, "boosts": boosts}
 
     def bot_ready(self):
         if self.stage != "race":
             return False
         now = time.time()
+        if getattr(self, "_ghost_dirty", False) and now - getattr(self, "_ghost_at", 0) >= 0.08:
+            return True        # #955: a held-back ghost update goes out on the next tick
         return any(o.bot and o.id in self.seats and o.g.done is None and not o.g.out_of_time
                    and now >= o.g.next_at for o in self.room.contenders())
 
@@ -541,7 +582,7 @@ class Marble(Game):
                 moved = True
                 if self.stage != "race":
                     return
-        if moved and r.phase == "playing" and self.stage == "race":
+        if (moved or getattr(self, "_ghost_dirty", False)) and r.phase == "playing" and self.stage == "race":
             self.quiet_ghosts()
             if r._eid != before:  # someone finished: the log line needs a full broadcast
                 r.no_bump = False
@@ -568,7 +609,7 @@ class Marble(Game):
             target = min(len(path) - 1, old + pl["speed"] * budget)
             event = None
             for i in range(int(old) + 1, int(target) + 1):
-                if i in pl["detours"] or i in pl["corners"] or (pl["falls"] and pl["falls"][0] == i):
+                if i in pl["detours"] or i in pl["corners"] or i in pl.get("boosts", ()) or (pl["falls"] and pl["falls"][0] == i):
                     event = i
                     break
             if event is None:
@@ -579,6 +620,9 @@ class Marble(Game):
             pl["pos"] = float(event)
             if event in pl["detours"]:  # off to fetch a gem
                 pl["wait"] += pl["detours"].pop(event)
+            if event in pl.get("boosts", ()):  # over a pad: a free bit of rolling
+                pl["boosts"].discard(event)
+                budget += 0.22
             if event in pl["corners"]:  # braking into the turn
                 pl["corners"].discard(event)
                 pl["wait"] += pl["corner"]
@@ -620,6 +664,7 @@ class Marble(Game):
 
     def quiet_ghosts(self):
         """Positions change several times a second: send them on the fast channel, no full re-broadcast."""
+        self._ghost_at, self._ghost_dirty = time.time(), False
         self.room.push_fast({"ghosts": self.ghosts(), "r": self.round})
         self.room.no_bump = True
 
@@ -651,4 +696,6 @@ class Marble(Game):
             "perkInfo": {k: list(v) for k, v in PERKS.items()},
             "perks": list(getattr(g, "perks", [])) if g else [],
             "pick": list(getattr(g, "pick", [])) if g else [], "picks": self.perk_picks(p) if g and self.stage == "results" else 0,
+            "seed": (self.seed + self.round) % 1000000,                                       # #957
+            "solo": len([o for o in self.room.contenders() if not o.bot]) == 1 and mine,
         }}

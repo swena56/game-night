@@ -53,6 +53,8 @@
 .ct-hand { padding-top: 8px; }
 .ct-hand .pc { --cw: 46px; }
 .ct-choice, .ct-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.ct-bid-grid { flex-basis: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 380px; margin: 0 auto; }
+.ct-bid-grid button { min-width: 0; min-height: 40px; padding: 6px 3px; }
 .ct-choice:empty, .ct-btns:empty { display: none; }
 .ct-btns button.slap { font-size: 22px; padding: 14px 30px; background: #e63946; color: #fff; }
 @media (max-width: 420px) {

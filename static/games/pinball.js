@@ -332,6 +332,13 @@
     if (row[HURRY] > 0) states.add('hurry');
     return { balls: row[BALLS] ? [ball, ...others] : [], flash, states, calm: calm() };
   };
+  // where a running mission's shots are on this table: [x, y] over each toy of that kind
+  const missionSpots = (geo, kind) => kind === 'bumper' ? geo.bumps.map(([x, y]) => [x, y])
+    : kind === 'spinner' ? (geo.spinner ? [[geo.spinner[0], geo.spinner[1]]] : [])
+    : kind === 'sling' ? geo.slings.map((r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2])
+    : kind === 'lane' ? geo.lanes.map(([x, y]) => [x, y])
+    : kind === 'target' ? geo.targets.map((r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2])
+    : kind === 'ramp' && geo.ramp ? [[geo.ramp[0], geo.ramp[1]]] : [];
   // how much of the spinner hurry-up is left, 1 -> 0 (0 when none is running)
   const hurryClock = () => {
     let total = 0, last = 0, since = 0;
@@ -963,6 +970,16 @@
           c.strokeStyle = `rgba(${auraCol},${auraA})`; c.lineWidth = .24;
           c.strokeRect(.12, .12, geo.width - .24, geo.height - .24);
         }
+        // gold arrows over the toys the running mission counts
+        const missionKind = row[TILT] ? '' : row[STATS]?.mission?.[4];
+        if (missionKind) {
+          const bob = still ? 0 : .12 * Math.sin(tNow / 180);
+          c.fillStyle = `rgba(255,211,131,${still ? .9 : .65 + .3 * Math.sin(tNow / 140)})`;
+          for (const [mx, my] of missionSpots(geo, missionKind)) {
+            const ty = my - .62 + bob;
+            c.beginPath(); c.moveTo(mx, ty + .26); c.lineTo(mx - .17, ty); c.lineTo(mx + .17, ty); c.closePath(); c.fill();
+          }
+        }
       },
       dispose: () => { canvas.remove(); back.remove(); },
     };
@@ -984,6 +1001,7 @@
     const camera = new T.OrthographicCamera(-5.5, 5.5, 9.35, -9.35, .1, 80);
     camera.position.set(5, 23, 12.3);
     camera.lookAt(5, 0, 8.5);
+    camera.userData.base = camera.position.clone();
 
     const material = (color, metalness = .05, roughness = .48) =>
       new T.MeshStandardMaterial({ color, metalness, roughness });
@@ -1019,6 +1037,23 @@
     // the ball is a polished mirror: no roughness map, a stronger reflection
     const ballSteel = material('#f3f6ff', lighting.low ? .3 : 1, lighting.low ? .3 : .06);
     if (!lighting.low) ballSteel.envMapIntensity = 1.9;
+    // faint polishing marks on the ball: the reflection stays put, so these are what show it rolling
+    const extraTextures = [];
+    const ballMarks = (() => {
+      const cv = document.createElement('canvas');
+      cv.width = 128; cv.height = 64;
+      const c2 = cv.getContext('2d');
+      c2.fillStyle = '#ffffff'; c2.fillRect(0, 0, 128, 64);
+      c2.fillStyle = '#b9bfd2';
+      c2.fillRect(0, 29, 128, 6);                       // an equator band
+      for (const u of [16, 80]) c2.fillRect(u, 0, 5, 64);  // two meridians
+      c2.fillStyle = '#8f96ad';
+      c2.beginPath(); c2.arc(48, 18, 5, 0, Math.PI * 2); c2.arc(112, 46, 4, 0, Math.PI * 2); c2.fill();
+      const t = new T.CanvasTexture(cv);
+      extraTextures.push(t);
+      return t;
+    })();
+    ballSteel.map = ballMarks;
     const rubber = (color) => {
       const m = material(color, 0, .92);
       if (rubberBump) { m.bumpMap = rubberBump; m.bumpScale = .8; }
@@ -1064,20 +1099,36 @@
     bed.rotation.x = -Math.PI / 2;
     bed.castShadow = false;
     // decals with a light effect: a white glyph texture tinted and faded every frame, just above the printed art
-    const lamps = PinballArt.lights(geo), lampMeshes = [];
-    for (const [glyph, x, y, r] of (geo.paint?.decals || []).filter((d) => d[5])) {
+    const lamps = PinballArt.lights(geo), lampMeshes = [], glyphTextures = new Map();
+    const glyphTexture = (glyph) => {          // one texture per glyph shape, shared by every decal that uses it
+      if (glyphTextures.has(glyph)) return glyphTextures.get(glyph);
       const glyphCanvas = document.createElement('canvas');
       glyphCanvas.width = glyphCanvas.height = 128;
       const gc = glyphCanvas.getContext('2d');
       gc.translate(64, 64); gc.fillStyle = gc.strokeStyle = '#fff'; gc.lineWidth = 8; gc.lineJoin = 'round';
       PinballArt.glyphPath(gc, glyph, 50); glyph === 'ring' ? gc.stroke() : gc.fill();
-      const lampMesh = new T.Mesh(new T.PlaneGeometry(r * 2.56, r * 2.56), new T.MeshBasicMaterial({ map: new T.CanvasTexture(glyphCanvas), transparent: true, depthWrite: false }));
+      const t = new T.CanvasTexture(glyphCanvas);
+      glyphTextures.set(glyph, t);
+      return t;
+    };
+    for (const [glyph, x, y, r] of (geo.paint?.decals || []).filter((d) => d[5])) {
+      const lampMesh = new T.Mesh(new T.PlaneGeometry(r * 2.56, r * 2.56), new T.MeshBasicMaterial({ map: glyphTexture(glyph), transparent: true, depthWrite: false }));
       lampMesh.position.set(x, .02, y);
       lampMesh.rotation.x = -Math.PI / 2;
       scene.add(lampMesh);
       lampMeshes.push(lampMesh);
     }
-    for (const x of [-.26, 10.26]) rail([x, -.37, x, 17.4], .24, .23, .1, chrome);
+    // the side rails glow with the table's mood (combo, multiball, jackpot), like the flat view's border aura
+    const auraRail = material(palette.steel, lighting.low ? .28 : .95, .2);
+    if (brushed) { auraRail.roughnessMap = brushed; auraRail.envMapIntensity = 1.5; }
+    const auraStrips = [];
+    for (const x of [-.26, 10.26]) {
+      rail([x, -.37, x, 17.4], .24, .23, .1, auraRail);
+      const strip = box(.1, 17.6, .02, new T.MeshBasicMaterial({ color: palette.gold, transparent: true, opacity: 0, depthWrite: false }), x < 5 ? x + .2 : x - .2, 8.5, .01);
+      strip.castShadow = strip.receiveShadow = false;
+      strip.visible = false;
+      auraStrips.push(strip);
+    }
     for (const y of [-.37, 17.4]) rail([-.23, y, 10.23, y], .22, .23, .1, brass);
     const bars = guideBars(geo), thick = new Set(bars.flatMap((b) => b.indexes));
     geo.rails.forEach((r, i) => {
@@ -1318,8 +1369,31 @@
       }
     }
     if (geo.ramp) disc(...geo.ramp, .26, .06, .04, lamp('ramp', '#38325c', row => rampLit(row) ? rampColor(row) : '#38325c'));
+    // a dark pocket that fades in from the rim: saucers, subways and kicker holes read as holes in the wood
+    const pocketTex = (() => {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 64;
+      const c2 = cv.getContext('2d'), grad = c2.createRadialGradient(28, 28, 2, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.62, 'rgba(4,2,12,.92)'); grad.addColorStop(1, 'rgba(40,32,80,0)');
+      c2.fillStyle = grad; c2.fillRect(0, 0, 64, 64);
+      const t = new T.CanvasTexture(cv);
+      extraTextures.push(t);
+      return t;
+    })();
+    const pocket = (x, y, r) => {
+      const m = new T.Mesh(new T.CircleGeometry(r * .96, 24), new T.MeshBasicMaterial({ map: pocketTex, transparent: true, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, .095, y);
+      scene.add(m);
+      const lip = new T.Mesh(new T.TorusGeometry(r * .92, .03, 6, 28), material('#0a0818', .6, .4));
+      lip.rotation.x = Math.PI / 2;
+      lip.position.set(x, .09, y);
+      scene.add(lip);
+    };
+    (geo.holes || []).forEach(([hx, hy, hr]) => pocket(hx, hy, hr));
     if (geo.saucer) {
       const [ux, uy, ur] = geo.saucer;
+      pocket(ux, uy, ur);
       disc(ux, uy, ur + .07, .05, .03, brass);
       disc(ux, uy, ur, .06, .06, lamp('saucer', '#0c0a1c', row => row[STATS]?.hold && Math.floor(performance.now() / 150) % 2 ? palette.gold : null));
     }
@@ -1328,6 +1402,7 @@
       const [wx, wy, wr] = geo.subway;
       disc(wx, wy, wr + .07, .05, .03, geo.paint?.subway ? material(geo.paint.subway, .4, .3) : brass);
       disc(wx, wy, wr, .06, .06, lamp('subway', '#0c0a1c', row => row[STATS]?.under ? palette.teal : null));
+      pocket(wx, wy, wr);
       if (geo.subway_exit) {
         subwayGhost = new T.Mesh(new T.SphereGeometry(geo.radius * 1.15, 14, 10),
           new T.MeshBasicMaterial({ color: palette.teal, transparent: true, opacity: .55, depthWrite: false }));
@@ -1348,6 +1423,10 @@
     if (geo.spinner) {
       disc(sx, sy, .2, .04, .08, material('#c1d2e5', .2, .3));
       for (const dx of [-.57, .57]) disc(sx + dx, sy, .094, .57, .28, brass);
+      // a thin wire bracket over the blade: two uprights and a crossbar
+      const wireMat = material(palette.steel, lighting.low ? .3 : .9, .25);
+      for (const dx of [-.62, .62]) box(.035, .035, .62, wireMat, sx + dx, sy, .58);
+      box(1.28, .035, .035, wireMat, sx, sy, .88);
     }
     const spinner = geo.spinner ? box(.91, .085, .3, lamp('spinner', paintOf(geo, 'spinner', undefined, palette.steel)), sx, sy, .35) : null;
 
@@ -1385,6 +1464,15 @@
     ballShadow.visible = false;
     scene.add(ballShadow);
     const extraBalls = [];
+    const rollBall = (m, x, y, z) => {        // turn a sphere by the distance it rolled since the last frame
+      const prev = m.userData.at;
+      m.userData.at = [x, y, z];
+      if (!prev || z > .05 || prev[2] > .05) return;
+      const dx = x - prev[0], dy = y - prev[1], d = Math.hypot(dx, dy);
+      if (d < 1e-4 || d > 1.2) return;
+      rollAxis.set(dy / d, 0, -dx / d);
+      m.rotateOnWorldAxis(rollAxis, d / geo.radius);
+    };
     const still = calm();
     const size = sizeOf(stage);
     const sweepState = {};
@@ -1397,6 +1485,18 @@
       new T.MeshBasicMaterial({ color: '#5ee6c8', transparent: true, opacity: .2, depthWrite: false }));
     bubble.visible = false;
     scene.add(bubble);
+    const rollAxis = new T.Vector3();
+    // each multiball ball gets the main ball's contact shadow, speed halo and ball-save bubble
+    const addExtraBall = () => {
+      const m = mesh(new T.SphereGeometry(geo.radius, 20, 14), ballSteel, 0, 0, 0);
+      const shadow = new T.Mesh(ballShadow.geometry, ballShadow.material.clone());
+      shadow.rotation.x = -Math.PI / 2;
+      const glow = new T.Mesh(halo.geometry, halo.material.clone());
+      glow.rotation.x = -Math.PI / 2;
+      const save = new T.Mesh(bubble.geometry, bubble.material);
+      scene.add(shadow, glow, save);
+      return { m, shadow, glow, save, set visible(v) { m.visible = v; if (!v) shadow.visible = glow.visible = save.visible = false; }, get visible() { return m.visible; } };
+    };
     const dots = Array.from({ length: 8 }, () => {
       const m = material(palette.ivory);
       m.transparent = true;
@@ -1420,6 +1520,69 @@
       const sy0 = geo.launch[1] + .4 + .33 * (geo.skill[0] / 240), sy1 = geo.launch[1] + .4 + .33 * (geo.skill[1] / 240);
       rail([geo.launch[0] + .36, sy0, geo.launch[0] + .36, sy1], .07, .08, .08, brass);
     }
+    // a skill-shot LED meter up the shooter lane: segments light as the plunger comes back, gold ones are the skill window
+    const SEGMENTS = 12, skillWin = geo.skill || [197, 228];
+    const ledMeter = Array.from({ length: SEGMENTS }, (_, k) => {
+      const lo = 240 * k / SEGMENTS, hi = 240 * (k + 1) / SEGMENTS;
+      const gold = hi > skillWin[0] && lo <= skillWin[1];
+      const m = new T.MeshBasicMaterial({ color: '#2a2450', transparent: true, opacity: .9, depthWrite: false });
+      const seg = new T.Mesh(new T.PlaneGeometry(.26, .11), m);
+      seg.rotation.x = -Math.PI / 2;
+      seg.position.set(geo.launch[0], .025, geo.launch[1] - .55 - k * .19);
+      scene.add(seg);
+      return { m, lo, gold };
+    });
+    // pulsing arrows over the toys the running mission counts
+    const missionArrowGeo = new T.ConeGeometry(.16, .34, 4);
+    missionArrowGeo.rotateX(Math.PI);
+    const missionArrowMat = new T.MeshBasicMaterial({ color: palette.gold, transparent: true, opacity: .9 });
+    const missionArrows = [];
+    let missionKind = '';
+    // cabinet trim: a dark apron over the drain, an arch over the top, and a faint streak on the glass
+    {
+      const trim = material('#141029', .3, .55), edge = brass;
+      const apronRight = Math.min(geo.launch[0] - .45, 9);
+      const apron = box(apronRight + .3, .95, .14, trim, (apronRight - .3) / 2, 16.95, .07);
+      apron.castShadow = false;
+      rail([-.15, 16.47, apronRight, 16.47], .05, .05, .15, edge);
+      for (const x of [.6, apronRight - .6]) disc(x, 16.95, .06, .03, .155, chrome);
+      const arch = new T.Shape();
+      arch.moveTo(-.5, -1.4); arch.lineTo(10.5, -1.4); arch.lineTo(10.5, -.3);
+      arch.quadraticCurveTo(5, -1.15, -.5, -.3); arch.lineTo(-.5, -1.4);
+      const archGeo = new T.ShapeGeometry(arch);
+      archGeo.rotateX(Math.PI / 2);
+      const archMat = material('#141029', .3, .55);
+      archMat.side = T.DoubleSide;
+      const archMesh = new T.Mesh(archGeo, archMat);
+      archMesh.position.y = .36;
+      scene.add(archMesh);
+      if (!lighting.low) {
+        const cv = document.createElement('canvas');
+        cv.width = 128; cv.height = 256;
+        const c2 = cv.getContext('2d'), grad = c2.createLinearGradient(0, 0, 128, 256);
+        grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(.42, 'rgba(255,255,255,0)');
+        grad.addColorStop(.5, 'rgba(255,255,255,.55)'); grad.addColorStop(.56, 'rgba(255,255,255,0)');
+        grad.addColorStop(.7, 'rgba(255,255,255,0)'); grad.addColorStop(.74, 'rgba(255,255,255,.3)'); grad.addColorStop(.77, 'rgba(255,255,255,0)');
+        c2.fillStyle = grad; c2.fillRect(0, 0, 128, 256);
+        const t = new T.CanvasTexture(cv);
+        extraTextures.push(t);
+        const glass = new T.Mesh(new T.PlaneGeometry(10.4, 17.6), new T.MeshBasicMaterial({ map: t, transparent: true, opacity: .07, depthWrite: false, blending: T.AdditiveBlending }));
+        glass.rotation.x = -Math.PI / 2;
+        glass.position.set(5, 1.6, 8.5);
+        glass.renderOrder = 10;
+        scene.add(glass);
+      }
+    }
+    // TILT: a red wash over the bed while the lamps are dead
+    const tiltWash = new T.Mesh(new T.PlaneGeometry(10.4, 17.8), new T.MeshBasicMaterial({ color: '#ff2020', transparent: true, opacity: 0, depthWrite: false }));
+    tiltWash.rotation.x = -Math.PI / 2;
+    tiltWash.position.set(5, .2, 8.5);
+    tiltWash.visible = false;
+    scene.add(tiltWash);
+    // an optional cabinet view: a perspective camera tilted toward the player, which shows off the ramps and toys
+    const cabinetCam = new T.PerspectiveCamera(34, 1, .5, 120);
+    const camJolt = { x: 0, z: 0, at: -1e9, ev: -1 };
+    let cabinetOn = null;
     const canvas = renderer.domElement;
     canvas.className = 'pb-three';
     stage.prepend(canvas);
@@ -1427,9 +1590,19 @@
     return {
       draw(row, ball, flash, trail = [], gate = 0, others = [], idle = false, flipAt = [0, 0]) {
         if (!size.w || !size.h) return;
-        if (width !== size.w || height !== size.h) {
+        const wantCabinet = !!game?.opts?.cabinet;
+        if (width !== size.w || height !== size.h || wantCabinet !== cabinetOn) {
+          cabinetOn = wantCabinet;
           width = size.w;
           height = size.h;
+          // the cabinet camera leans back 30° from straight down and stands far enough off to fit the whole table
+          const aspect = width / height, tilt = .52, half = Math.tan(17 * Math.PI / 180);
+          const dist = Math.max(9.6 / half, 5.75 / (half * aspect));
+          cabinetCam.aspect = aspect;
+          cabinetCam.position.set(5, dist * Math.cos(tilt), 8.9 + dist * Math.sin(tilt));
+          cabinetCam.lookAt(5, 0, 8.9);
+          cabinetCam.updateProjectionMatrix();
+          cabinetCam.userData.base = cabinetCam.position.clone();
           renderer.setSize(width, height, false);
           const halfHeight = Math.max(9.35, 5.5 * height / width);
           camera.top = halfHeight;
@@ -1437,6 +1610,18 @@
           camera.left = -halfHeight * width / height;
           camera.right = -camera.left;
           camera.updateProjectionMatrix();
+        }
+        const view = cabinetOn ? cabinetCam : camera;
+        // a nudge or tilt jolts the camera a little and it springs back
+        if (!still && row[EVENT_ID] !== camJolt.ev && ['nudge', 'danger', 'tilt'].includes(row[EVENT])) {
+          const side = row[EVENT_ID] % 2 ? 1 : -1, force = row[EVENT] === 'nudge' ? .14 : .26;
+          Object.assign(camJolt, { x: side * force, z: -force * .7, at: performance.now() });
+        }
+        camJolt.ev = row[EVENT_ID];
+        {
+          const age = (performance.now() - camJolt.at) / 420, k = age < 1 ? Math.exp(-4 * age) * Math.cos(age * 18) : 0;
+          const base = view.userData.base;
+          view.position.set(base.x + camJolt.x * k, base.y, base.z + camJolt.z * k);
         }
         dots.forEach((dot, i) => {
           const hot = row[OTHERS]?.length > 0 || row[COMBO] >= 3;
@@ -1659,10 +1844,28 @@
           });
         }
         if (gateFlap) gateFlap.rotation.y = -(Math.PI / 2 - 1.25 * gate);
-        while (extraBalls.length < others.length) extraBalls.push(mesh(new T.SphereGeometry(geo.radius, 20, 14), ballSteel, 0, 0, 0));
-        extraBalls.forEach((m, i) => {
-          m.visible = i < others.length;
-          if (m.visible) m.position.set(others[i][0], geo.radius + others[i][2], Math.min(17.25, others[i][1]));
+        while (extraBalls.length < others.length) extraBalls.push(addExtraBall());
+        const saveOnAll = saveLampOn(row, tNow, still);
+        extraBalls.forEach((e, i) => {
+          e.visible = i < others.length;
+          if (!e.visible) { e.m.userData.at = null; return; }
+          const [ox, oy, oz] = others[i], oz2 = Math.max(0, oz || 0), bz = Math.min(17.25, oy);
+          const prev = e.m.userData.at, speed = prev ? Math.hypot(ox - prev[0], oy - prev[1]) : 0;
+          e.m.position.set(ox, geo.radius + oz2, bz);
+          if (!still) rollBall(e.m, ox, oy, oz2);
+          else e.m.userData.at = [ox, oy, oz2];
+          e.shadow.visible = true;
+          e.shadow.position.set(ox + .06 + oz2 * .06, .016, bz + .06 + oz2 * .06);
+          e.shadow.scale.setScalar(1 + oz2 * .18);
+          e.shadow.material.opacity = Math.max(.18, .44 - oz2 * .12);
+          e.glow.visible = speed > .12 && !still;
+          if (e.glow.visible) {
+            e.glow.material.opacity = Math.min(.4, speed * .8);
+            e.glow.scale.setScalar(.6 + Math.min(speed, .6) * 1.6);
+            e.glow.position.set(ox, .03, bz);
+          }
+          e.save.visible = saveOnAll;
+          e.save.position.set(ox, geo.radius + oz2, bz);
         });
         {
           const last = trail[trail.length - 1];
@@ -1682,9 +1885,16 @@
           }
           const saveBubbleOn = saveLampOn(row, tNow, still);
           bubble.visible = visibleBall && saveBubbleOn;
-          bubble.position.set(ball[0], (heldBall ? geo.radius * .68 : geo.radius) + ball[2], bz);
+          bubble.position.set(ball[0], (heldBall ? geo.radius * .45 : geo.radius) + ball[2], bz);
           sphere.visible = visibleBall;
-          sphere.position.set(ball[0], (heldBall ? geo.radius * .68 : geo.radius) + ball[2], bz);
+          // a caught ball drops into its pocket: it sinks and shrinks a little while it is held
+          const sink = heldBall ? 1 : 0;
+          sphere.userData.sink = (sphere.userData.sink ?? 0) + (sink - (sphere.userData.sink ?? 0)) * (still ? 1 : .25);
+          const k = sphere.userData.sink;
+          sphere.scale.setScalar(1 - .22 * k);
+          sphere.position.set(ball[0], geo.radius * (1 - .55 * k) + ball[2], bz);
+          if (visibleBall && !still && !heldBall) rollBall(sphere, ball[0], ball[1], ball[2]);
+          else sphere.userData.at = null;
         }
         moverMeshes.forEach((m, i) => { const p = row[STATS]?.movers?.[i]; if (p) m.position.set(p[0], .3, p[1]); });
         paddles.forEach((paddle, i) => { paddle.rotation.y = -(i < 2 ? ball[3 + i] : row[STATS]?.flips2?.[i - 2] ?? geo.flips[i][2]); });
@@ -1715,13 +1925,63 @@
           m.emissiveIntensity = hit ? 1.8 + pulse : glow ? pulse : 0;
         }
         // idle redraws are deliberate, slow ones: renderStill keeps them out of the adaptive-resolution timing
-        if (idle) renderer.renderStill(scene, camera); else renderer.render(scene, camera);
+        // the side rails glow with the table's mood; TILT kills the lamps under a red wash
+        {
+          const mood = row[TILT] || still ? null : row[OTHERS]?.length ? palette.teal : row[JACKPOT] > 0 ? palette.gold : row[COMBO] >= 2 ? '#ff78bc' : null;
+          const beat = .5 + .5 * Math.sin(tNow / 210);
+          auraRail.emissive.set(mood || '#000000');
+          auraRail.emissiveIntensity = mood ? .35 + .5 * beat : 0;
+          auraStrips.forEach((strip) => {
+            strip.visible = !!mood;
+            if (mood) { strip.material.color.set(mood); strip.material.opacity = .25 + .35 * beat; }
+          });
+          tiltWash.visible = !!row[TILT];
+          if (row[TILT]) tiltWash.material.opacity = still ? .16 : .12 + .06 * Math.sin(tNow / 260);
+          if (row[TILT]) {
+            for (const { m } of lights) m.emissiveIntensity = 0;
+            lampMeshes.forEach((l) => { l.material.opacity = 0; });
+          }
+        }
+        // skill-shot LED meter
+        {
+          const charge = row[STAGED] ? row[CHARGE] : 0, inWin = charge >= skillWin[0] && charge <= skillWin[1];
+          const blink = still || Math.floor(tNow / 110) % 2 === 0;
+          ledMeter.forEach(({ m, lo, gold }) => {
+            const on = charge > lo;
+            m.color.set(on ? (inWin && gold ? (blink ? '#fff4c2' : palette.gold) : gold ? palette.gold : palette.teal) : gold ? '#5a4a22' : '#2a2450');
+            m.opacity = on ? 1 : row[STAGED] ? .85 : .45;
+          });
+        }
+        // mission arrows bob over the toys that count
+        {
+          const kind = row[TILT] ? '' : row[STATS]?.mission?.[4] || '';
+          if (kind !== missionKind) {
+            missionKind = kind;
+            const spots = missionSpots(geo, kind);
+            while (missionArrows.length < spots.length) {
+              const a = new T.Mesh(missionArrowGeo, missionArrowMat);
+              scene.add(a);
+              missionArrows.push(a);
+            }
+            missionArrows.forEach((a, i) => { a.visible = i < spots.length; if (a.visible) a.userData.spot = spots[i]; });
+          }
+          const bob = still ? 0 : .12 * Math.sin(tNow / 180);
+          missionArrowMat.opacity = still ? .9 : .65 + .3 * Math.sin(tNow / 140);
+          missionArrows.forEach((a) => {
+            if (!a.visible) return;
+            const [mx, my] = a.userData.spot;
+            a.position.set(mx, 1.05 + bob, my);
+            if (!still) a.rotation.y = tNow / 500;
+          });
+        }
+        if (idle) renderer.renderStill(scene, view); else renderer.render(scene, view);
       },
       dispose() {
         lighting.key.shadow.map?.dispose();
         lighting.dispose();
         texture.dispose();
-        lampMeshes.forEach((m) => m.material.map.dispose());
+        glyphTextures.forEach((t) => t.dispose());
+        extraTextures.forEach((t) => t?.dispose());
         const materials = new Set();
         scene.traverse((obj) => {
           obj.geometry?.dispose();
@@ -1773,11 +2033,13 @@
           <button type="button" data-opt="lefty" aria-pressed="false" title="Put Launch on the left">↔ Left-handed</button>
           <button type="button" data-opt="contrast" aria-pressed="false" title="Stronger contrast and saturation">◐ Contrast</button>
           <button type="button" data-opt="cb" aria-pressed="false" title="Colour-blind safe palette (applies from the next game)">🎨 Colour-safe</button>
+          <button type="button" data-opt="cabinet" aria-pressed="false" title="Tilt the 3D camera like a real cabinet">📐 Cabinet view</button>
           <button type="button" class="pb-edit" hidden title="Back to the table editor">🛠️ Edit this table</button>
         </div>
         <ol class="pb-standings" aria-label="Scores" hidden></ol>
         <div class="pb-run" hidden><span class="pb-caption">Run highlights</span><p></p></div>
         <div class="pb-top" hidden><span class="pb-caption">Top scores</span><ol></ol></div>
+        <p class="pb-features" hidden></p>
       </section>`;
     const root = arena.querySelector('.pb-cabinet');
     // display / control options, remembered on this device
@@ -1821,8 +2083,18 @@
       s.className = 'pb-popup'; s.setAttribute('aria-hidden', 'true'); s.hidden = true;
       stage.appendChild(s); return s;
     })];
-    const g = game = { root, stage, find, listeners, trail: [], sources: new Map(), pulls: new Map(), held: 0, tick: -1, flashAt: 0, flipAt: [0, 0], popPool, popNext: 0 };
+    const g = game = { root, stage, find, listeners, trail: [], sources: new Map(), pulls: new Map(), swipes: new Map(), held: 0, tick: -1, flashAt: 0, flipAt: [0, 0], popPool, popNext: 0, opts };
     const on = (target, event, handler) => target.addEventListener(event, handler, { signal: listeners.signal });
+    // spectating: a finished player or a watcher taps a standings row to follow that table
+    on(find('standings'), 'click', (e) => {
+      const pid = e.target.closest('[data-pid]')?.dataset.pid;
+      if (!pid || !g.tables?.[pid]) return;
+      g.watch = pid === g.me ? null : pid;
+      g.standingsKey = '';
+      g.trail.length = 0;
+      g.ball = null;
+      if (g.lastData) receive(g, g.lastData, true);
+    });
     const setHeld = () => {
       const previous = g.held;
       g.held = [...g.sources.values()].reduce((mask, value) => mask | value, 0);
@@ -1833,7 +2105,7 @@
         if (pressed & 1) g.flipAt[0] = performance.now();
         if (pressed & 2) g.flipAt[1] = performance.now();
         if (flip && g.enabled && !g.ctx.readOnly) g.ctx.sfx(pressed ? 'pflip' : 'pflipup');
-        if (pressed) navigator.vibrate?.(6);
+        if (pressed) { navigator.vibrate?.(6); rumble(40, .15, .35); }
         send(g, {}, true);
       }
       paintControls(g);
@@ -1890,15 +2162,29 @@
     bindPointer(stage, (e, key) => {
       const rect = stage.getBoundingClientRect();
       const x = (e.clientX - rect.left) / rect.width;
-      press(key, x < .5 ? 1 : 2);
       const y = (e.clientY - rect.top) / rect.height;
-      if (g.sources.has(key) && g.row[STAGED] && x >= .82 && x <= .95 && y >= .78 && y <= .95) {
+      // a touch on the plunger is a pull, not a right flip
+      if (g.enabled && g.row?.[STAGED] && x >= .82 && x <= .95 && y >= .78 && y <= .95) {
         g.pulls.set(key, e.clientY);
         g.find('pull').hidden = false;
+        return;
       }
+      press(key, x < .5 ? 1 : 2);
+      if (e.pointerType !== 'mouse') g.swipes.set(key, { x: e.clientX, y: e.clientY, at: performance.now() });
     });
+    on(stage, 'pointerup', (e) => g.swipes.delete(source(e)));
     on(stage, 'pointermove', (e) => {
       const key = source(e);
+      // a quick swipe up or sideways on the table nudges it (one nudge per swipe)
+      const swipe = g.swipes.get(key);
+      if (swipe) {
+        const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+        if (performance.now() - swipe.at > 320) g.swipes.delete(key);
+        else if (Math.hypot(dx, dy) > 46 && (dy < 0 || Math.abs(dx) > Math.abs(dy))) {
+          g.swipes.delete(key);
+          if (g.enabled && !g.row[STAGED] && !g.row[TILT]) send(g, { nudge: Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? -1 : 1) : 2 }, true);
+        }
+      }
       const startY = g.pulls.get(key);
       if (startY === undefined || e.clientY - startY < 10) return;
       g.pulls.delete(key);
@@ -1932,6 +2218,14 @@
     g.raf = requestAnimationFrame((now) => draw(g, now));
   }
 
+  // controller haptics: the first connected gamepad with a rumble motor
+  function rumble(ms, strong, weak) {
+    try {
+      const pad = [...(navigator.getGamepads?.() || [])].find((p) => p?.vibrationActuator);
+      pad?.vibrationActuator.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {});
+    } catch {}
+  }
+
   function send(g, extra = {}, keep = false) {
     if (g.enabled && g.row) g.ctx.input({ epoch: g.epoch, ball: g.row[BALLS], held: g.held, ...extra }, keep);
   }
@@ -1948,6 +2242,10 @@
   function paintControls(g) {
     if (!g.row) return;
     g.find('pull').hidden = !g.enabled || !g.row[STAGED] || !!(g.held & 4);
+    // the plunger hint names the lane lit for the skill shot
+    const lanes = g.geo?.lanes?.length || 0, li = g.row[STATS]?.skill_lane;
+    const lane = !lanes || li == null ? null : lanes === 3 ? ['left', 'middle', 'right'][li] : `#${li + 1}`;
+    setText(g.find('pull'), lane ? `Pull ↓ ⭐ ${lane} lane` : 'Pull ↓');
     for (const button of g.root.querySelectorAll('button[data-control]')) {
       const control = Number(button.dataset.control);
       button.disabled = !g.enabled || (control === 4 ? !g.row[STAGED] : !!g.row[TILT] || control < 0 && !!g.row[STAGED]);
@@ -1973,6 +2271,7 @@
     setText(find('score'), Math.round(g.scoreShown).toLocaleString());
     setText(find('balls'), g.mode === 'practice' || g.mode === 'timeattack' ? '∞' : row[BALLS]);
     find('nudges').classList.toggle('warn', !row[TILT] && row[NUDGES] >= 2);
+    find('nudges').classList.toggle('urgent', g.mode === 'timeattack' && row[BALLS] > 0 && (row[STATS]?.clock ?? 99) <= 10);
     const nextExtra = (g.extra || []).find((v) => v > row[SCORE]);
     const timer = g.mode === 'timeattack' ? ` · ⏱ ${clockText(row[STATS]?.clock ?? 0)}` : '';
     setText(find('nudges'), row[TILT] ? 'Tilted' : g.mode === 'zen' ? 'Zen · no tilt' : g.mode === 'practice' ? 'Practice · not scored' :
@@ -2015,7 +2314,7 @@
     meter.classList.toggle('in-band', inBand);
     const meterText = inBand ? 'Skill shot window' : `${Math.round(100 * row[CHARGE] / 240)}% power`;
     if (meter.getAttribute('aria-valuetext') !== meterText) meter.setAttribute('aria-valuetext', meterText);
-    find('best-tile').hidden = !g.solo;
+    find('best-tile').hidden = !g.me || g.viewer !== g.me;
     const chase = chaseText(g, row[SCORE]);
     setText(find('best'), g.best === null ? '—' : chase || g.best.toLocaleString());
     find('best-tile').classList.toggle('chasing', !!chase);
@@ -2025,13 +2324,25 @@
     list.hidden = g.solo || Object.keys(g.tables).length < 2;
     if (!list.hidden) {
       const entries = Object.entries(g.tables).sort((a, b) => b[1][SCORE] - a[1][SCORE]);
-      const items = entries.map(([pid, other]) =>
-        `${g.ctx.player(pid)?.name || 'Player'} · ${other[SCORE].toLocaleString()} · ${other[BALLS]} left`);
+      // once your own run is over (or you are only watching), each live table is a button to follow it
+      const canWatch = !g.me || !g.tables[g.me]?.[BALLS];
+      const items = entries.map(([pid, other]) => [pid,
+        `${g.ctx.player(pid)?.name || 'Player'} · ${other[SCORE].toLocaleString()} · ${other[BALLS]} left`,
+        canWatch && (other[BALLS] > 0 || pid === g.me) && pid !== g.viewer, pid === g.viewer]);
       if (JSON.stringify(items) !== g.standingsKey) {
         g.standingsKey = JSON.stringify(items);
-        list.replaceChildren(...items.map((text) => {
+        list.classList.toggle('watching', canWatch);
+        list.replaceChildren(...items.map(([pid, text, watchable, shown]) => {
           const item = document.createElement('li');
-          item.textContent = text;
+          item.classList.toggle('shown', shown && canWatch);
+          if (watchable) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.dataset.pid = pid;
+            b.textContent = (pid === g.me ? '↩ ' : '👁 ') + text;
+            b.title = pid === g.me ? 'Back to your table' : 'Watch this table';
+            item.append(b);
+          } else item.textContent = (shown && canWatch ? '👁 ' : '') + text;
           return item;
         }));
       }
@@ -2046,7 +2357,7 @@
       setText(run.querySelector('p'), bits.length ? bits.join(' · ') : 'No jackpots this time - light the ramp next run!');
     }
     const top = find('top');
-    top.hidden = !g.solo || !g.over || !g.topScores?.length;
+    top.hidden = !g.me || !g.over || !g.topScores?.length;
     if (!top.hidden) {
       const items = g.topScores.map(value => value.toLocaleString());
       if (JSON.stringify(items) !== g.topKey) {
@@ -2168,9 +2479,10 @@
       g.stage.classList.add('thump');
     }
     if (g.me === g.viewer) {
-      if (/^(bumper|sling|bash)/.test(row[EVENT])) navigator.vibrate?.(12);
-      else if (['jackpot', 'super', 'extra', 'bash_burst'].includes(row[EVENT])) navigator.vibrate?.([30, 40, 30, 40, 60]);
-      else if (['ramp', 'ramp_base', 'kickback'].includes(row[EVENT])) navigator.vibrate?.(30);
+      if (/^(bumper|sling|bash)/.test(row[EVENT])) { navigator.vibrate?.(12); rumble(70, .35, .6); }
+      else if (['jackpot', 'super', 'extra', 'bash_burst', 'multiball', 'wizard'].includes(row[EVENT])) { navigator.vibrate?.([30, 40, 30, 40, 60]); rumble(420, 1, .8); }
+      else if (['ramp', 'ramp_base', 'kickback'].includes(row[EVENT])) { navigator.vibrate?.(30); rumble(120, .5, .4); }
+      else if (['nudge', 'danger', 'tilt'].includes(row[EVENT])) rumble(row[EVENT] === 'nudge' ? 90 : 260, .8, .3);
     }
   }
 
@@ -2197,15 +2509,18 @@
     }
     g.spinSeen = now;
     const whirl = Math.min(1, (g.spinRate || 0) / 6);
-    Snd.bed('pin-whir', (K, dst) => {
+    const whirBed = Snd.bed('pin-whir', (K, dst) => {
       const o = K.ctx.createOscillator(), gain = K.ctx.createGain();
       o.type = 'triangle'; o.frequency.value = 220; gain.gain.value = 0;
       o.connect(gain).connect(dst); o.start();
       return {
-        set(level) { const t = K.ctx.currentTime; gain.gain.setTargetAtTime(level * .05, t, .05); o.frequency.setTargetAtTime(200 + level * 420, t, .05); },
+        set(level, rush = 0) { const t = K.ctx.currentTime; gain.gain.setTargetAtTime(level * .05, t, .05); o.frequency.setTargetAtTime(200 + level * 420 + rush * 360, t, .05); },
         stop() { try { o.stop(); o.disconnect(); } catch {} },
       };
-    }).set(whirl > .12 ? whirl : 0);
+    });
+    // during a spinner hurry-up the whir keeps going and climbs in pitch as the clock runs out
+    const rush = !row[TILT] && row[HURRY] > 0 ? 1 - Math.min(1, row[HURRY] / 8) : -1;
+    whirBed.set(rush >= 0 ? Math.max(whirl, .3 + .3 * rush) : whirl > .12 ? whirl : 0, Math.max(0, rush));
     // the magnet hums while it is energised
     Snd.bed('pin-hum', (K, dst) => {
       const o = K.ctx.createOscillator(), gain = K.ctx.createGain();
@@ -2218,11 +2533,16 @@
     }).set(row[STATS]?.magnet === 2 && !row[TILT] ? 1 : 0);
   }
 
-  function receive(g, data) {
-    if (!g || data?.pin !== g.run || data.tick < g.tick) return;
+  function receive(g, data, rewatch = false) {
+    if (!g || data?.pin !== g.run || data.tick < g.tick && !rewatch) return;
     g.tick = data.tick;
     g.tables = data.tables;
-    const viewer = g.me || (data.tables[g.viewer] ? g.viewer : Object.keys(data.tables)[0]);
+    g.lastData = data;
+    // a player still in the run always sees their own table; once out (or watching) they may follow another one
+    const mine = g.me && data.tables[g.me];
+    const canWatch = !mine || !mine[BALLS];
+    if (g.watch && (!canWatch || !data.tables[g.watch])) g.watch = null;
+    const viewer = (canWatch && g.watch) || g.me || (data.tables[g.viewer] ? g.viewer : Object.keys(data.tables)[0]);
     const row = data.tables[viewer];
     if (!row) {
       g.row = null;
@@ -2241,6 +2561,11 @@
       const ending = (now, before) => now > 0 && now <= 3 && before > now;
       if (!row[TILT] && ((!row[OTHERS]?.length && ending(row[JACKPOT], prior[JACKPOT])) ||
           ending(row[HURRY], prior[HURRY]))) g.ctx.sfx('ptick');
+    }
+    // Time Attack: the last ten seconds tick, louder in the last three
+    const clock = row[STATS]?.clock, before = prior?.[STATS]?.clock;
+    if (prior && viewer === g.me && !g.ctx.readOnly && g.mode === 'timeattack' && clock > 0 && clock <= 10 && before > clock) {
+      g.ctx.sfx(clock <= 3 ? 'alarm' : 'ptick');
     }
     if (prior && viewer === g.me && !g.ctx.readOnly && prior[BANK] && prior[BANK] === (1 << targetCount(prior)) - 1 && row[BANK] === 0) g.ctx.sfx('pbank');
     // the last nudge before tilt: a warning buzz for the player
@@ -2271,24 +2596,25 @@
     }
     // the plunger lets go: a spring thwack as the ball shoots up the lane
     if (prior && prior[STAGED] && !row[STAGED] && prior[BALLS] === row[BALLS] && viewer === g.me && !g.ctx.readOnly) g.ctx.sfx('plaunch');
-    g.enabled = !!(g.active && g.me && row[BALLS]);
+    g.enabled = !!(g.active && g.me && viewer === g.me && row[BALLS]);
     if (!g.enabled || row[TILT] && !prior?.[TILT]) clearControls(g);
     g.row = row;
     if (prior !== row) g.receivedAt = performance.now();
     ambience(g, row, prior, viewer);
-    if (g.over && g.solo && g.me && !row[BALLS] && !g.topSaved && g.mode !== 'practice') {
+    // personal bests and the top five are kept for every run you play, solo or against others
+    if (g.over && mine && !mine[BALLS] && !g.topSaved && g.mode !== 'practice') {
       g.topSaved = true;
       const saved = load(topKey(g));
       const entries = (Array.isArray(saved) ? saved : [])
         .map(entry => Number.isSafeInteger(entry) ? { score: entry } : entry)
         .filter(entry => Number.isSafeInteger(entry?.score) && entry.run !== g.run);
-      entries.push({ run: g.run, score: row[SCORE] });
+      entries.push({ run: g.run, score: mine[SCORE] });
       const top = entries.sort((a, b) => b.score - a.score).slice(0, 5);
       g.topScores = top.map(entry => entry.score);
       store(topKey(g), top);
     }
-    if (g.over && g.solo && g.me && !row[BALLS] && g.mode !== 'practice' && (g.best === null || row[SCORE] > g.best)) {
-      g.best = row[SCORE];
+    if (g.over && mine && !mine[BALLS] && g.mode !== 'practice' && (g.best === null || mine[SCORE] > g.best)) {
+      g.best = mine[SCORE];
       g.record = true;
       store(bestKey(g), g.best);
     }
@@ -2392,6 +2718,29 @@
         band.style.left = `${100 * data.layout.skill[0] / 240}%`;
         band.style.width = `${100 * (data.layout.skill[1] - data.layout.skill[0] + 1) / 240}%`;
         initRenderer(g, data.layout);
+        // custom and curated tables: a one-line list of the toys this table has, so the rules aren't a surprise
+        if (!['golden', 'neon', 'star'].includes(g.table)) {
+          const L = data.layout, n = (a) => (Array.isArray(a) ? a.length : a ? 1 : 0);
+          const bits = [
+            n(L.bashes) && `💥 ${n(L.bashes)} Bash Core${n(L.bashes) > 1 ? 's' : ''} (3 hits overload)`,
+            n(L.boosts) && `⏩ ${n(L.boosts)} Boost Pad${n(L.boosts) > 1 ? 's' : ''}`,
+            L.portals && '🌀 Portals',
+            L.magnet && '🧲 Magnet',
+            L.ramp && '🛤️ Ramp (drop the targets to light it)',
+            L.orbit && '🔄 Orbit',
+            L.subway && '🚇 Subway',
+            L.saucer && '🥣 Scoop',
+            n(L.holes) && `🕳️ ${n(L.holes)} Kicker hole${n(L.holes) > 1 ? 's' : ''}`,
+            n(L.movers) && `↔️ Moving target${n(L.movers) > 1 ? 's' : ''}`,
+            L.spinner && '🌀 Spinner (hurry-up)',
+            n(L.flaps) && '🚪 One-way flaps',
+            n(L.flips) > 2 && `🏓 ${n(L.flips)} flippers`,
+            L.outlane && '🦵 Kickback',
+          ].filter(Boolean);
+          const el = g.find('features');
+          el.hidden = !bits.length;
+          setText(el, bits.length ? `On this table: ${bits.join(' · ')}` : '');
+        }
         const glassStyle = data.layout.theme === 'neon' ? 'neon' : g.table === 'star' ? 'star' : 'golden';
         g.glass = glassArt(g.find('marquee'), glassStyle);
       }
@@ -2403,7 +2752,7 @@
       g.epoch = data.epoch;
       if (data.tick >= g.tick) receive(g, data);
       else if (g.row) {
-        g.enabled = !!(g.active && g.me && g.row[BALLS]);
+        g.enabled = !!(g.active && g.me && g.viewer === g.me && g.row[BALLS]);
         updateHud(g, g.row);
       }
     },

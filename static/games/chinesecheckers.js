@@ -4,7 +4,9 @@
 UI.chinesecheckers = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const HOP_MS = 230;
+  const HINT_IDLE_MS = 3500;
   let S, ctx, svg, defs, gZones, gHoles, gPath, gPegs, gFx, sel = null, shownKey = null, anim = 0, rot = null, xy = [], drag = null, noClick = 0;
+  let hintTimer = 0, hintShown = false, turnKey = null;
   const grads = new Map();
   const $ = (id) => document.getElementById(id);
   const mk = (tag, attrs = {}, parent) => {
@@ -19,6 +21,7 @@ UI.chinesecheckers = (() => {
     main.innerHTML = '<div class="zc-wrap"><svg class="zc-board" id="zcBoard" role="group" aria-label="Chinese Checkers star board"></svg></div>';
     side.innerHTML = `<div class="panel">
       <div id="zcSeats" class="zc-seats"></div>
+      <div id="zcCap" class="zc-cap"><div class="zc-cap-bar"><i></i></div><span id="zcCapTxt" class="zc-cap-txt"></span></div>
       <p id="zcHint" class="hint left"></p>
       <p id="zcInfo" class="hint left zc-info"></p></div>`;
     svg = $('zcBoard');
@@ -56,9 +59,40 @@ UI.chinesecheckers = (() => {
     return grads.get(color);
   }
 
-  function unmount() { cancelAnimationFrame(anim); anim = 0; }
+  function unmount() { cancelAnimationFrame(anim); anim = 0; clearTimeout(hintTimer); hintTimer = 0; hintShown = false; turnKey = null; }
 
-  const colorOf = (seat) => ctx.player(S.chinesecheckers.seats[seat])?.color || '#ccc';
+  function pathHops(path) {
+    if (!path || path.length < 2) return 0;
+    const [a, b] = [xy[path[0]], xy[path[1]]];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]) > 1.5 ? path.length - 1 : 0;
+  }
+
+  function bestHopChain(moves) {
+    let best = null;
+    for (const s in moves) {
+      for (const d in moves[s]) {
+        const path = moves[s][d], hops = pathHops(path);
+        if (hops < 2) continue;
+        const gain = xy[path[0]][1] - xy[path.at(-1)][1];
+        if (!best || hops > best.hops || (hops === best.hops && gain > best.gain)) best = { path, hops, gain };
+      }
+    }
+    return best;
+  }
+
+  function resetHintIdle(canHint) {
+    clearTimeout(hintTimer); hintTimer = 0;
+    if (!canHint) { hintShown = false; return; }
+    if (hintShown) return;
+    hintTimer = setTimeout(() => { hintShown = true; if (S) ctx.rerender(); }, HINT_IDLE_MS);
+  }
+
+  const TEAM_COLORS = [['#e11d48', '#fb923c'], ['#2563eb', '#22d3ee'], ['#10b981', '#a3e635']];
+  const colorOf = (seat) => {
+    const z = S.chinesecheckers;
+    if (z?.partners && z.teams) return TEAM_COLORS[seat % z.teams]?.[Math.floor(seat / z.teams)] || '#ccc';
+    return ctx.player(z.seats[seat])?.color || '#ccc';
+  };
   const myMoves = () => S.chinesecheckers.moves || {};
 
   // Lay the board out once per viewer: axial (q, r) → pixels, turned so the viewer's start point is at the bottom.
@@ -119,8 +153,12 @@ UI.chinesecheckers = (() => {
     const key = z.last ? `${z.count.join('.')}:${z.last.path.join('-')}` : 'start';
     const fresh = shownKey !== null && key !== shownKey && z.last;
     shownKey = key;
+    const curTurnKey = `${S.turn || ''}:${z.count.join('.')}:${S.phase}`;
+    if (curTurnKey !== turnKey) { turnKey = curTurnKey; hintShown = false; }
     const moves = myMoves();
     if (sel != null && !moves[sel]) sel = null;
+    const canHint = !!(S.hintsOk && ctx.myTurn && z.me != null && S.phase === 'playing' && sel == null && !drag?.live);
+    resetHintIdle(canHint);
     // holes: the ones the selected peg can reach glow
     const dests = sel != null ? moves[sel] : {};
     gHoles.querySelectorAll('.zc-hole').forEach((h) => {
@@ -138,6 +176,17 @@ UI.chinesecheckers = (() => {
       const tag = mk('g', { class: 'zc-hops' + (hops >= 4 ? ' big' : ''), transform: `translate(${x} ${y - 0.5})` }, gFx);
       mk('rect', { x: -0.36, y: -0.2, width: 0.72, height: 0.36, rx: 0.18 }, tag);
       mk('text', { y: 0.1 }, tag).textContent = `×${hops}`;
+    }
+    const chain = canHint && hintShown ? bestHopChain(moves) : null;
+    if (chain) {
+      const hg = mk('g', { class: 'zc-hint-chain' }, gFx);
+      mk('polyline', { points: chain.path.map((i) => xy[i].join(',')).join(' ') }, hg);
+      mk('circle', { cx: xy[chain.path[0]][0], cy: xy[chain.path[0]][1], r: 0.44, class: 'zc-hint-from' }, hg);
+      chain.path.slice(1, -1).forEach((i) => mk('circle', { cx: xy[i][0], cy: xy[i][1], r: 0.12, class: 'zc-hint-dot' }, hg));
+      const [hx, hy] = xy[chain.path.at(-1)];
+      const tag = mk('g', { class: 'zc-hops zc-hint-tag', transform: `translate(${hx} ${hy - 0.52})` }, hg);
+      mk('rect', { x: -0.44, y: -0.21, width: 0.88, height: 0.38, rx: 0.19 }, tag);
+      mk('text', { y: 0.09 }, tag).textContent = `💡×${chain.hops}`;
     }
     // last move: a faint trail through every hop, and a ring where it started
     gPath.innerHTML = '';
@@ -187,21 +236,43 @@ UI.chinesecheckers = (() => {
   function renderSide(z) {
     const box = $('zcSeats');
     box.innerHTML = '';
+    const myTeam = z.partners && z.teams && z.me != null ? z.me % z.teams : null;
+    const most = Math.max(...z.count);
+    const late = most >= 100;
     z.seats.forEach((pid, i) => {
       const p = ctx.player(pid);
-      const row = ctx.el('div', 'zc-seat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : '') + (i === z.me ? ' me' : ''));
+      const team = z.partners && z.teams ? i % z.teams : null;
+      const isPartner = myTeam != null && team === myTeam && i !== z.me;
+      const row = ctx.el('div', 'zc-seat' + (S.turn === pid && S.phase === 'playing' ? ' turn' : '') + (i === z.me ? ' me' : '') + (isPartner ? ' partner' : ''));
       const dot = ctx.el('span', 'zc-dot'); dot.style.background = colorOf(i);
+      const nameWrap = ctx.el('span', 'zc-name');
+      if (team != null) {
+        const badge = ctx.el('span', 'zc-team', `T${team + 1}`);
+        badge.style.setProperty('--tc', TEAM_COLORS[team][0]);
+        nameWrap.append(badge);
+      }
+      nameWrap.append((p?.name || 'Player') + (i === z.me ? ' (you)' : isPartner ? ' (partner)' : ''));
       const bar = ctx.el('span', 'zc-bar'); const fill = ctx.el('i'); fill.style.width = `${(100 * z.home[i]) / z.pegs}%`; fill.style.background = colorOf(i); bar.append(fill);
-      row.append(dot, ctx.el('span', 'zc-name', (p?.name || 'Player') + (i === z.me ? ' (you)' : '')), bar, ctx.el('span', 'zc-home', `${z.home[i]}/${z.pegs}`));
+      const scoreText = late ? `${z.home[i]}/${z.pegs} · ${z.count[i]}` : `${z.home[i]}/${z.pegs}`;
+      row.append(dot, nameWrap, bar, ctx.el('span', 'zc-home', scoreText));
       box.append(row);
     });
+    const capWrap = $('zcCap');
+    if (capWrap) {
+      const pct = Math.min(100, (100 * most) / z.cap);
+      capWrap.classList.toggle('late', late);
+      capWrap.querySelector('.zc-cap-bar i').style.width = `${pct}%`;
+      const moveNum = Math.min(most + 1, z.cap);
+      $('zcCapTxt').textContent = late
+        ? `⏳ Move ${moveNum} of ${z.cap} — most pegs home wins`
+        : `Move ${moveNum} of ${z.cap}`;
+    }
     const mine = z.me != null && S.turn === z.seats[z.me] && S.phase === 'playing';
     $('zcHint').textContent = z.me == null ? 'Watching. Pegs race to the point opposite their own.'
-      : !mine ? 'Your point is at the bottom; your goal is the point at the top.'
+      : !mine ? (z.partners ? 'Partners sit opposite and win together when both sets of pegs are home.' : 'Your point is at the bottom; your goal is the point at the top.')
         : sel == null ? 'Your move: drag one of your marbles (they pulse) onto a glowing hole, or tap it then the hole.'
           : 'Drop or tap on a glowing hole to move there, or pick another marble.';
-    const most = Math.max(...z.count);
-    $('zcInfo').textContent = `${z.super ? '🚀 Super hops · ' : ''}Move ${Math.min(most + 1, z.cap)} of ${z.cap}${z.pegs === 6 ? ' · Quick (6 pegs)' : ''}`;
+    $('zcInfo').textContent = `${z.partners ? '🤝 Partners · ' : ''}${z.super ? '🚀 Super hops · ' : ''}${z.pegs === 6 ? 'Quick (6 pegs)' : 'Classic (10 pegs)'}`;
   }
 
   // ---- drag a marble onto a hole (#656). A short press with no travel stays a tap (handled by onClick).

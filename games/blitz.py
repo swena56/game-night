@@ -149,8 +149,7 @@ class Blitz(CardGame):
         if len(alive) <= 1:
             if alive:
                 return self.room.finish(self.pl(alive[0]), f"🏆 {self.nm(alive[0])} is the last one with a life and wins Blitz!")
-            best = max(range(self.n), key=lambda k: (self.lives[k], self.val(self.hands[k])))
-            return self.room.finish(self.pl(best), f"🏆 {self.nm(best)} wins Blitz!")
+            return self.room.finish(None, "🤝 No players have lives left: Blitz is a draw!", draw=True)
         self.stage = "show"
         self.pause(self.deal, 4)
 

@@ -218,10 +218,17 @@ class CardGame(Game):
                 t["turnText"] = "…"
         return {self.id: t}
 
+    def scoring_seats(self, scores):
+        """Seats still in the room, including bots and offline human stand-ins."""
+        return [k for k in range(len(scores)) if (p := self.pl(k)) is not None and not getattr(p, "quitting", False)]
+
     def win_by_score(self, scores, high=True, what="points"):
-        """Finish with the best of `scores` (one per seat), or a tie."""
-        best = max(scores) if high else min(scores)
-        top = [k for k, v in enumerate(scores) if v == best]
+        """Finish with the best eligible score (one per seat), or a tie."""
+        eligible = self.scoring_seats(scores)
+        if not eligible:
+            return self.room.finish(None, "Everyone left.")
+        best = (max if high else min)(scores[k] for k in eligible)
+        top = [k for k in eligible if scores[k] == best]
         if len(top) == 1:
             unit = what[:-1] if best in (1, -1) and what.endswith("s") else what
             return self.room.finish(self.pl(top[0]), f"🏆 {self.nm(top[0])} wins {self.name} with {best} {unit}!")

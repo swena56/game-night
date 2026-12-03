@@ -75,3 +75,12 @@
 .fp-log-row small { color: var(--muted); }
 @media (max-width: 420px) { .fp-stage { height: 56vh; } .fp-go { height: 52px; font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { .fp-pop-in, .fp-go.bite, .fp-clock.low, .fp-mood.lunge, .fp-tag.me.strike { animation: none; } }
+
+/* #1096: spectators pick an angler to follow */
+button.fp-row { width: 100%; font: inherit; color: inherit; background: none; border: 1px solid transparent; text-align: left; cursor: pointer; }
+button.fp-row:hover, button.fp-row:focus-visible { border-color: var(--line, #ffffff33); }
+.fp-row.focus { border-color: #ffe14a; background: #ffe14a14; }
+/* #1081: the lure-depth switch */
+.fp-depth { min-width: 6.5em; }
+/* #1088: the golden char / trout run callout is bigger */
+.fp-pop.big { font-size: clamp(22px, 6.4vw, 40px); white-space: normal; text-align: center; width: 92%; text-shadow: 0 2px 0 #6a3a00, 0 0 16px #ffb000; }

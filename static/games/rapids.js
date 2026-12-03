@@ -7,7 +7,8 @@
 // The server sends paddles, rock hits, waterfalls, bumps, sinks, refolds, pickups and finishes as numbered events ("ev").
 UI.rapids = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null, C = null, courseSeed = null;
-  let keyDown = null, keyUp = null, drag = null, steer = 0, sentAt = 0, keys = new Set(), braceKey = false;
+  let keyDown = null, keyUp = null, drag = null, steer = 0, sentAt = 0, keys = new Set(), braceKey = false, blurFn = null, lastFlags = 0;
+  let tapPaddle = (() => { try { return localStorage.getItem('rp.tapPaddle') !== '0'; } catch { return true; } })();
   let three = 'loading', lastSeq = -1, flash = null, holdT = 0, holdAt = 0, braced = false, lastCd = 0, sideAt = 0, shown = [];
   const STICK_PX = 70, HOLD_MS = 260;
   const $ = (id) => document.getElementById(id);
@@ -26,8 +27,11 @@ UI.rapids = (() => {
         <div class="rp-stick" id="rpStick" hidden><span></span></div></div>
       <div class="rp-bar"><span id="rpInfo" class="hint"></span><button id="rpPaddle" class="primary">🛶 Paddle</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="rpSeats"></div>
-      <p class="hint left">Drag sideways to steer, tap to paddle. Hold 🛶 to brace in white water. Keyboard: ←/→, Space, ↓.</p></div>`;
+      <p class="hint left">Drag sideways to steer, tap to paddle. Hold 🛶 to brace in white water. Keyboard: ←/→, Space, ↓.</p>
+      <label class="rp-opt"><input type="checkbox" id="rpTapPaddle"> 👆 A quick tap on the river paddles</label></div>`;
     main.querySelector('.rp').style.touchAction = 'none';
+    const tp = $('rpTapPaddle'); tp.checked = tapPaddle;
+    tp.addEventListener('change', () => { tapPaddle = tp.checked; try { localStorage.setItem('rp.tapPaddle', tapPaddle ? '1' : '0'); } catch {} });
     const btn = $('rpPaddle');
     btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch {} press(); });
     btn.addEventListener('pointerup', (e) => { e.preventDefault(); release(); });
@@ -42,14 +46,16 @@ UI.rapids = (() => {
     stage.addEventListener('pointermove', (e) => {
       if (!drag) return;
       let dx = e.clientX - drag.x;
-      if (Math.abs(dx) > 8 || Math.abs(e.clientY - drag.y) > 8) drag.moved = true;
+      drag.lx = e.clientX; drag.ly = e.clientY;
+      if (Math.abs(dx) > 5 || Math.abs(e.clientY - drag.y) > 5) drag.moved = true;
       dx = Math.max(-STICK_PX, Math.min(STICK_PX, dx));
       showStick(drag.x, drag.y, dx);
       setSteer(dx / STICK_PX);
     });
     const up = () => {
       if (!drag) return;
-      if (!drag.moved && performance.now() - drag.at < 300) paddle();
+      // (#1164) a quick, still tap paddles (and only if that's switched on): a micro-steer never burns a charge
+      if (tapPaddle && !drag.moved && performance.now() - drag.at < 220 && Math.hypot(drag.lx - drag.x, drag.ly - drag.y) <= 5) paddle();
       drag = null; $('rpStick').hidden = true;
       setSteer(0, true);
     };
@@ -67,6 +73,9 @@ UI.rapids = (() => {
     };
     addEventListener('keydown', keyDown);
     addEventListener('keyup', keyUp);
+    // (#1166) a key let go while the window was away (alt-tab, chat) must not leave the boat steering or bracing
+    blurFn = () => { if (keys.size) { keys.clear(); setSteer(0, true); } if (braceKey) { braceKey = false; setBrace(false); } };
+    addEventListener('blur', blurFn);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     three = 'loading';
@@ -76,7 +85,7 @@ UI.rapids = (() => {
 
   function unmount() {
     cancelAnimationFrame(raf); ro?.disconnect(); clearTimeout(holdT);
-    removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
+    removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp); if (blurFn) removeEventListener('blur', blurFn);
     gl?.dispose(); gl = null; flat = null; bedOn = false; window.Snd?.stopAll();
   }
 
@@ -157,7 +166,7 @@ UI.rapids = (() => {
       return [bend(s) + x / m, level(s) + y, -s + (x * d) / m];
     };
     const heading = (s) => Math.atan2(-slope(s), 1);   // the river's turn at s (yaw, radians)
-    return { ...c, SEG, segs, n, idx, width, current, white, at, heading, level, ledges };
+    return { ...c, SEG, segs, n, idx, width, current, white, at, heading, level, ledges, bend };
   }
 
   // the 3D view once three.js is in and the course is known; the flat strip if 3D can't run
@@ -217,6 +226,7 @@ UI.rapids = (() => {
   };
   let bedOn = false;
   function river(level) {
+    if (S?.paused || document.hidden) level = 0;      // (#1175) no rushing water under a pause or in a hidden tab
     if (!(level > 0) && !bedOn) return;
     bedOn = level > 0;
     const b = window.Snd?.bed('rapids.river', riverBed);
@@ -237,6 +247,13 @@ UI.rapids = (() => {
     K.burst(d, t, { type: 'bandpass', f: K.R(1500, 2200), f1: 700, q: 0.8, vol: big ? 0.45 : 0.3, tau: big ? 0.35 : 0.18, dur: big ? 1 : 0.5 });
     K.burst(d, t + 0.03, { type: 'lowpass', f: 500, q: 0.7, vol: big ? 0.35 : 0.15, tau: big ? 0.3 : 0.1 });
   });
+  const suck = (x) => snd((t, K) => {
+    const d = K.at({ ...OUT, pan: pan(x) });
+    K.burst(d, t, { type: 'bandpass', f: 900, f1: 220, q: 1.4, vol: 0.28, tau: 0.4, dur: 0.6, buf: 'brown' });
+    K.sweep(d, t, { f0: 420, f1: 140, dur: 0.5, vol: 0.06, type: 'sine', attack: 0.02 });
+  });
+  const warm = () => snd((t, K) => { const d = K.at({ ...OUT, send: 0.3 }); [523, 659, 784].forEach((f, k) => K.mode(d, t + k * 0.07, f, 0.05, 0.4)); });
+  const draftCue = (x) => snd((t, K) => { const d = K.at({ ...OUT, pan: pan(x), vol: 0.7 }); K.burst(d, t, { type: 'highpass', f: 1800, f1: 3600, q: 0.6, vol: 0.12, tau: 0.25, dur: 0.35 }); });
   const gurgle = (x) => snd((t, K) => {
     const d = K.at({ ...OUT, pan: pan(x) });
     for (let k = 0; k < 5; k++) K.sweep(d, t + k * 0.12, { f0: K.R(180, 260), f1: K.R(380, 520), dur: 0.12, vol: 0.12, type: 'sine', attack: 0.01 });
@@ -248,7 +265,11 @@ UI.rapids = (() => {
     gotAt = performance.now();
     Object.assign(V(), { st: d.st, b: d.b, pk: d.pk });
     if (was === 'countdown' && d.st === 'race') { ctx?.sfx?.('whoosh'); if (steer && playing()) ctx.input({ sx: steer }, true); }
-    { const m = me(), b = m != null ? d.b[m] : null; river(d.st === 'race' && b && !b[9] ? Math.min(1, 0.3 + (b[2] || 0) / 9) : 0); }
+    { const m = me(), b = m != null ? d.b[m] : null; river(d.st === 'race' && b && !b[9] ? Math.min(1, 0.3 + (b[2] || 0) / 9) : 0);
+      // (#1176) a sound as you're caught by a whirlpool, reach a sun patch or tuck into a rival's wake
+      const f = b && d.st === 'race' ? b[6] : 0, on = f & ~lastFlags;
+      if (on & 8) suck(b[1]); if (on & 16) warm(); if (on & 32) draftCue(b[1]);
+      lastFlags = f; }
     if (d.st !== 'race' && braced) { braced = false; holdAt = 0; }
   }
 
@@ -293,6 +314,8 @@ UI.rapids = (() => {
   }
 
   const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  // (#1170) a pickup is there for you unless you took it (spectators see it while it's there for anyone)
+  const pickHere = (k) => { const m = snap.pk[k] | 0, i = me(); return i != null ? !!((m >> i) & 1) : m !== 0; };
   // the current order: finished boats by place, then the rest by distance
   function order() {
     const v = V(), live = v.seats.map((_, i) => i).filter((i) => { const p = ctx.player(v.seats[i]); return p && !p.eliminated; });
@@ -331,6 +354,7 @@ UI.rapids = (() => {
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
+    if ((S?.paused || document.hidden) && bedOn) river(0);
     if (!snap || !V() || !C) return;
     (gl || flat)?.draw(now);
     const v = V(), el = (now - gotAt) / 1000;
@@ -412,7 +436,7 @@ UI.rapids = (() => {
     const camera = new T.PerspectiveCamera(55, 1, 0.3, 160);
     const stg = GL3.stage(renderer, scene, {
       exposure: 1.0, hemi: [0xe6f2ff, 0x4a6a3a, 0.85],
-      key: { i: 1.1, color: 0xfff1d6, pos: [-10, 22, 6], area: 16, near: 2, far: 70 },
+      key: { i: 1.1, color: 0xfff1d6, pos: [-10, 22, 6], area: 22, near: 2, far: 70 },
       sky: { top: 0x5e9be0, horizon: 0xdff0ff, bottom: 0xa8c89a, band: 0.12 },
       fog: [0xdcefff, 35, 95],
     });
@@ -486,6 +510,7 @@ UI.rapids = (() => {
         a[k * 3 + 1] = wBase[k * 3 + 1] + sw * wAmp[k];
       }
       wPos.needsUpdate = true;
+      waterGeo.computeVertexNormals();   // (#1158) so the swells catch the light
     }
     // white water: a foam layer on each rapids band that runs faster than the river
     const foamTex = canvasTex(T, 128, 128, (g, w, h) => {
@@ -564,6 +589,14 @@ UI.rapids = (() => {
         ledgeStones.push([g.ledge - 0.15, x, 0.38]);
       }
     });
+    // (#1159) a rock face under each waterfall, from the upper pool down to the lower, so there's no gap under it
+    const cliffTex = canvasTex(T, 64, 64, (g, w, h) => { g.fillStyle = '#4e5359'; g.fillRect(0, 0, w, h); for (let k = 0; k < 90; k++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,34,40' : '120,126,134'},${0.3 + Math.random() * 0.4})`; g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 8, 2 + Math.random() * 4); } });
+    C.segs.forEach((g) => {
+      if (g.ledge == null) return;
+      const w = C.width(g.ledge) + 1.0, top = W(g.ledge + 0.05, 0, 0), bottom = W(g.ledge + 1.4, 0, 0), h = top.y - bottom.y + 0.6;
+      const face = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ map: cliffTex, roughness: 0.95, side: T.DoubleSide }));
+      face.position.set(top.x, top.y - h / 2 + 0.02, top.z - 0.02); face.rotation.y = C.heading(g.ledge); scene.add(face);
+    });
     const allRocks = [...rockList, ...ledgeStones];
     if (allRocks.length) {
       const rockMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.85, flatShading: true }), allRocks.length);
@@ -613,12 +646,13 @@ UI.rapids = (() => {
       return m;
     });
     // sun patches: a warm glow on the water and a few sparkles over it
+    // (#1161) one glow texture for every sun patch
+    const glowTex = canvasTex(T, 128, 128, (gg, w) => {
+      const grd = gg.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, w / 2); grd.addColorStop(0, 'rgba(255,236,150,0.9)'); grd.addColorStop(1, 'rgba(255,210,90,0)');
+      gg.fillStyle = grd; gg.fillRect(0, 0, w, w);
+    });
     const suns = C.segs.filter((g) => g.sun).map((g) => {
       const [s, x, R] = g.sun;
-      const glowTex = canvasTex(T, 128, 128, (gg, w) => {
-        const grd = gg.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, w / 2); grd.addColorStop(0, 'rgba(255,236,150,0.9)'); grd.addColorStop(1, 'rgba(255,210,90,0)');
-        gg.fillStyle = grd; gg.fillRect(0, 0, w, w);
-      });
       const m = new T.Mesh(new T.CircleGeometry(R * 1.1, 32), new T.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
       m.rotation.x = -Math.PI / 2; m.position.copy(W(s, x, 0.06)); scene.add(m);
       const beam = new T.Mesh(new T.CylinderGeometry(R * 0.5, R * 0.95, 3, 20, 1, true), new T.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.06, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
@@ -632,6 +666,13 @@ UI.rapids = (() => {
       const sp = new T.Sprite(new T.SpriteMaterial({ map: kind === 'leaf' ? leafTex : dryTex, transparent: true, depthWrite: false }));
       sp.scale.setScalar(0.9); sp.position.copy(W(s, x, 0.55)); scene.add(sp);
       return sp;
+    });
+    // (#1161) a ring on the water under each pickup, to show just where on the river it floats
+    const pickRingGeo = new T.RingGeometry(0.62, 0.78, 28);
+    const pickRings = C.picks.map(([s, x, kind]) => {
+      const m = new T.Mesh(pickRingGeo, new T.MeshBasicMaterial({ color: kind === 'leaf' ? 0x7dff9a : 0xffe27a, transparent: true, opacity: 0.6, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; m.rotation.z = C.heading(s); m.position.copy(W(s, x, 0.07)); scene.add(m);
+      return m;
     });
     // start and finish: two posts and a banner over the river
     function arch(s, finish) {
@@ -689,6 +730,9 @@ UI.rapids = (() => {
     const shadowMat = new T.MeshBasicMaterial({ color: 0x0b2a44, transparent: true, opacity: 0.25, depthWrite: false });
     const boats = [];
     const paper = new T.Color('#fbf7ec'), wet = new T.Color('#7d8fa3');
+    // the drafting zone (games/rapids.py DRAFT_AHEAD 3.5, DRAFT_WIDE 0.9) behind a boat, in its own (scaled) frame
+    const wakeGeo = new T.BufferGeometry();
+    wakeGeo.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.25 / BOAT, -0.9 / BOAT, 0, 3.5 / BOAT, 0.9 / BOAT, 0, 3.5 / BOAT], 3));
     function ensureBoats() {
       while (boats.length < snap.b.length) {
         const i = boats.length, base = new T.Color(colorOf(i)).lerp(paper, 0.35);
@@ -712,8 +756,17 @@ UI.rapids = (() => {
           });
           tag = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); tag.scale.set(1.6, 0.4, 1); tag.position.y = 1.05; g.add(tag);
         }
+        // (#1165) bracing: a tucked, shimmering shield round the boat
+        const shield = new T.Mesh(new T.SphereGeometry(0.62, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }));
+        shield.scale.set(0.8, 0.55, 1.2); shield.visible = false; g.add(shield);
+        // (#1171) the slipstream behind the boat: a faint V on the water where a follower gets pulled along
+        const cone = new T.Mesh(wakeGeo, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }));
+        cone.position.y = 0.015; g.add(cone);
+        // (#1172) caught in a whirlpool: a ring that fills as the boat gets closer to breaking free
+        const whirl = new T.Mesh(new T.RingGeometry(0.7, 0.82, 32, 1, 0, Math.PI * 2), new T.MeshBasicMaterial({ color: 0x7fd6ff, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }));
+        whirl.rotation.x = -Math.PI / 2; whirl.position.y = 0.03; whirl.visible = false; g.add(whirl);
         scene.add(g);
-        boats.push({ g, hull, mat, base, ring, arrow, tag, disp: null, yaw: 0, sinkT: 0, wakeAt: 0 });
+        boats.push({ g, hull, mat, base, ring, arrow, tag, shield, cone, whirl, disp: null, yaw: 0, sinkT: 0, wakeAt: 0 });
       }
     }
 
@@ -771,7 +824,7 @@ UI.rapids = (() => {
       camPos.lerp(want, k); camLook.lerp(look, k);
       camera.position.copy(camPos); camera.lookAt(camLook);
       stg.follow(camera); waves(now, s);
-      if (key) { const c = W(s + 4, 0); key.position.set(c.x - 10, c.y + 22, c.z + 6); key.target.position.copy(c); }
+      if (key) { const c = W(s + 4, 0); key.position.set(c.x - 10, c.y + 22, c.z + 6); key.target.position.copy(c); key.target.updateMatrixWorld(); }   // (#1163)
     }
     function draw(now) {
       ensureBoats();
@@ -782,7 +835,8 @@ UI.rapids = (() => {
       whirls.forEach((m, k) => { m.rotation.z += dt * (2.2 + k * 0.1); });
       suns.forEach((m) => { m.material.opacity = 0.75 + 0.2 * Math.sin(now / 400); });
       picks.forEach((sp, k) => {
-        sp.visible = !!snap.pk[k];
+        sp.visible = pickHere(k); pickRings[k].visible = sp.visible;
+        if (sp.visible) pickRings[k].scale.setScalar(1 + 0.12 * Math.sin(now / 260 + k));
         const [s, x] = C.picks[k]; sp.position.copy(W(s, x, 0.55 + Math.sin(now / 300 + k) * 0.12));
       });
       snap.b.forEach((b, i) => {
@@ -792,7 +846,7 @@ UI.rapids = (() => {
         if (!here) return;
         const [ps0, px0] = pos(i, now);
         // glide toward where the server says the boat is (snaps on big jumps: a refold, a new race)
-        if (!o.disp || Math.hypot(ps0 - o.disp[0], px0 - o.disp[1]) > 4) o.disp = [ps0, px0];
+        if (!o.disp || Math.hypot(ps0 - o.disp[0], px0 - o.disp[1]) > 4) { if (o.disp && i === followed()) camPos = null; o.disp = [ps0, px0]; }   // (#1162) the camera cuts to a refolded boat
         else { const k = Math.min(1, dt * 12); o.disp[0] += (ps0 - o.disp[0]) * k; o.disp[1] += (px0 - o.disp[1]) * k; }
         const [s, x] = o.disp, sunk = b[5] > 0, soggy = b[4] / 100;
         const P = W(s, x, 0);
@@ -805,6 +859,17 @@ UI.rapids = (() => {
         o.yaw += dr * Math.min(1, dt * 8);
         o.g.rotation.set(-0.06 * soggy + Math.sin(now / 410 + i) * 0.03 + o.sinkT * 0.9, o.yaw, Math.sin(now / 370 + i) * 0.05 - b[3] * 0.04 + o.sinkT * 0.5, 'YXZ');
         o.mat.color.copy(o.base).lerp(wet, soggy * 0.7);
+        // (#1160) a soaking boat goes limp and dull: its paper sags and stops catching the light
+        o.mat.roughness = 0.75 + 0.25 * soggy; o.hull.scale.set(1 + 0.06 * soggy, 1 - 0.3 * soggy, 1);
+        const bracing = !sunk && !!(b[6] & 1);
+        o.shield.visible = bracing; if (bracing) { o.shield.material.opacity = 0.18 + 0.1 * Math.sin(now / 120 + i); o.shield.rotation.y = now / 900; }
+        const racing = snap.st === 'race' && !sunk && !b[9];
+        const meIn = me() != null && snap.b[me()] && (snap.b[me()][6] & 32) && i !== me();
+        o.cone.visible = racing && !calm();
+        if (o.cone.visible) o.cone.material.opacity = meIn ? 0.16 + 0.06 * Math.sin(now / 150) : 0.05;
+        const caughtNow = !sunk && !!(b[6] & 8);
+        o.whirl.visible = caughtNow;
+        if (caughtNow) { const u = Math.max(0.03, b[12] || 0); o.whirl.geometry.setDrawRange(0, Math.ceil(32 * u) * 6); o.whirl.material.color.setHSL(0.55 - 0.45 * u, 0.9, 0.6); }
         if (o.ring) { o.ring.visible = !sunk; o.ring.material.opacity = 0.5 + 0.3 * Math.sin(now / 250); }
         if (o.arrow) { o.arrow.visible = !sunk; o.arrow.position.y = 1.0 + 0.08 * Math.sin(now / 220); o.arrow.rotation.y += dt * 2; }
         if (o.tag) o.tag.visible = !sunk;
@@ -855,12 +920,17 @@ UI.rapids = (() => {
       if (!C) return;
       const v = V(), Wd = canvas.width, H = canvas.height, k = Wd / 16;   // 16 units across the screen
       const i = me() != null ? me() : order()[0] ?? 0, [cs] = pos(i, now);
-      const sAt = (y) => cs + (H * 0.72 - y) / k, X = (x) => Wd / 2 + x * k, Y = (s) => H * 0.72 - (s - cs) * k;
+      // (#1177) the river bends here too: everything at s is offset by the bend there, relative to where you are
+      const b0 = C.bend(cs), off = (s) => (C.bend(Math.max(0, Math.min(C.len, s))) - b0) * k;
+      const sAt = (y) => cs + (H * 0.72 - y) / k, X0 = (x) => Wd / 2 + x * k, Y = (s) => H * 0.72 - (s - cs) * k;
+      let rowS = cs;
+      const X = (x, s = rowS) => X0(x) + off(s);
       g.fillStyle = '#6aa84f'; g.fillRect(0, 0, Wd, H);
       for (let y = 0; y < H; y += 4) {   // the water, a row at a time
         const s = sAt(y);
         if (s < -6 || s > C.len + 8) continue;
         const w = C.width(Math.max(0, Math.min(C.len, s))), u = C.current(Math.max(0, Math.min(C.len, s)), 0);
+        rowS = s;
         g.fillStyle = `rgb(${40 + u * 6},${120 + u * 10},${180 + u * 6})`;
         g.fillRect(X(-w / 2), y, w * k, 4);
         const seg = C.segs[C.idx(s)];
@@ -869,29 +939,31 @@ UI.rapids = (() => {
       g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 2;
       for (let n = 0; n < 24; n++) {   // flow streaks
         const s = Math.floor(cs / 3) * 3 + ((n * 7) % 30) - 8 + ((now / 1000) * 3.5 % 3), x = ((n * 37) % 13) - 6.5;
-        g.beginPath(); g.moveTo(X(x), Y(s)); g.lineTo(X(x), Y(s + 0.8)); g.stroke();
+        g.beginPath(); g.moveTo(X(x, s), Y(s)); g.lineTo(X(x, s + 0.8), Y(s + 0.8)); g.stroke();
       }
       for (const seg of C.segs) {
-        if (seg.sun) { g.fillStyle = 'rgba(255,225,120,0.45)'; g.beginPath(); g.arc(X(seg.sun[1]), Y(seg.sun[0]), seg.sun[2] * k, 0, 7); g.fill(); }
+        if (seg.sun) { g.fillStyle = 'rgba(255,225,120,0.45)'; g.beginPath(); g.arc(X(seg.sun[1], seg.sun[0]), Y(seg.sun[0]), seg.sun[2] * k, 0, 7); g.fill(); }
         if (seg.whirl) {
           const [s, x, R] = seg.whirl; g.strokeStyle = 'rgba(10,40,80,0.6)'; g.lineWidth = 3;
-          g.beginPath(); for (let t = 0; t < 1; t += 0.02) { const a = t * 12 + now / 300, r = t * R * k; g.lineTo(X(x) + Math.cos(a) * r, Y(s) + Math.sin(a) * r); } g.stroke();
+          g.beginPath(); for (let t = 0; t < 1; t += 0.02) { const a = t * 12 + now / 300, r = t * R * k; g.lineTo(X(x, s) + Math.cos(a) * r, Y(s) + Math.sin(a) * r); } g.stroke();
         }
-        for (const [s, x, r] of seg.rocks || []) { g.fillStyle = '#7d828a'; g.beginPath(); g.arc(X(x), Y(s), r * k, 0, 7); g.fill(); }
+        for (const [s, x, r] of seg.rocks || []) { g.fillStyle = '#7d828a'; g.beginPath(); g.arc(X(x, s), Y(s), r * k, 0, 7); g.fill(); }
         if (seg.ledge != null) {
-          const w = C.width(seg.ledge); g.fillStyle = '#6b6f75'; g.fillRect(X(-w / 2), Y(seg.ledge) - 4, w * k, 8);
-          for (const [gx, half, edge] of seg.gaps) { g.fillStyle = edge ? '#e9f6ff' : '#9fd4ff'; g.fillRect(X(gx - half), Y(seg.ledge) - 5, half * 2 * k, 10); }
+          const w = C.width(seg.ledge), L = seg.ledge; g.fillStyle = '#6b6f75'; g.fillRect(X(-w / 2, L), Y(L) - 4, w * k, 8);
+          for (const [gx, half, edge] of seg.gaps) { g.fillStyle = edge ? '#e9f6ff' : '#9fd4ff'; g.fillRect(X(gx - half, L), Y(L) - 5, half * 2 * k, 10); }
         }
       }
-      g.fillStyle = '#111'; g.fillRect(X(-C.width(C.len) / 2), Y(C.len) - 3, C.width(C.len) * k, 6);
+      g.fillStyle = '#111'; g.fillRect(X(-C.width(C.len) / 2, C.len), Y(C.len) - 3, C.width(C.len) * k, 6);
       C.picks.forEach(([s, x, kind], n) => {
-        if (!snap.pk[n]) return;
-        g.font = `${k * 0.9}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'leaf' ? '🍃' : '☀️', X(x), Y(s));
+        if (!pickHere(n)) return;
+        g.font = `${k * 0.9}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'leaf' ? '🍃' : '☀️', X(x, s), Y(s));
       });
       snap.b.forEach((b, j) => {
         const p = ctx.player(v.seats[j]); if (!p || p.eliminated) return;
         const [s, x] = pos(j, now);
-        g.save(); g.translate(X(x), Y(s)); g.rotate(Math.atan2(b[3], Math.max(0.5, b[2])) + b[8]);
+        // (#1177) how soggy: a ring round the boat that fills (blue) toward sinking
+        if (b[4] > 1 && !(b[5] > 0)) { g.strokeStyle = b[4] > 75 ? '#ff6a6a' : '#7fc8ff'; g.lineWidth = 3; g.beginPath(); g.arc(X(x, s), Y(s), 0.75 * k, -Math.PI / 2, -Math.PI / 2 + 6.283 * b[4] / 100); g.stroke(); }
+        g.save(); g.translate(X(x, s), Y(s)); g.rotate(Math.atan2(b[3], Math.max(0.5, b[2])) + b[8]);
         g.globalAlpha = b[5] > 0 ? 0.35 : 1;
         g.fillStyle = colorOf(j); g.strokeStyle = j === v.me ? '#ffc83d' : '#fff'; g.lineWidth = j === v.me ? 4 : 2;
         g.beginPath(); g.moveTo(0, -0.6 * k); g.lineTo(0.3 * k, 0.4 * k); g.lineTo(-0.3 * k, 0.4 * k); g.closePath(); g.fill(); g.stroke();
@@ -901,7 +973,7 @@ UI.rapids = (() => {
         const d = drops[n], t = (now - d.at) / 500;
         if (t >= 1) { drops.splice(n, 1); continue; }
         g.globalAlpha = 1 - t; g.strokeStyle = '#fff'; g.lineWidth = 3;
-        g.beginPath(); g.arc(X(d.x), Y(d.s), (0.3 + d.n * 0.03) * k * Math.sqrt(t) + 2, 0, 7); g.stroke();
+        g.beginPath(); g.arc(X(d.x, d.s), Y(d.s), (0.3 + d.n * 0.03) * k * Math.sqrt(t) + 2, 0, 7); g.stroke();
       }
       g.globalAlpha = 1;
     }

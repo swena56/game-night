@@ -197,7 +197,8 @@ class Gops(CardGame):
         if self.result:
             t["trick"] = self.result["bids"]
             w = self.result["winner"]
-            t["banner"] = f"{self.nm(w)} takes it!" if w is not None else "Tie: carried over!"
+            t["banner"] = (f"{self.nm(w)} takes it!" if w is not None else
+                           "Tie: carried over!" if self.prizes else "Tie: last prize unawarded.")
         if i is not None and self.stage == "bid" and i in self.waiting:
             t["moves"] = [{"card": c, "a": {"type": "bid", "card": c}} for c in self.hands[i]]
             t["note"] = f"Bid a card for {self.worth()} point{'s' if self.worth() != 1 else ''}." + (" ✌️ Doubled: win for 2x, lose -3 (never below 0)." if i in self.armed else "")

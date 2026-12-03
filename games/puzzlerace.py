@@ -78,12 +78,12 @@ class PuzzleRace(Game):
             self.late_join(p)
         self.room.turn = None
         self.room.bot_at = 0
-        today = time.strftime("%Y-%m-%d")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
         key = " ".join(str(v) for k, v in sorted(self.s.items()) if k not in ("rounds", "secs", "daily", "hints", "assist", "autoplay"))
         self.prng = random.Random(f"{self.id} {today} {key}") if self.s.get("daily") else rng
         n = self.s["rounds"]
         self.room.add_log(f"{self.icon} {self.name}! {n} {self.noun}{'s' if n > 1 else ''}, everyone gets the same one"
-                          + (f" (📅 today's, {today})" if self.s.get("daily") else "") + ".", "big")
+                          + (f" (📅 today's, {today} UTC)" if self.s.get("daily") else "") + ".", "big")
         self.next_round()
 
     def now(self):

@@ -243,11 +243,13 @@ class Rapids(Game):
 
     def new_race(self, now):
         self.race += 1
-        nseg = LENGTHS.get(self.s.get("course", "short"), 10)
+        nseg = LENGTHS.get(self.s.get("course", "short"), LENGTHS["short"])
         self.seed = self.rng.randrange(1 << 30)
         self.course = make_course(self.seed, nseg, bool(self.s.get("leaves", True)))
         self.cv = Course(self.course)
-        self.pick_back = [0.0] * len(self.course["picks"])   # when each pickup is back (0 = there)
+        # when each pickup is back for each boat (0 = there): (#1170) every boat has its own, so the leader can't
+        # strip a leaf from everyone behind
+        self.pick_back = [[0.0] * len(self.course["picks"]) for _ in self.boats]
         n = len(self.boats)
         w = self.course["segs"][0]["w"]
         for i, b in enumerate(self.boats):
@@ -309,7 +311,7 @@ class Rapids(Game):
         if a.get("paddle") is not None:
             if a["paddle"] is not True and a["paddle"] != 1:
                 raise GameError("Bad paddle.")
-            self.paddle(i, time.time())
+            self.paddle(i, self.last or time.time())   # (#1167) the race's own clock, as frame() runs it
 
     def can_move(self, b, now):
         return self.stage == "race" and not b.done_at and now >= b.sunk_until
@@ -361,6 +363,7 @@ class Rapids(Game):
                 self.bot_think(i, p.bot, now)
         self.move(dt, now)
         self.collide(now)
+        self.settle_after_collide()
         self.tick_world(now)
         self.steps += 1
         if self.race_over(now):
@@ -510,6 +513,12 @@ class Rapids(Game):
         g = cv.segs[k]
         b.s = k * SEG + 1.0
         b.x = max(-g["w"] / 2 + 1, min(g["w"] / 2 - 1, g["lane"]))
+        if "band" in g:
+            # (#1168) a soggy refolded boat isn't put back in the white water: beside the band, on its wider side
+            lo, hi = g["band"]
+            left, right = lo - (-g["w"] / 2), g["w"] / 2 - hi
+            if max(left, right) >= 2 * BOAT_R + 0.2:
+                b.x = (lo - BOAT_R - 0.1 - (left - 2 * BOAT_R - 0.2) / 2) if left >= right else (hi + BOAT_R + 0.1 + (right - 2 * BOAT_R - 0.2) / 2)
         b.sunk_until = 0.0
         b.sog = REFOLD_SOG
         b.vs = b.vx = 0.0
@@ -561,6 +570,22 @@ class Rapids(Game):
                         self.soak(j, BUMP_SOAK, now)
                         self.event(now, "bump", i, j, round((a.s + c.s) / 2, 2), round((a.x + c.x) / 2, 2))
 
+    def settle_after_collide(self):
+        """(#1169) a shove from another boat never leaves one past the bank or inside a rock"""
+        cv = self.cv
+        for i, b in enumerate(self.boats):
+            if not self.active(i) or b.sunk_until or b.done_at:
+                continue
+            half = cv.width(b.s) / 2 - BOAT_R
+            if abs(b.x) > half:
+                b.x = math.copysign(half, b.x)
+            for h in cv.near(b.s):
+                for rs, rx, rr in h.get("rocks", ()):
+                    d = math.hypot(b.s - rs, b.x - rx)
+                    if d < rr + BOAT_R:
+                        ns, nx = (b.s - rs) / (d or 1e-6), (b.x - rx) / (d or 1e-6)
+                        b.s, b.x = rs + ns * (rr + BOAT_R), rx + nx * (rr + BOAT_R)
+
     def tick_world(self, now):
         cv = self.cv
         for i, b in enumerate(self.boats):
@@ -571,10 +596,10 @@ class Rapids(Game):
             if not self.active(i) or b.done_at or b.sunk_until:
                 continue
             for k, (ps, px, kind) in enumerate(self.course["picks"]):
-                if self.pick_back[k] > now or abs(b.s - ps) > PICK_R + BOAT_R:
+                if self.pick_back[i][k] > now or abs(b.s - ps) > PICK_R + BOAT_R:
                     continue
                 if math.hypot(b.s - ps, b.x - px) < PICK_R + BOAT_R:
-                    self.pick_back[k] = now + PICK_RESPAWN
+                    self.pick_back[i][k] = now + PICK_RESPAWN
                     if kind == "leaf":
                         b.leaf_until = now + LEAF_SECS
                     else:
@@ -648,8 +673,9 @@ class Rapids(Game):
             "nx": r(max(0.0, self.next_at - now)) if self.stage == "results" else -1,
             "b": [[r(b.s), r(b.x), r(b.vs), r(b.vx), round(b.sog, 1), r(max(0.0, b.sunk_until - now)) if b.sunk_until else 0,
                    b.flags, b.paddles, r(b.spin), b.place if b.done_at or self.stage != "race" else 0, b.pts,
-                   r(max(0.0, b.leaf_until - now))] for b in self.boats],
-            "pk": [int(t <= now) for t in self.pick_back],
+                   r(max(0.0, b.leaf_until - now)), r(min(1.0, b.whirl_t / WHIRL_SPIT))] for b in self.boats],   # [12]: (#1172) how far to breaking free of a whirlpool
+            # each pickup: a bit for every boat it's there for
+            "pk": [sum(1 << i for i in range(len(self.boats)) if self.pick_back[i][k] <= now) for k in range(len(self.course["picks"]))],
         }
 
     def broadcast(self, now):
@@ -674,7 +700,10 @@ class Rapids(Game):
         w = cv.width(s1)
         soggy = b.sog / 100
         best, best_x = -1e9, b.x
-        hazards = [h for h in cv.near(b.s)] + ([cv.segs[cv.idx(s1) + 1]] if cv.idx(s1) + 1 < cv.n else [])
+        # (#1173) the stretches round the boat and the one past where it looks, each once
+        hazards = list(cv.near(b.s))
+        if cv.idx(s1) + 1 < cv.n and not any(h is cv.segs[cv.idx(s1) + 1] for h in hazards):
+            hazards.append(cv.segs[cv.idx(s1) + 1])
         for k in range(13):
             x = -w / 2 + 0.7 + (w - 1.4) * k / 12
             sc = cv.current(s1, x)
@@ -699,7 +728,7 @@ class Rapids(Game):
                     if b.s < ss + R and abs(sx - x) < R:
                         sc += 3 * (b.sog - 50) / 50
             for k2, (ps, px, kind) in enumerate(self.course["picks"]):
-                if self.pick_back[k2] <= now and b.s < ps < s1 + 3 and abs(px - x) < 1.0 and level != "easy":
+                if self.pick_back[i][k2] <= now and b.s < ps < s1 + 3 and abs(px - x) < 1.0 and level != "easy":
                     sc += 1.5 if kind == "leaf" else 2.0 * soggy * 2
             sc -= 0.25 * abs(x - b.x)
             if sc > best:
@@ -714,13 +743,18 @@ class Rapids(Game):
         white = cv.white(b.s + 1, b.x)
         b.brace = bool(braces and white and b.sog > (30 if style == "full" else 55))
         if b.paddles > 0:
+            # (#1174) normal and hard bots keep a charge back for a whirlpool or a waterfall coming up, and a whirlpool
+            # is worth paddling out of even while bracing
+            ahead = any(("whirl" in h and b.s < h["whirl"][0] < b.s + 10) or ("ledge" in h and b.s < h["ledge"] < b.s + 6)
+                        for h in hazards)
+            reserve = 0 if style == "random" else (1 if ahead else 0)
             if style == "random":
                 go = random.random() < 0.15
             elif style == "full":
-                go = b.paddles == PADDLES or caught
+                go = caught or (b.paddles == PADDLES and b.paddles > reserve)
             else:
-                go = caught or b.paddles > 1
-            if go and not b.brace:
+                go = caught or b.paddles > 1 + reserve
+            if go and (not b.brace or caught):
                 self.paddle(i, now)
 
     def bot_ready(self):

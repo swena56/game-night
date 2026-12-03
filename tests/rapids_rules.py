@@ -61,7 +61,7 @@ def use(g, segs, picks=()):
     c = {"segs": segs, "picks": [list(p) for p in picks], "bend": [[0, 0.01, 0]], "len": len(segs) * R.SEG, "seg": R.SEG}
     g.course = c
     g.cv = R.Course(c)
-    g.pick_back = [0.0] * len(c["picks"])
+    g.pick_back = [[0.0] * len(c["picks"]) for _ in g.boats]
 
 
 def calm(w=10.0, lane=0.0, **extra):
@@ -238,14 +238,17 @@ place(B, 15.0, -4.0)
 place(A, 29.6, 3.0)
 A.vs = 3.0
 t = run(g, t, 0.2)
-check("a leaf gives a sail", A.leaf_until > t and g.pick_back[0] > t)
+ia = g.boats.index(A)
+check("a leaf gives a sail", A.leaf_until > t and g.pick_back[ia][0] > t)
 place(A, 35.6, -3.0)
 A.sog = 60.0
 t = run(g, t, 0.2)
-check("a dry fold dries you", A.sog < 60 - R.DRY_FOLD + 2 and g.pick_back[1] > t, f"{A.sog:.1f}")
-check("a taken pickup shows as gone", g.state(t)["pk"] == [0, 0])
+check("a dry fold dries you", A.sog < 60 - R.DRY_FOLD + 2 and g.pick_back[ia][1] > t, f"{A.sog:.1f}")
+both = (1 << len(g.boats)) - 1
+check("a taken pickup shows as gone for the boat that took it", g.state(t)["pk"] == [both & ~(1 << ia)] * 2, g.state(t)["pk"])
+check("(#1170) ...but is still there for everyone else", all(g.pick_back[j][0] <= t for j in range(len(g.boats)) if j != ia))
 t = run(g, t, R.PICK_RESPAWN + 0.2)
-check("pickups come back", g.state(t)["pk"] == [1, 1])
+check("pickups come back", all(m >> ia & 1 for m in g.state(t)["pk"]), g.state(t)["pk"])   # (B may have taken them meanwhile)
 
 # -- finishing, points, the grace period, three races
 r, g, ps = room(3, course="short", races=3)

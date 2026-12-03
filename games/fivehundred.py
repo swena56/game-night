@@ -370,15 +370,15 @@ class FiveHundred(TrickGame):
             return t
         if self.stage == "bid":
             allb = self.bid_options()
-            opts = []
-            for s in BIDSUITS:
-                mine = [b for b in allb if b != "M" and b[-1] == s][:2]
-                opts += mine
+            t["buttons"] = [{"label": "Pass", "a": {"type": "bid", "bid": "pass"}}]
             if "M" in allb:
-                opts.append("M")
-            opts.sort(key=bid_value)
-            t["buttons"] = [{"label": "Pass", "a": {"type": "bid", "bid": "pass"}}] + \
-                [{"label": f"{bid_name(b)} ({bid_value(b)})", "a": {"type": "bid", "bid": b}, "kind": "primary"} for b in opts]
+                t["buttons"].append({"label": "Misère (250)", "a": {"type": "bid", "bid": "M"}, "kind": "primary"})
+            available = set(allb)
+            t["bidGrid"] = [{"label": f"{level}{GLY[strain]} {bid_value(f'{level}{strain}')}",
+                             "aria": f"{level} {SUIT_NAME.get(strain, 'no trumps')}, {bid_value(f'{level}{strain}')} points",
+                             "a": {"type": "bid", "bid": f"{level}{strain}"},
+                             "disabled": f"{level}{strain}" not in available}
+                            for level in range(6, 11) for strain in BIDSUITS]
             t["note"] = "Bid tricks and trumps, or pass for the rest of this auction."
             t["turnText"] = "🙋 Your bid"
         elif self.stage == "kitty":

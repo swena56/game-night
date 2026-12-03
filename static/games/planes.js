@@ -6,6 +6,9 @@ UI.planes = (() => {
   let S, ctx, V, gl = null, flat = null, raf = 0, ro = null, keyFn = null;
   let anims = [], seen = new Set(), roundKey = '', lastV = null, goAt = 0, endAt = 0, busyAt = 0;
   let fold = 'glider', pitch = 10, yaw = 0, power = 0.6, clip = false, swipe = null, lastThrow = 0, popT = 0, lastDraw = 0, lastTick = 0;
+  let view = 'stand', windAim = false;
+  const VIEWS = { stand: '🎥 Stand', side: '🎥 Side', high: '🎥 High' };
+  const finePointer = () => !!window.matchMedia?.('(pointer: fine)').matches;
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const FOLD = { dart: '🎯 Dart', glider: '🕊 Glider', stunt: '🌀 Stunt' };
@@ -25,10 +28,14 @@ UI.planes = (() => {
         <div class="pl-sub"><span id="plLeft" class="pl-left"></span><span id="plWind"></span><span id="plLive" class="pl-live"></span></div>
         <div class="pl-count" id="plCount" hidden></div>
         <div class="pl-pop" id="plPop" hidden></div>
+        <div class="pl-final" id="plFinal" hidden>💥 ×2 FINAL ROUND</div>
+        <div class="pl-gauge" id="plGauge" hidden><i></i><b></b></div>
+        <label class="pl-loftbar" title="Loft (W / S)"><input type="range" id="plLoftBar" min="-9" max="48" step="1" aria-label="Loft"></label>
+        <div class="pl-stagebtns"><button id="plView" title="Camera view (V)">🎥 Stand</button><button id="plWindAim" title="Show the wind's drift on the aim (G)" aria-pressed="false">🌬 Aim</button></div>
         <div class="pl-done" id="plDone" hidden><h3 id="plDoneTitle"></h3><div id="plStand"></div></div>
       </div>
       <div class="pl-ctl" id="plCtl">
-        <div class="pl-folds" id="plFolds">${Object.entries(FOLD).map(([k, t]) => `<button data-f="${k}">${t}</button>`).join('')}<button id="plClip" class="pl-clip" title="Paperclip: this throw flies true (once a game)">📎</button></div>
+        <div class="pl-folds" id="plFolds">${Object.entries(FOLD).map(([k, t]) => `<button data-f="${k}">${t}</button>`).join('')}<button id="plClip" class="pl-clip" title="Paperclip: this throw flies true (once a game) · C">📎</button></div>
         <div class="pl-aim">
           <button data-a="-1" aria-label="Aim left">◀</button>
           <span class="pl-loft"><button data-l="-1" aria-label="Less loft">▼</button><b id="plLoft"></b><button data-l="1" aria-label="More loft">▲</button></span>
@@ -38,7 +45,7 @@ UI.planes = (() => {
           <button class="pl-go" id="plGo">✈️ Throw</button>
         </div>
       </div>
-      <p id="plHint" class="hint"></p></div>`;
+      <p id="plHint" class="hint"></p><p id="plKeys" class="hint pl-keys" hidden>Keys: ← → aim · ↑ ↓ power · W/S loft · 1/2/3 fold · C clip · V view · G wind aim · Space throw</p></div>`;
     side.innerHTML = '<div class="panel"><h3>✈️ Points</h3><div id="plRace" class="pl-race"></div><div id="plFeed" class="pl-feed"></div></div>';
     $('plCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -52,8 +59,13 @@ UI.planes = (() => {
     });
     const stage = $('plStage');
     stage.style.touchAction = 'none';
+    $('plKeys').hidden = !finePointer();
+    // #1065: a loft slider on the side of the park, so phones needn't tap ▲ ▼ before every throw
+    $('plLoftBar').addEventListener('input', (e) => { pitch = clamp(+e.target.value, -9, 48); controls(); });
+    $('plView').addEventListener('click', () => { cycleView(); });
+    $('plWindAim').addEventListener('click', () => { windAim = !windAim; controls(); });
     stage.addEventListener('pointerdown', (e) => {
-      if (!canThrow() || e.target.closest('button, .pl-done')) return;
+      if (!canThrow() || e.target.closest('button, .pl-done, .pl-loftbar, input')) return;
       try { stage.setPointerCapture(e.pointerId); } catch {}
       swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, a: yaw, p: power, hist: [[e.timeStamp, e.clientY]] };
     });
@@ -64,17 +76,17 @@ UI.planes = (() => {
       power = clamp(dy / Math.max(120, r.height * 0.6), 0, 1);
       swipe.moved = Math.max(swipe.moved || 0, dy);
       swipe.hist.push([e.timeStamp, e.clientY]); if (swipe.hist.length > 12) swipe.hist.shift();
-      controls();
+      controls(); gauge();
     });
     stage.addEventListener('pointerup', (e) => {
       if (!swipe || e.pointerId !== swipe.id) return;
       const ok = (swipe.moved || 0) > 24;
       if (!ok) { yaw = swipe.a; power = swipe.p; }
       else power = Math.max(power, flick(swipe.hist, e));
-      swipe = null; controls();
+      swipe = null; controls(); gauge();
       if (ok) fire();
     });
-    stage.addEventListener('pointercancel', () => { if (swipe) { yaw = swipe.a; power = swipe.p; } swipe = null; });
+    stage.addEventListener('pointercancel', () => { if (swipe) { yaw = swipe.a; power = swipe.p; } swipe = null; gauge(); });
     keyFn = (e) => {
       if (!V || e.target.closest?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key;
@@ -82,6 +94,9 @@ UI.planes = (() => {
       else if (k === 'ArrowUp' || k === 'ArrowDown') power = clamp(power + (k === 'ArrowDown' ? -0.03 : 0.03), 0, 1);
       else if (k === 'w' || k === 'W' || k === 's' || k === 'S') pitch = clamp(pitch + (k.toLowerCase() === 'w' ? 2 : -2), -9, 48);
       else if (k === '1' || k === '2' || k === '3') fold = ['dart', 'glider', 'stunt'][+k - 1];
+      else if (k === 'c' || k === 'C') { if (mine()?.clip) clip = !clip; }
+      else if (k === 'v' || k === 'V') cycleView();
+      else if (k === 'g' || k === 'G') windAim = !windAim;
       else if ((k === ' ' || k === 'Enter') && !e.target.closest?.('button')) fire();
       else return;
       e.preventDefault(); controls();
@@ -100,12 +115,34 @@ UI.planes = (() => {
     window.Snd?.bed('pl.air').set(0);
   }
 
+  function cycleView() {
+    const ks = Object.keys(VIEWS);
+    view = ks[(ks.indexOf(view) + 1) % ks.length];
+    controls();
+  }
+  // #1066: an on-stage power gauge beside your finger while you swipe
+  function gauge() {
+    const el = $('plGauge'); if (!el) return;
+    el.hidden = !swipe || (swipe.moved || 0) < 6;
+    if (el.hidden) return;
+    const r = $('plStage').getBoundingClientRect();
+    el.style.left = `${clamp(swipe.x - r.left + 26, 4, r.width - 40)}px`;
+    el.style.top = `${clamp(swipe.y - r.top - 130, 4, r.height - 140)}px`;
+    el.querySelector('i').style.height = `${Math.round(power * 100)}%`;
+    el.querySelector('b').textContent = `${Math.round(power * 100)}%`;
+    el.classList.toggle('hot', power > 0.85);
+  }
+
   // ---------- sound: the shared Snd kit out in a park
   const AT = { room: 'outdoor', send: 0.25 };
   const snd = (fn, pan = 0, vol = 1) => window.Snd?.play((t, K) => fn(t, K, K.at({ ...AT, pan, vol })));
   const SND = {
     // paper leaving the hand: a crisp swish
-    toss: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 2600, f1: 1200, q: 0.9, vol: 0.22, tau: 0.12, dur: 0.25 }); }),
+    toss: (pan = 0) => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 2600, f1: 1200, q: 0.9, vol: 0.22, tau: 0.12, dur: 0.25 }); }, pan),
+    // a stunt plane going over the top of a loop: a fluttering whoosh
+    loop: (pan = 0) => snd((t, K, d) => { for (let k = 0; k < 4; k++) K.burst(d, t + k * 0.06, { type: 'bandpass', f: 900 + k * 260, q: 1.6, vol: 0.07, tau: 0.07 }); K.burst(d, t, { type: 'bandpass', f: 600, f1: 1800, q: 0.7, vol: 0.1, tau: 0.3, dur: 0.4 }); }, pan),
+    // caught by the warm air over a grill: a soft rising rush
+    lift: (pan = 0) => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 400, f1: 1300, q: 0.6, vol: 0.12, tau: 0.45, dur: 0.6, buf: 'brown' }); }, pan),
     // a paper plane touching down on the grass
     pat: (pan) => snd((t, K, d) => { K.burst(d, t, { type: 'lowpass', f: 1400, q: 0.7, vol: 0.18, tau: 0.04, buf: 'brown' }); K.burst(d, t + 0.05, { type: 'bandpass', f: 3000, q: 1.5, vol: 0.05, tau: 0.03 }); }, pan),
     // through a hoop or a ring: a bright chime
@@ -135,7 +172,7 @@ UI.planes = (() => {
   function fire() {
     if (!canThrow()) return;
     lastThrow = performance.now();
-    SND.toss(); ctx.buzz?.(12);
+    SND.toss(clamp(yaw / 30, -1, 1)); ctx.buzz?.(12);
     const useClip = clip && !!mine()?.clip;
     clip = false;
     ctx.quiet(ctx.act('throw', { fold, pitch: +pitch.toFixed(1), yaw: +yaw.toFixed(1), power: +power.toFixed(3), clip: useClip }));
@@ -174,7 +211,14 @@ UI.planes = (() => {
     $('plGoal').textContent = `${GOAL_ICON[V.goal]} ${V.goalName.replace(/^\S+ /, '')} · ${V.round}/${V.rounds}${V.mult > 1 ? ` · 💥 ×${V.mult}` : ''}`;
     const f = mine();
     const n = f?.left ?? 0;
-    $('plLeft').textContent = f ? '✈'.repeat(n) + '·'.repeat(Math.max(0, V.throws - n)) + (f.roundPts ? `  ${f.roundPts} pts` : '') : '';
+    // #1067: your throws this round, each with its score (the best one counts)
+    const flying = new Set(anims.filter((a) => !a.done).map((a) => a.shot.id));
+    const mineShots = (f?.shots || []).map((sh) => (flying.has(sh.id) ? '…' : `${sh.pts}`));
+    $('plLeft').textContent = f ? '✈'.repeat(n) + '·'.repeat(Math.max(0, V.throws - n)) +
+      (mineShots.length ? `  ${mineShots.join(' · ')}` : '') + (f.roundPts ? `  → ${f.roundPts} pts` : '') : '';
+    // #1076: a big banner over the park on the double-points last round
+    const fin = $('plFinal');
+    if (fin) fin.hidden = !(V.mult > 1 && (V.stage === 'count' || (V.stage === 'play' && performance.now() - goAt < 2500)));
     const [wx, wz] = V.wind, sp = Math.hypot(wx, wz);
     // an arrow for where the wind blows to, as seen from the throwing line (downrange is up the screen)
     const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -191,6 +235,10 @@ UI.planes = (() => {
     for (const b of $('plFolds').querySelectorAll('[data-f]')) b.classList.toggle('on', b.dataset.f === fold);
     const cb = $('plClip'); cb.disabled = !f?.clip; cb.classList.toggle('on', clip && !!f?.clip); cb.hidden = !V.me;
     $('plLoft').textContent = `${Math.round(pitch)}°`;
+    const lb = $('plLoftBar'); if (lb && +lb.value !== Math.round(pitch)) lb.value = Math.round(pitch);
+    lb?.closest('.pl-loftbar')?.toggleAttribute('hidden', !(V.me && left() > 0 && V.stage !== 'between'));
+    $('plView').textContent = VIEWS[view];
+    $('plWindAim').classList.toggle('on', windAim); $('plWindAim').setAttribute('aria-pressed', String(windAim));
     const p = $('plPow'); if (p) p.style.height = `${Math.round(power * 100)}%`;
   }
 
@@ -276,18 +324,20 @@ UI.planes = (() => {
   const playT = (a, now) => { const sh = a.shot; return clamp((now - a.t0) / 1000, 0, sh.t) * (sh.air / sh.t); };
 
   // the calm-air flight with no wobble (the server's model): only its first half second shows as the aim guide
-  function preview() {
+  function preview(withWind = false, span = 0.55) {
     const F = V.geo.folds[fold]; if (!F) return [];
-    const [cl, cd, spd, , , curl, lmax] = F, G = V.geo.g, DT = V.geo.dt;
+    const [cl, cd, spd, wmul, , curl, lmax] = F, G = V.geo.g, DT = V.geo.dt;
+    const wx = withWind ? V.wind[0] * wmul : 0, wz = withWind ? V.wind[1] * wmul : 0;
     let Vs = (V.geo.speed[0] + (V.geo.speed[1] - V.geo.speed[0]) * power) * spd, gam = pitch * Math.PI / 180, psi = yaw * Math.PI / 180;
     let x = 0, y = V.geo.h0, z = 0; const out = [];
-    for (let t = 0; t < 0.55; t += DT) {
+    for (let t = 0; t < span; t += DT) {
       const L = Math.min(cl * Vs * Vs, lmax * G);
       Vs = Math.max(0.3, Vs + (-cd * Vs * Vs - G * Math.sin(gam)) * DT);
       gam += (L - G * Math.cos(gam)) / Vs * DT;
       if (curl) psi += curl * Math.min(1, Vs / 8) * DT;
       const hv = Vs * Math.cos(gam);
-      x += hv * Math.cos(psi) * DT; z += hv * Math.sin(psi) * DT; y += Vs * Math.sin(gam) * DT;
+      x += (hv * Math.cos(psi) + wx) * DT; z += (hv * Math.sin(psi) + wz) * DT; y += Vs * Math.sin(gam) * DT;
+      if (y <= 0) break;
       out.push([x, y, z]);
     }
     return out.filter((_, k) => k % 3 === 2);
@@ -303,14 +353,20 @@ UI.planes = (() => {
         else landed.push({ pid, shot: sh, color: colorOf(pid) });
       }
     }
-    return { goal: V.goal, wind: V.wind, vents: V.vents, targets: V.targets, geo: V.geo, fly, landed, now,
-      preview: canThrow() || swipe ? preview() : null, fold, swiping: !!swipe, myColor: V.me ? colorOf(V.me) : '#fff' };
+    // #1068: each player's best landed plane this round gets a marker
+    const best = {};
+    for (const l of landed) { const b = best[l.pid]; if (!b || l.shot.pts > b.shot.pts || (l.shot.pts === b.shot.pts && l.shot.land[0] > b.shot.land[0])) best[l.pid] = l; }
+    for (const l of landed) l.best = best[l.pid] === l && l.shot.pts > 0;
+    const aiming = canThrow() || !!swipe;
+    return { goal: V.goal, wind: V.wind, vents: V.vents, targets: V.targets, geo: V.geo, fly, landed, now, mult: V.mult,
+      preview: aiming ? preview() : null, windPreview: aiming && windAim ? preview(true, 1.6) : null, clip: clip && !!mine()?.clip,
+      fold, swiping: !!swipe, myColor: V.me ? colorOf(V.me) : '#fff', view, watching: !V.me || left() === 0 };
   }
 
   // the moment a plane touches down
   function land(a) {
     const sh = a.shot, me = a.pid === V.me;
-    SND.pat(clamp(-sh.land[1] / 15, -1, 1));
+    SND.pat(clamp(sh.land[1] / 15, -1, 1));       // +z is to your right, looking down the park
     if (me) {
       ctx.buzz?.(sh.pts >= 50 ? [30, 30, 50] : 12);
       pop(sh);
@@ -322,7 +378,24 @@ UI.planes = (() => {
   function gates(a) {
     const sh = a.shot, tp = playT(a, performance.now()), [x] = at(sh.path, tp);
     const list = V.goal === 'hoop' && sh.hoop ? [V.targets.hoop[0]] : V.goal === 'rings' ? (sh.rings || []).map((k) => V.targets.rings[k][0]) : [];
-    list.forEach((gx, k) => { if (x >= gx && !a.gates.has(k)) { a.gates.add(k); if (a.pid === V.me || V.seats.length <= 2) SND.ding(V.goal === 'rings' ? a.gates.size : 2); } });
+    const ids = V.goal === 'hoop' ? [0] : sh.rings || [];
+    list.forEach((gx, k) => {
+      if (x >= gx && !a.gates.has(k)) {
+        a.gates.add(k);
+        if (a.pid === V.me || V.seats.length <= 2) SND.ding(V.goal === 'rings' ? a.gates.size : 2);
+        gl?.gatePass?.(ids[k] ?? k, colorOf(a.pid));     // #1062: the hoop or ring flashes as the plane threads it
+      }
+    });
+  }
+  // #1077 / #1071: whooshes for your own plane (or anyone's in a two-player game): over the top of a loop, into a grill's warm air
+  function airSounds(a, now) {
+    if (a.pid !== V.me && V.seats.length > 2) return;
+    const sh = a.shot, [x, y, z, dx, dy, dz] = at(sh.path, playT(a, now)), pan = clamp(z / 15, -1, 1);
+    if (sh.fold === 'stunt' && !a.looped && dy > 0 && Math.hypot(dx, dz) < Math.abs(dy) * 0.35 && y > 1) { a.looped = true; SND.loop(pan); }
+    a.vents ||= new Set();
+    (V.vents || []).forEach(([vx, vz], k) => {
+      if (!a.vents.has(k) && y < 9 && Math.hypot(x - vx, z - vz) < V.geo.ventR) { a.vents.add(k); SND.lift(pan); }
+    });
   }
 
   function loop(now) {
@@ -332,10 +405,11 @@ UI.planes = (() => {
     let changed = false;
     for (const a of anims) {
       if (a.done) continue;
-      gates(a);
+      gates(a); airSounds(a, now);
       if (now - a.t0 >= a.shot.t * 1000) { a.done = true; changed = true; land(a); }
     }
-    if (changed) feed();
+    if (changed) { feed(); hud(); }
+    if (V.mult > 1 && !$('plFinal').hidden && V.stage === 'play' && now - goAt >= 2500) $('plFinal').hidden = true;
     anims = anims.filter((a) => !a.done || now - a.t0 < a.shot.t * 1000 + 1500);
     if (popT && now > popT) { popT = 0; $('plPop').hidden = true; }
     const cnt = $('plCount');
@@ -394,6 +468,17 @@ UI.planes = (() => {
       const t = new T.CanvasTexture(c); t.anisotropy = 4; return t;
     };
     const std = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0, ...o });
+    // #1059: free what a group held before it is rebuilt (shared materials stay)
+    const clear = (group, keep) => {
+      while (group.children.length) {
+        const c = group.children[0];
+        group.remove(c);
+        c.traverse((m) => {
+          if (m.geometry && !keep.has(m.geometry)) m.geometry.dispose();
+          for (const mat of [].concat(m.material || [])) if (!keep.has(mat)) { mat.map?.dispose(); mat.dispose(); }
+        });
+      }
+    };
 
     // mown grass in stripes across the park, with chalk lines every 10 m
     const grass = tex(512, 512, (g, w, h) => {
@@ -404,8 +489,8 @@ UI.planes = (() => {
     const ground = new T.Mesh(new T.PlaneGeometry(160, 160), std(0xffffff, { map: grass, roughness: 0.95 }));
     ground.rotation.x = -Math.PI / 2; ground.rotation.z = Math.PI / 2; ground.position.x = 30; ground.receiveShadow = true; scene3.add(ground);
     const chalk = new T.MeshBasicMaterial({ color: 0xf4f6ee, transparent: true, opacity: 0.8, depthWrite: false });
-    const label = (text, col = '#fff') => {
-      const t = tex(128, 64, (g, w, h) => { g.font = '800 44px "Baloo 2", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.strokeStyle = '#0008'; g.strokeText(text, w / 2, h / 2); g.fillStyle = col; g.fillText(text, w / 2, h / 2); });
+    const label = (text, col = '#fff', wide = 128) => {
+      const t = tex(wide, 64, (g, w, h) => { g.font = '800 44px "Baloo 2", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.strokeStyle = '#0008'; g.strokeText(text, w / 2, h / 2); g.fillStyle = col; g.fillText(text, w / 2, h / 2); });
       return new T.Sprite(new T.SpriteMaterial({ map: t, depthWrite: false, transparent: true }));
     };
     for (let m = 10; m <= 60; m += 10) {
@@ -446,39 +531,58 @@ UI.planes = (() => {
     const grillG = new T.Group(); scene3.add(grillG);
     const grillMat = std(0x222222, { metalness: 0.6, roughness: 0.4 }), coalMat = new T.MeshBasicMaterial({ color: 0xff6a2a });
     const heatTex = tex(64, 256, (g, w, h) => { const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,170,90,.55)'); gr.addColorStop(1, 'rgba(255,200,140,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
-    const heatMat = new T.MeshBasicMaterial({ map: heatTex, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, opacity: 0.16 });
-    const motes = [];
+    const heatMat = new T.MeshBasicMaterial({ map: heatTex, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, opacity: 0.11 });
+    const motes = [], moteG = new T.SphereGeometry(0.06, 5, 4);
     let ventKey = '';
     function grills(vents) {
       const key = JSON.stringify(vents); if (key === ventKey) return; ventKey = key;
-      while (grillG.children.length) grillG.remove(grillG.children[0]);
+      clear(grillG, new Set([grillMat, coalMat, heatMat, moteG]));
       motes.length = 0;
       for (const [x, z] of vents) {
         const g = new T.Group(); g.position.set(x, 0, z);
         const bowl = new T.Mesh(new T.SphereGeometry(0.45, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), grillMat); bowl.position.y = 0.85; bowl.castShadow = true; g.add(bowl);
         const coals = new T.Mesh(new T.CircleGeometry(0.4, 16), coalMat); coals.rotation.x = -Math.PI / 2; coals.position.y = 0.83; g.add(coals);
         for (let k = 0; k < 3; k++) { const leg = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, 0.85, 5), grillMat); const a = k * 2.1; leg.position.set(Math.cos(a) * 0.3, 0.42, Math.sin(a) * 0.3); g.add(leg); }
-        const col = new T.Mesh(new T.CylinderGeometry(V.geo.ventR * 0.45, 0.45, 7, 18, 1, true), heatMat); col.position.y = 4.3; g.add(col);
-        if (!low) for (let k = 0; k < 14; k++) { const m = new T.Mesh(new T.SphereGeometry(0.06, 5, 4), new T.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.6 })); m.userData = { r: Math.random() * 1.6, a: Math.random() * 7, h: Math.random() * 8 }; g.add(m); motes.push(m); }
+        // #1071: the shimmer is as wide as the warm air that lifts a plane (ventR) and as tall (9 m)
+        const col = new T.Mesh(new T.CylinderGeometry(V.geo.ventR, V.geo.ventR * 0.8, 9, 24, 1, true), heatMat); col.position.y = 4.5 + 0.85; g.add(col);
+        const foot = new T.Mesh(new T.RingGeometry(V.geo.ventR - 0.08, V.geo.ventR, 40), new T.MeshBasicMaterial({ color: 0xffa060, transparent: true, opacity: 0.35, depthWrite: false }));
+        foot.rotation.x = -Math.PI / 2; foot.position.y = 0.02; g.add(foot);
+        if (!low) for (let k = 0; k < 14; k++) { const m = new T.Mesh(moteG, new T.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.6 })); m.userData = { r: Math.random() * V.geo.ventR * 0.9, a: Math.random() * 7, h: Math.random() * 8 }; g.add(m); motes.push(m); }
         grillG.add(g);
       }
     }
 
     // the challenge props: a hoop on a stand, rings on thin poles, the picnic blanket
     const props = new T.Group(); scene3.add(props);
+    const gateRings = [];
     let propKey = '';
     const RCOL = [0xff5a8a, 0x5ac8ff, 0xffd23f];
     function challenge(sc) {
       const key = sc.goal + JSON.stringify(sc.targets); if (key === propKey) return; propKey = key;
-      while (props.children.length) props.remove(props.children[0]);
+      clear(props, new Set());
+      gateRings.length = 0;
       const t = sc.targets, gm = sc.geo;
       const gate = (x, y, z, r, col) => {
         const ring = new T.Mesh(new T.TorusGeometry(r, 0.08, 10, 40), std(col, { roughness: 0.4, emissive: col, emissiveIntensity: 0.25 }));
         ring.rotation.y = Math.PI / 2; ring.position.set(x, y, z); ring.castShadow = true; props.add(ring);
+        ring.userData = { col, flash: -1e9, by: '#ffffff' };
+        gateRings.push(ring);
         const p = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, y - r, 6), std(0xeeeeee)); p.position.set(x, (y - r) / 2, z); props.add(p);
+        // #1063: a painted target on the grass under it, with its height, so you can judge where it stands
+        const spot = new T.Mesh(new T.RingGeometry(r * 0.55, r * 0.75, 32), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false }));
+        spot.rotation.x = -Math.PI / 2; spot.position.set(x, 0.015, z); props.add(spot);
+        const dot = new T.Mesh(new T.CircleGeometry(0.12, 12), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false }));
+        dot.rotation.x = -Math.PI / 2; dot.position.set(x, 0.016, z); props.add(dot);
+        const tag = label(`${y.toFixed(1)} m`, '#fff'); tag.scale.set(1.6, 0.8, 1); tag.position.set(x, y + r + 0.55, z); props.add(tag);
       };
       if (t.hoop) gate(t.hoop[0], t.hoop[1], t.hoop[2], gm.hoopR, 0xffb21a);
       if (t.rings) t.rings.forEach(([x, y, z], k) => gate(x, y, z, gm.ringR, RCOL[k % 3]));
+      // #1076: the double-points last round says so over the targets
+      if (sc.mult > 1) {
+        const fx = t.hoop ? t.hoop[0] : t.blanket ? t.blanket[0] : t.rings ? t.rings[1][0] : 22;
+        const fin = label('×2 FINAL', '#ffd23f', 256); fin.scale.set(7, 3.5, 1); fin.position.set(fx + 4, 6.5, 0); props.add(fin);
+        fin.userData.bob = true;
+      }
       if (t.blanket) {
         const R = gm.blanket[gm.blanket.length - 1];
         const bt = tex(512, 512, (g, w, h) => {
@@ -496,17 +600,25 @@ UI.planes = (() => {
     function geoFor(f) {
       if (planeGeo[f]) return planeGeo[f];
       const W = f === 'glider' ? 0.16 : f === 'stunt' ? 0.12 : 0.07, L = f === 'glider' ? 0.24 : 0.3, tip = f === 'stunt' ? 0.04 : 0;
+      const keel = f === 'dart' ? -0.06 : -0.045;
+      // #1074: each fold has its own silhouette: wings, a darker keel crease, and folded wingtips (glider down, stunt up)
       const v = [
         // left wing, right wing (nose, tail tip, tail centre), keel
         L / 2, 0, 0, -L / 2, tip, W, -L / 2, 0, 0,
         L / 2, 0, 0, -L / 2, 0, 0, -L / 2, tip, -W,
-        L / 2, 0, 0, -L / 2, 0, 0, -L / 2, -0.045, 0,
+        L / 2, 0, 0, -L / 2, 0, 0, -L / 2, keel, 0,
       ];
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
+      const c = [1, 1, 1, 1, 1, 1, .82, .82, .82, 1, 1, 1, .82, .82, .82, 1, 1, 1, .62, .62, .62, .55, .55, .55, .5, .5, .5];
+      const fold = (x0, y0, z0, x1, y1, z1, x2, y2, z2, shade) => { v.push(x0, y0, z0, x1, y1, z1, x2, y2, z2); c.push(shade, shade, shade, shade, shade, shade, shade, shade, shade); };
+      if (f === 'glider') for (const s of [1, -1]) fold(-L * 0.05, 0, s * W * 0.55, -L / 2, 0, s * W, -L / 2, -0.035, s * W * 0.92, 0.7);
+      if (f === 'stunt') for (const s of [1, -1]) fold(-L * 0.15, tip * 0.6, s * W * 0.7, -L / 2, tip, s * W, -L / 2, tip + 0.05, s * W * 0.95, 0.72);
+      if (f === 'dart') for (const s of [1, -1]) fold(L / 2, 0.002, 0, -L / 2, 0.002, s * 0.012, -L / 2, 0.002, 0, 0.55);   // the crease line on top
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.computeVertexNormals();
       g.scale(4.5, 4.5, 4.5);    // drawn larger than life so it shows across a 60 m park
       return (planeGeo[f] = g);
     }
-    const paperMat = (col) => new T.MeshStandardMaterial({ color: new T.Color(col).lerp(new T.Color(0xffffff), 0.2), roughness: 0.85, side: T.DoubleSide, emissive: new T.Color(col), emissiveIntensity: 0.18 });
+    const paperMat = (col) => new T.MeshStandardMaterial({ color: new T.Color(col).lerp(new T.Color(0xffffff), 0.2), roughness: 0.85, side: T.DoubleSide, emissive: new T.Color(col), emissiveIntensity: 0.18, vertexColors: true });
     const planes = new Map();       // shot id -> { mesh, trail, line }
     function planeFor(sh, col) {
       let p = planes.get(sh.id);
@@ -521,16 +633,54 @@ UI.planes = (() => {
       planes.set(sh.id, p);
       return p;
     }
+    // #1061: orient from the flight direction with a basis that carries its own 'up' from frame to frame, so a stunt
+    // plane going over the top of a loop turns smoothly instead of snapping round (Euler angles flip at vertical)
+    const fwd = new T.Vector3(), upV = new T.Vector3(), side = new T.Vector3(), basis = new T.Matrix4();
     const pose = (m, x, y, z, dx, dy, dz) => {
       m.position.set(x, y, z);
-      const h = Math.hypot(dx, dz);
-      m.rotation.set(0, Math.atan2(-dz, dx), 0); m.rotateZ(Math.atan2(dy, h || 1e-6));
+      fwd.set(dx, dy, dz);
+      if (fwd.lengthSq() < 1e-10) return;
+      fwd.normalize();
+      const ref = m.userData.up || (m.userData.up = new T.Vector3(0, 1, 0));
+      side.crossVectors(fwd, ref);
+      if (side.lengthSq() < 1e-6) side.crossVectors(fwd, upV.set(0, 0, 1));
+      side.normalize();
+      upV.crossVectors(side, fwd).normalize();
+      ref.copy(upV);
+      m.quaternion.setFromRotationMatrix(basis.makeBasis(fwd, upV, side));
     };
 
     // the aim guide: a dotted start of the flight
     const dotMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false });
     const dots = Array.from({ length: 10 }, () => { const m = new T.Mesh(new T.SphereGeometry(0.06, 6, 4), dotMat); m.visible = false; scene3.add(m); return m; });
     const handPlane = new T.Mesh(geoFor('glider'), paperMat('#ffffff')); handPlane.visible = false; scene3.add(handPlane);
+    // #1064: a faint wind-drifted ghost of the throw, and a metal paperclip on the nose when the clip is armed
+    const ghostMat = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.45, depthWrite: false });
+    const ghostDots = Array.from({ length: 28 }, () => { const m = new T.Mesh(new T.SphereGeometry(0.05, 6, 4), ghostMat); m.visible = false; scene3.add(m); return m; });
+    const clipMesh = new T.Mesh(new T.TorusGeometry(0.045, 0.011, 6, 16), std(0xc8ccd6, { metalness: 0.9, roughness: 0.25 }));
+    clipMesh.scale.set(1.7, 1, 1); clipMesh.position.set(0.5, -0.02, 0); clipMesh.rotation.x = Math.PI / 2;
+    handPlane.add(clipMesh);
+    // #1068: a bobbing marker over each player's best plane on the grass
+    const markerG = new T.ConeGeometry(0.28, 0.6, 4); markerG.rotateX(Math.PI);
+    const markers = new Map();      // pid -> mesh
+    // #1072: clouds drifting with the wind, and wind-blown motes over the grass near the camera
+    const clouds = [];
+    const cloudTex = tex(128, 64, (g, w, h) => { for (let k = 0; k < 6; k++) { const r = g.createRadialGradient(20 + k * 18, 34 + (k % 2) * 6, 2, 20 + k * 18, 34 + (k % 2) * 6, 26); r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); } });
+    for (let k = 0; k < (low ? 4 : 9); k++) {
+      const c = new T.Sprite(new T.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, opacity: 0.85, fog: false }));
+      c.scale.set(26 + rnd() * 18, 10 + rnd() * 6, 1); c.position.set(-20 + rnd() * 140, 38 + rnd() * 16, -70 + rnd() * 140); scene3.add(c); clouds.push(c);
+    }
+    const windMotes = [];
+    if (!low) {
+      const wm = new T.MeshBasicMaterial({ color: 0xf6ffe8, transparent: true, opacity: 0.55, depthWrite: false, side: T.DoubleSide });
+      const wg = new T.PlaneGeometry(0.22, 0.03);
+      for (let k = 0; k < 40; k++) { const m = new T.Mesh(wg, wm); m.userData.p = new T.Vector3(rnd() * 40 - 8, 0.2 + rnd() * 3, rnd() * 30 - 15); scene3.add(m); windMotes.push(m); }
+    }
+    // #1062: hoops and rings flash and pulse when a plane threads them
+    function gatePass(k, col) {
+      const ring = gateRings[k]; if (!ring) return;
+      ring.userData.flash = performance.now(); ring.userData.by = col;
+    }
 
     // landing confetti (little paper squares)
     const bits = [], bitG = new T.PlaneGeometry(0.18, 0.12);
@@ -560,6 +710,24 @@ UI.planes = (() => {
       sockPivot.rotation.z = -1.35 + Math.min(1.3, wsp / 3.5) + Math.sin(now / 230) * 0.04;
       // grills: motes drift up the warm air
       for (const m of motes) { const u = m.userData; u.h = (u.h + dt * 1.6) % 8.5; u.a += dt * 0.7; m.position.set(Math.cos(u.a) * u.r, 1 + u.h, Math.sin(u.a) * u.r); m.material.opacity = 0.6 * (1 - u.h / 8.5); }
+      // drifting clouds and wind motes (the wind's direction stays visible once the camera leaves the windsock)
+      for (const c of clouds) { c.position.x += wx * dt * 0.8; c.position.z += wz * dt * 0.8; if (c.position.x > 130) c.position.x -= 160; if (c.position.x < -30) c.position.x += 160; if (c.position.z > 80) c.position.z -= 160; if (c.position.z < -80) c.position.z += 160; }
+      if (windMotes.length) {
+        const cx = cam.look.x, cz = cam.look.z;
+        for (const m of windMotes) {
+          const q = m.userData.p;
+          q.x += (wx * 1.4 + 0.2) * dt; q.z += wz * 1.4 * dt; q.y += Math.sin(now / 500 + q.x) * 0.2 * dt;
+          if (q.x - cx > 20) q.x -= 40; if (q.x - cx < -20) q.x += 40; if (q.z - cz > 15) q.z -= 30; if (q.z - cz < -15) q.z += 30;
+          m.position.copy(q); m.rotation.y = Math.atan2(-wz, wx); m.visible = wsp > 0.4;
+        }
+      }
+      // gates that were just threaded flash the thrower's colour and swell for a moment
+      for (const ring of gateRings) {
+        const u = ring.userData, age = (now - u.flash) / 600;
+        if (age >= 0 && age < 1) { ring.material.emissive.set(u.by); ring.material.emissiveIntensity = 1.6 * (1 - age); ring.scale.setScalar(1 + 0.25 * Math.sin(age * Math.PI)); }
+        else if (ring.scale.x !== 1) { ring.material.emissive.set(u.col); ring.material.emissiveIntensity = 0.25; ring.scale.setScalar(1); }
+      }
+      for (const c of props.children) if (c.userData.bob) c.position.y = 6.5 + Math.sin(now / 400) * 0.3;
       // planes: in the air ones fly their path; landed ones lie in the grass where they came down
       const live = new Set();
       for (const f of sc.fly) {
@@ -580,12 +748,25 @@ UI.planes = (() => {
         p.line.geometry.setDrawRange(0, p.n); p.line.visible = !low; p.line.material.opacity = 0.25;
         p.shadow.visible = false;
       }
+      const marked = new Set();
+      for (const f of sc.landed) {
+        if (!f.best) continue;
+        const b = f.shot.path[f.shot.path.length - 1];
+        let m = markers.get(f.pid);
+        if (!m) { m = new T.Mesh(markerG, new T.MeshBasicMaterial({ color: f.color })); scene3.add(m); markers.set(f.pid, m); }
+        m.visible = true; m.position.set(b[1], 1.3 + Math.sin(now / 300 + b[1]) * 0.15, b[3]); m.rotation.y = now / 600;
+        marked.add(f.pid);
+      }
+      for (const [pid, m] of markers) if (!marked.has(pid)) m.visible = false;
       for (const [id, p] of planes) if (!live.has(id)) { scene3.remove(p.mesh, p.line, p.shadow); p.line.geometry.dispose(); p.line.material.dispose(); p.mesh.material.dispose(); p.shadow.geometry.dispose(); p.shadow.material.dispose(); planes.delete(id); }
       // the aim guide and a plane in your hand
       const pv = sc.preview;
       dots.forEach((d, k) => { d.visible = !!pv && k < pv.length; if (d.visible) d.position.set(...pv[k]); });
       dotMat.opacity = sc.swiping ? 0.95 : 0.6;
       handPlane.visible = !!pv;
+      const wpv = sc.windPreview;
+      ghostDots.forEach((d, k) => { d.visible = !!wpv && k < wpv.length; if (d.visible) d.position.set(...wpv[k]); });
+      clipMesh.visible = !!sc.clip;
       if (pv) { handPlane.geometry = geoFor(sc.fold); handPlane.material.color.set(new T.Color(sc.myColor).lerp(new T.Color(0xffffff), 0.2)); handPlane.material.emissive.set(sc.myColor); const q = pv[1] || [1, V.geo.h0, 0]; pose(handPlane, 0.2, V.geo.h0, 0, q[0] - 0.2, q[1] - V.geo.h0, q[2]); }
       for (let k = bits.length - 1; k >= 0; k--) {
         const m = bits[k], u = m.userData;
@@ -595,7 +776,14 @@ UI.planes = (() => {
         if (u.life <= 0) { scene3.remove(m); m.material.dispose(); bits.splice(k, 1); }
       }
       // the camera: behind the stand looking down the park; it chases your own plane while it flies
-      const mineFly = sc.fly.find((f) => f.me);
+      // #1075: once your planes are all thrown (or you are watching), the camera follows a rival's plane in the air,
+      // staying on the same one until it lands
+      let mineFly = sc.fly.find((f) => f.me);
+      if (!mineFly && sc.watching && sc.fly.length && view === 'stand') {
+        mineFly = sc.fly.find((f) => f.shot.id === cam.followId) || sc.fly[sc.fly.length - 1];
+        cam.followId = mineFly.shot.id;
+      }
+      if (view !== 'stand') mineFly = null;
       let want, look;
       if (mineFly) {
         const [x, y, z, dx, , dz] = at(mineFly.shot.path, mineFly.tp), h = Math.hypot(dx, dz) || 1;
@@ -605,12 +793,17 @@ UI.planes = (() => {
       } else if (cam.last && now < cam.hold) { [want, look] = cam.last; }
       else {
         const far = sc.goal === 'far' || sc.goal === 'air' ? 26 : sc.targets.hoop ? sc.targets.hoop[0] : sc.targets.blanket ? sc.targets.blanket[0] : 12;
-        want = new T.Vector3(-7, 4.2, 0); look = new T.Vector3(far, 0.5, pv && sc.swiping ? yaw / 30 * 6 : 0);
+        // #1058: camera presets: behind the stand, from the side (to judge a hoop's height) or high above the park
+        const mid = sc.targets.rings ? sc.targets.rings[1][0] : far;
+        if (view === 'side') { want = new T.Vector3(mid * 0.6, 2.4, -Math.max(14, mid * 0.9)); look = new T.Vector3(mid * 0.6, 1.8, 0); }
+        else if (view === 'high') { want = new T.Vector3(mid * 0.5 - 16, Math.max(22, mid * 1.2), 0); look = new T.Vector3(mid * 0.6, 0, 0); }
+        else { want = new T.Vector3(-7, 4.2, 0); look = new T.Vector3(far, 0.5, pv && sc.swiping ? yaw / 30 * 6 : 0); }
       }
       const fov = Math.max(52, Math.min(80, 2 * Math.atan(Math.tan(52 * Math.PI / 360) / Math.min(1, camera.aspect / 1.1)) * 180 / Math.PI));
       const k = cam.init ? 1 - Math.exp(-dt * (mineFly ? 6 : 2.5)) : 1; cam.init = true;
       cam.pos.lerp(want, k); cam.look.lerp(look, k);
-      moving = cam.pos.distanceTo(want) > 0.02 || bits.length || motes.length ? 1 : 0;
+      // #1060: grill motes and drifting clouds are ambient: they ride the slow idle redraws, not keep the page busy
+      moving = cam.pos.distanceTo(want) > 0.02 || cam.look.distanceTo(look) > 0.02 || bits.length || gateRings.some((r) => now - r.userData.flash < 600) ? 1 : 0;
       camera.position.copy(cam.pos);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       GL3.tickShake(camera, dt);
@@ -620,7 +813,7 @@ UI.planes = (() => {
     }
 
     return {
-      draw, resize, moving: () => moving,
+      draw, resize, moving: () => moving, gatePass,
       impact(sh, col, me) {
         const p = new T.Vector3(sh.land[0], 0.3, sh.land[1]);
         const big = (V.goal === 'hoop' && sh.hoop) || (V.goal === 'blanket' && sh.pts >= 35) || (V.goal === 'rings' && sh.pts >= 60) || (V.goal === 'far' && sh.pts >= 40) || (V.goal === 'air' && sh.air >= 7);
@@ -657,21 +850,39 @@ UI.planes = (() => {
       for (const [x, z] of sc.vents) { const r = g.createRadialGradient(X(z), Y(x), 0, X(z), Y(x), sc.geo.ventR * k); r.addColorStop(0, '#ff8a3acc'); r.addColorStop(1, '#ff8a3a00'); g.fillStyle = r; g.beginPath(); g.arc(X(z), Y(x), sc.geo.ventR * k, 0, 7); g.fill(); g.font = '14px system-ui'; g.textAlign = 'center'; g.fillText('🔥', X(z), Y(x) + 5); }
       const t = sc.targets;
       if (t.blanket) { [...sc.geo.blanket].reverse().forEach((r, i) => { g.beginPath(); g.arc(X(t.blanket[1]), Y(t.blanket[0]), r * k, 0, 7); g.fillStyle = ['#f4efe4', '#d8342f', '#f4efe4', '#ffd23f'][i]; g.fill(); }); }
-      const gate = (x, z, r, c) => { g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.moveTo(X(z - r), Y(x)); g.lineTo(X(z + r), Y(x)); g.stroke(); };
-      if (t.hoop) gate(t.hoop[0], t.hoop[2], sc.geo.hoopR, '#ffb21a');
-      if (t.rings) t.rings.forEach(([x, , z], i) => gate(x, z, sc.geo.ringR, ['#ff5a8a', '#5ac8ff', '#ffd23f'][i % 3]));
+      // #1070: gates show how high they stand, since from above a hoop is just a line
+      const gate = (x, y, z, r, c) => {
+        g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.moveTo(X(z - r), Y(x)); g.lineTo(X(z + r), Y(x)); g.stroke();
+        g.font = '700 11px system-ui'; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#0009'; const tx = `↑${y.toFixed(1)} m`;
+        g.strokeText(tx, X(z + r) + 4, Y(x) + 4); g.fillStyle = c; g.fillText(tx, X(z + r) + 4, Y(x) + 4);
+      };
+      if (t.hoop) gate(t.hoop[0], t.hoop[1], t.hoop[2], sc.geo.hoopR, '#ffb21a');
+      if (t.rings) t.rings.forEach(([x, y, z], i) => gate(x, y, z, sc.geo.ringR, ['#ff5a8a', '#5ac8ff', '#ffd23f'][i % 3]));
       // the wind arrow
       const [wx, wz] = sc.wind, sp = Math.hypot(wx, wz);
+      // faint wind chevrons down the side of the park: which way, and how hard, the air pushes a plane
+      if (sp > 0.3) {
+        const ux = wz / sp, uy = -wx / sp, L = 5 + sp * 2;
+        g.strokeStyle = '#ffffff55'; g.lineWidth = 2;
+        for (let m = 5; m <= 50; m += 9) for (const side of [-13, 13]) {
+          const px = X(side), py = Y(m) + ((now / 40 * sp) % 30) - 15;
+          g.beginPath(); g.moveTo(px - ux * L - uy * L * 0.5, py - uy * L + ux * L * 0.5); g.lineTo(px, py); g.lineTo(px - ux * L + uy * L * 0.5, py - uy * L - ux * L * 0.5); g.stroke();
+        }
+      }
       if (sp > 0.3) { const ax = w - 34, ay = 92, L = 10 + sp * 4, ux = wz / sp, uy = -wx / sp; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(ax - ux * L, ay - uy * L); g.lineTo(ax + ux * L, ay + uy * L); g.stroke(); g.beginPath(); g.arc(ax + ux * L, ay + uy * L, 4, 0, 7); g.fillStyle = '#fff'; g.fill(); }
       const tri = (x, z, dx, dz, s, c) => { g.save(); g.translate(X(z), Y(x)); g.rotate(Math.atan2(dz, dx)); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.6, s * 0.7); g.lineTo(-s * 0.6, s * 0.7); g.closePath(); g.fillStyle = c; g.fill(); g.strokeStyle = '#000a'; g.lineWidth = 1; g.stroke(); g.restore(); };
       const trace = (path, upto, c, a) => { g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); path.forEach((q, i) => { if (q[0] > upto) return; i ? g.lineTo(X(q[3]), Y(q[1])) : g.moveTo(X(q[3]), Y(q[1])); }); g.stroke(); g.globalAlpha = 1; };
-      for (const f of sc.landed) { const p = f.shot.path, b = p[p.length - 1], a = p[Math.max(0, p.length - 2)]; trace(p, 99, f.color, 0.3); tri(b[1], b[3], b[1] - a[1], b[3] - a[3], 6, f.color); }
+      for (const f of sc.landed) {
+        const p = f.shot.path, b = p[p.length - 1], a = p[Math.max(0, p.length - 2)]; trace(p, 99, f.color, 0.3); tri(b[1], b[3], b[1] - a[1], b[3] - a[3], 6, f.color);
+        if (f.best) { g.beginPath(); g.arc(X(b[3]), Y(b[1]), 11 + Math.sin(now / 300) * 2, 0, 7); g.strokeStyle = f.color; g.lineWidth = 2.5; g.stroke(); }
+      }
       for (const f of sc.fly) {
         const [x, y, z, dx, , dz] = at(f.shot.path, f.tp);
         trace(f.shot.path, f.tp, f.color, 0.9);
         g.beginPath(); g.arc(X(z), Y(x), 3 + y * 0.5, 0, 7); g.fillStyle = '#0003'; g.fill();
         tri(x, z, dx, dz, 7 + y * 0.6, f.color);
       }
+      if (sc.windPreview) { g.fillStyle = '#9fe8ffaa'; for (const [x, , z] of sc.windPreview) { g.beginPath(); g.arc(X(z), Y(x), 2, 0, 7); g.fill(); } }
       if (sc.preview) { g.fillStyle = '#fff'; for (const [x, , z] of sc.preview) { g.beginPath(); g.arc(X(z), Y(x), 2.5, 0, 7); g.fill(); } }
       sparks = sparks.filter((s) => now < s.t + 700);
       for (const s of sparks) { const u = (now - s.t) / 700; g.beginPath(); g.arc(X(s.z), Y(s.x), 6 + u * 40, 0, 7); g.lineWidth = 4 * (1 - u); g.strokeStyle = s.c; g.stroke(); }

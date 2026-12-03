@@ -389,8 +389,15 @@ class BigTwo(CardGame):
             if lp:
                 t["buttons"] = [{"label": "✋ Pass", "a": {"type": "pass"}}]
                 t["note"] = f"Beat the {self.D(lp[1]).split(':')[0]} with {len(lp[1])} card{'s' if len(lp[1]) > 1 else ''}, or pass."
+                if self.tl() and all(rank(c) == "2" for c in lp[1]):
+                    if len(lp[1]) == 1:
+                        t["note"] = "Beat the single 2 with a higher 2, a four or 3+ consecutive pairs, or pass."
+                    elif len(lp[1]) == 2:
+                        t["note"] = "Beat the pair of 2s with a higher pair or 4+ consecutive pairs, or pass."
             else:
-                t["note"] = "Your lead: any single, pair, three or five-card hand" + (f" with the {show([self.opening])}." if self.first else ".")
+                choices = ("a single, pair, three, four, run of 3+ or 3+ consecutive pairs" if self.tl()
+                           else "a single, pair, three or five-card hand")
+                t["note"] = "Your lead: " + choices + (f" with the {show([self.opening])}." if self.first else ".")
             t["note"] += self.last_card_warning(i, lp)
             t["turnText"] = "🐉 Your play"
         return t

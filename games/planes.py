@@ -448,9 +448,15 @@ class Planes(Game):
         folds = list(FOLDS) if level != "easy" else [rng.choice(list(FOLDS))]
         wind = self.wind if level != "easy" else (0.0, 0.0)
         cands = []
+        aims = self.aim_yaws(wind) if level != "easy" else []
         for fold in folds:
-            for _ in range(n):
-                cands.append((fold, rng.uniform(-2, 35), rng.uniform(-20, 20), rng.uniform(0.3, 1.0)))
+            for k in range(n):
+                if aims and k % 3:
+                    # two in three throws are aimed: at a gate, the blanket or a grill, allowing for the wind's drift
+                    ya, lo, hi = aims[k % len(aims)]
+                    cands.append((fold, rng.uniform(lo, hi), max(-YAW, min(YAW, ya + rng.gauss(0, 2.5))), rng.uniform(0.3, 1.0)))
+                else:
+                    cands.append((fold, rng.uniform(-2, 35), rng.uniform(-20, 20), rng.uniform(0.3, 1.0)))
         best, best_v = None, -math.inf
         for c in cands:
             v = self.judge(c, wind)
@@ -472,6 +478,29 @@ class Planes(Game):
         yaw = max(-YAW, min(YAW, yaw + rng.gauss(0, sy)))
         power = max(0.0, min(1.0, power + rng.gauss(0, sw)))
         return fold, round(pitch, 1), round(yaw, 1), round(power, 3), bool(clip)
+
+    def aim_yaws(self, wind):
+        """Headings (degrees) worth trying this round, each with a pitch range: straight at each gate, the blanket or a
+        grill, leaning into a crosswind by roughly how far it pushes a plane on the way there."""
+        t, out = self.targets, []
+        def toward(x, z, lo, hi):
+            drift = wind[1] * 0.5 * (x / 9.0)                  # ~0.5 wind effect over about x/9 seconds of flight
+            out.append((math.degrees(math.atan2(z - drift, max(1.0, x))), lo, hi))
+        if self.goal == "hoop":
+            x, y, z = t["hoop"]
+            toward(x, z, -2, 14)
+        elif self.goal == "rings":
+            # the line through the first and last ring
+            (x0, _, z0), (x1, _, z1) = t["rings"][0], t["rings"][-1]
+            toward(x0, z0, -2, 16)
+            toward(x1, z1, -2, 16)
+        elif self.goal == "blanket":
+            x, z = t["blanket"]
+            toward(x, z, 0, 30)
+        elif self.goal == "air":
+            for x, z, _ in self.vents:
+                toward(x, z, 6, 35)
+        return out
 
     def judge(self, c, wind):
         fold, pitch, yaw, power = c

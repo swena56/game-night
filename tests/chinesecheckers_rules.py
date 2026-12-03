@@ -57,7 +57,7 @@ class Room:
     def advance(self):
         ids = self.game.seats
         self.turn = ids[(ids.index(self.turn) + 1) % len(ids)]
-    def finish(self, winner, text): self.result = (winner, text); self.phase = "over"
+    def finish(self, winner, text, **kw): self.result = (winner, text, kw.get("team_winner_ids")); self.phase = "over"
 
 
 for n in (2, 3, 4, 5, 6):
@@ -121,6 +121,45 @@ for _ in range(400):
         break
     g.bot_turn(r.players[r.turn])
 check("hard bots finish a game", r.phase == "over" and max(g.moves) < 60, (r.phase, g.moves))
+
+# #639: partners mode for 4 and 6 players
+r = Room(4)
+r.settings["partners"] = True
+g = C.ChineseCheckers(r); r.game = g
+g.start(list(r.players.values()), random.Random(7))
+check("4p partners enabled", g.partners and g.partner(0) == 2 and g.partner(1) == 3)
+# seat 0 finishes alone -> game continues, seat 0 is skipped
+g.board = [-1] * 121
+for c in g.target_cells(0)[:-1]:
+    g.board[c] = 0
+src = g.target_cells(0)[-1]
+# move one peg from outside into the last goal hole
+outside = next(n for d in C.DIRS for n in [C.step(src, d)] if n is not None and n not in g.target_cells(0))
+g.board[outside] = 0
+for c in g.target_cells(2)[:-2]:
+    g.board[c] = 2
+g.board[g.target_cells(1)[0]] = 1
+g.board[g.target_cells(3)[0]] = 3
+r.turn = g.seats[0]
+g.act(r.players[g.seats[0]], {"type": "move", "frm": outside, "to": src})
+check("one partner home does not end game", r.phase == "playing" and g.skip_turn(r.players[g.seats[0]]))
+# seat 2 (partner of 0) finishes -> both win together
+for c in g.target_cells(2)[1:]:
+    g.board[c] = 2
+src2 = g.target_cells(2)[0]
+g.board[src2] = -1
+outside2 = next(n for d in C.DIRS for n in [C.step(src2, d)] if n is not None and n not in g.target_cells(2))
+g.board[outside2] = 2
+r.turn = g.seats[2]
+g.act(r.players[g.seats[2]], {"type": "move", "frm": outside2, "to": src2})
+check("both partners home wins together", r.phase == "over" and set(r.result[2] or ()) == {g.seats[0], g.seats[2]}, r.result)
+
+# 3 players ignores partners setting
+r3 = Room(3)
+r3.settings["partners"] = True
+g3 = C.ChineseCheckers(r3); r3.game = g3
+g3.start(list(r3.players.values()), random.Random(3))
+check("3p partners stays off", not g3.partners)
 
 print("all ok" if not fails else "FAILED")
 sys.exit(1 if fails else 0)

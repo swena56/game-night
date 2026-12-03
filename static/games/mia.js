@@ -19,7 +19,8 @@ UI.mia = (() => {
       <div class="row mia-actions"><button id="miaRoll" class="primary big">🥤 Roll</button><button id="miaLift" class="big danger">🫳 Lift the cup</button><button id="miaConcede" class="big">🏳️ Concede 1 ❤️</button></div>
       <div id="miaLadder" class="mia-ladder"></div>
       <button id="miaSay" class="primary big mia-say"></button>
-      <p id="miaHint" class="hint"></p></div>`;
+      <p id="miaHint" class="hint"></p>
+      <div id="miaReport" class="mia-report" hidden></div></div>`;
     side.innerHTML = `<div class="panel"><h3>Lives</h3><div id="miaLives"></div><h3>This round</h3><ol id="miaCalls" class="mia-calls"></ol>
       <p class="hint left">Lowest to highest: 31 … 65, then doubles 1·1 … 6·6, then 🎭 Mia (2-1).</p></div>`;
     $('miaRoll').onclick = () => ctx.quiet(ctx.act('roll', {}));
@@ -126,6 +127,28 @@ UI.mia = (() => {
     lives.querySelectorAll('.kit-sb-score').forEach((b) => b.classList.add('mia-hearts'));
     const calls = $('miaCalls'); calls.innerHTML = '';
     for (const [pid, v] of m.calls) calls.append(ctx.el('li', '', `${ctx.player(pid)?.name ?? '?'}: ${long(v)}`));
+
+    const rep = $('miaReport');
+    rep.innerHTML = '';
+    rep.hidden = !(S.phase === 'over' && m.report);
+    if (!rep.hidden) {
+      rep.append(ctx.el('h3', '', '🎭 Bluff report card'));
+      const grid = ctx.el('div', 'mia-repgrid');
+      ['Player', 'Lies', 'Got away', 'Caught', 'Wrong lift'].forEach((h) => grid.append(ctx.el('b', 'mia-reph', h)));
+      for (const pid of m.seats) {
+        const r = m.report[pid];
+        const p = ctx.player(pid);
+        if (!r || !p) continue;
+        grid.append(
+          ctx.el('span', 'mia-repname', p.name + (pid === S.me.id ? ' (you)' : '')),
+          ctx.el('span', '', String(r.lies)),
+          ctx.el('span', '', String(r.through)),
+          ctx.el('span', '', String(r.caught)),
+          ctx.el('span', '', String(r.wrong)),
+        );
+      }
+      rep.append(grid);
+    }
   }
 
   const turnText = (s) => s.phase !== 'playing' || s.turn !== s.me.id ? null

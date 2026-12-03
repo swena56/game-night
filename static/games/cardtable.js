@@ -277,6 +277,19 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         b.onclick = () => send(btn.a);
         R.btns.append(b);
       }
+      if (t.bidGrid) {
+        const grid = ctx.el('div', 'ct-bid-grid');
+        grid.setAttribute('role', 'group');
+        grid.setAttribute('aria-label', 'Contract bids');
+        for (const bid of t.bidGrid) {
+          const b = ctx.el('button', '', bid.label);
+          b.type = 'button'; b.disabled = !!bid.disabled;
+          if (bid.aria) b.setAttribute('aria-label', bid.aria);
+          b.onclick = () => send(bid.a);
+          grid.append(b);
+        }
+        R.btns.append(grid);
+      }
     }
 
     function scores() {

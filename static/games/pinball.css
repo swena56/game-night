@@ -427,3 +427,19 @@
 .pb-nudges.warn { color: #ff6b6b; font-weight: 800; }
 
 .pb-best-tile.chasing .pb-best { color: var(--pb-gold); font-size: .95em; white-space: nowrap; }
+
+/* feedback #1041: once your run is over, standings rows are buttons to watch another table */
+.pb-standings button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer;
+  text-align: left; text-decoration: underline dotted #ffd38399; text-underline-offset: 3px;
+}
+.pb-standings button:hover, .pb-standings button:focus-visible { color: var(--pb-gold); }
+.pb-standings li.shown { color: var(--pb-gold); font-weight: 700; }
+/* #1050: Time Attack's last ten seconds pulse */
+.pb-nudges.urgent { color: #ff6b6b; font-weight: 800; animation: pb-urgent .5s ease-in-out infinite alternate; }
+@keyframes pb-urgent { from { opacity: 1; } to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .pb-nudges.urgent { animation: none; } }
+/* #1053: the toys on a custom or curated table */
+.pb-features { margin: .35rem 0 0; text-align: center; font: 600 .74rem system-ui, sans-serif; color: var(--pb-ivory); opacity: .85; }
+/* #1056: the plunger hint names the skill lane */
+.pb-pull { max-width: 62%; overflow: hidden; text-overflow: ellipsis; }

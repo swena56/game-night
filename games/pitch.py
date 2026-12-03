@@ -247,8 +247,7 @@ class Pitch(TrickGame):
             w = bs if bs in over else max(over, key=lambda s: self.score[s])
             if w != bs and sum(1 for s in over if self.score[s] == self.score[w]) > 1:
                 return self.room.finish(None, f"🤝 A tie at {self.score[w]}.", draw=True)
-            who = self.pl(w)
-            return self.room.finish(who, f"🏆 {self.side_name(w)} win{'' if self.teams else 's'} Pitch with {self.score[w]} points!")
+            return self.finish_side(w, f"🏆 {self.side_name(w)} win{'' if self.teams else 's'} Pitch with {self.score[w]} points!")
         self.stage = "score"
         self.pause(self.deal, 4)
 

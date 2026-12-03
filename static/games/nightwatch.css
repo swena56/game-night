@@ -21,13 +21,21 @@
 .nw-aim { fill: #fff4bf; opacity: .45; }
 .nw-trail { fill: none; stroke-width: .08; stroke-dasharray: .12 .12; stroke-linecap: round; opacity: .7; }
 .nw-route { fill: none; stroke: #fff1a1; stroke-width: .13; stroke-dasharray: .17 .13; stroke-linecap: round; pointer-events: none; }
+.nw-troute { fill: none; stroke: #b47cff; stroke-width: .12; stroke-dasharray: .16 .12; stroke-linecap: round; opacity: .85; }
+.nw-troute.loud { stroke: #ff9f1c; stroke-width: .16; stroke-dasharray: none; }
+.nw-tmark circle { fill: #4c1d95; stroke: #d8b4ff; stroke-width: .04; }
+.nw-tmark.loud circle { fill: #b45309; stroke: #ffd166; }
+.nw-tmark text { font-size: .26px !important; fill: #fff; font-weight: 800; }
 .nw-reach { fill: #4cc9f055; stroke: #4cc9f0; stroke-width: .04; }
 .nw-reach.loud { fill: #ff9f1c44; stroke: #ff9f1c; }
+.nw-reach.smoke { fill: #a855f755; stroke: #d8b4ff; }
 .nw-reach.picked { stroke: #fff; stroke-width: .09; animation: pulse .7s infinite; }
 .nw-reach.stay { fill: none; stroke: #ffffff66; stroke-dasharray: .1 .1; }
 .nw-seen text { opacity: .55; }
 .nw-seen.fresh text { opacity: 1; }
 .nw-seen-n { font-size: .3px !important; fill: #fff; font-weight: 900; }
+.nw-pin circle { fill: #00000055; stroke-width: .07; stroke-dasharray: .12 .08; }
+.nw-pin text { font-size: .5px !important; }
 .nw-guard circle { stroke: #0008; stroke-width: .05; }
 .nw-guard.now circle { stroke: #fff; stroke-width: .08; }
 .nw-guard.me circle { filter: drop-shadow(0 0 .12px #fff); }
@@ -35,7 +43,10 @@
 .nw-ghost { fill: none; stroke: #fff; stroke-width: .06; stroke-dasharray: .14 .1; }
 .nw-thiefview .nw-street rect { fill: #252d52; }
 .nw-torch { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 6px auto; }
-.nw-torch[hidden] { display: none; }
+.nw-torch[hidden], .nw-gadget[hidden] { display: none; }
+.nw-gadget { display: flex; justify-content: center; margin: 6px auto; }
+.nw-smoke-btn.active { background: #7c3aed; color: #fff; box-shadow: 0 0 0 2px #d8b4ff; }
+.nw-pin-btn.active { background: #0f766e; color: #fff; box-shadow: 0 0 0 2px #5eead4; }
 .nw-dir { min-width: 52px; font-size: 1.3rem; }
 .nw-role { font-weight: 800; }
 .nw-chips { opacity: .85; margin: 4px 0; }

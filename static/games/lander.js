@@ -12,6 +12,9 @@ UI.lander = (() => {
   // #161: tap (or drag along) the strip map to look at that spot; it stays a moment after you let go
   let briefingAt = 0;
   let mapLook = null, mapHold = 0, contractKey = '', replayKey = '';
+  // ideas #878–#897: wide view toggle, double-tap, sink-rate alarm, RCS puffs, contract pills
+  let wide = false, lastTap = 0, sinkAt = 0, rcsAt = 0, rcsWas = 0, pillsKey = '';
+  try { wide = localStorage.getItem('ml.wide') === '1'; } catch { /* private mode */ }
   const $ = (id) => document.getElementById(id);
   const calm = () => document.body.classList.contains('calm');
 
@@ -20,7 +23,9 @@ UI.lander = (() => {
     contractKey = replayKey = '';
     main.innerHTML = `<div class="ml"><div class="ml-stage" id="mlStage">
         <canvas class="ml-map" id="mlMap"></canvas>
-        <div class="ml-hud" id="mlHud"><span id="mlAlt"></span><span id="mlVy"></span><span id="mlVx"></span><span id="mlAng"></span></div>
+        <div class="ml-hud" id="mlHud"><span id="mlAlt"></span><span id="mlVy"></span><span id="mlVx"></span><span id="mlAng"></span><span id="mlStreak" class="ml-chip"></span><span id="mlCon" class="ml-chip"></span></div>
+        <div class="ml-pills" id="mlPills" hidden></div>
+        <button class="ml-wide" id="mlWide" type="button" aria-label="Wide view" title="🔭 Wide view (double-tap the sky to look back at your lander)">🔭</button>
         <div class="ml-fuel"><i id="mlFuel"></i><b id="mlFuelT"></b></div>
         <div class="ml-count" id="mlCount" hidden></div>
         <div class="ml-why" id="mlWhy" hidden></div>
@@ -43,13 +48,35 @@ UI.lander = (() => {
     basesKey = cardKey = '';
     side.innerHTML = '<div class="panel"><h3>🚀 Points</h3><div id="mlRace"></div></div><div class="panel"><h3>🌕 Why land?</h3><div id="mlBases"></div><p class="hint left">Hold 🔥 to burn, ◀ ▶ to lean. Keyboard: ↑ / W / Space and ← → / A D.</p></div>';
     main.querySelector('.ml-stage').style.touchAction = 'none';
-    for (const b of main.querySelectorAll('#mlCtl button')) {
-      const k = b.dataset.k;
-      const on = (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} held[k] = true; b.classList.add('on'); };
-      const off = () => { held[k] = false; b.classList.remove('on'); };
-      b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off);
-      b.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
+    // #885: one thumb can slide from ◀ to ▶ (and back) without lifting: each finger owns whichever lean button it's over
+    const ctl = main.querySelector('#mlCtl'), finger = new Map();
+    const btnOf = (k) => ctl.querySelector(`button[data-k="${k}"]`);
+    const press = (id, k) => {
+      const was = finger.get(id);
+      if (was === k) return;
+      if (was) { finger.delete(id); if (![...finger.values()].includes(was)) { held[was] = false; btnOf(was)?.classList.remove('on'); } }
+      if (k) { finger.set(id, k); held[k] = true; btnOf(k)?.classList.add('on'); }
+    };
+    ctl.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button[data-k]'); if (!b) return;
+      e.preventDefault(); try { ctl.setPointerCapture(e.pointerId); } catch {}
+      press(e.pointerId, b.dataset.k);
+    });
+    ctl.addEventListener('pointermove', (e) => {
+      const k = finger.get(e.pointerId); if (!k || k === 'up') return;
+      const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest?.('#mlCtl button[data-k]')?.dataset.k;
+      if (over && over !== 'up' && over !== k) press(e.pointerId, over);
+    });
+    const lift = (e) => press(e.pointerId, null);
+    ctl.addEventListener('pointerup', lift); ctl.addEventListener('pointercancel', lift); ctl.addEventListener('lostpointercapture', lift);
+    ctl.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('mlWide').addEventListener('click', (e) => { e.stopPropagation(); wide = !wide; try { localStorage.setItem('ml.wide', wide ? '1' : '0'); } catch { /* private */ } $('mlWide').classList.toggle('on', wide); });
+    $('mlWide').classList.toggle('on', wide);
+    $('mlPills').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-c]'); if (!b || b.disabled) return;
+      for (const x of $('mlPills').querySelectorAll('button')) x.disabled = true;
+      ctx.act('contract', { key: b.dataset.c, round: V.round }).catch(() => { for (const x of $('mlPills').querySelectorAll('button')) x.disabled = false; });
+    });
     const KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'up', KeyW: 'up', Space: 'up' };
     keyDown = (e) => { if (e.target?.closest?.('input, textarea, select, summary, #mlContracts button')) return; if (KEYS[e.code]) { e.preventDefault(); keys.add(KEYS[e.code]); } };
     keyUp = (e) => { if (KEYS[e.code]) keys.delete(KEYS[e.code]); };
@@ -57,7 +84,11 @@ UI.lander = (() => {
     const stage = $('mlStage');
     // drag the sky sideways to look around
     stage.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.ml-arrows, .ml-done')) return;
+      if (e.target.closest('.ml-arrows, .ml-done, .ml-pills, .ml-wide')) return;
+      // #886: a double tap snaps the view straight back to my lander
+      const tNow = performance.now();
+      if (tNow - lastTap < 320) { look = 0; mapLook = null; padHold = null; mapHold = 0; lastTap = 0; drag = null; return; }
+      lastTap = tNow;
       e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch {}
       drag = { id: e.pointerId, x: e.clientX, look };
     });
@@ -328,7 +359,14 @@ UI.lander = (() => {
     for (const [k, g] of Object.entries(d.gh || {})) {
       const i = +k; if (i === me()) continue;
       const o = ghosts[i];
-      ghosts[i] = { from: o ? o.cur(now) : g, to: g, at: now, cur(t) { const f = Math.min(1, (t - this.at) / 110); return [this.from[0] + (this.to[0] - this.from[0]) * f, this.from[1] + (this.to[1] - this.from[1]) * f, this.to[2], this.to[3]]; } };
+      // #894: glide over the real gap since this ghost's last update (not a fixed 110 ms), then carry on at its
+      // own velocity for a moment if the next update is late, instead of freezing and jumping
+      const gap = o ? Math.max(60, Math.min(400, now - o.at)) : 110;
+      const vel = o ? [(g[0] - o.to[0]) / gap, (g[1] - o.to[1]) / gap] : [0, 0];
+      ghosts[i] = { from: o ? o.cur(now) : g, to: g, at: now, gap, vel, cur(t) {
+        const dt = t - this.at, f = Math.min(1, dt / this.gap), over = Math.max(0, Math.min(250, dt - this.gap));
+        return [this.from[0] + (this.to[0] - this.from[0]) * f + this.vel[0] * over, this.from[1] + (this.to[1] - this.from[1]) * f + this.vel[1] * over, this.to[2], this.to[3]];
+      } };
     }
     for (const k of Object.keys(ghosts)) if (!(k in (d.gh || {}))) delete ghosts[k];
     ghostAt = now;
@@ -459,8 +497,20 @@ UI.lander = (() => {
         stats.textContent = `${time} · ${Math.abs(vy).toFixed(2)} m/s ${vy > 0 ? 'up' : 'down'} · ${Math.abs(vx).toFixed(2)} m/s ${vx < 0 ? 'left' : 'right'} · ${tilt.toFixed(1)}° tilt${lean ? (lean < 0 ? ' left' : ' right') : ''} · ${(fuel * g.dt).toFixed(1)} s fuel`;
       };
       slider.addEventListener('input', update);
+      // #889: the flight as a small profile: sink rate (orange) and sideways speed (blue), the safe sink limit dashed
+      const NS = 'http://www.w3.org/2000/svg', plot = document.createElementNS(NS, 'svg'), S0 = flight.samples, T0 = S0.at(-1)?.[0] || 1;
+      const top = Math.max(g.vyOk * 1.5, ...S0.map((q) => Math.max(-q[2], Math.abs(q[1]))));
+      plot.setAttribute('viewBox', '0 0 200 60'); plot.setAttribute('class', 'ml-plot'); plot.setAttribute('aria-hidden', 'true');
+      const px = (t) => (t / T0) * 198 + 1, py = (v) => 58 - Math.max(0, v) / top * 56;
+      const line = (pts, cls) => { const pl = document.createElementNS(NS, 'polyline'); pl.setAttribute('points', pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')); pl.setAttribute('class', cls); plot.append(pl); return pl; };
+      line([[1, py(g.vyOk)], [199, py(g.vyOk)]], 'ml-plot-limit');
+      line(S0.map((q) => [px(q[0]), py(-q[2])]), 'ml-plot-vy');
+      line(S0.map((q) => [px(q[0]), py(Math.abs(q[1]))]), 'ml-plot-vx');
+      const cursor = line([[199, 0], [199, 60]], 'ml-plot-cur');
+      const upd2 = () => { const x = px(S0[Number(slider.value)][0]); cursor.setAttribute('points', `${x},0 ${x},60`); };
+      slider.addEventListener('input', upd2); upd2();
       update();
-      row.append(ctx.el('strong', '', `${title} · ${verdict}`), slider, stats);
+      row.append(ctx.el('strong', '', `${title} · ${verdict}`), plot, slider, stats);
       legs.append(row);
     }
   }
@@ -476,6 +526,10 @@ UI.lander = (() => {
     }),
     pick: (kind) => snd((t, K, d) => { (kind === 1 ? [392, 523] : [1047, 1319, 1568]).forEach((f, n) => K.mode(d, t + n * 0.06, f, 0.07, 0.3)); }),
     beep: (hi) => snd((t, K, d) => K.sweep(d, t, { f0: hi ? 1320 : 880, f1: hi ? 1320 : 880, dur: 0.09, vol: 0.05, type: 'square', attack: 0.004 })),
+    // #890: sinking too fast near the ground: a falling two-tone whoop
+    sink: () => snd((t, K, d) => { K.sweep(d, t, { f0: 760, f1: 420, dur: 0.16, vol: 0.06, type: 'triangle', attack: 0.005 }); K.sweep(d, t + 0.17, { f0: 760, f1: 420, dur: 0.16, vol: 0.05, type: 'triangle', attack: 0.005 }); }),
+    // #896: a short hiss from an attitude thruster
+    rcs: () => snd((t, K, d) => { K.burst(d, t, { type: 'highpass', f: 3200, q: 0.7, vol: 0.05, tau: 0.05 }); }),
   };
   const engineBed = (K, dst) => {
     const A = K.ctx, src = K.loopSrc('brown'), lp = A.createBiquadFilter(), g = A.createGain(), hum = A.createOscillator(), hg = A.createGain();
@@ -522,6 +576,14 @@ UI.lander = (() => {
       set('mlVx', `↔ ${vx.toFixed(1)}`, vx <= g.vxOk);
       set('mlAng', `∠ ${Math.round(ang * 57.3)}°`, ang <= g.angOk);
       hud.hidden = false;
+      // #890: sinking faster than a safe touchdown below 15 m: the sink gauge flashes and an alarm sounds
+      const sinking = !fl.done && alt < 15 && vy > g.vyOk * 1.25;
+      $('mlVy').classList.toggle('warn', sinking);
+      if (sinking && playing && now - sinkAt > 700) { sinkAt = now; SN.sink(); ctx.buzz?.(15); }
+      // #896: attitude thrusters hiss as a lean starts (and now and then while held)
+      const rotNow = fl.done || fl.bits == null ? 0 : (fl.bits >> 1) - 1;
+      if (rotNow && playing && (rotNow !== rcsWas || now - rcsAt > 450)) { rcsAt = now; SN.rcs(); }
+      rcsWas = rotNow;
       const fuelS = fl.fuel / 30;
       $('mlFuel').style.width = `${Math.min(100, (fl.fuel / g.tankMax) * 100)}%`;
       $('mlFuel').classList.toggle('low', fuelS < 4);
@@ -529,6 +591,7 @@ UI.lander = (() => {
       if (!fl.done && fuelS < 4 && fuelS > 0 && fl.on && now - beeped > 600) { beeped = now; SN.beep(fuelS < 2); }
     } else {
       hud.hidden = true;
+      $('mlVy').classList.remove('warn');
       const f = mine();
       $('mlFuelT').textContent = f ? `⛽ ${(f.fuel / 30).toFixed(1)}s` : '';
       $('mlFuel').style.width = f ? `${Math.min(100, (f.fuel / g.tankMax) * 100)}%` : '0';
@@ -547,13 +610,42 @@ UI.lander = (() => {
     // the hop window: the burn button counts down
     const hw = fl?.hopWin, clock = fl ? (now - fl.at) / 1000 / g.dt : 0, burn = document.querySelector('#mlCtl .ml-burn');
     const left = hw ? Math.max(0, (hw.close - clock) * g.dt) : 0, ready = hw && clock >= hw.open;
-    if (burn) { const txt = hw ? (ready ? `🔁 Hop ${Math.ceil(left)}` : '🔁 …') : '🔥 Burn'; if (burn.textContent !== txt) burn.textContent = txt; burn.classList.toggle('ml-hop', !!hw); }
+    if (burn) {
+      const txt = hw ? (ready ? `🔁 Hop ${Math.ceil(left)}` : '🔁 …') : '🔥 Burn'; if (burn.textContent !== txt) burn.textContent = txt; burn.classList.toggle('ml-hop', !!hw);
+      // #887: a ring round the button drains as the hop window runs out
+      burn.style.setProperty('--hop', hw ? Math.max(0, Math.min(1, (hw.close - clock) / Math.max(1, hw.close - hw.open))).toFixed(3) : '0');
+    }
+    // #897: my landing streak and contract, on the HUD while flying
+    const fm = mine(), stTxt = fm?.streak ? `🔥×${fm.streak}${fm.streak > 1 ? ` +${Math.min(15, 5 * (fm.streak - 1))}` : ''}` : '';
+    const conT = V.contract ? ((V.contracts || []).find(([id]) => id === V.contract)?.[1] || V.expedition?.titles?.[V.contract] || V.contract) : '';
+    if ($('mlStreak').textContent !== stTxt) $('mlStreak').textContent = stTxt;
+    const conTxt = conT ? `📋 ${conT}${V.contractPaid ? ' ✓' : ''}` : '';
+    if ($('mlCon').textContent !== conTxt) $('mlCon').textContent = conTxt;
+    pills(now);
     const needs = V.needs ? V.pads.map(([, , , m], n) => `${iconOf(n)}×${m}`).join('  ') : '';
     $('mlHint').textContent = S.phase !== 'playing' ? '' : V.stage === 'briefing' ? '' : V.stage === 'count' ? `Round ${V.round} of ${V.rounds}: ${needs || 'pick a pad'} · 💎 crystals pay if you land.`
       : hw ? `🔁 Burn${ready ? '' : ' (let go first)'} within ${Math.ceil(left)} s to hop to another pad: ×${g.hopMult}!`
       : fl && !fl.done ? (fl.fuel <= 0 ? '⛽ Out of fuel!' : fl.leg === 2 ? `🔁 Hopping: land on a different pad for ×${g.hopMult}.` : fl.t < 150 ? 'Drag the sky or tap the map to look around. ⛽ refuels · 🚑 first one +40 · 🔬 dead centre +30.' : 'Gentle now: green gauges mean a safe touchdown.')
       : my?.res ? 'Watching the others come down…' : V.me == null ? 'Watching.' : '';
     if (now - (loop.side || 0) > 400) { loop.side = now; renderSide(); }
+  }
+
+  // #888: during the contract window, the offers float as pills at the top of the sky (no scrolling to the list)
+  function pills(now) {
+    const box = $('mlPills');
+    const open = V.contractOpen && !V.contract && !V.expedition && S.phase === 'playing' && !S.paused && (V.contracts || []).length
+      && (!fl || now < fl.at + V.contractWindow * 1000);
+    const left = fl ? Math.max(0, Math.ceil((fl.at + V.contractWindow * 1000 - now) / 1000)) : V.contractWindow;
+    const key = open ? JSON.stringify([V.round, V.contracts, left]) : '';
+    if (key === pillsKey) return;
+    pillsKey = key;
+    box.hidden = !open;
+    box.replaceChildren();
+    if (!open) return;
+    box.append(ctx.el('small', '', `📋 ${left}s`));
+    for (const [id, title, rule, reward] of V.contracts.slice(0, 2)) {
+      const b = ctx.el('button', '', `${title} +${reward}`); b.type = 'button'; b.dataset.c = id; b.title = rule; box.append(b);
+    }
   }
 
   // arrows on the stage's edges for pads that are off screen (hold one to look that way)
@@ -677,6 +769,11 @@ UI.lander = (() => {
       for (const p of padObjs) { world.remove(p); disposeTree(p); }
       padObjs = [];
       for (const c of [...extras.children]) { extras.remove(c); disposeTree(c); }
+      // #884: free what the last round's explosions made for themselves (shared pieces stay)
+      const shared = new Set([shardGeo, ringGeo, unit, scorchMat]);
+      mine3.traverse((m) => { if (m.geometry) shared.add(m.geometry); for (const mt of [].concat(m.material || [])) shared.add(mt); });
+      wreck.traverse((m) => { if (m === wreck) return; if (m.geometry && !shared.has(m.geometry)) m.geometry.dispose(); for (const mt of [].concat(m.material || [])) if (!shared.has(mt)) mt.dispose(); });
+      for (const f of fx) { world.remove(f.m); f.m.material?.dispose(); }
       wreck.clear(); bits.length = 0; fx.length = 0; holes.length = 0;
       const g = G(), h = V.h, seed = V.round * 977;
       const rnd = (a) => { const s = Math.sin(a * 12.9898 + seed) * 43758.5453; return s - Math.floor(s); };
@@ -773,7 +870,12 @@ UI.lander = (() => {
         const lightMat = new T.MeshBasicMaterial({ color: padCol[m] });
         for (const x of [l + 0.3, r - 0.3]) for (const z of [-2.8, 2.8]) { const b = new T.Mesh(new T.SphereGeometry(0.18, 8, 6), lightMat); b.position.set(x, y + 0.15, z); grp.add(b); }
         const stripe = new T.Mesh(new T.PlaneGeometry(r - l - 0.4, 0.5), lightMat); stripe.rotation.x = -Math.PI / 2; stripe.position.set((l + r) / 2, y + 0.07, 2.4); grp.add(stripe);
-        const pn = V.pads.findIndex((q) => q[0] === l), [, oname] = needOf(pn);
+        const pn = V.pads.findIndex((q) => q[0] === l), [oneed, oname] = needOf(pn);
+        // #881: a bullseye band across the middle: the lab's dead-centre zone (cyan) or the precision sweet spot
+        const halfW = (r - l) / 2 - g.foot, zone = Math.max(0.5, 2 * (1 - (oneed === 'lab' ? g.labPrec : 0.85)) * halfW);
+        const eye = new T.Mesh(new T.PlaneGeometry(zone, 5.6), new T.MeshBasicMaterial({ color: oneed === 'lab' ? 0x5ff3ff : 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
+        eye.rotation.x = -Math.PI / 2; eye.position.set((l + r) / 2, y + 0.075, 0); grp.add(eye);
+        for (const sx of [-1, 1]) { const edge = new T.Mesh(new T.PlaneGeometry(0.12, 5.6), new T.MeshBasicMaterial({ color: 0x111111 })); edge.rotation.x = -Math.PI / 2; edge.position.set((l + r) / 2 + sx * zone / 2, y + 0.078, 0); grp.add(edge); }
         const sign = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 256, 128, (g, w, hh) => {
           g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = '#000'; g.shadowBlur = 10;
           g.fillStyle = padCol[m]; g.font = 'bold 64px sans-serif'; g.fillText(`${iconOf(pn)}×${m}`, w / 2, hh * 0.38);
@@ -844,7 +946,7 @@ UI.lander = (() => {
       dish.position.set(0.35, 2.95, -0.2); dish.rotation.set(-0.6, 0, 0.5); grp.add(dish);
       const rcs = [];
       for (const sx of [-1, 1]) {
-        const q = new T.Mesh(new T.BoxGeometry(0.14, 0.2, 0.2), silver); q.position.set(sx * 0.78, 2.0, 0); grp.add(q);
+        const q = new T.Mesh(new T.BoxGeometry(0.14, 0.2, 0.2), ghost ? silver : new T.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 0.7, roughness: 0.3, emissive: 0x000000 })); q.position.set(sx * 0.78, 2.0, 0); grp.add(q);
         rcs.push(q);
       }
       grp.userData = { flame, rcs };
@@ -982,7 +1084,23 @@ UI.lander = (() => {
         else if (d < R * 1.5) a[i * 3 + 1] += Math.sin(((d - R) / (R * 0.5)) * Math.PI) * R * 0.12;   // a thrown-up rim
         if (d < R * 1.6) { const f = d < R * 0.7 ? 0.35 : 0.35 + 0.65 * Math.min(1, (d - R * 0.7) / (R * 0.9)); c[i * 3] *= f; c[i * 3 + 1] *= f; c[i * 3 + 2] *= f; }
       }
-      pa.needsUpdate = ca.needsUpdate = true; terrain.geometry.computeVertexNormals();
+      pa.needsUpdate = ca.needsUpdate = true;
+      // #883: only the normals round the crater change: re-sum the faces touching the dug vertices
+      const geo = terrain.geometry, na = geo.attributes.normal, idx = geo.index, hit = new Uint8Array(pa.count);
+      let any = false;
+      for (let i = 0; i < pa.count; i++) { const dx = a[i * 3] - x, dz = a[i * 3 + 2] - z; if (Math.abs(dx) <= R * 1.7 && Math.abs(dz) <= R * 1.7) { hit[i] = 1; any = true; na.setXYZ(i, 0, 0, 0); } }
+      if (!any || !idx || !na) { geo.computeVertexNormals(); return; }
+      const ix = idx.array, e1 = new T.Vector3(), e2 = new T.Vector3(), fn = new T.Vector3();
+      for (let f = 0; f < ix.length; f += 3) {
+        const i0 = ix[f], i1 = ix[f + 1], i2 = ix[f + 2];
+        if (!hit[i0] && !hit[i1] && !hit[i2]) continue;
+        e1.set(a[i1 * 3] - a[i0 * 3], a[i1 * 3 + 1] - a[i0 * 3 + 1], a[i1 * 3 + 2] - a[i0 * 3 + 2]);
+        e2.set(a[i2 * 3] - a[i0 * 3], a[i2 * 3 + 1] - a[i0 * 3 + 1], a[i2 * 3 + 2] - a[i0 * 3 + 2]);
+        fn.crossVectors(e1, e2);
+        for (const v of [i0, i1, i2]) if (hit[v]) na.setXYZ(v, na.getX(v) + fn.x, na.getY(v) + fn.y, na.getZ(v) + fn.z);
+      }
+      for (let i = 0; i < pa.count; i++) if (hit[i]) { fn.set(na.getX(i), na.getY(i), na.getZ(i)).normalize(); na.setXYZ(i, fn.x, fn.y, fn.z); }
+      na.needsUpdate = true;
     }
     function breakUp(x, y, z) {
       const few = calm() || low;
@@ -1041,7 +1159,10 @@ UI.lander = (() => {
       if (fl && V.stage !== 'between') {
         const alt = Math.max(0, fl.y - ground(fl.x));
         td = Math.max(24, Math.min(76, 22 + alt * 0.55)); tx = fl.x; ty = fl.y - Math.min(alt, td * tv()) * 0.45;
-        if (fl.done) { td = 46; ty = fl.y + 6; }   // down (or in pieces): pull back to watch the others come in
+        // #880: look a little ahead of where it's going, and 🔭 pulls the camera well back
+        if (!fl.done) { tx += Math.max(-12, Math.min(12, fl.vx * 0.9)); ty += Math.max(-8, Math.min(5, fl.vy * 0.5)); }
+        if (wide) td = Math.min(140, td * 1.9);
+        if (fl.done) { td = wide ? 80 : 46; ty = fl.y + 6; }   // down (or in pieces): pull back to watch the others come in
         if (V.stage === 'count') { td = Math.max(g.w * 0.5 / (tv() * aspect), 60) ; tx = g.w / 2; ty = 45; }
       } else {
         td = Math.max(g.w * 0.52 / (tv() * aspect), 70); tx = g.w / 2; ty = 40;
@@ -1058,6 +1179,10 @@ UI.lander = (() => {
       if (fl) {
         mine3.position.set(fl.x, fl.y, 0); mine3.rotation.z = -fl.k * g.rot;
         const fla = mine3.userData.flame; fla.visible = !fl.done && fl.on;
+        // #879: under 2 s of fuel the flame sputters
+        if (fla.visible && fl.fuel < 60 && Math.random() < 0.3) fla.visible = false;
+        const rotQ = fl.done || fl.bits == null ? 0 : (fl.bits >> 1) - 1;
+        mine3.userData.rcs.forEach((q, n) => { const lit = rotQ && (rotQ > 0 ? n === 0 : n === 1); q.material.emissive?.setHex(lit ? (Math.floor(now / 60) % 2 ? 0x66ccff : 0x2266aa) : 0x000000); });
         if (fla.visible) { fla.scale.set(1, 0.8 + Math.random() * 0.5, 1); if (!calm()) {
           const s = g.sin[fl.k + g.kMax], c = g.cos[fl.k + g.kMax];
           for (let k = 0; k < 3; k++) emit(fl.x - s * 0.8, fl.y + 0.2 - c * 0.8, (Math.random() - 0.5) * 0.4, -s * 14 + fl.vx, -c * 14 + fl.vy, 0, k ? '#ffb347' : '#fff1c1', 0.35 + Math.random() * 0.25, 2);
@@ -1080,14 +1205,23 @@ UI.lander = (() => {
         blob.visible = !(fl.done && fl.done.how === 'crash') && galt < 60;
         blob.position.set(fl.x, ground(fl.x) + 0.06, 0); blob.scale.setScalar(1.5 + galt * 0.05);
         blob.material.opacity = 0.75 * Math.max(0, 1 - galt / 60);
-        ring.visible = !fl.done; ring.position.set(fl.x, ground(fl.x) + 0.08, 0);
+        // #878: the ring sits where it would come down coasting from here (velocity and gravity), green over a pad
+        const px = predictX(fl);
+        ring.visible = !fl.done; ring.position.set(px, ground(px) + 0.08, 0);
+        ring.material.color.setHex(V.pads.some(([l, r]) => px >= l + g.foot && px <= r - g.foot) ? 0x5ce1a0 : 0xff6b5a);
         ring.material.opacity = 0.35 + 0.35 * Math.max(0, 1 - (fl.y - ground(fl.x)) / 40);
       } else { ring.visible = false; blob.visible = false; nozzle.visible = false; if (flashLight && !flashing) flashLight.intensity = 0; }
       // ghosts: each rival a little behind the flight line so they don't sit on top of me
       for (const [k, o] of Object.entries(ghosts)) {
         const i = +k;
         let gh = ghost3[i];
-        if (!gh) { gh = ghost3[i] = makeLander(colorOf(i), true); world.add(gh); }
+        if (!gh) {
+          gh = ghost3[i] = makeLander(colorOf(i), true); world.add(gh);
+          // #882: a name pill over each rival
+          const nm = (ctx.player(V.seats[i])?.name || '?').replace(/^🤖\s*/, '').slice(0, 10);
+          const tag = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 256, 72, (c, w, h) => { c.fillStyle = colorOf(i); c.beginPath(); c.roundRect?.(4, 4, w - 8, h - 8, 30); if (!c.roundRect) c.rect(4, 4, w - 8, h - 8); c.fill(); c.fillStyle = '#fff'; c.font = 'bold 40px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(nm, w / 2, h / 2 + 2); }), depthTest: false, transparent: true }));
+          tag.scale.set(4.2, 1.2, 1); tag.position.y = 4.1; tag.renderOrder = 6; gh.add(tag);
+        }
         const p = o.cur(now);
         gh.visible = true; gh.position.set(p[0], p[1], -3 - (i % 3) * 2.2); gh.rotation.z = -p[2] * g.rot;
         let tr = trails[i];
@@ -1104,7 +1238,14 @@ UI.lander = (() => {
         gh.userData.flame.visible = !!p[3]; if (p[3]) gh.userData.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1);
       }
       for (const [k, gh] of Object.entries(ghost3)) if (!ghosts[k]) gh.visible = false;
-      for (const [k, tr] of Object.entries(trails)) if (!ghosts[k] || V.stage !== 'fly') { tr.line.visible = false; tr.pts.length = 0; }
+      // #882: a trail lingers and fades for a couple of seconds after its ghost lands or goes
+      for (const [k, tr] of Object.entries(trails)) {
+        if (ghosts[k] && V.stage === 'fly') { tr.gone = 0; tr.line.material.opacity = 0.35; continue; }
+        if (V.stage !== 'fly' && V.stage !== 'settle') { tr.line.visible = false; tr.pts.length = 0; continue; }
+        tr.gone ||= now;
+        const u = (now - tr.gone) / 2500;
+        if (u >= 1) { tr.line.visible = false; tr.pts.length = 0; } else tr.line.material.opacity = 0.35 * (1 - u);
+      }
       // pad lights blink
       const blink = Math.floor(now / 500) % 2;
       beaconMat.color.setHex(Math.floor(now / 700) % 2 ? 0xff4040 : 0x401010);
@@ -1123,6 +1264,16 @@ UI.lander = (() => {
       tickParts(dt); tickDust(dt); tickFx(dt);
       renderer.render(scene, camera);
     }
+    // #878: coast forward (no burn) until the ground: where it would touch down
+    function predictX(f) {
+      let x = f.x, y = f.y, vx = f.vx, vy = f.vy;
+      for (let n = 0; n < 160; n++) {
+        vy -= G().g * 0.05; x += vx * 0.05; y += vy * 0.05;
+        if (x < 1 || x > G().w - 1) return Math.max(1, Math.min(G().w - 1, x));
+        if (y <= ground(x)) return x;
+      }
+      return x;
+    }
     const shake = (a) => GL3.shake(camera, a);
     const pv = new T.Vector3();
     const proj = (x, y) => pv.set(x, y, 0).project(camera).x;
@@ -1137,7 +1288,7 @@ UI.lander = (() => {
     const canvas = document.createElement('canvas'); canvas.className = 'ml-flat'; stage.prepend(canvas);
     const g = canvas.getContext('2d');
     if (!g) { stage.append('Your browser cannot draw this game.'); return null; }
-    const pops = [], chunks = [], scorches = [];
+    const pops = [], chunks = [], scorches = [], trails2 = {};
     let vw = { cx: 80, k: 1, W: 1, span: 160 };
     const stars = Array.from({ length: 90 }, () => [Math.random(), Math.random()]);
     function resize() {
@@ -1180,7 +1331,20 @@ UI.lander = (() => {
         if (on) { g.fillStyle = '#ffb347'; g.beginPath(); g.moveTo(-s * 0.4, -s * 0.5); g.lineTo(0, s * (1 + Math.random() * 0.6)); g.lineTo(s * 0.4, -s * 0.5); g.fill(); }
         g.restore();
       };
-      for (const [i, o] of Object.entries(ghosts)) { const p = o.cur(now); lander(p[0], p[1], p[2], p[3], colorOf(+i), 0.45); }
+      // #895: dashed trails behind the rivals' ghosts
+      for (const [i, o] of Object.entries(ghosts)) {
+        const p = o.cur(now), tr = (trails2[i] ||= { pts: [], at: 0 });
+        if (now - tr.at > 150) { tr.at = now; tr.pts.push([p[0], p[1]]); if (tr.pts.length > 40) tr.pts.shift(); }
+        g.save(); g.globalAlpha = 0.45; g.strokeStyle = colorOf(+i); g.lineWidth = 2; g.setLineDash?.([4, 4]); g.beginPath();
+        tr.pts.forEach(([x, y], n) => (n ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke(); g.restore();
+        lander(p[0], p[1], p[2], p[3], colorOf(+i), 0.45);
+      }
+      for (const i of Object.keys(trails2)) if (!ghosts[i] || V.stage !== 'fly') delete trails2[i];
+      // #895: a dashed drop-line from my lander to the ground below
+      if (fl && !fl.done) {
+        g.save(); g.strokeStyle = '#ffffff88'; g.lineWidth = 1.5; g.setLineDash?.([5, 5]); g.beginPath(); g.moveTo(X(fl.x), Y(fl.y)); g.lineTo(X(fl.x), Y(ground(fl.x))); g.stroke();
+        g.fillStyle = '#00000066'; g.beginPath(); g.ellipse(X(fl.x), Y(ground(fl.x)), Math.max(6, k * 1.4), Math.max(2, k * 0.35), 0, 0, 7); g.fill(); g.restore();
+      }
       if (fl && !(fl.done && fl.done.how === 'crash')) lander(fl.x, fl.y, fl.k, !fl.done && fl.on, '#d9a63a', 1);
       for (const sc of scorches) {
         if (sc.hole) {   // #164: a crater cut into the ground, with a lip of thrown regolith

@@ -84,10 +84,10 @@ class Patience(Game):
             self.late_join(p)
         self.room.turn = None
         self.room.bot_at = 0
-        today = time.strftime("%Y-%m-%d")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
         self.prng = random.Random(f"{self.id} {today} {self.s.get('draw', '')}") if self.s.get("daily") else rng
         self.room.add_log(f"{self.icon} {self.name}! {self.s['rounds']} deal{'s' if self.s['rounds'] > 1 else ''}, "
-                          f"everyone plays the same cards" + (f" (📅 the deals for {today})" if self.s.get("daily") else "") + ".", "big")
+                          f"everyone plays the same cards" + (f" (📅 the deals for {today} UTC)" if self.s.get("daily") else "") + ".", "big")
         self.next_round()
 
     def now(self):

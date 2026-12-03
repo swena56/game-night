@@ -173,6 +173,25 @@ UI.putt = (() => {
   const GRAB = 56;  // px: how near your ball a drag has to start to be a putt
   const coarse = () => window.matchMedia?.('(pointer: coarse)').matches;
 
+  // (#1132) how far the cup is along the fairway: steps between tile centres (4-way), from the ball's tile to the cup's
+  let routeKey = '', routeMap = null;
+  function fairwayDist(p, bx, by) {
+    const key = `${p.hole}:${p.cells.length}:${p.cup}`;
+    if (key !== routeKey) {
+      routeKey = key; routeMap = new Map();
+      const open = new Set(p.cells.map(([x, y]) => `${x},${y}`)), start = `${Math.floor(p.cup[0])},${Math.floor(p.cup[1])}`;
+      routeMap.set(start, 0);
+      const q = [start];
+      while (q.length) {
+        const c = q.shift(), [x, y] = c.split(',').map(Number), d = routeMap.get(c);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = `${x + dx},${y + dy}`; if (open.has(n) && !routeMap.has(n)) { routeMap.set(n, d + 1); q.push(n); } }
+      }
+    }
+    const steps = routeMap.get(`${Math.floor(bx)},${Math.floor(by)}`);
+    if (steps == null) return Math.hypot(p.cup[0] - bx, p.cup[1] - by);
+    return steps === 0 ? Math.hypot(p.cup[0] - bx, p.cup[1] - by) : steps;
+  }
+
   // the height of the ground: a hump or bowl fills a whole tile, a·sin²(πu)·sin²(πv) (same as the server)
   const RAMP_H = 0.12;
   function groundH(x, y) {
@@ -1234,20 +1253,25 @@ UI.putt = (() => {
     if (!anim && queue.length) {
       anim = { ...queue.shift(), t0: now, frame: 0, hi: 0, ended: false };
       // the tock for every putt, unless it's the one you just struck yourself (that one already sounded)
-      if (!(anim.by === p.me && !anim.replay && now - struckAt < 2500)) strike(0.5);
+      // (#1130) as hard as the putt really was: its speed over the first frames (30 a second; 4.6 tiles/s is full power)
+      if (!(anim.by === p.me && !anim.replay && now - struckAt < 2500)) {
+        const f0 = anim.frames[0], f1 = anim.frames[Math.min(2, anim.frames.length - 1)];
+        const v = f0 && f1 ? Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) * 30 / Math.max(1, Math.min(2, anim.frames.length - 1)) : 2.3;
+        strike(Math.max(0.05, Math.min(1, (v - 0.25) / 4.35)));
+      }
       syncReplayBar();
     }
     if (anim) {
       if (!replayPaused) anim.frame += dt * 30 * replaySpeed;
       const f = anim.frame;
       // (advance the index outside gl?.effect(): an optional call skips its arguments, which froze the flat view)
-      while (anim.hi < anim.hits.length && anim.hits[anim.hi][0] <= f) { const h = anim.hits[anim.hi++]; gl?.effect(h); }
+      while (anim.hi < anim.hits.length && anim.hits[anim.hi][0] <= f) { const h = anim.hits[anim.hi++]; (gl || flat)?.effect?.(h); }
       if (!anim.ended && f >= anim.frames.length - 1) {
         anim.ended = true;
         if (anim.outcome?.length) showResult(anim.by, anim.outcome.join(' · '));
         const [x, y] = anim.frames[anim.frames.length - 1];
         if (anim.result === 'cup') {
-          gl?.burst(x, y, 0xffffff, 18); knock(1400, 0.12); setTimeout(() => knock(1000, 0.1), 90);
+          (gl || flat)?.burst?.(x, y, 0xffffff, 18); knock(1400, 0.12); setTimeout(() => knock(1000, 0.1), 90);
           if (!anim.replay) {
             if (anim.by === p.me) ctx.confetti?.();
             // a big hole gets its name on screen: a hole in one, or two or more under par
@@ -1266,7 +1290,8 @@ UI.putt = (() => {
     if (now >= resultUntil) $('ppResult').hidden = true;
     const me = p.me, mine = !!anim && anim.by === me;
     // while your ball rolls, the camera follows it; once it stops, it swings round behind it
-    if (gl && autoFollow && mine && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
+    // (#1131) not while you replay your own putt on purpose: the view you chose stays put
+    if (gl && autoFollow && mine && !anim.replay && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
     const mineWaiting = me != null && queue.some((q) => q.by === me);
     if (gl && autoFollow && !cameraLocked && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
       // (#386) every putt, the first of a hole too: there the whole hole shows for a moment before the view steps behind the ball
@@ -1277,7 +1302,11 @@ UI.putt = (() => {
     $('ppDone').hidden = !p.between || rolling();
     const shot = aimShot();
     const bar = $('ppPower');
-    bar.hidden = !shot;
+    // (#1129) dragging but still inside the dead zone: say that letting go now cancels
+    const cancelZone = !!aim && !shot && myTurn();
+    bar.hidden = !shot && !cancelZone;
+    bar.classList.toggle('cancel', cancelZone);
+    if (cancelZone) { bar.firstElementChild.style.width = '0%'; bar.dataset.pct = '✕ Release to cancel'; }
     const point = matchingPreview(shot, p.preview)?.point;
     if (shot) {
       const fill = bar.firstElementChild;
@@ -1289,8 +1318,9 @@ UI.putt = (() => {
     if (distEl) {
       if (p.me != null && p.cup && !p.drill && !p.between && !p.holed?.[p.me]) {
         const [bx, by] = ballPos(p.me, now);
-        const d = Math.hypot(p.cup[0] - bx, p.cup[1] - by);
-        distEl.textContent = `📏 ${d < 2 ? d.toFixed(2) : d.toFixed(1)} tiles to cup`;
+        const d = Math.hypot(p.cup[0] - bx, p.cup[1] - by), route = fairwayDist(p, bx, by);
+        // (#1132) round a dogleg the straight line is misleading: the way along the fairway is shown too
+        distEl.textContent = `📏 ${d < 2 ? d.toFixed(2) : d.toFixed(1)} tiles to cup${route > d * 1.25 + 0.5 ? ` · ≈${route.toFixed(0)} round the bend` : ''}`;
         distEl.hidden = false;
       } else {
         distEl.hidden = true;
@@ -1521,6 +1551,12 @@ UI.putt = (() => {
         g.fillStyle = gr; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
       }
     });
+    // a soft white glow (fireflies, lamp light on the grass)
+    const glowTex = canvasTex(T, 32, 32, (g, w, h) => {
+      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
     const blob = canvasTex(T, 32, 32, (g, w, h) => {
       const gr = g.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2);
       gr.addColorStop(0, 'rgba(0,0,0,0.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1583,6 +1619,8 @@ UI.putt = (() => {
     const pineFar = [new T.ConeGeometry(0.62, 0.5, 5), new T.ConeGeometry(0.5, 0.42, 5), new T.ConeGeometry(0.36, 0.36, 5)];
     const leafFar = new T.IcosahedronGeometry(0.42, 0);
     const bloomGeo = new T.SphereGeometry(0.04, 6, 4), lampGeo = new T.SphereGeometry(0.08, 10, 8), poleGeo = new T.CylinderGeometry(0.02, 0.02, 0.5, 5);
+    const poolGeo = new T.PlaneGeometry(1.3, 1.3); poolGeo.rotateX(-Math.PI / 2);   // (#1119) lamp light on the ground
+    const bladeGeo = new T.ConeGeometry(0.006, 1, 3); bladeGeo.translate(0, 0.5, 0);   // (#1127) one grass blade, shared
     let skyFor = '';
     function dress(p) {
       const th = THEME[p.theme] || THEME.day;
@@ -1703,6 +1741,9 @@ UI.putt = (() => {
       group(bloomGeo, new T.MeshLambertMaterial({ color: 0xffffff }), blooms, ([x, y, c], col) => { at.set(x, -0.19, -y); sc.set(1, 1, 1); up.set(0, 0, 0); col.setHex(th.bloom[c]); return true; });
       group(poleGeo, new T.MeshLambertMaterial({ color: 0x333a44 }), lamps, ([x, y]) => { at.set(x, 0.03, -y); sc.set(1, 1, 1); up.set(0, 0, 0); });
       group(lampGeo, new T.MeshBasicMaterial({ color: 0xffe8a3 }), lamps, ([x, y]) => { at.set(x, 0.3, -y); sc.set(1, 1, 1); up.set(0, 0, 0); });
+      // (#1119) each lamp throws a warm pool of light on the grass round its foot
+      group(poolGeo, new T.MeshBasicMaterial({ map: glowTex, color: 0xffc46a, transparent: true, opacity: 0.55, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }), lamps,
+        ([x, y]) => { at.set(x, 0.03, -y); sc.set(1, 1, 1); up.set(0, 0, 0); });
       // (#385) the sky moves: clouds drift over by day; at night fireflies hang about the course
       clouds = null; flies = null;
       if (!th.stars) {
@@ -1726,7 +1767,8 @@ UI.putt = (() => {
           flies.seeds.push([cx + rnd() * 1.4 - 0.2, cy + rnd() * 1.4 - 0.2, 0.15 + rnd() * 0.5, rnd() * 6]);
         }
         geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-        course.add(new T.Points(geo, new T.PointsMaterial({ color: 0xfff3a0, size: 0.06, transparent: true, opacity: 0.9, toneMapped: false })));
+        // (#1118) soft round glows, not hard square points
+        course.add(new T.Points(geo, new T.PointsMaterial({ color: 0xfff3a0, map: glowTex, size: 0.14, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false })));
       }
     }
     let clouds = null, flies = null;
@@ -1739,7 +1781,7 @@ UI.putt = (() => {
       }
     }
     const balls = [], ballGeo = new T.SphereGeometry(1, 28, 18);
-    let flag = null, flagBase = null, cupGlow = null;
+    let flag = null, flagBase = null, cupGlow = null, flagPole = null, pinLift = 0;
     // aim guide (#82): dots that drift out from the ball and shrink toward an arrowhead, all in the power colour
     const AIM_DOTS = 12, aimMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
     const aimDots = [], dotGeo = new T.SphereGeometry(1, 10, 8);
@@ -1756,7 +1798,7 @@ UI.putt = (() => {
     // corner: the tile's corners as slabGeometry takes them (#368): grid points outside a rounded or cut corner are
     // pulled onto its edge, so a hill or a ramp never pokes out past the curved rail
     function hillTile(x, y, color, corner = []) {
-      const N = 18, pos = [], uv = [], idx = [];
+      const N = 18, pos = [], uv = [], idx = [], nrm = [], ramp = S.putt.kinds[`${x},${y}`] === 'ramp';
       for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
         let u = i / N, v = j / N;
         CORNERS.forEach(([sx, sy], k) => {
@@ -1771,7 +1813,13 @@ UI.putt = (() => {
             if (over > 0) { u -= sx * over / 2; v -= sy * over / 2; }
           }
         });
-        pos.push(x + u, groundH(x + u * 0.999 + 0.0005, y + v * 0.999 + 0.0005), -(y + v)); uv.push(u, v);
+        const gx = x + u * 0.999 + 0.0005, gy = y + v * 0.999 + 0.0005;
+        pos.push(x + u, groundH(gx, gy), -(y + v));
+        // (#1126) the normal from the ground's own slope, the same either side of a tile edge, so no shading seam
+        const e = 0.004, hx = (groundH(Math.min(gx + e, x + 0.9995), gy) - groundH(Math.max(gx - e, x + 0.0005), gy)) / (Math.min(gx + e, x + 0.9995) - Math.max(gx - e, x + 0.0005));
+        const hy = (groundH(gx, Math.min(gy + e, y + 0.9995)) - groundH(gx, Math.max(gy - e, y + 0.0005))) / (Math.min(gy + e, y + 0.9995) - Math.max(gy - e, y + 0.0005));
+        const nl = Math.hypot(hx, 1, hy); nrm.push(-hx / nl, 1 / nl, hy / nl);
+        uv.push(ramp ? v : u, ramp ? u : v);   // (#1120) a ramp's planks run across it, so they climb with the ball
       }
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
@@ -1780,10 +1828,16 @@ UI.putt = (() => {
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-      geo.setIndex(idx); geo.computeVertexNormals();
-      const ramp = S.putt.kinds[`${x},${y}`] === 'ramp';
+      geo.setIndex(idx); geo.setAttribute('normal', new T.Float32BufferAttribute(nrm, 3));
       const m = new T.Mesh(geo, new T.MeshStandardMaterial({ color, map: ramp ? planks : grass, roughness: ramp ? 0.7 : 0.9, side: T.DoubleSide }));
       m.receiveShadow = true;
+      if (ramp) {
+        // (#1120) the ramp's sides and its lip go down to the ground, so it doesn't float over a gap
+        const skirt = new T.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.85, side: T.DoubleSide });
+        const side = (x0) => { const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute([x0, -0.02, -y, x0, -0.02, -(y + 1), x0, RAMP_H, -(y + 1)], 3)); sg.computeVertexNormals(); return new T.Mesh(sg, skirt); };
+        m.add(side(x + 0.002), side(x + 0.998));
+        const lip = new T.Mesh(new T.PlaneGeometry(1, RAMP_H + 0.02), skirt); lip.position.set(x + 0.5, (RAMP_H - 0.02) / 2, -(y + 1) + 0.002); m.add(lip);
+      }
       return m;
     }
 
@@ -1906,7 +1960,7 @@ UI.putt = (() => {
     const sharedResources = new Set([
       grass, planks, waterTex, waterMat, railMat, railCapMat, bumperStripeMat,
       trunkGeo, ...pineGeo, ...pineFar, leafGeo, leafFar, rockGeo, bloomGeo, lampGeo, poleGeo, hazardPlane,
-      ballGeo, dimples, blob,
+      ballGeo, dimples, blob, glowTex, poolGeo, bladeGeo,
     ]);
     function disposeMeshes(root) {
       const resources = new Set();
@@ -1966,7 +2020,7 @@ UI.putt = (() => {
         addHazardMark(x, y, kind, p);
         const color = kind ? COLORS[kind] : COLORS.fair[(x + y) % 2];
         if (kind === 'fringe' || kind === 'long') {
-          const n = kind === 'long' ? 70 : 30, tall = kind === 'long' ? 0.06 : 0.03;
+          const n = Math.round((kind === 'long' ? 70 : 30) * (lowGfx() ? 0.35 : 1)), tall = kind === 'long' ? 0.06 : 0.03;
           for (let i = 0; i < n; i++) blades.push([x + 0.04 + Math.random() * 0.92, y + 0.04 + Math.random() * 0.92, tall * (0.6 + Math.random() * 0.6)]);
         }
         if (hills.has(`${x},${y}`) || kind === 'ramp') {
@@ -1999,8 +2053,7 @@ UI.putt = (() => {
         bumperMeshes.push({ mesh: b, x: bx, y: by, kick: 0 });
       }
       if (blades.length) {
-        const bg = new T.ConeGeometry(0.006, 1, 3); bg.translate(0, 0.5, 0);
-        const im = new T.InstancedMesh(bg, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), blades.length);
+        const im = new T.InstancedMesh(bladeGeo, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), blades.length);
         const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler();
         blades.forEach(([bx, by, h], i) => {
           e.set((Math.random() - 0.5) * 0.5, Math.random() * 6.3, (Math.random() - 0.5) * 0.5);
@@ -2084,6 +2137,7 @@ UI.putt = (() => {
         new T.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.3, depthWrite: false, side: T.DoubleSide }), 0.01);
       const pole = new T.Mesh(new T.CylinderGeometry(0.012, 0.012, 0.7, 6), new T.MeshStandardMaterial({ color: 0xeeeeee }));
       pole.position.copy(W(...p.cup)).setY(0.35); pole.castShadow = true; course.add(pole);
+      flagPole = pole; pinLift = 0;
       // the flag: a strip of cloth that waves (see draw)
       const fg = new T.PlaneGeometry(0.25, 0.15, 10, 3);
       flag = new T.Mesh(fg, new T.MeshStandardMaterial({ color: 0xef476f, side: T.DoubleSide, roughness: 0.8 }));
@@ -2150,23 +2204,39 @@ UI.putt = (() => {
       effects.push({ t: 0, dur: 0.45, step(k) { m.scale.setScalar(1 + k * big); m.material.opacity = 0.9 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
       if (kind !== 'bumper') knock(kind === 'post' ? 760 : kind === 'rock' ? 240 : kind === 'mill' ? 420 : 330, Math.min(0.14, 0.02 + speed * 0.03));
     }
+    // (#1124) one pool of spark points for every burst: no new geometry, material or meshes per knock
+    const SPARKS = 160, spPos = new Float32Array(SPARKS * 3), spCol = new Float32Array(SPARKS * 3), spVel = new Float32Array(SPARKS * 3), spLife = new Float32Array(SPARKS);
+    for (let k = 0; k < SPARKS; k++) spPos[k * 3 + 1] = -50;
+    const spGeo = new T.BufferGeometry(); spGeo.setAttribute('position', new T.BufferAttribute(spPos, 3)); spGeo.setAttribute('color', new T.BufferAttribute(spCol, 3));
+    const sparks = new T.Points(spGeo, new T.PointsMaterial({ size: 0.045, vertexColors: true, transparent: true, depthWrite: false }));
+    sparks.frustumCulled = false; scene.add(sparks);
+    let spNext = 0, spLive = 0;
+    const spC = new T.Color();
     function burst(x, y, color, n, power = 1) {
-      const g = new T.SphereGeometry(0.018, 6, 4), mat = new T.MeshBasicMaterial({ color });
       const at = W(x, y);
-      let remaining = n;
+      spC.set(color);
       for (let i = 0; i < n; i++) {
-        const m = new T.Mesh(g, mat), a = Math.random() * Math.PI * 2, s = (0.6 + Math.random() * 0.9) * power;
-        const v = new T.Vector3(Math.cos(a) * s * 0.5, (1.4 + Math.random()) * power, Math.sin(a) * s * 0.5);
-        m.position.copy(at).setY(at.y + 0.03); scene.add(m);
-        effects.push({
-          t: 0, dur: 0.9,
-          step(k, dt) { v.y -= 4 * dt; m.position.addScaledVector(v, dt); },
-          done() {
-            scene.remove(m);
-            if (--remaining === 0) { g.dispose(); mat.dispose(); }
-          },
-        });
+        const j = spNext; spNext = (spNext + 1) % SPARKS;
+        const a = Math.random() * Math.PI * 2, s = (0.6 + Math.random() * 0.9) * power;
+        spPos[j * 3] = at.x; spPos[j * 3 + 1] = at.y + 0.03; spPos[j * 3 + 2] = at.z;
+        spVel[j * 3] = Math.cos(a) * s * 0.5; spVel[j * 3 + 1] = (1.4 + Math.random()) * power; spVel[j * 3 + 2] = Math.sin(a) * s * 0.5;
+        spCol[j * 3] = spC.r; spCol[j * 3 + 1] = spC.g; spCol[j * 3 + 2] = spC.b; spLife[j] = 0.9;
       }
+      spLive = SPARKS;
+    }
+    function stepSparks(dt) {
+      if (!spLive) return;
+      let live = 0;
+      for (let j = 0; j < SPARKS; j++) {
+        if (spLife[j] <= 0) continue;
+        spLife[j] -= dt;
+        if (spLife[j] <= 0) { spPos[j * 3 + 1] = -50; continue; }
+        live++;
+        spVel[j * 3 + 1] -= 4 * dt;
+        spPos[j * 3] += spVel[j * 3] * dt; spPos[j * 3 + 1] += spVel[j * 3 + 1] * dt; spPos[j * 3 + 2] += spVel[j * 3 + 2] * dt;
+      }
+      spLive = live;
+      spGeo.attributes.position.needsUpdate = true; spGeo.attributes.color.needsUpdate = true;
     }
 
     // The view: turned by yaw (0 = looking up the course from behind the tee), tilted (radians below the
@@ -2238,11 +2308,18 @@ UI.putt = (() => {
       if (moved) place();
     }
     const ray = new T.Raycaster(), ground = new T.Plane(new T.Vector3(0, 1, 0), 0);
-    function toGround(cx, cy) {
+    function toGround(cx, cy, raised = false) {
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera({ x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, camera);
       const out = new T.Vector3();
-      return ray.ray.intersectPlane(ground, out) ? out : null;
+      if (!ray.ray.intersectPlane(ground, out)) return null;
+      // (#1128) for a tap: step onto the real ground (a hump or a ramp stands up to 0.14 above the plane)
+      if (raised) for (let k = 0; k < 4; k++) {
+        const h = groundH(out.x, -out.z);
+        if (Math.abs(h) < 1e-4) break;
+        if (!ray.ray.intersectPlane(lift.set(new T.Vector3(0, 1, 0), -h), out)) break;
+      }
+      return out;
     }
     function screenDir(a) {
       const p0 = toGround(a.x0, a.y0), p1 = toGround(a.x, a.y);
@@ -2382,9 +2459,11 @@ UI.putt = (() => {
         const r = p.ball * 1.3, pos = W(at[0], at[1]), z = at[2] || 0;
         pos.y = sunk ? -0.05 : z < 0 ? -0.06 + r * 0.6 + z * 1.2 : pos.y + r + z;   // flying over a jump, or sinking
         // roll: turn the ball about the axis across its path, by the distance travelled over its radius
+        // (#1125) by the whole 3D distance (up a ramp too); a fast frame turns it by at most a turn and a half, a jump
+        // of several tiles (a new hole, a skip in a replay) doesn't turn it at all
         if (b.last) {
-          const mv = pos.clone().sub(b.last), d = Math.hypot(mv.x, mv.z);
-          if (d > 1e-4 && d < 0.5) m.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(-mv.z, 0, mv.x).normalize(), d / r));
+          const mv = pos.clone().sub(b.last), flat = Math.hypot(mv.x, mv.z), d = mv.length();
+          if (flat > 1e-4 && d < 3) m.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(-mv.z, 0, mv.x).normalize(), Math.min(d / r, 9.4)));
         }
         b.last = pos.clone();
         m.position.copy(pos);
@@ -2402,6 +2481,15 @@ UI.putt = (() => {
         const br = 0.5 + 0.5 * Math.sin(now / 420);
         cupGlow.material.opacity = 0.05 + 0.1 * br; cupGlow.scale.setScalar(0.92 + 0.14 * br);
       }
+      // (#1123) the pin is lifted out as a ball rolls up close, so it never cuts through a ball dropping in
+      if (flagPole && flag) {
+        const [cx, cy] = p.cup;
+        const near = p.seats.some((_, i) => { if (unplayed(i) || (p.holed[i] && !((anim && anim.by === i)))) return false; const at = ballPos(i, now); return Math.hypot(at[0] - cx, at[1] - cy) < 0.8 && anim?.by === i; });
+        pinLift += ((near ? 1 : 0) - pinLift) * Math.min(1, dt * 6);
+        flagPole.position.y = 0.35 + 0.45 * pinLift; flag.position.y = groundH(cx, cy) + 0.62 + 0.45 * pinLift;
+        flagPole.material.transparent = flag.material.transparent = pinLift > 0.02;
+        flagPole.material.opacity = flag.material.opacity = 1 - 0.5 * pinLift;
+      }
       if (flag && flagBase) {
         const a = flag.geometry.attributes.position, t = now / 1000;
         for (let k = 0; k < a.count; k++) {
@@ -2417,8 +2505,10 @@ UI.putt = (() => {
         b.kick = Math.max(0, b.kick - dt * 2.2);
         const wob = 1 + b.kick * 0.45 * Math.cos((1 - b.kick) * 14);   // squash, then wobble back
         b.mesh.scale.set(wob, 2 - wob, wob);
+        b.mesh.position.y = -0.02 + 0.07 * (2 - wob);   // (#1121) the base stays on the green while it squashes
         b.mesh.material.emissive.setRGB(0.33 + b.kick * 0.67, 0.07 + b.kick * 0.5, 0.2 + b.kick * 0.5);
       }
+      stepSparks(dt);
       for (let k = effects.length - 1; k >= 0; k--) {
         const e = effects[k];
         e.t += dt;
@@ -2457,7 +2547,8 @@ UI.putt = (() => {
       if (scene.background?.isTexture) scene.background.dispose();
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
     }
-    const groundAt = (cx, cy) => { const g = toGround(cx, cy); return g ? [g.x, -g.z] : null; };   // (#395) course x, y under a screen point
+    const lift = new T.Plane();
+    const groundAt = (cx, cy) => { const g = toGround(cx, cy, true); return g ? [g.x, -g.z] : null; };   // (#395) course x, y under a screen point
     const clearEffects = () => effects.splice(0).forEach((effect) => effect.done());
     return { build, draw, resize, dispose, screenDir, nearBall, ballOnScreen, effect, burst, clearEffects, groundAt, view: viewApi };
   }
@@ -2478,6 +2569,27 @@ UI.putt = (() => {
       k = canvas.width / cols;
     }
     const X = (x) => x * k, Y = (y) => canvas.height - y * k;
+    // (#1137) rings where the ball knocks into things, a pink flash at a bumper, spreading rings for a splash
+    const fx = [];
+    function effect([, x, y, kind, speed]) {
+      const t = performance.now();
+      if (kind === 'splash') { for (let i = 0; i < 3; i++) fx.push({ x, y, t: t + i * 180, dur: 1100, col: '191,233,255', big: 0.5 + i * 0.25 }); return; }
+      if (kind === 'land') { fx.push({ x, y, t, dur: 450, col: '216,195,165', big: 0.25 }); return; }
+      const col = kind === 'bumper' ? '255,112,166' : kind === 'post' ? '255,209,102' : kind === 'rock' ? '176,176,176' : '255,255,255';
+      fx.push({ x, y, t, dur: kind === 'bumper' ? 550 : 450, col, big: 0.2 + Math.min(0.4, (speed || 1) * 0.12), flash: kind === 'bumper' });
+    }
+    function burst(x, y) { fx.push({ x, y, t: performance.now(), dur: 900, col: '255,255,255', big: 0.6, burst: true }); }
+    function drawFx(now) {
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const e = fx[i], u = (now - e.t) / e.dur;
+        if (u < 0) continue;
+        if (u >= 1) { fx.splice(i, 1); continue; }
+        if (e.flash) { g.fillStyle = `rgba(${e.col},${0.45 * (1 - u)})`; g.beginPath(); g.arc(X(e.x), Y(e.y), k * (0.12 + 0.1 * u), 0, 7); g.fill(); }
+        g.strokeStyle = `rgba(${e.col},${0.85 * (1 - u)})`; g.lineWidth = Math.max(1.5, k * 0.04 * (1 - u) + 1);
+        g.beginPath(); g.arc(X(e.x), Y(e.y), k * (0.05 + e.big * u), 0, 7); g.stroke();
+        if (e.burst) for (let s = 0; s < 10; s++) { const a = s / 10 * 6.283; g.fillStyle = `rgba(${e.col},${1 - u})`; g.fillRect(X(e.x) + Math.cos(a) * k * e.big * u - 2, Y(e.y) + Math.sin(a) * k * e.big * u - 2, 4, 4); }
+      }
+    }
     function draw(now, shot, point) {
       const p = S.putt;
       if (!canvas.width) resize();
@@ -2563,6 +2675,7 @@ UI.putt = (() => {
         }
         g.globalAlpha = 1;
       });
+      drawFx(now);
       if (point) {
         g.strokeStyle = '#ffdf72'; g.lineWidth = 3;
         g.beginPath(); g.arc(X(point[0]), Y(point[1]), k * 0.15, 0, 2 * Math.PI); g.stroke();
@@ -2587,7 +2700,7 @@ UI.putt = (() => {
       return [px / k, (canvas.height - py) / k];
     };
     // (#2206) switching back to 3D must take the flat canvas out, or it lingers beside the 3D one
-    return { build: resize, draw, resize, groundAt, screenDir: (a, sx, sy) => [sx, -sy], dispose: () => canvas.remove() };
+    return { build: resize, draw, resize, groundAt, effect, burst, screenDir: (a, sx, sy) => [sx, -sy], dispose: () => canvas.remove() };
   }
 
   const turnText = (s) => (s.phase === 'playing'

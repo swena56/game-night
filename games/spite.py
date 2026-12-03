@@ -122,8 +122,12 @@ class Spite(CardGame):
             if self.turn_pay == 5 and self.pl(i):
                 self.award(self.pl(i), "chain")
             if not self.payoff[i]:
-                return self.room.finish(self.pl(i), f"🏆 {self.nm(i)} empties their pay-off pile and wins Spite & Malice!")
-            self.room.add_log(f"⭐ {self.nm(i)} plays {pretty(c)} from their pay-off pile ({len(self.payoff[i])} left).")
+                player = self.pl(i)
+                if player and not getattr(player, "quitting", False):
+                    return self.room.finish(player, f"🏆 {self.nm(i)} empties their pay-off pile and wins Spite & Malice!")
+                self.room.add_log("A departed seat emptied its pay-off pile; the remaining players continue.", "power")
+            if self.pl(i):
+                self.room.add_log(f"⭐ {self.nm(i)} plays {pretty(c)} from their pay-off pile ({len(self.payoff[i])} left).")
         cleared = len(self.center[k]) == 12
         if cleared:
             self.done += [x for x, _ in self.center[k]]

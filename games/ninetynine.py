@@ -191,7 +191,7 @@ class NinetyNine(TrickGame):
             self.moment(("🎯 " + " & ".join(self.nm(k) for k in made) + f" made it: +{bonus}!"), "gold", "fanfare")
         self.stage = "score"
         tgt = self.s["target"]
-        if max(self.scores) >= tgt:
+        if any(self.scores[k] >= tgt for k in self.scoring_seats(self.scores)):
             return self.win_by_score(self.scores)
         self.pause(self.deal, 4)
 

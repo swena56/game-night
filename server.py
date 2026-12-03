@@ -753,6 +753,8 @@ class Room:
         handler = self.ACTIONS.get(a.get("type"))
         if handler:
             return handler(self, p, a)
+        if self.phase == "over" and hasattr(self.game, "act_over"):
+            return self.game.act_over(p, a)
         if self.phase != "playing":
             raise GameError("The game isn't running.")
         if self.paused:
@@ -1367,8 +1369,13 @@ class Room:
             raise GameError("Unknown bot level.")
         if len(self.seated()) >= MAX_PLAYERS:
             raise GameError("The table is full.")
-        used = {o.name for o in self.players.values()}
-        name = next((f"🤖 {n}" for n in BOT_NAMES if f"🤖 {n}" not in used), "🤖 Bot")
+        used = {o.name.casefold() for o in self.players.values()}
+        name = next((f"🤖 {n}" for n in BOT_NAMES if f"🤖 {n}".casefold() not in used), None)
+        if name is None:
+            number = 1
+            while f"🤖 Bot {number}".casefold() in used:
+                number += 1
+            name = f"🤖 Bot {number}"
         self.add_player(name).bot = level
 
     # -- view

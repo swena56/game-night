@@ -180,8 +180,9 @@ class Scopa(CardGame):
             self.scores[k] += pts[k]
         r.add_log("🧮 " + " · ".join(f"{self.nm(k)} +{pts[k]} ({', '.join(why[k]) or '—'})" for k in range(self.n)), "big")
         self.summary = [{"seat": k, "pts": pts[k], "why": why[k]} for k in range(self.n)]
-        top = max(self.scores)  # both sides past the target: the higher score wins, a tie plays on
-        if top >= self.s["target"] and self.scores.count(top) == 1:
+        eligible = [self.scores[k] for k in self.scoring_seats(self.scores)]
+        top = max(eligible, default=None)  # a tied top score plays on
+        if top is not None and top >= self.s["target"] and eligible.count(top) == 1:
             return self.win_by_score(self.scores)
         self.stage = "score"
         self.pause(self.new_round, 4.5)

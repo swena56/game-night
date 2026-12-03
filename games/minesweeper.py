@@ -77,7 +77,7 @@ class Minesweeper(PuzzleRace):
         "rounds": ("Fields", [(1, "1"), (2, "2"), (3, "3")], 1),
         "secs": ("Time per field", [(300, "5 min"), (180, "3 min"), (600, "10 min"), (0, "🌿 No clock")], 300),
         "hints": ("💡 Hints per field", [(3, "3"), (1, "1"), (5, "5"), (0, "None"), (-1, "Unlimited")], 3),
-        "daily": ("Fields", [(False, "🎲 Random"), (True, "📅 Today's fields (the same everywhere)")], False),
+        "daily": ("Fields", [(False, "🎲 Random"), (True, "📅 Today's fields (UTC; the same everywhere)")], False),
         "death": ("Hitting a mine", [(False, "−4 points, play on"), (True, "💀 Instant death: your field is over")], False),
     }
     badges = {**PuzzleRace.badges, "clean": ("🧹", "Clean sweep", "Clear a field without setting off a mine or using a hint")}

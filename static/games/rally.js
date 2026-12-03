@@ -368,7 +368,7 @@ UI.rally = (() => {
     const box = $('raDaily'), d = S.rally.daily; if (!box) return;
     box.innerHTML = '';
     if (!d) return;
-    box.append(ctx.el('div', 'hint left', `📅 Today's best laps (${d.date})`));
+    box.append(ctx.el('div', 'hint left', `📅 Today's best laps (${d.date} UTC)`));
     if (!d.board.length) box.append(ctx.el('div', 'hint left', 'No laps yet. Set the first!'));
     const myName = ctx.player(S.me?.id)?.name ?? S.me?.name;
     d.board.forEach((x, k) => {

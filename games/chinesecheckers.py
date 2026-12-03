@@ -143,6 +143,7 @@ class ChineseCheckers(Game):
         "A move is one step to a neighbouring hole, or a chain of hops: jump over one peg (anyone's) into the empty hole behind it, and keep hopping as long as you can.",
         "Nothing is captured. Pegs that reach the goal stay inside it.",
         "Pegs left at home can't block you forever: once the rest of your goal is full, you win.",
+        "🤝 Partners (4 or 6 players): sit opposite your teammate; win together when both of you get every peg home.",
         "🚀 Super hops (an option): jump a peg from afar, landing as far past it as you started before it.",
     ]
     min_players, max_players = 2, 6
@@ -150,6 +151,7 @@ class ChineseCheckers(Game):
     settings_schema = {
         "pegs": ("Pegs", [(10, "10 (classic)"), (6, "6 (quick)")], 10),
         "hops": ("Hops", [("classic", "Over a neighbour"), ("super", "🚀 Super hops")], "classic"),
+        "partners": ("Partners (4 or 6 players)", [(False, "Off"), (True, "On (opposite pairs)")], False),
     }
 
     def pegs(self):
@@ -158,12 +160,18 @@ class ChineseCheckers(Game):
     def super_hops(self):
         return self.s.get("hops") == "super"
 
+    def partners_on(self, n=None):
+        count = len(self.seats) if n is None else n
+        return bool(self.s.get("partners")) and count in (4, 6)
+
     def start(self, seated, rng):
         self.rng = rng
         rng.shuffle(seated)
         n = len(seated)
         self.seats = [p.id for p in seated]
         self.corners = list(SEAT_CORNERS[n])
+        self.partners = self.partners_on(n)
+        self.finished_seats = set()
         self.board = [-1] * len(CELLS)
         for i, k in enumerate(self.corners):
             for c in corner_cells(k, self.pegs()):
@@ -171,13 +179,17 @@ class ChineseCheckers(Game):
         self.moves = [0] * n
         self.last = None
         self.history = []
-        self.room.add_log(f"🌟 {seated[0].name} moves first. Get every peg into the point opposite.", "big")
+        note = " (partners: opposite pairs win together)" if self.partners else ""
+        self.room.add_log(f"🌟 {seated[0].name} moves first{note}. Get every peg into the point opposite.", "big")
         self.room.begin_turn(seated[0].id)
 
     # ----- helpers
     def seat(self, p):
         pid = p if isinstance(p, str) else p.id
         return self.seats.index(pid) if pid in self.seats else None
+
+    def partner(self, seat):
+        return (seat + len(self.seats) // 2) % len(self.seats) if getattr(self, "partners", False) else None
 
     def target(self, seat):
         return (self.corners[seat] + 3) % 6
@@ -251,13 +263,36 @@ class ChineseCheckers(Game):
         elif hops == 3:
             self.moment(f"🦘 {p.name}: triple hop!", "cool")
         if self.won(seat):
-            return r.finish(p, f"🌟 {p.name} brought every peg home!")
-        if min(self.moves[self.seat(o)] for o in r.contenders() if self.seat(o) is not None) >= TURN_CAP:
+            if not getattr(self, "partners", False):
+                return r.finish(p, f"🌟 {p.name} brought every peg home!")
+            partner = self.partner(seat)
+            partner_p = r.players.get(self.seats[partner])
+            if partner_p is None or getattr(partner_p, "eliminated", False):
+                return r.finish(p, f"🌟 {p.name} brought every peg home!", team_winner_ids=[self.seats[seat]])
+            if self.won(partner):
+                winners = [self.seats[seat], self.seats[partner]]
+                return r.finish(p, f"🌟 {p.name} & {partner_p.name} brought all their pegs home!", team_winner_ids=winners)
+            if seat not in getattr(self, "finished_seats", set()):
+                self.finished_seats.add(seat)
+                r.add_log(f"🌟 {p.name} has every peg home! Waiting on partner {partner_p.name}.", "big")
+        active = [o for o in r.contenders() if self.seat(o) is not None and not (getattr(self, "partners", False) and self.won(self.seat(o)))]
+        if active and min(self.moves[self.seat(o)] for o in active) >= TURN_CAP:
             return self.finish_by_count()
         r.advance()
 
     def finish_by_count(self):
         r = self.room
+        if getattr(self, "partners", False):
+            teams = len(self.seats) // 2
+            best_i = max(range(teams), key=lambda i: (
+                self.home_count(i) + self.home_count(self.partner(i)),
+                -(self.distance(i) + self.distance(self.partner(i))),
+            ))
+            j = self.partner(best_i)
+            p1, p2 = r.players.get(self.seats[best_i]), r.players.get(self.seats[j])
+            n1, n2 = (p1.name if p1 else "Player"), (p2.name if p2 else "Player")
+            return r.finish(p1 or p2, f"⏳ {TURN_CAP} moves each: {n1} & {n2} have the most pegs home.",
+                            team_winner_ids=[self.seats[best_i], self.seats[j]])
         players = [o for o in r.contenders() if self.seat(o) is not None]
         best = max(players, key=lambda o: (self.home_count(self.seat(o)), -self.distance(self.seat(o))))
         r.finish(best, f"⏳ {TURN_CAP} moves each: {best.name} has the most pegs home.")
@@ -268,7 +303,7 @@ class ChineseCheckers(Game):
 
     def skip_turn(self, p):
         seat = self.seat(p)
-        return seat is None or getattr(p, "eliminated", False)
+        return seat is None or getattr(p, "eliminated", False) or (getattr(self, "partners", False) and self.won(seat))
 
     def on_timeout(self):
         r = self.room
@@ -311,6 +346,8 @@ class ChineseCheckers(Game):
             "targets": [self.target(i) for i in range(len(self.seats))], "pegs": self.pegs(),
             "home": [self.home_count(i) for i in range(len(self.seats))], "moves": moves, "me": seat,
             "last": self.last, "count": self.moves, "cap": TURN_CAP, "super": self.super_hops(),
+            "partners": getattr(self, "partners", False),
+            "teams": len(self.seats) // 2 if getattr(self, "partners", False) else 0,
         }}
 
     # ----- bot

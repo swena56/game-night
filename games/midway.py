@@ -54,6 +54,7 @@ RT_PTS = {"g": 30, "b": 50, "r": 80}
 # 🥫 Can Slam: a 4-3-2-1 pyramid; x across, y up from the shelf
 CAN_W, CAN_H, BALL_R = 0.12, 0.16, 0.045
 CAN_PTS, SWEEP = 10, 50
+PRIZES = [("small", "Small Bear", 100), ("medium", "Medium Bear", 250), ("jumbo", "Jumbo Bear", 500)]
 CN_W = 0.45
 ROWS = (4, 3, 2, 1)
 CANS = [(r, k, (k - (n - 1) / 2) * (CAN_W + 0.01), CAN_H / 2 + r * CAN_H) for r, n in enumerate(ROWS) for k in range(n)]
@@ -312,6 +313,9 @@ def ring_settle(x, y, rng):
         a = math.atan2(y - by, x - bx) + rng.uniform(-0.9, 0.9)
         dist = rng.uniform(0.12, 0.24)
         nx, ny = bx + dist * math.cos(a), by + dist * math.sin(a)
+        # #994: a hop off a rim stays on the table
+        edge = 2 * RT_GAP + RT_RING * 2
+        nx, ny = max(-edge, min(edge, nx)), max(RT_Y0 - RT_RING * 2, min(RT_Y0 + 4 * RT_DY + RT_RING * 2, ny))
         for i, (cx, cy) in enumerate(BOTTLES):
             if math.hypot(nx - cx, ny - cy) < RT_RING * 1.4:
                 return i, cx, cy, True
@@ -342,11 +346,13 @@ def can_knock(hit, x, up, rng):
     up[hit] = False
     r, k, cx, _ = CANS[hit]
     # a solid hit sends a neighbour on the same row over too
-    side = 1 if x < cx else -1
-    nb = CAN_AT.get((r, k + side))
-    if nb is not None and up[nb] and rng.random() < 0.35:
-        up[nb] = False
-        fell.append(nb)
+    # #995: a ball square in the middle of a can can take both neighbours with it
+    sides = (-1, 1) if abs(x - cx) < CAN_W * 0.15 else ((1,) if x < cx else (-1,))
+    for side in sides:
+        nb = CAN_AT.get((r, k + side))
+        if nb is not None and up[nb] and rng.random() < 0.35:
+            up[nb] = False
+            fell.append(nb)
     # anything standing on a fallen can follows it down
     changed = True
     while changed:
@@ -475,7 +481,8 @@ class Midway(Game):
                     w = {0: (6, 1, 0), 1: (4, 2, 0), 2: (2, 3, 1), 3: (1, 3, 2), 4: (0, 2, 3)}[row]
                     cols.append(rng.choices("gbr", weights=w)[0])
             self.colours = cols
-            self.jack = rng.randrange(10, 25)     # a bottle in the middle or back rows
+            # a bottle in the middle or back rows; #996: one of the 50s or 80s, never a 30
+            self.jack = rng.choice([i for i in range(10, 25) if cols[i] in "br"] or list(range(10, 25)))
         elif kind == "hoops":
             self.jack = None
         else:
@@ -505,9 +512,29 @@ class Midway(Game):
                 p.g.next_at += shift
                 p.g.last_at += shift
 
+    def act_over(self, p, a):
+        if self.id != "midway" or a.get("type") != "buy_prize" or p.id not in self.seats:
+            raise GameError("Not available right now.")
+        tier = a.get("tier")
+        item = next((x for x in PRIZES if x[0] == tier), None)
+        if not item:
+            raise GameError("Pick a prize from the wall.")
+        _, label, cost = item
+        spent = getattr(p.g, "spent", 0)
+        if p.g.tickets - spent < cost:
+            raise GameError("Not enough tickets for that prize.")
+        p.g.spent = spent + cost
+        prizes = getattr(self.room, "midway_prizes", None)
+        if prizes is None:
+            self.room.midway_prizes = prizes = {}
+        prizes[p.id] = tier
+        self.room.add_log(f"🧸 {p.name} traded {cost} tickets for a {label}!", "big")
+
     # -- throwing
 
     def act(self, p, a):
+        if a.get("type") == "next" and p.id in self.seats and not p.eliminated:
+            return self.vote_next(p)
         if a.get("type") != "throw":
             raise GameError("Unknown action.")
         if p.id not in self.seats or p.eliminated:
@@ -656,9 +683,20 @@ class Midway(Game):
     def ranking(self, ps):
         return sorted(ps, key=lambda o: (o.g.tickets, o.g.jackpots), reverse=True)
 
+    def vote_next(self, p):
+        """#997: between booths, everyone still here can skip the rest of the standings."""
+        if self.stage != "between":
+            raise GameError("Not right now.")
+        self.ready = getattr(self, "ready", set()) ^ {p.id}
+        need = [o.id for o in self.present() if not o.bot]
+        if need and all(i in self.ready for i in need):
+            self.ready = set()
+            self.after_round()
+
     def end_round(self):
         r = self.room
         here = self.present()
+        self.ready = set()
         self.stage = "between"
         r.deadline = time.time() + BETWEEN
         if here:
@@ -840,12 +878,13 @@ class Midway(Game):
     def view(self, p):
         now = time.time()
         r = self.room
+        prizes = getattr(r, "midway_prizes", {}) if self.id == "midway" else {}
         booths = {}
         for o in self.players():
             g = o.g
             booths[o.id] = {"tickets": g.tickets, "jackpots": g.jackpots, "left": None if self.kind == "hoops" else g.left, "streak": g.streak,
                             "pts": g.booth_pts, "shots": g.shots, "cans": g.cans, "stacks": g.stacks, "out": o.eliminated,
-                            "bestStreak": g.best_streak}
+                            "bestStreak": g.best_streak, "prize": prizes.get(o.id)}
         kind = self.kind
         layout = ({"jack": list(self.jack)} if kind == "skee" else
                   {"colours": self.colours, "jack": self.jack} if kind == "rings" else {"jack": self.jack})
@@ -857,7 +896,11 @@ class Midway(Game):
                 "pts": CAN_PTS, "sweep": SWEEP})
         if kind == "hoops":
             geo = {"map": BB_MAP, "hoops": HOOPS, "travel": self.hoop_travel, "period": HOOP_PERIOD,
-                   "centerPause": HOOP_CENTER_PAUSE, "moneyEvery": MONEY_EVERY, "moneyBonus": MONEY_BONUS}
+                   "centerPause": HOOP_CENTER_PAUSE, "moneyEvery": MONEY_EVERY, "moneyBonus": MONEY_BONUS,
+                   # #993: the cabinet the server's ball flies in, so the browser draws the same one
+                   "sim": {"floorY": SIM_FLOOR_Y, "rackZ": SIM_RACK_Z, "slope": SIM_SLOPE, "ball": SIM_BALL, "tube": SIM_TUBE,
+                           "rimZ": SIM_RIM_Z, "glassZ": SIM_GLASS_Z, "launchY": SIM_LAUNCH_Y, "launchZ": SIM_LAUNCH_Z,
+                           "sy": SIM_SY, "sz": SIM_SZ, "railLimit": RAIL_LIMIT}}
             if self.hoop_combos:
                 geo["combo"] = {"bonus": HOOP_COMBO_BONUS, "swishPower": HOOPS[0][1] / BB_MAP[1],
                                 "bankPower": HOOP_BANK_LOFT / BB_MAP[1]}
@@ -871,4 +914,7 @@ class Midway(Game):
             "timeLeft": (None if r.deadline is None else max(0.0, round(r.deadline - now, 2))) if self.stage in ("play", "settle") else 0,
             "layout": layout, "geo": geo, "jackBy": jb.name if jb else None, "booths": booths, "gap": HOOP_GAP if kind == "hoops" else GAP, "hotAt": HOT_AT,
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
+            "ready": sorted(getattr(self, "ready", set())), "readyNeed": [o.id for o in self.present() if not o.bot],   # #997
+            "prizes": PRIZES if self.id == "midway" else None,
+            "spent": getattr(p.g, "spent", 0) if self.id == "midway" else 0,
         }}

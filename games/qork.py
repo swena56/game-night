@@ -64,6 +64,7 @@ class Qork(Game):
         rng.shuffle(self.seats)
         self.rounds = self.s["laps"] * len(self.seats)
         self.round = 0
+        self.cup_turns = {pid: 0 for pid in self.seats}
         for p in seated:
             p.g.score = 0
             p.g.escapes = 0
@@ -85,12 +86,15 @@ class Qork(Game):
             q = self.room.players.get(pid)
             return q is not None and not q.eliminated
         self.round += 1
-        # the cup passes to the next seat still at the table (departed seats are skipped, so no one is
-        # skipped or holds it twice in a row when someone leaves)
+        # The cup passes in seat order, skipping departed seats and anyone who has completed their turns.
         prev = getattr(self, "cupper", None)
         k = self.seats.index(prev) + 1 if prev in self.seats else 0
+        turns = getattr(self, "cup_turns", None)  # older saved games retain their original schedule
         self.cupper = next(self.seats[(k + j) % len(self.seats)] for j in range(len(self.seats))
-                           if here(self.seats[(k + j) % len(self.seats)]))
+                           if here(self.seats[(k + j) % len(self.seats)])
+                           and (turns is None or turns[self.seats[(k + j) % len(self.seats)]] < self.s["laps"]))
+        if turns is not None:
+            turns[self.cupper] += 1
         self.rolls = []        # this round's dice, oldest first
         self.roll_no = 0
         self.dice = None
@@ -317,6 +321,9 @@ class Qork(Game):
         left = r.contenders()
         if len(left) < 2:
             return r.finish(left[0] if left else None, f"🏳️ {p.name} left — {left[0].name} wins!" if left else "Everyone left.")
+        turns = getattr(self, "cup_turns", None)
+        if turns is not None:
+            self.rounds = self.round + sum(max(0, self.s["laps"] - turns[q.id]) for q in left if q.id in turns)
         self.plans = [(t, pid) for t, pid in self.plans if pid != p.id]
         if p.id == self.cupper and self.stage != "result":
             self.stage, self.end, self.result = "result", self.now(), None

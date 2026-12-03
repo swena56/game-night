@@ -7,6 +7,10 @@ UI.pond = (() => {
   let recvAt = 0, holding = false, lastNote = {}, popT = 0, lastDraw = 0, lastCount = '', lastBite = '', reelTick = 0, historyKey = '';
   // #180 readability: sonar pings where a hole would do well, nibbles while the line waits, the lure under the ice
   let pings = [], pingAt = 0, nibAt = -1e9, nibLam = 0, quietFor = 0, lastLoop = 0, sonar = null;
+  // #1080 camera orbit/zoom, #1096 a spectator's focus, #1089 a missed strike, #1088 the char / trout run arriving
+  let orbit = { yaw: 0, zoom: 1 }, gesture = null, focusPid = null, missKey = { k: '', at: 0 }, arrived = {}, creakAt = 0;
+  const DEPTH_M = { shallow: 1.8, mid: 3.2, deep: 4.6 };
+  const DEPTH_LABEL = { shallow: '⬆ Shallow', mid: '↕ Mid', deep: '⬇ Deep' };
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const nameOf = (pid) => ctx?.player(pid)?.name ?? '?';
@@ -15,7 +19,8 @@ UI.pond = (() => {
   const T = () => (V ? V.t + (performance.now() - recvAt) / 1000 : 0);
   const me = () => (V?.me ? V.anglers[V.me] : null);
   const line = () => me()?.line ?? { st: 'idle' };
-  const myHoles = () => (V ? V.holes.map((h, k) => ({ ...h, k })).filter((h) => V.me && h.o === V.anglers[V.me].seat) : []);
+  const myHoles = () => (V ? V.holes.map((h, k) => ({ ...h, k })).filter((h) => V.me && !h.frozen && h.o === V.anglers[V.me].seat) : []);
+  const myDepth = () => me()?.depth || 'mid';
   const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 && T() < V.end;
   const squall = (t) => (V?.squalls || []).some(([a, b]) => t >= a && t < b);
   const FISHCOL = { perch: [0x7a9a3a, 0x2a3a1a], trout: [0xc8c0c8, 0xd87a8a], pike: [0x5a7a4a, 0xc8d090], char: [0xffc83a, 0xff8a2a] };
@@ -36,7 +41,7 @@ UI.pond = (() => {
         </div>
       </div>
       <div class="fp-steps" id="fpSteps"><span>⛏ Drill</span><i>→</i><span>🎣 Drop</span><i>→</i><span>〰 Wait</span><i>→</i><span>❗ Hook &amp; reel</span></div>
-      <div class="fp-ctl"><button class="fp-go" id="fpGo">🎣</button><button class="fp-drill" id="fpDrill" hidden>⛏ New hole</button></div>
+      <div class="fp-ctl"><button class="fp-go" id="fpGo">🎣</button><button class="fp-drill" id="fpDrill" hidden>⛏ New hole</button><button class="fp-depth" id="fpDepth" title="Lure depth: shallow schools show as shadows, deep ones as bubbles (D)">↕ Mid</button></div>
       <p id="fpHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>🎣 Anglers</h3><div id="fpRace" class="fp-race"></div><h3>📖 Catch log</h3><div id="fpCatchLog" class="fp-catch-log" aria-live="polite"></div></div>';
     const go = $('fpGo');
@@ -47,6 +52,7 @@ UI.pond = (() => {
     go.addEventListener('pointercancel', () => press(false));
     go.addEventListener('contextmenu', (e) => e.preventDefault());
     $('fpDrill').addEventListener('click', () => drillPing());
+    $('fpDepth').addEventListener('click', () => cycleDepth());
     // the sonar folds to a 📡 chip on a tap (remembered on this device)
     const sb = $('fpSonarBox');
     sb.classList.toggle('mini', sonarMini());
@@ -54,18 +60,40 @@ UI.pond = (() => {
     sb.addEventListener('click', () => { const v = !sb.classList.contains('mini'); sb.classList.toggle('mini', v); sb.title = v ? 'Sonar: tap to open' : 'Sonar: tap to fold'; try { localStorage.setItem('fp.sonarMini', v ? '1' : '0'); } catch {} });
     const stage = $('fpStage');
     stage.style.touchAction = 'none';
+    const touches = new Map();
     stage.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button') || e.target.closest('.fp-sonar')) return;
       const ln = line();
       if (ln.st === 'bite' || ln.st === 'fight') return press(true);
-      if (!playing()) return;
-      const p = (gl || flat)?.pick?.(e.clientX, e.clientY); if (!p) return;
-      tapIce(p);
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      // the ice is tapped on release, so a drag can turn the camera (3D) without drilling a hole
+      gesture = touches.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: orbit.yaw, drag: false } : { pinch: pinchLen(touches), zoom: orbit.zoom, drag: true };
     });
-    stage.addEventListener('pointerup', () => { if (holding) press(false); });
+    stage.addEventListener('pointermove', (e) => {
+      if (!touches.has(e.pointerId) || !gesture) return;
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (gesture.pinch && touches.size >= 2) { orbit.zoom = clamp(gesture.zoom * gesture.pinch / Math.max(20, pinchLen(touches)), 0.55, 1.35); return; }
+      if (!gl || gesture.id !== e.pointerId) return;
+      const dx = e.clientX - gesture.x;
+      if (Math.abs(dx) > 10 || Math.abs(e.clientY - gesture.y) > 10) gesture.drag = true;
+      if (gesture.drag) orbit.yaw = clamp(gesture.yaw - dx / 180, -1.1, 1.1);
+    });
+    const endTouch = (e, tap) => {
+      touches.delete(e.pointerId);
+      if (holding) press(false);
+      const gs = gesture;
+      if (!touches.size) gesture = null;
+      if (!tap || !gs || gs.drag || gs.id !== e.pointerId || !playing()) return;
+      const p = (gl || flat)?.pick?.(e.clientX, e.clientY); if (p) tapIce(p);
+    };
+    stage.addEventListener('pointerup', (e) => endTouch(e, true));
+    stage.addEventListener('pointercancel', (e) => endTouch(e, false));
+    stage.addEventListener('wheel', (e) => { if (!gl) return; e.preventDefault(); orbit.zoom = clamp(orbit.zoom * (e.deltaY > 0 ? 1.08 : 0.93), 0.55, 1.35); }, { passive: false });
+    stage.addEventListener('dblclick', () => { orbit = { yaw: 0, zoom: 1 }; });
     keyFn = (e) => {
       if (!V || e.target.closest?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === ' ' || e.key === 'Enter') { if (e.target.closest?.('button') && e.target.id !== 'fpGo') return; e.preventDefault(); if (!e.repeat) press(true); }
+      else if ((e.key === 'd' || e.key === 'D') && !e.repeat) cycleDepth();
     };
     keyUp = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault?.(); press(false); } };
     window.addEventListener('keydown', keyFn); window.addEventListener('keyup', keyUp);
@@ -83,6 +111,13 @@ UI.pond = (() => {
     window.Snd?.bed('fp.wind').set(0);
   }
 
+  const pinchLen = (m) => { const [a, b] = [...m.values()]; return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 1; };
+  function cycleDepth() {
+    if (!V?.me || S?.phase !== 'playing') return;
+    const order = ['shallow', 'mid', 'deep'], next = order[(order.indexOf(myDepth()) + 1) % 3];
+    ctx.quiet(ctx.act('depth', { depth: next }));
+  }
+
   // ---------- sound: out on the ice (the shared Snd kit)
   const AT = { room: 'outdoor', send: 0.3 };
   const snd = (fn, pan = 0, vol = 1) => window.Snd?.play((t, K) => fn(t, K, K.at({ ...AT, pan, vol })));
@@ -92,6 +127,10 @@ UI.pond = (() => {
     bite: (pan) => snd((t, K, d) => { K.mode(d, t, 1760, 0.14, 0.4); K.mode(d, t + 0.12, 1760, 0.1, 0.35); K.burst(d, t, { type: 'bandpass', f: 900, q: 1.3, vol: 0.12, tau: 0.1 }); }, pan),
     nibble: () => snd((t, K, d) => { K.mode(d, t, 1250, 0.05, 0.05); K.burst(d, t, { type: 'bandpass', f: 2200, q: 2, vol: 0.03, tau: 0.02 }); }),
     click: () => snd((t, K, d) => K.burst(d, t, { type: 'bandpass', f: 3200, q: 3, vol: 0.05, tau: 0.01 })),
+    // #1087: reeling into a lunge: the rod creaks and the line groans
+    creak: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 520, f1: 380, q: 6, vol: 0.12, tau: 0.12, dur: 0.18 }); K.mode(d, t, 140, 0.05, 0.12, { f1: 110 }); }),
+    // #1088: the golden char or the trout run arrives
+    arrive: () => snd((t, K, d) => { [784, 988, 1175, 1568].forEach((f, k) => K.mode(d, t + k * 0.09, f, 0.08, 0.5)); }),
     snap: () => snd((t, K, d) => { K.burst(d, t, { type: 'highpass', f: 2500, q: 0.7, vol: 0.35, tau: 0.02 }); K.mode(d, t, 300, 0.1, 0.05, { f1: 120 }); }),
     land: (big) => snd((t, K, d) => { K.burst(d, t, { type: 'lowpass', f: 1200, q: 0.7, vol: 0.25, tau: 0.12 }); for (let k = 0; k < 4; k++) K.burst(d, t + 0.25 + k * 0.17, { type: 'bandpass', f: 1300, q: 1, vol: 0.08, tau: 0.04 }); if (big) [988, 1319, 1568, 1976].forEach((f, k) => K.mode(d, t + 0.1 + k * 0.08, f, 0.07, 0.4)); }),
     whiff: () => snd((t, K, d) => K.burst(d, t, { type: 'bandpass', f: 700, f1: 300, q: 0.9, vol: 0.12, tau: 0.2, dur: 0.3 })),
@@ -107,7 +146,9 @@ UI.pond = (() => {
   // ---------- acting
   function tapIce([x, y]) {
     const mine = myHoles();
-    const near = mine.find((h) => Math.hypot(h.x - x, h.y - y) < 1.1);
+    // #1093: the nearest of your holes to the tap, not the first one in the list
+    let near = null, nd = 1.1;
+    for (const h of mine) { const d = Math.hypot(h.x - x, h.y - y); if (d < nd) { nd = d; near = h; } }
     if (near) {
       if (near.at > T()) return ctx.toast?.('Still drilling…');
       if (line().h === near.k && line().st === 'wait') return;
@@ -116,9 +157,10 @@ UI.pond = (() => {
     }
     if (Math.hypot(x, y) > V.R + 1) return;
     if (Math.hypot(x, y) > V.R - 0.8) return ctx.toast?.('Too close to the shore: drill out on the ice.');
-    if (mine.length >= V.geo.holes) return ctx.toast?.(`You have ${V.geo.holes} holes: tap one of yours to move your line there.`);
     if (mine.some((h) => h.at > T())) return ctx.toast?.('Wait for this hole to go through (2 s).');
     if (['bite', 'fight'].includes(line().st)) return;
+    // #1079: with all your holes cut, a new one freezes over your oldest spare hole
+    if (mine.length >= V.geo.holes) ctx.toast?.('Your oldest spare hole freezes over for the new one.');
     drill(x, y);
   }
   function drill(x, y) {
@@ -126,7 +168,7 @@ UI.pond = (() => {
     ctx.act('drill', { x: +x.toFixed(2), y: +y.toFixed(2) }).catch((e) => ctx.toast?.(e?.message || String(e)));
   }
   // can I drill another hole right now? (3 at most, one at a time, not with a fish on)
-  const canDrill = () => { const m = myHoles(); return playing() && m.length < V.geo.holes && !m.some((h) => h.at > T()) && !['bite', 'fight'].includes(line().st); };
+  const canDrill = () => { const m = myHoles(); return playing() && !m.some((h) => h.at > T()) && !['bite', 'fight'].includes(line().st); };
   function drillPing() { if (canDrill() && pings[0]) drill(pings[0].x, pings[0].y); }
 
   function press(on) {
@@ -181,13 +223,12 @@ UI.pond = (() => {
         lastNote[pid] = k;
         const F = V.fish[a.last.kind], mine = pid === V.me, h = V.holes[a.line?.h ?? -1];
         if (a.last.what === 'land') { if (mine) { SND.land(F.pts >= 60); ctx.buzz?.([30, 40, 60]); pop(`${F.icon} ${cap(F.name)} +${F.pts}`, F.pts >= 60 ? '#ffd23f' : '#fff'); } (gl || flat)?.landed?.(pid, a.last.kind, h); }
-        else if (mine) { if (a.last.what === 'snap') { SND.snap(); ctx.buzz?.(60); pop('💥 Snap!', '#ff9a9a'); } else { SND.whiff(); pop('💨 It got away', '#ffd0d0'); } }
+        else if (mine) { if (a.last.what === 'snap') { SND.snap(); ctx.buzz?.(60); pop('💥 Snap!', '#ff9a9a'); } else if (performance.now() - (missKey.at || 0) > 3000) { SND.whiff(); pop('💨 It got away', '#ffd0d0'); } }
       }
     }
     const ln = line();
     const bk = ln.st === 'bite' ? `${ln.h}:${ln.at}` : '';
     if (bk && bk !== lastBite) { SND.bite(0); ctx.buzz?.([60, 40, 60]); pop('❗ STRIKE! Tap now', '#ff6a4a'); }
-    if (!bk && lastBite && ln.st !== 'fight' && line().st !== 'fight') { /* missed */ }
     lastBite = bk;
     hud(); race(); catchLog(); hint();
   }
@@ -205,7 +246,9 @@ UI.pond = (() => {
     const rows = V.seats.map((pid) => ({ pid, ...V.anglers[pid] })).sort((a, b) => b.points - a.points);
     const top = Math.max(1, ...rows.map((r) => r.points));
     for (const r of rows) {
-      const row = ctx.el('div', 'fp-row' + (r.pid === V.me ? ' on' : '') + (r.out ? ' out' : ''));
+      const row = ctx.el(!V.me ? 'button' : 'div', 'fp-row' + (r.pid === V.me ? ' on' : '') + (r.out ? ' out' : '') + (focusPid === r.pid ? ' focus' : ''));
+      // #1096: a spectator taps an angler to follow their hole
+      if (!V.me) { row.type = 'button'; row.title = 'Follow this angler'; row.addEventListener('click', () => { focusPid = focusPid === r.pid ? null : r.pid; race(); }); }
       const nm = ctx.el('span', 'fp-nm', nameOf(r.pid)); nm.style.color = colorOf(r.pid);
       const bar = ctx.el('span', 'fp-barr'); const fill = ctx.el('i'); fill.style.width = `${(100 * r.points / top).toFixed(1)}%`; fill.style.background = colorOf(r.pid); bar.append(fill);
       const t = ctx.el('b', '', `${r.points}`);
@@ -282,7 +325,9 @@ UI.pond = (() => {
     // a second way to drill while the line is in: at the best ping
     const db = $('fpDrill'), showDb = !!V.me && canDrill() && pings.length > 0 && (ln.st !== 'idle' || mine.length > 0);
     db.hidden = !showDb;
-    if (showDb) { const lt = `⛏ New hole · ${V.geo.holes - mine.length} left`; if (db.textContent !== lt) db.textContent = lt; }
+    if (showDb) { const n = V.geo.holes - mine.length, lt = n > 0 ? `⛏ New hole · ${n} left` : '⛏ Move: new hole'; if (db.textContent !== lt) db.textContent = lt; }
+    const db2 = $('fpDepth'); db2.hidden = !V.me; const dl = DEPTH_LABEL[myDepth()]; if (db2.textContent !== dl) db2.textContent = dl;
+    db2.disabled = !(V.me && S.phase === 'playing') || ['bite', 'fight'].includes(ln.st);
     $('fpState').textContent = ln.st === 'wait' ? '〰 line in' : ln.st === 'bite' ? '❗ BITE' : ln.st === 'fight' ? `${V.fish[ln.kind].icon} on the line` : '';
     fightBox.hidden = ln.st !== 'fight';
     if (ln.st === 'fight') {
@@ -298,10 +343,27 @@ UI.pond = (() => {
       $('fpLineTxt').textContent = `${Math.max(0, F.L - f.p).toFixed(1)} m to go`;
       const mood = f.lunge ? '💢 LUNGING: ease off!' : '😮‍💨 Resting: reel!';
       $('fpMood').textContent = mood; $('fpMood').classList.toggle('lunge', f.lunge);
-      if (holding && performance.now() - reelTick > 90) { reelTick = performance.now(); SND.click(); }
+      if (holding && performance.now() - reelTick > 90) {
+        reelTick = performance.now();
+        if (f.lunge) { if (performance.now() - creakAt > 260) { creakAt = performance.now(); SND.creak(); ctx.buzz?.([25, 30, 25]); } }
+        else SND.click();
+      }
       return f;
     }
     return null;
+  }
+
+  // #1086: where an angler sits by a hole: toward the shore, but pushed away from any other hole close by
+  function seatSpot(at, dist = 0.9) {
+    const d = Math.hypot(at.x, at.y);
+    let vx = d > 0.6 ? at.x / d : 0, vy = d > 0.6 ? at.y / d : -1;      // near the middle: sit on the near (camera) side
+    for (const o of V.holes) {
+      if (o === at || o.frozen) continue;
+      const ox = at.x - o.x, oy = at.y - o.y, od = Math.hypot(ox, oy);
+      if (od > 0.01 && od < 3) { const w = (3 - od) / od / 1.2; vx += ox * w; vy += oy * w; }
+    }
+    const n = Math.hypot(vx, vy) || 1;
+    return [at.x + (vx / n) * dist, at.y + (vy / n) * dist];
   }
 
   // where each school (and each of its fish) is now
@@ -321,9 +383,11 @@ UI.pond = (() => {
   }
   // bites per second at a spot (games/pond.py bite_rate)
   const SIG = () => V.geo.sigma ?? 2.3;
-  function rateAt(x, y, t) {
+  // the lure's depth favours schools in that layer (games/pond.py depth_factor)
+  const depthF = (s, depth) => (depth !== 'shallow' && depth !== 'deep' ? 1 : (!!s.deep === (depth === 'deep') ? V.depths?.match ?? 1.5 : V.depths?.miss ?? 0.4));
+  function rateAt(x, y, t, depth = 'mid') {
     let r = 0; const s2 = 2 * SIG() ** 2;
-    for (const s of V.schools) { if (!live(s, t)) continue; const [sx, sy] = schoolXY(s, t); r += s.rate * Math.exp(-((x - sx) ** 2 + (y - sy) ** 2) / s2); }
+    for (const s of V.schools) { if (!live(s, t)) continue; const [sx, sy] = schoolXY(s, t); r += s.rate * depthF(s, depth) * Math.exp(-((x - sx) ** 2 + (y - sy) ** 2) / s2); }
     return r;
   }
   // sonar pings: the two best places for a new hole over the next few seconds (what a sharp eye on the shadows and
@@ -331,7 +395,8 @@ UI.pond = (() => {
   function updatePings(t, now) {
     if (now - pingAt < 900) return;
     pingAt = now;
-    if (!V.me || t < 0 || squall(t) || !canDrill()) { pings = []; return; }
+    // #1097: pings show during the countdown too, so the opening hole can be planned before the horn
+    if (!V.me || squall(t) || !(t < 0 ? S.phase === 'playing' : canDrill())) { pings = []; return; }
     const gap = V.geo.gap, out = [];
     for (const sc of schools(t + 4)) {
       for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -347,10 +412,11 @@ UI.pond = (() => {
     pings = pick.map((c) => { const o = pings.find((p) => Math.hypot(p.x - c.x, p.y - c.y) < 1.2); return o ? { ...c, x: o.x + (c.x - o.x) * 0.5, y: o.y + (c.y - o.y) * 0.5, born: o.born } : { ...c, born: now }; });
   }
   // how deep a line's lure is (m): it sinks after the drop, jerks on a strike, comes up as you reel the fish in
-  const DEPTH = 3.2, deepOf = (s) => (s.deep ? 4.6 : 1.8);
+  const deepOf = (s) => (s.deep ? 4.6 : 1.8);
   function lureDepth(a, t, fight) {
     const ln = a?.line;
     if (!ln) return 0;
+    const DEPTH = DEPTH_M[a.depth] ?? 3.2;
     if (ln.st === 'wait') return DEPTH * clamp((t - (ln.since ?? -9)) / 1.4, 0, 1);
     if (ln.st === 'bite') return DEPTH + 0.3;
     if (ln.st === 'fight') { const p = fight ? fight.p : ln.p || 0; return DEPTH * clamp(1 - p / (V.fish[ln.kind]?.L || 5), 0, 1); }
@@ -361,7 +427,7 @@ UI.pond = (() => {
     const dt = Math.min(0.2, lastLoop ? (now - lastLoop) / 1000 : 0); lastLoop = now;
     const ln = line(), h = V.holes[ln.h ?? -1];
     if (ln.st !== 'wait' || !h || !playing()) { nibLam = 0; quietFor = 0; return; }
-    nibLam = rateAt(h.x, h.y, t);
+    nibLam = rateAt(h.x, h.y, t, myDepth());
     quietFor = nibLam < 0.03 ? quietFor + dt : 0;
     if (t - (ln.since ?? 0) > 1.5 && Math.random() < nibLam * dt * 1.6) { nibAt = performance.now(); SND.nibble(); ctx.buzz?.(8); }
   }
@@ -397,6 +463,14 @@ UI.pond = (() => {
         const dx = sc.x - h.x, dy = sc.y - h.y, dist = Math.hypot(dx, dy);
         if (dist > span + 1) continue;
         const near = dist < reach, n = Math.min(sc.s.n, 4), col = sc.s.kind === 'char' ? '#ffc83a' : sc.s.kind === 'pike' ? '#9fd08a' : sc.s.kind === 'trout' ? '#f0b8c4' : '#b8d878';
+        // #1094: is the school coming toward your line or leaving it? (how its distance changes over the next second)
+        const [nx, ny] = schoolXY(sc.s, t + 1), closing = dist - Math.hypot(nx - h.x, ny - h.y);
+        if (Math.abs(closing) > 0.08) {
+          const ax = X(Math.sign(dx || 1) * dist), ay = Y(deepOf(sc.s)) - 12, toward = closing > 0, side = Math.sign(dx || 1);
+          const dir = toward ? -side : side;            // toward: point at the line (the middle); away: point outward
+          g.fillStyle = toward ? '#6dff9a' : '#ff8a7a'; g.globalAlpha = 1;
+          g.beginPath(); g.moveTo(ax + dir * 6, ay); g.lineTo(ax - dir * 3, ay - 4); g.lineTo(ax - dir * 3, ay + 4); g.closePath(); g.fill();
+        }
         for (let j = 0; j < n; j++) {
           const fx = X(Math.sign(dx || 1) * dist + Math.cos(j * 2.4 + t * 0.6) * 0.6), fy = Y(deepOf(sc.s) + Math.sin(j * 1.7 + t) * 0.35);
           const sz = sc.s.kind === 'pike' ? 9 : sc.s.kind === 'trout' ? 6.5 : 5;
@@ -408,6 +482,8 @@ UI.pond = (() => {
       }
       g.globalAlpha = 1;
     }
+    // your chosen depth band
+    if (m?.depth && m.depth !== 'mid') { const dd = DEPTH_M[m.depth]; g.fillStyle = '#21e6ff1c'; g.fillRect(16, Y(dd - 0.9), W - 16, Y(dd + 0.9) - Y(dd - 0.9)); }
     // the line and the lure
     const d = lureDepth(m, t, fight), nib = performance.now() - nibAt < 450, bite = ln.st === 'bite';
     if (h && ['wait', 'bite', 'fight'].includes(ln.st)) {
@@ -464,6 +540,24 @@ UI.pond = (() => {
     $('fpClock').classList.toggle('low', left < 15 && S.phase === 'playing');
     const sq = squall(t); $('fpSquall').hidden = !sq;
     if (popT && now > popT) { popT = 0; $('fpPop').hidden = true; }
+    // #1089: the strike window ran out on our clock: say so now, not when the server's next update arrives
+    const lnNow = line();
+    if (lnNow.st === 'bite' && V.me && t > lnNow.until + 0.05) {
+      const k = `${lnNow.h}:${lnNow.at}`;
+      if (missKey.k !== k) { missKey = { k, at: now }; SND.whiff(); ctx.buzz?.(30); pop('⏱ Too slow!', '#ffd0d0'); }
+    }
+    // #1088: the golden char and the trout run get a callout and a chime as they arrive
+    for (const sc of V.schools) {
+      if (!(sc.kind === 'char' || sc.run)) continue;
+      const key = sc.run ? 'run' : 'char', on = live(sc, t);
+      if (on && arrived[key] === false && S.phase === 'playing') {
+        SND.arrive(); ctx.buzz?.([20, 30, 20]);
+        pop(sc.run ? '🐠 TROUT RUN! A big shoal swims in' : '✨ The GOLDEN CHAR is here! 150 pts', '#ffd23f');
+        $('fpPop').classList.add('big'); setTimeout(() => $('fpPop')?.classList.remove('big'), 2400);
+        popT = performance.now() + 2600;
+      }
+      arrived[key] = on;
+    }
     updatePings(t, now);
     nibbles(t, now);
     const fight = controls(t);
@@ -471,7 +565,7 @@ UI.pond = (() => {
     if (now - lastDraw < 33) return;       // the fish never stop moving: ~30 fps is plenty
     lastDraw = now;
     hint();
-    const sc = { t, now, sq, schools: schools(t), fight, holding, pings: canDrill() ? pings : [], nib: performance.now() - nibAt, lure: (pid) => lureDepth(V.anglers[pid], t, pid === V.me ? fight : null) };
+    const sc = { t, now, sq, schools: schools(t), fight, holding, pings: canDrill() || t < 0 ? pings : [], focus: !V.me ? focusPid : null, orbit, nib: performance.now() - nibAt, lure: (pid) => lureDepth(V.anglers[pid], t, pid === V.me ? fight : null) };
     (gl || flat)?.draw(now, sc, false);
     drawSonar(t, now, fight);
     tags(t);
@@ -505,7 +599,7 @@ UI.pond = (() => {
     const snowTex = tex(256, 256, (g, w, h) => { g.fillStyle = '#f2f6fb'; g.fillRect(0, 0, w, h); for (let k = 0; k < 1500; k++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '200,215,235' : '255,255,255'},${Math.random() * 0.6})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
     snowTex.wrapS = snowTex.wrapT = T3.RepeatWrapping; snowTex.repeat.set(16, 16);
     const snow = new T3.Mesh(new T3.PlaneGeometry(200, 200), std(0xffffff, { map: snowTex, roughness: 0.95 }));
-    snow.rotation.x = -Math.PI / 2; snow.position.y = -0.02; snow.receiveShadow = true; scene3.add(snow);
+    snow.rotation.x = -Math.PI / 2; snow.position.y = -0.4; snow.receiveShadow = true; scene3.add(snow);
     // the ice: blue-white with cracks and drifts of snow
     const iceTex = tex(1024, 1024, (g, w) => {
       const c = w / 2, gr = g.createRadialGradient(c, c, 0, c, c, c); gr.addColorStop(0, '#71aec8'); gr.addColorStop(0.62, '#88bfd5'); gr.addColorStop(0.86, '#afd6e5'); gr.addColorStop(1, '#eef6fa');
@@ -515,8 +609,11 @@ UI.pond = (() => {
       for (let k = 0; k < 18; k++) { const x = Math.random() * w, y = Math.random() * w, r = 30 + Math.random() * 90, d = g.createRadialGradient(x, y, 0, x, y, r); d.addColorStop(0, 'rgba(245,249,253,.7)'); d.addColorStop(1, 'rgba(245,249,253,0)'); g.fillStyle = d; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
     });
     iceTex.colorSpace = T3.SRGBColorSpace;
-    const ice = new T3.Mesh(new T3.CircleGeometry(R, 72), std(0xffffff, { map: iceTex, roughness: 0.22, metalness: 0.05 }));
-    ice.rotation.x = -Math.PI / 2; ice.receiveShadow = true; scene3.add(ice);
+    // #1085: the ice is a little see-through, over dark water, so the fish shadows swim underneath it
+    const water = new T3.Mesh(new T3.CircleGeometry(R, 72), new T3.MeshBasicMaterial({ color: 0x2d5f80 }));
+    water.rotation.x = -Math.PI / 2; water.position.y = -0.3; scene3.add(water);
+    const ice = new T3.Mesh(new T3.CircleGeometry(R, 72), std(0xffffff, { map: iceTex, roughness: 0.22, metalness: 0.05, transparent: true, opacity: 0.86 }));
+    ice.rotation.x = -Math.PI / 2; ice.receiveShadow = true; ice.renderOrder = 1; scene3.add(ice);
     // a snowbank round the shore
     const bank = new T3.Mesh(new T3.TorusGeometry(R + 0.6, 0.7, 10, 72), std(0xf4f8fc, { roughness: 0.95 }));
     bank.rotation.x = -Math.PI / 2; bank.scale.z = 0.45; bank.position.y = 0.05; bank.receiveShadow = true; scene3.add(bank);
@@ -529,7 +626,7 @@ UI.pond = (() => {
       const trunk = new T3.Mesh(new T3.CylinderGeometry(0.15, 0.2, 1, 6), trunkMat); trunk.position.y = 0.5; tr.add(trunk);
       for (let j = 0; j < 3; j++) {
         const c = new T3.Mesh(new T3.ConeGeometry(1.3 - j * 0.32, 1.5, 8), pineMat); c.position.y = 1.4 + j * 0.85; c.castShadow = !low; tr.add(c);
-        const cap = new T3.Mesh(new T3.ConeGeometry(0.75 - j * 0.2, 0.5, 8), snowCap); cap.position.y = 1.85 + j * 0.85; tr.add(cap);
+        const cap = new T3.Mesh(new T3.ConeGeometry(0.75 - j * 0.2, 0.5, 8), snowCap); cap.position.y = 1.85 + j * 0.85; cap.castShadow = !low; tr.add(cap);
       }
       tr.scale.setScalar(s); tr.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); scene3.add(tr);
     }
@@ -542,6 +639,7 @@ UI.pond = (() => {
     });
     siding.colorSpace = T3.SRGBColorSpace;
     const hutCols = [0xa34a38, 0x397785];
+    const glowTex = tex(64, 64, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, w); });
     const trimMat = std(0x583e32);
     const windowMat = new T3.MeshBasicMaterial({ color: 0xffd08a, toneMapped: false });
     const windowGeo = new T3.PlaneGeometry(0.33, 0.39);
@@ -550,7 +648,13 @@ UI.pond = (() => {
       const body = new T3.Mesh(new T3.BoxGeometry(2.2, 1.8, 2.6), std(hutCols[k], { map: siding }));
       body.position.y = 0.9; body.castShadow = true; hut.add(body);
       const roof = new T3.Mesh(new T3.CylinderGeometry(0.01, 1.8, 1, 4, 1), snowCap);
-      roof.rotation.y = Math.PI / 4; roof.scale.set(1, 0.9, 1.25); roof.position.y = 2.25; hut.add(roof);
+      roof.rotation.y = Math.PI / 4; roof.scale.set(1, 0.9, 1.25); roof.position.y = 2.25; roof.castShadow = !low; hut.add(roof);
+      // #1092: a lantern by the door and warm window light spilling onto the snow
+      const lantern = new T3.Mesh(new T3.SphereGeometry(0.09, 10, 8), new T3.MeshBasicMaterial({ color: 0xffc070, toneMapped: false }));
+      lantern.position.set(0.55, 1.55, 1.42); hut.add(lantern);
+      const glow = new T3.Mesh(new T3.CircleGeometry(2.4, 32), new T3.MeshBasicMaterial({ map: glowTex, color: 0xffb060, transparent: true, opacity: 0.55, depthWrite: false, blending: T3.AdditiveBlending }));
+      glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.03, 2.4); hut.add(glow);
+      if (!low) { const lamp = new T3.PointLight(0xffb870, 6, 7, 2); lamp.position.set(0, 1.3, 2.0); hut.add(lamp); }
       const door = new T3.Mesh(new T3.BoxGeometry(0.7, 1.2, 0.06), trimMat);
       door.position.set(0, 0.6, 1.32); hut.add(door);
       for (const wx of [-0.72, 0.72]) {
@@ -570,16 +674,26 @@ UI.pond = (() => {
     function shadow(i, char) {
       if (shadows[i]) return shadows[i];
       const m = new T3.Mesh(new T3.PlaneGeometry(1, 0.5), new T3.MeshBasicMaterial({ map: fishTex, color: char ? 0xffc83a : 0x1a3048, transparent: true, opacity: 0.35, depthWrite: false, blending: char ? T3.AdditiveBlending : T3.NormalBlending }));
-      m.rotation.x = -Math.PI / 2; scene3.add(m); return (shadows[i] = m);
+      m.rotation.x = -Math.PI / 2; m.renderOrder = 0; scene3.add(m); return (shadows[i] = m);
     }
-    const rings = [];
+    // #1083: a fixed pool of ripple rings, reused (no new material per bubble)
     const ringGeo = new T3.RingGeometry(0.25, 0.32, 24);
-    function ripple(x, y, col = 0xffffff, op = 0.6) { const m = new T3.Mesh(ringGeo, new T3.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(W(x, y, 0.03)); m.userData = { t: 0 }; scene3.add(m); rings.push(m); }
+    const rings = Array.from({ length: 48 }, () => { const m = new T3.Mesh(ringGeo, new T3.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.userData = { t: 1, op: 0.6 }; scene3.add(m); return m; });
+    let ringNext = 0;
+    function ripple(x, y, col = 0xffffff, op = 0.6) { const m = rings[ringNext++ % rings.length]; m.material.color.set(col); m.position.copy(W(x, y, 0.03)); m.userData.t = 0; m.userData.op = op; m.visible = true; }
+    const bubbleClock = new Map();     // school index -> next bubble time
+    // #1095: ice chips thrown up by the auger
+    const chipGeo = new T3.BoxGeometry(0.05, 0.03, 0.05), chipMat = new T3.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.6 });
+    const chips = Array.from({ length: low ? 24 : 60 }, () => { const m = new T3.Mesh(chipGeo, chipMat); m.visible = false; m.userData = { v: new T3.Vector3(), life: 0 }; scene3.add(m); return m; });
+    let chipNext = 0;
+    function chip(x, y) { const m = chips[chipNext++ % chips.length], a = Math.random() * 6.28, sp = 0.8 + Math.random() * 1.4; m.position.copy(W(x + Math.cos(a) * 0.12, y + Math.sin(a) * 0.12, 0.08)); m.userData.v.set(Math.cos(a) * sp, 1.6 + Math.random() * 1.6, -Math.sin(a) * sp); m.userData.life = 0.6 + Math.random() * 0.4; m.visible = true; }
 
     // holes, their flags (tip-ups) and the anglers
     const holeG = new T3.Group(); scene3.add(holeG);
     const waterMat = new T3.MeshStandardMaterial({ color: 0x0a1a2a, roughness: 0.1, metalness: 0.3 }), slushMat = std(0xe8f2fa, { roughness: 0.9 });
     const holeMeshes = [];
+    const progGeo = new T3.RingGeometry(0.58, 0.68, 32, 1), PROG_IDX = progGeo.index.count;
+    const iceCap = new T3.MeshStandardMaterial({ color: 0xdcecf6, roughness: 0.5 });
     const augerShaftGeo = new T3.CylinderGeometry(0.05, 0.05, 1.1, 8), augerBarGeo = new T3.BoxGeometry(0.7, 0.06, 0.06);
     const augerMat = std(0xb8c0c8, { metalness: 0.6, roughness: 0.35 }), augerGrip = std(0xd8362a);
     // #180: lines you can see. A thick bright line from the rod tip to the hole, then on through the ice (drawn over
@@ -612,21 +726,25 @@ UI.pond = (() => {
       const water = new T3.Mesh(new T3.CircleGeometry(0.34, 20), waterMat); water.rotation.x = -Math.PI / 2; water.position.y = 0.012; g.add(water);
       const slush = new T3.Mesh(new T3.RingGeometry(0.34, 0.55, 20), slushMat); slush.rotation.x = -Math.PI / 2; slush.position.y = 0.014; g.add(slush);
       const col = new T3.Color(colorOf(V.seats[h.o]));
-      const prog = new T3.Mesh(new T3.RingGeometry(0.58, 0.68, 32, 1, 0, Math.PI * 2), new T3.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false })); prog.rotation.x = -Math.PI / 2; prog.position.y = 0.02; g.add(prog);
+      // #1078: one ring, drawn part-way round while drilling (no new geometry each frame)
+      const prog = new T3.Mesh(progGeo.clone(), new T3.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); prog.rotation.x = -Math.PI / 2; prog.rotation.z = Math.PI / 2; prog.position.y = 0.02; g.add(prog);
       // the tip-up: a stick across the hole with a flag on a spring
       const stick = new T3.Mesh(new T3.BoxGeometry(1.0, 0.04, 0.05), std(0x8a5a32)); stick.position.y = 0.05; g.add(stick);
       const pole = new T3.Group(); pole.position.set(0.2, 0.06, 0);
       const rod = new T3.Mesh(new T3.CylinderGeometry(0.012, 0.012, 0.7, 5), std(0x222222)); rod.position.y = 0.35; pole.add(rod);
-      const flagM = new T3.Mesh(new T3.PlaneGeometry(0.22, 0.16), new T3.MeshBasicMaterial({ color: 0xff6a1a, side: T3.DoubleSide })); flagM.position.set(0.11, 0.62, 0); pole.add(flagM);
+      const flagM = new T3.Mesh(new T3.PlaneGeometry(0.22, 0.16), new T3.MeshBasicMaterial({ color: 0xff6a1a, side: T3.DoubleSide, fog: false })); flagM.position.set(0.11, 0.62, 0); pole.add(flagM);
       g.add(pole);
-      const bob = new T3.Mesh(new T3.SphereGeometry(0.07, 10, 8), new T3.MeshStandardMaterial({ color: 0xff3a3a, roughness: 0.4 })); bob.position.y = 0.03; g.add(bob);
+      const bob = new T3.Mesh(new T3.SphereGeometry(0.07, 10, 8), new T3.MeshBasicMaterial({ color: 0xff3a3a, fog: false })); bob.position.y = 0.03; g.add(bob);
+      // #1082: a bright ring that stays visible through a squall's snow and fog
+      const mark = new T3.Mesh(new T3.RingGeometry(0.36, 0.46, 24), new T3.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, fog: false })); mark.rotation.x = -Math.PI / 2; mark.position.y = 0.05; mark.renderOrder = 9; g.add(mark);
+      const lid = new T3.Mesh(new T3.CircleGeometry(0.5, 20), iceCap); lid.rotation.x = -Math.PI / 2; lid.position.y = 0.018; lid.visible = false; g.add(lid);
       // the ice auger, spinning down while the hole is drilled
       const auger = new T3.Group();
       const shaft = new T3.Mesh(augerShaftGeo, augerMat); shaft.position.y = 0.55; auger.add(shaft);
       const bar = new T3.Mesh(augerBarGeo, augerGrip); bar.position.y = 1.1; auger.add(bar);
       g.add(auger);
       holeG.add(g);
-      return (holeMeshes[k] = { g, prog, pole, bob, water, auger });
+      return (holeMeshes[k] = { g, prog, pole, bob, water, auger, mark, lid, slush });
     }
     const anglers = {};
     function anglerFor(pid) {
@@ -650,7 +768,7 @@ UI.pond = (() => {
       return (anglers[pid] = { g, rodPivot, rod, up, upO, down, downO, lure, halo, mine });
     }
     // landed fish flopping on the ice
-    const flops = [];
+    const flops = [], bucketV = new T3.Vector3();
     function fishMesh(kind) {
       const [c1, c2] = FISHCOL[kind] || FISHCOL.perch, g = new T3.Group();
       const long = kind === 'pike' ? 1.6 : kind === 'char' ? 1.25 : kind === 'trout' ? 1.15 : 0.9;
@@ -684,34 +802,40 @@ UI.pond = (() => {
       for (const s of sc.schools) {
         const char = s.s.kind === 'char';
         if (s.s.deep) {
-          if (!sc.sq && now > bubbleAt && Math.random() < 0.06) ripple(s.x + (Math.random() - 0.5) * 1.2, s.y + (Math.random() - 0.5) * 1.2, 0xffffff, 0.5);
+          // a steady stream of bubbles over each deep school (one every ~0.5 s, a little jitter), so it can be tracked
+          const next = bubbleClock.get(s.k) ?? 0;
+          if (!sc.sq && now >= next) { bubbleClock.set(s.k, now + 420 + Math.random() * 200); ripple(s.x + (Math.random() - 0.5) * 1.2, s.y + (Math.random() - 0.5) * 1.2, 0xffffff, 0.55); }
           continue;
         }
         for (let j = 0; j < s.s.n; j++) {
           const m = shadow(n++, char), a = j * 2.4 + s.k, r = s.s.n > 1 ? 0.5 + (j % 3) * 0.45 : 0;
           const wob = Math.sin(sc.t * 1.7 + j) * 0.2;
-          m.position.copy(W(s.x + Math.cos(a + sc.t * 0.2) * r, s.y + Math.sin(a + sc.t * 0.2) * r, 0.02 + j * 0.0005));
+          m.position.copy(W(s.x + Math.cos(a + sc.t * 0.2) * r, s.y + Math.sin(a + sc.t * 0.2) * r, -0.15 + j * 0.0005));
           m.rotation.z = s.h + Math.PI + wob;
           const size = s.s.kind === 'pike' ? 1.7 : s.s.kind === 'trout' ? 0.9 : char ? 1.1 : 0.6;
           m.scale.set(size, size, 1);
           m.material.color.set(char ? 0xffc83a : 0x1a3048);
-          m.material.opacity = (char ? 0.55 + 0.25 * Math.sin(now / 200) : 0.33) * (1 - sqFade);
+          m.material.opacity = (char ? 0.75 + 0.25 * Math.sin(now / 200) : 0.6) * (1 - sqFade);
           m.visible = true;
         }
       }
       for (let k = n; k < shadows.length; k++) shadows[k].visible = false;
-      if (now > bubbleAt) bubbleAt = now + 120;
-      for (let k = rings.length - 1; k >= 0; k--) { const m = rings[k]; m.userData.t += dt; const u = m.userData.t / 1.4; m.scale.setScalar(1 + u * 3); m.material.opacity = 0.6 * (1 - u); if (u >= 1) { scene3.remove(m); m.material.dispose(); rings.splice(k, 1); } }
+      for (const m of rings) { if (!m.visible) continue; m.userData.t += dt; const u = m.userData.t / 1.4; m.scale.setScalar(1 + u * 3); m.material.opacity = m.userData.op * (1 - u); if (u >= 1) m.visible = false; }
+      for (const m of chips) { if (!m.visible) continue; const u = m.userData; u.life -= dt; u.v.y -= 7 * dt; m.position.addScaledVector(u.v, dt); m.rotation.x += dt * 9; if (u.life <= 0 || m.position.y < 0.01) m.visible = false; }
       // holes and lines
       const lineHoles = new Map();
       for (const pid of V.seats) { const a = V.anglers[pid]; if (a?.line?.h != null && a.line.st !== 'idle') lineHoles.set(a.line.h, { pid, a }); }
       V.holes.forEach((h, k) => {
         const hm = holeFor(k, h), drilling = h.at > sc.t, u = clamp(1 - (h.at - sc.t) / V.geo.drill, 0, 1);
+        // a frozen-over hole: a pale lid, nothing else
+        hm.lid.visible = !!h.frozen;
+        if (h.frozen) { hm.prog.visible = hm.water.visible = hm.auger.visible = hm.pole.visible = hm.bob.visible = hm.mark.visible = false; hm.slush.visible = true; return; }
         hm.prog.visible = drilling || V.seats[h.o] === V.me;
-        if (drilling) { hm.prog.geometry.dispose(); hm.prog.geometry = new T3.RingGeometry(0.58, 0.68, 32, 1, 0, Math.PI * 2 * u); hm.prog.material.opacity = 0.9; }
-        else if (hm.prog.userData.full !== true) { hm.prog.geometry.dispose(); hm.prog.geometry = new T3.RingGeometry(0.58, 0.68, 32); hm.prog.userData.full = true; hm.prog.material.opacity = 0.35; }
+        if (drilling) { hm.prog.geometry.setDrawRange(0, 6 * Math.max(1, Math.ceil(32 * u))); hm.prog.material.opacity = 0.9; hm.prog.userData.full = false; }
+        else if (hm.prog.userData.full !== true) { hm.prog.geometry.setDrawRange(0, PROG_IDX); hm.prog.userData.full = true; hm.prog.material.opacity = 0.35; }
         hm.water.visible = !drilling || u > 0.8;
-        hm.auger.visible = drilling; if (drilling) { hm.auger.rotation.y = now / 60; hm.auger.position.y = -0.5 * u; }
+        hm.auger.visible = drilling; if (drilling) { hm.auger.rotation.y = now / 60; hm.auger.position.y = -0.5 * u; if (Math.random() < 0.5) chip(h.x, h.y); }
+        hm.mark.visible = sqFade > 0.05; hm.mark.material.opacity = 0.9 * sqFade;
         const L = lineHoles.get(k), st = L?.a.line.st;
         hm.pole.visible = !!L && !drilling;
         hm.bob.visible = !!L && st !== 'retie' && !drilling;
@@ -734,7 +858,7 @@ UI.pond = (() => {
       // anglers sit by the hole they're fishing (or their newest hole)
       for (const pid of V.seats) {
         const a = V.anglers[pid]; if (!a) continue;
-        const own = V.holes.map((h, k) => ({ h, k })).filter((o) => o.h.o === a.seat);
+        const own = V.holes.map((h, k) => ({ h, k })).filter((o) => o.h.o === a.seat && !o.h.frozen);
         const at = a.line?.h != null ? V.holes[a.line.h] : own.length ? own[own.length - 1].h : null;
         const m = anglerFor(pid);
         m.g.visible = !!at && !a.out;
@@ -742,7 +866,7 @@ UI.pond = (() => {
         m.up.visible = m.upO.visible = !!inLine; m.down.visible = m.downO.visible = m.lure.visible = !!under; m.halo.visible = false;
         if (!at) continue;
         // sit on the shore side of the hole, facing it
-        const d = Math.hypot(at.x, at.y) || 1, ox = at.x + (at.x / d) * 0.9, oy = at.y + (at.y / d) * 0.9;
+        const [ox, oy] = seatSpot(at);
         m.g.position.copy(W(ox, oy, 0));
         m.g.lookAt(W(at.x, at.y, 0)); m.g.rotateY(-Math.PI / 2);     // the figure faces along its +x
         const st = a.line?.st, fighting = st === 'fight';
@@ -771,11 +895,19 @@ UI.pond = (() => {
       }
       // landed fish: a flop on the ice, then into the bucket
       for (let k = flops.length - 1; k >= 0; k--) {
-        const f = flops[k], u = (now - f.t0) / 1600;
+        const f = flops[k], u = (now - f.t0) / 2000;
         if (u >= 1) { scene3.remove(f.m); f.m.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); flops.splice(k, 1); continue; }
-        const hop = Math.abs(Math.sin(u * 14)) * 0.35 * (1 - u);
-        f.m.position.copy(f.at).add(new T3.Vector3(0, 0.6 * Math.sin(Math.min(1, u * 3) * Math.PI) + hop, 0));
-        f.m.rotation.set(Math.sin(u * 20) * 0.6, u * 4, 0);
+        // #1090: up out of the hole, a few flops on the ice, then one arc into the angler's bucket
+        const bucket = anglers[f.pid]?.g, end = bucket ? bucketV.copy(bucket.position).setY(0.45) : f.at;
+        if (u < 0.65) {
+          const v = u / 0.65, hop = Math.abs(Math.sin(v * 12)) * 0.3 * (1 - v);
+          f.m.position.copy(f.at).add(new T3.Vector3(0, 0.6 * Math.sin(Math.min(1, v * 3) * Math.PI) + hop, 0));
+          f.m.rotation.set(Math.sin(v * 20) * 0.6, v * 4, 0); f.m.scale.setScalar(1);
+        } else {
+          const v = (u - 0.65) / 0.35;
+          f.m.position.lerpVectors(f.at, end, v); f.m.position.y += Math.sin(v * Math.PI) * 0.9;
+          f.m.rotation.set(v * 6, 0, v * 3); f.m.scale.setScalar(1 - 0.6 * v);
+        }
       }
       // snow
       const fall = (sc.sq ? 6 : 1.4) * dt, pos = fgeo.attributes.position;
@@ -784,10 +916,20 @@ UI.pond = (() => {
       scene3.fog.near = 40 - sqFade * 22; scene3.fog.far = 140 - sqFade * 80;
       // the camera: the whole pond, leaning in toward your hole while you fight a fish
       const myA = V.me ? V.anglers[V.me] : null, myH = ['fight', 'bite'].includes(myA?.line?.st) ? V.holes[myA.line.h] : null;
-      const fov = 48, need = (2 * R + 1) / 2, dist = Math.max(need / Math.tan(fov * Math.PI / 360) / Math.min(1, camera.aspect) * 0.74, 16);
+      // #1096: a spectator who picked an angler follows their hole (closer still while they fight a fish)
+      const fa = sc.focus ? V.anglers[sc.focus] : null, fh = fa && fa.line?.h != null && fa.line.st !== 'idle' ? V.holes[fa.line.h] : null;
+      const tgt = myH || fh, close = !!myH || (fh && ['fight', 'bite'].includes(fa.line.st));
+      const fov = 48, need = (2 * R + 1) / 2, dist = Math.max(need / Math.tan(fov * Math.PI / 360) / Math.min(1, camera.aspect) * 0.74, 16) * sc.orbit.zoom;
+      // #1080: drag to swing round the pond, pinch or the wheel to zoom; the close-up stays inside the pine ring
+      const yaw = sc.orbit.yaw, rot = (v, cx, cz) => { const x = v.x - cx, z = v.z - cz; v.x = cx + x * Math.cos(yaw) + z * Math.sin(yaw); v.z = cz - x * Math.sin(yaw) + z * Math.cos(yaw); return v; };
       let want, look;
-      if (myH) { want = W(myH.x * 0.7, myH.y * 0.7 - 7, 6.5); look = W(myH.x, myH.y, 0); }
-      else { want = new T3.Vector3(0, dist * 0.68, dist * 0.74); look = new T3.Vector3(0, 0, -0.6); }
+      if (tgt) {
+        const back = close ? 7 : 11, up = close ? 6.5 : 9;
+        look = W(tgt.x, tgt.y, 0);
+        want = rot(W(tgt.x, tgt.y - back * sc.orbit.zoom, up * sc.orbit.zoom), look.x, look.z);
+        const r2 = Math.hypot(want.x, want.z), lim = R + 3;
+        if (r2 > lim) { want.x *= lim / r2; want.z *= lim / r2; }
+      } else { look = new T3.Vector3(0, 0, -0.6); want = rot(new T3.Vector3(0, dist * 0.68, dist * 0.74), 0, 0); }
       const k = cam.init ? 1 - Math.exp(-dt * 2.5) : 1; cam.init = true;
       cam.pos.lerp(want, k); cam.look.lerp(look, k);
       camera.position.copy(cam.pos);
@@ -810,7 +952,7 @@ UI.pond = (() => {
       landed(pid, kind, h) {
         if (!h) return;
         const m = fishMesh(kind); scene3.add(m);
-        flops.push({ m, at: W(h.x, h.y, 0.15), t0: performance.now() });
+        flops.push({ m, pid, at: W(h.x, h.y, 0.15), t0: performance.now() });
         if (kind === 'char' || kind === 'pike') GL3.shake(camera, 0.08);
       },
       dispose() {
@@ -827,7 +969,7 @@ UI.pond = (() => {
     stage.prepend(canvas);
     const g = canvas.getContext('2d');
     if (!g) { canvas.remove(); stage.prepend(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'This browser cannot draw the pond.' })); return { draw() {}, resize() {}, dispose() {} }; }
-    let w = 1, h = 1, k = 1, cx = 0, cy = 0, pops = [];
+    let w = 1, h = 1, k = 1, cx = 0, cy = 0, pops = [], catches = [];
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = stage.clientWidth || 1; h = stage.clientHeight || 1;
@@ -850,6 +992,8 @@ UI.pond = (() => {
       }
       pops = pops.filter((p) => now - p.t < 1200);
       for (const p of pops) { const u = (now - p.t) / 1200; g.beginPath(); g.arc(X(p.x), Y(p.y), 3 + u * 12, 0, 7); g.strokeStyle = `rgba(255,255,255,${1 - u})`; g.lineWidth = 1.5; g.stroke(); }
+      // #1082: the squall's whiteout goes under the holes, lines and flags, so they stay readable
+      if (sc.sq) { g.fillStyle = '#ffffffb0'; g.fillRect(0, 0, w, h); }
       // sonar pings (where to drill) and your line's reach
       sc.pings.forEach((p, i) => {
         const u = ((now + i * 600) % 1400) / 1400, sz = i === 0 ? 1 : 0.75;
@@ -866,13 +1010,14 @@ UI.pond = (() => {
       // anglers on the shore side of the hole they fish, with their line to it
       for (const pid of V.seats) {
         const a = V.anglers[pid], ho = a && !a.out && a.line?.st !== 'idle' ? V.holes[a.line?.h ?? -1] : null; if (!ho) continue;
-        const d = Math.hypot(ho.x, ho.y) || 1, ax = ho.x + (ho.x / d) * 0.9, ay = ho.y + (ho.y / d) * 0.9, mine = pid === V.me;
+        const [ax, ay] = seatSpot(ho), mine = pid === V.me;
         g.lineCap = 'round';
         g.strokeStyle = '#0c1c2c'; g.lineWidth = mine ? 6 : 4; g.beginPath(); g.moveTo(X(ax), Y(ay)); g.lineTo(X(ho.x), Y(ho.y)); g.stroke();
         g.strokeStyle = mine ? lineColor(sc.fight) : colorOf(pid); g.lineWidth = mine ? 3 : 2; g.stroke();
         g.beginPath(); g.arc(X(ax), Y(ay), 0.28 * k, 0, 7); g.fillStyle = colorOf(pid); g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       }
       V.holes.forEach((ho, i) => {
+        if (ho.frozen) { g.beginPath(); g.arc(X(ho.x), Y(ho.y), 0.45 * k, 0, 7); g.fillStyle = '#dcecf6'; g.fill(); g.strokeStyle = '#b8cfe0'; g.lineWidth = 1.5; g.stroke(); return; }
         const col = colorOf(V.seats[ho.o]), drilling = ho.at > sc.t;
         g.beginPath(); g.arc(X(ho.x), Y(ho.y), 0.5 * k, 0, 7); g.fillStyle = drilling ? '#ffffff' : '#0a1a2a'; g.fill(); g.lineWidth = 3; g.strokeStyle = col; g.stroke();
         if (drilling) { const u = clamp(1 - (ho.at - sc.t) / V.geo.drill, 0, 1); g.beginPath(); g.arc(X(ho.x), Y(ho.y), 0.7 * k, -Math.PI / 2, -Math.PI / 2 + u * 7); g.stroke(); }
@@ -882,13 +1027,25 @@ UI.pond = (() => {
           g.fillText(a.line.st === 'bite' ? '🚩' : a.line.st === 'fight' ? '🎣' : '•', X(ho.x), Y(ho.y) - 0.7 * k);
         }
       });
-      if (sc.sq) { g.fillStyle = '#ffffffb0'; g.fillRect(0, 0, w, h); }
+      // #1084: landed fish pop up out of their hole and arc to the angler; a fight shows a tension ring
+      catches = catches.filter((c) => now - c.t < 1600);
+      for (const c of catches) {
+        const u = (now - c.t) / 1600, [ax, ay] = seatSpot(c.h), px = c.h.x + (ax - c.h.x) * Math.max(0, (u - 0.5) * 2), py = c.h.y + (ay - c.h.y) * Math.max(0, (u - 0.5) * 2);
+        g.font = `${Math.round(k * (1.1 - 0.4 * u))}px system-ui`; g.textAlign = 'center'; g.globalAlpha = 1 - Math.max(0, u - 0.8) * 5;
+        g.fillText(V.fish[c.kind].icon, X(px), Y(py) - Math.sin(Math.min(1, u * 2) * Math.PI) * k * 1.2 - Math.abs(Math.sin(u * 18)) * k * 0.2);
+        g.globalAlpha = 1;
+      }
+      for (const pid of V.seats) {
+        const a = V.anglers[pid], ho = a?.line?.st === 'fight' ? V.holes[a.line.h] : null; if (!ho) continue;
+        const tau = pid === V.me && sc.fight ? sc.fight.tau : 0.4 + 0.2 * Math.sin(now / 150), r = (0.8 + 0.15 * Math.sin(now / (tau > 0.7 ? 60 : 160))) * k;
+        g.beginPath(); g.arc(X(ho.x), Y(ho.y), r, -Math.PI / 2, -Math.PI / 2 + 6.283 * Math.max(0.05, tau)); g.lineWidth = 4; g.strokeStyle = lineColor({ tau }); g.stroke();
+      }
     }
     return {
       draw, resize,
       pick(px, py) { const r = canvas.getBoundingClientRect(); return [(px - r.left - cx) / k, -(py - r.top - cy) / k]; },
       toScreen: (x, y) => [X(x), Y(y)],
-      landed() {},
+      landed(pid, kind, ho) { if (ho) catches.push({ pid, kind, h: ho, t: performance.now() }); },
       dispose() { canvas.remove(); },
     };
   }

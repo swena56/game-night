@@ -48,6 +48,7 @@ ZOOM_BACK = 18.0   # ⚡ an eaten zoomies pickup grows back this many seconds la
 ZOOM_SECS, ZOOM_PACE, ZOOM_PTS = 3.0, 1.35, 3   # ⚡ a zoomies pickup: a mouse runs this much faster for this long
 POUNCE_RANGE, POUNCE_SECS, POUNCE_COOL, POUNCE_PACE = 5, 1.0, 8.0, 1.35   # 🐾 a cat with a clear run at a mouse lunges: faster for a second, then a wait
 CRUMB, BELL, BONK, CATCH = 1, 5, 20, 8               # points
+GOLDEN_PTS, GOLDEN_SECS = 20, 2.0                 # 🧀 golden cheese in the middle halfway through the round
 CLEAR_BONUS, SWEEP_BONUS = 25, 25  # every crumb gone (each mouse still in) / every mouse out (each cat)
 LONE_MOUSE = 1.5                  # a mouse with the whole maze to itself gets this much more time: even a perfect
                                   # path with no cat takes about two thirds of the normal round
@@ -312,6 +313,9 @@ class Whisker(Game):
                 self.food[c] = "b" if c in bells else "z" if c in zooms else "c"
         self.crumbs_at_start = len(self.food)
         self.zoom_back = []
+        self.cheese_at = None
+        self.cheese_dropped = False
+        self.cheese_prog = 0.0
         self.eaten = []  # [tick, cell] lately eaten, for the fast channel
         self.stage = "countdown"
         if again:
@@ -450,6 +454,7 @@ class Whisker(Game):
         e = self.ent_of(i)
         if e:
             e["pend"] = d
+            e["nibbling"] = False
             self.late_turn(e, d, time.time())
 
     def late_turn(self, e, d, now):
@@ -475,7 +480,9 @@ class Whisker(Game):
         if self.stage == "countdown":
             if now >= self.next_at:
                 self.stage = "play"
-                self.end_at = now + getattr(self, "round_secs", self.s.get("length", 75))
+                secs = getattr(self, "round_secs", self.s.get("length", 75))
+                self.end_at = now + secs
+                self.cheese_at = now + (secs / 2 if self.timed() else 40.0)
                 self.acc = 0.0
                 return True
             return False
@@ -513,6 +520,15 @@ class Whisker(Game):
         """One tick: critters whose turn it is to move decide (bots) and move; then catches. True if anything big happened."""
         self.tick += 1
         big = False
+        center = (self.h // 2) * self.w + (self.w // 2)
+        if self.stage == "play" and not getattr(self, "cheese_dropped", False) and getattr(self, "cheese_at", None) is not None and now >= self.cheese_at:
+            self.cheese_dropped = True
+            self.food[center] = "g"
+            self.cheese_prog = 0.0
+            self.event("cheese", center, None)
+            self.room.add_log("🧀 A golden cheese dropped in the middle of the maze!", "power")
+            self.moment("🧀 Golden cheese in the middle!", "gold", "bell")
+            big = True
         for t, c in list(getattr(self, "zoom_back", [])):
             if now >= t:
                 self.zoom_back.remove((t, c))
@@ -531,6 +547,11 @@ class Whisker(Game):
         for e in self.ents:
             if e["done"] or e["out_until"] is not None or e["frozen_until"] > now:
                 continue
+            if e["role"] == "m" and e.get("nibbling"):
+                if self.food.get(center) == "g" and e["cell"] == center:
+                    e["acc"] = 0.0
+                    continue
+                e["nibbling"] = False
             e["acc"] += self.speed_of(e, now) / TICK_HZ
             if e["acc"] < 1:
                 continue
@@ -551,6 +572,22 @@ class Whisker(Game):
                 if self.walls[n] == HOLE:
                     e["acc"] -= SQUEEZE
                 big |= self.nibble(e, n, now)
+        if self.food.get(center) == "g":
+            eater = next((e for e in self.ents if e["role"] == "m" and not e["done"] and e["out_until"] is None and e["cell"] == center), None)
+            if eater:
+                self.cheese_prog = min(GOLDEN_SECS, getattr(self, "cheese_prog", 0.0) + 1.0 / TICK_HZ)
+                if self.cheese_prog >= GOLDEN_SECS - 1e-6:
+                    self.food.pop(center, None)
+                    eater["nibbling"] = False
+                    self.eaten = (self.eaten + [[self.tick, center]])[-16:]
+                    self.score[eater["seat"]] += GOLDEN_PTS
+                    eater["pouch"] += GOLDEN_PTS
+                    self.event("golden", center, eater["seat"])
+                    self.room.add_log(f"🧀 {self.name_of(eater)} nibbled the golden cheese! +{GOLDEN_PTS}", "power")
+                    self.moment(f"🧀 {self.name_of(eater)} got the golden cheese! +{GOLDEN_PTS}", "gold", "fanfare")
+                    big = True
+            else:
+                self.cheese_prog = max(0.0, getattr(self, "cheese_prog", 0.0) - 0.5 / TICK_HZ)
         big |= self.catches(now)
         if self.stage == "play":
             if not self.food:
@@ -564,6 +601,11 @@ class Whisker(Game):
     def nibble(self, e, c, now):
         kind = self.food.pop(c, None)
         if not kind:
+            return False
+        if kind == "g":
+            self.food[c] = "g"
+            e["nibbling"] = True
+            e["acc"] = 0.0
             return False
         self.eaten = (self.eaten + [[self.tick, c]])[-16:]
         pts = BELL if kind == "b" else ZOOM_PTS if kind == "z" else CRUMB
@@ -678,8 +720,12 @@ class Whisker(Game):
         return bool(self.s.get("length", 75))
 
     def broadcast(self, now):
+        center = (self.h // 2) * self.w + (self.w // 2)
+        has_g = self.food.get(center) == "g"
         self.room.push_fast({
             "k": self.tick, "st": self.stage, "left": len(self.food), "e": self.eaten, "ev": self.events,
+            "gc": center if has_g else None,
+            "ch": round(getattr(self, "cheese_prog", 0.0) / GOLDEN_SECS, 2) if has_g else 0,
             "t": round(max(0.0, (self.end_at or now) - now), 1) if self.stage == "play" and self.timed() else None,
             "sc": self.score,
             # the last field is the move's head start: how far into its next step the critter already is

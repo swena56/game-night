@@ -275,8 +275,10 @@ UI.safecracker = (() => {
     let rec = { last: null, streak: 0 };
     try { rec = JSON.parse(localStorage.getItem('safecracker.daily')) || rec; } catch {}
     const today = day(new Date()), yesterday = day(new Date(Date.now() - 864e5));
-    if (S.phase === 'over' && !S.me.spectator && rec.last !== today) {
-      rec = { last: today, streak: rec.last === yesterday ? rec.streak + 1 : 1 };
+    const challenge = g.dailyDate || today;
+    const previous = day(new Date(Date.parse(`${challenge}T00:00:00Z`) - 864e5));
+    if (S.phase === 'over' && !S.me.spectator && (!rec.last || challenge > rec.last)) {
+      rec = { last: challenge, streak: rec.last === previous ? rec.streak + 1 : 1 };
       try { localStorage.setItem('safecracker.daily', JSON.stringify(rec)); } catch {}
       if (rec.streak > 1) Kit.callout(`📅 ${rec.streak}-day streak!`, 'gold', { ms: 1800 });
     }

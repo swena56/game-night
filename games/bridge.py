@@ -414,15 +414,13 @@ class Bridge(TrickGame):
             opts = self.options(i)
             s, b = self.last_bid()
             bids = [o for o in opts if o not in ("P", "X", "XX")]
-            # the next level up in each strain, plus a jump, so the list stays short
-            shown = []
-            for x in STRAINS:
-                mine = [o for o in bids if o[1] == x][:3]
-                shown += mine
-            shown.sort(key=bid_rank)
             t["buttons"] = [{"label": "Pass", "a": {"type": "call", "call": "P"}}] + \
-                [{"label": bname(c), "a": {"type": "call", "call": c}, "kind": ""} for c in ("X", "XX") if c in opts] + \
-                [{"label": bname(o), "a": {"type": "call", "call": o}, "kind": "primary"} for o in shown]
+                [{"label": bname(c), "a": {"type": "call", "call": c}, "kind": ""} for c in ("X", "XX") if c in opts]
+            available = set(bids)
+            t["bidGrid"] = [{"label": bname(f"{level}{strain}"), "aria": f"{level} {SUIT_NAME.get(strain, 'no trump')}",
+                             "a": {"type": "call", "call": f"{level}{strain}"},
+                             "disabled": f"{level}{strain}" not in available}
+                            for level in range(1, 8) for strain in STRAINS]
             hcp, length = self.points(i)
             t["note"] = f"You have {hcp} high-card points (A4 K3 Q2 J1). Auction: " + (auction or "you open.")
             t["turnText"] = "🌉 Your call"

@@ -34,7 +34,9 @@ UI.lanes = (() => {
   const LEAD = 0.8;  // seconds of approach before the ball leaves the hand
   let keyAim = false, keyHandler = null;
   let anim = null, seen = 0, primed = false, drag = null, rolledAt = 0, lastDraw = 0, holdUntil = 0, settleAt = 0, settled = true;
-  let start = 0.2, spin = 0.5, saver = false, coach = '';  // coach: what the last ball did at the rack, and how to fix it
+  let start = 0.2, spin = 0.5, saver = false, coach = '';
+  // ideas #898–#917: the aim line shows a moment after A/D/Q/E, a two-step saver on a big leave, sounds once a frame
+  let aimShowUntil = 0, saverAsk = false, cosmicSaid = -1, lastShotId = 0;  // coach: what the last ball did at the rack, and how to fix it
   const $ = (id) => document.getElementById(id);
   const FPS = 30;
   const MAXA = 0.12;
@@ -126,6 +128,9 @@ UI.lanes = (() => {
     }
   });
   const SND = {
+    // #916: a shimmering chord when a cosmic frame starts, and a hollow two-note "uh-oh" for a split leave
+    cosmic: () => snd((t, K) => { const d = K.at({ room: 'hall', send: 0.5 }); [523, 659, 784, 1047].forEach((f, n) => K.mode(d, t + n * 0.06, f, 0.05, 0.9)); }),
+    split: () => snd((t, K) => { const d = K.at(HALL); K.mode(d, t, 330, 0.07, 0.25); K.mode(d, t + 0.18, 247, 0.07, 0.35); }),
     // the ball leaving the hand and landing on the boards past the foul line
     release: () => snd((t, K) => {
       const d = K.at(HALL);
@@ -181,7 +186,7 @@ UI.lanes = (() => {
     gl = null; flat = null; anim = null; seen = 0; primed = false; drag = null; holdUntil = 0; rolledAt = 0; saver = false;
     main.innerHTML = `<div class="ln"><div class="ln-hud"><span id="lnFrame"></span><span id="lnTotal"></span></div>
       <div class="ln-rivals" id="lnRivals"></div>
-      <div class="ln-stage" id="lnStage"><div class="ln-word" id="lnWord" hidden></div><div class="ln-speed" id="lnSpeed" hidden></div><div class="ln-power" id="lnPower" hidden><span></span></div></div>
+      <div class="ln-stage" id="lnStage"><div class="ln-word" id="lnWord" hidden></div><div class="ln-speed" id="lnSpeed" hidden></div><div class="ln-power" id="lnPower" hidden><span></span></div><div class="ln-drag" id="lnDrag" hidden></div><div class="ln-coach" id="lnCoach" hidden></div></div>
       <div class="ln-ctl">
         <details class="ln-manual"><summary>Set aim and power</summary>
           <div class="ln-row"><label for="lnAim">Aim</label><span class="ln-end">L</span><input type="range" id="lnAim" min="-100" max="100" value="0"><span class="ln-end">R</span></div>
@@ -191,9 +196,9 @@ UI.lanes = (() => {
         <div class="ln-row"><span class="ln-lbl">🧍 Stand</span>
           <div class="ln-dial"><button data-st="-1" aria-label="Stand further left">◀</button><b id="lnStart"></b><button data-st="1" aria-label="Stand further right">▶</button></div>
           <button class="ln-saver ghost-btn" id="lnSpare" hidden title="Stand where the leave is easiest, with no hook">💡 Spare spot</button>
-          <button class="ln-saver ghost-btn" id="lnBall" title="Change your ball's pattern (just for you)">🎨 Ball</button>
           <button class="ln-saver ghost-btn" id="lnWt" title="Ball weight: light is fast and hooks more, heavy hits harder but is slower and hooks less">⚖️ Weight</button>
-          <button class="ln-saver ghost-btn" id="lnBowler" title="Show an animated bowler on every lane">🧑 Bowler</button>
+          <button class="ln-saver ghost-btn ln-gearbtn" id="lnGear" aria-label="Looks" aria-expanded="false" title="Ball pattern and bowler">⚙️</button>
+          <span class="ln-cos" id="lnCos"><button class="ln-saver ghost-btn" id="lnBall" title="Change your ball's pattern (just for you)">🎨 Ball</button><button class="ln-saver ghost-btn" id="lnBowler" title="Show an animated bowler on every lane">🧑 Bowler</button></span>
           <button class="ln-saver ghost-btn" id="lnSaver" hidden title="If this ball leaves exactly one pin, it falls too (once a game)">🎯 Spare saver</button>
         </div>
         <div class="ln-row"><span class="ln-lbl">🌀 Hook</span><span class="ln-end">⟲</span>
@@ -206,11 +211,21 @@ UI.lanes = (() => {
     main.querySelector('.ln-ctl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.st) start = Math.max(-0.4, Math.min(0.4, Math.round((start + +b.dataset.st * 0.04) * 100) / 100));
-      else if (b.id === 'lnSaver') saver = !saver;
+      else if (b.id === 'lnSaver') {
+        // #909: the saver only helps when one pin is left: on a big leave, ask before arming it
+        const n = L().standing.length;
+        if (!saver && n >= 4 && !saverAsk) { saverAsk = true; coach = `🎯 ${n} pins standing: the saver only saves a ball that leaves exactly one. Tap again to arm it anyway.`; }
+        else { saver = !saver; saverAsk = false; }
+      }
+      else if (b.id === 'lnGear') { const open = !$('lnCos').classList.contains('open'); $('lnCos').classList.toggle('open', open); b.setAttribute('aria-expanded', String(open)); }
       else if (b.id === 'lnSpare') {
         const sp = L().lane.spots, xs = L().standing.map((k) => sp[k][0]), avg = xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
         start = Math.max(-0.4, Math.min(0.4, Math.round((-avg * 1.7) / 0.04) * 0.04)); spin = 0;
         $('lnSpin').value = 0; coach = `💡 Standing ${start === 0 ? 'in the middle' : (start < 0 ? 'left' : 'right')} with no hook: now drag straight at ${xs.length === 1 ? 'the pin' : 'the leave'}.`;
+        // #910: and the aim points from there at the middle of the leave
+        const ys = L().standing.map((k) => sp[k][1]), ay = ys.reduce((a, b) => a + b, 0) / (ys.length || 1);
+        $('lnAim').value = String(clamp(Math.round((Math.atan2(avg - start, ay) / MAXA) * 100), -100, 100));
+        aimShowUntil = performance.now() + 2500;
       }
       else if (b.id === 'lnBall') { ballStyle = (ballStyle + 1) % BALLS.length; try { localStorage.setItem('ln.ball', String(ballStyle)); } catch {} repaintBall?.(); }
       else if (b.id === 'lnWt') { weight = (weight + 1) % 3; try { localStorage.setItem('ln.wt', String(weight)); } catch {} }
@@ -265,10 +280,10 @@ UI.lanes = (() => {
     else if (e.code === 'ArrowRight') nudge('lnAim', fine);
     else if (e.code === 'ArrowUp') nudge('lnManualPower', fine);
     else if (e.code === 'ArrowDown') nudge('lnManualPower', -fine);
-    else if (e.code === 'KeyA') stand(-0.04);
-    else if (e.code === 'KeyD') stand(0.04);
-    else if (e.code === 'KeyQ') hook(-5);
-    else if (e.code === 'KeyE') hook(5);
+    else if (e.code === 'KeyA') { stand(-0.04); aimShowUntil = performance.now() + 1500; }
+    else if (e.code === 'KeyD') { stand(0.04); aimShowUntil = performance.now() + 1500; }
+    else if (e.code === 'KeyQ') { hook(-5); aimShowUntil = performance.now() + 1500; }
+    else if (e.code === 'KeyE') { hook(5); aimShowUntil = performance.now() + 1500; }
     else if (roll) {
       if (e.repeat || !canBowl()) return;
       e.preventDefault();
@@ -306,7 +321,7 @@ UI.lanes = (() => {
     el.hidden = false; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   }
   function bowl(r) {
-    rolledAt = performance.now(); coach = '';
+    rolledAt = performance.now(); coach = ''; saverAsk = false;
     holdUntil = rolledAt + 600;
     showSpeed(KMH(r.speed), KMH(r.speed) > (myRow()?.top || 0) + 0.05 && (myRow()?.top || 0) > 0);
     if (bowlerOn) setTimeout(() => SND.release(), LEAD * 1000); else SND.release();
@@ -341,6 +356,7 @@ UI.lanes = (() => {
     return out;
   }
 
+  const rollCount = (row) => row.frames.reduce((n, f) => n + f.length, 0);
   function render(s, c) {
     S = s; ctx = c;
     const v = L();
@@ -352,7 +368,7 @@ UI.lanes = (() => {
       const done = myRow()?.done;
       ret = null;  // (an automatic roll never went through bowl())
       const lead = bowlerOn && performance.now() - rolledAt < 4000;
-      anim = { shot: v.shot, lead, t0: lead ? Math.max(performance.now(), rolledAt + LEAD * 1000) : performance.now(), hi: 0, said: false, hits: 0, gut: false, pit: false, post: 0,
+      anim = { shot: v.shot, lead, spin, t0: lead ? Math.max(performance.now(), rolledAt + LEAD * 1000) : performance.now(), hi: 0, said: false, hits: 0, gut: false, pit: false, post: 0,
         reset: !done && v.standing.length === 10, keep: done || v.standing.length === 10 ? new Set() : new Set(v.standing) };
     }
     const me = myRow();
@@ -360,6 +376,7 @@ UI.lanes = (() => {
       const done = me.done, f = Math.min(me.frame, v.nframes - 1);
       $('lnFrame').textContent = done ? '🏁 All frames bowled' : `🎳 Frame ${f + 1} of ${v.nframes} · ball ${me.ball + 1}${f === v.cosmic ? ' · 🌟 COSMIC' : ''}`;
       $('lnFrame').classList.toggle('ln-cosmic', f === v.cosmic && !done);
+      if (f === v.cosmic && !done && me.ball === 0 && cosmicSaid !== f && S.phase === 'playing') { cosmicSaid = f; SND.cosmic(); }
       $('lnTotal').textContent = `Score ${me.total}`;
     } else { $('lnFrame').textContent = '👀 Watching'; $('lnTotal').textContent = ''; }
     renderRivals(); renderSheet(); controls(); hint();
@@ -438,7 +455,12 @@ UI.lanes = (() => {
         const m = fr ? marks(fr, f === v.nframes - 1) : [];
         if (m[0] === 'X') td.classList.add('ln-fx'); else if (m.includes('/')) td.classList.add('ln-fsp');   // a strike or spare frame lights up its box
         const balls = ctx.el('div', 'ln-balls');
-        (m.length ? m : [' ']).forEach((x) => balls.append(ctx.el('span', x === 'X' ? 'ln-x' : x === '/' ? 'ln-sp' : x === '-' ? 'ln-miss' : '', x)));
+        const first = r.frames.slice(0, f).reduce((n, q) => n + q.length, 0), splits = new Set(r.splits || []);
+        (m.length ? m : [' ']).forEach((x, bi) => {
+          const sp = ctx.el('span', (x === 'X' ? 'ln-x' : x === '/' ? 'ln-sp' : x === '-' ? 'ln-miss' : '') + (splits.has(first + bi) ? ' ln-split' : ''), x);
+          if (splits.has(first + bi)) sp.title = 'Split';
+          balls.append(sp);
+        });
         td.append(balls, ctx.el('div', 'ln-cum', r.cum[f] != null ? String(r.cum[f]) : ' '));
         tr.append(td);
       }
@@ -552,6 +574,7 @@ UI.lanes = (() => {
         const mine = myRow();
         if (mine?.done) setTimeout(() => { if ($('lnWord')) word(`🏁 ${mine.total}`, 'final', 2600); }, 1300);  // the final score, before the game ends (#130)
         if (sh.word === 'strike') { ctx.sfx?.('fanfare'); ctx.confetti?.(); } else if (sh.word === 'spare') ctx.sfx?.('good');
+        else if (mine && (mine.splits || []).includes(rollCount(mine) - 1)) { SND.split(); coach = `🪓 Split! ${coach}`; }
       }
       // the pinsetter, then the ball coming back up the return
       const u = f - sh.frames;
@@ -564,7 +587,17 @@ UI.lanes = (() => {
     if (!settled && !anim && now >= settleAt && now > holdUntil) { settled = true; controls(); hint(); }
     const ready = canBowl(), rollButton = $('lnRoll');
     if (rollButton.disabled === ready) rollButton.disabled = !ready;
-    const r = aimed() || (ready && (keyAim || rollButton.closest('details').open) ? manualAim() : null), bar = $('lnPower');
+    const r = aimed() || (ready && (keyAim || rollButton.closest('details').open || now < aimShowUntil) ? manualAim() : null), bar = $('lnPower');
+    // #906: while dragging, the speed it would go, or how to call it off
+    const dt = $('lnDrag');
+    if (drag) {
+      const txt = r && r.speed > 0.08 ? `${Math.round(KMH(r.speed) / 1.609)} mph · let go to roll` : '↩ Release here to cancel';
+      if (dt.textContent !== txt) dt.textContent = txt;
+      dt.hidden = false; dt.classList.toggle('cancel', !(r && r.speed > 0.08));
+    } else if (!dt.hidden) dt.hidden = true;
+    // #917: the last shot's coaching stays on the lane until the next roll
+    const cc = $('lnCoach'), ctxt = coach && !anim ? coach : '';
+    if (cc.textContent !== ctxt) { cc.textContent = ctxt; cc.hidden = !ctxt; }
     bar.hidden = !r;
     if (r) { const fill = bar.firstElementChild; fill.style.height = `${r.speed * 100}%`; fill.style.background = powerCss(r.speed); }
     const idle = !anim && !drag && !(gl?.moving?.());
@@ -824,6 +857,17 @@ UI.lanes = (() => {
       g.fillStyle = gr; g.fillRect(0, 0, w, h);
     });
     const blobMat = new T.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: low ? 1 : 0.6 });
+    // #898: the oil as it is now: a sheen over the lane out to your current oil length, with a bright line where
+    // it ends (the breakpoint moves toward you as the oil wears)
+    const oilTex = canvasTex(T, 8, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(210,235,255,0)'); gr.addColorStop(0.12, 'rgba(210,235,255,.9)'); gr.addColorStop(1, 'rgba(210,235,255,.7)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+    const oilGeo = new T.PlaneGeometry(W * 0.78, 1); oilGeo.translate(0, 0.5, 0);
+    const oilSheen = new T.Mesh(oilGeo, new T.MeshBasicMaterial({ map: oilTex, transparent: true, opacity: 0.1, depthWrite: false, blending: T.AdditiveBlending }));
+    oilSheen.rotation.x = -Math.PI / 2; oilSheen.position.set(0, 0.004, 0); scene.add(oilSheen);
+    const oilEnd = new T.Mesh(new T.PlaneGeometry(W * 0.78, 0.03), new T.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.45, depthWrite: false }));
+    oilEnd.rotation.x = -Math.PI / 2; scene.add(oilEnd);
+    // #909: rings round the standing pins while the spare saver is armed
+    const saveRingGeo = new T.RingGeometry(0.08, 0.11, 24), saveRingMat = new T.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8, depthWrite: false });
+    const saveRings = ln.spots.map(([px, py]) => { const m = new T.Mesh(saveRingGeo, saveRingMat); m.rotation.x = -Math.PI / 2; m.position.set(px, 0.006, -py); m.visible = false; scene.add(m); return m; });
     const blobs = ln.spots.map(([px, py]) => { const b = new T.Mesh(new T.PlaneGeometry(0.2, 0.2), blobMat); b.rotation.x = -Math.PI / 2; b.position.set(px, 0.003, -py); scene.add(b); return b; });
     // #137 reflections (fine graphics): a mirrored copy of my pins and ball, drawn faintly only where the lane's
     // finish shows (a stencil: the lane deck marks its pixels, the pins and ball unmark theirs)
@@ -1008,10 +1052,29 @@ UI.lanes = (() => {
     // the aim: a glowing strip along the line, as long as the roll is fast
     const stripeTex = canvasTex(T, 8, 64, (g, w, h) => { g.fillStyle = '#fff'; for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 9); });
     stripeTex.wrapT = T.RepeatWrapping;
-    const aimGeo = new T.PlaneGeometry(0.05, 1); aimGeo.translate(0, 0.5, 0);
-    const aimLine = new T.Mesh(aimGeo, new T.MeshBasicMaterial({ map: stripeTex, transparent: true, opacity: 0.9, depthWrite: false }));
-    aimLine.rotation.order = 'YXZ';
+    // #901: the aim line is a ribbon along the ball's predicted path: straight through the oil, then hooking the way
+    // the hook is set (the same rule as the server's roll, gutters aside)
+    const AIM_N = 48, aimPos = new Float32Array((AIM_N + 1) * 2 * 3), aimUv = new Float32Array((AIM_N + 1) * 2 * 2), aimIdx = [];
+    for (let i = 0; i < AIM_N; i++) { const a = i * 2; aimIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const aimGeo = new T.BufferGeometry();
+    aimGeo.setAttribute('position', new T.BufferAttribute(aimPos, 3)); aimGeo.setAttribute('uv', new T.BufferAttribute(aimUv, 2)); aimGeo.setIndex(aimIdx);
+    const aimLine = new T.Mesh(aimGeo, new T.MeshBasicMaterial({ map: stripeTex, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }));
+    aimLine.frustumCulled = false;
     scene.add(aimLine);
+    function aimPath(r) {
+      const WT = [[1.06, 1.25], [1, 1], [0.95, 0.8]][weight] || [1, 1], oil = L().oil;
+      let x = start, y = 0, v = (5.5 + 4 * r.speed) * WT[0], vx = v * Math.sin(r.angle), vy = v * Math.cos(r.angle);
+      const pts = [[x, y]], dtp = 1 / 60;
+      for (let n = 0; n < 400 && y < HEAD && Math.abs(x) < W / 2 + 0.05; n++) {
+        if (y > oil) vx -= spin * 2.2 * WT[1] * dtp * Math.min(1, (y - oil) / 2 + 0.3);
+        x += vx * dtp; y += vy * dtp;
+        if (n % 6 === 5) pts.push([x, y]);
+      }
+      pts.push([x, y]);
+      const out = [];
+      for (let i = 0; i <= AIM_N; i++) { const t = (i / AIM_N) * (pts.length - 1), a = Math.floor(t), b = Math.min(pts.length - 1, a + 1), f = t - a; out.push([lerp(pts[a][0], pts[b][0], f), lerp(pts[a][1], pts[b][1], f)]); }
+      return out;
+    }
 
     // rivals on the lanes either side, then (fine graphics) a couple of empty lanes beyond them, so the alley
     // feels like a big room
@@ -1058,7 +1121,12 @@ UI.lanes = (() => {
           l.bw.visible = bowlerOn; if (bowlerOn) poseBowler(l.bw, tb, 0);
           l.ball.visible = tb >= 0 || bowlerOn; l.ball.visible = l.ball.visible && tb < 0.5;
           if (tb < 0) { if (bowlerOn) handAt(l.bw, hv), l.ball.position.copy(l.grp.worldToLocal(hv)).y -= 0.05; }
-          else { l.ball.position.set(0, R, lerp(0.16, -HEAD, tb / 0.5)); l.ball.rotation.x = -tb * 30; }
+          else {
+            // #904: down the lane toward the middle of the pins it knocks (or off into a gutter if none fall)
+            const dn = [...(l.throw.evd?.down || [])], tx = dn.length ? dn.reduce((a, k) => a + ln.spots[k][0], 0) / dn.length : (l.id.charCodeAt(0) % 2 ? 1 : -1) * (W / 2 + 0.1);
+            const u = tb / 0.5;
+            l.ball.position.set(lerp(0, tx, u * u), R - (dn.length ? 0 : 0.05 * u), lerp(0.16, -HEAD, u)); l.ball.rotation.x = -tb * 30;
+          }
         }
       }
       if (!l.throw) { l.bw.visible = false; l.ball.visible = false; }
@@ -1089,6 +1157,7 @@ UI.lanes = (() => {
 
     const cam = { pos: new T.Vector3(0, 1.4, 2.4), look: new T.Vector3(0, 0, -HEAD), tp: new T.Vector3(), tl: new T.Vector3(), fov: 24, tf: 24, moving: true };
     let cosmicK = 0, lastT = 0, spinA = 0, retSpin = 0;
+    const rollAxis = new T.Vector3(), rollQ = new T.Quaternion();
     function draw(now, st, r) {
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
       syncRivals();
@@ -1108,8 +1177,10 @@ UI.lanes = (() => {
         m.visible = true;
         m.position.set(p.x, 0, -p.y);
         const a = Math.atan2(p.dx || 0, p.dy || 1);
-        m.rotation.set(-Math.cos(a) * p.fall * 1.45, 0, Math.sin(a) * p.fall * 1.45);
-        m.position.y = p.lift ?? p.fall * 0.04;
+        // #900: a knocked pin also twists as it goes and kicks up a little before it lands
+        const twist = p.fall * (((k * 7) % 5) - 2) * 0.9;
+        m.rotation.set(-Math.cos(a) * p.fall * 1.45, twist, Math.sin(a) * p.fall * 1.45);
+        m.position.y = p.lift ?? (p.fall * 0.04 + Math.sin(Math.min(1, p.fall) * Math.PI) * 0.07);
       });
       blobs.forEach((b, k) => { const p = byK.get(k); b.visible = !!p && !p.gone && p.fall < 0.3 && !p.lift; });
       if (mirror) lane.pins.forEach((m, k) => { const c = mirror.pins[k]; c.visible = m.visible; c.position.copy(m.position); c.rotation.copy(m.rotation); });
@@ -1125,11 +1196,16 @@ UI.lanes = (() => {
         ball.visible = st.ball.y < PIT;
         const prev = ball.position.clone();
         ball.position.set(st.ball.x, ballHeight(st.ball.x), -st.ball.y);
-        spinA += prev.distanceTo(ball.position) / R;
-        ball.rotation.set(-spinA, 0, 0);
+        // #899: roll about the axis square to its travel, tipped by the hook so it also turns on its spin axis
+        const mx = ball.position.x - prev.x, mz = ball.position.z - prev.z, d = Math.hypot(mx, mz);
+        if (d > 1e-5 && d < 1) {
+          rollAxis.set(mz / d, -(anim?.spin ?? spin) * 0.6, -mx / d).normalize();
+          rollQ.setFromAxisAngle(rollAxis, d / R); ball.quaternion.premultiply(rollQ);
+        }
       } else {
         ball.visible = !!me && !me.done && (ready || !ret);
         ball.position.set(start, R, 0.16);  // (on the approach, behind the foul line)
+        if (!anim) ball.rotation.set(-spinA, 0, 0);
       }
       // 🧑 my bowler: approach and swing, the ball in his hand until it's let go
       let bt = null;
@@ -1140,6 +1216,11 @@ UI.lanes = (() => {
       myBow.visible = bt != null && bt < 1.6;
       if (myBow.visible) {
         poseBowler(myBow, bt, start);
+        // #902: a left-hand hook (hooking right to left the other way) is bowled from the other side, mirrored
+        const lefty = (anim?.spin ?? spin) < 0;
+        myBow.scale.x = lefty ? -1 : 1;
+        if (lefty) myBow.position.x = start + 0.22;
+        if (lefty && !myBow.userData.both) { myBow.userData.both = true; myBow.traverse((o) => { if (o.material) o.material.side = T.DoubleSide; }); }
         if (bt < 0) { ball.visible = true; handAt(myBow, hv); ball.position.set(hv.x, Math.max(R, hv.y - 0.05), hv.z); }
       }
       if (mirror) { mirror.ball.visible = ball.visible; mirror.ball.position.copy(ball.position); mirror.ball.rotation.copy(ball.rotation); }
@@ -1153,23 +1234,43 @@ UI.lanes = (() => {
       } else if (ret?.rest) retBall.position.set(HX, RACK + R, RACKZ);
       aimLine.visible = !!r;
       if (r) {
-        const reach = 4 + r.speed * 12;
-        aimLine.position.set(start, 0.012, -0.3);
-        aimLine.rotation.set(-Math.PI / 2, -r.angle, 0);
-        aimLine.scale.set(1, reach, 1);
-        stripeTex.repeat.set(1, reach / 0.5); stripeTex.offset.y = -now / 900;
+        const path = aimPath(r);
+        let dist = 0;
+        for (let i = 0; i <= AIM_N; i++) {
+          const [x, y] = path[i], [nx, ny] = path[Math.min(AIM_N, i + 1)], [px, py] = path[Math.max(0, i - 1)];
+          const tx = nx - px, ty = ny - py, tl = Math.hypot(tx, ty) || 1, ox = (ty / tl) * 0.025, oy = (-tx / tl) * 0.025;
+          if (i) dist += Math.hypot(x - path[i - 1][0], y - path[i - 1][1]);
+          aimPos.set([x + ox, 0.012, -(y + oy), x - ox, 0.012, -(y - oy)], i * 6);
+          aimUv.set([0, dist / 0.5, 1, dist / 0.5], i * 4);
+        }
+        aimGeo.attributes.position.needsUpdate = true; aimGeo.attributes.uv.needsUpdate = true; aimGeo.computeBoundingSphere();
+        stripeTex.repeat.set(1, 1); stripeTex.offset.y = -now / 900;
         aimLine.material.color.setStyle(powerCss(r.speed));
+        aimLine.material.opacity = 0.9;
       }
+      // #898 the oil now, #909 the saver's rings
+      const oilNow = Math.max(0.5, v.oil || 12);
+      oilSheen.scale.y = oilNow; oilEnd.position.set(0, 0.005, -oilNow);
+      oilEnd.material.opacity = 0.3 + 0.2 * Math.sin(now / 500);
+      const armed = saver && v.spare && v.saver && !anim;
+      saveRings.forEach((m, k) => { m.visible = armed && v.standing.includes(k); if (m.visible) m.scale.setScalar(1 + 0.15 * Math.sin(now / 200)); });
       // camera: behind the foul line, then riding the ball, then looking at the pins (and the pinsetter)
       if (myBow.visible && bt < 0.35) { cam.tp.set(start * 0.5, 1.5, 4.5); cam.tl.set(start * 0.3, 0.5, -1.2); cam.tf = tall ? 46 : 38; }
-      else if (st.ball && st.ball.y < HEAD - 5.5) { cam.tp.set(st.ball.x * 0.5, 0.75, -st.ball.y + 2.2); cam.tl.set(st.ball.x * 0.5, 0.1, -st.ball.y - 6); cam.tf = 34; }
+      else if (st.ball && st.ball.y < HEAD - 7) { cam.tp.set(st.ball.x * 0.5, 0.75, -st.ball.y + 2.2); cam.tl.set(st.ball.x * 0.5, 0.1, -st.ball.y - 6); cam.tf = 34; }
+      else if (st.ball && st.ball.y < HEAD - 1) {
+        // #903: from riding the ball to the pin-deck view, smoothly, over the last few metres
+        const u = (st.ball.y - (HEAD - 7)) / 6, e = u * u * (3 - 2 * u), by = HEAD - 7;
+        cam.tp.set(lerp(st.ball.x * 0.5, 0, e), lerp(0.75, 1.05, e), lerp(-by + 2.2, -HEAD + 3.6, e));
+        cam.tl.set(lerp(st.ball.x * 0.5, 0, e), lerp(0.1, 0.2, e), lerp(-by - 6, -HEAD - 0.35, e));
+        cam.tf = lerp(34, tall ? 34 : 28, e);
+      }
       else if (anim) { cam.tp.set(0, 1.05, -HEAD + 3.6); cam.tl.set(0, 0.2, -HEAD - 0.35); cam.tf = tall ? 34 : 28; }
       else { cam.tp.set(start * 0.7, 1.25, 3.4); cam.tl.set(start * 0.2, 0, -6.5); cam.tf = tall ? 49 : 38; }  // (the foul line and approach in view, #134)
       const k = 1 - Math.exp(-dt * (anim ? 5 : 3));
       cam.pos.lerp(cam.tp, k); cam.look.lerp(cam.tl, k); cam.fov += (cam.tf - cam.fov) * k;
       cam.moving = cam.pos.distanceTo(cam.tp) > 0.01 || cam.look.distanceTo(cam.tl) > 0.01 || cosmicK % 1 > 0.01 && cosmicK < 0.99;
       // (#291) closer in a wide view, except while following the ball: zoomed there, it ran off the bottom of the picture
-      const following = st.ball && st.ball.y < HEAD - 5.5;
+      const following = st.ball && st.ball.y < HEAD - 1;
       const fov = cam.fov * (camera.aspect > 1.5 && !following ? Math.max(0.84, Math.sqrt(1.5 / camera.aspect)) : 1);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       camera.position.copy(cam.pos); camera.lookAt(cam.look);
@@ -1189,6 +1290,9 @@ UI.lanes = (() => {
         for (const x of [o.geometry, ...[].concat(o.material || [])]) if (x && !seen.has(x)) { seen.add(x); x.map?.dispose?.(); x.roughnessMap?.dispose?.(); x.dispose?.(); }
       });
       disposables.forEach((t) => t.dispose());
+      // #905: and the pieces that may be out of the scene right now (the aim ribbon, the ball on the return, the
+      // reflections, the oil overlay), each once
+      for (const x of [aimGeo, aimLine.material, stripeTex, retBall.material, oilGeo, oilTex, oilSheen.material, oilEnd.geometry, oilEnd.material, saveRingGeo, saveRingMat, ...(mirror ? [mirror.ball?.material, mirror.ball?.material?.map] : [])]) if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); }
     }
     // (rival lanes animate on their own clock, and my ball rides the return: both need frames even when I'm idle)
     const moving = () => cam.moving || !!ret?.t0 || lanes.some((l) => l.ev);
@@ -1216,7 +1320,17 @@ UI.lanes = (() => {
         const x = side * spacing;
         g.fillRect(X(x - ln.w / 2), Y(ln.pit), X(x + ln.w / 2) - X(x - ln.w / 2), Y(-0.8) - Y(ln.pit));
       }
+      // #915: the gutters either side, the oil out to its current length, and a cosmic glow
+      g.fillStyle = '#2a2230'; g.fillRect(X(-ln.w / 2) - 0.12 * k * 2.2, Y(ln.pit), ln.w * k * 2.2 + 0.24 * k * 2.2, Y(-0.8) - Y(ln.pit));
       g.fillStyle = '#d7a86e'; g.fillRect(X(-ln.w / 2), Y(ln.pit), ln.w * k * 2.2, Y(-0.8) - Y(ln.pit));
+      const oil = L().oil || 12;
+      g.fillStyle = 'rgba(200,230,255,.22)'; g.fillRect(X(-ln.w * 0.39), Y(oil), ln.w * 0.78 * k * 2.2, Y(0) - Y(oil));
+      g.fillStyle = 'rgba(159,216,255,.8)'; g.fillRect(X(-ln.w * 0.39), Y(oil) - 1, ln.w * 0.78 * k * 2.2, 2);
+      const me2 = myRow();
+      if (me2 && !me2.done && Math.min(me2.frame, L().nframes - 1) === L().cosmic) {
+        g.save(); g.shadowColor = '#b44dff'; g.shadowBlur = 24; g.strokeStyle = `rgba(190,90,255,${0.5 + 0.3 * Math.sin(now / 300)})`; g.lineWidth = 4;
+        g.strokeRect(X(-ln.w / 2), Y(ln.pit), ln.w * k * 2.2, Y(-0.8) - Y(ln.pit)); g.restore();
+      }
       g.fillStyle = '#3a2412'; g.fillRect(X(-ln.w / 2) - 6, Y(0) - 2, ln.w * k * 2.2 + 12, 4);
       for (const p of st.pins) {
         if (p.gone) continue;
@@ -1242,5 +1356,5 @@ UI.lanes = (() => {
   };
   const myMove = (s) => s.phase === 'playing' && s.lanes?.me != null && !s.lanes.wait;
 
-  return { mount, render, unmount, turnText, myMove, explain, focus: true };
+  return { mount, render, unmount, turnText, myMove, explain, focus: true, _test: { gl: () => gl, coach: () => coach, saver: () => saver } };
 })();

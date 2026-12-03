@@ -6,16 +6,18 @@
 UI.pusher = (() => {
   let S, ctx, V = null, gl = null, flat = null, raf = 0, ro = null, keyDown = null;
   let disp = new Map(), anim = null, lastShot = 0, framesBy = {}, pend = null, idle = { phase: 0.5, at: 0 }, aim = 0, dragX = null;
-  let shown = [], fallers = [], pops = [], strength = 1;
+  let shown = [], fallers = [], pops = [], strength = 1, view = 'high', motorAt = -1, trayPile = [];
   const $ = (id) => document.getElementById(id);
   const calm = () => document.body.classList.contains('calm');
   const TAU = Math.PI * 2;
 
   function mount(main, side) {
-    V = null; gl = null; flat = null; disp = new Map(); anim = null; lastShot = 0; framesBy = {}; pend = null; idle = { phase: 0.5, at: performance.now() }; aim = 0; shown = []; fallers = []; pops = []; strength = 1;
+    V = null; gl = null; flat = null; disp = new Map(); anim = null; lastShot = 0; framesBy = {}; pend = null; idle = { phase: 0.5, at: performance.now() }; aim = 0; shown = []; fallers = []; pops = []; strength = 1; trayPile = [];
+    try { view = localStorage.getItem('cc.view') === 'low' ? 'low' : 'high'; } catch {}
     main.innerHTML = `<div class="cc"><div class="cc-stage" id="ccStage">
         <div class="cc-hud"><span id="ccTurn"></span><span id="ccLeft"></span></div>
         <div class="cc-pop" id="ccPop" hidden></div>
+        <button class="cc-view" id="ccView" title="Camera: high drop view or low front-edge view (V)">🎥 High</button>
       </div>
       <div class="cc-ctl" id="ccCtl">
         <div id="ccStrength" class="cc-strength" role="group" aria-label="Drop strength">
@@ -30,17 +32,31 @@ UI.pusher = (() => {
     stage.style.touchAction = 'none';
     $('ccAim').addEventListener('input', (e) => { aim = e.target.value / 100; });
     $('ccDrop').addEventListener('click', drop);
+    $('ccView').addEventListener('click', toggleView);
+    $('ccView').textContent = view === 'high' ? '🎥 High' : '🎥 Low';
     $('ccStrength').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-strength]'); if (!b || !canDrop()) return;
       strength = +b.dataset.strength; renderSide();
     });
-    // #154: the chute goes where your finger is on the machine (the view maps the screen onto the playfield)
+    // #154: with a mouse the chute goes where the pointer is on the machine (the view maps the screen onto the
+    // playfield); #1103: with a finger it moves by how far you drag, so your thumb never covers where the coins land
     const aimAt = (e) => {
-      const x = (gl || flat)?.pick?.(e.clientX, e.clientY);
-      if (x == null) return;
-      aim = Math.max(-1, Math.min(1, x / aimLim())); $('ccAim').value = Math.round(aim * 100);
+      if (dragX?.rel) {
+        const w = stage.getBoundingClientRect().width || 300;
+        aim = Math.max(-1, Math.min(1, dragX.aim + (e.clientX - dragX.x) / (w * 0.55)));
+      } else {
+        const x = (gl || flat)?.pick?.(e.clientX, e.clientY);
+        if (x == null) return;
+        aim = Math.max(-1, Math.min(1, x / aimLim()));
+      }
+      $('ccAim').value = Math.round(aim * 100);
     };
-    stage.addEventListener('pointerdown', (e) => { if (!canDrop()) return; dragX = true; aimAt(e); try { stage.setPointerCapture(e.pointerId); } catch {} });
+    stage.addEventListener('pointerdown', (e) => {
+      if (!canDrop() || e.target.closest('button')) return;
+      dragX = { rel: e.pointerType === 'touch' || e.pointerType === 'pen', x: e.clientX, aim };
+      if (!dragX.rel) aimAt(e);
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+    });
     stage.addEventListener('pointermove', (e) => { if (dragX) aimAt(e); });
     const up = () => { dragX = null; };
     stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
@@ -49,6 +65,11 @@ UI.pusher = (() => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') { aim = Math.max(-1, aim - 0.05); $('ccAim').value = Math.round(aim * 100); e.preventDefault(); }
       else if (e.code === 'ArrowRight' || e.code === 'KeyD') { aim = Math.min(1, aim + 0.05); $('ccAim').value = Math.round(aim * 100); e.preventDefault(); }
       else if (e.code === 'Space' && !e.repeat) { e.preventDefault(); drop(); }
+      // #1117: strength from the keyboard: 1 / 2 / 3, or ↑ ↓ (W / S)
+      else if (['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].includes(e.code)) { if (canDrop()) { strength = +e.code.slice(-1) - 1; renderSide(); } e.preventDefault(); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { if (canDrop()) { strength = Math.min(2, strength + 1); renderSide(); } e.preventDefault(); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { if (canDrop()) { strength = Math.max(0, strength - 1); renderSide(); } e.preventDefault(); }
+      else if (e.code === 'KeyV' && !e.repeat) toggleView();
     };
     addEventListener('keydown', keyDown);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
@@ -57,6 +78,12 @@ UI.pusher = (() => {
     GL3.load().then(() => { if (stage.isConnected && !gl && V) GL3.revive(stage, revive); })
       .catch(() => { if (stage.isConnected && !gl && !flat) flat = make2d(stage); });
     raf = requestAnimationFrame(loop);
+  }
+
+  function toggleView() {
+    view = view === 'high' ? 'low' : 'high';
+    try { localStorage.setItem('cc.view', view); } catch {}
+    const b = $('ccView'); if (b) b.textContent = view === 'high' ? '🎥 High' : '🎥 Low';
   }
 
   function unmount() {
@@ -97,6 +124,9 @@ UI.pusher = (() => {
     return idle.phase + (now - idle.at) / 1000 / G().period;
   }
 
+  // #1102: how close the shelf is to fully back (the best moment to drop): 1 at the back, 0 a quarter-stroke away
+  const beat = (now) => { const ph = ((shelfPhase(now) % 1) + 1) % 1, d = Math.min(ph, 1 - ph); return Math.max(0, 1 - d / 0.18); };
+
   function drop() {
     if (!canDrop()) return;
     const ph = ((shelfPhase(performance.now()) % 1) + 1) % 1;
@@ -109,14 +139,20 @@ UI.pusher = (() => {
     S = s; ctx = c;
     const first = !V;
     V = s.pusher;
-    if (first) { snap(); lastShot = V.shot?.no ?? 0; shown = V.points.slice(); }
+    if (first) { snap(); lastShot = V.shot?.no ?? 0; shown = V.points.slice(); trayPile = V.points.map((p) => Math.min(p, 14)); }
     const no = V.shot?.no ?? 0;
     if (no > lastShot && !anim) { lastShot = no; pend = { no, at: performance.now(), shot: V.shot, coins: V.coins, points: V.points.slice() }; }
     if (!anim && !pend) { snap(); shown = V.points.slice(); }
     if (!gl && !flat && $('ccStage') && window.THREE) GL3.revive($('ccStage'), { build: () => (gl = make3d($('ccStage'))), flat: () => { flat ||= make2d($('ccStage')); }, unflat: () => { flat?.dispose?.(); flat = null; } });
     renderSide();
   }
-  function fast(d) { if (d.shot) { framesBy = { [d.shot]: d.frames }; } }
+  // #1109: keep the last few drops' motion (a late or doubled packet no longer throws away the one about to play)
+  function fast(d) {
+    if (!d.shot) return;
+    framesBy[d.shot] = d.frames;
+    const keys = Object.keys(framesBy).map(Number).sort((a, b) => a - b);
+    while (keys.length > 4) delete framesBy[keys.shift()];
+  }
   function snap(coins = V.coins) {
     disp = new Map(coins.map(([id, x, y, r, k]) => [id, { x, y, r, k, tx: x, ty: y, h: 0 }]));
   }
@@ -124,15 +160,16 @@ UI.pusher = (() => {
   function startAnim(now) {
     if (!pend) return;
     const fr = framesBy[pend.no];
-    if (!fr && now - pend.at < 700) return;
+    if (!fr && now - pend.at < 1500) return;
     const sh = pend.shot;
     if (!fr) { snap(pend.coins); shown = pend.points; pend = null; idle = { phase: 0.5, at: now }; return; }
     const was = shelfPhase(now), ofs = ((((was - sh.phase) % 1) + 1.5) % 1) - 0.5;
     anim = { no: pend.no, t0: now, dur: sh.dur, phase: sh.phase, strength: sh.strength ?? 1, ofs, tracks: tracksOf(fr, sh), adds: sh.adds.map((a) => ({ t: a[0], x: a[1], r: a[2], k: a[3], id: a[4], on: false })),
-      falls: sh.falls.map((f) => ({ id: f[0], k: f[1], x: f[2], own: f[3], t: f[4], done: false })), end: { coins: pend.coins, points: pend.points }, by: sh.by, bonus: sh.bonus, gain: sh.gain };
+      falls: sh.falls.map((f) => ({ id: f[0], k: f[1], x: f[2], own: f[3], t: f[4], done: false })), end: { coins: pend.coins, points: pend.points }, by: sh.by, bonus: sh.bonus, gain: sh.gain, lands: sh.lands };
     shown = pend.points.map((p, i) => p - (sh.gain[i] || 0));
     pend = null;
-    if (sh.bonus) setTimeout(() => { SN.bell(); popText(`🔔 ${({ guard: '🧱 Side guards!', shake: '🫨 Shake!', mega: '🪙 Mega coin next turn!' })[sh.bonus]}`); }, 500);
+    // #1099: the bell rings when the coin that hit it actually lands, not on a fixed delay
+    anim.bellAt = sh.bonus ? (sh.bellAt ?? 0.5) : null;
   }
   // #154: each coin's path through the drop as keyframes [t, x, y], played back by time (the old chase lagged behind
   // the shelf by about a coin, so the shelf's face cut into the coins it pushed). Frames only list coins that moved, so
@@ -170,6 +207,12 @@ UI.pusher = (() => {
         disp.set(a.id, { x: k ? k[0][1] : a.x, y, r: a.r, k: a.k, h: 3, drop: a.t, spin: Math.random() * TAU });
       }
     }
+    if (anim.bellAt != null && t >= anim.bellAt) {
+      const b = anim.bellAt; anim.bellAt = null;
+      SN.bell(); popText(`🔔 ${({ guard: '🧱 Side guards!', shake: '🫨 Shake!', mega: '🪙 Mega coin next turn!' })[anim.bonus]}`);
+      const land = (anim.lands || []).find((l) => Math.abs(l[3] - b) < 0.06);
+      (gl || flat)?.ring?.(land ? land[1] : 0, land ? land[2] : 2.5);
+    }
     for (const f of anim.falls) {
       if (!f.done && t >= f.t) {
         f.done = true;
@@ -179,6 +222,7 @@ UI.pusher = (() => {
         const pan = (c ? c.x : f.x) / g.hw;
         if (f.own >= 0) {
           shown[f.own] = (shown[f.own] || 0) + (f.k === 1 ? 3 : 1);
+          trayPile[f.own] = (trayPile[f.own] || 0) + 1;
           SN.tray(f.k === 1, pan, f.own === me() ? 1 : 0.55);
           if (f.k === 1) popText(`⭐ +3 ${f.own === me() ? 'for you!' : nameOf(f.own)}`);
         } else SN.gutter(pan);
@@ -189,7 +233,7 @@ UI.pusher = (() => {
         // falling from the chute: gravity, not a straight line
         const left = Math.max(0, (c.drop ?? 0) - t);
         c.h = Math.min(3, 24 * left * left);
-        if (c.h === 0 && c.drop != null) { c.drop = null; c.landAt = now; SN.land(c.x / g.hw, c.k === 2); (gl || flat)?.sparkle(c.x, c.y); }
+        if (c.h === 0 && c.drop != null) { c.drop = null; c.landAt = now; SN.land(c.x / g.hw, c.k === 2); (gl || flat)?.sparkle(c.x, c.y, 6, c.k === 2 ? 0xffb84a : 0xfff1b0); }
       }
       const k = anim.tracks.get(id);
       if (k) sample(c, k, t);
@@ -237,10 +281,11 @@ UI.pusher = (() => {
   // partials sit high and aren't in tune), and for a coin landing flat a dull thud of the plate under it.
   // Cascades are spread over their real times and a few voices at most sound at once.
   let voices = [];
-  const snd = (fn, pan = 0, delay = 0) => {
+  // #1107: bells and ⭐ chimes are never dropped for plain clinks (they get two voices of their own)
+  const snd = (fn, pan = 0, delay = 0, prio = false) => {
     const now = performance.now();
     voices = voices.filter((v) => now - v < 60);
-    if (voices.length >= 4) return;
+    if (voices.length >= (prio ? 6 : 4)) return;
     voices.push(now);
     window.Snd?.play((t, K) => fn(t + delay, K, K.at({ room: 'room', send: 0.35, pan: Math.max(-0.8, Math.min(0.8, pan)) })));
   };
@@ -260,13 +305,13 @@ UI.pusher = (() => {
       for (let k = 0; k < n; k++) strike(K, d, t + k * K.R(0.03, 0.06), (0.8 - k * 0.25) * v, K.R(0.94, 1.06));
       K.mode(d, t, 520, 0.035 * v, 0.07); K.mode(d, t, 830, 0.018 * v, 0.05);   // the tray's own tin ring
       if (star) [784, 1047, 1319].forEach((f, k) => K.mode(d, t + 0.1 + k * 0.07, f, 0.06, 0.2));
-    }, pan, Math.random() * 0.05),
+    }, pan, Math.random() * 0.05, star),
     gutter: (pan) => snd((t, K, d) => {
       for (let k = 0; k < 4; k++) strike(K, d, t + k * K.R(0.05, 0.09), 0.25 - k * 0.05, K.R(0.8, 0.9));
       K.burst(d, t, { type: 'lowpass', f: 900, f1: 300, q: 0.9, vol: 0.05, tau: 0.12, dur: 0.35, buf: 'brown' });
       K.mode(d, t + 0.3, 140, 0.05, 0.05);
     }, pan),
-    bell: () => snd((t, K, d) => { [1175, 2350, 3520].forEach((f, n) => K.mode(d, t, f, 0.08 - n * 0.02, 0.5)); }),
+    bell: () => snd((t, K, d) => { [1175, 2350, 3520].forEach((f, n) => K.mode(d, t, f, 0.08 - n * 0.02, 0.5)); }, 0, 0, true),
   };
   // the machine's motor, and the shelf scraping coins as it pushes
   const motorBed = (K, dst) => {
@@ -282,8 +327,13 @@ UI.pusher = (() => {
     const dt = Math.min(0.1, (now - (loop.last || now)) / 1000); loop.last = now;
     startAnim(now);
     stepAnim(now, dt);
-    const sp = Math.abs(Math.sin(TAU * shelfPhase(now)));     // the stroke's speed, 0..1
-    window.Snd?.bed('cc.motor', motorBed).set(S?.phase === 'playing' && !S.paused ? 1 : 0, anim ? sp : sp * 0.4);
+    // #1108: the motor only gets new levels while it runs (every ~50 ms); paused, over or in a hidden tab it is set off once
+    const running = S?.phase === 'playing' && !S.paused && !document.hidden;
+    if (running && now - motorAt > 50) {
+      motorAt = now;
+      const sp = Math.abs(Math.sin(TAU * shelfPhase(now)));     // the stroke's speed, 0..1
+      window.Snd?.bed('cc.motor', motorBed).set(1, anim ? sp : sp * 0.4);
+    } else if (!running && motorAt !== -1) { motorAt = -1; window.Snd?.bed('cc.motor', motorBed).set(0); }
     (gl || flat)?.draw(now, dt);
     if (now - (loop.side || 0) > 300) { loop.side = now; renderSide(); }
   }
@@ -331,8 +381,9 @@ UI.pusher = (() => {
       tray.position.set(x, -1.0, EDGE + 0.55); scene.add(tray);
       const tex = canvasTex(T, 256, 96, () => {});
       const label = new T.Mesh(new T.PlaneGeometry(w - 0.1, (w - 0.1) * 0.375), new T.MeshBasicMaterial({ map: tex, transparent: true }));
-      label.position.set(x, -0.6, EDGE + 1.07); scene.add(label);
-      trays.push({ tray, tex, label, last: null });
+      // #1115: tilted back toward the camera, so narrow 6-seat trays stay readable from above
+      label.position.set(x, -0.42, EDGE + 1.15); label.rotation.x = -0.75; scene.add(label);
+      trays.push({ tray, tex, label, last: null, x, w });
     }
     function paintLabel(i) {
       const tr = trays[i], txt = `${i === me() ? '★ ' : ''}${nameOf(i)} · ${shown[i] ?? 0}`;
@@ -340,20 +391,27 @@ UI.pusher = (() => {
       tr.last = txt;
       const c = tr.tex.image, g = c.getContext('2d'); if (!g) return;
       g.clearRect(0, 0, c.width, c.height);
-      g.fillStyle = 'rgba(0,0,0,0.55)'; g.beginPath(); g.roundRect?.(4, 8, c.width - 8, c.height - 16, 22); g.fill();
-      g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(0,0,0,0.78)'; g.beginPath(); g.roundRect?.(4, 8, c.width - 8, c.height - 16, 22); g.fill();
+      g.lineWidth = 4; g.strokeStyle = colorOf(i); g.stroke?.();
+      g.fillStyle = '#fff'; g.font = `bold ${V.seats.length >= 5 ? 52 : 44}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
       let s = txt; while (g.measureText(s).width > c.width - 24 && s.length > 4) s = s.slice(0, -2) + '…';
       g.fillText(s, c.width / 2, c.height / 2 + 2); tr.tex.needsUpdate = true;
     }
+    // #1105: hazard stripes in the open gutters, so the side-loss danger shows against the dark cabinet
+    const hazard = canvasTex(T, 64, 256, (g, w, h) => { g.fillStyle = '#1a0a12'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffb000'; for (let y = -w; y < h + w; y += 36) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + w * 0.6); g.lineTo(w, y + w * 0.6 + 16); g.lineTo(0, y + 16); g.closePath(); g.fill(); } });
+    hazard.colorSpace = T.SRGBColorSpace;
     // glass side walls at the back, open near the front (the gutters), with chrome rails
     const glass = new T.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.1, depthWrite: false });
     for (const s of [-1, 1]) {
       const wall = new T.Mesh(new T.BoxGeometry(0.06, 1.4, g0.gapY + 1.5), glass); wall.position.set(s * (HW + 0.03), 0.7, (g0.gapY - 1.5) / 2); scene.add(wall);
       const rail = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, g0.gapY + 1.5, 8), chrome); rail.rotation.x = Math.PI / 2; rail.position.set(s * (HW + 0.03), 1.42, (g0.gapY - 1.5) / 2); scene.add(rail);
-      const gut = new T.Mesh(new T.BoxGeometry(0.5, 0.3, EDGE - g0.gapY), new T.MeshStandardMaterial({ color: 0x1a0a12, roughness: 0.9 })); gut.position.set(s * (HW + 0.3), -0.2, (EDGE + g0.gapY) / 2); scene.add(gut);
+      const gut = new T.Mesh(new T.BoxGeometry(0.5, 0.3, EDGE - g0.gapY), new T.MeshStandardMaterial({ color: 0x1a0a12, roughness: 0.9, map: hazard })); gut.position.set(s * (HW + 0.3), -0.2, (EDGE + g0.gapY) / 2); scene.add(gut);
     }
+    // #1100: polished trim along the cabinet's top edges
+    for (const s of [-1, 1]) { const tr = new T.Mesh(new T.BoxGeometry(0.1, 0.1, EDGE + 4), chrome); tr.position.set(s * (HW + 0.8), 0.0, EDGE / 2 - 1.5); scene.add(tr); }
+    { const tr = new T.Mesh(new T.BoxGeometry(2 * HW + 1.7, 0.1, 0.1), chrome); tr.position.set(0, 0.0, EDGE + 2.5); scene.add(tr); }
     // guards (shown while the player whose drop it is has them up)
-    const guards = [-1, 1].map((s) => { const m = new T.Mesh(new T.BoxGeometry(0.08, 0.5, EDGE - g0.gapY), new T.MeshStandardMaterial({ color: 0x7fd0ff, emissive: 0x3a86ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.7 })); m.position.set(s * (HW + 0.04), 0.25, (EDGE + g0.gapY) / 2); m.visible = false; scene.add(m); return m; });
+    const guards = [-1, 1].map((s) => { const m = new T.Mesh(new T.BoxGeometry(0.08, 0.5, EDGE - g0.gapY), new T.MeshStandardMaterial({ color: 0x7fd0ff, emissive: 0x3a86ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.7 })); m.position.set(s * (HW + 0.04), 0.25, (EDGE + g0.gapY) / 2); m.visible = false; m.userData.up = 0; scene.add(m); return m; });
     // the back wall: a marquee sign ringed with chasing bulbs
     const signTex = canvasTex(T, 768, 192, (g, w, h) => {
       const panel = g.createLinearGradient(0, 0, 0, h);
@@ -392,6 +450,7 @@ UI.pusher = (() => {
       m4.makeTranslation(x, y, -1.8); bulbs.setMatrixAt(k, m4); bulbs.setColorAt(k, bc.set(0xffd23f));
     }
     scene.add(bulbs);
+    let bulbStep = -1;
     // the shelf: a chrome-edged block sliding in and out, its top heaped with coins for show
     const shelf = new T.Group(); scene.add(shelf);
     const shelfTop = new T.Mesh(new T.BoxGeometry(2 * HW - 0.02, 0.5, 3.2), new T.MeshStandardMaterial({ color: 0x2a2f3a, metalness: 0.5, roughness: 0.4 }));
@@ -436,18 +495,22 @@ UI.pusher = (() => {
       : new T.MeshPhysicalMaterial({ color, map: face, bumpMap: face, bumpScale: 1.6, metalness: 1, roughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.25, emissive: color, emissiveIntensity: 0.06, ...o }));
     for (const t of [plainFace, megaFace, starFace]) t.colorSpace = T.SRGBColorSpace;
     const gold = metal(0xffd36a, plainFace), megaMat = metal(0xffb84a, megaFace), starMat = metal(0xd9c8ff, starFace, { emissive: 0xff4fa0, emissiveIntensity: low ? 0.25 : 0.12 });
-    const MAXC = 220, coins = new T.InstancedMesh(coinGeo, gold, MAXC); coins.castShadow = !low; coins.receiveShadow = true; coins.frustumCulled = false; scene.add(coins);
+    const MAXC = 320, coins = new T.InstancedMesh(coinGeo, gold, MAXC); coins.castShadow = !low; coins.receiveShadow = true; coins.frustumCulled = false; scene.add(coins);
     const megas = new T.InstancedMesh(coinGeo, megaMat, 12); megas.castShadow = !low; megas.frustumCulled = false; scene.add(megas);
     const stars = new T.InstancedMesh(coinGeo, starMat, 24); stars.castShadow = !low; stars.frustumCulled = false; scene.add(stars);
     const decor = new T.InstancedMesh(coinGeo, gold, 26);
     for (let k = 0; k < 26; k++) { m4.compose(new T.Vector3((Math.random() - 0.5) * (2 * HW - 0.8), 0.54 + (k % 3) * 0.07, -0.4 - Math.random() * 2.6), new T.Quaternion().setFromEuler(new T.Euler((Math.random() - 0.5) * 0.3, 0, (Math.random() - 0.5) * 0.3)), new T.Vector3(0.3, 1, 0.3)); decor.setMatrixAt(k, m4); }
     shelf.add(decor);
     // the bells
+    const bellDomes = [];
     for (const [bx, by] of g0.bells) {
       const ring = new T.Mesh(new T.RingGeometry(g0.bellR * 0.75, g0.bellR, 32), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85 }));
       ring.rotation.x = -Math.PI / 2; ring.position.set(bx, 0.006, by); scene.add(ring);
       const bell = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 64, 64, (g) => { g.font = '48px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🔔', 32, 36); }), transparent: true, depthWrite: false }));
       bell.position.set(bx, 0.02, by); bell.scale.set(0.5, 0.5, 1); bell.center.set(0.5, 0); scene.add(bell);
+      // #1099: a low brass bell bumper in the middle of the spot
+      const dome = new T.Mesh(new T.SphereGeometry(g0.bellR * 0.42, 20, 12, 0, TAU, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0xffc84a, metalness: 0.9, roughness: 0.25, emissive: 0xff9a1a, emissiveIntensity: 0.15 }));
+      dome.position.set(bx, 0.005, by); dome.scale.y = 0.45; scene.add(dome); bellDomes.push({ dome, bx, by, at: -1e9 });
     }
     // the chute: a carriage at the back that slides with your aim
     const chute = new T.Group(); scene.add(chute);
@@ -458,16 +521,23 @@ UI.pusher = (() => {
     // #154: where the handful lands: a ring per coin, green over a bell, and a faint strip across the reachable width
     const aimDots = [0, 1, 2].map(() => { const m = new T.Mesh(new T.RingGeometry(0.8, 1, 32), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.renderOrder = 2; scene.add(m); return m; });
     const strip = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.12, depthWrite: false })); strip.rotation.x = -Math.PI / 2; scene.add(strip);
+    const reachTex = canvasTex(T, 256, 8, (g, w, h) => { for (let x = 0; x < w; x += 24) { g.fillStyle = '#ffffff'; g.fillRect(x, 0, 14, h); } });
+    reachTex.wrapS = T.RepeatWrapping; reachTex.repeat.set(3, 1);
+    const reach = new T.Mesh(new T.PlaneGeometry(2 * HW, 0.05), new T.MeshBasicMaterial({ map: reachTex, color: 0xff7ad0, transparent: true, opacity: 0.8, depthWrite: false })); reach.rotation.x = -Math.PI / 2; reach.position.y = 0.01; reach.visible = false; scene.add(reach);
     // sparkles: one additive particle pool
     const NP = 220, pPos = new Float32Array(NP * 3), pVel = new Float32Array(NP * 3), pLife = new Float32Array(NP);
-    const pGeo = new T.BufferGeometry(); pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3));
-    const parts = new T.Points(pGeo, new T.PointsMaterial({ size: 0.07, color: 0xfff1b0, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    const pCol = new Float32Array(NP * 3).fill(1);
+    const pGeo = new T.BufferGeometry(); pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new T.BufferAttribute(pCol, 3));
+    const parts = new T.Points(pGeo, new T.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
     parts.frustumCulled = false; scene.add(parts);
     for (let k = 0; k < NP; k++) pPos[k * 3 + 1] = -99;
     let pNext = 0;
-    function sparkle(x, y, nn = 6) {
+    // #1101: sparkles take a colour: gold for coins, pink for ⭐ prizes, the tray's colour for its cascade
+    const spc = new T.Color();
+    function sparkle(x, y, nn = 6, color = 0xfff1b0, h = 0.1) {
       if (calm()) nn = 2;
-      for (let k = 0; k < nn; k++) { const j = pNext; pNext = (pNext + 1) % NP; pPos[j * 3] = x; pPos[j * 3 + 1] = 0.1; pPos[j * 3 + 2] = y; const a = Math.random() * TAU; pVel[j * 3] = Math.cos(a) * 1.2; pVel[j * 3 + 1] = 1 + Math.random() * 1.5; pVel[j * 3 + 2] = Math.sin(a) * 1.2; pLife[j] = 0.4 + Math.random() * 0.3; }
+      spc.set(color);
+      for (let k = 0; k < nn; k++) { const j = pNext; pNext = (pNext + 1) % NP; pPos[j * 3] = x; pPos[j * 3 + 1] = h; pPos[j * 3 + 2] = y; pCol[j * 3] = spc.r; pCol[j * 3 + 1] = spc.g; pCol[j * 3 + 2] = spc.b; const a = Math.random() * TAU; pVel[j * 3] = Math.cos(a) * 1.2; pVel[j * 3 + 1] = 1 + Math.random() * 1.5; pVel[j * 3 + 2] = Math.sin(a) * 1.2; pLife[j] = 0.4 + Math.random() * 0.3; }
     }
 
     let aspect = 1;
@@ -475,11 +545,18 @@ UI.pusher = (() => {
       const w = stage.clientWidth || 320, h = stage.clientHeight || 320;
       renderer.setSize(w, h); camera.aspect = aspect = w / h; camera.updateProjectionMatrix();
     }
-    function place() {
+    const camPos = new T.Vector3(), camLook = new T.Vector3(), camWant = new T.Vector3(), lookWant = new T.Vector3();
+    let camInit = false;
+    function place(dt = 1) {
       // standing at the machine: the whole playfield and the trays in view whatever the screen shape
       const tv = Math.tan((camera.fov * Math.PI) / 360), hw = HW + 0.9;
       const d = Math.max(hw / (tv * aspect), 5.2 / tv) * 1.0;
-      camera.position.set(0, d * 0.78, EDGE * 0.5 + d * 0.66); camera.lookAt(0, -0.2, EDGE * 0.42);
+      // #1098: or crouched at the front edge, to see how far the front coins hang over the lip
+      if (view === 'low') { camWant.set(0, 2.3 + d * 0.08, EDGE + 1.6 + d * 0.5); lookWant.set(0, -0.5, EDGE * 0.5); }
+      else { camWant.set(0, d * 0.78, EDGE * 0.5 + d * 0.66); lookWant.set(0, -0.2, EDGE * 0.42); }
+      const k = camInit ? Math.min(1, dt * 4) : 1; camInit = true;
+      camPos.lerp(camWant, k); camLook.lerp(lookWant, k);
+      camera.position.copy(camPos); camera.lookAt(camLook);
     }
     const q = new T.Quaternion(), sc = new T.Vector3(), ps = new T.Vector3(), tilt = new T.Euler(), UPV = new T.Vector3(0, 1, 0), spinQ = new T.Quaternion();
     const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0, 1, 0), 0), hit = new T.Vector3();
@@ -487,7 +564,7 @@ UI.pusher = (() => {
     const put = (kind) => { const b = kind === 2 ? 1 : kind === 1 ? 2 : 0; if (nk[b] >= cap[b]) return; batch[b].setMatrixAt(nk[b]++, m4.compose(ps, q, sc)); };
     const HALF = 0.05;   // half the coin's thickness at scale 1
     function draw(now, dt) {
-      place();
+      place(dt);
       const ph = shelfPhase(now), gp = g0.gapY;
       shelf.position.z = faceAt(ph, anim?.strength ?? 1);
       nk[0] = nk[1] = nk[2] = 0;
@@ -505,17 +582,27 @@ UI.pusher = (() => {
       // coins going over: they tip off the lip, fall with gravity and land in the tray (or bounce down the gutter)
       for (let j = fallers.length - 1; j >= 0; j--) {
         const f = fallers[j], t = (now - f.at) / 1000;
-        if (t > 1.6) { fallers.splice(j, 1); continue; }
+        if (t > 1.1) { fallers.splice(j, 1); continue; }
         const gut = f.own < 0, sgn = Math.sign(f.x) || 1, floor = gut ? -0.05 : -0.72;
         const fall = Math.min(t, 0.55), y = HALF - 0.5 * 9.8 * fall * fall * 0.9;
-        const shrink = t > 1.1 ? Math.max(0, 1 - (t - 1.1) / 0.5) : 1;
+        const shrink = 1;
         if (gut) ps.set(f.x + sgn * Math.min(t, 0.35) * 1.4, Math.max(floor, y), f.y + Math.max(0, t - 0.3) * 1.2);
         else ps.set(f.x, Math.max(floor, y), f.y + Math.min(t, 0.4) * 1.1 + 0.05);
         const flat = y <= floor;
         sc.set(f.r * shrink, f.k === 2 ? 1.5 : 1, f.r * shrink);
         q.setFromEuler(tilt.set(flat ? 0.15 : Math.min(1.2, t * 5), (f.id * 2.39996) % TAU, gut ? -sgn * Math.min(1.2, t * 4) * (flat ? 0.2 : 1) : 0));
         put(f.k);
-        if (t < 0.05 && !gut) sparkle(f.x, EDGE, 4);
+        if (t < 0.05 && !gut) sparkle(f.x, EDGE, f.k === 1 ? 10 : 4, f.k === 1 ? 0xff7ad0 : f.own >= 0 ? colorOf(f.own) : 0xfff1b0);
+      }
+      // #1101: what each tray has caught stays there as a small pile
+      for (let i = 0; i < trays.length; i++) {
+        const nP = Math.min(14, trayPile[i] || 0), tr = trays[i];
+        for (let c = 0; c < nP; c++) {
+          const row = Math.floor(c / 5), col = c % 5;
+          ps.set(tr.x + (col - 2) * Math.min(0.32, tr.w / 6) + (row % 2) * 0.08, -0.7 + row * 0.07, EDGE + 0.4 + ((c * 37) % 5) * 0.06);
+          sc.set(0.26, 1, 0.26); q.setFromEuler(tilt.set(0.15 * ((c % 3) - 1), c * 1.3, 0.1 * ((c % 2) - 0.5)));
+          put(0);
+        }
       }
       for (let b = 0; b < 3; b++) { batch[b].count = nk[b]; batch[b].instanceMatrix.needsUpdate = true; }
       // chute: on my turn it follows my aim; on someone else's turn it rides over to where they dropped
@@ -525,13 +612,21 @@ UI.pusher = (() => {
       const hf = showAim ? handfulAt(aim, ((ph % 1) + 1) % 1) : [];
       aimDots.forEach((m, n) => { const a = hf[n]; m.visible = !!a; if (!a) return; m.position.set(a.x, 0.012, a.y); m.scale.setScalar(a.r); m.material.color.set(a.bell ? 0x7dffb2 : 0xffd23f); m.material.opacity = n ? 0.6 : 0.9; });
       strip.visible = showAim;
-      if (showAim) { const lim = HW; strip.scale.set(2 * lim, 0.62, 1); strip.position.set(0, 0.008, faceAt(((ph % 1) + 1) % 1, strength) + g0.r + 0.02); }
-      guide.material.opacity = myTurn() ? 0.6 : 0;
+      const bt = beat(now);
+      if (showAim) { const lim = HW; strip.scale.set(2 * lim, 0.62, 1); strip.position.set(0, 0.008, faceAt(((ph % 1) + 1) % 1, strength) + g0.r + 0.02); strip.material.opacity = 0.12 + 0.3 * bt; strip.material.color.set(bt > 0.5 ? 0x7dffb2 : 0xffd23f); }
+      // #1102: the chute's guide light glows on the back-stroke: the moment for the strongest shove
+      guide.material.opacity = myTurn() ? 0.35 + 0.6 * bt : 0; guide.material.color.set(bt > 0.5 ? 0x7dffb2 : 0xffd23f);
+      // #1104: how far this strength's stroke reaches, as a dashed line on the playfield
+      reach.visible = showAim; if (showAim) reach.position.z = g0.face[1] + (strength - 1) * (g0.pushRange || 0.32);
+      for (const b of bellDomes) { const a = (now - b.at) / 600; b.dome.material.emissiveIntensity = a < 1 ? 1.6 * (1 - a) + 0.15 : 0.15; b.dome.scale.set(1 + (a < 1 ? 0.25 * Math.sin(a * Math.PI) : 0), 0.45, 1 + (a < 1 ? 0.25 * Math.sin(a * Math.PI) : 0)); }
       const by = anim ? anim.by : V.seats.indexOf(S.turn);
-      guards.forEach((m) => { m.visible = by >= 0 && V.guard[by] > 0; });
+      // #1105: the guards rise out of the cabinet (and sink away) instead of popping
+      const guardOn = by >= 0 && V.guard[by] > 0;
+      guards.forEach((m) => { m.userData.up += ((guardOn ? 1 : 0) - m.userData.up) * Math.min(1, dt * 6); m.visible = m.userData.up > 0.02; m.scale.y = Math.max(0.02, m.userData.up); m.position.y = 0.25 * m.userData.up - 0.25 * (1 - m.userData.up); });
       // chasing marquee
-      for (let j = 0; j < NB; j++) bulbs.setColorAt(j, bc.set((Math.floor(now / 110) + j) % 5 < 2 ? 0xfff1b0 : 0x8a4a10));
-      bulbs.instanceColor.needsUpdate = true;
+      // #1100: the chase only moves every 110 ms, so the bulbs only go to the GPU then
+      const chaseStep = Math.floor(now / 110);
+      if (chaseStep !== bulbStep) { bulbStep = chaseStep; for (let j = 0; j < NB; j++) bulbs.setColorAt(j, bc.set((chaseStep + j) % 5 < 2 ? 0xfff1b0 : 0x8a4a10)); bulbs.instanceColor.needsUpdate = true; }
       for (let i = 0; i < trays.length; i++) {
         paintLabel(i);
         trays[i].tray.material.emissiveIntensity = S.turn === V.seats[i] ? 0.45 + 0.2 * Math.sin(now / 200) : 0.15;
@@ -541,7 +636,7 @@ UI.pusher = (() => {
         pLife[j] -= dt; if (pLife[j] <= 0) { pPos[j * 3 + 1] = -99; continue; }
         pVel[j * 3 + 1] -= 6 * dt; pPos[j * 3] += pVel[j * 3] * dt; pPos[j * 3 + 1] += pVel[j * 3 + 1] * dt; pPos[j * 3 + 2] += pVel[j * 3 + 2] * dt;
       }
-      pGeo.attributes.position.needsUpdate = true;
+      pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
       renderer.render(scene, camera);
     }
     function dispose() { signTex.dispose(); accentGeo.dispose(); accent.dispose(); stg.dispose(); renderer.dispose(); renderer.domElement.remove(); }
@@ -552,7 +647,13 @@ UI.pusher = (() => {
       ray.setFromCamera({ x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, camera);
       return ray.ray.intersectPlane(plane, hit) ? hit.x : null;
     }
-    return { draw, resize, dispose, sparkle, pick };
+    // a bell was rung where (x, y): its bumper flashes and throws sparks
+    function ring(x, y) {
+      const b = bellDomes.reduce((a, c) => (Math.hypot(c.bx - x, c.by - y) < Math.hypot(a.bx - x, a.by - y) ? c : a), bellDomes[0]);
+      if (!b) return;
+      b.at = performance.now(); sparkle(b.bx, b.by, 14, 0xffd23f, 0.25);
+    }
+    return { draw, resize, dispose, sparkle, pick, ring };
   }
 
   // ---------- flat fallback: the playfield from above (the edge at the bottom)
@@ -587,9 +688,29 @@ UI.pusher = (() => {
         if (R > 6) { g.fillStyle = c.k === 1 ? '#ff4fa0' : '#8a6410'; g.font = `900 ${Math.round(R * 0.9)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(c.k === 1 ? '★' : c.k === 2 ? 'M' : '1', cx, cy + R * 0.05); }
       }
       g.globalAlpha = 1;
+      // #1106: the side guards, the gutters, coins falling over the edge and the chute, as in 3D
+      const by = anim ? anim.by : V.seats.indexOf(S.turn);
+      for (const sgn of [-1, 1]) {
+        const gx = sgn < 0 ? X(-gg.hw) - 0.45 * k : X(gg.hw);
+        g.fillStyle = '#1a0a12'; g.fillRect(gx, Y(gg.gapY), 0.45 * k, (gg.edge - gg.gapY) * k);
+        g.fillStyle = '#ffb00088'; for (let yy = gg.gapY; yy < gg.edge; yy += 0.4) g.fillRect(gx, Y(yy), 0.45 * k, 0.12 * k);
+        if (by >= 0 && V.guard[by] > 0) { g.fillStyle = '#7fd0ff'; g.fillRect(sgn < 0 ? X(-gg.hw) - 3 : X(gg.hw) - 1, Y(gg.gapY), 4, (gg.edge - gg.gapY) * k); }
+      }
+      fallers = fallers.filter((f) => now - f.at < 900);
+      for (const f of fallers) {
+        const u = (now - f.at) / 900, gut = f.own < 0, fx = gut ? f.x + Math.sign(f.x || 1) * u * 0.8 : f.x, fy = gut ? f.y + u * 0.6 : gg.edge + u * 0.9;
+        g.globalAlpha = 1 - u * 0.6; g.fillStyle = f.k === 1 ? '#d9c8ff' : '#f2c14e';
+        g.beginPath(); g.arc(X(fx), Y(fy), f.r * k * (1 - u * 0.4), 0, 7); g.fill();
+      }
+      g.globalAlpha = 1;
+      const cx2 = anim ? (anim.adds[0]?.x ?? 0) : myTurn() ? aim * aimLim() : 0;
+      g.fillStyle = '#e8ecf2'; g.fillRect(X(cx2) - 0.45 * k, Y(-0.55), 0.9 * k, 0.3 * k);
+      g.fillStyle = '#111'; g.fillRect(X(cx2) - 0.3 * k, Y(-0.45), 0.6 * k, 0.08 * k);
       if (myTurn() && !anim && !pend) {
-        const ph = ((shelfPhase(now) % 1) + 1) % 1;
-        g.fillStyle = '#ffd23f22'; g.fillRect(X(-gg.hw), Y(faceAt(ph, strength)), 2 * gg.hw * k, 2 * gg.r * k + 2);
+        const ph = ((shelfPhase(now) % 1) + 1) % 1, bt = beat(now);
+        g.fillStyle = bt > 0.5 ? `rgba(125,255,178,${0.15 + 0.3 * bt})` : '#ffd23f22'; g.fillRect(X(-gg.hw), Y(faceAt(ph, strength)), 2 * gg.hw * k, 2 * gg.r * k + 2);
+        const rz = gg.face[1] + (strength - 1) * (gg.pushRange || 0.32);
+        g.setLineDash([8, 6]); g.strokeStyle = '#ff7ad0'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(-gg.hw), Y(rz)); g.lineTo(X(gg.hw), Y(rz)); g.stroke(); g.setLineDash([]);
         handfulAt(aim, ph).forEach((a, n) => { g.strokeStyle = a.bell ? '#7dffb2' : '#ffd23f'; g.globalAlpha = n ? 0.65 : 1; g.lineWidth = 2; g.beginPath(); g.arc(X(a.x), Y(a.y), a.r * k, 0, 7); g.stroke(); });
         g.globalAlpha = 1;
       }
@@ -599,7 +720,7 @@ UI.pusher = (() => {
       const r = canvas.getBoundingClientRect(), gg = G(), k = r.width / (2 * gg.hw + 1);
       return (px - r.left - r.width / 2) / k;
     }
-    return { draw, resize, dispose() { canvas.remove(); }, sparkle() {}, pick };
+    return { draw, resize, dispose() { canvas.remove(); }, sparkle() {}, pick, ring() {} };
   }
 
   const turnText = (s) => (s.phase === 'playing' ? (s.turn && s.pusher.me != null && s.turn === s.pusher.seats[s.pusher.me] ? '🪙 Your drop!' : '🪙 Coin Cascade') : null);

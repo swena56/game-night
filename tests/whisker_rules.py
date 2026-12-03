@@ -228,5 +228,24 @@ for n in (2, 3, 5, 6):
         g.frame(time.time() + t * 0.05); t += 1
     check(f"{n} players: a fitted-maze round plays out with bots", g.round >= 1 and (g.h > g.w) == bool(n % 2))
 
+# #647: golden cheese drops halfway through the round and takes 2 seconds of sitting on it
+r3, g3, _ = table(2)
+g3.stage = "play"
+center = (g3.h // 2) * g3.w + (g3.w // 2)
+g3.cheese_at = 100.0
+g3.step(100.0)
+check("golden cheese drops in the middle", g3.food.get(center) == "g")
+mouse = next(e for e in g3.ents if e["role"] == "m")
+cat = next(e for e in g3.ents if e["role"] == "c")
+cat["frozen_until"] = 999.0  # keep cat out of the way
+mouse["cell"] = mouse["prev"] = center
+mouse["nibbling"] = True
+s0 = g3.score[mouse["seat"]]
+for k in range(int(wk.TICK_HZ * wk.GOLDEN_SECS) - 1):
+    g3.step(100.0 + (k + 1) / wk.TICK_HZ)
+check("golden cheese not eaten before 2s", g3.food.get(center) == "g" and g3.score[mouse["seat"]] == s0)
+g3.step(102.5)
+check("golden cheese awarded after 2s", center not in g3.food and g3.score[mouse["seat"]] == s0 + wk.GOLDEN_PTS)
+
 print("\nall ok" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

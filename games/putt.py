@@ -39,6 +39,8 @@ MAX_STEPS = 240 * 14
 STROKE_CAP = 8          # the default stroke limit
 DAILY_HOLES = 3
 SETTLE_MOVE = 0.004     # (#390) a ball that has moved less than this in 3/4 s has settled, slope or not
+BOT_RAMP = True     # (#1136) bots try firm putts straight at a ramp
+PIN_SPEED, PIN_STEPS, PIN_MOVE = 0.012, 24, 0.00005   # (#1135) nearly still for 0.1 s: pinned to a wall
 RECENT_SHOTS = 4        # (#389) putts kept for browsers to replay in order
 SAFETY_CAP = 20         # with no limit (#68), a hole still ends here so a lost ball can't stall the game
 LONG_PUTT = 3.5                # 🚀 holing out from at least this far (units) takes a stroke off
@@ -46,9 +48,10 @@ BANK_KINDS, BANK_HITS = ("wall", "bumper", "post", "mill", "rock"), 3   # 🏀 h
 HOLE_PAUSE = 4.0               # seconds to read the hole's scores, after the last putt has rolled
 
 
-def walk_path(rng):
-    """A random tee-to-cup path of cells, bottom row to top row, never doubling back."""
-    while True:
+def walk_path(rng, tries=400):
+    """A random tee-to-cup path of cells, bottom row to top row, never doubling back. (#1133: at most `tries`
+    walks; then a plain path straight up the middle with a jog, which always qualifies.)"""
+    for _ in range(tries):
         x, y = rng.randrange(COLS), 0
         path, seen = [(x, y)], {(x, y)}
         while y < ROWS - 1 and len(path) < 30:
@@ -61,6 +64,9 @@ def walk_path(rng):
             seen.add((x, y))
         if y == ROWS - 1 and len(path) >= 8:
             return path
+    x = COLS // 2
+    path = [(x, y) for y in range(ROWS // 2)] + [(x + 1, ROWS // 2 - 1)] + [(x + 1, y) for y in range(ROWS // 2, ROWS)]
+    return path
 
 
 def straight_up(path, k):
@@ -132,6 +138,10 @@ def make_hole(rng, style="classic"):
     for c in rng.sample(free, min(len(free), rng.choice(st["hills"]))):
         hills.append((c[0], c[1], rng.choice((0.14, 0.14, -0.12))))
     taken = busy | {(h[0], h[1]) for h in hills} | in_cell(bumpers)
+    # (#1134) the cells leading into a windmill's doorway or up to a ramp stay clear of posts and rocks
+    for k, c in enumerate(path):
+        if c in mills or kinds.get(c) == "ramp":
+            taken |= {path[j] for j in (k - 1, k + 1) if 0 <= j < len(path)}
     # square posts and rocks: standing on the fairway, off the centre line so there's always a way past
     posts, rocks = [], []
     spots = [c for c in path[2:-2] if c not in taken]
@@ -209,11 +219,19 @@ def valid_route(hole):
     return True
 
 
-def generated_hole(rng, style):
-    while True:
+def generated_hole(rng, style, tries=60):
+    """A hole whose route checks out. (#1133: after `tries` rejected holes, the last one with its jump filled in,
+    a plain fairway where the ramp and the stream were, so generating never stalls.)"""
+    hole = None
+    for _ in range(tries):
         hole = make_hole(rng, style)
         if valid_route(hole):
             return hole
+    for key, kind in list(hole["kinds"].items()):
+        cx, cy = map(int, key.split(","))
+        if kind == "ramp" or (kind == "water" and (cx, cy) in hole["path"]):
+            del hole["kinds"][key]
+    return hole
 
 
 def _curated(par, path, extra_cells=(), kinds=None, slope=None, bumpers=(), hills=(), posts=(), rocks=(), banks=(), mills=(), style="classic", theme="day"):
@@ -453,6 +471,7 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
 
     near_cup = False
     rest = []   # (#390) where the ball was every quarter second, to tell a settled ball from a slow one
+    pin = []    # (#1135) the last tenth of a second, while nearly still: a ball pinned to a wall stops at once
     for step in range(MAX_STEPS):
         k = None if air > 0 else course.kind(x, y)
         sp = math.hypot(vx, vy)
@@ -607,6 +626,16 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
         # stop when slow, unless the ground is steep enough to keep it rolling (a slope, a ramp, a hillside)
         if air <= 0 and sp < 0.03 and course.kind(x, y) not in ("slope", "ramp") and math.hypot(ax, ay) < ROLL:
             break
+        # (#1135) pinned against a wall on a slope or ramp: barely moving for a tenth of a second is settled (a ball
+        # turning round on open slope is that slow only for an instant)
+        if air <= 0 and sp < PIN_SPEED:
+            pin.append((x, y))
+            if len(pin) > PIN_STEPS:
+                pin.pop(0)
+            if len(pin) == PIN_STEPS and max(abs(px - x) + abs(py - y) for px, py in pin) < PIN_MOVE:
+                break
+        elif pin:
+            pin.clear()
         # (#390) ...but a ball held against a wall on a slope or ramp is pulled on and never "slow" by that test: once it
         # has stayed put for SETTLE_SPAN, it has settled (a ball creeping down open ground moves more than that)
         if step % 60 == 0:
@@ -1254,7 +1283,7 @@ class Putt(Game):
         k = min(range(len(path)), key=lambda j: abs(path[j][0] + 0.5 - x) + abs(path[j][1] + 0.5 - y))
         return len(path) - k + 0.5
 
-    def plan_shot(self, i, level):
+    def plan_shot(self, i, level, allow_wait=False):
         course = self.get_course()
         bx, by = self.balls[i]
         path = self.hole["path"]
@@ -1269,17 +1298,46 @@ class Putt(Game):
         for a in list(angles):
             for _ in range(max(1, tries // max(1, len(angles)))):
                 cands.append((a + random.gauss(0, 0.12), random.uniform(0.05, 1.0)))
+        # (#1136) a ramp ahead needs a firm putt to clear its stream: try strong putts straight at it
+        kinds = self.hole.get("kinds", {})
+        ramps = [(c[0] + 0.5, c[1] + 0.5) for c in path if kinds.get(f"{c[0]},{c[1]}") == "ramp"]
+        if ramps and level != "easy" and BOT_RAMP:
+            for rx, ry in ramps:
+                ra = math.atan2(ry - by, rx - bx)
+                for _ in range(tries // 4):
+                    cands.append((ra + random.gauss(0, 0.05), random.uniform(0.75, 1.0)))
         while len(cands) < tries:
             cands.append((random.uniform(-math.pi, math.pi), random.uniform(0.05, 1.0)))
-        best, best_score = cands[0], float("inf")
+        score_of = lambda end, result: -100 if result == "cup" else 50 if result == "water" else self.path_distance(*end)  # noqa: E731
+        scored = []
         for a, pw in cands:
             end, result, _ = simulate(course, (bx, by), a, pw, record=False, t0=t0, others=others)
-            score = -100 if result == "cup" else 50 if result == "water" else self.path_distance(*end)
-            if score < best_score:
-                best, best_score = (a, pw), score
-        a, pw = best
+            scored.append((score_of(end, result), a, pw))
+        scored.sort(key=lambda q: q[0])
         noise_a, noise_p = {"easy": (0.12, 0.15), "normal": (0.05, 0.07), "hard": (0.012, 0.02)}[level]
-        return a + random.gauss(0, noise_a), max(0.02, min(1.0, pw * (1 + random.gauss(0, noise_p))))
+        # (#1136) a putt that only just clears a stream (or a lip) finds the water once the hand wobbles: the best few
+        # are tried a little weak and a little off line too, and the one that holds up best is chosen
+        if level != "easy":
+            robust = []
+            for sc0, ca, cp in scored[:6]:
+                worst = sc0
+                for da, dp in ((0, -1.5 * noise_p), (1.5 * noise_a, 0), (-1.5 * noise_a, 0)):
+                    end, result, _ = simulate(course, (bx, by), ca + da, max(0.02, cp * (1 + dp)), record=False, t0=t0, others=others)
+                    worst = max(worst, score_of(end, result))
+                robust.append(((sc0 + worst) / 2, ca, cp))
+            scored = sorted(robust, key=lambda q: q[0]) + scored[6:]
+        best_score, a, pw = scored[0]
+        wait = 0.0
+        # (#1136) a windmill in the way: would the best few putts do better a moment later, through an open doorway?
+        if allow_wait and level != "easy" and self.hole.get("mills") and best_score > -100:
+            for d in (0.6, 1.2, 1.8):
+                for sc0, ca, cp in scored[:6]:
+                    end, result, _ = simulate(course, (bx, by), ca, cp, record=False, t0=t0 + d, others=others)
+                    sc = score_of(end, result)
+                    if sc < best_score - 0.3:
+                        best_score, a, pw, wait = sc, ca, cp, d
+        shot = (a + random.gauss(0, noise_a), max(0.02, min(1.0, pw * (1 + random.gauss(0, noise_p)))))
+        return (*shot, wait) if allow_wait else shot
 
     def bot_ready(self):
         p = self.room.players.get(self.room.turn)
@@ -1287,4 +1345,16 @@ class Putt(Game):
 
     def bot_turn(self, p):
         i = self.seat(p)
-        self.putt(i, *self.plan_shot(i, p.bot))
+        # (#1136) a bot waiting for a windmill's doorway to open putts the shot it planned, once the moment comes
+        held = getattr(self, "bot_wait", None)
+        # (the server calls again only once room.bot_at has come; a caller that doesn't wait still gets the putt)
+        if held and held[0] == i and held[1] == tuple(self.balls[i]) and held[5] == self.hole_no:
+            self.bot_wait = None
+            return self.putt(i, held[3], held[4])
+        a, pw, wait = self.plan_shot(i, p.bot, allow_wait=True)
+        if wait > 0:
+            self.bot_wait = (i, tuple(self.balls[i]), time.time() + wait, a, pw, self.hole_no)
+            self.room.bot_at = time.time() + wait
+            return
+        self.bot_wait = None
+        self.putt(i, a, pw)

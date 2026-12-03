@@ -51,6 +51,10 @@ v = r.game.series_view()
 check("series ends after 3 games, winner has 2", v["done"] and sorted(v["wins"]) == [1, 2] and "Series over" in r.log[-1]["text"] if isinstance(r.log[-1], dict) else True)
 r.start()
 check("a new series begins after a finished one", r.game.series_view()["games"] == 0)
+for cell in (0, 1, 2, 4, 3, 5, 7, 6, 8):
+    r.game.act(r.players[r.turn], {"type": "move", "cell": cell})
+check("a drawn series game is recorded as a draw", r.history[-1].get("draw") is True)
+check("a draw does not count toward the series", r.game.series_view()["games"] == 0)
 r.settings["series"] = 1
 r.start()
 check("single games have no series", r.game.series_view() is None)

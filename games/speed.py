@@ -170,12 +170,13 @@ class Speed(Game):
                 return self.round_stuck()
             self.rng.shuffle(under)
             half = len(under) // 2
-            self.side = [under[:half], under[half:2 * half]]
+            self.side = [under[:half], under[half:]]
             self.piles = [self.piles[0][-1:], self.piles[1][-1:]]
             self.room.add_log("🔀 The side piles ran out, so the centre piles were shuffled into new ones.")
         for k in (0, 1):
             src = self.side[k] or self.side[1 - k]
-            self.piles[k].append(src.pop())
+            if src:  # an odd-sized recycle can leave just one card for the next flip
+                self.piles[k].append(src.pop())
         self.seq += 1
         self.last = None
         self.streak = [0, 0]

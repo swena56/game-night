@@ -13,7 +13,8 @@ UI.midway = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const basketballSwipeMode = (dx, dy, dragRange, height) => {
     const sideways = Math.abs(dx);
-    const bank = dy > height * 0.18 && sideways > dragRange * 0.30 && sideways / Math.max(1, dy) > 0.72;
+    // #986: a bank needs a clearly sideways flick (not a slightly angled straight one)
+    const bank = dy > height * 0.2 && sideways > dragRange * 0.4 && sideways / Math.max(1, dy) > 0.9;
     const floater = dy > height * 0.34 && sideways < dragRange * 0.15;
     return bank ? 'bank' : floater ? 'floater' : '';
   };
@@ -103,7 +104,7 @@ UI.midway = (() => {
         <div class="mw-watch" id="mwWatch" hidden></div>
         <div class="mw-count" id="mwCount" hidden></div>
         <div class="mw-pop" id="mwPop" hidden></div>
-        <div class="mw-done" id="mwDone" hidden><h3 id="mwDoneTitle"></h3><div id="mwStats" class="mw-stats" hidden></div><div id="mwStand"></div><div id="mwNextBooth" class="mw-next-booth" hidden></div></div>
+        <div class="mw-done" id="mwDone" hidden><h3 id="mwDoneTitle"></h3><div id="mwStats" class="mw-stats" hidden></div><div id="mwStand"></div><div id="mwNextBooth" class="mw-next-booth" hidden></div><button id="mwReady" class="mw-ready" type="button" hidden>▶ Ready</button></div>
       </div>
       <div class="mw-ctl" id="mwCtl">
         <button data-a="-1" aria-label="Aim left">◀</button>
@@ -114,7 +115,7 @@ UI.midway = (() => {
       </div>
       <div class="mw-basket-toast" id="mwBasketToast" role="status"></div>
       <p id="mwHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><div id="mwBalls" class="mw-balls mw-scoreboard-balls" hidden></div><h3 id="mwSideTitle">🎟 Tickets</h3><div id="mwRace" class="mw-race"></div><h4 id="mwFeedTitle" class="mw-feed-title" hidden></h4><div id="mwFeed" class="mw-feed"></div></div>';
+    side.innerHTML = '<div class="panel"><div id="mwBalls" class="mw-balls mw-scoreboard-balls" hidden></div><h3 id="mwSideTitle">🎟 Tickets</h3><div id="mwRace" class="mw-race"></div><div id="mwPrizeShop" class="mw-prize-shop" hidden></div><h4 id="mwFeedTitle" class="mw-feed-title" hidden></h4><div id="mwFeed" class="mw-feed"></div></div>';
     $('mwCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'mwGo') { if (!holdToThrow()) fire(); return; }
@@ -183,6 +184,7 @@ UI.midway = (() => {
     window.addEventListener('keydown', pageKeys);
     window.addEventListener('keyup', pageKeys);
     const stage = $('mwStage');
+    $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
       if (charge || swipe || e.button !== 0 || e.target.closest('button, .mw-done')) return;
@@ -215,7 +217,7 @@ UI.midway = (() => {
         shotMode = basketballSwipeMode(dx, swipe.dy, dragRange, r.height);
         if (shotMode === 'bank') power = V.geo.combo?.bankPower ?? 1 / V.geo.map[1];
         // #746: backspin needs a real dip down from the top of the flick, not a few pixels of jitter
-        const dip = swipe.dy - dy, dipMin = Math.max(14, r.height * 0.04);
+        const dip = swipe.dy - dy, dipMin = Math.max(22, r.height * 0.06);   // #986: and backspin a real dip
         shotBackspin = swipe.dy > r.height * 0.2 && dip > dipMin ? clamp((dip - dipMin) / Math.max(24, r.height * 0.1), 0, 1) : 0;
         swipe.lastY = dy;
         meter();
@@ -230,9 +232,11 @@ UI.midway = (() => {
         }
         return;
       }
-      aim = clamp(dx / Math.max(80, r.width * 0.38), -1, 1);
-      power = clamp(dy / Math.max(120, r.height * 0.62), 0, 1);
-      swipe.moved = Math.max(swipe.moved || 0, dy);
+      // #985: the aim moves from where it was (not from the middle), and a little wobble upward doesn't count yet
+      aim = clamp(swipe.a + dx / Math.max(80, r.width * 0.38), -1, 1);
+      const DEAD = 12;
+      power = clamp(Math.max(0, dy - DEAD) / Math.max(120, r.height * 0.62 - DEAD), 0, 1);
+      swipe.moved = Math.max(swipe.moved || 0, dy - DEAD);
       meter();
     });
     stage.addEventListener('pointerup', (e) => {
@@ -269,11 +273,13 @@ UI.midway = (() => {
     stage.addEventListener('lostpointercapture', cancelSwipe);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
-    GL3.load().then(() => { if (stage.isConnected && !gl) GL3.revive(stage, { build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } }); })
+    // #979: the booth is built as soon as 3D is ready, not on the first frame of play
+    GL3.load().then(() => { if (stage.isConnected && !gl) GL3.revive(stage, { build: () => { gl = make3d(stage); if (gl && V) gl.prepare?.(scene(performance.now())); return gl; }, flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } }); })
       .catch(() => { if (stage.isConnected && !gl && !flat) flat = make2d(stage); });
     raf = requestAnimationFrame(loop);
   }
 
+  let pausedFrame = 0, prevStreak = null, prevJackBy = null;
   function unmount() {
     cancelCharge?.();
     window.removeEventListener('blur', cancelCharge); cancelCharge = null;
@@ -286,6 +292,10 @@ UI.midway = (() => {
   const AT = { room: 'outdoor', send: 0.35 };
   const snd = (fn, pan = 0, vol = 1) => window.Snd?.play((t, K) => fn(t, K, K.at({ ...AT, pan, vol })));
   const SND = {
+    // #989: the hot hand catching fire, going cold, and a jackpot lost to someone else
+    hotOn: () => snd((t, K, d) => { [523, 659, 784, 1047].forEach((f, n) => K.mode(d, t + n * 0.05, f, 0.06, 0.3)); K.burst(d, t, { type: 'highpass', f: 2500, q: 0.7, vol: 0.06, tau: 0.3 }); }),
+    hotOff: () => snd((t, K, d) => { K.sweep(d, t, { f0: 660, f1: 330, dur: 0.35, vol: 0.05, type: 'triangle', attack: 0.01 }); }),
+    jackLost: () => snd((t, K, d) => { K.mode(d, t, 392, 0.07, 0.4); K.mode(d, t + 0.16, 311, 0.07, 0.5); }),
     // A dry, audible wooden rumble and a few rolling knocks, timed with the lane animation.
     skeeRoll: () => snd((t, K, d) => {
       K.burst(d, t + 0.06, { type: 'lowpass', f: 280, f1: 150, q: 0.55, vol: 0.34, tau: 0.28, dur: 0.72, attack: 0.018, buf: 'brown' });
@@ -520,12 +530,26 @@ UI.midway = (() => {
     if (!throwCount.hidden) throwCount.textContent = '●'.repeat(n) + '○'.repeat(Math.max(0, V.throws - n));
     const hot = $('mwHot');
     hot.hidden = !(b && (b.streak > 0 || V.kind === 'hoops' && V.stage === 'play'));
-    if (b && V.kind === 'hoops') {
+    // #988: every booth shows the way to the hot hand (1/3, 2/3), then ×2
+    if (b) {
       hot.textContent = b.streak >= V.hotAt ? '🔥 ×2' : `🔥 ${b.streak}/${V.hotAt}`;
       hot.classList.toggle('mw-hot-active', b.streak >= V.hotAt);
     } else {
       hot.textContent = '🔥 ×2';
       hot.classList.remove('mw-hot-active');
+    }
+    // #989: the hot hand catching or going cold, and a jackpot someone else snatched, have their own sounds
+    if (b && b === V.booths[V.me] && S.phase === 'playing') {
+      if (prevStreak != null && prevStreak < V.hotAt && b.streak >= V.hotAt) SND.hotOn();
+      else if (prevStreak != null && prevStreak >= V.hotAt && b.streak === 0) SND.hotOff();
+      prevStreak = b.streak;
+    }
+    if (V.jackBy && prevJackBy === null && V.jackBy !== ctx.player(V.me)?.name && V.kind !== 'hoops') SND.jackLost();
+    prevJackBy = V.jackBy ?? null;
+    const rd = $('mwReady'), need = V.readyNeed || [], ready = V.ready || [];
+    if (rd) {
+      rd.hidden = !(V.stage === 'between' && V.me && need.includes(V.me));
+      rd.textContent = ready.includes(V.me) ? `⏳ Waiting ${ready.length}/${need.length}` : `▶ Ready${ready.length ? ` ${ready.length}/${need.length}` : ''}`;
     }
     // #753: a compact streak badge in the top display, readable on a narrow phone
     const streak = $('mwStreak');
@@ -649,13 +673,33 @@ UI.midway = (() => {
     for (const r of rows) {
       const row = ctx.el('div', 'mw-row' + (r.pid === watchId ? ' on' : '') + (r.out ? ' out' : ''));
       row.dataset.pid = r.pid;
-      const nm = ctx.el('span', 'mw-nm', nameOf(r.pid)); nm.style.color = colorOf(r.pid);
+      const nm = ctx.el('span', 'mw-nm', nameOf(r.pid) + (r.prize ? ({ small: ' 🧸', medium: ' 🧸✨', jumbo: ' 👑🧸' }[r.prize] || '') : '')); nm.style.color = colorOf(r.pid);
       const bar = ctx.el('span', 'mw-bar'); const fill = ctx.el('i'); fill.style.width = `${(100 * r.tickets / top).toFixed(1)}%`; fill.style.background = colorOf(r.pid); bar.append(fill);
       const t = ctx.el('b', '', `${r.tickets}`);
       const progress = V.kind === 'hoops' ? `${r.shots.length} shots` : r.left ? '●'.repeat(r.left) : '✓';
       const extra = ctx.el('small', '', `${progress}${r.streak >= V.hotAt ? ' 🔥' : ''}${r.jackpots ? ' 🔔'.repeat(r.jackpots) : ''}`);
       row.append(nm, bar, t, extra);
       box.append(row);
+    }
+    const shop = $('mwPrizeShop');
+    if (shop) {
+      const showShop = S.phase === 'over' && V.prizes && V.me && V.booths[V.me];
+      shop.hidden = !showShop;
+      shop.innerHTML = '';
+      if (showShop) {
+        const left = Math.max(0, V.booths[V.me].tickets - (V.spent || 0));
+        const cur = V.booths[V.me].prize;
+        shop.append(ctx.el('div', 'mw-prize-head', `🧸 Prize Wall · ${left} 🎟 left`));
+        const btns = ctx.el('div', 'mw-prize-btns');
+        const icons = { small: '🧸', medium: '🧸✨', jumbo: '👑🧸' };
+        for (const [tier, label, cost] of V.prizes) {
+          const btn = ctx.el('button', 'btn' + (cur === tier ? ' owned' : ''), `${icons[tier] || '🧸'} ${label} (${cost} 🎟)`);
+          btn.disabled = left < cost || cur === tier;
+          btn.onclick = () => ctx.quiet(ctx.act('buy_prize', { tier }));
+          btns.append(btn);
+        }
+        shop.append(btns);
+      }
     }
   }
 
@@ -667,8 +711,11 @@ UI.midway = (() => {
     const title = $('mwFeedTitle');
     title.textContent = V.kind === 'hoops' ? 'Recent shots' : 'Recent throws';
     title.hidden = !all.length;
-    for (const { pid, s } of all.slice(0, 6)) {
-      const row = ctx.el('div', 'mw-f' + (s.jack ? ' gold' : ''));
+    // #991: jackpots and sweeps stay pinned at the top; my own throws stand out
+    const pinned = all.filter(({ s }) => s.jack || s.sweep).slice(0, 2);
+    const rest = all.filter((x) => !pinned.includes(x)).slice(0, 6 - pinned.length);
+    for (const { pid, s } of [...pinned, ...rest]) {
+      const row = ctx.el('div', 'mw-f' + (s.jack ? ' gold' : '') + (pinned.some((x) => x.s === s) ? ' pinned' : '') + (pid === V.me ? ' mine' : ''));
       const nm = ctx.el('b', '', nameOf(pid)); nm.style.color = colorOf(pid);
       const result = s.k === 'hoops'
         ? s.combo ? 'Swish & bank' : s.swish ? 'Swish' : s.bank ? 'Bank shot' : s.mode === 'floater' ? `Floater · ${s.good ? 'basket' : 'miss'}` : s.good ? 'Basket' : 'Miss'
@@ -1141,6 +1188,9 @@ UI.midway = (() => {
     if (!$('mwStage')) { raf = 0; return; }
     raf = requestAnimationFrame(loop);
     if (!V) return;
+    // #990: paused, every throw in the air waits (basketballs already do)
+    if (S.paused) { if (pausedFrame) for (const a of anims) if (!a.flightPath) a.t0 += now - pausedFrame; pausedFrame = now; }
+    else pausedFrame = 0;
     const rackDt = lastRackTick ? Math.max(0, (now - lastRackTick) / 1000) : 0;
     lastRackTick = now;
     const availableBefore = rackBalls.filter((ball) => ball.ready && !ball.transient).length;
@@ -1265,7 +1315,7 @@ UI.midway = (() => {
       min: 0.6, frameWindow: 8, frameGap: 500, idleFullResolution: false,
       onLost: () => GL3.revive(stage, {
         // #745: a rebuilt scene starts from the page's own ball state; stale screen targets from the lost one go
-        build: () => { gl?.dispose(); gl = null; rackTargets = []; boardStrike = null; return (gl = make3d(stage)); },
+        build: () => { gl?.dispose(); gl = null; rackTargets = []; boardStrike = null; gl = make3d(stage); if (gl && V) gl.prepare?.(scene(performance.now())); return gl; },
         flat: () => { flat ||= make2d(stage); },
         unflat: () => { flat?.dispose?.(); flat = null; },
       }),
@@ -1602,6 +1652,9 @@ UI.midway = (() => {
     jackHalo.rotation.x = Math.PI / 2;
     jackHalo.position.y = 0.02;
     skeeJack.add(jackBeacon, jackHalo);
+    // #983: a target ring painted on the board where the +100 hides
+    const jackTarget = new T.Mesh(new T.RingGeometry(0.04, 0.055, 32), new T.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide }));
+    jackTarget.position.z = -SKEE_DIVIDER_HEIGHT - 0.012; skeeJack.add(jackTarget);   // (the board's up is z)
     const jackLabel = new T.Mesh(new T.PlaneGeometry(0.13, 0.055), new T.MeshBasicMaterial({
       map: tex(192, 80, (g, w, h) => {
         g.fillStyle = '#542d08'; g.beginPath(); g.roundRect(2, 2, w - 4, h - 4, 18); g.fill();
@@ -2134,7 +2187,7 @@ UI.midway = (() => {
     }
 
     const cam = { pos: new T.Vector3(0, 1.7, 1.1), look: new T.Vector3(0, 1.1, -3), init: false };
-    const VIEW = { skee: { pos: [0, 1.08, 0.36], look: [0, 0.50, -3.6], w: 0.648, d: 2.7, minFov: 34 }, rings: { pos: [0, 1.9, 0.1], look: [0, 0.78, -2.05], w: 0.8, d: 2.6 },
+    const VIEW = { skee: { pos: [0, 1.08, 0.36], look: [0, 0.50, -3.6], w: 0.648, d: 2.7, minFov: 34 }, rings: { pos: [0, 2.12, 0.22], look: [0, 0.72, -2.05], w: 0.8, d: 2.6 },   // #980: a touch higher, over the front row
       hoops: { pos: [0, 1.92, 1.46], look: [0, 1.25, -2.70], w: 1.2, d: 2.4 },
       cans: { pos: [0, 1.4, -0.2], look: [0, 1.18, -2.6], w: 0.55, d: 2.4 } };
     let lastT = 0, moving = 0;
@@ -2252,7 +2305,13 @@ UI.midway = (() => {
         });
         while (flyRings.length < sc.fly.length) { const m = new T.Mesh(ringGeo, ringMat(0xffffff)); rings.add(m); flyRings.push(m); }
         flyRings.forEach((m) => { m.visible = false; });
-        sc.fly.forEach((f, k) => { const m = flyRings[k]; m.visible = f.u > 0; m.position.copy(ringPath(f.shot, f.u, f.landU)); m.rotation.set(f.u < f.landU ? 0.5 * (1 - f.u) : 0, f.u * 9, 0); m.material = ringMat(sc.color); });
+        sc.fly.forEach((f, k) => {
+          const m = flyRings[k]; m.visible = f.u > 0; m.position.copy(ringPath(f.shot, f.u, f.landU));
+          // #982: a ring that lands wobbles flat (round a bottle neck or on the table), and misses don't stack exactly
+          const v = f.u > f.landU ? (f.u - f.landU) / (1 - f.landU) : 0, wob = f.u > f.landU ? Math.sin(v * 22) * 0.22 * Math.exp(-4 * v) : 0;
+          if (f.shot.b == null && f.u > f.landU) { const j = ((f.shot.id || k) * 37 % 11) / 11 - 0.5; m.position.x += j * 0.03; m.position.z += j * 0.02; }
+          m.rotation.set(f.u < f.landU ? 0.5 * (1 - f.u) : wob, f.u * 9, f.u > f.landU ? wob * 0.6 : 0); m.material = ringMat(sc.color);
+        });
       } else if (sc.kind === 'hoops') {
         movingTarget.position.x = sc.hoopX ?? 0;
         rimAssembly.position.y = sc.rimBounce ?? 0;
@@ -2380,10 +2439,18 @@ UI.midway = (() => {
           const t0 = sc.fallAt[i];
           m.material = i === sc.layout.jack && sc.jackLive ? goldCan : canMat;
           if (t0 == null || now < t0) { m.visible = true; m.position.set(cx, SY + cy, SZ); m.rotation.set(0, i * 0.7, 0); return; }
-          const e = Math.min(1, (now - t0) / 650);
+          // #981: a can tips back onto the shelf's edge, then drops off the back and bounces once on the floor
+          const e = Math.min(1, (now - t0) / 750), side = (i % 2 ? 1 : -1);
           m.visible = e < 1;
-          m.position.set(cx + (i % 2 ? 0.05 : -0.05) * e, SY + cy - (cy + 0.6) * e * e, SZ - 0.4 * e);
-          m.rotation.set(-1.6 * e, i * 0.7, (i % 2 ? 1 : -1) * 0.8 * e);
+          if (e < 0.35) {
+            const a = e / 0.35;
+            m.position.set(cx + side * 0.03 * a, SY + cy + (0.06 - cy) * a * a + Math.sin(a * Math.PI) * 0.03, SZ - 0.25 * a);
+            m.rotation.set(-1.4 * a, i * 0.7, side * 0.4 * a);
+          } else {
+            const b = (e - 0.35) / 0.65, drop = b < 0.7 ? (b / 0.7) ** 2 : 1 - Math.sin((b - 0.7) / 0.3 * Math.PI) * 0.12;
+            m.position.set(cx + side * (0.03 + 0.06 * b), SY + 0.06 - 0.66 * drop, SZ - 0.25 - 0.18 * b);
+            m.rotation.set(-1.4 - 1.2 * b, i * 0.7, side * (0.4 + 0.5 * b));
+          }
         });
         pool(canBalls, canBall, scene3);
         sc.fly.forEach((f, k) => { const m = canBalls[k]; m.visible = f.u > 0 && f.u < 1; m.position.copy(canPath(f.shot, f.u, f.landU)); trail(k, (u) => canPath(f.shot, u, f.landU), f, 0xfff2c0); });
@@ -2475,9 +2542,13 @@ UI.midway = (() => {
         else if (sh.pts >= (sh.k === 'skee' ? 30 : 1)) confetti(at, sh.hot ? 22 : 12);
         else if (sh.k === 'cans' && sh.fell.length >= 3) GL3.shake(camera, 0.08);
       },
+      prepare(sc) { build(sc); },
       dispose() {
         stg.dispose();
-        scene3.traverse((m) => { m.geometry?.dispose(); for (const mat of [].concat(m.material || [])) { mat.map?.dispose(); mat.dispose(); } });
+        // #978: everything once, including the bottle and can templates and the glass colours not on show right now
+        const seen = new Set(), free = (x) => { if (x && !seen.has(x)) { seen.add(x); x.map?.dispose?.(); x.dispose?.(); } };
+        scene3.traverse((m) => { free(m.geometry); for (const mat of [].concat(m.material || [])) free(mat); });
+        for (const x of [bottleGeo, canGeo, ...[].concat(canMat), ...[].concat(goldCan), ...Object.values(glass || {})]) free(x);
         boardTex?.dispose(); renderer.dispose(); canvas.remove();
       },
     };
@@ -2840,9 +2911,13 @@ UI.midway = (() => {
           g.fillStyle = '#e8483f'; g.fillRect(X(x - sc.geo.w / 2 + 0.004), Y(y + 0.03), (sc.geo.w - 0.008) * k, 0.06 * k);
         });
         for (const f of sc.fly) {
-          if (f.u <= 0 || f.u >= f.landU) continue;
-          const s = f.shot, v = f.u / f.landU;
-          g.beginPath(); g.arc(X(s.x * v), Y(s.y * v + 0.15 * Math.sin(Math.PI * v)), Math.max(4, 0.045 * k * (2 - v)), 0, 7); g.fillStyle = '#f4efe4'; g.fill(); g.strokeStyle = '#111'; g.stroke();
+          if (f.u <= 0 || f.u >= 1) continue;
+          const s = f.shot;
+          // #984: after it hits, the ball drops away instead of vanishing
+          let bx, by, r;
+          if (f.u < f.landU) { const v = f.u / f.landU; bx = s.x * v; by = s.y * v + 0.15 * Math.sin(Math.PI * v); r = Math.max(4, 0.045 * k * (2 - v)); }
+          else { const v = (f.u - f.landU) / (1 - f.landU); bx = s.x * (1 + 0.3 * v); by = s.y - 0.7 * v * v; r = Math.max(3, 0.045 * k); g.globalAlpha = 1 - v; }
+          g.beginPath(); g.arc(X(bx), Y(by), r, 0, 7); g.fillStyle = '#f4efe4'; g.fill(); g.strokeStyle = '#111'; g.stroke(); g.globalAlpha = 1;
         }
       }
       if (sc.preview && !basketball) {

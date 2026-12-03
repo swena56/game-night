@@ -58,6 +58,10 @@ def run_time(phase, extra=0.0):
     return round(t / STEP) * STEP
 
 
+def on_bell(x, y, r):
+    return any(math.hypot(x - bx, y - by) < BELL_R + r * 0.5 for bx, by in BELLS)
+
+
 def owner_of(x, n):
     k = int((x + HW) / (2 * HW / n))
     return max(0, min(n - 1, k))
@@ -75,9 +79,9 @@ def clamp_coin(c, face, guard):
             c[1] = lim
 
 
-def landing(coins, x, r, face):
+def landing(coins, x, r, face, strict=False):
     """Where a dropped coin settles (#154): the first free spot in front of the shelf's face under the chute, not
-    on top of a coin already lying there (a deep pile leaves it at the face, to be shoved)."""
+    on top of a coin already lying there (a deep pile leaves it at the face, to be shoved; strict: None instead)."""
     y = face + r + 0.02
     for _ in range(30):
         if all((c[1] - x) ** 2 + (c[2] - y) ** 2 >= (c[3] + r) ** 2 for c in coins):
@@ -85,25 +89,34 @@ def landing(coins, x, r, face):
         y += 0.06
         if y > EDGE - r - 0.3:
             break
-    return face + r + 0.02
+    return None if strict else face + r + 0.02
 
 
-def simulate(coins, phase, n, guard=False, extra=0.0, frames=True, adds=(), strength=1):
+def simulate(coins, phase, n, guard=False, extra=0.0, frames=True, adds=(), strength=1, on_land=None):
     """Run the machine for SIM_T (+ extra) seconds from `phase`. coins: [[id, x, y, r, kind], …] (changed in place;
     fallen coins removed). adds: [(t, x, r, kind, id)] coins dropped in during the run (each lands just in front
-    of the shelf's face). Returns (falls [[id, kind, x, owner or -1, t]], frames [[t, [[id, x, y], …]], …])."""
+    of the shelf's face). on_land(id, x, y, r, t) is told where each dropped coin really lands (#1111); if it returns
+    a number of seconds the run is that much longer (a 🫨 shake). Returns (falls [[id, kind, x, owner or -1, t]],
+    frames [[t, [[id, x, y], …]], …])."""
     t = 0.0
     out = []
     rec = []
     last = {c[0]: (c[1], c[2]) for c in coins}
     steps = int(round(run_time(phase, extra) / STEP))
     pending = sorted(adds)
-    for s in range(1, steps + 1):
+    s = 0
+    while s < steps:
+        s += 1
         t = s * STEP
         face = face_at(phase + t / PERIOD, strength)
         while pending and pending[0][0] <= t:
             _, ax, ar, ak, aid = pending.pop(0)
-            coins.append([aid, ax, landing(coins, ax, ar, face), ar, ak])
+            ay = landing(coins, ax, ar, face)
+            coins.append([aid, ax, ay, ar, ak])
+            more = on_land(aid, ax, ay, ar, t) if on_land else None
+            if more:
+                extra += more
+                steps = int(round(run_time(phase, extra) / STEP))
         for it in range(ITERS):
             # the face and the walls
             for c in coins:
@@ -292,19 +305,23 @@ class Pusher(Game):
         adds = self.handful(i, xf, phase)
         self.coin_id += len(adds)
         self.mega[i] = False
-        # a bell under one of the coins?
-        bonus = None
-        for t, x, rad, _, _ in adds:
-            y = face_at((phase + t / PERIOD) % 1.0, strength) + rad + 0.02
-            if any(math.hypot(x - bx, y - by) < BELL_R + rad * 0.5 for bx, by in BELLS):
-                bonus = self.rng.choice(BONUSES)
-                break
+        # a bell under one of the coins? Checked where each coin really lands (#1111), so it matches what you see
+        state = {"bonus": None, "lands": []}
+
+        def landed(cid, x, y, rad, t):
+            state["lands"].append([cid, round(x, 3), round(y, 3), round(t, 2)])
+            if state["bonus"] is None and on_bell(x, y, rad):
+                state["bonus"] = self.rng.choice(BONUSES)
+                state["bell_at"] = round(t, 2)
+                return SHAKE_T if state["bonus"] == "shake" else None
+            return None
         guard = self.guard[i] > 0
         if guard:
             self.guard[i] -= 1
-        extra = SHAKE_T if bonus == "shake" else 0.0
         n = len(self.seats)
-        falls, frames = simulate(self.coins, phase, n, guard=guard, extra=extra, adds=adds, strength=strength)
+        falls, frames = simulate(self.coins, phase, n, guard=guard, adds=adds, strength=strength, on_land=landed)
+        bonus = state["bonus"]
+        extra = SHAKE_T if bonus == "shake" else 0.0
         if bonus == "guard":
             self.guard[i] = GUARD_DROPS
         elif bonus == "mega":
@@ -327,14 +344,34 @@ class Pusher(Game):
         dur = run_time(phase, extra)
         self.shot_no += 1
         self.shot = {"no": self.shot_no, "by": i, "adds": [list(a) for a in adds], "phase": round(phase, 4), "strength": strength,
-                     "extra": extra, "dur": round(dur, 3), "falls": falls, "bonus": bonus, "gain": gain}
+                     "extra": extra, "dur": round(dur, 3), "falls": falls, "bonus": bonus, "gain": gain,
+                     "lands": state["lands"], "bellAt": state.get("bell_at")}
         r.push_fast({"shot": self.shot_no, "frames": frames})
         now = time.time()
         self.busy_until = now + dur + 0.2
         # a new prize drops in at the back now and then
         if self.turns % STAR_EVERY == 0:
-            sx = self.rng.uniform(-HW + 1, HW - 1)
-            self.add_coin(sx, FACE[1] + R_COIN + 0.05, R_COIN, 1)
+            # #1110: on a free spot at the back, not on top of a coin already there (a few places are tried)
+            spot = None
+            for _ in range(12):
+                sx = self.rng.uniform(-HW + 1, HW - 1)
+                sy = landing(self.coins, sx, R_COIN, FACE[1] + 0.03, strict=True)
+                if sy is not None:
+                    spot = (sx, sy)
+                    break
+            if spot is None:
+                # nowhere free: the spot that overlaps its neighbours least, so the physics barely has to push
+                best = -1e9
+                for kx in range(-12, 13):
+                    x = kx * (HW - 1) / 12
+                    for ky in range(30):
+                        y = FACE[1] + 0.03 + R_COIN + 0.02 + 0.06 * ky
+                        if y > EDGE - R_COIN - 0.3:
+                            break
+                        gap = min((math.hypot(c[1] - x, c[2] - y) - c[3] - R_COIN for c in self.coins), default=1.0)
+                        if gap > best:
+                            best, spot = gap, (x, y)
+            self.add_coin(spot[0], spot[1], R_COIN, 1)
         # the log, held until the coins land on screen
         bits = []
         if gain[i]:
@@ -371,8 +408,10 @@ class Pusher(Game):
         if i is None:
             return r.advance()
         r.add_log(f"⏰ {self.name_of(i)} ran out of time: the coin drops by itself.", "power")
-        x, ph = self.plan(i, "easy")
-        self.drop(i, x, ph)
+        # #1114: over the middle of the player's own tray, with the shelf pulled back
+        n = len(self.seats)
+        mid = (-HW + 2 * HW * (i + 0.5) / n) / (HW - R_COIN - max(SPREAD))
+        self.drop(i, round(max(-1.0, min(1.0, mid)), 3), round(random.uniform(0.95, 1.05) % 1.0, 3))
 
     def end(self):
         r = self.room
@@ -394,43 +433,50 @@ class Pusher(Game):
         rival = BOT_RIVAL.get(level, 0.25)
         lo, hi = -HW + 2 * HW * i / n, -HW + 2 * HW * (i + 1) / n
         mid = (lo + hi) / 2 / HW
+        # #1113: what a bell is worth now: side guards are worth little while they're already up, and less with few
+        # turns left; a mega coin or a shake is worth about a coin or so either way
+        left = self.left[i]
+        bell_v = (0.4 if self.guard[i] > 0 else 0.9) * (1.0 if left > 2 else 0.6)
         best, best_v = None, -math.inf
         for k in range(tries):
+            st = 1
             if level == "easy":
                 x, ph = random.uniform(-1, 1), random.random()
             elif level == "hard":      # a grid across my stretch and a little either side, at three timings
                 x = max(-1.0, min(1.0, (lo + (hi - lo) * ((k // 3) + 0.5) / (tries // 3)) / HW * 1.15 - mid * 0.15))
                 ph = ((k % 3) + random.random()) / 3
+                st = (0, 1, 2)[(k // 2) % 3]               # #1112: shallow, standard and deep strokes all get tried
             else:
                 x = max(-1.0, min(1.0, mid + random.gauss(0, 0.35)))
                 ph = random.random()
+                st = (0, 1, 2)[k % 3]
             v = 0.0
             if level != "easy":
                 coins = [c[:] for c in self.coins]
                 adds = self.handful(i, x, ph, ids=False)
-                falls, _ = simulate(coins, ph, n, guard=self.guard[i] > 0, frames=False, adds=adds)
+                rang = []
+                falls, _ = simulate(coins, ph, n, guard=self.guard[i] > 0, frames=False, adds=adds, strength=st,
+                                    on_land=lambda cid, ax, ay, ar, t: rang.append(1) if on_bell(ax, ay, ar) else None)
                 for _, kind, _, own, _ in falls:
                     pts = 3 if kind == 1 else 1
                     v += pts if own == i else (-rival * pts if own >= 0 else 0)
-                # (hard) value pushing the pile toward my tray: coins near my edge are next turn's points
-                if level == "hard":
-                    for c in coins:
-                        if lo <= c[1] <= hi and c[2] > EDGE - 1.0:
-                            v += 0.15 * (3 if c[4] == 1 else 1)
-                for t, ax, ar, _, _ in adds:
-                    y = face_at(ph + t / PERIOD) + ar + 0.02
-                    if any(math.hypot(ax - bx, y - by) < BELL_R + ar * 0.5 for bx, by in BELLS):
-                        v += 0.8
-                        break
+                # value pushing the pile toward my tray: coins teetering at my edge are next turn's points
+                # (#1113: normal bots weigh them too, a little less than hard ones)
+                edge_w = 0.15 if level == "hard" else 0.08
+                for c in coins:
+                    if lo <= c[1] <= hi and c[2] > EDGE - 1.0:
+                        v += edge_w * (3 if c[4] == 1 else 1) * (0.5 + 0.5 * (c[2] - (EDGE - 1.0)))
+                if rang:
+                    v += bell_v
             v += random.uniform(0, 0.05)
             if v > best_v:
-                best, best_v = (round(x, 3), round(ph, 3)), v
+                best, best_v = (round(x, 3), round(ph, 3), st), v
         return best
 
     def bot_turn(self, p):
         i = self.seat(p)
-        x, ph = self.plan(i, p.bot)     # (drop() already held this bot back until the last coins settled)
-        self.drop(i, x, ph)
+        x, ph, st = self.plan(i, p.bot)     # (drop() already held this bot back until the last coins settled)
+        self.drop(i, x, ph, st)
 
     def bot_ready(self):
         if self.room.turn is None:

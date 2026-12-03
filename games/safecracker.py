@@ -49,7 +49,7 @@ class Safecracker(Game):
         "repeats": ("Repeated colours", [(True, "Allowed"), (False, "No repeats")], True),
         "safes": ("Safes", [(1, "1"), (3, "3"), (5, "5")], 3),
         "guesses": ("Guesses per safe", [(8, "8"), (10, "10"), (12, "12")], 10),
-        "daily": ("Codes", [(False, "🎲 Random"), (True, "📅 Today's safes (the same everywhere)")], False),
+        "daily": ("Codes", [(False, "🎲 Random"), (True, "📅 Today's safes (UTC; the same everywhere)")], False),
     }
 
     duel = False  # rooms saved before duels existed
@@ -72,10 +72,13 @@ class Safecracker(Game):
             p.g.cracks = 0
         self.opened = None  # the last safe's code, shown between safes
         self.duel = self.s["mode"] == "duel" and len(seated) == 2
+        self.daily_date = time.strftime("%Y-%m-%d", time.gmtime())
         if self.s["mode"] == "duel" and not self.duel:
             self.room.add_log("⚔️ A duel needs exactly two players, so this is a race for one shared safe.")
         self.room.add_log(f"🔐 Safecracker! {self.safes} safe{'s' if self.safes > 1 else ''}, each a {self.length}-peg "
                           f"code from {self.colors} colours{'' if self.repeats else ' (no repeats)'}.", "big")
+        if self.s.get("daily") and not self.duel:
+            self.room.add_log(f"📅 Daily safes for {self.daily_date} UTC.")
         self.new_safe()
 
     def late_join(self, p):
@@ -91,7 +94,10 @@ class Safecracker(Game):
         self.mark_round()
         self.safe += 1
         if self.s.get("daily") and not self.duel:  # 📅 the code comes from the date and the settings alone
-            seed = f"safe {time.strftime('%Y-%m-%d')} {self.length} {self.colors} {self.repeats} {self.safe}"
+            # Old saved games have no pinned date: pin it the first time they resume.
+            if not hasattr(self, "daily_date"):
+                self.daily_date = time.strftime("%Y-%m-%d", time.gmtime())
+            seed = f"safe {self.daily_date} {self.length} {self.colors} {self.repeats} {self.safe}"
             self.code = self.random_code(random.Random(seed))
         else:
             self.code = self.random_code(self.rng)
@@ -323,6 +329,7 @@ class Safecracker(Game):
             "mine": self.codes.get(p.id) if self.stage == "set" else self.locked.get(p.id),
             "duel": self.duel, "mySet": self.codes.get(p.id) if self.duel else None,
             "daily": bool(self.s.get("daily")) and not self.duel,
+            "dailyDate": getattr(self, "daily_date", None) if self.s.get("daily") and not self.duel else None,
             "probed": [q.id for q in self.room.seated() if getattr(q.g, "probe", None) is not None],
             "myProbe": list(probe) if probe else None,
             # 🔐 how many codes still fit every clue revealed so far (the bots' own list)

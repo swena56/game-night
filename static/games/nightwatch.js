@@ -4,7 +4,7 @@ UI.nightwatch = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const DIRS = { n: [-1, 0], s: [1, 0], w: [0, -1], e: [0, 1] };
   const ARROWS = { n: '⬆', w: '⬅', e: '➡', s: '⬇' };
-  let S, ctx, svg, layers, built = '', pick = null, aimDir = null, lastKey = '';
+  let S, ctx, svg, layers, built = '', pick = null, aimDir = null, lastKey = '', useSmoke = false, pinMode = false;
   const $ = (id) => document.getElementById(id);
   const node = (tag, attrs, parent) => {
     const e = document.createElementNS(NS, tag);
@@ -15,12 +15,16 @@ UI.nightwatch = (() => {
   const key = (rc) => `${rc[0]},${rc[1]}`;
 
   function mount(main, side) {
-    built = ''; pick = null; aimDir = null; lastKey = '';
+    built = ''; pick = null; aimDir = null; lastKey = ''; useSmoke = false; pinMode = false;
     main.innerHTML = `<div class="nw-wrap"><svg class="nw-map" id="nwMap"></svg></div>
-      <div class="nw-torch" id="nwTorch" hidden><span>🔦 Shine your torch:</span></div>`;
+      <div class="nw-torch" id="nwTorch" hidden><span>🔦 Shine your torch:</span></div>
+      <div class="nw-gadget" id="nwGadget" hidden><button class="btn nw-smoke-btn" id="nwSmokeBtn" type="button">💨 Smoke step (run 3 silently)</button></div>
+      <div class="nw-gadget" id="nwPinWrap" hidden><button class="btn nw-pin-btn" id="nwPinBtn" type="button">📍 Pin street ("I'll cover this")</button></div>`;
     side.innerHTML = `<div class="panel"><div class="nw-status" id="nwStatus"></div>
       <p class="hint left" id="nwHint"></p><div id="nwScores"></div></div>`;
     svg = $('nwMap');
+    $('nwSmokeBtn').onclick = () => { useSmoke = !useSmoke; ctx.rerender(); };
+    $('nwPinBtn').onclick = () => { pinMode = !pinMode; ctx.rerender(); };
     const torch = $('nwTorch');
     for (const d of ['w', 'n', 's', 'e']) {
       const b = document.createElement('button');
@@ -96,13 +100,21 @@ UI.nightwatch = (() => {
   }
 
   function tap(rc) {
+    if (pinMode && !isThief() && S?.phase === 'playing' && nw().guards[S.me.id]) {
+      const cur = nw().pins?.[S.me.id];
+      const same = cur && cur[0] === rc[0] && cur[1] === rc[1];
+      pinMode = false;
+      ctx.quiet(ctx.act('pin', { to: same ? null : rc }));
+      return ctx.rerender();
+    }
     if (!ctx.myTurn) return;
     const steps = reach();
     if (!steps.has(key(rc))) return;
     if (isThief()) {
       if (pick === key(rc) || window.matchMedia?.('(hover: hover)').matches) {
-        pick = null;
-        return ctx.quiet(ctx.act('sneak', { to: rc }));
+        const smoke = useSmoke && !!nw().smoke;
+        pick = null; useSmoke = false;
+        return ctx.quiet(ctx.act('sneak', smoke ? { to: rc, smoke: true } : { to: rc }));
       }
       pick = key(rc);
     } else {
@@ -133,7 +145,8 @@ UI.nightwatch = (() => {
     const n = nw();
     if (!n) return;
     if (`${n.heist}:${n.grid.join('')}` !== built) { build(); pick = null; }
-    if (!ctx.myTurn) pick = null;
+    if (!ctx.myTurn) { pick = null; useSmoke = false; }
+    if (!n.smoke) useSmoke = false;
     const thief = isThief();
     svg.classList.toggle('nw-thiefview', thief);
     const looted = new Set(n.looted.map(key));
@@ -162,6 +175,20 @@ UI.nightwatch = (() => {
     }
     const route = pick && !thief ? n.routes?.[pick] : null;
     if (route?.length > 1) node('polyline', { class: 'nw-route', points: route.map(([r, c]) => `${c + 0.5},${r + 0.5}`).join(' ') }, layers.trails);
+    if (n.thiefRoute?.length && (S.phase === 'over' || thief)) {
+      for (const step of n.thiefRoute) {
+        if (step.path?.length > 1) {
+          node('polyline', {
+            class: 'nw-troute' + (step.loud ? ' loud' : ''),
+            points: step.path.map(([r, cc]) => `${cc + 0.5},${r + 0.5}`).join(' '),
+          }, layers.trails);
+        }
+        const [r, cc] = step.rc;
+        const m = node('g', { class: 'nw-tmark' + (step.loud ? ' loud' : '') }, layers.trails);
+        node('circle', { cx: cc + 0.5, cy: r + 0.5, r: 0.2 }, m);
+        node('text', { x: cc + 0.5, y: r + 0.52 }, m).textContent = step.round ? String(step.round) : 'S';
+      }
+    }
 
     // where I can go: quiet squares, loud ones (thief), the picked one
     layers.reach.innerHTML = '';
@@ -169,7 +196,8 @@ UI.nightwatch = (() => {
     for (const [k, d] of steps) {
       if (!d && thief) continue;
       const [r, cc] = k.split(',').map(Number);
-      node('rect', { class: `nw-reach${thief && d > n.quiet ? ' loud' : ''}${pick === k ? ' picked' : ''}`, x: cc + 0.1, y: r + 0.1, width: 0.8, height: 0.8, rx: 0.2 }, layers.reach);
+      const loud = thief && d > n.quiet && !useSmoke;
+      node('rect', { class: `nw-reach${loud ? ' loud' : ''}${thief && useSmoke && d > n.quiet ? ' smoke' : ''}${pick === k ? ' picked' : ''}`, x: cc + 0.1, y: r + 0.1, width: 0.8, height: 0.8, rx: 0.2 }, layers.reach);
     }
 
     layers.marks.innerHTML = '';
@@ -177,6 +205,11 @@ UI.nightwatch = (() => {
       const m = node('g', { class: 'nw-seen' + (rnd >= n.round - 1 ? ' fresh' : '') }, layers.marks);
       node('text', { x: cc + 0.5, y: r + 0.55 }, m).textContent = '👁';
       node('text', { class: 'nw-seen-n', x: cc + 0.86, y: r + 0.2 }, m).textContent = rnd;
+    }
+    for (const [pid, [r, cc]] of Object.entries(n.pins || {})) {
+      const pm = node('g', { class: 'nw-pin' }, layers.marks);
+      node('circle', { cx: cc + 0.5, cy: r + 0.5, r: 0.34, stroke: colorOf(pid) }, pm);
+      node('text', { x: cc + 0.5, y: r + 0.53 }, pm).textContent = '📍';
     }
 
     layers.people.innerHTML = '';
@@ -198,6 +231,21 @@ UI.nightwatch = (() => {
 
     const guardTurn = ctx.myTurn && !thief;
     $('nwTorch').hidden = !guardTurn;
+    const smokeOn = ctx.myTurn && thief && !!n.smoke;
+    $('nwGadget').hidden = !smokeOn;
+    if (smokeOn) {
+      const sb = $('nwSmokeBtn');
+      sb.classList.toggle('active', useSmoke);
+      sb.textContent = useSmoke ? '💨 Smoke ON: next run is silent (tap to cancel)' : '💨 Smoke step (run 3 silently · 1 left)';
+    }
+    const canPin = !thief && S.phase === 'playing' && !!n.guards[S.me.id];
+    if (!canPin) pinMode = false;
+    $('nwPinWrap').hidden = !canPin;
+    if (canPin) {
+      const pb = $('nwPinBtn');
+      pb.classList.toggle('active', pinMode);
+      pb.textContent = pinMode ? '📍 Tap a street to pin (tap here to cancel)' : (n.pins?.[S.me.id] ? '📍 Move or clear your street pin' : '📍 Pin street ("I\'ll cover this")');
+    }
 
     // side panel
     const tn = ctx.player(n.thief)?.name ?? 'The thief';

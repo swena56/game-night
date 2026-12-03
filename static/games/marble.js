@@ -9,6 +9,9 @@ UI.marble = (() => {
   let st = null;            // this board's local race: course, marble, timers
   let input = { x: 0, z: 0 }, drag = null, tilt = null, view = { x: 0, z: 0 };
   let ghosts = {}, ghostPos = {}, pbGhost = null, ghostOn = true, splitRows = [];
+  // ideas #938–#957: the follow camera, when the results countdown ends, when the tab went away
+  let follow = false, nextAt = 0, hiddenAt = 0;
+  try { follow = localStorage.getItem('marble.follow') === '1'; } catch { follow = false; }
 
   // ---------- course + physics
   function newRace(m) {
@@ -46,8 +49,18 @@ UI.marble = (() => {
   function loadGhost(key) {
     try { const g = JSON.parse(localStorage.getItem(ghostStorageKey(key))); return g?.ms > 0 && Array.isArray(g.pts) ? g : null; } catch { return null; }
   }
+  // #952: keep the dozen most recently raced boards' ghosts; older ones are dropped
+  const GHOST_MAX = 12, GHOST_INDEX = 'marble.ghostIndex';
+  function touchGhost(key) {
+    let idx = [];
+    try { idx = JSON.parse(localStorage.getItem(GHOST_INDEX)) || []; } catch { idx = []; }
+    idx = [key, ...idx.filter((k) => k !== key)];
+    for (const k of idx.slice(GHOST_MAX)) try { localStorage.removeItem(ghostStorageKey(k)); } catch { /* gone */ }
+    try { localStorage.setItem(GHOST_INDEX, JSON.stringify(idx.slice(0, GHOST_MAX))); } catch { /* full */ }
+  }
   function saveGhost(run) {
     const old = loadGhost(run.courseKey);
+    touchGhost(run.courseKey);
     if (old && (old.score ?? old.ms) <= run.myMs) return;
     try { localStorage.setItem(ghostStorageKey(run.courseKey), JSON.stringify({ ms: run.rawMs, score: run.myMs, splits: run.splits, pts: run.samples })); } catch {}
   }
@@ -76,9 +89,11 @@ UI.marble = (() => {
     const sp = Math.hypot(st.vx, st.vz), max = (S.marble.maxSpeed || 7) - 0.3;
     if (sp > max) { st.vx *= max / sp; st.vz *= max / sp; }
     st.x += st.vx * DT; st.z += st.vz * DT;
-    // walls: circle against the boxes in the 3×3 cells round the marble
-    const cell = clamp(Math.floor(st.z), 0, c.h - 1) * c.w + clamp(Math.floor(st.x), 0, c.w - 1);
+    // walls: circle against the boxes in the 3×3 cells round the marble. #944: twice, so pushing out of one
+    // wall into another (a corner) is settled within the same step instead of wedging
     let hit = 0;
+    for (let pass = 0; pass < 2; pass++) {
+    const cell = clamp(Math.floor(st.z), 0, c.h - 1) * c.w + clamp(Math.floor(st.x), 0, c.w - 1);
     for (const w of st.grid[cell]) {
       const qx = clamp(st.x, w.x0, w.x1), qz = clamp(st.z, w.z0, w.z1);
       let dx = st.x - qx, dz = st.z - qz, d = Math.hypot(dx, dz);
@@ -91,13 +106,15 @@ UI.marble = (() => {
       const vn = st.vx * dx + st.vz * dz;
       if (vn < 0) { st.vx -= (1 + BOUNCE) * vn * dx; st.vz -= (1 + BOUNCE) * vn * dz; hit = Math.max(hit, -vn); }
     }
+    }
     st.x = clamp(st.x, R, c.w - R); st.z = clamp(st.z, R, c.h - R);
     if (hit > 2.2) { sfx('rail'); buzz(15); }
     // holes, flags, gems, goal
     let near = false;
+    const graced = st.grace && performance.now() < st.grace;
     for (const h of c.holes) {
       const d = Math.hypot(st.x - h.x, st.z - h.z);
-      if (d < h.r) return fallIn(h);
+      if (d < h.r && !graced) return fallIn(h);
       if (d < h.r + 0.45) near = true;
     }
     if (!near) { st.safe.x = st.x; st.safe.z = st.z; }  // where a 🛡️ shield puts you back
@@ -112,12 +129,24 @@ UI.marble = (() => {
     });
     const reach = st.magnet ? 1.05 : 0.36;
     c.gems.forEach((g, i) => {
-      if (!st.gems.has(i) && !st.carry.has(i) && Math.hypot(st.x - g.x, st.z - g.z) < reach) {
+      const d = Math.hypot(st.x - g.x, st.z - g.z);
+      // #945: the magnet's longer reach doesn't pull a gem through a wall
+      if (!st.gems.has(i) && !st.carry.has(i) && d < reach && (d < 0.36 || clearLine(st.x, st.z, g.x, g.z))) {
         st.carry.add(i); sfx('pickup'); buzz(20); toast(`💎 Carrying ${st.carry.size}: reach a 🚩 or the goal to keep it`);
         updateHud();
       }
     });
     if (Math.hypot(st.x - (c.goal[0] + 0.5), st.z - (c.goal[1] + 0.5)) < 0.3) finish();
+  }
+
+  function clearLine(x0, z0, x1, z1) {
+    const c = st.c;
+    for (let k = 1; k < 8; k++) {
+      const x = x0 + (x1 - x0) * k / 8, z = z0 + (z1 - z0) * k / 8;
+      const cell = clamp(Math.floor(z), 0, c.h - 1) * c.w + clamp(Math.floor(x), 0, c.w - 1);
+      if (st.grid[cell].some((w) => x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1)) return false;
+    }
+    return true;
   }
 
   // carried gems become yours at a flag or the goal
@@ -126,6 +155,8 @@ UI.marble = (() => {
   function fallIn(h) {
     if (st.shield) {  // 🛡️ the first fall: back to the last safe spot, gems and all
       st.shield = false; st.x = st.safe.x; st.z = st.safe.z; st.vx = st.vz = 0;
+      // #946: a second of grace (no hole can take you), and the bubble bursts
+      st.grace = performance.now() + 1000; st.shieldBroke = performance.now();
       sfx('rail'); buzz(30); toast('🛡️ Shield! Saved from the hole'); updateHud();
       return;
     }
@@ -242,7 +273,14 @@ UI.marble = (() => {
     const band = new T.Mesh(new T.TorusGeometry(R * 0.995, 0.03, 8, 40), new T.MeshStandardMaterial({ color: 0x7c5cff, emissive: 0x2a1477, roughness: 0.3 }));
     marble.add(band);
     board.add(marble);
-    gfx = { T, renderer, scene, camera, board, marble, stg, parts: null, ghosts: {}, built: null };
+    // #941: what the marble carries: a 🛡️ bubble, a 🧲 ring round it, a ⚡ glow beneath while turbo is ready
+    const bubble = new T.Mesh(new T.SphereGeometry(R * 1.45, 24, 16), new T.MeshStandardMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.2, depthWrite: false }));
+    const ring = new T.Mesh(new T.TorusGeometry(R * 1.7, 0.018, 6, 40), new T.MeshBasicMaterial({ color: 0xff5fb8, transparent: true, opacity: 0.8 }));
+    ring.rotation.x = Math.PI / 2;
+    const glow = new T.Mesh(new T.RingGeometry(R * 0.6, R * 1.25, 28), new T.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.6, depthWrite: false, side: T.DoubleSide }));
+    glow.rotation.x = -Math.PI / 2;
+    board.add(bubble, ring, glow);
+    gfx = { T, renderer, scene, camera, board, marble, stg, parts: null, ghosts: {}, built: null, fx: { bubble, ring, glow } };
     if (st) build();
     resize();
   }
@@ -263,8 +301,18 @@ UI.marble = (() => {
     const wood = woodTexture(T);
     const plank = new T.Mesh(new T.BoxGeometry(c.w + 0.7, 0.5, c.h + 0.7), new T.MeshStandardMaterial({ color: 0x7a4a26, roughness: 0.8, map: wood }));
     plank.position.set(c.w / 2, -0.28, c.h / 2); plank.receiveShadow = true; parts.add(plank);
-    const floor = new T.Mesh(new T.PlaneGeometry(c.w, c.h), new T.MeshStandardMaterial({ color: 0xf0dcb4, roughness: 0.9, map: floorTexture(T, c) }));
-    floor.rotation.x = -Math.PI / 2; floor.position.set(c.w / 2, -0.02, c.h / 2); floor.receiveShadow = true; parts.add(floor);
+    // #938: the floor is a slab with real openings: holes and the goal cup are wells you can see into
+    const SLAB = 0.4, shape = new T.Shape();
+    shape.moveTo(0, 0); shape.lineTo(c.w, 0); shape.lineTo(c.w, -c.h); shape.lineTo(0, -c.h); shape.closePath();
+    const wells = [...c.holes.map((h) => [h.x, h.z, h.r + 0.02]), [c.goal[0] + 0.5, c.goal[1] + 0.5, 0.3]];
+    for (const [x, z, r] of wells) { const hp = new T.Path(); hp.absarc(x, -z, r, 0, Math.PI * 2, true); shape.holes.push(hp); }
+    const slabGeo = new T.ExtrudeGeometry(shape, { depth: SLAB, bevelEnabled: false, curveSegments: 20 });
+    const uv = slabGeo.attributes.uv, pos = slabGeo.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / c.w, 1 + pos.getY(i) / c.h);
+    const wellMat = new T.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.9 });
+    const floor = new T.Mesh(slabGeo, [new T.MeshStandardMaterial({ color: 0xf0dcb4, roughness: 0.9, map: floorTexture(T, c) }), wellMat]);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.02 - SLAB, 0); floor.receiveShadow = true; parts.add(floor);
+    plank.position.y = -0.02 - SLAB - 0.25;
     const wallGeo = new T.BoxGeometry(1, WALL_H, 1);
     const walls = new T.InstancedMesh(wallGeo, new T.MeshStandardMaterial({ color: 0x9b6a3f, roughness: 0.6, map: wood }), st.rects.length);
     const d = new T.Object3D();
@@ -276,12 +324,12 @@ UI.marble = (() => {
     const flat = (geo, mat, x, z, y = 0) => { const m = new T.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); parts.add(m); return m; };
     const holeMat = new T.MeshBasicMaterial({ color: 0x050308 }), rimMat = new T.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.5 });
     for (const h of c.holes) {
-      flat(new T.CircleGeometry(h.r + 0.02, 28), holeMat, h.x, h.z, 0.004);
+      flat(new T.CircleGeometry(h.r + 0.02, 28), holeMat, h.x, h.z, -0.41);       // the bottom of the well
       flat(new T.RingGeometry(h.r + 0.02, h.r + 0.06, 28), rimMat, h.x, h.z, 0.006);
     }
     const start = flat(new T.CircleGeometry(0.36, 32), new T.MeshStandardMaterial({ color: 0x3ad17a, emissive: 0x0f5c2c, roughness: 0.5 }), c.start[0] + 0.5, c.start[1] + 0.5, 0.004);
     start.receiveShadow = true;
-    flat(new T.CircleGeometry(0.3, 32), holeMat, c.goal[0] + 0.5, c.goal[1] + 0.5, 0.004);
+    flat(new T.CircleGeometry(0.3, 32), new T.MeshStandardMaterial({ color: 0x8a6a1a, emissive: 0x3a2800, roughness: 0.4 }), c.goal[0] + 0.5, c.goal[1] + 0.5, -0.3);   // the cup's floor
     const goalRing = new T.Mesh(new T.TorusGeometry(0.34, 0.05, 10, 40), new T.MeshStandardMaterial({ color: 0xffc94a, emissive: 0x7a4a00, metalness: 0.6, roughness: 0.25 }));
     goalRing.rotation.x = -Math.PI / 2; goalRing.position.set(c.goal[0] + 0.5, 0.05, c.goal[1] + 0.5); parts.add(goalRing);
     const beam = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, 2.2, 24, 1, true), new T.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.16, side: T.DoubleSide, depthWrite: false }));
@@ -310,6 +358,9 @@ UI.marble = (() => {
       m.position.set(gm.x, 0.3, gm.z); m.castShadow = true; parts.add(m); return m;
     });
     gfx.parts = parts; gfx.flags = flags; gfx.gems = gems; gfx.boostMats = boostMats; gfx.beam = beam; gfx.goalRing = goalRing;
+    // #939: the key light's shadow box covers the whole board, however big
+    const sc = gfx.stg.key?.shadow?.camera;
+    if (sc) { const half = Math.max(c.w, c.h) / 2 + 1.2; sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.far = Math.max(sc.far, 30 + half * 2); sc.updateProjectionMatrix(); }
     gfx.built = st.key;
     gfx.stg.relight?.();
     resize();
@@ -345,9 +396,19 @@ UI.marble = (() => {
     g.setLineDash([]);
     const tint = (cells, col) => { g.fillStyle = col; for (const [q, r] of cells.slice(1, -1)) g.fillRect(ox + q * px, oz + r * px, px, px); };
     tint(f.short, 'rgba(255,90,40,0.16)'); tint(f.long, 'rgba(60,200,110,0.14)');
-    g.font = `${Math.round(px * 0.5)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000';
-    const sign = (cell, t) => { if (cell) g.fillText(t, ox + (cell[0] + 0.5) * px, oz + (cell[1] + 0.5) * px); };
-    sign(f.short[1], '🔥'); sign(f.long[1], '🌿');
+    // #942: drawn signs (a flame, a leaf): crisp on any texture size and the same on every device
+    const flame = (x, y, s) => {
+      g.fillStyle = '#ff6a2a'; g.beginPath(); g.moveTo(x, y - s); g.bezierCurveTo(x + s * 0.9, y - s * 0.2, x + s * 0.7, y + s * 0.8, x, y + s * 0.8);
+      g.bezierCurveTo(x - s * 0.7, y + s * 0.8, x - s * 0.9, y - s * 0.1, x - s * 0.2, y - s * 0.4); g.quadraticCurveTo(x - s * 0.1, y - s * 0.75, x, y - s); g.fill();
+      g.fillStyle = '#ffd23f'; g.beginPath(); g.ellipse(x, y + s * 0.35, s * 0.32, s * 0.42, 0, 0, Math.PI * 2); g.fill();
+    };
+    const leaf = (x, y, s) => {
+      g.fillStyle = '#3aa35a'; g.beginPath(); g.moveTo(x - s * 0.8, y + s * 0.6); g.quadraticCurveTo(x - s * 0.8, y - s * 0.9, x + s * 0.8, y - s * 0.7);
+      g.quadraticCurveTo(x + s * 0.7, y + s * 0.8, x - s * 0.8, y + s * 0.6); g.fill();
+      g.strokeStyle = '#1f6b37'; g.lineWidth = Math.max(1, s * 0.12); g.beginPath(); g.moveTo(x - s * 0.7, y + s * 0.5); g.lineTo(x + s * 0.5, y - s * 0.5); g.stroke();
+    };
+    const sign = (cell, fn) => { if (cell) fn(ox + (cell[0] + 0.5) * px, oz + (cell[1] + 0.5) * px, px * 0.28); };
+    sign(f.short[1], flame); sign(f.long[1], leaf);
   }
 
   function ghostMesh(id) {
@@ -381,6 +442,16 @@ UI.marble = (() => {
     }
     if (st.fall) marble.position.y = y;
     marble.visible = !spectating();
+    {
+      const { bubble, ring, glow } = gfx.fx, mp = marble.position, broke = st.shieldBroke ? (now - st.shieldBroke) / 400 : 9;
+      bubble.visible = marble.visible && (st.shield || broke < 1);
+      bubble.position.copy(mp);
+      bubble.scale.setScalar(broke < 1 ? 1 + broke * 0.8 : 1 + 0.04 * Math.sin(now / 250));
+      bubble.material.opacity = broke < 1 ? 0.35 * (1 - broke) : 0.22;
+      ring.visible = marble.visible && st.magnet && !st.fall; ring.position.set(mp.x, R * 0.6, mp.z); ring.rotation.z = now / 300;
+      glow.visible = marble.visible && st.turbo > 0 && !st.fall; glow.position.set(mp.x, 0.01, mp.z); glow.material.opacity = 0.35 + 0.25 * Math.sin(now / 180);
+      if (st.grace && now < st.grace) marble.visible = Math.floor(now / 90) % 2 === 0;   // #946 the grace blinks
+    }
     const local = ghostPosition(Math.max(0, now - st.t0));
     if (local) {
       let m = gfx.ghosts.pb;
@@ -405,10 +476,19 @@ UI.marble = (() => {
     gfx.boostMats?.forEach((m) => { m.opacity = 0.55 + 0.4 * Math.abs(Math.sin(t * 5)); });
     if (gfx.beam) gfx.beam.material.opacity = 0.1 + 0.08 * Math.sin(t * 3);
     if (gfx.goalRing) gfx.goalRing.rotation.z = t;
+    if (follow && !spectating()) {
+      // #940: close in over my marble (the board's tilt included), easing along behind it
+      const span = 6, vf = (camera.fov * Math.PI) / 180, dist = Math.max(span / 2 / Math.tan(vf / 2), span / 2 / (Math.tan(vf / 2) * camera.aspect));
+      const wp = marble.getWorldPosition(new T.Vector3());
+      const want = new T.Vector3(wp.x, dist * 0.95, wp.z + dist * 0.34), k = 1 - Math.exp(-dt * 4);
+      camera.position.lerp(want, k);
+      gfx.look = gfx.look ? gfx.look.lerp(wp, k) : wp.clone();
+      camera.lookAt(gfx.look);
+    }
     GL3.tickShake(camera, dt);
     gfx.stg.follow(camera);
     renderer.render(scene, camera);
-    if (camera.userData.shake) placeCamera();
+    if (camera.userData.shake && !follow) placeCamera();
   }
 
   function placeCamera() {
@@ -456,16 +536,34 @@ UI.marble = (() => {
       if (id === S.me.id && !spectating()) continue;
       const p = ghostPos[id] || (ghostPos[id] = { x: gh.x, z: gh.z }); p.x += (gh.x - p.x) * 0.15; p.z += (gh.z - p.z) * 0.15;
       g.globalAlpha = 0.5; disc(p.x, p.z, R * 0.92, ctx.player(id)?.color ?? '#fff'); g.globalAlpha = 1;
+      // #949: whose ghost it is
+      const nm = (ctx.player(id)?.name || '?').replace(/^🤖\s*/, '').slice(0, 8);
+      g.font = `bold ${Math.max(10, 0.28 * s)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
+      g.lineWidth = 3; g.strokeStyle = '#000a'; g.strokeText(nm, X(p.x), Z(p.z) - R * s); g.fillStyle = '#fff'; g.fillText(nm, X(p.x), Z(p.z) - R * s);
     }
     if (!spectating()) {
       const k = st.fall ? Math.max(0.2, 1 - (performance.now() - st.fall) / 600) : 1;
       disc(st.fall ? st.holeX : st.x, st.fall ? st.holeZ : st.z, R * k, '#dfe6f2');
       g.strokeStyle = '#7c5cff'; g.lineWidth = 2; g.beginPath(); g.arc(X(st.x), Z(st.z), R * k * s * 0.7, 0, 7); g.stroke();
+      // #949: the gems I'm carrying circle my marble until they're banked
+      [...st.carry].forEach((_, i, a) => { const t = performance.now() / 400 + (i / a.length) * Math.PI * 2; disc(st.x + Math.cos(t) * R * 1.6, st.z + Math.sin(t) * R * 1.6, 0.08, '#ff5fb8'); });
     }
   }
 
   // ---------- loop
   const spectating = () => !S?.marble || !(S.me.id in (S.marble.totals || {})) || S.me.spectator;
+  // #950: a solo board pauses while the tab is away (the clock moves on by the time you were gone); with rivals the
+  // clock is shared, so it keeps running and you're told
+  function onVis() {
+    if (document.hidden) { hiddenAt = performance.now(); clearKeys(); return; }
+    if (!hiddenAt || !st || !S?.marble) return;
+    const away = performance.now() - hiddenAt; hiddenAt = 0;
+    const racing = S.marble.stage === 'race' && S.marble.playing && !st.done && performance.now() > st.t0;
+    if (!racing || away < 500) return;
+    if (S.marble.solo) { st.t0 += away; st.samples = st.samples.filter((q) => q[0] <= performance.now() - st.t0); toast(`⏸ Paused while you were away (${(away / 1000).toFixed(1)} s)`); }
+    else toast(`⏱️ The race clock kept running while you were away (${(away / 1000).toFixed(1)} s)`);
+  }
+
   function tick(now) {
     raf = requestAnimationFrame(tick);
     const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
@@ -487,7 +585,21 @@ UI.marble = (() => {
       sendPos(false);
     } else st.acc = 0;
     updateClock(now);
+    // #951: the next-board countdown ticks down smoothly
+    const nx = $('mbNext');
+    if (nx && m.stage === 'results') { const t = `📊 Board ${m.round + 1} done · next in ${Math.max(0, Math.ceil((nextAt - now) / 1000))} s`; if (nx.textContent !== t) nx.textContent = t; }
+    tiltReticle();
     if (gfx) draw3d(now, dt); else draw2d();
+  }
+  // #948: with phone tilt on, a little reticle shows how it reads the phone (and "levelling…" until it has)
+  function tiltReticle() {
+    const el = $('mbRet'); if (!el) return;
+    const on = !!tilt?.on && !spectating();
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    el.classList.toggle('wait', !tilt.have);
+    el.firstElementChild.style.transform = `translate(${(tilt.x || 0) * 18}px, ${(tilt.z || 0) * 18}px)`;
+    el.title = tilt.have ? 'Tilt: tap 📱 to re-level' : 'Levelling…';
   }
 
   function updateClock(now) {
@@ -518,8 +630,9 @@ UI.marble = (() => {
         <div class="mb-hud"><span id="mbBoard"></span><span id="mbClock" class="mb-clock"></span><span id="mbBits"></span></div>
         <div id="mbCount" class="mb-count" hidden></div><div id="mbToast" class="mb-toast"></div>
         <div id="mbStick" class="mb-stick" hidden><i></i></div>
+        <div id="mbRet" class="mb-ret" hidden><i></i></div>
         <div id="mbBanner" class="mb-banner" hidden></div></div>
-      <div class="mb-bar"><button id="mbTurbo" class="mb-turbo primary" type="button" hidden>⚡ Turbo</button><button id="mbTilt" class="mb-tiltbtn" type="button">📱 Use tilt</button>
+      <div class="mb-bar"><button id="mbTurbo" class="mb-turbo primary" type="button" hidden>⚡ Turbo</button><button id="mbTilt" class="mb-tiltbtn" type="button">📱 Use tilt</button><button id="mbFollow" class="mb-tiltbtn" type="button" title="Follow your marble up close (good on big mazes)">🎥 Follow</button><button id="mbRetry" class="mb-tiltbtn" type="button" hidden title="Start this board over (solo)">🔁 Retry</button>
         <span class="hint mb-hint">Drag anywhere on the board to tilt it · ⌨️ arrows / WASD</span></div></div>`;
     side.innerHTML = `<div class="panel"><h3>🌀 The race</h3><div id="mbRivals" class="mb-rivals"></div>
       <div id="mbStand" class="mb-stand" hidden></div><p id="mbPB" class="hint"></p>
@@ -530,19 +643,25 @@ UI.marble = (() => {
     $('mbTilt').onclick = () => { if (tilt?.on && tilt.have) { tilt.base = null; ctx.toast('📱 Re-levelled.'); } else toggleTilt(); };
     $('mbTilt').ondblclick = () => { if (tilt?.on) toggleTilt(); };
     $('mbTurbo').onclick = useTurbo;
+    $('mbFollow').onclick = () => { follow = !follow; try { localStorage.setItem('marble.follow', follow ? '1' : '0'); } catch { /* private */ } setFollowBtn(); if (!follow) placeCamera(); };
+    setFollowBtn();
+    $('mbRetry').onclick = () => ctx.quiet(ctx.act('retry'));
+    document.addEventListener('visibilitychange', onVis);
     const stick = $('mbStick');
     stage.onpointerdown = (e) => {
       if (e.target.closest('button')) return;
-      drag = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: 0, z: 0 };
+      // #947: the stick's reach follows the board's size, and a press near an edge puts the stick a reach in from it
+      const r = stage.getBoundingClientRect(), reach = clamp(Math.min(r.width, r.height) * 0.14, 40, 90);
+      const ax = clamp(e.clientX, r.left + reach * 0.6, r.right - reach * 0.6), ay = clamp(e.clientY, r.top + reach * 0.6, r.bottom - reach * 0.6);
+      drag = { id: e.pointerId, ax, ay, x: 0, z: 0, reach };
       try { stage.setPointerCapture(e.pointerId); } catch {}
-      const r = stage.getBoundingClientRect();
-      stick.hidden = false; stick.style.left = `${e.clientX - r.left}px`; stick.style.top = `${e.clientY - r.top}px`;
+      stick.hidden = false; stick.style.left = `${ax - r.left}px`; stick.style.top = `${ay - r.top}px`;
       stick.firstElementChild.style.transform = '';
       e.preventDefault();
     };
     stage.onpointermove = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.ax, dy = e.clientY - drag.ay, reach = 60;
+      const dx = e.clientX - drag.ax, dy = e.clientY - drag.ay, reach = drag.reach || 60;
       drag.x = clamp(dx / reach, -1, 1); drag.z = clamp(dy / reach, -1, 1);
       stick.firstElementChild.style.transform = `translate(${drag.x * 26}px, ${drag.z * 26}px)`;
     };
@@ -569,7 +688,9 @@ UI.marble = (() => {
     removeEventListener('deviceorientation', onOrient);
     resizeObs?.disconnect();
     clearTimeout(toastT);
-    if (gfx) { if (gfx.parts) disposeGroup(gfx.parts); gfx.stg?.dispose(); gfx.renderer.dispose(); gfx = null; }
+    document.removeEventListener('visibilitychange', onVis);
+    // #943: the marble, its perk effects and every ghost go too, not just the board
+    if (gfx) { if (gfx.parts) disposeGroup(gfx.parts); disposeGroup(gfx.marble); for (const fx of [gfx.fx?.bubble, gfx.fx?.ring, gfx.fx?.glow]) if (fx) disposeGroup(fx); for (const id in gfx.ghosts) disposeGroup(gfx.ghosts[id]); gfx.stg?.dispose(); gfx.renderer.dispose(); gfx.renderer.domElement?.remove(); gfx = null; }
     st = null; tilt = null; keys.clear();
   }
 
@@ -586,13 +707,16 @@ UI.marble = (() => {
     }
     if (m.done != null) st.done = true;
     ghosts = m.ghosts || {};
-    $('mbBoard').textContent = `Board ${m.round + 1}/${m.rounds}`;
+    $('mbBoard').textContent = `Board ${m.round + 1}/${m.rounds}${m.seed != null ? ` · #${m.seed}` : ''}`;   // #957
+    $('mbRetry').hidden = !(m.solo && m.stage === 'race' && S.phase === 'playing');
+    if (m.stage === 'results') nextAt = performance.now() + (m.nextIn || 0) * 1000;
     updateHud();
     renderSide();
     const ban = $('mbBanner');
     const finishedText = () => `🏁 ${((m.done ?? st.myMs ?? 0) / 1000).toFixed(2)} s — ${Object.values(m.ghosts).some((g) => g.done == null && !g.out) ? 'waiting for the others…' : 'board done!'}`;
     ban.hidden = !(S.phase === 'playing' && (m.stage === 'results' || (st.done && !spectating())));
-    ban.textContent = m.stage === 'results' ? `📊 Board ${m.round + 1} done · next in ${Math.ceil(m.nextIn)} s` : finishedText();
+    ban.textContent = '';
+    ban.append(Object.assign(ctx.el('span', 'mb-next', m.stage === 'results' ? `📊 Board ${m.round + 1} done · next in ${Math.ceil(m.nextIn)} s` : finishedText()), { id: m.stage === 'results' ? 'mbNext' : '' }));
     if (m.stage === 'results' && m.picks) perkPicker(ban, m);
     $('mbTilt').hidden = spectating() || !('DeviceOrientationEvent' in window) || !matchMedia('(pointer: coarse)').matches;
   }
@@ -612,6 +736,8 @@ UI.marble = (() => {
     box.append(row);
     ban.append(box);
   }
+
+  function setFollowBtn() { const b = $('mbFollow'); if (b) { b.classList.toggle('on', follow); b.textContent = follow ? '🎥 Follow: on' : '🎥 Follow'; } }
 
   function updateHud() {
     const m = S?.marble, b = $('mbBits'); if (!m || !b || !st) return;
@@ -682,5 +808,5 @@ UI.marble = (() => {
   // (test hooks: where the marble is, and drop it straight on the goal)
   const testState = () => st && { t: performance.now() - st.t0, x: st.x, z: st.z, done: st.done, cp: st.cp, gems: st.gems.size, racing: performance.now() >= st.t0 };
   const testWarp = (x, z) => { if (st) { st.x = x; st.z = z; st.vx = st.vz = 0; } };
-  return { mount, render, unmount, fast, turnText, myMove, focus: true, testState, testWarp };
+  return { mount, render, unmount, fast, turnText, myMove, focus: true, testState, testWarp, _test: { gfx: () => gfx, st: () => st, clearLine: (...a) => clearLine(...a) } };
 })();

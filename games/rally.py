@@ -218,7 +218,7 @@ class Rally(Game):
         "laps": ("Laps", [(3, "3"), (2, "2 (quick)"), (5, "5")], 3),
         "mode": ("Mode", [("race", "🏁 Race"), ("elim", "💥 Elimination (last place out every lap; laps don't apply)")], "race"),
         "missiles": ("Items", [(True, "🎁 On (🚀 💣 🛡️)"), (False, "Off (pure racing)")], True),
-        "track": ("Track", [("new", "🎲 A new track"), ("daily", "📅 Today's track (the same everywhere, with a best-lap board)")], "new"),
+        "track": ("Track", [("new", "🎲 A new track"), ("daily", "📅 Today's track (UTC; same everywhere, with a best-lap board)")], "new"),
         "features": ("Track features", [(True, "🚧 Ice, narrows and ramps"), (False, "Plain track")], True),
         "pit": ("Pit refill", [(True, "🔋 On (last place gets a boost back)"), (False, "Off")], True),
         "class": ("Class", [(150, "150cc"), (100, "100cc (gentler)"), (200, "200cc (fast!)")], 150),
@@ -236,7 +236,7 @@ class Rally(Game):
         rng.shuffle(seated)
         self.seats = [p.id for p in seated]
         # 📅 today's track: the track (and everything on it) comes from the date alone
-        self.today = time.strftime("%Y-%m-%d")
+        self.today = time.strftime("%Y-%m-%d", time.gmtime())
         self.daily = self.s.get("track") == "daily"
         trng = random.Random(f"rally {self.today}") if self.daily else rng
         self.board = read_board(self.today) if self.daily else []
@@ -282,7 +282,7 @@ class Rally(Game):
         self.room.turn = None
         self.room.deadline = None
         what = "💥 Elimination (last place out every lap)" if self.elim else f"{self.s['laps']} laps"
-        where = f"📅 today's track ({self.today}, {self.length:.0f} m)" if self.daily else f"a new track ({self.length:.0f} m)"
+        where = f"📅 today's track ({self.today} UTC, {self.length:.0f} m)" if self.daily else f"a new track ({self.length:.0f} m)"
         self.room.add_log(f"🛸 Hover Rally: {what} on {where}. Get ready!", "big")
 
     def seat(self, p):

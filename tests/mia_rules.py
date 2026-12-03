@@ -61,5 +61,31 @@ check("eliminated seat advances to B", room.turn == b.id and a.eliminated)
 g.lose(b, b.g.lives)
 check("last living player wins", room.phase == "over" and room.winner == c.id)
 
+# 4. #649: bluff report card tracks lies, bluffs got through, lies caught, wrong lifts
+room, ps, g = table(2)
+a, b = ps
+room.turn = a.id
+g.dice = [3, 1]
+g.do_claim(a, 65)  # lie
+assert g.view(a)["mia"]["report"] is None  # hidden during play
+room.turn = b.id
+g.do_roll(b)       # believes A's lie -> A gets bluff through
+g.dice = [6, 5]
+g.do_claim(b, 66)  # lie
+room.turn = a.id
+g.do_lift(a)       # A catches B's lie -> B loses 1 life
+# round 2: A tells truth, B wrong-lifts A
+room.turn = b.id
+g.dice = [4, 2]
+g.do_claim(b, 42)  # truth
+room.turn = a.id
+g.do_lift(a)       # A wrong-lifts B
+room.phase = "over"
+rep = g.view(a)["mia"]["report"]
+check("bluff report card counts",
+      rep[a.id] == {"lies": 1, "caught": 1, "through": 1, "wrong": 1}
+      and rep[b.id] == {"lies": 1, "caught": 0, "through": 0, "wrong": 0},
+      rep)
+
 print("all ok" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

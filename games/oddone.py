@@ -387,12 +387,12 @@ class OddOne(Game):
             return self.maybe_count()
         p = r.players[r.turn]
         if self.stage == "clue":
-            self.give_clue(p, self.bot_clue(p))
+            self.give_clue(p, self.bot_clue(p) or "🤐")
         elif self.stage == "guess":
             self.guess(p, self.bot_guess(p))
         elif self.stage == "defense":
             text = self.bot_clue(p)
-            self.defense = "passed" if same(text, p.g.word) or any(norm(text) == norm(c["text"]) for c in self.clues) else text
+            self.defense = text or "passed"
             self.show_defense()
 
     def lists(self, p):
@@ -412,9 +412,12 @@ class OddOne(Game):
         mine, theirs = self.lists(p)
         used = {norm(c["text"]) for c in self.clues}
         w = norm(p.g.word)
-        cands = [c for c in mine if norm(c) not in used and w not in norm(c)]
+        def allowed(c):
+            return norm(c) not in used and (not w or (w not in norm(c) and not same(c, p.g.word)))
+        cands = [c for c in mine if allowed(c)]
         if not cands:
-            return random.choice(["thing", "stuff", "hmm", "maybe"])
+            fallback = [c for c in ("thing", "stuff", "hmm", "maybe") if allowed(c)]
+            return random.choice(fallback) if fallback else None
         if p.bot == "easy":
             return random.choice(cands)
         if p.bot == "normal":

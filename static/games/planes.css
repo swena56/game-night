@@ -52,3 +52,24 @@
   .pl-ctl .pl-go { min-width: 96px; }
 }
 @media (prefers-reduced-motion: reduce) { .pl-pop-in, .pl-done, .pl-go.pl-ready, .pl-clock.low { animation: none; } }
+
+/* #1076: the double-points last round, big over the park */
+.pl-final { position: absolute; left: 50%; top: 22%; transform: translateX(-50%) rotate(-4deg); z-index: 3; pointer-events: none; white-space: nowrap;
+  font-size: clamp(22px, 7vw, 40px); font-weight: 800; color: #ffd23f; text-shadow: 0 3px 0 #a8320d, 0 0 18px #ff8a3a; animation: pl-final 0.8s ease-in-out infinite alternate; }
+@keyframes pl-final { from { transform: translateX(-50%) rotate(-4deg) scale(1); } to { transform: translateX(-50%) rotate(-4deg) scale(1.08); } }
+/* #1066: the power gauge beside your finger while you swipe */
+.pl-gauge { position: absolute; z-index: 4; width: 18px; height: 120px; border-radius: 9px; background: #10263acc; border: 2px solid #fff; pointer-events: none; overflow: hidden; }
+.pl-gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#ff6a3a, #ffd23f 45%, #5ee6a0); }
+.pl-gauge b { position: absolute; left: 22px; top: -2px; color: #fff; font-size: 12px; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.pl-gauge { overflow: visible; }
+.pl-gauge.hot { border-color: #ff6a3a; }
+/* #1065: loft slider down the left edge of the park */
+.pl-loftbar { position: absolute; left: 6px; top: 72px; bottom: 54px; z-index: 3; display: flex; align-items: center; }
+.pl-loftbar[hidden] { display: none; }
+.pl-loftbar input { writing-mode: vertical-lr; direction: rtl; height: 100%; width: 26px; accent-color: #ffd23f; touch-action: none; }
+/* #1058 / #1064: view and wind-aim buttons on the park */
+.pl-stagebtns { position: absolute; right: 8px; bottom: 8px; z-index: 3; display: flex; gap: 6px; }
+.pl-stagebtns button { background: #10263ad9; color: #fff; border: 1px solid #ffffff55; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.pl-stagebtns button.on { background: #2a7fa8; border-color: #9fe8ff; }
+.pl-keys { font-size: 12px; opacity: 0.75; }
+@media (prefers-reduced-motion: reduce) { .pl-final { animation: none; } }

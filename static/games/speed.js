@@ -1,7 +1,7 @@
 // Speed: your rival's hand across the top, the two centre piles in the middle, your hand at the bottom.
 // Tap a card to play it; if it fits both piles it lifts, and you tap the pile you want.
 UI.speed = (() => {
-  let S, ctx, chosen = null, seen = -1, receivedAt = 0, tickTimer = 0, drag = null, dragged = false, streak = 0, lastMine = 0, prevTops = [];
+  let S, ctx, chosen = null, seen = -1, receivedAt = 0, tickTimer = 0, drag = null, stopDrag = null, dragged = false, streak = 0, lastMine = 0, prevTops = [];
   const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
   const RANKS = 'A23456789TJQK';
   const $ = (id) => document.getElementById(id);
@@ -29,12 +29,12 @@ UI.speed = (() => {
     tickTimer = setInterval(tick, 200);
   }
 
-  function unmount() { clearInterval(tickTimer); drag?.ghost.remove(); drag = null; }
+  function unmount() { clearInterval(tickTimer); stopDrag?.(); drag?.ghost?.remove(); drag = null; dragged = false; }
 
   // drag a card onto a pile: a floating copy follows the finger (hand re-renders can't drop it);
   // letting go over a pile plays there, anywhere else cancels. A plain tap still works as before.
   function startDrag(e, card) {
-    if (!live() || e.button > 0) return;
+    if (!live() || e.button > 0 || drag) return;
     const r = e.currentTarget.getBoundingClientRect();
     drag = { card, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, ghost: null };
     const move = (ev) => {
@@ -50,7 +50,7 @@ UI.speed = (() => {
       for (const k of [0, 1]) $(`spPile${k}`)?.classList.toggle('over', over?.id === `spPile${k}`);
     };
     const up = (ev) => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      stopDrag?.();
       const d = drag; drag = null;
       if (!d?.ghost) return;
       setTimeout(() => { dragged = false; }, 0);  // swallow only the click that ends this drag
@@ -58,6 +58,10 @@ UI.speed = (() => {
       for (const k of [0, 1]) $(`spPile${k}`)?.classList.remove('over');
       const over = ev.type === 'pointerup' && document.elementFromPoint?.(ev.clientX, ev.clientY)?.closest?.('.sp-pile');
       if (over && live() && S.speed.hand.includes(d.card)) send(d.card, +over.id.slice(-1)); else paint();
+    };
+    stopDrag = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      stopDrag = null;
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }

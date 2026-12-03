@@ -52,7 +52,7 @@ for tw in (None, "lucky"):
     g.target_drift = 0.0
     g.stars, g.rocks = [], []  # the ring alone
     g.gravity, g.target_phase = 4.9, 0.0  # both games must be the same
-    p = fire(r, g)
+    p = fire(r, g, power=11.2)   # through the ring (#972: only a comet through the ring scores on it)
     base[tw] = p.g.score
 check("a lucky ring pays more", base["lucky"] > base[None], f"{base}")
 seen = set()

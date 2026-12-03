@@ -158,6 +158,7 @@ const base = process.env.BASE || 'http://localhost:8794';
     assert.deepEqual(await spec(), beforeFailedSave);
     await page.locator('#peTablesDlg button[value="close"]').click();
     await page.locator('#peShare').click();
+    await page.locator('#peShareDlg').waitFor({ state: 'visible' });
     assert.match(await page.locator('#peShareText').inputValue(), /^PT1\.[\w-]+$/);
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.restoreStorageSetItem());

@@ -8,6 +8,10 @@ browser to play in 3D. Scoring is standard tenpin scoring (strikes, spares, bonu
 
 🌟 Cosmic frame: one frame of the game is lit up for everyone, and a strike or spare in it scores +10 more.
 🎯 Spare saver: once a game, arm it on a spare ball: if that ball leaves exactly one pin, the pin falls too.
+
+Ideas #898–#917 (server): pins in the pin deck rebound off the side kickbacks (damped) instead of vanishing, a
+ball that dies in the channel stops there, hard bots pick a ball weight for the oil, and every bot that is due
+bowls in the same tick.
 """
 import math
 import random
@@ -45,6 +49,9 @@ WEAR_MAX = 3.0        # ...down to this much below where it started (never under
 WEAR_MIN = 6.0
 WEIGHTS = [(5.2, 1.06, 1.25), (7.0, 1.0, 1.0), (8.6, 0.95, 0.8)]   # ⚖️ light / medium / heavy ball: (mass kg, speed factor, hook factor)
 IDLE = 75             # seconds before a bowler who's ready but idle gets an automatic roll
+KICK = LANE / 2 + 0.2 # #911 the side kickbacks round the pin deck (pins bounce off them)
+KICK_BOUNCE = 0.45
+DECK = HEAD - 0.35    # where the pin deck (and its kickbacks) starts
 
 
 def pin_spots():
@@ -100,6 +107,8 @@ def roll(standing, start, angle, speed, spin, oil, record=True, weight=1):
                 bx, vx = side * (LANE / 2 + CHANNEL + u), vu * side
             if by > PIT:
                 ball_on = False
+            elif gutter and math.hypot(vx, vy) < 0.2:
+                ball_on = False      # #912: it died in the channel: it stops there
         # ball against pins
         if ball_on and not gutter and abs(bx) <= LANE / 2:
             for k, p in pins.items():
@@ -133,7 +142,12 @@ def roll(standing, start, angle, speed, spin, oil, record=True, weight=1):
                 p[3] *= m
                 p[0] += p[2] * DT
                 p[1] += p[3] * DT
-                if abs(p[0]) > LANE / 2 + 0.12 or p[1] > PIT + 0.2:
+                if p[1] > DECK and abs(p[0]) > KICK:
+                    # #911: off the kickback, damped, back toward the deck
+                    p[0] = math.copysign(KICK, p[0])
+                    p[2] = -p[2] * KICK_BOUNCE
+                    p[3] *= 0.8
+                if (p[1] <= DECK and abs(p[0]) > LANE / 2 + 0.12) or p[1] > PIT + 0.2:
                     gone.add(k)
         for a in range(len(ks)):
             pa = pins[ks[a]]
@@ -530,8 +544,16 @@ class Lanes(Game):
 
     # -- bots: aim for the pocket (or the middle of a spare leave), with error by level
 
+    def bot_weight(self, p, level):
+        """#913: a hard bot matches the ball to the oil: heavy (less hook) on a dry lane, light (more) on a slick one."""
+        if level != "hard":
+            return 1
+        oil = self.oil_for(p)
+        return 2 if oil < 10.5 else 0 if oil > 13.5 else 1
+
     def plan(self, p, level):
         g = p.g
+        w = self.bot_weight(p, level)
         standing = g.standing
         rng = random
         hand = getattr(g, "hand", None)
@@ -553,11 +575,11 @@ class Lanes(Game):
             # aim at the target allowing for the hook (found by a short search on the real roll)
             ang = math.atan2(tx - start, HEAD) + rng.uniform(-0.02, 0.02)
             for _ in range(3):
-                knocked, tr, _ = roll(standing, start, ang, sp, s, self.oil_for(p), record=True)
+                knocked, tr, _ = roll(standing, start, ang, sp, s, self.oil_for(p), record=True, weight=w)
                 path = tr["ball"]
                 at = next((b for b in path if b[1] >= HEAD - 0.3), path[-1])
                 ang = max(-0.12, min(0.12, ang + (tx - at[0]) / HEAD))
-            knocked, _, _ = roll(standing, start, ang, sp, s, self.oil_for(p), record=False)
+            knocked, _, _ = roll(standing, start, ang, sp, s, self.oil_for(p), record=False, weight=w)
             if len(knocked) > best_n:
                 best, best_n = (start, ang, sp, s), len(knocked)
         start, ang, sp, s = best
@@ -595,8 +617,10 @@ class Lanes(Game):
                     p.g.next_at = now + random.uniform(0.6, 1.6)
                     continue
                 saver = p.g.saver and self.spare_ball(p.g) and len(p.g.standing) <= 2 and p.bot != "easy"
-                self.bowl(p, *self.plan(p, p.bot), saver)
-                return
+                self.bowl(p, *self.plan(p, p.bot), saver, self.bot_weight(p, p.bot))
+                if self.finish_at or time.time() - now > 0.06:
+                    return     # (a long tick hands the rest to the next one: planning a hard bot's ball is heavy)
+                # #914: and on to the next bot that's due (no waiting a whole tick each)
 
     # -- view
 
