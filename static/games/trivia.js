@@ -161,6 +161,8 @@ UI.trivia = (() => {
       const gain = rv?.gained[p.id];
       row.append(dot, ctx.el('span', '', `${p.name}: ${p.meta || '0 pts'}${gain ? ` (+${gain})` : ''}`));
       box.append(row);
+      const detail = rv?.breakdown?.[p.id];
+      if (detail) box.append(ctx.el('div', 'hint left tv-breakdown', `(base ${detail.base} + speed ${detail.speed}) × ${detail.multiplier} + streak ${detail.streak} = ${detail.total}`));
     }
     Kit.glide(box, before, 450);
     if (S.phase !== 'playing' || S.paused) hush();

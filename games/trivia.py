@@ -110,6 +110,7 @@ class Trivia(Game):
         self.q["explanation"] = EXPLANATIONS.get(text, "")
         self.answers = {}   # pid -> (option index, seconds taken)
         self.gained = {}
+        self.score_breakdown = {}
         self.stage = "ask"
         self.t0 = self.now()
         self.end = self.t0 + self.s["secs"]
@@ -210,21 +211,25 @@ class Trivia(Game):
         secs = self.s["secs"]
         right = self.q["right"]
         got = []
+        self.score_breakdown = {}
         for p in self.live():
             ans = self.answers.get(p.id)
             if ans and ans[0] == right:
-                pts = (BASE_PTS + round(SPEED_PTS * max(0.0, 1 - ans[1] / secs) / 10) * 10) * mult
+                speed = round(SPEED_PTS * max(0.0, 1 - ans[1] / secs) / 10) * 10
                 p.g.right += 1
                 p.g.streak += 1
                 if p.g.streak == 5:
                     self.award(p, "on_fire")
-                pts += STREAK_PTS * max(0, min(p.g.streak - 2, STREAK_CAP))  # 🔥 3 in a row and up
+                streak = STREAK_PTS * max(0, min(p.g.streak - 2, STREAK_CAP))  # 🔥 3 in a row and up
+                pts = (BASE_PTS + speed) * mult + streak
+                self.score_breakdown[p.id] = {"base": BASE_PTS, "speed": speed, "multiplier": mult, "streak": streak, "total": pts}
                 p.g.score += pts
                 self.gained[p.id] = pts
                 got.append(f"{p.name} +{pts}")
             else:
                 p.g.streak = 0
                 self.gained[p.id] = 0
+                self.score_breakdown[p.id] = {"base": 0, "speed": 0, "multiplier": mult, "streak": 0, "total": 0}
         answer = self.q["options"][right]
         if "claim" in self.q:
             answer = f"{answer}: it's {self.q['answer']}" if right else answer
@@ -300,6 +305,7 @@ class Trivia(Game):
                 "explanation": self.q.get("explanation", ""),  # games saved before explanations have none
                 "picks": {pid: i for pid, (i, _) in self.answers.items()},
                 "gained": self.gained,
+                "breakdown": getattr(self, "score_breakdown", {}),
                 "fastest": getattr(self, "fastest", None),
             }
         return {"trivia": out}
