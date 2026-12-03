@@ -52,6 +52,7 @@ class Palace(CardGame):
         self.stock = cards[self.n * 9:]
         self.pile = []
         self.burned = 0
+        self.last_burn = None
         self.flash = None
         self.room.add_log("🏰 Palace: swap your face-up cards, then shed everything. 2 resets, 10 burns.", "big")
         self.stage = "swap"
@@ -125,6 +126,8 @@ class Palace(CardGame):
                 self.award(self.pl(i), "blind")
             return self.room.finish(self.pl(i), f"🏆 {self.nm(i)} plays their last card and wins Palace!")
         if r == "T" or four:
+            cause = "ten and four equal ranks" if r == "T" and four else "ten" if r == "T" else "four equal ranks"
+            self.last_burn = {"name": self.nm(i), "cause": cause, "count": len(self.pile)}
             self.burned += len(self.pile)
             self.pile = []
             self.flash = "🔥"
@@ -151,11 +154,12 @@ class Palace(CardGame):
         c = self.down[i].pop(k)
         if self.ok(c):
             return self.play(i, [c], blind=True)
+        requirement = self.need()
         self.room.add_log(f"🙈 {self.nm(i)} turns up {pretty(c)}: it doesn't go!", "power")
         # #666: the turned-up card sits on the pile a moment so the table sees it, then the pile is taken
         self.pile.append(c)
         self.flash = "🙈"
-        self.flipped = (i, c)
+        self.flipped = (i, c, requirement)
         self.pause(lambda: self.take_flipped(i, c), BLIND_PAUSE)
 
     def take_flipped(self, i, c):
@@ -259,14 +263,21 @@ class Palace(CardGame):
              "piles": [{"cards": ["??"] if self.stock else [], "count": len(self.stock), "label": "Stock", "corner": True},
                        {"cards": top, "fan": True, "count": len(self.pile) or None,
                         "label": ("↺ reset by a 2" if self.flash == "↺" and self.pile else
-                                  f"🙈 {self.nm(self.flipped[0])} turned up {pretty(self.flipped[1])}: it doesn't go, so they take the pile" if self.flash == "🙈" and getattr(self, "flipped", None) else
+                                  f"🙈 {self.nm(self.flipped[0])} turned up {pretty(self.flipped[1])}: it doesn't go (the pile required {self.flipped[2] if len(self.flipped) > 2 else 'a playable card'}), so they take the pile" if self.flash == "🙈" and getattr(self, "flipped", None) else
                                   f"⏭ 8 skipped a player: play {self.need()}" if self.flash == "⏭" and self.pile else
                                   f"Play {self.need()}" if self.pile else "🔥 Burned: play anything" if self.flash == "🔥" else "Empty: play anything")}],
              "scores": {"title": "Cards left", "rows": [{"seat": k, "value": len(self.hands[k]) + len(self.up[k]) + len(self.down[k])}
                                                         for k in sorted(range(self.n), key=lambda k: len(self.hands[k]) + len(self.up[k]) + len(self.down[k]))],
                         "hint": f"2 resets · 10 burns · {self.burned} burned so far."}}
+        burn = getattr(self, "last_burn", None)
+        if burn:
+            t["scores"]["hint"] += f"\nLast burn: {burn['name']} played {burn['cause']}; {burn['count']} cards removed. They take another turn."
         if i is None:
             return t
+        src = self.source(i)
+        t["stageLabel"] = ("Blind card failed — pickup pending" if self.flash == "🙈" and getattr(self, "flipped", None) and self.flipped[0] == i else
+                           "Setup: swap hand and face-up cards" if self.stage == "swap" else
+                           {"hand": "Stage: hand", "up": "Stage: face-up cards", "down": "Stage: blind face-down cards", None: "No cards left"}[src])
         t["rows"] = [{"label": "Face up", "cards": self.up[i]}, {"label": "Face down", "cards": ["??"] * len(self.down[i]), "keys": [f"d{k}" for k in range(len(self.down[i]))]}]
         if self.stage == "swap":
             if i in self.waiting:
@@ -277,7 +288,6 @@ class Palace(CardGame):
             return t
         if self.room.turn != p.id:
             return t
-        src = self.source(i)
         if src == "down":
             t["moves"] = [{"card": f"d{k}", "a": {"type": "blind", "k": k}} for k in range(len(self.down[i]))]
             t["note"] = "Your face-down cards: tap one, blind!"

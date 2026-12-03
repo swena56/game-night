@@ -1,0 +1,18 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const document = new JSDOM('<div><div id="note"></div></div>').window.document;
+let hooks;
+const context = { UI: {}, CardTable: { screen: (_id, h) => { hooks = h; return {}; } } };
+vm.createContext(context); vm.runInContext(fs.readFileSync('static/games/palace.js', 'utf8'), context);
+const ctx = { el: (tag, cls) => Object.assign(document.createElement(tag), { className: cls || '' }) };
+const parts = { note: document.getElementById('note') };
+hooks.decorate({ stageLabel: 'Stage: blind face-down cards' }, parts, ctx);
+const marker = document.querySelector('.palace-stage');
+assert.equal(marker.getAttribute('role'), 'status');
+assert.equal(marker.textContent, 'Stage: blind face-down cards');
+hooks.decorate({ stageLabel: 'Stage: hand' }, parts, ctx);
+assert.equal(document.querySelectorAll('.palace-stage').length, 1);
+assert.equal(marker.textContent, 'Stage: hand');
+console.log('Palace stage display passed');
