@@ -38,7 +38,7 @@ view = room.view(ann) if hasattr(room, "view") else None
 if view is not None:
     me = next(p for p in view["players"] if p["id"] == ann.id)
     check("badges in the view", me["badges"] == ann.badges)
-    check("badge list in game info", any(g["badges"] for g in view["games"]))
+    check("badge list in game info", any(g["badges"] for g in server.GAME_INFO))
 
 ann.played = 1
 room.remove_player(ann)

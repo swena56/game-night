@@ -181,7 +181,6 @@ button.shake { animation: shake .35s; }
 .logo.small { font-size: var(--fs-lg); }
 .tag { text-align: center; color: var(--muted); margin-top: 0; }
 .or { text-align: center; color: var(--muted); margin: 14px 0 4px; font-size: var(--fs-sm); }
-.solo { margin-top: 10px; }
 .code-input { text-transform: uppercase; letter-spacing: .3em; text-align: center; font-weight: 700; }
 
 /* lobby: room code, players, settings */
@@ -202,7 +201,6 @@ button.shake { animation: shake .35s; }
 .public-rooms summary { cursor: pointer; font-weight: bold; }
 .public-rooms .row input { min-width: 0; flex: 1; }
 .public-room-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-@media (min-width: 1100px) { #home .public-rooms { grid-column: 1 / -1; } }
 .settings { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: 0 10px; }
 .settings .putt-course-code { grid-column: 1 / -1; min-width: 0; }
 .putt-course-controls { display: flex; gap: 8px; }
@@ -297,9 +295,9 @@ body.calm .nudge { animation: none; box-shadow: 0 0 0 2px #ffb70388; }
   .game-tile .gicon { --gi: 40px; font-size: 22px; }
   .game-tile b { font-size: var(--fs-xs); }
   .game-tile b.long { font-size: 10.5px; letter-spacing: -.2px; }
-  .game-tile:not(.nofit) small { display: none; }
+  .game-tile:not(.nofit) small, .game-tile small.tile-best { display: none; }
   /* why a game doesn't fit sits as a pill over the icon's foot, so dimmed tiles stay the same height */
-  .game-tile small { font-size: 10px; position: absolute; top: 31px; left: 50%; transform: translateX(-50%); height: auto; max-width: calc(100% - 6px);
+  .game-tile small:not(.tile-best) { font-size: 10px; position: absolute; top: 31px; left: 50%; transform: translateX(-50%); height: auto; max-width: calc(100% - 6px);
     padding: 0 5px; border-radius: var(--r-pill); background: var(--panel); border: 1px solid color-mix(in srgb, var(--danger) 60%, var(--line)); }
   /* Start stays at the bottom of the screen however long the lobby is; the ⚙️ 💬 buttons sit above it */
   #lobby #startBtn { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 6px 24px #000a, 0 3px 12px var(--accent-a40); }
@@ -1916,7 +1914,7 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #lobby > .panel > .lobby-pick, #lobby .lobby-card { border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--field); }
   #lobby > .panel > .lobby-pick { padding: 4px 8px 12px; }
   #lobby .lobby-pick .game-tile { padding-inline: 3px; }
-  #lobby > .panel > .lobby-pick .picker-bar { background: var(--field); }
+  #lobby > .panel > .lobby-pick .picker-jump { background: var(--field); }
   #lobby .lobby-card { display: block; padding: 12px 14px; margin-bottom: 12px; }
   #lobby .lobby-card h3 { margin: 0 0 8px; }
   #lobby .players-card > h3::before { content: "👥 "; }
@@ -1959,7 +1957,6 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #home .home-art { grid-area: 1 / 2 / span 2 / span 2; height: clamp(110px, calc(100vh - 590px), 260px); margin: 0; }
   #home .home-card-bg { display: block; grid-row: 3 / 8; margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px;
     background: var(--field); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: var(--fs-sm); color: var(--table-accent); }
-  #home .home-card-bg:not(.you, .friends, .solo) { display: none; }
   #home .home-card-bg.you { grid-column: 1; } #home .home-card-bg.friends { grid-column: 2; } #home .home-card-bg.solo { grid-column: 3; }
   #home > .panel > :is(.name-row, #homeLevel, #createBtn, .or-join, .join-row, .solo-pick-row, .solo-go-row, .solo-more-row) {
     position: relative; z-index: 1; align-self: end; width: auto; margin: 14px 16px 0; }
@@ -1967,11 +1964,12 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #home #createBtn { grid-area: 4 / 2; } #home .or-join { grid-area: 5 / 2; } #home .join-row { grid-area: 6 / 2; }
   #home .solo-pick-row { grid-area: 4 / 3; } #home .solo-go-row { grid-area: 5 / 3; } #home .solo-more-row { grid-area: 6 / 3; }
   #home .or-solo { display: none; }
-  #home .home-shelf { display: block; grid-row: 8; margin-top: 12px; }
+  #home .public-rooms { grid-row: 8; margin-top: 12px; }
+  #home .home-shelf { display: block; grid-row: 9; margin-top: 12px; }
   #home .home-shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
   #home .home-shelf-head h3 { margin: 0; }
   #home #homeTiles { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); }
-  #home .home-foot { grid-row: 9; margin-top: 6px; }
+  #home .home-foot { grid-row: 10; margin-top: 6px; }
 }
 /* #357: keyboard hints only where there's likely a keyboard */
 .key-hint { display: none; }
@@ -1987,5 +1985,3 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
 .picker.as-list .game-tile small { display: block; position: static; transform: none; flex: none; height: auto; max-width: 40%; padding: 0; border: 0; background: none; font-size: var(--fs-xs); }
 .picker.as-list .game-tile :is(.tile-stars, .tile-new, .wishes) { position: static; flex: none; }
 .picker.as-list .game-tile .tile-unhide { position: static; }
-
-.game-tile.locked { opacity: .55; filter: grayscale(.65); cursor: not-allowed; }

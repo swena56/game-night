@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="preload" href="/fonts/baloo2-800-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
-  <script src="/emojifb.js"></script>
+  <script src="/emojifb.js" defer></script>
 </head>
 <body>
   <!-- LOADING (shown while rejoining a room, until the first update arrives) -->
@@ -45,7 +45,7 @@
       <div class="row solo-pick-row">
         <select id="soloGame" hidden></select>
         <button id="soloPick" class="solo-pick" title="Choose a game: search, sort, favourites" aria-haspopup="dialog"></button>
-        <select id="soloLevel"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+        <select id="soloLevel" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
       </div>
       <div class="row solo-row solo-go-row">
         <button id="soloBtn" class="big">🤖 Play solo</button>
@@ -57,11 +57,11 @@
       </div>
       <div class="or or-join">or join a friend</div>
       <div class="row join-row">
-        <input id="code" maxlength="4" placeholder="CODE" class="code-input" autocapitalize="characters">
+        <input id="code" maxlength="4" placeholder="CODE" class="code-input" autocapitalize="characters" aria-label="Room code" inputmode="text">
         <button id="joinBtn">Join</button>
       </div>
       <details id="publicRooms" class="public-rooms">
-        <summary>🌐 Find a public room</summary>
+        <summary>🌐 Find a public room <span id="publicRoomCount" class="hint"></span></summary>
         <p class="hint">Discover rooms on this server looking for players.</p>
         <div class="row"><input id="publicRoomSearch" type="search" placeholder="Search games or hosts" aria-label="Search public rooms"><button id="publicRoomRefresh" type="button">Refresh</button></div>
         <div id="publicRoomList" aria-live="polite"></div>
@@ -130,7 +130,7 @@
       <h3>Players<span id="playerCount" class="wide-only"></span></h3>
       <ul id="lobbyPlayers" class="plist"></ul>
       <div id="botRow" class="row">
-        <select id="botLevel"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+        <select id="botLevel" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
         <button id="addBotBtn">🤖 Add computer player</button>
         <button id="fillBtn" hidden></button>
       </div>
@@ -290,19 +290,8 @@
   <div id="floaters"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script>window.UI = {};</script>
-  <script src="/kit.js"></script>
-  <script src="/sfx.js"></script>
-  <script src="/fx2d.js"></script>
-  <script src="/patience.js"></script>
-  <script src="/gl3.js"></script>
-  <script src="/faces.js"></script>
-  <script src="/qr.js"></script>
-  <script src="/profile.js"></script>
   <script src="/games/css.js"></script>
   <script src="/games/list.js"></script>
-  <script src="/shell/lobby.js"></script>
-  <script src="/shell/over.js"></script>
-  <script src="/shell/prefs.js"></script>
-  <script src="/app.js"></script>
+  <script src="/shell/bundle.js"></script>
 </body>
 </html>

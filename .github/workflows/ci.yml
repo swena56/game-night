@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          python-version: "20"
+      - name: Run platform checks
+        run: python3 tests/platform_check.py
+      - name: Run feedback and catalog suites
+        run: |
+          python3 tests/feedback_admin_rules.py
+          python3 tests/feedback_http_inmemory.py
+          python3 tests/feedback_queue.py
+          python3 tests/catalog_rules.py
+      - name: Run Node unit tests
+        run: |
+          cd tests && npm ci --ignore-scripts
+          node feedback_admin_model.js
+          node feedback_admin_interactions.js
+          node shell_platform_test.js

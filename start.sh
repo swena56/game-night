@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/env bash
+#!/usr/bin/env bash
 # Game Night server control: start (default), stop, restart, status or log.
 # PORT selects the port; output goes to data/server.log.
 set -u

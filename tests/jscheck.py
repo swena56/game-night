@@ -2,6 +2,7 @@
 
 Also flags a function declared twice in the same block: the later declaration silently hoists over
 the earlier one (billiards once had two `rollTo`s, so drawing a ball called the sound function)."""
+import pathlib
 import re
 import sys
 
@@ -41,7 +42,7 @@ def check(src):
                 i += 1
             else:
                 return f"unterminated template from line {stack[-1][1]}"
-            prev_sig = "a"; continue
+            prev_sig = "{" if stack and stack[-1][0] == "${" else "a"; continue
         if ch == "/" and prev_sig in "(,=:[!&|?{};+-*%<>~^" :
             j = i + 1; in_class = False
             while j < n and (src[j] != "/" or in_class):
@@ -74,7 +75,7 @@ def check(src):
                     if c == "`": stack.pop(); i += 1; break
                     if src.startswith("${", i): stack.append(("${", line)); i += 2; break
                     i += 1
-                prev_sig = "a"; continue
+                prev_sig = "{" if stack and stack[-1][0] == "${" else "a"; continue
             if not stack or stack[-1][0] != "{": return f"unexpected }} at line {line} (open: {stack[-1] if stack else None})"
             stack.pop(); scopes.pop()
         if not ch.isspace():
@@ -82,9 +83,19 @@ def check(src):
         i += 1
     return f"unclosed {stack[-1]}" if stack else "ok"
 
+paths = sys.argv[1:]
+if not paths:
+    static_dir = pathlib.Path(__file__).resolve().parent.parent / "static"
+    paths = sorted(
+        str(p) for p in static_dir.rglob("*.js")
+        if "vendor" not in p.parts
+    )
 bad = 0
-for path in sys.argv[1:]:
+for path in paths:
     res = check(open(path, encoding='utf-8').read())
     bad += res != "ok"
-    print(f"{res:40} {path.split('/static/')[-1]}")
+    if res != "ok" or sys.argv[1:]:
+        print(f"{res:40} {path.split('/static/')[-1]}")
+if not bad and not sys.argv[1:]:
+    print(f"ok ({len(paths)} JS files checked)")
 sys.exit(1 if bad else 0)

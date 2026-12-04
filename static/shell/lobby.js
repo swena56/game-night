@@ -13,6 +13,11 @@ function fallbackCatalog() {
 }
 function loadCatalog() {
   if (catalog) return Promise.resolve(catalog);
+  const bundled = window.GAME_CATALOG;
+  if (bundled?.games?.length) {
+    if (bundled.families) familyOrder = bundled.families;
+    return Promise.resolve((catalog = bundled.games.map((g) => ({ category: '', family: '', min: 1, max: 6, ...g }))));
+  }
   return fetch('/api/games')
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((d) => { familyOrder = d.families || {}; return (catalog = d.games); })
@@ -131,7 +136,7 @@ function renderPickerGrid(pick, opts) {
   const sort = load('pickerSort') || 'type';
   const fits = (g) => !seated || (seated >= g.min && seated <= g.max);
   const fed = load('feedbackGames') || [], fedFilter = load('pickerFeedback');  // 'given' | 'none' | null
-  const shown = games.filter((g) => !hide(g) && (!query || g.name.toLowerCase().includes(query) || g.category.includes(query) || (g.family || '').toLowerCase().includes(query))
+  const shown = games.filter((g) => !hide(g) && (!query || g.name.toLowerCase().includes(query) || (g.category || '').includes(query) || (g.family || '').toLowerCase().includes(query))
     && (!onlyFits || fits(g) || g.id === current) && (!kind || g.category === kind || g.id === current)
     && (!fedFilter || !fed.includes(g.id) || g.id === current));
   const byId = (ids) => ids.map((id) => shown.find((g) => g.id === id)).filter(Boolean);
@@ -166,9 +171,7 @@ function renderPickerGrid(pick, opts) {
     const clearBtn = el('button', 'ghost', 'Clear filters');
     clearBtn.type = 'button';
     clearBtn.onclick = () => {
-      store('pickerKind', null); store('pickerFeedback', null); showHidden = false;
-      const search = document.getElementById('pickerSearch');
-      if (search) search.value = '';
+      store('pickerKind', null); store('pickerFeedback', null); store('pickerFits', false); showHidden = false;
       if (typeof opts.onClearFilters === 'function') opts.onClearFilters();
       else renderPickerGrid(pick, { ...opts, query: '', onlyFits: false, kind: null });
     };
@@ -180,6 +183,8 @@ function renderPickerGrid(pick, opts) {
     const gs = flat ? list : [...list].sort((a, b) => fits(b) - fits(a));
     if (!gs.length && !(cat && !sub && groups.some(([, l, c, s]) => s && c === cat && l.length))) continue;
     const head = el('div', sub ? 'picker-cat picker-sub' : 'picker-cat', label);
+    head.setAttribute('role', 'heading');
+    head.setAttribute('aria-level', sub ? '5' : '4');
     if (cat && !sub) {
       head.dataset.cat = cat;
       const inRoom = typeof S !== 'undefined' && S?.me && document.querySelector('#home')?.hidden;
@@ -201,7 +206,9 @@ function renderPickerGrid(pick, opts) {
       const back = el('span', 'tile-unhide', '👁️');
       back.title = back.ariaLabel = `Show ${g.name} in the list again`;
       back.setAttribute('role', 'button');
+      back.tabIndex = 0;
       back.onclick = (e) => { e.stopPropagation(); toggleHidden(g.id); redraw(); };
+      back.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleHidden(g.id); redraw(); } };
       b.append(back);
     }
   }
@@ -260,13 +267,23 @@ async function pickGameSheet({ title = '🎮 Choose a game', current = null, sea
     cards.setAttribute('aria-pressed', load('pickerKind') === 'cards');
     feedbackChip(fedBtn);
     renderPickerBar(bar, pick, draw);
-    renderPickerGrid(pick, { games, seated, current, query: find.value, redraw: draw, tile: (b, g) => { b.onclick = () => { chosen = g.id; ask.close?.(true); }; } });
+    renderPickerGrid(pick, {
+      games, seated, current, query: find.value, redraw: draw,
+      onClearFilters: () => { find.value = ''; draw(); },
+      tile: (b, g) => { b.onclick = () => { chosen = g.id; ask.close?.(true); }; },
+    });
   };
   find.oninput = draw;
+  pick.addEventListener('keydown', (e) => {
+    const dir = ARROWS[e.key], cur = document.activeElement;
+    if (!dir || !cur?.classList.contains('game-tile')) return;
+    e.preventDefault();
+    stepPicker(cur, dir);
+  });
   $('#modal').classList.add('sheet');
   const shown = ask('', { title, ok: 'Close', cancel: '', body });
   draw();
-  requestAnimationFrame(() => { fitPicker(pick); pick.querySelector('.game-tile.on')?.scrollIntoView?.({ block: 'center' }); });
+  requestAnimationFrame(() => { fitPicker(pick); pick.querySelector('.game-tile.on')?.scrollIntoView?.({ block: 'center' }); find.focus(); });
   await shown;
   $('#modal').classList.remove('sheet');
   return chosen;
@@ -441,7 +458,7 @@ function renderLobby() {
   const publicBtn = $('#roomPublicBtn');
   publicBtn.hidden = !host;
   publicBtn.setAttribute('aria-pressed', !!S.public);
-  publicBtn.textContent = S.public ? '🌐 Public room' : '🔒 Private room';
+  publicBtn.textContent = '🌐 Public room';
   publicBtn.onclick = () => quiet(act('set_public', { on: !S.public }));
   $('#roomPublicNote').textContent = S.public
     ? (S.settings.locked ? 'Locked rooms are hidden from the directory.' : 'Listed on this server, including during games.')
@@ -459,6 +476,7 @@ function renderLobby() {
   renderPickerBar($('#pickerBar'), pick, () => renderLobby());
   renderPickerGrid(pick, {
     games: S.games, seated, current: S.gameId, query: $('#pickerFind').value, onlyFits, redraw: () => renderLobby(),
+    onClearFilters: () => { $('#pickerFind').value = ''; renderLobby(); },
     tile: (b, g) => {
       const wishers = S.players.filter((p) => p.wish === g.id);
       if (S.me && wishers.some((p) => p.id === S.me.id)) b.classList.add('wished');
@@ -472,14 +490,13 @@ function renderLobby() {
       b.onclick = () => chooseLobbyGame(g.id);
     },
   });
-  fitPicker();
   if (focused && !pickerFolded) pick.querySelector(`[data-game="${focused}"]`)?.focus({ preventScroll: true });
   // the chosen game sits above its rules and settings; after the host picks one, bring it into view (#38, #39)
   const chosen = $('#gameChosen'); chosen.innerHTML = '';
   chosen.append(el('span', 'gicon', info.icon), el('b', '', info.name));
   const favs = load('favGames') || [], fav = favs.includes(S.gameId);
   const star = el('button', 'ghost-btn fav-btn' + (fav ? ' on' : ''), fav ? '★' : '☆');
-  star.title = fav ? 'Remove from your favourites' : 'Add to your favourites (kept on this device)';
+  star.title = star.ariaLabel = fav ? 'Remove from your favourites' : 'Add to your favourites (kept on this device)';
   star.setAttribute('aria-pressed', fav);
   star.onclick = () => { store('favGames', fav ? favs.filter((g) => g !== S.gameId) : [S.gameId, ...favs]); renderLobby(); };
   chosen.append(star);
@@ -527,7 +544,7 @@ function renderLobby() {
     if (p.id === S.host) li.append(el('span', '', '👑'));
     if (p.id === S.me.id && S.phase !== 'playing') {
       const edit = el('button', 'ghost-btn', '✏️');
-      edit.title = 'Change your name or colour';
+      edit.title = edit.ariaLabel = 'Change your name or colour';
       edit.onclick = editProfile;
       li.append(edit);
     }
@@ -544,7 +561,7 @@ function renderLobby() {
     if (p.bot) li.append(el('span', 'hint', `${p.bot} bot`));
     if (host && p.id !== S.me.id) {
       const x = el('button', 'ghost-btn', '✕');
-      x.title = p.bot ? 'Remove bot' : 'Remove player';
+      x.title = x.ariaLabel = p.bot ? 'Remove bot' : 'Remove player';
       x.onclick = async () => p.bot ? quiet(act('remove_bot', { bot: p.id }))
         : (await ask(`Remove ${p.name} from the room?`, { ok: 'Remove', danger: true })) && quiet(act('kick', { player: p.id }));
       li.append(x);

@@ -19,6 +19,8 @@ import pickle
 import random
 import re
 import secrets
+import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -37,7 +39,7 @@ from games import CATEGORIES, FAMILIES, GAME_INFO, GAME_LIST, GAMES, GameError
 from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
 from games.putt import DAILY_HOLES, course_preview, daily_course, parse_course_code
-from games import admin_auth, garden, implement, release, wordbomb, doodle_edits
+from games import admin_auth, garden, implement, release, server_feedback, server_profiles, wordbomb, doodle_edits
 from games.wordsmith import warm_up, words
 
 PORT = int(os.environ.get("PORT", 8000))
@@ -151,7 +153,12 @@ def allow_request(path, client):
                     del REQUEST_HITS[entry]
             NEXT_LIMIT_CLEANUP = now + 10
         if key not in REQUEST_HITS and len(REQUEST_HITS) >= 4096:
-            return 10
+            for entry, hits in list(REQUEST_HITS.items()):
+                if now - hits[-1] >= REQUEST_LIMITS[entry[0]][1]:
+                    del REQUEST_HITS[entry]
+            NEXT_LIMIT_CLEANUP = now + 10
+            if len(REQUEST_HITS) >= 4096:
+                return 10
         hits = REQUEST_HITS.setdefault(key, deque())
         while hits and now - hits[0] >= window:
             hits.popleft()
@@ -196,19 +203,53 @@ _world = None
 WORLD_SAVE = os.environ.get("WORLD_FILE") is not None   # the running server turns this on; tests that import server leave the real file alone
 
 
+def _read_world_file(path):
+    with open(path) as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid world board data")
+    return data
+
+
 def _world_boards():
     global _world
     if _world is None:
         try:
-            with open(WORLD_FILE) as f:
-                _world = json.load(f)
-            if not isinstance(_world, dict):
-                _world = {}
-        except (OSError, ValueError):
+            _world = _read_world_file(WORLD_FILE)
+        except FileNotFoundError:
             _world = {}
+        except (OSError, ValueError):
+            try:
+                _world = _read_world_file(WORLD_FILE + ".bak")
+            except (OSError, ValueError):
+                _world = {}
         if not WORLD_SAVE and os.environ.get("WORLD_FILE") is None:
             _world = {}   # imported by a test: start empty, never read or write the server's boards
     return _world
+
+
+def _write_world_file(boards):
+    os.makedirs(os.path.dirname(WORLD_FILE), exist_ok=True)
+    tmp = WORLD_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(boards, f, separators=(",", ":"))
+    if os.path.exists(WORLD_FILE):
+        try:
+            shutil.copy2(WORLD_FILE, WORLD_FILE + ".bak")
+        except OSError:
+            pass
+    os.replace(tmp, WORLD_FILE)
+
+
+def flush_world():
+    if not WORLD_SAVE:
+        return
+    with _world_lock:
+        if _world is not None:
+            try:
+                _write_world_file(_world)
+            except OSError as e:
+                print("world board save failed:", e, file=sys.stderr)
 
 
 def world_add(record, rows, at=None):
@@ -247,19 +288,18 @@ def world_add(record, rows, at=None):
         if not WORLD_SAVE:
             return True
         try:
-            os.makedirs(os.path.dirname(WORLD_FILE), exist_ok=True)
-            tmp = WORLD_FILE + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(boards, f, separators=(",", ":"))
-            os.replace(tmp, WORLD_FILE)
+            _write_world_file(boards)
         except OSError as e:
             print("world board save failed:", e, file=sys.stderr)
     return True
 
 
 def world_top(key):
-    board = _world_boards().get(key) if key else None
-    return {"label": board["label"], "kind": board["kind"], "rows": board["rows"]} if board else None
+    if not key:
+        return None
+    with _world_lock:
+        board = _world_boards().get(key)
+        return {"label": board["label"], "kind": board["kind"], "rows": list(board["rows"])} if board else None
 
 
 RECORD = ("wins", "played", "streak", "best_streak", "by_game", "points", "quits", "badges")  # survives leave + rejoin
@@ -318,7 +358,8 @@ def default_settings(game_id):
 # matched to a cause: frame-clock gaps, room saves and garbage-collector pauses.
 SLOW_FRAME, SLOW_SAVE, SLOW_GC, SLOW_BOT = 0.060, 0.040, 0.040, 0.100
 STATS = {"frame_gaps": deque(maxlen=3600), "frame_late": 0, "saves": deque(maxlen=100), "gc": deque(maxlen=200), "bots": deque(maxlen=300),
-         "streams": 0, "started": time.time(), "slow_logged": 0.0}
+         "streams": 0, "started": time.time(), "slow_logged": 0.0,
+         "http_4xx": 0, "http_5xx": 0, "rate_limited": 0, "sse_connects": 0, "sse_disconnects": 0}
 _gc_t0 = [0.0]
 STATS_LOCK = threading.Lock()
 
@@ -366,13 +407,20 @@ def health():
             rss = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // (1 << 20)
     except (OSError, ValueError):
         rss = None
-    gaps, saves, gcs, bots = list(STATS["frame_gaps"]), list(STATS["saves"]), list(STATS["gc"]), list(STATS["bots"])
+    snap = rooms_snapshot()
+    with STATS_LOCK:
+        gaps, saves, gcs, bots = list(STATS["frame_gaps"]), list(STATS["saves"]), list(STATS["gc"]), list(STATS["bots"])
+        streams, frame_late = STATS["streams"], STATS["frame_late"]
+        http_4xx, http_5xx, rate_limited = STATS["http_4xx"], STATS["http_5xx"], STATS["rate_limited"]
+        sse_connects, sse_disconnects = STATS["sse_connects"], STATS["sse_disconnects"]
     return {
         "uptime": round(time.time() - STATS["started"]),
-        "rooms": len(ROOMS), "playing": sum(1 for r in list(ROOMS.values()) if r.phase == "playing"),
-        "streams": STATS["streams"], "threads": threading.active_count(), "rssMB": rss,
+        "rooms": len(snap), "playing": sum(1 for _, r in snap if r.phase == "playing"),
+        "streams": streams, "threads": threading.active_count(), "rssMB": rss,
+        "http": {"4xx": http_4xx, "5xx": http_5xx, "rateLimited": rate_limited},
+        "sse": {"connects": sse_connects, "disconnects": sse_disconnects},
         "frameMs": {"p50": _pct(gaps, .5), "p95": _pct(gaps, .95), "max": _pct(gaps, 1), "n": len(gaps),
-                    "late": STATS["frame_late"]},
+                    "late": frame_late},
         "saveMs": {"last": round(saves[-1][0] * 1000, 1) if saves else None, "p95": _pct([s[0] for s in saves], .95),
                    "max": _pct([s[0] for s in saves], 1), "pickled": saves[-1][1] if saves else None,
                    "bytes": saves[-1][2] if saves else None},
@@ -427,6 +475,7 @@ class Room:
     def __getstate__(self):
         state = self.__dict__.copy()
         del state["cond"]
+        state.pop("_view_cache", None)
         state["_saved_at"] = time.time()
         return state
 
@@ -1184,6 +1233,8 @@ class Room:
         self.deadline = None
         self.game = game
         self.phase = "playing"
+        if hasattr(game, "frame"):
+            FRAME_WAKE.set()
         self.ready = set()
         self.votes = {}
         self.replay = []
@@ -1384,9 +1435,11 @@ class Room:
 
     # -- view
 
-    def view(self, p):
-        ghost = p.spectator or p.eliminated
-        see_all = ghost or self.phase == "over"
+    def _shared_view(self):
+        key = (self.version, len(self.players), self.phase, self.settings.get("game"))
+        hit = getattr(self, "_view_cache", None)
+        if hit and hit[0] == key:
+            return hit[1]
         v = {
             "code": self.code,
             "lan": lan_url(),
@@ -1395,18 +1448,15 @@ class Room:
             "public": self.public,
             "settings": self.settings,
             "gameId": self.settings["game"], "gameNo": self.game_no,
-            "games": GAME_INFO,
             "roomSettings": ROOM_SETTINGS_INFO,
             "host": self.host,
             "hostCategoryLevels": getattr(self.players.get(self.host), "category_progress", {}),
             "hostUnlockedGames": getattr(self.players.get(self.host), "unlocked_games", []),
             "hostAdmin": bool(getattr(self.players.get(self.host), "admin", False)),
             "turn": self.turn,
-            "timeLeft": max(0.0, self.deadline - (self.paused or time.time())) if self.deadline else None,
-            "paused": bool(self.paused), "canPause": self.can_pause(p), "hintsOk": self.hints_ok(),
+            "paused": bool(self.paused), "hintsOk": self.hints_ok(),
             "winner": self.winner,
             "reactions": self.reactions,
-            "log": [e for e in self.log if e["to"] is None or e["to"] == p.id or see_all][-80:],
             "players": [{
                 "id": o.id, "name": o.name, "color": o.color, "categoryLevels": getattr(o, "category_progress", {}), "icon": getattr(o, "icon", None), "look": getattr(o, "look", None), "elo": getattr(o, "elo", None), "spectator": o.spectator,
                 "watching": o.watching, "wish": o.wish,
@@ -1416,9 +1466,22 @@ class Room:
                 "played": o.played, "streak": o.streak, "best": o.best_streak, "byGame": o.by_game,
                 "points": o.points, "quits": o.quits, "badges": o.badges,
             } for o in (self.players[i] for i in self.order)],
-            "me": {"id": p.id, "name": p.name, "spectator": p.spectator,
-                   "eliminated": p.eliminated, "ghost": ghost},
+            "ready": sorted(self.ready),
+            "restart": getattr(self, "restart_votes", []) if self.phase == "playing" else [],
+            "restartNeeds": self.restart_needs() if self.phase == "playing" else [],
+            "votes": self.votes,
+            "playlistRevision": self.playlist_revision,
+            "playlist": {
+                "games": self.playlist,
+                "index": self.playlist_index,
+                "blocked": self.playlist_block() if self.phase != "playing" else None,
+            } if self.playlist else None,
+            "history": self.history[-15:],
+            "roomRecords": getattr(self, "room_records", {}),
+            "roundRecord": getattr(self, "round_record", None),
+            "hasReplay": len(self.replay) > 1,
         }
+        v["worldBoard"] = world_top((v["roundRecord"] or {}).get("key"))
         if self.phase == "lobby" and v["gameId"] == "putt":
             v["puttCourseInfo"] = course_preview(self.settings)
             if self.settings["course"] == "daily":
@@ -1426,23 +1489,23 @@ class Room:
                 v["puttDaily"] = {"date": date, "code": code}
         if self.phase == "lobby" and v["gameId"] == "keyclash" and self.settings["mode"] == "tug":
             v["keyclashTeams"] = self.game_for("keyclash").teams_for(self.seated())
+        if self.version > 0:
+            self._view_cache = (key, v)
+        return v
+
+    def view(self, p):
+        ghost = p.spectator or p.eliminated
+        see_all = ghost or self.phase == "over"
         hide_ghost_chat = self.phase == "playing" and not ghost
-        v["chat"] = [m for m in self.chat if not (m["ghost"] and hide_ghost_chat)][-50:]
-        v["ready"] = sorted(self.ready)
-        v["restart"] = getattr(self, "restart_votes", []) if self.phase == "playing" else []
-        v["restartNeeds"] = self.restart_needs() if self.phase == "playing" else []
-        v["votes"] = self.votes
-        v["playlistRevision"] = self.playlist_revision
-        v["playlist"] = {
-            "games": self.playlist,
-            "index": self.playlist_index,
-            "blocked": self.playlist_block() if self.phase != "playing" else None,
-        } if self.playlist else None
-        v["history"] = self.history[-15:]
-        v["roomRecords"] = getattr(self, "room_records", {})
-        v["roundRecord"] = getattr(self, "round_record", None)
-        v["worldBoard"] = world_top((v["roundRecord"] or {}).get("key"))
-        v["hasReplay"] = len(self.replay) > 1
+        v = {
+            **self._shared_view(),
+            "timeLeft": max(0.0, self.deadline - (self.paused or time.time())) if self.deadline else None,
+            "canPause": self.can_pause(p),
+            "log": [e for e in self.log if e["to"] is None or e["to"] == p.id or see_all][-80:],
+            "chat": [m for m in self.chat if not (m["ghost"] and hide_ghost_chat)][-50:],
+            "me": {"id": p.id, "name": p.name, "spectator": p.spectator,
+                   "eliminated": p.eliminated, "ghost": ghost},
+        }
         if self.game:
             gv = self.game.view(p)
             v["me"].update(gv.pop("me", {}))
@@ -1452,7 +1515,15 @@ class Room:
 
 ROOMS = {}
 ROOMS_LOCK = threading.Lock()
+SHUTDOWN = threading.Event()
+FRAME_WAKE = threading.Event()
 REPLAY_VIEWER = Player("Replay", "#888", spectator=True)
+
+
+def rooms_snapshot():
+    """Return a consistent snapshot of (code, room) pairs under ROOMS_LOCK."""
+    with ROOMS_LOCK:
+        return list(ROOMS.items())
 
 
 def clean_name(name):
@@ -1490,7 +1561,8 @@ def create_room(body):
 
 
 def get_room(code):
-    room = ROOMS.get(str(code or "").upper())
+    with ROOMS_LOCK:
+        room = ROOMS.get(str(code or "").upper())
     if not room:
         raise GameError("Room not found.")
     return room
@@ -1503,7 +1575,7 @@ def public_room_open(room):
 
 def public_rooms():
     rooms = []
-    for room in list(ROOMS.values()):
+    for _, room in rooms_snapshot():
         with room.cond:
             if not public_room_open(room):
                 continue
@@ -1650,393 +1722,33 @@ def replay(body):
                 "dropped": getattr(room, "replay_dropped", 0)}
 
 
-PROFILE_LOCK = threading.Lock()
+server_profiles.configure(sys.modules[__name__])
+PROFILE_LOCK = server_profiles.PROFILE_LOCK
+_profile_path = server_profiles._profile_path
+_profile_read = server_profiles._profile_read
+_seen_time = server_profiles._seen_time
+merge_profile = server_profiles.merge_profile
+profile_get = server_profiles.profile_get
+profile_fits = server_profiles.profile_fits
+profile_put = server_profiles.profile_put
 
 
-def _profile_path(body):
-    pid, key = body.get("id"), body.get("key")
-    if not (isinstance(pid, str) and len(pid) == 16 and all(c in "0123456789abcdef" for c in pid)):
-        raise GameError("Bad device id.")
-    if not (isinstance(key, str) and 16 <= len(key) <= 64 and key.replace("-", "").replace("_", "").isalnum() and key.isascii()):
-        raise GameError("Bad device key.")
-    return os.path.join(PROFILE_DIR, pid + ".json"), hashlib.sha256(key.encode()).hexdigest()
-
-
-def _profile_read(path, keyhash):
-    try:
-        with open(path, encoding="utf-8") as f:
-            saved = json.load(f)
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        return None  # a broken file: the next write replaces it
-    if not secrets.compare_digest(str(saved.get("keyhash", "")), keyhash):
-        raise GameError("That record belongs to another device.")
-    return saved.get("profile") if isinstance(saved.get("profile"), dict) else {}
-
-
-def _seen_time(k):
-    try:
-        return float(str(k).rsplit(":", 1)[1])
-    except (IndexError, ValueError):
-        return 0.0
-
-
-def merge_profile(old, new):
-    """Merge two copies of one device's record: the larger of each count (the smaller best for low-score games),
-    the union of badges, finished games and unlocks; anything else from the newer copy. Idempotent:
-    merging the result with either side again changes nothing."""
-    old = old if isinstance(old, dict) else {}
-    new = new if isinstance(new, dict) else {}
-    out = {**old, **new}
-    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-    old_cat = old.get("categoryXp") if isinstance(old.get("categoryXp"), dict) else {}
-    new_cat = new.get("categoryXp") if isinstance(new.get("categoryXp"), dict) else {}
-    out["categoryXp"] = {cat: max(0, *(num(v) or 0 for v in (old_cat.get(cat), new_cat.get(cat))))
-                         for cat, _ in CATEGORIES}
-    for k in ("xp", "lvl"):
-        vals = [v for v in (num(old.get(k)), num(new.get(k))) if v is not None]
-        if vals:
-            out[k] = max(vals)
-    if old.get("since") and new.get("since"):
-        out["since"] = min(str(old["since"]), str(new["since"]))
-    games = {}
-    og, ng = old.get("games") if isinstance(old.get("games"), dict) else {}, new.get("games") if isinstance(new.get("games"), dict) else {}
-    for gid in {**og, **ng}:
-        a, b = og.get(gid) if isinstance(og.get(gid), dict) else {}, ng.get(gid) if isinstance(ng.get(gid), dict) else {}
-        g = {**a, **b}
-        for k in ("played", "wins", "stars"):
-            vals = [v for v in (num(a.get(k)), num(b.get(k))) if v is not None]
-            if vals:
-                g[k] = max(vals)
-        if a.get("low") or b.get("low"):
-            g["low"] = True
-        if a.get("tried") or b.get("tried"):
-            g["tried"] = True
-        bests = [v for v in (num(a.get("best")), num(b.get("best"))) if v is not None]
-        if bests:
-            g["best"] = min(bests) if g.get("low") else max(bests)
-        if a.get("lastAt") or b.get("lastAt"):
-            g["lastAt"] = max(str(a.get("lastAt") or ""), str(b.get("lastAt") or ""))
-        if isinstance(a.get("data"), dict) or isinstance(b.get("data"), dict):
-            g["data"] = {**(a.get("data") if isinstance(a.get("data"), dict) else {}), **(b.get("data") if isinstance(b.get("data"), dict) else {})}
-        games[gid] = g
-    out["games"] = games
-    def benchmarks(profile):
-        value = profile.get("benchmarks")
-        return value if isinstance(value, dict) else {}
-
-    a_records, b_records = benchmarks(old), benchmarks(new)
-    records = {}
-    for key in a_records.keys() | b_records.keys():
-        sources = [value for value in (a_records.get(key), b_records.get(key)) if isinstance(value, dict)]
-        if not sources:
-            continue
-        valid = [source for source in sources if isinstance(source.get("recent"), list)]
-        if not valid:
-            continue
-        record = dict(valid[-1])
-        recent = {row[0]: row for source in valid for row in source["recent"]
-                  if isinstance(row, list) and len(row) == 3 and isinstance(row[0], str)
-                  and num(row[1]) is not None and num(row[2]) is not None}
-        record["recent"] = sorted(recent.values(), key=lambda row: (row[1], row[0]))[-5:]
-        if not record["recent"]:
-            continue
-        bests = [source["best"] for source in valid if num(source.get("best")) is not None]
-        if record.get("kind") in ("wins", "crew") and len(record["recent"]) == 5:
-            bests.append(sum(row[2] for row in record["recent"]))
-        if bests:
-            choose = min if record.get("kind") in ("lowPoints", "strokes", "time") else max
-            record["best"] = choose(bests)
-        if record.get("game") == "putt" and any("bestHoles" in source for source in valid):
-            record.pop("bestHoles", None)
-            for source in reversed(valid):
-                holes = source.get("bestHoles")
-                if (isinstance(holes, list) and len(holes) == DAILY_HOLES
-                        and all(type(strokes) is int and strokes > 0 for strokes in holes)
-                        and sum(holes) == record.get("best")):
-                    record["bestHoles"] = holes
-                    break
-        records[key] = record
-    if records:
-        out["benchmarks"] = dict(sorted(records.items(), key=lambda pair:
-                                        (pair[1]["recent"][-1][1], pair[0]))[-256:])
-
-    ob, nb = old.get("badges") if isinstance(old.get("badges"), dict) else {}, new.get("badges") if isinstance(new.get("badges"), dict) else {}
-    badges = {}
-    for k in {**ob, **nb}:
-        a, b = ob.get(k) if isinstance(ob.get(k), dict) else {}, nb.get(k) if isinstance(nb.get(k), dict) else {}
-        badges[k] = {**a, **b, "n": max(num(a.get("n")) or 0, num(b.get("n")) or 0)}
-    out["badges"] = badges
-    seen = {str(k) for x in (old, new) for k in (x.get("seen") if isinstance(x.get("seen"), list) else [])}
-    out["seen"] = sorted(seen, key=lambda k: (_seen_time(k), k))[-40:]
-    unl = [str(u) for x in (old, new) for u in (x.get("unl") if isinstance(x.get("unl"), list) else [])]
-    out["unl"] = list(dict.fromkeys(unl))
-    # per-room badge snapshots: this device's own copy, else the saved one (a cleared browser doesn't count badges twice)
-    if not (isinstance(new.get("snap"), dict) and new["snap"]) and isinstance(old.get("snap"), dict):
-        out["snap"] = old["snap"]
-    return out
-
-
-def profile_get(body):
-    path, keyhash = _profile_path(body)
-    with PROFILE_LOCK:
-        return {"profile": _profile_read(path, keyhash) or {}}
-
-
-def profile_fits(profile):
-    base = {key: value for key, value in profile.items() if key != "benchmarks"}
-    size = lambda value: len(json.dumps(value, separators=(",", ":")))
-    return size(base) <= PROFILE_MAX and size(profile.get("benchmarks", {})) <= BENCHMARK_MAX
-
-
-def profile_put(body):
-    path, keyhash = _profile_path(body)
-    prof = body.get("profile")
-    if not isinstance(prof, dict):
-        raise GameError("Send a record.")
-    if not profile_fits(prof):
-        raise GameError("That record is too big.")
-    with PROFILE_LOCK:
-        merged = merge_profile(_profile_read(path, keyhash), prof)
-        if not profile_fits(merged):
-            raise GameError("That record is too big.")
-        os.makedirs(PROFILE_DIR, exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"keyhash": keyhash, "at": time.time(), "profile": merged}, f, separators=(",", ":"))
-        os.replace(tmp, path)
-    return {"profile": merged}
-
-
-class FeedbackStorageError(Exception):
-    """The feedback status file needs repair before it can be read or changed."""
-
-
-FEEDBACK_LOCK = threading.Lock()
-def doodle_review_catalog():
-    """Stable identifiers survive drawing edits and library reordering."""
-    from games.doodle_art import ORIGINAL_DRAWINGS, RETIRED_INDICES
-    edits = doodle_edits.read_edits()
-    drawings = doodle_edits.apply_edits(ORIGINAL_DRAWINGS, edits)
-    return [{"id": doodle_edits.picture_id(ORIGINAL_DRAWINGS[i][0], category),
-             "index": i, "answer": answer, "category": category, "strokes": strokes,
-             "retired": i in RETIRED_INDICES}
-            for i, (answer, category, _aliases, strokes) in enumerate(drawings)]
-
-
-def doodle_review_marks():
-    try:
-        with open(DOODLE_REVIEW_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return {}
-    if not isinstance(data, dict):
-        raise ValueError("Drawing review data is invalid.")
-    return data
-
-
-def list_doodle_review():
-    with DOODLE_REVIEW_LOCK:
-        marks = doodle_review_marks()
-    return {"drawings": [{**d, "needs_fix": bool(marks.get(d["id"], False))} for d in doodle_review_catalog()]}
-
-
-def set_doodle_review(body):
-    drawing_id, needs_fix = body.get("id"), body.get("needs_fix")
-    if not isinstance(drawing_id, str) or type(needs_fix) is not bool or drawing_id not in {d["id"] for d in doodle_review_catalog()}:
-        raise GameError("Invalid drawing or review status.")
-    with DOODLE_REVIEW_LOCK:
-        marks = doodle_review_marks()
-        if needs_fix:
-            marks[drawing_id] = True
-        else:
-            marks.pop(drawing_id, None)
-        os.makedirs(os.path.dirname(os.path.abspath(DOODLE_REVIEW_FILE)), exist_ok=True)
-        tmp = DOODLE_REVIEW_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(marks, f, sort_keys=True)
-        os.replace(tmp, DOODLE_REVIEW_FILE)
-    return {"ok": True, "id": drawing_id, "needs_fix": needs_fix}
-
-
-_DRAWING_TOKEN = re.compile(r"[MLCQZ]|-?(?:\d+\.?\d*|\.\d+)")
-def validate_doodle_path(path):
-    if not isinstance(path, str) or not path or len(path) > 12000 or not re.fullmatch(r"[MLCQZ0-9.,\s-]+", path):
-        return False
-    tokens = _DRAWING_TOKEN.findall(path)
-    if not tokens or tokens[0] != "M" or _DRAWING_TOKEN.sub("", path).strip(" ,\t\r\n"):
-        return False
-    arity = {"M": 2, "L": 2, "Q": 4, "C": 6}
-    i, command, started = 0, None, False
-    while i < len(tokens):
-        if tokens[i] in "MLCQZ":
-            command = tokens[i]; i += 1
-            if command == "Z":
-                if not started: return False
-                command = None
-                continue
-        if command not in arity or (command != "M" and not started): return False
-        count = arity[command]
-        if i + count > len(tokens) or any(t in "MLCQZ" for t in tokens[i:i + count]): return False
-        if any(abs(float(t)) > 1000 for t in tokens[i:i + count]): return False
-        i += count
-        if command == "M": started, command = True, "L"
-    return started
-
-
-def save_doodle_edit(body):
-    from games.doodle import norm
-    drawing_id, answer, strokes = body.get("id"), body.get("answer"), body.get("strokes")
-    if not isinstance(drawing_id, str) or not isinstance(answer, str):
-        raise GameError("Invalid drawing or answer.")
-    answer = " ".join(answer.split())
-    if not answer or len(answer) > 40 or not norm(answer):
-        raise GameError("Enter an answer of up to 40 characters.")
-    if not isinstance(strokes, list) or not 1 <= len(strokes) <= 200 or sum(len(x) if isinstance(x, str) else 12001 for x in strokes) > 100000 or not all(validate_doodle_path(x) for x in strokes):
-        raise GameError("Draw at least one valid stroke (up to 200 strokes).")
-    with DOODLE_REVIEW_LOCK:
-        drawings = doodle_review_catalog()
-        drawing = next((d for d in drawings if d["id"] == drawing_id), None)
-        if not drawing: raise GameError("Drawing not found.")
-        from games.doodle_art import ORIGINAL_DRAWINGS, RETIRED_INDICES
-        edits = doodle_edits.read_edits()
-        current = doodle_edits.apply_edits(ORIGINAL_DRAWINGS, edits)
-        for i, (name, _category, aliases, _paths) in enumerate(current):
-            if i != drawing["index"] and i not in RETIRED_INDICES and norm(answer) in {norm(v) for v in [name, *aliases]}:
-                raise GameError("That answer is already used by another active drawing.")
-        edits[drawing_id] = {"answer": answer, "strokes": strokes}
-        path = doodle_edits.edits_file()
-        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(edits, f, ensure_ascii=False, sort_keys=True)
-        os.replace(tmp, path)
-    return {"ok": True, "restart_required": True}
-
-
-def submit_feedback(body):
-    kind = body.get("kind")
-    if kind not in FEEDBACK_KINDS:
-        raise GameError("Pick bug or suggestion.")
-    text = str(body.get("text") or "").strip()[:2000]
-    if len(text) < 5:
-        raise GameError("Please describe it in a few words.")
-    context = body.get("context") if isinstance(body.get("context"), dict) else {}
-    if kind == "table":
-        # a table submission carries its share code; it must be a table that builds, so the inbox only ever holds real candidates
-        from games.pinball_custom import build, decode_table
-        code = context.get("pinball_table")
-        if not isinstance(code, str) or len(code) > 8000:
-            raise GameError("Send the table's share code (up to 8,000 characters).")
-        parts = len(build(decode_table(code))[1]["items"])
-        context = {"pinball_table": code, "parts": parts}
-    elif len(json.dumps(context)) > 6000:
-        game = context.get("game") if isinstance(context.get("game"), str) else None
-        context = {"note": "details too large, dropped", **({"game": game} if game else {})}
-    request_id = body.get("request_id")
-    if request_id is not None and (not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id)):
-        raise GameError("Invalid feedback request ID.")
-    entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context, request_id=request_id)
-    if not entry.get("_replayed"):
-        print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
-    return {"ok": True, "id": entry["id"]}
-
-
-def clean_feedback_name(name):
-    return " ".join(str(name or "").split())[:16] or None
-
-
-def parse_feedback_line(line, number, seen):
-    """Reject damaged inbox lines instead of silently hiding reports."""
-    try:
-        entry = json.loads(line)
-    except json.JSONDecodeError as error:
-        raise FeedbackStorageError(f"Feedback inbox line {number} is invalid; restore or repair it before continuing.") from error
-    if not line.endswith("\n") or not isinstance(entry, dict) or type(entry.get("id")) is not int or entry["id"] <= 0:
-        raise FeedbackStorageError(f"Feedback inbox line {number} is invalid; restore or repair it before continuing.")
-    if entry["id"] in seen:
-        raise FeedbackStorageError(f"Feedback inbox line {number} has a duplicate ID; restore or repair it before continuing.")
-    seen.add(entry["id"])
-    return entry
-
-
-def append_feedback(kind, text, name, context, *, shots=None, request_id=None, **extra):
-    legacy_fingerprint = hashlib.sha256(json.dumps([kind, text, context.get("pinball_table") if kind == "table" else None]).encode()).hexdigest() if request_id else None
-    fingerprint = hashlib.sha256(json.dumps([kind, text, name, context], ensure_ascii=False,
-                                            sort_keys=True, separators=(",", ":")).encode()).hexdigest() if request_id else None
-    with FEEDBACK_LOCK:
-        previous = None
-        try:
-            size = os.path.getsize(FEEDBACK_FILE)
-            with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                next_id, seen = 1, set()
-                for number, line in enumerate(f, 1):
-                    entry = parse_feedback_line(line, number, seen)
-                    if request_id and entry.get("request_id") == request_id:
-                        previous = entry
-                    next_id = max(next_id, number + 1, entry["id"] + 1)
-        except FileNotFoundError:
-            size, next_id = 0, 1
-        except UnicodeDecodeError as error:
-            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
-        if previous is not None:
-            expected = fingerprint if previous.get("request_fingerprint_version") == 2 else legacy_fingerprint
-            if previous.get("request_fingerprint") != expected:
-                raise GameError("This request ID was already used for different feedback.")
-            return {**previous, "_replayed": True}
-        statuses = feedback_status()
-        while str(next_id) in statuses:
-            next_id += 1  # preserve status IDs from a newer or partially restored inbox
-        entry = {"id": next_id, "at": time.time(), "kind": kind, "text": text, "name": name, "context": context, **extra}
-        if request_id:
-            entry.update(request_id=request_id, request_fingerprint=fingerprint, request_fingerprint_version=2)
-        names = save_shots(next_id, shots or [])
-        try:
-            if names:
-                entry["images"] = names
-            line = json.dumps(entry, ensure_ascii=False) + "\n"
-            if size + len(line.encode("utf-8")) > FEEDBACK_MAX_BYTES:
-                raise CapacityError("The feedback inbox is full.")
-            with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
-                f.write(line)
-        except Exception:
-            delete_shots(names)
-            raise
-    return entry
-
-
-def feedback_status():
-    try:
-        with open(FEEDBACK_STATUS, encoding="utf-8") as f:
-            status = json.load(f)
-    except FileNotFoundError:
-        return {}
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.") from error
-    if (not isinstance(status, dict)
-            or any(not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key) for key in status)
-            or any(value not in ("open", "done") for value in status.values())):
-        raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.")
-    return status
-
-
-def list_feedback():
-    items = []
-    with FEEDBACK_LOCK:
-        status = feedback_status()
-        try:
-            with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                seen = set()
-                for number, line in enumerate(f, 1):
-                    e = parse_feedback_line(line, number, seen)
-                    e["status"] = status.get(str(e["id"]), "done" if e.get("imported_done") is True else "open")
-                    items.append(e)
-        except FileNotFoundError:
-            pass
-        except UnicodeDecodeError as error:
-            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
-    return {"items": items[::-1]}
+server_feedback.configure(sys.modules[__name__])
+FeedbackStorageError = server_feedback.FeedbackStorageError
+FEEDBACK_LOCK = server_feedback.FEEDBACK_LOCK
+DOODLE_REVIEW_LOCK = server_feedback.DOODLE_REVIEW_LOCK
+doodle_review_catalog = server_feedback.doodle_review_catalog
+doodle_review_marks = server_feedback.doodle_review_marks
+list_doodle_review = server_feedback.list_doodle_review
+set_doodle_review = server_feedback.set_doodle_review
+validate_doodle_path = server_feedback.validate_doodle_path
+save_doodle_edit = server_feedback.save_doodle_edit
+submit_feedback = server_feedback.submit_feedback
+clean_feedback_name = server_feedback.clean_feedback_name
+parse_feedback_line = server_feedback.parse_feedback_line
+append_feedback = server_feedback.append_feedback
+feedback_status = server_feedback.feedback_status
+list_feedback = server_feedback.list_feedback
 
 
 def save_listed_table(body):
@@ -2064,271 +1776,15 @@ def delete_listed_table(body):
     return {"ok": True}
 
 
-def set_feedback_status(body):
-    if body.get("status") not in ("open", "done") or type(body.get("id")) is not int:
-        raise GameError("Bad status.")
-    # Use the same validation and reopen behavior as the admin page.
-    return admin_update_feedback({"ids": [body["id"]], "status": body["status"]})
-
-
-def write_feedback_status(ids, value):
-    """Call with FEEDBACK_LOCK held."""
-    status = feedback_status()
-    status.update((str(i), value) for i in ids)
-    tmp = FEEDBACK_STATUS + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(status, f)
-    os.replace(tmp, FEEDBACK_STATUS)
-
-
-def admin_fields(body):
-    """The report fields the admin tool sent, checked and cleaned."""
-    fields = {}
-    if "kind" in body:
-        if body["kind"] not in FEEDBACK_KINDS:
-            raise GameError("Unknown kind of report.")
-        fields["kind"] = body["kind"]
-    if "text" in body:
-        text = body["text"].strip() if isinstance(body["text"], str) else ""
-        if not 5 <= len(text) <= 2000:
-            raise GameError("The report text needs 5 to 2,000 characters.")
-        fields["text"] = text
-    if "name" in body:
-        fields["name"] = clean_feedback_name(body["name"])
-    if "note" in body:
-        if not isinstance(body["note"], str) or len(body["note"].strip()) > 4000:
-            raise GameError("A note can be up to 4,000 characters.")
-        fields["note"] = body["note"].strip()
-    if "priority" in body:
-        if body["priority"] not in FEEDBACK_PRIORITIES:
-            raise GameError("Unknown priority.")
-        fields["priority"] = body["priority"]
-    if "touch" in body:   # 🔄 Refresh: stamps the report as changed now, so the feedback queue works on it again
-        if body["touch"] is not True:
-            raise GameError("Bad refresh.")
-        fields["touched_at"] = round(time.time(), 3)
-    if "verify" in body:   # a change is in place and waits for the maintainer to check it, then resolve the report
-        if type(body["verify"]) is not bool:
-            raise GameError("Bad check flag.")
-        fields["verify"] = body["verify"]
-    if "game" in body:
-        raw_game = body["game"]
-        game = "" if raw_game is None else raw_game.strip() if isinstance(raw_game, str) else None
-        if game is None or (game and game not in GAMES):
-            raise GameError("Unknown game.")
-        fields["game"] = game
-    return fields
-
-
-def decode_shots(value):
-    """The pasted screenshots as (extension, bytes), all checked before any is written."""
-    if not isinstance(value, list) or len(value) > SHOTS_PER_REPORT:
-        raise GameError(f"A report holds up to {SHOTS_PER_REPORT} screenshots.")
-    shots = []
-    for url in value:
-        head, _, data = url.partition(",") if isinstance(url, str) else ("", "", "")
-        ext = next((e for e, (ctype, _) in SHOT_TYPES.items() if head == f"data:{ctype};base64"), None)
-        try:
-            raw = base64.b64decode(data, validate=True) if ext else b""
-        except (binascii.Error, ValueError):
-            raw = b""
-        if not raw or not raw.startswith(SHOT_TYPES[ext][1]) or (ext == "webp" and raw[8:12] != b"WEBP"):
-            raise GameError("A screenshot must be a PNG, JPEG or WebP picture.")
-        if len(raw) > SHOT_MAX_BYTES:
-            raise GameError("A screenshot can be up to 2 MB.")
-        shots.append((ext, raw))
-    return shots
-
-
-def save_shots(report_id, shots):
-    """Call with FEEDBACK_LOCK held. Returns the new file names."""
-    if not shots:
-        return []
-    os.makedirs(SHOT_DIR, exist_ok=True)
-    with os.scandir(SHOT_DIR) as entries:
-        used = sum(e.stat().st_size for e in entries if e.is_file())
-    if used + sum(len(raw) for _, raw in shots) > SHOT_TOTAL_BYTES:
-        raise CapacityError("The screenshot folder is full. Remove some screenshots first.")
-    names = []
-    try:
-        for ext, raw in shots:
-            names.append(f"{report_id}-{secrets.token_hex(6)}.{ext}")
-            with open(os.path.join(SHOT_DIR, names[-1]), "wb") as f:
-                f.write(raw)
-    except OSError:
-        delete_shots(names)
-        raise
-    return names
-
-
-def delete_shots(names):
-    for name in names:
-        if SHOT_NAME.fullmatch(name):
-            try:
-                os.remove(os.path.join(SHOT_DIR, name))
-            except FileNotFoundError:
-                pass
-
-
-def admin_add_feedback(body):
-    fields = admin_fields({"kind": None, "text": None, **body})
-    if fields["kind"] == "table":
-        raise GameError("Table suggestions come from the pinball editor, which attaches the share code.")
-    game = fields.pop("game", "")
-    context = {"game": game} if game else {}
-    extra = {k: fields[k] for k in ("note", "priority") if fields.get(k)}
-    shots = decode_shots(body.get("add_images", []))
-    entry = append_feedback(fields["kind"], fields["text"], fields.get("name"), context, shots=shots, source="admin", **extra)
-    return {"ok": True, "id": entry["id"]}
-
-
-def import_feedback(body):
-    """Merge reports from another instance's inbox into this one (#274; fetch_feedback.py --merge). Each keeps
-    its text, time and details and remembers where it came from, so merging again adds only what is new."""
-    source, items = body.get("source"), body.get("items")
-    if not isinstance(source, str) or not source.strip() or len(source) > 60:
-        raise GameError("Name the inbox the reports come from.")
-    if not isinstance(items, list) or len(items) > 2000:
-        raise GameError("Send a list of up to 2,000 reports.")
-    for position, item in enumerate(items, 1):
-        if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
-            raise GameError(f"Invalid report ID at import position {position}.")
-        at = item.get("at")
-        if (item.get("kind") not in FEEDBACK_KINDS or not str(item.get("text") or "").strip()
-                or type(at) not in (int, float) or (type(at) is float and not math.isfinite(at))):
-            raise GameError(f"Invalid kind, text or time for imported report #{item['id']}.")
-    # Serialize the read, deduplication and append with all other inbox writes. A
-    # single scan also avoids rereading the whole file for every imported item.
-    with FEEDBACK_LOCK:
-        try:
-            size = os.path.getsize(FEEDBACK_FILE)
-            seen, have, line_count, max_id = set(), set(), 0, 0
-            with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                for line_count, line in enumerate(f, 1):
-                    entry = parse_feedback_line(line, line_count, seen)
-                    max_id = max(max_id, entry["id"])
-                    origin = entry.get("origin")
-                    if isinstance(origin, dict):
-                        have.add((origin.get("source"), origin.get("id")))
-        except FileNotFoundError:
-            size, line_count, max_id, have = 0, 0, 0, set()
-        except UnicodeDecodeError as error:
-            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
-        added, new_lines = [], []
-        next_id = max(line_count, max_id) + 1
-        statuses = feedback_status()
-        for item in sorted(items, key=lambda i: i["id"]):
-            kind, text, at = item.get("kind"), str(item.get("text") or "").strip()[:2000], item.get("at")
-            if (source, item["id"]) in have:
-                continue
-            context = item.get("context") if isinstance(item.get("context"), dict) else {}
-            if len(json.dumps(context)) > 10_000:
-                context = {"note": "details too large, dropped"}
-            extra = {"origin": {"source": source, "id": item["id"]}}
-            if item.get("status") == "done":
-                extra["imported_done"] = True
-            if item.get("priority") in FEEDBACK_PRIORITIES:
-                extra["priority"] = item["priority"]
-            if isinstance(item.get("note"), str) and item["note"].strip():
-                extra["note"] = item["note"].strip()[:4000]
-            while str(next_id) in statuses:
-                next_id += 1
-            report_id = next_id
-            next_id += 1
-            entry = {"id": report_id, "at": at, "kind": kind, "text": text,
-                     "name": clean_feedback_name(item.get("name")), "context": context, **extra}
-            new_lines.append(json.dumps(entry, ensure_ascii=False) + "\n")
-            have.add((source, item["id"]))
-            added.append(report_id)
-        if size + sum(len(line.encode("utf-8")) for line in new_lines) > FEEDBACK_MAX_BYTES:
-            raise CapacityError("The feedback inbox is full.")
-        if new_lines:
-            with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
-                f.writelines(new_lines)
-    return {"ok": True, "added": added}
-
-
-def admin_update_feedback(body):
-    """Change one report, or the status / priority / check flag of many at once. All of it is checked before anything is written."""
-    ids = body.get("ids")
-    if not isinstance(ids, list) or not ids or not all(type(i) is int for i in ids):
-        raise GameError("Pick at least one report.")
-    ids = set(ids)
-    status = body.get("status")
-    if "status" in body and status not in ("open", "done"):
-        raise GameError("Bad status.")
-    fields = admin_fields(body)
-    shots = decode_shots(body.get("add_images", []))
-    drop = body.get("remove_images", [])
-    if not isinstance(drop, list) or not all(isinstance(n, str) for n in drop):
-        raise GameError("Bad screenshot list.")
-    if len(ids) > 1 and (set(fields) - {"priority", "verify", "touched_at"} or shots or drop):
-        raise GameError("Only status, priority, the check flag and 🔄 Refresh can be changed on several reports at once.")
-    if status == "open":   # reopened: whatever was waiting to be checked didn't do it
-        fields["verify"] = False
-    with FEEDBACK_LOCK:
-        if status:
-            feedback_status()  # refuse before editing reports if the status file needs repair
-        try:
-            with open(FEEDBACK_FILE, encoding="utf-8") as f:
-                lines = f.readlines()
-        except FileNotFoundError:
-            lines = []
-        except UnicodeDecodeError as error:
-            raise FeedbackStorageError("Feedback inbox has invalid UTF-8; restore or repair it before continuing.") from error
-        seen = set()
-        entries = [parse_feedback_line(line, number, seen) for number, line in enumerate(lines, 1)]
-        known_ids = {e["id"] for e in entries}
-        if ids - known_ids:
-            raise GameError("Unknown report IDs: " + ", ".join(map(str, sorted(ids - known_ids))))
-        changed, added, dropped = False, [], []
-        for n, e in enumerate(entries):
-            if e.get("id") not in ids:
-                continue
-            new = {k: v for k, v in fields.items() if k != "game" and v != e.get(k, {"name": None, "verify": False}.get(k, ""))}
-            if "game" in fields:
-                ctx = e.get("context") if isinstance(e.get("context"), dict) else {}
-                if fields["game"] != (ctx.get("game") or ""):
-                    ctx = dict(ctx)
-                    if fields["game"]:
-                        ctx["game"] = fields["game"]
-                    else:
-                        ctx.pop("game", None)
-                    new["context"] = ctx
-            have = e.get("images", [])
-            if not new and not shots and not set(drop) & set(have):
-                continue
-            if "kind" in new and "table" in (new["kind"], e["kind"]):
-                raise GameError("A table suggestion can't change kind, and nothing else can become one.")
-            if shots or drop:   # one report only, and nothing after this can refuse the change
-                keep = [name for name in have if name not in drop]
-                if len(keep) + len(shots) > SHOTS_PER_REPORT:
-                    raise GameError(f"A report holds up to {SHOTS_PER_REPORT} screenshots.")
-                if ids - {e["id"]}:
-                    raise GameError("Screenshots change one report at a time.")
-                added = save_shots(e["id"], shots)
-                dropped = [name for name in have if name in drop]
-                new["images"] = keep + added
-            if "text" in new:
-                e.setdefault("original_text", e["text"])   # what the player actually wrote stays on record
-                if e.get("verify") and "verify" not in fields:   # reworded: the change waiting to be checked answered the old text
-                    new["verify"] = False
-            e.update(new, edited_at=time.time())
-            lines[n] = json.dumps(e, ensure_ascii=False) + "\n"
-            changed = True
-        if changed:
-            tmp = FEEDBACK_FILE + ".tmp"
-            try:
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.writelines(lines)
-                os.replace(tmp, FEEDBACK_FILE)
-            except OSError:
-                delete_shots(added)
-                raise
-            delete_shots(dropped)
-        if status:
-            write_feedback_status(sorted(ids), status)
-    return {"ok": True}
+set_feedback_status = server_feedback.set_feedback_status
+write_feedback_status = server_feedback.write_feedback_status
+admin_fields = server_feedback.admin_fields
+decode_shots = server_feedback.decode_shots
+save_shots = server_feedback.save_shots
+delete_shots = server_feedback.delete_shots
+admin_add_feedback = server_feedback.admin_add_feedback
+import_feedback = server_feedback.import_feedback
+admin_update_feedback = server_feedback.admin_update_feedback
 
 
 def implement_feedback(body):
@@ -2402,7 +1858,7 @@ _SAVED = {}   # code -> (room version, pickled room): an unchanged room isn't pi
 def save_rooms():
     t0 = time.perf_counter()
     data, fresh = {}, 0
-    for code, room in list(ROOMS.items()):
+    for code, room in rooms_snapshot():
         hit = _SAVED.get(code)
         if hit and hit[0] == room.version:
             data[code] = hit[1]
@@ -2423,8 +1879,14 @@ def save_rooms():
     for code in set(_SAVED) - set(data):
         del _SAVED[code]
     tmp = SAVE_FILE + ".tmp"
-    with open(tmp, "wb") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(SAVE_FILE)), exist_ok=True)
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         pickle.dump(data, f)
+    if os.path.exists(SAVE_FILE):
+        try:
+            shutil.copy2(SAVE_FILE, SAVE_FILE + ".bak")
+        except OSError:
+            pass
     os.replace(tmp, SAVE_FILE)
     dt = time.perf_counter() - t0
     STATS["saves"].append((dt, fresh, sum(map(len, data.values()))))
@@ -2452,34 +1914,55 @@ def check_restored(room):
         room.version += 1
 
 
+def _load_rooms_file(path):
+    with open(path, "rb") as f:
+        data = pickle.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid rooms save format")
+    return data
+
+
 def load_rooms():
     """Restore rooms saved by a previous run (our own file, written by save_rooms)."""
+    data = None
     try:
-        with open(SAVE_FILE, "rb") as f:
-            data = pickle.load(f)
-        for code, blob in data.items():
-            try:
-                room = pickle.loads(blob)
-            except Exception:
-                traceback.print_exc()
-                print(f"Could not restore room {code}; skipping it.")
-                continue
-            ROOMS[code] = room
-            check_restored(room)
+        data = _load_rooms_file(SAVE_FILE)
     except FileNotFoundError:
-        pass
+        return
     except Exception:
         traceback.print_exc()
-        print("Could not restore saved rooms; starting fresh.")
+        try:
+            data = _load_rooms_file(SAVE_FILE + ".bak")
+            print("Restored rooms from backup save file.")
+        except FileNotFoundError:
+            print("Could not restore saved rooms; starting fresh.")
+            return
+        except Exception:
+            traceback.print_exc()
+            print("Could not restore saved rooms; starting fresh.")
+            return
+    for code, blob in data.items():
+        try:
+            room = pickle.loads(blob)
+        except Exception:
+            traceback.print_exc()
+            print(f"Could not restore room {code}; skipping it.")
+            continue
+        with ROOMS_LOCK:
+            ROOMS[code] = room
+        check_restored(room)
 
 
 def ticker():
     last_saved, last_save_at = None, 0
-    while True:
-        time.sleep(0.25)
+    while not SHUTDOWN.is_set():
+        SHUTDOWN.wait(0.25)
+        if SHUTDOWN.is_set():
+            break
         now = time.time()
+        snap = rooms_snapshot()
         if now - last_save_at > 3:
-            snapshot = sorted((c, r.version) for c, r in list(ROOMS.items()))
+            snapshot = sorted((c, r.version) for c, r in snap)
             if snapshot != last_saved:
                 try:
                     save_rooms()
@@ -2487,7 +1970,7 @@ def ticker():
                 except Exception:
                     traceback.print_exc()
             last_save_at = now
-        for room in list(ROOMS.values()):
+        for _, room in snap:
             with room.cond:
                 if room.check_offline(now):
                     room.bump()
@@ -2536,7 +2019,18 @@ def frame_ticker():
     """60 fps for real-time games that define frame(now) (server-side physics, e.g. Air Hockey)."""
     step = 1 / 60
     last = due = time.time()
-    while True:
+    while not SHUTDOWN.is_set():
+        snap = rooms_snapshot()
+        active = [r for _, r in snap if r.phase == "playing" and not r.paused and hasattr(r.game, "frame")]
+        if not active:
+            FRAME_WAKE.clear()
+            # Re-check once after clearing so a game started concurrently isn't missed.
+            snap = rooms_snapshot()
+            active = [r for _, r in snap if r.phase == "playing" and not r.paused and hasattr(r.game, "frame")]
+            if not active:
+                FRAME_WAKE.wait(0.25)
+                last = due = time.time()
+                continue
         # Sleep to an absolute schedule: time spent on frames doesn't push every later frame back. After a
         # long stall, start the schedule again from now rather than running the missed frames in a burst.
         due += step
@@ -2545,17 +2039,16 @@ def frame_ticker():
             due = now
         if due > now:
             time.sleep(due - now)
+        if SHUTDOWN.is_set():
+            break
         now = time.time()
         gap, last = now - last, now
         STATS["frame_gaps"].append(gap)
         if gap > SLOW_FRAME:
             STATS["frame_late"] += 1
-            if any(r.phase == "playing" and hasattr(r.game, "frame") for r in list(ROOMS.values())):
-                slow(f"frame gap {gap * 1000:.0f} ms")
-        for room in list(ROOMS.values()):
-            game = room.game if room.phase == "playing" and not room.paused else None
-            if game is None or not hasattr(game, "frame"):
-                continue
+            slow(f"frame gap {gap * 1000:.0f} ms")
+        for room in active:
+            game = room.game
             with room.cond:
                 try:
                     if room.phase == "playing" and not room.paused and room.game is game and game.frame(now):
@@ -2571,20 +2064,107 @@ def frame_ticker():
 # Text files are worth gzipping (three.min.js: 600 KB → ~150 KB); images are already compressed.
 COMPRESSIBLE = ("text/", "application/json", "application/javascript", "application/manifest+json", "image/svg+xml")
 _STATIC_CACHE = {}  # path → (mtime, size, etag, raw bytes, gzipped bytes or None)
+_CACHE_LOCK = threading.Lock()
+_FINGERPRINT_SKIP_PREFIXES = ("/vendor/tesseract/",)
+_FINGERPRINT_SKIP_EXACT = {"/admin.html", "/feedback.html", "/pinball-editor.html", "/doodle-review.html"}
+
+
+_STATIC_FINGERPRINT = ("", 0.0)
+
+
+def _etag_match(header_val, etag):
+    if not header_val:
+        return False
+    return any(t.strip().removeprefix("W/") == etag for t in header_val.split(","))
+
+
+def static_fingerprint():
+    """Content/mtime hash of static/ (and RELEASE) for automatic Service Worker cache invalidation."""
+    global _STATIC_FINGERPRINT
+    now = time.time()
+    with _CACHE_LOCK:
+        fp, scanned = _STATIC_FINGERPRINT
+        if fp and now - scanned < 5:
+            return fp
+        files_snapshot = sorted(Handler.files.items())
+    h = hashlib.sha256()
+    if RELEASE:
+        h.update(RELEASE.encode())
+    for url_path, (fname, _) in files_snapshot:
+        if url_path in _FINGERPRINT_SKIP_EXACT or url_path.startswith(_FINGERPRINT_SKIP_PREFIXES):
+            continue
+        try:
+            st = os.stat(os.path.join(STATIC_DIR, fname))
+            h.update(f"{url_path}:{st.st_mtime_ns}:{st.st_size}\n".encode())
+        except OSError:
+            pass
+    fp = h.hexdigest()[:12]
+    with _CACHE_LOCK:
+        _STATIC_FINGERPRINT = (fp, now)
+    return fp
+
+
+def _make_cached_payload(raw, ctype):
+    etag = f'"{hashlib.sha256(raw).hexdigest()[:16]}"'
+    gz = zlib.compress(raw, 9, wbits=31) if ctype.startswith(COMPRESSIBLE) and len(raw) > 512 else None
+    return etag, raw, gz
+
+
+_GAMES_API_PAYLOAD = _make_cached_payload(
+    json.dumps({"games": GAME_LIST, "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()}},
+               separators=(",", ":")).encode("utf-8"),
+    "application/json",
+)
+_GAMES_INFO_PAYLOAD = _make_cached_payload(
+    json.dumps({"games": GAME_INFO}, separators=(",", ":")).encode("utf-8"),
+    "application/json",
+)
+_GAMES_LIST_JS_PAYLOAD = _make_cached_payload(
+    ("window.GAME_CATALOG=" + json.dumps({
+        "categories": CATEGORIES,
+        "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()},
+        "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max", "unlockLevel") if k in g}
+                  for g in GAME_LIST],
+    }, ensure_ascii=False, separators=(",", ":")) + ";").encode("utf-8"),
+    "text/javascript",
+)
+_GAMES_CSS_CACHE = [0.0, None]
+_SHELL_BUNDLE_FILES = (
+    "kit.js", "sfx.js", "fx2d.js", "patience.js", "gl3.js", "faces.js", "qr.js", "profile.js",
+    "shell/audio.js", "shell/feedback.js", "shell/lobby.js", "shell/over.js", "shell/prefs.js", "app.js",
+)
+_SHELL_BUNDLE_CACHE = [None, None]  # (key, (etag, raw, gz))
+
+
+def shell_bundle():
+    stats = tuple((f, st.st_mtime_ns, st.st_size)
+                  for f in _SHELL_BUNDLE_FILES
+                  for st in (os.stat(os.path.join(STATIC_DIR, f)),))
+    with _CACHE_LOCK:
+        if _SHELL_BUNDLE_CACHE[0] == stats and _SHELL_BUNDLE_CACHE[1] is not None:
+            return _SHELL_BUNDLE_CACHE[1]
+    parts = [static_body(f, "text/javascript")[1] for f in _SHELL_BUNDLE_FILES]
+    payload = _make_cached_payload(b";\n".join(parts) + b"\n", "text/javascript")
+    with _CACHE_LOCK:
+        _SHELL_BUNDLE_CACHE[:] = [stats, payload]
+    return payload
 
 
 def static_body(fname, ctype):
     """A static file's bytes, ETag and gzipped copy, read and compressed once per change of the file."""
     path = os.path.join(STATIC_DIR, fname)
     st = os.stat(path)
-    hit = _STATIC_CACHE.get(path)
-    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-        return hit[2:]
+    with _CACHE_LOCK:
+        hit = _STATIC_CACHE.get(path)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            return hit[2:]
     with open(path, "rb") as f:
         raw = f.read()
     gz = zlib.compress(raw, 9, wbits=31) if ctype.startswith(COMPRESSIBLE) and len(raw) > 512 else None
     entry = (st.st_mtime_ns, st.st_size, f'"{st.st_mtime_ns:x}-{st.st_size:x}"', raw, gz)
-    _STATIC_CACHE[path] = entry
+    if st.st_size <= 512 * 1024:
+        with _CACHE_LOCK:
+            _STATIC_CACHE[path] = entry
     return entry[2:]
 
 
@@ -2598,34 +2178,94 @@ class Handler(BaseHTTPRequestHandler):
     def gzip_ok(self):
         return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
 
+    _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+            "connect-src 'self'; media-src 'self' blob:; frame-ancestors 'self'")
+
+    def send_security_headers(self, *, csp=True, referrer="same-origin"):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", referrer)
+        if csp:
+            self.send_header("Content-Security-Policy", self._CSP)
+
     def log_message(self, fmt, *args):
         if LOG_REQUESTS:
             tls = "tls" if isinstance(self.connection, ssl.SSLSocket) else "plain"
-            print(f"{self.client_address[0]} {tls} {fmt % args} host={self.headers.get('Host') if self.headers else None}")
+            msg = re.sub(r"([?&]token=)[^&\s]+", r"\1REDACTED", fmt % args)
+            print(f"{self.client_address[0]} {tls} {msg} host={self.headers.get('Host') if self.headers else None}")
+
+    def _write_body(self, body):
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_cached(self, etag, raw, gz, ctype, *, cache_control="no-cache"):
+        if _etag_match(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            self.send_security_headers(csp=False)
+            self.end_headers()
+            return
+        body = gz if (gz is not None and self.gzip_ok()) else raw
+        self.send_response(200)
+        self.send_header("Content-Type", ctype if ctype.startswith(("image/", "font/")) else ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "Accept-Encoding")
+        if body is gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_security_headers(csp=False)
+        self.end_headers()
+        self._write_body(body)
 
     def send_script(self, text):
         """A script made on the spot: the page's lists that only the server knows."""
-        body = text.encode()
+        raw = text.encode()
+        gz = zlib.compress(raw, 6, wbits=31) if len(raw) > 512 and self.gzip_ok() else None
+        body = gz if gz is not None else raw
         self.send_response(200)
         self.send_header("Content-Type", "text/javascript; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("Vary", "Accept-Encoding")
+        if gz is not None:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_security_headers(csp=False)
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def send_json(self, status, data, *, retry_after=None, headers=()):
-        body = json.dumps(data).encode()
+        if status == 429:
+            with STATS_LOCK:
+                STATS["rate_limited"] += 1
+        elif 400 <= status < 500:
+            with STATS_LOCK:
+                STATS["http_4xx"] += 1
+        elif status >= 500:
+            with STATS_LOCK:
+                STATS["http_5xx"] += 1
+        raw = json.dumps(data).encode()
+        gz = zlib.compress(raw, 6, wbits=31) if len(raw) > 512 and self.gzip_ok() else None
+        body = gz if gz is not None else raw
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if not any(name.lower() == "cache-control" for name, _ in headers):
+            self.send_header("Cache-Control", "no-store")
         for name, value in headers:
             self.send_header(name, value)
+        if gz is not None:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
         if self.close_connection:
             self.send_header("Connection", "close")
+        self.send_security_headers(csp=False)
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def rate_limit_client(self):
         peer = ipaddress.ip_address(self.client_address[0])
@@ -2752,6 +2392,9 @@ class Handler(BaseHTTPRequestHandler):
         room's player token, and a table only ever affects the room that uploaded it. GAME_NIGHT_EDITOR=0 switches it off."""
         return os.environ.get("GAME_NIGHT_EDITOR") != "0"
 
+    def do_HEAD(self):
+        return self.do_GET()
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path in self.EDITOR_FILES and not self.editor_ok():
@@ -2772,11 +2415,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Bad request."})
             except GameError as e:
                 return self.send_json(400, {"error": str(e)})
-        if url.path in ("/api/admin/feedback", "/api/admin/image", "/api/admin/doodle-review"):
+        if url.path in ("/api/admin/feedback", "/api/admin/image", "/api/admin/doodle-review", "/api/admin/health"):
             if not self.admin_ok():
                 if self.admin_remote():
                     return self.send_json(401, {"error": "Sign in first."})
                 return self.send_json(404, {"error": "Not found"})
+            if url.path == "/api/admin/health":
+                return self.send_json(200, health())
             if url.path == "/api/admin/feedback":
                 try:
                     return self.send_json(200, {**list_feedback(), "remote": not self.admin_local()})
@@ -2808,37 +2453,71 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(403, {"error": "Health numbers are for the device running the server."})
             return self.send_json(200, health())
         if url.path == "/api/games":  # the catalogue for the home screen's game picker (#98)
-            return self.send_json(200, {"games": GAME_LIST, "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()}})
+            return self.send_cached(*_GAMES_API_PAYLOAD, "application/json")
+        if url.path == "/api/games/info":  # full per-game rules/settings, fetched once instead of over SSE
+            return self.send_cached(*_GAMES_INFO_PAYLOAD, "application/json", cache_control="public, max-age=3600")
         if url.path == "/api/public-rooms":
             return self.send_json(200, {"rooms": public_rooms()}, headers=(("Cache-Control", "no-store"),))
         if url.path == "/games/list.js":  # the games and their groups, loaded before app.js so the page never keeps its own copy
-            data = {
-                "categories": CATEGORIES,
-                "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()},
-                "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max", "unlockLevel") if k in g} for g in GAME_LIST],
-            }
-            return self.send_script(f"window.GAME_CATALOG={json.dumps(data, ensure_ascii=False)};")
+            return self.send_cached(*_GAMES_LIST_JS_PAYLOAD, "text/javascript")
         if url.path == "/games/css.js":  # which games have their own stylesheet (static/games/*.css): app.js needUI loads only those
-            if time.time() - Handler.scanned > 5:
-                Handler.files, Handler.scanned = static_files(), time.time()
-            names = sorted(p[7:-4] for p in self.files if p.startswith("/games/") and p.endswith(".css"))
-            return self.send_script("window.GAME_CSS = " + json.dumps(names) + ";\n")
+            with _CACHE_LOCK:
+                if time.time() - Handler.scanned > 5 or _GAMES_CSS_CACHE[1] is None:
+                    Handler.files, Handler.scanned = static_files(), time.time()
+                    names = sorted(p[7:-4] for p in Handler.files if p.startswith("/games/") and p.endswith(".css"))
+                    _GAMES_CSS_CACHE[:] = [Handler.scanned, _make_cached_payload(
+                        ("window.GAME_CSS = " + json.dumps(names) + ";\n").encode("utf-8"), "text/javascript")]
+                css_payload = _GAMES_CSS_CACHE[1]
+            return self.send_cached(*css_payload, "text/javascript")
+        if url.path == "/shell/bundle.js":
+            return self.send_cached(*shell_bundle(), "text/javascript")
         if url.path == "/api/events":
             return self.events(parse_qs(url.query))
-        if url.path not in self.files:
-            # a file added since the server started (e.g. a new static/gl3.js): rescan before giving up,
-            # at most every few seconds (a scanner probing random paths mustn't make every miss a disk walk)
-            if time.time() - Handler.scanned > 5:
+        with _CACHE_LOCK:
+            if url.path not in Handler.files and time.time() - Handler.scanned > 5:
                 Handler.files, Handler.scanned = static_files(), time.time()
-            if url.path not in self.files:
-                return self.send_json(404, {"error": "Not found"})
-        fname, ctype = self.files[url.path]
+            file_entry = Handler.files.get(url.path)
+        if not file_entry:
+            return self.send_json(404, {"error": "Not found"})
+        if url.path == "/sw.js":
+            with _CACHE_LOCK:
+                if time.time() - Handler.scanned > 5:
+                    Handler.files, Handler.scanned = static_files(), time.time()
+            fp = static_fingerprint()
+            etag = f'"sw-{fp}"'
+            if _etag_match(self.headers.get("If-None-Match"), etag):
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_security_headers(csp=False)
+                self.end_headers()
+                return
+            _, raw, _ = static_body("sw.js", "text/javascript")
+            sw_raw = re.sub(rb"const CACHE = '[^']*';", f"const CACHE = 'game-night-{fp}';".encode(), raw, count=1)
+            sw_gz = zlib.compress(sw_raw, 6, wbits=31) if len(sw_raw) > 512 and self.gzip_ok() else None
+            sw_body = sw_gz if sw_gz is not None else sw_raw
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(sw_body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Accept-Encoding")
+            if sw_gz is not None:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_security_headers(csp=False)
+            self.end_headers()
+            self._write_body(sw_body)
+            return
+        fname, ctype = file_entry
         etag, body, gz = static_body(fname, ctype)
-        # no-cache = the browser revalidates every time, but an unchanged file costs a tiny 304, not a download.
-        if etag in (self.headers.get("If-None-Match") or ""):
+        cache_control = ("public, max-age=86400"
+                         if url.path.startswith(("/vendor/", "/fonts/", "/icons/")) or url.path == "/tabletop-home.webp"
+                         else "no-cache")
+        if _etag_match(self.headers.get("If-None-Match"), etag):
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", cache_control)
+            self.send_security_headers(csp=ctype == "text/html")
             self.end_headers()
             return
         if gz is not None and self.gzip_ok():
@@ -2846,15 +2525,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype if ctype.startswith(("image/", "font/")) else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("ETag", etag)
         if RELEASE and url.path == "/":
             self.send_header("X-Game-Night-Release", RELEASE)
         self.send_header("Vary", "Accept-Encoding")
         if body is gz:
             self.send_header("Content-Encoding", "gzip")
+        self.send_security_headers(csp=ctype == "text/html")
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def send_shot(self, name):
         try:
@@ -2867,7 +2547,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", SHOT_TYPES[name.rsplit(".", 1)[1]][0])
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_security_headers(csp=False)
         self.send_header("Cache-Control", "private, no-store")
         self.end_headers()
         self.wfile.write(body)
@@ -2984,6 +2664,10 @@ class Handler(BaseHTTPRequestHandler):
     def stream_events(self, room, p):
         # The stream has no length: it ends when the connection closes.
         self.close_connection = True
+        try:
+            self.connection.settimeout(15)
+        except OSError:
+            pass
         # One gzip stream for the whole connection, flushed after every event: each view is mostly the same
         # as the one before, so after the first one an update costs a few dozen bytes instead of kilobytes.
         gz = zlib.compressobj(6, zlib.DEFLATED, 31) if self.gzip_ok() else None
@@ -2992,22 +2676,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.send_header("X-Accel-Buffering", "no")   # a reverse proxy must pass events through as they come
+        self.send_security_headers(csp=False, referrer="no-referrer")
         if gz:
             self.send_header("Content-Encoding", "gzip")
         self.end_headers()
         with room.cond:
             room.connected(p)
-            room.bump()
         with STATS_LOCK:
             STATS["streams"] += 1
+            STATS["sse_connects"] += 1
         last, last_fast = -1, room.fast_ver
-        sent_games = False
         try:
-            while True:
+            while not SHUTDOWN.is_set():
                 with room.cond:
                     if room.version == last and room.fast_ver == last_fast:
                         room.cond.wait(10)
-                    if room.code not in ROOMS or p.id not in room.players:
+                    if SHUTDOWN.is_set():
+                        break
+                    with ROOMS_LOCK:
+                        active = room.code in ROOMS
+                    if not active or p.id not in room.players:
+                        gone = b'event: gone\ndata: {"reason":"closed"}\n\n'
+                        if gz:
+                            gone = gz.compress(gone) + gz.flush(zlib.Z_SYNC_FLUSH)
+                        self.wfile.write(gone)
+                        self.wfile.flush()
                         break
                     payload = None
                     if room.version != last:
@@ -3019,11 +2712,6 @@ class Handler(BaseHTTPRequestHandler):
                             report_bug(f"view room={room.code} game={room.settings.get('game')}")
                             last = room.version
                             continue
-                        # The game catalogue (~45 KB) never changes while the server runs: send it once per
-                        # stream, and the page keeps it (app.js onState).
-                        if sent_games:
-                            del v["games"]
-                        sent_games = True
                         payload = json.dumps(v, separators=(",", ":"))
                     fast = room.fast if room.fast_ver != last_fast and room.phase == "playing" else None
                     last, last_fast = room.version, room.fast_ver
@@ -3043,9 +2731,9 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             with STATS_LOCK:
                 STATS["streams"] -= 1
+                STATS["sse_disconnects"] += 1
             with room.cond:
                 room.disconnected(p)
-                room.bump()
 
 
 def lan_ip():
@@ -3172,5 +2860,23 @@ if __name__ == "__main__":
     threading.Thread(target=frame_ticker, daemon=True).start()
     server = GameServer(("0.0.0.0", PORT), Handler)
     server.ssl_context = SSL_CONTEXT
+
+    def _request_shutdown(signum, _frame):
+        if not SHUTDOWN.is_set():
+            SHUTDOWN.set()
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+    for _sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(_sig, _request_shutdown)
+
     print(f"Game night running → {SCHEME}://localhost:{PORT}  (friends: {SCHEME}://{lan_ip()}:{PORT})")
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        SHUTDOWN.set()
+        try:
+            save_rooms()
+            flush_world()
+        except Exception:
+            traceback.print_exc()
+        server.server_close()

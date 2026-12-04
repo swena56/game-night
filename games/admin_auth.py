@@ -54,8 +54,27 @@ def _write_sessions(sessions):
 
 # token hash -> (expires, the password hash it was opened with); kept on disk, so a restart keeps a session
 _sessions = {}
+_sessions_mtime = None
 with _lock:
     _sessions = _read_sessions()
+    try:
+        _sessions_mtime = os.path.getmtime(SESSIONS_FILE)
+    except OSError:
+        _sessions_mtime = None
+
+
+def _sync_sessions():
+    global _sessions, _sessions_mtime
+    try:
+        mtime = os.path.getmtime(SESSIONS_FILE)
+    except OSError:
+        if _sessions_mtime is not None:
+            _sessions = {}
+            _sessions_mtime = None
+        return
+    if mtime != _sessions_mtime:
+        _sessions = _read_sessions()
+        _sessions_mtime = mtime
 
 
 def _hash(password, salt):
@@ -114,7 +133,8 @@ def login(password):
         for old in [t for t, (expires, _) in _sessions.items() if expires <= now]:
             del _sessions[old]
         while len(_sessions) >= MAX_SESSIONS:
-            del _sessions[next(iter(_sessions))]
+            earliest = min(_sessions, key=lambda k: _sessions[k][0])
+            del _sessions[earliest]
         _sessions[_key(token)] = (now + SESSION_SECONDS, saved[1].hex())
         _write_sessions(_sessions)
     return token
@@ -124,6 +144,7 @@ def valid(token):
     """A session ends after SESSION_SECONDS, at logout, or when the password is changed or removed. It survives a restart."""
     saved = stored()
     with _lock:
+        _sync_sessions()
         session = _sessions.get(_key(token))
     return bool(saved and session and session[0] > time.time() and session[1] == saved[1].hex())
 
@@ -136,6 +157,12 @@ def logout(token):
 
 def main(argv):
     if argv == ["--remove"]:
+        with _lock:
+            _sessions.clear()
+            try:
+                os.remove(SESSIONS_FILE)
+            except FileNotFoundError:
+                pass
         try:
             os.remove(PASSWORD_FILE)
             print("Password removed: the admin tool now opens only on the server's own device.")

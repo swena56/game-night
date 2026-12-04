@@ -136,13 +136,14 @@ def main():
         if report_ids:
             print(f"Updating feedback on {droplet['name']} (Droplet {droplet['id']}) to {status}.",
                   file=sys.stderr, flush=True)
+        container = os.environ.get("GAME_NIGHT_CONTAINER", "game-night-game-night-1")
         remote = shlex.join([
-            "docker", "exec", "game-night-game-night-1", "python", "-c",
+            "docker", "exec", container, "python", "-c",
             INBOX_SCRIPT, status, *map(str, sorted(set(report_ids))),
         ])
         response = subprocess.run(
             ssh_command(key) + ["-T", "-o", "BatchMode=yes", f"root@{address}", remote],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
             timeout=120, env=ssh_environment(),
         )
         data = json.loads(response.stdout)
@@ -162,6 +163,10 @@ def main():
         print(f"Feedback operation failed: {message}", file=sys.stderr)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         print(f"Feedback operation failed over SSH ({error.__class__.__name__}).", file=sys.stderr)
+        if getattr(error, "stderr", None):
+            err_text = error.stderr.decode("utf-8", errors="replace").strip()
+            if err_text:
+                print(err_text, file=sys.stderr)
         if report_ids:
             print("Fetch the inbox again to check whether any status updates took effect.", file=sys.stderr)
     return 1

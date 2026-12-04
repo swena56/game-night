@@ -25,7 +25,9 @@ LOG_CHUNK = 256 * 1024   # how much of a log one live-view request reads
 DROP_ENV = {"CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
             "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_NOTES_DIR",
-            "PORT", "ROOMS_FILE", "FEEDBACK_FILE", "AXE_DEBUG_FILE", "ADMIN_PASSWORD_FILE", "DIGITALOCEAN_TOKEN"}
+            "PORT", "ROOMS_FILE", "FEEDBACK_FILE", "FEEDBACK_STATUS", "SHOT_DIR", "AXE_DEBUG_FILE",
+            "ADMIN_PASSWORD_FILE", "ADMIN_NETWORK_FILE", "WORLD_FILE", "DOODLE_EDITS_FILE", "DOODLE_REVIEW_FILE",
+            "DIGITALOCEAN_TOKEN"}
 
 LOCK = threading.RLock()   # re-entrant: start and stop ask for statuses, which may end an overdue run
 _procs = {}   # report id -> Popen, for the runs this server process started
@@ -295,7 +297,8 @@ def _watch(proc, meta_path, job, text, report_id, repo):
     try:
         proc.communicate(text.encode(), timeout=MAX_SECONDS)
     except subprocess.TimeoutExpired:
-        _save(meta_path, {**job, "ended": "timed out"})
+        with LOCK:
+            _save(meta_path, {**job, "ended": "timed out"})
         _kill(proc.pid)
         proc.wait()
     _finish(meta_path, report_id, repo)

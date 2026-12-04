@@ -58,7 +58,8 @@ assert all(
 )
 
 page, app = read("static/index.html"), read("static/app.js")
-assert page.index("/games/list.js") < page.index("/app.js"), "the list must load before app.js"
+app_tag = "/shell/bundle.js" if "/shell/bundle.js" in page else "/app.js"
+assert page.index("/games/list.js") < page.index(app_tag), "the list must load before app.js"
 assert not re.search(r"const (SOLO_GAMES|SOLO_BOTS|CATEGORIES) = [\[{]\s*[\['\w]", app.replace("= CATALOG", "= x")), "a hand-written list is back in app.js"
 for name in ("static/index.html", "static/manifest.webmanifest"):
     assert not re.search(r"\d+\s*(</span>\s*)?games", read(name)), f"a fixed game count in {name}"

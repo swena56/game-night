@@ -24,7 +24,10 @@ def processes():
             port = next((os.fsdecode(e[5:]) for e in env if e.startswith(b'PORT=')), '8000')
             if port != PORT:
                 continue
-            server = any(a == 'server.py' or a == os.path.join(ROOT, 'server.py') for a in args)
+            server = (
+                any(os.path.basename(a) == 'server.py' for a in args)
+                or any(args[i:i + 2] == ['-m', 'server'] for i in range(len(args) - 1))
+            )
             watcher = any(os.path.basename(a) == 'watchmedo' for a in args) and 'auto-restart' in args
             if server:
                 found[pid] = watcher
@@ -59,9 +62,13 @@ def listening(pid):
 
 
 def main():
+    if len(sys.argv) < 2:
+        sys.exit('Usage: dev_server_processes.py <list|stop|ready PID>')
     if not os.path.isdir('/proc'):
         sys.exit('Cannot identify the development server: /proc is unavailable.')
     if sys.argv[1] == 'ready':
+        if len(sys.argv) < 3:
+            sys.exit('Usage: dev_server_processes.py ready PID')
         sys.exit(0 if listening(int(sys.argv[2])) else 1)
     found = processes()
     if sys.argv[1] == 'list':

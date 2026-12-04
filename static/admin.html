@@ -78,6 +78,7 @@
       <button id="signOut" hidden>🚪 Sign out</button>
       <span id="counts" class="hint"></span>
     </div>
+    <div id="healthBar" class="hint left" style="margin-top:8px" hidden></div>
     <div id="restartBox" role="status"></div>
     <div id="addBox"></div>
     <div class="row" style="margin-top:12px">
@@ -185,14 +186,14 @@
       const boot = dev.boot;
       if (!await save('/api/admin/restart', {}, 'Restarting…')) return;
       restarting = true; drawRestart();
-      let back = false, signedOut = false;
+      let back = false, wasSignedOut = false;
       for (let n = 0; n < 30 && !back; n++) {
         await new Promise((done) => setTimeout(done, 1000));
         // a restart ends every sign-in, so from another device the new server answers "Not found"; while it is down there is no answer
-        try { back = (await api('/api/admin/implement')).server.boot !== boot; } catch (e) { if (remote && [401, 404].includes(e.status)) back = signedOut = true; }
+        try { back = (await api('/api/admin/implement')).server.boot !== boot; } catch (e) { if (remote && [401, 404].includes(e.status)) back = wasSignedOut = true; }
       }
       restarting = false;
-      if (signedOut) { drawRestart(); return showLogin('The dev server restarted. Sign in again.'); }
+      if (wasSignedOut) { drawRestart(); return showLogin('The dev server restarted. Sign in again.'); }
       say(back ? 'The dev server restarted. Reload the game page and try the change.' : "⚠️ The dev server didn't come back. Look at data/server.log.");
       await loadJobs();
       drawRestart();
@@ -400,8 +401,28 @@
       select.replaceChildren(new Option('All games', '*'), new Option('No game', ''), ...games.map((g) => new Option(g, g)));
       select.value = [...select.options].some((o) => o.value === was) ? was : '*';
       render();
+      loadHealth();
       loadJobs();
       return true;
+    }
+    async function loadHealth() {
+      try {
+        const h = await api('/api/admin/health');
+        const up = h.uptime >= 3600 ? `${Math.floor(h.uptime / 3600)}h ${Math.floor((h.uptime % 3600) / 60)}m`
+          : h.uptime >= 60 ? `${Math.floor(h.uptime / 60)}m` : `${h.uptime}s`;
+        const parts = [
+          `🩺 Up ${up}`,
+          `${h.rooms} room${h.rooms === 1 ? '' : 's'} (${h.playing} playing)`,
+          `${h.streams} SSE`,
+          h.rssMB != null ? `${h.rssMB} MB` : null,
+          h.frameMs?.p95 != null ? `frame p95 ${h.frameMs.p95}ms` : null,
+          h.saveMs?.p95 != null ? `save p95 ${h.saveMs.p95}ms` : null,
+          h.http ? `4xx:${h.http['4xx']} 5xx:${h.http['5xx']} 429:${h.http.rateLimited}` : null,
+        ].filter(Boolean);
+        const bar = $('healthBar');
+        bar.textContent = parts.join(' · ');
+        bar.hidden = false;
+      } catch {}
     }
 
     // Send a change, then reload. Returns false (and says why) when the server refused it.
@@ -529,6 +550,11 @@
         const r = button('🔄 Refresh', () => update([i.id], { touch: true }, `#${i.id} refreshed: the feedback queue will take it up.`));
         r.title = 'Mark as changed now, so the feedback queue works on it again';
         more.append(r);
+      }
+      if (dev?.available && i.status === 'open' && i.kind !== 'table' && job?.state !== 'running') {
+        actions.append(button('🤖 Implement', async () => {
+          if (await save('/api/admin/feedback/implement', { id: i.id }, `Started Claude on #${i.id}.`)) await loadJobs();
+        }));
       }
       if (job?.state === 'running') {
         actions.append(button('⏹ Stop Claude', async () => {

@@ -43,22 +43,21 @@
         if (!r.ok) throw new Error(j.error);
         items = j.items;
       } catch (e) {
-        list.innerHTML = '';
-        list.append(el('p', 'empty', `🔒 ${e.message || "Can't load the inbox."} (Try http://localhost:8000/feedback.html on the device running the server.)`));
+        list.replaceChildren(el('p', 'empty', `🔒 ${e.message || "Can't load the inbox."} (Try http://localhost:8000/feedback.html on the device running the server.)`));
         return;
       }
       render();
     }
 
     function render() {
-      const bar = document.getElementById('filters'); bar.innerHTML = '';
+      const bar = document.getElementById('filters'); bar.replaceChildren();
       for (const [key, label] of FILTERS) {
         const count = items.filter((i) => match(i, key)).length;
         const b = el('button', key === filter ? 'on' : '', `${label} (${count})`);
         b.onclick = () => { filter = key; render(); };
         bar.append(b);
       }
-      const list = document.getElementById('list'); list.innerHTML = '';
+      const list = document.getElementById('list'); list.replaceChildren();
       const shown = items.filter((i) => match(i, filter));
       if (!shown.length) list.append(el('p', 'empty', 'Nothing here. 🎉'));
       for (const i of shown) {
