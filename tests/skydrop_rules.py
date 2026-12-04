@@ -95,6 +95,8 @@ check("a flyer that never steers misses most rings", miss.rings < f.rings, f"{mi
 
 # a miss resets the combo
 nxt = next(ring for ring in g.rings if ring[0] > f.depth)
+g.alts = []      # (#2164: no risky twin ring to fly through by accident, and no 🔰 charm to save the combo)
+f.charm = 0
 f.x, f.z = (nxt[1] + 4 if nxt[1] < 0 else nxt[1] - 4), nxt[2]
 tick(g, (nxt[0] - f.depth) / 12.5 + 0.1)
 check("missing a ring resets the combo", f.combo == 0, f"combo {f.combo}")
@@ -255,7 +257,8 @@ check("a non-true boost is ignored", g.flyers[0].boosts == 3)
 # a player who leaves mid-run doesn't stall the race or the winner
 r, g, ps = game(3)
 to_race(g)
-ps[2].eliminated = True
+g.on_leave(ps[2])
+check("on_leave marks done_at immediately", g.flyers[2].done_at > 0 and ps[2].eliminated)
 tick(g, 75)
 check("race ends with a quitter", r.phase == "over", r.phase)
 check("fast view is JSON", isinstance(json.dumps(g.fast_view(CLOCK[0])), str))
@@ -302,7 +305,7 @@ for lvl in (3, 4, 5):
             # the lane along the ring line stays clear: every non-pendulum hazard sits well off it
             lx, lz = M._line_xz(g.rings[j], ring, ring[0] - 6)
             for h in near:
-                if h[3] != M.PENDULUM_KIND and abs(h[1] - lx) < 2.99:
+                if h[3] != M.PENDULUM_KIND and h[3] not in M.BLADE_KINDS and abs(h[1] - lx) < 2.99:
                     ok = False
     check(f"level {lvl}: set pieces appear, with gaps", (3 in kinds or 0 in kinds) and ok)
 r, g, ps = game(2, hazards=False, dive=3)

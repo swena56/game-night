@@ -13,6 +13,18 @@ UI.yacht = (() => {
         <button id="yaRoll" class="primary big"></button>
         <p id="yaHint" class="hint"></p>
       </div>
+      <details class="ya-reference">
+        <summary>Category scoring examples</summary>
+        <ul>
+          <li><b>Ones–Sixes:</b> add only dice showing that number. For example, three 4s score 12 in Fours.</li>
+          <li><b>Full House:</b> exactly three of one number and two of another. 2, 2, 3, 3, 3 scores 13 (all dice).</li>
+          <li><b>Four of a Kind:</b> four or five matching dice; only four count. 4, 4, 4, 4, 6 scores 16.</li>
+          <li><b>Little Straight:</b> 1, 2, 3, 4, 5 scores 30.</li>
+          <li><b>Big Straight:</b> 2, 3, 4, 5, 6 scores 30.</li>
+          <li><b>Choice:</b> add all five dice. <b>Yacht:</b> five matching dice score 50.</li>
+        </ul>
+        <p>A roll that does not qualify scores 0 in that category.</p>
+      </details>
       <table id="yaCard" class="scores ya-card"></table>
     </div>`;
     side.innerHTML = `<div class="panel"><div id="yaStatus" class="seat-row"></div>

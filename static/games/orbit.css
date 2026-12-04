@@ -65,3 +65,6 @@
 .og-read { min-width: 6.5em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-align: center; }
 .og-same[hidden] { display: none; }
 #ogStroke.warn { color: #ffb0b0; }
+/* #2181 shield and practice controls */
+.og-practice[hidden] { display: none; }
+.og-practice { display: inline-flex; gap: 4px; align-items: center; }

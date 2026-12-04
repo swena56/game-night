@@ -42,11 +42,12 @@ UI.drift = (() => {
           <button data-p="up"><b>⬆ Climb</b><small></small></button>
           <button data-p="hold"><b>⏸ Hold</b><small></small></button>
           <button data-p="down"><b>⬇ Descend</b><small></small></button>
+          <button data-p="anchor" id="skAnchor" hidden title="Once a game: stay right where you are this turn"><b>⚓ Anchor</b><small></small></button>
         </div>
         <div class="sk-row"><button class="sk-burn ghost-btn" id="skBurn">🔥 Burner</button><button class="sk-go" id="skGo">✅ Lock in</button></div>
       </div>
       <p id="skHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>Pennants</h3><div id="skBoard" class="sk-board"></div></div>';
+    side.innerHTML = '<div class="panel"><h3>Pennants</h3><div id="skBoard" class="sk-board"></div><div id="skMore"></div></div>';
     $('skCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !canPick()) return;
       if (b.dataset.p) return choose(b.dataset.p);
@@ -141,7 +142,7 @@ UI.drift = (() => {
     if (ch !== pick) SND[ch]?.();
     pick = ch; controls();
   }
-  function lockIn() { if (!canPick()) return; ctx.sfx?.('pop'); ctx.quiet(ctx.act('fly', { choice: pick, burn })); controls(); }
+  function lockIn() { if (!canPick()) return; ctx.sfx?.('pop'); ctx.quiet(ctx.act('fly', { choice: pick, burn: pick === 'anchor' ? false : burn })); controls(); }
   function viewBtns() { const b = document.querySelector('.sk-view [data-v="fc"]'); b?.classList.toggle('on', forecastOn); }
 
   const optKey = () => pick + (burn ? '+' : '');
@@ -200,7 +201,20 @@ UI.drift = (() => {
     $('skBurn').disabled = !canPick() || !fuel;
     $('skGo').disabled = !canPick();
     $('skGo').classList.toggle('sk-ready', canPick());
-    $('skGo').textContent = locked() ? `✅ Locked: ${v.mine[0] === 'up' ? '⬆' : v.mine[0] === 'down' ? '⬇' : '⏸'}${v.mine[1] ? ' 🔥' : ''}` : '✅ Lock in';
+    $('skGo').textContent = locked() ? `✅ Locked: ${v.mine[0] === 'up' ? '⬆' : v.mine[0] === 'down' ? '⬇' : v.mine[0] === 'anchor' ? '⚓' : '⏸'}${v.mine[1] ? ' 🔥' : ''}` : '✅ Lock in';
+    const an = $('skAnchor'); if (an) an.hidden = !(me && v.anchors?.[me] > 0);   // #2187.11
+    // #2187: the gold pennant's countdown, the next wind shift, thermals, teams, and a recap
+    const more = $('skMore');
+    if (more) {
+      const bits = [];
+      if (v.gold) bits.push(`🏅 Gold pennant (+${v.goldPts}): ${v.gold.until - v.turn + 1} turn${v.gold.until - v.turn ? 's' : ''} left`);
+      bits.push(`🌬️ Winds shift in ${v.shiftIn} turn${v.shiftIn === 1 ? '' : 's'}`);
+      if (v.thermals?.length) bits.push('🔥 Drift through a thermal and you rise a layer');
+      if (v.teams) { const t = [0, 1].map((k) => v.seats.reduce((n, pid) => n + (v.team[pid] === k ? v.score[pid] : 0), 0)); bits.push(`🤝 Teams: 🔶 ${t[0]} · 🔷 ${t[1]}`); }
+      if (S.phase !== 'playing') bits.push('📋 ' + v.seats.map((pid) => `${ctx.player(pid)?.name ?? '?'}: 🚩${v.score[pid]} 🔥${v.burns?.[pid] ?? 0} 🌩${v.throws?.[pid] ?? 0}`).join(' · '));
+      const txt = bits.join(' · ');
+      if (more.textContent !== txt) { more.className = 'hint left'; more.textContent = txt; }
+    }
     $('skCtl').classList.toggle('sk-off', !amIn());
   }
 
@@ -568,7 +582,7 @@ UI.drift = (() => {
     let flags = [];
     function syncFlags() {
       const ps = D().pennants;
-      const key = JSON.stringify(ps);
+      const key = JSON.stringify([ps, D().gold, D().thermals]);
       if (key === syncFlags.key) return;
       syncFlags.key = key;
       for (const f of flags) scene.remove(f);
@@ -580,6 +594,18 @@ UI.drift = (() => {
         const zone = new T.Mesh(zoneGeo, zoneMat); zone.rotation.x = -Math.PI / 2; zone.position.y = 0.04; g.add(zone);
         g.position.set(cx(x), h, cz(y)); scene.add(g); return g;
       });
+      const gd = D().gold;   // 🏅 #2187.2
+      if (gd) {
+        const [x, y] = gd.at, g = new T.Group(), h = Math.max(0, (hAt(x, y) - 0.12) * 0.7);
+        const pole = new T.Mesh(poleGeo, poleMat); pole.position.y = 0.6; g.add(pole);
+        const flag = new T.Mesh(flagGeo, new T.MeshStandardMaterial({ color: 0xffc83d, side: T.DoubleSide, emissive: 0x7a5200, metalness: 0.5 })); flag.position.y = 1.08; flag.name = 'flag'; flag.scale.setScalar(1.3); g.add(flag);
+        const beam = new T.Mesh(beamGeo, new T.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.3, depthWrite: false, blending: T.AdditiveBlending })); beam.position.y = (alt(3) + 1) / 2; g.add(beam);
+        g.position.set(cx(x), h, cz(y)); scene.add(g); flags.push(g);
+      }
+      for (const [x, y] of D().thermals || []) {   // 🔥 #2187.6 a column of warm, shimmering air
+        const col = new T.Mesh(new T.CylinderGeometry(0.35, 0.5, alt(3) + 0.6, 12, 1, true), new T.MeshBasicMaterial({ color: 0xff8c3c, transparent: true, opacity: 0.14, depthWrite: false, side: T.DoubleSide }));
+        col.position.set(cx(x), Math.max(0, (hAt(x, y) - 0.12) * 0.7) + (alt(3) + 0.6) / 2, cz(y)); scene.add(col); flags.push(col);
+      }
     }
     // the storm: a dark cloud bank with flickers
     const storm = new T.Group();
@@ -713,7 +739,7 @@ UI.drift = (() => {
         b.ring.visible = id === S.me?.id;
       }
       // pennants wave
-      for (const f of flags) { const fl = f.getObjectByName('flag'); fl.rotation.y = Math.sin(now / 300 + f.position.x) * 0.35; }
+      for (const f of flags) { const fl = f.getObjectByName('flag'); if (fl) fl.rotation.y = Math.sin(now / 300 + f.position.x) * 0.35; }
       puffs.rotation.y += dt * 0.006;  // the clouds wheel slowly round the horizon
       // the storm
       storm.visible = !!v.storm;
@@ -802,6 +828,8 @@ UI.drift = (() => {
         g.fillRect(ox + x * k, oy + y * k, k - 1, k - 1);
       }
       const C = (x, y) => [ox + (x + 0.5) * k, oy + (y + 0.5) * k];
+      for (const [x, y] of v.thermals || []) { g.fillStyle = 'rgba(255,140,60,.28)'; g.beginPath(); g.arc(...C(x, y), k * 0.45, 0, 7); g.fill(); g.font = `${k * 0.5}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🔥', ...C(x, y)); }
+      if (v.gold) { const [x, y] = v.gold.at; g.fillStyle = 'rgba(255,200,40,.4)'; g.fillRect(ox + (x - 1) * k, oy + (y - 1) * k, 3 * k, 3 * k); g.font = `${k * 0.75}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏅', ...C(x, y)); }
       for (const [x, y] of v.pennants) {
         g.fillStyle = 'rgba(255,224,102,.25)'; g.fillRect(ox + (x - 1) * k, oy + (y - 1) * k, 3 * k, 3 * k);
         g.font = `${k * 0.7}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🚩', ...C(x, y));

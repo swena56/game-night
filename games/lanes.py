@@ -13,6 +13,7 @@ Ideas #898–#917 (server): pins in the pin deck rebound off the side kickbacks 
 ball that dies in the channel stops there, hard bots pick a ball weight for the oil, and every bot that is due
 bowls in the same tick.
 """
+import datetime
 import math
 import random
 import time
@@ -52,6 +53,12 @@ IDLE = 75             # seconds before a bowler who's ready but idle gets an aut
 KICK = LANE / 2 + 0.2 # #911 the side kickbacks round the pin deck (pins bounce off them)
 KICK_BOUNCE = 0.45
 DECK = HEAD - 0.35    # where the pin deck (and its kickbacks) starts
+BUMPER = 0.55         # #2174.8 a bumper sends the ball back with this much of its sideways speed
+# #2174 spare leaves by name (pin indexes: 0 the head pin, 1–2 the second row, 3–5 the third, 6–9 the back row)
+LEAVES = {"10 pin": [9], "7 pin": [6], "3-10": [2, 9], "2-7": [1, 6], "5-7": [4, 6], "6-10": [5, 9], "4-7": [3, 6],
+          "3-6-10": [2, 5, 9], "2-4-5-8 bucket": [1, 3, 4, 7], "1-2-10 washout": [0, 1, 9], "4-6": [3, 5], "7-10": [6, 9]}
+DRILL = 5             # leaves in a spare challenge
+ROLLOFFS = 3          # ⚔️ tied roll-offs before a draw
 
 
 def pin_spots():
@@ -65,7 +72,7 @@ def pin_spots():
 SPOTS = pin_spots()
 
 
-def roll(standing, start, angle, speed, spin, oil, record=True, weight=1):
+def roll(standing, start, angle, speed, spin, oil, record=True, weight=1, bumpers=False):
     """Roll a ball from (start, 0) at `angle` (radians, + is to the right) with `speed` 0..1 and `spin` -1..1
     (+ hooks to the left) at the pins still `standing` (a list of pin indices). Returns (knocked pin indices,
     tracks, gutter): tracks has "ball": [[x, y], ...] and "pins": [{k, s, f}] for each pin that moved."""
@@ -93,6 +100,9 @@ def roll(standing, start, angle, speed, spin, oil, record=True, weight=1):
                 vx -= spin * HOOK * hk * DT * min(1.0, (by - oil) / 2 + 0.3)
             bx += vx * DT
             by += vy * DT
+            if bumpers and not gutter and abs(bx) > LANE / 2 - BALL_R and by < DECK:   # 🛡️ off the bumper, back onto the lane
+                bx = math.copysign(LANE / 2 - BALL_R, bx)
+                vx = -vx * BUMPER
             if not gutter and abs(bx) > LANE / 2:
                 can_hook_back = by > oil and bx * spin > 0 and abs(bx) < LANE / 2 + LIP
                 if not can_hook_back:
@@ -275,7 +285,15 @@ class Lanes(Game):
         "frames": ("Frames", [(10, "10"), (5, "5")], 10),
         "oil": ("Oil", [("medium", "🛢️ Medium"), ("dry", "🏜️ Dry (big hook)"), ("slick", "💧 Slick (little hook)")], "medium"),
         "wear": ("Lane oil", [("on", "📉 Breaks down"), ("off", "Steady")], "on"),
+        # #2174
+        "mode": ("Mode", [("game", "Full game"), ("spares", f"🎯 Spare challenge: {DRILL} leaves, splits included"),
+                          ("practice", "🧪 Practice: pick a leave and roll at it as often as you like")], "game"),
+        "scoring": ("Winner", [("total", "Highest total"), ("match", "⚔️ Match play: most frames won")], "total"),
+        "bumpers": ("🛡️ Bumpers", [(False, "Off"), (True, "On: no gutter balls (beginners)")], False),
+        "saver": ("🎯 Spare saver", [(True, "On: once a game"), (False, "Off: traditional")], True),
+        "daily": ("📅 Daily leaves", [(False, "Off"), (True, "On: today's spare challenge, the same everywhere")], False),
     }
+    record_defaults = {"mode": "game", "scoring": "total", "bumpers": False, "saver": True, "daily": False}   # #2174
 
     finish_at = 0
 
@@ -300,8 +318,29 @@ class Lanes(Game):
             g.streak = 0
             g.splits, g.saved = [], []  # roll numbers: a first ball that left a split, a ball the spare saver finished
             g.oil = self.oil
+            if not self.s.get("saver", True):
+                g.saver = False
+            g.drills, g.leave = [], None
         r.deadline = self.idle_deadline(now)
         r.bot_at = 0
+        self.mode = self.s.get("mode", "game")
+        if self.mode == "spares":   # 🎯 everyone gets the same five leaves (today's, with 📅 daily on)
+            if self.s.get("daily"):
+                self.day = datetime.date.today().isoformat()
+                pick = random.Random(f"lanes-{self.day}")
+            else:
+                pick = rng
+            self.leaves = pick.sample(sorted(LEAVES), DRILL)
+            for p in seated:
+                p.g.leave, p.g.standing = self.leaves[0], list(LEAVES[self.leaves[0]])
+            r.add_log(f"🎯 Spare challenge: {', '.join(self.leaves)}. 10 a conversion, 1 a pin.", "big")
+            return
+        if self.mode == "practice":
+            for p in seated:
+                if p.bot:   # bots sit practice out
+                    p.g.done = True
+            r.add_log("🧪 Practice lane: pick a leave (or a full rack) and roll as often as you like.", "big")
+            return
         r.add_log(f"🎳 Lane Night: {self.nframes} frames each, everyone at once. 🌟 Frame {self.cosmic + 1} is the cosmic frame.", "big")
 
     def idle_deadline(self, now):
@@ -348,10 +387,12 @@ class Lanes(Game):
         return len(g.standing) < 10 and g.ball > 0
 
     def act(self, p, a):
-        if a.get("type") != "bowl":
-            raise GameError("Unknown action.")
         if p.id not in self.seats:
             raise GameError("You're not in this game.")
+        if a.get("type") in ("rack", "done") and getattr(self, "mode", "game") == "practice":
+            return self.practice(p, a)
+        if a.get("type") != "bowl":
+            raise GameError("Unknown action.")
         why = self.can_bowl(p)
         if why:
             raise GameError(why)
@@ -375,10 +416,92 @@ class Lanes(Game):
         """🛢️ Your lane's oil length right now: it wears off ball by ball, so the hook starts earlier as you go."""
         return getattr(p.g, "oil", self.oil)
 
-    def bowl(self, p, start, angle, speed, spin, saver=False, weight=1):
+    def practice(self, p, a):
+        """🧪 Practice: set up a leave by name (or "full") to roll at, or finish."""
+        g = p.g
+        if a["type"] == "done":
+            made = sum(d[2] for d in g.drills)
+            return self.room.finish(p, f"🧪 Practice over: {made} of {len(g.drills)} leaves converted.")
+        leave = a.get("leave")
+        if leave != "full" and leave not in LEAVES:
+            raise GameError("Pick a leave.")
+        if time.time() < g.busy - 0.3:
+            raise GameError("Wait for the pins to settle.")
+        g.leave = None if leave == "full" else leave
+        g.standing = list(range(10)) if leave == "full" else list(LEAVES[leave])
+
+    def drill(self, p, start, angle, speed, spin, weight):
+        """🎯 / 🧪 One ball at the leave set up: no frames, just did it go."""
         g = p.g
         before = list(g.standing)
-        knocked, tracks, gutter = roll(before, start, angle, speed, spin, self.oil_for(p), weight=weight)
+        knocked, tracks, gutter = roll(before, start, angle, speed, spin, self.oil_for(p), weight=weight, bumpers=bool(self.s.get("bumpers")))
+        left = [k for k in before if k not in knocked]
+        frames = max([len(tracks["ball"])] + [tr["s"] + len(tr["f"]) for tr in tracks["pins"]])
+        lands = time.time() + frames / 30
+        made = not left and g.leave is not None
+        g.drills.append([g.leave or "full", len(knocked), made])
+        word = "strike" if g.leave is None and not left else "spare" if made else None
+        if made:
+            self.room.add_log(f"🎯 {p.name} converts the {g.leave}!", "power", at=lands)
+            if self.is_split(before):
+                self.moment(f"🪓 {p.name} picks up the {g.leave}!", "gold", "good", at=lands)
+        self.shot_id += 1
+        g.shot = {"id": self.shot_id, "before": before, "knocked": knocked, "tracks": tracks, "frames": frames,
+                  "word": word, "saved": None, "gutter": gutter, "split": made and self.is_split(before)}
+        g.last = {"n": len(knocked), "word": word, "at": time.time(), "kmh": round((VMIN + (VMAX - VMIN) * speed) * WEIGHTS[weight][1] * 3.6, 1)}
+        g.busy = time.time() + frames / 30 + 1.2
+        g.woke = False
+        g.next_at = g.busy + random.uniform(0.6, 2.0)
+        self.room.deadline = self.idle_deadline(time.time())
+        if self.mode == "practice":
+            g.standing = list(LEAVES[g.leave]) if g.leave else list(range(10))
+            return
+        g.frame += 1
+        if g.frame >= len(self.leaves):
+            g.done = True
+            self.room.add_log(f"🏁 {p.name} finishes the challenge on {self.total(p)}.", "big", at=lands)
+            if all(o.g.done for o in self.players() if not o.eliminated):
+                self.finish_at = g.busy + 1.6
+        else:
+            g.leave = self.leaves[g.frame]
+            g.standing = list(LEAVES[g.leave])
+
+    def start_rolloff(self, tied, n):
+        """⚔️ #2174.16 a tie at the top: one ball each at a full rack, most pins wins."""
+        now = time.time()
+        self.rolloff = {"pids": [p.id for p in tied], "pins": {}, "n": n}
+        for p in tied:
+            g = p.g
+            g.done, g.standing, g.ball, g.shot = False, list(range(10)), 0, None
+            g.busy, g.next_at = now, now + random.uniform(2.0, 3.0)
+        self.room.deadline = self.idle_deadline(now)
+        self.moment(f"⚔️ ROLL-OFF{f' {n}' if n > 1 else ''}! {' vs '.join(p.name for p in tied)}: one ball each, most pins wins.", "gold", "alarm")
+
+    def rolloff_ball(self, p, start, angle, speed, spin, weight):
+        g = p.g
+        knocked, tracks, gutter = roll(list(range(10)), start, angle, speed, spin, self.oil_for(p), weight=weight, bumpers=bool(self.s.get("bumpers")))
+        frames = max([len(tracks["ball"])] + [tr["s"] + len(tr["f"]) for tr in tracks["pins"]])
+        lands = time.time() + frames / 30
+        self.rolloff["pins"][p.id] = len(knocked)
+        self.shot_id += 1
+        g.shot = {"id": self.shot_id, "before": list(range(10)), "knocked": knocked, "tracks": tracks, "frames": frames,
+                  "word": "strike" if len(knocked) == 10 else None, "saved": None, "gutter": gutter}
+        g.last = {"n": len(knocked), "word": g.shot["word"], "at": time.time(), "kmh": 0}
+        g.busy = time.time() + frames / 30 + 1.2
+        g.done = True
+        self.room.add_log(f"⚔️ {p.name} rolls off: {len(knocked)}.", "power", at=lands)
+        if all(pid in self.rolloff["pins"] for pid in self.rolloff["pids"] if pid in self.room.players and not self.room.players[pid].eliminated):
+            self.finish_at = g.busy + 1.6
+
+    def bowl(self, p, start, angle, speed, spin, saver=False, weight=1):
+        g = p.g
+        ro = self.__dict__.get("rolloff")
+        if ro and p.id in ro["pids"] and p.id not in ro["pins"]:
+            return self.rolloff_ball(p, start, angle, speed, spin, weight)
+        if getattr(self, "mode", "game") != "game":
+            return self.drill(p, start, angle, speed, spin, weight)
+        before = list(g.standing)
+        knocked, tracks, gutter = roll(before, start, angle, speed, spin, self.oil_for(p), weight=weight, bumpers=bool(self.s.get("bumpers")))
         left = [k for k in before if k not in knocked]
         saved = None
         if saver and len(left) == 1:
@@ -445,7 +568,7 @@ class Lanes(Game):
             g.standing = left
         self.shot_id += 1
         g.shot = {"id": self.shot_id, "before": before, "knocked": knocked, "tracks": tracks, "frames": frames,
-                  "word": word, "saved": saved, "gutter": gutter}
+                  "word": word, "saved": saved, "gutter": gutter, "split": word == "spare" and self.is_split(before)}
         kmh = round((VMIN + (VMAX - VMIN) * speed) * WEIGHTS[weight][1] * 3.6, 1)  # the ball speed metric (#131)
         g.last = {"n": n, "word": word, "at": time.time(), "kmh": kmh}
         g.top = max(getattr(g, "top", 0), kmh)
@@ -488,19 +611,72 @@ class Lanes(Game):
         return any(b - a > SPACE * 1.4 for a, b in zip(xs, xs[1:]))
 
     def total(self, p):
+        if getattr(self, "mode", "game") != "game":
+            return sum(d[1] + 10 * d[2] for d in getattr(p.g, "drills", []))
         s = [v for v in score(p.g.rolls, self.nframes, self.cosmic) if v is not None]
         return s[-1] if s else 0
+
+    def frames_won(self):
+        """⚔️ Match play: who had the best score in each frame (ties: nobody)."""
+        ps = [p for p in self.players() if not p.eliminated]
+        won = {p.id: 0 for p in ps}
+        per = {}
+        for p in ps:
+            cum = score(p.g.rolls, self.nframes, self.cosmic)
+            per[p.id] = [None if v is None else v - (cum[f - 1] if f and cum[f - 1] is not None else 0) for f, v in enumerate(cum)]
+        for f in range(self.nframes):
+            vals = {pid: fr[f] for pid, fr in per.items() if f < len(fr) and fr[f] is not None}
+            if len(vals) == len(ps) and len(ps) > 1:
+                top = max(vals.values())
+                best = [pid for pid, v in vals.items() if v == top]
+                if len(best) == 1:
+                    won[best[0]] += 1
+        return won
+
+    def stats(self, p):
+        """#2174.6/10/20 first-ball average, marks in a row (strikes and spares), spares made of chances."""
+        frames = frame_rolls(p.g.rolls, self.nframes)
+        firsts = [fr[0] for fr in frames if fr]
+        marks, made, chances = 0, 0, 0
+        for fr in frames:
+            if not fr:
+                continue
+            if fr[0] == 10:
+                marks += 1
+            elif len(fr) >= 2:
+                chances += 1
+                if fr[0] + fr[1] == 10:
+                    made += 1
+                    marks += 1
+                else:
+                    marks = 0
+        return {"fba": round(sum(firsts) / len(firsts), 1) if firsts else 0, "marks": marks, "conv": [made, chances]}
 
     def finish_game(self):
         r = self.room
         ps = [p for p in self.players() if not p.eliminated]
         if not ps:
             return r.finish(None, "Everyone left.")
-        ranked = sorted(ps, key=self.total, reverse=True)
+        match = self.s.get("scoring") == "match" and getattr(self, "mode", "game") == "game" and len(ps) > 1
+        fw = self.frames_won() if match else {}
+        key = (lambda p: (fw.get(p.id, 0), self.total(p))) if match else self.total
+        ranked = sorted(ps, key=key, reverse=True)
         top = self.total(ranked[0])
-        tied = [p for p in ranked if self.total(p) == top]
+        tied = [p for p in ranked if key(p) == key(ranked[0])]
         if len(tied) > 1:
+            ro = self.__dict__.get("rolloff")
+            if ro and all(p.id in ro["pins"] for p in tied):
+                best = max(ro["pins"][p.id] for p in tied)
+                still = [p for p in tied if ro["pins"][p.id] == best]
+                if len(still) == 1:
+                    return r.finish(still[0], f"⚔️ {still[0].name} wins the roll-off with {best} and Lane Night!")
+                if ro["n"] < ROLLOFFS:
+                    return self.start_rolloff(still, ro["n"] + 1)
+            elif not ro and getattr(self, "mode", "game") == "game":
+                return self.start_rolloff(tied, 1)
             return r.finish(None, f"🤝 A tie on {top} between {' & '.join(p.name for p in tied)}.", draw=True)
+        if match:
+            return r.finish(ranked[0], f"⚔️ {ranked[0].name} wins match play, {fw[ranked[0].id]} frames won!")
         if len(ps) == 1:
             return r.finish(ranked[0], f"🎳 {ranked[0].name} bowls a {top}!")
         return r.finish(ranked[0], f"🏆 {ranked[0].name} wins Lane Night with {top}!")
@@ -639,7 +815,9 @@ class Lanes(Game):
             g = o.g
             rows.append({"id": o.id, "frames": frame_rolls(g.rolls, self.nframes), "cum": score(g.rolls, self.nframes, self.cosmic),
                          "frame": g.frame, "ball": g.ball, "done": g.done, "standing": g.standing, "saver": g.saver,
-                         "last": g.last, "splits": list(getattr(g, "splits", None) or []), "saved": list(getattr(g, "saved", None) or []), "total": self.total(o), "top": getattr(g, "top", 0)})
+                         "last": g.last, "splits": list(getattr(g, "splits", None) or []), "saved": list(getattr(g, "saved", None) or []), "total": self.total(o), "top": getattr(g, "top", 0),
+                         "stats": self.stats(o), "drills": list(getattr(g, "drills", None) or []), "leave": getattr(g, "leave", None)})
+        ro = self.__dict__.get("rolloff")
         me = p.g if p.id in self.seats else None
         why = self.can_bowl(p) if me is not None else "Watching."
         return {"lanes": {
@@ -650,4 +828,8 @@ class Lanes(Game):
             "spare": bool(me is not None and self.spare_ball(me)), "saver": bool(me is not None and me.saver),
             "wait": why, "busyIn": max(0.0, round(me.busy - time.time(), 2)) if me is not None else 0,
             "lane": {"w": LANE, "head": HEAD, "pit": PIT, "pinR": PIN_R, "ballR": BALL_R, "spots": SPOTS},
+            "mode": getattr(self, "mode", "game"), "leaves": getattr(self, "leaves", None), "leaveNames": {k: v for k, v in LEAVES.items()},
+            "day": getattr(self, "day", None), "bumpers": bool(self.s.get("bumpers")), "match": self.s.get("scoring") == "match",
+            "fw": self.frames_won() if self.s.get("scoring") == "match" else None,
+            "rolloff": {"pids": ro["pids"], "pins": ro["pins"], "n": ro["n"]} if ro else None,
         }}

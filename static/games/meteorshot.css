@@ -11,7 +11,7 @@
 .meteor-pop.good { color: #9bffb5; }
 .meteor-pop.gold { color: #ffd866; font-size: 32px; box-shadow: 0 0 24px #ffc85780; }
 .meteor-pop.miss { color: #ff9b9b; }
-.meteor-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; gap: 10px; align-items: center; }
+.meteor-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto auto; gap: 10px; align-items: center; }
 .meteor-controls label { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.2em; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; }
 .meteor-controls label b { text-align: right; font-variant-numeric: tabular-nums; }
 .meteor-controls input { min-width: 0; width: 100%; height: 30px; accent-color: #53ddff; }
@@ -34,3 +34,14 @@ body.focus .meteor-stage { height: max(240px, calc(var(--room) - 230px)); }
 /* ideas #958–#977 */
 .meteor-pop .meteor-parts { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; opacity: .9; white-space: normal; }
 .meteor-stage { cursor: grab; }
+/* #2173 shield hidden state, practice orbit bar, end stats, options */
+.meteor-controls button[hidden] { display: none; }
+.meteor-practice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; font-weight: 700; }
+.meteor-practice[hidden] { display: none; }
+.meteor-practice label { display: flex; gap: 6px; align-items: center; }
+.meteor-practice input { width: 110px; accent-color: #53ddff; }
+.meteor-stats { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.meteor-stats th, .meteor-stats td { padding: 2px 4px; text-align: right; }
+.meteor-stats td:first-child { text-align: left; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meteor-stats tr.ms-me td { color: #ffe27a; font-weight: 800; }
+.meteor-opt { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-top: 6px; }

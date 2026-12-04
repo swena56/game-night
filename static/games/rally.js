@@ -14,7 +14,12 @@ UI.rally = (() => {
   let prevMine = null, beeped = 0, missiles = [], mines = [], pk = [], warnAt = 0;
   let prevStage = '', goUntil = 0, wasBoost = false, boostEnd = 0, wasShield = false, shieldEnd = 0, wasDraft = false;
   const MISSILE_SPEED = 30;  // as on the server
-  const ITEM = ['🎁', '🚀', '💣', '🛡️'];  // craft row [9]: nothing held, or the item
+  const ITEM = ['🎁', '🚀', '💣', '🛡️', '📡'];  // craft row [9]: nothing held, or the item
+  // #2170: sectors, trails earned by clean finishes, training tips, the weather and the gate
+  const TRAILS = { team: ['Team colour', 0], gold: ['✨ Gold', 2], ice: ['❄️ Ice', 4], rainbow: ['🌈 Rainbow', 7] };
+  const lsj = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  let trailPick = lsj('rally.trail', 'team'), sect = null, sectBest = null, sectMsg = '', raceWall = false, tipsShown = new Set(), extrasKey = '';
+  const trailHex = () => ({ gold: '#ffd23f', ice: '#bfefff' })[trailPick] || null;
   const $ = (id) => document.getElementById(id);
 
   function mount(main, side) {
@@ -23,11 +28,13 @@ UI.rally = (() => {
     prevStage = ''; goUntil = 0; wasBoost = false; boostEnd = 0; wasShield = false; shieldEnd = 0; wasDraft = false;
     main.innerHTML = `<div class="ra"><div class="ra-hud"><span id="raLap"></span><b id="raPlace"></b><span id="raSpeed"></span></div>
       <div class="ra-stage" id="raStage"><div class="lr-banner" id="raBanner" hidden></div>
-        <div class="ra-haz" id="raHaz" hidden></div>
+        <div class="ra-haz" id="raHaz" hidden></div><div class="ra-turn" id="raTurn" hidden></div><div class="ra-wx" id="raWx" hidden></div>
+        <div class="ra-drift" id="raDrift" hidden><i></i><b>🌀 Drift</b></div>
         <div class="ra-cd" id="raCd" hidden><div class="ra-cd-fill" id="raCdFill"></div><div class="ra-cd-mark"></div></div>
         <div class="ra-half left">◀</div><div class="ra-half right">▶</div></div>
       <div class="sm-bar"><span class="hint">Hold a side to steer · swipe up to boost, down to use an item</span><button id="raFire" hidden>🎁</button><button id="raBoost" class="primary"><span id="raBoostTxt">⚡ Boost</span><span class="ra-bbar" id="raBoostBar" hidden></span></button></div></div>`;
-    side.innerHTML = '<div class="panel"><div id="raOrder"></div><div id="raSplits" class="ra-splits"></div><div id="raDaily" class="ra-splits"></div></div>';
+    side.innerHTML = '<div class="panel"><div id="raOrder"></div><div id="raSplits" class="ra-splits"></div><div id="raSectors" class="ra-splits"></div><div id="raDaily" class="ra-splits"></div><div id="raExtras" class="ra-extras"></div></div>';
+    sect = null; sectBest = null; sectMsg = ''; raceWall = false; tipsShown = new Set(); extrasKey = '';
     main.querySelector('.ra').style.touchAction = 'none';
     $('raBoost').addEventListener('pointerdown', (e) => { e.preventDefault(); boost(); });
     $('raFire').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
@@ -181,8 +188,23 @@ UI.rally = (() => {
 
   function fast(d) {
     if (!S?.rally) return;
+    if (d.wx) S.rally.wx = d.wx;
+    if (d.gt) S.rally.gt = d.gt;
     take(d.c, d.st, d.m, d.pk, d.mn);
     const me = S.rally.me;
+    const say = (t) => { lapMsg = t; lapFlash = performance.now() + 1600; };
+    for (const e of d.e || []) {
+      if (e[0] === 'lock' && e[1] === me) { snd.play('warn'); say('🎯 A missile is locked on you!'); if (typeof buzz === 'function') buzz([30, 30, 30]); }
+      else if (e[0] === 'drift' && e[1] === me) { snd.play('boost'); say(`🌀 Drift boost ${Math.round(e[2] * 100)}%!`); }
+      else if (e[0] === 'clean' && e[1] === me) say('✨ Clean lap: a boost back!');
+      else if (e[0] === 'pit' && e[1] === me) { snd.play('refill'); say('🔧 Pit stop: +1 boost'); }
+      else if (e[0] === 'spike' && e[1] === me) { snd.play('hit'); say('🔀 Spikes on the short way!'); }
+      else if (e[0] === 'gate' && e[1] === me) { snd.play('bump'); say('🚦 Shut lane!'); }
+      else if (e[0] === 'scan' && e[1] === me) say('📡 Scanning: every mine shows');
+      else if (e[0] === 'hand' && e[1] === me) { snd.play('go'); say('🤝 Your lap! Go go go!'); }
+      else if (e[0] === 'wxwarn') say(e[1] === 'wet' ? '🌧️ Rain in a few seconds: less grip' : '☀️ Drying out soon');
+      else if (e[0] === 'wx') say(e[1] === 'wet' ? '🌧️ Wet track!' : '☀️ Dry again');
+    }
     // 📳 buzz (the app's helper, off with the Vibrate setting) for what happens to your craft
     const BUZZ = { hit: [60, 40, 140], out: [200, 80, 200], block: 40, bump: 25, pad: 15, pick: 12, launch: 30, land: 30, fall: [120, 60, 120] };
     for (const e of d.e || []) {
@@ -208,7 +230,11 @@ UI.rally = (() => {
 
   function take(list, stage, m, p, mn) {
     crafts = list.map((x) => x.slice());
-    missiles = m || []; pk = p || []; mines = mn || [];
+    missiles = m || []; pk = p || [];
+    // #2170.6 mines further than 15 m ahead hide unless you're scanning
+    const meC = S.rally.me != null ? list[S.rally.me] : null, L = S.rally.length || 1;
+    mines = (mn || []).filter((q) => !meC || meC[15] || meC[6] || (() => { const ds = ((q[0] - meC[0]) % L + L) % L; return ds < 15 || ds > L - 6; })());
+    if (meC && meC[7]) raceWall = true;
     S.rally.m = missiles; S.rally.pk = pk; S.rally.mn = mines;
     const mine = S.rally.me != null ? crafts[S.rally.me] : null;
     if (mine && prevMine) {
@@ -282,7 +308,7 @@ UI.rally = (() => {
 
   // flat drawings (2D view and minimap): the zones of each kind as Path2D polylines along the middle,
   // or (filled) as strips the track's width
-  const ZONE_INK = { ice: '#bfeaff', ramp: '#ffd166', gap: '#070512', narrow: null };
+  const ZONE_INK = { ice: '#bfeaff', ramp: '#ffd166', gap: '#070512', narrow: null, split: '#ff8a3d', gate: '#ff4fd8', pit: '#7dd3ff' };
   function zonePaths(X, Y, filled) {
     const r = S.rally, out = [];
     for (const [kind, a, b] of r.zones || []) {
@@ -321,7 +347,7 @@ UI.rally = (() => {
       const row = ctx.el('div', 'seat-row');
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i);
       row.append(ctx.el('b', '', `${k + 1}.`), dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === r.me ? ' (you)' : ''}`),
-        ctx.el('span', 'hint', c[12] ? '💥 out' : c[6] ? '🏁' : `lap ${r.elim ? c[5] + 1 : Math.min(c[5] + 1, r.laps)}`));
+        ctx.el('span', 'hint', c[17] ? '🤝 pits' : c[12] ? '💥 out' : c[6] ? '🏁' : `lap ${r.elim ? c[5] + 1 : Math.min(c[5] + 1, r.laps)}`));
       box.append(row);
     });
     const mine = r.me != null ? crafts[r.me] : null;
@@ -346,6 +372,26 @@ UI.rally = (() => {
     } else { $('raLap').textContent = 'Watching'; $('raPlace').textContent = ''; }
     splits();
     daily();
+    extras();
+  }
+  // ⭐ save the track, 📸 the closest overtake, 🧱 time lost, the trail picker
+  function extras() {
+    const r = S.rally, box = $('raExtras'); if (!box) return;
+    const key = JSON.stringify([r.seed, r.saved, S.phase, !!r.overtake, trailPick, r.stage]);
+    if (key === extrasKey) return; extrasKey = key; box.innerHTML = '';
+    if (r.seed && r.me != null) { const b = ctx.el('button', 'btn small', `⭐ Save track ${r.seed}`); b.onclick = () => { ctx.input({ save: true }, true); const l = lsj('rally.saved', []); if (!l.includes(r.seed)) { l.push(r.seed); try { localStorage.setItem('rally.saved', JSON.stringify(l.slice(-10))); } catch {} } ctx.toast?.('⭐ Saved: pick “⭐ last saved favourite” under Track to race it again'); }; box.append(b); }
+    if (r.wx && r.weather) box.append(ctx.el('p', 'hint left', r.wx === 'wet' ? '🌧️ Wet: less grip' : '☀️ Dry'));
+    if (S.phase !== 'playing' && r.lost) box.append(ctx.el('p', 'hint left', '🧱 Time lost to walls and bumps: ' + r.seats.map((pid, i) => `${ctx.player(pid)?.name ?? '?'} ${(r.lost[i] || []).reduce((a, v) => a + v, 0).toFixed(1)}s`).join(' · ')));
+    if (S.phase !== 'playing' && r.overtake) {
+      const o = r.overtake, cv = document.createElement('canvas'); cv.width = cv.height = 160;
+      box.append(ctx.el('b', '', `📸 Closest pass: ${ctx.player(r.seats[o.by])?.name ?? '?'} on ${ctx.player(r.seats[o.on])?.name ?? '?'}`), cv);
+      const xs = r.track.map((q) => q[0]), ys = r.track.map((q) => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), sc = 150 / Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0), t0 = performance.now();
+      const fr = () => { const g = cv.getContext('2d'); if (!g || !cv.isConnected) return; g.fillStyle = '#0d0b1e'; g.fillRect(0, 0, 160, 160); g.strokeStyle = '#3a3360'; g.lineWidth = 5; g.beginPath(); r.track.forEach((q, k) => (k ? g.lineTo(5 + (q[0] - x0) * sc, 155 - (q[1] - y0) * sc) : g.moveTo(5 + (q[0] - x0) * sc, 155 - (q[1] - y0) * sc))); g.closePath(); g.stroke(); const k = Math.min(o.frames.length - 1, Math.floor((performance.now() - t0) / 150)); [0, 1].forEach((w) => { const [ss, dd] = o.frames[k][1][w], pp = at(ss, dd); g.fillStyle = colorOf(w ? o.on : o.by); g.beginPath(); g.arc(5 + (pp.x - x0) * sc, 155 - (pp.y - y0) * sc, 4, 0, 7); g.fill(); }); if (k < o.frames.length - 1) requestAnimationFrame(fr); };
+      fr(); const rb = ctx.el('button', 'btn small', '▶ Replay'); rb.onclick = () => { extrasKey = ''; extras(); }; box.append(rb);
+    }
+    const clean = lsj('rally.clean', 0), row = ctx.el('div', 'ra-trails'); row.append(ctx.el('small', '', 'Trail:'));
+    for (const [id, [lab, need]] of Object.entries(TRAILS)) { const b = ctx.el('button', 'btn small' + (trailPick === id ? ' on' : ''), clean >= need ? lab : `🔒 ${need}`); b.disabled = clean < need; b.title = `${lab}: finish ${need} race${need === 1 ? '' : 's'} without touching a wall`; b.onclick = () => { trailPick = id; try { localStorage.setItem('rally.trail', JSON.stringify(id)); } catch {} extrasKey = ''; extras(); }; row.append(b); }
+    box.append(row);
   }
 
   const secs = (ms) => (ms / 1000).toFixed(1) + 's';
@@ -402,6 +448,17 @@ UI.rally = (() => {
     // start timing Lap 1 when crossing s >= 0, matching the server's lap_t0)
     if (!lapRun && (r.stage !== 'race' || S.phase !== 'playing' || c[0] < 0)) return;
     if (!lapRun) lapRun = { lap: c[5], t0: now, pts: [] };
+    // #2170.5 sector splits: a third of a lap each, against your best on this track (this device)
+    const L = r.length, frac = ((sNow(r.me, now) % L) + L) % L / L, sk = r.daily ? `rally.sect:${r.daily.date}` : r.seed ? `rally.sect:${r.seed}` : null;
+    if (sk && sectBest === null) sectBest = lsj(sk, [null, null, null]);
+    if (!sect || sect.lap !== c[5]) sect = { lap: c[5], t0: now, done: [false, false, false] };
+    for (let q = 0; q < 2; q++) if (!sect.done[q] && frac >= (q + 1) / 3 && frac < (q + 1) / 3 + 0.2) {
+      sect.done[q] = true; const t = now - (sect[`at${q}`] ?? sect.t0); sect[`at${q + 1}`] = now;
+      const b = sectBest?.[q]; sectMsg = `S${q + 1} ${secs(t)}${b ? ` (${t <= b ? '−' : '+'}${secs(Math.abs(t - b))})` : ''}`;
+      if (sk && (!b || t < b)) { sectBest[q] = t; try { localStorage.setItem(sk, JSON.stringify(sectBest)); } catch {} }
+      lapMsg = `⏱ ${sectMsg}`; lapFlash = now + 1300;
+      const box = $('raSectors'); if (box) box.textContent = `⏱ ${sectMsg}`;
+    }
     if (c[5] !== lapRun.lap) {
       const ms = now - lapRun.t0, best = laps.length ? Math.min(...laps) : Infinity;
       laps.push(ms);
@@ -488,6 +545,26 @@ UI.rally = (() => {
       }
     }
     const hazEl = $('raHaz'); if (hazEl) { hazEl.hidden = !haz; hazEl.textContent = haz; }
+    // #2170.2 the drift charge, #2170.15 the next sharp bend, #2170.16 the weather
+    const dr = $('raDrift'); if (dr) { const v = mine?.[14] || 0; dr.hidden = !(v > 0.02); if (v > 0.02) { dr.firstElementChild.style.width = `${Math.round(v * 100)}%`; dr.classList.toggle('ready', v >= 0.35); } }
+    const tEl = $('raTurn');
+    if (tEl) {
+      let txt = '';
+      if (mine && !mine[6] && r.stage === 'race') {
+        const n = r.track.length, L = r.length, s0 = sNow(r.me, now), head = (s) => { const k = Math.round(n * (((s % L) + L) % L) / L) % n, a = r.track[k], b = r.track[(k + 3) % n]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+        for (let d = 10; d <= 45; d += 5) { let turn = head(s0 + d + 6) - head(s0 + d); turn = ((turn + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; if (Math.abs(turn) > 0.32) { txt = `${turn > 0 ? '↰ Sharp left' : '↱ Sharp right'} · ${d} m`; break; } }
+      }
+      tEl.hidden = !txt; if (tEl.textContent !== txt) tEl.textContent = txt;
+    }
+    const wx = $('raWx'); if (wx) { const wet = r.weather && r.wx === 'wet'; wx.hidden = !wet; wx.textContent = '🌧️ Wet'; $('raStage').classList.toggle('wet', !!wet); }
+    if (r.training && mine && r.stage === 'race' && !mine[6]) {
+      const tip = (k, t) => { if (!tipsShown.has(k)) { tipsShown.add(k); lapMsg = t; lapFlash = now + 2600; } };
+      if (mine[7]) tip('wall', '🧪 Tip: you touched the wall. Steer into bends early and ease off on the exit.');
+      else if (mine[3]) tip('boost', '🧪 Tip: boosts are best on straights. Pads (and drifts) fill you up again.');
+      else if ((mine[14] || 0) > 0.2) tip('drift', '🧪 Tip: keep steering into the bend to charge the drift, then straighten up.');
+      else if (haz.startsWith('❄️')) tip('ice', '🧪 Tip: ice has little grip: line up before you reach it.');
+    }
+    if (S.phase !== 'playing' && mine && mine[6] && !raceWall && loop.cleanFor !== r.race) { loop.cleanFor = r.race; try { localStorage.setItem('rally.clean', String(lsj('rally.clean', 0) + 1)); } catch {} }
     const activeTail = r.elim && mine && !mine[6] && !mine[12] && order().filter((i) => !crafts[i][6]).at(-1) === r.me;
     const leadS = activeTail ? Math.max(...crafts.filter((c) => !c[6]).map((c) => c[0])) : 0;
     const atRisk = activeTail && leadS > r.length - 25 && (r.length - (leadS % r.length)) <= 25;
@@ -701,12 +778,12 @@ UI.rally = (() => {
     const railMat = new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.78, side: T.DoubleSide });
     const rampArchMat = new T.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.3 });
     sharedMats.add(iceMat); sharedMats.add(railMat); sharedMats.add(rampArchMat); sharedTex.add(stripes);
-    const glints = [];
+    const glints = [], gateMeshes = [];
     function features() {
       const r = S.rally, W = r.width, n = r.track.length;
       const wAt = (s) => hwAt(Math.round(n * (((s % r.length) + r.length) % r.length) / r.length));
-      glints.length = 0;
-      for (const [kind, a, b] of r.zones || []) {
+      glints.length = 0; gateMeshes.length = 0;
+      for (const [kind, a, b, zside] of r.zones || []) {
         if (kind === 'ice') {  // a glossy sheet of ice, with glints that twinkle
           strip(a, b, wAt, () => 0.02, iceMat);
           for (let k = 0; k < 6; k++) {
@@ -730,6 +807,20 @@ UI.rally = (() => {
           const glow = new T.Sprite(new T.SpriteMaterial(glowMat(0xff3b3b, 0.5))); glow.position.copy(V(p, -depth + 0.3)); glow.scale.set(len, len, 1); track.add(glow);
           const mask = new T.Mesh(new T.PlaneGeometry(len, W * 2), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: T.DoubleSide }));
           mask.position.copy(V(p, -0.03)); mask.rotation.x = -Math.PI / 2; mask.rotation.z = Math.atan2(p.uy, p.ux); mask.renderOrder = 1; track.add(mask);
+        } else if (kind === 'split' || kind === 'pit') {   // #2170 a divider down a split (spikes on the inside lane), the pit lane's blue edge
+          const steps = Math.max(2, Math.ceil((b - a) / 1)), col = kind === 'split' ? 0xff8a3d : 0x7dd3ff;
+          for (let k = 0; k <= steps; k++) {
+            const sAt = a + (b - a) * k / steps, p = at(sAt, kind === 'split' ? 0 : -(W - 0.4));
+            const post = new T.Mesh(new T.BoxGeometry(0.25, kind === 'split' ? 0.6 : 0.08, 0.25), new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 }));
+            post.position.copy(V(p, kind === 'split' ? 0.3 : 0.05)); track.add(post);
+            if (kind === 'split' && k % 3 === 1) { const sp = new T.Mesh(new T.ConeGeometry(0.18, 0.35, 4), new T.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8 })); sp.position.copy(V(at(sAt, (zside || 1) * 1.5), 0.18)); track.add(sp); }
+          }
+        } else if (kind === 'gate') {    // #2170.8 two lanes; a bar slides across the one that's shut
+          const p = at(a, 0), g = new T.Group(), gw = wAt(a) + 0.4;
+          for (const z of [gw, -gw, 0]) { const post = new T.Mesh(new T.BoxGeometry(0.25, 2.2, 0.25), rampArchMat); post.position.set(0, 1.1, z); g.add(post); }
+          const bar = new T.Mesh(new T.BoxGeometry(0.3, 1.2, gw), new T.MeshStandardMaterial({ color: 0xff4fd8, emissive: 0xff4fd8, emissiveIntensity: 0.7, transparent: true, opacity: 0.85 }));
+          bar.position.set(0, 0.6, gw / 2); g.add(bar); g.userData.bar = bar; g.userData.gw = gw;
+          g.position.copy(V(p, 0)); g.rotation.y = Math.atan2(p.uy, p.ux); track.add(g); gateMeshes.push(g);
         } else if (kind === 'narrow') {  // orange and white bollards + continuous glowing barrier rails
           for (const s of [a, a + 5, b - 5, b]) for (const side of [1, -1]) {
             const p = at(s, side * (wAt(s) + 0.25)), post = new T.Group();
@@ -897,7 +988,7 @@ UI.rally = (() => {
       const wakeGeo = new T.ConeGeometry(0.95, 5.5, 12, 1, true); wakeGeo.rotateZ(-Math.PI / 2);
       const wake = new T.Mesh(wakeGeo, new T.MeshBasicMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.16, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
       wake.position.x = -3.8; wake.visible = false; g.add(wake);
-      const trail = ribbon(col); scene.add(trail.mesh);
+      const trail = ribbon(i === S.rally.me && trailHex() ? new T.Color(trailHex()) : col); scene.add(trail.mesh);
       Object.assign(g.userData, { tilt, paint, flames, under, trail, held, bubble, wake, d: null, vd: 0, lean: 0, steer: 0, lift: 0, flare: 0, spin: 0 });
       return g;
     }
@@ -1152,6 +1243,7 @@ UI.rally = (() => {
       pickMat.color.setHSL((now / 2500) % 1, 0.85, 0.6); pickMat.emissive.setHSL((now / 2500) % 1, 0.9, 0.35);
       pickups.forEach((g, k) => { g.visible = !!pk[k]; g.rotation.y = now / 400; g.position.y = g.userData.y + 0.12 * Math.sin(now / 250 + k); });
       glints.forEach((g, k) => { g.material.opacity = Math.max(0, Math.sin(now / 380 + k * 1.7)) ** 8; });
+      for (const g of gateMeshes) { const shut = S.rally.gt || 1, bar = g.userData.bar, want = shut * g.userData.gw / 2; bar.position.z += (want - bar.position.z) * 0.2; }
       pylonMat.color.setScalar(calm() ? 0.9 : 0.75 + 0.25 * Math.sin(now / 300));
       cheer(now, dt);
       drawMissiles(now); drawMines(now);

@@ -3,8 +3,11 @@
   const MSG = {
     seal: 'Sealed!', close: '⚡ Close call! +25', big: 'Huge seal!', hit: 'Wall shattered · life lost', shield: 'Shield absorbed it',
     'shield+': 'Shield ready', life: 'Giant seal · +1 life', slow: 'Orbs slowed', clear: 'Level clear!', over: 'Out of lives',
+    // #2178
+    'split-warn': '✂️ The ringed orb splits in 3 seconds!', split: '✂️ It split in two (both slower)', 'fast-warn': '⚠️ A fast orb joins in 3 seconds!',
+    'fast-orb': '⚡ A fast orb is in!', pocket: '🎯 Bonus pocket sealed!', divide: '🧩 Every orb in its own pocket! Bonus',
   };
-  const POWER = { slow: ['⏳', 'SLOW DOWN', 'Every orb crawls for 8 seconds'], 'shield+': ['🛡️', 'SHIELD READY', 'Blocks the next hit'], life: ['❤️', 'EXTRA LIFE', '+1 life'] };
+  const POWER = { fast: ['⚡', 'FAST WALLS', 'Your walls grow faster for 10 seconds'], slow: ['⏳', 'SLOW DOWN', 'Every orb crawls for 8 seconds'], 'shield+': ['🛡️', 'SHIELD READY', 'Blocks the next hit'], life: ['❤️', 'EXTRA LIFE', '+1 life'] };
   const SND = { seal: 'lock', close: 'close', big: 'cheer', hit: 'wrong', shield: 'shield', 'shield+': 'pop', slow: 'pop', clear: 'cheer', life: 'cheer', over: 'groan' };
   // Rift Split's own sounds, synthesised on the shared Snd kit: pitched glass-and-chime tones instead of the app's generic blips
   const NOTE = (n) => 220 * 2 ** (n / 12);
@@ -129,7 +132,7 @@
   // Pickup icons drawn with canvas paths (no emoji font needed): a shield with a check, an hourglass. 128x128 box.
   function drawPickupIcon(x, kind) {
     // a flat colour disc with a single bold white glyph: readable at a glance, no gradients or outlines to clutter it
-    const col = kind === 'shield' ? '#17b36a' : kind === 'heart' ? '#e0245e' : '#f2a516';
+    const col = kind === 'shield' ? '#17b36a' : kind === 'heart' ? '#e0245e' : kind === 'fast' ? '#2f7fe0' : '#f2a516';
     x.save(); x.translate(64, 64); x.lineJoin = x.lineCap = 'round';
     x.beginPath(); x.arc(0, 0, 58, 0, 6.283); x.fillStyle = col; x.fill();
     x.lineWidth = 5; x.strokeStyle = '#ffffffcc'; x.stroke();
@@ -139,6 +142,8 @@
       x.beginPath(); x.moveTo(-11, 2); x.lineTo(-3, 11); x.lineTo(12, -8); x.lineWidth = 8; x.strokeStyle = col; x.stroke();
     } else if (kind === 'heart') {
       x.beginPath(); x.moveTo(0, 32); x.bezierCurveTo(-46, 4, -34, -34, -1, -16); x.bezierCurveTo(34, -34, 46, 4, 0, 32); x.closePath(); x.fill();
+    } else if (kind === 'fast') {   // ⚡ a bolt
+      x.beginPath(); x.moveTo(8, -36); x.lineTo(-18, 4); x.lineTo(-2, 4); x.lineTo(-10, 36); x.lineTo(18, -6); x.lineTo(2, -6); x.closePath(); x.fill();
     } else {
       x.beginPath(); x.moveTo(-20, -32); x.lineTo(20, -32); x.lineTo(4, -2); x.lineTo(20, 32); x.lineTo(-20, 32); x.lineTo(-4, -2); x.closePath(); x.fill();
       x.beginPath(); x.moveTo(-11, 28); x.lineTo(11, 28); x.lineTo(0, 12); x.closePath(); x.fillStyle = col; x.fill();
@@ -301,6 +306,18 @@
           c.beginPath(); c.arc(g.swipeAnchor.x + 0.5, g.swipeAnchor.y + 0.5, 0.28, 0, Math.PI * 2); c.stroke();
           c.beginPath(); c.arc(g.swipeAnchor.x + 0.5, g.swipeAnchor.y + 0.5, 0.12, 0, Math.PI * 2); c.fill();
         }
+        if (s.pk) {   // 🎯 #2178.17 the bonus pocket: seal all of it
+          c.save(); c.setLineDash([0.3, 0.2]); c.strokeStyle = '#ffd84a'; c.lineWidth = 0.12;
+          const [px, py] = s.pk, wv = g.T ? 3 : 3;
+          c.strokeRect(px + 0.06, py + 0.06, wv - 0.12, wv - 0.12); c.fillStyle = '#ffd84a1c'; c.fillRect(px, py, wv, wv); c.restore();
+        }
+        (s.bk || []).forEach((k, i) => {   // #2178.14 orb kinds by pattern, not just colour: ✂️ a dashed ring, ⚡ a double ring
+          const b = s.b[i]; if (!k || !b) return;
+          c.save(); c.lineWidth = 0.09;
+          if (k === 1) { c.setLineDash([0.18, 0.14]); c.strokeStyle = '#ffffff'; c.beginPath(); c.arc(b[0], b[1], 0.62, now / 300, now / 300 + 6.283); c.stroke(); }
+          else { c.strokeStyle = '#ff9f1c'; for (const r of [0.55, 0.75]) { c.beginPath(); c.arc(b[0], b[1], r, 0, 6.283); c.stroke(); } }
+          c.restore();
+        });
         // orbs: tail, glow, core
         s.b.forEach((b, i) => {
           const hh = hist[i] ||= [];
@@ -520,6 +537,20 @@
       ghost: new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false }),
     };
     const balls = [], trails = [];
+    // 🎯 #2178.17 the bonus pocket's gold outline on the floor
+    let pocketLine = null;
+    function pocketMark(st) {
+      if (!pocketLine) {
+        pocketLine = new T.LineLoop(new T.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new T.Vector3())), new T.LineBasicMaterial({ color: 0xffd84a }));
+        scene.add(pocketLine);
+      }
+      pocketLine.visible = !!st.pk;
+      if (!st.pk) return;
+      const [px, py] = st.pk, pts = [[px, py], [px + 3, py], [px + 3, py + 3], [px, py + 3]];
+      const a = pocketLine.geometry.attributes.position;
+      pts.forEach(([x, y], k) => a.setXYZ(k, gx(x), gy(y), 0.06));
+      a.needsUpdate = true;
+    }
     const beamGeo = new T.BoxGeometry(1, 1, 0.9);
     const halves = [0, 1, 2, 3].map((i) => { const m = new T.Mesh(beamGeo, mats.core[i & 1]); m.visible = false; scene.add(m); return m; });
     const glows = [0, 1, 2, 3].map((i) => { const m = new T.Mesh(beamGeo, mats.glow[i & 1]); m.visible = false; scene.add(m); return m; });
@@ -636,7 +667,9 @@
           halo.material.opacity = 0.8; halo.visible = true; halo.scale.set(3.2, 3.2, 1); m.add(halo);
           const sh = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));   // soft contact shadow on the floor
           sh.scale.set(1.5, 1.5, 1); scene.add(sh);
-          m.userData = { halo, sh, pulse: 0, last: null };
+          const kr = new T.Mesh(new T.TorusGeometry(0.58, 0.05, 6, 28), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+          kr.visible = false; m.add(kr);   // #2178.14 ✂️ white ring / ⚡ orange ring
+          m.userData = { halo, sh, pulse: 0, last: null, kr };
           scene.add(m); balls.push(m);
           if (fx && balls.length <= 16) trails[balls.length - 1] = Array.from({ length: 7 }, () => sprite(0));
         }
@@ -644,7 +677,9 @@
           m.visible = i < s.b.length; m.userData.sh.visible = m.visible;
           if (orbLights[i]) orbLights[i].intensity = 0;
           if (!m.visible) return;
-          const bx = s.b[i][0], by = s.b[i][1], u = m.userData;
+          const bx = s.b[i][0], by = s.b[i][1], u = m.userData, kind = s.bk?.[i] || 0;
+          if (u.kr) { u.kr.visible = !!kind; if (kind) { u.kr.material.color.setHex(kind === 1 ? 0xffffff : 0xff9f1c); u.kr.rotation.z = now / 300; u.kr.scale.setScalar(kind === 1 ? 1 : 1.2); } }
+          pocketMark(s);
           // a flip in direction is a bounce: flare the glow and throw a few sparks
           if (u.last && u.dir) {
             const dx = bx - u.last[0], dy = by - u.last[1];
@@ -810,7 +845,7 @@
     return out;
   }
   function tpWire(b) {   // a board as the server sends it, in view space
-    const o = { ...b, b: b.b.map(swap), w: tpWall(b.w), w2: tpWall(b.w2), p: (b.p || []).map(swap) };
+    const o = { ...b, b: b.b.map(swap), w: tpWall(b.w), w2: tpWall(b.w2), p: (b.p || []).map(swap), pk: b.pk ? swap(b.pk) : b.pk };
     if (b.g) o.g = tpGrid(b.g, g.BW, g.BH);
     return o;
   }
@@ -845,7 +880,8 @@
       else if (b.rev !== prev.rev) prev.stale = true;
       prev.rev = b.rev;
       const before = prev.pct ?? 0;
-      Object.assign(prev, { goal: b.goal || 0.75, w: b.w, p: b.p, lives: b.lives, score: b.score, pct: b.pct, st: b.st, lv: b.lv, mu: b.mu || 1, sk: b.sk ?? 0, sh: b.sh, slow: b.slow, hd: b.hd || 0, w2: b.w2 || [], b: b.b, tl: b.tl, rush: b.rush || 1 });
+      Object.assign(prev, { goal: b.goal || 0.75, w: b.w, p: b.p, lives: b.lives, score: b.score, pct: b.pct, st: b.st, lv: b.lv, mu: b.mu || 1, sk: b.sk ?? 0, sh: b.sh, slow: b.slow, hd: b.hd || 0, w2: b.w2 || [], b: b.b, tl: b.tl, rush: b.rush || 1,
+        bk: b.bk || [], pk: b.pk ?? null, wl: b.wl ?? null, fast: b.fast || 0, mode: b.mode || 'classic', rc: b.rc || null });
       if (!prev.bs || prev.bs.length !== b.b.length) { prev.bs = b.b.map((q) => q.slice()); prev.bv = b.b.map(() => [0, 0]); }
       // orb velocity from the last two packets, so the drawn orbs keep moving between the ~30 Hz updates
       const dt = (g.receivedAt - (prev.at ?? 0)) / 1000;
@@ -861,7 +897,8 @@
           else if ((b.ev[1] === 'seal' || b.ev[1] === 'big') && gain > 0) {   // how much that wall took, and where the level stands
             const gl = b.goal || 0.75, goal = before < gl && b.pct >= gl, half = before < 0.5 && b.pct >= 0.5, q = before < 0.25 && b.pct >= 0.25;
             g.msg(goal ? `🎯 ${tot}% · goal reached! every extra % scores` : half ? `Halfway there · +${gain}% (${tot}%)` : q ? `A quarter done · +${gain}% (${tot}%)` : `${b.ev[1] === 'big' ? 'Huge seal' : 'Sealed'} +${gain}% · ${tot}% of the field`);
-          } else g.msg(MSG[b.ev[1]] || '');
+          } else if (b.ev[1] === 'over' && b.rc) g.msg(`Out of lives · 🧱 ${b.rc[0]} cells sealed · 🔥 best chain ${b.rc[1]} · 💔 ${b.rc[2]} lost${b.rc[3] ? ` · 🧩 ${b.rc[3]}` : ''}`);   // #2178.19
+          else g.msg(MSG[b.ev[1]] || '');
         } g.fx(b.ev[1], b); try { const v = { hit: [60, 40, 90], over: [200], big: [30, 30, 30], life: [30, 30, 30], clear: [40, 40, 80] }[b.ev[1]]; if (v && (typeof prefs === 'undefined' || prefs.sound !== false)) navigator.vibrate?.(v); } catch { /* no haptics */ } }
       }
     });
@@ -916,8 +953,10 @@
         if (cb.dataset.mu !== String(s.mu)) { cb.dataset.mu = s.mu; cb.classList.remove('rs-bump'); void cb.offsetWidth; cb.classList.add('rs-bump'); }
       }
     }
-    g.find('slow').hidden = !(s.slow > 0);
-    if (s.slow > 0) g.find('slow').textContent = '⏳ ' + Math.ceil(s.slow);
+    const chips = [s.slow > 0 && '⏳ ' + Math.ceil(s.slow), s.fast > 0 && '⚡ ' + Math.ceil(s.fast), s.wl != null && `🧱 ${s.wl} left`, s.mode === 'practice' && '🧪'].filter(Boolean);
+    g.find('slow').hidden = !chips.length;
+    if (chips.length) g.find('slow').textContent = chips.join(' · ');
+    cb.title = 'Combo: every two clean seals in a row raise it (up to ×5); a broken wall resets it';   // #2178.9
     if (s === g.boards[g.me] && g.lastScore != null && s.score > g.lastScore && s.st === 'play') g.pop('+' + (s.score - g.lastScore).toLocaleString());
     if (s === g.boards[g.me]) g.lastScore = s.score;
     if (g.me && s.score > g.best && g.solo) { g.best = s.score; store.set(g.best); }

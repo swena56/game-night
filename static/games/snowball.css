@@ -42,3 +42,8 @@ body.focus .sw-stage { height: max(240px, calc(var(--room) - 160px)); }
 .sw-use-t small { font-size: 11px; font-weight: 600; opacity: .8; white-space: nowrap; }
 @media (max-width: 420px) { .sw-bar button { min-width: 128px; } .sw-use-t small { display: none; } }
 .seat-row.sw-holder { background: color-mix(in srgb, var(--panel2) 65%, #ffd23f); border-radius: 8px; }
+/* #2176 recap table */
+.sw-recap { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.sw-recap th, .sw-recap td { padding: 2px 4px; text-align: right; }
+.sw-recap td:first-child { text-align: left; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-recap tr.me td { font-weight: 800; color: #ffe27a; }

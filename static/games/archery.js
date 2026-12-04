@@ -50,7 +50,7 @@ UI.archery = (() => {
     main.innerHTML = `<div class="ar"><div class="ar-stage" id="arStage">
         <div class="ar-hud"><span id="arEnd"></span><span id="arTurn"></span></div>
         <div class="ar-wind" id="arWind" title="The wind on the flag"><i id="arWindArrow">➤</i><b id="arWindKmh"></b><small>km/h</small></div>
-        <div class="ar-pop" id="arPop" hidden></div>
+        <div class="ar-pop" id="arPop" hidden></div><div class="ar-armed" id="arArmed" hidden>🔥 FIRE ARROW ARMED: gold doubles, anything else scores 0</div><div class="ar-popup" id="arPopUp" hidden></div>
         <div class="ar-course" id="arCourse" hidden></div>
         <div class="ar-stam" id="arStam" hidden title="How long you can hold the draw"><i></i><b>💪</b></div>
         <div class="ar-done" id="arDone" hidden><h3 id="arDoneTitle"></h3><div id="arStand"></div></div>
@@ -66,7 +66,7 @@ UI.archery = (() => {
       </div>
       <p id="arLast" class="ar-last" role="status"></p>
       <p id="arHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel ar-darts-scorecard"><h3>Scoreboard</h3><div id="arCard" class="ar-card"></div></div>';
+    side.innerHTML = '<div class="panel ar-darts-scorecard"><div id="arMode" class="hint left"></div><h3>Scoreboard</h3><div id="arCard" class="ar-card"></div><div id="arExtras" class="ar-extras"></div></div>';
     const stage = $('arStage');
     $('arCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
@@ -251,7 +251,7 @@ UI.archery = (() => {
     SND.loose(true); ctx.buzz?.(15);
     const useBreath = breath && V().breath[V().me], useFire = fire && !!V().fire?.[V().me] && V().kind !== 'shootoff';
     breath = false; fire = false;
-    const extra = V().swing && swT0 != null ? { ph: +swingAge(now).toFixed(3) } : {};
+    const extra = (V().swing || V().move) && swT0 != null ? { ph: +swingAge(now).toFixed(3) } : {};
     rangePending = true;
     ctx.quiet(ctx.act('shoot', { ax: +clamp(aim.x + s.x, a).toFixed(3), ay: +clamp(aim.y + s.y, a).toFixed(3), breath: useBreath, fire: useFire, held: +held.toFixed(2), ...extra }).finally(() => {
       if (S && shotAt === now) {
@@ -284,9 +284,37 @@ UI.archery = (() => {
     $('arFire').textContent = fl ? (fire ? '🔥 Fire: on' : '🔥 Fire') : '🔥 used';
   }
 
+  // #2172: the mode line, the practice range's controls, the wind table, fletchings, the pop-up countdown
+  let popShownAt = 0, popKey = '', arExKey = '';
+  const FLETCH_COL = { fire: '#ff5a1a', ice: '#8fe3ff', neon: '#39ff14', royal: '#7b4dff' };
+  const fletchCol = (i) => FLETCH_COL[V()?.fletch?.[i]] || colorOf(i);
+  function rangeExtras(v) {
+    const pk = v.pop ? `${v.end}:${v.pop.x}` : '';
+    if (pk !== popKey) { popKey = pk; popShownAt = v.pop ? performance.now() : 0; }
+    $('arMode').textContent = v.amode === 'teams' && v.teams ? '👥 Team relay: odd seats against even seats' : v.amode === 'coop' ? `🤝 Co-op: ${v.points.reduce((a, b) => a + b, 0)} points together` : v.amode === 'plus' ? '✨ Plus: drifting balloons, mixed distances, pop-ups, 🌈 colour and 🎯 group bonuses' : v.amode === 'practice' ? '🧪 Practice range' : '';
+    const box = $('arExtras'); if (!box) return;
+    const key = JSON.stringify([v.amode, v.practice, v.driftTable, v.fletch, v.me]);
+    if (key === arExKey) return; arExKey = key; box.innerHTML = '';
+    if (v.practice && v.me != null) {
+      const row = ctx.el('div', 'ar-prac'); row.append(ctx.el('small', '', 'Next end:'));
+      for (const d of [30, 50, 70]) { const b = ctx.el('button', 'btn small' + (v.practice.dist === d ? ' on' : ''), `${d} m`); b.onclick = () => ctx.act('practice', { dist: d }).catch(() => {}); row.append(b); }
+      for (const [w, lab] of [['still', '🧘'], ['calm', '🪶'], ['breezy', '🍃'], ['gusty', '🌬']]) { const b = ctx.el('button', 'btn small' + (v.practice.wind === w ? ' on' : ''), lab); b.title = w; b.onclick = () => ctx.act('practice', { wind: w }).catch(() => {}); row.append(b); }
+      const done = ctx.el('button', 'btn small', '✅ Done'); done.onclick = () => ctx.act('practice', { done: true }).catch(() => {}); row.append(done);
+      box.append(row);
+    }
+    // #2172.7 how far the flag's wind carries an arrow at each distance
+    if (v.driftTable) {
+      const d = ctx.el('details', 'ar-wtab'); d.append(ctx.el('summary', '', '📘 Wind and distance'));
+      d.append(ctx.el('p', '', 'The drift grows with the square of the flight time, so doubling the distance roughly quadruples it. With this end\'s flag:'));
+      for (const [dist, dx, dy] of v.driftTable) d.append(ctx.el('p', '', `${dist} m: ${Math.abs(dx)} cm ${dx > 0 ? '→' : '←'}${dy ? `, ${Math.abs(dy)} cm ${dy > 0 ? '↑' : '↓'}` : ''} (aim the other way)`));
+      box.append(d);
+    }
+    if (v.me != null) { const row = ctx.el('div', 'ar-fl'); row.append(ctx.el('small', '', 'Fletching:')); for (const f of ['classic', 'fire', 'ice', 'neon', 'royal']) { const b = ctx.el('button', 'btn small' + ((v.fletch?.[v.me] || 'classic') === f ? ' on' : ''), f); if (FLETCH_COL[f]) b.style.borderColor = FLETCH_COL[f]; b.onclick = () => ctx.act('fletch', { fletch: f }).catch(() => {}); row.append(b); } box.append(row); }
+  }
   function renderRange(s, c) {
     S = s; ctx = c;
     const v = V();
+    try { rangeExtras(v); } catch (e) { console.warn(e); }
     rangeReadyAt = performance.now() + 1000 * (v.readyIn || 0);
     if (!myTurn()) hold = null;
     if (!primed) {
@@ -298,8 +326,8 @@ UI.archery = (() => {
     if (v.shot && v.shot.id !== seen) { seen = v.shot.id; queue.push({ ...v.shot, dist: v.dist }); }
     const endKey = v.kind === 'shootoff' ? `so${v.end}` : v.end;
     if (endKey !== endSeen) { endSeen = endKey; aim = { x: 0, y: 0 }; swT0 = null; corr = 0; if (S.phase === 'playing') course(v); }   // a new distance: the sight starts on the gold
-    if (v.swing) {   // the swing clock, from the server's: keep the first reading unless it drifts (a slow message)
-      const est = performance.now() / 1000 - v.swing.age;
+    if (v.swing || v.move) {   // the swing clock, from the server's: keep the first reading unless it drifts (a slow message)
+      const est = performance.now() / 1000 - (v.swing || v.move).age;
       if (swT0 == null || Math.abs(est - swT0) > 0.3) swT0 = est;
     }
     $('arEnd').textContent = v.kind === 'shootoff' ? `🏹 Shoot-off · ${v.dist} m` : `${(KIND[v.kind] || '🎯').split(' ')[0]} End ${v.end} of ${v.ends} · ${v.dist} m`;
@@ -414,7 +442,10 @@ UI.archery = (() => {
     const pending = sh && !landed ? sh.id : 0;          // this arrow isn't in the target yet
     const arrows = v.arrows.filter((a) => a.id !== pending && !(queue.length && queue.some((q) => q.id === a.id)));
     // prizes (apple, balloons) still up, plus any that an arrow still on its way is about to take
-    const prizes = [...(v.prizes || (v.apple ? [{ k: 'apple', x: v.apple.x, y: v.apple.y, id: 0 }] : []))];
+    let prizes = [...(v.prizes || (v.apple ? [{ k: 'apple', x: v.apple.x, y: v.apple.y, id: 0 }] : []))];
+    // #2172.2 the drifting balloon moves on the end's clock; #2172.8 the pop-up target while it's up
+    if (v.move && swT0 != null) prizes = prizes.map((q) => { if (!q.move) return q; const t = 2 * Math.PI * swingAge(now) / q.p; return { ...q, x: q.cx + q.a * Math.sin(t), y: q.cy + q.a * 0.45 * Math.sin(2 * t) }; });
+    if (v.pop && popShownAt) { const el = (now - popShownAt) / 1000; if (v.pop.in - el <= 0 && v.pop.left - el > 0) prizes.push({ k: 'pop', x: v.pop.x, y: v.pop.y, id: 3 }); }
     for (const q of [anim && !landed ? anim.shot : null, ...queue]) for (const p of q?.prizes || []) if (!prizes.some((o) => o.id === p.id)) prizes.push(p);
     const apple = prizes.find((q) => q.k === 'apple') || null;
     const mode = anim ? (landed ? 'hit' : 'flight') : myTurn() ? 'aim' : 'watch';
@@ -464,6 +495,10 @@ UI.archery = (() => {
     $('arDone').hidden = !V().between || busy();
     const sc = scene(now);
     $('arStage').classList.toggle('ar-slow', !!sc.slow);
+    // #2172.19 the fire arrow, armed and showing before you loose; #2172.8 the pop-up's countdown
+    const armed = $('arArmed'); if (armed) armed.hidden = !(fire && myTurn() && V().kind !== 'shootoff');
+    const pu = $('arPopUp'), pv = V().pop;
+    if (pu) { const el = popShownAt ? (now - popShownAt) / 1000 : 0, tin = pv ? pv.in - el : 0, tl = pv ? pv.left - el : 0; const txt = !pv || tl <= 0 ? '' : tin > 0 ? (tin <= 3 ? `⏱ Pop-up target in ${Math.ceil(tin)}…` : '') : `⏱ Pop-up target: ${Math.ceil(tl)} s left (+${pv.pts})`; pu.hidden = !txt; if (pu.textContent !== txt) pu.textContent = txt; }
     // on-demand drawing: every frame while aiming or flying, otherwise ~15 fps for the flag
     const idle = sc.mode === 'watch' && !(gl?.moving?.()) && !V().swing;
     if (idle && now - lastDraw < 66) return;
@@ -693,7 +728,7 @@ UI.archery = (() => {
         a.position.set(s.x, CY + s.y, -0.1 + sink);   // up to ~5 cm deeper
         if (!s.ring) a.position.set(s.x + (s.cx || 0) - bx, Math.max(0.05, Math.min(CY + s.y, 0.2)), 0.6 + (s.id % 5) * 0.25);   // a miss lies in the grass in front
         a.rotation.set(s.ring ? ((s.id * 37) % 10 - 5) * 0.012 - 0.05 : -0.5, ((s.id * 53) % 10 - 5) * 0.012, 0);
-        a.paint(colorOf(s.o));
+        a.paint(fletchCol(s.o));
         a.flame.visible = !!s.fire && !!s.ring;
         if (a.flame.visible) { a.flame.position.z = 0.1; const f = 0.55 + 0.25 * Math.sin(now / 90 + s.id); a.flame.scale.set(f, f * 1.4, f); if (!idle && !low && Math.random() < 0.08) ember(bx + s.x, CY + s.y + 0.02, -d + 0.05); }
       });
@@ -711,7 +746,7 @@ UI.archery = (() => {
         flying.position.set(f.x, CY + f.y, -f.d);
         flying.lookAt(2 * f.x - n.x, CY + 2 * f.y - n.y, -(2 * f.d - n.d));   // +z (the nock) points back along the flight
         flying.rotateZ((f.u || 0) * 14);   // #682: the fletching spins the arrow round its shaft
-        flying.paint(colorOf(f.o));
+        flying.paint(fletchCol(f.o));
         flying.flame.visible = f.fire;
         if (f.fire) {
           flying.flame.position.z = 0; const fl = 0.9 + 0.3 * Math.sin(now / 40); flying.flame.scale.set(fl, fl, fl * 1.8);
@@ -3625,7 +3660,7 @@ UI.archery = (() => {
       const table = ctx.el('table', 'scores ar-darts-table');
       const head = ctx.el('thead'), headings = ctx.el('tr');
       const targets = cricket ? view.targets.map((n) => n === 25 ? 'Bull' : String(n)) : [];
-      const columns = clock ? ['Next', 'Hit'] : countup ? [view.axesPerRound ? 'Rounds' : 'Visits', 'Pts'] : [...targets, view.x01 ? 'Left' : 'Pts'];
+      const columns = clock ? ['Next', 'Hit'] : countup ? [view.axesPerRound ? 'Rounds' : 'Visits', 'Pts'] : [...targets, view.x01 ? 'Left' : view.mode === 'bull' ? 'mm' : 'Pts'];
       for (const title of ['Player', ...columns]) {
         const cell = ctx.el('th', '', title); cell.scope = 'col'; headings.append(cell);
       }
@@ -3815,7 +3850,8 @@ UI.archery = (() => {
       if (view.mode === 'cricket') rule = 'Close 15–20 and bull. Extra hits score while a rival has the target open.';
       if (view.mode === 'clock') rule = view.next == null ? 'Hit 1–20 in order, then bull.'
         : `Next target: ${clockLabel(view.nextNumbers[view.next])}.`;
-      if (view.mode === 'countup') rule = `Highest score after ${view.visitLimit} visits wins.`;
+      if (view.mode === 'countup') rule = `Highest score after ${view.visitLimit} visits wins.${view.bonusNumber ? ` ⭐ This round's bonus number: ${view.bonusNumber} (double).` : ''}`;
+      if (view.mode === 'bull') rule = 'Nearest the Bull: one visit each; the dart closest to the middle wins (the score is millimetres from it: lower is better).';
       hint.textContent = view.roundRecap ? 'The board clears after the recap.'
         : mine() && view.aimControl && view.aimSway && !view.axeRings ? `Set the aim with the sliders. The ring drifts around it: press Release as it crosses your target. You can still swipe from the right half of the board, or from anywhere on it with a mouse. Select Inspect to rotate. ${rule}`
         : mine() && view.aimControl ? `Adjust horizontal and vertical aim, then release. Swipe from the right half of the board, or from anywhere on it with a mouse. Select Inspect to rotate. ${rule}`

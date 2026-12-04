@@ -43,12 +43,24 @@ def finish(g, tricks, honours=None, scores=(0, 0)):
 
 
 room, ps, g = table()
+seat = g.seat(room.players[room.turn])
+viewer = g.pl(seat)
+g.hands[seat] = ["2H", "AS", "3H"]
+g.trick = [[(seat - 1) % 4, "KH"]]
+note = g.table(viewer, seat)["note"]
+check("follow cue names led suit and only legal cards", "Hearts led" in note and "2♥" in note and "3♥" in note and "A♠" not in note)
+other = g.pl((seat + 1) % 4)
+check("follow cue is private to the active player", "note" not in g.table(other, g.seat(other)))
+g.hands[seat] = ["AS", "2C"]
+check("void cue explains discard or trump", "no cards" in g.table(viewer, seat)["note"] and "discard or play a trump" in g.table(viewer, seat)["note"])
+room, ps, g = table()
 top = {"AS", "KS", "QS", "JS"}
 check("honours counted at the deal from the real hands", g.honours == [sum(c in {"A" + g.trump, "K" + g.trump, "Q" + g.trump, "J" + g.trump} for k in (t, t + 2) for c in g.hands[k]) for t in (0, 1)], g.honours)
 check("two partnerships hold the four honours between them", sum(g.honours) == 4, g.honours)
 
 finish(g, [4, 2, 3, 0], honours=[3, 1])                    # team 0 wins 7 tricks (+1), holds 3 honours (+1)
 check("3 honours: +1 on top of the tricks", g.team_score == [2, 0], g.team_score)
+check("hand recap separates tricks and honours", g.hand_recap["tricks"] == [7, 2] and g.hand_recap["trickPoints"] == [1, 0] and g.hand_recap["honours"] == [1, 0])
 
 finish(g, [4, 2, 3, 0], honours=[4, 0])
 check("4 honours: +2 on top of the tricks", g.team_score == [3, 0], g.team_score)

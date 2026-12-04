@@ -23,7 +23,7 @@ UI.lander = (() => {
     contractKey = replayKey = '';
     main.innerHTML = `<div class="ml"><div class="ml-stage" id="mlStage">
         <canvas class="ml-map" id="mlMap"></canvas>
-        <div class="ml-hud" id="mlHud"><span id="mlAlt"></span><span id="mlVy"></span><span id="mlVx"></span><span id="mlAng"></span><span id="mlStreak" class="ml-chip"></span><span id="mlCon" class="ml-chip"></span></div>
+        <div class="ml-hud" id="mlHud"><span id="mlAlt"></span><span id="mlVy"></span><span id="mlVx"></span><span id="mlAng"></span><span id="mlTouch" class="ml-chip" hidden></span><span id="mlStreak" class="ml-chip"></span><span id="mlCon" class="ml-chip"></span></div>
         <div class="ml-pills" id="mlPills" hidden></div>
         <button class="ml-wide" id="mlWide" type="button" aria-label="Wide view" title="🔭 Wide view (double-tap the sky to look back at your lander)">🔭</button>
         <div class="ml-fuel"><i id="mlFuel"></i><b id="mlFuelT"></b></div>
@@ -46,7 +46,7 @@ UI.lander = (() => {
         <div id="mlReplayLegs"></div>
       </details></div>`;
     basesKey = cardKey = '';
-    side.innerHTML = '<div class="panel"><h3>🚀 Points</h3><div id="mlRace"></div></div><div class="panel"><h3>🌕 Why land?</h3><div id="mlBases"></div><p class="hint left">Hold 🔥 to burn, ◀ ▶ to lean. Keyboard: ↑ / W / Space and ← → / A D.</p></div>';
+    side.innerHTML = '<div class="panel"><h3>🚀 Points</h3><div id="mlRace"></div><div id="mlRecap"></div><div class="ml-practice" id="mlPractice" hidden>🧪 Next round: <select id="mlGrav"><option value="moon">🌕 Moon</option><option value="low">🪶 Low</option><option value="heavy">🪨 Heavy</option></select> <button id="mlDoneP" type="button">Finish</button></div></div><div class="panel"><h3>🌕 Why land?</h3><div id="mlBases"></div><p class="hint left">Hold 🔥 to burn, ◀ ▶ to lean. Keyboard: ↑ / W / Space and ← → / A D.</p></div>';
     main.querySelector('.ml-stage').style.touchAction = 'none';
     // #885: one thumb can slide from ◀ to ▶ (and back) without lifting: each finger owns whichever lean button it's over
     const ctl = main.querySelector('#mlCtl'), finger = new Map();
@@ -385,6 +385,14 @@ UI.lander = (() => {
       row.append(dot, ctx.el('span', 'grow', `${nameOf(i)}${i === V.me ? ' (you)' : ''}`), ctx.el('span', 'ml-what', what), ctx.el('b', '', `${f.points}`));
       box.append(row);
     }
+    // #2184.15 my flights so far: how each went, fuel burnt, touchdown speeds and tilt
+    const rc = $('mlRecap'), mine = V.me != null ? V.fliers[V.me]?.flights : null;
+    if (rc) rc.replaceChildren(...(mine?.length ? [ctx.el('p', 'hint left', 'Your flights: ' + mine.map((f) => `R${f.round} ${f.how === 'land' ? '🛬' : f.how === 'crash' ? '💥' : '🛰️'} ↓${f.vy} ↔${f.vx} ∠${f.tilt}° ⛽${f.burn}s${f.g !== 1.62 ? ` g${f.g}` : ''}`).join(' · '))] : []));
+    const pr = $('mlPractice');
+    if (pr) {
+      pr.hidden = !V.practice || V.me == null;
+      if (!pr.dataset.wired) { pr.dataset.wired = 1; $('mlGrav').onchange = (e) => ctx.quiet(ctx.act('tune', { gravity: e.target.value })); $('mlDoneP').onclick = () => ctx.quiet(ctx.act('done', {})); }
+    }
     const show = V.stage === 'between' && !!V.standings;
     $('mlDone').hidden = !show;
     if (show) {
@@ -575,6 +583,14 @@ UI.lander = (() => {
       set('mlVy', `↓ ${vy.toFixed(1)}`, vy <= g.vyOk);
       set('mlVx', `↔ ${vx.toFixed(1)}`, vx <= g.vxOk);
       set('mlAng', `∠ ${Math.round(ang * 57.3)}°`, ang <= g.angOk);
+      // #2184.5 the speed you'd hit the ground at if you stopped burning now (a training cue)
+      const tch = $('mlTouch'), coming = !fl.done && alt > 1;
+      tch.hidden = !coming;
+      if (coming) {
+        const hit = Math.sqrt(Math.max(0, fl.vy * fl.vy + 2 * g.g * alt));
+        tch.textContent = `🛬 ${hit.toFixed(1)} m/s if you coast`;
+        tch.className = 'ml-chip ' + (hit <= g.vyOk ? 'ok' : hit <= g.vyOk * 2.5 ? 'warn' : 'bad');
+      }
       hud.hidden = false;
       // #890: sinking faster than a safe touchdown below 15 m: the sink gauge flashes and an alarm sounds
       const sinking = !fl.done && alt < 15 && vy > g.vyOk * 1.25;

@@ -936,9 +936,11 @@ UI.realm = (() => {
       if (row2.childElementCount) box.append(row2);
     } else if (m.phase === 'attack') {
       if (sel != null && tgt != null) {
-        const fort = m.forts.includes(tgt);
+        const fort = m.forts.includes(tgt), shield = (m.shield || []).includes(m.owner[tgt]), defended = fort || shield;
+        const attackDice = Math.min(3, m.troops[sel] - 1), defenceDice = Math.min(2, m.troops[tgt]);
         box.append(ctx.el('div', 'hint', `${L(sel)} (${m.troops[sel]}) → ${L(tgt)} (${m.troops[tgt]})`));
-        box.append(oddsBar(Math.round(100 * winChance(m.troops[sel] - 1, m.troops[tgt], fort)), fort));
+        box.append(ctx.el('div', 'hint', `Next roll: attacker ${attackDice} ${attackDice === 1 ? 'die' : 'dice'} · defender ${defenceDice} ${defenceDice === 1 ? 'die' : 'dice'}. Defender wins ties. ${defended ? `${fort && shield ? 'Fort and shield wall give' : fort ? 'Fort gives' : 'Shield wall gives'} +1 to the defender’s highest die (bonuses do not stack).` : 'No fort or shield bonus.'}`));
+        box.append(oddsBar(Math.round(100 * winChance(m.troops[sel] - 1, m.troops[tgt], defended)), defended));
         const row = ctx.el('div', 'row center');
         row.append(btn('🎲 Roll', 'primary', () => ctx.quiet(ctx.act('attack', { from: sel, to: tgt, blitz: false }))),
           btn('⚡ Blitz', '', () => ctx.quiet(ctx.act('attack', { from: sel, to: tgt, blitz: true }))));
@@ -1289,8 +1291,21 @@ UI.realm = (() => {
     const alert = $('rwAlert');
     const dom = m.dominion && S.phase === 'playing' ? m.seats.findIndex((_, k) => m.owner.filter((o) => o === k).length >= m.dominion) : -1;
     alert.hidden = dom < 0;
-    if (dom >= 0) alert.textContent = dom === m.me ? '🏁 You hold two thirds of the map: keep it through one round and you win!'
-      : `⚠️ ${ctx.player(m.seats[dom])?.name ?? '?'} holds two thirds of the map: break their hold before their next turn!`;
+    if (dom >= 0) {
+      const leader = dom === m.me ? 'You' : ctx.player(m.seats[dom])?.name ?? 'The leader';
+      const count = m.owner.filter(owner => owner === dom).length;
+      const current = m.seats.indexOf(S.turn), before = [];
+      if (current >= 0) for (let step = 1; step < m.seats.length; step++) {
+        const seat = (current + step) % m.seats.length;
+        if (seat === dom) break;
+        const p = ctx.player(m.seats[seat]);
+        if (p && !p.eliminated && m.owner.includes(seat)) before.push(seat === m.me ? 'you' : p.name);
+      }
+      const timing = current === dom
+        ? (before.length ? `After the current turn, ${before.join(', ')} play before the next check.` : 'The next check is at the start of the next turn.')
+        : `Before the next check: the current turn${before.length ? `, then ${before.join(', ')}` : ''}.`;
+      alert.textContent = `⚠️ ${leader} ${dom === m.me ? 'hold' : 'holds'} ${count} lands; ${m.dominion} are needed for dominion. ${timing} Break the hold before ${dom === m.me ? 'your' : 'their'} next turn begins.`;
+    }
     // the turn passes: a ribbon in the new player's colour
     if (S.turn !== seenTurn) {
       if (seenTurn === S.me?.id && m.me != null) snapMine = [...m.owner];

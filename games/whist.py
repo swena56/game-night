@@ -38,6 +38,7 @@ class Whist(TrickGame):
         self.deal()
 
     def deal(self):
+        self.hand_recap = None
         self.dealer = (self.dealer + 1) % 4
         cards = deck()
         self.rng.shuffle(cards)
@@ -54,6 +55,8 @@ class Whist(TrickGame):
         w = 0 if got[0] > got[1] else 1
         pts = got[w] - 6
         self.team_score[w] += pts
+        self.hand_recap = {"tricks": got, "trickPoints": [pts if side == w else 0 for side in (0, 1)],
+                           "honours": [0, 0], "honoursStatus": "pending"}
         if got[w] == 13:
             for k in (w, w + 2):
                 if self.pl(k):
@@ -61,14 +64,17 @@ class Whist(TrickGame):
         self.room.add_log(f"🧮 {self.team_name(0)} {got[0]} – {got[1]} {self.team_name(1)}: {self.team_name(w)} +{pts} "
                           f"({self.team_score[0]}–{self.team_score[1]})", "big")
         if self.team_score[w] >= self.s["target"]:
+            self.hand_recap["honoursStatus"] = "not counted: target reached on tricks"
             return self.finish_side(w, f"🏆 {self.team_name(w)} win Whist, {self.team_score[w]} to {self.team_score[1 - w]}!")
         # 👑 honours are counted after the tricks: three of the top four trumps between partners = 1, all four = 2
         hon = self.honours if self.s.get("honours", True) else None
+        self.hand_recap["honoursStatus"] = "counted" if hon else "off or unavailable"
         for t in (0, 1):
             n = hon[t] if hon else 0
             if n >= 3:
                 bonus = 1 if n == 3 else 2
                 self.team_score[t] += bonus
+                self.hand_recap["honours"][t] = bonus
                 self.moment(f"👑 {self.team_name(t)}: {n} honours, +{bonus}", "gold", "fanfare")
                 self.room.add_log(f"👑 {self.team_name(t)} held {n} of the top four {SUIT_NAME[self.trump]}: +{bonus} ({self.team_score[0]}–{self.team_score[1]})", "power")
                 if self.team_score[t] >= self.s["target"]:
@@ -98,4 +104,16 @@ class Whist(TrickGame):
              "scores": {"title": "Teams", "rows": [{"seat": t_, "value": self.team_score[t_], "sub": f"& {self.nm(t_ + 2)} · {team[t_]} tricks"} for t_ in (0, 1)],
                         "hint": f"Game to {self.s['target']}. Tricks over six score. 🔵 seats 1 & 3, 🟠 seats 2 & 4."}}
         t.update(self.trick_view(p, i))
+        t["handRecap"] = getattr(self, "hand_recap", None)
+        if i is not None and self.stage == "play" and self.room.turn == p.id:
+            legal = self.legal(i)
+            cards = " ".join(pretty(c) for c in legal)
+            if self.trick:
+                led = self.suit_of(self.trick[0][1])
+                follows = any(self.suit_of(c) == led for c in self.hands[i])
+                t["note"] = (f"{SUIT_NAME[led].title()} led. "
+                             + ("Follow suit. " if follows else "You have no cards in that suit; you may discard or play a trump. ")
+                             + f"Legal cards: {cards}.")
+            else:
+                t["note"] = f"Lead any card. Legal cards: {cards}."
         return t

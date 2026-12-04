@@ -36,4 +36,10 @@ p = check_grid()
 assert 'XX' in game.options(game.seat(p))
 game.act(p, {'type':'call', 'call':'XX'})
 check_grid()
-print('Bridge legal bidding grid checks passed')
+for _ in range(3):
+    game.act(room.players[room.turn], {'type': 'call', 'call': 'P'})
+assert game.stage == 'play'
+for player in players:
+    history = game.table(player, game.seat(player))['auctionHistory']
+    assert [entry['call'] for entry in history] == ['4♠', 'Double', 'Redouble', 'Pass', 'Pass', 'Pass']
+print('Bridge legal bidding grid and auction history checks passed')

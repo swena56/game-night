@@ -1,9 +1,11 @@
 // Scribble Relay: write / draw / caption on your own phone, then reveal the chains and vote.
 UI.relay = (() => {
-  let browse = null, handedKey = '', tallied = false, tickTimer = 0, lastTick = 0, replaySeq = 0, renderedReplay = 0;
+  let browse = null, handedKey = '', tallied = false, tickTimer = 0, lastTick = 0, replaySeq = 0, renderedReplay = 0, announcedTimer = new Set();
   let S, ctx, pad, padKey = '', strokes = [], cur = null, color = 0, size = 0, ints = 0, shownKey = '';
   const NS = 'http://www.w3.org/2000/svg';
-  const INK = ['#1d1a26', '#e63946', '#1d7bd8', '#2a9d4b', '#f4a300', '#8e44ad'];
+  const INK = ['#1d1a26', '#ac1d2d', '#1456a0', '#13652e', '#865000', '#722a91'];
+  const INK_NAMES = ['Black', 'Red', 'Blue', 'Green', 'Brown', 'Purple'];
+  const SIZE_NAMES = ['Normal', 'Thin', 'Thick'];
   const WIDTH = [2.2, 1.1, 4.6];  // brush sizes: a stroke's ink number is colour + 10 × size
   const inkOf = (c) => INK[c % 10] ?? INK[0], widthOf = (c) => WIDTH[Math.floor(c / 10)] ?? WIDTH[0];
   const MAX_INTS = 2300;
@@ -90,6 +92,8 @@ UI.relay = (() => {
     replaySeq = 0; renderedReplay = 0; tallied = false; browse = null;
     main.innerHTML = `<div class="rl">
       <div class="rl-head"><span id="rlStep"></span><span id="rlTask" class="rl-task"></span></div>
+      <div id="rlProgress" class="hint"></div>
+      <div id="rlTimer" role="timer" aria-live="off"></div><span id="rlTimerAnnouncement" class="sr-only" aria-live="polite"></span>
       <div id="rlPrompt" class="rl-prompt"></div>
       <form id="rlTextForm" class="rl-form" autocomplete="off" hidden>
         <div class="row"><input id="rlText" maxlength="60" enterkeyhint="send"><button class="primary">Send</button></div>
@@ -100,9 +104,10 @@ UI.relay = (() => {
         <div class="rl-tools"><span id="rlInks" class="rl-inks"></span>
           <button id="rlUndo" type="button">↶ Undo</button><button id="rlClear" type="button">🗑️</button>
           <button id="rlSend" type="button" class="primary">Send drawing</button></div>
+        <p id="rlBrush" class="rl-brush" aria-live="polite"><span id="rlBrushSample" aria-hidden="true"></span><span id="rlBrushLabel"></span></p>
         <p id="rlInk" class="hint"></p>
       </div>
-      <p id="rlStatus" class="hint"></p>
+      <p id="rlStatus" class="hint" aria-live="polite"></p>
       <div id="rlChain" class="rl-chain"></div>
     </div>`;
     side.innerHTML = `<div class="panel"><h3>How it works</h3><ul class="rules">
@@ -115,7 +120,8 @@ UI.relay = (() => {
     mountPad();
     INK.forEach((hex, i) => {
       const b = document.createElement('button');
-      b.className = 'rl-swatch'; b.type = 'button'; b.style.background = hex; b.dataset.i = i;
+      b.className = 'rl-swatch'; b.type = 'button'; b.style.setProperty('--swatch', hex); b.dataset.i = i;
+      b.textContent = INK_NAMES[i]; b.setAttribute('aria-label', `${INK_NAMES[i]} ink`);
       b.onclick = () => { color = i; markInk(); };
       $('rlInks').append(b);
     });
@@ -143,15 +149,26 @@ UI.relay = (() => {
   }
 
   function markInk() {
-    for (const b of document.querySelectorAll('.rl-swatch')) b.classList.toggle('on', +b.dataset.i === color);
-    for (const b of document.querySelectorAll('.rl-size')) b.classList.toggle('on', +b.dataset.size === size);
+    for (const b of document.querySelectorAll('.rl-swatch')) { const selected = +b.dataset.i === color; b.classList.toggle('on', selected); b.setAttribute('aria-pressed', String(selected)); }
+    for (const b of document.querySelectorAll('.rl-size')) { const selected = +b.dataset.size === size; b.classList.toggle('on', selected); b.setAttribute('aria-pressed', String(selected)); }
+    const sample = $('rlBrushSample');
+    sample.style.background = INK[color]; sample.style.width = sample.style.height = `${Math.max(4, WIDTH[size] * 4)}px`;
+    $('rlBrushLabel').textContent = `${INK_NAMES[color]} · ${SIZE_NAMES[size]} brush`;
   }
 
   // the last five seconds of a step tick, if you haven't sent yet
   function tick() {
-    const g = S?.relay;
-    if (!g || g.stage !== 'play' || g.sent || !playing() || S.timeLeft == null) return;
-    const left = Math.ceil(S.timeLeft - (performance.now() - stateAt) / 1000);
+    const g = S?.relay, timer = $('rlTimer');
+    if (!timer) return;
+    if (!g || g.stage !== 'play' || g.sent || !playing() || S.timeLeft == null) { timer.textContent = ''; return; }
+    const left = Math.max(0, Math.ceil(S.timeLeft - (performance.now() - stateAt) / 1000));
+    timer.textContent = `${left} seconds remaining`;
+    for (const threshold of [30, 10, 5]) {
+      if (left <= threshold && left > 0 && !announcedTimer.has(threshold)) {
+        announcedTimer.add(threshold);
+        $('rlTimerAnnouncement').textContent = `${left} seconds remaining`;
+      }
+    }
     if (left <= 5 && left > 0 && left !== lastTick) { lastTick = left; ctx.sfx('tickfast'); }
   }
 
@@ -166,7 +183,7 @@ UI.relay = (() => {
     } else browse = null;
     if (!tickTimer) tickTimer = setInterval(tick, 250);
     const key = `${g.stage}:${g.step}`;
-    if (key !== padKey) { padKey = key; strokes = []; ints = 0; cur = null; $('rlText').value = ''; redraw(); }
+    if (key !== padKey) { padKey = key; strokes = []; ints = 0; cur = null; lastTick = 0; announcedTimer = new Set(); $('rlTimerAnnouncement').textContent = ''; $('rlText').value = ''; redraw(); }
     const label = { write: '✍️ Write a phrase', draw: '🖍️ Draw it!', caption: '🏷️ What is this?' };
     const waiting = g.waiting.map((id) => ctx.player(id)?.name).filter(Boolean);
 
@@ -181,6 +198,9 @@ UI.relay = (() => {
       });
       st.setAttribute('aria-label', `Step ${g.step + 1} of ${g.steps}`);
       $('rlTask').textContent = label[g.kind];
+      const nextKind = g.kinds?.[g.step + 1];
+      $('rlProgress').textContent = `Step ${g.step + 1} of ${g.steps} · ${nextKind ? `Next: ${nextKind === 'draw' ? 'draw' : nextKind === 'caption' ? 'caption' : 'write'}` : 'Last step; the chain will be revealed next'}`;
+      tick();
       const pr = $('rlPrompt'); pr.innerHTML = '';
       const from = g.prompt && ctx.player(g.prompt.by), fromName = from ? from.name : 'The last player';
       const last = g.step === g.steps - 1 ? ' This is the last step of the chain.' : '';
@@ -200,14 +220,16 @@ UI.relay = (() => {
       $('rlIdea').hidden = g.kind !== 'write';
       $('rlText').placeholder = g.kind === 'write' ? 'Something fun to draw' : 'What do you think it is?';
       $('rlDraw').hidden = !(live && g.kind === 'draw');
-      $('rlStatus').textContent = g.sent ? `✅ Sent! Waiting for: ${waiting.join(', ') || '…'}`
+      const status = g.sent ? `✅ Sent! Waiting for: ${waiting.join(', ') || '…'}`
         : !playing() ? `Players are working… waiting for ${waiting.join(', ')}` : '';
+      if ($('rlStatus').textContent !== status) $('rlStatus').textContent = status;
       $('rlChain').innerHTML = '';
       shownKey = '';
       return;
     }
 
     // the show: one chain at a time
+    $('rlProgress').textContent = ''; $('rlTimer').textContent = '';
     $('rlTextForm').hidden = $('rlDraw').hidden = true;
     $('rlPrompt').innerHTML = '';
     const starter = ctx.player(g.starter);

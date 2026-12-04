@@ -50,6 +50,15 @@ def final(g, jack_seat):
 
 
 r, g = table()
+g.stage = "play"; g.trump = "S"; g.to(0); g.hands[0] = ["9S", "7C"]
+g.trick = [(1, "AH"), (2, "7H")]
+check("void opponent winner requires trump", "must trump" in g.table(g.pl(0), 0)["note"])
+g.trick = [(1, "7H"), (2, "AH")]
+check("void partner winner allows discard", "partner is winning" in g.table(g.pl(0), 0)["note"] and "7♣" in g.table(g.pl(0), 0)["note"])
+g.trick = [(2, "7H"), (1, "8S")]
+check("void against trump requires overtrump", "must overtrump" in g.table(g.pl(0), 0)["note"] and "9♠" in g.table(g.pl(0), 0)["note"])
+check("legal explanation stays private", "note" not in g.table(g.pl(1), 1))
+r, g = table()
 check("default is Off", g.s["lastjack"] is False)
 final(g, 3)
 check("Off: no bonus", g.score == [0, 162], g.score)

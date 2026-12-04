@@ -149,5 +149,15 @@ check("three-player deal uses all 52 cards (18/17/17)",
       and any("All 52 cards dealt" in entry["text"] for entry in room.log),
       [len(p) for p in g.piles])
 
+room, ps, g = table()
+g.piles = [["AS"], ["AH"]]; g.stage = "flip"; g.bets = set(); g.waiting = {0, 1}
+play(g, ps)
+check("exhausted final tie is a draw", room.phase == "over" and g.shown["winner"] is None and len(g.piles[0]) == len(g.piles[1]) == 1)
+check("exhausted tie records shared pot", g.battle_history[-1]["winner"] is None and sum(g.battle_history[-1]["shares"].values()) == 2)
+room, ps, g = table(n=3)
+g.piles = [["AS"], ["AH"], ["2C", "3D", "4C"]]; g.stage = "flip"; g.bets = set(); g.waiting = {0, 1, 2}
+play(g, ps)
+check("exhausted tie shares pot and continues against third player", room.phase == "playing" and g.stage == "show" and sorted(map(len, g.piles)) == [1, 2, 2] and sum(map(len, g.piles)) == 5)
+
 print("all ok" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

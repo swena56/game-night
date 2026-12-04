@@ -56,6 +56,7 @@ class Ranter(CardGame):
         self.shown = set()           # kings shown, and cards everyone has seen
         self.seen = [set() for _ in range(self.n)]   # what each seat has seen (cards passed to them)
         self.reveal = None
+        self.block_note = ""
         self.log = []
         self.stage = "swap"
         self.room.add_log("🃏 One card each.")
@@ -74,12 +75,15 @@ class Ranter(CardGame):
             c = self.deck.pop()
             if rank(c) == "A" and rank(self.card[i]) != "A":
                 pass
-            self.room.add_log(f"🔄 {self.nm(i)} swaps with the deck and gets {pretty(c)}.")
+            self.room.add_log(f"🔄 {self.nm(i)} swaps with the deck.")
+            if self.pl(i):
+                self.room.add_log(f"Your new card is {pretty(c)}.", "private", to=self.seats[i])
             self.card[i] = c
             return self.advance(i)
         j = self.left(i)
         if rank(self.card[j]) == "K":
             self.shown.add(j)
+            self.block_note = f"{self.nm(j)} showed a king, so {self.nm(i)} could not swap and kept their card."
             self.room.add_log(f"👑 {self.nm(j)} shows a king: no swap for {self.nm(i)}!", "power")
             return self.advance(i)
         mine, theirs = self.card[i], self.card[j]
@@ -177,6 +181,10 @@ class Ranter(CardGame):
              "banner": ("Lowest: " + " & ".join(self.nm(k) for k in rv["losers"]) + (" (Ace of Doom: -2)" if rv.get("doom") else "")) if rv else None,
              "scores": {"title": "Lives", "rows": [{"seat": k, "value": "❤️" * max(0, self.lives[k]) or "💀"} for k in sorted(range(self.n), key=lambda k: -self.lives[k])],
                         "hint": "Ace is low, king is high. Kings block swaps."}}
+        t["swapOrder"] = [k for offset in range(1, self.n + 1)
+                          if not self.is_out(k := (self.dealer + offset) % self.n)]
+        t["dealer"] = self.dealer
+        t["blockNote"] = getattr(self, "block_note", "")
         if i is not None and self.stage == "swap" and self.room.turn == p.id:
             who = "the deck" if i == self.dealer else self.nm(self.left(i))
             t["buttons"] = [{"label": "✋ Keep", "a": {"type": "keep"}}, {"label": f"🔄 Swap with {who}", "a": {"type": "swap"}, "kind": "primary"}]

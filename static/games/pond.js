@@ -648,7 +648,8 @@ UI.pond = (() => {
       nu.hidden = false; nu.title = `Fish ${nd.d.toFixed(0)} m that way`;
       nu.style.transform = `translate(${(bx + Math.cos(ang) * pulse).toFixed(0)}px, ${(by + Math.sin(ang) * pulse).toFixed(0)}px) translate(-50%, -50%) rotate(${ang.toFixed(2)}rad)`;
     } else nu.hidden = true;
-    const zt = (el, x, y, show) => { if (show && R3?.toScreen) { const [sx, sy] = R3.toScreen(x, y); el.hidden = false; el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -50%)`; } else el.hidden = true; };
+    const sw = $('fpStage').clientWidth || 400;
+    const zt = (el, x, y, show) => { if (show && R3?.toScreen) { let [sx, sy] = R3.toScreen(x, y); sx = clamp(sx, 50, sw - 50); el.hidden = false; el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -50%)`; } else el.hidden = true; };
     zt($('fpTagDeep'), V.deep?.x, V.deep?.y, !!V.deep && S.phase === 'playing' && !squall(t));
     const cxy = V.current ? curXY(V.current, t) : null;
     zt($('fpTagCur'), cxy?.[0], cxy?.[1], !!cxy && S.phase === 'playing' && !squall(t) && t >= 0);

@@ -2,7 +2,7 @@
 // where WebGL works, in 3D (static/games/banner3d.js); the flat board stays the source of truth for highlights.
 // Setup: tap two of your pieces to swap them, then Deploy. Battle: tap a piece, then a glowing square.
 UI.banner = (() => {
-  let S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, shownKey = null, clashT = 0;
+  let S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, flareMode = false, shownKey = null, clashT = 0;
   let view3d = null, gl = null, slide = null, offered = false, dragged = false, syncT = 0, aliveWas = null;
   const $ = (id) => document.getElementById(id);
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
@@ -35,6 +35,9 @@ UI.banner = (() => {
         <button id="hbLoadLay" type="button" title="Use your saved layout">📋 My layout</button>
         <button id="hbDeploy" type="button" class="primary">🚩 Deploy</button></div>
       <div id="hbBattle" class="row hb-btns" hidden><button id="hbSpy" type="button">🔭 Spyglass</button></div>
+      <div class="row hb-btns" id="hbFlareRow" hidden><button id="hbFlare" type="button" title="Light up a 3×3 patch of the field until your next move">🎆 Flare</button></div>
+      <details class="hb-notes" id="hbNotes" hidden><summary>📓 Notebook: enemy pieces you've seen</summary><div id="hbNoteList"></div></details>
+      <div id="hbRecap"></div>
       <p id="hbPly" class="hint left hb-ply" hidden></p>
       <div id="hbLegend" class="hb-legend"></div>
       <div class="row"><button id="hbTrainBtn" type="button">🎓 Training &amp; strategy</button><button id="hbView" type="button" hidden></button></div>
@@ -246,6 +249,7 @@ UI.banner = (() => {
     aliveWas = alive;
     if (!ctx.myTurn) { sel = null; peekMode = false; }
     if (!b.spy) peekMode = false;
+    if (!b.flare) flareMode = false;
     const key = b.last ? `${b.ply}:${b.last.id}` : null;
     if (key && shownKey !== null && key !== shownKey) onNewMove(b.last);
     shownKey = key || '';
@@ -332,6 +336,22 @@ UI.banner = (() => {
     $('hbBattle').hidden = b.stage !== 'battle' || b.me == null || !b.spy;
     $('hbSpy').textContent = peekMode ? '✖ Cancel spyglass' : `🔭 Spyglass (${b.spy})`;
     $('hbSpy').disabled = !ctx.myTurn;
+    $('hbFlareRow').hidden = b.stage !== 'battle' || b.me == null || !b.flare;
+    $('hbFlare').textContent = flareMode ? '✖ Cancel flare' : `🎆 Flare (${b.flare})`;
+    $('hbFlare').disabled = !ctx.myTurn;
+    if (!$('hbFlare').dataset.wired) { $('hbFlare').dataset.wired = 1; $('hbFlare').onclick = () => { flareMode = !flareMode; peekMode = false; renderSide(); }; }
+    // 📓 #2190.4 the enemy pieces you've seen (in fights, through the spyglass or under a flare), and where they are now
+    const notes = $('hbNotes'), seen = b.me == null ? [] : b.cells.filter((c) => c.s !== b.me && c.k);
+    notes.hidden = b.stage !== 'battle' || b.me == null;
+    if (!notes.hidden) {
+      const nm = (k) => `${b.kinds[k][2]} ${b.kinds[k][1]}`, sqn = (r, c) => `${'ABCDEFGHIJK'[c]}${b.h - r}`;
+      $('hbNoteList').replaceChildren(...(seen.length ? seen.sort((x, y) => b.kinds[y.k][0] - b.kinds[x.k][0]).map((c) => ctx.el('div', 'hint left', `${nm(c.k)} at ${sqn(c.r, c.c)}${c.peek ? ' (only you know)' : ''}`))
+        : [ctx.el('p', 'hint left', 'Nothing yet: fight, look through the spyglass or fire a flare.')]));
+    }
+    // #2190.19 how each army did
+    const rc = $('hbRecap');
+    if (b.recap) rc.replaceChildren(ctx.el('p', 'hint left', '📋 ' + b.seats.map((pid, i) => `${ctx.player(pid)?.name ?? '?'}: 🏹 ${b.recap[i].scouted} scout runs · ⛏️ ${b.recap[i].defused} snares cleared · 🚩 ${b.recap[i].banners} banners`).join(' · ')));
+    else rc.replaceChildren();
     const mine = ctx.myTurn && b.stage === 'battle';
     $('hbHint').textContent = b.me == null ? 'Watching. Each side sees only its own pieces until they fight.'
       : setup ? (b.ready[b.seats[b.me]] ? 'Deployed. Swaps you make now are sent at once, until every army is ready.'
@@ -440,6 +460,7 @@ UI.banner = (() => {
     const [r, c] = sqOf(i), pc = cellAt().get(i);
     const cl = boardEl.children[i]?.classList;
     if (cl?.contains('ruin') || cl?.contains('void')) return ctx.toast(cl.contains('ruin') ? '🏚️ Ruins: no piece can stand or pass here.' : 'Off the field.');   // #719
+    if (flareMode) { flareMode = false; ctx.sfx('hbspy'); ctx.quiet(ctx.act('flare', { r, c })); return; }   // 🎆 #2190.11
     if (peekMode) {
       if (pc && pc.s !== b.me && !pc.k) { peekMode = false; ctx.sfx('hbspy'); ctx.quiet(ctx.act('peek', { r, c })); }   // #737
       else ctx.toast('Tap a hidden enemy piece.');

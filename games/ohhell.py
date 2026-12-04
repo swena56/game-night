@@ -185,8 +185,10 @@ class OhHell(TrickGame):
             if self.room.turn == p.id:
                 ban = self.banned(i)
                 guess = max(0, min(self.size, round(self.estimate(i, "normal"))))
-                t["buttons"] = [{"label": str(b), "a": {"type": "bid", "bid": b}, "kind": "primary" if b == guess else ""}
-                                for b in range(self.size + 1) if b != ban]
+                t["buttons"] = [{"label": str(b), "a": {"type": "bid", "bid": b},
+                                 "kind": "primary" if b == guess and b != ban else "", "disabled": b == ban,
+                                 "aria": f"Bid {b}: unavailable because bids cannot total {self.size}" if b == ban else f"Bid {b}"}
+                                for b in range(self.size + 1)]
                 t["note"] = f"Bid your tricks (0–{self.size})." + (f" As dealer you can't bid {ban}." if ban is not None else "")
                 t["turnText"] = "📣 Your bid"
         return t

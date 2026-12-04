@@ -67,6 +67,8 @@ class KnockOutWhist(TrickGame):
     def end_hand(self):
         r = self.room
         alive = self.in_hand()
+        self.hand_recap = {"rows": [{"seat": k, "tricks": self.tricks[k], "knocked": False} for k in alive],
+                           "chooser": None, "nextSize": None}
         for k in alive:
             if self.tricks[k] == self.size and len(alive) > 1:
                 if self.pl(k):
@@ -75,6 +77,7 @@ class KnockOutWhist(TrickGame):
         for k in alive:
             if self.tricks[k] == 0:
                 self.knocked[k] = True
+                next(row for row in self.hand_recap["rows"] if row["seat"] == k)["knocked"] = True
                 self.moment(f"🥊 {self.nm(k)} is knocked out!", "bad", "groan")
         alive = self.in_hand()
         if len(alive) == 1:
@@ -85,9 +88,11 @@ class KnockOutWhist(TrickGame):
         self.size -= 1
         if self.size == 0:
             return r.finish(self.pl(self.chooser), f"🏆 {self.nm(self.chooser)} wins the last trick and Knock Out Whist!")
+        self.hand_recap["chooser"] = self.chooser
+        self.hand_recap["nextSize"] = self.size
         self.room.add_log(" · ".join(f"{self.nm(k)} {self.tricks[k]}" for k in alive) + f". {self.nm(self.chooser)} picks trumps.")
         self.stage = "score"
-        self.pause(self.deal, 2.5)
+        self.pause(self.deal, 5)
 
     # -- actions and bots
 
@@ -132,11 +137,17 @@ class KnockOutWhist(TrickGame):
              "scores": {"title": "Still in", "rows": [{"seat": k, "value": "out" if self.knocked[k] else (self.tricks[k] if play else 0), "sub": ""}
                                                       for k in range(self.n)], "hint": f"This hand: {self.size} cards. No tricks = knocked out."}}
         t.update(self.trick_view(p, i))
+        t["handRecap"] = getattr(self, "hand_recap", None)
         if self.turned and play and not any(self.tricks) and not self.trick:
             t["piles"] = [{"cards": [self.turned], "label": "Turned for trumps", "corner": True}]
         if self.stage == "trump" and i == self.chooser and self.room.turn == p.id:
             t["buttons"] = [{"label": f"{GLYPH[s]} {SUIT_NAME[s].title()}", "a": {"type": "trump", "suit": s}, "kind": "primary"} for s in "SHDC"]
-            t["note"] = "You took the most tricks: pick trumps for this hand."
+            summary = []
+            for s in "SHDC":
+                cards = [c for c in self.hands[i] if suit(c) == s]
+                high = [r for r in "AKQJ" if any(rank(c) == r for c in cards)]
+                summary.append(f"{GLYPH[s]} {len(cards)} ({' '.join(high) if high else 'no A/K/Q/J'})")
+            t["note"] = "You took the most tricks: pick trumps for this hand. Your new hand: " + " · ".join(summary) + "."
             t["turnText"] = "🎺 Pick trumps"
         elif self.stage == "trump":
             t["note"] = f"{self.nm(self.chooser)} is picking trumps…"

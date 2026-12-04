@@ -284,7 +284,28 @@ class Pitch(TrickGame):
             t["buttons"] = [{"label": "Pass" if b == 0 else f"Bid {b}", "a": {"type": "bid", "bid": b}, "kind": "" if b == 0 else "primary"} for b in self.bid_options(i)]
             t["note"] = "Bid how many of High, Low, Jack and Game you'll take with your best suit as trumps."
             t["turnText"] = "🙋 Your bid"
-        elif self.stage == "play" and self.trump is None and self.room.turn == p.id:
-            t["note"] = "Pitch a card: its suit becomes trumps."
-            t["turnText"] = "⚾ Pitch!"
+        elif self.stage == "play" and self.room.turn == p.id:
+            if self.trump is None:
+                t["note"] = "Pitch any card: its suit fixes trumps for the hand."
+                t["turnText"] = "⚾ Pitch!"
+            elif not self.trick:
+                t["note"] = f"Lead any card; {SUIT_NAME[self.trump]} are trumps."
+            else:
+                led = suit(self.trick[0][1])
+                legal = self.legal(i)
+                follow = [c for c in legal if suit(c) == led]
+                trump = [c for c in legal if suit(c) == self.trump and suit(c) != led]
+                if led == self.trump:
+                    rule = "Trumps were led: follow with a trump if you can."
+                else:
+                    rule = f"{SUIT_NAME[led].title()} were led: follow suit or play a trump; if void, any card is legal."
+                groups = []
+                if follow:
+                    groups.append("Follow: " + show(follow))
+                if trump:
+                    groups.append("Trump: " + show(trump))
+                other = [c for c in legal if c not in follow and c not in trump]
+                if other:
+                    groups.append("Discard: " + show(other))
+                t["note"] = rule + " " + " · ".join(groups)
         return t

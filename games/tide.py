@@ -382,14 +382,21 @@ class Tide(Game):
             flags.add((r, c))
 
     def clear(self, i, r, c):
-        """Take back everything built on a square this tide: its sand back, and whatever stood there before."""
+        """Remove a new flag first, then take back the rest built on the square this tide."""
         plot = self.plots[i]
         sp = self.spent[i].get((r, c))
         if not plot["g"][r][c] or not sp:
             raise GameError("Only what you built this tide can come back.")
+        flags = plot.setdefault("flags", set())
+        if (r, c) in flags and len(sp) > 2 and not sp[2] and sp[0] >= COST["flag"]:
+            flags.remove((r, c))
+            sp[0] -= COST["flag"]
+            self.left[i] = min(self.sand, self.left[i] + COST["flag"])
+            if not sp[0]:
+                del self.spent[i][(r, c)]
+            return
         self.left[i] = min(self.sand, self.left[i] + sp[0])
         plot["g"][r][c] = sp[1]
-        flags = plot.setdefault("flags", set())
         if len(sp) > 2 and sp[2] and sp[1]:
             flags.add((r, c))
         else:
@@ -532,11 +539,12 @@ class Tide(Game):
         plot = self.plots[i]
         # take back anything built this tide (an autopilot taking over half-way starts clean)
         for (r, c) in list(self.spent[i]):
-            self.clear(i, r, c)
+            while (r, c) in self.spent[i]:
+                self.clear(i, r, c)
         tries = BOT_TRIES.get(level, 25)
         best, best_v = None, -1e9
         for k in range(tries):
-            lay = self.layout(plot, self.left[i], level, k)
+            lay = self.layout(plot, self.left[i], level, k, allow_move=not self.moved[i])
             trial = copy_plot(plot)
             trial["keep"] = lay["keep"]
             for (r, c, item) in lay["items"]:
@@ -562,12 +570,12 @@ class Tide(Game):
                 pass
         self.ready[i] = True
 
-    def layout(self, plot, sand, level, k):
+    def layout(self, plot, sand, level, k, allow_move=True):
         """A candidate build: a keep column and a list of (r, c, item) within the sand."""
         rng = random
         g = plot["g"]
         kc = plot["keep"]
-        if level != "easy" and k % 3 == 1:
+        if allow_move and level != "easy" and k % 3 == 1:
             kc = rng.randrange(COLS)
             if g[KEEP_ROW][kc]:
                 kc = plot["keep"]

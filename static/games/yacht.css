@@ -34,3 +34,7 @@ body.light #arena .stick-top { background: linear-gradient(#1d1729 85%, transpar
 .ya-box.preview::before { content: attr(data-d); position: absolute; top: -2px; right: 3px; font-size: 9px; font-weight: 700; opacity: .75; }
 .ya-box.preview[data-d^="−"]::before { color: var(--danger, #ef476f); }
 .ya-box.preview[data-d^="+"]::before { color: var(--good, #06d6a0); }
+
+.ya-reference { width: 100%; margin: .5rem 0; text-align: left; }
+.ya-reference summary { cursor: pointer; font-weight: 700; }
+.ya-reference li { margin: .35rem 0; }

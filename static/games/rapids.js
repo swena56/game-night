@@ -146,16 +146,17 @@ UI.rapids = (() => {
     const current = (s, x) => {
       const k = idx(s), g = segs[k];
       let u;
-      if (g.t === 'rapids') {
+      const forkWet = g.t === 'fork' && x >= g.band[0] && x <= g.band[1];   // #2177.1
+      if (g.t === 'rapids' || forkWet) {
         const s0 = k * SEG, inside = smooth(Math.min(x - g.band[0], g.band[1] - x) / 0.8 + 0.5) * smooth(Math.min(s - s0 - 1, s0 + SEG - 1 - s) / 2);
         u = 3.6 + 2 * inside;
-      } else u = { rocks: 3.6, whirl: 3.4, drop: 3.8 }[g.t] ?? 3.2;
-      if (g.t !== 'rapids') u += (g.t === 'calm' || g.t === 'sun' ? 1.3 : g.t === 'whirl' ? 1.0 : 0.8) * gauss(x, g.lane, 1.6);
+      } else u = { rocks: 3.6, whirl: 3.4, drop: 3.8, fork: 3.0 }[g.t] ?? 3.2;
+      if (g.t !== 'rapids' && !forkWet) u += (g.t === 'calm' || g.t === 'sun' ? 1.3 : g.t === 'whirl' ? 1.0 : g.t === 'fork' ? 0.6 : 0.8) * gauss(x, g.lane, 1.6);
       return u * (0.7 + 0.3 * Math.max(0, Math.min(1, (width(s) / 2 - Math.abs(x)) / 1.5)));
     };
     const white = (s, x) => {
       const k = idx(s), g = segs[k];
-      return g.t === 'rapids' && x >= g.band[0] && x <= g.band[1] && s >= k * SEG + 1.5 && s <= k * SEG + SEG - 1.5;
+      return (g.t === 'rapids' || g.t === 'fork') && x >= g.band[0] && x <= g.band[1] && s >= k * SEG + 1.5 && s <= k * SEG + SEG - 1.5;
     };
     const bend = (s) => c.bend.reduce((a, [amp, f, p]) => a + amp * Math.sin(f * s + p), 0);
     const slope = (s) => c.bend.reduce((a, [amp, f, p]) => a + amp * f * Math.cos(f * s + p), 0);
@@ -166,7 +167,10 @@ UI.rapids = (() => {
       return [bend(s) + x / m, level(s) + y, -s + (x * d) / m];
     };
     const heading = (s) => Math.atan2(-slope(s), 1);   // the river's turn at s (yaw, radians)
-    return { ...c, SEG, segs, n, idx, width, current, white, at, heading, level, ledges, bend };
+    // #2177.3 every log and where it is at race time t (the same beat as the server)
+    const logs = segs.flatMap((g) => g.logs || []);
+    const logX = ([, lx, amp, per, ph], t) => lx + amp * Math.sin((Math.PI * 2 * t) / per + ph);
+    return { ...c, SEG, segs, n, idx, width, current, white, at, heading, level, ledges, bend, logs, logX };
   }
 
   // the 3D view once three.js is in and the course is known; the flat strip if 3D can't run
@@ -302,12 +306,29 @@ UI.rapids = (() => {
       if (a[0] === i) { ctx.sfx?.('pop'); showFlash('📄 Refolded — off you go!', 1100); }
     } else if (kind === 'pick') {
       const [j, , kind2] = a;
-      if (j === i) { ctx.sfx?.('pickup'); showFlash(kind2 === 'leaf' ? '🍃 Leaf sail!' : '☀️ Dry fold!', 900); }
+      if (j === i) { ctx.sfx?.('pickup'); showFlash(kind2 === 'leaf' ? '🍃 Leaf sail!' : kind2 === 'wax' ? '✨ Waxed: slow a moment, then half as wet' : '☀️ Dry fold!', 1100); }
+    } else if (kind === 'escape') {   // #2177.15
+      if (a[0] === i) { ctx.sfx?.('whoosh'); showFlash('💪 Paddled out of the whirlpool!', 1100); }
+    } else if (kind === 'clean') {   // #2177.4
+      if (a[0] === i) { ctx.sfx?.('pop'); showFlash('✨ Clean stretch! +1 paddle', 1000); }
+    } else if (kind === 'log') {
+      const [j, s, x] = a;
+      (gl || flat)?.splash(s, x, 12);
+      if (j === i) { thud(x); ctx.buzz?.(30); showFlash('🪵 Log! Time the gap', 900); }
     } else if (kind === 'spit') {
       if (a[0] === i) { ctx.sfx?.('whoosh'); showFlash('🌀 Spat out!', 900); }
     } else if (kind === 'finish') {
       const [j, place, t] = a;
-      if (j === i) { ctx.sfx?.(place === 1 ? 'fanfare' : 'good'); ctx.buzz?.([40, 30, 40]); showFlash(`🏁 ${ord(place)}! ${t.toFixed(1)} s`, 2600); }
+      if (j === i) {
+        ctx.sfx?.(place === 1 ? 'fanfare' : 'good'); ctx.buzz?.([40, 30, 40]);
+        let pb = '';
+        if (V().day) {   // #2177.14 today's river: my best time on this device
+          const key = `rp.daily.${V().day}.${V().course?.len ?? 0}`, was = +localStorage.getItem(key) || 0;
+          if (!was || t < was) { try { localStorage.setItem(key, String(t)); } catch {} pb = was ? ` · ⭐ best today (was ${was.toFixed(1)})` : ' · 📅 first run today'; }
+          else pb = ` · best today ${was.toFixed(1)}`;
+        }
+        showFlash(`🏁 ${ord(place)}! ${t.toFixed(1)} s${pb}`, 2600);
+      }
       else if (place === 1) ctx.sfx?.('cheer');
       gl?.confetti(j);
     }
@@ -342,7 +363,7 @@ UI.rapids = (() => {
     btn.disabled = snap.st !== 'race' || mine[5] > 0 || !!mine[9] || S.phase !== 'playing';
     btn.classList.toggle('rp-brace', braced);
     btn.textContent = braced ? '🛡️ Bracing' : `🛶 Paddle ${'●'.repeat(mine[7])}${'○'.repeat(Math.max(0, v.paddleMax - mine[7]))}`;
-    $('rpInfo').textContent = mine[5] > 0 ? '🧻 Refolding…' : mine[6] & 8 ? '🌀 Whirlpool — paddle out!' : mine[6] & 4 ? (braced ? '🌊 White water (braced)' : '🌊 White water — hold to brace') : mine[6] & 16 ? '☀️ Drying in the sun' : mine[11] > 0 ? '🍃 Leaf sail!' : mine[6] & 32 ? '💨 Slipstream: you are riding their wake!' : '';
+    $('rpInfo').textContent = mine[13] > 0 && !(mine[6] & 12) ? `✨ Waxed ${Math.ceil(mine[13])} s` : mine[15] ? '🌊 A helping current: catch up!' : mine[5] > 0 ? '🧻 Refolding…' : mine[6] & 8 ? '🌀 Whirlpool — paddle out!' : mine[6] & 4 ? (braced ? '🌊 White water (braced)' : '🌊 White water — hold to brace') : mine[6] & 16 ? '☀️ Drying in the sun' : mine[11] > 0 ? '🍃 Leaf sail!' : mine[6] & 32 ? '💨 Slipstream: you are riding their wake!' : '';
   }
 
   // where boat i is now: the last known position plus its speed since then (capped)
@@ -352,6 +373,7 @@ UI.rapids = (() => {
     return [b[0] + b[2] * t, b[1] + b[3] * t];
   }
 
+  let sinkWarned = false;
   function loop(now) {
     raf = requestAnimationFrame(loop);
     if ((S?.paused || document.hidden) && bedOn) river(0);
@@ -368,6 +390,17 @@ UI.rapids = (() => {
     let small = flash && now < flash.until ? flash.text : '';
     if (!small && mine && snap.st === 'race' && mine[5] > 0) small = `🧻 Refolding ${Math.max(0, mine[5] - el).toFixed(1)}`;
     if (!small && snap.st === 'race' && snap.gr >= 0 && mine && !mine[9]) small = `⏳ ${Math.ceil(Math.max(0, snap.gr - el))} s to finish`;
+    if (mine && snap.st === 'race' && !mine[5] && !mine[9]) {
+      if (mine[4] >= 85) {   // #2177.16 nearly sunk
+        if (!small) small = '⚠️ About to sink! Find ☀️ sun or a dry fold';
+        if (!sinkWarned) { sinkWarned = true; ctx.buzz?.([20, 40, 20]); ctx.sfx?.('tick'); }
+      } else if (mine[4] < 75) sinkWarned = false;
+      const ahead = C.ledges.find((l) => l > mine[0] && l - mine[0] < 30);
+      if (!small && ahead != null) {   // #2177.5 the falls coming up: which gap is which
+        const g = C.segs.find((sg) => sg.ledge === ahead), mid = g.gaps.find((gp) => !gp[2]);
+        small = `🌊 Falls in ${Math.round(ahead - mine[0])} m: middle gap ${mid[0] < -0.4 ? 'left of centre' : mid[0] > 0.4 ? 'right of centre' : 'in the centre'} is safe, edges fast and wet`;
+      }
+    }
     $('rpFlash').hidden = !small; $('rpFlash').textContent = small;
     const rt = snap.st === 'race' ? snap.rt + el : snap.st === 'countdown' ? 0 : snap.rt;
     $('rpClock').textContent = `${v.races > 1 ? `Race ${snap.race}/${v.races} · ` : ''}⏱ ${clock(rt)}`;
@@ -407,6 +440,12 @@ UI.rapids = (() => {
           row.append(dot, ctx.el('span', 'grow', `${ord(n + 1)} ${nameOf(j)}`), ctx.el('em', '', t != null ? `${t.toFixed(1)} s` : 'DNF'), ctx.el('b', '', `${snap.b[j][10]}`));
           res.append(row);
         });
+        const sp = v.me != null ? v.splits?.[v.me] : null;   // #2177.13 my stretches: time each, and what each soaked in
+        if (sp?.length > 1) {
+          const legs = sp.map(([t, w], k) => [k + 1, t - (k ? sp[k - 1][0] : 0), w]).slice(1);
+          const best = legs.reduce((a, b) => (b[1] < a[1] ? b : a)), wet = legs.reduce((a, b) => (b[2] > a[2] ? b : a));
+          res.append(ctx.el('p', 'hint', `Your stretches: quickest #${best[0]} (${best[1].toFixed(1)} s) · wettest #${wet[0]} (💧${Math.round(wet[2])}%) · ✨ ${snap.b[v.me][14] || 0} clean`));
+        }
         const nx = ctx.el('p', 'hint'); nx.id = 'rpNext'; res.append(nx);
       }
       const nx = $('rpNext'); if (nx) nx.textContent = `Next river in ${Math.ceil(Math.max(0, snap.nx - el))}…`;
@@ -579,6 +618,9 @@ UI.rapids = (() => {
       }
     }
     // rocks: chunky grey stones with a ring of foam
+    // #2177.3 drifting logs: bark-brown cylinders lying across the stream
+    const logGeo = new T.CylinderGeometry(0.33, 0.33, V().logLen || 2.6, 12), logMat = new T.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.85 });
+    const logMeshes = C.logs.map(() => { const m = new T.Mesh(logGeo, logMat); m.castShadow = true; scene.add(m); return m; });
     const rockList = C.segs.flatMap((g) => g.rocks || []);
     const ledgeStones = [];
     C.segs.forEach((g) => {   // the waterfall lip: stones between the gaps
@@ -661,9 +703,9 @@ UI.rapids = (() => {
     });
     // pickups: an emoji sprite bobbing over the water
     const emojiTex = (e) => canvasTex(T, 128, 128, (g, w) => { g.font = '96px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, w / 2, w / 2 + 6); });
-    const leafTex = emojiTex('🍃'), dryTex = emojiTex('☀️');
+    const leafTex = emojiTex('🍃'), dryTex = emojiTex('☀️'), waxTex = emojiTex('✨');
     const picks = C.picks.map(([s, x, kind]) => {
-      const sp = new T.Sprite(new T.SpriteMaterial({ map: kind === 'leaf' ? leafTex : dryTex, transparent: true, depthWrite: false }));
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: kind === 'leaf' ? leafTex : kind === 'wax' ? waxTex : dryTex, transparent: true, depthWrite: false }));
       sp.scale.setScalar(0.9); sp.position.copy(W(s, x, 0.55)); scene.add(sp);
       return sp;
     });
@@ -833,6 +875,11 @@ UI.rapids = (() => {
       // the water flows: the stripes run downstream, the foam faster
       flowTex.offset.y -= dt * 0.75; foamTex.offset.y -= dt * 1.3; foamTex.offset.x = Math.sin(now / 700) * 0.05; foamMat.opacity = 0.55 + 0.12 * Math.sin(now / 180);
       whirls.forEach((m, k) => { m.rotation.z += dt * (2.2 + k * 0.1); });
+      const rtNow = snap.st === 'race' ? snap.rt + (now - gotAt) / 1000 : snap.rt || 0;
+      logMeshes.forEach((m, k) => {
+        const lg = C.logs[k], x = C.logX(lg, rtNow);
+        m.position.copy(W(lg[0], x, 0.12)); m.rotation.set(0, C.heading(lg[0]), Math.PI / 2, 'YXZ');
+      });
       suns.forEach((m) => { m.material.opacity = 0.75 + 0.2 * Math.sin(now / 400); });
       picks.forEach((sp, k) => {
         sp.visible = pickHere(k); pickRings[k].visible = sp.visible;
@@ -956,8 +1003,13 @@ UI.rapids = (() => {
       g.fillStyle = '#111'; g.fillRect(X(-C.width(C.len) / 2, C.len), Y(C.len) - 3, C.width(C.len) * k, 6);
       C.picks.forEach(([s, x, kind], n) => {
         if (!pickHere(n)) return;
-        g.font = `${k * 0.9}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'leaf' ? '🍃' : '☀️', X(x, s), Y(s));
+        g.font = `${k * 0.9}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'leaf' ? '🍃' : kind === 'wax' ? '✨' : '☀️', X(x, s), Y(s));
       });
+      const rt2 = snap.st === 'race' ? snap.rt + (now - gotAt) / 1000 : snap.rt || 0;
+      for (const lg of C.logs) {   // 🪵
+        const x = C.logX(lg, rt2), L = V().logLen || 2.6;
+        g.fillStyle = '#7a5230'; g.fillRect(X(x - L / 2, lg[0]), Y(lg[0]) - 0.3 * k, L * k, 0.6 * k);
+      }
       snap.b.forEach((b, j) => {
         const p = ctx.player(v.seats[j]); if (!p || p.eliminated) return;
         const [s, x] = pos(j, now);

@@ -28,6 +28,7 @@ class War(CardGame):
         "A tie at the top means war: three cards face down, one face up, highest takes everything.",
         "Open Recent battles to see the flips, face-down war cards and cards awarded after each battle resolves.",
         "Won cards go under your pile. Run out and you're out.",
+        "If all tied fighters run out during a war, the pot is shuffled and divided among them as evenly as possible; any remainder goes to randomly chosen tied fighters. If no other player has cards, the battle ends the match in a draw. Gambles are spent but have no effect on a split pot.",
         "Last player with cards wins, or most cards when the battle limit runs out.",
         "🎲 You have 2 gambles a game. Press Gamble instead of Flip: if you win the battle you also take the top card of every rival's pile; if you lose, the winner takes one of yours.",
     ]
@@ -141,7 +142,9 @@ class War(CardGame):
             wars += 1
             self.room.add_log(f"💥 {' & '.join(self.nm(k) for k in best)} tie with {pretty(up[best[0]])}: WAR!", "power")
             if len(fighters) <= 1:
-                w = fighters[0] if fighters else best[0]
+                if not fighters:
+                    return self.split_exhausted_war(best, pot, rounds, face_down, wars)
+                w = fighters[0]
                 break
         bets = set(self.bets or ())
         # 🎲 the winner's gamble makes every rival pay a card; a rival's lost gamble makes that rival pay one
@@ -180,6 +183,32 @@ class War(CardGame):
         self.stage = "show"
         self.pause(self.next_battle, 1.6 if not wars else 2.6)
 
+    def split_exhausted_war(self, tied, pot, rounds, face_down, wars):
+        """No tied fighter can flip: share the pot, without favouring seat order."""
+        self.rng.shuffle(pot)
+        recipients = list(tied)
+        self.rng.shuffle(recipients)
+        shares = {k: 0 for k in recipients}
+        for n, card in enumerate(pot):
+            k = recipients[n % len(recipients)]
+            self.piles[k].append(card)
+            shares[k] += 1
+        if not hasattr(self, "battle_history"):
+            self.battle_history = []
+        self.battle_history.append({"battle": self.battle, "winner": None, "ties": wars,
+                                    "rounds": [{"up": up, "down": down} for up, down in zip(rounds, face_down)],
+                                    "won": sorted(pot), "extra": 0, "shares": shares})
+        del self.battle_history[:-12]
+        self.last_bets = sorted(self.bets or ())
+        self.shown = {"rounds": [{str(k): c for k, c in r.items()} for r in rounds],
+                      "winner": None, "pot": len(pot), "wars": wars, "shares": shares}
+        names = " & ".join(self.nm(k) for k in tied)
+        self.room.add_log(f"🤝 {names} cannot continue the war: the {len(pot)} cards are shared. Gambles have no effect.", "big")
+        self.stage = "show"
+        if not any(self.piles[k] for k in range(self.n) if k not in tied):
+            return self.room.finish(None, f"🤝 {names} run out together in war: a draw!", draw=True)
+        self.pause(self.next_battle, 2.6)
+
     # -- view
 
     def meta(self, p):
@@ -200,7 +229,8 @@ class War(CardGame):
         lim = self.s.get("limit", 60)
         t = {"info": info, "battleHistory": getattr(self, "battle_history", []),
              "trick": [[int(k), c] for k, c in last.items()] if self.stage == "show" else [],
-             "banner": (f"{'⚔️ ' * sh['wars']}{self.nm(sh['winner'])} takes {sh['pot']}" if sh and self.stage == "show" else None),
+             "banner": ((f"War tied: {sh['pot']} cards shared" if sh["winner"] is None else
+                         f"{'⚔️ ' * sh['wars']}{self.nm(sh['winner'])} takes {sh['pot']}") if sh and self.stage == "show" else None),
              "scores": {"title": "Cards", "rows": [{"seat": k, "value": len(self.piles[k])} for k in sorted(range(self.n), key=lambda k: -len(self.piles[k]))],
                         "hint": f"Battle {self.battle}" + (f" of {lim}" if lim else "")}}
         if i is not None and self.piles[i]:

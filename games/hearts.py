@@ -351,7 +351,7 @@ class Hearts(Game):
             "seats": self.seats, "me": i, "stage": self.stage, "hand": self.hands[i] if mine else [],
             "counts": [len(h) for h in self.hands], "trick": [[s, c] for s, c in self.trick],
             "last": self.last_trick, "scores": self.scores, "handNo": self.hand_no,
-            "taken": [self.took(k) for k in range(n)], "broken": self.broken, "jack": self.jack(), "ten": self.ten(),
+            "taken": [self.took(k) for k in range(n)], "broken": self.broken, "first": self.first, "jack": self.jack(), "ten": self.ten(),
             "tenAt": next((k for k in range(n) if TEN in self.taken[k]), None) if self.ten() else None,
             "queenAt": next((k for k in range(n) if "QS" in self.taken[k]), None),
             "jackAt": next((k for k in range(n) if JACK in self.taken[k]), None) if self.jack() else None,

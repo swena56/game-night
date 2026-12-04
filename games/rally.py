@@ -51,7 +51,29 @@ SPIN_SECS, SPIN_KEEP, SAFE = 0.7, 0.35, 2.0   # a hit: no steering this long, sp
 MINE_LIFE, MINE_ARM, MINES = 25.0, 0.6, 8      # seconds on the track, seconds before it's live, most on the track at once
 SHIELD_SECS = 6.0
 PICKUP_RESPAWN = 4.0
-ITEMS = {"missile": 1, "mine": 2, "shield": 3}   # as sent to browsers
+ITEMS = {"missile": 1, "mine": 2, "shield": 3, "scan": 4}   # as sent to browsers
+# #2170 more fun
+SCAN_SECS = 8.0                 # 📡 mines further than a little way ahead show only while this lasts
+DRIFT_MIN_K, DRIFT_FILL = 0.025, 0.9   # 🌀 a drift charges on a real bend while you steer into it, this much a second
+SPLIT_W, SPIKE_SPIN = 0.18, 0.5  # 🔀 the divider down a split, and the spin a spike strip gives
+GATE_PERIOD = 2.4               # 🚦 a gate shuts one lane, then the other
+PIT_SLOW = 0.6                  # 🔧 the pit lane: top speed ×0.6, one boost back on the way out
+WX_EVERY, WX_WARN, WX_SECS = 30.0, 4.0, 12.0   # 🌧️ weather: warned, then wet for a while
+WET_GRIP, WET_PUSH = 0.78, 1.25
+OVERTAKE_GAP = 1.6              # 📸 the closest pass kept for the recap
+
+
+def geometry(pts):
+    """Segment lengths and curvatures of a closed polyline (as make_track does)."""
+    n = len(pts)
+    seg = [math.dist(pts[i], pts[(i + 1) % n]) for i in range(n)]
+    curv = []
+    for i in range(n):
+        a = math.atan2(pts[(i + 1) % n][1] - pts[i][1], pts[(i + 1) % n][0] - pts[i][0])
+        b = math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0])
+        turn = (a - b + math.pi) % math.tau - math.pi
+        curv.append(turn / max(1e-6, (seg[i] + seg[i - 1]) / 2))
+    return seg, sum(seg), curv
 
 
 BOARD_FILE = os.environ.get("RALLY_BOARD_FILE") or os.path.join(
@@ -165,6 +187,7 @@ class Craft:
     # defaults for races saved before these existed (rooms come back from data/rooms.pickle on restart)
     wall, pad, draft, item, spin_until, shield_until, out = False, None, False, None, 0.0, 0.0, False
     launch, stall_until, lap_t0, best_lap, air = None, 0.0, None, None, None
+    drift, scan_until, lap_wall, parked, pitted, lost, lap_lost, gate_lap = 0.0, 0.0, False, False, -1, None, 0.0, -1
 
     def __init__(self, s, d):
         self.s, self.d, self.v = s, d, 0.0
@@ -216,13 +239,21 @@ class Rally(Game):
     zones, hw = (), None   # races saved before track features (hw None: HALF_WIDTH everywhere)
     settings_schema = {
         "laps": ("Laps", [(3, "3"), (2, "2 (quick)"), (5, "5")], 3),
-        "mode": ("Mode", [("race", "🏁 Race"), ("elim", "💥 Elimination (last place out every lap; laps don't apply)")], "race"),
+        "mode": ("Mode", [("race", "🏁 Race"), ("elim", "💥 Elimination (last place out every lap; laps don't apply)"),
+                          ("training", "🧪 Training: tips, boosts refill every lap, no items")], "race"),
         "missiles": ("Items", [(True, "🎁 On (🚀 💣 🛡️)"), (False, "Off (pure racing)")], True),
-        "track": ("Track", [("new", "🎲 A new track"), ("daily", "📅 Today's track (UTC; same everywhere, with a best-lap board)")], "new"),
+        "track": ("Track", [("new", "🎲 A new track"), ("daily", "📅 Today's track (UTC; same everywhere, with a best-lap board)"),
+                            ("fav", "⭐ The room's last saved favourite")], "new"),
         "features": ("Track features", [(True, "🚧 Ice, narrows and ramps"), (False, "Plain track")], True),
         "pit": ("Pit refill", [(True, "🔋 On (last place gets a boost back)"), (False, "Off")], True),
         "class": ("Class", [(150, "150cc"), (100, "100cc (gentler)"), (200, "200cc (fast!)")], 150),
+        "itemrate": ("🎁 Item boxes", [("normal", "Normal"), ("low", "Few (slow to come back)"), ("high", "Lots")], "normal"),
+        "contact": ("💥 Collisions", [(True, "On"), (False, "Off: ghost through each other (good for newcomers)")], True),
+        "weather": ("🌧️ Weather", [(False, "Dry"), (True, "Changing: warned rain spells with less grip")], False),
+        "reverse": ("🔄 Direction", [(False, "Normal"), (True, "Reverse")], False),
+        "relay": ("🤝 Team relay", [(False, "Off"), (True, "On: partners take turns, a lap each (4 or 6 players)")], False),
     }
+    record_defaults = {"itemrate": "normal", "contact": True, "weather": False, "reverse": False, "relay": False}   # #2170
     CLASS = {100: 0.82, 150: 1.0, 200: 1.2}
 
     def k(self):
@@ -238,10 +269,15 @@ class Rally(Game):
         # 📅 today's track: the track (and everything on it) comes from the date alone
         self.today = time.strftime("%Y-%m-%d", time.gmtime())
         self.daily = self.s.get("track") == "daily"
-        trng = random.Random(f"rally {self.today}") if self.daily else rng
+        favs = getattr(self.room, "rally_saved", [])
+        self.seed = (favs[-1] if self.s.get("track") == "fav" and favs else rng.getrandbits(32))
+        trng = random.Random(f"rally {self.today}") if self.daily else random.Random(self.seed)
         self.board = read_board(self.today) if self.daily else []
         self.race_id = rng.randrange(1 << 30)   # so browsers can tell a rematch on the same track is a new race
         self.pts, self.seg, self.length, self.curv = make_track(trng)
+        if self.s.get("reverse"):     # 🔄 the same loop, driven the other way
+            self.pts = list(reversed(self.pts))
+            self.seg, self.length, self.curv = geometry(self.pts)
         self.cum = [0.0]
         for L in self.seg:
             self.cum.append(self.cum[-1] + L)
@@ -253,12 +289,14 @@ class Rally(Game):
         self.zones, self.hw = [], [HALF_WIDTH] * len(self.pts)
         if self.s.get("features", True):
             self.place_features(trng)
+            self.place_more(trng)
         self.pads = [(self.clear_of_zones(i), lat) for i, lat in self.pads]
         n = len(seated)
         # item pickups: pairs across the track, between the boost pads (not in a solo time trial)
         self.pickups = []
-        if n > 1 and self.s.get("missiles", True):
-            for i in range(PAD_EVERY, SAMPLES, PAD_EVERY * 2):
+        self.training = self.s.get("mode") == "training"
+        if n > 1 and self.s.get("missiles", True) and not self.training:
+            for i in range(PAD_EVERY, SAMPLES, PAD_EVERY * (3 if self.s.get("itemrate") == "low" else 1 if self.s.get("itemrate") == "high" else 2)):
                 i = self.clear_of_zones(i)
                 self.pickups += [(i, -1.2), (i, 1.2)]
         self.pickup_at = [0.0] * len(self.pickups)   # back on the track at this time
@@ -266,6 +304,15 @@ class Rally(Game):
         self.mines = []        # dicts: s, d, owner, armed (time), until
         # grid: two abreast, a few units apart, just behind the line
         self.crafts = [Craft(-2.0 - 2.2 * (i // 2), (-1.1 if i % 2 == 0 else 1.1) if n > 1 else 0.0) for i in range(n)]
+        for c in self.crafts:
+            c.lost = [0.0]
+        # 🤝 relay: the second half of the seats wait in the pits for their partner's lap
+        self.pairs = n // 2 if self.s.get("relay") and n in (4, 6) else 0
+        for j in range(self.pairs, 2 * self.pairs):
+            self.crafts[j].parked = True
+        self.hist, self.overtake, self.order_was = [], None, None
+        self.wx, self.wx_at, self.wx_warned = "dry", (COUNTDOWN + WX_EVERY) if self.s.get("weather") else None, False
+        self.tips = set()
         self.stage = "countdown"
         self.next_at = time.time() + COUNTDOWN
         self.started = None
@@ -323,6 +370,29 @@ class Rally(Game):
                     if a <= s <= b:
                         self.hw[i] = HALF_WIDTH - (HALF_WIDTH - NARROW_W) * min(1.0, (s - a) / TAPER, (b - s) / TAPER)
 
+    def place_more(self, trng):
+        """#2170: a 🔀 split (a divider: spikes on the short inside lane, a pad on the long outside one), a 🚦 gate
+        that shuts one lane then the other, and a 🔧 pit lane along the start straight."""
+        L = self.length
+        taken = [(z[1] - 10, z[2] + 10) for z in self.zones]
+        free = lambda a, b: 25 <= a and b <= L - 15 and all(b <= x or y <= a for x, y in taken)
+        bends = [self.cum[i] for i in range(0, len(self.pts), 6) if abs(self.curv[i]) > 0.04]
+        trng.shuffle(bends)
+        for a in bends:
+            if free(a - 6, a + 12):
+                k = self.curvature(a)
+                self.zones.append(["split", a - 6, a + 12, 1 if k > 0 else -1])   # inside lane on this side
+                taken.append((a - 16, a + 22))
+                break
+        for _ in range(40):
+            a = trng.uniform(30, L - 30)
+            if free(a - 2, a + 2):
+                self.zones.append(["gate", a, a + 1.0])
+                taken.append((a - 12, a + 13))
+                break
+        self.zones.append(["pit", 6.0, 22.0])
+        self.zones.sort(key=lambda z: z[1])
+
     def zone(self, s, kinds=None):
         """The feature zone at track position s (any lap), or None."""
         for z in self.zones:
@@ -378,6 +448,11 @@ class Rally(Game):
             self.boost(i, time.time())
         if a.get("fire") is True:
             self.fire(i, time.time())
+        if a.get("save") is True and not self.daily:      # ⭐ keep this track for the room
+            saved = getattr(self.room, "rally_saved", [])
+            if self.seed not in saved:
+                self.room.rally_saved = (saved + [self.seed])[-5:]
+                self.room.add_log(f"⭐ {p.name} saves this track (pick ⭐ in Track to race it again).", "info")
 
     def boost(self, i, now):
         c = self.crafts[i]
@@ -398,6 +473,10 @@ class Rally(Game):
         if item == "shield":
             c.shield_until = now + SHIELD_SECS
             self.ev.append(["shield", i])
+            return
+        if item == "scan":
+            c.scan_until = now + SCAN_SECS
+            self.ev.append(["scan", i])
             return
         if item == "mine":
             s = c.s - 2 * CRAFT - 0.4
@@ -422,6 +501,8 @@ class Rally(Game):
         self.missiles.append({"s": c.s + 1.2, "d": c.d, "owner": i, "target": min(ahead)[1] if ahead else None,
                               "until": now + MISSILE_LIFE})
         self.ev.append(["fire", i])
+        if ahead:
+            self.ev.append(["lock", min(ahead)[1], i])     # 🎯 tell the target it's locked on
 
     def fly(self, dt, now):
         """Move each missile along the track, steering toward its target; it hits any rival it reaches.
@@ -499,8 +580,13 @@ class Rally(Game):
             if p and p.bot and self.crafts[i].finished is None:
                 self.bot_think(i, p.bot, now)
         changed = False
+        self.weather(now)
+        wet = self.wx == "wet"
         for i, c in enumerate(self.crafts):
             p = self.room.players.get(self.seats[i])
+            if c.parked:
+                c.v = 0.0
+                continue
             if c.finished is not None or not p or p.eliminated:
                 c.wall = False
                 c.v = max(0.0, c.v - ACCEL * dt) if c.finished is not None else 0.0
@@ -508,6 +594,14 @@ class Rally(Game):
                 continue
             c.draft = False if (c.air or now < c.spin_until) else self.drafting(i, now)
             top = (BOOST_SPEED if now < c.boost_until else DRAFT_SPEED if c.draft else TOP_SPEED) * self.k()
+            pit = self.zone(c.s, ("pit",))
+            if pit and c.d < -1.3:          # 🔧 in the pit lane (the left edge of the start straight)
+                top *= PIT_SLOW
+                if c.pitted != c.lap:
+                    c.pitted = c.lap
+                    if c.boosts < BOOSTS:
+                        c.boosts += 1
+                        self.ev.append(["pit", i])
             acc = ACCEL * self.k() * (0.5 if now < c.stall_until else 1.0)
             c.v = min(top, c.v + acc * dt) if c.v < top else max(top, c.v - ACCEL * self.k() * 0.6 * dt)
             if c.air:
@@ -517,13 +611,41 @@ class Rally(Game):
             idx = self.index(c.s)
             ice = self.zone(c.s, ("ice",)) is not None
             # left is +d; a left bend (k > 0) pushes the craft right (outward); no steering while spinning
-            steer = 0.0 if now < c.spin_until else c.steer * (ICE_GRIP if ice else 1.0)
-            c.d += (steer * STEER - k * c.v * c.v * PUSH * (ICE_PUSH if ice else 1.0)) * dt
+            steer = 0.0 if now < c.spin_until else c.steer * (ICE_GRIP if ice else 1.0) * (WET_GRIP if wet else 1.0)
+            c.d += (steer * STEER - k * c.v * c.v * PUSH * (ICE_PUSH if ice else 1.0) * (WET_PUSH if wet else 1.0)) * dt
+            # 🌀 drift: steering into a real bend charges it; straighten up and it pays out as a short boost
+            into = abs(k) > DRIFT_MIN_K and c.steer * k > 0 and abs(c.steer) > 0.55 and now >= c.spin_until
+            if into:
+                c.drift = min(1.0, c.drift + DRIFT_FILL * dt)
+            elif c.drift > 0:
+                if c.drift >= 0.35:
+                    c.boost_until = max(c.boost_until, now + 0.3 + 0.7 * c.drift)
+                    self.ev.append(["drift", i, round(c.drift, 2)])
+                c.drift = 0.0
             edge = self.half_width(idx) - 0.35
+            sp = self.zone(c.s, ("split",))
+            if sp:   # 🔀 the divider: stay on the side you came in on
+                side = 1 if c.d >= 0 else -1
+                if abs(c.d) < SPLIT_W + 0.35:
+                    c.d = side * (SPLIT_W + 0.35)
+                if side == sp[3] and not getattr(c, "spiked", None) == (c.lap, sp[1]) and abs(c.d) > 1.1:
+                    c.spiked = (c.lap, sp[1])          # the inside lane is short, but its spike strip spins you
+                    c.spin_until, c.v = now + SPIKE_SPIN, c.v * 0.7
+                    self.ev.append(["spike", i])
+            gt = self.zone(c.s, ("gate",))
+            if gt and c.gate_lap != c.lap:
+                c.gate_lap = c.lap
+                shut = 1 if int((now - self.started) / GATE_PERIOD) % 2 == 0 else -1
+                if (1 if c.d >= 0 else -1) == shut:     # 🚦 ran into the shut lane
+                    c.v *= 0.35
+                    c.spin_until = now + 0.4
+                    self.ev.append(["gate", i])
             c.wall = abs(c.d) > edge
             if c.wall:
                 c.d = math.copysign(edge, c.d)
                 c.v *= SCRAPE ** dt
+                c.lap_wall = True
+                c.lost[-1] = c.lost[-1] + dt * (1 - SCRAPE)
             # the inside of a bend is a tighter curve, so it covers the track faster
             was = c.s
             c.s += c.v * dt / max(0.6, 1 - k * c.d)
@@ -560,6 +682,18 @@ class Rally(Game):
             if lap > c.lap:
                 c.lap = lap
                 changed = self.lap_done(i, p, now) or changed
+                # ✨ a lap without touching a wall: a boost back
+                if not c.lap_wall and c.lap > 0 and c.boosts < BOOSTS:
+                    c.boosts += 1
+                    self.ev.append(["clean", i])
+                c.lap_wall = False
+                c.lost.append(0.0)
+                if self.training:
+                    c.boosts = BOOSTS
+                if self.pairs and c.finished is None and c.lap < self.s["laps"]:
+                    changed = self.hand_over(i, now) or changed
+                    if c.parked:
+                        continue
                 changed = self.pit_refill(i, p) or changed
                 if self.elim:
                     if lap > self.elim_lap:
@@ -577,7 +711,9 @@ class Rally(Game):
                     if self.first_done is None:
                         self.first_done = now
                     changed = True
-        self.bump()
+        if self.s.get("contact", True):
+            self.bump()
+        self.record(now)
         for i, c in enumerate(self.crafts):
             if c.finished is None and self.active(i) and not c.air:
                 edge = self.half_width(self.index(c.s)) - 0.35
@@ -717,7 +853,7 @@ class Rally(Game):
         live = sorted((j for j, c in enumerate(self.crafts) if c.finished is None and self.active(j)),
                       key=lambda j: -self.crafts[j].s)
         f = live.index(i) / (len(live) - 1) if i in live and len(live) > 1 else 0.5
-        return self.rng.choices(("missile", "mine", "shield"), item_odds(f))[0]
+        return self.rng.choices(("missile", "mine", "shield", "scan"), (*item_odds(f), 0.15))[0]
 
     def active(self, i):
         p = self.room.players.get(self.seats[i])
@@ -759,7 +895,57 @@ class Rally(Game):
                     q.d -= sgn * push
                     # the one behind loses a little speed
                     (q if ds > 0 else p).v *= 0.97
+                    lc = q if ds > 0 else p
+                    if lc.lost is not None:
+                        lc.lost[-1] += 0.03 * 0.5
         self.touching = touching
+
+    def weather(self, now):
+        """🌧️ dry and wet spells, each warned a few seconds ahead."""
+        if not self.wx_at or self.started is None:
+            return
+        el = now - self.started
+        if not self.wx_warned and el >= self.wx_at - WX_WARN:
+            self.wx_warned = True
+            self.ev.append(["wxwarn", "wet" if self.wx == "dry" else "dry"])
+        if el >= self.wx_at:
+            self.wx = "wet" if self.wx == "dry" else "dry"
+            self.wx_at = el + (WX_SECS if self.wx == "wet" else WX_EVERY)
+            self.wx_warned = False
+            self.ev.append(["wx", self.wx])
+
+    def hand_over(self, i, now):
+        """🤝 relay: the lap's done; the partner takes the next one from here."""
+        k = self.pairs
+        j = i + k if i < k else i - k
+        c, m = self.crafts[i], self.crafts[j]
+        if m.finished is not None:
+            return False
+        m.parked, c.parked = False, True
+        m.s, m.d, m.v, m.lap = c.s, c.d, c.v, c.lap
+        m.lap_t0 = now
+        c.v = 0.0
+        self.ev.append(["hand", j])
+        return True
+
+    def record(self, now):
+        """📸 the last 3 s of every craft (10 a second), and the closest pass so far."""
+        if self.frames % 6:
+            return
+        self.hist.append([round(now - (self.started or now), 2), [[round(c.s, 2), round(c.d, 2)] for c in self.crafts]])
+        del self.hist[:-30]
+        live = [i for i, c in enumerate(self.crafts) if c.finished is None and self.active(i) and not c.parked]
+        order = sorted(live, key=lambda i: -self.crafts[i].s)
+        was = self.order_was
+        self.order_was = order
+        if not was or self.started is None or now - self.started < 3:
+            return
+        for k in range(len(order) - 1):
+            a, b = order[k], order[k + 1]
+            if a in was and b in was and was.index(a) > was.index(b):
+                gap = abs(self.crafts[a].s - self.crafts[b].s) + abs(self.crafts[a].d - self.crafts[b].d) * 0.3
+                if gap < OVERTAKE_GAP and (self.overtake is None or gap < self.overtake["gap"]):
+                    self.overtake = {"by": a, "on": b, "gap": round(gap, 2), "frames": [h[:1] + [[h[1][a], h[1][b]]] for h in self.hist]}
 
     def knock_out(self, now):
         """Elimination: the racer furthest back is out, and takes the lowest place still free."""
@@ -787,6 +973,14 @@ class Rally(Game):
             self.crafts[i].finished = self.places
         winner = min(range(len(self.crafts)), key=lambda i: self.crafts[i].finished)
         p = r.players.get(self.seats[winner])
+        lost = [f"{(r.players.get(self.seats[i]).name if r.players.get(self.seats[i]) else '?')} {sum(c.lost or [0]):.1f}s"
+                for i, c in enumerate(self.crafts)]
+        r.add_log("🧱 Time lost to walls and bumps: " + " · ".join(lost), "info")
+        if self.pairs:
+            k = self.pairs
+            team = min(range(k), key=lambda t: min(self.crafts[t].finished, self.crafts[t + k].finished))
+            ids = [self.seats[team], self.seats[team + k]]
+            return r.finish(None, f"🤝 Team {' & '.join(r.players[x].name for x in ids if x in r.players)} wins the relay!", team_winner_ids=ids)
         if len(self.seats) == 1:
             t = self.crafts[0].finish_time
             par = self.length * self.s["laps"] / (TOP_SPEED * self.k() * 0.92)
@@ -801,15 +995,18 @@ class Rally(Game):
 
     def broadcast(self, now):
         self.room.push_fast({"st": self.stage, "c": self.craft_rows(now), "e": self.ev, "m": self.missile_rows(),
-                             "mn": self.mine_rows(), "pk": self.pickup_flags(now)})
+                             "mn": self.mine_rows(), "pk": self.pickup_flags(now), "wx": getattr(self, "wx", "dry"),
+                             "gt": (1 if int((now - self.started) / GATE_PERIOD) % 2 == 0 else -1) if self.started else 1})
         self.ev = []
 
     def craft_rows(self, now):
         """Each craft as [s, d, speed, boosting, boosts left, laps done, finishing place, scraping a wall,
         in a slipstream, item held (0 none, else ITEMS), spinning, shielded, knocked out, height in a jump]."""
         r2 = lambda v: round(v, 2)
+        locked = {m["target"] for m in self.missiles if m["target"] is not None}
         return [[r2(c.s), r2(c.d), r2(c.v), int(now < c.boost_until), c.boosts, c.lap, c.finished or 0, int(c.wall), int(c.draft),
-                 ITEMS.get(c.item, 0), int(now < c.spin_until), int(now < c.shield_until), int(c.out), self.height(c, now)] for c in self.crafts]
+                 ITEMS.get(c.item, 0), int(now < c.spin_until), int(now < c.shield_until), int(c.out), self.height(c, now),
+                 r2(c.drift), int(now < c.scan_until), int(j in locked), int(c.parked)] for j, c in enumerate(self.crafts)]
 
     def missile_rows(self):
         """Each missile in flight as [s, d, target craft or -1]."""
@@ -884,7 +1081,7 @@ class Rally(Game):
             eager = {"easy": 0.1, "normal": 0.25, "hard": 0.5}[level]
             use = {"missile": any(0 < x < 25 for x in rivals),
                    "mine": any(self.length - 12 < x < self.length - 2 for x in rivals),
-                   "shield": incoming}[c.item]
+                   "shield": incoming, "scan": True}[c.item]
             if (use and random.random() < eager) or random.random() < 0.004:
                 self.fire(i, now)
         if level != "easy" and c.boosts and straight and now >= c.boost_until and random.random() < (0.05 if level == "hard" else 0.02):
@@ -932,6 +1129,12 @@ class Rally(Game):
             "mn": self.mine_rows(),
             "countdown": max(0.0, self.next_at - now) if self.stage == "countdown" else 0,
             "top": TOP_SPEED * self.k(), "elim": self.elim, "race": self.race_id,
-            "zones": [[k, r2(a), r2(b)] for k, a, b in self.zones], "hw": [r2(w) for w in self.hw] if self.hw else None,
+            "zones": [[z[0], r2(z[1]), r2(z[2]), *z[3:]] for z in self.zones], "hw": [r2(w) for w in self.hw] if self.hw else None,
             "daily": {"date": self.today, "board": list(self.board[:5])} if self.daily else None,
+            "seed": f"R-{self.seed:08x}" if not self.daily else None, "saved": len(getattr(self.room, "rally_saved", [])),
+            "wx": getattr(self, "wx", "dry"), "weather": bool(self.s.get("weather")), "contact": bool(self.s.get("contact", True)),
+            "pairs": getattr(self, "pairs", 0), "training": getattr(self, "training", False), "reverse": bool(self.s.get("reverse")),
+            "gatePeriod": GATE_PERIOD, "started": self.started,
+            "overtake": self.overtake if self.stage == "done" else None,
+            "lost": [[round(x, 2) for x in (c.lost or [])] for c in self.crafts],
         }}

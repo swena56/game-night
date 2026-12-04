@@ -32,6 +32,115 @@ PERKS = {
     "magnet": ("🧲", "Magnet", "Gems fly to you from a cell away"),
 }
 STEP = 0.25           # seconds of bot play per tick
+CLEAN_BONUS = 500     # #2165.15 ms off for each section (start→flag, flag→flag, flag→goal) with no wall touched
+GATE_PERIOD = 4.0     # #2165.4 a timed gate in front of a gem: open half of every 4 s
+
+
+def add_features(c, rng, hazards, rails=False):
+    """#2165: set pieces on the quick route: a 🎢 seesaw, a 🌀 turntable, 🍯 a sticky patch before a corner hole, 🧲 a
+    magnet strip, 🟠 bumpers in dead-end corners, a ⏱️ gate in front of a gem, and a narrow 🌉 bridge (holes either
+    side, or rails with the Rails setting)."""
+    path, w, h = c["path"], c["w"], c["h"]
+    n = len(path)
+    used = {tuple(f) for f in c["flags"]} | {(int(b["x"]), int(b["z"])) for b in c["boosts"]} | {tuple(c["start"]), tuple(c["goal"])}
+    used |= {(int(x["x"]), int(x["z"])) for x in c["holes"]}
+    short = {tuple(q) for q in (c["fork"] or {}).get("short", [])}
+
+    def straight(i):
+        a, b, d = path[i - 1], path[i], path[i + 1]
+        return b[0] - a[0] == d[0] - b[0] and b[1] - a[1] == d[1] - b[1]
+
+    spots = [i for i in range(2, n - 2) if tuple(path[i]) not in used and tuple(path[i]) not in short]
+    rng.shuffle(spots)
+    take = lambda pred: next((i for i in spots if pred(i) and tuple(path[i]) not in used), None)
+
+    def mark(i):
+        used.add(tuple(path[i]))
+        return path[i]
+
+    out = {"seesaws": [], "spinners": [], "sticky": [], "magnets": [], "bumpers": [], "gates": [], "bridges": [], "rails": []}
+    i = take(straight)
+    if i is not None:
+        q = mark(i)
+        along_x = path[i + 1][0] != q[0]
+        out["seesaws"].append({"x": q[0] + 0.5, "z": q[1] + 0.5, "axis": "z" if along_x else "x"})   # it tips across the way
+    i = take(lambda i: not straight(i))
+    if i is not None:
+        q = mark(i)
+        out["spinners"].append({"x": q[0] + 0.5, "z": q[1] + 0.5, "spin": rng.choice((-1, 1))})
+    if hazards != "off":
+        # 🍯 sticky ground on the straight run into a guarded corner
+        corners = {(int(x["x"]), int(x["z"])) for x in c["holes"] if x["r"] < 0.2}
+        i = take(lambda i: tuple(path[i + 1]) in corners and straight(i))
+        if i is not None:
+            q = mark(i)
+            out["sticky"].append({"x": q[0] + 0.5, "z": q[1] + 0.5})
+    i = take(straight)
+    if i is not None:
+        q = mark(i)
+        dx, dz = path[i + 1][0] - q[0], path[i + 1][1] - q[1]
+        side = rng.choice((-1, 1))
+        out["magnets"].append({"x": q[0] + 0.5, "z": q[1] + 0.5, "dx": -dz * side, "dz": dx * side})
+    for gm in c["gems"][:2]:
+        cx, cz = int(gm["x"]), int(gm["z"])
+        b = c["walls"][cz * w + cx]
+        if bin(b).count("1") != 3:
+            continue
+        opn = next(d for d in (N, E, S_, W_) if not b & d)
+        if not out["gates"]:
+            # ⏱️ a gate across the dead end's mouth, open half the time
+            x0, z0, x1, z1 = {N: (cx, cz, cx + 1, cz), S_: (cx, cz + 1, cx + 1, cz + 1), W_: (cx, cz, cx, cz + 1), E: (cx + 1, cz, cx + 1, cz + 1)}[opn]
+            out["gates"].append({"x0": x0, "z0": z0, "x1": x1, "z1": z1, "period": GATE_PERIOD, "phase": round(rng.uniform(0, GATE_PERIOD), 2)})
+        else:
+            # 🟠 a bumper in the dead end's back corner: bank off it and you come flying out
+            back = OPP[opn]
+            bx, bz = cx + 0.5 + DIRS[back][0] * 0.3, cz + 0.5 + DIRS[back][1] * 0.3
+            out["bumpers"].append({"x": round(bx, 2), "z": round(bz, 2), "r": 0.16})
+    if hazards != "off":
+        i = take(straight)
+        if i is not None:
+            q = mark(i)
+            dx, dz = path[i + 1][0] - q[0], path[i + 1][1] - q[1]
+            out["bridges"].append({"x": q[0] + 0.5, "z": q[1] + 0.5, "dx": dx, "dz": dz})
+            for side in (-1, 1):
+                if rails:
+                    cx, cz = q[0] + 0.5 - dz * 0.3 * side, q[1] + 0.5 + dx * 0.3 * side
+                    hw, hd = (0.5, 0.03) if dx else (0.03, 0.5)
+                    out["rails"].append({"x0": round(cx - hw, 3), "z0": round(cz - hd, 3), "x1": round(cx + hw, 3), "z1": round(cz + hd, 3)})
+                else:
+                    for k in (-0.3, 0.0, 0.3):
+                        c["holes"].append({"x": round(q[0] + 0.5 - dz * 0.36 * side + dx * k, 3), "z": round(q[1] + 0.5 + dx * 0.36 * side + dz * k, 3), "r": 0.13})
+    c.update(out)
+    return c
+
+
+def mirror_course(c):
+    """#2165.20: the same course, left for right."""
+    w, h = c["w"], c["h"]
+    flip = {N: N, S_: S_, E: W_, W_: E}
+    walls = [0] * (w * h)
+    for r in range(h):
+        for q in range(w):
+            b = c["walls"][r * w + q]
+            walls[r * w + (w - 1 - q)] = sum(flip[d] for d in (N, E, S_, W_) if b & d)
+    cell = lambda p: [w - 1 - p[0], p[1]]
+    fx = lambda o: dict(o, x=round(w - o["x"], 3)) if "x" in o else o
+    m = dict(c)
+    m["walls"] = walls
+    m["start"], m["goal"] = cell(c["start"]), cell(c["goal"])
+    m["path"] = [cell(p) for p in c["path"]]
+    m["flags"] = [cell(p) for p in c["flags"]]
+    m["dist"] = [c["dist"][r * w + (w - 1 - q)] for r in range(h) for q in range(w)]
+    for k in ("holes", "gems", "seesaws", "spinners", "sticky", "bumpers"):
+        m[k] = [fx(o) for o in c.get(k, [])]
+    m["spinners"] = [dict(o, spin=-o["spin"]) for o in m["spinners"]]
+    for k in ("boosts", "magnets", "bridges"):
+        m[k] = [dict(fx(o), dx=-o["dx"]) for o in c.get(k, [])]
+    for k in ("gates", "rails"):
+        m[k] = [dict(o, x0=round(w - o["x1"], 3), x1=round(w - o["x0"], 3)) for o in c.get(k, [])]
+    if c.get("fork"):
+        m["fork"] = {k: [cell(p) for p in v] for k, v in c["fork"].items()}
+    return m
 
 
 def gen_course(rng, size="medium", hazards="some"):
@@ -284,7 +393,14 @@ class Marble(Game):
         "size": ("Maze", [("small", "🟢 Small 7×7"), ("medium", "🟡 Medium 9×9"), ("large", "🔴 Large 11×11")], "medium"),
         "hazards": ("Hazards", [("off", "Off (no holes)"), ("some", "🕳️ Some"), ("lots", "🕳️🕳️ Lots")], "some"),
         "limit": ("Time per board", [(60, "⏱️ 60 s"), (90, "⏱️ 90 s"), (120, "⏱️ 2 min")], 90),
+        "falls": ("🎯 Falls allowed", [(0, "No limit"), (3, "3: the precision challenge (a 4th fall ends your board)"), (1, "1: one slip only")], 0),
+        "greed": ("💎 Greedy gems", [(False, "Off"), (True, "On: gems carried together pay more (2 = 3 s, 3 = 6 s) once banked")], False),
+        "rails": ("🌉 Bridge rails", [(False, "Off: holes either side"), (True, "On: safety rails")], False),
+        "mirror": ("🪞 Mirrored", [(False, "Off"), (True, "On: every board flipped left for right")], False),
+        "daily": ("📅 Daily maze", [(False, "Off"), (True, "On: today's mazes, the same everywhere")], False),
+        "relay": ("🤝 Relay", [(False, "Off"), (True, "On: pairs take turns, one board each; team time counts")], False),
     }
+    record_defaults = {"falls": 0, "greed": False, "rails": False, "mirror": False, "daily": False, "relay": False}   # #2165
 
     def start(self, seated, rng):
         self.rng = rng
@@ -309,7 +425,16 @@ class Marble(Game):
         self.round += 1
         self.stage = "race"
         self.mark_round()
-        self.course = gen_course(random.Random(self.seed + self.round), self.s.get("size", "medium"), self.s.get("hazards", "some"))
+        seed = self.seed + self.round
+        if self.s.get("daily"):
+            import datetime
+            self.day = datetime.date.today().isoformat()
+            seed = int.from_bytes(f"marble-{self.day}-{self.round}".encode()[:8], "little")
+        crng = random.Random(seed)
+        self.course = gen_course(crng, self.s.get("size", "medium"), self.s.get("hazards", "some"))
+        add_features(self.course, crng, self.s.get("hazards", "some"), bool(self.s.get("rails")))
+        if self.s.get("mirror"):
+            self.course = mirror_course(self.course)
         self.cells = {tuple(p): i for i, p in enumerate(self.course["path"])}
         self.t0 = time.time() + COUNTDOWN
         r.deadline = self.t0 + self.limit()
@@ -323,6 +448,7 @@ class Marble(Game):
             g.done, g.gems, g.falls, g.cp = None, 0, 0, 0
             g.perks, g.pick = list(getattr(g, "pick", [])), []  # last break's picks are this board's perks
             g.vt, g.next_at, g.plan, g.out_of_time = 0.0, self.t0 + STEP, None, False
+            g.sitting = bool(self.relay_pairs()) and self.relay_sits(i)
         if self.round:
             r.add_log(f"🌀 Board {self.round + 1} of {self.rounds}!", "big")
 
@@ -370,14 +496,29 @@ class Marble(Game):
             g.falls += 1
             if g.falls == 3:
                 self.room.add_log(f"🕳️ {p.name} has fallen in three holes on this board!", "info")
+            lim = int(self.s.get("falls") or 0)
+            if lim and g.falls > lim and g.done is None:
+                # 🎯 the precision challenge: one fall too many and the board is over for you
+                g.done = self.limit() * 1000
+                g.out_of_time = True
+                self.room.add_log(f"🎯 {p.name} is out of falls on this board.", "info")
+                if all(self.room.players[i].g.done is not None for i in self.racing()):
+                    self.end_round()
             return None
         if t == "finish":
             ms, gems = a.get("ms"), a.get("gems")
+            clean, bonus = a.get("clean", 0), a.get("bonus", 0)
             if not isinstance(ms, int) or isinstance(ms, bool) or not isinstance(gems, int) or isinstance(gems, bool):
+                raise GameError("Bad finish.")
+            if not isinstance(clean, int) or not 0 <= clean <= len(self.course["flags"]) + 1:
+                raise GameError("Bad finish.")
+            if not isinstance(bonus, int) or not 0 <= bonus <= (GEM_BONUS * gems * gems if self.s.get("greed") else 0):
                 raise GameError("Bad finish.")
             elapsed = (time.time() - self.t0) * 1000
             if ms < self.min_ms() or ms > elapsed + 2500 or not 0 <= gems <= len(self.course["gems"]):
                 raise GameError("That finish doesn't add up.")
+            g.extra_off = clean * CLEAN_BONUS + bonus
+            g.clean = clean
             return self.finished(p, ms, gems)
         raise GameError("Unknown action.")
 
@@ -423,7 +564,7 @@ class Marble(Game):
     def finished(self, p, ms, gems):
         r = self.room
         g = p.g
-        g.done = max(0, ms - gems * GEM_BONUS)
+        g.done = max(0, ms - gems * GEM_BONUS - getattr(g, "extra_off", 0))
         g.gems = gems
         g.x, g.z = self.course["goal"][0] + 0.5, self.course["goal"][1] + 0.5
         bonus = f" (💎×{gems}: −{gems} s)" if gems else ""
@@ -444,8 +585,22 @@ class Marble(Game):
         if all(self.room.players[i].g.done is not None for i in self.racing()):
             self.end_round()
 
+    def relay_pairs(self):
+        """#2165.7: with the relay on and an even crowd, seats pair up (first half with second half)."""
+        n = len(self.seats)
+        return n // 2 if self.s.get("relay") and n >= 2 and n % 2 == 0 else 0
+
+    def relay_sits(self, pid):
+        """Whose turn it is to roll in each pair alternates board by board."""
+        k = self.relay_pairs()
+        if not k or pid not in self.seats:
+            return False
+        i = self.seats.index(pid)
+        first = i < k
+        return first == (self.round % 2 == 1)
+
     def racing(self):
-        return [o.id for o in self.room.contenders() if o.id in self.seats]
+        return [o.id for o in self.room.contenders() if o.id in self.seats and not getattr(o.g, "sitting", False)]
 
     def end_round(self):
         r = self.room
@@ -455,9 +610,16 @@ class Marble(Game):
             p = r.players.get(i)
             if not p or not hasattr(p.g, "done"):
                 continue
+            if getattr(p.g, "sitting", False):
+                continue
             dnf = p.g.done is None
             ms = cap if dnf else p.g.done
             p.g.total += ms
+            k = self.relay_pairs()
+            if k:      # 🤝 the partner's total follows the team's
+                mate = self.room.players.get(self.seats[(self.seats.index(i) + k) % (2 * k)])
+                if mate:
+                    mate.g.total = p.g.total
             res[i] = {"ms": ms, "gems": p.g.gems, "falls": p.g.falls, "dnf": dnf}
             if dnf and not p.eliminated:
                 r.add_log(f"⏰ {p.name} ran out of time on board {self.round + 1} ({fmt(cap)}).", "info")
@@ -485,6 +647,10 @@ class Marble(Game):
             return r.finish(None, f"🌀 Done! {p.name}'s total: {fmt(p.g.total)}. Try to beat it!")
         best = min(r.players[i].g.total for i in live)
         tops = [i for i in live if r.players[i].g.total == best]
+        k = self.relay_pairs()
+        if k and len(tops) == 2 and abs(self.seats.index(tops[0]) - self.seats.index(tops[1])) == k:
+            names = " & ".join(r.players[i].name for i in tops)
+            return r.finish(None, f"🤝 {names} win the relay in {fmt(best)}!", team_winner_ids=tops)
         if len(tops) == 1:
             w = r.players[tops[0]]
             return r.finish(w, f"🏆 {w.name} wins Marble Rush in {fmt(best)}!")
@@ -568,7 +734,7 @@ class Marble(Game):
         now = time.time()
         if getattr(self, "_ghost_dirty", False) and now - getattr(self, "_ghost_at", 0) >= 0.08:
             return True        # #955: a held-back ghost update goes out on the next tick
-        return any(o.bot and o.id in self.seats and o.g.done is None and not o.g.out_of_time
+        return any(o.bot and o.id in self.seats and o.g.done is None and not o.g.out_of_time and not getattr(o.g, "sitting", False)
                    and now >= o.g.next_at for o in self.room.contenders())
 
     def bot_tick(self):
@@ -576,7 +742,7 @@ class Marble(Game):
         r = self.room
         moved, before = False, r._eid
         for o in r.contenders():
-            if o.bot and o.id in self.seats and o.g.done is None and not o.g.out_of_time \
+            if o.bot and o.id in self.seats and o.g.done is None and not o.g.out_of_time and not getattr(o.g, "sitting", False) \
                     and now >= o.g.next_at and self.stage == "race":
                 self.bot_step(o, now)
                 moved = True
@@ -691,7 +857,10 @@ class Marble(Game):
             "nextIn": max(0.0, self.room.deadline - now) if self.stage == "results" and self.room.deadline else 0,
             "ghosts": self.ghosts(), "results": self.results, "gemBonus": GEM_BONUS, "maxSpeed": MAX_SPEED,
             "totals": {i: self.room.players[i].g.total for i in self.seats if i in self.room.players and hasattr(self.room.players[i].g, "total")},
-            "done": g.done if g else None, "playing": mine and self.stage == "race" and g.done is None,
+            "done": g.done if g else None, "playing": mine and self.stage == "race" and g.done is None and not getattr(g, "sitting", False),
+            "sitting": bool(g and getattr(g, "sitting", False)), "relay": self.relay_pairs(),
+            "falls": int(self.s.get("falls") or 0), "greed": bool(self.s.get("greed")), "cleanBonus": CLEAN_BONUS,
+            "day": getattr(self, "day", None), "mirror": bool(self.s.get("mirror")),
             "standings": self.standings() if self.stage in ("results", "over") and len(self.seats) > 1 else None,
             "perkInfo": {k: list(v) for k, v in PERKS.items()},
             "perks": list(getattr(g, "perks", [])) if g else [],

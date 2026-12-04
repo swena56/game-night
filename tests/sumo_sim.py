@@ -120,7 +120,7 @@ seen = []
 for _ in range(60 * 30):
     t += 1 / 60
     g.frame(t)
-    seen += [e[1] for e in room.fast["ev"] if e[1] not in seen]
+    seen += [e[1] for e in room.fast["ev"] if e[1] not in seen and e[1] in ("x", "k", "r")]   # (#2168: goo / low-gravity events aside)
 check("sudden death removes the bumpers", g.squeeze and not any(g.bumpers))
 check("sudden death warns, then shrinks", seen[:3] == ["x", "k", "r"], seen)
 check("sudden death goes below the usual floor", g.radius == m.SQUEEZE_MIN, g.radius)

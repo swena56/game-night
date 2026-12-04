@@ -10,6 +10,13 @@ UI.meteorshot = (() => {
   let gl = null, flat = null, ringAt = [0, 10], novaShot = false, clockSync = Date.now(), hudAt = 0;
   // ideas #958–#977: my last shot (for its ghost mark), a drag on the stage, when we last drew
   let myLast = null, aimDrag = null, lastDraw = 0;
+  // #2173: shield armed, my last launch (its ghost arc), comet colour, comet cam
+  let shieldOn = false, myArc = null;
+  const store_ = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const load_ = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const TRAILS = { cyan: [0x64e8ff, 0x00a0e0, 0x9be9ff, '#9be9ff'], rose: [0xff9ad5, 0xd63384, 0xffc2e2, '#ffc2e2'], lime: [0xb6ff7a, 0x3fae1f, 0xd8ffb5, '#d8ffb5'],
+    violet: [0xc9a7ff, 0x7b2cbf, 0xe0ccff, '#e0ccff'], ember: [0xffb36b, 0xe05a00, 0xffd2a3, '#ffd2a3'] };
+  let trailKind = load_('meteor.trail') || 'cyan', cometCam = !!load_('meteor.cam');
   // #962: a few cues of its own
   const snd = (fn) => window.Snd?.play?.((t, K) => fn(t, K, K.at({ room: 'hall', send: 0.3 })));
   const SND = {
@@ -31,6 +38,7 @@ UI.meteorshot = (() => {
   }
   // the stars and asteroids on screen: a shot being replayed keeps its own round's, even after the next round starts
   const field = () => (flight ? [flight.s.stars || [], flight.s.rocks || []] : [S?.stars || [], S?.rocks || []]);
+  const extras = () => (flight ? [flight.s.gates || [], flight.s.bonusRing || null] : [S?.gates || [], S?.bonusRing || null]);
   const taken = (i) => !!flight && (flight.s.got || []).some(([k, t]) => k === i && flight.t >= t);
   const endOf = (f) => (f.s.broke != null ? pos(f.s, f.s.broke) : [f.hit[0], f.hit[1], -f.s.target[1]]);
   function preview() {
@@ -53,10 +61,16 @@ UI.meteorshot = (() => {
         <label>💪 Power <input id="msPower" type="range" min="8" max="20" step="0.5"><b id="msPowerN"></b></label>
         <label>↔ Aim <input id="msAim" type="range" min="-16" max="16" step="0.5"><b id="msAimN"></b></label>
         <button id="msNova" type="button" aria-pressed="false">🌟 Nova ×1.5</button>
+        <button id="msShield" type="button" aria-pressed="false" hidden>🛡️ Shield</button>
         <button id="msFire" type="button">☄️ Fire</button>
       </div>
+      <div class="meteor-practice" id="msPractice" hidden>🧪 <label>💨 Wind <input id="msPWind" type="range" min="-1.4" max="1.4" step="0.1" value="0"><b id="msPWindN">0</b></label>
+        <label>Gravity <select id="msPGrav"><option value="3.4">🌕 Low</option><option value="4.9" selected>🪐 Standard</option><option value="6.4">🪨 Heavy</option></select></label>
+        <button id="msPNew" type="button">New ring</button><button id="msPDone" type="button">Finish</button></div>
       <p class="hint">Bend your comet through the ⭐ stars and into the drifting ring, round the 🪨 asteroids. Only the start of the arc is shown. Score 80+ on the ring for streak bonuses; use your one Nova shot for 1.5× points. Keys: ↑↓ angle, ←→ aim, W/S power, Space fires.</p></div>`;
-    side.innerHTML = '<div class="panel"><h3>☄️ Scores</h3><div id="msSide"></div><p class="hint left">The ring and wind change each round. Each player gets one Nova shot worth 1.5×.</p></div>';
+    side.innerHTML = `<div class="panel"><h3>☄️ Scores</h3><div id="msSide"></div><div id="msStats"></div><p class="hint left">The ring and wind change each round. Each player gets one Nova shot worth 1.5×.</p>
+      <label class="meteor-opt">☄️ Comet trail <select id="msTrail">${Object.keys(TRAILS).map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" id="msCam"> 🎥 Comet cam: ride along with each shot</label><div id="msDaily"></div></div>`;
     stage = $('msStage');
     for (const k of ['angle', 'power', 'aim']) {
       const inp = $(`ms${k[0].toUpperCase()}${k.slice(1)}`);
@@ -65,6 +79,14 @@ UI.meteorshot = (() => {
     }
     showAim();
     $('msNova').onclick = () => { novaShot = !novaShot; paint(); };
+    $('msShield').onclick = () => { shieldOn = !shieldOn; paint(); };
+    $('msTrail').value = trailKind;
+    $('msTrail').onchange = (e) => { trailKind = e.target.value; store_('meteor.trail', trailKind === 'cyan' ? null : trailKind); dirty = true; };
+    $('msCam').checked = cometCam;
+    $('msCam').onchange = (e) => { cometCam = e.target.checked; store_('meteor.cam', cometCam || null); };
+    $('msPWind').oninput = (e) => { $('msPWindN').textContent = (+e.target.value).toFixed(1); };
+    $('msPNew').onclick = () => ctx?.myTurn && !flight && ctx.act('tune', { wind: +$('msPWind').value, gravity: +$('msPGrav').value });
+    $('msPDone').onclick = () => ctx?.myTurn && ctx.act('done', {});
     $('msFire').onclick = fire;
     const key = (e) => {
       if (e.target?.matches?.('input[type=text], input[type=search], textarea')) return;
@@ -111,7 +133,7 @@ UI.meteorshot = (() => {
     if (!ctx?.myTurn || !S || flight || Date.now() - sentAt < 1500) return;
     sentAt = Date.now();
     $('msFire').disabled = true;
-    ctx.act('fire', { angle: aimOf.angle, power: aimOf.power, aim: aimOf.aim, nova: novaShot });
+    ctx.act('fire', { angle: aimOf.angle, power: aimOf.power, aim: aimOf.aim, nova: novaShot, ...(shieldOn && S.shield ? { shield: true } : {}) });
   }
 
   // ---- 3D -----------------------------------------------------------------------------------------------
@@ -209,6 +231,14 @@ UI.meteorshot = (() => {
     const drops = new T.LineSegments(dropGeo, new T.LineBasicMaterial({ color: 0x9be9ff, transparent: true, opacity: 0.35 }));
     drops.frustumCulled = false; scene.add(drops);
 
+    // #2173: 🔗 gate pair, 💫 the small bonus ring, the ghost of my last arc
+    const gateGeo = new T.TorusGeometry(0.7, 0.06, 8, 32), gateMat = new T.MeshBasicMaterial({ color: 0x7df9c0, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false });
+    const gateMeshes = [0, 1].map(() => { const m = new T.Mesh(gateGeo, gateMat); m.visible = false; scene.add(m); return m; });
+    const bonusRing = new T.Mesh(new T.TorusGeometry(0.55, 0.08, 10, 40), new T.MeshStandardMaterial({ color: 0xff7ad9, emissive: 0xb0207a, emissiveIntensity: 1.2 }));
+    bonusRing.visible = false; scene.add(bonusRing);
+    const ghostArcGeo = new T.BufferGeometry(); ghostArcGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(40 * 3), 3));
+    const ghostArc = new T.Line(ghostArcGeo, new T.LineDashedMaterial({ color: 0xff9ad5, transparent: true, opacity: 0.45, dashSize: 0.3, gapSize: 0.2 }));
+    ghostArc.frustumCulled = false; ghostArc.visible = false; scene.add(ghostArc);
     let lastNow = 0;
     function draw(now) {
       const dt = Math.min(0.1, lastNow ? (now - lastNow) / 1000 : 0.016); lastNow = now;
@@ -225,7 +255,12 @@ UI.meteorshot = (() => {
         cp = [cp[0] * (1 - e) + (cpos[0] + 2.2) * e, cp[1] * (1 - e) + (cpos[1] + 2.0) * e, cp[2] * (1 - e) + (cpos[2] + 5.5 + back) * e];
         cl = [cl[0] * (1 - e) + currentTarget[0] * e, cl[1] * (1 - e) + currentTarget[1] * e, cl[2] * (1 - e) + currentTarget[2] * e];
       }
-      const ke = 1 - Math.exp(-dt * 3);
+      if (cometCam && flight && flight.t < flight.T + 0.4) {   // #2173.15 🎥 ride along just behind the comet
+        const tt = Math.min(flight.t, flight.s.broke ?? flight.T), p0 = pos(flight.s, tt), p1 = pos(flight.s, tt + 0.08);
+        const dz = p1[2] - p0[2] || -0.01, dy = p1[1] - p0[1], dx = p1[0] - p0[0], k = 2.4 / Math.hypot(dx, dy, dz);
+        cp = [p0[0] - dx * k, p0[1] - dy * k + 0.6, p0[2] - dz * k]; cl = [p0[0] + dx * k * 2, p0[1] + dy * k * 2, p0[2] + dz * k * 2];
+      }
+      const ke = 1 - Math.exp(-dt * (cometCam && flight ? 9 : 3));
       camAt.pos.lerp(new T.Vector3(...cp), ke); camAt.look.lerp(new T.Vector3(...cl), ke);
       camera.position.copy(camAt.pos); camera.lookAt(camAt.look);
       ring.position.set(...currentTarget); ring.rotation.z = Math.sin(now * 0.0008) * 0.12;
@@ -257,9 +292,20 @@ UI.meteorshot = (() => {
         const pv = preview(), arr = previewGeo.attributes.position.array;
         for (let i = 0; i < 48; i++) arr.set(pos(pv.s, pv.shown * i / 47), i * 3);
         previewGeo.attributes.position.needsUpdate = true; landing.position.set(...pv.hit);
-        landing.visible = ghostTarget.visible = pv.full;
+        landing.visible = pv.full;   // #2173.9 where the ring will be when the comet gets there: always shown
+        ghostTarget.material.opacity = pv.full ? 0.4 : 0.26;
         ghostTarget.position.set(...pv.targetHit); ghostTarget.rotation.z = ring.rotation.z;
       }
+      ghostArc.visible = arrow.visible && !!myArc;   // #2173.5 the ghost of my last launch, to compare
+      if (ghostArc.visible) {
+        const ga = ghostArcGeo.attributes.position.array, gT = myArc.broke ?? flightTime(myArc);
+        for (let i = 0; i < 40; i++) ga.set(pos(myArc, gT * i / 39), i * 3);
+        ghostArcGeo.attributes.position.needsUpdate = true; ghostArc.computeLineDistances();
+      }
+      const [gates, bonus] = extras(), ringZ = -((flight ? flight.s.target : S?.target) || ringAt)[1];
+      gateMeshes.forEach((m, i) => { m.visible = !!gates[i]; if (gates[i]) { m.position.set(gates[i][0], gates[i][1], -gates[i][2]); m.scale.setScalar(1 + 0.06 * Math.sin(now * 0.006 + i)); } });
+      bonusRing.visible = !!bonus;
+      if (bonus) { bonusRing.position.set(bonus[0], bonus[1], ringZ); bonusRing.rotation.z = now * 0.0015; }
       const f = flight;
       const [stars, rocks] = field();
       while (starMeshes.length < stars.length) { const m = new T.Mesh(starGeo, starMat); starMeshes.push(m); scene.add(m); }
@@ -274,7 +320,9 @@ UI.meteorshot = (() => {
         const t = f.t, p = pos(f.s, Math.min(t, f.s.broke ?? t));
         comet.visible = t <= (f.s.broke ?? f.T * 1.12); comet.position.set(...p);
         // #961 a Nova comet burns gold; #963 its shadow follows it over the floor
-        comet.material.emissive.setHex(f.s.nova ? 0xffa020 : 0x00a0e0); cometGlow.material.color.setHex(f.s.nova ? 0xffc857 : 0x32dfff);
+        const tk = TRAILS[f.s.pid === ctx?.me ? trailKind : 'cyan'] || TRAILS.cyan;   // #2173.19 my comet in my colour
+        comet.material.color.setHex(tk[0]); trail.material.color.setHex(tk[2]); sparks.material.color.setHex(tk[2]);
+        comet.material.emissive.setHex(f.s.nova ? 0xffa020 : tk[1]); cometGlow.material.color.setHex(f.s.nova ? 0xffc857 : tk[0]);
         shadow.visible = comet.visible; shadow.position.set(p[0], -0.09, p[2]); shadow.scale.setScalar(Math.max(0.4, 1.4 - p[1] * 0.12)); shadow.material.opacity = Math.max(0.08, 0.4 - p[1] * 0.04);
         // #962: smashed on an asteroid, it throws bits of rock
         if (f.s.broke != null && t >= f.s.broke) {
@@ -357,6 +405,9 @@ UI.meteorshot = (() => {
       const dot = (q, r, fill, sides) => { g.fillStyle = fill; g.beginPath(); for (let k = 0; k < sides; k++) { const a = k * 2 * Math.PI / sides - Math.PI / 2, rr = sides === 10 && k % 2 ? r * 0.45 : r; g.lineTo(q[0] + Math.cos(a) * rr, q[1] + Math.sin(a) * rr); } g.fill(); };
       stars.forEach(([x, y, d], i) => { if (!taken(i)) { const q = P([x, y, -d]); dot(q, Math.max(5, q[2] * 0.42), '#ffe36a', 10); } });
       rocks.forEach(([x, y, d]) => { const q = P([x, y, -d]); dot(q, Math.max(6, q[2] * 0.7), '#8a7766', 7); });
+      const [gates, bonus] = extras();
+      gates.forEach(([x, y, d]) => { const q = P([x, y, -d]); g.strokeStyle = '#7df9c0'; g.lineWidth = Math.max(2, q[2] * 0.06); g.beginPath(); g.arc(q[0], q[1], q[2] * 0.7, 0, Math.PI * 2); g.stroke(); });
+      if (bonus) { const q = P([bonus[0], bonus[1], -((flight ? flight.s.target : S?.target) || ringAt)[1]]); g.strokeStyle = '#ff7ad9'; g.lineWidth = Math.max(2, q[2] * 0.08); g.beginPath(); g.arc(q[0], q[1], q[2] * 0.55, 0, Math.PI * 2); g.stroke(); }
       if (!flight && ctx?.myTurn) {
         const a = aimOf.angle * Math.PI / 180, m = aimOf.aim * Math.PI / 180, L = aimOf.power * 0.16;
         const tip = P([Math.sin(m) * Math.cos(a) * L, 0.2 + Math.sin(a) * L, -Math.cos(m) * Math.cos(a) * L]), base = P([0, 0.2, 0]);
@@ -365,9 +416,15 @@ UI.meteorshot = (() => {
         g.strokeStyle = '#53ddff99'; g.lineWidth = 2; g.setLineDash([4, 5]); g.beginPath();
         for (let i = 0; i < 48; i++) { const q = P(pos(pv.s, pv.shown * i / 47)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }
         g.stroke(); g.setLineDash([]);
+        if (myArc) {   // #2173.5 my last arc, faintly
+          g.strokeStyle = '#ff9ad566'; g.lineWidth = 2; g.setLineDash([3, 4]); g.beginPath();
+          const gT = myArc.broke ?? flightTime(myArc);
+          for (let i = 0; i < 40; i++) { const q = P(pos(myArc, gT * i / 39)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }
+          g.stroke(); g.setLineDash([]);
+        }
+        { const [gx, gy, gr] = P(pv.targetHit); g.strokeStyle = pv.full ? '#53ddff88' : '#53ddff55'; g.lineWidth = Math.max(1, gr * 0.06); g.setLineDash([4, 5]);
+          g.beginPath(); g.arc(gx, gy, gr * 1.45, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }   // #2173.9 the ring on arrival
         if (pv.full) {
-        const [gx, gy, gr] = P(pv.targetHit); g.strokeStyle = '#53ddff88'; g.lineWidth = Math.max(1, gr * 0.06); g.setLineDash([4, 5]);
-        g.beginPath(); g.arc(gx, gy, gr * 1.45, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
         const q = P(pv.hit); g.fillStyle = '#53ddff'; g.beginPath(); g.arc(q[0], q[1], Math.max(4, q[2] * 0.14), 0, Math.PI * 2); g.fill();
         }
       }
@@ -457,15 +514,46 @@ UI.meteorshot = (() => {
     novaBtn.classList.toggle('selected', novaShot && nova);
     novaBtn.setAttribute('aria-pressed', String(novaShot && nova));
     novaBtn.textContent = nova ? `${novaShot ? '✅' : '🌟'} Nova ×1.5` : '✦ Nova used';
+    const sh = $('msShield');
+    sh.hidden = S.sky !== 'plus';
+    sh.disabled = !ctx?.myTurn || !!flight || !S.shield;
+    sh.classList.toggle('selected', shieldOn && S.shield); sh.setAttribute('aria-pressed', String(shieldOn && S.shield));
+    sh.textContent = S.shield ? `${shieldOn ? '✅' : '🛡️'} Shield` : '🛡️ used';
+    sh.title = 'Armed, it shrugs off the first asteroid your comet meets (used up only if it does)';
+    $('msPractice').hidden = S.mode !== 'practice' || !ctx?.myTurn;
   }
 
   function paint() {
     if (!S || !$('msHud')) return;
     updateHud();
+    paintExtras();
     const board = [...(S.board || [])].sort((a, b) => b.score - a.score);
     $('msSide').innerHTML = board.map((b) => `<div class="meteor-row${b.id === ctx?.me ? ' ms-me' : ''}${b.id === ctx?.turn ? ' ms-now' : ''}"><span>${esc(b.name)}${b.streak >= 2 ? ` 🔥${b.streak}` : ''}</span><span class="dots">${b.nova ? '🌟' : '✦'} ${'●'.repeat(b.shots)}${'○'.repeat(Math.max(0, S.shotsMax - b.shots))}</span><b>${b.score}</b></div>`).join('')
       + (S.mvp ? `<p class="hint left">🏅 Round ${S.mvp.round} MVP: ${S.mvp.pids.map((id) => esc(S.board?.find((b) => b.id === id)?.name || '')).join(', ')} +${S.mvp.bonus}</p>` : '')
       + (S.last ? `<p class="hint left">Last: ${esc(S.board?.find((b) => b.id === S.last.pid)?.name || '')} ${S.last.points} pts${S.last.bonus ? ` (includes +${S.last.bonus} streak)` : ''} (${S.last.angle}°, power ${S.last.power}, aim ${S.last.aim}°${S.last.miss != null && S.last.broke == null ? `, ${S.last.miss.toFixed(2)} m off` : ''})</p>` : '');
+  }
+  // #2173.16 how everyone's points came about, #2173.6 the team's stars, #2173.14 my daily scores on this device
+  function paintExtras() {
+    const box = $('msStats'); if (!box) return;
+    let html = '';
+    if (S.mode === 'team') {
+      const total = (S.board || []).reduce((n, b) => n + b.score, 0);
+      html += `<p class="hint left">🤝 Team total: <b>${total}</b> · stars lit this round: ${S.teamGot?.length || 0}/${S.stars?.length || 0}</p>`;
+    }
+    if (S.stats) {
+      const rows = (S.board || []).map((b) => [b, S.stats[b.id]]).filter(([, st]) => st);
+      html += `<table class="meteor-stats"><tr><th></th><th title="Shots through the ring">🎯 Hits</th><th title="Ring points">Ring</th><th>⭐</th><th title="Best streak">🔥</th><th title="Extra from the Nova">🌟</th><th title="Bonuses: streak, gates, bonus ring, grazes, team">➕</th></tr>`
+        + rows.map(([b, st]) => `<tr${b.id === ctx?.me ? ' class="ms-me"' : ''}><td>${esc(b.name)}</td><td>${st.hits}/${b.shots}</td><td>${st.ring}</td><td>${st.stars}</td><td>${st.streak}</td><td>${st.nova}</td><td>${st.bonus}</td></tr>`).join('')
+        + '</table>';
+    }
+    box.innerHTML = html;
+    const daily = $('msDaily');
+    if (daily && S.day) {
+      const hist = load_('meteor.daily') || {}, me = S.board?.find((b) => b.id === ctx?.me);
+      if (S.over && me && !(hist[S.day] >= me.score)) { hist[S.day] = me.score; store_('meteor.daily', Object.fromEntries(Object.entries(hist).sort().slice(-14))); }
+      const days = Object.entries(load_('meteor.daily') || {}).sort().reverse().slice(0, 7);
+      daily.innerHTML = `<p class="hint left">📅 Daily sky ${S.day}${days.length ? `<br>Your best: ${days.map(([d, v]) => `${d.slice(5)} <b>${v}</b>`).join(' · ')}` : ''}</p>`;
+    }
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 
@@ -477,6 +565,7 @@ UI.meteorshot = (() => {
     if (L && seen !== L.n) {
       const fresh = seen !== null || Date.now() - sentAt < 5000;
       seen = L.n;
+      if (L.pid === view.me?.id && L.target) { myArc = { ...L, wind: L.wind ?? state.wind, gravity: L.gravity ?? state.gravity ?? 4.9 }; shieldOn = false; }
       if (L.pid === view.me?.id) { novaShot = false; if (L.targetImpact && L.broke == null) myLast = [L.landing[0] - L.targetImpact[0], L.landing[1] - L.targetImpact[1]]; }
       if (fresh && L.target) {   // play the new shot (not an old one found on (re)join)
         const s = { ...L, wind: L.wind ?? state.wind, gravity: L.gravity ?? state.gravity ?? 4.9 };

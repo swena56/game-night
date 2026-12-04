@@ -12,3 +12,6 @@
   .sg-stage canvas { grid-column: 1; grid-row: 1; }
   .sg-controls { grid-column: 2; grid-row: 1; flex-direction: column; align-items: stretch; margin: 0; }
 }
+
+.sg-incoming { display: block; color: var(--text, #fff); }
+.sg-incoming:empty { display: none; }

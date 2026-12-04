@@ -1,5 +1,6 @@
 UI.briscola = CardTable.screen('briscola', {
   decorate(t, refs, ctx) {
+    if (t.stockStatus) refs.note.append(ctx.el('div', 'hint', t.stockStatus));
     const preview = t.trickPreview;
     if (!preview) return;
     const text = preview.led ? `Led: ${preview.led} · Briscola: ${preview.trump}` : `Choose a lead · Briscola: ${preview.trump}`;

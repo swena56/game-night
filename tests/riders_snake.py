@@ -164,11 +164,13 @@ check("the dead body spills into orbs and leaves the grid", not g.trails[0] and 
 check("a kill is credited", g.kills[1] == 1)
 g.respawn(0)
 check("a respawned snake starts short again", g.alive[0] and g.size[0] == riders.SNAKE_START and consistent(g))
+check("a respawned snake gets a brief shield", g.shields()[0] > 0)
 
 # head-on
 place(g, 0, [(8, 30), (9, 30)], 1)
 place(g, 1, [(12, 30), (11, 30)], 3)
 g.ghost = [0, 0]
+g.shield = [0, 0]
 g.step(time.time())
 check("head-on kills both", not g.alive[0] and not g.alive[1])
 

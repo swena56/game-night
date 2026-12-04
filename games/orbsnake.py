@@ -34,4 +34,8 @@ class OrbSnakes(Riders):
         "arena": ("Arena", [(160, "Giant"), (128, "Huge"), (96, "Large"), (68, "Medium"), (52, "Small")], 160),
         "speed": ("Speed", [(10, "Normal"), (7, "Chill"), (14, "Fast")], 10),
         "lives": ("Lives", [(3, "3"), (1, "1 (classic)"), (5, "5")], 3),
+        "rounds": ("⏱️ Round style", [("last", "Last snake standing"), ("race", "2-minute score race: longest at the bell wins, crashes cost length not lives")], "last"),
+        "layout": ("🪨 Garden rocks", [("open", "Open lawn"), ("pillars", "Rocks: routes round rich patches"), ("maze", "Rock garden: lots of rocks")], "open"),
+        "seed": ("🎲 Rock layout", [("match", "The same for the whole match"), ("daily", "Today's daily garden"), ("fresh", "New every round")], "match"),
     }
+    record_defaults = {"rounds": "last", "layout": "open", "seed": "match"}   # #2167

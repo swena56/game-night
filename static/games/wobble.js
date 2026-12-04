@@ -10,6 +10,7 @@
 // so the browser runs no statics in this mode; the tower is drawn tilted by its lean.
 UI.wobble = (() => {
   let S, ctx, gl = null, flat = null, raf = 0, ro = null, primed = false, seen = 0, lastDraw = 0;
+  let topView = false;   // #2175.15 look down from above
   let gx = 0, gz = 0, grot = 0, yaw = 0;    // the ghost (position, eighth turns) and where the camera stands round the tower (#124)
   let fall = null;                           // the topple being played: {f, t0}
   let ghostFor = '';
@@ -38,8 +39,9 @@ UI.wobble = (() => {
   const EPS = 1e-6, C45 = Math.SQRT1_2;
   // (#125) a turn r counts eighths: r >> 1 quarter turns of the parts, then 45° more for an odd r. Footprints are
   // convex counter-clockwise polygons; rects() are the parts square to the block (for drawing it).
-  function rects(shape, r) {
-    return V().shapes[shape].parts.map(([cx, cz, w, d]) => {
+  function rects(shape, r, key = 'parts') {
+    const sh = V().shapes[shape];
+    return (sh[key] || sh.parts).map(([cx, cz, w, d]) => {
       for (let k = 0; k < ((r >> 1) % 4); k++) [cx, cz, w, d] = [-cz, cx, d, w];
       return [cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2];
     });
@@ -79,7 +81,7 @@ UI.wobble = (() => {
   const asPoly = (p) => (typeof p[0] === 'number' ? [[p[0], p[1]], [p[2], p[1]], [p[2], p[3]], [p[0], p[3]]] : p);
   function tops(b) {
     const sh = V().shapes[b.s], top = b.y + sh.h, R = V().k.ridge;
-    return rects(b.s, b.r).map((rc) => {
+    return rects(b.s, b.r, 'deck').map((rc) => {   // (#2175 a 🌉 bridge carries on its whole deck)
       const pg = poly(rc, b.x, b.z, b.r);
       if (!sh.roof) return [pg, top, pg];
       const [x0, z0, x1, z1] = rc, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
@@ -110,7 +112,7 @@ UI.wobble = (() => {
     let m = 0, cx = 0, cz = 0;
     for (const pg of parts(b.s, b.x, b.z, b.r)) { const [a, px, pz] = pcent(pg); m += a; cx += a * px; cz += a * pz; }
     const sh = V().shapes[b.s];
-    return [m * sh.h * (sh.roof ? 0.5 : 1), cx / m, cz / m];
+    return [m * sh.h * (sh.roof ? 0.5 : 1) * (sh.heavy || 1), cx / m, cz / m];
   }
   function nearestIn(pg, X, Z) {
     const n = pg.length;
@@ -204,7 +206,7 @@ UI.wobble = (() => {
       <div class="wb-stage" id="wbStage">
         <div class="wb-meter" id="wbMeter" title="Wobble meter: how close the tower is to going over"><i id="wbFill"></i><b>📏</b></div>
         <div class="wb-block" id="wbBlock"></div>
-        <div class="wb-view" id="wbView"><button class="ghost-btn" data-yaw="1" title="Walk round the tower to the left" aria-label="Turn the view left">⟲</button><button class="ghost-btn" data-yaw="-1" title="Walk round the tower to the right" aria-label="Turn the view right">⟳</button></div>
+        <div class="wb-view" id="wbView"><button class="ghost-btn" data-yaw="1" title="Walk round the tower to the left" aria-label="Turn the view left">⟲</button><button class="ghost-btn" data-yaw="-1" title="Walk round the tower to the right" aria-label="Turn the view right">⟳</button><button class="ghost-btn" id="wbTop" title="Look down on the tower from above" aria-label="Top view" aria-pressed="false">👁</button></div>
         <div class="wb-gift" id="wbGift" hidden><h3>🎁 Pick <span id="wbGiftTo"></span>'s block</h3><div class="wb-picks" id="wbPicks"></div></div>
       </div>
       <div class="wb-ctl" id="wbCtl">
@@ -216,6 +218,9 @@ UI.wobble = (() => {
         <button class="wb-rot" id="wbRotL" title="Turn the block 45° the other way" aria-label="Turn the block anticlockwise">⟲</button>
         <button class="wb-rot" id="wbRot" title="Turn the block 45°" aria-label="Turn the block clockwise">⟳ Turn</button>
         <button class="wb-place" id="wbPlace">🧱 Place</button>
+        <button class="wb-rot wb-tool" id="wbVeto" hidden title="Swap this block for another (once a game)">🔄 Veto</button>
+        <button class="wb-rot wb-tool" id="wbCounter" hidden title="Set a small, heavy iron counterweight instead (once a game)">⚓ Weight</button>
+        <button class="wb-rot wb-tool" id="wbDone" hidden title="End practice">🏁 Finish</button>
       </div>
       <div class="wb-ctl wb-pctl" id="wbPCtl" hidden>
         <button id="wbPrev" aria-label="The plank before">◀</button>
@@ -228,7 +233,7 @@ UI.wobble = (() => {
         <button class="wb-slot" data-slot="0">Edge</button><button class="wb-slot" data-slot="1">Middle</button><button class="wb-slot" data-slot="2">Edge</button>
       </div>
       <p id="wbHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>Builders</h3><div id="wbCard"></div><h3 class="wb-h">Coming up</h3><div class="wb-next" id="wbNext"></div></div>';
+    side.innerHTML = '<div class="panel"><h3>Builders</h3><div id="wbCard"></div><h3 class="wb-h">Coming up</h3><div class="wb-next" id="wbNext"></div><details class="wb-legend" id="wbLegend"><summary>🧩 What each block does</summary><div id="wbLegendList"></div></details></div>';
     const stage = $('wbStage');
     $('wbCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
@@ -236,6 +241,8 @@ UI.wobble = (() => {
       if (b.dataset.m) { const [dx, dz] = b.dataset.m.split(',').map(Number); nudge(dx, dz); }
       else if (b.id === 'wbRot' || b.id === 'wbRotL') { const n = V().current === 'ell' ? 8 : 4; grot = (grot + (b.id === 'wbRot' ? 1 : n - 1)) % n; ctx.sfx?.('tick'); }
       else if (b.id === 'wbPlace') return placeNow();
+      else if (b.id === 'wbVeto' || b.id === 'wbCounter') { ctx.quiet(ctx.act(b.id === 'wbVeto' ? 'veto' : 'counter', {})); ghostFor = ''; }
+      else if (b.id === 'wbDone') return ctx.quiet(ctx.act('done', {}));
       controls();
     });
     $('wbPCtl').addEventListener('click', (e) => {
@@ -249,6 +256,7 @@ UI.wobble = (() => {
       choose(ids[(k < 0 ? 0 : k + (b.id === 'wbPrev' ? -1 : 1) + ids.length) % ids.length]);
     });
     $('wbSCtl').addEventListener('click', (e) => { const b = e.target.closest('button[data-slot]'); if (b && !b.disabled) stackNow(+b.dataset.slot); });
+    $('wbView').addEventListener('click', (e) => { if (e.target.closest('#wbTop')) { topView = !topView; e.target.closest('#wbTop').setAttribute('aria-pressed', String(topView)); } });
     $('wbView').onclick = (e) => { const b = e.target.closest('button[data-yaw]'); if (b) { yaw = Math.round(yaw / (Math.PI / 4)) * (Math.PI / 4) + +b.dataset.yaw * Math.PI / 4; controls(); } };
     $('wbPicks').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-k]');
@@ -318,7 +326,7 @@ UI.wobble = (() => {
     raf = requestAnimationFrame(loop);
   }
 
-  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; }
+  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); flat?.dispose?.(); gl = null; flat = null; }
 
   // ◀ ▶ ▲ ▼ move relative to where the camera stands (diagonally on the grid when it stands at a slant)
   function nudge(dx, dz) {
@@ -425,18 +433,42 @@ UI.wobble = (() => {
     $('wbMeter').classList.toggle('wb-danger', m < 0.08);
     $('wbMeter').title = p ? (p.m < 0 ? 'Placed here, the tower goes over!' : `Wobble if placed here: ${Math.round((1 - safety(p.m)) * 100)}%`) : 'Wobble meter';
     const sh = v.shapes[v.current];
+    // #2175.8/.14 the once-a-game tools, and 🧪 practice's finish
+    const mine_ = v.me != null && S.turn === v.seats[v.me];
+    $('wbVeto').hidden = !v.special || !mine_ || !v.vetoes?.[v.me];
+    $('wbCounter').hidden = !v.special || !mine_ || !v.counters?.[v.me] || v.current === 'weight';
+    $('wbDone').hidden = v.play !== 'practice' || !mine_;
     $('wbBlock').innerHTML = '';
     if (S.phase === 'playing' && v.phase === 'place') {
       $('wbBlock').append(icon(v.current, 28), ctx.el('span', '', `${v.seats[v.me] === S.turn ? 'Your' : `${ctx.player(S.turn)?.name ?? '?'}'s`} block: ${sh.name}`));
       if (p && on) $('wbBlock').append(ctx.el('b', p.m < 0 ? 'wb-warn' : '', leanForecast(p)));
       if (p && on && p.m < 0) $('wbBlock').append(ctx.el('b', 'wb-warn', '⚠️ it would fall'));
+      else if (on && p && overhangs()) $('wbBlock').append(ctx.el('b', 'wb-warn', '⚠️ hangs over the plinth\'s edge'));   // #2175.19
       else if (on && !p) $('wbBlock').append(ctx.el('b', 'wb-warn', '⬇ nothing under it'));
     }
   }
 
+  // #2175.19 the ghost sits on the plinth with part of it out past the edge
+  function overhangs() {
+    const v = V(), got = land(v.tower, v.current, gx, gz, grot), P = v.k.plinth;
+    return !!got && got.y < EPS && parts(v.current, gx, gz, grot).some((pg) => pg.some(([x, z]) => Math.abs(x) > P + 1e-6 || Math.abs(z) > P + 1e-6));
+  }
+  // #2175.16 what every block does, in a line each
+  const LEGEND = { cube: 'Steady all round.', plank: 'Long and flat: a good shelf.', slab: 'Wide and thin: spreads the load.', beam: 'Very long: reach out, but watch the balance.',
+    pillar: 'Tall: quick height, easy to tip.', ell: 'An L: turn it in 45° steps.', roof: 'Only the ridge along its top carries anything set on it.',
+    bridge: 'Stands on two feet and carries on its whole deck: spans a gap, but heavy.', weight: 'Small and very heavy: pins down a light side.' };
+  function renderLegend() {
+    const box = $('wbLegendList'); if (!box || box.childElementCount) return;
+    const v = V();
+    for (const k of Object.keys(LEGEND)) {
+      if (!v.shapes[k] || ((k === 'bridge' || k === 'weight') && !v.special)) continue;
+      const row = ctx.el('div', 'wb-legrow'); row.append(icon(k, 30), ctx.el('b', '', v.shapes[k].name), ctx.el('span', '', ' ' + LEGEND[k])); box.append(row);
+    }
+  }
   function render(s, c) {
     S = s; ctx = c;
     const v = V();
+    renderLegend();
     if (!primed) { primed = true; seen = v.last?.id ?? 0; }   // a topple from before you opened the page isn't replayed
     if (v.last && v.last.id !== seen) {
       seen = v.last.id;
@@ -448,9 +480,12 @@ UI.wobble = (() => {
     if (placing()) resetGhost();
     $('wbTower').textContent = pullMode()
       ? `🪵 Tower ${v.towers} · ${v.layer + (v.open.length === 3 ? 0 : 1)} layers · ${v.tower.length} planks`
-      : `🧱 Tower ${v.towers} · ${v.tower.length} block${v.tower.length === 1 ? '' : 's'} · ${v.height.toFixed(1)} high`;
+      : `🧱 Tower ${v.towers} · ${v.tower.length} block${v.tower.length === 1 ? '' : 's'} · ${v.height.toFixed(1)} high · Peak ${(v.peak ?? v.height).toFixed(1)} / 🏙️ ${(v.k.sky ?? 10).toFixed(1)}`;
     const g = v.gust;
-    $('wbGust').textContent = !g ? '' : g.in === 0 ? `🌬 GUST now ${arrow(g.dir)}` : g.in === 1 ? `🌬 Gust next turn ${arrow(g.dir)}` : `🌬 Gust in ${g.in} turns`;
+    $('wbGust').textContent = (!g ? '' : g.in === 0 ? `🌬 GUST now ${arrow(g.dir)}` : g.in === 1 ? `🌬 Gust next turn ${arrow(g.dir)}` : `🌬 Gust in ${g.in} turns ${arrow(g.dir)}`)
+      + (v.gust2 ? ` · then ${v.gust2.in} ${arrow(v.gust2.dir)}` : '');   // #2175.4 the next two
+    if (!pullMode() && v.play === 'coop') $('wbTower').textContent += ` · 🏗️ Goal ${v.goal}`;
+    if (!pullMode() && v.play === 'practice') $('wbTower').textContent += ' · 🧪 Practice';
     $('wbGust').classList.toggle('wb-gusting', !!g && g.in === 0);
     renderGift();
     renderCard();
@@ -511,7 +546,7 @@ UI.wobble = (() => {
     const t = ctx.el('table', 'scores wb-scores');
     v.seats.forEach((pid, i) => {
       const row = ctx.el('tr', S.turn === pid ? 'now' : v.lives[i] <= 0 ? 'wb-out' : '');
-      const nm = ctx.el('td', '', ctx.player(pid)?.name ?? '?'); nm.style.color = colorOf(i);
+      const nm = ctx.el('td', '', `${v.play === 'teams' ? (i % 2 ? '🔷 ' : '🔶 ') : ''}${ctx.player(pid)?.name ?? '?'}`); nm.style.color = colorOf(i);
       row.append(nm, ctx.el('td', 'wb-lives', v.lives[i] > 0 ? '❤️'.repeat(v.lives[i]) + '🤍'.repeat(Math.max(0, v.maxLives - v.lives[i])) : '💀'),
         ctx.el('td', '', `⭐${v.stars[i]}`));
       t.append(row);
@@ -529,7 +564,8 @@ UI.wobble = (() => {
     const iso = (x, y, z) => [(x - z) * 0.8, (x + z) * 0.42 - y * 0.9];
     // fit the drawing: small blocks are drawn as big as long ones (the name says which is which)
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (const [a, c, e, f] of rects(shape, 0)) {
+    const iconKey = sh.deck ? 'deck' : 'parts';
+    for (const [a, c, e, f] of rects(shape, 0, iconKey)) {
       for (const [x, z] of [[a, c], [e, c], [e, f], [a, f]]) for (const y of [0, Math.min(sh.h, 2)]) {
         const [u, w] = iso(x, y, z); x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, w); y1 = Math.max(y1, w);
       }
@@ -539,7 +575,7 @@ UI.wobble = (() => {
     svg.setAttribute('width', px); svg.setAttribute('height', Math.round(px / 1.1)); svg.classList.add('wb-ico');
     const poly = (pts, fill) => { const p = document.createElementNS(NS, 'polygon'); p.setAttribute('points', pts.map((q) => iso(...q).join(',')).join(' ')); p.setAttribute('fill', fill); p.setAttribute('stroke', '#3b2414'); p.setAttribute('stroke-width', '0.06'); p.setAttribute('stroke-linejoin', 'round'); svg.append(p); };
     const h = Math.min(sh.h, 2) * 1.0;
-    const ps = rects(shape, 0).sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]));
+    const ps = rects(shape, 0, iconKey).sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]));
     for (const [x0, z0, x1, z1] of ps) {
       if (sh.roof) {
         const cz = (z0 + z1) / 2;
@@ -547,9 +583,12 @@ UI.wobble = (() => {
         poly([[x1, 0, z0], [x1, 0, z1], [x1, h, cz]], '#b07a42');
         continue;
       }
-      poly([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], '#d59a5a');
-      poly([[x1, 0, z0], [x1, 0, z1], [x1, h, z1], [x1, h, z0]], '#a8703a');
-      poly([[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], '#f0c98e');
+      const [c1, c2, c3] = sh.iron ? ['#6b717c', '#474c55', '#8d939e'] : ['#d59a5a', '#a8703a', '#f0c98e'];
+      if (sh.deck) {   // 🌉 an arch under the deck
+        poly([[x0, 0, z1], [x0 + 0.5, 0, z1], [x0 + 0.5, h * 0.7, z1], [x1 - 0.5, h * 0.7, z1], [x1 - 0.5, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], c1);
+      } else poly([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], c1);
+      poly([[x1, 0, z0], [x1, 0, z1], [x1, h, z1], [x1, h, z0]], c2);
+      poly([[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], c3);
     }
     return svg;
   }
@@ -656,19 +695,34 @@ UI.wobble = (() => {
       return g;
     }
     // one group per block, its origin at the block's centroid footprint centre and its bottom
+    const ironMat = new T.MeshStandardMaterial({ color: 0x4a4f59, roughness: 0.35, metalness: 0.85 });   // ⚓
     function blockMesh(b, mat) {
       const grp = new T.Group(), inner = new T.Group(), sh = V().shapes[b.s];
       inner.rotation.y = b.r % 2 ? -Math.PI / 4 : 0;  // (#125) an odd turn is 45° more
       grp.add(inner);
+      const look = mat || (sh.iron ? ironMat : matFor(b.o));
       for (const [x0, z0, x1, z1] of rects(b.s, b.r)) {
-        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, sh.h, sh.roof), mat || matFor(b.o));
+        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, sh.h, sh.roof), look);
         m.position.set((x0 + x1) / 2, sh.h / 2, (z0 + z1) / 2);
+        m.castShadow = !mat; m.receiveShadow = !mat;
+        inner.add(m);
+      }
+      if (sh.deck) for (const [x0, z0, x1, z1] of rects(b.s, b.r, 'deck')) {   // 🌉 the bridge's deck over its feet
+        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, 0.3, false), look);
+        m.position.set((x0 + x1) / 2, sh.h - 0.15, (z0 + z1) / 2);
         m.castShadow = !mat; m.receiveShadow = !mat;
         inner.add(m);
       }
       return grp;
     }
     const towerGrp = new T.Group(); scene.add(towerGrp);
+    // #2175.11 a ruler beside the plinth: a tick every unit (long ones every two), and a gold band at the peak
+    const ruler = new T.Group(), rulerMat = new T.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.6 });
+    ruler.add(Object.assign(new T.Mesh(new T.BoxGeometry(0.06, 12, 0.06), rulerMat), { position: new T.Vector3(0, 6, 0) }));
+    for (let k = 1; k <= 12; k++) { const t = new T.Mesh(new T.BoxGeometry(k % 2 ? 0.18 : 0.34, 0.03, 0.03), rulerMat); t.position.set(k % 2 ? 0.09 : 0.17, k, 0); ruler.add(t); }
+    const peakMark = new T.Mesh(new T.BoxGeometry(0.5, 0.06, 0.08), new T.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a6400, emissiveIntensity: 0.8 }));
+    peakMark.position.x = 0.2; ruler.add(peakMark);
+    ruler.position.set(-2.45, 0, -2.45); scene.add(ruler);
     const meshes = new Map();   // block id → group (the standing tower)
     function syncTower(list) {
       const ids = new Set(list.map((b) => b.id));
@@ -853,6 +907,8 @@ UI.wobble = (() => {
         }
       }
       dust.visible = !!fall && dustT > 0 && dustT < 1.2;
+      ruler.visible = !pullMode();
+      peakMark.visible = (V().peak || 0) > 0; peakMark.position.y = V().peak || 0;
       // camera
       const tall = camera.aspect < 0.8;
       const top = Math.max(H, (p?.y ?? 0) + 1.5, 2);
@@ -861,8 +917,8 @@ UI.wobble = (() => {
       let dy = want - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const k = 1 - Math.exp(-dt * 3);
       cam.yaw += dy * k;
-      cam.tp.set(Math.sin(cam.yaw) * dist, top * 0.75 + 4, Math.cos(cam.yaw) * dist);
-      cam.tl.set(0, top * 0.45, 0);
+      if (topView) { cam.tp.set(Math.sin(cam.yaw) * 0.6, top + 10, Math.cos(cam.yaw) * 0.6); cam.tl.set(0, top * 0.5, 0); }
+      else { cam.tp.set(Math.sin(cam.yaw) * dist, top * 0.75 + 4, Math.cos(cam.yaw) * dist); cam.tl.set(0, top * 0.45, 0); }
       cam.pos.lerp(cam.tp, k); cam.look.lerp(cam.tl, k);
       cam.moving = cam.pos.distanceTo(cam.tp) > 0.02 || Math.abs(dy) > 0.002;
       camera.position.copy(cam.pos); camera.lookAt(cam.look);
@@ -991,7 +1047,7 @@ UI.wobble = (() => {
   function make2d(stage) {
     const canvas = document.createElement('canvas'); stage.prepend(canvas);
     const g = canvas.getContext('2d');
-    if (!g) { stage.append('Your browser cannot draw this game.'); return null; }
+    if (!g) { canvas.remove(); stage.append('Your browser cannot draw this game.'); return null; }
     let k = 40;
     function resize() {
       const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -1116,7 +1172,7 @@ UI.wobble = (() => {
       return [((cx - r.left) * s - canvas.width / 2) / k, ((cy - r.top) * s - canvas.height / 2) / k];
     }
     resize();
-    return { draw, resize, pick, pickBlock, pickSlot, axis2d, pulled };
+    return { draw, resize, pick, pickBlock, pickSlot, axis2d, pulled, dispose() { canvas.remove(); } };
   }
 
   const turnText = (s) => (s.phase === 'playing' ? `${s.wobble.mode === 'pull' ? '🪵' : '🧱'} Tower ${s.wobble.towers}` : null);

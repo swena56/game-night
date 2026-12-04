@@ -112,6 +112,7 @@ UI.midway = (() => {
         <button data-a="1" aria-label="Aim right">▶</button>
         <button data-p="-1" aria-label="Less power">▼</button><button data-p="1" aria-label="More power">▲</button>
         <button class="mw-go" id="mwGo">🎯 Throw</button>
+        <button class="mw-token" id="mwToken" hidden title="Spend your ×2 token on the next throw (earned by a clean streak)">🎟️×2</button>
       </div>
       <div class="mw-basket-toast" id="mwBasketToast" role="status"></div>
       <p id="mwHint" class="hint"></p></div>`;
@@ -365,7 +366,9 @@ UI.midway = (() => {
     lastThrow = performance.now();
     if (V.kind !== 'hoops') ctx.sfx?.('whoosh');
     ctx.buzz?.(12);
-    const request = ctx.act('throw', { aim: +aim.toFixed(3), power: +power.toFixed(3), ...(V.kind === 'hoops' ? { startX: +heldBallX.toFixed(3), spin: +shotSpin.toFixed(2), backspin: +shotBackspin.toFixed(2), mode: shotMode } : {}) });
+    const dbl = useToken && (V.booths[V.me]?.tokens || 0) > 0;
+    useToken = false;
+    const request = ctx.act('throw', { aim: +aim.toFixed(3), power: +power.toFixed(3), ...(dbl ? { double: true } : {}), ...(V.kind === 'hoops' ? { startX: +heldBallX.toFixed(3), spin: +shotSpin.toFixed(2), backspin: +shotBackspin.toFixed(2), mode: shotMode } : {}) });
     if (V.kind === 'hoops') {
       const pending = { ball: heldBall, startX: heldBallX };
       // Show the chosen shot immediately; the server's path replaces this prediction when it arrives.
@@ -665,9 +668,25 @@ UI.midway = (() => {
     meter();
   }
 
+  let useToken = false;   // #2179.10 the ×2 token armed for the next throw
+  const SRC = { throws: '🎯 throws', hot: '🔥 hot hand', jackpot: '🔔 jackpot', sweep: '🥫 sweep', combo: '🏀 combo', rows: '⭕ rows', cups: '🎳 cups', mix: '🌈 zones', token: '🎟️ ×2' };
   function race() {
     $('mwSideTitle').textContent = V.kind === 'hoops' ? '🏀 Scoreboard' : '🎟 Tickets';
+    const tk = $('mwToken'), mineB = V.booths[V.me];
+    if (tk) {
+      tk.hidden = !(mineB?.tokens > 0) || V.stage !== 'play';
+      tk.classList.toggle('on', useToken);
+      tk.textContent = useToken ? '🎟️×2 ✅' : `🎟️×2${mineB?.tokens > 1 ? ` (${mineB.tokens})` : ''}`;
+      if (!tk.dataset.wired) { tk.dataset.wired = 1; tk.onclick = () => { useToken = !useToken; race(); }; }
+    }
     const box = $('mwRace'); box.innerHTML = '';
+    if (V.team) {   // 🎯 #2179.3 everyone's tickets against the team target
+      const pct = Math.min(100, (100 * V.team.got) / Math.max(1, V.team.target));
+      const t = ctx.el('div', 'mw-team'), bar = ctx.el('span', 'mw-bar'), fill = ctx.el('i');
+      fill.style.width = `${pct.toFixed(1)}%`; fill.style.background = pct >= 100 ? '#2fd37a' : '#ffd23f'; bar.append(fill);
+      t.append(ctx.el('b', '', `🎯 Team ${V.team.got} / ${V.team.target}`), bar);
+      box.append(t);
+    }
     const rows = V.seats.map((pid) => ({ pid, ...V.booths[pid] })).sort((a, b) => b.tickets - a.tickets);
     const top = Math.max(1, ...rows.map((r) => r.tickets));
     for (const r of rows) {
@@ -681,6 +700,9 @@ UI.midway = (() => {
       row.append(nm, bar, t, extra);
       box.append(row);
     }
+    const src = mineB?.sources;   // #2179.15 where this booth's tickets came from
+    if (src && Object.keys(src).length) box.append(ctx.el('p', 'hint left', 'This booth: ' + Object.entries(src).filter(([, n]) => n).map(([k, n]) => `${SRC[k] || k} ${n}`).join(' · ')));
+    if (V.day) box.append(ctx.el('p', 'hint left', `📅 Today's midway (${V.day})`));
     const shop = $('mwPrizeShop');
     if (shop) {
       const showShop = S.phase === 'over' && V.prizes && V.me && V.booths[V.me];

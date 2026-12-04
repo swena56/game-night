@@ -1,10 +1,11 @@
 // Odd One Out: your secret word, the table's clues, then a vote.
 UI.oddone = (() => {
-  let S, ctx, shownVotes = '', seenWord = null, seenClues = -1, hide = false;
+  let S, ctx, shownVotes = '', seenWord = null, seenClues = -1, hide = false, confirmingClue = false, sentClueRound = null;
   const $ = (id) => document.getElementById(id);
   const playing = () => S.phase === 'playing' && !S.me.spectator && !S.me.eliminated;
 
   function mount(main, side) {
+    confirmingClue = false; sentClueRound = null;
     main.innerHTML = `<div class="oo">
       <div id="ooCard" class="oo-card"><small id="ooLabel">Your secret word</small><b id="ooWord"></b><span id="ooRound" class="oo-round"></span>
         <button id="ooHide" class="oo-hide" type="button" aria-label="Hide my word">🙈</button></div>
@@ -14,6 +15,7 @@ UI.oddone = (() => {
         <input id="ooClue" maxlength="20" placeholder="One-word clue" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button class="primary">Give clue</button>
       </form>
+      <p id="ooClueWaiting" class="hint" hidden>Clue sent. Waiting for the next player…</p>
       <form id="ooGuessForm" class="oo-form panel" autocomplete="off" hidden>
         <p>🎯 You were caught! Your word was the odd one. What was everyone else's word?</p>
         <div class="row"><input id="ooGuess" maxlength="30" placeholder="Their word" autocapitalize="off" spellcheck="false" enterkeyhint="send">
@@ -47,7 +49,23 @@ UI.oddone = (() => {
     $('ooHide').onclick = (e) => { e.stopPropagation(); hide = !hide; try { localStorage.setItem('oddone.hide', hide ? '1' : '0'); } catch {} paintCard(); };
     $('ooCard').addEventListener('pointerdown', () => { if (hide) $('ooCard').classList.add('peek'); });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('ooCard').addEventListener(ev, () => $('ooCard').classList.remove('peek'));
-    send('ooClueForm', 'ooClue', 'clue');
+    $('ooClueForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const input = $('ooClue'), text = input.value.trim();
+      if (!text || confirmingClue) return;
+      const round = S.oddone.round, room = S.code, game = S.gameNo, clues = S.oddone.clues.length;
+      confirmingClue = true;
+      try {
+        const ok = await ctx.ask(`Give this clue: “${text}”?`, { ok: 'Give clue' });
+        if (!ok || !playing() || S.code !== room || S.gameNo !== game || S.oddone.round !== round ||
+            S.oddone.stage !== 'clue' || !ctx.myTurn || S.oddone.clues.length !== clues) return;
+        await ctx.act('clue', { text });
+        if (input.value.trim() === text) input.value = '';
+        sentClueRound = round;
+        ctx.rerender();
+      } catch (error) { ctx.toast(error?.message || 'Could not send clue.'); }
+      finally { confirmingClue = false; }
+    };
     send('ooGuessForm', 'ooGuess', 'guess');
     $('ooDefenseForm').onsubmit = (e) => {
       e.preventDefault();
@@ -83,6 +101,7 @@ UI.oddone = (() => {
     paintCard();
 
     $('ooClueForm').hidden = !(g.stage === 'clue' && ctx.myTurn);
+    $('ooClueWaiting').hidden = !(g.stage === 'clue' && !ctx.myTurn && sentClueRound === g.round);
     $('ooGuessForm').hidden = !(g.stage === 'guess' && ctx.myTurn);
     const defensePanel = $('ooDefensePanel');
     defensePanel.hidden = !(g.stage === 'defense' || g.stage === 'defense_reveal');

@@ -283,6 +283,8 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
       }
       for (const btn of t.buttons || []) {
         const b = ctx.el('button', (btn.kind || '') + (btn.big ? ' big' : ''), btn.label);
+        b.disabled = !!btn.disabled;
+        if (btn.aria) { b.setAttribute('aria-label', btn.aria); if (btn.disabled) b.title = btn.aria; }
         b.onclick = () => send(btn.a);
         R.btns.append(b);
       }

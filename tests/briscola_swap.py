@@ -45,6 +45,11 @@ def btn(g, i):
 
 
 room, g, lead = table()
+check("stock status reports remaining cards", "4 cards remain" in g.view(g.pl(0))["briscola"]["stockStatus"])
+g.stock = []
+status = g.view(g.pl(0))["briscola"]["stockStatus"]
+check("empty stock retains turned marker and explains no draws", "no replacement" in status and "A♥" in status and "hearts" in status)
+room, g, lead = table()
 if lead != 0:
     g.to(0)
 check("button offered", len(btn(g, 0)) == 1)

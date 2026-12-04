@@ -252,3 +252,7 @@
 .mw-prize-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .mw-prize-btns button { font-size: 12px; padding: 5px 8px; }
 .mw-prize-btns button.owned { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* #2179 token button, team target */
+.mw-token[hidden] { display: none; }
+.mw-token.on { background: linear-gradient(135deg, #ffce54, #ff7c37); color: #24150b; }
+.mw-team { display: grid; gap: 4px; margin-bottom: 8px; }

@@ -17,6 +17,7 @@ replays the log with the same integrator and judges the landing (its word is fin
 and the server hands out the sine/cosine table, so both sides do exactly the same arithmetic. Rivals show as ghost
 landers: humans post their position as they fly, and bots' planned flights are played back on the server clock.
 """
+import datetime
 import math
 import random
 import time
@@ -65,6 +66,9 @@ BOT = {  # think every n ticks, pad choice, touchdown speed aimed for, gain nois
     "normal": (3, 2, 1.4, 0.15, 6.0),
     "hard": (1, 3, 1.0, 0.04, 7.0),
 }
+# #2184 more fun: gravities (the browser flies with the same value: geo.g), the thrifty landing, practice's full tank
+GRAVS = {"moon": 1.62, "low": 1.0, "heavy": 2.2}
+THRIFTY, THRIFTY_PTS = 0.5, 10   # land with this share of the round's tank still in it: +10
 SIN = [math.sin(k * ROT_STEP) for k in range(-K_MAX, K_MAX + 1)]
 COS = [math.cos(k * ROT_STEP) for k in range(-K_MAX, K_MAX + 1)]
 
@@ -161,7 +165,7 @@ def crash_reason(pad, vx, vy):
     return "tilted over"
 
 
-def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, record=False):
+def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, record=False, g=G):
     """Replay an input log: [[tick, bits], …] where bits = thrust + 2 × (rot + 1) applies from that tick on.
     Returns a result dict; with path_every, also every n-th tick's [x, y, k, thrust] (for ghosts).
     picks: the pickups in the sky (those in `taken` are already gone); "got" lists the ones this flight touched.
@@ -207,7 +211,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
             vx += SIN[k + K_MAX] * THRUST * DT
             vy += COS[k + K_MAX] * THRUST * DT
             fuel -= 1
-        vy -= G * DT
+        vy -= g * DT
         x += vx * DT
         y += vy * DT
         if x < 1.0:
@@ -246,7 +250,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
                    "k": k, "fuel": fuel, "soft": 0, "prec": 0, "path": path, "got": got})
 
 
-def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None):
+def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None, g=G):
     """A bot's flight: a PD controller toward a chosen pad, deciding every few ticks, with shaky gains.
     Returns the input log it would have pressed (so the server judges it exactly like a human's).
     hop=(x, y, tick) and target=pad index: a hop from a pad (as fly() takes it). #891 via=(x, y): fly through
@@ -303,7 +307,8 @@ def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None)
                 want_vy = -min(3.0, max(0.5, clear * 0.1))
             else:
                 want_vy = -max(touch, min(7.0, alt * 0.32 * gv))
-            thrust = 1 if (vy < want_vy or (abs(want_k - k) <= 1 and abs(want_vx - vx) > 1.5 and vy < want_vy + 2)) else 0
+            # (#2184: in low gravity a sideways burn lifts it too: allow less climb for it)
+            thrust = 1 if (vy < want_vy or (abs(want_k - k) <= 1 and abs(want_vx - vx) > 1.5 and vy < want_vy + 2 * min(1.0, (g / G) ** 2))) else 0
             rot = (want_k > k) - (want_k < k)
             b = thrust + 2 * (rot + 1)
             if b != bits_now:
@@ -316,7 +321,7 @@ def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None)
             vx += SIN[k + K_MAX] * THRUST * DT
             vy += COS[k + K_MAX] * THRUST * DT
             fuel -= 1
-        vy -= G * DT
+        vy -= g * DT
         x += vx * DT
         y += vy * DT
         if x < 1.0:
@@ -345,6 +350,7 @@ class Lander(Game):
     howto = [
         "Everyone flies at once over the same stretch of moon. Hold 🔥 (or ↑ / Space) to fire the engine, ◀ ▶ (or ← →) to lean.",
         "Touch down on a pad gently: under 2.5 m/s down, 1.5 m/s sideways, nearly upright. Anything else is a crash.",
+        "Drifting sideways? Lean against the drift and give a short burn, then straighten up before touchdown: a lean that brakes the drift also pushes you up, so ease off the engine while you do it.",
         "Pads score ×1, ×2 or ×3 (the narrow, awkward one) × (50 + softness up to 30 + aim up to 20).",
         "Each pad is an outpost that needs you: ⛽ a refinery refills 8 s of fuel, 🚑 a medical rush pays +40 to the first one down, 🔬 a lab pays +30 for landing dead centre.",
         "💎 Crystals in the sky are +15 each if that flight lands; a ⛽ canister adds 3 s of fuel the moment you touch it.",
@@ -369,12 +375,22 @@ class Lander(Game):
     settings_schema = {
         "rounds": ("Rounds", [(5, "5"), (3, "3"), (7, "7")], 5),
         "flight_rules": ("Flight rules", [("contracts", "Contract Flight"), ("expedition", "Expedition"), ("classic", "Classic")], "contracts"),
+        # #2184
+        "gravity": ("Gravity", [("moon", "🌕 Moon"), ("low", "🪶 Low: floaty, long braking"), ("mixed", "🎲 A different moon each round")], "moon"),
+        "mode": ("Mode", [("match", "Most points wins"), ("practice", "🧪 Practice: a full tank every round, set your own gravity")], "match"),
+        "daily": ("📅 Daily moon", [(False, "Off"), (True, "On: today's terrain, the same everywhere")], False),
     }
+    record_defaults = {"gravity": "moon", "mode": "match", "daily": False}   # #2184
+    grav = G
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2184.13
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"lander-{self.day}-{self.s.get('rounds', 5)}")
         self.rng = rng
         self.seats = [p.id for p in seated]
         self.rounds = int(self.s.get("rounds", 5))
+        self.tuned = None
         self.flight_rules = self.s.get("flight_rules", "contracts")
         self.round_no = 0
         self.ghost_at = 0.0
@@ -408,6 +424,8 @@ class Lander(Game):
         self.mark_round()
         self.round_no += 1
         self.h, self.pads, self.start_xv = make_moon(self.rng)
+        gs = self.s.get("gravity", "moon")   # #2184.7 the gravity this round (the browsers fly with it too)
+        self.grav = self.tuned or (self.rng.choice(list(GRAVS.values())) if gs == "mixed" else GRAVS.get(gs, G))
         self.needs, self.picks = make_supply(self.rng, self.h, self.pads, self.start_xv)
         self.contracts = self.round_contracts()
         self.rushed = set()               # rush outposts already reached this round
@@ -418,6 +436,8 @@ class Lander(Game):
             g = p.g
             if self.round_no > 1:
                 g.fuel = min(TANK_MAX, g.fuel + (EXPEDITION_REFILL if self.expedition else REFILL))
+            if self.s.get("mode") == "practice":   # 🧪 #2184.1 a full tank every time
+                g.fuel = TANK_MAX
             g.tank = g.fuel                 # what this round's flight starts with
             g.res = None                    # this round's result
             g.ghost = None                  # [x, y, k, thrust] as last posted
@@ -470,6 +490,17 @@ class Lander(Game):
 
     def act(self, p, a):
         kind = a.get("type")
+        if kind in ("tune", "done"):   # 🧪 practice: set the next round's gravity, or finish
+            if self.s.get("mode") != "practice":
+                raise GameError("Only in practice.")
+            if kind == "done":
+                return self.room.finish(p, f"🧪 Practice over: {p.g.lands} landings.")
+            gv = a.get("gravity")
+            if gv not in GRAVS:
+                raise GameError("Pick a gravity.")
+            self.tuned = GRAVS[gv]
+            self.room.add_log(f"🧪 Next round: {gv} gravity ({GRAVS[gv]} m/s²).")
+            return
         if kind not in ("land", "lift", "hop", "contract"):
             raise GameError("Unknown action.")
         if p.id not in self.seats or p.eliminated:
@@ -511,7 +542,7 @@ class Lander(Game):
         if g.res is not None:
             raise GameError("You've already come down this round.")
         log = self._log(a.get("log"))
-        res = fly(self.h, self.pads, self.start_xv, g.tank, log, picks=self.picks, record=True)
+        res = fly(self.h, self.pads, self.start_xv, g.tank, log, picks=self.picks, record=True, g=self.grav)
         # the flight must have taken (about) as long as it says
         if res["ticks"] * DT > now - self.t0 + 3.0:
             raise GameError("That flight was too quick.")
@@ -522,7 +553,7 @@ class Lander(Game):
         r1 = g.land1
         top = self.pads[r1["pad"]][2]
         return fly(self.h, self.pads, None, g.fuel, log, path_every=path_every, picks=self.picks, taken=r1.get("got", []),
-                   hop=(r1["x"], top, g.lift), record=record)
+                   hop=(r1["x"], top, g.lift), record=record, g=self.grav)
 
     def on_input(self, p, a):
         """A human's lander position while flying (for everyone else's ghost view)."""
@@ -605,8 +636,15 @@ class Lander(Game):
         g.fuel = res["fuel"]
         g.ghost = None
         r = self.room
+        g.flights = getattr(g, "flights", []) + [{   # #2184.15 this round's flight, for the recap
+            "round": self.round_no, "how": res["how"], "vy": round(-res.get("vy", 0), 2), "vx": round(abs(res.get("vx", 0)), 2),
+            "tilt": round(abs(res.get("k", 0)) * ROT_STEP * 180 / math.pi, 1), "burn": round((g.tank - res["fuel"]) / 30, 1),
+            "g": self.grav}]
         if res["how"] == "land":
             res["pts"] += self.deliver(p, res)
+            if res["fuel"] >= THRIFTY * g.tank and g.tank > 0 and self.flight_rules == "classic":   # ⛽ #2184.11 (classic: the contracts have their own)
+                res["pts"] += THRIFTY_PTS
+                res["words"] = list(res.get("words") or []) + [f"⛽ thrifty +{THRIFTY_PTS}"]
             g.streak = getattr(g, "streak", 0) + 1   # 🔥 landings in a row, round to round
             bonus = min(STREAK_MAX, STREAK_PTS * (g.streak - 1))
             if bonus:
@@ -678,16 +716,19 @@ class Lander(Game):
     def bot_descent(self, p, path_every=0):
         g = p.g
         target = 0 if getattr(g, "contract", None) == "courier" else None  # pads are ordered by multiplier
-        log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target)
-        res = fly(self.h, self.pads, self.start_xv, g.tank, log, path_every=path_every, picks=self.picks)
+        log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, g=self.grav)
+        res = fly(self.h, self.pads, self.start_xv, g.tank, log, path_every=path_every, picks=self.picks, g=self.grav)
+        if res["how"] != "land" and target is None and self.grav < G:   # (#2184 low gravity: the wide pad if the bold one fails)
+            log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=0, g=self.grav)
+            res = fly(self.h, self.pads, self.start_xv, g.tank, log, path_every=path_every, picks=self.picks, g=self.grav)
         # #891: a normal or hard bot low on fuel tries a detour through a fuel canister near its way down, and
         # keeps it if that still lands (with more fuel left than going straight)
         if p.bot in ("normal", "hard") and g.tank < 18 * 30:
             x0 = self.start_xv[0]
             cans = sorted((c for c in self.picks if c[2] == 1 and abs(c[0] - x0) < 55), key=lambda c: abs(c[0] - x0))
             for c in cans[:1]:
-                log2 = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, via=(c[0], c[1]))
-                res2 = fly(self.h, self.pads, self.start_xv, g.tank, log2, path_every=path_every, picks=self.picks)
+                log2 = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, via=(c[0], c[1]), g=self.grav)
+                res2 = fly(self.h, self.pads, self.start_xv, g.tank, log2, path_every=path_every, picks=self.picks, g=self.grav)
                 if res2["how"] == "land" and (res["how"] != "land" or res2["fuel"] > res["fuel"]):
                     res = res2
         return res
@@ -761,7 +802,7 @@ class Lander(Game):
         best, best_v = None, 0.0
         for n in sorted(better, key=lambda n: -self.pads[n][3])[:2]:
             for _ in range(2):
-                log = autopilot(self.h, self.pads, None, g.fuel, p.bot, random, hop=(x0, self.pads[first][2], g.lift), target=n)
+                log = autopilot(self.h, self.pads, None, g.fuel, p.bot, random, hop=(x0, self.pads[first][2], g.lift), target=n, g=self.grav)
                 res = self.fly_hop(p, log, path_every=3)
                 if res["how"] == "land" and res["pad"] == n and res["ticks"] - g.lift < 26 * 30:
                     gain = HOP_MULT * res["pts"] + (RUSH if self.needs[n][0] == "rush" and n not in self.rushed else 0)
@@ -887,7 +928,8 @@ class Lander(Game):
             g = o.g if o else None
             fliers.append({"points": getattr(g, "points", 0), "fuel": getattr(g, "fuel", 0), "tank": getattr(g, "tank", 0),
                            "streak": getattr(g, "streak", 0), "contract": getattr(g, "contract", None),   # #897
-                           "res": getattr(g, "res", None), "hop": getattr(g, "hop", None), "out": not o or o.eliminated})
+                           "res": getattr(g, "res", None), "hop": getattr(g, "hop", None), "out": not o or o.eliminated,
+                           "flights": getattr(g, "flights", [])})
         me = self.seat(p)
         pilot = p.g if me is not None else None
         contract = getattr(pilot, "contract", None)
@@ -912,7 +954,8 @@ class Lander(Game):
             } if self.expedition else None,
             "replay": getattr(pilot, "replay", None),
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
-            "geo": {"dt": DT, "g": G, "thrust": THRUST, "rot": ROT_STEP, "kMax": K_MAX, "w": W, "seg": SEG, "startY": START_Y,
+            "practice": self.s.get("mode") == "practice", "day": getattr(self, "day", None), "thrifty": THRIFTY,
+            "geo": {"dt": DT, "g": self.grav, "thrust": THRUST, "rot": ROT_STEP, "kMax": K_MAX, "w": W, "seg": SEG, "startY": START_Y,
                     "ceiling": CEILING, "vyOk": VY_OK, "vxOk": VX_OK, "angOk": ANG_OK, "foot": FOOT, "maxTicks": MAX_TICKS,
                     "sin": SIN, "cos": COS, "tankMax": TANK_MAX, "pickR2": PICK_R2, "pickFuel": PICK_FUEL, "gem": GEM,
                     "hopOpen": HOP_OPEN, "hopClose": HOP_CLOSE, "hopTicks": HOP_TICKS, "hopMin": HOP_MIN, "hopMult": HOP_MULT, "needFuel": NEED_FUEL,

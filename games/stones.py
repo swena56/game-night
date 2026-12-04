@@ -71,10 +71,10 @@ def weight_for(stop, fk=1.0):
     return min(1.0, W_DRAW + (v - hi) / (VMAX - hi) * (1 - W_DRAW))
 
 
-def launch(aim, weight):
-    """Velocity of a stone released at (0, START) towards the broom at (aim, TEE), with weight 0..1."""
+def launch(aim, weight, hack=0.0):
+    """Velocity of a stone released at (hack, START) towards the broom at (aim, TEE), with weight 0..1."""
     v = speed_of(weight)
-    dx, dy = aim, TEE - START
+    dx, dy = aim - hack, TEE - START
     d = math.hypot(dx, dy)
     return v * dx / d, v * dy / d
 
@@ -83,18 +83,19 @@ class Slide:
     """One throw on the ice, a step (1/120 s) at a time, so it can run all at once (bots, tests) or live on the
     server's clock while the thrower sweeps (#187). Plain lists and dicts, so a room saved mid-slide pickles."""
 
-    def __init__(self, stones, thrown, aim, weight, curl, fk=1.0, ck=1.0, record=True):
-        self.st = [dict(s) for s in stones] + [dict(thrown, x=0.0, y=START)]
+    def __init__(self, stones, thrown, aim, weight, curl, fk=1.0, ck=1.0, record=True, hack=0.0):
+        self.st = [dict(s) for s in stones] + [dict(thrown, x=hack, y=START)]
         n = len(self.st)
         self.n = n
         self.vx, self.vy = [0.0] * n, [0.0] * n
         self.spin = [0.0] * n
-        self.vx[-1], self.vy[-1] = launch(aim, weight)
+        self.vx[-1], self.vy[-1] = launch(aim, weight, hack)
         self.spin[-1] = curl
         self.live = [True] * n          # still on the sheet
         self.moving = [n - 1]
         self.fk, self.ck, self.record = fk, ck, record
-        self.tracks = {n - 1: {"s": 0, "f": [[0.0, START]]}} if record else {}
+        self.tracks = {n - 1: {"s": 0, "f": [[round(hack, 3), START]]}} if record else {}
+        self.hits = []
         self.hit = False
         self.steps, self.t = 0, 0.0
         self.swept = 0                  # steps the thrown stone was swept, for the log
@@ -171,6 +172,10 @@ class Slide:
                 spin[j] = 0.0
                 if i == n - 1 or j == n - 1:
                     self.hit = True
+                if self.record:
+                    cx = round((st[i]["x"] + st[j]["x"]) / 2, 3)
+                    cy = round((st[i]["y"] + st[j]["y"]) / 2, 3)
+                    self.hits.append([self.steps // FRAME, cx, cy, round(min(1.0, rel / 2.2), 2)])
                 if j not in moving:
                     moving.add(j)
                     if self.record and j not in self.tracks:
@@ -218,6 +223,21 @@ def simulate(stones, thrown, aim, weight, curl, sweep, record=True, fk=1.0, ck=1
     while sl.step(sweep):
         pass
     return sl.finish()
+
+
+# #2171 more fun
+FOUR_FOOT = 0.61          # the inner ring: the co-op challenge counts stones in here
+STAMINA = 6.0             # seconds of hard sweeping a player has each end (the stamina option)
+WEAR_STEP, WEAR_MAX = 0.025, 6   # each stone that runs a lane makes it this much keener, up to this many
+LANES = 9
+GUARD_BONUS = 1           # a stone buried behind a guard (the bonus option)
+HANDLES = ("classic", "loop", "bar", "star")
+PUZZLES = [   # (#2171.6 / .14) remove both 🎯 target stones (o = -1) guarded in front; three throws
+    [{"x": 0.0, "y": 28.2}, {"x": 0.35, "y": 27.6}, {"x": 0.05, "y": 24.8, "g": 1}, {"x": 0.45, "y": 24.4, "g": 1}],
+    [{"x": -0.4, "y": 27.9}, {"x": 0.4, "y": 28.4}, {"x": -0.3, "y": 25.0, "g": 1}, {"x": 0.5, "y": 25.3, "g": 1}],
+    [{"x": 0.2, "y": 27.4}, {"x": -0.2, "y": 28.8}, {"x": 0.0, "y": 24.9, "g": 1}],
+]
+PRACTICE = [{"x": -0.5, "y": 24.6, "g": 1}, {"x": 0.5, "y": 24.6, "g": 1}, {"x": 0.0, "y": 28.0}, {"x": -0.9, "y": 28.6}]
 
 
 def dist(s):
@@ -275,14 +295,38 @@ class Stones(Game):
               "button": ("🎯", "On the button", "Stop a stone within a hand's width of the button"),
               "double": ("💥", "Double takeout", "Knock two rival stones out with one throw")}
     settings_schema = {
-        "ends": ("Ends", [(4, "4"), (6, "6"), (2, "2"), (8, "8")], 4),
+        "ends": ("Ends", [(4, "4"), (6, "6"), (2, "2"), (8, "8"), (1, "1 · a quick shootout")], 4),
         "ice": ("Ice", [("keen", "❄️ Keen"), ("swingy", "🌀 Swingy"), ("heavy", "🧊 Heavy")], "keen"),
+        "mode": ("Play", [("match", "Match"), ("dtb", "🎯 Draw to the button (closest total distance wins)"),
+                          ("puzzle", "🧩 Takeout puzzle (today's, the same for everyone)"), ("practice", "🧪 Practice sheet (guards and targets, reset any time)"),
+                          ("coop", "🤝 Co-op: get stones into the four-foot ring together")], "match"),
+        "teams": ("👥 Teams", [(False, "Off"), (True, "On: partners alternate throws (4 or 6 players)")], False),
+        "fgz": ("🛡️ Free guard zone", [(False, "Off"), (True, "On: the first 4 stones can't remove a guard")], False),
+        "stamina": ("💪 Sweeping stamina", [(False, "Off"), (True, f"On: {STAMINA:.0f} s of hard sweeping each end")], False),
+        "wear": ("🛤️ Ice wear", [(False, "Off"), (True, "On: lanes get keener as stones run them")], False),
+        "bonus": ("🎖️ Guard bonus", [(False, "Off"), (True, "On: +1 for a stone buried behind a guard")], False),
+        "clock": ("⏱ Shot clock", [(0, "Off"), (20, "20 s"), (40, "40 s")], 0),
     }
+    record_defaults = {"mode": "match", "teams": False, "fgz": False, "stamina": False, "wear": False, "bonus": False, "clock": 0}   # #2171
+
+    def mode(self):
+        return self.s.get("mode", "match")
+
+    def teams_on(self):
+        return bool(self.s.get("teams")) and len(self.seats) in (4, 6) and self.mode() == "match"
+
+    def side_of(self, o):
+        """Who a stone scores for: its thrower, or with teams their team (seat parity)."""
+        return o % 2 if self.teams_on() and o >= 0 else o
 
     def __setstate__(self, st):   # rooms saved before #187 have no live slide
         self.__dict__.update(st)
         self.__dict__.setdefault("live", None)
         self.__dict__.setdefault("extra", 0)
+        n = len(st.get("seats", []))
+        for k, v in (("wear", [0] * LANES), ("handles", ["classic"] * n), ("dtb", [[] for _ in range(n)]), ("puzzle_score", [0] * n),
+                     ("coop_total", 0), ("stamina", {}), ("layout_for", None), ("swings", [])):
+            self.__dict__.setdefault(k, v)
 
     # -- setup
 
@@ -298,6 +342,19 @@ class Stones(Game):
         self.ready_at = 0.0
         self.live = None
         self.extra = 0              # extra ends played to break a tie
+        self.wear = [0] * LANES
+        self.handles = ["classic"] * n
+        self.dtb = [[] for _ in range(n)]          # 🎯 draw-to-the-button distances
+        self.puzzle_score = [0] * n
+        self.coop_total = 0
+        self.swings = []
+        if self.mode() == "puzzle":
+            import datetime
+            day = datetime.date.today().isoformat()
+            self.puzzle = PUZZLES[int.from_bytes(day.encode(), "little") % len(PUZZLES)]
+            self.s = {**self.s, "ends": 1}
+        if self.mode() in ("dtb", "practice"):
+            self.s = {**self.s, "ends": 1}
         ends = self.s.get("ends", 4)
         self.room.add_log(f"🥌 Ice Stones: {ends} end{'s' if ends != 1 else ''}, {per_player(n)} stones each per end. Closest to the button scores.", "big")
         self.new_end()
@@ -309,6 +366,8 @@ class Stones(Game):
         return self.seats.index(p.id) if p.id in self.seats else None
 
     def name_of(self, i):
+        if i is not None and i < 0:
+            return "🎯 the target" if i == -1 else "the guard"
         p = self.pl(i)
         return p.name if p else "?"
 
@@ -329,13 +388,32 @@ class Stones(Game):
         first = (self.end_no - 1) % n
         here = [i for i in ((first + k) % n for k in range(n)) if self.present(i) and (only is None or i in only)]
         self.order = here * per_player(n if only is None else len(here))   # who throws each stone of this end
+        m = self.mode()
+        if m in ("puzzle", "practice", "dtb"):
+            # each player gets their own go on a fresh sheet: 3 throws (puzzle / button) or 4 (practice)
+            k = 4 if m == "practice" else 3
+            self.order = [i for i in here for _ in range(k)]
+        self.stamina = {i: STAMINA for i in here}
         self.thrown = 0
         self.stones = []                            # {"o": seat, "x", "y", "hot", "id"}
-        self.hot = self.rng.randrange(len(self.order)) if self.order else -1
+        self.hot = self.rng.randrange(len(self.order)) if self.order and self.mode() == "match" else -1
         self.sid = 0
+        self.layout_for = None
+        self.reset_layout()
         title = f"Extra end {self.extra}" if only is not None else f"End {self.end_no} of {self.s.get('ends', 4)}"
         self.room.add_log(f"🧊 {title}: {self.name_of(self.order[-1])} has the hammer. 🔥 Stone {self.hot + 1} is hot.")
         self.next_turn(0.0)
+
+    def reset_layout(self):
+        """🧩 / 🧪 a fresh preset sheet (puzzle targets are o = -1, guards o = -2); 🎯 an empty one."""
+        m = self.mode()
+        if m not in ("puzzle", "practice", "dtb"):
+            return
+        lay = getattr(self, "puzzle", None) if m == "puzzle" else PRACTICE if m == "practice" else []
+        self.stones = []
+        for q in lay:
+            self.sid += 1
+            self.stones.append({"o": -2 if q.get("g") else -1, "x": q["x"], "y": q["y"], "hot": False, "id": self.sid})
 
     def next_turn(self, wait, now=None):
         now = time.time() if now is None else now
@@ -345,7 +423,14 @@ class Stones(Game):
             return self.end_end(wait, now)
         i = self.order[self.thrown]
         r = self.room
+        if self.mode() in ("puzzle", "practice", "dtb") and self.layout_for != i:
+            self.layout_for = i               # a new player's go: their own fresh sheet
+            if self.thrown:
+                self.reset_layout()
         r.begin_turn(self.seats[i])
+        clock = self.s.get("clock", 0)
+        if clock in (20, 40) and not r.settings.get("timer"):
+            r.deadline = time.time() + clock
         self.ready_at = now + wait
         if wait:
             if self.pl(i).bot:
@@ -356,6 +441,18 @@ class Stones(Game):
     # -- actions
 
     def act(self, p, a):
+        if a.get("type") == "handle":
+            if a.get("handle") not in HANDLES or self.seat(p) is None:
+                raise GameError("Unknown handle.")
+            self.handles[self.seat(p)] = a["handle"]
+            return
+        if a.get("type") == "reset":
+            if self.mode() != "practice" or self.live:
+                raise GameError("Only on the practice sheet.")
+            self.require_turn(p)
+            self.reset_layout()
+            self.room.add_log(f"🧪 {p.name} resets the practice sheet.", "info")
+            return
         if a.get("type") != "throw":
             raise GameError("Unknown action.")
         if self.between:
@@ -363,19 +460,19 @@ class Stones(Game):
         if self.live:
             raise GameError("Wait for the stones to stop.")
         self.require_turn(p)
-        aim, weight, curl, sweep = a.get("aim"), a.get("weight"), a.get("curl"), a.get("sweep", 0)
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (aim, weight)):
+        aim, weight, curl, sweep, hack = a.get("aim"), a.get("weight"), a.get("curl"), a.get("sweep", 0), a.get("hack", 0.0)
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (aim, weight, hack)):
             raise GameError("Bad throw.")
-        if not -HALF <= aim <= HALF or not 0 <= weight <= 1:
+        if not -HALF <= aim <= HALF or not 0 <= weight <= 1 or not -0.6 <= hack <= 0.6:
             raise GameError("Bad throw.")
         if curl not in (-1, 1) or sweep not in (0, 1, 2) or isinstance(curl, bool) or isinstance(sweep, bool):
             raise GameError("Bad throw.")
         if time.time() < self.ready_at - 0.3:
             raise GameError("Wait for the stones to stop.")
         # a human sweeps live (on_input); `sweep` is where the brooms start (the old pre-set sweeping)
-        self.throw(self.seat(p), float(aim), float(weight), curl, sweep, live=True)
+        self.throw(self.seat(p), float(aim), float(weight), curl, sweep, live=True, hack=float(hack))
 
-    def throw(self, i, aim, weight, curl, sweep, live=False, now=None):
+    def throw(self, i, aim, weight, curl, sweep, live=False, now=None, hack=0.0):
         """Release a stone. live: it slides on the server's clock (frame) with the thrower sweeping as they go;
         otherwise (bots) at its planned sweep, still played out live so everyone watches it at the same pace."""
         now = time.time() if now is None else now
@@ -383,7 +480,11 @@ class Stones(Game):
         self.sid += 1
         new = {"o": i, "hot": hot, "id": self.sid}
         fk, ck = self.ice
-        sl = Slide(self.stones, new, aim, weight, curl, fk, ck, True)
+        if self.s.get("wear"):       # 🛤️ a worn lane is keener: the stone runs a little further
+            lane = max(0, min(LANES - 1, int((aim + HALF) / (2 * HALF) * LANES)))
+            fk *= 1 - WEAR_STEP * min(WEAR_MAX, self.wear[lane])
+            self.wear[lane] += 1
+        sl = Slide(self.stones, new, aim, weight, curl, fk, ck, True, hack=hack)
         p = self.pl(i)
         self.live = {"sl": sl, "by": i, "hot": hot, "new": new["id"], "before": [dict(s) for s in self.stones],
                      "aim": round(aim, 3), "curl": curl, "bot": bool(p and p.bot), "base": sweep,
@@ -405,6 +506,7 @@ class Stones(Game):
         sl = L["sl"]
         return {"id": L["id"], "by": L["by"], "hot": L["hot"], "before": L["before"], "after": None, "new": L["new"],
                 "tracks": [{"k": k, "s": tr["s"], "f": list(tr["f"]), **({"out": True} if tr.get("out") else {})} for k, tr in sl.tracks.items()],
+                "hits": list(sl.hits),
                 "aim": L["aim"], "curl": L["curl"], "sweep": L["max"], "frames": sl.head, "live": True,
                 "sw": self.sweep_now(time.time()) if not L["bot"] else L["base"]}
 
@@ -444,6 +546,11 @@ class Stones(Game):
         L["last"] = now
         L["acc"] += dt
         lvl = L["base"] if L["bot"] else max(L["base"], self.sweep_now(now))
+        if self.s.get("stamina") and lvl == 2:      # 💪 hard sweeping spends the end's reserve
+            left = self.stamina.get(L["by"], STAMINA) - dt
+            self.stamina[L["by"]] = max(0.0, left)
+            if left <= 0:
+                lvl = 1
         if lvl > L["max"] and SWEEP_FROM < sl.st[-1]["y"] < BACK:
             L["max"] = lvl
         done = False
@@ -460,7 +567,7 @@ class Stones(Game):
             # the newest ~0.4 s of every track (a dropped packet or two leaves no gap), and whether it's still
             # moving (0), stopped (1) or out (2)
             mv = set(sl.moving)
-            self.room.push_fast({"ic": {"id": L["id"], "h": sl.head, "sw": lvl, "t": [
+            self.room.push_fast({"ic": {"id": L["id"], "h": sl.head, "sw": lvl, "hi": sl.hits, "t": [
                 [k, tr["s"], max(0, len(tr["f"]) - 12), tr["f"][-12:], 2 if tr.get("out") else 0 if k in mv else 1]
                 for k, tr in sl.tracks.items()]}})
         return False
@@ -484,9 +591,13 @@ class Stones(Game):
             self.room.add_log(f"🥌 {nm}'s {'🔥 hot ' if hot else ''}stone goes {why}{words}.", "info")
         else:
             d = dist(landed)
-            where = ("on the button" if d < 0.15 else "in the house" if d <= HOUSE + R else
-                     "as a guard" if landed["y"] < TEE - HOUSE else "behind the house")
-            self.room.add_log(f"🥌 {nm}'s {'🔥 hot ' if hot else ''}stone stops {where}{words}.", "info")
+            if landed["y"] < HOG and hit:
+                self.room.add_log(f"🥌 {nm}'s {'🔥 hot ' if hot else ''}stone ticks a stone short of the hog line and stays in play{words}.", "info")
+                self.moment(f"🥌 {nm}: TICKED IN PLAY", "gold", "good")
+            else:
+                where = ("on the button" if d < 0.15 else "in the house" if d <= HOUSE + R else
+                         "as a guard" if landed["y"] < TEE - HOUSE else "behind the house")
+                self.room.add_log(f"🥌 {nm}'s {'🔥 hot ' if hot else ''}stone stops {where}{words}.", "info")
             if d < 0.15:
                 self.award(self.seats[i], "button")
                 self.moment(f"🎯 {nm}: ON THE BUTTON", "gold", "good")
@@ -495,11 +606,42 @@ class Stones(Game):
             if len(rivals_out) >= 2:
                 self.award(self.seats[i], "double")
                 self.moment(f"💥 {nm}: DOUBLE TAKEOUT", "gold", "boom")
+        self.after_throw(i, L, before, landed)
         frames = max([tr["s"] + len(tr["f"]) for tr in tracks.values()] + [0])
         self.shot = {"id": L["id"], "by": i, "hot": hot, "before": before, "after": self.stones,
-                     "new": L["new"], "tracks": [{"k": k, **tr} for k, tr in tracks.items()],
+                     "new": L["new"], "tracks": [{"k": k, **tr} for k, tr in tracks.items()], "hits": list(L["sl"].hits),
                      "aim": L["aim"], "curl": L["curl"], "sweep": sweep, "frames": frames, "swept": round(L["sl"].swept * DT, 1)}
         self.next_turn(LAG + 0.6, now)
+
+    def after_throw(self, i, L, before, landed):
+        """#2171: the free guard zone, the guard bonus, and the scoring of the challenge modes."""
+        nm = self.name_of(i)
+        # 🛡️ free guard zone: the first four stones of an end may not take a guard out of play
+        if self.s.get("fgz") and self.thrown <= 4 and self.mode() == "match":
+            fgz = lambda s: HOG <= s["y"] < TEE - HOUSE - R and not in_house(s)
+            kept = {s["id"] for s in self.stones}
+            gone = [s for s in before if fgz(s) and s["o"] != i and s["id"] not in kept]
+            if gone:
+                self.stones = [s for s in self.stones if s["id"] != L["new"]] + [dict(s) for s in gone]
+                self.room.add_log(f"🛡️ Free guard zone: {nm}'s guard takeout is put back and the stone comes off.", "power")
+                return
+        # 🎖️ buried behind a guard
+        if self.s.get("bonus") and landed and in_house(landed):
+            if any(s["id"] != landed["id"] and TEE - HOUSE - 4 < s["y"] < landed["y"] - 0.5 and abs(s["x"] - landed["x"]) < 2 * R + 0.05
+                   for s in self.stones):
+                self.points[i] += GUARD_BONUS
+                self.moment(f"🎖️ {nm} buries one behind a guard: +{GUARD_BONUS}", "good", "good")
+        m = self.mode()
+        if m == "dtb":
+            d = round(dist(landed), 3) if landed else 3.0
+            self.dtb[i].append(min(3.0, d))
+            self.room.add_log(f"🎯 {nm}: {d:.2f} m from the button." if landed else f"🎯 {nm}: no stone in play (3 m).", "info")
+        elif m == "puzzle":
+            targets = sum(1 for s in self.stones if s["o"] == -1)
+            done = sum(1 for q in getattr(self, "puzzle", []) if not q.get("g")) - targets
+            self.puzzle_score[i] = max(self.puzzle_score[i], done)
+            if targets == 0:
+                self.moment(f"🧩 {nm} clears the targets!", "gold", "fanfare")
 
     def sim(self, stones, new, aim, weight, curl, sweep, record, fk=1.0, ck=1.0):
         return simulate(stones, new, aim, weight, curl, sweep, record, fk, ck)
@@ -509,6 +651,39 @@ class Stones(Game):
     def end_end(self, wait, now=None):
         r = self.room
         now = time.time() if now is None else now
+        m = self.mode()
+        if m in ("dtb", "puzzle", "practice"):
+            return self.end_challenge(wait, now)
+        if m == "coop":
+            inner = [s for s in self.stones if dist(s) <= FOUR_FOOT + R]
+            goal = max(3, len([i for i in range(len(self.seats)) if self.present(i)]) + 1)
+            self.coop_total += len(inner)
+            r.add_log(f"🤝 End {self.end_no}: {len(inner)} stone{'s' if len(inner) != 1 else ''} in the four-foot (goal {goal} an end).", "big")
+            self.ends_log.append([None, len(inner)])
+            self.end_measure = measure(self.stones)
+            self.end_counted = [s["id"] for s in inner]
+            self.between = True
+            r.turn = None
+            r.deadline = now + wait + END_PAUSE
+            return
+        if self.teams_on():
+            team_stones = [dict(s, o=self.side_of(s["o"])) for s in self.stones]
+            side, pts, counted = count_end(team_stones)
+            if side is not None:
+                for k in range(len(self.seats)):
+                    if k % 2 == side:
+                        self.points[k] += pts
+                mates = " & ".join(self.name_of(k) for k in range(len(self.seats)) if k % 2 == side)
+                r.add_log(f"🏁 End {self.end_no}: team {mates} scores {pts}.", "big")
+            else:
+                r.add_log(f"🏁 End {self.end_no}: a blank end.", "big")
+            self.ends_log.append([side, pts])
+            self.end_measure = measure(team_stones)
+            self.end_counted = [s["id"] for s in counted]
+            self.between = True
+            r.turn = None
+            r.deadline = now + wait + END_PAUSE
+            return
         side, pts, counted = count_end(self.stones)
         self.end_measure = measure(self.stones)
         if side is not None:
@@ -528,9 +703,64 @@ class Stones(Game):
         r.turn = None
         r.deadline = now + wait + END_PAUSE
 
+    def end_challenge(self, wait, now):
+        r = self.room
+        self.between = True
+        r.turn = None
+        r.deadline = now + wait + END_PAUSE
+        self.end_measure = measure([s for s in self.stones if s["o"] >= 0])
+        self.end_counted = []
+        self.ends_log.append([None, 0])
+
+    def finish_challenge(self):
+        r = self.room
+        here = [i for i in range(len(self.seats)) if self.present(i)]
+        m = self.mode()
+        if m == "practice":
+            return r.finish(None, "🧪 Practice over. Nicely thrown!", draw=True)
+        if m == "dtb":
+            tot = {i: round(sum(self.dtb[i]), 2) for i in here}
+            for i in here:
+                self.points[i] = max(0, int(round(100 - tot[i] * 20)))
+            best = min(tot.values())
+            win = [i for i in here if tot[i] == best]
+            txt = "🎯 Draw to the button: " + ", ".join(f"{self.name_of(i)} {tot[i]:.2f} m" for i in sorted(here, key=tot.get))
+            if len(win) == 1:
+                return r.finish(self.pl(win[0]), txt + f". {self.name_of(win[0])} wins!")
+            return r.finish(None, txt + ". A dead heat!", draw=True)
+        best = max(self.puzzle_score[i] for i in here)
+        for i in here:
+            self.points[i] = self.puzzle_score[i]
+        win = [i for i in here if self.puzzle_score[i] == best]
+        need = sum(1 for q in getattr(self, "puzzle", []) if not q.get("g"))
+        txt = "🧩 Today's takeout puzzle: " + ", ".join(f"{self.name_of(i)} {self.puzzle_score[i]}/{need}" for i in here)
+        if len(win) == 1 and len(here) > 1:
+            return r.finish(self.pl(win[0]), txt + f". {self.name_of(win[0])} wins!")
+        if len(here) == 1:
+            return r.finish(self.pl(here[0]) if best == need else None, txt + (" Solved!" if best == need else " Try again!"))
+        return r.finish(None, txt + ".", draw=True)
+
+    def swing_recap(self):
+        """#2171.19: the biggest end."""
+        big = max(((k, s_, p_) for k, (s_, p_) in enumerate(self.ends_log) if s_ is not None), key=lambda x: x[2], default=None)
+        if big and big[2] >= 2:
+            who = self.name_of(big[1]) if not self.teams_on() else f"team {' & '.join(self.name_of(k) for k in range(len(self.seats)) if k % 2 == big[1])}"
+            self.room.add_log(f"📈 Biggest end: {who} scored {big[2]} in end {big[0] + 1}.", "info")
+
     def after_end(self):
         r = self.room
         self.between = False
+        m = self.mode()
+        if m in ("dtb", "puzzle", "practice"):
+            return self.finish_challenge()
+        if m == "coop" and self.s.get("ends", 4) - self.end_no <= 0:
+            here = [self.seats[i] for i in range(len(self.seats)) if self.present(i)]
+            goal = max(3, len(here) + 1) * self.end_no
+            if self.coop_total >= goal:
+                return r.finish(None, f"🤝 {self.coop_total} stones in the four-foot (goal {goal}): the team wins!", team_winner_ids=here)
+            return r.finish(None, f"🤝 {self.coop_total} of {goal} in the four-foot. So close: again?", draw=True)
+        if self.s.get("ends", 4) - self.end_no <= 0:
+            self.swing_recap()
         total = self.s.get("ends", 4)
         left = total - self.end_no
         here = [i for i in range(len(self.seats)) if self.present(i)]
@@ -547,6 +777,9 @@ class Stones(Game):
                 return self.new_end(only=tied)
             if len(tied) > 1:
                 return r.finish(None, f"🤝 A tie on {self.points[top]} between {' & '.join(self.name_of(i) for i in tied)}.", draw=True)
+            if self.teams_on():
+                mates = [self.seats[k] for k in range(len(self.seats)) if k % 2 == top % 2]
+                return r.finish(None, f"🏆 Team {' & '.join(self.name_of(k) for k in range(len(self.seats)) if k % 2 == top % 2)} wins with {self.points[top]}!", team_winner_ids=mates)
             return r.finish(self.pl(top), f"🏆 {self.name_of(top)} wins Ice Stones with {self.points[top]} point{'s' if self.points[top] != 1 else ''}!")
         self.new_end()
 
@@ -603,6 +836,11 @@ class Stones(Game):
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),
             "standings": self.standings() if self.between and len(self.seats) > 1 else None,
             "sheet": {"half": HALF, "start": START, "hog": HOG, "tee": TEE, "house": HOUSE, "back": BACK, "end": END_Y, "r": R},
+            "mode": self.mode(), "teams": self.teams_on(), "fgz": bool(self.s.get("fgz")), "wear": getattr(self, "wear", None) if self.s.get("wear") else None,
+            "lanes": LANES, "stamina": ({str(k): round(v, 1) for k, v in getattr(self, "stamina", {}).items()} if self.s.get("stamina") else None),
+            "staminaMax": STAMINA, "handles": getattr(self, "handles", []), "dtb": getattr(self, "dtb", []),
+            "puzzleScore": getattr(self, "puzzle_score", []), "coop": getattr(self, "coop_total", 0) if self.mode() == "coop" else None,
+            "fourFoot": FOUR_FOOT, "bonus": bool(self.s.get("bonus")),
         }}
 
     # -- bots: try throws in the real physics and keep the one that leaves the best position
@@ -615,13 +853,23 @@ class Stones(Game):
             v += 10 * pts
         elif side is not None:
             v -= 10 * pts
+        lead = (side == i)
+        prized = [t for t in stones if t["o"] == i and dist(t) <= HOUSE + R and (t.get("hot") or dist(t) <= FOUR_FOOT)]
         for s in stones:
             d = dist(s)
             near = max(0.0, (HOUSE + R) - d)
             w = 2 if s.get("hot") else 1
             v += (2.0 if s["o"] == i else -1.6) * near * w
-            if s["o"] == i and TEE - 7 < s["y"] < TEE - HOUSE - 0.3 and abs(s["x"]) < 1.0:
-                v += 0.6  # a guard in front of the house
+            if s["o"] == i and TEE - 7 < s["y"] < TEE - HOUSE - 0.3:
+                if abs(s["x"]) < 1.0:
+                    v += 0.6  # a guard in front of the house
+                if lead and prized:
+                    # (#1331) reward guards directly screening our own button or hot stone when leading
+                    for t in prized:
+                        line_x = t["x"] * (s["y"] - START) / max(1.0, t["y"] - START)
+                        if abs(s["x"] - line_x) < 2.2 * R:
+                            v += 2.6 if t.get("hot") else 2.0
+                            break
         return v
 
     def plan(self, i, level):
@@ -633,13 +881,21 @@ class Stones(Game):
         tries = {"easy": 10, "normal": 28, "hard": 55}.get(level, 28)
         deadline = time.time() + {"easy": 0.5, "normal": 1.2, "hard": 2.2}.get(level, 1.2)
         rivals = [s for s in self.stones if s["o"] != i and dist(s) <= HOUSE + R]
+        def guarded(t):   # (#1330) check for blocking front guards along the takeout line
+            return any(HOG <= g["y"] < t["y"] - 2 * R and abs(g["x"] - t["x"] * (g["y"] - START) / max(1.0, t["y"] - START)) < 2.2 * R for g in self.stones)
+        open_rivals = [t for t in rivals if not guarded(t)]
+        lead_side, _, _ = count_end(self.stones)
+        exposed_prized = [t for t in self.stones if lead_side == i and t["o"] == i and dist(t) <= HOUSE + R and (t.get("hot") or dist(t) <= FOUR_FOOT) and not guarded(t)]
         cands = []
         for _ in range(tries):
             curl = rng.choice((-1, 1))
             r = rng.random()
-            if rivals and r < 0.4 and level != "easy":
-                t = min(rivals, key=dist)
+            if open_rivals and r < 0.4 and level != "easy":
+                t = min(open_rivals, key=dist)
                 cands.append((t["x"] - curl * rng.uniform(-0.1, 0.5), rng.uniform(0.74, 1.0), curl, rng.choice((0, 0, 1))))
+            elif exposed_prized and not last and r < 0.65 and level != "easy":
+                t = min(exposed_prized, key=dist)
+                cands.append((t["x"] * 0.82 - curl * 0.25 + rng.uniform(-0.2, 0.2), weight_for(rng.uniform(22.5, TEE - HOUSE - 0.8), fk), curl, rng.choice((0, 0, 1))))
             else:   # a guard or a draw: aim off the centre line and let it curl back
                 cands.append((rng.uniform(-1.5, 1.5), weight_for(rng.uniform(22.5, 30.0), fk), curl, rng.choice((0, 1, 2))))
 

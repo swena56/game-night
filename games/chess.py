@@ -1,5 +1,6 @@
 """Chess with full rules: castling, en passant, promotion, check/mate, stalemate,
 50-move rule, threefold repetition and insufficient material. White = seat 0."""
+import datetime
 import random
 import threading
 import time
@@ -46,6 +47,60 @@ class Pos:
 
     def key(self):
         return (tuple(map(tuple, self.b)), self.turn, frozenset(self.castle), self.ep)
+
+
+def from_fen(fen):
+    """A position from the board, side-to-move and castling fields of a FEN (no en passant square)."""
+    rows, turn, castle = fen.split()[:3]
+    b = []
+    for row in rows.split("/"):
+        out = []
+        for ch in row:
+            if ch.isdigit():
+                out += [None] * int(ch)
+            else:
+                out.append(("w" if ch.isupper() else "b") + ch.upper())
+        b.append(out)
+    rights = {{"K": "wK", "Q": "wQ", "k": "bK", "q": "bQ"}[ch] for ch in castle if ch in "KQkq"}
+    return Pos(b, turn, rights, None, 0)
+
+
+# #2189 more fun: mate-in-one puzzles (white to move), king-and-pawn endings, a shuffled back rank (castling off)
+MATE1 = [
+    "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",                                   # the back rank
+    "k7/8/1K6/8/8/8/8/7R w - - 0 1",                                           # the rook's ladder
+    "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1",      # the scholar's mate
+    "6k1/5ppp/8/8/8/8/6PP/R5K1 w - - 0 1",
+    "3k4/8/3K4/8/8/8/8/7Q w - - 0 1",                                          # queen and king
+    "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1",                                       # smothered
+    "k7/pp6/8/8/8/8/8/1K4R1 w - - 0 1",
+]
+ENDINGS = [
+    "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1",
+    "8/8/3k4/8/8/3K4/3P4/8 w - - 0 1",
+    "8/4k3/8/8/2K5/2P5/8/8 w - - 0 1",
+    "8/8/4k3/4p3/8/3P4/3PK3/8 w - - 0 1",
+    "8/5k2/8/5K2/5P2/8/8/8 w - - 0 1",
+]
+ODDS = {"knight": (7, 1), "rook": (7, 0), "queen": (7, 3)}   # the White piece taken off for odds
+
+
+def shuffled(rng):
+    """A Chess960-style back rank: bishops on opposite colours, the king between the rooks (castling off here)."""
+    rank = [None] * 8
+    rank[rng.choice(range(0, 8, 2))] = "B"
+    rank[rng.choice(range(1, 8, 2))] = "B"
+    free = [i for i in range(8) if rank[i] is None]
+    rank[free.pop(rng.randrange(len(free)))] = "Q"
+    rank[free.pop(rng.randrange(len(free)))] = "N"
+    rank[free.pop(rng.randrange(len(free)))] = "N"
+    a, k, c = free   # the three left, in order: rook, king, rook
+    rank[a], rank[k], rank[c] = "R", "K", "R"
+    pos = Pos.initial()
+    for col, piece in enumerate(rank):
+        pos.b[0][col], pos.b[7][col] = "b" + piece, "w" + piece
+    pos.castle = set()
+    return pos
 
 
 def attacked(b, r, c, by):
@@ -405,6 +460,8 @@ class Chess(Undo, Game):
         'With a clock, your time runs only on your turn; run out and you lose (a draw if your opponent has only a king).',
         '👑 King of the Hill (an option): walk your king onto one of the four centre squares (d4, e4, d5, e5) to win at once.',
         '3️⃣ Three-check (an option): give check three times to win at once. Checkmate still wins too.',
+        '♜ Castling: king two squares toward a rook that has never moved, the rook hops over (not out of, through or into check). En passant: a pawn that just jumped two squares past yours can be taken as if it had moved one. Promotion: a pawn reaching the far rank becomes any piece you pick.',
+        '🧩 Mate in one: White to move has a checkmate right now (a new puzzle each day). 🔀 Shuffled back rank: Chess960 starting squares, with castling switched off.',
         '↶ In an untimed game, Undo asks your rival to take back your last move.',
     ]
     name = "Chess"
@@ -415,8 +472,12 @@ class Chess(Undo, Game):
               "pawnmate": ("♟", "Humble hero", "Deliver checkmate with a pawn")}
     settings_schema = {
         "clock": ("Clock", [(0, "Untimed"), (180, "⚡ 3 min + 2s"), (300, "5 min"), (600, "10 min + 5s")], 0),
-        "variant": ("Variant", [("standard", "Standard"), ("hill", "👑 King of the Hill"), ("threecheck", "3️⃣ Three-check")], "standard"),
+        "variant": ("Variant", [("standard", "Standard"), ("hill", "👑 King of the Hill"), ("threecheck", "3️⃣ Three-check"),
+                                ("c960", "🔀 Shuffled back rank (Chess960 start, no castling)"), ("mate1", "🧩 Mate in one: today's puzzle, then play on"),
+                                ("endgame", "♟ King-and-pawn endings (practice)")], "standard"),
+        "odds": ("Odds", [("none", "None"), ("knight", "White gives a knight"), ("rook", "White gives a rook"), ("queen", "White gives the queen")], "none"),
     }
+    record_defaults = {"odds": "none"}   # #2189 (new variants are new games on the board anyway)
     INCREMENT = {180: 2, 300: 0, 600: 5}
     clock, inc, turn_at = None, 0, 0.0  # games saved before clocks existed have none
     used = None  # nor a count of thinking time
@@ -428,8 +489,23 @@ class Chess(Undo, Game):
 
     def start(self, seated, rng):
         rng.shuffle(seated)
+        v = self.s.get("variant")
+        if v in ("mate1", "endgame") and seated[0].bot and not seated[1].bot:
+            seated.reverse()   # 🧩 the person solves (as White) against a bot
         self.seats = [p.id for p in seated]  # seat 0 = white
         self.pos = Pos.initial()
+        if v == "c960":   # 🔀 #2189.3
+            self.pos = shuffled(rng)
+        elif v == "mate1":   # 🧩 #2189.2/.12 today's puzzle
+            self.day = datetime.date.today().isoformat()
+            self.puzzle = random.Random(f"chess-mate1-{self.day}").randrange(len(MATE1))
+            self.pos = from_fen(MATE1[self.puzzle])
+        elif v == "endgame":   # ♟ #2189.16
+            self.pos = from_fen(rng.choice(ENDINGS))
+        odds = ODDS.get(self.s.get("odds", "none"))
+        if odds and self.pos.b[odds[0]][odds[1]] and self.pos.b[odds[0]][odds[1]][0] == "w" and self.pos.b[odds[0]][odds[1]][1] != "K":
+            self.pos.b[odds[0]][odds[1]] = None   # #2189.7 material odds
+            self.pos.castle = {c for c in self.pos.castle if not (c == "wQ" and odds[1] == 0)}
         self.seen = {self.pos.key(): 1}
         self.last = None
         self.sans = []
@@ -640,6 +716,7 @@ class Chess(Undo, Game):
             "hill": self.hill(), "checks": dict(self.checks) if self.three() else None, "undo": None if self.clock else self.undo_view(p),
             "review": self.review_view(),
             "played": [list(m[:4]) + [m[4]] for _, m in self.trail],
+            "variant": self.s.get("variant", "standard"), "puzzle": getattr(self, "puzzle", None), "day": getattr(self, "day", None),
         }}
 
     # -- bot

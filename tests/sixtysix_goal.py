@@ -36,5 +36,21 @@ n = note()
 print(n)
 if "reach 66" not in n:
     fails.append("held")
+g.stock = []; g.closed = None; g.trump = "S"
+g.trick = [[1 - i, "QH"]]; g.hands[i] = ["AH", "JH", "AS"]
+n = note()
+if "beat Q♥" not in n or "A♥ (11 points)" not in n or "J♥" in n:
+    fails.append("must beat")
+g.hands[i] = ["JH", "AS"]
+if "cannot beat" not in note() or "J♥ (2 points)" not in note():
+    fails.append("follow without beating")
+g.hands[i] = ["AS", "AC"]
+if "must play a trump" not in note() or "A♣" in note():
+    fails.append("must trump")
+other = next(x for x in ps if x.id != p.id)
+if "note" in g.table(other, g.seat(other)):
+    fails.append("private cue")
+if "Stock exhausted" not in g.table(other, g.seat(other))["scores"]["hint"]:
+    fails.append("public phase")
 print("FAIL" if fails else "ok", fails)
 sys.exit(1 if fails else 0)

@@ -18,3 +18,7 @@
 @keyframes spNear { 30% { box-shadow: 0 0 0 4px #ef476f, 0 0 18px #ef476f; } }
 .sp-pile.over .pc { box-shadow: 0 0 0 4px #fff, 0 4px 12px #000a; }
 .sp-mine { min-height: 1.3em; text-align: center; font-size: 12px; color: var(--muted); }
+
+.sp-pile .pc.sp-flip { animation: spFlip .36s ease-out both; transform-origin: center; }
+@keyframes spFlip { 0% { transform: rotateY(90deg) scale(.85); opacity: .5; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sp-pile .pc.sp-flip { animation: none; } }

@@ -191,6 +191,7 @@ class Gops(CardGame):
                                        + (" (carried over)" if len(pot) > 1 else "")},
                                       {"cards": ["??"] if self.prizes else [], "count": len(self.prizes), "label": "Prizes left"}],
              "bidHistory": self.history,
+             "myBid": self.bids.get(i) if i is not None and self.stage == "bid" else None,
              "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: -self.scores[k])],
                         "hint": f"{len(self.prizes)} prizes to come" + (": " + " ".join(rank(c) for c in self.prizes) if self.s.get("order") == "open" else ".")}}

@@ -19,6 +19,7 @@ WHITE, BLACK = 1, -1
 START = {24: 2, 13: 5, 8: 3, 6: 5}         # White's opening layout; Black mirrors it (point → 25 - point)
 BETWEEN_SECS = 4.0                       # pause on a finished match game before the next opening roll (#657)
 HYPER = {24: 1, 23: 1, 22: 1}             # Hypergammon: three checkers each, on the rival's three deepest points
+BEAROFF = {6: 3, 5: 3, 4: 3, 3: 2, 2: 2, 1: 2}   # #2191.1 everyone home already: a pure bear-off race
 # roughly how many of the 36 rolls hit a blot at a given distance (for the bots)
 SHOTS = {1: 11, 2: 12, 3: 14, 4: 15, 5: 15, 6: 17, 7: 6, 8: 6, 9: 5, 10: 3, 11: 2, 12: 3, 15: 1, 16: 1, 18: 1, 20: 1, 24: 1}
 
@@ -276,7 +277,8 @@ class Backgammon(Game):
     settings_schema = {
         "match": ("Play", [(1, "One game"), (3, "Match to 3"), (5, "Match to 5")], 1),
         "cube": ("Doubling cube", [(True, "🎲 On"), (False, "Off")], True),
-        "variant": ("Checkers", [("classic", "15 each (classic)"), ("hyper", "⚡ Hypergammon: 3 each")], "classic"),
+        "variant": ("Checkers", [("classic", "15 each (classic)"), ("hyper", "⚡ Hypergammon: 3 each"),
+                                 ("bearoff", "🏁 Bear-off race (practice): everyone starts home")], "classic"),
         # #709: no choice to make? the turn plays (or passes) by itself
         "autoend": ("Forced turns", [(False, "Play them yourself"), (True, "⏩ Play themselves")], False),
     }
@@ -291,13 +293,14 @@ class Backgammon(Game):
         self.ids = {WHITE: seated[0].id, BLACK: seated[1].id}
         self.points = {WHITE: 0, BLACK: 0}
         self.game_no = 0
+        self.stats = {WHITE: {"hits": 0, "doubles": 0, "prime": 0}, BLACK: {"hits": 0, "doubles": 0, "prime": 0}}   # #2191.16
         self.room.add_log(f"🎲 Backgammon! {seated[0].name} plays ⚪ White, {seated[1].name} plays ⚫ Black.", "big")
         self.new_game()
 
     def new_game(self):
         r = self.room
         self.game_no += 1
-        self.pos = new_position(HYPER if self.hyper() else START)
+        self.pos = new_position(HYPER if self.hyper() else BEAROFF if self.s.get("variant") == "bearoff" else START)
         self.last_moves, self.plan = [], []
         self.cube, self.owner, self.offer = 1, None, None
         target = self.s["match"]
@@ -440,6 +443,8 @@ class Backgammon(Game):
             raise GameError("You've already rolled.")
         d1, d2 = self.rng.randint(1, 6), self.rng.randint(1, 6)
         self.rolled = [d1, d2] * (2 if d1 == d2 else 1)
+        if d1 == d2 and getattr(self, "stats", None):
+            self.stats[self.turn_side]["doubles"] += 1
         self.dice = list(self.rolled)
         self.room.add_log(f"🎲 {self.name_of(self.turn_side)} rolls {d1}-{d2}{' (doubles!)' if d1 == d2 else ''}.")
         if not self.legal():
@@ -457,6 +462,8 @@ class Backgammon(Game):
         self.pos = apply(self.pos, side, frm, to)
         self.dice.remove(die)
         self.turn_moves.append([frm, to, die, hit])
+        if hit and getattr(self, "stats", None):
+            self.stats[side]["hits"] += 1
         if off(self.pos, side) == self.total():
             return self.win(side)
 
@@ -497,6 +504,12 @@ class Backgammon(Game):
             self.closed_called = side  # 🔒 every home point made (once per game per side)
             self.moment(f"🔒 {self.name_of(side)} closes the board!", "cool", "lock")
         self.last_moves = self.turn_moves
+        if getattr(self, "stats", None):   # the longest prime (points in a row with two or more) this side has built
+            run = best = 0
+            for i in range(1, 25):
+                run = run + 1 if self.pos[i] * side >= 2 else 0
+                best = max(best, run)
+            self.stats[side]["prime"] = max(self.stats[side]["prime"], best)
         self.begin(-side)
 
     def turn_analysis(self, p):
@@ -610,7 +623,19 @@ class Backgammon(Game):
             "offer": {WHITE: "w", BLACK: "b"}.get(self.offer), "canDouble": self.can_double() and p.id == self.room.turn,
             "cubeOn": bool(self.s.get("cube")), "crawford": self.crawford,
             "between": max(0.0, self.room.deadline - time.time()) if getattr(self, "between", False) and self.room.deadline else 0,
+            # #2191.11 only the larger die may be played; #2191.14 what's at stake on the cube; #2191.16 the recap
+            "largerOnly": self.larger_only() if p.id == self.room.turn else False,
+            "stakes": [self.cube, 2 * self.cube, 3 * self.cube], "variant": self.s.get("variant", "classic"),
+            "recap": {"w": dict(self.stats[WHITE]), "b": dict(self.stats[BLACK])} if getattr(self, "stats", None) else None,
         }}
+
+    def larger_only(self):
+        """True when just one die can be played and the rule says it must be the larger one."""
+        if not self.rolled or self.turn_moves or len(self.dice) != 2 or self.dice[0] == self.dice[1]:
+            return False
+        strict = {(f, t) for f, t, _ in legal_moves(self.pos, self.turn_side, self.dice, must_use_larger=True)}
+        loose = {(f, t) for f, t, _ in legal_moves(self.pos, self.turn_side, self.dice, must_use_larger=False)}
+        return bool(strict) and strict != loose
 
     # -- bots: pick the best end-of-turn position, then play it one checker at a time
 

@@ -10,6 +10,7 @@ breaking, 'g' a gift brick (drops a power-up), 'x' a prank brick (breaking it pr
 challenger when you lead)."""
 import random
 import time
+import datetime
 
 from .base import Game, GameError
 
@@ -47,14 +48,14 @@ BOSS_LEVELS = {
         "1g23xx32g1",
         "2212222122",
         "..##..##..",
-        "1112222111",
+        "111b22b111",
     ]),
     10: ("Regrowth Core", [
         "3333333333",
         "2g2r33r2g2",
         "2#22xx22#2",
         "22r2222r22",
-        "1221111221",
+        "122b11b221",
         ".11....11.",
     ]),
     15: ("Grand Citadel", [
@@ -62,7 +63,7 @@ BOSS_LEVELS = {
         "3r33xx33r3",
         "22#3333#22",
         "..##..##..",
-        "2r222222r2",
+        "2r2b22b2r2",
         "1221221221",
         ".111..111.",
     ]),
@@ -109,6 +110,9 @@ def make_level_named(rng, n):
         grid[r][c] = "g"
     for r, c in breakable[2:2 + (1 if n == 1 else 2)]:
         grid[r][c] = "x"
+    if n >= 4 and any("#" in row for row in grid):     # #2162.4 a switch that turns the steel off for a while
+        for r, c in breakable[4:5]:
+            grid[r][c] = "w"
     return ["".join(row) for row in grid], LEVEL_TITLES[style]
 
 
@@ -118,12 +122,16 @@ def make_level(rng, n):
 
 
 def needed(level_rows):
-    """Bricks that must break to clear a level (steel doesn't count)."""
-    return sum(1 for row in level_rows for ch in row if ch != "." and ch != "#")
+    """Bricks that must break to clear a level (steel and switches don't count)."""
+    return sum(1 for row in level_rows for ch in row if ch not in ".#w")
+
+
+BOSS_HP = 6      # #2162.15 a boss core: 6 hits, or 3 at a time on its glowing weak point
 
 
 def hits_needed(level_rows):
-    return sum(int(ch) if ch in "123" else (2 if ch == "r" else 1) for row in level_rows for ch in row if ch not in ".#")
+    return sum(int(ch) if ch in "123" else (2 if ch == "r" else BOSS_HP if ch == "b" else 1)
+               for row in level_rows for ch in row if ch not in ".#w")
 
 
 class BrickBlitz(Game):
@@ -145,6 +153,7 @@ class BrickBlitz(Game):
     solo_bots = 1
     replayable = False
     badges = {**Game.badges, "clear5": ("🧱", "Demolition", "Clear five levels in one game")}
+    record_defaults = {"mode": "race", "mirror": False, "daily": False}   # #2162
     settings_schema = {
         "time": ("Time", [(90, "1½ minutes"), (150, "2½ minutes"), (240, "4 minutes")], 150),
         "pranks": ("Prank bricks", [(True, "On"), (False, "Off")], True),
@@ -152,7 +161,17 @@ class BrickBlitz(Game):
         # #633: pick where to start and race through the levels themselves
         "start": ("Start at level", [(1, "1"), (3, "3"), (5, "5"), (8, "8")], 1),
         "goal": ("Win by", [(0, "⏱️ Best score at the bell"), (3, "🏁 First to clear 3 levels"), (5, "🏁 First to clear 5 levels")], 0),
+        "mode": ("Play", [("race", "Race"), ("coop", "🤝 Co-op: break one giant shared wall together"), ("practice", "🧪 Practice: unlimited balls, no score")], "race"),
+        "mirror": ("🪞 Mirror paddle", [(False, "Off"), (True, "On: a twin paddle mirrors yours")], False),
+        "daily": ("📅 Daily levels", [(False, "Off"), (True, "On: today's seeded levels, the same for everyone")], False),
     }
+
+    def mode(self):
+        v = self.s.get("mode", "race")
+        return v if v in ("race", "coop", "practice") else "race"
+
+    def coop_target(self):
+        return 45 * len(self.seats) * self.secs // 150
 
     def start_level(self):
         v = self.s.get("start", 1)
@@ -165,9 +184,17 @@ class BrickBlitz(Game):
     def start(self, seated, rng):
         self.rng = rng
         self.seats = [p.id for p in seated]
+        self.day = None
+        if self.s.get("daily"):
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"brickblitz-daily-{self.day}")
         made = [make_level_named(rng, n) for n in range(1, LEVELS + 1)]
         self.levels = [rows for rows, _ in made]
         self.level_names = [title for _, title in made]
+        # #2162.8 a second layout for each level: at every level change you pick which one to play
+        alt = [make_level_named(rng, n) for n in range(1, LEVELS + 1)]
+        self.levels_b = [rows if n not in BOSS_LEVELS else self.levels[n - 1] for n, (rows, _) in enumerate(alt, 1)]
+        self.names_b = [t for _, t in alt]
         secs = int(self.s.get("time", 150)) if str(self.s.get("time", 150)).isdigit() else 150
         self.secs = secs if secs in (90, 150, 240) else 150
         self.t0 = time.time() + COUNTDOWN
@@ -187,12 +214,18 @@ class BrickBlitz(Game):
             g.hp = hits_needed(self.levels[lv - 1])
             g.next_at = self.t0 + random.uniform(0.8, 1.6)
             g.chain = 0
+            g.layout = {}
+            g.broken = 0
             g.vt = 0.0   # a bot's own play time: it stops at the clock's length (live, that's the real clock too)
         r.add_log(f"🧱 Brick Blitz! {self.secs // 60}:{self.secs % 60:02d} on the clock: everyone gets the same bricks.", "big")
         if self.goal():
             r.add_log(f"🏁 Level race: the first to clear {self.goal()} levels wins.", "info")
         if self.start_level() > 1:
             r.add_log(f"Starting at level {self.start_level()}.", "info")
+        if self.mode() == "coop":
+            r.add_log(f"🤝 Co-op: break {self.coop_target()} bricks together before the bell!", "info")
+        if self.day:
+            r.add_log(f"📅 Daily levels for {self.day}.", "info")
 
     # ----- helpers
     def players(self):
@@ -229,12 +262,28 @@ class BrickBlitz(Game):
         parts = [f"{o.name} 🔗{o.g.best_chain} · 💥{o.g.misses} · 🧱{o.g.cleared}" for o in sorted(self.players(), key=lambda o: -o.g.score)]
         return "📊 Best chain · balls lost · levels cleared: " + " | ".join(parts)
 
-    def finish(self, winner, text):
+    def finish(self, winner, text, **kw):
         self.room.add_log(self.stats_line(), "info")
-        self.room.finish(winner, text)
+        self.room.finish(winner, text, **kw)
+
+    def rows_for(self, p, level):
+        pick = getattr(p.g, "layout", {}).get(level)
+        return (self.levels_b if pick == "b" and hasattr(self, "levels_b") else self.levels)[level - 1]
+
+    def team_broken(self):
+        return sum(getattr(o.g, "broken", 0) + needed(self.rows_for(o, o.g.level)) - o.g.left for o in self.players() if not o.g.finished) \
+            + sum(getattr(o.g, "broken", 0) for o in self.players() if o.g.finished)
+
+    def check_coop(self):
+        if self.mode() != "coop" or self.room.phase != "playing":
+            return
+        if self.team_broken() >= self.coop_target():
+            ids = [o.id for o in self.players()]
+            self.finish(None, f"🤝 The wall comes down! {self.team_broken()} bricks broken together.", team_winner_ids=ids)
 
     def level_up(self, p):
         g = p.g
+        g.broken = getattr(g, "broken", 0) + needed(self.rows_for(p, g.level))
         g.score += clear_bonus(g.level)
         g.cleared += 1
         if g.cleared == 5:
@@ -248,8 +297,8 @@ class BrickBlitz(Game):
             g.left = 0
         else:
             g.level += 1
-            g.left = needed(self.levels[g.level - 1])
-            g.hp = hits_needed(self.levels[g.level - 1])
+            g.left = needed(self.rows_for(p, g.level))
+            g.hp = hits_needed(self.rows_for(p, g.level))
         goal = self.goal()
         if goal and g.cleared >= goal and self.room.phase == "playing":
             self.finish(p, f"🏁 {p.name} clears {goal} levels first and wins the race! ({g.score:,} points)")
@@ -275,7 +324,21 @@ class BrickBlitz(Game):
             if level == LEVELS and left == 0 and not g.finished and self.room.phase == "playing":
                 self.level_up(p)
             g.score, g.left, g.best_chain = max(0, score), left, max(g.best_chain, chain)
+            self.check_coop()
+            if self.room.phase != "playing":
+                return
             return self.quiet()
+        if t == "layout":
+            lv, pick = a.get("level"), a.get("pick")
+            if pick not in ("a", "b") or lv != g.level:
+                raise GameError("Bad layout.")
+            g.layout[lv] = pick
+            g.left = needed(self.rows_for(p, lv))
+            g.hp = hits_needed(self.rows_for(p, lv))
+            return self.quiet()
+        if t == "deflect":
+            self.room.add_log(f"🪃 {p.name} deflects a prank with a long chain!", "good")
+            return
         if t == "miss":
             g.misses += 1
             return self.quiet()
@@ -298,7 +361,7 @@ class BrickBlitz(Game):
 
     def board(self):
         return [{"id": o.id, "score": o.g.score, "level": o.g.level, "left": o.g.left,
-                 "of": needed(self.levels[o.g.level - 1]), "chain": o.g.best_chain, "misses": o.g.misses,
+                 "of": needed(self.rows_for(o, o.g.level)), "chain": o.g.best_chain, "misses": o.g.misses,
                  "cleared": o.g.cleared, "done": o.g.finished} for o in self.players()]
 
     # ----- the clock
@@ -311,6 +374,10 @@ class BrickBlitz(Game):
         ranked = sorted(self.players(), key=key, reverse=True)
         if not ranked:
             return r.finish(None, "Nobody left.")
+        if self.mode() == "coop":
+            return self.finish(None, f"🤝 Time! {self.team_broken()} of {self.coop_target()} bricks: the wall stands. Again?", draw=True)
+        if self.mode() == "practice":
+            return self.finish(None, f"🧪 Practice over: {', '.join(f'{o.name} {o.g.score:,}' for o in ranked)}.", draw=True)
         best = ranked[0]
         tie = len(ranked) > 1 and key(ranked[1]) == key(best)
         if tie:
@@ -343,7 +410,7 @@ class BrickBlitz(Game):
     def bot_step(self, o, now):
         """One brick (or one drop of the ball). Returns True when something everyone should see happened."""
         g, lvl = o.g, o.bot or "normal"
-        rows = self.levels[g.level - 1]
+        rows = self.rows_for(o, g.level)
         steel = sum(row.count("#") for row in rows)
         # #793: steel walls make the ball wander (slower), and a gift brick's multi-ball breaks a few bricks in a burst
         pace = BOT_PACE[lvl] * (1 + 0.04 * (g.level - 1)) * (1 + 0.05 * steel)
@@ -364,7 +431,7 @@ class BrickBlitz(Game):
         g.hp -= 1
         g.chain += 1
         # a hit on a tough brick may not break it; bricks still to break follow the hits still needed
-        total_hits, total = hits_needed(self.levels[g.level - 1]), needed(self.levels[g.level - 1])
+        total_hits, total = hits_needed(rows), needed(rows)
         broke = round(total * g.hp / max(1, total_hits)) < g.left
         if broke:
             g.left -= 1
@@ -387,7 +454,10 @@ class BrickBlitz(Game):
             self.level_up(o)
             g.next_at += 1.2
             g.vt += 1.2
+            self.check_coop()
             return True
+        if self.mode() == "coop" and random.random() < 0.15:
+            self.check_coop()
         return False
 
     # ----- views
@@ -406,6 +476,9 @@ class BrickBlitz(Game):
             "startIn": max(0.0, self.t0 - now), "left": max(0.0, self.end - now), "secs": self.secs, "finaleSecs": FINALE_SECS,
             "speed": self.s.get("speed", "normal"), "pranks": bool(self.s.get("pranks", True)),
             "start": self.start_level(), "goal": self.goal(),
+            "levelsB": getattr(self, "levels_b", None), "namesB": getattr(self, "names_b", None), "bossHp": BOSS_HP,
+            "mode": self.mode(), "mirror": bool(self.s.get("mirror")), "day": getattr(self, "day", None),
+            "coop": {"broken": self.team_broken(), "target": self.coop_target()} if self.mode() == "coop" else None,
             "board": self.board(), "events": p.g.events if mine else [], "playing": mine,
             "me": {"score": p.g.score, "level": p.g.level, "shield": bool(getattr(p.g, "shield", False))} if mine else None,
         }}

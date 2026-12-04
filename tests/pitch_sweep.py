@@ -44,6 +44,13 @@ def rig(g, sweep):
     g.score = [0, 0]
 
 
+r, g = table()
+g.stage = "play"; g.trump = "S"; g.hands[0] = ["2H", "AS", "3C"]; g.trick = [[1, "KH"]]; g.to(0)
+note = g.table(g.pl(0), 0)["note"]
+check("play cue distinguishes follow and trump", "Follow: 2♥" in note and "Trump: A♠" in note and "3♣" not in note, note)
+check("play cue is private", "note" not in g.table(g.pl(1), 1))
+g.trick = [[1, "KS"]]
+check("trump lead requires trump", "Trumps were led" in g.table(g.pl(0), 0)["note"] and "2♥" not in g.table(g.pl(0), 0)["note"])
 r, g = table(); rig(g, True); g.end_hand()
 check("sweep: 4 points + 2 bonus (default)", g.score == [6, 0], g.score)
 r, g = table(); rig(g, False); g.end_hand()

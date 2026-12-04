@@ -1,6 +1,9 @@
 UI.lastcard = (() => {
   let S, ctx, pendingJack = null, shownTop, shownHand = null;
   const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
+  const SUIT_NAME = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' };
+  const RANK_NAME = { A: 'Ace', T: '10', J: 'Jack', Q: 'Queen', K: 'King' };
+  const cardName = (card) => `${RANK_NAME[rank(card)] || rank(card)} of ${SUIT_NAME[suit(card)]}`;
   const $ = (id) => document.getElementById(id);
   const rank = (c) => c.slice(0, -1), suit = (c) => c.slice(-1);
 
@@ -76,8 +79,12 @@ UI.lastcard = (() => {
     shownTop = g.top;
     $('lcDeckCount').textContent = g.deck;
     const info = $('lcInfo'); info.innerHTML = '';
-    if (g.suit !== suit(g.top)) info.append(ctx.el('div', 'chip-suit ' + ('HD'.includes(g.suit) ? 'red' : ''), `Suit: ${SUIT[g.suit]}︎`));
-    if (g.penalty) { const pen = ctx.el('div', 'penalty', `+${g.penalty} pending!`); pen.style.setProperty('--sz', Math.min(1.6, 1 + g.penalty / 12)); info.append(pen); }
+    info.append(ctx.el('div', 'chip-suit ' + ('HD'.includes(g.suit) ? 'red' : ''), `Top: ${cardName(g.top)} · Current suit: ${SUIT_NAME[g.suit]} ${SUIT[g.suit]}`));
+    if (g.penalty) {
+      const player = S.turn === S.me.id ? 'You' : ctx.player(S.turn)?.name ?? 'Current player';
+      const pen = ctx.el('div', 'penalty', `${player}: draw ${g.penalty} or stack a 7`);
+      pen.style.setProperty('--sz', Math.min(1.6, 1 + g.penalty / 12)); info.append(pen);
+    }
     info.append(ctx.el('div', 'hint lc-dir' + (g.direction === 1 ? '' : ' rev'), g.direction === 1 ? '↻ clockwise' : '↺ reversed'));
 
     // a fanned hand: one swipeable row, each card turned a little more the further it is from the middle
@@ -94,10 +101,15 @@ UI.lastcard = (() => {
     for (const [k, card] of cards.entries()) {
       const twin = (g.twins || []).includes(card), ok = g.playable.includes(card) || twin;
       const b = ctx.el('button', 'card-btn' + (ok ? ' ok' : '') + (twin ? ' twin' : ''));
+      const sevenEffect = ok && g.actions && rank(card) === '7'
+        ? (cards.length === 1 ? 'playing this last card wins the game' : `next player must draw ${g.penalty + 2} or stack another 7`) : '';
+      b.setAttribute('aria-label', `${cardName(card)} · ${twin ? 'jump in available' : ok ? 'playable' : 'not playable'}${sevenEffect ? ` · ${sevenEffect}` : ''}`);
       if (twin) b.title = '⚡ Jump in with this twin!';
+      else if (ok) b.title = sevenEffect || 'Playable';
       b.style.setProperty('--rot', `${((k - mid) * step).toFixed(1)}deg`);
       b.style.setProperty('--drop', `${(Math.abs(k - mid) * step * 0.6).toFixed(1)}px`);
       b.append(face(card));
+      if (ok) b.append(ctx.el('span', 'lc-playable-label', sevenEffect && cards.length > 1 ? `Draw ${g.penalty + 2}` : twin ? 'Jump in' : 'Playable'));
       if (fresh.has(card)) { b.classList.add('dealt'); b.style.setProperty('--deal', `${dealt++ * 0.12}s`); fresh.delete(card); }
       b.disabled = !ok;
       b.dataset.card = card;
@@ -111,6 +123,7 @@ UI.lastcard = (() => {
       pick.append(ctx.el('span', 'hint', 'Jack — choose a suit:'));
       for (const s of 'SHDC') {
         const b = ctx.el('button', 'HD'.includes(s) ? 'red' : '', SUIT[s] + '︎');
+        b.setAttribute('aria-label', `Choose ${SUIT_NAME[s]}`);
         b.onclick = () => { const card = pendingJack; pendingJack = null; flyToPile(card); ctx.quiet(ctx.act('play', { card, suit: s })); };
         pick.append(b);
       }

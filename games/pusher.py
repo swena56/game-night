@@ -12,6 +12,7 @@ Land your coin on a 🔔 bell spot for a bonus: 🧱 side guards (your next 3 dr
 The server simulates each drop (coins as discs that only move when shoved: by the shelf's face, by each other and by
 the walls) and streams the motion to the browsers once over the fast channel; the view carries the settled pile.
 """
+import datetime
 import math
 import random
 import time
@@ -41,6 +42,9 @@ GUARD_DROPS = 3
 HANDFUL, GAP_T = 3, 0.3          # coins a turn, seconds between them
 SPREAD = (0.0, -0.42, 0.42)      # each coin's offset from the aim (#154: wide enough that they don't land on each other)
 BOT = {"easy": 3, "normal": 8, "hard": 18}     # candidate drops tried
+# #2185 more fun: three ⭐ in one drop, the co-op jackpot (coins a player a turn, together)
+TRIPLE_PTS = 5
+TEAM_PER = 3
 BOT_RIVAL = {"easy": 0.0, "normal": 0.1, "hard": 0.3}  # how much a coin into a rival's tray counts against
 
 
@@ -211,13 +215,24 @@ class Pusher(Game):
               "collector": ("⭐", "Collector", "Catch three prize tokens in one game")}
     settings_schema = {
         "drops": ("Turns each", [(10, "10"), (6, "6"), (14, "14")], 10),
+        # #2185
+        "mode": ("Mode", [("match", "Most points wins"), ("team", f"🤝 Co-op jackpot: {TEAM_PER} points a player a turn, together"),
+                          ("practice", "🧪 Practice: drop as much as you like, no score")], "match"),
+        "sides": ("Side gutters", [("open", "Open: coins can fall off the sides"), ("closed", "Closed: nothing lost off the sides (relaxed)")], "open"),
+        "daily": ("📅 Daily machine", [(False, "Off"), (True, "On: today's pile, the same everywhere")], False),
     }
+    record_defaults = {"mode": "match", "sides": "open", "daily": False}   # #2185
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2185.20 the same pile and bells everywhere today
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"pusher-{self.day}")
         self.rng = rng
         self.seats = [p.id for p in seated]
         n = len(seated)
         self.drops = int(self.s.get("drops", 10))
+        self.coins_won, self.lost, self.special = [0] * n, [0] * n, [None] * n   # #2185.15/.18
+        self.next_bonus = rng.choice(BONUSES)                                   # #2185.11 the next bell's reward
         self.left = [self.drops] * n
         self.points = [0] * n
         self.stars = [0] * n
@@ -269,11 +284,31 @@ class Pusher(Game):
 
     def skip_turn(self, p):
         i = self.seat(p)
+        if self.practice and p.bot and any(self.present(k) and not self.pl(k).bot for k in range(len(self.seats))):
+            return True   # 🧪 bots sit practice out
         return i is None or self.left[i] <= 0
 
     # -- a drop
 
+    @property
+    def practice(self):
+        return self.s.get("mode") == "practice"
+
     def act(self, p, a):
+        if a.get("type") == "done" and self.practice:
+            return self.room.finish(p, f"🧪 Practice over: {sum(self.points)} coins in the trays.")
+        if a.get("type") == "special":   # 🎁 #2185.18 halfway: pick one special for your next drop
+            self.require_turn(p)
+            i = self.seat(p)
+            if not self.special_ready(i):
+                raise GameError("Your special pick comes halfway through.")
+            kind = a.get("kind")
+            if kind not in BONUSES:
+                raise GameError("Pick a special.")
+            self.special[i] = kind
+            self.apply_bonus(i, kind)
+            self.room.add_log(f"🎁 {self.name_of(i)} picks {BONUS_NAMES[kind]} for halfway.")
+            return None
         if a.get("type") != "drop":
             raise GameError("Unknown action.")
         self.require_turn(p)
@@ -287,6 +322,18 @@ class Pusher(Game):
         if time.time() < self.busy_until - 0.3:
             raise GameError("Wait for the coins to settle.")
         self.drop(self.seat(p), x, ph, strength)
+
+    def special_ready(self, i):
+        return not self.practice and getattr(self, "special", None) is not None and self.special[i] is None \
+            and self.left[i] <= self.drops // 2
+
+    def apply_bonus(self, i, kind):
+        if kind == "guard":
+            self.guard[i] = GUARD_DROPS
+        elif kind == "mega":
+            self.mega[i] = True
+        else:
+            self.shake_next = getattr(self, "shake_next", set()) | {i}
 
     def handful(self, i, xf, phase, ids=True):
         """The coins of one turn: HANDFUL of them a moment apart round the aim (the first is the mega coin, if any)."""
@@ -311,35 +358,52 @@ class Pusher(Game):
         def landed(cid, x, y, rad, t):
             state["lands"].append([cid, round(x, 3), round(y, 3), round(t, 2)])
             if state["bonus"] is None and on_bell(x, y, rad):
-                state["bonus"] = self.rng.choice(BONUSES)
+                state["bonus"] = getattr(self, "next_bonus", None) or self.rng.choice(BONUSES)
+                self.next_bonus = self.rng.choice(BONUSES)
                 state["bell_at"] = round(t, 2)
                 return SHAKE_T if state["bonus"] == "shake" else None
             return None
         guard = self.guard[i] > 0
         if guard:
             self.guard[i] -= 1
+        guard = guard or self.s.get("sides") == "closed"   # #2185.7 relaxed: the side gutters are walled off
         n = len(self.seats)
-        falls, frames = simulate(self.coins, phase, n, guard=guard, adds=adds, strength=strength, on_land=landed)
+        shaken = i in getattr(self, "shake_next", set())   # 🎁 a picked shake: this drop's extra stroke
+        if shaken:
+            self.shake_next.discard(i)
+        falls, frames = simulate(self.coins, phase, n, guard=guard, adds=adds, strength=strength, on_land=landed,
+                                 extra=SHAKE_T if shaken else 0.0)
         bonus = state["bonus"]
-        extra = SHAKE_T if bonus == "shake" else 0.0
+        extra = (SHAKE_T if bonus == "shake" else 0.0) + (SHAKE_T if shaken else 0.0)
         if bonus == "guard":
             self.guard[i] = GUARD_DROPS
         elif bonus == "mega":
             self.mega[i] = True
-        self.left[i] -= 1
+        if not self.practice:
+            self.left[i] -= 1
         self.turns += 1
         # score the trays
         gain = [0] * n
+        got_stars = [0] * n
         for _, kind, _, own, _ in falls:
             if own >= 0:
                 pts = 3 if kind == 1 else 1
                 self.points[own] += pts
                 gain[own] += pts
+                if kind != 1:
+                    self.coins_won[own] = getattr(self, "coins_won", [0] * n)[own] + 1
                 if kind == 1:
+                    got_stars[own] += 1
                     self.stars[own] += 1
                     if self.stars[own] == 3 and self.pl(own):
                         self.award(self.seats[own], "collector")
         lost = sum(1 for f in falls if f[3] < 0)
+        self.__dict__.setdefault("lost", [0] * n)[i] += lost
+        for k in range(n):   # ⭐⭐⭐ #2185.4 three prize tokens in one drop
+            if got_stars[k] >= 3:
+                self.points[k] += TRIPLE_PTS
+                gain[k] += TRIPLE_PTS
+                self.moment(f"⭐⭐⭐ {self.name_of(k)}: three prizes in one drop! +{TRIPLE_PTS}", "gold", "fanfare", at=time.time() + 2.0)
         self.best[i] = max(self.best[i], gain[i])
         dur = run_time(phase, extra)
         self.shot_no += 1
@@ -413,11 +477,20 @@ class Pusher(Game):
         mid = (-HW + 2 * HW * (i + 0.5) / n) / (HW - R_COIN - max(SPREAD))
         self.drop(i, round(max(-1.0, min(1.0, mid)), 3), round(random.uniform(0.95, 1.05) % 1.0, 3))
 
+    def team_target(self):
+        return TEAM_PER * self.drops * len(self.seats)
+
     def end(self):
         r = self.room
         here = [i for i in range(len(self.seats)) if self.present(i)]
         if not here:
             return r.finish(None, "Everyone left.")
+        if self.s.get("mode") == "team":   # 🤝 #2185.3 the whole machine's take against the target
+            got, need = sum(self.points[i] for i in here), self.team_target()
+            top = max(here, key=lambda i: self.points[i])
+            if got >= need:
+                return r.finish(self.pl(top), f"🤝 Jackpot! {got} of {need} together.", team_winner_ids=[self.seats[i] for i in here])
+            return r.finish(None, f"🤝 {got} of {need}: so close to the jackpot.")
         key = lambda i: (self.points[i], self.stars[i], self.best[i])  # noqa: E731
         top = max(here, key=key)
         tied = [i for i in here if key(i) == key(top)]
@@ -517,6 +590,12 @@ class Pusher(Game):
             "seats": self.seats, "me": self.seat(p), "coins": [[c[0], round(c[1], 3), round(c[2], 3), c[3], c[4]] for c in self.coins],
             "points": self.points, "left": self.left, "stars": self.stars, "guard": self.guard, "mega": self.mega,
             "shot": self.shot, "busy": round(max(0.0, self.busy_until - now), 2), "drops": self.drops,
+            # #2185
+            "mode": self.s.get("mode", "match"), "nextBonus": getattr(self, "next_bonus", None), "bonusNames": BONUS_NAMES,
+            "coinsWon": getattr(self, "coins_won", None), "lost": getattr(self, "lost", None), "special": getattr(self, "special", None),
+            "specialReady": self.special_ready(self.seat(p)) if self.seat(p) is not None else False,
+            "team": {"target": self.team_target(), "got": sum(self.points)} if self.s.get("mode") == "team" else None,
+            "sides": self.s.get("sides", "open"), "day": getattr(self, "day", None),
             "geo": {"hw": HW, "edge": EDGE, "face": FACE, "pushRange": PUSH_RANGE, "period": PERIOD, "gapY": GAP_Y, "r": R_COIN, "rMega": R_MEGA,
                     "bells": BELLS, "bellR": BELL_R, "simT": SIM_T, "spread": SPREAD, "gapT": GAP_T},
         }}

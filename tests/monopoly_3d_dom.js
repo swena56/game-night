@@ -27,8 +27,12 @@ const assert = require('assert');
   const spaces=Array.from({length:40},(_,i)=>({name:`Space ${i}`,price:0,group:'',buildings:0}));
   const events=[];
   const cam=w.Monopoly3D.create(stage,spaces,{onSelect:i=>events.push(['select',i]),onHold:i=>events.push(['hold',i]),onPlayerSelect:id=>events.push(['player',id])});
+  cam.setShowOwners(true); // The preference can be restored before the first sync.
   const state={spaces,seats:['a'],players:{a:{position:0,jail:0}},dice:[1,1],stage:'roll'};
+  state.spaces[1].owner='a';
   cam.sync(state,{initial:true,turnId:'a'});
+  cam.setShowOwners(false);
+  cam.setShowOwners(true);
   cam.setOrthographic(true);
   await new Promise(resolve => setTimeout(resolve,100));
   const canvas=stage.querySelector('canvas');

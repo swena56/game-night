@@ -470,3 +470,11 @@
 /* #696: both called 7-point corners glow */
 .ar-darts-aim:has(.ar-darts-corner-glow) { animation: none; opacity: 1; }
 .ar-darts-corner-glow { fill: #7dffb055; stroke: #b8ffd8; stroke-width: 1.6; filter: drop-shadow(0 0 4px #7dffb0); animation: arBed 1s ease-in-out infinite alternate; }
+/* #2172 more fun */
+.ar-armed { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); z-index: 5; background: #ff5a1aee; color: #fff; font-weight: 900; padding: 4px 12px; border-radius: 999px; font-size: 13px; animation: pulse .8s infinite; pointer-events: none; }
+.ar-popup { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 5; background: #2a1650ee; color: #ffd23f; font-weight: 800; padding: 3px 10px; border-radius: 999px; font-size: 13px; pointer-events: none; }
+.ar-extras { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ar-prac, .ar-fl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ar-prac .on, .ar-fl .on { outline: 2px solid var(--accent); }
+.ar-wtab p { margin: 2px 0; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .ar-armed { animation: none; } }

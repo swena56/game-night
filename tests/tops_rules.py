@@ -7,6 +7,7 @@ bad input is refused, bots play whole games, and the game ends.
 import math
 import os
 import sys
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -73,9 +74,15 @@ for bad in ({"sx": float("nan"), "sy": 0}, {"sx": "x", "sy": 0}, {"btn": "boom"}
         check(f"bad input refused {list(bad)}", True)
 g.launch(0, g.launch_at, power=1.0)
 check("a launch is locked in", g.tops[0].power == 1.0 and not g.launch(0, g.launch_at + 0.5))
+try:
+    g.on_input(a, {"pick": "def"})
+    check("top cannot change after launching", False)
+except GameError:
+    check("top cannot change after launching", g.tops[0].kind == "bal")
 clock = g.go_at - 0.01
 clock = step(r, g, 0.1, clock)
 check("the fight starts after the countdown", g.stage == "spin")
+check("a missed launch has zero power", g.tops[1].power == 0.0)
 check("a full launch spins harder than none", g.tops[0].spin > g.tops[1].spin, f"{g.tops[0].spin:.2f} v {g.tops[1].spin:.2f}")
 
 # the bowl pulls a still top toward the middle
@@ -86,6 +93,17 @@ g.tops[1].vx = g.tops[1].vy = 0.0
 with r.cond:
     g.move(1 / 30, clock)
 check("the bowl pulls inward", g.tops[0].vx < 0)
+
+# Exact overlaps separate, with heavier tops moving less than lighter ones.
+a_, b_ = g.tops
+a_.kind, b_.kind = "def", "atk"
+a_.x = a_.y = b_.x = b_.y = 0.0
+a_.vx = a_.vy = b_.vx = b_.vy = 0.0
+with r.cond:
+    g.move(0, clock)
+check("coincident tops separate", abs(math.hypot(b_.x - a_.x, b_.y - a_.y) - 2 * T.BODY) < 1e-9)
+check("overlap moves the heavier top less", abs(a_.x) < abs(b_.x))
+a_.kind = b_.kind = "bal"
 
 # a head-on collision: they bounce apart, the slower spinner loses more spin
 a_, b_ = g.tops
@@ -131,8 +149,23 @@ with r.cond:
 check("the last top spinning wins the round", g.stage == "between" and g.result[0] == 0 and g.tops[0].points == 4,
       f"{g.result} {g.tops[0].points}")
 check("the runner-up (last out) gets 1", g.tops[2].points == 1)
+g.on_input(a, {"pick": "def"})
+check("top can change between rounds", g.tops[0].kind == "def")
 clock = step(r, g, T.BETWEEN + 0.2, clock + 1.05)
 check("next round starts with a launch", g.stage == "launch" and g.round == 2 and all(t.out is None for t in g.tops))
+
+# Equal spin at the time limit favors the top with more round knockouts;
+# a complete tie draws from all tied players instead of favoring the first seat.
+r_timeout, g_timeout, _ = game(3)
+for t in g_timeout.tops:
+    t.spin = 0.5
+g_timeout.round_outs = [0, 2, 1]
+g_timeout.round_over(g_timeout.go_at + T.ROUND_MAX, [0, 1, 2])
+check("timeout spin tie uses round knockouts", g_timeout.result[0] == 1)
+g_timeout.round_outs = [1, 1, 1]
+with patch.object(g_timeout.rng, "choice", side_effect=lambda choices: choices[-1]) as draw:
+    g_timeout.round_over(g_timeout.go_at + T.ROUND_MAX, [0, 1, 2])
+check("complete timeout tie draws among all tied tops", g_timeout.result[0] == 2 and list(draw.call_args.args[0]) == [0, 1, 2])
 
 # sparks add spin
 g.stage = "spin"
@@ -141,6 +174,25 @@ g.sparks = [[1.0, 1.2, clock, 99]]
 g.next_spark = clock + 99
 g.tick_sparks(clock)
 check("a spark adds spin", abs(g.tops[0].spin - (0.5 + T.SPARK_GAIN)) < 1e-9 and not g.sparks)
+
+# Spawns follow the shrinking ring; bots ignore old pickups left in the hot zone.
+g.arena = "hot"
+late = g.go_at + T.SUDDEN[1] + 1
+g.tops[0].x = g.tops[0].y = 0.0
+g.tops[1].x, g.tops[1].y = -3.5, 0.0
+g.tops[2].out = "topple"
+for _ in range(30):
+    g.sparks = []
+    g.next_spark = 0
+    g.tick_sparks(late)
+    if g.sparks:
+        check("spawn inside the safe ring", math.hypot(*g.sparks[0][:2]) < g.safe_r(late))
+g.sparks = [[g.safe_r(late) + 0.2, 0, late, 99, "heavy"]]
+g.tops[0].spin, g.tops[1].spin = 1.0, 0.3
+g.bot_next[0] = 0
+with patch.object(T.random, "gauss", return_value=0), patch.object(T.random, "random", return_value=1):
+    g.bot_think(0, "normal", late)
+check("bot ignores pickup outside safe ring", g.tops[0].sx < 0)
 
 # view is serialisable and shaped
 import json  # noqa: E402

@@ -10,6 +10,11 @@
 UI.tide = (() => {
   let S, ctx, V = null, gl = null, flat = null, raf = 0, ro = null, tool = 'wall', gotAt = 0, all = false;
   let disp = [], dispKey = '', test = false, cursor = null, hover = null, prevMine = null, tallied = '', nextGull = 0;
+  const impactTimers = new Set();
+  const scheduleImpact = (fn, delay) => {
+    const timer = setTimeout(() => { impactTimers.delete(timer); fn(); }, delay);
+    impactTimers.add(timer);
+  };
   const $ = (id) => document.getElementById(id);
   const calm = () => document.body.classList.contains('calm');
   const TOOLS = [['wall', '🧱', 'Wall', '•'], ['tower', '🗼', 'Tower', '••+'], ['moat', '🕳️', 'Moat', '•'], ['shell', '🐚', 'Shell', '•'], ['flag', '🚩', 'Flag', '•'], ['keep', '🏰', 'Keep', '']];
@@ -17,7 +22,7 @@ UI.tide = (() => {
   const STEP = 0.09;    // … then a square every this long
 
   function mount(main, side) {
-    V = null; gl = null; flat = null; tool = 'wall'; all = false; disp = []; dispKey = ''; test = false; cursor = null; hover = null; prevMine = null; tallied = '';
+    V = null; gl = null; flat = null; lastWave = -2; lastClock = 0; tool = 'wall'; all = false; disp = []; dispKey = ''; test = false; cursor = null; hover = null; prevMine = null; tallied = '';
     main.innerHTML = `<div class="tc"><div class="tc-stage" id="tcStage">
         <div class="tc-hud"><span id="tcTide"></span><span id="tcClock"></span></div>
         <div class="tc-goal" id="tcGoal"></div>
@@ -31,7 +36,7 @@ UI.tide = (() => {
       <div class="tc-tools" id="tcTools">${TOOLS.map(([k, ic, nm, cost]) => `<button data-t="${k}" title="${nm}"><b>${ic}</b><small>${nm}${cost ? ` ${cost}` : ''}</small></button>`).join('')}
         <span class="tc-sand" id="tcSand"></span><button class="tc-test" id="tcTest" title="Show where the biggest wave would reach">🔍 Test</button><button class="primary tc-ready" id="tcReady">✅ Ready</button></div>
       <p id="tcHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>🏖️ Beaches</h3><div id="tcRace"></div><p class="hint left">Tap a tool, then squares of your beach. 🗼 on a wall or tower piles it higher (up to 4); 🚩 goes on a tower 2+ high. Three walls/towers side by side make a 🧱 rampart (braced: harder to wear), three moats a channel (soaks 2 waves). Tap something you built this tide to take it back. 🔍 Test shows where the biggest wave would reach. Each wave your keep stands scores 6, its strength left scores too, shells and flags 3, every piece still standing 1 (2 in a rampart), and the 🎯 goal 8.</p></div><div class="panel tc-recap" id="tcRecap" hidden><h3 id="tcRecapTitle">🌊 Last tide report</h3><div id="tcRecapRows"></div></div>';
+    side.innerHTML = '<div class="panel"><h3>🏖️ Beaches</h3><div id="tcRace"></div><p class="hint left">Tap a tool, then squares of your beach. 🗼 on a wall or tower piles it higher (up to 4); 🚩 goes on a tower 2+ high. Three walls/towers side by side make a 🧱 rampart (braced: harder to wear), three moats a channel (soaks 2 waves). Tap something you built this tide to take it back; a newly placed flag comes off first. 🔍 Test shows where the biggest wave would reach. Each wave your keep stands scores 6, its strength left scores too, shells and flags 3, every piece still standing 1 (2 in a rampart), and the 🎯 goal 8.</p></div><div class="panel tc-recap" id="tcRecap" hidden><h3 id="tcRecapTitle">🌊 Last tide report</h3><div id="tcRecapRows"></div></div>';
     $('tcTools').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'tcReady') return ctx.act('done').then(() => SN.ready()).catch((er) => ctx.toast?.(er?.message || 'Not now.'));
@@ -50,6 +55,7 @@ UI.tide = (() => {
     stage.addEventListener('pointermove', aim);
     stage.addEventListener('pointerdown', aim);
     stage.addEventListener('pointerleave', () => { hover = null; });
+    for (const event of ['pointerup', 'pointercancel']) stage.addEventListener(event, (e) => { if (e.pointerType !== 'mouse') hover = null; });
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     GL3.load().then(() => { if (stage.isConnected && !gl && V) GL3.revive(stage, revive(stage)); })
@@ -58,7 +64,7 @@ UI.tide = (() => {
   }
   const revive = (stage) => ({ build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } });
 
-  function unmount() { cancelAnimationFrame(raf); ro?.disconnect(); gl?.dispose(); gl = null; flat = null; window.Snd?.bed('tide.surf').set(0); }
+  function unmount() { cancelAnimationFrame(raf); ro?.disconnect(); for (const timer of impactTimers) clearTimeout(timer); impactTimers.clear(); gl?.dispose(); gl = null; flat = null; V = null; window.Snd?.bed('tide.surf').set(0); }
 
   const G = () => V.geo;
   const me = () => V?.me;
@@ -232,10 +238,13 @@ UI.tide = (() => {
     const b = building();
     $('tcTools').hidden = V.me == null;
     $('tcTools').classList.toggle('tc-off', !b);
+    const plot = V.me == null ? null : V.plots[V.me];
+    const flagTarget = !!plot && plot.g.some((row, r) => row.some((_, c) => canPlace(r, c, 'flag', true)));
     for (const el of $('tcTools').querySelectorAll('[data-t]')) {
       el.classList.toggle('on', el.dataset.t === tool);
       const k = el.dataset.t;
-      el.disabled = !b || (k !== 'keep' && V.left[V.me] < (G().cost[k] ?? 9) && !(k === 'tower' && V.left[V.me] >= 1));
+      el.disabled = !b || (k === 'flag' && !flagTarget) || (k !== 'keep' && V.left[V.me] < (G().cost[k] ?? 9) && !(k === 'tower' && V.left[V.me] >= 1));
+      if (k === 'flag') el.title = flagTarget ? 'Place a flag on an unflagged tower' : 'Build an unflagged tower at least two high first';
     }
     $('tcSand').textContent = V.stage === 'tide' && V.me != null && (V.patches?.[V.me] || 0) > 0
       ? '🪨 Sandbag ready: tap a square!'
@@ -272,12 +281,17 @@ UI.tide = (() => {
     if (!box || !rows || V.me == null) return;
     const tide = V.waveHistory?.[V.waveHistory.length - 1], result = tide?.result?.[V.me];
     box.hidden = !result;
+    const key = result ? `${tide.tide}:${V.me}` : '';
+    const expanded = rows.dataset.recapKey === key
+      ? [...rows.querySelectorAll('details.tc-recap-wave')].map(detail => detail.open) : [];
     rows.replaceChildren();
+    rows.dataset.recapKey = key;
     if (!result) return;
     $('tcRecapTitle').textContent = `🌊 Tide ${tide.tide} · ${result.pts} points`;
     const labels = { wall: 'Wall', tower: 'Tower', moat: 'Moat', shell: 'Shell' };
     result.waves.forEach((wave, i) => {
       const detail = ctx.el('details', 'tc-recap-wave');
+      detail.open = !!expanded[i];
       const stormNote = tide.storm && tide.storm.wave === i ? ` · ⛈️ from ${tide.storm.side}` : '';
       const summary = ctx.el('summary', '', `Wave ${i + 1} · force ${tide.forces[i]}${stormNote} · ${wave.wet.length} water cells reached`);
       detail.append(summary);
@@ -383,15 +397,17 @@ UI.tide = (() => {
         const isStorm = V.storm && V.storm.wave === w;
         wb.hidden = false; wb.textContent = `${isStorm ? `⛈️ Storm wave ${w + 1} (from ${V.storm.side})` : w === nW - 1 ? '🌊🌊 The big one' : `🌊 Wave ${w + 1} of ${nW}`} · 💪 ${V.waves[w]}`;
         wb.classList.toggle('big', w === nW - 1); wb.classList.toggle('storm', !!isStorm); wb.classList.remove('tc-wave-in'); void wb.offsetWidth; wb.classList.add('tc-wave-in');
-        const mine = V.result?.[V.me]?.waves?.[w];
+        const tide = V.tide, seat = V.me;
         if (w === nW - 1) gl?.shake(0.12);
-        setTimeout(() => {
-          if (!mine || V.stage !== 'tide') return;
+        scheduleImpact(() => {
+          if (!V || V.stage !== 'tide' || V.tide !== tide || V.me !== seat) return;
+          const mine = V.result?.[seat]?.waves?.[w];
+          if (!mine) return;
           const worn = mine.hit.filter((h) => h[3]);
           if (worn.length) { SN.crumble(); gl?.shake(Math.min(0.2, 0.05 + 0.03 * worn.length)); ctx.buzz?.(20); }
           // pieces that took a hard hit and held
           const held = mine.hit.filter((h) => !h[3] && h[2] >= 3).slice(0, 3);
-          held.forEach(([r, c], k) => setTimeout(() => floater(V.me, r, c, '💪', 'tc-fl-held', 0.9), k * 90));
+          held.forEach(([r, c], k) => scheduleImpact(() => { if (V?.stage === 'tide' && V.tide === tide && V.me === seat) floater(seat, r, c, '💪', 'tc-fl-held', 0.9); }, k * 90));
           if (held.length) SN.held();
           const prev = w ? V.result[V.me].waves[w - 1].hp : G().keepHp;
           if (prev > 0 && mine.hp <= 0) { SN.keep(); ctx.buzz?.([80, 40, 120]); pop('💥 Your keep is washed away!', 2000, 'tc-pop-bad'); gl?.shake(0.25); }

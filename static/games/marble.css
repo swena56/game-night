@@ -61,3 +61,8 @@ body.focus .mb-stage { height: max(260px, calc(var(--room) - 80px)); }
 @keyframes mbRet { to { transform: rotate(360deg); } }
 .mb-tiltbtn.on { border-color: #7c5cff; }
 @media (prefers-reduced-motion: reduce) { .mb-ret.wait { animation: none; } }
+/* #2165 more fun */
+.mb-extras { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mb-extras canvas { width: 150px; border-radius: 6px; }
+.mb-cps, .mb-trails { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mb-trails .on { outline: 2px solid var(--accent); }

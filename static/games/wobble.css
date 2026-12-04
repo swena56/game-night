@@ -56,3 +56,8 @@
   .wb-pad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 32px); }
   .wb-ctl { gap: 10px; }
 }
+/* #2175 tools, legend */
+.wb-tool[hidden] { display: none; }
+.wb-legend { margin-top: 8px; font-size: 13px; }
+.wb-legrow { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.wb-legrow span { opacity: .85; }

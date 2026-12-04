@@ -38,6 +38,34 @@ UI.farkle = (() => {
     memo.set(key, v);
     return v;
   }
+  // Explain one highest-scoring partition using the same values as the score preview.
+  function explain(dice) {
+    if (!dice.length) return [];
+    const target = best(dice), counts = {};
+    for (const die of dice) counts[die] = (counts[die] || 0) + 1;
+    const countsSorted = Object.values(counts).sort((a, b) => a - b).join(',');
+    if (dice.length === 6) {
+      if (Object.keys(counts).length === 6 && target === 1500) return ['straight 1–6: 1,500'];
+      if (countsSorted === '2,2,2' && target === 1500) return ['three pairs: 1,500'];
+      if (countsSorted === '2,4' && target === 1500) return ['four of a kind and a pair: 1,500'];
+      if (countsSorted === '3,3' && target === 2500) return ['two triplets: 2,500'];
+    }
+    for (const [raw, n] of Object.entries(counts)) {
+      const face = +raw;
+      for (let k = n; k >= 3; k--) {
+        const score = k === 3 ? (face === 1 ? 1000 : face * 100) : { 4: 1000, 5: 2000, 6: 3000 }[k];
+        const rest = [...dice]; for (let i = 0; i < k; i++) rest.splice(rest.indexOf(face), 1);
+        if (best(rest) != null && score + best(rest) === target) return [`${k} × ${face}: ${num(score)}`, ...explain(rest)];
+      }
+      if (face === 1 || face === 5) {
+        const rest = [...dice]; rest.splice(rest.indexOf(face), 1);
+        const score = face === 1 ? 100 : 50;
+        if (best(rest) != null && score + best(rest) === target) return [`${face}: ${score}`, ...explain(rest)];
+      }
+    }
+    return [];
+  }
+
   const keptScore = () => best([...picked].map((i) => S.farkle.roll[i]).sort());
 
   const die = (value, cls = '') => Dice.die(value, cls, 'button');
@@ -55,6 +83,7 @@ UI.farkle = (() => {
       </div>
       <div class="row fk-actions"><button id="fkRoll" class="primary big"></button><button id="fkBank" class="big"></button></div>
       <div class="row fk-actions"><button id="fkPig" class="fk-pig" hidden></button></div>
+      <p id="fkSelection" class="hint" aria-live="polite"></p>
       <p id="fkHint" class="hint"></p>
       <div id="fkScores" class="fk-scores"></div>
     </div>`;
@@ -93,7 +122,25 @@ UI.farkle = (() => {
     pig.hidden = !(mine && f.pig && !f.rolled);
     if (!pig.hidden) pig.textContent = `🐷 Piggyback: ${num(f.pig.pts)} with ${f.pig.dice} dice`;
     $('fkBest').hidden = !mine || !f.rolled;
-    $('fkHint').textContent = !mine ? '' : !f.rolled ? 'Roll to start your turn.'
+    const selected = [...picked].map(i => f.roll[i]).sort();
+    let selectionText = '';
+    if (mine && f.rolled && selected.length) {
+      if (valid) selectionText = `Selected: ${explain(selected).join(' + ')} = ${num(pts)}.`;
+      else {
+        let kept = [], unused = selected;
+        for (let mask = 1; mask < (1 << selected.length); mask++) {
+          const candidate = selected.filter((_, i) => mask & (1 << i));
+          if (best(candidate) != null && (candidate.length > kept.length ||
+              (candidate.length === kept.length && best(candidate) > best(kept)))) {
+            kept = candidate; unused = selected.filter((_, i) => !(mask & (1 << i)));
+          }
+        }
+        selectionText = `${kept.length ? `One scoring subset: ${explain(kept).join(' + ')}. ` : ''}Not scoring in that selection: ${unused.join(', ')}. Remove or combine them before rolling or banking.`;
+      }
+      if (valid && picked.size === f.roll.length) selectionText += ' Keeping all remaining dice and rolling again starts hot dice. If you bank instead, there are no dice left for Piggyback.';
+    }
+    if ($('fkSelection').textContent !== selectionText) $('fkSelection').textContent = selectionText;
+    $('fkHint').textContent = !mine ? ''  : !f.rolled ? 'Roll to start your turn.'
       : picked.size && !valid ? 'Every die you set aside has to score.'
       : valid ? '' : 'Tap scoring dice to set them aside, then roll the rest or bank.';
     // the risk gauge: what's on the line and the chance the next roll farkles (with my picks, or, watching,

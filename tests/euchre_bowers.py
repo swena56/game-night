@@ -26,6 +26,13 @@ for t in "SHDC":
     print("ok  " if ok else "FAIL", t, lab)
     if not ok:
         fails.append(t)
+g.trump = "S"
+g.hands[0] = ["JC", "AC", "JS", "9S"]
+view = g.table(ps[0], 0)
+ok = view["hand"] == ["AC", "9S", "JC", "JS"] and "follows spades, not clubs" in view["scores"]["hint"]
+print("ok  " if ok else "FAIL", "left bower grouped as trump and explained")
+if not ok:
+    fails.append("effective suit")
 g.trump = None
 ok = g.table(ps[0], 0)["trumpLabel"] == ""
 print("ok  " if ok else "FAIL", "no trump -> empty")

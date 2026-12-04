@@ -83,7 +83,9 @@ class HiddenBanner(Game):
     settings_schema = {
         "army": ("Army (2 players)", [("full", "24 pieces (8×10 field)"), ("quick", "16 pieces (8×8, quick)")], "full"),
         "spyglass": ("🔭 Spyglass", [(1, "One look each"), (0, "Off")], 1),
+        "flare": ("🎆 Scout flare", [(0, "Off"), (1, "One each: lights up a 3×3 patch for a turn")], 0),   # #2190.11
     }
+    record_defaults = {"flare": 0}   # #2190
 
     # ----- set up
     def army(self):
@@ -121,9 +123,45 @@ class HiddenBanner(Game):
             p.g.spy = int(self.s.get("spyglass", 1) or 0)
             p.g.peeked = []        # piece ids this player has looked at
             p.g.defused = 0
+            p.g.flare = int(self.s.get("flare", 0) or 0)
+            p.g.flared, p.g.flare_until = [], -1   # 🎆 ids lit up, and the move they go dark again
+            p.g.scouted, p.g.banners = 0, 0       # #2190.19 for the recap
         t = self.s.get("timer") or 0
         self.room.deadline = time.time() + max(90, 3 * t) if t else None
         self.room.add_log("🚩 Arrange your army: your banner somewhere safe, then Deploy.", "big")
+
+    def formation(self, seat, style):
+        """#2190.1 a sample formation: 🏰 fortress (banner in a back corner, snares round it), ⚡ rush (the big pieces
+        and scouts up front) or ⚖️ balanced (the usual suggestion)."""
+        if style == "balanced":
+            return self.suggest(seat, "normal")
+        depth, roster, W = self.depth, self.roster, self.zw
+        kinds = [k for k, n in roster.items() for _ in range(n)]
+        grid = [None] * (depth * W)
+        rng = self.rng
+        if style == "fortress":
+            bc = rng.choice((0, W - 1))
+            grid[bc] = "B"
+            kinds.remove("B")
+            for i in [bc + (1 if bc == 0 else -1)] + ([W + bc] if depth > 1 else []):
+                if "S" in kinds:
+                    grid[i] = "S"
+                    kinds.remove("S")
+        else:   # rush
+            bc = rng.randrange(W)
+            grid[bc] = "B"
+            kinds.remove("B")
+        front = [i for i in range((depth - 1) * W, depth * W) if grid[i] is None]
+        order = {"D": 0, "T": 1, "K": 2, "C": 3} if style == "rush" else {"G": 0, "P": 1, "C": 2, "M": 3}
+        kinds.sort(key=lambda k: order.get(k, 9) + rng.random() * 0.5)
+        for i in front:
+            if kinds:
+                grid[i] = kinds.pop(0)
+        rng.shuffle(kinds)
+        for i in range(depth * W):
+            if grid[i] is None:
+                grid[i] = kinds.pop()
+        return grid
 
     def suggest(self, seat, level):
         """A sensible random layout (rows from the back): the banner in the back row, snares round it on harder
@@ -253,6 +291,14 @@ class HiddenBanner(Game):
         if p.id not in self.seats:
             raise GameError("You're not playing.")
         t = a.get("type")
+        if t == "formation":   # #2190.1
+            if self.stage != "setup" or p.g.layout:
+                raise GameError("Only while arranging.")
+            style = a.get("style")
+            if style not in ("fortress", "rush", "balanced"):
+                raise GameError("Pick a formation.")
+            p.g.suggest = self.formation(p.g.seat, style)
+            return
         if t == "deploy":
             if self.stage != "setup":
                 raise GameError("The battle has already begun.")
@@ -275,6 +321,17 @@ class HiddenBanner(Game):
             p.g.peeked.append(pc["id"])
             self.room.add_log(f"🔭 {p.name} peers through the spyglass…")
             self.room.add_log(f"🔭 That piece is a {label(pc['k'])}.", "private", to=p.id)
+            return
+        if t == "flare":   # 🎆 #2190.11 light up a 3×3 patch until your next move
+            if not getattr(p.g, "flare", 0):
+                raise GameError("No flare left.")
+            self.require_turn(p)
+            r, c = self.square(a)
+            lit = [pc["id"] for (rr, cc), pc in self.board.items()
+                   if abs(rr - r) <= 1 and abs(cc - c) <= 1 and pc["seat"] != p.g.seat and not pc["known"]]
+            p.g.flare -= 1
+            p.g.flared, p.g.flare_until = lit, self.ply + len(self.alive())
+            self.room.add_log(f"🎆 {p.name} fires a flare over {self.sq((r, c))}!")
             return
         if t != "move":
             raise GameError("Unknown action.")
@@ -305,6 +362,7 @@ class HiddenBanner(Game):
         pc["moved"] = True
         if far:
             pc["far"] = True
+            p.g.scouted = getattr(p.g, "scouted", 0) + 1
         self.recent[seat] = (self.recent[seat] + [(src, dst)])[-4:]
         self.ply += 1
         foe = self.board.get(dst)
@@ -322,6 +380,7 @@ class HiddenBanner(Game):
             self.board[dst] = pc
             self.lost[foe["seat"]].append(foe["k"])
             if foe["k"] == "B":
+                p.g.banners = getattr(p.g, "banners", 0) + 1
                 room.add_log(f"{who}!", "question")
                 if len(self.alive()) <= 2:
                     return room.finish(p, f"🚩 {p.name} captured {o.name if o else 'the rival'}'s banner!")
@@ -443,6 +502,8 @@ class HiddenBanner(Game):
         seat = getattr(p.g, "seat", None) if p.id in self.seats else None
         see_all = room.phase == "over" or (seat is None and (p.spectator or p.eliminated))
         peeked = set(getattr(p.g, "peeked", ())) if seat is not None else set()
+        if seat is not None and self.ply < getattr(p.g, "flare_until", -1):   # 🎆 still lit
+            peeked |= set(getattr(p.g, "flared", ()))
         cells = []
         for (r, c), pc in sorted(self.board.items()):
             if self.stage == "setup" and pc["seat"] != seat and not see_all:
@@ -470,6 +531,11 @@ class HiddenBanner(Game):
             "layout": (p.g.layout or p.g.suggest) if seat is not None else None,
             "spy": getattr(p.g, "spy", 0) if seat is not None else 0,
             "kinds": {k: [v[0], v[1], v[2]] for k, v in KINDS.items()},
+            "flare": getattr(p.g, "flare", 0) if seat is not None else 0,
+            "recap": [{"scouted": getattr(self.player(i).g, "scouted", 0) if self.player(i) else 0,
+                       "defused": getattr(self.player(i).g, "defused", 0) if self.player(i) else 0,
+                       "banners": getattr(self.player(i).g, "banners", 0) if self.player(i) else 0} for i in range(len(self.seats))]
+            if room.phase == "over" else None,
         }}
 
     # ----- bots

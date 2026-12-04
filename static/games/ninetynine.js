@@ -12,7 +12,7 @@ UI.ninetynine = CardTable.screen('ninetynine', {
       panel.append(details);
     }
     details.hidden = !plans.length;
-    const key = JSON.stringify(plans);
+    const key = JSON.stringify([plans, t.hand?.length]);
     if (details.dataset.plans === key) return;
     details.dataset.plans = key;
     const select = details.querySelector('select');
@@ -21,8 +21,11 @@ UI.ninetynine = CardTable.screen('ninetynine', {
     if (plans.some(({ bid }) => String(bid) === previous)) select.value = previous;
     const show = () => {
       const plan = plans[select.selectedIndex];
+      const suitValue = { '♣': 3, '♥': 2, '♠': 1, '♦': 0 };
+      const terms = plan?.cards.map(card => `${card} (${suitValue[card.at(-1)]})`).join(' + ');
+      const tricks = Math.max(0, (t.hand || []).length - 3);
       details.lastElementChild.textContent = plan
-        ? `Set aside ${plan.cards.join(' · ')}. The remaining hand is estimated to take ${plan.estimate.toFixed(1)} tricks.`
+        ? `${terms} = bid ${plan.bid}. After setting these aside, ${tricks} tricks remain. The remaining hand is estimated to take ${plan.estimate.toFixed(1)} tricks; this is an estimate, not a guarantee.`
         : '';
     };
     select.onchange = show;

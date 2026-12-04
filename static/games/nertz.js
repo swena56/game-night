@@ -1,1 +1,23 @@
-UI.nertz = CardTable.screen('nertz');
+UI.nertz = CardTable.screen('nertz', {
+  decorate(t, refs, ctx) {
+    const nertz = refs.rows.children[0];
+    nertz?.classList.toggle('nz-near-empty', t.nertzRemaining != null && t.nertzRemaining > 0 && t.nertzRemaining <= 2);
+    const panel = refs.hint.parentElement;
+    let recap = panel.querySelector('.nz-recap');
+    if (!recap) {
+      recap = ctx.el('details', 'nz-recap');
+      recap.open = true;
+      recap.append(ctx.el('summary', '', 'Round scoring'), ctx.el('div'));
+      panel.append(recap);
+    }
+    recap.hidden = !t.roundRecap;
+    if (t.roundRecap) {
+      const heading = t.roundRecap.reason === 'time' ? 'Time expired.' : 'A Nertz pile was cleared.';
+      recap.lastElementChild.replaceChildren(ctx.el('p', 'hint left', heading), ...t.roundRecap.rows.map(row => {
+        const name = row.seat === t.me ? 'You' : ctx.player(t.seats[row.seat])?.name ?? '?';
+        return ctx.el('p', 'hint left', `${name}: ${row.played} foundation cards (+${row.played}) − ${row.remaining} Nertz cards (−${2 * row.remaining}) = ${row.gain >= 0 ? '+' : ''}${row.gain}.`);
+      }));
+    }
+    if (t.stockCount != null) refs.note.append(ctx.el('div', 'hint', `Your stock: ${t.stockCount} cards · ${t.nertzRemaining} Nertz cards remaining${t.nertzRemaining > 0 && t.nertzRemaining <= 2 ? ' — almost clear!' : ''}`));
+  },
+});

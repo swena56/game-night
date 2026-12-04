@@ -15,6 +15,7 @@ STEP = 1 / 30
 SEND_EVERY = 2
 COUNTDOWN = 3.0
 INTRO = 6.0   # (#247) the first run counts down longer, so there is time to read the briefing card
+FINISH_WINDOW = 20.0   # (#1252) finish countdown once the first diver crosses LENGTH
 COIN_PTS, GEM_PTS, COIN_R = 2, 10, 1.8   # 🪙 coins and 💎 gems hang between the rings: fly through them for points
 DRAFT_GAP, DRAFT_R, DRAFT_BOOST = 8.0, 2.0, 1.12   # 🌬️ tuck in close behind a rival and you ride their slipstream: a bit more speed
 STREAK_EVERY, STREAK_PTS, STREAK_SURGE = 5, 10, 1.5   # 🔥 every 5th ring in a row: bonus points and a short free speed surge
@@ -49,6 +50,15 @@ SLING = 1.25   # boost + current: +25% speed, but you steer at 60%
 # 🎁 at every checkpoint you pick one perk for the next stretch (bots pick at random)
 PERKS = ("magnet", "wide", "shield")   # 🧲 coins and gems pulled from twice as far · ⭕ rings 0.45 wider · 🛡️ blocks the next hit
 MAGNET, WIDE = 1.9, 0.45
+# #2164 more fun
+ALT_EVERY, ALT_OFF, ALT_R, ALT_MULT = 7, 4.3, 0.75, 2.0   # 🔀 a risky twin ring off the line: smaller, double points, a mine beside it
+TUNNEL_LEN, TUNNEL_FLIP, TUNNEL_ACC = 60.0, 12.0, 11.0   # 🌪️ a tunnel where the air shoves left, then right, every 12 units
+BLADE_KINDS, BLADE_OFF, BLADE_RATE, BLADE_R = (7, 8, 9, 10), (-1.75, -0.95, 0.95, 1.75), 1.4, 0.5   # 🌀 a rotating blade gate
+CHARM_PTS = 0          # 🔰 a charm: keeps your combo through one missed ring
+FINAL_GATES = ((-3.6, 15), (0.0, 25), (3.6, 15))   # 🏁 three narrow bonus gates just before the finish
+FINAL_R = 0.9
+SLALOM_N, SLALOM_PTS = 4, 15   # 🔀 four rings in a row on alternate sides of the shaft
+RELAY_HALF = LENGTH / 2
 
 
 def _unit_perp(dx, dz):
@@ -165,9 +175,17 @@ class Flyer:
         self.perk = ""              # 🎁 this stretch's checkpoint perk; "shield" is spent by the next hit
         self.slinging = False
         self.offer = False          # a checkpoint perk choice is waiting
+        self.offer_until = 0.0
         self.angle = self.spin = 0.0     # 🌀 Tube Runner: where on the wall, and how fast you're turning round it
         self.height = self.rise = 0.0    # how far above the wall, and how fast you're rising
         self.jump_at = -9.0
+        self.charm = 0               # 🔰 combo protectors carried
+        self.charms = self.alts = self.slaloms = self.finals = 0
+        self.sides = []              # which side of the shaft the last rings were on (slalom bonus)
+        self.finish_pts = 0
+        self.wait = False            # 🏃 relay: waiting for the teammate to hand over
+        self.track = []              # the last few seconds (depth, x, z) for a photo finish
+        self.recovers = 0
 
 
 class SkyDrop(Game):
@@ -193,16 +211,25 @@ class SkyDrop(Game):
         "Finish order pays 40, 26, 16, 10, 6, then 2. Ring points still decide a messy dive.",
         "🌀 Play style: Tube Runner is a different way to play. You ride the inside of a round tube: left and right turn you round the wall, all the way if you like. Jump (⤴️ button, tap, swipe up, Space or ↑) and you're pulled back to the wall. Jump for the floating rings and gems, and over hazards. Boost with ⚡, B or Shift. There are no air currents, gusts or dark stretches.",
     ]
+    record_defaults = {"mode": "race", "daily": False}   # #2164
     settings_schema = {
         "course": ("Course", [("spire", "🏙️ Cloud Spire"), ("storm", "⛈️ Stormwell"), ("aurora", "🌌 Aurora Shaft")], "spire"),
         "runs": ("Runs", [(1, "1 run"), (3, "3 runs")], 1),
         "level": ("Level", [(0, "📈 Climb each run"), (1, "1 · Open Sky"), (2, "2 · Crosswinds"), (3, "3 · Gauntlet"), (4, "4 · Needle Eye"), (5, "5 · Redline"), (6, "6 · Storm Front"), (7, "7 · Shutters"), (8, "8 · Zero Hour")], 1),
-        "hazards": ("Hazards", [(True, "On"), (False, "Off")], True),
+        "hazards": ("Hazards", [(True, "On"), ("nomines", "On, but no mines"), (False, "Off")], True),
+        "mode": ("Play", [("race", "Race"), ("relay", "🏃 Team relay: partners take a half each (4 or 6 players)"), ("practice", "🧪 Practice: big rings, soft hazards, boosts refill")], "race"),
+        "daily": ("📅 Daily shaft", [(False, "Off"), (True, "On: today's seeded course, the same everywhere")], False),
         "style": ("Play style", [("dive", "🪂 Free dive: steer anywhere in the shaft"), ("runner", "🌀 Tube Runner: ride the wall and jump")], "dive"),
     }
 
     def runner(self):
         return self.s.get("style") == "runner"
+
+    def relay(self):
+        return self.s.get("mode") == "relay" and len(getattr(self, "seats", [])) in (4, 6) and not self.runner()
+
+    def team(self, i):
+        return i % (len(self.seats) // 2) if self.relay() else i
 
     def start(self, seated, rng):
         self.rng = rng
@@ -221,6 +248,12 @@ class SkyDrop(Game):
         self.run += 1
         self.seed = self.rng.randrange(1 << 30)
         r = self.rng
+        if self.s.get("daily"):     # #2164.17 today's course: the same seed in every room
+            import datetime
+            day = datetime.date.today().isoformat()
+            self.day = day
+            r = random.Random(f"skydrop-{day}-{self.run}")
+            self.seed = r.randrange(1 << 30)
         # Every course element is shared and immutable for the whole run.
         self.rings = []
         theme = self.s.get("course", "spire")
@@ -228,6 +261,9 @@ class SkyDrop(Game):
         self.level = CLIMB[min(self.run, len(CLIMB)) - 1] if chosen == 0 else max(1, min(MAX_LEVEL, chosen))   # 📈 0 = climb: 1, 4, 8 over a 3-run match
         lv = LEVELS[self.level]
         self.ring_r = lv["ring_r"]
+        practice = self.s.get("mode") == "practice"
+        if practice:      # #2164.4 a forgiving course to learn tilt and boost on
+            self.ring_r = round(self.ring_r + 0.6, 2)
         depths = list(range(28, int(LENGTH), 18))
         path = _ring_path(r, theme, len(depths))   # 🧩 every run is built from random sections: slalom, spiral, zigzag, ramp...
         for j, d in enumerate(depths):
@@ -253,7 +289,7 @@ class SkyDrop(Game):
                 self.coins.append([gd, gx, gz, 1])
                 self.forks[j] = (gd, gx, gz)
         self.hazards = []
-        if self.s.get("hazards", True) and not self.runner():
+        if self.s.get("hazards", True) and not self.runner() and not practice:
             hazard_gap = 27 if theme == "storm" else 36
             d = 48
             while d < int(LENGTH) - 20:
@@ -262,6 +298,29 @@ class SkyDrop(Game):
                 d += round(hazard_gap * (1 - 0.4 * d / LENGTH))   # 📈 the dive gets busier the deeper you go
             if lv["sets"]:
                 self._set_pieces(r, lv["sets"], lv.get("shutters"))
+            if self.s.get("hazards") == "nomines":    # #2164.10 relaxed: the mines become plain drones
+                for h in self.hazards:
+                    if h[3] == 3:
+                        h[3] = 1
+        # 🔀 #2164.1 risky twin rings, 🔰 #2164.7 charms, 🌪️ #2164.3 a tunnel, 🏁 #2164.13 the final gates
+        self.alts = []
+        if not self.runner():
+            for j in range(ALT_EVERY - 1, len(self.rings) - 2, ALT_EVERY):
+                d, x, z, _ = self.rings[j]
+                side = 1 if x <= 0 else -1
+                ax = round(max(-6.4, min(6.4, x + side * ALT_OFF)), 2)
+                az = round(max(-3.8, min(3.8, z + r.uniform(-1, 1))), 2)
+                self.alts.append([d, ax, az, ALT_MULT, j])
+                if self.s.get("hazards", True) and not practice:
+                    self.hazards.append([d - 3, round(ax + side * 1.9, 2), az, 1, r.uniform(0, math.tau)])
+            self.hazards.sort(key=lambda h: h[0])
+            for j in range(4, len(self.rings) - 1, 9):
+                a, b = self.rings[j], self.rings[j + 1]
+                self.coins.append([round((a[0] + b[0]) / 2 + 4, 2), round((a[1] + b[1]) / 2, 2), round((a[2] + b[2]) / 2, 2), 2])
+        self.coins.sort(key=lambda c: c[0])
+        t0 = round(LENGTH * r.uniform(0.42, 0.55), 1)
+        self.tunnels = [] if self.runner() else [[t0, round(t0 + TUNNEL_LEN, 1), r.choice((-1, 1))]]
+        self.finals = [] if self.runner() else [[LENGTH - 14, gx, 0.0, pts] for gx, pts in FINAL_GATES]
         if self.runner():   # 🌀 its own course, all on or just above the tube's wall
             tube.build(self, r, depths, self.level)
             self.ring_r = round(lv["ring_r"] * tube.RING_SCALE, 2)
@@ -287,6 +346,12 @@ class SkyDrop(Game):
             self.streams.append([d, r.uniform(-5, 5), r.uniform(-3, 3), r.choice([-1, 1]), r.uniform(-1, 1)])
         lanes = [(-2.2 + i * 4.4 / max(1, len(self.seats) - 1)) for i in range(len(self.seats))]
         self.flyers = [Flyer(lanes[i]) for i in range(len(self.seats))]
+        if self.relay():     # 🏃 #2164.6 the second half of each team waits at the handover
+            half = len(self.seats) // 2
+            for i in range(half, len(self.seats)):
+                self.flyers[i].wait = True
+                self.flyers[i].depth = RELAY_HALF
+        self.photo = None
         for i, pid in enumerate(self.seats):
             p = self.room.players.get(pid)
             if not p or p.eliminated:
@@ -300,6 +365,7 @@ class SkyDrop(Game):
         self.last = now
         self.frames = 0
         self.finished = []
+        self.finish_at = None
         self.events = []
         self.ev_seq = 0
         self.race_started = self.go_at
@@ -313,7 +379,7 @@ class SkyDrop(Game):
             a, b = self.rings[j - 1], self.rings[j]
             d = b[0] - 6
             lx, lz = _line_xz(a, b, d)
-            kind = r.choice(("corridor", "pendulum", "field", "shutter") if shutters else ("corridor", "pendulum", "field"))
+            kind = r.choice(("corridor", "pendulum", "field", "shutter", "rotor") if shutters else ("corridor", "pendulum", "field", "rotor"))
             self.hazards = [h for h in self.hazards if abs(h[0] - d) > 12]
             if kind == "corridor":
                 for side in (-1, 1):
@@ -324,6 +390,10 @@ class SkyDrop(Game):
                     self.hazards.append([d, round(lx + side * 3.2, 2), round(lz, 2), k, ph])
             elif kind == "pendulum":
                 self.hazards.append([d, round(lx, 2), round(lz, 2), PENDULUM_KIND, r.uniform(0, math.tau)])
+            elif kind == "rotor":     # #2164.8 a spinning blade across the ring line; the open side turns round with it
+                ph = r.uniform(0, math.tau)
+                for k in BLADE_KINDS:
+                    self.hazards.append([d, round(lx, 2), round(lz, 2), k, ph])
             else:
                 for off in (-5.6, -3.0, 3.0, 5.6):
                     if abs(lx + off) <= 8.0:
@@ -333,6 +403,12 @@ class SkyDrop(Game):
     def seat(self, p):
         return self.seats.index(p.id) if p.id in self.seats else None
 
+    def on_leave(self, p):
+        i = self.seat(p)
+        if i is not None and i < len(self.flyers) and not self.flyers[i].done_at:
+            self.flyers[i].done_at = time.time()
+        super().on_leave(p)
+
     def act(self, p, a):
         raise GameError("Steer by dragging and tap ⚡ to boost.")
 
@@ -341,6 +417,8 @@ class SkyDrop(Game):
         if i is None or p.eliminated:
             raise GameError("You're watching this run.")
         f = self.flyers[i]
+        if f.wait:
+            raise GameError("Your teammate is still diving: you take over halfway.")
         for key in ("sx", "sz"):
             value = a.get(key)
             if value is not None:
@@ -358,6 +436,13 @@ class SkyDrop(Game):
             tube.jump(f, time.time())
         if a.get("boost") is True:
             now = time.time()
+            if self.stage == "race" and f.done_at == 0 and now < f.stun_until and f.boosts:
+                # #2164.14 a boost spent while knocked about: you shake it off at once
+                f.boosts -= 1
+                f.stun_until = now
+                f.recovers += 1
+                self.event(now, "recover", i)
+                return
             if self.stage == "race" and f.done_at == 0 and now >= f.boost_cool and f.boosts:
                 f.boosts -= 1
                 f.boost_until = now + 1.25
@@ -391,6 +476,11 @@ class SkyDrop(Game):
             elapsed = max(0.0, at - self.race_started)
             x += math.sin(elapsed * 1.9 + phase) * 4.4
             z += math.cos(elapsed * 1.3 + phase) * 0.6
+        if kind in BLADE_KINDS:     # 🌀 one blade of a rotating gate round the ring's centre
+            a = max(0.0, at - self.race_started) * BLADE_RATE + phase
+            off = BLADE_OFF[kind - BLADE_KINDS[0]]
+            x += math.cos(a) * off
+            z += math.sin(a) * off * 0.8
         return x, z
 
     def frame(self, now):
@@ -427,7 +517,7 @@ class SkyDrop(Game):
         self.frames += 1
         if self.frames % SEND_EVERY == 0:
             self.broadcast(now)
-        if all(f.done_at or not self.active(i) for i, f in enumerate(self.flyers)) or now - self.race_started > 100:
+        if all(f.done_at or not self.active(i) for i, f in enumerate(self.flyers)) or (self.finish_at is not None and now >= self.finish_at) or now - self.race_started > 100:
             self.end_run(now)
             return True
         # The seat chips show live points (meta); refresh the full views when they change, at most once a second.
@@ -447,9 +537,11 @@ class SkyDrop(Game):
 
     def simulate(self, dt, now):
         for i, f in enumerate(self.flyers):
-            if not self.active(i) or f.done_at:
+            if not self.active(i) or f.done_at or f.wait:
                 continue
             prev_depth, prev_x, prev_z = f.depth, f.x, f.z
+            if self.s.get("mode") == "practice" and f.boosts < 3 and now >= f.boost_cool + 2:
+                f.boosts = 3      # 🧪 practice: boosts come back
             if now < f.stun_until:
                 f.depth = min(LENGTH, f.depth + 4.2 * dt)
                 if self.runner():   # stunned: still falls back to the wall
@@ -473,6 +565,12 @@ class SkyDrop(Game):
                         k = (1 - dd / 9) * (1 - dist / 4) * current_scale
                         ax += dx * 8 * k
                         az += dz * 8 * k
+                for ti, (t0, t1, tdir) in enumerate(getattr(self, "tunnels", [])):   # 🌪️ #2164.3 / .12
+                    if f.gust_warned < 100 + ti and f.depth >= t0 - GUST_WARN:
+                        f.gust_warned = 100 + ti
+                        self.event(now, "tunnel", i)
+                    if t0 <= f.depth < t1:
+                        ax += tdir * TUNNEL_ACC * (1 if int((f.depth - t0) // TUNNEL_FLIP) % 2 == 0 else -1)
                 for gi, (g0, g1, gdir) in enumerate(self.gusts):   # 💨
                     if gi > f.gust_warned and f.depth >= g0 - GUST_WARN:
                         f.gust_warned = gi
@@ -517,9 +615,21 @@ class SkyDrop(Game):
                     x, z = self.ring_position(ri, now - dt + t * dt)
                     cross_x = prev_x + (f.x - prev_x) * t
                     cross_z = prev_z + (f.z - prev_z) * t
-                    if math.hypot(cross_x - x, cross_z - z) <= self.ring_r + (WIDE if f.perk == "wide" else 0):
+                    alt = next((q for q in getattr(self, "alts", []) if q[4] == ri), None)
+                    hit_alt = alt is not None and math.hypot(cross_x - alt[1], cross_z - alt[2]) <= ALT_R + (WIDE if f.perk == "wide" else 0)
+                    if hit_alt:
+                        x, z, mult = alt[1], alt[2], alt[3]
+                        f.alts += 1
+                        self.event(now, "alt", i)
+                    if hit_alt or math.hypot(cross_x - x, cross_z - z) <= self.ring_r + (WIDE if f.perk == "wide" else 0):
                         f.combo += 1
                         f.rings += 1
+                        f.sides = (f.sides + [1 if x > 0.6 else -1 if x < -0.6 else 0])[-SLALOM_N:]
+                        if len(f.sides) == SLALOM_N and 0 not in f.sides and all(f.sides[k] != f.sides[k + 1] for k in range(SLALOM_N - 1)):
+                            f.score += SLALOM_PTS     # 🔀 #2164.18
+                            f.slaloms += 1
+                            f.sides = []
+                            self.event(now, "slalom", i)
                         pts = (10 + min(10, (f.combo - 1) * 2)) * mult * LEVELS[self.level].get("pts", 1.0)
                         if math.hypot(cross_x - x, cross_z - z) <= self.ring_r * 0.3:   # 🎯 dead centre pays half again
                             pts *= 1.5
@@ -530,13 +640,22 @@ class SkyDrop(Game):
                             f.score += STREAK_PTS
                             f.surge_until = now + STREAK_SURGE
                             self.event(now, "streak", i)
+                    elif f.charm and f.combo:
+                        f.charm -= 1          # 🔰 the charm keeps the combo alive
+                        self.event(now, "charmsave", i)
                     else:
                         f.combo = 0
+                        f.sides = []
             for d, x, z, kind in self.coins:
                 if prev_depth < d <= f.depth:
                     t = (d - prev_depth) / max(1e-9, f.depth - prev_depth)
                     if math.hypot(prev_x + (f.x - prev_x) * t - x, prev_z + (f.z - prev_z) * t - z) <= COIN_R * (MAGNET if f.perk == "magnet" else 1):
-                        if kind:
+                        if kind == 2:
+                            if f.charm < 1:
+                                f.charm = 1
+                                f.charms += 1
+                                self.event(now, "charm", i)
+                        elif kind:
                             f.gems += 1
                             f.score += GEM_PTS
                             self.event(now, "gem", i)
@@ -550,7 +669,7 @@ class SkyDrop(Game):
                 hit_x = prev_x + (f.x - prev_x) * t
                 hit_z = prev_z + (f.z - prev_z) * t
                 hazard_x, hazard_z = self.hazard_position(d, x, z, kind, phase, now - dt + t * dt)
-                hz_r = 1.55 if kind == 0 else 1.15 if kind == 3 else 1.3 if kind == PENDULUM_KIND else 1.25
+                hz_r = 1.55 if kind == 0 else 1.15 if kind == 3 else 1.3 if kind == PENDULUM_KIND else BLADE_R if kind in BLADE_KINDS else 1.25
                 hz_d = math.hypot(hit_x - hazard_x, hit_z - hazard_z)
                 if crossed and now >= f.stun_until and hz_r <= hz_d < hz_r + GRAZE:   # 😮‍💨 a close call pays
                     f.score += GRAZE_PTS
@@ -578,14 +697,52 @@ class SkyDrop(Game):
                 f.boosts = 3
                 f.perk = ""
                 f.offer = True
-                if not self.room.players.get(self.seats[i]) or self.room.players[self.seats[i]].bot:
-                    f.perk, f.offer = self.rng.choice(PERKS), False
+                f.offer_until = now + 5.0
+                p = self.room.players.get(self.seats[i])
+                if not p or p.bot:
+                    f.perk, f.offer = self.bot_perk(p.bot if p else "normal"), False
                 self.event(now, "checkpoint", i)
+            if f.offer and now >= getattr(f, "offer_until", 0):   # #1249: auto-pick perk if unchosen after 5s
+                f.perk, f.offer = self.rng.choice(PERKS), False
+                self.event(now, "perk", i)
+            for fd, gx, gz, gp in getattr(self, "finals", []):     # 🏁 #2164.13 one of the narrow bonus gates
+                if prev_depth < fd <= f.depth:
+                    t = (fd - prev_depth) / max(1e-9, f.depth - prev_depth)
+                    if math.hypot(prev_x + (f.x - prev_x) * t - gx, prev_z + (f.z - prev_z) * t - gz) <= FINAL_R:
+                        f.score += gp
+                        f.finals += gp
+                        self.event(now, "finalgate", i)
+            f.track = (f.track + [[round(f.depth, 2), round(f.x, 2), round(f.z, 2), round(now, 3)]])[-90:]
+            if self.relay() and f.depth >= RELAY_HALF and i < len(self.seats) // 2 and not f.done_at:
+                # 🏃 the handover: this half's diver is done, the partner takes over from here
+                mate = self.flyers[i + len(self.seats) // 2]
+                f.done_at = now
+                mate.wait = False
+                mate.x, mate.z, mate.vx, mate.vz = f.x, f.z, f.vx, f.vz
+                mate.combo, mate.charm = f.combo, f.charm
+                self.event(now, "handover", i + len(self.seats) // 2)
+                continue
             if f.depth >= LENGTH:
                 f.depth = LENGTH
                 f.done_at = now - dt + max(0.0, LENGTH - prev_depth) / max(1e-9, f.depth - prev_depth) * dt
                 self.finished.append(i)
+                if self.finish_at is None:
+                    self.finish_at = min(self.race_started + 100.0, now + FINISH_WINDOW)
                 self.event(now, "finish", i)
+
+    def bot_perk(self, level):
+        """(#1255) Level-aware perk selection for bots: shield for dense hazards (5+), wide for tight rings (8), magnet early."""
+        if level == "easy":
+            return self.rng.choice(PERKS)
+        if self.level >= 8:
+            pool = ("wide", "wide", "wide", "shield") if level == "hard" else ("wide", "shield", "magnet")
+        elif self.level >= 5:
+            pool = ("shield", "shield", "wide") if level == "hard" else ("shield", "wide", "magnet")
+        elif self.level >= 3:
+            pool = ("wide", "shield", "magnet")
+        else:
+            pool = ("magnet", "magnet", "wide") if level == "hard" else PERKS
+        return self.rng.choice(pool)
 
     def bot_think(self, i, level, now):
         f = self.flyers[i]
@@ -614,15 +771,26 @@ class SkyDrop(Game):
                 if f.fork_go:
                     x, z = fk[1], fk[2]
                     f.aim_dx = f.aim_dz = 0.0
-            if level != "easy":   # 🪟 a shutter about to be shut when we get there: go round it (the ring is forgone), else thread the gap
+            if level != "easy":   # 🪟/🕰️/💥 dodge shutters, pendulums, and mines on our line ahead
                 for h in self.hazards:
-                    if h[3] == SHUT_KINDS[0] and 0 < h[0] - f.depth < 18:
+                    if not (0 < h[0] - f.depth < 18):
+                        continue
+                    if h[3] == SHUT_KINDS[0]:
                         at = now + (h[0] - f.depth) / 12.5
                         if self.hazard_position(*h[:3], h[3], h[4], at)[0] > h[1] + SHUT_AMP * 0.5 - 0.01:   # jaws more than half shut
                             cx = h[1] + 3.2
                             x = max(-7.4, min(7.4, cx + (5.6 if cx <= 0 else -5.6)))
                             f.aim_dx = 0.0
                         break
+                    if h[3] in (3, PENDULUM_KIND):
+                        at = now + (h[0] - f.depth) / 12.5
+                        hx, hz = self.hazard_position(*h[:3], h[3], h[4], at)
+                        clearance = 2.2 if h[3] == PENDULUM_KIND else 2.0
+                        if math.hypot(x - hx, z - hz) < clearance:
+                            side = 1 if (x > hx or (x == hx and hx <= 0)) else -1
+                            x = max(-7.4, min(7.4, hx + side * (clearance + 0.8)))
+                            f.aim_dx = 0.0
+                            break
             x += f.aim_dx
             z += f.aim_dz
             # Lead toward ring to account for steering inertia.
@@ -642,10 +810,21 @@ class SkyDrop(Game):
             f.done_at, f.place = now + place * 1e-4, len(self.finished) + place + 1
             self.finished.append(i)
         self.finished.sort(key=lambda i: (self.flyers[i].done_at, self.seats[i]))
+        # 📸 #2164.16 the closest finish: the two finishers nearest in time, with their last seconds
+        fin = [i for i in self.finished if self.flyers[i].depth >= LENGTH]
+        best = None
+        for a, b in zip(fin, fin[1:]):
+            gap = self.flyers[b].done_at - self.flyers[a].done_at
+            if best is None or gap < best[0]:
+                best = (gap, a, b)
+        if best and best[0] < 3:
+            self.photo = {"gap": round(best[0], 3), "who": [best[1], best[2]],
+                          "tracks": [[q for q in self.flyers[k].track if q[0] >= LENGTH - 60] for k in (best[1], best[2])]}
         for place, i in enumerate(self.finished, 1):
             f = self.flyers[i]
             f.place = place
-            f.score += max(0, 18 - 3 * (place - 1))
+            f.finish_pts = max(0, 18 - 3 * (place - 1))
+            f.score += f.finish_pts
             if self.level >= 3 and f.done_at and f.depth >= LENGTH:   # 🏅 a dive with no hits, 🥈 with one
                 if f.hits == 0:
                     f.score += MEDAL_PERFECT
@@ -669,6 +848,16 @@ class SkyDrop(Game):
 
     def finish_match(self):
         live = [i for i in range(len(self.seats)) if self.active(i)] or list(range(len(self.seats)))
+        if self.relay():
+            half = len(self.seats) // 2
+            tot = {t: self.points[t] + self.points[t + half] for t in range(half)}
+            top = max(tot.values())
+            win = [t for t, v in tot.items() if v == top]
+            if len(win) == 1:
+                t = win[0]
+                return self.room.finish(None, f"🏃 Team {self.player_name(t)} & {self.player_name(t + half)} win the relay with {top} points!",
+                                        team_winner_ids=[self.seats[t], self.seats[t + half]])
+            return self.room.finish(None, f"🏃 The relay ends in a tie at {top} points.", draw=True)
         top = max(self.points[i] for i in live)
         winners = [i for i in live if self.points[i] == top]
         winner = self.room.players.get(self.seats[winners[0]]) if len(winners) == 1 else None
@@ -681,9 +870,16 @@ class SkyDrop(Game):
         return {"stage": self.stage, "run": self.run, "runs": self.runs, "go": self.go_at,
                 "time": now, "raceStarted": self.race_started, "style": "runner" if self.runner() else "dive", "wall": tube.WALL, "length": LENGTH, "seed": self.seed, "course": self.s.get("course", "spire"), "level": self.level, "levelName": LEVELS[self.level]["name"], "ringR": self.ring_r, "ramp": LEVELS[self.level]["ramp"], "steer": [STEER_X, STEER_Z, STEER_RESPONSE, tube.TURN], "drifts": self.drifts, "dark": self.dark,
                 "rings": self.rings, "hazards": self.hazards, "streams": self.streams, "gusts": self.gusts, **({"coins": self.coins} if full else {}),
-                "finished": self.finished, "events": self.events,
+                "alts": getattr(self, "alts", []), "tunnels": getattr(self, "tunnels", []), "finals": getattr(self, "finals", []),
+                "relay": self.relay(), "day": getattr(self, "day", None), "practice": self.s.get("mode") == "practice",
+                "photo": getattr(self, "photo", None) if self.stage == "results" else None,
+                "breakdown": [{"rings": f.rings, "coins": f.coins, "gems": f.gems, "alts": f.alts, "charms": f.charms, "slaloms": f.slaloms,
+                               "finals": f.finals, "grazes": f.grazes, "hits": f.hits, "finish": f.finish_pts, "score": f.score}
+                              for f in self.flyers] if self.stage == "results" else None,
+                "finished": self.finished, "finishAt": self.finish_at, "events": self.events,
                 "flyers": [[f.depth, f.x, f.z, f.vx, f.vz, f.score, f.rings, f.combo,
-                            f.boosts, f.done_at, f.place, f.stun_until, f.hits, f.boost_until, f.perk, f.offer] for f in self.flyers],
+                            f.boosts, f.done_at, f.place, f.stun_until, f.hits, f.boost_until, f.perk, f.offer, round(f.surge_until, 2), int(f.drafting), int(f.slinging),
+                            f.charm, int(f.wait)] for f in self.flyers],
                 "points": self.points, "ringTotals": self.ring_totals}
 
     def view(self, p):

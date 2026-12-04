@@ -1,5 +1,24 @@
 UI.gops = CardTable.screen('gops', {
   decorate(t, refs, ctx) {
+    let strip = refs.note.parentElement.querySelector('.gops-remaining');
+    if (!strip) {
+      strip = ctx.el('div', 'gops-remaining');
+      refs.note.after(strip);
+    }
+    strip.replaceChildren();
+    strip.hidden = t.me == null;
+    if (t.me != null) {
+      strip.append(ctx.el('b', '', 'Your bids: '));
+      const hand = new Set((t.hand || []).map(card => card[0]));
+      for (const rank of 'A23456789TJQK') {
+        const locked = t.myBid?.[0] === rank;
+        const status = locked ? 'locked in' : hand.has(rank) ? 'available' : 'spent';
+        const item = ctx.el('span', `gops-rank ${status.replace(' ', '-')}`, rank === 'T' ? '10' : rank);
+        item.title = `${item.textContent}: ${status}`;
+        item.setAttribute('aria-label', item.title);
+        strip.append(item);
+      }
+    }
     const entries = t.bidHistory || [];
     const panel = refs.hint.parentElement;
     let details = panel.querySelector('.gops-history');

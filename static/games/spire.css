@@ -34,11 +34,26 @@
 .sp-nextbox { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .sp-nextbox canvas { width: 48px; height: 48px; background: #0b0918; border-radius: 6px; }
 .sp-rivals { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; }
+.rival.danger { border-color: #ef476f; box-shadow: 0 0 10px #ef476f66; }
 .sp-junk { position: absolute; left: 6px; bottom: 6px; width: 14px; height: calc(var(--n, 1) * 8%); min-height: 16px; border-radius: 7px;
   background: repeating-linear-gradient(0deg, #ef476f 0 6px, #b5174a 6px 8px); box-shadow: 0 0 10px #ef476f99; transition: height .2s; pointer-events: none; }
 .sp-junk::after { content: '🧱' attr(data-n); position: absolute; left: 18px; bottom: 0; font: 700 14px system-ui, sans-serif; color: #ffb3c6; white-space: nowrap; }
 .sp-junk.soon { animation: spJunk .3s infinite alternate; }
+.sp-jbar { display: block; position: relative; left: 18px; margin-bottom: 3px; padding: 1px 6px; border-radius: 4px; font: 700 11px system-ui, sans-serif; color: #fff; white-space: nowrap; background: linear-gradient(90deg, #ef476f calc(var(--p, 0) * 100%), #181c2c88 0); }
 body.calm .sp-junk.soon { animation: none; }
 body.focus .spire-wrap { max-width: 900px; }
 body.focus .spire-stage { height: max(240px, calc(var(--room) - 70px)); }
 .spire-stage.flat, body.focus .spire-stage.flat { height: auto; aspect-ratio: var(--sp-ar, .6); max-height: max(260px, calc(var(--room) - 120px)); margin: 0 auto; }
+/* #2163 more fun */
+.sp-upgrade em { display: block; font-style: normal; font-size: 11px; opacity: .85; margin-top: 2px; color: #ffe08a; }
+.rival.pick { cursor: pointer; }
+.rival.target { outline: 2px solid #ff4a5a; }
+.sp-duel, .sp-best { margin-top: 8px; }
+.sp-duel { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sp-duel h3, .sp-best h3 { width: 100%; margin: 0 0 4px; font-size: 14px; }
+.sp-dcard { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sp-dcard canvas { width: 108px; image-rendering: pixelated; background: #ffffff08; border-radius: 4px; }
+.sp-best canvas { width: 144px; image-rendering: pixelated; background: #ffffff08; border-radius: 4px; display: block; margin: 4px auto; }
+.sp-opts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.sp-opts .on { outline: 2px solid var(--accent); }
+#spNext1, #spNext2 { opacity: .8; }

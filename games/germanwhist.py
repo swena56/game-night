@@ -49,6 +49,7 @@ class GermanWhist(TrickGame):
         self.phase = 1
         self.got = None
         self.lastwin = None
+        self.hand_recap = None
         self.room.add_log(f"🃏 Hand {self.hand_no}: {pretty(self.stock[0])} turned, {SUIT_NAME[self.trump]} are trumps.")
         self.leader = 1 - self.leader
         self.start_tricks(self.leader)
@@ -91,6 +92,7 @@ class GermanWhist(TrickGame):
         self.scores[w] += diff
         if getattr(self, "lastwin", None) is not None:
             self.scores[self.lastwin] += 1
+        self.hand_recap = {"counts": [a, b], "winner": w, "difference": diff, "lastwin": getattr(self, "lastwin", None)}
         if max(a, b) == 13 and self.pl(w):
             self.award(self.pl(w), "slam")
         self.room.add_log(f"🧮 {self.nm(0)} {a} – {b} {self.nm(1)}: {self.nm(w)} +{diff}" + (f", {self.nm(self.lastwin)} +1 last trick" if getattr(self, "lastwin", None) is not None else "") + ".", "big")
@@ -116,9 +118,19 @@ class GermanWhist(TrickGame):
         t.update(self.trick_view(p, i))
         if self.phase == 1 and self.stock:
             t["piles"] = [{"cards": [self.stock[0]], "count": len(self.stock), "glow": True, "label": "Up for grabs", "corner": True}]
-            t["note"] = f"Win this trick to take {pretty(self.stock[0])}; the loser gets a hidden card."
+            pairs = len(self.stock) // 2
+            t["note"] = (f"Stock phase — {pairs} card pair{'s' if pairs != 1 else ''} left. "
+                         f"Win this uncounted trick to take {pretty(self.stock[0])}; the loser gets a hidden card.")
         elif self.phase == 2:
-            t["note"] = f"These tricks count: you {self.counted[i] if i is not None else '-'}, them {self.counted[1 - i] if i is not None else '-'}."
+            scores = f"you {self.counted[i]}, them {self.counted[1 - i]}" if i is not None else f"{self.nm(0)} {self.counted[0]}, {self.nm(1)} {self.counted[1]}"
+            t["note"] = f"Stock exhausted — counting phase: tricks count now ({scores})."
+        recap = getattr(self, "hand_recap", None)
+        if recap:
+            counts = recap["counts"]
+            last = recap["lastwin"]
+            bonus = f"{self.nm(last)} +1 for the last trick" if last is not None else "no last-trick bonus"
+            t["note"] = (f"Hand recap: {self.nm(0)} {counts[0]} counted tricks, {self.nm(1)} {counts[1]}; "
+                         f"{self.nm(recap['winner'])} +{recap['difference']} for the difference; {bonus}.")
         if self.got and i is not None and self.got["seat"] != i and self.phase == 1:
             pass
         return t

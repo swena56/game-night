@@ -7,7 +7,7 @@
 // duel, the slow-mo finish and round ends as numbered events ("ev").
 UI.tops = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null;
-  let keyDown = null, keyUp = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set();
+  let keyDown = null, keyUp = null, blur = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set();
   let lastSeq = -1, flash = null, lastCd = 0, sideAt = 0, outSeen = [], slowAmt = 0, roundSeen = 0;
   const PICK_ICON = ['⚖️', '⚔️', '🛡️', '🌀'];
   const PICKUP = { spin: ['⚡', '#ffe066'], heavy: ['⚓', '#c9b8ff'], turbo: ['💨', '#5ff2ff'] };
@@ -25,7 +25,7 @@ UI.tops = (() => {
         <div class="lr-banner" id="tpBanner" hidden></div>
         <div class="lr-banner small tp-flash" id="tpFlash" hidden></div>
         <div class="tp-stick" id="tpStick" hidden><span></span></div></div>
-      <div class="tp-bar"><div class="tp-pick" id="tpPick" hidden></div><span id="tpInfo" class="hint"></span><span class="tp-spin" id="tpSpin"><i></i></span>
+      <div class="tp-bar"><div><div class="tp-pick" id="tpPick" hidden></div><small id="tpMatchup" class="hint" hidden>⚔️ Attack &gt; 🌀 Stamina &gt; 🛡️ Defense &gt; ⚔️ Attack</small></div><span id="tpInfo" class="hint"></span><span class="tp-spin" id="tpSpin"><i></i></span>
         <button id="tpRev" class="tp-rev" hidden><i></i><span>🌀 Rev</span></button><button id="tpBtn" class="primary">🚀 Launch</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="tpSeats"></div>
       <p class="hint left">Pick a top, then tap 🚀 when the meter is high. Drag anywhere to steer, tap to dash (hit someone straight after for a 💥 smash), and 🌀 Rev when its meter is full. Keyboard: WASD / arrows, Space, R.</p></div>`;
@@ -37,6 +37,7 @@ UI.tops = (() => {
     $('tpPick').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) pick(b.dataset.k); });
     const stage = $('tpStage');
     stage.addEventListener('pointerdown', (e) => {
+      if (!playing() || snap?.st !== 'spin') return;
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
       showStick(e.clientX, e.clientY, 0, 0);
@@ -50,9 +51,9 @@ UI.tops = (() => {
       showStick(drag.x, drag.y, dx, dy);
       setStick(dx / STICK_PX, dy / STICK_PX);
     });
-    const up = () => {
+    const up = (e) => {
       if (!drag) return;
-      if (!drag.moved && performance.now() - drag.at < 300) press();
+      if (e.type === 'pointerup' && !drag.moved && performance.now() - drag.at < 300) press();
       drag = null; $('tpStick').hidden = true;
       setStick(0, 0, true);
     };
@@ -60,12 +61,14 @@ UI.tops = (() => {
     stage.addEventListener('pointercancel', up);
     keyDown = (e) => {
       if (e.target?.closest?.('input, textarea, select')) return;
-      if (KEYS[e.code]) { e.preventDefault(); keys.add(e.code); keyStick(); }
+      if (KEYS[e.code]) { if (snap?.st !== 'spin' || !playing()) return; e.preventDefault(); keys.add(e.code); keyStick(); }
       else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); }
       else if (e.code === 'KeyR') { e.preventDefault(); if (!e.repeat) rev(); }
       else if (/^Digit[1-4]$/.test(e.code) && snap?.st !== 'spin') { const k = V()?.kinds?.[+e.code.slice(5) - 1]; if (k) pick(k[0]); }
     };
     keyUp = (e) => { if (keys.delete(e.code)) keyStick(); };
+    blur = () => { keys.clear(); drag = null; const indicator = $('tpStick'); if (indicator) indicator.hidden = true; setStick(0, 0, true); };
+    addEventListener('blur', blur);
     addEventListener('keydown', keyDown);
     addEventListener('keyup', keyUp);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
@@ -77,9 +80,9 @@ UI.tops = (() => {
   }
 
   function unmount() {
-    cancelAnimationFrame(raf); ro?.disconnect(); clearTimeout(stickT);
+    cancelAnimationFrame(raf); ro?.disconnect(); clearTimeout(stickT); stickT = 0;
     window.Snd?.bed('tops.hum').set(0);
-    removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
+    removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp); removeEventListener('blur', blur);
     gl?.dispose(); gl = null; flat = null;
   }
 
@@ -105,13 +108,13 @@ UI.tops = (() => {
   let stickT = 0;
   function sendStick() {
     clearTimeout(stickT); stickT = 0;
-    if (!playing()) return;
+    if (!playing() || snap?.st !== 'spin') return;
     sentAt = performance.now();
     ctx.input({ sx: +stick[0].toFixed(3), sy: +stick[1].toFixed(3) });
   }
   function setStick(x, y, force = false) {
     stick = [x, y];
-    if (!playing()) return;
+    if (!playing() || snap?.st !== 'spin') { clearTimeout(stickT); stickT = 0; return; }
     const wait = 40 - (performance.now() - sentAt);
     if (force || wait <= 0) sendStick();
     else if (!stickT) stickT = setTimeout(sendStick, wait);
@@ -130,7 +133,7 @@ UI.tops = (() => {
     ctx.input({ btn: 'rev' }, true); ctx.buzz?.(10);
   }
   function pick(k) {
-    if (!playing() || !snap || snap.st === 'spin') return;
+    if (!playing() || !snap || snap.st === 'spin' || (snap.st === 'launch' && snap.t[me()]?.[7] >= 0)) return;
     ctx.input({ pick: k }, true);
     const i = V().kinds.findIndex((x) => x[0] === k);
     if (i >= 0 && snap.t[me()]) { snap.t[me()][9] = i; renderSide(); }
@@ -157,6 +160,7 @@ UI.tops = (() => {
     const was = snap?.st, rd = snap?.rd;
     snap = { st: d.st, rd: d.rd, go: d.go, tl: d.tl, mt: d.mt, t: d.t, sp: d.sp, res: d.res, rt: d.rt || 0, ar: d.ar || 'classic', bm: d.bm || [], sr: d.sr ?? 99, sl: d.sl || 0, fx: d.fx || [0, 0] };
     gotAt = performance.now();
+    if (was === 'spin' && d.st !== 'spin') { keys.clear(); drag = null; stick = [0, 0]; clearTimeout(stickT); stickT = 0; const indicator = $('tpStick'); if (indicator) indicator.hidden = true; }
     Object.assign(V(), { st: d.st, rd: d.rd, t: d.t, sp: d.sp, res: d.res, ar: snap.ar, bm: snap.bm, sr: snap.sr });
     if (d.rd !== roundSeen && d.st === 'launch') { roundSeen = d.rd; const a = V().arenas?.[snap.ar]; if (a && rd != null) showFlash(`${a[0]} ${a[1]}`, 2200); }
     if (rd !== d.rd) { disp.length = 0; outSeen = []; }
@@ -258,7 +262,7 @@ UI.tops = (() => {
       ctx.sfx?.('tickfast');
       showFlash(a.includes(i) ? `⚔️ Final duel: you v ${nameOf(a[0] === i ? a[1] : a[0])}!` : `⚔️ Final duel: ${nameOf(a[0])} v ${nameOf(a[1])}`, 1800);
     } else if (kind === 'slow') {
-      ctx.sfx?.('cheer');
+      ctx.sfx?.(a[1] === i ? 'bad' : 'cheer');
       gl?.shake(0.3);
     } else if (kind === 'dash') {
       SN.dash(...at(a[0]));
@@ -318,8 +322,10 @@ UI.tops = (() => {
     // pick a top before the launch (between rounds and during the countdown)
     const pk = $('tpPick'), picking = snap.st !== 'spin' && S.phase === 'playing' && v.kinds;
     pk.hidden = !picking;
+    $('tpMatchup').hidden = !picking;
     if (picking) {
-      const want = v.kinds.map(([k, ic, nm], n) => `<button data-k="${k}" class="${n === (mine[9] ?? 0) ? 'on' : ''}" title="${nm}">${ic}<small>${nm}</small></button>`).join('');
+      const locked = snap.st === 'launch' && mine[7] >= 0;
+      const want = v.kinds.map(([k, ic, nm], n) => `<button data-k="${k}" class="${n === (mine[9] ?? 0) ? 'on' : ''}" title="${locked ? 'Top locked after launch' : nm}" ${locked ? 'disabled' : ''}>${ic}<small>${nm}</small></button>`).join('');
       if (pk.dataset.html !== want) { pk.innerHTML = want; pk.dataset.html = want; }
     }
     $('tpRev').hidden = snap.st !== 'spin';
@@ -734,6 +740,13 @@ UI.tops = (() => {
     const shake = (a) => GL3.shake(camera, a);
     function dispose() {
       for (const p of pops) killPop(p);
+      for (const o of sparkObjs.values()) {
+        scene.remove(o, o.userData.glow);
+        o.userData.glow.material.dispose();
+      }
+      sparkObjs.clear();
+      for (const geo of [sparkGeo, heavyGeo, turboGeo]) geo.dispose();
+      for (const mat of Object.values(sparkMats)) mat.dispose();
       scene.traverse((o) => { o.geometry?.dispose?.(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) { m.map?.dispose?.(); m.dispose?.(); } });
       stg.dispose(); renderer.dispose(); renderer.domElement.remove(); trailMat.dispose();
     }

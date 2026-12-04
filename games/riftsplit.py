@@ -84,6 +84,14 @@ NEAR = 0.8          # an orb this close to a growing tip (cells) counts as a nea
 CLOSE_BONUS = 25
 HOLD_SECS = 2.1     # a 3-2-1 before every level, orbs frozen
 BOT = {"easy": (1.6, 2), "normal": (0.9, 8), "hard": (0.6, 22)}   # seconds between walls, candidates to simulate
+# #2178 more fun: the splitter orb, a fast orb that joins mid-level (warned first), the wall-speed pickup, the bonus
+# pocket, dividing every orb into its own pocket, limited walls
+SPLIT_LEVEL, SPLIT_WARN, SPLIT_AT, SPLIT_SLOW = 4, 10.0, 13.0, 0.75
+FAST_LEVEL, FAST_WARN, FAST_AT, FAST_X = 7, 12.0, 15.0, 1.35
+FAST_GROW, FAST_SECS = 1.6, 10.0
+POCKET, POCKET_PTS = 3, 200
+DIVIDE_PTS = 300
+PRACTICE_SPEED = 3.6
 
 
 RUSH_EVERY, RUSH_STEP, RUSH_MAX = 10.0, 0.08, 0.6   # overtime: every 10 s the orbs get 8% faster, up to +60%
@@ -108,8 +116,12 @@ def ball_speed(level):
 class Board:
     timed, elapsed, rush = False, 0.0, 1.0   # boards saved before the level clock run without one
 
-    def __init__(self, rng, level=1, score=0, timed=True):
+    mode = "classic"           # #2178: "practice" (one slow orb, no lives lost) or "walls" (a few walls a level)
+
+    def __init__(self, rng, level=1, score=0, timed=True, mode="classic"):
         self.timed = timed
+        self.mode = mode
+        self.total_sealed, self.best_streak, self.lost_lives, self.divides = 0, 0, 0, 0
         self.rng = rng
         self.score = score
         self.rev = 0
@@ -129,20 +141,26 @@ class Board:
     # ----- level setup -----
     def setup(self, level):
         self.level = level
+        self.split_warned = self.fast_warned = False
+        self.age = 0.0
         self.elapsed, self.rush = 0.0, 1.0
         self.slow_until = 0.0   # a slow sealed just before the clear ends with the level (#545)
         self.lives = start_lives(level)
+        self.walls_left = 4 + (level + 1) // 2 if self.mode == "walls" else None   # 🧱 #2178.7
+        self.fast_until = 0.0
+        self.divided = False
+        self.split_done = self.fast_done = False
         self.hold = 0.0
         self.holding = False
         self.grid = [bytearray(W) for _ in range(H)]
         self.filled = 0
         self.walls = []
         self.state = "play"
-        speed = ball_speed(level)
+        speed = ball_speed(level) if self.mode != "practice" else PRACTICE_SPEED
         self.grow = grow_speed(level)
         self.balls = []
         used_cells = set()
-        for _ in range(orb_count(level)):
+        for _ in range(orb_count(level) if self.mode != "practice" else 1):
             ang = self.rng.uniform(0.35, 1.2) + self.rng.choice((0, 1.57, 3.14, 4.71))
             vx, vy = speed * math.cos(ang), speed * math.sin(ang)
             bx = by = 0.0
@@ -152,11 +170,15 @@ class Board:
                 if cell not in used_cells and all(math.hypot(bx - ox, by - oy) >= 1.1 for ox, oy, *_ in self.balls):
                     break
             used_cells.add((int(bx // 1), int(by // 1)))
-            self.balls.append([bx, by, vx, vy])
+            self.balls.append([bx, by, vx, vy, 0])
+        if level >= SPLIT_LEVEL and self.mode != "practice" and self.balls:   # ✂️ one orb will split in two
+            self.balls[0][4] = 1
         self.pickups = []
         kinds = ("slow", "shield") if level < 9 else (("slow",) if level % 2 else ("shield",))   # fewer power-ups from L9
         if level >= 5 and level % 2:   # a heart to seal in, worth a life back, every other level
             kinds = (*kinds, "heart")
+        if 2 <= level < 9:   # ⚡ #2178.4 walls grow faster for a while (later levels keep their fewer power-ups)
+            kinds = (*kinds, "fast")
         for kind in kinds:
             px = py = 3
             for _attempt in range(50):
@@ -165,6 +187,13 @@ class Board:
                     break
             used_cells.add((px, py))
             self.pickups.append([px, py, kind])
+        # 🎯 #2178.17 the bonus pocket: seal all of it (a different spot every level)
+        self.pocket = None
+        for _attempt in range(40):
+            px, py = self.rng.randrange(2, W - 2 - POCKET), self.rng.randrange(2, H - 2 - POCKET)
+            if not any((px <= x < px + POCKET and py <= y < py + POCKET) for x, y in used_cells):
+                self.pocket = [px, py]
+                break
         self.rev += 1
 
     @property
@@ -242,7 +271,7 @@ class Board:
 
     def can_place(self, cx, cy):
         return (self.state == "play" and not self.holding and len(self.walls) < MAX_WALLS and self.free(cx, cy)
-                and (cx, cy) not in self.line_cells())
+                and (cx, cy) not in self.line_cells() and getattr(self, "walls_left", None) != 0)
 
     def place(self, cx, cy, vertical):
         if not self.can_place(cx, cy):
@@ -259,6 +288,8 @@ class Board:
                 n += 1
             halves.append({"d": d, "room": n, "len": 0.0, "st": "grow" if n else "done"})
         self.walls.append({"v": bool(vertical), "cx": cx, "cy": cy, "h": halves})
+        if getattr(self, "walls_left", None) is not None and not self.sim:
+            self.walls_left -= 1
         return True
 
     def half_rect(self, w, half):
@@ -287,7 +318,7 @@ class Board:
             if free_room < half["room"]:
                 half["room"] = free_room
                 half["len"] = min(half["len"], free_room)
-            half["len"] = min(half["room"], half["len"] + self.grow * dt)
+            half["len"] = min(half["room"], half["len"] + self.grow * dt * (FAST_GROW if now < getattr(self, "fast_until", 0) else 1.0))
             rx0, rx1, ry0, ry1 = self.half_rect(w, half)
             for b in self.balls:
                 if rx0 - RADIUS < b[0] < rx1 + RADIUS and ry0 - RADIUS < b[1] < ry1 + RADIUS:
@@ -323,8 +354,11 @@ class Board:
         if self.shield:
             self.shield = 0
             self.emit("shield")
+        elif getattr(self, "mode", "classic") == "practice":   # 🧪 practice: a broken wall costs nothing
+            self.emit("hit")
         else:
             self.lives -= 1
+            self.lost_lives = getattr(self, "lost_lives", 0) + 1
             self.emit("hit")
 
     def seal(self, now=0.0):
@@ -355,6 +389,8 @@ class Board:
         if sealed and not self.sim:
             self.rev += 1
             self.streak += 1
+            self.total_sealed = getattr(self, "total_sealed", 0) + len(sealed)
+            self.best_streak = max(getattr(self, "best_streak", 0), self.streak)
             mult = min(5, 1 + self.streak // 2)
             self.score += len(sealed) * 10 * mult
             if len(sealed) >= (150 if self.level < 9 else 200):   # a giant seal earns a life back, or a score bonus at max lives
@@ -370,7 +406,36 @@ class Board:
             self.rev += 1
         if not self.sim:
             self.collect(now)
+            self.extras_after_seal(keep)
         return len(sealed)
+
+    def extras_after_seal(self, keep):
+        """🎯 the bonus pocket sealed whole; 🧩 every orb alone in a pocket of its own."""
+        pk = getattr(self, "pocket", None)
+        if pk and all(self.grid[pk[1] + dy][pk[0] + dx] for dy in range(POCKET) for dx in range(POCKET)):
+            self.pocket = None
+            self.score += POCKET_PTS * self.level
+            self.emit("pocket")
+        if len(self.balls) >= 2 and not getattr(self, "divided", False):
+            seen, regions = {}, 0
+            for (cy, cx) in keep:
+                if (cy, cx) in seen or self.grid[cy][cx]:
+                    continue
+                regions += 1
+                stack = [(cy, cx)]
+                seen[(cy, cx)] = regions
+                while stack:
+                    y, x = stack.pop()
+                    for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                        if 0 <= ny < H and 0 <= nx < W and not self.grid[ny][nx] and (ny, nx) not in seen:
+                            seen[(ny, nx)] = regions
+                            stack.append((ny, nx))
+            owners = [seen.get((int(b[1] // 1), int(b[0] // 1))) for b in self.balls]
+            if None not in owners and len(set(owners)) == len(self.balls):
+                self.divided = True
+                self.divides = getattr(self, "divides", 0) + 1
+                self.score += DIVIDE_PTS * self.level
+                self.emit("divide")
 
     def collect(self, now=0.0):
         """A pickup is yours once its cell is solid: sealed in, or under the wall line itself."""
@@ -383,6 +448,9 @@ class Board:
                 elif p[2] == "shield":
                     self.shield = 1
                     self.emit("shield+")
+                elif p[2] == "fast":
+                    self.fast_until = now + FAST_SECS
+                    self.emit("fast")
                 else:
                     self.slow_until = now + SLOW_SECS
                     self.emit("slow")
@@ -403,11 +471,15 @@ class Board:
                 self.rush = rush
                 self.emit("rush")
         scale *= self.rush
+        if not self.sim:
+            self.orb_events()
         for b in self.balls:
             self.move_ball(b, dt * scale)
         for w in list(self.walls):
             if self.state == "play":
                 self.step_wall(w, dt, now)
+        if getattr(self, "walls_left", None) == 0 and not self.walls and self.pct < level_goal(self.level):
+            self.lives = 0   # 🧱 out of walls short of the goal
         if self.lives <= 0:
             self.state = "over"
             self.walls = []
@@ -428,6 +500,41 @@ class Board:
             self.score += sum(v for _, v in bits)
             self.clear_bits = bits
             self.emit("clear")
+
+    def orb_events(self):
+        """✂️ the splitter warns, then splits; ⚡ a fast orb is announced, then joins. Timed by the level's own clock."""
+        t = getattr(self, "elapsed", 0.0) if self.timed else getattr(self, "age", 0.0)
+        if not self.timed:
+            self.age = t + STEP
+        sp = next((b for b in self.balls if len(b) > 4 and b[4] == 1), None)
+        if sp and not getattr(self, "split_warned", False) and t >= SPLIT_WARN:
+            self.split_warned = True
+            self.emit("split-warn")
+        if sp and t >= SPLIT_AT:
+            sp[4] = 0
+            sp[2], sp[3] = sp[2] * SPLIT_SLOW, sp[3] * SPLIT_SLOW
+            self.balls.append([sp[0], sp[1], -sp[2], sp[3], 0])
+            self.divided = False
+            self.emit("split")
+        if self.level >= FAST_LEVEL and self.mode != "practice" and not getattr(self, "fast_done", False):
+            if t >= FAST_WARN and not getattr(self, "fast_warned", False):
+                self.fast_warned = True
+                self.emit("fast-warn")
+            if t >= FAST_AT:
+                self.fast_done = True
+                spot = self.biggest_free()
+                if spot:
+                    v = ball_speed(self.level) * FAST_X
+                    a = self.rng.uniform(0.4, 1.1) + self.rng.choice((0, 1.57, 3.14, 4.71))
+                    self.balls.append([spot[0] + 0.5, spot[1] + 0.5, v * math.cos(a), v * math.sin(a), 2])
+                    self.divided = False
+                    self.emit("fast-orb")
+
+    def biggest_free(self):
+        """A cell in the middle-ish of the open field, clear of every orb."""
+        free = [(x, y) for y in range(2, H - 2) for x in range(2, W - 2) if self.free(x, y)
+                and all(math.hypot(x + 0.5 - b[0], y + 0.5 - b[1]) > 3 for b in self.balls)]
+        return self.rng.choice(free) if free else None
 
     def next_level(self, now=0.0):
         self.setup(self.level + 1)
@@ -502,7 +609,11 @@ class Board:
                "p": self.pickups, "gr": self.grow, "mu": min(5, 1 + self.streak // 2), "sk": self.streak,
                "hd": max(0, round(self.hold - now, 1)), "sh": self.shield, "slow": max(0, round(self.slow_until - now, 1)),
                "ev": [self.event_id, self.event], "rev": self.rev,
-               "tl": math.ceil(level_time(self.level) - self.elapsed) if self.timed else None, "rush": round(self.rush, 2)}
+               "tl": math.ceil(level_time(self.level) - self.elapsed) if self.timed else None, "rush": round(self.rush, 2),
+               "bk": [b[4] if len(b) > 4 else 0 for b in self.balls], "pk": getattr(self, "pocket", None),
+               "wl": getattr(self, "walls_left", None), "fast": max(0, round(getattr(self, "fast_until", 0) - now, 1)),
+               "mode": getattr(self, "mode", "classic"),
+               "rc": [getattr(self, "total_sealed", 0), getattr(self, "best_streak", 0), getattr(self, "lost_lives", 0), getattr(self, "divides", 0)]}
         if self.state == "clear":
             out["cb"] = getattr(self, "clear_bits", [])
         if full:
@@ -530,7 +641,11 @@ class RiftSplit(Game):
     settings_schema = {
         "clock": ("⏱ Level clock", [(1, "On: the orbs speed up when time runs out"), (0, "Off: take your time")], 1),
         "daily": ("📅 Field", [(0, "🎲 Random"), (1, "📅 Today's daily field (same seed, leaderboard)")], 0),
+        # #2178
+        "mode": ("Mode", [("classic", "Classic"), ("walls", "🧱 Limited walls: a few walls a level, use them well"),
+                          ("practice", "🧪 Practice: one slow orb, no lives lost")], "classic"),
     }
+    record_defaults = {"mode": "classic"}   # #2178
 
     def start(self, seated, rng):
         self.rng = rng
@@ -539,7 +654,8 @@ class RiftSplit(Game):
         self.today = time.strftime("%Y-%m-%d", time.gmtime()) if self.daily else ""
         self.daily_board = read_daily_board(self.today) if self.daily else []
         seed_val = f"riftsplit {self.today}" if self.daily else None
-        self.boards = {p.id: Board(random.Random(seed_val if self.daily else rng.random()), timed=timed) for p in seated}
+        mode = self.s.get("mode", "classic") if self.s.get("mode") in ("classic", "walls", "practice") else "classic"
+        self.boards = {p.id: Board(random.Random(seed_val if self.daily else rng.random()), timed=timed, mode=mode) for p in seated}
         self.run = uuid4().hex
         self.frames = 0
         self.last = time.time()

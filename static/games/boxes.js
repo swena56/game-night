@@ -1,6 +1,6 @@
 UI.boxes = (() => {
   // A wide grid lies the long way on the screen: across on a sideways phone, down on an upright one.
-  let S, ctx, svg, size = '', prev = null, picked = null, combo = 0, comboBy = null;
+  let S, ctx, svg, size = '', prev = null, picked = null, combo = 0, comboBy = null, numberStyle = false;
   const NS = 'http://www.w3.org/2000/svg';
   const $ = (id) => document.getElementById(id);
   const hover = () => !!window.matchMedia?.('(hover: hover)').matches;  // mouse: click draws; touch: tap twice
@@ -16,7 +16,13 @@ UI.boxes = (() => {
 
   function mount(main, side) {
     size = ''; prev = null; picked = null;
-    main.innerHTML = '<div class="bx-wrap"><svg class="bx-board" id="bxSvg"></svg></div>';
+    try { numberStyle = localStorage.getItem('boxes-number-style') === '1'; } catch { numberStyle = false; }
+    main.innerHTML = '<div class="bx-wrap"><svg class="bx-board" id="bxSvg"></svg></div><button id="bxNumbers" type="button" aria-pressed="false">Numbered boxes</button>';
+    $('bxNumbers').onclick = () => {
+      numberStyle = !numberStyle;
+      try { localStorage.setItem('boxes-number-style', numberStyle ? '1' : '0'); } catch {}
+      ctx.rerender();
+    };
     side.innerHTML = `<div class="panel"><div id="bxScores"></div>
       <p class="hint left" id="bxHint"></p></div>`;
     svg = $('bxSvg');
@@ -87,6 +93,9 @@ UI.boxes = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const b = S.boxes;
+    $('bxNumbers').setAttribute('aria-pressed', String(numberStyle));
+    $('bxNumbers').textContent = `Numbered boxes: ${numberStyle ? 'On' : 'Off'}`;
+    svg.classList.toggle('bx-number-style', numberStyle);
     b.rows ??= b.n; b.cols ??= b.n;
     if (layout(b) !== size) { build(b); prev = null; }
     const mySeat = b.seats.indexOf(S.me.id);
@@ -113,7 +122,8 @@ UI.boxes = (() => {
       g.classList.toggle('gem', gem);
       g.style.setProperty('--fill', seat != null ? colorOf(seat) : 'transparent');
       const name = seat != null ? ctx.player(b.seats[seat])?.name ?? '?' : '';
-      g.querySelector('text').textContent = seat != null ? (gem ? '💎' : [...name.replace(/^🤖\s*/, '')][0] ?? '') : gem ? '💎' : '';
+      g.querySelector('text').textContent = seat != null ? (numberStyle ? `${seat + 1}${gem ? '◆' : ''}` : gem ? '💎' : [...name.replace(/^🤖\s*/, '')][0] ?? '') : gem ? '💎' : '';
+      g.setAttribute('aria-label', seat != null ? `${name}'s ${gem ? 'gem box, worth 3 points' : 'box'}` : gem ? 'Unclaimed gem box, worth 3 points' : 'Unclaimed box');
     }
     // a combo: boxes closed one after another by the same player rise in pitch, with +n over each
     if (prev) {
@@ -136,12 +146,13 @@ UI.boxes = (() => {
       const p = ctx.player(pid);
       const row = ctx.el('div', 'seat-row bx-score' + (pid === S.turn ? ' now' : ''));
       const sw = ctx.el('span', 'mini-disc'); sw.style.background = colorOf(i);
-      row.append(sw, ctx.el('span', 'grow', `${p?.name ?? 'left'}${pid === S.me.id ? ' (you)' : ''}`), ctx.el('b', '', p?.meta || '0 pts'));
+      row.append(sw, ctx.el('span', 'grow', `${numberStyle ? `${i + 1} · ` : ''}${p?.name ?? 'left'}${pid === S.me.id ? ' (you)' : ''}`), ctx.el('b', '', p?.meta || '0 pts'));
       box.append(row);
     }
     $('bxHint').textContent = !ctx.myTurn ? (b.gems.length ? `💎 Gem boxes are worth 3.` : '')
       : picked ? 'Tap the glowing line again to draw it.'
         : hover() ? 'Click a line between two dots.' : 'Tap a line to pick it, tap again to draw.';
+    if (numberStyle) $('bxHint').textContent += ' Box numbers match the score list; ◆ marks a gem worth 3 points.';
     // endgame: every line now gives boxes away, so show what's left to hand over
     if (b.chains?.length) {
       const chains = b.chains.filter(([, loop]) => !loop).map(([n]) => n), loops = b.chains.filter(([, loop]) => loop).map(([n]) => n);

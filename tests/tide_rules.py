@@ -142,6 +142,13 @@ def game(n=2, bots=(), **settings):
 
 
 r, g, (a, b) = game()
+g.moved[0] = True
+keep = g.plots[0]["keep"]
+plans = [g.layout(g.plots[0], g.left[0], "hard", k, allow_move=False) for k in range(30)]
+check("locked-keep bot plans use the actual keep", all(plan["keep"] == keep and all((r, c) != (T.KEEP_ROW, keep) for r, c, _ in plan["items"]) for plan in plans))
+g.bot_build(0, "hard")
+check("bot preserves a previously moved keep", g.plots[0]["keep"] == keep and g.plots[0]["g"][T.KEEP_ROW][keep] is None)
+r, g, (a, b) = game()
 check("starts building", g.stage == "build" and g.left == [g.sand, g.sand])
 check("each tide has a goal", g.goal in T.GOALS and g.view(a)["tide"]["goal"][0] == g.goal)
 g.act(a, {"type": "build", "r": 3, "c": 2, "item": "wall"})
@@ -165,8 +172,14 @@ for bad in ({"type": "build", "r": 3, "c": 2, "item": "flag"}, {"type": "build",
     except GameError:
         check("refused: a second flag / a flag on sand", True)
 g.act(a, {"type": "clear", "r": 3, "c": 2})
-check("taking it back takes the flag too", (3, 2) not in g.plots[0]["flags"])
-check("taking it back refunds every level", g.left[0] == g.sand and g.plots[0]["g"][3][2] is None)
+check("first clear removes only the flag", (3, 2) not in g.plots[0]["flags"] and g.plots[0]["g"][3][2] == ("tower", 4) and g.left[0] == g.sand - 4)
+g.act(a, {"type": "clear", "r": 3, "c": 2})
+check("second clear refunds every tower level", g.left[0] == g.sand and g.plots[0]["g"][3][2] is None)
+g.plots[0]["g"][3][2] = ("tower", 2)
+g.act(a, {"type": "build", "r": 3, "c": 2, "item": "flag"})
+g.act(a, {"type": "clear", "r": 3, "c": 2})
+check("flag on an older tower refunds only the flag", g.plots[0]["g"][3][2] == ("tower", 2) and g.left[0] == g.sand and (3, 2) not in g.spent[0])
+g.plots[0]["g"][3][2] = None
 for bad, why in (({"type": "build", "r": 9, "c": 0, "item": "wall"}, "off the beach"),
                  ({"type": "build", "r": T.KEEP_ROW, "c": g.plots[0]["keep"], "item": "wall"}, "on the keep"),
                  ({"type": "build", "r": 0, "c": 0, "item": "cannon"}, "a cannon"),

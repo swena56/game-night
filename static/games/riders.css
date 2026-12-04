@@ -95,3 +95,10 @@
   font: .7rem/1.4 monospace;
   pointer-events: none;
 }
+/* #2166 🦘 jump button (above the brake), the follow-a-snake rows */
+.lr-jump { position: absolute; right: 26px; bottom: 100px; z-index: 2; width: 52px; height: 52px; padding: 0; border-radius: 50%; font-size: 21px; font-weight: 900;
+  color: #fff; background: radial-gradient(circle, #2b9348 0 64%, #8ce99a 68% 74%, #ffffff33 76%); box-shadow: 0 0 14px #55a63099; touch-action: none; }
+.lr-jump:disabled { opacity: .4; box-shadow: none; }
+.lr-jump[hidden] { display: none; }
+.lr-row.lr-watch { cursor: pointer; }
+.lr-recap p.hint { margin: 6px 0 0; text-align: center; }

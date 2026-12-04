@@ -11,7 +11,8 @@ NUMBERS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5
 TARGETS = (20, 19, 18, 17, 16, 15, 25)
 # Radii relative to the outside of the double ring.
 RADII = (6.35 / 170, 15.9 / 170, 99 / 170, 107 / 170, 162 / 170, 1)
-MODES = {"301": "301", "501": "501", "cricket": "Cricket", "clock": "Around the Clock", "countup": "Count-Up", "axe": "Axe Throwing"}
+MODES = {"301": "301", "501": "501", "cricket": "Cricket", "clock": "Around the Clock", "countup": "Count-Up", "axe": "Axe Throwing",
+         "bull": "Nearest the Bull"}   # #2172.17 one visit each: closest dart to the middle wins
 FIXED_VISITS = ("countup", "axe")
 AXE_LODGED_ANGLE = 38
 AXE_STICK_ANGLE = 30
@@ -230,7 +231,14 @@ class DartMatch:
         return [i for i, pid in enumerate(self.seats)
                 if pid in self.room.players and not self.room.players[pid].eliminated]
 
+    def new_bonus(self):
+        """#2172.14 Count-Up's rotating bonus number (doubles), a fresh one every round."""
+        self.bonus_number = self.rng.randint(1, 20)
+        self.room.add_log(f"⭐ Bonus number this round: {self.bonus_number} (double points).", "info")
+
     def begin(self, i, delay=0):
+        if getattr(self, "bonus_on", False) and self.active() and i == self.active()[0] and self.visit > 0:
+            self.new_bonus()
         self.visit += 1
         self.last_darts.extend(self.darts)
         self.darts = []
@@ -252,7 +260,15 @@ class DartMatch:
             return self.finish(active[0] if active else None)
         if not active:
             return self.finish(None)
-        if self.mode in FIXED_VISITS:
+        if self.mode == "bull":       # one visit each, then the closest dart wins
+            if i in active:
+                self.visits_done[i] += 1
+            if all(self.visits_done[j] >= 1 for j in active):
+                best = min(self.points[j] for j in active)
+                win = [j for j in active if self.points[j] == best]
+                return self.finish_later(win[0] if len(win) == 1 else None, delay)
+            active = [j for j in active if self.visits_done[j] < 1]
+        elif self.mode in FIXED_VISITS:
             if i in active:
                 self.visits_done[i] += 1
             eligible = [j for j in active if self.visits_done[j] < COUNTUP_VISITS]
@@ -393,7 +409,13 @@ class DartMatch:
                 self.points[i] += 1
                 if self.next_number(i) is None:
                     winner = i
+        elif self.mode == "bull":
+            d = int(round(math.hypot(x, y) * 1000))      # millimetres from the middle (lower is better)
+            if not self.points[i] or d < self.points[i]:
+                self.points[i] = d
         else:
+            if getattr(self, "bonus_on", False) and number and number == getattr(self, "bonus_number", None):
+                value *= 2
             self.points[i] += value
         self.shot_id += 1
         self.shot = {
@@ -430,6 +452,12 @@ class DartMatch:
             "before": self.visit_start, "after": self.points[i],
             "marks": sum(dart["marks"] for dart in self.darts),
         }
+        # #2172.15 each player's best visit, for the recap
+        got = sum(d["value"] for d in self.darts) if self.mode in X01 and reason != "bust" else (self.points[i] - self.visit_start if self.mode in FIXED_VISITS else 0)
+        best = getattr(self, "best_visit", None) or {}
+        if got and got > best.get(i, (0, ""))[0]:
+            best[i] = (got, " ".join(d["label"] for d in self.darts))
+            self.best_visit = best
 
     def end_visit(self, i, delay=0, *, collect=True, reason="departure"):
         self.record_visit(i, reason)
@@ -461,6 +489,10 @@ class DartMatch:
         self.room.deadline = time.time() + delay
 
     def finish(self, winner):
+        best = getattr(self, "best_visit", None) or {}
+        if best:
+            self.room.add_log("🏅 Best visits: " + " · ".join(f"{self.room.players[self.seats[i]].name} {v[0]} ({v[1]})" for i, v in best.items()
+                                                             if self.seats[i] in self.room.players), "info")
         player = self.room.players.get(self.seats[winner]) if winner is not None else None
         name = MODES[self.mode]
         if player and self.solo:
@@ -468,6 +500,8 @@ class DartMatch:
                 else f"🎯 {player.name} scores {self.points[0]} in {name}."
         elif player:
             text = f"🏆 {player.name} wins {name}!"
+        elif self.active() and self.mode == "bull":
+            text = f"🤝 {name}: a dead heat."
         elif self.active():
             text = f"🤝 {name} ends in a tie at {max(self.points[i] for i in self.active())} points."
         else:
@@ -628,4 +662,7 @@ class DartMatch:
             "visitDarts": [shot for shot in self.darts if shot["o"] == round_seat] if self.alternating_axes else self.darts,
             "completedVisit": self.completed_visit,
             "readyIn": max(0.0, self.ready_at - time.time()),
+            "bonusNumber": getattr(self, "bonus_number", None) if getattr(self, "bonus_on", False) else None,
+            "bestVisit": {str(k): v for k, v in (getattr(self, "best_visit", None) or {}).items()},
+            "fletch": getattr(self, "fletch", []),
         }

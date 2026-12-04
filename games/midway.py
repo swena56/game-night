@@ -16,6 +16,7 @@ of it (the same seeded layout), against a throw clock. Basketball has unlimited 
 A throw is an aim (-1..1, left to right) and a power (0..1). The server adds a little wobble and determines
 where it lands and what it scores. For basketball, the browser simulates the bounce and return to the rack.
 """
+import datetime
 import math
 import random
 import time
@@ -35,6 +36,10 @@ HOOP_SETTLE = 2.2    # time for the last basketball to bounce back to the rack
 GAP = 0.8            # a person can't throw again sooner than this
 JACKPOT = 100
 HOT_AT = 3           # good throws in a row before the hot hand
+# #2179 more fun: three bottles side by side, the corner cups in turn, three different zones in a row, the ×2 token
+ROW_BONUS, CUPS_BONUS, MIX_BONUS = 40, 50, 30
+TOKEN_AT = 5          # good throws in a row that earn a 🎟️×2 token (one a booth)
+TEAM_PER = 120        # 🎯 the team target: this many tickets a player a booth
 
 # 🎳 Skee Roll: the ring board, in metres on its face; x across, y up the board (0 at the lip)
 SK_W, SK_H, SK_CY = 0.55, 1.1, 0.91
@@ -394,11 +399,19 @@ class Midway(Game):
         "hoop_movement": ("Basketball hoop", [("fixed", "Fixed hoop"), ("moving", "Moving hoop")], "fixed"),
         "hoop_scoring": ("Basketball scoring", [("combo", "Swish & Bank"), ("classic", "Classic")], "combo"),
         "clock": ("Throw clock", [(seconds, f"{seconds} s") for seconds in THROW_CLOCKS] + [(0, "No time limit")], DEFAULT_THROW_CLOCK),
+        # #2179
+        "booth_order": ("Booth order", [("shuffle", "Shuffled"), ("fixed", "🎳 Skee → ⭕ Rings → 🥫 Cans → 🏀 Hoops")], "shuffle"),
+        "goal": ("Goal", [("most", "Most tickets wins"), ("team", f"🎯 Team target: {TEAM_PER} tickets a player a booth, together")], "most"),
+        "daily": ("📅 Daily night", [(False, "Off"), (True, "On: today's booths and layouts, the same everywhere")], False),
     }
+    record_defaults = {"booth_order": "shuffle", "goal": "most", "daily": False}   # #2179
 
     # -- setup
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2179.14 the same booths, layouts and wobble everywhere today
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"midway-{self.day}-{self.s.get('booths', 4)}")
         self.rng = rng
         self.hoop_scoring = self.s.get("hoop_scoring", "combo")
         self.seats = [p.id for p in seated]
@@ -411,13 +424,15 @@ class Midway(Game):
         order = [kind] * n if kind in BOOTHS else []
         while len(order) < n:
             run = list(BOOTHS)
-            rng.shuffle(run)
+            if self.s.get("booth_order") != "fixed":   # #2179.8 the host's fixed order, or shuffled
+                rng.shuffle(run)
             if order and run[0] == order[-1]:
                 run.reverse()
             order += run
         self.order = order[:n]
         for p in seated:
             p.g.tickets, p.g.jackpots, p.g.best_streak = 0, 0, 0
+            p.g.tokens, p.g.sources = 0, {}
         self.room.turn = None
         self.room.bot_at = 0
         timing = f"{self.clock} seconds each" if self.clock else "no time limit"
@@ -493,6 +508,7 @@ class Midway(Game):
             g.shots, g.streak, g.booth_pts = [], 0, 0
             g.cans = [True] * len(CANS)
             g.stacks = 0
+            g.ringed, g.cup_last, g.zones, g.token_got, g.booth_src = set(), None, [], False, {}
             g.last_at = 0.0
             g.next_at = self.t0 + random.uniform(0.6, 1.8)
         format_hint = ("Free play, no time limit" if self.clock == 0 else f"{self.clock} seconds to score") if kind == "hoops" else f"{THROWS[kind]} throws each"
@@ -568,6 +584,10 @@ class Midway(Game):
         mode = a.get("mode", "")
         if self.kind == "hoops" and mode not in ("", "bank", "floater"):
             raise GameError("Bad shot mode.")
+        double = a.get("double", False)
+        if not isinstance(double, bool) or (double and not getattr(p.g, "tokens", 0)):
+            raise GameError("No ×2 token to spend.")
+        p.g.double = double
         self.throw(p, float(aim), float(power), float(start_x) if self.kind == "hoops" else 0.0,
                    float(spin) if self.kind == "hoops" else 0.0,
                    float(backspin) if self.kind == "hoops" else 0.0, mode if self.kind == "hoops" else "")
@@ -621,8 +641,47 @@ class Midway(Game):
                 g.cans = [True] * len(CANS)
                 g.stacks += 1
             shot.update(x=round(x, 3), y=round(y, 3), fell=fell, sweep=sweep)
+        src = {}
+        def add(key, n):   # #2179.15 where the tickets came from
+            if n:
+                src[key] = src.get(key, 0) + n
+        add("throws", pts)
+        # #2179.4 three bottles side by side in a row, ⭕
+        if kind == "rings" and shot.get("b") is not None:
+            b = shot["b"]
+            g.ringed = getattr(g, "ringed", set()) | {b}
+            row, col = divmod(b, 5)
+            for c0 in range(max(0, col - 2), min(3, col + 1)):
+                trio = {row * 5 + c0 + k for k in range(3)}
+                if trio <= g.ringed and not trio <= getattr(g, "trios", set()):
+                    g.trios = getattr(g, "trios", set()) | trio
+                    pts += ROW_BONUS
+                    add("rows", ROW_BONUS)
+                    shot["row"] = True
+                    break
+        # #2179.5 the corner cups, left then right (or right then left), back to back
+        if kind == "skee":
+            side = (-1 if shot["ex"] < 0 else 1) if shot.get("where") == "cup" else None
+            if side and getattr(g, "cup_last", None) == -side:
+                pts += CUPS_BONUS
+                add("cups", CUPS_BONUS)
+                shot["cups"] = True
+            g.cup_last = side   # (any other throw in between breaks it)
+        # #2179.16 three different zones in a row (skee rings / bottle colours / can rows)
+        if kind in ("skee", "rings", "cans") and good:
+            zone = shot.get("where") if kind == "skee" else self.colours[shot["b"]] if kind == "rings" else \
+                min((CANS[i][0] for i in shot["fell"]), default=None)
+            g.zones = (getattr(g, "zones", []) + [zone])[-3:]
+            if len(g.zones) == 3 and len(set(g.zones)) == 3:
+                pts += MIX_BONUS
+                add("mix", MIX_BONUS)
+                shot["mix"] = True
+                g.zones = []
+        elif kind in ("skee", "rings", "cans"):
+            g.zones = []
         hot = good and g.streak >= HOT_AT
         if hot:
+            add("hot", pts)
             pts *= 2
             if kind == "hoops" and shot.get("swish"):
                 pts += 1     # a clean swish on the hot hand pays a ticket more
@@ -637,10 +696,32 @@ class Midway(Game):
             shot["buzzer"] = True         # #750: still in the air when the clock runs out; it counts
         g.streak = g.streak + 1 if good else 0
         g.best_streak = max(g.best_streak, g.streak)
+        if getattr(g, "double", False):   # 🎟️×2 spent on this throw
+            g.tokens -= 1
+            g.double = False
+            add("token", pts)
+            pts *= 2
+            shot["double"] = True
+        if g.streak >= TOKEN_AT and not getattr(g, "token_got", False):   # #2179.10 a clean streak earns a token
+            g.token_got = True
+            g.tokens = getattr(g, "tokens", 0) + 1
+            shot["token"] = True
         if jack:
             self.jack_by = p.id
             pts += JACKPOT
             g.jackpots += 1
+            add("jackpot", JACKPOT)
+        if sweep:
+            src["throws"] = src.get("throws", 0) - SWEEP
+            add("sweep", SWEEP)
+        if shot.get("combo"):
+            src["throws"] = src.get("throws", 0) - HOOP_COMBO_BONUS
+            add("combo", HOOP_COMBO_BONUS)
+        for k_, v_ in src.items():
+            g.sources = getattr(g, "sources", {})
+            g.sources[k_] = g.sources.get(k_, 0) + v_
+            g.booth_src = getattr(g, "booth_src", {})
+            g.booth_src[k_] = g.booth_src.get(k_, 0) + v_
         g.tickets += pts
         g.booth_pts += pts
         shot.update(pts=pts, good=good, hot=hot, jack=jack, t=SHOW[kind])
@@ -675,6 +756,14 @@ class Midway(Game):
             self.moment(f"🎳 {nm} sinks a corner cup!", "good", "good", at=at)
         if p.g.streak == HOT_AT:
             self.moment(f"🔥 {nm} has a hot hand: double tickets!", "cool", "good", at=at)
+        if shot.get("row"):
+            self.moment(f"⭕ {nm}: three bottles in a row! +{ROW_BONUS}", "good", "good", at=at)
+        if shot.get("cups"):
+            self.moment(f"🎳 {nm}: both corner cups back to back! +{CUPS_BONUS}", "gold", "good", at=at)
+        if shot.get("mix"):
+            self.moment(f"🌈 {nm}: three different zones in a row! +{MIX_BONUS}", "good", "good", at=at)
+        if shot.get("token"):
+            self.moment(f"🎟️ {nm} earns a ×2 token!", "cool", "good", at=at)
         if p.g.streak == 5:
             self.award(p, "hot", at=at)
 
@@ -710,7 +799,13 @@ class Midway(Game):
         here = self.present()
         if not here:
             return r.finish(None, "Everyone left.")
-        if self.round_no >= self.total or len(here) <= 1:
+        if self.round_no >= self.total or (len(here) <= 1 and self.s.get("goal") != "team"):
+            if self.s.get("goal") == "team":   # 🎯 #2179.3 the whole midway's tickets against the target
+                got, need = sum(o.g.tickets for o in here), self.team_target()
+                top = self.ranking(here)[0]
+                if got >= need:
+                    return r.finish(top, f"🎯 Target smashed: {got} of {need} tickets together!", team_winner_ids=[o.id for o in here])
+                return r.finish(None, f"🎯 So close: {got} of {need} tickets together.")
             ranked = self.ranking(here)
             top = ranked[0]
             tied = [o for o in ranked if (o.g.tickets, o.g.jackpots) == (top.g.tickets, top.g.jackpots)]
@@ -722,6 +817,9 @@ class Midway(Game):
             return r.finish(top, f"🏆 {top.name} wins {self.name} with {top.g.tickets} {unit}"
                             + (f" and {top.g.jackpots} jackpot{'s' if top.g.jackpots != 1 else ''}!" if by_jack else "!"))
         self.new_round()
+
+    def team_target(self):
+        return TEAM_PER * self.total * max(1, len(self.seats))
 
     def on_timeout(self):
         r = self.room
@@ -884,7 +982,8 @@ class Midway(Game):
             g = o.g
             booths[o.id] = {"tickets": g.tickets, "jackpots": g.jackpots, "left": None if self.kind == "hoops" else g.left, "streak": g.streak,
                             "pts": g.booth_pts, "shots": g.shots, "cans": g.cans, "stacks": g.stacks, "out": o.eliminated,
-                            "bestStreak": g.best_streak, "prize": prizes.get(o.id)}
+                            "bestStreak": g.best_streak, "prize": prizes.get(o.id),
+                            "tokens": getattr(g, "tokens", 0), "sources": getattr(g, "booth_src", {}), "allSources": getattr(g, "sources", {})}
         kind = self.kind
         layout = ({"jack": list(self.jack)} if kind == "skee" else
                   {"colours": self.colours, "jack": self.jack} if kind == "rings" else {"jack": self.jack})
@@ -916,5 +1015,7 @@ class Midway(Game):
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
             "ready": sorted(getattr(self, "ready", set())), "readyNeed": [o.id for o in self.present() if not o.bot],   # #997
             "prizes": PRIZES if self.id == "midway" else None,
+            "team": {"target": self.team_target(), "got": sum(o.g.tickets for o in self.present())} if self.s.get("goal") == "team" else None,
+            "day": getattr(self, "day", None), "tokenAt": TOKEN_AT,
             "spent": getattr(p.g, "spent", 0) if self.id == "midway" else 0,
         }}

@@ -27,7 +27,7 @@ UI.pusher = (() => {
           <button id="ccDrop" class="primary">🪙 Drop</button></div>
       </div>
       <p id="ccHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>🪙 Trays</h3><div id="ccRace"></div><p class="hint left">Drag across the machine (or the slider, or ← →) to move the chute; tap 🪙 Drop (or Space). Coins dropped while the shelf is back get the full shove.</p></div>';
+    side.innerHTML = '<div class="panel"><h3>🪙 Trays</h3><div id="ccRace"></div><div id="ccExtra"></div><p class="hint left">Drag across the machine (or the slider, or ← →) to move the chute; tap 🪙 Drop (or Space). Coins dropped while the shelf is back get the full shove.</p></div>';
     const stage = $('ccStage');
     stage.style.touchAction = 'none';
     $('ccAim').addEventListener('input', (e) => { aim = e.target.value / 100; });
@@ -267,6 +267,23 @@ UI.pusher = (() => {
       const chosen = +b.dataset.strength === strength;
       b.classList.toggle('on', chosen); b.setAttribute('aria-pressed', String(chosen)); b.disabled = !canDrop();
     });
+    // #2185: the next bell's reward, the halfway special, the co-op jackpot, practice's finish, a recap
+    const ex = $('ccExtra');
+    if (ex) {
+      const NB = { guard: '🧱 side guards', shake: '🫨 a shake', mega: '🪙 a mega coin' }, bits = [];
+      if (V.nextBonus) bits.push(ctx.el('p', 'hint left', `🔔 Next bell: ${NB[V.nextBonus] || V.nextBonus}`));
+      if (V.team) bits.push(ctx.el('p', 'hint left', `🤝 Jackpot: ${V.team.got} / ${V.team.target} together`));
+      if (V.sides === 'closed') bits.push(ctx.el('p', 'hint left', '🧱 The side gutters are closed: nothing falls off the sides.'));
+      if (V.specialReady && myTurn()) {
+        const row = ctx.el('div', 'cc-special');
+        row.append(ctx.el('b', '', '🎁 Halfway pick: '));
+        for (const k of ['mega', 'guard', 'shake']) { const b = ctx.el('button', 'ghost-btn', NB[k]); b.onclick = () => ctx.quiet(ctx.act('special', { kind: k })); row.append(b); }
+        bits.push(row);
+      }
+      if (V.mode === 'practice' && V.me != null) { const b = ctx.el('button', 'ghost-btn', '🧪 Finish practice'); b.onclick = () => ctx.quiet(ctx.act('done', {})); bits.push(b); }
+      if (S.phase !== 'playing' && V.coinsWon) bits.push(ctx.el('p', 'hint left', '📋 ' + V.seats.map((_, k) => `${nameOf(k)}: 🪙${V.coinsWon[k]} ⭐${V.stars[k]} lost ${V.lost?.[k] ?? 0}`).join(' · ')));
+      ex.replaceChildren(...bits);
+    }
     $('ccHint').textContent = !myTurn() ? '' : `${['Shallow: safer, shorter shove', 'Standard: original shove', 'Deep: farther reach, greater side-loss risk'][strength]}. Drop while the shelf is back for the strongest effect. 🔔 bells give bonuses.`;
   }
 

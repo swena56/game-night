@@ -9,7 +9,7 @@ card left in your Nertz pile. First to the target wins."""
 import random
 import time
 
-from .cardbase import CardGame, GameError, deck, rank, suit, pretty, show
+from .cardbase import CardGame, GameError, deck, rank, suit, pretty, show, SUIT_NAME
 
 ORDER = "A23456789TJQK"
 IDX = {r: k for k, r in enumerate(ORDER)}
@@ -58,6 +58,7 @@ class Nertz(CardGame):
         self.found = []                 # [[(card, owner), ...], ...]
         self.played = [0] * self.n      # cards each put in the middle this round
         self.last = None
+        self.round_recap = None
         self.stage = "play"
         r = self.room
         r.turn = None
@@ -173,8 +174,11 @@ class Nertz(CardGame):
         self.moment(f"🏁 NERTZ! {self.nm(i)} empties their pile!", "gold", "fanfare")
         self.end_round()
 
-    def end_round(self):
+    def end_round(self, reason="nertz"):
         gains = [self.played[k] - 2 * len(self.nz[k]) for k in range(self.n)]
+        self.round_recap = {"reason": reason, "rows": [
+            {"seat": k, "played": self.played[k], "remaining": len(self.nz[k]), "gain": gains[k]}
+            for k in range(self.n)]}
         for k in range(self.n):
             self.scores[k] += gains[k]
         self.gains = gains
@@ -206,7 +210,7 @@ class Nertz(CardGame):
             return super().on_timeout()
         if self.stage == "play":
             self.room.add_log("⏱️ Time! The round ends.", "big")
-            self.end_round()
+            self.end_round(reason="time")
 
     def bot_ready(self):
         if self.stage != "play" or self.room.phase != "playing":
@@ -269,13 +273,22 @@ class Nertz(CardGame):
     def table(self, p, i):
         info = [{"tags": [f"🏁 {len(self.nz[k])} left · ⬆ {self.played[k]}"], "show": [self.nz[k][0]] if self.nz[k] else []} for k in range(self.n)]
         tops = [pile[-1][0] for pile in self.found]
+        piles = []
+        for s in "CDHS":
+            cards = sorted((card for card in tops if suit(card) == s), key=lambda card: IDX[rank(card)])
+            if cards:
+                labels = ", ".join("10" if rank(card) == "T" else rank(card) for card in cards)
+                piles.append({"cards": cards, "fan": len(cards) > 1, "small": True,
+                              "label": f"Shared {SUIT_NAME[s]}: {labels}"})
+        if not piles:
+            piles = [{"cards": [], "label": "Shared middle: aces start piles here"}]
         t = {"info": info,
-             "piles": [{"cards": tops[:24], "fan": len(tops) > 1, "small": True,
-                        "label": f"The middle: {len(self.found)} pile{'s' if len(self.found) != 1 else ''}" if self.found else "The middle: aces start piles here"}],
+             "piles": piles,
              "banner": f"Round {self.round}" if self.stage == "play" else "Round over",
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k], "sub": f"{self.gains[k]:+} last round" if hasattr(self, 'gains') else ""}
                                                     for k in sorted(range(self.n), key=lambda k: -self.scores[k])],
                         "hint": f"Game to {self.s['target']}. +1 per card in the middle, −2 per Nertz card left."}}
+        t["roundRecap"] = getattr(self, "round_recap", None)
         if self.stage == "play":
             left = max(0, int(self.ends - time.time()))
             t["scores"]["hint"] += f" ⏱ {left // 60}:{left % 60:02d}"
@@ -287,6 +300,8 @@ class Nertz(CardGame):
             {"label": "Work", "cards": [c or "" for c in work], "keys": ["w0", "w1", "w2", "w3"]},
             {"label": f"Waste ({len(self.waste[i])})", "cards": self.waste[i][-1:], "keys": ["x"]},
         ]
+        t["stockCount"] = len(self.stock[i])
+        t["nertzRemaining"] = len(self.nz[i])
         t["hint_counts"] = [len(p) for p in self.work[i]]
         if self.stage == "play":
             t["moves"] = [{"card": s, "label": label, "a": {"type": "move", "from": s, "to": d}} for s, d, label in self.options(i)]

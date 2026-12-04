@@ -99,3 +99,10 @@ body.focus .ml-stage { height: max(260px, calc(var(--room) - 190px)); }
 .ml-plot .ml-plot-limit { stroke: #ffffff66; stroke-dasharray: 4 3; }
 .ml-plot .ml-plot-cur { stroke: #ffffffaa; }
 @media (prefers-reduced-motion: reduce) { #mlVy.warn { animation: none; } }
+/* #2184 touchdown predictor colours, practice bar */
+.ml-hud #mlTouch[hidden] { display: none; }
+.ml-hud #mlTouch.ok { color: #8ce99a; }
+.ml-hud #mlTouch.warn { color: #ffd166; }
+.ml-hud #mlTouch.bad { color: #ff6b6b; }
+.ml-practice[hidden] { display: none; }
+.ml-practice { margin-top: 6px; font-size: 13px; }

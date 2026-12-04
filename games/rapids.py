@@ -12,6 +12,7 @@ sunny pools), generated from a seed, in river coordinates: s runs downstream, x 
 Server-owned physics like Snowball Scramble: frame(now) steps the river 30 times a second, steering comes
 through on_input, and boat states stream over the room's fast channel 15 times a second. Splashes, bumps,
 sinks and finishes go out as numbered events, repeated for EVENT_KEEP seconds."""
+import datetime
 import math
 import random
 import time
@@ -39,6 +40,12 @@ DRAFT_AHEAD, DRAFT_WIDE, DRAFT_ADD = 3.5, 0.9, 1.3   # 💨 tuck in this close b
 PICK_R, PICK_RESPAWN = 0.9, 8.0
 COUNTDOWN, GRACE, BETWEEN, EVENT_KEEP = 3.0, 20.0, 5.0, 0.6
 POINTS = [10, 7, 5, 3, 2, 1]
+# #2177 more fun: drifting logs, wax (slow, then waterproof), a whirlpool paddle escape, the last boat's helping current
+LOG_LEN, LOG_R = 2.6, 0.35
+WAX_SLOW, WAX_SECS, WAX_SOAK = 1.0, 8.0, 0.5
+ESCAPE_KICK = 3.5
+COMEBACK, COMEBACK_GAP = 0.6, 1.0     # extra current for the last boat when it's this many stretches behind
+CLEAN_SOAK = 3.0      # soaked less than this in a stretch (seeping aside) counts as clean
 DROP_H = 0.7                # each waterfall steps the water down this far (drawing only)
 BOT = {  # reaction (s), aim noise (units), white-water caution, braces, paddle style
     "easy": (0.5, 1.2, 0.0, False, "random"),
@@ -61,7 +68,7 @@ def make_course(seed, nseg, leaves=True):
     """The river: a list of stretches with their hazards, plus the bends (for drawing). Deterministic per seed."""
     rng = random.Random(seed)
     types = ["calm"]
-    weights = {"rocks": 3, "rapids": 2, "whirl": 2, "drop": 2, "sun": 1.5, "calm": 1}
+    weights = {"rocks": 3, "rapids": 2, "whirl": 2, "drop": 2, "sun": 1.5, "calm": 1, "fork": 1.5}
     since_sun = 0
     for k in range(nseg - 2):
         opts = [t for t in weights if t != types[-1] and not (t == "drop" and k == 0)]
@@ -71,7 +78,7 @@ def make_course(seed, nseg, leaves=True):
         since_sun = 0 if t == "sun" else since_sun + 1
         types.append(t)
     types.append("calm")
-    widths = {"calm": (9, 12), "rocks": (9, 11), "whirl": (10, 12), "rapids": (7, 9), "drop": (10, 12), "sun": (9, 12)}
+    widths = {"calm": (9, 12), "rocks": (9, 11), "whirl": (10, 12), "rapids": (7, 9), "drop": (10, 12), "sun": (9, 12), "fork": (11, 12)}
     segs = []
     for i, t in enumerate(types):
         lo, hi = widths[t]
@@ -109,19 +116,33 @@ def make_course(seed, nseg, leaves=True):
             c = rng.uniform(-half + bw / 2 + 0.5, half - bw / 2 - 0.5)
             g["band"] = [round(c - bw / 2, 2), round(c + bw / 2, 2)]
             g["lane"] = round(c, 2)
+        elif t == "fork":   # #2177.1 an island splits the river: fast white water one side, calm (and slower) the other
+            c = round(rng.uniform(-0.8, 0.8), 2)
+            side = rng.choice((-1, 1))
+            g["rocks"] = [[round(s0 + 4 + k * 1.3, 2), c, 0.7] for k in range(13)]
+            edge = half if side > 0 else -half
+            lo, hi = sorted((c + side * 1.0, edge - side * 0.4))
+            g["band"] = [round(lo, 2), round(hi, 2)]
+            g["fork"] = side
+            g["lane"] = round((c - side * 1.0 + (-edge + side * 0.6)) / 2, 2)
         elif t == "drop":
             mid = rng.uniform(-1.0, 1.0)
             g["ledge"] = s0 + 14
             g["gaps"] = [[round(-half + 1.2, 2), 0.75, 1], [round(mid, 2), 0.9, 0], [round(half - 1.2, 2), 0.75, 1]]
             g["lane"] = round(mid, 2)
         segs.append(g)
+    for i, g in enumerate(segs):   # #2177.3 logs drifting across calm water, back and forth on a beat you can read
+        if g["t"] == "calm" and 0 < i < nseg - 1 and rng.random() < 0.6:
+            g["logs"] = [[round(i * SEG + rng.uniform(8, 16), 2), round(rng.uniform(-1.5, 1.5), 2), round(g["w"] / 2 - LOG_LEN / 2 - 0.6, 2),
+                          round(rng.uniform(4.0, 6.0), 2), round(rng.uniform(0, math.tau), 3)]]
     picks = []
     if leaves:
         for i, g in enumerate(segs):
             if g["t"] in ("calm", "sun") and 0 < i < nseg - 1:
                 for _ in range(rng.randint(1, 2)):
+                    r = rng.random()
                     picks.append([round(i * SEG + rng.uniform(5, 19), 2), round(rng.uniform(-g["w"] / 2 + 1, g["w"] / 2 - 1), 2),
-                                  "leaf" if rng.random() < 0.6 else "dry"])
+                                  "leaf" if r < 0.5 else "dry" if r < 0.8 else "wax"])
     bend = [[round(a * rng.uniform(0.7, 1.2), 2), round(math.tau / (wl * rng.uniform(0.8, 1.2)), 5), round(rng.uniform(0, math.tau), 3)]
             for a, wl in ((7.0, 170.0), (3.5, 90.0), (1.5, 45.0))]
     return {"segs": segs, "picks": picks, "bend": bend, "len": nseg * SEG, "seg": SEG}
@@ -149,13 +170,15 @@ class Course:
     def current(self, s, x):
         g = self.segs[self.idx(s)]
         t = g["t"]
-        if t == "rapids":
+        if t == "rapids" or (t == "fork" and g["band"][0] <= x <= g["band"][1]):
             a, b = g["band"]
             s0 = self.idx(s) * SEG
             inside = smooth(min(x - a, b - x) / 0.8 + 0.5) * smooth(min(s - s0 - 1, s0 + SEG - 1 - s) / 2)
             u = 3.6 + 2.0 * inside
         elif t == "rocks":
             u = 3.6 + 0.8 * bump(x, g["lane"], 1.6)
+        elif t == "fork":   # the calm side
+            u = 3.0 + 0.6 * bump(x, g["lane"], 1.6)
         elif t == "whirl":
             u = 3.4 + 1.0 * bump(x, g["lane"], 1.6)
         elif t == "drop":
@@ -167,7 +190,7 @@ class Course:
 
     def white(self, s, x):
         g = self.segs[self.idx(s)]
-        if g["t"] != "rapids":
+        if g["t"] not in ("rapids", "fork"):
             return False
         s0 = self.idx(s) * SEG
         return g["band"][0] <= x <= g["band"][1] and s0 + 1.5 <= s <= s0 + SEG - 1.5
@@ -185,6 +208,10 @@ class Boat:
         self.brace = False
         self.sog = 0.0
         self.paddles, self.refill_at = PADDLES, 0.0
+        self.wax_until = self.slow_until = 0.0     # #2177.12
+        self.seg_sog, self.seg_at = 0.0, 0          # #2177.4 what this stretch has soaked into you
+        self.splits = []                            # #2177.13 [time, soak] at the end of each stretch
+        self.cleans = 0
         self.boost_until = self.leaf_until = 0.0
         self.sunk_until = 0.0
         self.bump_until = 0.0
@@ -223,7 +250,12 @@ class Rapids(Game):
         "course": ("River", [("short", "Short (~1 min)"), ("medium", "Medium (~90 s)"), ("long", "Long (~2 min)")], "short"),
         "races": ("Races", [(1, "1"), (3, "3")], 1),
         "leaves": ("🍃 Leaves & dry folds", [(True, "On"), (False, "Off")], True),
+        # #2177
+        "bumps": ("🚣 Boats bump", [(True, "Yes"), (False, "No: boats pass through each other (learn the river)")], True),
+        "comeback": ("🌊 Last boat's current", [(True, "On: a little help when far behind"), (False, "Off")], True),
+        "daily": ("📅 Daily river", [(False, "Off"), (True, "On: today's river, the same everywhere")], False),
     }
+    record_defaults = {"bumps": True, "comeback": True, "daily": False}   # #2177
 
     def start(self, seated, rng):
         self.rng = rng
@@ -245,6 +277,9 @@ class Rapids(Game):
         self.race += 1
         nseg = LENGTHS.get(self.s.get("course", "short"), LENGTHS["short"])
         self.seed = self.rng.randrange(1 << 30)
+        if self.s.get("daily"):   # #2177.14 today's river (each race of the day its own)
+            self.day = datetime.date.today().isoformat()
+            self.seed = random.Random(f"rapids-{self.day}-{self.s.get('course', 'short')}-{self.race}").randrange(1 << 30)
         self.course = make_course(self.seed, nseg, bool(self.s.get("leaves", True)))
         self.cv = Course(self.course)
         # when each pickup is back for each boat (0 = there): (#1170) every boat has its own, so the leader can't
@@ -321,6 +356,15 @@ class Rapids(Game):
         if not self.can_move(b, now) or b.paddles <= 0:
             return False
         b.paddles -= 1
+        if b.whirl_t > 0.6:   # #2177.15 a stroke at the right moment breaks you out of a whirlpool
+            for h in self.cv.near(b.s):
+                if "whirl" in h and math.hypot(b.s - h["whirl"][0], b.x - h["whirl"][1]) < h["whirl"][2]:
+                    b.whirl_t = 0.0
+                    b.s = h["whirl"][0] + h["whirl"][2] + 0.1
+                    b.vs += ESCAPE_KICK
+                    b.leaf_until = max(b.leaf_until, now + 0.8)
+                    self.event(now, "escape", i)
+                    break
         if b.refill_at <= now:
             b.refill_at = now + PADDLE_REFILL
         b.vs += PADDLE_KICK
@@ -398,6 +442,10 @@ class Rapids(Game):
                 for j, o in enumerate(self.boats))
             if drafting:
                 target += DRAFT_ADD
+            if now < getattr(b, "slow_until", 0):
+                target *= 0.6
+            if self.s.get("comeback", True) and getattr(self, "comeback_i", None) == i:   # 🌊 the last boat, well behind
+                target += COMEBACK
             if b.brace:
                 target *= BRACE_SPEED
             b.vs += (target - b.vs) * min(1.0, dt * 2.5)
@@ -470,6 +518,18 @@ class Rapids(Game):
                         self.event(now, "falls", i, 1, round(b.s, 2), round(b.x, 2))
                     else:
                         self.event(now, "falls", i, 0, round(b.s, 2), round(b.x, 2))
+            # 🪵 drifting logs
+            t_race = now - self.go_at
+            for h in cv.near(b.s):
+                for ls, lx, amp, per, ph in h.get("logs", ()):
+                    x_now = lx + amp * math.sin(math.tau * t_race / per + ph)
+                    if abs(b.s - ls) < LOG_R + BOAT_R and abs(b.x - x_now) < LOG_LEN / 2 + BOAT_R * 0.6:
+                        b.s = ls - (LOG_R + BOAT_R) if b.s < ls else ls + LOG_R + BOAT_R
+                        b.vs = min(b.vs, 0.2)
+                        if now >= b.bump_until:
+                            b.bump_until = now + 0.7
+                            self.soak(i, BUMP_SOAK * 2, now)
+                            self.event(now, "log", i, round(ls, 2), round(x_now, 2))
             # rocks
             for h in cv.near(b.s):
                 for rs, rx, rr in h.get("rocks", ()):
@@ -487,6 +547,15 @@ class Rapids(Game):
             b.sog = min(100.0, b.sog + SOG_SEEP * dt) if b.sog < 100 else b.sog
             if b.sog >= 100 and not b.sunk_until:
                 self.sink(i, now)
+            k = cv.idx(b.s)
+            if k != getattr(b, "seg_at", 0) and not b.sunk_until:   # a new stretch: its split, and was the last one clean?
+                if k > b.seg_at:
+                    b.splits = (getattr(b, "splits", []) + [[round(now - self.go_at, 2), round(b.seg_sog, 1)]])[-40:]
+                    if b.seg_sog < CLEAN_SOAK and b.seg_at > 0:
+                        b.cleans = getattr(b, "cleans", 0) + 1
+                        b.paddles = min(PADDLES, b.paddles + 1)
+                        self.event(now, "clean", i)
+                b.seg_at, b.seg_sog = k, 0.0
             if b.s >= cv.L and not b.sunk_until:
                 self.finish_boat(i, now)
             b.spin *= 1 - min(1.0, dt * (0.6 if b.flags & 8 else 2.0))
@@ -495,7 +564,10 @@ class Rapids(Game):
         b = self.boats[i]
         if b.sunk_until or b.done_at:
             return
+        if now < getattr(b, "wax_until", 0):   # ✨ waxed: half as wet
+            amt *= WAX_SOAK
         b.sog = min(100.0, b.sog + amt)
+        b.seg_sog = getattr(b, "seg_sog", 0.0) + amt
 
     def sink(self, i, now):
         b = self.boats[i]
@@ -543,6 +615,8 @@ class Rapids(Game):
             self.moment(f"📸 Photo finish! {self.name_of(self.finished[0])} pips {self.name_of(i)} by {now - self.first_at:.2f} s", "gold")
 
     def collide(self, now):
+        if not self.s.get("bumps", True):   # #2177.10 learning the river: boats pass through each other
+            return
         bs = self.boats
         for i in range(len(bs)):
             a = bs[i]
@@ -602,11 +676,20 @@ class Rapids(Game):
                     self.pick_back[i][k] = now + PICK_RESPAWN
                     if kind == "leaf":
                         b.leaf_until = now + LEAF_SECS
+                    elif kind == "wax":   # ✨ a moment slower, then waterproofed for a while
+                        b.slow_until = now + WAX_SLOW
+                        b.wax_until = now + WAX_SLOW + WAX_SECS
                     else:
                         b.sog = max(0.0, b.sog - DRY_FOLD)
                     self.event(now, "pick", i, k, kind)
         # a late change of leader is worth a callout
         live = [i for i in range(len(self.boats)) if self.active(i)]
+        racing = [i for i in live if not self.boats[i].done_at]
+        self.comeback_i = None
+        if len(racing) >= 2:   # 🌊 #2177.18 the last boat, a stretch or more behind the leader, gets a little more current
+            last = min(racing, key=lambda i: self.boats[i].s)
+            if max(self.boats[i].s for i in racing) - self.boats[last].s > COMEBACK_GAP * SEG:
+                self.comeback_i = last
         if live and not self.finished:
             lead = max(live, key=lambda i: self.boats[i].s)
             if lead != self.leader:
@@ -673,7 +756,9 @@ class Rapids(Game):
             "nx": r(max(0.0, self.next_at - now)) if self.stage == "results" else -1,
             "b": [[r(b.s), r(b.x), r(b.vs), r(b.vx), round(b.sog, 1), r(max(0.0, b.sunk_until - now)) if b.sunk_until else 0,
                    b.flags, b.paddles, r(b.spin), b.place if b.done_at or self.stage != "race" else 0, b.pts,
-                   r(max(0.0, b.leaf_until - now)), r(min(1.0, b.whirl_t / WHIRL_SPIT))] for b in self.boats],   # [12]: (#1172) how far to breaking free of a whirlpool
+                   r(max(0.0, b.leaf_until - now)), r(min(1.0, b.whirl_t / WHIRL_SPIT)),
+                   r(max(0.0, getattr(b, "wax_until", 0) - now)), getattr(b, "cleans", 0), int(getattr(self, "comeback_i", None) == k)]
+                  for k, b in enumerate(self.boats)],   # [12]: (#1172) how far to breaking free of a whirlpool
             # each pickup: a bit for every boat it's there for
             "pk": [sum(1 << i for i in range(len(self.boats)) if self.pick_back[i][k] <= now) for k in range(len(self.course["picks"]))],
         }
@@ -790,5 +875,6 @@ class Rapids(Game):
         return {"rapids": {
             **self.state(now), "seats": self.seats, "me": self.seat(p), "races": self.races, "seed": self.seed,
             "course": self.course, "boatR": BOAT_R, "paddleMax": PADDLES, "seq": self.ev_seq, "dropH": DROP_H,
-            "results": self.results, "pickR": PICK_R,
+            "results": self.results, "pickR": PICK_R, "logLen": LOG_LEN, "day": getattr(self, "day", None),
+            "splits": [getattr(b, "splits", []) for b in self.boats], "bumps": bool(self.s.get("bumps", True)),
         }}

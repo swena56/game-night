@@ -31,6 +31,8 @@ UI.marble = (() => {
       if (b & 8) add(q - WALL, r - WALL, q + WALL, r + 1 + WALL);
       if (b & 2) add(q + 1 - WALL, r - WALL, q + 1 + WALL, r + 1 + WALL);
     }
+    for (const rl of c.rails || []) add(rl.x0, rl.z0, rl.x1, rl.z1);      // #2165.13 the bridge's safety rails
+    const gates = (c.gates || []).map((gt) => { const horiz = gt.z0 === gt.z1; return { ...gt, rc: horiz ? { x0: gt.x0, z0: gt.z0 - WALL, x1: gt.x1, z1: gt.z1 + WALL } : { x0: gt.x0 - WALL, z0: gt.z0, x1: gt.x1 + WALL, z1: gt.z1 } }; });
     const sx = c.start[0] + 0.5, sz = c.start[1] + 0.5;
     // #97: gems you carry (carry) only count once banked at a flag or the goal (gems); perks from the last break
     const perks = m.perks || [];
@@ -38,7 +40,7 @@ UI.marble = (() => {
       t0: performance.now() + m.startIn * 1000, done: m.done != null, fall: 0, acc: 0, sent: { at: 0, x: sx, z: sz },
       finishing: false, goSeen: false, trail: [], safe: { x: sx, z: sz },
       turbo: perks.includes('turbo') ? 1 : 0, shield: perks.includes('shield'), magnet: perks.includes('magnet'),
-      samples: [], splits: [], sampleAt: 0, splitAt: 0 };
+      samples: [], splits: [], sampleAt: 0, splitAt: 0, gates, secHit: false, clean: 0, greedBonus: 0, fast: 0 };
     pbGhost = loadGhost(st.courseKey); splitRows = [];
     if (st.done) { st.x = c.goal[0] + 0.5; st.z = c.goal[1] + 0.5; }
     ghostPos = {};
@@ -79,13 +81,22 @@ UI.marble = (() => {
     st.x = f[0] + 0.5; st.z = f[1] + 0.5; st.vx = st.vz = 0; st.fall = 0;
   }
 
+  // #2165.4 a timed gate is shut for the first half of each period (race time)
+  const gateShut = (gt) => (((performance.now() - st.t0) / 1000 + gt.phase) % gt.period) < gt.period / 2;
+  const inCell = (o, x, z) => Math.abs(x - o.x) < 0.5 && Math.abs(z - o.z) < 0.5;
   function step() {
     const c = st.c;
     // gravity along the tilt, a shove from any pad under the marble, rolling drag, a top speed
-    let ax = input.x * ACC, az = input.z * ACC;
+    let ax = input.x * ACC, az = input.z * ACC, drag = DRAG;
     for (const b of c.boosts) if (Math.abs(st.x - b.x) < 0.42 && Math.abs(st.z - b.z) < 0.42) { ax += b.dx * BOOST; az += b.dz * BOOST; }
+    // #2165: 🎢 the seesaw tips you off its edge (stay on the middle), 🌀 the turntable swings you round,
+    // 🍯 sticky ground slows you, 🧲 the magnet strip pulls you toward one wall
+    for (const o of c.seesaws || []) if (inCell(o, st.x, st.z)) { if (o.axis === 'x') ax += (st.x - o.x) * 16; else az += (st.z - o.z) * 16; }
+    for (const o of c.spinners || []) { const dx = st.x - o.x, dz = st.z - o.z, d = Math.hypot(dx, dz); if (d < 0.48 && d > 0.02) { ax += -dz / d * 6 * o.spin; az += dx / d * 6 * o.spin; } }
+    for (const o of c.sticky || []) if (inCell(o, st.x, st.z)) drag = DRAG * 4.5;
+    for (const o of c.magnets || []) if (inCell(o, st.x, st.z)) { ax += o.dx * 9; az += o.dz * 9; }
     st.vx += ax * DT; st.vz += az * DT;
-    const k = 1 - DRAG * DT; st.vx *= k; st.vz *= k;
+    const k = 1 - drag * DT; st.vx *= k; st.vz *= k;
     const sp = Math.hypot(st.vx, st.vz), max = (S.marble.maxSpeed || 7) - 0.3;
     if (sp > max) { st.vx *= max / sp; st.vz *= max / sp; }
     st.x += st.vx * DT; st.z += st.vz * DT;
@@ -107,8 +118,22 @@ UI.marble = (() => {
       if (vn < 0) { st.vx -= (1 + BOUNCE) * vn * dx; st.vz -= (1 + BOUNCE) * vn * dz; hit = Math.max(hit, -vn); }
     }
     }
+    // the timed gate (when shut) and the 🟠 bumpers
+    for (const gt of st.gates) {
+      if (!gateShut(gt)) continue;
+      const w = gt.rc, qx = clamp(st.x, w.x0, w.x1), qz = clamp(st.z, w.z0, w.z1), dx = st.x - qx, dz = st.z - qz, d = Math.hypot(dx, dz);
+      if (d < R && d > 1e-6) { const nx = dx / d, nz = dz / d; st.x = qx + nx * R; st.z = qz + nz * R; const vn = st.vx * nx + st.vz * nz; if (vn < 0) { st.vx -= 2 * vn * nx; st.vz -= 2 * vn * nz; hit = Math.max(hit, -vn); } }
+    }
+    for (const b of c.bumpers || []) {
+      const dx = st.x - b.x, dz = st.z - b.z, d = Math.hypot(dx, dz);
+      if (d < R + b.r && d > 1e-6) { const nx = dx / d, nz = dz / d; st.x = b.x + nx * (R + b.r); st.z = b.z + nz * (R + b.r); const vn = st.vx * nx + st.vz * nz, out = Math.max(3.5, -vn * 1.6); st.vx += (out - vn) * nx; st.vz += (out - vn) * nz; sfx('pop'); buzz(20); }
+    }
     st.x = clamp(st.x, R, c.w - R); st.z = clamp(st.z, R, c.h - R);
     if (hit > 2.2) { sfx('rail'); buzz(15); }
+    if (hit > 0.4) st.secHit = true;          // #2165.15 a wall touched in this section
+    // #2165.18 braking: coming fast at a guarded corner
+    const spd = Math.hypot(st.vx, st.vz);
+    if (spd > 3.3 && c.holes.some((h) => h.r < 0.2 && Math.hypot(st.x - h.x, st.z - h.z) < 1.1 && (h.x - st.x) * st.vx + (h.z - st.z) * st.vz > 0) && performance.now() - (st.brakeTip || 0) > 4000) { st.brakeTip = performance.now(); toast('🛑 Brake! Tilt back before the corner'); }
     // holes, flags, gems, goal
     let near = false;
     const graced = st.grace && performance.now() < st.grace;
@@ -121,6 +146,8 @@ UI.marble = (() => {
     c.flags.forEach((f, i) => {
       if (st.cp <= i && Math.floor(st.x) === f[0] && Math.floor(st.z) === f[1]) {
         st.cp = i + 1;
+        if (!st.secHit) { st.clean++; toast('✨ Clean section: −0.5 s'); }
+        st.secHit = false;
         st.splits[i] = Math.max(0, Math.round(performance.now() - st.t0));
         splitRows = [...st.splits]; renderSplits(); sfx('tag');
         const n = bank();
@@ -150,7 +177,12 @@ UI.marble = (() => {
   }
 
   // carried gems become yours at a flag or the goal
-  function bank() { const n = st.carry.size; for (const i of st.carry) st.gems.add(i); st.carry.clear(); updateHud(); return n; }
+  function bank() {
+    const n = st.carry.size; for (const i of st.carry) st.gems.add(i); st.carry.clear();
+    // #2165.11 greedy gems: n banked together are worth n(n+1)/2 seconds
+    if (S?.marble?.greed && n > 1) { const extra = (n * (n + 1) / 2 - n) * (S.marble.gemBonus || 1000); st.greedBonus += extra; toast(`💎×${n} banked together: −${(n * (n + 1) / 2)} s!`); }
+    updateHud(); return n;
+  }
 
   function fallIn(h) {
     if (st.shield) {  // 🛡️ the first fall: back to the last safe spot, gems and all
@@ -161,6 +193,8 @@ UI.marble = (() => {
       return;
     }
     st.fall = performance.now(); st.holeX = h.x; st.holeZ = h.z; st.falls++;
+    const lim = S?.marble?.falls || 0;
+    if (lim && st.falls > lim) { st.done = true; toast('🎯 Out of falls: this board is over for you'); }
     st.vx = st.vz = 0;
     sfx('drop'); buzz([30, 40, 30]);
     if (gfx) GL3.shake(gfx.camera, 0.25);
@@ -184,15 +218,18 @@ UI.marble = (() => {
     if (st.finishing || st.done) return;
     st.finishing = true; st.done = true;
     bank();
+    if (!st.secHit) st.clean++;
     const ms = Math.round(performance.now() - st.t0), gems = st.gems.size;
     st.rawMs = ms;
-    st.myMs = Math.max(0, ms - gems * (S.marble.gemBonus || 1000));
+    st.myMs = Math.max(0, ms - gems * (S.marble.gemBonus || 1000) - st.clean * (S.marble.cleanBonus || 500) - st.greedBonus);
+    dailyLog(st.myMs);
     st.samples.push([ms, +st.x.toFixed(3), +st.z.toFixed(3)]);
     splitRows = [...st.splits]; renderSplits();
     sfx('fanfare'); buzz([40, 30, 80]);
+    if (!st.falls) try { localStorage.setItem('marble.clean', String((+localStorage.getItem('marble.clean') || 0) + 1)); } catch {}
     sendPos(true);
     const run = st;
-    ctx.act('finish', { r: run.round, ms, gems }).then(() => {
+    ctx.act('finish', { r: run.round, ms, gems, clean: run.clean, bonus: Math.round(run.greedBonus) }).then(() => {
       saveGhost(run);
       if (st?.courseKey === run.courseKey) {
         pbGhost = loadGhost(run.courseKey);
@@ -357,6 +394,18 @@ UI.marble = (() => {
       const m = new T.Mesh(gemGeo, new T.MeshStandardMaterial({ color: 0xff5fb8, emissive: 0x8a1458, metalness: 0.3, roughness: 0.15 }));
       m.position.set(gm.x, 0.3, gm.z); m.castShadow = true; parts.add(m); return m;
     });
+    // #2165 the set pieces in 3D
+    const zone = (o, col, y = 0.004) => { const m = flat(new T.PlaneGeometry(0.96, 0.96), new T.MeshStandardMaterial({ color: col, roughness: 0.6, transparent: true, opacity: 0.75 }), o.x, o.z, y); return m; };
+    const seesaws = (c.seesaws || []).map((o) => { const m = new T.Mesh(new T.BoxGeometry(0.96, 0.04, 0.96), new T.MeshStandardMaterial({ color: 0xf0a04b, roughness: 0.5 })); m.position.set(o.x, 0.01, o.z); parts.add(m); m.userData = o; return m; });
+    const spinners = (c.spinners || []).map((o) => { const m = new T.Mesh(new T.CylinderGeometry(0.47, 0.47, 0.03, 32), new T.MeshStandardMaterial({ color: 0x7c5cff, roughness: 0.4, map: null })); m.position.set(o.x, 0.012, o.z); parts.add(m); const bar = new T.Mesh(new T.BoxGeometry(0.8, 0.02, 0.06), new T.MeshBasicMaterial({ color: 0xffffff })); bar.position.y = 0.02; m.add(bar); m.userData = o; return m; });
+    for (const o of c.sticky || []) zone(o, 0x9acd32);
+    for (const o of c.magnets || []) { zone(o, 0xff7a7a); const a = new T.Mesh(new T.ConeGeometry(0.12, 0.3, 10), new T.MeshBasicMaterial({ color: 0xff3a3a })); a.rotation.set(Math.PI / 2, 0, Math.atan2(-o.dx, o.dz)); a.position.set(o.x + o.dx * 0.2, 0.06, o.z + o.dz * 0.2); parts.add(a); }
+    for (const o of c.bridges || []) zone(o, 0xc8a06a, 0.006);
+    for (const b of c.bumpers || []) { const m = new T.Mesh(new T.CylinderGeometry(b.r, b.r, 0.28, 20), new T.MeshStandardMaterial({ color: 0xff8a2a, emissive: 0x7a2a00, roughness: 0.3 })); m.position.set(b.x, 0.14, b.z); m.castShadow = true; parts.add(m); }
+    for (const rl of c.rails || []) { const m = new T.Mesh(new T.BoxGeometry(rl.x1 - rl.x0, 0.12, rl.z1 - rl.z0), new T.MeshStandardMaterial({ color: 0xd8d8e0, metalness: 0.6, roughness: 0.3 })); m.position.set((rl.x0 + rl.x1) / 2, 0.08, (rl.z0 + rl.z1) / 2); parts.add(m); }
+    const gates = st.gates.map((gt) => { const w = gt.rc, m = new T.Mesh(new T.BoxGeometry(w.x1 - w.x0, WALL_H, w.z1 - w.z0), new T.MeshStandardMaterial({ color: 0xdd2233, emissive: 0x440008, roughness: 0.4 })); m.position.set((w.x0 + w.x1) / 2, WALL_H / 2, (w.z0 + w.z1) / 2); parts.add(m); return m; });
+    const vArrow = new T.Mesh(new T.ConeGeometry(0.07, 0.3, 10), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85 })); vArrow.visible = false; board.add(vArrow);
+    gfx.extra = { seesaws, spinners, gates, vArrow };
     gfx.parts = parts; gfx.flags = flags; gfx.gems = gems; gfx.boostMats = boostMats; gfx.beam = beam; gfx.goalRing = goalRing;
     // #939: the key light's shadow box covers the whole board, however big
     const sc = gfx.stg.key?.shadow?.camera;
@@ -474,6 +523,14 @@ UI.marble = (() => {
     gfx.gems?.forEach((m, i) => { m.visible = !st.gems.has(i) && !st.carry.has(i); m.rotation.y = t * 2 + i; m.position.y = 0.3 + Math.sin(t * 3 + i) * 0.05; });
     gfx.flags?.forEach((f, i) => { f.rotation.y = Math.sin(t * 4 + i) * 0.35; f.material.color.setHex(st.cp > i ? 0x3ad17a : 0xe5484d); });
     gfx.boostMats?.forEach((m) => { m.opacity = 0.55 + 0.4 * Math.abs(Math.sin(t * 5)); });
+    if (gfx.extra) {
+      for (const m of gfx.extra.seesaws) { const o = m.userData, on = inCell(o, st.x, st.z); const off = on ? (o.axis === 'x' ? st.x - o.x : st.z - o.z) : 0; if (o.axis === 'x') m.rotation.z = -off * 0.3; else m.rotation.x = off * 0.3; }
+      for (const m of gfx.extra.spinners) m.rotation.y -= dt * 2.5 * m.userData.spin;
+      gfx.extra.gates.forEach((m, i) => { const shut = gateShut(st.gates[i]); m.scale.y += ((shut ? 1 : 0.05) - m.scale.y) * Math.min(1, dt * 12); m.position.y = WALL_H / 2 * m.scale.y; });
+      const va = gfx.extra.vArrow, spd = Math.hypot(st.vx, st.vz);
+      va.visible = spd > 3.5 && !st.fall && !spectating();
+      if (va.visible) { va.position.set(st.x - c.w / 2 + st.vx * 0.09, R * 2.2, st.z - c.h / 2 + st.vz * 0.09); va.rotation.set(Math.PI / 2, 0, Math.atan2(-st.vx, st.vz)); va.material.color.setHex(spd > 5 ? 0xff5a3a : 0xffd23f); }
+    }
     if (gfx.beam) gfx.beam.material.opacity = 0.1 + 0.08 * Math.sin(t * 3);
     if (gfx.goalRing) gfx.goalRing.rotation.z = t;
     if (follow && !spectating()) {
@@ -525,6 +582,15 @@ UI.marble = (() => {
     disc(c.start[0] + 0.5, c.start[1] + 0.5, 0.36, '#3ad17a');
     disc(c.goal[0] + 0.5, c.goal[1] + 0.5, 0.34, '#ffc94a'); disc(c.goal[0] + 0.5, c.goal[1] + 0.5, 0.26, '#111');
     for (const b of c.boosts) { g.fillStyle = '#0f6f8f'; g.fillRect(X(b.x - 0.4), Z(b.z - 0.4), 0.8 * s, 0.8 * s); g.fillStyle = '#8ff3ff'; g.font = `${0.6 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.dx > 0 ? '▶' : b.dx < 0 ? '◀' : b.dz > 0 ? '▼' : '▲', X(b.x), Z(b.z)); }
+    // #2165 the set pieces, flat
+    const tile = (o, col) => { g.fillStyle = col; g.fillRect(X(o.x - 0.5), Z(o.z - 0.5), s, s); };
+    for (const o of c.seesaws || []) { tile(o, '#f0a04b88'); g.strokeStyle = '#a05a10'; g.lineWidth = 2; g.beginPath(); if (o.axis === 'x') { g.moveTo(X(o.x), Z(o.z - 0.45)); g.lineTo(X(o.x), Z(o.z + 0.45)); } else { g.moveTo(X(o.x - 0.45), Z(o.z)); g.lineTo(X(o.x + 0.45), Z(o.z)); } g.stroke(); }
+    for (const o of c.spinners || []) { g.save(); g.translate(X(o.x), Z(o.z)); g.rotate(performance.now() / 400 * o.spin); g.fillStyle = '#7c5cff55'; g.beginPath(); g.arc(0, 0, 0.47 * s, 0, 7); g.fill(); g.strokeStyle = '#7c5cff'; g.beginPath(); g.moveTo(-0.4 * s, 0); g.lineTo(0.4 * s, 0); g.stroke(); g.restore(); }
+    for (const o of c.sticky || []) tile(o, '#9acd3288');
+    for (const o of c.magnets || []) { tile(o, '#ff5a5a44'); g.fillStyle = '#ff5a5a'; g.font = `${0.45 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🧲', X(o.x), Z(o.z)); }
+    for (const o of c.bridges || []) tile(o, '#c8a06a');
+    for (const b of c.bumpers || []) disc(b.x, b.z, b.r, '#ff8a2a');
+    for (const gt of st.gates) { if (!gateShut(gt)) continue; g.fillStyle = '#d23'; const w = gt.rc; g.fillRect(X(w.x0), Z(w.z0), (w.x1 - w.x0) * s, (w.z1 - w.z0) * s); }
     for (const h of c.holes) disc(h.x, h.z, h.r + 0.02, '#050308');
     c.flags.forEach((f, i) => { g.font = `${0.5 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = st.cp > i ? 0.5 : 1; g.fillText('🚩', X(f[0] + 0.75), Z(f[1] + 0.3)); g.globalAlpha = 1; });
     c.gems.forEach((gm, i) => { if (!st.gems.has(i) && !st.carry.has(i)) disc(gm.x, gm.z, 0.15, '#ff5fb8'); });
@@ -543,7 +609,12 @@ UI.marble = (() => {
     }
     if (!spectating()) {
       const k = st.fall ? Math.max(0.2, 1 - (performance.now() - st.fall) / 600) : 1;
+      // #2165.16 my trail, #2165.12 a speed arrow when it's fast
+      const tc = TRAILS[trailPick]?.[0];
+      if (tc && !st.fall) { st.trail.push([st.x, st.z]); if (st.trail.length > 18) st.trail.shift(); st.trail.forEach(([tx, tz], i) => { g.globalAlpha = i / st.trail.length * 0.6; disc(tx, tz, R * (0.3 + 0.6 * i / st.trail.length), tc === 'rainbow' ? `hsl(${(i * 20 + performance.now() / 5) % 360} 90% 60%)` : tc); }); g.globalAlpha = 1; }
       disc(st.fall ? st.holeX : st.x, st.fall ? st.holeZ : st.z, R * k, '#dfe6f2');
+      const spd = Math.hypot(st.vx, st.vz);
+      if (spd > 3.5 && !st.fall) { g.strokeStyle = spd > 5 ? '#ff5a3a' : '#ffd23f'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(st.x), Z(st.z)); g.lineTo(X(st.x + st.vx * 0.12), Z(st.z + st.vz * 0.12)); g.stroke(); }
       g.strokeStyle = '#7c5cff'; g.lineWidth = 2; g.beginPath(); g.arc(X(st.x), Z(st.z), R * k * s * 0.7, 0, 7); g.stroke();
       // #949: the gems I'm carrying circle my marble until they're banked
       [...st.carry].forEach((_, i, a) => { const t = performance.now() / 400 + (i / a.length) * Math.PI * 2; disc(st.x + Math.cos(t) * R * 1.6, st.z + Math.sin(t) * R * 1.6, 0.08, '#ff5fb8'); });
@@ -636,7 +707,7 @@ UI.marble = (() => {
         <span class="hint mb-hint">Drag anywhere on the board to tilt it · ⌨️ arrows / WASD</span></div></div>`;
     side.innerHTML = `<div class="panel"><h3>🌀 The race</h3><div id="mbRivals" class="mb-rivals"></div>
       <div id="mbStand" class="mb-stand" hidden></div><p id="mbPB" class="hint"></p>
-      <button id="mbGhostToggle" class="mb-ghost-toggle" type="button">👻 PB ghost on</button><div id="mbSplits" class="mb-splits"></div></div>`;
+      <button id="mbGhostToggle" class="mb-ghost-toggle" type="button">👻 PB ghost on</button><div id="mbSplits" class="mb-splits"></div><div id="mbExtras" class="mb-extras"></div></div>`;
     try { ghostOn = localStorage.getItem('marble.ghostOn') !== '0'; } catch { ghostOn = true; }
     $('mbGhostToggle').onclick = () => { ghostOn = !ghostOn; try { localStorage.setItem('marble.ghostOn', ghostOn ? '1' : '0'); } catch {} renderSplits(); };
     const stage = $('mbStage');
@@ -768,8 +839,45 @@ UI.marble = (() => {
     $('mbGhostToggle').hidden = !pbGhost;
     $('mbGhostToggle').textContent = `👻 PB ghost ${ghostOn ? 'on' : 'off'}`;
     renderSplits();
+    extrasPanel();
   }
 
+  // #2165.16 trails unlocked by clean boards, #2165.5 restart at a flag, #2165.17 daily history, #2165.19 quickest section
+  const TRAILS = { none: [null, 0, 'No trail'], mint: ['#5dffc3', 1, '🌿 Mint'], gold: ['#ffd23f', 3, '✨ Gold'], rainbow: ['rainbow', 6, '🌈 Rainbow'] };
+  const lsj = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  let trailPick = lsj('marble.trail', 'none');
+  function dailyLog(ms) {
+    const day = S?.marble?.day; if (!day) return;
+    const book = lsj('marble.daily', {}); (book[day] ||= []).push(ms); book[day].sort((a, b) => a - b);
+    const keep = Object.keys(book).sort().slice(-7); const out = {}; for (const k of keep) out[k] = book[k].slice(0, 5);
+    try { localStorage.setItem('marble.daily', JSON.stringify(out)); } catch {}
+  }
+  function extrasPanel() {
+    const box = $('mbExtras'); if (!box || !st) return;
+    const m = S.marble, key = JSON.stringify([st.cp, st.done, m.stage, trailPick, m.round, m.sitting]);
+    if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
+    if (m.sitting) box.append(ctx.el('p', 'hint left', '🤝 Your partner rolls this board: cheer them on! You take the next one.'));
+    if (m.playing && st.cp && !st.done) {
+      const row = ctx.el('div', 'mb-cps'); row.append(ctx.el('small', '', '↩ Back to:'));
+      for (let k = 1; k <= st.cp; k++) { const b = ctx.el('button', 'btn small', `🚩${k}`); b.onclick = () => { const f = st.c.flags[k - 1]; st.carry.clear(); st.x = f[0] + 0.5; st.z = f[1] + 0.5; st.vx = st.vz = 0; toast(`↩ Back at flag ${k}`); updateHud(); }; row.append(b); }
+      box.append(row);
+    }
+    if (st.done && st.splits.length) {
+      const segs = []; let prev = 0; st.splits.forEach((t, i) => { if (t != null) { segs.push([i, t - prev, prev, t]); prev = t; } }); if (st.rawMs) segs.push([st.splits.length, st.rawMs - prev, prev, st.rawMs]);
+      const best = segs.sort((a, b) => a[1] - b[1])[0];
+      if (best) {
+        const cv = document.createElement('canvas'); cv.width = 150; cv.height = 150;
+        box.append(ctx.el('b', '', `🎬 Your quickest section: ${best[0] ? `flag ${best[0]}` : 'start'} → ${best[0] < st.splits.length ? `flag ${best[0] + 1}` : 'goal'} in ${(best[1] / 1000).toFixed(2)} s`), cv);
+        const pts = st.samples.filter((q) => q[0] >= best[2] && q[0] <= best[3]), c = st.c, sc = 150 / Math.max(c.w, c.h), t0 = performance.now();
+        const fr = () => { const g = cv.getContext('2d'); if (!g || !cv.isConnected) return; g.fillStyle = '#f0dcb4'; g.fillRect(0, 0, 150, 150); g.fillStyle = '#7a4a26'; for (const w of st.rects) g.fillRect(w.x0 * sc, w.z0 * sc, Math.max(1, (w.x1 - w.x0) * sc), Math.max(1, (w.z1 - w.z0) * sc)); const el = best[2] + (performance.now() - t0); const upto = pts.filter((q) => q[0] <= el); g.strokeStyle = '#7c5cff'; g.lineWidth = 2; g.beginPath(); upto.forEach((q, i) => (i ? g.lineTo(q[1] * sc, q[2] * sc) : g.moveTo(q[1] * sc, q[2] * sc))); g.stroke(); const q = upto.at(-1); if (q) { g.fillStyle = '#dfe6f2'; g.beginPath(); g.arc(q[1] * sc, q[2] * sc, 4, 0, 7); g.fill(); } if (el < best[3] + 400) requestAnimationFrame(fr); };
+        fr(); const rb = ctx.el('button', 'btn small', '▶ Again'); rb.onclick = () => { box.dataset.k = ''; extrasPanel(); }; box.append(rb);
+      }
+    }
+    if (m.day) { const hist = lsj('marble.daily', {})[m.day] || []; box.append(ctx.el('p', 'hint left', `📅 Daily ${m.day}${hist.length ? ` · your best ${(hist[0] / 1000).toFixed(2)} s (${hist.length} run${hist.length > 1 ? 's' : ''})` : ''}`)); }
+    const clean = lsj('marble.clean', 0), tr = ctx.el('div', 'mb-trails'); tr.append(ctx.el('small', '', 'Trail:'));
+    for (const [id, [, need, lab]] of Object.entries(TRAILS)) { const b = ctx.el('button', 'btn small' + (trailPick === id ? ' on' : ''), clean >= need ? lab : `🔒 ${need}`); b.title = clean >= need ? lab : `${lab}: finish ${need} board${need > 1 ? 's' : ''} without falling`; b.disabled = clean < need; b.onclick = () => { trailPick = id; try { localStorage.setItem('marble.trail', JSON.stringify(id)); } catch {} box.dataset.k = ''; extrasPanel(); }; tr.append(b); }
+    box.append(tr);
+  }
   function renderSplits() {
     const box = $('mbSplits'); if (!box || !st) return;
     box.innerHTML = '';

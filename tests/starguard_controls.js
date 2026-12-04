@@ -9,7 +9,7 @@ const el = (id) => ({ id, style: {}, hidden: false, disabled: false, children: [
   append(...items) { this.children.push(...items); }, setPointerCapture() {},
   getBoundingClientRect() { return { left: 0, width: 500 }; }, clientWidth: 500,
 });
-const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower'].map(id => [id, el(id)]));
+const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower', 'sgStatus', 'sgIncoming'].map(id => [id, el(id)]));
 const gradient = () => ({ addColorStop() {} });
 let flashes = 0, motion = true, drawnText = [], drawnShipX = null;
 const drawing = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
@@ -35,6 +35,10 @@ const h = { W: 1, H: 1.6, me: 0, seats: ['p'], waves: 5, shipY: 1.5,
 ui.mount({}, {}); ui.render({ phase: 'playing', starguard: h }, ctx); ui.fast(h);
 now += 16; frame(now);
 assert.equal(ids.sgBomb.disabled, false, 'bomb available during combat');
+assert.equal(ids.sgStatus.textContent, '5 shared lives · 1 bomb');
+ui.fast({ ...h, pu: [[0.5, 0.7, 'shield']] }); now += 16; frame(now);
+assert.equal(ids.sgIncoming.textContent, 'Incoming: Shield');
+assert(drawnText.includes('Shield'), 'falling power-up has a text label');
 assert(drawnText.includes('BREACH LINE'), 'the loss boundary is labeled on the playfield');
 const powered = { ...h, sh: [[0.5, 1, 0, 1, 1, 1, 0, 1, 0, 3.2, 2.1]] };
 ui.fast(powered); now += 16; frame(now);

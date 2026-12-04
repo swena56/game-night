@@ -194,6 +194,10 @@ class OldMaid(CardGame):
              "banner": f"{self.nm(self.last['seat'])} drew from {self.nm(self.last['from'])}" if self.last else None,
              "scores": {"title": "Cards", "rows": [{"seat": k, "value": len(self.hands[k]) if self.hands[k] else "out"} for k in sorted(range(self.n), key=lambda k: len(self.hands[k]))],
                         "hint": "The queen of spades has no partner."}}
+        if finished:
+            holder = next((k for k, hand in enumerate(self.hands) if self.maid in hand), None)
+            t["finishSummary"] = (f"{self.nm(holder)} finished holding {pretty(self.maid)}, the Old Maid."
+                                  if holder is not None else "No player finished holding the Old Maid.")
         if i is not None and self.room.turn == p.id and self.hands[i]:
             j = self.source(i)
             seen = self.peek[2] if self.peek and self.peek[0] == i else None   # 🔍 only you, only this turn
@@ -205,5 +209,8 @@ class OldMaid(CardGame):
                 t["note"] = f"🔍 You peeked: their card #{seen + 1} is {pretty(self.peek[3])}" + (" — the Old Maid!" if self.peek[3] == self.maid else ".")
             elif self.can_peek(i):
                 t["buttons"] = [{"label": f"🔍 Peek ({self.peeks[i]} left)", "a": {"type": "peek"}}]
+                t["note"] += " Your once-per-game Peek is available."
+            elif self.s.get("peek", 1):
+                t["note"] += " Your Peek has been used."
             t["turnText"] = f"🤏 Draw from {self.nm(j)}"
         return t

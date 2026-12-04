@@ -12,6 +12,7 @@ Ideas #858–#877 (server): the view carries streaks and the room timer, pennant
 the storm never throws a balloon back next to itself, and bots value a burn that finishes a 3-turn streak or
 catches a draft, and spend their fuel freely on the last turn.
 """
+import datetime
 import math
 import random
 import time
@@ -28,6 +29,11 @@ FUEL = 3                # burner boosts per game
 PLAY = 2.6              # seconds the browsers take to play a turn back
 DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
 CHOICES = {"up": 1, "hold": 0, "down": -1}
+# #2187 more fun: the gold pennant (worth more, gone after a few turns), thermals (lift you a layer), the anchor
+GOLD_PTS, GOLD_TURNS, GOLD_EVERY = 3, 3, 4
+THERMALS = 3            # on the map (a fixed few, so you can plan for them)
+ANCHORS = 1             # ⚓ a game: stay right where you are for a turn
+DOUBLE_PTS = 1          # two pennants in one drift: one more
 
 
 def make_winds(rng, prev=None):
@@ -46,18 +52,24 @@ def make_winds(rng, prev=None):
     return out
 
 
-def step_path(x, y, z, choice, burn, winds, draft=0, w=W, h=H):
-    """The cells a balloon passes, start excluded: [[x, y, z], ...]. Balloons stop at the map's edge."""
+def step_path(x, y, z, choice, burn, winds, draft=0, w=W, h=H, thermals=()):
+    """The cells a balloon passes, start excluded: [[x, y, z], ...]. Balloons stop at the map's edge. 🔥 Drifting
+    through a thermal lifts it a layer for the rest of the drift (it still rides the wind it chose)."""
+    if choice == "anchor":   # ⚓ held fast for the turn
+        return [[x, y, z]]
     z = max(0, min(LAYERS - 1, z + CHOICES[choice]))
     d, sp = winds[z]
     dx, dy = DIRS[d]
     n = sp + (1 if burn else 0) + draft
     path = [[x, y, z]]
+    lifted = False
     for _ in range(n):
         nx, ny = max(0, min(w - 1, x + dx)), max(0, min(h - 1, y + dy))
         if (nx, ny) == (x, y):
             break
         x, y = nx, ny
+        if not lifted and [x, y] in thermals and z < LAYERS - 1:
+            z, lifted = z + 1, True
         path.append([x, y, z])
     return path
 
@@ -88,15 +100,26 @@ class Drift(Game):
               "double": ("🎏", "Double sweep", "Take two pennants in one turn"),
               "storm": ("🌪️", "Storm chaser", "Take a pennant on the turn the storm threw you")}
     settings_schema = {
-        "turns": ("Turns", [(15, "15"), (10, "10"), (20, "20")], 15),
+        "turns": ("Turns", [(15, "15"), (10, "10"), (20, "20"), (6, "6: a quick first game")], 15),
         "storm": ("Storm", [(1, "🌩 On"), (0, "Off")], 1),
         "size": ("Sky", [("wide", "🗺️ Wide"), ("cosy", "🏡 Cosy"), ("vast", "🌍 Vast")], "wide"),
+        # #2187
+        "teams": ("Teams", [(False, "Everyone for themselves"), (True, "🤝 Two teams: pennants count together")], False),
+        "daily": ("📅 Daily sky", [(False, "Off"), (True, "On: today's winds and pennants, the same everywhere")], False),
     }
+    record_defaults = {"teams": False, "daily": False}   # #2187
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2187.8
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"drift-{self.day}-{self.s.get('size', 'wide')}")
         self.rng = rng
         self.seats = [p.id for p in seated]
         self.turns = int(self.s.get("turns", 15))
+        self.anchors = {pid: ANCHORS for pid in self.seats}
+        self.burns = {pid: 0 for pid in self.seats}
+        self.throws = {pid: 0 for pid in self.seats}
+        self.gold = None
         self.w, self.h = SIZES.get(self.s.get("size", "wide"), SIZES["wide"])
         self.npen = round(PENNANTS * self.w * self.h / (W * H))  # same density on every size
         self.turn_no = 1
@@ -117,6 +140,14 @@ class Drift(Game):
         if self.s.get("storm", 1):
             self.storm = {"x": self.w // 2, "y": rng.randrange(2, self.h - 2), "d": rng.choice((0, 2, 4, 6))}
         self.terrain = [[round(rng.random(), 2) for _ in range(self.w)] for _ in range(self.h)]
+        # 🔥 #2187.6 thermals over sunny fields: away from the edges and from each other
+        self.thermals = []
+        for _ in range(40):
+            if len(self.thermals) >= THERMALS:
+                break
+            tx, ty = rng.randrange(2, self.w - 2), rng.randrange(2, self.h - 2)
+            if all(dist((tx, ty), t) >= 3 for t in self.thermals) and [tx, ty] not in self.pennants:
+                self.thermals.append([tx, ty])
         self.last = None
         self.choices = {}
         self.ready_at = 0.0
@@ -124,7 +155,10 @@ class Drift(Game):
         self.open_turn(0.0)
 
     def path(self, *a):
-        return step_path(*a, w=self.w, h=self.h)
+        return step_path(*a, w=self.w, h=self.h, thermals=getattr(self, "thermals", ()))
+
+    def team(self, pid):
+        return self.seats.index(pid) % 2 if self.s.get("teams") else pid
 
     def place_pennant(self):
         taken = {(p[0], p[1]) for p in self.pennants} | {(v[0], v[1]) for v in self.pos.values()}
@@ -176,7 +210,11 @@ class Drift(Game):
         if time.time() < self.ready_at - 0.3:
             raise GameError("Wait for the balloons to land their drift.")
         ch, burn = a.get("choice"), a.get("burn", False)
-        if ch not in CHOICES or not isinstance(burn, bool):
+        if ch == "anchor":   # ⚓ #2187.11
+            if not getattr(self, "anchors", {}).get(p.id):
+                raise GameError("Your anchor is used up.")
+            burn = False
+        elif ch not in CHOICES or not isinstance(burn, bool):
             raise GameError("Bad move.")
         if burn and self.fuel[p.id] <= 0:
             raise GameError("Your burner is out of fuel.")
@@ -193,6 +231,10 @@ class Drift(Game):
             ch, burn = self.choices.get(p.id, ("hold", False))
             if burn:
                 self.fuel[p.id] -= 1
+                self.__dict__.setdefault("burns", {})[p.id] = self.burns.get(p.id, 0) + 1
+            if ch == "anchor":
+                self.anchors[p.id] -= 1
+                r.add_log(f"⚓ {p.name} drops anchor.")
             x, y, z = self.pos[p.id]
             paths[p.id] = self.path(x, y, z, ch, burn, self.winds, 1 if p.id in drafts else 0)
         # step everyone together so two balloons reaching a pennant on the same step both take it
@@ -206,6 +248,16 @@ class Drift(Game):
                     for j, pn in enumerate(self.pennants):
                         if dist(path[k], pn) <= REACH and pid not in hits.get(j, []):
                             hits.setdefault(j, []).append(pid)
+            gold = getattr(self, "gold", None)   # 🏅 the gold pennant, to whoever gets there first
+            if gold:
+                gby = [pid for pid, path in paths.items() if k < len(path) and dist(path[k], gold["at"]) <= REACH]
+                if gby:
+                    for pid in gby:
+                        self.score[pid] += GOLD_PTS
+                        taken[pid] += 1
+                    events.append({"k": k, "kind": "gold", "at": gold["at"], "by": gby})
+                    self.moment(f"🏅 {' & '.join(self.pl(pid).name for pid in gby if self.pl(pid))} grab{'s' if len(gby) == 1 else ''} the gold pennant: +{GOLD_PTS}!", "gold", "fanfare")
+                    self.gold = None
             for j in sorted(hits, reverse=True):
                 pn = self.pennants.pop(j)
                 for pid in hits[j]:
@@ -238,6 +290,7 @@ class Drift(Game):
                     v[0], v[1] = land(d)
                     v[2] = max(0, v[2] - 1)
                     flung[pid] = list(v)
+                    self.__dict__.setdefault("throws", {})[pid] = self.throws.get(pid, 0) + 1
                     events.append({"k": longest, "kind": "storm", "by": [pid], "at": list(v)})
                     r.add_log(f"🌩 The storm throws {self.pl(pid).name}!", "power")
                     if taken.get(pid):
@@ -246,18 +299,35 @@ class Drift(Game):
         for pid, n in taken.items():
             if n >= 2:
                 self.award(pid, "double")
-                self.moment(f"🎏 {self.pl(pid).name}: DOUBLE SWEEP", "gold", "fanfare")
+                self.score[pid] += DOUBLE_PTS   # #2187.14 two in one drift: one more
+                self.moment(f"🎏 {self.pl(pid).name}: DOUBLE SWEEP +{DOUBLE_PTS}", "gold", "fanfare")
         self.last = {"turn": self.turn_no, "paths": paths, "from": before, "events": events, "flung": flung,
                      "drafts": sorted(drafts), "choices": {pid: list(c) for pid, c in self.choices.items()},
                      "id": self.turn_no, "steps": longest}
         if self.turn_no >= self.turns:
             return self.end()
         self.turn_no += 1
+        self.tick_gold()
         if (self.turn_no - 1) % SHIFT == 0:
             self.winds = self.next_winds
             self.next_winds = make_winds(self.rng, self.winds)
             r.add_log("🌬️ The winds shift.", "info")
         self.open_turn(PLAY)
+
+    def tick_gold(self):
+        """🏅 #2187.2 a gold pennant every few turns; it blows away if nobody takes it in time."""
+        gold = getattr(self, "gold", None)
+        if gold and self.turn_no > gold["until"]:
+            self.gold = None
+            self.room.add_log("🏅 The gold pennant blows away.")
+        elif not gold and self.turn_no % GOLD_EVERY == 0 and self.turn_no < self.turns:
+            taken = {(p[0], p[1]) for p in self.pennants} | {(v[0], v[1]) for v in self.pos.values()}
+            free = [(x, y) for x in range(1, self.w - 1) for y in range(1, self.h - 1) if (x, y) not in taken
+                    and all(dist((x, y), (v[0], v[1])) >= 3 for v in self.pos.values())]
+            if free:
+                x, y = self.rng.choice(free)
+                self.gold = {"at": [x, y], "until": self.turn_no + GOLD_TURNS - 1}
+                self.room.add_log(f"🏅 A gold pennant appears: {GOLD_PTS} points, gone in {GOLD_TURNS} turns!", "power")
 
     STREAK = 3   # 🔥 pennants on this many turns running earn a spare burner charge
 
@@ -286,6 +356,15 @@ class Drift(Game):
             v = self.pos[p.id]
             return min(dist(v, pn) for pn in self.pennants)
 
+        if self.s.get("teams") and len(ps) > 1:   # 🤝 #2187.3 the teams' pennants together
+            tot = [sum(self.score[p.id] for p in ps if self.team(p.id) == t) for t in (0, 1)]
+            if tot[0] == tot[1]:
+                return r.finish(None, f"🤝 The teams tie on {tot[0]}.", draw=True)
+            w = 0 if tot[0] > tot[1] else 1
+            side = [p for p in ps if self.team(p.id) == w]
+            best = max(side, key=lambda p: self.score[p.id])
+            return r.finish(best, f"🏆 Team {' & '.join(p.name for p in side)} wins Sky Drift, {tot[w]} to {tot[1 - w]}!",
+                            team_winner_ids=[p.id for p in side])
         ranked = sorted(ps, key=lambda p: (-self.score[p.id], near(p)))
         top = ranked[0]
         tied = [p for p in ranked if self.score[p.id] == self.score[top.id] and near(p) == near(top)]
@@ -326,6 +405,8 @@ class Drift(Game):
             out[ch] = self.path(x, y, z, ch, False, self.winds, d)
             if self.fuel[pid] > 0:
                 out[ch + "+"] = self.path(x, y, z, ch, True, self.winds, d)
+        if getattr(self, "anchors", {}).get(pid):
+            out["anchor"] = [[x, y, z]]
         return out
 
     def meta(self, p):
@@ -350,6 +431,11 @@ class Drift(Game):
             "streaks": {pid: getattr(self, "streaks", {}).get(pid, 0) for pid in self.seats}, "streakEvery": self.STREAK,   # #869
             "timer": self.room.settings.get("timer") or 0,     # #874
             "play": PLAY,
+            # #2187
+            "gold": getattr(self, "gold", None), "goldPts": GOLD_PTS, "thermals": getattr(self, "thermals", []),
+            "anchors": getattr(self, "anchors", {}), "burns": getattr(self, "burns", {}), "throws": getattr(self, "throws", {}),
+            "shiftIn": SHIFT - ((self.turn_no - 1) % SHIFT), "teams": bool(self.s.get("teams")),
+            "team": {pid: self.seats.index(pid) % 2 for pid in self.seats} if self.s.get("teams") else None, "day": getattr(self, "day", None),
         }}
 
     # -- bots: try every choice (and, for hard, every follow-up) in the known winds
@@ -402,6 +488,9 @@ class Drift(Game):
         for ch, burn in opts:
             path = self.path(x, y, z, ch, burn, self.winds, draft)
             v, got = self.value(path, self.pennants, self.storm if level != "easy" else None)
+            gold = getattr(self, "gold", None)
+            if gold and level != "easy" and any(dist(c, gold["at"]) <= REACH for c in path[1:]):
+                v += 10 * GOLD_PTS   # 🏅
             if burn and self.turn_no < self.turns:
                 v -= 1.5 if level == "hard" else 0.8   # fuel is worth keeping (#873: not on the last turn)
             if level != "easy":

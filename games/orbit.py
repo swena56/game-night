@@ -16,6 +16,7 @@ way, and wormholes send it out of their twin, still moving. ⭐ Stardust picked 
 Turns go golf style: whoever is furthest from the cup plays next. Fewest strokes over the holes wins.
 The server simulates every shot and sends the path; browsers play it back.
 """
+import datetime
 import math
 import random
 import time
@@ -54,6 +55,9 @@ FEATURE_NAMES = {"twin": "🌗 Twin Moons", "sling": "🪐 The Slingshot", "belt
                  "comet": "🌠 Comet Crossing"}
 PAR = {"twin": 3, "sling": 3, "belt": 4, "black": 3, "worm": 3, "ring": 3, "comet": 3}
 BOT_SIG = {"easy": (5.0, 0.09), "normal": (2.4, 0.045), "hard": (1.1, 0.02)}     # angle °, power
+# #2181 more fun: gravity assists (a pass close by a planet that swings the probe round), the black-hole shield
+ASSIST_R, ASSIST_TURN = 2.4, 0.5     # within this many radii of a planet's middle, turned at least this far (radians)
+GRAVITIES = (0.5, 1.0, 1.5)          # 🧪 practice: how strong gravity is
 BOT_TRIES = {"easy": 12, "normal": 30, "hard": 40}
 
 
@@ -83,26 +87,26 @@ def seg_dist(px, py, ax, ay, bx, by):
     return math.hypot(px - ax - dx * u, py - ay - dy * u)
 
 
-def gravity(x, y, planets, blacks):
+def gravity(x, y, planets, blacks, gk=1.0):
     ax = ay = 0.0
     for px, py, r, _ in planets:
         dx, dy = px - x, py - y
         d2 = dx * dx + dy * dy
         d = math.sqrt(d2) or 1e-6
-        a = MASS_K * r * r / max(d2, r * r)
+        a = gk * MASS_K * r * r / max(d2, r * r)
         ax += a * dx / d
         ay += a * dy / d
     for bx, by in blacks:
         dx, dy = bx - x, by - y
         d2 = dx * dx + dy * dy
         d = math.sqrt(d2) or 1e-6
-        a = BH_MASS / max(d2, 0.5)
+        a = gk * BH_MASS / max(d2, 0.5)
         ax += a * dx / d
         ay += a * dy / d
     return ax, ay
 
 
-def simulate(hole, start, angle, power, tau0=0.0, magnet=False, taken=()):
+def simulate(hole, start, angle, power, tau0=0.0, magnet=False, taken=(), shield=False):
     """Fly one stroke. angle in degrees (0 = straight up the course), power 0..1. tau0: the course clock at launch
     (asteroids and comets move with it); magnet: a 🧲 tractor cup on this stroke; taken: stardust already picked up.
     Returns (path [[t, x, y, jump]], events [[t, kind, x, y(, index)]], result, end (x, y)).
@@ -126,12 +130,14 @@ def simulate(hole, start, angle, power, tau0=0.0, magnet=False, taken=()):
     result = "rest"
     warp_cool = 0.0
     fenced = pulled = False
+    gk = hole.get("gk", 1.0)
+    near = {}     # 🪐 planet index -> the heading as the probe came within reach
     every = 3
     step = 0
     last_rock = -1.0
     while t < T_MAX:
         tau = tau0 + t
-        ax, ay = gravity(x, y, planets, blacks)
+        ax, ay = gravity(x, y, planets, blacks, gk)
         # the tractor fence pulls a probe back toward the course
         ox, oy = abs(x) - FENCE_X, abs(y) - FENCE_Y
         if ox > 0 or oy > 0:
@@ -168,11 +174,24 @@ def simulate(hole, start, angle, power, tau0=0.0, magnet=False, taken=()):
         step += 1
         jump = 0
         touching = False
+        # 🪐 a gravity assist: swung round a planet on the way past without landing on it
+        for k3, (px, py, r, _) in enumerate(planets):
+            dd = math.hypot(x - px, y - py)
+            if dd < r * ASSIST_R:
+                if k3 not in near:
+                    near[k3] = [math.atan2(vx, vy), False]
+            elif k3 in near:
+                h0, touched = near.pop(k3)
+                turn = abs((math.atan2(vx, vy) - h0 + math.pi) % (2 * math.pi) - math.pi)
+                if turn >= ASSIST_TURN and not touched and math.hypot(vx, vy) > 2.0:
+                    events.append([round(t, 3), "assist", round(x, 2), round(y, 2), k3])
         # planets: the probe can't go in; it bounces off fast and settles on the surface when slow
-        for px, py, r, _ in planets:
+        for k3, (px, py, r, _) in enumerate(planets):
             dx, dy = x - px, y - py
             d = math.hypot(dx, dy)
             if d < r + PROBE_R:
+                if k3 in near:
+                    near[k3][1] = True
                 nx, ny = (dx / d, dy / d) if d > 1e-6 else (0.0, 1.0)
                 x, y = px + nx * (r + PROBE_R), py + ny * (r + PROBE_R)
                 vn = vx * nx + vy * ny
@@ -245,7 +264,18 @@ def simulate(hole, start, angle, power, tau0=0.0, magnet=False, taken=()):
                 s = 1 if (vx * (y - cy) - vy * (x - cx)) > 0 else -1
                 c, sn = math.cos(0.45 * s), math.sin(0.45 * s)
                 vx, vy = (vx * c - vy * sn) * 0.7, (vx * sn + vy * c) * 0.7
-        if any(math.hypot(x - bx, y - by) < BH_R for bx, by in blacks):
+        hole_hit = next(((bx, by) for bx, by in blacks if math.hypot(x - bx, y - by) < BH_R), None)
+        if hole_hit and shield:   # 🛡️ the shield throws it back out, once
+            shield = False
+            bx, by = hole_hit
+            dx, dy = x - bx, y - by
+            d = math.hypot(dx, dy) or 1e-6
+            x, y = bx + dx / d * (BH_R + 0.35), by + dy / d * (BH_R + 0.35)
+            vx, vy = dx / d * max(4.0, math.hypot(vx, vy) * 0.6), dy / d * max(4.0, math.hypot(vx, vy) * 0.6)
+            events.append([round(t, 3), "shield", round(x, 2), round(y, 2)])
+            blacks = [b for b in blacks if tuple(b) != tuple(hole_hit)]   # (it can't pull this probe back in)
+            hole_hit = None
+        if hole_hit:
             result = "black"
             path.append([round(t, 3), round(x, 3), round(y, 3), jump])
             events.append([round(t, 3), "black", round(x, 2), round(y, 2)])
@@ -383,6 +413,8 @@ class Orbit(Game):
         "Take turns launching your probe at the glowing cup: drag back from your probe to aim and set the power (or use ◀ ▶ − + and 🚀 Launch).",
         "Planets pull your probe into curves: go round them or slingshot past. Probes slow down and stop in open space or on a planet, and you play on from there.",
         "Arrive slowly to drop in the cup; too fast and it lips out. The dotted line shows how your probe sets off.",
+        f"Why it lips out: the cup only holds a probe arriving under {CUP_V:g} units a second. Faster, it skims the rim, turns aside and slows, so a gentle last stroke (or a 🧲 tractor cup) drops in.",
+        "🪐 Swing round a planet and sink it for a bonus ⭐ (two planets: a badge). 🛡️ Once a game, arm the shield: the first black hole that probe meets throws it back out.",
         "🕳 Black holes swallow probes: +1 stroke, back where you hit from. A 🧲 tractor fence round the course pulls drifting probes back; fly right through it into deep space and that's +1 too.",
         "☄️ Asteroids bounce you about (belts slide, rings orbit), 🌠 a comet's tail flings you along its way, and 🌀 a wormhole sends you out of its twin.",
         "⭐ Grab stardust on the way (3 at most). Spend one with 🧲 for a tractor cup: bigger, kinder and it pulls your probe in.",
@@ -397,10 +429,15 @@ class Orbit(Game):
     badges = {**Game.badges,
               "ace": ("🌟", "Hole in one", "Sink a hole in one stroke"),
               "sling": ("🪐", "Slingshot", "Sink a shot that swung round a planet"),
-              "warp": ("🌀", "Through the wormhole", "Sink a shot that went through a wormhole")}
+              "warp": ("🌀", "Through the wormhole", "Sink a shot that went through a wormhole"),
+              "assist2": ("🪐", "Double assist", "Sink a shot swung round two planets")}
     settings_schema = {
         "holes": ("Holes", [(5, "5"), (3, "3"), (9, "9")], 5),
+        # #2181
+        "mode": ("Mode", [("match", "Fewest strokes wins"), ("practice", "🧪 Practice: no stroke limit, set your own gravity")], "match"),
+        "daily": ("📅 Daily course", [(False, "Off"), (True, "On: today's holes, the same everywhere")], False),
     }
+    record_defaults = {"mode": "match", "daily": False}   # #2181
 
     def __setstate__(self, st):  # courses saved before #169–#173 had no stardust, clock or moving bodies
         self.__dict__.update(st)
@@ -415,10 +452,17 @@ class Orbit(Game):
     # -- setup
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2181.11
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"orbit-{self.day}-{self.s.get('holes', 5)}")
         self.rng = rng
         self.seats = [p.id for p in seated]
         n = len(self.seats)
         self.cards = [[] for _ in range(n)]     # strokes per finished hole
+        self.pens = [[] for _ in range(n)]      # #2181.19 penalty strokes per finished hole
+        self.shields = [1] * n                  # 🛡️ #2181.8 once a game
+        self.assists = [0] * n
+        self.gk = 1.0
         self.dust = [0] * n                     # ⭐ stardust banked (carries over between holes)
         self.hole_no = 0
         self.shot, self.shot_id = None, 0
@@ -458,6 +502,8 @@ class Orbit(Game):
         self.hole_no += 1
         feat = self.features[self.hole_no - 1]
         self.hole = make_hole(self.rng, feat)
+        self.hole["gk"] = getattr(self, "gk", 1.0)
+        self.pen_now = [0] * len(self.seats)
         self.par = PAR[feat]
         n = len(self.seats)
         self.pos = [list(TEE) for _ in range(n)]
@@ -504,7 +550,22 @@ class Orbit(Game):
 
     # -- actions
 
+    @property
+    def practice(self):
+        return self.s.get("mode") == "practice"
+
     def act(self, p, a):
+        if a.get("type") in ("tune", "done"):   # 🧪 #2181.2
+            if not self.practice:
+                raise GameError("Only in practice.")
+            if a["type"] == "done":
+                return self.room.finish(p, f"🧪 Practice over after {sum(self.totals()) + sum(self.strokes)} strokes.")
+            gk = a.get("gravity")
+            if gk not in GRAVITIES:
+                raise GameError("Pick a gravity.")
+            self.gk = self.hole["gk"] = gk
+            self.room.add_log(f"🧪 Gravity set to ×{gk}.")
+            return None
         if a.get("type") != "launch":
             raise GameError("Unknown action.")
         if self.between:
@@ -519,14 +580,22 @@ class Orbit(Game):
             raise GameError("Wait for the probe to stop.")
         if mag and self.dust[self.seat(p)] < 1:
             raise GameError("No stardust for a tractor cup.")
-        self.launch(self.seat(p), float(ang), float(power), mag)
+        sh = a.get("shield") is True
+        if sh and not getattr(self, "shields", [0] * len(self.seats))[self.seat(p)]:
+            raise GameError("Your shield is used up.")
+        self.launch(self.seat(p), float(ang), float(power), mag, shield=sh)
 
-    def launch(self, i, ang, power, magnet=False, tau0=None):
+    def launch(self, i, ang, power, magnet=False, tau0=None, shield=False):
         start = tuple(self.pos[i])
         magnet = bool(magnet and self.dust[i] > 0)
         if tau0 is None:
             tau0 = self.clock_now()
-        path, events, result, end = simulate(self.hole, start, ang, power, tau0, magnet, self.taken)
+        path, events, result, end = simulate(self.hole, start, ang, power, tau0, magnet, self.taken, shield=shield)
+        if any(e[1] == "shield" for e in events):   # 🛡️ spent only when it saved the probe
+            self.shields[i] = 0
+            self.moment(f"🛡️ {self.name_of(i)}'s shield bounces the probe out of the black hole!", "cool", "good",
+                        at=time.time() + path[-1][0] / PLAY)
+        assists = sum(e[1] == "assist" for e in events)
         self.strokes[i] += 1
         nm = self.name_of(i)
         self.shot_id += 1
@@ -553,6 +622,12 @@ class Orbit(Game):
             self.pos[i] = list(self.hole["cup"])
             self.done[i] = True
             s = self.strokes[i]
+            if assists:   # 🪐 #2181.4 swung in off a planet: a stardust bonus (and a badge for two)
+                self.assists[i] = getattr(self, "assists", [0] * len(self.seats))[i] + assists
+                self.dust[i] = min(DUST_MAX, self.dust[i] + 1)
+                self.moment(f"🪐 {nm} slingshots it in{' off two planets' if assists >= 2 else ''}! +1 ⭐", "gold", "good", at=at)
+                if assists >= 2:
+                    self.award(p, "assist2", at=at)
             word = {1: "a HOLE IN ONE", self.par - 2: "an eagle", self.par - 1: "a birdie", self.par: "par", self.par + 1: "a bogey"}.get(s, f"{s} strokes")
             self.room.add_log(f"⛳ {nm} sinks it: {word}!", "big" if s < self.par else "info")
             if s == 1:
@@ -569,6 +644,7 @@ class Orbit(Game):
         elif result in ("black", "out"):
             pen = 1
             self.strokes[i] += 1
+            self.pen_now[i] = getattr(self, "pen_now", [0] * len(self.seats))[i] + 1
             what = "falls into the black hole" if result == "black" else "flies right through the tractor fence into deep space"
             self.room.add_log(f"🛰 {nm}'s probe {what}: +1 stroke.", "power")
             if result == "black":
@@ -579,13 +655,13 @@ class Orbit(Game):
             self.pos[i] = list(end)
             self.trail[i].append(list(end))
             self.room.add_log(f"🚀 {nm} launches: {self.dist(i):.1f} from the cup.", "info")
-        if not self.done[i] and self.strokes[i] >= MAX_STROKES:
+        if not self.done[i] and self.strokes[i] >= MAX_STROKES and not self.practice:
             self.done[i] = True
             self.strokes[i] = MAX_STROKES
             self.room.add_log(f"🏳 {nm} picks up on {MAX_STROKES}.", "info")
         self.shot = {"id": self.shot_id, "o": i, "path": path, "events": events, "result": result, "from": list(start),
                      "end": list(end), "angle": round(ang, 2), "power": round(power, 3), "t": round(t_play, 2), "pen": pen,
-                     "strokes": self.strokes[i], "tau0": round(tau0, 4), "magnet": magnet}
+                     "strokes": self.strokes[i], "tau0": round(tau0, 4), "magnet": magnet, "assists": assists}
         self.next_turn(t_play + SHOT_PAUSE)
 
     @staticmethod
@@ -602,6 +678,7 @@ class Orbit(Game):
         n = len(self.seats)
         for i in range(n):
             self.cards[i].append(self.strokes[i] if self.present(i) or self.strokes[i] else MAX_STROKES)
+            self.__dict__.setdefault("pens", [[] for _ in range(n)])[i].append(getattr(self, "pen_now", [0] * n)[i])
         here = [i for i in range(n) if self.present(i)]
         if here:
             r.add_log(f"🏁 Hole {self.hole_no}: " + ", ".join(f"{self.name_of(i)} {self.strokes[i]}" for i in sorted(here, key=lambda k: self.strokes[k])) + f" (par {self.par}).", "big")
@@ -676,12 +753,16 @@ class Orbit(Game):
             "shot": self.shot, "between": self.between,
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),
             "standings": self.standings() if self.between and len(self.seats) > 1 else None,
-            "geo": {"dt": DT, "vmax": VMAX, "drag": DRAG, "friction": FRICTION, "mass": MASS_K, "bhMass": BH_MASS, "bhR": BH_R,
+            "geo": {"dt": DT, "vmax": VMAX, "drag": DRAG, "friction": FRICTION, "mass": MASS_K * self.hole.get("gk", 1.0),
+                    "bhMass": BH_MASS * self.hole.get("gk", 1.0), "bhR": BH_R,
                     "probe": PROBE_R, "cupR": CUP_R, "rock": ROCK_R, "worm": WORM_R, "xMax": X_MAX, "yMax": Y_MAX, "play": PLAY,
-                    "fenceX": FENCE_X, "fenceY": FENCE_Y, "fenceK": FENCE_K, "fenceDrag": FENCE_DRAG, "star": STAR_R,
+                    "fenceX": FENCE_X, "fenceY": FENCE_Y, "gk": self.hole.get("gk", 1.0), "fenceK": FENCE_K, "fenceDrag": FENCE_DRAG, "star": STAR_R,
                     "cometR": COMET_R, "tail": COMET_TAIL, "magR": MAG_R, "magCupR": MAG_CUP_R, "dustMax": DUST_MAX,
                     "maxStrokes": MAX_STROKES, "cupV": CUP_V},                                 # #1033 #1025
             "timer": self.room.settings.get("timer") or 0,                                         # #1037
+            "pens": getattr(self, "pens", None), "penNow": getattr(self, "pen_now", None), "shields": getattr(self, "shields", None),
+            "assists": getattr(self, "assists", None), "practice": self.practice, "gk": self.hole.get("gk", 1.0),
+            "day": getattr(self, "day", None),
         }}
 
     # -- bots: try launches in their head with the same physics and take the one that ends nearest the cup

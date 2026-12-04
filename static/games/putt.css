@@ -135,3 +135,10 @@ body.focus .pp-stage { height: max(240px, calc(var(--room) - 130px)); }
 /* #1129: inside the dead zone, the bar says that letting go cancels */
 .pp-power.cancel { background: #3a0d14cc; outline: 1px dashed #ff8a8a; }
 .pp-power.cancel[data-pct]::after { color: #ffc2c2; }
+/* #2169 more fun */
+.pp-extra-bar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0; }
+.pp-extra-bar .on { outline: 2px solid #fff2a8; }
+.pp-extras p { margin: 4px 0; }
+.pp-skins { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+.pp-skins .on { outline: 2px solid var(--accent); }
+.pp-besth p { margin: 2px 0; font-size: 12px; }

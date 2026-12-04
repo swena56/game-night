@@ -42,7 +42,17 @@ COUNTDOWN, ROUND_PAUSE = 3.0, 3.0
 HIT_EVENT = 4.0        # collisions harder than this impulse are sent as events
 EVENT_KEEP = 0.5
 # power-ups
-POWERS = ("heavy", "shock", "turbo", "shield", "freeze")
+POWERS = ("heavy", "shock", "turbo", "shield", "freeze", "anchor", "mirror")
+# #2168 more fun
+SPIN_R, SPIN_KICK = 1.1, 6.0          # 🌀 the spinning bumper in the middle
+GOO_R, GOO_SECS, GOO_DRAG = 1.6, 7.0, 5.0   # 🍯 sticky patches: heavy drag, dashes die out fast
+ANCHOR_SECS, ANCHOR_MASS = 0.7, 3.0   # ⚓ a dash becomes a hard stop and a planted stance
+LOWG_EVERY, LOWG_WARN, LOWG_SECS = 35.0, 3.0, 6.0   # 🪶 low gravity: floaty steering, bouncier hits
+SAFE_R, SAFE_PUSH = 2.8, 6.0          # 🟢 sudden death's moving safe zone; outside it the wind pushes you out
+ISLE_X, ISLE_R, BRIDGE_Y, BRIDGE_W = 5.2, 4.0, 2.3, 0.8   # 🌉 twin isles joined by two narrow bridges
+BOSS_R, BOSS_MASS = 1.5, 3.2
+POINTS_SECS, RESPAWN = 45.0, 1.5      # points / practice rounds
+SHAPES = ("disc", "ring", "star", "tri")
 FREEZE_SECS = 1.6      # 🧊 the nearest rival can't steer or dash for this long
 ORB_FIRST, ORB_EVERY, ORB_MAX, ORB_REACH = 4.0, 7.0, 2, SAUCER + 0.5
 POWER_SECS = 5.0
@@ -63,6 +73,14 @@ BOT = {  # reaction interval (s), aim noise (units), dash willingness
 class Saucer:
     heavy_until = turbo_until = frozen_until = 0.0   # (class defaults for saucers saved before power-ups)
     shield = False
+    r = SAUCER
+    anchor = False
+    anchor_until = 0.0
+    mirror = False
+    over_rim = False
+    shape = "disc"
+    boss = False
+    respawn_at = 0.0
     gx = gy = 0.0                     # 👻 ghost cursor, once it's out
 
     def __init__(self, x, y):
@@ -74,10 +92,12 @@ class Saucer:
         self.hit_by, self.hit_at = None, 0.0   # who shoved it last, for the log and the knockout count
 
     def mass(self, now):
-        return (DASH_MASS if now < self.dash_until else 1.0) * (HEAVY_MASS if now < self.heavy_until else 1.0)
+        return ((DASH_MASS if now < self.dash_until else 1.0) * (HEAVY_MASS if now < self.heavy_until else 1.0)
+                * (ANCHOR_MASS if now < self.anchor_until else 1.0) * (BOSS_MASS if self.boss else 1.0))
 
     def powers(self, now):
-        return (1 if now < self.heavy_until else 0) | (2 if now < self.turbo_until else 0) | (4 if self.shield else 0) | (8 if now < self.frozen_until else 0)
+        return ((1 if now < self.heavy_until else 0) | (2 if now < self.turbo_until else 0) | (4 if self.shield else 0) | (8 if now < self.frozen_until else 0)
+                | (16 if self.anchor else 0) | (32 if self.mirror else 0))
 
 
 class Sumo(Game):
@@ -113,11 +133,17 @@ class Sumo(Game):
     settings_schema = {
         "target": ("Rounds to win", [(3, "3"), (2, "2"), (5, "5")], 3),
         "bumpers": ("Rim bumpers", [(True, "On"), (False, "Off (sudden death)")], True),
-        "arena": ("Arena", [("disc", "🪐 Disc"), ("ring", "🍩 Ring (a pit in the middle)"), ("mix", "🔀 Changes every round")], "disc"),
+        "arena": ("Arena", [("disc", "🪐 Disc"), ("ring", "🍩 Ring (a pit in the middle)"), ("mix", "🔀 Changes every round"), ("spinner", "🌀 Spinner (a spinning bumper in the middle)"), ("isles", "🌉 Twin isles (two narrow bridges)")], "disc"),
         "powerups": ("Power-up orbs", [(True, "On"), (False, "Off")], True),
         "comeback": ("🛡️ Comeback shield (2+ rounds behind)", [(True, "On"), (False, "Off")], True),
         "ghosts": ("👻 Ghosts (players who are out drop meteors)", [(True, "On"), (False, "Off")], True),
+        "mode": ("Play", [("elim", "Last saucer standing"), ("points", "🎯 Points: +3 a ring-out, nobody's out for long"),
+                          ("practice", "🧪 Practice: no elimination, learn dash and momentum"), ("boss", "🤝 Co-op: everyone vs a giant bot saucer")], "elim"),
+        "teams": ("👥 Teams", [(False, "Off"), (True, "On: two teams share round wins (4 or 6 players)")], False),
+        "size": ("Arena size", [("normal", "Normal"), ("gentle", "🌱 Gentle: bigger, slower to shrink")], "normal"),
+        "lowgrav": ("🪶 Low-gravity spells", [(False, "Off"), (True, "On: a warned 6 s of floaty play every 35 s")], False),
     }
+    record_defaults = {"mode": "elim", "teams": False, "size": "normal", "lowgrav": False}   # #2168
 
     # -- setup
 
@@ -125,12 +151,16 @@ class Sumo(Game):
         self.rng = rng
         rng.shuffle(seated)
         self.seats = [p.id for p in seated]
-        self.wins = [0] * len(seated)
-        self.kos = [0] * len(seated)
+        extra = 1 if self.s.get("mode") == "boss" else 0
+        self.wins = [0] * (len(seated) + extra)
+        self.kos = [0] * (len(seated) + extra)
+        self.points = [0] * len(seated)
+        self.stats = [{"saves": 0, "shoves": 0, "ko": 0, "falls": 0} for _ in seated]
+        self.shapes = ["disc"] * len(seated)
         self.round = 0
         self.room.turn = None
         self.room.deadline = None
-        self.bot_next = [0.0] * len(seated)
+        self.bot_next = [0.0] * (len(seated) + 1)
         self.room.add_log(f"🪐 {len(seated)} saucers take the platform. First to {self.s['target']} rounds wins.", "big")
         self.new_round(time.time())
 
@@ -147,23 +177,34 @@ class Sumo(Game):
     def new_round(self, now):
         k = len(self.seats)
         self.round += 1
-        self.rko = [0] * k  # 💥 knockouts this round
-        self.radius = self.target = RADIUS
+        self.rko = [0] * (k + 1)  # 💥 knockouts this round
+        self.radius = self.target = RADIUS * (1.2 if self.s.get("size") == "gentle" else 1.0)
+        self.goo, self.safe, self.lowg_at, self.lowg_until, self.lowg_warned = [], None, 0.0, 0.0, False
         arena = self.s.get("arena", "disc")
         self.pit = PIT if arena == "ring" or (arena == "mix" and self.round % 2 == 0) else 0.0
+        self.spinner = arena == "spinner"
+        self.isles = arena == "isles"
         self.bumpers = [bool(self.s["bumpers"])] * BUMPERS
         offset = self.rng.random() * math.tau
         self.saucers = []
         for i in range(k):
             a = offset + math.tau * i / k
-            self.saucers.append(Saucer(math.cos(a) * RADIUS * 0.55, math.sin(a) * RADIUS * 0.55))
+            sc = Saucer(math.cos(a) * self.radius * 0.55, math.sin(a) * self.radius * 0.55)
+            if self.isles:   # half on each isle
+                sc.x, sc.y = (ISLE_X if i % 2 else -ISLE_X) + math.cos(a) * 1.5, math.sin(a) * 1.5
+            sc.shape = getattr(self, "shapes", ["disc"] * k)[i] if i < len(getattr(self, "shapes", [])) else "disc"
+            self.saucers.append(sc)
+        if self.s.get("mode") == "boss":       # 🤝 the giant bot saucer, last in the list
+            b = Saucer(0.0, 0.0)
+            b.r, b.boss = BOSS_R, True
+            self.saucers.append(b)
         for i, pid in enumerate(self.seats):
             p = self.room.players.get(pid)
             if not p or p.eliminated:
                 self.saucers[i].out = True
-        if self.s.get("comeback", True):
+        if self.s.get("comeback", True) and self.s.get("mode", "elim") == "elim":
             top = max(self.wins)
-            for i, sc in enumerate(self.saucers):
+            for i, sc in enumerate(self.saucers[:k]):
                 if not sc.out and top - self.wins[i] >= 2:
                     sc.shield = True
                     self.moment(f"🛡️ {self.room.players[self.seats[i]].name} starts with a comeback shield", "cool", "good")
@@ -203,6 +244,9 @@ class Sumo(Game):
             if m > 1:
                 sx, sy = sx / m, sy / m
             s.sx, s.sy = sx, sy
+        if a.get("shape") in SHAPES:          # #2168.14 a cosmetic silhouette
+            s.shape = a["shape"]
+            self.shapes[i] = a["shape"]
         if a.get("dash") is True:
             self.dash(i, time.time())
 
@@ -218,10 +262,26 @@ class Sumo(Game):
             return
         if s.fall or now < s.frozen_until:
             return
+        if s.anchor:      # ⚓ the dash becomes a hard stop
+            s.anchor = False
+            s.vx *= 0.1
+            s.vy *= 0.1
+            s.anchor_until = now + ANCHOR_SECS
+            s.cool_until = now + DASH_COOL
+            self.event(now, "a", i)
+            return
         dx, dy = s.sx, s.sy
-        if math.hypot(dx, dy) < 0.2:  # no stick: dash the way you're drifting
+        if math.hypot(dx, dy) < 0.2:  # no stick: dash the way you're drifting, or toward nearest rival / center (#1344)
             dx, dy = s.vx, s.vy
         m = math.hypot(dx, dy)
+        if m < 1e-6:
+            foes = [o for j, o in enumerate(self.saucers) if j != i and not o.out and not o.fall]
+            if foes:
+                t = min(foes, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
+                dx, dy = t.x - s.x, t.y - s.y
+            else:
+                dx, dy = (-s.x, -s.y) if math.hypot(s.x, s.y) > 1e-6 else (0.0, -1.0)
+            m = math.hypot(dx, dy)
         if m < 1e-6:
             return
         s.vx, s.vy = dx / m * DASH_SPEED, dy / m * DASH_SPEED
@@ -255,6 +315,12 @@ class Sumo(Game):
             p = self.room.players.get(pid)
             if p and p.bot and not p.eliminated and (not self.saucers[i].out or self.s.get("ghosts", True)):
                 self.bot_think(i, p.bot, now)
+        if len(self.saucers) > len(self.seats) and not self.saucers[-1].out:
+            self.bot_think(len(self.saucers) - 1, "hard", now)
+        self.extras(now)
+        if self.s.get("mode") in ("points", "practice") and now - self.started >= POINTS_SECS:
+            self.end_timed_round(now)
+            return True
         self.shrink(now, dt)
         if self.s.get("powerups", True) and now >= self.orb_at:
             self.spawn_orb(now)
@@ -269,6 +335,83 @@ class Sumo(Game):
         if self.frames % 2 == 0 or changed:
             self.broadcast(now)
         return changed
+
+    def extras(self, now):
+        """#2168: sticky patches come and go, low gravity is announced then lasts a few seconds, and in sudden death
+        a safe zone wanders round the platform."""
+        self.goo = [g for g in getattr(self, "goo", []) if g[2] > now]
+        if self.s.get("powerups", True) and len(self.goo) < 1 and self.rng.random() < 0.004:
+            for _ in range(8):
+                r_ = self.rng.uniform(0, max(1.0, self.target - 2.5))
+                a = self.rng.random() * math.tau
+                x, y = r_ * math.cos(a), r_ * math.sin(a)
+                if self.on_floor(x, y):
+                    self.goo.append([round(x, 2), round(y, 2), now + GOO_SECS])
+                    self.event(now, "g")
+                    break
+        if self.s.get("lowgrav"):
+            if not self.lowg_at:
+                self.lowg_at = self.started + LOWG_EVERY
+            if not self.lowg_warned and now >= self.lowg_at - LOWG_WARN:
+                self.lowg_warned = True
+                self.event(now, "l")
+            if now >= self.lowg_at:
+                self.lowg_until = now + LOWG_SECS
+                self.lowg_at = now + LOWG_EVERY
+                self.lowg_warned = False
+                self.event(now, "L")
+        if self.squeeze:
+            a = (now - self.started) * 0.35
+            self.safe = [round(math.cos(a) * self.radius * 0.45, 2), round(math.sin(a) * self.radius * 0.45, 2), SAFE_R]
+        else:
+            self.safe = None
+
+    def lowg(self, now):
+        return now < getattr(self, "lowg_until", 0.0)
+
+    def on_floor(self, x, y):
+        """Is (x, y) on solid deck? (The disc and ring arenas use radii; the twin isles are two discs and two bridges.)"""
+        if getattr(self, "isles", False):
+            k = self.radius / RADIUS
+            if math.hypot(x - ISLE_X, y) < ISLE_R * k or math.hypot(x + ISLE_X, y) < ISLE_R * k:
+                return True
+            return abs(x) < ISLE_X and any(abs(y - by) < BRIDGE_W / 2 for by in (BRIDGE_Y, -BRIDGE_Y))
+        d = math.hypot(x, y)
+        return d <= self.radius and (not self.pit or d >= self.pit)
+
+    def end_timed_round(self, now):
+        """🎯 points / 🧪 practice: the round ends on the clock."""
+        r = self.room
+        if self.s.get("mode") == "points":
+            best = max(self.points)
+            tops = [i for i, v in enumerate(self.points) if v == best]
+            if len(tops) == 1 and best > 0:
+                self.wins[tops[0]] += 1
+                pl = r.players.get(self.seats[tops[0]])
+                r.add_log(f"🎯 {pl.name if pl else '?'} takes round {self.round} on points ({best}).", "big")
+                if self.wins[tops[0]] >= self.s["target"]:
+                    self.stage = "done"
+                    return self.finish_match(pl)
+        if self.s.get("mode") == "practice" and self.round >= 2:
+            self.stage = "done"
+            return r.finish(None, "🧪 Practice over. " + self.recap())
+        self.points = [0] * len(self.seats)
+        self.stage = "over"
+        self.next_at = now + ROUND_PAUSE
+
+    def recap(self):
+        """#2168.20 saves, shoves and ring-outs."""
+        parts = []
+        for i, pid in enumerate(self.seats):
+            pl = self.room.players.get(pid)
+            st = self.stats[i]
+            parts.append(f"{pl.name if pl else '?'} 💥{st['ko']} 🤜{st['shoves']} 🛟{st['saves']} 🕳️{st['falls']}")
+        return "📊 Ring-outs · shoves · saves · falls: " + " | ".join(parts)
+
+    def finish_match(self, winner, text=None, **kw):
+        r = self.room
+        r.add_log(self.recap(), "info")
+        return r.finish(winner, text or f"🏆 {winner.name if winner else '?'} wins the match!", **kw)
 
     def floor(self):
         if self.squeeze:
@@ -297,7 +440,7 @@ class Sumo(Game):
             if left <= 0:
                 self.shrunk_at = now
                 self.warned = False
-                self.target = max(self.floor(), self.target - SHRINK_BY)
+                self.target = max(self.floor(), self.target - SHRINK_BY * (0.6 if self.s.get("size") == "gentle" else 1.0))
                 self.room.add_log("🌑 The platform shrinks!")
                 self.event(now, "r")
                 self.orbs = [o for o in self.orbs if self.orb_ok(o[0], o[1])]
@@ -318,15 +461,37 @@ class Sumo(Game):
                 s.y += s.vy * h
                 continue
             dashing = now < s.dash_until
-            if not dashing and now >= s.frozen_until:
-                s.vx += s.sx * ACCEL * h
-                s.vy += s.sy * ACCEL * h
+            lowg = self.lowg(now)
+            if not dashing and now >= s.frozen_until and now >= s.anchor_until:
+                s.vx += s.sx * ACCEL * (0.55 if lowg else 1.0) * h
+                s.vy += s.sy * ACCEL * (0.55 if lowg else 1.0) * h
                 sp = math.hypot(s.vx, s.vy)
                 if sp > MAX_SPEED:  # over the cap (after a dash or a hit): ease back down
                     k = max(MAX_SPEED / sp, 1 - 3 * h)
                     s.vx *= k
                     s.vy *= k
-            k = max(0.0, 1 - DRAG * h)
+            drag = DRAG * (0.35 if self.lowg(now) else 1.0)
+            if any(math.hypot(s.x - g[0], s.y - g[1]) < GOO_R for g in getattr(self, "goo", [])):
+                drag = GOO_DRAG      # 🍯
+            if now < s.anchor_until:
+                drag = 8.0
+            sf = getattr(self, "safe", None)
+            if sf and math.hypot(s.x - sf[0], s.y - sf[1]) > sf[2]:     # 🟢 outside the safe zone the wind pushes out
+                d = math.hypot(s.x, s.y) or 1.0
+                s.vx += s.x / d * SAFE_PUSH * h
+                s.vy += s.y / d * SAFE_PUSH * h
+            if getattr(self, "spinner", False):     # 🌀 the spinning bumper
+                d = math.hypot(s.x, s.y)
+                if d < SPIN_R + s.r and d > 1e-6:
+                    nx, ny = s.x / d, s.y / d
+                    s.x, s.y = nx * (SPIN_R + s.r), ny * (SPIN_R + s.r)
+                    vn = s.vx * nx + s.vy * ny
+                    if vn < 0:
+                        s.vx -= 2 * vn * nx
+                        s.vy -= 2 * vn * ny
+                    s.vx += -ny * SPIN_KICK * 0.1
+                    s.vy += nx * SPIN_KICK * 0.1
+            k = max(0.0, 1 - drag * h)
             s.vx *= k
             s.vy *= k
             s.x += s.vx * h
@@ -340,12 +505,12 @@ class Sumo(Game):
                 j, q = live[b]
                 dx, dy = q.x - p.x, q.y - p.y
                 d = math.hypot(dx, dy)
-                if d >= 2 * SAUCER or d < 1e-9:
+                if d >= p.r + q.r or d < 1e-9:
                     continue
                 nx, ny = dx / d, dy / d
                 mp, mq = p.mass(now), q.mass(now)
                 # push apart by mass
-                over = 2 * SAUCER - d
+                over = p.r + q.r - d
                 p.x -= nx * over * mq / (mp + mq)
                 p.y -= ny * over * mq / (mp + mq)
                 q.x += nx * over * mp / (mp + mq)
@@ -353,11 +518,22 @@ class Sumo(Game):
                 rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny
                 if rel <= 0:
                     continue
-                imp = (1 + BOUNCE) * rel / (1 / mp + 1 / mq)
+                imp = (1 + BOUNCE) * rel / (1 / mp + 1 / mq) * (1.3 if self.lowg(now) else 1.0)
+                shover = i if (p.vx * nx + p.vy * ny) >= -(q.vx * nx + q.vy * ny) else j
+                tm = getattr(self, "teams_on", lambda: False)()
+                if q.mirror or p.mirror:      # 🪞 the shove bounces back on whoever made it
+                    src, dst, sgn = (p, q, 1) if q.mirror else (q, p, -1)
+                    dst.mirror = False
+                    src.vx -= sgn * 2 * imp / mp * nx if src is p else -sgn * 2 * imp / mq * nx
+                    src.vy -= sgn * 2 * imp / mp * ny if src is p else -sgn * 2 * imp / mq * ny
+                    self.event(now, "M", j if dst is q else i)
+                    continue
                 p.vx -= imp / mp * nx
                 p.vy -= imp / mp * ny
                 q.vx += imp / mq * nx
                 q.vy += imp / mq * ny
+                if imp > HIT_EVENT and shover < len(getattr(self, "stats", [])):
+                    self.stats[shover]["shoves"] += 1
                 q.hit_by, q.hit_at = i, now
                 p.hit_by, p.hit_at = j, now
                 if imp > HIT_EVENT:
@@ -370,7 +546,28 @@ class Sumo(Game):
         for i, s in enumerate(self.saucers):
             if s.out or s.fall:
                 continue
+            if getattr(self, "isles", False):      # 🌉 off the isles or the bridges and down you go
+                if not self.on_floor(s.x, s.y):
+                    if s.shield:
+                        s.shield = False
+                        s.vx, s.vy = -s.vx * 0.8, -s.vy * 0.8
+                        s.x -= s.vx * 0.05
+                        s.y -= s.vy * 0.05
+                        self.event(now, "s", i)
+                    else:
+                        s.fall = now
+                        self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
+                continue
             d = math.hypot(s.x, s.y)
+            # #2168.9 a save: over the rim and back without falling
+            if d > self.radius:
+                s.over_rim = True
+            elif s.over_rim and d < self.radius - 0.6:
+                s.over_rim = False
+                if i < len(getattr(self, "stats", [])):
+                    self.stats[i]["saves"] += 1
+                s.turbo_until = max(s.turbo_until, now + 2.0)
+                self.event(now, "v", i)
             if self.pit and d < self.pit - SAUCER * 0.3:
                 if s.shield:  # 🛡️ pops it back out of the pit
                     nx, ny = (s.x / d, s.y / d) if d > 1e-6 else (1.0, 0.0)
@@ -383,7 +580,7 @@ class Sumo(Game):
                     self.event(now, "s", i)
                     continue
                 s.fall = now  # centre over the pit: down it goes
-                self.event(now, "f", i)
+                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
                 continue
             if d <= self.radius - SAUCER * 0.2:
                 continue
@@ -403,13 +600,15 @@ class Sumo(Game):
                     self.event(now, "b", seg)
             elif d > self.radius + SAUCER * 0.3:
                 s.fall = now  # centre past the rim: over it goes
-                self.event(now, "f", i)
+                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
 
     # -- power-ups
 
     def orb_ok(self, x, y):
         d = math.hypot(x, y)
-        return d < self.target - 1.6 and (not self.pit or d > self.pit + 1.4)
+        if getattr(self, "isles", False):
+            return self.on_floor(x, y) and abs(x) > 2
+        return d < self.target - 1.6 and (not self.pit or d > self.pit + 1.4) and (not getattr(self, "spinner", False) or d > SPIN_R + 1.2)
 
     def spawn_orb(self, now):
         self.orb_at = now + ORB_EVERY * self.rng.uniform(0.8, 1.2)
@@ -421,7 +620,9 @@ class Sumo(Game):
             r = math.sqrt(self.rng.uniform(lo * lo, hi * hi))
             a = self.rng.random() * math.tau
             x, y = r * math.cos(a), r * math.sin(a)
-            if all(math.hypot(x - s.x, y - s.y) > 2.2 for s in self.saucers if not s.out) and \
+            if getattr(self, "isles", False):
+                x, y = self.rng.choice((-1, 1)) * ISLE_X + self.rng.uniform(-2, 2), self.rng.uniform(-2, 2)
+            if self.orb_ok(x, y) and all(math.hypot(x - s.x, y - s.y) > 2.2 for s in self.saucers if not s.out) and \
                     all(math.hypot(x - o[0], y - o[1]) > 3 for o in self.orbs):
                 self.orbs.append([round(x, 2), round(y, 2), self.rng.choice(POWERS)])
                 return
@@ -440,6 +641,10 @@ class Sumo(Game):
                     s.cool_until = min(s.cool_until, now + TURBO_COOL)
                 elif kind == "shield":
                     s.shield = True
+                elif kind == "anchor":
+                    s.anchor = True
+                elif kind == "mirror":
+                    s.mirror = True
                 elif kind == "freeze":
                     rivals = [(math.hypot(o.x - s.x, o.y - s.y), j) for j, o in enumerate(self.saucers)
                               if j != i and not o.out and not o.fall]
@@ -478,7 +683,23 @@ class Sumo(Game):
 
     def check_falls(self, now):
         changed = False
+        timed = self.s.get("mode") in ("points", "practice")
         for i, s in enumerate(self.saucers):
+            if timed and s.out and s.respawn_at and now >= s.respawn_at:
+                # 🎯 / 🧪 back on the deck after a moment
+                s.out, s.fall, s.respawn_at = False, 0.0, 0.0
+                s.x, s.y, s.vx, s.vy = 0.0, 0.0, 0.0, 0.0
+                s.hit_by = None
+                self.event(now, "n", i)
+                changed = True
+                continue
+            if s.fall and not s.out and now - s.fall >= FALL_SECS and s.boss:
+                s.out = True
+                self.event(now, "B")
+                ids = [pid for pid in self.seats if pid in self.room.players]
+                self.stage = "done"
+                self.finish_match(None, f"🤝 The giant saucer goes over! Everyone wins (round {self.round}).", team_winner_ids=ids)
+                return True
             if s.fall and not s.out and now - s.fall >= FALL_SECS:
                 s.out = True
                 s.gx, s.gy = s.x * 0.5, s.y * 0.5   # the ghost starts above where it went over, nudged in
@@ -488,8 +709,20 @@ class Sumo(Game):
                 r = self.room
                 p = r.players.get(self.seats[i])
                 by = s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else None
-                q = r.players.get(self.seats[by]) if by is not None else None
-                if by is not None:
+                q = r.players.get(self.seats[by]) if by is not None and by < len(self.seats) else None
+                if i < len(self.stats):
+                    self.stats[i]["falls"] += 1
+                if timed:
+                    s.respawn_at = now + RESPAWN
+                    if by is not None and by < len(self.seats):
+                        self.points[by] += 3
+                        self.stats[by]["ko"] += 1
+                    elif i < len(self.seats):
+                        self.points[i] = max(0, self.points[i] - 1)
+                    by = None if by is not None and by >= len(self.seats) else by
+                if by is not None and by < len(self.seats) and not timed:
+                    self.stats[by]["ko"] += 1
+                if by is not None and by < len(self.seats):
                     self.kos[by] += 1
                     rko = getattr(self, "rko", None) or [0] * len(self.seats)
                     rko[by] += 1
@@ -498,6 +731,7 @@ class Sumo(Game):
                         self.award(q, "double_ko")
                         self.moment(f"💥 {q.name}: DOUBLE KO!", "gold", "boom")
                     rev = getattr(self, "last_ko", None) or {}
+                    p = p if i < len(self.seats) else None
                     if q and p and rko[by] != 2 and rev.get(by) == i:   # 🔁 the saucer that last knocked `by` off is now the one going over
                         self.moment(f"🔁 {q.name} gets revenge on {p.name}!", "gold", "tag")
                     elif q and p and getattr(self, "first_blood", None) != self.round:   # 🩸 the round's first knockout
@@ -505,19 +739,46 @@ class Sumo(Game):
                     rev[i] = by
                     self.last_ko = rev
                     self.first_blood = self.round
-                ghost = "👻 " if by is not None and self.saucers[by].out else ""
+                ghost = "👻 " if q is not None and by is not None and self.saucers[by].out else ""
                 r.add_log(f"🕳️ {ghost}{q.name} knocked {p.name if p else '?'} off!" if q else
                           f"🕳️ {p.name if p else '?'} drifted off the edge.", "power")
         if changed:
             self.check_round(now)
         return changed
 
+    def teams_on(self):
+        return bool(self.s.get("teams")) and len(self.seats) in (4, 6) and self.s.get("mode", "elim") == "elim"
+
     def check_round(self, now):
+        if self.s.get("mode") in ("points", "practice"):
+            return
         left = [i for i, s in enumerate(self.saucers) if not s.out and not s.fall]
         falling = [i for i, s in enumerate(self.saucers) if s.fall and not s.out]
+        r = self.room
+        if self.s.get("mode") == "boss":
+            if any(i < len(self.seats) for i in left) or falling:
+                return
+            self.stage = "done"
+            return self.finish_match(None, "🛸 The giant saucer clears the deck: it wins this time. Again?", draw=True)
+        if self.teams_on():
+            sides = {i % 2 for i in left}
+            if len(sides) > 1 or falling:
+                return
+            if sides:
+                t = sides.pop()
+                mates = [i for i in range(len(self.seats)) if i % 2 == t]
+                for i in mates:
+                    self.wins[i] += 1
+                names = " & ".join(r.players[self.seats[i]].name for i in mates if self.seats[i] in r.players)
+                if self.wins[mates[0]] >= self.s["target"]:
+                    self.stage = "done"
+                    return self.finish_match(None, f"🏆 Team {names} wins the match!", team_winner_ids=[self.seats[i] for i in mates])
+                r.add_log(f"🏁 Team {names} wins round {self.round}!", "big")
+            self.stage = "over"
+            self.next_at = now + ROUND_PAUSE
+            return
         if len(left) > 1 or falling:
             return
-        r = self.room
         if left:
             i = left[0]
             self.wins[i] += 1
@@ -527,8 +788,8 @@ class Sumo(Game):
                 self.stage = "done"
                 rest = max([w for j, w in enumerate(self.wins) if j != i] or [0])
                 ko = self.kos[i] if self.kos else 0
-                return r.finish(p, f"🏆 {name} wins the match, {self.wins[i]} rounds to {rest}"
-                                   f"{f' with {ko} knockout' + ('s' if ko != 1 else '') if ko else ''}!")
+                return self.finish_match(p, f"🏆 {name} wins the match, {self.wins[i]} rounds to {rest}"
+                                            f"{f' with {ko} knockout' + ('s' if ko != 1 else '') if ko else ''}!")
             r.add_log(f"🏁 {name} wins round {self.round}!", "big")
         else:
             r.add_log(f"🤝 Round {self.round} is a draw — everyone fell.", "big")
@@ -548,6 +809,12 @@ class Sumo(Game):
             "sk": -1 if sk is None else round(sk, 1),
             "sd": int(self.squeeze),
             "ko": self.kos,
+            "nx": (r2(max(self.floor(), self.target - SHRINK_BY * (0.6 if self.s.get("size") == "gentle" else 1.0))) if sk is not None and sk <= SHRINK_WARN else -1),
+            "goo": [[g[0], g[1], r2(max(0.0, g[2] - now))] for g in getattr(self, "goo", [])],
+            "safe": getattr(self, "safe", None), "lg": int(self.lowg(now)),
+            "lgIn": r2(max(0.0, getattr(self, "lowg_at", 0.0) - now)) if self.s.get("lowgrav") and getattr(self, "lowg_at", 0.0) else -1,
+            "pts": getattr(self, "points", []), "rs": [r2(s.r) for s in self.saucers], "shp": [s.shape for s in self.saucers],
+            "left": r2(max(0.0, POINTS_SECS - (now - self.started))) if self.s.get("mode") in ("points", "practice") and self.started else -1,
         }
 
     def broadcast(self, now):
@@ -716,4 +983,7 @@ class Sumo(Game):
             "pit": self.pit, "nb": BUMPERS, "ghosts": bool(self.s.get("ghosts", True)),
             "countdown": max(0.0, self.next_at - now) if self.stage in ("countdown", "over") else 0,
             "dashCool": DASH_COOL, "meteorCool": METEOR_COOL, "seq": self.ev_seq,
+            "mode": self.s.get("mode", "elim"), "teams": self.teams_on(), "spinner": bool(getattr(self, "spinner", False)), "spinR": SPIN_R,
+            "isles": bool(getattr(self, "isles", False)), "isle": [ISLE_X, ISLE_R, BRIDGE_Y, BRIDGE_W], "gooR": GOO_R,
+            "stats": getattr(self, "stats", []), "boss": len(self.saucers) > len(self.seats),
         }}

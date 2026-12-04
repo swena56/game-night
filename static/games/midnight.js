@@ -13,6 +13,7 @@ UI.midnight = (() => {
       <div id="mdKept" class="ya-dice md-kept"></div>
       <div class="ya-tray"><div id="mdDice" class="ya-dice"></div></div>
       <div class="row md-actions"><button id="mdRoll" class="primary big">🎲 Roll</button><button id="mdKeep" class="primary big"></button></div>
+      <p id="mdQualification" class="md-qualification" aria-live="polite" aria-atomic="true"></p>
       <p id="mdHint" class="hint"></p>
       <div id="mdOdds" class="md-odds"></div>
       <div id="mdLast" class="md-last"></div></div>`;
@@ -68,7 +69,14 @@ UI.midnight = (() => {
     $('mdKeep').disabled = !pick.size;
     const all = pick.size === m.dice.length;
     $('mdKeep').textContent = !pick.size ? 'Tap dice to keep' : all ? `✋ Keep ${pick.size} and finish` : `✋ Keep ${pick.size}, roll ${m.dice.length - pick.size}`;
-    $('mdHint').textContent = !mine ? '' : !m.dice.length ? 'Roll all six dice.'
+    const selected = [...pick].map((i) => m.dice[i]);
+    const has1 = m.h1 || selected.includes(1), has4 = m.h4 || selected.includes(4);
+    const left = m.dice.length ? m.dice.length - selected.length : 6 - m.kept.length;
+    const missing = [!has1 && '1', !has4 && '4'].filter(Boolean);
+    const qualification = !mine ? '' : `${selected.length ? 'If kept' : 'Kept so far'}: ${missing.length ? `need ${missing.join(' and ')}` : 'qualified with 1 and 4'} · ${left} ${left === 1 ? 'die' : 'dice'} ${m.dice.length && selected.length ? 'to reroll' : 'remaining'}`
+      + (selected.length && !left && missing.length ? '. No dice remain to find the missing qualifier; this turn scores 0.' : '.');
+    if ($('mdQualification').textContent !== qualification) $('mdQualification').textContent = qualification;
+    $('mdHint').textContent = !mine ? '' : !m.dice.length ? `Roll ${6 - m.kept.length} ${6 - m.kept.length === 1 ? 'die' : 'dice'}.`
       : (!m.h1 && m.dice.includes(1)) || (!m.h4 && m.dice.includes(4)) ? 'Grab the 1 and the 4 when you see them!' : 'Keep at least one die each roll.';
 
     // 📊 keep everything now vs. keep your pick and reroll the rest (exact odds from the server)

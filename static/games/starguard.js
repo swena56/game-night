@@ -10,11 +10,12 @@ UI.starguard = (() => {
   const SPEED = 1.1;  // must match SHIP_SPEED in games/starguard.py
   const $ = (id) => document.getElementById(id);
   const POWERS = { rapid: '⚡', spread: '🔱', shield: '🛡️', life: '❤️', bomb: '💣' };
+  const POWER_NAMES = { rapid: 'Rapid', spread: 'Spread', shield: 'Shield', life: 'Life', bomb: 'Bomb' };
   const animationsOn = () => typeof motionOK !== 'function' || motionOK();
 
   function mount(main, side) {
     S = null; net = null; own = null; ownAlive = null; lastOwnShots = null; lastImpact = 0; lastPickupEvent = null; target = null; shown = []; bossShown = null; keys = {}; pointerId = null; lastSent = 0; lastFrame = 0; sideKey = ''; lastLives = null; flash = 0; prevAl = []; prevPu = []; prevUfo = null; lastUfoSnap = null; hadBoss = false; lastSnap = null; fx.clear?.();
-    main.innerHTML = `<div class="sg"><div class="sg-stage" id="sgStage"><div class="sg-controls"><span id="sgPower">🛸 Drag to steer · auto-fire</span><button id="sgBomb" class="primary sg-bomb" type="button">💣 Bomb</button></div><canvas id="sgCanvas" aria-label="Star Guard playfield. Use left and right arrows to steer and space to use a bomb."></canvas></div></div>`;
+    main.innerHTML = `<div class="sg"><div class="sg-stage" id="sgStage"><div class="sg-controls"><span><span id="sgStatus"></span><br><span id="sgPower">🛸 Drag to steer · auto-fire</span><span id="sgIncoming" class="sg-incoming" aria-live="polite"></span></span><button id="sgBomb" class="primary sg-bomb" type="button">💣 Bomb</button></div><canvas id="sgCanvas" aria-label="Star Guard playfield. Use left and right arrows to steer and space to use a bomb."></canvas></div></div>`;
     side.innerHTML = `<div class="panel"><div id="sgHud" class="sg-hud"></div><div id="sgCrew"></div>
       <p class="hint left" id="sgHint">Drag anywhere to slide your ship: it follows your finger’s slide, so your thumb needn’t cover it (or use ← →). It fires on its own. Space or 💣 drops your bomb.</p></div>`;
     canvas = $('sgCanvas');
@@ -248,7 +249,15 @@ UI.starguard = (() => {
     if (src !== lastUfoSnap) { prevUfo = src.uf ?? null; lastUfoSnap = src; }
     // power-ups and shots
     g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = `${u * 0.06}px system-ui, "Noto Color Emoji", sans-serif`;
-    for (const p of src.pu) g2.fillText(POWERS[p[2]] || '✨', X(p[0]), Y(p[1]));
+    for (const p of src.pu) {
+      const x = X(p[0]), y = Y(p[1]);
+      g2.font = `${u * 0.06}px system-ui, "Noto Color Emoji", sans-serif`;
+      g2.fillText(POWERS[p[2]] || '✨', x, y);
+      g2.font = `700 ${u * 0.027}px system-ui, sans-serif`;
+      g2.lineWidth = u * 0.007; g2.strokeStyle = '#060a1c'; g2.fillStyle = '#fff';
+      const label = POWER_NAMES[p[2]] || 'Power';
+      g2.strokeText(label, x, y + u * 0.044); g2.fillText(label, x, y + u * 0.044);
+    }
     g2.lineCap = 'round';
     for (const b of src.pb) { g2.strokeStyle = colorOf(b[2]); g2.lineWidth = u * 0.008; const y = Y(b[1] - 1.9 * dt), x = X(b[0] + (b[3] ?? 0) * dt); g2.beginPath(); g2.moveTo(x, y); g2.lineTo(x, y + u * 0.04); g2.stroke(); }
     g2.fillStyle = '#ff6b6b'; g2.shadowColor = '#ff6b6b'; g2.shadowBlur = u * 0.02;
@@ -296,7 +305,7 @@ UI.starguard = (() => {
   let sideKey = '';
   function updateSide(src) {
     const h = S.starguard, bossPercent = src.bo ? Math.max(0, Math.min(100, Math.ceil(src.bo[2] / Math.max(1, src.bo[3]) * 100))) : null;
-    const key = JSON.stringify([src.sh.map((s) => [s[6], s[7], s[1], s[8], s[3], Math.ceil(s[9] || 0), Math.ceil(s[10] || 0)]), src.lv, src.wv, src.st, bossPercent, src.bo?.[4], S.phase, S.paused, h.me]);
+    const key = JSON.stringify([src.sh.map((s) => [s[6], s[7], s[1], s[8], s[3], Math.ceil(s[9] || 0), Math.ceil(s[10] || 0)]), src.lv, src.wv, src.st, bossPercent, src.bo?.[4], S.phase, S.paused, h.me, src.pu.map((p) => p[2]).sort()]);
     if (key === sideKey) return;
     sideKey = key;
     const crew = $('sgCrew'); crew.innerHTML = '';
@@ -307,6 +316,11 @@ UI.starguard = (() => {
       row.append(dot, ctx.el('span', 'grow', `${i + 1} · ${p?.name ?? 'left'}${i === h.me ? ' (you)' : ''}${s[1] ? '' : ' 💥'}`), ctx.el('span', '', s[7] ? '💣'.repeat(Math.min(3, s[7])) : ''), ctx.el('b', '', String(s[6])));
       crew.append(row);
     });
+    const bombs = h.me != null ? src.sh[h.me]?.[7] ?? 0 : null;
+    $('sgStatus').textContent = `${src.lv} shared ${src.lv === 1 ? 'life' : 'lives'}${bombs == null ? '' : ` · ${bombs} ${bombs === 1 ? 'bomb' : 'bombs'}`}`;
+    const incoming = [...new Set(src.pu.map((p) => POWER_NAMES[p[2]] || 'Power'))].sort();
+    const incomingText = incoming.length ? `Incoming: ${incoming.join(', ')}` : '';
+    if ($('sgIncoming').textContent !== incomingText) $('sgIncoming').textContent = incomingText;
     $('sgHud').textContent = `Wave ${src.wv} of ${h.waves} · ${src.lv} ${src.lv === 1 ? 'life' : 'lives'} shared`;
     if (bossPercent != null) $('sgHud').textContent += ` · ${src.bo[4] ? 'Enraged boss' : 'Boss'} ${bossPercent}%`;
     const me = h.me != null ? src.sh[h.me] : null;

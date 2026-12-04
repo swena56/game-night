@@ -209,6 +209,7 @@ class Pond(Game):
               "pike": ("🦈", "Pike wrangler", "Land a pike"),
               "char": ("✨", "Golden char", "Land the golden char"),
               "creel": ("🧺", "Full creel", "Land 8 fish in one pond")}
+    record_defaults = {"squalls": True, "bait": False, "release": False, "goal": True}   # #2159
     settings_schema = {
         "minutes": ("Time", [(3, "3 minutes"), (2, "2 minutes"), (4, "4 minutes")], 3),
         "squalls": ("❄️ Squalls", [(True, "On"), (False, "Off: a quiet pond")], True),

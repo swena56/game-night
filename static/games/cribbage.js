@@ -21,6 +21,7 @@ UI.cribbage = (() => {
         <div id="cbLast" class="cb-last"></div>
         <div id="cbShow" class="cb-show"></div>
       </div>
+      <p id="cbPegGuide" class="hint" aria-live="polite"></p>
       <div id="cbHand" class="hand cb-hand"></div>
       <div id="cbCountBox" class="cb-countbox" hidden>
         <div id="cbCountCards" class="he-cards"></div>
@@ -240,6 +241,13 @@ UI.cribbage = (() => {
       let tag = b.querySelector('.cb-now');
       if (pts) { if (!tag) { tag = ctx.el('span', 'cb-now'); b.append(tag); } tag.textContent = `+${pts}`; } else tag?.remove();
     }
+    const roomLeft = 31 - g.count;
+    const cannotPlay = mine && hand.length > 0 && !hand.some((card) => value(card) <= roomLeft);
+    const pegGuide = g.stage !== 'peg' || S.phase !== 'playing' ? ''
+      : `Count ${g.count} · ${roomLeft} remaining to 31.` + (cannotPlay
+        ? ' No card fits: your turn is skipped automatically. When nobody can play, the last player scores one for Go and the count resets.'
+        : ' Cards must fit within the remaining count.');
+    if ($('cbPegGuide').textContent !== pegGuide) $('cbPegGuide').textContent = pegGuide;
     $('cbDiscard').hidden = !discarding;
     const humans = S.players.filter((p) => !p.spectator && !p.bot && !p.eliminated).length;
     $('cbTip').hidden = !discarding || !S.hintsOk || !ctx.peek;

@@ -29,3 +29,16 @@
 #raBoost { position: relative; overflow: hidden; }
 #raBoost .ra-bbar { position: absolute; left: 0; bottom: 0; height: 3px; background: #fff; opacity: .85; pointer-events: none; }
 body.focus .ra-stage { height: max(220px, calc(var(--room) - 155px)); }
+/* #2170 more fun */
+.ra-turn, .ra-wx { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 13px; pointer-events: none; }
+.ra-turn { top: 44px; background: #1a1640dd; color: #ffd166; }
+.ra-wx { top: 72px; background: #2a4a7add; color: #dff; }
+.ra-drift { position: absolute; left: 8px; bottom: 8px; width: 110px; height: 16px; border-radius: 8px; background: #0008; overflow: hidden; z-index: 4; pointer-events: none; }
+.ra-drift i { position: absolute; left: 0; top: 0; bottom: 0; background: #7d5cff; }
+.ra-drift.ready i { background: #ffd23f; }
+.ra-drift b { position: relative; font-size: 11px; padding-left: 6px; color: #fff; }
+.ra-stage.wet::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 3; background: repeating-linear-gradient(105deg, #bfe0ff22 0 2px, transparent 2px 14px); }
+.ra-extras { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ra-extras canvas { width: 160px; border-radius: 6px; }
+.ra-trails { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ra-trails .on { outline: 2px solid var(--accent); }

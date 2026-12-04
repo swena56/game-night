@@ -45,7 +45,7 @@ ORB_PICKUP = sorted(
 BOOST_COST = 4     # a snake's boost is paid in length, dropped behind it as white orbs (never below the start)
 # pacing (measure a change with tests/riders_balance.py before keeping it)
 CRASH_KEEP = 0     # 🐍 the share of its length a snake comes back with after a crash (never below the start); 0: off, untested
-SHIELD = 0         # 🐍 seconds after respawning with no crashing for it or into it; 0: off (untested, and not yet drawn)
+SHIELD = 1.2       # 🐍 seconds after respawning with no crashing for it or into it (#1267)
 # hunting (#358): how far off a rival's head a bot will go after it, and in how many of every three spells it does
 # Hard snakes still look for cutoffs, but only in fewer, closer hunting windows.
 HUNT = {"normal": (14, 1), "hard": (18, 1)}
@@ -60,6 +60,15 @@ ORB_GROW, DROP_GROW = 2, 1  # length gained: a scattered orb, an orb spilled by 
 GOLD_GROW, GOLD_CHANCE, GOLD_MOST = 10, 0.08, 3  # the odd scattered orb is gold, a few on the board at most
 ORB_AREA = 45      # one scattered orb is kept on the grid for every this many cells
 FIT_MIN, FIT_MAX = 0.65, 2.5  # how tall or wide the board may get to match a screen
+# #2166/#2167 more fun: neutral walls, portals, speed strips, a jump, fading trails, teams, recaps
+NEUTRAL = 255      # grid value of a neutral wall (seats are 1..6)
+PORTAL_CD = 12     # ticks after a warp before a rider can warp again
+STRIP_TICKS = 6    # ⏩ boost ticks from riding along a speed strip
+JUMPS = 1          # 🦘 hops over one cell per round
+ESCAPE_TICKS = 6   # 🏃 ticks between two walls that count as a corridor
+RACE_SECS = 120    # 🐍 timed score race: the round's length
+MIX_BONUS = 3      # 🐍 white, green, white (or green, white, green) in a row
+LAYOUTS = ("open", "pillars", "maze")
 ITEMS = {  # kind: (icon, what the log says it did)
     "bolt": ("⚡", "boosts refilled"),
     "slow": ("🐌", "everyone else crawls for a moment"),
@@ -93,7 +102,15 @@ class Riders(Game):
         "shrink": ("🧱 Closing arena", [(False, "Off"), (True, f"On: after {SHRINK_AFTER} s the walls close in")], False),
         "catchup": ("👑 Leader's cost", [(True, "On: leader starts 1 ⚡ short"), (False, "Off")], True),
         "pickups": ("🎁 Power-ups", [(False, "Off"), (True, "On: grab ⚡ boosts, 🐌 slow-mo, ❤️ lives and ✂️ trail cuts")], False),
+        "layout": ("🧱 Arena walls", [("open", "Open"), ("pillars", "Pillars: neutral walls make early routes"), ("maze", "Maze: more walls, tighter lanes")], "open"),
+        "portals": ("🌀 Portals", [(False, "Off"), (True, "On: paired portals, marked exits, a short cooldown")], False),
+        "strips": ("⏩ Speed strips", [(False, "Off"), (True, "On: ride along a strip's arrows for a free boost")], False),
+        "fade": ("👻 Fading trails", [(0, "Off: trails stay"), (60, "Trails fade after 60 cells"), (30, "Short: 30 cells")], 0),
+        "jump": ("🦘 Jump", [(False, "Off"), (True, "On: one hop over a trail per round")], False),
+        "teams": ("🤝 Teams", [(False, "Off"), (True, "On: odd seats vs even seats")], False),
+        "seed": ("🎲 Wall layout", [("match", "The same for the whole match (rematch fair)"), ("daily", "Today's daily layout"), ("fresh", "New every round")], "match"),
     }
+    record_defaults = {"layout": "open", "portals": False, "strips": False, "fade": 0, "jump": False, "teams": False, "seed": "match"}   # #2166
 
     snake = False  # 🐍 True in Orb Snakes
     shape = None   # (columns, rows) once the board is fitted to the host's screen; square until then (#345)
@@ -142,6 +159,7 @@ class Riders(Game):
         self.shape = None
         self.wins = [0] * len(seated)
         self.round = 0
+        self.layout_seed = rng.randrange(1 << 30)   # #2166.20 the same walls every round of this match
         self.stage = "countdown"
         self.room.turn = None
         self.room.deadline = None
@@ -190,6 +208,11 @@ class Riders(Game):
         self.own = [0] * (w * h)  # 🐍 body segments on each cell: a snake can lie across itself
         self.eaten_orbs = deque(maxlen=48)
         self.seq = [0] * k  # 🐍 cells ever added per snake, so browsers can follow a body that repeats cells
+        self.jumps, self.hop = [JUMPS if self.s.get("jump") and not self.snake else 0] * k, [False] * k
+        self.portal_cd, self.corridor, self.escapes = [0] * k, [0] * k, []
+        self.survived, self.mix = [0] * k, [[] for _ in range(k)]
+        self.shaves = {}
+        self.lay_out()
         # spread riders round a circle, each facing the nearest axis toward the centre
         offset = self.rng.random() * 6.283
         for i in range(k):
@@ -198,6 +221,7 @@ class Riders(Game):
             y = int(h / 2 + math.sin(a) * h * 0.36)
             dx, dy = w / 2 - x, h / 2 - y
             self.dirs[i] = (1 if dx > 0 else 3) if abs(dx) > abs(dy) else (2 if dy > 0 else 0)
+            self.clear_start(x, y, self.dirs[i])
             self.occupy(i, x, y)
         if self.snake:
             self.spawn_orbs(self.orb_target())
@@ -220,6 +244,109 @@ class Riders(Game):
         kind = self.items.pop(c, None) if getattr(self, "items", None) else None
         if kind:
             self.grab(i, kind)
+        fade = self.s.get("fade") or 0
+        t = self.trails[i]
+        while fade and len(t) > fade:   # #2166.2 👻 the oldest cells fade away
+            self.grid[t.pop(0)] = 0
+        strip = self.__dict__.get("strips", {}).get(c)
+        if strip is not None and strip == self.dirs[i] and self.alive[i]:   # #2166.14 ⏩ along the arrows
+            self.boosting[i] = max(self.boosting[i], STRIP_TICKS + 1)
+
+    # -- #2166/#2167 arena features
+
+    def lay_out(self):
+        """Neutral walls, portals and speed strips for this round, from the match's (or today's) seed."""
+        self.portals, self.strips, self.blocks = {}, {}, []
+        layout = self.s.get("layout", "open")
+        if layout not in LAYOUTS:
+            layout = "open"
+        want_portals = bool(self.s.get("portals")) and not self.snake
+        want_strips = bool(self.s.get("strips")) and not self.snake
+        if layout == "open" and not want_portals and not want_strips:
+            return
+        seed = self.s.get("seed", "match")
+        if seed == "daily":
+            import datetime
+            rng = random.Random(f"riders-{self.id}-{datetime.date.today().isoformat()}-{self.w}x{self.h}")
+        elif seed == "fresh":
+            rng = random.Random(self.rng.randrange(1 << 30))
+        else:
+            rng = random.Random(f"{getattr(self, 'layout_seed', 0)}-{self.w}x{self.h}")
+        w, h = self.w, self.h
+
+        def mirrored(x, y):
+            return {(x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y)}
+
+        def near_start(x, y):   # the ring the riders start on stays clear
+            rx, ry = (x + 0.5 - w / 2) / (w * 0.36), (y + 0.5 - h / 2) / (h * 0.36)
+            return abs(math.hypot(rx, ry) - 1) < 0.22
+
+        if layout != "open":
+            count = max(2, (w * h) // (420 if layout == "pillars" else 190))
+            for _ in range(count):
+                horiz = rng.random() < 0.5
+                ln = rng.randint(2, 4 if layout == "pillars" else 6)
+                x, y = rng.randrange(3, max(4, w // 2 - 1)), rng.randrange(3, max(4, h // 2 - 1))
+                cells = [(x + k, y) if horiz else (x, y + k) for k in range(ln)]
+                if any(near_start(cx, cy) for cx, cy in cells):
+                    continue
+                for cx, cy in cells:
+                    for mx, my in mirrored(cx, cy):
+                        if 2 <= mx < w - 2 and 2 <= my < h - 2:
+                            self.grid[my * w + mx] = NEUTRAL
+            self.blocks = [c for c in range(w * h) if self.grid[c] == NEUTRAL]
+        if want_portals:   # #2166.4 two pairs, each a mirror of the other across the centre
+            for _ in range(60):
+                if len(self.portals) >= 4:
+                    break
+                x, y = rng.randrange(3, w - 3), rng.randrange(3, h - 3)
+                a, b = y * w + x, (h - 1 - y) * w + (w - 1 - x)
+                if a == b or near_start(x, y) or abs(x - (w - 1 - x)) + abs(y - (h - 1 - y)) < min(w, h) // 2:
+                    continue
+                if any(self.grid[c] or c in self.portals or any(abs(c % w - p % w) + abs(c // w - p // w) < 5 for p in self.portals) for c in (a, b)):
+                    continue
+                self.portals[a], self.portals[b] = b, a
+        if want_strips:   # #2166.14 short runs of arrows
+            for _ in range(40):
+                if len(self.strips) >= 4 * 4:
+                    break
+                d = rng.randrange(4)
+                x, y = rng.randrange(4, w - 4), rng.randrange(4, h - 4)
+                cells = [(x + DIRS[d][0] * k, y + DIRS[d][1] * k) for k in range(4)]
+                if any(not self.inside(cx, cy) or self.grid[cy * w + cx] or cy * w + cx in self.portals or cy * w + cx in self.strips
+                       or near_start(cx, cy) for cx, cy in cells):
+                    continue
+                for cx, cy in cells:
+                    self.strips[cy * w + cx] = d
+
+    def clear_start(self, x, y, d):
+        """Keep a start cell and the run ahead of it open, whatever the layout put there."""
+        for k in range(6):
+            cx, cy = x + DIRS[d][0] * k, y + DIRS[d][1] * k
+            if self.inside(cx, cy) and self.grid[cy * self.w + cx] == NEUTRAL:
+                self.grid[cy * self.w + cx] = 0
+        self.blocks = [c for c in self.__dict__.get("blocks", []) if self.grid[c] == NEUTRAL]
+
+    def warp(self, i, c):
+        """🌀 Riding onto a portal comes out beside its partner, the same way on (if the cooldown allows)."""
+        portals = self.__dict__.get("portals")
+        if not portals or c not in portals or self.__dict__.get("portal_cd", [0] * len(self.seats))[i]:
+            return c
+        out = portals[c]
+        dx, dy = DIRS[self.dirs[i]]
+        x, y = out % self.w + dx, out // self.w + dy
+        if not self.inside(x, y):
+            return c
+        self.portal_cd[i] = PORTAL_CD
+        return y * self.w + x
+
+    def team(self, i):
+        return i % 2 if self.s.get("teams") and not self.snake else i
+
+    def wall_owner(self, c):
+        """The seat whose trail is on c, or None (empty, a neutral wall)."""
+        v = self.grid[c]
+        return v - 1 if 0 < v <= len(self.seats) else None
 
     # -- 🐍 Snake mode
 
@@ -232,6 +359,7 @@ class Riders(Game):
             worth = self.orbs.pop(orb)
             self.size[i] += worth
             self.eaten_orbs.append((self.tick, i, self.seq[i], orb, worth))
+            self.mixed(i, worth)
         best = self.__dict__.get("best")
         if best:
             best[i] = max(best[i], self.size[i])
@@ -241,6 +369,24 @@ class Riders(Game):
             self.own[old] -= 1
             if not self.own[old]:
                 self.grid[old] = 0
+
+    def mixed(self, i, worth):
+        """#2167.4 🌈 three different-looking orbs in a row (white, green, white; or any with a gold) pay a bonus."""
+        mix = self.__dict__.setdefault("mix", [[] for _ in self.seats])
+        last = (mix[i] + [worth])[-3:]
+        mix[i] = last
+        if len(last) == 3 and last[0] != last[1] and last[1] != last[2]:
+            bonus = MIX_BONUS * (2 if GOLD_GROW in last else 1)
+            self.size[i] += bonus
+            mix[i] = []
+            self.room.add_log(f"🌈 {self.name_of(i)} mixed their orbs: +{bonus}", "power")
+            self.__dict__.setdefault("mixes", []).append([self.tick, i, bonus])
+            self.mixes = self.mixes[-6:]
+
+    @property
+    def racing(self):
+        """🐍 #2167.10 a timed score race: crashes cost length, never a life; the longest at the bell wins."""
+        return self.snake and self.s.get("rounds") == "race"
 
     def orb_at(self, c):
         """Return the nearest collectible orb to cell c."""
@@ -275,8 +421,12 @@ class Riders(Game):
         for c in body:
             self.grid[c] = 0
             self.own[c] = 0
-        for c in body[::2]:
-            if len(self.orbs) >= 2 * self.orb_target():
+        spots = body[::2]
+        room = max(0, 2 * self.orb_target() - len(self.orbs))
+        if room and len(spots) > room:   # (#1268) spread orbs evenly along the whole body near the cap
+            spots = [spots[(k * len(spots)) // room] for k in range(room)]
+        for c in spots:
+            if len(self.orbs) >= 2 * self.orb_target() and c not in self.orbs:
                 break
             self.orbs[c] = max(DROP_GROW, self.orbs.get(c, 0))
         self.trails[i] = []
@@ -355,7 +505,7 @@ class Riders(Game):
         """🐍 A round that has run far too long goes to the longest living snake (lives break a tie)."""
         ranked = sorted(((self.size[i], self.lives[i], i) for i in range(len(self.seats)) if self.alive[i]), reverse=True)
         best = ranked[0][2] if ranked and (len(ranked) == 1 or ranked[0][:2] != ranked[1][:2]) else None
-        self.room.add_log("🐍 Calling this round: it has gone on long enough.", "power")
+        self.room.add_log("⏱️ Time! The longest snake takes it." if self.racing else "🐍 Calling this round: it has gone on long enough.", "power")
         self.end_round(best, now, f" with a length of {self.size[best]}" if best is not None else "")
 
     def only_bots_left(self, now):
@@ -367,6 +517,17 @@ class Riders(Game):
         elif getattr(self, "bots_since", None) is None:
             self.bots_since = now
         return getattr(self, "bots_since", None) is not None and now - self.bots_since >= BOTS_ONLY
+
+    def snake_left(self, now):
+        """(#1270) Warning countdown in seconds before SNAKE_CAP or BOTS_ONLY calls the round."""
+        if not self.snake or self.stage != "ride" or getattr(self, "ride_at", None) is None:
+            return None
+        if self.racing:
+            return math.ceil(max(0.0, RACE_SECS - (now - self.ride_at)))
+        left = max(0.0, SNAKE_CAP - (now - self.ride_at))
+        if getattr(self, "bots_since", None) is not None:
+            left = min(left, max(0.0, BOTS_ONLY - (now - self.bots_since)))
+        return math.ceil(left) if left <= 15 else None
 
     # -- 🎁 power-ups
 
@@ -427,6 +588,8 @@ class Riders(Game):
             self.start_boost(i)
         if a.get("brake") is True:
             self.start_brake(i)
+        if a.get("jump") is True:
+            self.start_jump(i)
         turns = a.get("turns")
         if turns is not None:
             self.numbered_turns(i, turns)
@@ -467,8 +630,8 @@ class Riders(Game):
             self.own[old] -= 1
             if not self.own[old]:
                 self.grid[old] = 0
-                if old not in self.orbs and len(self.orbs) < 2 * self.orb_target():
-                    self.orbs[old] = DROP_GROW
+            if old not in self.orbs and len(self.orbs) < 2 * self.orb_target():
+                self.orbs[old] = DROP_GROW
 
     def start_boost(self, i):
         if self.can_boost(i):
@@ -477,6 +640,13 @@ class Riders(Game):
             else:
                 self.boosts[i] -= 1
             self.boosting[i] = BOOST_TICKS
+
+    def start_jump(self, i):
+        """#2166.3 🦘 the next move hops two cells, clearing one trail cell between."""
+        jumps = self.__dict__.get("jumps")
+        if jumps and jumps[i] > 0 and self.stage == "ride" and self.alive[i] and not self.hop[i]:
+            jumps[i] -= 1
+            self.hop[i] = True
 
     def start_brake(self, i):
         # (#1211) not while a 🐌 already holds the bike to every other tick: the brake would do nothing and waste a charge
@@ -519,6 +689,12 @@ class Riders(Game):
                     self.room.add_log("🧱 The arena is closing in!", "power")
                 self.ring = ring
                 changed = True
+                for i in range(len(self.seats)):   # #2166.5 riding the danger edge as it moves: a brake back
+                    t = self.trails[i]
+                    if self.alive[i] and t and min(t[-1] % self.w, t[-1] // self.w, self.w - 1 - t[-1] % self.w, self.h - 1 - t[-1] // self.w) < ring + 3 \
+                            and self.brakes[i] < BRAKES:
+                        self.brakes[i] += 1
+                        self.room.add_log(f"🛑 {self.name_of(i)} rode the closing edge: +1 brake", "power")
         if self.s.get("pickups") and not self.snake and self.ride_at:
             if self.item_at is None:
                 self.item_at = self.ride_at + ITEM_FIRST
@@ -534,7 +710,8 @@ class Riders(Game):
             changed |= self.step(now)
             if self.snake and self.stage == "ride":
                 changed |= self.check_goal(now)
-        if self.snake and self.stage == "ride" and (now - self.ride_at >= SNAKE_CAP or self.only_bots_left(now)):
+        if self.snake and self.stage == "ride" and (now - self.ride_at >= (RACE_SECS if self.racing else SNAKE_CAP)
+                                                    or (not self.racing and self.only_bots_left(now))):
             self.time_up(now)
             changed = True
         if self.stage == "ride" and now - self.synced > SYNC_EVERY:
@@ -594,28 +771,38 @@ class Riders(Game):
                     if not self.inside(hx + dx, hy + dy):  # no way to turn at all: boxed in against the edge
                         crashed.add(i)
                         continue
-                    if self.grid[c] == i + 1 and self.blocked(c, i):
+                    if self.grid[c] in (i + 1, NEUTRAL) and self.blocked(c, i):
                         turn = self.avoid_body(i, hx, hy)
                         if turn is not None:
                             self.heading(i, turn)
                             dx, dy = DIRS[turn]
                             c = (hy + dy) * self.w + hx + dx
                     if self.blocked(c, i):
-                        owner = self.grid[c] - 1
-                        if self.shields()[i] or self.shields()[owner]:  # protected: whoever's in the way, nobody crashes
+                        owner = self.wall_owner(c)
+                        if self.shields()[i] or (owner is not None and self.shields()[owner]):  # protected: whoever's in the way, nobody crashes
                             holding.add(i)
                             continue
                         if self.last_moment(i):  # held for this tick: a turn that is on its way still counts
                             holding.add(i)
                             continue
                         crashed.add(i)
-                        if self.grid[c] != i + 1:  # (biting your own neck is nobody's trap)
-                            cutter[i] = self.grid[c] - 1
+                        if owner is not None and owner != i:  # (biting your own neck, or a rock, is nobody's trap)
+                            cutter[i] = owner
                     else:
                         targets.setdefault(c, []).append(i)
                     continue
                 dx, dy = DIRS[self.dirs[i]]
                 x, y = hx + dx, hy + dy
+                hop = self.__dict__.get("hop")
+                if sub == 0 and hop and hop[i]:   # 🦘 over the next cell, if the one beyond is open
+                    hop[i] = False
+                    jx, jy = hx + 2 * dx, hy + 2 * dy
+                    if self.inside(jx, jy) and not self.grid[jy * self.w + jx] and not self.walled(jx, jy):
+                        x, y = jx, jy
+                        self.room.add_log(f"🦘 {self.name_of(i)} jumped!", "power")
+                if self.inside(x, y):
+                    c = self.warp(i, y * self.w + x)
+                    x, y = c % self.w, c // self.w
                 if sub == 1 and self.inside(x, y) and fresh.get(y * self.w + x, i) != i:
                     j = fresh[y * self.w + x]   # two boosting riders crossing in the same tick: a head-on, both go
                     crashed.add(i)
@@ -624,8 +811,9 @@ class Riders(Game):
                     continue
                 if not self.inside(x, y) or self.grid[y * self.w + x] or self.walled(x, y):
                     crashed.add(i)
-                    if self.inside(x, y) and self.grid[y * self.w + x] and self.grid[y * self.w + x] - 1 != i:
-                        cutter[i] = self.grid[y * self.w + x] - 1
+                    owner = self.wall_owner(y * self.w + x) if self.inside(x, y) else None
+                    if owner is not None and owner != i:
+                        cutter[i] = owner
                 else:
                     targets.setdefault(y * self.w + x, []).append(i)
             for c, who in targets.items():
@@ -649,6 +837,7 @@ class Riders(Game):
                 if self.grind[i] >= GRIND_FULL:
                     self.grind[i] = 0
                     self.boosts[i] = min(BOOSTS, self.boosts[i] + 1)
+        self.after_moves(crashed, holding, now)
         if self.snake:
             self.spawn_orbs(1)
         if not crashed:
@@ -659,7 +848,8 @@ class Riders(Game):
             self.boosting[i] = self.grind[i] = self.slow[i] = 0
             self.braking[i] = 0
             self.queue[i].clear()
-            self.lives[i] -= 1
+            if not self.racing:
+                self.lives[i] -= 1
             p = self.room.players.get(self.seats[i])
             name = p.name if p else "?"
             if self.snake:
@@ -686,6 +876,54 @@ class Riders(Game):
                 self.moment(f"🪤 {kp.name} trapped {vp.name}!" if self.snake else f"✂️ {kp.name} cut {vp.name} off!", "cool", "crack")
         self.check_round(now)
         return True
+
+    def name_of(self, i):
+        p = self.room.players.get(self.seats[i])
+        return p.name if p else "?"
+
+    def boxed(self, i):
+        """True when the head has a wall or trail on both sides (a corridor)."""
+        t = self.trails[i]
+        if not t:
+            return False
+        x, y = t[-1] % self.w, t[-1] // self.w
+        sides = []
+        for d in ((self.dirs[i] + 1) % 4, (self.dirs[i] + 3) % 4):
+            xx, yy = x + DIRS[d][0], y + DIRS[d][1]
+            sides.append(not self.inside(xx, yy) or bool(self.grid[yy * self.w + xx]) or self.walled(xx, yy))
+        return all(sides)
+
+    def after_moves(self, crashed, holding, now):
+        """#2166/#2167 per-tick extras: portal cooldowns, survival time, corridor escapes, close shaves."""
+        k = len(self.seats)
+        if "portal_cd" not in self.__dict__:   # a room saved before these
+            self.portal_cd, self.corridor, self.escapes, self.survived, self.shaves = [0] * k, [0] * k, [], [0] * k, {}
+        self.portal_cd = [max(0, t - 1) for t in self.portal_cd]
+        for i in range(k):
+            if not self.alive[i] or i in crashed:
+                self.corridor[i] = 0
+                continue
+            self.survived[i] += 1
+            if self.snake:
+                continue
+            if self.boxed(i):
+                self.corridor[i] += 1
+            else:
+                if self.corridor[i] >= ESCAPE_TICKS:   # #2166.13 🏃 out of a corridor alive: a boost back
+                    self.boosts[i] = min(BOOSTS, self.boosts[i] + 1)
+                    self.escapes = (self.escapes + [[self.tick, i]])[-6:]
+                    self.room.add_log(f"🏃 {self.name_of(i)} escaped a {self.corridor[i]}-cell corridor: +1 ⚡", "power")
+                self.corridor[i] = 0
+        if self.snake and self.stage == "ride":   # #2167.19 😅 two heads brushing past each other, nobody hurt
+            heads = {i: self.trails[i][-1] for i in range(k) if self.alive[i] and i not in crashed and self.trails[i]}
+            for a in heads:
+                for b in heads:
+                    if a < b and max(abs(heads[a] % self.w - heads[b] % self.w), abs(heads[a] // self.w - heads[b] // self.w)) <= 1:
+                        if self.tick - self.shaves.get((a, b), -999) > 3 * self.s["speed"]:
+                            self.shaves[(a, b)] = self.tick
+                            for j in (a, b):
+                                self.size[j] += 1
+                            self.room.add_log(f"😅 {self.name_of(a)} and {self.name_of(b)}: close shave! +1 each", "power")
 
     def shields(self):
         """🐍 Ticks of respawn protection left for each seat (a room saved before this has none)."""
@@ -780,7 +1018,7 @@ class Riders(Game):
 
     def check_round(self, now):
         left = [i for i in range(len(self.seats)) if self.alive[i] or self.respawn_at[i] is not None]
-        if len(left) > 1:
+        if len({self.team(i) for i in left}) > 1:
             return
         self.end_round(left[0] if left else None, now)
 
@@ -804,13 +1042,19 @@ class Riders(Game):
         r = self.room
         self.won = -1 if i is None else i
         if i is not None:
-            self.wins[i] += 1
+            side = [j for j in range(len(self.seats)) if self.team(j) == self.team(i)]
+            for j in side:   # 🤝 a team round counts for every rider on the team
+                self.wins[j] += 1
             p = r.players.get(self.seats[i])
             name = p.name if p else "?"
+            if len(side) > 1:
+                name = " & ".join(self.name_of(j) for j in side)
             if self.wins[i] >= self.s["target"]:
                 self.stage = "done"
+                if len(side) > 1:
+                    return r.finish(p, f"🏆 Team {name} wins the match!", team_winner_ids=[self.seats[j] for j in side])
                 return r.finish(p, f"🏆 {name} wins the match, {self.wins[i]} rounds to {max([w for j, w in enumerate(self.wins) if j != i] or [0])}!")
-            r.add_log(f"🏁 {name} wins round {self.round}{how}!", "big")
+            r.add_log(f"🏁 {name} win{'' if len(side) > 1 else 's'} round {self.round}{how}!", "big")
         else:
             r.add_log(f"🤝 Round {self.round} is a draw{'' if any(self.alive) else ' — everyone crashed'}.", "big")
         self.respawn_at = [None] * len(self.seats)
@@ -820,13 +1064,17 @@ class Riders(Game):
     def broadcast(self, now):
         if self.__dict__.get("saves"):
             self.saves = [s for s in self.saves if self.tick - s[1] <= 3]
+        tl = self.snake_left(now)
         self.room.push_fast({
             "k": self.tick, "st": self.stage, "w": getattr(self, "ring", 0),
             "it": [[c, k] for c, k in getattr(self, "items", {}).items()],
             "sl": [int(x > 0) for x in getattr(self, "slow", [])], "gr": getattr(self, "grabs", []),
+            "gh": [int(x > 0) for x in getattr(self, "ghost", [])],
+            "sh": list(self.shields()),
             "hd": [i for i, t in self.__dict__.get("saves", []) if self.tick - t <= 3],
+            "jp": list(self.__dict__.get("jumps", [])), "es": self.__dict__.get("escapes", []), "mx": self.__dict__.get("mixes", []),
             **({"sq": list(self.seq), "sz": list(self.size), "oc": self.orb_changes(),
-                "wn": self.won, "eat": self.meal_events()} if self.snake else {}),
+                "wn": self.won, "eat": self.meal_events(), **({"tl": tl} if tl is not None else {})} if self.snake else {}),
             "p": [[len(t), int(self.alive[i]), self.dirs[i], self.boosts[i], int(self.boosting[i] > 0),
                    self.lives[i], self.grind[i], int(self.braking[i] > 0), self.brakes[i], *t[-TAIL:]]
                   for i, t in enumerate(self.trails)],
@@ -1035,7 +1283,9 @@ class Riders(Game):
         """A square just ahead of a nearby rival that snake i can reach first: crossing there puts a body across the
         rival's path. None when nobody is near enough, or there's no safe way in front."""
         far, spells = HUNT.get(level, (0, 0))
-        if not far or self.size[i] < HUNT_LENGTH or (self.tick // HUNT_SPELL + i) % 3 >= spells:
+        goal = getattr(self, "goal", 0)
+        min_len = min(HUNT_LENGTH, max(SNAKE_START + 4, goal // 4)) if goal else HUNT_LENGTH
+        if not far or self.size[i] < min_len or (goal and self.size[i] >= goal * 0.7) or (self.tick // HUNT_SPELL + i) % 3 >= spells:
             return None
         w = self.w
         x, y = self.trails[i][-1] % w, self.trails[i][-1] // w
@@ -1174,6 +1424,8 @@ class Riders(Game):
 
             prey = self.ambush(i, level)
             goal = prey if prey is not None else food
+            near_orb = food is not None and gap(head, food) <= 15
+            center = (self.h // 2) * n + (self.w // 2)
             step_to = self.route(i, goal, level) if goal is not None else None
             # Food behind can't be reached by going on (a snake can't reverse): straight must not win a tie then, or
             # the snake rides away from its meal for as long as nothing else tips the choice.
@@ -1191,13 +1443,16 @@ class Riders(Game):
                     v += 14 if prey is None else 22
                 if c in self.orbs:
                     v += 12 * self.orbs[c] if hard else 25
+                if not near_orb and not self.solid:   # (#1272) gentle center-arena bias when no orb is within 15 cells
+                    v -= gap(c, center) * 0.5
                 return v + (3 if o == d and not behind else 0) + random.uniform(0, 1 if hard else 6)
 
             best = max(safe, key=score)
         if best != d:
             self.queue[i].clear()
             self.queue[i].append(best)
-        if level != "easy" and self.races_for_gold(i, safe.get(best), best):
+        if level != "easy" and (self.races_for_gold(i, safe.get(best), best)
+                                or (level == "hard" and self.tactical_boost(i, safe.get(best), best, len(safe)))):
             self.start_boost(i)
 
     def races_for_gold(self, i, nxt, d):
@@ -1214,6 +1469,22 @@ class Riders(Game):
                 return k >= 4 and any(abs(h % w - x) + abs(h // w - y) <= k + 3 for h in rivals)
             x, y = x + DIRS[d][0], y + DIRS[d][1]
         return False
+
+    def tactical_boost(self, i, nxt, d, safe_count):
+        """(#1273) Hard bots boost to escape a tight pocket or cut across a nearby rival's path when clear ahead."""
+        if nxt is None or not self.can_boost(i) or self.size[i] < SNAKE_START + 2 * BOOST_COST:
+            return False
+        w, x, y = self.w, nxt % self.w, nxt // self.w
+        ahead = []
+        for _ in range(4):
+            if not self.inside(x, y) or self.blocked(y * w + x, i):
+                return False
+            ahead.append((x, y))
+            x, y = x + DIRS[d][0], y + DIRS[d][1]
+        if safe_count == 1:
+            return True
+        rivals = [self.trails[j][-1] for j in range(len(self.seats)) if j != i and self.alive[j] and self.trails[j]]
+        return any(abs(h % w - ax) + abs(h // w - ay) <= 5 for h in rivals for ax, ay in ahead[1:])
 
     # -- the rest of the contract
 
@@ -1268,16 +1539,26 @@ class Riders(Game):
         return {pid: self.wins[i] for i, pid in enumerate(self.seats)}
 
     def view(self, p):
+        now = time.time()
+        tl = self.snake_left(now)
         return {"riders": {
             "n": self.n, "w": self.w, "h": self.h, "seats": self.seats, "me": self.seat(p), "stage": self.stage, "round": self.round,
             "mode": "snake" if self.snake else "cycles", "won": getattr(self, "won", None),
             **({"orbs": [[c, v] for c, v in self.orbs.items()], "sq": self.seq, "size": self.size, "goal": self.goal, "solid": self.solid,
                 "boostCost": BOOST_COST, "boostMin": SNAKE_START + BOOST_COST, "eat": self.meal_events(),
-                "recap": {"best": self.__dict__.get("best"), "traps": self.__dict__.get("traps")} if self.stage in ("over", "done") else None}
+                "race": self.racing,
+                **({"timeLeft": tl} if tl is not None else {})}
                if self.snake else {}),
+            "recap": {"best": self.__dict__.get("best") if self.snake else None, "traps": self.__dict__.get("traps"),
+                      "survived": [round(t / self.s["speed"], 1) for t in self.__dict__.get("survived", [])]} if self.stage in ("over", "done") else None,
+            "blocks": self.__dict__.get("blocks", []), "portals": sorted(self.__dict__.get("portals", {}).items()),
+            "strips": sorted(self.__dict__.get("strips", {}).items()), "fade": self.s.get("fade") or 0,
+            "jumps": list(self.__dict__.get("jumps", [])), "jumpOn": bool(self.s.get("jump")) and not self.snake, "teams": bool(self.s.get("teams")) and not self.snake,
             "ring": getattr(self, "ring", 0), "kills": getattr(self, "kills", None) or [0] * len(self.seats),
             "items": [[c, k] for c, k in getattr(self, "items", {}).items()], "pickups": bool(self.s.get("pickups")) and not self.snake,
             "slow": [int(x > 0) for x in getattr(self, "slow", [0] * len(self.seats))], "grabs": getattr(self, "grabs", []),
+            "ghost": [int(x > 0) for x in getattr(self, "ghost", [0] * len(self.seats))],
+            "shield": list(self.shields()),
             "wins": self.wins, "target": self.s["target"], "speed": self.s["speed"], "tick": self.tick,
             "trails": self.trails, "alive": self.alive, "dirs": self.dirs, "boosts": self.boosts,
             "brakes": self.brakes, "braking": [int(x > 0) for x in self.braking],

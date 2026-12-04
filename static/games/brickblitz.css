@@ -101,3 +101,14 @@ body.focus .bb-stage { height: max(300px, calc(var(--room, 100vh) - 140px)); }
 @keyframes bbCardIn { 0% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 14%, 78% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -56%) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .bb-levelcard { animation: none; } }
 .bb-stage.finale { border-color: #ffd54acc; box-shadow: inset 0 0 42px #ffd54a33, 0 0 24px #ff7a2a44; }
+/* #2162 more fun */
+.bb-choice { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 6; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; width: min(92%, 340px); padding: 10px; border-radius: 12px; background: #120e2ee8; border: 1px solid #8b7aff; }
+.bb-choice b { width: 100%; text-align: center; font-size: 13px; }
+.bb-choice button { font-weight: 800; padding: 8px 10px; }
+.bb-cbtn.on { outline: 2px solid #ffd54a; }
+.bb-danger { position: absolute; left: 0; top: 0; z-index: 4; color: #ff3a4a; font-size: 26px; font-weight: 900; text-shadow: 0 0 8px #ff0020; pointer-events: none; animation: pulse .35s infinite; }
+.bb-pops { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+.bb-pop { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 15px; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+.bb-coop { position: relative; margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: #ffffff12; display: flex; justify-content: space-between; overflow: hidden; font-size: 13px; }
+.bb-coop i { position: absolute; left: 0; bottom: 0; height: 3px; background: #3ad86a; }
+@media (prefers-reduced-motion: reduce) { .bb-danger { animation: none; } }

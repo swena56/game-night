@@ -325,8 +325,13 @@ UI.putt = (() => {
         <button id="ppReplaySkip" type="button" class="ghost-btn pp-code-btn">⏭ Skip to live</button>
         <button id="ppReplayLast" type="button" class="ghost-btn pp-code-btn">↺ Replay last putt</button>
       </div>
+      <div id="ppExtraBar" class="pp-extra-bar"><button id="ppWarm" type="button" class="ghost-btn pp-code-btn" hidden>🏌️ Warm-up putt</button><button id="ppMull" type="button" class="ghost-btn pp-code-btn" hidden>↩️ Mulligan</button><button id="ppBallCam" type="button" class="ghost-btn pp-code-btn" hidden>🎥 Ace from the ball</button></div>
       <p id="ppHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel" id="ppScorePanel"><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><div id="ppReview" class="pp-review" hidden></div><div id="ppWorld" class="pp-world" hidden></div><div class="pp-review-actions"><button id="ppCopyResults" type="button" class="ghost-btn pp-code-btn" hidden>📋 Copy results</button><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div></div>';
+    side.innerHTML = '<div class="panel" id="ppScorePanel"><div id="ppExtras" class="pp-extras"></div><h3>Scorecard</h3><p id="ppBest" class="hint pp-best" hidden></p><div id="ppCard" class="pp-card" tabindex="0" aria-label="Hole scores"></div><p id="ppScoreDetail" role="status" hidden></p><p class="hint pp-legend">Total includes the current hole. To par counts finished holes only.</p><div id="ppReview" class="pp-review" hidden></div><div id="ppWorld" class="pp-world" hidden></div><div class="pp-review-actions"><button id="ppCopyResults" type="button" class="ghost-btn pp-code-btn" hidden>📋 Copy results</button><button id="ppCardReplay" type="button" class="ghost-btn pp-code-btn" hidden>↺ Replay last putt</button></div></div>';
+    warmArmed = false; ballCam = null; extrasKey = '';
+    $('ppWarm').onclick = () => { warmArmed = !warmArmed; $('ppWarm').classList.toggle('on', warmArmed); ctx.toast?.(warmArmed ? '🏌️ Your next putt is a warm-up: it doesn\'t count' : 'Warm-up off'); };
+    $('ppMull').onclick = () => ctx.act('mulligan').catch((e) => ctx.toast?.(e?.message || String(e)));
+    $('ppBallCam').onclick = () => { if (lastShot) { ballCam = lastShot.id; queue.push({ ...lastShot, replay: true }); } };
     cameraLabels();
     const stage = $('ppStage');
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
@@ -702,6 +707,14 @@ UI.putt = (() => {
   }
 
   const myTurn = () => S?.phase === 'playing' && ctx?.myTurn && !S.putt.between && !S.putt.drill?.done;
+  // #2169: the warm-up putt, the ace ball-cam, ball skins, the rematch ghost
+  let warmArmed = false, ballCam = null, extrasKey = '';
+  const SKIN_NEED = { plain: 0, stripe: 1, gold: 3, glow: 5, rainbow: 8 };
+  const lsj = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const ghostKey = (p) => p.courseCode ? `pp.ghost:${p.courseCode}:${p.hole}` : null;
+  const bridgeDown = (b, t) => { const u = (((t + b[3]) % b[2]) + b[2]) % b[2] / b[2]; return u < (b[4] === 'draw' ? 0.7 : 0.5); };
+  const pulseR = (b, t, G) => b[2] * (1 + (G?.pulseGrow ?? 0.6) * (0.5 + 0.5 * Math.sin((G?.pulseRate ?? 2.2) * t + b[3])));
+  const springH = (sp, t, G) => 0.5 + 0.5 * Math.sin(2 * Math.PI * t / (G?.springPeriod ?? 3) + sp[2]);
   const rolling = () => !!(anim || queue.length);
   function windmillClock(now) {
     // On your live turn, aim against the same clock the server uses for the next shot.
@@ -771,7 +784,43 @@ UI.putt = (() => {
       const me = S.putt.me;
       if (gl && me != null) gl.burst(...S.putt.balls[me], 0xffffff, 6, 0.3 + shot.power * 0.4);
     }
+    if (warmArmed) { warmArmed = false; $('ppWarm')?.classList.remove('on'); ctx.act('warmup', { angle: +shot.angle.toFixed(4), power: +shot.power.toFixed(3) }).catch((e) => ctx.toast?.(e?.message || String(e))); return; }
     ctx.quiet(ctx.act('putt', { angle: +shot.angle.toFixed(4), power: +shot.power.toFixed(3) }));
+  }
+  // the side panel's extras: closest to the pin, best ball, each player's best holes, ball skins
+  function extrasPanel() {
+    const p = S.putt, box = $('ppExtras'); if (!box) return;
+    // the bar under the hole
+    const X = p.extraRules || {}, mine = p.me != null && myTurn();
+    $('ppWarm').hidden = !(X.warmup && mine && !p.strokes[p.me] && !(p.warmUsed || []).includes(p.me));
+    $('ppMull').hidden = !(X.mulligan && mine && p.canMulligan);
+    $('ppBallCam').hidden = !(lastShot && lastShot.result === 'cup' && lastShot.outcome?.length === 0 && p.strokes?.[lastShot.by] === 1 && gl);
+    // the rematch ghost: my first putt on this hole, kept for next time on the same course code
+    const gk = ghostKey(p);
+    if (gk && p.shot && p.shot.by === p.me && p.shot.hole === p.hole && p.strokes[p.me] === 1 && !lsj(gk, null)) { try { localStorage.setItem(gk, JSON.stringify(p.shot.frames.filter((_, k) => k % 2 === 0))); } catch {} }
+    const key = JSON.stringify([p.hole, p.ctp, p.cards, p.bestBall, p.skins, p.between]);
+    if (key === extrasKey) return; extrasKey = key; box.innerHTML = '';
+    const names = p.seats.map((pid) => ctx.player(pid)?.name ?? '?');
+    if (p.bestBall) box.append(ctx.el('p', 'hint left', `🤝 Best ball: ${p.bestBall.total} against par ${p.bestBall.par} (${p.bestBall.holes.join(' · ') || '—'})`));
+    const ctp = Object.entries(p.ctp || {});
+    if (ctp.length) box.append(ctx.el('p', 'hint left', '📍 Closest to the pin: ' + ctp.map(([h, [i, d]]) => `H${h} ${names[i]} ${d ? `${d.toFixed(2)} m` : '🎯 in!'}`).join(' · ')));
+    // #2169.16 each player's best holes (furthest under, or least over, par)
+    if ((p.cards?.[0] || []).length >= 2) {
+      const rows = p.cards.map((c, i) => { if (!c.length) return null; const rel = c.map((v, k) => v - (p.pars?.[k] ?? 3)), best = Math.min(...rel); return `${names[i]}: ${rel.map((r, k) => (r === best ? `H${k + 1}` : null)).filter(Boolean).join(', ')} (${best > 0 ? '+' : ''}${best})`; }).filter(Boolean);
+      const d = ctx.el('details', 'pp-besth'); d.append(ctx.el('summary', '', '⭐ Best holes'), ...rows.map((t) => ctx.el('p', '', t))); box.append(d);
+    }
+    // #2169.20 ball skins, unlocked by rounds finished at or under par
+    if (p.me != null) {
+      const clean = lsj('pp.clean', 0), row = ctx.el('div', 'pp-skins');
+      row.append(ctx.el('small', '', 'Ball:'));
+      for (const [k, need] of Object.entries(SKIN_NEED)) {
+        const b = ctx.el('button', 'btn small' + ((p.skins?.[p.me] || 'plain') === k ? ' on' : ''), clean >= need ? k : `🔒${need}`);
+        b.disabled = clean < need; b.title = clean >= need ? `${k} ball` : `Finish ${need} round${need > 1 ? 's' : ''} at or under par`;
+        b.onclick = () => ctx.act('skin', { skin: k }).catch(() => {});
+        row.append(b);
+      }
+      box.append(row);
+    }
   }
   // the drag, turned into a course direction (server x/y) and a power 0..1; full power is a short pull
   function aimShot() {
@@ -788,6 +837,13 @@ UI.putt = (() => {
     const previousAttempt = S?.putt?.drill?.attempt;
     S = s; ctx = c; turnStateAt = performance.now();
     const p = S.putt;
+    try { extrasPanel(); } catch (e) { console.warn(e); }
+    if (S.phase === 'over' && p.me != null && !render.cleanSeen) {
+      render.cleanSeen = true;
+      const tot = (p.cards?.[p.me] || []).reduce((a, v) => a + v, 0), par = (p.pars || []).slice(0, (p.cards?.[p.me] || []).length).reduce((a, v) => a + v, 0);
+      if (tot && tot <= par) try { localStorage.setItem('pp.clean', String(lsj('pp.clean', 0) + 1)); } catch {}
+    }
+    if (S.phase === 'playing') render.cleanSeen = false;
     if (p.drill && previousAttempt != null && p.drill.attempt !== previousAttempt) {
       resetReplay();
       behindFor = '';
@@ -1291,7 +1347,9 @@ UI.putt = (() => {
     const me = p.me, mine = !!anim && anim.by === me;
     // while your ball rolls, the camera follows it; once it stops, it swings round behind it
     // (#1131) not while you replay your own putt on purpose: the view you chose stays put
-    if (gl && autoFollow && mine && !anim.replay && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(me, now));
+    if (gl && anim && ballCam === anim.id && anim.replay) { const f = anim.frames, k = Math.min(f.length - 1, Math.max(1, Math.floor((now - anim.t0) / 33))), a = f[k], b = f[Math.max(0, k - 2)]; gl.view.chase?.(a[0], a[1], a[0] - b[0], a[1] - b[1]); }
+    else if (gl && autoFollow && anim && (mine || me == null) && !anim.replay && !cameraLocked && !overview && !aim && !aimSet) gl.view.follow(...ballPos(anim.by, now));   // #2169.19 spectators follow the ball in play
+    if (ballCam && !anim) ballCam = null;
     const mineWaiting = me != null && queue.some((q) => q.by === me);
     if (gl && autoFollow && !cameraLocked && !overview && !aim && !aimSet && me != null && S.phase === 'playing' && !p.between && !p.holed[me] && !mine && !mineWaiting) {
       // (#386) every putt, the first of a hole too: there the whole hole shows for a moment before the view steps behind the ball
@@ -1788,7 +1846,8 @@ UI.putt = (() => {
     for (let k = 0; k < AIM_DOTS; k++) { const m = new T.Mesh(dotGeo, aimMat); m.visible = false; scene.add(m); aimDots.push(m); }
     const headGeo = new T.ConeGeometry(0.09, 0.22, 14); headGeo.rotateZ(-Math.PI / 2);  // points along +x
     const aimHead = new T.Mesh(headGeo, aimMat); aimHead.visible = false; scene.add(aimHead);
-    const bumperMeshes = [], effects = [], mills = [];
+    const bumperMeshes = [], effects = [], mills = [], gadgets = [];
+    let warmLine = null, ghostLine = null, warmKey = '';
     // a ring on the ground under your own ball, so you can find it (every ball starts on the same tee)
     const ring = new T.Mesh(new T.RingGeometry(0.1, 0.14, 32), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: T.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
@@ -2098,6 +2157,33 @@ UI.putt = (() => {
         g.add(hub); course.add(g);
         mills.push({ hub, x: mx + 0.5, y: line });
       }
+      // #2169 gadgets
+      gadgets.length = 0;
+      for (const [cx, cy, dx, dy] of p.conveyors || []) {
+        const belt = new T.Mesh(new T.PlaneGeometry(0.9, 0.9), new T.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.6 })); belt.rotation.x = -Math.PI / 2; belt.position.set(cx + 0.5, 0.004, -(cy + 0.5)); course.add(belt);
+        const chev = []; for (let k = 0; k < 3; k++) { const a = new T.Mesh(new T.ConeGeometry(0.1, 0.18, 3), new T.MeshBasicMaterial({ color: 0xffd23f })); a.rotation.set(-Math.PI / 2, 0, Math.atan2(-dx, -dy)); course.add(a); chev.push(a); }
+        gadgets.push({ kind: 'conv', chev, cx, cy, dx, dy });
+      }
+      for (const b of p.bridges || []) {
+        const deck = new T.Mesh(new T.BoxGeometry(0.96, 0.05, 0.96), new T.MeshStandardMaterial({ color: 0x9a6a3a, roughness: 0.7 })); deck.position.set(b[0] + 0.5, 0, -(b[1] + 0.5)); deck.castShadow = true; course.add(deck);
+        gadgets.push({ kind: 'bridge', mesh: deck, b });
+      }
+      for (const pb of p.pulsers || []) {
+        const m = new T.Mesh(new T.CylinderGeometry(1, 1, 0.14, 24), new T.MeshStandardMaterial({ color: 0xff3d7f, emissive: 0x661133 })); m.position.set(pb[0], 0.05, -pb[1]); m.castShadow = true; course.add(m);
+        gadgets.push({ kind: 'pulse', mesh: m, pb });
+      }
+      for (const sp of p.springs || []) {
+        const pad = new T.Mesh(new T.BoxGeometry(0.8, 0.06, 0.8), new T.MeshStandardMaterial({ color: 0x4dd0e1, emissive: 0x0a3a40 })); pad.position.set(sp[0] + 0.5, 0.03, -(sp[1] + 0.5)); course.add(pad);
+        gadgets.push({ kind: 'spring', mesh: pad, sp });
+      }
+      for (const [cx, cy, ax] of p.planks || []) {
+        const w = (p.gadget?.plank ?? 0.16) * 2, m = new T.Mesh(new T.BoxGeometry(ax === 'x' ? 1 : w, 0.05, ax === 'x' ? w : 1), new T.MeshStandardMaterial({ color: 0xb07a44, roughness: 0.8 })); m.position.set(cx + 0.5, -0.02, -(cy + 0.5)); course.add(m);
+      }
+      // #2169.17 a night course lights its route
+      if (p.theme === 'night') for (let k = 0; k < p.path.length - 1; k++) {
+        const [ax, ay] = p.path[k], [bx2, by2] = p.path[k + 1];
+        for (const u of [0.25, 0.75]) { const l = new T.Mesh(new T.SphereGeometry(0.035, 8, 6), new T.MeshBasicMaterial({ color: 0xfff2a8 })); l.position.set(ax + 0.5 + (bx2 - ax) * u, 0.05, -(ay + 0.5 + (by2 - ay) * u)); course.add(l); }
+      }
       for (const [px, py, ph] of p.posts || []) {
         const post = new T.Mesh(new T.BoxGeometry(ph * 2, 0.2, ph * 2), new T.MeshStandardMaterial({ color: 0x9aa5b1, roughness: 0.6 }));
         post.position.set(px, 0.08, -py); post.castShadow = true; course.add(post);
@@ -2406,6 +2492,12 @@ UI.putt = (() => {
         goal.px = x - box.cx; goal.pz = -y - box.cz;
         goal.zoom = Math.max(goal.zoom, fitD / (nearDist() * 1.25));
       },
+      // #2169.11 the ball's-eye view: low behind the ball, looking the way it rolls
+      chase(x, y, dx, dy) {
+        if (!box) return;
+        if (Math.hypot(dx, dy) > 1e-3) { let yaw = Math.atan2(dx, dy); while (yaw - view.yaw > Math.PI) yaw -= 2 * Math.PI; while (yaw - view.yaw < -Math.PI) yaw += 2 * Math.PI; goal.yaw = yaw; }
+        goal.tilt = 0.3; goal.px = x - box.cx; goal.pz = -y - box.cz; goal.zoom = Math.max(goal.zoom, fitD / 1.4);
+      },
       // stand behind your ball looking down the fairway, close in, with the ball low in the picture
       behind() {
         const p = S.putt;
@@ -2476,6 +2568,30 @@ UI.putt = (() => {
       });
       const clock = windmillClock(now);
       for (const m of mills) m.hub.rotation.z = (p.millSpeed || 1.2566) * clock;
+      for (const gd of gadgets) {
+        if (gd.kind === 'conv') gd.chev.forEach((a, k) => { const u = ((clock * 0.8 + k / 3) % 1) - 0.5; a.position.set(gd.cx + 0.5 + gd.dx * u * 0.8, 0.02, -(gd.cy + 0.5 + gd.dy * u * 0.8)); });
+        else if (gd.kind === 'bridge') { const down = bridgeDown(gd.b, clock); gd.mesh.position.y += ((down ? 0 : gd.b[4] === 'draw' ? 0.45 : 0) - gd.mesh.position.y) * 0.2; gd.mesh.rotation.x += ((down || gd.b[4] !== 'draw' ? 0 : 1.2) - gd.mesh.rotation.x) * 0.2; gd.mesh.position.x += ((down ? gd.b[0] + 0.5 : gd.b[4] === 'slide' ? gd.b[0] + 1.4 : gd.b[0] + 0.5) - gd.mesh.position.x) * 0.2; }
+        else if (gd.kind === 'pulse') { const r = pulseR(gd.pb, clock, p.gadget); gd.mesh.scale.set(r, 1, r); }
+        else if (gd.kind === 'spring') { const h = springH(gd.sp, clock, p.gadget); gd.mesh.position.y = 0.03 + h * 0.12; gd.mesh.material.emissive.setHSL(0.5, 0.8, 0.1 + 0.3 * h); }
+      }
+      // the warm-up putt (dashed, mine only) and the rematch ghost of my first putt here
+      const wk = JSON.stringify([p.hole, !!p.warm, ghostKey(p), p.strokes?.[p.me]]);
+      if (wk !== warmKey) {
+        warmKey = wk;
+        for (const l of [warmLine, ghostLine]) if (l) { scene.remove(l); l.geometry.dispose(); l.material.dispose(); }
+        warmLine = ghostLine = null;
+        const mk = (pts, col, dashed) => { const g2 = new T.BufferGeometry().setFromPoints(pts.map((f) => new T.Vector3(f[0], groundH(f[0], f[1]) + 0.03 + Math.max(0, f[2] || 0), -f[1]))); const m = new T.Line(g2, dashed ? new T.LineDashedMaterial({ color: col, dashSize: 0.08, gapSize: 0.06 }) : new T.LineBasicMaterial({ color: col, transparent: true, opacity: 0.45 })); if (dashed) m.computeLineDistances(); scene.add(m); return m; };
+        if (p.warm?.frames?.length > 1) warmLine = mk(p.warm.frames, 0xfff2a8, true);
+        const gp = ghostKey(p) && p.me != null && !p.strokes?.[p.me] ? lsj(ghostKey(p), null) : null;
+        if (gp?.length > 1) ghostLine = mk(gp, 0x9afde7, false);
+      }
+      // #2169.20 ball skins
+      balls.forEach((b, i) => { const sk = p.skins?.[i] || 'plain', mt = b.mesh.material; if (b.skin === sk && sk !== 'rainbow') return; b.skin = sk;
+        if (sk === 'gold') { mt.color.set(0xffd23f); mt.metalness = 0.9; mt.emissiveIntensity = 0.15; }
+        else if (sk === 'glow') { mt.color.set(colorOf(i)); mt.emissive.set(colorOf(i)); mt.emissiveIntensity = 1.2; }
+        else if (sk === 'rainbow') { mt.color.setHSL((clock * 0.2) % 1, 0.9, 0.55); }
+        else if (sk === 'stripe') { mt.color.set(0xffffff); mt.emissive.set(colorOf(i)); mt.emissiveIntensity = 0.5; }
+        else { mt.color.set(colorOf(i)); mt.metalness = 0; mt.emissive.set(colorOf(i)); mt.emissiveIntensity = 0.1; } });
       // the flag waves, more toward its free end
       if (cupGlow) {
         const br = 0.5 + 0.5 * Math.sin(now / 420);
@@ -2614,6 +2730,15 @@ UI.putt = (() => {
         g.fillStyle = gr; g.fillRect(X(hx), Y(hy + 1), k, k);
       }
       for (const [bx, by, br] of p.bumpers) { g.fillStyle = '#ff70a6'; g.beginPath(); g.arc(X(bx), Y(by), br * k, 0, 7); g.fill(); }
+      {   // #2169 gadgets, flat
+        const clk = windmillClock(now), G = p.gadget;
+        for (const [cx, cy, dx, dy] of p.conveyors || []) { g.fillStyle = '#3a3f4a'; g.fillRect(X(cx + 0.05), Y(cy + 0.95), 0.9 * k, 0.9 * k); g.fillStyle = '#ffd23f'; g.font = `${k * 0.4}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(dx > 0 ? '▶' : dx < 0 ? '◀' : dy > 0 ? '▲' : '▼', X(cx + 0.5), Y(cy + 0.5)); }
+        for (const b of p.bridges || []) if (bridgeDown(b, clk)) { g.fillStyle = '#9a6a3a'; g.fillRect(X(b[0] + 0.05), Y(b[1] + 0.95), 0.9 * k, 0.9 * k); }
+        for (const pb of p.pulsers || []) { g.fillStyle = '#ff3d7f'; g.beginPath(); g.arc(X(pb[0]), Y(pb[1]), pulseR(pb, clk, G) * k, 0, 7); g.fill(); }
+        for (const sp of p.springs || []) { const h = springH(sp, clk, G); g.fillStyle = `hsl(185 70% ${40 + 30 * h}%)`; g.fillRect(X(sp[0] + 0.1), Y(sp[1] + 0.9), 0.8 * k, 0.8 * k); }
+        for (const [cx, cy, ax] of p.planks || []) { const w = (G?.plank ?? 0.16) * 2; g.fillStyle = '#b07a44'; if (ax === 'x') g.fillRect(X(cx), Y(cy + 0.5 + w / 2), k, w * k); else g.fillRect(X(cx + 0.5 - w / 2), Y(cy + 1), w * k, k); }
+        if (p.warm?.frames?.length > 1) { g.setLineDash([4, 4]); g.strokeStyle = '#fff2a8'; g.lineWidth = 2; g.beginPath(); p.warm.frames.forEach((f, j) => (j ? g.lineTo(X(f[0]), Y(f[1])) : g.moveTo(X(f[0]), Y(f[1])))); g.stroke(); g.setLineDash([]); }
+      }
       for (const [px, py, ph] of p.posts || []) { g.fillStyle = '#9aa5b1'; g.fillRect(X(px - ph), Y(py + ph), ph * 2 * k, ph * 2 * k); }
       for (const [rx, ry, rr] of p.rocks || []) { g.fillStyle = '#7d7f86'; g.beginPath(); g.arc(X(rx), Y(ry), rr * k, 0, 7); g.fill(); }
       g.strokeStyle = '#8d5a2b'; g.lineWidth = Math.max(2, k * 0.06);

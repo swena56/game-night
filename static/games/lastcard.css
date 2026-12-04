@@ -29,3 +29,6 @@
 .lc-arrow.back { opacity: .5; }
 .lc-seat.me { border-style: dashed; }
 .lc-seat.up small { color: var(--accent); font-weight: 800; }
+
+#lcHand .card-btn { position: relative; }
+.lc-playable-label { position: absolute; bottom: .15rem; left: 50%; transform: translateX(-50%); padding: .1rem .3rem; border-radius: .25rem; background: #102238; color: #fff; font-size: .65rem; font-weight: 700; white-space: nowrap; pointer-events: none; }

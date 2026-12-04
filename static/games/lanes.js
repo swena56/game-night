@@ -36,7 +36,11 @@ UI.lanes = (() => {
   let anim = null, seen = 0, primed = false, drag = null, rolledAt = 0, lastDraw = 0, holdUntil = 0, settleAt = 0, settled = true;
   let start = 0.2, spin = 0.5, saver = false, coach = '';
   // ideas #898–#917: the aim line shows a moment after A/D/Q/E, a two-step saver on a big leave, sounds once a frame
-  let aimShowUntil = 0, saverAsk = false, cosmicSaid = -1, lastShotId = 0;  // coach: what the last ball did at the rack, and how to fix it
+  let aimShowUntil = 0, saverAsk = false, cosmicSaid = -1, lastShotId = 0;
+  // #2174: soft cosmic lighting, bonus scoring explained once, the personal best saved for this game
+  let softCosmic = (() => { try { return localStorage.getItem('ln.soft') === '1'; } catch { return false; } })();
+  const told = new Set();
+  let bestSaved = false;  // coach: what the last ball did at the rack, and how to fix it
   const $ = (id) => document.getElementById(id);
   const FPS = 30;
   const MAXA = 0.12;
@@ -199,11 +203,14 @@ UI.lanes = (() => {
           <button class="ln-saver ghost-btn" id="lnWt" title="Ball weight: light is fast and hooks more, heavy hits harder but is slower and hooks less">⚖️ Weight</button>
           <button class="ln-saver ghost-btn ln-gearbtn" id="lnGear" aria-label="Looks" aria-expanded="false" title="Ball pattern and bowler">⚙️</button>
           <span class="ln-cos" id="lnCos"><button class="ln-saver ghost-btn" id="lnBall" title="Change your ball's pattern (just for you)">🎨 Ball</button><button class="ln-saver ghost-btn" id="lnBowler" title="Show an animated bowler on every lane">🧑 Bowler</button></span>
+          <button class="ln-saver ghost-btn" id="lnSoft" title="Cosmic frame lighting: full black light, or a softer glow that keeps the lane easy to read">🌙 Soft cosmic</button>
           <button class="ln-saver ghost-btn" id="lnSaver" hidden title="If this ball leaves exactly one pin, it falls too (once a game)">🎯 Spare saver</button>
         </div>
         <div class="ln-row"><span class="ln-lbl">🌀 Hook</span><span class="ln-end">⟲</span>
           <input type="range" id="lnSpin" min="-100" max="100" step="5" aria-label="Hook: left to right"><span class="ln-end">⟳</span><b id="lnSpinV" class="ln-spinv"></b></div>
       </div>
+      <div class="ln-row ln-practice" id="lnPractice" hidden><span class="ln-lbl">🧪 Leave</span><select id="lnLeave"></select>
+        <button class="ln-saver ghost-btn" type="button" id="lnRack">Set up</button><button class="ln-saver ghost-btn" type="button" id="lnDone">Finish</button></div>
       <p id="lnHint" class="hint"></p><p id="lnKeys" class="hint ln-keys"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>Scoresheet</h3><div id="lnSheet" class="ln-sheet"></div></div>';
     $('lnSpin').value = Math.round(-spin * 100);
@@ -230,6 +237,9 @@ UI.lanes = (() => {
       else if (b.id === 'lnBall') { ballStyle = (ballStyle + 1) % BALLS.length; try { localStorage.setItem('ln.ball', String(ballStyle)); } catch {} repaintBall?.(); }
       else if (b.id === 'lnWt') { weight = (weight + 1) % 3; try { localStorage.setItem('ln.wt', String(weight)); } catch {} }
       else if (b.id === 'lnBowler') { bowlerOn = !bowlerOn; try { localStorage.setItem('ln.bowler', bowlerOn ? '1' : '0'); } catch {} }
+      else if (b.id === 'lnSoft') { softCosmic = !softCosmic; try { localStorage.setItem('ln.soft', softCosmic ? '1' : '0'); } catch {} }
+      else if (b.id === 'lnRack') { ctx.quiet(ctx.act('rack', { leave: $('lnLeave').value })); }
+      else if (b.id === 'lnDone') { ctx.quiet(ctx.act('done', {})); }
       controls(); hint();
     });
     $('lnSpin').addEventListener('input', (e) => { spin = -e.target.value / 100; controls(); });
@@ -341,6 +351,13 @@ UI.lanes = (() => {
     const sb = $('lnSpare'); if (sb) sb.hidden = !(S.hintsOk && L().me != null && L().standing.length && L().standing.length < 10 && canBowl());
     const bl = $('lnBall'); if (bl) bl.textContent = `🎨 ${BALLS[ballStyle]}`;
     const wb = $('lnWt'); if (wb) wb.textContent = WTS[weight];
+    const so = $('lnSoft'); if (so) { so.classList.toggle('on', softCosmic); so.setAttribute('aria-pressed', String(softCosmic)); }
+    const pr = $('lnPractice'), v_ = L();
+    if (pr) {
+      pr.hidden = v_.mode !== 'practice' || v_.me == null || S.phase !== 'playing';
+      const sel = $('lnLeave');
+      if (!pr.hidden && !sel.options.length) sel.innerHTML = '<option value="full">Full rack</option>' + Object.keys(v_.leaveNames || {}).map((k) => `<option value="${k}">${k}</option>`).join('');
+    }
     const bb = $('lnBowler'); if (bb) { bb.classList.toggle('on', bowlerOn); bb.setAttribute('aria-pressed', bowlerOn ? 'true' : 'false'); bb.textContent = bowlerOn ? '🧑 Bowler: on' : '🧑 Bowler: off'; }
   }
 
@@ -361,7 +378,7 @@ UI.lanes = (() => {
     S = s; ctx = c;
     const v = L();
     settleAt = performance.now() + (v.busyIn || 0) * 1000; settled = !v.wait;
-    if (!primed) { primed = true; seen = v.shot?.id ?? 0; }
+    if (!primed) { primed = true; seen = v.shot?.id ?? 0; lastTold = seen; }
     if (v.shot && v.shot.id !== seen) {
       seen = v.shot.id;
       // after the roll: a fresh rack if the frame is over (and I'm still bowling), else the leave set back down
@@ -372,14 +389,43 @@ UI.lanes = (() => {
         reset: !done && v.standing.length === 10, keep: done || v.standing.length === 10 ? new Set() : new Set(v.standing) };
     }
     const me = myRow();
-    if (me) {
+    if (me && v.shot && v.shot.id === seen && v.shot.id !== lastTold) moreFun(v, me);
+    if (me && v.mode !== 'game' && !v.rolloff) {
+      $('lnFrame').textContent = me.done ? '🏁 Challenge done' : v.mode === 'spares' ? `🎯 Leave ${Math.min(me.frame + 1, (v.leaves || []).length)} of ${(v.leaves || []).length}: ${me.leave}` : `🧪 Practice: ${me.leave || 'full rack'}`;
+      $('lnTotal').textContent = `${v.mode === 'spares' ? 'Score' : 'Converted'} ${v.mode === 'spares' ? me.total : `${me.drills.filter((d) => d[2]).length}/${me.drills.filter((d) => d[0] !== 'full').length}`}`;
+    } else if (me && v.rolloff && v.rolloff.pids.includes(me.id)) {
+      $('lnFrame').textContent = me.done ? `⚔️ Roll-off: ${v.rolloff.pins[me.id] ?? '?'} pins, waiting…` : '⚔️ Roll-off: one ball at a full rack, most pins wins';
+      $('lnTotal').textContent = `Score ${me.total}`;
+    } else if (me) {
       const done = me.done, f = Math.min(me.frame, v.nframes - 1);
       $('lnFrame').textContent = done ? '🏁 All frames bowled' : `🎳 Frame ${f + 1} of ${v.nframes} · ball ${me.ball + 1}${f === v.cosmic ? ' · 🌟 COSMIC' : ''}`;
       $('lnFrame').classList.toggle('ln-cosmic', f === v.cosmic && !done);
       if (f === v.cosmic && !done && me.ball === 0 && cosmicSaid !== f && S.phase === 'playing') { cosmicSaid = f; SND.cosmic(); }
-      $('lnTotal').textContent = `Score ${me.total}`;
+      $('lnTotal').textContent = `Score ${me.total}${me.stats?.marks >= 2 ? ` · 🔥×${me.stats.marks}` : ''}`;   // #2174.10 marks in a row
     } else { $('lnFrame').textContent = '👀 Watching'; $('lnTotal').textContent = ''; }
     renderRivals(); renderSheet(); controls(); hint();
+  }
+
+  // #2174.15 what a strike or spare is worth, the first time one happens; #2174.17 a split conversion celebrated
+  let lastTold = 0;
+  function moreFun(v, me) {
+    lastTold = v.shot.id;
+    const w = v.shot.word;
+    if (v.mode === 'game' && (w === 'strike' || w === 'spare') && !told.has(w)) {
+      told.add(w);
+      ctx.toast?.(w === 'strike' ? '🎳 Strike: this frame scores 10 plus your next two balls, so the next frame counts twice.' : '🎳 Spare: this frame scores 10 plus your next ball.');
+    }
+    if (v.shot.split) setTimeout(() => { word('🪓 SPLIT CONVERTED!', 'gold', 2200); ctx.sfx?.('fanfare'); }, Math.max(0, (v.shot.frames || 60) / 30 * 1000 - 200));
+  }
+  // #2174.20 my best score and spare conversions on this device, for each kind of game
+  function personalBest(v, me) {
+    if (bestSaved || S.phase !== 'over' || !me) return null;
+    bestSaved = true;
+    const key = `ln.best.${v.mode}`, was = (() => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } })();
+    const conv = me.stats?.conv || [0, 0], pct = conv[1] ? Math.round((conv[0] / conv[1]) * 100) : null;
+    const now = { score: Math.max(was.score || 0, me.total), conv: Math.max(was.conv || 0, pct ?? 0), games: (was.games || 0) + 1 };
+    try { localStorage.setItem(key, JSON.stringify(now)); } catch {}
+    return { was, now, newScore: me.total > (was.score || 0) && was.games, pct };
   }
 
   // 📖 the score, frame by frame, in words: how each frame's points came about (strike/spare bonuses, the last
@@ -468,15 +514,41 @@ UI.lanes = (() => {
       if (r.top) tr.title = `Top ball speed ${Math.round(r.top / 1.609)} mph`;
       t.append(tr);
     }
-    box.append(t);
-    if (me) {
+    if (v.mode === 'game') box.append(t);
+    if (me && v.mode === 'game') {
       const det = ctx.el('details', 'ln-why'); det.append(ctx.el('summary', '', '📖 How my score adds up'));
       if (wasOpen) det.open = true;
       const ol = ctx.el('div', 'ln-whylist');
       for (const x of explain(me, v.nframes, v.cosmic)) ol.append(ctx.el('p', 'hint left', `F${x.f + 1}: ${x.text}${x.pts == null ? ' …waiting for the bonus' : ` → ${x.pts} (total ${x.total})`}`));
       det.append(ol); box.append(det);
     }
-    box.append(ctx.el('p', 'hint left', `🌟 Frame ${v.cosmic + 1} is cosmic: a strike or spare in it scores +10 more.`));
+    // #2174.6 first-ball average, 🔥 marks in a row, spares made; ⚔️ frames won in match play; 🎯 the challenge's leaves
+    const st = ctx.el('table', 'ln-tab ln-stats'), sh = ctx.el('tr');
+    for (const h of ['', 'First ball', 'Spares', '🔥', ...(v.match ? ['⚔️ Frames'] : [])]) sh.append(ctx.el('th', '', h));
+    st.append(sh);
+    for (const r of v.rows) {
+      const s_ = r.stats || {}, tr = ctx.el('tr', r.id === S.me?.id ? 'me' : ''), nm = ctx.el('td', 'ln-nm', ctx.player(r.id)?.name ?? '?');
+      nm.style.color = colorOf(r.id);
+      tr.append(nm, ctx.el('td', '', String(s_.fba ?? 0)), ctx.el('td', '', s_.conv ? `${s_.conv[0]}/${s_.conv[1]}` : '-'), ctx.el('td', '', String(s_.marks ?? 0)),
+        ...(v.match ? [ctx.el('td', '', String(v.fw?.[r.id] ?? 0))] : []));
+      st.append(tr);
+    }
+    if (v.mode === 'game') box.append(st);
+    if (v.mode !== 'game') {
+      for (const r of v.rows) {
+        if (!r.drills?.length) continue;
+        box.append(ctx.el('p', 'hint left', `${ctx.player(r.id)?.name ?? '?'}: ${r.drills.map(([n, k, ok]) => `${ok ? '✅' : '❌'} ${n} (${k})`).join(' · ')}`));
+      }
+      if (v.mode === 'spares') box.append(ctx.el('p', 'hint left', `🎯 ${v.day ? `📅 Today's leaves (${v.day})` : 'Leaves'}: ${(v.leaves || []).join(', ')}. 10 a conversion, 1 a pin.`));
+    }
+    if (v.rolloff) box.append(ctx.el('p', 'hint left', `⚔️ Roll-off ${v.rolloff.n}: ${v.rolloff.pids.map((id) => `${ctx.player(id)?.name ?? '?'} ${v.rolloff.pins[id] ?? '…'}`).join(' vs ')}`));
+    if (v.bumpers) box.append(ctx.el('p', 'hint left', '🛡️ Bumpers are up: no gutter balls.'));
+    const pb = personalBest(v, me);
+    if (pb || S.phase === 'over') {
+      const was = (() => { try { return JSON.parse(localStorage.getItem(`ln.best.${v.mode}`)) || {}; } catch { return {}; } })();
+      box.append(ctx.el('p', 'hint left', `${pb?.newScore ? '⭐ New personal best! ' : ''}🏅 Your best: ${was.score || 0}${was.conv ? ` · spares ${was.conv}%` : ''} over ${was.games || 0} game${was.games === 1 ? '' : 's'}`));
+    }
+    if (v.mode === 'game') box.append(ctx.el('p', 'hint left', `🌟 Frame ${v.cosmic + 1} is cosmic: a strike or spare in it scores +10 more.`));
     if (me?.top) box.append(ctx.el('p', 'hint left', `🚀 Your fastest ball: ${Math.round(me.top / 1.609)} mph (${Math.round(me.top)} km/h).`));
     box.append(ctx.el('p', 'hint left', `🛢️ The faint sheen down the middle is the oil: the ball skids on it and only hooks once it reaches the dry boards. Your lane's oil is ${v.oil} m long` + (v.oil0 - v.oil >= 0.05 ? ` (📉 down from ${v.oil0}: it breaks down as you bowl, so the hook starts earlier — ease the spin or aim a little right of where you did).` : '.')));
   }
@@ -809,6 +881,10 @@ UI.lanes = (() => {
         gut.rotation.set(Math.PI / 2, 0, -Math.PI / 2, 'ZYX');  // a half pipe along the lane, open side up
         gut.position.set(sx * (W / 2 + 0.12), 0, zMid); grp.add(gut);
         for (const edge of [0.004, 0.236]) { const lip = new T.Mesh(gutLipGeo, gutLipMat); lip.position.set(sx * (W / 2 + edge), 0.002, zMid); grp.add(lip); }
+        if (x === 0 && L().bumpers) {   // #2174.8 🛡️ bumpers over my gutters
+          const bump = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, len, 10), new T.MeshStandardMaterial({ color: 0xff5d8f, emissive: 0x7a1030, roughness: 0.5 }));
+          bump.rotation.x = Math.PI / 2; bump.position.set(sx * (W / 2 + 0.06), 0.06, zMid); grp.add(bump);
+        }
       }
       // the capping between this lane and the next on the right (and on my lane's left too), with neon edges
       for (const dx of x === 0 ? [-1, 1] : [1]) {
@@ -1061,6 +1137,11 @@ UI.lanes = (() => {
     const aimLine = new T.Mesh(aimGeo, new T.MeshBasicMaterial({ map: stripeTex, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }));
     aimLine.frustumCulled = false;
     scene.add(aimLine);
+    // #2174.13 in practice and the spare challenge: where the last ball went, faintly, while you line up the next
+    const pathGeo = new T.BufferGeometry(); pathGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(400 * 3), 3));
+    const lastPath = new T.Line(pathGeo, new T.LineBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.55, depthWrite: false }));
+    lastPath.frustumCulled = false; lastPath.visible = false; scene.add(lastPath);
+    let pathFor = 0;
     function aimPath(r) {
       const WT = [[1.06, 1.25], [1, 1], [0.95, 0.8]][weight] || [1, 1], oil = L().oil;
       let x = start, y = 0, v = (5.5 + 4 * r.speed) * WT[0], vx = v * Math.sin(r.angle), vy = v * Math.cos(r.angle);
@@ -1164,7 +1245,7 @@ UI.lanes = (() => {
       const v = L(), me = myRow(), tall = camera.aspect < 0.8;
       // 🌟 cosmic frame: black light
       const cosmic = me && !me.done && Math.min(me.frame, v.nframes - 1) === v.cosmic;
-      cosmicK += ((cosmic ? 1 : 0) - cosmicK) * Math.min(1, dt * 2);
+      cosmicK += ((cosmic ? (softCosmic ? 0.35 : 1) : 0) - cosmicK) * Math.min(1, dt * 2);   // #2174.18 soft: a gentler glow
       stg.hemi.intensity = 0.75 - 0.45 * cosmicK; stg.key.intensity = 0.75 - 0.45 * cosmicK;
       laneMat.emissive.setRGB(0.12 * cosmicK, 0.02 * cosmicK, 0.3 * cosmicK);
       pinMat.emissive.setRGB(0.25 * cosmicK, 0.1 * cosmicK, 0.45 * cosmicK);
@@ -1232,6 +1313,14 @@ UI.lanes = (() => {
         retBall.position.set(HX, 0.07 + R + (RACK - 0.07) * up, z);
         retSpin += Math.abs(z - prev) / R; retBall.rotation.set(retSpin, 0, 0);
       } else if (ret?.rest) retBall.position.set(HX, RACK + R, RACKZ);
+      const shotNow = v.mode !== 'game' && !anim ? v.shot : null;
+      lastPath.visible = !!shotNow?.tracks?.ball?.length;
+      if (lastPath.visible && pathFor !== shotNow.id) {
+        pathFor = shotNow.id;
+        const pts = shotNow.tracks.ball.slice(0, 400), arr = pathGeo.attributes.position.array;
+        pts.forEach(([x, y], i) => arr.set([x, 0.015, -y], i * 3));
+        pathGeo.setDrawRange(0, pts.length); pathGeo.attributes.position.needsUpdate = true; pathGeo.computeBoundingSphere();
+      }
       aimLine.visible = !!r;
       if (r) {
         const path = aimPath(r);

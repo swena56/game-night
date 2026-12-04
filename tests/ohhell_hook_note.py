@@ -33,6 +33,11 @@ g.bids = [None] * g.n
 g.bids[others[0]], g.bids[others[1]] = 2, 1
 h = g.table(ps[0], 0)["scores"]["hint"]
 check("names forbidden bid", "can't bid 2" in h, h)
+room.turn = ps[d].id
+buttons = g.table(ps[d], d)["buttons"]
+forbidden = next(button for button in buttons if button["a"]["bid"] == 2)
+check("forbidden bid remains visible and explained", forbidden["disabled"] and "cannot total 5" in forbidden["aria"])
+check("other bids remain enabled", all(not button["disabled"] for button in buttons if button["a"]["bid"] != 2))
 g.bids[others[1]] = 4
 h = g.table(ps[0], 0)["scores"]["hint"]
 check("dealer free when over", "dealer is free" in h, h)

@@ -6,7 +6,7 @@ UI.tictactoe = (() => {
 
   function mount(main, side) {
     built = 0; prev = null; last = -1;
-    main.innerHTML = '<div class="ttt"></div>';
+    main.innerHTML = '<div id="tttBoardScore" class="ttt-board-score"></div><p id="tttVanishHint" class="hint" aria-live="polite"></p><div class="ttt"></div>';
     side.innerHTML = '<div class="panel" id="tttInfo"></div>';
     grid = main.querySelector('.ttt');
     strike = null; struck = '';
@@ -42,6 +42,17 @@ UI.tictactoe = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const t = S.ttt, n = t.n || 3;
+    const boardScore = document.getElementById('tttBoardScore');
+    boardScore.replaceChildren(...t.seats.map((pid, i) => {
+      const player = ctx.player(pid), row = ctx.el('span', 'ttt-board-player', `${t.marks[i]} ${player?.name ?? '?'}${t.series ? ` · ${t.series.wins[i]}` : ''}`);
+      row.style.color = player?.color ?? 'inherit';
+      return row;
+    }));
+    const ownSeat = t.seats.indexOf(S.me.id), ownFading = t.fading.find(index => t.cells[index] === ownSeat);
+    const hint = S.phase === 'playing' && ctx.myTurn && ownFading != null
+      ? `Your oldest mark at row ${Math.floor(ownFading / n) + 1}, column ${ownFading % n + 1} will disappear when you place your next mark.` : '';
+    const hintNode = document.getElementById('tttVanishHint');
+    if (hintNode.textContent !== hint) hintNode.textContent = hint;
     if (built !== n) { build(n); prev = null; }
     // the newest mark gets an outline (and pops in), so you can see what was just played
     if (prev && prev.length === t.cells.length) {
@@ -59,6 +70,9 @@ UI.tictactoe = (() => {
       }
       b.style.color = v == null ? '' : ctx.player(t.seats[v])?.color ?? '#999';
       b.classList.toggle('mark', v != null);
+      let oldest = b.querySelector('.ttt-oldest');
+      if (t.fading.includes(i) && !oldest) { oldest = ctx.el('span', 'ttt-oldest', 'Oldest'); b.append(oldest); }
+      else if (!t.fading.includes(i)) oldest?.remove();
       b.setAttribute('aria-label', `row ${Math.floor(i / n) + 1}, column ${i % n + 1}, ${v == null ? 'empty' : `${ctx.player(t.seats[v])?.name ?? '?'}'s ${t.marks[v]}`}${t.fading.includes(i) ? ', fades next' : ''}`);
       b.classList.toggle('fading', t.fading.includes(i));
       b.classList.toggle('lucky', t.bonus === i && v == null);

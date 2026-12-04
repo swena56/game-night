@@ -366,6 +366,19 @@ class FiveHundred(TrickGame):
              "banner": self.result if self.stage == "score" else None,
              "scores": {"title": "Points", "rows": rows, "hint": f"To {self.s['target']} · 6♠ 40 · 6NT 120 · each trick up +100 · Misère 250"}}
         t.update(self.trick_view(p, i))
+        if self.stage != "bid" and self.contract:
+            if self.trump in SAME:
+                trump_name = SUIT_NAME[self.trump]
+                other_name = SUIT_NAME[SAME[self.trump]]
+                t["rankReference"] = (f"{trump_name} trumps, highest first: Joker, Jack of {trump_name} "
+                                      f"(right bower), Jack of {other_name} (left bower, counts as {trump_name}), "
+                                      "then A, K, Q, 10 and lower ranks. Other suits rank A, K, Q, J, 10 and lower; "
+                                      "the left bower must follow trump.")
+            else:
+                label = "Misère" if self.contract == "M" else "No trumps"
+                t["rankReference"] = (f"{label}: the Joker is the only trump and highest card. "
+                                      "There are no bowers; suits rank A, K, Q, J, 10 and lower. "
+                                      + ("The bidder aims to take no tricks." if self.contract == "M" else ""))
         if i is None or self.room.turn != p.id:
             return t
         if self.stage == "bid":

@@ -31,7 +31,16 @@ from .base import Game, GameError
 DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]    # 0 = east, counter-clockwise
 STEP = 0.16           # seconds for one domino to knock the next
 PER_TURN = 3
-TARGETS = {"bell": 10, "gate": 20, "tower": 50, "ramp": 5, "pop": 10}
+TARGETS = {"bell": 10, "gate": 20, "tower": 50, "ramp": 5, "pop": 10, "switch": 5, "bridge": 0, "gift": 30}
+# #2160: ⤵ a switch turns the FIRST run to reach it 90° (later runs go straight on); 🌉 a bridge lets runs cross
+# without merging (no points); 🎁 a hidden gift appears halfway through building; 🐌 a slow domino takes two steps
+# to knock the next, so a rival's run can win the race past it.
+AIR_BONUS = 10        # #2160.12 a target reached straight off a ramp's leap
+SEQ_BONUS = 15        # #2160.7 the table's ①②③ targets reached in that order by one run
+FORK_BONUS = 10       # #2160.17 a split whose two branches reach two different targets
+LEAN_BONUS = 2        # #2160.20 each domino left unused (lean builds)
+NO_RING = ("bridge",)
+KITS = {"standard": {"split": 1, "pirate": 1, "slow": 1}, "puzzle": {"split": 2, "pirate": 1, "slow": 2}}
 COMBO = 5             # each target after a run's first is worth this much more than the one before
 TOPPLE_PAD = 3.5
 BETWEEN = 6.0
@@ -62,8 +71,8 @@ def fall_dir(axis, push):
     return best
 
 
-def topple(size, pieces, targets, starters):
-    """Run every chain. pieces {(x, y): {"axis", "kind", "by"}}, targets {(x, y): {"kind", "axis"}},
+def topple(size, pieces, targets, starters, airs=None):
+    """Run every chain (`airs`, if given, collects {(x, y): owners} of targets reached straight off a ramp). pieces {(x, y): {"axis", "kind", "by"}}, targets {(x, y): {"kind", "axis"}},
     starters [(x, y, dir, seat)]. Returns falls {(x, y): (t, dir, owners)}, rings {(x, y): (t, owners)} and
     ends [(x, y, dir, owners)]: empty squares a falling domino pushes into (where a run could carry on)."""
     falls, rings, ends = {}, {}, []
@@ -71,6 +80,8 @@ def topple(size, pieces, targets, starters):
     for x, y, d, s in starters:
         frontier.setdefault((x, y), [d, set()])[1].add(s)
     pops = {}                       # poppers that went off this step: (x, y) -> [came-in dir, owners]
+    later = {}                      # 🐌 slow dominoes knock the next one a step late: (x, y) -> [dir, owners]
+    switched = {}                   # ⤵ switch -> the time the first run reached it
     t = 0.0
 
     def ring(c, at, owners):
@@ -85,6 +96,7 @@ def topple(size, pieces, targets, starters):
     def walk(x, y, p, owners, nxt, next_pops):
         cx, cy = x, y
         dx, dy = DIRS[p]
+        air = False
         for _ in range(size * 2):
             cx, cy = cx + dx, cy + dy
             if not (0 <= cx < size and 0 <= cy < size):
@@ -94,7 +106,19 @@ def topple(size, pieces, targets, starters):
                 k = tg["kind"]
                 if k in ("gate", "ramp") and p % 4 != tg["axis"]:
                     return                     # hits a gate's or ramp's side: stops
+                if k == "bridge":
+                    air = False
+                    continue                   # 🌉 over the bridge: runs cross here without meeting
                 first = ring((cx, cy), t + STEP, owners)
+                if air and airs is not None and k != "ramp":
+                    airs.setdefault((cx, cy), set()).update(owners)
+                air = False
+                if k == "switch":
+                    at = switched.setdefault((cx, cy), t + STEP)
+                    if abs(at - (t + STEP)) < 1e-6:          # the first run (or runs) to get here turn 90°
+                        p = (p + (2 if tg["axis"] % 2 == 0 else 6)) % 8
+                        dx, dy = DIRS[p]
+                    continue
                 if k == "tower":
                     return
                 if k == "pop":
@@ -105,6 +129,7 @@ def topple(size, pieces, targets, starters):
                     return
                 if k == "ramp":
                     cx, cy = cx + dx, cy + dy  # the run leaps the square after the ramp
+                    air = True
                 continue                       # a bell rings and a gate swings: the push carries on past
             q = pieces.get((cx, cy))
             if q is None:
@@ -122,8 +147,11 @@ def topple(size, pieces, targets, starters):
                 slot[1].update(owners)
             return
 
-    while frontier or pops:
+    while frontier or pops or later:
         nxt, next_pops = {}, {}
+        for (x, y), (d, owners) in later.items():
+            walk(x, y, d, owners, nxt, next_pops)
+        later = {}
         for (x, y), (d, owners) in frontier.items():
             if (x, y) in falls:
                 continue
@@ -131,6 +159,9 @@ def topple(size, pieces, targets, starters):
             if piece and piece["kind"] == "pirate" and piece.get("by") is not None:
                 owners = set(owners) | {piece["by"]}
             falls[(x, y)] = (round(t, 3), d, frozenset(owners))
+            if piece and piece["kind"] == "slow":
+                later[(x, y)] = [d, owners]
+                continue
             pushes = [(d + 7) % 8, (d + 1) % 8] if piece and piece["kind"] == "split" else [d]
             for p in pushes:
                 walk(x, y, p, owners, nxt, next_pops)
@@ -154,7 +185,26 @@ def combos(rings):
     return out
 
 
-def score_of(falls, rings, targets, starters_cells):
+def seq_hit(rings, seq):
+    """#2160.7: the seats whose run reached the table's sequence targets in order (others may come between)."""
+    if not seq:
+        return set()
+    order = {}
+    for c, (t, owners) in sorted(rings.items(), key=lambda kv: (kv[1][0], kv[0])):
+        for s in owners:
+            order.setdefault(s, []).append(c)
+    out = set()
+    for s, cs in order.items():
+        k = 0
+        for c in cs:
+            if k < len(seq) and c == tuple(seq[k]):
+                k += 1
+        if k == len(seq):
+            out.add(s)
+    return out
+
+
+def score_of(falls, rings, targets, starters_cells, airs=None, seq=None):
     pts = {}
     for c, (_, _, owners) in falls.items():
         if c in starters_cells:
@@ -164,7 +214,24 @@ def score_of(falls, rings, targets, starters_cells):
     for c, by in combos(rings).items():
         for s, k in by.items():
             pts[s] = pts.get(s, 0) + TARGETS[targets[c]["kind"]] + COMBO * (k - 1)
+    for c, owners in (airs or {}).items():
+        for s in owners:
+            pts[s] = pts.get(s, 0) + AIR_BONUS
+    for s in seq_hit(rings, seq):
+        pts[s] = pts.get(s, 0) + SEQ_BONUS
     return pts
+
+
+def team_score(falls, rings, targets, starters_cells, airs=None, seq=None):
+    """#2160.2 co-op: one shared score for the whole table (each domino and target counted once)."""
+    n = sum(1 for c in falls if c not in starters_cells)
+    k = 0
+    for c, (t, _) in sorted(rings.items(), key=lambda kv: (kv[1][0], kv[0])):
+        k += 1
+        n += TARGETS[targets[c]["kind"]] + COMBO * (k - 1)
+    n += AIR_BONUS * len(airs or {})
+    n += SEQ_BONUS if seq_hit(rings, seq) else 0
+    return n
 
 
 def slow_windows(rings, targets):
@@ -212,9 +279,16 @@ class Domino(Game):
               "long": ("📏", "Long run", "Topple 30 dominoes in one run"),
               "combo": ("🔥", "Combo", "Reach 4 targets with one run"),
               "pirate": ("🏴‍☠️", "Stowaway", "Score 10+ with your pirate domino on a rival's run")}
+    record_defaults = {"mode": "versus", "layout": "random", "clock": 0, "kit": "standard", "lean": False, "gift": True}   # #2160
     settings_schema = {
         "tables": ("Tables", [(2, "2"), (1, "1"), (3, "3")], 2),
         "turns": ("Build turns", [(4, "4 each"), (3, "3 each"), (5, "5 each")], 4),
+        "mode": ("Play", [("versus", "Versus"), ("coop", "🤝 Co-op: one shared run score, beat the table's goal")], "versus"),
+        "layout": ("Table", [("random", "Random"), ("mirror", "🪞 Mirror: the same table for everyone (2 or 4 players)")], "random"),
+        "clock": ("⏱ Build clock", [(0, "Off"), (20, "20 s a turn"), (40, "40 s a turn")], 0),
+        "kit": ("Specials", [("standard", "Standard: 1 ✂ split, 1 🏴‍☠️ pirate, 1 🐌 slow"), ("puzzle", "🧩 Puzzle kit: 2 ✂, 1 🏴‍☠️, 2 🐌")], "standard"),
+        "lean": ("✋ Lean build", [(False, "Off"), (True, f"On: end a turn early, +{LEAN_BONUS} a domino left unused")], False),
+        "gift": ("🎁 Hidden gift", [(True, "On: a 30-point target appears halfway through"), (False, "Off")], True),
     }
 
     # -- setup
@@ -224,11 +298,17 @@ class Domino(Game):
         self.seats = [p.id for p in seated]
         n = len(self.seats)
         self.size = 12 if n <= 3 else 14
+        if self.s.get("layout") == "mirror" and n in (2, 4):
+            self.size = 13                       # an odd table, so the tower can sit dead centre
         self.points = [0] * n
         self.tower_hits = [0] * n
-        self.split = [True] * n
+        kit = KITS.get(self.s.get("kit"), KITS["standard"])
+        self.split = [kit["split"]] * n
         self.block = [False] * n
-        self.pirate = [True] * n
+        self.pirate = [kit["pirate"]] * n
+        self.slow = [kit["slow"]] * n
+        self.unused = [0] * n            # #2160.20 dominoes left unused this table (lean builds)
+        self.team = 0
         self.theme = None
         self.table_no = 0
         self.history = []
@@ -272,9 +352,13 @@ class Domino(Game):
         self.recent = []
         self.this_turn = []              # (x, y) of the dominoes the player on turn stood so far: undo takes them back
         self.skip = set()
-        self.split = [True] * n          # specials come back every table
-        self.pirate = [True] * n
+        kit = KITS.get(self.s.get("kit"), KITS["standard"])
+        self.split = [kit["split"]] * n          # specials come back every table
+        self.pirate = [kit["pirate"]] * n
+        self.slow = [kit["slow"]] * n
+        self.unused = [0] * n
         self.block = [False] * n
+        self.gift_at, self.gift_shown, self.seq, self.spin_round = None, False, [], 1
         themes = [k for k in THEMES if k != self.theme] if self.table_no > 1 else list(THEMES)
         self.theme = rng.choice(themes)
         # starters spread round the edge, pointing in
@@ -288,6 +372,11 @@ class Domino(Game):
         order = sorted(spots, key=lambda s: (spots.index(s) % (per_side - 1), spots.index(s)))
         off = rng.randrange(4)
         picks = [order[(k * len(order) // n + off) % len(order)] for k in range(n)]
+        self.mirror = self.s.get("layout") == "mirror" and n in (2, 4)
+        if self.mirror:
+            u = round((N - 1) / 2 - 1)
+            base = [(u, 0, 2), (N - 1, u, 4), (N - 1 - u, N - 1, 6), (0, N - 1 - u, 0)]     # one starter a side, turned 90° each
+            picks = [base[0], base[2]] if n == 2 else base
         for i, (x, y, d) in enumerate(picks):
             self.starters.append((x, y, d, i))
         taken = {(x, y) for x, y, _, _ in self.starters}
@@ -300,6 +389,8 @@ class Domino(Game):
         self.targets[tc] = {"kind": "tower", "axis": 0}
         taken.add(tc)
         gates, bells, ramps, pops = THEMES[self.theme][1](n)
+        if self.mirror:
+            return self.mirror_targets(tc, (gates, bells, ramps, pops), free, taken)
         # #836: spread the targets over the four quarters, so no starter faces an empty corner: each one goes in
         # the quarter with the least target value so far (ties broken at random)
         load = [0] * 4
@@ -319,13 +410,88 @@ class Domino(Game):
                     self.targets[c] = {"kind": kind, "axis": rng.randrange(4)}
                     taken.add(c)
                     load[quarter(c)] += TARGETS[kind]
+        self.extras(free, taken)
+        self.finish_setup()
+
+    def extras(self, free, taken):
+        """#2160: a ⤵ switch and a 🌉 bridge on every table, a spinning gate, the ①②③ sequence and the hidden 🎁."""
+        rng, N = self.rng, self.size
+        def spot():
+            for gap in (2, 1):            # a crowded table: anywhere free will do
+                for _ in range(200):
+                    c = (rng.randrange(2, N - 2), rng.randrange(2, N - 2))
+                    if free(c, gap):
+                        return c
+            return None
+        for kind in ("switch", "bridge"):
+            c = spot()
+            if c:
+                self.targets[c] = {"kind": kind, "axis": rng.randrange(4)}
+                taken.add(c)
+        gates = [c for c, v in self.targets.items() if v["kind"] == "gate"]
+        if gates:
+            self.targets[rng.choice(gates)]["spin"] = True
+        if self.s.get("gift", True):
+            c = spot()
+            if c:
+                self.gift_at = c
+                taken.add(c)
+        self.pick_seq()
+
+    def pick_seq(self):
+        pool = [c for c, v in self.targets.items() if v["kind"] in ("bell", "gate", "pop", "switch")]
+        self.rng.shuffle(pool)
+        self.seq = [list(c) for c in pool[:3]] if len(pool) >= 3 else []
+
+    def mirror_targets(self, tc, counts, free, taken):
+        """#2160.13: the same table for everyone: targets placed in one part and copied by the starters' symmetry."""
+        rng, N, n = self.rng, self.size, len(self.seats)
+        rot = (lambda c: (N - 1 - c[0], N - 1 - c[1])) if n == 2 else (lambda c: (N - 1 - c[1], c[0]))
+        turns = 2 if n == 2 else 4
+        # the tower dead centre isn't possible on an even grid: keep it, and mirror everything else
+        gates, bells, ramps, pops = counts
+        per = lambda k: max(1, round(k / turns)) if k else 0
+        for kind, cnt in (("pop", per(pops)), ("gate", per(gates)), ("ramp", per(ramps)), ("bell", per(bells)), ("switch", 1), ("bridge", 1)):
+            for _ in range(cnt):
+                for _ in range(300):
+                    c = (rng.randrange(2, N - 2), rng.randrange(2, N - 2))
+                    orbit = [c]
+                    for _ in range(turns - 1):
+                        orbit.append(rot(orbit[-1]))
+                    if len(set(orbit)) == turns and all(free(o, 3 if kind in ("gate", "pop") else 2) for o in orbit):
+                        ax = rng.randrange(4)
+                        for k, o in enumerate(orbit):
+                            # a 180° turn keeps a line's axis; a 90° turn moves it two steps
+                            self.targets[o] = {"kind": kind, "axis": ax if n == 2 else (ax + 2 * k) % 4}
+                            taken.add(o)
+                        break
+        if self.s.get("gift", True):
+            for _ in range(200):
+                c = (rng.randrange(2, N - 2), rng.randrange(2, N - 2))
+                if free(c, 2) and abs(c[0] - c[1]) <= 1 and abs(c[0] + c[1] - (N - 1)) <= 1:
+                    self.gift_at = c
+                    break
+        self.pick_seq()
+        self.finish_setup()
+
+    def finish_setup(self):
+        n = len(self.seats)
         self.order = [i for i in range(n) if self.present(i)]
         rot = (self.table_no - 1) % max(1, len(self.order))
         self.order = self.order[rot:] + self.order[:rot]
         self.turn_k = 0             # index into the build turns (order × turns)
         self.placed = 0
         self.room.add_log(f"🪵 Table {self.table_no} of {self.total}: {THEMES[self.theme][0]}, {len(self.targets)} targets, {self.turns} build turns each.", "info")
+        if self.coop:
+            self.room.add_log(f"🤝 Co-op: build one great topple together. Goal for this table: {self.coop_goal()}.", "info")
         self.begin()
+
+    @property
+    def coop(self):
+        return self.s.get("mode") == "coop"
+
+    def coop_goal(self):
+        return 30 + 25 * len(self.seats)
 
     def begin(self):
         k = self.turn_k
@@ -336,7 +502,33 @@ class Domino(Game):
             return self.push()
         self.placed = 0
         self.this_turn = []
+        rnd = self.build_round
+        if rnd != getattr(self, "spin_round", 1):
+            self.spin_round = rnd
+            for c, v in self.targets.items():          # #2160.8 a spinning gate turns 45° each build round
+                if v.get("spin"):
+                    v["axis"] = (v["axis"] + 1) % 4
+                    self.room.add_log("🔄 The spinning gate turns 45°.", "info")
+        half = (self.turns + 1) // 2 + 1
+        if getattr(self, "gift_at", None) and not self.gift_shown and rnd >= half:
+            self.reveal_gift()
         self.room.begin_turn(self.seats[self.order[k % len(self.order)]])
+        clock = self.s.get("clock", 0)
+        if clock in (20, 40) and not self.room.settings.get("timer"):
+            self.room.deadline = time.time() + clock          # #2160.3 the build clock
+
+    def reveal_gift(self):
+        """#2160.10: the hidden gift appears; if a domino stands on its square it turns up on the nearest free one."""
+        self.gift_shown = True
+        c = self.gift_at
+        if not self.cell_free(c):
+            free = [(x, y) for x in range(1, self.size - 1) for y in range(1, self.size - 1) if self.cell_free((x, y))]
+            if not free:
+                return
+            c = min(free, key=lambda q: (abs(q[0] - c[0]) + abs(q[1] - c[1]), q))
+        self.targets[c] = {"kind": "gift", "axis": 0}
+        self.gift_at = c
+        self.moment(f"🎁 A hidden gift appears: {TARGETS['gift']} points for the first run to reach it!", "gold", "good")
 
     @property
     def build_round(self):
@@ -356,12 +548,14 @@ class Domino(Game):
         self.require_turn(p)
         if a.get("type") == "undo":
             return self.undo(self.seat(p))
+        if a.get("type") == "done":
+            return self.lean_done(self.seat(p))
         if a.get("type") != "place":
             raise GameError("Unknown action.")
         x, y, axis, kind = a.get("x"), a.get("y"), a.get("axis", 0), a.get("kind", "domino")
         if not all(isinstance(v, int) and not isinstance(v, bool) for v in (x, y, axis)):
             raise GameError("Bad square.")
-        if kind not in ("domino", "split", "pirate") or not 0 <= axis < 4:
+        if kind not in ("domino", "split", "pirate", "slow") or not 0 <= axis < 4:
             raise GameError("Bad piece.")
         if not self.cell_free((x, y)):
             raise GameError("That square is taken.")
@@ -370,7 +564,19 @@ class Domino(Game):
             raise GameError("You've used your split domino.")
         if kind == "pirate" and not self.pirate[i]:
             raise GameError("You've used your pirate domino this table.")
+        if kind == "slow" and not getattr(self, "slow", [0] * len(self.seats))[i]:
+            raise GameError("You've used your slow dominoes this table.")
         self.place(i, x, y, axis, kind)
+
+    def lean_done(self, i):
+        """#2160.20: in a lean build, end your turn early; each domino you didn't stand scores at the topple."""
+        if not self.s.get("lean"):
+            raise GameError("Lean builds are off.")
+        left = PER_TURN - self.placed
+        self.unused[i] += left
+        self.room.add_log(f"✋ {self.name_of(i)} keeps {left} domino{'es' if left != 1 else ''} back (+{LEAN_BONUS * left} at the topple).", "info")
+        self.turn_k += 1
+        self.begin()
 
     def place(self, i, x, y, axis, kind):
         before, tower_before = self.preview(), self.tower_owners()
@@ -384,10 +590,13 @@ class Domino(Game):
         self.recent = (self.recent + [[x, y, i]])[-PER_TURN:]
         self.this_turn = getattr(self, "this_turn", []) + [(x, y)]
         if kind == "split":
-            self.split[i] = False
+            self.split[i] = max(0, int(self.split[i]) - 1)
             self.room.add_log(f"✂ {self.name_of(i)} stands a split domino.", "power")
+        elif kind == "slow":
+            self.slow[i] = max(0, self.slow[i] - 1)
+            self.room.add_log(f"🐌 {self.name_of(i)} stands a slow domino.", "power")
         elif kind == "pirate":
-            self.pirate[i] = False
+            self.pirate[i] = max(0, int(self.pirate[i]) - 1)
             on = [s for s in self.run()[0].get((x, y), (0, 0, frozenset()))[2] if s != i]
             if on:
                 self.moment(f"🏴‍☠️ {self.name_of(i)} slips a pirate domino into {' & '.join(self.name_of(s) for s in on)}'s run!", "cool", "power")
@@ -407,9 +616,11 @@ class Domino(Game):
         x, y = self.this_turn.pop()
         piece = self.pieces.pop((x, y))
         if piece["kind"] == "split":
-            self.split[i] = True
+            self.split[i] = int(self.split[i]) + 1
+        elif piece["kind"] == "slow":
+            self.slow[i] += 1
         elif piece["kind"] == "pirate":
-            self.pirate[i] = True
+            self.pirate[i] = int(self.pirate[i]) + 1
         if [x, y, i] in self.recent:
             self.recent.remove([x, y, i])
         self.placed = max(0, self.placed - 1)
@@ -441,16 +652,58 @@ class Domino(Game):
         rings = self.run()[1]
         return set().union(*[o for c, (t, o) in rings.items() if self.targets[c]["kind"] == "tower"])
 
+    def full(self, pieces=None):
+        airs = {}
+        falls, rings, ends = topple(self.size, self.pieces if pieces is None else pieces, self.targets, self.starters, airs)
+        return falls, rings, ends, airs
+
     def preview(self, pieces=None):
-        falls, rings = self.run(pieces)
-        return score_of(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters})
+        falls, rings, _, airs = self.full(pieces)
+        return score_of(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters}, airs, getattr(self, "seq", None))
+
+    def fork_bonus(self, falls, rings):
+        """#2160.17: each split that fell: rerun its two branches on their own; two different targets → the bonus."""
+        out = {}
+        st = {(x, y) for x, y, _, _ in self.starters}
+        for c, piece in self.pieces.items():
+            if piece["kind"] != "split" or c not in falls:
+                continue
+            by, d = piece["by"], falls[c][1]
+            if by not in falls[c][2]:
+                continue
+            reach = []
+            for b in ((d + 7) % 8, (d + 1) % 8):
+                trial = dict(self.pieces)
+                trial[c] = {"axis": b % 4, "kind": "domino", "by": by}
+                _, r2, _, _ = self.full(trial)
+                reach.append({t for t, (_, o) in r2.items() if by in o})
+            if (reach[0] - reach[1]) and (reach[1] - reach[0]):
+                out[by] = out.get(by, 0) + FORK_BONUS
+        return out
 
     def push(self):
         r = self.room
         self.stage = "topple"
         r.turn = None
-        falls, rings = self.run()
-        pts = score_of(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters})
+        falls, rings, _, airs = self.full()
+        st_cells = {(x, y) for x, y, _, _ in self.starters}
+        pts = score_of(falls, rings, self.targets, st_cells, airs, getattr(self, "seq", None))
+        extra = {}
+        for s_, v in self.fork_bonus(falls, rings).items():
+            pts[s_] = pts.get(s_, 0) + v
+            extra.setdefault(s_, []).append(f"✂ fork +{v}")
+        if self.s.get("lean"):
+            for i_, u in enumerate(self.unused):
+                if u:
+                    pts[i_] = pts.get(i_, 0) + LEAN_BONUS * u
+                    extra.setdefault(i_, []).append(f"✋ {u} kept +{LEAN_BONUS * u}")
+        seqd = seq_hit(rings, getattr(self, "seq", None))
+        for s_ in seqd:
+            extra.setdefault(s_, []).append(f"①②③ +{SEQ_BONUS}")
+        for c, o in airs.items():
+            for s_ in o:
+                extra.setdefault(s_, []).append(f"⤴ air +{AIR_BONUS}")
+        team = team_score(falls, rings, self.targets, st_cells, airs, getattr(self, "seq", None)) if self.coop else None
         cmb = combos(rings)
         end = max([t for t, _, _ in falls.values()] + [t for t, _ in rings.values()] + [0.0])
         slow = slow_windows(rings, self.targets)
@@ -463,7 +716,15 @@ class Domino(Game):
                       for (x, y), (t, o) in sorted(rings.items(), key=lambda kv: kv[1][0])],
             "pts": {str(k): v for k, v in pts.items()}, "end": round(end, 3),
             "slow": slow, "rate": SLOW, "lead": LEAD, "realEnd": round(real_end, 3), "pad": TOPPLE_PAD, "combo": COMBO,
+            "airs": [[x, y, sorted(o)] for (x, y), o in airs.items()], "seqBy": sorted(seqd),
+            "extra": {str(k): v for k, v in extra.items()}, "team": team, "goal": self.coop_goal() if self.coop else None,
         }
+        if team is not None:
+            self.team += team
+            self.room.add_log(f"🤝 Team topple: {team} (goal {self.coop_goal()}) {'✅' if team >= self.coop_goal() else '❌'}", "big")
+            for i_ in range(len(self.seats)):
+                pts[i_] = team
+            self.topple_res["pts"] = {str(k): v for k, v in pts.items()}
         n = len(self.seats)
         at = now + real_end
         for i in range(n):
@@ -531,6 +792,11 @@ class Domino(Game):
             self.skip = set()
             r.deadline = time.time() + BETWEEN
             return
+        if (self.table_no >= self.total or len(here) <= 1) and self.coop:
+            goal = self.coop_goal() * self.total
+            if self.team >= goal:
+                return r.finish(None, f"🤝 The table wins together: {self.team} points (goal {goal})!", draw=True)
+            return r.finish(None, f"🤝 {self.team} points together: {goal - self.team} short of the goal ({goal}). Again?", draw=True)
         if self.table_no >= self.total or len(here) <= 1:
             best = max(self.points[i] for i in here)
             tied = [i for i in here if self.points[i] == best]
@@ -593,11 +859,20 @@ class Domino(Game):
         st.setdefault("this_turn", [])
         st.setdefault("skip", set())
         st.setdefault("tower_log", [])
+        n = len(st.get("seats", []))
+        st.setdefault("slow", [0] * n)
+        st.setdefault("unused", [0] * n)
+        st.setdefault("team", 0)
+        st.setdefault("seq", [])
+        st.setdefault("gift_at", None)
+        st.setdefault("gift_shown", True)
+        st.setdefault("spin_round", 1)
+        st.setdefault("mirror", False)
         self.__dict__.update(st)
 
     def view(self, p):
         i = self.seat(p)
-        falls, rings, ends = topple(self.size, self.pieces, self.targets, self.starters) if self.stage == "build" else ({}, {}, [])
+        falls, rings, ends, airs = self.full() if self.stage == "build" else ({}, {}, [], {})
         reach = {}
         first_target = {}
         if self.stage == "build":
@@ -620,7 +895,18 @@ class Domino(Game):
             "targets": [[x, y, v["kind"], v["axis"]] for (x, y), v in self.targets.items()],
             "starters": [list(s) for s in self.starters],
             "points": self.points, "split": self.split, "pirate": self.pirate, "history": self.history,
-            "preview": score_of(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters}) if self.stage == "build" else None,
+            "preview": score_of(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters}, airs, getattr(self, "seq", None)) if self.stage == "build" else None,
+            "slowKit": getattr(self, "slow", [0] * len(self.seats)), "seq": getattr(self, "seq", []),
+            "seqBy": sorted(seq_hit(rings, getattr(self, "seq", None))) if self.stage == "build" else [],
+            "airs": [[x, y, sorted(o)] for (x, y), o in airs.items()],
+            "spin": [[x, y] for (x, y), v in self.targets.items() if v.get("spin")],
+            "giftIn": (max(0, (self.turns + 1) // 2 + 1 - self.build_round) if getattr(self, "gift_at", None) and not getattr(self, "gift_shown", True) else None),
+            "contested": [[x, y, sorted(o)] for (x, y), (t, d, o) in falls.items() if len(o) > 1],
+            "rules": {"coop": self.coop, "goal": self.coop_goal() if self.coop else None, "team": getattr(self, "team", 0),
+                      "lean": bool(self.s.get("lean")), "unused": getattr(self, "unused", []), "mirror": bool(getattr(self, "mirror", False)),
+                      "air": AIR_BONUS, "seqBonus": SEQ_BONUS, "fork": FORK_BONUS, "leanBonus": LEAN_BONUS,
+                      "clock": self.s.get("clock", 0) if not self.room.settings.get("timer") else 0,
+                      "teamPv": team_score(falls, rings, self.targets, {(x, y) for x, y, _, _ in self.starters}, airs, getattr(self, "seq", None)) if self.coop and self.stage == "build" else None},
             "reach": reach, "firstTarget": first_target,
             "combo": {str(s): max(by.values()) for s, by in self._combo_by_seat(rings).items()},
             "ends": [[x, y, d, sorted(o)] for x, y, d, o in ends if self.cell_free((x, y))],
@@ -630,7 +916,7 @@ class Domino(Game):
             "undo": len(getattr(self, "this_turn", [])) if self.stage == "build" else 0,
             "skip": sorted(getattr(self, "skip", set())),
             "skipNeed": [k for k in range(len(self.seats)) if self.present(k) and not self.pl(k).bot],
-            "timer": self.room.settings.get("timer") or 0,
+            "timer": self.room.settings.get("timer") or (self.s.get("clock", 0) if self.s.get("clock", 0) in (20, 40) else 0),
             "readyIn": max(0.0, round(getattr(self, "ready_at", 0) - time.time(), 2)),
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
         }}
@@ -713,13 +999,14 @@ class Domino(Game):
         theirs = {(x, y) for x, y, d, o in ends if i not in o and free((x, y))}
         base = self.preview(pieces)
         others = lambda pv: max([pv.get(s, 0) for s in range(n) if s != i] + [0])
-        kinds = ["domino"] + (["split"] if self.split[i] and level != "easy" else []) + (["pirate"] if self.pirate[i] else [])
+        kinds = (["domino"] + (["split"] if self.split[i] and level != "easy" else []) + (["pirate"] if self.pirate[i] else [])
+                 + (["slow"] if getattr(self, "slow", None) and self.slow[i] and level == "hard" else []))
         # with nowhere left to build (or, for a hard bot, always) look at rivals' paths: a side-on domino stops a run
         rival_cells = theirs if level != "easy" or not mine or (self.pirate[i] and rng.random() < 0.3) else set()
         out = []
         for c in list(mine) + list(rival_cells - mine):
             for kind in kinds:
-                if kind == "pirate" and c not in rival_cells:
+                if kind in ("pirate", "slow") and c not in rival_cells:
                     continue
                 if kind == "domino" and c not in mine and level == "normal" and mine:
                     continue
@@ -775,6 +1062,11 @@ class Domino(Game):
         if (x, y) == (-1, -1):
             self.turn_k += 1
             return self.begin()
+        if self.s.get("lean") and p.bot != "easy" and self.build_round >= 2:
+            trial = dict(self.pieces)
+            trial[(x, y)] = {"axis": axis, "kind": kind, "by": i}
+            if self.preview(trial).get(i, 0) <= self.preview().get(i, 0) and self.dist_value(i, trial) <= self.dist_value(i, self.pieces):
+                return self.lean_done(i)
         self.place(i, x, y, axis, kind)
         if self.room.turn == p.id:
             self.room.bot_at = time.time() + 0.5

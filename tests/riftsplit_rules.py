@@ -53,7 +53,7 @@ check("the sent grid holds the finished half", grid and all(grid[y * R.W + x] ==
 for level, speed in enumerate((4.9, 5.7, 6.5, 6.62), start=1):
     board = R.Board(random.Random(1), level)
     check(f"level {level} orb speed is {speed}", math.isclose(R.ball_speed(level), speed)
-          and all(math.isclose(math.hypot(vx, vy), speed) for _, _, vx, vy in board.balls))
+          and all(math.isclose(math.hypot(vx, vy), speed) for _, _, vx, vy, *_ in board.balls))
 
 later_levels = range(4, R.MAX_LEVEL + 1)
 check("level 4 onward retains the speed curve and cap",

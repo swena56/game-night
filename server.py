@@ -1202,6 +1202,10 @@ class Room:
         elif gid == "starguard" and len(seated) > 1:
             kind = "progress"
         rules = {k: self.settings.get(k, schema[2]) for k, schema in cls.settings_schema.items()}
+        # settings added after a game had records: left at their default, they don't split its leaderboard
+        for k, d in getattr(cls, "record_defaults", {}).items():
+            if k in rules and rules[k] == d:
+                del rules[k]
         timer = self.settings["timer"]
         if gid == "putt":
             if rules["course"] == "practice":

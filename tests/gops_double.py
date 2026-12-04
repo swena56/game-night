@@ -77,6 +77,7 @@ room, ps, g = table()
 g.act(ps[0], {"type": "bid", "card": "2C"})
 check("history hides a bid until all players lock",
       all(not g.view(p)["gops"]["bidHistory"] for p in ps))
+check("locked bid visible only to its owner", g.view(ps[0])["gops"]["myBid"] == "2C" and g.view(ps[1])["gops"]["myBid"] is None)
 g.act(ps[1], {"type": "bid", "card": "2S"})
 first = g.view(ps[0])["gops"]["bidHistory"][0]
 check("history records a tie, both bids, and the carried prize",

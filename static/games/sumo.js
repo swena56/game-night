@@ -11,42 +11,65 @@ UI.sumo = (() => {
   let lastSeq = -1, flash = null, falls = [], lastCount = 0, sideAt = 0;
   const KEYS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   const STICK_PX = 60;
-  const POWER = { heavy: ['🪨', 'Heavy!', 0x9a8c7a], shock: ['⚡', 'Shockwave!', 0xffd23f], turbo: ['🔁', 'Turbo dash!', 0x3fe0ff], shield: ['🛡️', 'Shield!', 0x7dffb0], freeze: ['🧊', 'Freeze!', 0x9be7ff] };
-  const PW_ICONS = [[1, '🪨'], [2, '🔁'], [4, '🛡️']];
+  const POWER = { heavy: ['🪨', 'Heavy!', 0x9a8c7a], shock: ['⚡', 'Shockwave!', 0xffd23f], turbo: ['🔁', 'Turbo dash!', 0x3fe0ff], shield: ['🛡️', 'Shield!', 0x7dffb0], freeze: ['🧊', 'Freeze!', 0x9be7ff],
+    anchor: ['⚓', 'Anchor: your next dash is a hard stop', 0x6a8cff], mirror: ['🪞', 'Mirror: the next shove bounces back', 0xe0e0ff] };
+  const PW_ICONS = [[1, '🪨'], [2, '🔁'], [4, '🛡️'], [16, '⚓'], [32, '🪞']];
   const $ = (id) => document.getElementById(id);
   const calm = () => document.body.classList.contains('calm');
 
+  let camTop = (() => { try { return localStorage.getItem('sumo.topView') === '1'; } catch { return false; } })();
+  function toggleCam() {
+    camTop = !camTop;
+    try { localStorage.setItem('sumo.topView', camTop ? '1' : '0'); } catch {}
+    const b = $('smCam'); if (b) b.textContent = camTop ? '📐 Angled' : '📐 Top';
+  }
   function mount(main, side) {
     S = null; snap = null; gl = null; flat = null; drag = null; stick = [0, 0]; keys = new Set(); hist = []; replay = null; live = null;
     lastSeq = -1; flash = null; falls = []; lastCount = 0;
     main.innerHTML = `<div class="sm"><div class="sm-stage" id="smStage">
         <div class="lr-banner" id="smBanner" hidden></div>
         <div class="lr-banner small sm-flash" id="smFlash" hidden></div>
+        <button id="smThumbDash" class="sm-thumb-dash" type="button" aria-label="Dash">💨</button>
         <div class="sm-stick" id="smStick" hidden><span></span></div></div>
-      <div class="sm-bar"><span id="smInfo" class="hint"></span><button id="smDash" class="primary">💨 Dash</button></div></div>`;
+      <div class="sm-bar"><span id="smInfo" class="hint"></span><button id="smCam" class="btn small" hidden>${camTop ? '📐 Angled' : '📐 Top'}</button><button id="smDash" class="primary">💨 Dash</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="smSeats"></div>
-      <p class="hint left">Drag anywhere to steer, tap to dash. Keyboard: WASD / arrows and Space.</p></div>`;
+      <p class="hint left">Drag anywhere to steer, tap/double-tap or press 💨 to dash. Keyboard: WASD / arrows, Space (dash), V (camera).</p></div>`;
     main.querySelector('.sm').style.touchAction = 'none';
+    $('smCam').addEventListener('click', toggleCam);
     $('smDash').addEventListener('pointerdown', (e) => { e.preventDefault(); dash(); });
+    $('smThumbDash').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); dash(); });
     const stage = $('smStage');
+    let lastTapAt = 0;
     stage.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
+      $('smStick').classList.remove('active');
       showStick(e.clientX, e.clientY, 0, 0);
     });
     stage.addEventListener('pointermove', (e) => {
       if (!drag) return;
       let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       const m = Math.hypot(dx, dy);
-      if (m > 10) drag.moved = true;
+      if (m > 10) { drag.moved = true; $('smStick').classList.add('active'); }
       if (m > STICK_PX) { dx *= STICK_PX / m; dy *= STICK_PX / m; }
       showStick(drag.x, drag.y, dx, dy);
       setStick(dx / STICK_PX, dy / STICK_PX);
     });
     const release = () => {
       if (!drag) return;
-      if (!drag.moved && performance.now() - drag.at < 300) dash();
-      drag = null; $('smStick').hidden = true;
+      const t = performance.now();
+      if (!drag.moved && (t - drag.at < 300 || t - lastTapAt < 380)) {
+        let tx = stick[0], ty = stick[1];
+        if (Math.hypot(tx, ty) < 0.2) {
+          const r = stage.getBoundingClientRect();
+          const dx = drag.x - (r.left + r.width / 2), dy = drag.y - (r.top + r.height / 2);
+          const m = Math.hypot(dx, dy);
+          if (m > 8) { tx = dx / m; ty = dy / m; }
+        }
+        dash(tx, ty); lastTapAt = 0;
+      }
+      else if (!drag.moved) { lastTapAt = t; showFlash('Tap quickly or use 💨 to dash', 800); }
+      drag = null; $('smStick').hidden = true; $('smStick').classList.remove('active');
       setStick(0, 0, true);
     };
     stage.addEventListener('pointerup', release);
@@ -55,6 +78,7 @@ UI.sumo = (() => {
       if (e.target?.closest?.('input, textarea, select')) return;
       if (KEYS[e.code]) { e.preventDefault(); keys.add(e.code); keyStick(); }
       else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) dash(); }
+      else if (e.code === 'KeyV' && !e.repeat && gl) { e.preventDefault(); toggleCam(); }
     };
     keyUp = (e) => { if (keys.delete(e.code)) keyStick(); };
     addEventListener('keydown', keyDown);
@@ -62,7 +86,7 @@ UI.sumo = (() => {
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     const ready = GL3.load();
-    ready.then(() => { if (stage.isConnected && !gl) gl = make3d(stage); }).catch(() => {})
+    ready.then(() => { if (stage.isConnected && !gl) { gl = make3d(stage); if ($('smCam')) $('smCam').hidden = !gl; } }).catch(() => {})
       .finally(() => { if (stage.isConnected && !gl && !flat) flat = make2d(stage); });
     raf = requestAnimationFrame(loop);
   }
@@ -75,7 +99,11 @@ UI.sumo = (() => {
 
   const me = () => S?.sumo?.me;
   const playing = () => me() != null && S.phase === 'playing';
-  const colorOf = (i) => ctx.player(S.sumo.seats[i])?.color ?? '#888';
+  const colorOf = (i) => (i >= (S?.sumo?.seats?.length ?? 99) ? '#9aa0b4' : ctx.player(S.sumo.seats[i])?.color ?? '#888');
+  const nameOf = (i) => (i >= (S?.sumo?.seats?.length ?? 99) ? '🛸 The giant' : ctx.player(S.sumo.seats[i])?.name ?? '?');
+  // #2168.14 a cosmetic silhouette for your saucer
+  const SHAPE_ICON = { disc: '🛸 Disc', ring: '⭕ Ring', star: '⭐ Star', tri: '🔺 Tri' };
+  let myShape = (() => { try { return localStorage.getItem('sumo.shape') || 'disc'; } catch { return 'disc'; } })(), shapeSent = false;
 
   function showStick(x, y, dx, dy) {
     const st = $('smStick'), box = $('smStage').getBoundingClientRect();
@@ -99,7 +127,7 @@ UI.sumo = (() => {
     sentAt = now;
     ctx.input({ sx: +x.toFixed(3), sy: +y.toFixed(3) }, force);
   }
-  function dash() { if (playing()) ctx.input({ dash: true, sx: +stick[0].toFixed(3), sy: +stick[1].toFixed(3) }, true); }
+  function dash(tx = stick[0], ty = stick[1]) { if (playing()) ctx.input({ dash: true, sx: +tx.toFixed(3), sy: +ty.toFixed(3) }, true); }
 
   // ---------- sound: short synthesized hits (no files), in the style of Hover Rally's kit
   const snd = (() => {
@@ -175,7 +203,9 @@ UI.sumo = (() => {
       if (kick > 1.2 && !now[4]) { buzz(35); gl?.shake?.(Math.min(0.9, 0.25 + kick * 0.06)); }  // shoved (not my own dash)
     }
     const st = d.st ?? d.stage;
-    const next = { R: d.R, bm: d.bm, s: d.s, st, o: d.o || [], mt: d.mt || [], sk: d.sk ?? -1, sd: d.sd || 0 }, t = performance.now();
+    const next = { R: d.R, bm: d.bm, s: d.s, st, o: d.o || [], mt: d.mt || [], sk: d.sk ?? -1, sd: d.sd || 0,
+      nx: d.nx ?? -1, goo: d.goo || [], safe: d.safe || null, lg: d.lg || 0, lgIn: d.lgIn ?? -1, pts: d.pts || [], rs: d.rs || [], shp: d.shp || [], left: d.left ?? -1 }, t = performance.now();
+    if (!shapeSent && S?.sumo?.me != null && myShape !== 'disc' && ctx?.input) { shapeSent = true; ctx.input({ shape: myShape }, true); }
     // the round just ended: replay its last 1.2 s at half speed (inside the 3 s pause before the next round)
     if (next.st === 'over' && (replay ? live : snap)?.st === 'play' && hist.length > 4 && motionOK()) {
       replay = { frames: hist.filter((x) => x.t >= t - 1200), start: t };
@@ -212,6 +242,8 @@ UI.sumo = (() => {
       snd.play('shatter'); gl?.shatter(a[0]);
     } else if (kind === 'f') {
       snd.play(a[0] === i ? 'fallMe' : 'fall');
+      // #2168.10 who sent it over
+      if (a[1] != null && a[1] >= 0 && a[1] !== a[0]) showFlash(`💥 ${nameOf(a[1])} knocks ${nameOf(a[0])} off!`, 1500);
       if (a[0] === i) buzz([80, 50, 160]);
       gl?.fall(a[0]);
       falls = falls.filter((t) => now - t < 1200); falls.push(now);
@@ -238,7 +270,23 @@ UI.sumo = (() => {
     } else if (kind === 'r') {
       snd.play('rumble'); gl?.crumble(); gl?.shake(0.2);
     } else if (kind === 'x') {
-      snd.play('doom'); showFlash('💀 Sudden death!', 2200);
+      snd.play('doom'); showFlash('💀 Sudden death! Stay in the 🟢 safe zone', 2200);
+    } else if (kind === 'v') {
+      snd.play('shield'); if (a[0] === i) { showFlash('🛟 What a save! Turbo for 2 s', 1400); buzz(30); }
+    } else if (kind === 'a') {
+      snd.play('bump', 0.5); if (a[0] === i) showFlash('⚓ Anchored!', 900);
+    } else if (kind === 'M') {
+      snd.play('shock'); showFlash(a[0] === i ? '🪞 Reflected!' : `🪞 ${nameOf(a[0])} reflects a shove!`, 1100);
+    } else if (kind === 'g') {
+      snd.play('pick'); showFlash('🍯 A sticky patch!', 900);
+    } else if (kind === 'l') {
+      snd.play('warn'); showFlash('🪶 Low gravity in 3…', 1500);
+    } else if (kind === 'L') {
+      snd.play('pick'); showFlash('🪶 LOW GRAVITY!', 1600);
+    } else if (kind === 'n') {
+      if (a[0] === i) showFlash('↩ Back on the deck!', 900);
+    } else if (kind === 'B') {
+      snd.play('win'); showFlash('🛸 The giant goes over!', 2200);
     }
   }
 
@@ -273,7 +321,19 @@ UI.sumo = (() => {
     b.textContent = cool > 0.05 ? `${icon} ${cool.toFixed(1)}s` : ghost ? '☄️ Meteor' : '💨 Dash';
     b.parentElement.hidden = r.me == null;
     const left = snap.bm.split('').filter((x) => x === '1').length;
-    $('smInfo').textContent = snap.sd ? '💀 Sudden death' : snap.sk >= 0 && snap.sk <= 5 ? `🌑 Shrinks in ${Math.ceil(snap.sk)}…` : `${left} bumpers left`;
+    const md = r.mode || 'elim', tl = snap.left >= 0 ? ` · ⏱ ${Math.ceil(snap.left)} s` : '';
+    $('smInfo').textContent = snap.lg ? '🪶 Low gravity!' : snap.lgIn >= 0 && snap.lgIn <= 3 ? `🪶 Low gravity in ${Math.ceil(snap.lgIn)}…`
+      : md === 'points' ? `🎯 Points round${tl}` : md === 'practice' ? `🧪 Practice${tl}` : md === 'boss' ? '🤝 Push the giant off!'
+      : snap.sd ? '💀 Sudden death: stay in the 🟢 zone' : snap.sk >= 0 && snap.sk <= 5 ? `🌑 Shrinks in ${Math.ceil(snap.sk)}…` : `${left} bumpers left`;
+    if (md === 'points' && snap.pts?.length) box.append(ctx.el('div', 'hint left', '🎯 ' + r.seats.map((pid, k) => `${nameOf(k)} ${snap.pts[k] || 0}`).join(' · ')));
+    if (r.teams) box.append(ctx.el('div', 'hint left', '👥 Teams: odd seats vs even seats'));
+    // #2168.20 the recap at the end, #2168.14 the silhouette picker
+    if (S.phase !== 'playing' && r.stats?.length) box.append(ctx.el('div', 'hint left', '📊 ' + r.seats.map((pid, k) => `${nameOf(k)}: 💥${r.stats[k].ko} 🤜${r.stats[k].shoves} 🛟${r.stats[k].saves} 🕳️${r.stats[k].falls}`).join(' · ')));
+    if (r.me != null) {
+      const row = ctx.el('div', 'sm-shapes');
+      for (const [k, lab] of Object.entries(SHAPE_ICON)) { const b = ctx.el('button', 'btn small' + (k === myShape ? ' on' : ''), lab); b.onclick = () => { myShape = k; try { localStorage.setItem('sumo.shape', k); } catch {} ctx.input({ shape: k }, true); renderSide(); }; row.append(b); }
+      box.append(row);
+    }
   }
 
   // where saucer i is now: last known position plus its velocity since then (capped)
@@ -388,24 +448,51 @@ UI.sumo = (() => {
     const rimMat = new T.MeshBasicMaterial({ color: 0x2a9df4 });
     const rim = new T.Mesh(new T.TorusGeometry(R0, 0.07, 6, 96), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; platform.add(rim);
-    // 🍩 the ring arena: the platform is rebuilt with a hole when it shrinks (the pit itself never does)
-    let pitKey = '', ringMesh = null;
+    // 🍩 the ring arena: built once per pit radius; shrinking updates outer ring vertices + wall scale without rebuilding geometry (#1339)
+    let pitVal = -1, pitR = -1, ringGroup = null, ringTopMesh = null, ringOuterWall = null;
     const pitGlow = new T.Mesh(new T.TorusGeometry(1, 0.06, 8, 64), new T.MeshBasicMaterial({ color: 0xff5fa2 }));
     pitGlow.rotation.x = Math.PI / 2; pitGlow.position.y = 0.03; pitGlow.visible = false; scene.add(pitGlow);
-    const ringTop = topMat.clone(); ringTop.map = deckTex.clone(); ringTop.map.needsUpdate = true; ringTop.map.repeat.set(0.25, 0.25);
+    const ringTop = topMat.clone(); ringTop.map = deckTex.clone(); ringTop.map.needsUpdate = true; ringTop.map.repeat.set(1, 1);
+    const pitWallMat = sideMat.clone(); pitWallMat.side = T.BackSide;
     function ensurePit() {
-      const pit = S.sumo.pit || 0, key = pit ? `${pit}:${snap.R.toFixed(2)}` : '';
-      if (key === pitKey) return;
-      pitKey = key;
-      if (ringMesh) { scene.remove(ringMesh); ringMesh.geometry.dispose(); ringMesh = null; }
-      disc.visible = !pit; under.visible = !pit; marks.forEach((m) => (m.visible = !pit)); pitGlow.visible = !!pit;
-      if (!pit) return;
-      pitGlow.scale.set(pit, pit, 1);
-      const shape = new T.Shape(); shape.absarc(0, 0, snap.R, 0, Math.PI * 2, false);
-      const hole = new T.Path(); hole.absarc(0, 0, pit, 0, Math.PI * 2, true); shape.holes.push(hole);
-      ringMesh = new T.Mesh(new T.ExtrudeGeometry(shape, { depth: 1.2, bevelEnabled: false, curveSegments: 64 }), [ringTop, sideMat]);
-      ringMesh.rotation.x = Math.PI / 2;
-      scene.add(ringMesh);
+      const pit = S.sumo.pit || 0;
+      if (pit !== pitVal) {
+        pitVal = pit; pitR = -1;
+        if (ringGroup) {
+          scene.remove(ringGroup);
+          ringGroup.traverse((o) => o.geometry?.dispose?.());
+          ringGroup = null; ringTopMesh = null; ringOuterWall = null;
+        }
+        disc.visible = !pit; under.visible = !pit; marks.forEach((m) => (m.visible = !pit)); pitGlow.visible = !!pit;
+        if (!pit) return;
+        pitGlow.scale.set(pit, pit, 1);
+        ringGroup = new T.Group();
+        const topGeo = new T.RingGeometry(pit, Math.max(pit + 0.1, snap.R), 64, 1);
+        const pos = topGeo.attributes.position, uv = topGeo.attributes.uv;
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * 0.25, pos.getY(i) * 0.25);
+        uv.needsUpdate = true;
+        ringTopMesh = new T.Mesh(topGeo, ringTop);
+        ringTopMesh.rotation.x = -Math.PI / 2; ringTopMesh.receiveShadow = true;
+        ringOuterWall = new T.Mesh(new T.CylinderGeometry(1, 1, 1.2, 64, 1, true), sideMat);
+        ringOuterWall.position.y = -0.6;
+        const pitWall = new T.Mesh(new T.CylinderGeometry(pit, pit, 1.2, 64, 1, true), pitWallMat);
+        pitWall.position.y = -0.6;
+        ringGroup.add(ringTopMesh, ringOuterWall, pitWall);
+        scene.add(ringGroup);
+      }
+      if (!pit || !ringTopMesh) return;
+      const r = Math.max(pit + 0.05, snap.R);
+      if (Math.abs(r - pitR) < 0.005) return;
+      pitR = r;
+      ringOuterWall.scale.set(r, 1, r);
+      const pos = ringTopMesh.geometry.attributes.position, uv = ringTopMesh.geometry.attributes.uv;
+      for (let i = 65; i < pos.count; i++) {
+        const a = ((i - 65) / 64) * Math.PI * 2;
+        const x = Math.cos(a) * r, y = Math.sin(a) * r;
+        pos.setXY(i, x, y); uv.setXY(i, x * 0.25, y * 0.25);
+      }
+      pos.needsUpdate = true; uv.needsUpdate = true;
+      ringTopMesh.geometry.computeBoundingSphere();
     }
     const nb = S?.sumo?.nb ?? 16, bumpers = [];
     const bumperMat = new T.MeshStandardMaterial({ color: 0x8ecae6, emissive: 0x2a9df4, emissiveIntensity: 0.9 });
@@ -488,10 +575,14 @@ UI.sumo = (() => {
     const ringGeo = new T.TorusGeometry(1.15, 0.08, 8, 32), lightGeo = new T.SphereGeometry(0.09, 8, 6);
     const shadowMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false });
     const shadowGeo = new T.CircleGeometry(1, 24), bubbleGeo = new T.SphereGeometry(1.35, 24, 12);
+    const iceGeo = new T.IcosahedronGeometry(1.38, 0), iceMat = new T.MeshBasicMaterial({ color: 0x9be7ff, wireframe: true, transparent: true, opacity: 0.8, depthWrite: false });
+    const heavyGeo = new T.RingGeometry(1.22, 1.48, 32), heavyMat = new T.MeshBasicMaterial({ color: 0xff8c42, transparent: true, opacity: 0.75, side: T.DoubleSide, depthWrite: false });
     const COOL_SEGS = 40, coolGeo = new T.RingGeometry(1.55, 1.75, COOL_SEGS, 1, Math.PI / 2, -Math.PI * 2);
+    const TRAIL_N = 12, EMBLEMS = ['★', '◆', '▲', '●', '✦', '⬢', '✚', '❖'];
     function ensureSaucers() {
-      while (saucers.length && saucers.length > S.sumo.seats.length) { const g = saucers.pop(), u = g.userData; scene.remove(g, u.shadow, u.ghost, u.aim); if (u.cool) scene.remove(u.cool); }
-      while (saucers.length < S.sumo.seats.length) {
+      const want = snap?.s?.length || S.sumo.seats.length;
+      while (saucers.length && saucers.length > want) { const g = saucers.pop(), u = g.userData; scene.remove(g, u.shadow, u.ghost, u.aim, u.heavyRing, u.trail); if (u.cool) scene.remove(u.cool); }
+      while (saucers.length < want) {
         const i = saucers.length, g = new T.Group(), r = S.sumo.saucer, col = new T.Color(colorOf(i));
         const hullMat = new T.MeshStandardMaterial({ color: col, metalness: 0.5, roughness: 0.35, emissive: 0x000000 });
         const hull = new T.Mesh(body, hullMat); hull.castShadow = true;
@@ -505,8 +596,24 @@ UI.sumo = (() => {
         for (let k = 0; k < 8; k++) { const l = new T.Mesh(lightGeo, lightMat); l.position.set(Math.cos(k * 0.785) * r * 0.82, -r * 0.12, Math.sin(k * 0.785) * r * 0.82); lights.add(l); }
         const bubble = new T.Mesh(bubbleGeo, new T.MeshStandardMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.22, emissive: 0x1d6b44, depthWrite: false }));
         bubble.scale.setScalar(r); bubble.visible = false;
-        g.add(hull, top, glow, lights, bubble);
+        const iceCage = new T.Mesh(iceGeo, iceMat);
+        iceCage.scale.setScalar(r); iceCage.visible = false;
+        // (#1342) distinct hull emblem per seat + thruster ribbon behind moving saucers
+        const emblemTex = canvasTex(T, 64, (eg, n) => {
+          eg.fillStyle = 'rgba(10,14,26,0.55)'; eg.beginPath(); eg.arc(n / 2, n / 2, n * 0.42, 0, 7); eg.fill();
+          eg.strokeStyle = '#' + col.getHexString(); eg.lineWidth = 4; eg.stroke();
+          eg.fillStyle = '#ffffff'; eg.font = `bold ${n * 0.52}px sans-serif`; eg.textAlign = 'center'; eg.textBaseline = 'middle';
+          eg.fillText(EMBLEMS[i % EMBLEMS.length], n / 2, n / 2 + 1);
+        });
+        const emblem = new T.Mesh(new T.PlaneGeometry(r * 0.72, r * 0.72), new T.MeshBasicMaterial({ map: emblemTex, transparent: true, depthWrite: false }));
+        emblem.rotation.x = -Math.PI / 2; emblem.position.y = r * 0.56;
+        g.add(hull, top, glow, lights, bubble, iceCage, emblem);
+        const trailPos = new Float32Array(TRAIL_N * 3);
+        const trailGeo = new T.BufferGeometry(); trailGeo.setAttribute('position', new T.BufferAttribute(trailPos, 3));
+        const trail = new T.Line(trailGeo, new T.LineBasicMaterial({ color: col, transparent: true, opacity: 0.65, depthWrite: false }));
+        trail.frustumCulled = false; trail.visible = false; scene.add(trail);
         const shadow = new T.Mesh(shadowGeo, shadowMat); shadow.rotation.x = -Math.PI / 2; shadow.scale.setScalar(r * 1.05); scene.add(shadow);
+        const heavyRing = new T.Mesh(heavyGeo, heavyMat); heavyRing.rotation.x = -Math.PI / 2; heavyRing.visible = false; scene.add(heavyRing);
         // 👻 its ghost: a see-through copy that floats above the arena, and an aiming ring on the deck
         const ghost = new T.Group();
         const gh = new T.Mesh(body, new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false })); gh.scale.set(r, r * 0.32, r);
@@ -520,7 +627,13 @@ UI.sumo = (() => {
         // 👑 the crown that floats over whoever leads on rounds won
         const crown = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 64, (cg, n) => { cg.font = `${n * 0.8}px serif`; cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('👑', n / 2, n / 2 + 2); }), transparent: true, depthWrite: false }));
         crown.scale.setScalar(r * 1.4); crown.position.y = r * 1.5; crown.visible = false; g.add(crown);
-        g.userData = { glow, hull, hullMat, bubble, lights, shadow, ghost, aim, crown, gpos: null, col: '#' + col.getHexString() };
+        // #2168.14 silhouettes: a ring, star spikes or a fin on top of the hull
+        const deco = {};
+        deco.ring = new T.Mesh(new T.TorusGeometry(r * 1.05, r * 0.08, 6, 24), hullMat); deco.ring.rotation.x = Math.PI / 2;
+        deco.star = new T.Group(); for (let k = 0; k < 5; k++) { const c2 = new T.Mesh(new T.ConeGeometry(r * 0.14, r * 0.5, 6), hullMat); c2.rotation.z = -Math.PI / 2; c2.position.set(Math.cos(k * 1.2566) * r * 1.05, 0, Math.sin(k * 1.2566) * r * 1.05); c2.rotation.y = -k * 1.2566; deco.star.add(c2); }
+        deco.tri = new T.Mesh(new T.ConeGeometry(r * 0.3, r * 0.6, 3), hullMat); deco.tri.position.y = r * 0.55;
+        for (const d of Object.values(deco)) { d.visible = false; g.add(d); }
+        g.userData = { glow, hull, hullMat, bubble, iceCage, heavyRing, trail, trailPts: [], lights, shadow, ghost, aim, crown, gpos: null, col: '#' + col.getHexString(), deco };
         if (i === S.sumo.me) {
           const mark = new T.Mesh(new T.RingGeometry(r * 1.25, r * 1.45, 32), new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }));
           mark.rotation.x = -Math.PI / 2; mark.position.y = -r * 0.3; g.add(mark);
@@ -571,23 +684,37 @@ UI.sumo = (() => {
       });
     }
 
-    let fitR = R0 * 1.25, aspect = 1;
+    let fitR = R0 * 1.25, aspect = 1, camX = 0, camZ = 0, topBlend = camTop ? 1 : 0;
     let lastDraw = 0;
     function resize() {
       const w = stage.clientWidth || 320, h = stage.clientHeight || 320;
       renderer.setSize(w, h); camera.aspect = aspect = w / h;
       camera.updateProjectionMatrix();
     }
-    function place(dt) {
-      // keep the whole platform in view whatever the screen shape, closing in as it shrinks
+    function place(dt, now) {
+      // keep the whole platform in view whatever the screen shape, closing in as it shrinks,
+      // with a subtle bias toward the player's saucer and optional steeper top-down view (#1338)
       fitR += (Math.max(6.5, (snap.R + 2.2)) - fitR) * Math.min(1, dt * 1.5);
+      topBlend += ((camTop ? 1 : 0) - topBlend) * Math.min(1, dt * 6);
+      let tx = 0, tz = 0;
+      const myIdx = S?.sumo?.me;
+      if (myIdx != null && snap?.s?.[myIdx]?.[6] === 0) {
+        const [px, pz] = pos(myIdx, now);
+        const cap = snap.R * 0.45;
+        tx = Math.max(-cap, Math.min(cap, px * 0.22));
+        tz = Math.max(-cap, Math.min(cap, pz * 0.22));
+      }
+      const k = Math.min(1, dt * 4.5);
+      camX += (tx - camX) * k; camZ += (tz - camZ) * k;
       const fit = fitR / Math.tan((camera.fov * Math.PI) / 360) / Math.min(1, aspect);
-      camera.position.set(0, fit * 0.85, fit * 0.6); camera.lookAt(0, -1, 0.6);
+      const cy = fit * (0.85 + 0.23 * topBlend), cz = fit * (0.6 - 0.36 * topBlend);
+      camera.position.set(camX * 0.7, cy, cz + camZ * 0.55);
+      camera.lookAt(camX * 0.55, -1 + 0.6 * topBlend, 0.6 - 0.4 * topBlend + camZ * 0.55);
     }
     function draw(now) {
       ensureSaucers(); ensurePit();
       const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
-      place(dt); GL3.tickShake(camera, dt);
+      place(dt, now); GL3.tickShake(camera, dt);
       sky.rotation.y += dt * 0.004;
       pitGlow.material.color.setHSL(0.92, 1, 0.55 + 0.15 * Math.sin(now / 250));
       const k = snap.R / R0;
@@ -617,17 +744,34 @@ UI.sumo = (() => {
         if (u.crown) u.crown.visible = top > 0 && wins[i] === top && wins.filter((w) => w === top).length === 1;
         u.glow.material.color.setHex(s[4] ? 0xffffff : 0x3fe0ff);
         // 🪨 heavy: bigger and darker, glowing like hot iron; 🛡️ a bubble
-        const big = pw & 1 ? 1.18 : 1;
+        const big = (pw & 1 ? 1.18 : 1) * ((snap.rs?.[i] || S.sumo.saucer) / S.sumo.saucer);
+        if (u.deco) for (const [k, d] of Object.entries(u.deco)) d.visible = snap.shp?.[i] === k && !out;
         u.hull.scale.set(S.sumo.saucer * big, S.sumo.saucer * 0.32 * big, S.sumo.saucer * big);
         u.hullMat.emissive.setHex(pw & 8 ? 0x2a6a8a : pw & 1 ? 0x552200 : 0x000000);
         u.bubble.visible = !!(pw & 4);
         u.bubble.scale.setScalar(S.sumo.saucer * (1 + 0.04 * Math.sin(now / 150)));
+        u.iceCage.visible = !!(pw & 8);
+        u.heavyRing.visible = !out && !falling && !!(pw & 1);
+        if (u.heavyRing.visible) { u.heavyRing.position.set(x, 0.035, y); u.heavyRing.scale.setScalar(S.sumo.saucer * big * (1 + 0.06 * Math.sin(now / 140))); }
         u.lights.rotation.y -= 0.08;
         // a blob shadow on the deck while it's over the platform
         const d = Math.hypot(x, y), over = !out && !falling && d < snap.R && d > (S.sumo.pit || 0);
         u.shadow.visible = over; u.shadow.position.set(x, 0.015, y);
-        // dashing: a spray of sparks in its colour behind it
+        // dashing: a spray of sparks in its colour behind it; thruster ribbon behind moving saucers (#1342)
         if (s[4] && !calm()) burst(x, 0.3, y, 2, [u.col, '#ffffff'], 1.2);
+        const sp = Math.hypot(s[2], s[3]);
+        if (!out && !falling && !calm() && sp > 0.6) {
+          u.trailPts.unshift([x, 0.24, y]);
+          if (u.trailPts.length > TRAIL_N) u.trailPts.length = TRAIL_N;
+          const arr = u.trail.geometry.attributes.position.array;
+          for (let t = 0; t < TRAIL_N; t++) {
+            const p = u.trailPts[Math.min(t, u.trailPts.length - 1)];
+            arr[t * 3] = p[0]; arr[t * 3 + 1] = p[1]; arr[t * 3 + 2] = p[2];
+          }
+          u.trail.geometry.attributes.position.needsUpdate = true;
+          u.trail.material.opacity = Math.min(0.85, 0.35 + sp * 0.06);
+          u.trail.visible = u.trailPts.length > 1;
+        } else { u.trailPts.length = 0; u.trail.visible = false; }
         if (u.cool) {
           const cool = Math.max(0, s[5] - (now - gotAt) / 1000), full = (s[7] & 2 ? 0.6 : S.sumo.dashCool) || 2;
           const f = cool > 0.02 ? 1 - Math.min(1, cool / full) : 1;
@@ -651,9 +795,34 @@ UI.sumo = (() => {
           u.aim.material.opacity = (i === myIdx ? 0.9 : 0.3) * (ready ? 1 : 0.4);
         } else u.gpos = null;
       });
+      extras3d(now);
       drawOrbs(now); drawMeteors();
       tickSparks(dt); tickRings(dt); tickBits(dt);
       renderer.render(scene, camera);
+    }
+    // #2168: the spinning bumper, sticky patches, the next shrink line, sudden death's safe zone, the twin isles
+    const spinMesh = new T.Mesh(new T.CylinderGeometry(1, 1, 0.5, 24), new T.MeshStandardMaterial({ color: 0xffb347, emissive: 0x7a3a00, metalness: 0.4, roughness: 0.3 }));
+    spinMesh.add(new T.Mesh(new T.BoxGeometry(2.2, 0.12, 0.25), new T.MeshBasicMaterial({ color: 0xffffff }))); spinMesh.position.y = 0.25; spinMesh.visible = false; scene.add(spinMesh);
+    const gooMat = new T.MeshBasicMaterial({ color: 0x9acd32, transparent: true, opacity: 0.55, depthWrite: false }), gooMeshes = [];
+    const nextRing = new T.Mesh(new T.RingGeometry(0.97, 1, 96), new T.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.7, side: T.DoubleSide, depthWrite: false })); nextRing.rotation.x = -Math.PI / 2; nextRing.position.y = 0.04; nextRing.visible = false; scene.add(nextRing);
+    const safeRing = new T.Mesh(new T.RingGeometry(0.93, 1, 64), new T.MeshBasicMaterial({ color: 0x4dff88, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false })); safeRing.rotation.x = -Math.PI / 2; safeRing.position.y = 0.05; safeRing.visible = false; scene.add(safeRing);
+    const isleGroup = new T.Group(); isleGroup.visible = false; scene.add(isleGroup);
+    let islesBuilt = false;
+    function extras3d(now) {
+      const r = S.sumo;
+      spinMesh.visible = !!r.spinner; if (r.spinner) { spinMesh.scale.set(r.spinR, 1, r.spinR); spinMesh.rotation.y = now / 300; }
+      const goo = snap.goo || [];
+      while (gooMeshes.length < goo.length) { const m = new T.Mesh(new T.CircleGeometry(r.gooR || 1.6, 32), gooMat); m.rotation.x = -Math.PI / 2; m.position.y = 0.03; scene.add(m); gooMeshes.push(m); }
+      gooMeshes.forEach((m, k) => { m.visible = k < goo.length; if (m.visible) m.position.set(goo[k][0], 0.03, goo[k][1]); });
+      nextRing.visible = snap.nx > 0 && !r.isles; if (nextRing.visible) nextRing.scale.set(snap.nx, snap.nx, 1);
+      safeRing.visible = !!snap.safe; if (snap.safe) { safeRing.position.set(snap.safe[0], 0.05, snap.safe[1]); safeRing.scale.set(snap.safe[2], snap.safe[2], 1); }
+      if (r.isles && !islesBuilt) {
+        islesBuilt = true;
+        const [ix, ir, by, bw] = r.isle, mat = new T.MeshStandardMaterial({ color: 0x3a3358, metalness: 0.4, roughness: 0.55 });
+        for (const sx of [-1, 1]) { const d = new T.Mesh(new T.CylinderGeometry(ir, ir * 0.8, 1.2, 48), mat); d.position.set(sx * ix, -0.6, 0); isleGroup.add(d); }
+        for (const sy of [-1, 1]) { const b = new T.Mesh(new T.BoxGeometry(ix * 2, 0.5, bw), mat); b.position.set(0, -0.25, sy * by); isleGroup.add(b); }
+      }
+      isleGroup.visible = !!r.isles; if (r.isles) { const k = snap.R / (r.R0 || 10); isleGroup.children.slice(0, 2).forEach((d) => d.scale.set(k, 1, k)); platform.visible = false; } else platform.visible = true;
     }
     function hit(x, y, imp, c1, c2) {
       burst(x, 0.4, y, Math.min(40, 6 + Math.round(imp * 1.5)), [c1, c2, '#ffffff'], 3 + imp * 0.3);
@@ -690,7 +859,22 @@ UI.sumo = (() => {
       ring(x, y, 2, 0x7dffb0, 0.4); burst(x, 0.5, y, 16, ['#7dffb0', '#ffffff'], 4);
     }
     function dispose() {
-      for (const r of rings) r.m.material.dispose();
+      const seen = new Set();
+      const kill = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); } };
+      const killMat = (m) => {
+        if (!m) return;
+        for (const k in m) if (m[k]?.isTexture) kill(m[k]);
+        kill(m);
+      };
+      scene.traverse((o) => {
+        kill(o.geometry);
+        if (Array.isArray(o.material)) o.material.forEach(killMat);
+        else killMat(o.material);
+      });
+      for (const g of [body, dome, ringGeo, lightGeo, shadowGeo, bubbleGeo, iceGeo, heavyGeo, coolGeo, orbGeo, rockGeo, ringGeoFx, chunkGeo]) kill(g);
+      for (const m of [shadowMat, iceMat, heavyMat, rockMat, sideMat, topMat, discTop, ringTop, pitWallMat, bumperMat, gooMat, ...Object.values(orbMats), ...Object.values(orbTex)]) killMat(m);
+      kill(deckTex); kill(discTex);
+      for (const r of rings) killMat(r.m.material);
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
     }
     resize();
@@ -728,6 +912,17 @@ UI.sumo = (() => {
         if (snap.bm[j] !== '1') continue;
         g.beginPath(); g.arc(c, c, snap.R * k, (j / nb) * 6.283 + 0.03, ((j + 1) / nb) * 6.283 - 0.03); g.stroke();
       }
+      const r2 = S.sumo;
+      if (r2.isles) {
+        const [ix, ir, by, bw] = r2.isle, kk = snap.R / R0;
+        g.fillStyle = '#05040d'; g.beginPath(); g.arc(c, c, snap.R * k + 2, 0, 7); g.fill();
+        g.fillStyle = '#3a3358'; for (const sx of [-1, 1]) { g.beginPath(); g.arc(c + sx * ix * k, c, ir * kk * k, 0, 7); g.fill(); }
+        for (const sy of [-1, 1]) g.fillRect(c - ix * k, c + (sy * by - bw / 2) * k, 2 * ix * k, bw * k);
+      }
+      if (r2.spinner) { g.save(); g.translate(c, c); g.rotate(now / 300); g.fillStyle = '#ffb347'; g.beginPath(); g.arc(0, 0, r2.spinR * k, 0, 7); g.fill(); g.fillStyle = '#fff'; g.fillRect(-r2.spinR * k, -0.06 * k, 2 * r2.spinR * k, 0.12 * k); g.restore(); }
+      for (const gg of snap.goo || []) { g.fillStyle = '#9acd3288'; g.beginPath(); g.arc(c + gg[0] * k, c + gg[1] * k, (r2.gooR || 1.6) * k, 0, 7); g.fill(); }
+      if (snap.nx > 0 && !r2.isles) { g.setLineDash([6, 6]); g.strokeStyle = '#ff4040'; g.lineWidth = 2; g.beginPath(); g.arc(c, c, snap.nx * k, 0, 7); g.stroke(); g.setLineDash([]); }
+      if (snap.safe) { g.strokeStyle = '#4dff88'; g.lineWidth = 3; g.beginPath(); g.arc(c + snap.safe[0] * k, c + snap.safe[1] * k, snap.safe[2] * k, 0, 7); g.stroke(); }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${0.9 * k}px serif`;
       for (const o of snap.o || []) g.fillText(POWER[o[2]]?.[0] ?? '?', c + o[0] * k, c + o[1] * k);
       for (const m of snap.mt || []) {
@@ -744,7 +939,7 @@ UI.sumo = (() => {
           }
           return;
         }
-        const [x, y] = pos(i, now), r = S.sumo.saucer * k * (s[6] === 1 ? 0.6 : 1) * (s[7] & 1 ? 1.18 : 1);
+        const [x, y] = pos(i, now), r = (snap.rs?.[i] || S.sumo.saucer) * k * (s[6] === 1 ? 0.6 : 1) * (s[7] & 1 ? 1.18 : 1);
         g.fillStyle = colorOf(i); g.strokeStyle = i === S.sumo.me ? '#fff' : '#000a'; g.lineWidth = r * 0.2;
         g.beginPath(); g.arc(c + x * k, c + y * k, r, 0, 7); g.fill(); g.stroke();
         if (s[4]) { g.strokeStyle = '#fff'; g.beginPath(); g.arc(c + x * k, c + y * k, r * 1.35, 0, 7); g.stroke(); }

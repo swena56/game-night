@@ -119,3 +119,8 @@
   .ln-cos { display: none; }
   .ln-cos.open { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
 }
+/* #2174 practice bar, stats table */
+.ln-practice[hidden] { display: none; }
+.ln-practice select { min-width: 0; max-width: 11em; }
+.ln-stats { margin-top: 8px; }
+.ln-stats td, .ln-stats th { text-align: center; }

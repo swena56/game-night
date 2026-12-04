@@ -335,10 +335,17 @@ UI.backgammon = (() => {
     $('bgUndoAll').hidden = !mine || g.moves.length < 2;
     $('bgEnd').hidden = !mine || !g.canEnd;
     $('bgHint').textContent = g.between > 0 ? `🏁 Game ${g.game} is over: match ${g.score.w}–${g.score.b}, to ${g.match}. Next game in a moment…`
-      : answering ? `${name(g.offer)} doubles! Take to play on for ${g.cube * 2}, or drop and lose ${g.cube}.`
+      : answering ? `${name(g.offer)} doubles! Take to play on for ${g.cube * 2} (a gammon then costs ${g.cube * 4}, a backgammon ${g.cube * 6}), or drop and lose ${g.cube}.`
       : !mine ? (S.phase === 'playing' ? (g.offer ? `Waiting for ${ctx.player(S.turn)?.name ?? ''} to take or drop…` : `${ctx.player(S.turn)?.name ?? ''} is moving…`) : '')
       : !g.rolled.length ? 'Roll the dice.' : g.canEnd ? (g.moves.length ? 'Done? End your turn (or undo).' : "No legal moves. End your turn.")
-      : sel != null ? 'Now tap a highlighted point.' : g.bar[myColor] ? 'Bring your checker in from the bar first.' : 'Tap a glowing checker to move it.';
+      : sel != null ? 'Now tap a highlighted point.' : g.bar[myColor] ? 'Bring your checker in from the bar first.'
+        : g.largerOnly ? `Only one die can be played this roll, so the rule says it must be the larger one (${Math.max(...g.dice)}).`   // #2191.11
+        : 'Tap a glowing checker to move it.';
+    if (g.canDouble) $('bgDouble').title = `Double: the stakes become ${g.cube * 2} (gammon ${g.cube * 4}, backgammon ${g.cube * 6})`;   // #2191.14
+    // #2191.16 a recap once the match is over
+    let rc = $('bgRecap');
+    if (!rc) { rc = document.createElement('p'); rc.id = 'bgRecap'; rc.className = 'hint'; $('bgHint').after(rc); }
+    rc.textContent = S.phase !== 'playing' && g.recap ? ['w', 'b'].map((c) => `${c === 'w' ? '⚪' : '⚫'} ${name(c)}: 💥 ${g.recap[c].hits} hits · 🎲 ${g.recap[c].doubles} doubles · 🧱 longest prime ${g.recap[c].prime}`).join(' · ') : '';
   }
 
   function renderPlans(g) {

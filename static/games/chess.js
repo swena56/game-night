@@ -26,7 +26,10 @@ UI.chess = (() => {
       <div id="chPromo" class="row promo" hidden></div>
       <div id="chDraw" class="row"></div>
       <div id="chUndo" class="row"></div>
+      <div class="row" id="chConfirmRow" hidden><button id="chConfirm" class="primary">✅ Confirm move</button><button id="chCancel" class="ghost-btn">✕</button></div>
+      <div id="chPuzzle" class="hint left" hidden></div>
       <div class="row"><button id="chResign" class="danger">🏳️ Resign</button></div>
+      <label class="check"><input type="checkbox" id="chConfirmOpt"> ✋ Confirm each move (for touchscreens)</label>
       <div class="row"><button id="chView" hidden></button></div>
       <p class="hint left" id="chViewHint" hidden>3D: tap a piece, then its square, or drag the piece there. Drag the board to turn it (up and down tilts it), right-drag or shift-drag to pan, scroll or pinch to zoom, or use the buttons; double-tap resets.</p>
       <p class="hint left ch-keys">Keys: V flat/3D · Q E turn · W S tilt · + − zoom · 0 reset · , . step through the moves · Esc back to the game. Right-click cancels a selection or premove.</p></div>`;
@@ -82,6 +85,10 @@ UI.chess = (() => {
     };
     if (want3d()) load3d();
     clockTimer = setInterval(tickClock, 200);
+    $('chConfirmOpt').checked = confirmOn();
+    $('chConfirmOpt').onchange = (e) => { try { localStorage.setItem('chess.confirm', e.target.checked ? '1' : '0'); } catch {} };
+    $('chConfirm').onclick = () => { const m = pending; pending = null; if (m && ctx.myTurn) ctx.quiet(ctx.act('move', { move: m })); ctx.rerender(); };
+    $('chCancel').onclick = () => { pending = null; ctx.rerender(); };
     $('chResign').onclick = async () => (await ctx.ask('Resign this game?', { ok: '🏳️ Resign', danger: true })) && ctx.quiet(ctx.act('resign'));
   }
 
@@ -263,6 +270,23 @@ UI.chess = (() => {
       dr.append(b);
     }
     $('chResign').disabled = !playing;
+    if (!ctx.myTurn) pending = null;
+    $('chConfirmRow').hidden = !pending;
+    const sq_ = (r, c) => 'abcdefgh'[c] + (8 - r);
+    if (pending) $('chConfirm').textContent = `✅ Confirm ${sq_(pending[0], pending[1])}→${sq_(pending[2], pending[3])}`;
+    // #2189.2 today's mate-in-one, with a streak of days solved on this device
+    const pz = $('chPuzzle');
+    pz.hidden = ch.variant !== 'mate1';
+    if (!pz.hidden) {
+      let st = {}; try { st = JSON.parse(localStorage.getItem('chess.mate1')) || {}; } catch {}
+      const solved = S.phase === 'over' && S.winner === S.me?.id && ch.played?.length === 1;
+      if (solved && st.last !== ch.day) {
+        const y = new Date(Date.parse(ch.day) - 864e5).toISOString().slice(0, 10);
+        st = { last: ch.day, streak: st.last === y ? (st.streak || 0) + 1 : 1 };
+        try { localStorage.setItem('chess.mate1', JSON.stringify(st)); } catch {}
+      }
+      pz.textContent = `🧩 Puzzle of the day (${ch.day}): White mates in one.${st.streak ? ` 🔥 ${st.streak}-day streak` : ''}${solved ? ' ✅ Solved!' : ''}`;
+    }
     if (ch.undo) undoRow($('chUndo'), ch.undo, S, ctx, !!ch.me); else $('chUndo').innerHTML = '';
   }
 
@@ -407,7 +431,10 @@ UI.chess = (() => {
     }
   }
 
+  let pending = null;   // #2189.11 a move waiting for confirmation
+  const confirmOn = () => { try { return localStorage.getItem('chess.confirm') === '1'; } catch { return false; } };
   function onSquare(i) {
+    if (pending) { pending = null; ctx.rerender(); }
     if (viewPly != null) return browse(null);   // a tap on a past position goes back to the game
     if (!ctx.myTurn) return premove(i);
     if (promo) return;
@@ -416,7 +443,11 @@ UI.chess = (() => {
     if (sel) {
       const hits = moves.filter((m) => m[0] === sel[0] && m[1] === sel[1] && m[2] === r && m[3] === c);
       if (hits.length > 1) { promo = [sel[0], sel[1], r, c]; return ctx.rerender(); }
-      if (hits.length === 1) { sel = null; ctx.quiet(ctx.act('move', { move: hits[0] })); return ctx.rerender(); }
+      if (hits.length === 1) {
+        // #2189.11 an optional second tap to confirm (touchscreens): the move waits on the 'Confirm' button
+        if (confirmOn()) { pending = hits[0]; sel = null; return ctx.rerender(); }
+        sel = null; ctx.quiet(ctx.act('move', { move: hits[0] })); return ctx.rerender();
+      }
     }
     sel = moves.some((m) => m[0] === r && m[1] === c) ? [r, c] : null;
     ctx.rerender();

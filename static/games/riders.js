@@ -13,21 +13,27 @@ UI.riders = (() => {
   let prior = [], steerBy = 'auto', point = null;  // each snake's heading before its last turn; how to steer; where the finger or mouse points
   const CLEAR = 11, CLOSE = 17;  // 🐍 squares smaller than CLEAR px zoom the view, to about CLOSE px each
   const squarePx = () => { const s_ = $('lrStage'); return s_ ? Math.min(s_.clientWidth / cols(), s_.clientHeight / rows()) : CLOSE; };
-  const zooming = () => isSnake() && (follow_ ?? squarePx() < CLEAR);
+  const zooming = () => (follow_ ?? squarePx() < (isSnake() ? CLEAR : 7));   // #1203: follow-cam also available on large Light Riders arenas
   // how much of the whole-board view the zoomed one covers (1: all of it)
   const zoomPart = () => Math.max(0.18, Math.min(follow_ === true ? 0.55 : 1, squarePx() / CLOSE));
   let gl = null, flat = null, raf = 0, ro = null, keyHandler = null, swipe = null, root = null;
   let preds = [], recent = [], turnNo = 0, tapTurn = false, lastCount = '';  // preds: turns drawn before the server confirms them, oldest first
-  let items = new Map(), slow = [], grabsSeen = new Set();  // 🎁 power-ups on the grid (cell → kind), 🐌 slowed riders
+  let items = new Map(), slow = [], ghost = [], shield = [], savedAt = [], grabsSeen = new Set();  // 🎁 power-ups on the grid (cell → kind), 🐌 slowed riders, respawn ghosting, shield ticks, last-moment saves
   const ITEM = { bolt: ['⚡', '#ffd166'], slow: ['🐌', '#8ce99a'], life: ['❤️', '#ff6b8b'], cut: ['✂️', '#a5d8ff'] };
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-  let orbs = new Map(), seq = [], size = [];  // 🐍 orbs on the grid (cell → worth), cells each snake has moved, body lengths
+  let orbs = new Map(), seq = [], size = [], warnLeft = null, pingAt = 0, pingStreak = 0;  // 🐍 orbs on the grid (cell → worth), cells each snake has moved, body lengths, cap/bots-only countdown, pickup chime streak
   let orbTick = 0;  // the tick our orbs are right up to
   let gulps = [];  // 🐍 orbs on their way down a throat: { i, worth, at }
   let faces = [];  // 🐍 the way each head is drawn facing, which swings round to its heading (#356)
   let gapes = [], gapeAt = [];  // 🐍 how wide each mouth is open (0 to 1), and when that was last worked out
   let gilded = new Map(), trapped = 0, myTop = 0, recapFor = 0;  // new gold orbs, my traps so far, my longest yet to save, the recap shown
   let swipeScale = 1;  // how far a swipe has to go, against the usual distance
+  // #2166/#2167: arena walls / rocks, portals (cell → partner), speed strips (cell → dir), jumps left, trail patterns,
+  // the collision-course cell, events already called out, the rider followed once out, the recap's records
+  let blocks = new Set(), portals = new Map(), strips = new Map(), arenaKey = '', jumps = [], patterns = false;
+  let clash = null, clashAt = 0, called = new Set(), watchSeat = null;
+  const PATTERNS = [[], [0.9, 0.45], [0.3, 0.3], [1.2, 0.3, 0.3, 0.3], [0.15, 0.45], [0.6, 0.2, 0.15, 0.2]];
+  const PAIR = ['#c77dff', '#4cc9f0', '#ff9f1c', '#80ed99'];
   // 🐍 what an orb is worth decides its look (#346): white (spilled by a crashed snake), green, and the rare gold
   const ORBS = { 1: { color: '#e8f0ff', r: 0.28, name: 'white' }, 2: { color: '#69f08c', r: 0.38, name: 'green' }, 10: { color: '#ffc933', r: 0.62, name: 'gold' } };
   const orbKind = (worth) => ORBS[worth] || ORBS[worth > 2 ? 10 : 2];
@@ -152,7 +158,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
 
   function mount(main, side) {
     S = null; trails = []; live = []; round = 0; shape = ''; fitFor = 0; meals = []; spilled = new Map(); closing = new Set(); follow_ = load('snake.follow'); prior = []; point = null; gulps = []; faces = []; gapes = []; gapeAt = []; gilded = new Map(); trapped = 0; myTop = 0; recapFor = 0; gl = null; flat = null; preds = []; recent = []; lastCount = '';
-    items = new Map(); slow = []; grabsSeen = new Set(); orbs = new Map(); seq = []; size = []; sideKey = '';
+    items = new Map(); slow = []; ghost = []; shield = []; savedAt = []; grabsSeen = new Set(); orbs = new Map(); seq = []; size = []; warnLeft = null; pingAt = 0; pingStreak = 0; sideKey = '';
+    blocks = new Set(); portals = new Map(); strips = new Map(); arenaKey = ''; jumps = []; clash = null; called = new Set(); watchSeat = null;
+    patterns = !!load('riders.patterns');
     tapTurn = !!load('riders.tapTurn');
     main.innerHTML = `<div class="lr" id="lrRoot"><div class="lr-stage" id="lrStage">
         <div class="lr-hud" id="lrHud"></div>
@@ -167,6 +175,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
           <span></span><button data-d="2" aria-label="Down">▼</button><span></span></div>
         <button id="lrBoost" class="lr-boost" aria-label="Boost">⚡</button>
         <button id="lrBrake" class="lr-brake" aria-label="Brake">🛑</button>
+        <button id="lrJump" class="lr-jump" aria-label="Jump" hidden>🦘</button>
       </div></div>`;
     if (new URLSearchParams(location.search).get('snakeProfile') === '1') {
       const output = document.createElement('pre');
@@ -177,6 +186,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     }
     side.innerHTML = `<div class="panel"><div id="lrRiders"></div>
       <label class="check"><input type="checkbox" id="lrTap"> Tap left / right side to turn</label>
+      <label class="check lr-pattern"><input type="checkbox" id="lrPatterns"> 🎨 Trail patterns (colour-blind friendly)</label>
       <label class="lr-swipe">Swipe sensitivity <select id="lrSwipe"><option value="1.6">Low</option><option value="1">Normal</option><option value="0.65">High</option></select></label>
       <label class="check lr-follow" hidden><input type="checkbox" id="lrFollow"> 🔍 Zoom in on my snake, with a small map of the board</label>
       <label class="lr-swipe">Steering <select id="lrSteer"><option value="auto">Mouse points, finger swipes</option><option value="swipe">Swipe or drag</option><option value="point">Point: head for my finger or mouse</option></select></label>
@@ -189,13 +199,17 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     steerBy = load('riders.steer') || 'auto';
     $('lrSteer').value = steerBy;
     $('lrSteer').addEventListener('change', (e) => { steerBy = e.target.value; point = null; store('riders.steer', steerBy === 'auto' ? null : steerBy); how(); });
-    $('lrTap').addEventListener('change', (e) => { tapTurn = e.target.checked; store('riders.tapTurn', tapTurn || null); how(); });
+    $('lrTap').addEventListener('change', (e) => { tapTurn = e.target.checked; store('riders.tapTurn', tapTurn || null); $('lrPad').hidden = tapTurn || S?.riders?.me == null; how(); });
     how();
     for (const b of $('lrPad').querySelectorAll('button[data-d]')) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); steer(+b.dataset.d); });
     $('lrBoost').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boost(); });
     $('lrBrake').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); brake(); });
+    $('lrJump').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); jump(); });
+    $('lrPatterns').checked = patterns;
+    $('lrPatterns').addEventListener('change', (e) => { patterns = e.target.checked; store('riders.patterns', patterns || null); });
     root = $('lrRoot');
     const stage = $('lrStage');
+    let lastTap = { at: 0, x: 0, y: 0 };
     // The whole game area ignores browser panning, so a swipe can't scroll the page; the pointer is
     // captured so the swipe keeps steering wherever the finger goes.
     root.addEventListener('pointerdown', (e) => {
@@ -211,7 +225,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         turn(e.clientX < r.left + r.width / 2 ? 3 : 1);
         return;
       }
-      swipe = { x: e.clientX, y: e.clientY };
+      swipe = { x: e.clientX, y: e.clientY, moved: false };
       try { root.setPointerCapture(e.pointerId); } catch {}
     });
     root.addEventListener('pointermove', (e) => {
@@ -220,11 +234,17 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
       // about 6% of the arena's width: small enough for a phone, not twitchy on a tablet
       if (Math.hypot(dx, dy) < Math.max(18, Math.min(48, root.clientWidth * 0.06)) * swipeScale) return;
+      swipe.moved = true;
       steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
-      swipe = { x: e.clientX, y: e.clientY };  // keep swiping in the same gesture
+      swipe = { x: e.clientX, y: e.clientY, moved: true };  // keep swiping in the same gesture
     });
     for (const t of ['pointerup', 'pointercancel']) {
-      root.addEventListener(t, () => {
+      root.addEventListener(t, (e) => {
+        if (t === 'pointerup' && swipe && !swipe.moved && !tapTurn && !pointsWith(e)) {   // #1265: double-tap stage in swipe mode boosts
+          const now = performance.now();
+          if (now - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 36) { lastTap.at = 0; boost(); }
+          else lastTap = { at: now, x: e.clientX, y: e.clientY };
+        }
         swipe = null;
         if (point) { point.held = false; point.cell ??= cellUnder(point.x, point.y); }  // a click: carry on to that spot
       });
@@ -238,6 +258,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       else if (rel != null) { e.preventDefault(); turn(rel); }
       else if (['Space', 'ShiftLeft', 'ShiftRight', 'Enter'].includes(e.code)) { e.preventDefault(); boost(); }
       else if (e.code === 'KeyX') { e.preventDefault(); if (!e.repeat) brake(); }
+      else if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) jump(); }
     };
     addEventListener('keydown', keyHandler);
     ro = window.ResizeObserver ? new ResizeObserver(() => { gl?.resize(); flat?.resize(); }) : null;
@@ -250,7 +271,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
 
   function how() {
     const el = $('lrHow'); if (!el) return;
-    const keys = paysLength() ? 'Space boosts' : 'Space boosts, X brakes';
+    const keys = paysLength() ? 'Space boosts' : `Space boosts, X brakes${S?.riders?.jumps?.some((j) => j > 0) ? ', J jumps' : ''}`;
     el.textContent = (tapTurn
       ? `Tap the left or right half of the screen to turn left or right from where your ${isSnake() ? 'snake' : 'bike'} is heading. Keys: arrows / WASD, Q/E turn, ${keys}.`
       : `${isSnake() && steerBy !== 'swipe' ? (steerBy === 'point' ? 'Point or tap where to go.' : 'With a mouse, click or hold where to go; on a touch screen, swipe.') + ' Or use' : 'Swipe anywhere to steer, or use'} the keyboard (arrows / WASD, Q/E turn, ${keys}).`)
@@ -285,6 +306,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     if (d === cur) return;
     if (d === (cur + 2) % 4) return noTurn();  // the server ignores these too (no U-turns)
     if (preds.length >= 3) return;  // the server keeps three
+    if (!isSnake() && !preds.length && wallAhead(d)) warnTurn();
     // the new heading puts the head somewhere else at once: carry the difference and let it fade, as for a late update
     const was_ = performance.now(), drawn = noteHeads(was_);
     preds.push({ dir: d, k: lastTick + preds.length });
@@ -296,9 +318,61 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     recent = [...recent.filter((t) => now - t.at < 1000), { n: turnNo, d, at: now }].slice(-3);
     ctx.input({ dir: d, turns: recent.map((t) => [t.n, t.d]) }, true, true);  // (dir: for a server from before numbers)
   }
+  // #2166.6 the turn just asked for runs straight into a wall: say so before it's too late to change
+  const cellFree = (x, y) => x >= 0 && y >= 0 && x < cols() && y < rows() && !occupied(y * cols() + x)
+    && Math.min(x, y, cols() - 1 - x, rows() - 1 - y) >= ring;
+  let occ = null, occTick = -1;
+  function occupied(c) {
+    if (occTick !== lastTick || !occ) { occ = new Set(); for (const t of trails) for (const x of t) occ.add(x); occTick = lastTick; }
+    return blocks.has(c) || occ.has(c);
+  }
+  function wallAhead(d) {
+    const t = trails[mine()]; if (!t?.length) return false;
+    const h = t[t.length - 1], x = h % cols() + DIRS[d][0], y = Math.floor(h / cols()) + DIRS[d][1];
+    return !cellFree(x, y) && !portals.has(y * cols() + x);
+  }
+  function warnTurn() {
+    buzz([20, 30, 20]); snd.play('nope');
+    Kit.callout('⚠️ Wall that way!', 'bad', { ms: 700 });
+  }
+  function jump() {
+    if (!canSteer() || S.riders.stage !== 'ride' || !(jumps[mine()] > 0)) return;
+    snd.play('boost'); buzz(15);
+    ctx.input({ jump: true }, true);
+    jumps[mine()] = 0;
+  }
+  // #2166.17 a rival heading for the same square as me in the next few moves (straight on, both of us)
+  function collisionCourse() {
+    const me = mine(); clash = null;
+    if (me == null || isSnake() || !live[me]?.alive || S.riders.stage !== 'ride') return;
+    const w = cols(), line = (i) => {
+      const t = trails[i]; if (!t?.length) return [];
+      const [dx, dy] = DIRS[live[i].dir]; let x = t[t.length - 1] % w, y = Math.floor(t[t.length - 1] / w); const out = [];
+      for (let k = 0; k < 8; k++) { x += dx; y += dy; if (!cellFree(x, y)) break; out.push(y * w + x); }
+      return out;
+    };
+    const mineLine = line(me);
+    live.forEach((L, j) => {
+      if (j === me || !L?.alive || clash || (S.riders.teams && j % 2 === me % 2)) return;
+      const theirs = line(j);
+      mineLine.forEach((c, k) => { const k2 = theirs.indexOf(c); if (!clash && k2 >= 0 && Math.abs(k2 - k) <= 1) clash = { c, j }; });
+    });
+    if (clash && performance.now() - clashAt > 2500) {
+      clashAt = performance.now();
+      Kit.callout(`⚠️ Head-on with ${ctx.player(S.riders.seats[clash.j])?.name ?? '?'}!`, 'bad', { ms: 900 }); snd.play('nope');
+    }
+  }
+  // a trail's dash (2D): allies dashed in team games; with 🎨 patterns on, every seat its own
+  function dashOf(i, cell) {
+    const r = S.riders, me = r.me;
+    if (patterns) return PATTERNS[i % PATTERNS.length].map((v) => v * cell);
+    if (r.teams && me != null && i !== me && i % 2 === me % 2) return [cell * 0.5, cell * 0.35];
+    return [];
+  }
+  const adjacent = (a, b) => Math.abs((a % cols()) - (b % cols())) + Math.abs(Math.floor(a / cols()) - Math.floor(b / cols())) === 1;
   // a swipe or key straight back: a short buzz and a mark, so it doesn't feel as if nothing was heard
   function noTurn() {
-    buzz(30);
+    buzz(30); snd.play('nope');   // #1205: subtle audio cue on ignored 180-degree reversal
     const stage = $('lrStage'); if (!stage) return;
     stage.classList.remove('nope'); void stage.offsetWidth; stage.classList.add('nope');
   }
@@ -325,7 +399,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
       return d !== (cur + 2) % 4 && nx >= 0 && ny >= 0 && nx < w && ny < rows() && !neck.has(ny * w + nx);
     };
-    const ranked = [0, 1, 2, 3].filter(open).sort((a, b) => toward(b) + (b === cur ? 3 : 0) - toward(a) - (a === cur ? 3 : 0));
+    const ranked = [0, 1, 2, 3].filter(open).sort((a, b) => toward(b) + (b === cur ? 0.5 : 0) - toward(a) - (a === cur ? 0.5 : 0));   // #1206: tie-break only so it turns without overshooting
     if (ranked.length && ranked[0] !== cur) steer(ranked[0]);
   }
   const turn = (side) => steer((myDir() + side) % 4);  // 1 = right, 3 = left, relative to the bike
@@ -351,13 +425,16 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     if (was.alive && !now.alive) {
       (gl || flat)?.crash?.(i);
       snd.play(isSnake() ? (me ? 'snakeCrashMe' : 'snakeCrash') : me ? 'crashMe' : 'crash');
-      if (me) { buzz([80, 50, 160]); preds = []; point = null; keepLongest(); }
+      if (me) { buzz([80, 50, 160]); preds = []; recent = []; point = null; keepLongest(); }
       if (me && S.riders.maxLives > 1 && now.lives > 0) Kit.callout(`💔 Lost a life: ${now.lives} left`, 'bad', { ms: 1500 });
     } else if (!was.alive && now.alive && S.riders.stage === 'ride') {
       (gl || flat)?.pulse?.(i);
-      if (me) { snd.play('respawn'); buzz(20); preds = []; }
+      if (me) { snd.play('respawn'); buzz(20); preds = []; recent = []; }
     }
-    if (now.alive && now.grind > was.grind) (gl || flat)?.grind?.(i);
+    if (now.alive && now.grind > was.grind) {
+      (gl || flat)?.grind?.(i);
+      if (me && now.grind % 3 === 1) snd.play('grind');   // #1216: continuous spark sizzle while grinding
+    }
     if (me && now.alive && was.alive && now.boosts > was.boosts && !now.boosting) { snd.play('earn'); (gl || flat)?.grind?.(i); }
   }
 
@@ -399,14 +476,19 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const nextOrbs = new Map(r.orbs || []);
     noteSpill(nextOrbs, fresh || !old.length);
     orbs = nextOrbs; orbTick = r.tick; seq = [...(r.sq || [])]; size = [...(r.size || [])];
+    warnLeft = r.mode === 'snake' ? (r.timeLeft ?? null) : null;
     const mineNow = r.me != null ? r.kills?.[r.me] ?? 0 : 0;
     if (r.mode === 'snake' && old.length && mineNow > trapped) snd.play('trap');
     trapped = mineNow;
     how();
-    items = new Map(r.items || []); slow = r.slow || [];
+    items = new Map(r.items || []); slow = r.slow || []; ghost = r.ghost || []; shield = r.shield || [];
+    jumps = [...(r.jumps || [])];
+    const key_ = JSON.stringify([r.blocks?.length, r.blocks?.[0], r.portals, r.strips]);
+    const arenaChanged = key_ !== arenaKey;
+    if (arenaChanged) { arenaKey = key_; blocks = new Set(r.blocks || []); portals = new Map(r.portals || []); strips = new Map(r.strips || []); }
     grabs(r.grabs, fresh || !old.length);
     lastTick = r.tick; tickAt = performance.now();
-    if (fresh) (gl || flat)?.reset(); else (gl || flat)?.sync();
+    if (fresh || arenaChanged) (gl || flat)?.reset(); else (gl || flat)?.sync();
     S.countdownAt = performance.now() + r.countdown * 1000;
     if (fresh) S.roundAt = performance.now();
     root.classList.toggle('is-snake', r.mode === 'snake');
@@ -525,7 +607,12 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const layer = $('lrPops'), view = gl || flat;
     if (!layer || !view?.project) return;
     for (const [i, worth, cell] of list) {
-      if (i === mine()) snd.play('ping');
+      if (i === mine()) {
+        const nowP = performance.now();
+        pingStreak = nowP - pingAt < 650 ? Math.min(12, pingStreak + 1) : 0;
+        pingAt = nowP;
+        snd.play('ping', pingStreak);
+      }
       meals = [...meals.filter((m) => performance.now() - m.at < 2500), { i, at: performance.now(), big: Math.min(1.6, 0.7 + worth * 0.18) }];
       gulps = [...gulps.slice(-11), { i, worth, cell, at: performance.now() }];
       const at = headPos(i, performance.now()); if (!at) continue;
@@ -576,6 +663,25 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     }
     if (data.it) items = new Map(data.it);
     if (data.sl) slow = data.sl;
+    if (data.gh) ghost = data.gh;
+    if (data.sh) shield = data.sh;
+    if (data.jp) jumps = data.jp;
+    for (const [k, i] of data.es || []) {   // #2166.13 out of a corridor alive
+      const key = `es${round}:${k}:${i}`; if (called.has(key)) continue; called.add(key);
+      if (i === mine()) { Kit.callout('🏃 Escaped the corridor! +1 ⚡', 'gold', { ms: 1200 }); snd.play('earn'); }
+    }
+    for (const [k, i, bonus] of data.mx || []) {   // #2167.4 three different orbs in a row
+      const key = `mx${round}:${k}:${i}`; if (called.has(key)) continue; called.add(key);
+      if (i === mine()) { Kit.callout(`🌈 Orb mix! +${bonus}`, 'gold', { ms: 1200 }); snd.play('gold'); }
+    }
+    if ('tl' in data) warnLeft = data.tl; else if (data.st !== 'ride') warnLeft = null;
+    if (data.hd?.length) {   // #1212: Snake last_moment() hold: warning tick + flash
+      const at = performance.now();
+      for (const i of data.hd) if (!savedAt[i] || at - savedAt[i] > 450) {
+        savedAt[i] = at;
+        if (i === mine()) { snd.play('beep'); buzz(30); }
+      }
+    }
     grabs(data.gr);
     // three or more started and two are left riding: the showdown
     const riding = live.filter((L) => L?.alive || L?.respawnAt).length;
@@ -584,6 +690,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const L = live[mine()];
     aimPoint();
     S.riders.stage = data.st;
+    collisionCourse();
     (gl || flat)?.sync();
     renderSide();
   }
@@ -600,7 +707,10 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     if (t.length > len) t.splice(0, t.length - len);
   }
   // 🐍 once you're out: the clear leader, or anyone still going
-  const watched = () => { const top = leaderOf(); return top >= 0 ? top : live.findIndex((L) => L?.alive); };
+  const watched = () => {
+    if (watchSeat != null && live[watchSeat]?.alive) return watchSeat;   // #2167.17 the snake you picked to follow
+    const top = leaderOf(); return top >= 0 ? top : live.findIndex((L) => L?.alive);
+  };
   const isOut = () => isSnake() && mine() != null && !live[mine()]?.alive && !live[mine()]?.lives;
   // your longest snake ever on this device, kept with the game's own data in your profile
   const longestEver = () => (typeof Profile === 'undefined' ? 0 : Profile.gameData('snake').longest || 0);
@@ -616,24 +726,33 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
   // between rounds: how everyone did
   function recap() {
     const r = S.riders, box = $('lrRecap'); if (!box) return;
-    const show = isSnake() && S.phase === 'playing' && r.stage === 'over' && !!r.recap?.best;
+    // #2166.18 / #2167.14: Light Riders gets one too: how long each rider lasted and whose trails cut who
+    const snake = isSnake(), show = S.phase === 'playing' && r.stage === 'over' && !!(snake ? r.recap?.best : r.recap?.survived);
     box.hidden = !show;
     if (!show || recapFor === r.round) return;
     recapFor = r.round;
     keepLongest();
-    const rows = r.seats.map((pid, i) => ({ i, name: i === r.me ? 'You' : ctx.player(pid)?.name ?? '—', best: r.recap.best[i], traps: r.recap.traps[i] }))
-      .sort((a, b) => (b.i === r.won) - (a.i === r.won) || b.best - a.best);
+    const lasted = r.recap.survived || [];
+    const won = (i) => i === r.won || (r.teams && r.won != null && r.won >= 0 && i % 2 === r.won % 2);
+    const rows = r.seats.map((pid, i) => ({ i, name: i === r.me ? 'You' : ctx.player(pid)?.name ?? '—', best: r.recap.best?.[i] ?? 0, traps: r.recap.traps?.[i] ?? 0, secs: lasted[i] ?? 0 }))
+      .sort((a, b) => won(b.i) - won(a.i) || (snake ? b.best - a.best : b.secs - a.secs));
     const table = ctx.el('table'), head = ctx.el('tr');
-    for (const t of ['', 'Longest', '🪤 Trapped']) head.append(ctx.el('th', '', t));
+    for (const t of snake ? ['', 'Longest', '⏱️ Alive', '🪤 Trapped'] : ['', '⏱️ Alive', '✂️ Cut off']) head.append(ctx.el('th', '', t));
     table.append(head);
     for (const row of rows) {
       const tr = ctx.el('tr', row.i === r.me ? 'me' : ''), who = ctx.el('td'), dot = ctx.el('i');
       dot.style.background = colorOf(row.i);
-      who.append(dot, ctx.el('span', '', `${row.i === r.won ? '🏆 ' : ''}${row.name}`));
-      tr.append(who, ctx.el('td', '', String(row.best)), ctx.el('td', '', String(row.traps)));
+      who.append(dot, ctx.el('span', '', `${won(row.i) ? '🏆 ' : ''}${row.name}`));
+      tr.append(who, ...(snake ? [String(row.best)] : []).map((v) => ctx.el('td', '', v)), ctx.el('td', '', `${row.secs}s`), ctx.el('td', '', String(row.traps)));
       table.append(tr);
     }
-    box.replaceChildren(table);
+    const parts = [table];
+    if (r.me != null && lasted[r.me]) {   // your longest time alive in a round, on this device
+      const key = snake ? 'snake.bestAlive' : 'riders.bestAlive', was = +load(key) || 0;
+      if (lasted[r.me] > was) { store(key, lasted[r.me]); if (was) parts.push(ctx.el('p', 'hint', `⭐ New personal best: ${lasted[r.me]}s alive (was ${was}s)`)); }
+      else parts.push(ctx.el('p', 'hint', `Your best: ${was}s alive`));
+    }
+    box.replaceChildren(...parts);
   }
   // 🐍 the one clear longest snake alive, once anyone has grown (-1: nobody leads)
   function leaderOf() {
@@ -657,24 +776,29 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const me = r.me != null ? live[r.me] : null;
     const b = $('lrBoost');
     const paid = paysLength();  // 🐍 a boost is bought with length
-    b.textContent = paid ? `⚡−${r.boostCost}` : me ? `⚡${me.boosts}` : '⚡';
-    b.title = b.ariaLabel = paid ? `Boost: costs ${r.boostCost} length` : 'Boost';
+    const myLen = size[r.me] ?? 0, canPaidBoost = myLen >= r.boostMin;
+    b.textContent = paid ? (canPaidBoost ? `⚡−${r.boostCost}` : `⚡ ${myLen}/${r.boostMin}`) : me ? `⚡${me.boosts}` : '⚡';
+    b.title = b.ariaLabel = paid ? (canPaidBoost ? `Boost: costs ${r.boostCost} length` : `Boost ready at length ${r.boostMin} (${myLen}/${r.boostMin})`) : 'Boost';
     b.classList.toggle('paid', paid);
-    b.style.setProperty('--g', me && !paid ? Math.min(1, me.grind / (r.grindFull || 25)) : 0);
-    b.disabled = !me || !me.alive || r.stage !== 'ride' || (paid ? (size[r.me] ?? 0) < r.boostMin : !me.boosts);
+    b.style.setProperty('--g', paid ? Math.min(1, myLen / Math.max(1, r.boostMin)) : me ? Math.min(1, me.grind / (r.grindFull || 25)) : 0);
+    b.disabled = !me || !me.alive || r.stage !== 'ride' || (paid ? !canPaidBoost : !me.boosts);
     b.hidden = r.me == null;
     const br = $('lrBrake');
     br.textContent = me ? `🛑${me.brakes}` : '🛑';
     br.disabled = !me || !me.alive || !me.brakes || me.braking || r.stage !== 'ride';
     br.hidden = r.me == null || paid;
-    $('lrPad').hidden = r.me == null;
+    const jb = $('lrJump'), myJumps = r.me != null ? jumps[r.me] ?? 0 : 0;
+    jb.hidden = r.me == null || paid || !r.jumpOn;
+    jb.disabled = !me || !me.alive || !myJumps || r.stage !== 'ride';
+    jb.textContent = myJumps ? '🦘' : '🦘✓';
+    $('lrPad').hidden = r.me == null || tapTurn;   // #1204: hide D-pad when tap-left/right steering is active
     // fast updates arrive every tick: only rebuild the panels when something on them changed (#32)
     const snake = isSnake();
     if (snake) callClose();
-    document.querySelector('.lr-follow').hidden = !snake;
-    if (snake) $('lrFollow').checked = zooming();
+    document.querySelector('.lr-follow').hidden = !snake && cols() < 45 && rows() < 45 && squarePx() >= 7;
+    $('lrFollow').checked = zooming();
     $('lrSteer').parentElement.hidden = !snake;
-    const key = JSON.stringify([r.round, r.stage, r.wins, r.seats, r.me, slow, size, live.map((L) => [L?.alive, L?.lives, L?.respawnAt != null])]);
+    const key = JSON.stringify([r.round, r.stage, r.wins, r.kills, r.seats, r.me, slow, size, watchSeat, live.map((L) => [L?.alive, L?.lives, L?.respawnAt != null])]);
     if (key === sideKey && box.childElementCount) return;
     sideKey = key;
     // lives as hearts: red for each one left, a dim outline for each one gone (#346)
@@ -688,33 +812,60 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     box.innerHTML = '';
     box.append(ctx.el('div', 'hint left', `Round ${r.round} · first to ${r.target}${r.maxLives > 1 ? ` · ${r.maxLives} lives` : ''}`));
     if (snake) {
-      box.append(ctx.el('div', 'hint left', `🐍 ${r.goal ? `First to length ${r.goal} takes the round, or the last snake with lives left.` : 'The last snake with lives left takes the round.'} Running into another snake costs a life. ${r.solid ? 'Your own body and the edge just turn you; you only crash when there\'s no way to turn.' : 'Your snake turns away from the five blocks behind its head. Farther back you can cross your own body, and the edge turns you.'}`));
+      box.append(ctx.el('div', 'hint left', `🐍 ${r.race ? 'The longest snake when the clock runs out takes the round.' : r.goal ? `First to length ${r.goal} takes the round, or the last snake with lives left.` : 'The last snake with lives left takes the round.'} Running into another snake costs a life. ${r.solid ? 'Your own body and the edge just turn you; you only crash when there\'s no way to turn.' : 'Your snake turns away from the five blocks behind its head. Farther back you can cross your own body, and the edge turns you.'}`));
       const key_ = ctx.el('div', 'lr-key');
       for (const [worth, what] of [[1, 'from a crash'], [2, ''], [10, 'rare']]) {
         const item = ctx.el('span', ''), dot = ctx.el('i'); dot.style.background = ORBS[worth].color;
         item.append(dot, ctx.el('b', '', `+${worth}`), ctx.el('small', '', what)); key_.append(item);
       }
       box.append(key_);
+      const bestEver = Math.max(longestEver(), myTop, r.me != null ? (size[r.me] ?? 0) : 0);
+      const myTraps = r.me != null ? (r.kills?.[r.me] ?? 0) : 0;
+      box.append(ctx.el('div', 'hint left', `🏆 Best length: ${bestEver}${r.me != null ? ` · 🪤 Traps: ${myTraps}` : ''}`));
     }
     if (r.pickups) box.append(ctx.el('div', 'hint left', '🎁 Ride over power-ups: ⚡ boosts back · 🐌 rivals crawl · ❤️ a life · ✂️ half your trail gone'));
+    const extras = [portals.size && '🌀 Portals: ride in, come out of the same-coloured one', strips.size && '⏩ Ride along a strip\'s arrows for a free boost',
+      r.fade && `👻 Trails fade after ${r.fade} cells; the dim end goes next`, r.jumpOn && '🦘 One jump a round (J): hop over a trail, landing on the ring',
+      r.teams && '🤝 Teams: odd seats vs even; ally trails are dashed', !snake && '🏃 Ride out of a corridor alive for +1 ⚡',
+      r.race && '⏱️ Score race: the longest at the bell wins; crashes cost length, not lives', snake && '🌈 Eat white, green, white (or add a gold) in a row for a bonus · 😅 a close shave is +1'].filter(Boolean);
+    if (extras.length) box.append(ctx.el('div', 'hint left', extras.join(' · ')));
     const hud = $('lrHud'); hud.innerHTML = '';
+    if (snake && warnLeft != null && r.stage === 'ride') {
+      const w = ctx.el('span', 'lr-chip', `⏱️ ${warnLeft}s`);
+      w.style.background = warnLeft <= 5 ? '#b91c1ce6' : '#854d0ee6';
+      hud.append(w);
+    }
     const leader = snake ? leaderOf() : -1;
     const reach = (i) => (r.goal ? `${size[i]}/${r.goal}` : `${size[i]}`);
+    const order = snake
+      ? r.seats.map((_, i) => i).sort((a, b) => (!!live[b]?.alive - !!live[a]?.alive) || ((size[b] ?? 0) - (size[a] ?? 0)) || (a - b))
+      : r.seats.map((_, i) => i);
     r.seats.forEach((pid, i) => {
       const p = ctx.player(pid), L = live[i];
       const out = !L?.alive && L?.respawnAt == null;
       const row = ctx.el('div', 'seat-row lr-row' + (L?.alive ? '' : ' out'));
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i); dot.style.boxShadow = `0 0 8px ${colorOf(i)}`;
+      const traps = snake && (r.kills?.[i] ?? 0) > 0 ? ` · 🪤${r.kills[i]}` : '';
       const long = snake && L?.alive ? ` · ${reach(i)} long${i === leader ? ' 👑' : ''}` : '';
-      row.append(dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === r.me ? ' (you)' : ''}${L?.alive ? '' : out ? ' 💥' : ' ⟳'}${long}`),
+      const ally = r.teams && r.me != null && i !== r.me && i % 2 === r.me % 2 ? ' 🤝' : '';
+      row.append(dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === r.me ? ' (you)' : ''}${ally}${L?.alive ? '' : out ? ' 💥' : ' ⟳'}${long}${traps}${watchSeat === i ? ' 👀' : ''}`),
         hearts(i), ctx.el('b', '', '★'.repeat(r.wins[i]) || '·'));
+      if (snake && i !== r.me) {   // once you're out, tap a snake to follow it
+        row.classList.add('lr-watch'); row.title = 'Follow this snake when you are out';
+        row.addEventListener('click', () => { watchSeat = watchSeat === i ? null : i; sideKey = ''; renderSide(); });
+      }
       box.append(row);
+    });
+    for (const i of order) {
+      const pid = r.seats[i], p = ctx.player(pid), L = live[i];
+      const out = !L?.alive && L?.respawnAt == null;
       const chip = ctx.el('span', 'lr-chip' + (i === r.me ? ' me' : '') + (out ? ' out' : ''));
+      if (snake && i === leader) chip.style.boxShadow = i === r.me ? '0 0 0 2px #ffe27a' : '0 0 0 1.5px #ffe27a99';
       const c = ctx.el('i'); c.style.background = colorOf(i); c.style.boxShadow = `0 0 6px ${colorOf(i)}`;
       chip.append(c, ctx.el('span', '', `${i === r.me ? 'You' : (p?.name ?? '—').slice(0, 8)}${snake && L?.alive ? ` ${i === leader ? '👑' : '🐍'}${reach(i)}` : ''} ${'★'.repeat(r.wins[i])}`), hearts(i),
         ctx.el('span', '', L?.alive ? (slow[i] ? ' 🐌' : '') : out ? ' 💥' : ' ⟳'));
       hud.append(chip);
-    });
+    }
     // your own lives (and length), large at the foot of the arena
     const own = $('lrMine');
     own.hidden = r.me == null || (r.maxLives < 2 && !snake);
@@ -880,6 +1031,8 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       // your own: the same, then three falling notes
       snakeCrashMe: () => { squash(1); [392, 311, 233].forEach((f, k) => tone(f, f * 0.93, k === 2 ? 0.42 : 0.15, 'sawtooth', 0.065, 0.3 + k * 0.15)); },
       turn: () => tone(900, 700, 0.05, 'square', 0.025),
+      nope: () => tone(210, 140, 0.08, 'triangle', 0.04),
+      grind: () => noise(0.09, 3200, 4800, 3.5, 0.06),
       boost: () => { noise(0.6, 300, 2600, 1.2, 0.5); tone(110, 330, 0.5, 'sawtooth', 0.04); },
       crash: () => { noise(0.35, 900, 200, 0.8, 0.3); tone(110, 50, 0.3, 'sine', 0.1); },
       crashMe: () => { noise(0.7, 1400, 100, 0.7, 1); tone(90, 30, 0.6, 'sine', 0.35); },
@@ -888,13 +1041,13 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       beep: () => tone(660, 660, 0.14, 'square', 0.05),
       go: () => tone(1320, 1320, 0.35, 'square', 0.06),
       slow: () => tone(500, 140, 0.5, 'sawtooth', 0.05),
-      ping: () => tone(1180, 1180, 0.07, 'triangle', 0.03),
+      ping: (streak = 0) => { const f = 1180 * Math.pow(1.06, Math.min(12, streak)); tone(f, f * 1.03, 0.075, 'triangle', 0.032); },
       gold: () => [988, 1319, 1976].forEach((f, k) => tone(f, f, 0.12, 'triangle', 0.09, k * 0.055)),  // 🐍 you ate gold
       gleam: () => tone(1760, 2350, 0.18, 'sine', 0.025),  // a gold orb has appeared
       trap: () => { noise(0.18, 2500, 600, 2, 0.35); [523, 784, 1047].forEach((f, k) => tone(f, f, 0.13, 'square', 0.05, 0.08 + k * 0.08)); },  // someone ran into you
       near: () => [740, 622].forEach((f, k) => tone(f, f, 0.16, 'sawtooth', 0.04, k * 0.18)),  // a rival is close to the goal
     };
-    function play(kind) { if (on()) try { ac(); HITS[kind](); } catch {} }
+    function play(kind, arg) { if (on()) try { ac(); HITS[kind](arg); } catch {} }
     // the hum: two detuned saws through a low-pass, higher while boosting; silent unless you're riding
     function engine(level) {
       if (!on() || level == null) { stop(); return; }
@@ -908,9 +1061,11 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         if (eng.level === level) return;
         eng.level = level;
         const t = a.currentTime;
-        for (const o of eng.os) o.frequency.setTargetAtTime(level > 1 ? 120 : 70, t, 0.1);
-        eng.fl.frequency.setTargetAtTime(level > 1 ? 1600 : 650, t, 0.1);
-        eng.g.gain.setTargetAtTime(level > 1 ? 0.035 : 0.02, t, 0.15);
+        const freq = level > 1 ? 120 : level < 1 ? 46 : 70;   // #1216: lower hum when braking (0.5)
+        const cut = level > 1 ? 1600 : level < 1 ? 360 : 650;
+        for (const o of eng.os) o.frequency.setTargetAtTime(freq, t, 0.1);
+        eng.fl.frequency.setTargetAtTime(cut, t, 0.1);
+        eng.g.gain.setTargetAtTime(level > 1 ? 0.035 : level < 1 ? 0.015 : 0.02, t, 0.15);
       } catch {}
     }
     function stop() {
@@ -939,9 +1094,12 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const camera = new T.PerspectiveCamera(38, 1, 0.5, 500);
     // a night sky that rides with the camera, the arena floor fading into it
     const stg = GL3.stage(renderer, scene, { exposure: 1.15, sky: { bottom: 0x0b1030, horizon: 0x24357a, top: 0x050820, stars: 500, radius: 300 },
-      fog: [0x0b1030, 110, 260], hemi: [0xdbe6ff, 0x3a3f6e, 0.95], key: { i: 0.75, pos: [-20, 60, 30], shadow: false } });
-    let n = 0, high = 0, mode = null, orbMeshes = null, world = null, ribbons = [], bikes = [], tips = [], drawn = [], pend = [], you = null, arrow = null, sparks = null, walls = [];
+      fog: [0x0b1030, 110, 260], hemi: [0xe8f0ff, 0x4a5284, 1.15], key: { i: 0.82, pos: [-20, 60, 30], shadow: false } });
+    let n = 0, high = 0, mode = null, orbMeshes = null, orbShadows = null, world = null, ribbons = [], bikes = [], tips = [], drawn = [], pend = [], you = null, arrow = null, predArrows = [], reticle = null, sparks = null, walls = [], dangerStrips = [];
+    let portalMeshes = [], hopMark = null, clashMark = null;  // #2166
     const segGeo = new T.BoxGeometry(1, 1, 1);
+    const goldRingGeo = new T.RingGeometry(0.85, 1.1, 28); goldRingGeo.rotateX(-Math.PI / 2);
+    const goldRings = new Map();
     // 🎁 power-ups: a floating badge per item (one texture per kind)
     const itemTex = {}, itemSprites = new Map();
     function badge(kind) {
@@ -972,11 +1130,32 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       }
     }
 
-    function build() {
-      if (world) scene.remove(world);
-      for (const m of ribbons) if (m.userData.dark) m.geometry.dispose();  // each snake has a body of its own
-      for (const sp of itemSprites.values()) sp.material.dispose();
+    function disposeWorld() {
+      if (!world) return;
+      scene.remove(world);
+      const sharedGeos = new Set([segGeo, goldRingGeo]);
+      const sharedTexs = new Set([skinMap, ...Object.values(itemTex)]);
+      const geos = new Set(), mats = new Set(), texs = new Set();
+      world.traverse((obj) => {
+        if (obj.geometry && !sharedGeos.has(obj.geometry)) geos.add(obj.geometry);
+        const ms = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of ms) {
+          mats.add(m);
+          for (const t of [m.map, m.emissiveMap]) if (t && !sharedTexs.has(t)) texs.add(t);
+        }
+      });
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+      texs.forEach((t) => t.dispose());
       itemSprites.clear();
+      goldTags.clear();
+      goldRings.clear();
+      booms.length = 0;
+      world = null;
+    }
+
+    function build() {
+      disposeWorld();
       world = new T.Group(); scene.add(world);
       n = cols(); high = rows(); mode = S.riders.mode;
       const half = n / 2, deep = high / 2;
@@ -1002,17 +1181,28 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         mat = new T.MeshStandardMaterial({ map: tex, roughness: 0.85, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: garden ? 0.18 : 0.32 });
       }
       const floor = new T.Mesh(new T.PlaneGeometry(n, high), mat); floor.rotation.x = -Math.PI / 2; world.add(floor);
-      const wallMat = garden ? new T.MeshStandardMaterial({ color: 0xb98a52, emissive: 0x4a2f14, emissiveIntensity: 0.6, roughness: 0.7 })
+      const wallMat = garden ? new T.MeshStandardMaterial({ color: 0xc99a62, emissive: 0x623f1c, emissiveIntensity: 0.85, roughness: 0.65 })
         : new T.MeshStandardMaterial({ color: 0x8ecae6, emissive: 0x8ecae6, emissiveIntensity: 0.9 });
       walls = [];
       for (const [w, d, x, z] of [[n + 1, 0.5, 0, -deep - 0.25], [n + 1, 0.5, 0, deep + 0.25], [0.5, high + 1, -half - 0.25, 0], [0.5, high + 1, half + 0.25, 0]]) {
         const m = new T.Mesh(new T.BoxGeometry(w, 1.2, d), wallMat); m.position.set(x, 0.6, z); world.add(m); walls.push(m);
       }
+      // #1200: red danger strips over the walled-off border on the 3D floor during Closing Arena
+      dangerStrips = [];
+      if (!garden) {
+        const dg = new T.PlaneGeometry(1, 1); dg.rotateX(-Math.PI / 2);
+        const dm = new T.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.24, depthWrite: false });
+        for (let k = 0; k < 4; k++) {
+          const s = new T.Mesh(dg, dm); s.position.y = 0.02; s.visible = false; world.add(s); dangerStrips.push(s);
+        }
+      }
       ribbons = []; bikes = []; tips = []; drawn = []; pend = [];
-      orbMeshes = null;
+      orbMeshes = null; orbShadows = null;
       if (isSnake()) {
         orbMeshes = {};
         const flat_ = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+        orbShadows = new T.InstancedMesh(new T.CircleGeometry(0.85, 14).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x050814, transparent: true, opacity: 0.28, depthWrite: false }), orbRoom());
+        orbShadows.count = 0; orbShadows.frustumCulled = false; orbShadows.renderOrder = 1; world.add(orbShadows);
         for (const worth of [1, 2, 10]) {
           const art = new T.CanvasTexture(orbPicture(worth));
           art.encoding = T.sRGBEncoding; art.anisotropy = Math.min(4, renderer.capabilities?.getMaxAnisotropy?.() ?? 1);
@@ -1029,24 +1219,77 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         const inst = new T.InstancedMesh(segGeo, rm, n * high); inst.count = 0; world.add(inst); ribbons.push(inst);
         const tip = new T.Mesh(segGeo, rm); world.add(tip); tips.push(tip);
         const bike = new T.Group();
-        const body = new T.Mesh(new T.BoxGeometry(0.7, 0.55, 1.5), new T.MeshStandardMaterial({ color: 0x111122, emissive: color, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.3 }));
+        const bodyMat = new T.MeshStandardMaterial({ color: 0x111122, emissive: color, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.3 });
+        const body = new T.Mesh(new T.BoxGeometry(0.7, 0.55, 1.5), bodyMat);
         body.position.y = 0.45; bike.add(body);
         const stripe = new T.Mesh(new T.BoxGeometry(0.74, 0.12, 1.55), new T.MeshBasicMaterial({ color })); stripe.position.y = 0.45; bike.add(stripe);
         for (const z of [-0.55, 0.55]) {
           const wheel = new T.Mesh(new T.TorusGeometry(0.28, 0.08, 8, 18), new T.MeshBasicMaterial({ color }));
           wheel.rotation.y = Math.PI / 2; wheel.position.set(0, 0.3, z); bike.add(wheel);
         }
+        const tail = new T.Mesh(new T.BoxGeometry(0.6, 0.2, 0.14), new T.MeshBasicMaterial({ color: 0xff3b5c }));
+        tail.position.set(0, 0.45, -0.8); tail.visible = false; bike.add(tail);
+        bike.userData = { bodyMat, color, tail };
         bike.scale.setScalar(1.35);  // readable from the steep, phone-shaped view
         world.add(bike); bikes.push(bike); drawn.push(0);
       });
-      // you: a pulsing ring under your bike, and a big arrow showing your heading during the countdown
-      you = new T.Mesh(new T.RingGeometry(0.95, 1.25, 40), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false }));
-      you.rotation.x = -Math.PI / 2; world.add(you);
+      // you: a pulsing ring under your bike, grind-progress pips, and a big arrow showing your heading during the countdown
+      you = new T.Group();
+      const youRing = new T.Mesh(new T.RingGeometry(0.95, 1.25, 40), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false }));
+      youRing.rotation.x = -Math.PI / 2; youRing.renderOrder = 2; you.add(youRing);
+      const pipGeo = new T.CircleGeometry(0.14, 10); pipGeo.rotateX(-Math.PI / 2);
+      const pips = [];
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+        const p = new T.Mesh(pipGeo, new T.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.95, side: T.DoubleSide, depthWrite: false }));
+        p.position.set(Math.cos(a) * 1.48, 0.01, Math.sin(a) * 1.48); p.renderOrder = 2; p.visible = false; you.add(p); pips.push(p);
+      }
+      you.userData = { ring: youRing, pips };
+      world.add(you);
       const sh = new T.Shape();
       [[-0.45, 0], [0.45, 0], [0.45, 1.4], [1.1, 1.4], [0, 2.7], [-1.1, 1.4], [-0.45, 1.4]].forEach(([x, y], k) => (k ? sh.lineTo(x, y) : sh.moveTo(x, y)));
       const am = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false }));
       am.rotation.x = Math.PI / 2; am.position.set(0, 0.12, 1.3);
       arrow = new T.Group(); arrow.add(am); world.add(arrow);
+      reticle = new T.Mesh(new T.RingGeometry(0.6, 0.85, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false }));
+      reticle.position.y = 0.05; reticle.renderOrder = 2; reticle.visible = false; world.add(reticle);
+      // #2166 neutral walls / 🪨 rocks, ⏩ speed strips, 🌀 portals, the 🦘 landing ring and the ⚠️ meeting point
+      if (blocks.size) {
+        const bm = isSnake() ? new T.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.95 })
+          : new T.MeshStandardMaterial({ color: 0x3b4f8f, emissive: 0x8ecae6, emissiveIntensity: 0.35, roughness: 0.6 });
+        const inst = new T.InstancedMesh(new T.BoxGeometry(0.92, isSnake() ? 0.7 : 1.1, 0.92), bm, blocks.size);
+        const m4 = new T.Matrix4(); let k = 0;
+        for (const c of blocks) { const [x, z] = at(c); m4.makeTranslation(x, isSnake() ? 0.35 : 0.55, z); inst.setMatrixAt(k++, m4); }
+        world.add(inst);
+      }
+      if (strips.size) {
+        const sq = new T.Shape(); sq.moveTo(0, 0.42); sq.lineTo(0.4, -0.2); sq.lineTo(0, 0); sq.lineTo(-0.4, -0.2); sq.closePath();
+        const sGeo = new T.ShapeGeometry(sq).rotateX(Math.PI / 2), sMat = new T.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.75, side: T.DoubleSide, depthWrite: false });
+        for (const [c, d] of strips) {
+          const m = new T.Mesh(sGeo, sMat), [x, z] = at(c), [dx, dy] = DIRS[d];
+          m.position.set(x, 0.04, z); m.rotation.y = Math.atan2(dx, dy); world.add(m);
+        }
+      }
+      portalMeshes = [];
+      [...portals.keys()].filter((c) => c < portals.get(c)).forEach((a, k) => {
+        const color = new T.Color(PAIR[k % PAIR.length]);
+        for (const c of [a, portals.get(a)]) {
+          const m = new T.Mesh(new T.TorusGeometry(0.7, 0.13, 8, 24), new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 }));
+          const [x, z] = at(c); m.position.set(x, 0.75, z); world.add(m); portalMeshes.push(m);
+          const pool = new T.Mesh(new T.CircleGeometry(0.6, 20).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }));
+          pool.position.set(x, 0.03, z); world.add(pool);
+        }
+      });
+      hopMark = new T.Mesh(new T.RingGeometry(0.45, 0.62, 20).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x8ce99a, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false }));
+      hopMark.visible = false; hopMark.renderOrder = 2; world.add(hopMark);
+      clashMark = new T.Mesh(new T.RingGeometry(0.5, 0.8, 4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false }));
+      clashMark.visible = false; clashMark.renderOrder = 2; world.add(clashMark);
+      const pq = new T.Shape(); pq.moveTo(0, 0.55); pq.lineTo(0.42, -0.35); pq.lineTo(0, -0.14); pq.lineTo(-0.42, -0.35); pq.closePath();
+      const pGeo = new T.ShapeGeometry(pq).rotateX(Math.PI / 2);
+      predArrows = Array.from({ length: 3 }, (_, idx) => {
+        const m = new T.Mesh(pGeo, new T.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.62 - idx * 0.14, side: T.DoubleSide, depthWrite: false }));
+        m.renderOrder = 2; m.visible = false; world.add(m); return m;
+      });
       // grind sparks: one recycled pool of points
       const SP = 160, sp = new Float32Array(SP * 3).fill(-999), col = new Float32Array(SP * 3);
       const geo = new T.BufferGeometry();
@@ -1104,7 +1347,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     function buildSnake(color) {
       // no tone mapping on the snake: it washes bright player colours out to pastel
       const tone = color.clone().multiplyScalar(0.8);  // (the skin's greys darken it again)
-      const skin = new T.MeshStandardMaterial({ vertexColors: true, map: skinTexture(), emissive: color, emissiveIntensity: 0.07, roughness: 0.34, metalness: 0.12, toneMapped: false });
+      const skin = new T.MeshStandardMaterial({ vertexColors: true, map: skinTexture(), emissive: color, emissiveIntensity: 0.13, roughness: 0.34, metalness: 0.12, toneMapped: false });
       // a tube of rings along the body's line: room for the longest snake, drawn as far as it reaches
       const per = stg.low ? 3 : 5, around = stg.low ? 8 : 14, most = ROOM * 2;
       const geo = tubeGeo(most, around);
@@ -1126,7 +1369,12 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const part = (mat, sx, sy, sz, x, y, z, parent = head) => {
         const m = new T.Mesh(ball, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); parent.add(m); return m;
       };
-      const flesh = new T.MeshStandardMaterial({ color: tone, emissive: color, emissiveIntensity: 0.14, roughness: 0.38, metalness: 0.1, toneMapped: false });
+      const flesh = new T.MeshStandardMaterial({ color: tone, emissive: color, emissiveIntensity: 0.26, roughness: 0.36, metalness: 0.1, toneMapped: false });
+      const boostAura = new T.Mesh(new T.TorusGeometry(0.76, 0.09, 8, 22), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      boostAura.position.set(0, 0.5, -0.35); boostAura.visible = false; head.add(boostAura);
+      const bubble = new T.Mesh(new T.SphereGeometry(1.18, 18, 14), new T.MeshBasicMaterial({ color: 0x7be0ff, transparent: true, opacity: 0.28, depthWrite: false, side: T.DoubleSide }));
+      bubble.position.set(0, 0.56, 0.2); bubble.visible = false; head.add(bubble);
+      Object.assign(head.userData, { boostAura, bubble, flesh, skin });
       const white = new T.MeshBasicMaterial({ color: 0xfff7c2 }), black = new T.MeshBasicMaterial({ color: 0x05060f });
       part(flesh, 0.68, 0.44, 0.82, 0, 0.56, 0.1);   // skull, wide at the jaws
       const muzzle = new T.Group(), eyes = [], lids = []; head.add(muzzle);  // (the closed snout: the jaws replace it)
@@ -1263,6 +1511,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     function drawOrbs(now) {
       if (!orbMeshes) return;
       const used = { white: 0, green: 0, gold: 0 };
+      let shCount = 0;
       // an orb partway down a throat rides over the head
       for (const [worth, gx, gy, size_] of swallowing(now)) {
         const mesh = orbMeshes[orbKind(worth).name], k = used[orbKind(worth).name];
@@ -1279,10 +1528,30 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         sc.setScalar((kind.r * 1.15 * pulse_ * popIn(c, now) * flare) / ORB_BEAD); v.set(x, 0.42 + (k % 7) * 0.002, z);
         if (gold) q.setFromAxisAngle(up, now / 1400 + c); else q.identity();
         mtx.compose(v, q, sc); mesh.setMatrixAt(k, mtx); used[kind.name]++;
+        if (orbShadows && shCount < orbShadows.instanceMatrix.count) {
+          sc.setScalar(kind.r * 0.95 * pulse_ * popIn(c, now)); v.set(x + 0.14, 0.025, z + 0.18); q.identity();
+          mtx.compose(v, q, sc); orbShadows.setMatrixAt(shCount++, mtx);
+        }
         if (gold && !goldTags.has(c)) {
           const tag = new T.Sprite(new T.SpriteMaterial({ map: goldLabel(worth), transparent: true, depthWrite: false }));
           tag.scale.set(3.6, 1.8, 1); goldTags.set(c, tag);
         }
+        if (gold && gilded.has(c)) {   // #1217: closing gold spawn ring in 3D, matching 2D
+          const left = Math.max(0, 1 - (now - gilded.get(c)) / 1300);
+          if (left > 0) {
+            let rg = goldRings.get(c);
+            if (!rg) {
+              rg = new T.Mesh(goldRingGeo, new T.MeshBasicMaterial({ color: 0xffc933, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false }));
+              rg.position.set(x, 0.14, z); world.add(rg); goldRings.set(c, rg);
+            }
+            rg.scale.setScalar(1 + 4 * left);
+            rg.material.opacity = 0.85 * Math.min(1, (1 - left) * 4 + 0.25);
+          }
+        }
+      }
+      for (const [c, rg] of goldRings) {
+        if (orbs.has(c) && gilded.has(c) && now - gilded.get(c) < 1300) continue;
+        world.remove(rg); rg.material.dispose(); goldRings.delete(c);
       }
       for (const [c, tag] of goldTags) {
         if ((orbs.get(c) ?? 0) < 5) { tag.parent?.remove(tag); tag.material.dispose(); goldTags.delete(c); continue; }
@@ -1293,6 +1562,11 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         mesh.count = used[mesh.userData.name];
         mesh.instanceMatrix.updateRange.offset = 0; mesh.instanceMatrix.updateRange.count = Math.max(1, mesh.count) * 16;
         mesh.instanceMatrix.needsUpdate = true;
+      }
+      if (orbShadows) {
+        orbShadows.count = shCount;
+        orbShadows.instanceMatrix.updateRange.offset = 0; orbShadows.instanceMatrix.updateRange.count = Math.max(1, shCount) * 16;
+        orbShadows.instanceMatrix.needsUpdate = true;
       }
     }
     // twice the board's usual share of orbs (spills add to them), with some over
@@ -1311,11 +1585,17 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       if (isSnake()) return;  // bodies are redrawn every frame
       trails.forEach((t, i) => {
         const inst = ribbons[i];
-        inst.material.opacity = live[i]?.alive || !riding() ? 0.9 : 0.3;  // the final board stays lit (#79)
-        if (t.length < drawn[i]) { drawn[i] = 0; inst.count = 0; }
+        const faded = !(live[i]?.alive || !riding());
+        inst.material.opacity = faded ? 0.3 : 0.9;  // the final board stays lit (#79)
+        inst.material.depthWrite = !faded;          // #1199: faded crashed trails don't occlude live bikes/trails behind them
+        if (t.length < drawn[i] || (S.riders.fade && inst.userData.first !== t[0])) { drawn[i] = 0; inst.count = 0; pend[i] = 0; }  // 👻 a faded trail shifts along
+        inst.userData.first = t[0];
         if (t.length === drawn[i]) return;
         const from = Math.max(1, drawn[i]);
-        for (let k = from; k < t.length; k++) segment(at(t[k - 1]), at(t[k]), (m) => inst.setMatrixAt(k - 1, m));
+        for (let k = from; k < t.length; k++) {
+          if (adjacent(t[k - 1], t[k])) segment(at(t[k - 1]), at(t[k]), (m) => inst.setMatrixAt(k - 1, m));
+          else inst.setMatrixAt(k - 1, mtx.makeScale(0, 0, 0));   // 🌀 / 🦘 a gap in the wall
+        }
         inst.count = Math.max(0, t.length - 1);
         // upload only the new segments, not the whole n×n buffer (#32)
         const attr = inst.instanceMatrix;
@@ -1437,7 +1717,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       }
     }
     const close = new T.Vector3(), look = new T.Vector3(), focus = new T.Vector3();
-    let zoomed = false;
+    let zoomed = false, zoomBlend = 0, lastPart = 0.55;
     function draw(now) {
       if (!world) return;
       const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
@@ -1451,9 +1731,33 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
           if (isSnake()) return;  // 🐍 the wooden fence keeps its colour (the arena never closes in)
           m.material.color.setHex(ring ? 0xff6b6b : 0x8ecae6); m.material.emissive.setHex(ring ? 0xff6b6b : 0x8ecae6);
         });
+        if (dangerStrips.length === 4) {
+          const show = ring > 0 && !isSnake(), midH = Math.max(0, high - 2 * ring);
+          const rects = [[n, ring, 0, -high / 2 + ring / 2], [n, ring, 0, high / 2 - ring / 2],
+            [ring, midH, -n / 2 + ring / 2, 0], [ring, midH, n / 2 - ring / 2, 0]];
+          dangerStrips.forEach((s, k) => {
+            const [w, d, x, z] = rects[k];
+            s.visible = show && w > 0 && d > 0;
+            if (s.visible) { s.scale.set(w, 1, d); s.position.set(x, 0.02, z); }
+          });
+        }
       }
       tickBooms(dt); tickSparks(dt); drawItems(now); drawOrbs(now);
       const me = S.riders.me;
+      portalMeshes.forEach((m, k) => { m.rotation.y = now / 400 + k; m.rotation.x = 0.4 * Math.sin(now / 700 + k); });
+      if (hopMark) {
+        const t = me != null ? trails[me] : null, h = t?.[t.length - 1];
+        hopMark.visible = h != null && !isSnake() && !!live[me]?.alive && riding() && jumps[me] > 0;
+        if (hopMark.visible) {
+          const [dx, dy] = DIRS[drawnDir()], x = h % n + 2 * dx, y = Math.floor(h / n) + 2 * dy;
+          hopMark.position.set(x - n / 2 + 0.5, 0.06, y - high / 2 + 0.5);
+          hopMark.material.color.setHex(cellFree(x, y) ? 0x8ce99a : 0xff6b6b);
+        }
+      }
+      if (clashMark) {
+        clashMark.visible = !!clash;
+        if (clash) { const [x, z] = at(clash.c); clashMark.position.set(x, 0.07, z); clashMark.rotation.y = now / 200; }
+      }
       trails.forEach((t, i) => {
         const pos = headPos(i, now), bike = bikes[i], tip = tips[i];
         if (isSnake()) {
@@ -1464,24 +1768,66 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         }
         if (!pos) { bike.visible = tip.visible = false; return; }
         const p = [pos[0] - n / 2 + 0.5, pos[1] - high / 2 + 0.5];
-        bike.visible = !!live[i]?.alive;
+        bike.visible = !!live[i]?.alive && (!ghost[i] || Math.floor(now / 85) % 2 === 0);   // #1202: respawn ghost blink
         bike.position.set(p[0], 0, p[1]);
         const [dx, dy] = DIRS[headDir(i)];
         bike.rotation.y = isSnake() ? Math.PI / 2 - facing(i, now) : Math.atan2(dx, dy);
+        if (!isSnake() && bike.visible && bike.userData.bodyMat) {   // #1201: boost flare, brake tail, slow-mo tint
+          const L = live[i] || {}, { bodyMat, color, tail } = bike.userData;
+          if (L.boosting) { bodyMat.emissive.copy(color); bodyMat.emissiveIntensity = 1.4 + 0.4 * Math.sin(now / 60); }
+          else if (slow?.[i]) { bodyMat.emissive.setHex(0x8ce99a); bodyMat.emissiveIntensity = 0.85; }
+          else { bodyMat.emissive.copy(color); bodyMat.emissiveIntensity = 0.35; }
+          if (tail) tail.visible = !!L.braking;
+        }
         if (isSnake() && riding() && live[i]?.alive && t.length) bike.rotation.y += sway((seq[i] ?? t.length) - t.length + t.length - 1 + Math.hypot(pos[0] - (t[t.length - 1] % n), pos[1] - Math.floor(t[t.length - 1] / n)));
+        if (isSnake() && bike.visible && bike.userData.boostAura) {   // #1262: glowing neck aura & body flare while boosting
+          const L = live[i] || {}, { boostAura, flesh: fm, skin: sm } = bike.userData, pulse_ = Math.sin(now / 55);
+          boostAura.visible = !!L.boosting;
+          if (L.boosting) boostAura.scale.setScalar(1 + 0.14 * pulse_);
+          if (fm) fm.emissiveIntensity = L.boosting ? 0.65 + 0.25 * pulse_ : 0.26;
+          if (sm) sm.emissiveIntensity = L.boosting ? 0.38 + 0.15 * pulse_ : 0.13;
+          if (bike.userData.bubble) bike.userData.bubble.visible = !!(shield[i] > 0);
+        }
         tip.visible = bike.visible && t.length > 0;
         if (tip.visible) segment(at(t[t.length - 1]), p, (m) => { tip.matrixAutoUpdate = false; tip.matrix.copy(m); });
       });
-      const myBike = me != null ? bikes[me] : null, counting = S.riders.stage === 'countdown';
-      you.visible = !!myBike?.visible;
-      if (you.visible) {
+      const myBike = me != null ? bikes[me] : null, counting = S.riders.stage === 'countdown', myAlive = me != null && !!live[me]?.alive;
+      you.visible = myAlive;
+      if (you.visible && myBike) {
         you.position.set(myBike.position.x, 0.06, myBike.position.z);
         you.scale.setScalar((counting ? 1.6 : 1) + 0.15 * Math.sin(now / 160));
+        const { ring: yr, pips } = you.userData;
+        if (yr) yr.material.color.setHex(savedAt[me] && now - savedAt[me] < 400 ? 0xffd166 : ghost[me] ? 0x8ecae6 : 0xffffff);
+        if (pips) {
+          const full = S.riders.grindFull || 25, frac = !isSnake() && full ? Math.min(1, (live[me]?.grind || 0) / full) : 0;
+          const lit = Math.round(frac * pips.length);
+          pips.forEach((p, k) => { p.visible = k < lit; });
+        }
       }
       arrow.visible = !!myBike?.visible && counting;
       if (arrow.visible) {
         arrow.position.copy(myBike.position); arrow.rotation.y = myBike.rotation.y;
         arrow.children[0].position.z = 1.3 + 0.35 * Math.abs(Math.sin(now / 220));
+      }
+      const aimCell = point && myAlive && S.riders.stage === 'ride' ? (point.held ? cellUnder(point.x, point.y) : point.cell) : null;
+      if (reticle) {   // #1264: ground target reticle at point.cell in point-to-steer mode
+        reticle.visible = !!aimCell;
+        if (aimCell) {
+          reticle.position.set(aimCell[0] - n / 2 + 0.5, 0.05, aimCell[1] - high / 2 + 0.5);
+          reticle.scale.setScalar(1 + 0.12 * Math.sin(now / 150));
+        }
+      }
+      if (predArrows.length) {   // #1266: ghosted direction arrows ahead of head for queued preds turns
+        let px = myBike?.position.x ?? 0, pz = myBike?.position.z ?? 0;
+        const showPred = !!myBike?.visible && S.riders.stage === 'ride' && preds.length > 0;
+        predArrows.forEach((m, idx) => {
+          const pr = showPred ? preds[idx] : null;
+          m.visible = !!pr;
+          if (!pr) return;
+          const [dx, dz] = DIRS[pr.dir];
+          px += dx * (idx === 0 ? 2.1 : 1.35); pz += dz * (idx === 0 ? 2.1 : 1.35);
+          m.position.set(px, 0.18, pz); m.rotation.y = Math.atan2(dx, dz);
+        });
       }
       // the first moments of a round: start close over your bike, then pull back to the whole arena
       camera.position.copy(base); look.copy(target);
@@ -1499,10 +1845,15 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const zoom = (zooming() || watching) && !!eye && !counting;
       if (zoom) {
         const part = zooming() ? zoomPart() : 0.55, clampTo = (v_, most) => Math.max(-most, Math.min(most, v_));
+        lastPart = part;
         close.set(clampTo(eye.position.x, (n / 2) * (1 - part)), 0, clampTo(eye.position.z, (high / 2) * (1 - part)));
         if (!zoomed) focus.copy(close); else focus.lerp(close, Math.min(1, dt * 8));
-        camera.position.copy(base).sub(target).multiplyScalar(part).add(focus);
-        look.copy(focus);
+      }
+      zoomBlend += ((zoom ? 1 : 0) - zoomBlend) * Math.min(1, dt * 7);
+      if (zoomBlend > 0.002) {
+        const curPart = 1 - (1 - lastPart) * zoomBlend;
+        look.lerpVectors(target, focus, zoomBlend);
+        camera.position.copy(base).sub(target).multiplyScalar(curPart).add(look);
       }
       zoomed = zoom;
       drawMap(zoom);
@@ -1521,16 +1872,29 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       if (map.width !== w || map.height !== h) { map.width = w; map.height = h; map.style.aspectRatio = `${w} / ${h}`; }
       g.fillStyle = '#10331fe6'; g.fillRect(0, 0, w, h);
       g.fillStyle = ORBS[10].color;
-      for (const [c, worth] of orbs) if (worth >= 5) g.fillRect((c % n) * cell - 1, Math.floor(c / n) * cell - 1, cell + 2, cell + 2);
+      const goldR = Math.max(3.2, cell * 1.6);
+      for (const [c, worth] of orbs) if (worth >= 5) {
+        g.beginPath(); g.arc(((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.5) * cell, goldR, 0, 6.283); g.fill();
+      }
       trails.forEach((t, i) => {
         if (!live[i]?.alive || !t.length) return;
         g.strokeStyle = colorOf(i); g.lineWidth = Math.max(2, cell * 1.2); g.beginPath();
         t.forEach((c, k) => g[k ? 'lineTo' : 'moveTo'](((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.5) * cell));
         g.stroke();
-        if (i === mine()) { const c = t[t.length - 1]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.5) * cell, 7, 0, 6.283); g.stroke(); }
+        const c = t[t.length - 1], hx = ((c % n) + 0.5) * cell, hy = (Math.floor(c / n) + 0.5) * cell;
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(hx, hy, Math.max(2.6, cell * 1.35), 0, 6.283); g.fill();
+        g.fillStyle = colorOf(i); g.beginPath(); g.arc(hx, hy, Math.max(1.8, cell * 0.9), 0, 6.283); g.fill();
+        if (i === mine()) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(hx, hy, 7, 0, 6.283); g.stroke(); }
       });
     }
-    function dispose() { stg.dispose(); renderer.dispose(); renderer.domElement.remove(); }
+    function dispose() {
+      disposeWorld();
+      segGeo.dispose();
+      goldRingGeo.dispose();
+      skinMap?.dispose(); skinMap = null;
+      for (const k of Object.keys(itemTex)) { itemTex[k].dispose(); delete itemTex[k]; }
+      stg.dispose(); renderer.dispose(); renderer.domElement.remove();
+    }
     if (S) build();
     // where board cell (x, y) is on screen, in the stage's own pixels
     const spot = new T.Vector3();
@@ -1590,6 +1954,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       g.strokeStyle = garden ? '#ffffff0d' : '#5b9dff44'; g.lineWidth = 1;
       for (let k = 0; k <= n; k += 4) { g.beginPath(); g.moveTo(k * cell, 0); g.lineTo(k * cell, canvas.height); g.stroke(); }
       for (let k = 0; k <= high; k += 4) { g.beginPath(); g.moveTo(0, k * cell); g.lineTo(canvas.width, k * cell); g.stroke(); }
+      drawArena(now);
       if (garden) {  // 🐍 orbs lie under the snakes, sized and coloured by what they're worth
         for (const [c, worth] of orbs) {
           const kind = orbKind(worth);
@@ -1619,12 +1984,33 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         }
         g.save(); g.strokeStyle = color; g.globalAlpha = alive || !riding() ? 1 : 0.35; g.lineWidth = cell * 0.45; g.lineJoin = g.lineCap = 'round';
         g.shadowColor = color; g.shadowBlur = cell * 1.5;
+        g.setLineDash(dashOf(i, cell));
+        // #2166.2 👻 fading trails: the oldest cells (the next to go) blink dim
+        const fade = S.riders.fade || 0, old = fade && t.length >= fade - 2 ? Math.min(8, t.length - 1) : 0;
+        if (old) {
+          g.save(); g.globalAlpha *= 0.25 + 0.2 * Math.sin(now / 120); g.shadowBlur = 0; g.beginPath();
+          for (let k = 0; k <= old; k++) { const c = t[k], x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell; k && adjacent(t[k - 1], c) ? g.lineTo(x, y) : g.moveTo(x, y); }
+          g.stroke(); g.restore();
+        }
         g.beginPath();
-        t.forEach((c, k) => { const x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell; k ? g.lineTo(x, y) : g.moveTo(x, y); });
+        // a 🌀 warp or 🦘 jump leaves a gap: lift the pen there
+        for (let k = old; k < t.length; k++) { const c = t[k], x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell; k > old && adjacent(t[k - 1], c) ? g.lineTo(x, y) : g.moveTo(x, y); }
         const pos = headPos(i, now);
         if (pos && alive) g.lineTo((pos[0] + 0.5) * cell, (pos[1] + 0.5) * cell);
-        g.stroke();
-        if (pos && alive) { g.fillStyle = '#fff'; g.fillRect((pos[0] + 0.15) * cell, (pos[1] + 0.15) * cell, cell * 0.7, cell * 0.7); }
+        g.stroke(); g.setLineDash([]);
+        if (pos && alive) {
+          const L = live[i] || {}, cx = (pos[0] + 0.5) * cell, cy = (pos[1] + 0.5) * cell, [dx, dy] = DIRS[headDir(i)];
+          if (L.boosting || slow?.[i]) {   // #1217: boost / slow-mo halo in 2D
+            g.strokeStyle = L.boosting ? color : '#8ce99a'; g.lineWidth = Math.max(2, cell * 0.22);
+            g.beginPath(); g.arc(cx, cy, cell * (L.boosting ? 0.85 + 0.15 * Math.sin(now / 60) : 0.85), 0, 6.283); g.stroke();
+          }
+          if (L.braking) {   // #1217: red tail glow when braking in 2D
+            g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(cx - dx * cell * 0.48, cy - dy * cell * 0.48, Math.max(2, cell * 0.26), 0, 6.283); g.fill();
+          }
+          if (ghost[i] && Math.floor(now / 85) % 2) g.globalAlpha *= 0.35;
+          if (shield[i] > 0) { g.strokeStyle = '#7be0ff'; g.lineWidth = Math.max(2, cell * 0.2); g.beginPath(); g.arc(cx, cy, cell * 0.95, 0, 6.283); g.stroke(); }
+          g.fillStyle = '#fff'; g.fillRect((pos[0] + 0.15) * cell, (pos[1] + 0.15) * cell, cell * 0.7, cell * 0.7);
+        }
         g.restore();
         ring2d(i, now);
       });
@@ -1632,6 +2018,26 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         for (const [worth, gx, gy, size_] of swallowing(now)) {
           const half_ = (cell * orbKind(worth).r * 1.15 * size_) / ORB_BEAD;
           g.drawImage(orbPicture(worth), (gx + 0.5) * cell - half_, (gy + 0.5) * cell - half_, half_ * 2, half_ * 2);
+        }
+      }
+      if (point && S.riders.stage === 'ride' && live[mine()]?.alive) {
+        const ac = point.held ? cellUnder(point.x, point.y) : point.cell;
+        if (ac) { g.save(); g.strokeStyle = '#ffe27abb'; g.lineWidth = Math.max(1.5, cell * 0.16); g.beginPath(); g.arc((ac[0] + 0.5) * cell, (ac[1] + 0.5) * cell, cell * 0.72, 0, 6.283); g.stroke(); g.restore(); }
+      }
+      if (preds.length && S.riders.stage === 'ride' && live[mine()]?.alive) {
+        const hPos = headAt(mine(), now);
+        if (hPos) {
+          let hx = (hPos[0] + 0.5) * cell, hy = (hPos[1] + 0.5) * cell;
+          g.save();
+          preds.forEach((pr, idx) => {
+            const [dx, dy] = DIRS[pr.dir];
+            hx += dx * cell * (idx === 0 ? 1.5 : 1.1); hy += dy * cell * (idx === 0 ? 1.5 : 1.1);
+            g.save(); g.translate(hx, hy); g.rotate(Math.atan2(dy, dx));
+            g.fillStyle = `rgba(255,226,122,${0.7 - idx * 0.16})`;
+            g.beginPath(); g.moveTo(cell * 0.45, 0); g.lineTo(-cell * 0.3, -cell * 0.32); g.lineTo(-cell * 0.3, cell * 0.32); g.closePath(); g.fill();
+            g.restore();
+          });
+          g.restore();
         }
       }
       drawRest(now);
@@ -1737,8 +2143,58 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         g.restore();
       }
     }
+    // #2166 neutral walls (🪨 rocks in the garden), 🌀 portals in coloured pairs, ⏩ speed strips
+    function drawArena(now) {
+      const n = cols(), garden = isSnake();
+      if (blocks.size) {
+        g.save(); g.fillStyle = garden ? '#7b828c' : '#3b4f8f'; g.strokeStyle = garden ? '#4a4f57' : '#8ecae6'; g.lineWidth = Math.max(1, cell * 0.12);
+        for (const c of blocks) {
+          const x = (c % n) * cell, y = Math.floor(c / n) * cell;
+          g.fillRect(x + cell * 0.06, y + cell * 0.06, cell * 0.88, cell * 0.88); g.strokeRect(x + cell * 0.1, y + cell * 0.1, cell * 0.8, cell * 0.8);
+        }
+        g.restore();
+      }
+      if (strips.size) {
+        g.save(); g.fillStyle = '#ffd16699';
+        for (const [c, d] of strips) {
+          const x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell, [dx, dy] = DIRS[d];
+          const shift = ((now / 250) % 1) * 0.3;
+          g.save(); g.translate(x + dx * cell * shift, y + dy * cell * shift); g.rotate(Math.atan2(dy, dx));
+          g.beginPath(); g.moveTo(cell * 0.4, 0); g.lineTo(-cell * 0.2, -cell * 0.4); g.lineTo(0, 0); g.lineTo(-cell * 0.2, cell * 0.4); g.closePath(); g.fill();
+          g.restore();
+        }
+        g.restore();
+      }
+      if (portals.size) {
+        const pairs = [...portals.keys()].filter((c) => c < portals.get(c));
+        g.save();
+        pairs.forEach((a, k) => {
+          for (const c of [a, portals.get(a)]) {
+            const x = (c % n + 0.5) * cell, y = (Math.floor(c / n) + 0.5) * cell;
+            g.strokeStyle = PAIR[k % PAIR.length]; g.lineWidth = Math.max(2, cell * 0.22);
+            g.beginPath(); g.arc(x, y, cell * 0.75, now / 300 + k, now / 300 + k + 4.5); g.stroke();
+            g.fillStyle = PAIR[k % PAIR.length] + '55'; g.beginPath(); g.arc(x, y, cell * 0.55, 0, 6.283); g.fill();
+          }
+        });
+        g.restore();
+      }
+    }
     function drawRest(now) {
       const n = cols();
+      const me = mine();
+      if (me != null && live[me]?.alive && riding() && jumps[me] > 0 && !isSnake()) {   // #2166.3 🦘 where a jump would land
+        const t = trails[me], h = t?.[t.length - 1];
+        if (h != null) {
+          const [dx, dy] = DIRS[drawnDir()], x = h % n + 2 * dx, y = Math.floor(h / n) + 2 * dy, ok = cellFree(x, y);
+          g.save(); g.setLineDash([cell * 0.25, cell * 0.2]); g.strokeStyle = ok ? '#8ce99acc' : '#ff6b6b99'; g.lineWidth = Math.max(1.5, cell * 0.14);
+          g.beginPath(); g.arc((x + 0.5) * cell, (y + 0.5) * cell, cell * 0.6, 0, 6.283); g.stroke(); g.restore();
+        }
+      }
+      if (clash) {   // #2166.17 where two of us are about to meet
+        const x = (clash.c % n + 0.5) * cell, y = (Math.floor(clash.c / n) + 0.5) * cell, r = cell * (0.5 + 0.1 * Math.sin(now / 80));
+        g.save(); g.strokeStyle = '#ff3b5c'; g.lineWidth = Math.max(2, cell * 0.2);
+        g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke(); g.restore();
+      }
       if (items.size) {  // 🎁 power-ups
         g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${Math.round(cell * 1.5)}px sans-serif`;
         for (const [c, kind] of items) {

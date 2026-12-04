@@ -29,6 +29,7 @@ UI.hearts = (() => {
     main.innerHTML = `<div class="hh">
       <div id="hhTable" class="table hh-table"><div id="hhSeats"></div><div id="hhTrick" class="hh-trick"></div></div>
       <div id="hhNote" class="hh-note"></div>
+      <p id="hhRulesNow" class="hint" aria-live="polite"></p>
       <div id="hhMoon" class="hh-moon" hidden></div>
       <p id="hhPassPreview" class="hint" hidden></p>
       <div id="hhHand" class="hh-hand"></div>
@@ -122,6 +123,19 @@ UI.hearts = (() => {
     // my hand, fanned; a new hand is dealt in, and the cards passed to me glow for the first trick
     const hand = $('hhHand'); hand.innerHTML = '';
     const legal = new Set(h.legal), passing = h.stage === 'pass' && !h.myPass && me != null;
+    const myPlay = h.stage === 'play' && S.turn === S.me.id && me != null;
+    const led = h.trick[0]?.[1]?.[1], suitNames = { C: 'clubs', D: 'diamonds', S: 'spades', H: 'hearts' };
+    const follows = led && h.hand.some((card) => card[1] === led);
+    const whyBlocked = (card) => {
+      if (!myPlay || legal.has(card)) return '';
+      if (h.first && !led && h.hand.includes('2C')) return 'The 2 of clubs must lead the first trick.';
+      if (follows && card[1] !== led) return `You must follow ${suitNames[led]}.`;
+      if (h.first && (card[1] === 'H' || card === 'QS')) return 'Hearts and the queen of spades cannot be played on the first trick while a non-penalty card is available.';
+      if (!led && !h.broken && card[1] === 'H') return 'Hearts cannot be led until broken unless you hold only hearts.';
+      return 'This card cannot be played now.';
+    };
+    const restrictions = [...new Set(h.hand.map(whyBlocked).filter(Boolean))];
+    $('hhRulesNow').textContent = h.stage === 'play' ? `Hearts ${h.broken ? 'broken' : 'not yet broken'}. ${restrictions.join(' ')}` : '';
     passPreview(h, passing);
     const got = new Set(h.received || []), newCards = Kit.fresh('hearts', h.hand), dealt = [];
     const gotKey = (h.received || []).join();
@@ -130,6 +144,8 @@ UI.hearts = (() => {
       const ok = passing ? true : legal.has(card);
       const b = ctx.el('button', 'card-btn' + ((passing ? chosen.includes(card) : ok && legal.size) ? ' ok' : '') + (got.has(card) ? ' got' : ''));
       b.append(face(card));
+      const reason = whyBlocked(card);
+      if (reason) { b.title = reason; b.setAttribute('aria-label', `${card}: ${reason}`); }
       b.disabled = !ok || (!passing && S.turn !== S.me.id);
       b.onclick = () => {
         if (passing) {

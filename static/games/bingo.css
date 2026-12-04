@@ -86,3 +86,10 @@ body.light .bgo-bar { background: linear-gradient(transparent, var(--bg) 35%); }
   .bgo-pw { width: 40px; height: 40px; font-size: 18px; }
   .bgo-banner { padding: 6px 10px; }
 }
+
+.bgo-mobile-called { display: none; }
+@media (max-width: 900px) {
+  .bgo-mobile-called { display: block; margin: .5rem 0; }
+  .bgo-mobile-called summary { cursor: pointer; font-weight: 700; }
+  .bgo-mobile-called .bgo-board { margin-top: .5rem; }
+}

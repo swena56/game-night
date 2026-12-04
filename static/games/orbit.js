@@ -58,6 +58,8 @@ UI.orbit = (() => {
         <button data-p="-1" aria-label="Less power">−</button><button data-p="1" aria-label="More power">+</button>
         <button class="og-mag" id="ogMag" aria-pressed="false" title="Spend ⭐ stardust: a tractor cup for this stroke">🧲 0</button>
         <button class="og-same" id="ogSame" hidden title="Aim and power of your last shot on this hole">↺ Same</button>
+        <button class="og-mag" id="ogShield" aria-pressed="false" hidden title="Once a game: the first black hole this stroke meets throws the probe back out">🛡️</button>
+        <span class="og-practice" id="ogPractice" hidden>🧪 <select id="ogGrav" aria-label="Gravity"><option value="0.5">Gravity ×0.5</option><option value="1">Gravity ×1</option><option value="1.5">Gravity ×1.5</option></select><button id="ogDoneP" type="button">Finish</button></span>
         <button class="og-go" id="ogGo">🚀 Launch</button>
       </div>
       <p id="ogHint" class="hint"></p></div>`;
@@ -205,11 +207,14 @@ UI.orbit = (() => {
     SND.launch(power); SND.whoosh(0); ctx.buzz?.(15);
     lastAim = { angle, power, hole: V.hole };
     const a = ((angle + 180) % 360 + 360) % 360 - 180;
-    ctx.quiet(ctx.act('launch', { angle: +a.toFixed(2), power: +power.toFixed(3), ...(magnet && dust() > 0 ? { magnet: true } : {}) }));
-    magnet = false;
+    ctx.quiet(ctx.act('launch', { angle: +a.toFixed(2), power: +power.toFixed(3), ...(magnet && dust() > 0 ? { magnet: true } : {}),
+      ...(shieldOn && V.shields?.[V.me] ? { shield: true } : {}) }));
+    magnet = false; shieldOn = false;
     controls();
   }
   const dust = () => (V && V.me != null ? V.dust?.[V.me] ?? 0 : 0);
+  let shieldOn = false;   // #2181.8 the shield armed for the next stroke
+  let myGhost = null;     // #2181.5 [[x, y], ...] of my last stroke on this hole
 
   // ---------- the view (#172)
   const stageSize = () => { const st = $('ogStage'); return Math.max(200, Math.min(st?.clientWidth || 400, st?.clientHeight || 400)); };
@@ -263,7 +268,7 @@ UI.orbit = (() => {
     if (V !== lastV) { lastV = V; readyAt = now + V.readyIn * 1000; if (V.clk) clk = { base: V.clk[0], wall: now + V.clk[1] * 1000 }; }
     const hk = `${V.hole}`;
     renderedAt = now;
-    if (hk !== holeKey) { holeKey = hk; anim = null; lastShot = V.shot?.id ?? null; aimFor = ''; cam.mode = 'auto'; viewBtns(); lastAim = null; replayShot = null; }
+    if (hk !== holeKey) { holeKey = hk; myGhost = null; anim = null; lastShot = V.shot?.id ?? null; aimFor = ''; cam.mode = 'auto'; viewBtns(); lastAim = null; replayShot = null; }
     if (dust() < 1) magnet = false;
     if (V.shot && V.shot.id !== lastShot) {
       lastShot = V.shot.id;
@@ -271,6 +276,7 @@ UI.orbit = (() => {
       const ago = V.shot.t + 0.9 - V.readyIn;
       if (ago < V.shot.t) anim = { shot: V.shot, t0: now - Math.max(0, ago) * 1000, ev: 0 };
       replayShot = V.shot;   // #1035
+      if (V.shot.o === V.me) myGhost = V.shot.path.map((q) => [q[1], q[2]]);   // #2181.5 my last stroke, to compare
     }
     // aim at the cup when your turn comes round
     const key = `${V.hole}:${V.me != null ? V.strokes[V.me] : ''}`;
@@ -313,6 +319,24 @@ UI.orbit = (() => {
       m.disabled = !myTurn() || n < 1; m.classList.toggle('on', magnet); m.setAttribute('aria-pressed', magnet ? 'true' : 'false');
       m.hidden = V.me == null;
     }
+    const shb = $('ogShield');
+    if (shb) {
+      const has = !!V.shields?.[V.me];
+      shb.hidden = V.me == null; shb.disabled = !myTurn() || !has;
+      shb.textContent = has ? (shieldOn ? '🛡️ ✅' : '🛡️') : '🛡️ used';
+      shb.classList.toggle('on', shieldOn); shb.setAttribute('aria-pressed', String(shieldOn));
+      if (!shb.dataset.wired) { shb.dataset.wired = 1; shb.onclick = () => { shieldOn = !shieldOn; controls(); }; }
+    }
+    const pr = $('ogPractice');
+    if (pr) {
+      pr.hidden = !V.practice || V.me == null;
+      if (!pr.dataset.wired) {
+        pr.dataset.wired = 1;
+        $('ogGrav').onchange = (e) => ctx.quiet(ctx.act('tune', { gravity: +e.target.value }));
+        $('ogDoneP').onclick = () => ctx.quiet(ctx.act('done', {}));
+      }
+      if (document.activeElement !== $('ogGrav')) $('ogGrav').value = String(V.gk ?? 1);
+    }
   }
 
   function card() {
@@ -333,7 +357,9 @@ UI.orbit = (() => {
       const nm = ctx.el('td', 'nm', nameOf(i)); nm.style.color = colorOf(i); row.append(nm);
       for (let h = 0; h < V.holes; h++) {
         const v = h < V.cards[i].length ? V.cards[i][h] : h === V.hole - 1 && !V.between ? V.strokes[i] || '' : '';
-        const p = V.pars[h], cell = ctx.el('td', v === '' ? '' : v < p ? 'under' : v > p ? 'over' : '', `${v}`);
+        const pn = h < V.cards[i].length ? V.pens?.[i]?.[h] : h === V.hole - 1 && !V.between ? V.penNow?.[i] : 0;   // #2181.19 penalties apart
+        const p = V.pars[h], cell = ctx.el('td', v === '' ? '' : v < p ? 'under' : v > p ? 'over' : '', `${v}${pn ? `⁽⁺${pn}⁾` : ''}`);
+        if (pn) cell.title = `${pn} penalty stroke${pn > 1 ? 's' : ''} included`;
         if (h === V.hole - 1 && !V.between && !V.done[i] && v !== '') cell.classList.add('live');
         row.append(cell);
       }
@@ -419,7 +445,8 @@ UI.orbit = (() => {
     return { V, fly, probes, now, tau, taken, mag, rocks: V.rocks.map((rk) => rockAt(rk, tau)), comets: (V.comets || []).map((cm) => ({ xy: cometAt(cm, tau), v: [cm[2], cm[3]] })),
       ahead: aiming ? V.rocks.filter((rk) => rk.length >= 6 && rk[2]).map((rk) => rockAt(rk, tau + 0.75)) : [],   // #1027
       rests: V.trail || [],                                                                                       // #1020
-      preview: canLaunch() || drag ? preview() : null, aim: { angle, power }, dragging: !!drag };
+      preview: canLaunch() || drag ? preview() : null, aim: { angle, power }, dragging: !!drag,
+      ghost: (canLaunch() || drag) && myGhost ? myGhost : null };
   }
 
   function events(now) {
@@ -435,6 +462,8 @@ UI.orbit = (() => {
       else if (kind === 'comet') { SND.comet(pan); if (mine) pop('🌠 Comet ride!', '#9ad8ff'); ctx.buzz?.(20); }
       else if (kind === 'fence') { SND.fence(pan); if (mine) pop('🧲 Tractor fence', '#7af0ff'); }
       else if (kind === 'magnet') SND.magnet();
+      else if (kind === 'assist') { SND.comet(pan); if (mine) pop('🪐 Gravity assist!', '#c9a7ff'); }
+      else if (kind === 'shield') { SND.fence(pan); if (mine) pop('🛡️ Shield! Thrown clear', '#7af0ff'); }
       else if (kind === 'lip') { SND.lip(pan); if (mine) pop('Lipped out!', '#ffb0b0'); }
       else if (kind === 'cup') {
         SND.cup(pan); if (mine) ctx.buzz?.([30, 40, 60]);
@@ -648,6 +677,10 @@ UI.orbit = (() => {
     trailGeo.setAttribute('position', new T.BufferAttribute(trailPos, 3));
     const trail = new T.Line(trailGeo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })); trail.frustumCulled = false; scene3.add(trail);
     const dotMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
+    const ghostGeo = new T.BufferGeometry(); ghostGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(600 * 3), 3));
+    const ghostLine = new T.Line(ghostGeo, new T.LineBasicMaterial({ color: 0xff9ad5, transparent: true, opacity: 0.5, depthWrite: false }));
+    ghostLine.frustumCulled = false; ghostLine.visible = false; scene3.add(ghostLine);
+    let ghostFor = null;
     const dots = Array.from({ length: 14 }, () => { const m = new T.Mesh(new T.SphereGeometry(0.11, 6, 4), dotMat); m.visible = false; scene3.add(m); return m; });
     const aimLine = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 1, 6), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8 })); aimLine.visible = false; scene3.add(aimLine);
     const bounceGeo = new T.BufferGeometry(); bounceGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(6), 3));
@@ -763,6 +796,13 @@ UI.orbit = (() => {
       for (let k = (sc.ahead || []).length; k < aheads.length; k++) aheads[k].visible = false;
       aheadMat.opacity = 0.18 + 0.12 * Math.sin(now / 200);
       // the aim guide: a dotted start of the flight, and a pull line while dragging
+      ghostLine.visible = !!sc.ghost;   // #2181.5
+      if (sc.ghost && ghostFor !== sc.ghost) {
+        ghostFor = sc.ghost;
+        const arr = ghostGeo.attributes.position.array, pts = sc.ghost.slice(0, 600);
+        pts.forEach(([x, y], k) => arr.set([x, 0.3, -y], k * 3));
+        ghostGeo.setDrawRange(0, pts.length); ghostGeo.attributes.position.needsUpdate = true;
+      }
       const pv = sc.preview;
       dots.forEach((d, k) => { d.visible = !!pv && k < pv.length; if (d.visible) d.position.copy(W(pv[k][0], pv[k][1], 0.35)); });
       // #1025: the bounce tick and a lip-out warning
@@ -878,6 +918,7 @@ UI.orbit = (() => {
         for (const q of sc.fly.path) { if (q[0] > sc.fly.tp) break; if (first || q[3]) { g.moveTo(q[1], q[2]); first = false; } else g.lineTo(q[1], q[2]); }
         g.lineTo(sc.fly.xy[0], sc.fly.xy[1]); g.stroke();
       }
+      if (sc.ghost) { g.save(); g.strokeStyle = '#ff9ad588'; g.lineWidth = 1.5 * px; g.setLineDash([4 * px, 4 * px]); g.beginPath(); sc.ghost.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.restore(); }
       if (sc.preview) { g.fillStyle = '#fff'; for (const [x, y] of sc.preview) { dot(x, y, 2 * px); g.fill(); } }
       if (sc.preview && V.me != null) {
         const [x, y] = V.pos[V.me], a = sc.aim.angle * Math.PI / 180, L = 0.6 + sc.aim.power * 3;

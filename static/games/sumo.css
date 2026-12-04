@@ -6,8 +6,14 @@
   display: flex; justify-content: center; align-items: center; background: #05040d; }
 .sm-stage canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; display: block; }
 .sm-stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid #ffffff55;
-  background: #ffffff10; pointer-events: none; }
+  background: #ffffff10; box-shadow: 0 0 0 6px #ffffff0d; pointer-events: none; transition: border-color .12s; }
+.sm-stick::before { content: ''; position: absolute; left: 50px; top: 50px; width: 20px; height: 20px; border-radius: 50%; border: 1px dashed #ffffff66; pointer-events: none; }
+.sm-stick.active { border-color: #8ecae6cc; }
 .sm-stick span { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: #ffffffaa; }
+.sm-thumb-dash { position: absolute; right: 12px; bottom: 12px; width: 52px; height: 52px; border-radius: 50%; border: 2px solid #8ecae688;
+  background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center;
+  z-index: 4; touch-action: none; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.sm-thumb-dash:active { transform: scale(0.92); background: rgba(42, 157, 244, 0.55); }
 body.focus .sm-stage { height: max(220px, calc(var(--room) - 155px)); }
 .sm-flash.dim { font-size: 16px; opacity: .8; letter-spacing: .02em; }
 .sm-ko { font-size: 12px; opacity: .8; margin-right: 6px; }

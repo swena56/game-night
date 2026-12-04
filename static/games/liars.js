@@ -21,6 +21,7 @@ UI.liars = (() => {
       <div id="lrPick" class="liar-pick">
         <div class="liar-qty"><button id="lrLess" aria-label="Fewer">−</button><b id="lrQty"></b><span>×</span><button id="lrMore" aria-label="More">+</button></div>
         <div id="lrFaces" class="liar-faces"></div>
+        <p id="lrBidRules" class="hint" aria-live="polite"></p>
         <div id="lrOdds" class="hint"></div>
         <div class="row liar-actions"><button id="lrGo" class="primary big">Bid</button><button id="lrLiar" class="big danger">🤥 Liar!</button><button id="lrExact" class="big">🎯 Exact</button></div>
       </div>
@@ -66,6 +67,19 @@ UI.liars = (() => {
       b.onclick = () => { face = f; if (!legal(qty, face) && l.bid) qty = l.bid[0] + (face > l.bid[1] ? 0 : 1); paint(); };
       faces.append(b);
     }
+    const callOptions = l.exact ? 'Liar or Exact' : 'Liar';
+    let rule;
+    if (!l.bid) rule = 'Opening bid: choose at least one die.';
+    else if (l.palifico) {
+      const minimum = l.bid[0] + 1;
+      rule = minimum <= l.total ? `Palifico: keep ${l.bid[1]}s and bid at least ${minimum}.`
+        : `Palifico: no higher count is possible; call ${callOptions}.`;
+    } else {
+      const minimum = l.bid[0] + (face > l.bid[1] ? 0 : 1);
+      rule = minimum <= l.total ? `For ${face}s, bid at least ${minimum}. The same count needs a higher face; a higher count may use any face.`
+        : `No legal raise on ${face}s; try another face or call ${callOptions}.`;
+    }
+    $('lrBidRules').textContent = `${rule} ${l.wild ? 'Ones are wild and count for every bid; ones cannot be bid.' : 'Ones are not wild and count only as ones.'}`;
     const ok = legal(qty, face);
     $('lrGo').disabled = !ok;
     $('lrGo').textContent = ok ? `Bid ${say(qty, face)}` : l.palifico && l.bid ? `🗿 Stay on ${l.bid[1]}s, raise the count` : 'Raise the bid';
@@ -171,7 +185,15 @@ UI.liars = (() => {
         : `🎯 ${caller?.name ?? '?'} called exactly ${say(sd.bid[0], sd.bid[1])}: there were ${sd.count}.`;
       show.append(ctx.el('b', '', title));
       const lost = sd.losers.map((id) => ctx.player(id)?.name ?? '?').join(', ');
-      show.append(ctx.el('div', 'hint left', `Lost a die: ${lost}`));
+      const wonCall = sd.kind === 'liar' ? sd.count < sd.bid[0] : sd.count === sd.bid[0];
+      const explanation = sd.kind === 'liar'
+        ? (wonCall ? 'The count was below the bid.' : 'The bid held, so the caller lost a die.')
+        : (wonCall ? 'The count was exact, so every other player lost a die.' : 'The count was not exact, so the caller lost a die.');
+      show.append(ctx.el('div', 'hint left', `${explanation} Lost a die: ${lost}.`));
+      const allDice = Object.values(sd.hands).flat();
+      const faces = allDice.filter(d => d === sd.bid[1]).length;
+      const wilds = sd.wild && sd.bid[1] !== 1 ? allDice.filter(d => d === 1).length : 0;
+      show.append(ctx.el('div', 'hint left', `Actual count: ${faces} matching ${sd.bid[1]}${wilds ? ` + ${wilds} wild ones` : sd.wild ? ' + 0 wild ones' : ''} = ${faces + wilds}.`));
       // a fresh call: every cup lifts in turn while the count of the bid face climbs
       const counter = ctx.el('div', 'liar-count');
       if (fresh && motionOK()) { counter.textContent = `0 of ${sd.bid[0]}`; show.append(counter); }
@@ -184,7 +206,10 @@ UI.liars = (() => {
         const name = ctx.el('span', 'liar-name', p?.name ?? '?'); name.style.color = p?.color ?? 'inherit';
         const dd = ctx.el('span', 'liar-dice');
         for (const d of dice) dd.append(die(d, d === sd.bid[1] || (sd.wild && d === 1) ? 'match' : 'dim'));
-        row.append(name, dd);
+        const faceCount = dice.filter(d => d === sd.bid[1]).length;
+        const wildCount = sd.wild && sd.bid[1] !== 1 ? dice.filter(d => d === 1).length : 0;
+        const counts = ctx.el('small', 'liar-match-count', `${faceCount} matching${sd.wild ? ` · ${wildCount} wild ones` : ''}`);
+        row.append(name, dd, counts);
         show.append(row);
       }
       if (sd.review?.length) {

@@ -50,7 +50,21 @@ FIRE_GOLD = 9                   # 🔥 a fire arrow doubles a 9 or a 10 and scor
 STREAK = 3                      # ✨ from the third gold (9+) in a row on, each gold is worth +1
 SLOW = 0.8                      # extra seconds a big shot spends in slow motion on screen
 SHOOTOFF_DIST = 70
-WINDS = {"calm": (0.4, 2.0, 0.05, 0.03), "breezy": (2.0, 6.0, 0.12, 0.06), "gusty": (4.0, 9.0, 0.20, 0.14)}
+WINDS = {"calm": (0.4, 2.0, 0.05, 0.03), "breezy": (2.0, 6.0, 0.12, 0.06), "gusty": (4.0, 9.0, 0.20, 0.14), "still": (0.4, 2.0, 0.0, 0.0)}
+# #2172 more fun
+COURSE_PLUS = {2: ("mixed", "drift"), 3: ("apple", "drift", "mixed"), 5: ("apple", "drift", "mixed", "balloons", "swing")}
+KIND_NAMES.update({"drift": "🎈 Drifting balloon", "mixed": "↔️ Mixed distances", "practice": "🧪 Practice"})
+DRIFT_A, DRIFT_P, DRIFT_PTS = 0.42, 6.0, 8          # the drifting balloon: a figure of eight across the face
+POP_R, POP_PTS, POP_SECS, POP_WARN = 0.085, 4, 6.0, 3.0   # ⏱ a bonus disc that shows for a few seconds (warned first)
+RAINBOW_PTS, GROUP_PTS = 4, 3                       # 🌈 three colours in one end; 🎯 the tightest group of the end
+BANDS = {10: "gold", 9: "gold", 8: "red", 7: "red", 6: "blue", 5: "blue", 4: "black", 3: "black", 2: "white", 1: "white"}
+FLETCH = ("classic", "fire", "ice", "neon", "royal")
+
+
+def drift_pos(q, age):
+    """Where the drifting balloon is `age` seconds into the end."""
+    t = 2 * math.pi * age / q["p"]
+    return q["cx"] + q["a"] * math.sin(t), q["cy"] + q["a"] * 0.45 * math.sin(2 * t)
 
 
 def flight(dist):
@@ -130,8 +144,13 @@ class Archery(Game):
         "aim_control": ("Darts controls", [("swipe", "Swipe first"), ("adjust", "Adjust and release")], "swipe"),
         "finish": ("Finish (301/501)", [("any", "Any finish"), ("double", "Double out")], "any"),
         "ends": ("Ends", [(3, "3"), (2, "2"), (5, "5")], 3),
-        "wind": ("Wind", [("breezy", "🍃 Breezy"), ("gusty", "🌬 Gusty"), ("calm", "🪶 Calm")], "breezy"),
+        "wind": ("Wind", [("breezy", "🍃 Breezy"), ("gusty", "🌬 Gusty"), ("calm", "🪶 Calm"), ("still", "🧘 Still: no gusts at all (learn the aim)")], "breezy"),
+        "amode": ("Archery play", [("match", "Match"), ("plus", "✨ Plus: drifting balloon, mixed distances, pop-up targets, colour and group bonuses"),
+                                   ("teams", "👥 Team relay: partners alternate (4 or 6)"), ("coop", "🤝 Co-op: one team score at the target"),
+                                   ("practice", "🧪 Practice range: pick the distance and wind")], "match"),
+        "bonus": ("Darts bonus numbers", [(False, "Off"), (True, "On (Count-Up): a rotating number scores double")], False),
     }
+    record_defaults = {"amode": "match", "bonus": False}   # #2172
 
     # -- setup
 
@@ -146,9 +165,18 @@ class Archery(Game):
             aim_control=self.s.get("aim_control") == "adjust",
         ) if mode in MODES else None
         if self.darts:
+            if self.s.get("bonus") and mode == "countup":
+                self.darts.bonus_on = True
+                self.darts.new_bonus()
             return
         n = len(self.seats)
         self.points = [0] * n
+        self.amode = self.s.get("amode", "match")
+        self.fletch = ["classic"] * n
+        self.pop = None
+        self.practice_dist, self.practice_wind = 30, None
+        if self.amode == "practice":
+            self.s = {**self.s, "ends": 5}
         self.xs = [0] * n               # dead-centre shots, the tie-break
         self.breath = [True] * n        # 🧘 still to use
         self.ends_log = []              # one row per end so far: points per seat
@@ -210,8 +238,16 @@ class Archery(Game):
         return bool(p and not p.eliminated)
 
     def course(self, end_no):
+        if getattr(self, "amode", "match") == "practice":
+            return "practice"
+        if getattr(self, "amode", "match") == "plus":
+            c = COURSE_PLUS.get(self.total_ends, COURSE_PLUS[3])
+            return c[(end_no - 1) % len(c)]
         c = getattr(self, "short_course", None) or COURSE.get(self.total_ends, COURSE[3])
         return c[(end_no - 1) % len(c)]
+
+    def teams_on(self):
+        return getattr(self, "amode", "match") == "teams" and len(self.seats) in (4, 6)
 
     def dist_of(self, end_no):
         d = getattr(self, "short_dists", None) or DISTS
@@ -241,12 +277,14 @@ class Archery(Game):
             here = [i for i in ((first + k) % n for k in range(n)) if self.present(i)]
             self.order = here * ARROWS
             self.kind = self.course(self.end_no)
-            self.dist = self.dist_of(self.end_no)
+            self.dist = self.practice_dist if self.kind == "practice" else self.dist_of(self.end_no)
         self.shots_done = 0
         self.arrows = []                 # {"o", "x", "y", "ax", "ay", "ring", "id"} (+ "cx" on a swinging end, "fire")
         self.end_pts = [0] * n
         self.fire = [True] * n           # 🔥 one fire arrow each an end
         lo, hi, bias, _ = self.wind_set
+        if self.kind == "practice" and getattr(self, "practice_wind", None):
+            lo, hi, bias, _ = WINDS[self.practice_wind]
         speed = rng.uniform(lo, hi)
         ang = rng.choice((0.0, math.pi)) + rng.uniform(-0.45, 0.45)      # mostly across the range
         self.wind = (round(speed * math.cos(ang), 2), round(speed * math.sin(ang) * 0.6, 2))
@@ -267,9 +305,20 @@ class Archery(Game):
                                     "r": BALLOON_R * (0.8 if gold else 1), "pts": GOLD_BALLOON_PTS if gold else BALLOON_PTS, "id": k})
         elif self.kind == "swing":
             self.swing = {"a": SWING_A, "p": SWING_P}
+        elif self.kind == "drift":     # 🎈 one balloon drifting in a figure of eight
+            self.prizes = [{"k": "drift", "cx": 0.0, "cy": round(rng.uniform(-0.15, 0.15), 3), "a": DRIFT_A, "p": DRIFT_P,
+                            "x": 0.0, "y": 0.0, "r": BALLOON_R, "pts": DRIFT_PTS, "id": 2, "move": True}]
+        # ⏱ #2172.8 on a Plus course, a bonus disc pops up for a few seconds, after a warning
+        self.pop = None
+        if getattr(self, "amode", "match") == "plus" and not shootoff:
+            a, r_ = rng.uniform(0, 2 * math.pi), rng.uniform(0.25, 0.5)
+            t0 = time.time() + rng.uniform(6, 14)
+            self.pop = {"x": round(r_ * math.cos(a), 3), "y": round(r_ * math.sin(a), 3), "r": POP_R, "pts": POP_PTS, "at": t0, "until": t0 + POP_SECS}
         side = "→ left to right" if self.wind[0] > 0 else "← right to left"
         what = {"apple": "🍎 An apple is up.", "balloons": "🎈 Balloons are up: +3 each, the gold one +6.",
-                "swing": "🪝 The target swings: lead it!", "shootoff": "One arrow each: closest to the middle wins."}[self.kind]
+                "swing": "🪝 The target swings: lead it!", "shootoff": "One arrow each: closest to the middle wins.",
+                "drift": f"🎈 A balloon drifts across the face: +{DRIFT_PTS}.", "mixed": "↔️ Each arrow at a different distance: 30, 50, 70 m.",
+                "practice": "🧪 Practice: pick the distance and wind for the next end."}[self.kind]
         if self.kind == "shootoff":
             self.room.add_log(f"🏹 Shoot-off: {' vs '.join(self.name_of(i) for i in self.order)} at {self.dist} m, wind {kmh(self.wind)} km/h {side}. {what}", "big")
             self.moment(f"🏹 SHOOT-OFF: {' vs '.join(self.name_of(i) for i in self.order)}", "gold", "fanfare")
@@ -287,6 +336,9 @@ class Archery(Game):
             return self.end_end(wait)
         i = self.order[self.shots_done]
         r = self.room
+        if self.kind == "mixed":      # ↔️ the archers' first arrows at 30 m, the second at 50, the third at 70
+            per = max(1, len(self.order) // ARROWS)
+            self.dist = DISTS[min(ARROWS - 1, self.shots_done // per)]
         r.begin_turn(self.seats[i])
         self.ready_at = time.time() + wait
         if wait:
@@ -298,8 +350,28 @@ class Archery(Game):
     # -- actions
 
     def act(self, p, a):
+        if a.get("type") == "fletch":      # 🎨 cosmetic fletchings / flights
+            if a.get("fletch") not in FLETCH or self.seat(p) is None:
+                raise GameError("Unknown style.")
+            fl = getattr(self, "fletch", None) or ["classic"] * len(self.seats)
+            fl[self.seat(p)] = a["fletch"]
+            self.fletch = fl
+            if self.darts:
+                self.darts.fletch = fl
+            return
         if self.darts:
             return self.darts.act(p, a)
+        if a.get("type") == "practice":      # 🧪 the range's distance and wind for the next end, or done
+            if getattr(self, "amode", "match") != "practice":
+                raise GameError("Only on the practice range.")
+            if a.get("done"):
+                return self.room.finish(None, "🧪 Practice over. Good shooting!", draw=True)
+            if a.get("dist") in DISTS:
+                self.practice_dist = a["dist"]
+            if a.get("wind") in WINDS:
+                self.practice_wind = a["wind"]
+            self.room.add_log(f"🧪 Next end: {self.practice_dist} m, {self.practice_wind or self.s.get('wind', 'breezy')} wind.", "info")
+            return
         if a.get("type") != "shoot":
             raise GameError("Unknown action.")
         if self.between:
@@ -362,7 +434,15 @@ class Archery(Game):
         if fire:
             self.fire[i] = False
         split = ring > 0 and any(math.hypot(x - s["x"], y - s["y"]) < SPLIT for s in self.arrows)
+        for q in self.prizes:          # 🎈 a drifting balloon: scored where it is when the arrow arrives
+            if q.get("move"):
+                q["x"], q["y"] = (round(v, 3) for v in drift_pos(q, (self.swing_age() if age is None else age) + fly))
         hit = [q for q in self.prizes if math.hypot(x - q["x"], y - q["y"]) < q["r"]]
+        now_ = time.time()
+        pop = getattr(self, "pop", None)
+        if pop and pop["at"] <= now_ <= pop["until"] and math.hypot(x - pop["x"], y - pop["y"]) < pop["r"]:
+            hit.append({"k": "pop", "x": pop["x"], "y": pop["y"], "r": pop["r"], "pts": pop["pts"], "id": 3})
+            self.pop = None
         gold = ring >= FIRE_GOLD
         base = (ring * 2 if gold else 0) if fire else ring
         bonus = 0
@@ -409,6 +489,10 @@ class Archery(Game):
                 self.moment(f"🍎 {nm} shoots the apple: {prize_note}", "gold", "fanfare", at=at)
             elif q["k"] == "gold":
                 self.moment(f"🎈 {nm} pops the GOLD balloon: {prize_note}", "gold", "fanfare", at=at)
+            elif q["k"] == "drift":
+                self.moment(f"🎈 {nm} pops the DRIFTING balloon: {prize_note}", "gold", "fanfare", at=at)
+            elif q["k"] == "pop":
+                self.moment(f"⏱ {nm} hits the pop-up target: {prize_note}", "good", "good", at=at)
         if split:
             self.award(self.seats[i], "split")
             self.moment(f"🏹 {nm} SPLITS AN ARROW", "cool", "boom", at=at)
@@ -420,7 +504,8 @@ class Archery(Game):
                      "breath": breath, "fire": fire, "bonus": bonus, "streak": self.streak[i], "t": t, "fly": fly, "slow": slow,
                      "ph": round(age, 3) if self.swing else None, "so": so}
         if hit:
-            self.prizes = [q for q in self.prizes if q not in hit]
+            ids = {q["id"] for q in hit}
+            self.prizes = [q for q in self.prizes if q["id"] not in ids]
         self.next_turn(t + HIT_PAUSE)
 
     # -- ends
@@ -457,6 +542,7 @@ class Archery(Game):
             r.turn = None
             r.deadline = time.time() + wait + END_PAUSE * 0.6
             return
+        self.end_bonuses(here)
         self.ends_log.append(list(self.end_pts))
         if here:
             best = max(here, key=lambda i: self.end_pts[i])
@@ -467,10 +553,51 @@ class Archery(Game):
         r.turn = None
         r.deadline = time.time() + wait + END_PAUSE
 
+    def end_bonuses(self, here):
+        """🌈 #2172.3 three different colours in one end; 🎯 #2172.4 the tightest group of three."""
+        if self.kind in ("shootoff", "practice") or getattr(self, "amode", "match") != "plus":
+            return
+        groups = {}
+        for i in here:
+            mine = [a for a in self.arrows if a["o"] == i]
+            bands = {BANDS.get(a["ring"]) for a in mine if a["ring"]}
+            if len(bands) >= 3:
+                self.points[i] += RAINBOW_PTS
+                self.end_pts[i] += RAINBOW_PTS
+                self.room.add_log(f"🌈 {self.name_of(i)}: three colours in one end, +{RAINBOW_PTS}.", "info")
+            on = [a for a in mine if a["ring"]]
+            if len(on) == ARROWS:
+                groups[i] = max(math.hypot(a["x"] - b["x"], a["y"] - b["y"]) for a in on for b in on)
+        if len(groups) >= 2 or (groups and len(self.seats) == 1):
+            best = min(groups.values())
+            win = [i for i, g in groups.items() if g == best]
+            if len(win) == 1:
+                w = win[0]
+                self.points[w] += GROUP_PTS
+                self.end_pts[w] += GROUP_PTS
+                self.room.add_log(f"🎯 {self.name_of(w)} shoots the tightest group ({round(best * 100)} cm): +{GROUP_PTS}.", "info")
+
     def after_end(self):
         r = self.room
         self.between = False
         here = [i for i in range(len(self.seats)) if self.present(i)]
+        am = getattr(self, "amode", "match")
+        if self.end_no >= self.total_ends and am == "practice":
+            return r.finish(None, "🧪 Practice over: " + ", ".join(f"{self.name_of(i)} {self.points[i]}" for i in here) + ".", draw=True)
+        if self.end_no >= self.total_ends and am == "coop" and not self.shootoff:
+            total = sum(self.points[i] for i in here)
+            goal = round(9.5 * ARROWS * self.total_ends * len(here))
+            ids = [self.seats[i] for i in here]
+            if total >= goal:
+                return r.finish(None, f"🤝 {total} points together (goal {goal}): the team wins!", team_winner_ids=ids)
+            return r.finish(None, f"🤝 {total} of {goal} together. Again?", draw=True)
+        if self.end_no >= self.total_ends and self.teams_on() and not self.shootoff:
+            tot = [sum(self.points[i] for i in here if i % 2 == t) for t in (0, 1)]
+            if tot[0] != tot[1]:
+                t = 0 if tot[0] > tot[1] else 1
+                ids = [self.seats[i] for i in here if i % 2 == t]
+                return r.finish(None, f"🏆 Team {' & '.join(self.name_of(i) for i in here if i % 2 == t)} wins the relay, {max(tot)} to {min(tot)}!", team_winner_ids=ids)
+            return r.finish(None, f"🤝 The teams tie on {tot[0]}.", draw=True)
         if self.end_no >= self.total_ends or (len(here) <= 1 and len(self.seats) > 1):
             if not here:
                 return r.finish(None, "Everyone left.")
@@ -566,6 +693,12 @@ class Archery(Game):
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),
             "standings": self.standings() if self.between and len(self.seats) > 1 else None,
             "range": {"ring": RING, "face": FACE, "aim": AIM, "appleR": APPLE_R, "fireGold": FIRE_GOLD, "swingA": SWING_A, "swingP": SWING_P},
+            "amode": getattr(self, "amode", "match"), "teams": self.teams_on(), "fletch": getattr(self, "fletch", []),
+            "move": {"age": round(self.swing_age(), 3)} if any(q.get("move") for q in self.prizes) else None,
+            "pop": ({**{k: v for k, v in self.pop.items() if k in ("x", "y", "r", "pts")}, "in": round(self.pop["at"] - time.time(), 2),
+                     "left": round(self.pop["until"] - time.time(), 2)} if getattr(self, "pop", None) and time.time() < self.pop["until"] else None),
+            "driftTable": [[d, round(drift(self.wind, d)[0] * 100), round(drift(self.wind, d)[1] * 100)] for d in DISTS],
+            "practice": {"dist": self.practice_dist, "wind": self.practice_wind} if getattr(self, "amode", "match") == "practice" else None,
         }}
 
     # -- bots: aim against the wind they expect, with a hand that shakes less the better they are

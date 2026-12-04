@@ -93,3 +93,6 @@
 .sc-cell.out { opacity: .25; color: #fff; text-shadow: 0 1px 2px #000; }
 .sc-cell.in { opacity: 1; border-color: #7dffb0; box-shadow: 0 0 0 2px #7dffb055; text-shadow: 0 1px 2px #fff8; }
 .sc-clear { font-size: 13px; padding: 4px 10px; }
+
+.sc-row { flex-wrap: wrap; }
+.sc-clue-text { font-size: .75rem; white-space: nowrap; }

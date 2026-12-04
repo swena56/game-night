@@ -301,4 +301,10 @@ class Euchre(TrickGame):
             t["moves"] = [{"card": c, "a": {"type": "discard", "card": c}} for c in self.hands[i]]
             t["note"] = f"You picked up {pretty(self.up)}. Tap a card to discard."
             t["turnText"] = "🗑️ Discard a card"
+        if self.trump:
+            left = "J" + SAME[self.trump]
+            t["scores"]["hint"] += (f" Left bower {pretty(left)} counts as {SUIT_NAME[self.trump]}, "
+                                      f"so it follows {SUIT_NAME[self.trump]}, not {SUIT_NAME[SAME[self.trump]]}.")
+            suits = "".join(s for s in "CDSH" if s != self.trump) + self.trump
+            t["hand"] = sorted(t["hand"], key=lambda c: (suits.index(self.suit_of(c)), self.power(c)))
         return t

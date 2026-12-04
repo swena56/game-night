@@ -223,7 +223,8 @@ UI.regatta = (() => {
 
   function take(d) {
     const was = snap?.st;
-    snap = { st: d.st, race: d.race, go: d.go, rt: d.rt, gr: d.gr, nx: d.nx, w: d.w, g: d.g, b: d.b, np: d.np, kg: d.kg || [] };
+    snap = { st: d.st, race: d.race, go: d.go, rt: d.rt, gr: d.gr, nx: d.nx, w: d.w, g: d.g, b: d.b, np: d.np, kg: d.kg || [],
+      ws: d.ws ?? -1, sb: d.sb || null, pa: d.pa || [], bp: d.bp || [] };   // #2182
     gotAt = performance.now();
     if (d.race !== trailRace) { trails = []; balls.clear(); trailRace = d.race; }
     // balls in flight: keep each one's own clock (the packet says how long it has flown)
@@ -298,6 +299,8 @@ UI.regatta = (() => {
     for (const [n, [i, t]] of v.results[v.results.length - 1].entries()) {
       const row = ctx.el('div', 'rg-res'); const nm = ctx.el('b', '', `${n + 1}. ${nameOf(i)}`); nm.style.color = colorOf(i);
       row.append(nm, ctx.el('span', '', t ? `${t.toFixed(1)} s` : 'still sailing'), ctx.el('span', '', `${snap.b[i][9]} pts`));
+      const res = v.results[v.results.length - 1][n], legs = res[2] || [];   // #2182.15 leg by leg, and how many tacks
+      if (legs.length) row.append(ctx.el('small', 'rg-legs', `legs ${legs.map((x, k) => (x - (k ? legs[k - 1] : 0)).toFixed(0)).join('/')} s · ⟲${res[3] ?? 0}${res[4] ? ' · 🕊️ +2' : ''}`));
       if (v.guns) row.append(ctx.el('span', 'rg-hits', `💥 ${snap.b[i][15] ?? 0}`));
       box.append(row);
     }
@@ -326,6 +329,8 @@ UI.regatta = (() => {
     M.forEach(([x, y], n) => { g.beginPath(); g.arc(X(x), Y(y), n === my ? 4.5 : 3, 0, 7); g.fillStyle = n === my ? '#ffd23f' : '#ff8a3a'; g.fill(); g.fillStyle = '#fff'; g.font = '9px system-ui'; g.fillText(String(n + 1), X(x) + 5, Y(y) + 3); });
     const [[fx0, fy], [fx1]] = v.course.finish; g.strokeStyle = my >= M.length ? '#ffd23f' : '#fff8'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(fx0), Y(fy)); g.lineTo(X(fx1), Y(fy)); g.stroke();
     for (const [x, y, on] of snap.kg) if (on) { g.fillStyle = '#c08040'; g.fillRect(X(x) - 2, Y(y) - 2, 4, 4); }
+    for (const [x, y, on] of snap.pa) if (on) { g.fillStyle = '#ff7ad9'; g.fillRect(X(x) - 2, Y(y) - 2, 4, 4); }
+    if (snap.sb) { g.fillStyle = '#e8d08a99'; g.beginPath(); g.ellipse(X(snap.sb[0]), Y(snap.sb[1]), Math.abs(X(snap.sb[0] + snap.sb[2]) - X(snap.sb[0])), Math.abs(Y(snap.sb[1] + snap.sb[3]) - Y(snap.sb[1])), 0, 0, 7); g.fill(); }
     // (#1186) gusts, and Black Jack's gun range while it isn't silenced
     for (const [gx, gy, gr] of snap.g || []) { g.beginPath(); g.arc(X(gx), Y(gy), Math.max(2, gr * k), 0, 7); g.fillStyle = '#9fd8ff33'; g.fill(); }
     if (snap.np && !(snap.np[3] > 0)) { g.beginPath(); g.arc(X(snap.np[0]), Y(snap.np[1]), (v.cannon?.[6] || 28) * k, 0, 7); g.strokeStyle = '#ff4a4a88'; g.setLineDash([3, 3]); g.lineWidth = 1; g.stroke(); g.setLineDash([]); }
@@ -347,8 +352,15 @@ UI.regatta = (() => {
     const nav = m && !m.place ? navOf(m) : null;
     $('rgNext').textContent = nav ? `${m.mark < v.course.marks.length ? `🟠 Buoy ${m.mark + 1}` : '🏁 Finish'} · ${Math.round(nav.dist)} m ${ARROWS[Math.round(wrap(nav.rel) / (Math.PI / 4) + 8) % 8]}${nav.upwind ? ' · upwind, zig-zag' : ''}` : '';
     $('rgTack').classList.toggle('rg-pulse', !!nav?.tackNow && snap.st === 'race');
-    $('rgSpd').textContent = m ? `${(m.v * 1.94).toFixed(1)} kn${m.gust ? ' 💨' : ''}${m.shadow ? ' 🌫' : ''}` : '';
-    const warn = $('rgWarn'), w = m && !m.place && snap.st === 'race' ? (m.stun > 0 ? '💥 Hit! Sails knocked flat' : m.irons ? '⚠ In irons! Turn away from the wind' : m.shadow ? '🌫 In a rival\'s wind shadow' : '') : '';
+    $('rgSpd').textContent = m ? `${(m.v * 1.94).toFixed(1)} kn${m.gust ? ' 💨' : ''}${m.shadow ? ' 🌫' : ''}${snap.bp[me()] ? ' 🩹' : ''}` : '';
+    // #2182.4 about to sail into the no-go wedge; #2182.9 the next wind shift; 🏝 in the shallows; 🩹 carrying a patch
+    const twa = m ? Math.abs(wrap(m.h - (snap.w[0] + Math.PI) - Math.PI)) * 180 / Math.PI : 180;
+    const shiftIn = snap.ws >= 0 ? Math.ceil(Math.max(0, snap.ws - el)) : -1;
+    const shoal = m && snap.sb && ((m.x - snap.sb[0]) / snap.sb[2]) ** 2 + ((m.y - snap.sb[1]) / snap.sb[3]) ** 2 < 1;
+    const w = m && !m.place && snap.st === 'race' ? (m.stun > 0 ? '💥 Hit! Sails knocked flat' : m.irons ? '⚠ In irons! Turn away from the wind'
+      : twa < (v.nogo || 38) + 8 ? '⚠ Nearly in the no-sail zone: bear away a little' : shoal ? '🏝 Aground in the shallows: half speed'
+        : m.shadow ? '🌫 In a rival\'s wind shadow' : shiftIn >= 0 && shiftIn <= 5 ? `🌬 Wind shift in ${shiftIn} s` : '') : '';
+    const warn = $('rgWarn');
     warn.hidden = !w; if (w && warn.textContent !== w) warn.textContent = w;
     if (m && snap.st === 'race' && m.irons && !wasIrons) SND.luff();   // (#1196) the sails flap as you go into irons
     wasIrons = !!(m && m.irons);
@@ -699,6 +711,8 @@ UI.regatta = (() => {
     // powder kegs: a barrel on its side in a gold ring
     const kegMs = [], kegMat = std(0x8a5a2a, { roughness: 0.7 }), bandMat = std(0x333333, { metalness: 0.6 });
     const kegRing = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
+    let barM = null;
+    const patchMs = [];
     function kegFor(k) {
       if (kegMs[k]) return kegMs[k];
       const g = new T.Group(), b = new T.Mesh(new T.CylinderGeometry(0.55, 0.55, 1.2, 12), kegMat); b.rotation.z = Math.PI / 2; b.position.y = 0.35; b.castShadow = !low; g.add(b);
@@ -850,6 +864,15 @@ UI.regatta = (() => {
           if (quiet && Math.random() < dt * 3) part('smoke', W(np[0], np[1], 3), { color: 0x444444, life: 2, s0: 1.5, s1: 5, a0: 0.5, v: new T.Vector3(0, 1.4, 0) });
         }
       }
+      // 🏝 #2182.8 the sandbar's shallows, 🩹 patches
+      if (sc.snap.sb) {
+        if (!barM) { barM = new T.Mesh(new T.CircleGeometry(1, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xe8d08a, transparent: true, opacity: 0.55, depthWrite: false })); scene3.add(barM); }
+        const [bx, by, rx, ry] = sc.snap.sb; barM.visible = true; barM.position.copy(W(bx, by, 0.15)); barM.scale.set(rx, 1, ry);
+      } else if (barM) barM.visible = false;
+      sc.snap.pa.forEach(([x, y, on], k) => {
+        const pm = patchMs[k] || (patchMs[k] = (() => { const g = new T.Group(); const c = new T.Mesh(new T.BoxGeometry(1.2, 0.3, 1.2), std(0xff7ad9)); c.position.y = 0.3; g.add(c); const r2 = new T.Mesh(new T.RingGeometry(1.5, 1.8, 28), kegRing); r2.rotation.x = -Math.PI / 2; r2.position.y = 0.1; g.add(r2); scene3.add(g); return g; })());
+        pm.visible = !!on; if (on) { const s2 = sea(x, y, t); pm.position.copy(W(x, y, s2.h)); pm.rotation.y = t * 0.4 + k; }
+      });
       sc.snap.kg.forEach(([x, y, on], k) => { const g = kegFor(k); g.visible = !!on; if (on) { const s = sea(x, y, t); g.position.copy(W(x, y, s.h)); g.rotation.y = t * 0.3 + k; g.rotation.x = Math.sin(t * 1.3 + k) * 0.15; } });
       for (const [id, f] of sc.balls) {
         let o = ballMs.get(id);

@@ -27,8 +27,8 @@
 .ic-wline > button { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 18px; flex: none; touch-action: manipulation; }
 .ic-slide { flex: 1; position: relative; padding-bottom: 14px; }
 .ic-slide input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); height: 28px; }
-.ic-zones { position: absolute; left: 8px; right: 8px; bottom: 0; height: 12px; display: flex; border-radius: 6px; overflow: hidden; pointer-events: none; }
-.ic-zones i { font-style: normal; font-size: 9px; line-height: 12px; color: #fff; text-align: center; overflow: hidden; white-space: nowrap; opacity: .85; }
+.ic-zones { position: absolute; left: 8px; right: 8px; bottom: 0; height: 14px; display: flex; border-radius: 6px; overflow: hidden; pointer-events: auto; cursor: pointer; }
+.ic-zones i { font-style: normal; font-size: 9px; line-height: 14px; color: #fff; text-align: center; overflow: hidden; white-space: nowrap; opacity: .9; }
 .ic-zone { text-align: center; font-size: 13px; color: var(--muted); }
 .ic-zone b { color: var(--text, #fff); }
 .ic-zone[data-z=draw] b { color: #2ec27e; } .ic-zone[data-z=guard] b { color: #6a9cf5; } .ic-zone[data-z=short] b { color: #e04848; }
@@ -49,8 +49,10 @@
 /* #187 live sweeping: the pad takes the controls' place while your stone slides */
 .ic-ctl.ic-sliding { opacity: 1; }
 .ic-ctl.ic-sliding > .ic-row { display: none; }
-.ic-pad { position: relative; width: 100%; min-height: 104px; border-radius: var(--radius); border: 2px dashed #ffd23f88; background: linear-gradient(180deg, #1c2a44, #142036);
+.ic-pads { display: flex; gap: 8px; }
+.ic-pad { position: relative; flex: 1; width: 100%; min-height: 104px; border-radius: var(--radius); border: 2px dashed #ffd23f88; background: linear-gradient(180deg, #1c2a44, #142036);
   color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+.ic-hard { flex: 0 0 38%; border-color: #f9731688; }
 .ic-pad:active { border-style: solid; border-color: #ffd23f; background: linear-gradient(180deg, #23365a, #1a2a48); }
 .ic-padtxt { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 26px; pointer-events: none; }
 .ic-padtxt b { font-size: 17px; letter-spacing: .06em; }
@@ -68,3 +70,12 @@
   .ic-stage { height: 52vh; }
   .ic-pad { min-height: 96px; }
 }
+/* #2171 more fun */
+.ic-extras { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ic-stam { position: relative; height: 18px; border-radius: 9px; background: #ffffff14; overflow: hidden; }
+.ic-stam i { position: absolute; left: 0; top: 0; bottom: 0; background: #22c55e; }
+.ic-stam b { position: relative; font-size: 11px; padding-left: 8px; }
+.ic-handles { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ic-handles .on { outline: 2px solid var(--accent); }
+.ic-tut { margin-top: 8px; font-size: 13px; }
+.ic-tut p { margin: 4px 0; }

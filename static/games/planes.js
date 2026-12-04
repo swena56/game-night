@@ -11,8 +11,17 @@ UI.planes = (() => {
   const finePointer = () => !!window.matchMedia?.('(pointer: fine)').matches;
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const FOLD = { dart: '🎯 Dart', glider: '🕊 Glider', stunt: '🌀 Stunt' };
-  const GOAL_ICON = { far: '📏', hoop: '⭕', blanket: '🎯', rings: '💫', air: '⏱' };
+  const FOLD = { dart: '🎯 Dart', glider: '🕊 Glider', stunt: '🌀 Stunt', kite: '🪁 Kite' };
+  const GOAL_ICON = { far: '📏', hoop: '⭕', blanket: '🎯', rings: '💫', air: '⏱', drift: '🧺' };
+  // #2180: the round's clock here (the 🧺 drifting blanket and the 🌬 breeze run on it)
+  let roundAt = 0;
+  const roundT = () => (V && (V.stage === 'play' || V.stage === 'settle') ? (performance.now() - roundAt) / 1000 : 0);
+  function blanketNow() {
+    const b = V.targets?.blanket; if (!b) return b;
+    if (V.goal !== 'drift') return b;
+    const [amp, per] = V.drift || [4, 9];
+    return [b[0], b[1] + amp * Math.sin((Math.PI * 2 * roundT()) / per)];
+  }
   const nameOf = (pid) => ctx?.player(pid)?.name ?? '?';
   const colorOf = (pid) => ctx?.player(pid)?.color ?? '#ccc';
   const mine = () => (V?.me ? V.fliers[V.me] : null);
@@ -45,7 +54,7 @@ UI.planes = (() => {
           <button class="pl-go" id="plGo">✈️ Throw</button>
         </div>
       </div>
-      <p id="plHint" class="hint"></p><p id="plKeys" class="hint pl-keys" hidden>Keys: ← → aim · ↑ ↓ power · W/S loft · 1/2/3 fold · C clip · V view · G wind aim · Space throw</p></div>`;
+      <p id="plHint" class="hint"></p><p id="plKeys" class="hint pl-keys" hidden>Keys: ← → aim · ↑ ↓ power · W/S loft · 1/2/3/4 fold · C clip · V view · G wind aim · Space throw</p></div>`;
     side.innerHTML = '<div class="panel"><h3>✈️ Points</h3><div id="plRace" class="pl-race"></div><div id="plFeed" class="pl-feed"></div></div>';
     $('plCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -93,7 +102,7 @@ UI.planes = (() => {
       if (k === 'ArrowLeft' || k === 'ArrowRight') yaw = clamp(yaw + (k === 'ArrowLeft' ? -1.5 : 1.5), -30, 30);
       else if (k === 'ArrowUp' || k === 'ArrowDown') power = clamp(power + (k === 'ArrowDown' ? -0.03 : 0.03), 0, 1);
       else if (k === 'w' || k === 'W' || k === 's' || k === 'S') pitch = clamp(pitch + (k.toLowerCase() === 'w' ? 2 : -2), -9, 48);
-      else if (k === '1' || k === '2' || k === '3') fold = ['dart', 'glider', 'stunt'][+k - 1];
+      else if (k === '1' || k === '2' || k === '3' || k === '4') fold = ['dart', 'glider', 'stunt', 'kite'][+k - 1];
       else if (k === 'c' || k === 'C') { if (mine()?.clip) clip = !clip; }
       else if (k === 'v' || k === 'V') cycleView();
       else if (k === 'g' || k === 'G') windAim = !windAim;
@@ -188,6 +197,7 @@ UI.planes = (() => {
       goAt = V.stage === 'count' ? now + V.startIn * 1000 : 0;
       endAt = V.stage === 'play' || V.stage === 'settle' ? now + V.timeLeft * 1000 : 0;
       if (V.busyIn) busyAt = Math.max(busyAt, now + V.busyIn * 1000 - 300);
+      if (V.stage === 'play' || V.stage === 'settle') roundAt = now - (V.elapsed || 0) * 1000;
     }
     const key = `${V.round}`;
     if (key !== roundKey) {
@@ -223,7 +233,13 @@ UI.planes = (() => {
     // an arrow for where the wind blows to, as seen from the throwing line (downrange is up the screen)
     const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
     const ix = ((Math.round(Math.atan2(wz, wx) / (Math.PI / 4)) % 8) + 8) % 8;
-    $('plWind').textContent = sp < 0.5 ? '🌬 still' : `🌬 ${Math.round(sp * 3.6)} km/h ${arrows[ix]}`;
+    let breeze = '';
+    if (V.breeze && (V.stage === 'play' || V.stage === 'settle')) {   // #2180.19 the breeze: forecast, then blowing
+      const t = roundT(), b = V.breeze, bi = ((Math.round(Math.atan2(b.w[1], b.w[0]) / (Math.PI / 4)) % 8) + 8) % 8;
+      if (t >= b.at - b.warn && t < b.at) breeze = ` · 🌬 breeze ${arrows[bi]} in ${Math.ceil(b.at - t)}s`;
+      else if (t >= b.at && t < b.at + b.secs) breeze = ` · 🌬 BREEZE ${arrows[bi]} ${Math.ceil(b.at + b.secs - t)}s`;
+    }
+    $('plWind').textContent = (sp < 0.5 ? '🌬 still' : `🌬 ${Math.round(sp * 3.6)} km/h ${arrows[ix]}`) + breeze;
   }
 
   function controls() {
@@ -234,6 +250,7 @@ UI.planes = (() => {
     $('plCtl').classList.toggle('pl-off', !(V.me && left() > 0 && V.stage !== 'between'));
     for (const b of $('plFolds').querySelectorAll('[data-f]')) b.classList.toggle('on', b.dataset.f === fold);
     const cb = $('plClip'); cb.disabled = !f?.clip; cb.classList.toggle('on', clip && !!f?.clip); cb.hidden = !V.me;
+    cb.title = V.clips === 'always' ? 'Paperclip: steady flight, no wobble or gust, but a little less glide (any throw) · C' : 'Paperclip: this throw flies true (once a game) · C';
     $('plLoft').textContent = `${Math.round(pitch)}°`;
     const lb = $('plLoftBar'); if (lb && +lb.value !== Math.round(pitch)) lb.value = Math.round(pitch);
     lb?.closest('.pl-loftbar')?.toggleAttribute('hidden', !(V.me && left() > 0 && V.stage !== 'between'));
@@ -294,14 +311,16 @@ UI.planes = (() => {
   }
 
   function hint() {
-    const t = S.phase !== 'playing' ? '' : V.stage === 'count' ? 'Get ready…'
+    const by = S.phase !== 'playing' && V.me ? V.fliers[V.me]?.byGoal : null;   // #2180.17 where my points came from
+    const t = S.phase !== 'playing' ? (by && Object.keys(by).length ? 'Your points: ' + Object.entries(by).map(([k, n]) => `${GOAL_ICON[k] || ''} ${n}`).join(' · ') : '') : V.stage === 'count' ? 'Get ready…'
       : V.stage === 'between' ? '' : !V.me ? 'Everyone throws at once: watch the planes fly.'
         : left() === 0 ? 'All your planes are thrown: watch the others land.'
           : { far: 'Longest throw: a glider thrown flat and hard goes furthest; ride a tail wind.',
               hoop: 'Through the hoop: a steady dart at low loft is easiest to aim. 60 points through, a little for close.',
               blanket: 'Land on the blanket: 50 in the middle. Gentler throws come down sooner.',
               rings: 'Through the rings: 20 each, +20 for all three. They get lower further out.',
-              air: 'Longest flight: a glider over the 🔥 grills hangs in the air. 10 points a second.' }[V.goal];
+              air: 'Longest flight: a glider over the 🔥 grills hangs in the air. 10 points a second.',
+              drift: 'Drifting blanket: it slides side to side. Throw where it will be when your plane comes down.' }[V.goal];
     if ($('plHint').textContent !== t) $('plHint').textContent = t;
   }
 
@@ -358,7 +377,7 @@ UI.planes = (() => {
     for (const l of landed) { const b = best[l.pid]; if (!b || l.shot.pts > b.shot.pts || (l.shot.pts === b.shot.pts && l.shot.land[0] > b.shot.land[0])) best[l.pid] = l; }
     for (const l of landed) l.best = best[l.pid] === l && l.shot.pts > 0;
     const aiming = canThrow() || !!swipe;
-    return { goal: V.goal, wind: V.wind, vents: V.vents, targets: V.targets, geo: V.geo, fly, landed, now, mult: V.mult,
+    return { goal: V.goal, wind: V.wind, vents: V.vents, targets: V.goal === 'drift' ? { ...V.targets, blanket: blanketNow() } : V.targets, geo: V.geo, fly, landed, now, mult: V.mult,
       preview: aiming ? preview() : null, windPreview: aiming && windAim ? preview(true, 1.6) : null, clip: clip && !!mine()?.clip,
       fold, swiping: !!swipe, myColor: V.me ? colorOf(V.me) : '#fff', view, watching: !V.me || left() === 0 };
   }
@@ -590,8 +609,8 @@ UI.planes = (() => {
           const cx = w / 2, k = w / 2 / R;
           [...gm.blanket].reverse().forEach((r, i) => { g.beginPath(); g.arc(cx, cx, r * k, 0, 7); g.fillStyle = ['#ffffff55', '#2f7fe866', '#ffd23f88', '#ffd23f'][i]; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); });
         });
-        const bl = new T.Mesh(new T.PlaneGeometry(2 * R, 2 * R), std(0xffffff, { map: bt, roughness: 0.95 })); bl.rotation.x = -Math.PI / 2; bl.position.set(t.blanket[0], 0.02, t.blanket[1]); bl.receiveShadow = true; props.add(bl);
-        const basket = new T.Mesh(new T.BoxGeometry(0.7, 0.45, 0.5), std(0xb8823f)); basket.position.set(t.blanket[0] + R + 0.6, 0.23, t.blanket[1] - R + 0.6); basket.castShadow = true; props.add(basket);
+        const bl = new T.Mesh(new T.PlaneGeometry(2 * R, 2 * R), std(0xffffff, { map: bt, roughness: 0.95 })); bl.rotation.x = -Math.PI / 2; bl.position.set(t.blanket[0], 0.02, t.blanket[1]); bl.userData.drift = 0; bl.receiveShadow = true; props.add(bl);
+        const basket = new T.Mesh(new T.BoxGeometry(0.7, 0.45, 0.5), std(0xb8823f)); basket.position.set(t.blanket[0] + R + 0.6, 0.23, t.blanket[1] - R + 0.6); basket.userData.drift = -R + 0.6; basket.castShadow = true; props.add(basket);
       }
     }
 
@@ -599,7 +618,7 @@ UI.planes = (() => {
     const planeGeo = {};
     function geoFor(f) {
       if (planeGeo[f]) return planeGeo[f];
-      const W = f === 'glider' ? 0.16 : f === 'stunt' ? 0.12 : 0.07, L = f === 'glider' ? 0.24 : 0.3, tip = f === 'stunt' ? 0.04 : 0;
+      const W = f === 'glider' ? 0.16 : f === 'stunt' ? 0.12 : f === 'kite' ? 0.15 : 0.07, L = f === 'glider' ? 0.24 : f === 'kite' ? 0.2 : 0.3, tip = f === 'stunt' ? 0.04 : 0;
       const keel = f === 'dart' ? -0.06 : -0.045;
       // #1074: each fold has its own silhouette: wings, a darker keel crease, and folded wingtips (glider down, stunt up)
       const v = [
@@ -728,6 +747,7 @@ UI.planes = (() => {
         else if (ring.scale.x !== 1) { ring.material.emissive.set(u.col); ring.material.emissiveIntensity = 0.25; ring.scale.setScalar(1); }
       }
       for (const c of props.children) if (c.userData.bob) c.position.y = 6.5 + Math.sin(now / 400) * 0.3;
+      if (sc.goal === 'drift' && sc.targets.blanket) for (const c of props.children) if (c.userData.drift != null) c.position.z = sc.targets.blanket[1] + c.userData.drift;   // 🧺
       // planes: in the air ones fly their path; landed ones lie in the grass where they came down
       const live = new Set();
       for (const f of sc.fly) {

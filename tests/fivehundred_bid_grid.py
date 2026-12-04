@@ -35,4 +35,12 @@ for n in (3, 4):
     assert next(c for c in view['bidGrid'] if c['a']['bid'] == '6S')['disabled'] is True
     game.act(player, {'type':'bid','bid':'10N'})
     assert game.contract == '10N' and game.stage == 'kitty'
+    player = room.players[room.turn]
+    assert 'only trump' in game.table(player, game.seat(player))['rankReference']
+    game.contract, game.trump = '7H', 'H'
+    ref = game.table(player, game.seat(player))['rankReference']
+    assert 'Jack of hearts' in ref and 'Jack of diamonds' in ref and 'counts as hearts' in ref
+    game.contract, game.trump = 'M', 'X'
+    ref = game.table(player, game.seat(player))['rankReference']
+    assert 'Misère' in ref and 'only trump' in ref and 'no tricks' in ref
 print('Five Hundred legal bidding grid checks passed')

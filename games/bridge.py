@@ -397,7 +397,7 @@ class Bridge(TrickGame):
             took = self.tricks[self.declarer] + self.tricks[self.dummy]
             contract = f"{bname(self.contract)}{' X' if self.dbl == 1 else ' XX' if self.dbl == 2 else ''} by {self.nm(self.declarer)} · {took}/{int(self.contract[0]) + 6}"
         auction = " · ".join(f"{self.nm(t)[:8]} {bname(c)}" for t, c in self.calls[-8:])
-        t = {"info": info, "trump": self.trump, "trumpLabel": "No trumps" if self.contract and not self.trump else None,
+        t = {"info": info, "auctionHistory": [{"seat": seat, "call": bname(call)} for seat, call in self.calls], "trump": self.trump, "trumpLabel": "No trumps" if self.contract and not self.trump else None,
              "banner": self.result if self.stage == "score" else contract,
              "trick": [[s, c] for s, c in self.trick], "last": self.last, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Points", "rows": [{"seat": s, "value": self.score[s], "sub": f"& {self.nm(s + 2)}"} for s in (0, 1)],

@@ -192,6 +192,9 @@ class Briscola(TrickGame):
              "piles": [{"cards": [self.brisc] if self.stock else [], "count": len(self.stock), "label": "Stock", "corner": True}],
              "scores": {"title": "Points", "rows": rows, "hint": "A 11 · 3 10 · K 4 · Q 3 · J 2. Over 60 wins."}}
         t.update(self.trick_view(p, i))
+        t["stockStatus"] = (f"Stock: {len(self.stock)} cards remain; draw replacements after the trick while stock lasts."
+                            if self.stock else
+                            f"Stock empty: no replacement draws after tricks. The turned marker was {pretty(self.brisc)}; {SUIT_NAME[self.trump]} remain briscola.")
         if t["moves"]:
             led = self.suit_of(self.trick[0][1]) if self.trick else None
             t["trickPreview"] = {

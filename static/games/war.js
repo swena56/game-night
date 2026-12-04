@@ -16,7 +16,9 @@ UI.war = CardTable.screen('war', {
     const card = (c) => (c[0] === 'T' ? '10' : c[0]) + suit[c[1]];
     const items = [...entries].reverse().map((entry) => {
       const line = ctx.el('li');
-      line.append(ctx.el('b', '', `Battle ${entry.battle} · ${name(entry.winner)} won ${entry.won.length}`));
+      const result = entry.winner == null ? `tied · ${entry.won.length} cards shared` : `${name(entry.winner)} won ${entry.won.length}`;
+      line.append(ctx.el('b', '', `Battle ${entry.battle} · ${result}`));
+      if (entry.shares) line.append(ctx.el('div', '', Object.entries(entry.shares).map(([seat, n]) => `${name(seat)}: ${n}`).join(' · ')));
       entry.rounds.forEach(({ up, down }, i) => {
         const plays = Object.entries(up).map(([seat, c]) => {
           const hidden = down[seat]?.map(card).join(' ');

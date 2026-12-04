@@ -68,6 +68,18 @@ g3 = pickle.loads(pickle.dumps(r)).game
 g3.play_key(1, "7S")
 check("pickle mid-trick then bonus", g3.score == [0, 10], g3.score)
 
+r, g = table(True)
+g.won = [["AS", "TH", "7C"], ["AD", "TC", "TS"]]
+g.last = {"winner": 1, "cards": []}
+g.giant_hand = [10, 20]
+g.end_hand()
+recap = g.view(g.pl(0))["bezique"]["handRecap"]
+check("hand recap separates aces, tens, last trick and giant bonus", recap == [
+    {"seat": 0, "aces": 1, "tens": 1, "last": 0, "giant": 10},
+    {"seat": 1, "aces": 1, "tens": 2, "last": 10, "giant": 20}])
+g.phase = 2
+check("empty stock phase explains strict follow", "Follow suit" in g.view(g.pl(0))["bezique"]["playPhase"])
+
 fired = games = 0
 for seed in range(18):
     random.seed(seed)

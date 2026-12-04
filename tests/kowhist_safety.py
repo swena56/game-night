@@ -36,4 +36,20 @@ check("no trick yet", "No trick yet" in n0, n0)
 check("safe once won", "Safe" in n1, n1)
 g.hands[0] = ["2C"]
 check("last card", "Last card" in g.table(ps[0], 0).get("note", ""))
+g.stage = "trump"
+g.chooser = 0
+room.turn = ps[0].id
+g.hands[0] = ["AS", "KS", "2H"]
+chooser_note = g.table(ps[0], 0)["note"]
+check("trump chooser sees private suit counts and high cards", "♠ 2 (A K)" in chooser_note and "♥ 1" in chooser_note, chooser_note)
+check("other players do not see chooser's hand summary", "Your new hand" not in g.table(ps[1], 1)["note"])
+g.knocked = [False, False, False]
+g.size = 3; g.tricks = [2, 1, 0]
+g.end_hand()
+recap = g.table(ps[0], 0)["handRecap"]
+check("hand recap shows tricks, elimination and next chooser", recap["rows"] == [
+    {"seat": 0, "tricks": 2, "knocked": False}, {"seat": 1, "tricks": 1, "knocked": False},
+    {"seat": 2, "tricks": 0, "knocked": True}] and recap["chooser"] == 0 and recap["nextSize"] == 2)
+g.deal()
+check("recap remains available through the next setup", g.table(ps[0], 0)["handRecap"] == recap)
 sys.exit(1 if fails else 0)

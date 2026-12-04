@@ -17,7 +17,7 @@
 UI.snowball = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null, rot = false;
   let keyDown = null, keyUp = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set();
-  let lastSeq = -1, flash = null, packAt = 0, lastCd = 0, sideAt = 0, drawnAt = 0, drawFails = 0;
+  let lastSeq = -1, flash = null, packAt = 0, btnOut = false, lastCd = 0, sideAt = 0, drawnAt = 0, drawFails = 0;
   const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   const ITEM = [null, { e: '🧊', n: 'Ice ball', col: '#7fd0ff', d: '2 hits + slows', long: 'throws a fast ball worth two hits that slows them' },
     { e: '☃️', n: 'Decoy', col: '#ffffff', d: 'soaks throws', long: 'drops a snowman that rivals\' throws go for' },
@@ -37,12 +37,18 @@ UI.snowball = (() => {
         <div class="sw-stick" id="swStick" hidden><span></span></div></div>
       <div class="sw-bar"><span id="swInfo" class="hint"></span><button id="swUse" class="sw-use" hidden></button><button id="swThrow" class="primary">❄️ Throw</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="swSeats"></div>
-      <p class="hint left" id="swHint">Drag anywhere to run, tap to throw. Hold ❄️ to pack a big one. Keyboard: WASD / arrows and Space.</p></div>`;
+      <p class="hint left" id="swHint">Drag anywhere to run, tap to throw. Hold ❄️ to pack a big one. Keyboard: WASD / arrows and Space.</p><div id="swRecap"></div><p class="hint left" id="swMore"></p></div>`;
     main.querySelector('.sw').style.touchAction = 'none';
     const btn = $('swThrow');
-    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch {} press(); });
-    btn.addEventListener('pointerup', (e) => { e.preventDefault(); release(); });
-    btn.addEventListener('pointercancel', () => release());
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); btnOut = false; try { btn.setPointerCapture(e.pointerId); } catch {} press(); });
+    btn.addEventListener('pointermove', (e) => {
+      if (!packAt) return;
+      const r = btn.getBoundingClientRect();
+      const out = e.clientX < r.left - 14 || e.clientX > r.right + 14 || e.clientY < r.top - 14 || e.clientY > r.bottom + 14;
+      if (out !== btnOut) { btnOut = out; renderSide(); }
+    });
+    btn.addEventListener('pointerup', (e) => { e.preventDefault(); if (btnOut) cancelPack(); else release(); btnOut = false; });
+    btn.addEventListener('pointercancel', () => { cancelPack(); btnOut = false; });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     const ub = $('swUse');
     ub.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); useGift(); });
@@ -57,6 +63,7 @@ UI.snowball = (() => {
       if (!drag) return;
       let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       const m = Math.hypot(dx, dy);
+      if (m <= 6 && !drag.moved) return;   // #1286: ignore tiny tap jitter before updating stick
       if (m > 10) drag.moved = true;
       if (m > STICK_PX) { dx *= STICK_PX / m; dy *= STICK_PX / m; }
       showStick(drag.x, drag.y, dx, dy);
@@ -74,6 +81,7 @@ UI.snowball = (() => {
       if (e.target?.closest?.('input, textarea, select')) return;
       if (KEYS[e.code]) { e.preventDefault(); keys.add(e.code); keyStick(); }
       else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); }
+      else if (e.code === 'Escape' && packAt) { e.preventDefault(); cancelPack(); }
       else if ((e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) { e.preventDefault(); useGift(); }
     };
     keyUp = (e) => {
@@ -138,8 +146,9 @@ UI.snowball = (() => {
     if (force || wait <= 0) sendStick();
     else if (!stickT) stickT = setTimeout(sendStick, wait);
   }
-  function press() { if (!playing() || packAt) return; packAt = performance.now(); ctx.input({ throw: 'down' }, true); renderSide(); }
-  function release() { if (!packAt) return; packAt = 0; if (playing()) ctx.input({ throw: 'up' }, true); renderSide(); }
+  function press() { if (!playing() || packAt) return; packAt = performance.now(); btnOut = false; ctx.input({ throw: 'down' }, true); renderSide(); }
+  function release() { if (!packAt) return; packAt = 0; btnOut = false; if (playing()) ctx.input({ throw: 'up' }, true); renderSide(); }
+  function cancelPack() { if (!packAt) return; packAt = 0; btnOut = false; if (playing()) ctx.input({ throw: 'cancel' }, true); renderSide(); }
   function tap() { if (playing()) ctx.input({ throw: 'tap' }, true); }
   function useGift() { const m = me() != null && snap ? snap.k[me()] : null; if (playing() && m?.[13]) ctx.input({ use: true }, true); }
 
@@ -160,11 +169,12 @@ UI.snowball = (() => {
   }
 
   function take(d) {
-    const was = snap?.st;
-    snap = { st: d.st, tl: d.tl, go: d.go, k: d.k, b: d.b, f: d.f, p: d.p, tp: d.tp, g: d.g || [], dc: d.dc || [], sl: d.sl || [], h: d.h || null };
+    const was = snap?.st, prevAmmo = me() != null && snap?.k?.[me()] ? snap.k[me()][6] : null;
+    snap = { st: d.st, tl: d.tl, go: d.go, k: d.k, b: d.b, f: d.f, fr: d.fr || [], p: d.p, tp: d.tp, g: d.g || [], dc: d.dc || [], sl: d.sl || [], h: d.h || null, cb: d.cb || {}, gn: d.gn || null, ot: d.ot || 0 };
     gotAt = performance.now();
     Object.assign(V(), { st: d.st, k: d.k, f: d.f, p: d.p });
     if (was === 'countdown' && d.st === 'play') ctx?.sfx?.('whoosh');
+    if (d.st === 'play' && prevAmmo != null && me() != null && d.k?.[me()]?.[6] > prevAmmo) SN.scoop();
     if (d.st !== 'play' && packAt) packAt = 0;
   }
 
@@ -173,7 +183,7 @@ UI.snowball = (() => {
   const OUT = { room: 'outdoor', send: 0.6 };
   function where(x, y) {
     const i = me(), m = i != null && disp[i] ? disp[i] : { x: 0, y: 0 };
-    const sx = rot ? y - m.y : x - m.x, d = Math.hypot(x - m.x, y - m.y);
+    const sx = rot ? -(y - m.y) : x - m.x, d = Math.hypot(x - m.x, y - m.y);
     return { pan: Math.max(-0.85, Math.min(0.85, sx / 8)), vol: 1 / (1 + d / 7) };
   }
   const snd = (fn, x, y) => window.Snd?.play((t, K) => { const w = x == null ? { pan: 0, vol: 1 } : where(x, y); fn(t, K, K.at({ ...OUT, pan: w.pan, vol: w.vol })); });
@@ -228,6 +238,8 @@ UI.snowball = (() => {
     crown: (mine) => snd((t, K, d) => { [784, 988, 1175, 1568].forEach((f, n) => K.mode(d, t + n * 0.06, mine ? f : f * 0.75, mine ? 0.07 : 0.04, 0.3)); }),
     // my own footsteps: a little crunch each step
     step: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: K.R(1800, 2800), q: 1.2, vol: 0.05, tau: 0.012 }); K.burst(d, t, { type: 'lowpass', f: 500, q: 0.7, vol: 0.06, tau: 0.02, buf: 'brown' }); }),
+    pack: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 2200, f1: 3600, q: 1.4, vol: 0.14, tau: 0.03, dur: 0.08 }); K.mode(d, t, 880, 0.04, 0.08); }),
+    scoop: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 1500, f1: 2400, q: 1.5, vol: 0.07, tau: 0.02, dur: 0.05 }); K.mode(d, t, 660, 0.02, 0.05); }),
   };
   // the wind over the snowfield, while the game runs
   const windBed = (K, dst) => {
@@ -243,20 +255,25 @@ UI.snowball = (() => {
   function onEvent(e) {
     const [, kind, ...a] = e, i = me();
     const at = (j) => (snap?.k?.[j] ? [snap.k[j][0], snap.k[j][1]] : [0, 0]);
+    if (kind === 'assist') { if (a[0] === i) { Kit.callout('🤝 Assist!', 'good', { ms: 900 }); ctx.sfx?.('pop'); } return; }   // #2176.9
     if (kind === 'throw') {
       SN.throw(a[0] === i || !!a[2], ...at(a[0]));
       if (a[0] === i) ctx.buzz?.(10);
       gl?.windup(a[0]);
     } else if (kind === 'hit') {
-      const [j, by, x, y, big] = a;
+      const [j, by, x, y, big, ballKind] = a;
       SN.splat(big, x, y, j === i);
-      gl?.hitKid(j, x, y);
+      gl?.hitKid(j, x, y, !!(big || ballKind === 1));
       (gl || flat)?.puff(x, y, big ? 30 : 18, colorOf(j));
       if (j === i) { ctx.buzz?.(big ? [40, 30, 60] : 35); gl?.shake(big ? 0.45 : 0.25); }
       else if (by === i) showFlash(big ? '💥 Big hit!' : '🎯 Hit!', 900);
     } else if (kind === 'splat') {
       SN.puff(a[2], a[0], a[1]);
       (gl || flat)?.puff(a[0], a[1], a[2] ? 16 : 9);
+    } else if (kind === 'deflect') {
+      SN.puff(a[3], a[1], a[2]);
+      gl?.sparkleAt(a[1], a[2], '#bfeaff');
+      (gl || flat)?.puff(a[1], a[2], a[3] ? 14 : 9, '#bfeaff');
     } else if (kind === 'fort') {
       SN.fort(a[3], a[1], a[2]); (gl || flat)?.puff(a[1], a[2], a[3] ? 20 : 12);
     } else if (kind === 'crumble') {
@@ -342,6 +359,29 @@ UI.snowball = (() => {
     }
     const hint = $('swHint');
     if (hint && v.extras && !hint.dataset.x) { hint.dataset.x = 1; hint.textContent = `Drag anywhere to run, tap to throw. Hold ❄️ to pack a big one. 🎁 Walk over a gift, then ✨ (or E): 🧊 ice ball = fast, 2 hits + slows; ☃️ decoy = rivals' throws go for it; 💦 slush = a puddle that bogs rivals down. 👑 From half time: outnumber rivals in the crown's ring until it fills (level: the holder at half speed) for +${v.crownPts ?? 1}, then it flies to a new hill. Hits knock the holder's ring back; snowed in there loses half of it. Keyboard: WASD / arrows, Space, E.`; }
+    // #2176.18 how everyone did: hits, assists, dodges, crowns (kept up to date; the headline at the end)
+    const rc = $('swRecap');
+    if (rc) {
+      const over = S.phase !== 'playing', key = JSON.stringify([over, snap.k.map((k) => [k[12], k[19], k[20], k[21], k[16]])]);
+      if (rc.dataset.key !== key) {
+        rc.dataset.key = key;
+        const t = ctx.el('table', 'sw-recap'), hd = ctx.el('tr');
+        for (const h of ['', '❄️', '🎯 Hits', '🤝', '💨 Dodges', '👑']) hd.append(ctx.el('th', '', h));
+        t.append(hd);
+        order.forEach((i) => {
+          const k = snap.k[i], tr = ctx.el('tr', i === v.me ? 'me' : '');
+          tr.append(ctx.el('td', '', ctx.player(v.seats[i])?.name ?? '—'), ...[k[12], k[19] ?? 0, k[20] ?? 0, k[21] ?? 0, k[16] ?? 0].map((n) => ctx.el('td', '', String(n))));
+          t.append(tr);
+        });
+        rc.replaceChildren(...(over ? [ctx.el('b', '', '🏁 How everyone did'), t] : [t]));
+      }
+    }
+    const more = $('swMore');
+    if (more && !more.dataset.x) {
+      more.dataset.x = 1;
+      more.textContent = [v.practice && '🎯 Practice range: the bots run and dodge but never throw.', v.heap && '🏔️ Stand on the heap in the middle to scoop snowballs fast (out in the open!).',
+        !v.regrow && '🏰 Forts stay down once knocked down.', 'Just thawed out? You can\'t be hit for a moment.', '⏱️ Level at the bell: overtime, the next point wins.'].filter(Boolean).join(' ');
+    }
     const mine = v.me != null ? snap.k[v.me] : null, b = $('swThrow');
     b.parentElement.hidden = v.me == null;
     if (!mine) return;
@@ -350,7 +390,7 @@ UI.snowball = (() => {
     const held = packAt ? (performance.now() - packAt) / 1000 : 0;
     b.classList.toggle('sw-big', held >= v.bigHold);
     b.classList.toggle('sw-packing', !!packAt);
-    b.textContent = packAt ? (held >= v.bigHold ? '⛄ Big one!' : '❄️ Packing…') : `❄️ Throw ${'●'.repeat(mine[6])}${'○'.repeat(Math.max(0, v.ammoMax - mine[6]))}`;
+    b.textContent = packAt ? (btnOut ? '↩️ Cancel' : held >= v.bigHold ? '⛄ Big one!' : '❄️ Packing…') : `❄️ Throw ${'●'.repeat(mine[6])}${'○'.repeat(Math.max(0, v.ammoMax - mine[6]))}`;
     const u = $('swUse'), it = ITEM[mine[13]];
     u.hidden = !it; u.disabled = b.disabled;
     if (it && u.dataset.k !== String(mine[13])) {
@@ -408,6 +448,8 @@ UI.snowball = (() => {
     const d = Math.hypot(b[2] - b[0], b[3] - b[1]), top = 0.8 + d * 0.18;
     return { x: b[0] + (b[2] - b[0]) * f, y: b[1] + (b[3] - b[1]) * f, h: 1.0 * (1 - f) + 4 * top * f * (1 - f), f };
   }
+  // a throw by me or my side (its shadow is told apart from a rival's)
+  const friendly = (b) => { const v = V(), i = v.me; return i != null && (b[7] === i || (v.teams && v.team[b[7]] === v.team[i])); };
   const nearMe = (b, now) => {
     const i = me(); if (i == null || b[7] === i) return false;
     const [x, y] = pos(i, now);
@@ -420,22 +462,27 @@ UI.snowball = (() => {
     const v = V(), i = me();
     if (i == null || !playing() || snap.st !== 'play') return null;
     const k = snap.k[i], it = k?.[13];
-    if (!it || k[8] > 0 || k[9] > 0) return null;
+    if ((!it && !packAt) || k[8] > 0 || k[9] > 0) return null;
     const [x, y] = pos(i, now);
     let fx = k[4], fy = k[5];
     if (Math.hypot(stick[0], stick[1]) > 0.2) { const m = Math.hypot(stick[0], stick[1]); fx = stick[0] / m; fy = stick[1] / m; }
-    if (it === 2) return { x: x + fx * 0.9, y: y + fy * 0.9, r: 0.55, col: '#ffffff' };
+    if (!packAt && it === 2) return { x: x + fx * 0.9, y: y + fy * 0.9, r: 0.55, col: '#ffffff' };
     const foe = (j) => (v.teams ? v.team[j] !== v.team[i] : j !== i);
     const cands = [];
     snap.k.forEach((o, j) => { const p = ctx.player(v.seats[j]); if (j !== i && p && !p.eliminated && foe(j)) cands.push([...pos(j, now), 1]); });
     for (const d of snap.dc) if (foe(d[3])) cands.push([d[1], d[2], 0.6]);
     let best = null, bs = 1e9;
-    for (const [cx, cy, pull] of cands) {
-      const d = Math.hypot(cx - x, cy - y) || 1e-6, s = d * ((cx - x) * fx / d + (cy - y) * fy / d > 0.5 ? 1 : 1.8) * pull;
-      if (s < bs) { bs = s; best = [cx, cy]; }
+    if (v.aim !== 'manual') {
+      for (const [cx, cy, pull] of cands) {
+        const d = Math.hypot(cx - x, cy - y) || 1e-6, s = d * ((cx - x) * fx / d + (cy - y) * fy / d > 0.5 ? 1 : 1.8) * pull;
+        if (s < bs) { bs = s; best = [cx, cy]; }
+      }
     }
     if (!best) best = [x + fx * 7, y + fy * 7];
-    return { x: clamp(best[0], -v.aw, v.aw), y: clamp(best[1], -v.ah, v.ah), r: it === 3 ? v.slushR || 1.6 : v.splash[0], col: ITEM[it].col };
+    const big = packAt && (now - packAt) / 1000 >= v.bigHold;
+    const r = packAt ? (big ? v.splash[1] : v.splash[0]) : it === 3 ? v.slushR || 1.6 : v.splash[0];
+    const col = packAt ? (big ? '#ffd23f' : '#7fd0ff') : ITEM[it].col;
+    return { x: clamp(best[0], -v.aw, v.aw), y: clamp(best[1], -v.ah, v.ah), r, col };
   }
 
   function loop(now) {
@@ -460,7 +507,7 @@ UI.snowball = (() => {
     if (!small && mine && snap.st === 'play' && mine[8] > 0) small = `🧊 ${Math.ceil(mine[8] - (now - gotAt) / 1000)}`;
     $('swFlash').hidden = !small; $('swFlash').textContent = small;
     const tl = timeLeft(now);
-    $('swClock').textContent = v.teams ? `⏱ ${clock(tl)} · 🔴 ${snap.tp?.[0] ?? 0}–${snap.tp?.[1] ?? 0} 🔵` : `⏱ ${clock(tl)}`;
+    $('swClock').textContent = (snap.ot ? '⏱️ OVERTIME ' : '') + (v.teams ? `⏱ ${clock(tl)} · 🔴 ${snap.tp?.[0] ?? 0}–${snap.tp?.[1] ?? 0} 🔵` : `⏱ ${clock(tl)}`);
     $('swClock').classList.toggle('sw-hurry', snap.st === 'play' && tl <= 10);
     $('swPips').textContent = mine ? '💙'.repeat(Math.max(0, v.pips - mine[7])) + '🤍'.repeat(mine[7]) : '';
     const h = snap.h, cr = $('swCrown');
@@ -474,9 +521,11 @@ UI.snowball = (() => {
       else if (h[3] === 1) ct = '👑 ⚔️ tied — push them out';
       else if (h[1] >= 0 && h[2] > 0.02) ct = h[1] === mineSide ? `👑 ${who === 'You' ? 'Hold on' : who} ${pc}${h[3] === 2 ? ' ⚔️' : ''}` : `👑 ${who} ${pc} — hit them!`;
       else ct = '👑 Get on the hill!';
+      const banked = mineSide >= 0 && snap.cb?.[mineSide] ? Math.round(snap.cb[mineSide] * 100) : 0;
+      if (h[0] && h[1] !== mineSide && banked > 1) ct += ` · banked ${banked}%`;
     }
     if (cr.textContent !== ct) cr.textContent = ct;
-    if (packAt) { const big = (now - packAt) / 1000 >= v.bigHold; if (big !== loop.big) { loop.big = big; renderSide(); } } else loop.big = undefined;
+    if (packAt) { const big = (now - packAt) / 1000 >= v.bigHold; if (big !== loop.big) { if (big) SN.pack(); loop.big = big; renderSide(); } } else loop.big = undefined;
   }
 
   // a frame that throws must not freeze the game behind a stuck picture (#178): log it, and after a few in a row
@@ -552,18 +601,26 @@ UI.snowball = (() => {
     }
     // forts: a wall of snow bricks with a crenellated top; they shrink as they take hits
     const fortMat = new T.MeshStandardMaterial({ color: 0xeef5ff, roughness: 0.75 });
+    const fortCrackMat = new T.MeshBasicMaterial({ color: 0x5c7a99 });
     const forts = v0.forts.map(([x, y, horiz]) => {
       const g = new T.Group(); g.position.set(x, 0, y); g.rotation.y = horiz ? 0 : Math.PI / 2;
       const wall = new T.Mesh(new T.BoxGeometry(v0.fortLen, 1, v0.fortThick), fortMat);
       wall.position.y = 0.5; wall.castShadow = !low; wall.receiveShadow = true; g.add(wall);
+      const merlons = [];
       for (let k = 0; k < 4; k++) {
         const c = new T.Mesh(new T.BoxGeometry(0.34, 0.26, v0.fortThick * 1.05), fortMat);
         c.position.set(-v0.fortLen / 2 + 0.25 + k * (v0.fortLen - 0.5) / 3, 1.13, 0); c.castShadow = !low; g.add(c);
+        merlons.push(c);
       }
+      const cracks = [-0.28, 0.22].map((off, ci) => {
+        const cr = new T.Mesh(new T.BoxGeometry(0.06, 0.58, v0.fortThick * 1.04), fortCrackMat);
+        cr.position.set(off * v0.fortLen, 0.46, 0); cr.rotation.z = ci ? 0.26 : -0.3; cr.visible = false; g.add(cr);
+        return cr;
+      });
       const rubble = new T.Mesh(new T.SphereGeometry(1, 10, 6), lumpMat);
       rubble.scale.set(v0.fortLen / 2, 0.22, v0.fortThick); rubble.visible = false; g.add(rubble);
       field.add(g);
-      return { g, rubble, h: 1 };
+      return { g, wall, merlons, cracks, rubble, h: 1 };
     });
     // fresh-snow patches: sparkly mounds that shrink as giants are rolled from them
     const patchMat = new T.MeshStandardMaterial({ color: 0xf7fcff, emissive: 0x7fc4ff, emissiveIntensity: 0.35, roughness: 0.3 });
@@ -606,9 +663,11 @@ UI.snowball = (() => {
     const shadowMat = new T.MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: 0.22, depthWrite: false });
     const discGeo = new T.CircleGeometry(1, 24), KID = 1.25;   // drawn a bit bigger than the body, to read on a phone
     // #178 ⛸️ the frozen pond: glossy blue ice with a snowy rim
+    let pondMat = null;
     if (v0.ice) {
       const [cx, cy, rx, ry] = v0.ice;
-      const pond = new T.Mesh(new T.CircleGeometry(1, 48), new T.MeshStandardMaterial({ color: 0xa9dcff, roughness: low ? 0.25 : 0.06, metalness: 0.05, emissive: 0x16466e, emissiveIntensity: 0.18 }));
+      pondMat = new T.MeshStandardMaterial({ color: 0xa9dcff, roughness: low ? 0.25 : 0.06, metalness: 0.05, emissive: 0x16466e, emissiveIntensity: 0.18 });
+      const pond = new T.Mesh(new T.CircleGeometry(1, 48), pondMat);
       pond.rotation.x = -Math.PI / 2; pond.position.set(cx, 0.008, cy); pond.scale.set(rx, ry, 1); pond.receiveShadow = true; field.add(pond);
       const rim = new T.Mesh(new T.RingGeometry(0.97, 1.06, 48), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
       rim.rotation.x = -Math.PI / 2; rim.position.set(cx, 0.012, cy); rim.scale.set(rx, ry, 1); field.add(rim);
@@ -633,6 +692,18 @@ UI.snowball = (() => {
       if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { const g = tex.image.getContext('2d'); if (g) { emojiDraw(e)(g, 64); tex.needsUpdate = true; } }).catch(() => {});
       return (emojiTex[e] = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
     };
+    const hitMats = {};
+    const hitBadgeMat = (dbl) => {
+      const key = dbl ? '2x' : '+1';
+      if (hitMats[key]) return hitMats[key];
+      const tex = canvasTex(T, 64, (g, n) => {
+        g.clearRect(0, 0, n, n);
+        g.font = `900 ${dbl ? 34 : 30}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineWidth = 6; g.strokeStyle = '#0c1628'; g.strokeText(key, n / 2, n / 2);
+        g.fillStyle = dbl ? '#ffd23f' : '#bfeaff'; g.fillText(key, n / 2, n / 2);
+      });
+      return (hitMats[key] = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    };
     // 👑 the hill: a gold ring with a faint gold floor and a beacon of light over it, a ring that fills for whoever
     // holds it; the crown itself (on the field, not the hill) floats over the hill, sits over its holder's head, or
     // flies to the next hill, where a pulsing ring shows ahead of time where it will land (#181–#183)
@@ -645,6 +716,11 @@ UI.snowball = (() => {
     const beam = new T.Mesh(new T.CylinderGeometry(0.55, (v0.hillR || 1.5) * 0.85, 7, 24, 1, true), beamMat); beam.position.y = 3.5; hill.add(beam);
     const holdMat = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide });
     const holdRing = new T.Mesh(new T.RingGeometry(1.02, 1.22, 48, 1, Math.PI / 2, Math.PI * 2), holdMat); holdRing.rotation.x = -Math.PI / 2; holdRing.position.y = 0.035; holdRing.scale.setScalar(v0.hillR || 1.5); hill.add(holdRing);
+    // #2176.10 the refill heap in the open, #2176.11 where the next gift lands
+    const heapMesh = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.9, emissive: 0x9fd3ff, emissiveIntensity: 0.25 }));
+    heapMesh.scale.set(v0.heapR || 0.9, 0.35, v0.heapR || 0.9); heapMesh.visible = !!v0.heap; if (v0.heap) heapMesh.position.set(v0.heap[0], 0, v0.heap[1]); field.add(heapMesh);
+    const giftNextMat = new T.MeshBasicMaterial({ color: 0xff7ad9, transparent: true, opacity: 0.6, depthWrite: false, side: T.DoubleSide });
+    const giftNext = new T.Mesh(new T.RingGeometry(0.45, 0.6, 32), giftNextMat); giftNext.rotation.x = -Math.PI / 2; giftNext.visible = false; field.add(giftNext);
     const nextMat = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.6, depthWrite: false });
     const nextRing = new T.Mesh(new T.RingGeometry(0.86, 1, 48), nextMat); nextRing.rotation.x = -Math.PI / 2; nextRing.visible = false; field.add(nextRing);
     const goldMat = new T.MeshStandardMaterial({ color: 0xffc83d, metalness: 0.75, roughness: 0.3, emissive: 0x7a5200, emissiveIntensity: 0.6 });
@@ -653,8 +729,9 @@ UI.snowball = (() => {
     for (let n = 0; n < 5; n++) { const a = n / 5 * 6.283, c = new T.Mesh(new T.ConeGeometry(0.07, 0.2, 5), goldMat); c.position.set(Math.cos(a) * 0.32, 0.2, Math.sin(a) * 0.32); crown.add(c); }
     const crownAt = { x: v0.hill?.[0] ?? 0, y: v0.hill?.[1] ?? 0, h: 2.2 };
     // ✨ where a gift goes: a reticle at the ice ball's / slush bomb's landing spot, a ghost ring where a decoy stands
-    const aimMat = new T.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.75, depthWrite: false });
-    const aimRing = new T.Mesh(new T.RingGeometry(0.82, 1, 32), aimMat); aimRing.rotation.x = -Math.PI / 2; aimRing.visible = false; field.add(aimRing);
+    const aimMat = new T.LineDashedMaterial({ color: 0x7fd0ff, dashSize: 0.24, gapSize: 0.16, transparent: true, opacity: 0.85, depthWrite: false });
+    const aimPts = Array.from({ length: 41 }, (_, k) => { const a = (k / 40) * Math.PI * 2; return new T.Vector3(Math.cos(a), 0, Math.sin(a)); });
+    const aimRing = new T.Line(new T.BufferGeometry().setFromPoints(aimPts), aimMat); aimRing.computeLineDistances(); aimRing.visible = false; field.add(aimRing);
     // 🎁 gifts: a box in the gift's colour with a white ribbon and its emoji floating over it (a small pool)
     const boxGeo = new T.BoxGeometry(0.42, 0.42, 0.42), ribGeo = new T.BoxGeometry(0.44, 0.44, 0.1);
     const giftMats = [null, ...[0x7fd0ff, 0xfff6e8, 0x8d9db3].map((c) => new T.MeshStandardMaterial({ color: c, roughness: 0.5, emissive: c, emissiveIntensity: 0.15 }))];
@@ -683,7 +760,12 @@ UI.snowball = (() => {
     // 💦 slush puddles: grey-brown discs (a pool)
     const slushMat = new T.MeshStandardMaterial({ color: 0x8d9db3, roughness: 0.25, transparent: true, opacity: 0.7, depthWrite: false });
     const slushPool = [];
-    for (let n = 0; n < 6; n++) { const m = new T.Mesh(discGeo, slushMat); m.rotation.x = -Math.PI / 2; m.visible = false; field.add(m); slushPool.push(m); }
+    for (let n = 0; n < 6; n++) {
+      const m = new T.Mesh(discGeo, slushMat); m.rotation.x = -Math.PI / 2; m.visible = false;
+      const ripple = new T.Mesh(new T.RingGeometry(0.76, 0.92, 24), new T.MeshBasicMaterial({ color: 0xcbe0f5, transparent: true, opacity: 0.45, depthWrite: false }));
+      ripple.position.z = 0.005; m.add(ripple); m.userData.ripple = ripple;
+      field.add(m); slushPool.push(m);
+    }
     const ballMats = [white, new T.MeshStandardMaterial({ color: 0x9fe0ff, roughness: 0.1, emissive: 0x2a7ab0, emissiveIntensity: 0.5 }), slushMat];
     const flameMat = emojiMat('🔥');
     const kids = [];
@@ -715,14 +797,19 @@ UI.snowball = (() => {
         const coatBase = coat.color.clone();
         const pips = [];
         for (let k = 0; k < v0.pips; k++) { const p = new T.Mesh(new T.SphereGeometry(0.07, 8, 6), pipOff); p.position.set((k - (v0.pips - 1) / 2) * 0.24, 2.1, 0); pips.push(p); }
+        const ammoOrbs = [];
+        for (let k = 0; k < (v0.ammoMax || 3); k++) { const m = new T.Mesh(new T.SphereGeometry(0.08, 8, 6), white); g.add(m); ammoOrbs.push(m); }
         const pipBox = new T.Group(); pips.forEach((p) => pipBox.add(p)); field.add(pipBox);
         const flame = new T.Sprite(flameMat); flame.scale.setScalar(0.42); flame.position.y = 2.45; flame.visible = false; pipBox.add(flame);
+        const hitPop = new T.Sprite(hitBadgeMat(false)); hitPop.scale.setScalar(0.75); hitPop.position.y = 2.6; hitPop.visible = false; pipBox.add(hitPop);
         // frozen: a countdown ring over the head everyone can see (drawRange trims the ring as the ice melts)
         const clockG = new T.Group(); clockG.position.y = 2.15; clockG.visible = false; pipBox.add(clockG);
         const cbg = new T.Mesh(new T.RingGeometry(0.2, 0.33, 32), clockBg); cbg.renderOrder = 5; clockG.add(cbg);
         const clockRing = new T.Mesh(new T.RingGeometry(0.2, 0.33, 32, 1, Math.PI / 2, Math.PI * 2), clockMat); clockRing.renderOrder = 6; clockG.add(clockRing);
         const clockTxt = new T.Mesh(new T.CircleGeometry(0.06, 12), clockMat); clockTxt.renderOrder = 6; clockG.add(clockTxt);
         const shadow = new T.Mesh(discGeo, shadowMat); shadow.rotation.x = -Math.PI / 2; shadow.scale.setScalar(0.42); field.add(shadow);
+        const giantRing = new T.Mesh(new T.RingGeometry(0.84, 1.02, 28), new T.MeshBasicMaterial({ color: 0xff6b5a, transparent: true, opacity: 0.72, depthWrite: false }));
+        giantRing.rotation.x = -Math.PI / 2; giantRing.visible = false; field.add(giantRing);
         let ring = null, arrow = null;
         if (tm != null && i !== me()) {  // a team ring under everyone else
           ring = new T.Mesh(new T.RingGeometry(0.6, 0.74, 32), new T.MeshBasicMaterial({ color: TEAM_COL[tm], transparent: true, opacity: 0.7, depthWrite: false }));
@@ -736,14 +823,15 @@ UI.snowball = (() => {
         }
         field.add(g);
         g.scale.setScalar(KID); shadow.scale.setScalar(0.42 * KID);
-        kids.push({ g, body, arm, ball, giant, ice, pips, pipBox, shadow, ring, arrow, col, last: null, roll: 0, step: 0, throwAt: 0,
-          coat, coatBase, splats, cracks, clockG, clockRing, flame, frz: 0, wasFrozen: false, hitAt: 0, hitDir: [0, 0] });
+        kids.push({ g, body, arm, ball, giant, giantRing, ice, pips, ammoOrbs, pipBox, shadow, ring, arrow, col, last: null, roll: 0, step: 0, throwAt: 0,
+          coat, coatBase, splats, cracks, clockG, clockRing, flame, hitPop, hitBadge: '+1', frz: 0, wasFrozen: false, hitAt: 0, hitDir: [0, 0] });
       }
     }
     // snowballs in flight, each with the shadow of where it will land (red when it's coming for you)
     const ballGeo = new T.SphereGeometry(1, 12, 8), balls = new Map();
     const landMat = new T.MeshBasicMaterial({ color: 0x223355, transparent: true, opacity: 0.3, depthWrite: false });
     const dangerMat = new T.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.4, depthWrite: false });
+    const allyMat = new T.MeshBasicMaterial({ color: 0x2fd3a6, transparent: true, opacity: 0.32, depthWrite: false });
     function syncBalls(now) {
       const seen = new Set();
       for (const b of snap.b) {
@@ -756,7 +844,7 @@ UI.snowball = (() => {
         }
         const p = ballAt(b, now), r = V().splash[b[6] ? 1 : 0];
         o.m.position.set(p.x, p.h, p.y);
-        o.sh.material = nearMe(b, now) ? dangerMat : landMat;
+        o.sh.material = nearMe(b, now) ? dangerMat : friendly(b) ? allyMat : landMat;   // #2176.5 mine / my side's: blue-green
         o.sh.scale.setScalar(r * (0.35 + 0.65 * p.f));
       }
       for (const [id, o] of balls) if (!seen.has(id)) { field.remove(o.m, o.sh); balls.delete(id); }
@@ -887,20 +975,26 @@ UI.snowball = (() => {
       const v = V(), st = snap.st;
       // forts and patches
       snap.f.forEach((hp, fi) => {
-        const f = forts[fi], want = hp > 0 ? 0.35 + 0.65 * hp / v.fortHp : 0;
+        const f = forts[fi], frac = hp / Math.max(1, v.fortHp), want = hp > 0 ? 0.5 + 0.5 * frac : 0;
         f.h += (want - f.h) * Math.min(1, dt * 8);
-        f.g.children.forEach((c) => { if (c !== f.rubble) c.visible = f.h > 0.05; });
-        f.g.scale.y = Math.max(0.05, f.h); f.rubble.visible = hp <= 0; f.rubble.scale.y = 0.22 / Math.max(0.05, f.h);
+        f.wall.visible = f.h > 0.05; f.wall.scale.y = Math.max(0.05, f.h); f.wall.position.y = f.wall.scale.y * 0.5;
+        f.merlons.forEach((m, mi) => { m.visible = hp > 0 && frac > [0.85, 0.45, 0.65, 0.25][mi]; m.position.y = f.wall.scale.y + 0.13; });
+        f.cracks.forEach((cr, ci) => { cr.visible = hp > 0 && frac < (ci ? 0.45 : 0.75); cr.scale.y = f.wall.scale.y; cr.position.y = f.wall.scale.y * 0.46; });
+        const rem = hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
+        f.rubble.visible = hp <= 0 && (rem > 1.5 || Math.floor(now / 110) % 2 === 0);
+        if (hp <= 0 && rem <= 1.5) f.rubble.scale.y = 0.22 * (1 + 0.4 * Math.abs(Math.sin(now / 70)));
+        else f.rubble.scale.y = 0.22;
       });
       snap.p.forEach((pv, pi) => { patches[pi].scale.set(0.4 + 0.6 * pv, 0.04 + 0.12 * pv, 0.4 + 0.6 * pv); patches[pi].userData.edge.scale.setScalar(v.patchR * (0.4 + 0.6 * pv)); });
       patchMat.emissiveIntensity = 0.3 + 0.15 * Math.sin(now / 300); patchEdge.opacity = 0.45 + 0.3 * Math.sin(now / 300);
+      if (pondMat && !calm()) pondMat.emissiveIntensity = 0.18 + 0.09 * Math.sin(now / 420);
       drawExtras(now, dt, v);
       snap.k.forEach((k, i) => {
         const o = kids[i]; if (!o) return;
         const p = ctx.player(v.seats[i]), here = !!p && !p.eliminated;
         o.g.visible = o.pipBox.visible = o.shadow.visible = here;
         if (o.ring) o.ring.visible = here;
-        if (!here) return;
+        if (!here) { o.giantRing.visible = false; return; }
         const [x, y] = pos(i, now), frozen = k[8] > 0, knocked = k[9] > 0, packing = k[10] || (i === me() && packAt);
         o.g.position.set(x, 0, y);
         const steer = i === me() && playing() && Math.hypot(stick[0], stick[1]) > 0.2 && !frozen && !knocked;
@@ -938,30 +1032,57 @@ UI.snowball = (() => {
         o.coat.color.copy(o.coatBase).lerp(FROST, frozen ? 0.6 * o.frz : k[17] > 0 ? 0.35 : 0);
         o.flame.visible = !frozen && k[15] >= (v.streak || 3);
         if (o.flame.visible) o.flame.scale.setScalar(0.42 + 0.05 * Math.sin(now / 90 + i));
-        o.coat.emissive.copy(WHITE).multiplyScalar(hitT < 1 ? 0.55 * (1 - hitT) : frozen ? 0.08 : 0);
+        o.coat.emissive.copy(hitT < 1 ? WHITE : k[17] > 0 && !frozen ? FROST : WHITE).multiplyScalar(hitT < 1 ? 0.55 * (1 - hitT) : frozen ? 0.08 : k[17] > 0 ? 0.22 : 0);
+        if (k[17] > 0 && !frozen && !calm() && Math.random() < dt * 10) burst(x + (Math.random() - 0.5) * 0.9, 0.5 + Math.random() * 0.8, y + (Math.random() - 0.5) * 0.9, 1, ['#bfeaff', '#e8f6ff'], 0.35);
         if (hitT < 1 && !frozen && !knocked) o.body.rotation.x -= Math.sin(hitT * Math.PI) * 0.45;
         o.splats.forEach((m, n) => { m.visible = n < k[7] && !frozen; });
         o.clockG.visible = frozen;
         if (frozen) { const fr = clamp(left / fT, 0, 1); o.clockRing.geometry.setDrawRange(0, Math.ceil(32 * fr) * 6); }
         // ⛄ the giant rolls ahead of you
         o.giant.visible = k[11] > 0.04;
+        const lethalGiant = k[11] >= 0.5;
+        o.giantRing.visible = lethalGiant;
         if (o.giant.visible) {
           const r = v.giantR * k[11];
           o.giant.scale.setScalar(r / KID); o.giant.position.set(0, r / KID, (v.body + r) / KID);   // the kid is drawn KID× bigger
           o.roll += dt * speed / Math.max(0.1, r); o.giant.rotation.x = o.roll;
+          if (lethalGiant) {
+            const gx = x + k[4] * (v.body + r), gy = y + k[5] * (v.body + r);
+            o.giantRing.position.set(gx, 0.03, gy);
+            o.giantRing.scale.setScalar(r * 1.15 * (1 + 0.08 * Math.sin(now / 120)));
+            if (st === 'play' && speed > 0.8 && !calm() && Math.random() < dt * 16) burst(gx, 0.08, gy, 2, ['#ffffff', '#dceeff'], 1.2);
+          }
         }
         o.pipBox.position.set(x, 0, y);
         o.pipBox.quaternion.copy(camera.quaternion).premultiply(unturn);
         o.pipBox.position.y = knocked ? -0.9 : 0;
         o.pips.forEach((m, n) => { m.material = n < k[7] ? pipOn : pipOff; m.visible = !frozen; });
+        o.ammoOrbs.forEach((m, n) => {
+          m.visible = !frozen && !knocked && n < k[6];
+          if (m.visible) {
+            const a = now / 900 + n * (Math.PI * 2 / 3);
+            m.position.set(Math.cos(a) * 0.56, 0.65 + 0.05 * Math.sin(now / 300 + n), Math.sin(a) * 0.56);
+          }
+        });
         o.shadow.position.set(x, 0.015, y);
         if (o.ring) { o.ring.position.set(x, 0.02, y); if (!o.ring.userData.team) o.ring.material.opacity = 0.55 + 0.3 * Math.sin(now / 250); }
         if (o.arrow) { o.arrow.visible = !knocked; o.arrow.position.y = 2.15 + 0.12 * Math.sin(now / 220); o.arrow.rotation.y += dt * 2; }
+        const hp = (now - o.hitAt) / 750;
+        o.hitPop.visible = hp < 1;
+        if (o.hitPop.visible) {
+          const dbl = o.hitBadge === '2x';
+          o.hitPop.material = hitBadgeMat(dbl);
+          o.hitPop.position.y = 2.55 + hp * 0.85;
+          o.hitPop.scale.setScalar((dbl ? 0.92 : 0.74) * Math.min(1, (1 - hp) * 3));
+        }
         // footprints every half step
         if (st === 'play' && speed > 0.8 && o.last && Math.hypot(x - o.last[0], y - o.last[1]) > 0.42) {
           o.side = -(o.side || 1); footprint(x, y, k[4], k[5], o.side); o.last = [x, y];
         } else if (!o.last) o.last = [x, y];
-        if (st === 'play' && speed > 2 && !calm() && Math.random() < dt * 6) burst(x, 0.05, y, 1, ['#ffffff'], 0.8);
+        if (st === 'play' && !calm()) {
+          if (onIce(x, y) && speed > 1.2 && Math.random() < dt * 18) burst(x, 0.06, y, 2, ['#e8f6ff', '#bfeaff'], 1.4);
+          else if (speed > 2 && Math.random() < dt * 6) burst(x, 0.05, y, 1, ['#ffffff'], 0.8);
+        }
       });
       syncBalls(now);
       if (flakes) {
@@ -979,6 +1100,8 @@ UI.snowball = (() => {
     // #178 the hill and crown, gifts, decoys and slush, from the latest state
     const holdCol = new T.Color();
     function drawExtras(now, dt, v) {
+      giftNext.visible = !!snap.gn;
+      if (snap.gn) { giftNext.position.set(snap.gn[0], 0.04, snap.gn[1]); giftNext.scale.setScalar(1 + 0.5 * Math.max(0, snap.gn[2]) / 2.5); giftNextMat.opacity = 0.4 + 0.3 * Math.sin(now / 120); }
       const h = snap.h;
       if (h) {
         const open = !!h[0], soon = !open && h[4] > 0 && h[4] < 15, moving = open && h[8] > 0;
@@ -1043,6 +1166,11 @@ UI.snowball = (() => {
         if (!p) return;
         const left = p[2] - (now - gotAt) / 1000, r = (v.slushR || 1.6) * Math.min(1, Math.max(0.2, left / 1.0));
         m.position.set(p[0], 0.018 + n * 0.001, p[1]); m.scale.setScalar(r);
+        if (m.userData.ripple) {
+          const rip = (now / 700 + n * 0.37) % 1;
+          m.userData.ripple.scale.setScalar(0.35 + rip * 0.65);
+          m.userData.ripple.material.opacity = (1 - rip) * 0.5;
+        }
       });
     }
     // #178 compile every shader the game can need once, while the countdown runs: the first snow-in, ice ball or
@@ -1065,7 +1193,7 @@ UI.snowball = (() => {
     function sparkleAt(x, y, col) { burst(x, 0.6, y, 12, [col || '#ffd23f', '#ffffff'], 1.6); }
     function freeze(j) { const [x, y] = pos(j, performance.now()); burst(x, 1, y, 28, ['#bfeaff', '#ffffff', '#7fd0ff'], 3); }
     function windup(i) { if (kids[i]) kids[i].throwAt = performance.now(); }
-    function hitKid(j) { if (kids[j]) kids[j].hitAt = performance.now(); }
+    function hitKid(j, _x, _y, heavy) { if (kids[j]) { kids[j].hitAt = performance.now(); kids[j].hitBadge = heavy ? '2x' : '+1'; } }
     const shake = (a) => GL3.shake(camera, a);
     // (#178) free everything this view made, not only the context: geometries, materials and their canvas textures
     function dispose() {
@@ -1128,12 +1256,16 @@ UI.snowball = (() => {
       const ap = aimPreview(now);
       if (ap) { g.setLineDash([0.2 * k, 0.15 * k]); g.strokeStyle = ap.col === '#ffffff' ? '#7890b0' : ap.col; g.lineWidth = 0.1 * k; g.beginPath(); g.arc(X(ap.x), Y(ap.y), ap.r * k, 0, 7); g.stroke(); g.setLineDash([]); }
       for (const p of snap.sl) { g.fillStyle = 'rgba(120,135,160,0.45)'; g.beginPath(); g.arc(X(p[0]), Y(p[1]), (v.slushR || 1.6) * k, 0, 7); g.fill(); }
+      if (v.heap) { g.fillStyle = 'rgba(240,248,255,0.9)'; g.strokeStyle = '#9fd3ff'; g.lineWidth = 0.06 * k; g.beginPath(); g.arc(X(v.heap[0]), Y(v.heap[1]), (v.heapR || 0.9) * k, 0, 7); g.fill(); g.stroke(); }
+      if (snap.gn) { g.strokeStyle = '#ff7ad9'; g.lineWidth = 0.08 * k; g.setLineDash([0.15 * k, 0.1 * k]); g.beginPath(); g.arc(X(snap.gn[0]), Y(snap.gn[1]), 0.55 * k, 0, 7); g.stroke(); g.setLineDash([]); }
       if (v.giants) snap.p.forEach((pv, pi) => {
         g.fillStyle = `rgba(150,205,255,${0.15 + 0.35 * pv})`; g.beginPath(); g.arc(X(v.patches[pi][0]), Y(v.patches[pi][1]), v.patchR * k * (0.4 + 0.6 * pv), 0, 7); g.fill();
       });
       v.forts.forEach(([x, y, horiz], fi) => {
         const hp = snap.f[fi], w = (horiz ? v.fortLen : v.fortThick) * k, h = (horiz ? v.fortThick : v.fortLen) * k;
-        g.fillStyle = hp > 0 ? `rgba(120,150,190,${0.35 + 0.65 * hp / v.fortHp})` : 'rgba(120,150,190,0.15)';
+        const rem = hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
+        const flash = hp <= 0 && rem <= 1.5 && Math.floor(now / 110) % 2 === 0;
+        g.fillStyle = hp > 0 ? `rgba(120,150,190,${0.35 + 0.65 * hp / v.fortHp})` : flash ? 'rgba(255,210,63,0.55)' : 'rgba(120,150,190,0.15)';
         g.fillRect(X(x) - w / 2, Y(y) - h / 2, w, h);
       });
       g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1149,7 +1281,7 @@ UI.snowball = (() => {
       }
       for (const b of snap.b) {
         const p = ballAt(b, now);
-        g.fillStyle = nearMe(b, now) ? 'rgba(255,50,80,0.35)' : 'rgba(30,50,90,0.2)';
+        g.fillStyle = nearMe(b, now) ? 'rgba(255,50,80,0.35)' : friendly(b) ? 'rgba(47,211,166,0.3)' : 'rgba(30,50,90,0.2)';
         g.beginPath(); g.arc(X(b[2]), Y(b[3]), v.splash[b[6] ? 1 : 0] * k * (0.35 + 0.65 * p.f), 0, 7); g.fill();
         g.fillStyle = b[9] === 1 ? '#9fe0ff' : b[9] === 2 ? '#8d9db3' : '#fff'; g.strokeStyle = '#7890b0'; g.lineWidth = 0.04 * k;
         g.beginPath(); g.arc(X(p.x), Y(p.y) - p.h * k * 0.5, (b[6] ? 0.22 : b[9] ? 0.17 : 0.13) * k * (1 + p.h * 0.15), 0, 7); g.fill(); g.stroke();
@@ -1157,7 +1289,11 @@ UI.snowball = (() => {
       snap.k.forEach((s, i) => {
         const p = ctx.player(v.seats[i]); if (!p || p.eliminated) return;
         const [x, y] = pos(i, now), r = v.body * k;
-        if (s[11] > 0.04) { g.fillStyle = '#fff'; g.strokeStyle = '#9ab'; g.beginPath(); g.arc(X(x + s[4] * (v.body + v.giantR * s[11])), Y(y + s[5] * (v.body + v.giantR * s[11])), v.giantR * s[11] * k, 0, 7); g.fill(); g.stroke(); }
+        if (s[11] > 0.04) {
+          const gx = X(x + s[4] * (v.body + v.giantR * s[11])), gy = Y(y + s[5] * (v.body + v.giantR * s[11])), gr = v.giantR * s[11] * k;
+          g.fillStyle = '#fff'; g.strokeStyle = s[11] >= 0.5 ? '#ff6b5a' : '#9ab'; g.lineWidth = s[11] >= 0.5 ? 2.5 : 1.5;
+          g.beginPath(); g.arc(gx, gy, gr, 0, 7); g.fill(); g.stroke();
+        }
         g.fillStyle = colorOf(i); g.strokeStyle = v.teams ? TEAM_COL[v.team[i]] : i === v.me ? '#000' : '#0006'; g.lineWidth = r * (v.teams ? 0.35 : 0.25);
         g.beginPath(); g.arc(X(x), Y(y), r, 0, 7); g.fill(); g.stroke();
         g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(x + s[4] * v.body), Y(y + s[5] * v.body)); g.stroke();

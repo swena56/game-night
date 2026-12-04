@@ -29,3 +29,5 @@ body.focus .cc-stage { height: max(260px, calc(var(--room) - 190px)); }
 
 /* #1098: camera toggle on the machine */
 .cc-view { position: absolute; right: 8px; bottom: 8px; z-index: 3; background: #10162ad9; color: #fff; border: 1px solid #ffffff44; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+/* #2185 halfway pick */
+.cc-special { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; font-size: 13px; }

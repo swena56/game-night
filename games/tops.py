@@ -276,7 +276,7 @@ class Tops(Game):
         if k is not None:
             if k not in TYPES:
                 raise GameError("Bad top.")
-            if self.stage == "spin" and t.out is None:
+            if self.stage == "spin" or (self.stage == "launch" and t.power is not None):
                 raise GameError("Pick your top before the launch.")
             t.kind = k
             self.event(time.time(), "pick", i, KINDS.index(k))
@@ -427,7 +427,7 @@ class Tops(Game):
             if t.out is not None:
                 continue
             if t.power is None:   # never tapped: a weak launch
-                t.power = 0.3
+                t.power = 0.0
             t.spin = 0.62 + 0.38 * t.power
             t.rev_at = now + 2.0
             a = math.atan2(t.y, t.x) + math.pi / 2       # tops come off the launcher rolling round the bowl
@@ -489,18 +489,20 @@ class Tops(Game):
                     continue
                 dx, dy = b.x - a.x, b.y - a.y
                 d = math.hypot(dx, dy)
-                if d >= 2 * BODY or d < 1e-9:
+                if d >= 2 * BODY:
                     continue
-                nx, ny = dx / d, dy / d
-                over = (2 * BODY - d) / 2
-                a.x -= nx * over
-                a.y -= ny * over
-                b.x += nx * over
-                b.y += ny * over
+                nx, ny = (dx / d, dy / d) if d >= 1e-9 else (1.0, 0.0)
+                ma, mb = self.mass(a, now), self.mass(b, now)
+                over = 2 * BODY - d
+                a_share = over * mb / (ma + mb)
+                b_share = over * ma / (ma + mb)
+                a.x -= nx * a_share
+                a.y -= ny * a_share
+                b.x += nx * b_share
+                b.y += ny * b_share
                 vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
                 if vn >= 0:
                     continue        # already parting
-                ma, mb = self.mass(a, now), self.mass(b, now)
                 # who drove into whom: the one charging in hits harder and loses less
                 ua = max(0.0, a.vx * nx + a.vy * ny)
                 ub = max(0.0, -(b.vx * nx + b.vy * ny))
@@ -580,7 +582,8 @@ class Tops(Game):
         if now >= self.next_spark:
             self.next_spark = now + self.rng.uniform(*SPARK_EVERY)
             if len(self.sparks) < 3:
-                a, d = self.rng.random() * math.tau, R * math.sqrt(self.rng.uniform(0.05, 0.55))
+                spawn_r = min(R, self.safe_r(now))
+                a, d = self.rng.random() * math.tau, spawn_r * math.sqrt(self.rng.uniform(0.05, 0.55))
                 x, y = math.cos(a) * d, math.sin(a) * d
                 if not any(math.hypot(x - bx, y - by) < BUMP_R + SPARK_R + 0.3 for bx, by in self.bumpers):
                     roll, kind = self.rng.random(), "spin"
@@ -620,10 +623,13 @@ class Tops(Game):
         # last spinning wins; if the clock ran out, the most spin wins and the rest go out in order of spin
         timeout = len(left) > 1
         if len(left) > 1:
+            best = max((self.tops[i].spin, self.round_outs[i]) for i in left)
+            tied = [i for i in left if (self.tops[i].spin, self.round_outs[i]) == best]
+            winner = self.rng.choice(tied) if len(tied) > 1 else tied[0]
             for i in sorted(left, key=lambda i: self.tops[i].spin):
-                if i != max(left, key=lambda i: self.tops[i].spin):
+                if i != winner:
                     self.order.append(i)
-            left = [max(left, key=lambda i: self.tops[i].spin)]
+            left = [winner]
         win = left[0] if left else None
         second = None
         for i in reversed(self.order):
@@ -644,7 +650,8 @@ class Tops(Game):
         self.slow_until, self.slow_left = 0.0, None
         if win is not None:
             w = self.tops[win]
-            self.room.add_log(f"🏆 {self.name_of(win)} is the last top spinning in round {self.round}! (+3)", "big")
+            result = "wins on spin at the time limit" if timeout else "is the last top spinning"
+            self.room.add_log(f"🏆 {self.name_of(win)} {result} in round {self.round}! (+3)", "big")
             if self.round_outs[win] >= 1 and len(self.seats) > 2 and all(not self.active(i) or i == win or self.tops[i].out == "ring" for i in range(len(self.seats))):
                 self.moment(f"🌀 {self.name_of(win)} clears the bowl!", "gold", "good")
             elif w.streak == 3:
@@ -775,6 +782,8 @@ class Tops(Game):
         # grab a pickup if one is near (spin when weaker, heavy and turbo any time); easy bots only by luck
         reach = {"easy": 1.5, "normal": 3.5, "hard": 5.0}.get(level, 3.5)
         for s in self.sparks:
+            if math.hypot(s[0], s[1]) >= edge_r:
+                continue
             sd = math.hypot(s[0] - me.x, s[1] - me.y)
             kind = s[4] if len(s) > 4 else "spin"
             if sd < reach and (kind != "spin" or not stronger or me.spin < 0.6) and sd < dist + 0.5:

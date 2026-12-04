@@ -25,7 +25,7 @@ def check(name, ok, detail=""):
 rng = random.Random(4)
 levels = [B.make_level(rng, n) for n in range(1, B.LEVELS + 1)]
 check("every level has bricks to break", all(B.needed(l) >= 10 for l in levels), [B.needed(l) for l in levels])
-check("levels are mirror images", all(row == row[::-1] or set(row) & set("gx") for l in levels for row in l))
+check("levels are mirror images", all(row == row[::-1] or set(row) & set("gxw") for l in levels for row in l))
 check("one gift and one prank brick on level 1", "".join(levels[0]).count("g") == 2 and "".join(levels[0]).count("x") == 1)
 check("steel turns up later", "#" not in "".join(levels[0]) and any("#" in "".join(l) for l in levels[4:]))
 check("chains pay up to triple", B.points(2, 0) == 20 and B.points(2, 4) == 40 and B.points(2, 99) == 60)

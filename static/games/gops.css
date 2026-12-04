@@ -1,0 +1,5 @@
+
+.gops-remaining { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin: .5rem 0; }
+.gops-rank { min-width: 1.5rem; text-align: center; border: 1px solid currentColor; border-radius: .25rem; padding: .1rem; }
+.gops-rank.spent { opacity: .45; text-decoration: line-through; }
+.gops-rank.locked-in { border-style: dashed; }

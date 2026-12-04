@@ -310,10 +310,16 @@ class President(CardGame):
                 tags.append("✋ passed")
             info.append({"count": len(self.hands[k]), "tags": tags, "out": k in self.out_order})
         top = self.top()
-        piles = [{"cards": top or [], "fan": True, "label": (f"{self.nm(self.pile[-1][0])} · beat with {len(top)}" if top else "Empty: any lead")}]
+        pile_label = (f"{self.nm(self.pile[-1][0])} · {len(top)} {rname(rank(top[0]), len(top))}; beat with {len(top)} of a higher rank"
+                      if top else "Empty: any lead")
+        piles = [{"cards": top or [], "fan": True, "label": pile_label}]
+        passed = ", ".join(self.nm(k) for k in sorted(self.passed)) or "none"
+        pile_rules = f"Passed until the pile clears: {passed}."
+        if self.s.get("bomb"):
+            pile_rules += " Four of a kind clears the pile; against another four it must be higher."
         t = {"info": info, "piles": piles, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: -self.scores[k])],
-                        "hint": f"Hand {self.hand_no} of {self.s['hands']}. President scores {self.n - 1}, Scum 0."}}
+                        "hint": f"Hand {self.hand_no} of {self.s['hands']}. President scores {self.n - 1}, Scum 0.\n{pile_rules}"}}
         if self.stage == "score" and self.out_order:   # #667: the hand's results while the next deal waits
             t["standings"] = {"title": f"📜 Hand {self.hand_no} of {self.s['hands']}",
                               "rows": [{"label": f"{names[place]} {self.nm(k)}", "value": f"+{self.n - 1 - place} → {self.scores[k]}", "me": k == i}

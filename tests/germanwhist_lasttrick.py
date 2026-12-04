@@ -48,6 +48,12 @@ def last_trick(g, on_seat_wins):
     g.play(1, g.hands[1][0])
 
 
+r, g = table()
+player = g.pl(0)
+check("stock phase shows pair count and uncounted prize", "13 card pairs" in g.table(player, 0)["note"] and "uncounted" in g.table(player, 0)["note"])
+g.phase = 2; g.stock = []
+check("counting phase is explicit", "tricks count now" in g.table(player, 0)["note"])
+
 for on in (None, False):
     tag = "on" if on is None else "off"
     r, g = table(on)
@@ -55,6 +61,8 @@ for on in (None, False):
     exp = [1, 1 if on is None else 0]
     check(f"[{tag}] scores", g.scores == exp, g.scores)
     check(f"[{tag}] lastwin", g.lastwin == (1 if on is None else None), g.lastwin)
+    note = g.table(g.pl(0), 0)["note"]
+    check(f"[{tag}] recap distinguishes counted tricks and bonus", "7 counted tricks" in note and "+1 for the difference" in note and ("+1 for the last trick" in note if on is None else "no last-trick bonus" in note), note)
 
 # old-style object: no lastwin attribute, setting key absent
 r, g = table()

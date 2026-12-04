@@ -45,6 +45,88 @@ RECENT_SHOTS = 4        # (#389) putts kept for browsers to replay in order
 SAFETY_CAP = 20         # with no limit (#68), a hole still ends here so a lost ball can't stall the game
 LONG_PUTT = 3.5                # 🚀 holing out from at least this far (units) takes a stroke off
 BANK_KINDS, BANK_HITS = ("wall", "bumper", "post", "mill", "rock"), 3   # 🏀 holing out after this many bounces is a bank shot
+# #2169 gadgets (an option, so course codes and the daily course stay as they were)
+CONVEYOR = 1.4                 # ➡️ a conveyor's push, units/s²
+BRIDGE_PERIOD = 4.0            # 🌉 a bridge over a stream is down half of every 4 s (a drawbridge: 70%)
+PULSE_RATE, PULSE_GROW = 2.2, 0.6   # 💓 a pulsing bumper swells to 1.6× its size and back
+SPRING_PERIOD = 3.0            # 🦘 a springboard's height comes and goes
+PLANK_HALF = 0.16              # 🪵 the shortcut plank across a stream: this far either side of its line
+SKINS = ("plain", "stripe", "gold", "glow", "rainbow")
+
+
+def bridge_down(b, t):
+    """Is bridge b = [cx, cy, period, phase, style] down (crossable) at time t?"""
+    u = ((t + b[3]) % b[2]) / b[2]
+    return u < (0.7 if b[4] == "draw" else 0.5)
+
+
+def pulse_r(b, t):
+    return b[2] * (1 + PULSE_GROW * (0.5 + 0.5 * math.sin(PULSE_RATE * t + b[3])))
+
+
+def spring_h(sp, t):
+    """0..1: how high a springboard throws the ball right now."""
+    return 0.5 + 0.5 * math.sin(2 * math.pi * t / SPRING_PERIOD + sp[2])
+
+
+def add_gadgets(hole, rng):
+    """#2169: on straight stretches of the fairway, a ➡️ conveyor, a 🌉 bridge (or drawbridge) over a stream, a 💓
+    pulsing bumper and a 🦘 springboard; and where the fairway doubles back, a 🪵 plank across a stream as a risky
+    shortcut. Never on the tee, the cup, or a tile that already holds something."""
+    path = [tuple(c) for c in hole["path"]]
+    cells = {tuple(c) for c in hole["cells"]}
+    kinds = {tuple(map(int, k.split(","))): v for k, v in hole["kinds"].items()}
+    busy = set(kinds) | {tuple(m) for m in hole.get("mills", [])} | {path[0], path[-1]}
+    busy |= {(math.floor(o[0]), math.floor(o[1])) for k in ("bumpers", "posts", "rocks") for o in hole.get(k, [])}
+    busy |= {(h[0], h[1]) for h in hole.get("hills", [])} | {(b[0], b[1]) for b in hole.get("banks", [])}
+    free = [k for k in range(1, len(path) - 1) if path[k] not in busy]
+    rng.shuffle(free)
+    out = {"conveyors": [], "bridges": [], "pulsers": [], "springs": [], "planks": []}
+
+    def take(straight_only=False):
+        for k in list(free):
+            if path[k] in busy or k + 1 >= len(path):
+                continue
+            if straight_only and not (path[k - 1][0] == path[k + 1][0] or path[k - 1][1] == path[k + 1][1]):
+                continue
+            free.remove(k)
+            busy.add(path[k])
+            return k
+        return None
+    # the bridge first: it needs a straight stretch, the rest go anywhere free
+    kb = take(True)
+    k = take()
+    if k is not None:
+        a, b = path[k], path[k + 1]
+        out["conveyors"].append([a[0], a[1], b[0] - a[0], b[1] - a[1]])
+    k = kb
+    if k is not None:
+        c = path[k]
+        kinds[c] = "water"
+        out["bridges"].append([c[0], c[1], BRIDGE_PERIOD, round(rng.uniform(0, BRIDGE_PERIOD), 2), rng.choice(("slide", "draw"))])
+    k = take()
+    if k is not None:
+        c = path[k]
+        out["pulsers"].append([c[0] + 0.5, c[1] + 0.5, 0.11, round(rng.uniform(0, 6.28), 2)])
+    k = take()
+    if k is not None:
+        c = path[k]
+        out["springs"].append([c[0], c[1], round(rng.uniform(0, 6.28), 2)])
+    pairs = [(k, j) for k in range(len(path)) for j in range(k + 3, min(len(path), k + 9))]
+    for k, j in pairs:
+        a, d = path[k], path[j]
+        if abs(a[0] - d[0]) + abs(a[1] - d[1]) == 2 and (a[0] == d[0] or a[1] == d[1]):
+            m = ((a[0] + d[0]) // 2, (a[1] + d[1]) // 2)
+            if m not in cells and 0 <= m[0] < COLS and 0 <= m[1] < ROWS:
+                cells.add(m)
+                kinds[m] = "water"
+                out["planks"].append([m[0], m[1], "x" if a[1] == d[1] else "y"])
+                break
+    hole = dict(hole)
+    hole["cells"] = sorted(cells)
+    hole["kinds"] = {f"{x},{y}": v for (x, y), v in kinds.items()}
+    hole.update(out)
+    return hole
 HOLE_PAUSE = 4.0               # seconds to read the hole's scores, after the last putt has rolled
 
 
@@ -420,6 +502,11 @@ class Course:
         self.posts = [tuple(b) for b in hole.get("posts", [])]
         self.rocks = [tuple(b) for b in hole.get("rocks", [])]
         self.mills = {tuple(m) for m in hole.get("mills", [])}
+        self.conveyors = {(c[0], c[1]): (c[2], c[3]) for c in hole.get("conveyors", [])}
+        self.bridges = {(b[0], b[1]): b for b in hole.get("bridges", [])}
+        self.pulsers = [tuple(b) for b in hole.get("pulsers", [])]
+        self.springs = {(sp[0], sp[1]): sp for sp in hole.get("springs", [])}
+        self.planks = {(pk[0], pk[1]): pk[2] for pk in hole.get("planks", [])}
         self.banks = {}
         for cx, cy, ex, ey, nx, ny, shape in hole.get("banks", []):
             corner = (cx + 0.5 - 0.5 * ex - 0.5 * nx, cy + 0.5 - 0.5 * ey - 0.5 * ny)
@@ -443,6 +530,19 @@ class Course:
 
     def kind(self, x, y):
         return self.kinds.get((math.floor(x), math.floor(y)))
+
+    def kind_at(self, x, y, t):
+        """The ground at (x, y) at time t: a stream with its bridge down, or right on the plank, is fairway."""
+        cell = (math.floor(x), math.floor(y))
+        k = self.kinds.get(cell)
+        if k == "water":
+            b = self.bridges.get(cell)
+            if b and bridge_down(b, t):
+                return None
+            ax = self.planks.get(cell)
+            if ax and abs((y if ax == "x" else x) - (cell[1] if ax == "x" else cell[0]) - 0.5) <= PLANK_HALF:
+                return None
+        return k
 
 
 def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(), *, min_hit_speed=HIT_MIN):
@@ -472,8 +572,10 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
     near_cup = False
     rest = []   # (#390) where the ball was every quarter second, to tell a settled ball from a slow one
     pin = []    # (#1135) the last tenth of a second, while nearly still: a ball pinned to a wall stops at once
+    sprung = None
     for step in range(MAX_STEPS):
-        k = None if air > 0 else course.kind(x, y)
+        tn = t0 + step * DT
+        k = None if air > 0 else course.kind_at(x, y, tn)
         sp = math.hypot(vx, vy)
         ax = ay = 0.0
         if air <= 0:
@@ -483,6 +585,19 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
             elif k == "ramp":  # uphill: it slows the ball, and rolls a slow one back
                 vy -= RAMP_G * DT
             cell = (math.floor(x), math.floor(y))
+            cv = course.conveyors.get(cell)
+            if cv:   # ➡️
+                vx += cv[0] * CONVEYOR * DT
+                vy += cv[1] * CONVEYOR * DT
+            sp_ = course.springs.get(cell)
+            if sp_ and sprung != cell and math.hypot(vx, vy) > 0.4:   # 🦘 thrown up, higher or lower with its rhythm
+                sprung = cell
+                hgt = spring_h(sp_, tn)
+                air = air_t = 0.2 + 0.45 * hgt
+                air_h = 0.06 + 0.3 * hgt
+                hit(step, "spring", math.hypot(vx, vy))
+            elif not sp_:
+                sprung = None
             a = course.hills.get(cell)
             if a:  # the ground tilts on a hill or in a bowl: roll downhill
                 gx, gy = hill_grad(a, x - cell[0], y - cell[1])
@@ -571,6 +686,14 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
                 if d < br + BALL and d > 1e-9:
                     x, y = bx + dx / d * (br + BALL), by + dy / d * (br + BALL)
                     hit(step, "bumper", bounce(dx / d, dy / d, BUMPER_BOUNCE))
+            for pb in course.pulsers:   # 💓 its size right now
+                bx, by = pb[0], pb[1]
+                br = pulse_r(pb, tn)
+                dx, dy = x - bx, y - by
+                d = math.hypot(dx, dy)
+                if d < br + BALL and d > 1e-9:
+                    x, y = bx + dx / d * (br + BALL), by + dy / d * (br + BALL)
+                    hit(step, "bumper", bounce(dx / d, dy / d, BUMPER_BOUNCE * 1.15))
             for bx, by in others:  # another player's ball (the contact setting): a solid, lively bounce
                 dx, dy = x - bx, y - by
                 d = math.hypot(dx, dy)
@@ -605,12 +728,12 @@ def simulate(course, pos, angle, power, record=True, hits=None, t0=0.0, others=(
                 hit(step, "land", math.hypot(vx, vy))
         if record and step % FRAME == 0:
             frames.append([round(x, 3), round(y, 3)] if z is None else [round(x, 3), round(y, 3), z])
-        if air <= 0 and course.kind(x, y) == "water":
+        if air <= 0 and course.kind_at(x, y, tn) == "water":
             hit(step, "splash", max(HIT_MIN, math.hypot(vx, vy)))
             if record:  # plunge in, slow right down and sink
                 for j in range(1, 13):  # a little way on, staying in the water
                     nx_, ny_ = x + vx * 0.008 * (1 - j / 13), y + vy * 0.008 * (1 - j / 13)
-                    if course.kind(nx_, ny_) == "water":
+                    if course.kind_at(nx_, ny_, tn) == "water":
                         x, y = nx_, ny_
                     frames.append([round(x, 3), round(y, 3), round(-0.02 * j, 3)])
             return (x, y), "water", frames
@@ -680,13 +803,21 @@ class Putt(Game):
         "drill": ("Practice drill", [("full", "Full hole"), *((key, drill[0]) for key, drill in PRACTICE_DRILLS.items())], "full"),
         "preview": ("Shot preview", [(0, "Off"), (1, "Available to every player")], 0),
         "strokes": ("Stroke limit", [(8, "8"), (6, "6"), (10, "10"), (0, f"∞ No limit (at {SAFETY_CAP} strokes you pick up: {SAFETY_CAP + 1})")], 8),
-        "scoring": ("Scoring", [("stroke", "Stroke play (fewest total strokes)"), ("match", "Match play (win holes)")], "stroke"),
+        "scoring": ("Scoring", [("stroke", "Stroke play (fewest total strokes)"), ("match", "Match play (win holes)"),
+                                ("bestball", "🤝 Best ball: one team, the best score on each hole counts")], "stroke"),
         "sudden_death": ("Sudden-death tiebreaker", [(0, "Off (ties share the win)"), (1, "On: play extra hole(s) if tied")], 0),
         "timeout_mode": ("Turn timer expiry", [("autoputt", "Conservative auto-putt"), ("penalty", "+1 penalty stroke (ball stays)"), ("pass", "Pass turn (no stroke)")], "autoputt"),
         "contact": ("🎱 Ball contact", [(0, "Off"), (1, "On: balls in play block and bounce your putt")], 0),
         "longshot": ("🚀 Long shot", [(1, "On: holing out from 3.5+ tiles takes a stroke off"), (0, "Off")], 1),
+        "gadgets": ("🎢 Gadgets", [(0, "Off"), (1, "On: conveyors, bridges, springboards, pulsing bumpers and plank shortcuts")], 0),
+        "bankshot": ("🎱 Bank-shot bonus", [(0, "Off"), (1, "On: holing out off a rail first takes a stroke off")], 0),
+        "ctp": ("📍 Closest to the pin", [(0, "Off"), (1, "On: a side contest for the first putt on each par 3")], 0),
+        "mulligan": ("↩️ Mulligan", [(0, "Off"), (1, "On: once a course, take back a stroke")], 0),
+        "clock": ("⏱ Shot clock", [(0, "Off"), (15, "15 s a putt"), (30, "30 s a putt")], 0),
+        "warmup": ("🏌️ Warm-up stroke", [(0, "Off"), (1, "On: one practice putt from the tee on each hole")], 0),
     }
     low_wins = True  # strokes: the standings card ranks fewest first
+    record_defaults = {"gadgets": 0, "bankshot": 0, "ctp": 0, "mulligan": 0, "clock": 0, "warmup": 0}   # #2169
     PRACTICE_RULES = {"holes": 1, "preview": 1, "scoring": "stroke", "sudden_death": 0, "timeout_mode": "autoputt"}
     DAILY_RULES = {"holes": DAILY_HOLES, "strokes": 8, "scoring": "stroke", "sudden_death": 0, "timeout_mode": "autoputt", "contact": 0, "longshot": 0}
 
@@ -754,6 +885,11 @@ class Putt(Game):
         self.hole = (practice_hole() if getattr(self, "practice", False)
                      else curated_hole(style, self.hole_no - 1) if style in CURATED_COURSES
                      else generated_hole(self.rng, style))
+        if self.s.get("gadgets") and not getattr(self, "practice", False):
+            # its own random stream, seeded from the hole: the course code still makes the same holes
+            self.hole = add_gadgets(self.hole, random.Random(str(self.hole["path"]) + str(self.hole_no)))
+        self.warm = {}           # 🏌️ this hole's warm-up putts: seat -> frames
+        self.last_putt = {}      # ↩️ seat -> (start, water) of the last stroke
         drill = PRACTICE_DRILLS.get(getattr(self, "drill_mode", None))
         if drill:
             self.hole["tee"] = drill[2]
@@ -827,6 +963,9 @@ class Putt(Game):
             i = (after + k) % n
             if not self.done(i):
                 self.room.begin_turn(self.seats[i])
+                clock = self.s.get("clock", 0)
+                if clock in (15, 30) and not self.room.settings.get("timer"):
+                    self.room.deadline = time.time() + clock    # ⏱ the shot clock
                 if getattr(self, "daily", None):
                     self.room.deadline = None
                 return
@@ -889,6 +1028,14 @@ class Putt(Game):
                 won = totals[0] <= par
                 return r.finish(self.pl(0) if won else None,
                                 f"{'🏆' if won else '⛳'} {names[0]} finishes on {totals[0]} (par {par}){'!' if won else '.'}")
+            if self.s.get("scoring") == "bestball":
+                bb = self.best_ball()
+                ids = [self.seats[i] for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated]
+                diff = bb["total"] - bb["par"]
+                txt = f"🤝 Best ball: {bb['total']} ({'+' if diff > 0 else ''}{diff if diff else 'level'} against par {bb['par']})"
+                if diff <= 0:
+                    return r.finish(None, txt + " — the team wins!", team_winner_ids=ids)
+                return r.finish(None, txt + ". Beat par next time!", draw=True)
             if self.s.get("scoring") == "match":
                 active = [i for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated]
                 pts = getattr(self, "match_points", [0] * len(self.seats))
@@ -930,7 +1077,18 @@ class Putt(Game):
                 raise GameError("Choose Try again before taking another shot.")
         if a.get("type") == "pickup":
             return self.pickup(p)
-        if a.get("type") not in ("putt", "preview"):
+        if a.get("type") == "skin":
+            if a.get("skin") not in SKINS:
+                raise GameError("Unknown ball.")
+            i = self.seat(p)
+            if i is None:
+                raise GameError("You're watching.")
+            self.skins = getattr(self, "skins", ["plain"] * len(self.seats))
+            self.skins[i] = a["skin"]
+            return
+        if a.get("type") == "mulligan":
+            return self.mulligan(p)
+        if a.get("type") not in ("putt", "preview", "warmup"):
             raise GameError("Unknown action.")
         self.require_turn(p)
         ang, pw = a.get("angle"), a.get("power")
@@ -942,8 +1100,44 @@ class Putt(Game):
             if not self.s.get("preview"):
                 raise GameError("Shot preview is off.")
             self.preview(i, float(ang), power)
+        elif a["type"] == "warmup":
+            self.warmup(i, float(ang), power)
         else:
             self.putt(i, float(ang), power)
+
+    def warmup(self, i, angle, power):
+        """🏌️ #2169.2: one practice putt from the tee before your first real stroke on a hole (it doesn't count)."""
+        if not self.s.get("warmup"):
+            raise GameError("Warm-up strokes are off.")
+        warm = getattr(self, "warm", {})
+        if self.strokes[i] or i in warm:
+            raise GameError("One warm-up putt, from the tee, before your first stroke.")
+        _, result, frames = simulate(self.get_course(), tuple(self.hole["tee"]), angle, power, t0=time.time())
+        warm[i] = {"frames": frames, "result": result}
+        self.warm = warm
+        self.room.add_log(f"🏌️ {self.name_of_seat(i)} takes a warm-up putt{' (it would have dropped!)' if result == 'cup' else ''}.", "info")
+
+    def mulligan(self, p):
+        """↩️ #2169.18: once a course, take back your last stroke on this hole (the ball goes back where it was)."""
+        if not self.s.get("mulligan"):
+            raise GameError("Mulligans are off.")
+        self.require_turn(p)
+        i = self.seat(p)
+        used = getattr(self, "mulligans", set())
+        if i in used:
+            raise GameError("You've used your mulligan on this course.")
+        last = getattr(self, "last_putt", {}).get(i)
+        if not last or self.holed[i]:
+            raise GameError("No stroke to take back on this hole.")
+        start, water = last
+        self.balls[i] = list(start)
+        self.strokes[i] = max(0, self.strokes[i] - 1 - water)
+        self.played_strokes[i] = max(0, self.played_strokes[i] - 1)
+        self.water_penalties[i] = max(0, self.water_penalties[i] - water)
+        used.add(i)
+        self.mulligans = used
+        self.last_putt.pop(i, None)
+        self.room.add_log(f"↩️ {self.name_of_seat(i)} takes a mulligan.", "power")
 
     def preview(self, i, angle, power):
         now = time.time()
@@ -1038,6 +1232,16 @@ class Putt(Game):
             self.played_strokes[i] += 1
             self.water_penalties[i] += int(result == "water")
         self.strokes[i] += 1
+        self.last_putt = getattr(self, "last_putt", {})
+        self.last_putt[i] = (start, int(result == "water"))
+        # 📍 #2169.10 closest to the pin: the first putt on a par 3
+        if self.s.get("ctp") and self.strokes[i] == 1 and self.hole.get("par", 3) == 3 and result != "water":
+            cx, cy = self.hole["cup"]
+            dist = 0.0 if result == "cup" else math.hypot(end[0] - cx, end[1] - cy)
+            self.ctp = getattr(self, "ctp", {})
+            best = self.ctp.get(self.hole_no)
+            if best is None or dist < best[1]:
+                self.ctp[self.hole_no] = [i, round(dist, 2)]
         ls = False
         p = self.pl(i)
         name = p.name if p else "?"
@@ -1054,6 +1258,11 @@ class Putt(Game):
                 self.made_putts = [{} for _ in self.seats]
             self.made_putts[i][self.hole_no] = round(distance, 1)
             ls = bool(self.s.get("longshot", 1) and self.strokes[i] > 1 and distance >= LONG_PUTT)
+            # 🎱 #2169.3 the bank-shot bonus: the first thing the ball touched was a rail
+            first = next((h for h in hits if h[3] in BANK_KINDS or h[3] in ("ball", "spring")), None)
+            if not ls and self.s.get("bankshot") and first and first[3] == "wall" and self.strokes[i] > 1:
+                ls = True
+                self.room.add_log(f"🎱 {name}: off the rail and in, a stroke off!", "power")
             if ls:
                 self.strokes[i] -= 1
                 self.moment(f"🚀 {name}: long shot, a stroke off!", "gold", "fanfare")
@@ -1211,6 +1420,13 @@ class Putt(Game):
             return {pid: pts[i] for i, pid in enumerate(self.seats)}
         return {pid: sum(self.cards[i]) for i, pid in enumerate(self.seats)}
 
+    def best_ball(self):
+        """🤝 #2169.6: the team's score on each finished hole is its best player's."""
+        holes = len(self.cards[0]) if self.cards else 0
+        best = [min(c[k] for c in self.cards if k < len(c)) for k in range(holes)]
+        pars = getattr(self, "pars", [])[:holes]
+        return {"holes": best, "total": sum(best), "par": sum(pars)}
+
     def view(self, p):
         h = self.hole
         withdrawn = []
@@ -1248,6 +1464,17 @@ class Putt(Game):
                 "contact": bool(self.s.get("contact")),
                 "longshot": bool(self.s.get("longshot")),
             },
+            "extraRules": {"gadgets": bool(self.s.get("gadgets")), "bankshot": bool(self.s.get("bankshot")), "ctp": bool(self.s.get("ctp")),
+                           "mulligan": bool(self.s.get("mulligan")), "clock": self.s.get("clock", 0), "warmup": bool(self.s.get("warmup"))},
+            "conveyors": h.get("conveyors", []), "bridges": h.get("bridges", []), "pulsers": h.get("pulsers", []),
+            "springs": h.get("springs", []), "planks": h.get("planks", []),
+            "gadget": {"bridgePeriod": BRIDGE_PERIOD, "pulseRate": PULSE_RATE, "pulseGrow": PULSE_GROW, "springPeriod": SPRING_PERIOD, "plank": PLANK_HALF},
+            "ctp": getattr(self, "ctp", {}), "mulliganUsed": sorted(getattr(self, "mulligans", set())),
+            "canMulligan": bool(self.s.get("mulligan")) and self.seat(p) is not None and self.seat(p) in getattr(self, "last_putt", {}) and self.seat(p) not in getattr(self, "mulligans", set()),
+            "warm": getattr(self, "warm", {}).get(self.seat(p)) if self.seat(p) is not None else None,
+            "warmUsed": sorted(getattr(self, "warm", {})),
+            "skins": getattr(self, "skins", ["plain"] * len(self.seats)),
+            "bestBall": self.best_ball() if self.s.get("scoring") == "bestball" else None,
             "preview": getattr(self, "previews", {}).get(self.seat(p)), "drill": self.drill_view(),
             "balls": self.balls, "strokes": self.strokes, "holed": self.holed, "cards": self.cards,
             "scoreHistory": getattr(self, "score_history", []),

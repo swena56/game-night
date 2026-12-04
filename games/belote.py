@@ -263,6 +263,32 @@ class Belote(TrickGame):
              "scores": {"title": "Points", "rows": [{"seat": s, "value": self.score[s], "sub": f"& {self.nm(s + 2)}"} for s in (0, 1)],
                         "hint": f"To {self.s['target']} · trumps J 20, 9 14, A 11, 10 10"}}
         t.update(self.trick_view(p, i))
+        if i is not None and self.room.turn == p.id and self.stage == "play":
+            if not self.trick:
+                rule = "Lead any card."
+            else:
+                led = suit(self.trick[0][1])
+                winner, best = self.best_of(self.trick)
+                same = [c for c in self.hands[i] if suit(c) == led]
+                trumps = [c for c in self.hands[i] if suit(c) == self.trump]
+                higher = [c for c in trumps if self.beats(c, best, led)]
+                partner = winner == self.partner(i)
+                if same and led == self.trump:
+                    rule = ("Trump was led: follow and beat the current trump if possible."
+                            if higher else "Trump was led: follow with a trump; none can beat the current winner.")
+                elif same:
+                    rule = f"Follow {SUIT_NAME[led]}."
+                elif not trumps:
+                    rule = f"No {SUIT_NAME[led]} or trumps: play any card."
+                elif partner:
+                    rule = f"No {SUIT_NAME[led]}; your partner is winning, so you may play any card."
+                elif suit(best) == self.trump and not higher:
+                    rule = f"No {SUIT_NAME[led]} and no trump can beat {pretty(best)}; you may play any card."
+                elif suit(best) == self.trump:
+                    rule = f"No {SUIT_NAME[led]}; an opponent is winning with {pretty(best)}, so you must overtrump."
+                else:
+                    rule = f"No {SUIT_NAME[led]}; an opponent is winning, so you must trump."
+            t["note"] = rule + " Legal cards: " + show(self.legal(i)) + "."
         if i is None or self.room.turn != p.id or self.stage != "bid":
             return t
         if self.round == 1:

@@ -70,6 +70,8 @@ class Bezique(TrickGame):
         self.played = set()
         self.melder = None
         self.result = None
+        self.giant_hand = [0, 0]
+        self.hand_recap = None
         self.room.add_log(f"🃏 Hand {self.hand_no}: {pretty(self.turned)} turned, {SUIT_NAME[self.trump]} are trumps.")
         if rank(self.turned) == "7":
             self.score[self.dealer] += 10
@@ -129,6 +131,8 @@ class Bezique(TrickGame):
             cw, cl = (cb, ca) if w == b else (ca, cb)
             if suit(cw) == self.trump and rank(cw) in "789" and suit(cl) != self.trump and rank(cl) in "AT":
                 self.score[w] += 10
+                if getattr(self, "giant_hand", None) is not None:
+                    self.giant_hand[w] += 10
                 self.moment(f"🗡️ {self.nm(w)} trumps the {rname(rank(cl), 1)} with a {rname(rank(cw), 1)}: +10!", "gold", "chime")
         if self.phase == 1:
             self.melder = w
@@ -347,6 +351,12 @@ class Bezique(TrickGame):
     # -- scoring
 
     def end_hand(self):
+        giant = getattr(self, "giant_hand", None)
+        self.hand_recap = [{"seat": k, "aces": sum(rank(c) == "A" for c in self.won[k]),
+                            "tens": sum(rank(c) == "T" for c in self.won[k]),
+                            "last": 10 if self.last and self.last["winner"] == k else 0,
+                            "giant": giant[k] if giant is not None else None}
+                           for k in (0, 1)]
         for k in (0, 1):
             b = sum(10 for c in self.won[k] if rank(c) in "AT")
             self.score[k] += b
@@ -380,6 +390,10 @@ class Bezique(TrickGame):
              "banner": self.result if self.stage == "score" else None,
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.score[k]} for k in (0, 1)],
                         "hint": f"To {self.s['target']} · " + ("tricks don't need to follow yet" if self.phase == 1 else "last eight: follow and win")}}
+        t["playPhase"] = ("Stock open: any card may be played; the trick winner may meld before drawing."
+                          if self.phase == 1 else
+                          "Stock empty: melds return to hand. Follow suit and beat the lead if possible; otherwise trump if unable to follow.")
+        t["handRecap"] = getattr(self, "hand_recap", None)
         if i is None:
             return t
         if self.laid[i]:

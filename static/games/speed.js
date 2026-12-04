@@ -1,7 +1,7 @@
 // Speed: your rival's hand across the top, the two centre piles in the middle, your hand at the bottom.
 // Tap a card to play it; if it fits both piles it lifts, and you tap the pile you want.
 UI.speed = (() => {
-  let S, ctx, chosen = null, seen = -1, receivedAt = 0, tickTimer = 0, drag = null, stopDrag = null, dragged = false, streak = 0, lastMine = 0, prevTops = [];
+  let S, ctx, chosen = null, seen = -1, seenRound = null, receivedAt = 0, tickTimer = 0, drag = null, stopDrag = null, dragged = false, streak = 0, lastMine = 0, prevTops = [];
   const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
   const RANKS = 'A23456789TJQK';
   const $ = (id) => document.getElementById(id);
@@ -16,7 +16,7 @@ UI.speed = (() => {
   }
 
   function mount(main, side) {
-    chosen = null; seen = -1; drag = null; dragged = false;
+    chosen = null; seen = -1; seenRound = null; drag = null; dragged = false;
     main.innerHTML = `<div class="sp">
       <div id="spThem" class="sp-row"></div>
       <div class="sp-table"><div id="spSide0" class="sp-side"></div><button id="spPile0" class="sp-pile"></button>
@@ -136,6 +136,7 @@ UI.speed = (() => {
     top.append(tag);
     for (let i = 0; i < sp.hands[them]; i++) top.append(back('', 'small'));
 
+    const flipped = seen !== -1 && sp.round === seenRound && sp.seq !== seen && !sp.last;
     for (const k of [0, 1]) {
       const pile = $(`spPile${k}`); pile.innerHTML = '';
       const fresh = sp.seq !== seen && sp.last && sp.last[2] === k;
@@ -153,14 +154,15 @@ UI.speed = (() => {
           if (sp.hand.some((c2) => fits(c2, prevTops[k] || ''))) { pile.classList.remove('near'); void pile.offsetWidth; pile.classList.add('near'); }
         }
       }
-      pile.append(face(sp.piles[k], 'big-card' + (fresh ? ' toss' : '')));
+      const flipAnimation = flipped && sp.piles[k] !== prevTops[k] && (typeof motionOK !== 'function' || motionOK());
+      pile.append(face(sp.piles[k], 'big-card' + (fresh ? ' toss' : '') + (flipAnimation ? ' sp-flip' : '')));
       // the rival's card sails over from their side of the table
       if (fresh && seen !== -1 && sp.last[0] === them) Kit.fly(top.querySelector('.pc.back:last-child') || top, pile.firstElementChild, { ms: 260 });
       pile.setAttribute('aria-label', `Pile ${k + 1}: ${sp.piles[k][0] === 'T' ? '10' : sp.piles[k][0]} of ${SUIT[sp.piles[k][1]]}`);
       const sideEl = $(`spSide${k}`); sideEl.innerHTML = '';
       if (sp.side[k]) sideEl.append(back(sp.side[k], 'small'));
     }
-    seen = sp.seq;
+    seen = sp.seq; seenRound = sp.round;
     prevTops = [...sp.piles];
     if (sp.pairs) $('spRule').textContent = 'Cards fit one rank up or down, or 👯 the same rank, any suit. K and A wrap round. No turns!';
 

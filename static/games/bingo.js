@@ -33,6 +33,7 @@ UI.bingo = (() => {
         <div class="bgo-count" id="bgoCount"></div>
         <div class="row bgo-deal-go"><span id="bgoSwap" class="muted"></span><button class="primary" id="bgoReady">Ready ✓</button></div>
       </div>
+      <details class="bgo-mobile-called"><summary>🎱 Called numbers <span id="bgoMobileCalledN"></span></summary><div class="bgo-board" id="bgoMobileBoard"></div></details>
       <div class="bgo-cards" id="bgoCards"></div>
       <div class="bgo-bar">
         <div class="bgo-tray" id="bgoTray"></div>
@@ -67,13 +68,15 @@ UI.bingo = (() => {
       }));
       ctx.act('daub_all').catch(() => { pending.clear(); ctx.rerender(); });
     };
-    const board = $('bgoBoard');
-    for (let c = 0; c < 5; c++) {
-      const row = el('div', 'bgo-brow');
-      const h = el('b', '', L[c]); h.style.background = COLS[c];
-      row.append(h);
-      for (let n = c * 15 + 1; n <= c * 15 + 15; n++) { const s = el('span', '', String(n)); s.id = `bgoB${n}`; row.append(s); }
-      board.append(row);
+    for (const [boardId, prefix] of [['bgoBoard', 'bgoB'], ['bgoMobileBoard', 'bgoMB']]) {
+      const board = $(boardId);
+      for (let c = 0; c < 5; c++) {
+        const row = el('div', 'bgo-brow');
+        const h = el('b', '', L[c]); h.style.background = COLS[c];
+        row.append(h);
+        for (let n = c * 15 + 1; n <= c * 15 + 15; n++) { const s = el('span', '', String(n)); s.id = `${prefix}${n}`; row.append(s); }
+        board.append(row);
+      }
     }
     fxCv = $('bgoFx');
     fxG = fxCv.getContext?.('2d') || null;
@@ -426,10 +429,16 @@ UI.bingo = (() => {
 
   function renderSide(g) {
     const k = g.called.length, gold = new Set(g.golden.map((i) => g.called[i])), called = new Set(g.called);
-    $('bgoCalledN').textContent = g.style === 'bash' ? `${k}/${g.cap}` : `${k}`;
+    $('bgoCalledN').textContent = $('bgoMobileCalledN').textContent = g.style === 'bash' ? `${k}/${g.cap}` : `${k}`;
     for (let n = 1; n <= 75; n++) {
-      const s = $(`bgoB${n}`);
-      if (s) s.className = called.has(n) ? `on${gold.has(n) ? ' gold' : ''}${n === g.called[k - 1] ? ' last' : ''}` : '';
+      for (const prefix of ['bgoB', 'bgoMB']) {
+        const s = $(`${prefix}${n}`);
+        if (s) {
+          const isCalled = called.has(n), isLast = isCalled && n === g.called[k - 1];
+          s.className = isCalled ? `on${gold.has(n) ? ' gold' : ''}${isLast ? ' last' : ''}` : '';
+          s.setAttribute('aria-label', `${L[Math.floor((n - 1) / 15)]} ${n}: ${isCalled ? isLast ? 'latest call' : 'called' : 'not called'}${gold.has(n) ? ', golden' : ''}`);
+        }
+      }
     }
     const lad = $('bgoLadder');
     lad.hidden = !g.ladder;

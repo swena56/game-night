@@ -33,6 +33,8 @@ UI.safecracker = (() => {
         <span class="grow"><span id="scSafe"></span><small id="scStreak" class="sc-streak" hidden></small></span><span id="scRound"></span></div>
       <div id="scOpened" class="sc-opened" hidden></div>
       <div id="scStand" hidden></div>
+      <p class="hint left">● Exact: right colour and spot · ○ Near: right colour, wrong spot. Each code peg counts at most once.</p>
+      <p id="scRepeatExample" class="hint left" hidden>Example: code 1 1 2 3 and guess 1 2 1 4 gives ● 1 exact and ○ 2 near.</p>
       <div id="scHistory" class="sc-history"></div>
       <div id="scFit" class="sc-fit" hidden></div>
       <details id="scBoard" class="sc-board"><summary>📝 Notes board <small>only you see it</small></summary>
@@ -106,12 +108,16 @@ UI.safecracker = (() => {
     return S.phase === 'playing' && (g.stage === 'crack' || g.stage === 'set') && !S.me.spectator && !S.me.eliminated && !g.mine && !!ctx.act;
   }
 
-  function tapColor(c) {
+  async function tapColor(c) {
     const g = S.safecracker;
     if (probing) {
       probing = false;
-      ctx.quiet(ctx.act('probe', { color: c }));
-      return paint();
+      paint();
+      const safeId = g.safe, roomCode = S.code, gameNo = S.gameNo;
+      const confirmed = await ctx.ask(`Probe colour ${c + 1}? You privately learn how many are in the code. It costs 1 point if you crack this safe.`, { ok: 'Use probe' });
+      if (confirmed && S.code === roomCode && S.gameNo === gameNo && S.safecracker.safe === safeId && canPlay() && S.safecracker.stage === 'crack' && !S.safecracker.probed.includes(S.me.id))
+        ctx.quiet(ctx.act('probe', { color: c }));
+      return;
     }
     if (cursor == null) return;
     // without repeats, a colour already in the row swaps places with the selected slot (#41)
@@ -207,6 +213,7 @@ UI.safecracker = (() => {
     } else if (code) box.append(ctx.el('span', '', g.code ? 'The code: ' : 'Opened: '), ...code.map((x) => peg(x)));
     else if (!box.hidden) box.append(ctx.el('span', '', '🛡️ Your code: '), ...g.mySet.map((x) => peg(x, 'small')));
 
+    $('scRepeatExample').hidden = !g.repeats;
     const hist = $('scHistory'); hist.innerHTML = '';
     if (!g.history.length) hist.append(ctx.el('p', 'hint', g.duel ? 'Both of you lock in a guess at the other\'s code, then both are revealed together.'
       : 'No guesses yet. Everyone locks in a first guess, then all are revealed together.'));
@@ -229,7 +236,9 @@ UI.safecracker = (() => {
         for (let k = 0; k < h.near; k++) pins.append(ctx.el('span', 'sc-pin'));
         if (!h.exact && !h.near) pins.append(ctx.el('span', 'sc-none', '—'));
         if (i === freshRound && motionOK()) for (const pin of pins.children) { pin.classList.add('drop'); pin.style.animationDelay = pinK++ * 0.12 + 's'; }
-        row.append(who, ctx.el('span', 'sc-code'), pins);
+        const clue = ctx.el('span', 'sc-clue-text', `● ${h.exact} exact · ○ ${h.near} near`);
+        pins.setAttribute('aria-hidden', 'true');
+        row.append(who, ctx.el('span', 'sc-code'), pins, clue);
         row.children[1].append(...h.code.map((x) => peg(x, 'small')));
         rows.append(row);
       }

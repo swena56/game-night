@@ -8,6 +8,7 @@ tower every fourth turn (forecast a turn ahead).
 The browser runs the same few lines of statics (static/games/wobble.js) for its wobble meter, and plays a
 topple back from the `fall` the server sends.
 """
+import datetime
 import math
 import random
 import time
@@ -35,6 +36,9 @@ SHAPES = {
     "pillar": {"parts": [(0, 0, 1, 1)], "h": 2.0, "name": "Pillar"},
     "ell":    {"parts": [(0, -0.5, 2, 1), (-0.5, 0.5, 1, 1)], "h": 0.6, "name": "Ell"},
     "roof":   {"parts": [(0, 0, 2, 1)], "h": 0.7, "name": "Roof", "roof": True},
+    # #2175 🌉 a bridge stands on two feet and carries on its whole deck (heavier than it looks); ⚓ a small iron weight
+    "bridge": {"parts": [(-1.25, 0, 0.5, 1), (1.25, 0, 0.5, 1)], "deck": [(0, 0, 3, 1)], "h": 1.0, "heavy": 1.6, "name": "Bridge"},
+    "weight": {"parts": [(0, 0, 1, 1)], "h": 0.6, "heavy": 3.0, "iron": True, "name": "Counterweight"},
 }
 MIXED = ["cube", "cube", "plank", "plank", "slab", "beam", "pillar", "pillar", "ell", "ell", "roof"]
 SIMPLE = ["cube", "cube", "plank", "plank", "slab", "beam", "pillar", "pillar"]
@@ -49,10 +53,10 @@ def rots(shape):
 C45 = math.sqrt(0.5)
 
 
-def rects(shape, r):
-    """The block's parts as rectangles around its centre, turned r // 2 quarter turns (before any 45°)."""
+def rects(shape, r, key="parts"):
+    """The block's parts (or its 🌉 deck) as rectangles around its centre, turned r // 2 quarter turns (before any 45°)."""
     out = []
-    for cx, cz, w, d in SHAPES[shape]["parts"]:
+    for cx, cz, w, d in SHAPES[shape].get(key) or SHAPES[shape]["parts"]:
         for _ in range((r // 2) % 4):
             cx, cz, w, d = -cz, cx, d, w
         out.append((cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2))
@@ -127,7 +131,7 @@ def tops(b):
     sh = SHAPES[b["s"]]
     top = b["y"] + sh["h"]
     out = []
-    for rc in rects(b["s"], b["r"]):
+    for rc in rects(b["s"], b["r"], "deck"):
         pg = poly(rc, b["x"], b["z"], b["r"])
         if sh.get("roof"):  # only the ridge, along the long side, carries anything
             x0, z0, x1, z1 = rc
@@ -187,7 +191,7 @@ def centroid(shape, x, z, r):
         m += a
         cx += a * px
         cz += a * pz
-    h = SHAPES[shape]["h"] * (0.5 if SHAPES[shape].get("roof") else 1.0)
+    h = SHAPES[shape]["h"] * (0.5 if SHAPES[shape].get("roof") else 1.0) * SHAPES[shape].get("heavy", 1.0)
     return m * h, cx / m, cz / m
 
 
@@ -518,8 +522,16 @@ class Wobble(Game):
         "lives": ("Lives", [(2, "❤️❤️ 2"), (1, "❤️ 1"), (3, "❤️❤️❤️ 3")], 2),
         "gusts": ("Gusts (Build)", [("on", "🌬 On"), ("off", "Off")], "on"),
         "blocks": ("Blocks (Build)", [("mixed", "🎲 Mixed"), ("simple", "🧊 Boxes only")], "mixed"),
+        # #2175
+        "play": ("Play (Build)", [("versus", "Last builder standing"), ("teams", "🤝 Teams: odd vs even seats, shared lives"),
+                                  ("coop", f"🏗️ Co-op: build to height {int(8)} together"), ("practice", "🧪 Practice: topples cost nothing")], "versus"),
+        "length": ("Length (Build)", [("normal", "Normal"), ("quick", "⚡ Quick: 8 blocks each")], "normal"),
+        "special": ("Special blocks (Build)", [(False, "Off"), (True, "🌉 Bridges, plus a ⚓ counterweight and a 🔄 veto each")], False),
+        "order": ("Block order (Build)", [("random", "Shuffled"), ("daily", "📅 Today's sequence, the same in every room")], "random"),
     }
-
+    record_defaults = {"play": "versus", "length": "normal", "special": False, "order": "random"}   # #2175
+    GOAL = 8.0           # 🏗️ co-op target height
+    QUICK = 8            # ⚡ blocks each in a quick game
     # -- setup
 
     @property
@@ -543,6 +555,11 @@ class Wobble(Game):
         self.ready_at = 0.0
         self.bag = []
         self.ver, self.info_c = 0, None
+        # #2175: the block bag's own dice (📅 today's, the same in every room), tools left, gusts weathered
+        self.bag_rng = random.Random(f"wobble-{datetime.date.today().isoformat()}") if self.s.get("order") == "daily" else rng
+        tools = 1 if self.s.get("special") else 0
+        self.vetoes, self.counters = [tools] * n, [tools] * n
+        self.weathered, self.calm = 0, [0] * n
         if self.pullm:
             self.current, self.next3, self.gust = "plank", [], None
             self.new_tower()
@@ -552,6 +569,7 @@ class Wobble(Game):
             self.current = self.draw()
             self.next3 = [self.draw() for _ in range(3)]
             self.gust = self.new_gust(GUST_EVERY - 1) if self.s.get("gusts", "on") == "on" else None
+            self.gust2 = self.new_gust(2 * GUST_EVERY - 1) if self.gust else None   # #2175.4 the one after, too
             self.room.add_log(f"🧱 Wobble Tower: {lives} {'life' if lives == 1 else 'lives'} each. Don't be the one who topples it!", "big")
         first = self.rng.randrange(n)
         self.room.begin_turn(self.seats[first])
@@ -559,11 +577,13 @@ class Wobble(Game):
     def draw(self):
         if not self.bag:
             self.bag = list(SIMPLE if self.s.get("blocks", "mixed") == "simple" else MIXED)
-            self.rng.shuffle(self.bag)
+            if self.s.get("special"):
+                self.bag += ["bridge", "bridge"]
+            getattr(self, "bag_rng", self.rng).shuffle(self.bag)
         return self.bag.pop()
 
     def new_gust(self, at):
-        d = self.rng.choice([(1, 0), (-1, 0), (0, 1), (0, -1), (0.71, 0.71), (-0.71, 0.71), (0.71, -0.71), (-0.71, -0.71)])
+        d = getattr(self, "bag_rng", self.rng).choice([(1, 0), (-1, 0), (0, 1), (0, -1), (0.71, 0.71), (-0.71, 0.71), (0.71, -0.71), (-0.71, -0.71)])
         return {"at": at, "dir": list(d)}
 
     def gust_now(self):
@@ -588,16 +608,45 @@ class Wobble(Game):
         i = self.seat(p)
         return i is None or not self.alive(i)
 
+    @property
+    def play(self):
+        return "versus" if self.pullm else self.s.get("play", "versus")
+
+    def team(self, i):
+        return i % 2 if self.play == "teams" else i
+
+    def tool(self, i, t):
+        """#2175.14 🔄 swap the block for another draw, or #2175.8 ⚓ set the counterweight instead (once a game each)."""
+        if self.phase != "place":
+            raise GameError("Not now.")
+        left = self.vetoes if t == "veto" else self.counters
+        if not left[i]:
+            raise GameError("You've used that already.")
+        left[i] -= 1
+        was = self.current
+        if t == "veto":
+            self.current = self.draw()
+            self.room.add_log(f"🔄 {self.name_of(i)} vetoes the {SHAPES[was]['name'].lower()}: {a_n(SHAPES[self.current]['name'].lower())} instead.")
+        else:
+            self.current = "weight"
+            self.room.add_log(f"⚓ {self.name_of(i)} sets the counterweight aside the {SHAPES[was]['name'].lower()}.")
+
     # -- actions
 
     def act(self, p, a):
         t = a.get("type")
         if self.pullm:
             return self.act_pull(p, a, t)
-        if t not in ("place", "gift"):
+        if t not in ("place", "gift", "veto", "counter", "done"):
             raise GameError("Unknown action.")
+        if t == "done":
+            if self.play != "practice":
+                raise GameError("Only in practice.")
+            return self.room.finish(p, f"🧪 Practice over: best height {self.peak:.1f}.")
         self.require_turn(p)
         i = self.seat(p)
+        if t in ("veto", "counter"):
+            return self.tool(i, t)
         if t == "place":
             if self.phase != "place":
                 raise GameError("Pick a block for the next player first.")
@@ -636,6 +685,7 @@ class Wobble(Game):
         before = self.tower
         tower = before + [b]
         gust = self.gust_now()
+        was = check(before)["margin"] if before else 1.0
         res = check(tower, gust)
         nm = self.name_of(i)
         sh = SHAPES[shape]["name"].lower()
@@ -647,14 +697,27 @@ class Wobble(Game):
         if gust != (0.0, 0.0):
             self.room.add_log("🌬 A gust leans on the tower!", "power")
         if self.gust and self.gust["at"] < self.places:
-            self.gust = self.new_gust(self.places + GUST_EVERY - 1)
+            nxt = getattr(self, "gust2", None)
+            self.gust = nxt if nxt and nxt["at"] >= self.places else self.new_gust(self.places + GUST_EVERY - 1)
+            self.gust2 = self.new_gust(self.gust["at"] + GUST_EVERY)
         if res["fail"]:
-            self.lives[i] -= 1
+            if self.play == "practice":
+                pass   # 🧪 nothing lost
+            elif self.play in ("coop", "teams"):   # a shared life: everyone on the side pays
+                for k in range(len(self.seats)):
+                    if self.play == "coop" or self.team(k) == self.team(i):
+                        self.lives[k] = max(0, self.lives[k] - 1)
+            else:
+                self.lives[i] -= 1
+            self.weathered = 0
             self.steady[i] = 0
             self.last["fall"] = {**res["fail"], "tower": tower}
             self.tower, self.peak = [], 0.0
             self.towers += 1
             out = self.lives[i] <= 0
+            if self.play == "coop" and out:
+                self.ready_at = time.time() + FALL_PAUSE
+                return self.room.finish(None, f"💥 The tower came down once too often: best height {self.peak:.1f} of {self.GOAL:.0f}.")
             self.room.add_log(f"💥 {nm}'s {sh} topples the tower ({len(tower)} block{'s' if len(tower) != 1 else ''}, {top:.1f} high)."
                               f"{' ' + nm + ' is out!' if out else f' ❤️ {self.lives[i]} left.'}", "big")
             self.moment(f"💥 {nm} {'is OUT' if out else 'topples it'}!", "bad", "boom")
@@ -668,6 +731,17 @@ class Wobble(Game):
                 self.stars[i] += 1
                 self.peak = top
             words = f" ⭐ new height {top:.1f}" if star else ""
+            # #2175.10 ✨ calm hands: a shaky tower made no shakier
+            if len(before) >= 4 and res["margin"] >= was - 1e-3 and was < 0.3:
+                self.stars[i] += 1
+                self.calm[i] += 1
+                words += " ✨ calm hands +1 ⭐"
+            # #2175.20 🌬 three gusts in a row weathered on a tall tower
+            if gust != (0.0, 0.0) and height(tower) >= 5:
+                self.weathered += 1
+                if self.weathered == 3:
+                    self.stars[i] += 1
+                    self.moment(f"🌬 {nm}: the tower weathered the storm! +1 ⭐", "gold", "fanfare")
             self.room.add_log(f"🧱 {nm} sets {a_n(sh)}{' (hands shook)' if abs(jx) + abs(jz) > 0.08 else ''}.{words}", "info")
             if res["margin"] < NEAR:
                 self.moment(f"😰 {nm}: by a hair!", "cool", "good")
@@ -682,7 +756,12 @@ class Wobble(Game):
                 self.award(self.seats[i], "sky")
                 self.moment(f"🏙️ {nm}: a skyscraper!", "gold", "fanfare")
             self.ready_at = time.time() + 0.9
-        if self.places >= 25 * len(self.seats):
+            if self.play == "coop" and height(self.tower) >= self.GOAL:   # 🏗️ there!
+                self.moment(f"🏗️ Height {self.GOAL:.0f}! The tower's built!", "gold", "fanfare")
+                return self.room.finish(self.pl(i), f"🏗️ Together you built to {height(self.tower):.1f} with {self.towers - 1} topple{'s' if self.towers != 2 else ''}!",
+                                        team_winner_ids=list(self.seats))
+        most = self.QUICK if self.s.get("length") == "quick" and not self.pullm else 25
+        if self.places >= most * len(self.seats):
             return self.finish_by_score("🧱 The builders ran out of blocks.")
         self.phase, self.placer = "gift", i
         r = self.room
@@ -694,7 +773,7 @@ class Wobble(Game):
 
     def after_out(self, i):
         here = [k for k in range(len(self.seats)) if self.alive(k)]
-        if len(here) <= 1:
+        if len(here) <= 1 or len({self.team(k) for k in here}) <= 1:
             return self.finish_by_score(None)
         self.placer = i
         self.gift(i, self.rng.randrange(len(self.next3)), auto=True)
@@ -726,6 +805,16 @@ class Wobble(Game):
             return r.finish(None, "Everyone left.")
         if why:
             r.add_log(why, "big")
+        if self.play == "teams":   # 🤝 the side with lives (then stars) left
+            side = lambda t: (max(self.lives[k] for k in here if self.team(k) == t), sum(self.stars[k] for k in here if self.team(k) == t))
+            ts = sorted({self.team(k) for k in here}, key=side, reverse=True)
+            if len(ts) > 1 and side(ts[0]) == side(ts[1]):
+                return r.finish(None, "🤝 The teams are level.", draw=True)
+            win = [k for k in here if self.team(k) == ts[0]]
+            return r.finish(self.pl(win[0]), f"🏆 Team {' & '.join(self.name_of(k) for k in win)} wins Wobble Tower!",
+                            team_winner_ids=[self.seats[k] for k in win])
+        if self.play == "coop":
+            return r.finish(None, f"🏗️ Out of blocks at height {self.peak:.1f} of {self.GOAL:.0f}.")
         key = lambda k: (self.lives[k], self.stars[k])
         here.sort(key=key, reverse=True)
         top = here[0]
@@ -792,11 +881,15 @@ class Wobble(Game):
             "stars": self.stars, "tower": self.tower, "current": self.current, "next3": self.next3,
             "phase": self.phase, "placer": self.placer, "last": self.last, "places": self.places,
             "gust": {"in": g["at"] - self.places, "dir": g["dir"]} if g else None,
+            "gust2": {"in": self.gust2["at"] - self.places, "dir": self.gust2["dir"]} if g and getattr(self, "gust2", None) else None,
+            "play": self.play, "goal": self.GOAL if self.play == "coop" else None, "special": bool(self.s.get("special")),
+            "vetoes": getattr(self, "vetoes", None), "counters": getattr(self, "counters", None), "calm": getattr(self, "calm", None),
+            "weathered": getattr(self, "weathered", 0), "most": (self.QUICK if self.s.get("length") == "quick" else 25) * len(self.seats),
             "peak": round(self.peak, 2), "height": round(height(self.tower), 2),
             "margin": round(check(self.tower)["margin"], 3) if self.tower else 1.0,
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)), "towers": self.towers,
             "shapes": SHAPES, "k": {"plinth": PLINTH, "reach": REACH, "snap": SNAP, "ridge": RIDGE, "shake": SHAKE,
-                                    "gustK": GUST_K, "near": NEAR},
+                                    "gustK": GUST_K, "near": NEAR, "sky": SKY},
         }}
 
     # -- bots: try every snapped spot and turn, keep the steadiest (or a star when it's safe enough)

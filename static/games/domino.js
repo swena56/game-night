@@ -22,7 +22,11 @@ UI.domino = (() => {
   const nameOf = (i) => ctx?.player(V?.seats[i])?.name ?? '?';
   const colorOf = (i) => ctx?.player(V?.seats[i])?.color ?? '#ccc';
   const myTurn = () => S?.phase === 'playing' && ctx?.myTurn && V?.stage === 'build' && V.me != null && V.cur === V.me;
-  const ICON = { bell: '🔔', gate: '⛩', tower: '🏯', ramp: '⤴', pop: '🎆' };
+  const ICON = { bell: '🔔', gate: '⛩', tower: '🏯', ramp: '⤴', pop: '🎆', switch: '⤵', bridge: '🌉', gift: '🎁' };
+  // #2160: trace runs, a sandbox, saved topples, a split view of every run, a self-block warning
+  let traceAt = 0, traceRes = null, sandbox = null, replay = null, confirmKey = '', splitKey = '';
+  const SEQ = ['①', '②', '③'];
+  const savedList = () => { try { return JSON.parse(localStorage.getItem('dm.saved') || '[]'); } catch { return []; } };
   const BIG = new Set(['tower', 'pop']);
 
   function mount(main, side) {
@@ -36,15 +40,17 @@ UI.domino = (() => {
         <div class="dm-pop" id="dmPop" hidden></div>
         <div class="dm-tip" id="dmTip" hidden></div>
         <div class="dm-pv" id="dmPv" hidden><small id="dmPvGain"></small><button id="dmPvRot" aria-label="Turn 45°">⟳</button><button id="dmPvGo" class="dm-go" aria-label="Place">✔</button></div>
-        <div class="dm-tools"><button id="dmSpeed" hidden title="Playback speed">⏩ 2×</button><button id="dmSkip" hidden title="Skip ahead when everyone agrees">⏭ Skip</button><button id="dmCam" hidden title="Reset the view (drag to turn, pinch or wheel to zoom, two fingers or right-drag to pan)">⌖</button></div>
-        <div class="dm-done" id="dmDone" hidden><h3 id="dmDoneTitle"></h3><div id="dmStand"></div><div id="dmHist" class="dm-hist"></div><button id="dmNext" class="dm-go">▶ Next</button></div>
+        <div class="dm-seq" id="dmSeq"></div><div class="dm-sand" id="dmSandTag" hidden>🧪 Sandbox: nothing here is real</div>
+        <div class="dm-tools"><button id="dmTrace" hidden title="Trace every run on the table now (nothing is placed)">👁 Trace</button><button id="dmSand" hidden title="Try dominoes out locally before you build">🧪</button><button id="dmSandClear" hidden title="Clear the sandbox">🗑</button><button id="dmSave" hidden title="Save this topple to replay later">⭐</button><button id="dmSpeed" hidden title="Playback speed">⏩ 2×</button><button id="dmSkip" hidden title="Skip ahead when everyone agrees">⏭ Skip</button><button id="dmCam" hidden title="Reset the view (drag to turn, pinch or wheel to zoom, two fingers or right-drag to pan)">⌖</button></div>
+        <div class="dm-done" id="dmDone" hidden><h3 id="dmDoneTitle"></h3><div id="dmStand"></div><div id="dmHist" class="dm-hist"></div><div id="dmExtra" class="dm-extra"></div><button id="dmNext" class="dm-go">▶ Next</button></div>
       </div>
       <div class="dm-ctl" id="dmCtl">
-        <div class="dm-kinds" id="dmKinds"><button data-k="domino">🁫 Domino</button><button data-k="split" title="Once a game: forks the run both ways">✂ Split</button><button data-k="pirate" title="Once a table: put it in a rival's path, their run scores for you too from there on">🏴‍☠️ Pirate</button></div>
-        <div class="dm-acts"><button id="dmUndo" aria-label="Take back your last domino">↶</button><button id="dmRot" aria-label="Turn 45°">⟳ Turn</button><span id="dmLeft" class="dm-left"></span><button class="dm-go" id="dmGo">✔ Place</button></div>
+        <div class="dm-kinds" id="dmKinds"><button data-k="domino">🁫 Domino</button><button data-k="split" title="Once a game: forks the run both ways">✂ Split</button><button data-k="pirate" title="Once a table: put it in a rival's path, their run scores for you too from there on">🏴‍☠️ Pirate</button><button data-k="slow" title="Takes two steps to knock the next domino: a rival's run can win the race past it">🐌 Slow</button></div>
+        <div class="dm-acts"><button id="dmUndo" aria-label="Take back your last domino">↶</button><button id="dmRot" aria-label="Turn 45°">⟳ Turn</button><span id="dmLeft" class="dm-left"></span><button id="dmLean" hidden title="End your turn now: each domino you keep back scores at the topple">✋ Done</button><button class="dm-go" id="dmGo">✔ Place</button></div>
       </div>
       <p id="dmHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>🁫 Points</h3><div id="dmRace" class="dm-race"></div></div>';
+    side.innerHTML = '<div class="panel"><h3>🁫 Points</h3><div id="dmRace" class="dm-race"></div><div id="dmSplit" class="dm-split"></div><div id="dmSaved" class="dm-saved"></div></div>';
+    traceAt = 0; traceRes = null; sandbox = null; replay = null; confirmKey = ''; splitKey = '';
     $('dmKinds').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; kind = b.dataset.k; controls(); });
     $('dmRot').addEventListener('click', () => { axis = (axis + 1) % 4; controls(); });
     $('dmGo').addEventListener('click', place);
@@ -55,6 +61,12 @@ UI.domino = (() => {
     $('dmSkip').addEventListener('click', skip);
     $('dmSpeed').addEventListener('click', () => { speed = speed === 2 ? 1 : 2; try { localStorage.setItem('dm.speed', String(speed)); } catch { /* private mode */ } tools(); });
     $('dmCam').addEventListener('click', () => { view3 = { ...VIEW0 }; tools(); });
+    $('dmTrace').addEventListener('click', () => { traceAt = performance.now(); traceRes = null; ctx.sfx?.('tick'); });
+    $('dmSand').addEventListener('click', () => { sandbox = sandbox ? null : { pieces: [] }; traceRes = null; sel = null; tools(); controls(); });
+    $('dmSandClear').addEventListener('click', () => { if (sandbox) sandbox.pieces = []; traceRes = null; tools(); });
+    $('dmSave').addEventListener('click', saveTopple);
+    $('dmLean').addEventListener('click', () => { if (!myTurn() || busy) return; busy = true; ctx.act('done', {}).catch((e) => ctx.toast?.(e?.message || String(e))).finally(() => { busy = false; controls(); }); });
+    savedPanel();
     const stage = $('dmStage');
     stage.style.touchAction = 'none';
     // #818: drag turns the 3D table round, two fingers (or right/shift-drag) pan, pinch or the wheel zooms
@@ -89,6 +101,16 @@ UI.domino = (() => {
     stage.addEventListener('contextmenu', (e) => { if (gl) e.preventDefault(); });
     stage.addEventListener('click', (e) => {
       if (dragged) { dragged = false; return; }
+      if (sandbox && V?.stage === 'build' && !e.target.closest('button, .dm-done, .dm-pv')) {
+        // #2160.18 the sandbox: tap to stand a test domino, tap it again to turn it, a third turn takes it away
+        const c = (gl || flat)?.pick?.(e.clientX, e.clientY); if (!c) return;
+        const [x, y] = c; if (x < 0 || y < 0 || x >= V.size || y >= V.size) return;
+        const at = sandbox.pieces.findIndex((q) => q[0] === x && q[1] === y);
+        if (at >= 0) { const q = sandbox.pieces[at]; if (q[2] === 3) sandbox.pieces.splice(at, 1); else q[2]++; }
+        else if (freeCell(x, y)) sandbox.pieces.push([x, y, bestAxis(x, y), 'domino', V.me ?? 0]);
+        traceRes = null; ctx.sfx?.('tick'); tools();
+        return;
+      }
       if (!myTurn() || e.target.closest('button, .dm-done, .dm-pv')) return;
       const c = (gl || flat)?.pick?.(e.clientX, e.clientY); if (!c) return;
       const [x, y] = c;
@@ -204,6 +226,11 @@ UI.domino = (() => {
     if (!myTurn() || !sel || busy) return;
     if (kind === 'split' && !V.split[V.me]) kind = 'domino';
     if (kind === 'pirate' && !V.pirate?.[V.me]) kind = 'domino';
+    if (kind === 'slow' && !V.slowKit?.[V.me]) kind = 'domino';
+    // #2160.9 a domino that cuts my own run asks once more
+    const pv = previewSel(), ck = `${sel}|${axis}|${kind}`;
+    if (pv && pv.delta < 0 && confirmKey !== ck) { confirmKey = ck; ctx.toast?.(`⚠ This blocks your own run (${pv.delta}). Tap ✔ again to place it anyway.`); ctx.buzz?.([20, 40, 20]); return; }
+    confirmKey = '';
     busy = true;
     SND.set(); ctx.buzz?.(10);
     const [x, y] = sel;
@@ -235,7 +262,8 @@ UI.domino = (() => {
   }
   function simTopple(N, pieces, targets, starters, STEP) {
     const falls = new Map(), rings = new Map();
-    let frontier = new Map(), pops = new Map(), t = 0;
+    let frontier = new Map(), pops = new Map(), later = new Map(), t = 0;
+    const switched = new Map(), airs = new Map();
     for (const [x, y, d, s] of starters) { const k = `${x},${y}`; if (!frontier.has(k)) frontier.set(k, [x, y, d, new Set()]); frontier.get(k)[3].add(s); }
     const ring = (k, at, owners) => {
       const prev = rings.get(k);
@@ -244,17 +272,25 @@ UI.domino = (() => {
       return false;
     };
     const walk = (x, y, p, owners, nxt, np) => {
-      let cx = x, cy = y; const [dx, dy] = DIRS[p];
+      let cx = x, cy = y, [dx, dy] = DIRS[p], air = false;
       for (let i = 0; i < N * 2; i++) {
         cx += dx; cy += dy;
         if (cx < 0 || cy < 0 || cx >= N || cy >= N) return;
         const k = `${cx},${cy}`, tg = targets.get(k);
         if (tg) {
           if ((tg.kind === 'gate' || tg.kind === 'ramp') && p % 4 !== tg.axis) return;
+          if (tg.kind === 'bridge') { air = false; continue; }
           const first = ring(k, t + STEP, owners);
+          if (air && tg.kind !== 'ramp') { if (!airs.has(k)) airs.set(k, new Set()); owners.forEach((s) => airs.get(k).add(s)); }
+          air = false;
+          if (tg.kind === 'switch') {
+            if (!switched.has(k)) switched.set(k, t + STEP);
+            if (Math.abs(switched.get(k) - (t + STEP)) < 1e-6) { p = (p + (tg.axis % 2 === 0 ? 2 : 6)) % 8; [dx, dy] = DIRS[p]; }
+            continue;
+          }
           if (tg.kind === 'tower') return;
           if (tg.kind === 'pop') { if (first) np.set(k, [cx, cy, p, new Set(owners)]); else if (np.has(k)) owners.forEach((s) => np.get(k)[3].add(s)); return; }
-          if (tg.kind === 'ramp') { cx += dx; cy += dy; }
+          if (tg.kind === 'ramp') { cx += dx; cy += dy; air = true; }
           continue;
         }
         const q = pieces.get(k);
@@ -266,25 +302,35 @@ UI.domino = (() => {
         return;
       }
     };
-    for (let guard = 0; (frontier.size || pops.size) && guard < N * N * 4; guard++) {
+    for (let guard = 0; (frontier.size || pops.size || later.size) && guard < N * N * 4; guard++) {
       const nxt = new Map(), np = new Map();
+      for (const [, [x, y, d, own]] of later) walk(x, y, d, own, nxt, np);
+      later = new Map();
       for (const [k, [x, y, d, own]] of frontier) {
         if (falls.has(k)) continue;
         const piece = pieces.get(k);
         const owners = piece && piece.kind === 'pirate' && piece.by != null ? new Set([...own, piece.by]) : own;
         falls.set(k, { t, d, o: owners });
+        if (piece && piece.kind === 'slow') { later.set(k, [x, y, d, owners]); continue; }
         for (const p of piece && piece.kind === 'split' ? [(d + 7) % 8, (d + 1) % 8] : [d]) walk(x, y, p, owners, nxt, np);
       }
       for (const [, [x, y, came, owners]] of pops) for (let p = 0; p < 8; p++) if (p !== (came + 4) % 8) walk(x, y, p, owners, nxt, np);
       frontier = nxt; pops = np; t += STEP;
     }
-    return { falls, rings };
+    return { falls, rings, airs };
   }
-  function simScore({ falls, rings }, targets, starters) {
+  function simScore(res, targets, starters) {
+    const { falls, rings } = res;
     const st = new Set(starters.map(([x, y]) => `${x},${y}`)), pts = {}, count = {};
     for (const [k, f] of falls) if (!st.has(k)) for (const s of f.o) pts[s] = (pts[s] || 0) + 1;
     const order = [...rings].sort((a, b) => a[1].t - b[1].t || (+a[0].split(',')[0]) - (+b[0].split(',')[0]) || (+a[0].split(',')[1]) - (+b[0].split(',')[1]));
     for (const [k, r] of order) for (const s of [...r.o].sort((a, b) => a - b)) { count[s] = (count[s] || 0) + 1; pts[s] = (pts[s] || 0) + V.values[targets.get(k).kind] + (V.comboStep || 5) * (count[s] - 1); }
+    for (const [, o] of res.airs || []) for (const s of o) pts[s] = (pts[s] || 0) + (V.rules?.air ?? 10);
+    if (V.seq?.length) {
+      const seen = {};
+      for (const [k, r] of order) for (const s of r.o) (seen[s] ||= []).push(k);
+      for (const [s, ks] of Object.entries(seen)) { let j = 0; for (const k of ks) if (j < V.seq.length && k === `${V.seq[j][0]},${V.seq[j][1]}`) j++; if (j === V.seq.length) pts[s] = (pts[s] || 0) + (V.rules?.seqBonus ?? 15); }
+    }
     return pts;
   }
   // what standing the selected domino would do: my point change, the squares my run newly reaches, what it rings
@@ -310,12 +356,12 @@ UI.domino = (() => {
   function pvText(pv) {
     if (!pv) return '';
     const sign = pv.delta > 0 ? `+${pv.delta}` : `${pv.delta}`;
-    return `${sign} pts${pv.hits.length ? ' ' + pv.hits.map((k) => ICON[k]).join('') : ''}${pv.hurt ? ` · 😈 ${nameOf(pv.hurt.s)} ${pv.hurt.d}` : ''}`;
+    return `${pv.delta < 0 ? '⚠ blocks your run ' : ''}${sign} pts${pv.hits.length ? ' ' + pv.hits.map((k) => ICON[k]).join('') : ''}${pv.hurt ? ` · 😈 ${nameOf(pv.hurt.s)} ${pv.hurt.d}` : ''}`;
   }
 
   // ---------- state
   function render(s, c) {
-    S = s; ctx = c; V = s.domino; renderedAt = performance.now();
+    S = s; ctx = c; V = s.domino; renderedAt = performance.now(); traceRes = null;
     // #831: dominoes that weren't there last time drop in (not on a fresh table or a reload)
     if (seenTable !== V.table) { seenTable = V.table; seenAt = new Map(V.pieces.map(([x, y]) => [`${x},${y}`, 0])); }
     else for (const [x, y] of V.pieces) { const k = `${x},${y}`; if (!seenAt.has(k)) { seenAt.set(k, renderedAt); lastDrop = renderedAt; } }
@@ -344,6 +390,13 @@ UI.domino = (() => {
     $('dmSkip').hidden = !falling || !canSkip;
     $('dmSkip').textContent = sk.includes(V.me) ? `⏭ ${sk.length}/${need}` : `⏭ Skip${sk.length ? ` ${sk.length}/${need}` : ''}`;
     $('dmSkip').classList.toggle('on', sk.includes(V.me));
+    const build = V.stage === 'build' && S?.phase === 'playing' && !replay;
+    $('dmTrace').hidden = !build; $('dmTrace').classList.toggle('on', !!traceAt);
+    $('dmSand').hidden = !build; $('dmSand').classList.toggle('on', !!sandbox);
+    $('dmSandClear').hidden = !build || !sandbox?.pieces.length;
+    $('dmSandTag').hidden = !(build && sandbox);
+    if (!build && sandbox) sandbox = null;
+    $('dmSave').hidden = !(V.topple && V.stage !== 'topple' && !replay);
     $('dmCam').hidden = !gl || (view3.yaw === 0 && view3.pitch === 0 && view3.zoom === 1 && view3.px === 0 && view3.pz === 0);
     const nx = $('dmNext');
     nx.hidden = V.stage !== 'between' || !canSkip;
@@ -363,7 +416,12 @@ UI.domino = (() => {
       r.textContent = `Your run: ${V.preview[String(V.me)] || 0} likely pts${firstText}${k >= 2 ? ` · 🔥×${k}` : ''}`;
       r.style.color = colorOf(V.me);
       const gl0 = goal();
-      $('dmGoal').textContent = gl0 ? `🎯 ${ICON[gl0.kd]} ${gl0.d} away${k ? ` · next +${V.values[gl0.kd] + (V.comboStep || 5) * k}` : ''}` : '';
+      const bits = [];
+      if (gl0) bits.push(`🎯 ${ICON[gl0.kd]} ${gl0.d} away${k ? ` · next +${V.values[gl0.kd] + (V.comboStep || 5) * k}` : ''}`);
+      if (V.giftIn != null) bits.push(`🎁 in ${V.giftIn} round${V.giftIn === 1 ? '' : 's'}`);
+      if (V.seq?.length) bits.push(`${V.seqBy?.includes(V.me) ? '✅' : ''}①②③ +${V.rules?.seqBonus ?? 15}`);
+      if (V.rules?.coop) bits.push(`🤝 team ${V.rules.teamPv ?? 0}/${V.rules.goal}`);
+      $('dmGoal').textContent = bits.join(' · ');
     } else if (V.stage !== 'topple') { r.textContent = ''; $('dmGoal').textContent = ''; }
   }
 
@@ -373,7 +431,9 @@ UI.domino = (() => {
     $('dmCtl').classList.toggle('dm-off', !mine);
     for (const b of $('dmKinds').querySelectorAll('button')) {
       const k = b.dataset.k;
-      b.disabled = !mine || (k === 'split' && !V.split[V.me]) || (k === 'pirate' && !V.pirate?.[V.me]);
+      b.disabled = !mine || (k === 'split' && !V.split[V.me]) || (k === 'pirate' && !V.pirate?.[V.me]) || (k === 'slow' && !V.slowKit?.[V.me]);
+      const cnt = { split: V.split?.[V.me], pirate: V.pirate?.[V.me], slow: V.slowKit?.[V.me] }[k];
+      b.dataset.n = typeof cnt === 'number' && cnt > 1 ? `×${cnt}` : '';
       b.classList.toggle('on', k === kind);
     }
     $('dmRot').disabled = !mine || !sel;
@@ -382,6 +442,8 @@ UI.domino = (() => {
     $('dmLeft').textContent = mine ? '●'.repeat(V.perTurn - V.placed) + '○'.repeat(V.placed) : '';
     $('dmUndo').disabled = !mine || !V.undo || busy;
     $('dmUndo').hidden = !mine;
+    $('dmLean').hidden = !(mine && V.rules?.lean);
+    $('dmLean').textContent = `✋ Done +${(V.perTurn - V.placed) * (V.rules?.leanBonus ?? 2)}`;
     // #826: the turn/place buttons also float by the selected square, so a thumb needn't cross the screen
     $('dmPv').hidden = !(mine && sel);
     $('dmPvGo').disabled = busy;
@@ -435,6 +497,42 @@ UI.domino = (() => {
       tbl.append(tr);
     }
     box.append(tbl);
+    const ex = $('dmExtra'); ex.innerHTML = '';
+    const T = V.topple;
+    if (T?.team != null) ex.append(ctx.el('p', T.team >= T.goal ? 'up' : 'down', `🤝 Team topple ${T.team} / goal ${T.goal} ${T.team >= T.goal ? '✅' : '❌'}`));
+    for (const [s, list] of Object.entries(T?.extra || {})) { const p = ctx.el('p', '', `${nameOf(+s)}: ${list.join(' · ')}`); p.style.color = colorOf(+s); ex.append(p); }
+  }
+
+  // #2160.11 save a topple and replay it later (this device keeps the last five)
+  function saveTopple() {
+    if (!V?.topple) return;
+    const snap = { at: Date.now(), table: V.table, theme: V.theme, size: V.size, pieces: V.pieces, targets: V.targets, starters: V.starters, topple: V.topple, values: V.values, step: V.step, rules: V.rules,
+      names: V.seats.map((_, i) => nameOf(i)), colors: V.seats.map((_, i) => colorOf(i)), me: V.me, pts: V.topple.pts };
+    const list = savedList().filter((q) => !(q.table === snap.table && JSON.stringify(q.pieces) === JSON.stringify(snap.pieces)));
+    list.unshift(snap);
+    try { localStorage.setItem('dm.saved', JSON.stringify(list.slice(0, 5))); ctx.toast?.('⭐ Saved: replay it from the side panel'); } catch { ctx.toast?.('No room to save it on this device.'); }
+    savedPanel();
+  }
+  function savedPanel() {
+    const box = $('dmSaved'); if (!box) return;
+    const list = savedList(); box.innerHTML = '';
+    if (!list.length) return;
+    box.append(ctx.el('h3', '', '⭐ Saved topples'));
+    list.forEach((q, i) => {
+      const row = ctx.el('div', 'dm-saverow'), best = Math.max(0, ...Object.values(q.pts || {}));
+      const b = ctx.el('button', 'btn small', '▶'); b.title = 'Replay it'; b.addEventListener('click', () => startReplay(q));
+      const x = ctx.el('button', 'btn small', '✕'); x.title = 'Forget it'; x.addEventListener('click', () => { const l = savedList(); l.splice(i, 1); try { localStorage.setItem('dm.saved', JSON.stringify(l)); } catch {} savedPanel(); });
+      row.append(b, ctx.el('span', '', `${q.theme || ''} · ${new Date(q.at).toLocaleDateString()} · best +${best}`), x);
+      box.append(row);
+    });
+  }
+  function startReplay(q) {
+    if (V?.stage === 'topple') return ctx.toast?.('Wait for this topple to finish.');
+    const names = q.names, colors = q.colors;
+    replay = { V: { ...V, size: q.size, table: `★${q.table}`, pieces: q.pieces, targets: q.targets, starters: q.starters, topple: q.topple, values: q.values || V.values, step: q.step, stage: 'topple', seats: q.names.map((_, i) => `r${i}`), me: q.me, rules: q.rules || V.rules, readyIn: 0 },
+      names, colors, t: 0, saved: { played, rung, chain, said, tickKey } };
+    played = 0; rung = new Set(); chain = {}; said = new Set(); tickKey = '';
+    tools();
   }
 
   function hint() {
@@ -469,9 +567,26 @@ UI.domino = (() => {
   }
 
   // what the table looks like now (and, in a topple, how far each domino has fallen)
+  // the table as the sandbox sees it (my test dominoes stood up too)
+  function sandV() {
+    if (!sandbox || V.stage !== 'build') return V;
+    return { ...V, pieces: V.pieces.concat(sandbox.pieces) };
+  }
+  // #2160.1 / .18: run the table (or the sandbox) here: who reaches which squares, and when
+  function simTable(VV) {
+    const pieces = new Map(VV.pieces.map(([x, y, a, k, b]) => [`${x},${y}`, { axis: a, kind: k, by: b }]));
+    const targets = new Map(VV.targets.map(([x, y, k, a]) => [`${x},${y}`, { kind: k, axis: a }]));
+    return simTopple(VV.size, pieces, targets, VV.starters, VV.step || 0.16);
+  }
   function scene(now) {
-    const owner = new Map();
-    if (V.stage === 'build') for (const [s, r] of Object.entries(V.reach || {})) for (const [x, y] of r.cells) { const k = `${x},${y}`; if (!owner.has(k)) owner.set(k, []); owner.get(k).push(+s); }
+    const owner = new Map(), VS = sandV();
+    if (V.stage === 'build' && !sandbox) for (const [s, r] of Object.entries(V.reach || {})) for (const [x, y] of r.cells) { const k = `${x},${y}`; if (!owner.has(k)) owner.set(k, []); owner.get(k).push(+s); }
+    if (V.stage === 'build' && (sandbox || traceAt)) {
+      traceRes ||= simTable(VS);
+      const el = traceAt ? (now - traceAt) / 1000 * 1.6 : 1e9, end = Math.max(0, ...[...traceRes.falls.values()].map((f) => f.t));
+      if (traceAt && el > end + 1.2) traceAt = 0;
+      for (const [k, f] of traceRes.falls) if (f.t <= el) owner.set(k, [...f.o]);
+    }
     let fall = null, ring = null, tp = 0, focus = null, slow = false;
     if (V.topple) {
       tp = simNow(now); slow = slowAt(tp);
@@ -506,7 +621,7 @@ UI.domino = (() => {
     const pv = ghost ? previewSel() : null;
     const taps = myTurn() ? myTaps() : [];
     const recent = V.stage === 'build' ? (V.recent || []) : [];
-    return { V, owner, fall, ring, tp, ghost, taps, recent, focus, slow, idle: false, now, myColor: V.me != null ? colorOf(V.me) : '#fff', colorOf,
+    return { V: VS, owner, fall, ring, tp, ghost, taps, recent, focus, slow, idle: false, now, myColor: V.me != null ? colorOf(V.me) : '#fff', colorOf,
       pvCells: pv?.cells || [], view: view3, drops: seenAt };
   }
 
@@ -552,6 +667,9 @@ UI.domino = (() => {
       if (tg === 'tower') pop(`${ICON[tg]} ${o.map(nameOf).join(' & ')} +${gain}`, '#ffd23f');
       else if (o.includes(V.me) && kk >= 2) { pop(`🔥 COMBO ×${kk}`, '#ff9a3c'); SND.combo(kk); }
       else if (tg === 'pop') pop('🎆 POP!', '#ff6ad5');
+      else if (tg === 'gift') pop(`🎁 ${o.map(nameOf).join(' & ')} +${gain}`, '#ffd23f');
+      const air = (T.airs || []).find((q) => q[0] === x && q[1] === y);
+      if (air) setTimeout(() => floater(x, y + 0.6, `⤴ AIR +${V.rules?.air ?? 10}`, colorOf(air[2][0]), true), 250);
     }
     // the live tally in the HUD
     const pts = tally(tp), key = JSON.stringify(pts);
@@ -575,8 +693,26 @@ UI.domino = (() => {
     raf = requestAnimationFrame(loop);
     if (!V) return;
     const dtl = lastLoop ? Math.min(250, now - lastLoop) : 16; lastLoop = now;
+    if (replay) {
+      // a saved topple plays through the same code with its own table swapped in
+      const real = V, realPlay = playT, realName = ctx.player, R = replay;
+      replay.t += dtl * speed;
+      V = R.V; playT = R.t;
+      ctx.player = (pid) => { const i = R.V.seats.indexOf(pid); return i >= 0 ? { name: R.names[i], color: R.colors[i] } : realName(pid); };
+      try {
+        topple(now);
+        const sc = scene(now); (gl || flat)?.draw(now, sc);
+        splitView(now);
+      } finally { V = real; playT = realPlay; ctx.player = realName; }
+      if (R.t / 1000 > (R.V.topple.realEnd ?? R.V.topple.end) + 2) {
+        Object.assign(R.saved, {}); ({ played, rung, chain, said, tickKey } = R.saved); replay = null; tools(); splitKey = '';
+      }
+      return;
+    }
     if (V.topple && !S?.paused) playT += dtl * (V.stage === 'topple' ? speed : 1);
     topple(now);
+    splitView(now);
+    badges();
     timerBar(now);
     const busyAnim = (V.topple && playT / 1000 < (V.topple.realEnd ?? V.topple.end) + 2) || now - lastDrop < 700 || !!sel;
     if (!busyAnim && now - lastDraw < 100) return;
@@ -595,6 +731,43 @@ UI.domino = (() => {
         pvEl.style.left = `${clamp(x, 4, st.clientWidth - w - 4)}px`; pvEl.style.top = `${clamp(y, 4, st.clientHeight - h - 4)}px`;
       }
     }
+  }
+
+  // #2160.19 every run side by side while it falls: a little map per player with only their own path
+  function splitView(now) {
+    const box = $('dmSplit'); if (!box) return;
+    const T = V.topple, on = !!T && (V.stage === 'topple' || replay) && playT / 1000 < (T.realEnd ?? T.end) + 2;
+    const key = on ? `${V.table}:${V.seats.length}` : '';
+    if (key !== splitKey) {
+      splitKey = key; box.innerHTML = '';
+      if (on) { box.append(ctx.el('h3', '', '🎞 Every run')); V.seats.forEach((_, i) => { const c = document.createElement('canvas'); c.width = 84; c.height = 84; c.title = nameOf(i); const w = ctx.el('div', 'dm-mini'); w.append(c, ctx.el('small', '', nameOf(i))); w.lastChild.style.color = colorOf(i); box.append(w); }); }
+    }
+    if (!on) return;
+    const tp = simNow(now), N = V.size, k = 84 / N;
+    [...box.querySelectorAll('canvas')].forEach((c, i) => {
+      const g = c.getContext('2d'); if (!g) return;
+      g.fillStyle = '#1f5a3e'; g.fillRect(0, 0, 84, 84);
+      g.fillStyle = '#ffffff55'; for (const [x, y] of V.targets) g.fillRect(x * k + k * 0.3, (N - 1 - y) * k + k * 0.3, k * 0.4, k * 0.4);
+      g.fillStyle = colorOf(i);
+      for (const [x, y, t, , o] of T.falls) if (t <= tp && o.includes(i)) g.fillRect(x * k + 0.5, (N - 1 - y) * k + 0.5, k - 1, k - 1);
+      g.fillStyle = '#ffd23f';
+      for (const [x, y, t, o] of T.rings) if (t <= tp && o.includes(i)) { g.beginPath(); g.arc((x + 0.5) * k, (N - 0.5 - y) * k, k * 0.45, 0, 7); g.fill(); }
+    });
+  }
+  // #2160.7 the ①②③ order on the targets, #2160.15 ⚔ markers where runs meet
+  function badges() {
+    const box = $('dmSeq'); if (!box) return;
+    const R3 = gl || flat, on = V.stage === 'build' && S?.phase === 'playing' && !!R3?.toScreen;
+    const want = on ? [...(V.seq || []).map(([x, y], i) => ({ x, y, t: SEQ[i], cls: 'seq' })), ...(V.contested || []).slice(0, 8).map(([x, y, o]) => ({ x, y, t: '⚔', cls: 'vs', o }))] : [];
+    while (box.children.length > want.length) box.lastChild.remove();
+    while (box.children.length < want.length) box.append(ctx.el('span'));
+    want.forEach((b, i) => {
+      const el = box.children[i], at = R3.toScreen(b.x, b.y);
+      if (!at) { el.hidden = true; return; }
+      el.hidden = false; el.className = `dm-badge ${b.cls}`; if (el.textContent !== b.t) el.textContent = b.t;
+      if (b.o) el.style.background = `conic-gradient(${b.o.map((s, j) => `${colorOf(s)} ${(j / b.o.length * 100).toFixed(0)}% ${((j + 1) / b.o.length * 100).toFixed(0)}%`).join(', ')})`;
+      el.style.transform = `translate(${at[0].toFixed(0)}px, ${(at[1] - (b.cls === 'seq' ? 26 : 0)).toFixed(0)}px) translate(-50%, -50%)`;
+    });
   }
 
   // #829: the turn clock as a bar across the top of the table, with ticks in my last five seconds
@@ -741,6 +914,11 @@ UI.domino = (() => {
           for (const sz of [1, -1]) { const arm = new T.Mesh(splitGeo, yellow); arm.position.set(-DT / 2, DH + 0.12, sz * 0.13); arm.rotation.x = sz * 0.75; arm.castShadow = true; pivot.add(arm); }
           for (const hy of [0.32, 0.6]) { const b = new T.Mesh(bandGeo, yellow); b.position.set(-DT / 2, DH * hy, 0); pivot.add(b); }
         }
+        if (kindD === 'slow') {
+          // 🐌 a green band and a little shell on top
+          const b = new T.Mesh(bandGeo, std(0x3aa860, { roughness: 0.5 })); b.position.set(-DT / 2, DH * 0.45, 0); pivot.add(b);
+          const shell = new T.Mesh(new T.SphereGeometry(0.09, 12, 8), std(0xb07a3a, { roughness: 0.5 })); shell.position.set(-DT / 2, DH + 0.06, 0); shell.scale.set(0.8, 1, 1.2); pivot.add(shell);
+        }
         if (kindD === 'pirate') {
           for (const hy of [0.32, 0.6]) { const sash = new T.Mesh(bandGeo, black); sash.position.set(-DT / 2, DH * hy, 0); pivot.add(sash); }
           const mast = new T.Mesh(mastGeo, mastMat); mast.position.set(-DT / 2, DH + 0.22, 0); pivot.add(mast);
@@ -810,6 +988,27 @@ UI.domino = (() => {
           const a = Math.random() * Math.PI * 2, e = 0.4 + Math.random() * 1.0;
           sp.userData.v = new T.Vector3(Math.cos(a) * Math.cos(e) * 3, Math.sin(e) * 4, Math.sin(a) * Math.cos(e) * 3); sp.userData.spark = true;
         }
+      } else if (kindT === 'switch') {
+        // ⤵ a points lever on a base plate: an arrow showing where the first run is sent
+        const base = new T.Mesh(new T.CylinderGeometry(0.36, 0.38, 0.06, 20), std(0x445566, { roughness: 0.5 })); base.position.y = 0.03; g.add(base);
+        const arm = new T.Group(); arm.rotation.y = ax * Math.PI / 4; g.add(arm);
+        const lever = new T.Mesh(new T.BoxGeometry(0.06, 0.4, 0.06), std(0xffd23f)); lever.position.set(0, 0.25, 0); lever.rotation.z = 0.4; arm.add(lever);
+        const knob = new T.Mesh(new T.SphereGeometry(0.07, 10, 8), std(0xff4a3a)); knob.position.set(-0.08, 0.44, 0); arm.add(knob);
+        const turn = new T.Mesh(new T.RingGeometry(0.22, 0.3, 20, 1, 0, Math.PI / 2), new T.MeshBasicMaterial({ color: 0x6cff8a, transparent: true, opacity: 0.7, side: T.DoubleSide, depthWrite: false }));
+        turn.rotation.x = -Math.PI / 2; turn.position.y = 0.07; turn.rotation.z = (ax % 2 === 0 ? 0 : Math.PI / 2); arm.add(turn);
+        parts.push(arm);
+      } else if (kindT === 'bridge') {
+        // 🌉 a little plank bridge: runs cross under and over it without meeting
+        const wood = std(0x9a6a3a, { roughness: 0.6 });
+        for (const z of [-0.18, 0, 0.18]) { const pl = new T.Mesh(new T.BoxGeometry(0.9, 0.04, 0.14), wood); pl.position.set(0, 0.22, z); pl.castShadow = true; g.add(pl); }
+        for (const x of [-0.4, 0.4]) for (const z of [-0.25, 0.25]) { const leg = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, 0.22, 6), wood); leg.position.set(x, 0.11, z); g.add(leg); }
+        g.rotation.y = ax * Math.PI / 4;
+      } else if (kindT === 'gift') {
+        const box = new T.Mesh(new T.BoxGeometry(0.42, 0.36, 0.42), std(0xe84a8a, { roughness: 0.45 })); box.position.y = 0.18; box.castShadow = true; g.add(box);
+        const rib1 = new T.Mesh(new T.BoxGeometry(0.44, 0.38, 0.08), std(0xffd23f, { roughness: 0.3 })); rib1.position.y = 0.18; g.add(rib1);
+        const rib2 = rib1.clone(); rib2.rotation.y = Math.PI / 2; g.add(rib2);
+        const bow = new T.Mesh(new T.TorusGeometry(0.08, 0.03, 6, 12), std(0xffd23f)); bow.position.y = 0.4; g.add(bow);
+        parts.push(box, rib1, rib2, bow);
       } else {
         // a pyramid of cups
         let n = 0;
@@ -886,6 +1085,9 @@ UI.domino = (() => {
         if (kindT === 'bell') t.parts[0].rotation.z = r && u < 1 ? Math.sin(u * 30) * 0.6 * (1 - u) : r ? 0 : 0;
         else if (kindT === 'gate') t.parts[0].children.forEach((m) => { m.material.emissive?.set(r && u > 0 ? 0x553300 : 0x000000); });
         else if (kindT === 'ramp') t.parts[0].userData.mat.emissive.set(r && u > 0 && u < 1 ? 0x664400 : 0x000000);
+        else if (kindT === 'switch') t.parts[0].children[0].rotation.z = r && u > 0 ? -0.4 : 0.4;
+        else if (kindT === 'bridge') { /* nothing moves */ }
+        else if (kindT === 'gift') { const s = r && sc.tp >= r.t ? Math.min(1, sc.tp - r.t) : 0; t.parts[3].position.y = 0.4 + s * 1.2; t.parts[0].scale.setScalar(1 + 0.2 * Math.sin(now / 300) * (s ? 0 : 0.3)); }
         else if (kindT === 'pop') {
           const s = r && sc.tp >= r.t ? sc.tp - r.t : -1;
           t.parts[0].visible = s < 0;
@@ -988,7 +1190,7 @@ UI.domino = (() => {
     resize();
     const X = (x) => ox + (x + 0.5) * k, Y = (y) => oy + (V.size - y - 0.5) * k;
     function draw(now, sc) {
-      const N = V.size;
+      const V = sc.V, N = V.size;
       k = Math.min(w - 12, h - 76) / N; ox = (w - k * N) / 2; oy = 62 + (h - 70 - k * N) / 2;
       g.fillStyle = '#4a2e1a'; g.fillRect(0, 0, w, h);
       g.fillStyle = '#1f5a3e'; g.fillRect(ox, oy, k * N, k * N);
@@ -1039,7 +1241,7 @@ UI.domino = (() => {
         g.restore();
       };
       for (const [x, y, d, s] of V.starters) dom(x, y, d % 4, 'domino', s, d);
-      for (const [x, y, ax, kindD, by] of V.pieces) dom(x, y, ax, kindD, by);
+      for (const [x, y, ax, kindD, by] of V.pieces) { dom(x, y, ax, kindD, by); if (kindD === 'slow') { g.font = `${Math.round(k * 0.4)}px system-ui`; g.fillText('🐌', X(x), Y(y)); g.font = `${Math.round(k * 0.7)}px system-ui`; } }
       for (const [x, y, by] of sc.recent) { g.globalAlpha = 0.6; g.strokeStyle = sc.colorOf(by); g.setLineDash?.([4, 3]); g.lineWidth = 2; g.strokeRect(X(x) - k / 2 + 2, Y(y) - k / 2 + 2, k - 4, k - 4); g.setLineDash?.([]); }
       sc.taps.forEach(([x, y, , c], i) => { const p = 0.5 + 0.5 * Math.sin(now / 260 + i); g.globalAlpha = 0.5 + 0.45 * p; g.strokeStyle = c || sc.myColor; g.lineWidth = 3; g.beginPath(); g.arc(X(x), Y(y), k * (0.3 + 0.08 * p), 0, Math.PI * 2); g.stroke(); });
       g.globalAlpha = 1;

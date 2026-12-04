@@ -14,7 +14,7 @@ UI.shutbox = (() => {
       <div id="sbWho" class="sb-who"></div>
       <div id="sbBox" class="sb-box"></div>
       <div class="ya-tray"><div id="sbDice" class="ya-dice sb-dice"></div></div>
-      <div id="sbSum" class="sb-sum"></div>
+      <div id="sbSum" class="sb-sum" aria-live="polite" aria-atomic="true"></div>
       <div class="row sb-actions"><button id="sbRoll2" class="primary big">🎲 Roll</button>
         <button id="sbRoll1" class="big">🎲 One die</button><button id="sbShut" class="primary big">📦 Shut</button></div>
       <p id="sbHint" class="hint"></p><div id="sbCast" class="sb-cast"></div><div id="sbStand" hidden></div></div>`;
@@ -68,6 +68,7 @@ UI.shutbox = (() => {
         (mine && sb.rolled && open && !usable.has(t) ? ' dim' : ''), String(t));
       b.disabled = !(mine && sb.rolled && open && usable.has(t));
       b.setAttribute('aria-label', `tile ${t}${open ? '' : ', shut'}`);
+      b.setAttribute('aria-pressed', String(pick.has(t)));
       b.onclick = () => { pick.has(t) ? pick.delete(t) : pick.add(t); ctx.rerender(); };
       // a tile just shut flips down on its hinge
       if (sameBox && !open && wasOpen.has(t)) b.classList.add('flipdown');
@@ -87,8 +88,12 @@ UI.shutbox = (() => {
     }
     dc.classList.toggle('faded', !sb.rolled);
 
-    $('sbSum').textContent = sb.rolled && sb.stage === 'play' ? (mine ? `Roll ${total} · picked ${chosen}` : `Rolled ${total}`)
-      : sb.stage === 'stuck' && sb.last ? `Rolled ${total}: nothing fits · ${sb.last.pts} points` : '';
+    const remaining = total - chosen;
+    const sumText = sb.rolled && sb.stage === 'play' ? (mine
+      ? `Roll ${total} · selected ${chosen} · ${remaining > 0 ? `${remaining} remaining` : remaining < 0 ? `${-remaining} over` : 'exact match'}`
+      : `Rolled ${total}`)
+      : sb.stage === 'stuck' ? `Rolled ${total}: no legal combination remains${sb.last ? ` · ${sb.last.pts} points` : ''}` : '';
+    if ($('sbSum').textContent !== sumText) $('sbSum').textContent = sumText;
     $('sbRoll2').hidden = $('sbRoll1').hidden = !(mine && !sb.rolled);
     // each roll button says how likely it is to leave you stuck
     const odds = (n) => `${stuckChance(box.tiles, n)}% stuck`;
@@ -96,11 +101,13 @@ UI.shutbox = (() => {
     $('sbRoll1').innerHTML = ''; $('sbRoll1').append('🎲 One die', ctx.el('small', 'sb-odds', odds(1)));
     $('sbRoll1').hidden = !(mine && !sb.rolled && sb.canOne);
     $('sbShut').hidden = !(mine && sb.rolled);
-    $('sbShut').disabled = chosen !== total;
+    $('sbShut').disabled = !pick.size || chosen !== total;
+    $('sbShut').title = chosen !== total ? `Select tiles totaling ${total}; selected ${chosen}.` : '';
     $('sbShut').textContent = chosen === total && pick.size ? `📦 Shut ${[...pick].sort((a, b) => b - a).join(' + ')}` : '📦 Shut';
     $('sbHint').textContent = S.phase !== 'playing' ? '' : sb.stage === 'between' ? 'Next round in a moment…'
       : !mine ? (who ? `${who.name} is playing…` : '') : !sb.rolled ? (sb.canOne ? 'Roll two dice, or one now that 7 and up are shut.' : 'Roll the dice.')
-      : chosen > total ? 'Too much: tap a tile to put it back.' : 'Tap tiles that add up to your roll, then Shut.';
+      : chosen > total ? `Selected total is ${chosen}, ${chosen - total} over the roll. Tap a tile to put it back.`
+      : chosen < total ? `Select ${total - chosen} more to match the roll before shutting.` : 'Exact match: press Shut.';
 
     // 📊 forecast: average points left with best play and the chance to shut the box, for each way to
     // roll before the roll and for each set of tiles that fits after it. It never picks for you.

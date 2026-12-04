@@ -40,6 +40,14 @@ def force(g, cards):
     g.showdown()
 
 
+r, g = table()
+dealer = g.dealer
+g.deck = ["QS"]
+g.advance = lambda _: None
+g.swap(dealer)
+check("dealer draw is private before showdown", r.log[-2]["text"].endswith("swaps with the deck.") and r.log[-1]["kind"] == "private" and r.log[-1]["to"] == g.seats[dealer] and "Q♠" in r.log[-1]["text"])
+check("swap order ends with dealer", g.table(g.pl(dealer), dealer)["swapOrder"][-1] == dealer)
+
 r, g = table(1)
 force(g, ["AS", "5H", "9C", "KD"])
 check("doom: lowest ace loses 2", g.lives == [1, 3, 3, 3], g.lives)

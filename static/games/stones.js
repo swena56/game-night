@@ -7,11 +7,11 @@
 UI.stones = (() => {
   let still = false;
   let S, ctx, gl = null, flat = null, raf = 0, ro = null;
-  let anim = null, queue = [], seen = 0, primed = false, camMode = 'auto', lastDraw = 0, thrownAt = 0, lastT = 0;
+  let anim = null, queue = [], seen = 0, primed = false, camMode = 'auto', orbit = { active: false, yaw: 0, pitch: 0.72, dist: 6.2 }, lastDraw = 0, thrownAt = 0, lastT = 0;
   // the throw being set up (kept between turns, like a player's habit): a draw to the button, aimed for the curl
-  let aim = -0.95, weight = 0.48, curl = 1;
+  let aim = -0.95, weight = 0.48, curl = 1, hack = 0;
   // live sweeping: the finger on the pad (or the ice), how fast it scrubs, what was last sent
-  const pad = { down: false, scrub: 0, lx: 0, ly: 0, lt: 0, sent: -1, sentAt: 0, key: false };
+  const pad = { down: false, hard: false, scrub: 0, lx: 0, ly: 0, lt: 0, sent: -1, sentAt: 0, key: false };
   const $ = (id) => document.getElementById(id);
   const FPS = 30;
 
@@ -58,8 +58,8 @@ UI.stones = (() => {
     return { pts, x, y, out: y > sh.back + sh.r || Math.abs(x) > sh.half - sh.r };
   }
   function launchPath(stopAt) {
-    const sh = sheet(), v = speedOf(weight), d = Math.hypot(aim, sh.tee - sh.start);
-    return glide(0, sh.start, v * aim / d, v * (sh.tee - sh.start) / d, curl, 0, 8, stopAt);
+    const sh = sheet(), v = speedOf(weight), d = Math.hypot(aim - hack, sh.tee - sh.start);
+    return glide(hack, sh.start, v * (aim - hack) / d, v * (sh.tee - sh.start) / d, curl, 0, 8, stopAt);
   }
   // the weight's zone, from where a straight unswept stone would stop
   function zoneOf(w) {
@@ -74,7 +74,7 @@ UI.stones = (() => {
   const ZONES = [['short', '#8a93a3'], ['guard', '#5b8def'], ['draw', '#2ec27e'], ['through', '#e0a030'], ['hit', '#f07a3a'], ['peel', '#e04848']];
 
   function mount(main, side) {
-    gl = null; flat = null; anim = null; queue = []; seen = 0; primed = false; camMode = 'auto';
+    gl = null; flat = null; anim = null; queue = []; seen = 0; primed = false; camMode = 'auto'; orbit.active = false; orbit.yaw = 0;
     main.innerHTML = `<div class="ic"><div class="ic-hud"><span id="icEnd"></span><span id="icCount" class="ic-count"></span><span id="icTurn"></span></div>
       <div class="ic-stage" id="icStage">
         <button class="ic-cam ghost-btn" id="icCam" hidden title="Switch view">👁 Sheet</button>
@@ -85,6 +85,7 @@ UI.stones = (() => {
         <div class="ic-row">
           <span class="ic-lbl">🧹 Aim</span>
           <div class="ic-dial"><button data-a="-1" aria-label="Aim left">◀</button><b id="icAim"></b><button data-a="1" aria-label="Aim right">▶</button></div>
+          <div class="ic-dial" title="Hack release offset"><button data-h="-1" aria-label="Hack left">◀</button><b id="icHack">hack 0</b><button data-h="1" aria-label="Hack right">▶</button></div>
           <div class="ic-seg" id="icCurl" role="group" aria-label="Curl">
             <button data-c="-1" title="The stone bends left as it slows">↺ Left</button><button data-c="1" title="The stone bends right as it slows">↻ Right</button>
           </div>
@@ -99,31 +100,57 @@ UI.stones = (() => {
           </div>
         </div>
         <div class="ic-row"><button class="ic-throw" id="icThrow">🥌 Throw</button></div>
-        <button class="ic-pad" id="icPad" hidden aria-label="Hold to sweep"><span class="ic-padtxt">🧹 <b>HOLD TO SWEEP</b><small>scrub fast to sweep hard</small></span><span class="ic-meter"><i id="icMeter"></i></span></button>
+        <div class="ic-pads"><button class="ic-pad" id="icPad" hidden aria-label="Hold to sweep"><span class="ic-padtxt">🧹 <b>HOLD TO SWEEP</b><small>scrub fast to sweep hard</small></span><span class="ic-meter"><i id="icMeter"></i></span></button>
+          <button class="ic-pad ic-hard" id="icHardSweep" hidden aria-label="Hold for hard sweep"><span class="ic-padtxt">🔥 <b>HARD SWEEP</b><small>hold for max</small></span></button></div>
       </div>
       <p id="icHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><h3>Scoreboard</h3><div id="icCard" class="ic-card"></div>'
+    side.innerHTML = '<div class="panel"><div id="icMode" class="hint left"></div><h3>Scoreboard</h3><div id="icCard" class="ic-card"></div><div id="icExtras" class="ic-extras"></div>'
+      + '<details class="ic-tut"><summary>📘 How scoring and the hammer work</summary><p>Only one player (or team) scores in an end: whoever has the stone nearest the button. They score one point for every stone of theirs that is closer than the other side\'s best stone.</p><p><b>Example:</b> 🔴 has stones at 0.3 m and 0.9 m, 🔵 has one at 0.6 m: 🔴 scores <b>1</b> (only the 0.3 m stone beats 🔵\'s best). If 🔴\'s stones were at 0.3 m and 0.5 m, 🔴 would score <b>2</b>.</p><p><b>The hammer</b> is the last stone of the end: a big advantage, because nobody can answer it. It moves round the table each end.</p><p>🔥 The hot stone scores double if it counts. Guards (stones in front of the house) protect stones behind them.</p></details>'
       + '<label class="ic-sweepsnd">🧹 Sweeping sound <select id="icSweepSnd"><option value="soft">Soft</option><option value="off">Off</option></select></label></div>';
     $('icSweepSnd').value = sweepPref();
     $('icSweepSnd').onchange = (e) => { try { localStorage.setItem('stones.sweepSound', e.target.value); } catch {} if (e.target.value === 'off') brush(0); };
     const stage = $('icStage');
+    let holdT = 0, holdI = 0;
+    const stopHold = () => { clearTimeout(holdT); clearInterval(holdI); holdT = holdI = 0; };
+    const stepCtl = (b) => {
+      if (b.dataset.a) setAim(aim + +b.dataset.a * 0.05);
+      else if (b.dataset.w) weight = Math.max(0, Math.min(1, Math.round(weight * 100 + +b.dataset.w) / 100));
+      controls();
+    };
+    $('icCtl').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button[data-a], button[data-w]');
+      if (!b) return;
+      stopHold();
+      holdT = setTimeout(() => { holdI = setInterval(() => stepCtl(b), 75); }, 300);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('icCtl').addEventListener(t, stopHold);
+    $('icAim').style.cursor = 'pointer'; $('icAim').title = 'Tap to center aim';
+    $('icAim').onclick = () => { if (!myTurn() || busy()) return; setAim(0); controls(); };
+    $('icHack').style.cursor = 'pointer'; $('icHack').title = 'Tap to center hack';
+    $('icHack').onclick = () => { if (!myTurn() || busy()) return; hack = 0; controls(); };
     $('icCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || b.id === 'icPad') return;
       if (b.dataset.a) setAim(aim + +b.dataset.a * 0.05);
+      else if (b.dataset.h) hack = Math.max(-0.6, Math.min(0.6, Math.round((hack + +b.dataset.h * 0.15) * 100) / 100));
       else if (b.dataset.c) { const c = +b.dataset.c; if (c !== curl) { curl = c; setAim(-aim); } }  // the skip's broom moves across with the turn
       else if (b.dataset.w) weight = Math.max(0, Math.min(1, Math.round(weight * 100 + +b.dataset.w) / 100));
       else if (b.id === 'icThrow') return throwNow();
       controls();
     });
     $('icWeight').addEventListener('input', (e) => { weight = +e.target.value / 1000; controls(); });
-    $('icCam').onclick = () => { camMode = camMode === 'house' ? 'sheet' : 'house'; controls(); };
+    // #2171.12 / .16: the sheet, the house, a head-on view along the line, and straight down on the house
+    $('icCam').onclick = () => { const order = ['sheet', 'house', 'head', 'top']; camMode = order[(order.indexOf(camMode) + 1) % order.length] || 'house'; orbit.active = false; orbit.yaw = 0; controls(); };
     // the sweep pad: hold to sweep, scrub (move the finger back and forth) to sweep hard
     const padEl = $('icPad');
     padEl.addEventListener('pointerdown', (e) => { e.preventDefault(); try { padEl.setPointerCapture(e.pointerId); } catch {} sweepDown(e); });
     padEl.addEventListener('pointermove', sweepMove);
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) padEl.addEventListener(t, sweepUp);
     padEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    const hEl = $('icHardSweep');
+    hEl.addEventListener('pointerdown', (e) => { e.preventDefault(); try { hEl.setPointerCapture(e.pointerId); } catch {} if (mySlide()) { pad.hard = true; ctx.buzz?.(12); sendSweep(); } });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) hEl.addEventListener(t, () => { if (pad.hard) { pad.hard = false; sendSweep(); } });
+    hEl.addEventListener('contextmenu', (e) => e.preventDefault());
     // the ice: on your turn, tap to put the broom there, drag sideways to nudge it (finely) or up/down for the
     // weight; while your stone slides, hold or scrub it to sweep
     stage.style.touchAction = 'none';
@@ -131,6 +158,11 @@ UI.stones = (() => {
     stage.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, .ic-done')) return;
       if (mySlide()) { try { stage.setPointerCapture(e.pointerId); } catch {} return sweepDown(e); }
+      if (gl && !busy() && (!myTurn() || camMode === 'house' || camMode === 'head' || camMode === 'top')) {
+        try { stage.setPointerCapture(e.pointerId); } catch {}
+        drag = { orbit: true, x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch };
+        return;
+      }
       if (!myTurn() || busy()) return;
       try { stage.setPointerCapture(e.pointerId); } catch {}
       drag = { x: e.clientX, y: e.clientY, aim, weight, ix: iceAt(e), lock: null };
@@ -138,6 +170,12 @@ UI.stones = (() => {
     stage.addEventListener('pointermove', (e) => {
       if (pad.down) return sweepMove(e);
       if (!drag) return;
+      if (drag.orbit) {
+        orbit.active = true;
+        orbit.yaw = drag.yaw - (e.clientX - drag.x) * 0.008;
+        orbit.pitch = Math.max(0.18, Math.min(1.42, drag.pitch + (e.clientY - drag.y) * 0.008));
+        return;
+      }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.lock && Math.hypot(dx, dy) > 9) drag.lock = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       if (drag.lock === 'x') { const ix = iceAt(e); if (ix != null && drag.ix != null) setAim(drag.aim + (ix - drag.ix) * 0.5); }
@@ -146,7 +184,7 @@ UI.stones = (() => {
     });
     const stop = (e) => {
       if (pad.down) return sweepUp(e);
-      if (drag && !drag.lock) { const x = iceAt(e); if (x != null) { setAim(x); controls(); } }  // a tap: the broom goes there
+      if (drag && !drag.orbit && !drag.lock) { const x = iceAt(e); if (x != null) { setAim(x); controls(); } }  // a tap: the broom goes there
       drag = null;
     };
     stage.addEventListener('pointerup', stop); stage.addEventListener('pointercancel', () => { drag = null; if (pad.down) sweepUp(); });
@@ -187,12 +225,12 @@ UI.stones = (() => {
     if (!myTurn() || busy()) return;
     thrownAt = performance.now();
     SND.push(true); ctx.buzz?.(15);
-    ctx.quiet(ctx.act('throw', { aim: +aim.toFixed(3), weight: +weight.toFixed(3), curl }));
+    ctx.quiet(ctx.act('throw', { aim: +aim.toFixed(3), weight: +weight.toFixed(3), curl, hack: +hack.toFixed(3) }));
   }
 
   // ---------- sweeping your own stone
   const mySlide = () => !!(S?.stones && S.stones.sliding != null && S.stones.sliding === S.stones.me && S.phase === 'playing');
-  const myLevel = () => (pad.key ? 2 : !pad.down ? 0 : pad.scrub > 520 ? 2 : 1);
+  const myLevel = () => (pad.key || pad.hard ? 2 : !pad.down ? 0 : pad.scrub > 520 ? 2 : 1);
   function sweepDown(e) {
     if (!mySlide()) return;
     pad.down = true; pad.scrub = 0; pad.lx = e?.clientX ?? 0; pad.ly = e?.clientY ?? 0; pad.lt = performance.now();
@@ -223,6 +261,7 @@ UI.stones = (() => {
     const v = S?.stones;
     if (!v || !$('icAim')) return;
     $('icAim').textContent = aim === 0 ? 'centre' : `${aim < 0 ? '◀' : '▶'} ${Math.abs(aim).toFixed(2)}`;
+    if ($('icHack')) $('icHack').textContent = hack === 0 ? 'hack 0' : `hack ${hack < 0 ? '◀' : '▶'}${Math.abs(hack).toFixed(2)}`;
     $('icWeight').value = Math.round(weight * 1000);
     const [zk, zl, zd] = zoneOf(weight);
     const zb = $('icZone');
@@ -236,8 +275,9 @@ UI.stones = (() => {
     $('icCtl').classList.toggle('ic-off', !myTurn() && !sliding);
     $('icCtl').classList.toggle('ic-sliding', sliding);
     $('icPad').hidden = !sliding;
-    if (!sliding && pad.down) sweepUp();
-    $('icCam').textContent = camMode === 'house' ? '👁 Sheet' : '👁 House';
+    $('icHardSweep').hidden = !sliding;
+    if (!sliding && (pad.down || pad.hard)) { pad.hard = false; sweepUp(); }
+    $('icCam').textContent = { sheet: '👁 House', house: '👁 Head-on', head: '👁 From above', top: '👁 Sheet', auto: '👁 House' }[camMode] || '👁 House';
   }
   // the coloured bands under the weight slider: where a stone thrown at that weight stops
   let zonesKey = '';
@@ -251,9 +291,16 @@ UI.stones = (() => {
       const w = Math.max(0, cuts[i + 1] - cuts[i]);
       if (w <= 0) return;
       const z = document.createElement('i'); z.style.flex = `${w} 0 0`; z.style.background = c; z.dataset.z = k;
+      z.dataset.w = ((cuts[i] + cuts[i + 1]) / 2).toFixed(3);
       z.textContent = { short: '', guard: 'guard', draw: 'draw', through: '', hit: 'hit', peel: 'peel' }[k];
       box.append(z);
     });
+    box.onclick = (e) => {
+      const z = e.target.closest('i[data-w]');
+      if (!z || !myTurn() || busy()) return;
+      weight = +z.dataset.w;
+      controls();
+    };
   }
 
   function render(s, c) {
@@ -268,8 +315,14 @@ UI.stones = (() => {
       if (sh && sh.live && !v.shot.live) Object.assign(sh, { ...v.shot, tracks: v.shot.tracks.map((t) => ({ ...t, f: [...t.f] })), live: false, rx: now });
       else if (sh && sh.live) mergeTracks(sh, v.shot.tracks.map((t) => [t.k, t.s, 0, t.f, t.out ? 2 : 0]), v.shot.frames, now);
     }
-    const ex = v.extra ? `⚖️ Extra end ${v.extra}` : `🧊 End ${v.end} of ${v.ends}`;
+    const tied = v.extra && v.order?.length ? [...new Set(v.order)] : null;
+    const tiedOnly = tied && tied.length < v.seats.length;
+    const ex = v.extra ? `⚖️ Extra end ${v.extra}${tiedOnly ? (v.me != null && !tied.includes(v.me) ? ' (tied leaders only · watching)' : ' (tied leaders)') : ''}` : `🧊 End ${v.end} of ${v.ends}`;
     $('icEnd').textContent = ex;
+    if (tiedOnly && $('icEnd').dataset.ex !== String(v.end)) {
+      $('icEnd').dataset.ex = String(v.end);
+      try { Kit?.callout?.(`⚖️ Extra end: ${tied.map(nameOf).join(' vs ')} only`, 'cool', { ms: 2600 }); } catch {}
+    }
     const n = v.order.length;
     const hotNow = v.thrown === v.hot;
     const who = v.next != null ? (v.next === v.me ? 'Your' : `${nameOf(v.next)}'s`) : '';
@@ -281,13 +334,37 @@ UI.stones = (() => {
     renderCard($('icCard'));
     renderDone();
     hint();
+    try { extras(); } catch (e) { console.warn(e); }
   }
 
   // who's counting right now (or, mid-throw, as it stood before it)
+  // #2171: the mode line, the stamina bar, the ice wear, the handle picker, the replay and the closest measure
+  let exKey = '';
+  function extras() {
+    const v = S.stones, box = $('icExtras'); if (!box) return;
+    const m = v.mode || 'match', me = v.me;
+    $('icMode').textContent = m === 'dtb' ? `🎯 Draw to the button: ${me != null && v.dtb?.[me]?.length ? `your total ${v.dtb[me].reduce((a, b) => a + b, 0).toFixed(2)} m` : 'stop each stone as near the button as you can'}`
+      : m === 'puzzle' ? '🧩 Today\'s puzzle: knock out both 🎯 target stones (behind the guards) in three throws'
+      : m === 'practice' ? '🧪 Practice sheet: guards and targets. ↺ resets it.'
+      : m === 'coop' ? `🤝 Co-op: ${v.coop ?? 0} stones in the four-foot so far` : v.teams ? '👥 Teams: odd seats against even seats' : '';
+    const mObj = v.between ? v.endMeasure : v.count;
+    const key = JSON.stringify([m, v.stamina?.[String(me)], v.handles, v.between, v.shot?.id, v.wear, mObj?.ring, Object.values(mObj?.d || {}).slice(0, 3)]);
+    if (key === exKey) return; exKey = key; box.innerHTML = '';
+    if (v.stamina && me != null) { const left = v.stamina[String(me)] ?? v.staminaMax; const bar = ctx.el('div', 'ic-stam'); const i = ctx.el('i'); i.style.width = `${(100 * left / v.staminaMax).toFixed(0)}%`; bar.append(i, ctx.el('b', '', `💪 Hard sweeping ${left.toFixed(1)} s`)); box.append(bar); }
+    if (v.wear) box.append(ctx.el('p', 'hint left', '🛤️ Worn lanes: ' + v.wear.map((w) => (w >= 4 ? '▓' : w >= 2 ? '▒' : '░')).join('')));
+    if (v.mode === 'practice' && me != null) { const b = ctx.el('button', 'btn small', '↺ Reset the sheet'); b.onclick = () => ctx.act('reset').catch((e) => ctx.toast?.(e?.message || String(e))); box.append(b); }
+    if (v.shot && !v.shot.live) { const b = ctx.el('button', 'btn small', '↺ Replay last throw'); b.onclick = () => { queue.push({ ...v.shot, tracks: v.shot.tracks.map((t) => ({ ...t, f: [...t.f] })), rx: performance.now() }); }; box.append(b); }
+    if (mObj?.ring != null) { const d = Object.values(mObj.d || {}).sort((a, b) => a - b); box.append(ctx.el('p', 'hint left', `📏 The measure: shot stone ${d[0]?.toFixed(2)} m, the best rival ${mObj.ring.toFixed(2)} m${mObj.ring - (d[0] ?? 0) < 0.1 ? ' (a close one!)' : ''}`)); }
+    if (me != null) { const row = ctx.el('div', 'ic-handles'); row.append(ctx.el('small', '', 'Handle:')); for (const h of ['classic', 'loop', 'bar', 'star']) { const b = ctx.el('button', 'btn small' + ((v.handles?.[me] || 'classic') === h ? ' on' : ''), h); b.onclick = () => ctx.act('handle', { handle: h }).catch(() => {}); row.append(b); } box.append(row); }
+  }
   function countLine() {
     const v = S.stones, c = v.between ? v.endMeasure : v.count, el = $('icCount');
-    if (!c || c.side == null) { el.textContent = Object.keys(c?.d || {}).length ? '🎯 Dead heat' : '🎯 House empty'; el.style.color = ''; return; }
-    el.textContent = `🎯 ${c.side === v.me ? 'You' : nameOf(c.side)} ${v.between ? 'scored' : 'lying'} ${c.pts}`;
+    const dists = c?.d || {}, vals = Object.values(dists).sort((a, b) => a - b);
+    el.title = vals.length ? 'Button distances: ' + vals.map((d, k) => `#${k + 1} ${d.toFixed(2)}m`).join(', ') : '';
+    if (!c || c.side == null) { el.textContent = vals.length ? `🎯 Dead heat (${vals[0].toFixed(2)} m)` : '🎯 House empty'; el.style.color = ''; return; }
+    const shotD = c.ids?.length && dists[String(c.ids[0])] != null ? dists[String(c.ids[0])] : vals[0];
+    const vs = c.ring != null && shotD != null ? ` (${shotD.toFixed(2)} vs ${c.ring.toFixed(2)} m)` : shotD != null ? ` (${shotD.toFixed(2)} m)` : '';
+    el.textContent = `🎯 ${c.side === v.me ? 'You' : nameOf(c.side)} ${v.between ? 'scored' : 'lying'} ${c.pts}${vs}`;
     el.style.color = colorOf(c.side);
   }
 
@@ -309,13 +386,14 @@ UI.stones = (() => {
     t.append(head);
     v.seats.forEach((pid, i) => {
       const row = ctx.el('tr', v.next === i ? 'now' : '');
-      const nm = ctx.el('td', '', ctx.player(pid)?.name ?? '?'); nm.style.color = colorOf(i);
+      const pl = ctx.player(pid), active = !!pl && !pl.eliminated;
+      const nm = ctx.el('td', '', (pl?.name ?? '?') + (active ? '' : ' (left)')); nm.style.color = colorOf(i);
       row.append(nm, ...v.endsLog.map(([side, pts]) => ctx.el('td', side === i ? 'ic-pt' : '', side === i ? String(pts) : '·')));
       row.append(ctx.el('td', '', ''));
       row.lastChild.append(ctx.el('b', '', String(v.points[i])));
       if (!compact) {
         let left = 0;
-        for (let k = v.thrown; k < v.order.length; k++) if (v.order[k] === i) left++;
+        if (active) for (let k = v.thrown; k < v.order.length; k++) if (v.order[k] === i) left++;
         row.append(ctx.el('td', 'ic-left', left ? '●'.repeat(left) : '–'));
       }
       t.append(row);
@@ -359,6 +437,7 @@ UI.stones = (() => {
     const sh = anim?.shot?.id === p.id ? anim.shot : queue.find((q) => q.id === p.id);
     if (!sh || !sh.live) return;
     mergeTracks(sh, p.t, p.h, performance.now());
+    if (Array.isArray(p.hi)) sh.hits = p.hi;
     sh.sw = p.sw;
   }
 
@@ -383,7 +462,7 @@ UI.stones = (() => {
       s.moving = k >= 0 && !ended;
       if (s.moving && i + 1 < n) { s.vx = (p1[0] - p0[0]) * FPS; s.vy = (p1[1] - p0[1]) * FPS; }
       else if (s.moving && n > 1) { s.vx = (tr.f[n - 1][0] - tr.f[n - 2][0]) * FPS; s.vy = (tr.f[n - 1][1] - tr.f[n - 2][1]) * FPS; }
-      if ((tr.out || tr.short) && k >= n - 1) s.gone = Math.min(1, (k - n + 1) / 12);
+      if ((tr.out || tr.short) && k >= n - 1) { s.gone = Math.min(1, (k - n + 1) / 12); s.why = tr.short ? 'HOGGED' : 'OUT'; }
     }
     if (!sh.tracks.some((tr) => tr.k === list.length - 1)) list[list.length - 1].gone = 1;
     return list;
@@ -407,25 +486,38 @@ UI.stones = (() => {
     }
     return { sp, lvl: zone ? lvl : 0, curl: sh.curl, x: st.x, y: st.y, o: sh.by, proj: hit ? null : proj, mine, zone };
   }
-  function liveHud(info) {
+  let lastShot = null;
+  function liveHud(info, now) {
     const box = $('icLive');
     if (!box) return;
-    box.hidden = !info;
-    if (!info) return;
+    if (info) {
+      lastShot = { o: info.o, curl: info.curl, x: info.x, y: info.y, gone: false, proj: info.proj, at: now };
+    } else if (!lastShot || now - lastShot.at >= 1500) {
+      lastShot = null;
+      box.hidden = true;
+      return;
+    }
+    const cur = info || lastShot;
+    box.hidden = false;
     const shh = sheet();
-    $('icSpeed').textContent = `💨 ${info.sp.toFixed(1)} m/s`;
-    $('icCurlNow').textContent = info.curl > 0 ? '↻' : '↺';
+    $('icSpeed').textContent = info ? `💨 ${info.sp.toFixed(1)} m/s` : '● stopped';
+    $('icCurlNow').textContent = cur.curl > 0 ? '↻' : '↺';
     let stop = '';
-    if (info.proj) {
-      const p = info.proj, d = Math.hypot(p.x, p.y - shh.tee);
-      stop = p.out ? '→ out' : p.y < shh.hog ? '→ short!' : d <= shh.house + shh.r ? (d < 0.3 ? '→ 🎯 button' : `→ house ${d.toFixed(1)} m`) : p.y < shh.tee ? '→ guard' : '→ past the house';
+    if (info) {
+      if (info.proj) {
+        const p = info.proj, d = Math.hypot(p.x, p.y - shh.tee);
+        stop = p.out ? '→ out' : p.y < shh.hog ? '→ short!' : d <= shh.house + shh.r ? (d < 0.3 ? '→ 🎯 button' : `→ house ${d.toFixed(1)} m`) : p.y < shh.tee ? '→ guard' : '→ past the house';
+      }
+    } else {
+      const d = Math.hypot(cur.x, cur.y - shh.tee);
+      stop = cur.gone || cur.proj?.out ? 'out' : cur.y < shh.hog ? 'short!' : d <= shh.house + shh.r ? (d < 0.3 ? '🎯 button' : `house ${d.toFixed(2)} m`) : cur.y < shh.tee ? 'guard' : 'past the house';
     }
     $('icStop').textContent = stop;
     const b = $('icBrooms');
-    b.textContent = info.lvl === 2 ? '🧹🧹 HARD' : info.lvl === 1 ? '🧹 sweep' : info.zone ? '🧹 —' : '';
-    b.className = info.lvl ? `ic-sw${info.lvl}` : '';
-    box.style.setProperty('--who', colorOf(info.o));
-    const m = $('icMeter'); if (m) m.style.width = `${[0, 55, 100][info.mine ? myLevel() : 0]}%`;
+    b.textContent = info ? (info.lvl === 2 ? '🧹🧹 HARD' : info.lvl === 1 ? '🧹 sweep' : info.zone ? '🧹 —' : '') : '';
+    b.className = info && info.lvl ? `ic-sw${info.lvl}` : '';
+    box.style.setProperty('--who', colorOf(cur.o));
+    const m = $('icMeter'); if (m) m.style.width = `${info ? [0, 55, 100][info.mine ? myLevel() : 0] : 0}%`;
   }
 
   // #106: sweeping used to fire the app's 'sweep' blip every half second, a harsh hiss with a rising note. Now
@@ -516,20 +608,32 @@ UI.stones = (() => {
         anim.f = Math.min(anim.f + dtp * FPS * rate, head - 1);
       } else anim.f += dtp * FPS * (anim.f < sh.frames - 90 ? 2 : 1);   // a late joiner catches up
       const f = anim.f;
-      // stones set moving by a hit: crack when the playhead gets there
-      for (const tr of sh.tracks) if (tr.s > 0 && !anim.hits.includes(tr.k) && f >= tr.s && tr.f.length) {
-        anim.hits.push(tr.k);
-        const sp = tr.f.length > 1 ? Math.hypot(tr.f[1][0] - tr.f[0][0], tr.f[1][1] - tr.f[0][1]) * FPS : 1;
-        SND.clock(Math.min(1, sp / 2.2), tr.f[0][0]);
-        gl?.spark(tr.f[0][0], tr.f[0][1]); flat?.spark?.(tr.f[0][0], tr.f[0][1]);
+      // explicit collision events from Slide.step() for every impact (including mid-slide multi-hits)
+      if (sh.hits?.length) {
+        while (anim.hi < sh.hits.length && f >= sh.hits[anim.hi][0]) {
+          const [, hx, hy, power] = sh.hits[anim.hi++];
+          SND.clock(power, hx);
+          gl?.spark(hx, hy); flat?.spark?.(hx, hy);
+        }
+      } else {
+        for (const tr of sh.tracks) if (tr.s > 0 && !anim.hits.includes(tr.k) && f >= tr.s && tr.f.length) {
+          anim.hits.push(tr.k);
+          const sp = tr.f.length > 1 ? Math.hypot(tr.f[1][0] - tr.f[0][0], tr.f[1][1] - tr.f[0][1]) * FPS : 1;
+          SND.clock(Math.min(1, sp / 2.2), tr.f[0][0]);
+          gl?.spark(tr.f[0][0], tr.f[0][1]); flat?.spark?.(tr.f[0][0], tr.f[0][1]);
+        }
       }
       list = positions();
       window.Snd?.bed('st.slide', slideBed).set(slideLevel(list));
       if (!sh.live && f >= sh.frames + 12) { anim = null; brush(0); window.Snd?.bed('st.slide').set(0); controls(); hint(); list = positions(); }
     } else list = positions();
     const info = liveInfo(list, now);
+    if (!info && lastShot && anim) {
+      const st = list[list.length - 1];
+      if (st) { lastShot.x = st.x; lastShot.y = st.y; lastShot.gone = !!st.gone; }
+    }
     brush(info?.lvl || 0);
-    liveHud(info);
+    liveHud(info, now);
     if (mySlide()) sendSweep();
     else if (pad.down) sweepUp();
     // the end card waits for the shell's moment callout ("🥌 Ann scores 3!", room.moment) to fade, so the two never stack
@@ -598,6 +702,8 @@ UI.stones = (() => {
       }
       g.fillStyle = '#d83a3a'; g.fillRect(0, Y(sh.hog) - 4 * q, w, 8 * q);   // the hog line
       g.fillStyle = '#d83a3a'; g.fillRect(0, Y(7) - 3 * q, w, 6 * q);        // the near hog line, for looks
+      g.setLineDash([10 * q, 8 * q]); g.strokeStyle = 'rgba(46, 194, 126, 0.55)'; g.lineWidth = 3 * q;
+      g.beginPath(); g.moveTo(0, Y(ph().from)); g.lineTo(w, Y(ph().from)); g.stroke(); g.setLineDash([]);   // #1322: sweep-activation line
       g.fillStyle = '#26324a'; g.fillRect(0, Y(sh.tee) - 1.5 * q, w, 3 * q); // the tee line
       g.fillRect(0, Y(sh.back) - 1.5 * q, w, 3 * q);                         // the back line
       g.fillRect(w / 2 - q, Y(sh.end), 2 * q, Y(sh.start) - Y(sh.end));      // the centre line
@@ -616,6 +722,14 @@ UI.stones = (() => {
       b.position.set(sx * (sh.half + 0.075), 0.125, -(len / 2 - 2)); b.receiveShadow = true; scene.add(b);
     }
     const back = new T.Mesh(new T.BoxGeometry(2 * sh.half + 0.3, 0.6, 0.15), boardMat); back.position.set(0, 0.3, -sh.end - 0.1); scene.add(back);
+    // (#1336) 3D bevelled rubber hack blocks at the delivery end for depth perception near release
+    const hackBaseMat = new T.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.72, metalness: 0.08 });
+    const hackLipMat = new T.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.12 });
+    const hackBaseGeo = new T.BoxGeometry(0.11, 0.032, 0.16), hackLipGeo = new T.BoxGeometry(0.10, 0.044, 0.06);
+    for (const sx of [-0.09, 0.09]) {
+      const hb = new T.Mesh(hackBaseGeo, hackBaseMat); hb.position.set(sx, 0.016, -0.22); hb.castShadow = true; hb.receiveShadow = true; scene.add(hb);
+      const hl = new T.Mesh(hackLipGeo, hackLipMat); hl.position.set(sx, 0.036, -0.17); hl.rotation.x = 0.42; hl.castShadow = true; scene.add(hl);
+    }
     // the arena's end wall: banners and a lit scoreboard strip, so the view down the sheet has a backdrop
     const wallTex = canvasTex(T, 512, 128, (g, w, h) => {
       const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#16223c'); gr.addColorStop(1, '#0e1628');
@@ -691,11 +805,25 @@ UI.stones = (() => {
     const R = sh.r;
     const prof = [[0, 0], [R * 0.8, 0], [R, R * 0.35], [R, R * 0.75], [R * 0.85, R * 0.95], [0, R * 0.95]].map(([x, y]) => new T.Vector2(x, y));
     const bodyGeo = new T.LatheGeometry(prof, 24);
-    const graniteTex = canvasTex(T, 128, 64, (g, w, h) => {
-      g.fillStyle = '#8a8f99'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1600; i++) { const c = 60 + Math.random() * 120; g.fillStyle = `rgba(${c},${c},${c + 8},.55)`; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
-    });
-    const bodyMat = new T.MeshStandardMaterial({ map: graniteTex, roughness: 0.35, metalness: 0.05 });
+    const graniteMats = new Map();
+    const graniteMat = (o) => {
+      const k = o | 0;
+      if (graniteMats.has(k)) return graniteMats.get(k);
+      const tints = [[10, 14, 24], [20, 12, 8], [6, 18, 14], [16, 10, 22]][Math.abs(k) % 4];
+      const tex = canvasTex(T, 128, 64, (g, w, h) => {
+        g.fillStyle = '#8a8f99'; g.fillRect(0, 0, w, h);
+        // subtle matte striking band vs glossier crown/running surface
+        g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, w, h * 0.28); g.fillRect(0, h * 0.72, w, h * 0.28);
+        for (let i = 0; i < 1800; i++) {
+          const c = 54 + Math.random() * 130;
+          g.fillStyle = `rgba(${c + tints[0]},${c + tints[1]},${c + tints[2]},.55)`;
+          g.fillRect(Math.random() * w, Math.random() * h, i % 5 === 0 ? 2 : 1.4, i % 5 === 0 ? 2 : 1.4);
+        }
+      });
+      const mat = new T.MeshStandardMaterial({ map: tex, roughness: 0.28 + (Math.abs(k) % 3) * 0.045, metalness: 0.07 });
+      graniteMats.set(k, mat);
+      return mat;
+    };
     const bandGeo = new T.CylinderGeometry(R * 0.86, R * 0.86, R * 0.22, 24);
     const handleGeo = new T.BoxGeometry(R * 0.28, R * 0.28, R * 1.05);
     const gooseGeo = new T.CylinderGeometry(R * 0.12, R * 0.12, R * 0.35, 8);
@@ -708,12 +836,16 @@ UI.stones = (() => {
     const meshes = new Map();  // stone id → group
     function stoneMesh(s) {
       const grp = new T.Group();
-      const body = new T.Mesh(bodyGeo, bodyMat); body.castShadow = true; body.receiveShadow = true; grp.add(body);
+      const body = new T.Mesh(bodyGeo, graniteMat(s.o)); body.castShadow = true; body.receiveShadow = true; grp.add(body);
       const col = new T.Color(colorOf(s.o));
       const band = new T.Mesh(bandGeo, new T.MeshStandardMaterial({ color: col, roughness: 0.4 })); band.position.y = R * 0.98; grp.add(band);
       const hm = new T.MeshStandardMaterial({ color: col, roughness: 0.3, metalness: 0.1 });
       const goose = new T.Mesh(gooseGeo, hm); goose.position.set(0, R * 1.2, R * 0.35); grp.add(goose);
-      const handle = new T.Mesh(handleGeo, hm); handle.position.set(0, R * 1.38, -R * 0.1); handle.castShadow = true; grp.add(handle);
+      const hs = S.stones.handles?.[s.o] || 'classic';
+      const handle = new T.Mesh(hs === 'loop' ? new T.TorusGeometry(R * 0.35, R * 0.08, 8, 20) : hs === 'bar' ? new T.BoxGeometry(R * 1.2, R * 0.18, R * 0.22) : hs === 'star' ? new T.OctahedronGeometry(R * 0.35) : handleGeo, hm);
+      handle.position.set(0, R * 1.38, -R * 0.1); handle.castShadow = true; grp.add(handle);
+      const cap = new T.Mesh(new T.BoxGeometry(R * 0.44, R * 0.12, R * 0.15), new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }));
+      cap.position.set(0, R * 1.46, -R * 0.22); grp.add(cap);
       if (s.hot) {
         const glow = new T.Mesh(new T.PlaneGeometry(R * 6, R * 6), new T.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
         glow.rotation.x = -Math.PI / 2; glow.position.y = 0.004; glow.name = 'glow'; grp.add(glow);
@@ -750,6 +882,8 @@ UI.stones = (() => {
     pathGeo.setAttribute('position', new T.BufferAttribute(pathPos, 3));
     const pathLine = new T.Line(pathGeo, new T.LineDashedMaterial({ color: 0x1d6fe0, dashSize: 0.18, gapSize: 0.12, transparent: true, opacity: 0.9 }));
     pathLine.frustumCulled = false; scene.add(pathLine);
+    const rangeLine = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.85 }));
+    scene.add(rangeLine);
     const pathEnd = new T.Mesh(new T.RingGeometry(0.05, 0.08, 20), new T.MeshBasicMaterial({ color: 0x1d6fe0, side: T.DoubleSide, transparent: true, opacity: 0.9 }));
     pathEnd.rotation.x = -Math.PI / 2; scene.add(pathEnd);
     let pathKey = '';
@@ -828,6 +962,11 @@ UI.stones = (() => {
     const halo = new T.Mesh(new T.RingGeometry(R * 1.35, R * 1.75, 32), haloMat); halo.rotation.x = -Math.PI / 2; halo.visible = false; scene.add(halo);
     const wakeGeo = new T.CircleGeometry(R * 0.9, 16); let wakeAt = 0, wakeN = 0;
     const wake = Array.from({ length: low ? 10 : 24 }, () => { const m = new T.Mesh(wakeGeo, new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); return m; });
+    const hogFlash = new T.Mesh(new T.PlaneGeometry(sh.half * 2, 0.22), new T.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0, depthWrite: false }));
+    hogFlash.rotation.x = -Math.PI / 2; hogFlash.position.set(0, 0.012, -sh.hog); hogFlash.visible = false; scene.add(hogFlash);
+    const backFlash = new T.Mesh(new T.PlaneGeometry(sh.half * 2, 0.22), new T.MeshBasicMaterial({ color: 0xff9f1c, transparent: true, opacity: 0, depthWrite: false }));
+    backFlash.rotation.x = -Math.PI / 2; backFlash.position.set(0, 0.012, -sh.back); backFlash.visible = false; scene.add(backFlash);
+    let whySeen = new Set(), hogUntil = 0, backUntil = 0;
     // camera: rides behind the thrown stone, else looks down the sheet (aiming) or down on the house
     const cam = { pos: new T.Vector3(0, 3.4, 1.5), look: new T.Vector3(0, 0, -sh.tee), tp: new T.Vector3(), tl: new T.Vector3(), fov: 30, tf: 30, moving: true };
     function target(list) {
@@ -837,8 +976,15 @@ UI.stones = (() => {
       const houseView = () => { cam.tp.set(0, tall ? 7.4 : 6.2, -sh.tee + (tall ? 3.4 : 4.2)); cam.tl.set(0, 0, -sh.tee + 0.2); cam.tf = 34; };
       if (thrown && !thrown.gone && thrown.y < sh.tee - 5) {
         // #146: ride low and close behind the stone, so it's big in the frame and the ice streams past
+        orbit.active = false;
         cam.tp.set(thrown.x * 0.8, 0.72, -thrown.y + 1.45); cam.tl.set(thrown.x * 0.9, 0, -thrown.y - 2.4); cam.tf = 46; cam.chase = true;
-      } else if (anim || v.between || camMode === 'house') houseView();
+      } else if (orbit.active && !v.between) {
+        const r = orbit.dist;
+        cam.tp.set(Math.sin(orbit.yaw) * Math.cos(orbit.pitch) * r, Math.sin(orbit.pitch) * r, -sh.tee + Math.cos(orbit.yaw) * Math.cos(orbit.pitch) * r);
+        cam.tl.set(0, 0, -sh.tee); cam.tf = 36;
+      } else if (camMode === 'head') { cam.tp.set(0, 0.55, -sh.tee - 3.2); cam.tl.set(0, 0.05, -sh.tee + 4); cam.tf = 40; }
+      else if (camMode === 'top') { cam.tp.set(0, 6.4, -sh.tee + 0.01); cam.tl.set(0, 0, -sh.tee); cam.tf = 38; }
+      else if (anim || v.between || camMode === 'house') houseView();
       else if (camMode === 'sheet' || myTurn()) { cam.tp.set(0, 3.4, 1.5); cam.tl.set(aim * 0.4, 0, -sh.tee + 1.2); cam.tf = tall ? 17 : 13; }
       else houseView();
     }
@@ -849,11 +995,24 @@ UI.stones = (() => {
         let m = meshes.get(s.id);
         if (!m) { m = stoneMesh(s); meshes.set(s.id, m); }
         seenIds.add(s.id);
+        if (s.gone > 0 && s.why) {   // #1321: flash hog/back line and show HOGGED/OUT badge
+          const wk = `${anim?.shot?.id ?? 'x'}:${s.id}`;
+          if (!whySeen.has(wk)) {
+            whySeen.add(wk);
+            if (s.why === 'HOGGED') { hogUntil = now + 950; try { Kit?.callout?.('⚠️ HOGGED', 'bad', { ms: 1200 }); } catch {} }
+            else { backUntil = now + 950; try { Kit?.callout?.('💨 OUT', 'cool', { ms: 1100 }); } catch {} }
+          }
+        }
         m.position.set(s.x, s.gone ? -s.gone * 0.15 : 0, -s.y);
         m.visible = !(s.gone >= 1);
         const tw = m.userData.twin;
         if (tw) { tw.position.copy(m.position); tw.rotation.copy(m.rotation); tw.visible = m.visible && !s.gone; }
-        if (s.moving) m.rotation.y += (s.fresh ? (anim?.shot.curl ?? 1) : 0.4) * -dt * 1.6;
+        if (s.moving) {   // #1319: scale spin by actual speed/momentum
+          const sp = Math.hypot(s.x - (m.userData.lx ?? s.x), s.y - (m.userData.ly ?? s.y)) / Math.max(0.005, dt);
+          const dir = s.fresh ? (anim?.shot.curl ?? 1) : ((s.id % 2 ? 1 : -1) * 0.5);
+          m.rotation.y += dir * Math.min(1.6, 0.35 + sp * 0.45) * -dt * 1.6;
+        }
+        m.userData.lx = s.x; m.userData.ly = s.y;
         const glow = m.getObjectByName('glow');
         if (glow) glow.material.opacity = 0.6 + 0.4 * Math.sin(now / 220);
         const mark = m.getObjectByName('mark');
@@ -864,27 +1023,40 @@ UI.stones = (() => {
       // the broom while you aim, and the path for its first stretch
       const aiming = myTurn() && !busy();
       broom.visible = aimLine.visible = pathLine.visible = pathEnd.visible = aiming;
+      if (!aiming) rangeLine.visible = false;
       if (aiming) {
         broom.position.set(aim, 0, -sh.tee);
-        const key = `${aim},${weight},${curl},${ph().fk},${ph().ck}`;
+        const key = `${aim},${hack},${weight},${curl},${ph().fk},${ph().ck}`;
         if (key !== pathKey) {
           pathKey = key;
-          aimLine.geometry.setFromPoints([new T.Vector3(0, 0.01, -sh.start), new T.Vector3(aim, 0.01, -sh.tee)]);
+          aimLine.geometry.setFromPoints([new T.Vector3(hack, 0.01, -sh.start), new T.Vector3(aim, 0.01, -sh.tee)]);
           aimLine.computeLineDistances();
           const pts = launchPath(sh.hog).pts, n = Math.min(PATH_N, pts.length);
           for (let i = 0; i < PATH_N; i++) { const p = pts[Math.min(i, n - 1)]; pathPos[i * 3] = p[0]; pathPos[i * 3 + 1] = 0.012; pathPos[i * 3 + 2] = -p[1]; }
           pathGeo.attributes.position.needsUpdate = true; pathGeo.setDrawRange(0, n); pathLine.computeLineDistances();
           const e = pts[n - 1]; pathEnd.position.set(e[0], 0.012, -e[1]);
+          // #2171.7 where it could stop: unswept, and swept hard all the way
+          const sv = speedOf(weight), dd = Math.hypot(aim - hack, sh.tee - sh.start), lo = glide(hack, sh.start, sv * (aim - hack) / dd, sv * (sh.tee - sh.start) / dd, curl, 0, 50), hi = glide(hack, sh.start, sv * (aim - hack) / dd, sv * (sh.tee - sh.start) / dd, curl, 2, 50);
+          rangeLine.geometry.setFromPoints([new T.Vector3(lo.x, 0.014, -lo.y), new T.Vector3(hi.x, 0.014, -hi.y)]);
+          rangeLine.visible = !lo.out;
+          rangeLine.userData.lo = lo;
         }
       }
-      // where it will stop
-      const pr = info?.proj;
-      stopRing.visible = stopDot.visible = !!(pr && !pr.out);
+      // where it will stop (live projection while sliding, or ghost stopping marker while aiming)
+      const pr = info?.proj, aimStop = aiming && !pr ? rangeLine.userData.lo : null;
+      const showStop = (pr && !pr.out) || (aimStop && !aimStop.out);
+      stopRing.visible = stopDot.visible = !!showStop;
       if (stopRing.visible) {
-        stopRing.position.set(pr.x, 0.008, -pr.y); stopDot.position.set(pr.x, 0.008, -pr.y);
-        stopMat.color.set(colorOf(info.o)); stopMat.opacity = 0.65 + 0.3 * Math.sin(now / 140);
+        const sp = pr || aimStop;
+        stopRing.position.set(sp.x, 0.008, -sp.y); stopDot.position.set(sp.x, 0.008, -sp.y);
+        stopMat.color.set(pr ? colorOf(info.o) : colorOf(S.stones.me ?? 0));
+        stopMat.opacity = pr ? 0.65 + 0.3 * Math.sin(now / 140) : 0.45 + 0.15 * Math.sin(now / 260);
         stopRing.rotation.z = now / 600;
       }
+      hogFlash.visible = now < hogUntil;
+      if (hogFlash.visible) hogFlash.material.opacity = ((hogUntil - now) / 950) * (0.6 + 0.4 * Math.sin(now / 60));
+      backFlash.visible = now < backUntil;
+      if (backFlash.visible) backFlash.material.opacity = ((backUntil - now) / 950) * (0.6 + 0.4 * Math.sin(now / 60));
       // the count, when the ice is still
       const v2 = S.stones, m = v2.between ? v2.endMeasure : (!busy() ? v2.count : null);
       const showCount = !!(m && m.side != null);
@@ -1023,9 +1195,9 @@ UI.stones = (() => {
       const w = stage.clientWidth || 320, h = stage.clientHeight || 320;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
-      k = Math.min(canvas.width / (2 * 2.2), canvas.height / 12);
+      k = Math.min(canvas.width / (2 * 2.2), canvas.height / 18);
     }
-    // sheet y from (end - 12) to end fills the canvas; stones further up show at the bottom edge
+    // sheet y from (end - 18) to end (y = 13..31) fills the canvas; stones further up show at the bottom edge
     const X = (x) => canvas.width / 2 + x * k, Y = (y) => (sh().end - y) * k + top;
     const fx = [];   // frost specks and hit sparks: [x, y, vx, vy, life, kind]
     function draw(now, list, info, dt = 0.016) {
@@ -1047,6 +1219,8 @@ UI.stones = (() => {
         g.strokeStyle = 'rgba(255,210,63,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(aim * (bottom - s.start) / (s.tee - s.start)), Y(bottom)); g.lineTo(X(aim), Y(s.tee)); g.stroke();
         g.setLineDash([]);
         g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.beginPath(); g.arc(X(aim), Y(s.tee), 0.12 * k, 0, 7); g.stroke();
+        const lo = launchPath().pts.slice(-1)[0];
+        if (lo) { g.setLineDash([4, 4]); g.strokeStyle = '#22c55e'; g.lineWidth = 2; g.beginPath(); g.arc(X(lo[0]), Y(lo[1]), s.r * k, 0, 7); g.stroke(); g.setLineDash([]); }
       }
       // the count: the gold measuring ring, lines to the counting stones after the end
       const m = v.between ? v.endMeasure : (!busy() ? v.count : null);

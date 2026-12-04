@@ -72,3 +72,19 @@
 .dm-done .dm-go[hidden] { display: none; }
 @media (max-width: 420px) { .dm-stage { height: 56vh; } .dm-ctl button { height: 38px; padding: 0 10px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .dm-pop-in, .dm-done, .dm-go.dm-ready, .dm-tip, .dm-fl, .dm-timer.dm-hurry { animation: none; } }
+/* #2160 more-fun ideas */
+.dm-kinds button[data-n]:not([data-n=""])::after { content: attr(data-n); margin-left: 3px; font-size: 11px; opacity: .8; }
+.dm-seq { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.dm-badge { position: absolute; left: 0; top: 0; will-change: transform; font-weight: 900; }
+.dm-badge.seq { font-size: 18px; color: #ffd23f; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.dm-badge.vs { width: 20px; height: 20px; border-radius: 50%; font-size: 11px; display: grid; place-items: center; color: #fff; text-shadow: 0 0 3px #000; border: 1.5px solid #fff; }
+.dm-sand { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 3; background: #3a8ad8e0; color: #fff; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; pointer-events: none; }
+.dm-extra p { margin: 4px 0; font-size: 13px; }
+.dm-extra p.up { color: #6cff8a; } .dm-extra p.down { color: #ff8a7a; }
+.dm-split { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dm-split h3 { width: 100%; margin: 4px 0 0; }
+.dm-mini { display: flex; flex-direction: column; align-items: center; font-size: 11px; }
+.dm-mini canvas { width: 84px; height: 84px; border-radius: 6px; }
+.dm-saved h3 { margin: 10px 0 4px; }
+.dm-saverow { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; }
+.dm-saverow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1712,8 +1712,9 @@ window.Monopoly3D = (() => {
       return buckets;
     }
 
-    let shadowStateKey = null;
+    let shadowStateKey = null, lastState = null;
     function sync(state, opts = {}) {
+      lastState = state;
       // Only changes to shadow-casting geometry need a new shadow map; UI-only
       // renders and selection updates can reuse the existing map.
       const nextShadowKey = JSON.stringify([

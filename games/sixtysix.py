@@ -291,6 +291,9 @@ class SixtySix(TrickGame):
                                                            "sub": f"this hand {self.points[k]}" + (f" (+{self.held[k]})" if self.held[k] else "") if k == i or self.stage == "score" else ""} for k in range(2)],
                         "hint": f"{self.label()} · first to {self.s['target']} · A11 T10 K4 Q3 J2"}}
         t.update(self.trick_view(p, i))
+        phase = ("Stock closed" if self.closed is not None else "Stock exhausted" if not self.stock else "Stock open")
+        t["scores"]["hint"] += (f" · {phase}: follow, beat and trump when required." if self.strict()
+                                 else f" · {phase}: any card may be played.")
         if i is None or self.stage != "play" or self.room.turn != p.id:
             return t
         moves = []
@@ -309,6 +312,19 @@ class SixtySix(TrickGame):
             t["buttons"] = btn
         total = self.points[i] + self.held[i]
         goal = ("🎯 Win a trick and you reach 66!" if self.held[i] and total >= 66 else f"{max(0, 66 - total)} to 66.")
-        t["note"] = f"You have {self.points[i]} points" + (f" (+{self.held[i]} once you take a trick)" if self.held[i] else "") + f". {goal} " + \
-            ("Follow suit and head the trick." if self.strict() and self.trick else "")
+        obligation = "Lead any card."
+        if self.trick and not self.strict():
+            obligation = "Stock open: you may play any card."
+        elif self.trick:
+            led = self.trick[0][1]
+            same = [c for c in self.hands[i] if suit(c) == suit(led)]
+            beating = [c for c in same if self.power(c) > self.power(led)]
+            trumps = [c for c in self.hands[i] if suit(c) == self.trump]
+            obligation = (f"Follow {SUIT_NAME[suit(led)]} and beat {pretty(led)} if possible." if beating else
+                          f"Follow {SUIT_NAME[suit(led)]}; you cannot beat {pretty(led)}." if same else
+                          "You cannot follow; you must play a trump." if trumps else
+                          "You cannot follow or trump; play any card.")
+        legal = ", ".join(f"{pretty(c)} ({pts(c)} points)" for c in self.legal(i))
+        t["note"] = (f"You have {self.points[i]} points" + (f" (+{self.held[i]} once you take a trick)" if self.held[i] else "")
+                     + f". {goal} {obligation} Legal: {legal}.")
         return t

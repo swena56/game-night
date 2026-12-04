@@ -18,6 +18,7 @@ patrols one side of the first leg and fires at anyone who comes close; hit it to
 
 The server sails the lake 30 times a second and streams it (as Paper Boat Rapids does).
 """
+import datetime
 import math
 import random
 import time
@@ -39,7 +40,11 @@ TACK_LOSS = 0.82      # speed kept through a tack
 SHADOW_LEN, SHADOW_ANG, SHADOW_CUT = 28.0, math.radians(18), 0.25
 GUST_UP = 0.3
 POINTS = (10, 7, 5, 3, 2, 1)
-LENGTHS = {"short": 2, "normal": 3, "long": 4}
+LENGTHS = {"short": 2, "normal": 3, "long": 4, "slalom": 6}
+# #2182 more fun: the moving sandbar (shallows: half speed), the 🩹 patch (soaks up one hit), the peacemaker bonus
+BAR_SLOW, BAR_PERIOD = 0.5, 40.0
+PATCH_R, PATCH_BACK = 3.5, 30.0
+PEACE_PTS = 2
 EVENT_KEEP = 3.0
 # reaction (s), heading noise (rad), uses gusts, tacks on the layline (vs. too early / late), oversteer
 BOT = {"easy": (0.6, 0.22, False, 0.7, 1.6), "normal": (0.35, 0.1, False, 0.9, 1.2), "hard": (0.18, 0.04, True, 1.0, 1.0)}
@@ -79,6 +84,14 @@ def wrap(a):
 def make_course(rng, marks):
     """Start line at y = 0 (the wind comes from +y, north), buoys up the lake and back, finish by the start."""
     pts = []
+    if marks >= 6:   # 🚩 #2182.14 slalom: close buoys zig-zagging up the lake on a reach, then home
+        side = rng.choice((-1, 1))
+        for k in range(5):
+            pts.append((side * rng.uniform(16, 22), 22 + k * 19))
+            side = -side
+        pts.append((rng.uniform(-10, 10), rng.uniform(20, 28)))
+        return {"marks": [[round(x, 1), round(y, 1)] for x, y in pts], "start": [[-30.0, 0.0], [30.0, 0.0]],
+                "finish": [[-22.0, -14.0], [22.0, -14.0]]}
     up = rng.uniform(105, 120)
     pts.append((rng.uniform(-20, 20), up))                                   # the windward mark
     if marks >= 3:
@@ -115,6 +128,7 @@ class Boat:
         self.guard = 0.0          # no more hits until this
         self.hits = 0             # hits landed this race
         self.last_hit = 0.0
+        self.legs, self.tacks, self.fired, self.patch = [], 0, 0, 0   # #2182
 
 
 class Pirate:
@@ -154,13 +168,22 @@ class Regatta(Game):
               "gust": ("💨", "Gust rider", "Win a race in gusty wind"),
               "gunner": ("💥", "Master gunner", "Land 3 cannon hits in one race")}
     settings_schema = {
-        "course": ("Course", [("normal", "3 buoys (~90 s)"), ("short", "2 buoys (~75 s)"), ("long", "4 buoys (~2 min)")], "normal"),
+        "course": ("Course", [("normal", "3 buoys (~90 s)"), ("short", "2 buoys (~75 s)"), ("long", "4 buoys (~2 min)"),
+                              ("slalom", "🚩 Slalom: 5 close buoys on a reach")], "normal"),
         "races": ("Races", [(1, "1"), (3, "3")], 1),
         "wind": ("Wind", [("steady", "🍃 Steady"), ("shifty", "🌬 Shifty & gusty")], "steady"),
         "pirates": ("Pirates", [("on", "🏴‍☠️ Pirate ships with cannons"), ("off", "⛵ Clean racing")], "on"),
+        # #2182 (the course list gains 🚩 slalom below)
+        "sandbar": ("🏝 Sandbar", [(False, "Off"), (True, "On: a drifting sandbar, half speed in the shallows")], False),
+        "bumps": ("Boats bump", [(True, "Yes"), (False, "No: sail through each other (beginners)")], True),
+        "daily": ("📅 Daily race", [(False, "Off"), (True, "On: today's course and wind, the same everywhere")], False),
     }
+    record_defaults = {"sandbar": False, "bumps": True, "daily": False}   # #2182
 
     def start(self, seated, rng):
+        if self.s.get("daily"):   # 📅 #2182.5
+            self.day = datetime.date.today().isoformat()
+            rng = random.Random(f"regatta-{self.day}-{self.s.get('course', 'normal')}-{self.s.get('wind', 'steady')}")
         self.rng = rng
         self.seats = [p.id for p in seated]
         n = len(seated)
@@ -229,8 +252,16 @@ class Regatta(Game):
         self.steps = 0
         self.leads = [[] for _ in range(n)]
         self.ranks = list(range(n))
+        # 🏝 #2182.8 a sandbar drifting slowly across the middle of the course
+        self.bar = None
+        if self.s.get("sandbar"):
+            marks = self.course["marks"]
+            cy = sum(m[1] for m in marks) / len(marks)
+            self.bar = [round(rng.uniform(-10, 10), 1), round(cy, 1), round(rng.uniform(9, 13), 1), round(rng.uniform(5, 7), 1),
+                        round(rng.uniform(18, 26), 1), round(rng.uniform(0, math.tau), 2)]
         # 🏴‍☠️ a pirate ship off one side of the first leg, and a powder keg along each leg
         self.balls, self.kegs, self.npc = [], [], None
+        self.patches = []
         if self.guns:
             m0 = self.course["marks"][0]
             d = rng.choice((-1, 1))
@@ -248,6 +279,9 @@ class Regatta(Game):
                     # (#1193) not inside Black Jack's loop: move it out to the far side of the leg
                     kx, ky = ax + (bx - ax) * t + (by - ay) / L * abs(side) * n.d, ay + (by - ay) * t - (bx - ax) / L * abs(side) * n.d
                 self.kegs.append([round(kx, 1), round(ky, 1), 0.0])
+            # 🩹 #2182.12 a patch on the far side of the course from Black Jack
+            mx = sum(m[0] for m in self.course["marks"]) / len(self.course["marks"])
+            self.patches.append([round(mx - self.npc.d * rng.uniform(25, 32), 1), round(self.course["marks"][0][1] * rng.uniform(0.3, 0.6), 1), 0.0])
 
     def new_gust(self, rng, y=None):
         return [rng.uniform(-80, 80), 230.0 if y is None else y, rng.uniform(16, 26)]
@@ -432,12 +466,15 @@ class Regatta(Game):
             side = 1 if off > 0 else -1
             if b.side and side != b.side and twa < 90:
                 b.v *= TACK_LOSS
+                b.tacks = getattr(b, "tacks", 0) + 1
                 self.event(now, "tack", i)
             b.side = side
             sp, b.gust, b.shadow = self.wind_at(b.x, b.y, i)
             target = SPEED_K * sp * polar(twa)
             if now < b.stun:
                 target *= STUN_SAIL           # 🏴‍☠️ hit: the sails hang torn and luffing
+            if self.on_bar(b.x, b.y, now):
+                target *= BAR_SLOW            # 🏝 aground in the shallows
             b.irons = twa < NOGO
             k = ACCEL * dt * (1.0 if target > b.v else 1.6)
             b.v += (target - b.v) * min(1.0, k)
@@ -459,6 +496,7 @@ class Regatta(Game):
             mx, my = marks[b.mark]
             if math.hypot(b.x - mx, b.y - my) < MARK_R:
                 b.mark += 1
+                b.legs = getattr(b, "legs", []) + [round(now - self.go_at, 2)]
                 ahead = sum(1 for o in self.boats if o.mark >= b.mark and o is not b)
                 self.leads[i].append(ahead == 0)
                 self.event(now, "mark", i, b.mark)
@@ -471,6 +509,7 @@ class Regatta(Game):
         b.py = b.y
         if ax <= b.x <= bx and b.y <= ay and (was is None or was > ay):
             b.done_at = now
+            b.legs = getattr(b, "legs", []) + [round(now - self.go_at, 2)]
             self.finished.append(i)
             place = len(self.finished)
             b.place = place
@@ -487,9 +526,16 @@ class Regatta(Game):
             else:
                 self.room.add_log(f"🏁 {self.name_of(i)} finishes {place}{'nd' if place == 2 else 'rd' if place == 3 else 'th'}.")
 
+    def on_bar(self, x, y, now):
+        bar = getattr(self, "bar", None)
+        if not bar:
+            return False
+        bx = bar[0] + bar[4] * math.sin(math.tau * (now - self.go_at) / BAR_PERIOD + bar[5])
+        return ((x - bx) / bar[2]) ** 2 + ((y - bar[1]) / bar[3]) ** 2 < 1.0
+
     def collide(self, now):
         bs = self.boats
-        for i in range(len(bs)):
+        for i in range(len(bs) if self.s.get("bumps", True) else 0):
             a = bs[i]
             if not self.active(i) or a.done_at:      # (#1192) a finished boat drifting on no longer bumps the racers
                 continue
@@ -571,6 +617,7 @@ class Regatta(Game):
         off = abs(abs(wrap(math.atan2(self.ty(j) - b.y, self.tx(j) - b.x) - b.h)) - math.pi / 2)
         b.ammo -= 1
         b.fire_at = now + FIRE_GAP
+        b.fired = getattr(b, "fired", 0) + 1
         sx, sy = b.x + math.cos(b.h + side * math.pi / 2) * 1.2, b.y + math.sin(b.h + side * math.pi / 2) * 1.2
         self.shoot(i, sx, sy, j, now, off * 2.5, side)     # a true broadside shoots straightest
         return True
@@ -636,6 +683,11 @@ class Regatta(Game):
                     b.ammo += 1
             else:
                 b.reload = 0.0
+            for k in getattr(self, "patches", []):
+                if now >= k[2] and not getattr(b, "patch", 0) and math.hypot(b.x - k[0], b.y - k[1]) < PATCH_R + BOAT_R:
+                    k[2] = now + PATCH_BACK
+                    b.patch = 1
+                    self.event(now, "patch", i)
             for k in self.kegs:
                 if now >= k[2] and b.ammo < AMMO_MAX and math.hypot(b.x - k[0], b.y - k[1]) < KEG_R + BOAT_R:
                     k[2] = now + KEG_BACK
@@ -722,6 +774,11 @@ class Regatta(Game):
     def strike(self, src, j, now):
         """A ball hits boat j: the wind knocked out of its sails, a slew off course, then a few seconds of cover."""
         o = self.boats[j]
+        if getattr(o, "patch", 0):   # 🩹 the patch takes it
+            o.patch = 0
+            o.guard = now + GUARD
+            self.event(now, "patched", src, j, round(o.x, 2), round(o.y, 2))
+            return
         o.v *= STUN_KEEP
         o.stun = now + STUN
         o.guard = now + GUARD
@@ -770,9 +827,15 @@ class Regatta(Game):
             b = self.boats[i]
             b.place = n + 1
             b.pts += POINTS[n] if n < len(POINTS) else 0
+            if self.guns and b.done_at and not getattr(b, "fired", 0):   # 🕊️ #2182.13 not a shot fired, and home
+                b.pts += PEACE_PTS
+                b.peace = True
+                self.room.add_log(f"🕊️ {self.name_of(i)} sailed it without firing a shot: +{PEACE_PTS}.")
         if order:
             self.boats[order[0]].wins += 1
-        self.results.append([[i, round(self.boats[i].done_at - self.go_at, 2) if self.boats[i].done_at else None] for i in order])
+        self.results.append([[i, round(self.boats[i].done_at - self.go_at, 2) if self.boats[i].done_at else None,
+                               list(getattr(self.boats[i], "legs", [])), getattr(self.boats[i], "tacks", 0), bool(getattr(self.boats[i], "peace", False))]
+                              for i in order])
         self.event(now, "results", self.race)
         if self.race >= self.races or not live:
             self.broadcast(now)
@@ -815,6 +878,12 @@ class Regatta(Game):
             "np": [r(self.npc.x), r(self.npc.y), round(self.npc.h, 3), r(max(0.0, self.npc.quiet - now))] if self.npc else None,
             "kg": [[k[0], k[1], int(now >= k[2])] for k in self.kegs],
             "bl": [[bl[0], r(bl[1]), r(bl[2]), r(bl[3]), r(bl[4]), r(now - bl[5]), r(bl[6] - bl[5]), bl[7]] for bl in self.balls],
+            # #2182: the next wind shift, the sandbar now, patches, who carries one
+            "ws": r(max(0.0, self.shift_at - now)) if self.stage == "race" else -1,
+            "sb": ([r(self.bar[0] + self.bar[4] * math.sin(math.tau * (now - self.go_at) / BAR_PERIOD + self.bar[5])), self.bar[1], self.bar[2], self.bar[3]]
+                   if getattr(self, "bar", None) else None),
+            "pa": [[k[0], k[1], int(now >= k[2])] for k in getattr(self, "patches", [])],
+            "bp": [int(getattr(b, "patch", 0)) for b in self.boats],
         }
 
     def broadcast(self, now):
