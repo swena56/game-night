@@ -45,6 +45,7 @@ UI.tide = (() => {
     });
     $('tcAll').addEventListener('click', () => { all = !all; $('tcAll').classList.toggle('on', all); });
     const stage = $('tcStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       const hit = (gl || flat)?.pick(e.clientX, e.clientY);

@@ -38,6 +38,7 @@ UI.rapids = (() => {
     btn.addEventListener('pointercancel', () => release(true));
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     const stage = $('rpStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}

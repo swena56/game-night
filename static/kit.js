@@ -389,5 +389,97 @@ const Kit = (() => {
     }
     return box;
   }
-  return { flyText, callout, reveal, snap, glide, fly, changed, fresh, fan, stamp, tally, ink, onNew, reset, clock, scoreboard };
+  // Size a game's stage (canvas box) to the room it has. Upright: its own shape (h = w × aspect), or with no aspect the
+  // game's own CSS height. Landscape (body.land, app.js): every pixel down to the window's bottom, less the game's own
+  // content under the stage, within min…w × maxAspect. `below`: what's under the stage — 'auto' (the default: the arena
+  // below the stage's bottom edge, measured), element ids or elements, or a number of px. Sets the stage's height only
+  // when it changes and calls onSize(w, h, land) for the renderer (gl.resize, a canvas re-scale). Watches the stage,
+  // the arena and the window itself.
+  // `root` (default: the game's top element in #arena) gets .fit-land in landscape, which lifts its max-width, and
+  // .fit-side on a phone on its side (body[data-land=side]), for CSS that moves the controls into a slim column beside
+  // the stage; with .fit-side an explicit `below` list doesn't count (the stage takes the whole height). Unless the game
+  // gives its own `root` (or cols: false), .fit-side also lays the game out in two columns (.fit-cols, style.css).
+  // Returns { refit, stop }: refit() when controls show or hide. It stops by itself once the stage leaves the page.
+  function fit(stage, o = {}) {
+    if (!stage) return { refit() {}, stop() {} };
+    const arena = stage.closest('#arena');
+    const root = o.root || stage.closest('#arena > *') || stage.parentElement;
+    let raf = 0, alive = true, lastW = -1, lastH = -1;
+    // two columns split at the first level below root with more than the stage's branch in it: `split` is that box,
+    // `main` its child that holds the stage
+    let split = root, main = null;
+    while (split && split !== stage) {
+      main = [...split.children].find((c) => c.contains(stage)) || null;
+      if (!main || split.childElementCount > 1 || main === stage) break;
+      split = main;
+    }
+    const under = (list, sr) => {
+      if (typeof list === 'number') return list;
+      if (!list || list === 'auto') {
+        if (!arena) return 0;
+        const pad = parseFloat(getComputedStyle(arena.closest('.layout') || arena).paddingBottom) || 0;
+        return Math.max(0, arena.getBoundingClientRect().bottom - sr.bottom) + Math.min(pad, 16);
+      }
+      let sum = 0;
+      for (const x of list) {
+        const e = typeof x === 'string' ? document.getElementById(x) : x;
+        if (!e || e.hidden || !e.offsetParent) continue;
+        const cs = getComputedStyle(e);
+        if (cs.position === 'absolute' || cs.position === 'fixed') continue;
+        sum += e.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+      }
+      return sum;
+    };
+    function refit() {
+      if (!alive) return;
+      if (!stage.isConnected) return api.stop();  // the game was unmounted: nothing to call in unmount
+      const b = document.body, land = b.classList.contains('land'), side = land && b.dataset.land === 'side';
+      root?.classList.toggle('fit-land', land);
+      root?.classList.toggle('fit-side', side);
+      // a phone on its side: the stage's branch stays left at full height, the game's other blocks stack in a slim
+      // column to its right (style.css .fit-cols). A game with its own side layout (a `root` given) opts out.
+      const cols = side && (o.cols ?? !o.root) && !!main && split !== stage && split.childElementCount > 1;
+      split?.classList.toggle('fit-cols', cols);
+      main?.classList.toggle('fit-main', cols);
+      const w = stage.clientWidth || 320;
+      const asp = typeof o.aspect === 'function' ? o.aspect() : o.aspect;
+      let h;
+      if (land) {
+        const vh = window.visualViewport?.height || innerHeight;
+        const sr = stage.getBoundingClientRect();
+        const below = cols || (side && Array.isArray(o.below)) ? 0 : under(o.below, sr);
+        h = Math.max(o.min ?? 200, Math.min(Math.round(w * (o.maxAspect ?? 1.2)), Math.floor(vh - sr.top - below - (o.gap ?? 6))));
+      } else if (asp) h = Math.round(w * asp);
+      const css = h ? `${h}px` : '';
+      if (stage.style.height !== css) stage.style.height = css;
+      // a CSS min-height would beat the inline height: in landscape the floor is `min`
+      const minCss = land ? `${o.min ?? 200}px` : '';
+      if (stage.style.minHeight !== minCss) stage.style.minHeight = minCss;
+      h = h || stage.clientHeight;
+      if (cols) split.style.setProperty('--fit-h', `${h}px`); else split?.style.removeProperty('--fit-h');
+      if (w !== lastW || h !== lastH) { lastW = w; lastH = h; o.onSize?.(w, h, land); }
+    }
+    const frame = window.requestAnimationFrame?.bind(window) || ((f) => setTimeout(f, 16));
+    const unframe = window.cancelAnimationFrame?.bind(window) || clearTimeout;
+    const soon = () => { unframe(raf); raf = frame(refit); };
+    const ro = window.ResizeObserver ? new ResizeObserver(soon) : null;
+    ro?.observe(stage);
+    if (root && root !== stage) ro?.observe(root);
+    // a tip card or banner above the stage moves it down without resizing it: the arena's size changes, though
+    if (arena && arena !== root) ro?.observe(arena);
+    addEventListener('resize', soon);
+    window.visualViewport?.addEventListener('resize', soon);
+    const api = {
+      refit,
+      stop() {
+        alive = false; unframe(raf); ro?.disconnect();
+        removeEventListener('resize', soon);
+        window.visualViewport?.removeEventListener('resize', soon);
+        root?.classList.remove('fit-land', 'fit-side'); split?.classList.remove('fit-cols'); main?.classList.remove('fit-main');
+      },
+    };
+    refit();
+    return api;
+  }
+  return { flyText, callout, reveal, snap, glide, fly, changed, fresh, fan, stamp, tally, ink, onNew, reset, clock, scoreboard, fit };
 })();

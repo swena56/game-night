@@ -172,7 +172,7 @@ UI.fuse = (() => {
     const ratio = S.fuse.H / S.fuse.W;
     const deck = matchMedia('(pointer: coarse)').matches ? 70 : 0;   // the thumb pad is taller than a lone Dash button
     const available = window.innerHeight - (document.body.classList.contains('focus') ? 212 : 268) - deck;
-    const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), 520);
+    const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), document.body.classList.contains('land') ? 1e4 : 520);  // landscape: only the height limits it
     Fx2D.fit(canvas, width, width * ratio);
     $('fzRole').parentElement.style.width = `${width}px`;
   }

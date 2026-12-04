@@ -36,6 +36,7 @@ UI.tops = (() => {
     $('tpRev').addEventListener('pointerdown', (e) => { e.preventDefault(); rev(); });
     $('tpPick').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) pick(b.dataset.k); });
     const stage = $('tpStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
       if (!playing() || snap?.st !== 'spin') return;
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };

@@ -334,6 +334,7 @@ UI.putt = (() => {
     $('ppBallCam').onclick = () => { if (lastShot) { ballCam = lastShot.id; queue.push({ ...lastShot, replay: true }); } };
     cameraLabels();
     const stage = $('ppStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     // (#395) aim without dragging: a panel (and keys) set the direction and power, the same putt goes to the server
     $('ppDrillRetry').onclick = () => ctx.quiet(ctx.act('retry_drill'));
     const copyTimers = new WeakMap();

@@ -185,6 +185,7 @@ UI.midway = (() => {
     window.addEventListener('keydown', pageKeys);
     window.addEventListener('keyup', pageKeys);
     const stage = $('mwStage');
+    Kit.fit(stage);  // landscape: the booth takes the window's height
     $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {

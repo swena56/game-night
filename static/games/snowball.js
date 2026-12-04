@@ -54,6 +54,7 @@ UI.snowball = (() => {
     ub.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); useGift(); });
     ub.addEventListener('contextmenu', (e) => e.preventDefault());
     const stage = $('swStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}

@@ -67,6 +67,7 @@ UI.planes = (() => {
       controls();
     });
     const stage = $('plStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     $('plKeys').hidden = !finePointer();
     // #1065: a loft slider on the side of the park, so phones needn't tap ▲ ▼ before every throw

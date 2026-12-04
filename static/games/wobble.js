@@ -235,6 +235,7 @@ UI.wobble = (() => {
       <p id="wbHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>Builders</h3><div id="wbCard"></div><h3 class="wb-h">Coming up</h3><div class="wb-next" id="wbNext"></div><details class="wb-legend" id="wbLegend"><summary>🧩 What each block does</summary><div id="wbLegendList"></div></details></div>';
     const stage = $('wbStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     $('wbCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !placing() || busy()) return;

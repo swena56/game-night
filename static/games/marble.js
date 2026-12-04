@@ -711,6 +711,7 @@ UI.marble = (() => {
     try { ghostOn = localStorage.getItem('marble.ghostOn') !== '0'; } catch { ghostOn = true; }
     $('mbGhostToggle').onclick = () => { ghostOn = !ghostOn; try { localStorage.setItem('marble.ghostOn', ghostOn ? '1' : '0'); } catch {} renderSplits(); };
     const stage = $('mbStage');
+    Kit.fit(stage);  // landscape: the course takes the window's height
     $('mbTilt').onclick = () => { if (tilt?.on && tilt.have) { tilt.base = null; ctx.toast('📱 Re-levelled.'); } else toggleTilt(); };
     $('mbTilt').ondblclick = () => { if (tilt?.on) toggleTilt(); };
     $('mbTurbo').onclick = useTurbo;

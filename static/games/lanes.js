@@ -244,6 +244,7 @@ UI.lanes = (() => {
     });
     $('lnSpin').addEventListener('input', (e) => { spin = -e.target.value / 100; controls(); });
     const stage = $('lnStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
       if (drag || e.button !== 0 || !canBowl()) return;

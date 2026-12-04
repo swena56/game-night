@@ -39,6 +39,7 @@ UI.sumo = (() => {
     $('smDash').addEventListener('pointerdown', (e) => { e.preventDefault(); dash(); });
     $('smThumbDash').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); dash(); });
     const stage = $('smStage');
+    Kit.fit(stage);  // landscape: the ring takes the window's height
     let lastTapAt = 0;
     stage.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };

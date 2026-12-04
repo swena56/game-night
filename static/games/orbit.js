@@ -74,6 +74,7 @@ UI.orbit = (() => {
       controls();
     });
     const stage = $('ogStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     // one finger on your shot: drag back like a slingshot; otherwise it pans. Two fingers: zoom, pan, twist.
     const pair = () => {

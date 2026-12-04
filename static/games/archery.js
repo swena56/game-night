@@ -68,6 +68,7 @@ UI.archery = (() => {
       <p id="arHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel ar-darts-scorecard"><div id="arMode" class="hint left"></div><h3>Scoreboard</h3><div id="arCard" class="ar-card"></div><div id="arExtras" class="ar-extras"></div></div>';
     const stage = $('arStage');
+    Kit.fit(stage);  // landscape: the range takes the window's height
     $('arCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;

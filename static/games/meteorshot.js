@@ -72,6 +72,7 @@ UI.meteorshot = (() => {
       <label class="meteor-opt">☄️ Comet trail <select id="msTrail">${Object.keys(TRAILS).map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="msCam"> 🎥 Comet cam: ride along with each shot</label><div id="msDaily"></div></div>`;
     stage = $('msStage');
+    Kit.fit(stage);  // landscape: the sky takes the window's height
     for (const k of ['angle', 'power', 'aim']) {
       const inp = $(`ms${k[0].toUpperCase()}${k.slice(1)}`);
       inp.value = aimOf[k];

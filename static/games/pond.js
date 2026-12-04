@@ -71,6 +71,7 @@ UI.pond = (() => {
     sb.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
     sb.addEventListener('click', () => { const v = !sb.classList.contains('mini'); sb.classList.toggle('mini', v); sb.title = v ? 'Sonar: tap to open' : 'Sonar: tap to fold'; try { localStorage.setItem('fp.sonarMini', v ? '1' : '0'); } catch {} });
     const stage = $('fpStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     const touches = new Map();
     stage.addEventListener('pointerdown', (e) => {

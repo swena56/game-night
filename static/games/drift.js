@@ -56,6 +56,7 @@ UI.drift = (() => {
       controls();
     });
     const stage = $('skStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     // #111: one finger orbits; two fingers pinch to zoom, slide to pan and twist to turn; a double tap finds my
     // balloon. (Mouse: drag orbits, right- or shift-drag pans, the wheel zooms.)

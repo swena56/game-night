@@ -47,6 +47,7 @@ UI.regatta = (() => {
     $('rgAuto').addEventListener('click', () => { auto = !auto; autoTackAt = 0; setAuto(); if (!auto) { goal = null; sentHead = null; } });
     $('rgFire').addEventListener('click', fire);
     const stage = $('rgStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, .rg-done')) return;

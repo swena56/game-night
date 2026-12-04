@@ -110,6 +110,7 @@ UI.stones = (() => {
     $('icSweepSnd').value = sweepPref();
     $('icSweepSnd').onchange = (e) => { try { localStorage.setItem('stones.sweepSound', e.target.value); } catch {} if (e.target.value === 'off') brush(0); };
     const stage = $('icStage');
+    Kit.fit(stage);  // landscape: the sheet takes the window's height
     let holdT = 0, holdI = 0;
     const stopHold = () => { clearTimeout(holdT); clearInterval(holdI); holdT = holdI = 0; };
     const stepCtl = (b) => {

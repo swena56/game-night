@@ -36,6 +36,7 @@ UI.paintblast = (() => {
     for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, (e) => { if (e.pointerId === padId) { padId = null; hold(-1); } });
     $('pbBomb').addEventListener('pointerdown', (e) => { e.preventDefault(); bomb(); });
     const stage = $('pbStage');
+    Kit.fit(stage);  // landscape: the arena takes the window's height
     stage.addEventListener('pointerdown', (e) => {
       touch = { x: e.clientX, y: e.clientY, moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}

@@ -420,8 +420,9 @@ function show(id) {
   if (id !== 'bingoTools' && $('#bingoTools').childElementCount) UI.bingotools?.close();
   guardLobbyBack(id === 'lobby');
   guardGameBack(id === 'game');
-  if (id !== 'game') { document.body.classList.remove('focus'); closeMenu(); closeSheets(); }
+  if (id !== 'game') { document.body.classList.remove('focus', 'land', 'side-open', 'side-keep'); delete document.body.dataset.land; closeMenu(); closeSheets(); }
   document.body.dataset.screen = id;
+  if (id === 'game') applyLand();
   if (id !== 'loading') clearTimeout(show.slow);
   $('#fabs').hidden = id === 'home' || id === 'bingoTools';
   if (id === 'home') { $('#chatPanel').hidden = true; document.title = 'Game Night'; if (typeof fillSoloGames === 'function') fillSoloGames(); }
@@ -1926,7 +1927,7 @@ $('#dockLog').onclick = () => setLogSheet(!logSheet());
 $('#dockChat').onclick = () => $('#chatBtn').click();
 function closeSheets() {
   $('#chatPanel').hidden = true; $('#prefsPanel').hidden = true;
-  setLogSheet(false); setReactOpen(false);
+  setLogSheet(false); setReactOpen(false); setSideOpen(false);
 }
 // a tap anywhere outside an open drawer, sheet or menu (or Escape) closes it (#36); its own buttons still toggle it
 document.addEventListener('pointerdown', (e) => {
@@ -1934,6 +1935,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('#gameMenu').hidden && !t.closest?.('#gameMenu, #menuBtn')) closeMenu();
   if (!$('#dockReactBar').hidden && !t.closest?.('#dock')) setReactOpen(false);
   if (logSheet() && !t.closest?.('.log-panel, #dockLog, #modal')) setLogSheet(false);
+  if (sideOpen() && !t.closest?.('#game .layout > aside, #sideBtn, #modal, .drawer, #gameMenu, #menuBtn')) setSideOpen(false);
   if ($('#chatPanel').hidden && $('#prefsPanel').hidden) return;
   if (t.closest?.('.drawer, #fabs, #homePrefsBtn, #dockChat, #gameMenu, #menuBtn, #chatBubble, #modal, [data-keep-drawer]')) return;
   $('#chatPanel').hidden = true; $('#prefsPanel').hidden = true;
@@ -2016,8 +2018,31 @@ function fitViewport() {
 }
 // --stage-w / --stage-h: the room a board has below the chips and above the dock when the page is at
 // the top; games size against it (style.css "fit-stage") instead of guessing the chrome's height.
+// Landscape (any window wider than tall): the game gets the whole width. The side panel (scores, log, reactions)
+// leaves the grid and slides in over the right edge from the topbar's panel button; data-land="side" marks a phone
+// on its side, where height is short too. Games fit their stage to the room left (Kit.fit).
+const sideOpen = () => document.body.classList.contains('side-open');
+function setSideOpen(on) {
+  on = !!on && document.body.classList.contains('land');
+  document.body.classList.toggle('side-open', on);
+  $('#sideBtn').ariaExpanded = String(on);
+}
+$('#sideBtn').onclick = () => setSideOpen(!sideOpen());
+// Games whose side panel holds their play controls (Play/Pass, Spin, Confirm, Ready…) keep it as a column beside
+// the board in landscape too; only the rest get the slide-over sheet.
+const SIDE_CONTROLS = new Set(['banner', 'billiards', 'checkers', 'chess', 'dropfour', 'go', 'hedgerow', 'lastcard', 'lucky', 'realm', 'seabattle', 'unmask', 'wordsmith']);
+function applyLand() {
+  const b = document.body, land = !$('#game').hidden && innerWidth > innerHeight && innerWidth >= 560;
+  const keep = land && SIDE_CONTROLS.has(S?.gameId);
+  b.classList.toggle('side-keep', keep);
+  if (keep && sideOpen()) setSideOpen(false);
+  if (b.classList.contains('land') !== land) { b.classList.toggle('land', land); if (!land) setSideOpen(false); }
+  const side = land && (window.visualViewport?.height || innerHeight) < 560;
+  if (side) b.dataset.land = 'side'; else delete b.dataset.land;
+}
 function measureStage() {
   const a = $('#arena');
+  applyLand();
   if (!a || $('#game').hidden || pinchZoomed()) return;
   const vv = window.visualViewport, h = vv ? vv.height : innerHeight;
   const dock = $('#dock'), dockH = dock && getComputedStyle(dock).display !== 'none' ? dock.offsetHeight : 0;
@@ -2027,6 +2052,7 @@ function measureStage() {
   root.setProperty('--dock-h', `${dockH}px`);
   root.setProperty('--bar-h', `${Math.round($('#game .topbar').offsetHeight)}px`);  // for controls that stick under it
   root.setProperty('--stage-h', `${Math.max(200, Math.round(h - top - dockH - 8))}px`);
+  root.setProperty('--stage-top', `${Math.round(top)}px`);
 }
 if (window.ResizeObserver) new ResizeObserver(() => measureStage()).observe($('#players'));
 addEventListener('resize', () => requestAnimationFrame(measureStage));

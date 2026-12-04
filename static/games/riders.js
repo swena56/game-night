@@ -209,6 +209,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     $('lrPatterns').addEventListener('change', (e) => { patterns = e.target.checked; store('riders.patterns', patterns || null); });
     root = $('lrRoot');
     const stage = $('lrStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     let lastTap = { at: 0, x: 0, y: 0 };
     // The whole game area ignores browser panning, so a swipe can't scroll the page; the pointer is
     // captured so the swipe keeps steering wherever the finger goes.

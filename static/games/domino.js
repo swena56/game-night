@@ -68,6 +68,7 @@ UI.domino = (() => {
     $('dmLean').addEventListener('click', () => { if (!myTurn() || busy) return; busy = true; ctx.act('done', {}).catch((e) => ctx.toast?.(e?.message || String(e))).finally(() => { busy = false; controls(); }); });
     savedPanel();
     const stage = $('dmStage');
+    Kit.fit(stage);  // landscape: the table takes the window's height
     stage.style.touchAction = 'none';
     // #818: drag turns the 3D table round, two fingers (or right/shift-drag) pan, pinch or the wheel zooms
     const ptrs = new Map();

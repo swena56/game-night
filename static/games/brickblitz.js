@@ -816,6 +816,7 @@ UI.brickblitz = (() => {
     side.innerHTML = `<div class="panel bb-panel"><div id="bbCoop" class="bb-coop" hidden></div><h3>🏁 The race</h3><div id="bbRivals" class="bb-rivals"></div><div id="bbBest" class="hint left"></div>
       <div class="bb-guide"><strong>HOW TO PLAY</strong><p>Move your paddle with your mouse, touch, or ← →. The arrow sweeps while the ball waits: tap (lift your finger without dragging) or press Space to launch along it.</p><p><span>GOLD</span> Catch falling power-ups<br><span>PURPLE</span> Send a prank<br><span>STEEL</span> Unbreakable — leave it!</p><p>Keep the ball in play for bigger chain bonuses. A lost ball costs 50 points.</p></div></div>`;
     stage = $('bbStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     const toX = (e) => {
       const r = stage.getBoundingClientRect();
       // The flat field is letterboxed; map to its actual width, not the canvas width.

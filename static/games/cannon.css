@@ -82,22 +82,21 @@
   .cn-lb { font-size: 14px; } .cn-lb-dmg { font-size: 17px; }
 }
 
-/* Landscape: the range fills the window (size() in cannon.js sets the stage's height). One column — the cannons'
+/* Landscape: the range fills the window (Kit.fit in cannon.js sets the stage's height; .fit-land / .fit-side come from it). One column — the cannons'
    ❤️ are on the stage's chips, so the scores panel can drop below. */
-#game .layout:has(.cn.cn-land) { grid-template-columns: minmax(0, 1fr); max-width: none; }
-.cn.cn-land { max-width: none; }
-.cn-land .cn-hud { margin-bottom: 4px; }
+.cn.fit-land { max-width: none; }
+.cn.fit-land .cn-hud { margin-bottom: 4px; }
 /* a phone on its side: controls in a slim column right of the stage, which takes the full height */
-.cn.cn-side { display: grid; grid-template-columns: minmax(0, 1fr) 156px; grid-template-rows: auto auto 1fr; column-gap: 8px; align-items: start; }
-.cn-side .cn-hud { grid-column: 1 / -1; margin-bottom: 2px; font-size: 12px; }
-.cn-side .cn-stage { grid-column: 1; grid-row: 2 / span 2; }
-.cn-side .cn-ctl { grid-column: 2; grid-row: 2; margin: 0; gap: 4px; }
-.cn-side .cn-dial, .cn-side .cn-fire { flex: 1 0 100%; justify-content: space-between; }
-.cn-side .cn-dial button, .cn-side .cn-tog { width: 34px; height: 34px; font-size: 15px; }
-.cn-side .cn-walk button { min-width: 40px; }
-.cn-side .cn-fire { min-width: 0; min-height: 40px; }
-.cn-side .cn-shells { grid-column: 2; grid-row: 3; margin-top: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+.cn.fit-side { display: grid; grid-template-columns: minmax(0, 1fr) 156px; grid-template-rows: auto auto 1fr; column-gap: 8px; align-items: start; }
+.cn.fit-side .cn-hud { grid-column: 1 / -1; margin-bottom: 2px; font-size: 12px; }
+.cn.fit-side .cn-stage { grid-column: 1; grid-row: 2 / span 2; }
+.cn.fit-side .cn-ctl { grid-column: 2; grid-row: 2; margin: 0; gap: 4px; }
+.cn.fit-side .cn-dial, .cn.fit-side .cn-fire { flex: 1 0 100%; justify-content: space-between; }
+.cn.fit-side .cn-dial button, .cn.fit-side .cn-tog { width: 34px; height: 34px; font-size: 15px; }
+.cn.fit-side .cn-walk button { min-width: 40px; }
+.cn.fit-side .cn-fire { min-width: 0; min-height: 40px; }
+.cn.fit-side .cn-shells { grid-column: 2; grid-row: 3; margin-top: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
   max-height: var(--cn-sh, 120px); overflow-x: hidden; overflow-y: auto; padding: 0; }
-.cn-side .cn-shell { justify-content: center; padding: 4px 6px; }
-.cn-side .cn-nm { display: none; }
-.cn-side #cnHint { display: none; }
+.cn.fit-side .cn-shell { justify-content: center; padding: 4px 6px; }
+.cn.fit-side .cn-nm { display: none; }
+.cn.fit-side #cnHint { display: none; }

@@ -29,6 +29,7 @@ UI.pusher = (() => {
       <p id="ccHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>🪙 Trays</h3><div id="ccRace"></div><div id="ccExtra"></div><p class="hint left">Drag across the machine (or the slider, or ← →) to move the chute; tap 🪙 Drop (or Space). Coins dropped while the shelf is back get the full shove.</p></div>';
     const stage = $('ccStage');
+    Kit.fit(stage);  // landscape: the machine takes the window's height
     stage.style.touchAction = 'none';
     $('ccAim').addEventListener('input', (e) => { aim = e.target.value / 100; });
     $('ccDrop').addEventListener('click', drop);

@@ -1,5 +1,7 @@
 /* wobble: Wobble Tower's own rules, loaded with static/games/wobble.js (needUI in app.js). */
 .wb { max-width: 720px; margin: 0 auto; user-select: none; -webkit-user-select: none; }
+/* style.css has another game's .wb (a centred flex column): the stage and HUD still take the full width */
+.wb > .wb-stage, .wb > .wb-hud { align-self: stretch; }
 .wb-hud { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
 .wb-hud .wb-gusting { color: #9ad7ff; font-weight: 700; animation: pulse 1.2s infinite; }
 .wb-stage { position: relative; height: min(60vh, 540px); min-height: 280px; border-radius: var(--r-md, var(--radius)); overflow: hidden;

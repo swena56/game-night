@@ -1656,6 +1656,40 @@ body.focus #game .layout { padding-bottom: max(10px, env(safe-area-inset-bottom)
 body.focus .topbar { padding-block: 4px; }
 body.focus .layout { padding-top: 6px; }
 
+/* landscape (body.land, set by app.js applyLand): the game takes the window's whole width. The side panel (scores,
+   log, reactions) slides in over the right edge from the topbar's panel button (#sideBtn); a tap outside closes it.
+   Games fit their stage's height to what is left (Kit.fit in kit.js). [data-land="side"]: a phone on its side.
+   .side-keep (app.js SIDE_CONTROLS): the game's controls are in the side panel, so it stays a column. */
+.side-btn { display: none; }
+body.land:not(.side-keep) .side-btn { display: inline-grid; }
+body.land.side-open .side-btn { color: var(--accent); }
+/* :not(#_) twice: beats the games' own `#game .layout:has(#id)` side columns (lanes, archery, doodle…) */
+body.land:not(.side-keep) #game .layout:not(#_):not(#_) { grid-template-columns: minmax(0, 1fr); max-width: none; gap: 8px; padding: 6px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+body.land:not(.side-keep) #game .layout:not(#_):not(#_) > aside { position: fixed; z-index: 29; top: var(--bar-h, 52px); right: 0; bottom: 0; width: min(340px, 88vw); max-height: none;
+  overflow-y: auto; overscroll-behavior: contain; padding: 8px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) 10px;
+  background: var(--bg); border-left: 1px solid var(--line); box-shadow: var(--sh-3);
+  transform: translateX(105%); visibility: hidden; transition: transform .2s ease-out, visibility 0s .2s; }
+body.land.side-open #game .layout:not(#_):not(#_) > aside { transform: none; visibility: visible; transition: transform .2s ease-out; }
+body.land:not(.side-keep) #game .log-panel { display: block; }
+#arena > .fit-land { max-width: none; }  /* a game's root width cap (Kit.fit marks it) */
+/* a phone on its side (Kit.fit .fit-cols): the stage's branch on the left at full height; the HUD, controls and notes
+   stack in a slim column on the right */
+#arena .fit-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(150px, 30%, 250px); grid-auto-flow: row dense;
+  column-gap: 8px; align-items: start; align-content: start;
+  max-height: var(--fit-h); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }  /* a long column scrolls beside the stage */
+#arena .fit-cols > * { grid-column: 2; min-width: 0; max-width: none; margin: 0 0 6px; }
+#arena .fit-cols > .fit-main { grid-column: 1; grid-row: 1 / span 40; margin: 0; position: sticky; top: 0; }
+#arena .fit-cols > :not(.fit-main) :is(.row, [class$="-ctl"], [class*="-ctl "], [class$="-controls"]) { flex-wrap: wrap; }
+/* a phone on its side: the first-game tip card is one slim line (its rules are under ❓ All rules) */
+body.land[data-land="side"] .tip-card { flex-wrap: nowrap; padding: 4px 8px; margin-bottom: 4px; gap: 8px; }
+body.land[data-land="side"] .tip-card .tip-icon { width: 28px; height: 28px; font-size: 16px; }
+body.land[data-land="side"] .tip-card :is(p, ul) { display: none; }
+body.land[data-land="side"] .tip-card .tip-head b { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.land[data-land="side"] .tip-card .tip-btns button { padding: 4px 10px; min-height: 30px; }
+body.land[data-land="side"] #game .dock, body.land[data-land="side"] #players { display: none !important; }
+body.land[data-land="side"] .topbar { padding-block: 2px; }
+@media (prefers-reduced-motion: reduce) { body.land:not(.side-keep) #game .layout:not(#_):not(#_) > aside { transition: none; } }
+
 /* typing on a phone: hide everything around the game so the board and the input fit above the keyboard */
 body:has(#game:not([hidden])) { overscroll-behavior-y: contain; }
 body.kb-open #players, body.kb-open .layout > aside, body.kb-open #fabs, body.kb-open #chatBubble, body.kb-open #game .dock { display: none; }

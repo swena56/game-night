@@ -478,3 +478,10 @@
 .ar-prac .on, .ar-fl .on { outline: 2px solid var(--accent); }
 .ar-wtab p { margin: 2px 0; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .ar-armed { animation: none; } }
+/* landscape: the square darts board fits the height below the top bar (it took the width and ran off the bottom) */
+body.land .ar-darts > .ar-darts-board-wrap { width: min(100%, max(240px, calc(var(--room) - 12px))); margin-inline: auto; }
+/* a phone on its side: the wide-screen darts layout — the board left at the screen's height, everything else beside it */
+body.land[data-land="side"] .ar-darts { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) clamp(200px, 34%, 300px); column-gap: 10px;
+  grid-template-rows: repeat(12, auto) 1fr; align-items: start; }
+body.land[data-land="side"] .ar-darts > * { grid-column: 2; min-width: 0; }
+body.land[data-land="side"] .ar-darts > .ar-darts-board-wrap { grid-column: 1; grid-row: 1 / -1; justify-self: center; }

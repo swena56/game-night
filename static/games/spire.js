@@ -906,6 +906,7 @@ UI.spire = (() => {
       b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearInterval(repeat);
     }
     const stage = $('spStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     let start = null;
     stage.onpointerdown = (e) => { if (e.target.closest('#spUpgrade')) return; start = { x: e.clientX, y: e.clientY, moved: 0, dropped: 0, at: performance.now() }; };
     stage.onpointermove = (e) => {

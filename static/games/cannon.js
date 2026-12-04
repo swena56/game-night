@@ -4,7 +4,7 @@
 // 🔥 Fire. Your last shot's path stays as a dashed line so you can adjust for the wind. The camera follows the shell
 // (🎥 turns that off) and a knockout plays in slow motion.
 UI.cannon = (() => {
-  let S, ctx, gl = null, raf = 0, ro = null, onKey = null;
+  let S, ctx, gl = null, raf = 0, fitter = null, onKey = null;
   let anim = null, queue = [], seenShot = 0, primed = false, lastNow = 0, wasMine = false;
   let aim = { angle: 45, power: 0.6, shell: 'shell', set: false }, drag = null, hold = null, roundKey = '';
   const $ = (id) => document.getElementById(id);
@@ -139,11 +139,10 @@ UI.cannon = (() => {
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
-    ro = window.ResizeObserver ? new ResizeObserver(size) : null;
-    window.addEventListener('resize', size);
-    window.visualViewport?.addEventListener('resize', size);
-    ro?.observe(stage);
-    size();
+    fitter = Kit.fit(stage, {
+      root: stage.closest('.cn'), aspect: () => (S?.cannon?.h ?? 180) / (S?.cannon?.w ?? 320), maxAspect: 0.8,
+      below: ['cnCtl', 'cnShells', 'cnHint'], gap: 6, onSize: sized,
+    });
     glStarted = false;
     raf = requestAnimationFrame(loop);
   }
@@ -162,37 +161,21 @@ UI.cannon = (() => {
   }
 
   function unmount() {
-    cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); ro = null;
-    window.removeEventListener('resize', size);
-    window.visualViewport?.removeEventListener('resize', size);
+    cancelAnimationFrame(raf); raf = 0; fitter?.stop(); fitter = null;
     if (hold) { clearTimeout(hold.t); clearInterval(hold.i); hold = null; }
     if (onKey) window.removeEventListener('keydown', onKey);
     onKey = null;
     gl?.dispose(); gl = null;
   }
 
-  // The stage's size. Upright: the range's own shape. Landscape: the whole window — the stage takes every pixel down to
-  // the controls (or, on a phone on its side, the controls stand in a slim column to its right and the stage takes the
-  // full height). The 3D camera frames the range whatever the shape; wider screens just show more hills either side.
-  function size() {
-    const stage = $('cnStage'), root = stage?.closest('.cn');
-    if (!stage || !root) return;
-    const c = S?.cannon, asp = (c?.h ?? 180) / (c?.w ?? 320);
-    const land = innerWidth > innerHeight, side = land && innerHeight < 560 && innerWidth >= 600;
-    root.classList.toggle('cn-land', land);
-    root.classList.toggle('cn-side', side);
-    const w = stage.clientWidth || 320;
-    let h = Math.round(w * asp);
-    if (land) {
-      const vh = window.visualViewport?.height || innerHeight;
-      const top = stage.getBoundingClientRect().top + (window.scrollY || 0);
-      let below = 6;
-      if (!side) for (const id of ['cnCtl', 'cnShells', 'cnHint']) { const e = $(id); if (e && !e.hidden && e.offsetParent) below += e.offsetHeight + 8; }
-      h = Math.max(200, Math.min(Math.round(w * 0.8), Math.round(vh - top - below)));
-      // the shell list fills what the controls leave of the side column
-      if (side) root.style.setProperty('--cn-sh', `${Math.max(70, h - ($('cnCtl')?.offsetHeight || 0) - 6)}px`);
-    }
-    if (stage.style.height !== `${h}px`) stage.style.height = `${h}px`;
+  // The stage's size (Kit.fit): upright, the range's own shape; landscape, the whole window down to the controls (or, on
+  // a phone on its side, the controls stand in a slim column to its right and the stage takes the full height). The 3D
+  // camera frames the range whatever the shape; wider screens just show more hills either side.
+  const size = () => fitter?.refit();
+  function sized(w, h) {
+    const root = $('cnStage')?.closest('.cn');
+    // the shell list fills what the controls leave of the side column
+    if (root?.classList.contains('fit-side')) root.style.setProperty('--cn-sh', `${Math.max(70, h - ($('cnCtl')?.offsetHeight || 0) - 6)}px`);
     gl?.resize(w, h);
   }
 

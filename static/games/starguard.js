@@ -78,7 +78,7 @@ UI.starguard = (() => {
     const h = S.starguard, ratio = h.H / h.W;
     const top = canvas.getBoundingClientRect().top;
     const available = Number.isFinite(top) ? window.innerHeight - top - 12 : window.innerHeight - 150;
-    const width = Math.max(1, Math.min(stage.clientWidth || 320, Math.max(1, available) / ratio, 520));
+    const width = Math.max(1, Math.min(stage.clientWidth || 320, Math.max(1, available) / ratio, document.body.classList.contains('land') ? 1e4 : 520));  // landscape: only the height limits it
     Fx2D.fit(canvas, width, width * ratio);
     stars = Array.from({ length: 50 }, () => [Math.random(), Math.random(), 0.4 + Math.random() * 1.2]);
   }

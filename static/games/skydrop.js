@@ -44,6 +44,7 @@ UI.skydrop = (() => {
       <div class="sd-controls"><span class="hint" id="sdHint">Drag anywhere to steer · release to stabilize · thread the rings</span><div><button id="sdTilt">📱 Tilt</button> <button id="sdRecenter" hidden>🎯 Center</button> <button id="sdJump" class="primary" hidden>⤴️ Jump</button> <button id="sdBoost" class="primary">⚡ Boost <small id="sdCharges">3</small></button></div></div></div>`;
     side.innerHTML = `<div class="panel"><h3>🪂 Sky Drop</h3><div id="sdSeats"></div><div id="sdNext" class="sd-next" hidden></div><div id="sdSplit" class="sd-split" hidden></div><div id="sdBreak" class="sd-break" hidden></div><div id="sdPhoto" class="sd-photo" hidden></div><div id="sdTrails" class="sd-trails"></div><p class="hint left">Steer in two directions. Rings build your combo, dead centre pays +50%; hazards break it. Reach a checkpoint to refill boosts.</p></div>`;
     stage = $('sdStage'); stage.style.touchAction = 'none';
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
       if (drag || e.button !== 0 || e.target.closest?.('button')) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, low: e.clientY, at: e.timeStamp };

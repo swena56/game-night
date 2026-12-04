@@ -82,6 +82,7 @@ UI.lander = (() => {
     keyUp = (e) => { if (KEYS[e.code]) keys.delete(KEYS[e.code]); };
     addEventListener('keydown', keyDown); addEventListener('keyup', keyUp);
     const stage = $('mlStage');
+    Kit.fit(stage);  // landscape: the stage takes the window's height
     // drag the sky sideways to look around
     stage.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.ml-arrows, .ml-done, .ml-pills, .ml-wide')) return;

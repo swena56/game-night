@@ -64,7 +64,7 @@ UI.hockey = (() => {
     const stage = $('hkStage');
     if (!stage || !S?.hockey) return;
     const h = S.hockey, ratio = h.H / h.W;
-    const width = Math.min(stage.clientWidth || 320, (window.innerHeight - (document.body.classList.contains('focus') ? 70 : 150)) / ratio, 520);
+    const width = Math.min(stage.clientWidth || 320, (window.innerHeight - (document.body.classList.contains('focus') ? 70 : 150)) / ratio, document.body.classList.contains('land') ? 1e4 : 520);  // landscape: only the height limits it
     Fx2D.fit(canvas, width, width * ratio);
     table = null;  // redraw the static table art at the new size
   }
