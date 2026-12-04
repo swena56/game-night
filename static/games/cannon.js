@@ -91,7 +91,7 @@ UI.cannon = (() => {
       let a = (Math.atan2(sy, sx) * 180) / Math.PI;
       if (a < 0) a = a < -90 ? 180 : 0;
       aim.angle = Math.round(a);
-      aim.power = Math.min(1, Math.max(0.05, len / Math.max(90, (stage.clientWidth || 320) * 0.32)));
+      aim.power = Math.min(1, Math.max(0.05, len / Math.max(90, Math.min(stage.clientWidth || 320, 560) * 0.32)));
       aim.set = true;
       showAim();
     });
@@ -140,6 +140,8 @@ UI.cannon = (() => {
     };
     window.addEventListener('keydown', onKey);
     ro = window.ResizeObserver ? new ResizeObserver(size) : null;
+    window.addEventListener('resize', size);
+    window.visualViewport?.addEventListener('resize', size);
     ro?.observe(stage);
     size();
     glStarted = false;
@@ -161,21 +163,36 @@ UI.cannon = (() => {
 
   function unmount() {
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); ro = null;
+    window.removeEventListener('resize', size);
+    window.visualViewport?.removeEventListener('resize', size);
     if (hold) { clearTimeout(hold.t); clearInterval(hold.i); hold = null; }
     if (onKey) window.removeEventListener('keydown', onKey);
     onKey = null;
     gl?.dispose(); gl = null;
   }
 
+  // The stage's size. Upright: the range's own shape. Landscape: the whole window — the stage takes every pixel down to
+  // the controls (or, on a phone on its side, the controls stand in a slim column to its right and the stage takes the
+  // full height). The 3D camera frames the range whatever the shape; wider screens just show more hills either side.
   function size() {
-    const stage = $('cnStage');
-    if (!stage) return;
-    // 📱 sideways on a phone the range fills the screen's height too: the stage narrows (and centres) so the whole range fits above the controls
-    const c = S?.cannon, asp = (c?.h ?? 180) / (c?.w ?? 320), land = innerWidth > innerHeight && innerHeight < 560;
-    stage.style.maxWidth = land ? `${Math.max(280, Math.round((innerHeight - 130) / asp))}px` : '';
-    stage.style.margin = land ? '0 auto' : '';
-    const w = stage.clientWidth || 320, h = Math.round(w * asp);
-    stage.style.height = `${h}px`;
+    const stage = $('cnStage'), root = stage?.closest('.cn');
+    if (!stage || !root) return;
+    const c = S?.cannon, asp = (c?.h ?? 180) / (c?.w ?? 320);
+    const land = innerWidth > innerHeight, side = land && innerHeight < 560 && innerWidth >= 600;
+    root.classList.toggle('cn-land', land);
+    root.classList.toggle('cn-side', side);
+    const w = stage.clientWidth || 320;
+    let h = Math.round(w * asp);
+    if (land) {
+      const vh = window.visualViewport?.height || innerHeight;
+      const top = stage.getBoundingClientRect().top + (window.scrollY || 0);
+      let below = 6;
+      if (!side) for (const id of ['cnCtl', 'cnShells', 'cnHint']) { const e = $(id); if (e && !e.hidden && e.offsetParent) below += e.offsetHeight + 8; }
+      h = Math.max(200, Math.min(Math.round(w * 0.8), Math.round(vh - top - below)));
+      // the shell list fills what the controls leave of the side column
+      if (side) root.style.setProperty('--cn-sh', `${Math.max(70, h - ($('cnCtl')?.offsetHeight || 0) - 6)}px`);
+    }
+    if (stage.style.height !== `${h}px`) stage.style.height = `${h}px`;
     gl?.resize(w, h);
   }
 
@@ -282,8 +299,7 @@ UI.cannon = (() => {
     $('cnPow').style.setProperty('--p', `${Math.round(aim.power * 100)}%`);
     // out this round: the aiming controls step aside until the next round (the hint says why)
     const playing = mine() != null && S.phase === 'playing' && (alive(c.me) || c.between);
-    $('cnCtl').hidden = !playing;
-    $('cnShells').hidden = !playing;
+    if ($('cnCtl').hidden !== !playing) { $('cnCtl').hidden = !playing; $('cnShells').hidden = !playing; size(); }
     $('cnCtl').querySelectorAll('[data-k]').forEach((b) => { b.disabled = !canAim(); });
     const f = $('cnFire'), ready = canFire();
     f.disabled = !ready;
@@ -533,7 +549,7 @@ UI.cannon = (() => {
   // ------------------------------------------------------------------------------------------------------------
   // the three.js diorama: range units are world units, x across (centred on 0), y up, z towards the camera.
   // The ground is a slab DEPTH deep; cannons, shells and blasts sit on its middle line (z = 0).
-  const DEPTH = 14, EXT = 60, BASE = -30;
+  const DEPTH = 14, EXT = 200, BASE = -30;   // EXT: ground runs on past both ends, for wide (landscape) screens
   function make3d(stage) {
     const T = window.THREE;
     const c0 = C();
