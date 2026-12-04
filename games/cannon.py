@@ -10,7 +10,11 @@ the new surface (a long drop hurts). Last cannon standing takes the round; most 
 Physics runs on the server in 2D (x across, y up, one unit per terrain column) at 120 steps a second.
 Each shot's path is sent to every browser to play back at 30 frames a second, like Putt Party.
 
-⚡ All at once (an option): everyone aims in secret and all the shells fly together."""
+⚡ All at once (an option): everyone aims in secret and all the shells fly together.
+
+💨 Blasts knock cannons sideways (off ledges, into the sea). 🌊 Sudden death (an option, on by default): after a few
+turns each the sea (or lava) rises every turn. ⛏️ The Driller tunnels through a hill; ✈️ an Air strike drops five bombs
+in a line where its marker lands. Five maps: rolling hills, mountains, islands, ❄️ snow peaks (slippery) and 🌋 a volcano."""
 import math
 import random
 import time
@@ -32,7 +36,17 @@ HP = 100
 FALL_FREE = 6            # a drop this high (units) is harmless; more costs FALL_K a unit, up to FALL_MAX
 FALL_K, FALL_MAX = 1.2, 40
 ROUND_PAUSE = 4.0        # seconds to read the round's result, after the last shell has landed
-SHOTS_PER_ROUND = 14     # each, before the round goes to whoever has the most ❤️ (a stalemate guard)
+SHOTS_PER_ROUND = 14     # each, before the round goes to whoever has the most ❤️ (a stalemate guard; sudden death off)
+SHOTS_CAP_SUDDEN = 30    # ...the same guard with sudden death on (the sea should settle it long before)
+KNOCK = 10.0             # 💨 a full-damage blast shoves a cannon this far sideways (less for a glancing one)
+SNOW_SLIP = 1.6          # ❄️ ...this much further on the snow
+SUDDEN_AFTER = 4         # 🌊 sudden death: after this many turns each (volleys in ⚡ mode) the sea rises every turn
+SEA_RISE = 5             # ...this much a turn
+SEA_MAX = H - 30         # ...up to here: above every hill
+DRILL_LEN = 26           # ⛏️ a driller bores this far through the ground before it goes off
+DRILL_SLOW = 0.6         # ...at this much of the speed it struck the ground with
+AIR_N, AIR_GAP = 5, 12   # ✈️ an air strike drops this many bombs, this far apart
+AIR_DELAY, AIR_STAGGER = 12, 4  # ...the first this many frames after the marker lands, the rest this many apart
 GRIT_HP = 30             # last stand: at or below this many ❤️ a cannon is handed a Big Bang
 STREAK_HITS = 2          # this many direct hits in a row on your own shots hand you a Big Bang
 SPLIT_SPREAD = 14.0      # a splitter's outer bomblets leave this much faster / slower sideways
@@ -45,7 +59,7 @@ BOUNCE, ROLL = 0.45, 0.75  # how much of its speed it keeps off the ground: boun
 GRENADE_WIND = 0.25      # ...and how much of the wind it feels
 CRATE_EVERY = 3          # 📦 a supply crate drops every this many turns, if none is lying about
 CRATE_HP = 25
-CRATE_KINDS = ("health", "health", "big", "grenade", "warp")
+CRATE_KINDS = ("health", "health", "big", "grenade", "warp", "drill", "air")
 
 # key: (icon, name, blast radius, damage, per round (None = endless), what it does)
 SHELLS = {
@@ -55,7 +69,11 @@ SHELLS = {
     "dirt": ("🪨", "Dirt Bomb", 18, 0, 2, "Builds a mound instead of a crater: a wall, no damage."),
     "grenade": ("💣", "Grenade", 18, 45, 2, "Bounces off the hills and goes off after 3 seconds. The wind barely moves it."),
     "warp": ("🌀", "Warp", 6, 0, 1, "No blast: your cannon jumps to where it lands."),
+    "drill": ("⛏️", "Driller", 14, 40, 1, "Bores through a hill before it goes off: reach cannons hiding behind a ridge."),
+    "air": ("✈️", "Air strike", 4, 0, 1, "Marks a spot: five bombs drop in a line across it."),
+    "airbomb": ("💣", "Air bomb", 10, 20, 0, "One of an air strike's bombs."),
 }
+HIDDEN = {"airbomb"}     # shells nobody picks: they come from another shell
 WIND = {"off": 0, "light": 5, "wild": 10}
 
 
@@ -67,8 +85,10 @@ def ground_at(terrain, x):
 
 def make_terrain(rng, style, n):
     """A range of hills and the x of each cannon's pad (left to right)."""
-    amps = {"rolling": (20, 9, 4), "mountains": (38, 15, 5), "islands": (16, 8, 3)}[style]
-    base = {"rolling": 48, "mountains": 42, "islands": 46}[style]
+    amps = {"rolling": (20, 9, 4), "mountains": (38, 15, 5), "islands": (16, 8, 3), "snow": (30, 16, 8), "volcano": (12, 6, 3)}[style]
+    base = {"rolling": 48, "mountains": 42, "islands": 46, "snow": 52, "volcano": 40}[style]
+    peaks = [W * rng.uniform(0.25, 0.35), W * rng.uniform(0.65, 0.75)]
+    crater = W / 2 + rng.uniform(-12, 12)
     waves = [(a, rng.uniform(0.8, 1.6) * (k + 1) * math.pi / W * (2 + k), rng.uniform(0, 2 * math.pi))
              for k, a in enumerate(amps)]
     hs = []
@@ -76,6 +96,12 @@ def make_terrain(rng, style, n):
         h = base + sum(a * math.sin(f * c + ph) for a, f, ph in waves)
         if style == "mountains":  # one big ridge somewhere near the middle
             h += 45 * math.exp(-((c - W / 2 - rng.uniform(-1, 1)) / 34) ** 2)
+        elif style == "snow":  # two jagged white peaks
+            h += sum(32 * math.exp(-((c - px) / 24) ** 2) for px in peaks) + 3 * math.sin(c * 0.9)
+        elif style == "volcano":  # a cone in the middle with a lava-filled crater
+            h += 72 * math.exp(-((c - crater) / 42) ** 2)
+            if abs(c - crater) < 15:
+                h = min(h, 2 + (abs(c - crater) / 15) ** 2 * (h - 2))
         hs.append(h)
     margin = 22
     span = (W - 2 * margin) / max(1, n - 1) if n > 1 else 0
@@ -83,6 +109,8 @@ def make_terrain(rng, style, n):
     xs = [min(W - margin, max(margin, x)) for x in xs]
     if style == "mountains" and n == 2:  # two cannons each side of the ridge, not on it
         xs = [margin + rng.uniform(0, 30), W - margin - rng.uniform(0, 30)]
+    if style == "volcano":  # nobody starts in (or on the lip of) the crater
+        xs = sorted(x if abs(x - crater) >= 34 else crater + (34 if x >= crater else -34) for x in xs)
     if style == "islands":  # a channel of sea between each pair of neighbours
         for a, b in zip(xs, xs[1:]):
             m, half = (a + b) / 2 + rng.uniform(-6, 6), min(16.0, (b - a) / 4)
@@ -110,7 +138,7 @@ def bounce_off(terrain, x, vx, vy):
     return (vx - into * nx) * ROLL - into * nx * BOUNCE, (vy - into * ny) * ROLL - into * ny * BOUNCE
 
 
-def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0=0, at=0, by=None, shell="shell"):
+def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0=0, at=0, by=None, shell="shell", water=WATER):
     """Fly one shell; returns a list of segments {f: frames, at: first frame's index, boom: {...} | None}.
     A splitter's segment ends at the top of its arc and three more segments carry on from there.
     `tanks` is [[x, y, hp], ...]; the shooter's own cannon can't stop the shell until it has left it."""
@@ -120,17 +148,25 @@ def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0
     bouncy = shell == "grenade"
     if bouncy:
         ax *= GRENADE_WIND
+    drill = shell == "drill"
+    dug, tunnel = None, []   # ⛏️ how far it has bored, and the tunnel's points
     while t < MAX_T:
         if bouncy and t >= FUSE:
             end = {"kind": "ground", "x": x, "y": y, "hit": None}
             break
         px, pvy = x, vy
-        vx += ax * DT
-        vy -= G * DT
+        boring = dug is not None and drill
+        if not boring:
+            vx += ax * DT
+            vy -= G * DT
         x += vx * DT
         y += vy * DT
         t += DT
         step += 1
+        if boring:
+            dug += math.hypot(vx, vy) * DT
+            if step % 6 == 0:
+                tunnel.append([round(x, 1), round(y, 1)])
         if record and step % FRAME == 0:
             frames.append([round(x, 1), round(y, 1)])
         if x < 0 or x >= W:
@@ -141,7 +177,7 @@ def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0
             out = [seg]
             for dvx in (-SPLIT_SPREAD, 0.0, SPLIT_SPREAD):
                 for s in fly(terrain, tanks, owner, x, y, vx + dvx, vy, ax, False, record, step,
-                             at + len(frames), by, shell):
+                             at + len(frames), by, shell, water):
                     s["t"] = s.get("t", 0) + t
                     out.append(s)
             return out
@@ -160,8 +196,20 @@ def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0
         if hit is not None:
             end = {"kind": "tank", "x": x, "y": y, "hit": hit}
             break
-        surface = max(terrain[int(x)], WATER)
-        if y <= surface and bouncy and terrain[int(x)] >= WATER:
+        if boring:
+            if y < 1 or dug >= DRILL_LEN:
+                end = {"kind": "ground", "x": x, "y": max(1.0, y), "hit": None}
+                break
+            if y > terrain[int(x)] + 1:  # bored right through: it flies on as a plain shell
+                drill = False
+            continue
+        surface = max(terrain[int(x)], water)
+        if y <= surface and drill and terrain[int(x)] >= water:  # ⛏️ strikes the ground: start boring
+            dug = 0.0
+            vx, vy = vx * DRILL_SLOW, vy * DRILL_SLOW
+            tunnel.append([round(x, 1), round(y, 1)])
+            continue
+        if y <= surface and bouncy and terrain[int(x)] >= water:
             if surface - y > 3 and terrain[int(px)] < y:  # ran into the side of a cliff: come back off it
                 x, vx = px, -vx * BOUNCE
             else:
@@ -169,13 +217,15 @@ def fly(terrain, tanks, owner, x, y, vx, vy, ax, split=False, record=True, step0
                 vx, vy = bounce_off(terrain, x, vx, vy)
             continue
         if y <= surface:
-            end = {"kind": "water" if terrain[int(x)] < WATER else "ground", "x": x, "y": float(surface), "hit": None}
+            end = {"kind": "water" if terrain[int(x)] < water else "ground", "x": x, "y": float(surface), "hit": None}
             break
     if end is None:
         end = {"kind": "lost", "x": x, "y": y, "hit": None}
     if record and (not frames or frames[-1] != [round(end["x"], 1), round(end["y"], 1)]):
         frames.append([round(end["x"], 1), round(end["y"], 1)])
     end["x"], end["y"] = round(end["x"], 1), round(end["y"], 1)
+    if tunnel:
+        end["tunnel"] = tunnel + [[end["x"], end["y"]]]
     return [{"f": frames, "at": at, "boom": end if end["kind"] not in ("off", "lost") else None, "end": end,
              "by": by, "shell": shell, "t": t, "n": step - step0}]
 
@@ -229,13 +279,15 @@ class Cannon(Game):
         "The wind (top corner) changes every turn and pushes shells sideways. Your last shot's trail stays as a dashed line, to help you adjust.",
         "🎯 Two direct hits in a row earn a free Big Bang.",
         "Blasts hurt every cannon nearby (yours too) and blow craters. A cannon whose ground is blown away drops, and a long drop hurts. Sink into the sea and you're out.",
-        "Shells: 🔵 plain (endless), 💥 Big Bang (huge blast), ✨ Splitter (splits in three at the top of its arc), 🪨 Dirt Bomb (builds a wall), 💣 Grenade (bounces, 3-second fuse), 🌀 Warp (jump to where it lands). Big Bang, Splitter and Warp once a round, Dirt Bomb and Grenade twice.",
+        "Shells: 🔵 plain (endless), 💥 Big Bang (huge blast), ✨ Splitter (splits in three at the top of its arc), 🪨 Dirt Bomb (builds a wall), 💣 Grenade (bounces, 3-second fuse), 🌀 Warp (jump to where it lands), ⛏️ Driller (bores through a hill, then blows), ✈️ Air strike (five bombs drop in a line where it lands). Dirt Bomb and Grenade twice a round, the rest once.",
+        "💨 Blasts shove cannons sideways: a big hit can push you off a ledge or into the sea. On ❄️ Snow peaks you slide further.",
+        "🌊 Sudden death (an option, on by default): after four turns each, the sea (or 🌋 lava) rises every turn. Get to high ground!",
         "🔥 Last stand (an option, on by default): the first time a cannon drops to 30 ❤️ or less in a round, it is handed a free Big Bang.",
         "Last cannon standing wins the round; most rounds wins. ⚡ All at once (an option): everyone aims in secret and the shells fly together.",
     ]
     name = "Cannon Hills"
     icon = "💥"
-    blurb = "Lob shells over the hills: allow for the wind, blow craters, last cannon standing wins."
+    blurb = "Lob shells over 3D hills: allow for the wind, blow craters, knock rivals into the rising sea. Last cannon standing wins."
     min_players = 2
     max_players = 6
     badges = {**Game.badges,
@@ -244,13 +296,16 @@ class Cannon(Game):
     settings_schema = {
         "rounds": ("Rounds", [(3, "3"), (1, "1"), (5, "5")], 3),
         "wind": ("Wind", [("light", "🍃 Light"), ("wild", "🌪️ Wild"), ("off", "Off")], "light"),
-        "terrain": ("Terrain", [("rolling", "🎲 Rolling hills"), ("mountains", "⛰️ Mountains"), ("islands", "🏝️ Islands")], "rolling"),
+        "terrain": ("Terrain", [("rolling", "🎲 Rolling hills"), ("mountains", "⛰️ Mountains"), ("islands", "🏝️ Islands"), ("snow", "❄️ Snow peaks"), ("volcano", "🌋 Volcano")], "rolling"),
+        "sudden": ("🌊 Sudden death", [(1, "On: the sea rises after 4 turns each"), (0, "Off")], 1),
         "grit": ("🔥 Last stand", [(1, "On: a free Big Bang at 30 ❤️"), (0, "Off")], 1),
         "volley": ("Firing", [(0, "Take turns"), (1, "⚡ All at once")], 0),
         "guide": ("Aim guide", [("short", "Short: the first bit of the arc"), ("none", "None"), ("full", "Full preview (easy)")], "short"),
     }
     # games saved before walking and crates have none of these
     fuel, crate, turns = WALK, None, 0
+    # ...nor sudden death, knockback stats or the recap
+    water, stats, round_stats = WATER, None, None
 
     # -- setup
 
@@ -263,7 +318,7 @@ class Cannon(Game):
         self.round_no = 0
         self.shot, self.shot_id = None, 0
         self.between = False
-        style = {"rolling": "Rolling hills", "mountains": "Mountains", "islands": "Islands"}[self.s.get("terrain", "rolling")]
+        style = {"rolling": "Rolling hills", "mountains": "Mountains", "islands": "Islands", "snow": "Snow peaks", "volcano": "a Volcano"}[self.s.get("terrain", "rolling")]
         rounds = self.s.get("rounds", 3)
         self.room.add_log(f"💥 Cannon Hills: {rounds} round{'s' if rounds != 1 else ''} on {style}. Last cannon standing takes each round.", "big")
         self.new_round()
@@ -303,18 +358,21 @@ class Cannon(Game):
         for slot, i in enumerate(order):
             x = xs[slot]
             self.tanks[i] = [round(x, 1), float(ground_at(self.terrain, x)), HP if self.present(i) else 0]
-        self.ammo = [{k: v[4] for k, v in SHELLS.items() if v[4] is not None} for _ in range(n)]
+        self.ammo = [{k: v[4] for k, v in SHELLS.items() if v[4] is not None and k not in HIDDEN} for _ in range(n)]
         self.trails = [None] * n
         self.grit = set()  # cannons that have already had their last-stand Big Bang this round
         self.fired = [0] * n
         self.crate, self.turns, self.fuel = None, 0, WALK
+        self.water = WATER
+        self.stats = {"dealt": [0] * n, "ko": [0] * n, "own": [0] * n, "best": None, "drop": None, "knock": None}
+        self.round_stats = None
         self.shot = None
         self.locked = {}
         self.ready_at = 0.0
         self.new_wind()
         self.room.add_log(f"🏔️ Round {self.round_no} of {self.s.get('rounds', 3)}.")
         if self.volley:
-            self.open_volley(0.0)
+            self.open_volley(0.0, fresh=True)
         else:
             # who starts moves round the table each round
             self.next_turn((self.round_no - 2) % n)
@@ -323,10 +381,39 @@ class Cannon(Game):
         top = WIND.get(self.s.get("wind", "light"), 5)
         self.wind = self.rng.randint(-top, top) if top else 0
 
+    # -- 🌊 sudden death
+
+    @property
+    def liquid(self):
+        return "lava" if self.s.get("terrain") == "volcano" else "sea"
+
+    def rise_after(self):
+        """Turns played (volleys in ⚡ mode) before the sea starts rising."""
+        return SUDDEN_AFTER * (1 if self.volley else len(self.seats))
+
+    def rise(self):
+        """A new turn: once sudden death is on, the sea (or lava) comes up and takes whoever it covers.
+        True when that ended the round."""
+        if not self.s.get("sudden", 1) or self.turns < self.rise_after() or self.water >= SEA_MAX:
+            return False
+        first = self.water == WATER
+        self.water = min(SEA_MAX, self.water + SEA_RISE)
+        what = "lava" if self.liquid == "lava" else "sea"
+        if first:
+            self.moment(f"🌊 Sudden death: the {what} is rising!", "bad", "alarm")
+            self.room.add_log(f"🌊 Sudden death: the {what} rises {SEA_RISE} every turn from now on.", "big")
+        for j, n, drown in self.settle():
+            if drown:
+                self.room.add_log(f"🌊 The {what} swallows {self.name_of(j)}'s cannon!", "big")
+        self.settle_crate()
+        return self.round_over()
+
     # -- turns
 
     def next_turn(self, after, wait=0.0):
         n = len(self.seats)
+        if self.rise():
+            return
         for k in range(1, n + 1):
             i = (after + k) % n
             if self.tanks[i][2] > 0 and self.present(i):
@@ -350,7 +437,7 @@ class Cannon(Game):
         for _ in range(12):
             x = self.rng.uniform(10, W - 10)
             y = ground_at(self.terrain, x)
-            if y > WATER and all(t[2] <= 0 or abs(t[0] - x) > 22 for t in self.tanks):
+            if y > self.water and all(t[2] <= 0 or abs(t[0] - x) > 22 for t in self.tanks):
                 self.crate = [round(x, 1), float(y), self.rng.choice(CRATE_KINDS)]
                 self.room.add_log("📦 A supply crate drops onto the hills.", "info")
                 return
@@ -377,7 +464,7 @@ class Cannon(Game):
     def settle_crate(self):
         if self.crate:
             y = ground_at(self.terrain, self.crate[0])
-            if y < WATER:
+            if y < self.water:
                 self.crate = None
             else:
                 self.crate = [self.crate[0], float(y), self.crate[2]]
@@ -411,9 +498,12 @@ class Cannon(Game):
         if self.tanks[i][2] <= 0 and not self.round_over():
             self.next_turn(i)
 
-    def open_volley(self, wait):
+    def open_volley(self, wait, fresh=False):
         """⚡ All at once: everyone still standing aims in secret; the shells fly when all are locked in."""
         r = self.room
+        if not fresh and self.rise():
+            return
+        self.turns += 1
         r.turn = None
         self.locked = {}
         self.ready_at = time.time() + wait
@@ -448,7 +538,7 @@ class Cannon(Game):
             raise GameError("Bad shot.")
         if not 0 <= ang <= 180 or not 0 <= pw <= 1:
             raise GameError("Bad shot.")
-        if shell not in SHELLS:
+        if shell not in SHELLS or shell in HIDDEN:
             raise GameError("Unknown shell.")
         if self.tanks[i][2] <= 0:
             raise GameError("Your cannon is out this round.")
@@ -491,8 +581,10 @@ class Cannon(Game):
                 self.ammo[i][shell] -= 1
             self.fired[i] += 1
             x, y, vx, vy = launch(self.tanks[i], ang, pw)
-            path = fly(self.terrain, self.tanks, i, x, y, vx, vy, self.wind * WIND_K, split=shell == "split", by=i, shell=shell)
+            path = fly(self.terrain, self.tanks, i, x, y, vx, vy, self.wind * WIND_K, split=shell == "split", by=i, shell=shell, water=self.water)
             segs.extend(path)
+            if shell == "air" and path[-1]["boom"]:
+                segs.extend(self.air_strike(i, path[-1]))
             first = path[0]["f"]
             self.trails[i] = [[round(x, 1), round(y, 1)]] + first[::2] + ([first[-1]] if first and len(first) % 2 == 0 else [])
             icon, nm = SHELLS[shell][0], SHELLS[shell][1]
@@ -503,9 +595,16 @@ class Cannon(Game):
                 self.room.add_log(f"💨 {self.name_of(i)}'s shell sails {'off the range' if end.get('kind') == 'off' else 'away'}.", "info")
         booms = []
         self.hit_now = set()
+        self.shot_dmg = {}
+        water0 = self.water
         for s in sorted((s for s in segs if s["boom"]), key=lambda s: s["t"]):
             b = s["boom"]
             booms.append(self.blast(s["by"], s["shell"], b, s["at"] + len(s["f"]) - 1))
+        st = self.stats
+        if st is not None:  # 🏅 the round's best shot: the most damage one shot (all its bomblets) did to others
+            for i, n in self.shot_dmg.items():
+                if n > 0 and (not st["best"] or n > st["best"][0]):
+                    st["best"] = [n, i, next(sh[3] for sh in shots if sh[0] == i)]
         streak = getattr(self, "streak", None)
         if streak is None:
             streak = self.streak = {}
@@ -519,10 +618,42 @@ class Cannon(Game):
         self.shot = {
             "id": self.shot_id, "by": [sh[0] for sh in shots], "wind": self.wind,
             "paths": [{"f": s["f"], "at": s["at"], "by": s["by"], "shell": s["shell"]} for s in segs],
-            "booms": booms, "before": before, "tanksBefore": tanks_before, "t0": round(time.time(), 3),
+            "booms": booms, "before": before, "tanksBefore": tanks_before, "t0": round(time.time(), 3), "water": water0,
         }
         last = max([s["at"] + len(s["f"]) for s in segs] + [0])
         return last / 30 + (1.0 if booms else 0.3)
+
+    def air_strike(self, i, marker):
+        """✈️ The bombs an air strike's marker calls in: a line of them dropping across where it landed."""
+        land = marker["boom"]
+        mark_at = marker["at"] + len(marker["f"]) - 1
+        out = []
+        for k in range(AIR_N):
+            bx = land["x"] + (k - AIR_N // 2) * AIR_GAP
+            if not 1 <= bx <= W - 2:
+                continue
+            at = mark_at + AIR_DELAY + k * AIR_STAGGER
+            for seg in fly(self.terrain, self.tanks, None, bx, H + 12.0, 0.0, -45.0, self.wind * WIND_K, by=i, shell="airbomb",
+                           at=at, water=self.water):
+                seg["t"] = at / 30 + seg["t"]
+                out.append(seg)
+        return out
+
+    def slide(self, j, dist, direction):
+        """💨 Shove a cannon sideways, a column at a time: a steep rise or another cannon stops it, a ledge doesn't."""
+        t = self.tanks[j]
+        moved = 0.0
+        while moved + 1 <= dist:
+            x = t[0] + direction
+            if not 4 <= x <= W - 4:
+                break
+            if ground_at(self.terrain, x) - ground_at(self.terrain, t[0]) > CLIMB:
+                break
+            if any(k != j and o[2] > 0 and abs(o[0] - x) < GAP and abs(o[0] - x) < abs(o[0] - t[0]) for k, o in enumerate(self.tanks)):
+                break
+            t[0] = round(x, 1)
+            moved += 1
+        return moved
 
     def blast(self, by, shell, b, at):
         icon, nm, r, dmg, _, _ = SHELLS[shell]
@@ -530,6 +661,11 @@ class Cannon(Game):
         hurt = []
         if shell == "warp":
             return self.warp(by, b, at)
+        if shell == "air":
+            self.room.add_log(f"✈️ {self.name_of(by)} calls in an air strike!", "power")
+            return self.boom_view(by, "air", b, at, [])
+        for tx, ty in b.get("tunnel") or []:  # ⛏️ the driller's tunnel
+            carve(self.terrain, tx, ty, 3)
         if self.crate and shell != "dirt" and math.hypot(x - self.crate[0], y - self.crate[1]) < r:
             self.crate = None
             self.room.add_log("📦 The crate is blown to bits.", "info")
@@ -546,11 +682,30 @@ class Cannon(Game):
                 n = min(n, t[2])
                 t[2] -= n
                 hurt.append([j, n])
+                st = self.stats
                 if j != by:
                     self.dealt[by] += n
+                    if st is not None:
+                        st["dealt"][by] += n
+                    sd = getattr(self, "shot_dmg", None)
+                    if sd is not None:
+                        sd[by] = sd.get(by, 0) + n
+                elif st is not None:
+                    st["own"][by] += n
             if b["hit"] is not None and b["hit"] != by and self.present(by):
                 self.award(self.seats[by], "direct")
                 self.hit_now.add(by)
+            # 💨 knockback: whoever the blast hurt is shoved away from it
+            slip = SNOW_SLIP if self.s.get("terrain") == "snow" else 1.0
+            for j, n in hurt:
+                t = self.tanks[j]
+                if t[2] <= 0 or not dmg or abs(t[0] - x) < 2:  # straight down on top of it: it just drops into the hole
+                    continue
+                direction = 1 if t[0] > x or (t[0] == x and t[0] < W / 2) else -1
+                moved = self.slide(j, KNOCK * slip * min(1.0, n / dmg), direction)
+                st = self.stats
+                if st is not None and moved >= 3 and (not st["knock"] or moved > st["knock"][0]):
+                    st["knock"] = [int(moved), j]
         falls = self.settle()
         self.settle_crate()
         self.take_crate()
@@ -586,6 +741,8 @@ class Cannon(Game):
         for j, t in enumerate(self.tanks):
             if t[2] <= 0 and any(h[0] == j for h in hurt + [[f[0]] for f in falls]):
                 self.room.add_log(f"💀 {self.name_of(j)}'s cannon is out!", "big")
+                if j != by and self.stats is not None:
+                    self.stats["ko"][by] += 1
         return self.boom_view(by, shell, b, at, hurt + [[j, n] for j, n, _ in falls if n])
 
     def boom_view(self, by, shell, b, at, hurt):
@@ -599,7 +756,7 @@ class Cannon(Game):
         for o in self.tanks:
             if o is not t and o[2] > 0 and abs(o[0] - x) < GAP:
                 x = min(W - 4.0, max(4.0, o[0] + (GAP if x >= o[0] else -GAP)))
-        if t[2] > 0 and b["kind"] != "water" and ground_at(self.terrain, x) >= WATER:
+        if t[2] > 0 and b["kind"] != "water" and ground_at(self.terrain, x) >= self.water:
             t[0], t[1] = round(x, 1), float(ground_at(self.terrain, x))
             self.room.add_log(f"🌀 {self.name_of(by)} warps across the hills.", "power")
             self.take_crate()
@@ -614,13 +771,16 @@ class Cannon(Game):
             if t[2] <= 0:
                 continue
             g = ground_at(self.terrain, t[0])
-            if g < WATER:
-                t[1] = float(WATER - 3)
+            if g < self.water:
+                t[1] = float(self.water - 3)
                 falls.append((j, t[2], True))
                 t[2] = 0
                 continue
             drop = t[1] - g
             t[1] = float(g)
+            st = self.stats
+            if st is not None and drop > FALL_FREE and (not st["drop"] or drop > st["drop"][0]):
+                st["drop"] = [round(drop), j]
             if drop > FALL_FREE:
                 n = min(t[2], FALL_MAX, int(round((drop - FALL_FREE) * FALL_K)))
                 if n:
@@ -632,7 +792,8 @@ class Cannon(Game):
 
     def round_over(self):
         alive = self.alive()
-        capped = self.volley and max(self.fired) >= SHOTS_PER_ROUND or not self.volley and sum(self.fired) >= SHOTS_PER_ROUND * len(self.seats)
+        cap = SHOTS_CAP_SUDDEN if self.s.get("sudden", 1) else SHOTS_PER_ROUND
+        capped = self.volley and max(self.fired) >= cap or not self.volley and sum(self.fired) >= cap * len(self.seats)
         if len(alive) <= 1 or capped:
             self.end_round(alive)
             return True
@@ -659,10 +820,38 @@ class Cannon(Game):
         else:
             r.add_log(f"🤝 Round {self.round_no} is a draw: no cannon left standing.", "big")
         self.round_winner = win
+        self.round_stats = self.recap()
         self.between = True
         r.turn = None
         wait = self.play_time()
         r.deadline = time.time() + wait + ROUND_PAUSE
+
+    def recap(self):
+        """🏅 The round's highlights, as lines for the between-rounds card."""
+        st = self.stats
+        if not st:
+            return []
+        nm = self.name_of
+        out = []
+        if st["best"]:
+            n, i, shell = st["best"]
+            out.append(["🎯", f"Best shot: {nm(i)}'s {SHELLS[shell][1]}, {n} damage"])
+        top = max(range(len(self.seats)), key=lambda i: st["dealt"][i])
+        if st["dealt"][top] > 0:
+            out.append(["💥", f"Most damage: {nm(top)}, {st['dealt'][top]}"])
+        ko = max(range(len(self.seats)), key=lambda i: st["ko"][i])
+        if st["ko"][ko] > 0:
+            out.append(["💀", f"Knockouts: {nm(ko)} ×{st['ko'][ko]}"])
+        if st["knock"]:
+            out.append(["💨", f"Furthest shoved: {nm(st['knock'][1])}, {st['knock'][0]} m"])
+        if st["drop"]:
+            out.append(["🪂", f"Longest drop: {nm(st['drop'][1])}, {st['drop'][0]} m"])
+        own = max(range(len(self.seats)), key=lambda i: st["own"][i])
+        if st["own"][own] > 0:
+            out.append(["🙃", f"Own goals: {nm(own)} hit themselves for {st['own'][own]}"])
+        if self.water > WATER:
+            out.append(["🌊", f"The {'lava' if self.liquid == 'lava' else 'sea'} rose {self.water - WATER} m"])
+        return out
 
     def play_time(self):
         if not self.shot:
@@ -743,7 +932,10 @@ class Cannon(Game):
     def view(self, p):
         between = self.between
         return {"cannon": {
-            "seats": self.seats, "me": self.seat(p), "w": W, "h": H, "water": WATER,
+            "seats": self.seats, "me": self.seat(p), "w": W, "h": H, "water": self.water, "liquid": self.liquid,
+            "sudden": bool(self.s.get("sudden", 1)), "rising": self.water > WATER,
+            "riseIn": max(0, self.rise_after() - self.turns) if self.s.get("sudden", 1) else None,
+            "recap": (self.round_stats or []) if between else None,
             "round": self.round_no, "rounds": self.s.get("rounds", 3), "style": self.s.get("terrain", "rolling"),
             "terrain": self.terrain, "tanks": self.tanks, "ammo": self.ammo, "wind": self.wind, "windMax": WIND.get(self.s.get("wind", "light"), 5),
             "wins": self.wins, "dealt": self.dealt, "shot": self.shot, "trails": self.trails,
@@ -751,7 +943,7 @@ class Cannon(Game):
             "between": between, "roundWinner": getattr(self, "round_winner", None) if between else None,
             "volley": self.volley, "locked": sorted(self.locked) if self.volley else [],
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)) if self.volley else 0,
-            "shells": [[k, v[0], v[1], v[4], v[5]] for k, v in SHELLS.items()],
+            "shells": [[k, v[0], v[1], v[4], v[5], v[2]] for k, v in SHELLS.items() if k not in HIDDEN],
             "standings": self.standings() if between and len(self.seats) > 1 else None,
         }}
 
@@ -775,7 +967,7 @@ class Cannon(Game):
                 cands.append((a if right else 180 - a, rng.uniform(0.25, 1.0)))
             def score(c):
                 x, y, vx, vy = launch(me, *c)
-                seg = fly(self.terrain, self.tanks, i, x, y, vx, vy, ax, record=False, shell=kind)[-1]
+                seg = fly(self.terrain, self.tanks, i, x, y, vx, vy, ax, record=False, shell=kind, water=self.water)[-1]
                 e = seg["end"]
                 if e["kind"] in ("off", "lost"):
                     return 400.0
@@ -828,6 +1020,15 @@ class Cannon(Game):
                 shell = "big"
             elif ammo.get("split", 0) and level == "hard" and d > 6:
                 shell = "split"
+        tx, ty = self.tanks[j][0], self.tanks[j][1] + TANK_UP
+        if level != "easy" and shell == "shell" and d > 12 and ammo.get("drill", 0):  # ⛏️ bore through the ridge in the way
+            bore, near = aim_at(tx, ty, tries, "drill")
+            if near < min(10, d):
+                (a, pw), shell, d = bore, "drill", near
+        if level != "easy" and shell == "shell" and d > 10 and ammo.get("air", 0):  # ✈️ call bombs down on them
+            mark, near = aim_at(tx, self.tanks[j][1], tries)
+            if near < 16:
+                (a, pw), shell, d = mark, "air", near
         if level != "easy" and shell == "shell" and d > 12 and ammo.get("grenade", 0):  # a lob round the hill
             lob, near = aim_at(self.tanks[j][0], self.tanks[j][1] + TANK_UP, tries, "grenade")
             if near < min(14, d):
@@ -864,7 +1065,7 @@ class Cannon(Game):
             if why:
                 return
             g = ground_at(self.terrain, x)
-            if g < WATER or self.tanks[i][1] - g > FALL_FREE:
+            if g < self.water + 2 or self.tanks[i][1] - g > FALL_FREE:
                 return
             self.walk(i, direction)
 

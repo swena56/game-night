@@ -122,7 +122,7 @@ a, pw, _ = g.plan_shot(i, "hard")
 big0 = g.ammo[i]["big"]
 for n in (1, 2):
     flat(g)
-    g.tanks[j][2] = C.HP
+    g.tanks[j][0], g.tanks[j][2] = 140.0, C.HP  # 💨 the first hit shoved it: put it back
     g.resolve([(i, a, pw, "shell")])
     if n == 1:
         check("one direct hit is not enough", g.shot["booms"][0]["hit"] == j and g.ammo[i]["big"] == big0, f"{g.shot['booms'][0]['hit']}")
