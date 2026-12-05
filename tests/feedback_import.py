@@ -257,6 +257,16 @@ class FeedbackImportTest(unittest.TestCase):
                 server.append_feedback('idea', 'hello', None, {})
         self.assertFalse(os.path.exists(self.file))
 
+    def test_import_keeps_priority_triage_note_and_issue(self):  # #454
+        item = {'id': 7, 'at': 1234, 'kind': 'bug', 'text': 'triaged elsewhere', 'priority': 'high',
+                'note': '  private: repro on the big tablet  ', 'issue': 'room-identity', 'context': {'game': 'putt'}}
+        server.import_feedback({'source': 'remote', 'items': [item]})
+        report = server.list_feedback()['items'][0]
+        self.assertEqual(report['priority'], 'high')
+        self.assertEqual(report['note'], 'private: repro on the big tablet')
+        self.assertEqual(report['issue'], 'room-identity')
+        self.assertEqual(report['context'].get('game'), 'putt')
+
     def test_duplicate_content_and_capacity_preflight(self):
         item = {'id': 1, 'at': 1234, 'kind': 'idea', 'text': 'same report'}
         with mock.patch.object(server, 'FEEDBACK_MAX_BYTES', 1):

@@ -1973,8 +1973,9 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   .wide-only { display: inline; }
   p.wide-only { display: flex; }
   #lobby > .panel > .lobby-pick, #lobby .lobby-card { border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--field); }
-  #lobby > .panel > .lobby-pick { padding: 4px 8px 12px; }
-  #lobby .lobby-pick > h3 { position: sticky; top: 0; z-index: 4; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: .35em; margin: -4px -8px 8px; padding: 0 8px; background: var(--field); box-shadow: 0 6px 8px -6px #0008; }
+  /* no top padding: a sticky heading sticks below it, and the tiles would show through the strip above */
+  #lobby > .panel > .lobby-pick { padding: 0 8px 12px; }
+  #lobby .lobby-pick > h3 { position: sticky; top: 0; z-index: 4; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: .35em; margin: 0 -8px 8px; padding: 0 8px; background: var(--field); box-shadow: 0 6px 8px -6px #0008; }
   #lobby > .panel > .lobby-pick .picker-jump { top: 48px; }
   #lobby .lobby-pick .game-tile { padding-inline: 3px; }
   #lobby > .panel > .lobby-pick .picker-jump { background: var(--field); }

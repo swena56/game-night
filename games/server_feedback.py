@@ -40,6 +40,11 @@ def _capacity_error():
     return getattr(_cfg, "CapacityError", GameError)
 
 
+def _limit(name):
+    """The server module's value wins, so a test or deployment that changes it there is obeyed."""
+    return getattr(_cfg, name, globals()[name])
+
+
 def _feedback_file():
     return _cfg.FEEDBACK_FILE
 
@@ -248,7 +253,7 @@ def append_feedback(kind, text, name, context, *, shots=None, request_id=None, *
             if names:
                 entry["images"] = names
             line = json.dumps(entry, ensure_ascii=False) + "\n"
-            if size + len(line.encode("utf-8")) > FEEDBACK_MAX_BYTES:
+            if size + len(line.encode("utf-8")) > _limit("FEEDBACK_MAX_BYTES"):
                 raise _capacity_error()("The feedback inbox is full.")
             with open(fb_file, "a", encoding="utf-8") as f:
                 f.write(line)
@@ -366,7 +371,7 @@ def decode_shots(value):
             raw = b""
         if not raw or not raw.startswith(SHOT_TYPES[ext][1]) or (ext == "webp" and raw[8:12] != b"WEBP"):
             raise GameError("A screenshot must be a PNG, JPEG or WebP picture.")
-        if len(raw) > SHOT_MAX_BYTES:
+        if len(raw) > _limit("SHOT_MAX_BYTES"):
             raise GameError("A screenshot can be up to 2 MB.")
         shots.append((ext, raw))
     return shots
@@ -380,7 +385,7 @@ def save_shots(report_id, shots):
     os.makedirs(shot_dir, exist_ok=True)
     with os.scandir(shot_dir) as entries:
         used = sum(e.stat().st_size for e in entries if e.is_file())
-    if used + sum(len(raw) for _, raw in shots) > SHOT_TOTAL_BYTES:
+    if used + sum(len(raw) for _, raw in shots) > _limit("SHOT_TOTAL_BYTES"):
         raise _capacity_error()("The screenshot folder is full. Remove some screenshots first.")
     names = []
     try:
@@ -477,7 +482,7 @@ def import_feedback(body):
             new_lines.append(json.dumps(entry, ensure_ascii=False) + "\n")
             have.add((source, item["id"]))
             added.append(report_id)
-        if size + sum(len(line.encode("utf-8")) for line in new_lines) > FEEDBACK_MAX_BYTES:
+        if size + sum(len(line.encode("utf-8")) for line in new_lines) > _limit("FEEDBACK_MAX_BYTES"):
             raise _capacity_error()("The feedback inbox is full.")
         if new_lines:
             with open(fb_file, "a", encoding="utf-8") as f:

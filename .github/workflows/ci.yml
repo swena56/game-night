@@ -22,6 +22,7 @@ jobs:
           python3 tests/feedback_admin_rules.py
           python3 tests/feedback_http_inmemory.py
           python3 tests/feedback_queue.py
+          python3 tests/feedback_import.py
           python3 tests/catalog_rules.py
       - name: Check game privacy and controls
         run: |
@@ -48,5 +49,7 @@ jobs:
         run: node tests/multiplayer_browser.js
       - name: Run platform polish browser checks
         run: node tests/platform_polish_browser.js
+      - name: Run platform report browser checks
+        run: node tests/platform_reports_browser.js
       - name: Run action-game browser checks
         run: node tests/action_games_browser.js
