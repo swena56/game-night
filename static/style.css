@@ -2029,13 +2029,34 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #home #createBtn { grid-area: 4 / 2; } #home .or-join { grid-area: 5 / 2; } #home .join-row { grid-area: 6 / 2; }
   #home .solo-pick-row { grid-area: 4 / 3; } #home .solo-go-row { grid-area: 5 / 3; } #home .solo-more-row { grid-area: 6 / 3; }
   #home .or-solo { display: none; }
-  #home .public-rooms { grid-row: 8; margin-top: 12px; }
-  #home .home-shelf { display: block; grid-row: 9; margin-top: 12px; }
+  #home .daily-three { grid-row: 8; margin-top: 12px; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.2fr); gap: 4px 18px; align-items: center; }
+  #home .daily-three[hidden] { display: none; }
+  #home .daily-head { margin: 0; }
+  #home .daily-tile { flex-direction: row; min-height: 56px; gap: 10px; padding: 8px 14px; text-align: left; }
+  #home .daily-tile b { flex: 1; text-align: left; font-size: var(--fs-md); }
+  #home .daily-tile small { margin: 0; }
+  #home .public-rooms { grid-row: 9; margin-top: 12px; }
+  #home .home-shelf { display: block; grid-row: 10; margin-top: 12px; }
   #home .home-shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
   #home .home-shelf-head h3 { margin: 0; }
   #home #homeTiles { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); }
-  #home .home-foot { grid-row: 10; margin-top: 6px; }
+  #home .home-foot { grid-row: 11; margin-top: 6px; }
 }
+/* 📅 Daily three on the home screen: today's three games on their daily seed, and the day streak */
+.daily-three { margin: 14px 0 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--field); }
+.daily-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+.daily-head h3 { margin: 0; color: var(--table-accent); }
+.daily-head .dq-pill { margin-left: 0; }
+.daily-head .hint { flex: 1 1 100%; margin: 0; text-align: left; }
+.daily-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.daily-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 92px; padding: 8px 4px; border-radius: var(--r-md); }
+.daily-tile .gicon { font-size: 28px; line-height: 1.1; }
+.daily-tile b { font-size: var(--fs-sm); line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.daily-tile small { margin-top: auto; font-size: var(--fs-xs); color: var(--muted); }
+.daily-tile.next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--accent-a40); }
+.daily-tile.next small { color: var(--accent); font-weight: 700; }
+.daily-tile.done { opacity: .8; }
+.daily-tile.done small { color: #06d6a0; font-weight: 700; }
 /* #357: keyboard hints only where there's likely a keyboard */
 .key-hint { display: none; }
 /* (#357: never on a phone, even one that says it has a mouse) */

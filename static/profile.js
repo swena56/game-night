@@ -144,6 +144,51 @@ const Profile = (() => {
     }
     return news;
   }
+  // ---------- 📅 Daily three: three games a day on their own daily seed (UTC, the same as the games' seeds), the
+  // same pick for everyone who has them open. Finishing all three keeps a day streak going.
+  const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+  const dayBefore = (d) => utcDay(Date.parse(d + 'T12:00:00Z') - 864e5);
+  const DAILY_XP = 60;
+  const dayHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h; };
+  function pickDaily(day, p, catalog = globalThis.GAME_CATALOG?.games || []) {
+    const open = (g) => g.daily && (globalThis.gnAdmin || unlockedGames(p).includes(g.id) || categoryInfo(g.category, p).lvl >= (g.unlockLevel || 1));
+    const pool = catalog.filter(open).sort((a, b) => dayHash(day + a.id) - dayHash(day + b.id) || (a.id < b.id ? -1 : 1));
+    const picks = [];
+    for (const g of pool) if (picks.length < 3 && !picks.some((x) => x.category === g.category)) picks.push(g);
+    for (const g of pool) if (picks.length < 3 && !picks.includes(g)) picks.push(g);  // fewer than three categories open
+    return picks.map((g) => g.id);
+  }
+  // today's pick is kept once made, so a game unlocked during the day doesn't swap the list under you
+  function ensureDaily(p, day = utcDay()) {
+    const d = p.daily ||= { streak: 0, best: 0, lastFull: '' };
+    if (d.date !== day || !d.games?.length) Object.assign(d, { date: day, games: pickDaily(day, p), done: [] });
+    return d;
+  }
+  // the streak counts while yesterday (or today) was finished; after a missed day it shows as 0
+  const dailyStreak = (d, day = utcDay()) => d.lastFull === day || d.lastFull === dayBefore(day) ? d.streak || 0 : 0;
+  // the room's settings put this game on its daily seed
+  const dailyOn = (S) => {
+    const want = (globalThis.GAME_CATALOG?.games || []).find((g) => g.id === S?.gameId)?.daily;
+    return !!want && Object.entries(want).every(([k, v]) => S.settings?.[k] === v);
+  };
+  function advanceDaily(p, gid, on, lines) {
+    if (!on) return [];
+    const d = ensureDaily(p);
+    if (!d.games.includes(gid) || d.done.includes(gid)) return [];
+    d.done.push(gid);
+    if (d.done.length < d.games.length) return [`📅 Daily three: ${d.done.length}/${d.games.length} today`];
+    d.streak = dailyStreak(d) + 1;
+    d.best = Math.max(d.best || 0, d.streak);
+    d.lastFull = d.date;
+    lines.push([`📅 Daily three done${d.streak > 1 ? ` · 🔥 ${d.streak} days` : ''}`, DAILY_XP]);
+    return [`📅 Daily three complete!${d.streak > 1 ? ` 🔥 ${d.streak}-day streak` : ' Come back tomorrow for three more.'}`];
+  }
+  function daily() {
+    const p = get(), before = JSON.stringify(p.daily || null), d = ensureDaily(p);
+    if (JSON.stringify(d) !== before) store(KEY, p);
+    const next = d.games.find((id) => !d.done.includes(id)) || null;
+    return { date: d.date, games: [...d.games], done: [...d.done], next, streak: dailyStreak(d), best: d.best || 0 };
+  }
   function onReaction() {
     const p = get();
     const news = advanceQuests(p, { react3: (v) => v + 1 });
@@ -193,7 +238,7 @@ const Profile = (() => {
       p.seen = [...p.seen, key].slice(-40);
       dirty = true;
       const me = last.players.find((x) => x.id === S.me.id);
-      if (me) { news.push(...record(p, last, me, key)); synced = true; }
+      if (me) { news.push(...record(p, last, me, key, dailyOn(S) && last.game === S.gameId)); synced = true; }
     }
     if (dirty) store(KEY, p);
     if (synced) sync();
@@ -281,7 +326,7 @@ const Profile = (() => {
   }
   const chessElo = () => get().games.chess?.data?.elo ?? ELO_START;
 
-  function record(p, last, me, key = '') {
+  function record(p, last, me, key = '', isDaily = false) {
     const news = [], gid = last.game, name = `${last.icon} ${last.name}`;
     const before = triedCount(p);
     const g = p.games[gid] ||= { played: 0, wins: 0 };
@@ -344,6 +389,7 @@ const Profile = (() => {
     if (cat === 'party' || cat === 'action') qUpd.party1 = (v) => v + 1;
     if (cat === 'cards' || cat === 'dice') qUpd.cards1 = (v) => v + 1;
     news.push(...advanceQuests(p, qUpd, lines));
+    news.push(...advanceDaily(p, gid, isDaily, lines));
     // badges earned during play (already counted in p.xp) go on this card too
     const pend = p.pend || [], pendXp = p.pendXp || 0;
     delete p.pend; delete p.pendXp;
@@ -502,6 +548,12 @@ const Profile = (() => {
       row.append(left, right);
       wrap.append(row);
     }
+    const d = ensureDaily(p), n = dailyStreak(d);
+    const names = d.games.map((id) => { const g = globalThis.GAME_CATALOG?.games?.find((x) => x.id === id); return g ? `${g.icon} ${g.name}` : id; });
+    const row = el('div', 'dq-row' + (d.done.length >= d.games.length && d.games.length ? ' done' : ''));
+    row.append(el('span', 'dq-label', `📅 Daily three: ${names.join(', ')}`),
+      el('span', 'dq-prog', `${d.done.length}/${d.games.length} · 🔥 ${n} day${n === 1 ? '' : 's'}${d.best ? ` (best ${d.best})` : ''} · +${DAILY_XP} XP`));
+    wrap.append(row);
     return wrap;
   }
   // the 🏆 My record dialog; `pick(gid)` (home screen only) lets a "not tried yet" chip choose that game
@@ -765,7 +817,7 @@ const Profile = (() => {
   const played = (gid) => get().games[gid]?.played || 0;
   const lastAt = (gid) => get().games[gid]?.lastAt || '';
 
-  return { chessElo, onState, onReaction, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
+  return { daily, dailyOn, pickDaily, chessElo, onState, onReaction, replayGoal, dailyDeltas, formatBenchmark: recordValue, overLine, show, suggest, stars, tried, starText, showNew, best, bestLabel, gameData, saveGameData, played, lastAt,
     xpCard, homeLine, iconPicker, look, level, levelOf, xpFor, categoryLevels, categoryInfo, unlockedGames, unlockNextGame, unlocked, unlockAt, titleName, lockText, sync, dev, migrate, UNLOCKS, PACKS,
     saveLessonProgress,
     set onSynced(f) { onSynced = f; }, set onLook(f) { onLook = f; } };

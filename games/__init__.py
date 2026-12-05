@@ -189,7 +189,25 @@ for _cat, _label in CATEGORIES:
         if _game.get("category") == _cat and (_cat != "cards" or _game["id"] in FEATURED):
             _game["unlockLevel"] = 1
 
+def _daily_settings(info):
+    """📅 The settings that put a game on today's seed, the same everywhere: a `daily` switch, or a choice named 'daily'."""
+    for s in info.get("settings") or []:
+        values = [o[0] for o in s.get("options") or []]
+        if s["key"] == "daily" and True in values:
+            return {"daily": next(v for v in values if v is True or v == 1)}
+        if "daily" in values:
+            return {s["key"]: "daily"}
+    return None
+
+
+DAILY_BOTS = {"putt": 0}   # a daily mode played alone, without the usual solo bots (Daily Putt Party is a solo round)
+for _game in GAME_INFO:
+    if _daily := _daily_settings(_game):
+        _game["daily"] = _daily
+        if _game["id"] in DAILY_BOTS:
+            _game["dailyBots"] = DAILY_BOTS[_game["id"]]
 # the home screen's picker needs only this much of the catalogue (served at /api/games)
-GAME_LIST = [{k: i[k] for k in ("id", "name", "icon", "blurb", "category", "family", "min", "max", "soloBots", "unlockLevel")} for i in GAME_INFO]
+GAME_LIST = [{k: i[k] for k in ("id", "name", "icon", "blurb", "category", "family", "min", "max", "soloBots", "unlockLevel", "daily", "dailyBots") if k in i}
+             for i in GAME_INFO]
 
 __all__ = ["GAMES", "GAME_INFO", "GAME_LIST", "CATEGORIES", "FAMILIES", "Game", "GameError"]

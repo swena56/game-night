@@ -75,6 +75,7 @@ async function freePort() {
       'a healthy stream survives the online event');
 
     // group ideas: the host applies an idea's settings in one tap, and the change is announced once
+    await page.locator('#recommendTitle').click();  // the ideas start folded
     await page.locator('#recommendTime').selectOption('short');
     await page.locator('#recommendStyle').selectOption('competitive');
     assert.match(await page.locator('#recommendStatus').textContent(), /idea/);

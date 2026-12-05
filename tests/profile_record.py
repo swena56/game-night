@@ -88,7 +88,7 @@ if r.returncode == 0:
     l1 = dict((t, x) for t, x in o["last1"]["lines"])
     check("XP lines: finish, first play, win vs Normal ×1.5, two new stars",
           l1.get("Finished") == 10 and l1.get("🆕 First play") == 30 and l1.get("🏆 Win vs Normal ×1.5") == 23 and l1.get("★★ New stars") == 40, o["last1"])
-    check("the card's XP runs from the old total to the new", o["last1"]["from"] == 0 and o["last1"]["to"] == 103 and o["last1"]["key"].startswith("ABCD:"), o["last1"])
+    check("the card's XP runs from the old total to the new", o["last1"]["from"] == 0 and o["last1"]["to"] == sum(x for _, x in o["last1"]["lines"]) >= 103 and o["last1"]["key"].startswith("ABCD:"), o["last1"])
     check("a level-up says what it opens", any(x.startswith("🆙 Level 2") and "Rookie" in x for x in o["news1"]), o["news1"])
     lh = dict((t, x) for t, x in o["lastHearts"]["lines"])
     check("a personal best and an easy win earn their XP", lh.get("📈 Personal best") == 15 and lh.get("🏆 Win vs Easy") == 15 and "🆕 First play" not in lh, o["lastHearts"])

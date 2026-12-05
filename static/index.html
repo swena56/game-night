@@ -55,6 +55,10 @@
         <button id="newGameBtn" class="ghost-btn" title="Pick a game you haven't played yet (or one with the fewest ★)">🎲 Something new</button>
         <button id="recordBtn" class="ghost-btn" title="Your games, wins, ★ bot-ladder stars and badges, kept on this device">🏆 My record</button>
       </div>
+      <section id="dailyThree" class="daily-three" aria-labelledby="dailyHead" hidden>
+        <div class="daily-head"><h3 id="dailyHead">📅 Daily three</h3><span id="dailyStreak" class="dq-pill"></span><small id="dailyNote" class="hint"></small></div>
+        <div id="dailyTiles" class="daily-tiles"></div>
+      </section>
       <div class="or or-join">or join a friend</div>
       <div class="row join-row">
         <input id="code" maxlength="4" placeholder="CODE" class="code-input" autocapitalize="characters" aria-label="Room code" inputmode="text">
@@ -216,6 +220,7 @@
       <div class="over-actions">
         <button id="playNextBtn" class="primary" hidden>Play next</button>
         <button id="playPickBtn" class="primary" hidden></button>
+        <button id="dailyNextBtn" class="primary" hidden></button>
         <button id="playVoteBtn" class="primary" hidden>▶ Play the vote winner</button>
         <button id="rematchBtn" class="primary">🔁 Rematch</button>
         <button id="readyBtn">🙋 I'm in!</button>

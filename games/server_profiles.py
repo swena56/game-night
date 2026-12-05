@@ -140,6 +140,19 @@ def merge_profile(old, new):
         out["benchmarks"] = dict(sorted(records.items(), key=lambda pair:
                                         (pair[1]["recent"][-1][1], pair[0]))[-256:])
 
+    # 📅 Daily three: the best streak, the latest finished day with its streak, and the games done that day on either copy
+    od, nd = (x.get("daily") if isinstance(x.get("daily"), dict) else {} for x in (old, new))
+    if od or nd:
+        d = {**od, **nd}
+        d["best"] = max(num(od.get("best")) or 0, num(nd.get("best")) or 0)
+        if str(od.get("lastFull") or "") > str(nd.get("lastFull") or ""):
+            d["lastFull"], d["streak"] = od.get("lastFull"), od.get("streak", 0)
+        if str(od.get("date") or "") > str(nd.get("date") or ""):
+            d["date"], d["games"], d["done"] = od.get("date"), od.get("games"), od.get("done")
+        elif od.get("date") == nd.get("date") and isinstance(od.get("done"), list) and isinstance(nd.get("done"), list):
+            d["done"] = list(dict.fromkeys([*od["done"], *nd["done"]]))
+        out["daily"] = d
+
     ob, nb = old.get("badges") if isinstance(old.get("badges"), dict) else {}, new.get("badges") if isinstance(new.get("badges"), dict) else {}
     badges = {}
     for k in {**ob, **nb}:

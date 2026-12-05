@@ -1251,6 +1251,7 @@ function fillSoloGames() {
   showSoloPick();
   $('#gameCount').textContent = SOLO_GAMES.length;
   Profile.homeLine($('#homeLevel'));
+  renderDailyThree();
   renderHomeShelf();
 }
 // (#344) a wide screen has room for a shelf of games under the home cards: your favourites and the ones you played lately,
@@ -1434,19 +1435,50 @@ $('#publicRoomList').addEventListener('focusout', () => {
 $('#publicRoomRefresh').onclick = () => refreshPublicRooms();
 $('#publicRoomSearch').oninput = renderPublicRooms;
 // Play solo starts at once; Options first stops in the lobby (bots seated) to change settings before Start.
-async function solo(startNow) {
-  const btns = [$('#soloBtn'), $('#soloSetupBtn')];
-  if (btns.some((b) => b?.disabled)) return;
-  btns.forEach((b) => { if (b) b.disabled = true; });
+function solo(startNow) {
   const game = $('#soloGame').value;
   store('unmask.soloGame', game);
+  return startSolo(game, { startNow });
+}
+// a room of your own with the game's usual bots; `settings` (📅 a daily seed) go in before the bots sit down
+async function startSolo(game, { startNow = true, settings = null, bots = SOLO_BOTS[game] ?? 1 } = {}) {
+  const btns = [$('#soloBtn'), $('#soloSetupBtn'), ...document.querySelectorAll('#dailyThree button')];
+  if (btns.some((b) => b?.disabled)) return;
+  btns.forEach((b) => { if (b) b.disabled = true; });
   try {
     enter(await api('/api/create', { name: $('#name').value, game, categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
-    for (let i = 0; i < (SOLO_BOTS[game] ?? 1); i++) await act('add_bot', { level: $('#soloLevel').value });
+    if (settings) await act('settings', { settings });
+    for (let i = 0; i < bots; i++) await act('add_bot', { level: $('#soloLevel').value });
     if (startNow) await act('start');
-    else scrollToSettings(SOLO_BOTS[game] ?? 1);
+    else scrollToSettings(bots);
   } catch (e) { toast(e.message); }
   finally { btns.forEach((b) => { if (b) b.disabled = false; }); }
+}
+// 📅 Daily three (Profile.daily): today's three games on their daily seed, with the day streak
+function playDaily(id) {
+  const g = CATALOG.find((x) => x.id === id);
+  if (!g?.daily) return;
+  return startSolo(id, { settings: g.daily, bots: g.dailyBots ?? SOLO_BOTS[id] ?? 1 });
+}
+function renderDailyThree() {
+  const box = $('#dailyThree');
+  if (!box) return;
+  const d = Profile.daily(), games = d.games.map((id) => CATALOG.find((g) => g.id === id)).filter(Boolean);
+  box.hidden = !games.length;
+  if (!games.length) return;
+  const all = d.done.length >= games.length;
+  $('#dailyStreak').textContent = d.streak ? `🔥 ${d.streak} day${d.streak > 1 ? 's' : ''}` : `${d.done.length}/${games.length}`;
+  $('#dailyStreak').className = 'dq-pill' + (all ? ' all' : '');
+  $('#dailyNote').textContent = all ? 'All three done: new games tomorrow (UTC).' : d.streak ? 'Finish all three to keep the streak.' : 'Three games on today\'s seed: finish all three to start a streak.';
+  $('#dailyTiles').replaceChildren(...games.map((g) => {
+    const done = d.done.includes(g.id);
+    const b = el('button', 'daily-tile' + (done ? ' done' : '') + (g.id === d.next ? ' next' : ''));
+    b.type = 'button';
+    b.append(el('span', 'gicon', g.icon), el('b', '', g.name), el('small', '', done ? '✓ Done' : g.id === d.next ? '▶ Play' : 'Play'));
+    b.setAttribute('aria-label', `${g.name}, today's daily${done ? ', done: play again' : ''}`);
+    b.onclick = () => playDaily(g.id);
+    return b;
+  }));
 }
 // the lobby arrives over the event stream: wait until it shows every bot (the player list sits above the settings)
 function scrollToSettings(bots, tries = 40) {

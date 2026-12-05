@@ -2175,7 +2175,7 @@ _GAMES_LIST_JS_PAYLOAD = _make_cached_payload(
     ("window.GAME_CATALOG=" + json.dumps({
         "categories": CATEGORIES,
         "families": {c: [f for f, _ in fs] for c, fs in FAMILIES.items()},
-        "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max", "unlockLevel") if k in g}
+        "games": [{k: g[k] for k in ("id", "name", "icon", "soloBots", "category", "family", "min", "max", "unlockLevel", "daily", "dailyBots") if k in g}
                   for g in GAME_LIST],
     }, ensure_ascii=False, separators=(",", ":")) + ";").encode("utf-8"),
     "text/javascript",

@@ -24,6 +24,7 @@ jobs:
           python3 tests/feedback_queue.py
           python3 tests/feedback_import.py
           python3 tests/catalog_rules.py
+          python3 tests/daily_three.py
       - name: Check game privacy and controls
         run: |
           python3 tests/cardtable_rules.py
@@ -51,5 +52,7 @@ jobs:
         run: node tests/platform_polish_browser.js
       - name: Run platform report browser checks
         run: node tests/platform_reports_browser.js
+      - name: Run daily three browser check
+        run: node tests/daily_three_browser.js
       - name: Run action-game browser checks
         run: node tests/action_games_browser.js

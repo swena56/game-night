@@ -159,7 +159,15 @@ function renderOver() {
   $('#playPickBtn').hidden = !!playlist || !(host && pickG);
   if (pickG) $('#playPickBtn').textContent = `▶ Play ${pickG.icon} ${pickG.name}`;
   $('#playVoteBtn').hidden = !!playlist || !(host && others && Object.keys(votes).length);
-  $('#rematchBtn').className = $('#playPickBtn').hidden && $('#playVoteBtn').hidden ? 'primary' : '';
+  // 📅 alone on one of today's daily three: the next one is a tap away (a room of its own, with its own bots)
+  const today3 = !others && !playlist && Profile.dailyOn(S) ? Profile.daily() : null;
+  const dailyNext = today3?.games.includes(S.gameId) && today3.next && gameInfo(today3.next);
+  $('#dailyNextBtn').hidden = !dailyNext;
+  if (dailyNext) {
+    $('#dailyNextBtn').textContent = `📅 Next daily: ${dailyNext.icon} ${dailyNext.name}`;
+    $('#dailyNextBtn').onclick = () => { const id = dailyNext.id; act('leave').catch(() => {}).then(() => { leaveLocal(); playDaily(id); }); };
+  }
+  $('#rematchBtn').className = $('#playPickBtn').hidden && $('#playVoteBtn').hidden && !dailyNext ? 'primary' : '';
   $('#readyBtn').textContent = S.ready.includes(me.id) ? '✋ Ready!' : "🙋 I'm in!";
   $('#readyBtn').classList.toggle('on', S.ready.includes(me.id));
   $('#replayBtn').hidden = !S.hasReplay;
