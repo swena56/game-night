@@ -391,7 +391,7 @@ const Kit = (() => {
   }
   // Size a game's stage (canvas box) to the room it has. Upright: its own shape (h = w × aspect), or with no aspect the
   // game's own CSS height. Landscape (body.land, app.js): every pixel down to the window's bottom, less the game's own
-  // content under the stage, within min…w × maxAspect. `below`: what's under the stage — 'auto' (the default: the arena
+  // content under the stage, within min…w × maxAspect; with `fill: true` upright too, down to the phone dock. `below`: what's under the stage — 'auto' (the default: the arena
   // below the stage's bottom edge, measured), element ids or elements, or a number of px. Sets the stage's height only
   // when it changes and calls onSize(w, h, land) for the renderer (gl.resize, a canvas re-scale). Watches the stage,
   // the arena and the window itself.
@@ -413,11 +413,12 @@ const Kit = (() => {
       if (!main || split.childElementCount > 1 || main === stage) break;
       split = main;
     }
-    const under = (list, sr) => {
+    const under = (list, sr, docked) => {
       if (typeof list === 'number') return list;
       if (!list || list === 'auto') {
         if (!arena) return 0;
-        const pad = parseFloat(getComputedStyle(arena.closest('.layout') || arena).paddingBottom) || 0;
+        // above the phone dock the layout's bottom padding only clears the dock, which is counted on its own
+        const pad = docked ? 0 : parseFloat(getComputedStyle(arena.closest('.layout') || arena).paddingBottom) || 0;
         return Math.max(0, arena.getBoundingClientRect().bottom - sr.bottom) + Math.min(pad, 16);
       }
       let sum = 0;
@@ -448,16 +449,21 @@ const Kit = (() => {
       // width would shrink both to the floor, so its own CSS sizes it
       const shaped = getComputedStyle(stage).aspectRatio.trim() !== 'auto';
       if (shaped) h = 0;
-      else if (land) {
+      else if (land || o.fill) {
+        // `fill`: upright too, the stage runs down to the phone dock (measured from the top of the page, so a page
+        // scrolled down to the side panel doesn't stretch it)
         const vh = window.visualViewport?.height || innerHeight;
         const sr = stage.getBoundingClientRect();
-        const below = cols || (side && Array.isArray(o.below)) ? 0 : under(o.below, sr);
-        h = Math.max(o.min ?? 200, Math.min(Math.round(w * (o.maxAspect ?? 1.2)), Math.floor(vh - sr.top - below - (o.gap ?? 6))));
+        const top = land ? sr.top : sr.top + scrollY;
+        const dk = document.getElementById('dock');   // measured here: the shell's --dock-h can lag the dock's last resize
+        const dock = land || !dk || getComputedStyle(dk).display === 'none' ? 0 : dk.offsetHeight;
+        const below = (cols || (side && Array.isArray(o.below)) ? 0 : under(o.below, sr, dock > 0)) + dock;
+        h = Math.max(o.min ?? 200, Math.min(Math.round(w * (o.maxAspect ?? 1.2)), Math.floor(vh - top - below - (o.gap ?? (dock ? 2 : 6)))));
       } else if (asp) h = Math.round(w * asp);
       const css = h ? `${h}px` : '';
       if (stage.style.height !== css) stage.style.height = css;
       // a CSS min-height would beat the inline height: in landscape the floor is `min`
-      const minCss = land && !shaped ? `${o.min ?? 200}px` : '';
+      const minCss = (land || o.fill) && !shaped ? `${o.min ?? 200}px` : '';
       if (stage.style.minHeight !== minCss) stage.style.minHeight = minCss;
       h = h || stage.clientHeight;
       if (cols) split.style.setProperty('--fit-h', `${h}px`); else split?.style.removeProperty('--fit-h');
@@ -473,6 +479,7 @@ const Kit = (() => {
     // or its <main> (the first-game tip card and the chips sit above the arena) changes size, though
     if (arena && arena !== root) ro?.observe(arena);
     if (arena?.parentElement) ro?.observe(arena.parentElement);
+    if (o.fill && document.getElementById('dock')) ro?.observe(document.getElementById('dock'));
     addEventListener('resize', soon);
     window.visualViewport?.addEventListener('resize', soon);
     const api = {

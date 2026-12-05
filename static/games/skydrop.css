@@ -1,10 +1,10 @@
 /* skydrop: responsive controls and HUD for the Sky Drop 3D shaft. */
-.sd { max-width: 760px; margin: 0 auto; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
-.sd-stage { position: relative; height: clamp(300px, calc(var(--room) - 150px), 660px); overflow: hidden; isolation: isolate; border: 1px solid #9deaff3b; border-radius: calc(var(--radius) + 3px); background: radial-gradient(ellipse at 50% 20%,#3b7ca0 0,#1b254b 42%,#101226 100%); box-shadow: 0 18px 50px #090b2070,inset 0 0 45px #7cdfff15; touch-action: none; }
+.sd { max-width: none; padding: 0; margin: 0 auto; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+.sd-stage { position: relative; height: max(300px, calc(var(--room) - 4px)); overflow: hidden; isolation: isolate; border: 1px solid #9deaff3b; border-radius: calc(var(--radius) + 3px); background: radial-gradient(ellipse at 50% 20%,#3b7ca0 0,#1b254b 42%,#101226 100%); box-shadow: 0 18px 50px #090b2070,inset 0 0 45px #7cdfff15; touch-action: none; }
 .sd-stage::after { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; background: linear-gradient(180deg,#11152a44 0%,transparent 22%,transparent 72%,#11152a55 100%); }
 .sd-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .sd-hud { position: absolute; z-index: 2; top: 11px; left: 11px; right: 11px; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; color: #f4fbff; font-family: var(--font-display); font-weight: 800; }
-.sd-hud > * { padding: 5px 12px; border: 1px solid #ffffff24; border-radius: 999px; background: #10172dc9; box-shadow: 0 4px 14px #080a2070; backdrop-filter: blur(8px); text-shadow: 0 1px 2px #000; }
+.sd-hud > * { padding: 5px 12px; border: 1px solid #ffffff24; border-radius: 999px; background: #10172dc9; box-shadow: 0 4px 14px #080a2070; text-shadow: 0 1px 2px #000; }
 .sd-streak { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; }
 .sd-streak i { width: 8px; height: 8px; border-radius: 50%; background: #ffffff28; transition: background .15s, box-shadow .15s; }
 .sd-streak i.lit { background: #66e7fa; box-shadow: 0 0 8px #66e7fa; }
@@ -12,8 +12,8 @@
 .sd-streak.surge i.lit { background: #ffe17d; box-shadow: 0 0 10px #ffe17d; }
 .sd-progress { position: absolute; z-index: 2; top: 53px; left: 14px; right: 14px; height: 6px; border: 1px solid #ffffff55; border-radius: 8px; background: #10142c88; overflow: hidden; pointer-events: none; box-shadow: 0 2px 8px #05081866; }
 /* the flat view's "🧊 Try 3D" button (GL3.revive) sits bottom-left, clear of the HUD pills and the progress bar */
-.sd-stage .gl3-retry { top: auto; right: auto; bottom: 10px; left: 10px; }
-.sd-progress i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#66e7fa,#8fffd1 58%,#ffdf7a); box-shadow: 0 0 12px #6cecff; transition: width .15s linear; }
+.sd-stage .gl3-retry { top: auto; right: auto; bottom: 76px; left: 10px; }
+.sd-progress i { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#66e7fa,#8fffd1 58%,#ffdf7a); box-shadow: 0 0 12px #6cecff; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; }
 .sd-gust { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); padding: 8px 10px; border: 1px solid #9deaff88; border-radius: 999px; background: #10203ad9; color: #bfefff; font: 800 15px var(--font-display); pointer-events: none; box-shadow: 0 0 18px #66e7fa55; animation: sdGustPulse .7s ease-in-out infinite alternate; }
 .sd-gust[data-dir="left"] { left: 10px; }
 .sd-gust[data-dir="right"] { right: 10px; }
@@ -32,12 +32,22 @@
 .sd-brief b, .sd-brief small, .sd-brief strong { display: block; }
 .sd-brief small { margin-bottom: var(--s2); font-size: 13px; opacity: .75; }
 .sd-brief strong { margin-top: var(--s2); font-size: 44px; line-height: 1; color: #8fffd1; }
-.sd-stick { position: absolute; z-index: 2; width: 80px; height: 80px; margin: -40px; border: 1px solid #ffffff8c; border-radius: 50%; background: #c7f6ff18; box-shadow: inset 0 0 24px #8deeff16,0 5px 24px #080a2050; backdrop-filter: blur(2px); pointer-events: none; }
+.sd-stick { position: absolute; z-index: 2; width: 80px; height: 80px; margin: -40px; border: 1px solid #ffffff8c; border-radius: 50%; background: #c7f6ff18; box-shadow: inset 0 0 24px #8deeff16,0 5px 24px #080a2050; pointer-events: none; }
 .sd-stick::before,.sd-stick::after { content: ""; position: absolute; background: #ffffff2c; }
 .sd-stick::before { width: 1px; height: 100%; left: 50%; }
 .sd-stick::after { height: 1px; width: 100%; top: 50%; }
 .sd-stick i { position: absolute; inset: 29px; border: 1px solid #ffffffaa; border-radius: 50%; background: radial-gradient(circle at 35% 30%,#ffffff,#75d9f4); box-shadow: 0 0 20px #7bf4ffb0; transition: transform .035s linear; }
-.sd-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s2); }
+.sd-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
+/* the buttons float over the bottom of the stage, so the dive gets the whole window */
+.sd-stage > .sd-controls { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 10px; pointer-events: none; }
+.sd-stage > .sd-controls > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.sd-stage > .sd-controls .hint { color: #e9f7ff; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 8px #000a; transition: opacity .5s; }
+.sd.racing .sd-stage > .sd-controls .hint { opacity: 0; }
+.sd-stage > .sd-controls .hint { flex: 1 1 auto; min-width: 0; }
+.sd-stage > .sd-controls > div { flex: none; }
+.sd-controls button { white-space: nowrap; }
+/* wider windows: the shell's floating ⚙️/💬 buttons sit in the bottom-right corner, so the buttons stop short of them */
+@media (min-width: 861px) { body:not(.focus) .sd-stage > .sd-controls { right: 76px; } }
 .sd-controls button { min-width: 112px; min-height: 52px; font-size: 18px; touch-action: none; }
 .sd-controls button { box-shadow: 0 5px 18px #070b2255; }
 .sd-controls .hint { max-width: 310px; line-height: 1.35; }
@@ -50,8 +60,7 @@
 .sd-row span { overflow: hidden; text-overflow: ellipsis; }
 .sd-row b { font-size: 13px; white-space: nowrap; }
 .sd-row small { opacity: .7; width: 34px; text-align: right; }
-body.focus .sd-stage { height: max(280px,calc(var(--room) - 155px)); }
-@media (max-width: 560px) { .sd-controls { align-items: stretch; flex-direction: column; } .sd-controls > div { display: flex; gap: 8px; } .sd-controls button { flex: 1; } .sd-hud { font-size: 13px; } }
+@media (max-width: 560px) { .sd-controls button { min-width: 92px; min-height: 50px; font-size: 16px; } .sd-stage > .sd-controls .hint { font-size: 12px; } .sd-hud { font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) { .sd-progress i { transition: none; } }
 
 /* (#241) the hyperspace jump when your dive ends: light streaks rush out of the centre, then a white flash, then the results */
@@ -69,7 +78,7 @@ body.calm .sd-hyper.go, body.calm .sd-hyper.go::after { animation: none; }
 .sd-stage::before { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; opacity: calc(var(--sdv, .25) * .85); background: radial-gradient(ellipse at 50% 50%, transparent 52%, #05081a99 100%); transition: opacity .12s linear; }
 body.calm .sd-stage::before { transition: none; }
 
-.sd-perks { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); z-index: 6; display: grid; gap: var(--s2); justify-items: center; padding: var(--s2) var(--s3); border-radius: 14px; background: #0b1230cc; border: 1px solid #7df6ff66; text-align: center; }
+.sd-perks { position: absolute; left: 50%; bottom: max(14%, 80px); transform: translateX(-50%); z-index: 6; display: grid; gap: var(--s2); justify-items: center; padding: var(--s2) var(--s3); border-radius: 14px; background: #0b1230cc; border: 1px solid #7df6ff66; text-align: center; }
 .sd-perks[hidden] { display: none; }
 .sd-perks div { display: flex; gap: var(--s2); }
 .sd-perks button { min-height: 48px; padding: 0 12px; font-size: 16px; }
@@ -108,3 +117,6 @@ body.calm .sd-stage::before { transition: none; }
 .sd-banner p.me { color: #ffe17d; }
 .sd-banner p.sd-standings { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ffffff30; font-size: 13px; opacity: .9; }
 @media (prefers-reduced-motion: reduce) { .sd-status .stun, #sdBoost.ready { animation: none; } }
+/* a phone held upright: the dive runs edge to edge, past the page's side margins */
+@media (max-width: 860px) { body:not(.land) .sd { width: calc(100% + 20px); max-width: none; margin: 0 -10px; } body:not(.land) .sd-stage { border-radius: 0; border-left: 0; border-right: 0; } }
+@media (max-width: 440px) { .sd-hud { gap: 4px; left: 8px; right: 8px; font-size: 12px; } .sd-hud > * { padding: 4px 8px; } .sd-streak { gap: 3px; padding: 4px 7px; } .sd-streak i { width: 6px; height: 6px; } }
