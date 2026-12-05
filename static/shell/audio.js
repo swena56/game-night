@@ -77,6 +77,8 @@ const SFX = {
   drop: () => { tone(200, 120, 0.08, 'sine', 0.14); noise(0.02, 900, 1, 0.2); },
   boom: () => { noise(0.32, 240, 0.6, 0.9); tone(120, 45, 0.28, 'sine', 0.22); noise(0.1, 2600, 0.8, 0.22, 0.02); },
   pickup: () => [880, 1320].forEach((f, i) => tone(f, f, 0.09, 'triangle', 0.09, i * 0.06)),
+  sdbull: () => [1047, 1568, 2093].forEach((f, i) => { tone(f, f, 0.14, 'sine', 0.08, i * 0.05); tone(f * 1.5, f * 1.5, 0.08, 'triangle', 0.025, i * 0.05); }),   // Sky Drop dead centre (#1996)
+  sdready: () => tone(1320, 1760, 0.07, 'sine', 0.045),   // Sky Drop boost ready again (#1997)
   tag: () => [784, 988, 1319].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.1, i * 0.07)),
   // the shared kit (static/kit.js) and the games' big moments
   deal: () => { noise(0.05, 1800, 0.9, 0.22); noise(0.04, 1000, 0.7, 0.14, 0.03); },              // a card skimming out

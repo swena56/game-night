@@ -88,3 +88,23 @@ body.calm .sd-stage::before { transition: none; }
 .sd-trails .on { outline: 2px solid var(--accent); }
 .sd-row { cursor: pointer; }
 .sd-row.follow { outline: 1px solid #7df6ff; border-radius: 6px; }
+/* #1991 Tube Runner: the stick is a left-right bar */
+.sd-stick.bar { width: 96px; height: 34px; margin: -17px -48px; border-radius: 999px; }
+.sd-stick.bar::before { display: none; }
+.sd-stick.bar i { inset: 6px 37px; }
+/* #1994 what's happening to you right now */
+.sd-hud > .sd-status { position: absolute; top: 40px; left: 0; display: flex; gap: 5px; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.sd-status[hidden] { display: none; }
+.sd-status i { font-style: normal; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid #ffffff30; background: #10172dd9; }
+.sd-status .stun { border-color: #ff8095; color: #ffd0d8; animation: sdGustPulse .5s ease-in-out infinite alternate; }
+.sd-status .boost, .sd-status .sling { border-color: #8deeff; color: #c9f8ff; }
+.sd-status .surge { border-color: #ffe17d; color: #fff1b8; }
+.sd-status .draft { border-color: #9affd8; }
+/* #1997 boost ready again */
+#sdBoost.ready { animation: sdReady .45s ease-out; }
+@keyframes sdReady { 0% { box-shadow: 0 0 0 0 #8deeffcc; } 100% { box-shadow: 0 0 0 12px #8deeff00; } }
+/* #1995 results banner */
+.sd-banner p small { opacity: .8; font-weight: 600; font-size: 13px; }
+.sd-banner p.me { color: #ffe17d; }
+.sd-banner p.sd-standings { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ffffff30; font-size: 13px; opacity: .9; }
+@media (prefers-reduced-motion: reduce) { .sd-status .stun, #sdBoost.ready { animation: none; } }

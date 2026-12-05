@@ -302,6 +302,10 @@ class SkyDrop(Game):
                 for h in self.hazards:
                     if h[3] == 3:
                         h[3] = 1
+        # 💎 #1981 a greed gem is a reward for the detour, never a trap: no hazard sits on it
+        if self.forks:
+            gems = list(self.forks.values())
+            self.hazards = [h for h in self.hazards if not any(abs(h[0] - gd) < 5 and math.hypot(h[1] - gx, h[2] - gz) < 3.4 for gd, gx, gz in gems)]
         # 🔀 #2164.1 risky twin rings, 🔰 #2164.7 charms, 🌪️ #2164.3 a tunnel, 🏁 #2164.13 the final gates
         self.alts = []
         if not self.runner():
@@ -689,10 +693,12 @@ class SkyDrop(Game):
                     f.combo = 0
                     f.score = max(0, f.score - (MINE_PTS if kind == 3 else 4))
                     f.hits += 1
+                    if kind == 3:
+                        f.mines += 1   # #1979
                     self.event(now, "boom" if kind == 3 else "hit", i)
                     break
             # Checkpoints restore the boost charges, while the finish registers exact time.
-            if int(f.depth // 180) > getattr(f, "checkpoint", 0):
+            if f.depth < LENGTH and int(f.depth // 180) > getattr(f, "checkpoint", 0):   # #1980 not on the finish line
                 f.checkpoint = int(f.depth // 180)
                 f.boosts = 3
                 f.perk = ""
@@ -730,6 +736,12 @@ class SkyDrop(Game):
                     self.finish_at = min(self.race_started + 100.0, now + FINISH_WINDOW)
                 self.event(now, "finish", i)
 
+    def speed_of(self, f, now):
+        """(#1985) How fast this diver is falling right now: the ramp, boost and streak surge (draft and sling left out)."""
+        if now < f.stun_until:
+            return 4.2
+        return 12.5 * (1 + LEVELS[self.level]["ramp"] * f.depth / LENGTH) + (4.0 if now < f.boost_until else 0) + (3.0 if now < f.surge_until else 0)
+
     def bot_perk(self, level):
         """(#1255) Level-aware perk selection for bots: shield for dense hazards (5+), wide for tight rings (8), magnet early."""
         if level == "easy":
@@ -747,14 +759,15 @@ class SkyDrop(Game):
     def bot_think(self, i, level, now):
         f = self.flyers[i]
         if self.runner():
-            return tube.bot_think(self, f, level, now, 12.5 * (1 + LEVELS[self.level]["ramp"] * f.depth / LENGTH))
+            return tube.bot_think(self, f, level, now, self.speed_of(f, now))
         interval, noise, focus = BOT.get(level, BOT["normal"])
         if now < f.next_bot:
             return
         f.next_bot = now + interval
         ri = next((j for j, ring in enumerate(self.rings) if ring[0] > f.depth), None)
+        spd = self.speed_of(f, now)
         if ri is not None:
-            x, z = self.ring_position(ri, now + max(0.0, self.rings[ri][0] - f.depth) / 12.5)   # lead a drifting ring
+            x, z = self.ring_position(ri, now + max(0.0, self.rings[ri][0] - f.depth) / spd)   # lead a drifting ring
             if f.aim_ring != ri:
                 f.aim_ring = ri
                 if self.rng.random() < focus:
@@ -776,14 +789,14 @@ class SkyDrop(Game):
                     if not (0 < h[0] - f.depth < 18):
                         continue
                     if h[3] == SHUT_KINDS[0]:
-                        at = now + (h[0] - f.depth) / 12.5
+                        at = now + (h[0] - f.depth) / spd
                         if self.hazard_position(*h[:3], h[3], h[4], at)[0] > h[1] + SHUT_AMP * 0.5 - 0.01:   # jaws more than half shut
                             cx = h[1] + 3.2
                             x = max(-7.4, min(7.4, cx + (5.6 if cx <= 0 else -5.6)))
                             f.aim_dx = 0.0
                         break
                     if h[3] in (3, PENDULUM_KIND):
-                        at = now + (h[0] - f.depth) / 12.5
+                        at = now + (h[0] - f.depth) / spd
                         hx, hz = self.hazard_position(*h[:3], h[3], h[4], at)
                         clearance = 2.2 if h[3] == PENDULUM_KIND else 2.0
                         if math.hypot(x - hx, z - hz) < clearance:
@@ -823,7 +836,7 @@ class SkyDrop(Game):
         for place, i in enumerate(self.finished, 1):
             f = self.flyers[i]
             f.place = place
-            f.finish_pts = max(0, 18 - 3 * (place - 1))
+            f.finish_pts = PLACE_BONUS[min(place, len(PLACE_BONUS)) - 1]   # #1979 the table the how-to shows
             f.score += f.finish_pts
             if self.level >= 3 and f.done_at and f.depth >= LENGTH:   # 🏅 a dive with no hits, 🥈 with one
                 if f.hits == 0:

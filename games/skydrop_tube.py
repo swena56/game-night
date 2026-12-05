@@ -129,18 +129,29 @@ def bot_think(game, f, level, now, speed):
     if f.aim_ring != ri:
         f.aim_ring = ri
         f.aim_dx = 0.0 if game.rng.random() < focus else game.rng.choice((-1, 1)) * game.rng.uniform(0.35, 0.8)
+    fk = game.forks.get(ri - 1)
+    if fk and fk[0] > f.depth and level != "easy":   # #1986 a 💎 greed gem in this gap: some bots go for it
+        if f.fork_d != fk[0]:
+            f.fork_d = fk[0]
+            f.fork_go = game.rng.random() < (0.5 if level == "hard" else 0.3)
+        if f.fork_go:
+            d, (angle, height) = fk[0], polar(fk[1], fk[2])
+            f.aim_dx = 0.0
     miss = turn_to(f.angle, angle + f.aim_dx)
     dodge = False
     if hops:   # a hazard on the wall dead ahead: hop it, or lean away if a hop would be too late
         for hd, hx, hz, _, _ in game.hazards:
             ahead = (hd - f.depth) / speed
             if 0 < ahead < 0.55 and abs(turn_to(f.angle, polar(hx, hz)[0])) < 0.26:
-                if f.height <= 0 and ahead > 0.12:
+                if (f.height <= 0 or f.rise < 0) and ahead > 0.12:
                     dodge = True
                 break
     f.sx = max(-1.0, min(1.0, miss * 2.6 + game.rng.uniform(-noise, noise)))
     wants = height > 1 and (d - f.depth) / speed <= HOP_T + interval / 2 and (not f.aim_dx or level == "hard")
-    if (wants or dodge) and f.height <= 0:
+    # on the wall: jump now. Still coming down from the last hop: press early, and the jump buffer (JUMP_EARLY)
+    # takes off the moment we land, so a hop over a hazard can chain straight into a hop for a floating ring (#1986)
+    landing = f.rise < 0 and f.height <= max(0.25, -f.rise * JUMP_EARLY)
+    if (wants or dodge) and (f.height <= 0 or landing):
         jump(f, now)
     if f.boosts and now >= f.boost_cool and abs(d - f.depth) < 14 and abs(miss) < 0.2 and not height:
         f.boosts -= 1

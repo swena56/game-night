@@ -101,7 +101,7 @@ for lv, medal in ((5, True), (1, False)):
     g.flyers[1].done_at = -1
     g.finished = [0]
     g.end_run(CLOCK[0])
-    got = f.score >= 18 + M.MEDAL_PERFECT
+    got = f.score >= M.PLACE_BONUS[0] + M.MEDAL_PERFECT
     check(f"L{lv} hitless dive {'earns' if medal else 'earns no'} a medal", got == medal, f.score)
 
 # level 8 pays 25% more per ring

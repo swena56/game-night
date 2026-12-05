@@ -97,6 +97,8 @@ check("a flyer that never steers misses most rings", miss.rings < f.rings, f"{mi
 nxt = next(ring for ring in g.rings if ring[0] > f.depth)
 g.alts = []      # (#2164: no risky twin ring to fly through by accident, and no 🔰 charm to save the combo)
 f.charm = 0
+f.perk = ""
+g.coins = [c for c in g.coins if c[3] != 2]   # no charm coin on the way to save it
 f.x, f.z = (nxt[1] + 4 if nxt[1] < 0 else nxt[1] - 4), nxt[2]
 tick(g, (nxt[0] - f.depth) / 12.5 + 0.1)
 check("missing a ring resets the combo", f.combo == 0, f"combo {f.combo}")
