@@ -203,7 +203,7 @@ UI.midway = (() => {
         meter();
       }
     });
-    stage.addEventListener('pointermove', (e) => {
+    function updateSwipe(e) {
       if (!swipe || e.pointerId !== swipe.id) return;
       const r = stage.getBoundingClientRect(), dx = e.clientX - swipe.x, dy = swipe.y - e.clientY;
       if (V.kind === 'hoops') {
@@ -235,14 +235,16 @@ UI.midway = (() => {
         return;
       }
       // #985: the aim moves from where it was (not from the middle), and a little wobble upward doesn't count yet
-      aim = clamp(swipe.a + dx / Math.max(80, r.width * 0.38), -1, 1);
+      aim = clamp(swipe.a + dx / clamp(r.width * 0.38, 80, 220), -1, 1);
       const DEAD = 12;
-      power = clamp(Math.max(0, dy - DEAD) / Math.max(120, r.height * 0.62 - DEAD), 0, 1);
+      power = clamp(Math.max(0, dy - DEAD) / clamp(r.height * 0.62 - DEAD, 120, 300), 0, 1);
       swipe.moved = Math.max(swipe.moved || 0, dy - DEAD);
       meter();
-    });
+    }
+    stage.addEventListener('pointermove', updateSwipe);
     stage.addEventListener('pointerup', (e) => {
       if (!swipe || e.pointerId !== swipe.id) return;
+      if (V.kind === 'rings' || V.kind === 'cans') updateSwipe(e);
       if (V.kind === 'hoops') {
         const flicked = (swipe.dy || 0) > 28;
         const rect = stage.getBoundingClientRect();
@@ -786,13 +788,13 @@ UI.midway = (() => {
       : V.stage === 'between' ? '' : !V.me ? 'Tap a name to watch their booth.'
         : !hasShots(V) ? 'Out of throws: tap a name to watch a rival.'
           : { skee: 'Drag sideways to aim. Pull back and hold to charge, then release to roll. Aim for 50, 40 or 30, or the corner 100s.',
-              rings: 'Swipe up to toss: a longer swipe reaches the back rows. Red bottles pay 80.',
+              rings: 'Swipe up to toss: a longer swipe reaches the back rows. The dotted guide shows your aim; throws can vary. Red bottles pay 80.',
               hoops: !watched()?.shots?.length
                 ? 'Tap a ball, then flick up to shoot. Match the gold power tick for rim-center height; the dotted arc previews your path. Flick sideways to aim. Keyboard: hold Space, let go to shoot.'
                 : V.geo.combo
                   ? 'Match the gold tick for rim-center height. Flick up for a floater, diagonally for a bank, or dip at release for backspin.'
                   : 'Tap a ball to pick it up. Match the gold tick for rim-center height; use a slight left or right flick to adjust aim.',
-              cans: 'Swipe up to throw: a longer swipe throws higher. Hit the bottom row and the cans above it fall too.' }[V.kind];
+              cans: 'Swipe up to throw: a longer swipe throws higher. The dotted guide shows your aim; throws can vary. Hit the bottom row and the cans above it fall too.' }[V.kind];
     if ($('mwHint').textContent !== t) $('mwHint').textContent = t;
   }
 
@@ -2480,8 +2482,7 @@ UI.midway = (() => {
       }
       // the preview arc
       const pv = sc.preview;
-      // #149: only the start of the throw shows (its direction and loft), never where it lands; the skee lane shows
-      // a short row of arrows whose lighting mirrors the charge meter
+      // The skee lane shows a short row of arrows whose lighting mirrors the charge meter.
       mark.visible = false;
       const lanePreview = sc.kind === 'skee' && pv;
       aimArrows.forEach((arrow, i) => {
@@ -2510,10 +2511,10 @@ UI.midway = (() => {
       if (pv && !lanePreview && !basketball) {
         const start = HAND[sc.kind];
         const ringToss = sc.kind === 'rings';
-        const end = ringToss ? tablePt(pv.x, pv.y, TY + 0.3) : new T.Vector3(pv.x, SY + pv.y, SZ + 0.12);
+        const end = ringToss ? tablePt(pv.x, pv.y, TY + 0.17) : new T.Vector3(pv.x, SY + pv.y, SZ + 0.12);
         dotMat.opacity = sc.swiping ? 0.9 : 0.5;
         dots.forEach((d, k) => {
-          const progress = 0.14 + 0.32 * (k + 1) / dots.length;
+          const progress = 0.14 + 0.86 * (k + 1) / dots.length;
           d.position.copy(arc(start, end, ringToss ? 0.5 : 0.12, progress));
         });
       }
@@ -2944,8 +2945,7 @@ UI.midway = (() => {
         }
       }
       if (sc.preview && !basketball) {
-        // #149: just the direction it leaves in, not where it lands
-        const p = sc.preview, ex = X(p.x), ey = Y(p.y), u = 0.35, qx = (cx + ex) / 2, qy = ey - 40;
+        const p = sc.preview, ex = X(p.x), ey = Y(p.y), u = 1, qx = (cx + ex) / 2, qy = ey - 40;
         const mx = (1 - u) ** 2 * cx + 2 * (1 - u) * u * qx + u * u * ex, my = (1 - u) ** 2 * (by + 20) + 2 * (1 - u) * u * qy + u * u * ey;
         g.setLineDash([4, 6]); g.strokeStyle = '#fffb'; g.beginPath(); g.moveTo(cx, by + 20); g.quadraticCurveTo(cx + (qx - cx) * u, by + 20 + (qy - by - 20) * u, mx, my); g.stroke(); g.setLineDash([]);
       }
