@@ -444,7 +444,11 @@ const Kit = (() => {
       const w = stage.clientWidth || 320;
       const asp = typeof o.aspect === 'function' ? o.aspect() : o.aspect;
       let h;
-      if (land) {
+      // a stage with a CSS aspect-ratio (Spire's flat tower) takes its width from its height: fitting the height to the
+      // width would shrink both to the floor, so its own CSS sizes it
+      const shaped = getComputedStyle(stage).aspectRatio.trim() !== 'auto';
+      if (shaped) h = 0;
+      else if (land) {
         const vh = window.visualViewport?.height || innerHeight;
         const sr = stage.getBoundingClientRect();
         const below = cols || (side && Array.isArray(o.below)) ? 0 : under(o.below, sr);
@@ -453,7 +457,7 @@ const Kit = (() => {
       const css = h ? `${h}px` : '';
       if (stage.style.height !== css) stage.style.height = css;
       // a CSS min-height would beat the inline height: in landscape the floor is `min`
-      const minCss = land ? `${o.min ?? 200}px` : '';
+      const minCss = land && !shaped ? `${o.min ?? 200}px` : '';
       if (stage.style.minHeight !== minCss) stage.style.minHeight = minCss;
       h = h || stage.clientHeight;
       if (cols) split.style.setProperty('--fit-h', `${h}px`); else split?.style.removeProperty('--fit-h');
@@ -465,8 +469,10 @@ const Kit = (() => {
     const ro = window.ResizeObserver ? new ResizeObserver(soon) : null;
     ro?.observe(stage);
     if (root && root !== stage) ro?.observe(root);
-    // a tip card or banner above the stage moves it down without resizing it: the arena's size changes, though
+    // a tip card, banner or chips row above the stage moves it without resizing it: the arena (for those inside it)
+    // or its <main> (the first-game tip card and the chips sit above the arena) changes size, though
     if (arena && arena !== root) ro?.observe(arena);
+    if (arena?.parentElement) ro?.observe(arena.parentElement);
     addEventListener('resize', soon);
     window.visualViewport?.addEventListener('resize', soon);
     const api = {

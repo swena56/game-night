@@ -108,6 +108,16 @@
       <!-- (#337) on a wide screen these three groups sit side by side; on a phone they simply follow one another -->
       <div class="lobby-pick">
       <h3>Game<span class="wide-only"> library</span></h3>
+      <details class="lobby-recommend">
+        <summary id="recommendTitle">Ideas for your group</summary>
+        <div class="picker-tools">
+          <label>Time <select id="recommendTime"><option value="any">Any length</option><option value="short">About 5 minutes or less</option><option value="long">About 5 minutes or more</option></select></label>
+          <label>Play style <select id="recommendStyle"><option value="any">Any style</option><option value="competitive">Competitive</option><option value="coop">Cooperative</option></select></label>
+        </div>
+        <p class="hint left">Times are approximate. The host can apply an idea's settings in one tap.</p>
+        <div id="recommendGames" class="recommend-games"></div>
+        <p id="recommendStatus" class="sr-only" role="status"></p>
+      </details>
       <div id="pickerTools" class="picker-tools">
         <input id="pickerFind" type="search" placeholder="🔎 Find a game" aria-label="Find a game" autocomplete="off">
         <button id="pickerFits" class="chip-btn" aria-pressed="false" title="Show only games for the players here">👥 Fits us</button>
@@ -120,14 +130,15 @@
       </div>
       <div class="lobby-side">
       <div class="lobby-about">
+      <div class="chosen-mark" aria-hidden="true"></div><div class="chosen-sticky"><div id="gameChosen" class="game-chosen"></div></div>
       <div class="lobby-card game-card">
-      <div id="gameChosen" class="game-chosen"></div>
       <p id="gameMeta" class="game-meta wide-only"></p>
       <p id="gameDesc" class="hint"></p>
       <ul id="howto" class="rules howto"></ul>
       </div>
       <div class="lobby-card players-card">
       <h3>Players<span id="playerCount" class="wide-only"></span></h3>
+      <p id="lobbyGuide" class="hint" hidden>Choose a game, invite friends using the room link or add computer players, then start when everyone is ready.</p>
       <ul id="lobbyPlayers" class="plist"></ul>
       <div id="botRow" class="row">
         <select id="botLevel" aria-label="Bot difficulty"><option value="easy" selected>Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
@@ -193,7 +204,7 @@
       <button id="restartYes" class="primary">Agree</button><button id="restartNo">No</button></div>
     <div id="overBanner" class="over" hidden>
       <div class="over-head"><div id="overText"></div><div id="overMini" class="over-mini"></div>
-        <button id="overFold" class="icon-btn" aria-expanded="true" title="Fold the results to see the board">▴</button></div>
+        <button id="overFold" class="icon-btn" aria-expanded="true" aria-label="Fold the results to see the board" title="Fold the results to see the board">▴</button></div>
       <div id="overPodium" class="podium" hidden></div>
       <div id="overScores" class="over-scores"></div>
       <div id="overGoal" class="over-note over-goal" hidden></div>
@@ -248,26 +259,26 @@
       and choice; nothing you tap changes it. ✕ goes back.</div>
     <div id="replayCaption" class="replay-caption"></div>
     <div class="row">
-      <button id="rpFirst">⏮</button><button id="rpPrev">◀</button><button id="rpPlay">▶</button>
-      <button id="rpNext">▶|</button><button id="rpLast">⏭</button><button id="rpExit" class="danger">✕</button>
+      <button id="rpFirst" aria-label="First move" title="First move">⏮</button><button id="rpPrev" aria-label="Previous move" title="Previous move">◀</button><button id="rpPlay" aria-label="Play" title="Play">▶</button>
+      <button id="rpNext" aria-label="Next move" title="Next move">▶|</button><button id="rpLast" aria-label="Last move" title="Last move">⏭</button><button id="rpExit" class="danger" aria-label="Close the replay" title="Close the replay">✕</button>
     </div>
-    <input id="rpSlider" type="range" min="0" value="0">
+    <input id="rpSlider" type="range" min="0" value="0" aria-label="Replay position">
   </div>
 
   <!-- FLOATING BUTTONS, CHAT, PREFERENCES -->
   <div id="fabs" class="fabs" hidden>
-    <button id="prefsBtn" title="Settings">⚙️</button>
-    <button id="chatBtn" title="Chat">💬<span id="chatBadge" class="badge" hidden></span></button>
+    <button id="prefsBtn" title="Settings" aria-label="Settings">⚙️</button>
+    <button id="chatBtn" title="Chat" aria-label="Chat">💬<span id="chatBadge" class="badge" hidden></span></button>
   </div>
   <div id="chatBubble" class="chat-bubble" hidden></div>
-  <section id="chatPanel" class="drawer" hidden>
+  <section id="chatPanel" class="drawer" aria-label="Chat" hidden>
     <header><b>💬 Chat</b><span id="chatNote" class="hint"></span><button id="chatClose" class="icon-btn drawer-x" aria-label="Close" title="Close">✕</button></header>
     <div id="chatList" class="chat-list"></div>
     <div id="quickChat" class="quick-chat"></div>
     <form id="chatForm" class="row"><input id="chatInput" maxlength="200" placeholder="Say something…" autocomplete="off"><button class="primary">Send</button></form>
   </section>
   <div class="prefs-shade" aria-hidden="true"></div>
-  <section id="prefsPanel" class="drawer" hidden>
+  <section id="prefsPanel" class="drawer" aria-label="My settings" hidden>
     <header><b>⚙️ My settings</b><button id="prefsClose" class="icon-btn drawer-x" aria-label="Close" title="Close">✕</button></header>
     <p class="hint left">Saved on this device only.</p>
     <div id="prefsList"></div>
@@ -275,7 +286,7 @@
   </section>
 
   <!-- IN-APP DIALOG (replaces confirm/prompt) -->
-  <div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalText">
+  <div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle modalText">
     <div class="modal-card">
       <button id="modalX" class="icon-btn modal-x" aria-label="Close" title="Close">✕</button>
       <div class="modal-scroll">
@@ -287,7 +298,7 @@
     </div>
   </div>
 
-  <div id="connBanner" class="conn-banner" hidden>📡 Connection lost — reconnecting…</div>
+  <div id="connBanner" class="conn-banner" role="status" aria-live="polite" hidden>📡 Connection lost — reconnecting…</div>
   <div id="floaters"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script>window.UI = {};</script>

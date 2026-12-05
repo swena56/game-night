@@ -177,6 +177,9 @@ class Riders(Game):
         self.trails = [[] for _ in range(k)]
         self.alive = [True] * k
         self.dirs, self.queue = [0] * k, [deque() for _ in range(k)]
+        if not again:
+            self.turn_seen = {}   # (#1939) clear per-round turn sequence tracking
+        self.kills = [0] * k      # (#1941) reset kills per round
         self.boosts, self.boosting = [BOOSTS] * k, [0] * k
         self.brakes, self.braking = [BRAKES] * k, [0] * k
         self.lives = [self.s.get("lives", 3)] * k
@@ -215,10 +218,32 @@ class Riders(Game):
         self.lay_out()
         # spread riders round a circle, each facing the nearest axis toward the centre
         offset = self.rng.random() * 6.283
+        placed = []
+        min_sep = 4
         for i in range(k):
             a = offset + 6.283 * i / k
-            x = int(w / 2 + math.cos(a) * w * 0.36)
-            y = int(h / 2 + math.sin(a) * h * 0.36)
+            x = max(2, min(w - 3, int(w / 2 + math.cos(a) * w * 0.36)))
+            y = max(2, min(h - 3, int(h / 2 + math.sin(a) * h * 0.36)))
+            # (#1943) enforce minimum spawn separation on Small fitted boards
+            if any(abs(x - ox) + abs(y - oy) < min_sep for ox, oy in placed):
+                best_pos = None
+                for req in (min_sep, 2, 1):
+                    candidates = []
+                    for r_off in range(1, max(w, h)):
+                        for dx in range(-r_off, r_off + 1):
+                            for dy in (-r_off, r_off) if abs(dx) < r_off else range(-r_off, r_off + 1):
+                                cx, cy = x + dx, y + dy
+                                if 2 <= cx <= w - 3 and 2 <= cy <= h - 3 and not self.grid[cy * w + cx]:
+                                    if all(abs(cx - ox) + abs(cy - oy) >= req for ox, oy in placed):
+                                        candidates.append((abs(dx) + abs(dy), cx, cy))
+                        if candidates:
+                            break
+                    if candidates:
+                        candidates.sort()
+                        _, x, y = candidates[0]
+                        best_pos = (x, y)
+                        break
+            placed.append((x, y))
             dx, dy = w / 2 - x, h / 2 - y
             self.dirs[i] = (1 if dx > 0 else 3) if abs(dx) > abs(dy) else (2 if dy > 0 else 0)
             self.clear_start(x, y, self.dirs[i])
@@ -452,7 +477,10 @@ class Riders(Game):
         if not self.solid or self.grid[c] != i + 1:
             return False
         t = self.trails[i]
-        tail_moves = c == t[0] and len(t) >= self.size[i] and self.own[c] == 1 and self.orb_at(c) is None
+        orb = self.orb_at(c)
+        # (#1945) ignore dropped boost orbs (DROP_GROW) when checking if the tail tip will vacate
+        grows = orb is not None and self.orbs.get(orb, 0) != DROP_GROW
+        tail_moves = c == t[0] and len(t) >= self.size[i] and self.own[c] == 1 and not grows
         return not tail_moves
 
     def open_way(self, i, d):
@@ -562,8 +590,10 @@ class Riders(Game):
                 continue
             if any(abs(h % w - x) + abs(h // w - y) < 6 for h in heads):
                 continue
-            # boosts and slow-mo turn up most; lives only matter with lives to lose
-            kinds = ["bolt", "bolt", "slow", "slow", "cut", "cut", "life"]
+            # boosts and slow-mo turn up most; lives only matter with lives to lose (#1942)
+            kinds = ["bolt", "bolt", "slow", "slow", "cut", "cut"]
+            if self.s.get("lives", 3) > 1:
+                kinds.append("life")
             self.items[c] = self.rng.choice(kinds)
             return True
         return False
@@ -831,7 +861,9 @@ class Riders(Game):
                         self.held[i] = False
         for i in range(len(self.seats)):
             if self.boosting[i]:
-                self.boosting[i] -= 1
+                # (#1944) pause/refund snake boost ticks when last_moment() or shield holds the snake
+                if not (self.snake and i in holding):
+                    self.boosting[i] -= 1
             elif not self.snake and self.alive[i] and i not in crashed and i not in holding and self.grinding(i):
                 self.grind[i] += 1
                 if self.grind[i] >= GRIND_FULL:
@@ -1072,6 +1104,7 @@ class Riders(Game):
             "gh": [int(x > 0) for x in getattr(self, "ghost", [])],
             "sh": list(self.shields()),
             "hd": [i for i, t in self.__dict__.get("saves", []) if self.tick - t <= 3],
+            "kl": getattr(self, "kills", None) or [0] * len(self.seats),
             "jp": list(self.__dict__.get("jumps", [])), "es": self.__dict__.get("escapes", []), "mx": self.__dict__.get("mixes", []),
             **({"sq": list(self.seq), "sz": list(self.size), "oc": self.orb_changes(),
                 "wn": self.won, "eat": self.meal_events(), **({"tl": tl} if tl is not None else {})} if self.snake else {}),
@@ -1116,7 +1149,7 @@ class Riders(Game):
                 x, y = c % n, c // n
                 for dx, dy in DIRS:
                     xx, yy = x + dx, y + dy
-                    if self.inside(xx, yy):
+                    if self.inside(xx, yy) and not self.walled(xx, yy):
                         cc = yy * n + xx
                         if not grid[cc] and cc not in owner:
                             claim[cc] = who if claim.get(cc, who) == who else 0  # 0 = reached at the same time
@@ -1138,6 +1171,15 @@ class Riders(Game):
             if random.random() < 0.12:  # easy riders sometimes don't look
                 return
             safe = [o for o in options if self.free(head, *DIRS[o]) is not None]
+            # (#1947) notice adjacent or 2-step power-ups
+            if self.items and safe:
+                for o in safe:
+                    c1 = self.free(head, *DIRS[o])
+                    c2 = self.free(c1, *DIRS[o]) if c1 is not None else None
+                    if c1 in self.items or (c2 is not None and c2 in self.items):
+                        if o != d:
+                            self.queue[i].append(o)
+                        return
             turns = [o for o in safe if o != d]
             if turns and (d not in safe or random.random() < 0.08):
                 self.queue[i].append(random.choice(turns))
@@ -1171,13 +1213,22 @@ class Riders(Game):
                     if not self.inside(xx, yy) or (self.grid[yy * self.w + xx] and yy * self.w + xx not in near_own):
                         score += 6 if level == "hard" else 3
                         break
-            if self.items:  # 🎁 a power-up straight ahead is worth a small detour
+            if self.items:  # 🎁 a power-up straight ahead or nearby is worth a small detour (#1947)
                 c, k = nxt, 0
                 while c is not None and k < 10:
                     if c in self.items:
                         score += (30 if level == "normal" else 60) - 2 * k
                         break
                     c, k = self.free(c, *DIRS[o]), k + 1
+                hx0, hy0 = head % self.w, head // self.w
+                nx0, ny0 = nxt % self.w, nxt // self.w
+                for ic, ikind in self.items.items():
+                    ix, iy = ic % self.w, ic // self.w
+                    dist_nxt = abs(ix - nx0) + abs(iy - ny0)
+                    dist_head = abs(ix - hx0) + abs(iy - hy0)
+                    if dist_nxt <= 4 and dist_nxt < dist_head:
+                        val = 28 if ikind in ("bolt", "life") else 16
+                        score += val + (4 - dist_nxt) * 4
             if level == "hard" and len(others) == 1:  # in a duel, crowd the rival a bit
                 near = min(others, key=lambda h: abs(h % self.w - nxt % self.w) + abs(h // self.w - nxt // self.w))
                 score -= (abs(near % self.w - nxt % self.w) + abs(near // self.w - nxt // self.w)) * 0.3
@@ -1466,7 +1517,8 @@ class Riders(Game):
             if not self.inside(x, y) or self.blocked(y * w + x, i):
                 return False
             if self.orbs.get(y * w + x) == GOLD_GROW:
-                return k >= 4 and any(abs(h % w - x) + abs(h // w - y) <= k + 3 for h in rivals)
+                # (#1948) only boost if a rival is close enough to contest (<= k + 3) and not already strictly closer (< k)
+                return k >= 4 and any(k <= abs(h % w - x) + abs(h // w - y) <= k + 3 for h in rivals)
             x, y = x + DIRS[d][0], y + DIRS[d][1]
         return False
 
@@ -1541,8 +1593,10 @@ class Riders(Game):
     def view(self, p):
         now = time.time()
         tl = self.snake_left(now)
+        me = self.seat(p)
         return {"riders": {
-            "n": self.n, "w": self.w, "h": self.h, "seats": self.seats, "me": self.seat(p), "stage": self.stage, "round": self.round,
+            "n": self.n, "w": self.w, "h": self.h, "seats": self.seats, "me": me, "stage": self.stage, "round": self.round,
+            "queue": list(self.queue[me]) if me is not None else [],
             "mode": "snake" if self.snake else "cycles", "won": getattr(self, "won", None),
             **({"orbs": [[c, v] for c, v in self.orbs.items()], "sq": self.seq, "size": self.size, "goal": self.goal, "solid": self.solid,
                 "boostCost": BOOST_COST, "boostMin": SNAKE_START + BOOST_COST, "eat": self.meal_events(),

@@ -39,6 +39,7 @@ LIVES = 3                         # per mouse per round
 RESPAWN, GHOST = 2.0, 1.6         # a caught mouse's wait, then its untouchable blink
 SPOOK, BONK_HOLD = 6.0, 3.0       # 🔔 panic time; how long a bumped cat sits in the basket
 CAT_PACE, ALLEY_PACE, SPOOK_PACE = 1.0, 0.85, 0.6   # speeds relative to a mouse
+DUEL_CAT_PACE = 0.9               # one mouse must gather the whole maze while avoiding its hunter
 OUTNUMBERED = 0.03                # cats run this much faster per mouse more than them (2+ player cats; a lone cat
                                   # facing two mice gets an alley cat instead)
 LATE_TURN = 0.22                  # a swipe this soon after passing a side opening still turns into it
@@ -211,13 +212,14 @@ class Whisker(Game):
     howto = [
         "Each round some players are 🐭 mice and the rest are 🐱 cats — the roles rotate, so everyone hunts.",
         "Mice: nibble crumbs for points. Swipe, use the arrows or the arrow keys — press early to take a corner.",
-        "Cats: catch a mouse and you snatch half the crumbs it nibbled this round. Cats run a touch faster.",
+        "Cats: catch a mouse and you snatch half the crumbs it nibbled this round. Mice slow down a little as they eat.",
         "🐾 A cat with a mouse in its straight run ahead lunges: a one-second burst of speed (a ring shows where), then an 8-second wait. Turn a corner before it gets you!",
-        "⚡ Grab a zoomies pickup (one each side, it grows back after 18 s) and your mouse runs a third faster for 3 seconds.",
+        "⚡ Grab a zoomies pickup and your mouse runs a third faster for 3 seconds. It returns after 18 seconds, once its space is clear.",
         "🔔 A mouse that rings a bell makes every cat panic: bump one then to send it back to its basket.",
         "🕳️ Mouse holes let mice through the walls but not cats — though a cat at either end can reach in.",
         "Every round is a new maze: the 🌿 garden, the 🫙 pantry, the 🕯️ cellar. More mice, bigger maze.",
         "⏱ A lone mouse has the whole maze to clear, so that round runs half as long again.",
+        "In a two-player duel the cat runs a little slower, but can still pounce when the mouse is in its path.",
         "With No time limit, a round ends when every crumb is eaten or every mouse is out (or after 10 minutes).",
         "Most points after every round wins. Run off one side of the tunnel and you pop out the other.",
     ]
@@ -300,7 +302,8 @@ class Whisker(Game):
             alley = 1 if mi > ci else 0
         length = self.s.get("length", 75)
         self.round_secs = round(length * (LONE_MOUSE if mi == 1 else 1)) if length else NO_LIMIT_CAP
-        self.pace = CAT_PACE + (OUTNUMBERED * (mi - ci) if ci >= 2 and mi > ci else 0)
+        self.pace = (DUEL_CAT_PACE if mi == 1 and ci == 1 else CAT_PACE
+                     + (OUTNUMBERED * (mi - ci) if ci >= 2 and mi > ci else 0))
         for _ in range(alley):
             self.ents.append(self.critter("a", None, cat_spawns[ci]))
             ci += 1
@@ -531,8 +534,8 @@ class Whisker(Game):
             big = True
         for t, c in list(getattr(self, "zoom_back", [])):
             if now >= t:
-                self.zoom_back.remove((t, c))
                 if c not in self.food and not any(e["cell"] == c for e in self.ents):
+                    self.zoom_back.remove((t, c))
                     self.food[c] = "z"
                     big = True
         for e in self.ents:

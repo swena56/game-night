@@ -22,6 +22,7 @@ from .pond import Pond
 from .domino import Domino
 from .regatta import Regatta
 from .tops import Tops
+from .couriers import Couriers
 from .lander import Lander
 from .pusher import Pusher
 from .tide import Tide
@@ -87,6 +88,7 @@ from .hedgerow import Hedgerow
 from .realm import Realm
 from .heist import Heist
 from .hockey import Hockey
+from .sheepdog import Sheepdog
 from .fuse import Fuse
 from .klondike import Klondike
 from .holdem import Holdem
@@ -139,9 +141,10 @@ from .riftsplit import RiftSplit
 from .quickdraw import QuickDraw
 from .nightwatch import NightWatch
 from .banner import HiddenBanner
+from .shadowforge import ShadowForge
 
 # Order here is the order of the lobby's game picker.
-GAMES = {g.id: g for g in (Unmask, OddOne, NightWatch, QuickDraw, Relay, Trivia, Doodle, Bingo, Pond, Domino, Lucky, Switchyard, Spire, Prism, BrickBlitz, Marble, Riders, OrbSnakes, Whisker, PaintBlast, Sumo, Putt, Rally, Hockey, Fuse, Snowball, Rapids, Midway, Planes, Orbit, Regatta, Tops, Lander, Pusher, Tide, Billiards, Cannon, Stones, Archery, MeteorShot, Lanes, Wobble, Wordsmith, WordBomb, KeyClash, GridHunt, WordSearch, Garden, Safecracker, FibFinder, Ladder, Chess, Checkers, ChineseCheckers, HiddenBanner, Backgammon, Go, Oware, Reversi, Hedgerow, Kindred, Realm, Drift, LastCard, Lantern, Holdem, Cribbage, Hearts, Speed, Rummy, Klondike, FreeCell, Cheat, President, Spoons, KnockOutWhist, Spades, OhHell, Euchre, Gops, Scopa, Gin, GermanWhist, FanTan, Palace, Ratscrew, Nertz, Whist, Briscola, Blitz, Ranter, BigTwo, GoFish, OldMaid, Cassino, Spite, War, NinetyNine, SixtySix, Pitch, Ecarte, FiveHundred, Canasta, Eleusis, Mao, Belote, Pinochle, Bezique, Bridge, Truc, Skat, Piquet, SeaBattle,
+GAMES = {g.id: g for g in (Unmask, OddOne, NightWatch, QuickDraw, Relay, Trivia, Doodle, Bingo, Pond, Domino, Lucky, Switchyard, Spire, Prism, BrickBlitz, Marble, Riders, OrbSnakes, Whisker, PaintBlast, Sumo, Putt, Rally, Hockey, Sheepdog, Fuse, Snowball, Rapids, Midway, Planes, Orbit, Regatta, Tops, Couriers, Lander, Pusher, Tide, Billiards, Cannon, Stones, Archery, MeteorShot, Lanes, Wobble, Wordsmith, WordBomb, KeyClash, GridHunt, WordSearch, Garden, Safecracker, ShadowForge, FibFinder, Ladder, Chess, Checkers, ChineseCheckers, HiddenBanner, Backgammon, Go, Oware, Reversi, Hedgerow, Kindred, Realm, Drift, LastCard, Lantern, Holdem, Cribbage, Hearts, Speed, Rummy, Klondike, FreeCell, Cheat, President, Spoons, KnockOutWhist, Spades, OhHell, Euchre, Gops, Scopa, Gin, GermanWhist, FanTan, Palace, Ratscrew, Nertz, Whist, Briscola, Blitz, Ranter, BigTwo, GoFish, OldMaid, Cassino, Spite, War, NinetyNine, SixtySix, Pitch, Ecarte, FiveHundred, Canasta, Eleusis, Mao, Belote, Pinochle, Bezique, Bridge, Truc, Skat, Piquet, SeaBattle,
                            DropFour, Boxes, TicTacToe, Ultimate, Morris, Sudoku, Minesweeper, Heist, MoonShot, Monopoly, Yacht, Farkle, Qork, ShipCrew, ShutBox, LiarsDice, Midnight, Mia, Squares, Brawl, Derby, TwentyOne, SkyDrop, StarGuard, Basketball, Pinball, RiftSplit)}
 # The lobby's groups: their order and headings. The browser gets these and the games from /games/list.js.
 CATEGORIES = [("party", "🎉 Party"), ("action", "⚡ Action"), ("strategy", "♟️ Strategy"), ("classic", "✏️ Quick classics"),
@@ -167,14 +170,14 @@ for _cat, _fams in FAMILIES.items():
 # Only the plainer card games require category XP, opening across levels 2–10 in picker order.
 # Featured games are picked by how much work each game has had (rules + browser code).
 FEATURED = set("""
-    snake basketball brickblitz meteorshot fuse starguard paintblast skydrop spire planes marble sumo cannon whisker orbit
+    sheepdog snake basketball brickblitz meteorshot fuse starguard paintblast skydrop spire planes marble sumo cannon whisker orbit
     switchyard rapids tops stones regatta riftsplit lanes rally lander snowball prism riders pinball billiards midway putt archery
     lantern cribbage rummy holdem
     seabattle monopoly sudoku
     twentyone liars brawl
     nightwatch unmask relay oddone pusher domino pond wobble bingo doodle
     go hedgerow drift chess tide backgammon realm banner
-    keyclash wordsmith lucky safecracker garden gridhunt wordbomb
+    keyclash wordsmith lucky safecracker shadowforge garden gridhunt wordbomb
 """.split())
 assert FEATURED <= set(GAMES), FEATURED - set(GAMES)
 GAME_INFO = [g.info() for g in GAMES.values()]

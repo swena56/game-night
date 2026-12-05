@@ -26,6 +26,45 @@ UI.spire = (() => {
   const POWER = { 1: 'surge', 2: 'shield', 3: 'blast' };
   const POWER_ICON = { surge: '⚡', shield: '🛡️', blast: '💣' };
   const $ = (id) => document.getElementById(id);
+  // #2443 a glossy, bevelled block drawn once per colour and size, then stamped: rounded corners, a lit top
+  // edge, a shaded base, a soft shine, and a chiselled look for junk and stone
+  const tiles = new Map();
+  function shade(hex, k) {
+    const n = parseInt(hex.slice(1, 7), 16), f = (v) => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k))));
+    return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  }
+  function tile(hex, z, kind) {
+    z = Math.max(4, Math.round(z));
+    const key = `${hex}|${z}|${kind === 'j' || kind === 'q' ? kind : ''}`;
+    let t = tiles.get(key); if (t) return t;
+    if (tiles.size > 400) tiles.clear();
+    t = document.createElement('canvas'); t.width = t.height = z;
+    const g = t.getContext('2d');
+    if (g && g.createLinearGradient && /^#[0-9a-f]{6}/i.test(hex)) {
+      const r = Math.max(1.5, z * 0.16), rr = (x, y, w, h, q) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, q); else g.rect(x, y, w, h); };
+      const body = g.createLinearGradient(0, 0, 0, z);
+      body.addColorStop(0, shade(hex, 0.32)); body.addColorStop(0.5, hex); body.addColorStop(1, shade(hex, -0.3));
+      g.fillStyle = shade(hex, -0.5); rr(0, 0, z, z, r); g.fill();                     // dark rim
+      g.fillStyle = body; rr(z * 0.06, z * 0.04, z * 0.88, z * 0.86, r * 0.8); g.fill();  // the face
+      if (kind === 'j' || kind === 'q') {                                               // stone: chiselled cracks
+        g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = Math.max(1, z / 14); g.beginPath();
+        g.moveTo(z * 0.2, z * 0.35); g.lineTo(z * 0.45, z * 0.5); g.lineTo(z * 0.4, z * 0.75); g.moveTo(z * 0.45, z * 0.5); g.lineTo(z * 0.78, z * 0.42); g.stroke();
+      } else {
+        const sh = g.createLinearGradient(0, z * 0.08, 0, z * 0.45);                     // the shine
+        sh.addColorStop(0, 'rgba(255,255,255,.55)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = sh; rr(z * 0.14, z * 0.1, z * 0.72, z * 0.34, r * 0.6); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(z * 0.27, z * 0.24, Math.max(0.8, z * 0.06), 0, 7); g.fill();
+      }
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = Math.max(1, z / 18);      // lit top edge
+      g.beginPath(); g.moveTo(z * 0.16, z * 0.07); g.lineTo(z * 0.84, z * 0.07); g.stroke();
+    }
+    tiles.set(key, t); return t;
+  }
+  function block(g, x, y, z, hex, kind) {
+    const t = tile(hex, z, kind);
+    if (t.width && g.drawImage) { try { g.drawImage(t, x, y, z, z); return; } catch {} }
+    g.fillStyle = hex; g.fillRect(x, y, z, z);
+  }
   const sfxCue = (kind, arg = 0) => window.Snd?.play?.((t, K) => {
     const d = K.at({ vol: 0.55 });
     if (kind === 'move') K.mode(d, t, 320, 0.015, 0.035);
@@ -34,7 +73,8 @@ UI.spire = (() => {
     else if (kind === 'warn') [660, 880].forEach((f, n) => K.mode(d, t + n * 0.07, f, 0.04, 0.08));
   });
 
-  let S, ctx, st = null, gfx = null, raf = 0, keyHandler = null, keyUpHandler = null, blurHandler = null, heldKeys = new Map(), resizeObs = null, repeat = null;
+  let S, ctx, st = null, gfx = null, raf = 0, keyHandler = null, keyUpHandler = null, blurHandler = null, heldKeys = new Map(), resizeObs = null;
+  const repeats = new Map();
   const DAS_MS = 140, ARR_MS = 40;
   let W = 12, H = 18, BUF = 5;
 
@@ -150,7 +190,7 @@ UI.spire = (() => {
   function rotate(dir) {
     if (!active()) return;
     const turned = norm(st.cells.map(([x, y]) => (dir > 0 ? [y, -x] : [-y, x])));
-    for (const [kx, ky] of [[0, 0], [-1, 0], [1, 0], [0, 1], [-2, 0], [2, 0]]) {
+    for (const [kx, ky] of [[0, 0], [-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1], [0, 1], [-2, 0], [2, 0]]) {   // #2023 down kicks too
       if (fits(turned, st.x + kx, st.y + ky)) { st.cells = turned; st.x = mod(st.x + kx, W); st.y += ky; groundedReset(); sfxCue('rot', dir); return; }
     }
   }
@@ -201,8 +241,13 @@ UI.spire = (() => {
     const powers = full.flatMap((y) => st.grid[y].filter((c) => POWER[c]).map((c) => POWER[c]));
     for (const y of full.reverse()) { st.grid.splice(y, 1); st.grid.push(emptyRow()); }
     st.combo = full.length ? st.combo + 1 : 0;
-    if (powers.includes('shield')) st.shield++;
-    if (powers.includes('blast')) { st.grid.splice(0, 2); st.grid.push(emptyRow(), emptyRow()); }
+    let blasts = powers.filter((p) => p === 'blast').length;   // #2037 blasted rows set off their power cells
+    while (blasts-- > 0) {
+      const extra = st.grid.splice(0, 2).flatMap((row) => row.filter((c) => POWER[c]).map((c) => POWER[c]));
+      st.grid.push(emptyRow(), emptyRow());
+      powers.push(...extra); blasts += extra.filter((p) => p === 'blast').length;
+    }
+    st.shield += powers.filter((p) => p === 'shield').length;   // #2022 two shields cleared → two shields
     if (full.length) {
       st.clearFx = { rows: [...full], at: performance.now() };
       flash(full.length >= 3 ? 'big' : 'small', full.length, st.combo);
@@ -238,7 +283,7 @@ UI.spire = (() => {
       else st.focusUntil = Math.max(performance.now(), st.focusUntil) + (S.spire.focusSecs || 20) * 1000;
       st.upgradeBusy = false;
       renderUpgrade();
-      if (!st.upgradePending && !st.dead) { spawn(); st.fallAt = performance.now() + Math.max(500, interval()); }
+      if (!st.upgradePending && !st.dead && !st.piece) { spawn(); st.fallAt = performance.now() + Math.max(500, interval()); }
     }).catch((e) => { st.upgradeBusy = false; renderUpgrade(); ctx.toast?.(e?.message || 'Could not choose that upgrade.'); });
   }
 
@@ -297,11 +342,18 @@ UI.spire = (() => {
     const gap = gapAt ?? Math.floor(Math.random() * W);
     for (let i = 0; i < n; i++) {
       st.grid.unshift(Array.from({ length: W }, (_, x) => (x === gap ? null : 'j')));
-      if (st.grid.pop().some(Boolean)) return die();
+      st.grid.pop();
     }
-    if (st.piece) { st.y += n; while (!fits(st.cells, st.x, st.y) && st.y < H + BUF) st.y++; }
+    if (st.grid.slice(H).some((row) => row.some(Boolean))) { st.dirty = true; return die(); }   // #2033 the same top line as lock()
+    if (st.piece) {
+      st.y += n;
+      while (!fits(st.cells, st.x, st.y) && st.y < H + BUF) st.y++;
+      // #2020 pushed out of the top of the buffer: the spire has fallen (no out-of-range lock later)
+      if (!fits(st.cells, st.x, st.y)) { st.dirty = true; return die(); }
+      st.lockAt = null; st.fallAt = performance.now() + interval();   // #2021 a lock timer can't fire mid-air
+    }
+    if (gfx && window.GL3?.shake) GL3.shake(gfx.camera, 0.55);   // #2030
     st.junkSlide = { n, until: performance.now() + 150 };
-    st.shake = performance.now() + 350;
     st.dirty = true;
     push(true);
   }
@@ -356,6 +408,8 @@ UI.spire = (() => {
   function tick(now) {
     raf = requestAnimationFrame(tick);
     if (!st) return;
+    const dt = Math.min(250, now - (st.lastTick || now)); st.lastTick = now; st.dt = dt;
+    if (st.upgradePending && !st.dead && S.phase === 'playing') for (const q of st.incoming) q.at += dt;   // #2019 paused with you
     landJunk(now);
     obstacle(now);
     if (active()) levelWarn(now);
@@ -377,7 +431,8 @@ UI.spire = (() => {
       }
       push(false);
     }
-    gfx ? draw3d(now) : draw2d();
+    if (st.dirty) st.gridVer = (st.gridVer || 0) + 1;
+    if (gfx) draw3d(now); else { draw2d(); st.dirty = false; }
   }
 
   // #2163.13 the obstacle ring turns one column every 5 s (unless the falling piece is in the way)
@@ -459,7 +514,9 @@ UI.spire = (() => {
     shieldRing.rotation.x = Math.PI / 2; shieldRing.position.y = 0.18; shieldRing.visible = false; tower.add(shieldRing);
     const gapMark = new T.Mesh(new T.ConeGeometry(0.35, 0.8, 12), new T.MeshBasicMaterial({ color: 0xff4a5a, toneMapped: false }));
     gapMark.rotation.x = Math.PI; gapMark.visible = false; tower.add(gapMark);
-    const geo = new T.BoxGeometry(arc * 0.92, 0.92, 0.9);
+    // #2028 wedge blocks: each is as wide as its slice of the ring at every depth, so the outer face has no gaps
+    const geo = new T.BoxGeometry(arc * 0.97, 0.94, 0.9);
+    { const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setX(i, pos.getX(i) * (R + pos.getZ(i)) / R); pos.needsUpdate = true; geo.computeVertexNormals(); }
     // a bevel on every block face: a lit edge and a shaded rim, drawn once and tinted by the block's colour
     const bevel = (() => {
       const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -507,6 +564,7 @@ UI.spire = (() => {
     gfx = { T, renderer, scene, camera, tower, settled, piece, ghost, ghostEdges, powerMarks, clearRings, shieldRing, danger, R, dummy: new T.Object3D(), color: new T.Color(), stars, stg, core, gapMark };
     setXray();
     resize();
+    if (st) st.dirty = true;   // 2D frames drawn while three.js loaded have already cleared the flag
   }
 
   function disposeThree() {
@@ -595,11 +653,11 @@ UI.spire = (() => {
       const cx = st.x + (Math.max(...st.cells.map((c) => c[0])) / 2);
       const target = -(cx / W) * Math.PI * 2;
       let diff = mod(target - g.tower.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
-      g.tower.rotation.y += diff * 0.2;
+      g.tower.rotation.y += diff * (1 - Math.pow(0.8, (st.dt || 16.7) / 16.7));   // #2029 the same speed at any refresh rate
     } else {
       g.piece.count = g.ghost.count = 0;
       if (g.ghostEdges) g.ghostEdges.forEach((ge) => { ge.visible = false; });
-      if (st.dead) g.tower.rotation.y += 0.004;
+      if (st.dead) g.tower.rotation.y += 0.00024 * (st.dt || 16.7);
     }
     const q0 = st.incoming[0];
     g.gapMark.visible = !!q0 && !st.dead;
@@ -630,8 +688,10 @@ UI.spire = (() => {
         g.clearRings.forEach((m) => { m.visible = false; });
       }
     }
-    const shake = now < st.shake ? (Math.random() - 0.5) * 0.5 : 0;
-    g.camera.position.set(shake, H * 0.72, g.R + 19.5);
+    // #2027 tall phones: back the camera off until the whole ring fits across
+    const fitZ = (g.R + 1.7) / (Math.tan((g.camera.fov / 2) * Math.PI / 180) * Math.max(0.3, g.camera.aspect || 1));
+    g.camera.position.set(0, H * 0.72, Math.max(g.R + 19.5, fitZ));
+    GL3.tickShake?.(g.camera, (st.dt || 16.7) / 1000);   // #2030
     g.camera.lookAt(0, H * 0.46, 0);
     if (g.shieldRing) {
       g.shieldRing.visible = st.shield > 0 && !st.dead;
@@ -643,7 +703,7 @@ UI.spire = (() => {
       g.danger.scale.setScalar(topDanger ? 1 + 0.03 * Math.sin(now / 120) : 1);
     }
     const surging = now < st.surgeUntil && now >= (st.surgeAt || 0);
-    g.stars.rotation.y += surging ? 0.0045 : 0.0004;
+    g.stars.rotation.y += (surging ? 0.00027 : 0.000024) * (st.dt || 16.7);
     g.renderer.render(g.scene, g.camera);
   }
 
@@ -662,9 +722,12 @@ UI.spire = (() => {
 
   // ---------- 2D fallback (and the flat well): the ring unrolled around the active piece. Two rows of
   // the spawn zone show above the top line, and an outline marks where the piece will land.
-  function landing() {
+  function landing() {   // #2031 worked out again only when the piece or the tower changed
+    const L = st.land;
+    if (L && L.x === st.x && L.y === st.y && L.cells === st.cells && L.grid === st.gridVer) return L.gy;
     let gy = st.y;
     while (fits(st.cells, st.x, gy - 1)) gy--;
+    st.land = { x: st.x, y: st.y, cells: st.cells, grid: st.gridVer, gy };
     return gy;
   }
   function draw2d() {
@@ -674,10 +737,15 @@ UI.spire = (() => {
     const rows = H + 2, dpr = c.width / Math.max(1, c.clientWidth || c.width);
     const size = Math.floor(Math.min((c.width - 16 * dpr) / W, (c.height - 14 * dpr) / rows));
     const ox = Math.round((c.width - size * W) / 2), floor = c.height - 8 * dpr;
-    const centre = st.piece && !flat() ? st.x : Math.floor(W / 2);
+    const centre = st.piece && !flat() ? st.x + Math.round(Math.max(...st.cells.map((c) => c[0])) / 2) : Math.floor(W / 2);  // #2024 the piece's middle
     const sx = (x) => ox + mod(x - centre + Math.floor(W / 2), W) * size, sy = (y) => floor - (y + 1) * size;
     const cellAt = (x, y, c, kind) => {
-      g.fillStyle = c; g.fillRect(sx(x) + 1, sy(y) + 1, size - 2, size - 2);
+      if (kind) block(g, sx(x) + 1, sy(y) + 1, size - 2, c, kind);
+      else { g.fillStyle = c; g.fillRect(sx(x) + 1, sy(y) + 1, size - 2, size - 2); }
+      if (POWER[kind]) {   // a settled power cell keeps its symbol
+        g.font = `${Math.round(size * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(POWER_ICON[POWER[kind]], sx(x) + size / 2, sy(y) + size / 2 + 1);
+      }
       const pt = cbOn && PATTERN[kind]; if (!pt) return;
       const X0 = sx(x) + 1, Y0 = sy(y) + 1, z = size - 2; g.strokeStyle = 'rgba(0,0,0,.55)'; g.fillStyle = 'rgba(0,0,0,.55)'; g.lineWidth = Math.max(1, size / 12);
       g.beginPath();
@@ -691,8 +759,16 @@ UI.spire = (() => {
       if (pt === 'dot') g.fill(); else g.stroke();
     };
     g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = '#ffffff08'; g.fillRect(ox, sy(H - 1), W * size, H * size);  // the well
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cellAt(x, y, st.grid[y][x] ? col(st.grid[y][x]) : '#ffffff0a', st.grid[y][x]);
+    const well = g.createLinearGradient ? g.createLinearGradient(0, sy(H - 1), 0, floor) : null;
+    if (well?.addColorStop) { well.addColorStop(0, '#1a1438cc'); well.addColorStop(1, '#0d1a2ccc'); }
+    g.fillStyle = well || '#ffffff08'; g.fillRect(ox, sy(H - 1), W * size, H * size);  // the well
+    g.fillStyle = '#ffffff07'; for (let x = 0; x < W; x += 2) g.fillRect(sx(x), sy(H - 1), size, H * size);  // faint column lanes
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (st.grid[y][x]) cellAt(x, y, col(st.grid[y][x]), st.grid[y][x]);
+    if (st.clearFx && performance.now() - st.clearFx.at < 320) {   // cleared rings flash white for a moment
+      const a = 1 - (performance.now() - st.clearFx.at) / 320;
+      g.fillStyle = `rgba(255,255,255,${(0.75 * a).toFixed(3)})`;
+      for (const y of st.clearFx.rows) if (y < H) g.fillRect(ox, sy(y), W * size, size);
+    }
     g.strokeStyle = '#ffd23faa'; g.lineWidth = Math.max(1, dpr); g.beginPath(); g.moveTo(ox, sy(GOLD_Y) + size); g.lineTo(ox + W * size, sy(GOLD_Y) + size); g.stroke();
     if (!flat()) { g.strokeStyle = '#ffffff44'; g.setLineDash([3 * dpr, 4 * dpr]); const sxs = sx(0); g.beginPath(); g.moveTo(sxs, sy(H - 1)); g.lineTo(sxs, floor); g.stroke(); g.setLineDash([]); }
     if (st.incoming[0] && !st.dead) { const gx = sx(st.incoming[0].gap) + size / 2; g.fillStyle = '#ff4a5a'; g.beginPath(); g.moveTo(gx, floor + 7 * dpr); g.lineTo(gx - 6 * dpr, floor + 1); g.lineTo(gx + 6 * dpr, floor + 1); g.fill(); }
@@ -704,14 +780,18 @@ UI.spire = (() => {
     if (!st.piece) return;
     const pc = col(st.piece.kind), gy = landing();
     if (gy !== st.y) {
-      g.strokeStyle = pc; g.lineWidth = Math.max(2, 2 * dpr); g.globalAlpha = 0.85;
-      st.cells.forEach(([dx, dy]) => gy + dy < rows && g.strokeRect(sx(st.x + dx) + 2.5, sy(gy + dy) + 2.5, size - 5, size - 5));
+      g.strokeStyle = pc; g.fillStyle = pc; g.lineWidth = Math.max(2, 2 * dpr);
+      st.cells.forEach(([dx, dy]) => {
+        if (gy + dy >= rows) return;
+        g.globalAlpha = 0.18; g.fillRect(sx(st.x + dx) + 2, sy(gy + dy) + 2, size - 4, size - 4);
+        g.globalAlpha = 0.85; g.strokeRect(sx(st.x + dx) + 2.5, sy(gy + dy) + 2.5, size - 5, size - 5);
+      });
       g.globalAlpha = 1;
     }
     st.cells.forEach(([dx, dy], i) => {
       if (st.y + dy >= rows) return;
       const power = st.piece.power && st.piece.power.at === i;
-      cellAt(st.x + dx, st.y + dy, power ? COLORS[st.piece.power.ch] : pc, power ? null : st.piece.kind);
+      cellAt(st.x + dx, st.y + dy, power ? COLORS[st.piece.power.ch] : pc, power ? '*' : st.piece.kind);
       if (power) {
         g.font = `${Math.round(size * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(POWER_ICON[POWER[st.piece.power.ch]], sx(st.x + dx) + size / 2, sy(st.y + dy) + size / 2 + 1);
@@ -729,8 +809,7 @@ UI.spire = (() => {
     g.globalAlpha = dim ? 0.35 : 1;
     cells.forEach(([x, y], i) => {
       const rx = 6 + x * s, ry = c.height - 6 - (y + 1) * s, isPow = p.power && p.power.at === i;
-      g.fillStyle = isPow ? COLORS[p.power.ch] : col(p.kind);
-      g.fillRect(rx, ry, s - 2, s - 2);
+      block(g, rx, ry, s - 2, isPow ? COLORS[p.power.ch] : col(p.kind), p.kind);
       if (isPow) {
         g.font = `${Math.max(8, Math.round((s - 2) * 0.72))}px sans-serif`;
         g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -764,18 +843,27 @@ UI.spire = (() => {
       const danger = b.alive && pid !== S.me.id && (/[^.]/.test(b.rows.slice(Math.max(0, H - 4) * W)) || (b.junk || 0) > 0);
       card.className = 'rival' + (b.alive ? '' : ' down') + (pid === S.me.id ? ' me' : '') + (danger ? ' danger' : '');
       const [cv, label, small] = card.children;
-      if (cv.dataset.rows !== b.rows) {
-        cv.dataset.rows = b.rows;
+      const drawKey = b.rows + (b.alive ? '' : '|down');
+      if (cv.dataset.rows !== drawKey) {
+        cv.dataset.rows = drawKey;
         const g = cv.getContext('2d');
         if (g) {
           g.clearRect(0, 0, cv.width, cv.height);
           for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
             const ch = b.rows[y * W + x];
-            if (ch !== '.') { g.fillStyle = col(ch); g.fillRect(x * 5, (H - 1 - y) * 5, 4, 4); }
+            if (ch !== '.') { g.fillStyle = b.alive ? col(ch) : '#4a4a55'; g.fillRect(x * 5, (H - 1 - y) * 5, 4, 4); }
+          }
+          if (!b.alive) {   // #2035 a fallen spire is greyed and struck through
+            g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 0, cv.width, cv.height);
+            g.strokeStyle = '#ef476f'; g.lineWidth = 3; g.beginPath(); g.moveTo(4, 4); g.lineTo(cv.width - 4, cv.height - 4); g.moveTo(cv.width - 4, 4); g.lineTo(4, cv.height - 4); g.stroke();
           }
         }
       }
-      label.textContent = `${S.spire.target === pid ? '🎯 ' : ''}${p?.name ?? '?'}${b.alive ? (danger ? ' ⚠️' : '') : ' 💥'}`;
+      // #2036 with 👑 leader aim, the crown marks whoever junk is heading for (most rings among the living)
+      const live = Object.values(S.spire.boards).filter((o) => o.alive), top = live.length ? Math.max(...live.map((o) => o.rings)) : -1;
+      const leader = S.spire.aim === 'leader' && b.alive && b.rings === top && live.length > 1;
+      card.classList.toggle('leader', leader);
+      label.textContent = `${leader ? '👑 ' : ''}${S.spire.target === pid ? '🎯 ' : ''}${p?.name ?? '?'}${b.alive ? (danger ? ' ⚠️' : '') : ' 💥 out'}`;
       // #2163.5 pick who your junk goes to
       if (S.spire.aim === 'choose' && pid !== S.me.id && b.alive && S.spire.playing) { card.classList.add('pick'); card.onclick = () => ctx.quiet(ctx.act('target', { pid })); }
       card.classList.toggle('target', S.spire.target === pid);
@@ -805,7 +893,7 @@ UI.spire = (() => {
     for (const [pid, b] of pair) {
       const w = ctx.el('div', 'sp-dcard'), cv = document.createElement('canvas'); cv.width = W * 9; cv.height = H * 9;
       const g = cv.getContext('2d');
-      if (g) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ch = b.rows[y * W + x]; if (ch !== '.') { g.fillStyle = col(ch); g.fillRect(x * 9, (H - 1 - y) * 9, 8, 8); } }
+      if (g) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ch = b.rows[y * W + x]; if (ch !== '.') block(g, x * 9, (H - 1 - y) * 9, 8, col(ch), ch); }
       const p = ctx.player(pid); const nm = ctx.el('b', '', `${p?.name ?? '?'} · ${b.rings}`); nm.style.color = p?.color ?? '';
       w.append(cv, nm); box.append(w);
     }
@@ -896,21 +984,28 @@ UI.spire = (() => {
     $('spUpgrade').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-upgrade]'); if (b && !b.disabled) pickUpgrade(b.dataset.upgrade);
     });
+    // #2026 each button keeps its own repeat, so tapping ⟳ doesn't stop a held ◀
     for (const b of main.querySelectorAll('.sp-pad button')) {
       const k = b.dataset.k;
       b.onpointerdown = (e) => {
         e.preventDefault(); input(k);
-        clearInterval(repeat);
-        if (['left', 'right', 'soft'].includes(k)) repeat = setInterval(() => input(k), 110);
+        try { b.setPointerCapture?.(e.pointerId); } catch {}
+        clearInterval(repeats.get(b));
+        if (['left', 'right', 'soft'].includes(k)) repeats.set(b, setInterval(() => input(k), 110));
       };
-      b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearInterval(repeat);
+      b.onpointerup = b.onpointerleave = b.onpointercancel = () => { clearInterval(repeats.get(b)); repeats.delete(b); };
     }
     const stage = $('spStage');
-    Kit.fit(stage);  // landscape: the stage takes the window's height
+    Kit.fit(stage, { cols: false });  // landscape: the tower takes the window's height; it's narrow, so the pad stays under it
     let start = null;
-    stage.onpointerdown = (e) => { if (e.target.closest('#spUpgrade')) return; start = { x: e.clientX, y: e.clientY, moved: 0, dropped: 0, at: performance.now() }; };
+    stage.onpointerdown = (e) => {
+      if (e.target.closest('#spUpgrade')) return;
+      if (start) return;   // #2025 one finger steers; a second touch doesn't restart the swipe
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, dropped: 0, at: performance.now() };
+      try { stage.setPointerCapture?.(e.pointerId); } catch {}
+    };
     stage.onpointermove = (e) => {
-      if (!start) return;
+      if (!start || e.pointerId !== start.id) return;
       const stepPx = Math.max(20, Math.min(44, (stage.clientWidth || 320) / W));
       const steps = Math.trunc((e.clientX - start.x) / stepPx) - start.moved;
       if (steps) { for (let i = 0; i < Math.abs(steps); i++) move(Math.sign(steps)); start.moved += steps; }
@@ -918,14 +1013,14 @@ UI.spire = (() => {
       if (downSteps > 0) { for (let i = 0; i < downSteps; i++) soft(); start.dropped += downSteps; }
     };
     stage.onpointerup = (e) => {
-      if (!start) return;
+      if (!start || e.pointerId !== start.id) return;
       const dy = e.clientY - start.y, fast = performance.now() - start.at < 260;
       if (dy > 60 && fast && !start.moved) hard();
       else if (dy < -60 && !start.moved) hold();
       else if (!start.moved && !start.dropped && Math.abs(dy) < 15) rotate(1);
       start = null;
     };
-    stage.onpointercancel = () => { start = null; };
+    stage.onpointercancel = stage.onlostpointercapture = (e) => { if (start && e.pointerId === start.id) start = null; };
     const KEY_MAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', x: 'rot', X: 'rot', z: 'rotl', Z: 'rotl', ArrowDown: 'soft', ' ': 'drop', c: 'hold', C: 'hold', Shift: 'hold', v: 'wild', V: 'wild', s: 'swap', S: 'swap' };
     const REPEAT_KEYS = new Set(['left', 'right', 'soft']);
     heldKeys.clear();
@@ -961,7 +1056,8 @@ UI.spire = (() => {
 
   function unmount() {
     cancelAnimationFrame(raf);
-    clearInterval(repeat);
+    for (const t of repeats.values()) clearInterval(t);
+    repeats.clear();
     if (keyHandler) removeEventListener('keydown', keyHandler);
     if (keyUpHandler) removeEventListener('keyup', keyUpHandler);
     if (blurHandler) removeEventListener('blur', blurHandler);
@@ -987,6 +1083,9 @@ UI.spire = (() => {
     if (sp.flat) $('spHint').textContent = '⌨️ ← → move · ↑/X rotate · Z rotate back · ↓ soft drop · Space drop · C/Shift hold. 📱 Swipe sideways to move, tap to rotate, swipe down to drop, swipe up to hold.';
     if (!st || st.seed !== sp.seed) { newState(sp); st.seed = sp.seed; st.dirty = true; }
     if (sp.playing && !st.dead) applyEvents(sp.events);
+    // #2018 an upgrade token the server awarded (🎯 bounty) shows without a reload
+    const tok = sp.upgrade?.tokens || 0;
+    if (sp.playing && !st.dead && !st.upgradeBusy && tok > st.upgradePending) st.upgradePending = tok;
     if (!sp.playing && !st.dead) st.dead = true;
     const me = sp.boards[S.me.id];
     renderStatus();
@@ -1017,5 +1116,5 @@ UI.spire = (() => {
 
   // (test hook: junk arriving from a rival, as if a clear had sent it)
   const testJunk = (n) => st && applyEvents([{ id: st.applied + 1, kind: 'junk', n, from: 'Test' }]);
-  return { mount, render, unmount, fast, turnText, focus: true, testJunk, testState: () => ({ inc: st?.incoming, now: performance.now(), dead: st?.dead }) };
+  return { mount, render, unmount, fast, turnText, focus: true, testJunk, testState: () => ({ inc: st?.incoming, now: performance.now(), dead: st?.dead }), _st: () => st, _fn: { addJunk, rotate, lock, landing } };
 })();

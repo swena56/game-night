@@ -47,3 +47,15 @@ body.focus .sw-stage { height: max(240px, calc(var(--room) - 160px)); }
 .sw-recap th, .sw-recap td { padding: 2px 4px; text-align: right; }
 .sw-recap td:first-child { text-align: left; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-recap tr.me td { font-weight: 800; color: #ffe27a; }
+
+.sw-drill { padding: 8px 10px; margin-bottom: 6px; border-radius: 8px; background: #e1f2ff; color: #17354b; font-weight: 600; }
+#swSkip { margin: 0 0 6px; }
+
+.sw-bar button#swBuild { min-width: 0; padding: 0 8px; font-size: 15px; }
+
+.sw-replay { display: block; width: min(100%, 400px); height: auto; margin-top: 8px; border-radius: 8px; }
+.sw-replay[hidden] { display: none; }
+
+.sw-look { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.sw-look label { display: flex; align-items: center; gap: 6px; }
+.sw-look[hidden] { display: none; }

@@ -81,6 +81,11 @@ for n, want in ((2, (21, 19)), (3, (25, 19)), (4, (25, 19)), (5, (25, 23)), (6, 
     check(f"{n} players: the view carries the size, theme and walls", v["w"] == g.w and v["h"] == g.h
           and len(v["walls"]) == 2 * g.w * g.h and v["theme"] == "garden" and v["themeName"])
 
+r, duel, _ = table(2)
+r, group, _ = table(3)
+check("a duel gives the lone mouse a slower hunter", duel.pace == wk.DUEL_CAT_PACE < group.pace)
+check("a duel cat can still outrun the mouse during a pounce", duel.pace * wk.POUNCE_PACE > 1)
+
 r, g, _ = table(2, laps=2)
 seen = []
 for _ in range(3):
@@ -143,6 +148,22 @@ check("eaten zoomies is gone at first", zc not in g.food)
 mouse["cell"] = g.ents[0]["spawn"] if g.ents[0] is not mouse else g.ents[1]["spawn"]
 g.step(now + wk.ZOOM_BACK + 1)
 check("zoomies grows back later", g.food.get(zc) == "z")
+
+# A pickup due under a player must wait, not silently disappear forever.
+r, g, _ = table(2)
+now = time.time()
+zc = next(c for c, k in g.food.items() if k == "z")
+mouse = next(e for e in g.ents if e["role"] == "m")
+g.stage = "play"
+g.nibble(mouse, zc, now)
+mouse["cell"] = zc
+for e in g.ents:
+    e["frozen_until"] = now + wk.ZOOM_BACK + 10
+g.step(now + wk.ZOOM_BACK + 1)
+check("occupied zoomies waits to return", zc not in g.food and any(c == zc for _, c in g.zoom_back))
+mouse["cell"] = mouse["spawn"]
+g.step(now + wk.ZOOM_BACK + 2)
+check("zoomies returns when its cell is free", g.food.get(zc) == "z" and not any(c == zc for _, c in g.zoom_back))
 
 # -- whole games at every size, every bot level
 for n in (2, 3, 4, 5, 6):

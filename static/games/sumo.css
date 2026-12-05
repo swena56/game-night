@@ -14,6 +14,8 @@
   background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center;
   z-index: 4; touch-action: none; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
 .sm-thumb-dash:active { transform: scale(0.92); background: rgba(42, 157, 244, 0.55); }
+.cool-flash { animation: sm-cool .28s ease-out; border-color: #ff5f6d !important; box-shadow: 0 0 14px rgba(255,95,109,.75) !important; }
+@keyframes sm-cool { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 body.focus .sm-stage { height: max(220px, calc(var(--room) - 155px)); }
 .sm-flash.dim { font-size: 16px; opacity: .8; letter-spacing: .02em; }
 .sm-ko { font-size: 12px; opacity: .8; margin-right: 6px; }

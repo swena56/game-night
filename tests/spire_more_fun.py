@@ -97,7 +97,7 @@ g.act(a, {"type": "clear", "rings": g.puzzle["goal"], "combo": 1, "powers": []})
 g.act(a, {"type": "solved"})
 check("puzzle solved wins", r.phase == "over" and r.winner == a.id)
 
-r, g, (a, b) = game(n=2, obstacle=True)
+r, g, (a, b) = game(n=2, obstacle=True, board="tower")   # the ring needs the wrapping tower (flat is the default, #2443)
 check("the obstacle ring starts on the tower", "q" in a.g.rows)
 for seed in range(2):
     r, g, ps = game(n=3, seed=seed + 5, mode="marathon", obstacle=True)

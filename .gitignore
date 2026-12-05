@@ -17,3 +17,7 @@ tests/_*.js
 .claude/loop-queue.md
 .claude/feedback-queue/
 graphify-out/
+
+# a server started from the repo root (ROOMS_FILE override / stray logs)
+/rooms.pickle
+/srv*.log

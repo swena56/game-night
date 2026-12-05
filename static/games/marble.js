@@ -45,7 +45,9 @@ UI.marble = (() => {
     if (st.done) { st.x = c.goal[0] + 0.5; st.z = c.goal[1] + 0.5; }
     ghostPos = {};
   }
-  const courseKey = (m) => `${m.course.w}x${m.course.h}:${m.course.walls.join('')}:${JSON.stringify(m.course.flags)}:${JSON.stringify(m.course.holes)}:${JSON.stringify(m.course.gems)}:${JSON.stringify(m.course.boosts)}`;
+  // All course features matter: e.g. bridge rails and moving obstacles change a run even when
+  // the wall grid and checkpoints are identical. The version avoids matching older partial keys.
+  const courseKey = (m) => `v2:${JSON.stringify(m.course)}`;
   const raceKey = (m) => `${m.round}:${courseKey(m)}`;
   const ghostStorageKey = (key) => `marble.ghost:${key}`;
   function loadGhost(key) {
@@ -917,5 +919,5 @@ UI.marble = (() => {
   // (test hooks: where the marble is, and drop it straight on the goal)
   const testState = () => st && { t: performance.now() - st.t0, x: st.x, z: st.z, done: st.done, cp: st.cp, gems: st.gems.size, racing: performance.now() >= st.t0 };
   const testWarp = (x, z) => { if (st) { st.x = x; st.z = z; st.vx = st.vz = 0; } };
-  return { mount, render, unmount, fast, turnText, myMove, focus: true, testState, testWarp, _test: { gfx: () => gfx, st: () => st, clearLine: (...a) => clearLine(...a) } };
+  return { mount, render, unmount, fast, turnText, myMove, focus: true, testState, testWarp, _test: { gfx: () => gfx, st: () => st, courseKey, clearLine: (...a) => clearLine(...a) } };
 })();

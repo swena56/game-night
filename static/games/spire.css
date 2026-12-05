@@ -57,3 +57,12 @@ body.focus .spire-stage { height: max(240px, calc(var(--room) - 70px)); }
 .sp-opts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .sp-opts .on { outline: 2px solid var(--accent); }
 #spNext1, #spNext2 { opacity: .8; }
+/* #2035 / #2036 rival cards */
+.rival.down canvas { filter: grayscale(1); }
+.rival.leader { outline: 2px solid #ffd23f; box-shadow: 0 0 10px #ffd23f55; }
+/* a phone on its side: the narrow tower takes the full height and the pad stands beside it in two columns */
+body.land[data-land="side"] .spire-wrap { max-width: none; display: flex; justify-content: center; align-items: flex-start; gap: 12px; }
+body.land[data-land="side"] .spire-stage { flex: 0 1 auto; min-width: 0; }
+body.land[data-land="side"] .spire-stage.flat { height: calc(var(--room) - 6px); max-height: none; width: auto; margin: 0; }
+body.land[data-land="side"] .spire-stage:not(.flat) { flex: 1 1 auto; }
+body.land[data-land="side"] .sp-pad { flex: none; grid-template-columns: repeat(2, 52px); margin-top: 0; }

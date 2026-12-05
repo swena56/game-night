@@ -252,7 +252,12 @@ class Sumo(Game):
 
     def dash(self, i, now):
         s = self.saucers[i]
-        if self.stage != "play" or now < s.cool_until:
+        if self.stage != "play":
+            return
+        if now < s.cool_until:
+            if not s.out and not s.fall and now - getattr(s, "deny_at", 0.0) >= 0.35:
+                s.deny_at = now
+                self.event(now, "C", i, 1 if now < s.frozen_until else 0)
             return
         if s.out:  # 👻 a ghost drops a meteor where its cursor is
             if self.s.get("ghosts", True) and self.room.players.get(self.seats[i]):
@@ -261,6 +266,9 @@ class Sumo(Game):
                 s.cool_until = now + METEOR_COOL
             return
         if s.fall or now < s.frozen_until:
+            if not s.fall and not s.out and now - getattr(s, "deny_at", 0.0) >= 0.35:
+                s.deny_at = now
+                self.event(now, "C", i, 1)
             return
         if s.anchor:      # ⚓ the dash becomes a hard stop
             s.anchor = False
@@ -556,7 +564,7 @@ class Sumo(Game):
                         self.event(now, "s", i)
                     else:
                         s.fall = now
-                        self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
+                        self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 4.5 else -1)
                 continue
             d = math.hypot(s.x, s.y)
             # #2168.9 a save: over the rim and back without falling
@@ -580,27 +588,35 @@ class Sumo(Game):
                     self.event(now, "s", i)
                     continue
                 s.fall = now  # centre over the pit: down it goes
-                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
+                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 4.5 else -1)
                 continue
             if d <= self.radius - SAUCER * 0.2:
                 continue
-            seg = self.segment(s.x, s.y)
+            ang = math.atan2(s.y, s.x) % math.tau
+            seg_f = ang / math.tau * BUMPERS
+            seg = int(seg_f) % BUMPERS
+            frac = seg_f - int(seg_f)
+            hit_seg = seg if self.bumpers[seg] else (
+                (seg - 1) % BUMPERS if frac < 0.25 and self.bumpers[(seg - 1) % BUMPERS] else
+                (seg + 1) % BUMPERS if frac > 0.75 and self.bumpers[(seg + 1) % BUMPERS] else None
+            )
             nx, ny = s.x / d, s.y / d
             out = s.vx * nx + s.vy * ny
-            if (s.shield or self.bumpers[seg]) and out > 0:
-                # bounce back in: the shield pops, or the bumper shatters
-                s.vx -= (1 + BUMPER_KICK) * out * nx
-                s.vy -= (1 + BUMPER_KICK) * out * ny
+            if s.shield or hit_seg is not None:
+                # clamp inside the rim before evaluating falls so a shrink tick can't skip a bumper or shield (#1346)
                 s.x, s.y = nx * (self.radius - SAUCER * 0.2), ny * (self.radius - SAUCER * 0.2)
-                if s.shield:
-                    s.shield = False
-                    self.event(now, "s", i)
-                else:
-                    self.bumpers[seg] = False
-                    self.event(now, "b", seg)
+                if out > 0:
+                    s.vx -= (1 + BUMPER_KICK) * out * nx
+                    s.vy -= (1 + BUMPER_KICK) * out * ny
+                    if s.shield:
+                        s.shield = False
+                        self.event(now, "s", i)
+                    else:
+                        self.bumpers[hit_seg] = False
+                        self.event(now, "b", hit_seg)
             elif d > self.radius + SAUCER * 0.3:
                 s.fall = now  # centre past the rim: over it goes
-                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else -1)
+                self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 4.5 else -1)
 
     # -- power-ups
 
@@ -708,7 +724,7 @@ class Sumo(Game):
                 changed = True
                 r = self.room
                 p = r.players.get(self.seats[i])
-                by = s.hit_by if s.hit_by is not None and now - s.hit_at < 3 else None
+                by = s.hit_by if s.hit_by is not None and now - s.hit_at < 4.5 else None
                 q = r.players.get(self.seats[by]) if by is not None and by < len(self.seats) else None
                 if i < len(self.stats):
                     self.stats[i]["falls"] += 1

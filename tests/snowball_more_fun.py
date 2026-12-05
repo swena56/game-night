@@ -58,12 +58,22 @@ r, g, ps, t = fresh(map="creek")
 check("creek: an icy stream across the middle", g.ice and g.ice[2] > 8 and g.on_ice(5, 0) and not g.on_ice(0, 2))
 
 # --- practice range: bots never throw
+def count_bot_throws(g, t):
+    throws = []
+    throw = g.throw
+    def record_throw(i, *args, **kwargs):
+        result = throw(i, *args, **kwargs)
+        if result and i != 0:
+            throws.append(i)
+        return result
+    g.throw = record_throw
+    run(g, t, 8)
+    return throws
+
 r, g, ps, t = fresh(1, bots=2, foes="practice")
-t = run(g, t, 8)
-check("practice: no bot throws", not any(b[7] != 0 for b in g.balls) and g.kids[0].pips == 0, [b[7] for b in g.balls])
+check("practice: no bot throws", not count_bot_throws(g, t))
 r, g, ps, t = fresh(1, bots=2)
-t = run(g, t, 8)
-check("normal: bots do throw", g.kids[0].pips > 0 or g.kids[0].frozen_until > 0 or any(b[7] != 0 for b in g.balls))
+check("normal: bots do throw", bool(count_bot_throws(g, t)))
 
 # --- safety after a snow-in
 r, g, ps, t = fresh(2)

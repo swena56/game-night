@@ -24,6 +24,67 @@ function loadCatalog() {
     .catch(() => (catalog = fallbackCatalog()));
 }
 const playersText = (g) => (g.min === g.max ? `${g.min} players` : `${g.min}–${g.max} players`);
+// Curated configurations: estimates describe these exact settings, which the host can apply in one tap.
+// needsBot: the idea only works with a bot along (co-op waves), so it's hidden when the room is full and has none.
+const GROUP_IDEAS = [
+  { id: 'tictactoe', time: 'short', style: 'competitive', note: 'Classic, one game · usually a few minutes' },
+  { id: 'trivia', time: 'short', style: 'competitive', settings: { questions: 10, secs: 15 }, note: '10 questions, 15 seconds each · roughly 5 minutes' },
+  { id: 'snowball', time: 'short', style: 'competitive', settings: { mode: 'fight', time: 120 }, note: 'Snowball fight, 2-minute length' },
+  { id: 'snowball', time: 'short', style: 'coop', needsBot: true, settings: { mode: 'waves', time: 90 }, note: 'Co-op snow creatures, 90-second length · 3 waves, about 4½ minutes; add a bot' },
+  { id: 'snowball', time: 'long', style: 'coop', needsBot: true, settings: { mode: 'waves', time: 180 }, note: 'Co-op snow creatures, 3-minute length · 3 waves, up to 9 minutes; add a bot' },
+  { id: 'spire', time: 'long', style: 'competitive', settings: { mode: 'marathon' }, note: 'Marathon · 5 minutes, goals and no knock-outs' },
+  { id: 'spire', time: 'any', style: 'coop', settings: { mode: 'coop' }, note: 'Co-op · work together to clear rings; length varies' },
+  { id: 'marble', time: 'long', style: 'competitive', settings: { rounds: 5, limit: 90 }, note: '5 boards · up to 90 seconds per board, plus breaks' },
+];
+function groupIdeas(games, seated, time, style, hidden, available, hasBot = false) {
+  const seen = new Set(), byId = new Map(games.map(g => [g.id, g]));
+  return GROUP_IDEAS.flatMap((idea) => {
+    const g = byId.get(idea.id);
+    if (!g || seen.has(g.id) || hidden.includes(g.id) || !available(g) || seated < g.min || seated > g.max
+      || (idea.needsBot && !hasBot && seated >= g.max)
+      || (time !== 'any' && idea.time !== time) || (style !== 'any' && idea.style !== style)) return [];
+    seen.add(g.id);
+    return [{ game: g, note: idea.note, settings: idea.settings || null }];
+  });
+}
+// the host's "Use these settings": switch game first (a switch resets the settings), then apply the idea's options
+async function applyGroupIdea(game, settings) {
+  try {
+    if (S.gameId !== game.id) { pickedGame = game.id; await act('settings', { settings: { game: game.id } }); }
+    if (settings) await act('settings', { settings });
+    toast(`${game.icon} ${game.name} is set up: ready when you are.`);
+  } catch {}  // act() already showed why
+}
+function renderGroupIdeas(seated) {
+  const time = $('#recommendTime'), style = $('#recommendStyle'), box = $('#recommendGames');
+  const focused = document.activeElement?.closest?.('#recommendGames button');
+  const focusKey = focused && `${focused.dataset.game}:${focused.dataset.role}`;
+  const host = S.host === S.me.id;
+  const ideas = groupIdeas(S.games, seated, time.value, style.value, hiddenGames(), gameAvailable, S.players.some(p => p.bot && !p.spectator));
+  const signature = JSON.stringify([host, ideas.map(({ game, note }) => [game.id, game.name, game.icon, note])]);
+  if (box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.replaceChildren();
+  if (!ideas.length) { box.append(el('p', 'hint left', 'No suggestions match this group and those preferences. Try another choice or browse the library.')); return; }
+  for (const { game, note, settings } of ideas) {
+    const row = el('div', 'recommend-game');
+    const button = el('button', 'chip-btn', `${game.icon} ${game.name}`);
+    button.type = 'button';
+    button.dataset.game = game.id; button.dataset.role = 'pick';
+    button.onclick = () => chooseLobbyGame(game.id);
+    row.append(button, el('span', 'hint left', note));
+    if (host) {
+      const use = el('button', 'chip-btn recommend-apply', '✓ Set it up');
+      use.type = 'button';
+      use.dataset.game = game.id; use.dataset.role = 'apply';
+      use.setAttribute('aria-label', `Use these settings: ${game.name}, ${note}`);
+      use.onclick = () => applyGroupIdea(game, settings);
+      row.append(use);
+    }
+    box.append(row);
+  }
+  if (focusKey) box.querySelector(`[data-game="${focusKey.split(':')[0]}"][data-role="${focusKey.split(':')[1]}"]`)?.focus({ preventScroll: true });
+}
 // what kind of game a tile is, from its category (#189): card games sit on a playing card, dice games on a die,
 // word games on a letter tile (style.css .game-tile[data-cat]); the name is read out for screen readers
 const TILE_KINDS = { cards: 'card game', dice: 'dice game', words: 'word game' };
@@ -319,6 +380,15 @@ function keyClashRules(mode, secs) {
 
 const recSeats = (g) => Math.min(g.max, Math.max(g.min, (SOLO_BOTS[g.id] ?? 1) + 1));
 const sameVal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const BASIC_SETTINGS = 6;
+const foldOpen = {};  // which settings folders the player opened, kept across lobby redraws
+function foldGroup(id, title) {
+  const box = el('details', 'settings-fold'), sum = el('summary', '', title), inner = el('div', 'settings-fold-body');
+  box.dataset.fold = id; box.open = !!foldOpen[id];
+  box.ontoggle = () => { foldOpen[id] = box.open; };
+  box.append(sum, inner);
+  return { box, inner, count: el('span', 'hint', '') };
+}
 const isDefault = (f, settings = S.settings) => f.default === undefined || sameVal(settings[f.key], f.default);
 
 // arrow keys move between game tiles by where they sit on screen, across categories (#37)
@@ -453,6 +523,7 @@ function makeCourseCodeForm(roomCode) {
 
 function renderLobby() {
   const host = S.host === S.me.id;
+  $('#lobbyGuide').hidden = !host || (load('recentGames') || []).length > 0;
   const info = gameInfo();
   $('#lobbyCode').textContent = S.code;
   const publicBtn = $('#roomPublicBtn');
@@ -467,6 +538,7 @@ function renderLobby() {
   const pick = $('#gamePicker');
   const focused = document.activeElement?.closest?.('#gamePicker .game-tile')?.dataset.game;  // keep keyboard focus across redraws (#37)
   const seated = S.players.filter((p) => !p.spectator).length;
+  renderGroupIdeas(seated);
   // organising (#67, #98): favourites and lately played on top, families inside Cards and Dice, sorts, a name filter, "fits us"
   const onlyFits = !!load('pickerFits');
   $('#pickerFits').setAttribute('aria-pressed', onlyFits);
@@ -522,8 +594,9 @@ function renderLobby() {
   $('#pickerTools').classList.toggle('folded', pickerFolded); $('#pickerBar').classList.toggle('folded', pickerFolded); pick.classList.toggle('folded', pickerFolded);
   chosen.classList.toggle('folded', pickerFolded);
   if (pickerFolded) {
-    const change = el('button', 'change-game', '🔄 Change game');
-    change.title = 'Show all the games again';
+    const change = el('button', 'change-game');
+    change.append(el('span', 'cg-icon', '🔄'), el('span', 'cg-text', ' Change game'));
+    change.title = 'Show all the games again'; change.ariaLabel = 'Change game';
     change.onclick = () => { unfoldPicker(); pick.querySelector(`[data-game="${S.gameId}"]`)?.focus({ preventScroll: true }); };
     eye.after(change);
     if (focused || document.activeElement?.closest?.('#gamePicker')) change.focus({ preventScroll: true });  // keyboard users land on it
@@ -532,40 +605,48 @@ function renderLobby() {
   const family = CATEGORIES.find(([cat]) => cat === info.category)?.[1];
   $('#gameMeta').replaceChildren(...[family, `👥 ${playersText(info)}`].filter(Boolean).map((t) => el('span', 'meta-chip', t)));
   $('#howto').innerHTML = '';
-  for (const line of info.howto) $('#howto').append(el('li', '', line));
+  for (const line of info.howto || []) $('#howto').append(el('li', '', line));
 
   $('#playerCount').textContent = ` (${S.players.length})`;
   const ul = $('#lobbyPlayers'); ul.innerHTML = '';
   for (const p of S.players) {
     const li = el('li');
     const lt = lookTitle(p);
-    li.append(lookAvatar(p), mark(p, p.online), el('span', '', p.name + (p.id === S.me.id ? ' (you)' : '')));
-    if (lt) li.append(el('small', 'look-title', lt));
-    if (p.id === S.host) li.append(el('span', '', '👑'));
-    if (p.id === S.me.id && S.phase !== 'playing') {
-      const edit = el('button', 'ghost-btn', '✏️');
-      edit.title = edit.ariaLabel = 'Change your name or colour';
-      edit.onclick = editProfile;
-      li.append(edit);
-    }
-    if (p.spectator) li.append(el('span', 'hint', p.watching ? '👁 watching' : 'spectating'));
-    if (p.wish) li.append(el('span', 'hint', '🙏 ' + (gameInfo(p.wish)?.name || p.wish)));
+    // one row per player: who they are on the left, what you can do on the right (✕ always at the edge)
+    const who = el('span', 'p-who');
+    const line = el('span', 'p-name', p.name + (p.id === S.me.id ? ' (you)' : ''));
+    if (p.id === S.host) line.append(el('span', 'p-host', ' 👑'));
+    who.append(line);
+    const sub = [];
+    if (lt) sub.push(el('small', 'look-title', lt));
+    if (p.bot) sub.push(el('span', 'hint', `${p.bot} bot`));
+    if (p.spectator) sub.push(el('span', 'hint', p.watching ? '👁 watching' : 'spectating'));
+    if (p.wish) sub.push(el('span', 'hint', '🙏 ' + (gameInfo(p.wish)?.name || p.wish)));
+    if (p.played || p.points) sub.push(el('span', 'hint', `⭐ ${p.points}${p.wins ? ` · 🏆 ${p.wins}` : ''}`));
+    if (p.away) sub.push(el('span', 'hint', '📡 away'));
+    if (sub.length) { const s2 = el('span', 'p-sub'); s2.append(...sub); who.append(s2); }
+    li.append(lookAvatar(p), mark(p, p.online), who);
+    const acts = el('span', 'p-actions');
     if (p.id === S.me.id && !p.bot && S.phase === 'lobby') {  // sit out or take a seat (#71)
       const w = el('button', 'ghost-btn watch-btn', p.spectator ? '🙋 Play' : '👁 Watch');
       w.title = p.spectator ? 'Take a seat in the next game' : 'Sit out and watch the next games';
       w.onclick = () => quiet(act('watch', { on: !p.spectator }));
-      li.append(w);
+      acts.append(w);
     }
-    if (p.played || p.points) li.append(el('span', 'hint', `⭐ ${p.points}${p.wins ? ` · 🏆 ${p.wins}` : ''}`));
-    if (p.away) li.append(el('span', 'hint', '📡 away'));
-    if (p.bot) li.append(el('span', 'hint', `${p.bot} bot`));
+    if (p.id === S.me.id && S.phase !== 'playing') {
+      const edit = el('button', 'ghost-btn', '✏️');
+      edit.title = edit.ariaLabel = 'Change your name or colour';
+      edit.onclick = editProfile;
+      acts.append(edit);
+    }
     if (host && p.id !== S.me.id) {
       const x = el('button', 'ghost-btn', '✕');
       x.title = x.ariaLabel = p.bot ? 'Remove bot' : 'Remove player';
       x.onclick = async () => p.bot ? quiet(act('remove_bot', { bot: p.id }))
         : (await ask(`Remove ${p.name} from the room?`, { ok: 'Remove', danger: true })) && quiet(act('kick', { player: p.id }));
-      li.append(x);
+      acts.append(x);
     }
+    if (acts.childElementCount) li.append(acts);
     ul.append(li);
   }
 
@@ -575,6 +656,11 @@ function renderLobby() {
   const courseForm = S.gameId === 'putt' && !daily && previousForm?.dataset.room === S.code ? previousForm : null;
   for (const child of [...box.children]) if (child !== courseForm) child.remove();
   const fields = document.createDocumentFragment();
+  // (phone lobby) the first few game settings and anything changed show; the rest fold into "More options", and the
+  // room's own settings into "Room options", so Start isn't a long scroll away
+  const more = foldGroup('more', '⚙️ More options'), roomBox = foldGroup('room', '🏠 Room options');
+  let shown = 0;
+  const roomKeys = new Set(S.roomSettings.map((f) => f.key));
   for (const f of [...info.settings, ...S.roomSettings]) {
     if (darts && ['ends', 'wind'].includes(f.key)) continue;
     if (S.gameId === 'putt' && f.key === 'drill' && S.settings.course !== 'practice') continue;
@@ -589,7 +675,11 @@ function renderLobby() {
     if (f.options.some(([, l]) => [...String(l)].length > 23)) lab.classList.add('wide');
     sel.onchange = () => quiet(act('settings', { settings: { [f.key]: JSON.parse(sel.value) } }));
     if (!isDefault(f)) { lab.classList.add('changed'); lab.title = 'Changed from the default (' + (f.options.find(([v]) => sameVal(v, f.default))?.[1] ?? '?') + ')'; }
-    lab.append(sel); fields.append(lab);
+    lab.append(sel);
+    const target = wideLobby?.matches ? fields : roomKeys.has(f.key) ? roomBox.inner
+      : (shown < BASIC_SETTINGS || !isDefault(f) || f.key === 'mode') ? fields : more.inner;
+    if (target === fields) shown++;
+    target.append(lab);
     if (S.gameId === 'keyclash' && f.key === 'lesson') {
       fields.append(el('p', 'kc-lobby-rules', 'Everyone types the selected lesson words in each round. Mixed words keeps the regular stream.'));
     }
@@ -637,6 +727,10 @@ function renderLobby() {
     fields.append(el('p', 'hint putt-course-code',
       `Daily ${S.puttDaily?.date ?? ''} UTC · ${mode} · 3 mixed holes · 8-stroke limit · No timer or Long Shot discount`));
   }
+  for (const g of [more, roomBox]) if (g.inner.childElementCount) {
+    g.count.textContent = ` (${g.inner.querySelectorAll('select').length})`;
+    g.box.querySelector('summary').append(g.count); fields.append(g.box);
+  }
   box.insertBefore(fields, courseForm);
   if (S.gameId === 'putt' && !daily) {
     const form = courseForm ?? makeCourseCodeForm(S.code);
@@ -674,7 +768,11 @@ function renderLobby() {
     : hasBots ? "Remove computer players to start"
     : short ? `▶ Start — needs ${limits.min === limits.max ? limits.min : limits.min + '+'} players`
     : over ? `▶ Start — ${limits.max} players at most`
-    : emptySide ? 'Seat a typist on each team' : `▶ Start ${chosenInfo.icon} ${chosenInfo.name}`;
+    : emptySide ? 'Seat a typist on each team' : '';
+  if (chosenInfo && !$('#startBtn').textContent) {  // the name may be cut short on a phone; the icon and Start never are
+    $('#startBtn').append(`▶ Start ${chosenInfo.icon} `, el('span', 'start-name', chosenInfo.name));
+  }
+  $('#startBtn').ariaLabel = chosenInfo ? $('#startBtn').textContent : null;
   $('#startBtn').classList.toggle('blocked', short || over || hasBots || emptySide);
   $('#startBtn').disabled = hasBots || ((daily || drill) && over) || (S.gameId === 'keyclash' && (short || over || emptySide));
   renderLobbyPlaylist(host, seated);

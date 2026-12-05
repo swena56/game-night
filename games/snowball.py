@@ -26,6 +26,7 @@ import collections
 import math
 import random
 import time
+from types import SimpleNamespace
 
 from .base import Game, GameError
 
@@ -50,6 +51,8 @@ GIANT_MAX, GIANT_GROW = 1.0, 0.45   # a giant's size 0..1 grows this much per se
 GIANT_R = 0.55              # a full giant's radius, in front of you
 KNOCK_SECS = 1.6
 COUNTDOWN, EVENT_KEEP = 3.0, 0.6
+DRILL_TIME, DRILL_RESULT = 35.0, 6.0
+DRILL_GOALS = {"aim": 3, "cover": 2, "dodge": 2}
 # 🗺️ fields (#178): forts (x, y, horizontal), fresh-snow patches, the hill the crown sits on, and a frozen pond
 # (cx, cy, rx, ry) where you slide
 MAPS = {
@@ -154,6 +157,8 @@ class Kid:
 
 
 class Snowball(Game):
+    # Defaults also preserve games saved before the compact field setting.
+    aw, ah = AW, AH
     id = "snowball"
     solo_bots = 3
     category = "action"
@@ -166,6 +171,13 @@ class Snowball(Game):
         "Snowballs land where the target stood when they were thrown: a shadow shows where. Keep moving! Forts block throws at whoever hides behind them, and crumble. Snowed in lasts 3 s.",
         "⛄ Walk through fresh snow to roll a giant; run it into a rival to knock them flat. 🔥 Three snow-ins in a row is a streak; end someone's streak for +1.",
         "👑 More of you than rivals on the hill holds it (team-mates count together); level, the holder keeps filling at half speed (⚔️) until outnumbered. Nobody near it for 20 s and it moves on.",
+        "Optional pre-match drills teach aiming, sheltering or dodging with the same controls. Practice does not score; the match starts after the result.",
+        "Three-life rounds are free for all: everyone starts with three lives. A snow-in costs a life; survivors respawn elsewhere. First to two round wins takes the match.",
+        "Co-op snow creatures: humans defend together against bots through three timed waves, sharing five lives. Creatures need two hits; players need three. The Length applies to each wave. Add at least one bot.",
+        "Choose a scarf and snowball trail in the side panel; other players see your choices.",
+        "Optional buildable snowbanks: each player can place one in front of them; it blocks throws and crumbles without regrowing.",
+        "Capture the flag: steal the rival flag and carry it home while yours is home. Being snowed in or knocked flat returns it. Most captures wins; gifts and the crown are off.",
+        "Choose a compact field for a closer two-player fight; all four fields have a compact version.",
         "Most points when the clock runs out wins.",
     ]
     tip_lines = 3
@@ -184,38 +196,62 @@ class Snowball(Game):
     settings_schema = {
         "time": ("Length", [(120, "2 min"), (90, "90 s"), (180, "3 min")], 120),
         "giants": ("⛄ Giant snowballs", [(True, "On"), (False, "Off")], True),
+        "build": ("🏰 Build snowbanks", [(False, "Off"), (True, "One per player")], False),
+        "mode": ("Game mode", [("fight", "Snowball fight"), ("rounds", "🏆 Three-life rounds (free for all)"), ("flags", "🚩 Capture the flag"), ("waves", "☃️ Co-op snow creatures")], "fight"),
         "teams": ("Teams", [(False, "Everyone for themselves"), (True, "🔴🔵 Two teams")], False),
         "map": ("🗺️ Field", [("mix", "A different one each game"), ("meadow", "🏰 Fort Meadow"), ("village", "🏘️ Snow Village"),
                              ("pond", "⛸️ Frozen Pond"), ("creek", "🏞️ Frozen Creek")], "mix"),
+        "size": ("Field size", [("standard", "Standard"), ("compact", "Compact (best for two)")], "standard"),
         "extras": ("🎁 Gifts, 👑 crown & streaks", [(True, "On"), (False, "Off (classic)")], True),
         "aim": ("🎯 Aiming", [("auto", "Auto-aim"), ("manual", "Manual (stick lead)")], "auto"),
         # #2176
         "foes": ("🤖 Bots", [("normal", "Throw back"), ("practice", "🎯 Practice range: they run and dodge, never throw")], "normal"),
+        "drill": ("🎓 Before the match", [("off", "No drill"), ("aim", "🎯 Aiming drill"), ("cover", "🏰 Shelter drill"), ("dodge", "💨 Dodge drill")], "off"),
         "regrow": ("🏰 Forts", [(True, "Grow back"), (False, "Stay down once knocked down")], True),
     }
-    record_defaults = {"foes": "normal", "regrow": True}   # #2176
+    record_defaults = {"foes": "normal", "regrow": True, "mode": "fight", "size": "standard", "build": False, "drill": "off"}
     TEAM_NAMES = ("🔴 Red", "🔵 Blue")
+
+    def check_players(self, seated):
+        super().check_players(seated)
+        if self.s.get("mode") == "waves" and (not any(p.human() for p in seated) or not any(p.bot and not p.standin for p in seated)):
+            raise GameError("Co-op snow creatures needs at least one human and one bot.")
 
     def start(self, seated, rng):
         self.rng = rng
+        scale = 0.8 if self.s.get("size", "standard") == "compact" else 1.0
+        self.aw, self.ah = AW * scale, AH * scale
+        self.drill = self.s.get("drill", "off") if not getattr(self, "_drill_finished", False) else "off"
+        if self.drill not in DRILL_GOALS:
+            self.drill = "off"
+        self.drill_progress = [0] * len(seated)
+        self.drill_result_at = 0.0
         self.seats = [p.id for p in seated]
         n = len(seated)
         self.kids = []
         # 🔴🔵 teams (#126): seats alternate red, blue; each team starts on its own end of the field
-        self.teams = bool(self.s.get("teams", False)) and n >= 2
-        self.team = [i % 2 if self.teams else i for i in range(n)]
+        self.teams = self.s.get("mode") != "rounds" and (bool(self.s.get("teams", False)) or self.s.get("mode") in ("flags", "waves")) and n >= 2
+        if self.s.get("mode") == "waves":
+            # Keep the team assignment stable across the optional practice reset.
+            old_team = getattr(self, "team", None) if getattr(self, "_drill_finished", False) else None
+            self.team = old_team or [1 if getattr(p, "bot", None) and not getattr(p, "standin", False) else 0 for p in seated]
+        else:
+            self.team = [i % 2 if self.teams else i for i in range(n)]
         off = rng.random() * math.tau
         for i in range(n):
             if self.teams:
-                side, row, per = (-1 if i % 2 == 0 else 1), i // 2, (n + 1 - i % 2) // 2
-                y = (row + 0.5 - per / 2) * (AH * 1.5 / max(1, per))
-                self.kids.append(Kid(side * AW * 0.82, y))
+                side_id = self.team[i]
+                side = -1 if side_id == 0 else 1
+                peers = [j for j in range(n) if self.team[j] == side_id]
+                row, per = peers.index(i), len(peers)
+                y = (row + 0.5 - per / 2) * (self.ah * 1.5 / max(1, per))
+                self.kids.append(Kid(side * self.aw * 0.82, y))
                 self.kids[-1].fx = -side
             else:
                 a = off + math.tau * i / n
-                self.kids.append(Kid(math.cos(a) * AW * 0.8, math.sin(a) * AH * 0.75))
+                self.kids.append(Kid(math.cos(a) * self.aw * 0.8, math.sin(a) * self.ah * 0.75))
         # 🗺️ the field (#178): chosen, or a different one each game (not the last one played in this room)
-        m = self.s.get("map", "mix")
+        m = self.map if getattr(self, "_drill_finished", False) else self.s.get("map", "mix")
         if m not in MAPS:
             last = getattr(self.room, "_snow_map", None)
             m = rng.choice([k for k in MAPS if k != last] or list(MAPS))
@@ -225,10 +261,35 @@ class Snowball(Game):
             pass
         self.map = m
         mp = MAPS[m]
-        self.fort_xy, self.patch_xy, self.hill_xy, self.ice = list(mp["forts"]), list(mp["patches"]), mp["hill"], mp["ice"]
-        self.extras = bool(self.s.get("extras", True))
+        self.fort_xy = [(x * scale, y * scale, horizontal) for x, y, horizontal in mp["forts"]]
+        self.patch_xy = [(x * scale, y * scale) for x, y in mp["patches"]]
+        self.hill_xy = tuple(v * scale for v in mp["hill"])
+        self.ice = tuple(v * scale for v in mp["ice"]) if mp["ice"] else None
+        self.round_mode = self.s.get("mode") == "rounds" and self.drill == "off"
+        self.round_no = 1
+        for kid in self.kids:
+            kid.lives = 3
+            kid.respawn_at = 0.0
+        self.flag_mode = self.s.get("mode") == "flags" and self.drill == "off" and self.teams
+        self.wave_mode = self.s.get("mode") == "waves" and self.drill == "off" and self.teams
+        self.wave = 1
+        self.wave_kills = 0
+        self.wave_lives = 5
+        self.wave_target = max(2, 2 * sum(side == 1 for side in self.team))
+        self.flag_homes = [(-self.aw + 1.0, 0.0), (self.aw - 1.0, 0.0)]
+        self.flag_carriers = [-1, -1]  # indexed by flag owner; -1 means at home
+        self.flag_scores = [0, 0]
+        self.extras = bool(self.s.get("extras", True)) and self.drill == "off" and not self.flag_mode and not self.wave_mode and not self.round_mode
         self.forts = [FORT_HP] * len(self.fort_xy)
         self.fort_down = [0.0] * len(self.fort_xy)
+        self.bank_start = len(self.fort_xy)
+        self.bank_built = [False] * n
+        self.bank_slots = bool(self.s.get("build", False))
+        self.build_enabled = self.bank_slots and self.drill == "off"
+        if self.bank_slots:
+            self.fort_xy.extend([(0.0, 0.0, 1)] * n)
+            self.forts.extend([0] * n)
+            self.fort_down.extend([0.0] * n)
         self.patches = [1.0] * len(self.patch_xy)  # fresh snow left in each patch, 0..1
         self.balls = []                            # [x0, y0, x1, y1, t0, t1, big, by, fort index or -1, id, kind]
         self.gifts, self.decoys, self.slush = [], [], []   # [id, x, y, kind]; [id, x, y, owner, hp, until]; [x, y, until, owner]
@@ -244,6 +305,8 @@ class Snowball(Game):
         self.bot_hill = [False] * n
         self.ball_id = 0
         self.events, self.ev_seq = [], 0
+        self.dodge_history, self.dodge_candidates, self.best_dodge = [], {}, None
+        self.dodge_sample_at = 0.0
         self.bot_next = [0.0] * n
         self.frozen_ever = [False] * n
         r = self.room
@@ -252,13 +315,22 @@ class Snowball(Game):
         now = time.time()
         self.stage = "countdown"
         self.go_at = now + COUNTDOWN
-        self.end_at = self.go_at + int(self.s.get("time", 120))
+        self.end_at = self.go_at + (DRILL_TIME if self.drill != "off" else int(self.s.get("time", 120)))
         self.gift_at = self.go_at + GIFT_FIRST if self.extras else math.inf
         self.gift_next, self.overtime, self.heap = None, False, (0.0, 0.0) if self.extras else None
         self.crown_at = self.go_at + int(self.s.get("time", 120)) / 2 if self.extras else math.inf
         self.last = now
         self.acc = 0.0
         self.frames = 0
+        if self.drill != "off":
+            r.add_log("🎓 Practice drill: no match points. The match starts after the results.", "big")
+            return
+        if self.round_mode:
+            r.add_log("🏆 Three-life rounds: each snow-in costs a life. Survive to win the round; first to two rounds wins.", "big")
+        if self.wave_mode:
+            r.add_log("☃️ Defend together: snow in the creatures to clear three waves. Five shared snow-ins ends the defense.", "big")
+        if self.flag_mode:
+            r.add_log("🚩 Capture the flag: steal the rival flag and carry it to your base. Knocked flat or snowed in returns it.", "big")
         where = f" on {MAPS[m]['name']}"
         if self.teams:
             roster = lambda t: ", ".join(self.name_of(i) for i in range(n) if self.team[i] == t)  # noqa: E731
@@ -312,6 +384,8 @@ class Snowball(Game):
         return self.side(i) != self.side(j)
 
     def team_points(self, t):
+        if getattr(self, "flag_mode", False):
+            return self.flag_scores[t]
         return sum(k.points for i, k in enumerate(self.kids) if self.side(i) == t and self.active(i))
 
     def pl(self, i):
@@ -323,7 +397,7 @@ class Snowball(Game):
 
     def active(self, i):
         p = self.pl(i)
-        return bool(p and not p.eliminated)
+        return bool(p and not p.eliminated and (not getattr(self, "round_mode", False) or getattr(self.kids[i], "lives", 3) > 0))
 
     def crowd(self):
         """👑 a big game: a level hill keeps counting (slowly) for whoever held it."""
@@ -340,8 +414,13 @@ class Snowball(Game):
 
     def on_input(self, p, a):
         i = self.seat(p)
-        if i is None or p.eliminated:
-            raise GameError("You're watching this game.")
+        if i is None or p.eliminated or not self.active(i):
+            raise GameError("You're watching this round.")
+        if "skip_drill" in a:
+            if a["skip_drill"] is not True or p.id != self.room.host or getattr(self, "drill", "off") == "off":
+                raise GameError("Only the host can skip the drill.")
+            self.finish_drill(time.time())
+            return
         k = self.kids[i]
         sx, sy = a.get("sx"), a.get("sy")
         if sx is not None or sy is not None:
@@ -351,6 +430,17 @@ class Snowball(Game):
             if m > 1:
                 sx, sy = sx / m, sy / m
             k.sx, k.sy = sx, sy
+        if "cosmetic" in a:
+            look = a["cosmetic"]
+            if not isinstance(look, dict) or set(look) != {"scarf", "trail"} or any(type(look[key]) is not int or not 0 <= look[key] <= 3 for key in ("scarf", "trail")):
+                raise GameError("Bad snow outfit.")
+            k.scarf, k.trail = look["scarf"], look["trail"]
+        if "build" in a:
+            if a["build"] is not True:
+                raise GameError("Bad build request.")
+            now = time.time()
+            if not self.build_bank(i, now):
+                self.event(now, "bankfail", i)
         if a.get("use") is not None:
             if a.get("use") is not True:
                 raise GameError("Bad gift.")
@@ -361,14 +451,16 @@ class Snowball(Game):
                 raise GameError("Bad throw.")
             now = time.time()
             if t == "down":
-                if not k.pack_at:
+                if not k.pack_at and self.can_act(k, now) and k.ammo > 0 and now >= k.cool_until:
                     k.pack_at = now
             elif t == "cancel":
                 k.pack_at = 0.0
             else:
-                big = t == "up" and k.pack_at and now - k.pack_at >= BIG_HOLD
+                was_packing = bool(k.pack_at)
+                big = t == "up" and was_packing and now - k.pack_at >= BIG_HOLD
                 k.pack_at = 0.0
-                self.throw(i, now, bool(big))
+                if t == "tap" or was_packing:
+                    self.throw(i, now, bool(big))
 
     # -- the field
 
@@ -396,7 +488,8 @@ class Snowball(Game):
         k = self.kids[i]
         best, best_s = None, 1e9
         cands = [(o.x, o.y, 1.0) for j, o in enumerate(self.kids) if j != i and self.active(j) and self.foes(i, j)]
-        cands += [(d[1], d[2], 2.2 if smart and d[4] < DECOY_HP else DECOY_PULL) for d in self.decoys if self.foes(i, d[3])]
+        seen = getattr(k, "seen_decoys", set()) if smart else set()
+        cands += [(d[1], d[2], 4.0 if d[0] in seen else DECOY_PULL) for d in self.decoys if self.foes(i, d[3])]
         for x, y, pull in cands:
             dx, dy = x - k.x, y - k.y
             d = math.hypot(dx, dy) or 1e-6
@@ -411,14 +504,14 @@ class Snowball(Game):
         k = self.kids[i]
         if not self.can_act(k, now) or now < k.cool_until or (k.ammo <= 0 and not kind):
             return False
-        if self.s.get("foes") == "practice" and self.pl(i) and self.pl(i).bot:   # 🎯 practice range: targets don't throw
+        if (getattr(self, "drill", "off") == "aim" or (getattr(self, "drill", "off") == "off" and not getattr(self, "wave_mode", False) and self.s.get("foes") == "practice")) and self.pl(i) and self.pl(i).bot:   # 🎯 practice range: targets don't throw
             return False
         if at is None:
             at = None if self.s.get("aim") == "manual" else self.aim_point(i)
             if at is None:
                 at = (k.x + k.fx * MISS_RANGE, k.y + k.fy * MISS_RANGE)
-        x1 = max(-AW, min(AW, at[0]))
-        y1 = max(-AH, min(AH, at[1]))
+        x1 = max(-self.aw, min(self.aw, at[0]))
+        y1 = max(-self.ah, min(self.ah, at[1]))
         if not kind:
             k.ammo -= 1
             if k.ammo < AMMO and k.reload_at <= now:
@@ -428,6 +521,13 @@ class Snowball(Game):
         d = math.hypot(dx, dy)
         if d > 0.1:
             k.fx, k.fy = dx / d, dy / d
+        # Remember the intended landing target and its position for the practice drills.
+        candidates = [j for j, other in enumerate(self.kids)
+                      if j != i and self.active(j) and self.foes(i, j)] if getattr(self, "drill", "off") != "off" else []
+        target = min(candidates, key=lambda j: math.hypot(self.kids[j].x - x1, self.kids[j].y - y1), default=None)
+        if target is not None and math.hypot(self.kids[target].x - x1, self.kids[target].y - y1) > (BIG_SPLASH if big else SPLASH) + BODY * 0.5:
+            target = None
+        target_start = (self.kids[target].x, self.kids[target].y) if target is not None else None
         # a fort between you and the landing spot takes the hit if the target is sheltering close behind it
         fort = -1
         best = 2.0
@@ -435,15 +535,45 @@ class Snowball(Game):
             if self.forts[fi] <= 0:
                 continue
             t = seg_hits_rect(k.x, k.y, x1, y1, fort_rect(f), 0.1)
-            if t is not None and t > 0.05 and d * (1 - t) < 1.8 and t < best:
+            toward = (f[0] - k.x) * dx + (f[1] - k.y) * dy > 0
+            if t is not None and (t > 0 or toward) and d * (1 - t) < 1.8 and t < best:
                 best, fort = t, fi
         if fort >= 0:
             x1, y1 = k.x + dx * best, k.y + dy * best
             d *= best
         self.ball_id += 1
         fly = (FLIGHT[0] + d * FLIGHT[1]) * (ICE_FLIGHT if kind == 1 else 1.0)
-        self.balls.append([round(k.x, 2), round(k.y, 2), round(x1, 2), round(y1, 2), now, now + fly, big, i, fort, self.ball_id, kind])
+        self.balls.append([round(k.x, 2), round(k.y, 2), round(x1, 2), round(y1, 2), now, now + fly, big, i, fort, self.ball_id, kind, target, target_start])
         self.event(now, "throw", i, int(big), kind)
+        return True
+
+    def build_bank(self, i, now):
+        """Place one destructible bank per player, without trapping anyone."""
+        if not getattr(self, "build_enabled", False) or self.bank_built[i] or not self.can_act(self.kids[i], now):
+            return False
+        kid = self.kids[i]
+        horizontal = int(abs(kid.fy) >= abs(kid.fx))
+        x, y = kid.x + kid.fx * 1.35, kid.y + kid.fy * 1.35
+        fort = (round(x, 2), round(y, 2), horizontal)
+        x0, y0, x1, y1 = fort_rect(fort)
+        if x0 < -self.aw + .2 or x1 > self.aw - .2 or y0 < -self.ah + .2 or y1 > self.ah - .2:
+            return False
+        if any(self.active(j) and seg_hits_rect(other.x, other.y, other.x, other.y, (x0, y0, x1, y1), BODY + .1) is not None for j, other in enumerate(self.kids)):
+            return False
+        for fi, existing in enumerate(self.fort_xy):
+            if self.forts[fi] <= 0:
+                continue
+            a, b, c, d = fort_rect(existing)
+            if x0 < c + .2 and x1 > a - .2 and y0 < d + .2 and y1 > b - .2:
+                return False
+        if getattr(self, "flag_mode", False) and any(seg_hits_rect(x, y, x, y, (x0, y0, x1, y1), 1.0) is not None for x, y in self.flag_homes):
+            return False
+        fi = self.bank_start + i
+        self.fort_xy[fi] = fort
+        self.forts[fi] = FORT_HP
+        self.bank_built[i] = True
+        self.event(now, "bank", fi, x, y)
+        self.room.add_log(f"🏰 {self.name_of(i)} builds a snowbank.")
         return True
 
     def use(self, i, now):
@@ -453,8 +583,8 @@ class Snowball(Game):
             return False
         kind = k.item
         if kind == "decoy":
-            x = max(-AW + BODY, min(AW - BODY, k.x + k.fx * 0.9))
-            y = max(-AH + BODY, min(AH - BODY, k.y + k.fy * 0.9))
+            x = max(-self.aw + BODY, min(self.aw - BODY, k.x + k.fx * 0.9))
+            y = max(-self.ah + BODY, min(self.ah - BODY, k.y + k.fy * 0.9))
             self.decoys = [d for d in self.decoys if d[3] != i]   # one each
             self.item_id += 1
             self.decoys.append([self.item_id, round(x, 2), round(y, 2), i, DECOY_HP, now + DECOY_T])
@@ -470,6 +600,14 @@ class Snowball(Game):
     def frame(self, now):
         """Advance to `now`. Returns True when every viewer needs a full view."""
         if self.room.phase != "playing":
+            return False
+        if getattr(self, "drill", "off") != "off" and self.stage == "result":
+            if now >= self.drill_result_at:
+                self.begin_match()
+                return True
+            self.frames += 1
+            if self.frames % 2 == 0:
+                self.broadcast(now)
             return False
         if self.stage == "countdown":
             if now >= self.go_at:
@@ -488,11 +626,27 @@ class Snowball(Game):
         self.acc = 0.0
         for i, pid in enumerate(self.seats):
             p = self.room.players.get(pid)
-            if p and p.bot and not p.eliminated:
+            if p and p.bot and self.active(i):
                 self.bot_think(i, p.bot, now)
         self.move(dt, now)
         self.land(now)
         self.tick_world(dt, now)
+        if getattr(self, "round_mode", False):
+            if self.tick_rounds(now):
+                return True
+            self.broadcast(now)
+            return False
+        if getattr(self, "wave_mode", False):
+            if self.tick_waves(now):
+                return True
+            self.broadcast(now)
+            return False
+        if getattr(self, "flag_mode", False):
+            self.tick_flags(now)
+        if getattr(self, "drill", "off") != "off" and now >= self.end_at:
+            self.finish_drill(now)
+            self.broadcast(now)
+            return True
         if now >= self.end_at or (getattr(self, "overtime", False) and self.leader() is not None):
             if not getattr(self, "overtime", False) and now >= self.end_at and self.leader() is None:
                 self.overtime = True   # #2176.19 level at the bell: the next point wins
@@ -507,10 +661,15 @@ class Snowball(Game):
         return False
 
     def move(self, dt, now):
-        giants = self.s.get("giants", True)
+        giants = self.s.get("giants", True) and getattr(self, "drill", "off") == "off"
         for i, k in enumerate(self.kids):
             if not self.active(i):
                 continue
+            if getattr(k, "respawn_at", 0) and now >= k.respawn_at:
+                k.x, k.y = self.respawn_spot(i)
+                k.vx = k.vy = k.sx = k.sy = 0.0
+                k.respawn_at = 0.0
+                self.event(now, "respawn", i)
             if k.pack_at and now - k.pack_at > 3.0:   # a button held down too long throws itself
                 k.pack_at = 0.0
                 self.throw(i, now, True)
@@ -530,8 +689,8 @@ class Snowball(Game):
             if math.hypot(k.sx, k.sy) > 0.2 and self.can_act(k, now):
                 m = math.hypot(k.sx, k.sy)
                 k.fx, k.fy = k.sx / m, k.sy / m
-            k.x = max(-AW + BODY, min(AW - BODY, k.x))
-            k.y = max(-AH + BODY, min(AH - BODY, k.y))
+            k.x = max(-self.aw + BODY, min(self.aw - BODY, k.x))
+            k.y = max(-self.ah + BODY, min(self.ah - BODY, k.y))
             for fi, f in enumerate(self.fort_xy):
                 if self.forts[fi] > 0:
                     self.push_out(k, fort_rect(f))
@@ -569,9 +728,21 @@ class Snowball(Game):
                     if math.hypot(b.x - gx, b.y - gy) < BODY + GIANT_R * a.giant:
                         giant_hits.append((i, j, gx, gy))
                         break
+        # Body separation can push a kid into a fort or beyond the field.
+        for i, k in enumerate(self.kids):
+            if not self.active(i):
+                continue
+            for fi, f in enumerate(self.fort_xy):
+                if self.forts[fi] > 0:
+                    self.push_out(k, fort_rect(f))
+            k.x = max(-self.aw + BODY, min(self.aw - BODY, k.x))
+            k.y = max(-self.ah + BODY, min(self.ah - BODY, k.y))
+        if getattr(self, "drill", "off") == "off":
+            self.record_giant_dodges(now, giant_hits)
         for i, j, gx, gy in giant_hits:   # (#1287) apply after scanning all seats so head-on clashes are symmetric
             a, b = self.kids[i], self.kids[j]
             b.knock_until = now + KNOCK_SECS
+            b.pack_at = 0.0  # a knockdown cancels an in-progress throw
             b.vx, b.vy = a.fx * 7, a.fy * 7
             self.event(now, "flat", j, i, round(gx, 2), round(gy, 2))
             self.room.add_log(f"⛄ {self.name_of(i)} flattens {self.name_of(j)} with a giant snowball!", "power")
@@ -579,6 +750,46 @@ class Snowball(Game):
                 self.award(self.seats[i], "avalanche")
             self.hit(j, i, 2, now)
             a.giant = 0.0
+
+    def record_giant_dodges(self, now, hits):
+        """Keep a short server-recorded approach for the closest completed near miss."""
+        if not hasattr(self, "dodge_history"):  # saves from before the replay feature
+            self.dodge_history, self.dodge_candidates, self.best_dodge, self.dodge_sample_at = [], {}, None, 0.0
+        def snapshot():
+            return [now, [[round(k.x, 2), round(k.y, 2), round(k.fx, 2), round(k.fy, 2), round(k.giant, 2)] for k in self.kids]]
+        if now >= self.dodge_sample_at:
+            self.dodge_history.append(snapshot())
+            self.dodge_history = [frame for frame in self.dodge_history if now - frame[0] <= 2.0]
+            self.dodge_sample_at = now + 0.1
+        hit_pairs = {(i, j) for i, j, _, _ in hits}
+        for pair in hit_pairs:
+            self.dodge_candidates.pop(pair, None)
+        for i, attacker in enumerate(self.kids):
+            if not self.active(i) or attacker.giant < .5:
+                continue
+            gx = attacker.x + attacker.fx * (BODY + GIANT_R * attacker.giant)
+            gy = attacker.y + attacker.fy * (BODY + GIANT_R * attacker.giant)
+            for j, target in enumerate(self.kids):
+                if (i, j) in hit_pairs or i == j or not self.active(j) or not self.foes(i, j) or not self.can_act(target, now):
+                    continue
+                gap = math.hypot(target.x - gx, target.y - gy) - BODY - GIANT_R * attacker.giant
+                if 0 <= gap <= 1.0 and math.hypot(target.vx, target.vy) > .6:
+                    old = self.dodge_candidates.get((i, j))
+                    if old is None or gap < old["gap"]:
+                        history = self.dodge_history + [snapshot()]
+                        start = history[0][0]
+                        frames = [[round(t - start, 2), positions[i], positions[j]] for t, positions in history]
+                        self.dodge_candidates[(i, j)] = {"attacker": i, "target": j, "gap": gap, "frames": frames}
+        for pair, candidate in list(self.dodge_candidates.items()):
+            i, j = pair
+            attacker, target = self.kids[i], self.kids[j]
+            gx = attacker.x + attacker.fx * (BODY + GIANT_R * attacker.giant)
+            gy = attacker.y + attacker.fy * (BODY + GIANT_R * attacker.giant)
+            gap = math.hypot(target.x - gx, target.y - gy) - BODY - GIANT_R * attacker.giant
+            if not self.active(i) or not self.active(j) or attacker.giant < .5 or gap > 1.3:
+                if self.best_dodge is None or candidate["gap"] < self.best_dodge["gap"]:
+                    self.best_dodge = candidate
+                del self.dodge_candidates[pair]
 
     def on_ice(self, x, y):
         if not self.ice:
@@ -621,6 +832,9 @@ class Snowball(Game):
                 continue
             heavy = big or kind == 1
             if fort >= 0 and self.forts[fort] > 0:
+                target = b[11] if len(b) > 11 else None
+                if getattr(self, "drill", "off") == "cover" and target is not None:
+                    self.drill_progress[target] += 1
                 self.forts[fort] = max(0, self.forts[fort] - (2 if heavy else 1))
                 self.event(now, "fort", fort, x1, y1, int(big))
                 if self.forts[fort] == 0:
@@ -637,6 +851,15 @@ class Snowball(Game):
                 dec[4] -= 2 if heavy else 1
                 owner = self.kids[dec[3]]
                 owner.soaks += 1
+                # Hard bots recognise a decoy only after seeing it absorb a throw.
+                for observer, kid in enumerate(self.kids):
+                    player = self.pl(observer)
+                    if (player and player.bot == "hard" and self.active(observer)
+                            and self.foes(observer, dec[3])
+                            and (observer == by or math.hypot(kid.x - x1, kid.y - y1) <= 8.0)):
+                        if not hasattr(kid, "seen_decoys"):
+                            kid.seen_decoys = set()
+                        kid.seen_decoys.add(dec[0])
                 self.event(now, "soak", dec[0], x1, y1, int(heavy))
                 if owner.soaks == 3 and self.pl(dec[3]):
                     self.award(self.seats[dec[3]], "decoy")
@@ -663,7 +886,16 @@ class Snowball(Game):
                     self.event(now, "hit", j, by, x1, y1, int(big), kind)
                     if kind == 1:
                         o.chill_until = now + CHILL
+                    if getattr(self, "drill", "off") == "aim":
+                        self.drill_progress[by] += 1
                     self.hit(j, by, 2 if heavy else 1, now)
+            target = b[11] if len(b) > 11 else None
+            start = b[12] if len(b) > 12 else None
+            if (getattr(self, "drill", "off") == "dodge" and target is not None and start is not None
+                    and self.active(target) and now >= self.kids[target].frozen_until + SAFE_AFTER
+                    and math.hypot(self.kids[target].x - start[0], self.kids[target].y - start[1]) >= 0.6
+                    and math.hypot(self.kids[target].x - x1, self.kids[target].y - y1) >= reach + BODY * 0.5):
+                self.drill_progress[target] += 1
             if not hit and not deflected and kind != 2:
                 self.event(now, "splat", x1, y1, int(big))
                 for j in close:   # it came down beside them and missed: a dodge
@@ -672,19 +904,49 @@ class Snowball(Game):
 
     def hit(self, j, by, n, now):
         o = self.kids[j]
+        if getattr(self, "round_mode", False):
+            o.pips += n
+            self.kids[by].hits += 1
+            if o.pips >= PIPS:
+                o.pips = 0
+                o.lives = max(0, o.lives - 1)
+                o.frozen_until = now + FROZEN
+                o.pack_at = o.giant = 0.0
+                o.respawn_at = o.frozen_until if o.lives else 0.0
+                self.event(now, "frozen", j, by)
+                self.room.add_log(f"❄️ {self.name_of(j)} has {o.lives} {'life' if o.lives == 1 else 'lives'} left.")
+            return
+        if getattr(self, "drill", "off") != "off":
+            o.pips += n
+            if o.pips >= PIPS:
+                o.pips = 0
+                o.frozen_until = now + FROZEN
+                o.pack_at = 0.0
+                self.event(now, "frozen", j, by)
+            return
         o.pips += n
         o.hit_by = {t: at for t, at in (getattr(o, "hit_by", None) or {}).items() if now - at < ASSIST_T}
         o.hit_by[by] = now
         self.kids[by].hits += 1
-        self.crown_hit(j, by, n, o.pips >= PIPS, now)
-        if o.pips >= PIPS:
+        hit_limit = 2 if getattr(self, "wave_mode", False) and self.side(j) == 1 else PIPS
+        self.crown_hit(j, by, n, o.pips >= hit_limit, now)
+        if o.pips >= hit_limit:
             o.pips = 0
             o.frozen_until = now + FROZEN
             o.pack_at = 0.0
             o.giant = 0.0
             self.frozen_ever[j] = True
             k = self.kids[by]
-            k.points += 1
+            if getattr(self, "wave_mode", False):
+                if self.side(j) == 1 and self.side(by) == 0:
+                    self.wave_kills += 1
+                    k.points += 1
+                elif self.side(j) == 0 and self.side(by) == 1:
+                    self.wave_lives = max(0, self.wave_lives - 1)
+                self.event(now, "frozen", j, by)
+                return
+            if not getattr(self, "flag_mode", False):
+                k.points += 1
             for t in o.hit_by:   # 🤝 the others who'd hit them lately (not the finisher, never their own side)
                 if t != by and self.foes(t, j):
                     self.kids[t].assists = getattr(self.kids[t], "assists", 0) + 1
@@ -692,6 +954,8 @@ class Snowball(Game):
             o.hit_by = {}
             self.event(now, "frozen", j, by)
             self.room.add_log(f"❄️ {self.name_of(by)} snows in {self.name_of(j)}!", "power")
+            if getattr(self, "flag_mode", False):
+                return
             if not self.extras:
                 pts = k.points
                 if pts and pts % 5 == 0:
@@ -725,6 +989,8 @@ class Snowball(Game):
                     k.heap_at = now + HEAP_EVERY
                     k.reload_at = now + RELOAD if k.ammo < AMMO else 0.0
         for fi in range(len(self.fort_xy)):
+            if fi >= getattr(self, "bank_start", len(self.fort_xy)):
+                continue  # built banks never regrow
             if not self.s.get("regrow", True):
                 break
             if self.forts[fi] <= 0 and now - self.fort_down[fi] > FORT_REGROW:
@@ -744,8 +1010,9 @@ class Snowball(Game):
     def gift_spot(self):
         rng = self.rng
         for _ in range(40):
-            x, y = rng.uniform(-AW + 1.2, AW - 1.2), rng.uniform(-AH + 1.2, AH - 1.2)
-            if any(seg_hits_rect(x, y, x, y, fort_rect(f), 0.7) is not None for f in self.fort_xy):
+            x, y = rng.uniform(-self.aw + 1.2, self.aw - 1.2), rng.uniform(-self.ah + 1.2, self.ah - 1.2)
+            if any(seg_hits_rect(x, y, x, y, fort_rect(f), 0.7) is not None
+                   for fi, f in enumerate(self.fort_xy) if self.forts[fi] > 0):
                 continue
             if any(math.hypot(k.x - x, k.y - y) < 2.2 for i, k in enumerate(self.kids) if self.active(i)):
                 continue
@@ -794,12 +1061,17 @@ class Snowball(Game):
         """👑 a new hill (#183): clear of forts and the walls, at least CROWN_HOP from the last one, and away from
         everyone (no one gets it for free); a few candidates, the emptiest wins."""
         rng, (ox, oy) = self.rng, self.hill_xy
+        hop = CROWN_HOP * (self.aw / AW)
         best = None
         for _ in range(80):
-            x, y = rng.uniform(-AW + HILL_R + 0.8, AW - HILL_R - 0.8), rng.uniform(-AH + HILL_R + 0.8, AH - HILL_R - 0.8)
-            if math.hypot(x - ox, y - oy) < CROWN_HOP:
+            x, y = rng.uniform(-self.aw + HILL_R + 0.8, self.aw - HILL_R - 0.8), rng.uniform(-self.ah + HILL_R + 0.8, self.ah - HILL_R - 0.8)
+            if math.hypot(x - ox, y - oy) < hop:
                 continue
-            if any(seg_hits_rect(x, y, x, y, fort_rect(f), HILL_R * 0.75) is not None for f in self.fort_xy):
+            if any(seg_hits_rect(x, y, x, y, fort_rect(f), HILL_R * 0.75) is not None for fi, f in enumerate(self.fort_xy) if self.forts[fi] > 0):
+                continue
+            if any(math.hypot(x - px, y - py) < HILL_R + PATCH_R for px, py in self.patch_xy):
+                continue
+            if any(math.hypot(x - sx, y - sy) < HILL_R + SLUSH_R for sx, sy, until, _ in self.slush if until > time.time()):
                 continue
             room = min([math.hypot(k.x - x, k.y - y) for i, k in enumerate(self.kids) if self.active(i)] or [9.0])
             score = min(room, 5.0) + rng.random()
@@ -807,7 +1079,27 @@ class Snowball(Game):
                 best = (score, round(x, 2), round(y, 2))
             if best[0] >= 5.0:
                 break
-        return (best[1], best[2]) if best else (0.0, 0.0) if math.hypot(ox, oy) >= CROWN_HOP else (-ox, -oy)
+        if best is None:
+            # Crowded fields can defeat random sampling even when a safe spot
+            # exists. Search a fixed grid before falling back to the old hill.
+            for min_hop in (hop, hop * .75, hop * .5, 1.0):
+                for ix in range(-16, 17):
+                    for iy in range(-10, 11):
+                        x, y = ix * 0.5, iy * 0.5
+                        if abs(x) > self.aw - HILL_R - 0.8 or abs(y) > self.ah - HILL_R - 0.8 or math.hypot(x - ox, y - oy) < min_hop:
+                            continue
+                        if any(seg_hits_rect(x, y, x, y, fort_rect(f), HILL_R * 0.75) is not None for fi, f in enumerate(self.fort_xy) if self.forts[fi] > 0):
+                            continue
+                        if any(math.hypot(x - px, y - py) < HILL_R + PATCH_R for px, py in self.patch_xy):
+                            continue
+                        if any(math.hypot(x - sx, y - sy) < HILL_R + SLUSH_R for sx, sy, until, _ in self.slush if until > time.time()):
+                            continue
+                        room = min([math.hypot(k.x - x, k.y - y) for i, k in enumerate(self.kids) if self.active(i)] or [9.0])
+                        if best is None or room > best[0]:
+                            best = (room, x, y)
+                if best is not None:
+                    break
+        return (best[1], best[2]) if best else self.hill_xy
 
     def move_crown(self, now):
         """👑 off to a new hill: it shows where at once and lands CROWN_MOVE s later."""
@@ -830,6 +1122,8 @@ class Snowball(Game):
                 return
             self.hill_xy, self.crown_move_at, self.crown_from, self.crown_seen = self.crown_next, 0.0, None, now
             self.event(now, "crownland", self.hill_xy[0], self.hill_xy[1])
+        for side in self.crown_bank:
+            self.crown_bank[side] = max(0.0, self.crown_bank[side] - dt * BANK_FADE)
         hx, hy = self.hill_xy
         inside = [i for i, k in enumerate(self.kids) if self.active(i) and self.can_act(k, now) and math.hypot(k.x - hx, k.y - hy) < HILL_R]
         for i in list(self.hill_in):
@@ -870,8 +1164,6 @@ class Snowball(Game):
                 self.crown_side, self.crown_prog = sd, self.crown_bank.pop(sd, 0.0)
             else:
                 self.crown_side, self.crown_prog = sd, 0.0
-        for b in self.crown_bank:
-            self.crown_bank[b] = max(0.0, self.crown_bank[b] - dt * BANK_FADE)
         self.crown_holder = i = self.nearest_in(inside, sd)
         self.crown_prog += dt * rate / HILL_EVERY
         if self.crown_prog >= 1.0:
@@ -918,6 +1210,162 @@ class Snowball(Game):
         self.said[""] = now + 3.0
         self.moment(text, tone, sound)
 
+    def finish_drill(self, now):
+        if self.stage != "result":
+            self.stage = "result"
+            self.drill_result_at = now + DRILL_RESULT
+            self.balls = []
+            for kid in self.kids:
+                kid.sx = kid.sy = kid.vx = kid.vy = 0.0
+            self.room.add_log("🎓 Drill complete. The match starts shortly; practice awarded no points.")
+
+    def begin_match(self):
+        self._drill_finished = True
+        seq = self.ev_seq
+        outfits = [(getattr(k, "scarf", 0), getattr(k, "trail", 0)) for k in self.kids]
+        # Keep vacant seats so teams and client-side scene objects retain their indices.
+        seated = [self.room.players.get(pid) or SimpleNamespace(id=pid) for pid in self.seats]
+        self.start(seated, self.rng)
+        for kid, (scarf, trail) in zip(self.kids, outfits):
+            kid.scarf, kid.trail = scarf, trail
+        self.ev_seq = seq
+
+    def respawn_spot(self, i):
+        """Choose a clear new location, away from the last spot and other kids."""
+        kid = self.kids[i]
+        best = None
+
+        def consider(x, y):
+            nonlocal best
+            old_distance = math.hypot(x - kid.x, y - kid.y)
+            if old_distance < 3.0:
+                return
+            if any(self.forts[fi] > 0 and seg_hits_rect(x, y, x, y, fort_rect(f), BODY + .1) is not None for fi, f in enumerate(self.fort_xy)):
+                return
+            clearance = min([math.hypot(x - other.x, y - other.y) for j, other in enumerate(self.kids) if j != i and self.active(j)] or [10.0])
+            if clearance < 2.0:
+                return
+            score = min(clearance, 5.0) + min(old_distance, 5.0) * .2
+            if best is None or score > best[0]:
+                best = (score, x, y)
+
+        for _ in range(80):
+            consider(self.rng.uniform(-self.aw + BODY + .2, self.aw - BODY - .2),
+                     self.rng.uniform(-self.ah + BODY + .2, self.ah - BODY - .2))
+        if best is None:
+            # Deterministic search when random samples happen to miss free space.
+            for ix in range(-int(self.aw - BODY - .2), int(self.aw - BODY - .2) + 1):
+                for iy in range(-int(self.ah - BODY - .2), int(self.ah - BODY - .2) + 1):
+                    consider(float(ix), float(iy))
+        return (best[1], best[2]) if best else (kid.x, kid.y)
+
+    def tick_rounds(self, now):
+        participants = [i for i in range(len(self.seats)) if self.pl(i) and not self.pl(i).eliminated]
+        survivors = [i for i in participants if self.active(i)]
+        if len(survivors) > 1 and now < self.end_at:
+            return False
+        contenders = survivors or participants
+        most = max((getattr(self.kids[i], "lives", 0) for i in contenders), default=0)
+        winners = [i for i in contenders if getattr(self.kids[i], "lives", 0) == most]
+        if len(winners) == 1 and most > 0:
+            self.kids[winners[0]].points += 1
+            self.room.add_log(f"🏆 {self.name_of(winners[0])} wins round {self.round_no}!", "big")
+        else:
+            self.room.add_log(f"🤝 Round {self.round_no} is a draw.", "big")
+        if self.round_no >= 3 or any(self.kids[i].points >= 2 for i in participants):
+            self.stage = "done"
+            best = max((self.kids[i].points for i in participants), default=0)
+            top = [i for i in participants if self.kids[i].points == best]
+            if len(top) != 1:
+                self.room.finish(None, f"🤝 The rounds end tied on {best} wins.", draw=True)
+            else:
+                self.room.finish(self.pl(top[0]), f"🏆 {self.name_of(top[0])} wins with {best} round wins!")
+            return True
+        self.round_no += 1
+        self.balls.clear()
+        # Restore cover before choosing spawn locations, so nobody appears inside
+        # a fort that had been destroyed during the preceding round.
+        for fi in range(getattr(self, "bank_start", len(self.fort_xy))):
+            self.forts[fi] = FORT_HP
+        for i in participants:
+            kid = self.kids[i]
+            kid.x, kid.y = self.respawn_spot(i)
+            kid.lives, kid.pips = 3, 0
+            kid.frozen_until = kid.knock_until = kid.pack_at = kid.respawn_at = 0.0
+            kid.giant = kid.vx = kid.vy = kid.sx = kid.sy = 0.0
+            kid.ammo, kid.reload_at, kid.cool_until = AMMO, 0.0, 0.0
+        self.stage = "countdown"
+        self.go_at = now + COUNTDOWN
+        self.end_at = self.go_at + int(self.s.get("time", 120))
+        self.event(now, "round", self.round_no)
+        self.room.add_log(f"❄️ Round {self.round_no}: three lives each!", "big")
+        self.broadcast(now)
+        return True
+
+    def tick_waves(self, now):
+        """Three cooperative waves; the crew shares five snow-ins."""
+        if self.wave_lives <= 0 or (now >= self.end_at and self.wave_kills < self.wave_target):
+            self.stage = "done"
+            reason = "Time ran out" if self.wave_lives > 0 else "The creatures broke through"
+            self.room.finish(None, f"☃️ {reason} in wave {self.wave}. The team cleared {self.wave_kills} of {self.wave_target} this wave.")
+            return True
+        if self.wave_kills < self.wave_target:
+            return False
+        if self.wave >= 3:
+            self.stage = "done"
+            winners = [self.seats[i] for i in range(len(self.seats)) if self.side(i) == 0 and self.active(i)]
+            self.room.finish(None, f"🏆 The team defended all three waves with {self.wave_lives} lives left!", team_winner_ids=winners)
+            return True
+        self.wave += 1
+        self.wave_kills = 0
+        self.wave_target = max(2, 2 * sum(self.side(i) == 1 and self.active(i) for i in range(len(self.seats))) + self.wave - 1)
+        self.balls.clear()
+        for kid in self.kids:
+            kid.pips = 0
+            kid.frozen_until = kid.knock_until = kid.pack_at = 0.0
+            kid.sx = kid.sy = kid.vx = kid.vy = 0.0
+        self.stage = "countdown"
+        self.go_at = now + COUNTDOWN
+        self.end_at = self.go_at + int(self.s.get("time", 120))
+        self.event(now, "wave", self.wave, self.wave_target)
+        self.room.add_log(f"☃️ Wave {self.wave}: snow in {self.wave_target} creatures. {self.wave_lives} lives left!", "big")
+        self.broadcast(now)
+        return True
+
+    def tick_flags(self, now):
+        """Flags return home when their carrier is disabled; captures score for the team."""
+        for owner in (0, 1):
+            carrier = self.flag_carriers[owner]
+            if carrier >= 0 and (not self.active(carrier) or not self.can_act(self.kids[carrier], now)):
+                self.flag_carriers[owner] = -1
+                self.event(now, "flagreturn", owner)
+                self.room.add_log(f"🚩 {self.TEAM_NAMES[owner]}'s flag returns home.")
+        for owner in (0, 1):
+            if self.flag_carriers[owner] >= 0:
+                continue
+            x, y = self.flag_homes[owner]
+            candidates = [i for i, kid in enumerate(self.kids)
+                          if self.active(i) and self.can_act(kid, now) and self.side(i) != owner
+                          and math.hypot(kid.x - x, kid.y - y) < 1.0]
+            if candidates:
+                carrier = min(candidates, key=lambda i: math.hypot(self.kids[i].x - x, self.kids[i].y - y))
+                self.flag_carriers[owner] = carrier
+                self.event(now, "flagtake", owner, carrier)
+                self.room.add_log(f"🚩 {self.name_of(carrier)} takes {self.TEAM_NAMES[owner]}'s flag!")
+        for owner in (0, 1):
+            carrier = self.flag_carriers[owner]
+            if carrier < 0:
+                continue
+            side = self.side(carrier)
+            x, y = self.flag_homes[side]
+            kid = self.kids[carrier]
+            if self.flag_carriers[side] == -1 and math.hypot(kid.x - x, kid.y - y) < 1.0:
+                self.flag_carriers[owner] = -1
+                self.flag_scores[side] += 1
+                kid.points += 1
+                self.event(now, "flagcapture", side, carrier)
+                self.room.add_log(f"🚩 {self.name_of(carrier)} captures the flag for {self.TEAM_NAMES[side]}!", "power")
+
     def leader(self):
         """The one side ahead (a kid, or a team), or None when it's level at the top."""
         here = [i for i in range(len(self.seats)) if self.active(i)]
@@ -954,29 +1402,40 @@ class Snowball(Game):
         self.stage = "done"
         pts = [self.team_points(0), self.team_points(1)]
         hits = [sum(self.kids[i].hits for i in here if self.side(i) == t) for t in (0, 1)]
-        if (pts[0], hits[0]) == (pts[1], hits[1]):
+        if (getattr(self, "flag_mode", False) and pts[0] == pts[1]) or (not getattr(self, "flag_mode", False) and (pts[0], hits[0]) == (pts[1], hits[1])):
             return r.finish(None, f"🤝 A draw: {self.TEAM_NAMES[0]} {pts[0]}, {self.TEAM_NAMES[1]} {pts[1]}.", draw=True)
-        w = 0 if (pts[0], hits[0]) > (pts[1], hits[1]) else 1
+        w = 0 if (pts[0], 0 if getattr(self, "flag_mode", False) else hits[0]) > (pts[1], 0 if getattr(self, "flag_mode", False) else hits[1]) else 1
         team = [i for i in here if self.side(i) == w]
         best = max(team, key=lambda i: (self.kids[i].points, self.kids[i].hits))
         if not self.frozen_ever[best] and self.pl(best):
             self.award(self.seats[best], "untouched")
         names = " & ".join(self.name_of(i) for i in team)
-        return r.finish(self.pl(best), f"🏆 {self.TEAM_NAMES[w]} wins the snowball fight {pts[w]}–{pts[1 - w]} ({names})!")
+        game_name = "capture the flag" if getattr(self, "flag_mode", False) else "snowball fight"
+        return r.finish(self.pl(best), f"🏆 {self.TEAM_NAMES[w]} wins {game_name} {pts[w]}–{pts[1 - w]} ({names})!",
+                        team_winner_ids=[self.seats[i] for i in team])
 
     # -- streaming
 
     def state(self, now):
         r = lambda v: round(v, 2)  # noqa: E731
         return {
+            "drill": {"kind": getattr(self, "drill", "off"), "progress": getattr(self, "drill_progress", []),
+                      "goal": DRILL_GOALS.get(getattr(self, "drill", "off"), 0),
+                      "resultIn": r(max(0.0, getattr(self, "drill_result_at", 0) - now))},
             "st": self.stage, "tl": r(max(0.0, self.end_at - now)), "go": r(max(0.0, self.go_at - now)),
             "k": [[r(k.x), r(k.y), r(k.vx), r(k.vy), r(k.fx), r(k.fy), k.ammo, k.pips,
                    r(max(0.0, k.frozen_until - now)), r(max(0.0, k.knock_until - now)), int(bool(k.pack_at)),
                    r(k.giant), k.points, ITEMS.index(k.item) + 1 if k.item in ITEMS else 0, r(k.slow),
                    k.streak, k.crowns, r(max(0.0, k.chill_until - now)),
                    r(max(0.0, k.frozen_until + SAFE_AFTER - now)) if now >= k.frozen_until else 0, k.hits,
-                   getattr(k, "assists", 0), getattr(k, "dodges", 0)] for k in self.kids],
+                   getattr(k, "assists", 0), getattr(k, "dodges", 0),
+                   r(max(0.0, k.reload_at - now)) if k.ammo < AMMO and k.reload_at else 0,
+                   getattr(k, "scarf", 0), getattr(k, "trail", 0), getattr(k, "lives", 3)] for k in self.kids],
+            **({"bankBuilt": self.bank_built, "fortXY": self.fort_xy} if getattr(self, "bank_slots", False) else {}),
+            **({"round": self.round_no} if getattr(self, "round_mode", False) else {}),
+            **({"wave": [self.wave, self.wave_kills, self.wave_target, self.wave_lives]} if getattr(self, "wave_mode", False) else {}),
             "ot": int(getattr(self, "overtime", False)),
+            **({"flags": list(self.flag_carriers)} if getattr(self, "flag_mode", False) else {}),
             **({"gn": [*self.gift_next, r(max(0.0, self.gift_at - now))]} if getattr(self, "gift_next", None) else {}),
             "b": [[b[0], b[1], b[2], b[3], r(max(0.0, b[5] - now)), r(b[5] - b[4]), int(b[6]), b[7], b[9], b[10] if len(b) > 10 else 0]
                   for b in self.balls],
@@ -1004,6 +1463,9 @@ class Snowball(Game):
         if now < self.bot_next[i]:
             return
         react, eager, err, dodge, cover = BOT.get(level, BOT["normal"])
+        creature = bool(getattr(self, "wave_mode", False) and self.side(i) == 1)
+        if creature:
+            dodge = cover = False  # creatures press the defenders rather than circling forever
         self.bot_next[i] = now + react * random.uniform(0.7, 1.3)
         k = self.kids[i]
         if not self.can_act(k, now):
@@ -1055,10 +1517,34 @@ class Snowball(Game):
                     gx, gy = min(ends, key=lambda e: math.hypot(e[0] - k.x, e[1] - k.y) + math.hypot(t.x - e[0], t.y - e[1]))
         if self.extras and k.giant < GIANT_MAX - 0.05:
             gx, gy = self.bot_extras(i, level, now, j, gx, gy)
+        if creature and j is not None:
+            target = self.kids[j]
+            dx, dy = target.x - k.x, target.y - k.y
+            distance = math.hypot(dx, dy) or 1.0
+            advance = max(0.0, distance - 3.0)
+            gx, gy = k.x + dx / distance * advance, k.y + dy / distance * advance
+        if getattr(self, "flag_mode", False):
+            side = self.side(i)
+            carrying = self.flag_carriers[1 - side] == i
+            if carrying:
+                gx, gy = self.flag_homes[side]
+            elif self.flag_carriers[1 - side] == -1:
+                gx, gy = self.flag_homes[1 - side]
+            elif self.flag_carriers[side] >= 0:
+                enemy = self.kids[self.flag_carriers[side]]
+                gx, gy = enemy.x, enemy.y
+            # Route around intact forts rather than steering straight into one.
+            blockers = [(t, f) for fi, f in enumerate(self.fort_xy) if self.forts[fi] > 0
+                        and (t := seg_hits_rect(k.x, k.y, gx, gy, fort_rect(f), BODY + 0.1)) is not None]
+            if blockers:
+                _, (fx, fy, horizontal) = min(blockers, key=lambda item: item[0])
+                pad = FORT_LEN / 2 + BODY + 0.55
+                ends = [(fx - pad, fy), (fx + pad, fy)] if horizontal else [(fx, fy - pad), (fx, fy + pad)]
+                gx, gy = min(ends, key=lambda e: math.hypot(e[0] - k.x, e[1] - k.y) + math.hypot(gx - e[0], gy - e[1]))
         # dodge shadows that will land on me soon
         if dodge:
             for b in self.balls:
-                if b[7] == i or b[8] >= 0:
+                if not self.foes(i, b[7]) or b[8] >= 0:
                     continue
                 if math.hypot(b[2] - k.x, b[3] - k.y) < (BIG_SPLASH if b[6] else SPLASH) + BODY and b[5] - now < 0.7:
                     ax, ay = k.x - b[2], k.y - b[3]
@@ -1068,6 +1554,17 @@ class Snowball(Game):
                         m = 1
                     gx, gy = k.x + ax / m * 3, k.y + ay / m * 3
                     break
+        # Sidestep an approaching enemy giant, including one being pushed by a human.
+        if dodge:
+            for enemy, other in enumerate(self.kids):
+                if not self.active(enemy) or not self.foes(i, enemy) or other.giant < 0.5:
+                    continue
+                ax, ay = k.x - other.x, k.y - other.y
+                distance = math.hypot(ax, ay)
+                if 0.01 < distance < 3.5 and (ax * other.fx + ay * other.fy) / distance > 0.55:
+                    side = 1 if other.fx * ay - other.fy * ax >= 0 else -1
+                    gx, gy = k.x - other.fy * side * 3, k.y + other.fx * side * 3
+                    break
         dx, dy = gx - k.x, gy - k.y
         m = math.hypot(dx, dy)
         k.sx, k.sy = (dx / m, dy / m) if m > 0.3 else (0.0, 0.0)
@@ -1076,16 +1573,24 @@ class Snowball(Game):
             d = math.hypot(t.x - k.x, t.y - k.y) or 1e-6
             k.fx, k.fy = (t.x - k.x) / d, (t.y - k.y) / d
         # throw now and then (with aim error)
-        if j is not None and k.ammo > 0 and now >= k.cool_until and random.random() < eager * react:
+        ready_big = bool(k.pack_at and now - k.pack_at >= BIG_HOLD)
+        if k.pack_at and j is None:
+            k.pack_at = 0.0
+        wants_throw = ready_big or (not k.pack_at and random.random() < eager * react)
+        if j is not None and k.ammo > 0 and now >= k.cool_until and wants_throw:
+            if not ready_big and level != "easy" and k.ammo >= 2 and random.random() < 0.25:
+                if getattr(self, "drill", "off") != "aim" and (self.s.get("foes") != "practice" or getattr(self, "wave_mode", False)):
+                    k.pack_at = now
+                    return
             t = self.kids[j]
             ax, ay = (t.x, t.y) if j == hold else self.aim_point(i, smart=(level == "hard")) or (t.x, t.y)   # ☃️ decoys fool bots too
             if level != "easy" and abs(ax - t.x) < 0.1 and abs(ay - t.y) < 0.1:   # (#1292) lead moving targets
                 fly = FLIGHT[0] + math.hypot(ax - k.x, ay - k.y) * FLIGHT[1]
                 lead = 0.85 if level == "hard" else 0.55
-                ax = max(-AW + BODY, min(AW - BODY, ax + t.vx * fly * lead))
-                ay = max(-AH + BODY, min(AH - BODY, ay + t.vy * fly * lead))
-            big = level != "easy" and k.ammo >= 2 and random.random() < 0.25
-            self.throw(i, now, big, (ax + random.gauss(0, err), ay + random.gauss(0, err)))
+                ax = max(-self.aw + BODY, min(self.aw - BODY, ax + t.vx * fly * lead))
+                ay = max(-self.ah + BODY, min(self.ah - BODY, ay + t.vy * fly * lead))
+            k.pack_at = 0.0
+            self.throw(i, now, ready_big, (ax + random.gauss(0, err), ay + random.gauss(0, err)))
 
     def bot_extras(self, i, level, now, j, gx, gy):
         """#178: a bot grabs gifts within its reach, plays for the crown, steps out of slush, and spends gifts:
@@ -1137,6 +1642,23 @@ class Snowball(Game):
         r = self.room
         r.add_log(f"{p.name} went home to dry off.")
         left = r.contenders()
+        if getattr(self, "drill", "off") != "off" and r.phase == "playing":
+            if not left:
+                r.finish(None, "Everyone left.")
+            elif i is not None:
+                self.kids[i].sx = self.kids[i].sy = 0.0
+            return
+        if getattr(self, "wave_mode", False) and r.phase == "playing":
+            sides = {self.side(self.seat(o)) for o in left}
+            if 0 not in sides:
+                self.stage = "done"
+                r.finish(None, "☃️ The defense ends because all defenders left.")
+            elif 1 not in sides:
+                self.stage = "done"
+                r.finish(None, "☃️ The defense ends because all creatures left.")
+            elif i is not None:
+                self.kids[i].sx = self.kids[i].sy = 0.0
+            return
         if getattr(self, "teams", False) and r.phase == "playing" and left and len({self.side(self.seat(o)) for o in left}) == 1:
             r.add_log("The other side has gone home.")
             self.end()
@@ -1160,9 +1682,14 @@ class Snowball(Game):
         now = time.time()
         return {"snowball": {
             **self.state(now), "seats": self.seats, "me": self.seat(p), "len": int(self.s.get("time", 120)),
-            "aw": AW, "ah": AH, "body": BODY, "forts": self.fort_xy, "fortLen": FORT_LEN, "fortThick": FORT_THICK, "fortHp": FORT_HP,
+            "aw": self.aw, "ah": self.ah, "body": BODY, "forts": self.fort_xy, "fortLen": FORT_LEN, "fortThick": FORT_THICK, "fortHp": FORT_HP,
             "patches": self.patch_xy, "patchR": PATCH_R, "ammoMax": AMMO, "pips": PIPS, "frozenT": FROZEN, "bigHold": BIG_HOLD, "giantR": GIANT_R,
             "giants": bool(self.s.get("giants", True)), "aim": self.s.get("aim", "auto"), "seq": self.ev_seq, "splash": [SPLASH, BIG_SPLASH],
+            "build": bool(getattr(self, "build_enabled", False)), "bankStart": getattr(self, "bank_start", len(self.fort_xy)),
+            "dodgeReplay": getattr(self, "best_dodge", None) if self.room.phase == "over" else None,
+            "roundMode": bool(getattr(self, "round_mode", False)),
+            "waveMode": bool(getattr(self, "wave_mode", False)),
+            "flagMode": bool(getattr(self, "flag_mode", False)), "flagHomes": getattr(self, "flag_homes", []),
             "teams": bool(getattr(self, "teams", False)), "team": self.team or list(range(len(self.seats))),
             "speed": [SPEED, PACK_SPEED], "step": STEP,
             "map": self.map, "mapName": MAPS.get(self.map, MAPS["meadow"])["name"], "ice": self.ice, "iceSpeed": [ICE_GRIP, ICE_SPEED],

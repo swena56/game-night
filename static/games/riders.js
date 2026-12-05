@@ -166,6 +166,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         <div class="lr-hud" id="lrHud"></div>
         <div class="lr-banner" id="lrBanner" hidden></div>
         <div class="lr-pops" id="lrPops" aria-hidden="true"></div>
+        <div class="lr-tap-flash" id="lrTapFlash" aria-hidden="true"></div>
         <div class="lr-mine" id="lrMine" role="status" hidden></div>
         <div class="lr-recap" id="lrRecap" hidden></div>
         <canvas class="lr-map" id="lrMap" width="192" height="192" aria-hidden="true" hidden></canvas>
@@ -201,10 +202,41 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     $('lrSteer').addEventListener('change', (e) => { steerBy = e.target.value; point = null; store('riders.steer', steerBy === 'auto' ? null : steerBy); how(); });
     $('lrTap').addEventListener('change', (e) => { tapTurn = e.target.checked; store('riders.tapTurn', tapTurn || null); $('lrPad').hidden = tapTurn || S?.riders?.me == null; how(); });
     how();
-    for (const b of $('lrPad').querySelectorAll('button[data-d]')) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); steer(+b.dataset.d); });
+    // #1954: active pressed styling and slide-over touch support on #lrPad buttons
+    const pad = $('lrPad');
+    let padDown = false;
+    const clearPadActive = () => { padDown = false; for (const b of pad.querySelectorAll('button.active')) b.classList.remove('active'); };
+    const pressPad = (b) => {
+      for (const other of pad.querySelectorAll('button.active')) if (other !== b) other.classList.remove('active');
+      b.classList.add('active');
+      steer(+b.dataset.d);
+    };
+    for (const b of pad.querySelectorAll('button[data-d]')) {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        padDown = true;
+        try { b.releasePointerCapture(e.pointerId); } catch {}
+        pressPad(b);
+      });
+      b.addEventListener('pointerenter', (e) => {
+        if (!padDown && !(e.buttons & 1)) return;
+        pressPad(b);
+      });
+      // Keyboard and assistive technology activate buttons with a click and no pointer event.
+      b.addEventListener('click', (e) => { if (e.detail === 0) steer(+b.dataset.d); });
+    }
+    pad.addEventListener('pointermove', (e) => {
+      if (!padDown && !(e.buttons & 1)) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#lrPad button[data-d]');
+      if (el && !el.classList.contains('active')) pressPad(el);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) pad.addEventListener(ev, clearPadActive);
     $('lrBoost').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boost(); });
     $('lrBrake').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); brake(); });
     $('lrJump').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); jump(); });
+    for (const [id, action] of [['lrBoost', boost], ['lrBrake', brake], ['lrJump', jump]]) {
+      $(id).addEventListener('click', (e) => { if (e.detail === 0) action(); });
+    }
     $('lrPatterns').checked = patterns;
     $('lrPatterns').addEventListener('change', (e) => { patterns = e.target.checked; store('riders.patterns', patterns || null); });
     root = $('lrRoot');
@@ -223,7 +255,14 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       }
       if (tapTurn) {  // turn on touch-down: no waiting to tell a tap from a swipe
         const r = root.getBoundingClientRect();
-        turn(e.clientX < r.left + r.width / 2 ? 3 : 1);
+        const side_ = e.clientX < r.left + r.width / 2 ? 3 : 1;
+        turn(side_);
+        const flash = $('lrTapFlash');
+        if (flash) {
+          flash.classList.remove('left', 'right');
+          void flash.offsetWidth;
+          flash.classList.add(side_ === 3 ? 'left' : 'right');
+        }
         return;
       }
       swipe = { x: e.clientX, y: e.clientY, moved: false };
@@ -252,12 +291,14 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     }
     keyHandler = (e) => {
       if (e.target?.closest?.('input, textarea, select') && e.target.type !== 'checkbox') return;
+      if (e.target?.closest?.('button') && (e.code === 'Space' || e.code === 'Enter')) return;
       const k = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 }[e.code];
       const rel = { KeyQ: 3, Comma: 3, KeyE: 1, Period: 1 }[e.code];
       if (k != null || rel != null) { root?.classList.add('keys'); point = null; }  // keys take over from pointing  // a keyboard player: the arrows can leave the board
       if (k != null) { e.preventDefault(); steer(k); }
       else if (rel != null) { e.preventDefault(); turn(rel); }
-      else if (['Space', 'ShiftLeft', 'ShiftRight', 'Enter'].includes(e.code)) { e.preventDefault(); boost(); }
+      // #1952: guard Boost keyboard shortcuts against e.repeat and remove Enter from boost keys
+      else if (['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) { e.preventDefault(); if (!e.repeat) boost(); }
       else if (e.code === 'KeyX') { e.preventDefault(); if (!e.repeat) brake(); }
       else if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) jump(); }
     };
@@ -313,9 +354,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     preds.push({ dir: d, k: lastTick + preds.length });
     if (isSnake()) nudgeHeads(drawn, was_);
     buzz(10); snd.play('turn');
-    // sent at once, with the turns of the last second: each has a number, so crossed or lost requests do no harm
+    // sent at once, with the turns of the last second: each has a monotonic number, so crossed or lost requests do no harm (#1939)
     const now = performance.now();
-    turnNo = Math.max(turnNo + 1, Date.now());
+    turnNo += 1;
     recent = [...recent.filter((t) => now - t.at < 1000), { n: turnNo, d, at: now }].slice(-3);
     ctx.input({ dir: d, turns: recent.map((t) => [t.n, t.d]) }, true, true);  // (dir: for a server from before numbers)
   }
@@ -436,6 +477,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       (gl || flat)?.grind?.(i);
       if (me && now.grind % 3 === 1) snd.play('grind');   // #1216: continuous spark sizzle while grinding
     }
+    if (!me && was.alive && now.alive && !was.boosting && now.boosting) snd.play('rivalBoost');   // #1956: rival boost audio cue
     if (me && now.alive && was.alive && now.boosts > was.boosts && !now.boosting) { snd.play('earn'); (gl || flat)?.grind?.(i); }
   }
 
@@ -472,6 +514,8 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       lives: r.lives?.[i] ?? 1, grind: r.grind?.[i] ?? 0, respawnAt: r.respawning?.[i] != null ? performance.now() + r.respawning[i] * 1000 : null }));
     if (!fresh) live.forEach((L, i) => { events(i, old[i], L); if (old[i]?.boosting) L.boosting = true; });
     else { preds = []; prior = []; point = null; grabsSeen = new Set(); meals = []; gulps = []; }
+    // (#1938) keep queued turns in sync with the server across fit() refits and full views
+    if (Array.isArray(r.queue)) preds = r.queue.map((dir, idx) => ({ dir, k: r.tick + idx }));
     nudges = [];
     const collected = !fresh && r.mode === 'snake' ? newMeals(r.eat, r.size) : [];
     const nextOrbs = new Map(r.orbs || []);
@@ -482,7 +526,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     if (r.mode === 'snake' && old.length && mineNow > trapped) snd.play('trap');
     trapped = mineNow;
     how();
+    const wasSlow = slow;
     items = new Map(r.items || []); slow = r.slow || []; ghost = r.ghost || []; shield = r.shield || [];
+    if (!fresh && r.me != null && wasSlow[r.me] > 0 && !slow[r.me] && live[r.me]?.alive && r.stage === 'ride') snd.play('recover');   // #1956
     jumps = [...(r.jumps || [])];
     const key_ = JSON.stringify([r.blocks?.length, r.blocks?.[0], r.portals, r.strips]);
     const arenaChanged = key_ !== arenaKey;
@@ -663,7 +709,12 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       S.riders.won = data.wn;
     }
     if (data.it) items = new Map(data.it);
-    if (data.sl) slow = data.sl;
+    if (data.kl) S.riders.kills = data.kl;   // #1941
+    if (data.sl) {
+      const me = mine(), wasSlow = slow[me];
+      slow = data.sl;
+      if (me != null && wasSlow > 0 && !slow[me] && live[me]?.alive && data.st === 'ride') snd.play('recover');   // #1956
+    }
     if (data.gh) ghost = data.gh;
     if (data.sh) shield = data.sh;
     if (data.jp) jumps = data.jp;
@@ -786,7 +837,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     b.hidden = r.me == null;
     const br = $('lrBrake');
     br.textContent = me ? `🛑${me.brakes}` : '🛑';
+    br.setAttribute('aria-label', me ? `Brake, ${me.brakes} charge${me.brakes === 1 ? '' : 's'} remaining${me.braking ? ', braking' : ''}` : 'Brake');
     br.disabled = !me || !me.alive || !me.brakes || me.braking || r.stage !== 'ride';
+    br.classList.toggle('active', !!me?.braking);   // #1955: active braking pulse
     br.hidden = r.me == null || paid;
     const jb = $('lrJump'), myJumps = r.me != null ? jumps[r.me] ?? 0 : 0;
     jb.hidden = r.me == null || paid || !r.jumpOn;
@@ -799,7 +852,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     document.querySelector('.lr-follow').hidden = !snake && cols() < 45 && rows() < 45 && squarePx() >= 7;
     $('lrFollow').checked = zooming();
     $('lrSteer').parentElement.hidden = !snake;
-    const key = JSON.stringify([r.round, r.stage, r.wins, r.kills, r.seats, r.me, slow, size, watchSeat, live.map((L) => [L?.alive, L?.lives, L?.respawnAt != null])]);
+    const nowMs = performance.now();
+    const key = JSON.stringify([r.round, r.stage, r.wins, r.kills, r.seats, r.me, slow, size, watchSeat, !!me?.braking,
+      live.map((L) => [L?.alive, L?.lives, L?.respawnAt != null ? Math.ceil(Math.max(0, L.respawnAt - nowMs) / 200) : null])]);
     if (key === sideKey && box.childElementCount) return;
     sideKey = key;
     // lives as hearts: red for each one left, a dim outline for each one gone (#346)
@@ -841,15 +896,21 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     const order = snake
       ? r.seats.map((_, i) => i).sort((a, b) => (!!live[b]?.alive - !!live[a]?.alive) || ((size[b] ?? 0) - (size[a] ?? 0)) || (a - b))
       : r.seats.map((_, i) => i);
+    const respawnLabel = (L) => {
+      if (L?.alive || L?.respawnAt == null) return '';
+      const secs = Math.max(0.1, (L.respawnAt - nowMs) / 1000).toFixed(1);
+      return ` ⟳${secs}s`;
+    };
     r.seats.forEach((pid, i) => {
       const p = ctx.player(pid), L = live[i];
       const out = !L?.alive && L?.respawnAt == null;
       const row = ctx.el('div', 'seat-row lr-row' + (L?.alive ? '' : ' out'));
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i); dot.style.boxShadow = `0 0 8px ${colorOf(i)}`;
-      const traps = snake && (r.kills?.[i] ?? 0) > 0 ? ` · 🪤${r.kills[i]}` : '';
+      const kills = r.kills?.[i] ?? 0;
+      const traps = kills > 0 ? ` · ${snake ? '🪤' : '✂️'}${kills}` : '';   // #1941: show kills in Cycles too
       const long = snake && L?.alive ? ` · ${reach(i)} long${i === leader ? ' 👑' : ''}` : '';
       const ally = r.teams && r.me != null && i !== r.me && i % 2 === r.me % 2 ? ' 🤝' : '';
-      row.append(dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === r.me ? ' (you)' : ''}${ally}${L?.alive ? '' : out ? ' 💥' : ' ⟳'}${long}${traps}${watchSeat === i ? ' 👀' : ''}`),
+      row.append(dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === r.me ? ' (you)' : ''}${ally}${L?.alive ? '' : out ? ' 💥' : respawnLabel(L)}${long}${traps}${watchSeat === i ? ' 👀' : ''}`),
         hearts(i), ctx.el('b', '', '★'.repeat(r.wins[i]) || '·'));
       if (snake && i !== r.me) {   // once you're out, tap a snake to follow it
         row.classList.add('lr-watch'); row.title = 'Follow this snake when you are out';
@@ -863,8 +924,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const chip = ctx.el('span', 'lr-chip' + (i === r.me ? ' me' : '') + (out ? ' out' : ''));
       if (snake && i === leader) chip.style.boxShadow = i === r.me ? '0 0 0 2px #ffe27a' : '0 0 0 1.5px #ffe27a99';
       const c = ctx.el('i'); c.style.background = colorOf(i); c.style.boxShadow = `0 0 6px ${colorOf(i)}`;
-      chip.append(c, ctx.el('span', '', `${i === r.me ? 'You' : (p?.name ?? '—').slice(0, 8)}${snake && L?.alive ? ` ${i === leader ? '👑' : '🐍'}${reach(i)}` : ''} ${'★'.repeat(r.wins[i])}`), hearts(i),
-        ctx.el('span', '', L?.alive ? (slow[i] ? ' 🐌' : '') : out ? ' 💥' : ' ⟳'));
+      const kills = !snake && (r.kills?.[i] ?? 0) > 0 ? ` ✂️${r.kills[i]}` : '';
+      chip.append(c, ctx.el('span', '', `${i === r.me ? 'You' : (p?.name ?? '—').slice(0, 8)}${snake && L?.alive ? ` ${i === leader ? '👑' : '🐍'}${reach(i)}` : ''}${kills} ${'★'.repeat(r.wins[i])}`), hearts(i),
+        ctx.el('span', '', L?.alive ? (slow[i] ? ' 🐌' : '') : out ? ' 💥' : respawnLabel(L)));
       hud.append(chip);
     }
     // your own lives (and length), large at the foot of the arena
@@ -1035,6 +1097,8 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       nope: () => tone(210, 140, 0.08, 'triangle', 0.04),
       grind: () => noise(0.09, 3200, 4800, 3.5, 0.06),
       boost: () => { noise(0.6, 300, 2600, 1.2, 0.5); tone(110, 330, 0.5, 'sawtooth', 0.04); },
+      rivalBoost: () => { noise(0.32, 420, 1700, 1.4, 0.2); tone(160, 290, 0.24, 'triangle', 0.022); },   // #1956
+      recover: () => [523, 659].forEach((f, k) => tone(f, f * 1.06, 0.09, 'sine', 0.04, k * 0.06)),   // #1956: slow-mo ended
       crash: () => { noise(0.35, 900, 200, 0.8, 0.3); tone(110, 50, 0.3, 'sine', 0.1); },
       crashMe: () => { noise(0.7, 1400, 100, 0.7, 1); tone(90, 30, 0.6, 'sine', 0.35); },
       respawn: () => [0, 1, 2, 3].forEach((k) => tone(330 + k * 165, 360 + k * 180, 0.16, 'triangle', 0.06, k * 0.06)),
@@ -1100,6 +1164,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     let portalMeshes = [], hopMark = null, clashMark = null;  // #2166
     const segGeo = new T.BoxGeometry(1, 1, 1);
     const goldRingGeo = new T.RingGeometry(0.85, 1.1, 28); goldRingGeo.rotateX(-Math.PI / 2);
+    const itemRingGeo = new T.RingGeometry(0.55, 0.85, 24); itemRingGeo.rotateX(-Math.PI / 2);   // #1951
     const goldRings = new Map();
     // 🎁 power-ups: a floating badge per item (one texture per kind)
     const itemTex = {}, itemSprites = new Map();
@@ -1117,17 +1182,27 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
     function drawItems(now) {
       for (const [c, sp] of itemSprites) {
         if (items.get(c) === sp.userData.kind) continue;
-        world.remove(sp); sp.material.dispose(); itemSprites.delete(c);
+        world.remove(sp); sp.material.dispose();
+        if (sp.userData.ring) { world.remove(sp.userData.ring); sp.userData.ring.material.dispose(); }
+        itemSprites.delete(c);
       }
       for (const [c, kind] of items) {
         let sp = itemSprites.get(c);
         if (!sp) {
           sp = new T.Sprite(new T.SpriteMaterial({ map: badge(kind), depthWrite: false, transparent: true }));
           sp.userData.kind = kind; const [x, z] = at(c); sp.position.set(x, 1.3, z);
+          const ringMesh = new T.Mesh(itemRingGeo, new T.MeshBasicMaterial({ color: ITEM[kind][1], transparent: true, opacity: 0.75, side: T.DoubleSide, depthWrite: false }));
+          ringMesh.position.set(x, 0.04, z); ringMesh.renderOrder = 2;
+          world.add(ringMesh); sp.userData.ring = ringMesh;
           world.add(sp); itemSprites.set(c, sp);
         }
+        const p = Math.sin(now / 260 + c);
         sp.position.y = 1.4 + 0.3 * Math.sin(now / 300 + c);
         sp.scale.setScalar(3.2 + 0.3 * Math.sin(now / 170 + c));
+        if (sp.userData.ring) {
+          sp.userData.ring.scale.setScalar(0.95 + 0.2 * p);
+          sp.userData.ring.material.opacity = 0.55 + 0.25 * p;
+        }
       }
     }
 
@@ -1343,6 +1418,14 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       geo.setIndex(index); geo.setDrawRange(0, 0);
       return geo;
     }
+    function snakeSection(around) {
+      return Array.from({ length: around + 1 }, (_, v) => {
+        const angle = v / around * Math.PI * 2, c = Math.cos(angle), s = Math.sin(angle);
+        const normal = Math.hypot(c / 0.7, s / 0.52) || 1;
+        return { c, s, nc: c / 0.7 / normal, ns: s / 0.52 / normal,
+          flank: Math.max(0, 1 - Math.abs(s - 0.28) / 0.2) * 0.55 + (s < -0.1 ? 0.6 : 0) };
+      });
+    }
     // 🐍 one smooth softly-banded body that bends round its corners, and a wedge head with eyes and a flicking tongue
     // (the head stands in for the bike in every effect)
     function buildSnake(color) {
@@ -1351,6 +1434,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const skin = new T.MeshStandardMaterial({ vertexColors: true, map: skinTexture(), emissive: color, emissiveIntensity: 0.13, roughness: 0.34, metalness: 0.12, toneMapped: false });
       // a tube of rings along the body's line: room for the longest snake, drawn as far as it reaches
       const per = stg.low ? 3 : 5, around = stg.low ? 8 : 14, most = ROOM * 2;
+      // The cross-section never changes. Calculate its trigonometry and lighting once,
+      // rather than once for every vertex of every snake on every frame.
+      const section = snakeSection(around);
       const geo = tubeGeo(most, around);
       const body = new T.Mesh(geo, skin);
       body.frustumCulled = false; world.add(body);
@@ -1362,7 +1448,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       pendingShadow = shadow;
       }
       const pale = color.clone().lerp(new T.Color(0xffffff), 0.45), dark = tone.clone().multiplyScalar(0.55);
-      body.userData = { color: tone, dark, pale, per, around, most, shadow: pendingShadow };
+      body.userData = { color: tone, dark, pale, per, around, most, section, quality: 0, shadow: pendingShadow };
       ribbons.push(body);
       const none = new T.Group(); world.add(none); tips.push(none);
       const head = new T.Group();
@@ -1444,15 +1530,30 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       if (tongue.visible) tongue.scale.z = 0.35 + 0.65 * Math.abs(Math.sin((t / 420) * Math.PI * 2));
     }
     function drawBody(i, now) {
-      const body = ribbons[i], t = trails[i], { color, dark, pale, per, around } = body.userData;
+      const body = ribbons[i], t = trails[i], data = body.userData, { color, dark, pale } = data;
       let geo = body.geometry;
       const head = headPos(i, now);
       if (!t.length || !head) { geo.setDrawRange(0, 0); body.userData.same = ''; return; }
+      // Long bodies need fewer vertices per cell. Use hysteresis so hovering around
+      // a boundary does not repeatedly dispose and recreate GPU buffers.
+      let quality = data.quality;
+      if (t.length >= 2500) quality = 2;
+      else if (t.length >= 600 && quality < 1) quality = 1;
+      else if (quality === 2 && t.length < 2000) quality = 1;
+      else if (quality === 1 && t.length < 450) quality = 0;
+      if (quality !== data.quality) {
+        data.quality = quality;
+        data.per = quality === 2 ? 2 : quality === 1 ? 3 : stg.low ? 3 : 5;
+        data.around = quality === 2 ? 6 : quality === 1 ? 8 : stg.low ? 8 : 14;
+        data.section = snakeSection(data.around);
+        data.most = ROOM * 2;
+        const replacement = tubeGeo(data.most, data.around);
+        if (data.shadow) data.shadow.geometry = replacement;
+        geo.dispose(); geo = body.geometry = replacement;
+        data.same = '';
+      }
+      const { per, around, section } = data;
       const halfX = n / 2 - 0.5, halfZ = high / 2 - 0.5, end = tailPos(i, now);
-      // tail end, then every cell, then the gliding head
-      const pts = [[end[0] - halfX, end[1] - halfZ]];
-      for (let j = 1; j < t.length; j++) pts.push(at(t[j]));
-      pts.push([head[0] - halfX, head[1] - halfZ]);
       // bands are counted from the first cell the snake ever moved onto, so they stay put as it slides
       const first = (seq[i] ?? t.length) - t.length;
       // nothing moved (the countdown, a round just over) and no meal on its way down: last frame's body still stands
@@ -1460,6 +1561,10 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const eating = meals.some((m) => m.i === i && now - m.at < 2500);
       if (!eating && body.userData.same === same) return;
       body.userData.same = eating ? '' : same;
+      // tail end, then every cell, then the gliding head
+      const pts = [[end[0] - halfX, end[1] - halfZ]];
+      for (let j = 1; j < t.length; j++) pts.push(at(t[j]));
+      pts.push([head[0] - halfX, head[1] - halfZ]);
       const last = pts.length - 1, count = curve(pts, per);
       slither(count, first, last, 1);
       const rings = count;
@@ -1478,15 +1583,13 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         // fuller than a plain tube, flatter underneath than it is wide
         const r = girth(along, last - along) * swell(i, last - along, now), wide = 0.7 * r, tall = 0.52 * r, shade = 0.5 * band(first + along);
         const y = 0.5 * r + 0.05 + along * 0.0004;  // nearer the head lies a hair higher, so a crossing doesn't flicker
+        const red = color.r + (dark.r - color.r) * shade, green = color.g + (dark.g - color.g) * shade, blue = color.b + (dark.b - color.b) * shade;
         for (let v_ = 0; v_ <= around; v_++, o += 3, u += 2) {
-          const turn_ = (v_ / around) * Math.PI * 2, c = Math.cos(turn_), s = Math.sin(turn_);
+          const { c, s, nc, ns, flank } = section[v_];
           pos[o] = x - tz * c * wide; pos[o + 1] = y + s * tall; pos[o + 2] = z + tx * c * wide;
-          const nx = -tz * c / 0.7, ny = s / 0.52, nz = tx * c / 0.7, m = Math.hypot(nx, ny, nz) || 1;
-          nor[o] = nx / m; nor[o + 1] = ny / m; nor[o + 2] = nz / m;
+          nor[o] = -tz * nc; nor[o + 1] = ns; nor[o + 2] = tx * nc;
           uv[u] = (first + along) / 6; uv[u + 1] = v_ / around;  // the skin stays put on the body as the snake moves
-          const flank = Math.max(0, 1 - Math.abs(s - 0.28) / 0.2) * 0.55 + (s < -0.1 ? 0.6 : 0);  // pale side lines and belly
-          col[o] = color.r + (dark.r - color.r) * shade; col[o + 1] = color.g + (dark.g - color.g) * shade; col[o + 2] = color.b + (dark.b - color.b) * shade;
-          col[o] += (pale.r - col[o]) * flank; col[o + 1] += (pale.g - col[o + 1]) * flank; col[o + 2] += (pale.b - col[o + 2]) * flank;
+          col[o] = red + (pale.r - red) * flank; col[o + 1] = green + (pale.g - green) * flank; col[o + 2] = blue + (pale.b - blue) * flank;
         }
       }
       geo.setDrawRange(0, Math.max(0, rings - 1) * around * 6);
@@ -1587,9 +1690,13 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       trails.forEach((t, i) => {
         const inst = ribbons[i];
         const faded = !(live[i]?.alive || !riding());
-        inst.material.opacity = faded ? 0.3 : 0.9;  // the final board stays lit (#79)
-        inst.material.depthWrite = !faded;          // #1199: faded crashed trails don't occlude live bikes/trails behind them
-        if (t.length < drawn[i] || (S.riders.fade && inst.userData.first !== t[0])) { drawn[i] = 0; inst.count = 0; pend[i] = 0; }  // 👻 a faded trail shifts along
+        // #1950: opaque live ribbons eliminate overlapping joint seams; #1199: faded crashed trails stay translucent without occluding
+        if (inst.material.transparent !== faded) { inst.material.transparent = faded; inst.material.needsUpdate = true; }
+        inst.material.opacity = faded ? 0.3 : 1;
+        inst.material.depthWrite = !faded;
+        if (!t.length) { inst.count = 0; drawn[i] = 0; inst.userData.first = undefined; return; }
+        // #1940: reset drawn[i] whenever a trail shrinks OR its head-end/tail-end shifts (e.g. 'cut' power-up + forward move on same tick)
+        if (t.length < drawn[i] || inst.userData.first !== t[0]) { drawn[i] = 0; inst.count = 0; pend[i] = 0; }
         inst.userData.first = t[0];
         if (t.length === drawn[i]) return;
         const from = Math.max(1, drawn[i]);
@@ -1798,7 +1905,12 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         you.position.set(myBike.position.x, 0.06, myBike.position.z);
         you.scale.setScalar((counting ? 1.6 : 1) + 0.15 * Math.sin(now / 160));
         const { ring: yr, pips } = you.userData;
-        if (yr) yr.material.color.setHex(savedAt[me] && now - savedAt[me] < 400 ? 0xffd166 : ghost[me] ? 0x8ecae6 : 0xffffff);
+        if (yr) {
+          // #1949: color-code player ring so it stands out from white spilled orbs and cyan arena walls
+          if (savedAt[me] && now - savedAt[me] < 400) yr.material.color.setHex(0xffd166);
+          else if (ghost[me]) yr.material.color.setHex(0x8ecae6);
+          else yr.material.color.set(colorOf(me)).lerp(new T.Color(0xffe27a), 0.35);
+        }
         if (pips) {
           const full = S.riders.grindFull || 25, frac = !isSnake() && full ? Math.min(1, (live[me]?.grind || 0) / full) : 0;
           const lit = Math.round(frac * pips.length);
@@ -1809,6 +1921,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       if (arrow.visible) {
         arrow.position.copy(myBike.position); arrow.rotation.y = myBike.rotation.y;
         arrow.children[0].position.z = 1.3 + 0.35 * Math.abs(Math.sin(now / 220));
+        arrow.children[0].material.color.set(colorOf(me)).lerp(new T.Color(0xffe27a), 0.35);
       }
       const aimCell = point && myAlive && S.riders.stage === 'ride' ? (point.held ? cellUnder(point.x, point.y) : point.cell) : null;
       if (reticle) {   // #1264: ground target reticle at point.cell in point-to-steer mode
@@ -1818,9 +1931,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
           reticle.scale.setScalar(1 + 0.12 * Math.sin(now / 150));
         }
       }
-      if (predArrows.length) {   // #1266: ghosted direction arrows ahead of head for queued preds turns
+      if (predArrows.length) {   // #1266 / #1938: ghosted direction arrows ahead of head for queued preds turns (ride & countdown)
         let px = myBike?.position.x ?? 0, pz = myBike?.position.z ?? 0;
-        const showPred = !!myBike?.visible && S.riders.stage === 'ride' && preds.length > 0;
+        const showPred = !!myBike?.visible && (S.riders.stage === 'ride' || counting) && preds.length > 0;
         predArrows.forEach((m, idx) => {
           const pr = showPred ? preds[idx] : null;
           m.visible = !!pr;
@@ -1835,7 +1948,10 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const since = (now - (S.roundAt ?? -1e9)) / 1000;
       if (counting && myBike?.visible && since < 2.4) {
         const e = Math.min(1, Math.max(0, (since - 0.5) / 1.6)), s = e * e * (3 - 2 * e);
-        close.set(myBike.position.x, 14, myBike.position.z + 6);
+        // #1957: clamp countdown close-up inside arena bounds so it doesn't clip behind the front wall
+        const clampX = Math.max(-n / 2 + 1, Math.min(n / 2 - 1, myBike.position.x));
+        const clampZ = Math.max(-high / 2 + 1, Math.min(high / 2 - 1, myBike.position.z + 6));
+        close.set(clampX, 14, clampZ);
         camera.position.lerpVectors(close, base, s);
         look.lerpVectors(myBike.position, target, s);
       }
@@ -1864,6 +1980,17 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       renderer.render(scene, camera);
       pend = [];
     }
+    // The map's body paths only change on a server update, not on each animation frame.
+    // Keep them in cell coordinates so resizing the map does not rebuild them either.
+    const mapPaths = new WeakMap();
+    function mapPath(t, i) {
+      const cached = mapPaths.get(t), count = seq[i] ?? 0;
+      if (cached && cached.count === count && cached.length === t.length && cached.width === n) return cached.path;
+      const path = new Path2D();
+      t.forEach((c, k) => path[k ? 'lineTo' : 'moveTo']((c % n) + 0.5, Math.floor(c / n) + 0.5));
+      mapPaths.set(t, { count, length: t.length, width: n, path });
+      return path;
+    }
     // the whole board in a corner while zoomed in: gold orbs, every snake, and you ringed
     function drawMap(show) {
       const map = $('lrMap'); if (!map) return;
@@ -1879,9 +2006,9 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       }
       trails.forEach((t, i) => {
         if (!live[i]?.alive || !t.length) return;
-        g.strokeStyle = colorOf(i); g.lineWidth = Math.max(2, cell * 1.2); g.beginPath();
-        t.forEach((c, k) => g[k ? 'lineTo' : 'moveTo'](((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.5) * cell));
-        g.stroke();
+        g.save(); g.scale(cell, cell);
+        g.strokeStyle = colorOf(i); g.lineWidth = Math.max(2, cell * 1.2) / cell;
+        g.stroke(mapPath(t, i)); g.restore();
         const c = t[t.length - 1], hx = ((c % n) + 0.5) * cell, hy = (Math.floor(c / n) + 0.5) * cell;
         g.fillStyle = '#fff'; g.beginPath(); g.arc(hx, hy, Math.max(2.6, cell * 1.35), 0, 6.283); g.fill();
         g.fillStyle = colorOf(i); g.beginPath(); g.arc(hx, hy, Math.max(1.8, cell * 0.9), 0, 6.283); g.fill();
@@ -1892,6 +2019,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       disposeWorld();
       segGeo.dispose();
       goldRingGeo.dispose();
+      itemRingGeo.dispose();
       skinMap?.dispose(); skinMap = null;
       for (const k of Object.keys(itemTex)) { itemTex[k].dispose(); delete itemTex[k]; }
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
@@ -2025,7 +2153,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
         const ac = point.held ? cellUnder(point.x, point.y) : point.cell;
         if (ac) { g.save(); g.strokeStyle = '#ffe27abb'; g.lineWidth = Math.max(1.5, cell * 0.16); g.beginPath(); g.arc((ac[0] + 0.5) * cell, (ac[1] + 0.5) * cell, cell * 0.72, 0, 6.283); g.stroke(); g.restore(); }
       }
-      if (preds.length && S.riders.stage === 'ride' && live[mine()]?.alive) {
+      if (preds.length && S.riders.stage !== 'over' && live[mine()]?.alive) {
         const hPos = headAt(mine(), now);
         if (hPos) {
           let hx = (hPos[0] + 0.5) * cell, hy = (hPos[1] + 0.5) * cell;
@@ -2055,7 +2183,7 @@ ${gl ? 'Body mesh CPU' : 'Body draw CPU'} ${p95(2)} ms`;
       const pts = [[mid(end[0]), mid(end[1])]];
       for (let k = 1; k < t.length; k++) pts.push([mid(t[k] % n), mid(Math.floor(t[k] / n))]);
       pts.push([mid(head[0]), mid(head[1])]);
-      const last = pts.length - 1, first = (seq[i] ?? t.length) - t.length, count = curve(pts, 4);
+      const last = pts.length - 1, first = (seq[i] ?? t.length) - t.length, count = curve(pts, t.length >= 2500 ? 2 : t.length >= 600 ? 3 : 4);
       slither(count, first, last, cell);
       g.save(); g.lineJoin = g.lineCap = 'round';
       // short strokes along the rounded line so the body can taper: a dark rim all along first, then the banded skin

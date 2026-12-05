@@ -25,6 +25,7 @@ UI.hockey = (() => {
     canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) point(e); });
     ro = window.ResizeObserver ? new ResizeObserver(resize) : null;
     ro?.observe($('hkStage'));
+    if ($('arena')) { ro?.observe($('arena')); ro?.observe($('arena').parentElement); }  // a tip card closing above moves the canvas without resizing its stage
     resize();
     raf = requestAnimationFrame(loop);
   }
@@ -64,7 +65,10 @@ UI.hockey = (() => {
     const stage = $('hkStage');
     if (!stage || !S?.hockey) return;
     const h = S.hockey, ratio = h.H / h.W;
-    const width = Math.min(stage.clientWidth || 320, (window.innerHeight - (document.body.classList.contains('focus') ? 70 : 150)) / ratio, document.body.classList.contains('land') ? 1e4 : 520);  // landscape: only the height limits it
+    // landscape: the room from the rink's top to the window's bottom, and no width cap; upright: the old allowance
+    const land = document.body.classList.contains('land'), vh = window.visualViewport?.height || innerHeight;
+    const avail = land ? vh - canvas.getBoundingClientRect().top - 10 : window.innerHeight - (document.body.classList.contains('focus') ? 70 : 150);
+    const width = Math.max(120, Math.min(stage.clientWidth || 320, avail / ratio, land ? 1e4 : 520));
     Fx2D.fit(canvas, width, width * ratio);
     table = null;  // redraw the static table art at the new size
   }

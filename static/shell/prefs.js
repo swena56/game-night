@@ -86,6 +86,13 @@ function renderPrefs() {
     lab.append(cb, label);
     box.append(lab);
   }
+  // 🔬 the probe (shell/probe.js): frame times and server messages in a corner box; same switch as ?probe=1 or the ` key
+  const plab = el('label', 'check'), pcb = el('input'); pcb.type = 'checkbox';
+  pcb.checked = Probe.on;
+  pcb.onchange = () => Probe.set(pcb.checked);
+  plab.append(pcb, '🔬 Probe');
+  plab.title = 'A small box of frame times and server timing in the bottom-left corner, in every game';
+  box.append(plab);
   const reset = el('button', 'ghost-btn', '💡 Show the first-time tips again');
   reset.onclick = () => {
     for (const k of Object.keys(localStorage)) if (k.startsWith('seen:')) store(k, null);

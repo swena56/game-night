@@ -63,7 +63,7 @@ ROOM_SETTINGS = {
     # off: nothing moves for a person who drops out or sits idle (#31). The turn timer is its own setting.
     "autoplay": ("Idle auto-play", [(True, "🤖 Covers idle & dropped players"), (False, "✋ Off: wait for them")], True),
 }
-RECORD_SCORES = {"trivia": "points", "prism": "points", "yacht": "points", "lander": "points",
+RECORD_SCORES = {"trivia": "points", "prism": "points", "yacht": "points", "lander": "points", "sheepdog": "points",
                  "shutbox": "lowPoints", "putt": "strokes", "marble": "time", "minesweeper": "time"}
 ROOM_SETTINGS_INFO = [{"key": k, "label": lbl, "options": opts, "default": d} for k, (lbl, opts, d) in ROOM_SETTINGS.items()]
 CHAT_KEEP = 100
@@ -359,7 +359,10 @@ def default_settings(game_id):
 SLOW_FRAME, SLOW_SAVE, SLOW_GC, SLOW_BOT = 0.060, 0.040, 0.040, 0.100
 STATS = {"frame_gaps": deque(maxlen=3600), "frame_late": 0, "saves": deque(maxlen=100), "gc": deque(maxlen=200), "bots": deque(maxlen=300),
          "streams": 0, "started": time.time(), "slow_logged": 0.0,
-         "http_4xx": 0, "http_5xx": 0, "rate_limited": 0, "sse_connects": 0, "sse_disconnects": 0}
+         "http_4xx": 0, "http_5xx": 0, "rate_limited": 0, "sse_connects": 0, "sse_disconnects": 0,
+         "sse_auth_rejected": 0, "sse_rate_rejected": 0, "sse_capacity_rejected": 0,
+         "save_failures": 0, "backup_failures": 0, "restore_backup": 0, "restore_failures": 0,
+         "restore_room_failures": 0, "restore_incompatible": 0, "game_errors": 0}
 _gc_t0 = [0.0]
 STATS_LOCK = threading.Lock()
 
@@ -401,6 +404,15 @@ def _pct(xs, q):
     return round(xs[min(len(xs) - 1, int(q * len(xs)))] * 1000, 1) if xs else None
 
 
+def ping():
+    """The public slice of health(): is the server up, and is its frame loop keeping time. No room or player data."""
+    with STATS_LOCK:
+        gaps, late = list(STATS["frame_gaps"]), STATS["frame_late"]
+    return {"ok": True, "uptime": round(time.time() - STATS["started"]),
+            "frameMs": {"p50": _pct(gaps, .5), "p95": _pct(gaps, .95), "max": _pct(gaps, 1), "n": len(gaps),
+                        "late": late}}
+
+
 def health():
     try:
         with open("/proc/self/statm") as f:
@@ -413,12 +425,16 @@ def health():
         streams, frame_late = STATS["streams"], STATS["frame_late"]
         http_4xx, http_5xx, rate_limited = STATS["http_4xx"], STATS["http_5xx"], STATS["rate_limited"]
         sse_connects, sse_disconnects = STATS["sse_connects"], STATS["sse_disconnects"]
+        sse_rejected = {k: STATS["sse_" + k + "_rejected"] for k in ("auth", "rate", "capacity")}
+        persistence = {k: STATS[k] for k in ("save_failures", "backup_failures", "restore_backup", "restore_failures", "restore_room_failures", "restore_incompatible")}
+        game_errors = STATS["game_errors"]
     return {
         "uptime": round(time.time() - STATS["started"]),
         "rooms": len(snap), "playing": sum(1 for _, r in snap if r.phase == "playing"),
         "streams": streams, "threads": threading.active_count(), "rssMB": rss,
         "http": {"4xx": http_4xx, "5xx": http_5xx, "rateLimited": rate_limited},
-        "sse": {"connects": sse_connects, "disconnects": sse_disconnects},
+        "sse": {"connects": sse_connects, "disconnects": sse_disconnects, "rejected": sse_rejected},
+        "persistence": persistence, "gameErrors": game_errors,
         "frameMs": {"p50": _pct(gaps, .5), "p95": _pct(gaps, .95), "max": _pct(gaps, 1), "n": len(gaps),
                     "late": frame_late},
         "saveMs": {"last": round(saves[-1][0] * 1000, 1) if saves else None, "p95": _pct([s[0] for s in saves], .95),
@@ -1252,6 +1268,8 @@ class Room:
             kind = "wins"
         elif gid == "starguard" and len(seated) > 1:
             kind = "progress"
+        elif gid == "sheepdog" and self.settings.get("goal") == "clear" and len(seated) == 1:
+            kind = "time"   # 🧹 solo Clear the meadow keeps a best time
         rules = {k: self.settings.get(k, schema[2]) for k, schema in cls.settings_schema.items()}
         # settings added after a game had records: left at their default, they don't split its leaderboard
         for k, d in getattr(cls, "record_defaults", {}).items():
@@ -1284,6 +1302,10 @@ class Room:
             del rules["flight_rules"]  # Classic uses the original Moon Lander leaderboard.
         if gid == "skydrop" and rules["style"] == "dive":
             del rules["style"]  # the free dive keeps the leaderboard it had before there was a second play style
+        if gid == "sheepdog":
+            rules.pop("season", None)  # only the look of the meadow: every season shares one leaderboard
+            if rules.get("goal") == "clear":
+                rules.pop("cup", None)   # (the speedrun is always one round)
         if gid == "minesweeper" and not rules["death"]:
             del rules["death"]  # best times set before instant death existed keep their board
         labels = []
@@ -1853,11 +1875,13 @@ def stop_implement(body):
 
 
 _SAVED = {}   # code -> (room version, pickled room): an unchanged room isn't pickled again
+_PRESERVE_BACKUP = False  # the primary failed to load; do not replace the last known good backup
 
 
 def save_rooms():
+    global _PRESERVE_BACKUP
     t0 = time.perf_counter()
-    data, fresh = {}, 0
+    data, fresh, failed, incomplete = {}, 0, False, False
     for code, room in rooms_snapshot():
         hit = _SAVED.get(code)
         if hit and hit[0] == room.version:
@@ -1868,6 +1892,9 @@ def save_rooms():
                 ver, blob = room.version, pickle.dumps(room)
         except Exception:
             # One room that can't be saved mustn't stop the others being saved: keep its last good copy.
+            failed = incomplete = True
+            with STATS_LOCK:
+                STATS["save_failures"] += 1
             traceback.print_exc()
             print(f"Could not save room {code} ({room.settings.get('game')}); keeping its last saved copy.")
             if hit:
@@ -1882,16 +1909,30 @@ def save_rooms():
     os.makedirs(os.path.dirname(os.path.abspath(SAVE_FILE)), exist_ok=True)
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         pickle.dump(data, f)
-    if os.path.exists(SAVE_FILE):
+    if os.path.exists(SAVE_FILE) and not _PRESERVE_BACKUP:
         try:
-            shutil.copy2(SAVE_FILE, SAVE_FILE + ".bak")
+            shutil.copy2(SAVE_FILE, SAVE_FILE + ".bak.tmp")
+            os.replace(SAVE_FILE + ".bak.tmp", SAVE_FILE + ".bak")
         except OSError:
-            pass
+            failed = True
+            with STATS_LOCK:
+                STATS["backup_failures"] += 1
+            print("WARNING: Could not update the room backup; the previous backup is preserved.", flush=True)
+            try:
+                os.unlink(SAVE_FILE + ".bak.tmp")
+            except OSError:
+                pass
+            if incomplete:
+                # Neither a complete new snapshot nor an updated backup exists. Keep the primary.
+                return False
     os.replace(tmp, SAVE_FILE)
+    # A partial snapshot must not become the backup on the next retry.
+    _PRESERVE_BACKUP = incomplete
     dt = time.perf_counter() - t0
     STATS["saves"].append((dt, fresh, sum(map(len, data.values()))))
     if dt > SLOW_SAVE:
         slow(f"save {dt * 1000:.0f} ms ({len(data)} rooms)")
+    return not failed
 
 
 def check_restored(room):
@@ -1907,6 +1948,8 @@ def check_restored(room):
         for p in [*room.players.values(), REPLAY_VIEWER]:
             room.view(p)
     except Exception:
+        with STATS_LOCK:
+            STATS["restore_incompatible"] += 1
         traceback.print_exc()
         print(f"Room {room.code}: its {room.settings.get('game')} game doesn't fit the new code; back to the lobby.")
         room.to_lobby()
@@ -1924,27 +1967,33 @@ def _load_rooms_file(path):
 
 def load_rooms():
     """Restore rooms saved by a previous run (our own file, written by save_rooms)."""
+    global _PRESERVE_BACKUP
     data = None
     try:
         data = _load_rooms_file(SAVE_FILE)
-    except FileNotFoundError:
-        return
-    except Exception:
-        traceback.print_exc()
+    except Exception as error:
+        if not isinstance(error, FileNotFoundError):
+            traceback.print_exc()
+        if isinstance(error, FileNotFoundError) and not os.path.exists(SAVE_FILE + ".bak"):
+            return
+        _PRESERVE_BACKUP = True
         try:
             data = _load_rooms_file(SAVE_FILE + ".bak")
+            with STATS_LOCK:
+                STATS["restore_backup"] += 1
             print("Restored rooms from backup save file.")
-        except FileNotFoundError:
-            print("Could not restore saved rooms; starting fresh.")
-            return
         except Exception:
             traceback.print_exc()
-            print("Could not restore saved rooms; starting fresh.")
+            with STATS_LOCK:
+                STATS["restore_failures"] += 1
+            print("WARNING: Could not restore saved rooms; starting fresh. Preserve the save files for investigation.", flush=True)
             return
     for code, blob in data.items():
         try:
             room = pickle.loads(blob)
         except Exception:
+            with STATS_LOCK:
+                STATS["restore_room_failures"] += 1
             traceback.print_exc()
             print(f"Could not restore room {code}; skipping it.")
             continue
@@ -1965,9 +2014,12 @@ def ticker():
             snapshot = sorted((c, r.version) for c, r in snap)
             if snapshot != last_saved:
                 try:
-                    save_rooms()
-                    last_saved = snapshot
+                    if save_rooms():
+                        last_saved = snapshot
                 except Exception:
+                    with STATS_LOCK:
+                        STATS["save_failures"] += 1
+                    print("WARNING: Room save failed; the server will retry.", flush=True)
                     traceback.print_exc()
             last_save_at = now
         for _, room in snap:
@@ -2131,7 +2183,7 @@ _GAMES_LIST_JS_PAYLOAD = _make_cached_payload(
 _GAMES_CSS_CACHE = [0.0, None]
 _SHELL_BUNDLE_FILES = (
     "kit.js", "sfx.js", "fx2d.js", "patience.js", "gl3.js", "faces.js", "qr.js", "profile.js",
-    "shell/audio.js", "shell/feedback.js", "shell/lobby.js", "shell/over.js", "shell/prefs.js", "app.js",
+    "shell/audio.js", "shell/feedback.js", "shell/lobby.js", "shell/over.js", "shell/probe.js", "shell/prefs.js", "app.js",
 )
 _SHELL_BUNDLE_CACHE = [None, None]  # (key, (etag, raw, gz))
 
@@ -2448,6 +2500,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, list_feedback())
             except FeedbackStorageError as error:
                 return self.send_json(503, {"error": str(error)})
+        if url.path == "/api/ping":  # public: liveness for uptime checks + the server frame loop for the 🔬 probe
+            return self.send_json(200, ping(), headers=(("Cache-Control", "no-store"),))
         if url.path == "/api/health":
             if not self.local():
                 return self.send_json(403, {"error": "Health numbers are for the device running the server."})
@@ -2636,6 +2690,8 @@ class Handler(BaseHTTPRequestHandler):
         client = self.rate_limit_client()
         retry_after = allow_request("/api/events", client)
         if retry_after:
+            with STATS_LOCK:
+                STATS["sse_rate_rejected"] += 1
             return self.send_json(429, {"error": "Too many stream attempts."}, retry_after=retry_after)
         first = lambda k: (q.get(k) or [""])[0]
         try:
@@ -2643,6 +2699,8 @@ class Handler(BaseHTTPRequestHandler):
             with room.cond:
                 p = auth(room, first("pid"), first("token"))
         except GameError as e:
+            with STATS_LOCK:
+                STATS["sse_auth_rejected"] += 1
             return self.send_json(403, {"error": str(e)})
         with LIMIT_LOCK:
             count = STREAMS_PER_CLIENT.get(client, 0)
@@ -2651,6 +2709,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 count = None
         if count is None:
+            with STATS_LOCK:
+                STATS["sse_capacity_rejected"] += 1
             return self.send_json(503, {"error": "Too many live streams. Try again shortly."}, retry_after=5)
         try:
             return self.stream_events(room, p)
@@ -2761,6 +2821,8 @@ _BUGS = {}   # where a bug was raised -> last time its traceback was printed
 def report_bug(where):
     """Print the current exception's traceback, at most once a minute per spot (a broken view is hit by every
     update to every player, and the log must stay readable)."""
+    with STATS_LOCK:
+        STATS["game_errors"] += 1
     tb = traceback.extract_tb(sys.exc_info()[2])
     key = (where.split(" ")[0], tb[-1].filename, tb[-1].lineno) if tb else where
     now = time.time()

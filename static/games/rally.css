@@ -42,3 +42,16 @@ body.focus .ra-stage { height: max(220px, calc(var(--room) - 155px)); }
 .ra-extras canvas { width: 160px; border-radius: 6px; }
 .ra-trails { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ra-trails .on { outline: 2px solid var(--accent); }
+/* #2208 a phone on its side: the track gets the whole screen. One column (the standings drop below), a slim
+   HUD, and Boost / item float over the bottom-right corner of the stage instead of taking a row under it. */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
+  #game .layout:has(.ra) { grid-template-columns: minmax(0, 1fr); }
+  .ra { max-width: none; position: relative; }
+  .ra-hud { margin-bottom: 2px; font-size: 12px; }
+  .ra-hud b { font-size: 17px; }
+  .ra-stage, body.focus .ra-stage { height: max(220px, calc(var(--app-h, 100dvh) - var(--bar-h, 52px) - 50px)); border-radius: 10px; }
+  .ra-half { align-items: center; }
+  .ra > .sm-bar { position: absolute; right: 8px; bottom: 8px; margin: 0; z-index: 5; gap: 6px; pointer-events: none; }
+  .ra > .sm-bar .hint { display: none; }
+  .ra > .sm-bar button { pointer-events: auto; min-width: 76px; padding: 10px 12px; font-size: 15px; opacity: .92; }
+}

@@ -14,7 +14,7 @@ services:
         - CMD
         - python
         - -c
-        - "import os,socket; s=socket.create_connection(('127.0.0.1', int(os.environ.get('PORT',8000))), timeout=3); s.close()"
+        - "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",8000)}/api/health', timeout=3).read()"
       interval: 30s
       timeout: 5s
       retries: 3

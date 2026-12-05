@@ -233,6 +233,21 @@ body.calm .nudge { animation: none; box-shadow: 0 0 0 2px #ffb70388; }
 .picker-cat { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 12px 0 6px; }
 .picker-cat:first-child { margin-top: 0; }
 .picker-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+.lobby-recommend { margin: 0 0 14px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel2); }
+.lobby-recommend summary { padding: 10px 0; cursor: pointer; font-weight: 700; }
+.lobby-recommend[open] { padding-bottom: 10px; }
+.lobby-recommend summary:focus-visible { outline: 2px solid var(--table-focus); outline-offset: 2px; }
+.lobby-recommend .picker-tools { flex-wrap: wrap; }
+.lobby-recommend label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.recommend-games { display: grid; gap: 6px; }
+.recommend-game { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.recommend-game .hint { flex: 1 1 12rem; }
+.recommend-game .recommend-apply { margin-left: auto; }
+/* touch screens: shell buttons are at least 44 px tall (the controls on game tiles stay compact; the tile is the target) */
+@media (pointer: coarse) {
+  :is(#home, #lobby, #fabs, #overBanner, #replayBar, .drawer, #modal) button:not(.game-tile, .game-tile *) { min-height: 44px; }
+  #lobby .room-header :is(#shareBtn, #leaveBtn, #roomPublicBtn) { min-height: 44px; }
+}
 .picker-tools input { flex: 1; min-width: 0; margin: 0; }
 .chip-btn { flex: none; border-radius: var(--r-pill); padding: var(--s2) var(--s4); font-size: var(--fs-sm); background: var(--panel2); border: 1px solid var(--line); color: inherit; }
 .chip-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-a10); color: var(--accent); }
@@ -300,7 +315,7 @@ body.calm .nudge { animation: none; box-shadow: 0 0 0 2px #ffb70388; }
   .game-tile small:not(.tile-best) { font-size: 10px; position: absolute; top: 31px; left: 50%; transform: translateX(-50%); height: auto; max-width: calc(100% - 6px);
     padding: 0 5px; border-radius: var(--r-pill); background: var(--panel); border: 1px solid color-mix(in srgb, var(--danger) 60%, var(--line)); }
   /* Start stays at the bottom of the screen however long the lobby is; the ⚙️ 💬 buttons sit above it */
-  #lobby #startBtn { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 6px 24px #000a, 0 3px 12px var(--accent-a40); }
+  #lobby #startBtn { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 4; box-shadow: 0 6px 24px #000a, 0 3px 12px var(--accent-a40); }
   body[data-screen="lobby"] .fabs { bottom: calc(74px + env(safe-area-inset-bottom)); }
 }
 /* the floating ⚙️ 💬 buttons reach into the lobby card up to about 660px wide, and Start and the replay button
@@ -498,8 +513,13 @@ body.calm .nudge { animation: none; box-shadow: 0 0 0 2px #ffb70388; }
 .confetti.round { border-radius: 50%; width: 9px; height: 9px; }
 
 /* notices */
-.conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 40; text-align: center; padding: 8px 16px;
-  background: var(--danger); color: #fff; font-weight: 700; animation: pulse 1.4s infinite; }
+/* reconnecting is usually brief and automatic: a calm amber bar that slides in once, not a flashing red alarm */
+.conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 40; text-align: center;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; background: #3a2a05; color: #ffe3a3; font-weight: 700;
+  border-bottom: 2px solid var(--accent); box-shadow: 0 4px 14px #0006; animation: conn-in .25s ease-out; }
+body.light .conn-banner { background: #fff1cc; color: #4a3300; }
+@keyframes conn-in { from { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { .conn-banner { animation: none; } }
 .toast { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: #000d; padding: 10px 16px; border-radius: var(--r-md);
   z-index: 35; max-width: 90vw; animation: pop .2s ease-out; }
 .toast-btn { margin-left: var(--s3); padding: var(--s1) var(--s4); background: var(--accent); color: #1b1300; border: 0; font-weight: 700; }
@@ -1868,7 +1888,7 @@ body[data-color] .home-art { background-color: var(--c); background-blend-mode: 
 #lobby .room-header::before { content: ""; position: absolute; z-index: -2; inset: calc(-7px - env(safe-area-inset-top, 0px)) -1px -1px; background: var(--panel); }
 #lobby .room-header::after { content: ""; position: absolute; z-index: -1; inset: -1px; border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--panel2); box-shadow: 0 6px 18px #0006; }
 #lobby :is(#shareBtn, #leaveBtn) { width: auto; padding-inline: 4px; }
-#lobby :is(.settings-head, .game-chosen) { scroll-margin-top: 84px; }
+#lobby :is(.settings-head, .game-chosen) { scroll-margin-top: calc(var(--lobby-header-h, 76px) + env(safe-area-inset-top, 0px) + 14px); }
 @media (max-width: 560px) {
   #lobby .room-header { gap: 4px 6px; padding-inline: 10px; }
   #lobby .room-code b { letter-spacing: .1em; }
@@ -1880,7 +1900,14 @@ body[data-color] .home-art { background-color: var(--c); background-blend-mode: 
   border-radius: var(--r-md);
   background: var(--panel2);
 }
-#lobby .game-chosen { flex-wrap: wrap; }
+#lobby .chosen-sticky { position: sticky; top: calc(var(--lobby-header-h, 76px) + env(safe-area-inset-top, 0px) + 6px); z-index: 5; padding: 8px 0; background: var(--panel); }
+/* the text scrolling up under the pinned header and game fades out below them instead of being sliced mid-line */
+#lobby .chosen-sticky::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 28px; pointer-events: none; opacity: 0;
+  transition: opacity .15s; background: linear-gradient(var(--panel) 35%, color-mix(in srgb, var(--panel) 0%, transparent)); }
+#lobby .chosen-sticky.stuck::after { opacity: 1; }
+#lobby .game-chosen, #lobby .game-chosen.folded { flex-wrap: wrap; margin: 0; box-shadow: 0 4px 10px #0003; }
+#lobby .game-chosen > b { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+#lobby .game-chosen .fav-btn { margin-left: 0; }
 #lobby .game-chosen:empty, #lobby .settings:empty { display: none; }
 #lobby .picker-tools, .picker-sheet .picker-tools { flex-wrap: wrap; }
 :is(#lobby, .picker-sheet) .picker-tools input { flex-basis: 8rem; }
@@ -1947,16 +1974,19 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   p.wide-only { display: flex; }
   #lobby > .panel > .lobby-pick, #lobby .lobby-card { border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--field); }
   #lobby > .panel > .lobby-pick { padding: 4px 8px 12px; }
+  #lobby .lobby-pick > h3 { position: sticky; top: 0; z-index: 4; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: .35em; margin: -4px -8px 8px; padding: 0 8px; background: var(--field); box-shadow: 0 6px 8px -6px #0008; }
+  #lobby > .panel > .lobby-pick .picker-jump { top: 48px; }
   #lobby .lobby-pick .game-tile { padding-inline: 3px; }
   #lobby > .panel > .lobby-pick .picker-jump { background: var(--field); }
   #lobby .lobby-card { display: block; padding: 12px 14px; margin-bottom: 12px; }
   #lobby .lobby-card h3 { margin: 0 0 8px; }
   #lobby .players-card > h3::before { content: "👥 "; }
   #lobby #settingsHead::before { content: "⚙️ "; }
-  #lobby .game-card .game-chosen { margin: 0; padding: 0; border: 0; background: none; gap: 12px; font-size: 26px; }
-  #lobby .game-card .game-chosen .gicon { display: grid; place-items: center; width: 68px; height: 68px; font-size: 40px;
+  #lobby .chosen-sticky { top: 0; padding: 0 0 8px; }
+  #lobby .game-chosen { gap: 12px; font-size: 22px; }
+  #lobby .game-chosen .gicon { display: grid; place-items: center; width: 48px; height: 48px; font-size: 30px;
     border-radius: 18px; border: 1px solid var(--table-accent); background: radial-gradient(circle at 35% 25%, var(--panel2), var(--panel)); }
-  .game-meta { flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+  .game-meta { flex-wrap: wrap; gap: 6px; margin: 0; }
   .meta-chip { padding: 3px 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--panel2); font-size: var(--fs-sm); }
   #lobby .game-card #gameDesc { text-align: left; color: var(--text); margin: 10px 0; }
   /* the rules are numbered steps; a long list scrolls inside its box so the settings and Start stay close */
@@ -1970,7 +2000,7 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #lobby .players-card #botRow { margin-bottom: 0; }
   #lobby .settings-card .settings { padding: 0; border: 0; background: none; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   #lobby .settings-card .settings label.wide { grid-column: span 2; }
-  #lobby #startBtn { position: sticky; bottom: 0; z-index: 5; margin-top: 0; padding-block: 14px; font-size: 1.25rem; box-shadow: 0 -8px 18px #0007, 0 0 22px var(--accent-a40); }
+  #lobby #startBtn { position: sticky; bottom: 0; z-index: 4; margin-top: 0; padding-block: 14px; font-size: 1.25rem; box-shadow: 0 -8px 18px #0007, 0 0 22px var(--accent-a40); }
   /* Invite and Leave sit together at the end of the header, as buttons */
   #lobby .room-header #shareBtn { margin-left: auto; }
   #lobby .room-header :is(#shareBtn, #leaveBtn) { padding: 8px 16px; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
@@ -2019,3 +2049,49 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
 .picker.as-list .game-tile small { display: block; position: static; transform: none; flex: none; height: auto; max-width: 40%; padding: 0; border: 0; background: none; font-size: var(--fs-xs); }
 .picker.as-list .game-tile :is(.tile-stars, .tile-new, .wishes) { position: static; flex: none; }
 .picker.as-list .game-tile .tile-unhide { position: static; }
+/* 🔬 the probe (shell/probe.js): timing numbers over any screen */
+.gn-probe { position: fixed; z-index: 9999; left: 6px; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); padding: 5px 7px; border-radius: 8px;
+  background: #000c; color: #b6f3c9; font: 600 11px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
+.gn-probe .bad { color: #ff8a8a; }
+/* lobby polish: one-line player rows, folded settings, compact pinned bars on a phone */
+.plist li { flex-wrap: nowrap; }
+.plist .p-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.plist .p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plist .p-sub { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: var(--fs-xs); }
+.plist .p-sub .hint { margin: 0; font-size: inherit; }
+.plist .p-actions { flex: none; margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.plist .p-actions .ghost-btn { padding: 4px 8px; text-decoration: none; }
+.plist .p-actions .watch-btn { border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px 10px; font-size: var(--fs-xs); }
+.plist .mark { flex: none; }
+.settings .settings-fold { grid-column: 1 / -1; margin: 8px 0 0; border-top: 1px solid var(--line); }
+.settings .settings-fold > summary { padding: 10px 0; cursor: pointer; font-weight: 700; min-height: 24px; }
+.settings .settings-fold > summary .hint { font-weight: 400; }
+.settings-fold-body { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: 0 10px; }
+@media (max-width: 484px) { .settings-fold-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 999px) {
+  /* Invite and Leave are buttons, not underlined links */
+  #lobby .room-header :is(#shareBtn, #leaveBtn) { padding: 6px 12px; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--panel); color: var(--text); }
+  #lobby .room-header #shareBtn { margin-left: auto; }
+  #lobby .room-header { flex-wrap: nowrap; }
+  #lobby .room-header :is(#shareBtn, #leaveBtn) { flex: none; white-space: nowrap; }
+  @media (max-width: 420px) { #lobby .room-header :is(#shareBtn, #leaveBtn) { padding-inline: 9px; } }
+  /* once the game bar is pinned, both bars shrink to one slim row each */
+  #lobby .game-chosen, #lobby .game-chosen .gicon { transition: font-size .15s, padding .15s; }
+  /* the Room bar is one slim row all the time (no jump when the game bar pins) */
+  #lobby .room-header { padding-block: 2px; }
+  #lobby .room-code { display: flex; align-items: baseline; gap: 6px; }
+  #lobby .room-code b { font-size: 1.3rem; }
+  #lobby .chosen-sticky.stuck { padding-block: 4px; }
+  #lobby .chosen-sticky.stuck .game-chosen { flex-wrap: nowrap; gap: 6px; padding: 2px 6px 2px 10px; font-size: 17px; }
+  #lobby .chosen-sticky.stuck .game-chosen .gicon { font-size: 22px; }
+  #lobby .chosen-sticky.stuck .game-chosen > b { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lobby .chosen-sticky.stuck .change-game { order: 9; padding: 4px 10px; }
+  #lobby .chosen-sticky.stuck :is(.fav-btn, .hide-btn) { display: none; }  /* back as soon as the bar is unpinned */
+  #lobby .chosen-sticky.stuck .change-game .cg-text { display: none; }
+}
+@media (max-width: 660px) {
+  #lobby .settings { padding-right: 52px; }
+  #lobby #startBtn { width: calc(100% - 24px); margin-inline: 12px; }
+  #lobby #startBtn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; }
+  #lobby #startBtn .start-name { display: inline-block; max-width: calc(100% - 6.5em); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+}

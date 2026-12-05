@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "graphify": {
+      "type": "stdio",
+      "command": "/home/kali/.local/bin/graphify-mcp",
+      "args": [
+        "/home/kali/game-night/graphify-out/graph.json"
+      ],
+      "env": {}
+    }
+  }
+}

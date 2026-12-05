@@ -53,6 +53,20 @@ class FeedbackHTTPTest(unittest.TestCase):
         self.assertEqual((reopened['status'], reopened['verify']), ('open', False))
         self.assertEqual(self.request('POST', '/api/feedback/status', {'id': 99, 'status': 'done'})[0], 400)
 
+    def test_issue_labels_survive_edits_and_import(self):
+        code, added = self.request('POST', '/api/admin/feedback/add',
+                                   {'kind': 'bug', 'text': 'The game freezes', 'game': 'marble', 'issue': '  Freeze on start  '})
+        self.assertEqual(code, 200)
+        report_id = added['id']
+        item = self.request('GET', '/api/admin/feedback')[1]['items'][0]
+        self.assertEqual(item['issue'], 'Freeze on start')
+        self.assertEqual(self.request('POST', '/api/admin/feedback/update', {'ids': [report_id], 'issue': 'x' * 81})[0], 400)
+        self.assertEqual(self.request('POST', '/api/admin/feedback/update', {'ids': [report_id], 'issue': 'Race freeze'})[0], 200)
+        self.assertEqual(self.request('GET', '/api/admin/feedback')[1]['items'][0]['issue'], 'Race freeze')
+        report = {'id': 42, 'kind': 'bug', 'text': 'Another freeze', 'at': 1234, 'issue': 'Race freeze'}
+        self.assertEqual(self.request('POST', '/api/feedback/import', {'source': 'public', 'items': [report]})[0], 200)
+        self.assertEqual(self.request('GET', '/api/admin/feedback')[1]['items'][1]['issue'], 'Race freeze')
+
     def test_remote_cli_resolves_in_one_batch_and_validates_all_ids(self):
         for i in range(1, 101):
             server.append_feedback('bug', f'example report {i}', None, {})

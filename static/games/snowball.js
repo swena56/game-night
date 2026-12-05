@@ -17,6 +17,7 @@
 UI.snowball = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null, rot = false;
   let keyDown = null, keyUp = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set();
+  let replayRaf = 0, lookSent = false;
   let lastSeq = -1, flash = null, packAt = 0, btnOut = false, lastCd = 0, sideAt = 0, drawnAt = 0, drawFails = 0;
   const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   const ITEM = [null, { e: '🧊', n: 'Ice ball', col: '#7fd0ff', d: '2 hits + slows', long: 'throws a fast ball worth two hits that slows them' },
@@ -24,21 +25,35 @@ UI.snowball = (() => {
     { e: '💦', n: 'Slush bomb', col: '#9aa7b8', d: 'bogs them down', long: 'lobs a puddle that slows rivals for 7 s' }];
   const KEYS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   const STICK_PX = 60;
+  const LOOK_COLORS = [null, '#e3414e', '#43b895', '#dcae30'];
+  const TRAIL_COLORS = [null, '#ffb9cb', '#9deaff', '#ffe38a'];
   const $ = (id) => document.getElementById(id);
   const calm = () => document.body.classList.contains('calm');
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   function mount(main, side) {
-    S = null; snap = null; gl = null; flat = null; drag = null; stick = [0, 0]; keys = new Set(); lastSeq = -1; flash = null; packAt = 0; rot = false; disp.length = 0; predAt = 0; drawnAt = 0; drawFails = 0;
-    main.innerHTML = `<div class="sw"><div class="sw-stage" id="swStage">
+    S = null; snap = null; gl = null; flat = null; drag = null; stick = [0, 0]; keys = new Set(); lastSeq = -1; flash = null; packAt = 0; rot = false; disp.length = 0; predAt = 0; drawnAt = 0; drawFails = 0; lookSent = false;
+    main.innerHTML = `<div class="sw"><div id="swDrill" class="sw-drill" aria-live="polite" hidden></div><button id="swSkip" type="button" hidden>Skip drill</button><div class="sw-stage" id="swStage">
         <div class="sw-hud"><span id="swClock">2:00</span><span id="swCrown" class="sw-crown"></span><span id="swPips"></span></div>
         <div class="lr-banner" id="swBanner" hidden></div>
         <div class="lr-banner small sw-flash" id="swFlash" hidden></div>
         <div class="sw-stick" id="swStick" hidden><span></span></div></div>
-      <div class="sw-bar"><span id="swInfo" class="hint"></span><button id="swUse" class="sw-use" hidden></button><button id="swThrow" class="primary">❄️ Throw</button></div></div>`;
+      <div class="sw-bar"><span id="swInfo" class="hint"></span><button id="swBuild" hidden>🏰 Build</button><button id="swUse" class="sw-use" hidden></button><button id="swThrow" class="primary">❄️ Throw</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="swSeats"></div>
-      <p class="hint left" id="swHint">Drag anywhere to run, tap to throw. Hold ❄️ to pack a big one. Keyboard: WASD / arrows and Space.</p><div id="swRecap"></div><p class="hint left" id="swMore"></p></div>`;
+      <p class="hint left" id="swHint">Drag anywhere to run, tap to throw. Hold ❄️ to pack a big one. Keyboard: WASD / arrows and Space.</p><div id="swRecap"></div><div id="swDodge"></div>
+      <div id="swLook" class="sw-look"><label>🧣 Scarf <select id="swScarf"><option value="0">Classic</option><option value="1">Ruby</option><option value="2">Mint</option><option value="3">Gold</option></select></label>
+      <label>✨ Snowball trail <select id="swTrail"><option value="0">None</option><option value="1">Rose</option><option value="2">Ice</option><option value="3">Gold</option></select></label></div><p class="hint left" id="swMore"></p></div>`;
     main.querySelector('.sw').style.touchAction = 'none';
+    $('swSkip').addEventListener('click', () => { if (playing()) ctx.input({ skip_drill: true }, true); });
+    const outfit = () => ({scarf: +$('swScarf').value, trail: +$('swTrail').value});
+    for (const [id, key] of [['swScarf', 'gn.snow.scarf'], ['swTrail', 'gn.snow.trail']]) {
+      try { const value = localStorage.getItem(key); if (value !== null && /^[0-3]$/.test(value)) $(id).value = value; } catch {}
+      $(id).addEventListener('change', () => {
+        try { localStorage.setItem(key, $(id).value); } catch {}
+        if (playing()) ctx.input({cosmetic: outfit()}, true);
+      });
+    }
+
     const btn = $('swThrow');
     btn.addEventListener('pointerdown', (e) => { e.preventDefault(); btnOut = false; try { btn.setPointerCapture(e.pointerId); } catch {} press(); });
     btn.addEventListener('pointermove', (e) => {
@@ -50,18 +65,20 @@ UI.snowball = (() => {
     btn.addEventListener('pointerup', (e) => { e.preventDefault(); if (btnOut) cancelPack(); else release(); btnOut = false; });
     btn.addEventListener('pointercancel', () => { cancelPack(); btnOut = false; });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('swBuild').addEventListener('click', () => { if (playing()) ctx.input({build:true}, true); });
     const ub = $('swUse');
     ub.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); useGift(); });
     ub.addEventListener('contextmenu', (e) => e.preventDefault());
     const stage = $('swStage');
     Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
-      drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
+      if (drag) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
       showStick(e.clientX, e.clientY, 0, 0);
     });
     stage.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (!drag || drag.id !== e.pointerId) return;
       let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       const m = Math.hypot(dx, dy);
       if (m <= 6 && !drag.moved) return;   // #1286: ignore tiny tap jitter before updating stick
@@ -70,9 +87,9 @@ UI.snowball = (() => {
       showStick(drag.x, drag.y, dx, dy);
       setStick(dx / STICK_PX, dy / STICK_PX);
     });
-    const up = () => {
-      if (!drag) return;
-      if (!drag.moved && performance.now() - drag.at < 300) tap();
+    const up = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (e.type !== 'pointercancel' && !drag.moved && performance.now() - drag.at < 300) tap();
       drag = null; $('swStick').hidden = true;
       setStick(0, 0, true);
     };
@@ -101,7 +118,7 @@ UI.snowball = (() => {
   }
 
   function unmount() {
-    cancelAnimationFrame(raf); ro?.disconnect(); clearTimeout(stickT);
+    cancelAnimationFrame(raf); cancelAnimationFrame(replayRaf); replayRaf = 0; ro?.disconnect(); clearTimeout(stickT);
     window.Snd?.bed('snow.wind').set(0);
     removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
     gl?.dispose(); gl = null; flat = null;
@@ -109,7 +126,7 @@ UI.snowball = (() => {
 
   const V = () => S?.snowball;
   const me = () => V()?.me;
-  const playing = () => me() != null && S.phase === 'playing';
+  const playing = () => me() != null && S.phase === 'playing' && !(V()?.roundMode && (snap?.k?.[me()]?.[25] ?? V()?.k?.[me()]?.[25] ?? 3) <= 0);
   const colorOf = (i) => ctx.player(V().seats[i])?.color ?? '#888';
   // 🔴🔵 teams (#126): the hat, scarf and a ring underfoot in the team's colour
   const TEAM_COL = ['#e63946', '#3a86ff'], TEAM_NAME = ['🔴 Red', '🔵 Blue'];
@@ -156,6 +173,11 @@ UI.snowball = (() => {
   // ---------- state
   function render(s, c) {
     S = s; ctx = c;
+    $('swLook').hidden = s.snowball.me == null;
+    if (!lookSent && playing()) {
+      lookSent = true;
+      ctx.input({cosmetic: {scarf: +$('swScarf').value, trail: +$('swTrail').value}}, true);
+    }
     if (lastSeq < 0) lastSeq = s.snowball.seq ?? 0;   // don't replay what happened before we arrived
     take(s.snowball);
     renderSide();
@@ -171,12 +193,13 @@ UI.snowball = (() => {
 
   function take(d) {
     const was = snap?.st, prevAmmo = me() != null && snap?.k?.[me()] ? snap.k[me()][6] : null;
-    snap = { st: d.st, tl: d.tl, go: d.go, k: d.k, b: d.b, f: d.f, fr: d.fr || [], p: d.p, tp: d.tp, g: d.g || [], dc: d.dc || [], sl: d.sl || [], h: d.h || null, cb: d.cb || {}, gn: d.gn || null, ot: d.ot || 0 };
+    snap = { round: d.round || 0, wave: d.wave || null, bankBuilt: d.bankBuilt || null, flags: d.flags || null, drill: d.drill || null, st: d.st, tl: d.tl, go: d.go, k: d.k, b: d.b, f: d.f, fr: d.fr || [], p: d.p, tp: d.tp, g: d.g || [], dc: d.dc || [], sl: d.sl || [], h: d.h || null, cb: d.cb || {}, gn: d.gn || null, ot: d.ot || 0 };
     gotAt = performance.now();
     Object.assign(V(), { st: d.st, k: d.k, f: d.f, p: d.p });
+    if (d.fortXY) V().forts = d.fortXY;
     if (was === 'countdown' && d.st === 'play') ctx?.sfx?.('whoosh');
     if (d.st === 'play' && prevAmmo != null && me() != null && d.k?.[me()]?.[6] > prevAmmo) SN.scoop();
-    if (d.st !== 'play' && packAt) packAt = 0;
+    if (packAt && (d.st !== 'play' || (me() != null && (d.k?.[me()]?.[8] > 0 || d.k?.[me()]?.[9] > 0)))) { packAt = 0; btnOut = false; }
   }
 
   // ---------- sound (#122): soft, snowy and outdoors, on the shared Snd kit (static/sfx.js). Each sound is panned
@@ -275,18 +298,22 @@ UI.snowball = (() => {
       SN.puff(a[3], a[1], a[2]);
       gl?.sparkleAt(a[1], a[2], '#bfeaff');
       (gl || flat)?.puff(a[1], a[2], a[3] ? 14 : 9, '#bfeaff');
+    } else if (kind === 'bankfail') {
+      if (a[0] === i) showFlash('🏰 Face a clear space to build', 1800);
     } else if (kind === 'fort') {
-      SN.fort(a[3], a[1], a[2]); (gl || flat)?.puff(a[1], a[2], a[3] ? 20 : 12);
+      SN.fort(a[3], a[1], a[2]); gl?.impactFort(a[0]); (gl || flat)?.puff(a[1], a[2], a[3] ? 20 : 12);
     } else if (kind === 'crumble') {
       SN.crumble(V().forts[a[0]][0], V().forts[a[0]][1]); gl?.crumble(a[0]); flat?.puff(V().forts[a[0]][0], V().forts[a[0]][1], 30);
     } else if (kind === 'regrow') {
       gl?.sparkle(a[0]);
+    } else if (kind === 'respawn') {
+      if (a[0] === i) showFlash('❄️ Respawned in a new spot!', 1800);
     } else if (kind === 'frozen') {
       const [j, by] = a;
       gl?.freeze(j); flat?.puff(snap.k[j][0], snap.k[j][1], 30, '#bfeaff');
       SN.ice(j === i, ...at(j));
       if (j === i) { ctx.buzz?.([80, 50, 160]); showFlash('🧊 Snowed in!', 2000); }
-      else if (by === i) { ctx.sfx?.('good'); showFlash(`❄️ You snowed in ${nameOf(j)}! +1`, 1800); }
+      else if (by === i) { ctx.sfx?.('good'); showFlash(`❄️ You snowed in ${nameOf(j)}!${V().roundMode ? '' : ' +1'}`, 1800); }
     } else if (kind === 'giant') {
       if (a[0] === i) { SN.giant(); showFlash('⛄ Giant ready — run into someone!', 1800); }
     } else if (kind === 'gift') {
@@ -339,11 +366,21 @@ UI.snowball = (() => {
   function renderSide() {
     const v = V(), box = $('swSeats'); if (!box || !snap) return;
     box.innerHTML = '';
+    const drill = snap.drill, db = $('swDrill'), skip = $('swSkip');
+    const activeDrill = drill && drill.kind !== 'off';
+    db.hidden = !activeDrill;
+    skip.hidden = !activeDrill || S.host !== S.me?.id || snap.st === 'result';
+    if (activeDrill) {
+      const labels = { aim: ['🎯 Aiming', 'Land 3 hits. Face a rival and throw; lead moving targets.'], cover: ['🏰 Shelter', 'Block 2 incoming throws. Put a fort between you and a rival and stay close behind it.'], dodge: ['💨 Dodging', 'Dodge 2 throws aimed at you. Watch the landing shadow and move clear.'] };
+      const [title, objective] = labels[drill.kind] || ['', ''];
+      const count = drill.progress[v.me] ?? 0;
+      db.textContent = `${title}: ${objective} ${v.me == null ? '' : `${count} / ${drill.goal}. `}${snap.st === 'result' ? `${v.me == null ? 'Practice complete.' : count >= drill.goal ? 'Goal reached!' : 'Keep practicing!'} Match starts in ${Math.ceil(drill.resultIn)}s.` : 'Practice: no match points.'}`;
+    }
     let order = v.seats.map((_, i) => i).sort((a, b) => snap.k[b][12] - snap.k[a][12]);
     if (v.teams) {
-      const tp = [0, 1].map((t) => v.seats.reduce((n, _, i) => n + (v.team[i] === t ? snap.k[i][12] : 0), 0));
+      const tp = snap.tp || [0, 0];
       const head = ctx.el('div', 'sw-teams');
-      [0, 1].forEach((t) => { const b = ctx.el('b', `sw-team t${t}`, `${TEAM_NAME[t]} ${tp[t]}`); if (v.me != null && v.team[v.me] === t) b.classList.add('mine'); head.append(b); });
+      [0, 1].forEach((t) => { const b = ctx.el('b', `sw-team t${t}`, `${v.waveMode ? (t === 0 ? "🧑 Team" : "☃️ Creatures") : TEAM_NAME[t]} ${tp[t]}`); if (v.me != null && v.team[v.me] === t) b.classList.add('mine'); head.append(b); });
       box.append(head);
       order = order.sort((a, b) => v.team[a] - v.team[b]);
     }
@@ -352,10 +389,10 @@ UI.snowball = (() => {
       const row = ctx.el('div', 'seat-row lr-row' + (p && !p.eliminated ? '' : ' out') + (snap.h?.[0] && snap.h[7] === i ? ' sw-holder' : ''));
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i);
       if (v.teams) dot.style.boxShadow = `0 0 0 2px ${TEAM_COL[v.team[i]]}`;
-      const state = (k[8] > 0 ? ' 🧊' : k[9] > 0 ? ' 💫' : k[11] >= 0.99 ? ' ⛄' : '') + (k[15] >= (v.streak || 3) ? ` 🔥${k[15]}` : '')
+      const state = (v.roundMode ? ` ${'❤️'.repeat(k[25] ?? 3)}${(k[25] ?? 3) === 0 ? ' out' : ''}` : '') + (k[8] > 0 ? ' 🧊' : k[9] > 0 ? ' 💫' : k[11] >= 0.99 ? ' ⛄' : '') + (k[15] >= (v.streak || 3) ? ` 🔥${k[15]}` : '')
         + (k[13] ? ` ${ITEM[k[13]]?.e ?? ''}` : '') + (k[16] ? ` 👑×${k[16]}` : '');
       row.append(dot, ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === v.me ? ' (you)' : ''}${state}`),
-        ctx.el('span', 'sw-pipline', '●'.repeat(k[7]) + '○'.repeat(Math.max(0, v.pips - k[7]))), ctx.el('b', '', `❄️ ${k[12]}`));
+        ctx.el('span', 'sw-pipline', '●'.repeat(k[7]) + '○'.repeat(Math.max(0, (v.waveMode && v.team[i] === 1 ? 2 : v.pips) - k[7]))), ctx.el('b', '', `❄️ ${k[12]}`));
       box.append(row);
     }
     const hint = $('swHint');
@@ -377,21 +414,35 @@ UI.snowball = (() => {
         rc.replaceChildren(...(over ? [ctx.el('b', '', '🏁 How everyone did'), t] : [t]));
       }
     }
+    showDodgeReplay(v);
     const more = $('swMore');
-    if (more && !more.dataset.x) {
-      more.dataset.x = 1;
+    const moreKey = JSON.stringify([v.practice, v.heap, v.regrow]);
+    if (more && more.dataset.x !== moreKey) {
+      more.dataset.x = moreKey;
       more.textContent = [v.practice && '🎯 Practice range: the bots run and dodge but never throw.', v.heap && '🏔️ Stand on the heap in the middle to scoop snowballs fast (out in the open!).',
         !v.regrow && '🏰 Forts stay down once knocked down.', 'Just thawed out? You can\'t be hit for a moment.', '⏱️ Level at the bell: overtime, the next point wins.'].filter(Boolean).join(' ');
+    }
+    if (v.waveMode && snap.wave) {
+      more.textContent = `☃️ Defend together: wave ${snap.wave[0]} of 3, ${snap.wave[1]} of ${snap.wave[2]} creatures snowed in, ${snap.wave[3]} shared lives left. Creatures take two hits; players take three.`;
+      more.dataset.x = '';
+    }
+    if (v.flagMode && snap.flags) {
+      const status = snap.flags.map((carrier, owner) => `${TEAM_NAME[owner]} flag: ${carrier < 0 ? 'home' : `carried by ${nameOf(carrier)}`}`).join(' · ');
+      more.textContent = `🚩 ${status}. Take the rival flag home while yours is home; getting knocked down or snowed in returns it.`;
+      more.dataset.x = '';
     }
     const mine = v.me != null ? snap.k[v.me] : null, b = $('swThrow');
     b.parentElement.hidden = v.me == null;
     if (!mine) return;
-    const stuck = mine[8] > 0 || mine[9] > 0;
+    const stuck = mine[8] > 0 || mine[9] > 0 || (v.roundMode && (mine[25] ?? 3) <= 0);
     b.disabled = snap.st !== 'play' || stuck || S.phase !== 'playing';
     const held = packAt ? (performance.now() - packAt) / 1000 : 0;
     b.classList.toggle('sw-big', held >= v.bigHold);
     b.classList.toggle('sw-packing', !!packAt);
-    b.textContent = packAt ? (btnOut ? '↩️ Cancel' : held >= v.bigHold ? '⛄ Big one!' : '❄️ Packing…') : `❄️ Throw ${'●'.repeat(mine[6])}${'○'.repeat(Math.max(0, v.ammoMax - mine[6]))}`;
+    b.textContent = packAt ? (btnOut ? '↩️ Cancel' : held >= v.bigHold ? '⛄ Big one!' : '❄️ Packing…') : mine[6] === 0 && mine[22] > 0 ? `❄️ Scooping ${mine[22].toFixed(1)}s` : `❄️ Throw ${'●'.repeat(mine[6])}${'○'.repeat(Math.max(0, v.ammoMax - mine[6]))}`;
+    const build = $('swBuild');
+    build.hidden = !v.build || !!snap.bankBuilt?.[v.me];
+    build.disabled = b.disabled; build.title = 'Place a snowbank in front of you in a clear space';
     const u = $('swUse'), it = ITEM[mine[13]];
     u.hidden = !it; u.disabled = b.disabled;
     if (it && u.dataset.k !== String(mine[13])) {
@@ -401,6 +452,45 @@ UI.snowball = (() => {
     if (!it) u.dataset.k = '';
     $('swInfo').textContent = snap.st === 'countdown' && v.mapName ? v.mapName : mine[8] > 0 ? `🧊 Snowed in ${mine[8].toFixed(1)}s` : mine[9] > 0 ? '💫 Knocked flat'
       : mine[11] > 0.05 && mine[11] < 0.99 ? `⛄ ${Math.round(mine[11] * 100)}%` : mine[17] > 0 ? '🥶 Chilled' : mine[14] < 0.99 ? '💦 Slushed' : '';
+  }
+
+  function showDodgeReplay(v) {
+    const box = $('swDodge'), clip = S.phase === 'over' ? v.dodgeReplay : null;
+    if (!box) return;
+    if (!clip?.frames?.length) { if (box.childNodes.length) box.replaceChildren(); delete box.dataset.ready; cancelAnimationFrame(replayRaf); replayRaf = 0; return; }
+    if (box.dataset.ready) return;
+    box.dataset.ready = '1';
+    const title = ctx.el('p', 'hint left', `⛄ Closest giant dodge: ${nameOf(clip.target)} evades ${nameOf(clip.attacker)}.`);
+    const button = ctx.el('button', '', '▶ Replay dodge');
+    const canvas = document.createElement('canvas'); canvas.width = 400; canvas.height = 280; canvas.className = 'sw-replay'; canvas.hidden = true;
+    button.addEventListener('click', () => {
+      if (!canvas.hidden) { cancelAnimationFrame(replayRaf); replayRaf = 0; canvas.hidden = true; button.textContent = '▶ Replay dodge'; return; }
+      const g = canvas.getContext('2d'); if (!g) { ctx.toast('Replay drawing is unavailable.'); return; }
+      canvas.hidden = false; button.textContent = '✕ Close replay';
+      const frames = clip.frames, duration = Math.max(.1, frames[frames.length - 1][0]), begin = performance.now();
+      const draw = (now) => {
+        const t = Math.min(duration, (now - begin) / 1000), next = frames.findIndex(f => f[0] >= t);
+        const hi = next < 0 ? frames.length - 1 : next, lo = Math.max(0, hi - 1), a = frames[lo], b = frames[hi];
+        const mix = b[0] > a[0] ? clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : 1;
+        const X = x => canvas.width / 2 + x * canvas.width / (2 * (v.aw + 1));
+        const Y = y => canvas.height / 2 + y * canvas.height / (2 * (v.ah + 1));
+        g.fillStyle = '#e9f4ff'; g.fillRect(0, 0, canvas.width, canvas.height);
+        g.strokeStyle = '#668aaa'; g.strokeRect(X(-v.aw), Y(-v.ah), X(v.aw)-X(-v.aw), Y(v.ah)-Y(-v.ah));
+        for (let n = 1; n <= 2; n++) {
+          const x = a[n][0] + (b[n][0] - a[n][0]) * mix, y = a[n][1] + (b[n][1] - a[n][1]) * mix;
+          const who = n === 1 ? clip.attacker : clip.target;
+          g.fillStyle = colorOf(who); g.beginPath(); g.arc(X(x), Y(y), 8, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#132c44'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.fillText(nameOf(who), X(x), Y(y) - 14);
+          if (n === 1) {
+            const fx = a[n][2] + (b[n][2] - a[n][2]) * mix, fy = a[n][3] + (b[n][3] - a[n][3]) * mix, size = a[n][4] + (b[n][4] - a[n][4]) * mix;
+            g.fillStyle = '#fff'; g.strokeStyle = '#c64b3e'; g.beginPath(); g.arc(X(x + fx * (v.body + v.giantR * size)), Y(y + fy * (v.body + v.giantR * size)), Math.max(3, v.giantR * size * canvas.width / (2 * (v.aw + 1))), 0, Math.PI * 2); g.fill(); g.stroke();
+          }
+        }
+        if (t < duration) replayRaf = requestAnimationFrame(draw); else replayRaf = 0;
+      };
+      replayRaf = requestAnimationFrame(draw);
+    });
+    box.replaceChildren(title, button, canvas);
   }
 
   // where kid i is now (#123). The server's last word plus its velocity since then is the target; others glide
@@ -426,6 +516,24 @@ UI.snowball = (() => {
         d.vx += (stick[0] * sp - d.vx) * b; d.vy += (stick[1] * sp - d.vy) * b;
         d.x = Math.max(-v.aw + v.body, Math.min(v.aw - v.body, d.x + d.vx * dt));
         d.y = Math.max(-v.ah + v.body, Math.min(v.ah - v.body, d.y + d.vy * dt));
+        // Match the server's body-versus-fort collision before reconciling.
+        for (let fi = 0; fi < v.forts.length; fi++) {
+          if (!(snap.f[fi] > 0)) continue;
+          const [fx, fy, horizontal] = v.forts[fi];
+          const hw = (horizontal ? v.fortLen : v.fortThick) / 2;
+          const hh = (horizontal ? v.fortThick : v.fortLen) / 2;
+          const left = fx - hw, right = fx + hw, top = fy - hh, bottom = fy + hh;
+          let dx = d.x - clamp(d.x, left, right), dy = d.y - clamp(d.y, top, bottom);
+          const dist = Math.hypot(dx, dy);
+          if (dist < v.body) {
+            if (dist < 1e-6) {
+              const options = [[d.x-left,-1,0],[right-d.x,1,0],[d.y-top,0,-1],[bottom-d.y,0,1]];
+              options.sort((a,b) => a[0] - b[0]);
+              d.x += options[0][1] * (options[0][0] + v.body);
+              d.y += options[0][2] * (options[0][0] + v.body);
+            } else { d.x += dx / dist * (v.body - dist); d.y += dy / dist * (v.body - dist); }
+          }
+        }
         const ex = tx - d.x, ey = ty - d.y, e = Math.hypot(ex, ey);
         if (e > 1.2) { d.x = tx; d.y = ty; } else { const c = Math.min(1, dt * (e > 0.4 ? 8 : 3)); d.x += ex * c; d.y += ey * c; }
       } else {
@@ -508,7 +616,7 @@ UI.snowball = (() => {
     if (!small && mine && snap.st === 'play' && mine[8] > 0) small = `🧊 ${Math.ceil(mine[8] - (now - gotAt) / 1000)}`;
     $('swFlash').hidden = !small; $('swFlash').textContent = small;
     const tl = timeLeft(now);
-    $('swClock').textContent = (snap.ot ? '⏱️ OVERTIME ' : '') + (v.teams ? `⏱ ${clock(tl)} · 🔴 ${snap.tp?.[0] ?? 0}–${snap.tp?.[1] ?? 0} 🔵` : `⏱ ${clock(tl)}`);
+    $('swClock').textContent = snap.round ? `🏆 Round ${snap.round}/3 · ${clock(tl)}${mine ? ` · ❤️${mine[25] ?? 3}` : ''}` : snap.wave ? `☃️ ${snap.wave[0]}/3 · ${snap.wave[1]}/${snap.wave[2]} · ❤️${snap.wave[3]} · ${clock(tl)}` : (snap.ot ? '⏱️ OVERTIME ' : '') + (v.teams ? `⏱ ${clock(tl)} · 🔴 ${snap.tp?.[0] ?? 0}–${snap.tp?.[1] ?? 0} 🔵` : `⏱ ${clock(tl)}`);
     $('swClock').classList.toggle('sw-hurry', snap.st === 'play' && tl <= 10);
     $('swPips').textContent = mine ? '💙'.repeat(Math.max(0, v.pips - mine[7])) + '🤍'.repeat(mine[7]) : '';
     const h = snap.h, cr = $('swCrown');
@@ -578,6 +686,12 @@ UI.snowball = (() => {
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; field.add(ground);
     const lineMat = new T.MeshBasicMaterial({ color: 0xc6d6ea, transparent: true, opacity: 0.6 });
     const mid = new T.Mesh(new T.PlaneGeometry(0.08, AH * 2), lineMat); mid.rotation.x = -Math.PI / 2; mid.position.y = 0.01; field.add(mid);
+    // Mark the exact playable boundary just inside the snowbanks.
+    const boundaryMat = new T.MeshBasicMaterial({ color: 0x497da5, transparent: true, opacity: 0.8, depthWrite: false });
+    for (const [x, y, w, h] of [[0, -AH, AW * 2, 0.07], [0, AH, AW * 2, 0.07], [-AW, 0, 0.07, AH * 2], [AW, 0, 0.07, AH * 2]]) {
+      const edge = new T.Mesh(new T.PlaneGeometry(w, h), boundaryMat);
+      edge.rotation.x = -Math.PI / 2; edge.position.set(x, 0.025, y); field.add(edge);
+    }
     // snowbanks around the field (instanced lumps), pines beyond
     const lumpMat = new T.MeshStandardMaterial({ color: 0xf2f7ff, roughness: 0.85 });
     const spots = [];
@@ -601,15 +715,16 @@ UI.snowball = (() => {
       pine.castShadow = !low; field.add(pine, caps);
     }
     // forts: a wall of snow bricks with a crenellated top; they shrink as they take hits
-    const fortMat = new T.MeshStandardMaterial({ color: 0xeef5ff, roughness: 0.75 });
+    const fortMat = new T.MeshStandardMaterial({ color: 0x7295b5, roughness: 0.75 });
     const fortCrackMat = new T.MeshBasicMaterial({ color: 0x5c7a99 });
     const forts = v0.forts.map(([x, y, horiz]) => {
       const g = new T.Group(); g.position.set(x, 0, y); g.rotation.y = horiz ? 0 : Math.PI / 2;
-      const wall = new T.Mesh(new T.BoxGeometry(v0.fortLen, 1, v0.fortThick), fortMat);
+      const material = fortMat.clone();
+      const wall = new T.Mesh(new T.BoxGeometry(v0.fortLen, 1, v0.fortThick), material);
       wall.position.y = 0.5; wall.castShadow = !low; wall.receiveShadow = true; g.add(wall);
       const merlons = [];
       for (let k = 0; k < 4; k++) {
-        const c = new T.Mesh(new T.BoxGeometry(0.34, 0.26, v0.fortThick * 1.05), fortMat);
+        const c = new T.Mesh(new T.BoxGeometry(0.34, 0.26, v0.fortThick * 1.05), material);
         c.position.set(-v0.fortLen / 2 + 0.25 + k * (v0.fortLen - 0.5) / 3, 1.13, 0); c.castShadow = !low; g.add(c);
         merlons.push(c);
       }
@@ -621,7 +736,7 @@ UI.snowball = (() => {
       const rubble = new T.Mesh(new T.SphereGeometry(1, 10, 6), lumpMat);
       rubble.scale.set(v0.fortLen / 2, 0.22, v0.fortThick); rubble.visible = false; g.add(rubble);
       field.add(g);
-      return { g, wall, merlons, cracks, rubble, h: 1 };
+      return { g, wall, merlons, cracks, rubble, material, baseRotation: g.rotation.y, impactAt: -Infinity, h: 1 };
     });
     // fresh-snow patches: sparkly mounds that shrink as giants are rolled from them
     const patchMat = new T.MeshStandardMaterial({ color: 0xf7fcff, emissive: 0x7fc4ff, emissiveIntensity: 0.35, roughness: 0.3 });
@@ -680,6 +795,7 @@ UI.snowball = (() => {
     }
     // emoji badges drawn once each into a little canvas (gifts, the crown, a streak's flame)
     const emojiTex = {};
+    let disposed = false;
     // (a soft dark disc behind each one so ☃️ and 💦 read on white snow; colour emoji fonts named first, the #168
     // 'GN Emoji' fallback is appended by emojifb.js; drawn again once web fonts settle so a late font isn't missed)
     const emojiDraw = (e) => (g, n) => {
@@ -690,7 +806,7 @@ UI.snowball = (() => {
     const emojiMat = (e) => {
       if (emojiTex[e]) return emojiTex[e];
       const tex = canvasTex(T, 64, emojiDraw(e));
-      if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { const g = tex.image.getContext('2d'); if (g) { emojiDraw(e)(g, 64); tex.needsUpdate = true; } }).catch(() => {});
+      if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (disposed) return; const g = tex.image.getContext('2d'); if (g) { emojiDraw(e)(g, 64); tex.needsUpdate = true; } }).catch(() => {});
       return (emojiTex[e] = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
     };
     const hitMats = {};
@@ -705,6 +821,20 @@ UI.snowball = (() => {
       });
       return (hitMats[key] = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
     };
+    // Flag markers share the same field as the forts and follow the carrier.
+    const flagBases = [0, 1].map((side) => {
+      const ring = new T.Mesh(new T.RingGeometry(0.85, 1.0, 32), new T.MeshBasicMaterial({color: TEAM_COL[side], transparent:true, opacity:0.7, depthWrite:false}));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.025; ring.visible = false; field.add(ring); return ring;
+    });
+    const flagMarkers = [0, 1].map((side) => {
+      const group = new T.Group(), color = new T.MeshBasicMaterial({ color: TEAM_COL[side] });
+      const pole = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 1.7, 8), new T.MeshBasicMaterial({ color: 0x46536b }));
+      pole.position.y = 0.85; group.add(pole);
+      const banner = new T.Mesh(new T.PlaneGeometry(0.8, 0.5), color);
+      banner.position.set(0.4, 1.45, 0); banner.material.side = T.DoubleSide; group.add(banner);
+      const ring = new T.Mesh(new T.RingGeometry(0.65, 0.78, 24), color); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; group.add(ring);
+      group.visible = false; field.add(group); return group;
+    });
     // 👑 the hill: a gold ring with a faint gold floor and a beacon of light over it, a ring that fills for whoever
     // holds it; the crown itself (on the field, not the hill) floats over the hill, sits over its holder's head, or
     // flies to the next hill, where a pulsing ring shows ahead of time where it will land (#181–#183)
@@ -769,6 +899,8 @@ UI.snowball = (() => {
     }
     const ballMats = [white, new T.MeshStandardMaterial({ color: 0x9fe0ff, roughness: 0.1, emissive: 0x2a7ab0, emissiveIntensity: 0.5 }), slushMat];
     const flameMat = emojiMat('🔥');
+    const scarfMats = LOOK_COLORS.map(c => c ? new T.MeshStandardMaterial({color:c, roughness:.7}) : null);
+    const trailMats = TRAIL_COLORS.map(c => c ? new T.MeshBasicMaterial({color:c, transparent:true, opacity:.55, depthWrite:false}) : null);
     const kids = [];
     function ensureKids() {
       while (kids.length < snap.k.length) {
@@ -787,12 +919,19 @@ UI.snowball = (() => {
         const arm = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, 0.5, 8), coat); arm.position.set(0.3, 0.75, 0.12); arm.rotation.x = 0.9;
         const ball = new T.Mesh(new T.SphereGeometry(0.13, 10, 8), white); ball.position.set(0.3, 0.95, 0.35); ball.visible = false;
         body.add(torso, legs, head, hat, bob, scarf, eyes, arm, ball);
+        const creature = new T.Group(); creature.visible = false; g.add(creature);
+        for (const [radius, y] of [[.38,.38],[.28,.89],[.22,1.31]]) {
+          const part = new T.Mesh(sGeo, white); part.scale.setScalar(radius); part.position.y = y; part.castShadow = !low; creature.add(part);
+        }
+        const creatureNose = new T.Mesh(noseGeo, carrotMat); creatureNose.rotation.x = Math.PI / 2; creatureNose.position.set(0,1.32,.23); creature.add(creatureNose);
+        for (const x of [-.07,.07]) { const eye = new T.Mesh(eyeGeo, coalMat); eye.position.set(x,1.38,.2); creature.add(eye); }
+        const creatureScarf = new T.Mesh(new T.TorusGeometry(.23,.06,6,16), teamMat || coat); creatureScarf.rotation.x = Math.PI / 2; creatureScarf.position.y = 1.07; creature.add(creatureScarf);
         const giant = new T.Mesh(new T.SphereGeometry(1, 16, 12), snowMat); giant.castShadow = !low; giant.visible = false; g.add(giant);
         // snow splats stuck to the coat, one per hit pip
         const splats = [[0.12, 0.62, 0.3], [-0.16, 0.48, 0.3], [0.02, 0.75, -0.3]].map(([sx, sy, sz]) => { const m = new T.Mesh(splatGeo, white); m.position.set(sx, sy, sz); m.scale.set(1.2, 1, 0.45); m.visible = false; body.add(m); return m; });
         const ice = new T.Group(); ice.visible = false; g.add(ice);
         const block = new T.Mesh(iceGeo, iceMat); block.scale.set(0.62, 0.98, 0.62); block.position.y = 0.86; block.renderOrder = 2; ice.add(block);
-        const cracks = new T.LineSegments(iceEdges, crackMat); cracks.scale.copy(block.scale).multiplyScalar(1.01); cracks.position.copy(block.position); cracks.renderOrder = 3; ice.add(cracks);
+        const cracks = new T.LineSegments(iceEdges, crackMat.clone()); cracks.scale.copy(block.scale).multiplyScalar(1.01); cracks.position.copy(block.position); cracks.renderOrder = 3; ice.add(cracks);
         const cap = new T.Mesh(capGeo, white); cap.scale.set(0.62, 0.22, 0.62); cap.position.y = 1.74; ice.add(cap);
         for (let n = 0; n < 6; n++) { const a = n / 6 * 6.283 + 0.3, sp = new T.Mesh(spikeGeo, iceMat); sp.position.set(Math.cos(a) * 0.55, 0.16, Math.sin(a) * 0.55); sp.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7); sp.scale.y = 0.8 + (n % 3) * 0.3; ice.add(sp); }
         const coatBase = coat.color.clone();
@@ -824,14 +963,16 @@ UI.snowball = (() => {
         }
         field.add(g);
         g.scale.setScalar(KID); shadow.scale.setScalar(0.42 * KID);
-        kids.push({ g, body, arm, ball, giant, giantRing, ice, pips, ammoOrbs, pipBox, shadow, ring, arrow, col, last: null, roll: 0, step: 0, throwAt: 0,
+        kids.push({ g, body, creature, scarf, creatureScarf, defaultScarf: teamMat || white, defaultCreatureScarf: teamMat || coat, arm, ball, giant, giantRing, ice, pips, ammoOrbs, pipBox, shadow, ring, arrow, col, last: null, roll: 0, step: 0, throwAt: 0,
           coat, coatBase, splats, cracks, clockG, clockRing, flame, hitPop, hitBadge: '+1', frz: 0, wasFrozen: false, hitAt: 0, hitDir: [0, 0] });
       }
     }
     // snowballs in flight, each with the shadow of where it will land (red when it's coming for you)
-    const ballGeo = new T.SphereGeometry(1, 12, 8), balls = new Map();
+    const ballGeo = new T.SphereGeometry(1, 12, 8), balls = new Map(), ballPool = [];
     const landMat = new T.MeshBasicMaterial({ color: 0x223355, transparent: true, opacity: 0.3, depthWrite: false });
     const dangerMat = new T.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.4, depthWrite: false });
+    const iceLandMat = new T.MeshBasicMaterial({ color: 0x9966ff, transparent: true, opacity: 0.5, depthWrite: false });
+    const slushLandMat = new T.MeshBasicMaterial({ color: 0xff9a35, transparent: true, opacity: 0.5, depthWrite: false });
     const allyMat = new T.MeshBasicMaterial({ color: 0x2fd3a6, transparent: true, opacity: 0.32, depthWrite: false });
     function syncBalls(now) {
       const seen = new Set();
@@ -839,16 +980,31 @@ UI.snowball = (() => {
         seen.add(b[8]);
         let o = balls.get(b[8]);
         if (!o) {
-          const m = new T.Mesh(ballGeo, ballMats[b[9] || 0] || white); m.scale.setScalar(b[6] ? 0.22 : b[9] ? 0.17 : 0.13); m.castShadow = !low;
-          const sh = new T.Mesh(discGeo, landMat); sh.rotation.x = -Math.PI / 2; sh.position.set(b[2], 0.02, b[3]);
-          field.add(m, sh); o = { m, sh }; balls.set(b[8], o);
+          o = ballPool.pop();
+          if (!o) {
+            const m = new T.Mesh(ballGeo, white); m.castShadow = !low;
+            const sh = new T.Mesh(discGeo, landMat); sh.rotation.x = -Math.PI / 2;
+            const trail = [0, 1, 2].map(() => { const bead = new T.Mesh(ballGeo, white); bead.visible = false; field.add(bead); return bead; });
+            field.add(m, sh); o = { m, sh, trail };
+          }
+          o.m.material = ballMats[b[9] || 0] || white;
+          o.m.scale.setScalar(b[6] ? 0.22 : b[9] ? 0.17 : 0.13);
+          o.sh.position.set(b[2], 0.02, b[3]);
+          o.m.visible = o.sh.visible = true;
+          balls.set(b[8], o);
         }
         const p = ballAt(b, now), r = V().splash[b[6] ? 1 : 0];
         o.m.position.set(p.x, p.h, p.y);
-        o.sh.material = nearMe(b, now) ? dangerMat : friendly(b) ? allyMat : landMat;   // #2176.5 mine / my side's: blue-green
+        const style = snap.k[b[7]]?.[24] || 0;
+        o.trail.forEach((bead, index) => {
+          const earlier = ballAt(b, now - (index + 1) * 70);
+          bead.visible = !!trailMats[style] && earlier.f > 0 && !calm();
+          if (bead.visible) { bead.material = trailMats[style]; bead.position.set(earlier.x, earlier.h, earlier.y); bead.scale.setScalar(.10 - index * .025); }
+        });
+        o.sh.material = friendly(b) ? allyMat : b[9] === 1 ? iceLandMat : b[9] === 2 ? slushLandMat : nearMe(b, now) ? dangerMat : landMat;   // #2176.5 mine / my side's: blue-green
         o.sh.scale.setScalar(r * (0.35 + 0.65 * p.f));
       }
-      for (const [id, o] of balls) if (!seen.has(id)) { field.remove(o.m, o.sh); balls.delete(id); }
+      for (const [id, o] of balls) if (!seen.has(id)) { o.m.visible = o.sh.visible = false; o.trail.forEach(bead => { bead.visible = false; }); balls.delete(id); ballPool.push(o); }
     }
     // puffs of snow: one shared particle pool
     const NP = 360, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), pVel = new Float32Array(NP * 3), pLife = new Float32Array(NP);
@@ -977,11 +1133,19 @@ UI.snowball = (() => {
       // forts and patches
       snap.f.forEach((hp, fi) => {
         const f = forts[fi], frac = hp / Math.max(1, v.fortHp), want = hp > 0 ? 0.5 + 0.5 * frac : 0;
+        const isBank = fi >= (v.bankStart ?? v.forts.length);
+        f.g.visible = !isBank || !!snap.bankBuilt?.[fi - v.bankStart];
+        if (isBank && f.g.visible) {
+          const [x, y, horizontal] = v.forts[fi]; f.g.position.set(x, 0, y); f.baseRotation = horizontal ? 0 : Math.PI / 2;
+        }
+        const hitAge = now - f.impactAt, impact = hitAge >= 0 && hitAge < 350 ? 1 - hitAge / 350 : 0;
+        f.g.rotation.y = f.baseRotation + (impact ? Math.sin(hitAge / 32) * 0.12 * impact : 0);
+        f.material.emissive.setHex(0x94d8ff); f.material.emissiveIntensity = impact * 0.8;
         f.h += (want - f.h) * Math.min(1, dt * 8);
         f.wall.visible = f.h > 0.05; f.wall.scale.y = Math.max(0.05, f.h); f.wall.position.y = f.wall.scale.y * 0.5;
         f.merlons.forEach((m, mi) => { m.visible = hp > 0 && frac > [0.85, 0.45, 0.65, 0.25][mi]; m.position.y = f.wall.scale.y + 0.13; });
         f.cracks.forEach((cr, ci) => { cr.visible = hp > 0 && frac < (ci ? 0.45 : 0.75); cr.scale.y = f.wall.scale.y; cr.position.y = f.wall.scale.y * 0.46; });
-        const rem = hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
+        const rem = !isBank && hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
         f.rubble.visible = hp <= 0 && (rem > 1.5 || Math.floor(now / 110) % 2 === 0);
         if (hp <= 0 && rem <= 1.5) f.rubble.scale.y = 0.22 * (1 + 0.4 * Math.abs(Math.sin(now / 70)));
         else f.rubble.scale.y = 0.22;
@@ -992,12 +1156,16 @@ UI.snowball = (() => {
       drawExtras(now, dt, v);
       snap.k.forEach((k, i) => {
         const o = kids[i]; if (!o) return;
-        const p = ctx.player(v.seats[i]), here = !!p && !p.eliminated;
+        const p = ctx.player(v.seats[i]), here = !!p && !p.eliminated && !(v.roundMode && (k[25] ?? 3) <= 0);
         o.g.visible = o.pipBox.visible = o.shadow.visible = here;
         if (o.ring) o.ring.visible = here;
         if (!here) { o.giantRing.visible = false; return; }
         const [x, y] = pos(i, now), frozen = k[8] > 0, knocked = k[9] > 0, packing = k[10] || (i === me() && packAt);
         o.g.position.set(x, 0, y);
+        const isCreature = !!v.waveMode && teamOf(i) === 1;
+        o.scarf.material = scarfMats[k[23]] || o.defaultScarf;
+        o.creatureScarf.material = scarfMats[k[23]] || o.defaultCreatureScarf;
+        o.creature.visible = isCreature; o.body.visible = !isCreature;
         const steer = i === me() && playing() && Math.hypot(stick[0], stick[1]) > 0.2 && !frozen && !knocked;
         const face = steer ? Math.atan2(stick[0], stick[1]) : Math.atan2(k[4], k[5]);
         let dr = face - o.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
@@ -1023,7 +1191,7 @@ UI.snowball = (() => {
           o.ice.scale.set(0.7 + 0.3 * e, Math.max(0.02, e), 0.7 + 0.3 * e);
           o.ice.rotation.y = i * 1.7;
           const thaw = clamp(1 - left / 1.0, 0, 1);
-          crackMat.opacity = Math.max(crackMat.opacity, 0.4 + 0.6 * thaw);
+          o.cracks.material.opacity = 0.4 + 0.6 * thaw;
           o.cracks.visible = true;
           if (thaw > 0 && !calm() && Math.random() < dt * 10) burst(x + (Math.random() - 0.5) * 0.8, 0.5 + Math.random() * 1.2, y + (Math.random() - 0.5) * 0.8, 1, ['#9fd8ff'], 0.15);
           o.g.position.x += Math.sin(now / 28 + i) * 0.025 * (1 - thaw * 0.5);
@@ -1057,7 +1225,7 @@ UI.snowball = (() => {
         o.pipBox.position.set(x, 0, y);
         o.pipBox.quaternion.copy(camera.quaternion).premultiply(unturn);
         o.pipBox.position.y = knocked ? -0.9 : 0;
-        o.pips.forEach((m, n) => { m.material = n < k[7] ? pipOn : pipOff; m.visible = !frozen; });
+        o.pips.forEach((m, n) => { m.material = n < k[7] ? pipOn : pipOff; m.visible = !frozen && n < (v.waveMode && v.team[i] === 1 ? 2 : v.pips); });
         o.ammoOrbs.forEach((m, n) => {
           m.visible = !frozen && !knocked && n < k[6];
           if (m.visible) {
@@ -1085,6 +1253,16 @@ UI.snowball = (() => {
           else if (speed > 2 && Math.random() < dt * 6) burst(x, 0.05, y, 1, ['#ffffff'], 0.8);
         }
       });
+      for (let owner = 0; owner < 2; owner++) {
+        const marker = flagMarkers[owner], base = flagBases[owner];
+        base.visible = !!snap.flags;
+        if (snap.flags) base.position.set(v.flagHomes[owner][0], 0.025, v.flagHomes[owner][1]);
+        marker.visible = !!snap.flags;
+        if (!snap.flags) continue;
+        const carrier = snap.flags[owner], home = v.flagHomes[owner];
+        const [x, y] = carrier >= 0 ? pos(carrier, now) : home;
+        marker.position.set(x, carrier >= 0 ? 1.7 : 0, y);
+      }
       syncBalls(now);
       if (flakes) {
         const a = fGeo.attributes.position.array;
@@ -1096,7 +1274,6 @@ UI.snowball = (() => {
       }
       tickPuffs(dt); tickPrints(dt); tickShards(dt);
       renderer.render(scene, camera);
-      crackMat.opacity = 0;   // set again next frame by whoever is frozen (one shared material: the most-thawed wins)
     }
     // #178 the hill and crown, gifts, decoys and slush, from the latest state
     const holdCol = new T.Color();
@@ -1185,6 +1362,7 @@ UI.snowball = (() => {
       for (const o of shown) o.visible = false;
     }
     function puff(x, y, n, col) { burst(x, 0.25, y, n, col ? ['#ffffff', '#e8f1ff', col] : ['#ffffff', '#e8f1ff'], 2.6); }
+    function impactFort(fi) { if (forts[fi]) forts[fi].impactAt = performance.now(); }
     function crumble(fi) {
       const [x, y, horiz] = V().forts[fi], L = V().fortLen;
       for (let k = 0; k < 5; k++) { const t = (k / 4 - 0.5) * L; burst(x + (horiz ? t : 0), 0.6, y + (horiz ? 0 : t), 10, ['#ffffff', '#dfe9f5'], 3.5); }
@@ -1198,16 +1376,20 @@ UI.snowball = (() => {
     const shake = (a) => GL3.shake(camera, a);
     // (#178) free everything this view made, not only the context: geometries, materials and their canvas textures
     function dispose() {
+      disposed = true;
+      crackMat.dispose();
+      fortMat.dispose();
       const seen = new Set(), free = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); } };
       try {
         scene.traverse((o) => { free(o.geometry); for (const m of [].concat(o.material || [])) { free(m.map); free(m); } });
         for (const k in emojiTex) { free(emojiTex[k].map); free(emojiTex[k]); }
+        for (const m of [landMat, dangerMat, allyMat, iceLandMat, slushLandMat, ...scarfMats, ...trailMats]) free(m);
       } catch {}
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
     }
     resize();
     const stats = () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, calls: renderer.info.render.calls, prog: renderer.info.programs?.length, pr: renderer.getPixelRatio() });
-    return { draw, resize, dispose, shake, puff, crumble, sparkle, sparkleAt, freeze, windup, hitKid, stats };
+    return { draw, resize, dispose, shake, puff, impactFort, crumble, sparkle, sparkleAt, freeze, windup, hitKid, stats };
   }
 
   // ---------- flat fallback (no WebGL): a top-down field
@@ -1219,13 +1401,20 @@ UI.snowball = (() => {
     const puffs = [];
     function resize() {
       const dpr = Math.min(devicePixelRatio || 1, 2), v = V(); if (!v) return;
-      const w = stage.clientWidth || 320, h = stage.clientHeight || 240, k = Math.min(w / (2 * v.aw + 1), h / (2 * v.ah + 1));
-      canvas.style.width = `${k * (2 * v.aw + 1)}px`; canvas.style.height = `${k * (2 * v.ah + 1)}px`;
-      canvas.width = Math.round(k * (2 * v.aw + 1) * dpr); canvas.height = Math.round(k * (2 * v.ah + 1) * dpr);
+      const w = stage.clientWidth || 320, h = stage.clientHeight || 240;
+      rot = w / h < 0.95;
+      const fieldW = 2 * (rot ? v.ah : v.aw) + 1, fieldH = 2 * (rot ? v.aw : v.ah) + 1;
+      const k = Math.min(w / fieldW, h / fieldH);
+      canvas.style.width = `${k * fieldW}px`; canvas.style.height = `${k * fieldH}px`;
+      canvas.width = Math.round(k * fieldW * dpr); canvas.height = Math.round(k * fieldH * dpr);
     }
     function draw(now) {
       if (!canvas.width) resize();
-      const v = V(), W = canvas.width, H = canvas.height, k = W / (2 * v.aw + 1), X = (x) => W / 2 + x * k, Y = (y) => H / 2 + y * k;
+      const v = V(), W = rot ? canvas.height : canvas.width, H = rot ? canvas.width : canvas.height;
+      const k = W / (2 * v.aw + 1), X = (x) => W / 2 + x * k, Y = (y) => H / 2 + y * k;
+      g.save();
+      if (rot) { g.translate(0, canvas.height); g.rotate(-Math.PI / 2); }
+      const textAt = (text, x, y) => { g.save(); g.translate(x, y); if (rot) g.rotate(Math.PI / 2); g.fillText(text, 0, 0); g.restore(); };
       g.fillStyle = '#f2f7ff'; g.fillRect(0, 0, W, H);
       g.strokeStyle = '#c6d6ea'; g.lineWidth = 0.1 * k; g.strokeRect(X(-v.aw), Y(-v.ah), 2 * v.aw * k, 2 * v.ah * k);
       if (v.ice) {   // ⛸️ the pond
@@ -1249,11 +1438,18 @@ UI.snowball = (() => {
           g.setLineDash([0.3 * k, 0.2 * k]); g.strokeStyle = `rgba(224,168,0,${0.5 + 0.4 * pulse})`; g.lineWidth = 0.14 * k;
           g.beginPath(); g.arc(nx, ny, R * (1 + 0.1 * pulse), 0, 7); g.stroke(); g.setLineDash([]);
           g.font = `bold ${0.8 * k}px sans-serif`; g.fillStyle = '#6b4b00'; g.textAlign = 'center'; g.textBaseline = 'middle';
-          g.fillText(String(Math.max(1, Math.ceil(h[8] - (now - gotAt) / 1000))), nx, ny);
+          textAt(String(Math.max(1, Math.ceil(h[8] - (now - gotAt) / 1000))), nx, ny);
           cx = hx + (nx - hx) * f; cy = hy + (ny - hy) * f - Math.sin(f * Math.PI) * 2 * k;
         } else if (open && h[7] >= 0 && snap.k[h[7]]) { const [px, py] = pos(h[7], now); cx = X(px); cy = Y(py) - v.body * k * 2.3; cs = 0.75; }
-        if (open || (h[4] > 0 && h[4] < 15)) { g.font = `${cs * k}px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👑', cx, cy); }
+        if (open || (h[4] > 0 && h[4] < 15)) { g.font = `${cs * k}px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; textAt('👑', cx, cy); }
       }
+      if (snap.flags && v.flagHomes) snap.flags.forEach((carrier, owner) => {
+        g.strokeStyle = TEAM_COL[owner]; g.lineWidth = .12 * k; g.beginPath();
+        g.arc(X(v.flagHomes[owner][0]), Y(v.flagHomes[owner][1]), k, 0, 7); g.stroke();
+        const [x, y] = carrier >= 0 ? pos(carrier, now) : v.flagHomes[owner];
+        g.fillStyle = TEAM_COL[owner]; g.beginPath(); g.arc(X(x), Y(y), .65 * k, 0, 7); g.fill();
+        g.font = `${.8 * k}px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; textAt('🚩', X(x), Y(y));
+      });
       const ap = aimPreview(now);
       if (ap) { g.setLineDash([0.2 * k, 0.15 * k]); g.strokeStyle = ap.col === '#ffffff' ? '#7890b0' : ap.col; g.lineWidth = 0.1 * k; g.beginPath(); g.arc(X(ap.x), Y(ap.y), ap.r * k, 0, 7); g.stroke(); g.setLineDash([]); }
       for (const p of snap.sl) { g.fillStyle = 'rgba(120,135,160,0.45)'; g.beginPath(); g.arc(X(p[0]), Y(p[1]), (v.slushR || 1.6) * k, 0, 7); g.fill(); }
@@ -1263,8 +1459,10 @@ UI.snowball = (() => {
         g.fillStyle = `rgba(150,205,255,${0.15 + 0.35 * pv})`; g.beginPath(); g.arc(X(v.patches[pi][0]), Y(v.patches[pi][1]), v.patchR * k * (0.4 + 0.6 * pv), 0, 7); g.fill();
       });
       v.forts.forEach(([x, y, horiz], fi) => {
+        if (fi >= (v.bankStart ?? v.forts.length) && !snap.bankBuilt?.[fi - v.bankStart]) return;
         const hp = snap.f[fi], w = (horiz ? v.fortLen : v.fortThick) * k, h = (horiz ? v.fortThick : v.fortLen) * k;
-        const rem = hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
+        const isBank = fi >= (v.bankStart ?? v.forts.length);
+        const rem = !isBank && hp <= 0 && snap.fr?.[fi] != null ? snap.fr[fi] - (now - gotAt) / 1000 : 99;
         const flash = hp <= 0 && rem <= 1.5 && Math.floor(now / 110) % 2 === 0;
         g.fillStyle = hp > 0 ? `rgba(120,150,190,${0.35 + 0.65 * hp / v.fortHp})` : flash ? 'rgba(255,210,63,0.55)' : 'rgba(120,150,190,0.15)';
         g.fillRect(X(x) - w / 2, Y(y) - h / 2, w, h);
@@ -1273,7 +1471,7 @@ UI.snowball = (() => {
       for (const gi of snap.g) {
         g.fillStyle = ITEM[gi[3]]?.col || '#fff'; g.strokeStyle = '#4a5a78'; g.lineWidth = 0.05 * k;
         g.fillRect(X(gi[1]) - 0.25 * k, Y(gi[2]) - 0.25 * k, 0.5 * k, 0.5 * k); g.strokeRect(X(gi[1]) - 0.25 * k, Y(gi[2]) - 0.25 * k, 0.5 * k, 0.5 * k);
-        g.font = `${0.6 * k}px sans-serif`; g.fillStyle = '#000'; g.fillText(ITEM[gi[3]]?.e || '🎁', X(gi[1]), Y(gi[2]) - 0.6 * k);
+        g.font = `${0.6 * k}px sans-serif`; g.fillStyle = '#000'; textAt(ITEM[gi[3]]?.e || '🎁', X(gi[1]), Y(gi[2]) - 0.6 * k);
       }
       for (const d of snap.dc) {
         g.fillStyle = '#fff'; g.strokeStyle = '#7890b0'; g.lineWidth = 0.05 * k;
@@ -1282,13 +1480,19 @@ UI.snowball = (() => {
       }
       for (const b of snap.b) {
         const p = ballAt(b, now);
+        const trailColor = TRAIL_COLORS[snap.k[b[7]]?.[24] || 0];
+        if (trailColor && !calm()) {
+          const previous = ballAt(b, now - 180);
+          g.strokeStyle = trailColor; g.lineWidth = .12 * k; g.beginPath();
+          g.moveTo(X(previous.x), Y(previous.y) - previous.h * k * .5); g.lineTo(X(p.x), Y(p.y) - p.h * k * .5); g.stroke();
+        }
         g.fillStyle = nearMe(b, now) ? 'rgba(255,50,80,0.35)' : friendly(b) ? 'rgba(47,211,166,0.3)' : 'rgba(30,50,90,0.2)';
         g.beginPath(); g.arc(X(b[2]), Y(b[3]), v.splash[b[6] ? 1 : 0] * k * (0.35 + 0.65 * p.f), 0, 7); g.fill();
         g.fillStyle = b[9] === 1 ? '#9fe0ff' : b[9] === 2 ? '#8d9db3' : '#fff'; g.strokeStyle = '#7890b0'; g.lineWidth = 0.04 * k;
         g.beginPath(); g.arc(X(p.x), Y(p.y) - p.h * k * 0.5, (b[6] ? 0.22 : b[9] ? 0.17 : 0.13) * k * (1 + p.h * 0.15), 0, 7); g.fill(); g.stroke();
       }
       snap.k.forEach((s, i) => {
-        const p = ctx.player(v.seats[i]); if (!p || p.eliminated) return;
+        const p = ctx.player(v.seats[i]); if (!p || p.eliminated || (v.roundMode && (s[25] ?? 3) <= 0)) return;
         const [x, y] = pos(i, now), r = v.body * k;
         if (s[11] > 0.04) {
           const gx = X(x + s[4] * (v.body + v.giantR * s[11])), gy = Y(y + s[5] * (v.body + v.giantR * s[11])), gr = v.giantR * s[11] * k;
@@ -1297,6 +1501,7 @@ UI.snowball = (() => {
         }
         g.fillStyle = colorOf(i); g.strokeStyle = v.teams ? TEAM_COL[v.team[i]] : i === v.me ? '#000' : '#0006'; g.lineWidth = r * (v.teams ? 0.35 : 0.25);
         g.beginPath(); g.arc(X(x), Y(y), r, 0, 7); g.fill(); g.stroke();
+        if (LOOK_COLORS[s[23] || 0]) { g.strokeStyle = LOOK_COLORS[s[23]]; g.lineWidth = r * .24; g.beginPath(); g.arc(X(x), Y(y), r * .65, 0, 7); g.stroke(); }
         g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(x + s[4] * v.body), Y(y + s[5] * v.body)); g.stroke();
         if (s[8] > 0) {
           // an ice crystal round them and a countdown arc
@@ -1307,8 +1512,11 @@ UI.snowball = (() => {
           for (let n = 0; n < 3; n++) { const a = n / 3 * Math.PI; g.moveTo(cx - Math.cos(a) * R * 0.7, cy - Math.sin(a) * R * 0.7); g.lineTo(cx + Math.cos(a) * R * 0.7, cy + Math.sin(a) * R * 0.7); } g.stroke();
           g.strokeStyle = '#3a8dff'; g.lineWidth = r * 0.28; g.beginPath(); g.arc(cx, cy - R * 1.45, r * 0.45, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[8] / (v.frozenT || 3))); g.stroke();
         }
+        if (v.waveMode && v.team[i] === 1) { g.font = `${r * 1.5}px ${EMOJI_FONT}`; textAt('☃️', X(x), Y(y)); }
+        if (s[9] > 0) { g.fillStyle = '#472c67'; g.font = `${r * 1.4}px sans-serif`; textAt('💫', X(x), Y(y)); }
+        else if (s[14] < 0.99 && !(s[17] > 0)) { g.strokeStyle = '#54677b'; g.lineWidth = r * 0.25; g.setLineDash([r * 0.4, r * 0.25]); g.beginPath(); g.arc(X(x), Y(y), r * 1.25, 0, 7); g.stroke(); g.setLineDash([]); }
         if (s[17] > 0 && !(s[8] > 0)) { g.strokeStyle = '#9fe0ff'; g.lineWidth = r * 0.2; g.beginPath(); g.arc(X(x), Y(y), r * 1.25, 0, 7); g.stroke(); }
-        if (s[15] >= (v.streak || 3)) { g.font = `${r * 1.1}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🔥', X(x) + r * 1.3, Y(y) - r * 1.3); }
+        if (s[15] >= (v.streak || 3)) { g.font = `${r * 1.1}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; textAt('🔥', X(x) + r * 1.3, Y(y) - r * 1.3); }
         g.fillStyle = '#3a8dff';
         for (let n = 0; n < s[7]; n++) { g.beginPath(); g.arc(X(x) + (n - 1) * r * 0.6, Y(y) - r * 1.6, r * 0.2, 0, 7); g.fill(); }
       });
@@ -1319,14 +1527,15 @@ UI.snowball = (() => {
         g.beginPath(); g.arc(X(p.x), Y(p.y), p.size * k * Math.sqrt(t) + 1, 0, 7); g.stroke();
       }
       g.globalAlpha = 1;
+      g.restore();
     }
     const puff = (x, y, n, col) => puffs.push({ x, y, size: 0.4 + n * 0.03, col: col || '#8aa4c8', at: performance.now() });
     resize();
     return { draw, resize, dispose() {}, puff };
   }
 
-  const turnText = (s) => (s.phase === 'playing' ? '❄️ Snowball fight — most snow-ins wins' : null);
-  const myMove = (s) => s.phase === 'playing' && s.snowball.st === 'play' && s.snowball.me != null;
+  const turnText = (s) => s.phase !== 'playing' ? null : s.snowball.roundMode ? '🏆 Three-life rounds — first to two wins' : s.snowball.waveMode ? '☃️ Defend together against the creatures' : s.snowball.flagMode ? '🚩 Capture the opposing flag' : '❄️ Snowball fight — most snow-ins wins';
+  const myMove = (s) => s.phase === 'playing' && s.snowball.st === 'play' && s.snowball.me != null && (!s.snowball.roundMode || (s.snowball.k[s.snowball.me]?.[25] ?? 3) > 0);
 
   const stats = () => ({ gl: gl?.stats?.() ?? null, flat: !!flat, disp: disp.length, balls: snap?.b?.length ?? 0 });   // (for checks)
   return { mount, render, unmount, fast, turnText, myMove, focus: true, stats };

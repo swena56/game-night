@@ -46,15 +46,6 @@ let retryDelay = 1000;      // reconnect backoff
 let retryTimer = null;
 const HEARTBEAT_TIMEOUT = 25000;
 let replay = null;          // { frames, i, timer } while watching a replay
-// The last few JavaScript errors, so a bug report can say what actually broke.
-const recentErrors = [];
-function noteError(message, where) {
-  if (/ResizeObserver loop/.test(String(message))) return;   // harmless browser noise, not a bug (#138)
-  recentErrors.push({ message: String(message).slice(0, 200), where, at: new Date().toISOString() });
-  if (recentErrors.length > 5) recentErrors.shift();
-}
-addEventListener('error', (e) => noteError(e.message, `${(e.filename || '').split('/').pop()}:${e.lineno || '?'}`));
-addEventListener('unhandledrejection', (e) => noteError(e.reason?.message || e.reason, 'promise'));
 
 // ---------- utils
 function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
@@ -191,7 +182,7 @@ function showHelp(id = S?.gameId) {
   const g = gameInfo(id);
   const body = el('div', 'help-body'), extra = el('div', 'help-extra');   // (#338) a wide screen puts the extras beside the rules
   const ul = el('ul', 'rules help-rules');
-  for (const line of g.howto) ul.append(el('li', '', line));
+  for (const line of g.howto || []) ul.append(el('li', '', line));
   const badges = Object.entries(g.badges || {});
   if (badges.length) {
     const mine = S?.players?.find((p) => p.id === S.me?.id)?.badges || {};
@@ -227,191 +218,6 @@ function showHelp(id = S?.gameId) {
 }
 
 // ---------- bug reports & suggestions
-function reportContext() {
-  const ctx = {
-    screen: `${innerWidth}×${innerHeight}`, userAgent: navigator.userAgent.slice(0, 200),
-    view: replay ? 'replay' : ['home', 'lobby', 'game'].find((id) => !$('#' + id).hidden),
-    errors: recentErrors,
-  };
-  if (S) {  // never the seat token or player id
-    Object.assign(ctx, {
-      room: S.code, game: S.gameId, phase: S.phase, settings: S.settings, players: S.players.length,
-      bots: S.players.filter((p) => p.bot).map((p) => p.bot),
-      me: { spectator: S.me.spectator, eliminated: S.me.eliminated, myTurn: S.turn === S.me.id },
-      recentLog: S.log.slice(-5).map((e) => e.text),
-    });
-  }
-  return ctx;
-}
-
-// ⏸ writing a report takes a while, so a game that can be paused (one human, against bots) waits for it. The
-// returned function lets it run again, and does nothing if the game was already paused before.
-function holdGame() {
-  if (!(S?.phase === 'playing' && S.canPause && !S.paused && !replay)) return async () => {};
-  const seat = session, held = act('pause').then(() => true, () => false);
-  return async () => { if (await held && session === seat) quiet(act('resume')); };
-}
-
-async function reportDialog(kind = 'bug') {
-  const release = holdGame();
-  try { await reportForm(kind); } finally { release(); }
-}
-
-function formatRetryWait(secs) {
-  const s = Math.max(0, Math.ceil(secs));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60), rem = s % 60;
-  return rem ? `${m}m ${rem}s` : `${m}m`;
-}
-
-function newFeedbackRequestId() {
-  try {
-    const bytes = new Uint8Array(16);
-    globalThis.crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  } catch { return null; } // older browsers still send feedback without retry deduplication
-}
-
-async function reportForm(kind, retry = {}) {
-  const {
-    draft = '', includeDetails = true, endorsed = false,
-    game = S && gameInfo(), gameContext = game ? reportContext() : null,
-    errorMsg = '', retryAt = 0,
-  } = retry;
-  const body = el('div', 'report');
-  let statusNotice = null;
-  if (errorMsg || retryAt > Date.now()) {
-    statusNotice = el('p', 'hint left', errorMsg);
-    statusNotice.setAttribute('role', 'status');
-    statusNotice.style.color = 'var(--danger)';
-  }
-  const kinds = el('div', 'seg');
-  for (const [value, label] of [['bug', '🐞 Bug'], ['idea', '💡 Suggestion']]) {
-    const lab = el('label', 'seg-opt');
-    const r = el('input'); r.type = 'radio'; r.name = 'reportKind'; r.value = value; r.checked = value === kind;
-    lab.append(r, label); kinds.append(lab);
-  }
-  const text = el('textarea'); text.id = 'reportText'; text.maxLength = 2000; text.rows = 5; text.value = draft;
-  const placeholder = () => (body.querySelector('input[name=reportKind]:checked').value === 'bug'
-    ? 'What happened, and what did you expect? Which game?' : 'What would make Game Night more fun?');
-  const textLabel = el('label', '', 'Describe your feedback'); textLabel.htmlFor = 'reportText';
-  const count = el('p', 'hint left'); count.id = 'reportCount';
-  text.setAttribute('aria-describedby', 'reportPrompt reportCount');
-  const prompt = el('p', 'hint left'); prompt.id = 'reportPrompt';
-  const updateTextHelp = () => {
-    prompt.textContent = body.querySelector('input[name=reportKind]:checked').value === 'bug'
-      ? 'Describe what happened, what you expected, and how to reproduce it.'
-      : 'Describe your idea and how it would make the game more fun.';
-    count.textContent = `${text.value.length} / 2000 characters`;
-  };
-  text.oninput = updateTextHelp;
-  const details = el('label', 'check');
-  const include = el('input'); include.type = 'checkbox'; include.checked = includeDetails; include.id = 'reportDetails';
-  details.append(include, 'Include technical details');
-  const peek = el('button', 'ghost-btn', 'What’s included?'); peek.type = 'button';
-  const pre = el('pre', 'report-pre'); pre.hidden = true;
-  const perfect = el('input'); perfect.type = 'checkbox'; perfect.id = 'reportPerfect'; perfect.checked = endorsed;
-  const context = () => perfect.checked ? gameContext : reportContext();
-  const baseGameId = () => (perfect.checked ? game?.id : S?.gameId) || null;
-  const payloadContext = () => {
-    if (include.checked) return context();
-    const id = baseGameId();
-    return id ? { game: id } : {};
-  };
-  peek.onclick = () => { pre.textContent = JSON.stringify(payloadContext(), null, 2); pre.hidden = !pre.hidden; };
-  include.onchange = () => { if (!pre.hidden) pre.textContent = JSON.stringify(payloadContext(), null, 2); };
-  const perfectRow = el('label', 'check'); perfectRow.append(perfect, `👍 ${game?.name || 'This game'} is perfect, nothing to fix`);
-  perfectRow.hidden = !game;
-  perfect.onchange = () => {
-    text.disabled = perfect.checked; kinds.hidden = perfect.checked;
-    if (!pre.hidden) pre.textContent = JSON.stringify(payloadContext(), null, 2);
-  };
-  perfect.onchange();
-  if (statusNotice) body.append(statusNotice);
-  body.append(kinds, perfectRow, textLabel, prompt, text, count, details,
-    el('p', 'hint left', 'Technical details can include game settings, recent game events, browser information and recent errors.'), peek, pre,
-    el('p', 'hint left', 'Sent to whoever runs this Game Night server, along with your name.'));
-  kinds.onchange = () => { text.placeholder = placeholder(); updateTextHelp(); };
-  text.placeholder = placeholder(); updateTextHelp();
-  // (#251) on a touch screen, leave the box unfocused: focus set by a timer often comes without the keyboard, and a tap
-  // on an already-focused box may not bring it up. The player's own tap does.
-  if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => (perfect.checked ? perfect : text).focus(), 50);
-
-  const askPromise = ask('', { title: 'Report a bug or suggest an idea', body, ok: 'Send' });
-  let retryTimer = 0;
-  if (retryAt > Date.now() && statusNotice) {
-    const okBtn = $('#modalOk');
-    const atTime = new Date(retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const tick = () => {
-      const rem = Math.ceil((retryAt - Date.now()) / 1000);
-      if (rem > 0) {
-        statusNotice.textContent = `Too many reports sent. Try again in ${formatRetryWait(rem)} (at ${atTime}).`;
-        okBtn.disabled = true;
-        okBtn.textContent = `Send (${formatRetryWait(rem)})`;
-      } else {
-        clearInterval(retryTimer);
-        retryTimer = 0;
-        statusNotice.textContent = 'You can try sending again now.';
-        statusNotice.style.color = 'var(--ok)';
-        okBtn.disabled = false;
-        okBtn.textContent = 'Send';
-      }
-    };
-    tick();
-    retryTimer = setInterval(tick, 1000);
-  }
-  const confirmed = await askPromise;
-  if (retryTimer) clearInterval(retryTimer);
-  if (!confirmed) return;
-  const selected = body.querySelector('input[name=reportKind]:checked').value;
-  const chosen = perfect.checked ? 'idea' : selected;
-  const note = perfect.checked ? `👍 Perfect as is: ${game.name}` : text.value;
-  const submittedName = S?.me.name || $('#name').value;
-  const submittedContext = payloadContext();
-  const fingerprint = JSON.stringify([chosen, note.trim(), submittedName, submittedContext]);
-  const requestId = retry.sentFingerprint && retry.sentFingerprint === fingerprint
-    ? retry.requestId : newFeedbackRequestId();
-  const reopen = (extra = {}) => reportForm(selected, {
-    draft: text.value, includeDetails: include.checked, endorsed: perfect.checked, game, gameContext,
-    requestId, sentFingerprint: fingerprint, ...extra,
-  });
-  if (note.trim().length < 5) {
-    toast('Please describe it in a few words.');
-    return reopen({ errorMsg: 'Please describe it in a few words.' });
-  }
-  const gameId = baseGameId();
-  let res;
-  try {
-    res = await api('/api/feedback', {
-      kind: chosen, text: note, name: submittedName,
-      context: submittedContext, ...(requestId && { request_id: requestId }),
-    });
-  } catch (e) {
-    const retryAfter = e.retryAfter || 0;
-    const nextRetryAt = retryAfter > 0 ? Date.now() + retryAfter * 1000 : 0;
-    const msg = retryAfter > 0
-      ? `Too many reports sent. Try again in ${formatRetryWait(retryAfter)}.`
-      : e.message;
-    toast(msg);
-    return reopen({ errorMsg: msg, retryAt: nextRetryAt });
-  }
-  // The server accepted the report. Local progress is optional and must not
-  // make a successful submission look like a failed one that needs resending.
-  let unlocked = null;
-  try {
-    if (gameId) store('feedbackGames', [...new Set([...(load('feedbackGames') || []), gameId])]);
-    unlocked = Profile.unlockNextGame(gameId);
-    if (unlocked) {
-      if (S) quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }));
-      if (typeof fillSoloGames === 'function') fillSoloGames();
-    }
-    if (S?.phase === 'lobby' && !$('#lobby').hidden) renderLobby();
-  } catch (e) {
-    console.warn('Feedback was sent, but local progress could not be updated.', e);
-  }
-  const baseMsg = `Thanks! ${perfect.checked ? 'Your thumbs-up' : chosen === 'bug' ? 'Bug report' : 'Suggestion'} #${res.id} sent.`;
-  toast(unlocked ? `${baseMsg} 🔓 Unlocked ${unlocked.icon} ${unlocked.name}!` : baseMsg);
-}
 const logHasEntries = () => $('#log').childElementCount > 0;
 function show(id) {
   if (id === 'game' && document.body.dataset.screen !== 'game' && document.scrollingElement) document.scrollingElement.scrollTop = 0;  // the lobby may have scrolled (#72)
@@ -508,177 +314,52 @@ function mark(p, online = true) {
 }
 const gameInfo = (id = S.gameId) => S.games.find((g) => g.id === id);
 
-// ---------- sound (tiny WebAudio blips, no files)
-let audio, bus;
-// every sound goes through one output: the volume setting, a gentle low-pass that takes the shrill
-// edge off, and a soft compressor so stacked sounds don't spike (#57)
-function out() {
-  audio ||= new (window.AudioContext || window.webkitAudioContext)();
-  if (!bus) {
-    const lp = audio.createBiquadFilter(), comp = audio.createDynamicsCompressor();
-    lp.type = 'lowpass'; lp.frequency.value = 6000; lp.Q.value = 0.5;
-    comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15;
-    bus = audio.createGain();
-    bus.connect(lp).connect(comp).connect(audio.destination);
-  }
-  bus.gain.value = Math.max(0, Math.min(100, prefs.volume ?? 70)) / 100;
-  return bus;
-}
-// each lobby group has its own "your turn" chime, so a glance isn't needed to know which game is calling
-const TURN_CHIMES = {
-  strategy: [[523, 784], 'sine'], classic: [[660, 880], 'triangle'], cards: [[587, 740, 880], 'triangle'],
-  dice: [[440, 554, 659], 'triangle'], words: [[784, 988], 'sine'], party: [[523, 659, 784], 'triangle'], action: [[880, 1175], 'sine'],
-};
-function blip(kind) {
-  if (!prefs.sound) return;
-  try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    const chime = kind === 'turn' ? TURN_CHIMES[S && gameInfo()?.category] : null;
-    const notes = chime ? chime[0] : { turn: [660, 880], chat: [520], win: [523, 659, 784, 1047], lose: [392, 330], draw: [523, 523] }[kind];
-    notes.forEach((f, i) => {
-      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.11;
-      o.frequency.value = f; o.type = chime ? chime[1] : 'triangle';
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.15, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-      o.connect(g).connect(out()); o.start(t); o.stop(t + 0.2);
-    });
-  } catch {}
-}
-
-// a card slapped onto a pile: a short burst of filtered noise
-function slap() {
-  if (!prefs.sound) return;
-  try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    const len = Math.floor(audio.sampleRate * 0.08), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-    const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-    src.buffer = buf; f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; g.gain.value = 0.5;
-    src.connect(f).connect(g).connect(out()); src.start();
-  } catch {}
-}
-
-// Move sounds: every game gets a short sound for each move (a new log line), chosen by its lobby group,
-// and game modules can ask for one with ctx.sfx(kind). All synthesized, no files.
-function tone(f0, f1, dur, type = 'sine', vol = 0.12, at = 0) {
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
-  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(out()); o.start(t); o.stop(t + dur + 0.02);
-}
-function noise(dur, freq, q, vol, at = 0) {
-  const len = Math.max(1, Math.floor(audio.sampleRate * dur)), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
-  const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-  src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
-  src.connect(f).connect(g).connect(out()); src.start(audio.currentTime + at);
-}
-const SFX = {
-  place: () => { tone(320, 180, 0.09, 'sine', 0.16); noise(0.03, 2400, 1.2, 0.25); },          // a piece set down
-  capture: () => { tone(260, 120, 0.14, 'triangle', 0.16); noise(0.05, 1500, 0.8, 0.35, 0.02); },
-  card: () => noise(0.07, 1300, 0.8, 0.3),
-  dice: () => { for (let i = 0; i < 5; i++) noise(0.025, 2600 + Math.random() * 1600, 2, 0.35, i * 0.045 + Math.random() * 0.02); },
-  pop: () => tone(520, 880, 0.09, 'sine', 0.1),
-  tick: () => tone(1100, 1100, 0.03, 'triangle', 0.04),
-  sglaser: () => tone(960, 520, 0.055, 'triangle', 0.035),
-  sgimpact: () => { tone(320, 170, 0.07, 'triangle', 0.055); noise(0.025, 1800, 1.2, 0.1); },
-  good: () => [659, 880].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.1, i * 0.09)),
-  bad: () => tone(300, 150, 0.25, 'triangle', 0.08),
-  // Paint Blast (#6): a bomb set down, a paint blast, a power-up, catching a rival
-  drop: () => { tone(200, 120, 0.08, 'sine', 0.14); noise(0.02, 900, 1, 0.2); },
-  boom: () => { noise(0.32, 240, 0.6, 0.9); tone(120, 45, 0.28, 'sine', 0.22); noise(0.1, 2600, 0.8, 0.22, 0.02); },
-  pickup: () => [880, 1320].forEach((f, i) => tone(f, f, 0.09, 'triangle', 0.09, i * 0.06)),
-  tag: () => [784, 988, 1319].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.1, i * 0.07)),
-  // the shared kit (static/kit.js) and the games' big moments
-  deal: () => { noise(0.05, 1800, 0.9, 0.22); noise(0.04, 1000, 0.7, 0.14, 0.03); },              // a card skimming out
-  flip: () => { noise(0.03, 2200, 1.2, 0.2); tone(600, 760, 0.05, 'sine', 0.04, 0.01); },         // a card or tile turned over
-  // clay chips: short muted clacks with a little body, not pings
-  chip: () => [0, 0.06, 0.11].forEach((t) => { noise(0.02, 2000 + Math.random() * 500, 2.5, 0.22, t); tone(900, 700, 0.03, 'triangle', 0.035, t); }),
-  settle: () => { tone(180, 120, 0.06, 'sine', 0.14); noise(0.02, 3200, 2, 0.2); },               // dice come to rest
-  whoosh: () => noise(0.22, 900, 0.5, 0.35),
-  sweep: () => { noise(0.18, 1600, 0.6, 0.35); tone(400, 700, 0.15, 'sine', 0.04); },             // a trick swept up
-  thud: () => { tone(110, 50, 0.22, 'sine', 0.3); noise(0.06, 400, 0.8, 0.4); },
-  splash: () => { noise(0.3, 700, 0.4, 0.5); tone(500, 200, 0.2, 'sine', 0.05, 0.03); },
-  crack: () => { noise(0.08, 2600, 0.6, 0.4); tone(800, 300, 0.1, 'triangle', 0.06); },
-  fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, i > 3 ? 0.3 : 0.14, 'triangle', 0.11, i * 0.1)),
-  alarm: () => [0, 0.22, 0.44].forEach((t) => tone(880, 620, 0.2, 'triangle', 0.08, t)),
-  tickfast: () => tone(1300, 1300, 0.025, 'triangle', 0.05),
-  // a rising note for combos and streaks: sfx('rise', n) climbs a step with each n
-  rise: (n = 0) => { const f = 440 * 2 ** (Math.min(n, 12) / 12 * 1.5); tone(f, f * 1.5, 0.12, 'triangle', 0.1); },
-  lock: () => { tone(1000, 1000, 0.03, 'triangle', 0.06); tone(520, 520, 0.05, 'triangle', 0.06, 0.03); },
-  wrong: () => { tone(220, 160, 0.18, 'triangle', 0.08); tone(208, 150, 0.18, 'triangle', 0.07, 0.02); },
-  // air hockey: a hard plastic puck clack (louder for a harder hit), a dull rail knock, a crowd swell and a groan
-  bbpad: (k = 0) => { noise(0.025, 3200 + 2200 * k, 2.2, 0.26); tone(1200 + 1100 * k, 800 + 900 * k, 0.04, 'square', 0.028); },   // #795: climbs with chain and speed
-  bbwarn: () => { tone(880, 880, 0.07, 'triangle', 0.07); tone(660, 660, 0.09, 'triangle', 0.07, 0.11); },   // #795: a power-up about to end
-  puck: (hard = 0) => { noise(0.025, 3400, 2.2, 0.28 + hard * 0.2); tone(1500, 900, 0.03, 'square', 0.025 + hard * 0.02); },
-  // pinball: a pop bumper's bright electric boing (pitch by bumper), a slingshot's rubber thwack
-  pbumper: (n = 0) => { const f = (640 + (n % 100 % 3) * 150) * 2 ** (Math.max(0, Math.min(8, Math.floor(n / 100)) - 1) / 12); tone(f * 1.8, f, 0.11, 'square', 0.04); tone(f * 2.7, f * 1.5, 0.07, 'triangle', 0.05, 0.01); noise(0.02, 3000, 1.5, 0.15); },
-  psling: () => { noise(0.04, 1200, 1.2, 0.35); tone(300, 140, 0.07, 'sawtooth', 0.05); },
-  // pinball: a spinner's ratchet flick, a ramp's rising whoosh, a jackpot's bell run, a kickback's solenoid punch
-  pspin: () => { tone(1700, 1300, 0.03, 'triangle', 0.05); noise(0.012, 4200, 2, 0.12); },
-  pramp: () => { noise(0.35, 700, 0.6, 0.3); tone(300, 900, 0.3, 'sine', 0.07); tone(900, 1350, 0.12, 'triangle', 0.06, 0.28); },
-  pjackpot: () => { [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => { tone(f, f, 0.2, 'triangle', 0.09, i * 0.07); tone(f * 2, f * 2, 0.12, 'sine', 0.03, i * 0.07); }); noise(0.5, 2200, 0.4, 0.14); },
-  // pinball: the replay knocker (a deep thump) with a bell flourish, and the drop-target bank's rising reset chime
-  pknock: () => { tone(90, 50, 0.12, 'square', 0.14); noise(0.04, 400, 1, 0.5); [1047, 1319, 1568].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.07, 0.1 + i * 0.06)); },
-  pbank: () => [392, 494, 587, 784].forEach((f, i) => tone(f, f, 0.08, 'triangle', 0.06, i * 0.05)),
-  pkick: () => { tone(160, 60, 0.12, 'square', 0.08); noise(0.05, 700, 1, 0.4); },
-  pflip: () => { tone(190, 90, 0.05, 'square', 0.07); noise(0.025, 1500, 1.2, 0.3); },
-  pflipup: () => { tone(130, 90, 0.03, 'triangle', 0.04); noise(0.015, 1000, 1, 0.12); },
-  plaunch: () => { tone(120, 380, 0.14, 'sawtooth', 0.05); noise(0.08, 1800, 0.8, 0.3); tone(380, 200, 0.1, 'sine', 0.05, 0.1); },
-  pspring: (t = 0) => { const f = 190 + t * 240; tone(f, f * 1.12, 0.028, 'triangle', 0.032); noise(0.014, 1600 + t * 1400, 2, 0.07); },
-  pband: () => { tone(1047, 1319, 0.06, 'sine', 0.055); },
-  psave: () => [523, 784, 1047].forEach((f, i) => tone(f, f * 1.02, 0.14, 'sine', 0.08, i * 0.07)),
-  pskill: () => { [880, 1175, 1568, 2093].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.07, i * 0.05)); noise(0.2, 5000, 0.8, 0.1, 0.1); },
-  // pinball lane rollovers climb the scale left to right; target bank hits are a dull woody knock; countdown tick
-  plane: (n = 0) => { const f = 740 * 2 ** ([0, 4, 7][n % 3] / 12); tone(f, f, 0.12, 'sine', 0.08); tone(f * 2, f * 2, 0.08, 'triangle', 0.025, 0.01); },
-  ptarget: (n = 0) => { tone(260 + n * 40, 150 + n * 20, 0.07, 'triangle', 0.09); noise(0.03, 1400, 1.5, 0.3); },
-  ptick: () => { tone(1500, 1500, 0.03, 'square', 0.04); },
-  rail: () => { noise(0.04, 900, 1.4, 0.22); tone(240, 180, 0.05, 'sine', 0.06); },
-  // Hidden Banner (#737): a spyglass shimmer, a scout's dash, the assassin's dragonslay, a banner taken
-  hbspy: () => { tone(1200, 1800, 0.18, 'sine', 0.05); tone(1800, 2400, 0.12, 'sine', 0.03, 0.1); },
-  hbdash: () => { noise(0.18, 2200, 0.7, 0.3); tone(500, 900, 0.14, 'triangle', 0.04); },
-  hbslay: () => { noise(0.08, 3800, 1.4, 0.4); tone(1400, 300, 0.22, 'sawtooth', 0.05, 0.02); [392, 311].forEach((f, i) => tone(f, f, 0.25, 'triangle', 0.07, 0.18 + i * 0.12)); },
-  hbclash: () => { noise(0.06, 4200, 1.6, 0.35); [1760, 2350].forEach((f, i) => tone(f, f * 0.97, 0.3, 'square', 0.025, i * 0.012)); tone(220, 110, 0.12, 'triangle', 0.06); },   // #2207: swords meet
-  hbbanner: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.1, i * 0.09)); noise(0.4, 1800, 0.4, 0.15, 0.3); },
-  cheer: () => { noise(0.9, 1400, 0.35, 0.18); [659, 784, 988].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.08, 0.12 + i * 0.09)); },
-  groan: () => { tone(330, 196, 0.5, 'triangle', 0.07); tone(262, 165, 0.5, 'triangle', 0.05, 0.04); },
-  react: (e) => {
-    const map = {
-      '😂': () => [660, 880, 740, 988].forEach((f, i) => tone(f, f * 1.06, 0.07, 'triangle', 0.07, i * 0.05)),
-      '😱': () => { tone(440, 880, 0.18, 'sine', 0.09); tone(880, 620, 0.14, 'sine', 0.06, 0.16); },
-      '🤔': () => tone(360, 460, 0.16, 'sine', 0.07),
-      '😏': () => { tone(520, 660, 0.09, 'triangle', 0.06); tone(660, 780, 0.09, 'triangle', 0.06, 0.09); },
-      '🔥': () => { noise(0.18, 1200, 0.6, 0.28); tone(300, 640, 0.16, 'sawtooth', 0.04); },
-      '👀': () => { tone(700, 1050, 0.06, 'sine', 0.07); tone(700, 1050, 0.06, 'sine', 0.07, 0.08); },
-      '🙈': () => tone(480, 240, 0.14, 'triangle', 0.08),
-      '🎉': () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.11, 'triangle', 0.08, i * 0.05)),
-    };
-    if (map[e]) return map[e]();
-    tone(560, 840, 0.1, 'triangle', 0.07);
-  },
-};
-const CATEGORY_SFX = { strategy: 'place', classic: 'place', cards: 'card', dice: 'dice', words: 'pop', party: 'pop' };
-function sfx(kind, arg) {
-  if (!prefs.sound || !prefs.moves || !SFX[kind] || document.hidden) return;
-  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); SFX[kind](arg); } catch {}
-}
-
 // ---------- connection
-function enter(res) { session = res; store('unmask.session', res); store('unmask.name', $('#name').value.trim()); connect(); }
+let cachedGameInfo = null;
+let gameInfoPromise = null;
+function loadGameInfo() {
+  if (cachedGameInfo) return Promise.resolve(cachedGameInfo);
+  if (!gameInfoPromise) {
+    gameInfoPromise = fetch('/api/games/info')
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then((d) => (cachedGameInfo = d.games || []))
+      .catch(() => { gameInfoPromise = null; return null; });
+  }
+  return gameInfoPromise;
+}
+function enter(res) { session = res; store('unmask.session', res); store('unmask.name', $('#name').value.trim()); loadGameInfo(); connect(); }
 function connect() {
   if (es) es.close();
   clearTimeout(retryTimer);
   // a reconnect mounts the game afresh: unmount the old UI first, or its render loop keeps running
   // beside the new one (doubled frames, errors against a cleared #arena)
   if (!replay) unmountUI();
+  loadGameInfo();
   firstState = true; lastLogId = 0; lastBeat = performance.now();
   if (!S) showLoading();
   const source = es = new EventSource('/api/events?' + new URLSearchParams(session));
   source.onopen = () => { retryDelay = 1000; };
-  source.onmessage = (e) => { beat(); onState(JSON.parse(e.data)); };
+  source.onmessage = (e) => {
+    beat(); Probe.packet();
+    try { onState(JSON.parse(e.data)); }
+    catch (err) { noteError(err?.message || err, 'sse:state'); }
+  };
   source.addEventListener('ping', beat);
-  source.addEventListener('fast', (e) => { beat(); if (mounted && !replay) UI[mounted]?.fast?.(JSON.parse(e.data)); });
+  source.addEventListener('fast', (e) => {
+    beat(); Probe.packet();
+    if (!mounted || replay) return;
+    try { UI[mounted]?.fast?.(JSON.parse(e.data)); }
+    catch (err) { noteError(err?.message || err, 'sse:fast'); }
+  });
+  source.addEventListener('gone', () => {
+    if (es !== source) return;
+    source.close();
+    leaveLocal();
+    toast('This room has closed.');
+  });
   source.onerror = () => {
-    if (es === source && !replay) UI[mounted]?.disconnect?.();
+    if (es !== source) return;
+    if (!replay) UI[mounted]?.disconnect?.();
     setBanner(true);
     // CONNECTING = the browser is already retrying. CLOSED = it gave up (e.g. the server
     // answered with an error), so check whether our seat still exists before giving up too.
@@ -694,10 +375,12 @@ $('#loadingRetry').onclick = () => { if (session) connect(); };
 $('#loadingHome').onclick = () => leaveLocal();
 
 function beat() { lastBeat = performance.now(); setBanner(false); }
-function setBanner(down) {
-  clearTimeout(setBanner.t);
-  if (!down) { $('#connBanner').hidden = true; return; }
-  setBanner.t = setTimeout(() => ($('#connBanner').hidden = false), 1500);  // ignore blips
+function setBanner(down, message = '📡 Connection lost — reconnecting automatically…') {
+  if (!down) { clearTimeout(setBanner.t); setBanner.t = null; $('#connBanner').hidden = true; return; }
+  const banner = $('#connBanner');
+  banner.textContent = message;
+  if (!banner.hidden || setBanner.t) return;
+  setBanner.t = setTimeout(() => { setBanner.t = null; banner.hidden = false; }, 1500);  // ignore blips
 }
 async function verifySeat() {
   const seat = session;
@@ -707,42 +390,61 @@ async function verifySeat() {
     if (session === seat) reconnectSoon(); // seat is fine: the stream just broke
   } catch (e) {
     if (session !== seat) return;
-    if (e.network) return reconnectSoon(); // server unreachable: keep trying
+    if (!seatGone(e)) return reconnectSoon(); // unreachable, busy (429) or a proxy page: keep trying
     leaveLocal(); toast(`${e.message} Your seat is gone.`);
   }
 }
+// Only the server's own answer ends a seat: a 429, a 5xx or a proxy's HTML page says nothing about it.
+const SEAT_ERRORS = new Set(['Room not found.', 'Not in this room.']);
+function seatGone(e) { return !e.network && e.status === 400 && SEAT_ERRORS.has(e.message); }
 function reconnectSoon() {
   clearTimeout(retryTimer);
-  retryTimer = setTimeout(() => session && connect(), retryDelay);
+  const jittered = Math.round(retryDelay * (0.75 + Math.random() * 0.5));
+  setBanner(true, `📡 Connection lost — retrying in about ${Math.max(1, Math.ceil(jittered / 1000))} seconds…`);
+  retryTimer = setTimeout(() => session && connect(), jittered);
   retryDelay = Math.min(retryDelay * 2, 15000);
 }
 function checkLiveness() {
   if (session && es && performance.now() - lastBeat > HEARTBEAT_TIMEOUT) { setBanner(true); connect(); }
 }
+// Reconnect only when the stream is actually down: connect() remounts the game, so a healthy stream is left alone.
+function streamHealthy() {
+  return !!es && es.readyState === EventSource.OPEN && performance.now() - lastBeat <= HEARTBEAT_TIMEOUT;
+}
+function reconnectIfDown() { if (session && !streamHealthy()) connect(); }
 setInterval(checkLiveness, 5000);
 // Presence heartbeat: tells the server this page is alive (it can't see dead connections).
 async function presence() {
   const seat = session;
   if (!seat || document.hidden) return;
   try { await api('/api/status', seat); }
-  catch (e) { if (!e.network && session === seat) { leaveLocal(); toast(`${e.message} Your seat is gone.`); } }
+  catch (e) { if (seatGone(e) && session === seat) { leaveLocal(); toast(`${e.message} Your seat is gone.`); } }
 }
 setInterval(presence, 10000);
 // Phones freeze background tabs and change networks: re-check as soon as we're back.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { presence(); checkLiveness(); } });
+// One page-lifecycle listener: each part of the shell registers onVisibility(fn), called with visible = true/false.
+const visibilityHandlers = [];
+function onVisibility(fn) { visibilityHandlers.push(fn); }
+document.addEventListener('visibilitychange', () => {
+  const visible = !document.hidden;
+  for (const fn of visibilityHandlers) {
+    try { fn(visible); } catch (err) { noteError(err?.message || err, 'visibility'); }
+  }
+});
+onVisibility((visible) => { if (visible) { presence(); checkLiveness(); } });
 // ⏸ the only human in a game against bots switched away: pause it for them after a few seconds (#119). (A phone
 // may freeze the page first: the server pauses it too once it hears nothing for a while.)
 let awayTimer = 0;
-document.addEventListener('visibilitychange', () => {
+onVisibility((visible) => {
   clearTimeout(awayTimer);
-  if (!document.hidden) return;
+  if (visible) return;
   awayTimer = setTimeout(() => {
     if (document.hidden && session && S?.phase === 'playing' && S.canPause && !S.paused) {
       fetch('/api/action', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...session, type: 'autopause' }) }).catch(() => {});
     }
   }, 4000);
 });
-addEventListener('online', () => { if (session) connect(); });
+addEventListener('online', reconnectIfDown);
 addEventListener('beforeunload', (e) => {
   if (S?.phase === 'playing' && !S.me.spectator && !S.me.eliminated) { e.preventDefault(); e.returnValue = ''; }  // desktop: confirm leaving
 });
@@ -806,6 +508,7 @@ function unmountUI() {
 function leaveLocal() {
   clearTimeout(retryTimer); setBanner(false); stopReplay(false); unmountUI();
   if (es) es.close(); es = null; session = null; S = null; lastChatId = null; unread = 0; renderChat.key = null;
+  syncWakeLock();
   $('#overBanner').hidden = true; syncOverBack();
   store('unmask.session', null); history.replaceState(null, '', '/'); show('home');
 }
@@ -841,14 +544,28 @@ Profile.onLook = () => { if (S) syncLook(S, true); };
 Profile.onSynced = () => { if (S) { syncLook(S, true); quiet(act('category_progress', { levels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() })); } if (!$('#home').hidden) { Profile.homeLine($('#homeLevel')); paintHomeIcon(); } };
 function onState(s) {
   const prev = S;
-  s.games ??= prev?.games ?? [];  // the server sends the game catalogue once per connection
+  if (!s.games?.length) {
+    if (cachedGameInfo?.length) s.games = cachedGameInfo;
+    else if (prev?.games?.length) s.games = prev.games;
+    else {
+      s.games = fallbackCatalog();
+      loadGameInfo().then((games) => {
+        if (games?.length && S && (!S.games?.length || S.games[0]?.howto === undefined)) {
+          S.games = games;
+          if (S.phase === 'lobby' && !$('#lobby').hidden) renderLobby();
+        }
+      });
+    }
+  }
   S = s; stateAt = performance.now();
+  syncWakeLock();
   syncIcon(s); syncLook(s); syncElo(s);
   const currentParams = new URLSearchParams(location.search);
   const roomParams = new URLSearchParams({ room: s.code });
   for (const flag of ['axeDebug', 'snakeProfile']) {
     if (currentParams.get(flag) === '1') roomParams.set(flag, '1');
   }
+  if (currentParams.has('probe')) roomParams.set('probe', currentParams.get('probe') || '1');  // 🔬 the probe (shell/probe.js)
   history.replaceState(null, '', '?' + roomParams);
   if (s.phase === 'playing' && prev?.phase !== 'playing' && s.gameId) {  // "Played lately" in the lobby (#67), this device only
     store('recentGames', [s.gameId, ...(load('recentGames') || []).filter((g) => g !== s.gameId)].slice(0, 6));
@@ -895,9 +612,33 @@ function fitPicker(pick = $('#gamePicker')) {
 }
 
 // the picker's wiring; its code is in shell/lobby.js
+const lobbyHeader = $('#lobby .room-header');
+if (window.ResizeObserver) new ResizeObserver(() => {
+  $('#lobby').style.setProperty('--lobby-header-h', `${lobbyHeader.offsetHeight}px`);
+}).observe(lobbyHeader);
+// the pinned game bar fades the text scrolling under it, and on a phone both bars slim down, but only while it is
+// pinned. Judged from a marker where the bar would sit unpinned: the slimmer header moves the bar itself, and judging
+// by the bar would flip it back and forth.
+const chosenSticky = $('#lobby .chosen-sticky'), chosenMark = $('#lobby .chosen-mark');
+let stuckFrame = 0;
+const markStuck = () => { stuckFrame = 0;
+  if ($('#lobby').hidden) return;
+  const scroller = chosenSticky.closest('.lobby-side');
+  const own = scroller && getComputedStyle(scroller).overflowY === 'auto';
+  const line = own ? scroller.getBoundingClientRect().top - 1 : 40;
+  chosenSticky.classList.toggle('stuck', chosenSticky.offsetHeight > 0 && chosenMark.getBoundingClientRect().top < line);
+};
+document.addEventListener('scroll', () => { stuckFrame ||= requestAnimationFrame(markStuck); }, { capture: true, passive: true });
 loadCatalog().then(() => { if (S?.phase === 'lobby' && !$('#lobby').hidden) renderLobby(); }).catch(() => {});
 window.addEventListener('resize', () => { if (!$('#lobby').hidden) fitPicker(); for (const p of document.querySelectorAll('.picker-sheet .picker')) fitPicker(p); });
 $('#pickerFind').oninput = () => S && renderLobby();
+// the ideas are announced only when the player changes these (not every time someone joins and the lobby redraws)
+for (const id of ['recommendTime', 'recommendStyle']) $(`#${id}`).onchange = () => {
+  if (!S) return;
+  renderLobby();
+  const n = $('#recommendGames').querySelectorAll('.recommend-game').length;
+  $('#recommendStatus').textContent = n ? `${n} idea${n === 1 ? '' : 's'} for your group.` : 'No ideas match these choices.';
+};
 $('#pickerFits').onclick = () => { store('pickerFits', !load('pickerFits') || null); renderLobby(); };
 $('#pickerSurprise').onclick = () => S && surpriseLobbyGame();
 // A local deck gives the table something to talk about while everyone joins.
@@ -975,7 +716,7 @@ function showTip(view) {
   head.append(el('b', '', `New to ${g.name}?`), el('p', '', g.blurb));
   // (an action game can still ask for a line or two of how-to: tip_lines on the server, #150)
   const lines = g.tipLines ?? (compact ? 0 : 2);
-  if (lines && g.howto.length) {
+  if (lines && g.howto?.length) {
     const ul = el('ul');
     for (const line of g.howto.slice(0, lines)) ul.append(el('li', '', line));
     head.append(ul);
@@ -1004,6 +745,18 @@ function dropTip() {
 const restage = () => { measureStage(); requestAnimationFrame(() => dispatchEvent(new Event('resize'))); };
 function clearHelpHint() { clearTimeout(helpHint.timer); helpHint.timer = null; helpHint.on = false; }
 
+function showRenderFallback(arena, err) {
+  noteError(err?.message || err, `ui:${S?.gameId || 'unknown'}`);
+  unmountUI();
+  arena.innerHTML = ''; $('#sideGame').innerHTML = '';
+  const box = el('div', 'ui-loading', 'This screen hit a snag. ');
+  const retry = el('button', 'ghost-btn', '↻ Retry');
+  retry.onclick = () => { box.remove(); if (S) renderGame(S, false, true); };
+  const bug = el('button', 'ghost-btn', '🐛 Report bug');
+  bug.onclick = () => reportDialog('bug');
+  box.append(retry, ' ', bug);
+  arena.append(box);
+}
 function renderGame(view = S, readOnly = false, force = false) {
   const ui = UI[view.gameId];
   if (!ui) {  // its script is still on the way: a placeholder now, the real screen as soon as it lands
@@ -1032,7 +785,8 @@ function renderGame(view = S, readOnly = false, force = false) {
   if (mounted !== view.gameId || (!readOnly && mountedNo !== view.gameNo)) {
     unmountUI();
     $('#arena').innerHTML = ''; $('#sideGame').innerHTML = '';
-    ui.mount($('#arena'), $('#sideGame'));
+    try { ui.mount($('#arena'), $('#sideGame')); }
+    catch (err) { showRenderFallback($('#arena'), err); return; }
     mounted = view.gameId; mountedNo = view.gameNo;
     renderedKey = null;  // a fresh mount always draws
     clearHelpHint(); helpHint.used = false;
@@ -1113,10 +867,13 @@ function renderGame(view = S, readOnly = false, force = false) {
   const moved = () => { if (!$('#tipCard')) return; if (ui.keepTip) store('seen:' + view.gameId, 1); else seenTip(view.gameId); };
   const actTip = (...a) => act(...a).then((r) => { moved(); return r; });
   const inputTip = (...a) => { moved(); return input(...a); };
-  ui.render(view, { readOnly, act: readOnly ? readOnlyAct : actTip, input: readOnly ? () => {} : inputTip, quiet, toast, el, ask, player: lookup, mark: (id) => mark(lookup(id)), myTurn,
-    peek: readOnly ? null : (extra) => api('/api/peek', { ...session, ...extra }),
-    logAxeDebug: readOnly ? null : (extra) => api('/api/axe-debug', { ...session, ...extra }),
-    confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, shake: readOnly ? () => {} : shakeScreen, showOver: revealOverBanner, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
+  try {
+    ui.render(view, { readOnly, act: readOnly ? readOnlyAct : actTip, input: readOnly ? () => {} : inputTip, quiet, toast, el, ask, player: lookup, mark: (id) => mark(lookup(id)), myTurn,
+      peek: readOnly ? null : (extra) => api('/api/peek', { ...session, ...extra }),
+      logAxeDebug: readOnly ? null : (extra) => api('/api/axe-debug', { ...session, ...extra }),
+      confetti: readOnly ? () => {} : confetti, sfx: readOnly ? () => {} : sfx, buzz: readOnly ? () => {} : buzz, shake: readOnly ? () => {} : shakeScreen, showOver: revealOverBanner, rerender: () => (replay ? showFrame() : renderGame(S, false, true)) });
+  } catch (err) { showRenderFallback($('#arena'), err); return; }
+  if (view.phase !== 'playing') notifySwUpdate();
   shapeDots($('#arena')); shapeDots($('#sideGame'));
   renderLog(ui, view);
 
@@ -1226,7 +983,7 @@ function stepReplay(to, seek = false) {
   showFrame(seek);
   if (replay.i === replay.frames.length - 1) pauseReplay();
 }
-function pauseReplay() { if (replay) { clearInterval(replay.timer); replay.timer = null; $('#rpPlay').textContent = '▶'; } }
+function pauseReplay() { if (replay) { clearInterval(replay.timer); replay.timer = null; $('#rpPlay').textContent = '▶'; $('#rpPlay').ariaLabel = 'Play'; } }
 function stopReplay(rerender = true) {
   if (!replay) return;
   pauseReplay(); replay = null; unmountUI();
@@ -1522,7 +1279,7 @@ async function renderHomeShelf() {
 }
 let shelfTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(shelfTimer); shelfTimer = setTimeout(() => { if (!$('#home').hidden) renderHomeShelf(); }, 200); });
-$('#homeAllBtn').onclick = async () => { const id = await pickGameSheet({ current: $('#soloGame').value }); if (id) { pickSolo(id); renderHomeShelf(); } };
+$('#homeAllBtn').onclick = async () => { const id = await pickGameSheet({ current: $('#soloGame').value }); if (id) pickSolo(id); };
 // the home screen's game button opens the full picker (#98); the hidden select keeps the value
 function showSoloPick() {
   const o = $('#soloGame').selectedOptions[0], b = $('#soloPick');
@@ -1533,7 +1290,7 @@ function showSoloPick() {
   b.append(el('span', 'gicon', icon), el('b', '', name.join(' ').replace(/ {2}.*/, '').trim()), el('small', '', '▾ Choose'));
 }
 fillSoloGames();
-const pickSolo = (id) => { $('#soloGame').value = id; store('unmask.soloGame', id); showSoloPick(); $('#soloPick').focus(); };
+const pickSolo = (id) => { $('#soloGame').value = id; store('unmask.soloGame', id); showSoloPick(); renderHomeShelf(); $('#soloPick').focus(); };
 $('#soloPick').onclick = async () => { const id = await pickGameSheet({ current: $('#soloGame').value }); if (id) pickSolo(id); };
 $('#newGameBtn').onclick = () => { const id = Profile.suggest(); pickSolo(id); toast(`How about ${$('#soloGame').selectedOptions[0].textContent.replace(/ {2}.*/, '')}?`); };
 $('#recordBtn').onclick = () => Profile.show(pickSolo).then(() => { Profile.homeLine($('#homeLevel')); paintHomeIcon(); });
@@ -1602,7 +1359,12 @@ $('#bingoToolsBtn').onclick = () => needUI('bingotools').then(() => {
   UI.bingotools.open($('#bingoTools'), { toast, sfx, confetti, ask, back: () => { if (!open) return; open = false; backClosed(onBack); toUtils(); } });
 }).catch(() => toast('The Bingo tools did not load: check the connection.'));
 $('#lobbyRecordBtn').onclick = () => Profile.show();
-$('#createBtn').onclick = () => api('/api/create', { name: $('#name').value, categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }).then(enter).catch((e) => toast(e.message));
+async function withBusy(btn, fn) {
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try { return await fn(); } finally { if (btn) btn.disabled = false; }
+}
+$('#createBtn').onclick = () => withBusy($('#createBtn'), () => api('/api/create', { name: $('#name').value, categoryLevels: Profile.categoryLevels(), unlockedGames: Profile.unlockedGames() }).then(enter).catch((e) => toast(e.message)));
 let publicRoomData = [];
 let publicRoomTimer = null, publicRoomRequest = 0, publicRoomPendingRender = false;
 function renderPublicRooms() {
@@ -1613,12 +1375,15 @@ function renderPublicRooms() {
   const query = $('#publicRoomSearch').value.trim().toLowerCase();
   const rooms = publicRoomData.filter((room) => `${room.game} ${room.host}`.toLowerCase().includes(query));
   list.replaceChildren();
+  const count = $('#publicRoomCount');
+  if (count) count.textContent = publicRoomData.length ? `(${publicRoomData.length} open)` : '';
   if (!rooms.length) { list.append(el('p', 'hint', query ? 'No rooms match your search.' : 'No public rooms are available right now.')); return; }
   for (const room of rooms) {
     const row = el('div', 'public-room-row');
     const info = el('div');
     const phase = room.phase === 'playing' ? 'Playing now' : room.phase === 'over' ? 'Game over' : 'In the lobby';
-    info.append(el('b', '', `${room.icon} ${room.game}`), el('div', 'hint', `Hosted by ${room.host} · ${room.players} at the table · ${phase}`));
+    const cap = room.max ? `/${room.max}` : '';
+    info.append(el('b', '', `${room.icon} ${room.game}`), el('div', 'hint', `Hosted by ${room.host} · ${room.players}${cap} at the table · ${phase}`));
     const join = el('button', '', room.spectator ? 'Watch' : 'Join'); join.type = 'button';
     if (room.spectator) join.title = 'Join as a spectator';
     join.onclick = async () => {
@@ -1631,7 +1396,7 @@ function renderPublicRooms() {
 }
 async function refreshPublicRooms({ quiet = false } = {}) {
   const request = ++publicRoomRequest;
-  if (!quiet && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').textContent = 'Looking for rooms…';
+  if (!quiet && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').replaceChildren(el('p', 'hint', 'Looking for rooms…'));
   try {
     const response = await fetch('/api/public-rooms', { cache: 'no-store' });
     if (!response.ok) throw new Error();
@@ -1641,7 +1406,7 @@ async function refreshPublicRooms({ quiet = false } = {}) {
     publicRoomData = rooms;
     renderPublicRooms();
   } catch {
-    if (!quiet && request === publicRoomRequest && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').textContent = 'Could not load rooms. Try refreshing.';
+    if (!quiet && request === publicRoomRequest && !$('#publicRoomList').contains(document.activeElement)) $('#publicRoomList').replaceChildren(el('p', 'hint', 'Could not load rooms. Try refreshing.'));
   }
 }
 function schedulePublicRooms() {
@@ -1658,7 +1423,7 @@ $('#publicRooms').ontoggle = () => {
   else publicRoomRequest++;
   schedulePublicRooms();
 };
-document.addEventListener('visibilitychange', () => {
+onVisibility(() => {
   if (document.hidden) publicRoomRequest++;
   else if ($('#publicRooms').open && !$('#home').hidden) refreshPublicRooms({ quiet: true });
   schedulePublicRooms();
@@ -1670,6 +1435,9 @@ $('#publicRoomRefresh').onclick = () => refreshPublicRooms();
 $('#publicRoomSearch').oninput = renderPublicRooms;
 // Play solo starts at once; Options first stops in the lobby (bots seated) to change settings before Start.
 async function solo(startNow) {
+  const btns = [$('#soloBtn'), $('#soloSetupBtn')];
+  if (btns.some((b) => b?.disabled)) return;
+  btns.forEach((b) => { if (b) b.disabled = true; });
   const game = $('#soloGame').value;
   store('unmask.soloGame', game);
   try {
@@ -1678,6 +1446,7 @@ async function solo(startNow) {
     if (startNow) await act('start');
     else scrollToSettings(SOLO_BOTS[game] ?? 1);
   } catch (e) { toast(e.message); }
+  finally { btns.forEach((b) => { if (b) b.disabled = false; }); }
 }
 // the lobby arrives over the event stream: wait until it shows every bot (the player list sits above the settings)
 function scrollToSettings(bots, tries = 40) {
@@ -1696,9 +1465,11 @@ function inboxLink(state) {
   a.hidden = false;
   if (state === 'open') { a.href = '/admin.html'; a.title = 'Bug reports and ideas from players (asks for the admin password)'; return; }
   a.removeAttribute('href');
+  a.setAttribute('role', 'button');
   a.tabIndex = 0;
   a.textContent = '🔒 Feedback inbox: set an admin password first';
   a.onclick = () => toast('On the server, run: python3 -m games.admin_auth');
+  a.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click(); } };
 }
 $('#soloBtn').onclick = () => solo(true);
 $('#soloSetupBtn').onclick = () => solo(false);
@@ -1709,7 +1480,7 @@ $('#fillBtn').onclick = async () => {
 };
 $('#defaultsBtn').onclick = () => quiet(act('settings', { settings: Object.fromEntries(gameInfo().settings.map((f) => [f.key, f.default])) }));
 $('#botLevel').onchange = () => S && renderLobby();
-$('#joinBtn').onclick = () => api('/api/join', { name: $('#name').value, code: $('#code').value.trim() }).then(enter).catch((e) => toast(e.message));
+$('#joinBtn').onclick = () => withBusy($('#joinBtn'), () => api('/api/join', { name: $('#name').value, code: $('#code').value.trim() }).then(enter).catch((e) => toast(e.message)));
 $('#code').addEventListener('keydown', (e) => e.key === 'Enter' && $('#joinBtn').click());
 // rename yourself or pick a colour (between games); colours other players have are greyed out
 async function editProfile() {
@@ -1838,7 +1609,7 @@ $('#rpPlay').onclick = () => {
   if (!replay) return;
   if (replay.timer) return pauseReplay();
   if (replay.i >= replay.frames.length - 1) stepReplay(0, true);
-  $('#rpPlay').textContent = '⏸';
+  $('#rpPlay').textContent = '⏸'; $('#rpPlay').ariaLabel = 'Pause';
   replay.timer = setInterval(() => stepReplay(replay.i + 1), 1200);
 };
 $('#rpExit').onclick = () => stopReplay();
@@ -1848,15 +1619,19 @@ $('#chatBtn').onclick = () => {
   $('#chatPanel').hidden = !open; $('#prefsPanel').hidden = true;
   if (open) { unread = 0; setBadge(); $('#chatBubble').hidden = true; $('#chatList').scrollTop = 1e9; $('#chatInput').focus(); }
 };
-$('#chatClose').onclick = () => ($('#chatPanel').hidden = true);
+$('#chatClose').onclick = () => { $('#chatPanel').hidden = true; drawerOpener('chatPanel')?.focus({ preventScroll: true }); };
 $('#chatBubble').onclick = () => $('#chatBtn').click();
 $('#chatForm').onsubmit = (e) => { e.preventDefault(); sendChat($('#chatInput').value); $('#chatInput').value = ''; };
 for (const q of QUICK_CHAT) { const b = el('button', '', q); b.type = 'button'; b.onclick = () => sendChat(q); $('#quickChat').append(b); }
-$('#prefsBtn').onclick = () => { renderPrefs(); $('#prefsPanel').hidden = !$('#prefsPanel').hidden; $('#chatPanel').hidden = true; };
+$('#prefsBtn').onclick = () => {
+  renderPrefs(); $('#prefsPanel').hidden = !$('#prefsPanel').hidden; $('#chatPanel').hidden = true;
+  if (!$('#prefsPanel').hidden) $('#prefsClose').focus({ preventScroll: true });
+};
 $('#homePrefsBtn').onclick = () => $('#prefsBtn').click();
-$('#prefsClose').onclick = () => ($('#prefsPanel').hidden = true);
+$('#prefsClose').onclick = () => { $('#prefsPanel').hidden = true; drawerOpener('prefsPanel')?.focus({ preventScroll: true }); };
 function setBadge() {
   for (const b of [$('#chatBadge'), $('#dockBadge')]) { b.hidden = !unread; b.textContent = unread; }
+  $('#chatBtn').ariaLabel = unread ? `Chat, ${unread} unread` : 'Chat';
   $('#menuBtn').classList.toggle('unread', !!unread);  // where chat lives when the dock is hidden
 }
 
@@ -1943,8 +1718,15 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !$('#modal').hidden) return;
   if (!$('#gameMenu').hidden) { closeMenu(); $('#menuBtn').focus(); return; }
+  const drawer = document.activeElement?.closest?.('#chatPanel, #prefsPanel');
   closeSheets();
+  if (drawer) drawerOpener(drawer.id)?.focus({ preventScroll: true });  // keyboard users land back where they were
 });
+// the visible button that opens a drawer (the home screen has its own ⚙️)
+function drawerOpener(id) {
+  if (id === 'chatPanel') return $('#chatBtn');
+  return [$('#homePrefsBtn'), $('#prefsBtn')].find((b) => b && b.offsetParent !== null) || null;
+}
 $('#reportBtn').onclick = () => { $('#prefsPanel').hidden = true; reportDialog('bug'); };
 // (#352) F2 reports a bug from any screen, mid-game too: reportDialog pauses a game that can be paused (against bots
 // only; with other people it plays on). F2, because games and their typing boxes want the letters, Space and Shift.
@@ -2087,10 +1869,30 @@ async function keepAwake(on) {
   } catch { wakeLock = null; }
   wakeBusy = false;
 }
-setInterval(() => keepAwake(!!S && !replay && S.phase === 'playing' && !document.hidden && !!navigator.wakeLock), 1000);
+const syncWakeLock = () => keepAwake(!!S && !replay && S.phase === 'playing' && !document.hidden && !!navigator.wakeLock);
+onVisibility(syncWakeLock);
 
 // installable app: the service worker keeps a copy of the app shell (HTTPS and localhost only)
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let swUpdateReady = false;
+function notifySwUpdate() {
+  if (!swUpdateReady || S?.phase === 'playing') return;
+  swUpdateReady = false;
+  toast('✨ Update ready', { label: '↻ Reload', run: () => location.reload() });
+}
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const worker = reg.installing;
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          swUpdateReady = true;
+          notifySwUpdate();
+        }
+      });
+    });
+  }).catch(() => {});
+}
 
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 const puttCourseParam = (new URLSearchParams(location.search).get('putt') || '').trim();

@@ -86,7 +86,7 @@
       <select id="fKind" aria-label="Kind"><option value="">All kinds</option><option value="bug">🐞 Bugs</option><option value="idea">💡 Ideas</option><option value="table">🎱 Tables</option></select>
       <select id="fPriority" aria-label="Priority"><option value="any">Any priority</option><option value="high">High</option><option value="">Normal</option><option value="low">Low</option><option value="none">None</option></select>
       <select id="fGame" aria-label="Game"><option value="*">All games</option></select>
-      <select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="verify">Needs my check first</option><option value="priority">By priority</option><option value="game">Grouped by game</option></select>
+      <select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="verify">Needs my check first</option><option value="priority">By priority</option><option value="game">Grouped by game</option><option value="issue">Grouped by issue</option><option value="repeat">Repeated reports</option></select>
       <input type="search" id="search" placeholder="Search text, source, #id" aria-label="Search reports" aria-describedby="searchHelp">
       <button id="resetFilters" type="button">Reset filters</button>
     </div>
@@ -443,17 +443,27 @@
       }
     };
 
+    // Exact wording is a useful signal without guessing that similar reports have the same cause.
+    const repeatKey = (i) => JSON.stringify([gameOf(i), (i.text || '').trim().replace(/\s+/g, ' ').toLowerCase()]);
+    const issueKey = (i) => JSON.stringify([gameOf(i), (i.issue || '').trim().toLowerCase()]);
     function shown() {
       const status = $('fStatus').value, kind = $('fKind').value, priority = $('fPriority').value, game = $('fGame').value;
       const q = $('search').value.trim().toLowerCase();
       const list = items.filter((i) => (!status || (status === 'verify' ? needsCheck(i) : i.status === status)) && (!kind || i.kind === kind)
         && (priority === 'any' || (i.priority || '') === priority) && (game === '*' || gameOf(i) === game)
-        && (!q || (q.startsWith('origin:#') ? `origin:#${i.origin?.id}` === q : q[0] === '#' ? `#${i.id}` === q : [i.text, i.note, i.name, gameOf(i), i.origin?.source].join('\n').toLowerCase().includes(q))));
+        && (!q || (q.startsWith('origin:#') ? `origin:#${i.origin?.id}` === q : q[0] === '#' ? `#${i.id}` === q : [i.text, i.note, i.issue, i.name, gameOf(i), i.origin?.source].join('\n').toLowerCase().includes(q))));
       // each report's sort keys are worked out once, not on every comparison
       const rank = (i) => PRIORITIES.findIndex(([v]) => v === (i.priority || ''));
-      const keyed = list.map((i) => ({ i, check: needsCheck(i) ? 1 : 0, rank: rank(i), game: gameOf(i) }));
+      const repeats = new Map(), issues = new Map();
+      for (const i of list) {
+        repeats.set(repeatKey(i), (repeats.get(repeatKey(i)) || 0) + 1);
+        issues.set(issueKey(i), (issues.get(issueKey(i)) || 0) + 1);
+      }
+      const keyed = list.map((i) => ({ i, check: needsCheck(i) ? 1 : 0, rank: rank(i), game: gameOf(i), key: repeatKey(i), count: repeats.get(repeatKey(i)) }));
       const by = { verify: (a, b) => b.check - a.check || a.rank - b.rank || b.i.id - a.i.id, new: (a, b) => b.i.id - a.i.id, old: (a, b) => a.i.id - b.i.id,
-        priority: (a, b) => a.rank - b.rank || b.i.id - a.i.id, game: (a, b) => a.game.localeCompare(b.game) || b.i.id - a.i.id };
+        priority: (a, b) => a.rank - b.rank || b.i.id - a.i.id, game: (a, b) => a.game.localeCompare(b.game) || b.i.id - a.i.id,
+        repeat: (a, b) => b.count - a.count || a.key.localeCompare(b.key) || b.i.id - a.i.id,
+        issue: (a, b) => Number(!a.i.issue) - Number(!b.i.issue) || issues.get(issueKey(b.i)) - issues.get(issueKey(a.i)) || issueKey(a.i).localeCompare(issueKey(b.i)) || b.i.id - a.i.id };
       return keyed.sort(by[$('sort').value]).map((k) => k.i);
     }
 
@@ -474,12 +484,14 @@
     function render() {
       const open = items.filter((i) => i.status === 'open');
       $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.length - open.length} done`;
-      const list = $('list'), matches = shown(), rows = matches.slice(0, visibleLimit), grouped = $('sort').value === 'game';
+      const list = $('list'), matches = shown(), rows = matches.slice(0, visibleLimit), grouped = $('sort').value === 'game', repeated = $('sort').value === 'repeat', byIssue = $('sort').value === 'issue';
       $('matches').textContent = `${matches.length} matching report${matches.length === 1 ? '' : 's'} · ${rows.length} shown`;
       $('showMore').hidden = rows.length >= matches.length;
       $('showMore').textContent = `Show next ${Math.min(PAGE_SIZE, matches.length - rows.length)} reports`;
       const sizes = new Map();
       if (grouped) for (const i of matches) sizes.set(gameOf(i), (sizes.get(gameOf(i)) || 0) + 1);
+      if (repeated) for (const i of matches) sizes.set(repeatKey(i), (sizes.get(repeatKey(i)) || 0) + 1);
+      if (byIssue) for (const i of matches) sizes.set(issueKey(i), (sizes.get(issueKey(i)) || 0) + 1);
       const fragment = document.createDocumentFragment();
       if (!rows.length) fragment.append(el('p', 'empty', 'No reports match. 🎉'));
       let group = null;
@@ -487,6 +499,14 @@
         if (grouped && gameOf(i) !== group) {
           group = gameOf(i);
           fragment.append(el('h3', 'group', `${group || 'No game'} (${sizes.get(group)})`));
+        }
+        if (repeated && sizes.get(repeatKey(i)) > 1 && repeatKey(i) !== group) {
+          group = repeatKey(i);
+          fragment.append(el('h3', 'group', `${gameOf(i) || 'No game'} · ${sizes.get(group)} reports with matching text`));
+        }
+        if (byIssue && issueKey(i) !== group) {
+          group = issueKey(i);
+          fragment.append(el('h3', 'group', `${gameOf(i) || 'No game'} · ${i.issue || 'No issue label'} (${sizes.get(group)})`));
         }
         fragment.append(drafts.get(i.id) || card(i));
       }
@@ -505,6 +525,7 @@
       if (ctx.game) meta.append(el('span', '', ctx.phase ? `${ctx.game} · ${ctx.phase}` : ctx.game));
       if (ctx.errors?.length) meta.append(el('span', '', `⚠️ ${ctx.errors.length} JS error(s)`));
       if (i.priority) meta.append(el('span', i.priority === 'high' ? 'badge high' : '', { high: '▲ High', low: '▼ Low', none: '⊘ None' }[i.priority] || i.priority));
+      if (i.issue) meta.append(el('span', 'badge', `Issue: ${i.issue}`));
       if (needsCheck(i)) meta.append(el('span', 'badge', '👀 Needs your check'));
       if (i.touched_at) meta.append(el('span', '', `🔄 ${new Date(i.touched_at * 1000).toLocaleString()}`));
       if (i.status === 'done') meta.append(el('span', 'badge', '✅ Done'));
@@ -634,15 +655,16 @@
       const [gameRow, game] = field('Game', choose(gameOpts), curGame);
       const [nameRow, name] = field('From (optional)', Object.assign(el('input'), { maxLength: 16 }), i?.name || '');
       const [textRow, text] = field('Report', Object.assign(el('textarea'), { rows: 4, maxLength: 2000, required: true, minLength: 5 }), i?.text || '');
+      const [issueRow, issue] = field('Issue label (optional, for grouping related reports)', Object.assign(el('input'), { maxLength: 80 }), i?.issue || '');
       const [noteRow, note] = field('Admin note (players never see this)', Object.assign(el('textarea'), { rows: 2, maxLength: 4000 }), i?.note || '');
       const top = el('div', 'row'); top.append(kindRow, prioRow, gameRow, nameRow);
       const close = () => { if (i) { drafts.delete(i.id); render(); } else $('addBox').replaceChildren(); };
       const submit = el('button', 'primary', i ? '💾 Save' : '➕ Add'); submit.type = 'submit';
       const buttons = el('div', 'row'); buttons.append(submit, button('Cancel', close));
       const shots = shotField(form, i?.images || []);
-      form.append(el('b', '', i ? `Editing #${i.id}` : 'New report'), top, textRow, shots.box, noteRow, buttons);
+      form.append(el('b', '', i ? `Editing #${i.id}` : 'New report'), top, textRow, issueRow, shots.box, noteRow, buttons);
       // only what was changed is sent, so saving a note can't undo someone else's edit of the text
-      const read = () => ({ kind: kind.value, priority: priority.value, game: game.value, name: name.value, text: text.value, note: note.value });
+      const read = () => ({ kind: kind.value, priority: priority.value, game: game.value, name: name.value, text: text.value, issue: issue.value, note: note.value });
       const before = read();
       form.onsubmit = async (event) => {
         event.preventDefault();

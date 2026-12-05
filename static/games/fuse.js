@@ -74,6 +74,7 @@ UI.fuse = (() => {
     window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp);
     ro = window.ResizeObserver ? new ResizeObserver(resize) : null;
     ro?.observe($('fzStage'));
+    if ($('arena')) { ro?.observe($('arena')); ro?.observe($('arena').parentElement); }  // a tip card closing above moves the canvas without resizing its stage
     resize();
     raf = requestAnimationFrame(loop);
   }
@@ -171,8 +172,11 @@ UI.fuse = (() => {
     if (!stage || !S?.fuse) return;
     const ratio = S.fuse.H / S.fuse.W;
     const deck = matchMedia('(pointer: coarse)').matches ? 70 : 0;   // the thumb pad is taller than a lone Dash button
-    const available = window.innerHeight - (document.body.classList.contains('focus') ? 212 : 268) - deck;
-    const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), document.body.classList.contains('land') ? 1e4 : 520);  // landscape: only the height limits it
+    // landscape: measured — the room from the canvas's top to the window's bottom, less what stands under the stage
+    const land = document.body.classList.contains('land'), vh = window.visualViewport?.height || innerHeight;
+    const arena = stage.closest('#arena'), under = arena ? Math.max(0, arena.getBoundingClientRect().bottom - stage.getBoundingClientRect().bottom) : deck;
+    const available = land ? vh - canvas.getBoundingClientRect().top - under - 12 : window.innerHeight - (document.body.classList.contains('focus') ? 212 : 268) - deck;
+    const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), land ? 1e4 : 520);  // landscape: only the height limits it
     Fx2D.fit(canvas, width, width * ratio);
     $('fzRole').parentElement.style.width = `${width}px`;
   }

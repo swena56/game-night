@@ -112,3 +112,6 @@ body.focus .bb-stage { height: max(300px, calc(var(--room, 100vh) - 140px)); }
 .bb-coop { position: relative; margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: #ffffff12; display: flex; justify-content: space-between; overflow: hidden; font-size: 13px; }
 .bb-coop i { position: absolute; left: 0; bottom: 0; height: 3px; background: #3ad86a; }
 @media (prefers-reduced-motion: reduce) { .bb-danger { animation: none; } }
+/* a phone on its side: the HUD stands in the slim column beside the court (Kit.fit .fit-cols) — wrap it into rows */
+.fit-cols .bb-hud { flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 10px; }
+.fit-cols .bb-hud .bb-status { flex: 1 1 100%; order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

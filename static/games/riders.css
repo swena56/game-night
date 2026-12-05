@@ -16,9 +16,16 @@
 .lr-brake { position: absolute; right: 102px; bottom: 22px; z-index: 2; width: 58px; height: 58px; padding: 0;
   border-radius: 50%; font-size: 21px; font-weight: 900; color: #fff; background: radial-gradient(circle, #7b2cbf 0 64%, #c77dff 68% 74%, #ffffff33 76%); box-shadow: 0 0 14px #9d4edd99; touch-action: none; }
 .lr-brake:disabled { opacity: .4; box-shadow: none; }
-.lr-pad { position: absolute; left: 12px; bottom: 12px; z-index: 2; display: none; grid-template-columns: repeat(3, 40px); gap: 4px; opacity: .7; }
+.lr-brake.active { animation: lr-brake-pulse .42s ease-in-out infinite alternate; box-shadow: 0 0 22px #ff3b5c, 0 0 0 2px #ff6b8b; }
+@keyframes lr-brake-pulse { from { transform: scale(1); } to { transform: scale(1.09); } }
+.lr-pad { position: absolute; left: 12px; bottom: 12px; z-index: 2; display: none; grid-template-columns: repeat(3, 40px); gap: 4px; opacity: .7; touch-action: none; }
 .lr-pad[hidden] { display: none !important; }
-.lr-pad button { height: 36px; padding: 0; font-size: 16px; background: #000a; color: #fff; }
+.lr-pad button { height: 36px; padding: 0; font-size: 16px; background: #000a; color: #fff; transition: transform .08s, background .08s; }
+.lr-pad button:active, .lr-pad button.active { background: #1f6fffcc; transform: scale(.92); box-shadow: 0 0 10px #1f6fff99; }
+.lr-tap-flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.lr-tap-flash.left { background: linear-gradient(90deg, #8ecae655 0%, transparent 28%); animation: lr-tap-cue .28s ease-out forwards; }
+.lr-tap-flash.right { background: linear-gradient(270deg, #8ecae655 0%, transparent 28%); animation: lr-tap-cue .28s ease-out forwards; }
+@keyframes lr-tap-cue { from { opacity: 1; } to { opacity: 0; } }
 .lr-pad:hover { opacity: 1; }
 /* lives as hearts (#346): on each score chip, and your own, large, at the foot of the arena */
 .lr-hearts { display: inline-flex; gap: 1px; font-size: 16px; line-height: 1; }

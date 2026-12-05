@@ -61,6 +61,17 @@ const ROOT = path.resolve(__dirname, '..');
     el: () => ({ append() {}, setAttribute() {} }),
   };
   vm.runInNewContext(lobbySrc, ctx);
+  const choices = [
+    { id: 'snowball', min: 2, max: 6 }, { id: 'spire', min: 1, max: 6 },
+    { id: 'tictactoe', min: 2, max: 2 }, { id: 'marble', min: 1, max: 6 },
+  ];
+  const ids = (rows) => Array.from(rows, row => row.game.id);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 2, 'short', 'coop', [], () => true)), ['snowball']);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 2, 'long', 'competitive', [], () => true)), ['spire', 'marble']);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 3, 'short', 'competitive', ['snowball'], () => true)), []);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 6, 'short', 'coop', [], () => true)), []);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 6, 'short', 'coop', [], () => true, true)), ['snowball']);
+  assert.deepEqual(ids(ctx.groupIdeas(choices, 2, 'any', 'coop', [], g => g.id !== 'snowball')), ['spire']);
   ctx.loadCatalog().then((games) => {
     assert.equal(fetchCalled, false, 'loadCatalog must reuse window.GAME_CATALOG');
     assert.equal(games.length, 1);

@@ -128,7 +128,27 @@ UI.sumo = (() => {
     sentAt = now;
     ctx.input({ sx: +x.toFixed(3), sy: +y.toFixed(3) }, force);
   }
-  function dash(tx = stick[0], ty = stick[1]) { if (playing()) ctx.input({ dash: true, sx: +tx.toFixed(3), sy: +ty.toFixed(3) }, true); }
+  let coolDenyAt = 0;
+  function dashDeny(frozen) {
+    const now = performance.now();
+    if (now < coolDenyAt) return;
+    coolDenyAt = now + 350;
+    showFlash(frozen ? '🧊 Frozen!' : '⏳ Recharging…', 550);
+    for (const id of ['smDash', 'smThumbDash']) {
+      const b = $(id);
+      if (b) { b.classList.add('cool-flash'); setTimeout(() => b.classList.remove('cool-flash'), 280); }
+    }
+  }
+  function dash(tx = stick[0], ty = stick[1]) {
+    if (!playing()) return;
+    const my = snap?.s?.[me()];
+    if (my && !my[6]) {
+      const rem = Math.max(0, my[5] - (performance.now() - gotAt) / 1000);
+      if (my[7] & 8) { dashDeny(true); return; }
+      if (rem > 0.05) { dashDeny(false); return; }
+    }
+    ctx.input({ dash: true, sx: +tx.toFixed(3), sy: +ty.toFixed(3) }, true);
+  }
 
   // ---------- sound: short synthesized hits (no files), in the style of Hover Rally's kit
   const snd = (() => {
@@ -239,6 +259,8 @@ UI.sumo = (() => {
       (gl || flat)?.hit(x, y, imp, colorOf(p), colorOf(q));
     } else if (kind === 'd') {
       if (a[0] === i) snd.play('dash', 1);
+    } else if (kind === 'C') {
+      if (a[0] === i) dashDeny(!!a[1]);
     } else if (kind === 'b') {
       snd.play('shatter'); gl?.shatter(a[0]);
     } else if (kind === 'f') {
@@ -779,8 +801,8 @@ UI.sumo = (() => {
           u.cool.visible = !out && !falling;
           u.cool.position.set(x, 0.05, y);
           u.cool.geometry.setDrawRange(0, Math.round(COOL_SEGS * f) * 6);
-          u.cool.material.color.setHex(f >= 1 ? 0x8ecae6 : 0xffffff);
-          u.cool.material.opacity = f >= 1 ? 0.25 : 0.85;
+          u.cool.material.color.setHex(now < coolDenyAt ? 0xff5f6d : f >= 1 ? 0x8ecae6 : 0xffffff);
+          u.cool.material.opacity = now < coolDenyAt ? 0.95 : f >= 1 ? 0.25 : 0.85;
         }
         // 👻 the ghost and its aim, while the round is on
         const ghost = out && S.sumo.ghosts && snap.st === 'play' && !!ctx.player(S.sumo.seats[i]);

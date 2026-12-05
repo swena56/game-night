@@ -70,6 +70,7 @@ async function check(game, size) {
   try {
     const [w, h] = size.split('x').map(Number);
     const page = await browser.newPage({ viewport: { width: w, height: h } });
+    page.setDefaultTimeout(90000);  // a single-core host with other work on it
     page.on('pageerror', (e) => errors.push(String(e.message || e)));
     await page.goto(BASE + '/');
     await page.waitForSelector('#soloBtn', { state: 'attached', timeout: 20000 });
@@ -98,12 +99,14 @@ async function check(game, size) {
     if (m.land) {
       const sb = await page.evaluate(() => { const r = document.querySelector('#sideBtn').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
       await page.mouse.click(sb[0], sb[1]);
-      await sleep(800);
-      const open = await page.evaluate(() => document.body.classList.contains('side-open') && getComputedStyle(document.querySelector('#game .layout > aside')).visibility === 'visible');
+      const isOpen = () => page.evaluate(() => document.body.classList.contains('side-open') && getComputedStyle(document.querySelector('#game .layout > aside')).visibility === 'visible');
+      let open = false;
+      for (let t = 0; t < 80 && !(open = await isOpen()); t++) await sleep(250);  // a busy page takes a moment
       if (!open) problems.push("side panel button doesn't open it");
       await page.mouse.click(20, h - 20);
-      await sleep(800);
-      if (await page.evaluate(() => document.body.classList.contains('side-open'))) problems.push("a tap outside doesn't close the side panel");
+      let shut = false;
+      for (let t = 0; t < 80 && !(shut = await page.evaluate(() => !document.body.classList.contains('side-open'))); t++) await sleep(250);
+      if (!shut) problems.push("a tap outside doesn't close the side panel");
     }
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${game}-${size}.png`, timeout: 60000 }).catch(() => {});
     problems.push(...errors.map((e) => 'JavaScript error: ' + e));

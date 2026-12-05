@@ -23,9 +23,30 @@ jobs:
           python3 tests/feedback_http_inmemory.py
           python3 tests/feedback_queue.py
           python3 tests/catalog_rules.py
+      - name: Check game privacy and controls
+        run: |
+          python3 tests/cardtable_rules.py
+          python3 tests/riders_shrink.py
+          python3 tests/marble_rules.py
+          python3 tests/snowball_drills.py
+          python3 tests/room_duplicate_names.py
+          python3 tests/bridge_bid_grid.py
+          python3 tests/fivehundred_bid_grid.py
+          python3 tests/group_ideas_settings.py
       - name: Run Node unit tests
         run: |
           cd tests && npm ci --ignore-scripts
           node feedback_admin_model.js
           node feedback_admin_interactions.js
           node shell_platform_test.js
+          node presence_stale.js
+          node skydrop_steering.js
+          node putt_gesture_replay.js
+          node bridge_bid_grid.js
+          node darts_input.js
+      - name: Run two-player browser flow
+        run: node tests/multiplayer_browser.js
+      - name: Run platform polish browser checks
+        run: node tests/platform_polish_browser.js
+      - name: Run action-game browser checks
+        run: node tests/action_games_browser.js

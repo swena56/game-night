@@ -167,6 +167,7 @@ function renderOver() {
   $('#overBanner').classList.toggle('folded', folded);
   $('#overFold').textContent = folded ? '▾' : '▴ Board';  // spelled out while open: the way back to the board (#81)
   $('#overFold').ariaExpanded = String(!folded);
+  $('#overFold').ariaLabel = folded ? 'Show the results' : 'Fold the results to see the board';
   // folded, the actions stay one tap away as icons in the slim bar (#170)
   const mini = $('#overMini'); mini.innerHTML = '';
   if (folded) for (const b of $('#overBanner .over-actions').children) {

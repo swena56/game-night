@@ -7,7 +7,7 @@ UI.whisker = (() => {
   const trails = [];
   let walls = null, food = new Map(), ents = [], pos = [], round = 0, lastEv = 0, lastTick = 0, wallsHex = '', fitFor = 0, fitAsked = 1;
   let mazeImg = null, foodImg = null, foodDirty = true, cell = 16, offX = 0, offY = 0, cssW = 0, cssH = 0, ratio = 1, last = 0;
-  let pend = null, swipe = null, showPad = true, timeLeft = null, timeAt = 0, lastCount = '', nibbleAt = 0, sentDir = null, sentAt = 0, cheeseProg = 0;
+  let pend = null, swipe = null, showPad = true, timeLeft = null, timeAt = 0, lastCount = '', nibbleAt = 0, sentDir = null, sentAt = 0, cheeseProg = 0, remaining = 0;
   const RESEND_MS = 400;  // the same direction again is worth sending after this long (a lost one, a new round)
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   const $ = (id) => document.getElementById(id);
@@ -105,7 +105,7 @@ UI.whisker = (() => {
       round = k.round; mazeImg = null; pos = []; pend = null; sentDir = null; hudCache = null;
       lastEv = Math.max(lastEv, ...k.ev.map((e) => e[0]), 0);
     }
-    food = new Map(k.food); foodDirty = true;
+    food = new Map(k.food); remaining = food.size; foodDirty = true;
     const old = ents;
     ents = k.ents.map((e) => ({ ...e, spookEnd: performance.now() + (e.spook || 0) * 1000 }));
     // a full view comes every few seconds and on every catch or bell: only a critter that has really moved (or is
@@ -139,6 +139,7 @@ UI.whisker = (() => {
     if (!S || data.k < lastTick) return;
     lastTick = data.k;
     const k = S.whisker, me = k.mine;
+    if (Number.isInteger(data.left) && data.left >= 0) remaining = data.left;
     for (const [, c] of data.e || []) {
       if (!food.delete(c)) continue;
       foodDirty = true;
@@ -247,7 +248,9 @@ UI.whisker = (() => {
     const stage = $('wkStage'); if (!stage || !canvas || !S) return;
     const w = W(), h = Hh();
     const bw = stage.clientWidth || 320, bh = stage.clientHeight || 300;
-    cell = Math.max(8, Math.floor(Math.min(bw / w, bh / h)));
+    // Guests may have a much narrower screen than the host who shaped the maze.
+    // Keep every cell visible even when that requires cells smaller than 8px.
+    cell = Math.max(1, Math.floor(Math.min(bw / w, bh / h)));
     cssW = bw; cssH = bh;
     offX = Math.floor((bw - cell * w) / 2); offY = Math.floor((bh - cell * h) / 2);
     ratio = typeof Fx2D !== 'undefined' ? Fx2D.fit(canvas, bw, bh) : 1;
@@ -501,7 +504,7 @@ UI.whisker = (() => {
     if (mp) {
       let best = 99;
       for (let i = 0; i < ents.length; i++) {
-        const c = ents[i]; if (c.role !== 'c' || c.st !== 0) continue;
+        const c = ents[i]; if (!['c', 'a'].includes(c.role) || c.st !== 0) continue;
         const cp = drawPos(i, now); if (!cp) continue;
         best = Math.min(best, Math.hypot(cp[0] - mp[0], cp[1] - mp[1]));
       }
@@ -577,10 +580,8 @@ UI.whisker = (() => {
       const alley = ents.filter((e) => e.role === 'a').length;
       if (alley) rows.append(ctx.el('div', 'hint left', `🐈‍⬛ ${alley} alley cat${alley > 1 ? 's' : ''} prowl for nobody.`));
     }
-    let crumbs = 0;
-    for (const v of food.values()) if (v === 'c') crumbs++;
     const play = t != null && k.stage === 'play';
-    setText(hudCache.pill, `${play ? `⏱ ${t}s · ` : ''}🧀 ${crumbs}`);
+    setText(hudCache.pill, `${play ? `⏱ ${t}s · ` : ''}🧀 ${remaining} left`);
     hudCache.pill.classList.toggle('low', play && t <= 10);
     for (const [i, el] of hudCache.scores) setText(el, String(k.score[i]));
     for (const [i, el, head, hearts] of hudCache.chips) setText(el, `${head}${k.score[i]}${hearts}`);

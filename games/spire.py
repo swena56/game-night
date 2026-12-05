@@ -8,7 +8,6 @@ Filling a whole ring clears it. Clearing 2+ rings at once (or chaining clears) s
 rings to a random rival. Power cells trigger when their ring clears: ⚡ surge (rivals fall
 faster), 🛡️ shield (blocks the next junk), 💣 blast (removes your bottom two rings).
 A block locking above the top of the tower knocks you out. Last spire standing wins."""
-import random
 import time
 
 from .base import Game, GameError
@@ -126,13 +125,17 @@ class Tower:
         gap = self.rng.randrange(W)
         for _ in range(n):
             self.grid.insert(0, [None if x == gap else "j" for x in range(W)])
-            if any(self.grid.pop()):
-                self.dead = True
+            self.grid.pop()
+        if self.overflow():   # #2033: the same top line a locked piece is judged by
+            self.dead = True
 
     def blast(self):
+        """Remove the bottom two rings; power cells in them go off (#2037)."""
+        powers = [POWERS[c] for y in range(2) for c in self.grid[y] if c in POWERS]
         for _ in range(2):
             del self.grid[0]
             self.grid.append([None] * W)
+        return powers
 
     def overflow(self):
         return any(any(row) for row in self.grid[H:])
@@ -172,7 +175,7 @@ class Tower:
                 for dx, dy in cells:
                     g[py + dy][(px + dx) % W] = kind
                 lines, powers = self.clear(g)
-                score = self.evaluate(g, lines) + random.uniform(0, noise)
+                score = self.evaluate(g, lines) + self.rng.uniform(0, noise)
                 if level == "hard":   # (#1313) trigger power cells and avoid burying uncleared ones
                     score += 1.6 * len(powers)
                     cols = {(px + dx) % W for dx, _ in cells}
@@ -195,7 +198,7 @@ class Spire(Game):
         '🎯 Send junk to a rival and if their spire topples within 25 seconds, you get the credit and a free upgrade.',
         'Glowing power cells: ⚡ speed rivals up, 🛡️ block junk, 💣 blast your bottom rings.',
         'Hold (C, Shift, ⇄ or swipe up) parks the falling piece for later, once per piece.',
-        'Prefer an upright board? Pick 🧱 Flat well. Want odd shapes? Pick the 🧩 Mixed set (2, 3 and 5 blocks).',
+        'The default board is a 🧱 flat well. Pick 🗼 Tower for the 3D ring that wraps around, ⚡ Power cells for surges, shields and blasts, or the 🧩 Mixed set (2, 3 and 5 blocks).',
     ]
     name = "Spire Siege"
     icon = "🗼"
@@ -209,8 +212,9 @@ class Spire(Game):
     record_defaults = {"mode": "battle", "obstacle": False}   # #2163
     settings_schema = {
         "speed": ("Start speed", [("chill", "🐢 Chill"), ("normal", "Normal"), ("fast", "🔥 Fast")], "normal"),
-        "powers": ("Power cells", [(True, "On (⚡🛡️💣)"), (False, "Off")], True),
-        "board": ("Board", [("tower", "🗼 Tower (wraps around)"), ("flat", "🧱 Flat well (side walls)")], "tower"),
+        # #2443: a flat well with no power cells is the default; the 3D tower and powers are opt-in
+        "powers": ("Power cells", [(False, "Off"), (True, "On (⚡🛡️💣)")], False),
+        "board": ("Board", [("flat", "🧱 Flat well (side walls)"), ("tower", "🗼 Tower (wraps around)")], "flat"),
         "pieces": ("Pieces", [("four", "🟦 4 blocks each"), ("mixed", "🧩 Mixed (2, 3 and 5 blocks)")], "four"),
         "ramp": ("Speed-up", [("gentle", "🌱 Gentle (every 45 s, with a top speed)"), ("steady", "📈 Steady (every 30 s, no limit)"),
                               ("off", "⏸️ Off (start speed all game)")], "gentle"),
@@ -248,7 +252,7 @@ class Spire(Game):
                 g.rows = ("." * (W * 3) + "".join("q" if x % 3 else "." for x in range(W))).ljust(W * H, ".")
             g.events, g.applied, g.tower, g.surge_until = [], 0, None, 0
             g.upgrade_tokens, g.focus_until, g.upgrade_pick = 0, 0.0, 0
-            g.next_at = self.t0 + random.uniform(0.6, 1.2)
+            g.next_at = self.t0 + rng.uniform(0.6, 1.2)
         r = self.room
         r.turn = r.deadline = None
         r.bot_at = 0
@@ -299,7 +303,7 @@ class Spire(Game):
             return self.quiet_boards()
         if t == "clear":
             rings, combo = a.get("rings"), a.get("combo")
-            powers = [x for x in a.get("powers") or [] if x in POWERS.values()][:5]
+            powers = [x for x in a.get("powers") or [] if x in POWERS.values()][:12]
             if not (isinstance(rings, int) and 1 <= rings <= 5 and isinstance(combo, int) and 0 <= combo <= 50):
                 raise GameError("Bad clear.")
             p.g.rings += rings
@@ -443,14 +447,16 @@ class Spire(Game):
             if attack >= 2:
                 r.add_log(f"🗼 {p.name} cleared {rings} ring{'s' * (rings > 1)}"
                           f"{f' (combo ×{combo})' if combo >= 2 else ''} → {attack} junk at {target.name}!", "question")
-        if "surge" in powers and foes:
+        # #2022: several of one power in a clear all count (surges add up their time)
+        surges, shields, blasts = powers.count("surge"), powers.count("shield"), powers.count("blast")
+        if surges and foes:
             for o in foes:
-                self.send(o, {"kind": "surge", "secs": SURGE_SECS, "from": p.name})
-            r.add_log(f"⚡ {p.name} triggered a surge — everyone else falls faster for {SURGE_SECS}s!", "power")
-        if "shield" in powers:
-            r.add_log(f"🛡️ {p.name} raised a shield.", "power")
-        if "blast" in powers:
-            r.add_log(f"💣 {p.name} blasted away two rings.", "power")
+                self.send(o, {"kind": "surge", "secs": SURGE_SECS * surges, "from": p.name})
+            r.add_log(f"⚡ {p.name} triggered a{' ×' + str(surges) if surges > 1 else ''} surge — everyone else falls faster for {SURGE_SECS * surges}s!", "power")
+        if shields:
+            r.add_log(f"🛡️ {p.name} raised {'a shield' if shields == 1 else f'{shields} shields'}.", "power")
+        if blasts:
+            r.add_log(f"💣 {p.name} blasted away {2 * blasts} rings.", "power")
 
     def knock_out(self, p):
         r = self.room
@@ -562,8 +568,9 @@ class Spire(Game):
             move, score = t.scored_move(kind, o.bot)
             other, other_score = t.scored_move(held, o.bot)
             if other and (not move or other_score > score):
-                g.held, kind = kind, held
-        move = t.best_move(kind, o.bot)
+                g.held, kind, move = kind, held, other   # #2032: reuse the move already worked out
+        else:
+            move = t.best_move(kind, o.bot)
         if not move:
             return self.knock_out(o)
         cells, px, py = move
@@ -573,10 +580,14 @@ class Spire(Game):
             t.grid[py + dy][(px + dx) % W] = self.rng.choice(list(POWERS)) if i == power_at else kind
         lines, powers = t.clear(t.grid)
         t.combo = t.combo + 1 if lines else 0
-        if "shield" in powers:
-            t.shield += 1
-        if "blast" in powers:
-            t.blast()
+        # #2022: every power cell counts (two shields → two shields); #2037: a blast sets off the cells it removes
+        blasts = powers.count("blast")
+        while blasts:
+            blasts -= 1
+            extra = t.blast()
+            powers += extra
+            blasts += extra.count("blast")
+        t.shield += powers.count("shield")
         g.rows, g.shield = t.rows(), t.shield
         if lines:
             g.rings += lines
@@ -588,7 +599,7 @@ class Spire(Game):
             pace *= 1.18
         if now < g.surge_until:
             pace *= 0.6
-        g.next_at = now + max(0.25, pace * random.uniform(0.85, 1.2))
+        g.next_at = now + max(0.25, pace * self.rng.uniform(0.85, 1.2))
 
     # -- view
 
