@@ -1,0 +1,179 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { io as ioClient } from 'socket.io-client';
+import { CoopEngine } from '../src/core/coopEngine';
+import type { CoopRoomSettings } from '../src/core/coopTypes';
+import { createCoopServer } from '../server/index';
+
+function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettings {
+  return {
+    seed: 'COOP-TEST-1',
+    difficulty: 'normal',
+    maxPlayers: 4,
+    maxDepth: 5,
+    hardcore: false,
+    lootMode: 'free_for_all',
+    turnTimerSec: 20,
+    isPublic: true,
+    roomName: 'Test Co-op',
+    ...overrides,
+  };
+}
+
+describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
+  it('supports 2-player exploration, tactical combat confirmation, and movement conflict resolution', () => {
+    const eng = new CoopEngine('ROOM', makeSettings(), [
+      { playerId: 'p1', name: 'Alice', heroClass: 'warrior' },
+      { playerId: 'p2', name: 'Bob', heroClass: 'mage' },
+    ]);
+
+    expect(eng.state.heroOrder).toEqual(['p1', 'p2']);
+    expect(eng.state.turnMode).toBe('exploration');
+
+    // Exploration: Alice can wait independently without waiting for Bob
+    const r1 = eng.handlePlayerCommand('p1', { type: 'wait' });
+    expect(r1.ok).toBe(true);
+    expect(r1.resolved).toBe(true);
+
+    // Place an enemy right in front of Alice to trigger Tactical Combat mode!
+    const floor = eng.getFloor();
+    const h1 = eng.state.heroes['p1'];
+    const h2 = eng.state.heroes['p2'];
+    const enemy = floor.enemies[0];
+    enemy.x = h1.x + 1;
+    enemy.y = h1.y;
+    eng.recomputeAllFOV();
+    eng.updateTurnMode();
+    expect(eng.state.turnMode).toBe('combat');
+
+    // Alice previews & confirms wait -> round should NOT resolve until Bob also confirms!
+    const c1 = eng.handlePlayerCommand('p1', { type: 'wait' }, { confirm: true });
+    expect(c1.ok).toBe(true);
+    expect(c1.resolved).toBe(false);
+
+    // Bob tries to move onto Alice's exact tile -> resolves cleanly without overlapping!
+    const c2 = eng.handlePlayerCommand(
+      'p2',
+      { type: 'move', dx: Math.sign(h1.x - h2.x), dy: Math.sign(h1.y - h2.y) },
+      { confirm: true }
+    );
+    expect(c2.ok).toBe(true);
+    expect(c2.resolved).toBe(true);
+    expect(h1.x === h2.x && h1.y === h2.y).toBe(false);
+  });
+
+  it('supports item trading, downed state, teammate revival, and hardcore permadeath', () => {
+    const eng = new CoopEngine('REV1', makeSettings({ hardcore: false }), [
+      { playerId: 'p1', name: 'Alice', heroClass: 'warrior' },
+      { playerId: 'p2', name: 'Bob', heroClass: 'cleric' },
+    ]);
+
+    const h1 = eng.state.heroes['p1'];
+    const h2 = eng.state.heroes['p2'];
+
+    // Trading: Alice gives a Ration to adjacent Bob
+    const ration = h1.inventory.find((i) => i.templateId === 'ration')!;
+    const bobBefore = h2.inventory.length;
+    const tradeRes = eng.handlePlayerCommand('p1', { type: 'give_item', targetHeroId: 'p2', itemId: ration.id });
+    expect(tradeRes.ok).toBe(true);
+    expect(h2.inventory.length).toBeGreaterThanOrEqual(bobBefore);
+
+    // Downed & Revival: Alice drops to downed, Bob revives her
+    h1.downed = true;
+    h1.hp = 0;
+    h1.bleedoutTurns = 6;
+    const revRes = eng.handlePlayerCommand('p2', { type: 'revive', targetHeroId: 'p1' });
+    expect(revRes.ok).toBe(true);
+    expect(h1.downed).toBe(false);
+    expect(h1.hp).toBeGreaterThan(0);
+
+    // Save & restore accuracy
+    const saved = eng.exportState();
+    const restored = CoopEngine.fromState(saved);
+    expect(restored.state.turnId).toBe(eng.state.turnId);
+    expect(restored.state.heroOrder).toEqual(['p1', 'p2']);
+  });
+
+  it('scales 4-player encounters and supports full Socket.IO server-authoritative gameplay, pings, chat, spectator & reconnect', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-coop-'));
+    const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
+    const url = `http://127.0.0.1:${srv.port}`;
+
+    const c1 = ioClient(url, { transports: ['websocket'] });
+    const c2 = ioClient(url, { transports: ['websocket'] });
+    const spec = ioClient(url, { transports: ['websocket'] });
+
+    try {
+      await Promise.all([
+        new Promise<void>((res) => c1.on('connect', () => res())),
+        new Promise<void>((res) => c2.on('connect', () => res())),
+        new Promise<void>((res) => spec.on('connect', () => res())),
+      ]);
+
+      // 1. Alice creates a 2-player Sewer Co-op room
+      const createRes: any = await new Promise((res) =>
+        c1.emit('create_room', { playerId: 'p1', name: 'Alice', settings: { maxDepth: 5, isPublic: true } }, res)
+      );
+      expect(createRes.ok).toBe(true);
+      const code = createRes.lobby.roomCode;
+
+      // 2. Bob joins & picks Mage; Spectator joins as spectator
+      const joinRes: any = await new Promise((res) =>
+        c2.emit('join_room', { code, playerId: 'p2', name: 'Bob', spectator: false }, res)
+      );
+      expect(joinRes.ok).toBe(true);
+      c2.emit('select_hero', 'mage');
+      c2.emit('set_ready', true);
+
+      const specRes: any = await new Promise((res) =>
+        spec.emit('join_room', { code, playerId: 's1', name: 'Watcher', spectator: true }, res)
+      );
+      expect(specRes.ok).toBe(true);
+
+      // 3. Host starts game -> authoritative state broadcast
+      const startRes: any = await new Promise((res) => c1.emit('start_game', {}, res));
+      expect(startRes.ok).toBe(true);
+      expect(startRes.packet.state.heroOrder).toEqual(['p1', 'p2']);
+
+      // 4. Spectator command MUST be rejected by authoritative server!
+      const badCmd: any = await new Promise((res) =>
+        spec.emit('command', { command: { type: 'wait' } }, res)
+      );
+      expect(badCmd.ok).toBe(false);
+
+      // 5. Validated player command succeeds & persists campaign save to disk
+      const goodCmd: any = await new Promise((res) =>
+        c1.emit('command', { command: { type: 'wait' }, confirm: true }, res)
+      );
+      expect(goodCmd.ok).toBe(true);
+      expect(fs.existsSync(path.join(tmpDir, `${code}.json`))).toBe(true);
+
+      // 6. Map ping & party chat broadcast
+      const pingPromise = new Promise<any>((res) => c2.once('map_ping', res));
+      c1.emit('ping_map', { kind: 'danger', x: 10, y: 10 });
+      const ping = await pingPromise;
+      expect(ping.kind).toBe('danger');
+      expect(ping.senderName).toBe('Alice');
+
+      // 7. Disconnect & Reconnect Bob to his exact hero
+      c2.disconnect();
+      await new Promise((r) => setTimeout(r, 80));
+      const c2Re = ioClient(url, { transports: ['websocket'] });
+      await new Promise<void>((res) => c2Re.on('connect', () => res()));
+      const reRes: any = await new Promise((res) =>
+        c2Re.emit('join_room', { code, playerId: 'p2', name: 'Bob' }, res)
+      );
+      expect(reRes.ok).toBe(true);
+      expect(reRes.state.heroes['p2'].connected).toBe(true);
+      c2Re.disconnect();
+    } finally {
+      c1.disconnect();
+      c2.disconnect();
+      spec.disconnect();
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

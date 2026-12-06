@@ -5,6 +5,7 @@ __pycache__/
 # test tooling (reinstall with: cd tests && npm install)
 tests/node_modules/
 shattered-dungeon/node_modules/
+shattered-dungeon/data/
 
 # live server data: saved rooms, feedback reports, logs (keep the word list the games need)
 data/*

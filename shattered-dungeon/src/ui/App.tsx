@@ -1,7 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/engine';
-import { TileType, type GameConfig, type HeroClass } from '../core/types';
+import { TileType, type GameConfig, type GameState, type HeroClass } from '../core/types';
 import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
+import type {
+  ChatMessage,
+  CoopGameState,
+  LobbyState,
+  MapPing,
+  PingKind,
+  PlayerCommand,
+} from '../core/coopTypes';
+import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
 import { getTile } from '../core/fov';
 import { STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
@@ -20,6 +29,7 @@ import {
   type UserPreferences,
 } from '../save/storage';
 import { Minimap } from './Minimap';
+import { CoopLobbyModal } from './CoopModal';
 import {
   AlchemyModal,
   DebugModal,
@@ -62,7 +72,7 @@ export interface ShatteredAppProps {
   }) => void;
 }
 
-type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings';
+type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop';
 
 type TargetMode =
   | null
@@ -94,8 +104,121 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [achievements, setAchievements] = useState<string[]>(() => loadUnlockedAchievements());
   const [history, setHistory] = useState<RunRecord[]>([]);
   const fastAnim = prefs.animMode !== 'normal';
-
   const forceRefresh = useCallback(() => setTick((t) => t + 1), []);
+
+  // Online Co-op state (server-authoritative via Socket.IO)
+  const coopClientRef = useRef<CoopClient | null>(null);
+  if (!coopClientRef.current) coopClientRef.current = new CoopClient();
+  const [coopServerUrl, setCoopServerUrl] = useState(() => defaultCoopServerUrl());
+  const [coopConnected, setCoopConnected] = useState(false);
+  const [coopLobby, setCoopLobby] = useState<LobbyState | null>(null);
+  const [coopState, setCoopState] = useState<CoopGameState | null>(null);
+  const coopStateRef = useRef<CoopGameState | null>(null);
+  const [coopPings, setCoopPings] = useState<MapPing[]>([]);
+  const [coopChat, setCoopChat] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [pingMode, setPingMode] = useState<PingKind | null>(null);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
+
+  const projectCoopToMirror = useCallback((cs: CoopGameState, myId: string): GameState => {
+    const myHero = cs.heroes[myId] ?? cs.heroes[cs.heroOrder[0]];
+    return {
+      version: cs.version,
+      config: {
+        seed: cs.settings.seed,
+        difficulty: cs.settings.difficulty,
+        heroClass: myHero.heroClass,
+        maxDepth: cs.settings.maxDepth,
+      },
+      turn: cs.turnId,
+      time: cs.time,
+      currentDepth: cs.currentDepth,
+      floors: cs.floors,
+      hero: { ...myHero, gold: cs.sharedGold },
+      scheduler: cs.scheduler,
+      identifiedTemplates: cs.identifiedTemplates,
+      potionAliases: cs.potionAliases,
+      scrollAliases: cs.scrollAliases,
+      rngState: cs.rngState,
+      nextEntityId: cs.nextEntityId,
+      log: cs.log,
+      status: cs.status,
+      hasAmulet: cs.hasAmulet,
+      ascending: cs.ascending,
+      causeOfDeath: cs.causeOfDeath,
+      score: cs.score,
+      discoveredEnemies: cs.discoveredEnemies,
+    };
+  }, []);
+
+  const connectCoop = useCallback(() => {
+    const client = coopClientRef.current!;
+    client.connect(coopServerUrl, {
+      onConnect: () => setCoopConnected(true),
+      onDisconnect: () => setCoopConnected(false),
+      onLobby: (l) => setCoopLobby(l),
+      onState: (pkt) => {
+        coopStateRef.current = pkt.state;
+        setCoopState(pkt.state);
+        const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
+        engineRef.current = mirror;
+        rendererRef.current?.setEngine(mirror);
+        const allies = pkt.state.heroOrder
+          .filter((id) => id !== client.playerId)
+          .map((id) => pkt.state.heroes[id])
+          .filter(Boolean);
+        rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
+        forceRefresh();
+      },
+      onPing: (ping) => {
+        setCoopPings((prev) => {
+          const next = [...prev.slice(-10), ping];
+          const cs = coopStateRef.current;
+          if (cs) {
+            const allies = cs.heroOrder.filter((id) => id !== client.playerId).map((id) => cs.heroes[id]).filter(Boolean);
+            rendererRef.current?.setCoopOverlay(allies, cs.intents, next, cs.currentDepth);
+          }
+          return next;
+        });
+      },
+      onChat: (msg) => setCoopChat((prev) => [...prev.slice(-30), msg]),
+    });
+  }, [coopServerUrl, projectCoopToMirror, coopPings, forceRefresh]);
+
+  const dispatchCoopOrLocal = useCallback(
+    (cmd: PlayerCommand, localFn: () => void) => {
+      if (coopStateRef.current) {
+        coopClientRef.current?.sendCommand(cmd, {
+          confirm: true,
+          expectedTurnId: coopStateRef.current.turnId,
+        });
+      } else {
+        localFn();
+        syncAndSave();
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  // Update combat turn countdown display every 250ms in co-op mode
+  useEffect(() => {
+    if (!coopState || coopState.turnMode !== 'combat' || !coopState.combatDeadline) {
+      setCountdownSec(null);
+      return;
+    }
+    const id = window.setInterval(() => {
+      const rem = Math.max(0, Math.ceil(((coopState.combatDeadline ?? 0) - Date.now()) / 1000));
+      setCountdownSec(rem);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [coopState]);
+
+  useEffect(() => {
+    return () => {
+      coopClientRef.current?.disconnect();
+    };
+  }, []);
 
   const stopAutoWalk = useCallback(() => {
     if (autoWalkTimerRef.current !== null) {
@@ -291,6 +414,43 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     stopAutoWalk();
 
+    if (pingMode && coopStateRef.current) {
+      coopClientRef.current?.sendPing(pingMode, tx, ty);
+      setPingMode(null);
+      return;
+    }
+
+    if (coopStateRef.current) {
+      const hero = eng.state.hero;
+      const dx = tx - hero.x;
+      const dy = ty - hero.y;
+      if (targetMode) {
+        if (targetMode.kind === 'throw') dispatchCoopOrLocal({ type: 'throw_item', itemId: targetMode.itemId, tx, ty }, () => {});
+        else if (targetMode.kind === 'zap') dispatchCoopOrLocal({ type: 'zap_item', itemId: targetMode.itemId, tx, ty }, () => {});
+        else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'duelist_ability', tx, ty }, () => {});
+        setTargetMode(null);
+        return;
+      }
+      if (tx === hero.x && ty === hero.y) {
+        const cell = getTile(eng.getFloor(), tx, ty);
+        if (cell?.type === TileType.StairsDown || cell?.type === TileType.StairsUp) {
+          dispatchCoopOrLocal({ type: 'stairs' }, () => {});
+        } else {
+          dispatchCoopOrLocal({ type: 'wait' }, () => {});
+        }
+        return;
+      }
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+        dispatchCoopOrLocal({ type: 'move', dx, dy }, () => {});
+      } else {
+        const path = eng.planPathTo(tx, ty);
+        if (path.length > 0) {
+          dispatchCoopOrLocal({ type: 'move', dx: path[0].x - hero.x, dy: path[0].y - hero.y }, () => {});
+        }
+      }
+      return;
+    }
+
     if (targetMode) {
       if (targetMode.kind === 'throw') eng.throwItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'zap') eng.zapItem(targetMode.itemId, tx, ty);
@@ -393,23 +553,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         stopAutoWalk();
         const [dx, dy] = moveMap[e.key];
-        eng.moveOrAct(dx, dy);
-        syncAndSave();
+        dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
       } else if (e.key === ' ' || e.key === '5') {
         e.preventDefault();
         stopAutoWalk();
-        eng.waitTurn();
-        syncAndSave();
+        dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         stopAutoWalk();
-        eng.searchArea();
-        syncAndSave();
+        dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
       } else if (e.key === 'Enter' || e.key === '>') {
         e.preventDefault();
         stopAutoWalk();
-        eng.useStairs();
-        syncAndSave();
+        dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
       }
     };
 
@@ -523,6 +679,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         ))}
       </div>
 
+      {/* TACTICAL CO-OP COMBAT BANNER */}
+      {coopState && coopState.turnMode === 'combat' && (
+        <div className="spd-target-banner" style={{ top: 12, background: 'rgba(30, 41, 59, 0.94)', borderColor: '#38bdf8' }}>
+          <span>⚔️ TACTICAL COMBAT {countdownSec !== null ? `· ${countdownSec}s` : ''}</span>
+          <span className="spd-hint-line" style={{ color: '#cbd5e1' }}>
+            {coopState.intents[coopClientRef.current!.playerId]?.confirmed
+              ? '✅ Confirmed — waiting for party'
+              : 'Pick your move or Wait'}
+          </span>
+        </div>
+      )}
+
+      {pingMode && (
+        <div className="spd-target-banner" style={{ borderColor: '#38bdf8', background: 'rgba(14, 116, 144, 0.92)' }}>
+          <span>📍 Click any tile to place a {pingMode.toUpperCase()} ping</span>
+          <button className="spd-btn" onClick={() => setPingMode(null)}>Cancel</button>
+        </div>
+      )}
+
       {targetMode && (
         <div className="spd-target-banner">
           <span>
@@ -595,6 +770,30 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       </span>
                     );
                   })}
+                </div>
+              )}
+              {/* Co-op Party Teammates */}
+              {coopState && (
+                <div style={{ marginTop: 6, borderTop: '1px solid #3f3830', paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  {coopState.heroOrder
+                    .filter((id) => id !== coopClientRef.current!.playerId)
+                    .map((id) => {
+                      const ally = coopState.heroes[id];
+                      const intent = coopState.intents[id];
+                      if (!ally) return null;
+                      return (
+                        <div key={id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, gap: 6 }}>
+                          <span>
+                            <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: ally.color, marginRight: 4 }} />
+                            <b>{ally.playerName}</b> ({HERO_CLASS_DEFS[ally.heroClass].icon} {ally.hp}/{ally.maxHp})
+                            {ally.downed ? ` 🩹${ally.bleedoutTurns}` : ally.dead ? ' 💀' : !ally.connected ? ' 📡' : ''}
+                          </span>
+                          <span style={{ color: intent?.confirmed ? '#4ade80' : '#facc15', fontSize: 10 }}>
+                            {intent ? `${intent.confirmed ? '✅' : '⏳'} ${intent.label}` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -770,6 +969,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <button className="spd-btn spd-btn-accent" title="Inventory (I)" onClick={() => setModal('inventory')}>
                 🎒 Bag ({hero.inventory.length})
               </button>
+              <button
+                className="spd-btn"
+                title="Online Co-op Multiplayer (1–4 players)"
+                onClick={() => {
+                  if (!coopConnected) connectCoop();
+                  setModal('coop');
+                }}
+              >
+                👥 {coopState ? `Co-op (${coopState.heroOrder.length})` : 'Co-op'}
+              </button>
               <button className="spd-btn" title="Switch Hero Class" onClick={() => setModal('classSelect')}>
                 {classDef.icon} Class
               </button>
@@ -780,6 +989,40 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 🛠️
               </button>
             </div>
+
+            {/* Co-op Map Pings & Party Chat */}
+            {coopState && (
+              <div className="spd-action-row">
+                {(['danger', 'loot', 'gather', 'help'] as PingKind[]).map((pk) => (
+                  <button
+                    key={pk}
+                    className={`spd-btn ${pingMode === pk ? 'spd-btn-accent' : ''}`}
+                    style={{ fontSize: 11, padding: '3px 7px' }}
+                    onClick={() => setPingMode(pingMode === pk ? null : pk)}
+                  >
+                    📍 {pk}
+                  </button>
+                ))}
+                <form
+                  style={{ display: 'inline-flex', gap: 4 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!chatInput.trim()) return;
+                    coopClientRef.current?.sendChat(chatInput);
+                    setChatInput('');
+                  }}
+                >
+                  <input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Party chat…"
+                    className="spd-btn"
+                    style={{ width: 115, padding: '3px 7px', fontSize: 11 }}
+                  />
+                  <button className="spd-btn" type="submit" style={{ fontSize: 11, padding: '3px 7px' }}>Send</button>
+                </form>
+              </div>
+            )}
 
             {/* Quickslots */}
             <div className="spd-action-row">
@@ -878,6 +1121,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {modal === 'settings' && (
         <SettingsModal prefs={prefs} onChange={setPrefs} onClose={() => setModal('none')} />
+      )}
+      {modal === 'coop' && (
+        <CoopLobbyModal
+          client={coopClientRef.current!}
+          serverUrl={coopServerUrl}
+          onServerUrlChange={setCoopServerUrl}
+          connected={coopConnected}
+          lobby={coopLobby}
+          defaultRoomCode={roomSlotKey.startsWith('room_') ? roomSlotKey.split('_')[1] : undefined}
+          onConnect={connectCoop}
+          onClose={() => setModal('none')}
+        />
       )}
       {eng && modal === 'debug' && (
         <DebugModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />

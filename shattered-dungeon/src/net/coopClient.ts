@@ -1,0 +1,137 @@
+import { io, type Socket } from 'socket.io-client';
+import type { HeroClass } from '../core/types';
+import type {
+  ChatMessage,
+  CoopGameState,
+  CoopRoomSettings,
+  LobbyState,
+  MapPing,
+  PingKind,
+  PlayerCommand,
+  PublicRoomSummary,
+  ServerStatePacket,
+} from '../core/coopTypes';
+
+export function getOrCreatePlayerId(): string {
+  try {
+    let id = localStorage.getItem('spd_player_id');
+    if (!id) {
+      id = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('spd_player_id', id);
+    }
+    return id;
+  } catch {
+    return `p_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function defaultCoopServerUrl(): string {
+  if (typeof window === 'undefined') return 'http://localhost:8001';
+  const host = window.location.hostname || 'localhost';
+  return `http://${host}:8001`;
+}
+
+export class CoopClient {
+  private socket: Socket | null = null;
+  public readonly playerId: string;
+
+  constructor(playerId?: string) {
+    this.playerId = playerId ?? getOrCreatePlayerId();
+  }
+
+  public connect(
+    serverUrl: string,
+    handlers: {
+      onConnect?: () => void;
+      onDisconnect?: () => void;
+      onLobby?: (lobby: LobbyState) => void;
+      onState?: (packet: ServerStatePacket) => void;
+      onPing?: (ping: MapPing) => void;
+      onChat?: (msg: ChatMessage) => void;
+    }
+  ): void {
+    this.disconnect();
+    const s = io(serverUrl, { transports: ['websocket', 'polling'], reconnection: true });
+    this.socket = s;
+
+    s.on('connect', () => handlers.onConnect?.());
+    s.on('disconnect', () => handlers.onDisconnect?.());
+    s.on('lobby_update', (lobby: LobbyState) => handlers.onLobby?.(lobby));
+    s.on('state_update', (packet: ServerStatePacket) => handlers.onState?.(packet));
+    s.on('map_ping', (ping: MapPing) => handlers.onPing?.(ping));
+    s.on('chat_message', (msg: ChatMessage) => handlers.onChat?.(msg));
+  }
+
+  public disconnect(): void {
+    if (this.socket) {
+      this.socket.disconnect();
+      this.socket = null;
+    }
+  }
+
+  public listRooms(): Promise<PublicRoomSummary[]> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve([]);
+      this.socket.emit('list_rooms', (rooms: PublicRoomSummary[]) => resolve(rooms ?? []));
+    });
+  }
+
+  public createRoom(
+    name: string,
+    settings?: Partial<CoopRoomSettings>,
+    code?: string
+  ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('create_room', { playerId: this.playerId, name, settings, code }, resolve);
+    });
+  }
+
+  public joinRoom(
+    code: string,
+    name: string,
+    spectator = false
+  ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; chat?: ChatMessage[]; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('join_room', { code, playerId: this.playerId, name, spectator }, resolve);
+    });
+  }
+
+  public updateSettings(partial: Partial<CoopRoomSettings>): void {
+    this.socket?.emit('update_settings', partial);
+  }
+
+  public selectHero(heroClass: HeroClass): void {
+    this.socket?.emit('select_hero', heroClass);
+  }
+
+  public setReady(ready: boolean): void {
+    this.socket?.emit('set_ready', ready);
+  }
+
+  public startGame(resumeSaved = false): Promise<{ ok: boolean; packet?: ServerStatePacket; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('start_game', { resumeSaved }, resolve);
+    });
+  }
+
+  public sendCommand(
+    command: PlayerCommand,
+    opts: { confirm?: boolean; expectedTurnId?: number } = {}
+  ): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('command', { command, ...opts }, resolve);
+    });
+  }
+
+  public sendPing(kind: PingKind, x: number, y: number): void {
+    this.socket?.emit('ping_map', { kind, x, y });
+  }
+
+  public sendChat(text: string): void {
+    this.socket?.emit('chat', text);
+  }
+}

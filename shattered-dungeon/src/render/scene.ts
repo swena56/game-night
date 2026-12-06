@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TileType, type DungeonFloor, type RegionId, type SimEvent } from '../core/types';
+import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META } from '../core/content';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -70,6 +71,8 @@ export class DungeonRenderer {
   private actorsGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
+  private coopGroup = new THREE.Group();
+  private allyVisuals = new Map<string, ActorVisual>();
 
   // Instanced geometry for walls & floors
   private wallInst: THREE.InstancedMesh | null = null;
@@ -177,7 +180,7 @@ export class DungeonRenderer {
     this.heroLight.position.set(0, 1.6, 0);
     this.scene.add(this.heroLight);
 
-    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup);
+    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup);
 
     // Hero visual tailored to selected class
     this.heroVisual = createHeroModel(this.engine.state.hero.heroClass);
@@ -251,6 +254,85 @@ export class DungeonRenderer {
     const h = this.engine.state.hero;
     if (instant) {
       this.camTarget.set(h.x, 0, h.y);
+    }
+  }
+
+  public setCoopOverlay(
+    allies: CoopHero[],
+    intents: Record<string, ActionIntent>,
+    pings: MapPing[],
+    currentDepth: number
+  ): void {
+    // Sync teammate 3D models
+    const activeIds = new Set<string>();
+    for (const ally of allies) {
+      if (ally.dead) continue;
+      activeIds.add(ally.id);
+      let vis = this.allyVisuals.get(ally.id);
+      if (!vis) {
+        vis = createHeroModel(ally.heroClass);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.38, 0.48, 20),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(ally.color), side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.035;
+        vis.root.add(ring);
+        this.actorsGroup.add(vis.root);
+        this.allyVisuals.set(ally.id, vis);
+        this.actorPositions.set(ally.id, { curX: ally.x, curZ: ally.y, targetX: ally.x, targetZ: ally.y });
+        vis.root.position.set(ally.x, 0, ally.y);
+      } else {
+        const pos = this.actorPositions.get(ally.id)!;
+        pos.targetX = ally.x;
+        pos.targetZ = ally.y;
+      }
+      vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
+    }
+
+    for (const [id, vis] of this.allyVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.actorsGroup.remove(vis.root);
+        this.allyVisuals.delete(id);
+        this.actorPositions.delete(id);
+      }
+    }
+
+    // Rebuild teammate action intention rings & 3D map pings
+    this.clearGroup(this.coopGroup);
+
+    for (const intent of Object.values(intents)) {
+      if (intent.targetX === undefined || intent.targetY === undefined) continue;
+      const color = intent.confirmed ? 0x4ade80 : 0xfacc15;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.24, 0.36, 16),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(intent.targetX, 0.07, intent.targetY);
+      this.coopGroup.add(ring);
+    }
+
+    const now = Date.now();
+    const pingColors: Record<MapPing['kind'], number> = {
+      danger: 0xef4444,
+      loot: 0xfacc15,
+      gather: 0x38bdf8,
+      help: 0x4ade80,
+    };
+    for (const ping of pings) {
+      if (ping.depth !== currentDepth || now - ping.createdAt > 6000) continue;
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.28, 1.4, 8, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: pingColors[ping.kind],
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.55,
+        })
+      );
+      beacon.position.set(ping.x, 0.7, ping.y);
+      this.coopGroup.add(beacon);
     }
   }
 
@@ -985,6 +1067,9 @@ export class DungeonRenderer {
     };
 
     updateActor(this.engine.state.hero.id, this.heroVisual);
+    for (const [id, vis] of this.allyVisuals.entries()) {
+      updateActor(id, vis);
+    }
     for (const [id, vis] of this.enemyVisuals.entries()) {
       updateActor(id, vis);
     }

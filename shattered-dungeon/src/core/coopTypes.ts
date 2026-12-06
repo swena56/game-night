@@ -1,0 +1,155 @@
+import type {
+  DungeonFloor,
+  EnemyKind,
+  Hero,
+  HeroClass,
+  LogEntry,
+  SchedulerEntry,
+  SimEvent,
+} from './types';
+
+export type TurnMode = 'exploration' | 'combat';
+export type LootMode = 'free_for_all' | 'round_robin' | 'shared_pool';
+export type PingKind = 'danger' | 'loot' | 'gather' | 'help';
+
+export interface CoopRoomSettings {
+  seed: string;
+  difficulty: 'normal' | 'hard';
+  maxPlayers: number;       // 1..4
+  maxDepth: number;         // 5 (Sewer campaign) or 25 (Full campaign)
+  hardcore: boolean;        // false = downed + revive; true = permadeath
+  lootMode: LootMode;
+  turnTimerSec: number;     // 0 = disabled, otherwise e.g. 20s
+  isPublic: boolean;
+  roomName: string;
+}
+
+export type PlayerCommand =
+  | { type: 'move'; dx: number; dy: number }
+  | { type: 'wait' }
+  | { type: 'search' }
+  | { type: 'stairs' }
+  | { type: 'use_item'; itemId: string; targetItemId?: string }
+  | { type: 'equip_item'; itemId: string }
+  | { type: 'unequip_slot'; slot: 'weapon' | 'armor' | 'ring' }
+  | { type: 'drop_item'; itemId: string }
+  | { type: 'throw_item'; itemId: string; tx: number; ty: number }
+  | { type: 'zap_item'; itemId: string; tx: number; ty: number }
+  | { type: 'activate_cloak' }
+  | { type: 'duelist_ability'; tx: number; ty: number }
+  | { type: 'drink_dew' }
+  | { type: 'revive'; targetHeroId: string }
+  | { type: 'give_item'; targetHeroId: string; itemId: string }
+  | { type: 'brew_recipe'; recipeId: string }
+  | { type: 'buy_shop'; index: number }
+  | { type: 'sell_item'; itemId: string }
+  | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
+  | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
+  | { type: 'spend_talent'; talentId: 'hearty_meal' | 'arms_mastery' | 'iron_will' };
+
+export interface ActionIntent {
+  heroId: string;
+  command: PlayerCommand;
+  confirmed: boolean;
+  label: string;
+  targetX?: number;
+  targetY?: number;
+  submittedAt: number;
+}
+
+export interface CoopHero extends Hero {
+  playerId: string;
+  playerName: string;
+  color: string;
+  downed: boolean;
+  dead: boolean;
+  bleedoutTurns: number;
+  connected: boolean;
+  readyForStairs: boolean;
+}
+
+export interface MapPing {
+  id: string;
+  senderId: string;
+  senderName: string;
+  kind: PingKind;
+  x: number;
+  y: number;
+  depth: number;
+  createdAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface CoopGameState {
+  version: number;
+  roomCode: string;
+  settings: CoopRoomSettings;
+  turnId: number;
+  time: number;
+  turnMode: TurnMode;
+  combatDeadline: number | null;
+  currentDepth: number;
+  floors: Record<number, DungeonFloor>;
+  heroes: Record<string, CoopHero>;
+  heroOrder: string[];
+  visibleByHero: Record<string, number[]>; // tile indices visible to each hero
+  intents: Record<string, ActionIntent>;   // heroId -> pending tactical action
+  sharedGold: number;
+  sharedKeys: Record<number, number>;      // depth -> iron keys
+  lootRoundRobinIdx: number;
+  scheduler: SchedulerEntry[];
+  identifiedTemplates: string[];
+  potionAliases: Record<string, { color: string; label: string }>;
+  scrollAliases: Record<string, { rune: string; label: string }>;
+  rngState: number;
+  nextEntityId: number;
+  log: LogEntry[];
+  status: 'playing' | 'victory' | 'dead';
+  hasAmulet?: boolean;
+  ascending?: boolean;
+  causeOfDeath: string;
+  score: number;
+  discoveredEnemies: EnemyKind[];
+}
+
+export interface LobbyPlayer {
+  playerId: string;
+  name: string;
+  heroClass: HeroClass;
+  ready: boolean;
+  connected: boolean;
+  spectator: boolean;
+  isHost: boolean;
+  color: string;
+}
+
+export interface LobbyState {
+  roomCode: string;
+  phase: 'lobby' | 'playing' | 'over';
+  settings: CoopRoomSettings;
+  players: LobbyPlayer[];
+  hasSavedCampaign: boolean;
+}
+
+export interface PublicRoomSummary {
+  roomCode: string;
+  roomName: string;
+  phase: 'lobby' | 'playing' | 'over';
+  playerCount: number;
+  maxPlayers: number;
+  maxDepth: number;
+  difficulty: 'normal' | 'hard';
+}
+
+export interface ServerStatePacket {
+  turnId: number;
+  state: CoopGameState;
+  events: SimEvent[];
+}

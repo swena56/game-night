@@ -1,0 +1,372 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { HeroClass } from '../src/core/types';
+import type {
+  ChatMessage,
+  CoopGameState,
+  CoopRoomSettings,
+  LobbyPlayer,
+  LobbyState,
+  MapPing,
+  PingKind,
+  PlayerCommand,
+  PublicRoomSummary,
+  ServerStatePacket,
+} from '../src/core/coopTypes';
+import { CoopEngine } from '../src/core/coopEngine';
+
+const PLAYER_COLORS = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'];
+
+export interface ManagedRoom {
+  code: string;
+  phase: 'lobby' | 'playing' | 'over';
+  hostId: string;
+  settings: CoopRoomSettings;
+  players: Map<string, LobbyPlayer>;
+  sockets: Map<string, string>; // socketId -> playerId
+  engine: CoopEngine | null;
+  chat: ChatMessage[];
+  pings: MapPing[];
+}
+
+export class CoopRoomManager {
+  private rooms = new Map<string, ManagedRoom>();
+  private saveDir: string;
+
+  constructor(saveDir: string) {
+    this.saveDir = saveDir;
+    fs.mkdirSync(saveDir, { recursive: true });
+  }
+
+  private genCode(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let tries = 0; tries < 50; tries++) {
+      let code = '';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      if (!this.rooms.has(code)) return code;
+    }
+    return `R${Date.now().toString(36).slice(-3).toUpperCase()}`;
+  }
+
+  private saveFilePath(code: string): string {
+    return path.join(this.saveDir, `${code.toUpperCase()}.json`);
+  }
+
+  public hasSavedCampaign(code: string): boolean {
+    return fs.existsSync(this.saveFilePath(code));
+  }
+
+  public persistCampaign(room: ManagedRoom): void {
+    if (!room.engine) return;
+    try {
+      const data = room.engine.exportState();
+      fs.writeFileSync(this.saveFilePath(room.code), JSON.stringify(data), 'utf-8');
+    } catch {
+      // ignore disk errors
+    }
+  }
+
+  public loadSavedCampaign(code: string): CoopGameState | null {
+    const fp = this.saveFilePath(code);
+    if (!fs.existsSync(fp)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(fp, 'utf-8')) as CoopGameState;
+    } catch {
+      return null;
+    }
+  }
+
+  public listPublicRooms(): PublicRoomSummary[] {
+    const out: PublicRoomSummary[] = [];
+    for (const r of this.rooms.values()) {
+      if (!r.settings.isPublic) continue;
+      const seated = [...r.players.values()].filter((p) => !p.spectator).length;
+      out.push({
+        roomCode: r.code,
+        roomName: r.settings.roomName,
+        phase: r.phase,
+        playerCount: seated,
+        maxPlayers: r.settings.maxPlayers,
+        maxDepth: r.settings.maxDepth,
+        difficulty: r.settings.difficulty,
+      });
+    }
+    return out;
+  }
+
+  public getRoom(code: string): ManagedRoom | undefined {
+    return this.rooms.get(code.toUpperCase());
+  }
+
+  public getLobbyState(room: ManagedRoom): LobbyState {
+    return {
+      roomCode: room.code,
+      phase: room.phase,
+      settings: { ...room.settings },
+      players: [...room.players.values()],
+      hasSavedCampaign: this.hasSavedCampaign(room.code),
+    };
+  }
+
+  public createRoom(
+    socketId: string,
+    playerId: string,
+    name: string,
+    partialSettings: Partial<CoopRoomSettings> = {},
+    requestedCode?: string
+  ): ManagedRoom {
+    const code = requestedCode
+      ? requestedCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || this.genCode()
+      : this.genCode();
+
+    const existing = this.rooms.get(code);
+    if (existing) {
+      return this.joinRoom(code, socketId, playerId, name, false);
+    }
+
+    const settings: CoopRoomSettings = {
+      seed: partialSettings.seed || `COOP-${code}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      difficulty: partialSettings.difficulty === 'hard' ? 'hard' : 'normal',
+      maxPlayers: Math.max(1, Math.min(4, partialSettings.maxPlayers ?? 4)),
+      maxDepth: partialSettings.maxDepth === 5 ? 5 : 25,
+      hardcore: Boolean(partialSettings.hardcore),
+      lootMode: partialSettings.lootMode ?? 'free_for_all',
+      turnTimerSec: partialSettings.turnTimerSec ?? 25,
+      isPublic: partialSettings.isPublic ?? true,
+      roomName: (partialSettings.roomName || `${name}'s Dungeon`).slice(0, 32),
+    };
+
+    const host: LobbyPlayer = {
+      playerId,
+      name: name.slice(0, 18) || 'Adventurer',
+      heroClass: 'warrior',
+      ready: false,
+      connected: true,
+      spectator: false,
+      isHost: true,
+      color: PLAYER_COLORS[0],
+    };
+
+    const room: ManagedRoom = {
+      code,
+      phase: 'lobby',
+      hostId: playerId,
+      settings,
+      players: new Map([[playerId, host]]),
+      sockets: new Map([[socketId, playerId]]),
+      engine: null,
+      chat: [],
+      pings: [],
+    };
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  public joinRoom(
+    code: string,
+    socketId: string,
+    playerId: string,
+    name: string,
+    asSpectator = false
+  ): ManagedRoom {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) throw new Error('Room not found.');
+
+    // Reconnection check!
+    const existing = room.players.get(playerId);
+    if (existing) {
+      existing.connected = true;
+      room.sockets.set(socketId, playerId);
+      if (room.engine && !existing.spectator) {
+        room.engine.setPlayerConnected(playerId, true);
+      }
+      return room;
+    }
+
+    const seatedCount = [...room.players.values()].filter((p) => !p.spectator).length;
+    const mustSpectate = asSpectator || room.phase !== 'lobby' || seatedCount >= room.settings.maxPlayers;
+
+    const player: LobbyPlayer = {
+      playerId,
+      name: name.slice(0, 18) || 'Adventurer',
+      heroClass: (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[seatedCount % 4],
+      ready: false,
+      connected: true,
+      spectator: mustSpectate,
+      isHost: false,
+      color: PLAYER_COLORS[seatedCount % PLAYER_COLORS.length],
+    };
+
+    room.players.set(playerId, player);
+    room.sockets.set(socketId, playerId);
+    return room;
+  }
+
+  public handleDisconnect(socketId: string): ManagedRoom | null {
+    for (const room of this.rooms.values()) {
+      const pid = room.sockets.get(socketId);
+      if (!pid) continue;
+      room.sockets.delete(socketId);
+      const stillConnected = [...room.sockets.values()].includes(pid);
+      if (!stillConnected) {
+        const p = room.players.get(pid);
+        if (p) p.connected = false;
+        if (room.engine && p && !p.spectator) {
+          room.engine.setPlayerConnected(pid, false);
+          this.persistCampaign(room);
+        }
+      }
+      return room;
+    }
+    return null;
+  }
+
+  public updateSettings(room: ManagedRoom, playerId: string, partial: Partial<CoopRoomSettings>): void {
+    if (room.hostId !== playerId || room.phase !== 'lobby') return;
+    room.settings = {
+      ...room.settings,
+      ...partial,
+      maxPlayers: Math.max(1, Math.min(4, partial.maxPlayers ?? room.settings.maxPlayers)),
+      turnTimerSec: Math.max(0, Math.min(120, partial.turnTimerSec ?? room.settings.turnTimerSec)),
+    };
+  }
+
+  public setPlayerHero(room: ManagedRoom, playerId: string, heroClass: HeroClass): void {
+    const p = room.players.get(playerId);
+    if (!p || room.phase !== 'lobby') return;
+    p.heroClass = heroClass;
+  }
+
+  public setPlayerReady(room: ManagedRoom, playerId: string, ready: boolean): void {
+    const p = room.players.get(playerId);
+    if (!p || room.phase !== 'lobby') return;
+    p.ready = ready;
+  }
+
+  public startGame(room: ManagedRoom, playerId: string, resumeSaved = false): ServerStatePacket {
+    if (room.hostId !== playerId) throw new Error('Only the host can start the dungeon.');
+
+    if (resumeSaved) {
+      const saved = this.loadSavedCampaign(room.code);
+      if (saved) {
+        room.engine = CoopEngine.fromState(saved);
+        room.phase = 'playing';
+        return {
+          turnId: room.engine.state.turnId,
+          state: room.engine.exportState(),
+          events: room.engine.drainEvents(),
+        };
+      }
+    }
+
+    const seated = [...room.players.values()].filter((p) => !p.spectator);
+    if (seated.length === 0) throw new Error('Need at least 1 seated player.');
+
+    room.engine = new CoopEngine(
+      room.code,
+      room.settings,
+      seated.map((p) => ({
+        playerId: p.playerId,
+        name: p.name,
+        heroClass: p.heroClass,
+        color: p.color,
+      }))
+    );
+    room.phase = 'playing';
+    this.persistCampaign(room);
+
+    return {
+      turnId: room.engine.state.turnId,
+      state: room.engine.exportState(),
+      events: room.engine.drainEvents(),
+    };
+  }
+
+  public handleCommand(
+    room: ManagedRoom,
+    playerId: string,
+    command: PlayerCommand,
+    opts: { confirm?: boolean; expectedTurnId?: number } = {}
+  ): { ok: boolean; error?: string; packet?: ServerStatePacket } {
+    if (!room.engine || room.phase !== 'playing') {
+      return { ok: false, error: 'Game is not running.' };
+    }
+    const p = room.players.get(playerId);
+    if (!p || p.spectator) {
+      return { ok: false, error: 'Spectators cannot issue gameplay commands.' };
+    }
+
+    const res = room.engine.handlePlayerCommand(playerId, command, opts);
+    if (!res.ok) return { ok: false, error: res.error };
+
+    if (room.engine.state.status !== 'playing') {
+      room.phase = 'over';
+    }
+    this.persistCampaign(room);
+
+    return {
+      ok: true,
+      packet: {
+        turnId: room.engine.state.turnId,
+        state: room.engine.exportState(),
+        events: room.engine.drainEvents(),
+      },
+    };
+  }
+
+  public addPing(room: ManagedRoom, playerId: string, kind: PingKind, x: number, y: number): MapPing | null {
+    const p = room.players.get(playerId);
+    if (!p || !room.engine) return null;
+    const ping: MapPing = {
+      id: `ping_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderId: playerId,
+      senderName: p.name,
+      kind,
+      x,
+      y,
+      depth: room.engine.state.currentDepth,
+      createdAt: Date.now(),
+    };
+    room.pings = [...room.pings.slice(-12), ping];
+    return ping;
+  }
+
+  public addChat(room: ManagedRoom, playerId: string, text: string): ChatMessage | null {
+    const p = room.players.get(playerId);
+    const clean = text.trim().slice(0, 200);
+    if (!p || !clean) return null;
+    const msg: ChatMessage = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderId: playerId,
+      senderName: p.name,
+      text: clean,
+      createdAt: Date.now(),
+    };
+    room.chat = [...room.chat.slice(-49), msg];
+    return msg;
+  }
+
+  public tickTurnTimers(): { room: ManagedRoom; packet: ServerStatePacket }[] {
+    const now = Date.now();
+    const resolved: { room: ManagedRoom; packet: ServerStatePacket }[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.phase !== 'playing' || !room.engine) continue;
+      const st = room.engine.state;
+      if (st.turnMode === 'combat' && st.combatDeadline !== null && now >= st.combatDeadline) {
+        if (room.engine.forceResolveTimeout()) {
+          if (room.engine.state.status !== 'playing') room.phase = 'over';
+          this.persistCampaign(room);
+          resolved.push({
+            room,
+            packet: {
+              turnId: room.engine.state.turnId,
+              state: room.engine.exportState(),
+              events: room.engine.drainEvents(),
+            },
+          });
+        }
+      }
+    }
+    return resolved;
+  }
+}

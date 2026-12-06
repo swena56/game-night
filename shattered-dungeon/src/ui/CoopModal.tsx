@@ -1,0 +1,284 @@
+import React, { useEffect, useState } from 'react';
+import type { HeroClass } from '../core/types';
+import { HERO_CLASS_DEFS } from '../core/content';
+import type { CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
+import type { CoopClient } from '../net/coopClient';
+
+interface CoopLobbyModalProps {
+  client: CoopClient;
+  serverUrl: string;
+  onServerUrlChange: (url: string) => void;
+  connected: boolean;
+  lobby: LobbyState | null;
+  defaultRoomCode?: string;
+  onConnect: () => void;
+  onClose: () => void;
+}
+
+export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
+  client,
+  serverUrl,
+  onServerUrlChange,
+  connected,
+  lobby,
+  defaultRoomCode,
+  onConnect,
+  onClose,
+}) => {
+  const [playerName, setPlayerName] = useState('Adventurer');
+  const [joinCode, setJoinCode] = useState(defaultRoomCode || '');
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (connected) {
+      client.listRooms().then(setPublicRooms).catch(() => {});
+    }
+  }, [connected, client]);
+
+  const me = lobby?.players.find((p) => p.playerId === client.playerId);
+  const isHost = Boolean(me?.isHost);
+
+  const handleCreate = async (maxDepth: 5 | 25, isPublic: boolean) => {
+    setError('');
+    const res = await client.createRoom(
+      playerName,
+      { maxDepth, isPublic, maxPlayers: 4, turnTimerSec: 25 },
+      defaultRoomCode || undefined
+    );
+    if (!res.ok) setError(res.error || 'Failed to create room.');
+  };
+
+  const handleJoin = async (code: string, spectator = false) => {
+    setError('');
+    const res = await client.joinRoom(code.trim().toUpperCase(), playerName, spectator);
+    if (!res.ok) setError(res.error || 'Could not join room.');
+  };
+
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="spd-modal-head">
+          <h3>👥 Online Co-op Multiplayer (1–4 Players)</h3>
+          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+        </div>
+
+        <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10 }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: connected ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+              {connected ? '● Connected' : '○ Disconnected'}
+            </span>
+            <input
+              value={serverUrl}
+              onChange={(e) => onServerUrlChange(e.target.value)}
+              className="spd-btn"
+              style={{ flex: 1, minWidth: 160, textAlign: 'left' }}
+              placeholder="http://localhost:8001"
+            />
+            <button className="spd-btn" onClick={onConnect}>Reconnect</button>
+          </div>
+        </div>
+
+        {error && (
+          <div style={{ color: '#f87171', fontSize: 12, marginBottom: 8, fontWeight: 700 }}>{error}</div>
+        )}
+
+        {!lobby ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ fontSize: 12 }}>Your Name:</label>
+              <input
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                maxLength={18}
+                className="spd-btn"
+                style={{ flex: 1 }}
+              />
+            </div>
+
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(5, true)}>
+                🌿 Create Sewer Co-op (5F)
+              </button>
+              <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(25, true)}>
+                ⚔️ Create Full Campaign (25F)
+              </button>
+              <button className="spd-btn" disabled={!connected} onClick={() => handleCreate(25, false)}>
+                🔒 Private Room
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="Invite Code (e.g. ABCD)"
+                maxLength={6}
+                className="spd-btn"
+                style={{ width: 170 }}
+              />
+              <button className="spd-btn spd-btn-accent" disabled={!connected || !joinCode} onClick={() => handleJoin(joinCode, false)}>
+                Join Party
+              </button>
+              <button className="spd-btn" disabled={!connected || !joinCode} onClick={() => handleJoin(joinCode, true)}>
+                👁️ Spectate
+              </button>
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <strong style={{ fontSize: 13 }}>🌐 Public Rooms</strong>
+                <button className="spd-btn" onClick={() => client.listRooms().then(setPublicRooms)}>↻ Refresh</button>
+              </div>
+              {publicRooms.length === 0 ? (
+                <div className="spd-hint-line">No public co-op rooms yet. Create one above!</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {publicRooms.map((r) => (
+                    <div key={r.roomCode} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <strong>{r.roomName}</strong> <span className="spd-hint-line">[{r.roomCode}] · {r.playerCount}/{r.maxPlayers} · {r.maxDepth}F · {r.phase}</span>
+                      </div>
+                      <button className="spd-btn spd-btn-accent" onClick={() => handleJoin(r.roomCode, r.phase !== 'lobby')}>
+                        {r.phase === 'lobby' ? 'Join' : '👁️ Spectate'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <strong>Room {lobby.roomCode}</strong> · <span className="spd-hint-line">{lobby.settings.roomName} · Seed {lobby.settings.seed}</span>
+              </div>
+              <span className="spd-hint-line">Phase: {lobby.phase}</span>
+            </div>
+
+            {/* Hero Class Selection */}
+            {lobby.phase === 'lobby' && me && !me.spectator && (
+              <div>
+                <div className="spd-hint-line" style={{ marginBottom: 4 }}>Choose Your Hero Class:</div>
+                <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+                  {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((cid) => (
+                    <button
+                      key={cid}
+                      className={`spd-btn ${me.heroClass === cid ? 'spd-btn-accent' : ''}`}
+                      onClick={() => client.selectHero(cid)}
+                    >
+                      {HERO_CLASS_DEFS[cid].icon} {HERO_CLASS_DEFS[cid].name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Host Settings */}
+            {isHost && lobby.phase === 'lobby' && (
+              <div className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <label className="spd-hint-line">
+                  Floors:
+                  <select
+                    className="spd-btn"
+                    style={{ marginLeft: 4 }}
+                    value={lobby.settings.maxDepth}
+                    onChange={(e) => client.updateSettings({ maxDepth: Number(e.target.value) })}
+                  >
+                    <option value={5}>5 (Sewers)</option>
+                    <option value={25}>25 (Full)</option>
+                  </select>
+                </label>
+                <label className="spd-hint-line">
+                  Loot:
+                  <select
+                    className="spd-btn"
+                    style={{ marginLeft: 4 }}
+                    value={lobby.settings.lootMode}
+                    onChange={(e) => client.updateSettings({ lootMode: e.target.value as LootMode })}
+                  >
+                    <option value="free_for_all">Free for all</option>
+                    <option value="round_robin">Round robin</option>
+                  </select>
+                </label>
+                <label className="spd-hint-line">
+                  Timer:
+                  <select
+                    className="spd-btn"
+                    style={{ marginLeft: 4 }}
+                    value={lobby.settings.turnTimerSec}
+                    onChange={(e) => client.updateSettings({ turnTimerSec: Number(e.target.value) })}
+                  >
+                    <option value={0}>Off</option>
+                    <option value={15}>15s</option>
+                    <option value={25}>25s</option>
+                    <option value={45}>45s</option>
+                  </select>
+                </label>
+                <label className="spd-hint-line" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={lobby.settings.hardcore}
+                    onChange={(e) => client.updateSettings({ hardcore: e.target.checked })}
+                  />
+                  Hardcore Permadeath
+                </label>
+              </div>
+            )}
+
+            {/* Player Roster */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {lobby.players.map((p) => (
+                <div key={p.playerId} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>
+                    <span className="spd-dot" style={{ background: p.color, display: 'inline-block', width: 9, height: 9, borderRadius: '50%', marginRight: 6 }} />
+                    <b>{p.name}</b> {p.isHost ? '👑' : ''} {p.spectator ? '(Spectator)' : `· ${HERO_CLASS_DEFS[p.heroClass].icon} ${HERO_CLASS_DEFS[p.heroClass].name}`}
+                  </span>
+                  <span style={{ fontSize: 11, color: p.ready ? '#4ade80' : '#94a3b8' }}>
+                    {!p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Lobby Actions */}
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              {me && !me.spectator && lobby.phase === 'lobby' && (
+                <button className="spd-btn" onClick={() => client.setReady(!me.ready)}>
+                  {me.ready ? 'Cancel Ready' : '✅ Ready Up'}
+                </button>
+              )}
+              {isHost && lobby.phase === 'lobby' && (
+                <>
+                  <button
+                    className="spd-btn spd-btn-accent"
+                    onClick={async () => {
+                      const res = await client.startGame(false);
+                      if (!res.ok) setError(res.error || 'Could not start.');
+                      else onClose();
+                    }}
+                  >
+                    ⚔️ Start Co-op Dungeon
+                  </button>
+                  {lobby.hasSavedCampaign && (
+                    <button
+                      className="spd-btn"
+                      onClick={async () => {
+                        const res = await client.startGame(true);
+                        if (!res.ok) setError(res.error || 'Could not resume.');
+                        else onClose();
+                      }}
+                    >
+                      💾 Resume Saved Campaign
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
