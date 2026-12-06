@@ -4,7 +4,7 @@
 .wb > .wb-stage, .wb > .wb-hud { align-self: stretch; }
 .wb-hud { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
 .wb-hud .wb-gusting { color: #9ad7ff; font-weight: 700; animation: pulse 1.2s infinite; }
-.wb-stage { position: relative; height: min(60vh, 540px); min-height: 280px; border-radius: var(--r-md, var(--radius)); overflow: hidden;
+.wb-stage { position: relative; height: min(65vh, 650px); min-height: 280px; border-radius: var(--r-md, var(--radius)); overflow: hidden;
   background: #140d18; overscroll-behavior: none; box-shadow: var(--sh-2, none); }
 .wb-stage canvas { display: block; width: 100%; height: 100%; }
 .wb-meter { position: absolute; left: 10px; top: 10px; bottom: 54px; width: 14px; z-index: 2; border-radius: 999px;
@@ -54,7 +54,7 @@
 .wb-chip { display: flex; align-items: center; gap: 4px; font-size: 12px; background: var(--panel2); border-radius: 999px; padding: 2px 8px 2px 4px; }
 .wb-ico { display: block; flex: none; }
 @media (max-width: 420px) {
-  .wb-stage { height: 52vh; }
+  .wb-stage { height: 60vh; }
   .wb-pad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 32px); }
   .wb-ctl { gap: 10px; }
 }

@@ -201,7 +201,7 @@ UI.wobble = (() => {
 
   // ---------- the screen
   function mount(main, side) {
-    gl = null; flat = null; fall = null; primed = false; seen = 0; yaw = 0; ghostFor = '';
+    gl = null; flat = null; fall = null; primed = false; seen = 0; yaw = 0; ghostFor = ''; prevKey = ''; prevRes = null;
     main.innerHTML = `<div class="wb"><div class="wb-hud"><span id="wbTower"></span><span id="wbGust"></span></div>
       <div class="wb-stage" id="wbStage">
         <div class="wb-meter" id="wbMeter" title="Wobble meter: how close the tower is to going over"><i id="wbFill"></i><b>📏</b></div>
@@ -267,12 +267,12 @@ UI.wobble = (() => {
     });
     // drag (or tap) on the stage to move the ghost there
     stage.style.touchAction = 'none';
-    let dragging = false;
+    let dragging = false, dragHeight = null;
     const fingers = new Map();
-    let twist = null;  // two fingers: {a: their angle, yaw: the view's yaw then}
+    let twist = null, orbit = null;  // drag empty space in Pull & Stack to walk around the tower
     const fAngle = () => { const [p, q] = [...fingers.values()]; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
     const move = (e) => {
-      const at = (gl || flat)?.pick?.(e.clientX, e.clientY);
+      const at = (gl || flat)?.pick?.(e.clientX, e.clientY, dragHeight);
       if (!at) return;
       const R = V().k.reach, sn = V().k.snap;
       const nx = +Math.max(-R, Math.min(R, Math.round(at[0] / sn) * sn)).toFixed(2), nz = +Math.max(-R, Math.min(R, Math.round(at[1] / sn) * sn)).toFixed(2);
@@ -282,12 +282,12 @@ UI.wobble = (() => {
       if (e.target.closest('button, .wb-gift')) return;
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       try { stage.setPointerCapture(e.pointerId); } catch {}
-      if (fingers.size === 2 && gl) { dragging = false; pdrag = null; if (prog < 1) prog = 0; twist = { a: fAngle(), yaw }; return; }
+      if (fingers.size === 2 && gl) { dragging = false; pdrag = null; orbit = null; if (prog < 1) prog = 0; twist = { a: fAngle(), yaw }; return; }
       if (pullMode()) {
         const r3 = gl || flat;
         if (pulling()) {
           const id = r3?.pickBlock?.(e.clientX, e.clientY);
-          if (id == null) return;
+          if (id == null) { if (gl) orbit = { x: e.clientX, yaw }; return; }
           if (!V().blocks?.[id]) { ctx.toast?.('Not from the top layers: pull one from lower down.'); return; }
           if (sel !== id) choose(id);
           else poke = { id, t0: performance.now() };
@@ -299,18 +299,20 @@ UI.wobble = (() => {
         return;
       }
       if (!placing() || busy()) return;
+      dragHeight = preview()?.y ?? V().height;
       dragging = true; move(e);
     });
     stage.addEventListener('pointermove', (e) => {
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (twist && fingers.size === 2) { let d = fAngle() - twist.a; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw = twist.yaw + d; return; }
+      if (orbit) { yaw = orbit.yaw + (e.clientX - orbit.x) * 0.01; return; }
       if (pdrag && pulling() && sel === pdrag.id) {
         // slide the plank along its length: the drag measured along the plank as it looks on screen
         const u = (gl || flat)?.axis2d?.(pdrag.id) || [1, 0];
         const along = (e.clientX - pdrag.x0) * u[0] + (e.clientY - pdrag.y0) * u[1];
         if (Math.abs(along) > 6) pside = along < 0 ? -1 : 1;
         const was = prog;
-        prog = Math.min(1, Math.abs(along) / 120);
+        prog = Math.min(1, Math.abs(along) / 75);
         if (Math.floor(prog * 5) !== Math.floor(was * 5) && prog < 1) { ctx.sfx?.('tick'); if (riskOf(sel) > 0.2) ctx.buzz?.(8); }
         if (prog >= 1) { pdrag = null; pullNow(pside); }
         else controls();
@@ -318,7 +320,7 @@ UI.wobble = (() => {
       }
       if (dragging) move(e);
     });
-    const stop = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) twist = null; dragging = false; if (pdrag) { pdrag = null; if (prog < 1) { prog = 0; controls(); } } };
+    const stop = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) twist = null; orbit = null; dragging = false; if (pdrag) { pdrag = null; if (e.type === 'pointerup' && prog >= 0.8 && pulling()) pullNow(pside); else { prog = 0; controls(); } } };
     stage.addEventListener('pointerup', stop); stage.addEventListener('pointercancel', stop);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
@@ -506,7 +508,7 @@ UI.wobble = (() => {
   function hint() {
     const v = V();
     const t = S.phase !== 'playing' ? '' : busy() ? '💥 Down it comes…'
-      : pullMode() ? (pulling() ? (sel == null ? 'Tap a plank to feel it (not from the top layers), then drag it out along its length. 🟢 loose ones are safest.'
+      : pullMode() ? (pulling() ? (sel == null ? 'Tap a plank to feel it, then drag it out along its length. Drag empty space to rotate the view. 🟢 loose ones are safest.'
         : 'Drag the plank out along its length (either end), or 🪵 Pull. A tight one drags the tower over with it!')
         : stacking() ? 'Tap a glowing spot on top (or Edge / Middle / Edge) to set your plank there.'
           : v.phase === 'stack' ? `${ctx.player(S.turn)?.name ?? '?'} is setting the plank on top…` : `Watch ${ctx.player(S.turn)?.name ?? '?'} pull a plank.`)
@@ -663,10 +665,10 @@ UI.wobble = (() => {
     // block parts: wood grain (light, so the owner's colour tints it) and a roof prism
     const woodTex = canvasTex(T, 256, 128, (g, w, h) => {
       g.fillStyle = '#efe4d2'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 26; i++) {
-        g.strokeStyle = `rgba(120,80,40,${0.08 + Math.random() * 0.14})`; g.lineWidth = 1 + Math.random() * 2;
+      for (let i = 0; i < 80; i++) {
+        g.strokeStyle = `rgba(120,80,40,${0.05 + Math.random() * 0.15})`; g.lineWidth = 0.4 + Math.random() * 1.5;
         g.beginPath(); const y = Math.random() * h; g.moveTo(0, y);
-        for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x / 40 + i * 1.7) * 3);
+        for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin(x / 40 + i * 1.7) * 2 + Math.sin(x / 13 + i) * 0.6);
         g.stroke();
       }
       g.strokeStyle = 'rgba(70,40,20,.35)'; g.lineWidth = 4; g.strokeRect(0, 0, w, h);
@@ -751,7 +753,7 @@ UI.wobble = (() => {
     scene.add(drop);
     // 🪵 the picked plank glows; open spots on top show as ghost planks; a pulled plank slides on out and away
     const selMat = new T.MeshStandardMaterial({ map: woodTex, color: 0xffe2a8, emissive: 0x9a6418, roughness: 0.5 });
-    let selShown = null;
+    const lockedMat = new T.MeshStandardMaterial({ map: woodTex, color: 0x77716b, roughness: 0.8 });
     const slotGrp = new T.Group(); towerGrp.add(slotGrp);
     const slotMats = [0, 1, 2].map(() => new T.MeshStandardMaterial({ color: 0x3ddc97, transparent: true, opacity: 0.4, depthWrite: false, emissive: 0x113322 }));
     let slotKey = '';
@@ -789,35 +791,45 @@ UI.wobble = (() => {
       f.tower.forEach((b, i) => {
         const m = blockMesh(b); fallGrp.add(m);
         const p0 = new T.Vector3(b.x, b.y, b.z);
-        fallParts.push({ m, p0, falls: falls.has(i),
+        m.updateMatrixWorld(true);
+        const bounds = new T.Box3().setFromObject(m), corners = [];
+        for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) corners.push(new T.Vector3(x, y, z));
+        fallParts.push({ m, p0, falls: falls.has(i), delay: Math.min(0.18, Math.max(0, b.y - base.y) * 0.025),
+          corners,
           spin: new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), sp: 2 + Math.random() * 3,
           kick: new T.Vector3((Math.random() - 0.5) * 1.5, 0, (Math.random() - 0.5) * 1.5) });
       });
       fallKey = { f, axis, pv, dir };
     }
-    const q = new T.Quaternion(), q2 = new T.Quaternion(), tmp = new T.Vector3();
+    const q = new T.Quaternion(), q2 = new T.Quaternion(), tmp = new T.Vector3(), corner = new T.Vector3();
     // 0–0.9 s: everything above the block that gave swings over the edge; then it tumbles off and lands
     function drawFall(t) {
       const { axis, pv, dir } = fallKey, T1 = 0.9;
-      const th = Math.min(t, T1) / T1;
-      const ang = th * th * 1.15;
       for (const fp of fallParts) {
         const m = fp.m;
         if (!fp.falls) { m.position.copy(fp.p0); m.quaternion.identity(); if (t > 0.9) m.position.x += Math.sin(t * 40) * 0.01 * Math.max(0, 1.6 - t); continue; }
+        const elapsed = Math.max(0, t - fp.delay), th = Math.min(elapsed, T1) / T1;
+        const ang = th * th * 1.15;
         q.setFromAxisAngle(axis, ang);
         tmp.copy(fp.p0).sub(pv).applyQuaternion(q).add(pv);
-        if (t <= T1) { m.position.copy(tmp); m.quaternion.copy(q); continue; }
+        if (elapsed <= T1) { m.position.copy(tmp); m.quaternion.copy(q); continue; }
         // free fall from where the swing left it, with the swing's speed carried on
-        const s = t - T1, r = fp.p0.clone().sub(pv), lev = Math.max(0.6, r.length());
+        const s = elapsed - T1, r = fp.p0.clone().sub(pv), lev = Math.max(0.6, r.length());
         const v = dir.clone().multiplyScalar(lev * 1.25).add(fp.kick);
-        const x = tmp.x + v.x * s, z = tmp.z + v.z * s;
+        const travel = (1 - Math.exp(-1.3 * s)) / 1.3;
+        const x = tmp.x + v.x * travel, z = tmp.z + v.z * travel;
         let y = tmp.y + 0.6 * s - 4.9 * s * s;
         const off = Math.max(Math.abs(x), Math.abs(z)) > P + 0.3;
         const floor = off ? TABLE : 0;
-        if (y < floor) y = floor + Math.abs(Math.sin(s * 6)) * 0.12 * Math.exp(-s * 3);
-        m.position.set(x, y, z);
         q2.setFromAxisAngle(fp.spin, fp.sp * Math.min(s, 0.9));
         m.quaternion.copy(q).premultiply(q2);
+        // The block's origin is at its bottom before rotation, so its lowest
+        // corner moves below that origin as it tumbles.
+        let bottom = Infinity;
+        for (const c of fp.corners) bottom = Math.min(bottom, corner.copy(c).applyQuaternion(m.quaternion).y);
+        const ground = floor - bottom;
+        if (y < ground) y = ground + Math.abs(Math.sin(s * 6)) * 0.12 * Math.exp(-s * 3);
+        m.position.set(x, y, z);
       }
     }
     function topple() {
@@ -861,7 +873,7 @@ UI.wobble = (() => {
       // the ghost
       const aiming = placing() && !busy();
       const p = aiming ? preview() : null;
-      if (ghost && (!aiming || ghostKey !== `${v.current}|${grot}`)) { scene.remove(ghost); ghost = null; foot.clear(); }
+      if (ghost && (!aiming || ghostKey !== `${v.current}|${grot}`)) { scene.remove(ghost); ghost = null; foot.children.forEach((m) => m.geometry.dispose()); foot.clear(); }
       if (aiming && !ghost) {
         ghostKey = `${v.current}|${grot}`;
         ghost = blockMesh({ s: v.current, r: grot, o: 0 }, ghostMat); scene.add(ghost);
@@ -910,6 +922,17 @@ UI.wobble = (() => {
       dust.visible = !!fall && dustT > 0 && dustT < 1.2;
       ruler.visible = !pullMode();
       peakMark.visible = (V().peak || 0) > 0; peakMark.position.y = V().peak || 0;
+      // Keep the tower inside the directional light's shadow camera as it grows.
+      if (stg.key?.castShadow) {
+        const area = Math.max(9, H * 0.7 + 4);
+        const sc = stg.key.shadow.camera;
+        if (Math.abs(sc.right - area) > 0.05) {
+          Object.assign(sc, { left: -area, right: area, top: area, bottom: -area });
+          sc.updateProjectionMatrix();
+        }
+        stg.key.position.y = 18 + H * 0.5;
+        stg.key.target.position.y = H * 0.5;
+      }
       // camera
       const tall = camera.aspect < 0.8;
       const top = Math.max(H, (p?.y ?? 0) + 1.5, 2);
@@ -919,7 +942,11 @@ UI.wobble = (() => {
       const k = 1 - Math.exp(-dt * 3);
       cam.yaw += dy * k;
       if (topView) { cam.tp.set(Math.sin(cam.yaw) * 0.6, top + 10, Math.cos(cam.yaw) * 0.6); cam.tl.set(0, top * 0.5, 0); }
-      else { cam.tp.set(Math.sin(cam.yaw) * dist, top * 0.75 + 4, Math.cos(cam.yaw) * dist); cam.tl.set(0, top * 0.45, 0); }
+      else {
+        const activeY = pullMode() && sel != null ? (blockOf(sel)?.y ?? top * 0.45) : (p?.y ?? top * 0.45);
+        const focus = top * 0.45 + Math.max(-top * 0.12, Math.min(top * 0.12, (activeY - top * 0.45) * 0.3));
+        cam.tp.set(Math.sin(cam.yaw) * dist, top * 0.75 + 4, Math.cos(cam.yaw) * dist); cam.tl.set(0, focus, 0);
+      }
       cam.pos.lerp(cam.tp, k); cam.look.lerp(cam.tl, k);
       cam.moving = cam.pos.distanceTo(cam.tp) > 0.02 || Math.abs(dy) > 0.002;
       camera.position.copy(cam.pos); camera.lookAt(cam.look);
@@ -929,11 +956,11 @@ UI.wobble = (() => {
     }
     // the point under the finger, on a level plane at the height the ghost would land (else the tower's top)
     const ray = new T.Raycaster(), ndc = new T.Vector2(), plane = new T.Plane(new T.Vector3(0, 1, 0), 0), hit = new T.Vector3();
-    function pick(cx, cy) {
+    function pick(cx, cy, dragHeight) {
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      plane.constant = -(preview()?.y ?? V().height);
+      plane.constant = -(dragHeight ?? preview()?.y ?? V().height);
       return ray.ray.intersectPlane(plane, hit) ? [hit.x, hit.z] : null;
     }
     // 🪵 the tower leans (its lean is a slope: x and z moved per unit of height); the picked plank slides out
@@ -959,11 +986,9 @@ UI.wobble = (() => {
         }
       }
       towerGrp.rotation.z += -Math.atan(tx); towerGrp.rotation.x += Math.atan(tz);
-      if (selShown !== (sb ? sel : null)) {
-        const old = selShown != null ? meshes.get(selShown) : null;
-        if (old) setMat(old, matFor(old.userData.b.o));
-        if (sb) setMat(sb, selMat);
-        selShown = sb ? sel : null;
+      for (const [id, mesh] of meshes) {
+        const material = mesh === sb ? selMat : v.phase === 'pull' && !v.blocks?.[id] ? lockedMat : matFor(mesh.userData.b.o);
+        if (mesh.userData.displayMat !== material) { setMat(mesh, material); mesh.userData.displayMat = material; }
       }
       selMat.emissiveIntensity = 0.6 + 0.4 * Math.sin(now / 200);
       // the spots on top
@@ -1039,7 +1064,7 @@ UI.wobble = (() => {
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
       scene.traverse((o) => { o.geometry?.dispose(); if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose()); else o.material?.dispose?.(); });
       for (const g of geos.values()) g.dispose();
-      woodTex.dispose(); tableTex.dispose(); plinthTex.dispose(); selMat.dispose(); slotMats.forEach((m) => m.dispose());
+      woodTex.dispose(); tableTex.dispose(); plinthTex.dispose(); selMat.dispose(); lockedMat.dispose(); slotMats.forEach((m) => m.dispose());
     }
     return { draw, resize, dispose, pick, topple, pulled, pickBlock, pickSlot, axis2d, moving: () => cam.moving };
   }
@@ -1104,7 +1129,16 @@ UI.wobble = (() => {
         if (poke && poke.id === b.id && now - poke.t0 < 600) { const [ax, az] = axisOf(b), j = Math.sin((now - poke.t0) / 28) * (1 - (now - poke.t0) / 600) * 0.1; dx += ax * j; dz += az * j; }
         const fs = plankBox(b, dx, dz, dy);
         const pickable = pulling() && v.blocks?.[b.id];
-        paint(fs, b.id === sb ? '#ffd98a' : b.o < 0 ? '#d9b07a' : colorOf(b.o), alpha, b.id === sb ? '#fff' : '#2a1a10');
+        const locked = !fall && v.phase === 'pull' && !v.blocks?.[b.id];
+        paint(fs, b.id === sb ? '#ffd98a' : locked ? '#827a70' : b.o < 0 ? '#d9b07a' : colorOf(b.o), alpha, b.id === sb ? '#fff' : '#2a1a10');
+        if (b.id === sb && !fall) {
+          const [ax, az] = axisOf(b), a = isoP(b.x + dx, b.y + 0.53, b.z + dz);
+          const end = isoP(b.x + dx + ax * pside, b.y + 0.53, b.z + dz + az * pside);
+          const angle = Math.atan2(end[1] - a[1], end[0] - a[0]), head = iso.k * 0.22;
+          g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, iso.k * 0.05); g.beginPath(); g.moveTo(...a); g.lineTo(...end);
+          g.lineTo(end[0] - head * Math.cos(angle - 0.55), end[1] - head * Math.sin(angle - 0.55));
+          g.moveTo(...end); g.lineTo(end[0] - head * Math.cos(angle + 0.55), end[1] - head * Math.sin(angle + 0.55)); g.stroke();
+        }
         if (!fall) faces.push([b.id, fs, pickable]);
       }
       if (out) {

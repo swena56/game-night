@@ -677,8 +677,18 @@ class Wobble(Game):
         jz = max(-2.5 * sig, min(2.5 * sig, self.rng.gauss(0, sig))) if sig else 0.0
         got = land(self.tower, shape, x + jx, z + jz, r)
         if got is None:
-            jx = jz = 0.0
+            # Keep the slip up to the last supported point instead of silently
+            # cancelling it when the hand moves just beyond an edge.
+            lo, hi = 0.0, 1.0
             got = land(self.tower, shape, x, z, r)
+            for _ in range(20):
+                mid = (lo + hi) / 2
+                candidate = land(self.tower, shape, x + mid * jx, z + mid * jz, r)
+                if candidate is None:
+                    hi = mid
+                else:
+                    lo, got = mid, candidate
+            jx, jz = jx * lo, jz * lo
         y, sup = got
         self.bid += 1
         b = {"id": self.bid, "s": shape, "x": round(x + jx, 4), "z": round(z + jz, 4), "y": round(y, 4), "r": r, "o": i, "sup": sup}
@@ -859,6 +869,10 @@ class Wobble(Game):
                 if self.phase == "stack":
                     return self.stack(i, self.plan_stack("easy"))
                 return self.pass_turn(i)
+            if self.phase == "place":
+                r.advance()
+                self.room.add_log(f"🎁 {self.name_of(self.seat(r.players[r.turn]))} gets {a_n(SHAPES[self.current]['name'].lower())}.", "info")
+                return
             self.gift(i, self.rng.randrange(len(self.next3)), auto=True)
 
     # -- view

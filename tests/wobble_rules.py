@@ -11,6 +11,7 @@ import os
 import random
 import sys
 import time
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -143,6 +144,16 @@ g.tower = put([], "pillar", 0, 0)
 g.act(me, {"type": "place", "x": 1.3, "z": 0, "rot": 0})
 check("losing the last life ends a 2-player game", r.phase == "over" and r.winner == other.id, f"{r.phase} {r.winner}")
 
+# A slip beyond the edge should retain the supported part of the movement.
+r, g, ps = game(3, gusts="off")
+g.tower = []
+for _ in range(4):
+    g.tower = put(g.tower, "cube", 2, 0)
+g.current = "cube"
+with patch.object(g.rng, "gauss", side_effect=[1, 0]):
+    g.act(r.players[r.turn], {"type": "place", "x": 2.9, "z": 0, "rot": 0})
+check("an edge slip is limited rather than cancelled", 0 < g.last["jit"][0] < 2.5 * W.SHAKE * 4, g.last["jit"])
+
 # gusts: forecast, then they lean on the placement
 r, g, ps = game(3, gusts="on")
 check("the first gust is forecast", g.view(ps[0])["wobble"]["gust"]["in"] == W.GUST_EVERY - 1)
@@ -169,8 +180,10 @@ g.on_timeout()
 check("a gift timeout passes the turn", g.phase == "place" and r.turn != t0)
 # someone leaves on their turn
 leaver = r.players[r.turn]
+gifted, next3 = g.current, list(g.next3)
 r.game.on_leave(leaver)
 check("leaving on your turn passes it on", r.turn != leaver.id and r.phase == "playing")
+check("the next player keeps the gifted block", g.current == gifted and g.next3 == next3 and g.phase == "place")
 
 # bots: whole games, quickly, and they place within budget
 random.seed(3)
