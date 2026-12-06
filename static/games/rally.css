@@ -46,10 +46,12 @@ body.focus .ra-stage { height: max(220px, calc(var(--room) - 155px)); }
    HUD, and Boost / item float over the bottom-right corner of the stage instead of taking a row under it. */
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
   #game .layout:has(.ra) { grid-template-columns: minmax(0, 1fr); }
-  .ra { max-width: none; position: relative; }
+  .ra, body.focus .ra { max-width: none; position: relative; }   /* #2533: the focus cap (900px) left side gutters */
   .ra-hud { margin-bottom: 2px; font-size: 12px; }
   .ra-hud b { font-size: 17px; }
-  .ra-stage, body.focus .ra-stage { height: max(220px, calc(var(--app-h, 100dvh) - var(--bar-h, 52px) - 50px)); border-radius: 10px; }
+  .ra-stage, body.focus .ra-stage { height: max(220px, calc(var(--app-h, 100dvh) - var(--bar-h, 52px) - 40px)); border-radius: 10px; }
+  /* #2533: ...and the slim tip card above it (40px + margin) comes off the stage, so Boost / item aren't cut off below */
+  #game .layout:has(.tip-card) .ra-stage { height: max(220px, calc(var(--app-h, 100dvh) - var(--bar-h, 52px) - 84px)); }
   .ra-half { align-items: center; }
   .ra > .sm-bar { position: absolute; right: 8px; bottom: 8px; margin: 0; z-index: 5; gap: 6px; pointer-events: none; }
   .ra > .sm-bar .hint { display: none; }

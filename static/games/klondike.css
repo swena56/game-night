@@ -5,3 +5,31 @@
 .pt-stock .pc.back small { position: absolute; bottom: 6%; font-size: max(10px, calc(var(--cw) * .2)); }
 .pt-waste { grid-column: span 2; width: auto; background: none; box-shadow: none; }
 .pt-waste .pc.pt-dim { cursor: default; filter: brightness(.96); }
+/* #2529 the table fills the screen: patience.js gives the root a min-height down to the window's bottom, and the
+   tools sit at its foot (where a thumb is) instead of the table stopping short with page underneath */
+.pt-kl { display: flex; flex-direction: column; }
+.pt-kl > .pt-tab { flex: 1 0 auto; }
+/* #2530 a phone on its side: height is what's short, so the top row goes to the sides. Stock over waste on the left,
+   the tableau in the middle at full height, the foundations 2 × 2 on the right with the tools under them; the table
+   uses the full width (less a strip for the floating ⚙️ / 💬). patience.js sees .pt-top's display: contents and sizes
+   the cards for this layout (sideCols there must match the columns here). */
+@media (orientation: landscape) and (max-height: 600px) {
+  .pt-kl { display: grid; width: 100%; max-width: none; align-items: start; justify-content: center; padding-right: 60px;
+    column-gap: calc(var(--gap) * 1.5); row-gap: var(--gap);
+    grid-template-columns: var(--cw) auto var(--cw) var(--cw);
+    grid-template-rows: auto auto calc(var(--cw) * 1.4) calc(var(--cw) * 1.4) 1fr auto; }
+  .pt-kl:has(.pt-waste.three) { grid-template-columns: calc(var(--cw) * 1.64) auto var(--cw) var(--cw); }
+  .pt-kl > .pt-head, .pt-kl > .dd-bar, .pt-kl > .pt-note { grid-column: 1 / -1; }
+  .pt-kl > .dd-bar { margin: 2px auto 4px; width: 100%; }
+  .pt-kl > .pt-top { display: contents; }
+  .pt-kl > .pt-top > .pt-stock { grid-column: 1; grid-row: 3; }
+  .pt-kl > .pt-top > .pt-waste { grid-column: 1; grid-row: 4; }
+  .pt-kl > .pt-top > .pt-found:nth-child(3) { grid-column: 3; grid-row: 3; }
+  .pt-kl > .pt-top > .pt-found:nth-child(4) { grid-column: 4; grid-row: 3; }
+  .pt-kl > .pt-top > .pt-found:nth-child(5) { grid-column: 3; grid-row: 4; }
+  .pt-kl > .pt-top > .pt-found:nth-child(6) { grid-column: 4; grid-row: 4; }
+  .pt-kl > .pt-tab { grid-column: 2; grid-row: 3 / span 3; }
+  .pt-kl > .pt-tools { grid-column: 3 / span 2; grid-row: 5; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; align-self: start; }
+  .pt-kl > .pt-tools button { min-width: 0; padding: 5px 2px; }
+  .pt-kl > .pt-note { margin: 4px 0 0; }
+}

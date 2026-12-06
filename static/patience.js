@@ -351,14 +351,24 @@ const Patience = (() => {
       const W = Math.max(1, (root.clientWidth || 360) - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0));
       const gap = Math.round(Math.max(3, Math.min(10, W * 0.012)));
       const landscape = window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches;
-      const heightLimit = landscape ? Math.max(32, (window.innerHeight - root.getBoundingClientRect().top - 125) / 3.5) : Infinity;
-      const cw = Math.floor(Math.min(cfg.maxCw || 88, (W - gap * (NCOL - 1)) / NCOL, heightLimit));
+      // #2530 (klondike.css): the top row moved to the sides, so the whole height (less head, bar and note) is the
+      // tableau's: room for a dealt column and a good run before the spacing tightens
+      const side = getComputedStyle($('Top')).display === 'contents';
+      const sideH = window.innerHeight - root.getBoundingClientRect().top - 80;
+      const heightLimit = side ? Math.max(32, Math.min(sideH / 4.2, (sideH - 110) / 2.8))   // ...and foundations + tools fit
+        : landscape ? Math.max(32, (window.innerHeight - root.getBoundingClientRect().top - 125) / 3.5) : Infinity;
+      // side layout: the tableau shares the width with a column of stock / waste (1 card, 1.64 fanning three) and the
+      // 2 × 2 foundations, with 1.5 gaps between the four columns (klondike.css)
+      const sideCols = side ? 3 + ($('Root').querySelector('.pt-waste.three') ? 0.64 : 0) : 0;
+      const cw = Math.floor(Math.min(cfg.maxCw || 88, (W - gap * (NCOL - 1) - (side ? gap * 5.5 : 0)) / (NCOL + sideCols), heightLimit));
       const ch = cw * 1.4;
       root.style.setProperty('--ptw', cw + 'px');
       root.style.setProperty('--gap', gap + 'px');
-      const tools = $('Tools').offsetHeight + $('Note').offsetHeight + 16;
+      const tools = (side ? 14 : $('Tools').offsetHeight) + $('Note').offsetHeight + 16;   // side: the table's and page's bottom padding
       const dock = document.querySelector('#game .dock');
       const dockHeight = dock && getComputedStyle(dock).display !== 'none' ? dock.offsetHeight : 0;
+      // #2529: the green table reaches the window's bottom (above the dock); klondike.css lets the columns take it
+      if (side || style.display === 'flex') root.style.minHeight = `${Math.max(0, Math.floor(window.innerHeight - root.getBoundingClientRect().top - window.scrollY - dockHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - 12))}px`;
       const avail = Math.max(ch, window.innerHeight - tab.getBoundingClientRect().top - tools - dockHeight);
       let tallest = ch;
       for (const p of tab.children) {

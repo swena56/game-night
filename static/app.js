@@ -202,7 +202,7 @@ function showHelp(id = S?.gameId) {
   body.append(ul, extra);
   // which variant this table is playing: the settings changed from the defaults, above the rules
   if (S?.settings && S.gameId === g.id) {
-    const changed = g.settings.filter((f) => !isDefault(f));
+    const changed = (g.settings || []).filter((f) => !isDefault(f));
     const box = el('div', 'help-settings');
     box.append(el('h4', '', '⚙️ Settings in play'));
     if (!changed.length) box.append(el('p', 'hint left', 'Standard rules: every setting is at its default.'));
@@ -452,7 +452,7 @@ addEventListener('beforeunload', (e) => {
 // the first time that game is picked or shown (it used to be 50+ scripts, ~1 MB, before the first screen).
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
-const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'] };  // helpers a game's screen needs first
+const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'] };  // helpers a game's screen needs first
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
 // (a game with no rules of its own) or a slow one never holds the game up: the board just draws unstyled for a moment.

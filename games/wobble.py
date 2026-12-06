@@ -518,7 +518,8 @@ class Wobble(Game):
               "steady": ("🤲", "Steady hands", "Make 5 placements in a row on a tower close to tipping"),
               "sky": ("🏙️", "Skyscraper", f"Set a block whose top reaches height {int(SKY)}")}
     settings_schema = {
-        "mode": ("Mode", [("build", "🧱 Build: odd blocks, gift the next one"), ("pull", "🪵 Pull & Stack: pull a plank, put it on top")], "build"),
+        # #2535: Pull & Stack is the default
+        "mode": ("Mode", [("pull", "🪵 Pull & Stack: pull a plank, put it on top"), ("build", "🧱 Build: odd blocks, gift the next one")], "pull"),
         "lives": ("Lives", [(2, "❤️❤️ 2"), (1, "❤️ 1"), (3, "❤️❤️❤️ 3")], 2),
         "gusts": ("Gusts (Build)", [("on", "🌬 On"), ("off", "Off")], "on"),
         "blocks": ("Blocks (Build)", [("mixed", "🎲 Mixed"), ("simple", "🧊 Boxes only")], "mixed"),
@@ -536,7 +537,7 @@ class Wobble(Game):
 
     @property
     def pullm(self):
-        return self.s.get("mode", "build") == "pull"
+        return self.s.get("mode", "pull") == "pull"
 
     def start(self, seated, rng):
         self.rng = rng

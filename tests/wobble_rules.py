@@ -32,7 +32,7 @@ def game(n=2, **settings):
     r = server.Room("TEST")
     ps = [r.add_player(nm) for nm in ("Ann", "Bo", "Cy", "Di")[:n]]
     r.switch_game("wobble")
-    r.settings.update(settings)
+    r.settings.update({"mode": "build", **settings})   # Pull & Stack is the default (#2535); these test Build
     r.start()
     return r, r.game, ps
 
@@ -291,6 +291,10 @@ for seed in range(2):
         worst = max(worst, time.time() - t1)
     check(f"a 🪵 bot game finishes (seed {seed})", r.phase == "over", f"{g.places} moves, {g.towers - 1} topples")
 check("a 🪵 bot's move takes under 1.5 s", worst < 1.5, f"{worst:.2f}s")
+
+# #2535: a new room plays Pull & Stack unless the host picks Build
+_r = server.Room("DEF"); _r.add_player("Ann"); _r.switch_game("wobble")
+check("Pull & Stack is the default mode", _r.settings.get("mode") == "pull", _r.settings.get("mode"))
 
 print("\n" + ("all ok" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

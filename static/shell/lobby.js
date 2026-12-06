@@ -8,8 +8,8 @@ let catalog = null;    // the slim catalogue, for screens without a room (the ho
 function fallbackCatalog() {
   const bundled = window.GAME_CATALOG;
   if (!Object.keys(familyOrder).length && bundled?.families) familyOrder = bundled.families;
-  if (bundled?.games?.length) return bundled.games.map((g) => ({ category: '', family: '', min: 1, max: 6, ...g }));
-  return SOLO_GAMES.map(([id, label]) => ({ id, icon: label.split(' ')[0], name: label.replace(/^\S+ /, ''), category: '', family: '', min: 1, max: 6 }));
+  if (bundled?.games?.length) return bundled.games.map((g) => ({ category: '', family: '', min: 1, max: 6, settings: [], ...g }));   // #2533: settings too, the lobby lists them
+  return SOLO_GAMES.map(([id, label]) => ({ id, icon: label.split(' ')[0], name: label.replace(/^\S+ /, ''), category: '', family: '', min: 1, max: 6, settings: [] }));
 }
 function loadCatalog() {
   if (catalog) return Promise.resolve(catalog);
@@ -579,7 +579,7 @@ function renderLobby() {
   eye.setAttribute('aria-pressed', hid);
   eye.onclick = () => { toggleHidden(S.gameId); renderLobby(); };
   star.after(eye);
-  const course = S.gameId === 'archery' && info.settings.find((f) => f.key === 'course');
+  const course = S.gameId === 'archery' && (info.settings || []).find((f) => f.key === 'course');
   const selectedCourse = course && (S.settings.course ?? course.default);
   const darts = course && selectedCourse !== 'archery';
   const courseName = course?.options?.find(([id]) => id === selectedCourse)?.[1] ?? info.name;
@@ -663,7 +663,7 @@ function renderLobby() {
   const more = foldGroup('more', '⚙️ More options'), roomBox = foldGroup('room', '🏠 Room options');
   let shown = 0;
   const roomKeys = new Set(S.roomSettings.map((f) => f.key));
-  for (const f of [...info.settings, ...S.roomSettings]) {
+  for (const f of [...(info.settings || []), ...(S.roomSettings || [])]) {
     if (darts && ['ends', 'wind'].includes(f.key)) continue;
     if (S.gameId === 'putt' && f.key === 'drill' && S.settings.course !== 'practice') continue;
     if (daily && ['holes', 'strokes', 'contact', 'longshot', 'timer'].includes(f.key)) continue;
@@ -749,7 +749,7 @@ function renderLobby() {
     updateCourseCodeButton(form);
     if (!courseForm) box.append(form);
   }
-  $('#defaultsBtn').hidden = !host || (info.settings.every((f) => isDefault(f)) && !(S.gameId === 'klondike' && S.settings.deal_code));
+  $('#defaultsBtn').hidden = !host || ((info.settings || []).every((f) => isDefault(f)) && !(S.gameId === 'klondike' && S.settings.deal_code));
   $('#lobbyEditorBtn').hidden = !(S.gameId === 'pinball' && window.gnEditor);
   // table size: a Start that says what's missing, and one tap to seat the right number of bots
   const drill = S.gameId === 'putt' && S.settings.course === 'practice' && S.settings.drill && S.settings.drill !== 'full';

@@ -6,7 +6,7 @@
 UI.cannon = (() => {
   let S, ctx, gl = null, raf = 0, fitter = null, onKey = null;
   let anim = null, queue = [], seenShot = 0, primed = false, lastNow = 0, wasMine = false;
-  let aim = { angle: 45, power: 0.6, shell: 'shell', set: false }, drag = null, hold = null, roundKey = '';
+  let aim = { angle: 45, power: 0.6, shell: 'shell', set: false }, drag = null, hold = null, charge = null, roundKey = '';
   const $ = (id) => document.getElementById(id);
   const store = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v !== '0'; } catch { return d; } };
   let previewOn = store('cn.preview', true), camFollow = store('cn.cam', true);
@@ -116,7 +116,34 @@ UI.cannon = (() => {
       ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
       b.addEventListener('click', (e) => { if (e.detail === 0) nudge(b.dataset.k); });  // keyboard Enter / Space
     });
-    $('cnFire').onclick = fire;
+    // #2444 🔥 hold to charge: hold Fire and the power sweeps up from nothing (and back down past full, so an overshoot
+    // can be caught), on the power readout, the aim guide and the button's own fill; let go to fire. A quick tap fires
+    // at the power already set; sliding off the button cancels and puts the power back.
+    const fb = $('cnFire'), CHARGE_MS = 1300, TAP_MS = 200;
+    const chargeStop = (keep) => {
+      if (!charge) return;
+      clearTimeout(charge.wait); cancelAnimationFrame(charge.raf);
+      if (!keep) { aim.power = charge.was; showAim(); }
+      charge = null; fb.classList.remove('cn-charging'); fb.style.removeProperty('--charge');
+    };
+    const chargeTick = () => {
+      if (!charge) return;
+      const t = (performance.now() - charge.t0) / CHARGE_MS, u = Math.floor(t) % 2 ? 1 - (t % 1) : t % 1;
+      aim.power = Math.max(0.05, Math.round((0.05 + 0.95 * u) * 100) / 100); aim.set = true;
+      showAim(); fb.style.setProperty('--charge', `${Math.round(aim.power * 100)}%`);
+      charge.raf = requestAnimationFrame(chargeTick);
+    };
+    fb.addEventListener('pointerdown', (e) => {
+      if (e.button || !canFire()) return;
+      e.preventDefault(); chargeStop(true);
+      try { fb.setPointerCapture(e.pointerId); } catch {}
+      charge = { id: e.pointerId, was: aim.power, live: false, raf: 0, t0: 0 };
+      charge.wait = setTimeout(() => { if (!charge) return; charge.live = true; charge.t0 = performance.now(); fb.classList.add('cn-charging'); chargeTick(); }, TAP_MS);
+    });
+    fb.addEventListener('pointerup', (e) => { if (!charge || e.pointerId !== charge.id) return; chargeStop(true); fire(); });
+    fb.addEventListener('pointercancel', () => chargeStop(false));
+    fb.addEventListener('lostpointercapture', () => chargeStop(false));
+    fb.addEventListener('click', (e) => { if (e.detail === 0) fire(); });   // keyboard Enter / Space on the button
     $('cnWalk').querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => walk(+b.dataset.w); });
     const tog = (id, get, set, key) => {
       const b = $(id), show = () => { b.style.opacity = get() ? 1 : 0.45; b.setAttribute('aria-pressed', String(get())); };
@@ -163,6 +190,7 @@ UI.cannon = (() => {
   function unmount() {
     cancelAnimationFrame(raf); raf = 0; fitter?.stop(); fitter = null;
     if (hold) { clearTimeout(hold.t); clearInterval(hold.i); hold = null; }
+    if (charge) { clearTimeout(charge.wait); cancelAnimationFrame(charge.raf); charge = null; }
     if (onKey) window.removeEventListener('keydown', onKey);
     onKey = null;
     gl?.dispose(); gl = null;
@@ -305,7 +333,7 @@ UI.cannon = (() => {
     if (S.phase === 'playing' && c && mine() != null) {
       if (c.between) t = 'Next round in a moment…';
       else if (!alive(c.me)) t = '💀 Your cannon is out this round. Watch the rest fight it out.';
-      else if (canFire()) t = c.volley ? 'Everyone aims at once: drag on the range (or ◀ ▶ − +), then ⚡ Lock in.' : 'Your shot: walk if you like (🚶), drag back like a slingshot (or ◀ ▶ − +), then 🔥 Fire.';
+      else if (canFire()) t = c.volley ? 'Everyone aims at once: drag on the range (or ◀ ▶ − +), then ⚡ Lock in.' : 'Your shot: walk if you like (🚶), drag back like a slingshot (or ◀ ▶ − +), then tap 🔥 Fire, or hold it to charge the power and let go.';
       else if (busy()) t = 'Incoming…';
       else t = c.volley ? 'Locked in: waiting for the others.' : 'Line up your next shot while you wait.';
       if (c.rising && alive(c.me) && !c.between) t += ` ${c.liquid === 'lava' ? '🌋 The lava' : '🌊 The sea'} is rising: get high!`;

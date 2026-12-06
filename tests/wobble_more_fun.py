@@ -31,7 +31,7 @@ def game(n=2, bots=0, **st):
         b.bot = "normal"
         ps.append(b)
     r.switch_game("wobble")
-    r.settings.update(st)
+    r.settings.update({"mode": "build", **st})   # Pull & Stack is the default (#2535); these test Build
     r.start()
     return r, r.game, ps
 

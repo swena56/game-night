@@ -2513,10 +2513,27 @@ UI.midway = (() => {
         const ringToss = sc.kind === 'rings';
         const end = ringToss ? tablePt(pv.x, pv.y, TY + 0.17) : new T.Vector3(pv.x, SY + pv.y, SZ + 0.12);
         dotMat.opacity = sc.swiping ? 0.9 : 0.5;
+        // #2531/#2532: a low arc (a high one loomed over the back row and read as "back row" from this camera)
         dots.forEach((d, k) => {
           const progress = 0.14 + 0.86 * (k + 1) / dots.length;
-          d.position.copy(arc(start, end, ringToss ? 0.5 : 0.12, progress));
+          d.position.copy(arc(start, end, ringToss ? 0.22 : 0.08, progress));
         });
+        // ...and a reticle where it lands: flat on the table for a ring, on the can wall for a ball. Gold when it is on target.
+        mark.visible = true;
+        mark.material.opacity = sc.swiping ? 0.95 : 0.6;
+        if (ringToss) {
+          const near = sc.geo.bottles.some(([bx, by]) => Math.hypot(pv.x - bx, pv.y - by) < sc.geo.ring);
+          mark.position.copy(tablePt(pv.x, pv.y, TY + 0.004));
+          mark.rotation.set(-Math.PI / 2, 0, 0);
+          mark.scale.setScalar(sc.geo.ring / 0.05 * 1.25);
+          mark.material.color.setHex(near ? 0xffd23a : 0xffffff);
+        } else {
+          const g = sc.geo, onCan = (g.cans || []).some(([cx, cy], i) => (sc.fallAt[i] == null || now < sc.fallAt[i]) && Math.abs(pv.x - cx) < g.w / 2 + g.ball && Math.abs(pv.y - cy) < g.h / 2 + g.ball);
+          mark.position.copy(end);
+          mark.rotation.set(0, 0, 0);
+          mark.scale.setScalar(1.3);
+          mark.material.color.setHex(onCan ? 0xffd23a : 0xffffff);
+        }
       }
       for (let k = bits.length - 1; k >= 0; k--) {
         const m = bits[k], u = m.userData;
@@ -2948,6 +2965,7 @@ UI.midway = (() => {
         const p = sc.preview, ex = X(p.x), ey = Y(p.y), u = 1, qx = (cx + ex) / 2, qy = ey - 40;
         const mx = (1 - u) ** 2 * cx + 2 * (1 - u) * u * qx + u * u * ex, my = (1 - u) ** 2 * (by + 20) + 2 * (1 - u) * u * qy + u * u * ey;
         g.setLineDash([4, 6]); g.strokeStyle = '#fffb'; g.beginPath(); g.moveTo(cx, by + 20); g.quadraticCurveTo(cx + (qx - cx) * u, by + 20 + (qy - by - 20) * u, mx, my); g.stroke(); g.setLineDash([]);
+        g.lineWidth = 2.5; g.strokeStyle = '#ffd23a'; g.beginPath(); g.arc(ex, ey, 9, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1;   // #2531: where it lands
       }
       sparks = sparks.filter((s) => now < s.t + 600);
       for (const s of sparks) { const u = (now - s.t) / 600; g.beginPath(); g.arc(X(s.x), Y(s.y), 8 + u * 60, 0, 7); g.lineWidth = 4 * (1 - u); g.strokeStyle = s.c; g.stroke(); }
@@ -2970,5 +2988,5 @@ UI.midway = (() => {
     const view = s.basketball || s.midway;
     return s.phase === 'playing' && view?.stage === 'play' && !!view.me && hasShots(view);
   };
-  return { mount, unmount, render, turnText, myMove, focus: true };
+  return { mount, unmount, render, turnText, myMove, focus: true, keepTip: true };   // #2531: the booth must not jump up mid-booth when the tip card goes
 })();

@@ -30,5 +30,15 @@ w.dispatchEvent(new w.Event('resize'));
 const landscapeWidth = parseFloat(root.style.getPropertyValue('--ptw'));
 assert.ok(landscapeWidth <= Math.floor((height - 60 - 125) / 3.5), 'landscape cards fit the shorter viewport');
 assert.ok(parseFloat(tab.style.minHeight) + 190 + 84 <= height, 'landscape controls fit below tableau');
+// #2530: klondike.css moves the top row to the sides (.pt-top display: contents): the tableau shares the width with
+// three card columns, and the cards come out bigger than in portrait
+const sideStyle = w.document.createElement('style');
+sideStyle.textContent = '#klTop { display: contents; }';
+w.document.head.append(sideStyle);
+w.dispatchEvent(new w.Event('resize'));
+const sideWidth = parseFloat(root.style.getPropertyValue('--ptw')), sideGap = parseFloat(root.style.getPropertyValue('--gap'));
+assert.ok(sideWidth * 10 + sideGap * 11.5 <= width, `side layout: tableau + side columns fit the width (${sideWidth}px cards)`);
+assert.ok(sideWidth > portraitWidth, 'side layout: bigger cards than portrait');
+assert.ok(sideWidth * 1.4 * 2 + 110 <= height - 60 - 80, 'side layout: foundations 2 × 2 and the tools fit the height');
 w.game.unmount(); dom.window.close();
 console.log('solitaire layout: all checks passed');
