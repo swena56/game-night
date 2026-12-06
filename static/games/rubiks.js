@@ -1,0 +1,1321 @@
+// Rubik's Cube: realistic 3D Three.js speedcube with live swipe-to-turn slices and free 360° trackball rotation.
+UI.rubiks = (() => {
+  let S = null, ctx = null, v = null, clk = null;
+  let stageEl = null, rootEl = null;
+  let threeReady = 'loading'; // 'loading' | 'ok' | 'no'
+  let view3d = null, flatEl = null;
+  let orbitMode = false;
+  let seenSeq = -1, seenRound = -1, seenDone = false;
+  let inFlight = 0, sendChain = Promise.resolve();
+  let animQueue = [];
+  let timerRaf = 0, baseElapsed = 0, baseAt = 0;
+
+  const $ = (id) => document.getElementById(id);
+
+  // WCA standard speedcube colors (tuned for ACES filmic tone mapping)
+  const STICKER_HEX = [
+    0xf2f4f8, // 0: White  (U)
+    0xffd500, // 1: Yellow (D)
+    0x009b48, // 2: Green  (F)
+    0x0051ba, // 3: Blue   (B)
+    0xc41e3a, // 4: Red    (R)
+    0xff6600, // 5: Orange (L)
+  ];
+  const STICKER_CSS = ['#f2f4f8', '#ffd500', '#009b48', '#0051ba', '#c41e3a', '#ff6600'];
+  const FACE_NORMALS = {
+    U: [0, 1, 0], D: [0, -1, 0],
+    F: [0, 0, 1], B: [0, 0, -1],
+    R: [1, 0, 0], L: [-1, 0, 0],
+  };
+  const NORMAL_KEY = {
+    '0,1,0': 'U', '0,-1,0': 'D',
+    '0,0,1': 'F', '0,0,-1': 'B',
+    '1,0,0': 'R', '-1,0,0': 'L',
+  };
+  const AXIS_IDX = { x: 0, y: 1, z: 2 };
+
+  // ---------- Synthesized tactile speedcube click-clack audio ----------
+  let audioCtx = null;
+  function playClack(kind = 'turn') {
+    try {
+      if (window.sfxMuted?.() || localStorage.getItem('gn.mute') === '1') return;
+    } catch {}
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      const now = audioCtx.currentTime;
+      // Short filtered noise burst for the plastic tile snap
+      const len = Math.floor(audioCtx.sampleRate * 0.032);
+      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.exp(-i / (len * 0.22));
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = kind === 'hint' ? 1800 : kind === 'undo' ? 1150 : 1450 + Math.random() * 260;
+      bp.Q.value = 2.4;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.034);
+      src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+      src.start(now);
+
+      // Subtle low plastic thock
+      const osc = audioCtx.createOscillator();
+      osc.type = 'triangle';
+      const f0 = kind === 'undo' ? 230 : 280 + Math.random() * 45;
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.028);
+      const og = audioCtx.createGain();
+      og.gain.setValueAtTime(0.09, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+      osc.connect(og); og.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + 0.032);
+    } catch {}
+  }
+
+  // ---------- Exact integer cube math (mirrors games/rubiks.py) ----------
+  function rotVec(vec, axis, dir) {
+    const [x, y, z] = vec;
+    if (axis === 'x') return dir === 1 ? [x, -z, y] : [x, z, -y];
+    if (axis === 'y') return dir === 1 ? [z, y, -x] : [-z, y, x];
+    return dir === 1 ? [-y, x, z] : [y, -x, z];
+  }
+
+  function applyMoveLocal(cubies, axis, layer, dir) {
+    const idx = AXIS_IDX[axis];
+    for (const c of cubies) {
+      if (c.p[idx] !== layer) continue;
+      c.p = rotVec(c.p, axis, dir);
+      const ns = {};
+      for (const [fk, col] of Object.entries(c.s)) {
+        const nn = rotVec(FACE_NORMALS[fk], axis, dir);
+        ns[NORMAL_KEY[nn.join(',')]] = col;
+      }
+      c.s = ns;
+    }
+  }
+
+  const live = () => !!(S?.phase === 'playing' && v?.stage === 'play' && v.playing && !v.done && !v.banked && ctx?.act);
+
+  function fmtTime(sec) {
+    const s = Math.max(0, sec);
+    const m = Math.floor(s / 60);
+    const rem = s - m * 60;
+    const whole = Math.floor(rem);
+    const tenths = Math.floor((rem - whole) * 10);
+    return `${m}:${String(whole).padStart(2, '0')}.${tenths}`;
+  }
+
+  // ---------- Procedural textures & geometries for realistic speedcube ----------
+  function makePlasticBumpTexture(T) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = 122 + ((Math.random() * 14) | 0);
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = n;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const tex = new T.CanvasTexture(c);
+    tex.encoding = T.LinearEncoding;
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  }
+
+  function makeCenterEmblemTexture(T) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f2f4f8';
+    g.fillRect(0, 0, 256, 256);
+    // Subtle minimalist geometric cube emblem in the center of the White center cap
+    g.save();
+    g.translate(128, 128);
+    g.strokeStyle = 'rgba(28, 36, 56, 0.22)';
+    g.lineWidth = 6;
+    g.lineJoin = 'round';
+    const r = 42;
+    g.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 3;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (k === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(0, 0); g.lineTo(0, r);
+    g.moveTo(0, 0); g.lineTo(Math.cos(-Math.PI / 6) * r, Math.sin(-Math.PI / 6) * r);
+    g.moveTo(0, 0); g.lineTo(Math.cos(-5 * Math.PI / 6) * r, Math.sin(-5 * Math.PI / 6) * r);
+    g.stroke();
+    g.restore();
+    return new T.CanvasTexture(c);
+  }
+
+  function makeRoundedBoxGeo(T, size, radius, segs) {
+    const geo = new T.BoxGeometry(size, size, size, segs, segs, segs);
+    const pos = geo.attributes.position;
+    const norm = geo.attributes.normal;
+    const h = size / 2 - radius;
+    const clamp = (x) => Math.max(-h, Math.min(h, x));
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const cx = clamp(x), cy = clamp(y), cz = clamp(z);
+      const dx = x - cx, dy = y - cy, dz = z - cz;
+      const len = Math.hypot(dx, dy, dz);
+      if (len > 1e-6) {
+        const nx = dx / len, ny = dy / len, nz = dz / len;
+        pos.setXYZ(i, cx + nx * radius, cy + ny * radius, cz + nz * radius);
+        norm.setXYZ(i, nx, ny, nz);
+      }
+    }
+    pos.needsUpdate = true;
+    norm.needsUpdate = true;
+    return geo;
+  }
+
+  function makeStickerGeo(T, w, r, depth) {
+    const hw = w / 2;
+    const s = new T.Shape();
+    s.moveTo(-hw + r, -hw);
+    s.lineTo(hw - r, -hw);
+    s.quadraticCurveTo(hw, -hw, hw, -hw + r);
+    s.lineTo(hw, hw - r);
+    s.quadraticCurveTo(hw, hw, hw - r, hw);
+    s.lineTo(-hw + r, hw);
+    s.quadraticCurveTo(-hw, hw, -hw, hw - r);
+    s.lineTo(-hw, -hw + r);
+    s.quadraticCurveTo(-hw, -hw, -hw + r, -hw);
+    const geo = new T.ExtrudeGeometry(s, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+      curveSegments: 6,
+    });
+    // Normalize UVs to [0, 1] across the sticker face so center emblem maps cleanly
+    const uv = geo.attributes.uv;
+    const pos = geo.attributes.position;
+    const inv = 1 / (w + 0.024);
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, pos.getX(i) * inv + 0.5, pos.getY(i) * inv + 0.5);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  }
+
+  function makeContactShadowTexture(T) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(128, 128, 10, 128, 128, 124);
+    gr.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+    gr.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+    gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 256, 256);
+    const tex = new T.CanvasTexture(c);
+    tex.encoding = T.LinearEncoding;
+    return tex;
+  }
+
+  // ---------- 3D Three.js Scene & Interactive Controller ----------
+  function build3D() {
+    const T = window.THREE;
+    if (!T || !stageEl || !stageEl.isConnected) return null;
+
+    const renderer = GL3.renderer({ alpha: true, antialias: true }, {
+      onLost: () => { destroy3D(); ensureView(); },
+    });
+    if (!renderer) return null;
+
+    const scene = new T.Scene();
+    const low = GL3.level() === 'low';
+    const stg = GL3.stage(renderer, scene, {
+      exposure: 1.04,
+      hemi: [0xdbe8ff, 0x262a3d, 0.88],
+      key: { color: 0xfff8ee, i: 0.96, pos: [6, 11, 9], shadow: !low, area: 5.5, near: 2, far: 30, map: 1024 },
+      env: { walls: 0x22273a, lamp: 0xfff8ef, glow: 2.0, accent: 0x5280ff, floor: 0x161926 },
+    });
+
+    // Secondary cool rim light & gentle under-fill so every face stays vibrant in any 360° orientation
+    const rimLight = new T.DirectionalLight(0xa8c8ff, 0.58);
+    rimLight.position.set(-8, -3, -7);
+    scene.add(rimLight);
+    const frontFill = new T.DirectionalLight(0xffffff, 0.34);
+    frontFill.position.set(-4, 4, 10);
+    scene.add(frontFill);
+
+    const camera = new T.PerspectiveCamera(35, 1, 0.1, 100);
+    camera.position.set(0, 0.05, 9.2);
+    camera.lookAt(0, 0, 0);
+
+    // Subtle floating studio contact shadow below the cube
+    const shadowTex = makeContactShadowTexture(T);
+    const shadowPlane = new T.Mesh(
+      new T.PlaneGeometry(5.6, 5.6),
+      new T.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.72 })
+    );
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = -2.65;
+    scene.add(shadowPlane);
+
+    // Soft PCF shadow catcher plane right on top of the contact shadow
+    let shadowCatcher = null;
+    if (!low) {
+      shadowCatcher = new T.Mesh(
+        new T.PlaneGeometry(8, 8),
+        new T.ShadowMaterial({ opacity: 0.28 })
+      );
+      shadowCatcher.rotation.x = -Math.PI / 2;
+      shadowCatcher.position.y = -2.64;
+      shadowCatcher.receiveShadow = true;
+      scene.add(shadowCatcher);
+    }
+
+    // Shared geometries & physically-based materials
+    const bumpTex = makePlasticBumpTexture(T);
+    const emblemTex = makeCenterEmblemTexture(T);
+    const cubieGeo = makeRoundedBoxGeo(T, 0.96, 0.088, low ? 3 : 5);
+    const stickerGeo = makeStickerGeo(T, 0.78, 0.105, 0.016);
+
+    const bodyMat = low
+      ? new T.MeshStandardMaterial({ color: 0x161920, roughness: 0.38, metalness: 0.1 })
+      : new T.MeshPhysicalMaterial({
+          color: 0x14171d,
+          roughness: 0.34,
+          metalness: 0.08,
+          clearcoat: 0.4,
+          clearcoatRoughness: 0.28,
+          bumpMap: bumpTex,
+          bumpScale: 0.0025,
+          envMapIntensity: 1.15,
+        });
+
+    const stickerMats = STICKER_HEX.map((hex) => low
+      ? new T.MeshStandardMaterial({ color: hex, roughness: 0.24, metalness: 0.04 })
+      : new T.MeshPhysicalMaterial({
+          color: hex,
+          roughness: 0.2,
+          metalness: 0.02,
+          clearcoat: 0.82,
+          clearcoatRoughness: 0.16,
+          bumpMap: bumpTex,
+          bumpScale: 0.0014,
+          envMapIntensity: 0.92,
+        }));
+
+    const whiteEmblemMat = low
+      ? new T.MeshStandardMaterial({ map: emblemTex, roughness: 0.24, metalness: 0.04 })
+      : new T.MeshPhysicalMaterial({
+          map: emblemTex,
+          roughness: 0.2,
+          metalness: 0.02,
+          clearcoat: 0.82,
+          clearcoatRoughness: 0.16,
+          bumpMap: bumpTex,
+          bumpScale: 0.0014,
+          envMapIntensity: 0.92,
+        });
+
+    const coreMat = new T.MeshStandardMaterial({ color: 0x0a0b0f, roughness: 0.8, metalness: 0.1 });
+
+    // Root group rotated freely in 360° via quaternion trackball
+    const cubeRoot = new T.Group();
+    const homeQuat = new T.Quaternion().setFromEuler(new T.Euler(0.46, -0.62, 0, 'YXZ'));
+    cubeRoot.quaternion.copy(homeQuat);
+    scene.add(cubeRoot);
+
+    const pivotGroup = new T.Group();
+    cubeRoot.add(pivotGroup);
+
+    let coreMesh = null;
+    let cubieMeshes = [];
+    let builtN = 0;
+    let spacing = 1.0;
+
+    // Orient a sticker mesh on one of the 6 faces of a cubie
+    function orientSticker(mesh, fk) {
+      const off = 0.478;
+      if (fk === 'F') { mesh.position.set(0, 0, off); }
+      else if (fk === 'B') { mesh.position.set(0, 0, -off); mesh.rotation.y = Math.PI; }
+      else if (fk === 'R') { mesh.position.set(off, 0, 0); mesh.rotation.y = Math.PI / 2; }
+      else if (fk === 'L') { mesh.position.set(-off, 0, 0); mesh.rotation.y = -Math.PI / 2; }
+      else if (fk === 'U') { mesh.position.set(0, off, 0); mesh.rotation.x = -Math.PI / 2; }
+      else if (fk === 'D') { mesh.position.set(0, -off, 0); mesh.rotation.x = Math.PI / 2; }
+    }
+
+    function rebuildCubeMeshes(n, cubiesData) {
+      // Clear previous cubies
+      for (const m of cubieMeshes) {
+        if (m.parent) m.parent.remove(m);
+      }
+      cubieMeshes = [];
+      if (coreMesh) {
+        cubeRoot.remove(coreMesh);
+        coreMesh.geometry.dispose();
+        coreMesh = null;
+      }
+      builtN = n;
+      spacing = n === 2 ? 0.505 : 1.005;
+      const scale = n === 2 ? 1.22 : 1.0;
+      cubeRoot.scale.setScalar(scale);
+
+      coreMesh = new T.Mesh(new T.SphereGeometry(n === 2 ? 0.68 : 1.24, 24, 18), coreMat);
+      cubeRoot.add(coreMesh);
+
+      for (const c of cubiesData) {
+        const g = new T.Group();
+        const body = new T.Mesh(cubieGeo, bodyMat);
+        body.castShadow = !low;
+        body.receiveShadow = !low;
+        body.userData.cubieGroup = g;
+        g.add(body);
+
+        const isWhiteCenter = n === 3 && Object.keys(c.s).length === 1 && Object.values(c.s)[0] === 0;
+        for (const [fk, col] of Object.entries(c.s)) {
+          const mat = (isWhiteCenter && col === 0) ? whiteEmblemMat : stickerMats[col];
+          const st = new T.Mesh(stickerGeo, mat);
+          orientSticker(st, fk);
+          st.userData.cubieGroup = g;
+          st.userData.faceKey = fk;
+          g.add(st);
+        }
+        g.position.set(c.p[0] * spacing, c.p[1] * spacing, c.p[2] * spacing);
+        g.userData.pos = [...c.p];
+        g.userData.stickers = { ...c.s };
+        cubeRoot.add(g);
+        cubieMeshes.push(g);
+      }
+    }
+
+    // Sync cube visual state to authoritative cubies array (used on round start, reset, or reconciliation)
+    function syncFromData(n, cubiesData) {
+      if (!cubiesData) return;
+      detachPivot();
+      rebuildCubeMeshes(n, cubiesData);
+    }
+
+    function attachSlice(axis, layer) {
+      detachPivot();
+      const idx = AXIS_IDX[axis];
+      pivotGroup.rotation.set(0, 0, 0);
+      pivotGroup.position.set(0, 0, 0);
+      for (const m of cubieMeshes) {
+        if (m.userData.pos[idx] === layer) {
+          pivotGroup.add(m);
+        }
+      }
+    }
+
+    function detachPivot() {
+      while (pivotGroup.children.length > 0) {
+        cubeRoot.add(pivotGroup.children[0]);
+      }
+      pivotGroup.rotation.set(0, 0, 0);
+    }
+
+    // Snap cubies after a completed 90° turn (updates integer positions, sticker normals, and cleans floating-point drift)
+    function commitSliceTurn(axis, layer, dir) {
+      const idx = AXIS_IDX[axis];
+      const q = new T.Quaternion().setFromAxisAngle(
+        new T.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0),
+        dir * (Math.PI / 2)
+      );
+      while (pivotGroup.children.length > 0) {
+        const m = pivotGroup.children[0];
+        cubeRoot.add(m);
+        m.userData.pos = rotVec(m.userData.pos, axis, dir);
+        const ns = {};
+        for (const [fk, col] of Object.entries(m.userData.stickers)) {
+          const nn = rotVec(FACE_NORMALS[fk], axis, dir);
+          ns[NORMAL_KEY[nn.join(',')]] = col;
+        }
+        m.userData.stickers = ns;
+        m.position.set(
+          m.userData.pos[0] * spacing,
+          m.userData.pos[1] * spacing,
+          m.userData.pos[2] * spacing
+        );
+        m.quaternion.premultiply(q);
+        // Orthogonalize quaternion cleanly to nearest 90° to prevent any floating-point accumulation
+        const mat = new T.Matrix4().makeRotationFromQuaternion(m.quaternion);
+        const e = mat.elements;
+        for (let i = 0; i < 16; i++) {
+          if (i === 12 || i === 13 || i === 14) continue;
+          e[i] = Math.round(e[i]);
+        }
+        m.quaternion.setFromRotationMatrix(mat);
+      }
+      pivotGroup.rotation.set(0, 0, 0);
+    }
+
+    // ---------- Smooth Animation State ----------
+    let activeAnim = null; // { axis, layer, dir, startAngle, targetAngle, elapsed, dur, commit, onDone }
+    let homeSlerp = null;  // { from, to, elapsed, dur }
+    let orbitVelX = 0, orbitVelY = 0;
+    let victorySpin = 0;
+
+    function startSliceAnim(axis, layer, dir, fromAngle = 0, dur = 0.16, commit = true, onDone = null) {
+      attachSlice(axis, layer);
+      pivotGroup.rotation[axis] = fromAngle;
+      activeAnim = {
+        axis, layer, dir,
+        startAngle: fromAngle,
+        targetAngle: commit ? dir * (Math.PI / 2) : 0,
+        startAt: performance.now(),
+        dur,
+        commit,
+        onDone,
+      };
+    }
+
+    function enqueueServerAnim(axis, layer, dir, kind) {
+      animQueue.push({ axis, layer, dir, kind });
+      pumpAnimQueue();
+    }
+
+    function pumpAnimQueue() {
+      if (activeAnim || drag.mode === 'slice-active' || animQueue.length === 0) return;
+      const next = animQueue.shift();
+      playClack(next.kind || 'turn');
+      startSliceAnim(next.axis, next.layer, next.dir, 0, 0.16, true, () => {
+        pumpAnimQueue();
+      });
+    }
+
+    function resetCameraView() {
+      orbitVelX = 0; orbitVelY = 0;
+      homeSlerp = {
+        from: cubeRoot.quaternion.clone(),
+        to: homeQuat.clone(),
+        startAt: performance.now(),
+        dur: 0.34,
+      };
+    }
+
+    function nudgeCubeRotation(dx, dy) {
+      orbitVelX = 0; orbitVelY = 0; homeSlerp = null;
+      const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), dx);
+      const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), dy);
+      cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+    }
+
+    // ---------- Pointer / Touch Swipe & Free 360° Trackball Input ----------
+    const raycaster = new T.Raycaster();
+    const activePointers = new Map();
+    let lastBgTapAt = 0;
+    const drag = {
+      mode: 'none', // 'none' | 'orbit' | 'slice-pending' | 'slice-active'
+      pointerId: null,
+      startX: 0, startY: 0,
+      lastX: 0, lastY: 0,
+      lastT: 0,
+      velProj: 0,
+      hitPos: null,
+      hitNormal: null,
+      t1: null, t2: null,
+      screenT1: null, screenT2: null,
+      pxPerUnit1: 120, pxPerUnit2: 120,
+      axis: null, layer: 0, baseSign: 1,
+      lockedScreenT: null, lockedPxPerUnit: 120,
+      angle: 0,
+    };
+
+    const canvas = renderer.domElement;
+    stageEl.innerHTML = '';
+    stageEl.append(canvas);
+
+    function clientToNDC(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * 2 - 1,
+        y: -((clientY - rect.top) / rect.height) * 2 + 1,
+        rect,
+      };
+    }
+
+    function projectWorldToPx(worldPt, rect) {
+      const p = worldPt.clone().project(camera);
+      return {
+        x: (p.x * 0.5 + 0.5) * rect.width,
+        y: (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    }
+
+    function pickCubie(clientX, clientY) {
+      const { x, y, rect } = clientToNDC(clientX, clientY);
+      raycaster.setFromCamera(new T.Vector2(x, y), camera);
+      const hits = raycaster.intersectObjects(cubieMeshes, true);
+      if (!hits.length) return null;
+      const hit = hits[0];
+      const grp = hit.object.userData.cubieGroup;
+      if (!grp || !grp.userData.pos) return null;
+
+      // Determine exact cube-local face normal from hit point relative to cubie center
+      const localPt = cubeRoot.worldToLocal(hit.point.clone());
+      const pos = grp.userData.pos;
+      const rx = localPt.x - pos[0] * spacing;
+      const ry = localPt.y - pos[1] * spacing;
+      const rz = localPt.z - pos[2] * spacing;
+      const ax = Math.abs(rx), ay = Math.abs(ry), az = Math.abs(rz);
+      let normal;
+      if (ax >= ay && ax >= az) normal = [Math.sign(rx) || 1, 0, 0];
+      else if (ay >= ax && ay >= az) normal = [0, Math.sign(ry) || 1, 0];
+      else normal = [0, 0, Math.sign(rz) || 1];
+
+      // Two orthogonal cube-local tangent axes perpendicular to `normal`
+      const tangents = [];
+      if (normal[0] === 0) tangents.push([1, 0, 0]);
+      if (normal[1] === 0) tangents.push([0, 1, 0]);
+      if (normal[2] === 0) tangents.push([0, 0, 1]);
+      const [t1, t2] = tangents;
+
+      const p0 = projectWorldToPx(hit.point, rect);
+      const w1 = cubeRoot.localToWorld(localPt.clone().add(new T.Vector3(t1[0], t1[1], t1[2])));
+      const w2 = cubeRoot.localToWorld(localPt.clone().add(new T.Vector3(t2[0], t2[1], t2[2])));
+      const p1 = projectWorldToPx(w1, rect);
+      const p2 = projectWorldToPx(w2, rect);
+
+      const v1x = p1.x - p0.x, v1y = p1.y - p0.y, len1 = Math.hypot(v1x, v1y) || 1;
+      const v2x = p2.x - p0.x, v2y = p2.y - p0.y, len2 = Math.hypot(v2x, v2y) || 1;
+
+      return {
+        pos: [...pos],
+        normal,
+        t1, t2,
+        screenT1: [v1x / len1, v1y / len1],
+        screenT2: [v2x / len2, v2y / len2],
+        pxPerUnit1: len1,
+        pxPerUnit2: len2,
+      };
+    }
+
+    function crossInt(a, b) {
+      return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+    }
+
+    function cancelActiveSliceDrag() {
+      if (drag.mode === 'slice-active') {
+        detachPivot();
+      }
+      drag.mode = 'none';
+      drag.pointerId = null;
+      stageEl.classList.remove('dragging');
+    }
+
+    function onContextMenu(e) { e.preventDefault(); }
+
+    function onPointerDown(e) {
+      if (e.button > 2) return;
+      canvas.setPointerCapture?.(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      homeSlerp = null;
+      orbitVelX = 0; orbitVelY = 0;
+
+      // Two-finger touch switches immediately into free 360° cube rotation
+      if (activePointers.size >= 2) {
+        if (drag.mode === 'slice-active') detachPivot();
+        const pts = [...activePointers.values()];
+        drag.mode = 'orbit';
+        drag.pointerId = null;
+        drag.lastX = (pts[0].x + pts[1].x) / 2;
+        drag.lastY = (pts[0].y + pts[1].y) / 2;
+        drag.lastT = performance.now();
+        stageEl.classList.add('dragging');
+        return;
+      }
+
+      const forceOrbit = e.button === 2 || e.button === 1 || e.shiftKey || orbitMode || !live() || !!activeAnim;
+      const pick = forceOrbit ? null : pickCubie(e.clientX, e.clientY);
+
+      if (!pick) {
+        const now = performance.now();
+        if (!forceOrbit && e.button === 0 && now - lastBgTapAt < 320) {
+          lastBgTapAt = 0;
+          resetCameraView();
+          return;
+        }
+        lastBgTapAt = now;
+        drag.mode = 'orbit';
+        drag.pointerId = e.pointerId;
+        drag.startX = drag.lastX = e.clientX;
+        drag.startY = drag.lastY = e.clientY;
+        drag.lastT = now;
+        stageEl.classList.add('dragging');
+        return;
+      }
+
+      drag.mode = 'slice-pending';
+      drag.pointerId = e.pointerId;
+      drag.startX = drag.lastX = e.clientX;
+      drag.startY = drag.lastY = e.clientY;
+      drag.lastT = performance.now();
+      drag.velProj = 0;
+      drag.hitPos = pick.pos;
+      drag.hitNormal = pick.normal;
+      drag.t1 = pick.t1;
+      drag.t2 = pick.t2;
+      drag.screenT1 = pick.screenT1;
+      drag.screenT2 = pick.screenT2;
+      drag.pxPerUnit1 = pick.pxPerUnit1;
+      drag.pxPerUnit2 = pick.pxPerUnit2;
+      drag.angle = 0;
+      stageEl.classList.add('dragging');
+    }
+
+    function onPointerMove(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const now = performance.now();
+      const dt = Math.max(1, now - drag.lastT);
+
+      if (drag.mode === 'orbit') {
+        let cx = e.clientX, cy = e.clientY;
+        if (activePointers.size >= 2) {
+          const pts = [...activePointers.values()];
+          cx = (pts[0].x + pts[1].x) / 2;
+          cy = (pts[0].y + pts[1].y) / 2;
+        } else if (drag.pointerId !== e.pointerId) {
+          return;
+        }
+        const dx = cx - drag.lastX;
+        const dy = cy - drag.lastY;
+        drag.lastX = cx;
+        drag.lastY = cy;
+        drag.lastT = now;
+        const sens = 0.0072;
+        const rx = dx * sens;
+        const ry = dy * sens;
+        const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), rx);
+        const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), ry);
+        cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+        // Smooth angular velocity for silky coasting inertia
+        orbitVelX = orbitVelX * 0.45 + (rx / (dt / 1000)) * 0.55;
+        orbitVelY = orbitVelY * 0.45 + (ry / (dt / 1000)) * 0.55;
+        return;
+      }
+
+      if (drag.pointerId !== e.pointerId) return;
+
+      if (drag.mode === 'slice-pending') {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (Math.hypot(dx, dy) < 7) return;
+
+        const p1 = dx * drag.screenT1[0] + dy * drag.screenT1[1];
+        const p2 = dx * drag.screenT2[0] + dy * drag.screenT2[1];
+        let Tvec, screenT, pxPerUnit;
+        if (Math.abs(p1) >= Math.abs(p2)) {
+          Tvec = drag.t1;
+          screenT = drag.screenT1;
+          pxPerUnit = drag.pxPerUnit1;
+        } else {
+          Tvec = drag.t2;
+          screenT = drag.screenT2;
+          pxPerUnit = drag.pxPerUnit2;
+        }
+
+        // Rotation vector = N × T (right-hand rule: positive angle along rotVec moves face normal toward T)
+        const rotVec = crossInt(drag.hitNormal, Tvec);
+        let axis = 'x', baseSign = 1;
+        if (rotVec[0] !== 0) { axis = 'x'; baseSign = Math.sign(rotVec[0]); }
+        else if (rotVec[1] !== 0) { axis = 'y'; baseSign = Math.sign(rotVec[1]); }
+        else { axis = 'z'; baseSign = Math.sign(rotVec[2]); }
+
+        drag.axis = axis;
+        drag.layer = drag.hitPos[AXIS_IDX[axis]];
+        drag.baseSign = baseSign;
+        drag.lockedScreenT = screenT;
+        drag.lockedPxPerUnit = Math.max(48, pxPerUnit);
+        drag.mode = 'slice-active';
+        attachSlice(drag.axis, drag.layer);
+      }
+
+      if (drag.mode === 'slice-active') {
+        const totalDx = e.clientX - drag.startX;
+        const totalDy = e.clientY - drag.startY;
+        const stepDx = e.clientX - drag.lastX;
+        const stepDy = e.clientY - drag.lastY;
+        drag.lastX = e.clientX;
+        drag.lastY = e.clientY;
+        drag.lastT = now;
+
+        const proj = totalDx * drag.lockedScreenT[0] + totalDy * drag.lockedScreenT[1];
+        const stepProj = stepDx * drag.lockedScreenT[0] + stepDy * drag.lockedScreenT[1];
+        drag.velProj = drag.velProj * 0.4 + (stepProj / dt) * 0.6;
+
+        const rawAngle = (proj / (drag.lockedPxPerUnit * 1.05)) * drag.baseSign;
+        const lim = Math.PI / 2 + 0.16;
+        drag.angle = Math.max(-lim, Math.min(lim, rawAngle));
+        pivotGroup.rotation[drag.axis] = drag.angle;
+      }
+    }
+
+    function onPointerUp(e) {
+      activePointers.delete(e.pointerId);
+      if (drag.mode === 'orbit') {
+        if (activePointers.size === 0) {
+          drag.mode = 'none';
+          drag.pointerId = null;
+          stageEl.classList.remove('dragging');
+        }
+        return;
+      }
+      if (drag.pointerId !== e.pointerId) return;
+
+      if (drag.mode === 'slice-active') {
+        const ang = drag.angle;
+        const flickSign = Math.sign(drag.velProj * drag.baseSign);
+        const fastFlick = Math.abs(drag.velProj) >= 0.42 && Math.abs(ang) >= 0.08 && flickSign === Math.sign(ang);
+        const shouldCommit = Math.abs(ang) >= 0.22 || fastFlick;
+        const axis = drag.axis, layer = drag.layer;
+        drag.mode = 'none';
+        drag.pointerId = null;
+        stageEl.classList.remove('dragging');
+
+        if (shouldCommit && live()) {
+          const dir = Math.sign(ang) || 1;
+          playClack('turn');
+          const remain = Math.abs(dir * (Math.PI / 2) - ang);
+          const dur = Math.max(0.06, Math.min(0.14, remain / 11));
+          startSliceAnim(axis, layer, dir, ang, dur, true, () => {
+            pumpAnimQueue();
+          });
+          queueTurn(axis, layer, dir);
+        } else {
+          startSliceAnim(axis, layer, 1, ang, 0.11, false, () => {
+            pumpAnimQueue();
+          });
+        }
+        return;
+      }
+
+      drag.mode = 'none';
+      drag.pointerId = null;
+      stageEl.classList.remove('dragging');
+    }
+
+    canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+
+    // Resize handling
+    function resize() {
+      if (!stageEl || !stageEl.isConnected) return;
+      const w = Math.max(120, stageEl.clientWidth);
+      const h = Math.max(120, stageEl.clientHeight);
+      camera.aspect = w / h;
+      // Fit the cube comfortably in both portrait and landscape viewports with breathing room
+      const narrow = w < h ? h / w : 1;
+      camera.position.z = 8.9 + Math.min(2.8, (narrow - 1) * 2.4);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    const ro = new ResizeObserver(resize);
+    ro.observe(stageEl);
+    resize();
+
+    // Render loop
+    let raf = 0, lastFrame = performance.now();
+    function frame(now) {
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+
+      // Active slice animation (smooth cubic ease-out, wall-clock timed)
+      if (activeAnim) {
+        const t = Math.min(1, (now - activeAnim.startAt) / (activeAnim.dur * 1000));
+        const ease = 1 - Math.pow(1 - t, 3);
+        const ang = activeAnim.startAngle + (activeAnim.targetAngle - activeAnim.startAngle) * ease;
+        pivotGroup.rotation[activeAnim.axis] = ang;
+        if (t >= 1) {
+          const done = activeAnim;
+          activeAnim = null;
+          if (done.commit) commitSliceTurn(done.axis, done.layer, done.dir);
+          else detachPivot();
+          done.onDone?.();
+        }
+      }
+
+      // Smooth home view slerp (wall-clock timed)
+      if (homeSlerp) {
+        const t = Math.min(1, (now - homeSlerp.startAt) / (homeSlerp.dur * 1000));
+        const ease = 1 - Math.pow(1 - t, 3);
+        cubeRoot.quaternion.copy(homeSlerp.from).slerp(homeSlerp.to, ease);
+        if (t >= 1) homeSlerp = null;
+      }
+
+      // Free 360° trackball inertia
+      if (drag.mode !== 'orbit' && !homeSlerp && (Math.abs(orbitVelX) > 0.005 || Math.abs(orbitVelY) > 0.005)) {
+        const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), orbitVelX * dt);
+        const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), orbitVelY * dt);
+        cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+        const damp = Math.exp(-dt * 6.5);
+        orbitVelX *= damp;
+        orbitVelY *= damp;
+      }
+
+      // Gentle victory spin when solved
+      if (victorySpin > 0) {
+        const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), dt * 0.85);
+        cubeRoot.quaternion.premultiply(qY).normalize();
+        victorySpin = Math.max(0, victorySpin - dt);
+      }
+
+      // Subtle floating hover bob
+      cubeRoot.position.y = Math.sin(now * 0.0018) * 0.055;
+      renderer.render(scene, camera);
+    }
+    raf = requestAnimationFrame(frame);
+
+    // Expose lightweight read-only debug/test state
+    window.__rubiksState = () => ({
+      n: builtN,
+      cubies: cubieMeshes.length,
+      orbitMode,
+      animating: !!activeAnim,
+      quat: [cubeRoot.quaternion.x, cubeRoot.quaternion.y, cubeRoot.quaternion.z, cubeRoot.quaternion.w],
+    });
+
+    function dispose() {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      cubieGeo.dispose();
+      stickerGeo.dispose();
+      bodyMat.dispose();
+      stickerMats.forEach((m) => m.dispose());
+      whiteEmblemMat.dispose();
+      coreMat.dispose();
+      bumpTex.dispose();
+      emblemTex.dispose();
+      shadowTex.dispose();
+      shadowPlane.geometry.dispose();
+      shadowPlane.material.dispose();
+      if (shadowCatcher) { shadowCatcher.geometry.dispose(); shadowCatcher.material.dispose(); }
+      if (coreMesh) coreMesh.geometry.dispose();
+      stg.dispose();
+      renderer.dispose();
+      canvas.remove();
+      delete window.__rubiksState;
+    }
+
+    return {
+      syncFromData,
+      enqueueServerAnim,
+      resetCameraView,
+      nudgeCubeRotation,
+      triggerVictory: () => { victorySpin = 4.0; },
+      isBusy: () => !!activeAnim || drag.mode === 'slice-active' || animQueue.length > 0,
+      cancelActiveSliceDrag,
+      dispose,
+    };
+  }
+
+  function destroy3D() {
+    if (view3d) { view3d.dispose(); view3d = null; }
+  }
+
+  // ---------- 2D Unfolded Net Fallback (only if WebGL is unavailable) ----------
+  function renderFlat() {
+    if (!stageEl || !v) return;
+    if (!flatEl) {
+      flatEl = document.createElement('div');
+      flatEl.className = 'rk-flat';
+      stageEl.append(flatEl);
+    }
+    const n = v.n || 3;
+    const coords = n === 2 ? [-1, 1] : [-1, 0, 1];
+    // Extract face grids from cubies
+    const grid = { U: [], D: [], F: [], B: [], R: [], L: [] };
+    const byPos = new Map();
+    for (const c of v.cubies || []) byPos.set(c.p.join(','), c.s);
+    const get = (x, y, z, fk) => byPos.get(`${x},${y},${z}`)?.[fk] ?? 0;
+
+    for (const z of coords) for (const x of coords) grid.U.push(get(x, 1, z, 'U'));
+    for (const z of [...coords].reverse()) for (const x of coords) grid.D.push(get(x, -1, z, 'D'));
+    for (const y of [...coords].reverse()) for (const x of coords) grid.F.push(get(x, y, 1, 'F'));
+    for (const y of [...coords].reverse()) for (const x of [...coords].reverse()) grid.B.push(get(x, y, -1, 'B'));
+    for (const y of [...coords].reverse()) for (const z of [...coords].reverse()) grid.R.push(get(1, y, z, 'R'));
+    for (const y of [...coords].reverse()) for (const z of coords) grid.L.push(get(-1, y, z, 'L'));
+
+    const faceHtml = (fk, col, row) => {
+      const cells = grid[fk].map((c) => `<span class="rk-sticker" style="background:${STICKER_CSS[c]}"></span>`).join('');
+      return `<div class="rk-face" style="grid-column:${col};grid-row:${row};grid-template-columns:repeat(${n},1fr)">${cells}</div>`;
+    };
+    const moves = [
+      ['U', 'y', 1, -1], ["U'", 'y', 1, 1],
+      ['D', 'y', -1, 1], ["D'", 'y', -1, -1],
+      ['F', 'z', 1, -1], ["F'", 'z', 1, 1],
+      ['B', 'z', -1, 1], ["B'", 'z', -1, -1],
+      ['R', 'x', 1, -1], ["R'", 'x', 1, 1],
+      ['L', 'x', -1, 1], ["L'", 'x', -1, -1],
+    ];
+    flatEl.innerHTML = `<div class="rk-net">
+      ${faceHtml('U', 2, 1)}${faceHtml('L', 1, 2)}${faceHtml('F', 2, 2)}${faceHtml('R', 3, 2)}${faceHtml('B', 4, 2)}${faceHtml('D', 2, 3)}
+    </div>
+    <div class="rk-flat-btns">${moves.map(([lbl, ax, lay, d]) => `<button type="button" data-mv="${ax},${lay},${d}">${lbl}</button>`).join('')}</div>`;
+    flatEl.querySelectorAll('button[data-mv]').forEach((b) => {
+      b.onclick = () => {
+        const [ax, lay, d] = b.dataset.mv.split(',');
+        queueTurn(ax, +lay, +d);
+      };
+    });
+  }
+
+  function ensureView() {
+    if (!stageEl || !stageEl.isConnected) return;
+    if (view3d) return;
+    if (threeReady === 'ok' && window.THREE) {
+      GL3.revive(stageEl, {
+        build: () => {
+          view3d = build3D();
+          if (view3d && v?.cubies) view3d.syncFromData(v.n, v.cubies);
+          return !!view3d;
+        },
+        flat: () => { renderFlat(); },
+        unflat: () => { flatEl = null; },
+      });
+    } else if (threeReady === 'no') {
+      renderFlat();
+    }
+  }
+
+  // ---------- Server Action Queue ----------
+  function queueTurn(axis, layer, dir) {
+    if (!live()) return;
+    inFlight++;
+    // Optimistically update local move counter display immediately
+    if (v) {
+      v.moves = (v.moves || 0) + 1;
+      v.canUndo = true;
+      updateHud();
+    }
+    sendChain = sendChain.then(() =>
+      ctx.act('turn', { axis, layer, dir }).catch((err) => {
+        ctx?.toast?.(err?.message || 'Move could not be applied.');
+        if (view3d && v?.cubies) view3d.syncFromData(v.n, v.cubies);
+      }).finally(() => {
+        inFlight = Math.max(0, inFlight - 1);
+      })
+    );
+  }
+
+  function sendSimple(type) {
+    if (!live()) return;
+    inFlight++;
+    sendChain = sendChain.then(() =>
+      ctx.act(type, {}).catch((err) => {
+        ctx?.toast?.(err?.message || 'Not right now.');
+      }).finally(() => {
+        inFlight = Math.max(0, inFlight - 1);
+      })
+    );
+  }
+
+  // ---------- Keyboard Controls ----------
+  function onKey(e) {
+    if (!v || e.ctrlKey || e.metaKey || e.altKey || e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    const k = e.key;
+    if (k === ' ') {
+      e.preventDefault();
+      view3d?.resetCameraView();
+      return;
+    }
+    if (k === 'ArrowLeft') { e.preventDefault(); view3d?.nudgeCubeRotation(-0.35, 0); return; }
+    if (k === 'ArrowRight') { e.preventDefault(); view3d?.nudgeCubeRotation(0.35, 0); return; }
+    if (k === 'ArrowUp') { e.preventDefault(); view3d?.nudgeCubeRotation(0, -0.35); return; }
+    if (k === 'ArrowDown') { e.preventDefault(); view3d?.nudgeCubeRotation(0, 0.35); return; }
+
+    if (!live()) return;
+    const low = k.toLowerCase();
+    if (low === 'z') { e.preventDefault(); sendSimple('undo'); return; }
+    if (low === 'h') { e.preventDefault(); sendSimple('hint'); return; }
+
+    // Standard Singmaster face keys (Shift = counter-clockwise prime ')
+    const prime = e.shiftKey;
+    const n = v.n || 3;
+    const map = {
+      u: ['y', 1, prime ? 1 : -1],
+      d: ['y', -1, prime ? -1 : 1],
+      f: ['z', 1, prime ? 1 : -1],
+      b: ['z', -1, prime ? -1 : 1],
+      r: ['x', 1, prime ? 1 : -1],
+      l: ['x', -1, prime ? -1 : 1],
+    };
+    if (n === 3) {
+      map.m = ['x', 0, prime ? -1 : 1];
+      map.e = ['y', 0, prime ? -1 : 1];
+      map.s = ['z', 0, prime ? 1 : -1];
+    }
+    const mv = map[low];
+    if (mv) {
+      e.preventDefault();
+      const [axis, layer, dir] = mv;
+      if (view3d) view3d.enqueueServerAnim(axis, layer, dir, 'turn');
+      queueTurn(axis, layer, dir);
+    }
+  }
+
+  // ---------- HUD & Side Panel ----------
+  function showHintBadge(text) {
+    const el = $('rkHintBadge');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { if (el.isConnected) el.hidden = true; }, 2200);
+  }
+
+  function updateHud() {
+    if (!v) return;
+    const roundEl = $('rkRound');
+    if (roundEl) {
+      roundEl.textContent = v.rounds > 1 ? `Cube ${v.round}/${v.rounds}` : `${v.n}×${v.n} Cube`;
+    }
+    const movesEl = $('rkMoves');
+    if (movesEl) movesEl.textContent = `${v.moves || 0} moves`;
+
+    const meRival = (v.rivals || []).find((r) => r.id === S?.me?.id);
+    const progEl = $('rkProg');
+    if (progEl && meRival) {
+      const pct = v.done ? 100 : Math.round((meRival.prog[0] / Math.max(1, meRival.prog[1])) * 100);
+      progEl.textContent = v.done ? '✓ Solved' : `${pct}%`;
+      progEl.classList.toggle('solved', !!v.done);
+    }
+
+    const canAct = live();
+    const undoBtn = $('rkUndo');
+    const hintBtn = $('rkHint');
+    const resetBtn = $('rkReset');
+    const bankBtn = $('rkBank');
+    const orbitBtn = $('rkOrbit');
+    if (undoBtn) undoBtn.disabled = !canAct || !v.canUndo;
+    if (hintBtn) hintBtn.disabled = !canAct;
+    if (resetBtn) resetBtn.disabled = !canAct || !v.canUndo;
+    if (bankBtn) bankBtn.disabled = !canAct;
+    if (orbitBtn) {
+      orbitBtn.classList.toggle('active', orbitMode);
+      orbitBtn.setAttribute('aria-pressed', String(orbitMode));
+    }
+
+    const banner = $('rkSolved');
+    if (banner) {
+      if (v.done) {
+        banner.hidden = false;
+        banner.textContent = `🎉 Cube Solved in ${v.moves} moves!`;
+      } else if (v.stage === 'reveal') {
+        banner.hidden = false;
+        banner.textContent = v.round < v.rounds ? 'Next scramble coming up…' : 'Round complete!';
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    // Rivals list in side panel
+    const rac = $('rkRacers');
+    if (rac && v.rivals) {
+      rac.innerHTML = v.rivals.map((r) => {
+        const p = S?.players?.find((q) => q.id === r.id);
+        const pct = Math.round((r.prog[0] / Math.max(1, r.prog[1])) * 100);
+        const st = r.done != null ? `🏁 ${r.done}s` : r.banked ? '🏳️' : `${pct}%`;
+        const gain = v.gained ? ` <b>+${v.gained[r.id] || 0}</b>` : '';
+        return `<div class="pt-racer"><span>${ctx.esc ? ctx.esc(p?.name || 'Player') : (p?.name || 'Player')}</span><span>${st}${gain}</span></div>`
+          + `<div class="dd-bar"><span style="width:${r.done != null ? 100 : pct}%"></span></div>`;
+      }).join('');
+    }
+  }
+
+  function tickElapsed() {
+    timerRaf = requestAnimationFrame(tickElapsed);
+    const el = $('rkElapsed');
+    if (!el || !v) return;
+    if (v.stage === 'play' && !v.done && !v.banked && S?.phase === 'playing') {
+      const cur = baseElapsed + (performance.now() - baseAt) / 1000;
+      el.textContent = `⏱ ${fmtTime(cur)}`;
+    } else if (v.done) {
+      const meR = (v.rivals || []).find((r) => r.id === S?.me?.id);
+      if (meR && meR.done != null) el.textContent = `⏱ ${fmtTime(meR.done)}`;
+    }
+  }
+
+  // ---------- Game Night UI Lifecycle ----------
+  function mount(main, side) {
+    orbitMode = false;
+    seenSeq = -1; seenRound = -1; seenDone = false;
+    inFlight = 0; sendChain = Promise.resolve();
+    animQueue = [];
+    flatEl = null;
+
+    main.innerHTML = `<div class="rk" id="rkRoot">
+      <div class="rk-top">
+        <div class="rk-stats">
+          <span class="rk-pill" id="rkRound">3×3 Cube</span>
+          <span class="rk-pill" id="rkElapsed">⏱ 0:00.0</span>
+          <span class="rk-pill" id="rkMoves">0 moves</span>
+          <span class="rk-pill" id="rkProg">0%</span>
+        </div>
+        <b id="rkClock" class="pt-clock"></b>
+      </div>
+      <div class="dd-bar" id="rkBarWrap" style="width:100%;max-width:780px" hidden><span id="rkBar"></span></div>
+      <div class="rk-stage-wrap">
+        <div class="rk-stage" id="rkStage" aria-label="Interactive 3D Rubik's Cube"></div>
+        <div class="rk-hint-badge" id="rkHintBadge" hidden></div>
+        <div class="rk-solved-banner" id="rkSolved" hidden></div>
+      </div>
+      <div class="rk-controls">
+        <button type="button" id="rkUndo" title="Undo last twist (Z)">↩ Undo</button>
+        <button type="button" id="rkHint" title="Perform the next solving step (-2 pts, H)">💡 Hint</button>
+        <button type="button" id="rkOrbit" title="Toggle spin-anywhere mode to rotate the whole cube freely" aria-pressed="false">🌐 Spin</button>
+        <button type="button" id="rkCenter" title="Reset viewing angle (Space)">🎯 Center</button>
+        <button type="button" id="rkReset" title="Reset cube to the starting scramble">↺ Reset</button>
+        <button type="button" id="rkBank" title="Finish this cube early">🏳️ Done</button>
+      </div>
+      <div class="rk-guide">Swipe any sticker to twist a slice · Drag outside (or right-drag / 2 fingers) to rotate cube 360°</div>
+    </div>`;
+
+    side.innerHTML = `<div class="panel">
+      <h3>🧩 Solvers</h3>
+      <div id="rkRacers"></div>
+      <p class="hint left">Everyone gets the same scramble. Swipe stickers to twist slices; drag the background or right-drag to tumble the cube in any direction.</p>
+      <div class="rk-keys">
+        <div class="rk-key-item"><span class="rk-kbd">U D F B R L</span> Twist</div>
+        <div class="rk-key-item"><span class="rk-kbd">Shift</span> Reverse (')</div>
+        <div class="rk-key-item"><span class="rk-kbd">← ↑ ↓ →</span> Rotate cube</div>
+        <div class="rk-key-item"><span class="rk-kbd">Space</span> Center view</div>
+        <div class="rk-key-item"><span class="rk-kbd">Z</span> Undo</div>
+        <div class="rk-key-item"><span class="rk-kbd">H</span> Hint</div>
+      </div>
+    </div>`;
+
+    rootEl = $('rkRoot');
+    stageEl = $('rkStage');
+
+    $('rkUndo').onclick = () => sendSimple('undo');
+    $('rkHint').onclick = () => sendSimple('hint');
+    $('rkOrbit').onclick = () => {
+      orbitMode = !orbitMode;
+      updateHud();
+      showHintBadge(orbitMode ? '🌐 Spin mode: drag anywhere to rotate cube' : '✋ Twist mode: swipe stickers to turn slices');
+    };
+    $('rkCenter').onclick = () => view3d?.resetCameraView();
+    $('rkReset').onclick = async () => {
+      if (!live()) return;
+      if (await ctx.ask('Reset the cube back to the starting scramble?', { ok: '↺ Reset' })) {
+        sendSimple('reset');
+      }
+    };
+    $('rkBank').onclick = async () => {
+      if (!live()) return;
+      if (await ctx.ask('Call it a day on this cube? You keep your progress points.', { ok: '🏳️ Done' })) {
+        sendSimple('bank');
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    clk = Kit.clock($('rkBar'), $('rkClock'), { warn: 30, beep: live, sfx: (k) => ctx.sfx(k) });
+    timerRaf = requestAnimationFrame(tickElapsed);
+
+    threeReady = window.THREE ? 'ok' : 'loading';
+    GL3.load().then(() => {
+      threeReady = 'ok';
+      if (stageEl?.isConnected) ensureView();
+    }).catch(() => {
+      threeReady = 'no';
+      if (stageEl?.isConnected) ensureView();
+    });
+    if (threeReady === 'ok') ensureView();
+  }
+
+  function unmount() {
+    cancelAnimationFrame(timerRaf);
+    clk?.stop();
+    window.removeEventListener('keydown', onKey);
+    destroy3D();
+    stageEl = null;
+    rootEl = null;
+    flatEl = null;
+    v = null;
+  }
+
+  function render(state, c) {
+    S = state;
+    ctx = c;
+    v = S.rubiks;
+    if (!v) return;
+
+    const barWrap = $('rkBarWrap');
+    if (barWrap) barWrap.hidden = !(v.clock || v.stage === 'reveal');
+    if (v.clock || v.stage === 'reveal') {
+      clk?.sync(v.left, v.secs);
+    } else {
+      clk?.stop();
+      const clockEl = $('rkClock');
+      if (clockEl) clockEl.textContent = '';
+    }
+
+    baseElapsed = v.elapsed || 0;
+    baseAt = performance.now();
+
+    ensureView();
+
+    const newRound = v.round !== seenRound;
+    if (newRound) {
+      seenRound = v.round;
+      seenSeq = v.seq;
+      seenDone = !!v.done;
+      animQueue = [];
+      if (view3d) view3d.syncFromData(v.n, v.cubies);
+      else if (flatEl) renderFlat();
+    } else if (v.seq !== seenSeq) {
+      const last = v.last;
+      seenSeq = v.seq;
+      if (last?.kind === 'hint') {
+        showHintBadge(`💡 Hint: ${last.label || 'Next move'}`);
+        if (view3d) view3d.enqueueServerAnim(last.axis, last.layer, last.dir, 'hint');
+      } else if (last?.kind === 'undo') {
+        if (view3d) view3d.enqueueServerAnim(last.axis, last.layer, last.dir, 'undo');
+      } else if (last?.kind === 'reset') {
+        animQueue = [];
+        if (view3d) view3d.syncFromData(v.n, v.cubies);
+      } else if (inFlight === 0 && view3d && !view3d.isBusy()) {
+        // Reconcile cleanly if server updated without a local optimistic drag (e.g. spectator or reconnect)
+        view3d.syncFromData(v.n, v.cubies);
+      }
+      if (flatEl) renderFlat();
+    }
+
+    if (v.done && !seenDone) {
+      seenDone = true;
+      ctx.confetti?.();
+      ctx.sfx?.('fanfare');
+      view3d?.triggerVictory();
+    }
+
+    updateHud();
+  }
+
+  return { mount, unmount, render, focus: true };
+})();

@@ -1,0 +1,325 @@
+// E2E browser & WebGL tests for the 3D Rubik's Cube game (both WebGL 3D and 2D flat fallback).
+// Run from repository root: node tests/rubiks_browser.js
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { existsSync, mkdirSync, readFileSync } = require('node:fs');
+const http = require('node:http');
+const { extname, join } = require('node:path');
+const { chromium } = require('playwright-core');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+function startStaticServer() {
+  const staticDir = join(__dirname, '../static');
+  const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="/games/rubiks.css">
+    <style>
+      html, body { margin:0; padding:0; height:100%; background:#0f1220; color:#eef2ff; font-family:system-ui,sans-serif; }
+      .shell { display:flex; gap:14px; height:100vh; padding:12px; box-sizing:border-box; }
+      main { flex:1; min-width:0; display:flex; }
+      aside { width:260px; flex-shrink:0; }
+      .panel { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); border-radius:14px; padding:12px; }
+      .panel h3 { margin:0 0 8px; font-size:1rem; }
+      .hint { font-size:0.8rem; opacity:0.75; line-height:1.4; }
+      .dd-bar { height:6px; border-radius:99px; background:rgba(255,255,255,0.1); overflow:hidden; margin:4px 0 8px; }
+      .dd-bar > span { display:block; height:100%; background:linear-gradient(90deg,#5b8cff,#4ee2a1); }
+      .pt-racer { display:flex; justify-content:space-between; font-size:0.85rem; }
+      @media (max-width: 720px) { .shell { flex-direction:column; height:auto; min-height:100vh; } aside { width:100%; } main { min-height:540px; } }
+    </style>
+    <div class="shell"><main id="arena"></main><aside id="sideGame"></aside></div>
+    <script>
+      window.UI = {};
+      window.Kit = { clock() { return { sync(){}, stop(){} }; } };
+      window.motionOK = () => true;
+      window.gfxLevel = () => 'high';
+    </script>
+    <script src="/gl3.js"></script>
+    <script src="/games/rubiks.js"></script>`;
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const p = new URL(req.url, 'http://127.0.0.1').pathname;
+      if (p === '/') {
+        res.writeHead(200, { 'Content-Type': MIME['.html'] });
+        return res.end(html);
+      }
+      if (p === '/favicon.ico') {
+        res.writeHead(204);
+        return res.end();
+      }
+      const fp = join(staticDir, p);
+      if (!existsSync(fp)) {
+        res.writeHead(404);
+        return res.end();
+      }
+      res.writeHead(200, { 'Content-Type': MIME[extname(fp)] || 'application/octet-stream' });
+      res.end(readFileSync(fp));
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}/` }));
+  });
+}
+
+function quatAngle(q1, q2) {
+  const dot = Math.abs(q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3]);
+  return 2 * Math.acos(Math.min(1, Math.max(-1, dot)));
+}
+
+// Persistent Python bridge running a real games/rubiks.py Room so every browser action tests real backend rules.
+function startRoomBridge() {
+  const py = spawn('python3', ['-u', '-c', `
+import json, sys, server
+r = server.Room('TEST')
+p = r.add_player('Alice')
+r.switch_game('rubiks')
+r.settings['size'] = 3
+r.settings['scramble'] = 'easy'
+r.settings['rounds'] = 1
+r.settings['secs'] = 0
+r.start()
+
+def snap():
+    return {
+        'phase': r.phase,
+        'gameId': r.game.id,
+        'me': {'id': p.id, 'name': p.name},
+        'players': [{'id': q.id, 'name': q.name} for q in r.players.values()],
+        **r.game.view(p),
+    }
+
+print(json.dumps(snap()), flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    try:
+        r.game.act(p, msg)
+        print(json.dumps({'ok': True, 'state': snap()}), flush=True)
+    except Exception as e:
+        print(json.dumps({'ok': False, 'error': str(e), 'state': snap()}), flush=True)
+`], { cwd: join(__dirname, '..'), stdio: ['pipe', 'pipe', 'inherit'] });
+
+  let buf = '';
+  const waiters = [];
+  py.stdout.setEncoding('utf8');
+  py.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line.startsWith('{')) continue;
+      const w = waiters.shift();
+      if (w) w(JSON.parse(line));
+    }
+  });
+  const next = () => new Promise((res) => waiters.push(res));
+  const act = (payload) => {
+    py.stdin.write(JSON.stringify(payload) + '\n');
+    return next();
+  };
+  return { init: next(), act, close: () => py.kill() };
+}
+
+async function setupPage(browser, { url, viewport }) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on('pageerror', (e) => { console.error('[pageerror]', e.message); errors.push(`pageerror: ${e.message}`); });
+  page.on('requestfailed', (r) => console.error('[requestfailed]', r.url(), r.failure()?.errorText));
+  page.on('console', (m) => {
+    if (m.type() === 'error') { console.error('[console.error]', m.text()); errors.push(`console.error: ${m.text()}`); }
+    else if (m.type() === 'warning') console.warn('[console.warn]', m.text());
+  });
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  return { page, errors };
+}
+
+async function runAll(browser, shotDir, url) {
+  const bridge = startRoomBridge();
+  const initialState = await bridge.init;
+  const { page, errors } = await setupPage(browser, { url, viewport: { width: 1280, height: 820 } });
+
+  try {
+    await page.exposeFunction('__pyAct', async (type, extra) => {
+      const res = await bridge.act({ type, ...(extra || {}) });
+      if (!res.ok) throw new Error(res.error);
+      return res.state;
+    });
+
+    await page.evaluate((st) => {
+      window.S = st;
+      window.ctx = {
+        esc: (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])),
+        sfx() {},
+        confetti() { window.__confettiCount = (window.__confettiCount || 0) + 1; },
+        toast(m) { window.__lastToast = m; },
+        ask: async () => true,
+        act: async (type, extra) => {
+          const next = await window.__pyAct(type, extra);
+          window.S = next;
+          UI.rubiks.render(window.S, window.ctx);
+        },
+      };
+      UI.rubiks.mount(document.getElementById('arena'), document.getElementById('sideGame'));
+      UI.rubiks.render(window.S, window.ctx);
+    }, initialState);
+
+    await page.waitForFunction(
+      () => typeof window.__rubiksState === 'function' && window.__rubiksState().cubies === 26,
+      null,
+      { timeout: 60000 },
+    );
+    await page.waitForTimeout(400);
+
+    const box = await page.locator('#rkStage canvas').boundingBox();
+    assert(box && box.width > 200 && box.height > 200, `Unexpected canvas box: ${JSON.stringify(box)}`);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_initial.png') });
+    console.log('ok   3D WebGL 3x3 cube mounted (26 cubies)');
+
+    const cx = box.x + box.width * 0.5;
+    const cy = box.y + box.height * 0.5;
+
+    // 1. Direct swipe on a sticker turns a slice
+    await page.mouse.move(cx - 18, cy - 26);
+    await page.mouse.down();
+    for (let s = 1; s <= 10; s++) {
+      await page.mouse.move(cx - 18 + s * 11, cy - 26 - s * 2);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up();
+    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 moves', null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_after_swipe.png') });
+    console.log('ok   direct swipe on sticker turned a slice (1 moves)');
+
+    // 2. Free 360° cube rotation by dragging outside the cube
+    const qBefore = await page.evaluate(() => window.__rubiksState().quat);
+    const bgX = box.x + 28, bgY = box.y + 28;
+    await page.mouse.move(bgX, bgY);
+    await page.mouse.down();
+    for (let s = 1; s <= 14; s++) {
+      await page.mouse.move(bgX + s * 18, bgY + s * 20);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    const qAfter = await page.evaluate(() => window.__rubiksState().quat);
+    const ang = quatAngle(qBefore, qAfter);
+    assert(ang > 0.8, `Expected large free rotation angle, got ${ang.toFixed(3)} rad`);
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_rotated.png') });
+    console.log(`ok   free 360° cube rotation via background drag (${(ang * 180 / Math.PI).toFixed(1)}°)`);
+
+    // 3. Right-click drag directly on cube rotates whole cube without turning a slice
+    const qR0 = await page.evaluate(() => window.__rubiksState().quat);
+    await page.mouse.move(cx, cy);
+    await page.mouse.down({ button: 'right' });
+    for (let s = 1; s <= 10; s++) {
+      await page.mouse.move(cx - s * 14, cy + s * 12);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(260);
+    const qR1 = await page.evaluate(() => window.__rubiksState().quat);
+    assert(quatAngle(qR0, qR1) > 0.4, 'Right-drag on cube should rotate whole cube');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    console.log('ok   right-drag on cube rotates cube freely without twisting');
+
+    // 4. Spin mode toggle lets left-drag directly on cube rotate whole cube
+    await page.click('#rkOrbit');
+    const qS0 = await page.evaluate(() => window.__rubiksState().quat);
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (let s = 1; s <= 10; s++) {
+      await page.mouse.move(cx + s * 12, cy - s * 14);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(260);
+    const qS1 = await page.evaluate(() => window.__rubiksState().quat);
+    assert(quatAngle(qS0, qS1) > 0.4, 'Spin mode drag on cube should rotate whole cube');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    await page.click('#rkOrbit');
+    console.log('ok   Spin mode toggle rotates cube from anywhere');
+
+    // 5. Center button smoothly restores home orientation
+    await page.click('#rkCenter');
+    await page.waitForFunction((target) => {
+      const q = window.__rubiksState().quat;
+      const dot = Math.abs(q[0] * target[0] + q[1] * target[1] + q[2] * target[2] + q[3] * target[3]);
+      return 2 * Math.acos(Math.min(1, Math.max(-1, dot))) < 0.08;
+    }, qBefore, { timeout: 15000 });
+    console.log('ok   Center view restores home orientation');
+
+    // 6. Undo + keyboard turn + Hint-to-Solve victory
+    await page.click('#rkUndo');
+    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '0 moves', null, { timeout: 15000 });
+    await page.keyboard.press('u');
+    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 moves', null, { timeout: 15000 });
+
+    for (let i = 0; i < 16; i++) {
+      if (await page.evaluate(() => !!window.S?.rubiks?.done)) break;
+      await page.click('#rkHint');
+      await page.waitForTimeout(250);
+    }
+    await page.waitForFunction(() => !!window.S?.rubiks?.done, null, { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert.match(await page.locator('#rkSolved').innerText(), /Solved/);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_solved.png') });
+    console.log('ok   undo, keyboard twist, and hint-to-solve victory');
+
+    // 7. Mobile viewport layout check
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert(overflow <= 0, `Mobile viewport horizontal overflow: ${overflow}px`);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_mobile.png') });
+    console.log('ok   mobile viewport layout (390x844, 0px overflow)');
+
+    // Clean unmount check
+    await page.evaluate(() => UI.rubiks.unmount());
+    assert.equal(await page.locator('#rkStage canvas').count(), 0);
+    assert.deepEqual(errors, []);
+    console.log('ok   clean unmount & 0 console/page errors');
+
+    // 8. 2D flat unfolded-net fallback on the same page (avoids a second slow newPage)
+    await page.evaluate(() => {
+      window.THREE = undefined;
+      GL3.load = () => Promise.reject(new Error('no webgl'));
+      UI.rubiks.mount(document.getElementById('arena'), document.getElementById('sideGame'));
+      UI.rubiks.render(window.S, window.ctx);
+    });
+    await page.waitForSelector('.rk-net .rk-face', { timeout: 15000 });
+    assert.equal(await page.locator('.rk-net .rk-face').count(), 6);
+    await page.evaluate(() => UI.rubiks.unmount());
+    assert.deepEqual(errors, []);
+    console.log('ok   2D flat unfolded-net fallback renders cleanly');
+  } finally {
+    await page.close();
+    bridge.close();
+  }
+}
+
+(async () => {
+  const shotDir = process.env.SCREENSHOT_DIR || '';
+  if (shotDir) mkdirSync(shotDir, { recursive: true });
+  const { srv, url } = await startStaticServer();
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+    args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
+  });
+  try {
+    await runAll(browser, shotDir, url);
+    console.log('\nall browser checks ok');
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });
