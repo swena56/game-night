@@ -2,9 +2,31 @@
 // Reaction times are measured here, from the moment the dice land on this screen.
 UI.qork = (() => {
   let S, ctx, shownNo, shownAt, pressedNo, tumbleTimer, rollTimer, history = {}, seenFx = null, primed = false;
+  let prac = null, pracTimer = 0;
   const $ = (id) => document.getElementById(id);
   const PIPS = Dice.PIPS;
   const replay = () => !ctx || ctx.peek == null;
+
+  const PRAC_RULES = {
+    classic: { label: 'Doubles or 7', match: ([a, b]) => (a === b ? 'DOUBLES!' : a + b === 7 ? 'SEVEN!' : null) },
+    lucky: { label: 'Doubles, 7, or 🍀 9', match: ([a, b]) => (a === b ? 'DOUBLES!' : a + b === 7 ? 'SEVEN!' : a + b === 9 ? '🍀 LUCKY 9!' : null) },
+    doubles: { label: 'Doubles only', match: ([a, b]) => (a === b ? 'DOUBLES!' : null) },
+  };
+  function practiceTrigger(dice, rule = 'classic') {
+    return (PRAC_RULES[rule] || PRAC_RULES.classic).match(dice);
+  }
+  function benchmarkSummary(times, falseStarts, misses) {
+    if (!times.length) {
+      return { avg: null, best: null, falseStarts, misses, tier: 'No clean hits yet — wait for the trigger!' };
+    }
+    const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+    const best = Math.min(...times);
+    const tier = avg <= 350 ? '⚡ Faster than Hard bot (350 ms)!'
+      : avg <= 480 ? '💨 Beats Normal bot (480 ms)'
+      : avg <= 640 ? '👍 Beats Easy bot (640 ms)'
+      : '🎯 Aim under 640 ms to beat Easy bot';
+    return { avg, best, falseStarts, misses, tier };
+  }
 
   function face(box, v) {
     box.replaceChildren();
@@ -32,7 +54,19 @@ UI.qork = (() => {
     </div>`;
     side.innerHTML = `<div class="panel"><h3>Recent rolls</h3><div id="qkRolls" class="qk-rolls"></div>
       <p class="hint">Triggers: any doubles, or a total of 7. Tap the mat or press Space.</p>
-      <h3>Reactions</h3><div id="qkSpark" class="qk-spark"><p class="hint left">Times show here after each snap.</p></div></div>`;
+      <h3>Reactions</h3><div id="qkSpark" class="qk-spark"><p class="hint left">Times show here after each snap.</p></div>
+      <h3>🧪 Reaction Practice</h3>
+      <div class="qk-prac">
+        <select id="qkPracRule" aria-label="Practice trigger rule">
+          <option value="classic">Doubles or 7</option>
+          <option value="lucky">Doubles, 7, or 🍀 9</option>
+          <option value="doubles">Doubles only</option>
+        </select>
+        <button id="qkPracBtn" type="button" class="ghost-btn">▶ 5-trial drill</button>
+        <div id="qkPracOut" class="hint left">Practice uses live tap timing and never affects room scores.</div>
+      </div></div>`;
+    $('qkPracBtn').onclick = () => (prac ? stopPractice() : startPractice());
+    $('qkPracRule').onchange = () => { if (prac) startPractice(); };
     $('qkGo').addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
     // Keyboard and assistive-technology activation fires click without pointerdown.
     $('qkGo').addEventListener('click', (e) => { if (e.detail === 0) press(); });
@@ -42,8 +76,84 @@ UI.qork = (() => {
   }
 
   function unmount() {
-    clearInterval(tumbleTimer); clearTimeout(rollTimer); tumbleTimer = null;
+    clearInterval(tumbleTimer); clearTimeout(rollTimer); clearTimeout(pracTimer); tumbleTimer = null; prac = null;
     window.removeEventListener('keydown', onKey);
+  }
+
+  function startPractice() {
+    clearTimeout(pracTimer);
+    const rule = $('qkPracRule')?.value || 'classic';
+    prac = { rule, stage: 'wait', dice: null, trigger: null, shownAt: 0, trial: 0, total: 5, times: [], falseStarts: 0, misses: 0, msg: '' };
+    if ($('qkPracBtn')) $('qkPracBtn').textContent = '⏹ Stop practice';
+    if ($('qkPracOut')) $('qkPracOut').textContent = `Drill active (${PRAC_RULES[rule].label}) — room scores untouched.`;
+    nextPracticeRoll();
+  }
+
+  function stopPractice(summaryText = null) {
+    clearTimeout(pracTimer); pracTimer = 0;
+    prac = null;
+    if ($('qkPracBtn')) $('qkPracBtn').textContent = '▶ 5-trial drill';
+    if (summaryText && $('qkPracOut')) $('qkPracOut').textContent = summaryText;
+    if (S?.qork) draw();
+  }
+
+  function nextPracticeRoll() {
+    if (!prac) return;
+    if (prac.trial >= prac.total) {
+      const b = benchmarkSummary(prac.times, prac.falseStarts, prac.misses);
+      const line = b.avg != null
+        ? `Done: avg ${b.avg} ms · best ${b.best} ms · ${b.falseStarts} false starts · ${b.misses} misses — ${b.tier}`
+        : `Done: ${b.falseStarts} false starts · ${b.misses} misses — ${b.tier}`;
+      return stopPractice(line);
+    }
+    prac.stage = 'tumble'; prac.dice = null; prac.trigger = null; prac.msg = '';
+    draw();
+    pracTimer = setTimeout(() => {
+      if (!prac) return;
+      // Ensure triggers show up briskly (~45% chance) while still testing decoy restraint
+      let d;
+      if (Math.random() < 0.45) {
+        for (let k = 0; k < 20; k++) { d = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]; if (practiceTrigger(d, prac.rule)) break; }
+      } else {
+        d = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+      }
+      prac.dice = d;
+      prac.trigger = practiceTrigger(d, prac.rule);
+      prac.stage = prac.trigger ? 'snap' : 'dice';
+      prac.shownAt = performance.now();
+      $('qkMat')?.classList.remove('flinch');
+      if (prac.trigger) ctx?.sfx?.('tag');
+      draw();
+      if (prac.trigger) {
+        pracTimer = setTimeout(() => {
+          if (!prac || prac.stage !== 'snap') return;
+          prac.misses++; prac.trial++; prac.stage = 'result'; prac.msg = 'Too slow!';
+          Kit.stamp($('qkMat'), 'Too slow!', 'bad', 900); ctx?.sfx?.('bad');
+          draw();
+          pracTimer = setTimeout(nextPracticeRoll, 1000);
+        }, 1600);
+      } else {
+        pracTimer = setTimeout(nextPracticeRoll, 850 + Math.random() * 550);
+      }
+    }, 800);
+  }
+
+  function practicePress() {
+    if (!prac || prac.stage === 'result') return;
+    clearTimeout(pracTimer);
+    if (prac.stage === 'tumble' || !prac.trigger) {
+      prac.falseStarts++; prac.stage = 'result'; prac.msg = 'False start!';
+      $('qkMat')?.classList.add('flinch');
+      Kit.stamp($('qkMat'), 'False start!', 'bad', 900); ctx?.sfx?.('wrong'); ctx?.buzz?.([30, 30, 30]);
+      draw();
+      pracTimer = setTimeout(nextPracticeRoll, 1000);
+      return;
+    }
+    const ms = Math.max(1, Math.round(performance.now() - prac.shownAt));
+    prac.times.push(ms); prac.trial++; prac.stage = 'result'; prac.msg = `${ms} ms!`;
+    Kit.stamp($('qkMat'), `${ms} ms!`, ms <= 350 ? 'gold' : 'good', 900); ctx?.sfx?.('whoosh');
+    draw();
+    pracTimer = setTimeout(nextPracticeRoll, 1000);
   }
 
   const role = () => {
@@ -52,6 +162,7 @@ UI.qork = (() => {
   };
 
   function press() {
+    if (prac) return practicePress();
     if (!S || replay() || !role()) return;
     const g = S.qork;
     if (g.stage === 'wait' || g.stage === 'result' || pressedNo === g.rollNo) return;
@@ -119,6 +230,28 @@ UI.qork = (() => {
   }
 
   function draw() {
+    if (prac) {
+      const tumbling = prac.stage === 'tumble';
+      $('qkInfo').textContent = `🧪 Practice · Trial ${Math.min(prac.trial + 1, prac.total)}/${prac.total} · ${PRAC_RULES[prac.rule].label}`;
+      if (tumbling && !tumbleTimer) {
+        tumbleTimer = setInterval(() => { for (const i of [0, 1]) face($('qkD' + i), 1 + Math.floor(Math.random() * 6)); }, 90);
+      } else if (!tumbling && tumbleTimer) { clearInterval(tumbleTimer); tumbleTimer = null; }
+      for (const i of [0, 1]) {
+        const d = $('qkD' + i);
+        d.classList.toggle('tumble', tumbling);
+        d.classList.toggle('blank', !tumbling && !prac.dice);
+        if (!tumbling) face(d, prac.dice ? prac.dice[i] : 0);
+      }
+      const call = $('qkCall');
+      call.className = 'qk-call' + (prac.trigger ? ' hot' : '');
+      call.textContent = tumbling ? 'Rolling…' : prac.msg || (prac.trigger || (prac.dice ? `${prac.dice[0] + prac.dice[1]} — hold still…` : 'Get ready…'));
+      const go = $('qkGo'), roll = $('qkRoll');
+      go.hidden = false; go.textContent = '💪 YANK!'; go.disabled = prac.stage === 'result';
+      go.classList.toggle('hot', !!prac.trigger && prac.stage === 'snap');
+      roll.hidden = true;
+      $('qkHint').textContent = `Practice (${PRAC_RULES[prac.rule].label}): tap the mat, YANK, or Space on a trigger. Room scores are untouched.`;
+      return;
+    }
     const g = S.qork, me = role(), cupName = ctx.player(g.cupper)?.name ?? '?';
     $('qkInfo').textContent = `Round ${g.round}/${g.rounds} · 🥤 ${g.cupper === S.me.id ? 'You hold' : cupName + ' holds'} the cup`;
 
@@ -222,5 +355,5 @@ UI.qork = (() => {
     return g.stage === 'snap' || (g.cupper === s.me.id && (g.stage === 'wait' || g.stage === 'dice'));
   }
 
-  return { mount, render, unmount, turnText, myMove, ownSounds: true };  // the trigger cue stays the only sharp sound
+  return { mount, render, unmount, turnText, myMove, ownSounds: true, practiceTrigger, benchmarkSummary };  // the trigger cue stays the only sharp sound
 })();
