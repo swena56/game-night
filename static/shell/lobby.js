@@ -468,22 +468,22 @@ function updateCourseCodeButton(form) {
     || input.value.trim().toLowerCase() === input.dataset.saved.toLowerCase();
 }
 
-function makeCourseCodeForm(roomCode) {
-  const form = el('form', 'putt-course-code');
+function makeCourseCodeForm(roomCode, deal = false) {
+  const form = el('form', deal ? 'solitaire-deal-code putt-course-code' : 'putt-course-code');
   form.dataset.room = roomCode;
   const input = el('input');
-  input.id = 'puttCourseCode';
-  input.placeholder = 'Random course';
+  input.id = deal ? 'solitaireDealCode' : 'puttCourseCode';
+  input.placeholder = deal ? 'Random deal · e.g. K1-1-123456' : 'Random course';
   input.maxLength = 48;
   input.spellcheck = false;
   input.autocomplete = 'off';
   input.setAttribute('autocapitalize', 'off');
-  const label = el('label', '', 'Course code');
+  const label = el('label', '', deal ? 'Replay a Solitaire deal (first deal)' : 'Course code');
   label.htmlFor = input.id;
   const apply = el('button', 'ghost-btn', 'Apply');
   apply.type = 'submit';
   const status = el('p', 'hint');
-  status.id = 'puttCourseCodeStatus';
+  status.id = deal ? 'solitaireDealCodeStatus' : 'puttCourseCodeStatus';
   status.setAttribute('role', 'status');
   status.hidden = true;
   input.setAttribute('aria-describedby', status.id);
@@ -507,7 +507,7 @@ function makeCourseCodeForm(roomCode) {
     form.dataset.saving = '1';
     updateCourseCodeButton(form);
     try {
-      await act('settings', { settings: { course_code: value } });
+      await act('settings', { settings: { [deal ? 'deal_code' : 'course_code']: value } });
     } catch (error) {
       if (input.value.trim() !== value) return;
       status.textContent = error.message;
@@ -652,8 +652,10 @@ function renderLobby() {
 
   const box = $('#settingsBox');
   const daily = S.gameId === 'putt' && S.settings.course === 'daily';
-  const previousForm = box.querySelector('.putt-course-code');
-  const courseForm = S.gameId === 'putt' && !daily && previousForm?.dataset.room === S.code ? previousForm : null;
+  const previousForm = box.querySelector('form.putt-course-code');
+  const wantsForm = (S.gameId === 'putt' && !daily) || S.gameId === 'klondike';
+  const rightForm = S.gameId === 'klondike' ? previousForm?.classList.contains('solitaire-deal-code') : !previousForm?.classList.contains('solitaire-deal-code');
+  const courseForm = wantsForm && rightForm && previousForm?.dataset.room === S.code ? previousForm : null;
   for (const child of [...box.children]) if (child !== courseForm) child.remove();
   const fields = document.createDocumentFragment();
   // (phone lobby) the first few game settings and anything changed show; the rest fold into "More options", and the
@@ -732,10 +734,11 @@ function renderLobby() {
     g.box.querySelector('summary').append(g.count); fields.append(g.box);
   }
   box.insertBefore(fields, courseForm);
-  if (S.gameId === 'putt' && !daily) {
-    const form = courseForm ?? makeCourseCodeForm(S.code);
+  if (wantsForm) {
+    const deal = S.gameId === 'klondike';
+    const form = courseForm ?? makeCourseCodeForm(S.code, deal);
     const input = form.querySelector('input'), apply = form.querySelector('button');
-    const saved = S.settings.course_code ?? '', previous = input.dataset.saved ?? '';
+    const saved = S.settings[deal ? 'deal_code' : 'course_code'] ?? '', previous = input.dataset.saved ?? '';
     if (!host || input.value === previous ||
         (saved !== previous && input.value.trim().toLowerCase() === saved.toLowerCase())) {
       if (input.value !== saved) input.value = saved;
@@ -746,7 +749,7 @@ function renderLobby() {
     updateCourseCodeButton(form);
     if (!courseForm) box.append(form);
   }
-  $('#defaultsBtn').hidden = !host || info.settings.every((f) => isDefault(f));
+  $('#defaultsBtn').hidden = !host || (info.settings.every((f) => isDefault(f)) && !(S.gameId === 'klondike' && S.settings.deal_code));
   $('#lobbyEditorBtn').hidden = !(S.gameId === 'pinball' && window.gnEditor);
   // table size: a Start that says what's missing, and one tap to seat the right number of bots
   const drill = S.gameId === 'putt' && S.settings.course === 'practice' && S.settings.drill && S.settings.drill !== 'full';

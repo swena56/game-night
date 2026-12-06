@@ -1510,7 +1510,10 @@ $('#fillBtn').onclick = async () => {
   const need = recSeats(gameInfo()) - S.players.filter((p) => !p.spectator).length;
   try { for (let i = 0; i < need; i++) await act('add_bot', { level: $('#botLevel').value }); } catch {}
 };
-$('#defaultsBtn').onclick = () => quiet(act('settings', { settings: Object.fromEntries(gameInfo().settings.map((f) => [f.key, f.default])) }));
+$('#defaultsBtn').onclick = () => quiet((async () => {
+  if (S.gameId === 'klondike' && S.settings.deal_code) await act('settings', { settings: { deal_code: '' } });
+  await act('settings', { settings: Object.fromEntries(gameInfo().settings.map((f) => [f.key, f.default])) });
+})());
 $('#botLevel').onchange = () => S && renderLobby();
 $('#joinBtn').onclick = () => withBusy($('#joinBtn'), () => api('/api/join', { name: $('#name').value, code: $('#code').value.trim() }).then(enter).catch((e) => toast(e.message)));
 $('#code').addEventListener('keydown', (e) => e.key === 'Enter' && $('#joinBtn').click());

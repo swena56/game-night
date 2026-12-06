@@ -111,7 +111,8 @@ class Patience(Game):
 
     def next_round(self):
         self.round += 1
-        self.deal_no = self.prng.randrange(1, 1_000_000)
+        code = self.s.get("deal_code") if self.id == "klondike" and self.round == 1 else None
+        self.deal_no = int(code.rsplit("-", 1)[1]) if code else self.prng.randrange(1, 1_000_000)
         self.deal = self.deal_board(random.Random(self.deal_no))
         self.boards = {pid: copy.deepcopy(self.deal) for pid in self.ids}
         self.undo = {pid: [] for pid in self.ids}
@@ -328,7 +329,8 @@ class Patience(Game):
             p.g.score += pts
             self.gained[p.id] = pts
         self.room.add_log(f"{self.icon} Deal {self.round}: " + " · ".join(
-            f"{p.name} +{self.gained[p.id]}" for p in sorted(self.live(), key=lambda q: -self.gained[q.id])))
+            f"{p.name} +{self.gained[p.id]}" + (f" (💡 {self.hints[p.id]})" if self.hints.get(p.id) else "")
+            for p in sorted(self.live(), key=lambda q: -self.gained[q.id])))
         self.stage = "reveal"
         self.plans = []
         self.end = self.now() + REVEAL_SECS

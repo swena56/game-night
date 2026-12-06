@@ -32,7 +32,7 @@ const Patience = (() => {
           <button type="button" id="${P}Bank" title="Stop here and keep the cards you've sent home">🏳️<small>Done</small></button>
         </div>
         <div class="pt-note" id="${P}Note"></div></div>`;
-      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div>${cfg.moveRecords ? `<label class="check"><input type="checkbox" id="${P}MoveCount"> Show move count and personal best</label>` : ''}<p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point.</p></div>`;
+      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div>${cfg.moveRecords ? `<p class="hint left">Deal code: <code id="${P}DealCode"></code><br>Enter this code in the Solitaire lobby to replay or share this deal.</p><label class="check"><input type="checkbox" id="${P}MoveCount"> Show move count and personal best</label>` : ''}<p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point. Undo is free.</p></div>`;
       if (cfg.moveRecords) {
         $('MoveCount').checked = load('klondike.showMoves') !== false;
         $('MoveCount').onchange = () => { store('klondike.showMoves', $('MoveCount').checked); render(S, ctx); };
@@ -64,6 +64,7 @@ const Patience = (() => {
       window.addEventListener('pointercancel', cancel);
       ro = window.ResizeObserver ? new ResizeObserver(() => B && layout()) : null;
       ro?.observe(root);
+      window.addEventListener('resize', resize);
       tickTimer = setInterval(tick, 250);
     }
 
@@ -72,6 +73,7 @@ const Patience = (() => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('resize', resize);
       ro?.disconnect();
       drag?.ghost.remove();
       drag = null;
@@ -145,7 +147,8 @@ const Patience = (() => {
         const keep = built.find((d) => legal(src, cards, d));
         if (keep) return keep;
       }
-      const order = homes.concat(
+      const safeHomes = cfg.kingsOnly && cards.length === 1 && !safeHome(cards[0]) ? [] : homes;
+      const order = safeHomes.concat(
         B.t.map((col, k) => col.length ? `t${k}` : null).filter(Boolean),
         B.t.map((col, k) => col.length ? null : `t${k}`).filter(Boolean),
         (B.c || []).map((_, k) => `c${k}`));
@@ -262,6 +265,7 @@ const Patience = (() => {
       const again = (sel && sel.src === d.src && sel.i === d.i) || (lastTap.card === card && now - lastTap.at < 350);
       lastTap = { at: now, card };
       if (again) {   // a second tap (or a double-tap): off to its best spot
+        lastTap = { at: 0, card: null };
         const dst = best(d.src, d.cards);
         sel = null;
         if (dst) moveTo(d.src, d.cards, dst);
@@ -339,17 +343,23 @@ const Patience = (() => {
     }
 
     // card spacing in the columns: as roomy as the screen allows, tighter for long columns
+    function resize() { if (B) layout(); }
     function layout() {
       const root = $('Root'), tab = $('Tab');
       if (!root || !tab) return;
-      const W = root.clientWidth || 360;
+      const style = getComputedStyle(root);
+      const W = Math.max(1, (root.clientWidth || 360) - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0));
       const gap = Math.round(Math.max(3, Math.min(10, W * 0.012)));
-      const cw = Math.floor(Math.min(cfg.maxCw || 88, (W - gap * (NCOL - 1)) / NCOL));
+      const landscape = window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches;
+      const heightLimit = landscape ? Math.max(32, (window.innerHeight - root.getBoundingClientRect().top - 125) / 3.5) : Infinity;
+      const cw = Math.floor(Math.min(cfg.maxCw || 88, (W - gap * (NCOL - 1)) / NCOL, heightLimit));
       const ch = cw * 1.4;
       root.style.setProperty('--ptw', cw + 'px');
       root.style.setProperty('--gap', gap + 'px');
       const tools = $('Tools').offsetHeight + $('Note').offsetHeight + 16;
-      const avail = Math.max(ch * 3, window.innerHeight - tab.getBoundingClientRect().top - tools);
+      const dock = document.querySelector('#game .dock');
+      const dockHeight = dock && getComputedStyle(dock).display !== 'none' ? dock.offsetHeight : 0;
+      const avail = Math.max(ch, window.innerHeight - tab.getBoundingClientRect().top - tools - dockHeight);
       let tallest = ch;
       for (const p of tab.children) {
         const cards = [...p.querySelectorAll('.pc')];
@@ -365,7 +375,7 @@ const Patience = (() => {
         });
         tallest = Math.max(tallest, cards.length ? y - (cards.at(-1).classList.contains('down') ? dOff : uOff) + ch : ch);
       }
-      tab.style.minHeight = Math.max(tallest, Math.min(avail, ch * 3.2)) + 'px';
+      tab.style.minHeight = Math.max(tallest, avail) + 'px';
     }
 
     function paintSel() {
@@ -438,6 +448,7 @@ const Patience = (() => {
       $('Round').textContent = `${cfg.icon} Deal ${view.round}/${view.rounds}`;
       let moveText = `${view.moves} moves`;
       if (cfg.moveRecords) {
+        $('DealCode').textContent = `K1-${B.draw}-${view.deal}`;
         const key = `${view.daily ? 'daily' : 'random'}:${B.draw}:${view.deal}`;
         const records = load('klondike.moveRecords') || {};
         if (view.playing && view.done && Number.isInteger(view.moves) && (records[key] == null || view.moves < records[key])) {
@@ -458,7 +469,7 @@ const Patience = (() => {
       $('Bank').disabled = !can;
       $('Tools').hidden = !view.playing;
       let note = '';
-      if (view.gained) note = view.gained[S.me.id] != null ? `Deal ${view.round}: +${view.gained[S.me.id]} points` : '';
+      if (view.gained) note = view.gained[S.me.id] != null ? `Deal ${view.round}: +${view.gained[S.me.id]} points${view.hints ? ` · 💡 ${view.hints} hint${view.hints === 1 ? '' : 's'}` : ''}` : '';
       else if (view.done) note = '🏁 Cleared! Waiting for the others…';
       else if (view.banked) note = '🏳️ You called it a day. Waiting for the others…';
       else if (view.playing && B.clear && view.auto) note = '⏫ Everything is face up: tap Home to finish!';

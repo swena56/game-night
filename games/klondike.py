@@ -6,10 +6,22 @@ Bots play fair: they only use what a player could see (the face-up cards, the wa
 face down). They follow the usual rules of thumb: play aces and twos at once, uncover face-down cards
 from the deepest column first, keep empty columns for kings, and draw when there's nothing better.
 A full pass through the stock with nothing to play means they're stuck, and they call it a day."""
+import re
+
 from .base import GameError
 from .patience import RANKS, SUITS, Patience, fits_on, rank, red
 
 SLIP = {"easy": 0.35, "normal": 0.25, "hard": 0.0}   # chance of missing a good move and drawing instead
+
+
+def parse_deal_code(code):
+    """Read a versioned deal and draw mode without accepting ambiguous or oversized input."""
+    if not isinstance(code, str):
+        raise GameError("Enter a Solitaire deal code such as K1-1-123456.")
+    match = re.fullmatch(r"K1-([13])-([1-9][0-9]{0,5})", code.strip(), re.IGNORECASE)
+    if not match:
+        raise GameError("Enter a Solitaire deal code such as K1-1-123456.")
+    return int(match.group(1)), int(match.group(2))
 
 
 class Klondike(Patience):
@@ -22,7 +34,7 @@ class Klondike(Patience):
         "Move a face-up card (with everything on it) onto a card one higher of the other colour; only a king may fill an empty column.",
         "Tap the stock to turn cards onto the waste, one or three at a time; when it runs out, tap it to turn the waste over again.",
         "Everyone plays the same deal at once: 1 point per card home, +10 for clearing it, +5 for clearing it first.",
-        "Drag, or tap a card then tap where it goes; double-tap sends a card home. ↩ undo is free, 💡 costs a point, 🏳️ ends your deal.",
+        "Drag, or tap a card then tap where it goes; double-tap chooses a safe move. ↩ undo is free, 💡 costs a point, 🏳️ ends your deal.",
     ]
     settings_schema = {
         "draw": ("Draw", [(1, "1 card (easier)"), (3, "3 cards (classic)")], 1),
