@@ -1,0 +1,2065 @@
+import {
+  DIRS_8,
+  TileType,
+  type DungeonFloor,
+  type Enemy,
+  type EnemyKind,
+  type GameConfig,
+  type GameState,
+  type Hero,
+  type Item,
+  type LogEntry,
+} from './types';
+import { hashSeed, SeededRNG } from './rng';
+import { EventBus } from './events';
+import { TurnScheduler } from './scheduler';
+import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isPassable, isSolid } from './fov';
+import { findPath } from './pathfinding';
+import {
+  ALCHEMY_RECIPES,
+  createEnemyFromTemplate,
+  createItemFromTemplate,
+  generateAliases,
+  getRegionForDepth,
+  HERO_CLASS_DEFS,
+  ITEM_TEMPLATES,
+  REGION_META,
+} from './content';
+import { generateFloor } from './dungeon';
+import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
+import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack } from './combat';
+import {
+  adjacentOpenTile,
+  frostBurst,
+  igniteArea,
+  purifyArea,
+  releaseGas,
+  tickEnvironment,
+  triggerTrap,
+  type EnvDamageCallback,
+} from './environment';
+import { runEnemyTurn } from './ai';
+
+const SAVE_VERSION = 1;
+const MAX_LOG_ENTRIES = 120;
+
+export class GameEngine {
+  public state: GameState;
+  public readonly events: EventBus;
+  private rng: SeededRNG;
+  private scheduler: TurnScheduler;
+  private logSeq = 1;
+
+  constructor(config: GameConfig, existingState?: GameState) {
+    this.events = new EventBus();
+
+    if (existingState) {
+      this.state = JSON.parse(JSON.stringify(existingState)) as GameState;
+      this.rng = new SeededRNG(this.state.rngState);
+      this.rng.setState(this.state.rngState);
+      this.scheduler = new TurnScheduler(this.state.scheduler);
+      this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+      this.recomputeFOV();
+      return;
+    }
+
+    this.rng = new SeededRNG(config.seed);
+    this.scheduler = new TurnScheduler();
+    const aliases = generateAliases(this.rng);
+
+    let nextEntityId = 1;
+    const allocId = () => `e_${nextEntityId++}`;
+
+    // Initialize chosen Hero Class from HERO_CLASS_DEFS
+    const classDef = HERO_CLASS_DEFS[config.heroClass] ?? HERO_CLASS_DEFS.warrior;
+    const startWeapon = createItemFromTemplate(classDef.weapon, allocId(), { identified: true });
+    const startArmor = createItemFromTemplate('cloth_armor', allocId(), {
+      identified: true,
+      hasSeal: classDef.hasSeal,
+    });
+    const startInv = classDef.startItems.map((entry) =>
+      createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true })
+    );
+    const quickslots: (string | null)[] = [
+      startInv[0]?.id ?? null,
+      startInv[1]?.id ?? null,
+      startInv[2]?.id ?? null,
+      startWeapon.templateId === 'mages_staff' ? startWeapon.id : startInv[3]?.id ?? null,
+    ];
+
+    const hero: Hero = {
+      id: 'hero',
+      heroClass: classDef.id,
+      subclass: 'none',
+      name: classDef.name,
+      x: 0,
+      y: 0,
+      hp: 20,
+      maxHp: 20,
+      shield: classDef.hasSeal ? 4 : 0,
+      maxShield: classDef.hasSeal ? 4 : 0,
+      shieldRegenAccum: 0,
+      weaponCharges: classDef.id === 'duelist' ? 2 : 0,
+      maxWeaponCharges: classDef.id === 'duelist' ? 2 : 0,
+      weaponChargeAccum: 0,
+      comboCount: 0,
+      rage: 0,
+      level: 1,
+      exp: 0,
+      expToNext: 10,
+      strength: 10,
+      hunger: 0,
+      gold: 0,
+      attackSkill: 10,
+      defenseSkill: 5,
+      viewDistance: 8,
+      equipment: {
+        weapon: startWeapon,
+        armor: startArmor,
+        ring: null,
+      },
+      inventory: startInv,
+      quickslots,
+      statuses: [],
+      dewVial: 0,
+      maxDewVial: 10,
+      talentPoints: 0,
+      talents: {
+        hearty_meal: 0,
+        arms_mastery: 0,
+        iron_will: 0,
+      },
+      kills: 0,
+      damageDealt: 0,
+      damageTaken: 0,
+      itemsUsed: 0,
+      deepestFloor: 1,
+    };
+
+    const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
+    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId);
+    hero.x = floor1.entrance.x;
+    hero.y = floor1.entrance.y;
+
+    this.state = {
+      version: SAVE_VERSION,
+      config,
+      turn: 0,
+      time: 0,
+      currentDepth: 1,
+      floors: { 1: floor1 },
+      hero,
+      scheduler: [],
+      identifiedTemplates: [...classDef.identified],
+      potionAliases: aliases.potionAliases,
+      scrollAliases: aliases.scrollAliases,
+      rngState: this.rng.getState(),
+      nextEntityId,
+      log: [],
+      status: 'playing',
+      causeOfDeath: '',
+      score: 0,
+      discoveredEnemies: [],
+    };
+
+    this.initSchedulerForFloor(floor1);
+    this.recomputeFOV();
+    this.addLog(`You descend into the Sewers as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
+    this.addLog(classDef.tagline, 'info');
+    this.syncMeta();
+  }
+
+  static fromState(saved: GameState): GameEngine {
+    return new GameEngine(saved.config, saved);
+  }
+
+  exportState(): GameState {
+    this.syncMeta();
+    return JSON.parse(JSON.stringify(this.state)) as GameState;
+  }
+
+  getFloor(): DungeonFloor {
+    return this.state.floors[this.state.currentDepth];
+  }
+
+  getDisplayName(item: Item): string {
+    const isId = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+    if (item.category === 'potion' && !isId) {
+      const alias = this.state.potionAliases[item.templateId];
+      return alias ? `${alias.label} Potion` : 'Unidentified Potion';
+    }
+    if (item.category === 'scroll' && !isId) {
+      const alias = this.state.scrollAliases[item.templateId];
+      return alias ? `Scroll of ${alias.label}` : 'Unidentified Scroll';
+    }
+    const lvlStr = item.level > 0 && isId ? ` +${item.level}` : '';
+    const curseStr = item.cursed && item.cursedKnown ? ' [Cursed]' : '';
+    const enchantStr = item.enchant && isId ? `${item.enchant[0].toUpperCase() + item.enchant.slice(1)} ` : '';
+    return `${enchantStr}${item.name}${lvlStr}${curseStr}`;
+  }
+
+  getItemDisplayColor(item: Item): string {
+    const isId = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+    if (item.category === 'potion' && !isId) {
+      return this.state.potionAliases[item.templateId]?.color ?? item.color;
+    }
+    return item.color;
+  }
+
+  isItemIdentified(item: Item): boolean {
+    return item.identified || this.state.identifiedTemplates.includes(item.templateId);
+  }
+
+  private allocId(): string {
+    return `e_${this.state.nextEntityId++}`;
+  }
+
+  private syncMeta(): void {
+    this.state.rngState = this.rng.getState();
+    this.state.scheduler = this.scheduler.exportState();
+    const h = this.state.hero;
+    this.state.score =
+      h.deepestFloor * 250 +
+      h.level * 120 +
+      h.kills * 35 +
+      h.gold * 2 +
+      (this.state.hasAmulet ? 1500 : 0) +
+      (this.state.status === 'victory' ? (this.state.ascending ? 3500 : 1500) : 0);
+  }
+
+  private addLog(text: string, tone: LogEntry['tone'] = 'info'): void {
+    const entry: LogEntry = { id: this.logSeq++, turn: this.state.turn, text, tone };
+    this.state.log.push(entry);
+    if (this.state.log.length > MAX_LOG_ENTRIES) {
+      this.state.log.shift();
+    }
+    this.events.emit({ type: 'log', entry });
+  }
+
+  private initSchedulerForFloor(floor: DungeonFloor): void {
+    this.scheduler.clear();
+    this.scheduler.add(this.state.hero.id, this.state.time);
+    for (const e of floor.enemies) {
+      if (e.hp > 0) {
+        this.scheduler.add(e.id, this.state.time + 0.5);
+      }
+    }
+    this.state.scheduler = this.scheduler.exportState();
+  }
+
+  public recomputeFOV(): void {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const radius = hasStatus(hero.statuses, 'blindness') ? 1 : hero.viewDistance;
+    computeFOV(floor, hero.x, hero.y, radius, true);
+    for (const e of floor.enemies) {
+      if (e.hp <= 0) continue;
+      const cell = getTile(floor, e.x, e.y);
+      if (cell?.visible && !this.state.discoveredEnemies.includes(e.kind)) {
+        this.state.discoveredEnemies.push(e.kind);
+      }
+    }
+  }
+
+  public getVisibleEnemies(): Enemy[] {
+    const floor = this.getFloor();
+    return floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible));
+  }
+
+  public getEnemyAt(x: number, y: number): Enemy | undefined {
+    return this.getFloor().enemies.find((e) => e.hp > 0 && e.x === x && e.y === y);
+  }
+
+  public isNearAlchemyPot(): boolean {
+    const floor = this.getFloor();
+    const { x, y } = this.state.hero;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (getTile(floor, x + dx, y + dy)?.type === TileType.AlchemyPot) return true;
+      }
+    }
+    return false;
+  }
+
+  public isInShop(): boolean {
+    const floor = this.getFloor();
+    if (floor.shopItems.length === 0) return false;
+    const cell = getTile(floor, this.state.hero.x, this.state.hero.y);
+    if (!cell || cell.roomId < 0) return false;
+    return floor.rooms[cell.roomId]?.kind === 'shop';
+  }
+
+  public planPathTo(tx: number, ty: number): { x: number; y: number }[] {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const occupied = new Set<number>();
+    for (const e of floor.enemies) {
+      if (e.hp > 0 && getTile(floor, e.x, e.y)?.visible) {
+        occupied.add(e.y * floor.width + e.x);
+      }
+    }
+    return findPath(floor, hero.x, hero.y, tx, ty, {
+      levitating: hasStatus(hero.statuses, 'levitation'),
+      avoidHazards: true,
+      occupied,
+      allowGoalOccupied: true,
+    });
+  }
+
+  /**
+   * Computes a path to the nearest unexplored walkable tile or visible ground item.
+   */
+  public findAutoExploreTarget(): { x: number; y: number } | null {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    if (this.getVisibleEnemies().length > 0) return null;
+
+    // 1. Check nearby visible ground items first
+    let bestItem: { x: number; y: number } | null = null;
+    let bestItemDist = Infinity;
+    for (const gi of floor.groundItems) {
+      const c = getTile(floor, gi.x, gi.y);
+      if (c?.explored && !(gi.x === hero.x && gi.y === hero.y)) {
+        const d = chebyshev(hero.x, hero.y, gi.x, gi.y);
+        if (d < bestItemDist) {
+          bestItemDist = d;
+          bestItem = { x: gi.x, y: gi.y };
+        }
+      }
+    }
+    if (bestItem && this.planPathTo(bestItem.x, bestItem.y).length > 0) {
+      return bestItem;
+    }
+
+    // 2. Find nearest explored tile adjacent to an unexplored passable tile
+    let bestFrontier: { x: number; y: number } | null = null;
+    let bestDist = Infinity;
+    for (let y = 1; y < floor.height - 1; y++) {
+      for (let x = 1; x < floor.width - 1; x++) {
+        const cell = floor.tiles[y * floor.width + x];
+        if (!cell.explored || !isPassable(cell.type, false)) continue;
+        if (x === hero.x && y === hero.y) continue;
+        let touchesUnexplored = false;
+        for (const d of DIRS_8) {
+          const nb = getTile(floor, x + d.dx, y + d.dy);
+          if (nb && !nb.explored && nb.type !== TileType.Wall && nb.type !== TileType.Void) {
+            touchesUnexplored = true;
+            break;
+          }
+        }
+        if (touchesUnexplored) {
+          const dist = chebyshev(hero.x, hero.y, x, y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestFrontier = { x, y };
+          }
+        }
+      }
+    }
+    return bestFrontier;
+  }
+
+  // ---------------- PLAYER ACTIONS ----------------
+
+  public moveOrAct(dx: number, dy: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    if (dx === 0 && dy === 0) return this.waitTurn();
+
+    const hero = this.state.hero;
+    if (hasStatus(hero.statuses, 'paralysis')) {
+      this.addLog('You are paralyzed and cannot move!', 'danger');
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    const floor = this.getFloor();
+    const nx = hero.x + dx;
+    const ny = hero.y + dy;
+    const cell = getTile(floor, nx, ny);
+    if (!cell) return false;
+
+    // 1. Enemy on target tile -> Melee Attack!
+    const enemy = this.getEnemyAt(nx, ny);
+    if (enemy) {
+      return this.attackEnemy(enemy);
+    }
+
+    // 2. Locked door -> unlock if hero has an Iron Key for this depth
+    if (cell.type === TileType.DoorLocked) {
+      const keyIdx = hero.inventory.findIndex(
+        (it) => it.templateId === 'iron_key' && (it.keyDepth === undefined || it.keyDepth === floor.depth)
+      );
+      if (keyIdx >= 0) {
+        this.consumeInventoryItem(hero.inventory[keyIdx].id, 1);
+        cell.type = TileType.DoorOpen;
+        this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+        this.addLog('You unlock the iron door with an Iron Key.', 'positive');
+        this.finishHeroAction(1);
+        return true;
+      }
+      this.addLog('This door is locked. Find an Iron Key on this floor.', 'info');
+      return false;
+    }
+
+    // 3. Locked Boss Exit
+    if (cell.type === TileType.BossExitLocked) {
+      this.addLog('The exit is sealed by the Goo. Defeat it first!', 'boss');
+      return false;
+    }
+
+    // 4. Chest on target tile -> open it
+    const chest = floor.chests.find((c) => !c.opened && c.x === nx && c.y === ny);
+    if (chest) {
+      chest.opened = true;
+      for (const item of chest.items) {
+        floor.groundItems.push({ x: nx, y: ny, item });
+      }
+      chest.items = [];
+      this.events.emit({ type: 'chest_opened', x: nx, y: ny });
+      this.addLog('You pry open the treasure chest!', 'loot');
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    // 5. Passability check (and diagonal corner protection)
+    const levitating = hasStatus(hero.statuses, 'levitation');
+    if (!isPassable(cell.type, levitating)) {
+      return false;
+    }
+    if (dx !== 0 && dy !== 0) {
+      const a1 = getTile(floor, hero.x + dx, hero.y);
+      const a2 = getTile(floor, hero.x, hero.y + dy);
+      if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) {
+        return false;
+      }
+    }
+
+    // Execute movement
+    const fromX = hero.x;
+    const fromY = hero.y;
+    hero.x = nx;
+    hero.y = ny;
+
+    if (cell.type === TileType.DoorClosed) {
+      cell.type = TileType.DoorOpen;
+      this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+    }
+
+    // Trample High Grass -> Dewdrop / Seed chance + Huntress Warden Barkskin!
+    if (cell.type === TileType.HighGrass && !levitating) {
+      cell.type = TileType.Grass;
+      if (hero.subclass === 'warden') {
+        applyStatus(hero.statuses, 'barkskin', 6, 2 + hero.level, 'warden');
+      }
+      if (hero.heroClass === 'huntress' && (hero.talents['iron_will'] ?? 0) > 0) {
+        const bonus = (hero.talents['iron_will'] ?? 0) * 2;
+        hero.shield = Math.min(Math.max(hero.maxShield, bonus * 2), hero.shield + bonus);
+      }
+      if (this.rng.chance(hero.subclass === 'warden' ? 0.45 : 0.28)) {
+        if (hero.hp < hero.maxHp) {
+          const heal = Math.max(1, Math.round(hero.maxHp * 0.05));
+          hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+          this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: nx, y: ny });
+          this.addLog(`A fresh dewdrop heals you for ${heal} HP.`, 'positive');
+        } else if (hero.dewVial < hero.maxDewVial) {
+          hero.dewVial++;
+          this.addLog(`Collected a dewdrop (${hero.dewVial}/${hero.maxDewVial}).`, 'positive');
+        }
+      } else if (this.rng.chance(0.14)) {
+        const seedTpl = this.rng.pick(['seed_sungrass', 'seed_firebloom', 'seed_sorrowmoss', 'seed_earthroot', 'seed_icecap']);
+        floor.groundItems.push({ x: nx, y: ny, item: createItemFromTemplate(seedTpl, this.allocId()) });
+      }
+    }
+
+    this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX, fromY, toX: nx, toY: ny });
+
+    // Auto-pickup gold & items on tile
+    this.pickupItemsAt(nx, ny);
+
+    // Trigger traps unless levitating
+    if (!levitating && (cell.type === TileType.TrapHidden || cell.type === TileType.TrapRevealed)) {
+      triggerTrap(floor, nx, ny, { isHero: true }, hero, this.rng, this.events, this.makeEnvCallbacks());
+    }
+
+    // Auto-wash Caustic Ooze / Burning in water
+    if (cell.type === TileType.Water) {
+      if (removeStatus(hero.statuses, 'corrosion')) {
+        this.addLog('The sewer water washes the caustic ooze off you!', 'positive');
+      }
+      if (removeStatus(hero.statuses, 'burning')) {
+        this.addLog('The water extinguishes the flames!', 'positive');
+      }
+    }
+
+    this.finishHeroAction(getHeroMoveDelay(hero));
+    return true;
+  }
+
+  public waitTurn(): boolean {
+    if (this.state.status !== 'playing') return false;
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public searchArea(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const { x, y } = this.state.hero;
+    let found = 0;
+
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const cell = getTile(floor, x + dx, y + dy);
+        if (!cell) continue;
+        if (cell.type === TileType.DoorSecret) {
+          cell.type = TileType.DoorClosed;
+          cell.explored = true;
+          found++;
+          this.addLog('You discovered a secret door!', 'positive');
+        } else if (cell.type === TileType.TrapHidden) {
+          cell.type = TileType.TrapRevealed;
+          cell.explored = true;
+          found++;
+          this.addLog(`You spotted a hidden ${cell.trap?.kind.replace('_', ' ')} trap!`, 'positive');
+        }
+      }
+    }
+
+    this.events.emit({ type: 'search_pulse', x, y, found });
+    if (found === 0) {
+      this.addLog('You search your surroundings, but find nothing hidden.', 'info');
+    }
+    this.finishHeroAction(2);
+    return true;
+  }
+
+  public useStairs(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const cell = getTile(floor, hero.x, hero.y);
+    if (!cell) return false;
+
+    if (cell.type === TileType.StairsDown) {
+      if (floor.depth >= this.state.config.maxDepth) {
+        if (floor.depth % 5 === 0 && !floor.bossDefeated) {
+          this.addLog('Defeat the floor boss before descending further!', 'boss');
+          return false;
+        }
+        this.state.status = 'victory';
+        this.addLog('You conquered the dungeon depths!', 'boss');
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+        return true;
+      }
+
+      const nextDepth = floor.depth + 1;
+      if (!this.state.floors[nextDepth]) {
+        const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
+        this.state.floors[nextDepth] = generateFloor(
+          nextDepth,
+          nextSeed,
+          this.state.config.difficulty,
+          () => this.allocId()
+        );
+      }
+      this.state.currentDepth = nextDepth;
+      const nextFloor = this.state.floors[nextDepth];
+      hero.x = nextFloor.entrance.x;
+      hero.y = nextFloor.entrance.y;
+      hero.deepestFloor = Math.max(hero.deepestFloor, nextDepth);
+      this.initSchedulerForFloor(nextFloor);
+      this.recomputeFOV();
+      const rMeta = REGION_META[getRegionForDepth(nextDepth)];
+      this.addLog(`You descend to ${rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
+      if (nextDepth % 5 === 0) {
+        this.addLog('An ominous presence guards the chamber ahead...', 'boss');
+      }
+      this.syncMeta();
+      this.events.emit({ type: 'floor_changed', depth: nextDepth });
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+
+    if (cell.type === TileType.StairsUp) {
+      if (floor.depth <= 1) {
+        if (this.state.hasAmulet && this.state.ascending) {
+          this.state.status = 'victory';
+          this.addLog('You emerge into the sunlight bearing the Amulet of Yendor! TRUE ASCENT VICTORY!', 'boss');
+          this.syncMeta();
+          this.events.emit({ type: 'state_updated' });
+          return true;
+        }
+        this.addLog('There is no turning back without the Amulet of Yendor.', 'info');
+        return false;
+      }
+      const prevDepth = floor.depth - 1;
+      if (!this.state.floors[prevDepth]) {
+        const prevSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${prevDepth}`)) >>> 0;
+        this.state.floors[prevDepth] = generateFloor(
+          prevDepth,
+          prevSeed,
+          this.state.config.difficulty,
+          () => this.allocId()
+        );
+      }
+      this.state.currentDepth = prevDepth;
+      const prevFloor = this.state.floors[prevDepth];
+      hero.x = prevFloor.exit.x;
+      hero.y = prevFloor.exit.y;
+      this.initSchedulerForFloor(prevFloor);
+      this.recomputeFOV();
+      const rMeta = REGION_META[getRegionForDepth(prevDepth)];
+      this.addLog(`You ascend to ${rMeta.name} — Floor ${prevDepth}.`, this.state.ascending ? 'boss' : 'system');
+      this.syncMeta();
+      this.events.emit({ type: 'floor_changed', depth: prevDepth });
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+
+    return false;
+  }
+
+  public drinkDewVial(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    if (hero.dewVial <= 0) {
+      this.addLog('Your Dew Vial is empty.', 'info');
+      return false;
+    }
+    if (hero.hp >= hero.maxHp) {
+      this.addLog('You are already at full health.', 'info');
+      return false;
+    }
+    const perDrop = Math.max(2, Math.round(hero.maxHp * 0.08));
+    const needed = Math.ceil((hero.maxHp - hero.hp) / perDrop);
+    const used = Math.min(hero.dewVial, needed);
+    const healed = Math.min(hero.maxHp - hero.hp, used * perDrop);
+    hero.dewVial -= used;
+    hero.hp += healed;
+    this.events.emit({ type: 'heal', targetId: hero.id, amount: healed, x: hero.x, y: hero.y });
+    this.addLog(`You drink ${used} dewdrop${used > 1 ? 's' : ''} and recover ${healed} HP.`, 'positive');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public equipItem(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return false;
+    const item = hero.inventory[idx];
+
+    if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') {
+      return false;
+    }
+
+    const slot: 'weapon' | 'armor' | 'ring' = item.category;
+    const current = hero.equipment[slot];
+    if (current?.cursed) {
+      current.cursedKnown = true;
+      this.addLog(`You cannot remove your cursed ${this.getDisplayName(current)}!`, 'danger');
+      this.events.emit({ type: 'state_updated' });
+      return false;
+    }
+
+    // Transfer Warrior's Broken Seal when swapping armor!
+    if (slot === 'armor' && current?.hasSeal) {
+      current.hasSeal = false;
+      item.hasSeal = true;
+      if (item.level === 0 && current.level > 0) {
+        // Broken seal carries up to +1 upgrade on Warrior
+        item.level = Math.max(item.level, 1);
+      }
+      this.addLog('You transfer your Broken Seal onto the new armor.', 'positive');
+    }
+
+    hero.inventory.splice(idx, 1);
+    if (current) {
+      hero.inventory.push(current);
+    }
+    hero.equipment[slot] = item;
+    item.cursedKnown = true;
+    if (item.cursed) {
+      this.addLog(`A chill grips you — ${this.getDisplayName(item)} is cursed!`, 'danger');
+    } else {
+      this.addLog(`Equipped ${this.getDisplayName(item)}.`, 'info');
+    }
+
+    this.recalcHeroDerived();
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public unequipSlot(slot: 'weapon' | 'armor' | 'ring'): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const item = hero.equipment[slot];
+    if (!item) return false;
+    if (item.cursed) {
+      item.cursedKnown = true;
+      this.addLog(`You cannot unequip a cursed item! Use a Scroll of Remove Curse.`, 'danger');
+      this.events.emit({ type: 'state_updated' });
+      return false;
+    }
+    hero.equipment[slot] = null;
+    hero.inventory.push(item);
+    this.addLog(`Unequipped ${this.getDisplayName(item)}.`, 'info');
+    this.recalcHeroDerived();
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public dropItem(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return false;
+    const [item] = hero.inventory.splice(idx, 1);
+    this.getFloor().groundItems.push({ x: hero.x, y: hero.y, item });
+    this.addLog(`Dropped ${this.getDisplayName(item)}.`, 'info');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public useItem(itemId: string, targetItemId?: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const item = hero.inventory.find((i) => i.id === itemId);
+    if (!item) return false;
+
+    if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') {
+      return this.equipItem(itemId);
+    }
+
+    if (item.templateId === 'cloak_of_shadows') {
+      return this.activateCloak();
+    }
+
+    if (item.category === 'food') {
+      this.consumeInventoryItem(itemId, 1);
+      hero.itemsUsed++;
+      if (item.templateId === 'pasty') {
+        hero.hunger = 0;
+      } else if (item.templateId === 'ration') {
+        hero.hunger = Math.max(0, hero.hunger - 300);
+      } else {
+        hero.hunger = Math.max(0, hero.hunger - 180);
+      }
+      if (item.templateId === 'mystery_meat' && this.rng.chance(0.35)) {
+        applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');
+        this.addLog('Ugh! The raw mystery meat upsets your stomach!', 'danger');
+      } else {
+        this.addLog(`You eat the ${item.name}. That tastes good!`, 'positive');
+      }
+      // Class eating talents
+      const hearty = hero.talents['hearty_meal'] ?? 0;
+      if (hearty > 0) {
+        if (hero.heroClass === 'mage' && hero.equipment.weapon?.templateId === 'mages_staff') {
+          const st = hero.equipment.weapon;
+          st.charges = Math.min(st.maxCharges ?? 4, (st.charges ?? 0) + hearty);
+        } else if (hero.heroClass === 'duelist') {
+          hero.weaponCharges = Math.min(hero.maxWeaponCharges, hero.weaponCharges + hearty);
+        } else if (hero.heroClass === 'cleric') {
+          const tome = hero.inventory.find((i) => i.templateId === 'holy_tome');
+          if (tome) tome.charges = Math.min(tome.maxCharges ?? 5, (tome.charges ?? 0) + hearty);
+        } else if (hero.hp < hero.maxHp * 0.6) {
+          const heal = hearty * 3;
+          hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+          this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+        }
+      }
+      this.finishHeroAction(2);
+      return true;
+    }
+
+    if (item.category === 'potion') {
+      return this.drinkPotion(item);
+    }
+
+    if (item.category === 'scroll') {
+      return this.readScroll(item, targetItemId);
+    }
+
+    if (item.category === 'seed') {
+      this.consumeInventoryItem(itemId, 1);
+      hero.itemsUsed++;
+      if (item.templateId === 'seed_sungrass') {
+        applyStatus(hero.statuses, 'healing', 10, 2, 'sungrass');
+        this.addLog('Sungrass herbs mend your wounds.', 'positive');
+      } else if (item.templateId === 'seed_earthroot') {
+        applyStatus(hero.statuses, 'barkskin', 12, 4 + hero.level, 'earthroot');
+        this.addLog('Thick earthen roots armor your skin!', 'positive');
+      } else if (item.templateId === 'seed_firebloom') {
+        igniteArea(this.getFloor(), hero.x, hero.y, 1);
+        this.addLog('Firebloom bursts into flames!', 'danger');
+      } else if (item.templateId === 'seed_icecap') {
+        frostBurst(this.getFloor(), hero.x, hero.y, 1, hero, this.events);
+        this.addLog('Icecap erupts in freezing mist!', 'info');
+      } else if (item.templateId === 'seed_sorrowmoss') {
+        applyStatus(hero.statuses, 'poison', 4, 2, 'sorrowmoss');
+        this.addLog('Sorrowmoss coats you in venom!', 'danger');
+      }
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    return false;
+  }
+
+  public throwItem(itemId: string, tx: number, ty: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const item = hero.inventory.find((i) => i.id === itemId);
+    if (!item || !inBounds(floor, tx, ty)) return false;
+
+    const line = bresenhamLine(hero.x, hero.y, tx, ty);
+    let landX = hero.x;
+    let landY = hero.y;
+    let hitEnemy: Enemy | undefined;
+
+    for (let i = 1; i < line.length; i++) {
+      const pt = line[i];
+      const cell = getTile(floor, pt.x, pt.y);
+      if (!cell || isSolid(cell.type)) break;
+      landX = pt.x;
+      landY = pt.y;
+      const e = this.getEnemyAt(pt.x, pt.y);
+      if (e) {
+        hitEnemy = e;
+        break;
+      }
+    }
+
+    this.events.emit({
+      type: 'projectile',
+      fromX: hero.x,
+      fromY: hero.y,
+      toX: landX,
+      toY: landY,
+      color: this.getItemDisplayColor(item),
+    });
+
+    const single = this.takeOneFromInventory(itemId);
+    if (!single) return false;
+    hero.itemsUsed++;
+
+    // Shattering potions on impact!
+    if (single.category === 'potion') {
+      this.identifyTemplate(single.templateId);
+      if (single.templateId === 'potion_liquid_flame') {
+        igniteArea(floor, landX, landY, 1);
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
+        this.addLog('The Potion of Liquid Flame shatters into roaring fire!', 'combat');
+      } else if (single.templateId === 'potion_toxic_gas') {
+        releaseGas(floor, landX, landY, 1, 8);
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#22c55e' });
+        this.addLog('A cloud of lethal toxic gas billows from the shattered flask!', 'combat');
+      } else if (single.templateId === 'potion_frost') {
+        frostBurst(floor, landX, landY, 1, hero, this.events);
+        this.addLog('Freezing mist erupts from the shattered Potion of Frost!', 'combat');
+      } else if (single.templateId === 'potion_purification') {
+        purifyArea(floor, landX, landY, 2);
+        this.addLog('Purifying vapors cleanse the surrounding air.', 'positive');
+      } else {
+        this.addLog(`The ${single.name} shatters harmlessly on the stone floor.`, 'info');
+      }
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    // Thrown weapon hits enemy!
+    if (hitEnemy) {
+      const surprise = hitEnemy.aiState === 'sleeping' || !hitEnemy.alerted || hasStatus(hero.statuses, 'invisibility');
+      const outcome = resolveHeroAttack(hero, hitEnemy, this.rng, {
+        surprise,
+        thrownItem: single.category === 'thrown' ? single : undefined,
+      });
+      this.events.emit({
+        type: 'attack',
+        attackerId: hero.id,
+        defenderId: hitEnemy.id,
+        damage: outcome.damage,
+        hit: outcome.hit,
+        surprise: outcome.surprise,
+        crit: outcome.crit,
+        x: hitEnemy.x,
+        y: hitEnemy.y,
+      });
+      if (outcome.hit) {
+        this.applyDamageToEnemy(hitEnemy, outcome.damage, single.name, false);
+        this.addLog(
+          `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
+          'combat'
+        );
+      } else {
+        this.addLog(`Your ${single.name} misses ${hitEnemy.name}.`, 'info');
+      }
+      // Wake target
+      hitEnemy.aiState = 'hunting';
+      hitEnemy.targetX = hero.x;
+      hitEnemy.targetY = hero.y;
+      hitEnemy.alerted = true;
+    }
+
+    // Thrown item lands on the floor (reusable!)
+    floor.groundItems.push({ x: landX, y: landY, item: single });
+    const cell = getTile(floor, landX, landY);
+    if (cell && (cell.type === TileType.TrapHidden || cell.type === TileType.TrapRevealed)) {
+      triggerTrap(floor, landX, landY, { isHero: false }, hero, this.rng, this.events, this.makeEnvCallbacks());
+    }
+
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public brewRecipe(recipeId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    if (!this.isNearAlchemyPot()) {
+      this.addLog('Stand next to an Alchemy Pot to brew recipes.', 'info');
+      return false;
+    }
+    const recipe = ALCHEMY_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return false;
+
+    // Check ingredients
+    const counts: Record<string, number> = {};
+    for (const tpl of recipe.ingredients) {
+      counts[tpl] = (counts[tpl] ?? 0) + 1;
+    }
+    for (const [tpl, need] of Object.entries(counts)) {
+      const have = this.state.hero.inventory
+        .filter((i) => i.templateId === tpl)
+        .reduce((sum, i) => sum + i.quantity, 0);
+      if (have < need) {
+        this.addLog('You lack the required ingredients for that recipe.', 'info');
+        return false;
+      }
+    }
+
+    // Consume ingredients
+    for (const [tpl, need] of Object.entries(counts)) {
+      let rem = need;
+      for (const item of [...this.state.hero.inventory]) {
+        if (item.templateId === tpl && rem > 0) {
+          const take = Math.min(rem, item.quantity);
+          this.consumeInventoryItem(item.id, take);
+          rem -= take;
+        }
+      }
+    }
+
+    const brewed = createItemFromTemplate(recipe.resultTemplateId, this.allocId(), {
+      quantity: recipe.resultQty,
+      identified: true,
+    });
+    this.identifyTemplate(recipe.resultTemplateId);
+    this.addItemToInventory(brewed);
+    this.addLog(`Brewed ${brewed.name} in the Alchemy Pot!`, 'positive');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public buyShopItem(index: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const entry = floor.shopItems[index];
+    if (!entry) return false;
+    if (this.state.hero.gold < entry.price) {
+      this.addLog(`Not enough gold (need ${entry.price}g).`, 'info');
+      return false;
+    }
+    this.state.hero.gold -= entry.price;
+    floor.shopItems.splice(index, 1);
+    this.addItemToInventory(entry.item);
+    this.addLog(`Purchased ${this.getDisplayName(entry.item)} for ${entry.price}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public sellItem(itemId: string): boolean {
+    if (this.state.status !== 'playing' || !this.isInShop()) return false;
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return false;
+    const item = hero.inventory[idx];
+    const price = Math.max(5, Math.round(item.value * 0.5 * (1 + item.level * 0.5)) * item.quantity);
+    hero.inventory.splice(idx, 1);
+    hero.gold += price;
+    this.addLog(`Sold ${this.getDisplayName(item)} for ${price}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public spendTalentPoint(talentId: 'hearty_meal' | 'arms_mastery' | 'iron_will'): boolean {
+    const hero = this.state.hero;
+    if (hero.talentPoints <= 0) return false;
+    const cur = hero.talents[talentId] ?? 0;
+    if (cur >= 2) return false;
+    hero.talents[talentId] = cur + 1;
+    hero.talentPoints--;
+    this.recalcHeroDerived();
+    this.addLog(`Learned Warrior talent: ${talentId.replace('_', ' ')} (Rank ${cur + 1}).`, 'positive');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public setQuickslot(slotIdx: number, itemId: string | null): void {
+    if (slotIdx < 0 || slotIdx >= 4) return;
+    this.state.hero.quickslots[slotIdx] = itemId;
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  // ---------------- PHASE 4: CLASS ABILITIES, WANDS, SUBCLASSES & QUESTS ----------------
+
+  public isNearQuestNpc(): boolean {
+    const npc = this.getFloor().questNpc;
+    if (!npc || npc.rewardClaimed) return false;
+    return chebyshev(this.state.hero.x, this.state.hero.y, npc.x, npc.y) <= 2;
+  }
+
+  public interactQuestNpc(rewardChoice?: 'weapon' | 'armor'): boolean {
+    const floor = this.getFloor();
+    const npc = floor.questNpc;
+    if (!npc || npc.rewardClaimed) return false;
+
+    if (!npc.accepted) {
+      npc.accepted = true;
+      // Check if Fetid Rat was already slain
+      if (!floor.enemies.some((e) => e.kind === npc.targetKind && e.hp > 0)) {
+        npc.completed = true;
+      }
+      this.addLog(
+        npc.completed
+          ? 'Sad Ghost: "You already slew the Fetid Rat! Please, choose a reward!"'
+          : 'Sad Ghost: "A foul Fetid Rat haunts this floor... slay it and I will reward you."',
+        'positive'
+      );
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+
+    if (npc.completed && rewardChoice) {
+      const reward = rewardChoice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor;
+      npc.rewardClaimed = true;
+      this.addItemToInventory(reward);
+      this.addLog(`Sad Ghost fades peacefully, leaving you ${this.getDisplayName(reward)}!`, 'loot');
+      this.syncMeta();
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+    return false;
+  }
+
+  public chooseSubclass(subclassId: Hero['subclass']): boolean {
+    const hero = this.state.hero;
+    if (hero.subclass !== 'none' || hero.level < 3) return false;
+    const def = HERO_CLASS_DEFS[hero.heroClass];
+    if (!def.subclasses.some((s) => s.id === subclassId)) return false;
+    hero.subclass = subclassId;
+    this.recalcHeroDerived();
+    const sub = def.subclasses.find((s) => s.id === subclassId)!;
+    this.addLog(`You embrace the path of the ${sub.name}!`, 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public activateCloak(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const cloak = hero.inventory.find((i) => i.templateId === 'cloak_of_shadows');
+    if (!cloak || (cloak.charges ?? 0) <= 0) {
+      this.addLog('Your Cloak of Shadows has no charges left.', 'info');
+      return false;
+    }
+    cloak.charges = (cloak.charges ?? 1) - 1;
+    applyStatus(hero.statuses, 'invisibility', 6, 1, 'cloak');
+    const prot = hero.talents['iron_will'] ?? 0;
+    if (prot > 0) {
+      hero.shield = Math.max(hero.shield, prot * 3);
+    }
+    this.addLog(`You vanish beneath the Cloak of Shadows (${cloak.charges}/${cloak.maxCharges} charges).`, 'positive');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public imbueStaff(wandId: string): boolean {
+    const hero = this.state.hero;
+    const staff = hero.equipment.weapon;
+    if (!staff || staff.templateId !== 'mages_staff') return false;
+    const wandIdx = hero.inventory.findIndex((i) => i.id === wandId && i.category === 'wand' && i.templateId.startsWith('wand_'));
+    if (wandIdx < 0) return false;
+    const [wand] = hero.inventory.splice(wandIdx, 1);
+    staff.imbuedWand = wand.templateId;
+    staff.level = Math.max(staff.level, wand.level);
+    staff.maxCharges = Math.max(staff.maxCharges ?? 4, (wand.maxCharges ?? 3) + 1);
+    staff.charges = staff.maxCharges;
+    this.addLog(`You imbue your Mage's Staff with ${wand.name}!`, 'positive');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public zapItem(itemId: string, tx: number, ty: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const item = this.findHeroItemById(itemId);
+    if (!item || !inBounds(floor, tx, ty)) return false;
+
+    const isBow = item.templateId === 'spirit_bow';
+    const isTome = item.templateId === 'holy_tome';
+    const isStaff = item.templateId === 'mages_staff';
+    const isWand = item.category === 'wand' || isStaff;
+    if (!isWand) return false;
+
+    if (!isBow && (item.charges ?? 0) <= 0) {
+      this.addLog(`${this.getDisplayName(item)} has no charges left!`, 'info');
+      return false;
+    }
+
+    // Cleric Holy Tome cast on self -> Shield of Light!
+    if (isTome && tx === hero.x && ty === hero.y) {
+      item.charges = (item.charges ?? 1) - 1;
+      const bonus = 6 + hero.level * 2 + (hero.talents['iron_will'] ?? 0) * 3;
+      hero.shield = Math.max(hero.shield, bonus);
+      this.addLog(`Shield of Light surrounds you with +${bonus} radiant barrier!`, 'positive');
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    const line = bresenhamLine(hero.x, hero.y, tx, ty);
+    let landX = hero.x;
+    let landY = hero.y;
+    let hitEnemy: Enemy | undefined;
+    for (let i = 1; i < line.length; i++) {
+      const pt = line[i];
+      const cell = getTile(floor, pt.x, pt.y);
+      if (!cell || isSolid(cell.type)) break;
+      landX = pt.x;
+      landY = pt.y;
+      const e = this.getEnemyAt(pt.x, pt.y);
+      if (e) {
+        hitEnemy = e;
+        break;
+      }
+    }
+
+    if (!isBow) {
+      item.charges = (item.charges ?? 1) - 1;
+      // Mage Backup Barrier talent on last charge
+      if (isStaff && item.charges === 0 && (hero.talents['iron_will'] ?? 0) > 0) {
+        hero.shield = Math.max(hero.shield, (hero.talents['iron_will'] ?? 0) * 4);
+      }
+    }
+
+    removeStatus(hero.statuses, 'invisibility');
+    const effectKind = isStaff ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
+    const beamColor =
+      effectKind === 'wand_fireblast'
+        ? '#f97316'
+        : effectKind === 'wand_frost'
+          ? '#38bdf8'
+          : effectKind === 'wand_lightning'
+            ? '#facc15'
+            : effectKind === 'wand_corruption'
+              ? '#a855f7'
+              : isTome
+                ? '#fde047'
+                : isBow
+                  ? '#4ade80'
+                  : '#60a5fa';
+
+    this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor });
+
+    if (effectKind === 'wand_fireblast') {
+      igniteArea(floor, landX, landY, 1);
+    } else if (effectKind === 'wand_frost') {
+      frostBurst(floor, landX, landY, 1, hero, this.events);
+    }
+
+    if (hitEnemy) {
+      const talentBonus = (hero.talents['arms_mastery'] ?? 0) * 2;
+      let dmg = 0;
+      if (isBow) {
+        const min = 2 + Math.floor(hero.level / 2);
+        const max = 6 + hero.level;
+        dmg = this.rng.normalInt(min, max) + talentBonus;
+        if (hero.subclass === 'sniper') {
+          dmg = Math.round(dmg * 1.35);
+        } else {
+          dmg = Math.max(1, dmg - this.rng.int(0, hitEnemy.dr));
+        }
+      } else if (isTome) {
+        dmg = this.rng.normalInt(4 + hero.level, 8 + hero.level * 2) + talentBonus;
+        if (hero.subclass === 'priest') {
+          dmg = Math.round(dmg * 1.5);
+          applyStatus(hitEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
+        }
+      } else {
+        const lvl = item.level;
+        dmg = this.rng.normalInt(3 + lvl * 2, 8 + lvl * 3) + talentBonus;
+        const standingWater = getTile(floor, hitEnemy.x, hitEnemy.y)?.type === TileType.Water;
+        if (effectKind === 'wand_frost' && standingWater) dmg = Math.round(dmg * 1.4);
+        if (effectKind === 'wand_lightning') {
+          if (standingWater) dmg = Math.round(dmg * 1.5);
+          // Arc lightning to adjacent enemies!
+          for (const other of [...floor.enemies]) {
+            if (other.id !== hitEnemy.id && other.hp > 0 && chebyshev(other.x, other.y, hitEnemy.x, hitEnemy.y) <= 2) {
+              this.applyDamageToEnemy(other, Math.max(1, Math.round(dmg * 0.6)), 'lightning arc', false);
+            }
+          }
+        }
+        if (effectKind === 'wand_corruption') {
+          applyStatus(hitEnemy.statuses, this.rng.pick(['weakness', 'vulnerable', 'terror']), 8, 1, 'corruption');
+        }
+        if (hero.subclass === 'warlock') {
+          applyStatus(hitEnemy.statuses, 'weakness', 8, 1, 'soul mark');
+        }
+      }
+
+      this.events.emit({
+        type: 'attack',
+        attackerId: hero.id,
+        defenderId: hitEnemy.id,
+        damage: dmg,
+        hit: true,
+        surprise: false,
+        crit: hero.subclass === 'sniper' || hero.subclass === 'priest',
+        x: hitEnemy.x,
+        y: hitEnemy.y,
+      });
+      hero.damageDealt += dmg;
+      this.applyDamageToEnemy(hitEnemy, dmg, item.name, false);
+      hitEnemy.aiState = 'hunting';
+      hitEnemy.targetX = hero.x;
+      hitEnemy.targetY = hero.y;
+      hitEnemy.alerted = true;
+      this.addLog(`${item.name} strikes ${hitEnemy.name} for ${dmg} damage!`, 'combat');
+    } else {
+      this.addLog(`You fire ${item.name} into the dungeon.`, 'info');
+    }
+
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  public useDuelistAbility(tx: number, ty: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    if (hero.heroClass !== 'duelist' || hero.weaponCharges <= 0) {
+      this.addLog('No Weapon Ability charges ready!', 'info');
+      return false;
+    }
+    const enemy = this.getEnemyAt(tx, ty);
+    if (!enemy) {
+      this.addLog('Target an enemy within range for your Weapon Ability.', 'info');
+      return false;
+    }
+    const dist = chebyshev(hero.x, hero.y, tx, ty);
+    const weapon = hero.equipment.weapon;
+    const isLunge = weapon?.templateId === 'rapier' || weapon?.templateId === 'dagger' || weapon?.templateId === 'dirk';
+    const maxRange = isLunge ? 2 : 1;
+    if (dist > maxRange) {
+      this.addLog(`Move closer (range ${maxRange}) to use your weapon ability!`, 'info');
+      return false;
+    }
+
+    hero.weaponCharges -= 1;
+    const bonus = 4 + (hero.talents['arms_mastery'] ?? 0) * 3;
+    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise: true });
+    const totalDmg = Math.max(2, outcome.damage + bonus);
+
+    this.events.emit({
+      type: 'attack',
+      attackerId: hero.id,
+      defenderId: enemy.id,
+      damage: totalDmg,
+      hit: true,
+      surprise: true,
+      crit: true,
+      x: enemy.x,
+      y: enemy.y,
+    });
+    hero.damageDealt += totalDmg;
+    this.applyDamageToEnemy(enemy, totalDmg, `${weapon?.name ?? 'Weapon'} Ability`, true);
+
+    const parry = hero.talents['iron_will'] ?? 0;
+    if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
+    if (hero.subclass === 'monk') {
+      hero.hp = Math.min(hero.maxHp, hero.hp + 4);
+      hero.shield = Math.max(hero.shield, 4);
+      this.events.emit({ type: 'heal', targetId: hero.id, amount: 4, x: hero.x, y: hero.y });
+    }
+
+    this.addLog(
+      `Duelist ${isLunge ? 'Lunge' : 'Weapon Strike'} devastates ${enemy.name} for ${totalDmg} damage!`,
+      'positive'
+    );
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  // ---------------- DEBUG MODE ----------------
+
+  public claimAmuletVictory(): void {
+    if (!this.state.hasAmulet) return;
+    this.state.status = 'victory';
+    this.addLog('You hold the Amulet of Yendor aloft and claim victory!', 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public beginAmuletAscent(): void {
+    if (!this.state.hasAmulet) return;
+    this.state.ascending = true;
+    this.addLog('The Amulet pulses with power! Ascend all the way back to Floor 1 to escape!', 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public debugJumpFloor(depth: number): void {
+    const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
+    if (!this.state.floors[clamped]) {
+      const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${clamped}`)) >>> 0;
+      this.state.floors[clamped] = generateFloor(
+        clamped,
+        nextSeed,
+        this.state.config.difficulty,
+        () => this.allocId()
+      );
+    }
+    this.state.currentDepth = clamped;
+    const f = this.state.floors[clamped];
+    this.state.hero.x = f.entrance.x;
+    this.state.hero.y = f.entrance.y;
+    this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, clamped);
+    this.initSchedulerForFloor(f);
+    this.recomputeFOV();
+    this.addLog(`[DEBUG] Warped to Floor ${clamped}.`, 'system');
+    this.syncMeta();
+    this.events.emit({ type: 'floor_changed', depth: clamped });
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public debugRevealFloor(): void {
+    const floor = this.getFloor();
+    for (const tile of floor.tiles) {
+      tile.explored = true;
+      if (tile.type === TileType.DoorSecret) tile.type = TileType.DoorClosed;
+      if (tile.type === TileType.TrapHidden) tile.type = TileType.TrapRevealed;
+    }
+    this.addLog('[DEBUG] Floor revealed.', 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public debugSpawnItem(templateId: string, level = 0): void {
+    if (!ITEM_TEMPLATES[templateId]) return;
+    const item = createItemFromTemplate(templateId, this.allocId(), { level, identified: true });
+    this.addItemToInventory(item);
+    this.addLog(`[DEBUG] Spawned ${this.getDisplayName(item)}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public debugSpawnEnemy(kind: EnemyKind): void {
+    const floor = this.getFloor();
+    const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
+    for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+    const pos = adjacentOpenTile(floor, this.state.hero.x, this.state.hero.y, occupied);
+    if (!pos) return;
+    const enemy = createEnemyFromTemplate(kind, this.allocId(), pos.x, pos.y, this.state.config.difficulty);
+    floor.enemies.push(enemy);
+    this.scheduler.add(enemy.id, this.state.time + 1);
+    this.addLog(`[DEBUG] Spawned ${enemy.name}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  public debugFullHeal(): void {
+    const h = this.state.hero;
+    h.hp = h.maxHp;
+    h.shield = h.maxShield;
+    h.hunger = 0;
+    h.statuses = [];
+    this.addLog('[DEBUG] Restored HP, Shield, and Satiety.', 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  // ---------------- INTERNAL MECHANICS ----------------
+
+  private drinkPotion(item: Item): boolean {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    this.consumeInventoryItem(item.id, 1);
+    this.identifyTemplate(item.templateId);
+    hero.itemsUsed++;
+
+    switch (item.templateId) {
+      case 'potion_healing': {
+        const heal = hero.maxHp;
+        hero.hp = hero.maxHp;
+        removeStatus(hero.statuses, 'poison');
+        removeStatus(hero.statuses, 'bleeding');
+        removeStatus(hero.statuses, 'crippled');
+        removeStatus(hero.statuses, 'weakness');
+        this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+        this.addLog('You drink a Potion of Healing! Your wounds close completely.', 'positive');
+        break;
+      }
+      case 'potion_strength': {
+        hero.strength += 1;
+        this.addLog(`Newfound vigor surges through you! Strength increased to ${hero.strength}.`, 'positive');
+        break;
+      }
+      case 'potion_invisibility': {
+        applyStatus(hero.statuses, 'invisibility', 20, 1, 'potion');
+        this.addLog('You fade from sight, becoming completely invisible!', 'positive');
+        break;
+      }
+      case 'potion_levitation': {
+        applyStatus(hero.statuses, 'levitation', 20, 1, 'potion');
+        this.addLog('You float gently above the dungeon floor!', 'positive');
+        break;
+      }
+      case 'potion_haste': {
+        applyStatus(hero.statuses, 'haste', 20, 1, 'potion');
+        this.addLog('Time seems to slow as your feet blur with haste!', 'positive');
+        break;
+      }
+      case 'potion_purification': {
+        purifyArea(floor, hero.x, hero.y, 2);
+        applyStatus(hero.statuses, 'magic_immunity', 20, 1, 'potion');
+        this.addLog('Clean air surrounds you, granting immunity to toxic gases.', 'positive');
+        break;
+      }
+      case 'potion_liquid_flame': {
+        igniteArea(floor, hero.x, hero.y, 1);
+        applyStatus(hero.statuses, 'burning', 4, 2, 'potion');
+        this.addLog('Ouch! You drank Liquid Flame and burst into fire!', 'danger');
+        break;
+      }
+      case 'potion_toxic_gas': {
+        releaseGas(floor, hero.x, hero.y, 1, 7);
+        this.addLog('Choking green vapors pour from the flask!', 'danger');
+        break;
+      }
+      case 'potion_frost': {
+        frostBurst(floor, hero.x, hero.y, 1, hero, this.events);
+        this.addLog('Bitter frost chills everything nearby!', 'info');
+        break;
+      }
+      case 'potion_shielding': {
+        const shield = 12 + hero.level * 3;
+        hero.shield = Math.max(hero.shield, shield);
+        this.addLog(`An arcane barrier absorbs up to ${shield} damage!`, 'positive');
+        break;
+      }
+    }
+
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  private readScroll(item: Item, targetItemId?: string): boolean {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    this.consumeInventoryItem(item.id, 1);
+    this.identifyTemplate(item.templateId);
+    hero.itemsUsed++;
+
+    switch (item.templateId) {
+      case 'scroll_upgrade': {
+        const target =
+          this.findHeroItemById(targetItemId) ??
+          hero.equipment.weapon ??
+          hero.equipment.armor ??
+          hero.equipment.ring;
+        if (target) {
+          target.level += 1;
+          target.identified = true;
+          if (target.cursed) {
+            target.cursed = false;
+            target.cursedKnown = true;
+          }
+          this.recalcHeroDerived();
+          this.addLog(`Your ${this.getDisplayName(target)} glows with golden power!`, 'positive');
+        } else {
+          this.addLog('The Scroll of Upgrade fades with no gear to empower.', 'info');
+        }
+        break;
+      }
+      case 'scroll_identify': {
+        const target =
+          this.findHeroItemById(targetItemId) ??
+          hero.inventory.find((i) => !this.isItemIdentified(i)) ??
+          hero.equipment.weapon;
+        if (target) {
+          target.identified = true;
+          target.cursedKnown = true;
+          if (target.category === 'potion' || target.category === 'scroll') {
+            this.identifyTemplate(target.templateId);
+          }
+          this.addLog(`Identified: ${this.getDisplayName(target)}.`, 'positive');
+        } else {
+          this.addLog('All your items are already identified.', 'info');
+        }
+        break;
+      }
+      case 'scroll_remove_curse': {
+        let cleansed = 0;
+        const all = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory];
+        for (const it of all) {
+          if (it?.cursed) {
+            it.cursed = false;
+            it.cursedKnown = true;
+            cleansed++;
+          }
+        }
+        this.addLog(
+          cleansed > 0
+            ? `A cleansing light banishes ${cleansed} curse${cleansed > 1 ? 's' : ''} from your gear!`
+            : 'A gentle chime echoes — none of your items were cursed.',
+          'positive'
+        );
+        break;
+      }
+      case 'scroll_magic_mapping': {
+        for (const tile of floor.tiles) {
+          tile.explored = true;
+          if (tile.type === TileType.DoorSecret) tile.type = TileType.DoorClosed;
+          if (tile.type === TileType.TrapHidden) tile.type = TileType.TrapRevealed;
+        }
+        this.addLog('The entire floor layout burns into your mind!', 'positive');
+        break;
+      }
+      case 'scroll_teleport': {
+        const safe: { x: number; y: number }[] = [];
+        for (let y = 1; y < floor.height - 1; y++) {
+          for (let x = 1; x < floor.width - 1; x++) {
+            const c = floor.tiles[y * floor.width + x];
+            if (c.type === TileType.Floor && !this.getEnemyAt(x, y) && !(x === hero.x && y === hero.y)) {
+              safe.push({ x, y });
+            }
+          }
+        }
+        if (safe.length > 0) {
+          const dest = this.rng.pick(safe);
+          const ox = hero.x;
+          const oy = hero.y;
+          hero.x = dest.x;
+          hero.y = dest.y;
+          this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: dest.x, toY: dest.y });
+          this.addLog('In a blink of arcane light, you teleport across the floor!', 'positive');
+        }
+        break;
+      }
+      case 'scroll_terror': {
+        let affected = 0;
+        for (const e of this.getVisibleEnemies()) {
+          applyStatus(e.statuses, 'terror', 12, 1, 'scroll');
+          e.aiState = 'fleeing';
+          affected++;
+        }
+        this.addLog(`A wave of dread sends ${affected} nearby foe${affected === 1 ? '' : 's'} fleeing!`, 'positive');
+        break;
+      }
+      case 'scroll_lullaby': {
+        for (const e of this.getVisibleEnemies()) {
+          e.aiState = 'sleeping';
+          e.pumpedUp = 0;
+        }
+        this.addLog('A soothing melody lulls nearby enemies to sleep.', 'positive');
+        break;
+      }
+      case 'scroll_rage': {
+        this.alertFloor(hero.x, hero.y);
+        for (const e of this.getVisibleEnemies()) {
+          applyStatus(e.statuses, 'vulnerable', 10, 1, 'rage');
+        }
+        this.addLog('A furious war cry echoes through the dungeon!', 'combat');
+        break;
+      }
+      case 'scroll_enchantment': {
+        const w = hero.equipment.weapon;
+        if (w) {
+          w.enchant = this.rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric']);
+          w.identified = true;
+          this.addLog(`Your ${this.getDisplayName(w)} shimmers with elemental power!`, 'positive');
+        } else {
+          this.addLog('Equip a weapon first to enchant it.', 'info');
+        }
+        break;
+      }
+    }
+
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  private attackEnemy(enemy: Enemy): boolean {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const heroCell = getTile(floor, hero.x, hero.y);
+    const enemyCell = getTile(floor, enemy.x, enemy.y);
+
+    // Surprise attack if enemy was asleep, unalerted, hero invisible, or enemy just walked into an open doorway!
+    const surprise =
+      enemy.aiState === 'sleeping' ||
+      !enemy.alerted ||
+      hasStatus(hero.statuses, 'invisibility') ||
+      enemyCell?.type === TileType.DoorOpen ||
+      heroCell?.type === TileType.HighGrass;
+
+    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
+    this.events.emit({
+      type: 'attack',
+      attackerId: hero.id,
+      defenderId: enemy.id,
+      damage: outcome.damage,
+      hit: outcome.hit,
+      surprise: outcome.surprise,
+      crit: outcome.crit,
+      x: enemy.x,
+      y: enemy.y,
+    });
+
+    if (!outcome.hit) {
+      hero.comboCount = 0;
+      this.addLog(`You missed ${enemy.name}.`, 'info');
+    } else {
+      hero.damageDealt += outcome.damage;
+      if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
+      if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
+        const st = hero.equipment.weapon;
+        st.charges = Math.min(st.maxCharges ?? 4, (st.charges ?? 0) + 1);
+      }
+      if (hero.subclass === 'warlock' && hasStatus(enemy.statuses, 'weakness')) {
+        const siphon = Math.max(1, Math.round(outcome.damage * 0.35));
+        hero.hp = Math.min(hero.maxHp, hero.hp + siphon);
+        hero.hunger = Math.max(0, hero.hunger - 15);
+        this.events.emit({ type: 'heal', targetId: hero.id, amount: siphon, x: hero.x, y: hero.y });
+      }
+      if (hero.subclass === 'paladin') {
+        hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 2);
+      }
+      this.applyDamageToEnemy(enemy, outcome.damage, hero.equipment.weapon?.name ?? 'fists', true);
+      const tags = [outcome.surprise ? 'surprise!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
+      this.addLog(
+        `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
+        outcome.surprise ? 'positive' : 'combat'
+      );
+    }
+
+    if (enemy.hp > 0) {
+      enemy.aiState = 'hunting';
+      enemy.targetX = hero.x;
+      enemy.targetY = hero.y;
+      enemy.alerted = true;
+    }
+
+    this.finishHeroAction(getHeroAttackDelay(hero));
+    return true;
+  }
+
+  private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
+    const floor = this.getFloor();
+    enemy.hp -= amount;
+    this.events.emit({ type: 'damage', targetId: enemy.id, amount, source, x: enemy.x, y: enemy.y });
+
+    // Swarm of Flies splits when hit by melee!
+    if (isMelee && enemy.kind === 'swarm' && enemy.hp >= 6 && (enemy.splitCount ?? 0) < 2) {
+      const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
+      for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+      const spot = adjacentOpenTile(floor, enemy.x, enemy.y, occupied);
+      if (spot) {
+        const halfHp = Math.floor(enemy.hp / 2);
+        enemy.hp -= halfHp;
+        enemy.splitCount = (enemy.splitCount ?? 0) + 1;
+        const clone = createEnemyFromTemplate('swarm', this.allocId(), spot.x, spot.y, this.state.config.difficulty);
+        clone.hp = halfHp;
+        clone.maxHp = enemy.maxHp;
+        clone.splitCount = enemy.splitCount;
+        clone.aiState = 'hunting';
+        clone.alerted = true;
+        floor.enemies.push(clone);
+        this.scheduler.add(clone.id, this.state.time + 1);
+        this.addLog('The Swarm of Flies splits in two!', 'combat');
+      }
+    }
+
+    // Fetid Rat releases toxic gas when struck!
+    if (enemy.kind === 'fetid_rat' && enemy.hp > 0 && this.rng.chance(0.5)) {
+      releaseGas(floor, enemy.x, enemy.y, 1, 5);
+    }
+
+    // Dwarf King summons undead dwarf retainers when damaged!
+    if (enemy.kind === 'dwarf_king' && enemy.hp > 0 && floor.enemies.length < 4 && this.rng.chance(0.28)) {
+      const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
+      for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+      const spot = adjacentOpenTile(floor, enemy.x, enemy.y, occupied);
+      if (spot) {
+        const ghoul = createEnemyFromTemplate('dwarf_ghoul', this.allocId(), spot.x, spot.y, this.state.config.difficulty);
+        ghoul.aiState = 'hunting';
+        ghoul.alerted = true;
+        floor.enemies.push(ghoul);
+        this.scheduler.add(ghoul.id, this.state.time + 1);
+        this.addLog('The King of Dwarves summons an undead Dwarven Ghoul!', 'boss');
+      }
+    }
+
+    if (enemy.hp <= 0) {
+      this.handleEnemyDeath(enemy);
+    }
+  }
+
+  private handleEnemyDeath(enemy: Enemy): void {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    this.scheduler.remove(enemy.id);
+    floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
+    hero.kills++;
+    this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+
+    // Award EXP if hero is not overleveled
+    if (hero.level <= enemy.maxLvl) {
+      hero.exp += enemy.exp;
+      this.addLog(`You defeated ${enemy.name} (+${enemy.exp} XP).`, enemy.isBoss ? 'boss' : 'positive');
+      while (hero.exp >= hero.expToNext) {
+        hero.exp -= hero.expToNext;
+        hero.level++;
+        hero.maxHp += 5;
+        hero.hp = Math.min(hero.maxHp, hero.hp + 5);
+        hero.attackSkill += 1;
+        hero.defenseSkill += 1;
+        hero.expToNext = 5 + hero.level * 5;
+        hero.talentPoints += 1;
+        this.recalcHeroDerived();
+        this.events.emit({ type: 'level_up', level: hero.level, x: hero.x, y: hero.y });
+        this.addLog(`Level Up! You reached Level ${hero.level} (+5 Max HP, +1 Talent Point).`, 'positive');
+      }
+    } else {
+      this.addLog(`You defeated ${enemy.name}.`, 'positive');
+    }
+
+    // Loot drops
+    if (enemy.kind === 'gnoll' && this.rng.chance(0.6)) {
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(12, 30) }),
+      });
+    } else if (enemy.kind === 'crab' && this.rng.chance(0.4)) {
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('mystery_meat', this.allocId()),
+      });
+    } else if (enemy.kind === 'swarm' && this.rng.chance(0.25)) {
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('potion_healing', this.allocId()),
+      });
+    }
+
+    // Sad Ghost Quest completion check
+    if (floor.questNpc && !floor.questNpc.completed && enemy.kind === floor.questNpc.targetKind) {
+      floor.questNpc.completed = true;
+      this.addLog('You slew the Fetid Rat! Return to the Sad Ghost for your reward.', 'positive');
+    }
+
+    // Skeleton death bone-shrapnel explosion!
+    if (enemy.kind === 'skeleton' && chebyshev(enemy.x, enemy.y, hero.x, hero.y) <= 1) {
+      const boom = this.rng.int(3, 8);
+      this.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#e2e8f0' });
+      this.damageHero(boom, 'skeleton bone explosion');
+      this.addLog(`The Skeleton explodes into sharp bones for ${boom} damage!`, 'danger');
+    }
+
+    // Any Regional Boss Defeated (Floors 5, 10, 15, 20, 25)!
+    if (enemy.isBoss && floor.depth % 5 === 0) {
+      floor.bossDefeated = true;
+      for (const cell of floor.tiles) {
+        if (cell.type === TileType.BossExitLocked) {
+          cell.type = TileType.DoorOpen;
+        }
+      }
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: 100 + floor.depth * 20 }),
+      });
+      this.addLog(
+        floor.depth === 25
+          ? 'Yog-Dzewa shatters into cosmic dust! The chamber holding the Amulet of Yendor is unsealed!'
+          : `${enemy.name} is vanquished! The exit to the next region is now unsealed!`,
+        'boss'
+      );
+    }
+  }
+
+  private damageHero(amount: number, source: string): void {
+    const hero = this.state.hero;
+    if (amount <= 0 || this.state.status !== 'playing') return;
+    hero.hp = Math.max(0, hero.hp - amount);
+    hero.damageTaken += amount;
+    if (hero.subclass === 'berserker') {
+      hero.rage = Math.min(30, hero.rage + Math.max(2, amount));
+    }
+    this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444' });
+
+    if (hero.hp <= 0) {
+      this.state.status = 'dead';
+      this.state.causeOfDeath = `Slain by ${source} on Floor ${this.state.currentDepth}`;
+      this.events.emit({ type: 'death', actorId: hero.id, x: hero.x, y: hero.y, isHero: true });
+      this.addLog(`You were killed by ${source}...`, 'danger');
+    }
+  }
+
+  private finishHeroAction(cost: number): void {
+    const hero = this.state.hero;
+    this.scheduler.spend(hero.id, cost);
+    this.state.turn += 1;
+
+    // Advance simulation until it is the hero's turn again (or hero dies)
+    const floor = this.getFloor();
+    const prevIntTime = Math.floor(this.state.time);
+    let safety = 0;
+
+    while (this.state.status === 'playing' && safety < 250) {
+      safety++;
+      const next = this.scheduler.peekNext(hero.id);
+      if (!next) break;
+      this.state.time = next.nextTime;
+
+      if (next.actorId === hero.id) {
+        break;
+      }
+
+      const enemy = floor.enemies.find((e) => e.id === next.actorId);
+      if (!enemy || enemy.hp <= 0) {
+        this.scheduler.remove(next.actorId);
+        continue;
+      }
+
+      // Tick enemy statuses once per action
+      const standingWater = getTile(floor, enemy.x, enemy.y)?.type === TileType.Water;
+      const stTick = tickStatuses(enemy.statuses, standingWater, 1);
+      if (stTick.damage > 0) {
+        this.applyDamageToEnemy(enemy, stTick.damage, stTick.damageSource, false);
+        if (enemy.hp <= 0) continue;
+      }
+
+      const res = runEnemyTurn(enemy, floor, hero, this.rng, this.events, this.makeEnvCallbacks());
+      this.scheduler.spend(enemy.id, res.timeSpent);
+    }
+
+    // World ticks for each full turn unit elapsed
+    const newIntTime = Math.floor(this.state.time);
+    const fullTurns = Math.max(1, newIntTime - prevIntTime);
+    for (let t = 0; t < fullTurns && this.state.status === 'playing'; t++) {
+      this.tickHeroSurvivalAndWorld();
+    }
+
+    this.recomputeFOV();
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  private tickHeroSurvivalAndWorld(): void {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const standingWater = getTile(floor, hero.x, hero.y)?.type === TileType.Water;
+
+    // Hero statuses
+    const tick = tickStatuses(hero.statuses, standingWater, 1);
+    if (tick.heal > 0 && hero.hp < hero.maxHp) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + tick.heal);
+      this.events.emit({ type: 'heal', targetId: hero.id, amount: tick.heal, x: hero.x, y: hero.y });
+    }
+    if (tick.damage > 0) {
+      this.damageHero(tick.damage, tick.damageSource);
+      if (this.state.status !== 'playing') return;
+    }
+
+    // Hunger & starvation
+    const prevHunger = hero.hunger;
+    hero.hunger = Math.min(450, hero.hunger + 1);
+    if (prevHunger < 300 && hero.hunger >= 300) {
+      this.addLog('You are getting hungry.', 'info');
+    } else if (prevHunger < 450 && hero.hunger >= 450) {
+      this.addLog('You are starving! Eat food soon.', 'danger');
+    }
+
+    if (hero.hunger >= 450) {
+      // Starvation damage every 10 turns
+      if (this.state.turn % 10 === 0) {
+        this.damageHero(1, 'starvation');
+        if (this.state.status !== 'playing') return;
+      }
+    } else if (hero.hp < hero.maxHp && this.state.turn % 10 === 0) {
+      // Natural regeneration when not starving
+      hero.hp = Math.min(hero.maxHp, hero.hp + 1);
+    }
+
+    // Warrior Broken Seal shield recharge
+    if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
+      hero.shieldRegenAccum += 1;
+      if (hero.shieldRegenAccum >= 12) {
+        hero.shieldRegenAccum = 0;
+        hero.shield = Math.min(hero.maxShield, hero.shield + 1);
+      }
+    }
+
+    // Passive recharge for Wands, Mage's Staff, Cloak of Shadows, Holy Tome, and Duelist Weapon Charges
+    const rechargeable: Item[] = [
+      ...(hero.equipment.weapon?.maxCharges ? [hero.equipment.weapon] : []),
+      ...hero.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
+    ];
+    for (const rItem of rechargeable) {
+      if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
+        rItem.chargeAccum = (rItem.chargeAccum ?? 0) + 1;
+        const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
+        if (rItem.chargeAccum >= rate) {
+          rItem.chargeAccum = 0;
+          rItem.charges = (rItem.charges ?? 0) + 1;
+        }
+      }
+    }
+    if (hero.heroClass === 'duelist' && hero.weaponCharges < hero.maxWeaponCharges) {
+      hero.weaponChargeAccum += 1;
+      const rate = hero.subclass === 'champion' ? 7 : 10;
+      if (hero.weaponChargeAccum >= rate) {
+        hero.weaponChargeAccum = 0;
+        hero.weaponCharges += 1;
+      }
+    }
+    if (hero.rage > 0 && this.state.turn % 3 === 0) {
+      hero.rage = Math.max(0, hero.rage - 1);
+    }
+
+    // Environment tick (fire spread, gas diffusion, tile hazards)
+    tickEnvironment(floor, hero, this.rng, this.events, this.makeEnvCallbacks());
+  }
+
+  private makeEnvCallbacks(): EnvDamageCallback {
+    return {
+      damageHero: (amount, source) => this.damageHero(amount, source),
+      damageEnemy: (enemy, amount, source) => this.applyDamageToEnemy(enemy, amount, source, false),
+      alertFloor: (x, y) => this.alertFloor(x, y),
+      addLog: (text, tone) => this.addLog(text, tone ?? 'info'),
+    };
+  }
+
+  private alertFloor(x: number, y: number): void {
+    const floor = this.getFloor();
+    for (const e of floor.enemies) {
+      if (chebyshev(e.x, e.y, x, y) <= 14) {
+        e.aiState = 'investigating';
+        e.targetX = x;
+        e.targetY = y;
+        e.alerted = true;
+      }
+    }
+  }
+
+  private pickupItemsAt(x: number, y: number): void {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const remaining = [];
+    for (const gi of floor.groundItems) {
+      if (gi.x === x && gi.y === y) {
+        if (gi.item.category === 'gold') {
+          hero.gold += gi.item.quantity;
+          this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold` });
+          this.addLog(`Picked up ${gi.item.quantity} gold.`, 'loot');
+        } else {
+          this.addItemToInventory(gi.item);
+          const name = this.getDisplayName(gi.item);
+          this.events.emit({ type: 'item_pickup', x, y, itemName: name });
+          this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
+          if (gi.item.templateId === 'amulet_of_yendor') {
+            this.state.hasAmulet = true;
+            this.addLog('You hold the Amulet of Yendor! Claim Victory now or ascend back to Floor 1!', 'boss');
+          }
+        }
+      } else {
+        remaining.push(gi);
+      }
+    }
+    floor.groundItems = remaining;
+  }
+
+  private addItemToInventory(item: Item): void {
+    const hero = this.state.hero;
+    if (item.stackable) {
+      const existing = hero.inventory.find(
+        (i) => i.templateId === item.templateId && i.keyDepth === item.keyDepth
+      );
+      if (existing) {
+        existing.quantity += item.quantity;
+        return;
+      }
+    }
+    hero.inventory.push(item);
+  }
+
+  private consumeInventoryItem(itemId: string, qty: number): void {
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return;
+    const item = hero.inventory[idx];
+    item.quantity -= qty;
+    if (item.quantity <= 0) {
+      hero.inventory.splice(idx, 1);
+      hero.quickslots = hero.quickslots.map((q) => (q === itemId ? null : q));
+    }
+  }
+
+  private takeOneFromInventory(itemId: string): Item | null {
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return null;
+    const item = hero.inventory[idx];
+    if (item.quantity <= 1) {
+      hero.inventory.splice(idx, 1);
+      hero.quickslots = hero.quickslots.map((q) => (q === itemId ? null : q));
+      return item;
+    }
+    item.quantity -= 1;
+    return { ...item, id: this.allocId(), quantity: 1 };
+  }
+
+  private findHeroItemById(id?: string): Item | undefined {
+    if (!id) return undefined;
+    const h = this.state.hero;
+    if (h.equipment.weapon?.id === id) return h.equipment.weapon;
+    if (h.equipment.armor?.id === id) return h.equipment.armor;
+    if (h.equipment.ring?.id === id) return h.equipment.ring;
+    return h.inventory.find((i) => i.id === id);
+  }
+
+  private identifyTemplate(templateId: string): void {
+    if (!this.state.identifiedTemplates.includes(templateId)) {
+      this.state.identifiedTemplates.push(templateId);
+    }
+  }
+
+  private recalcHeroDerived(): void {
+    const hero = this.state.hero;
+    const ironWill = hero.talents['iron_will'] ?? 0;
+    const sealBase = hero.equipment.armor?.hasSeal
+      ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
+      : 0;
+    hero.maxShield = sealBase;
+    if (hero.equipment.armor?.hasSeal) {
+      hero.shield = Math.min(hero.shield, hero.maxShield);
+    }
+    if (hero.heroClass === 'duelist') {
+      hero.maxWeaponCharges = hero.subclass === 'champion' ? 4 : 2;
+    }
+  }
+}

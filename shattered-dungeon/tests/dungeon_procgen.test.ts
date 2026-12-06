@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { generateSewerFloor, validateFloor } from '../src/core/dungeon';
+import { hashSeed } from '../src/core/rng';
+import { TileType } from '../src/core/types';
+
+describe('Procedural Sewer Dungeon Generation', () => {
+  it('reproduces identical layouts for identical seeds', () => {
+    let idA = 1;
+    let idB = 1;
+    const f1 = generateSewerFloor(2, hashSeed('DET-SEED-42'), 'normal', () => `a_${idA++}`);
+    const f2 = generateSewerFloor(2, hashSeed('DET-SEED-42'), 'normal', () => `a_${idB++}`);
+
+    expect(f1.tiles.map((t) => t.type)).toEqual(f2.tiles.map((t) => t.type));
+    expect(f1.entrance).toEqual(f2.entrance);
+    expect(f1.exit).toEqual(f2.exit);
+    expect(f1.enemies.map((e) => [e.kind, e.x, e.y])).toEqual(f2.enemies.map((e) => [e.kind, e.x, e.y]));
+    expect(f1.groundItems.map((g) => [g.item.templateId, g.x, g.y])).toEqual(
+      f2.groundItems.map((g) => [g.item.templateId, g.x, g.y])
+    );
+  });
+
+  it('validates 1,000 generated floors across all 25 depths & 5 regions with zero unreachable exits or keys', () => {
+    const bossByDepth: Record<number, string> = {
+      5: 'goo',
+      10: 'tengu',
+      15: 'dm300',
+      20: 'dwarf_king',
+      25: 'yog_dzewa',
+    };
+    for (let i = 0; i < 1000; i++) {
+      const depth = (i % 25) + 1;
+      let seq = 1;
+      const floor = generateSewerFloor(depth, hashSeed(`SEED-25-${i}`), 'normal', () => `e_${seq++}`);
+      const res = validateFloor(floor);
+      expect(res.valid, `Seed ${i} depth ${depth} failed: ${res.reason}`).toBe(true);
+      if (depth % 5 === 0) {
+        expect(floor.enemies.some((e) => e.isBoss && e.kind === bossByDepth[depth])).toBe(true);
+        expect(floor.tiles.some((t) => t.type === TileType.BossExitLocked)).toBe(true);
+      }
+    }
+  });
+});

@@ -1,0 +1,203 @@
+import { TileType, type DungeonFloor } from './types';
+
+export function isOpaque(tile: TileType): boolean {
+  return (
+    tile === TileType.Void ||
+    tile === TileType.Wall ||
+    tile === TileType.DoorClosed ||
+    tile === TileType.DoorLocked ||
+    tile === TileType.DoorSecret ||
+    tile === TileType.HighGrass ||
+    tile === TileType.Barricade ||
+    tile === TileType.BossExitLocked
+  );
+}
+
+export function isPassable(tile: TileType, levitating = false): boolean {
+  if (
+    tile === TileType.Void ||
+    tile === TileType.Wall ||
+    tile === TileType.DoorLocked ||
+    tile === TileType.DoorSecret ||
+    tile === TileType.Barricade ||
+    tile === TileType.Statue ||
+    tile === TileType.BossExitLocked
+  ) {
+    return false;
+  }
+  if (tile === TileType.Chasm && !levitating) {
+    return false;
+  }
+  return true;
+}
+
+export function isSolid(tile: TileType): boolean {
+  return (
+    tile === TileType.Void ||
+    tile === TileType.Wall ||
+    tile === TileType.DoorLocked ||
+    tile === TileType.DoorSecret ||
+    tile === TileType.Barricade ||
+    tile === TileType.Statue ||
+    tile === TileType.BossExitLocked
+  );
+}
+
+export function inBounds(floor: DungeonFloor, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < floor.width && y < floor.height;
+}
+
+export function getTile(floor: DungeonFloor, x: number, y: number) {
+  if (!inBounds(floor, x, y)) return null;
+  return floor.tiles[y * floor.width + x];
+}
+
+const OCTANT_TRANSFORMS: readonly [number, number, number, number][] = [
+  [1, 0, 0, 1],
+  [0, 1, 1, 0],
+  [0, -1, 1, 0],
+  [-1, 0, 0, 1],
+  [-1, 0, 0, -1],
+  [0, -1, -1, 0],
+  [0, 1, -1, 0],
+  [1, 0, 0, -1],
+];
+
+/**
+ * Recursive shadowcasting FOV.
+ * Marks visible tiles on the floor and marks newly seen tiles as explored.
+ */
+export function computeFOV(
+  floor: DungeonFloor,
+  originX: number,
+  originY: number,
+  radius: number,
+  markExplored = true
+): Set<number> {
+  const visible = new Set<number>();
+  const r2 = radius * radius;
+
+  const mark = (x: number, y: number) => {
+    if (!inBounds(floor, x, y)) return;
+    const idx = y * floor.width + x;
+    visible.add(idx);
+  };
+
+  mark(originX, originY);
+
+  const castLight = (
+    row: number,
+    startSlope: number,
+    endSlope: number,
+    xx: number,
+    xy: number,
+    yx: number,
+    yy: number
+  ) => {
+    if (startSlope < endSlope) return;
+    let nextStart = startSlope;
+
+    for (let j = row; j <= radius; j++) {
+      let blocked = false;
+      for (let dx = -j, dy = -j; dx <= 0; dx++) {
+        const lSlope = (dx - 0.5) / (dy + 0.5);
+        const rSlope = (dx + 0.5) / (dy - 0.5);
+        if (rSlope > nextStart) continue;
+        if (lSlope < endSlope) break;
+
+        const mapX = originX + dx * xx + dy * xy;
+        const mapY = originY + dx * yx + dy * yy;
+        if (!inBounds(floor, mapX, mapY)) continue;
+
+        if (dx * dx + dy * dy <= r2) {
+          mark(mapX, mapY);
+        }
+
+        const cell = floor.tiles[mapY * floor.width + mapX];
+        const opaque = isOpaque(cell.type);
+
+        if (blocked) {
+          if (opaque) {
+            nextStart = rSlope;
+          } else {
+            blocked = false;
+            startSlope = nextStart;
+          }
+        } else if (opaque && j < radius) {
+          blocked = true;
+          castLight(j + 1, startSlope, lSlope, xx, xy, yx, yy);
+          nextStart = rSlope;
+        }
+      }
+      if (blocked) break;
+    }
+  };
+
+  for (const [xx, xy, yx, yy] of OCTANT_TRANSFORMS) {
+    castLight(1, 1.0, 0.0, xx, xy, yx, yy);
+  }
+
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const isVis = visible.has(i);
+    floor.tiles[i].visible = isVis;
+    if (isVis && markExplored) {
+      floor.tiles[i].explored = true;
+    }
+  }
+
+  return visible;
+}
+
+/** Bresenham line between (x0, y0) and (x1, y1), inclusive. */
+export function bresenhamLine(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): { x: number; y: number }[] {
+  const points: { x: number; y: number }[] = [];
+  let cx = x0;
+  let cy = y0;
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+
+  while (true) {
+    points.push({ x: cx, y: cy });
+    if (cx === x1 && cy === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+  }
+  return points;
+}
+
+/** True if there is an unobstructed line of sight between (x0,y0) and (x1,y1). */
+export function hasLineOfSight(
+  floor: DungeonFloor,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  maxRange = 12
+): boolean {
+  if (Math.hypot(x1 - x0, y1 - y0) > maxRange) return false;
+  const pts = bresenhamLine(x0, y0, x1, y1);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const cell = getTile(floor, pts[i].x, pts[i].y);
+    if (!cell || isOpaque(cell.type)) return false;
+  }
+  return true;
+}
+
+export function chebyshev(x0: number, y0: number, x1: number, y1: number): number {
+  return Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+}

@@ -1,0 +1,257 @@
+import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero, type TrapKind } from './types';
+import { getTile, inBounds, isSolid } from './fov';
+import type { SeededRNG } from './rng';
+import type { EventBus } from './events';
+import { applyStatus, hasStatus, removeStatus } from './status';
+
+export interface EnvDamageCallback {
+  damageHero: (amount: number, source: string) => void;
+  damageEnemy: (enemy: Enemy, amount: number, source: string) => void;
+  alertFloor: (x: number, y: number) => void;
+  addLog: (text: string, tone?: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system') => void;
+}
+
+/**
+ * Spreads fire across flammable tiles, diffuses toxic/paralytic gases,
+ * and applies tile hazards to hero and enemies.
+ */
+export function tickEnvironment(
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback
+): void {
+  const { width, height, tiles } = floor;
+  const newFires: number[] = [];
+  const nextToxic = new Float32Array(tiles.length);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      const cell = tiles[idx];
+
+      // Fire simulation
+      if (cell.fire > 0) {
+        if (cell.type === TileType.Water) {
+          cell.fire = 0;
+        } else {
+          // Spread to adjacent flammable tiles
+          for (const d of DIRS_4) {
+            const nx = x + d.dx;
+            const ny = y + d.dy;
+            if (!inBounds(floor, nx, ny)) continue;
+            const nIdx = ny * width + nx;
+            const nCell = tiles[nIdx];
+            const flammable =
+              nCell.type === TileType.HighGrass ||
+              nCell.type === TileType.Grass ||
+              nCell.type === TileType.DoorClosed ||
+              nCell.type === TileType.DoorOpen ||
+              nCell.type === TileType.Barricade;
+            if (flammable && nCell.fire === 0 && rng.chance(0.55)) {
+              newFires.push(nIdx);
+            }
+          }
+
+          cell.fire -= 1;
+          if (cell.fire <= 0) {
+            if (
+              cell.type === TileType.HighGrass ||
+              cell.type === TileType.Grass ||
+              cell.type === TileType.Barricade
+            ) {
+              cell.type = TileType.Embers;
+            } else if (cell.type === TileType.DoorClosed || cell.type === TileType.DoorOpen) {
+              cell.type = TileType.Embers;
+            }
+          }
+        }
+      }
+
+      // Toxic gas diffusion
+      if (cell.toxicGas > 0.25) {
+        const stay = cell.toxicGas * 0.55;
+        nextToxic[idx] += stay;
+        const spread = (cell.toxicGas * 0.35) / 4;
+        for (const d of DIRS_4) {
+          const nx = x + d.dx;
+          const ny = y + d.dy;
+          if (!inBounds(floor, nx, ny)) continue;
+          const nIdx = ny * width + nx;
+          if (!isSolid(tiles[nIdx].type) && tiles[nIdx].type !== TileType.DoorClosed) {
+            nextToxic[nIdx] += spread;
+          }
+        }
+      }
+    }
+  }
+
+  for (const idx of newFires) {
+    tiles[idx].fire = Math.max(tiles[idx].fire, 3);
+  }
+  for (let i = 0; i < tiles.length; i++) {
+    tiles[i].toxicGas = nextToxic[i] > 0.35 ? Math.min(10, nextToxic[i]) : 0;
+  }
+
+  // Apply tile hazards to Hero
+  const heroCell = getTile(floor, hero.x, hero.y);
+  if (heroCell) {
+    if (heroCell.fire > 0 && !hasStatus(hero.statuses, 'burning')) {
+      applyStatus(hero.statuses, 'burning', 4, 2, 'fire');
+      events.emit({ type: 'status_applied', targetId: hero.id, kind: 'burning', x: hero.x, y: hero.y });
+    }
+    if (heroCell.toxicGas > 0.8 && !hasStatus(hero.statuses, 'magic_immunity')) {
+      const dmg = Math.max(1, Math.round(1 + floor.depth * 0.4));
+      cb.damageHero(dmg, 'toxic gas');
+    }
+  }
+
+  // Apply tile hazards to Enemies
+  for (const enemy of [...floor.enemies]) {
+    if (enemy.hp <= 0) continue;
+    const cell = getTile(floor, enemy.x, enemy.y);
+    if (!cell) continue;
+    if (cell.fire > 0) {
+      applyStatus(enemy.statuses, 'burning', 4, 2, 'fire');
+    }
+    if (cell.toxicGas > 0.8) {
+      const dmg = Math.max(1, Math.round(1 + floor.depth * 0.5));
+      cb.damageEnemy(enemy, dmg, 'toxic gas');
+    }
+  }
+}
+
+export function triggerTrap(
+  floor: DungeonFloor,
+  x: number,
+  y: number,
+  target: { isHero: boolean; enemy?: Enemy },
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback
+): void {
+  const cell = getTile(floor, x, y);
+  if (!cell || !cell.trap || cell.trap.triggered) return;
+
+  const kind: TrapKind = cell.trap.kind;
+  cell.trap.triggered = true;
+  cell.type = TileType.TrapTriggered;
+  events.emit({ type: 'trap_triggered', x, y, kind });
+
+  if (kind === 'fire') {
+    igniteArea(floor, x, y, 1);
+    cb.addLog('A fire trap erupts in flames!', 'danger');
+  } else if (kind === 'toxic_vent') {
+    releaseGas(floor, x, y, 1, 7);
+    cb.addLog('A toxic vent hisses, flooding the area with poison gas!', 'danger');
+  } else if (kind === 'alarm') {
+    cb.alertFloor(x, y);
+    cb.addLog('An alarm trap shrieks, alerting nearby monsters!', 'danger');
+  } else if (kind === 'chilling') {
+    if (target.isHero) {
+      applyStatus(hero.statuses, 'slow', 6, 1, 'chilling trap');
+      removeStatus(hero.statuses, 'burning');
+      cb.addLog('A chilling trap freezes your limbs!', 'danger');
+    } else if (target.enemy) {
+      applyStatus(target.enemy.statuses, 'slow', 6, 1, 'chilling trap');
+    }
+  } else if (kind === 'gripping') {
+    const dmg = rng.int(2, 4 + floor.depth);
+    if (target.isHero) {
+      cb.damageHero(dmg, 'gripping trap');
+      applyStatus(hero.statuses, 'bleeding', 4, 2, 'gripping trap');
+      applyStatus(hero.statuses, 'crippled', 3, 1, 'gripping trap');
+      cb.addLog(`A gripping trap clamps down for ${dmg} damage!`, 'danger');
+    } else if (target.enemy) {
+      cb.damageEnemy(target.enemy, dmg, 'gripping trap');
+      applyStatus(target.enemy.statuses, 'bleeding', 4, 2, 'gripping trap');
+    }
+  } else if (kind === 'poison_dart') {
+    const dmg = rng.int(1, 3 + floor.depth);
+    if (target.isHero) {
+      cb.damageHero(dmg, 'poison dart trap');
+      applyStatus(hero.statuses, 'poison', 5, 2, 'poison dart');
+      cb.addLog(`A hidden dart strikes you for ${dmg} damage and poisons you!`, 'danger');
+    } else if (target.enemy) {
+      cb.damageEnemy(target.enemy, dmg, 'poison dart trap');
+      applyStatus(target.enemy.statuses, 'poison', 5, 2, 'poison dart');
+    }
+  }
+}
+
+export function igniteArea(floor: DungeonFloor, cx: number, cy: number, radius: number): void {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const cell = getTile(floor, cx + dx, cy + dy);
+      if (!cell || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.Water) {
+        continue;
+      }
+      cell.fire = Math.max(cell.fire, 4);
+    }
+  }
+}
+
+export function releaseGas(floor: DungeonFloor, cx: number, cy: number, radius: number, density: number): void {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const cell = getTile(floor, cx + dx, cy + dy);
+      if (!cell || isSolid(cell.type)) continue;
+      cell.toxicGas = Math.min(10, cell.toxicGas + density);
+    }
+  }
+}
+
+export function frostBurst(
+  floor: DungeonFloor,
+  cx: number,
+  cy: number,
+  radius: number,
+  hero: Hero,
+  events: EventBus
+): void {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const cell = getTile(floor, nx, ny);
+      if (!cell) continue;
+      cell.fire = 0;
+      if (hero.x === nx && hero.y === ny) {
+        applyStatus(hero.statuses, 'slow', 6, 1, 'frost');
+        removeStatus(hero.statuses, 'burning');
+      }
+      for (const e of floor.enemies) {
+        if (e.x === nx && e.y === ny) {
+          applyStatus(e.statuses, 'slow', 6, 1, 'frost');
+          removeStatus(e.statuses, 'burning');
+        }
+      }
+    }
+  }
+  events.emit({ type: 'explosion', x: cx, y: cy, radius, color: '#38bdf8' });
+}
+
+export function purifyArea(floor: DungeonFloor, cx: number, cy: number, radius: number): void {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const cell = getTile(floor, cx + dx, cy + dy);
+      if (!cell) continue;
+      cell.toxicGas = 0;
+      cell.paralyticGas = 0;
+    }
+  }
+}
+
+export function adjacentOpenTile(floor: DungeonFloor, x: number, y: number, occupied: Set<number>): { x: number; y: number } | null {
+  for (const d of DIRS_8) {
+    const nx = x + d.dx;
+    const ny = y + d.dy;
+    const cell = getTile(floor, nx, ny);
+    if (!cell || isSolid(cell.type) || cell.type === TileType.Chasm) continue;
+    if (occupied.has(ny * floor.width + nx)) continue;
+    return { x: nx, y: ny };
+  }
+  return null;
+}

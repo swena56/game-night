@@ -1,0 +1,870 @@
+import {
+  DIRS_4,
+  TileType,
+  type Chest,
+  type DungeonFloor,
+  type Enemy,
+  type EnemyKind,
+  type GroundItem,
+  type RoomRect,
+  type ShopItem,
+  type TileCell,
+  type TrapKind,
+} from './types';
+import { SeededRNG } from './rng';
+import { createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META } from './content';
+
+export interface FloorValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+function makeEmptyTiles(w: number, h: number, rng: SeededRNG): TileCell[] {
+  const tiles: TileCell[] = new Array(w * h);
+  for (let i = 0; i < tiles.length; i++) {
+    tiles[i] = {
+      type: TileType.Wall,
+      visible: false,
+      explored: false,
+      fire: 0,
+      toxicGas: 0,
+      paralyticGas: 0,
+      variant: rng.int(0, 3),
+      roomId: -1,
+    };
+  }
+  return tiles;
+}
+
+function setTile(tiles: TileCell[], w: number, x: number, y: number, type: TileType, roomId?: number) {
+  const cell = tiles[y * w + x];
+  cell.type = type;
+  if (roomId !== undefined) cell.roomId = roomId;
+}
+
+function roomCenter(r: RoomRect): { x: number; y: number } {
+  return {
+    x: Math.floor(r.x + r.w / 2),
+    y: Math.floor(r.y + r.h / 2),
+  };
+}
+
+function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
+  return !(
+    a.x + a.w + pad <= b.x ||
+    b.x + b.w + pad <= a.x ||
+    a.y + a.h + pad <= b.y ||
+    b.y + b.h + pad <= a.y
+  );
+}
+
+/**
+ * Generates a deterministic dungeon floor for any depth 1..25 across all 5 regions.
+ * Boss floors are depths 5 (Goo), 10 (Tengu), 15 (DM-300), 20 (Dwarf King), and 25 (Yog-Dzewa).
+ */
+export function generateFloor(
+  depth: number,
+  floorSeed: number,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string
+): DungeonFloor {
+  const isBossFloor = depth % 5 === 0;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
+    const floor = isBossFloor
+      ? generateBossFloor(depth, rng, difficulty, allocId)
+      : generateStandardFloor(depth, rng, difficulty, allocId);
+
+    const check = validateFloor(floor);
+    if (check.valid) {
+      floor.seed = floorSeed;
+      return floor;
+    }
+  }
+  const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
+  return generateBossFloor(depth, rng, difficulty, allocId);
+}
+
+/** Backward-compatible alias for Floor 1–5 callers/tests. */
+export const generateSewerFloor = generateFloor;
+
+function generateBossFloor(
+  depth: number,
+  rng: SeededRNG,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string
+): DungeonFloor {
+  const region = getRegionForDepth(depth);
+  const meta = REGION_META[region];
+  const width = 27;
+  const height = 27;
+  const tiles = makeEmptyTiles(width, height, rng);
+  const rooms: RoomRect[] = [];
+
+  // Entrance vestibule at top
+  const entRoom: RoomRect = { id: 0, x: 11, y: 2, w: 5, h: 4, kind: 'entrance' };
+  rooms.push(entRoom);
+  for (let y = entRoom.y; y < entRoom.y + entRoom.h; y++) {
+    for (let x = entRoom.x; x < entRoom.x + entRoom.w; x++) {
+      setTile(tiles, width, x, y, TileType.Floor, entRoom.id);
+    }
+  }
+
+  // Grand octagonal Boss Arena in center
+  const arena: RoomRect = { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
+  rooms.push(arena);
+  for (let y = arena.y; y < arena.y + arena.h; y++) {
+    for (let x = arena.x; x < arena.x + arena.w; x++) {
+      const dx = Math.abs(x - 13);
+      const dy = Math.abs(y - 14);
+      if (dx + dy > 12) continue;
+      setTile(tiles, width, x, y, TileType.Floor, arena.id);
+    }
+  }
+
+  // Corridor from entrance to arena with a door
+  setTile(tiles, width, 13, 6, TileType.Floor, -1);
+  setTile(tiles, width, 13, 7, TileType.DoorClosed, -1);
+
+  // Region-styled cover pillars
+  const pillars =
+    depth === 10
+      ? [[8, 12], [18, 12], [8, 16], [18, 16]]
+      : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
+  for (const [px, py] of pillars) {
+    setTile(tiles, width, px, py, TileType.Wall, arena.id);
+  }
+
+  if (region === 'prison') {
+    for (let x = 8; x <= 18; x += 2) {
+      for (let y = 10; y <= 18; y += 4) {
+        const cell = tiles[y * width + x];
+        if (cell.type === TileType.Floor && rng.chance(0.45)) {
+          cell.type = TileType.TrapRevealed;
+          cell.trap = { kind: rng.pick(['fire', 'poison_dart', 'chilling']), triggered: false };
+        }
+      }
+    }
+  } else {
+    for (let x = 7; x <= 19; x++) {
+      if (tiles[14 * width + x].type === TileType.Floor && Math.abs(x - 13) > 1 && rng.chance(0.65)) {
+        setTile(tiles, width, x, 14, TileType.Water, arena.id);
+      }
+    }
+    for (let y = 10; y <= 18; y++) {
+      if (tiles[y * width + 11].type === TileType.Floor && rng.chance(0.35)) {
+        setTile(tiles, width, 11, y, TileType.Water, arena.id);
+      }
+      if (tiles[y * width + 15].type === TileType.Floor && rng.chance(0.35)) {
+        setTile(tiles, width, 15, y, TileType.Water, arena.id);
+      }
+    }
+  }
+
+  if (region === 'sewers') {
+    for (const [gx, gy] of [[8, 12], [8, 16], [18, 12], [18, 16]]) {
+      if (tiles[gy * width + gx].type === TileType.Floor) {
+        setTile(tiles, width, gx, gy, TileType.HighGrass, arena.id);
+      }
+    }
+  }
+
+  // Exit room at south (locked until boss is defeated)
+  const exitRoom: RoomRect = { id: 2, x: 11, y: 22, w: 5, h: 3, kind: 'exit' };
+  rooms.push(exitRoom);
+  for (let y = exitRoom.y; y < exitRoom.y + exitRoom.h; y++) {
+    for (let x = exitRoom.x; x < exitRoom.x + exitRoom.w; x++) {
+      setTile(tiles, width, x, y, TileType.Floor, exitRoom.id);
+    }
+  }
+  setTile(tiles, width, 13, 21, TileType.BossExitLocked, -1);
+
+  const entrance = { x: 13, y: 3 };
+  const exit = { x: 13, y: 23 };
+  setTile(tiles, width, entrance.x, entrance.y, TileType.StairsUp, entRoom.id);
+  setTile(tiles, width, exit.x, exit.y, depth === 25 ? TileType.Pedestal : TileType.StairsDown, exitRoom.id);
+
+  const enemies: Enemy[] = [
+    createEnemyFromTemplate(meta.bossKind, allocId(), 13, 17, difficulty),
+  ];
+
+  if (depth === 25) {
+    enemies.push(createEnemyFromTemplate('burning_fist', allocId(), 10, 16, difficulty));
+  }
+
+  const groundItems: GroundItem[] = [
+    { x: 12, y: 4, item: createItemFromTemplate('seed_earthroot', allocId()) },
+    { x: 14, y: 4, item: createItemFromTemplate('potion_healing', allocId()) },
+  ];
+
+  if (depth === 25) {
+    groundItems.push({
+      x: exit.x,
+      y: exit.y,
+      item: createItemFromTemplate('amulet_of_yendor', allocId(), { identified: true }),
+    });
+  }
+
+  const torches = [
+    { x: 11, y: 2 },
+    { x: 15, y: 2 },
+    { x: 9, y: 10 },
+    { x: 17, y: 10 },
+    { x: 9, y: 18 },
+    { x: 17, y: 18 },
+  ];
+
+  return {
+    depth,
+    region,
+    width,
+    height,
+    tiles,
+    rooms,
+    entrance,
+    exit,
+    enemies,
+    groundItems,
+    chests: [],
+    shopItems: [],
+    bossDefeated: false,
+    bossAwakened: false,
+    torches,
+    seed: 0,
+  };
+}
+
+function generateStandardFloor(
+  depth: number,
+  rng: SeededRNG,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string
+): DungeonFloor {
+  const region = getRegionForDepth(depth);
+  const localDepth = ((depth - 1) % 5) + 1;
+  const width = 32;
+  const height = 32;
+  const tiles = makeEmptyTiles(width, height, rng);
+  const rooms: RoomRect[] = [];
+
+  const targetRooms = 9 + Math.min(3, depth);
+  for (let tries = 0; tries < 220 && rooms.length < targetRooms; tries++) {
+    const rw = rng.int(4, 8);
+    const rh = rng.int(4, 8);
+    const rx = rng.int(2, width - rw - 3);
+    const ry = rng.int(2, height - rh - 3);
+    const cand: RoomRect = {
+      id: rooms.length,
+      x: rx,
+      y: ry,
+      w: rw,
+      h: rh,
+      kind: 'standard',
+    };
+    if (rooms.every((r) => !roomsOverlap(r, cand, 2))) {
+      rooms.push(cand);
+    }
+  }
+
+  // Assign room roles
+  rooms[0].kind = 'entrance';
+  // Furthest room from entrance is exit
+  const entCenter = roomCenter(rooms[0]);
+  let exitIdx = rooms.length - 1;
+  let bestDist = -1;
+  for (let i = 1; i < rooms.length; i++) {
+    const c = roomCenter(rooms[i]);
+    const d = Math.hypot(c.x - entCenter.x, c.y - entCenter.y);
+    if (d > bestDist) {
+      bestDist = d;
+      exitIdx = i;
+    }
+  }
+  rooms[exitIdx].kind = 'exit';
+
+  // Pick special rooms among remaining rooms
+  const freeIndices = rooms
+    .map((_, i) => i)
+    .filter((i) => i !== 0 && i !== exitIdx);
+  rng.shuffle(freeIndices);
+
+  let lockedRoomId: number | null = null;
+  if (freeIndices.length > 0) {
+    const tIdx = freeIndices.pop()!;
+    rooms[tIdx].kind = 'treasure';
+    lockedRoomId = rooms[tIdx].id;
+  }
+  if (freeIndices.length > 0 && (localDepth === 2 || localDepth === 4)) {
+    rooms[freeIndices.pop()!].kind = 'alchemy';
+  }
+  if (freeIndices.length > 0 && (depth === 3 || depth === 6 || depth === 11 || depth === 16 || depth === 21)) {
+    rooms[freeIndices.pop()!].kind = 'shop';
+  }
+  if (freeIndices.length > 0) {
+    rooms[freeIndices.pop()!].kind = 'garden';
+  }
+  if (freeIndices.length > 0 && rng.chance(0.65)) {
+    rooms[freeIndices.pop()!].kind = 'trap';
+  }
+  if (freeIndices.length > 0 && rng.chance(0.5)) {
+    rooms[freeIndices.pop()!].kind = 'secret';
+  }
+
+  // Carve rooms (with occasional irregular corner trims on standard rooms)
+  for (const r of rooms) {
+    const irregular = r.kind === 'standard' && r.w >= 6 && r.h >= 6 && rng.chance(0.45);
+    const cutCorner = irregular ? rng.int(0, 3) : -1;
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        if (
+          (cutCorner === 0 && x < r.x + 2 && y < r.y + 2) ||
+          (cutCorner === 1 && x >= r.x + r.w - 2 && y < r.y + 2) ||
+          (cutCorner === 2 && x < r.x + 2 && y >= r.y + r.h - 2) ||
+          (cutCorner === 3 && x >= r.x + r.w - 2 && y >= r.y + r.h - 2)
+        ) {
+          continue;
+        }
+        setTile(tiles, width, x, y, TileType.Floor, r.id);
+      }
+    }
+  }
+
+  // Connect rooms via Prim's MST + extra loop edges (skip extra loops into locked/secret rooms!)
+  const connected = new Set<number>([0]);
+  const edges: [number, number][] = [];
+  while (connected.size < rooms.length) {
+    let bestA = -1;
+    let bestB = -1;
+    let bestD = Infinity;
+    for (const a of connected) {
+      // Avoid branching through a locked treasure room so nothing behind it gets trapped
+      if (rooms[a].kind === 'treasure' || rooms[a].kind === 'secret') continue;
+      const ca = roomCenter(rooms[a]);
+      for (let b = 0; b < rooms.length; b++) {
+        if (connected.has(b)) continue;
+        const cb = roomCenter(rooms[b]);
+        const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+        if (d < bestD) {
+          bestD = d;
+          bestA = a;
+          bestB = b;
+        }
+      }
+    }
+    if (bestA === -1 || bestB === -1) break;
+    connected.add(bestB);
+    edges.push([bestA, bestB]);
+  }
+
+  // Add 2–3 loop edges between non-locked, non-secret rooms for tactical kiting
+  const loopCandidates = rooms.filter((r) => r.kind !== 'treasure' && r.kind !== 'secret');
+  for (let l = 0; l < 3 && loopCandidates.length >= 2; l++) {
+    const a = rng.pick(loopCandidates).id;
+    const b = rng.pick(loopCandidates).id;
+    if (a !== b && !edges.some(([u, v]) => (u === a && v === b) || (u === b && v === a))) {
+      edges.push([a, b]);
+    }
+  }
+
+  // Carve L-shaped corridors and place doors at room thresholds
+  const carveCorridor = (aId: number, bId: number) => {
+    const ca = roomCenter(rooms[aId]);
+    const cb = roomCenter(rooms[bId]);
+    const horizFirst = rng.chance(0.5);
+    const pts: { x: number; y: number }[] = [];
+
+    if (horizFirst) {
+      const sx = ca.x < cb.x ? 1 : -1;
+      for (let x = ca.x; x !== cb.x; x += sx) pts.push({ x, y: ca.y });
+      const sy = ca.y < cb.y ? 1 : -1;
+      for (let y = ca.y; y !== cb.y; y += sy) pts.push({ x: cb.x, y });
+    } else {
+      const sy = ca.y < cb.y ? 1 : -1;
+      for (let y = ca.y; y !== cb.y; y += sy) pts.push({ x: ca.x, y });
+      const sx = ca.x < cb.x ? 1 : -1;
+      for (let x = ca.x; x !== cb.x; x += sx) pts.push({ x, y: cb.y });
+    }
+    pts.push({ x: cb.x, y: cb.y });
+
+    for (const pt of pts) {
+      const cell = tiles[pt.y * width + pt.x];
+      if (cell.type === TileType.Wall) {
+        setTile(tiles, width, pt.x, pt.y, TileType.Floor, -1);
+      }
+    }
+  };
+
+  for (const [a, b] of edges) {
+    carveCorridor(a, b);
+  }
+
+  // Place doors on 1-wide corridor entrances bordering rooms
+  const placeDoors = () => {
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const cell = tiles[y * width + x];
+        if (cell.type !== TileType.Floor || cell.roomId !== -1) continue;
+
+        const n = tiles[(y - 1) * width + x];
+        const s = tiles[(y + 1) * width + x];
+        const w = tiles[y * width + (x - 1)];
+        const e = tiles[y * width + (x + 1)];
+
+        const horizDoor = w.type === TileType.Wall && e.type === TileType.Wall && n.type !== TileType.Wall && s.type !== TileType.Wall;
+        const vertDoor = n.type === TileType.Wall && s.type === TileType.Wall && w.type !== TileType.Wall && e.type !== TileType.Wall;
+
+        if (!horizDoor && !vertDoor) continue;
+        const adjRooms = [n.roomId, s.roomId, w.roomId, e.roomId].filter((id) => id >= 0);
+        if (adjRooms.length === 0) continue;
+
+        const targetRoom = rooms[adjRooms[0]];
+        if (targetRoom.kind === 'treasure') {
+          setTile(tiles, width, x, y, TileType.DoorLocked, -1);
+        } else if (targetRoom.kind === 'secret') {
+          setTile(tiles, width, x, y, TileType.DoorSecret, -1);
+        } else if (rng.chance(0.75)) {
+          setTile(tiles, width, x, y, TileType.DoorClosed, -1);
+        }
+      }
+    }
+  };
+  placeDoors();
+
+  // Environmental decoration: Sewer water pools, moss/grass, garden, alchemy pot, traps, chasms
+  const chests: Chest[] = [];
+  const groundItems: GroundItem[] = [];
+  const shopItems: ShopItem[] = [];
+  const torches: { x: number; y: number }[] = [];
+
+  for (const r of rooms) {
+    // Place 1–2 torches on walls near room corners
+    torches.push({ x: r.x, y: r.y });
+    if (r.w >= 6) torches.push({ x: r.x + r.w - 1, y: r.y });
+
+    if (r.kind === 'garden') {
+      for (let y = r.y; y < r.y + r.h; y++) {
+        for (let x = r.x; x < r.x + r.w; x++) {
+          if (tiles[y * width + x].type === TileType.Floor) {
+            setTile(tiles, width, x, y, rng.chance(0.75) ? TileType.HighGrass : TileType.Grass, r.id);
+          }
+        }
+      }
+      const c = roomCenter(r);
+      groundItems.push({
+        x: c.x,
+        y: c.y,
+        item: createItemFromTemplate(
+          rng.pick(['seed_sungrass', 'seed_earthroot', 'seed_firebloom', 'seed_sorrowmoss', 'seed_icecap']),
+          allocId()
+        ),
+      });
+    } else if (r.kind === 'alchemy') {
+      const c = roomCenter(r);
+      setTile(tiles, width, c.x, c.y, TileType.AlchemyPot, r.id);
+      groundItems.push({
+        x: Math.max(r.x, c.x - 1),
+        y: c.y,
+        item: createItemFromTemplate(rng.pick(['seed_sungrass', 'seed_firebloom', 'seed_sorrowmoss']), allocId()),
+      });
+      groundItems.push({
+        x: Math.min(r.x + r.w - 1, c.x + 1),
+        y: c.y,
+        item: createItemFromTemplate(rng.pick(['potion_healing', 'potion_liquid_flame', 'potion_frost']), allocId()),
+      });
+    } else if (r.kind === 'treasure') {
+      const c = roomCenter(r);
+      setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+      const lootPool = [
+        'hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword',
+        'ring_might', 'ring_haste', 'ring_furor',
+        'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_corruption',
+      ];
+      const chosen = rng.pick(lootPool);
+      const bonusLvl = rng.chance(0.45) ? 1 : 0;
+      chests.push({
+        id: allocId(),
+        x: c.x,
+        y: c.y,
+        opened: false,
+        locked: false,
+        items: [
+          createItemFromTemplate(chosen, allocId(), { level: bonusLvl }),
+          createItemFromTemplate('gold', allocId(), { quantity: rng.int(35, 75) }),
+        ],
+      });
+    } else if (r.kind === 'secret') {
+      const c = roomCenter(r);
+      groundItems.push({
+        x: c.x,
+        y: c.y,
+        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_strength', 'pasty', 'ring_might']), allocId()),
+      });
+      groundItems.push({
+        x: Math.min(r.x + r.w - 1, c.x + 1),
+        y: c.y,
+        item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 90) }),
+      });
+    } else if (r.kind === 'trap') {
+      const trapKinds: TrapKind[] = ['poison_dart', 'fire', 'chilling', 'toxic_vent', 'gripping', 'alarm'];
+      for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          if (tiles[y * width + x].type === TileType.Floor && rng.chance(0.35)) {
+            const cell = tiles[y * width + x];
+            cell.type = TileType.TrapRevealed;
+            cell.trap = { kind: rng.pick(trapKinds), triggered: false };
+          }
+        }
+      }
+      const c = roomCenter(r);
+      groundItems.push({
+        x: c.x,
+        y: c.y,
+        item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(25, 60) }),
+      });
+    } else if (r.kind === 'shop') {
+      const stock = [
+        { tpl: 'potion_healing', price: 75 },
+        { tpl: 'scroll_identify', price: 55 },
+        { tpl: 'scroll_remove_curse', price: 65 },
+        { tpl: 'ration', price: 40 },
+        { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', 'wand_fireblast', 'wand_frost']), price: 110 },
+      ];
+      let idx = 0;
+      for (let y = r.y + 1; y < r.y + r.h - 1 && idx < stock.length; y++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1 && idx < stock.length; x++) {
+          if (tiles[y * width + x].type === TileType.Floor) {
+            const s = stock[idx++];
+            shopItems.push({
+              x,
+              y,
+              item: createItemFromTemplate(s.tpl, allocId(), { identified: true }),
+              price: s.price,
+            });
+          }
+        }
+      }
+    } else if (r.kind === 'standard') {
+      // Sewer water puddles & grass patches
+      if (rng.chance(0.55)) {
+        const cx = rng.int(r.x + 1, r.x + r.w - 2);
+        const cy = rng.int(r.y + 1, r.y + r.h - 2);
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx >= r.x && nx < r.x + r.w && ny >= r.y && ny < r.y + r.h) {
+              if (tiles[ny * width + nx].type === TileType.Floor && rng.chance(0.65)) {
+                setTile(tiles, width, nx, ny, TileType.Water, r.id);
+              }
+            }
+          }
+        }
+      }
+      if (rng.chance(0.4)) {
+        const gx = rng.int(r.x, r.x + r.w - 1);
+        const gy = rng.int(r.y, r.y + r.h - 1);
+        if (tiles[gy * width + gx].type === TileType.Floor) {
+          setTile(tiles, width, gx, gy, TileType.HighGrass, r.id);
+        }
+      }
+      // Occasional hidden trap
+      if (rng.chance(0.45)) {
+        const tx = rng.int(r.x + 1, r.x + r.w - 2);
+        const ty = rng.int(r.y + 1, r.y + r.h - 2);
+        const cell = tiles[ty * width + tx];
+        if (cell.type === TileType.Floor) {
+          cell.type = TileType.TrapHidden;
+          cell.trap = {
+            kind: rng.pick(['poison_dart', 'fire', 'alarm', 'chilling', 'gripping']),
+            triggered: false,
+          };
+        }
+      }
+    }
+  }
+
+  // Place entrance & exit stairs
+  const entrance = roomCenter(rooms[0]);
+  const exit = roomCenter(rooms[exitIdx]);
+  setTile(tiles, width, entrance.x, entrance.y, TileType.StairsUp, rooms[0].id);
+  setTile(tiles, width, exit.x, exit.y, TileType.StairsDown, rooms[exitIdx].id);
+
+  // Helper to pick a random unlocked floor tile reachable from entrance
+  const unlockedReachable = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
+  const openTiles = unlockedReachable.filter((pt) => {
+    const cell = tiles[pt.y * width + pt.x];
+    return (
+      cell.type === TileType.Floor &&
+      cell.roomId >= 0 &&
+      rooms[cell.roomId].kind !== 'shop' &&
+      !(pt.x === entrance.x && pt.y === entrance.y) &&
+      !(pt.x === exit.x && pt.y === exit.y)
+    );
+  });
+
+  const pickOpenTile = () => {
+    if (openTiles.length === 0) return { x: entrance.x, y: entrance.y };
+    return rng.pick(openTiles);
+  };
+
+  // If there is a locked treasure room, place an Iron Key in an unlocked reachable tile!
+  if (lockedRoomId !== null) {
+    const hasLockedDoor = tiles.some((t) => t.type === TileType.DoorLocked);
+    if (hasLockedDoor) {
+      const kPos = pickOpenTile();
+      groundItems.push({
+        x: kPos.x,
+        y: kPos.y,
+        item: createItemFromTemplate('iron_key', allocId(), { keyDepth: depth }),
+      });
+    }
+  }
+
+  // Guaranteed SPD-style regional progression loot
+  const foodPos = pickOpenTile();
+  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
+
+  if (localDepth === 1 || localDepth === 2 || localDepth === 4) {
+    const upPos = pickOpenTile();
+    groundItems.push({ x: upPos.x, y: upPos.y, item: createItemFromTemplate('scroll_upgrade', allocId()) });
+  }
+  if (localDepth === 2 || localDepth === 4) {
+    const strPos = pickOpenTile();
+    groundItems.push({ x: strPos.x, y: strPos.y, item: createItemFromTemplate('potion_strength', allocId()) });
+  }
+
+  // Random consumables, gold, and gear
+  const miscCount = 4 + rng.int(1, 3);
+  const miscPool = [
+    'potion_healing',
+    'potion_liquid_flame',
+    'potion_toxic_gas',
+    'potion_frost',
+    'potion_invisibility',
+    'potion_levitation',
+    'potion_purification',
+    'potion_haste',
+    'scroll_identify',
+    'scroll_remove_curse',
+    'scroll_magic_mapping',
+    'scroll_teleport',
+    'scroll_terror',
+    'scroll_lullaby',
+    'throwing_knife',
+    'fishing_spear',
+    'seed_sungrass',
+    'seed_firebloom',
+    'seed_earthroot',
+    'gold',
+    'gold',
+  ];
+  for (let i = 0; i < miscCount; i++) {
+    const pos = pickOpenTile();
+    const tpl = rng.pick(miscPool);
+    const qty = tpl === 'gold' ? rng.int(15, 45) : tpl === 'throwing_knife' ? 2 : 1;
+    groundItems.push({ x: pos.x, y: pos.y, item: createItemFromTemplate(tpl, allocId(), { quantity: qty }) });
+  }
+
+  // Occasional ground weapon/armor scaled by region
+  if (rng.chance(0.75)) {
+    const eqPos = pickOpenTile();
+    const eqPool =
+      region === 'sewers'
+        ? ['dagger', 'hand_axe', 'leather_armor', 'spear']
+        : region === 'prison'
+          ? ['hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword', 'mace']
+          : region === 'caves'
+            ? ['sword', 'mace', 'sai', 'longsword', 'runic_blade', 'mail_armor', 'scale_armor']
+            : ['longsword', 'runic_blade', 'greatsword', 'war_hammer', 'scale_armor', 'plate_armor'];
+    const tpl = rng.pick(eqPool);
+    const cursed = rng.chance(0.2);
+    const level = cursed ? 0 : rng.chance(0.3) ? rng.int(1, Math.min(2, Math.ceil(depth / 8))) : 0;
+    groundItems.push({ x: eqPos.x, y: eqPos.y, item: createItemFromTemplate(tpl, allocId(), { level, cursed }) });
+  }
+
+  // Regional enemy spawn tables across all 5 regions (Floors 1–25)
+  const regionTables: Record<typeof region, { item: EnemyKind; weight: number }[]> = {
+    sewers:
+      localDepth === 1
+        ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
+        : localDepth === 2
+          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
+          : localDepth === 3
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }],
+    prison: [
+      { item: 'skeleton', weight: 5 },
+      { item: 'thief', weight: 4 },
+      { item: 'dm100', weight: 3 },
+      { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
+    ],
+    caves: [
+      { item: 'bat', weight: 5 },
+      { item: 'brute', weight: 4 },
+      { item: 'shaman', weight: 4 },
+      { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
+    ],
+    metropolis: [
+      { item: 'dwarf_ghoul', weight: 5 },
+      { item: 'dwarf_warlock', weight: 4 },
+      { item: 'monk_enemy', weight: 4 },
+      { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
+    ],
+    halls: [
+      { item: 'succubus', weight: 5 },
+      { item: 'evil_eye', weight: 4 },
+      { item: 'scorpio', weight: 4 },
+    ],
+  };
+
+  const table = regionTables[region];
+  const enemyCount = 5 + Math.min(7, localDepth * 2);
+  const enemies: Enemy[] = [];
+  const usedCoords = new Set<string>([`${entrance.x},${entrance.y}`]);
+
+  for (let i = 0; i < enemyCount; i++) {
+    for (let tries = 0; tries < 20; tries++) {
+      const pos = pickOpenTile();
+      const key = `${pos.x},${pos.y}`;
+      if (usedCoords.has(key)) continue;
+      // Don't spawn in entrance room
+      if (tiles[pos.y * width + pos.x].roomId === 0) continue;
+      usedCoords.add(key);
+      const kind = rng.weightedPick(table);
+      const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
+      enemy.aiState = rng.chance(0.45) ? 'sleeping' : 'wandering';
+      enemies.push(enemy);
+      break;
+    }
+  }
+
+  // Spawn Sad Ghost NPC Quest on Floor 2 ("Slay the Fetid Rat")
+  let questNpc = undefined;
+  if (depth === 2 && openTiles.length > 0) {
+    const npcPos = pickOpenTile();
+    if (!usedCoords.has(`${npcPos.x},${npcPos.y}`)) {
+      usedCoords.add(`${npcPos.x},${npcPos.y}`);
+      const rwTpl = rng.pick(['hand_axe', 'spear', 'dirk', 'sword', 'mace']);
+      const raTpl = rng.pick(['leather_armor', 'mail_armor']);
+      questNpc = {
+        id: allocId(),
+        npcName: 'Sad Ghost',
+        x: npcPos.x,
+        y: npcPos.y,
+        targetKind: 'fetid_rat' as EnemyKind,
+        accepted: false,
+        completed: false,
+        rewardClaimed: false,
+        rewardWeapon: createItemFromTemplate(rwTpl, allocId(), { level: rng.int(1, 2), identified: true }),
+        rewardArmor: createItemFromTemplate(raTpl, allocId(), { level: rng.int(1, 2), identified: true }),
+      };
+      // Ensure a Fetid Rat miniboss exists on Floor 2!
+      if (!enemies.some((e) => e.kind === 'fetid_rat')) {
+        const ratPos = pickOpenTile();
+        enemies.push(createEnemyFromTemplate('fetid_rat', allocId(), ratPos.x, ratPos.y, difficulty));
+      }
+    }
+  }
+
+  return {
+    depth,
+    region,
+    width,
+    height,
+    tiles,
+    rooms,
+    entrance,
+    exit,
+    enemies,
+    groundItems,
+    chests,
+    shopItems,
+    questNpc,
+    bossDefeated: false,
+    bossAwakened: false,
+    torches,
+    seed: 0,
+  };
+}
+
+function collectReachable(
+  tiles: TileCell[],
+  w: number,
+  h: number,
+  startX: number,
+  startY: number,
+  canOpenLocked: boolean
+): { x: number; y: number }[] {
+  const visited = new Uint8Array(w * h);
+  const queue: number[] = [startY * w + startX];
+  visited[startY * w + startX] = 1;
+  const result: { x: number; y: number }[] = [];
+
+  let head = 0;
+  while (head < queue.length) {
+    const idx = queue[head++];
+    const cx = idx % w;
+    const cy = Math.floor(idx / w);
+    result.push({ x: cx, y: cy });
+
+    for (const d of DIRS_4) {
+      const nx = cx + d.dx;
+      const ny = cy + d.dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const nIdx = ny * w + nx;
+      if (visited[nIdx]) continue;
+      const t = tiles[nIdx].type;
+      const walkable =
+        t !== TileType.Void &&
+        t !== TileType.Wall &&
+        t !== TileType.Barricade &&
+        t !== TileType.Statue &&
+        t !== TileType.Chasm &&
+        (canOpenLocked || (t !== TileType.DoorLocked && t !== TileType.DoorSecret && t !== TileType.BossExitLocked));
+      if (!walkable) continue;
+      visited[nIdx] = 1;
+      queue.push(nIdx);
+    }
+  }
+  return result;
+}
+
+/**
+ * Validates that entrance -> exit is reachable (or boss arena is reachable on depth 5),
+ * and that if a locked door exists, an Iron Key is reachable without passing through any locked door.
+ */
+export function validateFloor(floor: DungeonFloor): FloorValidationResult {
+  const { width, height, tiles, entrance, exit, depth } = floor;
+  const unlocked = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
+  const unlockedSet = new Set(unlocked.map((p) => p.y * width + p.x));
+
+  if (depth % 5 === 0) {
+    const boss = floor.enemies.find((e) => e.isBoss);
+    if (!boss) return { valid: false, reason: `Missing boss on Floor ${depth}` };
+    if (!unlockedSet.has(boss.y * width + boss.x)) {
+      return { valid: false, reason: `Boss is not reachable from entrance on Floor ${depth}` };
+    }
+    const allReach = collectReachable(tiles, width, height, entrance.x, entrance.y, true);
+    const allSet = new Set(allReach.map((p) => p.y * width + p.x));
+    if (!allSet.has(exit.y * width + exit.x)) {
+      return { valid: false, reason: `Boss exit not reachable on Floor ${depth}` };
+    }
+    return { valid: true };
+  }
+
+  if (!unlockedSet.has(exit.y * width + exit.x)) {
+    return { valid: false, reason: 'Exit stairs unreachable from entrance without keys' };
+  }
+
+  const hasLockedDoor = tiles.some((t) => t.type === TileType.DoorLocked);
+  if (hasLockedDoor) {
+    const keyReachable = floor.groundItems.some(
+      (gi) => gi.item.templateId === 'iron_key' && unlockedSet.has(gi.y * width + gi.x)
+    );
+    if (!keyReachable) {
+      return { valid: false, reason: 'Locked door present but Iron Key is not reachable' };
+    }
+  }
+
+  return { valid: true };
+}

@@ -1,0 +1,1108 @@
+import * as THREE from 'three';
+import { TileType, type DungeonFloor, type RegionId, type SimEvent } from '../core/types';
+import { REGION_META } from '../core/content';
+import type { GameEngine } from '../core/engine';
+import { createRegionTextures, type SewerTextureSet } from './textures';
+import {
+  createAlchemyPotMesh,
+  createChestMesh,
+  createEnemyModel,
+  createGroundItemMesh,
+  createHeroModel,
+  createSadGhostMesh,
+  type ActorVisual,
+} from './models';
+
+export interface FloatingText {
+  id: number;
+  text: string;
+  color: string;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  age: number;
+  duration: number;
+}
+
+export interface ProjectedFloater {
+  id: number;
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  opacity: number;
+}
+
+interface ProjectileAnim {
+  mesh: THREE.Mesh;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  t: number;
+  duration: number;
+}
+
+interface Particle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+}
+
+export interface RendererCallbacks {
+  onTileClick: (x: number, y: number) => void;
+  onTileHover: (x: number, y: number) => void;
+  onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
+}
+
+export class DungeonRenderer {
+  private container: HTMLElement;
+  private engine: GameEngine;
+  private callbacks: RendererCallbacks;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.OrthographicCamera;
+  private textures: SewerTextureSet;
+
+  // Groups
+  private worldGroup = new THREE.Group();
+  private propsGroup = new THREE.Group();
+  private actorsGroup = new THREE.Group();
+  private fxGroup = new THREE.Group();
+  private overlayGroup = new THREE.Group();
+
+  // Instanced geometry for walls & floors
+  private wallInst: THREE.InstancedMesh | null = null;
+  private floorInst: THREE.InstancedMesh | null = null;
+  private waterInst: THREE.InstancedMesh | null = null;
+  private wallCoords: { x: number; y: number; idx: number }[] = [];
+  private floorCoords: { x: number; y: number; idx: number }[] = [];
+  private waterCoords: { x: number; y: number; idx: number }[] = [];
+
+  // Dynamic lights
+  private hemiLight: THREE.HemisphereLight;
+  private dirLight: THREE.DirectionalLight;
+  private heroLight: THREE.PointLight;
+  private torchLights: { light: THREE.PointLight; flame: THREE.Mesh; baseIntensity: number; phase: number }[] = [];
+  private builtRegion: RegionId = 'sewers';
+
+  // Actor visuals
+  private heroVisual: ActorVisual;
+  private enemyVisuals = new Map<string, ActorVisual>();
+  private actorPositions = new Map<string, { curX: number; curZ: number; targetX: number; targetZ: number }>();
+
+  // Overlay markers
+  private hoverMarker: THREE.Mesh;
+  private pathMarkers: THREE.Mesh[] = [];
+  private previewPath: { x: number; y: number }[] = [];
+
+  // Camera state
+  private frustumSize = 11.5;
+  private camYaw = Math.PI / 4;
+  private targetYaw = Math.PI / 4;
+  private camTarget = new THREE.Vector3();
+  private panOffset = new THREE.Vector3();
+  private followHero = true;
+  private shakeTime = 0;
+  private shakeIntensity = 0;
+
+  // Input / Raycasting
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private dragging: 'none' | 'rotate' | 'pan' = 'none';
+  private dragStart = { x: 0, y: 0 };
+  private dragMoved = false;
+  private activeTouches = new Map<number, { x: number; y: number }>();
+  private pinchDist = 0;
+  private gfxQuality: 'low' | 'medium' | 'high' = 'high';
+
+  // Animations & FX
+  private projectiles: ProjectileAnim[] = [];
+  private particles: Particle[] = [];
+  private floaters: FloatingText[] = [];
+  private floaterSeq = 1;
+  private animSpeed = 1.0;
+
+  // Loop
+  private rafId = 0;
+  private lastTime = 0;
+  private elapsed = 0;
+  private unsub: (() => void) | null = null;
+  private builtDepth = -1;
+  private resizeObserver: ResizeObserver;
+
+  private readonly tmpObj = new THREE.Object3D();
+  private readonly tmpColor = new THREE.Color();
+
+  constructor(container: HTMLElement, engine: GameEngine, callbacks: RendererCallbacks) {
+    this.container = container;
+    this.engine = engine;
+    this.callbacks = callbacks;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0d10);
+    this.scene.fog = new THREE.FogExp2(0x0b0d10, 0.018);
+
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    const aspect = w / h;
+    this.camera = new THREE.OrthographicCamera(
+      (-this.frustumSize * aspect) / 2,
+      (this.frustumSize * aspect) / 2,
+      this.frustumSize / 2,
+      -this.frustumSize / 2,
+      0.1,
+      120
+    );
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    container.appendChild(this.renderer.domElement);
+
+    this.textures = createRegionTextures('sewers');
+
+    // Region-aware atmospheric lighting + warm hero torchlight
+    this.hemiLight = new THREE.HemisphereLight(0x88b5a0, 0x1a2026, 0.65);
+    this.scene.add(this.hemiLight);
+
+    this.dirLight = new THREE.DirectionalLight(0xc8e0d4, 0.55);
+    this.dirLight.position.set(14, 24, 12);
+    this.scene.add(this.dirLight);
+
+    this.heroLight = new THREE.PointLight(0xffb454, 2.4, 9.5, 1.5);
+    this.heroLight.position.set(0, 1.6, 0);
+    this.scene.add(this.heroLight);
+
+    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup);
+
+    // Hero visual tailored to selected class
+    this.heroVisual = createHeroModel(this.engine.state.hero.heroClass);
+    this.actorsGroup.add(this.heroVisual.root);
+
+    // Tile hover ring
+    this.hoverMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.36, 0.46, 4),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    this.hoverMarker.rotation.x = -Math.PI / 2;
+    this.hoverMarker.rotation.z = Math.PI / 4;
+    this.hoverMarker.position.y = 0.04;
+    this.hoverMarker.visible = false;
+    this.overlayGroup.add(this.hoverMarker);
+
+    this.bindEvents();
+    this.rebuildFloor();
+    this.syncEntities(true);
+    this.recenter(true);
+
+    this.unsub = this.engine.events.subscribe((ev) => this.handleSimEvent(ev));
+
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(container);
+
+    this.lastTime = performance.now();
+    this.loop(this.lastTime);
+  }
+
+  public setEngine(engine: GameEngine): void {
+    this.unsub?.();
+    this.engine = engine;
+    this.actorsGroup.remove(this.heroVisual.root);
+    this.heroVisual = createHeroModel(engine.state.hero.heroClass);
+    this.actorsGroup.add(this.heroVisual.root);
+    this.builtDepth = -1;
+    this.rebuildFloor();
+    this.syncEntities(true);
+    this.recenter(true);
+    this.unsub = this.engine.events.subscribe((ev) => this.handleSimEvent(ev));
+  }
+
+  public setAnimationSpeed(speed: number): void {
+    this.animSpeed = Math.max(0.5, Math.min(20, speed));
+  }
+
+  public setGraphicsQuality(quality: 'low' | 'medium' | 'high'): void {
+    this.gfxQuality = quality;
+    const maxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+    this.handleResize();
+    const maxTorches = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6;
+    this.torchLights.forEach((t, idx) => {
+      t.light.visible = idx < maxTorches;
+    });
+  }
+
+  public rotateBy(radians: number): void {
+    this.targetYaw += radians;
+  }
+
+  public zoomBy(delta: number): void {
+    this.frustumSize = Math.max(5.5, Math.min(24, this.frustumSize + delta));
+    this.handleResize();
+  }
+
+  public recenter(instant = false): void {
+    this.followHero = true;
+    this.panOffset.set(0, 0, 0);
+    const h = this.engine.state.hero;
+    if (instant) {
+      this.camTarget.set(h.x, 0, h.y);
+    }
+  }
+
+  public setPreviewPath(path: { x: number; y: number }[]): void {
+    this.previewPath = path;
+    for (const m of this.pathMarkers) {
+      this.overlayGroup.remove(m);
+      m.geometry.dispose();
+    }
+    this.pathMarkers = [];
+    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.7 });
+    for (const pt of path) {
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.14, 10), mat);
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(pt.x, 0.05, pt.y);
+      this.overlayGroup.add(dot);
+      this.pathMarkers.push(dot);
+    }
+  }
+
+  private handleResize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const aspect = w / h;
+    this.camera.left = (-this.frustumSize * aspect) / 2;
+    this.camera.right = (this.frustumSize * aspect) / 2;
+    this.camera.top = this.frustumSize / 2;
+    this.camera.bottom = -this.frustumSize / 2;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    dom.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.activeTouches.size === 2) {
+          const pts = [...this.activeTouches.values()];
+          this.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          this.dragMoved = true;
+          return;
+        }
+      }
+      this.dragStart = { x: e.clientX, y: e.clientY };
+      this.dragMoved = false;
+      if (e.button === 2) {
+        this.dragging = 'rotate';
+      } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+        this.dragging = 'pan';
+        this.followHero = false;
+      } else {
+        this.dragging = 'none';
+      }
+    });
+
+    dom.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
+        this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.activeTouches.size === 2) {
+          const pts = [...this.activeTouches.values()];
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (this.pinchDist > 0) {
+            this.zoomBy((this.pinchDist - dist) * 0.03);
+          }
+          this.pinchDist = dist;
+          this.dragMoved = true;
+          return;
+        }
+      }
+      const dx = e.clientX - this.dragStart.x;
+      const dy = e.clientY - this.dragStart.y;
+      if (Math.hypot(dx, dy) > 5) this.dragMoved = true;
+
+      if (this.dragging === 'rotate') {
+        this.targetYaw -= dx * 0.008;
+        this.dragStart = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (this.dragging === 'pan') {
+        const scale = this.frustumSize / Math.max(1, dom.clientHeight);
+        const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+        const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+        this.panOffset.addScaledVector(right, -dx * scale);
+        this.panOffset.addScaledVector(forward, dy * scale * 1.4);
+        this.dragStart = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      const tile = this.pickTile(e.clientX, e.clientY);
+      if (tile) {
+        this.hoverMarker.visible = true;
+        this.hoverMarker.position.set(tile.x, 0.04, tile.y);
+        this.callbacks.onTileHover(tile.x, tile.y);
+      } else {
+        this.hoverMarker.visible = false;
+      }
+    });
+
+    dom.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouches.delete(e.pointerId);
+        if (this.activeTouches.size < 2) this.pinchDist = 0;
+      }
+      const wasDragging = this.dragging !== 'none' && this.dragMoved;
+      this.dragging = 'none';
+      if (wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
+      const tile = this.pickTile(e.clientX, e.clientY);
+      if (tile) {
+        this.callbacks.onTileClick(tile.x, tile.y);
+      }
+    });
+
+    dom.addEventListener('pointercancel', (e) => {
+      this.activeTouches.delete(e.pointerId);
+      if (this.activeTouches.size < 2) this.pinchDist = 0;
+    });
+
+    dom.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.zoomBy(e.deltaY > 0 ? 1.1 : -1.1);
+      },
+      { passive: false }
+    );
+  }
+
+  private pickTile(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
+    const tx = Math.round(hit.x);
+    const ty = Math.round(hit.z);
+    const floor = this.engine.getFloor();
+    if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return null;
+    return { x: tx, y: ty };
+  }
+
+  private handleSimEvent(ev: SimEvent): void {
+    switch (ev.type) {
+      case 'floor_changed':
+        this.builtDepth = -1;
+        this.rebuildFloor();
+        this.syncEntities(true);
+        this.recenter(true);
+        break;
+      case 'actor_moved': {
+        const rec = this.actorPositions.get(ev.actorId);
+        if (rec) {
+          rec.targetX = ev.toX;
+          rec.targetZ = ev.toY;
+        }
+        break;
+      }
+      case 'attack': {
+        const attacker = ev.attackerId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.attackerId);
+        const defender = ev.defenderId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.defenderId);
+        if (attacker && defender) {
+          const dx = defender.root.position.x - attacker.root.position.x;
+          const dz = defender.root.position.z - attacker.root.position.z;
+          const len = Math.hypot(dx, dz) || 1;
+          attacker.lunge = { dx: (dx / len) * 0.35, dz: (dz / len) * 0.35, t: 1 };
+        }
+        if (ev.hit && defender) {
+          defender.hitFlash = 1;
+          this.spawnBurst(ev.x, 0.45, ev.y, ev.crit ? 0xfacc15 : 0xef4444, ev.crit ? 12 : 6);
+          if (ev.crit || ev.defenderId === 'hero') {
+            this.shakeTime = 0.22;
+            this.shakeIntensity = ev.crit ? 0.24 : 0.12;
+          }
+        }
+        if (!ev.hit) {
+          this.addFloater('MISS', '#94a3b8', ev.x, 0.9, ev.y);
+        } else {
+          const label = ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
+          const color = ev.defenderId === 'hero' ? '#f87171' : ev.surprise ? '#facc15' : '#ffffff';
+          this.addFloater(label, color, ev.x, 0.95, ev.y);
+        }
+        break;
+      }
+      case 'heal':
+        this.addFloater(`+${ev.amount}`, '#4ade80', ev.x, 1.0, ev.y);
+        this.spawnBurst(ev.x, 0.5, ev.y, 0x4ade80, 6);
+        break;
+      case 'death':
+        this.spawnBurst(ev.x, 0.4, ev.y, ev.isBoss ? 0x39ff14 : 0xdc2626, ev.isBoss ? 24 : 12);
+        if (ev.isBoss) {
+          this.shakeTime = 0.45;
+          this.shakeIntensity = 0.32;
+        }
+        break;
+      case 'projectile': {
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 8, 8),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(ev.color) })
+        );
+        this.fxGroup.add(mesh);
+        this.projectiles.push({
+          mesh,
+          from: new THREE.Vector3(ev.fromX, 0.55, ev.fromY),
+          to: new THREE.Vector3(ev.toX, 0.35, ev.toY),
+          t: 0,
+          duration: 0.22 / this.animSpeed,
+        });
+        break;
+      }
+      case 'explosion':
+        this.spawnBurst(ev.x, 0.45, ev.y, new THREE.Color(ev.color).getHex(), 18);
+        this.shakeTime = 0.28;
+        this.shakeIntensity = 0.22;
+        break;
+      case 'level_up':
+        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.25, ev.y);
+        this.spawnBurst(ev.x, 0.6, ev.y, 0xfacc15, 16);
+        break;
+      case 'search_pulse':
+        this.addFloater(ev.found > 0 ? `FOUND ${ev.found}!` : '...', '#38bdf8', ev.x, 1.0, ev.y);
+        break;
+      case 'boss_telegraph':
+        this.addFloater(ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', '#39ff14', ev.x, 1.4, ev.y);
+        break;
+      case 'state_updated':
+        this.syncEntities(false);
+        this.updateTileVisibility();
+        break;
+    }
+  }
+
+  private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number): void {
+    this.floaters.push({
+      id: this.floaterSeq++,
+      text,
+      color,
+      worldX,
+      worldY,
+      worldZ,
+      age: 0,
+      duration: 0.95,
+    });
+  }
+
+  private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number): void {
+    const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      this.fxGroup.add(m);
+      this.particles.push({
+        mesh: m,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 3.2, 1.6 + Math.random() * 2.2, (Math.random() - 0.5) * 3.2),
+        age: 0,
+        life: 0.45 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  private clearGroup(g: THREE.Group): void {
+    while (g.children.length > 0) {
+      g.remove(g.children[0]);
+    }
+  }
+
+  /**
+   * Builds instanced static dungeon geometry (walls, floors, water) for the current floor.
+   */
+  private rebuildFloor(): void {
+    const floor = this.engine.getFloor();
+    if (this.builtDepth === floor.depth && this.wallInst) {
+      this.updateTileVisibility();
+      return;
+    }
+    this.builtDepth = floor.depth;
+    const regionMeta = REGION_META[floor.region];
+    if (this.builtRegion !== floor.region) {
+      this.textures.dispose();
+      this.textures = createRegionTextures(floor.region);
+      this.builtRegion = floor.region;
+    }
+    this.scene.background = new THREE.Color(regionMeta.bgHex);
+    this.scene.fog = new THREE.FogExp2(regionMeta.fogHex, 0.018);
+    this.hemiLight.color.setHex(regionMeta.ambientSky);
+    this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
+    this.dirLight.color.setHex(regionMeta.dirHex);
+
+    this.clearGroup(this.worldGroup);
+    this.torchLights = [];
+
+    this.wallCoords = [];
+    this.floorCoords = [];
+    this.waterCoords = [];
+
+    for (let y = 0; y < floor.height; y++) {
+      for (let x = 0; x < floor.width; x++) {
+        const idx = y * floor.width + x;
+        const t = floor.tiles[idx].type;
+        if (t === TileType.Wall || t === TileType.DoorSecret) {
+          this.wallCoords.push({ x, y, idx });
+        } else if (t === TileType.Water) {
+          this.waterCoords.push({ x, y, idx });
+        } else if (t !== TileType.Void && t !== TileType.Chasm) {
+          this.floorCoords.push({ x, y, idx });
+        }
+      }
+    }
+
+    // Instanced walls
+    const wallGeo = new THREE.BoxGeometry(1, 1.25, 1);
+    const wallMats = [
+      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: this.textures.wallTop, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({ color: 0x16191d }),
+      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+    ];
+    this.wallInst = new THREE.InstancedMesh(wallGeo, wallMats, Math.max(1, this.wallCoords.length));
+    this.wallInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.worldGroup.add(this.wallInst);
+
+    // Instanced floors
+    const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
+    const floorMat = new THREE.MeshStandardMaterial({ map: this.textures.floor, roughness: 0.85 });
+    this.floorInst = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, this.floorCoords.length));
+    this.worldGroup.add(this.floorInst);
+
+    // Instanced water
+    if (this.waterCoords.length > 0) {
+      const waterGeo = new THREE.BoxGeometry(1, 0.08, 1);
+      const waterMat = new THREE.MeshStandardMaterial({
+        map: this.textures.water,
+        roughness: 0.25,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.9,
+      });
+      this.waterInst = new THREE.InstancedMesh(waterGeo, waterMat, this.waterCoords.length);
+      this.worldGroup.add(this.waterInst);
+    } else {
+      this.waterInst = null;
+    }
+
+    // Wall torches (limit dynamic PointLights to 6 for 60 FPS performance)
+    const torchGeo = new THREE.CylinderGeometry(0.04, 0.03, 0.28, 6);
+    const torchMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24 });
+    const flameGeo = new THREE.OctahedronGeometry(0.09, 0);
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa73b });
+
+    floor.torches.slice(0, 6).forEach((pos, idx) => {
+      const stick = new THREE.Mesh(torchGeo, torchMat);
+      stick.position.set(pos.x, 0.72, pos.y);
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.set(pos.x, 0.9, pos.y);
+      const light = new THREE.PointLight(regionMeta.torchHex, 1.35, 6.5, 1.8);
+      light.position.set(pos.x, 1.1, pos.y);
+      this.worldGroup.add(stick, flame, light);
+      this.torchLights.push({ light, flame, baseIntensity: 1.35, phase: idx * 1.7 });
+    });
+
+    this.updateTileVisibility();
+  }
+
+  /**
+   * Updates fog-of-war colors, foreground wall cutaways, and dynamic tile props (doors, grass, traps, stairs, chests, items).
+   */
+  private updateTileVisibility(): void {
+    const floor = this.engine.getFloor();
+    const hero = this.engine.state.hero;
+
+    // Camera forward vector in XZ for foreground wall occlusion test
+    const camDirX = -Math.sin(this.camYaw);
+    const camDirZ = -Math.cos(this.camYaw);
+
+    if (this.wallInst) {
+      for (let i = 0; i < this.wallCoords.length; i++) {
+        const { x, y, idx } = this.wallCoords[i];
+        const cell = floor.tiles[idx];
+        // Show wall if explored OR adjacent to an explored tile
+        const known = cell.explored || this.hasExploredNeighbor(floor, x, y);
+        if (!known) {
+          this.tmpObj.position.set(x, -10, y);
+          this.tmpObj.scale.set(0.001, 0.001, 0.001);
+          this.tmpObj.updateMatrix();
+          this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+          continue;
+        }
+
+        // Foreground cutaway: shrink walls sitting between camera and hero
+        const relX = x - hero.x;
+        const relZ = y - hero.y;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.25 && Math.hypot(relX, relZ) < 4.5;
+        const hScale = inFront ? 0.28 : 1.0;
+
+        this.tmpObj.position.set(x, (1.25 * hScale) / 2, y);
+        this.tmpObj.scale.set(1, hScale, 1);
+        this.tmpObj.updateMatrix();
+        this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+
+        if (cell.visible) {
+          this.tmpColor.setHex(0xffffff);
+        } else {
+          this.tmpColor.setHex(0x4a5562);
+        }
+        this.wallInst.setColorAt(i, this.tmpColor);
+      }
+      this.wallInst.instanceMatrix.needsUpdate = true;
+      if (this.wallInst.instanceColor) this.wallInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.floorInst) {
+      for (let i = 0; i < this.floorCoords.length; i++) {
+        const { x, y, idx } = this.floorCoords[i];
+        const cell = floor.tiles[idx];
+        if (!cell.explored) {
+          this.tmpObj.position.set(x, -10, y);
+          this.tmpObj.scale.set(0.001, 0.001, 0.001);
+          this.tmpObj.updateMatrix();
+          this.floorInst.setMatrixAt(i, this.tmpObj.matrix);
+          continue;
+        }
+        this.tmpObj.position.set(x, -0.07, y);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.floorInst.setMatrixAt(i, this.tmpObj.matrix);
+
+        if (cell.type === TileType.Embers) {
+          this.tmpColor.setHex(cell.visible ? 0x6b4538 : 0x2b1d19);
+        } else if (cell.type === TileType.Grass) {
+          this.tmpColor.setHex(cell.visible ? 0x5c8f52 : 0x2a3f28);
+        } else if (cell.type === TileType.Pedestal) {
+          this.tmpColor.setHex(cell.visible ? 0xd4b66a : 0x5e5236);
+        } else if (cell.visible) {
+          this.tmpColor.setHex(0xeaf2ed);
+        } else {
+          this.tmpColor.setHex(0x47535e);
+        }
+        this.floorInst.setColorAt(i, this.tmpColor);
+      }
+      this.floorInst.instanceMatrix.needsUpdate = true;
+      if (this.floorInst.instanceColor) this.floorInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.waterInst) {
+      for (let i = 0; i < this.waterCoords.length; i++) {
+        const { x, y, idx } = this.waterCoords[i];
+        const cell = floor.tiles[idx];
+        if (!cell.explored) {
+          this.tmpObj.position.set(x, -10, y);
+          this.tmpObj.scale.set(0.001, 0.001, 0.001);
+          this.tmpObj.updateMatrix();
+          this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
+          continue;
+        }
+        this.tmpObj.position.set(x, -0.06, y);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(cell.visible ? 0x5ad4c2 : 0x234c47);
+        this.waterInst.setColorAt(i, this.tmpColor);
+      }
+      this.waterInst.instanceMatrix.needsUpdate = true;
+      if (this.waterInst.instanceColor) this.waterInst.instanceColor.needsUpdate = true;
+    }
+
+    // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
+    this.rebuildProps(floor);
+  }
+
+  private hasExploredNeighbor(floor: DungeonFloor, x: number, y: number): boolean {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < floor.width && ny < floor.height) {
+          if (floor.tiles[ny * floor.width + nx].explored) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private rebuildProps(floor: DungeonFloor): void {
+    this.clearGroup(this.propsGroup);
+
+    const doorGeo = new THREE.BoxGeometry(0.92, 1.05, 0.16);
+    const doorWoodMat = new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.8 });
+    const doorLockedMat = new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.6, metalness: 0.4 });
+    const bossDoorMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x39ff14, emissiveIntensity: 0.45 });
+    const grassGeo = new THREE.ConeGeometry(0.14, 0.56, 4);
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f8f46, roughness: 0.9 });
+    const fireMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 });
+    const gasMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.34, depthWrite: false });
+
+    for (let y = 0; y < floor.height; y++) {
+      for (let x = 0; x < floor.width; x++) {
+        const cell = floor.tiles[y * floor.width + x];
+        if (!cell.explored) continue;
+
+        if (
+          cell.type === TileType.DoorClosed ||
+          cell.type === TileType.DoorLocked ||
+          cell.type === TileType.BossExitLocked
+        ) {
+          const mat =
+            cell.type === TileType.DoorLocked
+              ? doorLockedMat
+              : cell.type === TileType.BossExitLocked
+                ? bossDoorMat
+                : doorWoodMat;
+          const m = new THREE.Mesh(doorGeo, mat);
+          const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
+          if (!leftWall) m.rotation.y = Math.PI / 2;
+          m.position.set(x, 0.52, y);
+          this.propsGroup.add(m);
+        } else if (cell.type === TileType.HighGrass) {
+          for (let k = 0; k < 3; k++) {
+            const blade = new THREE.Mesh(grassGeo, grassMat);
+            blade.position.set(x + (k - 1) * 0.18, 0.28, y + ((k % 2) - 0.5) * 0.22);
+            blade.userData.sway = k * 1.4 + x + y;
+            this.propsGroup.add(blade);
+          }
+        } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
+          const isDown = cell.type === TileType.StairsDown;
+          const stairMat = new THREE.MeshStandardMaterial({
+            color: isDown ? 0x38bdf8 : 0xeab308,
+            emissive: isDown ? 0x0284c7 : 0x854d0e,
+            emissiveIntensity: 0.45,
+          });
+          for (let s = 0; s < 3; s++) {
+            const step = new THREE.Mesh(new THREE.BoxGeometry(0.74 - s * 0.14, 0.1, 0.24), stairMat);
+            step.position.set(x, 0.05 + (isDown ? (2 - s) * 0.07 : s * 0.09), y - 0.22 + s * 0.22);
+            this.propsGroup.add(step);
+          }
+        } else if (cell.type === TileType.AlchemyPot) {
+          const pot = createAlchemyPotMesh();
+          pot.position.set(x, 0, y);
+          this.propsGroup.add(pot);
+        } else if (cell.type === TileType.TrapRevealed) {
+          const plate = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 0.05, 0.6),
+            new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.5 })
+          );
+          plate.position.set(x, 0.025, y);
+          this.propsGroup.add(plate);
+        }
+
+        if (cell.visible && cell.fire > 0) {
+          const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.65, 5), fireMat);
+          flame.position.set(x, 0.34, y);
+          flame.userData.flicker = x * 3 + y;
+          this.propsGroup.add(flame);
+        }
+        if (cell.visible && cell.toxicGas > 0.5) {
+          const cloud = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), gasMat);
+          cloud.position.set(x, 0.45, y);
+          this.propsGroup.add(cloud);
+        }
+      }
+    }
+
+    // Chests
+    for (const c of floor.chests) {
+      const cell = floor.tiles[c.y * floor.width + c.x];
+      if (!cell?.explored) continue;
+      const mesh = createChestMesh(c.opened);
+      mesh.position.set(c.x, 0, c.y);
+      this.propsGroup.add(mesh);
+    }
+
+    // Ground items
+    for (const gi of floor.groundItems) {
+      const cell = floor.tiles[gi.y * floor.width + gi.x];
+      if (!cell?.explored) continue;
+      const mesh = createGroundItemMesh(gi.item, this.engine.getItemDisplayColor(gi.item));
+      mesh.position.set(gi.x, 0, gi.y);
+      mesh.userData.bob = gi.x * 2 + gi.y;
+      this.propsGroup.add(mesh);
+    }
+
+    // Shop items
+    for (const si of floor.shopItems) {
+      const cell = floor.tiles[si.y * floor.width + si.x];
+      if (!cell?.explored) continue;
+      const mesh = createGroundItemMesh(si.item, this.engine.getItemDisplayColor(si.item));
+      mesh.position.set(si.x, 0.08, si.y);
+      mesh.userData.bob = si.x + si.y;
+      this.propsGroup.add(mesh);
+    }
+
+    // Sad Ghost Quest NPC
+    if (floor.questNpc && !floor.questNpc.rewardClaimed) {
+      const npc = floor.questNpc;
+      const cell = floor.tiles[npc.y * floor.width + npc.x];
+      if (cell?.explored) {
+        const ghost = createSadGhostMesh();
+        ghost.position.set(npc.x, 0.05, npc.y);
+        ghost.userData.bob = npc.x + npc.y + 5;
+        this.propsGroup.add(ghost);
+      }
+    }
+  }
+
+  private syncEntities(snap: boolean): void {
+    const floor = this.engine.getFloor();
+    const hero = this.engine.state.hero;
+
+    // Hero position
+    let heroPos = this.actorPositions.get(hero.id);
+    if (!heroPos || snap) {
+      heroPos = { curX: hero.x, curZ: hero.y, targetX: hero.x, targetZ: hero.y };
+      this.actorPositions.set(hero.id, heroPos);
+      this.heroVisual.root.position.set(hero.x, 0, hero.y);
+    } else {
+      heroPos.targetX = hero.x;
+      heroPos.targetZ = hero.y;
+    }
+
+    // Enemies
+    const activeIds = new Set<string>();
+    for (const e of floor.enemies) {
+      if (e.hp <= 0) continue;
+      activeIds.add(e.id);
+      let vis = this.enemyVisuals.get(e.id);
+      if (!vis) {
+        vis = createEnemyModel(e);
+        this.actorsGroup.add(vis.root);
+        this.enemyVisuals.set(e.id, vis);
+        this.actorPositions.set(e.id, { curX: e.x, curZ: e.y, targetX: e.x, targetZ: e.y });
+        vis.root.position.set(e.x, 0, e.y);
+      } else {
+        const pos = this.actorPositions.get(e.id)!;
+        if (snap) {
+          pos.curX = pos.targetX = e.x;
+          pos.curZ = pos.targetZ = e.y;
+          vis.root.position.set(e.x, 0, e.y);
+        } else {
+          pos.targetX = e.x;
+          pos.targetZ = e.y;
+        }
+      }
+
+      const cell = floor.tiles[e.y * floor.width + e.x];
+      vis.root.visible = Boolean(cell?.visible);
+
+      // Update HP bar
+      if (vis.hpBarBg && vis.hpBarFill) {
+        const ratio = Math.max(0.01, e.hp / e.maxHp);
+        vis.hpBarBg.visible = e.hp < e.maxHp || e.isBoss;
+        vis.hpBarFill.scale.x = ratio;
+        vis.hpBarFill.position.x = -(1 - ratio) * 0.29;
+      }
+
+      // Boss telegraph ring
+      if (vis.telegraphRing) {
+        vis.telegraphRing.visible = e.pumpedUp > 0;
+        const mat = vis.telegraphRing.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(e.pumpedUp >= 2 ? 0xef4444 : 0x39ff14);
+      }
+    }
+
+    // Remove dead enemies
+    for (const [id, vis] of this.enemyVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.actorsGroup.remove(vis.root);
+        this.enemyVisuals.delete(id);
+        this.actorPositions.delete(id);
+      }
+    }
+  }
+
+  private loop = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+    this.elapsed += dt;
+
+    // Smooth camera yaw
+    const prevYaw = this.camYaw;
+    this.camYaw += (this.targetYaw - this.camYaw) * Math.min(1, dt * 10);
+    if (Math.abs(this.camYaw - prevYaw) > 0.01) {
+      this.updateTileVisibility();
+    }
+
+    // Smooth actor interpolation + idle bob + lunge
+    const lerpSpeed = Math.min(1, dt * 14 * this.animSpeed);
+    const updateActor = (id: string, vis: ActorVisual) => {
+      const pos = this.actorPositions.get(id);
+      if (!pos) return;
+      const dx = pos.targetX - pos.curX;
+      const dz = pos.targetZ - pos.curZ;
+      pos.curX += dx * lerpSpeed;
+      pos.curZ += dz * lerpSpeed;
+
+      if (Math.hypot(dx, dz) > 0.02) {
+        vis.body.rotation.y = Math.atan2(dx, dz);
+      }
+
+      let lx = 0;
+      let lz = 0;
+      if (vis.lunge.t > 0) {
+        vis.lunge.t = Math.max(0, vis.lunge.t - dt * 6 * this.animSpeed);
+        const s = Math.sin(vis.lunge.t * Math.PI);
+        lx = vis.lunge.dx * s;
+        lz = vis.lunge.dz * s;
+      }
+
+      const moving = Math.hypot(dx, dz) > 0.04;
+      const bob = moving
+        ? Math.abs(Math.sin(this.elapsed * 18)) * 0.14
+        : Math.sin(this.elapsed * 3.2 + pos.curX) * 0.03;
+
+      vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
+      vis.body.position.y = bob;
+
+      // Keep HP bar facing camera
+      if (vis.hpBarBg) {
+        vis.hpBarBg.quaternion.copy(this.camera.quaternion);
+      }
+
+      // Boss telegraph ring pulse
+      if (vis.telegraphRing && vis.telegraphRing.visible) {
+        const pulse = 1 + Math.sin(this.elapsed * 10) * 0.06;
+        vis.telegraphRing.scale.setScalar(pulse);
+      }
+    };
+
+    updateActor(this.engine.state.hero.id, this.heroVisual);
+    for (const [id, vis] of this.enemyVisuals.entries()) {
+      updateActor(id, vis);
+    }
+
+    // Hero light tracks hero smoothly
+    const hPos = this.heroVisual.root.position;
+    this.heroLight.position.set(hPos.x, 1.55, hPos.z);
+    this.heroLight.intensity = 2.3 + Math.sin(this.elapsed * 7.5) * 0.15;
+
+    // Flicker wall torches
+    for (const t of this.torchLights) {
+      const f = Math.sin(this.elapsed * 9 + t.phase) * 0.18 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
+      t.light.intensity = t.baseIntensity + f;
+      t.flame.scale.setScalar(1 + f * 0.35);
+    }
+
+    // Animate props (bobbing items, swaying grass, flickering fire)
+    for (const child of this.propsGroup.children) {
+      if (child.userData.bob !== undefined) {
+        child.position.y = 0.05 + Math.sin(this.elapsed * 3.5 + child.userData.bob) * 0.06;
+        child.rotation.y += dt * 1.4;
+      } else if (child.userData.sway !== undefined) {
+        child.rotation.z = Math.sin(this.elapsed * 2.4 + child.userData.sway) * 0.12;
+      } else if (child.userData.flicker !== undefined) {
+        child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;
+      }
+    }
+
+    // Projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.t += dt / p.duration;
+      if (p.t >= 1) {
+        this.fxGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        this.projectiles.splice(i, 1);
+      } else {
+        p.mesh.position.lerpVectors(p.from, p.to, p.t);
+        p.mesh.position.y += Math.sin(p.t * Math.PI) * 0.65;
+      }
+    }
+
+    // Particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.age += dt;
+      if (pt.age >= pt.life) {
+        this.fxGroup.remove(pt.mesh);
+        this.particles.splice(i, 1);
+      } else {
+        pt.vel.y -= 7.5 * dt;
+        pt.mesh.position.addScaledVector(pt.vel, dt);
+        pt.mesh.scale.setScalar(1 - pt.age / pt.life);
+      }
+    }
+
+    // Camera follow & isometric placement
+    const desiredTarget = this.followHero
+      ? new THREE.Vector3(hPos.x, 0, hPos.z)
+      : new THREE.Vector3(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
+    this.camTarget.lerp(desiredTarget, Math.min(1, dt * 8));
+
+    let shakeX = 0;
+    let shakeZ = 0;
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+      shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+      shakeZ = (Math.random() - 0.5) * this.shakeIntensity;
+    }
+
+    const camDist = 24;
+    const camElev = 21;
+    this.camera.position.set(
+      this.camTarget.x + Math.sin(this.camYaw) * camDist + shakeX,
+      camElev,
+      this.camTarget.z + Math.cos(this.camYaw) * camDist + shakeZ
+    );
+    this.camera.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
+
+    this.renderer.render(this.scene, this.camera);
+
+    // Project floating combat text to 2D screen coordinates
+    if (this.callbacks.onFloatersUpdate && this.floaters.length > 0) {
+      const w = this.container.clientWidth;
+      const h = this.container.clientHeight;
+      const projected: ProjectedFloater[] = [];
+      for (let i = this.floaters.length - 1; i >= 0; i--) {
+        const fl = this.floaters[i];
+        fl.age += dt;
+        if (fl.age >= fl.duration) {
+          this.floaters.splice(i, 1);
+          continue;
+        }
+        const v = new THREE.Vector3(fl.worldX, fl.worldY + fl.age * 0.9, fl.worldZ);
+        v.project(this.camera);
+        projected.push({
+          id: fl.id,
+          text: fl.text,
+          color: fl.color,
+          x: (v.x * 0.5 + 0.5) * w,
+          y: (-v.y * 0.5 + 0.5) * h,
+          opacity: Math.max(0, 1 - fl.age / fl.duration),
+        });
+      }
+      this.callbacks.onFloatersUpdate(projected);
+    } else if (this.callbacks.onFloatersUpdate && this.floaters.length === 0) {
+      this.callbacks.onFloatersUpdate([]);
+    }
+  };
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    this.unsub?.();
+    this.resizeObserver.disconnect();
+    this.textures.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

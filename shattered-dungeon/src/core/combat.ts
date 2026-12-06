@@ -1,0 +1,246 @@
+import type { Enemy, Hero, Item } from './types';
+import type { SeededRNG } from './rng';
+import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
+import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
+
+export interface AttackOutcome {
+  hit: boolean;
+  surprise: boolean;
+  crit: boolean;
+  damage: number;
+  blockedByShield: number;
+  note?: string;
+}
+
+export function getEffectiveStrength(hero: Hero): number {
+  let str = hero.strength;
+  if (hero.equipment.ring?.templateId === 'ring_might') {
+    str += 1 + hero.equipment.ring.level;
+  }
+  if (hasStatus(hero.statuses, 'weakness')) {
+    str = Math.max(6, str - 2);
+  }
+  return str;
+}
+
+export function getHeroAttackDelay(hero: Hero): number {
+  const weapon = hero.equipment.weapon;
+  let delay = weapon?.delayMod ?? 1.0;
+  const effStr = getEffectiveStrength(hero);
+  if (weapon) {
+    const req = getItemStrengthReq(weapon);
+    if (effStr < req) {
+      // Heavy weapon penalty (SPD rule)
+      delay *= Math.pow(1.2, req - effStr);
+    }
+  }
+  if (hero.equipment.ring?.templateId === 'ring_furor') {
+    delay /= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  }
+  if (hasStatus(hero.statuses, 'slow')) delay *= 1.35;
+  return Math.max(0.25, delay);
+}
+
+export function getHeroMoveDelay(hero: Hero): number {
+  let speed = 1.0;
+  if (hero.equipment.ring?.templateId === 'ring_haste') {
+    speed *= 1 + 0.2 * (hero.equipment.ring.level + 1);
+  }
+  if (hero.equipment.armor) {
+    const req = getItemStrengthReq(hero.equipment.armor);
+    const effStr = getEffectiveStrength(hero);
+    if (effStr < req) {
+      speed /= Math.pow(1.2, req - effStr);
+    }
+  }
+  if (hero.subclass === 'freerunner') speed *= 1.35;
+  if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
+  if (hasStatus(hero.statuses, 'crippled')) speed *= 0.5;
+  if (hasStatus(hero.statuses, 'slow')) speed *= 0.65;
+  return Math.max(0.2, 1.0 / speed);
+}
+
+/**
+ * Hero melee (or thrown weapon) attack against an enemy.
+ */
+export function resolveHeroAttack(
+  hero: Hero,
+  enemy: Enemy,
+  rng: SeededRNG,
+  opts: { surprise: boolean; thrownItem?: Item }
+): AttackOutcome {
+  // Attacking breaks invisibility
+  removeStatus(hero.statuses, 'invisibility');
+
+  const weapon = opts.thrownItem ?? hero.equipment.weapon;
+  const effStr = getEffectiveStrength(hero);
+  let acc = hero.attackSkill * (weapon?.accuracyMod ?? 1.0);
+  if (weapon) {
+    const req = getItemStrengthReq(weapon);
+    if (effStr < req) {
+      acc /= Math.pow(1.5, req - effStr);
+    }
+  }
+
+  const def = enemy.defenseSkill;
+  const hit = opts.surprise || rng.float(0, acc) >= rng.float(0, def);
+  if (!hit) {
+    return { hit: false, surprise: opts.surprise, crit: false, damage: 0, blockedByShield: 0 };
+  }
+
+  let minD = 1;
+  let maxD = Math.max(4, effStr - 6);
+  if (weapon) {
+    const range = getWeaponDamageRange(weapon);
+    minD = range.min;
+    maxD = range.max;
+    const req = getItemStrengthReq(weapon);
+    if (effStr > req) {
+      maxD += effStr - req; // SPD excess strength bonus
+    }
+  }
+
+  // Dagger/Dirk/Throwing Knife surprise attack bonus
+  const isAssassinBlade =
+    weapon &&
+    (weapon.templateId === 'dagger' ||
+      weapon.templateId === 'dirk' ||
+      weapon.templateId === 'throwing_knife');
+  let raw = opts.surprise && isAssassinBlade
+    ? rng.normalInt(Math.round((minD + maxD) * 0.65), maxD + 2)
+    : rng.normalInt(minD, maxD);
+
+  // Talent & subclass bonuses
+  const lethal = hero.talents['arms_mastery'] ?? 0;
+  if (lethal > 0 && opts.surprise) {
+    raw += hero.heroClass === 'rogue' ? lethal * 2 : lethal;
+  }
+  if (hero.subclass === 'berserker' && hero.rage > 0) {
+    raw = Math.round(raw * (1 + Math.min(0.45, hero.rage * 0.015)));
+  }
+  if (hero.subclass === 'gladiator' && hero.comboCount > 0) {
+    raw += Math.min(8, hero.comboCount);
+  }
+  if (hero.subclass === 'assassin' && opts.surprise && hasStatus(hero.statuses, 'invisibility')) {
+    raw = Math.round(raw * 1.45);
+  }
+  if (hero.subclass === 'battlemage' && weapon?.templateId === 'mages_staff') {
+    raw += 2 + weapon.level;
+  }
+  if (hero.subclass === 'paladin') {
+    raw += 4;
+  }
+
+  // Enemy damage reduction
+  const drRoll = enemy.dr > 0 ? rng.int(0, enemy.dr) : 0;
+  let finalDmg = Math.max(0, raw - drRoll);
+
+  // Slime heavy-hit cap (SPD mechanic: slimes resist huge single hits)
+  if (enemy.kind === 'slime' && finalDmg > 5) {
+    finalDmg = Math.round(5 + (finalDmg - 5) * 0.4);
+  }
+
+  if (hasStatus(enemy.statuses, 'vulnerable')) {
+    finalDmg = Math.round(finalDmg * 1.33);
+  }
+
+  let note: string | undefined;
+  // Weapon enchantments
+  if (weapon?.enchant === 'blazing' && rng.chance(0.35)) {
+    applyStatus(enemy.statuses, 'burning', 4, 2, 'blazing');
+    note = 'ignited';
+  } else if (weapon?.enchant === 'chilling' && rng.chance(0.35)) {
+    applyStatus(enemy.statuses, 'slow', 4, 1, 'chilling');
+    note = 'chilled';
+  } else if (weapon?.enchant === 'venomous' && rng.chance(0.35)) {
+    applyStatus(enemy.statuses, 'poison', 5, 2, 'venomous');
+    note = 'poisoned';
+  }
+
+  const crit = opts.surprise && Boolean(isAssassinBlade);
+  return {
+    hit: true,
+    surprise: opts.surprise,
+    crit,
+    damage: Math.max(1, finalDmg),
+    blockedByShield: 0,
+    note,
+  };
+}
+
+/**
+ * Enemy attack against the hero (includes Warrior Broken Seal shield & armor DR).
+ */
+export function resolveEnemyAttack(
+  enemy: Enemy,
+  hero: Hero,
+  rng: SeededRNG,
+  opts: { isPumpSmash?: boolean } = {}
+): AttackOutcome {
+  const isSmash = Boolean(opts.isPumpSmash);
+  const acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
+  let def = hero.defenseSkill + (hero.subclass === 'freerunner' ? 3 : 0);
+  if (hero.equipment.armor) {
+    const req = getItemStrengthReq(hero.equipment.armor);
+    const effStr = getEffectiveStrength(hero);
+    if (effStr < req) {
+      def /= Math.pow(1.4, req - effStr);
+    }
+  }
+
+  const hit = isSmash || rng.float(0, acc) >= rng.float(0, def);
+  if (!hit) {
+    return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0 };
+  }
+
+  let raw = rng.normalInt(enemy.minDmg, enemy.maxDmg);
+  if (isSmash) {
+    raw = rng.normalInt(enemy.minDmg * 3, enemy.maxDmg * 3);
+  }
+
+  // Armor DR + Barkskin
+  let minDr = 0;
+  let maxDr = 0;
+  if (hero.equipment.armor) {
+    const r = getArmorDrRange(hero.equipment.armor);
+    minDr = r.min;
+    maxDr = r.max;
+  }
+  const bark = getStatus(hero.statuses, 'barkskin');
+  if (bark) {
+    maxDr += Math.round(bark.power);
+  }
+  const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
+  let dmg = Math.max(0, raw - drRoll);
+
+  if (hasStatus(hero.statuses, 'vulnerable')) {
+    dmg = Math.round(dmg * 1.33);
+  }
+
+  // Absorb with Warrior Broken Seal shield first
+  let blockedByShield = 0;
+  if (hero.shield > 0 && dmg > 0) {
+    blockedByShield = Math.min(hero.shield, dmg);
+    hero.shield -= blockedByShield;
+    dmg -= blockedByShield;
+  }
+
+  let note: string | undefined;
+  // Enemy on-hit special effects
+  if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
+    applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);
+    note = 'bleeding';
+  } else if ((enemy.kind === 'slime' || enemy.kind === 'goo') && rng.chance(enemy.kind === 'goo' ? 0.55 : 0.35)) {
+    applyStatus(hero.statuses, 'corrosion', 10, 1, enemy.name);
+    note = 'caustic ooze';
+  }
+
+  return {
+    hit: true,
+    surprise: false,
+    crit: isSmash,
+    damage: dmg,
+    blockedByShield,
+    note,
+  };
+}

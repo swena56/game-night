@@ -1,0 +1,956 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { GameEngine } from '../core/engine';
+import { TileType, type GameConfig, type HeroClass } from '../core/types';
+import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
+import { getTile } from '../core/fov';
+import { STATUS_META } from '../core/status';
+import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
+import { DungeonAudio } from '../audio/sound';
+import {
+  appendRunHistory,
+  deleteGameSlot,
+  loadGameSlot,
+  loadPrefs,
+  loadRunHistory,
+  loadUnlockedAchievements,
+  saveGameSlot,
+  savePrefs,
+  unlockAchievementIds,
+  type RunRecord,
+  type UserPreferences,
+} from '../save/storage';
+import { Minimap } from './Minimap';
+import {
+  AlchemyModal,
+  DebugModal,
+  HeroSelectModal,
+  HeroStatsModal,
+  InventoryModal,
+  JournalModal,
+  QuestNpcModal,
+  SettingsModal,
+  ShopModal,
+} from './Modals';
+import './styles.css';
+
+export interface ShatteredAppProps {
+  seed: string;
+  difficulty: 'normal' | 'hard';
+  heroClass?: HeroClass;
+  roomSlotKey?: string;
+  onSyncProgress?: (summary: {
+    depth: number;
+    level: number;
+    hp: number;
+    maxHp: number;
+    gold: number;
+    kills: number;
+    turns: number;
+    score: number;
+  }) => void;
+  onFinishRun?: (summary: {
+    outcome: 'victory' | 'dead';
+    cause: string;
+    depth: number;
+    level: number;
+    hp: number;
+    maxHp: number;
+    gold: number;
+    kills: number;
+    turns: number;
+    score: number;
+  }) => void;
+}
+
+type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings';
+
+type TargetMode =
+  | null
+  | { kind: 'throw'; itemId: string }
+  | { kind: 'zap'; itemId: string }
+  | { kind: 'duelist' };
+
+export const ShatteredApp: React.FC<ShatteredAppProps> = ({
+  seed,
+  difficulty,
+  heroClass = 'warrior',
+  roomSlotKey = 'autosave',
+  onSyncProgress,
+  onFinishRun,
+}) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<DungeonRenderer | null>(null);
+  const audioRef = useRef<DungeonAudio | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const autoWalkTimerRef = useRef<number | null>(null);
+  const reportedFinishRef = useRef(false);
+
+  const [tick, setTick] = useState(0);
+  const [modal, setModal] = useState<ActiveModal>('none');
+  const [targetMode, setTargetMode] = useState<TargetMode>(null);
+  const [floaters, setFloaters] = useState<ProjectedFloater[]>([]);
+  const [muted, setMuted] = useState(false);
+  const [prefs, setPrefs] = useState<UserPreferences>(() => loadPrefs());
+  const [achievements, setAchievements] = useState<string[]>(() => loadUnlockedAchievements());
+  const [history, setHistory] = useState<RunRecord[]>([]);
+  const fastAnim = prefs.animMode !== 'normal';
+
+  const forceRefresh = useCallback(() => setTick((t) => t + 1), []);
+
+  const stopAutoWalk = useCallback(() => {
+    if (autoWalkTimerRef.current !== null) {
+      window.clearInterval(autoWalkTimerRef.current);
+      autoWalkTimerRef.current = null;
+    }
+    rendererRef.current?.setPreviewPath([]);
+  }, []);
+
+  const syncAndSave = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const h = engine.state.hero;
+    const summary = {
+      depth: engine.state.currentDepth,
+      level: h.level,
+      hp: h.hp,
+      maxHp: h.maxHp,
+      gold: h.gold,
+      kills: h.kills,
+      turns: engine.state.turn,
+      score: engine.state.score,
+    };
+
+    // Check & persist achievements
+    const earned: string[] = [];
+    if (h.kills >= 1) earned.push('first_blood');
+    if (h.gold >= 500) earned.push('hoarder');
+    if (engine.state.floors[5]?.bossDefeated) earned.push('goo_slayer');
+    if (engine.state.floors[10]?.bossDefeated) earned.push('tengu_slayer');
+    if (engine.state.floors[15]?.bossDefeated) earned.push('dm300_slayer');
+    if (engine.state.floors[20]?.bossDefeated) earned.push('king_slayer');
+    if (engine.state.hasAmulet) earned.push('yog_slayer');
+    if (engine.state.status === 'victory' && engine.state.ascending) earned.push('true_ascender');
+    if (earned.length > 0) {
+      setAchievements(unlockAchievementIds(earned));
+    }
+
+    if (engine.state.status === 'playing') {
+      saveGameSlot(roomSlotKey, engine.exportState()).catch(() => {});
+      onSyncProgress?.(summary);
+    } else if (!reportedFinishRef.current) {
+      reportedFinishRef.current = true;
+      deleteGameSlot(roomSlotKey).catch(() => {});
+      const rec: RunRecord = {
+        id: `${Date.now()}`,
+        date: new Date().toISOString(),
+        seed: engine.state.config.seed,
+        outcome: engine.state.status,
+        depth: engine.state.currentDepth,
+        level: h.level,
+        kills: h.kills,
+        score: engine.state.score,
+        cause: engine.state.causeOfDeath,
+      };
+      appendRunHistory(rec).then(setHistory).catch(() => {});
+      onFinishRun?.({
+        ...summary,
+        outcome: engine.state.status,
+        cause: engine.state.causeOfDeath,
+      });
+    }
+  }, [roomSlotKey, onSyncProgress, onFinishRun]);
+
+  // Initialize engine, renderer, and audio once
+  useEffect(() => {
+    const cfg: GameConfig = { seed, difficulty, heroClass, maxDepth: 25 };
+    const engine = new GameEngine(cfg);
+    engineRef.current = engine;
+    reportedFinishRef.current = false;
+
+    const audio = new DungeonAudio();
+    audio.startAmbience();
+    audioRef.current = audio;
+
+    loadRunHistory().then(setHistory).catch(() => {});
+
+    // Check for saved run matching this room/slot & seed
+    loadGameSlot(roomSlotKey)
+      .then((saved) => {
+        if (saved && saved.config.seed === seed && saved.status === 'playing') {
+          const restored = GameEngine.fromState(saved);
+          engineRef.current = restored;
+          rendererRef.current?.setEngine(restored);
+          bindEngineAudio(restored, audio);
+          forceRefresh();
+        }
+      })
+      .catch(() => {});
+
+    const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
+      return eng.events.subscribe((ev) => {
+        if (ev.type === 'actor_moved' && ev.actorId === 'hero') {
+          const c = getTile(eng.getFloor(), ev.toX, ev.toY);
+          const surf = c?.type === TileType.Water ? 'water' : c?.type === TileType.Grass || c?.type === TileType.HighGrass ? 'grass' : 'stone';
+          aud.playFootstep(surf);
+        } else if (ev.type === 'attack') {
+          if (ev.hit) aud.playHit(ev.crit || ev.surprise);
+          else aud.playMiss();
+        } else if (ev.type === 'door_toggled') {
+          aud.playDoor();
+        } else if (ev.type === 'item_pickup') {
+          aud.playPickup();
+        } else if (ev.type === 'level_up') {
+          aud.playLevelUp();
+        } else if (ev.type === 'boss_telegraph') {
+          aud.playBossTelegraph();
+        } else if (ev.type === 'state_updated') {
+          forceRefresh();
+        }
+      });
+    };
+
+    const unsubAudio = bindEngineAudio(engine, audio);
+
+    if (viewportRef.current) {
+      const renderer = new DungeonRenderer(viewportRef.current, engine, {
+        onTileHover: (tx, ty) => {
+          const eng = engineRef.current;
+          if (!eng || eng.state.status !== 'playing') return;
+          const cell = getTile(eng.getFloor(), tx, ty);
+          if (!cell?.explored) {
+            renderer.setPreviewPath([]);
+            return;
+          }
+          const path = eng.planPathTo(tx, ty);
+          renderer.setPreviewPath(path.slice(0, 18));
+        },
+        onTileClick: (tx, ty) => {
+          handleTileClickRef.current(tx, ty);
+        },
+        onFloatersUpdate: setFloaters,
+      });
+      rendererRef.current = renderer;
+    }
+
+    forceRefresh();
+
+    return () => {
+      stopAutoWalk();
+      unsubAudio();
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+      audio.dispose();
+      audioRef.current = null;
+    };
+  }, [seed, difficulty, roomSlotKey, forceRefresh, stopAutoWalk]);
+
+  const startAutoWalk = useCallback(
+    (path: { x: number; y: number }[]) => {
+      stopAutoWalk();
+      if (path.length === 0) return;
+      const queue = [...path];
+      rendererRef.current?.setPreviewPath(queue);
+
+      const stepOnce = () => {
+        const eng = engineRef.current;
+        if (!eng || eng.state.status !== 'playing' || queue.length === 0) {
+          stopAutoWalk();
+          return;
+        }
+        const next = queue.shift()!;
+        const dx = next.x - eng.state.hero.x;
+        const dy = next.y - eng.state.hero.y;
+        const hpBefore = eng.state.hero.hp;
+        const moved = eng.moveOrAct(dx, dy);
+        syncAndSave();
+        if (!moved) {
+          stopAutoWalk();
+          return;
+        }
+        // Interrupt auto-walk if hostile enemy becomes visible or hero takes damage!
+        if (queue.length > 0 && (eng.getVisibleEnemies().length > 0 || eng.state.hero.hp < hpBefore)) {
+          stopAutoWalk();
+          return;
+        }
+        rendererRef.current?.setPreviewPath(queue);
+        if (queue.length === 0) stopAutoWalk();
+      };
+
+      stepOnce();
+      if (queue.length > 0) {
+        autoWalkTimerRef.current = window.setInterval(stepOnce, fastAnim ? 45 : 95);
+      }
+    },
+    [stopAutoWalk, syncAndSave, fastAnim]
+  );
+
+  const handleTileClickRef = useRef<(tx: number, ty: number) => void>(() => {});
+  handleTileClickRef.current = (tx: number, ty: number) => {
+    const eng = engineRef.current;
+    if (!eng || eng.state.status !== 'playing' || modal !== 'none') return;
+
+    stopAutoWalk();
+
+    if (targetMode) {
+      if (targetMode.kind === 'throw') eng.throwItem(targetMode.itemId, tx, ty);
+      else if (targetMode.kind === 'zap') eng.zapItem(targetMode.itemId, tx, ty);
+      else if (targetMode.kind === 'duelist') eng.useDuelistAbility(tx, ty);
+      setTargetMode(null);
+      syncAndSave();
+      return;
+    }
+
+    const hero = eng.state.hero;
+    if (tx === hero.x && ty === hero.y) {
+      const cell = getTile(eng.getFloor(), tx, ty);
+      if (cell?.type === TileType.StairsDown || cell?.type === TileType.StairsUp) {
+        eng.useStairs();
+      } else {
+        eng.waitTurn();
+      }
+      syncAndSave();
+      return;
+    }
+
+    const dx = tx - hero.x;
+    const dy = ty - hero.y;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+      eng.moveOrAct(dx, dy);
+      syncAndSave();
+      return;
+    }
+
+    const path = eng.planPathTo(tx, ty);
+    if (path.length > 0) {
+      startAutoWalk(path);
+    }
+  };
+
+  // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      const eng = engineRef.current;
+      if (!eng) return;
+
+      if (e.key === 'Escape') {
+        setModal('none');
+        setTargetMode(null);
+        stopAutoWalk();
+        return;
+      }
+      if (modal !== 'none') return;
+
+      if (e.key === 'q' || e.key === 'Q') {
+        rendererRef.current?.rotateBy(-Math.PI / 2);
+        return;
+      }
+      if (e.key === 'e' || e.key === 'E') {
+        rendererRef.current?.rotateBy(Math.PI / 2);
+        return;
+      }
+      if (e.key === 'i' || e.key === 'I') {
+        setModal('inventory');
+        return;
+      }
+      if (e.key === 'j' || e.key === 'J') {
+        setModal('journal');
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        rendererRef.current?.recenter();
+        return;
+      }
+
+      if (eng.state.status !== 'playing') return;
+
+      const moveMap: Record<string, [number, number]> = {
+        ArrowUp: [0, -1],
+        w: [0, -1],
+        W: [0, -1],
+        ArrowDown: [0, 1],
+        s: [0, 1],
+        S: [0, 1],
+        ArrowLeft: [-1, 0],
+        a: [-1, 0],
+        A: [-1, 0],
+        ArrowRight: [1, 0],
+        d: [1, 0],
+        D: [1, 0],
+        '7': [-1, -1],
+        '8': [0, -1],
+        '9': [1, -1],
+        '4': [-1, 0],
+        '6': [1, 0],
+        '1': [-1, 1],
+        '2': [0, 1],
+        '3': [1, 1],
+      };
+
+      if (moveMap[e.key]) {
+        e.preventDefault();
+        stopAutoWalk();
+        const [dx, dy] = moveMap[e.key];
+        eng.moveOrAct(dx, dy);
+        syncAndSave();
+      } else if (e.key === ' ' || e.key === '5') {
+        e.preventDefault();
+        stopAutoWalk();
+        eng.waitTurn();
+        syncAndSave();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        stopAutoWalk();
+        eng.searchArea();
+        syncAndSave();
+      } else if (e.key === 'Enter' || e.key === '>') {
+        e.preventDefault();
+        stopAutoWalk();
+        eng.useStairs();
+        syncAndSave();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, stopAutoWalk, syncAndSave]);
+
+  // Apply user graphics/audio/animation preferences whenever they change
+  useEffect(() => {
+    savePrefs(prefs);
+    rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
+    rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
+    audioRef.current?.setSettings({
+      muted,
+      sfxVolume: prefs.sfxVolume,
+      ambienceVolume: prefs.ambienceVolume,
+      uiVolume: prefs.uiVolume,
+    });
+  }, [prefs, muted]);
+
+  // Gamepad polling (left stick / D-pad movement, A wait/stairs, B search, X bag, LB/RB rotate)
+  useEffect(() => {
+    let lastPadAct = 0;
+    const id = window.setInterval(() => {
+      if (modal !== 'none' || typeof navigator === 'undefined' || !navigator.getGamepads) return;
+      const pads = navigator.getGamepads();
+      const pad = pads?.[0];
+      if (!pad) return;
+      const now = performance.now();
+      if (now - lastPadAct < 190) return;
+      const eng = engineRef.current;
+      if (!eng || eng.state.status !== 'playing') return;
+
+      const ax = pad.axes[0] ?? 0;
+      const ay = pad.axes[1] ?? 0;
+      let dx = ax < -0.5 ? -1 : ax > 0.5 ? 1 : 0;
+      let dy = ay < -0.5 ? -1 : ay > 0.5 ? 1 : 0;
+      if (pad.buttons[12]?.pressed) dy = -1;
+      if (pad.buttons[13]?.pressed) dy = 1;
+      if (pad.buttons[14]?.pressed) dx = -1;
+      if (pad.buttons[15]?.pressed) dx = 1;
+
+      if (dx !== 0 || dy !== 0) {
+        lastPadAct = now;
+        eng.moveOrAct(dx, dy);
+        syncAndSave();
+      } else if (pad.buttons[0]?.pressed) {
+        lastPadAct = now;
+        if (!eng.useStairs()) eng.waitTurn();
+        syncAndSave();
+      } else if (pad.buttons[1]?.pressed) {
+        lastPadAct = now;
+        eng.searchArea();
+        syncAndSave();
+      } else if (pad.buttons[2]?.pressed) {
+        lastPadAct = now;
+        setModal('inventory');
+      } else if (pad.buttons[4]?.pressed) {
+        lastPadAct = now;
+        rendererRef.current?.rotateBy(-Math.PI / 2);
+      } else if (pad.buttons[5]?.pressed) {
+        lastPadAct = now;
+        rendererRef.current?.rotateBy(Math.PI / 2);
+      }
+    }, 60);
+    return () => window.clearInterval(id);
+  }, [modal, syncAndSave]);
+
+  const handleRestart = (newClass?: HeroClass) => {
+    stopAutoWalk();
+    deleteGameSlot(roomSlotKey).catch(() => {});
+    const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
+    const freshSeed = `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const fresh = new GameEngine({ seed: freshSeed, difficulty, heroClass: chosenClass, maxDepth: 25 });
+    engineRef.current = fresh;
+    reportedFinishRef.current = false;
+    rendererRef.current?.setEngine(fresh);
+    setModal('none');
+    setTargetMode(null);
+    forceRefresh();
+  };
+
+  const eng = engineRef.current;
+  const state = eng?.state;
+  const hero = state?.hero;
+  const classDef = hero ? HERO_CLASS_DEFS[hero.heroClass] : HERO_CLASS_DEFS.warrior;
+  const floor = eng?.getFloor();
+  const regionMeta = floor ? REGION_META[floor.region] : REGION_META.sewers;
+  const heroTile = floor && hero ? getTile(floor, hero.x, hero.y) : null;
+  const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
+  const hungerLabel = !hero ? '' : hero.hunger >= 450 ? 'Starving' : hero.hunger >= 300 ? 'Hungry' : 'Fed';
+  const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
+  const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
+  const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
+  const tome = hero?.inventory.find((i) => i.templateId === 'holy_tome') ?? null;
+
+  return (
+    <div className="spd-root">
+      <div ref={viewportRef} className="spd-viewport" />
+
+      {/* 3D-projected floating combat numbers */}
+      <div className="spd-floaters">
+        {floaters.map((fl) => (
+          <div
+            key={fl.id}
+            className="spd-floater"
+            style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity }}
+          >
+            {fl.text}
+          </div>
+        ))}
+      </div>
+
+      {targetMode && (
+        <div className="spd-target-banner">
+          <span>
+            {targetMode.kind === 'throw'
+              ? '🎯 Click any tile to throw'
+              : targetMode.kind === 'duelist'
+                ? '⚔️ Click an enemy to unleash your Weapon Ability'
+                : '⚡ Click a target tile to zap / cast (click yourself for Shield of Light)'}
+          </span>
+          <button className="spd-btn" onClick={() => setTargetMode(null)}>Cancel</button>
+        </div>
+      )}
+
+      {/* TOP HUD */}
+      {eng && state && hero && floor && (
+        <div className="spd-hud-top">
+          <div className="spd-card spd-hero-panel">
+            <div className="spd-portrait" title="Character Stats, Talents & Subclass" onClick={() => setModal('hero')}>
+              {classDef.icon}
+            </div>
+            <div className="spd-bars">
+              <div className="spd-hero-title">
+                <span>
+                  {classDef.name}
+                  {hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv {hero.level}
+                </span>
+                <span style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}>
+                  🍖 {hungerLabel}
+                </span>
+              </div>
+              <div className="spd-bar">
+                <div className="spd-bar-fill spd-bar-hp" style={{ width: `${Math.max(0, (hero.hp / hero.maxHp) * 100)}%` }} />
+                {hero.shield > 0 && (
+                  <div className="spd-bar-shield" style={{ width: `${Math.min(100, (hero.shield / hero.maxHp) * 100)}%` }} />
+                )}
+                <div className="spd-bar-text">
+                  {hero.hp}/{hero.maxHp} {hero.shield > 0 ? `(+${hero.shield} 🛡️)` : ''}
+                </div>
+              </div>
+              <div className="spd-bar" style={{ height: 6 }}>
+                <div className="spd-bar-fill spd-bar-xp" style={{ width: `${Math.min(100, (hero.exp / hero.expToNext) * 100)}%` }} />
+              </div>
+              <div className="spd-stats-row">
+                <span>💪 {hero.strength}</span>
+                <span>💰 {hero.gold}g</span>
+                <span>💀 {hero.kills}</span>
+                {hero.talentPoints > 0 && (
+                  <button className="spd-btn spd-btn-accent" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setModal('hero')}>
+                    +{hero.talentPoints} Talent!
+                  </button>
+                )}
+                {hero.level >= 3 && hero.subclass === 'none' && (
+                  <button className="spd-btn spd-btn-accent" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setModal('hero')}>
+                    ⭐ Subclass!
+                  </button>
+                )}
+              </div>
+              {hero.statuses.length > 0 && (
+                <div className="spd-statuses">
+                  {hero.statuses.map((st) => {
+                    const meta = STATUS_META[st.kind];
+                    return (
+                      <span
+                        key={st.kind}
+                        className="spd-status-pill"
+                        style={{ color: meta.color }}
+                        title={`${meta.label}: ${meta.description}`}
+                      >
+                        {meta.label} ({Math.ceil(st.duration)})
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="spd-right-col">
+            <div className="spd-card spd-floor-badge">
+              <span>{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/25</span>
+              {state.ascending && <span style={{ color: '#facc15' }}>✨ ASCENDING</span>}
+              <span className="spd-hint-line">T{state.turn}</span>
+            </div>
+            <div className="spd-card spd-minimap-wrap">
+              <Minimap floor={floor} hero={hero} version={tick} />
+            </div>
+            <div className="spd-cam-bar">
+              <button className="spd-btn" title="Rotate Left (Q)" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺</button>
+              <button className="spd-btn" title="Recenter Camera (C)" onClick={() => rendererRef.current?.recenter()}>◎</button>
+              <button className="spd-btn" title="Rotate Right (E)" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻</button>
+              <button
+                className="spd-btn"
+                title="Toggle Sound"
+                onClick={() => {
+                  const next = !muted;
+                  setMuted(next);
+                  audioRef.current?.setSettings({ muted: next });
+                }}
+              >
+                {muted ? '🔇' : '🔊'}
+              </button>
+              <button
+                className="spd-btn"
+                title="Graphics, Audio & Controls"
+                onClick={() => setModal('settings')}
+              >
+                ⚙️
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BOTTOM HUD */}
+      {eng && state && hero && (
+        <div className="spd-hud-bottom">
+          <div className="spd-card spd-log">
+            {state.log.slice(-6).map((entry) => (
+              <div key={entry.id} className={`spd-log-line spd-log-${entry.tone}`}>
+                {entry.text}
+              </div>
+            ))}
+          </div>
+
+          <div className="spd-controls">
+            {/* Context-sensitive buttons */}
+            <div className="spd-action-row">
+              {onStairs && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  onClick={() => {
+                    eng.useStairs();
+                    syncAndSave();
+                  }}
+                >
+                  {heroTile?.type === TileType.StairsDown ? '⬇️ Descend Stairs' : '⬆️ Ascend Stairs'}
+                </button>
+              )}
+              {eng.isNearQuestNpc() && (
+                <button className="spd-btn spd-btn-accent" onClick={() => setModal('quest')}>
+                  👻 Talk to Sad Ghost
+                </button>
+              )}
+              {staff && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  disabled={(staff.charges ?? 0) <= 0}
+                  onClick={() => setTargetMode({ kind: 'zap', itemId: staff.id })}
+                >
+                  ⚡ Staff ({staff.charges ?? 0}/{staff.maxCharges ?? 4})
+                </button>
+              )}
+              {cloak && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  disabled={(cloak.charges ?? 0) <= 0}
+                  onClick={() => {
+                    eng.activateCloak();
+                    syncAndSave();
+                  }}
+                >
+                  🫥 Cloak ({cloak.charges ?? 0}/{cloak.maxCharges ?? 5})
+                </button>
+              )}
+              {bow && (
+                <button className="spd-btn spd-btn-accent" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
+                  🏹 Spirit Bow
+                </button>
+              )}
+              {hero.heroClass === 'duelist' && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  disabled={hero.weaponCharges <= 0}
+                  onClick={() => setTargetMode({ kind: 'duelist' })}
+                >
+                  ⚔️ Weapon Art ({hero.weaponCharges}/{hero.maxWeaponCharges})
+                </button>
+              )}
+              {tome && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  disabled={(tome.charges ?? 0) <= 0}
+                  onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })}
+                >
+                  ✨ Holy Tome ({tome.charges ?? 0}/{tome.maxCharges ?? 5})
+                </button>
+              )}
+              {eng.isNearAlchemyPot() && (
+                <button className="spd-btn spd-btn-accent" onClick={() => setModal('alchemy')}>
+                  ⚗️ Alchemy Pot
+                </button>
+              )}
+              {eng.isInShop() && (
+                <button className="spd-btn spd-btn-accent" onClick={() => setModal('shop')}>
+                  🏪 Shop
+                </button>
+              )}
+              {hero.dewVial > 0 && (
+                <button
+                  className="spd-btn"
+                  onClick={() => {
+                    eng.drinkDewVial();
+                    syncAndSave();
+                  }}
+                >
+                  💧 Dew ({hero.dewVial}/{hero.maxDewVial})
+                </button>
+              )}
+            </div>
+
+            {/* Primary action bar */}
+            <div className="spd-action-row">
+              <button
+                className="spd-btn"
+                title="Wait 1 turn (Space)"
+                onClick={() => {
+                  eng.waitTurn();
+                  syncAndSave();
+                }}
+              >
+                ⏳ Wait
+              </button>
+              <button
+                className="spd-btn"
+                title="Search for secret doors & traps (F)"
+                onClick={() => {
+                  eng.searchArea();
+                  syncAndSave();
+                }}
+              >
+                🔍 Search
+              </button>
+              <button
+                className="spd-btn"
+                title="Auto-explore until danger or loot"
+                onClick={() => {
+                  const target = eng.findAutoExploreTarget();
+                  if (!target) return;
+                  const path = eng.planPathTo(target.x, target.y);
+                  if (path.length > 0) startAutoWalk(path);
+                }}
+              >
+                🧭 Explore
+              </button>
+              <button className="spd-btn spd-btn-accent" title="Inventory (I)" onClick={() => setModal('inventory')}>
+                🎒 Bag ({hero.inventory.length})
+              </button>
+              <button className="spd-btn" title="Switch Hero Class" onClick={() => setModal('classSelect')}>
+                {classDef.icon} Class
+              </button>
+              <button className="spd-btn" title="Journal & Bestiary (J)" onClick={() => setModal('journal')}>
+                📖 Journal
+              </button>
+              <button className="spd-btn" title="Developer Debug" onClick={() => setModal('debug')}>
+                🛠️
+              </button>
+            </div>
+
+            {/* Quickslots */}
+            <div className="spd-action-row">
+              {hero.quickslots.map((qid, idx) => {
+                const it = qid ? hero.inventory.find((i) => i.id === qid) : null;
+                if (!it) return null;
+                return (
+                  <button
+                    key={idx}
+                    className="spd-btn spd-quickslot"
+                    onClick={() => {
+                      if (it.category === 'thrown') {
+                        setTargetMode({ kind: 'throw', itemId: it.id });
+                      } else if (it.category === 'wand' || it.templateId === 'mages_staff') {
+                        setTargetMode({ kind: 'zap', itemId: it.id });
+                      } else {
+                        eng.useItem(it.id);
+                        syncAndSave();
+                      }
+                    }}
+                  >
+                    <span className="spd-dot" style={{ background: eng.getItemDisplayColor(it), width: 8, height: 8, borderRadius: '50%' }} />
+                    {eng.getDisplayName(it).slice(0, 12)}
+                    {it.quantity > 1 ? ` ×${it.quantity}` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Mobile D-Pad */}
+      {eng && state && state.status === 'playing' && prefs.showDpad && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 12,
+            bottom: 138,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 38px)',
+            gap: 4,
+            zIndex: 12,
+          }}
+        >
+          {[
+            [-1, -1, '↖'], [0, -1, '↑'], [1, -1, '↗'],
+            [-1, 0, '←'], [0, 0, '·'], [1, 0, '→'],
+            [-1, 1, '↙'], [0, 1, '↓'], [1, 1, '↘'],
+          ].map(([dx, dy, lbl]) => (
+            <button
+              key={`${dx},${dy}`}
+              className="spd-btn"
+              style={{ justifyContent: 'center', height: 36, padding: 0 }}
+              onClick={() => {
+                eng.moveOrAct(dx as number, dy as number);
+                syncAndSave();
+              }}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* MODALS */}
+      {eng && modal === 'inventory' && (
+        <InventoryModal
+          engine={eng}
+          onClose={() => setModal('none')}
+          onStartThrow={(id) => setTargetMode({ kind: 'throw', itemId: id })}
+          onStartZap={(id) => setTargetMode({ kind: 'zap', itemId: id })}
+          onRefresh={() => {
+            syncAndSave();
+            forceRefresh();
+          }}
+        />
+      )}
+      {eng && modal === 'quest' && (
+        <QuestNpcModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+      {hero && modal === 'classSelect' && (
+        <HeroSelectModal current={hero.heroClass} onSelect={(cls) => handleRestart(cls)} onClose={() => setModal('none')} />
+      )}
+      {eng && modal === 'alchemy' && (
+        <AlchemyModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+      {eng && modal === 'shop' && (
+        <ShopModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+      {eng && modal === 'hero' && (
+        <HeroStatsModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+      {eng && modal === 'journal' && (
+        <JournalModal engine={eng} history={history} achievements={achievements} onClose={() => setModal('none')} />
+      )}
+      {modal === 'settings' && (
+        <SettingsModal prefs={prefs} onChange={setPrefs} onClose={() => setModal('none')} />
+      )}
+      {eng && modal === 'debug' && (
+        <DebugModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+
+      {/* AMULET OF YENDOR CHOICE (Floor 25) */}
+      {eng && state && state.status === 'playing' && state.hasAmulet && !state.ascending && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-overlay-end">
+            <h2 style={{ margin: 0, color: '#facc15' }}>🏆 Amulet of Yendor Claimed!</h2>
+            <p style={{ margin: 0, color: '#e2e8f0', fontSize: 13.5 }}>
+              The legendary artifact radiates immense power. Will you end your quest in triumph now, or brave the perilous ascent all the way back to Floor 1?
+            </p>
+            <div className="spd-action-row">
+              <button
+                className="spd-btn spd-btn-accent"
+                onClick={() => {
+                  eng.claimAmuletVictory();
+                  syncAndSave();
+                }}
+              >
+                🏆 Claim Victory Now
+              </button>
+              <button
+                className="spd-btn"
+                onClick={() => {
+                  eng.beginAmuletAscent();
+                  syncAndSave();
+                }}
+              >
+                ⬆️ Ascend to Floor 1 (+3,500 pts)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VICTORY / DEFEAT OVERLAY */}
+      {state && state.status !== 'playing' && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-overlay-end">
+            <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
+              {state.status === 'victory'
+                ? state.ascending
+                  ? '🌟 True Ascent Victory!'
+                  : '🏆 Dungeon Conquered!'
+                : '💀 You Have Fallen'}
+            </h2>
+            <p style={{ margin: 0, color: '#d6d3d1' }}>
+              {state.status === 'victory'
+                ? state.ascending
+                  ? 'You ascended from the Demon Halls to the surface bearing the Amulet of Yendor!'
+                  : 'You conquered the depths and claimed the Amulet of Yendor!'
+                : state.causeOfDeath}
+            </p>
+            <div className="spd-stats-row" style={{ fontSize: 13 }}>
+              <span>Score: <b>{state.score}</b></span>
+              <span>Floor: <b>{state.currentDepth}</b></span>
+              <span>Level: <b>{state.hero.level}</b></span>
+              <span>Kills: <b>{state.hero.kills}</b></span>
+              <span>Gold: <b>{state.hero.gold}g</b></span>
+            </div>
+            <div className="spd-action-row">
+              <button className="spd-btn spd-btn-accent" onClick={() => handleRestart()}>
+                ⚔️ New Run
+              </button>
+              <button className="spd-btn" onClick={() => setModal('journal')}>
+                📖 Journal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,403 @@
+export type Direction = { dx: number; dy: number };
+
+export const DIRS_8: readonly Direction[] = [
+  { dx: 0, dy: -1 },
+  { dx: 1, dy: -1 },
+  { dx: 1, dy: 0 },
+  { dx: 1, dy: 1 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 1 },
+  { dx: -1, dy: 0 },
+  { dx: -1, dy: -1 },
+];
+
+export const DIRS_4: readonly Direction[] = [
+  { dx: 0, dy: -1 },
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+];
+
+export enum TileType {
+  Void = 0,
+  Wall = 1,
+  Floor = 2,
+  Water = 3,
+  Grass = 4,
+  HighGrass = 5,
+  Embers = 6,
+  DoorClosed = 7,
+  DoorOpen = 8,
+  DoorLocked = 9,
+  DoorSecret = 10,
+  StairsUp = 11,
+  StairsDown = 12,
+  Chasm = 13,
+  Barricade = 14,
+  AlchemyPot = 15,
+  Pedestal = 16,
+  Statue = 17,
+  TrapHidden = 18,
+  TrapRevealed = 19,
+  TrapTriggered = 20,
+  BossExitLocked = 21,
+}
+
+export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
+
+export interface TrapData {
+  kind: TrapKind;
+  triggered: boolean;
+}
+
+export interface TileCell {
+  type: TileType;
+  visible: boolean;
+  explored: boolean;
+  trap?: TrapData;
+  fire: number;       // remaining fire turns on tile
+  toxicGas: number;   // gas density 0..10
+  paralyticGas: number;
+  waterDepth?: number;
+  variant: number;    // deterministic visual variation 0..3
+  roomId: number;
+}
+
+export type RegionId = 'sewers' | 'prison' | 'caves' | 'metropolis' | 'halls';
+
+export type HeroClass = 'warrior' | 'mage' | 'rogue' | 'huntress' | 'duelist' | 'cleric';
+
+export type SubclassId =
+  | 'none'
+  | 'berserker'
+  | 'gladiator'
+  | 'battlemage'
+  | 'warlock'
+  | 'assassin'
+  | 'freerunner'
+  | 'sniper'
+  | 'warden'
+  | 'champion'
+  | 'monk'
+  | 'priest'
+  | 'paladin';
+
+export interface NpcQuest {
+  id: string;
+  npcName: string;
+  x: number;
+  y: number;
+  targetKind: EnemyKind;
+  accepted: boolean;
+  completed: boolean;
+  rewardClaimed: boolean;
+  rewardWeapon: Item;
+  rewardArmor: Item;
+}
+
+export type StatusKind =
+  | 'poison'
+  | 'burning'
+  | 'bleeding'
+  | 'paralysis'
+  | 'invisibility'
+  | 'blindness'
+  | 'crippled'
+  | 'slow'
+  | 'haste'
+  | 'weakness'
+  | 'vulnerable'
+  | 'healing'
+  | 'shielding'
+  | 'corrosion'
+  | 'levitation'
+  | 'terror'
+  | 'charm'
+  | 'magic_immunity'
+  | 'barkskin';
+
+export interface StatusEffect {
+  kind: StatusKind;
+  duration: number;
+  power: number;
+  source?: string;
+}
+
+export type ItemCategory =
+  | 'weapon'
+  | 'armor'
+  | 'ring'
+  | 'wand'
+  | 'potion'
+  | 'scroll'
+  | 'food'
+  | 'seed'
+  | 'thrown'
+  | 'key'
+  | 'gold'
+  | 'misc';
+
+export type WeaponEnchant = 'blazing' | 'chilling' | 'venomous' | 'shocking' | 'lucky' | 'vampiric';
+export type ArmorGlyph = 'brimstone' | 'swiftness' | 'thorns' | 'viscosity' | 'camouflage';
+
+export interface Item {
+  id: string;
+  templateId: string;
+  name: string;
+  category: ItemCategory;
+  quantity: number;
+  stackable: boolean;
+  level: number;
+  identified: boolean;
+  cursed: boolean;
+  cursedKnown: boolean;
+  tier?: number;
+  strReq?: number;
+  minDmg?: number;
+  maxDmg?: number;
+  accuracyMod?: number;
+  delayMod?: number;
+  minDr?: number;
+  maxDr?: number;
+  enchant?: WeaponEnchant;
+  glyph?: ArmorGlyph;
+  charges?: number;
+  maxCharges?: number;
+  hasSeal?: boolean;      // Warrior's Broken Seal affixed to armor
+  chargeAccum?: number;   // passive recharge accumulator for wands/artifacts
+  imbuedWand?: string;    // Mage's Staff imbued wand templateId
+  value: number;
+  color: string;
+  description: string;
+  keyDepth?: number;
+}
+
+export type EnemyKind =
+  | 'rat'
+  | 'albino_rat'
+  | 'gnoll'
+  | 'crab'
+  | 'swarm'
+  | 'slime'
+  | 'fetid_rat'
+  | 'goo'
+  // Prison (Floors 6–10)
+  | 'skeleton'
+  | 'thief'
+  | 'prison_guard'
+  | 'dm100'
+  | 'tengu'
+  // Caves (Floors 11–15)
+  | 'bat'
+  | 'brute'
+  | 'shaman'
+  | 'spinner'
+  | 'dm300'
+  // Dwarven Metropolis (Floors 16–20)
+  | 'dwarf_ghoul'
+  | 'dwarf_warlock'
+  | 'monk_enemy'
+  | 'golem'
+  | 'dwarf_king'
+  // Demon Halls (Floors 21–25)
+  | 'succubus'
+  | 'evil_eye'
+  | 'scorpio'
+  | 'burning_fist'
+  | 'yog_dzewa';
+
+export type AIState = 'sleeping' | 'wandering' | 'investigating' | 'hunting' | 'fleeing';
+
+export interface Enemy {
+  id: string;
+  kind: EnemyKind;
+  name: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  attackSkill: number;
+  defenseSkill: number;
+  minDmg: number;
+  maxDmg: number;
+  dr: number;
+  exp: number;
+  maxLvl: number;
+  moveSpeed: number;
+  attackDelay: number;
+  aiState: AIState;
+  targetX: number | null;
+  targetY: number | null;
+  alerted: boolean;
+  isBoss: boolean;
+  isElite: boolean;
+  statuses: StatusEffect[];
+  // Boss / special state
+  pumpedUp: number;        // Goo: 0 = normal, 1..2 = charging AoE smash
+  oozeCooldown: number;
+  splitCount?: number;     // Swarm of Flies
+  color: string;
+  accentColor: string;
+  scale: number;
+  description: string;
+}
+
+export interface GroundItem {
+  x: number;
+  y: number;
+  item: Item;
+}
+
+export interface Chest {
+  id: string;
+  x: number;
+  y: number;
+  opened: boolean;
+  locked: boolean;
+  items: Item[];
+}
+
+export interface ShopItem {
+  x: number;
+  y: number;
+  item: Item;
+  price: number;
+}
+
+export interface RoomRect {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'entrance' | 'exit' | 'standard' | 'treasure' | 'trap' | 'garden' | 'alchemy' | 'shop' | 'boss' | 'secret' | 'library';
+}
+
+export interface DungeonFloor {
+  depth: number;
+  region: RegionId;
+  width: number;
+  height: number;
+  tiles: TileCell[];
+  rooms: RoomRect[];
+  entrance: { x: number; y: number };
+  exit: { x: number; y: number };
+  enemies: Enemy[];
+  groundItems: GroundItem[];
+  chests: Chest[];
+  shopItems: ShopItem[];
+  questNpc?: NpcQuest;
+  bossDefeated: boolean;
+  bossAwakened: boolean;
+  torches: { x: number; y: number }[];
+  seed: number;
+}
+
+export interface HeroEquipment {
+  weapon: Item | null;
+  armor: Item | null;
+  ring: Item | null;
+}
+
+export interface Hero {
+  id: string;
+  heroClass: HeroClass;
+  subclass: SubclassId;
+  name: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  shieldRegenAccum: number;
+  weaponCharges: number;
+  maxWeaponCharges: number;
+  weaponChargeAccum: number;
+  comboCount: number;
+  rage: number;
+  level: number;
+  exp: number;
+  expToNext: number;
+  strength: number;
+  hunger: number;        // 0 = full, 300 = hungry, 450 = starving
+  gold: number;
+  attackSkill: number;
+  defenseSkill: number;
+  viewDistance: number;
+  equipment: HeroEquipment;
+  inventory: Item[];
+  quickslots: (string | null)[]; // item ids
+  statuses: StatusEffect[];
+  dewVial: number;
+  maxDewVial: number;
+  talentPoints: number;
+  talents: Record<string, number>;
+  kills: number;
+  damageDealt: number;
+  damageTaken: number;
+  itemsUsed: number;
+  deepestFloor: number;
+}
+
+export interface LogEntry {
+  id: number;
+  turn: number;
+  text: string;
+  tone: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system';
+}
+
+export interface GameConfig {
+  seed: string;
+  difficulty: 'normal' | 'hard';
+  heroClass: HeroClass;
+  maxDepth: number;
+}
+
+export interface SchedulerEntry {
+  actorId: string;
+  nextTime: number;
+}
+
+export interface GameState {
+  version: number;
+  config: GameConfig;
+  turn: number;
+  time: number;
+  currentDepth: number;
+  floors: Record<number, DungeonFloor>;
+  hero: Hero;
+  scheduler: SchedulerEntry[];
+  identifiedTemplates: string[];
+  potionAliases: Record<string, { color: string; label: string }>;
+  scrollAliases: Record<string, { rune: string; label: string }>;
+  rngState: number;
+  nextEntityId: number;
+  log: LogEntry[];
+  status: 'playing' | 'victory' | 'dead';
+  hasAmulet?: boolean;
+  ascending?: boolean;
+  causeOfDeath: string;
+  score: number;
+  discoveredEnemies: EnemyKind[];
+}
+
+export type SimEvent =
+  | { type: 'floor_changed'; depth: number }
+  | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
+  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number }
+  | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
+  | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
+  | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
+  | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string }
+  | { type: 'door_toggled'; x: number; y: number; open: boolean }
+  | { type: 'chest_opened'; x: number; y: number }
+  | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
+  | { type: 'explosion'; x: number; y: number; radius: number; color: string }
+  | { type: 'item_pickup'; x: number; y: number; itemName: string }
+  | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
+  | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number }
+  | { type: 'level_up'; level: number; x: number; y: number }
+  | { type: 'search_pulse'; x: number; y: number; found: number }
+  | { type: 'log'; entry: LogEntry }
+  | { type: 'state_updated' };

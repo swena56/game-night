@@ -1,0 +1,141 @@
+import { DIRS_8, TileType, type DungeonFloor } from './types';
+import { getTile, inBounds, isPassable, isSolid } from './fov';
+
+export interface PathOptions {
+  levitating?: boolean;
+  avoidHazards?: boolean;
+  ignoreEnemies?: boolean;
+  allowGoalOccupied?: boolean;
+  occupied?: Set<number>;
+  maxSteps?: number;
+}
+
+/**
+ * 8-directional A* pathfinding with corner-cutting protection and hazard weighting.
+ * Returns array of steps EXCLUDING start and INCLUDING goal, or [] if unreachable.
+ */
+export function findPath(
+  floor: DungeonFloor,
+  startX: number,
+  startY: number,
+  goalX: number,
+  goalY: number,
+  opts: PathOptions = {}
+): { x: number; y: number }[] {
+  if (startX === goalX && startY === goalY) return [];
+  if (!inBounds(floor, goalX, goalY)) return [];
+
+  const w = floor.width;
+  const startIdx = startY * w + startX;
+  const goalIdx = goalY * w + goalX;
+  const levitating = opts.levitating ?? false;
+  const avoidHazards = opts.avoidHazards ?? true;
+  const allowGoalOccupied = opts.allowGoalOccupied ?? true;
+  const occupied = opts.occupied ?? new Set<number>();
+
+  const goalCell = floor.tiles[goalIdx];
+  if (!isPassable(goalCell.type, levitating) && !allowGoalOccupied) {
+    return [];
+  }
+
+  const gScore = new Map<number, number>();
+  const fScore = new Map<number, number>();
+  const cameFrom = new Map<number, number>();
+  const open: number[] = [startIdx];
+  const inOpen = new Set<number>([startIdx]);
+  const closed = new Set<number>();
+
+  const heuristic = (ax: number, ay: number, bx: number, by: number) => {
+    const dx = Math.abs(ax - bx);
+    const dy = Math.abs(ay - by);
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+  };
+
+  gScore.set(startIdx, 0);
+  fScore.set(startIdx, heuristic(startX, startY, goalX, goalY));
+
+  let expansions = 0;
+  const maxExpansions = opts.maxSteps ?? floor.width * floor.height * 2;
+
+  while (open.length > 0 && expansions < maxExpansions) {
+    expansions++;
+    let bestPos = 0;
+    let bestF = fScore.get(open[0]) ?? Infinity;
+    for (let i = 1; i < open.length; i++) {
+      const f = fScore.get(open[i]) ?? Infinity;
+      if (f < bestF) {
+        bestF = f;
+        bestPos = i;
+      }
+    }
+
+    const current = open[bestPos];
+    open.splice(bestPos, 1);
+    inOpen.delete(current);
+
+    if (current === goalIdx) {
+      const path: { x: number; y: number }[] = [];
+      let cur = current;
+      while (cur !== startIdx) {
+        path.push({ x: cur % w, y: Math.floor(cur / w) });
+        const prev = cameFrom.get(cur);
+        if (prev === undefined) break;
+        cur = prev;
+      }
+      path.reverse();
+      return path;
+    }
+
+    closed.add(current);
+    const cx = current % w;
+    const cy = Math.floor(current / w);
+    const curG = gScore.get(current) ?? Infinity;
+
+    for (const dir of DIRS_8) {
+      const nx = cx + dir.dx;
+      const ny = cy + dir.dy;
+      if (!inBounds(floor, nx, ny)) continue;
+      const nIdx = ny * w + nx;
+      if (closed.has(nIdx)) continue;
+
+      const cell = floor.tiles[nIdx];
+      const isGoal = nIdx === goalIdx;
+
+      if (!isGoal && !isPassable(cell.type, levitating)) continue;
+      if (isGoal && !isPassable(cell.type, levitating) && !(allowGoalOccupied && !isSolid(cell.type))) {
+        continue;
+      }
+      if (!isGoal && !opts.ignoreEnemies && occupied.has(nIdx)) continue;
+
+      // Prevent diagonal corner cutting through solid walls
+      if (dir.dx !== 0 && dir.dy !== 0) {
+        const adj1 = getTile(floor, cx + dir.dx, cy);
+        const adj2 = getTile(floor, cx, cy + dir.dy);
+        if ((adj1 && isSolid(adj1.type)) || (adj2 && isSolid(adj2.type))) {
+          continue;
+        }
+      }
+
+      let stepCost = dir.dx !== 0 && dir.dy !== 0 ? 1.05 : 1.0;
+      if (avoidHazards && !isGoal) {
+        if (cell.fire > 0) stepCost += 12;
+        if (cell.toxicGas > 0) stepCost += 10;
+        if (cell.paralyticGas > 0) stepCost += 10;
+        if (cell.type === TileType.TrapRevealed) stepCost += 15;
+      }
+
+      const tentativeG = curG + stepCost;
+      if (tentativeG < (gScore.get(nIdx) ?? Infinity)) {
+        cameFrom.set(nIdx, current);
+        gScore.set(nIdx, tentativeG);
+        fScore.set(nIdx, tentativeG + heuristic(nx, ny, goalX, goalY));
+        if (!inOpen.has(nIdx)) {
+          open.push(nIdx);
+          inOpen.add(nIdx);
+        }
+      }
+    }
+  }
+
+  return [];
+}
