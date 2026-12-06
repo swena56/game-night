@@ -29,6 +29,20 @@ UI.skydrop = (() => {
   const TRAILS = { team: ['Team colour', 0], ice: ['❄️ Ice', 1], gold: ['✨ Gold', 3], rainbow: ['🌈 Rainbow', 6] };
   const lsj = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   let trailPick = lsj('sd.trail', 'team');
+  let steerSens = Math.max(0.6, Math.min(1.6, Number(lsj('sd.sens', 1)) || 1));
+  let calmCam = !!lsj('sd.calm', false);
+  const cameraCalm = () => calmCam || (typeof motionOK === 'function' && !motionOK()) || document.body.classList.contains('calm');
+  function hazardAhead(v, depth, px, py) {
+    let best = null;
+    for (const h of v?.hazards || []) {
+      const dz = h[0] - depth;
+      if (dz < 6 || dz > 42) continue;
+      if (Math.hypot(h[1] - px, h[2] - py) <= 2.4 && (!best || dz < best.dist)) {
+        best = { dist: dz, x: h[1], y: h[2], kind: h[4] ?? 0 };
+      }
+    }
+    return best;
+  }
   const trailCol = (i, k = 0) => { if (i !== me() || trailPick === 'team') return null; if (trailPick === 'ice') return '#bfefff'; if (trailPick === 'gold') return '#ffd34d'; return `hsl(${(performance.now() / 8 + k * 25) % 360} 90% 60%)`; };
   let splitT = {}, splitShown = -1, cleanSeen = '';
   const color = (i) => ctx?.player?.(V()?.seats?.[i])?.color || ['#58d7ff','#ff6b8a','#ffc857','#b68aff','#72e59b','#ff9c56'][((i%6)+6)%6];
@@ -43,7 +57,21 @@ UI.skydrop = (() => {
       <div class="sd-stick" id="sdStick" hidden><i></i></div>
       <div class="sd-perks" id="sdPerks" hidden><b>🎁 Checkpoint! Pick a perk (1–3)</b><div><button data-perk="magnet">1 🧲 Magnet</button><button data-perk="wide">2 ⭕ Wide rings</button><button data-perk="shield">3 🛡️ Shield</button></div></div>
       <div class="sd-controls"><span class="hint" id="sdHint">Drag anywhere to steer · release to stabilize · thread the rings</span><div><button id="sdTilt">📱 Tilt</button> <button id="sdRecenter" hidden>🎯 Center</button> <button id="sdJump" class="primary" hidden>⤴️ Jump</button> <button id="sdBoost" class="primary">⚡ Boost <small id="sdCharges">3</small></button></div></div></div></div>`;
-    side.innerHTML = `<div class="panel"><h3>🪂 Sky Drop</h3><div id="sdSeats"></div><div id="sdNext" class="sd-next" hidden></div><div id="sdSplit" class="sd-split" hidden></div><div id="sdBreak" class="sd-break" hidden></div><div id="sdPhoto" class="sd-photo" hidden></div><div id="sdTrails" class="sd-trails"></div><p class="hint left">Steer in two directions. Rings build your combo, dead centre pays +50%; hazards break it. Reach a checkpoint to refill boosts.</p></div>`;
+    side.innerHTML = `<div class="panel"><h3>🪂 Sky Drop</h3><div id="sdSeats"></div><div id="sdNext" class="sd-next" hidden></div><div id="sdSplit" class="sd-split" hidden></div><div id="sdBreak" class="sd-break" hidden></div><div id="sdPhoto" class="sd-photo" hidden></div><div id="sdTrails" class="sd-trails"></div>
+      <div class="sd-opts" style="margin-top:8px;display:grid;gap:6px">
+        <label class="hint left">Steering sensitivity <span id="sdSensVal">${steerSens.toFixed(1)}×</span> <input id="sdSens" type="range" min="0.6" max="1.6" step="0.1" value="${steerSens}"></label>
+        <label class="hint left"><input id="sdCalm" type="checkbox"${calmCam ? ' checked' : ''}> Calm camera (steady FOV, no shake)</label>
+      </div>
+      <p class="hint left">Steer in two directions. Rings build your combo, dead centre pays +50%; hazards break it. Reach a checkpoint to refill boosts.</p></div>`;
+    $('sdSens').addEventListener('input', (e) => {
+      steerSens = Math.max(0.6, Math.min(1.6, Number(e.target.value) || 1));
+      $('sdSensVal').textContent = `${steerSens.toFixed(1)}×`;
+      try { localStorage.setItem('sd.sens', JSON.stringify(steerSens)); } catch {}
+    });
+    $('sdCalm').addEventListener('change', (e) => {
+      calmCam = e.target.checked;
+      try { localStorage.setItem('sd.calm', JSON.stringify(calmCam)); } catch {}
+    });
     stage = $('sdStage'); stage.style.touchAction = 'none';
     // the stage fills the window, upright or on its side; the buttons float over its bottom edge
     Kit.fit(stage, { fill: true, min: 260, maxAspect: 2.4 });
@@ -116,7 +144,7 @@ UI.skydrop = (() => {
     setSteer(0, 0, true);
   }
   function steerFrom(e) {
-    const r = stage.getBoundingClientRect(), reach=30;
+    const r = stage.getBoundingClientRect(), reach = 30 / (typeof steerSens === 'number' ? steerSens : 1);
     let dx=e.clientX-drag.x, dy=e.clientY-drag.y; const m0=Math.hypot(dx,dy);
     if (m0>reach) { drag.x+=dx/m0*(m0-reach); drag.y+=dy/m0*(m0-reach); dx=e.clientX-drag.x; dy=e.clientY-drag.y; }  // the stick follows your thumb, so turning back is instant
     if (tubeRun()) { drag.y = e.clientY; dy = 0; }   // #1991 Tube Runner only turns: the stick is a left-right bar
@@ -142,7 +170,7 @@ UI.skydrop = (() => {
     try { if (typeof DeviceOrientationEvent.requestPermission === 'function' && await DeviceOrientationEvent.requestPermission() !== 'granted') { ctx.toast('Tilt permission was not granted.'); return; } }
     catch { ctx.toast('Tilt controls could not be enabled.'); return; }
     tiltOn=true; $('sdTilt').classList.add('primary'); $('sdRecenter').hidden=false;
-    tiltHandler=(e)=>{if(drag||keys.size||!Number.isFinite(e.gamma)||!Number.isFinite(e.beta))return;if(!tiltZero)tiltZero={x:e.gamma,y:e.beta};{const tx=Math.round(e.gamma-tiltZero.x),b=$('sdTilt');if(b&&b.dataset.t!==String(tx)){b.dataset.t=tx;b.textContent=`📱 ${tx>2?'▶':tx<-2?'◀':'●'} ${Math.abs(tx)}°`;}}setSteer(Math.max(-1,Math.min(1,(e.gamma-tiltZero.x)/24)),Math.max(-1,Math.min(1,(e.beta-tiltZero.y)/25)));};
+    tiltHandler=(e)=>{if(drag||keys.size||!Number.isFinite(e.gamma)||!Number.isFinite(e.beta))return;if(!tiltZero)tiltZero={x:e.gamma,y:e.beta};{const tx=Math.round(e.gamma-tiltZero.x),b=$('sdTilt');if(b&&b.dataset.t!==String(tx)){b.dataset.t=tx;b.textContent=`📱 ${tx>2?'▶':tx<-2?'◀':'●'} ${Math.abs(tx)}°`;}}setSteer(Math.max(-1,Math.min(1,(e.gamma-tiltZero.x)/(24/steerSens))),Math.max(-1,Math.min(1,(e.beta-tiltZero.y)/(25/steerSens))));};
     addEventListener('deviceorientation',tiltHandler);
   }
 
@@ -182,6 +210,9 @@ UI.skydrop = (() => {
     const NS=110,streakPos=new Float32Array(NS*6),streakSeed=[];for(let i=0;i<NS;i++){const a=Math.random()*6.283,r=2.5+Math.random()*5.5;streakSeed.push([Math.cos(a)*r*1.5,Math.sin(a)*r*.75,Math.random()*220]);}
     const streakGeo=new T.BufferGeometry();streakGeo.setAttribute('position',new T.BufferAttribute(streakPos,3));
     const streaks=new T.LineSegments(streakGeo,new T.LineBasicMaterial({color:0xaefcff,transparent:true,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}));streaks.frustumCulled=false;scene.add(streaks);
+    // Depth-closing bracket around the next upcoming ring so players can judge arrival timing (#2528)
+    const depthCueMat=new T.MeshBasicMaterial({color:0x7ef4ff,transparent:true,opacity:.72,blending:T.AdditiveBlending,depthWrite:false});
+    const depthCue=new T.Mesh(new T.TorusGeometry(2.3,.048,6,36),depthCueMat);depthCue.visible=false;scene.add(depthCue);
     const gateMat=new T.MeshStandardMaterial({color:0x6cecff,emissive:0x159dcc,emissiveIntensity:2.8,metalness:.18,roughness:.2});
     // ✴️ a spinning four-blade star: clearly a hazard, nothing like a ring you fly through
     const starShape=new T.Shape();for(let q=0;q<8;q++){const a=q*Math.PI/4,r=q%2?.55:1.5;q?starShape.lineTo(Math.cos(a)*r,Math.sin(a)*r):starShape.moveTo(r,0);}starShape.closePath();const starGeo=new T.ExtrudeGeometry(starShape,{depth:.25,bevelEnabled:false});starGeo.translate(0,0,-.12);
@@ -251,9 +282,13 @@ UI.skydrop = (() => {
       scene.background.set(bgc);scene.fog.color.set(bgc);gateMat.color.set(pal[1]);gateMat.emissive.set(pal[1]);
       if(course===2&&!low)wallMat.color.setHSL(.47+.08*Math.sin(performance.now()/4000),.55,.24);else wallMat.color.set(course===1?0x4a2a3c:0x222b53);hemi.color.set(course===1?0xffc79a:course===2?0x9affd8:0x9adfff);farGlow.material.color.set(pal[1]);
       const idx=viewIdx(),f=sample(idx),depth=f[0],px=f[1],py=f[2];farGlow.position.set(0,0,-depth-170);
-      {const sp=Math.min(1,(12.5*(1+(v.ramp||0)*depth/(v.length||720))+(((v.time||0)+Math.max(0,(performance.now()-gotAt)/1000))<(f[13]||0)?4:0))/16.5),tt=performance.now()/1000,rum=v.stage==='race'?.03+.05*sp:0;   // 🌬️ falling: wind rumble, the camera banks into your turns, and the world rushes harder the faster you drop
+      {const nowS=(v.time||0)+Math.max(0,(performance.now()-gotAt)/1000),boosting=nowS<(f[13]||0),surging=nowS<(f[16]||0),calm=cameraCalm();
+        const sp=Math.min(1,(12.5*(1+(v.ramp||0)*depth/(v.length||720))+(boosting?4:0)+(surging?2.5:0))/18.5),tt=performance.now()/1000,rum=(v.stage==='race'&&!calm)?.03+.05*sp:0;   // 🌬️ falling: wind rumble, dynamic speed-FOV, and camera banking (disabled in calm/reduced-motion mode)
+        const targetFov=calm||v.stage!=='race'?63:62+13*sp;
+        if(Math.abs(targetFov-camera.fov)>.08){camera.fov+=(targetFov-camera.fov)*.14;camera.updateProjectionMatrix();}
+        streaks.material.opacity=calm?.22:.32+.56*sp;
         if(v.style==='runner'){const a=roll(px,py),sa=Math.sin(a),ca=Math.cos(a);camera.up.set(-sa,ca,0);camera.position.set(sa*1.5+Math.sin(tt*37)*rum,-ca*1.5+Math.sin(tt*43)*rum,-depth+10.5);camera.lookAt(sa*3.3,-ca*3.3,-depth-9);}
-        else{camera.up.set(0,1,0);camera.position.set(px*.35+Math.sin(tt*37)*rum,py*.35+3.4+Math.sin(tt*43)*rum,-depth+12);camera.lookAt(px,py,-depth-12);camera.rotation.z+=-(f[3]||0)*.012+Math.sin(tt*1.3)*.008;}}
+        else{camera.up.set(0,1,0);camera.position.set(px*.35+Math.sin(tt*37)*rum,py*.35+3.4+Math.sin(tt*43)*rum,-depth+12);camera.lookAt(px,py,-depth-12);if(!calm)camera.rotation.z+=-(f[3]||0)*.012+Math.sin(tt*1.3)*.008;}}
       const nowT=performance.now()/1000,boosting=((v.time||0)+Math.max(0,(performance.now()-gotAt)/1000))<(f[13]||0);
       const tubed=v.style==='runner',rim=(v.wall||6)+1.35;lanes.visible=tubed;lanes.position.z=-depth;lanes.scale.set(rim-.06,rim-.06,1);if(tubed){tunnel.scale.set(rim,rim,1);for(const g of gridRings)g.scale.set(rim/9.05,rim/9.05,1);}else{tunnel.scale.set(9.3,6.4,1);for(const g of gridRings)g.scale.set(1,.69,1);}
       shadow.visible=tubed&&idx>=0&&!f[9]&&v.stage!=='results';if(shadow.visible){const a=angleOf(px,py),w=(v.wall||6)+1.15,up=Math.max(0,(v.wall||6)-Math.hypot(px,py));shadow.position.set(Math.sin(a)*w,-Math.cos(a)*w,-depth);shadow.lookAt(0,0,-depth);shadow.scale.setScalar(1-Math.min(.45,up*.18));shadow.material.opacity=.6-Math.min(.25,up*.1);}
@@ -261,6 +296,11 @@ UI.skydrop = (() => {
       shaft.position.z=-(depth-depth%GRID);   // the hoops are fixed in the tunnel: they stream past you in steps of 11
       const baseK=Math.floor(depth/GRID);curDepth=depth;
       const nextRing=ringMeshes.find(o=>o.userData.depth>depth);   // #1988 the ring you're lining up breathes brighter
+      if(nextRing&&idx>=0&&!f[9]&&v.stage==='race'){
+        const dz=nextRing.userData.depth-depth;
+        depthCue.visible=dz>0&&dz<45&&!dark(v,nextRing.userData.depth,dz);
+        if(depthCue.visible){depthCue.position.copy(nextRing.position);depthCue.scale.setScalar(1+.75*(dz/45));depthCueMat.color.setHex(dz<12?0xffd34d:0x7ef4ff);depthCueMat.opacity=.32+.55*(1-dz/45);}
+      }else depthCue.visible=false;
       for(const o of ringMeshes){const t=o.userData.pulse?(performance.now()-o.userData.pulse)/500:1,k=t<1?1-t:0,nx=o===nextRing&&idx>=0&&!f[9];if(k||o.userData.lit||nx||o.userData.nx){const b=nx?.55+.45*Math.sin(nowT*7):0;o.scale.setScalar(1+.7*k+.06*b);o.material.emissiveIntensity=(o.userData.gold?3.5:2.8)+6*k+2.2*b;o.userData.lit=k>0;o.userData.nx=nx;}if(o.userData.orb&&Math.abs(o.userData.depth-depth)<70){const q=o.userData.orb.geometry.attributes.position.array;for(let j=0;j<6;j++){const a=nowT*1.8+j*1.047;q[j*3]=Math.cos(a)*2.05;q[j*3+1]=Math.sin(a)*2.05;q[j*3+2]=0;}o.userData.orb.geometry.attributes.position.needsUpdate=true;}
         if(o.userData.glow)o.userData.glow.material.opacity=.24+.1*Math.sin(nowT*3+o.userData.depth)+.5*k;}
       for(const g of gridRings){const k=g.userData.k+baseK,m=g.material;m.color.setHSL(((k*.045+nowT*.05)%1+1)%1,.75,.58);m.opacity=.18+.4*Math.max(0,1-(g.userData.k*GRID-depth%GRID)/200);}
@@ -412,7 +452,7 @@ out[1]=raw[1]+raw[3]*dt;out[2]=raw[2]+raw[4]*dt;if(i===v.me)lead(v,raw,out,dt);}
     {const pk=f[14]||'';txt($('sdScore'),`${f[5]||0} pts · ${f[6]||0} rings · ×${Math.max(1,f[7]||0)}`+(pk?' · '+({magnet:'🧲',wide:'⭕',shield:'🛡️'}[pk]||''):''));}if(!watching)showGain(v,f[5]||0);txt($('sdCharges'),String(f[8]??3));
     {const bBtn=$('sdBoost'),cool=!watching&&v.stage==='race'&&(f[8]??3)>0?Math.max(0,((f[13]||0)+1.25-serverClock(v))/2.5):0;if(bBtn){if(boostWasCool&&!cool&&v.stage==='race'&&!watching&&!f[9]){ctx?.sfx?.('sdready');bBtn.classList.remove('ready');void bBtn.offsetWidth;bBtn.classList.add('ready');}boostWasCool=cool>0;   // #1997 ready again
       bBtn.classList.toggle('cool',cool>0);prop(bBtn,'--cd',cool.toFixed(2));const dis=watching||v.stage!=='race'||!(f[8]??3);if(bBtn.disabled!==dis)bBtn.disabled=dis;}}
-    {{const st=$('sdStatus'),now=serverClock(v),on=!watching&&v.stage==='race'&&!f[9],b=[];if(on){if(now<(f[11]||0))b.push(['stun','💫 Stunned · ⚡ to shake it off']);else{if(f[18])b.push(['sling','🚀 Sling']);else if(now<(f[13]||0))b.push(['boost','⚡ Boost']);if(now<(f[16]||0))b.push(['surge','🔥 Surge']);if(f[17])b.push(['draft','🌬️ Draft']);}if(f[19])b.push(['charm','🔰']);}   // #1994
+    {{const st=$('sdStatus'),now=serverClock(v),on=!watching&&v.stage==='race'&&!f[9],b=[];if(on){if(now<(f[11]||0))b.push(['stun','💫 Stunned · ⚡ to shake it off']);else{if(f[18])b.push(['sling','🚀 Sling']);else if(now<(f[13]||0))b.push(['boost','⚡ Boost']);if(now<(f[16]||0))b.push(['surge','🔥 Surge']);if(f[17])b.push(['draft','🌬️ Draft']);const hz=hazardAhead(v,depth,f[1],f[2]);if(hz)b.push(['warn',`⚠️ Hazard ${Math.round(hz.dist)}m`]);}if(f[19])b.push(['charm','🔰']);}   // #1994 #2526 #2528
       const k=b.map(q=>q[0]).join();if(st&&st.dataset.k!==k){st.dataset.k=k;st.hidden=!b.length;st.replaceChildren(...b.map(([c,t])=>{const e=document.createElement('i');e.className=c;e.textContent=t;return e;}));}}hide($('sdPerks'),!(f[15]&&!watching&&v.stage==='race'));}
     {const st=$('sdStreak');if(st){const c=f[7]||0,lit=c>0?(c%5||5):0,surge=c>0&&c%5===0;st.classList.toggle('surge',surge);for(let k=0;k<st.children.length;k++)st.children[k].classList.toggle('lit',k<lit);}}
     prop($('sdProgress'),'transform',`scaleX(${Math.min(1,depth/v.length).toFixed(3)})`);/* a transform: no layout each frame */const finLeft=v.stage==='race'&&v.finishAt!=null?Math.max(0,Math.ceil(v.finishAt-serverClock(v))):null;txt($('sdClock'),finLeft!=null?`Run ${v.run}/${v.runs} · ⏱️ ${finLeft}s`:`Run ${v.run}/${v.runs}`);prop($('sdClock'),'color',finLeft!=null&&finLeft<=5?'#ff8095':'');
@@ -479,5 +519,5 @@ out[1]=raw[1]+raw[3]*dt;out[2]=raw[2]+raw[4]*dt;if(i===v.me)lead(v,raw,out,dt);}
   function events(v){const evs=v?.events||[];if(lastSeq<0||evs.some(e=>e[0]<lastSeq-40)){lastSeq=evs.at(-1)?.[0]??0;return;}for(const [n,kind,i] of evs){if(n<=lastSeq)continue;lastSeq=n;if(i!==me())continue;
     if(kind==='ring'){ctx?.sfx?.('chip');ctx?.buzz?.(8);(gl||flat)?.pulse?.();}else if(kind==='hit'){gl?.sparkle?.(2);ctx?.sfx?.('thud');ctx?.buzz?.(40);(gl||flat)?.shake?.(.35);}else if(kind==='bullseye'){ctx?.sfx?.('sdbull');ctx?.buzz?.([8,20,8]);if(typeof Kit!=='undefined')Kit.callout('🎯 Dead centre! +50%','gold',{ms:800});}else if(kind==='draft'){if(typeof Kit!=='undefined')Kit.callout('🌬️ Slipstream!','cool',{ms:600});}else if(kind==='coin'){ctx?.sfx?.('tick');ctx?.buzz?.(6);gl?.sparkle?.(false);(gl||flat)?.grabCoin?.(false);}else if(kind==='gem'){ctx?.sfx?.('pop');ctx?.buzz?.(14);gl?.sparkle?.(true);(gl||flat)?.grabCoin?.(true);if(typeof Kit!=='undefined')Kit.callout('💎 +10','gold',{ms:600});}else if(kind==='boom'){gl?.sparkle?.(2);ctx?.sfx?.('thud');ctx?.buzz?.([60,40,90]);(gl||flat)?.shake?.(.6);if(typeof Kit!=='undefined')Kit.callout('💥 Mine! −12','bad',{ms:1000});}else if(kind==='graze'){ctx?.sfx?.('tick');ctx?.buzz?.(10);if(typeof Kit!=='undefined')Kit.callout('😮‍💨 Close call! +3','gold',{ms:700});}else if(kind==='streak'){ctx?.sfx?.('rise');ctx?.buzz?.([10,30,10]);if(typeof Kit!=='undefined')Kit.callout('🔥 Hot streak! +10','gold',{ms:800});}else if(kind==='gustl'||kind==='gustr'){ctx?.sfx?.('whoosh');if(typeof Kit!=='undefined')Kit.callout(kind==='gustr'?'💨 Gust ahead: pushes right →':'💨 Gust ahead: pushes left ←','cool',{ms:1400});}else if(kind==='boost')ctx?.sfx?.('whoosh');else if(kind==='finish'){hyperAt=performance.now();hyperRun=V()?.run;ctx?.sfx?.('whoosh');clearTimeout(fanfareT);fanfareT=setTimeout(()=>{fanfareT=0;if(stage?.isConnected)ctx?.sfx?.('fanfare');},HYPER*.7);const h=$('sdHyper');if(h){h.classList.remove('go');void h.offsetWidth;h.classList.add('go');}}else if(kind==='checkpoint')ctx?.sfx?.('rise');else if(kind==='sling'){ctx?.sfx?.('whoosh');ctx?.buzz?.([10,20,10]);(gl||flat)?.shake?.(.2);if(typeof Kit!=='undefined')Kit.callout('🚀 Slingshot!','gold',{ms:700});}else if(kind==='perk'){ctx?.sfx?.('pop');}else if(kind==='shield'){ctx?.sfx?.('pop');ctx?.buzz?.(20);if(typeof Kit!=='undefined')Kit.callout('🛡️ Shield blocked it!','cool',{ms:900});}
     else{const K=typeof Kit!=='undefined'?Kit:null,say={alt:['🔀 Risky ring! ×2','gold'],slalom:['🔀 Slalom! +15','gold'],charm:['🔰 Charm: your next miss keeps the combo','cool'],charmsave:['🔰 The charm saved your combo!','good'],recover:['⚡ Shook it off!','good'],tunnel:['🌪️ Wind tunnel ahead: the air flips left and right','cool'],finalgate:['🏁 Bonus gate!','gold'],handover:['🏃 Your turn! Take it home','gold']}[kind];if(say){ctx?.sfx?.(kind==='tunnel'?'whoosh':'pop');ctx?.buzz?.(15);K?.callout(say[0],say[1],{ms:1200});}}}}
-  return {mount,render,fast,unmount,turnText:(s)=> s?.skydrop?.style==='runner' ? '🌀 Run the tube · highest score wins' : '🪂 Dive through the rings · highest score wins'};
+  return {mount,render,fast,unmount,hazardAhead,turnText:(s)=> s?.skydrop?.style==='runner' ? '🌀 Run the tube · highest score wins' : '🪂 Dive through the rings · highest score wins'};
 })();
