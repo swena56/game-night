@@ -18,6 +18,8 @@
 .rp-sog b { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 11px; color: #13324d; }
 .rp-sog::before { content: '💧'; position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-size: 13px; z-index: 1; }
 .rp-sog.rp-wet { animation: rp-pulse .5s ease-in-out infinite alternate; border-color: #ef476f; }
+.rp-stage canvas.rp-map { inset: auto; right: 10px; bottom: 10px; width: 72px; height: 148px; margin: 0; z-index: 2;
+  pointer-events: none; border-radius: 10px; border: 1.5px solid #ffffff55; box-shadow: 0 2px 8px #0004; }
 @keyframes rp-pulse { to { transform: scale(1.07); } }
 .rp-stick { position: absolute; width: 150px; height: 44px; margin: -22px 0 0 -75px; border-radius: 22px; border: 2px solid #ffffff88;
   background: #ffffff30; pointer-events: none; z-index: 2; }

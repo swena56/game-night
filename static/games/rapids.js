@@ -21,6 +21,7 @@ UI.rapids = (() => {
         <div class="rp-hud"><span id="rpPlace"></span><span id="rpClock"></span></div>
         <div class="rp-prog" id="rpProg"></div>
         <div class="rp-sog" id="rpSog" hidden><i></i><b></b></div>
+        <canvas class="rp-map" id="rpMap" aria-label="Upcoming river map" hidden></canvas>
         <div class="lr-banner" id="rpBanner" hidden></div>
         <div class="lr-banner small rp-flash" id="rpFlash" hidden></div>
         <div class="rp-res" id="rpRes" hidden></div>
@@ -172,6 +173,111 @@ UI.rapids = (() => {
     const logs = segs.flatMap((g) => g.logs || []);
     const logX = ([, lx, amp, per, ph], t) => lx + amp * Math.sin((Math.PI * 2 * t) / per + ph);
     return { ...c, SEG, segs, n, idx, width, current, white, at, heading, level, ledges, bend, logs, logX };
+  }
+
+  // Preview slice of the shared generated river ahead of anchorS: rapids bands, waterfall ledges + safe/wet gaps, rocks, logs.
+  function riverPreview(course, anchorS, raceTime = 0, ahead = 70, behind = 6) {
+    const sMin = Math.max(0, anchorS - behind), sMax = Math.min(course.len + 6, anchorS + ahead);
+    const rapids = [], falls = [], rocks = [], logs = [];
+    const k0 = course.idx(sMin), k1 = course.idx(sMax);
+    for (let k = k0; k <= k1; k++) {
+      const g = course.segs[k], segStart = k * course.SEG, segEnd = segStart + course.SEG;
+      if ((g.t === 'rapids' || g.t === 'fork') && g.band) {
+        const rs0 = Math.max(sMin, segStart + 1.5), rs1 = Math.min(sMax, segEnd - 1.5);
+        if (rs1 > rs0) rapids.push({ s0: rs0, s1: rs1, x0: g.band[0], x1: g.band[1] });
+      }
+      if (g.ledge != null && g.ledge >= sMin && g.ledge <= sMax) {
+        falls.push({
+          s: g.ledge,
+          gaps: (g.gaps || []).map(([gx, gw, wet]) => ({ x: gx, halfW: gw, safe: !wet })),
+        });
+      }
+      for (const [rs, rx, rr] of g.rocks || []) {
+        if (rs >= sMin && rs <= sMax) rocks.push({ s: rs, x: rx, r: rr });
+      }
+      for (const lg of g.logs || []) {
+        if (lg[0] >= sMin && lg[0] <= sMax) logs.push({ s: lg[0], x: course.logX(lg, raceTime) });
+      }
+    }
+    return { sMin, sMax, span: Math.max(1, sMax - sMin), rapids, falls, rocks, logs, finish: course.len <= sMax ? course.len : null };
+  }
+
+  function drawRiverMap(now, rt) {
+    const cv = $('rpMap'), g = cv?.getContext?.('2d');
+    if (!cv || !g || !C || !snap || !V()) return;
+    const hide = snap.st === 'results' || S.phase !== 'playing';
+    cv.hidden = hide;
+    if (hide) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = 72, H = 148;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const v = V(), myPos = v.me != null ? pos(v.me, now) : null;
+    const anchorS = myPos ? myPos[0] : Math.max(0, ...snap.b.map((_, i) => pos(i, now)[0]));
+    const pv = riverPreview(C, anchorS, rt);
+    const maxW = Math.max(12, ...C.segs.map((sg) => sg.w));
+    const X = (x) => W / 2 + (x / (maxW * 0.56)) * (W * 0.44);
+    const Y = (s) => H - 10 - ((s - pv.sMin) / pv.span) * (H - 20);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(9, 28, 46, 0.78)';
+    g.beginPath(); g.roundRect ? g.roundRect(0, 0, W, H, 10) : g.rect(0, 0, W, H); g.fill();
+    // River channel polygon from sMin to sMax
+    const steps = 18;
+    g.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const s = pv.sMin + (pv.span * i) / steps, hw = C.width(s) / 2;
+      if (i === 0) g.moveTo(X(-hw), Y(s)); else g.lineTo(X(-hw), Y(s));
+    }
+    for (let i = steps; i >= 0; i--) {
+      const s = pv.sMin + (pv.span * i) / steps, hw = C.width(s) / 2;
+      g.lineTo(X(hw), Y(s));
+    }
+    g.closePath();
+    g.fillStyle = '#256fa3'; g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 1; g.stroke();
+    // Rapids white-water bands
+    for (const r of pv.rapids) {
+      const x0 = X(r.x0), x1 = X(r.x1), y0 = Y(r.s1), y1 = Y(r.s0);
+      g.fillStyle = 'rgba(220, 246, 255, 0.48)';
+      g.fillRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+    }
+    // Waterfall ledges & safe vs wet gaps
+    for (const f of pv.falls) {
+      const fy = Y(f.s), hw = C.width(f.s) / 2;
+      g.strokeStyle = '#ff6b6b'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(X(-hw), fy); g.lineTo(X(hw), fy); g.stroke();
+      for (const gp of f.gaps) {
+        g.strokeStyle = gp.safe ? '#5affb0' : '#ffb84d'; g.lineWidth = gp.safe ? 3.5 : 2.5;
+        g.beginPath(); g.moveTo(X(gp.x - gp.halfW), fy); g.lineTo(X(gp.x + gp.halfW), fy); g.stroke();
+      }
+    }
+    // Rocks and moving logs
+    g.fillStyle = '#9aa3ad';
+    for (const rk of pv.rocks) { g.beginPath(); g.arc(X(rk.x), Y(rk.s), Math.max(1.8, rk.r * 2.2), 0, Math.PI * 2); g.fill(); }
+    g.strokeStyle = '#c48a4a'; g.lineWidth = 2.4; g.lineCap = 'round';
+    for (const lg of pv.logs) { g.beginPath(); g.moveTo(X(lg.x - 1.2), Y(lg.s)); g.lineTo(X(lg.x + 1.2), Y(lg.s)); g.stroke(); }
+    // Finish line
+    if (pv.finish != null) {
+      const fy = Y(pv.finish), hw = C.width(pv.finish) / 2;
+      g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.setLineDash([3, 3]);
+      g.beginPath(); g.moveTo(X(-hw), fy); g.lineTo(X(hw), fy); g.stroke(); g.setLineDash([]);
+    }
+    // Boats in the preview window
+    snap.b.forEach((_, i) => {
+      const p = ctx.player(v.seats[i]);
+      if (!p || p.eliminated) return;
+      const [bs, bx] = pos(i, now);
+      if (bs < pv.sMin || bs > pv.sMax) return;
+      const px = X(bx), py = Y(bs), isMe = i === v.me;
+      g.fillStyle = colorOf(i);
+      g.beginPath();
+      if (isMe) { g.moveTo(px, py - 5); g.lineTo(px + 4, py + 4); g.lineTo(px - 4, py + 4); g.closePath(); }
+      else g.arc(px, py, 2.8, 0, Math.PI * 2);
+      g.fill();
+      if (isMe) { g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke(); }
+    });
   }
 
   // the 3D view once three.js is in and the course is known; the flat strip if 3D can't run
@@ -404,6 +510,7 @@ UI.rapids = (() => {
     }
     $('rpFlash').hidden = !small; $('rpFlash').textContent = small;
     const rt = snap.st === 'race' ? snap.rt + el : snap.st === 'countdown' ? 0 : snap.rt;
+    drawRiverMap(now, rt);
     $('rpClock').textContent = `${v.races > 1 ? `Race ${snap.race}/${v.races} · ` : ''}⏱ ${clock(rt)}`;
     const ranked = order();
     $('rpPlace').textContent = mine ? `${ord(mine[9] || ranked.indexOf(v.me) + 1)} / ${ranked.length}` : '👀 Watching';
@@ -1038,5 +1145,5 @@ UI.rapids = (() => {
   const turnText = (s) => (s.phase === 'playing' ? (s.rapids.races > 1 ? `🚣 Race ${s.rapids.race} of ${s.rapids.races}` : '🚣 River race — first to the finish') : null);
   const myMove = (s) => s.phase === 'playing' && s.rapids.st === 'race' && s.rapids.me != null;
 
-  return { mount, render, unmount, fast, turnText, myMove, focus: true };
+  return { mount, render, unmount, fast, turnText, myMove, focus: true, buildCourse, riverPreview };
 })();
