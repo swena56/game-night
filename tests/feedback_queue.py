@@ -262,6 +262,18 @@ for _ in range(50):
             queue.poll(state, quiet=True)
         self.assertNotIn('needs_check_flag', state['ledger']['1'])
 
+    def test_wontfix_drops_queued_item_without_accepting_it(self):
+        state = queue.fresh_state({'1': report(1)})
+        state['queue'] = {'1': {'seq': 1, 'events': ['new']}}
+        state['ledger']['1'] = {'rounds': [{'files': [], 'clean_at_start': []}]}
+        declined = {'1': {**report(1), 'status': 'wontfix'}}
+        with mock.patch.object(queue, 'reports', return_value=declined), mock.patch.object(queue, 'save_state'):
+            _, events = queue.poll(state, quiet=True)
+        self.assertEqual(events, [('1', 'declined')])
+        self.assertNotIn('1', state['queue'])
+        self.assertEqual(queue.accepted(state), [])
+        self.assertEqual(queue.diff(declined, {'1': report(1)}), [('1', 'reopened')])
+
     def test_resolved_report_cannot_finish_or_stage_while_work_is_in_progress(self):
         done = {**report(1), 'status': 'done'}
         state = queue.fresh_state({'1': done})

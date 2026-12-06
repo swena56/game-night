@@ -21,7 +21,7 @@ description: Fetch and triage feedback submitted by Game Night players through t
 ## Report outcomes
 
 - Report the outcome for each ID or duplicate group, including the tests run and any pending verification.
-- Change live inbox status only with authorization and after verifying the resolution on the intended instance. For an authorized update after public verification, run `python3 fetch_feedback.py --resolve REPORT_ID [REPORT_ID ...]` with the same Droplet selector used to fetch the reports. The CLI reads back the affected reports. Use `--reopen` to reverse a closure. A verified workspace fix can be reported immediately with its live rollout status.
+- Change live inbox status only with authorization and after verifying the resolution on the intended instance. For an authorized update after public verification, run `python3 fetch_feedback.py --resolve REPORT_ID [REPORT_ID ...]` with the same Droplet selector used to fetch the reports. The CLI reads back the affected reports. To close a report without a fix (declined, out of scope), use `--wontfix REPORT_ID [REPORT_ID ...]` instead. Use `--reopen` to reverse either closure. A verified workspace fix can be reported immediately with its live rollout status.
 
 ## Pinball table suggestions
 

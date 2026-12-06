@@ -553,7 +553,8 @@ or the ❓ How-to-play dialog during a game ("Something wrong with …?").
   or using an older browser without secure random numbers does not preserve that retry protection.
 - **Limits:** 5 reports per 10 minutes per address, 2000 characters each, and details are capped.
 - **Reading them:** open **http://localhost:8000/feedback.html on the device running the server.** The
-  inbox filters open, done, bugs and ideas, expands details, and marks reports done. The inbox and its
+  inbox filters open, done, won't fix, bugs and ideas, expands details, and marks reports done or won't fix
+  (closed without a fix: declined or out of scope). The inbox and its
   data API only answer the server's own device (loopback), so players can't read each other's reports.
   If you ever put the server behind a reverse proxy, all requests look local, so protect the inbox
   another way.
@@ -561,7 +562,7 @@ or the ❓ How-to-play dialog during a game ("Something wrong with …?").
   before repairing them. Restore the affected records from a known-good backup where possible, and
   reconcile reports or status changes made since that backup. Each inbox line must contain one JSON
   object with its original positive integer ID and end in a newline; the status file is a JSON object
-  mapping IDs to `open` or `done`. Do not remove or renumber lines: IDs connect reports, statuses,
+  mapping IDs to `open`, `done` or `wontfix`. Do not remove or renumber lines: IDs connect reports, statuses,
   screenshots, and queue history. Reload the inbox and check the affected reports after repair.
 
 ### Feedback admin tool
@@ -569,7 +570,7 @@ or the ❓ How-to-play dialog during a game ("Something wrong with …?").
 Open **http://localhost:8000/admin.html** on the device running the server to review, add, edit and resolve
 reports. The **Review Doodle Dash drawings** link opens a picture library with answer, category, retired status, search and filters; mark drawings that need fixing. Open a picture to rename its answer, draw or remove strokes, and preview its drawing animation. Edits are stored in `data/doodle-edits.json` and take effect after a server restart; renaming removes the previous answer’s synonyms. Marks are saved in `data/doodle-review.json` and can be cleared after a fix.
 - **Review:** filter by status, kind, priority or game, search (use `#12` for a local ID or `origin:#12` for a source ID), sort, or group by game. Give related reports the same issue label and choose **Grouped by issue** to group them within each game. **Repeated reports** groups matching text within a game, ignoring case and whitespace.
-- **Work in bulk:** tick reports (or all shown) to resolve, reopen, set priority, or copy them as a list. The inbox initially shows 50 matching reports; use **Show next** to reveal more. Bulk actions only affect selected reports currently shown.
+- **Work in bulk:** tick reports (or all shown) to resolve, close as won't fix, reopen, set priority, or copy them as a list. The inbox initially shows 50 matching reports; use **Show next** to reveal more. Bulk actions only affect selected reports currently shown.
 - **Add and edit:** add your own bugs and ideas, and give any report a priority and a private note. When you
   edit a report's text, the original is kept. Table suggestions can't be added here or change kind.
 - **Screenshots:** paste one (Ctrl+V) while typing in the add or edit form, or use **📎 Add screenshot**.

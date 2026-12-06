@@ -15,6 +15,8 @@ from games import GAMES, GameError, doodle_edits
 FEEDBACK_KINDS = ("bug", "idea", "table")
 FEEDBACK_MAX_BYTES = 8 * 1024 * 1024
 FEEDBACK_PRIORITIES = ("high", "", "low", "none")
+# "wontfix": closed without a fix (declined, out of scope). Closed like "done", but nothing ships for it.
+FEEDBACK_STATUSES = ("open", "done", "wontfix")
 SHOT_TYPES = {"png": ("image/png", b"\x89PNG\r\n\x1a\n"), "jpg": ("image/jpeg", b"\xff\xd8\xff"), "webp": ("image/webp", b"RIFF")}
 SHOT_NAME = re.compile(r"[0-9]{1,9}-[0-9a-f]{12}\.(?:png|jpg|webp)")
 SHOT_MAX_BYTES, SHOTS_PER_REPORT = 2 * 1024 * 1024, 4
@@ -273,9 +275,16 @@ def feedback_status():
         raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.") from error
     if (not isinstance(status, dict)
             or any(not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key) for key in status)
-            or any(value not in ("open", "done") for value in status.values())):
+            or any(value not in FEEDBACK_STATUSES for value in status.values())):
         raise FeedbackStorageError("Feedback status file is invalid; restore or repair it before continuing.")
     return status
+
+
+def imported_status(entry):
+    """A report's status before anyone here changed it: what its source inbox said when it was merged in."""
+    if entry.get("imported_done") is True:
+        return "done"
+    return "wontfix" if entry.get("imported_status") == "wontfix" else "open"
 
 
 def list_feedback():
@@ -287,7 +296,7 @@ def list_feedback():
                 seen = set()
                 for number, line in enumerate(f, 1):
                     e = parse_feedback_line(line, number, seen)
-                    e["status"] = status.get(str(e["id"]), "done" if e.get("imported_done") is True else "open")
+                    e["status"] = status.get(str(e["id"]), imported_status(e))
                     items.append(e)
         except FileNotFoundError:
             pass
@@ -297,7 +306,7 @@ def list_feedback():
 
 
 def set_feedback_status(body):
-    if body.get("status") not in ("open", "done") or type(body.get("id")) is not int:
+    if body.get("status") not in FEEDBACK_STATUSES or type(body.get("id")) is not int:
         raise GameError("Bad status.")
     # Use the same validation and reopen behavior as the admin page.
     return admin_update_feedback({"ids": [body["id"]], "status": body["status"]})
@@ -467,6 +476,8 @@ def import_feedback(body):
             extra = {"origin": {"source": source, "id": item["id"]}}
             if item.get("status") == "done":
                 extra["imported_done"] = True
+            elif item.get("status") == "wontfix":
+                extra["imported_status"] = "wontfix"
             if item.get("priority") in FEEDBACK_PRIORITIES:
                 extra["priority"] = item.get("priority")
             if isinstance(item.get("note"), str) and item["note"].strip():
@@ -497,7 +508,7 @@ def admin_update_feedback(body):
         raise GameError("Pick at least one report.")
     ids = set(ids)
     status = body.get("status")
-    if "status" in body and status not in ("open", "done"):
+    if "status" in body and status not in FEEDBACK_STATUSES:
         raise GameError("Bad status.")
     fields = admin_fields(body)
     shots = decode_shots(body.get("add_images", []))

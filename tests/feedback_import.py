@@ -223,6 +223,17 @@ class FeedbackImportTest(unittest.TestCase):
         server.set_feedback_status({'id': 1, 'status': 'done'})
         self.assertEqual(server.list_feedback()['items'][0]['status'], 'done')
 
+    def test_wontfix_status_round_trips_and_imports(self):
+        server.append_feedback('idea', 'out of scope', None, {})
+        server.set_feedback_status({'id': 1, 'status': 'wontfix'})
+        self.assertEqual(server.list_feedback()['items'][0]['status'], 'wontfix')
+        server.admin_update_feedback({'ids': [1], 'status': 'open'})
+        self.assertEqual(server.list_feedback()['items'][0]['status'], 'open')
+        with self.assertRaises(server.GameError):
+            server.set_feedback_status({'id': 1, 'status': 'wont-fix'})
+        server.import_feedback({'source': 'remote', 'items': [{'id': 9, 'at': 1234, 'kind': 'idea', 'text': 'declined there', 'status': 'wontfix'}]})
+        self.assertEqual(next(r for r in server.list_feedback()['items'] if r['id'] == 2)['status'], 'wontfix')
+
     def test_adding_report_with_screenshot_is_atomic_on_capacity_errors(self):
         image = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'x' * 40).decode()
         body = {'kind': 'bug', 'text': 'report with screenshot', 'add_images': [image]}

@@ -20,8 +20,9 @@
     .item { background: var(--panel); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; border-left: 4px solid var(--danger); }
     .item.idea { border-left-color: var(--accent2); }
     .item.table { border-left-color: var(--accent); }
-    .item.done { border-left-color: var(--muted); }
-    .item .badge { font-weight: 700; color: var(--accent); }
+    .item.done, .item.wontfix { border-left-color: var(--muted); }
+    /* style.css .badge is a corner notification dot (absolute, red pill): card badges sit inline in the meta row */
+    .item .badge { position: static; background: none; padding: 0; border-radius: 0; font-size: inherit; font-weight: 700; color: var(--accent); }
     .item .badge.high { color: var(--danger); }
     .item .secondary-actions summary { cursor: pointer; }
     .item .secondary-actions .row { margin-top: 8px; }
@@ -82,7 +83,7 @@
     <div id="restartBox" role="status"></div>
     <div id="addBox"></div>
     <div class="row" style="margin-top:12px">
-      <select id="fStatus" aria-label="Status"><option value="open">Open</option><option value="done">Done</option><option value="">Open + done</option><option value="verify">👀 Needs my check</option></select>
+      <select id="fStatus" aria-label="Status"><option value="open">Open</option><option value="done">Done</option><option value="wontfix">Won’t fix</option><option value="">All</option><option value="verify">👀 Needs my check</option></select>
       <select id="fKind" aria-label="Kind"><option value="">All kinds</option><option value="bug">🐞 Bugs</option><option value="idea">💡 Ideas</option><option value="table">🎱 Tables</option></select>
       <select id="fPriority" aria-label="Priority"><option value="any">Any priority</option><option value="high">High</option><option value="">Normal</option><option value="low">Low</option><option value="none">None</option></select>
       <select id="fGame" aria-label="Game"><option value="*">All games</option></select>
@@ -95,6 +96,7 @@
     <div class="bulk row">
       <label class="row"><input type="checkbox" id="all"> <span id="picked">Select all shown</span></label>
       <button data-bulk='{"status":"done"}'>✅ Resolve</button>
+      <button data-bulk='{"status":"wontfix"}' title="Close without a fix: declined or out of scope">🚫 Won’t fix</button>
       <button data-bulk='{"status":"open"}'>↩︎ Reopen</button>
       <button data-bulk='{"verify":true}' title="Add to the list waiting for your check">👀 Needs check</button>
       <button data-bulk='{"verify":false}' title="Take off the list waiting for your check">🚫 Clear check</button>
@@ -201,12 +203,13 @@
 
     // Where a report is: Claude works, you restart and try it, then Resolve commits and pushes.
     function steps(i, job) {
-      const at = job.state === 'running' ? 0 : i.status === 'done' ? 3 : job.commit || ships.has(i.id) ? 2 : 1;
+      const at = job.state === 'running' ? 0 : i.status !== 'open' ? 3 : job.commit || ships.has(i.id) ? 2 : 1;
       const row = el('div', 'steps');
       row.append(...['1 Implement', '2 Restart & try it', '3 Review, commit & push', '4 Resolved'].map((name, n) => el('span', n === at ? 'now' : '', name)));
       return row;
     }
 
+    const STATUS_NAMES = { open: 'open', done: 'done', wontfix: 'won’t fix' };
     const hasChanges = (job) => job && job.state !== 'running' && !job.pushed && (job.commit || job.files?.length);
 
     function openShip(i) {
@@ -483,7 +486,7 @@
 
     function render() {
       const open = items.filter((i) => i.status === 'open');
-      $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.length - open.length} done`;
+      $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.filter((i) => i.status === 'done').length} done · ${items.filter((i) => i.status === 'wontfix').length} won’t fix`;
       const list = $('list'), matches = shown(), rows = matches.slice(0, visibleLimit), grouped = $('sort').value === 'game', repeated = $('sort').value === 'repeat', byIssue = $('sort').value === 'issue';
       $('matches').textContent = `${matches.length} matching report${matches.length === 1 ? '' : 's'} · ${rows.length} shown`;
       $('showMore').hidden = rows.length >= matches.length;
@@ -529,6 +532,7 @@
       if (needsCheck(i)) meta.append(el('span', 'badge', '👀 Needs your check'));
       if (i.touched_at) meta.append(el('span', '', `🔄 ${new Date(i.touched_at * 1000).toLocaleString()}`));
       if (i.status === 'done') meta.append(el('span', 'badge', '✅ Done'));
+      if (i.status === 'wontfix') meta.append(el('span', 'badge', '🚫 Won’t fix'));
       box.append(meta, el('div', 'text', i.text));
       if (i.note) box.append(el('div', 'note', `📝 ${i.note}`));
       if (i.images?.length) {
@@ -551,18 +555,22 @@
       if (i.original_text && i.original_text !== i.text) extra('Original text (edited)', i.original_text);
       if (Object.keys(ctx).length) extra('Technical details', () => JSON.stringify(ctx, null, 2));
       const actions = el('div', 'row actions');
-      const next = i.status === 'done' ? 'open' : 'done';
+      const next = i.status === 'open' ? 'done' : 'open';
       const job = jobs?.[i.id];
       // with uncommitted changes from a run, Resolve opens the commit & push review first
       const ship = next === 'done' && hasChanges(job);
       actions.append(
         button(ship ? '✅ Resolve…' : next === 'done' ? (i.verify ? '✅ Checked: resolve' : '✅ Resolve') : '↩︎ Reopen',
-          () => ship ? openShip(i) : update([i.id], { status: next }, `#${i.id} is now ${next}.`), next === 'done' ? 'primary' : ''),
+          () => ship ? openShip(i) : update([i.id], { status: next }, `#${i.id} is now ${STATUS_NAMES[next]}.`), next === 'done' ? 'primary' : ''),
         button('✏️ Edit', () => { drafts.set(i.id, editor(i)); render(); }));
       const secondary = el('details', 'secondary-actions');
       secondary.append(el('summary', '', 'More actions'));
       const more = el('div', 'row');
       if (i.status === 'open') {
+        more.append(button('🚫 Won’t fix', () => {
+          if (hasChanges(job) && !confirm(`Close #${i.id} as won’t fix? Claude's changes for it stay uncommitted.`)) return;
+          update([i.id], { status: 'wontfix' }, `#${i.id} is now won’t fix.`);
+        }));
         more.append(button(i.verify ? '🚫 Clear check' : '👀 Needs check',
           () => update([i.id], { verify: !i.verify }, i.verify ? `#${i.id} is off your check list.` : `#${i.id} is waiting for your check.`)));
       }
@@ -725,12 +733,12 @@
     for (const b of document.querySelectorAll('[data-bulk]')) {
       b.onclick = () => {
         const change = JSON.parse(b.dataset.bulk), ids = selected().map((i) => i.id);
-        const what = change.status ? `mark ${change.status}` : change.touch ? 'refresh' : change.verify ? 'add to your check list' : 'take off your check list';
+        const what = change.status ? `mark ${STATUS_NAMES[change.status]}` : change.touch ? 'refresh' : change.verify ? 'add to your check list' : 'take off your check list';
         const unshipped = change.status === 'done' ? ids.filter((id) => hasChanges(jobs?.[id])) : [];
         if (unshipped.length) {
           if (!confirm(`Mark ${ids.length} report(s) done? This commits and pushes nothing, including Claude's changes for #${unshipped.join(', #')}.`)) return;
         } else if (ids.length > 1 && !confirm(`${what[0].toUpperCase()}${what.slice(1)}: ${ids.length} reports?`)) return;
-        update(ids, change, change.status ? `${ids.length} report(s) now ${change.status}.` : `${ids.length} report(s) updated.`);
+        update(ids, change, change.status ? `${ids.length} report(s) now ${STATUS_NAMES[change.status]}.` : `${ids.length} report(s) updated.`);
       };
     }
     $('bulkPriority').onchange = () => {

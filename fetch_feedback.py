@@ -97,19 +97,22 @@ def main():
     parser.add_argument("--name", default="game-night", help="Droplet name (default: game-night)")
     parser.add_argument("--ssh-key", type=Path, help="path to an SSH private key")
     action = parser.add_mutually_exclusive_group()
-    action.add_argument("--status", choices=("open", "done"), help="filter the inbox by status")
+    action.add_argument("--status", choices=("open", "done", "wontfix"), help="filter the inbox by status")
     action.add_argument("--resolve", nargs="+", type=int, metavar="REPORT_ID",
                         help="mark verified reports done and read back their status")
+    action.add_argument("--wontfix", nargs="+", type=int, metavar="REPORT_ID",
+                        help="close reports without a fix (declined, out of scope) and read back their status")
     action.add_argument("--merge", action="store_true",
                         help="copy the Droplet's reports into the local inbox (new ones only)")
     parser.add_argument("--local", default="http://127.0.0.1:8000", help="local server for --merge (default: %(default)s)")
     action.add_argument("--reopen", nargs="+", type=int, metavar="REPORT_ID",
                         help="reopen reports and read back their status")
     args = parser.parse_args()
-    report_ids = args.resolve or args.reopen or []
+    report_ids = args.resolve or args.wontfix or args.reopen or []
     if any(report_id <= 0 for report_id in report_ids):
         parser.error("Report IDs must be positive.")
-    status = "done" if args.resolve else "open" if args.reopen else args.status or ""
+    status = ("done" if args.resolve else "wontfix" if args.wontfix else "open" if args.reopen
+              else args.status or "")
     if args.id is not None and args.id <= 0:
         parser.error("Droplet ID must be positive.")
 

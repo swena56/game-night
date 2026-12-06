@@ -12,7 +12,7 @@
     .filters button.on { border-color: var(--accent); background: #ffb7031a; }
     .item { background: var(--panel); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; border-left: 4px solid var(--danger); }
     .item.idea { border-left-color: var(--accent2); }
-    .item.done { opacity: .55; }
+    .item.done, .item.wontfix { opacity: .55; }
     .item .meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
     .item .text { white-space: pre-wrap; word-wrap: break-word; font-size: 15px; }
     .item details { margin-top: 8px; font-size: 12px; color: var(--muted); }
@@ -29,7 +29,7 @@
     <div id="list"></div>
   </main>
   <script>
-    const FILTERS = [['open', 'Open'], ['all', 'All'], ['bug', '🐞 Bugs'], ['idea', '💡 Ideas'], ['done', '✅ Done']];
+    const FILTERS = [['open', 'Open'], ['all', 'All'], ['bug', '🐞 Bugs'], ['idea', '💡 Ideas'], ['done', '✅ Done'], ['wontfix', '🚫 Won’t fix']];
     let items = [], filter = 'open';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -75,19 +75,27 @@
           card.append(d);
         }
         const actions = el('div', 'actions');
-        const toggle = el('button', i.status === 'done' ? '' : 'primary', i.status === 'done' ? '↩︎ Reopen' : '✅ Mark done');
+        const toggle = el('button', i.status === 'open' ? 'primary' : '', i.status === 'open' ? '✅ Mark done' : '↩︎ Reopen');
         toggle.onclick = async () => {
-          const status = i.status === 'done' ? 'open' : 'done';
+          const status = i.status === 'open' ? 'done' : 'open';
           const r = await fetch('/api/feedback/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: i.id, status }) });
           if (r.ok) { i.status = status; render(); }
         };
         actions.append(toggle);
+        if (i.status === 'open') {
+          const decline = el('button', '', '🚫 Won’t fix');
+          decline.onclick = async () => {
+            const r = await fetch('/api/feedback/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: i.id, status: 'wontfix' }) });
+            if (r.ok) { i.status = 'wontfix'; render(); }
+          };
+          actions.append(decline);
+        }
         card.append(actions);
         list.append(card);
       }
     }
 
-    const match = (i, key) => key === 'all' || (key === 'open' ? i.status === 'open' : key === 'done' ? i.status === 'done' : i.kind === key);
+    const match = (i, key) => key === 'all' || (key === 'open' ? i.status === 'open' : key === 'done' || key === 'wontfix' ? i.status === key : i.kind === key);
     load();
   </script>
 </body>

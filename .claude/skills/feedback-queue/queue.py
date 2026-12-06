@@ -68,7 +68,7 @@ def reports():
         raise ValueError("Feedback status file is invalid; restore or repair it before continuing.") from error
     if (not isinstance(status, dict)
             or any(not re.fullmatch(r"[1-9][0-9]*", key) for key in status)
-            or any(value not in ("open", "done") for value in status.values())):
+            or any(value not in ("open", "done", "wontfix") for value in status.values())):
         raise ValueError("Feedback status file is invalid; restore or repair it before continuing.")
     for attempt in range(3):
         out = {}
@@ -92,7 +92,8 @@ def reports():
                                          "priority": e.get("priority", ""), "verify": bool(e.get("verify")),
                                          "images": len(e.get("images", [])), "image_names": e.get("images", []),
                                          "touched": e.get("touched_at"), "game": (e.get("context") or {}).get("game"),
-                                         "status": status.get(str(e["id"]), "done" if e.get("imported_done") is True else "open")}
+                                         "status": status.get(str(e["id"]), "done" if e.get("imported_done") is True
+                                                             else "wontfix" if e.get("imported_status") == "wontfix" else "open")}
                 else:
                     return out
         except FileNotFoundError:
@@ -115,11 +116,15 @@ def diff(old, new):
             if r["status"] == "open":
                 ev.append((i, "new"))
             continue
+        if r["status"] == "wontfix":   # closed without a fix: drop it, commit nothing
+            if o["status"] != "wontfix":
+                ev.append((i, "declined"))
+            continue
         if r["status"] == "done":
             if o["status"] != "done":
                 ev.append((i, "accepted"))
             continue
-        if o["status"] == "done":
+        if o["status"] in ("done", "wontfix"):
             ev.append((i, "reopened"))
         elif r["text"] != o["text"]:
             ev.append((i, "reworded"))
@@ -149,10 +154,16 @@ def poll(s=None, quiet=False):
     events = diff(s["snapshot"], now)
     for report_id, ledger in s["ledger"].items():
         report = now.get(report_id)
-        if ledger.get("needs_check_flag") and report and (report.get("verify") or report.get("status") == "done"):
+        if ledger.get("needs_check_flag") and report and (report.get("verify") or report.get("status") in ("done", "wontfix")):
             ledger.pop("needs_check_flag", None)
     t = time.strftime("%Y-%m-%d %H:%M:%S")
     for i, what in events:
+        if what == "declined":
+            s["queue"].pop(i, None)
+            led = s["ledger"].get(i)
+            if led:
+                led.pop("accepted", None)
+            continue
         if what == "accepted":
             q = s["queue"].pop(i, None)
             led = s["ledger"].get(i)

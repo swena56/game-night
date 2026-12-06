@@ -25,12 +25,13 @@ look. Timestamps aren't trusted: a bulk edit in the admin page touches every `ed
 |---|---|---|
 | a report appears, open | `new` | queue |
 | text changed | `reworded` | queue |
-| done → open | `reopened` | queue |
+| done or won't fix → open | `reopened` | queue |
 | 👀 check flag cleared, text unchanged | `sent back` | queue |
 | admin note added or changed | `note` | queue |
 | screenshot added or replaced | `screenshot` | queue |
 | 🔄 Refresh pressed on the admin page (`touched_at` changed) | `refreshed` | queue |
 | open → done | `accepted` | commit, if the item has recorded work; if it was still queued, it's dropped |
+| open → won't fix (`wontfix`) | `declined` | dropped from the queue; nothing is committed. If the item had recorded work, tell the user it is still uncommitted in the tree |
 | priority changed | none | the queue re-sorts |
 | priority set to `none` | none | ignored: never worked, `next`/`watch` skip it |
 
