@@ -286,7 +286,7 @@ class Pusher(Game):
         i = self.seat(p)
         if self.practice and p.bot and any(self.present(k) and not self.pl(k).bot for k in range(len(self.seats))):
             return True   # 🧪 bots sit practice out
-        return i is None or self.left[i] <= 0
+        return i is None or not self.present(i) or self.left[i] <= 0
 
     # -- a drop
 
@@ -569,6 +569,10 @@ class Pusher(Game):
         if r.turn == p.id:
             if any(self.left[k] > 0 and self.present(k) for k in range(len(self.seats))):
                 r.advance()
+                remaining = max(0.0, self.busy_until - time.time())
+                if r.deadline:
+                    r.deadline += remaining
+                r.bot_at = max(r.bot_at, self.busy_until)
             else:
                 r.turn = None
                 r.deadline = time.time() + 1.0

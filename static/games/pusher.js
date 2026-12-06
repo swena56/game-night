@@ -89,6 +89,7 @@ UI.pusher = (() => {
 
   function unmount() {
     cancelAnimationFrame(raf); ro?.disconnect();
+    clearTimeout(popText.t); pops = [];
     removeEventListener('keydown', keyDown);
     window.Snd?.bed('cc.motor').set(0);
     gl?.dispose(); gl = null; flat = null;
@@ -181,7 +182,10 @@ UI.pusher = (() => {
     for (const [t, moved] of frames) {
       for (const [id, x, y] of moved) {
         let k = tr.get(id);
-        if (!k) { const a = sh.adds.find((q) => q[4] === id); k = [[a ? a[0] : t, x, y]]; tr.set(id, k); }
+        if (!k) {
+          const a = sh.adds.find((q) => q[4] === id), land = sh.lands?.find((l) => l[0] === id);
+          k = [[land ? land[3] : a ? a[0] : t, land ? land[1] : x, land ? land[2] : y]]; tr.set(id, k);
+        }
         const last = k[k.length - 1];
         if (t - last[0] > step * 1.5) k.push([t - step, last[1], last[2]]);
         k.push([t, x, y]);
@@ -204,8 +208,9 @@ UI.pusher = (() => {
     for (const a of anim.adds) {
       if (!a.on && t >= a.t - 0.35) {
         a.on = true;
-        const k = anim.tracks.get(a.id), y = k ? k[0][2] : faceAt(anim.phase + a.t / g.period, anim.strength) + a.r + 0.02;
-        disp.set(a.id, { x: k ? k[0][1] : a.x, y, r: a.r, k: a.k, h: 3, drop: a.t, spin: Math.random() * TAU });
+        const k = anim.tracks.get(a.id), land = anim.lands?.find((l) => l[0] === a.id);
+        const y = land ? land[2] : k ? k[0][2] : faceAt(anim.phase + a.t / g.period, anim.strength) + a.r + 0.02;
+        disp.set(a.id, { x: land ? land[1] : k ? k[0][1] : a.x, y, r: a.r, k: a.k, h: 3, drop: a.t, spin: Math.random() * TAU });
       }
     }
     if (anim.bellAt != null && t >= anim.bellAt) {
@@ -289,9 +294,14 @@ UI.pusher = (() => {
   }
 
   function popText(text) {
-    const el = $('ccPop'); if (!el) return;
-    el.textContent = text; el.hidden = false; el.className = 'cc-pop cc-pop-in'; void el.offsetWidth;
-    clearTimeout(popText.t); popText.t = setTimeout(() => { el.hidden = true; }, 1700);
+    pops.push(text);
+    if (pops.length > 1) return;
+    const next = () => {
+      const el = $('ccPop'); if (!el || !pops.length) return;
+      el.textContent = pops[0]; el.hidden = false; el.className = 'cc-pop cc-pop-in'; void el.offsetWidth;
+      popText.t = setTimeout(() => { pops.shift(); if (pops.length) next(); else el.hidden = true; }, 1700);
+    };
+    next();
   }
 
   // ---------- sound: coins on metal, in a small arcade (#155: struck metal, not beeps)
@@ -624,7 +634,7 @@ UI.pusher = (() => {
       }
       for (let b = 0; b < 3; b++) { batch[b].count = nk[b]; batch[b].instanceMatrix.needsUpdate = true; }
       // chute: on my turn it follows my aim; on someone else's turn it rides over to where they dropped
-      const tx = anim ? (anim.adds[0]?.x ?? 0) : myTurn() ? aim * (HW - g0.r) : (chute.position.x * 0.98);
+      const tx = anim ? (anim.adds[0]?.x ?? 0) : myTurn() ? aim * aimLim() : (chute.position.x * 0.98);
       chute.position.x += (tx - chute.position.x) * Math.min(1, dt * 10);
       const showAim = myTurn() && !anim && !pend;
       const hf = showAim ? handfulAt(aim, ((ph % 1) + 1) % 1) : [];
