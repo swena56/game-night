@@ -138,10 +138,20 @@ class Truc(CardGame):
                 if self.first is None:
                     self.result = "All tricks tied: no score."
                     self.room.add_log("🤝 Every trick tied: nobody scores.")
+                    self.trick_recap()
+                    self.recap_line("Every trick tied: nobody scores.")
                     return self.next_hand()
                 return self.hand_over(self.first, "the first trick")
             return self.hand_over(0 if self.won[0] > self.won[1] else 1, "more tricks")
         self.to(self.leader)
+
+    def trick_recap(self):
+        """#2257 the hand's tricks, ties included, for the 📋 recap."""
+        if getattr(self, "_recap_sink", None) is None:
+            self.hand_log = None   # (the all-tied hand isn't a hand_over: start its recap afresh)
+        for n, h in enumerate(self.history, 1):
+            (a, ca), (b, cb) = h["cards"]
+            self.recap_line(f"Trick {n}: {self.nm(a)} {show([ca])} v {self.nm(b)} {show([cb])} → " + (self.nm(h["winner"]) if h["winner"] is not None else "tie"))
 
     def swept(self, w):
         """True when w took tricks one and two outright (a sweep, Truc only, setting on)."""
@@ -154,6 +164,9 @@ class Truc(CardGame):
             extra = 1
             self.moment(f"🧹 {self.nm(w)} sweeps: +1!", "good", "cheer")
         self.score[w] += self.stake + extra
+        self.trick_recap()
+        self.recap_line(f"{self.nm(w)} wins the hand ({why}): stake {self.stake}" + (" +1 sweep" if extra else "")
+                        + (" (Put: an accepted call plays for the game)" if self.put() and self.stake > 1 else ""))
         self.result = f"🏅 {self.nm(w)} +{self.stake}" + (" +1 sweep" if extra else "") + f" ({why})"
         self.room.add_log(self.result, "big")
         self.next_hand()
@@ -262,7 +275,12 @@ class Truc(CardGame):
              "hand": self.hands[i] if i is not None else [],
              "banner": self.result if self.stage == "score" else f"Stake: {self.stake}" + (" (the game!)" if self.put() and self.stake > 1 else ""),
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.score[k]} for k in (0, 1)],
-                        "hint": f"{self.label()} to {self.target()} · 3 2 A K Q J 10 9 8 7"}}
+                        "hint": f"{self.label()} to {self.target()} · 3 2 A K Q J 10 9 8 7"
+                                + (f" · Fold now and the other side takes {self.stake}." if self.stage == "answer" else "")
+                                + (" · " + (" or ".join(self.nm(k) for k in (0, 1) if self.raiser != k) + " may call next."
+                                            if (self.stake == 1 if self.put() else self.stake < self.target()) else "No more raises: the stake is the game.")
+                                   if self.stage == "play" else "")
+                                + (" · Put: a call that's accepted makes this hand decide the game." if self.put() else "")}}
         if i is None or self.room.turn != p.id:
             return t
         word = "Put" if self.put() else "Truc"

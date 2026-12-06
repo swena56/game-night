@@ -255,7 +255,7 @@ class Qork(Game):
         if slam is not None and slam < 0:
             slam = None
         corkers = [q for q in r.contenders() if q.id != self.cupper]
-        escaped, trapped, frozen = [], [], []
+        escaped, trapped, frozen, streaked = [], [], [], []
         for q in corkers:
             y = self.acted.get(q.id)
             if y is not None and y >= 0 and (slam is None or y < slam):
@@ -265,6 +265,7 @@ class Qork(Game):
                 q.g.streak = getattr(q.g, "streak", 0) + 1
                 if q.g.streak % STREAK == 0:
                     q.g.score += 1
+                    streaked.append(q.id)
                     self.moment(f"🔥 {q.name}: {q.g.streak} escapes in a row! +1", "gold", "pop")
                 if 0 <= y < 300:
                     self.award(q, "lightning")
@@ -298,7 +299,10 @@ class Qork(Game):
         else:
             r.add_log(f"💨 Everyone escaped {cup.name}'s cup!", "big")
         self.result = {"slam": slam, "times": dict(self.acted),
-                       "escaped": [q.id for q in escaped], "trapped": [q.id for q in trapped], "gain": gain}
+                       "escaped": [q.id for q in escaped], "trapped": [q.id for q in trapped], "gain": gain,
+                       # #2278 the timeline in words: the roll, what fired, early jumps, streak bonuses
+                       "dice": list(self.dice) if self.dice else None, "kind": trigger(self.dice, getattr(self, "lucky", None)) if self.dice else None,
+                       "early": [pid for pid, ms in self.acted.items() if ms is not None and ms < 0], "streak": streaked}
         self.stage = "result"
         self.plans = []
         self.end = self.now() + RESULT

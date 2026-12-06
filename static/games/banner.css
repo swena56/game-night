@@ -154,3 +154,6 @@
   padding: 2px 7px; border-radius: 99px; background: #0b1020e6; color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 2px 6px #0008; border: 1px solid #ffffff33; }
 .hb-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: .88; margin-top: 6px; cursor: pointer; }
 .hb-opt[hidden] { display: none; }
+/* #1486 per-rival legend, #1492 banner under threat */
+.hb-legfoe { font-size: .8rem; border-left: 3px solid var(--c); padding-left: .35rem; margin-top: .2rem; }
+.hb-board.hb-threat, .hb-threat { box-shadow: 0 0 0 3px #e0565b88; }

@@ -50,6 +50,14 @@ class Gops(CardGame):
     def next_prize(self):
         self.result = None
         if not self.prizes:
+            # #2265 the final tally: prizes taken, double-down gains and losses, and any prize left on the table by a tie
+            dd = getattr(self, "dd_net", {})
+            for k in range(self.n):
+                won = [h for h in self.history if h.get("winner") == k]
+                self.recap_line(f"{self.nm(k)}: {len(won)} prize{'s' if len(won) != 1 else ''} worth {sum(h['worth'] for h in won)}"
+                                + (f", double down {dd[k]:+d}" if dd.get(k) else "") + f" = {self.scores[k]}")
+            if self.pot:
+                self.recap_line(f"🤝 {show(self.pot)} (worth {self.worth()}) tied at the end and carried over with no prize left: nobody takes it.")
             return self.win_by_score(self.scores)
         self.pot.append(self.prizes.pop(0))
         self.bids = {}
@@ -83,6 +91,7 @@ class Gops(CardGame):
             got = self.worth()
             if w in self.dbl:
                 got *= 2
+                self.__dict__.setdefault("dd_net", {})[w] = self.__dict__.setdefault("dd_net", {}).get(w, 0) + got // 2
                 self.moment(f"✌️ {self.nm(w)} doubled down and it paid: +{got}!", "gold", "fanfare")
             reveal["points"] = got
             self.scores[w] += got
@@ -93,6 +102,7 @@ class Gops(CardGame):
                 if k != w:
                     lost = min(3, self.scores[k])  # scores never go below 0 (#567)
                     self.scores[k] -= lost
+                    self.__dict__.setdefault("dd_net", {})[k] = self.__dict__.setdefault("dd_net", {}).get(k, 0) - lost
                     self.moment(f"✌️ {self.nm(k)} doubled down and lost: -{lost}" if lost else
                                 f"✌️ {self.nm(k)} doubled down and lost (nothing left to drop)", "bad")
             self.result = {"winner": w, "pot": self.pot[:], "bids": [[k, c] for k, c in sorted(self.bids.items())]}

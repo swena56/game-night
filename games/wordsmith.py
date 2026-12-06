@@ -208,17 +208,23 @@ class Wordsmith(Game):
         if bad:
             raise GameError(f"Not in the dictionary: {', '.join(bad)}")
         total = 0
+        parts = []   # #2390 each word's score with its letter and word multipliers
         for cells in found:
-            sub, mult = 0, 1
+            sub, mult, marks = 0, 1, []
             for r, c in cells:
                 v = value(get(r, c))
                 if (r, c) in new:
                     prem = PREMIUMS[r][c]
-                    v *= {"2L": 2, "3L": 3}.get(prem, 1)
+                    lm = {"2L": 2, "3L": 3}.get(prem, 1)
+                    if lm > 1:
+                        marks.append(f"{get(r, c).upper()}×{lm}")
+                    v *= lm
                     mult *= {"2W": 2, "★": 2, "3W": 3}.get(prem, 1)
                 sub += v
             total += sub * mult
-        notes = []
+            word = "".join(get(r, c) for r, c in cells).upper()
+            parts.append(f"{word} {sub}" + (f" ({', '.join(marks)})" if marks else "") + (f" ×{mult}" if mult > 1 else "") + (f" = {sub * mult}" if mult > 1 else ""))
+        notes = parts if len(parts) > 1 or "×" in parts[0] else []
         if len(new) == RACK:
             total += SWEEP_BONUS
             notes.append(f"🧹 clean sweep +{SWEEP_BONUS}")

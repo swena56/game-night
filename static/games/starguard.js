@@ -16,7 +16,7 @@ UI.starguard = (() => {
   function mount(main, side) {
     S = null; net = null; own = null; ownAlive = null; lastOwnShots = null; lastImpact = 0; lastPickupEvent = null; target = null; shown = []; bossShown = null; keys = {}; pointerId = null; lastSent = 0; lastFrame = 0; sideKey = ''; lastLives = null; flash = 0; prevAl = []; prevPu = []; prevUfo = null; lastUfoSnap = null; hadBoss = false; lastSnap = null; fx.clear?.();
     main.innerHTML = `<div class="sg"><div class="sg-stage" id="sgStage"><div class="sg-controls"><span><span id="sgStatus"></span><br><span id="sgPower">🛸 Drag to steer · auto-fire</span><span id="sgIncoming" class="sg-incoming" aria-live="polite"></span></span><button id="sgBomb" class="primary sg-bomb" type="button">💣 Bomb</button></div><canvas id="sgCanvas" aria-label="Star Guard playfield. Use left and right arrows to steer and space to use a bomb."></canvas></div></div>`;
-    side.innerHTML = `<div class="panel"><div id="sgHud" class="sg-hud"></div><div id="sgCrew"></div>
+    side.innerHTML = `<div class="panel"><div id="sgHud" class="sg-hud"></div><div id="sgSummary" class="sg-summary" hidden></div><div id="sgCrew"></div>
       <p class="hint left" id="sgHint">Drag anywhere to slide your ship: it follows your finger’s slide, so your thumb needn’t cover it (or use ← →). It fires on its own. Space or 💣 drops your bomb.</p></div>`;
     canvas = $('sgCanvas');
     g2 = canvas.getContext?.('2d');
@@ -346,6 +346,23 @@ UI.starguard = (() => {
     if (first || !canvas.width) resize();
     sideKey = '';
     $('sgHint').hidden = s.starguard.me == null;
+    // #2379 after a run: how far, what it cost, and who did what
+    const sum = s.starguard.summary, box = $('sgSummary');
+    box.hidden = !sum;
+    if (sum) {
+      const won = sum.wave >= sum.waves && s.phase !== 'playing' && sum.livesLost < (s.starguard.lv + sum.livesLost);
+      const rows = sum.ships.slice().sort((a, b) => b.score - a.score).map((x) => {
+        const tr = ctx.el('tr');
+        [ctx.player(x.pid)?.name ?? '?', x.score, x.kills, x.deaths, x.grazes].forEach((v) => tr.append(ctx.el('td', '', String(v))));
+        return tr;
+      });
+      const table = ctx.el('table', 'sg-sumtable'), head = ctx.el('tr');
+      ['Pilot', 'Score', 'Kills', 'Ships lost', 'Near misses'].forEach((h) => head.append(ctx.el('th', '', h)));
+      table.append(head, ...rows);
+      box.replaceChildren(ctx.el('h3', '', '📊 The run'),
+        ctx.el('p', 'hint left', `Reached wave ${sum.wave} of ${sum.waves}${won ? ' (all cleared)' : ''} · shared lives lost: ${sum.livesLost} · bosses defeated: ${sum.bosses} · flawless waves: ${sum.flawless} (+50 each to everyone).`),
+        table, ctx.el('p', 'hint left', 'Score = kills (combos multiply) + 25 × wave per cleared wave + flawless bonuses + near misses + pickups + 200 per boss finished.'));
+    }
   }
 
   const turnText = (s) => (s.phase === 'playing' ? `🛸 Wave ${net?.wv ?? s.starguard.wv}/${s.starguard.waves} — ${net?.lv ?? s.starguard.lv} lives` : null);

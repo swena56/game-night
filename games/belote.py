@@ -198,6 +198,7 @@ class Belote(TrickGame):
         for k in range(4):
             pts[side(k)] += sum(self.pts(c) for c in self.won[k])
             tr[side(k)] += self.tricks[k]
+        cards = list(pts)
         pts[side(self.last["winner"])] += 10
         ts = side(self.taker)
         if tr[ts] == 8 or tr[1 - ts] == 8:
@@ -226,6 +227,15 @@ class Belote(TrickGame):
             self.moment(text, "bad", "boom")
         for s in (0, 1):
             self.score[s] += gain[s]
+        # #2247 the hand, item by item, and the takers' test
+        for s_ in (0, 1):
+            bits = [f"cards {cards[s_]}"] + (["last trick +10"] if side(self.last["winner"]) == s_ else []) \
+                + (["capot: 252"] if pts[s_] == 252 else []) + ([f"belote +20"] if self.belote is not None and side(self.belote) == s_ else []) \
+                + (["last jack +20"] if jack and side(self.last["winner"]) == s_ else [])
+            self.recap_line(f"{'🎺 ' if s_ == ts else ''}{self.side_name(s_)}: " + ", ".join(bits) + f" → {pts[s_] + bel[s_]}")
+        made = pts[ts] + bel[ts] > pts[1 - ts] + bel[1 - ts]
+        self.recap_line(f"Takers need more than the defenders: {pts[ts] + bel[ts]} vs {pts[1 - ts] + bel[1 - ts]}, "
+                        + ("made, each side scores its own." if made else f"failed (dedans): the defenders score all {gain[1 - ts]}."))
         self.result = text
         self.room.add_log(f"🧮 {text}. +{gain[0]} / +{gain[1]}", "big")
         tgt = self.s["target"]

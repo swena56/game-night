@@ -143,8 +143,12 @@ class Boxes(Game):
             p.g.score += self.value((br, bc))
             p.g.boxes += 1
         before = self.run - len(won)
+        # #2275 every line in order, for the after-game review: [seat, d, r, c, boxes closed, their points, streak bonus]
+        step = [seat, d, r, c, [list(b) for b in won], sum(self.value(b) for b in won), 0]
+        self.__dict__.setdefault("trail", []).append(step)
         for need, bonus in STREAK:  # 🔥 a streak step crossed by this line pays out once
             if self.s.get("streak", True) and won and before < need <= self.run:
+                step[6] += bonus
                 p.g.score += bonus
                 self.room.add_log(f"🔥 {p.name} is on a hot streak: {need} boxes in a turn, +{bonus}!", "power")
                 self.moment(f"🔥 {p.name}: {need} in a row, +{bonus}!", "gold", "fanfare")
@@ -192,6 +196,7 @@ class Boxes(Game):
     def view(self, p):
         return {"boxes": {"rows": self.rows, "cols": self.cols, "h": self.h, "v": self.v, "owner": self.owner, "gems": self.gems,
                           "seats": self.seats, "last": self.last, "claimed": self.claimed_last,
+                          "trail": getattr(self, "trail", None) if self.room.phase == "over" else None,
                           "chains": self.chains() if self.room.phase == "playing" else None,
                           "plan": self.chain_plan(self.chains()) if self.room.phase == "playing" else None}}
 

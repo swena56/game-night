@@ -315,11 +315,16 @@ UI.qork = (() => {
     const times = $('qkTimes');
     times.replaceChildren();
     if (res) {
-      const rows = Object.entries(res.times).filter(([, ms]) => ms >= 0).sort((a, b) => a[1] - b[1]);
+      // #2278 the snap in words, for anyone who can't tell the sound cues apart
+      if (res.dice) {
+        const [a, b] = res.dice, kind = { doubles: 'doubles', seven: 'seven', lucky: `lucky ${a + b}` }[res.kind] ?? res.kind;
+        times.append(ctx.el('div', 'qk-time qk-head', `🎲 ${a} + ${b}: ${kind ? `${kind}, it triggered` : 'no trigger'}` + (res.slam != null ? ` · 🥤 cup slammed at ${res.slam} ms` : ' · 🥤 the cup never came down')));
+      }
       for (const [pid, ms] of rows) {
         const tag = pid === g.cupper ? '🥤' : res.escaped.includes(pid) ? '💨' : '🔒';
         const row = ctx.el('div', 'qk-time');
-        row.append(ctx.el('span', '', `${tag} ${ctx.player(pid)?.name ?? '?'}`), ctx.el('b', '', `${ms} ms`));
+        const rel = pid !== g.cupper && res.slam != null ? ` (${ms < res.slam ? `${res.slam - ms} ms before the cup` : `${ms - res.slam} ms after the cup`})` : '';
+        row.append(ctx.el('span', '', `${tag} ${ctx.player(pid)?.name ?? '?'}`), ctx.el('b', '', `${ms} ms`), ctx.el('small', '', rel + (res.streak?.includes(pid) ? ' · 🔥 streak +1' : '')));
         // my own best reaction on this device: a new record gets its moment
         if (pid === S.me.id && !replay()) {
           let best = null;
@@ -337,6 +342,7 @@ UI.qork = (() => {
       for (const pid of res.trapped.filter((id) => !(id in res.times && res.times[id] >= 0))) {
         times.append(ctx.el('div', 'qk-time', `🔒 ${ctx.player(pid)?.name ?? '?'} — didn't move`));
       }
+      for (const pid of res.early ?? []) times.append(ctx.el('div', 'qk-time', `😬 ${ctx.player(pid)?.name ?? '?'} — moved too early: −1`));
     }
 
     // recent rolls

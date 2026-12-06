@@ -55,3 +55,7 @@ body.land[data-land="side"] .ru > * { order: -1; width: calc(52% - 5px); min-wid
 body.land[data-land="side"] .ru > :is(.ru-sort, .ru-hand, .ru-actions) { order: 1; width: calc(48% - 5px); }
 body.land[data-land="side"] .ru > .ru-melds { max-height: 50%; overflow: auto; }
 body.land[data-land="side"] .ru-hand .pc { --cw: 40px; }
+/* #2398 an invalid staged meld says why */
+.ru-meld.staged.bad { outline: 2px dashed #e0565b; }
+.ru-bad { display: block; color: #ffb3b5; font-weight: 600; }
+.ru-left { opacity: .85; }

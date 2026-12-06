@@ -185,6 +185,14 @@ class NinetyNine(TrickGame):
                     self.moment(f"🎰 {self.nm(k)} doubled and missed: -10", "bad")
         if len(made) == 1 and self.pl(made[0]):
             self.award(self.pl(made[0]), "lone")
+        # #2272 each bid laid open: the cards, their suit values, the bid, the tricks and what it scored
+        val = {"C": 3, "H": 2, "S": 1, "D": 0}
+        for k in range(3):
+            cs = self.bidcards[k]
+            self.recap_line(f"{self.nm(k)}: {show(cs)} = {' + '.join(str(val[suit(c)]) for c in cs)} → bid {self.bids[k]}, took {self.tricks[k]}: "
+                            f"+{self.tricks[k]}" + (f" +{bonus} exact ({len(made)} made it)" if k in made else ""))
+            if k in self.dbl:
+                self.recap_line(f"🎰 {self.nm(k)}'s Double or nothing: " + (f"made, +{bonus} more" if k in made else "missed, −10"))
         self.result = [{"bid": self.bids[k], "took": self.tricks[k], "made": k in made, "cards": self.bidcards[k]} for k in range(3)]
         self.room.add_log("🧮 " + ", ".join(f"{self.nm(k)} {self.tricks[k]}/{self.bids[k]}" + (" ✅" if k in made else "") for k in range(3)), "big")
         if made:

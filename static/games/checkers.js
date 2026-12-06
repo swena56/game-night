@@ -10,6 +10,7 @@ UI.checkers = (() => {
       <div id="ckTray" class="ck-tray"></div>
       <p class="hint left">Tap a piece, then where it should land. Captures are compulsory and multi-jumps happen in one go.</p>
       <div id="ckDraw" class="row"></div><div id="ckUndo" class="row"></div>
+      <details id="ckLedger" class="ck-ledger" hidden><summary>📒 Captures and crowns</summary><ol></ol></details>
       <div class="ck-replay"><button id="ckReplayToggle" type="button">↶ Review moves</button><div id="ckReplayPanel" hidden>
         <button id="ckReplayPlay" type="button">▶ Play replay</button><input id="ckReplayRange" type="range" min="0" value="0" aria-label="Replay move">
         <p id="ckReplayLabel" aria-live="polite"></p></div></div>
@@ -184,7 +185,22 @@ UI.checkers = (() => {
     }
     const mine = ck.me ? (ck.me === 'd' ? '⚫ You play Dark' : '⚪ You play Light') : '👁 Watching';
     const forced = ctx.myTurn && ck.forced;
-    $('ckStatus').textContent = (reviewing ? '↶ Reviewing · ' : '') + mine + (forced ? ' · ⚠️ you must capture' : '');
+    $('ckStatus').textContent = (reviewing ? '↶ Reviewing · ' : '') + mine + (forced ? ' · ⚠️ you must capture: only the glowing pieces can move (a jump is available, so plain moves aren\'t allowed)' : '');
+    // #2329 after the game: every capture and crown, by move number
+    const led = $('ckLedger');
+    if (led) {
+      const hist = ck.history || [], over = S.phase !== 'playing';
+      led.hidden = !over || !hist.length;
+      const key = over ? `${hist.length}` : '';
+      if (over && led.dataset.key !== key) {
+        led.dataset.key = key;
+        const name = (x) => 'abcdefgh'[x[1]] + (8 - x[0]);
+        const rows = hist.map((h, k) => [h, k]).filter(([h]) => h.taken || h.promoted).map(([h, k]) =>
+          ctx.el('li', '', `Move ${k + 1} ${h.side === 'd' ? '⚫' : '⚪'} ${h.path.map(name).join(h.taken ? '×' : '→')}` + (h.taken ? ` · captured ${h.taken}` : '') + (h.promoted ? ' · 👑 crowned' : '')));
+        led.querySelector('ol').replaceChildren(...(rows.length ? rows : [ctx.el('li', '', 'No captures or crowns.')]));
+        led.querySelector('ol').style.listStyle = 'none';
+      }
+    }
     $('ckResign').disabled = S.phase !== 'playing' || !ck.me || reviewing;
     const dr = $('ckDraw'); dr.innerHTML = '';
     if (!reviewing && S.phase === 'playing' && ck.me) {

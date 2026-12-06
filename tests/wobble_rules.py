@@ -142,6 +142,9 @@ g.lives[g.seat(me)] = 1
 g.current = "plank"
 g.tower = put([], "pillar", 0, 0)
 g.act(me, {"type": "place", "x": 1.3, "z": 0, "rot": 0})
+check("…the collapse plays out before the end (#2138)", r.phase == "playing" and g.phase == "ending" and r.deadline > 0)
+check("…and nobody can move meanwhile", refused(g, other, {"type": "gift", "pick": 0}) is not None)
+g.on_timeout()
 check("losing the last life ends a 2-player game", r.phase == "over" and r.winner == other.id, f"{r.phase} {r.winner}")
 
 # A slip beyond the edge should retain the supported part of the movement.

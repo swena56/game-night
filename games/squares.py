@@ -340,7 +340,10 @@ class Squares(Game):
             "n": n, "t": self.t, "of": n * n, "dice": self.dice, "seats": self.seats,
             "grid": mine, "lines": mylines, "placed": p.id in self.placed, "mine": p.id in self.placed or p.id not in self.seats,
             "waiting": [q.id for q in self.waiting_on()], "recent": self.recent.get(p.id),
-            "rivals": rivals, "scores": {i: self.visible_score(r.players[i]) for i in self.seats if i in r.players},
+            "rivals": rivals,
+            # #2282 once every grid is final: each rival's row and column hands, to compare with yours
+            "rivalLines": {pid: [list(hand([g[i] for i in ln])[1:]) for ln in lines(n)] for pid, g in rivals.items() if all(g)} if over else None,
+            "scores": {i: self.visible_score(r.players[i]) for i in self.seats if i in r.players},
             # 🔮 your own grid only, and only while this roll is still yours to place
             "forecast": forecast(mine, self.dice, n) if mine and not over and p.id in self.seats and p.id not in self.placed else None,
             "hands": [[lbl, pts] for _, lbl, pts in HANDS[n]], "solo": len(self.seats) == 1, "goal": SOLO_GOAL[n, bool(self.s.get("two"))],

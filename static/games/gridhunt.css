@@ -62,3 +62,11 @@ body.calm .gh-tile.trace { background: linear-gradient(#8ecae6, #4dabf7); }
 body.land .gh:not(#_) { width: min(100%, 980px); min-width: 0; }
 body.land .gh-wrap { width: min(100%, max(160px, var(--room))); margin-inline: auto; }
 body.land .gh-tile { font-size: clamp(18px, calc(var(--room) / 11), 40px); }
+/* #2287 high-contrast grid with a numbered path */
+.gh-contrast-toggle { margin-top: 6px; font-size: 13px; }
+.gh-grid.gh-hc .gh-tile { background: #000; color: #fff; border: 2px solid #fff; }
+.gh-grid.gh-hc .gh-tile.star { outline: 3px dashed #ffd400; outline-offset: -5px; }
+.gh-grid.gh-hc .gh-tile.on { background: #ffd400; color: #000; border-color: #000; }
+.gh-grid.gh-hc .gh-tile.head { box-shadow: 0 0 0 4px #00e5ff; }
+.gh-grid.gh-hc .gh-tile[data-step] { position: relative; }
+.gh-grid.gh-hc .gh-tile[data-step]::after { content: attr(data-step); position: absolute; top: 2px; left: 4px; font-size: 11px; font-weight: 900; line-height: 1; }

@@ -22,6 +22,7 @@ two waves a tide. Every wall or tower still standing after a tide scores 1 (and 
 has a 🎯 goal worth GOAL_PTS. The waves now start after a short LEAD on screen (the swell building out at sea).
 """
 import heapq
+import math
 import random
 import time
 
@@ -96,7 +97,7 @@ def braced(g):
     return {rc for run in runs(g, HEIGHT) for rc in run}
 
 
-def run_tide(plot, waves, hp=KEEP_HP, storm=None):
+def run_tide(plot, waves, hp=KEEP_HP, storm=None, filled=None):
     """Roll the waves up a plot (changed in place: worn structures, washed shells, moats drain after).
     Returns (per-wave records, waves the keep stood through, the keep's strength left).
     A record: {"wet": [[r, c, force]…], "hit": [[r, c, force, worn]…], "soak": [[r, c]…], "keep": bool (water
@@ -105,7 +106,7 @@ def run_tide(plot, waves, hp=KEEP_HP, storm=None):
     kc = plot["keep"]
     flags = plot.setdefault("flags", set())
     cap = {rc: 2 for run in runs(g, ("moat",)) for rc in run}      # a channel soaks twice
-    filled = {}
+    filled = {} if filled is None else filled   # #1387 a tide split by a sandbag keeps what its moats already soaked
     out = []
     survived = None
     for w, F in enumerate(waves):
@@ -321,11 +322,24 @@ class Tide(Game):
                     and 0 <= r < ROWS and 0 <= c < COLS):
                 raise GameError("That's off your beach.")
             return self.patch(i, r, c)
+        if self.stage == "between" and t == "done":   # #2102 everyone has seen the tally: on to the next tide
+            self.skip = {*getattr(self, "skip", set()), i}
+            humans = [k for k in range(len(self.seats)) if self.present(k) and self.pl(k) and not self.pl(k).bot]
+            if all(k in self.skip for k in humans):
+                self.skip = set()
+                self.after(time.time())
+            return
         if self.stage != "build":
             raise GameError("Wait for the tide to go out.")
         if t == "done":
             self.ready[i] = True
             self.maybe_tide(time.time())
+            return
+        if t == "reset":   # #1388 take back everything built this tide in one go
+            for (r, c) in list(self.spent[i]):
+                while (r, c) in self.spent[i]:
+                    self.clear(i, r, c)
+            self.ready[i] = False
             return
         if self.ready[i] and t in ("build", "clear", "keep"):
             self.ready[i] = False          # changed your mind: back to building
@@ -464,8 +478,9 @@ class Tide(Game):
         patches = getattr(self, "patches", None)
         if not patches or patches[i] <= 0:
             raise GameError("Already used your sandbag this tide.")
-        now = time.time()
-        w_idx = max(0, int((now - getattr(self, "tide_at", now) - LEAD) / WAVE_T) + 1)
+        now = self.room.paused or time.time()   # #2098 a paused tide's clock stands still
+        # #2098 floor, not int: during the LEAD swell (negative time) the next wave is wave 0
+        w_idx = max(0, math.floor((now - getattr(self, "tide_at", now) - LEAD) / WAVE_T) + 1)
         if w_idx >= WAVES:
             raise GameError("Too late — the last wave has already hit!")
         base = getattr(self, "tide_base", None)
@@ -475,7 +490,8 @@ class Tide(Game):
         if r == KEEP_ROW and c == plot["keep"]:
             raise GameError("That's your keep.")
         storm = getattr(self, "storm", None)
-        pre_waves, pre_surv, pre_hp = run_tide(plot, self.waves[:w_idx], storm=storm) if w_idx else ([], 0, KEEP_HP)
+        soaked = {}
+        pre_waves, pre_surv, pre_hp = run_tide(plot, self.waves[:w_idx], storm=storm, filled=soaked) if w_idx else ([], 0, KEEP_HP)
         cell = plot["g"][r][c]
         if cell is None:
             plot["g"][r][c] = ["wall", 1]
@@ -486,7 +502,7 @@ class Tide(Game):
         else:
             raise GameError("Can't sandbag that square.")
         post_storm = {"wave": storm["wave"] - w_idx, "side": storm["side"]} if storm and storm["wave"] >= w_idx else None
-        post_waves, post_surv, post_hp = run_tide(plot, self.waves[w_idx:], hp=pre_hp, storm=post_storm)
+        post_waves, post_surv, post_hp = run_tide(plot, self.waves[w_idx:], hp=pre_hp, storm=post_storm, filled=soaked)
         waves = pre_waves + post_waves
         survived = pre_surv + post_surv
         parts, shells = tally(plot, survived, post_hp, waves, self.goal)
@@ -496,6 +512,19 @@ class Tide(Game):
         self.plots[i] = plot
         self.result[i] = {"waves": waves, "survived": survived, "hp": post_hp, "pts": pts, "shells": shells, "parts": parts}
         self.standing[i] = self.plot_view(i)
+        # #2099 the tide's score history and its badges follow the sandbag too
+        if self.history and i < len(self.history[-1]):
+            self.history[-1][i] = pts
+        if getattr(self, "wave_history", None):
+            self.wave_history[-1]["result"] = self.result
+        end = getattr(self, "tide_at", time.time()) + LEAD + WAVE_T * WAVES
+        if self.pl(i):
+            if shells >= 5:
+                self.award(self.seats[i], "beachcomber", at=end)
+            if self.tide == TIDES and post_hp == KEEP_HP:
+                self.award(self.seats[i], "fortress", at=end)
+            if parts["flags"] >= 3 * FLAG_PTS:
+                self.award(self.seats[i], "standard", at=end)
         patches[i] -= 1
         self.room.add_log(f"🪨 {self.name_of(i)} dropped an emergency sandbag!")
 
@@ -508,6 +537,7 @@ class Tide(Game):
                     self.bot_build(i, p.bot)
             return self.roll(now)
         if self.stage == "tide":
+            self.skip = set()
             self.stage = "between"
             self.room.deadline = now + BETWEEN
             return
@@ -561,8 +591,11 @@ class Tide(Game):
             v = pts + random.uniform(0, 0.5)
             if v > best_v:
                 best, best_v = lay, v
-        if best["keep"] != plot["keep"] and not self.moved[i] and not plot["g"][KEEP_ROW][best["keep"]]:
-            self.move_keep(i, KEEP_ROW, best["keep"])
+        if best["keep"] != plot["keep"]:
+            if not self.moved[i] and not plot["g"][KEEP_ROW][best["keep"]]:
+                self.move_keep(i, KEEP_ROW, best["keep"])
+            else:   # #2100 the keep can't move after all: plan round where it actually is
+                best = self.layout(plot, self.left[i], level, 0, allow_move=False)
         for (r, c, item) in best["items"]:
             try:
                 self.build(i, r, c, item)
@@ -577,6 +610,14 @@ class Tide(Game):
         kc = plot["keep"]
         if allow_move and level != "easy" and k % 3 == 1:
             kc = rng.randrange(COLS)
+            if level == "hard" and k % 6 == 1:
+                # #1392 tuck the keep behind what's still standing from earlier tides (the most wall in front of it)
+                cover = {c: sum(g[r][c][1] for r in range(KEEP_ROW) if g[r][c] and g[r][c][0] in HEIGHT)
+                         + 0.5 * sum(g[r][c + d][1] for d in (-1, 1) if 0 <= c + d < COLS for r in range(KEEP_ROW)
+                                     if g[r][c + d] and g[r][c + d][0] in HEIGHT)
+                         for c in range(COLS) if not g[KEEP_ROW][c]}
+                if cover:
+                    kc = max(cover, key=lambda c: (cover[c], -abs(c - plot["keep"])))
             if g[KEEP_ROW][kc]:
                 kc = plot["keep"]
         items, used, now = [], 0, {}
@@ -630,6 +671,22 @@ class Tide(Game):
             for c in range(kc - 2, kc + 3):
                 add(fr, c, "wall")
         extra = ("wall", "tower", "moat", "shell", "flag")
+        # #1391 normal and hard bots lean their spare sand toward this tide's goal
+        goal = getattr(self, "goal", None) if level != "easy" else None
+        lean = {"towers": ("tower", "tower"), "rampart": ("wall", "wall"), "shells": ("shell", "shell"),
+                "flags": ("flag", "flag", "tower"), "moats": ("moat", "moat"), "dry": ("wall", "tower")}.get(goal, ())
+        extra = extra + lean
+        if goal == "rampart" and k % 2 == 1:   # the odd tries build the rampart too
+            fr = rng.randint(KEEP_ROW - depth - 2, KEEP_ROW - depth - 1)
+            for c in range(kc - 2, kc + 2):
+                add(fr, c, "wall")
+        elif goal == "moats":   # a channel straight in front of the keep soaks twice per square
+            mr = rng.randint(1, max(1, KEEP_ROW - depth - 2))
+            for c in range(kc - 1, kc + 2):
+                add(mr, c, "moat")
+        elif goal == "towers":
+            for c in (kc - 2, kc, kc + 2):
+                raise_to(KEEP_ROW - depth - 1, c, 2)
         for _ in range(30):
             if used >= sand:
                 break
@@ -713,6 +770,7 @@ class Tide(Game):
             "before": getattr(self, "before", None) if self.stage in ("tide", "between") else None,
             "since": round(now - getattr(self, "tide_at", now), 2) if self.stage == "tide" else 0,
             "timeLeft": max(0.0, round((self.room.deadline or now) - now, 2)),
+            "skipped": [i in getattr(self, "skip", ()) for i in range(len(self.seats))],
             "history": self.history, "waveHistory": getattr(self, "wave_history", [])[-TIDES:], "sand": self.sand,
             "goal": [self.goal, GOALS[self.goal][0], GOAL_PTS] if getattr(self, "goal", None) in GOALS else None,
             "geo": {"cols": COLS, "rows": ROWS, "keepRow": KEEP_ROW, "waves": WAVES, "waveT": WAVE_T, "cost": COST,

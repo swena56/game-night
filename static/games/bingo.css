@@ -93,3 +93,8 @@ body.light .bgo-bar { background: linear-gradient(transparent, var(--bg) 35%); }
   .bgo-mobile-called summary { cursor: pointer; font-weight: 700; }
   .bgo-mobile-called .bgo-board { margin-top: .5rem; }
 }
+/* #2315 claim summary */
+.bgo-claim { margin: 8px 0; font-size: 13px; }
+.bgo-claim ul { margin: 4px 0; padding-left: 1.2em; }
+.bgo-claim li.mult { color: var(--gold, #e7b416); }
+.bgo-claim li.total { list-style: none; margin-left: -1.2em; color: var(--muted); }

@@ -10,7 +10,7 @@
 .sd-streak i.lit { background: #66e7fa; box-shadow: 0 0 8px #66e7fa; }
 .sd-streak.surge { border-color: #ffe17d; }
 .sd-streak.surge i.lit { background: #ffe17d; box-shadow: 0 0 10px #ffe17d; }
-.sd-progress { position: absolute; z-index: 2; top: 53px; left: 14px; right: 14px; height: 6px; border: 1px solid #ffffff55; border-radius: 8px; background: #10142c88; overflow: hidden; pointer-events: none; box-shadow: 0 2px 8px #05081866; }
+.sd-progress { position: absolute; z-index: 2; top: 52px; left: 14px; right: 14px; height: 6px; border: 1px solid #ffffff55; border-radius: 8px; background: #10142c88; overflow: hidden; pointer-events: none; box-shadow: 0 2px 8px #05081866; }
 /* the flat view's "🧊 Try 3D" button (GL3.revive) sits bottom-left, clear of the HUD pills and the progress bar */
 .sd-stage .gl3-retry { top: auto; right: auto; bottom: 76px; left: 10px; }
 .sd-progress i { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#66e7fa,#8fffd1 58%,#ffdf7a); box-shadow: 0 0 12px #6cecff; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; }
@@ -72,11 +72,12 @@
 .sd-hyper.go::after { animation: sdFlash 1.9s ease-in both; }
 @keyframes sdWarp { 0% { transform: scale(.35); opacity: 0; } 15% { opacity: 1; } 85% { transform: scale(3.2); opacity: 1; } 100% { transform: scale(4.5); opacity: 0; } }
 @keyframes sdFlash { 0%, 60% { opacity: 0; } 88% { opacity: .95; } 100% { opacity: 0; } }
-body.calm .sd-hyper.go, body.calm .sd-hyper.go::after { animation: none; }
+body.calm .sd-hyper.go, body.calm .sd-hyper.go::after, .sd.sd-calm .sd-hyper.go, .sd.sd-calm .sd-hyper.go::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sd-hyper.go, .sd-hyper.go::after { animation: none; } }
 
 /* speed vignette: the screen edges darken and warm as you fall faster or boost (--sdv set from the 3D render loop) */
 .sd-stage::before { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; opacity: calc(var(--sdv, .25) * .85); background: radial-gradient(ellipse at 50% 50%, transparent 52%, #05081a99 100%); transition: opacity .12s linear; }
-body.calm .sd-stage::before { transition: none; }
+body.calm .sd-stage::before, .sd.sd-calm .sd-stage::before { transition: none; opacity: .2; }
 
 .sd-perks { position: absolute; left: 50%; bottom: max(14%, 80px); transform: translateX(-50%); z-index: 6; display: grid; gap: var(--s2); justify-items: center; padding: var(--s2) var(--s3); border-radius: 14px; background: #0b1230cc; border: 1px solid #7df6ff66; text-align: center; }
 .sd-perks[hidden] { display: none; }
@@ -101,14 +102,22 @@ body.calm .sd-stage::before { transition: none; }
 .sd-stick.bar { width: 96px; height: 34px; margin: -17px -48px; border-radius: 999px; }
 .sd-stick.bar::before { display: none; }
 .sd-stick.bar i { inset: 6px 37px; }
-/* #1994 what's happening to you right now */
-.sd-hud > .sd-status { position: absolute; top: 40px; left: 0; display: flex; gap: 5px; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+/* #1994 #2526 #2528 status pills sit cleanly below the progress bar, never overlapping HUD or coach */
+.sd-status { position: absolute; z-index: 2; top: 64px; left: 11px; right: 11px; display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; color: #f4fbff; font-family: var(--font-display); font-weight: 800; }
 .sd-status[hidden] { display: none; }
-.sd-status i { font-style: normal; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid #ffffff30; background: #10172dd9; }
+.sd-status i { font-style: normal; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid #ffffff30; background: #10172de0; box-shadow: 0 3px 10px #06091880; }
 .sd-status .stun { border-color: #ff8095; color: #ffd0d8; animation: sdGustPulse .5s ease-in-out infinite alternate; }
 .sd-status .boost, .sd-status .sling { border-color: #8deeff; color: #c9f8ff; }
 .sd-status .surge { border-color: #ffe17d; color: #fff1b8; }
-.sd-status .draft { border-color: #9affd8; }
+.sd-status .draft { border-color: #9affd8; color: #d6fff0; }
+.sd-status .warn { border-color: #ff7a59; color: #ffd9cc; background: #30131be6; }
+.sd-status .fork { border-color: #6ff0ff; color: #d9fbff; background: #0e2438e6; }
+.sd-status .alt { border-color: #ff5fd2; color: #ffd6f4; background: #2d1130e6; }
+.sd-status .charm { border-color: #7dff9a; color: #d8ffe1; }
+.sd-coach { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 4; max-width: min(92%, 440px); padding: 6px 14px; border-radius: 999px; border: 1px solid #7ef4ff66; background: #0b1630e6; color: #eaf6ff; font: 700 13px system-ui, sans-serif; text-align: center; pointer-events: none; box-shadow: 0 6px 20px #05081888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-coach[hidden] { display: none; }
+.sd.sd-calm .sd-gust, .sd.sd-calm .sd-status .stun, .sd.sd-calm #sdBoost.ready { animation: none; }
+@media (max-width: 560px) { .sd-status { top: 62px; left: 8px; right: 8px; } .sd-status i { font-size: 11px; padding: 2px 8px; } .sd-coach { bottom: 92px; font-size: 12px; padding: 5px 11px; white-space: normal; } }
 /* #1997 boost ready again */
 #sdBoost.ready { animation: sdReady .45s ease-out; }
 @keyframes sdReady { 0% { box-shadow: 0 0 0 0 #8deeffcc; } 100% { box-shadow: 0 0 0 12px #8deeff00; } }
@@ -120,3 +129,49 @@ body.calm .sd-stage::before { transition: none; }
 /* a phone held upright: the dive runs edge to edge, past the page's side margins */
 @media (max-width: 860px) { body:not(.land) .sd { width: calc(100% + 20px); max-width: none; margin: 0 -10px; } body:not(.land) .sd-stage { border-radius: 0; border-left: 0; border-right: 0; } }
 @media (max-width: 440px) { .sd-hud { gap: 4px; left: 8px; right: 8px; font-size: 12px; } .sd-hud > * { padding: 4px 8px; } .sd-streak { gap: 3px; padding: 4px 7px; } .sd-streak i { width: 6px; height: 6px; } }
+
+/* Race replay: depth timeline and selectable overlay (ring catches, hazard hits, boost use) */
+.sd-banner .sd-replay-btn { margin-top: 10px; min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.sd-replay-launch { margin: 8px 0; }
+.sd-replay { position: absolute; inset: 10px; z-index: 7; display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border: 1px solid #7ef4ff66; border-radius: var(--r-md); background: #091026f4; color: #f2f8ff; box-shadow: 0 12px 36px #040716cc; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.sd-replay[hidden] { display: none; }
+.sd-rep-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sd-rep-head b { font: 800 15px var(--font-display); letter-spacing: .01em; }
+.sd-rep-act { display: flex; gap: 6px; align-items: center; }
+.sd-rep-act button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.sd-rep-toggles, .sd-rep-divers { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sd-rep-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border: 1px solid #ffffff30; border-radius: 999px; background: #141e3d; color: #cfe2ff; font: 700 12px system-ui, sans-serif; cursor: pointer; }
+.sd-rep-chip.on { border-color: #7ef4ff; background: #1a3159; color: #ffffff; box-shadow: 0 0 10px #66e7fa33; }
+.sd-rep-chip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.sd-rep-chart { position: relative; width: 100%; flex: 0 0 auto; }
+.sd-stage .sd-rep-cv { position: static; inset: auto; display: block; width: 100%; height: 195px; border-radius: 8px; border: 1px solid #7ef4ff33; background: #0b1228; cursor: ew-resize; touch-action: none; }
+.sd-rep-scrub { display: flex; align-items: center; gap: 10px; }
+.sd-rep-scrub input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: #66e7fa; }
+.sd-rep-scrub span { font: 700 12px monospace; color: #cde3ff; white-space: nowrap; }
+.sd-rep-rows { display: grid; gap: 4px; }
+.sd-rep-row { display: grid; grid-template-columns: 24px 8px minmax(0, 1fr) auto auto; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 6px; background: #111b38; font-size: 12px; }
+.sd-rep-row.me { outline: 1px solid #ffe17d88; background: #192445; }
+.sd-rep-row.dim { opacity: .4; }
+.sd-rep-row .rk { font-weight: 800; color: #ffe17d; }
+.sd-rep-row i { width: 8px; height: 14px; border-radius: 4px; }
+.sd-rep-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-rep-row .dp { color: #9fd8ff; font-variant-numeric: tabular-nums; }
+.sd-rep-row .sc { color: #f6fbff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 560px) {
+  .sd-replay { inset: 6px; padding: 8px 9px; gap: 6px; }
+  .sd-stage .sd-rep-cv { height: 165px; }
+  .sd-rep-chip { min-height: 30px; padding: 3px 8px; font-size: 11px; }
+  .sd-rep-row { font-size: 11px; padding: 4px 6px; gap: 5px; }
+}
+/* 🛠️ hull meter on the winding shaft: a slim upright gauge on the left edge. Wall scrapes and hits drain it; at zero the ship blows up */
+.sd-hull { position: absolute; z-index: 2; left: 9px; top: 50%; transform: translateY(-50%); width: 12px; height: min(130px, 30%); padding: 2px; border: 1px solid #ffffff40; border-radius: 8px; background: #10172dc9; box-shadow: 0 4px 14px #080a2070; pointer-events: none; display: flex; align-items: flex-end; }
+.sd-hull[hidden] { display: none; }
+.sd-hull::before { content: '🛠️'; position: absolute; left: 50%; top: -20px; transform: translateX(-50%); font-size: 13px; }
+.sd-hull i { display: block; width: 100%; height: 100%; border-radius: 5px; background: #5dffa0; box-shadow: 0 0 8px #5dffa088; transform-origin: 50% 100%; transition: transform .15s linear, background .2s; }
+.sd-hull[data-l="mid"] i { background: #ffd34d; box-shadow: 0 0 8px #ffd34d88; }
+.sd-hull[data-l="low"] i { background: #ff4b5f; box-shadow: 0 0 10px #ff4b5f; animation: sdHullLow .5s ease-in-out infinite alternate; }
+.sd-hull[data-l="wreck"] { border-color: #ff4b5f; }
+.sd-hull[data-l="wreck"]::before { content: '💥'; }
+.sd-hull.scrape { border-color: #ffa040; box-shadow: 0 0 14px #ffa040cc; }
+@keyframes sdHullLow { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .sd-hull[data-l="low"] i { animation: none; } }

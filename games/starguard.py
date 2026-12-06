@@ -501,6 +501,7 @@ class StarGuard(Game):
         s.deaths += 1
         s.rapid = s.spread = 0.0
         self.lives -= 1
+        self.lives_lost = getattr(self, "lives_lost", 0) + 1
         self.room.add_log(f"💥 {self.name_of(i)}'s ship is hit! {max(0, self.lives)} {'life' if self.lives == 1 else 'lives'} left.", "power")
         if self.lives <= 0:
             return self.lose("💥 The team ran out of lives.")
@@ -509,6 +510,7 @@ class StarGuard(Game):
 
     def kill_boss(self, seat, now):
         self.boss = None
+        self.boss_kills = getattr(self, "boss_kills", 0) + 1
         self.ebul.clear()
         s = self.ships[seat]
         s.score += 200
@@ -550,6 +552,7 @@ class StarGuard(Game):
                 s.score += 25 * w + (50 if self.clean else 0)
         if self.clean:
             self.moment("✨ Flawless wave! +50 each", "gold", "pop")
+            self.flawless = getattr(self, "flawless", 0) + 1   # #2379 for the run summary
         if w >= self.s["waves"]:
             return self.win()
         self.moment(f"✅ Wave {w} cleared!", "good", "fanfare")
@@ -681,5 +684,11 @@ class StarGuard(Game):
         self.room.push_fast(self.snapshot(now))
 
     def view(self, p):
-        return {"starguard": {"W": W, "H": H, "shipY": SHIP_Y, "bottomY": BOTTOM_LINE, "seats": self.seats, "me": self.seat(p), "waves": self.s["waves"],
-                              **self.snapshot()}}
+        out = {"W": W, "H": H, "shipY": SHIP_Y, "bottomY": BOTTOM_LINE, "seats": self.seats, "me": self.seat(p), "waves": self.s["waves"],
+               **self.snapshot()}
+        if self.room.phase != "playing":   # #2379 the run, explained
+            out["summary"] = {"wave": self.wave, "waves": self.s["waves"], "livesLost": getattr(self, "lives_lost", 0),
+                              "bosses": getattr(self, "boss_kills", 0), "flawless": getattr(self, "flawless", 0),
+                              "ships": [{"pid": pid, "score": sh.score, "kills": sh.kills, "deaths": sh.deaths, "grazes": sh.grazes}
+                                        for pid, sh in zip(self.seats, self.ships)]}
+        return {"starguard": out}

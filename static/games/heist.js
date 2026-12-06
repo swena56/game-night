@@ -219,14 +219,27 @@ UI.heist = (() => {
       name.style.color = p.color;
       tr.append(name);
       for (const n of nights) {
-        const [choice, delta] = n[pid] || [];
+        const [choice, delta, why] = n[pid] || [];
         const td = ctx.el('td', delta > 0 ? 'up' : delta < 0 ? 'down' : '');
+        if (why) { td.title = why; td.setAttribute('aria-label', `${choice}: ${why}`); }
         td.append(choice ? ICON[choice] : '·');
         if (delta) td.append(ctx.el('small', '', (delta > 0 ? '+' : '') + delta));
         tr.append(td);
       }
       tr.append(ctx.el('td', 'h-total', String(h.gold[pid])));
       t.append(tr);
+    }
+    // #2368 the latest night in words: the loot that arrived, then each player's gold change and why
+    const lastN = all[all.length - 1], L = h.last;
+    if (lastN && L) {
+      const cap = ctx.el('caption', 'h-why');
+      cap.style.captionSide = 'bottom';
+      cap.append(ctx.el('div', '', `Night ${L.night}: 💰${L.vault ?? '?'} of loot arrived in the vault${L.moon ? ' (🌕 full moon: doubled)' : ''}.`));
+      for (const [pid, [, delta, why]] of Object.entries(lastN)) {
+        if (!why) continue;
+        cap.append(ctx.el('div', '', `${ctx.player(pid)?.name ?? '?'}: ${why}${delta ? ` = ${delta > 0 ? '+' : ''}${delta}` : ''}`));
+      }
+      t.append(cap);
     }
   }
 

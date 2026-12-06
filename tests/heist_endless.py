@@ -49,7 +49,7 @@ g.act(bo, {"type": "choose", "choice": "guard"})
 g.act(cy, {"type": "choose", "choice": "rest"})
 hist = g.view(bo)["heist"]["nights"]
 check("resolved night is added to the public history", len(hist) == 1 and set(hist[0]) == {p.id for p in ps}
-      and all(len(hist[0][p.id]) == 2 for p in ps), str(hist))
+      and all(len(hist[0][p.id]) == 3 and hist[0][p.id][2] for p in ps), str(hist))
 
 # endless
 r, g, ps = heist_room(rounds=0)

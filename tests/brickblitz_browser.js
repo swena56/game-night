@@ -7,7 +7,7 @@ const path = require('path');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.setContent('<style>.bb-stage{position:relative;width:500px;height:700px}.bb-canvas{width:100%;height:100%}[hidden]{display:none}</style><main></main><aside></aside>');
-  await page.evaluate(() => { window.UI = {}; window.GL3 = { load: () => Promise.reject(new Error('fallback')) }; window.actions = []; });
+  await page.evaluate(() => { window.UI = {}; window.Kit = { fit() {} }; window.GL3 = { load: () => Promise.reject(new Error('fallback')) }; window.actions = []; });
   await page.addScriptTag({ path: path.join(__dirname, '../static/games/brickblitz.js') });
   await page.evaluate(() => {
     const ctx = { el(tag, cls, text) { const e = document.createElement(tag); e.className = cls || ''; if (text != null) e.textContent = text; return e; }, sfx() {}, player() { return { name: 'Player', color: '#fff' }; }, act(type, data) { actions.push({ type, ...data }); }, quiet() {} };

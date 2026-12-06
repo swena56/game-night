@@ -55,6 +55,28 @@ def contract_score(level, strain, dbl, vul, took):
     return -pen * (2 if dbl == 2 else 1)
 
 
+def contract_parts(level, strain, dbl, vul, took):
+    """#2253 contract_score's sum as labelled parts: [(label, points)], positive to declarer, negative to defenders."""
+    need, mult = level + 6, {0: 1, 1: 2, 2: 4}[dbl]
+    x = {0: "", 1: " doubled", 2: " redoubled"}[dbl]
+    if took >= need:
+        per = 20 if strain in "CD" else 30
+        tp = (per * level + (10 if strain == "N" else 0)) * mult
+        parts = [(f"trick points{x}", tp), ("game bonus" + (" (vulnerable)" if vul else ""), 500 if vul else 300) if tp >= 100 else ("part-score bonus", 50)]
+        if level == 6:
+            parts.append(("small slam", 750 if vul else 500))
+        if level == 7:
+            parts.append(("grand slam", 1500 if vul else 1000))
+        over = took - need
+        if over:
+            parts.append((f"{over} overtrick{'s' if over > 1 else ''}{x}", over * per if dbl == 0 else over * (200 if vul else 100) * (2 if dbl == 2 else 1)))
+        if dbl:
+            parts.append(("for the insult", 50 * dbl))
+        return parts
+    down = need - took
+    return [(f"down {down}" + (" vulnerable" if vul else "") + x, contract_score(level, strain, dbl, vul, took))]
+
+
 class Bridge(TrickGame):
     id = "bridge"
     solo_bots = 3
@@ -351,6 +373,15 @@ class Bridge(TrickGame):
                 self.moment(f"🎖️ {self.nm(k)} held {what}: +{pts}", "gold", "fanfare")
         self.result = text
         self.room.add_log(f"🧮 {text}.", "big")
+        parts = contract_parts(lvl, strain, self.dbl, self.vul(side), took)
+        self.recap_line(f"{bname(self.contract)}{' X' if self.dbl == 1 else ' XX' if self.dbl == 2 else ''} by {self.nm(self.declarer)}"
+                        f"{' (vulnerable)' if self.vul(side) else ''}: {took} tricks of {need} needed")
+        self.recap_line((" + ".join(f"{lbl} {abs(v)}" for lbl, v in parts) + f" = {abs(sc)}" if len(parts) > 1 else f"{parts[0][0]}: {abs(sc)}")
+                        + f" to {self.side_name(side if sc >= 0 else 1 - side)}")
+        ledger = self.__dict__.setdefault("ledger", [])
+        ledger.append(f"Deal {self.deal_no}: {bname(self.contract)} {'made' if sc >= 0 else 'down'} · {self.side_name(0)} {self.score[0]} – {self.score[1]} {self.side_name(1)}")
+        for line in ledger:
+            self.recap_line("📒 " + line)
         self.next_deal()
 
     def next_deal(self):
@@ -417,7 +448,7 @@ class Bridge(TrickGame):
             t["buttons"] = [{"label": "Pass", "a": {"type": "call", "call": "P"}}] + \
                 [{"label": bname(c), "a": {"type": "call", "call": c}, "kind": ""} for c in ("X", "XX") if c in opts]
             available = set(bids)
-            t["bidGrid"] = [{"label": bname(f"{level}{strain}"), "aria": f"{level} {SUIT_NAME.get(strain, 'no trump')}",
+            t["bidGrid"] = [{"label": bname(f"{level}{strain}"), "aria": f"{level} {SUIT_NAME.get(strain, 'no trump')} (contract needs {level + 6} tricks)",
                              "a": {"type": "call", "call": f"{level}{strain}"},
                              "disabled": f"{level}{strain}" not in available}
                             for level in range(1, 8) for strain in STRAINS]

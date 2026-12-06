@@ -2,7 +2,7 @@
 // where WebGL works, in 3D (static/games/banner3d.js); the flat board stays the source of truth for highlights.
 // Setup: tap two of your pieces to swap them, then Deploy. Battle: tap a piece, then a glowing square.
 UI.banner = (() => {
-  let S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, flareMode = false, shownKey = null, clashT = 0;
+  let hoverOff = null, S, ctx, boardEl, sel = null, lay = null, layFrom = null, peekMode = false, flareMode = false, shownKey = null, clashT = 0, clashShowT = 0, keyFn = null, seenPeek = null, threatKey = '';
   let view3d = null, gl = null, slide = null, offered = false, dragged = false, syncT = 0, aliveWas = null;
   const $ = (id) => document.getElementById(id);
   const want3d = () => { try { return localStorage.getItem('banner.view') !== '2d'; } catch { return true; } };
@@ -27,12 +27,14 @@ UI.banner = (() => {
     side.innerHTML = `<div class="panel">
       <div id="hbSeats" class="hb-seats"></div>
       <p id="hbHint" class="hint left"></p>
+      <p id="hbMatch" class="hint left hb-match" aria-live="polite" hidden></p>
       <div id="hbSetup" class="row hb-btns" hidden>
         <button id="hbShuffle" type="button">🎲 Shuffle</button>
         <button id="hbFort" type="button">🏰 Fortress</button>
         <button id="hbAggro" type="button" title="Big pieces and scouts up front">⚔️ Aggressive</button>
         <button id="hbSaveLay" type="button" title="Save this layout for this army size">💾 Save</button>
         <button id="hbLoadLay" type="button" title="Use your saved layout">📋 My layout</button>
+        <button id="hbUndoLay" type="button" title="Put back the layout you had before the last preset" hidden>↶ Undo</button>
         <button id="hbDeploy" type="button" class="primary">🚩 Deploy</button></div>
       <div id="hbBattle" class="row hb-btns" hidden><button id="hbSpy" type="button">🔭 Spyglass</button></div>
       <div class="row hb-btns" id="hbFlareRow" hidden><button id="hbFlare" type="button" title="Light up a 3×3 patch of the field until your next move">🎆 Flare</button></div>
@@ -50,6 +52,12 @@ UI.banner = (() => {
       if (b) onSquare(+b.dataset.i);
     });
     dragSwap();
+    // #1494 pointing at a known enemy with a piece selected says how that fight goes (2D squares; 3D sends hbhover)
+    const hoverMatch = (e) => matchup(e.type === 'hbhover' ? e.detail : +e.target.closest?.('.hb-sq')?.dataset.i);
+    boardEl.addEventListener('pointerover', hoverMatch);
+    boardEl.addEventListener('focusin', hoverMatch);
+    document.addEventListener('hbhover', hoverMatch);
+    hoverOff = () => document.removeEventListener('hbhover', hoverMatch);
     const savedKey = (n) => `banner.layout.${n}`;
     const validSaved = (arr) => Array.isArray(arr) && lay && arr.length === lay.length
       && [...arr].sort().join(',') === [...lay].sort().join(',');
@@ -57,7 +65,11 @@ UI.banner = (() => {
       try { const a = JSON.parse(localStorage.getItem(savedKey(lay?.length || 0)) || 'null'); return validSaved(a) ? a : null; }
       catch { return null; }
     };
-    const preset = (style) => { lay = arrange(style); layFrom = null; changed(); draw(); };
+    // #1488 a preset (or loading a saved layout) can be undone once
+    let layPrev = null;
+    const keepPrev = () => { if (lay) { layPrev = lay.slice(); $('hbUndoLay').hidden = false; } };
+    $('hbUndoLay').onclick = () => { if (!layPrev) return; const cur = lay; lay = layPrev; layPrev = cur; layFrom = null; changed(); draw(); ctx.toast('Layout restored.'); };
+    const preset = (style) => { keepPrev(); lay = arrange(style); layFrom = null; changed(); draw(); };
     $('hbShuffle').onclick = () => preset('shuffle');
     $('hbFort').onclick = () => preset('fort');
     $('hbAggro').onclick = () => preset('aggro');
@@ -70,9 +82,27 @@ UI.banner = (() => {
     $('hbLoadLay').onclick = () => {
       const a = readSaved();
       if (!a) return ctx.toast('No saved layout for this army size yet.');
-      lay = a.slice(); layFrom = null; changed(); draw();
+      keepPrev(); lay = a.slice(); layFrom = null; changed(); draw();
     };
-    $('hbDeploy').onclick = () => { layFrom = null; ctx.quiet(ctx.act('deploy', { layout: lay })); };
+    // #1480 the banner in the front row is one scout run from being taken: ask once before deploying it there
+    let frontOk = 0;
+    $('hbDeploy').onclick = () => {
+      const b = B(), front = lay ? lay.slice((b.depth - 1) * b.zw, b.depth * b.zw) : [];
+      if (front.includes('B') && Date.now() - frontOk > 6000) {
+        frontOk = Date.now();
+        return ctx.toast('⚠️ Your 🚩 Banner is in the front row, where the first enemy move can reach it. Press Deploy again to keep it there.');
+      }
+      layFrom = null; ctx.quiet(ctx.act('deploy', { layout: lay }));
+    };
+    // #1489 keys: S spyglass, Enter deploy, Escape clears the selection
+    keyFn = (e) => {
+      if (!boardEl?.isConnected || e.target.closest?.('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const b = B(); if (!b) return;
+      if (e.key === 'Escape' && (sel != null || peekMode || flareMode)) { sel = null; peekMode = false; flareMode = false; draw(); e.preventDefault(); }
+      else if ((e.key === 's' || e.key === 'S') && b.stage === 'battle' && !$('hbBattle').hidden) { $('hbSpy').click(); e.preventDefault(); }
+      else if (e.key === 'Enter' && b.stage === 'setup' && !$('hbSetup').hidden && !e.target.closest?.('button')) { $('hbDeploy').click(); e.preventDefault(); }
+    };
+    document.addEventListener('keydown', keyFn);
     $('hbClash').onclick = () => { clearTimeout(clashT); $('hbClash').hidden = true; };   // #734: tap to dismiss
     $('hbSpy').onclick = () => { peekMode = !peekMode; sel = null; draw(); };
     $('hbView').onclick = () => {
@@ -142,7 +172,7 @@ UI.banner = (() => {
     boardEl.addEventListener('pointercancel', end);
   }
 
-  function unmount() { clearTimeout(syncT); document.querySelector('.hb-ghost')?.remove(); gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); document.body.classList.remove('hb-full'); document.getElementById('hbTrain')?.remove(); }
+  function unmount() { hoverOff?.(); hoverOff = null; if (keyFn) document.removeEventListener('keydown', keyFn); keyFn = null; seenPeek = null; clearTimeout(clashShowT); clearTimeout(syncT); document.querySelector('.hb-ghost')?.remove(); gl?.dispose?.(); gl = null; view3d = null; clearTimeout(clashT); document.body.classList.remove('hb-full'); document.getElementById('hbTrain')?.remove(); }
 
   // ----- geometry: display index ↔ board square (seat 1 sees the field turned round)
   // the field is turned so your own army is at the bottom (3–4 players: a quarter turn for the side armies)
@@ -223,6 +253,7 @@ UI.banner = (() => {
     S = state; ctx = context;
     const b = B();
     if (!b) return;
+    alerts(b);
     if (boardEl.childElementCount !== b.h * b.w) {
       boardEl.innerHTML = '';
       boardEl.style.setProperty('--rows', b.h);
@@ -254,6 +285,19 @@ UI.banner = (() => {
     if (key && shownKey !== null && key !== shownKey) onNewMove(b.last);
     shownKey = key || '';
     draw();
+  }
+
+  const fightOf = (att, dfn) => dfn === 'B' ? 'win' : dfn === 'S' ? (att === 'M' ? 'win' : 'lose') : att === 'A' && dfn === 'D' ? 'win'
+    : K(att)[0] > K(dfn)[0] ? 'win' : K(att)[0] < K(dfn)[0] ? 'lose' : 'tie';
+  function matchup(i) {
+    const box = $('hbMatch'); if (!box) return;
+    const b = B(), cells = b ? cellAt() : null, a = sel != null ? cells?.get(sel) : null, d = Number.isInteger(i) ? cells?.get(i) : null;
+    if (!a?.k || !d?.k || d.s === b.me || a.s !== b.me) { box.hidden = true; return; }
+    const res = fightOf(a.k, d.k), nm = (k) => `${K(k)[2]} ${K(k)[1]}${K(k)[0] ? ` (${K(k)[0]})` : ''}`;
+    const why = d.k === 'B' ? 'anyone takes the banner' : d.k === 'S' ? (a.k === 'M' ? 'a sapper clears snares' : 'only a sapper survives a snare')
+      : a.k === 'A' && d.k === 'D' ? 'the assassin slays a dragon it attacks' : res === 'tie' ? 'equal ranks: both fall' : 'higher rank wins';
+    box.textContent = `${nm(a.k)} → ${nm(d.k)}: ${res === 'win' ? '✅ you win' : res === 'lose' ? '❌ you lose' : '🤝 both fall'} (${why}).`;
+    box.hidden = false;
   }
 
   function cellAt() {
@@ -291,6 +335,7 @@ UI.banner = (() => {
       tok.style.setProperty('--c', colorOf(seat));
       if (pc.id != null) tok.dataset.id = pc.id;
       if (k || pc.far) tok.dataset.k = k || 'C';
+      if (scoutGuess) tok.dataset.far = '1';   // #1485 deduced from a long run, not seen
       const kk = k || (scoutGuess ? 'C' : null);
       tok.append(ctx.el('span', 'hb-em', kk ? K(kk)[2] : '❔'));
       if (kk && K(kk)[0]) tok.append(ctx.el('span', 'hb-rk', String(K(kk)[0])));
@@ -384,6 +429,16 @@ UI.banner = (() => {
       leg.append(it);
     }
     leg.title = 'The enemy pieces still on the field';
+    // #1486 in a free-for-all, each rival's big pieces separately
+    if (foes.length > 1) {
+      for (const f of foes) {
+        const row = ctx.el('div', 'hb-legfoe'); row.style.setProperty('--c', colorOf(f));
+        const has = ['D', 'T', 'K', 'A', 'M', 'C'].map((k) => [k, b.roster[k] - b.lost[f].filter((x) => x === k).length]).filter(([, n]) => n > 0);
+        row.append(ctx.el('b', '', ctx.player(b.seats[f])?.name || 'Rival'), ctx.el('span', '', ' ' + (has.map(([k, n]) => `${K(k)[2]}${n > 1 ? '×' + n : ''}`).join(' ') || 'only small pieces')));
+        row.setAttribute('aria-label', `${ctx.player(b.seats[f])?.name || 'Rival'} still has ` + (has.map(([k, n]) => `${n} ${K(k)[1]}`).join(', ') || 'only small pieces'));
+        leg.append(row);
+      }
+    }
     // #730: in 3D the panel is out of sight, so the same roster (and what has fallen) folds out of the HUD
     const dr = $('hbDrawerBody');
     if (dr) {
@@ -403,6 +458,24 @@ UI.banner = (() => {
     // #733: the move count, and a warning when the cap is near
     const left = (b.cap || 0) - (b.ply || 0), plyTxt = b.stage === 'battle' && b.cap ? `⏳ Move ${b.ply} of ${b.cap}` + (left <= 40 ? ` — ${left} left, then the stronger army wins` : '') : '';
     for (const id of ['hbPly', 'hbHudPly']) { const e = $(id); e.textContent = plyTxt; e.hidden = !plyTxt; e.classList.toggle('warn', !!plyTxt && left <= 40); }
+  }
+
+  // #1481 a spyglass peek says what it saw; #1492 an enemy stepping next to your banner is called out
+  function alerts(b) {
+    const peeked = b.cells.filter((c) => c.peek && c.k);
+    if (seenPeek == null) seenPeek = new Set(peeked.map((c) => c.id));
+    for (const c of peeked) if (!seenPeek.has(c.id)) {
+      seenPeek.add(c.id);
+      const [rank, name, em] = K(c.k);
+      Kit.callout(`🔭 ${em} ${name}${rank ? ` (${rank})` : ''}`, 'cool', { ms: 1800 });
+    }
+    if (b.me == null || b.stage !== 'battle') return;
+    const flag = b.cells.find((c) => c.s === b.me && c.k === 'B');
+    const near = flag ? b.cells.filter((c) => c.s !== b.me && Math.abs(c.r - flag.r) + Math.abs(c.c - flag.c) === 1) : [];
+    const key = near.map((c) => c.id).sort().join(',');
+    if (key && key !== threatKey) { Kit.callout('⚠️ An enemy is next to your banner!', 'bad', { ms: 1800 }); ctx.sfx?.('alarm'); }
+    threatKey = key;
+    boardEl?.classList.toggle('hb-threat', !!key);
   }
 
   function onNewMove(last) {
@@ -434,14 +507,14 @@ UI.banner = (() => {
     const at = (sq) => `${'ABCDEFGHIJK'[sq[1]]}${b.h - sq[0]}`;
     box.append(ctx.el('div', 'hb-cwho', `${name(last.seat)} ${at(last.from)} → ${at(last.to)} · ${name(last.dseat ?? 1 - last.seat)}`));
     box.append(ctx.el('div', 'hb-res', last.fight === 'tie' ? 'Equal ranks: both fall' : last.d === 'S' ? (last.fight === 'win' ? 'Snare cleared' : 'Caught in the snare') : last.d === 'B' ? 'The banner falls!' : `${K(last.fight === 'win' ? last.a : last.d)[1]} wins`));
-    clearTimeout(clashT);
+    clearTimeout(clashT); clearTimeout(clashShowT);
     box.hidden = true;
     const show = () => {   // in 3D the card waits for the charge to land
       box.hidden = false;
       box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
       clashT = setTimeout(() => { box.hidden = true; }, 2200);
     };
-    if (view3d) clashT = setTimeout(show, 650); else show();
+    if (view3d) clashShowT = setTimeout(show, 650); else show();   // #1495 the show and the hide have their own timers
   }
 
   function onSquare(i) {
@@ -540,9 +613,10 @@ UI.banner = (() => {
       const t = q.querySelector('.hb-tok');
       if (!t) return;
       const own = t.classList.contains('own');
-      list.push({ i, color: t.style.getPropertyValue('--c'), kind: t.dataset.k || null, own, peek: t.classList.contains('peeked'), moved: t.classList.contains('moved'), id: t.dataset.id != null ? +t.dataset.id : null });
+      list.push({ i, color: t.style.getPropertyValue('--c'), kind: t.dataset.k || null, own, peek: t.classList.contains('peeked'), moved: t.classList.contains('moved'), far: t.dataset.far === '1', id: t.dataset.id != null ? +t.dataset.id : null });
     });
     gl.sync(list, [...boardEl.children], B().h, s, B().w);
+    if (B().me != null) gl.home?.(B().sides?.[B().me], colorOf(B().me));
   }
 
   return { mount, render, unmount, turnText, myMove };

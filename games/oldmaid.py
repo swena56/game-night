@@ -202,8 +202,12 @@ class OldMaid(CardGame):
             j = self.source(i)
             seen = self.peek[2] if self.peek and self.peek[0] == i else None   # 🔍 only you, only this turn
             t["rows"] = [{"label": f"{self.nm(j)}'s", "cards": [self.peek[3] if k == seen else "??" for k in range(len(self.hands[j]))],
-                          "keys": [f"o{k}" for k in range(len(self.hands[j]))]}]
-            t["moves"] = [{"card": f"o{k}", "a": {"type": "draw", "k": k}} for k in range(len(self.hands[j]))]
+                          "keys": [f"o{k}" for k in range(len(self.hands[j]))],
+                          # #2297 each back read out by position (only your own peeked card is named)
+                          "aria": [f"{self.nm(j)}'s card {k + 1} of {len(self.hands[j])}" + (f", you peeked: {pretty(self.peek[3])}" if k == seen else ", face down")
+                                   for k in range(len(self.hands[j]))]}]
+            t["moves"] = [{"card": f"o{k}", "label": f"🤏 Draw card {k + 1} of {len(self.hands[j])} from {self.nm(j)}", "a": {"type": "draw", "k": k}}
+                          for k in range(len(self.hands[j]))]
             t["note"] = f"Draw one of {self.nm(j)}'s cards."
             if seen is not None:
                 t["note"] = f"🔍 You peeked: their card #{seen + 1} is {pretty(self.peek[3])}" + (" — the Old Maid!" if self.peek[3] == self.maid else ".")

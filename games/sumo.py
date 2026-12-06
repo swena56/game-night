@@ -16,7 +16,6 @@ arrive through on_input, and positions stream to browsers over the room's fast c
 falls and pickups go out as numbered events ("ev") so browsers can show sparks and play sounds; each event
 is repeated for EVENT_KEEP seconds in case a browser misses an update, and browsers skip ones they've seen."""
 import math
-import random
 import time
 
 from .base import Game, GameError
@@ -34,6 +33,7 @@ DASH_SPEED, DASH_SECS, DASH_COOL = 15.0, 0.28, 2.0
 DASH_MASS = 2.5        # a dashing saucer hits like this many saucers
 BOUNCE = 1.15          # saucer-on-saucer restitution (a little extra pop)
 BUMPERS = 16           # rim segments
+BUMP_REGROW = 12.0     # 🔁 with the regrow option, a shattered bumper returns after this long (#1350)
 BUMPER_KICK = 0.75     # how much of a saucer's outward speed a bumper returns
 PIT = 2.2              # the 🍩 ring arena: a pit of this radius in the middle
 RING_MIN_RADIUS = 5.6  # …so the ring never shrinks thinner than this
@@ -54,6 +54,7 @@ BOSS_R, BOSS_MASS = 1.5, 3.2
 POINTS_SECS, RESPAWN = 45.0, 1.5      # points / practice rounds
 SHAPES = ("disc", "ring", "star", "tri")
 FREEZE_SECS = 1.6      # 🧊 the nearest rival can't steer or dash for this long
+FREEZE_RANGE = 3.5     # …if they're within this reach (#1349: no freezing someone across the arena)
 ORB_FIRST, ORB_EVERY, ORB_MAX, ORB_REACH = 4.0, 7.0, 2, SAUCER + 0.5
 POWER_SECS = 5.0
 HEAVY_MASS = 2.0       # 🪨 on top of DASH_MASS
@@ -142,8 +143,9 @@ class Sumo(Game):
         "teams": ("👥 Teams", [(False, "Off"), (True, "On: two teams share round wins (4 or 6 players)")], False),
         "size": ("Arena size", [("normal", "Normal"), ("gentle", "🌱 Gentle: bigger, slower to shrink")], "normal"),
         "lowgrav": ("🪶 Low-gravity spells", [(False, "Off"), (True, "On: a warned 6 s of floaty play every 35 s")], False),
+        "regrow": ("🔁 Bumpers regrow", [(False, "Off"), (True, f"On: a shattered bumper comes back after {BUMP_REGROW:.0f} s (until sudden death)")], False),
     }
-    record_defaults = {"mode": "elim", "teams": False, "size": "normal", "lowgrav": False}   # #2168
+    record_defaults = {"mode": "elim", "teams": False, "size": "normal", "lowgrav": False, "regrow": False}   # #2168, #1350
 
     # -- setup
 
@@ -185,6 +187,7 @@ class Sumo(Game):
         self.spinner = arena == "spinner"
         self.isles = arena == "isles"
         self.bumpers = [bool(self.s["bumpers"])] * BUMPERS
+        self.bump_down = {}
         offset = self.rng.random() * math.tau
         self.saucers = []
         for i in range(k):
@@ -204,10 +207,13 @@ class Sumo(Game):
                 self.saucers[i].out = True
         if self.s.get("comeback", True) and self.s.get("mode", "elim") == "elim":
             top = max(self.wins)
+            shielded = []
             for i, sc in enumerate(self.saucers[:k]):
                 if not sc.out and top - self.wins[i] >= 2:
                     sc.shield = True
-                    self.moment(f"🛡️ {self.room.players[self.seats[i]].name} starts with a comeback shield", "cool", "good")
+                    shielded.append(self.room.players[self.seats[i]].name)
+            if shielded:   # #2059 one callout for everyone who gets one
+                self.moment(f"🛡️ {' & '.join(shielded)} start{'s' if len(shielded) == 1 else ''} with a comeback shield", "cool", "good")
         self.orbs, self.meteors = [], []
         if not isinstance(self.events, list):
             self.events = []
@@ -260,10 +266,14 @@ class Sumo(Game):
                 self.event(now, "C", i, 1 if now < s.frozen_until else 0)
             return
         if s.out:  # 👻 a ghost drops a meteor where its cursor is
+            floating = [q for q in self.saucers if not q.out and not q.fall and not getattr(q, "boss", False)]
+            if self.squeeze and len(floating) <= 2:   # #1348 a sudden-death duel is left to the two of them
+                return
             if self.s.get("ghosts", True) and self.room.players.get(self.seats[i]):
                 self.upgrade()
                 self.meteors.append([s.gx, s.gy, now + METEOR_DELAY, i])
                 s.cool_until = now + METEOR_COOL
+                self.event(now, "T", i, round(s.gx, 2), round(s.gy, 2))   # #2076 a launch the targets can hear
             return
         if s.fall or now < s.frozen_until:
             if not s.fall and not s.out and now - getattr(s, "deny_at", 0.0) >= 0.35:
@@ -348,6 +358,13 @@ class Sumo(Game):
         """#2168: sticky patches come and go, low gravity is announced then lasts a few seconds, and in sudden death
         a safe zone wanders round the platform."""
         self.goo = [g for g in getattr(self, "goo", []) if g[2] > now]
+        if self.s.get("regrow") and not self.squeeze and self.s.get("bumpers", True):   # 🔁 #1350
+            for seg, t in list(getattr(self, "bump_down", {}).items()):
+                if now - t >= BUMP_REGROW:
+                    del self.bump_down[seg]
+                    if not self.bumpers[seg]:
+                        self.bumpers[seg] = True
+                        self.event(now, "B", seg)
         if self.s.get("powerups", True) and len(self.goo) < 1 and self.rng.random() < 0.004:
             for _ in range(8):
                 r_ = self.rng.uniform(0, max(1.0, self.target - 2.5))
@@ -546,6 +563,21 @@ class Sumo(Game):
                 p.hit_by, p.hit_at = j, now
                 if imp > HIT_EVENT:
                     self.event(now, "h", round(p.x + nx * SAUCER, 2), round(p.y + ny * SAUCER, 2), round(imp, 1), i, j)
+        if len(live) >= 3:   # #2077 a pile-up: one more push-apart pass so the first pass's moves don't leave overlaps
+            for a in range(len(live)):
+                for b in range(a + 1, len(live)):
+                    p, q = live[a][1], live[b][1]
+                    dx, dy = q.x - p.x, q.y - p.y
+                    d = math.hypot(dx, dy)
+                    if d >= p.r + q.r or d < 1e-9:
+                        continue
+                    nx, ny = dx / d, dy / d
+                    mp, mq = p.mass(now), q.mass(now)
+                    over = p.r + q.r - d
+                    p.x -= nx * over * mq / (mp + mq)
+                    p.y -= ny * over * mq / (mp + mq)
+                    q.x += nx * over * mp / (mp + mq)
+                    q.y += ny * over * mp / (mp + mq)
 
     def segment(self, x, y):
         return int((math.atan2(y, x) % math.tau) / math.tau * BUMPERS) % BUMPERS
@@ -608,12 +640,13 @@ class Sumo(Game):
                 if out > 0:
                     s.vx -= (1 + BUMPER_KICK) * out * nx
                     s.vy -= (1 + BUMPER_KICK) * out * ny
-                    if s.shield:
+                    if hit_seg is not None:   # #2058 an intact bumper takes the hit; the shield is kept
+                        self.bumpers[hit_seg] = False
+                        self.bump_down = {**getattr(self, "bump_down", {}), hit_seg: now}
+                        self.event(now, "b", hit_seg)
+                    else:
                         s.shield = False
                         self.event(now, "s", i)
-                    else:
-                        self.bumpers[hit_seg] = False
-                        self.event(now, "b", hit_seg)
             elif d > self.radius + SAUCER * 0.3:
                 s.fall = now  # centre past the rim: over it goes
                 self.event(now, "f", i, s.hit_by if s.hit_by is not None and now - s.hit_at < 4.5 else -1)
@@ -663,7 +696,7 @@ class Sumo(Game):
                     s.mirror = True
                 elif kind == "freeze":
                     rivals = [(math.hypot(o.x - s.x, o.y - s.y), j) for j, o in enumerate(self.saucers)
-                              if j != i and not o.out and not o.fall]
+                              if j != i and not o.out and not o.fall and math.hypot(o.x - s.x, o.y - s.y) <= FREEZE_RANGE]   # #1349
                     if rivals:
                         j = min(rivals)[1]
                         self.saucers[j].frozen_until = now + FREEZE_SECS
@@ -819,7 +852,9 @@ class Sumo(Game):
             "bm": "".join("1" if b else "0" for b in self.bumpers),
             "s": [[r2(s.x), r2(s.y), r2(s.vx), r2(s.vy), int(now < s.dash_until),
                    r2(max(0.0, s.cool_until - now)), 2 if s.out else 1 if s.fall else 0,
-                   s.powers(now), r2(s.gx), r2(s.gy)] for s in self.saucers],
+                   s.powers(now), r2(s.gx), r2(s.gy),
+                   # #1353 seconds left on 🪨 heavy, 🔁 turbo and 🧊 frozen, for the on-stage timers
+                   [r2(max(0.0, s.heavy_until - now)), r2(max(0.0, s.turbo_until - now)), r2(max(0.0, s.frozen_until - now))]] for s in self.saucers],
             "o": self.orbs,
             "mt": [[r2(m[0]), r2(m[1]), r2(max(0.0, m[2] - now)), m[3]] for m in self.meteors],
             "sk": -1 if sk is None else round(sk, 1),
@@ -845,7 +880,7 @@ class Sumo(Game):
         if now < self.bot_next[i]:
             return
         react, noise, eager = BOT[level]
-        self.bot_next[i] = now + react * random.uniform(0.7, 1.3)
+        self.bot_next[i] = now + react * self.rng.uniform(0.7, 1.3)
         me = self.saucers[i]
         if me.out:
             return self.ghost_think(i, level, now)
@@ -858,7 +893,7 @@ class Sumo(Game):
             return
         d_me = math.hypot(me.x, me.y)
         # a rival dashing at us: sidestep (hard bots mostly, normal sometimes)
-        if level != "easy" and random.random() < (0.9 if level == "hard" else 0.4):
+        if level != "easy" and self.rng.random() < (0.9 if level == "hard" else 0.4):
             for j, s in rivals:
                 if now < s.dash_until:
                     rx, ry = me.x - s.x, me.y - s.y
@@ -875,7 +910,14 @@ class Sumo(Game):
         for m in self.meteors:
             if level != "easy" and m[2] - now < 0.8 and math.hypot(me.x - m[0], me.y - m[1]) < METEOR_R * 0.8:
                 ax, ay = me.x - m[0], me.y - m[1]
-                if ax * me.x + ay * me.y > 0:  # don't flee outward: slide round it toward the middle
+                if self.pit:   # #2061 in the ring, slide round it along the track (never straight at the pit)
+                    tx_, ty_ = -me.y, me.x
+                    if tx_ * ax + ty_ * ay < 0:
+                        tx_, ty_ = -tx_, -ty_
+                    mid = (self.radius + self.pit) / 2
+                    k = (mid - d_me) / (d_me or 1e-6)
+                    ax, ay = tx_ + me.x * k * 0.5, ty_ + me.y * k * 0.5
+                elif ax * me.x + ay * me.y > 0:  # don't flee outward: slide round it toward the middle
                     ax, ay = -me.x, -me.y
                 self.steer(me, ax, ay)
                 return
@@ -890,6 +932,12 @@ class Sumo(Game):
                 return
         elif d_me > R * (0.62 if level == "hard" else 0.72):
             self.steer(me, -me.x, -me.y)
+            # #1351 sliding outward fast near an open rim: a recovery dash back in (not easy bots)
+            seg = int((math.atan2(me.y, me.x) % math.tau) / math.tau * BUMPERS) % BUMPERS
+            out_v = (me.vx * me.x + me.vy * me.y) / (d_me or 1e-6)
+            if (level != "easy" and not self.bumpers[seg] and not me.shield and d_me > R * 0.8 and out_v > 1.5
+                    and now >= me.cool_until and now >= me.frozen_until):
+                self.dash(i, now)
             return
         near = min(math.hypot(s.x - me.x, s.y - me.y) for _, s in rivals)
         # an orb close by, and nobody close enough to charge us: grab it
@@ -897,7 +945,17 @@ class Sumo(Game):
         orbs = [o for o in self.orbs if not self.crosses_pit(me.x, me.y, o[0], o[1])] if pit else self.orbs
         if orbs and near > 3.5:
             reach = {"easy": 3.0, "normal": 4.5, "hard": 6.0}[level]
-            ox, oy, _ = min(orbs, key=lambda o: math.hypot(o[0] - me.x, o[1] - me.y))
+            # #1352 not all orbs are equal: a shield when we're near the rim, a shockwave when rivals crowd us
+            crowd = sum(1 for _, s in rivals if math.hypot(s.x - me.x, s.y - me.y) < 5)
+            def want(o):
+                bonus = 0.0
+                if level != "easy":
+                    if o[2] == "shield" and d_me > R * 0.5 and not me.shield:
+                        bonus = 1.5
+                    elif o[2] == "shock" and crowd >= 2:
+                        bonus = 1.5
+                return math.hypot(o[0] - me.x, o[1] - me.y) - bonus
+            ox, oy, _ = min(orbs, key=want)
             if math.hypot(ox - me.x, oy - me.y) < reach:
                 self.steer(me, ox - me.x, oy - me.y)
                 return
@@ -906,7 +964,9 @@ class Sumo(Game):
             j, s = js
             d = math.hypot(s.x, s.y)
             edge = min(R - d, d - pit) if pit else R - d
-            return edge + 0.5 * math.hypot(s.x - me.x, s.y - me.y) + (1.5 if s.shield else 0)
+            # #2062 in a free-for-all, lean on the match leader
+            lead = 0.8 * (self.wins[j] - min(self.wins)) if level != "easy" and len(rivals) > 1 and j < len(self.wins) else 0.0
+            return edge + 0.5 * math.hypot(s.x - me.x, s.y - me.y) + (1.5 if s.shield else 0) - lead
         j, t = min(rivals, key=ease)
         dt_ = math.hypot(t.x, t.y) or 1e-6
         ux, uy = t.x / dt_, t.y / dt_  # outward through the target
@@ -914,15 +974,15 @@ class Sumo(Game):
             ux, uy = -ux, -uy           # nearer the pit: shove it inward instead
         # line up on the inside of the target, then charge outward through it
         bx, by = t.x - ux * 2.6 * SAUCER, t.y - uy * 2.6 * SAUCER
-        bx += random.gauss(0, noise)
-        by += random.gauss(0, noise)
+        bx += self.rng.gauss(0, noise)
+        by += self.rng.gauss(0, noise)
         to_b = math.hypot(bx - me.x, by - me.y)
         lined = (me.x * ux + me.y * uy) < (t.x * ux + t.y * uy) - SAUCER
         gap = math.hypot(t.x - me.x, t.y - me.y)
         inward = pit and (ux * t.x + uy * t.y) < 0
         # a dash toward the pit carries you in after them: careful bots only take it from well back
         reach = 4.5 if not inward else 3.0 if level == "easy" or d_me - pit > 4.0 else 0.0
-        if lined and gap < reach and now >= me.cool_until and random.random() < eager:
+        if lined and gap < reach and now >= me.cool_until and now >= me.frozen_until and self.rng.random() < eager:
             self.steer(me, t.x - me.x, t.y - me.y)
             self.dash(i, now)
             return
@@ -950,7 +1010,7 @@ class Sumo(Game):
         tx, ty = t.x + t.vx * METEOR_DELAY * 0.6, t.y + t.vy * METEOR_DELAY * 0.6
         dx, dy = tx - me.gx, ty - me.gy
         d = math.hypot(dx, dy)
-        if d < 0.9 + noise and now >= me.cool_until and random.random() < eager:
+        if d < 0.9 + noise and now >= me.cool_until and self.rng.random() < eager:
             self.dash(i, now)
         if d > 0.4:
             self.steer(me, dx, dy)
@@ -972,6 +1032,8 @@ class Sumo(Game):
         p.eliminated = True
         r = self.room
         r.add_log(f"{p.name} left the platform.")
+        if i is not None:   # #2076 a leaver's meteors still in the air go with them
+            self.meteors = [m for m in self.meteors if m[3] != i]
         if i is not None and not self.saucers[i].out:
             self.saucers[i].out = True
             if self.stage == "play":

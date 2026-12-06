@@ -21,7 +21,7 @@ print(json.dumps({"view": r.view(a), "me": a.id}))
 const dom = new JSDOM('<main></main><aside></aside>', { url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true });
 const w = dom.window, errs = [], acts = [], banners = [];
 w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => ({ addColorStop() {} })), set: (o, k, v) => ((o[k] = v), true) });
-w.UI = {}; w.GL3 = { load: () => Promise.reject(new Error('flat')) }; w.ResizeObserver = class { observe() {} disconnect() {} };
+w.UI = {}; w.Kit = { fit() {} }; w.GL3 = { load: () => Promise.reject(new Error('flat')) }; w.ResizeObserver = class { observe() {} disconnect() {} };
 w.addEventListener('error', (e) => errs.push(String(e.error || e.message)));
 w.eval(fs.readFileSync(path.join(__dirname, '../static/games/brickblitz.js'), 'utf8'));
 const ui = w.UI.brickblitz, $ = (id) => w.document.getElementById(id);

@@ -481,6 +481,15 @@ def pull_risk(tower, lean, bid, g):
     s = sigma(g)
     ax, az = axis_of(b)
     ms = [stand(after, (lean[0] + d * 2 * s * ax, lean[1] + d * 2 * s * az))[0]["margin"] for d in (-1, 1)]
+    # #2139 a pull also leans it a little across (σ 0.3 s, as pull() does): the chance that alone tips it
+    sa = 0.3 * s
+    across = 0.0
+    if sa > EPS:
+        for d in (-1, 1):
+            m = stand(after, (lean[0] - d * 2 * sa * az, lean[1] + d * 2 * sa * ax))[0]["margin"]
+            slope = (m0 - m) / (2 * sa)
+            if slope > EPS:
+                across += 1 - phi((m0 / slope) / sa)
     out = []
     for side in (-1, 1):
         mu = side * LEAN_PUSH * s   # the lean the pull adds, along +axis: ~ N(mu, s)
@@ -490,7 +499,7 @@ def pull_risk(tower, lean, bid, g):
             if slope > EPS:
                 need = m0 / slope          # this much lean that way brings it over
                 p += 1 - phi((need - d * mu) / s)
-        out.append(round(min(1.0, p), 3))
+        out.append(round(min(1.0, p + across), 3))
     return m0, out
 
 
@@ -640,6 +649,8 @@ class Wobble(Game):
             return self.act_pull(p, a, t)
         if t not in ("place", "gift", "veto", "counter", "done"):
             raise GameError("Unknown action.")
+        if self.phase == "ending":
+            raise GameError("The tower's coming down…")
         if t == "done":
             if self.play != "practice":
                 raise GameError("Only in practice.")
@@ -728,7 +739,7 @@ class Wobble(Game):
             out = self.lives[i] <= 0
             if self.play == "coop" and out:
                 self.ready_at = time.time() + FALL_PAUSE
-                return self.room.finish(None, f"💥 The tower came down once too often: best height {self.peak:.1f} of {self.GOAL:.0f}.")
+                return self.end_after_fall(lambda: self.room.finish(None, f"💥 The tower came down once too often: best height {self.peak:.1f} of {self.GOAL:.0f}."))
             self.room.add_log(f"💥 {nm}'s {sh} topples the tower ({len(tower)} block{'s' if len(tower) != 1 else ''}, {top:.1f} high)."
                               f"{' ' + nm + ' is out!' if out else f' ❤️ {self.lives[i]} left.'}", "big")
             self.moment(f"💥 {nm} {'is OUT' if out else 'topples it'}!", "bad", "boom")
@@ -782,10 +793,16 @@ class Wobble(Game):
         if p and p.bot:
             r.bot_at = max(time.time() + 1.0, self.ready_at - 1.5)
 
+    def end_after_fall(self, fin):
+        """#2138 the match is over, but let everyone watch the tower come down first (FALL_PAUSE), then finish."""
+        self.phase = "ending"
+        self.ending = fin
+        self.room.deadline = max(time.time(), self.ready_at) + 0.2
+
     def after_out(self, i):
         here = [k for k in range(len(self.seats)) if self.alive(k)]
         if len(here) <= 1 or len({self.team(k) for k in here}) <= 1:
-            return self.finish_by_score(None)
+            return self.end_after_fall(lambda: self.finish_by_score(None))
         self.placer = i
         self.gift(i, self.rng.randrange(len(self.next3)), auto=True)
 
@@ -839,6 +856,9 @@ class Wobble(Game):
 
     def on_timeout(self):
         r = self.room
+        if self.phase == "ending":
+            fin, self.ending = getattr(self, "ending", None), None
+            return fin() if fin else self.finish_by_score(None)
         if r.turn not in self.seats:
             return
         i = self.seats.index(r.turn)
@@ -924,12 +944,23 @@ class Wobble(Game):
         for r in rots(shape):
             if r % 2 and not eighths:
                 continue
+            seen = set()
             for ix in range(-k, k + 1):
                 for iz in range(-k, k + 1):
                     x, z = ix * step, iz * step
+                    seen.add((round(x, 2), round(z, 2)))
                     got = land(tower, shape, x, z, r)
                     if got is None:
                         continue
+                    out.append((x, z, r, got))
+            # #1432 also right over the middle of each top block (a roof's 0.2 ridge falls between grid points)
+            for b in tower[-8:]:
+                x, z = round(round(b["x"] / SNAP) * SNAP, 2), round(round(b["z"] / SNAP) * SNAP, 2)
+                if (x, z) in seen or abs(x) > REACH or abs(z) > REACH:
+                    continue
+                seen.add((x, z))
+                got = land(tower, shape, x, z, r)
+                if got is not None:
                     out.append((x, z, r, got))
         return out, top
 
@@ -958,11 +989,20 @@ class Wobble(Game):
         rng = random
         shape = self.current
         gust = self.gust_now() if level != "easy" else (0.0, 0.0)
-        cands, _ = self.spots(shape, self.tower, 0.5, eighths=level == "hard" and len(self.tower) < 6)
+        # #2140 the hard bot keeps the 45° turns on a tall tower too (a coarser grid there keeps it quick)
+        tall = len(self.tower) >= 6
+        cands, _ = self.spots(shape, self.tower, 0.75 if level == "hard" and tall else 0.5, eighths=level == "hard")
         robust = level == "hard"
+        # #2141 a gust due on the very next turn: leave the tower able to take it
+        g = self.gust
+        nxt = tuple(g["dir"]) if level != "easy" and g and g["at"] == self.places + 1 else None
         rated = []
         for x, z, r, got in cands:
             m, top = self.rate(self.tower, shape, x, z, r, got, gust, robust)
+            if nxt and m > 0:
+                y, sup = got
+                mg = check(self.tower + [{"id": -1, "s": shape, "x": x, "z": z, "y": y, "r": r, "o": -1, "sup": sup}], nxt)["margin"]
+                m = min(m, mg + 0.08)
             rated.append((m, top, x, z, r))
         if not rated:
             return 0.0, 0.0, 0
@@ -1021,7 +1061,7 @@ class Wobble(Game):
 
     def bot_ready(self):
         p = self.room.players.get(self.room.turn)
-        if not (p and p.bot) or time.time() < self.ready_at - 1.6:
+        if self.phase == "ending" or not (p and p.bot) or time.time() < self.ready_at - 1.6:
             return False
         return True
 
@@ -1038,6 +1078,7 @@ class Wobble(Game):
     # -- 🪵 Pull & Stack
 
     def new_tower(self):
+        self.sky_done = False   # (#2143 one Skyscraper per tower)
         t = []
         for L in range(LAYERS):
             for sl in range(3):
@@ -1070,8 +1111,13 @@ class Wobble(Game):
         if self.phase == "stack":
             for sl in open_:
                 x, z = slot_xz(L, sl)
-                t2 = self.tower + [{"id": -1, "s": "plank", "x": x, "z": z, "y": 0, "r": layer_rot(L), "o": -1, "L": L, "slot": sl}]
-                slots[sl] = round(stand(t2, lean)[0]["margin"], 3)
+                # #1430 the margin if hands shake a 1σ slip the worst way (stack() slips SHAKE × height)
+                sig = SHAKE * L * PLANK_H
+                worst = 9.0
+                for jx, jz in ((0, 0), (sig, 0), (-sig, 0), (0, sig), (0, -sig)):
+                    t2 = self.tower + [{"id": -1, "s": "plank", "x": x + jx, "z": z + jz, "y": 0, "r": layer_rot(L), "o": -1, "L": L, "slot": sl}]
+                    worst = min(worst, stand(t2, lean)[0]["margin"])
+                slots[sl] = round(worst, 3)
         res = {"grip": gr, "blocks": blocks, "layer": L, "open": open_, "slots": slots,
                "margin": round(stand(self.tower, lean)[0]["margin"], 3)}
         self.info_c = (self.ver, res)
@@ -1080,6 +1126,8 @@ class Wobble(Game):
     def act_pull(self, p, a, t):
         if t not in ("pull", "stack"):
             raise GameError("Unknown action.")
+        if self.phase == "ending":
+            raise GameError("The tower's coming down…")
         self.require_turn(p)
         i = self.seat(p)
         if time.time() < self.ready_at - 0.3:
@@ -1163,6 +1211,12 @@ class Wobble(Game):
         self.tower = resup(tower)
         done = sum(1 for c in self.tower if c["L"] == L) == 3
         self.room.add_log(f"🪵 {nm} sets the plank on top{' and finishes layer ' + str(L + 1) if done else ''}.", "info")
+        top = y + PLANK_H   # #2143 the Skyscraper badge counts in Pull & Stack too
+        if top >= SKY and not getattr(self, "sky_done", False):
+            self.sky_done = True
+            if self.pl(i):
+                self.award(self.seats[i], "sky")
+            self.moment(f"🏙️ {nm}: a skyscraper!", "gold", "fanfare")
         if res["margin"] < NEAR:
             self.moment(f"😰 {nm}: by a hair!", "cool", "good")
         self.ready_at = time.time() + 0.6
@@ -1184,7 +1238,7 @@ class Wobble(Game):
         self.phase = "pull"
         self.ready_at = time.time() + FALL_PAUSE
         if out and sum(1 for k in range(len(self.seats)) if self.alive(k)) <= 1:
-            return self.finish_by_score(None)
+            return self.end_after_fall(lambda: self.finish_by_score(None))
         self.pass_turn(i)
 
     def pass_turn(self, i):
@@ -1230,6 +1284,14 @@ class Wobble(Game):
             return pick, random.choice((1, -1))
         noise = 0.05 if level == "normal" else 0.005
         wg = 0.02 if level == "normal" else 0.05
+        # #2142 a hard bot behind on stars goes for a tight plank (⭐) when the risk is small
+        i = self.seat(self.room.players.get(self.room.turn)) if self.room.turn in self.room.players else None
+        if level == "hard" and i is not None and self.stars[i] < max(self.stars):
+            tight = [k for k in ids if bl[k]["g"] >= TIGHT and bl[k]["m"] > 0 and min(bl[k]["rk"]) < 0.12]
+            if tight:
+                best = min(tight, key=lambda k: min(bl[k]["rk"]))
+                rk = bl[best]["rk"]
+                return best, (-1 if rk[0] < rk[1] else 1)
         best = min(ids, key=lambda k: min(bl[k]["rk"]) + wg * bl[k]["g"] + random.uniform(0, noise) + (5 if bl[k]["m"] < 0 else 0))
         rk = bl[best]["rk"]
         return best, (-1 if rk[0] < rk[1] else 1 if rk[1] < rk[0] else random.choice((1, -1)))

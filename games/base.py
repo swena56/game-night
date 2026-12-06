@@ -38,6 +38,9 @@ class Game:
             "badges": {k: list(v) for k, v in cls.badges.items()},
             "settings": [{"key": k, "label": lbl, "options": opts, "default": d}
                          for k, (lbl, opts, d) in cls.settings_schema.items()],
+            # {setting: {value: one line}}: the lobby shows the chosen value's line under the game's blurb (#412)
+            **({"settingNotes": {k: {str(v): t for v, t in notes.items()} for k, notes in cls.setting_notes.items()}}
+               if getattr(cls, "setting_notes", None) else {}),
         }
 
     def award(self, p, key, at=None):

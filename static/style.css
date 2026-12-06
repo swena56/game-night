@@ -2134,3 +2134,10 @@ body.light[data-color] #arena { background: radial-gradient(circle at 30% 0, col
   #lobby #startBtn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; }
   #lobby #startBtn .start-name { display: inline-block; max-width: calc(100% - 6.5em); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 }
+
+/* #2537: drawn game icons (GAME_ART in app.js) replace the emoji picture; the emoji stays as hidden text */
+[data-art="rubiks"] { --art: url(/icons/rubiks.svg); }
+.game-tile .gicon[data-art] { font-size: 0; background: var(--art) center / 66% no-repeat,
+  radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--tint) 34%, #0000), color-mix(in srgb, var(--tint) 12%, #0000) 72%); }
+.gicon[data-art]:not(.game-tile .gicon), .gc-icon[data-art] { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.22em;
+  background: var(--art) center / contain no-repeat; overflow: hidden; text-indent: 110%; white-space: nowrap; }

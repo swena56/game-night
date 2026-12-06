@@ -148,17 +148,21 @@ class MoonShot(Game):
         # #676: why each rocket that went backwards did, so the board labels it right
         self.knocks = {}
         msg = f"🚀 {p.name} flew {fuel} to {min(land, self.goal)}"
+        steps = [f"🚀 flew {fuel}: {route['cell'] - fuel} → {min(land, self.goal)}"]   # #2371 each effect, in the order it applied
         if fuel >= 15 and land < self.goal:
             self.moment(f"🚀 {p.name} flies {fuel}!", "gold", "whoosh")
         if kind == "star":
             msg += f" and hit a ⭐ boost → {land + 5}"
+            steps.append(f"⭐ star boost +5 → {min(land + 5, self.goal)}")
         elif kind == "meteor":
             if route["shielded"]:
                 self.shields[p.id] -= 1
                 msg += ", where the 🛡️ shield blocked a ☄️ meteor"
+                steps.append("☄️ meteor, blocked by a 🛡️ shield (one shield used)")
             else:
                 self.knocks[p.id] = "meteor"
                 msg += f" — ☄️ meteor! Knocked back to {max(0, land - 5)}"
+                steps.append(f"☄️ meteor −5 → {max(0, land - 5)}")
         elif kind == "wormhole":
             leader = route["swap"]
             if leader is not None:
@@ -167,16 +171,21 @@ class MoonShot(Game):
                 self.award(p, "wormhole")
                 self.moment(f"🌀 {p.name} swaps places with {r.players[leader].name}!", "gold", "whoosh")
                 msg += f" — 🌀 wormhole! Swapped places with {r.players[leader].name}"
+                steps.append(f"🌀 wormhole: swapped places with the leader {r.players[leader].name}" + (f" → {here}" if route["draft"] is None else "") + f" (they drop to {land})")
             else:
                 msg += " — 🌀 wormhole, but they're already in the lead"
+                steps.append("🌀 wormhole, but already in the lead: no swap")
         if route["draft"] is not None:
             msg += f" and 🌬️ slipstreamed up to {here}"
+            steps.append(f"🌬️ slipstream: 1–2 behind a rival, drafted up → {here}")
             self.moment(f"🌬️ {p.name} slipstreams to {here}!", "gold", "whoosh")
         if route["bumped"]:
             for i in route["bumped"]:
                 self.pos[i] = max(0, here - 3)
                 self.knocks[i] = "bump"
             msg += f" and 💥 bumped {' & '.join(r.players[i].name for i in route['bumped'])} back to {max(0, here - 3)}"
+            steps.append(f"💥 bump: landed on {' & '.join(r.players[i].name for i in route['bumped'])}, they drop back 3 to {max(0, here - 3)}")
+        self.flight = {"by": p.id, "steps": steps}
         r.add_log(msg + ".", "question")
         if self.pos[p.id] >= self.goal:
             self.pos[p.id] = self.goal
@@ -230,6 +239,7 @@ class MoonShot(Game):
             "goal": self.goal, "seats": self.seats, "turnsLeft": self.limit() - self.turns if self.solo() else None, "pos": self.pos, "shields": self.shields,
             "tiles": {str(k): v for k, v in self.tiles.items()}, "fuel": self.fuel, "dice": self.dice,
             "knocks": getattr(self, "knocks", {}),
+            "flight": getattr(self, "flight", None), "slip": self.s.get("slip", True), "bump": bool(self.s.get("bump")),
             "preview": preview, "rolls": rolls, "tileText": TILE_TEXT,
         }}
 

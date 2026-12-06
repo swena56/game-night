@@ -20,7 +20,9 @@ UI.moonshot = (() => {
         <li>💥 <b>Double 1s</b> crash you back to the start (a 🛡️ shield saves you).</li>
         <li>🛡️ Other doubles give a shield (max 2).</li>
         <li>Stop on ⭐ +5 · ☄️ −5 · 🌀 swap with the leader.</li>
-      </ul></div>`;
+      </ul>
+      <p class="hint left" id="msLegend"></p>
+      <div id="msFlight" class="ms-flight" aria-live="polite" hidden></div></div>`;
     track = main.querySelector('.moon-track');
     $('msRoll').onclick = () => ctx.quiet(ctx.act('roll'));
     $('msBank').onclick = () => ctx.quiet(ctx.act('bank'));
@@ -41,8 +43,19 @@ UI.moonshot = (() => {
         if (i % 10 === 9 && i < m.goal) cell.classList.add(row % 2 ? 'turn-l' : 'turn-r');  // the route bends up here
         cell.append(ctx.el('span', 'num', i === 0 ? '🌍' : i === m.goal ? '🌕' : TILE[m.tiles[i]] ?? i));
         cell.append(ctx.el('div', 'rockets'));
+        // #2371 every square says what it is in words, not just by colour
+        const what = i === 0 ? 'Earth, the start' : i === m.goal ? 'the moon, the finish' : m.tiles[i] ? (m.tileText?.[m.tiles[i]] ?? m.tiles[i]) : 'empty';
+        cell.title = `Square ${i}: ${what}`; cell.setAttribute('aria-label', cell.title); cell.setAttribute('role', 'img');
         track.append(cell);
       }
+    }
+    // #2371 the legend in words, and the last flight's effects in the order they applied
+    $('msLegend').textContent = `Squares: ⭐ star = +5 · ☄️ meteor = −5 (a 🛡️ shield blocks it) · 🌀 wormhole = swap with the leader${m.slip !== false ? ' · 🌬️ stop 1–2 behind a rival to slipstream onto their square' : ''}${m.bump ? ' · 💥 land on a rival to send them back 3' : ''}. Effects apply in that order.`;
+    const fl = $('msFlight');
+    fl.hidden = !m.flight;
+    if (m.flight) {
+      const who = ctx.player(m.flight.by)?.name ?? '?';
+      fl.replaceChildren(ctx.el('b', '', `Last flight: ${who}`), ...m.flight.steps.map((t, k) => ctx.el('div', 'hint left', `${k + 1}. ${t}`)));
     }
     const cells = track.children;
     const before = Kit.snap(track);  // where each rocket was, so a move flies cell to cell

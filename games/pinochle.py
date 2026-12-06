@@ -230,6 +230,15 @@ class Pinochle(TrickGame):
             self.moment(f"🧹 {self.side_name(rw)} romp home with {took[rw]} tricks: +20!", "gold", "sweep")
         for s in (0, 1):
             self.score[s] += gain[s]
+        # #2248 the meld each player declared, then each side's sum
+        for k in range(4):
+            m, what = self.melds[k]
+            if m:
+                self.recap_line(f"💍 {self.nm(k)} {m}: {', '.join(what)}")
+        for s_ in (0, 1):
+            note = "" if s_ == bs else (" (meld lost: no trick taken)" if not took[s_] and meld[s_] else "")
+            self.recap_line(f"{'🙋 ' if s_ == bs else ''}{self.side_name(s_)}: meld {meld[s_]} + counters {cnt[s_]} ({took[s_]} tricks){note} → {gain[s_]:+d}"
+                            + (f" (bid {self.bid}: {'made' if made else 'set'})" if s_ == bs else ""))
         text = (f"✅ {self.side_name(bs)} make {meld[bs]}+{cnt[bs]} on a bid of {self.bid}" if made
                 else f"❌ {self.side_name(bs)} go set: {meld[bs]}+{cnt[bs]} of {self.bid}") + romp
         self.result = text
@@ -275,6 +284,13 @@ class Pinochle(TrickGame):
         if i is None:
             return t
         if self.melds and self.stage == "play":
+            # #2249 the bid, the bidders' meld and how many of the 25 trick points they still need (counted so far: public)
+            bs = self.bidder % 2
+            meld_b = self.melds[bs][0] + self.melds[bs + 2][0]
+            got = sum(1 for k in (bs, bs + 2) for c in self.won[k] if rank(c) in "ATK")
+            need = max(0, self.bid - meld_b - got)
+            t["scores"]["hint"] += (f" · Bid {self.bid}: {self.side_name(bs)} meld {meld_b} + {got} counters so far"
+                                    + (f", {need} more of the trick points needed." if need else ", enough if they take a trick." if not any(self.tricks[k] for k in (bs, bs + 2)) else ", made."))
             m, what = self.melds[i]
             t["note"] = f"Your meld: {m}" + (f" ({', '.join(what)})" if what else "") + "."
         if self.room.turn != p.id:

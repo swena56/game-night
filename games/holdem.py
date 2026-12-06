@@ -349,6 +349,7 @@ class Holdem(Game):
             self.shown = {i: {"cards": self.pl(i).g.cards, "hand": describe(self.pl(i).g.cards + self.board)} for i in live}
             puts = {i: self.pl(i).g.put for i in self.in_hand}
             prev, paid, returned = 0, 0, {}
+            pot_lines = []   # #2396 each pot: its size, who could win it, who did, and any odd chip
             levels = sorted({puts[i] for i in live})
             for li, lvl in enumerate(levels):
                 layer = sum(min(v, lvl) - min(v, prev) for v in puts.values())
@@ -368,6 +369,11 @@ class Holdem(Game):
                 order = sorted(winners, key=lambda i: (self.seats.index(i) - self.dealer - 1) % len(self.seats))
                 for k, i in enumerate(order):
                     winnings[i] += share + (1 if k < odd else 0)
+                label = "Main pot" if not pot_lines else f"Side pot {len(pot_lines)}"
+                nm = lambda i: self.pl(i).name
+                pot_lines.append(f"{label} {layer:,} (in it: {', '.join(nm(i) for i in eligible)}) → "
+                                 + (nm(winners[0]) if len(winners) == 1 else f"split {' & '.join(nm(i) for i in order)}, {share:,} each"
+                                    + (f", odd chip{'s' if odd > 1 else ''} to {', '.join(nm(i) for i in order[:odd])}" if odd else "")))
                 paid += layer
                 prev = lvl
             said = {i: in_words(self.shown[i]["hand"]) for i in live}
@@ -375,6 +381,8 @@ class Holdem(Game):
                      for i, v in winnings.items() if v - returned.get(i, 0)]
             parts += [f"{self.pl(i).name} gets {v:,} back" for i, v in returned.items()]
             self.result = "; ".join(parts) + "."
+            if len(pot_lines) > 1 or any("split" in x for x in pot_lines):
+                self.result += " " + " · ".join(pot_lines) + "."
         self.winners = [i for i, v in winnings.items() if v - (returned.get(i, 0) if len(live) > 1 else 0) > 0]
         self.best5 = []
         if len(live) > 1 and self.winners:

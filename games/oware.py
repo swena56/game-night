@@ -146,10 +146,12 @@ class Oware(Undo, Game):
         self.sow(p, pit)
 
     def undo_state(self):
-        return self.state, self.last
+        return self.state, self.last, len(getattr(self, "trail", []))
 
     def undo_restore(self, state):
-        self.state, self.last = state
+        self.state, self.last = state[0], state[1]
+        if len(state) > 2:
+            self.trail = getattr(self, "trail", [])[:state[2]]
 
     def sow(self, p, pit):
         self.snapshot(p)
@@ -158,11 +160,14 @@ class Oware(Undo, Game):
         seeds = self.state[0][pit]
         new = apply(self.state, me, pit, self.caps())
         took = new[1][me] - before
-        sown, _ = sow(self.state[0], pit)
+        sown, end = sow(self.state[0], pit)
         captured = [j for j in side(1 - me) if sown[j] and not new[0][j]]
         hot = [j for j in captured if sown[j] == 4]   # only possible with 🌶️ on
         self.state = new
         self.last = [pit, captured, seeds]  # the client replays the sowing from these
+        # #2333 the game for the after-game review: who sowed which pit, where it ended, what was captured (🌶️ fours too)
+        self.trail = [*getattr(self, "trail", []), {"by": me, "pit": pit, "seeds": seeds, "end": end, "captured": captured,
+                                                    "took": took, "hot": hot, "pits": list(new[0]), "stores": list(new[1])}]
         num = pit + 1 if me == 0 else pit - 5
         self.room.add_log(f"🌰 {p.name} sows {seeds} from pit {num}" + (f" and captures {took}!" if took else "."),
                           "power" if took else "question")
@@ -209,6 +214,7 @@ class Oware(Undo, Game):
             "legal": legal(self.state, i) if mine and i is not None else [],
             "goal": half(self.state) + 1, "caps": list(self.caps()), "quiet": self.state[2], "quietLimit": QUIET_LIMIT,
             "undo": self.undo_view(p),
+            "trail": getattr(self, "trail", None) if self.room.phase != "playing" else None,
         }}
 
     def bot_turn(self, p):

@@ -16,7 +16,7 @@ UI.oware = (() => {
       <div class="ow-store" id="owMine"><b></b><small>You</small></div></div>
       <button id="owPreviewToggle" class="ow-preview-toggle" type="button" aria-pressed="false">🔍 Preview sow</button>
       <p id="owHint" class="hint"></p><div id="owUndo" class="row center"></div>`;
-    side.innerHTML = `<div class="panel"><div id="owSeats"></div>
+    side.innerHTML = `<div class="panel"><div id="owSeats"></div><div id="owReview" class="ow-review" hidden></div>
       <p class="hint left">Seeds travel counter-clockwise: along your row to the right, then back along the top.
       Your captures go in the store on the right (gold). On touch screens, turn on Preview sow, then tap a pit to inspect it; tap the same pit again to play.</p></div>`;
     $('owPreviewToggle').onclick = () => {
@@ -76,9 +76,35 @@ UI.oware = (() => {
     return drops;
   }
 
+  // #2333 after the game: step through every sow; the board shows that move's sowing (animated when motion is on),
+  // its last pit and the captured run, with 🌶️ fours named when Hot pits is on
+  let step = null, stepGame = null;
+  function reviewed(o0) {
+    if (S.phase === 'playing' || !o0.trail?.length) { step = null; return o0; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return o0;
+    const m = o0.trail[step - 1];
+    return { ...o0, pits: m.pits, stores: m.stores, last: [m.pit, m.captured, m.seeds], legal: [] };
+  }
+  function reviewBar(o0) {
+    const box = $('owReview'); if (!box) return;
+    box.hidden = S.phase === 'playing' || !o0.trail?.length;
+    if (box.hidden) return;
+    const N = o0.trail.length, at = step ?? N, m = o0.trail[at - 1];
+    const go = (k) => { step = Math.max(1, Math.min(N, k)); if (step === N) step = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const b = ctx.el('button', 'ghost-btn', label); b.title = b.ariaLabel = title; b.disabled = off; b.onclick = () => go(k); return b; };
+    const pitNo = (j) => (j < 6 ? j + 1 : j - 5);
+    const who = ctx.player(o0.seats[m.by])?.name ?? '?';
+    const say = `Move ${at} of ${N}: ${who} sows ${m.seeds} from pit ${pitNo(m.pit)}, ending in ${m.end < 6 === m.pit < 6 ? 'their own' : 'the rival'} pit ${pitNo(m.end)}`
+      + (m.took ? ` and captures ${m.took} from pit${m.captured.length > 1 ? 's' : ''} ${m.captured.map(pitNo).join(', ')}` : '') + (m.hot?.length ? ` (🌶️ ${m.hot.length} pit${m.hot.length > 1 ? 's' : ''} of 4)` : '') + '.';
+    const line = ctx.el('p', 'hint left', say); line.setAttribute('aria-live', 'polite');
+    box.replaceChildren(ctx.el('b', '', '🔁 Review'), btn('⏮', 'First move', 1, at === 1), btn('◀', 'Back a move', at - 1, at === 1), btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N), line);
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const o = S.oware, me = o.me ?? 0, legal = new Set(o.legal);
+    const o = reviewed(S.oware), me = o.me ?? 0, legal = new Set(o.legal);
+    reviewBar(S.oware);
     // the viewer's row runs left to right along the bottom; the rival's runs right to left on top
     const bottom = me === 0 ? [0, 1, 2, 3, 4, 5] : [6, 7, 8, 9, 10, 11];
     const top = (me === 0 ? [6, 7, 8, 9, 10, 11] : [0, 1, 2, 3, 4, 5]).reverse();

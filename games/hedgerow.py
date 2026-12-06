@@ -57,6 +57,8 @@ class Hedgerow(Game):
         self.cut = set()
         self.last = None
         self.ply = 0
+        self.trail = []
+        self.start_seats = {p.id: [list(p.g.pos), p.g.hedges, p.g.hop, self.dist(p.g.side, p.g.pos)] for p in seated}
         self.room.add_log(f"🌿 A {n}×{n} garden, {each} hedges each. {seated[0].name} sets off first.", "big")
         self.room.begin_turn(seated[0].id)
 
@@ -250,6 +252,7 @@ class Hedgerow(Game):
         if how == "hop":
             self.moment(f"🐇 {p.name} hops through the hedge!", "cool", "whoosh")
         if self.at_goal(p.g.side, cell):
+            self.snap()
             return self.room.finish(p, f"🏆 {p.name} makes it across the garden and wins!")
         self.next_turn()
 
@@ -270,7 +273,13 @@ class Hedgerow(Game):
             self.moment(f"🌀 {p.name}: +{gain} steps the long way round", "gold", "tag")
         self.next_turn()
 
+    def snap(self):
+        """#2261 the board after this ply, for the after-game review."""
+        self.__dict__.setdefault("trail", []).append({"last": self.last, "nh": len(self.hedges),
+                      "seats": {q.id: [list(q.g.pos), q.g.hedges, q.g.hop, self.dist(q.g.side, q.g.pos)] for q in self.racers()}})
+
     def next_turn(self):
+        self.snap()
         self.ply += 1
         if self.ply >= PLY_CAP:
             ranked = sorted(self.racers(), key=lambda q: self.dist(q.g.side, q.g.pos))
@@ -305,6 +314,8 @@ class Hedgerow(Game):
             seats.append({"id": pid, "seat": i, "side": q.g.side, "pos": list(q.g.pos), "hedges": q.g.hedges, "hop": q.g.hop,
                           "dist": self.dist(q.g.side, q.g.pos), "out": bool(q.eliminated)})
         out = {"n": self.n, "seats": seats, "hedges": self.hedges, "last": self.last, "ply": self.ply}
+        if self.room.phase == "over" and getattr(self, "trail", None):
+            out["trail"], out["start"] = self.trail, getattr(self, "start_seats", None)
         mine = self.room.players.get(p.id) if p.id in self.seats else None
         if mine and self.room.phase == "playing":
             others = {q.g.pos for q in self.racers() if q is not mine}

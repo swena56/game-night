@@ -167,6 +167,10 @@ UI.yacht = (() => {
           b.classList.toggle('filled', !open);
         } else td.textContent = v == null ? '' : String(v);
       }
+      // #2276 once the game is over, each category's best score is marked, so the cards compare row by row
+      const cells = [...tr.querySelectorAll('td[data-id]')], vals = cells.map((td) => y.cards[td.dataset.id]?.[cat] ?? -1);
+      const top = Math.max(...vals);
+      cells.forEach((td, k) => td.classList.toggle('ya-top', S.phase === 'over' && seats.length > 1 && top > 0 && vals[k] === top));
     }
     filledSeen = filledNow || new Set(); filledNow = null;
     // ⭐ the smartest open box for this roll (points above the box's average, so a 22 in Choice isn't always the play);

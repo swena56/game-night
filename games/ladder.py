@@ -13,6 +13,7 @@ ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 REVEAL_SECS = 7
 PAR = {3: (3, 5), 4: (4, 6), 5: (4, 7)}   # the everyday-word ladder lengths a puzzle may have
 FINISH, OVER_PAR, FIRST, HINT = 10, 2, 5, 3
+PRACTICE_SECS = 3600   # 🧪 practice: effectively no clock
 CLEAN = 3  # 🧼 bonus for a climb at or under par with no undo, hint or peek
 PEEK = 1  # 🔎 shows which letter to change next, for a point
 BOT = {  # chance each step heads the right way, and seconds per step
@@ -74,7 +75,7 @@ class Ladder(Game):
         "Everyone gets the same two words. Climb from the top word to the bottom one.",
         "Each step changes exactly one letter and must be a real word: COLD → CORD → CARD → WARD → WARM.",
         f"Par is the shortest ladder of everyday words. Finishing scores {FINISH}, minus {OVER_PAR} for every step over par; the first to finish gets +{FIRST}.",
-        f"Stuck? ↩ takes back a step for free, 🔎 shows which letter to change next for {PEEK} point, and 💡 fills in the next step for {HINT} points.",
+        f"Stuck? ↩ takes back a step for free, 🔎 shows which letter to change next for {PEEK} point, and 💡 fills in the next step for {HINT} points (paid even if you don't finish).",
         "Most points after the last ladder wins. Alone, finish every ladder to win.",
         f"🧼 Clean climb: finish at or under par without taking back a step, or using 💡 or 🔎, for +{CLEAN}.",
         "With 🏃 Sprint on, the first player to the top cuts everyone else's clock to 15 seconds.",
@@ -91,7 +92,10 @@ class Ladder(Game):
         "daily": ("Puzzles", [(False, "🎲 Random"), (True, "📅 Today's ladders (UTC; the same everywhere)")], False),
         "clean": ("🧼 Clean climb bonus", [(True, f"On: +{CLEAN} for par or better with no undo or hints"), (False, "Off")], True),
         "sprint": ("🏃 Sprint", [(False, "Off"), (True, "On: the first to finish cuts everyone else to 15 s")], False),
+        # #2288 explore a ladder at your own pace: no clock, no score, free 🔎 and 💡 (its records are kept apart)
+        "practice": ("🧪 Practice", [(False, "Off"), (True, "On: untimed, no score, free 🔎 and 💡")], False),
     }
+    record_defaults = {"practice": False}
     badges = {**Game.badges, "par": ("⛳", "On par", "Climb a ladder in par steps with no hints or peeks"),
               "eagle": ("🦅", "Under par", "Climb a ladder in fewer steps than par")}
 
@@ -105,6 +109,7 @@ class Ladder(Game):
         # 📅 daily: the puzzles come from the date alone, so every room plays the same ladders today
         today = time.strftime("%Y-%m-%d", time.gmtime())
         self.prng = random.Random(f"ladder {today} {self.n_len}") if self.s.get("daily") else rng
+        self.day = today
         self.ids = []
         self.round = 0
         self.solo = len(seated) == 1
@@ -163,9 +168,10 @@ class Ladder(Game):
         self.undos = {}     # pid -> steps taken back this round
         self.peek = {}      # pid -> [word, spot]: the letter of `word` to change next
         self.gained = {}
+        self.why = {}
         self.stage = "climb"
         self.t0 = self.now()
-        self.end = self.t0 + self.s["secs"]
+        self.end = self.t0 + (PRACTICE_SECS if self.s.get("practice") else self.s["secs"])
         self.plans = []
         for p in self.live():
             if p.bot:
@@ -289,6 +295,7 @@ class Ladder(Game):
             if nxt is None:   # the ladder doubled back on itself: undo to get unstuck
                 raise GameError("No way on from here without repeating — take a step back.")
             self.hints[p.id] = self.hints.get(p.id, 0) + 1
+            p.g.hints_used = getattr(p.g, "hints_used", 0) + 1   # #2424 for the daily result card
             self.add_step(p, nxt)
         elif kind == "peek":
             self.require_hints()
@@ -301,6 +308,7 @@ class Ladder(Game):
             spot = next(i for i, (x, y) in enumerate(zip(path[-1], nxt)) if x != y)
             self.peek = {**peek, p.id: [path[-1], spot]}
             self.peeks = {**getattr(self, "peeks", {}), p.id: getattr(self, "peeks", {}).get(p.id, 0) + 1}
+            p.g.peeks_used = getattr(p.g, "peeks_used", 0) + 1
         else:
             raise GameError("Unknown action.")
 
@@ -317,9 +325,20 @@ class Ladder(Game):
                  and not getattr(self, "peeks", {}).get(p.id) and not getattr(self, "undos", {}).get(p.id))
         pts += CLEAN if clean else 0
         pts = max(0, pts - HINT * self.hints.get(p.id, 0) - PEEK * getattr(self, "peeks", {}).get(p.id, 0))
+        if self.s.get("practice"):
+            pts, first, clean = 0, False, False   # 🧪 practice: nothing scores
         p.g.score += pts
         p.g.finished += 1
         self.gained[p.id] = pts
+        # #2260 the score in parts, for the side-by-side review
+        over = max(0, steps - self.par)
+        helps = HINT * self.hints.get(p.id, 0) + PEEK * getattr(self, "peeks", {}).get(p.id, 0)
+        self.__dict__.setdefault("why", {})[p.id] = (
+            [f"{steps} steps (par {self.par})", f"finish +{FINISH}"] + ([f"{over} over par −{OVER_PAR * over}"] if over else [])
+            + ([f"🥇 first +{FIRST}"] if first else []) + ([f"🧼 clean +{CLEAN}"] if clean else [])
+            + ([f"help −{helps}"] if helps else []) + [f"= {pts}"])
+        if self.s.get("practice"):
+            self.why[p.id] = [f"{steps} steps (par {self.par})", "🧪 practice: no score"]
         self.plans = [x for x in self.plans if x[1] != p.id]
         extra = (f", {steps - self.par} over par" if steps > self.par else
                  f", {self.par - steps} under par" if steps < self.par else ", on par!")
@@ -330,7 +349,9 @@ class Ladder(Game):
             self.moment(f"🏁 {p.name} topped out first!", "cool", "tag")
         if steps < self.par:
             self.moment(f"🦅 {p.name}: {self.par - steps} under par!", "gold", "fanfare")
-        if steps < self.par:
+        if self.s.get("practice"):
+            pass
+        elif steps < self.par:
             self.award(p, "eagle")
         elif steps == self.par and not self.hints.get(p.id) and not getattr(self, "peeks", {}).get(p.id):
             self.award(p, "par")
@@ -353,6 +374,15 @@ class Ladder(Game):
                 break
             self.solution.append(nxt)
         for p in self.live():
+            if p.id not in self.done:
+                # #2423 help still costs when the ladder isn't finished (taken from points already earned)
+                cost = HINT * self.hints.get(p.id, 0) + PEEK * getattr(self, "peeks", {}).get(p.id, 0)
+                paid = 0 if self.s.get("practice") else min(cost, p.g.score)
+                if paid:
+                    p.g.score -= paid
+                    self.gained[p.id] = -paid
+                    self.__dict__.setdefault("why", {})[p.id] = ["didn't finish", f"help −{paid}"]
+                    self.room.add_log(f"💡 {p.name} pays {paid} for help on an unfinished ladder.")
             self.gained.setdefault(p.id, 0)
         self.room.add_log(f"🧗 One shortest ladder: {' → '.join(self.solution)}")
         self.stage = "reveal"
@@ -405,12 +435,17 @@ class Ladder(Game):
             "path": self.paths.get(p.id, [self.start_word]),
             "done": p.id in self.done,
             "playing": p.id in self.ids and not p.eliminated,
-            "left": max(0.0, self.end - self.now()), "secs": self.s["secs"] if self.stage == "climb" else REVEAL_SECS,
+            "left": max(0.0, self.end - self.now()), "secs": (PRACTICE_SECS if self.s.get("practice") else self.s["secs"]) if self.stage == "climb" else REVEAL_SECS,
+            "practice": bool(self.s.get("practice")),
+            # #2424 a spoiler-free daily result to share: no words, no paths
+            "share": (f"🧗 Word Ladder 📅 {getattr(self, 'day', '')} UTC · {self.n_len} letters · {p.g.finished}/{self.s['rounds']} climbed · "
+                      f"{p.g.score} pts · 💡{getattr(p.g, 'hints_used', 0)} 🔎{getattr(p.g, 'peeks_used', 0)}")
+            if self.s.get("daily") and self.room.phase == "over" and hasattr(p.g, "finished") else None,
             "progress": {pid: [len(path) - 1, pid in self.done] for pid, path in self.paths.items()},
             "solo": self.solo,
             "peek": next((x[1] for x in [getattr(self, "peek", {}).get(p.id)] if x and x[0] == self.paths.get(p.id, [self.start_word])[-1]), None),
             "reveal": None,
         }
         if reveal:
-            out["reveal"] = {"paths": self.paths, "solution": getattr(self, "solution", []), "gained": self.gained}
+            out["reveal"] = {"paths": self.paths, "solution": getattr(self, "solution", []), "gained": self.gained, "why": getattr(self, "why", {})}
         return {"ladder": out}

@@ -62,7 +62,9 @@ UI.brickblitz = (() => {
     f.left = f.bricks.filter((b) => !['s', 'w', 't'].includes(b.kind)).length;
     f.balls = [{ x: f.px, y: PAD_Y + 0.4, vx: 0, vy: 0, stuck: true }];
     f.drops = [];
+    f.respawn = 0;   // #1518 a ball lost as the level cleared mustn't replace the new level's ball 1.1 s later
     f.colorBroken = {};
+    f.enterAt = performance.now();   // #1537 the rows drop in, top row first
     gl?.build(f);
     showLevelCard(f, n);
   }
@@ -118,8 +120,14 @@ UI.brickblitz = (() => {
       b.since = (b.since || 0) + dt;
       if (b.since > STUCK_SECS) { b.since = STUCK_SECS - 3; b.vy = -Math.abs(b.vy); b.vx += (Math.random() - 0.5) * 0.5 * s; }
       b.x += b.vx * dt; b.y += b.vy * dt;
+      // #1536 shallow rail-to-rail bouncing: each wall hit in a row without anything else steepens the ball
+      const wallHit = b.x < -FW / 2 + BALL_R || b.x > FW / 2 - BALL_R;
       if (b.x < -FW / 2 + BALL_R) { b.x = -FW / 2 + BALL_R; b.vx = Math.abs(b.vx); }
       if (b.x > FW / 2 - BALL_R) { b.x = FW / 2 - BALL_R; b.vx = -Math.abs(b.vx); }
+      if (wallHit) {
+        b.walls = (b.walls || 0) + 1;
+        if (b.walls >= 2 && Math.abs(b.vy) < 0.5 * s) { const vy = Math.sign(b.vy || 1) * Math.min(0.6, 0.32 + 0.08 * b.walls) * s; b.vy = vy; b.vx = Math.sign(b.vx) * Math.sqrt(s * s - vy * vy); }
+      }
       if (b.y > FH - BALL_R) { b.y = FH - BALL_R; b.vy = -Math.abs(b.vy); }
       // #2162.12 portals: in one, out of the other, same speed and heading
       if (portalsOn(f.level) && !f.portalCool) for (let i = 0; i < 2; i++) {
@@ -130,7 +138,7 @@ UI.brickblitz = (() => {
       for (const cx of f.mirror ? [f.px, -f.px] : [f.px]) {
         if (b.vy < 0 && b.y - BALL_R <= PAD_Y + PAD_H / 2 && b.y > PAD_Y - PAD_H && Math.abs(b.x - cx) <= half + BALL_R) {
           const k = Math.max(-1, Math.min(1, (b.x - cx) / half)), a = k * 1.08;
-          b.vx = s * Math.sin(a); b.vy = s * Math.cos(a); b.y = PAD_Y + PAD_H / 2 + BALL_R; b.since = 0;
+          b.vx = s * Math.sin(a); b.vy = s * Math.cos(a); b.y = PAD_Y + PAD_H / 2 + BALL_R; b.since = 0; b.walls = 0;
           // #795: the paddle's note climbs with the chain you bring back and with a faster ball
           ctx.sfx('bbpad', Math.min(1, f.chain / 12 + Math.max(0, s / f.speed - 1) * 1.5));
           f.chain = 0; gl?.bump();
@@ -199,7 +207,11 @@ UI.brickblitz = (() => {
       br.hp = fire ? br.hp - 2 : br.hp - (weak ? 3 : 1);
       if (weak) { banner('💥 Weak point!', 'gold'); ctx.sfx('rise', 8); }
       if (br.hp > 0) { f.score += weak ? 30 : 5; ctx.sfx('tick'); gl?.tint(br); return; }
-    } else br.hp = fire || f.pierce > 0 ? 0 : br.hp - 1;
+    } else {
+      // #1522 burning or piercing straight through a 2- or 3-hit brick still earns the hits it skipped
+      if ((fire || f.pierce > 0) && br.hp > 1 && Number.isFinite(br.hp)) f.score += 5 * (br.hp - 1);
+      br.hp = fire || f.pierce > 0 ? 0 : br.hp - 1;
+    }
     if (br.hp > 0) { f.score += 5; ctx.sfx('tick'); gl?.tint(br); return; }
     if (ball) ball.since = 0;
     br.alive = false;
@@ -213,8 +225,11 @@ UI.brickblitz = (() => {
     const multi = f.balls.filter((b) => !b.stuck).length >= 2;
     const gain = pts(f.level, f.chain) * (inFinale() ? 2 : 1) + (multi ? 5 * f.level : 0); f.score += gain;
     // #2162.16 a multiball chain sounds (and pops) its own way
-    if (multi) { ctx.sfx('pickup'); popAt(f, br, `🔮+${gain}`, '#c58bff'); }
-    else ctx.sfx(f.chain >= 6 ? 'rise' : 'pop', Math.min(f.chain, 12));
+    // #1534 one brick sound per 45 ms: a fireball clearing a row in one frame would otherwise clip
+    const tS = performance.now(), loud = tS - (f.sfxAt || 0) > 45;
+    if (loud) f.sfxAt = tS;
+    if (multi) { if (loud) ctx.sfx('pickup'); popAt(f, br, `🔮+${gain}`, '#c58bff'); }
+    else if (loud) ctx.sfx(f.chain >= 6 ? 'rise' : 'pop', Math.min(f.chain, 12));
     // #2162.5 the last brick of a colour group, broken in a chain of 3+: a colour bonus
     if (br.kind === 'n') {
       const grp = br.hp0, rest = f.bricks.some((o) => o.alive && o.kind === 'n' && o.hp0 === grp);
@@ -224,7 +239,7 @@ UI.brickblitz = (() => {
     gl?.kill(br);
     if (f.chain === 8 || f.chain === 15) banner(`🔗 ${f.chain}-brick chain! ×${Math.min(3, 1 + 0.25 * f.chain).toFixed(1)}`, 'gold');
     if (br.kind === 'g') { const kinds = Object.keys(POWER); f.drops.push({ x: br.x, y: br.y, kind: kinds[Math.floor(Math.random() * kinds.length)] }); }
-    if (br.kind === 'x' && S.brickblitz.pranks) { ctx.quiet(ctx.act('prank')); banner('🃏 Prank sent!', 'cool'); }
+    if (br.kind === 'x' && S.brickblitz.pranks) { ctx.quiet(ctx.act('prank', { level: f.level })); banner('🃏 Prank sent!', 'cool'); }
   }
 
   function burst(f, br) {
@@ -241,6 +256,8 @@ UI.brickblitz = (() => {
     if (kind === 'pierce') { f.pierce = 5; ctx.sfx('pickup'); banner(`${icon} ${label}`, 'good'); return; }
     if (kind === 'net') { f.net = true; ctx.sfx('pickup'); banner(`${icon} ${label}`, 'good'); return; }
     if (kind === 'multi') {
+      // #1521 a ball still held on the paddle goes too, so the extra balls aren't flying while it sits there
+      for (const b of f.balls) if (b.stuck) { const sp = ballSpeed(f); b.stuck = false; b.held = 0; b.vx = 0; b.vy = sp; b.since = 0; }
       const src = f.balls.find((b) => !b.stuck) || f.balls[0];
       if (src) for (const a of [-0.5, 0.5]) f.balls.push({ x: src.x, y: Math.max(src.y, PAD_Y + 0.5), vx: ballSpeed(f) * Math.sin(a), vy: ballSpeed(f) * Math.cos(a), stuck: false });
     } else if (kind === 'shield') {
@@ -427,8 +444,10 @@ UI.brickblitz = (() => {
       renderer.setSize(w, h, false); camera.aspect = w / h;
       camera.updateProjectionMatrix();
       // Fit the raised rails as well as the playfield, including on narrow screens.
+      // #1535 on a touch screen leave a strip under the paddle for the thumb, so it doesn't cover the ball
+      const gutter = matchMedia?.('(pointer: coarse)')?.matches ? -2.8 : -1.1;
       const corners = [-FW / 2 - 0.42, FW / 2 + 0.42].flatMap(x =>
-        [-1.1, FH + 0.3].flatMap(y => [0, 0.6].map(z => at(x, y, z))));
+        [gutter, FH + 0.3].flatMap(y => [0, 0.6].map(z => at(x, y, z))));
       // a tall phone stage looks down more steeply, so the far end isn't squeezed into a thin strip (#632)
       const lean = 11.2 * Math.min(1, Math.max(0.32, (camera.aspect - 0.45) / 0.6));
       let scale = 1;
@@ -494,6 +513,12 @@ UI.brickblitz = (() => {
       bump() { bumpT = 0.12; },
       draw(f, dt) {
         for (const br of f.bricks) if ((br.slide || br.shift || br.target) && br.alive && br.mesh) { br.mesh.position.x = br.x; if (br.shift) br.mesh.position.y = br.warn ? 0.45 : 0.25; }
+        // #1537 a new level's bricks drop in, row by row from the top, over about half a second
+        const sinceIn = f.enterAt ? performance.now() - f.enterAt : 1e9;
+        if (sinceIn < 700 && window.motionOK?.() !== false) for (const br of f.bricks) if (br.mesh && br.alive) {
+          const u = Math.min(1, Math.max(0, (sinceIn - Math.max(0, br.r) * 45) / 200)), e = 1 - (1 - u) * (1 - u);
+          br.mesh.position.y = 0.25 + 3 * (1 - e);
+        }
         for (const br of f.bricks) if (br.kind === 'b' && br.mesh?.userData.weak) br.mesh.userData.weak.position.x = weakX();
         // #2162.4 switched-off steel goes see-through
         const sm = mat('s'), gh = active(f, 'ghost'); if (sm.transparent !== gh) { sm.transparent = gh; sm.needsUpdate = true; } sm.opacity = gh ? 0.22 : 1;
@@ -505,7 +530,7 @@ UI.brickblitz = (() => {
         const w = padW(f);
         bumpT = Math.max(0, bumpT - dt);
         paddle.scale.set(w, 1, 1); paddle.position.copy(at(f.px, PAD_Y, 0.21 - bumpT));
-        const padColor = active(f, 'shrink') ? 0xff5050 : active(f, 'wide') ? 0x7dffb0 : 0x58c7ff;
+        const padColor = active(f, 'shrink') && active(f, 'wide') ? 0xffd23f : active(f, 'shrink') ? 0xff5050 : active(f, 'wide') ? 0x7dffb0 : 0x58c7ff;   // #1523 both: amber
         paddle.material.emissive.setHex(padColor); padGlow.color.setHex(padColor); padGlow.position.copy(at(f.px, PAD_Y, 0.8));
         ends.forEach((m, i) => { m.rotation.z = Math.PI / 2; m.position.copy(at(f.px + (i ? 1 : -1) * (w / 2 - 0.1), PAD_Y, 0.21 - bumpT)); });
         shieldMesh.visible = !!f.shield;
@@ -548,13 +573,19 @@ UI.brickblitz = (() => {
         const k = 1 - Math.exp(-dt * 4);
         fogNear += ((fogOn ? dMid : 900) - fogNear) * k; fogFar += ((fogOn ? dTop + 0.5 : 901) - fogFar) * k;
         scene.fog.near = fogNear; scene.fog.far = Math.max(fogNear + 0.5, fogFar);
-        if (f.balls[0]) glow.position.copy(at(f.balls[0].x, f.balls[0].y, 0.8));
+        // #1532 no ball in play (waiting for the respawn): the light rests over the paddle, dimmed
+        if (f.balls[0]) { glow.position.copy(at(f.balls[0].x, f.balls[0].y, 0.8)); glow.intensity = glow.userData.i0 ?? (glow.userData.i0 = glow.intensity); }
+        else { glow.position.copy(at(f.px, PAD_Y + 0.4, 0.8)); glow.intensity = (glow.userData.i0 ?? (glow.userData.i0 = glow.intensity)) * 0.3; }
         pool(drops, dropGroup, () => {
           const m = new T.Mesh(dropGeo, dropMat('wide'));
           const sp = new T.Sprite(spriteMat('wide')); sp.scale.setScalar(0.6); sp.position.y = 0.55; m.add(sp); m.userData.sp = sp;   // #780: says which power-up
           return m;
         }, f.drops.length);
-        f.drops.forEach((d, i) => { drops[i].material = dropMat(d.kind); drops[i].userData.sp.material = spriteMat(d.kind); drops[i].position.copy(at(d.x, d.y, 0.4)); drops[i].rotation.y += dt * 4; });
+        f.drops.forEach((d, i) => {
+          if (drops[i].userData.for !== d) { drops[i].userData.for = d; drops[i].rotation.set(0, 0, 0); d.t0 ??= performance.now(); }   // #1533 a reused drop starts square
+          drops[i].material = dropMat(d.kind); drops[i].userData.sp.material = spriteMat(d.kind);
+          drops[i].position.copy(at(d.x, d.y, 0.4 + 0.12 * Math.sin((performance.now() - d.t0) / 160))); drops[i].rotation.y += dt * 4;
+        });;
         pool(parts, partGroup, () => new T.Mesh(partGeo), f.parts.length);
         f.parts.forEach((p, i) => {
           const m = parts[i];
@@ -689,6 +720,8 @@ UI.brickblitz = (() => {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
     if (!F || !gl) return;
+    // #1526 a paused room: the match clock and the ball stand still here too
+    if (S?.paused) { const ms = dt * 1000; startAt += ms; endAt += ms; gl.draw(F, 0); hud(); return; }
     if (playing()) {
       const n = Math.max(1, Math.ceil(dt / (1 / 240)));
       for (let i = 0; i < n && !F.done; i++) step(F, dt / n);
@@ -775,7 +808,9 @@ UI.brickblitz = (() => {
     box.innerHTML = '';
     const liveBoard = board.map((b) => b.id === S.me?.id && F ? { ...b, score: F.score, level: F.level, left: F.left } : b);
     const top = Math.max(1, ...liveBoard.map((b) => b.score));
-    liveBoard.sort((a, b) => b.score - a.score).forEach((b, i) => {
+    // #1525 a Level Race ranks by levels cleared first (then bricks left, then score)
+    const race = S.brickblitz.goal > 0;
+    liveBoard.sort((a, b) => race ? (b.level - a.level) || ((a.left ?? 0) - (b.left ?? 0)) || (b.score - a.score) : b.score - a.score).forEach((b, i) => {
       const p = ctx.player(b.id);
       const mine = b.id === S.me?.id && F ? { score: F.score, level: F.level, left: F.left } : null;
       const score = mine ? mine.score : b.score;
@@ -830,15 +865,17 @@ UI.brickblitz = (() => {
       const p = press; press = null;
       if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 14 && performance.now() - p.t < 350) launch();
     });
-    stage.addEventListener('pointercancel', () => { press = null; });
+    stage.addEventListener('pointercancel', (e) => { press = null; if (e.pointerType !== 'mouse') pointerX = null; });
+    // #1519 a lifted finger stops steering, so the arrow keys aren't fought by its last position
+    stage.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') pointerX = null; });
     stage.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) pointerX = toX(e); });
     keyHandler = (e) => {
       if (e.target.closest?.('input, textarea')) return;
-      if (e.key === 'ArrowLeft' || e.key === 'a') { keys.l = true; pointerX = null; e.preventDefault(); }
-      else if (e.key === 'ArrowRight' || e.key === 'd') { keys.r = true; pointerX = null; e.preventDefault(); }
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.l = true; pointerX = null; e.preventDefault(); }   // #1520 A/D whatever the case
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.r = true; pointerX = null; e.preventDefault(); }
       else if (e.key === ' ' || e.key === 'ArrowUp') { launch(); e.preventDefault(); }
     };
-    keyUp = (e) => { if (e.key === 'ArrowLeft' || e.key === 'a') keys.l = false; if (e.key === 'ArrowRight' || e.key === 'd') keys.r = false; };
+    keyUp = (e) => { if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.l = false; if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.r = false; };
     addEventListener('keydown', keyHandler); addEventListener('keyup', keyUp);
     GL3.load().then(() => { three = 'ok'; }).catch(() => { three = 'no'; }).finally(() => {
       if (thisMount !== mountId || !stage?.isConnected) return;

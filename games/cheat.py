@@ -89,7 +89,8 @@ class Cheat(CardGame):
         self.known[loser] |= set(c["cards"])
         self.mine_in_pile = [[] for _ in range(self.n)]
         self.hands[loser].sort(key=SORT)
-        self.reveal = {"cards": c["cards"], "liar": lie, "caller": k, "seat": i, "loser": loser, "n": len(self.pile)}
+        self.reveal = {"cards": c["cards"], "liar": lie, "caller": k, "seat": i, "loser": loser, "n": len(self.pile),
+                       "said": word(c["n"], c["rank"])}   # #2346 the claim, beside the cards that were really played
         self.pile = []
         self.waiting = set()
         if lie:
@@ -278,7 +279,8 @@ class Cheat(CardGame):
         banner = None
         if rv:
             piles.append({"cards": rv["cards"], "fan": True, "glow": True,
-                          "label": f"{'🚨 CHEAT!' if rv['liar'] else '😇 Honest!'} {self.nm(rv['loser'])} takes {rv['n']}"})
+                          "label": (f"{self.nm(rv['seat'])} claimed “{rv['said']}” · " if rv.get("said") else "")
+                                   + f"{'🚨 CHEAT! (not all as claimed)' if rv['liar'] else '😇 Honest! (all as claimed)'} {self.nm(rv['loser'])} takes the pile of {rv['n']}"})
             banner = f"{'Caught!' if rv['liar'] else 'Truth!'}"
         else:
             piles.append({"cards": ["??"] * min(3, len(self.pile)), "count": len(self.pile), "label": "The pile"})

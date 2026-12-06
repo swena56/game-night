@@ -270,10 +270,13 @@ class Checkers(Undo, Game):
         if not moves_for(self.board, opp_side, self.flying()):
             if self.give():  # 🎁 giveaway: the side that can't move has got rid of everything, and wins
                 o = r.players[opp_id]
-                return r.finish(o, f"🎁 {o.name} wins Giveaway — no pieces or moves left!")
+                gone = not any(x and x.lower() == opp_side for row in self.board for x in row)
+                return r.finish(o, f"🎁 {o.name} wins Giveaway (reversed: running out wins) — " + ("no pieces left!" if gone else "no legal move left!"))
             if len(path) >= 4:
                 self.award(p, "triple")
-            return r.finish(p, f"🏆 {p.name} wins — {r.players[opp_id].name} has no moves left!")
+            # #2329 say which: every piece gone, or pieces left but all blocked
+            gone = not any(x and x.lower() == opp_side for row in self.board for x in row)
+            return r.finish(p, f"🏆 {p.name} wins — {r.players[opp_id].name} " + ("has no pieces left!" if gone else "has pieces left but no legal move!"))
         if self.quiet >= NO_PROGRESS_LIMIT:
             return r.finish(None, "🤝 Draw — 40 moves each with no capture or crowning.", draw=True)
         r.advance()

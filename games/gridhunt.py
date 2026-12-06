@@ -287,6 +287,11 @@ class GridHunt(Game):
         star = self.all[w] if path is None else self.star in path
         return value(w) * (2 if star else 1) * (2 if w in getattr(p.g, "late", ()) else 1)
 
+    def doubles(self, p, w):
+        """(⭐ star tile in the route, ⚡ found in the frenzy) for one of p's words."""
+        path = getattr(p.g, "word_paths", {}).get(w)
+        return [bool(self.all[w] if path is None else self.star in path), w in getattr(p.g, "late", ())]
+
     def points(self, w):
         return value(w) * (2 if self.all[w] else 1)
 
@@ -310,7 +315,9 @@ class GridHunt(Game):
             self.hunt_map(p)
         missed = sorted((w for w in self.all if not counts[w]), key=lambda w: (-len(w), w))[:8]
         self.results = {
-            "lists": {p.id: [[w, self.worth(p, w), counts[w] > 1] for w in sorted(p.g.words, key=lambda w: (-len(w), w))]
+            # #2259 [word, points, shared, ⭐ doubled, ⚡ frenzy doubled, the route it was traced on]
+            "lists": {p.id: [[w, self.worth(p, w), counts[w] > 1, *self.doubles(p, w), getattr(p.g, "word_paths", {}).get(w)]
+                             for w in sorted(p.g.words, key=lambda w: (-len(w), w))]
                       for p in live},
             "pts": {p.id: p.g.round_pts for p in live},
             "missed": [[w, self.points(w)] for w in missed],

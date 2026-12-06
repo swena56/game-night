@@ -19,7 +19,11 @@ g.spoons = 2
 view = g.view(players[1])['spoons']
 assert view['spoonCount'] == 2 and '2 spoons left' in view['banner']
 assert view['waiting'] == [] and all('🥄' not in seat['tags'] for seat in view['info'])
-assert view['mine'] and view['turnText'] == '🥄 GRAB A SPOON!'
+# #194 quiet (the default): the Grab button stays plain and nothing shouts that a spoon went
+assert view['alert'] == 'quiet' and view['buttons'][0]['kind'] == '' and 'GRAB' not in view.get('turnText', '')
+room.settings['alert'] = 'loud'
+view = g.view(players[1])['spoons']
+assert view['mine'] and view['turnText'] == '🥄 GRAB A SPOON!' and view['buttons'][0]['kind'] == 'slap'
 spectator = g.view(SimpleNamespace(id='spectator'))['spoons']
 assert spectator['waiting'] == [] and 'Player0' not in spectator['turnText']
 g.spoons = 1

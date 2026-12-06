@@ -141,13 +141,15 @@ class Cassino(CardGame):
             legal = [m for c in hand if keeps_commitments(m := {"card": c, "kind": "trail", "items": []})]
         return legal
 
-    def label(self, m):
+    def label(self, m, hand=None):
         items = self.table_items
         what = " + ".join(show(items[k]["cards"]) if len(items[k]["cards"]) == 1 else f"build {items[k]['value']}" for k in m["items"])
         if m["kind"] == "take":
             return f"Take {what}" + (" 🧹" if len(m["items"]) == len(items) else "")
         if m["kind"] == "build":
-            return f"Build {m['value']} on {what}"
+            # #2298 the build's value and the hand card that commits you to taking it later
+            takers = [c for c in (hand or []) if c != m["card"] and num(c) == m["value"]]
+            return f"Build {m['value']} on {what}" + (f" (take it later with your {show(takers[0])})" if takers else "")
         return "Trail (lay it down)"
 
     def apply(self, i, m):
@@ -202,6 +204,8 @@ class Cassino(CardGame):
             if len(best) == 1:
                 pts[best[0]] += p
                 why[best[0]].append(label)
+            else:   # #2270 a tied category is nobody's
+                self.recap_line(f"Most {label}: tied at {top} ({' & '.join(self.nm(k) for k in best)}), not awarded")
         most("cards", [len(t) for t in self.taken], 3)
         most("♠", [sum(1 for c in t if suit(c) == "S") for t in self.taken], 1)
         for k, t in enumerate(self.taken):
@@ -217,6 +221,8 @@ class Cassino(CardGame):
                 why[k].append(f"A×{aces}")
         for k in range(self.n):
             self.scores[k] += pts[k]
+            self.recap_line(f"{self.nm(k)}: {len(self.taken[k])} cards, {sum(1 for c in self.taken[k] if suit(c) == 'S')} ♠ · "
+                            + (", ".join(why[k]) or "nothing") + f" = +{pts[k]} (total {self.scores[k]})")
         self.summary = [{"seat": k, "pts": pts[k], "why": why[k]} for k in range(self.n)]
         self.room.add_log("🧮 " + " · ".join(f"{self.nm(k)} +{pts[k]} ({', '.join(why[k]) or '—'})" for k in range(self.n)), "big")
         eligible = [self.scores[k] for k in self.scoring_seats(self.scores)]
@@ -295,8 +301,9 @@ class Cassino(CardGame):
             t["banner"] = "Deal over"
             t["note"] = " · ".join(f"{self.nm(x['seat'])} +{x['pts']} ({', '.join(x['why']) or '—'})" for x in self.summary)
         if i is not None and self.stage == "play" and self.room.turn == p.id:
-            t["moves"] = [{"card": m["card"], "label": self.label(m),
+            t["moves"] = [{"card": m["card"], "label": self.label(m, self.hands[i]),
                            "a": {"type": "play", "card": m["card"], "kind": m["kind"], "items": m["items"], **({"value": m["value"]} if "value" in m else {})}}
                           for m in self.moves_for(i)]
-            t["note"] = "Tap a card: take, build or trail." + (" You own a build: you can't trail while you have another move." if self.owns_build(i) else "")
+            t["note"] = ("Tap a card: take, build or trail. Moves that would leave a build of yours with no card to take it aren't offered."
+                         + (" You own a build: you can't trail while you have another move." if self.owns_build(i) else ""))
         return t

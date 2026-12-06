@@ -46,3 +46,8 @@
 .dsq-cell .ghost { opacity: .55; }
 .dsq-res.fc { border: 2px dashed var(--accent); opacity: .9; }
 .dsq-res.fc.sure { border-style: solid; }
+/* #2282 after-game comparison */
+.dsq-compare { font-weight: 400; margin-top: 4px; }
+.dsq-compare table { border-collapse: collapse; font-size: 12px; }
+.dsq-compare th, .dsq-compare td { padding: 2px 6px; text-align: left; }
+.dsq-compare td.win { font-weight: 800; color: var(--good, #3c9); }

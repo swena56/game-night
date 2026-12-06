@@ -133,6 +133,17 @@ class KeyClash(Game):
     MODES = [("duel", "⚔️ Duel"), ("lms", "🏟️ Last Typist Standing"), ("siege", "🏰 Castle Siege"),
              ("survival", "🧟 Survival"), ("boss", "👹 Boss Rush"), ("hyper", "🚀 Hyperdrive"),
              ("tug", "🪢 Tug-of-War"), ("race", "⌨️ Pure Typing")]
+    # #412 each mode's goal, how a round is won and who it needs, shown in the lobby under the blurb
+    setting_notes = {"mode": {
+        "duel": "⚔️ Duel: your words hit every rival. Last one with health left wins the round. 2+ players (bots fill in).",
+        "lms": "🏟️ Last Typist Standing: everyone against everyone; each knockout counts. Last standing wins. 3+ players best.",
+        "siege": "🏰 Castle Siege: words send soldiers at rival castles and repair your own. Last castle standing wins. 2+ players.",
+        "survival": "🧟 Survival: type the words on oncoming creatures before they bite. Hold out longest (most knocked down) to win. Solo or more.",
+        "boss": "👹 Boss Rush: everyone types to hurt one boss that strikes back. Beat it, or hit it hardest by the end. Solo or more.",
+        "hyper": "🚀 Hyperdrive: every right word moves your ship on. Furthest when the clock stops wins the round. Solo or more.",
+        "tug": "🪢 Tug-of-War: two teams pull one rope with their words. Pull it over your line to win. 2+ players, split into teams.",
+        "race": f"⌨️ Pure Typing: no attacks; first to {RACE_GOAL} letters (or most typed when time runs out) wins. Ties go to fewer errors.",
+    }}
     settings_schema = {
         "mode": ("Mode", MODES, "duel"),
         "words": ("Words", [("easy", "Short"), ("normal", "Everyday"), ("hard", "Long")], "normal"),

@@ -7,7 +7,7 @@ import random
 import time
 
 from .base import GameError
-from .puzzlerace import PuzzleRace
+from .puzzlerace import CLEAR, PuzzleRace
 
 THEMES = {
     "Animals": "TIGER ZEBRA OTTER MOOSE BADGER BEAVER RABBIT DONKEY GIRAFFE PANDA KOALA LLAMA CAMEL WALRUS FERRET "
@@ -303,4 +303,19 @@ class WordSearch(PuzzleRace):
         return {"size": self.size, "grid": self.grid, "theme": self.theme, "words": self.words,
                 "grab": self.grab(), "owners": owners, "found": st["found"], "rivalFound": rivals,
                 "lines": {w: at.get(w) or self.where[w] for w in shown},
-                "combo": st.get("combo", 0), "bonus": st.get("lastBonus", 0), "hints": st["hints"], "hintCost": HINT_COST, "seq": st["seq"]}
+                "combo": st.get("combo", 0), "bonus": st.get("lastBonus", 0), "hints": st["hints"], "hintCost": HINT_COST, "seq": st["seq"],
+                "parts": self.round_parts() if over else None}
+
+    def round_parts(self):
+        """#2321 each hunter's round in parts: letter points, ⚡ combo bonuses, 💡 hint costs, 🏁 race bonuses."""
+        out = []
+        for q in self.live():
+            st = self.st.get(q.id) or self.fresh()
+            row = {"id": q.id, "letters": sum(len(w) for w in st["found"]), "words": len(st["found"]),
+                   "combo": st.get("bonus", 0), "hints": -HINT_COST * len(st["hints"])}
+            if not self.grab():
+                row["clear"] = CLEAR if q.id in self.done else 0
+                row["first"] = self.first_bonus if q.id == getattr(self, "first_bonus_id", None) else 0
+            row["total"] = sum(v for k, v in row.items() if k not in ("id", "words"))
+            out.append(row)
+        return out

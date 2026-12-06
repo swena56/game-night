@@ -21,3 +21,7 @@ body.calm .ttt-grid path { animation: none; }
 .ttt-board-score { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.25rem; font-weight: 700; }
 .ttt-cell { position: relative; }
 .ttt-oldest { position: absolute; bottom: .25rem; font-size: clamp(.55rem, 2vw, .75rem); line-height: 1; color: #fff; background: #172033; border-radius: .3rem; padding: .15rem .3rem; text-shadow: none; }
+/* #2215 the post-game replay */
+.ttt-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.ttt-replay button { min-width: 44px; min-height: 40px; }
+.ttt-replay-at { flex-basis: 100%; font-size: 13px; color: var(--muted); }

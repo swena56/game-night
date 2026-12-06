@@ -11,7 +11,7 @@ from collections import Counter
 
 from .base import GameError
 from .ladder_words import COMMON
-from .puzzlerace import PuzzleRace
+from .puzzlerace import CLEAR, PuzzleRace
 from .wordsmith import mask, words
 
 # Everyday words that make good letter rings (each must also be in the dictionary).
@@ -393,6 +393,11 @@ class Garden(PuzzleRace):
             "drops": getattr(p.g, "drops", 0), "dropEvery": DROP_EVERY,
             "hintCost": HINT_COST, "charged": st.get("charged", 0), "hinted": st.get("hinted", 0), "last": st["last"], "seq": st["seq"],
             "base": self.base if over else None,
+            # #2323 the garden in parts once it's over (a word a 💧 completed is worth 0)
+            "review": {"words": [[w, st["pts"].get(w, 0)] for w in st["found"]],
+                       "bonus": [[w, bonus_pts(w)] for w in st["bonus"]],
+                       "earned": len(st["bonus"]) // DROP_EVERY, "spent": st.get("hinted", 0), "charged": st.get("charged", 0),
+                       "clear": CLEAR if p.id in self.done and len(st["found"]) == len(self.answers) else 0} if over else None,
             "clock": bool(self.s.get("secs")),
             "bonusBy": {q.id: len(self.st[q.id]["bonus"]) for q in self.live() if q.id in self.st},
         }

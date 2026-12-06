@@ -219,12 +219,27 @@ class Skat(TrickGame):
                 schwarz = self.tricks[d] == 0
             v = self.value(g, self.orig, self.hand_game, schneider, schwarz)
             text = f"{GAME_NAME[g]}: {pts} points" + (" schneider" if schneider else "") + (" schwarz" if schwarz else "")
+        natural = v
         if v < self.bid:
             won = False
             if g != "N":
                 base = BASE[g]
                 v = max(v, ((self.bid + base - 1) // base) * base)
             text += f" (overbid at {self.bid})"
+        # #2274 the game value worked out step by step
+        if g == "N":
+            self.recap_line(f"🍺 {self.nm(d)}: Null{' hand' if self.hand_game else ''}, the aim is to take no tricks. "
+                            f"Fixed value {v}; took {self.tricks[d]} trick{'s' if self.tricks[d] != 1 else ''}.")
+        else:
+            m = self.matadors(self.orig, g)
+            with_ = self.orig and JACKS[0] in self.orig
+            steps = [f"{'with' if with_ else 'without'} {m}", "game 1"] + (["hand 1"] if self.hand_game else []) \
+                + (["schneider 1"] if schneider else []) + (["schwarz 1"] if schwarz else [])
+            mult = m + 1 + bool(self.hand_game) + schneider + schwarz
+            self.recap_line(f"🍺 {self.nm(d)}: {GAME_NAME[g]}, base {BASE[g]} × ({' + '.join(steps)} = {mult}) = {BASE[g] * mult}; bid {self.bid}")
+            self.recap_line(f"Declarer's card points (skat included): {pts} of 120, needs 61" + (" · schneider ≥ 90" if pts >= 90 else ""))
+        if v != natural or natural < self.bid:
+            self.recap_line(f"Overbid: the bid {self.bid} beat the game's value, so it counts as {v} and is lost.")
         gain = v if won else -2 * v
         if self.bock:
             gain *= 2
@@ -233,6 +248,7 @@ class Skat(TrickGame):
         self.score[d] += gain
         if won and g == "G" and self.pl(d):
             self.award(self.pl(d), "grand")
+        self.recap_line(f"{'Won' if won else 'Lost'}: " + (f"{v}" if won else f"−2 × {v}") + (" × 2 Bock" if "Bock" in text else "") + f" = {gain:+d}")
         self.result = f"{'✅' if won else '❌'} {self.nm(d)} {text}: {gain:+d}"
         self.room.add_log(f"🧮 {self.result}", "big")
         self.moment(self.result, "gold" if won else "bad", "fanfare" if won else "boom")
@@ -411,8 +427,12 @@ class Skat(TrickGame):
             t["turnText"] = "🍺 Discard two"
         elif self.stage == "name":
             cards = self.hands[i] + self.put_away
-            t["buttons"] = [{"label": f"{GAME_NAME[x]} ({self.value(x, cards, self.hand_game)})", "a": {"type": "game", "game": x},
-                             "kind": "primary" if self.value(x, cards, self.hand_game) >= self.bid else ""} for x in "CSHDGN"]
-            t["note"] = f"You bid {self.bid}: pick a game worth at least that (schneider and schwarz can add more)."
+            # #2302 each game's value against the bid: below it is an overbid (lost unless schneider or schwarz lift it)
+            t["buttons"] = [{"label": f"{GAME_NAME[x]} ({v})" + ("" if v >= self.bid else " ⚠️ overbid"), "a": {"type": "game", "game": x},
+                             "kind": "primary" if v >= self.bid else "",
+                             "aria": f"{GAME_NAME[x]}: worth {v}" + ("" if v >= self.bid else f", less than your bid of {self.bid}: an overbid unless schneider or schwarz add enough")}
+                            for x in "CSHDGN" for v in [self.value(x, cards, self.hand_game)]]
+            t["note"] = (f"You bid {self.bid}: pick a game worth at least that. A game worth less is an overbid: lost, at the bid rounded up "
+                         f"to that suit's base, unless schneider (+1) or schwarz (+1) lift it." + (" Playing hand adds +1 to every suit and grand game." if self.hand_game else ""))
             t["turnText"] = "🍺 Name the game"
         return t

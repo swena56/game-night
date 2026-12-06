@@ -111,7 +111,7 @@ class Patience(Game):
 
     def next_round(self):
         self.round += 1
-        code = self.s.get("deal_code") if self.id == "klondike" and self.round == 1 else None
+        code = self.s.get("deal_code") if self.id in ("klondike", "freecell") and self.round == 1 else None
         self.deal_no = int(code.rsplit("-", 1)[1]) if code else self.prng.randrange(1, 1_000_000)
         self.deal = self.deal_board(random.Random(self.deal_no))
         self.boards = {pid: copy.deepcopy(self.deal) for pid in self.ids}

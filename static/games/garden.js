@@ -26,7 +26,7 @@ UI.garden = (() => {
       </div>
       <div class="pt-note" id="gdNote"></div>
       <div class="gd-bonus" id="gdBonus"></div></div>`;
-    side.innerHTML = '<div class="panel"><h3>Gardeners</h3><div id="gdRacers"></div><p class="hint left" id="gdHelp"></p></div>';
+    side.innerHTML = '<div class="panel"><h3>Gardeners</h3><div id="gdRacers"></div><p class="hint left" id="gdHelp"></p><details id="gdReview" class="gd-review" hidden open><summary>🧮 Your garden, in parts</summary><div></div></details></div>';
     const ring = $('gdRing');
     ring.addEventListener('pointerdown', down);
     ring.addEventListener('pointermove', move);
@@ -141,6 +141,15 @@ UI.garden = (() => {
     if (!v || !canWord() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.closest?.('input, textarea, select, [contenteditable]') || $('modal')?.hidden === false) return;
     const k = e.key;
+    // #2322 Enter or Space on a focused ring letter picks that letter; it never plants the word by accident
+    const onL = e.target.closest?.('.gd-l');
+    if (onL && (k === 'Enter' || k === ' ')) {
+      e.preventDefault();
+      const i = +onL.dataset.i;
+      if (sel.at(-1) === i) sel.pop(); else if (!sel.includes(i)) sel.push(i);
+      drawSel(); onL.focus();
+      return;
+    }
     if (k === 'Enter') { if (sel.length) { e.preventDefault(); plant(); } return; }
     if (k === 'Backspace') { if (sel.length) { e.preventDefault(); sel.pop(); drawSel(); } return; }
     if (k === 'Escape') { sel = []; drawSel(); return; }
@@ -162,11 +171,31 @@ UI.garden = (() => {
     send('word', { word: w });
   }
 
+  // #2323 after the garden: crossword words, bonus words, drops earned and spent, and the finishing bonus
+  function review() {
+    const box = $('gdReview'); if (!box) return;
+    const R = v.review; box.hidden = !R;
+    if (!R) return;
+    const key = JSON.stringify(R); if (box.dataset.key === key) return; box.dataset.key = key;
+    const sum = (xs) => xs.reduce((t, [, p]) => t + p, 0);
+    const line = (label, xs) => ctx.el('p', 'hint left', `${label}: ` + (xs.length ? xs.map(([w, p]) => `${w} ${p ? `+${p}` : '0 (💧 completed)'}`).join(', ') : 'none') + ` = ${sum(xs)}`);
+    box.querySelector('div').replaceChildren(
+      line('🌱 Garden words', R.words), line('✨ Bonus words', R.bonus),
+      ctx.el('p', 'hint left', `💧 Drops: ${R.earned} earned from bonus words, ${R.spent} spent` + (R.charged ? ` (−${R.charged} points)` : '')),
+      ctx.el('p', 'hint left', `🏁 Finishing bonus: +${R.clear}`),
+      ctx.el('p', 'hint left', `= ${sum(R.words) + sum(R.bonus) - R.charged + R.clear} for this garden`));
+  }
+
   function drawSel() {
     const ring = $('gdRing');
     if (!ring || !v) return;
     const pts = [];
-    for (const b of ring.querySelectorAll('.gd-l')) b.classList.toggle('on', sel.includes(+b.dataset.i));
+    for (const b of ring.querySelectorAll('.gd-l')) {
+      const on = sel.includes(+b.dataset.i);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-label', `Letter ${v.ring[+b.dataset.i]}` + (on ? `, picked ${sel.indexOf(+b.dataset.i) + 1}${['st', 'nd', 'rd'][sel.indexOf(+b.dataset.i)] ?? 'th'}` : ''));
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     for (const i of sel) {
       const b = ring.querySelector(`.gd-l[data-i="${i}"]`);
       if (b) pts.push(`${parseFloat(b.style.left)},${parseFloat(b.style.top)}`);
@@ -174,6 +203,7 @@ UI.garden = (() => {
     $('gdLine').setAttribute('points', pts.join(' '));
     const w = sel.map((i) => v.ring[i]).join('');
     $('gdWord').textContent = w;
+    $('gdWord').setAttribute('aria-label', w ? `Word so far: ${w.split('').join(' ')}, ${w.length} letters. Press the Plant button (or Enter away from the ring) to plant it.` : 'No letters picked');
     $('gdPlant').disabled = !canWord() || w.length < 3;
     $('gdClear').disabled = !w;
   }
@@ -217,6 +247,9 @@ UI.garden = (() => {
         if (ch == null) continue;
         const el = cells[r * v.w + c], id = `${r},${c}`;
         el.textContent = ch || '';
+        // #2322 each crossword square read out: where it is, and its letter if known
+        el.setAttribute('role', 'img');
+        el.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${ch || 'empty'}` + (!ch && v.drops > 0 ? `. Tap to show a letter with a 💧 (costs ${v.hintCost ?? 1} point)` : ''));
         el.classList.toggle('got', !!ch && mine.has(id));
         el.classList.toggle('drop', shown.has(id) && !mine.has(id));
         el.classList.toggle('missed', !!ch && !mine.has(id) && !shown.has(id));
@@ -240,6 +273,7 @@ UI.garden = (() => {
     const fresh = seenFound ? found.filter((w) => !seenFound.includes(w)) : [];
     seenFound = found;
     paintGrid(fresh);
+    review();
 
     // what my last word did
     let nope = '';

@@ -17,7 +17,8 @@ UI.shutbox = (() => {
       <div id="sbSum" class="sb-sum" aria-live="polite" aria-atomic="true"></div>
       <div class="row sb-actions"><button id="sbRoll2" class="primary big">🎲 Roll</button>
         <button id="sbRoll1" class="big">🎲 One die</button><button id="sbShut" class="primary big">📦 Shut</button></div>
-      <p id="sbHint" class="hint"></p><div id="sbCast" class="sb-cast"></div><div id="sbStand" hidden></div></div>`;
+      <p id="sbHint" class="hint"></p><div id="sbCast" class="sb-cast"></div><div id="sbStand" hidden></div>
+      <details id="sbLedger" class="sb-ledger"><summary></summary><ol></ol><p class="hint left"></p></details></div>`;
     side.innerHTML = `<div class="panel"><h3 id="sbRound">Boxes</h3><div id="sbBoxes"></div><p id="sbTarget" class="hint left"></p>
       <div id="sbBest" hidden><h3>🏅 Best solo totals</h3><ol class="ya-best"></ol><p class="hint left">Fewest points first. Kept on this device, for these tiles and rounds.</p></div></div>`;
     $('sbRoll2').onclick = () => ctx.quiet(ctx.act('roll', { dice: 2 }));
@@ -30,6 +31,26 @@ UI.shutbox = (() => {
   }
 
   // the chance a roll leaves you stuck: no open tiles add up to it (two dice: 36 rolls; one die: 6)
+  // #2279 the round ledger: every roll of the box on show, the tiles shut and the open sum after
+  function ledger(sb) {
+    const who = S.turn && sb.boxes[S.turn] ? S.turn : sb.last?.by ?? S.me.id;
+    const rows = sb.boxes[who]?.ledger ?? [], box = $('sbLedger');
+    const key = who + JSON.stringify(rows) + sb.last?.shut;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.hidden = !rows.length;
+    const name = who === S.me.id ? 'Your' : `${ctx.player(who)?.name ?? '?'}'s`;
+    box.querySelector('summary').textContent = `📒 ${name} box this round · ${rows.length} roll${rows.length === 1 ? '' : 's'}`;
+    box.querySelector('ol').replaceChildren(...rows.map((e) => {
+      const dice = e.dice.length === 1 ? `one die: ${e.dice[0]}` : `two dice: ${e.dice.join(' + ')} = ${e.dice[0] + e.dice[1]}`;
+      const what = e.shut ? `shut ${e.shut.join(' + ')} → ${e.left || 'none'} open` : `no fit → ${e.left} points`;
+      return ctx.el('li', e.shut && !e.left ? 'shut' : '', `${dice} · ${e.left === 0 && e.shut ? '🎉 shut the box!' : what}`);
+    }));
+    const shutIt = rows.length && rows.at(-1).shut && rows.at(-1).left === 0;
+    box.querySelector('p').textContent = shutIt
+      ? (sb.instant ? 'Shut it, win it is on: shutting the box ends the match on the spot.' : 'A shut box scores 0 for the round.') : '';
+  }
+
   function stuckChance(tiles, dice) {
     const sums = new Set([0]);
     for (const t of tiles) for (const v of [...sums]) sums.add(v + t);
@@ -94,6 +115,7 @@ UI.shutbox = (() => {
       : `Rolled ${total}`)
       : sb.stage === 'stuck' ? `Rolled ${total}: no legal combination remains${sb.last ? ` · ${sb.last.pts} points` : ''}` : '';
     if ($('sbSum').textContent !== sumText) $('sbSum').textContent = sumText;
+    ledger(sb);
     $('sbRoll2').hidden = $('sbRoll1').hidden = !(mine && !sb.rolled);
     // each roll button says how likely it is to leave you stuck
     const odds = (n) => `${stuckChance(box.tiles, n)}% stuck`;

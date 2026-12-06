@@ -21,7 +21,7 @@ async function check(browser, flat) {
   const staticDir = join(__dirname, '../static');
   await page.route('http://wobble.test/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1"><main></main><aside></aside><script>window.UI={}; window.Kit={fit(){}}; window.motionOK=()=>true; window.gfxLevel=()=>"high";</script><script src="/gl3.js"></script><script src="/games/wobble.js"></script>' });
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/wobble.css"><main></main><aside></aside><script>window.UI={}; window.Kit={fit(){}}; window.motionOK=()=>true; window.gfxLevel=()=>"high";</script><script src="/gl3.js"></script><script src="/games/wobble.js"></script>' });
     return route.fulfill({ path: join(staticDir, path) });
   });
   await page.goto('http://wobble.test/', { waitUntil: 'domcontentloaded', timeout: 60000 });

@@ -73,3 +73,7 @@
   .hg-pawn { transition: none; }
 }
 body.calm .hg-cell.target rect, body.calm .hg-pawn.now .hg-ring { animation: none; }
+/* #2261 the after-match review */
+.hg-replay { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.hg-replay button { min-width: 44px; min-height: 40px; }
+.hg-replay-at { flex-basis: 100%; font-size: 13px; color: var(--muted); }

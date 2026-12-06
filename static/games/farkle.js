@@ -168,7 +168,8 @@ UI.farkle = (() => {
     if (finalSeen === null) finalSeen = f.final;
     const turnName = ctx.player(S.turn)?.name ?? '';
     $('fkTurn').textContent = S.phase !== 'playing' ? '' : `${S.turn === me ? 'Your' : `${turnName}'s`} turn · ${num(f.turnPts)} on the line`
-      + (f.final ? ' · 🏁 final round' : '');
+      + (f.final ? ` · 🏁 final round: ${ctx.player(f.finalBy)?.name ?? '?'} crossed ${num(f.target)}`
+        + (f.finalLeft?.length ? `; last turn still to come for ${f.finalLeft.map((id) => id === me ? 'you' : ctx.player(id)?.name ?? '?').join(', ')}` : '') : '');
 
     // dice: rebuilt only when there's a new roll
     const key = `${S.turn}:${f.roll.join('')}:${f.turnPts}:${f.diceLeft}`;

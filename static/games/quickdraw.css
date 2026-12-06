@@ -37,3 +37,9 @@
 .qd-records { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; font-size: var(--fs-sm); }
 .qd-pb { padding: 6px 12px; border-radius: 99px; background: #ffd16622; border: 1px solid #ffd16688; color: #ffd166; font-weight: 800; }
 .qd-rec { color: var(--muted); font-weight: 700; }
+/* #2382 practice target, #2383 round explanation */
+.qd-ptarget { width: 100%; min-height: 64px; font-size: 1.2rem; font-weight: 700; }
+.qd-ptarget.wait { background: #5a4a1a; }
+.qd-ptarget.go { background: #1f7a3a; color: #fff; }
+.qd-ptarget.bad { background: #7a2a2a; color: #fff; }
+.qd-why { text-align: center; margin: .4rem 0; }

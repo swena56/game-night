@@ -49,6 +49,7 @@ class Ranter(CardGame):
         cards = deck()
         self.rng.shuffle(cards)
         self.card = [None] * self.n
+        self.did = {}   # #2267 what each player did this round, for the showdown recap
         for k in range(self.n):
             if not self.is_out(k):
                 self.card[k] = cards.pop()
@@ -66,6 +67,7 @@ class Ranter(CardGame):
         return self.next_seat(i)
 
     def keep(self, i):
+        self.__dict__.setdefault("did", {})[i] = "kept"
         self.log.append(f"{self.nm(i)} keeps")
         self.room.add_log(f"✋ {self.nm(i)} keeps their card.")
         self.advance(i)
@@ -76,6 +78,7 @@ class Ranter(CardGame):
             if rank(c) == "A" and rank(self.card[i]) != "A":
                 pass
             self.room.add_log(f"🔄 {self.nm(i)} swaps with the deck.")
+            self.__dict__.setdefault("did", {})[i] = "drew from the deck"
             if self.pl(i):
                 self.room.add_log(f"Your new card is {pretty(c)}.", "private", to=self.seats[i])
             self.card[i] = c
@@ -85,6 +88,7 @@ class Ranter(CardGame):
             self.shown.add(j)
             self.block_note = f"{self.nm(j)} showed a king, so {self.nm(i)} could not swap and kept their card."
             self.room.add_log(f"👑 {self.nm(j)} shows a king: no swap for {self.nm(i)}!", "power")
+            self.__dict__.setdefault("did", {})[i] = f"blocked by {self.nm(j)}'s king"
             return self.advance(i)
         mine, theirs = self.card[i], self.card[j]
         if rank(mine) == "A" and self.pl(i):
@@ -93,6 +97,7 @@ class Ranter(CardGame):
         self.seen[j].add(mine)
         self.seen[i].add(theirs)
         self.room.add_log(f"🔄 {self.nm(i)} swaps with {self.nm(j)}.")
+        self.__dict__.setdefault("did", {})[i] = f"swapped with {self.nm(j)}"
         self.advance(i)
 
     def advance(self, i):
@@ -110,6 +115,14 @@ class Ranter(CardGame):
         self.reveal = {"cards": {k: self.card[k] for k in alive}, "losers": losers, "doom": doom}
         self.room.add_log("🂠 " + " · ".join(f"{self.nm(k)} {pretty(self.card[k])}" for k in alive) + (" (Ace of Doom: -2)" if doom else ""), "big")
         who = " & ".join(self.nm(k) for k in losers)
+        did = getattr(self, "did", {})
+        for k in alive:
+            self.recap_line(f"{self.nm(k)}: {pretty(self.card[k])}" + (f" · {did[k]}" if k in did else "")
+                            + (f" · −{2 if doom else 1} ❤️ ({self.lives[k]} left)" if k in losers else ""))
+        if len(losers) > 1:
+            self.recap_line(f"Tied for lowest: {who} all lose.")
+        if doom:
+            self.recap_line("☠️ Ace of Doom: the lowest card was an ace, so it costs two lives.")
         if doom:
             self.moment(f"☠️ Ace of Doom! {who} lose{'s' if len(losers) == 1 else ''} two lives", "bad", "groan")
         else:

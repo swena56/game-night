@@ -264,6 +264,7 @@ class Hockey(Game):
         r = self.room
         who = r.players.get(self.seats[scorer])
         name = who.name if who else "?"
+        self.last_goal = {"by": scorer, "puck": k + 1, "bank": bool(banked), "worth": worth, "score": list(self.score)}   # #2317
         r.add_log(f"🚨 GOAL!{' 💥 BANK SHOT counts double!' if worth == 2 else ''} {name} scores — {self.score[0]} : {self.score[1]}", "big" if max(self.score) >= self.s["target"] else "power")
         run = getattr(self, "run", [None, 0])
         run = [scorer, run[1] + 1] if run[0] == scorer else [scorer, 1]
@@ -367,4 +368,5 @@ class Hockey(Game):
             "W": W, "H": H, "mallet": MALLET, "puck": PUCK, "goal": GOAL, "goals": [self.goal_w(0), self.goal_w(1)], "seats": self.seats, "me": self.seat(p),
             "score": self.score, "target": self.s["target"],
             "pk": [[pk.x, pk.y, pk.vx, pk.vy] for pk in self.pucks], "ml": self.mallets,
+            "lastGoal": getattr(self, "last_goal", None), "two": len(self.pucks) > 1,
         }}

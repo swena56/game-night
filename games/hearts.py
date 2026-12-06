@@ -227,6 +227,15 @@ class Hearts(Game):
         """Score the hand. A moon shot gives everyone else 26, or (to_self) takes 26 off the shooter."""
         r = self.room
         got = [sum(points(c) for c in t) for t in self.taken]
+        # #2343 each player's hand in parts: hearts, the Q♠, then the 10♣ / J♦ effects or the moon shot
+        parts = []
+        for t in self.taken:
+            hearts = sum(1 for c in t if c[1] == "H")
+            parts.append(([f"♥×{hearts}"] if hearts else []) + (["Q♠ 13"] if QUEEN in t else []))
+        if moon is not None:
+            for i in range(len(parts)):
+                parts[i] = ([f"🌙 shot the moon: −26"] if to_self else ["🌙 shot the moon: 0"]) if i == moon else \
+                    (["🌙 moon: 0"] if to_self else ["🌙 moon: +26"])
         if moon is not None:
             m = self.pl(moon)
             if to_self:
@@ -242,11 +251,13 @@ class Hearts(Game):
                 if TEN in t and got[i] > 0:
                     x = self.pl(i)
                     r.add_log(f"🔟 {x.name if x else '?'} took the 10♣: {got[i]} doubled to {got[i] * 2}.", "power")
+                    parts[i].append(f"🔟 10♣ ×2 ({got[i]} → {got[i] * 2})")
                     got[i] *= 2
         if self.jack():
             for i, t in enumerate(self.taken):
                 if JACK in t:
                     got[i] -= 10
+                    parts[i].append("💎 J♦ −10")
                     j = self.pl(i)
                     r.add_log(f"💎 {j.name if j else '?'} took the J♦: −10.", "power")
         for i, g in enumerate(got):
@@ -254,6 +265,7 @@ class Hearts(Game):
             if g <= 0 and moon is None and self.pl(i):
                 self.award(self.pl(i), "clean")
         self.hand_points = got
+        self.hand_parts = [" + ".join(x) if x else "nothing" for x in parts]
         names = [self.pl(i).name if self.pl(i) else "?" for i in range(len(self.seats))]
         r.add_log("🧮 " + " · ".join(f"{names[i]} {got[i]:+} ({self.scores[i]})" for i in range(len(got))), "big")
         if max(self.scores) >= self.s["target"]:
@@ -359,7 +371,8 @@ class Hearts(Game):
             "pass": self.passing(), "passed": sorted(self.passes), "myPass": self.passes.get(i) if mine else None,
             "received": getattr(self, "received", {}).get(i) if mine and self.stage == "play" and self.first else None,
             "legal": self.legal(i) if mine and self.stage == "play" and self.room.turn == p.id else [],
-            "handPoints": self.hand_points if self.stage == "score" else None, "target": self.s["target"],
+            "handPoints": self.hand_points if self.stage == "score" else None,
+            "handParts": getattr(self, "hand_parts", None) if self.stage == "score" else None, "target": self.s["target"],
             "n": n,
             "moon": self.moon_choice(i) if mine and self.stage == "moon" and i == getattr(self, "moon_by", None) else None,
         }}

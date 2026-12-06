@@ -14,6 +14,8 @@ UI.go = (() => {
       <div class="row"><button id="goPass">Pass</button><button id="goResign" class="danger">🏳️ Resign</button></div>
       <div class="row" id="goUndo"></div>
       <div class="row"><button id="goArea">◫ Show territory</button></div>
+      <p id="goParts" class="hint left" aria-live="polite"></p>
+      <div id="goReview" class="go-review" hidden></div>
       <div class="row"><button id="goUnsettled">⚠️ Show low-liberty groups</button></div>
       <p class="hint left">Low-liberty marks are an advisory warning (groups with 1–2 liberties), not a life-and-death reading. The score remains the exact area score with the selected komi.</p>
       <p class="hint left">Area scoring: stones + surrounded empty points. Capture dead stones
@@ -54,18 +56,48 @@ UI.go = (() => {
     ctx.quiet(ctx.act('move', { r, c }));
   }
 
+  // #2331 after the game: step through every move (◀ ▶ or the arrow keys), with its coordinate and captures
+  let step = null, stepGame = null;
+  function reviewed(g0) {
+    if (S.phase === 'playing' || !g0.trail?.length) { step = null; return g0; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return g0;
+    const n = g0.board.length, [, coord, , code] = g0.trail[step - 1];
+    const board = Array.from({ length: n }, (_, r) => [...code.slice(r * n, r * n + n)].map((x) => (x === '.' ? null : x)));
+    const last = coord === 'pass' ? null : [n - +coord.slice(1), 'ABCDEFGHJKLMNOPQRST'.indexOf(coord[0])];
+    return { ...g0, board, last, territory: [], neutral: [], parts: null, unsettled: [] };
+  }
+  function reviewBar(g0) {
+    const box = $('goReview'); if (!box) return;
+    box.hidden = S.phase === 'playing' || !g0.trail?.length;
+    if (box.hidden) return;
+    const N = g0.trail.length, at = step ?? N, mv = g0.trail[at - 1];
+    const go = (k) => { step = Math.max(1, Math.min(N, k)); if (step === N) step = null; render(S, ctx); $('goReview').querySelector('.go-step')?.focus(); };
+    const btn = (label, title, k, off, cls = '') => { const b = ctx.el('button', 'ghost-btn ' + cls, label); b.title = b.ariaLabel = title; b.disabled = off; b.onclick = () => go(k); return b; };
+    const say = `Move ${at} of ${N}: ${mv[0] === 'b' ? '⚫ Black' : '⚪ White'} ${mv[1] === 'pass' ? 'passes' : `plays ${mv[1]}`}${mv[2] ? `, capturing ${mv[2]}` : ''}`;
+    const line = ctx.el('span', 'go-review-at', say); line.setAttribute('aria-live', 'polite');
+    const stepper = btn('▶', 'Forward a move (arrow keys step too)', at + 1, at === N, 'go-step');
+    box.replaceChildren(ctx.el('b', '', '🔁 Review'), btn('⏮', 'First move', 1, at === 1), btn('◀', 'Back a move', at - 1, at === 1), stepper, btn('⏭', 'The end', N, at === N), line);
+    box.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); go(at + d); } };
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const g = S.go, n = g.board.length;
+    const g = reviewed(S.go), n = g.board.length;
+    reviewBar(S.go);
     if (!ctx.myTurn) ghost = null;
     if (n !== size) build(n);
     const lastKey = g.last?.join() ?? null, fresh = shownLast !== undefined && lastKey !== shownLast;
     shownLast = lastKey;
     const area = showArea || S.phase !== 'playing' ? new Map(g.territory.map(([r, col, o]) => [r * n + col, o])) : new Map();
+    const neutral = (showArea || S.phase !== 'playing') && !g.atari ? new Set((g.neutral || []).map(([r, col]) => r * n + col)) : new Set();
+    const P = g.parts;
+    $('goParts').textContent = g.atari ? '⚔️ Atari Go: the first capture wins, so there is no area count.'
+      : P && (showArea || S.phase !== 'playing') ? `⚫ ${P.b.stones} stones + ${P.b.territory} territory = ${P.b.stones + P.b.territory} · ⚪ ${P.w.stones} stones + ${P.w.territory} territory + ${g.komi} komi = ${P.w.stones + P.w.territory + g.komi}` + ((g.neutral || []).length ? ` · ${g.neutral.length} neutral (✕, nobody's)` : '') : '';
     const unsettled = new Set((g.unsettled || []).map(([r, col]) => r * n + col));
     const ko = new Set(ctx.myTurn ? (g.ko || []).map(([r, col]) => r * n + col) : []);   // #658
     // stones that vanished since the last redraw were captured: they lift off the board
-    const gone = prevBoard && prevBoard.length === n ? prevBoard.flatMap((row, r) => row.map((v, col) => (v && !g.board[r][col] ? [r, col, v] : null))).filter(Boolean) : [];
+    const gone = step == null && prevBoard && prevBoard.length === n ? prevBoard.flatMap((row, r) => row.map((v, col) => (v && !g.board[r][col] ? [r, col, v] : null))).filter(Boolean) : [];
     // when the game ends, territory fills in from the centre outwards
     const fillIn = S.phase !== 'playing' && !filled && prevBoard != null;
     if (S.phase !== 'playing') filled = true;
@@ -83,6 +115,8 @@ UI.go = (() => {
         if (showUnsettled && unsettled.has(i)) stone.classList.add('unsettled');
         if (g.last && g.last[0] === r && g.last[1] === col) stone.classList.add('last', ...(fresh ? ['drop'] : []));
         pt.append(stone);
+      } else if (neutral.has(i)) {   // #2330 a neutral point: nobody's, shown apart from territory
+        pt.append(ctx.el('span', 'go-neutral'));
       } else if (area.has(i)) {
         const a = ctx.el('span', 'go-area ' + area.get(i) + (fillIn ? ' fill' : ''));
         if (fillIn) a.style.animationDelay = Math.hypot(r - (n - 1) / 2, col - (n - 1) / 2) * 0.06 + 's';

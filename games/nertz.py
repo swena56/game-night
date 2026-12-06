@@ -139,7 +139,11 @@ class Nertz(CardGame):
         if dst == "f":
             f = self.fits_found(c)
             if f is None:
-                raise GameError("Someone got there first!" if rank(c) != "A" else "That doesn't go in the middle.")
+                # #2408 a rival changed the shared pile first: say what's there now; the card stays where it was
+                tops = sorted((IDX[rank(pl[-1][0])], pl[-1][0]) for pl in self.found if suit(pl[-1][0]) == suit(c))
+                now = ", ".join("10" if rank(x) == "T" else rank(x) for _, x in tops) or "none"
+                raise GameError(f"Someone got there first! The {SUIT_NAME[suit(c)]} piles now show {now}, so your "
+                                f"{'10' if rank(c) == 'T' else rank(c)} stays where it was." if rank(c) != "A" else "That doesn't go in the middle.")
             self.take(i, src)
             if f == -1:
                 self.found.append([(c, i)])

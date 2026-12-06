@@ -84,6 +84,8 @@ class OhHell(TrickGame):
         return f" 🪝 Dealer can't bid {ban}: the total can't reach {self.size}." if ban is not None else f" 🪝 Bids already pass {self.size}: the dealer is free."
 
     def do_bid(self, i, b):
+        if i == self.dealer:
+            self.hooked = self.banned(i)   # #2264 the bid the dealer couldn't make, for the ledger
         self.bids[i] = b
         self.room.add_log(f"📣 {self.nm(i)} bids {b}.")
         if None in self.bids:
@@ -94,17 +96,27 @@ class OhHell(TrickGame):
         self.start_tricks((self.dealer + 1) % self.n)
 
     def end_hand(self):
-        lines, bold = [], []
+        lines, bold, cells = [], [], []
         for k in range(self.n):
             ok = self.tricks[k] == self.bids[k]
             pts = 10 + self.tricks[k] if ok else 0
             if ok and self.bids[k] >= self.BOLD and self.s.get("bold", False):
                 pts += self.BOLD_BONUS
                 bold.append(self.nm(k))
+            cells.append(f"{self.nm(k)} bid {self.bids[k]} took {self.tricks[k]} " + (f"+{pts}" + (" 🧗" if self.nm(k) in bold else "") if ok else "✗"))
             self.made[k] += ok
             self.scores[k] += pts
             lines.append(f"{self.nm(k)} {self.tricks[k]}/{self.bids[k]} {'✓' if ok else '✗'}")
         self.room.add_log("🧮 " + " · ".join(lines), "big")
+        # #2264 the match so far, hand by hand: cards, trump, bid/took and points, the dealer's barred bid
+        hooked = getattr(self, "hooked", None)
+        ledger = self.__dict__.setdefault("ledger", [])
+        ledger.append(f"Hand {self.hand_no}: {self.size} card{'s' if self.size > 1 else ''}, "
+                      + (f"{SUIT_NAME[self.trump]} trumps" if self.trump else "no trumps") + " · " + " · ".join(cells)
+                      + (f" · {self.nm(self.dealer)} (dealer) couldn't bid {hooked}" if hooked is not None else ""))
+        self.hooked = None
+        for line in ledger[-10:]:
+            self.recap_line("📒 " + line)
         if bold:
             self.moment(f"🧗 Bold bid made: {', '.join(bold)} +{self.BOLD_BONUS}", "gold", "fanfare")
         if self.hand_no >= len(self.plan):

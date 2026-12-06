@@ -1,5 +1,5 @@
 UI.tictactoe = (() => {
-  let S, ctx, grid, built = 0, prev = null, last = -1, strike = null, struck = '', me = -1;
+  let S, ctx, grid, built = 0, prev = null, last = -1, strike = null, struck = '', me = -1, step = null, stepGame = null;
   // the marks are pen strokes that draw themselves in (Kit.ink: an ✖ is two strokes, a ◯ one loop)
   const SVGNS = 'http://www.w3.org/2000/svg';
   const drawMark = (seat) => Kit.ink(seat);
@@ -39,9 +39,34 @@ UI.tictactoe = (() => {
     grid.append(lines);
   }
 
+  // #2215 after a game: step through it move by move (lucky-square extra turns and vanishing marks included)
+  function replayed(t) {
+    if (S.phase !== 'over' || !t.trail?.length) { step = null; return t; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null || step >= t.trail.length) return t;
+    const cells = Array(t.cells.length).fill(null);
+    t.trail.slice(0, step).forEach(([seat, cell, gone]) => { if (gone != null) cells[gone] = null; cells[cell] = seat; });
+    const next = t.trail[step];
+    return { ...t, cells, line: null, bonus: null, fading: next?.[2] != null ? [next[2]] : [] };
+  }
+  function replayBar(t) {
+    if (S.phase !== 'over' || !t.trail?.length) return null;
+    const N = t.trail.length, at = step ?? N;
+    const bar = ctx.el('div', 'ttt-replay');
+    const go = (k) => { step = Math.max(0, Math.min(N, k)); if (step === N) step = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const b = ctx.el('button', 'ghost-btn', label); b.title = b.ariaLabel = title; b.disabled = off; b.onclick = () => go(k); return b; };
+    const mv = at > 0 ? t.trail[at - 1] : null;
+    const who = mv ? `${t.marks[mv[0]]} ${ctx.player(t.seats[mv[0]])?.name ?? '?'}` : '';
+    const doubled = mv && at > 1 && t.trail[at - 2][0] === mv[0];
+    bar.append(ctx.el('b', '', '🔁 Replay'), btn('⏮', 'Start', 0, at === 0), btn('◀', 'Back a move', at - 1, at === 0),
+      ctx.el('span', 'ttt-replay-at', at === 0 ? `Empty board · ${N} moves` : `Move ${at} of ${N}: ${who}${doubled ? ' (⭐ again)' : ''}${mv?.[2] != null ? ' · a mark vanished' : ''}`),
+      btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N));
+    return bar;
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const t = S.ttt, n = t.n || 3;
+    const t = replayed(S.ttt), n = t.n || 3;
     const boardScore = document.getElementById('tttBoardScore');
     boardScore.replaceChildren(...t.seats.map((pid, i) => {
       const player = ctx.player(pid), row = ctx.el('span', 'ttt-board-player', `${t.marks[i]} ${player?.name ?? '?'}${t.series ? ` · ${t.series.wins[i]}` : ''}`);
@@ -101,6 +126,8 @@ UI.tictactoe = (() => {
     if (S.settings.variant === 'vanishing')
       info.append(ctx.el('p', 'hint', `👻 Vanishing: you only keep ${n} marks. Your faded mark disappears when you place the next one.`));
     if (n === 4) info.append(ctx.el('p', 'hint', 'Four in a row wins: across, down or corner to corner.'));
+    const bar = replayBar(S.ttt);
+    if (bar) info.append(bar);
   }
 
   // a pen line through the winning row, from the first square's centre to the last one's

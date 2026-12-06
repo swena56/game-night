@@ -6,6 +6,8 @@ UI.dropfour = (() => {
     main.innerHTML = '<div class="d4"></div>';
     side.innerHTML = `<div class="panel"><div id="d4Info"></div>
       <div id="d4Moves" class="d4-moves"></div>
+      <div id="d4Review" class="d4-review" hidden></div>
+      <p id="d4Say" class="sr-only" aria-live="polite"></p>
       <button id="bombBtn" class="danger" hidden>💣 Arm bomb</button>
       <button id="pullBtn" hidden>⬇️ Pull a disc</button>
       <label class="check d4-warn"><input type="checkbox" id="d4Warn"> ⚠ Analyze each column: wins and rival replies</label></div>`;
@@ -16,9 +18,52 @@ UI.dropfour = (() => {
     document.getElementById('pullBtn').onclick = () => { pullArmed = !pullArmed; bombArmed = false; ctx.rerender(); };
   }
 
+  // #2362 after the game: replay the moves from an empty board, one at a time
+  let step = null, stepGame = null, pullAsk = null;
+  function replay(d0, n) {
+    let g = d0.grid.map((row) => row.map(() => null)), at = null;
+    for (const [seat, col, how] of d0.moves.slice(0, n)) {
+      if (how === 'pull') { g = applyPull(g, col); at = null; } else { at = [dropRow(g, col), col]; g = applyDrop(g, col, seat, how === true) || g; if (how === true) at = null; }
+    }
+    return { g, at };
+  }
+  function lineOf(g, seat) {
+    const R = g.length, C = g[0].length;
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (g[r][c] === seat)
+      for (const [dy, dx] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+        const cells = Array.from({ length: 4 }, (_, k) => [r + dy * k, c + dx * k]);
+        if (cells.every(([y, x]) => y >= 0 && x >= 0 && y < R && x < C && g[y][x] === seat)) return cells;
+      }
+    return null;
+  }
+  function reviewed(d0) {
+    if (S.phase === 'playing' || !d0.moves?.length) { step = null; return d0; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return d0;
+    const { g, at } = replay(d0, step), [seat] = d0.moves[step - 1];
+    return { ...d0, grid: g, last: at, line: lineOf(g, seat) || d0.seats.map((_, k) => lineOf(g, k)).find(Boolean) || null, pulls: null };
+  }
+  function reviewBar(d0) {
+    const box = document.getElementById('d4Review'); if (!box) return;
+    box.hidden = S.phase === 'playing' || !d0.moves?.length;
+    if (box.hidden) return;
+    const N = d0.moves.length, at = step ?? N, [seat, col, how] = d0.moves[at - 1];
+    const go = (k) => { step = Math.max(1, Math.min(N, k)); if (step === N) step = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const b = ctx.el('button', 'ghost-btn', label); b.title = title; b.setAttribute('aria-label', title); b.disabled = off; b.onclick = () => go(k); return b; };
+    const nm = (k) => ctx.player(d0.seats[k])?.name ?? '?';
+    const { g } = replay(d0, at), lined = d0.seats.map((_, k) => k).filter((k) => lineOf(g, k));
+    let say = `Move ${at} of ${N}: ${nm(seat)} ${how === 'pull' ? `pulls their bottom disc out of column ${col + 1}; the column slides down` : how === true ? `drops a 💣 bomb in column ${col + 1}, clearing the squares around it; everything falls` : `drops in column ${col + 1}`}.`;
+    if (lined.length > 1) say += ` This made four for ${lined.map(nm).join(' and ')} at once: the mover's line counts first, so ${nm(lined.includes(seat) ? seat : lined[0])} wins.`;
+    else if (lined.length) say += lined[0] === seat ? ` ${nm(seat)} connects four.` : ` It completed ${nm(lined[0])}'s four: a backfire.`;
+    const line = ctx.el('p', 'hint left', say); line.setAttribute('aria-live', 'polite');
+    box.replaceChildren(ctx.el('b', '', '🔁 Review'), btn('⏮', 'First move', 1, at === 1), btn('◀', 'Back a move', at - 1, at === 1), btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N), line);
+    box.onkeydown = (e) => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { e.preventDefault(); go(at + k); } };
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const d = S.d4, rows = d.grid.length, cols = d.grid[0].length;
+    reviewBar(S.d4);
+    const d = reviewed(S.d4), rows = d.grid.length, cols = d.grid[0].length;
     if (dims !== `${rows}x${cols}`) {
       dims = `${rows}x${cols}`;
       board.innerHTML = '';
@@ -26,8 +71,9 @@ UI.dropfour = (() => {
       for (let r = 0; r < rows; r++)
         for (let col = 0; col < cols; col++) {
           const cell = ctx.el('button', 'd4-cell');
-          cell.onclick = () => drop(col);
+          cell.onclick = (e) => drop(col, e);
           cell.onpointerenter = () => hover(col);
+          cell.onfocus = () => announce(col);   // #2363 say the column, and whether it's full
           board.append(cell);
         }
       gridKeys(board, cols);
@@ -188,9 +234,20 @@ UI.dropfour = (() => {
     seenMoves = n; prevGrid = grid;
   }
 
-  function drop(col) {
-    if (!ctx.myTurn) return;
-    if (pullArmed) { pullArmed = false; return ctx.quiet(ctx.act('pull', { col })); }
+  function announce(col) {
+    const d = S?.d4, say = document.getElementById('d4Say'); if (!d || !say) return;
+    const free = d.grid.filter((row) => row[col] == null).length;
+    say.textContent = `Column ${col + 1}: ${free ? `${free} space${free > 1 ? 's' : ''} free` : 'full'}` + (pullArmed && (d.pulls || []).includes(col) ? '. Your bottom disc can be pulled here.' : '');
+  }
+  function drop(col, e) {
+    if (!ctx.myTurn || step != null) return;
+    const d = S.d4, say = document.getElementById('d4Say');
+    if (pullArmed) {
+      // #2363 a pull-out from the keyboard asks once more before it happens
+      if (e?.detail === 0 && pullAsk !== col) { pullAsk = col; say.textContent = `Pull your disc out of column ${col + 1}? Press again to confirm.`; ctx.toast?.(`Press again to pull column ${col + 1}`); return; }
+      pullAsk = null; pullArmed = false; return ctx.quiet(ctx.act('pull', { col }));
+    }
+    if (d && dropRow(d.grid, col) < 0) { say.textContent = `Column ${col + 1} is full. Pick another column.`; return ctx.toast?.(`Column ${col + 1} is full`); }
     const bomb = bombArmed;
     bombArmed = false;
     ctx.quiet(ctx.act('drop', { col, bomb }));

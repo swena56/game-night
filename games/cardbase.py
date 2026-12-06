@@ -66,9 +66,62 @@ def by_suit(order=RANKS, suits=SUITS):
     return lambda c: (suits.index(suit(c)) if suit(c) in suits else 9, order.index(rank(c)) if rank(c) in order else 99)
 
 
+RECAP_METHODS = ("end_hand", "end_round", "showdown", "hand_over", "end_deal")
+
+
+def _recapped(fn):
+    """Wrap a hand-end method: the public log lines it writes become the table's 📋 last-hand recap."""
+    def run(self, *a, **k):
+        room = self.room
+        if getattr(self, "_recap_depth", 0) or not hasattr(room, "add_log"):
+            self._recap_depth = getattr(self, "_recap_depth", 0) + 1
+            try:
+                return fn(self, *a, **k)
+            finally:
+                self._recap_depth -= 1
+        lines, plain = [], room.add_log
+
+        def capture(text, kind="info", to=None, *args, **kw):
+            if to is None and text:
+                lines.append(str(text))
+            return plain(text, kind, to, *args, **kw)
+        room.add_log, self._recap_depth, self._recap_sink = capture, 1, lines.append
+        try:
+            return fn(self, *a, **k)
+        finally:
+            self._recap_depth, self._recap_sink = 0, None
+            if room.__dict__.get("add_log") is capture:
+                del room.add_log
+            if lines:
+                self.hands_done = getattr(self, "hands_done", 0) + 1
+                self.hand_log = {"n": self.hands_done, "lines": list(dict.fromkeys(lines))[-14:]}   # (a callout can repeat a line)
+    run.__wrapped__ = fn
+    return run
+
+
 class CardGame(Game):
     category = "cards"
     PAUSE = 3.5          # seconds a result stays up between hands
+
+    def recap_line(self, text):
+        """A line for the 📋 last-hand recap only (a breakdown too long for the room log)."""
+        sink = getattr(self, "_recap_sink", None)
+        if sink:
+            return sink(text)
+        log = getattr(self, "hand_log", None)   # said after the hand-end method: it joins that recap
+        if log:
+            log["lines"] = [*log["lines"], text][-14:]
+        else:
+            self.hands_done = getattr(self, "hands_done", 0) + 1
+            self.hand_log = {"n": self.hands_done, "lines": [text]}
+
+    def __init_subclass__(cls, **kw):
+        """(Game audit, #2220 and kin) every card game's hand end leaves a recap of how it scored."""
+        super().__init_subclass__(**kw)
+        for name in RECAP_METHODS:
+            fn = cls.__dict__.get(name)
+            if fn and not hasattr(fn, "__wrapped__"):
+                setattr(cls, name, _recapped(fn))
 
     # -- seats
 
@@ -211,6 +264,8 @@ class CardGame(Game):
         t = {"seats": self.seats, "me": i, "n": self.n, "stage": self.stage,
              "mine": i is not None and i in self.waiting, "waiting": sorted(self.waiting)}
         t.update(self.table(p, i))
+        if getattr(self, "hand_log", None) and not any(k in t for k in ("recap", "handRecap", "roundRecap", "bidReview")):
+            t["recap"] = self.hand_log   # games with a recap of their own (Kowhist, Whist, Nertz…) keep just theirs
         if self.room.turn is None and "turnText" not in t and self.room.phase == "playing":
             if self.waiting:
                 t["turnText"] = "⏳ Waiting for " + ", ".join(self.nm(k) for k in sorted(self.waiting))

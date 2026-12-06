@@ -270,7 +270,7 @@ def evaluate(b, me, hill=False, checks=None):
         for side, sign in ((me, 1), (other(me), -1)):
             k = find_king(b, side)
             if k:
-                score += sign * int(40 * (3.5 - (abs(3.5 - k[0]) + abs(3.5 - k[1])) / 2))
+                score += sign * int(90 * (3.5 - (abs(3.5 - k[0]) + abs(3.5 - k[1])) / 2))   # #1549 a step to the centre ≈ a pawn
                 # one king step from a hill square nobody guards: that walk wins next move (#814)
                 for hr, hc in HILL:
                     if max(abs(hr - k[0]), abs(hc - k[1])) == 1 and not (b[hr][hc] and b[hr][hc][0] == side) \
@@ -293,6 +293,33 @@ def evaluate(b, me, hill=False, checks=None):
             elif p[1] in "NB":
                 v += 12 - 3 * (abs(3.5 - r) + abs(3.5 - c))
             score += v if p[0] == me else -v
+    # #1551 pawn structure: passed pawns (more the further on), doubled pawns; and a castled king's pawn shield
+    files = {"w": [[] for _ in range(8)], "b": [[] for _ in range(8)]}
+    queens = False
+    for r in range(8):
+        for c in range(8):
+            p = b[r][c]
+            if p and p[1] == "P":
+                files[p[0]][c].append(r)
+            elif p and p[1] == "Q":
+                queens = True
+    for side, sign in ((me, 1), (other(me), -1)):
+        foe = other(side)
+        for c in range(8):
+            mine_f = files[side][c]
+            if len(mine_f) > 1:
+                score -= sign * 18 * (len(mine_f) - 1)
+            for r in mine_f:
+                ahead = (lambda rr: rr < r) if side == "w" else (lambda rr: rr > r)
+                if not any(ahead(rr) for cc in (c - 1, c, c + 1) if 0 <= cc < 8 for rr in files[foe][cc]):
+                    adv = (6 - r) if side == "w" else (r - 1)
+                    score += sign * (12 + 10 * adv)
+        if queens and side in kings:
+            kr, kc = kings[side]
+            if kc in (0, 1, 2, 5, 6, 7) and kr == (7 if side == "w" else 0):
+                front = kr - 1 if side == "w" else kr + 1
+                shield = sum(1 for cc in (kc - 1, kc, kc + 1) if 0 <= cc < 8 and b[front][cc] == side + "P")
+                score += sign * 10 * shield
     # Mop-up: with the enemy down to a bare king, drive it to the edge and walk ours closer.
     for side, sign in ((me, 1), (other(me), -1)):
         foe = other(side)
@@ -311,6 +338,10 @@ def quiesce(pos, alpha, beta, deadline, hill=False, depth=QDEPTH, checks=None):
     doesn't stop counting halfway through a trade. 'Stand pat' lets the side to move decline every capture."""
     if time.time() > deadline:
         raise Timeout
+    # #1538 the last (pseudo-legal) move left its own king capturable: that line is lost for it, whatever stand-pat says
+    k = find_king(pos.b, other(pos.turn))
+    if k is None or attacked(pos.b, *k, pos.turn):
+        return MATE
     stand = evaluate(pos.b, pos.turn, hill, checks)
     if stand >= beta or depth == 0:
         return stand
@@ -329,7 +360,7 @@ def quiesce(pos, alpha, beta, deadline, hill=False, depth=QDEPTH, checks=None):
     return alpha
 
 
-def search(pos, depth, alpha, beta, deadline, hill=False, checks=None, quiet=True):
+def search(pos, depth, alpha, beta, deadline, hill=False, checks=None, quiet=True, rep=None):
     """Negamax with alpha-beta. checks: Three-check counts {"w": n, "b": n} so the search itself sees a third check
     coming (#814); quiet=False skips the capture search at the leaves (the review keeps its old, quick count)."""
     if time.time() > deadline:
@@ -339,6 +370,10 @@ def search(pos, depth, alpha, beta, deadline, hill=False, checks=None, quiet=Tru
     if checks is not None and checks[other(pos.turn)] >= 3:
         return -MATE  # the side that just moved gave its third check
     if depth == 0:
+        if not quiet:
+            k = find_king(pos.b, other(pos.turn))
+            if k is None or attacked(pos.b, *k, pos.turn):
+                return MATE   # (#1538)
         return quiesce(pos, alpha, beta, deadline, hill, QDEPTH, checks) if quiet else evaluate(pos.b, pos.turn, hill, checks)
     moves = pseudo(pos)
     moves.sort(key=lambda m: -VALUE[pos.b[m[2]][m[3]][1]] if pos.b[m[2]][m[3]] else 0)
@@ -351,7 +386,19 @@ def search(pos, depth, alpha, beta, deadline, hill=False, checks=None, quiet=Tru
         after = checks
         if checks is not None and in_check(n):
             after = {**checks, pos.turn: checks[pos.turn] + 1}
-        val = -search(n, depth - 1, -beta, -alpha, deadline, hill, after, quiet)
+        # #1550 a position already seen (in the game or on this line) counts as a draw: a losing side can steer into
+        # a repetition (perpetual check) and a winning one steers round it
+        key = n.key() if rep is not None else None
+        if key is not None and key in rep:
+            val = 0
+        else:
+            if key is not None:
+                rep.add(key)
+            try:
+                val = -search(n, depth - 1, -beta, -alpha, deadline, hill, after, quiet, rep)
+            finally:
+                if key is not None:
+                    rep.discard(key)
         if val > best:
             best = val
         alpha = max(alpha, val)
@@ -476,8 +523,9 @@ class Chess(Undo, Game):
                                 ("c960", "🔀 Shuffled back rank (Chess960 start, no castling)"), ("mate1", "🧩 Mate in one: today's puzzle, then play on"),
                                 ("endgame", "♟ King-and-pawn endings (practice)")], "standard"),
         "odds": ("Odds", [("none", "None"), ("knight", "White gives a knight"), ("rook", "White gives a rook"), ("queen", "White gives the queen")], "none"),
+        "colors": ("Colours", [("random", "Random"), ("host_white", "Host plays White"), ("host_black", "Host plays Black"), ("swap", "Swap each rematch")], "random"),
     }
-    record_defaults = {"odds": "none"}   # #2189 (new variants are new games on the board anyway)
+    record_defaults = {"odds": "none", "colors": "random"}   # #2189 (new variants are new games on the board anyway)
     INCREMENT = {180: 2, 300: 0, 600: 5}
     clock, inc, turn_at = None, 0, 0.0  # games saved before clocks existed have none
     used = None  # nor a count of thinking time
@@ -489,6 +537,16 @@ class Chess(Undo, Game):
 
     def start(self, seated, rng):
         rng.shuffle(seated)
+        # #1555 who plays White: random, the host on a chosen side, or the other way round from last game
+        how = self.s.get("colors", "random")
+        host = self.room.host
+        if how in ("host_white", "host_black") and any(p.id == host for p in seated):
+            seated.sort(key=lambda p: (p.id != host) if how == "host_white" else (p.id == host))
+        elif how == "swap":
+            prev = getattr(self.room, "chess_white", None)
+            if prev and any(p.id == prev for p in seated):
+                seated.sort(key=lambda p: p.id == prev)
+        self.room.chess_white = seated[0].id
         v = self.s.get("variant")
         if v in ("mate1", "endgame") and seated[0].bot and not seated[1].bot:
             seated.reverse()   # 🧩 the person solves (as White) against a bot
@@ -578,6 +636,7 @@ class Chess(Undo, Game):
     def undo_restore(self, state):
         self.pos, self.seen, self.last, self.sans, self.captured, self.checks, self.trail = state
         self.draw_offer = None
+        self.start_clock()   # #1552 the restored mover's thinking time starts now
 
     def color(self, p):
         return "wb"[self.seats.index(p.id)] if p.id in self.seats else None
@@ -615,6 +674,7 @@ class Chess(Undo, Game):
     def answer_draw(self, p, accept):
         self.draw_offer = None
         if accept:
+            self.bank_time(self.room.turn)   # #1553 the last turn's thinking counts, as on a resignation
             return self.room.finish(None, f"🤝 {p.name} accepted the draw.", draw=True)
         self.room.add_log(f"{p.name} declined the draw.")
 
@@ -644,9 +704,10 @@ class Chess(Undo, Game):
         replies = legal(self.pos)
         check = in_check(self.pos)
         self.sans = [*self.sans, san(before, move, self.pos, replies)]
+        text = f"{(len(self.sans) + 1) // 2}.{'' if len(self.sans) % 2 else '..'} {GLYPH[before.b[move[0]][move[1]][1]]}{self.sans[-1]}"   # #1554 the log reads like the move list
         opp = r.players.get(self.seats[1 - self.seats.index(p.id)])
         if not replies:
-            r.add_log(f"{p.name}: {text}{'#' if check else ''}", "question")
+            r.add_log(f"{p.name}: {text}", "question")
             if check:
                 if len(self.sans) <= 40:
                     self.award(p, "quickmate")
@@ -654,7 +715,7 @@ class Chess(Undo, Game):
                     self.award(p, "pawnmate")
                 return r.finish(p, f"♚ Checkmate! {p.name} wins.")
             return r.finish(None, "🤝 Stalemate — it's a draw.", draw=True)
-        r.add_log(f"{p.name}: {text}{'+' if check else ''}", "question")
+        r.add_log(f"{p.name}: {text}", "question")
         if self.three() and check:
             self.checks = {**self.checks, before.turn: self.checks[before.turn] + 1}
             n = self.checks[before.turn]
@@ -749,7 +810,8 @@ class Chess(Undo, Game):
                         if in_check(n):
                             counts[self.pos.turn] += 1
                             gives = 5000 if counts[self.pos.turn] >= self.CHECKS_TO_WIN else 0
-                    scored.append((-search(n, depth - 1, -MATE * 2, MATE * 2, deadline, self.hill(), counts, p.bot != "easy")
+                    reps = set(self.seen) | {n.key()} if p.bot != "easy" else None
+                    scored.append((-search(n, depth - 1, -MATE * 2, MATE * 2, deadline, self.hill(), counts, p.bot != "easy", reps)
                                    - repeat + gives + random.uniform(0, noise), m))
                 scored.sort(key=lambda x: -x[0])
                 best = scored[0][1]

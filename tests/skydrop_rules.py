@@ -410,5 +410,44 @@ for _ in range(2):
     lv.append(g.level)
 check("climb steps 1, 4, 8 over three runs", lv == [1, 4, 8], str(lv))
 
+# 📊 race replay: server snapshots, event overlay (ring catches, hazard hits, boost use), unchanged scores/order
+r, g, ps = game(1, bots=2, level="normal", hazards=True)
+check("no replay payload during countdown", "replay" not in g.view(ps[0])["skydrop"])
+to_race(g)
+check("no replay payload during race", "replay" not in g.view(ps[0])["skydrop"])
+f0 = g.flyers[0]
+# Trigger a boost, a ring catch, and a hazard hit for player 0
+g.on_input(ps[0], {"boost": True})
+nxt_ring = next(ring for ring in g.rings if ring[0] > f0.depth + 2)
+f0.depth, f0.x, f0.z, f0.sx, f0.sz = nxt_ring[0] - 0.2, nxt_ring[1], nxt_ring[2], 0.0, 0.0
+tick(g, 0.2)
+nxt_hz = next(h for h in g.hazards if h[0] > f0.depth + 2)
+hx, hz = g.hazard_position(*nxt_hz[:3], nxt_hz[3], nxt_hz[4], CLOCK[0] + 0.02)
+f0.depth, f0.x, f0.z, f0.sx, f0.sz = nxt_hz[0] - 0.1, hx, hz, 0.0, 0.0
+tick(g, 0.2)
+# Run to results stage (before 4.5s intermission ends)
+while g.stage == "race" and r.phase == "playing":
+    tick(g, 0.5)
+check("replay test reached results stage", g.stage == "results", g.stage)
+view_res = g.view(ps[0])["skydrop"]
+rep = view_res.get("replay")
+check("replay payload present in results view", isinstance(rep, dict))
+check("replay snapshots are server-recorded and monotonic",
+      len(rep["snaps"]) >= 20
+      and rep["snaps"][0][0] == 0.0
+      and all(rep["snaps"][k][0] < rep["snaps"][k + 1][0] for k in range(len(rep["snaps"]) - 1))
+      and all(rep["snaps"][k][1][0][0] <= rep["snaps"][k + 1][1][0][0] for k in range(len(rep["snaps"]) - 1)),
+      f"{len(rep['snaps'])} snaps, dur={rep['duration']}")
+ev_kinds = {e[3] for e in rep["events"]}
+check("replay events include ring, hit, and boost",
+      {"ring", "hit", "boost"}.issubset(ev_kinds), str(ev_kinds))
+check("replay preserves finish order and final scores",
+      rep["finished"] == g.finished and rep["scores"] == [f.score for f in g.flyers],
+      f"fin={rep['finished']} scores={rep['scores']}")
+check("replay is JSON serializable", bool(json.dumps(rep)))
+# Old-save compatibility: missing replay_snaps does not crash view()
+del g.replay_snaps
+check("old-save view without replay_snaps does not crash", g.view(ps[0])["skydrop"].get("replay") is None)
+
 print("FAILED: " + ", ".join(fails) if fails else "all ok")
 sys.exit(1 if fails else 0)

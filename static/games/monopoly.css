@@ -1933,3 +1933,15 @@
 @media (min-width: 861px) and (min-height: 600px) {
   body.land .mp:not(#_) { height: max(320px, calc(var(--room) - 4px)); }
 }
+
+/* #2201 disabled deed buttons (Build, Mortgage, Sell…) stayed see-through on the parchment: solid, muted, readable */
+.mp-property-actions button:disabled,
+.mp-property-actions .mp-build-btn:disabled,
+.mp-property-actions .mp-round-btn:disabled {
+  opacity: 1;
+  background: #e9e4d6 !important;
+  color: #56625b !important;
+  border: 1.5px dashed #9aa79f !important;
+  box-shadow: none;
+  font-weight: 700;
+}

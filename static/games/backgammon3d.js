@@ -503,6 +503,10 @@ window.Backgammon3D = (() => {
       4: [0, -Math.PI / 2], 5: [Math.PI / 2, 0], 6: [Math.PI, 0],
     };
 
+    // #1459 a see-through checker that follows the pointer while you drag one
+    const ghostMat = keepM(new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.4 }));
+    const dragGhost = new T.Mesh(checkerGeo, ghostMat); dragGhost.visible = false; dragGhost.renderOrder = 15; boardGroup.add(dragGhost);
+    const dragPlane = new T.Plane(new T.Vector3(0, 1, 0), -0.5), dragHit = new T.Vector3();
     const diceMeshes = [];
     for (let d = 0; d < 4; d++) {   // #701: four dice, so doubles show all four moves
       const m = new T.Mesh(diceGeo, dieMatsW);
@@ -559,7 +563,7 @@ window.Backgammon3D = (() => {
       kick();
     }
 
-    let currentView = 'w';
+    let currentView = 'w', curSel = null, hoverExtra = null;
     let lastPositions = new Map(); // `${col}:${idx}` -> {x,y,z}
     let lastRollSig = '';
     // #699: a little number sprite over any stack of six or more, so tiers don't hide the count
@@ -589,6 +593,7 @@ window.Backgammon3D = (() => {
       const toReal = (dispPt) => (currentView === 'w' ? dispPt : 25 - dispPt);
 
       const sel = opts.sel;
+      curSel = sel == null ? null : String(sel);
       const sources = opts.sources || new Set();
       const dests = opts.dests || new Set();
       const lastSet = opts.last || new Set();
@@ -622,7 +627,7 @@ window.Backgammon3D = (() => {
         if (cnt >= 6) {
           const top = checkerSlotPos(v, cnt - 1), b = badgeFor(v);
           b.position.set(top.x, top.y + 0.55, top.z); b.visible = true;
-          if (b.userData.n !== cnt) { b.userData.n = cnt; b.userData.paint(cnt, col); }
+          if (b.userData.n !== cnt || b.userData.col !== col) { b.userData.n = cnt; b.userData.col = col; b.userData.paint(cnt, col); }   // #1460
         }
         for (let k = 0; k < cnt; k++) {
           const p = checkerSlotPos(v, k);
@@ -640,6 +645,11 @@ window.Backgammon3D = (() => {
       for (const col of ['w', 'b']) {
         const isTop = col === oppColor;
         const cnt = g.bar[col] || 0;
+        if (cnt >= 5) {   // #1464 stacked tiers on the bar hide the count: badge it like a tall point
+          const top = barSlotPos(isTop, cnt - 1), b = badgeFor(`bar-${col}`);
+          b.position.set(top.x + 0.42, top.y + 0.45, top.z); b.visible = true;
+          if (b.userData.n !== cnt || b.userData.col !== col) { b.userData.n = cnt; b.userData.col = col; b.userData.paint(cnt, col); }
+        }
         for (let k = 0; k < cnt; k++) {
           const p = barSlotPos(isTop, k);
           const lift = col === myColor && String(sel) === 'bar' && k === cnt - 1 ? 0.16 : 0;
@@ -680,6 +690,10 @@ window.Backgammon3D = (() => {
           rec.flashColor.set(opts.wasHit ? 0xff5a5f : 0xffd76b);
           const pt = dispPointPos(moveDestDisp);
           spawnSparks(pt.x, 0.25, pt.zBase + pt.dir * 1.4, opts.wasHit ? 0xff5a5f : 0xffdf7a, opts.wasHit ? 14 : 9);
+        }
+        if (opts.wasHit) {   // #1473 and where the hit blot lands: the bar flares too
+          const hitCol = g.turn === 'w' ? 'b' : 'w', n = Math.max(1, g.bar[hitCol] || 1), bp = barSlotPos(hitCol === oppColor, n - 1);
+          spawnSparks(bp.x, bp.y + 0.1, bp.z, 0xff5a5f, 12);
         }
       } else if (mv && String(mv[1]) === 'off') {
         spawnSparks(7.22, 0.45, 2.0, 0x45f5a6, 12);
@@ -735,7 +749,9 @@ window.Backgammon3D = (() => {
         const val = g.cube === 1 ? 64 : g.cube;
         const [rx, rz] = CUBE_ROT[val] || [0, 0];
         doublingCube.rotation.set(rx, 0, rz);
-        const cubeZ = !g.owner ? 0 : g.owner === myColor ? 3.55 : -3.55;
+        // #1461 the owner's bar stack reaches z ±3.41 with four checkers: then the cube sits right at the rail
+        const ownerBar = g.owner ? g.bar[g.owner] || 0 : 0;
+        const cubeZ = !g.owner ? 0 : (g.owner === myColor ? 1 : -1) * (ownerBar >= 4 ? 4.02 : 3.55);
         doublingCube.position.set(0, 0.58, cubeZ);
       }
       cubeGlow.visible = doublingCube.visible && !!g.canDouble;
@@ -752,7 +768,13 @@ window.Backgammon3D = (() => {
       if (rolled.length >= 2) {
         const sideX = g.turn === myColor ? 3.35 : -3.35;
         const nDice = Math.min(4, rolled.length);
-        const DX = [-0.58, 0.58, -0.58, 0.58], DZ = [0.16, -0.18, 0.98, -1.0];
+        const DX0 = [-0.58, 0.58, -0.58, 0.58], DZ = [0.16, -0.18, 0.98, -1.0];
+        // #1465 slide the dice along the half until they're clear of any checker (tall stacks reach the middle)
+        const all = [...placed.w, ...placed.b];
+        const clear = (x, z) => all.every((c) => Math.hypot(c.x - x, c.z - z) > 0.62);
+        let shift = 0;
+        for (const sh of [0, -0.45, 0.45, -0.9, 0.9, -1.35, 1.35]) { if (DZ.slice(0, Math.min(4, rolled.length)).every((z, d) => clear(sideX + DX0[d] + sh, z))) { shift = sh; break; } }
+        const DX = DX0.map((x) => x + shift);
         diceMeshes.forEach((m, d) => { if (d >= nDice) m.visible = false; });
         for (let d = 0; d < nDice; d++) {
           const val = Math.max(1, Math.min(6, rolled[d] || 1));
@@ -908,6 +930,11 @@ window.Backgammon3D = (() => {
         if (down.drag) {   // dragging a checker: the point under it lights up
           el.style.cursor = 'grabbing';
           setHover(hoverTarget(pickAt(e.clientX, e.clientY)));
+          if (ray.ray.intersectPlane(dragPlane, dragHit)) {   // (pickAt just aimed the ray at the pointer)
+            boardGroup.worldToLocal(dragHit);
+            ghostMat.color.set(currentView === 'w' ? 0xf4ebd6 : 0x30353b);
+            dragGhost.position.set(dragHit.x, 0.5, dragHit.z); dragGhost.visible = true;
+          }
           return;
         }
         const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
@@ -920,6 +947,9 @@ window.Backgammon3D = (() => {
       } else if (e.pointerType === 'mouse') {
         const h = pickAt(e.clientX, e.clientY);
         el.style.cursor = h ? 'pointer' : 'grab';
+        // #1477 the bar and the bear-off tray brighten under the mouse when they're in play
+        const ex = h?.type === 'bar' && barGlow.visible ? 'bar' : h?.type === 'off' && trayGlow.visible ? 'off' : null;
+        if (ex !== hoverExtra) { hoverExtra = ex; dirty = true; kick(); }
         const v = hoverTarget(h);   // #700: a mouse over a checker that can move, or a place it can go, lights it
         if (pointRecs.some((r) => r.isHover !== (r.v === v))) setHover(v);
       }
@@ -928,11 +958,13 @@ window.Backgammon3D = (() => {
     const onPointerUp = (e) => {
       lift(e);
       const d = down; down = null;
+      if (dragGhost.visible) { dragGhost.visible = false; dirty = true; kick(); }
       if (d?.drag && d.moved) {   // #700: drop the dragged checker: pick it, then the place it was dropped
         setHover(null); el.style.cursor = 'grab';
         const t = pickAt(e.clientX, e.clientY);
         const to = t?.type === 'point' ? toRealV(t.v) : t?.type === 'off' ? 'off' : null;
-        if (to != null && String(to) !== String(d.real)) { onTap?.(d.real); onTap?.(to); }
+        // #1458 a checker that was already picked would be un-picked by tapping it again: only pick it if it isn't
+        if (to != null && String(to) !== String(d.real)) { if (curSel !== String(d.real)) onTap?.(d.real); onTap?.(to); }
         return;
       }
       if (!d || d.moved) return;
@@ -953,7 +985,7 @@ window.Backgammon3D = (() => {
         onTap?.(real);
       }
     };
-    const onPointerCancel = (e) => { lift(e); down = null; };
+    const onPointerCancel = (e) => { lift(e); down = null; if (dragGhost.visible) { dragGhost.visible = false; dirty = true; kick(); } };
     const onContextMenu = (e) => e.preventDefault();
     const onWheel = (e) => { e.preventDefault(); camLerp = null; userMoved = true; zoomTo = Math.max(9, Math.min(26, (zoomTo ?? dist) * Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0014)))); dirty = true; kick(); };
 
@@ -1087,8 +1119,8 @@ window.Backgammon3D = (() => {
         }
       }
 
-      if (trayGlow.visible) { trayGlowMat.opacity = 0.28 + 0.24 * pulse; keepGoing = true; }
-      if (barGlow.visible) { barGlowMat.opacity = 0.28 + 0.22 * pulse; keepGoing = true; }
+      if (trayGlow.visible) { trayGlowMat.opacity = 0.28 + 0.24 * pulse + (hoverExtra === 'off' ? 0.25 : 0); keepGoing = true; }
+      if (barGlow.visible) { barGlowMat.opacity = 0.28 + 0.22 * pulse + (hoverExtra === 'bar' ? 0.25 : 0); keepGoing = true; }
 
       if (lightPow > 0.01) {
         glowLight.color.setHex(lightCol);
@@ -1120,7 +1152,7 @@ window.Backgammon3D = (() => {
         dirty = false;
       }
       if (activeMotion) kick();
-      else if (keepGoing && !idleTimer) idleTimer = setTimeout(() => { idleTimer = 0; kick(); }, 140);
+      else if (keepGoing && !idleTimer) idleTimer = setTimeout(() => { idleTimer = 0; kick(); }, 40);   // #1466 ~25 fps glow pulse (was 7)
     }
 
     function kick() {

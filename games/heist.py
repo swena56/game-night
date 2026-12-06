@@ -102,6 +102,7 @@ class Heist(Game):
         self.night += 1
         added = self.rng.randint(2, 6) * (2 if self.full_moon() else 1)
         self.pot += added
+        self.vault_in = added   # #2368 tonight's loot arriving, for the night's explanation
         self.choices = {}
         self.tails = {}
         r.turn = None
@@ -187,8 +188,12 @@ class Heist(Game):
         guard = [i for i, c in self.choices.items() if c == "guard"]
         rest = [i for i, c in self.choices.items() if c == "rest"]
         before = dict(self.gold)
+        why = {}   # #2368 each player's gold change tonight, in words
+        note = lambda i, text: why.setdefault(i, []).append(text)
+        moon = " (🌕 full-moon fine)" if self.full_moon() else ""
         for i in rest:
             self.gold[i] += 1
+            note(i, "rest +1")
         hot = set()  # 🔦 who picks up heat tonight
         marked = set(getattr(self, "marked", ())) & set(grab)
         self.marked = set()
@@ -199,9 +204,11 @@ class Heist(Game):
                 paid = min(self.fine() * (2 if i in marked else 1), self.gold[i])
                 self.gold[i] -= paid
                 fines += paid
+                note(i, f"caught grabbing: fine −{paid}{moon}" + (" (🎯 marked: doubled)" if i in marked else ""))
             share, leftover = divmod(fines, len(guard))
             for i in guard:
                 self.gold[i] += share
+                note(i, f"guard's share of the fines +{share}" + (f" ({leftover} left over to the vault)" if leftover else ""))
             self.pot += leftover
             outcome = f"🚨 {names(guard)} caught {names(grab)}! Fines paid: 💰{fines}."
             if marked:
@@ -214,12 +221,14 @@ class Heist(Game):
                 if self.gold[i]:
                     self.gold[i] -= 1
                     self.pot += 1
+                    note(i, "guarded nobody: −1 into the vault")
             outcome = f"🥱 {names(guard)} guarded an empty hallway and dropped 💰1 into the vault."
         elif len(grab) == 1:
             outcome = f"💎 {names(grab)} slipped in alone and stole 💰{self.pot}!"
             if self.pot >= 20:
                 self.award(grab[0], "mastermind")
             self.gold[grab[0]] += self.pot
+            note(grab[0], f"stole the vault +{self.pot}")
             self.pot = 0
             if self.s.get("marked", True):
                 self.marked = {grab[0]}
@@ -228,6 +237,7 @@ class Heist(Game):
             outcome = f"🤝 {names(grab)} pulled it off together and split 💰{self.pot}: 💰{share} each!"
             for i in grab:
                 self.gold[i] += share
+                note(i, f"crew split +{share}")
             self.pot = left
         elif grab:
             outcome = f"🔔 {names(grab)} bumped into each other — alarm! The loot stays put."
@@ -236,10 +246,15 @@ class Heist(Game):
         reveal = ", ".join(f"{r.players[i].name} {CHOICES[c]}" for i, c in self.choices.items())
         r.add_log(f"Night {self.night}: {reveal}", "question")
         r.add_log(outcome, "power")
+        for i in grab:
+            if not why.get(i):
+                note(i, "grab: alarm, nothing taken" if len(grab) > 1 else "grab")
+        self.night_why = why
         fallen = self.crackdown(grab, hot, names) if self.lms else []
-        self.last = {"night": self.night, "choices": dict(self.choices), "text": outcome}
+        self.last = {"night": self.night, "choices": dict(self.choices), "text": outcome,
+                     "vault": getattr(self, "vault_in", 0), "moon": self.full_moon()}
         self.nights = [*getattr(self, "nights", []),
-                       {i: [c, self.gold[i] - before[i]] for i, c in self.choices.items()}]
+                       {i: [c, self.gold[i] - before[i], " · ".join(why.get(i, []))] for i, c in self.choices.items()}]
         if self.lms and len(r.contenders()) <= 1:
             return self.finish(fallen)
         if self.over():
@@ -261,6 +276,7 @@ class Heist(Game):
                 paid = min(rent, self.gold[p.id])
                 self.gold[p.id] -= paid
                 self.pot += paid
+                getattr(self, "night_why", {}).setdefault(p.id, []).append(f"rent −{paid}")
                 if paid < rent:
                     broke.append(p.id)
             r.add_log(f"🔦 Everyone pays 💰{rent} rent into the vault.")

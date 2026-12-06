@@ -49,6 +49,7 @@ UI.bingo = (() => {
       <h3>🎱 Called <small class="muted" id="bgoCalledN"></small></h3>
       <div class="bgo-board" id="bgoBoard"></div>
       <div id="bgoLadder" class="bgo-ladder" hidden></div>
+      <details id="bgoClaim" class="bgo-claim" hidden><summary></summary><ul></ul></details>
       <h3>🏆 Table</h3>
       <div class="bgo-table" id="bgoTable"></div>
     </div>`;
@@ -473,6 +474,18 @@ UI.bingo = (() => {
 
   function renderFeed(g) {
     const feed = g.feed || [];
+    // #2315 my last claim, itemised: each card and pattern with its bonuses, then any multipliers; open until I close it
+    const mine = [...feed].reverse().find((ev) => ev.pid === S.me.id && ev.items), cl = $('bgoClaim');
+    if (cl && cl.dataset.id !== String(mine?.id ?? '')) {
+      cl.dataset.id = mine?.id ?? '';
+      cl.hidden = !mine;
+      if (mine) {
+        cl.querySelector('summary').textContent = `🧾 Your last claim: ${mine.name} +${mine.pts}`;
+        cl.querySelector('ul').replaceChildren(...mine.items.map((x) => ctx.el('li', '', x)), ...(mine.mult || []).map((x) => ctx.el('li', 'mult', x)),
+          ctx.el('li', 'total', `= ${mine.pts}  (⚡ on the ball +50 · 🥇 first of a kind +150 · ✨ golden ×2 · 🧊 cold ½)`));
+        cl.open = mine.items.length > 1;   // several patterns at once: open so each can be checked
+      }
+    }
     const top = feed.length ? feed[feed.length - 1].id : 0;
     if (seenFeed < 0) { seenFeed = top; return; }
     for (const ev of feed) {

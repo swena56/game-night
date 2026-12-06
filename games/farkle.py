@@ -145,6 +145,7 @@ class Farkle(Game):
         self.aside = []  # every die set aside this turn, for the table to see (cleared on hot dice)
         self.farkled = False
         self.hot_n = 0  # hot dice so far this turn
+        self.items = []  # #2277 what this turn's points are made of, itemised when it banks
         self.pig = getattr(self, "next_pig", None) if self.s.get("piggyback") else None  # 🐷 what's on offer
         self.next_pig = None
         self.room.begin_turn(pid)
@@ -187,6 +188,7 @@ class Farkle(Game):
             raise GameError("Nothing to piggyback on right now.")
         self.pig = None
         self.turn_pts, self.dice_left = pig["pts"], pig["dice"]
+        self.items = [f"🐷 {pig['pts']:,} carried from {pig['from']}"]
         self.room.add_log(f"🐷 {p.name} piggybacks: {pig['pts']:,} on the line with {pig['dice']} dice!", "power")
         self.do_roll(p, [])
 
@@ -196,6 +198,7 @@ class Farkle(Game):
         pts = self.take(keep)
         if self.rolled:
             self.turn_pts += pts
+            self.note_keep(keep, pts)
             self.kept = [self.roll[i] for i in keep]
             self.aside = getattr(self, "aside", []) + self.kept
             self.dice_left -= len(keep)
@@ -205,6 +208,7 @@ class Farkle(Game):
                 self.hot_n = getattr(self, "hot_n", 0) + 1
                 if self.hot_n >= 2 and self.s.get("hotstreak", True):  # 🔥 a streak is worth a prize
                     self.turn_pts += HOT_STREAK
+                    self.__dict__.setdefault("items", []).append(f"🔥🔥 hot-dice streak +{HOT_STREAK}")
                     r.add_log(f"🔥🔥 Hot-dice streak! +{HOT_STREAK}", "power")
                 r.add_log(f"🔥 Hot dice! {p.name} rolls all six again with {self.turn_pts:,} on the line.", "power")
                 self.moment(f"🔥 {p.name}: HOT DICE", "gold", "tag")
@@ -237,7 +241,8 @@ class Farkle(Game):
         r = self.room
         if not self.rolled:
             raise GameError("Roll first.")
-        pts = self.turn_pts + self.take(keep)
+        last = self.take(keep)
+        pts = self.turn_pts + last
         if not p.g.on_board and pts < self.s["opening"]:
             raise GameError(f"You need {self.s['opening']:,} in one turn to get on the board (you have {pts:,}). Keep rolling!")
         p.g.on_board = True
@@ -245,7 +250,10 @@ class Farkle(Game):
         left = self.dice_left - len(keep)
         self.next_pig = {"pts": pts, "dice": left, "from": p.name} if left > 0 and self.s.get("piggyback") and len(self.seats) > 1 else None
         p.g.farkles = 0
-        r.add_log(f"🏦 {p.name} banks {pts:,} → {p.g.score:,}.", "question")
+        self.note_keep(keep, last)
+        items = getattr(self, "items", [])
+        r.add_log(f"🏦 {p.name} banks {pts:,} → {p.g.score:,}." + (f" ({' · '.join(items)})" if len(items) > 1 else ""), "question")
+        self.items = []
         self.event_id += 1
         self.event = {"id": self.event_id, "kind": "bank", "by": p.id, "pts": pts}
         if pts >= 3000:
@@ -257,6 +265,11 @@ class Farkle(Game):
             self.final_pending = set(self.seats) - {p.id}
             r.add_log(f"🏁 {p.name} reaches {self.s['target']:,}! Everyone else gets one last turn.", "big")
         self.end_turn(p)
+
+    def note_keep(self, keep, pts):
+        """#2277 one scoring set-aside, e.g. '1 1 1 = 1,000'."""
+        dice = " ".join(map(str, sorted(self.roll[i] for i in keep)))
+        self.__dict__.setdefault("items", []).append(f"{dice} → {pts:,}")
 
     def end_turn(self, p):
         r = self.room
@@ -353,6 +366,8 @@ class Farkle(Game):
             "farkles": {i: r.players[i].g.farkles for i in self.seats if i in r.players},
             "roll": self.roll, "rolled": self.rolled, "turnPts": self.turn_pts, "diceLeft": self.dice_left,
             "kept": self.kept, "aside": getattr(self, "aside", []), "farkled": self.farkled, "final": bool(self.final_from),
+            # #2277 who crossed the target and who still has a last turn
+            "finalBy": self.final_from, "finalLeft": sorted(self.pending_final_turns() or []) if self.final_from else [],
             "pig": getattr(self, "pig", None),
             "options": [[pts, idx] for pts, idx in keep_options(self.roll)] if self.rolled else [],
             "nextHotBonus": HOT_STREAK if getattr(self, "hot_n", 0) and self.s.get("hotstreak", True) else 0,

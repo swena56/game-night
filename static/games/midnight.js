@@ -19,6 +19,7 @@ UI.midnight = (() => {
       <div id="mdLast" class="md-last"></div></div>`;
     side.innerHTML = `<div class="panel"><h3>Scores</h3><div id="mdScores"></div>
       <p class="hint left">Keep a 1 and a 4; the other four dice score. 24 is 🕛 midnight.</p>
+      <details id="mdRecap" class="md-recap" hidden><summary></summary><ul></ul></details>
       <div id="mdBest" hidden><h3>🏅 Best solo games</h3><ol class="ya-best"></ol><p class="hint left">Kept on this device.</p></div></div>`;
     $('mdRoll').onclick = () => ctx.quiet(ctx.act('roll', {}));
     $('mdKeep').onclick = () => { const d = [...pick].sort(); pick = new Set(); ctx.quiet(ctx.act('keep', { dice: d })); };
@@ -76,6 +77,15 @@ UI.midnight = (() => {
     const qualification = !mine ? '' : `${selected.length ? 'If kept' : 'Kept so far'}: ${missing.length ? `need ${missing.join(' and ')}` : 'qualified with 1 and 4'} · ${left} ${left === 1 ? 'die' : 'dice'} ${m.dice.length && selected.length ? 'to reroll' : 'remaining'}`
       + (selected.length && !left && missing.length ? '. No dice remain to find the missing qualifier; this turn scores 0.' : '.');
     if ($('mdQualification').textContent !== qualification) $('mdQualification').textContent = qualification;
+    // #2281 the round recap: each turn's 1 & 4, the four scoring dice and whether it qualified; who took the moon
+    const rc = $('mdRecap'), rcKey = JSON.stringify(m.recap);
+    if (rc.dataset.key !== rcKey) {
+      rc.dataset.key = rcKey; rc.hidden = !m.recap;
+      if (m.recap) {
+        rc.querySelector('summary').textContent = `📋 Round ${m.recap.round}`;
+        rc.querySelector('ul').replaceChildren(...m.recap.lines.map((x) => ctx.el('li', '', x)));
+      }
+    }
     $('mdHint').textContent = !mine ? '' : !m.dice.length ? `Roll ${6 - m.kept.length} ${6 - m.kept.length === 1 ? 'die' : 'dice'}.`
       : (!m.h1 && m.dice.includes(1)) || (!m.h4 && m.dice.includes(4)) ? 'Grab the 1 and the 4 when you see them!' : 'Keep at least one die each roll.';
 

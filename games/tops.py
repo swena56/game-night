@@ -44,7 +44,7 @@ LAUNCH, METER, BETWEEN = 3.0, 1.3, 3.5   # launch countdown, meter swing period,
 ROUND_MAX = 45.0
 HOT_DRAIN = 0.3             # spin lost per second outside the safe ring
 HOT_ARENA = (3.0, 16.0, 0.45)       # 🔥 closing ring: starts, fully closed at (s after go), down to this × R
-SUDDEN = (28.0, 40.0, 0.35)         # sudden death in every arena
+SUDDEN = (28.0, 40.0, 0.22)         # sudden death in every arena (#1408 down to 22%: a rev-stalling Stamina top can't outlast it)
 ICE_DRAG, ICE_STEER = 0.3, 0.55
 BUMP_R, BUMP_KICK = 0.38, 2.6
 SLOW, SLOW_T = 0.3, 1.4     # the knockout that decides a round plays at this speed for this long (real seconds)
@@ -354,9 +354,13 @@ class Tops(Game):
             if now >= self.go_at:
                 self.go(now)
                 return True
+            m = meter(now - self.launch_at)
+            pm = self.__dict__.get("_launch_m", m)
+            self._launch_m = m
             for i in range(len(self.tops)):
                 bp = self.bot_power[i]
-                if bp is not None and self.tops[i].power is None and abs(meter(now - self.launch_at) - bp) < 0.04:
+                # #2118 a slow frame can step right over the band: also launch when the meter swept past the aim
+                if bp is not None and self.tops[i].power is None and (abs(m - bp) < 0.04 or min(pm, m) <= bp <= max(pm, m)):
                     self.launch(i, now)
             self.frames += 1
             if self.frames % 6 == 0:
@@ -535,6 +539,15 @@ class Tops(Game):
                     a.smash_by, a.smash_at = j, now
                 self.event(now, "hit", i, j, round((a.x + b.x) / 2, 2), round((a.y + b.y) / 2, 2), round(min(3.0, hit), 2),
                            1 if sa else 2 if sb else 0)
+        # #1411 a sandwich can shove a top into a post: push it back out after the collisions too
+        for t in tops:
+            if t.out is not None:
+                continue
+            for bx, by in self.bumpers:
+                ex, ey = t.x - bx, t.y - by
+                e = math.hypot(ex, ey)
+                if 1e-9 < e < BUMP_R + BODY:
+                    t.x, t.y = bx + ex / e * (BUMP_R + BODY), by + ey / e * (BUMP_R + BODY)
         # outs (not during the slow-motion finish: the result is already decided)
         if self.slow_until:
             return
@@ -551,11 +564,16 @@ class Tops(Game):
         t.out, t.out_at = how, now
         t.sx = t.sy = 0.0
         by = t.touch if t.touch is not None and now - t.touch_at < CREDIT else None
+        # #2120 a smash still counts when a third top grazed the victim on its way out
+        smashed = t.smash_by is not None and now - t.smash_at < CREDIT and how == "ring"
+        if smashed:
+            by = t.smash_by
         if how == "ring":
             t.vx, t.vy = t.vx * 0.5, t.vy * 0.5
         self.order.append(i)
-        if by is not None and how == "ring" and self.tops[by].out is None:
-            smash = t.smash_by == by and now - t.smash_at < CREDIT
+        # #1410 the shove counts even if the shover went over the rim a moment before (a mutual rim-out)
+        if by is not None and how == "ring" and self.active(by):
+            smash = smashed
             pts = SMASH_PTS if smash else 1
             self.tops[by].points += pts
             self.tops[by].outs += 1
@@ -719,9 +737,12 @@ class Tops(Game):
         rivals = [self.tops[j].kind for j in range(len(self.tops)) if j != i and self.active(j)]
         if level == "hard" and rivals:
             common = max(set(rivals), key=rivals.count)
-            if random.random() < 0.7:
+            if random.random() < 0.6:
                 return COUNTER[common]
-        return random.choice(["bal", "bal", "atk", "def", "sta"])
+        # #1414 the bowl matters: hold on (Defense / Stamina) on ice and in the closing ring, hit hard in the open bowl
+        lean = {"ice": ["def", "def", "sta"], "hot": ["sta", "sta", "def"], "classic": ["atk", "atk"],
+                "bumpers": ["def", "bal"]}.get(self.arena, [])
+        return random.choice(["bal", "bal", "atk", "def", "sta"] + (lean if level != "easy" else []))
 
     def bot_rev_tap(self, i, level, now):
         """Bots rev when their meter reaches the level they aim for (hard ones near the top)."""
@@ -731,8 +752,14 @@ class Tops(Game):
         if self.bot_rev[i] is None:
             lo, hi = BOT.get(level, BOT["normal"])[3]
             self.bot_rev[i] = random.uniform(lo, hi)
-        if abs(self.rev_meter(now) - self.bot_rev[i]) < 0.04:
-            if self.rev(i, now):
+        m = self.rev_meter(now)
+        pm = self.bot_rev_m[i] if getattr(self, "bot_rev_m", None) and i < len(self.bot_rev_m) else None
+        if getattr(self, "bot_rev_m", None) is None or len(self.bot_rev_m) != len(self.tops):
+            self.bot_rev_m = [None] * len(self.tops)
+        self.bot_rev_m[i] = m
+        swept = pm is not None and min(pm, m) <= self.bot_rev[i] <= max(pm, m)   # #2118
+        if abs(m - self.bot_rev[i]) < 0.04 or swept:
+            if self.rev(i, now, self.bot_rev[i] if swept else None):
                 self.bot_rev[i] = None
 
     def bot_think(self, i, level, now):
@@ -778,7 +805,8 @@ class Tops(Game):
         else:
             # weaker: keep away, circling the middle
             gx, gy = -dx / dist, -dy / dist
-            gx, gy = gx - me.x / R * 0.9, gy - me.y / R * 0.9
+            inward = 0.9 * R / edge_r * (1 + max(0.0, d0 / edge_r - 0.45) * 2)   # #2126 a hot or shrinking ring pulls the runner in sooner
+            gx, gy = gx - me.x / R * inward, gy - me.y / R * inward
         # grab a pickup if one is near (spin when weaker, heavy and turbo any time); easy bots only by luck
         reach = {"easy": 1.5, "normal": 3.5, "hard": 5.0}.get(level, 3.5)
         for s in self.sparks:
@@ -789,10 +817,20 @@ class Tops(Game):
             if sd < reach and (kind != "spin" or not stronger or me.spin < 0.6) and sd < dist + 0.5:
                 gx, gy = (s[0] - me.x) / (sd or 1), (s[1] - me.y) / (sd or 1)
                 break
-        if rim and d0 > edge_r * 0.68:
+        # #1412 steer round the posts in the Bumper bowl
+        for bx, by in self.bumpers:
+            ex, ey = me.x - bx, me.y - by
+            e = math.hypot(ex, ey)
+            if 1e-6 < e < BUMP_R + BODY + 1.4:
+                w = (BUMP_R + BODY + 1.4 - e) * 0.9
+                gx += ex / e * w
+                gy += ey / e * w
+        ice = self.arena == "ice"
+        margin = 0.55 if ice else 0.68        # #1413 on ice you have to brake far sooner
+        outv = (me.vx * me.x + me.vy * me.y) / (d0 or 1)
+        if rim and d0 > edge_r * margin:
             # too close to the rim (or the hot ring): head back in, harder the further out (and the faster you're heading out)
-            outv = (me.vx * me.x + me.vy * me.y) / (d0 or 1)
-            w = (d0 / edge_r - 0.68) * 6 + max(0.0, outv) * 0.3
+            w = (d0 / edge_r - margin) * 6 + max(0.0, outv) * (0.6 if ice else 0.3)
             gx -= me.x / d0 * w
             gy -= me.y / d0 * w
         a = math.atan2(gy, gx) + random.gauss(0, err)
@@ -800,10 +838,17 @@ class Tops(Game):
         me.sx, me.sy = math.cos(a) * m, math.sin(a) * m
         # dash at the target when lined up and close (a smash), unless it would carry me over the rim
         near = 2.4 if level == "hard" else 3.0
+        # #2125 sliding out over the rim: dash for the middle
+        if rim and now >= me.dash_at and d0 > 0.8 * edge_r and outv > 1.0:
+            self.dash(i, now, -me.x / (d0 or 1), -me.y / (d0 or 1))
+            return
         if now >= me.dash_at and stronger and dist < near and random.random() < eager:
             aim = math.atan2(dy, dx) + random.gauss(0, err)
             ex, ey = me.x + math.cos(aim) * 2.5, me.y + math.sin(aim) * 2.5
-            if not rim or math.hypot(ex, ey) < R * 0.85:
+            # (#1412 not straight into a post)
+            clear = all(math.hypot(me.x + math.cos(aim) * s - bx, me.y + math.sin(aim) * s - by) > BUMP_R + BODY
+                        for bx, by in self.bumpers for s in (0.8, 1.6, 2.4))
+            if (not rim or math.hypot(ex, ey) < R * 0.85) and clear:
                 self.dash(i, now, math.cos(aim), math.sin(aim))
 
     def bot_ready(self):

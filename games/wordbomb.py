@@ -23,7 +23,7 @@ LONG_WORD, LONG_BONUS = 9, 2.0
 BOOM_PAUSE = 2.4      # the explosion plays out before the next bomb is lit
 ALPHABET = "ABCDEFGHIKLMNOPRSTUVWY"   # J, Q, X and Z don't count towards the bonus
 MAX_TYPED = 24
-FUSES = {"short": (6, 12), "normal": (10, 20), "long": (16, 28)}
+FUSES = {"short": (6, 12), "normal": (10, 20), "long": (16, 28), "practice": (3600, 3600)}   # 🧪 practice: the fuse never runs out
 # chunk difficulty: how many dictionary words contain it (more words = easier)
 BANDS = {"easy": (600, 10 ** 9), "normal": (150, 3000), "hard": (40, 400)}
 # bots: seconds to think, seconds per letter typed, chance to freeze on a chunk (doubled on rare chunks)
@@ -127,7 +127,8 @@ class WordBomb(Game):
     min_players, max_players = 2, 6
     settings_schema = {
         "lives": ("Hearts", [(3, "♥♥♥ 3"), (2, "♥♥ 2"), (4, "♥♥♥♥ 4")], 3),
-        "fuse": ("Fuse", [("normal", "🕯️ Normal (10–20 s)"), ("short", "🧨 Short (6–12 s)"), ("long", "🐢 Long (16–28 s)")], "normal"),
+        "fuse": ("Fuse", [("normal", "🕯️ Normal (10–20 s)"), ("short", "🧨 Short (6–12 s)"), ("long", "🐢 Long (16–28 s)"),
+                           ("practice", "🧪 Practice: no fuse, no hearts lost (try the rules out)")], "normal"),
         "level": ("Letters", [("normal", "Normal"), ("easy", "Easy (common chunks)"), ("hard", "Hard (rare chunks)")], "normal"),
         "alphabet": ("🔤 Alphabet bonus", [(True, "On: every letter wins a ♥ back"), (False, "Off")], True),
         "longword": ("📏 Long words", [(True, "On: 9+ letters add 2 s to the fuse"), (False, "Off")], True),
@@ -279,7 +280,7 @@ class WordBomb(Game):
         if len(w) < MIN_LEN:
             return f"At least {MIN_LEN} letters."
         if w in self.used:
-            return f"{w} was already played."
+            return f"{w} was already played: each word only once per game." if self.s.get("fuse") == "practice" else f"{w} was already played."
         if not is_word(w):
             return f"{w} isn't in the dictionary."
         return None
@@ -310,9 +311,12 @@ class WordBomb(Game):
         if long_word:
             self.fuse_at += LONG_BONUS
         if self.s.get("alphabet", True):
-            p.g.letters = getattr(p.g, "letters", set()) | (set(w) & set(ALPHABET))
+            new = (set(w) & set(ALPHABET)) - getattr(p.g, "letters", set())
+            p.g.letters = getattr(p.g, "letters", set()) | new
+            p.g.letter_from = {**getattr(p.g, "letter_from", {}), **{ch: w for ch in new}}   # #2318 which word gave each letter
             if len(p.g.letters) == len(ALPHABET):
                 p.g.letters = set()
+                p.g.letter_from = {}
                 gained = p.g.lives < self.max_lives
                 p.g.lives = min(self.max_lives, p.g.lives + 1)
                 self.alpha_win = {"by": p.id, "seq": self.seq}
@@ -424,6 +428,7 @@ class WordBomb(Game):
                 "chunk": self.chunk, "stage": self.stage, "holder": r.turn, "seats": seats,
                 "lives": {i: getattr(r.players[i].g, "lives", 0) for i in seats}, "maxLives": self.max_lives,
                 "letters": {i: "".join(sorted(getattr(r.players[i].g, "letters", set()))) for i in seats},
+                "letterFrom": getattr(p.g, "letter_from", {}) if p.id in seats else {},
                 "words": {i: getattr(r.players[i].g, "words", 0) for i in seats},
                 "alphabet": ALPHABET if self.s.get("alphabet", True) else "",
                 "typed": self.typed, "last": self.last, "boom": self.boom, "alphaWin": self.alpha_win,

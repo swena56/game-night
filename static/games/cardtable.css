@@ -152,3 +152,19 @@ body.land .ct-bid-grid button { min-height: 34px; padding: 4px 2px; font-size: 1
 body.land[data-land="side"] .ct-bid-grid button:not(#_) { min-height: 28px; padding: 2px 1px; font-size: 12px; }
 body.land[data-land="side"] .ct > .ct-btns:has(> .ct-bid-grid) { gap: 4px; }
 body.land[data-land="side"] .ct > .ct-btns:has(> .ct-bid-grid) > button { min-height: 30px; padding: 3px 12px; }
+/* 📋 the last hand's recap under the scores */
+.ct-recap { margin-top: 8px; font-size: 13px; }
+.ct-recap summary { cursor: pointer; font-weight: 700; color: var(--accent); min-height: 32px; display: flex; align-items: center; }
+.ct-recap ul { margin: 4px 0 0; padding-left: 18px; max-height: 40vh; overflow-y: auto; }
+.ct-recap li { margin: 2px 0; line-height: 1.35; }
+.ct-pick-note { flex-basis: 100%; font-size: 13px; font-weight: 700; text-align: center; }
+.ct-pick-note.ok { color: var(--ok, #57cc99); }
+.ct-pick-note.bad { color: var(--danger, #ef476f); }
+/* #2268 Go Fish book rack */
+.gofish-rack { margin: 8px 0; font-size: 13px; }
+.gofish-rack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.gofish-rack-who { min-width: 4.5em; color: var(--muted); }
+.gofish-book { position: relative; display: inline-grid; place-items: center; width: 24px; height: 32px; border-radius: 4px; background: #fff; color: #222; font-weight: 800;
+  box-shadow: 2px -2px 0 #ddd, 4px -4px 0 #bbb, 6px -6px 0 #999; margin: 6px 8px 0 0; }
+.gofish-book.fresh { animation: gfBook .7s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes gfBook { from { transform: translateY(-40px) scale(1.4); opacity: 0; } }

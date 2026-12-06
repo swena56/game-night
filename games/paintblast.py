@@ -48,6 +48,7 @@ class PaintBlast(Game):
         f"📦 In Crate Clear mode there is no clock: the round ends when the last crate is blown up, and the paint is counted. "
         f"Behind? You can leave crates standing, but not for ever. With {LAST_CRATES} left they are marked and the finale starts.",
         "When the clock runs out, every tile in your colour is a point. Most points after the last round wins.",
+        "💥 In Death match mode the paint doesn't count: every rival you catch is a point (getting caught in your own blast takes one back), and you respawn as usual.",
         "In Last Standing mode, a blast knocks you out for the round. The sole survivor earns one round win; no survivor or multiple survivors at time is a draw.",
         "⭐ In the default finale, three central tiles become worth 3 each in the last 15 s. In Last Standing, the finale places power-ups near the center.",
     ]
@@ -58,7 +59,7 @@ class PaintBlast(Game):
     max_players = 6
     replayable = False
     settings_schema = {
-        "mode": ("Mode", [("paint", "Paint points"), ("crates", "📦 Crate Clear: ends with the last crate"), ("last", "Last Standing")], "paint"),
+        "mode": ("Mode", [("paint", "Paint points"), ("crates", "📦 Crate Clear: ends with the last crate"), ("last", "Last Standing"), ("frags", "💥 Death match: only knockouts score")], "paint"),
         "secs": ("Round length", [(90, "1½ min"), (60, "1 min"), (120, "2 min")], 90),
         "rounds": ("Rounds", [(2, "2"), (1, "1"), (3, "3")], 2),
         "arena": ("Arena", [(13, "Medium"), (11, "Small"), (15, "Large")], 13),
@@ -69,6 +70,11 @@ class PaintBlast(Game):
     finale = False
     closed = 0  # rings of the arena walled off so far (rounds saved before this had none)
     kick = None  # who has picked up 👟 kick this round
+
+    @property
+    def death_match(self):
+        """#285 respawns as usual, but the floor's paint doesn't count: each rival you catch is a point."""
+        return self.s.get("mode") == "frags"
 
     @property
     def last_standing(self):
@@ -92,7 +98,7 @@ class PaintBlast(Game):
         self.round = 0
         self.room.turn = None
         self.room.deadline = None
-        objective = "Be the last standing." if self.last_standing else "Paint the most floor."
+        objective = "Be the last standing." if self.last_standing else "Catch the most rivals." if self.death_match else "Paint the most floor."
         long_ = "ending with the last crate" if self.crate_clear else f"of {self.s['secs']} s"
         self.room.add_log(f"🎨 Paint Blast! {self.s['rounds']} round{'s' if self.s['rounds'] > 1 else ''} {long_}. {objective}", "big")
         self.new_round(time.time())
@@ -107,7 +113,7 @@ class PaintBlast(Game):
         self.tiles = self.make_maze()
         self.paint = bytearray(n * n)  # 0 = bare, else seat + 1
         floor = [c for c in range(n * n) if self.tiles[c] == FLOOR]
-        self.gold = sorted(self.rng.sample(floor, min(len(floor), n // 2))) if self.s.get("gold") and not self.last_standing else []
+        self.gold = sorted(self.rng.sample(floor, min(len(floor), n // 2))) if self.s.get("gold") and not (self.last_standing or self.death_match) else []
         self.bombs = {}    # cell -> [fuse, owner, range]
         self.burn = {}     # cell -> [ticks, owner]
         self.items = {}    # cell -> power kind
@@ -268,7 +274,7 @@ class PaintBlast(Game):
             candidates = (c for c, tile in enumerate(self.tiles) if tile == FLOOR
                           and c not in self.items and c not in self.gold)
             cells = sorted(candidates, key=lambda c: (abs(c % self.n - mid) + abs(c // self.n - mid), c))[:3]
-            if self.last_standing:
+            if self.last_standing or self.death_match:
                 self.items.update(zip(cells, ("r", "b", "k")))
                 self.room.add_log("⭐ Center rush! Power-ups are up for grabs near the middle.", "power")
             else:
@@ -361,7 +367,7 @@ class PaintBlast(Game):
                     self.explode(c, root)
         self.chain_root.clear()
         for root, n in size.items():
-            if n >= CHAIN_MIN and not self.last_standing:
+            if n >= CHAIN_MIN and not (self.last_standing or self.death_match):
                 self.chain[root] += CHAIN_PTS * (n - CHAIN_MIN + 1)
                 p = self.room.players.get(self.seats[root])
                 self.moment(f"⛓️ {p.name if p else '?'}: CHAIN ×{n} +{CHAIN_PTS * (n - CHAIN_MIN + 1)}", "gold", "boom")
@@ -461,19 +467,23 @@ class PaintBlast(Game):
         if by != i:
             self.tags[by] += 1
             hunter = r.players.get(self.seats[by])
-            r.add_log(f"💥 {hunter.name if hunter else '?'} caught {victim.name if victim else '?'}! +{TAG_POINTS}", "power")
+            r.add_log(f"💥 {hunter.name if hunter else '?'} caught {victim.name if victim else '?'}! +{1 if self.death_match else TAG_POINTS}", "power")
             # 💥 double splat: a second rival caught in the same tick's blasts pays a tag more
             last = getattr(self, "last_tag", None)
             if last and last[0] == by and last[1] == self.tick:
                 self.tags[by] += 1
-                self.moment(f"💥 {hunter.name if hunter else '?'}: DOUBLE SPLAT +{TAG_POINTS}", "gold", "boom")
+                self.moment(f"💥 {hunter.name if hunter else '?'}: DOUBLE SPLAT +{1 if self.death_match else TAG_POINTS}", "gold", "boom")
             self.last_tag = (by, self.tick)
         else:
-            r.add_log(f"💥 {victim.name if victim else '?'} got caught in their own blast.", "power")
+            r.add_log(f"💥 {victim.name if victim else '?'} got caught in their own blast." + (" −1" if self.death_match and self.tags[i] else ""), "power")
+            if self.death_match:
+                self.tags[i] = max(0, self.tags[i] - 1)
 
     def round_points(self, i):
         if self.last_standing:
             return 0
+        if self.death_match:
+            return self.tags[i]
         gold = sum(1 for c in self.gold if self.paint[c] == i + 1) * (GOLD_POINTS - 1)  # ⭐ a gold tile is worth 3
         return self.paint.count(i + 1) + gold + TAG_POINTS * self.tags[i] + self.chain[i]
 
@@ -610,14 +620,14 @@ class PaintBlast(Game):
                     return
         reach = self.routes(here, danger, limit=200 if level == "easy" else 400)
         best, best_score = None, 0.0
-        rivals = [pc for j, pc in enumerate(self.pos) if j != i and self.active(j)] if self.last_standing else []
+        rivals = [pc for j, pc in enumerate(self.pos) if j != i and self.active(j)] if self.last_standing or self.death_match else []
         for c, (dist, first) in reach.items():
             if c == here or c in danger:
                 continue
             score = (12 if c in self.items else 0) + self.bomb_value(i, c, level)
             if rivals:
                 gap = min(abs(c % self.n - pc % self.n) + abs(c // self.n - pc // self.n) for pc in rivals)
-                score += 5 / (gap + 1)
+                score += (10 if self.death_match else 5) / (gap + 1)   # a death-match bot hunts harder
             score /= dist + 2
             if level != "hard":
                 score *= random.uniform(0.6, 1.4)
@@ -654,7 +664,7 @@ class PaintBlast(Game):
         if i is None:
             return ""
         now = self.total[i] + (self.round_points(i) if self.stage == "play" else 0)
-        return f"💣 {now} round wins" if self.last_standing else f"🎨 {now}"
+        return f"💣 {now} round wins" if self.last_standing else f"💥 {now}" if self.death_match else f"🎨 {now}"
 
     def final_scores(self):
         return {pid: self.total[i] for i, pid in enumerate(self.seats)}
@@ -663,7 +673,7 @@ class PaintBlast(Game):
         now = time.time()
         return {"paintblast": {
             "n": self.n, "seats": self.seats, "me": self.seat(p), "round": self.round, "rounds": self.s["rounds"],
-            "lastStanding": self.last_standing, "crateClear": self.crate_clear, "lastCrates": LAST_CRATES, "secs": self.s["secs"], "total": self.total, "tick": TICK, "move": MOVE_TICKS, "fuse": FUSE,
+            "lastStanding": self.last_standing, "deathMatch": self.death_match, "crateClear": self.crate_clear, "lastCrates": LAST_CRATES, "secs": self.s["secs"], "total": self.total, "tick": TICK, "move": MOVE_TICKS, "fuse": FUSE,
             "countdown": max(0.0, self.next_at - now) if self.stage in ("countdown", "over") else 0,
             "last": getattr(self, "last_points", None) if self.stage == "over" else None,
             **self.snapshot(now),

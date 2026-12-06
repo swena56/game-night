@@ -188,7 +188,8 @@ class GoFish(CardGame):
              "piles": [{"cards": ["??"] if self.pond else [], "count": len(self.pond), "label": "🐟 The pond"}],
              "banner": (f"{self.nm(lst['seat'])} → {self.nm(lst['from'])}: {rname(lst['rank'])}? " + (f"Got {lst['got']}!" if lst["got"] else "Go fish! 🐟")) if lst else None,
              "scores": {"title": "Books", "rows": [{"seat": k, "value": len(self.books[k])} for k in sorted(range(self.n), key=lambda k: -len(self.books[k]))],
-                        "hint": f"{13 - sum(len(b) for b in self.books)} books still out there."}}
+                        "hint": f"{13 - sum(len(b) for b in self.books)} books still out there."},
+             "rack": [list(b) for b in self.books]}   # #2268 each player's completed books, for the book rack
         if show and i is not None and hasattr(self, "asked"):
             t["memory"] = [{"seat": k, "asked": sorted(self.asked[k], key=ORDER.index),
                             "denied": sorted(self.denied[k], key=ORDER.index)}

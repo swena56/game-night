@@ -19,3 +19,5 @@
 body.focus .sm-stage { height: max(220px, calc(var(--room) - 155px)); }
 .sm-flash.dim { font-size: 16px; opacity: .8; letter-spacing: .02em; }
 .sm-ko { font-size: 12px; opacity: .8; margin-right: 6px; }
+/* #1353 timed powers on the stage */
+.sm-pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: #0b1020cc; color: #fff; padding: .2rem .6rem; border-radius: 999px; font-weight: 700; font-size: .9rem; pointer-events: none; white-space: nowrap; z-index: 3; }

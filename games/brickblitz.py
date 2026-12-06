@@ -103,7 +103,10 @@ def make_level_named(rng, n):
     if n >= 4:   # steel: a few blocks that never break, in mirrored pairs, never a whole row
         for _ in range(min(4, (n - 2) // 2)):
             r, c = rng.randrange(1, rows), rng.randrange(half)
+            was = grid[r][c]
             grid[r][c] = grid[r][COLS - 1 - c] = "#"
+            if sealed(grid):   # #1529 never wall a brick off where no ball can reach it
+                grid[r][c] = grid[r][COLS - 1 - c] = was
     breakable = [(r, c) for r in range(rows) for c in range(COLS) if grid[r][c] in "123"]
     rng.shuffle(breakable)
     for r, c in breakable[:2]:
@@ -114,6 +117,22 @@ def make_level_named(rng, n):
         for r, c in breakable[4:5]:
             grid[r][c] = "w"
     return ["".join(row) for row in grid], LEVEL_TITLES[style]
+
+
+def sealed(grid):
+    """True if some brick can't be reached: every way to it from open space passes through steel."""
+    h, w = len(grid), len(grid[0])
+    seen = set()
+    todo = [(h, c) for c in range(w)] + [(r, c) for r in range(h) for c in range(w) if grid[r][c] == "."]
+    while todo:
+        r, c = todo.pop()
+        if (r, c) in seen:
+            continue
+        seen.add((r, c))
+        for rr, cc in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+            if 0 <= rr < h and 0 <= cc < w and (rr, cc) not in seen and grid[rr][cc] != "#":
+                todo.append((rr, cc))
+    return any(grid[r][c] not in ".#" and (r, c) not in seen for r in range(h) for c in range(w))
 
 
 def make_level(rng, n):
@@ -212,7 +231,7 @@ class BrickBlitz(Game):
             g.finished = False
             g.shield = False
             g.hp = hits_needed(self.levels[lv - 1])
-            g.next_at = self.t0 + random.uniform(0.8, 1.6)
+            g.next_at = self.t0 + self.rng.uniform(0.8, 1.6)   # #1528 the room's rng, not the global one
             g.chain = 0
             g.layout = {}
             g.broken = 0
@@ -281,6 +300,14 @@ class BrickBlitz(Game):
             ids = [o.id for o in self.players()]
             self.finish(None, f"🤝 The wall comes down! {self.team_broken()} bricks broken together.", team_winner_ids=ids)
 
+    def score_cap(self, p, level):
+        cap = 0
+        for lv in range(self.start_level(), level + 1):
+            rows = self.rows_for(p, lv)
+            per = points(lv, 500, finale=True) + 5 * lv + 60
+            cap += hits_needed(rows) * per + clear_bonus(lv) + 120 * lv + 100 * lv * 3
+        return cap + 1000
+
     def level_up(self, p):
         g = p.g
         g.broken = getattr(g, "broken", 0) + needed(self.rows_for(p, g.level))
@@ -323,7 +350,9 @@ class BrickBlitz(Game):
                 self.level_up(p)   # logs it; the browser's score already has the bonus in it
             if level == LEVELS and left == 0 and not g.finished and self.room.phase == "playing":
                 self.level_up(p)
-            g.score, g.left, g.best_chain = max(0, score), left, max(g.best_chain, chain)
+            # #1531 no more than the bricks so far could possibly be worth (a generous ceiling: every hit a full
+            # finale chain plus multi-ball, every bonus target, colour and weak-point hit)
+            g.score, g.left, g.best_chain = max(0, min(score, self.score_cap(p, level))), left, max(g.best_chain, chain)
             self.check_coop()
             if self.room.phase != "playing":
                 return
@@ -347,9 +376,12 @@ class BrickBlitz(Game):
             return self.quiet()
         if t == "prank":
             sent = getattr(g, "pranked", {})
-            if sent.get(g.level, 0) >= 3:      # a level has two prank bricks; a little slack for a level change in flight
+            # #1530 count it against the level the brick was on (a prank in flight as the level changes)
+            lv = a.get("level")
+            lv = lv if isinstance(lv, int) and not isinstance(lv, bool) and g.level - 1 <= lv <= g.level else g.level
+            if sent.get(lv, 0) >= 3:      # a level has two prank bricks; a little slack
                 raise GameError("No prank brick left.")
-            sent[g.level] = sent.get(g.level, 0) + 1
+            sent[lv] = sent.get(lv, 0) + 1
             g.pranked = sent
             return self.prank(p)
         raise GameError("Unknown action.")
@@ -418,10 +450,10 @@ class BrickBlitz(Game):
         if burst:
             g.burst = burst - 1
             pace *= 0.35
-        wait = pace * random.uniform(0.6, 1.4)
+        wait = pace * self.rng.uniform(0.6, 1.4)
         g.next_at = now + wait
         g.vt = getattr(g, "vt", 0.0) + wait
-        if random.random() < BOT_MISS[lvl]:
+        if self.rng.random() < BOT_MISS[lvl]:
             g.misses += 1
             g.score = max(0, g.score - 50)
             g.chain = 0
@@ -438,17 +470,17 @@ class BrickBlitz(Game):
             in_finale = (self.end - now) <= FINALE_SECS or g.vt >= max(0.0, self.secs - FINALE_SECS)
             g.score += points(g.level, g.chain, finale=in_finale)
             gifts = sum(row.count("g") for row in rows)
-            if random.random() < gifts / max(1, total) * 0.5:
-                if self.s.get("pranks", True) and not getattr(g, "shield", False) and random.random() < 0.2:
+            if self.rng.random() < gifts / max(1, total) * 0.5:
+                if self.s.get("pranks", True) and not getattr(g, "shield", False) and self.rng.random() < 0.2:
                     g.shield = True
                 elif not getattr(g, "burst", 0):
-                    g.burst = random.randint(2, 4)
-            if random.random() < 2 / max(1, total) * (3 if lvl == "hard" else 1):
+                    g.burst = self.rng.randint(2, 4)
+            if self.rng.random() < 2 / max(1, total) * (3 if lvl == "hard" else 1):
                 self.prank(o)
                 return True
         else:
             g.score += 5
-        if random.random() < 0.3:
+        if self.rng.random() < 0.3:
             g.chain = 0   # back to the paddle
         if g.left <= 0 or g.hp <= 0:
             self.level_up(o)
@@ -456,7 +488,7 @@ class BrickBlitz(Game):
             g.vt += 1.2
             self.check_coop()
             return True
-        if self.mode() == "coop" and random.random() < 0.15:
+        if self.mode() == "coop" and self.rng.random() < 0.15:
             self.check_coop()
         return False
 

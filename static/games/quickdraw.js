@@ -12,6 +12,7 @@ UI.quickdraw = (() => {
         <span id="qdSub" class="qd-sub">Tap here or press Space when it flashes ⚡ DRAW!</span>
       </button>
       <div id="qdRoster" class="qd-roster"></div>
+      <p id="qdWhy" class="hint qd-why" aria-live="polite" hidden></p>
       <div id="qdRecords" class="qd-records"></div>
     </div>`;
     side.innerHTML = `<div class="panel"><h3>How it works</h3><ul class="rules">
@@ -19,7 +20,20 @@ UI.quickdraw = (() => {
       <li>⚡ The instant the pad flashes <b>DRAW!</b>, tap or press <b>Space</b>!</li>
       <li>🐢 The slowest valid draw (or anyone who misfires) loses a ❤️ life.</li>
       <li>🌵 Last sheriff standing wins the showdown!</li>
-    </ul></div>`;
+    </ul></div>
+    <div class="panel"><details id="qdPractice"><summary>🎓 Practice standoff (no lives, no records)</summary>
+      <p class="hint left">Tap the target when it says DRAW. Tap while it says "Wait…" and that's a misfire, like a real round. Nothing is sent or scored.</p>
+      <button id="qdPBtn" type="button" class="qd-ptarget">▶ Start</button>
+      <p id="qdPSay" class="hint left" aria-live="polite"></p></details></div>`;
+    // #2382 a local practice standoff: a random wait, then DRAW!, timed here only
+    let pState = 'idle', pGo = 0, pTimer = 0;
+    const pBtn = $('qdPBtn'), pSay = (t) => { $('qdPSay').textContent = t; };
+    pBtn.onclick = () => {
+      if (pState === 'wait') { clearTimeout(pTimer); pState = 'idle'; pBtn.textContent = '▶ Try again'; pBtn.className = 'qd-ptarget bad'; return pSay('💥 Misfire! You tapped before DRAW. In a real round that costs a ❤️ life.'); }
+      if (pState === 'go') { const ms = Math.round(performance.now() - pGo); pState = 'idle'; pBtn.textContent = '▶ Try again'; pBtn.className = 'qd-ptarget'; return pSay(`⚡ ${ms} ms. ${ms < 250 ? 'Lightning fast!' : ms < 400 ? 'A solid draw.' : 'A bit slow: in a real round the slowest valid draw loses a ❤️.'}`); }
+      pState = 'wait'; pBtn.textContent = '🤫 Wait…'; pBtn.className = 'qd-ptarget wait'; pSay('Hold steady…');
+      pTimer = setTimeout(() => { pState = 'go'; pGo = performance.now(); pBtn.textContent = '⚡ DRAW!'; pBtn.className = 'qd-ptarget go'; pSay('DRAW!'); }, 1500 + Math.random() * 2500);
+    };
     $('qdPad').onclick = fire;
     keyFn = (e) => {
       if (e.code !== 'Space' && e.key !== 'Enter') return;
@@ -130,6 +144,19 @@ UI.quickdraw = (() => {
       card.append(top, hearts, st);
       if (bestEl) card.append(bestEl);
       roster.append(card);
+    }
+    // #2383 the round in words: every draw time or misfire, the slowest valid draw, and each life lost and why
+    const why = $('qdWhy');
+    why.hidden = g.stage !== 'reveal';
+    if (g.stage === 'reveal') {
+      const nm = (pid) => ctx.player(pid)?.name ?? '?';
+      const valid = Object.entries(g.times || {}).filter(([, ms]) => ms != null).sort((a, b) => a[1] - b[1]);
+      const lose = new Set(g.losers || []);
+      const parts = valid.map(([pid, ms], k) => `${nm(pid)} ${ms} ms${k === 0 ? ' (fastest)' : k === valid.length - 1 && valid.length > 1 ? ' (slowest valid)' : ''}${lose.has(pid) ? ' → −1 ❤️ for the slowest draw' : ''}`);
+      for (const pid of g.misfires || []) parts.push(`${nm(pid)} misfired${lose.has(pid) ? ' → −1 ❤️' : ''}`);
+      for (const [pid, ms] of Object.entries(g.times || {})) if (ms == null && !(g.misfires || []).includes(pid)) parts.push(`${nm(pid)} never drew${lose.has(pid) ? ' → −1 ❤️' : ''}`);
+      const note = (g.misfires || []).length && valid.length > 1 ? ' With a misfire this round, the slowest valid draw keeps their life.' : '';
+      why.textContent = `Round ${g.round}: ${parts.join(' · ') || 'nobody drew'}.${!lose.size ? ' Nobody loses a life.' : ''}${note}`;
     }
     const recs = $('qdRecords');
     recs.innerHTML = '';

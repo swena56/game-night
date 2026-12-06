@@ -39,3 +39,5 @@
 .brw-preview { display: grid; gap: 2px; margin: 4px auto; max-width: 460px; font-size: var(--fs-sm); color: var(--muted); }
 .brw-preview:empty { display: none; }
 .brw-risk { color: var(--danger); }
+/* #2376 combat log */
+.brw-log { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .85rem; display: grid; gap: .2rem; }

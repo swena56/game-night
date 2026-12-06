@@ -32,6 +32,32 @@ UI.eleusis = CardTable.screen('eleusis', {
         }
       }
     }
+    // #2356 a guided example under a sample rule, and a practice at ruling out candidates (nothing is sent)
+    if (!panel.querySelector('.eleusis-example')) {
+      const ex = ctx.el('details', 'eleusis-example');
+      ex.append(ctx.el('summary', '', '🎓 Guided example: how a rule shows itself'));
+      const say = (text) => ex.append(ctx.el('p', 'hint left', text));
+      say('Sample secret rule: "the next card must be a different colour from the last one".');
+      say('Line so far: 7♥. Someone plays 4♠ → ✅ accepted (black after red). Someone plays 9♦ on the 4♠? Fine. Now the line ends 9♦ and someone plays K♥ → ❌ rejected (red after red).');
+      say('Practice: the line is 7♥ ✅ 4♠ ✅ 9♦, and K♥ ❌ was rejected on the 9♦. Tick every rule these cards rule out, then check.');
+      const cands = [
+        ['Next card is higher than the last', true, '4♠ after 7♥ is lower and was accepted.'],
+        ['Colours alternate', false, 'Fits every card: red, black, red, and red-after-red was rejected.'],
+        ['Any card is fine', true, 'K♥ was rejected, so not everything is accepted.'],
+        ['Next card is odd', true, '4♠ is even and was accepted.'],
+        ['No face cards', false, 'Fits too: the only face card (K♥) was rejected. You need another play to tell it from "colours alternate".'],
+      ];
+      const boxes = cands.map(([label]) => { const l = ctx.el('label', 'eleusis-candidate'), b = ctx.el('input'); b.type = 'checkbox'; l.append(b, ctx.el('span', '', label)); ex.append(l); return b; });
+      const out = ctx.el('div', 'hint left'); out.setAttribute('aria-live', 'polite');
+      const check = ctx.el('button', 'chip-btn', 'Check my answer'); check.type = 'button';
+      check.onclick = () => {
+        const wrong = cands.filter(([, out], k) => boxes[k].checked !== out);
+        out.replaceChildren(ctx.el('p', '', wrong.length ? `Not quite: ${wrong.length} to rethink.` : '✅ Right! Two rules still fit: play a card that only one of them allows to split them.'),
+          ...cands.map(([label, isOut, why]) => ctx.el('p', '', `${isOut ? '✗ out' : '✓ still possible'}: ${label}. ${why}`)));
+      };
+      ex.append(check, out);
+      panel.append(ex);
+    }
     if (panel.querySelector('.eleusis-notebook')) return;
     const section = ctx.el('section', 'eleusis-notebook');
     const title = ctx.el('label', '', '📝 My rule notebook');

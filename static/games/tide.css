@@ -80,3 +80,15 @@ body.focus .tc-stage { height: max(240px, calc(var(--room) - 220px)); }
 @media (max-width: 520px) { .tc-tools { gap: 4px; } .tc-tools button[data-t] { min-width: 46px; padding: 4px 3px; } }
 
 .tc-test.on { background: var(--accent); color: var(--accent-ink, #fff); }
+/* #1394 wave chips after they hit: what each wave did to my beach */
+.tc-w.tc-hit::after { content: attr(data-note); margin-left: 3px; font-size: 10px; }
+.tc-w.tc-held { background: #2f9e55e6; }
+.tc-w.tc-worn { background: #c9821de6; }
+.tc-w.tc-hurt { background: #c0392be6; }
+/* #1395 / #2114 soak and washed-shell floaters */
+.tc-fl-soak { color: #bff4ff; font-size: 14px; }
+.tc-fl-washed { color: #ffd6e0; font-size: 15px; }
+/* #1390 a beach in the list can be looked at */
+.tc-seat { cursor: pointer; border-radius: 8px; }
+.tc-seat:hover { background: var(--accent-a20, #ffd23f33); }
+.tc-seat.tc-focus { box-shadow: inset 0 0 0 2px var(--accent); }

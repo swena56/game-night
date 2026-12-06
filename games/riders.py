@@ -66,6 +66,7 @@ PORTAL_CD = 12     # ticks after a warp before a rider can warp again
 STRIP_TICKS = 6    # ⏩ boost ticks from riding along a speed strip
 JUMPS = 1          # 🦘 hops over one cell per round
 ESCAPE_TICKS = 6   # 🏃 ticks between two walls that count as a corridor
+CUT_COOLDOWN = 80  # 🐍 ticks (~8 s) between two cut-off dashes by the same snake bot (#459)
 RACE_SECS = 120    # 🐍 timed score race: the round's length
 MIX_BONUS = 3      # 🐍 white, green, white (or green, white, green) in a row
 LAYOUTS = ("open", "pillars", "maze")
@@ -1536,7 +1537,14 @@ class Riders(Game):
         if safe_count == 1:
             return True
         rivals = [self.trails[j][-1] for j in range(len(self.seats)) if j != i and self.alive[j] and self.trails[j]]
-        return any(abs(h % w - ax) + abs(h // w - ay) <= 5 for h in rivals for ax, ay in ahead[1:])
+        cut = any(abs(h % w - ax) + abs(h // w - ay) <= 5 for h in rivals for ax, ay in ahead[1:])
+        if cut and self.snake:
+            # #459 a snake dashes to cut you off at most once every CUT_COOLDOWN ticks (escapes above aren't limited)
+            last = self.__dict__.setdefault("cut_at", {})
+            if self.tick - last.get(i, -CUT_COOLDOWN) < CUT_COOLDOWN:
+                return False
+            last[i] = self.tick
+        return cut
 
     # -- the rest of the contract
 

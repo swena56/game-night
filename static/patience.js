@@ -32,7 +32,7 @@ const Patience = (() => {
           <button type="button" id="${P}Bank" title="Stop here and keep the cards you've sent home">🏳️<small>Done</small></button>
         </div>
         <div class="pt-note" id="${P}Note"></div></div>`;
-      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div>${cfg.moveRecords ? `<p class="hint left">Deal code: <code id="${P}DealCode"></code><br>Enter this code in the Solitaire lobby to replay or share this deal.</p><label class="check"><input type="checkbox" id="${P}MoveCount"> Show move count and personal best</label>` : ''}<p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point. Undo is free.</p></div>`;
+      side.innerHTML = `<div class="panel"><h3>Racers</h3><div id="${P}Racers"></div>${cfg.dealCode ? `<p class="hint left">Deal code: <code id="${P}DealCode"></code><br>Enter this code in the FreeCell lobby to replay or share this deal.</p>` : ''}${cfg.moveRecords ? `<p class="hint left">Deal code: <code id="${P}DealCode"></code><br>Enter this code in the Solitaire lobby to replay or share this deal.</p><label class="check"><input type="checkbox" id="${P}MoveCount"> Show move count and personal best</label>` : ''}<p class="hint left">Everyone plays the same deal. 1 point per card home, +10 for clearing it, +5 for clearing it first; 💡 costs a point. Undo is free.</p></div>`;
       if (cfg.moveRecords) {
         $('MoveCount').checked = load('klondike.showMoves') !== false;
         $('MoveCount').onchange = () => { store('klondike.showMoves', $('MoveCount').checked); render(S, ctx); };
@@ -391,6 +391,8 @@ const Patience = (() => {
     function paintSel() {
       const root = $('Root');
       if (!root) return;
+      // the note can speak about what's picked up (FreeCell: whether a run that long can move)
+      if (view?.playing && !view.gained && !view.done && !view.banked && !(B?.clear && view.auto) && $('Note')) $('Note').textContent = cfg.note(view, sel);
       root.querySelectorAll('.pt-sel, .pt-hint, .pt-target').forEach((n) => n.classList.remove('pt-sel', 'pt-hint', 'pt-target'));
       if (sel) {
         root.querySelectorAll(`.pc[data-pile="${sel.src}"]`).forEach((n) => { if (+n.dataset.i >= sel.i) n.classList.add('pt-sel'); });
@@ -457,6 +459,7 @@ const Patience = (() => {
       if (sel && JSON.stringify(grab(sel.src, sel.i)) !== JSON.stringify(sel.cards)) sel = null;
       $('Round').textContent = `${cfg.icon} Deal ${view.round}/${view.rounds}`;
       let moveText = `${view.moves} moves`;
+      if (cfg.dealCode && $('DealCode')) $('DealCode').textContent = cfg.dealCode(view, B);
       if (cfg.moveRecords) {
         $('DealCode').textContent = `K1-${B.draw}-${view.deal}`;
         const key = `${view.daily ? 'daily' : 'random'}:${B.draw}:${view.deal}`;
@@ -483,7 +486,7 @@ const Patience = (() => {
       else if (view.done) note = '🏁 Cleared! Waiting for the others…';
       else if (view.banked) note = '🏳️ You called it a day. Waiting for the others…';
       else if (view.playing && B.clear && view.auto) note = '⏫ Everything is face up: tap Home to finish!';
-      else if (view.playing) note = cfg.note(view);
+      else if (view.playing) note = cfg.note(view, sel);
       $('Note').textContent = note;
       if (view.done && !seenDone) {
         seenDone = true;

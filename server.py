@@ -39,7 +39,7 @@ from games import CATEGORIES, FAMILIES, GAME_INFO, GAME_LIST, GAMES, GameError
 from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
 from games.putt import DAILY_HOLES, course_preview, daily_course, parse_course_code
-from games.klondike import parse_deal_code
+from games.klondike import parse_deal_code, parse_freecell_code
 from games import admin_auth, garden, implement, release, server_feedback, server_profiles, wordbomb, doodle_edits
 from games.wordsmith import warm_up, words
 
@@ -1226,6 +1226,15 @@ class Room:
             self.settings.update(draw=draw, daily=False, deal_code=f"K1-{draw}-{deal}")
             self.add_log(f"⚙️ Solitaire deal: K1-{draw}-{deal}")
             return
+        if self.settings["game"] == "freecell" and "deal_code" in s:   # #2290
+            code = s["deal_code"]
+            if code == "":
+                self.settings.pop("deal_code", None)
+                return
+            deal = parse_freecell_code(code)
+            self.settings.update(daily=False, deal_code=f"F1-{deal}")
+            self.add_log(f"⚙️ FreeCell deal: F1-{deal}")
+            return
         schema = {**GAMES[self.settings["game"]].settings_schema, **ROOM_SETTINGS}
         for k, v in s.items():
             if k == "game":
@@ -1237,7 +1246,7 @@ class Room:
                 self.add_log(f"⚙️ {schema[k][0]}: {label}")
             if k in ("course", "holes") and self.settings.get(k) != v:
                 self.settings.pop("course_code", None)
-            if self.settings["game"] == "klondike" and k in ("draw", "daily") and self.settings.get(k) != v:
+            if self.settings["game"] in ("klondike", "freecell") and k in ("draw", "daily") and self.settings.get(k) != v:
                 self.settings.pop("deal_code", None)
             self.settings[k] = v
 

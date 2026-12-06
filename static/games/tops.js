@@ -8,7 +8,7 @@
 UI.tops = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null;
   let keyDown = null, keyUp = null, blur = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set();
-  let lastSeq = -1, flash = null, lastCd = 0, sideAt = 0, outSeen = [], slowAmt = 0, roundSeen = 0;
+  let lastSeq = -1, flash = null, lastCd = 0, sideAt = 0, outSeen = [], slowAmt = 0, roundSeen = 0, revive = null, dragEnd = 0;
   const PICK_ICON = ['⚖️', '⚔️', '🛡️', '🌀'];
   const PICKUP = { spin: ['⚡', '#ffe066'], heavy: ['⚓', '#c9b8ff'], turbo: ['💨', '#5ff2ff'] };
   const KEYS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
@@ -26,7 +26,7 @@ UI.tops = (() => {
         <div class="lr-banner small tp-flash" id="tpFlash" hidden></div>
         <div class="tp-stick" id="tpStick" hidden><span></span></div></div>
       <div class="tp-bar"><div><div class="tp-pick" id="tpPick" hidden></div><small id="tpMatchup" class="hint" hidden>⚔️ Attack &gt; 🌀 Stamina &gt; 🛡️ Defense &gt; ⚔️ Attack</small></div><span id="tpInfo" class="hint"></span><span class="tp-spin" id="tpSpin"><i></i></span>
-        <button id="tpRev" class="tp-rev" hidden><i></i><span>🌀 Rev</span></button><button id="tpBtn" class="primary">🚀 Launch</button></div></div>`;
+        <button id="tpRev" class="tp-rev" hidden><i></i><span>🌀 Rev</span><kbd class="tp-kbd">R</kbd></button><button id="tpBtn" class="primary">🚀 Launch</button><kbd class="tp-kbd tp-kbd-btn" title="Space or Enter">␣</kbd></div></div>`;
     side.innerHTML = `<div class="panel"><div id="tpSeats"></div>
       <p class="hint left">Pick a top, then tap 🚀 when the meter is high. Drag anywhere to steer, tap to dash (hit someone straight after for a 💥 smash), and 🌀 Rev when its meter is full. Keyboard: WASD / arrows, Space, R.</p></div>`;
     main.querySelector('.tp').style.touchAction = 'none';
@@ -54,7 +54,10 @@ UI.tops = (() => {
     });
     const up = (e) => {
       if (!drag) return;
-      if (e.type === 'pointerup' && !drag.moved && performance.now() - drag.at < 300) press();
+      // #1404 a quick tap dashes, but not a thumb being put back down just after steering
+      const nowT = performance.now();
+      if (e.type === 'pointerup' && !drag.moved && nowT - drag.at < 240 && nowT - drag.at > 0 && drag.at - dragEnd > 350) press();
+      if (drag.moved) dragEnd = nowT;
       drag = null; $('tpStick').hidden = true;
       setStick(0, 0, true);
     };
@@ -63,7 +66,7 @@ UI.tops = (() => {
     keyDown = (e) => {
       if (e.target?.closest?.('input, textarea, select')) return;
       if (KEYS[e.code]) { if (snap?.st !== 'spin' || !playing()) return; e.preventDefault(); keys.add(e.code); keyStick(); }
-      else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); }
+      else if (e.code === 'Space' || ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.target?.closest?.('button'))) { e.preventDefault(); if (!e.repeat) press(); }
       else if (e.code === 'KeyR') { e.preventDefault(); if (!e.repeat) rev(); }
       else if (/^Digit[1-4]$/.test(e.code) && snap?.st !== 'spin') { const k = V()?.kinds?.[+e.code.slice(5) - 1]; if (k) pick(k[0]); }
     };
@@ -74,7 +77,7 @@ UI.tops = (() => {
     addEventListener('keyup', keyUp);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
-    const revive = { build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } };
+    revive = { build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } };
     GL3.load().then(() => { if (stage.isConnected && !gl) GL3.revive(stage, revive); })
       .catch(() => { if (stage.isConnected && !gl && !flat) flat = make2d(stage); });
     raf = requestAnimationFrame(loop);
@@ -144,6 +147,8 @@ UI.tops = (() => {
   // ---------- state
   function render(s, c) {
     S = s; ctx = c;
+    // #1403 three.js turned up after mount (or the 2D fallback was only a stopgap): build the bowl now
+    if (!gl && !flat && window.THREE && revive && $('tpStage')) GL3.revive($('tpStage'), revive);
     if (lastSeq < 0) lastSeq = s.tops.seq ?? 0;   // don't replay what happened before we arrived
     take(s.tops);
     renderSide();
@@ -223,13 +228,16 @@ UI.tops = (() => {
     const A = K.ctx, o = A.createOscillator(), o2 = A.createOscillator(), g = A.createGain(), f = A.createBiquadFilter();
     o.type = 'triangle'; o2.type = 'sine'; f.type = 'lowpass'; f.frequency.value = 1200; g.gain.value = 0;
     o.connect(f); o2.connect(f); f.connect(g).connect(dst); o.start(); o2.start();
+    const trem = A.createOscillator(), tg = A.createGain(); trem.type = 'square'; trem.frequency.value = 8; tg.gain.value = 0; trem.connect(tg).connect(g.gain); trem.start();
     return {
-      set(l, x = 0) {
+      set(l, x = 0, wob = 0) {
         const fr = 70 + 200 * x;
         o.frequency.setTargetAtTime(fr, A.currentTime, 0.1); o2.frequency.setTargetAtTime(fr * 2.01, A.currentTime, 0.1);
         g.gain.setTargetAtTime(0.02 * l, A.currentTime, 0.15);
+        // #1415 below the wobble line the hum rattles: a tremolo that gets faster and deeper as the spin dies
+        trem.frequency.setTargetAtTime(6 + 14 * wob, A.currentTime, 0.2); tg.gain.setTargetAtTime(0.018 * l * Math.min(1, wob * 1.5), A.currentTime, 0.2);
       },
-      stop() { try { o.stop(); o2.stop(); } catch {} },
+      stop() { try { o.stop(); o2.stop(); trem.stop(); } catch {} },
     };
   };
 
@@ -275,6 +283,7 @@ UI.tops = (() => {
       const [j, how, by, sm] = a;
       if (how === 'ring') SN.ring(...at(j)); else SN.topple(...at(j));
       (gl || flat)?.sparks(...at(j), 14, [colorOf(j), '#ffffff']);
+      if (by >= 0 && how === 'ring') (gl || flat)?.pop?.(...at(j), sm ? '+2' : '+1', colorOf(by));   // #1416 the points, where they were won
       if (j === i) { ctx.buzz?.([60, 40, 120]); showFlash(how === 'ring' ? (sm ? '💥 Smashed over the rim!' : '💥 Over the rim!') : '😵 Out of spin!', 1800); }
       else if (by === i && how === 'ring') { ctx.sfx?.('good'); showFlash(sm ? `💥 SMASH ring-out on ${nameOf(j)}! +2` : `💥 You rang out ${nameOf(j)}! +1`, 1800); }
     } else if (kind === 'zap') {
@@ -304,7 +313,8 @@ UI.tops = (() => {
       const p = ctx.player(v.seats[i]), t = snap.t[i];
       const row = ctx.el('div', 'seat-row lr-row' + (p && !p.eliminated ? '' : ' out'));
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i);
-      const state = (t[5] === 1 ? ' 💥' : t[5] === 2 ? ' 😵' : '') + (t[13] >= 2 ? ` 🔥${t[13]}` : '');
+      const state = (t[5] === 1 ? ' 💥' : t[5] === 2 ? ' 😵' : '') + (t[13] >= 2 ? ` 🔥${t[13]}` : '')
+        + (!t[5] && t[11] > 0 ? ` ⚓${Math.ceil(t[11])}` : '') + (!t[5] && t[12] > 0 ? ` 💨${Math.ceil(t[12])}` : '');   // #1416
       const bar = ctx.el('span', 'tp-mini'), fill = ctx.el('i'); fill.style.width = `${Math.round(Math.max(0, t[4]) * 100)}%`; fill.style.background = colorOf(i); bar.append(fill);
       const kind = ctx.el('span', 'tp-kind', PICK_ICON[t[9] ?? 0] || ''); kind.title = v.kinds?.[t[9] ?? 0]?.[2] || '';
       const label = ctx.el('span', 'grow', `${p?.name ?? 'left'}${i === v.me ? ' (you)' : ''}${state}`);
@@ -355,7 +365,9 @@ UI.tops = (() => {
   let predAt = 0;
   function target(i, now) {
     const k = snap.t[i];
-    const t = snap.st === 'spin' && !k[5] ? Math.min(0.12, (now - gotAt) / 1000) * (snap.sl > 0 ? 0.3 : 1) : 0;
+    // #1407 past 120 ms the guess eases off (half speed, up to 0.3 s) rather than stopping dead, so a late packet doesn't jerk
+    const age = (now - gotAt) / 1000, ext = age <= 0.12 ? age : Math.min(0.3, 0.12 + (age - 0.12) * 0.5);
+    const t = snap.st === 'spin' && !k[5] ? ext * (snap.sl > 0 ? 0.3 : 1) : 0;
     return [k[0] + k[2] * t, k[1] + k[3] * t];
   }
   function stepPos(now) {
@@ -375,8 +387,10 @@ UI.tops = (() => {
     const o = outSeen[i]; if (!o) return null;
     const s = o.el ?? (now - o.at) / 1000;
     if (o.how === 1) {
-      const m = Math.hypot(o.vx, o.vy) || 1, sp = Math.max(2, m);
-      return { x: o.x + (o.vx / m) * sp * s, y: o.y + (o.vy / m) * sp * s, drop: 4.9 * s * s, s, how: 1 };
+      // #1402 over the rim, down onto the felt, a bounce or two, then it slides to a stop
+      const m = Math.hypot(o.vx, o.vy) || 1, sp = Math.max(2, m), TL = 0.75;
+      const dist = s <= TL ? sp * s : sp * TL + (sp * 0.6) * (1 - Math.exp(-(s - TL) * 1.6)) / 1.6;
+      return { x: o.x + (o.vx / m) * dist, y: o.y + (o.vy / m) * dist, drop: 4.9 * s * s, s, how: 1, landed: s > TL ? s - TL : 0 };
     }
     return { x: o.x, y: o.y, drop: 0, s, how: o.how };
   }
@@ -387,14 +401,16 @@ UI.tops = (() => {
     stepPos(now);
     (gl || flat)?.draw(now);
     const v = V(), mine = v.me != null ? snap.t[v.me] : null;
-    window.Snd?.bed('tops.hum', humBed).set(S.phase === 'playing' && !S.paused && snap.st === 'spin' && mine && !mine[5] ? 1 : 0, mine ? mine[4] : 0);
+    window.Snd?.bed('tops.hum', humBed).set(S.phase === 'playing' && !S.paused && snap.st === 'spin' && mine && !mine[5] ? 1 : 0, mine ? mine[4] : 0, mine ? Math.max(0, 1 - mine[4] / v.wobble) : 0);
     const cd = snap.st === 'launch' ? snap.go - (now - gotAt) / 1000 : 0;
     let text = '';
     if (S.phase === 'playing' && snap.st === 'launch') text = cd > 0.05 ? String(Math.ceil(cd)) : 'SPIN!';
     else if (S.phase === 'playing' && snap.st === 'spin' && snap.sl > 0) text = '💥 K.O.!';
     else if (S.phase === 'playing' && snap.st === 'between' && snap.res) {
       const w = snap.res[0];
-      text = w == null ? 'Nobody left!' : w === v.me ? '🏆 You win the round!' : `🏆 ${nameOf(w)}`;
+      text = w == null ? 'Nobody left!' : w === v.me ? '🏆 You win the round! +3' : `🏆 ${nameOf(w)} +3`;
+      const second = snap.res[1];   // #1417 the runner-up point, and who rang out the most
+      if (second != null) text += ` · 🥈 ${second === v.me ? 'You' : nameOf(second)} +1`;
     }
     const c = S.phase === 'playing' && snap.st === 'launch' ? Math.ceil(cd) : 0;
     if (c !== lastCd) { if (c > 0 && c <= 3) ctx.sfx?.('tick'); lastCd = c; }
@@ -421,7 +437,7 @@ UI.tops = (() => {
       mt.lastElementChild.style.bottom = `${m * 100}%`;
     }
     const sp = $('tpSpin'); sp.hidden = !mine || snap.st !== 'spin' || mine[5] > 0;
-    if (mine) { sp.firstElementChild.style.width = `${Math.round(Math.max(0, mine[4]) * 100)}%`; sp.classList.toggle('low', mine[4] < v.wobble); }
+    if (mine) { sp.firstElementChild.style.width = `${Math.round(Math.max(0, mine[4]) * 100)}%`; sp.classList.toggle('low', mine[4] < v.wobble); sp.classList.toggle('tp-pulse', mine[4] < v.wobble && snap.st === 'spin' && !mine[5]); }
   }
 
   // ---------- three.js bowl
@@ -500,6 +516,12 @@ UI.tops = (() => {
     // the tops: a lathe body in the player's colour with stripes (so the spin shows), a metal tip and a stem
     const metal = new T.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.9, roughness: 0.25 });
     const prof = [[0.001, 0], [0.06, 0.05], [0.16, 0.14], [0.42, 0.3], [0.5, 0.38], [0.5, 0.44], [0.4, 0.52], [0.16, 0.58], [0.07, 0.6]].map(([x, y]) => new T.Vector2(x, y));
+    // #1398 a body per class: ⚖️ the classic, ⚔️ a tall spike with a sharp attack ring, 🛡️ a wide low saucer, 🌀 a heavy flywheel rim
+    const PROFS = [prof,
+      [[0.001, 0], [0.05, 0.08], [0.12, 0.26], [0.3, 0.38], [0.48, 0.42], [0.36, 0.48], [0.44, 0.54], [0.2, 0.66], [0.07, 0.7]],
+      [[0.001, 0], [0.1, 0.04], [0.3, 0.1], [0.56, 0.2], [0.6, 0.26], [0.54, 0.32], [0.3, 0.38], [0.08, 0.42]],
+      [[0.001, 0], [0.06, 0.05], [0.14, 0.12], [0.3, 0.2], [0.52, 0.24], [0.56, 0.34], [0.52, 0.44], [0.3, 0.46], [0.14, 0.52], [0.07, 0.56]],
+    ].map((pp, n) => (n ? new T.LatheGeometry(pp.map(([x, y]) => new T.Vector2(x, y)), 32) : null));
     const bodyGeo = new T.LatheGeometry(prof, 32), stemGeo = new T.CylinderGeometry(0.06, 0.07, 0.42, 10), tipGeo = new T.ConeGeometry(0.06, 0.12, 10);
     const capGeo = new T.SphereGeometry(0.09, 10, 8);
     const shadowMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false });
@@ -534,9 +556,25 @@ UI.tops = (() => {
         }
         g.scale.setScalar(1.15);
         scene.add(g);
-        tops.push({ g, tilt, spin, blur, sh, ring, arrow, ang: Math.random() * 6, prec: Math.random() * 6, dashAt: 0 });
+        // #1400 a ribbon behind a dashing top, and an aura while ⚓ heavy or 💨 turbo
+        const NT = 14, tPos = new Float32Array(NT * 2 * 3), tGeo = new T.BufferGeometry(), idx = [];
+        for (let q = 0; q < NT - 1; q++) { const a = q * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        tGeo.setAttribute('position', new T.BufferAttribute(tPos, 3)); tGeo.setIndex(idx);
+        const tMat = trailMat.clone(); tMat.color.set(col); tMat.side = T.DoubleSide;
+        const trail = new T.Mesh(tGeo, tMat); trail.frustumCulled = false; trail.visible = false; scene.add(trail);
+        const aura = new T.Mesh(auraGeo, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, blending: T.AdditiveBlending }));
+        aura.rotation.x = Math.PI / 2; aura.visible = false; scene.add(aura);
+        // #1405 the launch / rev meter as a ring round my own top; #2131 a chevron on my ring pointing where I steer
+        let meterRing = null, chev = null;
+        if (i === me()) {
+          meterRing = new T.Mesh(new T.RingGeometry(0.86, 1.0, 48, 1), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }));
+          meterRing.rotation.x = -Math.PI / 2; meterRing.visible = false; scene.add(meterRing);
+          chev = new T.Mesh(new T.ConeGeometry(0.13, 0.32, 3), new T.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.9, depthWrite: false })); chev.visible = false; scene.add(chev);
+        }
+        tops.push({ g, tilt, spin, body, blur, sh, ring, arrow, trail, tPos, hist: [], aura, meterRing, chev, ang: Math.random() * 6, prec: Math.random() * 6, dashAt: 0 });
       }
     }
+    const auraGeo = new T.TorusGeometry(0.75, 0.05, 6, 40);
     // ⚡ spark rings: glowing tori standing on the dish
     const sparkGeo = new T.TorusGeometry(v0.sparkR, 0.07, 8, 32);
     const sparkMats = Object.fromEntries(Object.entries(PICKUP).map(([k, [, c]]) => [k, new T.MeshBasicMaterial({ color: c })]));
@@ -588,8 +626,26 @@ UI.tops = (() => {
     const hotGlow = new T.Mesh(new T.TorusGeometry(1, 0.12, 6, 96), new T.MeshBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.25, depthWrite: false, blending: T.AdditiveBlending }));
     hotGlow.rotation.x = Math.PI / 2; hotGlow.visible = false; scene.add(hotGlow);
     let arenaNow = '';
+    // #1401 the hot zone itself: the dish outside the safe ring tinted red (rebuilt as the ring closes)
+    const hotMat = new T.MeshBasicMaterial({ color: 0xff3a1e, transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending });
+    let hotZone = null, hotR = -1;
+    function syncHotZone(sr, now) {
+      if (Math.abs(sr - hotR) > 0.06) {
+        hotR = sr; if (hotZone) { scene.remove(hotZone); hotZone.geometry.dispose(); }
+        const zp = []; for (let q = 0; q <= 12; q++) { const r = sr + (R - sr) * q / 12; zp.push(new T.Vector2(Math.max(0.001, r), bowlH(r, R) + 0.03)); }
+        hotZone = new T.Mesh(new T.LatheGeometry(zp, 72), hotMat); scene.add(hotZone);
+      }
+      hotZone.visible = true; hotMat.opacity = 0.16 + 0.1 * Math.sin(now / 140);
+    }
     const icePts = pts.slice(0, 41).map((v) => new T.Vector2(v.x, v.y + 0.025));
-    const iceSheet = new T.Mesh(new T.LatheGeometry(icePts, 72), new T.MeshStandardMaterial({ color: 0xd6f1ff, emissive: 0x2a5a80, emissiveIntensity: 0.35, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.62, side: T.DoubleSide, depthWrite: false }));
+    // #2132 frost: faint radial cracks and rings scratched into the ice, so the range rings still read through it
+    const frost = canvasTex(T, 512, 256, (g, w, h) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(70,120,170,0.55)'; g.lineWidth = 1.2;
+      for (let q = 0; q < 26; q++) { let x = Math.random() * w, y = h * (0.35 + Math.random() * 0.6); g.beginPath(); g.moveTo(x, y); for (let st = 0; st < 5; st++) { x += (Math.random() - 0.5) * 30; y -= 8 + Math.random() * 22; g.lineTo(x, y); } g.stroke(); }
+      for (const f of [0.25, 0.5, 0.75]) { g.fillStyle = 'rgba(40,90,140,0.5)'; g.fillRect(0, h * (1 - f) - 2, w, 4); }
+    });
+    const iceSheet = new T.Mesh(new T.LatheGeometry(icePts, 72), new T.MeshStandardMaterial({ map: frost, color: 0xd6f1ff, emissive: 0x2a5a80, emissiveIntensity: 0.35, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.62, side: T.DoubleSide, depthWrite: false }));
     iceSheet.visible = false; iceSheet.receiveShadow = true; scene.add(iceSheet);
     function syncArena(now) {
       if (snap.ar !== arenaNow) {
@@ -599,6 +655,7 @@ UI.tops = (() => {
       }
       const hot = snap.st === 'spin' && snap.sr < R;
       hotRing.visible = hotGlow.visible = hot;
+      if (hot) syncHotZone(snap.sr, now); else if (hotZone) hotZone.visible = false;
       if (hot) {
         const sr = snap.sr, h = bowlH(sr, R) + 0.04, pulse = 0.5 + 0.5 * Math.sin(now / 120);
         for (const o of [hotRing, hotGlow]) { o.position.y = h; o.scale.set(sr, sr, 1); }
@@ -656,10 +713,18 @@ UI.tops = (() => {
         const [fx, fy] = snap.fx || [0, 0], fh = bowlH(Math.min(Math.hypot(fx, fy), R), R);
         camera.position.lerp(tmpV.set(fx * 0.8, fh + d * 0.42, fy * 0.8 + d * 0.3), z * 0.75);
         camera.lookAt(fx * z * 0.8, fh * z, 0.35 + (fy - 0.35) * z * 0.8);
-      } else camera.lookAt(0, 0, 0.35);
+      } else {
+        // #1399 drift a little toward my top in a fight (and settle in during the countdown), never losing the bowl
+        const mi = me(), mk = mi != null ? snap.t[mi] : null, pl = playing() && mk && !mk[5];
+        const want = pl && snap.st === 'spin' ? pos(mi, performance.now()) : [0, 0], zoom = pl && snap.st === 'launch' ? 0.96 : 1;
+        camF[0] += (want[0] * 0.18 - camF[0]) * 0.05; camF[1] += (want[1] * 0.18 - camF[1]) * 0.05; camF[2] += (zoom - camF[2]) * 0.04;
+        camera.position.set(camF[0], d * 0.82 * camF[2], d * 0.58 * camF[2] + camF[1]);
+        camera.lookAt(camF[0], 0, 0.35 + camF[1]);
+      }
     }
+    const camF = [0, 0, 1];
     const UP = new T.Vector3(0, 1, 0), axis = new T.Vector3(), tmpV = new T.Vector3();
-    const KSCALE = [[1.15, 1.15], [1.08, 1.32], [1.38, 1.0], [1.18, 1.1]];   // ⚖️ ⚔️ 🛡️ 🌀: tall attackers, squat wide defenders
+    const KSCALE = [[1.15, 1.15], [1.1, 1.18], [1.2, 1.05], [1.15, 1.1]];   // (the shapes do most of the work now: #1398)   // ⚖️ ⚔️ 🛡️ 🌀: tall attackers, squat wide defenders
     function draw(now) {
       ensureTops();
       const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
@@ -678,17 +743,20 @@ UI.tops = (() => {
         const o = tops[i]; if (!o) return;
         const p = ctx.player(v.seats[i]), here = !!p && !p.eliminated && k[5] !== 3;
         const op = k[5] ? outPose(i, now) : null;
-        const gone = op && op.how === 1 && op.drop > 6;
+        const gone = op && op.how === 1 && op.s > 2.6;   // (#1402 it lands on the felt and slides first)
         o.g.visible = o.sh.visible = here && !gone;
         if (o.ring) o.ring.visible = o.g.visible && !k[5];
         if (!o.g.visible) return;
         const [x, y] = op ? [op.x, op.y] : pos(i, now), r = Math.hypot(x, y);
-        const h = op && op.how === 1 ? Math.max(-2.2, bowlH(Math.min(r, R + 0.6), R) - op.drop) : bowlH(Math.min(r, R + 0.6), R);
+        let h = op && op.how === 1 ? Math.max(-2.2, bowlH(Math.min(r, R + 0.6), R) - op.drop) : bowlH(Math.min(r, R + 0.6), R);
+        if (op?.landed) { h = -2.2 + 0.45 * Math.abs(Math.sin(op.landed * 9)) * Math.exp(-op.landed * 4); if (!o.thud) { o.thud = true; burst(x, -2.1, y, 8, [colorOf(i), '#ffffff'], 1.6); } }
+        else if (o.thud && !k[5]) o.thud = false;
         o.g.position.set(x, h, y);
         // spin: the body turns with the spin; a blur ring shows when it's fast
         const sp = k[5] ? 0 : Math.max(0, k[4]);
         // shape by top kind; puffed up while heavy
         const ks = KSCALE[k[9] ?? 0] || KSCALE[0], hv = k[11] > 0 && !k[5] ? 1.22 : 1;
+        const want = PROFS[k[9] ?? 0] || bodyGeo; if (o.body.geometry !== want) o.body.geometry = want;
         o.g.scale.set(ks[0] * hv, ks[1] * hv, ks[0] * hv);
         if (k[12] > 0 && !k[5] && live && !calm() && Math.random() < 0.5) burst(x, h + 0.3, y, 1, ['#5ff2ff', '#ffffff'], 0.6);
         if (snap.st === 'launch') o.ang += dt * (k[7] >= 0 ? 4 : 0.5);
@@ -703,8 +771,47 @@ UI.tops = (() => {
         if (k[5] === 1 && op) { lean = op.s * 4; }
         axis.set(-Math.sin(dir), 0, Math.cos(dir));
         o.tilt.quaternion.setFromAxisAngle(axis, lean);
+        // #2130 a leaning top rides up on its tip rather than sinking its rim into the dish
+        if (!(k[5] === 1)) o.g.position.y = h + Math.sin(Math.min(1.2, Math.abs(lean))) * 0.5 * o.g.scale.x * 0.45;
+        // #1400 the dash ribbon and the buff aura
+        o.hist.unshift([x, o.g.position.y + 0.35, y]); if (o.hist.length > 14) o.hist.length = 14;
+        const dashing = o.dashAt && now - o.dashAt < 450 && !k[5];
+        o.trail.visible = dashing && o.hist.length > 3 && !calm();
+        if (o.trail.visible) {
+          const fade = 1 - (now - o.dashAt) / 450;
+          for (let q = 0; q < 14; q++) {
+            const hp = o.hist[Math.min(q, o.hist.length - 1)], hn = o.hist[Math.min(q + 1, o.hist.length - 1)];
+            let dx = hp[0] - hn[0], dz = hp[2] - hn[2]; const m = Math.hypot(dx, dz) || 1; dx /= m; dz /= m;
+            const w = 0.42 * (1 - q / 14);
+            o.tPos.set([hp[0] - dz * w, hp[1], hp[2] + dx * w, hp[0] + dz * w, hp[1], hp[2] - dx * w], q * 6);
+          }
+          o.trail.geometry.attributes.position.needsUpdate = true; o.trail.material.opacity = 0.55 * fade;
+        }
+        const buff = !k[5] && (k[11] > 0 || k[12] > 0);
+        o.aura.visible = buff;
+        if (buff) { o.aura.material.color.set(k[11] > 0 ? 0xc9b8ff : 0x5ff2ff); o.aura.position.set(x, h + 0.3 + 0.08 * Math.sin(now / 150), y); o.aura.scale.setScalar(o.g.scale.x * (1 + 0.08 * Math.sin(now / 90))); o.aura.rotation.z = now / 300; o.aura.material.opacity = 0.35 + 0.25 * Math.sin(now / 120); }
         o.sh.position.set(x, h + 0.02, y); o.sh.scale.setScalar(0.55 + (k[5] ? 0.15 : 0));
-        if (o.ring) { o.ring.position.set(x, h + 0.03, y); o.ring.material.opacity = 0.55 + 0.3 * Math.sin(now / 250); }
+        if (o.ring) {
+          o.ring.position.set(x, h + 0.03, y);
+          // #2135 the ring glows cyan when the dash is ready, and pulses fast when a rev would be a good one
+          const dashReady = live && !k[5] && !(k[6] > 0), revGood = live && !k[5] && !(k[10] > 0) && revAt(now) > 0.85;
+          o.ring.material.color.setHex(dashReady ? 0x5ff2ff : 0xffc83d);
+          o.ring.material.opacity = revGood ? 0.6 + 0.35 * Math.sin(now / 60) : 0.55 + 0.3 * Math.sin(now / 250);
+        }
+        if (o.meterRing) {
+          const launching = snap.st === 'launch' && k[7] < 0 && S.phase === 'playing', revving = live && !k[5] && !(k[10] > 0);
+          const m = launching ? meterAt(snap.mt + (now - gotAt) / 1000) : revving ? revAt(now) : 0;
+          o.meterRing.visible = (launching || revving) && m > 0.02;
+          if (o.meterRing.visible) {
+            o.meterRing.position.set(x, h + 0.05, y); o.meterRing.geometry.setDrawRange(0, Math.round(m * 48) * 6);
+            o.meterRing.material.color.setHex(m > 0.85 ? 0xff7a3d : launching ? 0xffd23f : 0x7fd0ff); o.meterRing.material.opacity = revving ? 0.55 : 0.9;
+          }
+        }
+        if (o.chev) {
+          const sm = Math.hypot(stick[0], stick[1]);
+          o.chev.visible = live && !k[5] && sm > 0.2;
+          if (o.chev.visible) { const a = Math.atan2(stick[1], stick[0]); o.chev.position.set(x + Math.cos(a) * 0.95, h + 0.06, y + Math.sin(a) * 0.95); o.chev.quaternion.setFromUnitVectors(UP, tmpV.set(Math.cos(a), 0, Math.sin(a))); o.chev.material.opacity = 0.5 + 0.5 * Math.min(1, sm); }
+        }
         if (o.arrow) { o.arrow.visible = !k[5]; o.arrow.position.y = 1.55 + 0.1 * Math.sin(now / 220); o.arrow.rotation.y += dt * 2; }
         // sparks from the tip as it skates fast
         const spd = Math.hypot(k[2], k[3]);
@@ -749,6 +856,7 @@ UI.tops = (() => {
       for (const geo of [sparkGeo, heavyGeo, turboGeo]) geo.dispose();
       for (const mat of Object.values(sparkMats)) mat.dispose();
       scene.traverse((o) => { o.geometry?.dispose?.(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) { m.map?.dispose?.(); m.dispose?.(); } });
+      for (const geo of PROFS) geo?.dispose(); auraGeo.dispose(); hotMat.dispose(); frost.dispose();
       stg.dispose(); renderer.dispose(); renderer.domElement.remove(); trailMat.dispose();
     }
     resize();
@@ -805,7 +913,11 @@ UI.tops = (() => {
         const p = ctx.player(v.seats[i]); if (!p || p.eliminated || t[5] === 3) return;
         const op = t[5] ? outPose(i, now) : null;
         if (op && op.how === 1 && op.s > 0.8) return;
-        const [x, y] = op ? [op.x, op.y] : pos(i, now), r = v.body * k * (t[9] === 2 ? 1.15 : 1) * (t[11] > 0 && !t[5] ? 1.2 : 1);
+        let [x, y] = op ? [op.x, op.y] : pos(i, now);
+        const r = v.body * k * (t[9] === 2 ? 1.15 : 1) * (t[11] > 0 && !t[5] ? 1.2 : 1);
+        // #2136 a low top shakes; ⚓ heavy and 💨 turbo glow round it; the class shows on the top
+        if (!t[5] && t[4] < v.wobble && snap.st === 'spin') { const j = (v.wobble - t[4]) / v.wobble * 0.08; x += Math.sin(now / 35 + i) * j; y += Math.cos(now / 41 + i) * j; }
+        if (!t[5] && (t[11] > 0 || t[12] > 0)) { g.strokeStyle = t[11] > 0 ? '#c9b8ff' : '#5ff2ff'; g.globalAlpha = 0.5 + 0.3 * Math.sin(now / 120); g.lineWidth = 0.08 * k; g.beginPath(); g.arc(X(x), Y(y), r * 1.45, 0, 7); g.stroke(); g.globalAlpha = 1; }
         g.globalAlpha = t[5] ? 0.4 : 1;
         g.fillStyle = colorOf(i); g.beginPath(); g.arc(X(x), Y(y), r, 0, 7); g.fill();
         g.strokeStyle = i === v.me ? '#ffc83d' : '#0008'; g.lineWidth = r * 0.22; g.stroke();
@@ -814,6 +926,8 @@ UI.tops = (() => {
           g.strokeStyle = '#ffffffcc'; g.lineWidth = r * 0.18;
           const a0 = ang * (0.3 + t[4]) + i;
           for (let n = 0; n < 3; n++) { const a = a0 + n * 2.094; g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(x) + Math.cos(a) * r * 0.85, Y(y) + Math.sin(a) * r * 0.85); g.stroke(); }
+          g.font = `${Math.round(r * 0.9)}px sans-serif`; g.fillText(PICK_ICON[t[9] ?? 0] || '', X(x), Y(y));
+          g.font = `${Math.round(0.5 * k)}px sans-serif`;
         }
         g.globalAlpha = 1;
       });

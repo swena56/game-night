@@ -281,6 +281,13 @@ class Canasta(CardGame):
             total = melded + bonus + r3 + out + race - hand
             self.score[s] += total
             rows.append((s, total))
+            # #2245 the side's sum, item by item
+            nat = sum(1 for m in self.melds[s].values() if len(m) >= 7 and not any(wildc(c) for c in m))
+            mixed = sum(1 for m in self.melds[s].values() if len(m) >= 7) - nat
+            parts = [f"melds {melded}"] + ([f"{nat} natural canasta{'s' if nat > 1 else ''} +{500 * nat}"] if nat else []) \
+                + ([f"{mixed} mixed +{300 * mixed}"] if mixed else []) + ([f"red 3s {'+' if r3 > 0 else ''}{r3}" + (" (not opened)" if r3 < 0 else "")] if r3 else []) \
+                + (["going out +100"] if out else []) + (["🏁 race +100"] if race else []) + ([f"left in hand −{hand}"] if hand else [])
+            self.recap_line(f"{self.side_name(s)}: " + ", ".join(parts) + f" = {'+' if total >= 0 else ''}{total}")
         self.result = "  ·  ".join(f"{self.side_name(s)} {'+' if v >= 0 else ''}{v}{' (🏁 +100)' if s == self.race_side else ''}" for s, v in rows)
         self.room.add_log(f"🧮 {self.result}", "big")
         tgt = self.s["target"]

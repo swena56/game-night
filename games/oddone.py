@@ -51,9 +51,13 @@ class OddOne(Game):
         # pairs this room has played tonight wait until the rest have had a turn
         seen = getattr(self.room, "oddone_seen", set())
         fresh = [p for p in PAIRS if tuple(p) not in seen]
+        # #2420 the remaining fresh pairs come first; only the shortfall is topped up from older ones (a new cycle)
+        fresh = rng.sample(fresh, len(fresh))
         if len(fresh) < self.s["rounds"]:
-            seen, fresh = set(), list(PAIRS)
-        self.pairs = rng.sample(fresh, len(fresh))
+            older = [p for p in PAIRS if tuple(p) in seen]
+            fresh += rng.sample(older, len(older))
+            seen = set()   # the new cycle starts with what's played now
+        self.pairs = fresh
         self.room.oddone_seen = seen | {tuple(p) for p in self.pairs[:self.s["rounds"]]}
         self.round = 0
         self.result = None
@@ -239,17 +243,21 @@ class OddOne(Game):
         self.pending_vote = None
         oddp = r.players.get(self.odd)
         right = [pid for pid, t in self.votes.items() if t == self.odd]
+        gains = []   # #2258 every point this round, with why: [player id, points, reason]
         for pid in right:
             if pid in r.players:
                 r.players[pid].g.score += 2 if caught else 1
+                gains.append([pid, 2 if caught else 1, "voted for the odd one" + (" (caught)" if caught else "")])
         # 🐐 a scapegoat: an innocent who drew every vote gets a point for the trouble
         if not caught and len(leaders) == 1 and leaders[0] != self.odd and top >= 2 and leaders[0] in r.players:
             goat = r.players[leaders[0]]
             if hasattr(goat.g, "score"):
                 goat.g.score += 1
+                gains.append([goat.id, 1, "🐐 scapegoat: wrongly accused by the most votes"])
                 r.add_log(f"🐐 {goat.name} was the scapegoat — wrongly accused, +1.", "power")
         self.result = {"votes": tally, "caught": caught, "guess": None, "guessed": False,
-                       "defender": getattr(self, "defender", None), "defense": getattr(self, "defense", None)}  # saved games predate the defense
+                       "defender": getattr(self, "defender", None), "defense": getattr(self, "defense", None),  # saved games predate the defense
+                       "gains": gains}
         if caught and oddp:
             r.add_log(f"🎯 Caught! {oddp.name} had the odd word “{self.odd_word}”. Last chance: guess the real word.", "power")
             self.stage = "guess"
@@ -257,6 +265,7 @@ class OddOne(Game):
         else:
             if oddp:
                 oddp.g.score += 4
+                gains.append([oddp.id, 4, "🏃 the odd one escaped"])
                 if not tally.get(self.odd):
                     self.award(oddp, "ghost")
                 r.add_log(f"🏃 {oddp.name} slipped away with “{self.odd_word}” (everyone else had “{self.common}”). +4", "power")
@@ -267,6 +276,7 @@ class OddOne(Game):
         self.result.update(guess=text, guessed=ok)
         if ok:
             p.g.score += 3
+            self.result.setdefault("gains", []).append([p.id, 3, "💡 guessed the real word"])
             self.room.add_log(f"💡 {p.name} guessed “{self.common}”! +3", "power")
         else:
             self.room.add_log(f"❌ {p.name} guessed “{text}”. The word was “{self.common}”.", "power")

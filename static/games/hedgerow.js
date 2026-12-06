@@ -336,9 +336,33 @@ UI.hedgerow = (() => {
     hint.textContent = what + (hover() ? ' Click to plant.' : ' Plant it, ↻ turn it, or tap another groove.');
   }
 
+  // #2261 after the match: step through it ply by ply (pawn moves, hedges, the 🐇 hop), routes and hedges left at each step
+  let step = null, stepGame = null;
+  function replayed(g) {
+    if (S.phase !== 'over' || !g.trail?.length || !g.start) { step = null; return g; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return g;
+    const at = step ? g.trail[step - 1] : { seats: g.start, nh: 0, last: null };
+    const seats = g.seats.map((x) => { const v = at.seats[x.id]; return v ? { ...x, pos: v[0], hedges: v[1], hop: v[2], dist: v[3] } : x; });
+    return { ...g, seats, hedges: g.hedges.slice(0, at.nh), last: at.last, route: null };
+  }
+  function replayBar(g) {
+    let box = $('hgReplay');
+    if (!box) { box = ctx.el('div', 'hg-replay'); box.id = 'hgReplay'; $('hgSeats')?.after(box); }
+    box.replaceChildren();
+    if (S.phase !== 'over' || !g.trail?.length || !g.start) return;
+    const N = g.trail.length, at = step ?? N, mv = at ? g.trail[at - 1].last : null;
+    const go = (k) => { step = Math.max(0, Math.min(N, k)); if (step === N) step = null; prev = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const x = ctx.el('button', 'ghost-btn', label); x.title = x.ariaLabel = title; x.disabled = off; x.onclick = () => go(k); return x; };
+    const who = mv ? ctx.player(mv.by)?.name ?? '?' : '';
+    const what = !mv ? `Start · ${N} moves` : `Move ${at} of ${N}: ${who} ` + (mv.kind === 'hedge' ? `plants a hedge${mv.gain ? ` (+${mv.gain} for a rival)` : ''}` : mv.kind === 'hop' ? '🐇 hops through a hedge' : mv.kind === 'jump' ? 'leaps' : 'steps');
+    box.append(ctx.el('b', '', '🔁 Review'), btn('⏮', 'Start', 0, at === 0), btn('◀', 'Back a move', at - 1, at === 0),
+      btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N), ctx.el('span', 'hg-replay-at', what));
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const g = S.hedgerow, n = g.n;
+    const g = replayed(S.hedgerow), n = g.n;
     const me = g.seats.find((x) => x.id === S.me.id);
     const turn = TURN[me?.side ?? 'S'];
     if (built !== `${n}:${turn}`) { build(n, turn); prev = null; }
@@ -443,6 +467,7 @@ UI.hedgerow = (() => {
       box.append(row);
     }
     paintGhost();
+    replayBar(S.hedgerow);
   }
 
   // a paw print where a pawn just stood, fading out

@@ -12,7 +12,7 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
     if (tag.g != null) el.dataset.g = tag.g % 4;
   }
   function screen(id, hooks = {}) {
-    let S, ctx, t, R = {}, keyCard = new Map(), picked = [], pickKey = '', choice = null, seenLast = null, seenTrick = 0, seenPiles = {}, keysOn = false;
+    let S, ctx, t, R = {}, keyCard = new Map(), picked = [], pickKey = '', choice = null, seenLast = null, seenTrick = 0, seenPiles = {}, keysOn = false, focusChoice = false, pendingBid = null;
 
     function mount(main, side) {
       picked = []; pickKey = ''; choice = null; seenLast = null; seenTrick = 0; seenPiles = {};
@@ -21,10 +21,10 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
           <div class="ct-mid"><div class="ct-banner"></div><div class="ct-piles"></div></div><div class="ct-corner"></div></div>
         <div class="ct-note"></div><div class="ct-rows"></div><div class="ct-handbar"><button type="button" class="ct-sort" hidden></button></div><div class="ct-hand"></div>
         <div class="ct-choice"></div><div class="ct-btns"></div></div>`;
-      side.innerHTML = '<div class="panel"><h3 class="ct-st">Scores</h3><div class="ct-scores"></div><p class="hint left ct-hint"></p></div>';
+      side.innerHTML = '<div class="panel"><h3 class="ct-st">Scores</h3><div class="ct-scores"></div><p class="hint left ct-hint"></p><details class="ct-recap" hidden><summary>📋 Last hand</summary><ul></ul></details></div>';
       for (const k of ['table', 'seats', 'trick', 'mid', 'banner', 'piles', 'corner', 'note', 'rows', 'hand', 'choice', 'btns', 'sort'])
         R[k] = main.querySelector('.ct-' + k);
-      for (const k of ['st', 'scores', 'hint']) R[k] = side.querySelector('.ct-' + k);
+      for (const k of ['st', 'scores', 'hint', 'recap']) R[k] = side.querySelector('.ct-' + k);
       if (!keysOn) {   // #668: a game may map keys to actions (Space to slap in Ratscrew); one listener per screen
         keysOn = true;
         addEventListener('keydown', (e) => {
@@ -199,20 +199,26 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
       const tappable = (key) => (pick ? (pick.from ? pick.from.includes(key) : true) : moves.has(key));
       keyCard = new Map((t.hand || []).map((c) => [c, c]));
       for (const row of t.rows || []) row.cards.forEach((c, j) => keyCard.set(row.keys ? row.keys[j] : c, c));
-      const button = (card, key) => {
+      const button = (card, key, aria) => {
         const on = pick ? picked.includes(key) : choice === key;
         const can = tappable(key) && !(pick?.same && picked.length && !picked.includes(key) && card.slice(0, -1) !== pickedRank());
         const b = ctx.el('button', 'card-btn' + (on || (!pick && can) ? ' ok' : '') + (on && pick ? ' picked' : ''));
         b.append(card ? Cards.face(card) : ctx.el('span', 'pc empty'));
         b.disabled = !can;
-        b.onclick = () => {
+        b.dataset.key = key;
+        if (aria) b.setAttribute('aria-label', aria);
+        b.onclick = (e) => {
+          // #2297 from the keyboard (Enter/Space: no pointer detail) a game can ask for a confirm step first
+          if (!pick && hooks.keyConfirm && e?.detail === 0 && (moves.get(key) || []).length) {
+            choice = key; focusChoice = true; return ctx.rerender();
+          }
           if (pick) {
             picked = picked.includes(key) ? picked.filter((x) => x !== key) : picked.length < pick.max ? [...picked, key] : picked;
             ctx.sfx('tick');
             return ctx.rerender();
           }
           const ms = moves.get(key) || [];
-          if (ms.length === 1 && !hooks.previewCards) { choice = null; return send(ms[0].a); }
+          if (ms.length === 1 && !hooks.previewCards && (hooks.oneTap?.() ?? true)) { choice = null; return send(ms[0].a); }
           choice = choice === key ? null : key;
           ctx.rerender();
         };
@@ -223,7 +229,16 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         const line = ctx.el('div', 'ct-row');
         line.append(ctx.el('small', '', row.label || ''));
         const cards = ctx.el('div', 'ct-rowcards');
-        row.cards.forEach((card, j) => cards.append(button(card, row.keys ? row.keys[j] : card)));
+        row.cards.forEach((card, j) => cards.append(button(card, row.keys ? row.keys[j] : card, row.aria?.[j])));
+        // #2297 arrow keys step along a row of cards
+        cards.onkeydown = (e) => {
+          const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+          if (!step) return;
+          const all = [...cards.querySelectorAll('button:not([disabled])')], at = all.indexOf(document.activeElement);
+          if (at < 0) return;
+          e.preventDefault();
+          all[(at + step + all.length) % all.length].focus();
+        };
         line.append(cards);
         R.rows.append(line);
       }
@@ -261,7 +276,13 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         b.onclick = () => { choice = null; send(m.a); };
         R.choice.append(b);
       }
-      if (opts.length) { const x = ctx.el('button', '', 'Cancel'); x.onclick = () => { choice = null; ctx.rerender(); }; R.choice.append(x); }
+      if (opts.length) {
+        const back = choice;
+        const x = ctx.el('button', '', 'Cancel');
+        x.onclick = () => { choice = null; ctx.rerender(); R.rows.querySelector(`[data-key="${CSS.escape(back)}"]`)?.focus(); };
+        R.choice.append(x);
+      }
+      if (focusChoice) { focusChoice = false; R.choice.querySelector('button')?.focus(); }
     }
     const pickedRank = () => (keyCard.get(picked[0]) || '').slice(0, -1);
 
@@ -273,6 +294,9 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         b.disabled = picked.length < (pick.min ?? 1) || picked.length > pick.max;
         b.onclick = () => { const cards = picked.slice(); picked = []; ctx.sfx('card'); send({ type: pick.act, cards, ...(pick.extra || {}) }); };
         R.btns.append(b);
+        // a game can name what's picked before it's sent (Big Two: "Full house: beats the straight")
+        const said = picked.length && hooks.pickNote?.(picked.map((k) => keyCard.get(k)).filter(Boolean), t);
+        if (said) R.btns.append(ctx.el('span', 'ct-pick-note' + (said.ok === false ? ' bad' : said.ok ? ' ok' : ''), said.text));
         // the same picked cards can go to another action (Canasta: meld them, or discard one)
         for (const alt of pick.alts || []) {
           const a = ctx.el('button', 'primary big alt', alt.label);
@@ -292,14 +316,29 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         const grid = ctx.el('div', 'ct-bid-grid');
         grid.setAttribute('role', 'group');
         grid.setAttribute('aria-label', 'Contract bids');
+        // #2439 optional two-step bidding (kept on this device): a tap previews the call, Confirm sends it
+        let confirmBids = false; try { confirmBids = localStorage.getItem('cardtable.bidConfirm') === '1'; } catch {}
+        const gridKey = JSON.stringify(t.bidGrid.map((x) => x.a));
+        if (pendingBid && pendingBid.key !== gridKey) pendingBid = null;
         for (const bid of t.bidGrid) {
-          const b = ctx.el('button', '', bid.label);
+          const b = ctx.el('button', pendingBid?.bid === bid ? 'primary' : '', bid.label);
           b.type = 'button'; b.disabled = !!bid.disabled;
           if (bid.aria) b.setAttribute('aria-label', bid.aria);
-          b.onclick = () => send(bid.a);
+          b.onclick = () => { if (!confirmBids) return send(bid.a); pendingBid = { key: gridKey, bid, label: bid.aria || bid.label }; ctx.rerender(); };
+          if (pendingBid && JSON.stringify(pendingBid.bid.a) === JSON.stringify(bid.a)) { b.classList.add('primary'); pendingBid.bid = bid; }
           grid.append(b);
         }
         R.btns.append(grid);
+        if (confirmBids && pendingBid) {
+          const row = ctx.el('div', 'row ct-bid-confirm');
+          const ok = ctx.el('button', 'primary', `✓ Confirm: ${pendingBid.label}`), no = ctx.el('button', '', 'Cancel');
+          ok.onclick = () => { const a = pendingBid.bid.a; pendingBid = null; send(a); };
+          no.onclick = () => { pendingBid = null; ctx.rerender(); };
+          row.append(ok, no); R.btns.append(row);
+        }
+        const tog = ctx.el('label', 'check ct-bid-toggle'), cb = ctx.el('input'); cb.type = 'checkbox'; cb.checked = confirmBids;
+        cb.onchange = () => { try { localStorage.setItem('cardtable.bidConfirm', cb.checked ? '1' : '0'); } catch {} pendingBid = null; ctx.rerender(); };
+        tog.append(cb, ' Confirm bids before sending'); R.btns.append(tog);
       }
     }
 
@@ -311,6 +350,16 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         turn: S.turn === t.seats[row.seat], out: !!t.info?.[row.seat]?.out,
       })));
       R.hint.textContent = sc?.hint || '';
+      // 📋 how the last hand scored (the server keeps its hand-end log lines), open for a moment when it's new
+      const rc = t.recap;
+      R.recap.hidden = !rc?.lines?.length;
+      if (rc?.lines?.length && R.recap.dataset.n !== String(rc.n)) {
+        const first = R.recap.dataset.n == null;
+        R.recap.dataset.n = String(rc.n);
+        R.recap.querySelector('ul').replaceChildren(...rc.lines.map((line) => ctx.el('li', '', line)));
+        R.recap.querySelector('summary').textContent = rc.title || `📋 Last hand (#${rc.n})`;
+        if (!first && !rc.quiet) R.recap.open = true;
+      }
     }
 
     const turnText = (s) => (s.phase === 'playing' ? s[id]?.turnText ?? null : null);

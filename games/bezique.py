@@ -409,5 +409,13 @@ class Bezique(TrickGame):
                 [{"label": "No meld", "a": {"type": "nomeld"}}]
             hint = self.options(i)
             t["note"] = "You won the trick: pick cards to declare a meld" + (f" (you have {len(hint)} possible)" if hint else "") + ", or skip."
+            if hint:   # #2250 each one you could declare: its cards (hand, or 🂠 already laid) and its score
+                keys, seen, opts = self.mine(i), set(), []
+                for pts, sel, kind in sorted(hint, key=lambda h: -h[0]):
+                    cards = " ".join(("🂠" if str(k).startswith("t") else "") + pretty(keys[k]) for k in sel)
+                    if (kind, cards) not in seen:
+                        seen.add((kind, cards))
+                        opts.append(f"{kind} {cards} +{pts}")
+                t["note"] += " Possible: " + " · ".join(opts[:6]) + ". (🂠 = a card already on the table; it can't make the same kind of meld twice, but it can join a different kind.)"
             t["turnText"] = "🎴 Declare a meld?"
         return t

@@ -66,6 +66,7 @@ class TwentyOne(Game):
         "Two cards of the same value? ✂️ Split them into two hands, each with its own bet (up to four hands). Split aces get one card each.",
         "Get closer to 21 than the dealer without going over. Picture cards are 10, aces 1 or 11.",
         "The dealer draws to 17. Beat them to win your bet; a two-card 21 pays 3 to 2; a tie gives your bet back.",
+        "Cards come from a four-deck shoe (reshuffled when it runs low), so the same card can turn up twice, even in one hand.",
         "Most chips after the last hand wins. Alone, finish ahead of your starting 100.",
         "📋 After a split (or with 💡 Tips on), your hands panel lists each hand's bet and state against the dealer's up-card, with basic strategy's advisory move for each hand still to play.",
         "With 👯 Perfect Pairs on, add a 5-chip side bet when you bet: it pays if your first two cards are a pair — 6 to 1 mixed colours, 12 to 1 same colour, 25 to 1 same suit.",

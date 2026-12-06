@@ -7,7 +7,7 @@ UI.reversi = (() => {
   function mount(main, side) {
     seen = ''; counted = false;
     main.innerHTML = '<div class="rv"><div id="rvBar" class="rv-bar"><i></i><b></b><b></b></div><div class="rv-board" id="rvBoard"></div><p id="rvHint" class="hint"></p><div id="rvLegal" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div><div id="rvUndo" class="row center"></div></div>';
-    side.innerHTML = '<div class="panel"><div id="rvSeats"></div><p class="hint left">Dark discs have stripes; light discs have a ring.</p><div class="row"><button id="rvResign" class="danger">🏳️ Resign</button></div></div><div class="panel rv-end-panel" id="rvEndPanel" hidden><h3>♟ Endgame comparison</h3><p id="rvEndNote"></p><ol id="rvEndList"></ol></div>';
+    side.innerHTML = '<div class="panel"><div id="rvSeats"></div><div id="rvReview" class="rv-review" hidden></div><p class="hint left">Dark discs have stripes; light discs have a ring.</p><div class="row"><button id="rvResign" class="danger">🏳️ Resign</button></div></div><div class="panel rv-end-panel" id="rvEndPanel" hidden><h3>♟ Endgame comparison</h3><p id="rvEndNote"></p><ol id="rvEndList"></ol></div>';
     board = $('rvBoard');
     for (let c = 0; c < 64; c++) {
       const b = ctx?.el ? ctx.el('button', 'rv-cell') : Object.assign(document.createElement('button'), { className: 'rv-cell' });
@@ -43,10 +43,35 @@ UI.reversi = (() => {
     if (Object.keys(r.flipCounts || {}).length) flipsFor(r.board, r.me, c).forEach((i) => board.children[i].querySelector('.rv-disc')?.classList.add('would'));
   }
 
+  // #2392 after the game: step through every move: its flips, a pass that followed, a 🌊 extra turn, the disc count
+  let step = null, stepGame = null;
+  function reviewed(r0) {
+    if (S.phase === 'playing' || !r0.trail?.length) { step = null; return r0; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return r0;
+    const m = r0.trail[step - 1];
+    return { ...r0, board: m.board, last: m.at, flipped: m.flipped, legal: [], endHints: {}, flipCounts: {} };
+  }
+  function reviewBar(r0) {
+    const box = $('rvReview'); if (!box) return;
+    box.hidden = S.phase === 'playing' || !r0.trail?.length;
+    if (box.hidden) return;
+    const N = r0.trail.length, at = step ?? N, m = r0.trail[at - 1];
+    const go = (k) => { step = Math.max(1, Math.min(N, k)); if (step === N) step = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const b = ctx.el('button', 'ghost-btn', label); b.title = b.ariaLabel = title; b.disabled = off; b.onclick = () => go(k); return b; };
+    const who = (i) => `${'⚫⚪'[i]} ${ctx.player(r0.seats[i])?.name ?? '?'}`;
+    const say = `Move ${at} of ${N}: ${who(m.by)} plays ${'abcdefgh'[m.at % 8]}${Math.floor(m.at / 8) + 1}, flipping ${m.flipped.length}`
+      + (m.again ? ' · 🌊 tidal wave: moves again' : '') + (m.pass != null ? ` · ${who(m.pass)} has no move and passes` : '') + ` · ⚫ ${m.count[0]} – ⚪ ${m.count[1]}`;
+    const line = ctx.el('p', 'hint left', say); line.setAttribute('aria-live', 'polite');
+    box.replaceChildren(ctx.el('b', '', '🔁 Review'), btn('⏮', 'First move', 1, at === 1), btn('◀', 'Back a move', at - 1, at === 1), btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N), line);
+    box.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); go(at + d); } };
+  }
+
   function render(s, c) {
     S = s; ctx = c;
     preview(null);
-    const r = S.reversi, legal = new Set(r.legal), flipped = new Set(r.flipped);
+    reviewBar(S.reversi);
+    const r = reviewed(S.reversi), legal = new Set(r.legal), flipped = new Set(r.flipped);
     const first = !seen, fresh = `${r.last}:${r.counts}` !== seen;  // animate flips once per move
     seen = `${r.last}:${r.counts}`;
     [...board.children].forEach((b, i) => {

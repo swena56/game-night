@@ -6,7 +6,7 @@
 // shock rings, falling debris and the synthesized sounds.
 UI.sumo = (() => {
   let S, ctx, snap = null, gotAt = 0, gl = null, flat = null, raf = 0, ro = null;
-  let keyDown = null, keyUp = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set(), countdownAt = 0;
+  let keyDown = null, keyUp = null, lostFocus = null, visFn = null, drag = null, stick = [0, 0], sentAt = 0, keys = new Set(), countdownAt = 0;
   let hist = [], replay = null, live = null;  // recent frames; a slow-motion replay of the knock-off; the real state meanwhile
   let lastSeq = -1, flash = null, falls = [], lastCount = 0, sideAt = 0;
   const KEYS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
@@ -29,6 +29,7 @@ UI.sumo = (() => {
     main.innerHTML = `<div class="sm"><div class="sm-stage" id="smStage">
         <div class="lr-banner" id="smBanner" hidden></div>
         <div class="lr-banner small sm-flash" id="smFlash" hidden></div>
+        <div class="sm-pill" id="smPill" aria-live="off" hidden></div>
         <button id="smThumbDash" class="sm-thumb-dash" type="button" aria-label="Dash">💨</button>
         <div class="sm-stick" id="smStick" hidden><span></span></div></div>
       <div class="sm-bar"><span id="smInfo" class="hint"></span><button id="smCam" class="btn small" hidden>${camTop ? '📐 Angled' : '📐 Top'}</button><button id="smDash" class="primary">💨 Dash</button></div></div>`;
@@ -42,13 +43,14 @@ UI.sumo = (() => {
     Kit.fit(stage);  // landscape: the ring takes the window's height
     let lastTapAt = 0;
     stage.addEventListener('pointerdown', (e) => {
-      drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
+      if (drag && drag.id !== e.pointerId) return;   // #2064 a second finger doesn't take over the stick
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
       $('smStick').classList.remove('active');
       showStick(e.clientX, e.clientY, 0, 0);
     });
     stage.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (!drag || drag.id !== e.pointerId) return;
       let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       const m = Math.hypot(dx, dy);
       if (m > 10) { drag.moved = true; $('smStick').classList.add('active'); }
@@ -56,8 +58,8 @@ UI.sumo = (() => {
       showStick(drag.x, drag.y, dx, dy);
       setStick(dx / STICK_PX, dy / STICK_PX);
     });
-    const release = () => {
-      if (!drag) return;
+    const release = (e) => {
+      if (!drag || (e?.pointerId != null && drag.id !== e.pointerId)) return;
       const t = performance.now();
       if (!drag.moved && (t - drag.at < 300 || t - lastTapAt < 380)) {
         let tx = stick[0], ty = stick[1];
@@ -84,7 +86,21 @@ UI.sumo = (() => {
     keyUp = (e) => { if (keys.delete(e.code)) keyStick(); };
     addEventListener('keydown', keyDown);
     addEventListener('keyup', keyUp);
-    ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
+    // #2064 leaving the window (alt-tab, app switch) lets go of every key and the stick
+    lostFocus = () => {
+      if (!keys.size && !drag) return;
+      keys.clear(); drag = null; $('smStick').hidden = true; $('smStick').classList.remove('active'); setStick(0, 0, true);
+    };
+    visFn = () => { if (document.hidden) lostFocus(); };
+    addEventListener('blur', lostFocus);
+    document.addEventListener('visibilitychange', visFn);
+    // #2063 only a real size change rebuilds the canvas (a phone's address bar sliding fires this too)
+    let roSize = '';
+    ro = window.ResizeObserver ? new ResizeObserver(() => {
+      const r = stage.getBoundingClientRect(), key = `${Math.round(r.width)}x${Math.round(r.height)}`;
+      if (key === roSize) return;
+      roSize = key; (gl || flat)?.resize();
+    }) : null;
     ro?.observe(stage);
     const ready = GL3.load();
     ready.then(() => { if (stage.isConnected && !gl) { gl = make3d(stage); if ($('smCam')) $('smCam').hidden = !gl; } }).catch(() => {})
@@ -95,6 +111,7 @@ UI.sumo = (() => {
   function unmount() {
     cancelAnimationFrame(raf); ro?.disconnect();
     removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
+    removeEventListener('blur', lostFocus); document.removeEventListener('visibilitychange', visFn);
     gl?.dispose(); gl = null; flat = null;
   }
 
@@ -116,7 +133,9 @@ UI.sumo = (() => {
   function keyStick() {
     let x = 0, y = 0;
     for (const k of keys) { x += KEYS[k][0]; y += KEYS[k][1]; }
-    setStick(Math.sign(x), Math.sign(y), true);
+    x = Math.sign(x); y = Math.sign(y);
+    const m = Math.hypot(x, y) || 1;   // #2065 a diagonal is as strong as a straight push
+    setStick(x / m, y / m, true);
   }
 
   // the stick is sent about 20 times a second while it moves; a release is always delivered
@@ -152,12 +171,17 @@ UI.sumo = (() => {
 
   // ---------- sound: short synthesized hits (no files), in the style of Hover Rally's kit
   const snd = (() => {
-    let a = null, warnAt = 0, bumpAt = 0;
+    let a = null, warnAt = 0, bumpAt = 0, panNow = 0;
     const on = () => (typeof prefs === 'undefined' || prefs.sound) && !document.hidden;
     // through the app's output, so the volume setting applies (its own context only if that's missing)
     const shared = () => typeof out === 'function';
     function ac() { a ||= shared() ? out().context : new (window.AudioContext || window.webkitAudioContext)(); if (a.state === 'suspended') a.resume(); return a; }
-    const dest = () => (shared() ? out() : a.destination);
+    // #2072 a sound can sit left or right of centre (pan −1…1), by where on the platform it happened
+    const base = () => (shared() ? out() : a.destination);
+    const dest = () => {
+      if (!panNow || !a.createStereoPanner) return base();
+      const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, panNow)); p.connect(base()); return p;
+    };
     function tone(f0, f1, dur, type, vol, at = 0) {
       const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
       o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -190,12 +214,14 @@ UI.sumo = (() => {
       win: () => [523, 659, 784, 1047].forEach((f, k) => tone(f, f, 0.18, 'triangle', 0.08, k * 0.1)),
       end: () => [523, 392].forEach((f, k) => tone(f, f, 0.18, 'triangle', 0.06, k * 0.12)),
     };
-    function play(kind, arg) {
+    function play(kind, arg, pan = 0) {
       if (!on()) return;
+      panNow = pan;
       const now = performance.now();
       if (kind === 'bump') { if (now < bumpAt) return; bumpAt = now + 60; }
       if (kind === 'warn') { if (now < warnAt) return; warnAt = now + 800; }
       try { ac(); HITS[kind](arg); } catch {}
+      panNow = 0;
     }
     return { play };
   })();
@@ -218,7 +244,7 @@ UI.sumo = (() => {
   }
 
   function take(d) {
-    const i = me(), was = snap?.s?.[i], now = d.s?.[i];
+    const i = me(), was = (replay ? live : snap)?.s?.[i], now = d.s?.[i];   // #2066 compare live with live, not with a replay frame
     if (i != null && was && now && !now[6]) {
       const kick = Math.hypot(now[2] - was[2], now[3] - was[3]);
       if (kick > 1.2 && !now[4]) { buzz(35); gl?.shake?.(Math.min(0.9, 0.25 + kick * 0.06)); }  // shoved (not my own dash)
@@ -253,16 +279,18 @@ UI.sumo = (() => {
 
   function onEvent(e) {
     const [, kind, ...a] = e, i = me(), now = performance.now();
+    const panX = (x) => (snap?.R ? x / snap.R : 0) * 0.8;
     if (kind === 'h') {
       const [x, y, imp, p, q] = a, k = Math.min(1, imp / 18);
-      snd.play('bump', p === i || q === i ? k : k * 0.4);
+      snd.play('bump', p === i || q === i ? k : k * 0.4, panX(x));
       (gl || flat)?.hit(x, y, imp, colorOf(p), colorOf(q));
     } else if (kind === 'd') {
       if (a[0] === i) snd.play('dash', 1);
+      else snd.play('dash', 0.35, panX(snap?.s?.[a[0]]?.[0] ?? 0));   // #1355 a rival's dash, quieter and from where they are
     } else if (kind === 'C') {
       if (a[0] === i) dashDeny(!!a[1]);
     } else if (kind === 'b') {
-      snd.play('shatter'); gl?.shatter(a[0]);
+      snd.play('shatter', undefined, Math.cos(((a[0] + 0.5) / (snap?.bm?.length || 16)) * Math.PI * 2) * 0.7); gl?.shatter(a[0]);
     } else if (kind === 'f') {
       snd.play(a[0] === i ? 'fallMe' : 'fall');
       // #2168.10 who sent it over
@@ -286,8 +314,12 @@ UI.sumo = (() => {
       snd.play('shock'); (gl || flat)?.ring(a[0], a[1], 4, POWER.shock[2]);
       gl?.shake(0.4);
     } else if (kind === 'm') {
-      snd.play('meteor'); (gl || flat)?.ring(a[0], a[1], 3, 0xff6a3d); gl?.burst(a[0], 0.3, a[1], 24, ['#ffb347', '#ff5f3d'], 6);
+      snd.play('meteor', undefined, panX(a[0])); (gl || flat)?.ring(a[0], a[1], 3, 0xff6a3d); gl?.burst(a[0], 0.3, a[1], 24, ['#ffb347', '#ff5f3d'], 6);
       gl?.shake(0.25);
+    } else if (kind === 'B') {   // #1350 a bumper regrows
+      snd.play('shield', undefined, Math.cos(((a[0] + 0.5) / (snap?.bm?.length || 16)) * Math.PI * 2) * 0.7);
+    } else if (kind === 'T') {   // #2076 a ghost has just launched a meteor
+      snd.play('drop', undefined, panX(a[1]));
     } else if (kind === 'k') {
       snd.play('warn');
     } else if (kind === 'r') {
@@ -317,8 +349,29 @@ UI.sumo = (() => {
   function replayFrame(now) {
     const f = replay.frames, t = f[0].t + (now - replay.start) * 0.5;
     if (t > f.at(-1).t + 300 || S.phase !== 'playing' && t > f.at(-1).t) { snap = live; gotAt = now; replay = null; return; }
+    const prev = snap;
     snap = (f.findLast((x) => x.t <= t) || f[0]).snap;
     gotAt = now;
+    // #1357 the slow-mo shows the knockouts again: a ring and a burst where each saucer went over
+    if (prev && prev !== snap && prev.s) snap.s.forEach((sc, i) => {
+      const was = prev.s[i];
+      if (was && was[6] === 0 && sc[6] === 1) {
+        (gl || flat)?.ring(was[0], was[1], 2.5, 0xff5f6d);
+        gl?.burst?.(was[0], 0.3, was[1], 30, ['#ffffff', colorOf(i)], 6);
+      }
+    });
+  }
+
+  function dashLabel() {
+    const r = S.sumo, b = $('smDash'); if (!b || !snap) return;
+    const mine = r.me != null ? snap.s[r.me] : null;
+    const cool = mine ? mine[5] - (performance.now() - gotAt) / 1000 : 0;
+    const ghost = mine && mine[6] === 2 && r.ghosts;
+    b.disabled = !mine || mine[6] === 1 || (mine[6] === 2 && !ghost) || snap.st !== 'play';
+    const icon = ghost ? '☄️' : '💨';
+    const txt = cool > 0.05 ? `${icon} ${cool.toFixed(1)}s` : ghost ? '☄️ Meteor' : '💨 Dash';
+    if (b.textContent !== txt) b.textContent = txt;
+    b.parentElement.hidden = r.me == null;
   }
 
   function renderSide() {
@@ -335,14 +388,7 @@ UI.sumo = (() => {
         ko, ctx.el('b', '', '★'.repeat(r.wins[i]) || '·'));
       box.append(row);
     });
-    const mine = r.me != null ? snap.s[r.me] : null;
-    const cool = mine ? mine[5] - (performance.now() - gotAt) / 1000 : 0;
-    const ghost = mine && mine[6] === 2 && r.ghosts;
-    const b = $('smDash');
-    b.disabled = !mine || mine[6] === 1 || (mine[6] === 2 && !ghost) || snap.st !== 'play';
-    const icon = ghost ? '☄️' : '💨';
-    b.textContent = cool > 0.05 ? `${icon} ${cool.toFixed(1)}s` : ghost ? '☄️ Meteor' : '💨 Dash';
-    b.parentElement.hidden = r.me == null;
+    dashLabel();
     const left = snap.bm.split('').filter((x) => x === '1').length;
     const md = r.mode || 'elim', tl = snap.left >= 0 ? ` · ⏱ ${Math.ceil(snap.left)} s` : '';
     $('smInfo').textContent = snap.lg ? '🪶 Low gravity!' : snap.lgIn >= 0 && snap.lgIn <= 3 ? `🪶 Low gravity in ${Math.ceil(snap.lgIn)}…`
@@ -389,7 +435,15 @@ UI.sumo = (() => {
     }
     $('smFlash').hidden = !small; $('smFlash').textContent = small;
     $('smFlash').classList.toggle('dim', !(flash && now < flash.until));
-    if (mine && mine[5] > 0 && Math.floor(now / 100) % 2 === 0) renderSide();  // tick the cooldown
+    if (mine && mine[5] > 0 && Math.floor(now / 100) % 2 === 0) dashLabel();  // tick the cooldown (#2067: just the button)
+    // #1353 my timed powers count down on the stage itself (the side panel is off screen on a phone)
+    const tm = mine?.[10], pill = $('smPill');
+    if (pill) {
+      const el = (now - gotAt) / 1000, parts = tm ? [['🪨', tm[0]], ['🔁', tm[1]], ['🧊', tm[2]]].map(([ic, v]) => [ic, v - el]).filter(([, v]) => v > 0.05) : [];
+      const txt = parts.map(([ic, v]) => `${ic} ${v.toFixed(1)}s`).join('  ');
+      if (pill.textContent !== txt) pill.textContent = txt;
+      pill.hidden = !txt;
+    }
   }
 
   // ---------- three.js arena
@@ -690,19 +744,23 @@ UI.sumo = (() => {
     }
     const meteors = [], rockGeo = new T.DodecahedronGeometry(0.55, 0), rockMat = new T.MeshBasicMaterial({ color: 0xffa040 });
     const warnGeo = new T.CircleGeometry(1, 40);
+    let meteorKeys = new Set(), f60 = 1, rimK = 1;
     function drawMeteors() {
       const list = snap.mt || [], delay = 1.0, t = Math.min(0.12, (performance.now() - gotAt) / 1000);
       while (meteors.length < list.length) {
         const shadow = new T.Mesh(warnGeo, new T.MeshBasicMaterial({ color: 0xff3d3d, transparent: true, opacity: 0.3, depthWrite: false })); shadow.rotation.x = -Math.PI / 2;
         const rock = new T.Mesh(rockGeo, rockMat);
-        scene.add(shadow, rock); meteors.push({ shadow, rock, known: -1 });
+        scene.add(shadow, rock); meteors.push({ shadow, rock });
       }
+      // #2069 a meteor is known by where it falls and who sent it, not by its place in the list
+      const keys = new Set(list.map((m) => `${m[0]}|${m[1]}|${m[3]}`));
+      for (const key of keys) if (!meteorKeys.has(key)) snd.play('drop');
+      meteorKeys = keys;
       meteors.forEach((mt, k) => {
         const m = list[k]; mt.shadow.visible = mt.rock.visible = !!m; if (!m) return;
-        if (m[0] * 1000 + m[1] !== mt.known) { mt.known = m[0] * 1000 + m[1]; snd.play('drop'); }
         const left = Math.max(0, m[2] - t), f = 1 - left / delay;
         mt.shadow.position.set(m[0], 0.05, m[1]); mt.shadow.scale.setScalar(3 * (0.3 + 0.7 * f)); mt.shadow.material.opacity = 0.15 + 0.35 * f;
-        mt.rock.position.set(m[0] + left * 4, 0.4 + left * 22, m[1] - left * 3); mt.rock.rotation.x += 0.2; mt.rock.rotation.y += 0.13;
+        mt.rock.position.set(m[0] + left * 4, 0.4 + left * 22, m[1] - left * 3); mt.rock.rotation.x += 0.2 * f60; mt.rock.rotation.y += 0.13 * f60;
         if (Math.random() < 0.6) burst(mt.rock.position.x, mt.rock.position.y + 0.3, mt.rock.position.z, 1, ['#ffb347', '#ff6a3d'], 0.8);
       });
     }
@@ -730,13 +788,15 @@ UI.sumo = (() => {
       const k = Math.min(1, dt * 4.5);
       camX += (tx - camX) * k; camZ += (tz - camZ) * k;
       const fit = fitR / Math.tan((camera.fov * Math.PI) / 360) / Math.min(1, aspect);
-      const cy = fit * (0.85 + 0.23 * topBlend), cz = fit * (0.6 - 0.36 * topBlend);
+      const tb = aspect < 0.7 ? Math.max(topBlend, 0.6) : topBlend;   // #2075 a tall phone looks down more steeply, so saucers stay big
+      const cy = fit * (0.85 + 0.23 * tb), cz = fit * (0.6 - 0.36 * tb);
       camera.position.set(camX * 0.7, cy, cz + camZ * 0.55);
-      camera.lookAt(camX * 0.55, -1 + 0.6 * topBlend, 0.6 - 0.4 * topBlend + camZ * 0.55);
+      camera.lookAt(camX * 0.55, -1 + 0.6 * tb, 0.6 - 0.4 * tb + camZ * 0.55);
     }
     function draw(now) {
       ensureSaucers(); ensurePit();
       const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
+      f60 = dt * 60;   // #2068 per-frame steps scaled to 60 fps, so a 120 Hz screen doesn't run twice as fast
       place(dt, now); GL3.tickShake(camera, dt);
       sky.rotation.y += dt * 0.004;
       pitGlow.material.color.setHSL(0.92, 1, 0.55 + 0.15 * Math.sin(now / 250));
@@ -747,8 +807,10 @@ UI.sumo = (() => {
       if (w > 0) rimMat.color.setRGB(1, 0.25 + 0.25 * Math.sin(now / 60), 0.2);
       else if (snap.sd) rimMat.color.setRGB(0.6 + 0.2 * Math.sin(now / 300), 0.05, 0.1);
       else rimMat.color.setHex(0x2a9df4);
-      rim.scale.set(1, 1, 1 + w * 2 * (0.5 + 0.5 * Math.sin(now / 60)));
-      bumpers.forEach((m, j) => { m.visible = snap.bm[j] === '1'; });
+      // #2071 the platform shrinks, but the rim's tube and the bumpers keep their thickness
+      if (Math.abs(k - rimK) > 0.03) { rimK = k; rim.geometry.dispose(); rim.geometry = new T.TorusGeometry(R0, 0.07 / k, 6, 96); }
+      rim.scale.set(1, 1, rimK * (1 + w * 2 * (0.5 + 0.5 * Math.sin(now / 60))));
+      bumpers.forEach((m, j) => { m.visible = snap.bm[j] === '1'; m.scale.x = 1 / k; });
       bumperMat.emissiveIntensity = 0.7 + 0.3 * Math.sin(now / 400);
       const myIdx = S.sumo.me;
       snap.s.forEach((s, i) => {
@@ -757,9 +819,11 @@ UI.sumo = (() => {
         const [x, y] = pos(i, now);
         const out = s[6] === 2, falling = s[6] === 1, pw = s[7] || 0;
         g.visible = !out;
-        g.position.set(x, falling ? Math.max(-30, g.position.y - 0.35) : 0.35 + 0.08 * Math.sin(now / 300 + i), y);
-        g.rotation.y += pw & 2 ? 0.06 : 0.02;
-        g.rotation.z = falling ? g.rotation.z + 0.05 : Math.max(-0.35, Math.min(0.35, -s[2] * 0.04));
+        // #2074 a fall is timed from when it began, so a replay rewinding past it puts the saucer back on the deck
+        u.fallT = falling ? (u.fallT || 0) + dt : 0;
+        g.position.set(x, falling ? Math.max(-30, 0.35 - 21 * u.fallT) : 0.35 + 0.08 * Math.sin(now / 300 + i), y);
+        g.rotation.y += (pw & 2 ? 0.06 : 0.02) * f60;
+        g.rotation.z = falling ? g.rotation.z + 0.05 * f60 : Math.max(-0.35, Math.min(0.35, -s[2] * 0.04));
         g.rotation.x = falling ? g.rotation.x : Math.max(-0.35, Math.min(0.35, s[3] * 0.04));
         u.glow.visible = !!s[4] || !!(pw & 2);
         // the crown sits on the one player ahead on rounds won (nobody wears it on a tie)
@@ -776,7 +840,7 @@ UI.sumo = (() => {
         u.iceCage.visible = !!(pw & 8);
         u.heavyRing.visible = !out && !falling && !!(pw & 1);
         if (u.heavyRing.visible) { u.heavyRing.position.set(x, 0.035, y); u.heavyRing.scale.setScalar(S.sumo.saucer * big * (1 + 0.06 * Math.sin(now / 140))); }
-        u.lights.rotation.y -= 0.08;
+        u.lights.rotation.y -= 0.08 * f60;
         // a blob shadow on the deck while it's over the platform
         const d = Math.hypot(x, y), over = !out && !falling && d < snap.R && d > (S.sumo.pit || 0);
         u.shadow.visible = over; u.shadow.position.set(x, 0.015, y);
@@ -796,10 +860,12 @@ UI.sumo = (() => {
           u.trail.visible = u.trailPts.length > 1;
         } else { u.trailPts.length = 0; u.trail.visible = false; }
         if (u.cool) {
-          const cool = Math.max(0, s[5] - (now - gotAt) / 1000), full = (s[7] & 2 ? 0.6 : S.sumo.dashCool) || 2;
+          // #2070 a ghost's meteor reload shows round its aim, as the dash reload does round a saucer
+          const ghosting = out && S.sumo.ghosts && snap.st === 'play' && !!ctx.player(S.sumo.seats[i]);
+          const cool = Math.max(0, s[5] - (now - gotAt) / 1000), full = (ghosting ? S.sumo.meteorCool : s[7] & 2 ? 0.6 : S.sumo.dashCool) || 2;
           const f = cool > 0.02 ? 1 - Math.min(1, cool / full) : 1;
-          u.cool.visible = !out && !falling;
-          u.cool.position.set(x, 0.05, y);
+          u.cool.visible = (!out && !falling) || ghosting;
+          if (ghosting) u.cool.position.set(u.gpos?.[0] ?? s[8], 0.05, u.gpos?.[1] ?? s[9]); else u.cool.position.set(x, 0.05, y);
           u.cool.geometry.setDrawRange(0, Math.round(COOL_SEGS * f) * 6);
           u.cool.material.color.setHex(now < coolDenyAt ? 0xff5f6d : f >= 1 ? 0x8ecae6 : 0xffffff);
           u.cool.material.opacity = now < coolDenyAt ? 0.95 : f >= 1 ? 0.25 : 0.85;
@@ -810,9 +876,10 @@ UI.sumo = (() => {
         if (ghost) {
           const gx = s[8], gy = s[9];
           u.gpos ||= [gx, gy];
-          u.gpos[0] += (gx - u.gpos[0]) * 0.3; u.gpos[1] += (gy - u.gpos[1]) * 0.3;
+          const gk = 1 - Math.pow(0.7, f60);
+          u.gpos[0] += (gx - u.gpos[0]) * gk; u.gpos[1] += (gy - u.gpos[1]) * gk;
           u.ghost.position.set(u.gpos[0], 3 + 0.3 * Math.sin(now / 400 + i), u.gpos[1]);
-          u.ghost.rotation.y += 0.03;
+          u.ghost.rotation.y += 0.03 * f60;
           u.aim.position.set(u.gpos[0], 0.04, u.gpos[1]);
           const ready = s[5] - (now - gotAt) / 1000 <= 0;
           u.aim.material.opacity = (i === myIdx ? 0.9 : 0.3) * (ready ? 1 : 0.4);
@@ -967,6 +1034,20 @@ UI.sumo = (() => {
         g.beginPath(); g.arc(c + x * k, c + y * k, r, 0, 7); g.fill(); g.stroke();
         if (s[4]) { g.strokeStyle = '#fff'; g.beginPath(); g.arc(c + x * k, c + y * k, r * 1.35, 0, 7); g.stroke(); }
         if (s[7] & 4) { g.strokeStyle = '#7dffb0'; g.lineWidth = r * 0.12; g.beginPath(); g.arc(c + x * k, c + y * k, r * 1.55, 0, 7); g.stroke(); }
+        // #2073 🧊 frozen (a dashed icy ring) and 🔁 turbo (a cyan ring)
+        if (s[7] & 8) { g.setLineDash([r * 0.3, r * 0.2]); g.strokeStyle = '#bfefff'; g.lineWidth = r * 0.16; g.beginPath(); g.arc(c + x * k, c + y * k, r * 1.25, 0, 7); g.stroke(); g.setLineDash([]); }
+        if (s[7] & 2) { g.strokeStyle = '#3fe0ff'; g.lineWidth = r * 0.1; g.beginPath(); g.arc(c + x * k, c + y * k, r * 1.75, 0, 7); g.stroke(); }
+        // #1356 my dash reload as an arc, the leader's crown, and power badges
+        if (i === S.sumo.me && s[6] === 0) {
+          const cool = Math.max(0, s[5] - (now - gotAt) / 1000), full = (s[7] & 2 ? 0.6 : S.sumo.dashCool) || 2, f = cool > 0.02 ? 1 - Math.min(1, cool / full) : 1;
+          g.strokeStyle = f >= 1 ? '#8ecae688' : '#ffffff'; g.lineWidth = r * 0.14;
+          g.beginPath(); g.arc(c + x * k, c + y * k, r * 2.0, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
+        }
+        const wins = S.sumo.wins || [], top = Math.max(0, ...wins);
+        g.font = `${0.8 * k}px serif`;
+        if (top > 0 && wins[i] === top && wins.filter((v) => v === top).length === 1) g.fillText('👑', c + x * k, c + y * k - r * 1.9);
+        const badges = PW_ICONS.filter(([b]) => (s[7] & b) && b !== 4).map(([, ic]) => ic).join('');
+        if (badges) { g.font = `${0.55 * k}px serif`; g.fillText(badges, c + x * k, c + y * k + r * 1.9); }
       });
       for (let j = rings.length - 1; j >= 0; j--) {
         const r = rings[j], t = (now - r.at) / 450;

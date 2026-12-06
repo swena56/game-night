@@ -82,7 +82,7 @@ const Billiards3D = (() => {
   //    the balls run most (the long string, the rack, the break), and a few dabs of blue chalk.
   const FELT_TILE = 8;
   function feltDetail(T, aniso) {
-    const size = 512, N = size * size, noise = new Float32Array(N), h = new Float32Array(N);
+    const size = 512, N = size * size, noise = new Float32Array(N), h = new Float32Array(N), tw = new Float32Array(N);
     for (let i = 0; i < N; i++) noise[i] = Math.random();
     const at = (x, y) => noise[((y + size) % size) * size + ((x + size) % size)];
     const fine = valueNoise(size, size, 64), mid = valueNoise(size, size, 16), clump = valueNoise(size, size, 8);
@@ -93,10 +93,13 @@ const Billiards3D = (() => {
         const twill = Math.sin(((x + y) * Math.PI * 2) / 4) * (0.75 + 0.25 * Math.sin((x - y) * Math.PI * 2 / 16));
         const i = y * size + x;
         // #102: worsted pool cloth is smooth and even: mostly fine fuzz and weave, only a whisper of clumping
-        h[i] = fuzz * 0.6 + twill * 0.12 + (fine[i] - 0.5) * 0.3 + (mid[i] - 0.5) * 0.16 + (clump[i] - 0.5) * 0.1;
+        h[i] = fuzz * 0.6 + (fine[i] - 0.5) * 0.3 + (mid[i] - 0.5) * 0.16 + (clump[i] - 0.5) * 0.1;
+        tw[i] = twill * 0.12;
       }
     }
-    const [cc, cg] = noiseCanvas(size, (d, k, x, y) => { const v = 222 + h[y * size + x] * 40; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; });
+    const [cc, cg] = noiseCanvas(size, (d, k, x, y) => { const v = 222 + (h[y * size + x] + tw[y * size + x]) * 40; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; });
+    // #2209 the bump map leaves the twill out: bump shading works from screen-space slopes, and a regular 4-texel weave
+    // there aliases into moiré stripes across the cloth at a phone's shallow viewing angle
     const [bc, bg] = noiseCanvas(size, (d, k, x, y) => { const v = 128 + h[y * size + x] * 80; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; });
     // loose fibres: short curled strokes, mostly along the nap, light or dark, wrapped across the tile's edges
     for (let f = 0; f < 1400; f++) {

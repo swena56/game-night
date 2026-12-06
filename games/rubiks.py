@@ -1,11 +1,12 @@
-"""Rubik's Cube: a 3D twisty puzzle (3×3 Classic or 2×2 Pocket), solo or raced on the same scramble.
+"""Rubik's Cube: a 3D twisty puzzle (2×2 Pocket through 7×7 Master), solo or raced on the same scramble.
 
 State representation uses exact 3D integer coordinates:
-  - For size N=3, cubie coordinates are in {-1, 0, 1}^3 (excluding (0, 0, 0) internal core -> 26 cubies).
-  - For size N=2, cubie coordinates are in {-1, 1}^3 (8 corner cubies).
+  - For odd size N (3, 5, 7), cubie coordinates are in {-(N//2), ..., 0, ..., +(N//2)}^3.
+  - For even size N (2, 4, 6), cubie coordinates are in {-(N-1), ..., -1, 1, ..., +(N-1)}^3 (step 2).
+  - Only outer surface cubies are stored (N^3 - (N-2)^3 cubies: 8, 26, 56, 98, 152, 218).
   - Each cubie stores its current position [x, y, z] and its stickers as {face_key: color_index},
     where face_key is one of 'U','D','F','B','R','L' corresponding to normals +Y,-Y,+Z,-Z,+X,-X.
-  - A move is [axis, layer, dir] where axis in ('x','y','z'), layer in coords, dir in (1, -1)
+  - A move is [axis, layer, dir] where axis in ('x','y','z'), layer in coords_for(N), dir in (1, -1)
     using the right-hand rule (+1 = +90 deg around +axis, -1 = -90 deg around +axis).
   - Solved check is orientation-independent: every face must have all stickers of one uniform color.
 """
@@ -25,10 +26,12 @@ FACES = (
 NORMAL_TO_FACE = {n: k for k, n, _ in FACES}
 FACE_TO_NORMAL = {k: n for k, n, _ in FACES}
 
+SUPPORTED_SIZES = (2, 3, 4, 5, 6, 7)
+
 SCRAMBLE_LEN = {
-    "easy": {2: 4, 3: 6},
-    "medium": {2: 8, 3: 14},
-    "full": {2: 11, 3: 20},
+    "easy": {2: 4, 3: 6, 4: 10, 5: 14, 6: 18, 7: 22},
+    "medium": {2: 8, 3: 14, 4: 22, 5: 30, 6: 38, 7: 46},
+    "full": {2: 11, 3: 20, 4: 36, 5: 50, 6: 64, 7: 80},
 }
 HINT_COST = 2
 AXES = ("x", "y", "z")
@@ -36,7 +39,16 @@ AXIS_IDX = {"x": 0, "y": 1, "z": 2}
 
 
 def coords_for(n):
-    return (-1, 1) if n == 2 else (-1, 0, 1)
+    """Exact symmetric integer layer coordinates for an N×N×N cube (N in 2..7)."""
+    if n % 2 == 1:
+        half = n // 2
+        return tuple(range(-half, half + 1))
+    return tuple(range(-(n - 1), n, 2))
+
+
+def max_coord(n):
+    """Outer layer coordinate magnitude for an N×N×N cube."""
+    return n // 2 if n % 2 == 1 else n - 1
 
 
 def rot_vec(v, axis, d):
@@ -50,26 +62,27 @@ def rot_vec(v, axis, d):
 
 
 def solved_cubies(n):
-    """Create a solved cube of size n (2 or 3) as a list of cubie dicts."""
+    """Create a solved cube of size n (2..7) as a list of surface cubie dicts."""
     cs = coords_for(n)
+    mc = max_coord(n)
     out = []
     for x in cs:
         for y in cs:
             for z in cs:
-                if x == 0 and y == 0 and z == 0:
+                if abs(x) < mc and abs(y) < mc and abs(z) < mc:
                     continue
                 stickers = {}
-                if y == 1:
+                if y == mc:
                     stickers["U"] = 0
-                if y == -1:
+                if y == -mc:
                     stickers["D"] = 1
-                if z == 1:
+                if z == mc:
                     stickers["F"] = 2
-                if z == -1:
+                if z == -mc:
                     stickers["B"] = 3
-                if x == 1:
+                if x == mc:
                     stickers["R"] = 4
-                if x == -1:
+                if x == -mc:
                     stickers["L"] = 5
                 out.append({"p": [x, y, z], "s": stickers})
     return out
@@ -158,9 +171,7 @@ def simplify_moves(moves):
 
 
 def make_scramble(n, count, rng):
-    """Generate a non-trivial scramble of `count` outer-face moves with no redundant consecutive turns."""
-    # Outer layers only for standard competition-style scrambles
-    layers = (-1, 1)
+    """Generate a non-trivial scramble of `count` slice moves with no redundant consecutive turns."""
     moves = []
     prev_axis = None
     prev_layer = None
@@ -176,6 +187,12 @@ def make_scramble(n, count, rng):
             prev_axis = ax
         return moves
 
+    # On 3x3 use outer layers only; on 4x4..7x7 include inner slices (keeping odd-cube center layer 0 anchored).
+    if n == 3:
+        layers = (-1, 1)
+    else:
+        layers = tuple(c for c in coords_for(n) if c != 0)
+
     while len(moves) < count:
         ax = rng.choice(AXES)
         lay = rng.choice(layers)
@@ -190,18 +207,31 @@ def make_scramble(n, count, rng):
 
 
 def move_label(axis, layer, d, n):
-    """Human-readable Singmaster notation for a move (for logs / hints)."""
+    """Human-readable Singmaster / WCA slice notation for a move (for logs / hints)."""
+    cs = coords_for(n)
+    mc = cs[-1]
+    step = 1 if n % 2 == 1 else 2
+
+    if layer == 0:
+        if axis == "x":
+            return "M" if d == 1 else "M'"
+        if axis == "y":
+            return "E" if d == 1 else "E'"
+        return "S" if d == -1 else "S'"
+
+    pos = layer > 0
+    depth = (mc - abs(layer)) // step + 1
+    prefix = "" if depth == 1 else str(depth)
     if axis == "x":
-        base = "R" if layer == 1 else "L" if layer == -1 else "M"
-        # R clockwise from +X is -1 around +X; L clockwise from -X is +1 around +X; M follows L (+1)
-        cw = (d == -1) if layer == 1 else (d == 1)
+        face = "R" if pos else "L"
+        cw = (d == -1) if pos else (d == 1)
     elif axis == "y":
-        base = "U" if layer == 1 else "D" if layer == -1 else "E"
-        cw = (d == -1) if layer == 1 else (d == 1)
+        face = "U" if pos else "D"
+        cw = (d == -1) if pos else (d == 1)
     else:
-        base = "F" if layer == 1 else "B" if layer == -1 else "S"
-        cw = (d == -1) if layer == 1 else (d == 1) if layer == -1 else (d == -1)
-    return base if cw else f"{base}'"
+        face = "F" if pos else "B"
+        cw = (d == -1) if pos else (d == 1)
+    return f"{prefix}{face}" if cw else f"{prefix}{face}'"
 
 
 class Rubiks(PuzzleRace):
@@ -209,7 +239,7 @@ class Rubiks(PuzzleRace):
     category = "classic"
     name = "Rubik's Cube"
     icon = "🧩"
-    blurb = "A realistic 3D Rubik's Cube with swipe-to-turn slices and free 360° rotation. Solve solo or race on the same scramble."
+    blurb = "A realistic 3D Rubik's Cube (2×2 through 7×7) with swipe-to-turn slices and free 360° rotation. Solve solo or race on the same scramble."
     howto = [
         "Swipe directly on any sticker to twist that slice smoothly in the direction you swipe.",
         "Drag outside the cube (or right-drag / two-finger drag) to tumble the whole cube freely in any 3D direction.",
@@ -220,7 +250,15 @@ class Rubiks(PuzzleRace):
     noun = "cube"
     BOT = {"easy": 2.4, "normal": 1.4, "hard": 0.75}
     settings_schema = {
-        "size": ("Cube", [(3, "3×3 Classic"), (2, "2×2 Pocket")], 3),
+        "mode": ("Mode", [("play", "🧩 Play / Race"), ("tutorial", "🎓 Interactive Tutorial")], "play"),
+        "size": ("Cube", [
+            (2, "2×2 Pocket"),
+            (3, "3×3 Classic"),
+            (4, "4×4 Revenge"),
+            (5, "5×5 Professor"),
+            (6, "6×6 V-Cube"),
+            (7, "7×7 Master"),
+        ], 2),
         "scramble": ("Scramble", [("easy", "Warm-up"), ("medium", "Standard"), ("full", "Competition")], "medium"),
         "rounds": ("Cubes", [(1, "1"), (3, "3")], 1),
         "secs": ("Time limit", [(0, "No limit"), (300, "5 min"), (180, "3 min"), (600, "10 min")], 0),
@@ -228,12 +266,13 @@ class Rubiks(PuzzleRace):
     }
     badges = {
         **PuzzleRace.badges,
-        "speed": ("⚡", "Speedcuber", "Solve a 3×3 Rubik's Cube in under 60 seconds"),
+        "speed": ("⚡", "Speedcuber", "Solve a 3×3+ Rubik's Cube in under 60 seconds"),
         "clean": ("✨", "Pure solve", "Solve a Rubik's Cube without using a hint"),
     }
 
     def new_puzzle(self, rng):
-        self.n = int(self.s.get("size", 3))
+        size = int(self.s.get("size", 2))
+        self.n = size if size in SUPPORTED_SIZES else 2
         diff = self.s.get("scramble", "medium")
         count = SCRAMBLE_LEN.get(diff, SCRAMBLE_LEN["medium"]).get(self.n, 14)
         # Ensure the scramble never accidentally leaves the cube solved
@@ -271,6 +310,8 @@ class Rubiks(PuzzleRace):
         return axis, int(layer), int(d)
 
     def _next_hint_move(self, st):
+        if is_solved(st["cubies"]):
+            return None
         path = simplify_moves(self.scramble + st["history"])
         if not path:
             return None
@@ -328,7 +369,7 @@ class Rubiks(PuzzleRace):
         slip = {"easy": 0.22, "normal": 0.08, "hard": 0.0}.get(p.bot or "normal", 0.08)
         if slip and self.rng.random() < slip:
             ax = self.rng.choice(AXES)
-            lay = self.rng.choice((-1, 1)) if self.n == 3 else 1
+            lay = self.rng.choice(coords_for(self.n)) if self.n > 2 else 1
             d = self.rng.choice((-1, 1))
             mv = [ax, lay, d]
         axis, layer, d = mv
@@ -347,7 +388,7 @@ class Rubiks(PuzzleRace):
         st = self.st.get(p.id)
         if not st:
             return
-        if self.n == 3 and secs < 60:
+        if self.n >= 3 and secs < 60:
             self.award(p, "speed")
         if st["hints"] == 0:
             self.award(p, "clean")
@@ -376,6 +417,7 @@ class Rubiks(PuzzleRace):
                 "cubies": self.start_cubies, "history": [], "moves": 0, "hints": 0, "seq": 0, "last": None
             }
         return {
+            "mode": self.s.get("mode", "play"),
             "n": self.n,
             "cubies": st["cubies"],
             "moves": st["moves"],

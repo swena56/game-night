@@ -474,17 +474,22 @@ class Bingo(Game):
             self.firsts[kind] = p.id
         lines = sum(1 for x in parts if x["kind"] != "blackout")
         combo = len(parts) >= 2
+        mult = []   # #2315 what multiplied the parts, for the claim summary
         if combo:
+            mult.append(f"💥 combo ×1.5: {total} → {int(total * 1.5)}")
             total = int(total * 1.5)
             self.award(p, "combo")
         if p.g.double:
             p.g.double = False
+            mult.append(f"✖️2 double: {total} → {total * 2}")
             total *= 2
         p.g.score += total
         p.g.bingos += lines
         blackout = any(x["kind"] == "blackout" for x in parts)
         name = "BLACKOUT" if blackout else (COMBO_NAMES.get(len(parts), "MEGA") + " BINGO" if combo else "BINGO")
         ev = self.post(p, name, total, parts)
+        ev["items"] = [f"{self.describe(x)}: {x['pts']}" for x in parts]
+        ev["mult"] = mult
         what = ", ".join(self.describe(x) for x in parts)
         self.room.add_log(f"🎉 {p.name}: {name}! {what} — +{total}", "big")
         if blackout:

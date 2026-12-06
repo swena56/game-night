@@ -18,6 +18,29 @@ UI.brawl = (() => {
       <div id="brwLast" class="brw-last"></div></div>`;
     const face = (n, f, text) => `<li><span class="brw-die mini f${f}">${Dice.art(n)}</span><span>${text}</span></li>`;
     side.innerHTML = `<div class="panel"><h3>The faces</h3><ul class="brw-legend">${face('skull', 1, '<b>Skull</b>: locks. Three backfire: −2 ❤️')}${face('sword', 2, '<b>Sword</b> (two faces): 1 hit')}${face('smash', 4, '<b>Smash</b>: 2 hits. Three hit everyone')}${face('shield', 5, '<b>Shield</b>: blocks 1 until your next turn')}${face('heart', 6, '<b>Heart</b>: heals 1')}</ul></div>`;
+    // #2376 the combat log, and #2377 a practice that never touches the match
+    const extra = ctx.el('div', 'panel');
+    extra.innerHTML = `<details id="brwLog" open hidden><summary>📜 Combat log</summary><ol id="brwLogList" class="brw-log"></ol></details>
+      <details id="brwPractice"><summary>🎓 Practice: skulls and the 4th roll (nothing counts)</summary>
+        <p class="hint left">Roll here as much as you like: no health, points or turns are touched.</p>
+        <label class="check"><input type="checkbox" id="brwPLow"> 🩸 Pretend I'm on 3 ❤️ or less (a 4th roll)</label>
+        <div class="row"><button id="brwPRoll" type="button">🎲 Roll</button><button id="brwPEx" type="button" class="ghost-btn">▶ Show an example</button></div>
+        <div id="brwPDice" class="hint left" aria-live="polite"></div></details>`;
+    side.append(extra);
+    let pd = [], pr = 0;
+    const SK = '💀', FACES = ['💀', '⚔️', '⚔️', '💥', '🛡️', '❤️'];
+    const pMax = () => ($('brwPLow').checked ? 4 : 3);
+    const pSay = (t) => { $('brwPDice').textContent = t; };
+    $('brwPRoll').onclick = () => {
+      if (!pd.length || pr >= pMax() || pd.filter((f) => f === SK).length >= 3) { pd = []; pr = 0; }
+      pd = Array.from({ length: 5 }, (_, k) => (pd[k] === SK ? SK : FACES[Math.floor(Math.random() * 6)]));   // skulls stay locked
+      pr += 1;
+      const sk = pd.filter((f) => f === SK).length;
+      pSay(`Roll ${pr} of ${pMax()}: ${pd.join(' ')}. ` + (sk >= 3 ? '💀 Three skulls: backfire! You would lose 2 ❤️ and your turn. Roll again to start over.'
+        : `${sk} skull${sk === 1 ? '' : 's'} locked.` + (pr < pMax() ? ` ${pMax() - pr} roll${pMax() - pr > 1 ? 's' : ''} left${pr === 3 ? ' (🩸 your comeback roll)' : ''}.` : ' No rolls left: you would fight with these.')));
+    };
+    $('brwPEx').onclick = () => pSay('Example: roll 1 → 💀 ⚔️ 💥 🛡️ ❤️ (one skull, locked). Roll 2 → 💀 💀 ⚔️ 💥 ❤️: two skulls; a third backfires, so fighting now is safe. '
+      + 'Roll 3 → 💀 💀 💀 ⚔️ ❤️: backfire, −2 ❤️ and the turn ends. At 3 ❤️ or less you get a 4th roll, a comeback chance, but the same three-skull rule applies.');
     $('brwRoll').onclick = () => ctx.quiet(ctx.act('roll', { hold: [...hold] }));
     $('brwFight').onclick = () => ctx.quiet(ctx.act('fight', { target }));
     $('brwBreak').onclick = () => ctx.quiet(ctx.act('fight', { target, guardBreak: true }));
@@ -115,6 +138,9 @@ UI.brawl = (() => {
     $('brwFight').textContent = quake ? '🌋 Quake!' : t && t.dmg ? `👊 Hit ${ctx.player(target)?.name ?? '…'}` : '👊 Done';
     $('brwHint').textContent = !mine ? '' : !b.dice.length ? 'Roll five combat dice.' : b.rolls < b.maxRolls ? 'Tap dice to hold them, then reroll the rest — or fight now.' : 'No rolls left: fight!';
 
+    const logBox = $('brwLog'), lines = b.combat || [];
+    logBox.hidden = !lines.length;
+    $('brwLogList').replaceChildren(...lines.slice().reverse().map((t) => ctx.el('li', '', t)));
     const last = $('brwLast'); last.innerHTML = '';
     if (b.last) {
       const L = b.last, p = ctx.player(L.by);

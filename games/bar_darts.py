@@ -199,6 +199,7 @@ class DartMatch:
         self.axe_scoring = axe_scoring
         self.points = [X01.get(mode, 0) for _ in seats]
         self.marks = [[0] * len(TARGETS) for _ in seats]
+        self.stats = [[0, 0, 0] for _ in seats]   # #1450 darts thrown, points scored (busts score 0), marks
         self.visits_done = [0] * len(seats)
         self.visit = 0
         self.darts = []
@@ -424,6 +425,12 @@ class DartMatch:
             if getattr(self, "bonus_on", False) and number and number == getattr(self, "bonus_number", None):
                 value *= 2
             self.points[i] += value
+        st = self.stats[i] if hasattr(self, "stats") else None
+        if st is not None:
+            st[0] += 1
+            st[2] += added_marks
+            if self.mode in X01:
+                st[1] = st[1] + value if not bust else st[1] - sum(d["value"] for d in self.darts)   # a bust wipes the visit
         self.shot_id += 1
         self.shot = {
             "id": self.shot_id, "o": i, "x": x, "y": y, "pace": pace, "number": number,
@@ -526,6 +533,11 @@ class DartMatch:
                 self.room.add_log(f"⏰ {self.room.players[self.seats[i]].name} ran out of time. Throw skipped.", "power")
                 self.axe_round_throws[i] += 1
                 return self.advance_axe_round(i, 0)
+            # #1451 like the axes: running out of time costs the dart you were holding, not the whole visit
+            if self.mode != "bull" and not getattr(self, "timed_out", None) == self.visit:
+                self.timed_out = self.visit
+                self.room.add_log(f"⏰ {self.room.players[self.seats[i]].name} ran out of time. That dart is a miss.", "power")
+                return self.throw(i, 9.0, 9.0)
             self.room.add_log(f"⏰ {self.room.players[self.seats[i]].name} ran out of time. Visit over.", "power")
             self.end_visit(i, reason="timeout")
 
@@ -610,7 +622,11 @@ class DartMatch:
             def utility(n, m):
                 return n * m
 
-        x, y, _ = max(candidates, key=lambda aim: sum(p * utility(*hit) for hit, p in aim[2]))
+        best = max(candidates, key=lambda aim: sum(p * utility(*hit) for hit, p in aim[2]))
+        if sum(p * utility(*hit) for hit, p in best[2]) <= 0:
+            # #1449 nothing left that helps (all closed, nothing to score on): aim for the most points anyway, not at random
+            best = max(candidates, key=lambda aim: sum(p * hit[0] * hit[1] for hit, p in aim[2]))
+        x, y, _ = best
         number, _ = hit_at(x, y)
         if self.mode == "cricket":
             reason = ("Builds marks toward closing a target." if needed.get(number)
@@ -651,6 +667,9 @@ class DartMatch:
             "seats": self.seats, "me": self.seats.index(p.id) if p.id in self.seats else None,
             "next": next_seat, "visit": self.visit, "darts": darts, "shot": self.shot,
             "points": self.points, "marks": self.marks, "targets": TARGETS, "active": self.active(),
+            # #1450 per-visit efficiency: three-dart average (X01) and marks per round (Cricket)
+            "avg": [round(3 * st[1] / st[0], 1) if st[0] else None for st in self.stats] if self.mode in X01 and hasattr(self, "stats") else None,
+            "mpr": [round(3 * st[2] / st[0], 2) if st[0] else None for st in self.stats] if self.mode == "cricket" and hasattr(self, "stats") else None,
             "axeSpin": AXE_SPIN if self.mode == "axe" else None,
             "axeStickAngle": AXE_STICK_ANGLE if self.mode == "axe" else None,
             "axeLodgedAngle": AXE_LODGED_ANGLE if self.mode == "axe" else None,

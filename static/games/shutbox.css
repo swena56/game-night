@@ -30,3 +30,7 @@
 .sb-chead { font-weight: 800; color: var(--muted); }
 .sb-crow.best b { color: #06d6a0; }
 .sb-crow.on { background: var(--panel); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--accent); }
+/* #2279 round ledger */
+.sb-ledger { margin-top: 10px; text-align: left; font-size: 13px; }
+.sb-ledger ol { margin: 6px 0; padding-left: 1.6em; }
+.sb-ledger li.shut { font-weight: 700; color: var(--gold, #e7b416); }

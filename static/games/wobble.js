@@ -11,12 +11,13 @@
 UI.wobble = (() => {
   let S, ctx, gl = null, flat = null, raf = 0, ro = null, primed = false, seen = 0, lastDraw = 0;
   let topView = false;   // #2175.15 look down from above
-  let gx = 0, gz = 0, grot = 0, yaw = 0;    // the ghost (position, eighth turns) and where the camera stands round the tower (#124)
+  let gx = 0, gz = 0, grot = 0, yaw = 0, pitch = 0, spin = null;   // #2534 pitch: drag up/down tilts the view; spin: a held ⟲ ⟳    // the ghost (position, eighth turns) and where the camera stands round the tower (#124)
+  let spinLong = false, orbit = null;   // orbit: a drag walking round the tower
   let fall = null;                           // the topple being played: {f, t0}
   let ghostFor = '';
   // 🪵 Pull & Stack: the plank picked, how far it's slid out (0..1, and the drawn value easing after it), which
   // way (±1 along its length), a drag in progress, and the last poke (a jiggle when you tap one)
-  let sel = null, prog = 0, progV = 0, pside = 1, pdrag = null, poke = null, sentAt = 0;
+  let sel = null, prog = 0, progV = 0, pside = 1, pdrag = null, poke = null, sentAt = 0, hoverSlot = null;
   const $ = (id) => document.getElementById(id);
   const FALL_MS = 2900;
 
@@ -137,6 +138,7 @@ UI.wobble = (() => {
   function margin(tower, gust = [0, 0]) {
     const n = tower.length, loads = tower.map(() => []), K = V().k.gustK;
     let worst = 1e9;
+    margin.fail = null;   // #1421 the block whose load goes out past its support, and the way it would tip
     for (let i = n - 1; i >= 0; i--) {
       const b = tower[i];
       let [m, cx, cz] = centroid(b);
@@ -146,15 +148,16 @@ UI.wobble = (() => {
       for (const [lm, lx, lz] of loads[i]) { M += lm; X += lm * lx; Z += lm * lz; }
       X /= M; Z /= M;
       const patches = b.sup.map(([k, p]) => [k, asPoly(p)]), poly = hull(patches.flatMap(([, pg]) => pg));
-      let d = -1;
+      let d = -1, tip = null;
       if (poly.length >= 3) {
         d = 1e9;
         for (let k = 0; k < poly.length; k++) {
           const [ax, az] = poly[k], [bx, bz] = poly[(k + 1) % poly.length], ex = bx - ax, ez = bz - az, ln = Math.hypot(ex, ez) || 1;
-          d = Math.min(d, (-ez * (X - ax) + ex * (Z - az)) / ln);
+          const dk = (-ez * (X - ax) + ex * (Z - az)) / ln;
+          if (dk < d) { d = dk; tip = [ez / ln, -ex / ln]; }   // (the edge's outward normal)
         }
       }
-      worst = Math.min(worst, d);
+      if (d < worst) { worst = d; if (d < 0) margin.fail = { i, tip: tip || [0, 0] }; }
       const sup = patches;
       if (!sup.length) continue;
       const cents = sup.map(([, pg]) => pcent(pg).slice(1));
@@ -181,6 +184,7 @@ UI.wobble = (() => {
     prevKey = key;
     const got = land(v.tower, v.current, gx, gz, grot);
     prevRes = got && { ...got, m: margin([...v.tower, { s: v.current, x: gx, z: gz, y: got.y, r: grot, sup: got.sup }], gustNow()) };
+    if (prevRes) prevRes.fail = margin.fail;   // (#1421)
     return prevRes;
   }
   const safety = (m) => Math.max(0, Math.min(1, m / 0.5));
@@ -201,13 +205,13 @@ UI.wobble = (() => {
 
   // ---------- the screen
   function mount(main, side) {
-    gl = null; flat = null; fall = null; primed = false; seen = 0; yaw = 0; ghostFor = ''; prevKey = ''; prevRes = null;
+    gl = null; flat = null; fall = null; primed = false; seen = 0; yaw = 0; pitch = 0; spin = null; ghostFor = ''; prevKey = ''; prevRes = null;
     main.innerHTML = `<div class="wb"><div class="wb-hud"><span id="wbTower"></span><span id="wbGust"></span></div>
       <div class="wb-stage" id="wbStage">
         <div class="wb-meter" id="wbMeter" title="Wobble meter: how close the tower is to going over"><i id="wbFill"></i><b>📏</b></div>
         <div class="wb-block" id="wbBlock"></div>
-        <div class="wb-view" id="wbView"><button class="ghost-btn" data-yaw="1" title="Walk round the tower to the left" aria-label="Turn the view left">⟲</button><button class="ghost-btn" data-yaw="-1" title="Walk round the tower to the right" aria-label="Turn the view right">⟳</button><button class="ghost-btn" id="wbTop" title="Look down on the tower from above" aria-label="Top view" aria-pressed="false">👁</button></div>
-        <div class="wb-gift" id="wbGift" hidden><h3>🎁 Pick <span id="wbGiftTo"></span>'s block</h3><div class="wb-picks" id="wbPicks"></div></div>
+        <div class="wb-view" id="wbView"><button class="ghost-btn" data-yaw="1" title="Walk round the tower to the left (hold to keep turning; or drag the background)" aria-label="Turn the view left">⟲</button><button class="ghost-btn" data-yaw="-1" title="Walk round the tower to the right (hold to keep turning; or drag the background)" aria-label="Turn the view right">⟳</button><button class="ghost-btn" id="wbTop" title="Look down on the tower from above" aria-label="Top view" aria-pressed="false">👁</button></div>
+        <div class="wb-gift" id="wbGift" hidden><h3>🎁 Pick <span id="wbGiftTo"></span>'s block <button class="ghost-btn wb-peek" id="wbPeek" aria-pressed="false" title="Fold this away to look at the tower">👀 Peek</button></h3><div class="wb-picks" id="wbPicks"></div></div>
       </div>
       <div class="wb-ctl" id="wbCtl">
         <div class="wb-pad" role="group" aria-label="Move the block">
@@ -235,7 +239,8 @@ UI.wobble = (() => {
       <p id="wbHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>Builders</h3><div id="wbCard"></div><h3 class="wb-h">Coming up</h3><div class="wb-next" id="wbNext"></div><details class="wb-legend" id="wbLegend"><summary>🧩 What each block does</summary><div id="wbLegendList"></div></details></div>';
     const stage = $('wbStage');
-    Kit.fit(stage);  // landscape: the stage takes the window's height
+    // landscape: the stage takes the window's height; upright (#2534) it runs down to the controls under it
+    Kit.fit(stage, { fill: true, min: 300, maxAspect: 1.9, below: ['wbCtl', 'wbPCtl', 'wbSCtl', 'wbHint'] });
     $('wbCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !placing() || busy()) return;
@@ -257,8 +262,16 @@ UI.wobble = (() => {
       choose(ids[(k < 0 ? 0 : k + (b.id === 'wbPrev' ? -1 : 1) + ids.length) % ids.length]);
     });
     $('wbSCtl').addEventListener('click', (e) => { const b = e.target.closest('button[data-slot]'); if (b && !b.disabled) stackNow(+b.dataset.slot); });
+    // #2150 point at (or focus) a spot's button and its glowing spot on top lights up
+    for (const ev of ['pointerover', 'focusin']) $('wbSCtl').addEventListener(ev, (e) => { const b = e.target.closest('button[data-slot]'); hoverSlot = b ? +b.dataset.slot : null; });
+    for (const ev of ['pointerout', 'focusout']) $('wbSCtl').addEventListener(ev, () => { hoverSlot = null; });
     $('wbView').addEventListener('click', (e) => { if (e.target.closest('#wbTop')) { topView = !topView; e.target.closest('#wbTop').setAttribute('aria-pressed', String(topView)); } });
-    $('wbView').onclick = (e) => { const b = e.target.closest('button[data-yaw]'); if (b) { yaw = Math.round(yaw / (Math.PI / 4)) * (Math.PI / 4) + +b.dataset.yaw * Math.PI / 4; controls(); } };
+    // tap ⟲ ⟳ for an eighth of a turn; hold one to keep walking round the tower (#2534)
+    $('wbView').onclick = (e) => { const b = e.target.closest('button[data-yaw]'); if (b && !spinLong) { yaw = Math.round(yaw / (Math.PI / 4)) * (Math.PI / 4) + +b.dataset.yaw * Math.PI / 4; controls(); } spinLong = false; };
+    $('wbView').addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-yaw]'); if (b) { spin = { dir: +b.dataset.yaw, t0: performance.now() }; spinLong = false; } });
+    const unspin = () => { if (spin && performance.now() - spin.t0 > 280) spinLong = true; spin = null; };
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('wbView').addEventListener(ev, unspin);
+    $('wbPeek').addEventListener('click', (e) => { e.stopPropagation(); const on = $('wbGift').classList.toggle('wb-peeking'); $('wbPeek').setAttribute('aria-pressed', String(on)); $('wbPeek').textContent = on ? '🎁 Pick' : '👀 Peek'; });
     $('wbPicks').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-k]');
       if (!b || !gifting()) return;
@@ -269,7 +282,7 @@ UI.wobble = (() => {
     stage.style.touchAction = 'none';
     let dragging = false, dragHeight = null;
     const fingers = new Map();
-    let twist = null, orbit = null;  // drag empty space in Pull & Stack to walk around the tower
+    let twist = null; orbit = null;  // drag empty space in Pull & Stack to walk around the tower
     const fAngle = () => { const [p, q] = [...fingers.values()]; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
     const move = (e) => {
       const at = (gl || flat)?.pick?.(e.clientX, e.clientY, dragHeight);
@@ -287,7 +300,7 @@ UI.wobble = (() => {
         const r3 = gl || flat;
         if (pulling()) {
           const id = r3?.pickBlock?.(e.clientX, e.clientY);
-          if (id == null) { if (gl) orbit = { x: e.clientX, yaw }; return; }
+          if (id == null) { if (gl) orbit = { x: e.clientX, y: e.clientY, yaw, pitch }; return; }
           if (!V().blocks?.[id]) { ctx.toast?.('Not from the top layers: pull one from lower down.'); return; }
           if (sel !== id) choose(id);
           else poke = { id, t0: performance.now() };
@@ -295,17 +308,19 @@ UI.wobble = (() => {
         } else if (stacking()) {
           const sl = r3?.pickSlot?.(e.clientX, e.clientY);
           if (sl != null) stackNow(sl);
-        }
+          else if (gl) orbit = { x: e.clientX, y: e.clientY, yaw, pitch };
+        } else if (gl) orbit = { x: e.clientX, y: e.clientY, yaw, pitch };
         return;
       }
-      if (!placing() || busy()) return;
+      // not your move: a drag walks round the tower and tilts the view (#2534)
+      if (!placing() || busy()) { if (gl) orbit = { x: e.clientX, y: e.clientY, yaw, pitch }; return; }
       dragHeight = preview()?.y ?? V().height;
-      dragging = true; move(e);
+      dragging = { x: e.clientX, y: e.clientY, live: false };   // #2145 the ghost moves after 6 px (or on a tap), not on touch-down
     });
     stage.addEventListener('pointermove', (e) => {
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (twist && fingers.size === 2) { let d = fAngle() - twist.a; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw = twist.yaw + d; return; }
-      if (orbit) { yaw = orbit.yaw + (e.clientX - orbit.x) * 0.01; return; }
+      if (orbit) { yaw = orbit.yaw + (e.clientX - orbit.x) * 0.01; pitch = Math.max(-0.5, Math.min(0.9, orbit.pitch + (e.clientY - orbit.y) * 0.006)); return; }
       if (pdrag && pulling() && sel === pdrag.id) {
         // slide the plank along its length: the drag measured along the plank as it looks on screen
         const u = (gl || flat)?.axis2d?.(pdrag.id) || [1, 0];
@@ -318,10 +333,32 @@ UI.wobble = (() => {
         else controls();
         return;
       }
-      if (dragging) move(e);
+      if (dragging && fingers.size < 2) { if (!dragging.live && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) > 6) dragging.live = true; if (dragging.live) move(e); }
     });
-    const stop = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) twist = null; orbit = null; dragging = false; if (pdrag) { pdrag = null; if (e.type === 'pointerup' && prog >= 0.8 && pulling()) pullNow(pside); else { prog = 0; controls(); } } };
+    const stop = (e) => { if (dragging && !dragging.live && e.type === 'pointerup' && fingers.size < 2) move(e); fingers.delete(e.pointerId); if (fingers.size < 2) twist = null; orbit = null; dragging = false; if (pdrag) { pdrag = null; if (e.type === 'pointerup' && prog >= 0.8 && pulling()) pullNow(pside); else { prog = 0; controls(); } } };
     stage.addEventListener('pointerup', stop); stage.addEventListener('pointercancel', stop);
+    // #1426 the keyboard: arrows / WASD nudge, Q / E turn, Space / Enter place, 1–3 gift; Pull & Stack: ◀ ▶ pick a plank, Enter pulls, 1–3 set it
+    keyFn = (e) => {
+      if (!V() || e.target.closest?.('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const mv = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] }[k];
+      let done = true;
+      if (pullMode()) {
+        if (pulling() && (k === 'ArrowLeft' || k === 'ArrowRight')) $(k === 'ArrowLeft' ? 'wbPrev' : 'wbNextP').click();
+        else if (pulling() && (k === 'Enter' || k === ' ') && sel != null) $('wbPull').click();
+        else if (stacking() && /^[123]$/.test(k)) stackNow(+k - 1);
+        else done = false;
+      } else if (gifting() && /^[123]$/.test(k)) ctx.quiet(ctx.act('gift', { pick: +k - 1 }));
+      else if (placing() && !busy()) {
+        if (mv) nudge(...mv);
+        else if (k === 'q' || k === 'e') { const n = V().current === 'ell' ? 8 : 4; grot = (grot + (k === 'e' ? 1 : n - 1)) % n; ctx.sfx?.('tick'); }
+        else if (k === ' ' || k === 'Enter') placeNow();
+        else done = false;
+        if (done) controls();
+      } else done = false;
+      if (done) e.preventDefault();
+    };
+    addEventListener('keydown', keyFn);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
     ro?.observe(stage);
     GL3.load().then(() => { if (stage.isConnected && !gl) gl = make3d(stage); }).catch(() => {})
@@ -329,13 +366,15 @@ UI.wobble = (() => {
     raf = requestAnimationFrame(loop);
   }
 
-  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); flat?.dispose?.(); gl = null; flat = null; }
+  let keyFn = null;
+  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); if (keyFn) removeEventListener('keydown', keyFn); keyFn = null; gl?.dispose(); flat?.dispose?.(); gl = null; flat = null; }
 
   // ◀ ▶ ▲ ▼ move relative to where the camera stands (diagonally on the grid when it stands at a slant)
   function nudge(dx, dz) {
     const sn = V().k.snap, R = V().k.reach, c = Math.cos(yaw), s2 = Math.sin(yaw);
     const rx = dx * c - dz * s2, rz = dx * s2 + dz * c;  // (as a quarter turn of the view used to turn [dx, dz] → [-dz, dx])
-    const mx = Math.abs(rx) > 0.38 ? Math.sign(rx) : 0, mz = Math.abs(rz) > 0.38 ? Math.sign(rz) : 0;
+    // #2157 the nearest of the 8 grid directions, the same at every view angle
+    const a8 = Math.round(Math.atan2(rz, rx) / (Math.PI / 4)) * (Math.PI / 4), mx = Math.round(Math.cos(a8)), mz = Math.round(Math.sin(a8));
     gx = +Math.max(-R, Math.min(R, gx + mx * sn)).toFixed(2);
     gz = +Math.max(-R, Math.min(R, gz + mz * sn)).toFixed(2);
     ctx.sfx?.('tick');
@@ -445,12 +484,26 @@ UI.wobble = (() => {
     if (S.phase === 'playing' && v.phase === 'place') {
       $('wbBlock').append(icon(v.current, 28), ctx.el('span', '', `${v.seats[v.me] === S.turn ? 'Your' : `${ctx.player(S.turn)?.name ?? '?'}'s`} block: ${sh.name}`));
       if (p && on) $('wbBlock').append(ctx.el('b', p.m < 0 ? 'wb-warn' : '', leanForecast(p)));
-      if (p && on && p.m < 0) $('wbBlock').append(ctx.el('b', 'wb-warn', '⚠️ it would fall'));
+      if (p && on && p.m < 0) $('wbBlock').append(ctx.el('b', 'wb-warn', offRidge(p) ? '🏠 off the roof\'s ridge: only its 0.2-wide top line carries anything' : failWords(p)));
       else if (on && p && overhangs()) $('wbBlock').append(ctx.el('b', 'wb-warn', '⚠️ hangs over the plinth\'s edge'));   // #2175.19
       else if (on && !p) $('wbBlock').append(ctx.el('b', 'wb-warn', '⬇ nothing under it'));
+      // #2156 while someone else builds: how the tower stands right now
+      if (!on && v.tower.length) $('wbBlock').append(ctx.el('b', v.margin < 0.08 ? 'wb-warn' : '', `📏 Tower: ${grade(v.margin)}`));
     }
   }
 
+  // #1421 which piece gives way, and which way it would go over
+  function failWords(p) {
+    const f = p.fail, v = V(); if (!f) return '⚠️ it would fall';
+    const who = f.i >= v.tower.length ? 'it' : `the ${v.shapes[v.tower[f.i].s].name.toLowerCase()} under it`;
+    return `⚠️ ${who} would tip ${arrow(f.tip)}`;
+  }
+  // #2144 the ghost rests on a roof but not on its ridge
+  function offRidge(p) {
+    const v = V(), keys = new Set((p.sup || []).map(([k]) => k)), mine = parts(v.current, gx, gz, grot);
+    return v.tower.some((b, k) => v.shapes[b.s].roof && !keys.has(k) && Math.abs(b.y + v.shapes[b.s].h - p.y) < 0.6
+      && parts(b.s, b.x, b.z, b.r).some((pg) => mine.some((mg) => inter(mg, pg).length >= 3)));
+  }
   // #2175.19 the ghost sits on the plinth with part of it out past the edge
   function overhangs() {
     const v = V(), got = land(v.tower, v.current, gx, gz, grot), P = v.k.plinth;
@@ -477,7 +530,13 @@ UI.wobble = (() => {
       seen = v.last.id;
       if (v.last.fall) { fall = { f: v.last.fall, t0: performance.now(), by: v.last.by }; ctx.sfx?.('crack'); gl?.topple(); }
       else if (v.last.kind === 'pull') { ctx.sfx?.(v.last.g >= v.k.tight ? 'pop' : 'whoosh'); gl?.pulled?.(v.last); flat?.pulled?.(v.last); }
-      else ctx.sfx?.('place');
+      else {
+        ctx.sfx?.('place');
+        // #1434 a creak when it only just holds; #2152 a whoosh on a gust turn, a rattle when hands slipped
+        if (v.last.margin != null && v.last.margin < (v.k.near ?? 0.05)) SN.creak();
+        if (v.last.gust) SN.gust();
+        if (v.last.jit && Math.hypot(...v.last.jit) > 0.08) SN.slip();
+      }
       sel = null; prog = 0; progV = 0; pdrag = null;
     }
     if (placing()) resetGhost();
@@ -485,8 +544,7 @@ UI.wobble = (() => {
       ? `🪵 Tower ${v.towers} · ${v.layer + (v.open.length === 3 ? 0 : 1)} layers · ${v.tower.length} planks`
       : `🧱 Tower ${v.towers} · ${v.tower.length} block${v.tower.length === 1 ? '' : 's'} · ${v.height.toFixed(1)} high · Peak ${(v.peak ?? v.height).toFixed(1)} / 🏙️ ${(v.k.sky ?? 10).toFixed(1)}`;
     const g = v.gust;
-    $('wbGust').textContent = (!g ? '' : g.in === 0 ? `🌬 GUST now ${arrow(g.dir)}` : g.in === 1 ? `🌬 Gust next turn ${arrow(g.dir)}` : `🌬 Gust in ${g.in} turns ${arrow(g.dir)}`)
-      + (v.gust2 ? ` · then ${v.gust2.in} ${arrow(v.gust2.dir)}` : '');   // #2175.4 the next two
+    gustText();
     if (!pullMode() && v.play === 'coop') $('wbTower').textContent += ` · 🏗️ Goal ${v.goal}`;
     if (!pullMode() && v.play === 'practice') $('wbTower').textContent += ' · 🧪 Practice';
     $('wbGust').classList.toggle('wb-gusting', !!g && g.in === 0);
@@ -496,6 +554,19 @@ UI.wobble = (() => {
     hint();
   }
 
+  // #1435 the gust arrows are drawn as seen from the camera: redone whenever the view turns
+  let gustYaw = null;
+  function gustText() {
+    const v = V(), g = v.gust; gustYaw = Math.round(yaw / (Math.PI / 8));
+    $('wbGust').textContent = (!g ? '' : g.in === 0 ? `🌬 GUST now ${arrow(g.dir)}` : g.in === 1 ? `🌬 Gust next turn ${arrow(g.dir)}` : `🌬 Gust in ${g.in} turns ${arrow(g.dir)}`)
+      + (v.gust2 ? ` · then ${v.gust2.in} ${arrow(v.gust2.dir)}` : '');   // #2175.4 the next two
+  }
+  const snd = (fn) => window.Snd?.play((t, K) => fn(t, K, K.at({ room: 'room', send: 0.4 })));
+  const SN = {
+    creak: () => snd((t, K, d) => { for (let n = 0; n < 5; n++) K.sweep(d, t + n * 0.07, { f0: 180 + n * 12, f1: 140 + n * 9, dur: 0.09, vol: 0.05, type: 'sawtooth' }); }),
+    gust: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 500, f1: 1400, q: 0.6, vol: 0.14, tau: 0.5, dur: 1.2, attack: 0.4, buf: 'pink' }); }),
+    slip: () => snd((t, K, d) => { for (let n = 0; n < 4; n++) K.burst(d, t + n * 0.045, { type: 'bandpass', f: 2200, q: 3, vol: 0.06, tau: 0.01 }); }),
+  };
   // the camera looks at the tower from +z when yaw = 0, so +x is right and -z is away
   function arrow(d) {
     let [x, z] = d;
@@ -557,6 +628,13 @@ UI.wobble = (() => {
     box.append(t);
     const nx = $('wbNext'); nx.innerHTML = '';
     nx.previousElementSibling.hidden = pullMode();
+    if (pullMode()) {   // #1436 the tower's state instead of a block queue
+      const L = Math.hypot(...(v.lean || [0, 0])), deg = (Math.atan(L) * 180 / Math.PI).toFixed(1), info = sel != null ? v.blocks?.[sel] : null;
+      const rows = [['🪵 Lean', `${deg}° ${L > 1e-3 ? arrow(v.lean) : ''}`], ['📏 Steadiness', grade(v.margin)], ['🧱 Layers', `${v.layer + (v.open.length === 3 ? 0 : 1)}`]];
+      if (info) rows.push(['✋ Grip', `${feelOf(info.g).join(' ')} (${Math.round(info.g * 100)}%)`], ['🎲 Risk', `${Math.round(riskOf(sel) * 100)}%`]);
+      for (const [k, val] of rows) { const d = ctx.el('div', 'wb-chip wb-stat'); d.append(ctx.el('span', '', k), ctx.el('b', '', val)); nx.append(d); }
+      return;
+    }
     for (const s of v.next3) { const d = ctx.el('div', 'wb-chip'); d.append(icon(s, 26), ctx.el('span', '', v.shapes[s].name)); nx.append(d); }
   }
 
@@ -607,6 +685,7 @@ UI.wobble = (() => {
     const sliding = prog > 0 || progV > 0.002 || (poke && now - poke.t0 < 600) || stacking();
     if (!fall && !placing() && !sliding && now - lastDraw < 33) return;   // the sway is slow: ~30 fps is plenty
     progV += (prog - progV) * Math.min(1, (now - lastDraw) / 90);
+    if (V().gust && gustYaw !== Math.round(yaw / (Math.PI / 8))) gustText();
     lastDraw = now;
     (gl || flat)?.draw(now);
   }
@@ -662,31 +741,77 @@ UI.wobble = (() => {
     const plinth = new T.Mesh(new T.BoxGeometry(2 * P, -TABLE, 2 * P), [side, side, new T.MeshStandardMaterial({ map: plinthTex, roughness: 0.75 }), side, side, side]);
     plinth.position.y = TABLE / 2; plinth.castShadow = true; plinth.receiveShadow = true; scene.add(plinth);
 
-    // block parts: wood grain (light, so the owner's colour tints it) and a roof prism
-    const woodTex = canvasTex(T, 256, 128, (g, w, h) => {
-      g.fillStyle = '#efe4d2'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 80; i++) {
-        g.strokeStyle = `rgba(120,80,40,${0.05 + Math.random() * 0.15})`; g.lineWidth = 0.4 + Math.random() * 1.5;
-        g.beginPath(); const y = Math.random() * h; g.moveTo(0, y);
-        for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin(x / 40 + i * 1.7) * 2 + Math.sin(x / 13 + i) * 0.6);
-        g.stroke();
+    // block parts: wood grain (light, so the owner's colour tints it) and a roof prism. #2534: three boards of
+    // grain (early/late wood bands, a knot the grain bends round, pores), end grain with growth rings on the cut
+    // ends, and a bump map from the same picture so the grain catches the light
+    function grain(seed) {
+      let r = seed * 9301 + 49297;
+      const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+      return canvasTex(T, 512, 128, (g, w, h) => {
+        const base = g.createLinearGradient(0, 0, 0, h);
+        base.addColorStop(0, '#f2e6d3'); base.addColorStop(0.5, '#ead9be'); base.addColorStop(1, '#f0e2cb');
+        g.fillStyle = base; g.fillRect(0, 0, w, h);
+        const kx = 80 + rnd() * (w - 160), ky = 20 + rnd() * (h - 40), kr = 4 + rnd() * 4, knot = rnd() < 0.6;
+        // the grain bends round the knot
+        const bend = (x, y) => { if (!knot) return 0; const dx = (x - kx) / (kr * 5), dy = y - ky; return Math.sign(dy || 1) * kr * 2.2 * Math.exp(-dx * dx) * Math.exp(-Math.abs(dy) / (kr * 3)); };
+        for (let k = 0; k < 26; k++) {   // late-wood bands: wide soft darker stripes
+          const y0 = (k / 26) * h + rnd() * 3, wob = 1 + rnd() * 2.5, ph = rnd() * 6;
+          g.strokeStyle = `rgba(150,96,48,${0.06 + rnd() * 0.1})`; g.lineWidth = 1.5 + rnd() * 3;
+          g.beginPath();
+          for (let x = 0; x <= w; x += 6) { const y = y0 + Math.sin(x / 70 + ph) * wob + bend(x, y0); x ? g.lineTo(x, y) : g.moveTo(x, y); }
+          g.stroke();
+        }
+        for (let k = 0; k < 70; k++) {   // fine grain lines
+          const y0 = rnd() * h, ph = rnd() * 6;
+          g.strokeStyle = `rgba(110,66,30,${0.04 + rnd() * 0.11})`; g.lineWidth = 0.4 + rnd() * 0.9;
+          g.beginPath();
+          for (let x = 0; x <= w; x += 6) { const y = y0 + Math.sin(x / 55 + ph) * 1.6 + Math.sin(x / 17 + ph * 2) * 0.4 + bend(x, y0); x ? g.lineTo(x, y) : g.moveTo(x, y); }
+          g.stroke();
+        }
+        for (let k = 0; k < 260; k++) {   // pores: short dark dashes along the grain
+          const x = rnd() * w, y = rnd() * h;
+          g.fillStyle = `rgba(90,52,22,${0.12 + rnd() * 0.18})`; g.fillRect(x, y + bend(x, y), 2 + rnd() * 5, 0.8);
+        }
+        if (knot) {
+          const kg = g.createRadialGradient(kx, ky, 0, kx, ky, kr * 1.6);
+          kg.addColorStop(0, 'rgba(70,38,16,.85)'); kg.addColorStop(0.45, 'rgba(110,62,28,.55)'); kg.addColorStop(1, 'rgba(140,90,45,0)');
+          g.fillStyle = kg; g.beginPath(); g.ellipse(kx, ky, kr * 1.9, kr * 1.2, 0, 0, Math.PI * 2); g.fill();
+        }
+        g.strokeStyle = 'rgba(70,40,20,.32)'; g.lineWidth = 3; g.strokeRect(0, 0, w, h);   // the arris: a hint of a bevel
+      });
+    }
+    const woodTexs = [1, 2, 3].map(grain), woodTex = woodTexs[0];
+    const endTex = canvasTex(T, 128, 128, (g, w, h) => {
+      g.fillStyle = '#dcc4a0'; g.fillRect(0, 0, w, h);
+      const cx = w * 0.3, cy = h * 1.35;   // the tree's heart is off the board, so the rings show as arcs
+      for (let rr = 6; rr < 260; rr += 4 + Math.random() * 5) {
+        g.strokeStyle = `rgba(130,82,40,${0.07 + Math.random() * 0.09})`; g.lineWidth = 0.6 + Math.random() * 1.1;
+        g.beginPath(); g.arc(cx + Math.random() * 2, cy, rr, 0, Math.PI * 2); g.stroke();
       }
-      g.strokeStyle = 'rgba(70,40,20,.35)'; g.lineWidth = 4; g.strokeRect(0, 0, w, h);
+      for (let k = 0; k < 400; k++) { g.fillStyle = `rgba(90,55,25,${Math.random() * 0.18})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
+      g.strokeStyle = 'rgba(70,40,20,.4)'; g.lineWidth = 3; g.strokeRect(0, 0, w, h);
     });
     const mats = new Map();
-    const matFor = (o) => {
-      if (!mats.has(o)) {
+    // a block's look: side grain (one of three boards, by block id) on its long faces, end grain on its ends.
+    // Box parts are built long along x, so faces 0 and 1 are the ends; a roof prism's groups are [ends, slopes]
+    const matFor = (o, id = 0) => {
+      const key = `${o}|${id % 3}`;
+      if (!mats.has(key)) {
         const c = o < 0 ? new T.Color(0xe9c690) : new T.Color(colorOf(o)).lerp(new T.Color(0xf3e3c8), 0.25);   // (🪵 the tower's own planks: plain wood)
-        mats.set(o, new T.MeshStandardMaterial({ map: woodTex, color: c, roughness: 0.62, metalness: 0.02 }));
+        const tex = woodTexs[id % 3], bump = low ? null : tex;
+        const sideM = new T.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: 0.3, color: c, roughness: 0.6, metalness: 0.02 });
+        const endM = new T.MeshStandardMaterial({ map: endTex, bumpMap: low ? null : endTex, bumpScale: 0.25, color: c.clone().multiplyScalar(0.9), roughness: 0.78, metalness: 0 });
+        mats.set(key, { box: [endM, endM, sideM, sideM, sideM, sideM], roof: [endM, sideM] });
       }
-      return mats.get(o);
+      return mats.get(key);
     };
+    const lookOf = (mesh, look) => (look?.box ? (mesh.userData.roof ? look.roof : look.box) : look);
     const geos = new Map();
     function partGeo(w, d, h, roof) {
       const key = `${w}|${d}|${h}|${roof ? 1 : 0}`;
       if (geos.has(key)) return geos.get(key);
       let g;
-      if (!roof) g = new T.BoxGeometry(w - 0.02, h - 0.01, d - 0.02);
+      if (!roof) { g = new T.BoxGeometry(Math.max(w, d) - 0.02, h - 0.01, Math.min(w, d) - 0.02); if (d > w) g.rotateY(Math.PI / 2); }   // grain runs the long way
       else {
         const along = w >= d, cs = along ? d : w, ln = along ? w : d;
         const s = new T.Shape(); s.moveTo(-cs / 2 + 0.01, -h / 2); s.lineTo(cs / 2 - 0.01, -h / 2); s.lineTo(0, h / 2); s.closePath();
@@ -699,19 +824,39 @@ UI.wobble = (() => {
     }
     // one group per block, its origin at the block's centroid footprint centre and its bottom
     const ironMat = new T.MeshStandardMaterial({ color: 0x4a4f59, roughness: 0.35, metalness: 0.85 });   // ⚓
+    const ridgeMat = new T.MeshStandardMaterial({ color: 0xfff1c8, emissive: 0x6a5020, emissiveIntensity: 0.35, roughness: 0.6 });
+    // #1421 the piece that would give way glows red, with an arrow the way it tips
+    const failMat = new T.MeshStandardMaterial({ color: 0xff5a4a, emissive: 0x991a10, emissiveIntensity: 0.7, roughness: 0.5 });
+    const tipArrow = new T.Mesh(new T.ConeGeometry(0.18, 0.5, 12), new T.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.9, depthTest: false }));
+    tipArrow.visible = false; tipArrow.renderOrder = 5; scene.add(tipArrow);
+    let failShown = null;
+    // #2148 the picked plank: an arrow out the end you're pulling, in the colour of its risk; #2149 a plumb line
+    const pullArrow = new T.Mesh(new T.ConeGeometry(0.16, 0.42, 12), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false }));
+    pullArrow.visible = false; pullArrow.renderOrder = 5; scene.add(pullArrow);
+    const plumbG = new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3()]);
+    const plumb = new T.Line(plumbG, new T.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85 })); plumb.visible = false; scene.add(plumb);
+    const bob = new T.Mesh(new T.ConeGeometry(0.09, 0.2, 10), new T.MeshStandardMaterial({ color: 0xd4a017, metalness: 0.7, roughness: 0.3 })); bob.rotation.x = Math.PI; bob.visible = false; scene.add(bob);
+    const centreMark = new T.Mesh(new T.RingGeometry(0.1, 0.16, 20), new T.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, depthWrite: false }));
+    centreMark.rotation.x = -Math.PI / 2; centreMark.visible = false; scene.add(centreMark);
     function blockMesh(b, mat) {
       const grp = new T.Group(), inner = new T.Group(), sh = V().shapes[b.s];
       inner.rotation.y = b.r % 2 ? -Math.PI / 4 : 0;  // (#125) an odd turn is 45° more
       grp.add(inner);
-      const look = mat || (sh.iron ? ironMat : matFor(b.o));
+      const look = mat || (sh.iron ? ironMat : matFor(b.o, b.id ?? 0));
       for (const [x0, z0, x1, z1] of rects(b.s, b.r)) {
-        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, sh.h, sh.roof), look);
+        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, sh.h, sh.roof));
+        m.userData.roof = !!sh.roof; m.material = lookOf(m, look);
         m.position.set((x0 + x1) / 2, sh.h / 2, (z0 + z1) / 2);
         m.castShadow = !mat; m.receiveShadow = !mat;
         inner.add(m);
+        if (sh.roof && !mat) {   // #2147 the ridge that carries: a pale strip along the top
+          const along = x1 - x0 >= z1 - z0, rw = V().k.ridge ?? 0.2, key = `ridge|${x1 - x0}|${z1 - z0}`;
+          if (!geos.has(key)) geos.set(key, new T.BoxGeometry(along ? x1 - x0 - 0.04 : rw, 0.025, along ? rw : z1 - z0 - 0.04));
+          const rg = new T.Mesh(geos.get(key), ridgeMat); rg.position.set((x0 + x1) / 2, sh.h + 0.005, (z0 + z1) / 2); inner.add(rg);
+        }
       }
       if (sh.deck) for (const [x0, z0, x1, z1] of rects(b.s, b.r, 'deck')) {   // 🌉 the bridge's deck over its feet
-        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, 0.3, false), look);
+        const m = new T.Mesh(partGeo(x1 - x0, z1 - z0, 0.3, false), look?.box ? look.box : look);
         m.position.set((x0 + x1) / 2, sh.h - 0.15, (z0 + z1) / 2);
         m.castShadow = !mat; m.receiveShadow = !mat;
         inner.add(m);
@@ -721,7 +866,7 @@ UI.wobble = (() => {
     const towerGrp = new T.Group(); scene.add(towerGrp);
     // #2175.11 a ruler beside the plinth: a tick every unit (long ones every two), and a gold band at the peak
     const ruler = new T.Group(), rulerMat = new T.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.6 });
-    ruler.add(Object.assign(new T.Mesh(new T.BoxGeometry(0.06, 12, 0.06), rulerMat), { position: new T.Vector3(0, 6, 0) }));
+    const pole = new T.Mesh(new T.BoxGeometry(0.06, 12, 0.06), rulerMat); pole.position.set(0, 6, 0); ruler.add(pole);   // (a mesh's position can't be assigned: it broke the whole 3D view)
     for (let k = 1; k <= 12; k++) { const t = new T.Mesh(new T.BoxGeometry(k % 2 ? 0.18 : 0.34, 0.03, 0.03), rulerMat); t.position.set(k % 2 ? 0.09 : 0.17, k, 0); ruler.add(t); }
     const peakMark = new T.Mesh(new T.BoxGeometry(0.5, 0.06, 0.08), new T.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a6400, emissiveIntensity: 0.8 }));
     peakMark.position.x = 0.2; ruler.add(peakMark);
@@ -758,7 +903,7 @@ UI.wobble = (() => {
     const slotMats = [0, 1, 2].map(() => new T.MeshStandardMaterial({ color: 0x3ddc97, transparent: true, opacity: 0.4, depthWrite: false, emissive: 0x113322 }));
     let slotKey = '';
     let outGo = null;   // {m, a: [ax, az], side, t0}
-    function setMat(grp, mat) { grp.traverse((o) => { if (o.isMesh) o.material = mat; }); }
+    function setMat(grp, mat) { grp.traverse((o) => { if (o.isMesh) o.material = lookOf(o, mat); }); }
     function pulled(last) {
       if (outGo) { towerGrp.remove(outGo.m); outGo = null; }
       const m = blockMesh(last.block); m.position.set(last.block.x, last.block.y, last.block.z);
@@ -794,43 +939,116 @@ UI.wobble = (() => {
         m.updateMatrixWorld(true);
         const bounds = new T.Box3().setFromObject(m), corners = [];
         for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) corners.push(new T.Vector3(x, y, z));
-        fallParts.push({ m, p0, falls: falls.has(i), delay: Math.min(0.18, Math.max(0, b.y - base.y) * 0.025),
-          corners,
+        // #1423 higher layers lag the swing a little (the tower bends as it goes), and blocks near the plinth's edge scatter wider
+        const up2 = Math.max(0, b.y - base.y), edge = Math.max(Math.abs(b.x), Math.abs(b.z)) / P;
+        fallParts.push({ m, p0, falls: falls.has(i), delay: Math.min(0.18, up2 * 0.025), lag: Math.min(0.22, up2 * 0.03), scatter: 0.6 + Math.max(0, edge - 0.5) * 1.4,
+          corners, ext: [bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z], rad: Math.hypot(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z) / 2,
           spin: new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), sp: 2 + Math.random() * 3,
           kick: new T.Vector3((Math.random() - 0.5) * 1.5, 0, (Math.random() - 0.5) * 1.5) });
       });
       fallKey = { f, axis, pv, dir };
     }
-    const q = new T.Quaternion(), q2 = new T.Quaternion(), tmp = new T.Vector3(), corner = new T.Vector3();
-    // 0–0.9 s: everything above the block that gave swings over the edge; then it tumbles off and lands
+    const q = new T.Quaternion(), q2 = new T.Quaternion(), tmp = new T.Vector3(), corner = new T.Vector3(), wv = new T.Vector3();
+    // #2534 0–0.9 s: everything above the block that gave swings over the edge as one; then each block is let go
+    // with the speed the swing gave it and tumbles on its own: gravity, a bounce and a scrape where a corner hits the
+    // plinth or the table, a spin that friction eats, and it settles flat on a face and stays there as debris
+    const G = 9.8, T1 = 0.9, W1 = (2 * 1.15) / T1;   // the swing's angle is 1.15·th², so it leaves at W1 rad/s
+    function release(fp) {
+      const { axis, pv } = fallKey;
+      fp.pos = fp.m.position.clone(); fp.rot = fp.m.quaternion.clone();
+      // v = ω × r: the swing's speed at the block's own height, plus a nudge from its neighbours
+      fp.vel = axis.clone().multiplyScalar(W1).cross(fp.pos.clone().sub(pv)).multiplyScalar(0.38).add(fp.kick.clone().multiplyScalar(fp.scatter ?? 0.6));
+      const hs = Math.hypot(fp.vel.x, fp.vel.z);   // tall towers swing fast at the top: keep the pieces on the table
+      if (hs > 3.6) { fp.vel.x *= 3.6 / hs; fp.vel.z *= 3.6 / hs; }
+      fp.w = axis.clone().multiplyScalar(W1 * (0.7 + Math.random() * 0.4)).addScaledVector(fp.spin, fp.sp * 0.5);
+      fp.rest = 0;
+    }
+    function lowest(fp) {   // the lowest corner, relative to the block's origin, as it's turned now
+      let lo = null, ly = Infinity;
+      for (const c of fp.corners) { corner.copy(c).applyQuaternion(fp.rot); if (corner.y < ly) { ly = corner.y; lo = corner.clone(); } }
+      return lo;
+    }
+    function step(fp, h) {
+      if (fp.rest > 0.4) return;
+      fp.vel.y -= G * h;
+      fp.pos.addScaledVector(fp.vel, h);
+      const wl = fp.w.length();
+      if (wl > 1e-4) { q2.setFromAxisAngle(wv.copy(fp.w).divideScalar(wl), wl * h); fp.rot.premultiply(q2).normalize(); }
+      const lo = lowest(fp);
+      const cx = fp.pos.x + lo.x, cz = fp.pos.z + lo.z;
+      const floor = Math.max(Math.abs(cx), Math.abs(cz)) > P ? TABLE : 0;
+      const pen = floor - (fp.pos.y + lo.y);
+      if (pen > 0) {
+        fp.pos.y += pen;
+        // the corner's speed into the floor: bounce a little, scrape sideways, and the knock turns the block
+        const vc = fp.vel.clone().add(wv.copy(fp.w).cross(lo));
+        if (vc.y < 0) {
+          fp.vel.y = -vc.y * (vc.y < -2 ? 0.28 : 0);
+          fp.vel.x *= 0.82; fp.vel.z *= 0.82;
+          // the hit corner pushes the block round (r × up), the way a falling plank flips onto its face
+          fp.w.add(wv.set(-lo.z, 0, lo.x).multiplyScalar(-vc.y * 0.35)).multiplyScalar(0.72);
+          if (vc.y < -2.5) fp.hit = 1;
+        }
+        fp.vel.x *= Math.exp(-3.2 * h); fp.vel.z *= Math.exp(-3.2 * h); fp.w.multiplyScalar(Math.exp(-2.6 * h));
+        // nearly still on the ground: ease onto the nearest face and stop
+        if (fp.vel.lengthSq() < 0.5 && fp.w.lengthSq() < 1.2) {
+          const flat = settleTo(fp.rot, fp.ext);
+          fp.rot.slerp(flat, Math.min(1, h * 7));
+          fp.w.multiplyScalar(Math.exp(-6 * h)); fp.vel.multiplyScalar(Math.exp(-6 * h));
+          fp.rest += h * (fp.rot.angleTo(flat) < 0.02 ? 1 : 0.3);
+        } else fp.rest = 0;
+      }
+    }
+    // the turn closest to `r` that leaves one of the block's faces flat on the ground
+    const faceUps = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((a) => new T.Vector3(...a));
+    const upV = new T.Vector3(0, 1, 0), fq = new T.Quaternion();
+    // a plank lies down on a broad face: standing on an end (the block's height along that axis) counts against it
+    function settleTo(r, ext) {
+      let best = null, bd = -9;
+      const big = Math.max(...ext);
+      faceUps.forEach((a, k) => {
+        const d = wv.copy(a).applyQuaternion(r).y - 0.6 * (ext[k >> 1] / big);
+        if (d > bd) { bd = d; best = wv.copy(a).applyQuaternion(r).clone(); }
+      });
+      return fq.setFromUnitVectors(best, upV).multiply(r).clone();
+    }
+    // keep the fallen blocks from sinking into each other: push apart the ones whose centres crowd too close
+    function separate() {
+      const live = fallParts.filter((fp) => fp.pos);
+      for (let a = 0; a < live.length; a++) for (let b = a + 1; b < live.length; b++) {
+        const A = live[a], B = live[b], dx = B.pos.x - A.pos.x, dz = B.pos.z - A.pos.z, dy = B.pos.y - A.pos.y;
+        const need = (A.rad + B.rad) * 0.55, d = Math.hypot(dx, dz);
+        if (d >= need || Math.abs(dy) > 0.9 || d < 1e-6) continue;
+        const push = (need - d) * 0.5 / d;
+        A.pos.x -= dx * push; A.pos.z -= dz * push; B.pos.x += dx * push; B.pos.z += dz * push;
+      }
+    }
     function drawFall(t) {
-      const { axis, pv, dir } = fallKey, T1 = 0.9;
+      const { axis, pv } = fallKey;
+      if (t < (fallKey.simT ?? 0)) { for (const fp of fallParts) fp.pos = null; fallKey.simT = 0; }   // rebuilt: start over
       for (const fp of fallParts) {
         const m = fp.m;
-        if (!fp.falls) { m.position.copy(fp.p0); m.quaternion.identity(); if (t > 0.9) m.position.x += Math.sin(t * 40) * 0.01 * Math.max(0, 1.6 - t); continue; }
-        const elapsed = Math.max(0, t - fp.delay), th = Math.min(elapsed, T1) / T1;
-        const ang = th * th * 1.15;
-        q.setFromAxisAngle(axis, ang);
-        tmp.copy(fp.p0).sub(pv).applyQuaternion(q).add(pv);
-        if (elapsed <= T1) { m.position.copy(tmp); m.quaternion.copy(q); continue; }
-        // free fall from where the swing left it, with the swing's speed carried on
-        const s = elapsed - T1, r = fp.p0.clone().sub(pv), lev = Math.max(0.6, r.length());
-        const v = dir.clone().multiplyScalar(lev * 1.25).add(fp.kick);
-        const travel = (1 - Math.exp(-1.3 * s)) / 1.3;
-        const x = tmp.x + v.x * travel, z = tmp.z + v.z * travel;
-        let y = tmp.y + 0.6 * s - 4.9 * s * s;
-        const off = Math.max(Math.abs(x), Math.abs(z)) > P + 0.3;
-        const floor = off ? TABLE : 0;
-        q2.setFromAxisAngle(fp.spin, fp.sp * Math.min(s, 0.9));
-        m.quaternion.copy(q).premultiply(q2);
-        // The block's origin is at its bottom before rotation, so its lowest
-        // corner moves below that origin as it tumbles.
-        let bottom = Infinity;
-        for (const c of fp.corners) bottom = Math.min(bottom, corner.copy(c).applyQuaternion(m.quaternion).y);
-        const ground = floor - bottom;
-        if (y < ground) y = ground + Math.abs(Math.sin(s * 6)) * 0.12 * Math.exp(-s * 3);
-        m.position.set(x, y, z);
+        if (!fp.falls) { m.position.copy(fp.p0); m.quaternion.identity(); if (t > T1) m.position.x += Math.sin(t * 40) * 0.01 * Math.max(0, 1.6 - t); continue; }
+        const elapsed = Math.max(0, t - fp.delay);
+        if (elapsed <= T1 || !fp.pos) {
+          const th = Math.min(elapsed, T1) / T1;
+          q.setFromAxisAngle(axis, th * th * 1.15 * (1 - (fp.lag || 0) * (1 - th)));
+          m.position.copy(tmp.copy(fp.p0).sub(pv).applyQuaternion(q).add(pv)); m.quaternion.copy(q);
+          if (elapsed > T1) release(fp);
+          else continue;
+        }
       }
+      // fixed small steps, so a slow frame doesn't throw blocks through the floor
+      let sim = fallKey.simT ?? 0;
+      while (sim < t) {
+        const h = Math.min(1 / 120, t - sim); sim += h;
+        for (const fp of fallParts) if (fp.pos) step(fp, h);
+      }
+      fallKey.simT = sim;
+      separate();
+      let hits = 0;
+      for (const fp of fallParts) if (fp.pos) { fp.m.position.copy(fp.pos); fp.m.quaternion.copy(fp.rot); if (fp.hit) { hits++; fp.hit = 0; } }
+      return hits;
     }
     function topple() {
       for (let k = 0; k < ND; k++) {
@@ -842,7 +1060,7 @@ UI.wobble = (() => {
 
     // camera: in front of the tower (view picks the side), raised to look at its top half
     const cam = { pos: new T.Vector3(0, 6, 14), look: new T.Vector3(0, 1, 0), tp: new T.Vector3(), tl: new T.Vector3(), moving: true, yaw: 0 };
-    let lastT = 0, clatter = 0;
+    let lastT = 0, clatter = 0, clackAt = 0;
     function draw(now) {
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
       const v = V();
@@ -854,7 +1072,7 @@ UI.wobble = (() => {
         const t0 = (now - fall.t0) / 1000;
         // 🪵 a pulled tower comes down in slow motion for its first second and a half, then at full speed
         const t = pullMode() ? (t0 < 1.5 ? t0 * 0.5 : 0.75 + (t0 - 1.5) * 1.1) : t0;
-        drawFall(t);
+        if (drawFall(t) && now - clackAt > 70) { clackAt = now; ctx.sfx?.('tick'); }
         H = Math.max(...fall.f.tower.map((b) => b.y + v.shapes[b.s].h));
         if (t > 1.2 && !clatter) { clatter = 1; ctx.sfx?.('thud'); if (!low) GL3.shake(camera, 0.35); }
       } else {
@@ -869,6 +1087,7 @@ UI.wobble = (() => {
           if (m2.userData.drop > 0) { m2.userData.drop = Math.max(0, m2.userData.drop - dt * 4); m2.position.y += m2.userData.drop * m2.userData.drop * 1.2; }
         }
         if (pullMode()) pullScene(now, calm);
+        else pullArrow.visible = plumb.visible = bob.visible = centreMark.visible = false;
       }
       // the ghost
       const aiming = placing() && !busy();
@@ -898,6 +1117,17 @@ UI.wobble = (() => {
           drop.geometry.setFromPoints([new T.Vector3(gx, y + hover, gz), new T.Vector3(gx, y + 0.02, gz)]);
           drop.computeLineDistances();
         }
+      }
+      // #1421 the piece that gives way, and the way it would go
+      const fl = p && p.m < 0 ? p.fail : null, fm = fl && fl.i < v.tower.length ? meshes.get(v.tower[fl.i].id) : null;
+      if (failShown && failShown !== fm) { setMat(failShown, failShown.userData.displayMat || matFor(failShown.userData.b.o, failShown.userData.b.id ?? 0)); failShown = null; }
+      if (fm && failShown !== fm) { setMat(fm, failMat); failShown = fm; }
+      failMat.emissiveIntensity = 0.5 + 0.4 * Math.sin(now / 120);
+      tipArrow.visible = !!fl;
+      if (fl) {
+        const b = fl.i < v.tower.length ? v.tower[fl.i] : { x: gx, z: gz, y: p.y, s: v.current }, hy = b.y + v.shapes[b.s].h + 0.6;
+        tipArrow.position.set(b.x + fl.tip[0] * 0.7, hy, b.z + fl.tip[1] * 0.7);
+        tipArrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(fl.tip[0], 0, fl.tip[1]).normalize());
       }
       // gust streaks
       const gu = v.gust && v.gust.in === 0 && S.phase === 'playing' ? v.gust.dir : null;
@@ -937,7 +1167,9 @@ UI.wobble = (() => {
       const tall = camera.aspect < 0.8;
       const top = Math.max(H, (p?.y ?? 0) + 1.5, 2);
       const dist = (tall ? 12 : 9) + top * (tall ? 1.15 : 0.8);
-      const want = yaw + (placing() || pulling() || stacking() ? 0 : Math.sin(now / 9000) * 0.35);
+      if (spin && now - spin.t0 > 280) yaw += spin.dir * dt * 1.5;   // a held ⟲ ⟳ keeps turning
+      const still = placing() || pulling() || stacking() || spin || orbit;
+      const want = yaw + (still ? 0 : Math.sin(now / 9000) * 0.35);
       let dy = want - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const k = 1 - Math.exp(-dt * 3);
       cam.yaw += dy * k;
@@ -945,7 +1177,10 @@ UI.wobble = (() => {
       else {
         const activeY = pullMode() && sel != null ? (blockOf(sel)?.y ?? top * 0.45) : (p?.y ?? top * 0.45);
         const focus = top * 0.45 + Math.max(-top * 0.12, Math.min(top * 0.12, (activeY - top * 0.45) * 0.3));
-        cam.tp.set(Math.sin(cam.yaw) * dist, top * 0.75 + 4, Math.cos(cam.yaw) * dist); cam.tl.set(0, focus, 0);
+        // pitch tilts the camera up over the tower (or down level with the table) about the point it looks at
+        const lift = top * 0.75 + 4 - focus, el = Math.atan2(lift, dist) + pitch * 0.6;
+        const el2 = Math.max(0.05, Math.min(1.35, el)), rr = Math.hypot(lift, dist);
+        cam.tp.set(Math.sin(cam.yaw) * rr * Math.cos(el2), focus + rr * Math.sin(el2), Math.cos(cam.yaw) * rr * Math.cos(el2)); cam.tl.set(0, focus, 0);
       }
       cam.pos.lerp(cam.tp, k); cam.look.lerp(cam.tl, k);
       cam.moving = cam.pos.distanceTo(cam.tp) > 0.02 || Math.abs(dy) > 0.002;
@@ -987,10 +1222,30 @@ UI.wobble = (() => {
       }
       towerGrp.rotation.z += -Math.atan(tx); towerGrp.rotation.x += Math.atan(tz);
       for (const [id, mesh] of meshes) {
-        const material = mesh === sb ? selMat : v.phase === 'pull' && !v.blocks?.[id] ? lockedMat : matFor(mesh.userData.b.o);
+        const material = mesh === sb ? selMat : v.phase === 'pull' && !v.blocks?.[id] ? lockedMat : matFor(mesh.userData.b.o, mesh.userData.b.id ?? 0);
         if (mesh.userData.displayMat !== material) { setMat(mesh, material); mesh.userData.displayMat = material; }
       }
       selMat.emissiveIntensity = 0.6 + 0.4 * Math.sin(now / 200);
+      // #2148 which way it'll slide, coloured by its risk
+      pullArrow.visible = !!sb;
+      if (sb) {
+        const b = sb.userData.b, [ax, az] = axisOf(b), col = riskColor(riskOf(sel));
+        selMat.emissive.set(col).multiplyScalar(0.55);
+        const end = 2.0 + progV * 1.75;
+        pullArrow.position.set(b.x + ax * end * pside, b.y + 0.25, b.z + az * end * pside).applyMatrix4(towerGrp.matrixWorld);
+        pullArrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(ax * pside, 0, az * pside));
+        pullArrow.material.color.set(col);
+      } else selMat.emissive.set(0x9a6418);
+      // #2149 a plumb line from the top's middle: where it lands against the plinth's centre shows the lean
+      const topY = v.tower.length ? Math.max(...v.tower.map((b) => b.y + 0.5)) : 0;
+      plumb.visible = bob.visible = centreMark.visible = v.tower.length > 0 && !fall;
+      if (plumb.visible) {
+        towerGrp.updateMatrixWorld();
+        const tp = new T.Vector3(0, topY + 0.35, 0).applyMatrix4(towerGrp.matrixWorld);
+        plumbG.attributes.position.setXYZ(0, tp.x, tp.y, tp.z); plumbG.attributes.position.setXYZ(1, tp.x, 0.12, tp.z); plumbG.attributes.position.needsUpdate = true;
+        bob.position.set(tp.x, 0.2, tp.z); centreMark.position.set(0, 0.012, 0);
+        const off = Math.hypot(tp.x, tp.z); plumb.material.color.set(off > 0.5 ? 0xff6a4a : off > 0.25 ? 0xffd23f : 0x9ff0c0);
+      }
       // the spots on top
       const st = stacking(), key = st ? `${v.layer}|${v.open.join(',')}|${v.tower.length}` : '';
       if (key !== slotKey) {
@@ -1005,8 +1260,8 @@ UI.wobble = (() => {
           }
         }
       }
-      for (const g2 of slotGrp.children) g2.position.y = v.layer * v.k.layerH + 0.25 + Math.sin(now / 260 + g2.userData.slot) * 0.08;
-      for (const mt of slotMats) mt.opacity = 0.32 + 0.18 * Math.sin(now / 220);
+      for (const g2 of slotGrp.children) { const hv = hoverSlot === g2.userData.slot; g2.position.y = v.layer * v.k.layerH + 0.25 + (hv ? 0.25 : 0) + Math.sin(now / 260 + g2.userData.slot) * 0.08; g2.scale.setScalar(hv ? 1.08 : 1); }
+      slotMats.forEach((mt, k) => { mt.opacity = hoverSlot === k ? 0.8 : 0.32 + 0.18 * Math.sin(now / 220); });   // (#2150)
       // the plank just pulled slides on out and drops away
       if (outGo) {
         const t = (now - outGo.t0) / 1000;
@@ -1064,7 +1319,7 @@ UI.wobble = (() => {
       stg.dispose(); renderer.dispose(); renderer.domElement.remove();
       scene.traverse((o) => { o.geometry?.dispose(); if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose()); else o.material?.dispose?.(); });
       for (const g of geos.values()) g.dispose();
-      woodTex.dispose(); tableTex.dispose(); plinthTex.dispose(); selMat.dispose(); lockedMat.dispose(); slotMats.forEach((m) => m.dispose());
+      woodTexs.forEach((t) => t.dispose()); endTex.dispose(); tableTex.dispose(); plinthTex.dispose(); selMat.dispose(); lockedMat.dispose(); slotMats.forEach((m) => m.dispose());
     }
     return { draw, resize, dispose, pick, topple, pulled, pickBlock, pickSlot, axis2d, moving: () => cam.moving };
   }
@@ -1173,7 +1428,10 @@ UI.wobble = (() => {
     function draw(now) {
       if (pullMode()) return drawPull(now);
       const v = V(), P = v.k.plinth;
+      g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = '#3a2416'; g.fillRect(0, 0, canvas.width, canvas.height);
+      // #2154 the plinth shudders as a tower comes down
+      if (fall) { const ft = (now - fall.t0) / 1000, sh = ft < 1.6 ? Math.sin(ft * 50) * (1.6 - ft) * 3 : 0; g.translate(sh, sh * 0.5); }
       g.fillStyle = '#b9b0a4'; g.fillRect(X(-P), Z(-P), 2 * P * k, 2 * P * k);
       g.strokeStyle = 'rgba(70,55,45,.4)'; g.lineWidth = 1;
       for (let t = -P + 1; t < P; t++) { g.beginPath(); g.moveTo(X(t), Z(-P)); g.lineTo(X(t), Z(P)); g.moveTo(X(-P), Z(t)); g.lineTo(X(P), Z(t)); g.stroke(); }
@@ -1195,12 +1453,37 @@ UI.wobble = (() => {
         }
         g.globalAlpha = 1;
       });
+      // #2154 the edge it pivots over and the way it goes
+      if (fall?.f?.pivot) {
+        const [[ax, az], [bx, bz]] = fall.f.pivot, mx = (ax + bx) / 2, mz = (az + bz) / 2, d = fall.f.dir;
+        g.strokeStyle = '#ff4a3a'; g.lineWidth = 4; g.beginPath(); g.moveTo(X(ax), Z(az)); g.lineTo(X(bx), Z(bz)); g.stroke();
+        arrowAt(mx, mz, d, '#ff4a3a');
+      }
       if (placing() && !busy()) {
         const p = preview();
         g.setLineDash([6, 4]); g.lineWidth = 3; g.strokeStyle = p ? meterColor(p.m) : '#9aa3b5';
         for (const pg of parts(v.current, gx, gz, grot)) { g.beginPath(); pg.forEach(([x, z], j) => (j ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.stroke(); }
         g.setLineDash([]);
+        if (p) {
+          // #1437 how far hands may slip at this height
+          const r = Math.max(0.05, v.k.shake * p.y * 2);
+          if (r > 0.06) { g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.setLineDash([3, 3]); g.beginPath(); g.arc(X(gx), Z(gz), r * k, 0, 7); g.stroke(); g.setLineDash([]); }
+          // #1421 the piece that gives way, outlined red, and which way it tips
+          if (p.m < 0 && p.fail) {
+            const b = p.fail.i < v.tower.length ? v.tower[p.fail.i] : null;
+            if (b) { g.strokeStyle = '#ff4a3a'; g.lineWidth = 4; for (const pg of parts(b.s, b.x, b.z, b.r)) { g.beginPath(); pg.forEach(([x, z], j) => (j ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.stroke(); } }
+            arrowAt(b ? b.x : gx, b ? b.z : gz, p.fail.tip, '#ff4a3a');
+          }
+        }
       }
+      // #1437 a gust this turn: an arrow across the board the way it blows
+      const gu = v.gust && v.gust.in === 0 && S.phase === 'playing' ? v.gust.dir : null;
+      if (gu) { g.globalAlpha = 0.55 + 0.25 * Math.sin(now / 200); arrowAt(-gu[0] * (P + 0.4), -gu[1] * (P + 0.4), gu, '#bfefff', 1.4); g.globalAlpha = 1; }
+    }
+    function arrowAt(x, z, d, col, len = 0.9) {
+      const m = Math.hypot(d[0], d[1]) || 1, ux = d[0] / m, uz = d[1] / m, ex = x + ux * len, ez = z + uz * len, hd = 0.3;
+      g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.moveTo(X(x), Z(z)); g.lineTo(X(ex), Z(ez));
+      g.lineTo(X(ex - ux * hd - uz * hd * 0.6), Z(ez - uz * hd + ux * hd * 0.6)); g.moveTo(X(ex), Z(ez)); g.lineTo(X(ex - ux * hd + uz * hd * 0.6), Z(ez - uz * hd - ux * hd * 0.6)); g.stroke();
     }
     function pick(cx, cy) {
       const r = canvas.getBoundingClientRect(), s = canvas.width / r.width;

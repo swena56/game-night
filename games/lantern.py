@@ -172,6 +172,9 @@ class Lantern(Game):
             self.score[win] += gain
             self.bought[win] += len(self.table)
             rec["bids"][win][2] = gain
+            # #2338 the win itemised: each lot's value, the lantern doubling, the Sneak bonus
+            rec["items"] = ([" + ".join(f"{GOODS[v][0]} {v}" for v in self.table) + f" = {pot}"]
+                            + ([f"🏮 lantern ×2 = {pot * 2}"] if lit else []) + (["🐭 Sneak +3"] if sneak else []) + [f"total +{gain}"])
             goods = " + ".join(GOODS[v][0] for v in self.table)
             opened = [v for v in self.table if v in self.hidden]
             text = (f"🏮 {r.players[win].name} buys {goods} with a {bid}{clash}: "

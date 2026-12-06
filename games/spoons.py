@@ -30,7 +30,10 @@ class Spoons(CardGame):
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "quick": ("⚡", "Quick hands", "Grab the first spoon three times in one game")}
-    settings_schema = {"word": ("Letters", [("PIG", "P-I-G (quick)"), ("SPOON", "S-P-O-O-N")], "PIG")}
+    settings_schema = {"word": ("Letters", [("PIG", "P-I-G (quick)"), ("SPOON", "S-P-O-O-N")], "PIG"),
+                       # #194 a red button and an alarm give the first grab away: by default you have to spot it
+                       "alert": ("When a spoon goes", [("quiet", "🤫 Quiet: watch the spoons"), ("loud", "📢 Alarm and a red Grab button")], "quiet")}
+    record_defaults = {"alert": "quiet"}
 
     def start(self, seated, rng):
         self.seat_up(seated, rng)
@@ -269,7 +272,7 @@ class Spoons(CardGame):
         spoons = "🥄" * max(0, self.spoons)
         count = max(0, self.spoons)
         t = {"info": info, "banner": f"{spoons} {count} spoon{'s' if count != 1 else ''} left" if count else "No spoons left!",
-             "spoonCount": count,
+             "spoonCount": count, "alert": self.s.get("alert", "quiet"),
              "piles": [{"cards": ["??"], "count": len(self.stock), "label": "Stock"}],
              "hand": self.hands[i] if i is not None and not self.is_out(i) else [],
              "scores": {"title": "Letters", "rows": [{"seat": k, "value": w[:self.letters[k]] or "–", "sub": "out" if self.is_out(k) else ""}
@@ -300,6 +303,9 @@ class Spoons(CardGame):
         elif self.stage == "pass":
             t["buttons"] = [{"label": "🥄 Grab!", "a": {"type": "grab"}}]
             t["note"] = "Waiting for everyone to pass…"
+        elif self.stage == "grab" and i in self.waiting and self.s.get("alert", "quiet") == "quiet":
+            t["buttons"] = [{"label": "🥄 Grab!", "a": {"type": "grab"}, "kind": ""}]
+            t["note"] = "👀 Keep an eye on the spoons."
         elif self.stage == "grab" and i in self.waiting:
             t["buttons"] = [{"label": "🥄 GRAB!", "a": {"type": "grab"}, "kind": "slap"}]
             t["note"] = "A spoon is gone! Grab one!"

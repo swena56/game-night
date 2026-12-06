@@ -24,7 +24,7 @@ UI.boxes = (() => {
       ctx.rerender();
     };
     side.innerHTML = `<div class="panel"><div id="bxScores"></div>
-      <p class="hint left" id="bxHint"></p></div>`;
+      <p class="hint left" id="bxHint"></p><div id="bxReplay" class="bx-replay"></div></div>`;
     svg = $('bxSvg');
     window.addEventListener('resize', onTurn);
   }
@@ -90,9 +90,33 @@ UI.boxes = (() => {
     }
   }
 
+  // #2275 after the game: step through it line by line (who drew it, boxes closed, gems and streak bonuses)
+  let step = null, stepGame = null;
+  function replayed(b) {
+    if (S.phase !== 'over' || !b.trail?.length) { step = null; return b; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return b;
+    const h = b.h.map((row) => row.map(() => null)), v = b.v.map((row) => row.map(() => null)), owner = b.owner.map((row) => row.map(() => null));
+    b.trail.slice(0, step).forEach(([seat, d, r, c, won]) => { (d === 'h' ? h : v)[r][c] = seat; for (const [br, bc] of won) owner[br][bc] = seat; });
+    const at = b.trail[step - 1];
+    return { ...b, h, v, owner, last: at ? [at[1], at[2], at[3]] : null, chains: null, plan: null };
+  }
+  function replayBar(b) {
+    const box = $('bxReplay');
+    box.replaceChildren();
+    if (S.phase !== 'over' || !b.trail?.length) return;
+    const N = b.trail.length, at = step ?? N, mv = at ? b.trail[at - 1] : null;
+    const go = (k) => { step = Math.max(0, Math.min(N, k)); if (step === N) step = null; prev = null; render(S, ctx); replayBar(S.boxes); };
+    const btn = (label, title, k, off) => { const x = ctx.el('button', 'ghost-btn', label); x.title = x.ariaLabel = title; x.disabled = off; x.onclick = () => go(k); return x; };
+    const who = mv ? (ctx.player(b.seats[mv[0]])?.name ?? '?') : '';
+    const what = !mv ? `Empty board · ${N} lines` : `Line ${at} of ${N}: ${who}` + (mv[4].length ? ` closes ${mv[4].length} (+${mv[5]}${mv[6] ? `, 🔥 +${mv[6]}` : ''})` : '');
+    box.append(ctx.el('b', '', '🔁 Review'), btn('⏮', 'Start', 0, at === 0), btn('◀', 'Back a line', at - 1, at === 0),
+      btn('▶', 'Forward a line', at + 1, at === N), btn('⏭', 'The end', N, at === N), ctx.el('span', 'bx-replay-at', what));
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const b = S.boxes;
+    const b = replayed(S.boxes);
     $('bxNumbers').setAttribute('aria-pressed', String(numberStyle));
     $('bxNumbers').textContent = `Numbered boxes: ${numberStyle ? 'On' : 'Off'}`;
     svg.classList.toggle('bx-number-style', numberStyle);
@@ -126,7 +150,7 @@ UI.boxes = (() => {
       g.setAttribute('aria-label', seat != null ? `${name}'s ${gem ? 'gem box, worth 3 points' : 'box'}` : gem ? 'Unclaimed gem box, worth 3 points' : 'Unclaimed box');
     }
     // a combo: boxes closed one after another by the same player rise in pitch, with +n over each
-    if (prev) {
+    if (prev && step == null) {
       const fresh = [...svg.querySelectorAll('.bx-box.fresh')];
       const lineChanged = JSON.stringify([b.h, b.v]) !== JSON.stringify([prev.h, prev.v]);
       if (fresh.length) {
@@ -165,5 +189,5 @@ UI.boxes = (() => {
     }
   }
 
-  return { mount, render, unmount };
+  return { mount, render: (s, c) => { render(s, c); replayBar(S.boxes); }, unmount };
 })();

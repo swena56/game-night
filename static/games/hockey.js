@@ -140,7 +140,9 @@ UI.hockey = (() => {
       tr.forEach(([tx, ty], k) => { g2.fillStyle = `rgba(255,255,255,${(k / tr.length) * 0.18})`; g2.beginPath(); g2.arc(tx, ty, h.puck * u * (k / tr.length), 0, 7); g2.fill(); });
       g2.save(); g2.shadowColor = '#fff'; g2.shadowBlur = u * 0.04;
       g2.fillStyle = '#111'; g2.beginPath(); g2.arc(sx, sy, h.puck * u, 0, 7); g2.fill();
-      g2.lineWidth = u * 0.008; g2.strokeStyle = '#f3eefc'; g2.stroke(); g2.restore();
+      g2.lineWidth = u * 0.008; g2.strokeStyle = '#f3eefc'; g2.stroke();
+      if (h.two) puckMark(i, sx, sy, h.puck * u);   // #2317 each puck its own mark, not just a colour
+      g2.restore();
     }
     const drawMallet = (pos, color) => {
       const [sx, sy] = toScreen(pos[0], pos[1]), r = h.mallet * u;
@@ -162,19 +164,35 @@ UI.hockey = (() => {
     banner.textContent = pause > 0.6 ? 'Ready…' : 'Go!';
   }
 
+  // #2317 puck 1 carries a dot, puck 2 a cross and a ring
+  function puckMark(i, sx, sy, r) {
+    g2.save(); g2.strokeStyle = g2.fillStyle = '#ffd166'; g2.lineWidth = r * 0.22;
+    if (i === 0) { g2.beginPath(); g2.arc(sx, sy, r * 0.3, 0, 7); g2.fill(); }
+    else { g2.beginPath(); g2.moveTo(sx - r * 0.5, sy); g2.lineTo(sx + r * 0.5, sy); g2.moveTo(sx, sy - r * 0.5); g2.lineTo(sx, sy + r * 0.5); g2.stroke();
+      g2.beginPath(); g2.arc(sx, sy, r * 0.8, 0, 7); g2.stroke(); }
+    g2.restore();
+  }
+  function goalText(h) {
+    const lg = h.lastGoal; if (!lg) return '🚨 Goal';
+    return `🚨 ${ctx.player(h.seats[lg.by])?.name ?? '?'} scores` + (h.two ? ` with puck ${lg.puck} ${lg.puck === 1 ? '●' : '✚'}` : '')
+      + (lg.bank && lg.worth === 2 ? ' · 💥 bank shot ×2' : '') + ` · ${lg.score[0]} : ${lg.score[1]}`;
+  }
+
   // ⏪ the last 1.4 s before a goal, at 60% speed, while the server pauses for the next serve
   function drawReplay(now) {
     const h = S.hockey, f = replay.frames, t = f[0].t + (now - replay.start) * 0.6;
-    if (t > f.at(-1).t || !motionOK()) { replay = null; trail.length = 0; return false; }
-    const frame = f.findLast((x) => x.t <= t) || f[0];
+    const still = !motionOK();   // #2316 reduced motion: the final positions as a still picture, no slow motion
+    if (still ? now - replay.start > 1400 : t > f.at(-1).t) { replay = null; trail.length = 0; return false; }
+    const frame = still ? f.at(-1) : f.findLast((x) => x.t <= t) || f[0];
     g2.clearRect(0, 0, canvas.width, canvas.height);
     if (table) g2.drawImage(table, 0, 0);
     const u = canvas.width / h.W;
-    for (const pk of frame.pk) {
+    frame.pk.forEach((pk, i) => {
       const [sx, sy] = toScreen(pk[0], pk[1]);
       g2.fillStyle = '#111'; g2.strokeStyle = '#ffd166'; g2.lineWidth = u * 0.01;
       g2.beginPath(); g2.arc(sx, sy, h.puck * u, 0, 7); g2.fill(); g2.stroke();
-    }
+      if (h.two) puckMark(i, sx, sy, h.puck * u);
+    });
     frame.ml.forEach((m, i) => {
       const [sx, sy] = toScreen(m[0], m[1]);
       g2.fillStyle = ctx.player(h.seats[i])?.color ?? '#888';
@@ -182,7 +200,7 @@ UI.hockey = (() => {
     });
     g2.fillStyle = '#0008'; g2.fillRect(0, 0, canvas.width, canvas.height);  // dim it so it reads as a replay
     const banner = $('hkBanner');
-    banner.hidden = false; banner.textContent = '⏪ Replay';
+    banner.hidden = false; banner.textContent = (still ? '' : '⏪ Replay · ') + goalText(h);
     return true;
   }
 

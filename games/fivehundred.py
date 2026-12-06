@@ -320,6 +320,18 @@ class FiveHundred(TrickGame):
             for s in range(self.sides):
                 if s != bs:
                     self.score[s] += 10 * took[s]
+        # #2273 the contract laid out: bidder and side, the kitty, what it was worth, tricks needed and taken, the defence
+        need = 0 if self.contract == "M" else int(self.contract[:-1])
+        base = bid_value(self.contract)
+        self.recap_line(f"🙋 {self.nm(self.bidder)} ({self.side_name(bs)}) bid {bid_name(self.contract)}, worth {base}; took the kitty and discarded as many")
+        self.recap_line((f"Misère: needed no tricks, took {took[bs]}" if self.contract == "M" else f"Needed {need} tricks, took {took[bs]}")
+                        + (" (all ten: worth at least 250)" if took[bs] == 10 and self.contract != "M" and base < 250 else "")
+                        + (f" · Contra by {self.nm(self.doubled)}: ×2" if self.doubled is not None else "")
+                        + f" → {'+' if made else '−'}{v}")
+        if self.contract != "M":
+            for s_ in range(self.sides):
+                if s_ != bs:
+                    self.recap_line(f"🛡️ {self.side_name(s_)}: {took[s_]} tricks × 10 = +{10 * took[s_]}")
         x2 = " (doubled by " + self.nm(self.doubled) + ")" if self.doubled is not None else ""
         text = (f"✅ {self.side_name(bs)} made {bid_name(self.contract)}{x2}: +{v}" if made else f"❌ {self.side_name(bs)} went down in {bid_name(self.contract)}{x2}: −{v}")
         self.result = text

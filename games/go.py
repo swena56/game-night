@@ -282,6 +282,7 @@ class Go(Game):
         self.undo_ask = None  # moving on counts as declining
         state = (self.board, self.captures.copy(), self.passes, self.moves, self.last, self.room.turn)
         self.snaps = [*self.snaps, (p.id, state)][-2:]
+        self.trail_marks = [*getattr(self, "trail_marks", []), len(getattr(self, "trail", []))][-2:]
 
     def ask_undo(self, p):
         if self.room.phase != "playing" or not any(pid == p.id for pid, _ in self.snaps):
@@ -301,6 +302,9 @@ class Go(Game):
             return self.room.add_log(f"{p.name} said no to the undo.")
         while self.snaps:
             pid, (board, captures, passes, moves, last, turn) = self.snaps.pop()
+            marks = getattr(self, "trail_marks", [])
+            if marks:
+                self.trail = getattr(self, "trail", [])[:marks.pop()]
             self.history.discard(key(self.board))
             self.board, self.captures, self.passes, self.moves, self.last = board, captures, passes, moves, last
             if pid == asker.id:
@@ -318,6 +322,8 @@ class Go(Game):
         self.moves += 1
         self.last = [r, c]
         coord = f"{'ABCDEFGHJKLMNOPQRST'[c]}{len(self.board) - r}"
+        # #2331 the game for the after-game review: who, where, what it captured, and the board after
+        self.trail = [*getattr(self, "trail", []), [color, coord, captured, key(self.board)]]
         self.room.add_log(f"{p.name}: {coord}" + (f" — captured {captured}" if captured else ""), "question")
         if captured >= 4 and self.s.get("variant") != "atari":
             self.moment(f"{'⚫' if color == 'b' else '⚪'} {p.name} captures {captured} stones!", "gold", "capture")
@@ -327,6 +333,7 @@ class Go(Game):
 
     def do_pass(self, p):
         self.snapshot(p)
+        self.trail = [*getattr(self, "trail", []), [self.color(p), "pass", 0, key(self.board)]]
         self.passes += 1
         self.last = None
         self.room.add_log(f"{p.name} passed.")
@@ -384,6 +391,12 @@ class Go(Game):
                        "territory": [[r, c, owner] for region, owner in regions(self.board) if owner
                                      for r, c in region],
                        "unsettled": unsettled_stones(self.board),
+                       # #2330 the score in parts, and the neutral points no one owns
+                       "neutral": [[r, c] for region, owner in regions(self.board) if not owner for r, c in region],
+                       "parts": {k: {"stones": sum(row.count(k) for row in self.board),
+                                     "territory": sum(len(rg) for rg, o in regions(self.board) if o == k)} for k in ("b", "w")},
+                       "atari": self.s.get("variant") == "atari",
+                       "trail": getattr(self, "trail", []) if self.room.phase != "playing" else None,
                        "undo": {"asker": self.undo_ask,
                                 "can": any(pid == p.id for pid, _ in self.snaps)}}}
 

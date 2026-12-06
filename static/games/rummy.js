@@ -120,6 +120,33 @@ UI.rummy = (() => {
     return shown.length;
   }
 
+  // #2398 the server's meld rules, worded: null when the meld is fine, else why not (mirrors games/rummy.py)
+  const rv = (r) => 'A23456789TJQK'.indexOf(r) + 1;
+  function meldProblem(kind, cards) {
+    const nat = cards.filter((c) => !joker(c)), js = cards.length - nat.length;
+    if (kind === 'set') {
+      if (cards.length < 3) return 'a set needs 3+ cards';
+      if (nat.length < 2) return 'a set needs at least 2 real cards; jokers can\'t outnumber them';
+      if (new Set(nat.map((c) => c[0])).size > 1) return 'the real cards must all be one rank';
+      return null;
+    }
+    if (cards.length < 4) return 'a run needs 4+ cards';
+    if (nat.length < 2) return 'a run needs at least 2 real cards';
+    if (new Set(nat.map((c) => c[1])).size > 1) return 'the real cards must all be one suit';
+    if (cards.length > 13) return 'a run can\'t be longer than 13';
+    let why = 'two real cards share a rank';
+    for (const hiAce of [false, true]) {
+      const nums = nat.map((c) => (hiAce && c[0] === 'A' ? 14 : rv(c[0]))).sort((a, b) => a - b);
+      if (new Set(nums).size !== nums.length) continue;
+      const gaps = nums[nums.length - 1] - nums[0] + 1 - nums.length;
+      if (js < gaps) { why = `the gaps need ${gaps} joker${gaps > 1 ? 's' : ''} and you have ${js}`; continue; }
+      const extra = js - gaps, up = Math.min(extra, (hiAce ? 14 : 13) - nums[nums.length - 1]);
+      if (nums[0] - (extra - up) < (hiAce ? 2 : 1)) { why = 'the jokers would run off the end of the suit'; continue; }
+      return null;
+    }
+    return why;
+  }
+
   function stage(kind) {
     if (sel.length < (kind === 'set' ? 3 : 4)) return ctx.toast(kind === 'set' ? 'A set needs 3+ cards of one rank.' : 'A run needs 4+ cards of one suit in a row.');
     staged.push([kind, sel]); sel = []; ctx.rerender();
@@ -141,9 +168,15 @@ UI.rummy = (() => {
     con.append(ctx.el('span', '', `Hand ${r.handNo}/${r.hands}: `));
     const [needSets, needRuns] = r.contract, down = me != null && r.down[me];
     const stagedSets = staged.filter(([kd]) => kd === 'set').length, stagedRuns = staged.filter(([kd]) => kd === 'run').length;
-    for (let k2 = 0; k2 < needSets; k2++) con.append(ctx.el('span', 'ru-goal' + (down || k2 < stagedSets ? ' done' : ''), '🎯 set'));
-    for (let k2 = 0; k2 < needRuns; k2++) con.append(ctx.el('span', 'ru-goal' + (down || k2 < stagedRuns ? ' done' : ''), '🪜 run'));
+    for (let k2 = 0; k2 < needSets; k2++) con.append(ctx.el('span', 'ru-goal' + (down || k2 < staged.filter(([kd, cs]) => kd === "set" && !meldProblem(kd, cs)).length ? ' done' : ''), '🎯 set'));
+    for (let k2 = 0; k2 < needRuns; k2++) con.append(ctx.el('span', 'ru-goal' + (down || k2 < staged.filter(([kd, cs]) => kd === "run" && !meldProblem(kd, cs)).length ? ' done' : ''), '🪜 run'));
     con.title = r.contractText;
+    if (!down && staged.length) {   // #2398 what's still missing, counting only valid staged melds
+      const ok = staged.filter(([kd, cs]) => !meldProblem(kd, cs));
+      const hs = ok.filter(([kd]) => kd === 'set').length, hr = ok.filter(([kd]) => kd === 'run').length;
+      const left = [needSets > hs && `${needSets - hs} set${needSets - hs > 1 ? 's' : ''}`, needRuns > hr && `${needRuns - hr} run${needRuns - hr > 1 ? 's' : ''}`].filter(Boolean);
+      con.append(ctx.el('small', 'ru-left', left.length ? ` still needed: ${left.join(' and ')}` : ' ✓ contract complete: lay down'));
+    }
     // a player laying down: their new melds sweep in
     const meldCount = r.melds.length;
     const laid = shownMelds != null && meldCount > shownMelds;
@@ -184,8 +217,11 @@ UI.rummy = (() => {
     const st = $('ruStaged'); st.innerHTML = '';
     staged.forEach(([kind, cs], k) => {
       const b = ctx.el('button', 'ru-meld staged');
-      b.append(ctx.el('small', '', `${kind} (tap to undo)`));
+      const real = cs.filter((x) => !joker(x)).length, bad = meldProblem(kind, cs);
+      b.append(ctx.el('small', '', `${kind} · ${real} real card${real === 1 ? '' : 's'}${cs.length > real ? ` + ${cs.length - real} joker${cs.length - real > 1 ? 's' : ''}` : ''} (tap to undo)`));
       const row = ctx.el('span', 'ru-cards'); cs.forEach((x) => row.append(face(x, 'small'))); b.append(row);
+      if (bad) { b.classList.add('bad'); b.append(ctx.el('small', 'ru-bad', `✗ Not valid: ${bad}`)); }
+      b.setAttribute('aria-label', `Staged ${kind}, ${real} real cards${bad ? `, not valid: ${bad}` : ', valid'}. Press to undo.`);
       b.onclick = () => { staged.splice(k, 1); ctx.rerender(); };
       st.append(b);
     });

@@ -187,6 +187,7 @@ class Brawl(Game):
         p.g.hp = max(0, p.g.hp - BACKFIRE)
         self.moment(f"💀 Three skulls! {p.name}'s dice backfire: −{BACKFIRE} ❤️", "bad", "bad")
         self.last = {"by": p.id, "dice": list(self.dice), "backfire": True, "hits": {}, "n": self.n}
+        self.log_combat(f"{p.name}: 💀💀💀 three skulls backfire: −{BACKFIRE} ❤️ to themselves, turn over ({p.g.hp} ❤️ left).")
         self.n += 1
         if p.g.hp <= 0:
             self.knock_out(p, None)
@@ -214,7 +215,7 @@ class Brawl(Game):
         if guard_break and not self.guard_break_available(t, hit[0] if hit else None):
             raise GameError("Guard Break needs two rolled shields and a single target whose guard you can pierce.")
         spent = GUARD_BREAK if guard_break else 0
-        hits = {}
+        hits, parried = {}, []
         for q in hit:
             blocked = min(max(0, q.g.guard - spent), t["dmg"])
             q.g.guard -= blocked
@@ -224,6 +225,7 @@ class Brawl(Game):
             hits[q.id] = [dmg, blocked]
             if blocked and not dmg:   # 🛡️ parry: the whole hit was soaked, and it stings
                 p.g.hp = max(0, p.g.hp - PARRY)
+                parried.append(q.name)
                 self.moment(f"🛡️ {q.name} parries {p.name}! −{PARRY} ❤️", "good", "tag")
         healed = min(t["heal"], self.s["hp"] - p.g.hp)
         p.g.hp += healed
@@ -238,6 +240,23 @@ class Brawl(Game):
         if p.g.guard:
             parts.append(f"raises 🛡️{p.g.guard}")
         r.add_log(f"👊 {p.name} {' and '.join(parts) if parts else 'does nothing much'}.", "question")
+        # #2376 the banked roll, itemised: area or single target, each target's damage and guard soak, parries, Guard Break, healing
+        bits = []
+        if quake:
+            bits.append(f"🌋 area attack ({t['smash']} 💥) on everyone: {t['dmg']} each before guards")
+        elif hit:
+            bits.append(f"single target {hit[0].name}: {t['dmg']} damage before guard")
+        if guard_break:
+            bits.append(f"Guard Break: spent {GUARD_BREAK} 🛡️ to ignore {GUARD_BREAK} guard")
+        for i, (d, b) in hits.items():
+            bits.append(f"{r.players[i].name} −{d} ❤️" + (f" ({b} absorbed by guard)" if b else "") + f" → {r.players[i].g.hp}")
+        for nm in parried:
+            bits.append(f"🛡️ {nm} parried the whole hit: {p.name} −{PARRY} ❤️")
+        if healed:
+            bits.append(f"❤️ healed {healed}")
+        if p.g.guard:
+            bits.append(f"🛡️ guard {p.g.guard} until their next turn")
+        self.log_combat(f"{p.name}: " + ("; ".join(bits) if bits else "no damage, no healing") + ".")
         if quake:
             self.award(p, "quake")
             self.moment(f"🌋 {p.name} QUAKES the whole table for {t['dmg']}!", "gold", "boom")
@@ -251,6 +270,9 @@ class Brawl(Game):
             self.knock_out(p, None)
         if r.phase == "playing":
             self.next_turn()
+
+    def log_combat(self, line):
+        self.combat = [*getattr(self, "combat", []), line][-8:]
 
     def knock_out(self, q, by):
         r = self.room
@@ -426,7 +448,7 @@ class Brawl(Game):
         r = self.room
         return {"brawl": {
             "seats": self.seats, "dice": self.dice, "held": self.held, "rolls": self.rolls, "maxRolls": getattr(self, "max_rolls", ROLLS),
-            "tally": tally(self.dice) if self.dice else None, "maxHp": self.s["hp"], "last": self.last, "n": self.n,
+            "tally": tally(self.dice) if self.dice else None, "maxHp": self.s["hp"], "last": self.last, "n": self.n, "combat": getattr(self, "combat", []),
             "guardBreakCost": GUARD_BREAK if self.s.get("mode") == "guard_break" else 0,
             "hp": {i: r.players[i].g.hp for i in self.seats if i in r.players},
             "guard": {i: r.players[i].g.guard for i in self.seats if i in r.players},

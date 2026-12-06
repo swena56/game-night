@@ -97,13 +97,19 @@ function gameAvailable(g) {
   const levels = inRoom ? (S.hostCategoryLevels || {}) : Profile.categoryLevels();
   return (levels[g.category] || 1) >= (g.unlockLevel || 1);
 }
+// a game's icon: its emoji, or drawn art where an emoji doesn't fit the game (#2537 Rubik's cube); the emoji stays as text for screen readers
+function iconEl(g) {
+  const i = el('span', 'gicon', g.icon);
+  if (GAME_ART.has(g.id)) i.dataset.art = g.id;
+  return i;
+}
 // one game tile: icon, name, players (or why it doesn't fit), this device's ★ stars or a "new" tag
 function gameTile(g, seated, current, newTags = Profile.showNew()) {
   const fit = !seated ? '' : seated < g.min ? `needs ${g.min}+` : seated > g.max ? `max ${g.max}` : '';
   const b = el('button', 'game-tile' + (g.id === current ? ' on' : '') + (fit ? ' nofit' : ''));
   if (g.category) b.dataset.cat = g.category;  // the tint and icon shape follow the game, in every group and sort
   // a long single word (Safecracker) gets a slightly smaller name on phones instead of breaking mid-word (#191)
-  b.append(el('span', 'gicon', g.icon), el('b', /[^\s-]{9,}/.test(g.name) ? 'long' : '', g.name), el('small', '', fit || playersText(g)));
+  b.append(iconEl(g), el('b', /[^\s-]{9,}/.test(g.name) ? 'long' : '', g.name), el('small', '', fit || playersText(g)));
   if (TILE_KINDS[g.category]) b.append(el('span', 'sr-only', TILE_KINDS[g.category]));
   const st = Profile.stars(g.id);
   if (st) b.append(el('span', 'tile-stars', Profile.starText(st)));
@@ -473,12 +479,13 @@ function makeCourseCodeForm(roomCode, deal = false) {
   form.dataset.room = roomCode;
   const input = el('input');
   input.id = deal ? 'solitaireDealCode' : 'puttCourseCode';
-  input.placeholder = deal ? 'Random deal · e.g. K1-1-123456' : 'Random course';
+  input.placeholder = deal ? (S.gameId === 'freecell' ? 'Random deal · e.g. F1-123456' : 'Random deal · e.g. K1-1-123456') : 'Random course';
+  form.dataset.game = S.gameId;
   input.maxLength = 48;
   input.spellcheck = false;
   input.autocomplete = 'off';
   input.setAttribute('autocapitalize', 'off');
-  const label = el('label', '', deal ? 'Replay a Solitaire deal (first deal)' : 'Course code');
+  const label = el('label', '', deal ? `Replay a ${S.gameId === 'freecell' ? 'FreeCell' : 'Solitaire'} deal (first deal)` : 'Course code');
   label.htmlFor = input.id;
   const apply = el('button', 'ghost-btn', 'Apply');
   apply.type = 'submit';
@@ -565,7 +572,7 @@ function renderLobby() {
   if (focused && !pickerFolded) pick.querySelector(`[data-game="${focused}"]`)?.focus({ preventScroll: true });
   // the chosen game sits above its rules and settings; after the host picks one, bring it into view (#38, #39)
   const chosen = $('#gameChosen'); chosen.innerHTML = '';
-  chosen.append(el('span', 'gicon', info.icon), el('b', '', info.name));
+  chosen.append(iconEl(info), el('b', '', info.name));
   const favs = load('favGames') || [], fav = favs.includes(S.gameId);
   const star = el('button', 'ghost-btn fav-btn' + (fav ? ' on' : ''), fav ? '★' : '☆');
   star.title = star.ariaLabel = fav ? 'Remove from your favourites' : 'Add to your favourites (kept on this device)';
@@ -602,6 +609,9 @@ function renderLobby() {
     if (focused || document.activeElement?.closest?.('#gamePicker')) change.focus({ preventScroll: true });  // keyboard users land on it
   }
   $('#gameDesc').textContent = (course && !darts ? 'Read the wind and aim at apples, balloons, and a swinging target.' : info.blurb) + (S.gameId === 'unmask' ? ' ' + MODE_DESC[S.settings.mode] : '');
+  // a game's settingNotes (#412): the line for each chosen setting value, e.g. Key Clash's mode goal and win rule
+  const notes = Object.entries(info.settingNotes || {}).map(([k, by]) => by[String(S.settings[k] ?? info.settings?.find((x) => x.key === k)?.default)]).filter(Boolean);
+  if (notes.length) $('#gameDesc').textContent += ' ' + notes.join(' ');
   const family = CATEGORIES.find(([cat]) => cat === info.category)?.[1];
   $('#gameMeta').replaceChildren(...[family, `👥 ${playersText(info)}`].filter(Boolean).map((t) => el('span', 'meta-chip', t)));
   $('#howto').innerHTML = '';
@@ -653,8 +663,9 @@ function renderLobby() {
   const box = $('#settingsBox');
   const daily = S.gameId === 'putt' && S.settings.course === 'daily';
   const previousForm = box.querySelector('form.putt-course-code');
-  const wantsForm = (S.gameId === 'putt' && !daily) || S.gameId === 'klondike';
-  const rightForm = S.gameId === 'klondike' ? previousForm?.classList.contains('solitaire-deal-code') : !previousForm?.classList.contains('solitaire-deal-code');
+  const dealGame = S.gameId === 'klondike' || S.gameId === 'freecell';   // #2290 FreeCell has deal codes too
+  const wantsForm = (S.gameId === 'putt' && !daily) || dealGame;
+  const rightForm = dealGame ? previousForm?.classList.contains('solitaire-deal-code') && previousForm.dataset.game === S.gameId : !previousForm?.classList.contains('solitaire-deal-code');
   const courseForm = wantsForm && rightForm && previousForm?.dataset.room === S.code ? previousForm : null;
   for (const child of [...box.children]) if (child !== courseForm) child.remove();
   const fields = document.createDocumentFragment();
@@ -735,7 +746,7 @@ function renderLobby() {
   }
   box.insertBefore(fields, courseForm);
   if (wantsForm) {
-    const deal = S.gameId === 'klondike';
+    const deal = dealGame;
     const form = courseForm ?? makeCourseCodeForm(S.code, deal);
     const input = form.querySelector('input'), apply = form.querySelector('button');
     const saved = S.settings[deal ? 'deal_code' : 'course_code'] ?? '', previous = input.dataset.saved ?? '';
@@ -749,7 +760,7 @@ function renderLobby() {
     updateCourseCodeButton(form);
     if (!courseForm) box.append(form);
   }
-  $('#defaultsBtn').hidden = !host || ((info.settings || []).every((f) => isDefault(f)) && !(S.gameId === 'klondike' && S.settings.deal_code));
+  $('#defaultsBtn').hidden = !host || ((info.settings || []).every((f) => isDefault(f)) && !(dealGame && S.settings.deal_code));
   $('#lobbyEditorBtn').hidden = !(S.gameId === 'pinball' && window.gnEditor);
   // table size: a Start that says what's missing, and one tap to seat the right number of bots
   const drill = S.gameId === 'putt' && S.settings.course === 'practice' && S.settings.drill && S.settings.drill !== 'full';

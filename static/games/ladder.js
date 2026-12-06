@@ -56,11 +56,11 @@ UI.ladder = (() => {
     const l = S.ladder;
     const left = Math.max(0, l.left - (performance.now() - receivedAt) / 1000);
     const climbing = S.phase === 'playing' && l.stage === 'climb';
-    $('ldBar').style.width = `${climbing ? (left / l.secs) * 100 : 0}%`;
+    $('ldBar').style.width = `${climbing ? (l.practice ? 100 : (left / l.secs) * 100) : 0}%`;   // #2288 practice: no clock
     $('ldBar').parentElement.classList.toggle('last', climbing && left < 10);
     // the last ten seconds tick
     const sec = Math.ceil(left);
-    if (climbing && live() && sec <= 10 && sec > 0 && sec !== lastTick) { lastTick = sec; ctx.sfx('tickfast'); }
+    if (climbing && !l.practice && live() && sec <= 10 && sec > 0 && sec !== lastTick) { lastTick = sec; ctx.sfx('tickfast'); }
   }
 
   // One row of letter tiles; the letter that changed from `prev` is marked, and letters already matching the
@@ -78,7 +78,21 @@ UI.ladder = (() => {
   function render(s, c) {
     S = s; ctx = c; receivedAt = performance.now();
     const l = S.ladder, rv = l.reveal;
-    $('ldRound').textContent = `🧗 Ladder ${l.round}/${l.rounds}`;
+    // #2424 the daily result, ready to copy (no words or paths in it)
+    let share = document.getElementById('ldShare');
+    if (!share) { share = ctx.el('div', 'ld-share'); share.id = 'ldShare'; $('ldScores').after(share); }
+    if (share.dataset.text !== (l.share || '')) {
+      share.dataset.text = l.share || '';
+      share.replaceChildren();
+      if (l.share) {
+        const b = ctx.el('button', 'ghost-btn', '📋 Copy my daily result');
+        b.onclick = async () => { try { await navigator.clipboard.writeText(l.share); ctx.toast?.('Copied!'); } catch { ctx.toast?.(l.share); } };
+        share.append(ctx.el('p', 'hint left', l.share), b);
+      }
+    }
+    $('ldRound').textContent = `🧗 Ladder ${l.round}/${l.rounds}` + (l.practice ? ' · 🧪 Practice: untimed, no score' : '');
+    $('ldPeek').title = l.practice ? 'Show which letter to change next (free in practice)' : 'Show which letter to change next (1 point)';
+    $('ldHint').title = l.practice ? 'Fill in the next step (free in practice)' : 'Fill in the next step (3 points)';
     $('ldPar').textContent = `${l.start} → ${l.target} · par ${l.par}`;
     $('ldInput').maxLength = l.len;
     $('ldInput').placeholder = `${l.len} letters`;
@@ -114,7 +128,7 @@ UI.ladder = (() => {
 
     const steps = l.path.length - 1;
     let note = '';
-    if (rv) note = rv.gained[S.me.id] ? `🏁 +${rv.gained[S.me.id]} this ladder` : l.playing ? '⏰ Not this time.' : '';
+    if (rv) note = rv.gained[S.me.id] > 0 ? `🏁 +${rv.gained[S.me.id]} this ladder` : rv.gained[S.me.id] < 0 ? `⏰ Not this time: ${rv.gained[S.me.id]} for help.` : l.playing ? '⏰ Not this time.' : '';
     else if (l.done) note = `🏁 Done in ${steps} steps! Waiting for the others…`;
     else if (l.playing) note = `${steps} step${steps === 1 ? '' : 's'} so far`;
     $('ldNote').textContent = note;
@@ -124,13 +138,15 @@ UI.ladder = (() => {
       const best = ctx.el('div', 'ld-card');
       best.append(ctx.el('b', '', `🧗 A shortest ladder (${rv.solution.length - 1})`), ctx.el('div', 'ld-line', rv.solution.join(' → ')));
       rev.append(best);
-      for (const [pid, path] of Object.entries(rv.paths)) {
+      // #2260 everyone's climb side by side (yours first), with how each score was made
+      for (const [pid, path] of Object.entries(rv.paths).sort(([a], [b]) => (b === S.me.id) - (a === S.me.id))) {
         const p = ctx.player(pid);
-        if (!p || pid === S.me.id) continue;
+        if (!p) continue;
         const card = ctx.el('div', 'ld-card');
-        const name = ctx.el('b', '', `${p.name}${path[path.length - 1] === l.target ? ` · 🏁 ${path.length - 1}` : ' · ✗'}`);
+        const name = ctx.el('b', '', `${pid === S.me.id ? 'You' : p.name}${path[path.length - 1] === l.target ? ` · 🏁 ${path.length - 1}` : ' · ✗'}`);
         name.style.color = p.color;
         card.append(name, ctx.el('div', 'ld-line', path.join(' → ')));
+        if (rv.why?.[pid]) card.append(ctx.el('div', 'hint left', rv.why[pid].join(' · ')));
         rev.append(card);
       }
     }

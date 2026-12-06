@@ -1,5 +1,15 @@
+// #2408 one-tap moves (a card with exactly one legal place goes there at once) can be turned off on this device
+const nzOneTap = () => { try { return localStorage.getItem('nertz.oneTap') !== '0'; } catch { return true; } };
 UI.nertz = CardTable.screen('nertz', {
+  oneTap: nzOneTap,
   decorate(t, refs, ctx) {
+    const box = refs.hint.parentElement;
+    if (!box.querySelector('.nz-onetap')) {
+      const lab = ctx.el('label', 'check nz-onetap'), cb = ctx.el('input'); cb.type = 'checkbox'; cb.checked = nzOneTap();
+      cb.onchange = () => { try { localStorage.setItem('nertz.oneTap', cb.checked ? '1' : '0'); } catch {} };
+      lab.append(cb, ' ⚡ One-tap moves (only when a card has a single legal place)');
+      box.append(lab);
+    }
     const nertz = refs.rows.children[0];
     nertz?.classList.toggle('nz-near-empty', t.nertzRemaining != null && t.nertzRemaining > 0 && t.nertzRemaining <= 2);
     const panel = refs.hint.parentElement;

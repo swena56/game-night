@@ -29,7 +29,7 @@ UI.ultimate = (() => {
 
   function mount(main, side) {
     main.innerHTML = '<div class="ut"><div class="ut-big" id="utBig"></div><p id="utDestination" class="ut-destination" role="status" aria-live="polite"></p><p id="utHint" class="hint"></p><div id="utUndo" class="row center"></div></div>';
-    side.innerHTML = '<div class="panel"><div id="utSeats"></div><p class="hint left">Where you play in a small board sends your rival to that board on the big grid.</p></div>';
+    side.innerHTML = '<div class="panel"><div id="utSeats"></div><div id="utReview" class="ut-review" hidden></div><p class="hint left">Where you play in a small board sends your rival to that board on the big grid.</p></div>';
     big = $('utBig'); prevCells = null; prevOpen = ''; struck = '';
     for (let b = 0; b < 9; b++) {
       const sb = document.createElement('div'); sb.className = 'ut-small';
@@ -49,9 +49,40 @@ UI.ultimate = (() => {
     }
   }
 
+  // #2365 after the game: step through every move, with the small board's own move list and how it ended
+  let step = null, stepGame = null;
+  function reviewed(u0) {
+    if (S.phase === 'playing' || !u0.trail?.length) { step = null; return u0; }
+    if (stepGame !== S.gameNo) { stepGame = S.gameNo; step = null; }
+    if (step == null) return u0;
+    const m = u0.trail[step - 1];
+    return { ...u0, cells: m.cells, boards: m.boards, last: m.at, legal: [], open: [] };
+  }
+  function reviewBar(u0) {
+    const box = $('utReview'); if (!box) return;
+    box.hidden = S.phase === 'playing' || !u0.trail?.length;
+    if (box.hidden) return;
+    const T = u0.trail, N = T.length, at = step ?? N, m = T[at - 1], b = Math.floor(m.at / 9);
+    const nm = (k) => `${MARK[k]} ${ctx.player(u0.seats[k])?.name ?? '?'}`;
+    const go = (k) => { step = Math.max(1, Math.min(N, k)); if (step === N) step = null; render(S, ctx); };
+    const btn = (label, title, k, off) => { const x = ctx.el('button', 'ghost-btn', label); x.title = title; x.setAttribute('aria-label', title); x.disabled = off; x.onclick = () => go(k); return x; };
+    const seq = T.slice(0, at).filter((t) => Math.floor(t.at / 9) === b).map((t) => `${MARK[t.by]}${t.at % 9 + 1}`).join(' ');
+    let say = `Move ${at} of ${N}: ${nm(m.by)} plays board ${b + 1}, square ${m.at % 9 + 1}.`;
+    if (m.won != null) say += ` Wins board ${b + 1}.`;
+    if (m.star) say += ' ⭐ It was the star board: an extra turn, anywhere.';
+    say += ` Board ${b + 1} so far: ${seq}.`;
+    const won = [0, 1].map((k) => m.boards.filter((v) => v === k).length);
+    say += ` Small boards: ${MARK[0]} ${won[0]} – ${MARK[1]} ${won[1]}.`;
+    if (at === N && u0.endNote) say += ' ' + u0.endNote;
+    const line = ctx.el('p', 'hint left', say); line.setAttribute('aria-live', 'polite');
+    box.replaceChildren(ctx.el('b', '', '🔁 Review'), btn('⏮', 'First move', 1, at === 1), btn('◀', 'Back a move', at - 1, at === 1), btn('▶', 'Forward a move', at + 1, at === N), btn('⏭', 'The end', N, at === N), line);
+    box.onkeydown = (e) => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { e.preventDefault(); go(at + k); } };
+  }
+
   function render(s, c) {
     S = s; ctx = c;
-    const u = S.ultimate, legal = new Set(u.legal), open = new Set(u.open);
+    reviewBar(S.ultimate);
+    const u = reviewed(S.ultimate), legal = new Set(u.legal), open = new Set(u.open);
     const nextName = ctx.player(S.turn)?.name ?? 'Next player';
     const next = S.turn === S.me.id ? 'You' : nextName;
     const forced = u.forced;

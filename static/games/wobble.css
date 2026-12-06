@@ -63,3 +63,14 @@
 .wb-legend { margin-top: 8px; font-size: 13px; }
 .wb-legrow { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .wb-legrow span { opacity: .85; }
+/* #2534 upright the stage runs down to the controls (Kit.fit fill): the hint keeps two lines so it doesn't jump */
+.wb #wbHint { min-height: 2.6em; margin: 6px 0 0; }
+.wb-view button { touch-action: none; }
+.wb-view[hidden] { display: none; }
+/* #1427 fold the gift picker away to look at the tower */
+.wb-peek { float: right; font-size: 12px; padding: 2px 8px; }
+.wb-gift.wb-peeking { background: transparent; box-shadow: none; pointer-events: none; }
+.wb-gift.wb-peeking .wb-picks { display: none; }
+.wb-gift.wb-peeking h3 { pointer-events: auto; background: var(--panel, #222c); border-radius: 10px; padding: 4px 8px; display: inline-block; }
+/* #1436 the tower's state in Pull & Stack */
+.wb-stat { justify-content: space-between; gap: 8px; }

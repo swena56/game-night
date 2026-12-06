@@ -48,7 +48,9 @@ class DartsTests(unittest.TestCase):
         """Pull any darts left on the board, then let the second player's turn time out."""
         if self.match.grabbing is not None:
             self.finish_recap()
-        if self.room.turn == self.players[1].id:
+        for _ in range(6):   # (#1451 a timeout costs one dart; the second in a visit ends it)
+            if self.room.turn != self.players[1].id:
+                break
             self.room.game.on_timeout()
 
     def throw(self, number, multiplier):
@@ -624,6 +626,17 @@ class DartsTests(unittest.TestCase):
         # Out-of-bounds origin is rejected
         with self.assertRaises(GameError):
             self.match.act(p, {"type": "throw", "dx": -0.5, "dy": 0.0, "vx": -2.0, "vy": 0.0, "dartOrigin": [2.0, 0.0]})
+
+    def test_timeout_costs_one_dart_then_the_visit(self):   # #1451
+        self.start("501")
+        me = self.players[0].id
+        self.assertEqual(self.room.turn, me)
+        self.room.game.on_timeout()
+        self.assertEqual((len(self.match.darts), self.match.darts[-1]["label"], self.match.points[0]), (1, "Miss", 501))
+        if self.room.turn != me:   # (the turn comes back after the short pause)
+            self.room.game.on_timeout()
+        self.room.game.on_timeout()
+        self.assertNotEqual(self.room.turn, me)
 
 
 if __name__ == "__main__":

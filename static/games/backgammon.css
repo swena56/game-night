@@ -92,3 +92,8 @@ body.calm .bg-cubeblock.flip { animation: none; }
 #bgRace.threat b { color: #ffb74d; font-weight: 800; }   /* #717 */
 /* landscape: the 3D table is as tall as the room the shell fits (--room, app.js fitRoom) and as wide as the window */
 body.land .bg-3d:not(#_) { aspect-ratio: auto; height: clamp(120px, var(--room), 900px); min-height: 0; max-height: none; }
+/* #1475 the 3D help line fades once you've touched the board */
+.bg-3d-hint { transition: opacity .6s; }
+.bg-3d-hint.gone { opacity: 0; pointer-events: none; }
+.bg-opt { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-top: 8px; }
+.bg-keys { font-size: 12px; margin: 4px 0 0; }

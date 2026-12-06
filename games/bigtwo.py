@@ -385,7 +385,10 @@ class BigTwo(CardGame):
              "scores": {"title": "Penalty points", "rows": [{"seat": k, "value": self.scores[k]} for k in sorted(range(self.n), key=lambda k: self.scores[k])],
                         "hint": f"Round {self.round} of {self.s['rounds']}. {'♠ < ♣ < ♦ < ♥' if self.tl() else '♦ < ♣ < ♥ < ♠'}. Lowest total wins."}}
         if i is not None and self.stage == "play" and self.room.turn == p.id:
-            t["pick"] = {"act": "play", "min": 1, "max": 13 if self.tl() else 5, "label": "Play"}
+            t["pick"] = {"act": "play", "min": 1, "max": 13 if self.tl() else 5, "label": "Play",
+                         # #2234 what the browser needs to name a picked combination and say if it beats the table
+                         "check": {"rules": "tienlen" if self.tl() else "bigtwo", "beat": lp[1] if lp else None,
+                                   "must": self.opening if self.first else None}}
             if lp:
                 t["buttons"] = [{"label": "✋ Pass", "a": {"type": "pass"}}]
                 t["note"] = f"Beat the {self.D(lp[1]).split(':')[0]} with {len(lp[1])} card{'s' if len(lp[1]) > 1 else ''}, or pass."

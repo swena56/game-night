@@ -10,6 +10,7 @@
 UI.tide = (() => {
   let S, ctx, V = null, gl = null, flat = null, raf = 0, ro = null, tool = 'wall', gotAt = 0, all = false;
   let disp = [], dispKey = '', test = false, cursor = null, hover = null, prevMine = null, tallied = '', nextGull = 0;
+  let focus = null, kcur = null, clearAsk = null, keyFn = null, lastStage = '';
   const impactTimers = new Set();
   const scheduleImpact = (fn, delay) => {
     const timer = setTimeout(() => { impactTimers.delete(timer); fn(); }, delay);
@@ -22,7 +23,7 @@ UI.tide = (() => {
   const STEP = 0.09;    // … then a square every this long
 
   function mount(main, side) {
-    V = null; gl = null; flat = null; lastWave = -2; lastClock = 0; tool = 'wall'; all = false; disp = []; dispKey = ''; test = false; cursor = null; hover = null; prevMine = null; tallied = '';
+    V = null; gl = null; flat = null; lastWave = -2; lastClock = 0; tool = 'wall'; all = false; disp = []; dispKey = ''; test = false; cursor = null; hover = null; prevMine = null; tallied = ''; focus = null; kcur = null; clearAsk = null; lastStage = '';
     main.innerHTML = `<div class="tc"><div class="tc-stage" id="tcStage">
         <div class="tc-hud"><span id="tcTide"></span><span id="tcClock"></span></div>
         <div class="tc-goal" id="tcGoal"></div>
@@ -34,16 +35,38 @@ UI.tide = (() => {
         <button class="tc-all" id="tcAll" title="See every beach">👀 All</button>
       </div>
       <div class="tc-tools" id="tcTools">${TOOLS.map(([k, ic, nm, cost]) => `<button data-t="${k}" title="${nm}"><b>${ic}</b><small>${nm}${cost ? ` ${cost}` : ''}</small></button>`).join('')}
-        <span class="tc-sand" id="tcSand"></span><button class="tc-test" id="tcTest" title="Show where the biggest wave would reach">🔍 Test</button><button class="primary tc-ready" id="tcReady">✅ Ready</button></div>
+        <span class="tc-sand" id="tcSand"></span><button class="tc-test" id="tcTest" title="Roll all five forecast waves over your beach as it stands">🔍 Test</button><button class="tc-reset" id="tcReset" title="Take back everything you built this tide">↩️ Reset</button><button class="primary tc-ready" id="tcReady">✅ Ready</button></div>
       <p id="tcHint" class="hint"></p></div>`;
     side.innerHTML = '<div class="panel"><h3>🏖️ Beaches</h3><div id="tcRace"></div><p class="hint left">Tap a tool, then squares of your beach. 🗼 on a wall or tower piles it higher (up to 4); 🚩 goes on a tower 2+ high. Three walls/towers side by side make a 🧱 rampart (braced: harder to wear), three moats a channel (soaks 2 waves). Tap something you built this tide to take it back; a newly placed flag comes off first. 🔍 Test shows where the biggest wave would reach. Each wave your keep stands scores 6, its strength left scores too, shells and flags 3, every piece still standing 1 (2 in a rampart), and the 🎯 goal 8.</p></div><div class="panel tc-recap" id="tcRecap" hidden><h3 id="tcRecapTitle">🌊 Last tide report</h3><div id="tcRecapRows"></div></div>';
     $('tcTools').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'tcReady') return ctx.act('done').then(() => SN.ready()).catch((er) => ctx.toast?.(er?.message || 'Not now.'));
       if (b.id === 'tcTest') { test = !test; renderSide(); return; }
+      if (b.id === 'tcReset') return ctx.act('reset').then(() => { SN.scoop(); ctx.toast?.('↩️ Took back everything from this tide.'); }).catch((er) => ctx.toast?.(er?.message || 'Not now.'));
       tool = b.dataset.t; SN.tool(); renderSide();
     });
-    $('tcAll').addEventListener('click', () => { all = !all; $('tcAll').classList.toggle('on', all); });
+    $('tcAll').addEventListener('click', () => { all = !all; focus = null; $('tcAll').classList.toggle('on', all); });
+    // #1390 tap a beach in the list to look at it (tap yours to come home)
+    side.querySelector('#tcRace').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-seat]'); if (!row || !V) return;
+      const i = +row.dataset.seat; focus = i === V.me ? null : i; all = false; $('tcAll').classList.remove('on'); renderSide();
+    });
+    // #1383 arrows move a square cursor, Enter / Space places, 1–6 pick the tool, Backspace takes back
+    keyFn = (e) => {
+      if (!V || V.me == null || e.target.closest?.('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const sand = sandbagging();
+      if (!building() && !sand) return;
+      const n = +e.key;
+      if (n >= 1 && n <= TOOLS.length && building()) { tool = TOOLS[n - 1][0]; SN.tool(); renderSide(); e.preventDefault(); return; }
+      const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+      if (d) {
+        kcur = kcur ? { r: Math.max(0, Math.min(G().rows - 1, kcur.r + d[0])), c: Math.max(0, Math.min(G().cols - 1, kcur.c + d[1])) } : { r: G().keepRow - 1, c: V.plots[V.me]?.keep ?? 3 };
+        hover = { ...kcur, at: performance.now() }; e.preventDefault(); return;
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && kcur) { tap(kcur.r, kcur.c); hover = { ...kcur, at: performance.now() }; e.preventDefault(); }
+      else if ((e.key === 'Backspace' || e.key === 'Delete') && kcur && building()) { ctx.act('clear', { r: kcur.r, c: kcur.c }).then(() => SN.scoop()).catch((er) => { SN.nope(); ctx.toast?.(er?.message || 'Nothing to take back.'); }); e.preventDefault(); }
+    };
+    window.addEventListener('keydown', keyFn);
     const stage = $('tcStage');
     Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('click', (e) => {
@@ -52,7 +75,7 @@ UI.tide = (() => {
       if (hit) tap(hit[0], hit[1]);
     });
     // the ghost: where the tool would go (a mouse hovering, or a finger down before it lifts)
-    const aim = (e) => { if (!building() || e.target.closest?.('button')) { hover = null; return; } const h = (gl || flat)?.pick(e.clientX, e.clientY); hover = h ? { r: h[0], c: h[1], at: performance.now() } : null; };
+    const aim = (e) => { if ((!building() && !sandbagging()) || e.target.closest?.('button')) { hover = null; return; } const h = (gl || flat)?.pick(e.clientX, e.clientY); hover = h ? { r: h[0], c: h[1], at: performance.now() } : null; };
     stage.addEventListener('pointermove', aim);
     stage.addEventListener('pointerdown', aim);
     stage.addEventListener('pointerleave', () => { hover = null; });
@@ -65,13 +88,16 @@ UI.tide = (() => {
   }
   const revive = (stage) => ({ build: () => (gl = make3d(stage)), flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } });
 
-  function unmount() { cancelAnimationFrame(raf); ro?.disconnect(); for (const timer of impactTimers) clearTimeout(timer); impactTimers.clear(); gl?.dispose(); gl = null; flat = null; V = null; window.Snd?.bed('tide.surf').set(0); }
+  function unmount() { cancelAnimationFrame(raf); ro?.disconnect(); if (keyFn) window.removeEventListener('keydown', keyFn); keyFn = null; for (const timer of impactTimers) clearTimeout(timer); impactTimers.clear(); gl?.dispose(); gl = null; flat = null; V = null; window.Snd?.bed('tide.surf').set(0); }
 
   const G = () => V.geo;
   const me = () => V?.me;
   const colorOf = (i) => ctx.player(V.seats[i])?.color ?? '#888';
   const nameOf = (i) => ctx.player(V.seats[i])?.name ?? '?';
   const building = () => S?.phase === 'playing' && V?.stage === 'build' && V.me != null;
+  const sandbagging = () => S?.phase === 'playing' && V?.stage === 'tide' && V.me != null && (V.patches?.[V.me] || 0) > 0;
+  // can an emergency sandbag go on (r, c)? (games/tide.py patch)
+  const canBag = (r, c) => { const p = V.plots[V.me]; if (!p || (r === G().keepRow && c === p.keep)) return false; const cell = p.g[r][c]; return !cell || (HT(cell[0]) && cell[1] < (G().maxH || 4)); };
   const HT = (k) => k === 'wall' || k === 'tower';
   const flagSet = (p) => new Set((p?.flags || []).map(([r, c]) => `${r},${c}`));
 
@@ -100,7 +126,16 @@ UI.tide = (() => {
     let p;
     cursor = { r, c, at: performance.now() }; hover = null;
     if (tool === 'keep') p = ctx.act('keep', { r, c });
-    else if (cell && placed && !add) p = ctx.act('clear', { r, c }).then(() => { SN.scoop(); (gl || flat)?.puff?.(r, c, 6); });
+    else if (cell && placed && !add) {
+      // #1384 a stack 2+ high (or a flag) comes back only on a second tap
+      const k = `${r},${c}`, big = (HT(cell[0]) && cell[1] >= 2) || flagSet(mine).has(k);
+      if (big && !(clearAsk && clearAsk.k === k && performance.now() - clearAsk.at < 2500)) {
+        clearAsk = { k, at: performance.now() }; SN.tool();
+        say(flagSet(mine).has(k) ? '↩️ Tap again to take the flag back' : `↩️ Tap again to take back this ${cell[1]}-high tower`); return;
+      }
+      clearAsk = null;
+      p = ctx.act('clear', { r, c }).then(() => { SN.scoop(); (gl || flat)?.puff?.(r, c, 6); });
+    }
     else p = ctx.act('build', { r, c, item: tool });
     p.then(() => { ctx.buzz?.(tool === 'tower' ? 14 : 8); }).catch((e) => { SN.nope(); ctx.toast?.(e?.message || 'Not there.'); });
   }
@@ -108,6 +143,9 @@ UI.tide = (() => {
   // ---------- state
   function render(s, c) {
     S = s; ctx = c; V = s.tide; gotAt = performance.now();
+    if (V.stage === 'build' && lastStage && lastStage !== 'build') { for (const timer of impactTimers) clearTimeout(timer); impactTimers.clear(); }   // #1396
+    lastStage = V.stage;
+    if (focus != null && !V.seats[focus]) focus = null;
     if (!gl && !flat && window.THREE && $('tcStage')) GL3.revive($('tcStage'), revive($('tcStage')));
     if (V.stage === 'build') noticeBuild();
     else prevMine = null;
@@ -164,7 +202,7 @@ UI.tide = (() => {
     const t = tideT(now), wt = G().waveT;
     if ((V.stage !== 'tide' && V.stage !== 'between') || !V.before) { const k = `v${V.tide}${V.stage}${JSON.stringify(V.plots)}`; if (k !== dispKey) { dispKey = k; disp = V.plots.map((p) => p && clone(p)); } return disp; }
     const upto = Math.max(0, Math.min(G().waves, Math.floor((t - wt * 0.55) / wt) + 1));   // waves whose wear has happened
-    const k = `t${V.tide}:${upto}`;
+    const k = `t${V.tide}:${upto}:${(V.patches || []).join()}:${(V.result || []).map((x) => x?.pts ?? '').join()}`;
     if (k !== dispKey) {
       dispKey = k;
       disp = V.before.map((p, i) => {
@@ -188,29 +226,44 @@ UI.tide = (() => {
   // #157 🔍 Test: the biggest wave of the forecast rolled up my beach as it stands now (games/tide.py run_tide, one
   // wave): the squares it reaches with their force, what it would wear and what the keep would lose
   function testWave(p) {
-    const g0 = G(), C = g0.cols, R = g0.rows, hi = Math.max(...V.waves), st = V.storm;
-    const wIdx = st && V.waves[st.wave] >= hi ? st.wave : V.waves.indexOf(hi);
-    const F = V.waves[wIdx], best = new Map(), wet = [], hits = [], br = bracedSet(p.g);
-    let front = [], keepF = 0;
-    if (st && st.wave === wIdx) {
-      const sc = st.side === 'left' ? 0 : C - 1;
-      for (let r = 0; r < R; r++) front.push([r, sc, F]);
-    } else {
-      for (let c = 0; c < C; c++) front.push([0, c, F]);
-    }
-    while (front.length) {
-      front.sort((a, b) => b[2] - a[2]);
-      const [r, c, f] = front.shift(), k = `${r},${c}`;
-      if ((best.get(k) ?? 0) >= f) continue;
-      best.set(k, f);
-      if (r === g0.keepRow && c === p.keep) { keepF = Math.max(keepF, f); continue; }
-      const cell = p.g[r][c];
-      if (cell && HT(cell[0]) && cell[1] > 0) { hits.push([r, c, f, wearOf(f, cell[1], br.has(k))]); continue; }
-      if (cell && cell[0] === 'moat') continue;
-      wet.push([r, c, f]);
-      if (f - 1 >= 1) for (const [dr, dc] of [[1, 0], [0, 1], [0, -1], [-1, 0]]) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < R && cc >= 0 && cc < C && (best.get(`${rr},${cc}`) ?? 0) < f - 1) front.push([rr, cc, f - 1]); }
-    }
-    return { F, wet, hits, keepF, dmg: Math.floor((keepF + 1) / 3) };
+    // #1389 every wave of the forecast in order, as games/tide.py run_tide rolls them: moats soak until full
+    // (a channel twice), pieces wear wave by wave, the keep loses strength each time. Returns the squares any wave
+    // wet (at its strongest), each piece's worst hit with the levels it would lose in all, and the keep's total loss.
+    const g0 = G(), C = g0.cols, R = g0.rows, st = V.storm, hpMax = g0.keepHp ?? 10;
+    const g = p.g.map((row) => row.map((c) => (c ? [c[0], c[1]] : null)));
+    const chan = new Set(runsOf(g, ['moat']).flat().map(([r, c]) => `${r},${c}`)), filled = new Map();
+    const wetAll = new Map(), hitAll = new Map();
+    let keepF = 0, dmg = 0, hp = hpMax, soaked = 0;
+    V.waves.forEach((F, w) => {
+      const best = new Map(), front = [], hits = new Map();
+      let kf = 0;
+      if (st && st.wave === w) { const sc = st.side === 'left' ? 0 : C - 1; for (let r = 0; r < R; r++) front.push([r, sc, F]); }
+      else for (let c = 0; c < C; c++) front.push([0, c, F]);
+      while (front.length) {
+        front.sort((a, b) => b[2] - a[2]);
+        const [r, c, f] = front.shift(), k = `${r},${c}`;
+        if ((best.get(k) ?? 0) >= f) continue;
+        best.set(k, f);
+        if (r === g0.keepRow && c === p.keep) { kf = Math.max(kf, f); continue; }
+        const cell = g[r][c];
+        if (cell && HT(cell[0]) && cell[1] > 0) { hits.set(k, Math.max(hits.get(k) ?? 0, f)); continue; }
+        if (cell && cell[0] === 'moat' && (filled.get(k) ?? 0) < (chan.has(k) ? 2 : 1)) { filled.set(k, (filled.get(k) ?? 0) + 1); soaked++; continue; }
+        wetAll.set(k, Math.max(wetAll.get(k) ?? 0, f));
+        if (cell && cell[0] === 'shell') g[r][c] = null;
+        if (f - 1 >= 1) for (const [dr, dc] of [[1, 0], [0, 1], [0, -1], [-1, 0]]) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < R && cc >= 0 && cc < C && (best.get(`${rr},${cc}`) ?? 0) < f - 1) front.push([rr, cc, f - 1]); }
+      }
+      const br = bracedSet(g);
+      for (const [k, f] of hits) {
+        const [r, c] = k.split(',').map(Number), cell = g[r][c], lost = wearOf(f, cell[1], br.has(k));
+        const was = hitAll.get(k) || [r, c, 0, 0];
+        hitAll.set(k, [r, c, Math.max(was[2], f), was[3] + lost]);
+        if (lost) { cell[1] -= lost; if (cell[1] <= 0) g[r][c] = null; else cell[0] = cell[1] >= 2 ? 'tower' : 'wall'; }
+      }
+      const d = hp > 0 ? Math.min(hp, Math.floor((kf + 1) / 3)) : 0;
+      hp -= d; dmg += d; keepF = Math.max(keepF, kf);
+    });
+    const wet = [...wetAll].map(([k, f]) => [...k.split(',').map(Number), f]);
+    return { F: Math.max(...V.waves), wet, hits: [...hitAll.values()], keepF, dmg, soaked, all: true };
   }
   // (games/tide.py wear: a level when it hits WEAR harder, +BRACE in a rampart)
   const wearOf = (f, h, braced) => (h > 0 && f - h - (G().wear ?? 4) - (braced ? G().brace ?? 1 : 0) >= 0 ? 1 : 0);
@@ -222,6 +275,10 @@ UI.tide = (() => {
     const n = { towers: cells.filter((x) => x[0] === 'tower' && x[1] >= 2).length, rampart: Math.max(0, ...runsOf(g, ['wall', 'tower']).map((x) => x.length)),
       shells: cells.filter((x) => x[0] === 'shell').length, flags: (p.flags || []).length }[gl0[0]];
     const need = { towers: 3, rampart: 4, shells: 2, flags: 2 }[gl0[0]];
+    if (gl0[0] === 'dry' || gl0[0] === 'moats') {   // #1393 judged by the 🔍 Test roll of all five waves
+      const tw = testWave(p);
+      return gl0[0] === 'dry' ? (tw.keepF ? (tw.dmg ? ` · test: keep loses ${tw.dmg}` : ' · test: a harmless trickle ✓') : ' · test: dry ✓') : ` · test ${Math.min(3, tw.soaked)}/3`;
+    }
     return n == null ? '' : ` ${Math.min(n, need)}/${need}`;
   }
 
@@ -230,7 +287,8 @@ UI.tide = (() => {
     box.innerHTML = '';
     const order = V.seats.map((_, i) => i).sort((a, b) => V.points[b] - V.points[a]);
     for (const i of order) {
-      const p = ctx.player(V.seats[i]), row = ctx.el('div', 'seat-row lr-row' + (p && !p.eliminated ? '' : ' out'));
+      const p = ctx.player(V.seats[i]), row = ctx.el('div', 'seat-row lr-row tc-seat' + (p && !p.eliminated ? '' : ' out') + (focus === i ? ' tc-focus' : ''));
+      row.dataset.seat = i; row.title = i === V.me ? 'Look at your beach' : `Look at ${nameOf(i)}'s beach`;
       const dot = ctx.el('span', 'mini-disc'); dot.style.background = colorOf(i);
       const res = V.result?.[i], st = V.stage === 'build' ? (V.ready[i] ? '✅' : '🛠️') : res ? `🏰 ${res.survived}/${G().waves}${res.hp != null ? ` ❤${res.hp}` : ''}${res.parts?.goal ? ' 🎯' : ''}` : '';
       row.append(dot, ctx.el('span', 'grow', `${nameOf(i)}${i === V.me ? ' (you)' : ''}`), ctx.el('span', 'tc-st', st), ctx.el('b', '', `${V.points[i]}`));
@@ -251,9 +309,11 @@ UI.tide = (() => {
       ? '🪨 Sandbag ready: tap a square!'
       : V.me != null ? `🪣 ${V.left[V.me]}/${V.sand}` : '';
     $('tcSand').classList.toggle('tc-low', V.me != null && V.left[V.me] <= 2);
-    $('tcReady').disabled = !b || V.ready[V.me];
+    const between = S.phase === 'playing' && V.stage === 'between' && V.me != null;   // #2102 skip the rest of the tally
+    $('tcReady').disabled = between ? !!V.skipped?.[V.me] : (!b || V.ready[V.me]);
+    $('tcReset').disabled = !b || !(V.placed || []).length;
     $('tcTest').disabled = !b; $('tcTest').classList.toggle('on', b && test);
-    $('tcReady').textContent = V.me != null && V.ready[V.me] ? '✅ Ready!' : '✅ Ready';
+    $('tcReady').textContent = between ? (V.skipped?.[V.me] ? '⏭ Waiting…' : '⏭ Next tide') : V.me != null && V.ready[V.me] ? '✅ Ready!' : '✅ Ready';
     $('tcTide').textContent = `🌊 Tide ${V.tide} / ${V.tides}`;
     const mineRes = V.result?.[V.me];
     $('tcGoal').textContent = V.goal ? `🎯 ${V.goal[1]}${V.stage === 'build' ? goalNow() : mineRes?.parts ? (mineRes.parts.goal ? ' ✓' : ' ✗') : ''}` : '';
@@ -271,7 +331,7 @@ UI.tide = (() => {
     $('tcHint').textContent = !b ? (V.stage === 'tide' ? 'Here come the waves…' : V.stage === 'between' ? 'The tide goes out…' : '')
       : tool === 'keep' ? (V.moved[V.me] ? 'You moved your keep this tide (you can move it back).' : 'Tap a back-row square to move your keep (once a tide).')
       : tool === 'flag' ? 'Tap a tower 2+ high to fly a flag: +3 every tide its tower isn\'t worn.'
-      : test && V.plots[V.me] ? (() => { const tw = testWave(V.plots[V.me]), worn = tw.hits.filter((h) => h[3]).length; return `🔍 The ${tw.F} wave: ${tw.keepF ? (tw.dmg ? `your keep loses ${tw.dmg} of ${G().keepHp}` : 'a trickle reaches your keep (no harm)') : 'your keep stays dry'}${worn ? `, ${worn} piece${worn > 1 ? 's' : ''} worn` : ''}.`; })()
+      : test && V.plots[V.me] ? (() => { const tw = testWave(V.plots[V.me]), worn = tw.hits.filter((h) => h[3]).length; return `🔍 All ${V.waves.length} waves: ${tw.keepF ? (tw.dmg ? `your keep loses ${tw.dmg} of ${G().keepHp}` : 'a trickle reaches your keep (no harm)') : 'your keep stays dry'}${worn ? `, ${worn} piece${worn > 1 ? 's' : ''} worn` : ''}${tw.soaked ? `, moats soak ${tw.soaked}` : ''}.`; })()
       : st ? `⛈️ Storm tide: wave ${st.wave + 1} (${V.waves[st.wave]}) comes from the ${st.side} side!`
       : `The waves swell to the big one. A wave wears a piece a level when it hits ${G().wear ?? 4} harder than it's tall (${(G().wear ?? 4) + (G().brace ?? 1)} in a 🧱 rampart of 3+).`;
     if (V.stage === 'build') { $('tcTally').hidden = true; tallied = ''; }
@@ -339,14 +399,14 @@ UI.tide = (() => {
     }
     spots.push([G().keepRow, p.keep, `🏰+${parts.waves + parts.keep}`, 'tc-fl-keep']);
     const gap = Math.min(160, 2400 / Math.max(1, spots.length));
-    spots.forEach(([r, c, text, cls], k) => setTimeout(() => { if (V.stage === 'build') return; floater(i, r, c, text, cls, 0.9); SN.tick(k); (gl || flat)?.sparkle?.(i, r, c); }, 300 + k * gap));
+    spots.forEach(([r, c, text, cls], k) => scheduleImpact(() => { if (!V || V.stage === 'build') return; floater(i, r, c, text, cls, 0.9); SN.tick(k); (gl || flat)?.sparkle?.(i, r, c); }, 300 + k * gap));
     const rows = [
       ['🌊', `Waves stood ${res.survived}/${G().waves}`, parts.waves], ['❤️', 'Keep strength', parts.keep],
       ['🧱', 'Pieces standing', parts.standing], ['🛡️', 'In a rampart', parts.rampart], ['🚩', 'Flags flying', parts.flags], ['🐚', 'Shells left', parts.shells],
       ['🎯', V.goal ? V.goal[1] : 'Goal', parts.goal],
     ].filter(([, , v], k) => v || k < 2);
-    setTimeout(() => {
-      const box = $('tcTally'); if (!box || V.stage === 'build') return;
+    scheduleImpact(() => {
+      const box = $('tcTally'); if (!box || !V || V.stage === 'build') return;
       box.innerHTML = `<b class="tc-tl-h">Tide ${V.tide} for you</b>${rows.map(([ic, nm, v]) => `<div><span>${ic} ${nm}</span><b>+${v}</b></div>`).join('')}<div class="tc-tl-sum"><span>Total</span><b>${res.pts}</b></div>`;
       box.hidden = false; box.classList.remove('tc-tally-in'); void box.offsetWidth; box.classList.add('tc-tally-in');
       if (parts.goal) { SN.fanfare(); pop(`🎯 Goal! +${parts.goal}`, 1500, 'tc-pop-goal'); } else SN.combo(2);
@@ -366,6 +426,7 @@ UI.tide = (() => {
     fanfare: () => snd((t, K) => { const d = K.at({ room: 'outdoor', send: 0.7 }); [523, 659, 784, 1047, 784, 1047].forEach((f, k) => K.mode(d, t + k * 0.09, f, 0.09, k === 5 ? 0.6 : 0.2, { type: 'triangle' })); }),
     ready: () => snd((t, K, d) => { K.mode(d, t, 784, 0.07, 0.2, { type: 'triangle' }); K.mode(d, t + 0.08, 1175, 0.07, 0.3, { type: 'triangle' }); }),
     held: () => snd((t, K, d) => { K.mode(d, t, 180, 0.12, 0.12, { f1: 140 }); }),
+    soak: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 700, f1: 260, q: 1.2, vol: 0.12, tau: 0.12, dur: 0.35, buf: 'brown' }); K.mode(d, t + 0.05, 420, 0.06, 0.12, { f1: 260, type: 'sine' }); }),
     swell: () => snd((t, K, d) => { K.burst(d, t, { type: 'lowpass', f: 200, f1: 900, q: 0.5, vol: 0.28, tau: 0.6, dur: 1.4, attack: 1.0, buf: 'brown' }); }),
     wave: (big) => snd((t, K, d) => { K.burst(d, t, { type: 'lowpass', f: 300, f1: 1400, q: 0.5, vol: big ? 0.5 : 0.32, tau: 0.35, dur: 1.5, attack: 0.5, buf: 'brown' }); K.burst(d, t + 0.6, { type: 'highpass', f: 2500, q: 0.5, vol: 0.06, tau: 0.3, dur: 1.0 }); }),
     crumble: () => snd((t, K, d) => { for (let n = 0; n < 6; n++) K.burst(d, t + n * K.R(0.03, 0.06), { type: 'lowpass', f: K.R(400, 900), q: 0.8, vol: 0.12, tau: 0.03, buf: 'brown' }); }),
@@ -385,7 +446,7 @@ UI.tide = (() => {
     if (!V) return;
     const plots = shownPlots(now);
     (gl || flat)?.draw(now, plots);
-    window.Snd?.bed('tide.surf', surfBed).set(S.phase === 'playing' ? 1 : 0);
+    window.Snd?.bed('tide.surf', surfBed).set(S.phase === 'playing' ? (V.stage === 'tide' ? 2.2 : V.stage === 'build' ? 0.6 : 1) : 0);
     if (S.phase === 'playing' && now > nextGull) { if (nextGull) SN.gull(); nextGull = now + 9000 + Math.random() * 14000; }
     // a wave's moments: the swell out at sea, its roar as it comes in, crumbles and keeps falling, and what held
     const t = tideT(now), wt = G().waveT, nW = G().waves;
@@ -410,6 +471,10 @@ UI.tide = (() => {
           const held = mine.hit.filter((h) => !h[3] && h[2] >= 3).slice(0, 3);
           held.forEach(([r, c], k) => scheduleImpact(() => { if (V?.stage === 'tide' && V.tide === tide && V.me === seat) floater(seat, r, c, '💪', 'tc-fl-held', 0.9); }, k * 90));
           if (held.length) SN.held();
+          // #1395 moats drinking the wave; #2114 shells it carried off
+          if (mine.soak.length) { SN.soak(); mine.soak.slice(0, 3).forEach(([r, c], k) => scheduleImpact(() => { if (V?.stage === 'tide' && V.tide === tide) floater(seat, r, c, '💧 soaked', 'tc-fl-soak', 0.4); }, 60 + k * 90)); }
+          if (mine.washed?.length) { SN.scoop(); mine.washed.forEach(([r, c]) => { floater(seat, r, c, `−🐚`, 'tc-fl-washed', 0.3); gl?.splashAt?.(seat, r, c); }); }
+          markChips();
           const prev = w ? V.result[V.me].waves[w - 1].hp : G().keepHp;
           if (prev > 0 && mine.hp <= 0) { SN.keep(); ctx.buzz?.([80, 40, 120]); pop('💥 Your keep is washed away!', 2000, 'tc-pop-bad'); gl?.shake(0.25); }
           else if (mine.hp > 0 && mine.dmg > 0) { ctx.buzz?.(40); pop(`🏰 −${mine.dmg} strength · still standing +${G().wavePts}`, 1400); }
@@ -418,10 +483,13 @@ UI.tide = (() => {
       } else wb && (wb.hidden = true);
       lastWave = w;
       for (const el of document.querySelectorAll('#tcFore .tc-w')) el.classList.toggle('now', +el.dataset.k === w);
+      if (V.stage === 'between') markChips();
     }
     if (V.stage === 'between') tally();
     const left = Math.max(0, V.timeLeft - (now - gotAt) / 1000);
-    $('tcClock').textContent = V.stage === 'build' && S.phase === 'playing' ? `⏱ ${Math.ceil(left)}s` : '';
+    const myHp = V.me != null ? plots[V.me]?.hp : null;
+    $('tcClock').textContent = V.stage === 'build' && S.phase === 'playing' ? `⏱ ${Math.ceil(left)}s`
+      : (V.stage === 'tide' || V.stage === 'between') && myHp != null ? (plots[V.me]?.fallen ? '🏰 fallen' : `🏰 ${myHp}/${G().keepHp ?? 10}`) : '';
     $('tcClock').classList.toggle('tc-hurry', V.stage === 'build' && left <= 10);
     const c = Math.ceil(left);
     if (V.stage === 'build' && c !== lastClock && c <= 5 && c > 0) ctx.sfx?.('tick');
@@ -429,13 +497,43 @@ UI.tide = (() => {
     $('tcAll').hidden = V.seats.length < 2;
   }
 
+  // #1394 the forecast chips of waves that have hit: what each did to my beach
+  function markChips() {
+    const res = V?.result?.[V.me]; if (!res) return;
+    const t = tideT(performance.now()), wt = G().waveT;
+    for (const el of document.querySelectorAll('#tcFore .tc-w')) {
+      const k = +el.dataset.k, wave = res.waves[k];
+      if (!wave || (V.stage === 'tide' && t < (k + 0.55) * wt)) continue;
+      const worn = wave.hit.filter((h) => h[3]).length;
+      const note = wave.dmg ? `🏰−${wave.dmg}` : worn ? `🧱−${worn}` : '✓';
+      if (el.dataset.note === note) continue;
+      el.dataset.note = note; el.classList.add('tc-hit', wave.dmg ? 'tc-hurt' : worn ? 'tc-worn' : 'tc-held');
+      el.title = `Wave ${k + 1}: ${wave.dmg ? `keep −${wave.dmg}` : 'keep dry'}${worn ? `, ${worn} worn` : ''}${wave.soak.length ? `, ${wave.soak.length} soaked` : ''}`;
+      el.setAttribute('aria-label', el.title);
+    }
+  }
+
   // the build ghost and the squares the tool can go on (flag / keep): [{r, c, ok}] for my beach
   function ghostOf(now) {
-    if (!building()) return null;
     const h = hover && now - hover.at < 6000 ? hover : null;
-    return h ? { r: h.r, c: h.c, ok: canPlace(h.r, h.c, tool), tool } : null;
+    if (h && sandbagging()) { const cell = V.plots[V.me]?.g[h.r][h.c]; return { r: h.r, c: h.c, ok: canBag(h.r, h.c), tool: cell && HT(cell[0]) ? 'tower' : 'wall', bag: true }; }
+    if (!building() || !h) return null;
+    const ok = canPlace(h.r, h.c, tool);
+    return { r: h.r, c: h.c, ok, tool, link: ok && linkOf(h.r, h.c, tool) };
+  }
+  // #2115 would this piece make (or lengthen) a rampart or a moat channel?
+  function linkOf(r, c, item) {
+    if (item !== 'wall' && item !== 'tower' && item !== 'moat') return '';
+    const p = V.plots[V.me], kinds = item === 'moat' ? ['moat'] : ['wall', 'tower'];
+    const g = p.g.map((row) => row.map((x) => (x ? [...x] : null)));
+    const len = (gg) => Math.max(0, ...runsOf(gg, kinds).filter((run) => run.some(([rr, cc]) => rr === r && cc === c)).map((x) => x.length));
+    const before = len(g);
+    g[r][c] = g[r][c] ? [g[r][c][0] === 'wall' ? 'tower' : g[r][c][0], g[r][c][1] + 1] : [item, 1];
+    const after = len(g);
+    return after > before ? (item === 'moat' ? 'channel' : 'rampart') : '';
   }
   function targets() {
+    if (sandbagging()) { const out = []; for (let r = 0; r < G().rows; r++) for (let c = 0; c < G().cols; c++) if (canBag(r, c) && V.plots[V.me]?.g[r][c]) out.push([r, c]); return out; }
     if (!building() || (tool !== 'flag' && tool !== 'keep')) return [];
     const out = [];
     for (let r = 0; r < G().rows; r++) for (let c = 0; c < G().cols; c++) if (canPlace(r, c, tool) && !(tool === 'keep' && c === V.plots[V.me]?.keep)) out.push([r, c]);
@@ -572,12 +670,17 @@ UI.tide = (() => {
     const towerGeo = new T.CylinderGeometry(0.36, 0.44, 0.95, 14), towerTop = new T.CylinderGeometry(0.4, 0.36, 0.14, 14);
     const shellGeo = new T.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), moatGeo = new T.BoxGeometry(0.86, 0.04, 0.86);
     const bandGeo = new T.CylinderGeometry(0.41, 0.41, 0.05, 14), bandMat = new T.MeshStandardMaterial({ color: 0xd2a35e, roughness: 0.95 });
+    // #2106 a darker band per level (2, 3, 4 high read apart at a glance), crenels on the tall ones
+    const bandMats = [0xc08a48, 0x9c6430, 0x7a4420].map((c) => new T.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+    // #1380 moat channels joined by a water trench; #2109 a sand plate under what you built this tide
+    const trenchGeo = new T.BoxGeometry(0.3, 0.03, 0.5), trenchMat = new T.MeshStandardMaterial({ color: 0x2a8fb0, roughness: 0.3 });
+    const plateGeo = new T.PlaneGeometry(0.96, 0.96), plateMat = new T.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.45, depthWrite: false });
     const poleGeo = new T.CylinderGeometry(0.018, 0.018, 0.55, 6), flagGeo = new T.PlaneGeometry(0.34, 0.2), weedGeo = new T.PlaneGeometry(0.1, 0.32);
-    const shared = new Set([wallGeo, crenGeo, linkGeo, towerGeo, towerTop, shellGeo, moatGeo, bandGeo, poleGeo, flagGeo, weedGeo, wallMat, towerMat, moatMat, waterMat, shellMat, bandMat, weedMat, poleMat]);
+    const shared = new Set([wallGeo, crenGeo, linkGeo, towerGeo, towerTop, shellGeo, moatGeo, bandGeo, poleGeo, flagGeo, weedGeo, wallMat, towerMat, moatMat, waterMat, shellMat, bandMat, weedMat, poleMat, ...bandMats, trenchGeo, trenchMat, plateGeo, plateMat]);
     const flagMats = V.seats.map((_, i) => new T.MeshStandardMaterial({ color: colorOf(i), side: T.DoubleSide, roughness: 0.6 }));
     flagMats.forEach((m) => shared.add(m));
     const plots3 = [];
-    for (let i = 0; i < n; i++) { const grp = new T.Group(); scene.add(grp); plots3.push({ grp, key: '', prev: null, born: new Map(), flags: [] }); }
+    for (let i = 0; i < n; i++) { const grp = new T.Group(); scene.add(grp); plots3.push({ grp, key: '', prev: null, born: new Map(), worn: new Map(), flags: [] }); }
     function keepModel(col) {
       const k = new T.Group();
       const body = new T.Mesh(new T.CylinderGeometry(0.42, 0.48, 0.8, 16), towerMat); body.position.y = 0.4; body.castShadow = !low; k.add(body);
@@ -598,6 +701,10 @@ UI.tide = (() => {
         const a = o.prev.g[r][c], b = p.g[r][c], k = `${r},${c}`;
         if ((b && (!a || a[0] !== b[0] || a[1] < b[1])) || (p.flags?.has(k) && !o.prev.flags?.has(k))) o.born.set(k, now);
       }
+      if (p && o.prev && V.stage !== 'build') for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+        const a = o.prev.g[r][c], b = p.g[r][c];
+        if (a && b && HT(a[0]) && b[1] < a[1]) o.worn.set(`${r},${c}`, { at: now, from: a[1] / b[1] });
+      }
       o.prev = p ? { g: p.g.map((row) => row.map((x) => (x ? [...x] : null))), flags: new Set(p.flags || []) } : null;
       for (const ch of [...o.grp.children]) {
         o.grp.remove(ch);
@@ -609,7 +716,8 @@ UI.tide = (() => {
         tarp.position.set(ox(i) + C / 2 - 0.5, 0.09, oz + R / 2 - 0.5); o.grp.add(tarp);
         return;
       }
-      const br = bracedSet(p.g), old = V.stage === 'build' && i === me() ? new Set((V.placed || []).map(([r, c]) => `${r},${c}`)) : null;
+      const br = bracedSet(p.g), old = V.stage === 'build' && i === me() ? new Set((V.placed || []).map(([r, c]) => `${r},${c}`)) : null, fresh = old;
+      const chan = new Set(runsOf(p.g, ['moat']).flat().map(([r, c]) => `${r},${c}`));
       for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
         const cell = p.g[r][c], [x, z] = cellPos(i, r, c), k = `${r},${c}`;
         if (!cell) continue;
@@ -620,7 +728,8 @@ UI.tide = (() => {
         } else if (kind === 'tower') {
           const m = new T.Mesh(towerGeo, towerMat); m.scale.y = h / 2; m.position.y = 0.2375 * h; m.castShadow = !low; cg.add(m);
           const tp = new T.Mesh(towerTop, towerMat); tp.position.y = 0.475 * h + 0.05; cg.add(tp);
-          for (let lv = 1; lv < h; lv++) { const band = new T.Mesh(bandGeo, bandMat); band.position.y = 0.475 * lv; cg.add(band); }
+          for (let lv = 1; lv < h; lv++) { const band = new T.Mesh(bandGeo, bandMats[Math.min(2, lv - 1)]); band.position.y = 0.475 * lv; band.scale.y = 1 + 0.6 * (lv - 1); cg.add(band); }
+          if (h >= 3) for (let t = 0; t < (h >= 4 ? 6 : 4); t++) { const a = (t / (h >= 4 ? 6 : 4)) * Math.PI * 2, cr = new T.Mesh(crenGeo, towerMat); cr.position.set(Math.cos(a) * 0.3, 0.475 * h + 0.18, Math.sin(a) * 0.3); cg.add(cr); }
         } else if (kind === 'moat') {
           const m = new T.Mesh(moatGeo, p.filled?.has(k) ? waterMat : moatMat); m.position.y = 0.012; cg.add(m);
         } else if (kind === 'shell') {
@@ -628,6 +737,8 @@ UI.tide = (() => {
         }
         // a rampart: the pieces joined by a sand walkway to the next one along
         if (br.has(k) && br.has(`${r},${c + 1}`)) { const ln = new T.Mesh(linkGeo, wallMat); ln.position.set(0.5, 0.3, 0); ln.rotation.y = Math.PI / 2; cg.add(ln); }
+        if (chan.has(k) && chan.has(`${r},${c + 1}`)) { const tr = new T.Mesh(trenchGeo, p.filled?.has(k) ? waterMat : trenchMat); tr.position.set(0.5, 0.02, 0); tr.rotation.y = Math.PI / 2; cg.add(tr); }
+        if (fresh?.has(k)) { const pl = new T.Mesh(plateGeo, plateMat); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.009; cg.add(pl); }
         if (p.flags?.has(k) && kind === 'tower') {
           const top = 0.475 * h + 0.12, pl = new T.Mesh(poleGeo, poleMat); pl.position.y = top + 0.27; cg.add(pl);
           const fl = new T.Mesh(flagGeo, flagMats[i]); fl.position.set(0.17, top + 0.44, 0); cg.add(fl); o.flags.push(fl);
@@ -649,7 +760,8 @@ UI.tide = (() => {
       }
     }
     // water: one translucent tile per wet square, fading in as the wave reaches it and out as it drains
-    const wetMat = new T.MeshBasicMaterial({ color: 0x7fe3f0, transparent: true, opacity: 0.62, depthWrite: false });
+    const wetMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.62, depthWrite: false });
+    const wetLo = new T.Color(0xb6f2fa), wetHi = new T.Color(0x2ab8d8), wetC = new T.Color();
     const NW = n * C * R, wetMesh = new T.InstancedMesh(new T.BoxGeometry(1, 0.08, 1), wetMat, NW); wetMesh.frustumCulled = false; scene.add(wetMesh);
     const m4 = new T.Matrix4(), q = new T.Quaternion(), sc = new T.Vector3(), ps = new T.Vector3();
     // spray (white), sand (gold) and sparkles (gold stars): one point pool each
@@ -675,6 +787,9 @@ UI.tide = (() => {
     function chunks(x, z, y0, nn) { for (let k = 0; k < cut(nn); k++) { const o = ch[chNext]; chNext = (chNext + 1) % NCH; Object.assign(o, { life: 1.2 + Math.random() * 0.5, x: x + (Math.random() - 0.5) * 0.5, y: y0 + Math.random() * 0.3, z: z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2, vz: 0.8 + Math.random() * 1.6, rx: Math.random() * 6, s: 0.6 + Math.random() * 0.8 }); } }
     const splashed = new Set(), crumbled = new Set();
     const crestMat = new T.MeshStandardMaterial({ color: 0xf2fdff, roughness: 0.25, transparent: true, opacity: 0.9, emissive: 0x7fdcf0, emissiveIntensity: 0.3 });
+    // #1381 a straight wave runs up the beach as one crest per column, each stopping where that column's water stops
+    const segGeo = new T.CylinderGeometry(0.22, 0.32, 1.02, 12, 1), segs = [];
+    for (let i = 0; i < n; i++) { const row = []; for (let c = 0; c < C; c++) { const m = new T.Mesh(segGeo, crestMat); m.rotation.z = Math.PI / 2; m.visible = false; scene.add(m); row.push(m); } segs.push(row); }
     const crests = []; for (let i = 0; i < n; i++) { const m = new T.Mesh(new T.CylinderGeometry(0.22, 0.32, C + 0.6, 16, 1), crestMat); m.rotation.z = Math.PI / 2; m.visible = false; scene.add(m); crests.push(m); }
     const dampMat = new T.MeshBasicMaterial({ color: 0xb08850, transparent: true, opacity: 0.16, depthWrite: false });
     const damp = new T.InstancedMesh(new T.PlaneGeometry(1, 1), dampMat, NW); damp.frustumCulled = false; scene.add(damp);
@@ -683,6 +798,9 @@ UI.tide = (() => {
     const cur = new T.Mesh(new T.RingGeometry(0.42, 0.5, 4, 1, Math.PI / 4), curMat); cur.rotation.x = -Math.PI / 2; cur.visible = false; scene.add(cur);
     const testMat = new T.MeshBasicMaterial({ color: 0x2a9bd8, transparent: true, opacity: 0.4, depthWrite: false });
     const testMesh = new T.InstancedMesh(new T.PlaneGeometry(0.92, 0.92), testMat, C * R); testMesh.frustumCulled = false; scene.add(testMesh);
+    const doomMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide });
+    const doomMesh = new T.InstancedMesh(new T.RingGeometry(0.34, 0.46, 20), doomMat, C * R); doomMesh.frustumCulled = false; doomMesh.count = 0; scene.add(doomMesh);
+    const doomC = new T.Color();
     const testKeep = new T.Mesh(new T.RingGeometry(0.5, 0.62, 32), new T.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85, depthWrite: false })); testKeep.rotation.x = -Math.PI / 2; testKeep.visible = false; scene.add(testKeep);
     // where the tool can go (flag / keep): soft gold squares; and the ghost of the piece under the pointer
     const okMat = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.35, depthWrite: false });
@@ -694,13 +812,13 @@ UI.tide = (() => {
 
     let aspect = 1, camX = 0, camD = 14, lastDraw = 0, lastSea = 0, tilt = 0;
     let sw = 0, sh = 0;
-    function resize() { const w = stage.clientWidth || 320, h = stage.clientHeight || 300; sw = stage.clientWidth; sh = stage.clientHeight; renderer.setSize(w, h); camera.aspect = aspect = w / h; camera.updateProjectionMatrix(); }
+    function resize() { const w = stage.clientWidth || 320, h = stage.clientHeight || 300; sw = stage.clientWidth; sh = stage.clientHeight; renderer.setSize(w, h); camera.aspect = aspect = w / h; camera.fov = aspect < 0.7 ? 40 + Math.min(14, (0.7 - aspect) * 40) : 40; camera.updateProjectionMatrix(); }
     function draw(now, plots) {
       // (#184: the stage grows when the game goes full-focus; a missed ResizeObserver left the picture stretched
       // and taps landing on the wrong squares)
       if (stage.clientWidth !== sw || stage.clientHeight !== sh) resize();
       const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
-      const mi = me() ?? 0, wide = all || me() == null, tv = Math.tan((camera.fov * Math.PI) / 360);
+      const mi = focus ?? me() ?? 0, wide = all || (me() == null && focus == null), tv = Math.tan((camera.fov * Math.PI) / 360);
       const halfW = wide ? (n * PW) / 2 + 0.5 : C / 2 + 1.1;
       const tx = wide ? 0 : ox(mi) + C / 2 - 0.5;
       const td = Math.max(halfW / (tv * aspect), (R * 0.9) / tv);
@@ -710,6 +828,13 @@ UI.tide = (() => {
       tilt += (tt - tilt) * Math.min(1, dt * 2.2);
       camera.position.set(camX, camD * (0.8 - 0.42 * tilt), camD * (0.62 + 0.28 * tilt) + 1.5); camera.lookAt(camX, 0, 0.2 - 4 * tilt);
       GL3.tickShake(camera, dt); stg.follow(camera);
+      // #2105 the sun's shadow box hugs what's on screen (one beach, or all of them)
+      const key = stg.key;
+      if (key?.castShadow) {
+        const area = Math.max(6, halfW + 2.5), sc0 = key.shadow.camera;
+        key.position.set(camX - 9, 13, -5); key.target.position.set(camX, 0, 0); key.target.updateMatrixWorld();
+        if (Math.abs(sc0.right - area) > 0.3) { Object.assign(sc0, { left: -area, right: area, top: area, bottom: -area }); sc0.updateProjectionMatrix(); }
+      }
       // the tide view sees only a strip of sky over the sea's far edge: the sun sits low in it, right of the wave chips
       sun.position.set(camera.position.x + 36, 9 - 11 * tilt, -210);
       for (const cl of clouds) { const u = cl.userData; u.x += u.v * dt; if (u.x > 170) u.x = -170; cl.position.set(camera.position.x + u.x, u.y, u.z); }
@@ -726,11 +851,18 @@ UI.tide = (() => {
           cg.scale.set(0.6 + 0.4 * ease(u), ease(u), 0.6 + 0.4 * ease(u));
           if (u >= 1) { o.born.delete(cg.userData.k); cg.scale.set(1, 1, 1); }
         }
+        if (o.worn.size) for (const cg of o.cells || []) {   // #1382 worn levels slump down rather than snap off
+          const wv = o.worn.get(cg.userData.k); if (!wv) continue;
+          const u = Math.min(1, (pieceNow - wv.at) / 450), e = u * u * (3 - 2 * u);
+          cg.scale.y = wv.from + (1 - wv.from) * e; cg.rotation.z = 0.08 * Math.sin(u * Math.PI);
+          if (u >= 1) { o.worn.delete(cg.userData.k); cg.scale.y = 1; cg.rotation.z = 0; }
+        }
         for (const fl of o.flags) fl.rotation.y = Math.sin(now / 260 + fl.position.y * 3) * 0.35;
         if (o.keep) {
           o.keep.userData.flag.rotation.y = Math.sin(now / 300) * 0.3;
           const u = o.fallen ? Math.min(1, (now - (o.fallAt || 0)) / 700) : 0, e = u * u * (3 - 2 * u);
-          o.keep.rotation.z = 1.2 * e; o.keep.scale.set(1, 1 - 0.5 * e, 1); o.keep.position.y = -0.1 * e;
+          const hm = g0.keepHp ?? 10, lost = o.fallen ? 0 : 1 - (plots[i]?.hp ?? hm) / hm;   // #1382 a battered keep leans and sinks
+          o.keep.rotation.z = 1.2 * e + 0.14 * lost; o.keep.rotation.x = 0.08 * lost; o.keep.scale.set(1, 1 - 0.5 * e - 0.15 * lost, 1); o.keep.position.y = -0.1 * e - 0.08 * lost;
           if (o.fallen && u < 1 && u > 0.3 && !o.dusted) { o.dusted = true; crumble(o.keep.position.x, o.keep.position.z, 26); chunks(o.keep.position.x, o.keep.position.z, 0.6, 12); }
           if (!o.fallen) o.dusted = false;
         }
@@ -762,7 +894,8 @@ UI.tide = (() => {
             const a = Math.min(1, life / 0.2) * Math.max(0, 1 - Math.max(0, el - 1.6) / 0.6);
             if (a <= 0.01) continue;
             const [x, z] = cellPos(i, r, c);
-            ps.set(x, 0.03, z); wetMesh.setMatrixAt(k++, m4.compose(ps, q, sc.set(a, 1, a)));
+            const fu = Math.min(1, fo / Math.max(1, F));   // #2107 deeper, darker water where the wave still has force
+            ps.set(x, 0.03 + 0.05 * fu, z); wetMesh.setColorAt(k, wetC.copy(wetLo).lerp(wetHi, fu)); wetMesh.setMatrixAt(k++, m4.compose(ps, q, sc.set(a, 0.5 + 1.5 * fu, a)));
           }
           for (const [r, c, fo] of wave.hit) {
             const key = `${V.tide}:${w}:${i}:${r}:${c}`;
@@ -770,11 +903,11 @@ UI.tide = (() => {
           }
         }
       }
-      wetMesh.count = k; wetMesh.instanceMatrix.needsUpdate = true;
+      wetMesh.count = k; wetMesh.instanceMatrix.needsUpdate = true; if (wetMesh.instanceColor) wetMesh.instanceColor.needsUpdate = true;
       // the crests: out at sea while the swell builds, then rolling in and up each beach; worn pieces break up
       for (let i = 0; i < n; i++) {
         const res = V.result?.[i], cm = crests[i], wv = w >= 0 && w < g0.waves ? res?.waves?.[w] : w === -1 && res ? res.waves[0] : null;
-        if (!wv) { cm.visible = false; continue; }
+        if (!wv) { cm.visible = false; for (const m of segs[i]) m.visible = false; continue; }
         const isStorm = V.storm && V.storm.wave === w;
         if (isStorm) {
           const fromLeft = V.storm.side === 'left';
@@ -786,7 +919,21 @@ UI.tide = (() => {
           cm.visible = fade > 0.02; cm.rotation.y = fromLeft ? Math.PI / 2 : -Math.PI / 2;
           cm.position.set(ox(i) + col, (0.12 + 0.1 * (big - 1)) * fade + 0.06 * Math.sin(el * 6), oz + R / 2 - 0.5);
           cm.scale.set(fade * big, 1, (0.6 + 0.4 * fade) * big); crestMat.opacity = 0.92 * fade;
+          for (const m of segs[i]) m.visible = false;
+        } else if (el >= IN) {
+          cm.visible = false;
+          const colReach = Array(C).fill(-1);
+          for (const [r, c] of wv.wet) colReach[c] = Math.max(colReach[c], r);
+          const e2 = el - IN, big = 1 + 0.6 * Math.max(0, 1 - e2 / 0.3);
+          segs[i].forEach((m, c) => {
+            const reachC = colReach[c], row = Math.min(reachC + 0.2, e2 / STEP - 0.5), stopAt = (reachC + 0.7) * STEP;
+            const fade = Math.max(0, 1 - Math.max(0, e2 - stopAt) / 0.35);
+            m.visible = fade > 0.02; m.position.set(ox(i) + c, (0.12 + 0.1 * (big - 1)) * fade + 0.06 * Math.sin(el * 6 + c * 0.7), oz + row - 0.2);
+            m.scale.set(fade * big, 1, (0.6 + 0.4 * fade) * big);
+          });
+          crestMat.opacity = 0.92;
         } else {
+          for (const m of segs[i]) m.visible = false;
           const reach = wv.wet.reduce((m, qq) => Math.max(m, qq[0]), 0);
           let row, fade = 1, big = 1;
           if (el < IN) { row = -0.5 - Math.min(14, 7 * (IN - el) / IN); big = 1.5 - Math.min(0.6, (IN - el) * 0.3); }
@@ -827,20 +974,26 @@ UI.tide = (() => {
         m.visible = true; m.scale.set(1, gh.tool === 'tower' ? h / 2 : 1, 1); m.rotation.set(0, 0, 0);
         const y = { wall: 0.225, tower: 0.2375 * h, moat: 0.03, shell: 0.02, flag: 0.475 * (cell?.[1] || 2) + 0.55, keep: 0.4 }[gh.tool];
         m.position.set(gh.tool === 'flag' ? x + 0.17 : x, y, z);
-        ghostMat.color.setHex(gh.ok ? 0xffffff : 0xff5a4a); ghostMat.opacity = 0.35 + 0.15 * Math.sin(now / 160);
+        ghostMat.color.setHex(!gh.ok ? 0xff5a4a : gh.link ? 0xffc83a : gh.bag ? 0x9ad7ff : 0xffffff); ghostMat.opacity = (gh.link ? 0.5 : 0.35) + 0.15 * Math.sin(now / (gh.link ? 110 : 160));
       }
       let no = 0;
       for (const [r, c] of targets()) { const [x, z] = cellPos(mineI, r, c); ps.set(x, 0.012, z); okMesh.setMatrixAt(no++, m4.compose(ps, flatQ, sc.set(1, 1, 1))); }
       okMesh.count = no; okMesh.instanceMatrix.needsUpdate = true; okMat.opacity = 0.25 + 0.15 * Math.sin(now / 250);
-      let nt = 0;
+      let nt = 0, nd2 = 0;
       testKeep.visible = false;
       if (bld && test && plots[mineI]) {
         const tw = testWave(plots[mineI]);
         for (const [r, c] of tw.wet) { const [x, z] = cellPos(mineI, r, c); ps.set(x, 0.015, z); testMesh.setMatrixAt(nt++, m4.compose(ps, flatQ, sc.set(1, 1, 1))); }
         testMat.opacity = 0.32 + 0.12 * Math.sin(now / 300);
         if (tw.dmg > 0) { const [x, z] = cellPos(mineI, g0.keepRow, plots[mineI].keep); testKeep.position.set(x, 0.02, z); testKeep.visible = true; }
+        for (const [r, c, , lost] of tw.hits) {   // #2108 pieces the forecast would wear: a hot ring round their top
+          if (!lost || nd2 >= C * R) continue;
+          const [x, z] = cellPos(mineI, r, c), h = plots[mineI].g[r][c]?.[1] || 1;
+          ps.set(x, 0.475 * h + 0.2, z); doomMesh.setColorAt(nd2, doomC.setHex(lost >= h ? 0xff3a2a : 0xff9a2a)); doomMesh.setMatrixAt(nd2++, m4.compose(ps, flatQ, sc.set(1, 1, 1)));
+        }
       }
       testMesh.count = nt; testMesh.instanceMatrix.needsUpdate = true;
+      doomMesh.count = nd2; doomMesh.instanceMatrix.needsUpdate = true; if (doomMesh.instanceColor) doomMesh.instanceColor.needsUpdate = true; doomMat.opacity = 0.6 + 0.3 * Math.sin(now / 200);
       renderer.render(scene, camera);
     }
     function pick(cx, cy) {
@@ -848,6 +1001,12 @@ UI.tide = (() => {
       const rect = renderer.domElement.getBoundingClientRect();
       v2.set(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(v2, camera);
+      // #1379 a tall tower in the way is what you meant, not the square behind it
+      const mine = plots3[me()]?.cells || [];
+      for (const h of raycaster.intersectObjects(mine, true)) {
+        let o = h.object; while (o && !o.userData.k) o = o.parent;
+        if (o?.userData.k) { const [r, c] = o.userData.k.split(',').map(Number); return [r, c]; }
+      }
       if (!raycaster.ray.intersectPlane(ground, hitP)) return null;
       const c = Math.round(hitP.x - ox(me())), r = Math.round(hitP.z - oz);
       return r >= 0 && r < R && c >= 0 && c < C ? [r, c] : null;
@@ -860,9 +1019,16 @@ UI.tide = (() => {
     const puff = (r, c, nn) => { if (me() == null) return; const [x, z] = cellPos(me(), r, c); puffAt(x, z, nn); };
     const sparkle = (i, r, c) => { const [x, z] = cellPos(i, r, c); for (let k = 0; k < cut(6); k++) stars.emit(x + (Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.4); };
     const shake = (a) => GL3.shake(camera, a);
-    function dispose() { stg.dispose(); for (const t of disposables) t.dispose?.(); renderer.dispose(); renderer.domElement.remove(); }
+    function dispose() {
+      stg.dispose(); for (const t of disposables) t.dispose?.();
+      // #1378 every geometry, material and texture in the scene (shared ones too), instanced meshes included
+      const seen = new Set();
+      scene.traverse((m) => { for (const x of [m.geometry, ...[].concat(m.material || [])]) { if (!x || seen.has(x)) continue; seen.add(x); x.map?.dispose?.(); x.dispose?.(); } m.dispose?.(); });
+      renderer.dispose(); renderer.domElement.remove();
+    }
     resize();
-    return { draw, resize, dispose, pick, shake, toScreen, puff, sparkle };
+    const splashAt = (i, r, c) => { const [x, z] = cellPos(i, r, c); splash(x, z, 10); };
+    return { draw, resize, dispose, pick, shake, toScreen, puff, sparkle, splashAt };
   }
 
   // ---------- flat fallback: my beach (or all of them) from above, a sunny sky and the sea at the top
@@ -871,15 +1037,15 @@ UI.tide = (() => {
     const g = canvas.getContext('2d');
     if (!g) { stage.append('Your browser cannot draw this game.'); return null; }
     let lay = null;
-    const born = new Map(), puffs = [];
+    const born = new Map(), puffs = [], fallAt = new Map();
     let prev = null;
     let sw = 0, sh = 0;
     function resize() { sw = stage.clientWidth; sh = stage.clientHeight; const dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round((stage.clientWidth || 320) * dpr); canvas.height = Math.round((stage.clientHeight || 300) * dpr); canvas.style.width = '100%'; canvas.style.height = '100%'; }
     const ICON = { wall: '🧱', tower: '🗼', moat: '🕳️', shell: '🐚' };
     function draw(now, plots) {
       if (!canvas.width || stage.clientWidth !== sw || stage.clientHeight !== sh) resize();
-      const g0 = G(), W = canvas.width, H = canvas.height, wide = all || me() == null;
-      const list = wide ? V.seats.map((_, i) => i) : [me()];
+      const g0 = G(), W = canvas.width, H = canvas.height, wide = all || (me() == null && focus == null);
+      const list = wide ? V.seats.map((_, i) => i) : [focus ?? me()];
       const cols = list.length * (g0.cols + 1) - 1, k = Math.min(W / (cols + 0.4), (H - 40) / (g0.rows + 2.2));
       const x0 = (W - cols * k) / 2, y0 = 2.0 * k, seaY = y0 - 0.15 * k, skyH = seaY * 0.42;
       lay = { k, x0, y0, list };
@@ -919,16 +1085,22 @@ UI.tide = (() => {
             if (cell[0] === 'tower' && cell[1] > 1) { g.save(); g.font = `800 ${Math.round(k * 0.32)}px sans-serif`; g.fillStyle = '#fff'; g.strokeStyle = '#000a'; g.lineWidth = 3; g.strokeText(cell[1], cx + k * 0.3, cy + k * 0.3); g.fillText(cell[1], cx + k * 0.3, cy + k * 0.3); g.restore(); }
           }
           if (r === g0.keepRow && c === p.keep) {
-            g.fillStyle = '#000'; g.fillText(p.fallen ? '💥' : '🏰', cx, cy);
+            // #1397 the keep topples over before it bursts, as in 3D
+            if (p.fallen && !fallAt.has(i)) fallAt.set(i, now);
+            if (!p.fallen) fallAt.delete(i);
+            const fu = p.fallen ? Math.min(1, (now - fallAt.get(i)) / 700) : 0;
+            g.fillStyle = '#000';
+            if (fu < 1 && p.fallen) { g.save(); g.translate(cx, cy + k * 0.3); g.rotate(1.3 * fu * fu); g.scale(1, 1 - 0.4 * fu); g.fillText('🏰', 0, -k * 0.3); g.restore(); }
+            else g.fillText(p.fallen ? '💥' : '🏰', cx, cy);
             const hm = g0.keepHp ?? 10, hp = p.hp ?? hm;
             if (!p.fallen && hp < hm) { g.fillStyle = '#0008'; g.fillRect(cx - k * 0.4, cy - k * 0.55, k * 0.8, k * 0.1); g.fillStyle = hp > hm / 2 ? '#5fd35f' : '#ff5a4a'; g.fillRect(cx - k * 0.4, cy - k * 0.55, k * 0.8 * hp / hm, k * 0.1); }
           }
         }
-        if (i === me() && building()) {
-          if (test) { const tw = testWave(p); g.fillStyle = 'rgba(42,155,216,0.35)'; for (const [r, c] of tw.wet) g.fillRect(px + c * k, y0 + r * k, k, k); }
+        if (i === me() && (building() || sandbagging())) {
+          if (test && building()) { const tw = testWave(p); g.fillStyle = 'rgba(42,155,216,0.35)'; for (const [r, c] of tw.wet) g.fillRect(px + c * k, y0 + r * k, k, k); g.lineWidth = 3; for (const [r, c, , lost] of tw.hits) if (lost) { g.strokeStyle = lost >= (p.g[r][c]?.[1] || 1) ? '#ff3a2a' : '#ff9a2a'; g.strokeRect(px + c * k + 3, y0 + r * k + 3, k - 6, k - 6); } }
           g.fillStyle = `rgba(255,210,63,${0.25 + 0.12 * Math.sin(now / 250)})`; for (const [r, c] of targets()) g.fillRect(px + c * k + 2, y0 + r * k + 2, k - 4, k - 4);
           const gh = ghostOf(now);
-          if (gh) { g.save(); g.globalAlpha = 0.5; g.fillStyle = gh.ok ? '#ffffff' : '#ff5a4a'; g.fillRect(px + gh.c * k + 2, y0 + gh.r * k + 2, k - 4, k - 4); g.fillStyle = '#000'; g.fillText({ ...ICON, flag: '🚩', keep: '🏰' }[gh.tool], px + (gh.c + 0.5) * k, y0 + (gh.r + 0.5) * k); g.restore(); }
+          if (gh) { g.save(); g.globalAlpha = 0.5; g.fillStyle = !gh.ok ? '#ff5a4a' : gh.link ? '#ffc83a' : gh.bag ? '#9ad7ff' : '#ffffff'; g.fillRect(px + gh.c * k + 2, y0 + gh.r * k + 2, k - 4, k - 4); g.fillStyle = '#000'; g.fillText({ ...ICON, flag: '🚩', keep: '🏰' }[gh.tool], px + (gh.c + 0.5) * k, y0 + (gh.r + 0.5) * k); g.restore(); }
           if (cursor && now - cursor.at < 1200) { g.strokeStyle = `rgba(255,255,255,${1 - (now - cursor.at) / 1200})`; g.lineWidth = 3; g.strokeRect(px + cursor.c * k + 2, y0 + cursor.r * k + 2, k - 4, k - 4); }
         }
         if (V.result?.[i] && w >= -1 && w < g0.waves) {
@@ -948,7 +1120,7 @@ UI.tide = (() => {
     function cellXY(i, r, c) { if (!lay) return null; const li = lay.list.indexOf(i); if (li < 0) return null; return [lay.x0 + li * (G().cols + 1) * lay.k + (c + 0.5) * lay.k, lay.y0 + (r + 0.5) * lay.k]; }
     function pick(cx, cy) {
       if (!lay || me() == null) return null;
-      const rect = canvas.getBoundingClientRect(), sx = canvas.width / rect.width, x = (cx - rect.left) * sx, y = (cy - rect.top) * sx;
+      const rect = canvas.getBoundingClientRect(), sx = canvas.width / rect.width, sy = canvas.height / rect.height, x = (cx - rect.left) * sx, y = (cy - rect.top) * sy;   // #1397
       const li = lay.list.indexOf(me()); if (li < 0) return null;
       const px = lay.x0 + li * (G().cols + 1) * lay.k, c = Math.floor((x - px) / lay.k), r = Math.floor((y - lay.y0) / lay.k);
       return r >= 0 && r < G().rows && c >= 0 && c < G().cols ? [r, c] : null;

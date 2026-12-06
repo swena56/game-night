@@ -5,6 +5,10 @@ UI.rubiks = (() => {
   let threeReady = 'loading'; // 'loading' | 'ok' | 'no'
   let view3d = null, flatEl = null;
   let orbitMode = false;
+  let tutorialMode = false;
+  let tutSession = null;
+  let demoTimer = 0;
+  let autoStartedTutorial = false;
   let seenSeq = -1, seenRound = -1, seenDone = false;
   let inFlight = 0, sendChain = Promise.resolve();
   let animQueue = [];
@@ -33,6 +37,22 @@ UI.rubiks = (() => {
     '1,0,0': 'R', '-1,0,0': 'L',
   };
   const AXIS_IDX = { x: 0, y: 1, z: 2 };
+  const CUBE_SCALES = { 2: 1.22, 3: 1.0, 4: 0.76, 5: 0.62, 6: 0.525, 7: 0.455 };
+
+  function coordsFor(n) {
+    const out = [];
+    if (n % 2 === 1) {
+      const half = (n - 1) >> 1;
+      for (let i = -half; i <= half; i++) out.push(i);
+    } else {
+      for (let i = -(n - 1); i <= n - 1; i += 2) out.push(i);
+    }
+    return out;
+  }
+
+  function maxCoord(n) {
+    return n % 2 === 1 ? ((n - 1) >> 1) : (n - 1);
+  }
 
   // ---------- Synthesized tactile speedcube click-clack audio ----------
   let audioCtx = null;
@@ -103,6 +123,7 @@ UI.rubiks = (() => {
   }
 
   const live = () => !!(S?.phase === 'playing' && v?.stage === 'play' && v.playing && !v.done && !v.banked && ctx?.act);
+  const canTwist = () => (tutorialMode ? !!(tutSession && !tutSession.snapshot().done && !demoTimer) : live());
 
   function fmtTime(sec) {
     const s = Math.max(0, sec);
@@ -287,7 +308,7 @@ UI.rubiks = (() => {
     // Shared geometries & physically-based materials
     const bumpTex = makePlasticBumpTexture(T);
     const emblemTex = makeCenterEmblemTexture(T);
-    const cubieGeo = makeRoundedBoxGeo(T, 0.96, 0.088, low ? 3 : 5);
+    const cubieGeo = makeRoundedBoxGeo(T, 0.96, 0.088, low ? 2 : 3);
     const stickerGeo = makeStickerGeo(T, 0.78, 0.105, 0.016);
 
     const bodyMat = low
@@ -329,6 +350,46 @@ UI.rubiks = (() => {
           envMapIntensity: 0.92,
         });
 
+    // Muted sticker materials for unfocused pieces during interactive tutorial lessons
+    const dimStickerMats = STICKER_HEX.map((hex) => {
+      const c = new T.Color(hex).lerp(new T.Color(0x232734), 0.76);
+      return new T.MeshStandardMaterial({ color: c, roughness: 0.52, metalness: 0.05 });
+    });
+
+    // Glowing 3D directional arrow for tutorial move guidance (lives inside cubeRoot so it tracks 360° rotations!)
+    function makeArrowGeo() {
+      const s = new T.Shape();
+      s.moveTo(-0.52, -0.11);
+      s.lineTo(0.08, -0.11);
+      s.lineTo(0.08, -0.28);
+      s.lineTo(0.56, 0);
+      s.lineTo(0.08, 0.28);
+      s.lineTo(0.08, 0.11);
+      s.lineTo(-0.52, 0.11);
+      s.closePath();
+      return new T.ExtrudeGeometry(s, {
+        depth: 0.06,
+        bevelEnabled: true,
+        bevelThickness: 0.02,
+        bevelSize: 0.02,
+        bevelSegments: 2,
+      });
+    }
+    const arrowGeo = makeArrowGeo();
+    const arrowMat = new T.MeshStandardMaterial({
+      color: 0x5ce8ff,
+      emissive: 0x19b5ff,
+      emissiveIntensity: 0.9,
+      roughness: 0.22,
+      metalness: 0.1,
+    });
+    const moveArrowGroup = new T.Group();
+    const arrowMesh = new T.Mesh(arrowGeo, arrowMat);
+    arrowMesh.position.z = -0.03;
+    moveArrowGroup.add(arrowMesh);
+    moveArrowGroup.visible = false;
+    const arrowMeta = { basePos: new T.Vector3(), pulseDir: new T.Vector3() };
+
     const coreMat = new T.MeshStandardMaterial({ color: 0x0a0b0f, roughness: 0.8, metalness: 0.1 });
 
     // Root group rotated freely in 360° via quaternion trackball
@@ -339,6 +400,33 @@ UI.rubiks = (() => {
 
     const pivotGroup = new T.Group();
     cubeRoot.add(pivotGroup);
+    cubeRoot.add(moveArrowGroup);
+
+    function setMoveGuide(mv) {
+      if (!mv) {
+        moveArrowGroup.visible = false;
+        return;
+      }
+      const { axis, layer, dir } = mv;
+      moveArrowGroup.rotation.set(0, 0, 0);
+      const off = 1.72;
+      if (axis === 'y') {
+        arrowMeta.basePos.set(0, layer * spacing, off);
+        arrowMeta.pulseDir.set(dir, 0, 0);
+        moveArrowGroup.rotation.z = dir === 1 ? 0 : Math.PI;
+      } else if (axis === 'x') {
+        arrowMeta.basePos.set(layer * spacing, 0, off);
+        arrowMeta.pulseDir.set(0, -dir, 0);
+        moveArrowGroup.rotation.z = dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+      } else {
+        arrowMeta.basePos.set(0, off, layer * spacing);
+        arrowMeta.pulseDir.set(-dir, 0, 0);
+        moveArrowGroup.rotation.x = -Math.PI / 2;
+        moveArrowGroup.rotation.z = dir === 1 ? Math.PI : 0;
+      }
+      moveArrowGroup.position.copy(arrowMeta.basePos);
+      moveArrowGroup.visible = true;
+    }
 
     let coreMesh = null;
     let cubieMeshes = [];
@@ -356,7 +444,7 @@ UI.rubiks = (() => {
       else if (fk === 'D') { mesh.position.set(0, -off, 0); mesh.rotation.x = Math.PI / 2; }
     }
 
-    function rebuildCubeMeshes(n, cubiesData) {
+    function rebuildCubeMeshes(n, cubiesData, focusFn = null) {
       // Clear previous cubies
       for (const m of cubieMeshes) {
         if (m.parent) m.parent.remove(m);
@@ -368,24 +456,29 @@ UI.rubiks = (() => {
         coreMesh = null;
       }
       builtN = n;
-      spacing = n === 2 ? 0.505 : 1.005;
-      const scale = n === 2 ? 1.22 : 1.0;
+      spacing = n === 2 ? 0.505 : (n % 2 === 0 ? 0.5025 : 1.005);
+      const scale = CUBE_SCALES[n] || (3.15 / (n * 1.005));
       cubeRoot.scale.setScalar(scale);
 
-      coreMesh = new T.Mesh(new T.SphereGeometry(n === 2 ? 0.68 : 1.24, 24, 18), coreMat);
+      const coreRadius = n === 2 ? 0.68 : n * 0.42;
+      coreMesh = new T.Mesh(new T.SphereGeometry(coreRadius, 24, 18), coreMat);
       cubeRoot.add(coreMesh);
 
+      const isOdd = n % 2 === 1;
+      const castShadows = !low && n <= 5;
       for (const c of cubiesData) {
         const g = new T.Group();
         const body = new T.Mesh(cubieGeo, bodyMat);
-        body.castShadow = !low;
-        body.receiveShadow = !low;
+        body.castShadow = castShadows;
+        body.receiveShadow = false;
         body.userData.cubieGroup = g;
         g.add(body);
 
-        const isWhiteCenter = n === 3 && Object.keys(c.s).length === 1 && Object.values(c.s)[0] === 0;
+        const focused = !focusFn || !!focusFn(c.s);
+        const zeroAxes = (c.p[0] === 0 ? 1 : 0) + (c.p[1] === 0 ? 1 : 0) + (c.p[2] === 0 ? 1 : 0);
+        const isWhiteCenter = isOdd && zeroAxes === 2 && Object.keys(c.s).length === 1 && Object.values(c.s)[0] === 0;
         for (const [fk, col] of Object.entries(c.s)) {
-          const mat = (isWhiteCenter && col === 0) ? whiteEmblemMat : stickerMats[col];
+          const mat = !focused ? dimStickerMats[col] : ((isWhiteCenter && col === 0) ? whiteEmblemMat : stickerMats[col]);
           const st = new T.Mesh(stickerGeo, mat);
           orientSticker(st, fk);
           st.userData.cubieGroup = g;
@@ -400,11 +493,14 @@ UI.rubiks = (() => {
       }
     }
 
-    // Sync cube visual state to authoritative cubies array (used on round start, reset, or reconciliation)
-    function syncFromData(n, cubiesData) {
+    // Sync cube visual state to authoritative cubies array (used on round start, reset, tutorial, or reconciliation)
+    function syncFromData(n, cubiesData, focusFn = null) {
       if (!cubiesData) return;
+      activeAnim = null;
+      animQueue = [];
+      cancelActiveSliceDrag();
       detachPivot();
-      rebuildCubeMeshes(n, cubiesData);
+      rebuildCubeMeshes(n, cubiesData, focusFn);
     }
 
     function attachSlice(axis, layer) {
@@ -678,7 +774,7 @@ UI.rubiks = (() => {
         return;
       }
 
-      const forceOrbit = e.button === 2 || e.button === 1 || e.shiftKey || orbitMode || !live() || !!activeAnim;
+      const forceOrbit = e.button === 2 || e.button === 1 || e.shiftKey || orbitMode || !canTwist() || !!activeAnim;
       const pick = forceOrbit ? null : pickCubie(e.clientX, e.clientY);
 
       if (!pick) {
@@ -810,7 +906,9 @@ UI.rubiks = (() => {
         const stepProj = stepDx * drag.lockedScreenT[0] + stepDy * drag.lockedScreenT[1];
         drag.velProj = drag.velProj * 0.4 + (stepProj / dt) * 0.6;
 
-        const rawAngle = (proj / (drag.lockedPxPerUnit * 1.05)) * drag.baseSign;
+        // Normalize finger travel across cube sizes so 4x4..7x7 feel just as steady as 3x3
+        const sizeGain = Math.max(1, (builtN || 3) / 3);
+        const rawAngle = (proj / (drag.lockedPxPerUnit * sizeGain * 1.05)) * drag.baseSign;
         const lim = Math.PI / 2 + 0.16;
         drag.angle = Math.max(-lim, Math.min(lim, rawAngle));
         pivotGroup.rotation[drag.axis] = drag.angle;
@@ -840,7 +938,7 @@ UI.rubiks = (() => {
         drag.pointerId = null;
         stageEl.classList.remove('dragging');
 
-        if (shouldCommit && live()) {
+        if (shouldCommit && canTwist()) {
           const dir = Math.sign(ang) || 1;
           playClack('turn');
           const remain = Math.abs(dir * (Math.PI / 2) - ang);
@@ -940,6 +1038,12 @@ UI.rubiks = (() => {
         victorySpin = Math.max(0, victorySpin - dt);
       }
 
+      // Pulse 3D tutorial guide arrow along its swipe direction
+      if (moveArrowGroup.visible) {
+        const pulse = Math.sin(now * 0.0065) * 0.14;
+        moveArrowGroup.position.copy(arrowMeta.basePos).addScaledVector(arrowMeta.pulseDir, pulse);
+      }
+
       // Subtle floating hover bob
       cubeRoot.position.y = Math.sin(now * 0.0018) * 0.055;
       renderer.render(scene, camera);
@@ -951,6 +1055,8 @@ UI.rubiks = (() => {
       n: builtN,
       cubies: cubieMeshes.length,
       orbitMode,
+      tutorialMode,
+      hasMoveArrow: moveArrowGroup.visible,
       animating: !!activeAnim,
       quat: [cubeRoot.quaternion.x, cubeRoot.quaternion.y, cubeRoot.quaternion.z, cubeRoot.quaternion.w],
     });
@@ -970,6 +1076,9 @@ UI.rubiks = (() => {
       stickerGeo.dispose();
       bodyMat.dispose();
       stickerMats.forEach((m) => m.dispose());
+      dimStickerMats.forEach((m) => m.dispose());
+      arrowGeo.dispose();
+      arrowMat.dispose();
       whiteEmblemMat.dispose();
       coreMat.dispose();
       bumpTex.dispose();
@@ -987,10 +1096,12 @@ UI.rubiks = (() => {
 
     return {
       syncFromData,
+      setMoveGuide,
       enqueueServerAnim,
       resetCameraView,
       nudgeCubeRotation,
       triggerVictory: () => { victorySpin = 4.0; },
+      getN: () => builtN,
       isBusy: () => !!activeAnim || drag.mode === 'slice-active' || animQueue.length > 0,
       cancelActiveSliceDrag,
       dispose,
@@ -1009,34 +1120,37 @@ UI.rubiks = (() => {
       flatEl.className = 'rk-flat';
       stageEl.append(flatEl);
     }
-    const n = v.n || 3;
-    const coords = n === 2 ? [-1, 1] : [-1, 0, 1];
+    const n = v.n || 2;
+    const coords = coordsFor(n);
+    const mc = maxCoord(n);
+    const rev = [...coords].reverse();
     // Extract face grids from cubies
     const grid = { U: [], D: [], F: [], B: [], R: [], L: [] };
     const byPos = new Map();
     for (const c of v.cubies || []) byPos.set(c.p.join(','), c.s);
     const get = (x, y, z, fk) => byPos.get(`${x},${y},${z}`)?.[fk] ?? 0;
 
-    for (const z of coords) for (const x of coords) grid.U.push(get(x, 1, z, 'U'));
-    for (const z of [...coords].reverse()) for (const x of coords) grid.D.push(get(x, -1, z, 'D'));
-    for (const y of [...coords].reverse()) for (const x of coords) grid.F.push(get(x, y, 1, 'F'));
-    for (const y of [...coords].reverse()) for (const x of [...coords].reverse()) grid.B.push(get(x, y, -1, 'B'));
-    for (const y of [...coords].reverse()) for (const z of [...coords].reverse()) grid.R.push(get(1, y, z, 'R'));
-    for (const y of [...coords].reverse()) for (const z of coords) grid.L.push(get(-1, y, z, 'L'));
+    for (const z of coords) for (const x of coords) grid.U.push(get(x, mc, z, 'U'));
+    for (const z of rev) for (const x of coords) grid.D.push(get(x, -mc, z, 'D'));
+    for (const y of rev) for (const x of coords) grid.F.push(get(x, y, mc, 'F'));
+    for (const y of rev) for (const x of rev) grid.B.push(get(x, y, -mc, 'B'));
+    for (const y of rev) for (const z of rev) grid.R.push(get(mc, y, z, 'R'));
+    for (const y of rev) for (const z of coords) grid.L.push(get(-mc, y, z, 'L'));
 
+    const stSize = n >= 7 ? 11 : n >= 6 ? 13 : n >= 5 ? 15 : n >= 4 ? 18 : 24;
     const faceHtml = (fk, col, row) => {
       const cells = grid[fk].map((c) => `<span class="rk-sticker" style="background:${STICKER_CSS[c]}"></span>`).join('');
       return `<div class="rk-face" style="grid-column:${col};grid-row:${row};grid-template-columns:repeat(${n},1fr)">${cells}</div>`;
     };
     const moves = [
-      ['U', 'y', 1, -1], ["U'", 'y', 1, 1],
-      ['D', 'y', -1, 1], ["D'", 'y', -1, -1],
-      ['F', 'z', 1, -1], ["F'", 'z', 1, 1],
-      ['B', 'z', -1, 1], ["B'", 'z', -1, -1],
-      ['R', 'x', 1, -1], ["R'", 'x', 1, 1],
-      ['L', 'x', -1, 1], ["L'", 'x', -1, -1],
+      ['U', 'y', mc, -1], ["U'", 'y', mc, 1],
+      ['D', 'y', -mc, 1], ["D'", 'y', -mc, -1],
+      ['F', 'z', mc, -1], ["F'", 'z', mc, 1],
+      ['B', 'z', -mc, 1], ["B'", 'z', -mc, -1],
+      ['R', 'x', mc, -1], ["R'", 'x', mc, 1],
+      ['L', 'x', -mc, 1], ["L'", 'x', -mc, -1],
     ];
-    flatEl.innerHTML = `<div class="rk-net">
+    flatEl.innerHTML = `<div class="rk-net" style="--rk-st:${stSize}px">
       ${faceHtml('U', 2, 1)}${faceHtml('L', 1, 2)}${faceHtml('F', 2, 2)}${faceHtml('R', 3, 2)}${faceHtml('B', 4, 2)}${faceHtml('D', 2, 3)}
     </div>
     <div class="rk-flat-btns">${moves.map(([lbl, ax, lay, d]) => `<button type="button" data-mv="${ax},${lay},${d}">${lbl}</button>`).join('')}</div>`;
@@ -1055,7 +1169,10 @@ UI.rubiks = (() => {
       GL3.revive(stageEl, {
         build: () => {
           view3d = build3D();
-          if (view3d && v?.cubies) view3d.syncFromData(v.n, v.cubies);
+          if (view3d) {
+            if (tutorialMode && tutSession) syncTutorialCube(true);
+            else if (v?.cubies) { view3d.setMoveGuide(null); view3d.syncFromData(v.n, v.cubies); }
+          }
           return !!view3d;
         },
         flat: () => { renderFlat(); },
@@ -1066,8 +1183,141 @@ UI.rubiks = (() => {
     }
   }
 
+  // ---------- Interactive Tutorial Controller ----------
+  function stopDemo() {
+    if (demoTimer) {
+      clearTimeout(demoTimer);
+      demoTimer = 0;
+    }
+  }
+
+  function syncTutorialCube(resetAngle = false) {
+    if (!tutSession) return;
+    const snap = tutSession.snapshot();
+    const focusFn = snap.focusEnabled ? snap.lesson.focusPiece : null;
+    if (view3d) {
+      animQueue = [];
+      view3d.syncFromData(3, snap.cubies, focusFn);
+      view3d.setMoveGuide(snap.nextMove);
+      if (resetAngle) view3d.resetCameraView();
+    } else if (flatEl) {
+      renderFlat();
+    }
+    updateHud();
+  }
+
+  function enterTutorial(lessonIndex = null) {
+    if (!window.RubiksTutorial) {
+      ctx?.toast?.('Tutorial module not loaded.');
+      return;
+    }
+    stopDemo();
+    tutorialMode = true;
+    if (!tutSession) tutSession = window.RubiksTutorial.createSession();
+    if (lessonIndex != null) tutSession.loadLesson(lessonIndex);
+    syncTutorialCube(true);
+  }
+
+  function exitTutorial() {
+    stopDemo();
+    tutorialMode = false;
+    if (view3d) {
+      animQueue = [];
+      view3d.setMoveGuide(null);
+      if (v?.cubies) view3d.syncFromData(v.n, v.cubies);
+    } else if (flatEl) {
+      renderFlat();
+    }
+    updateHud();
+  }
+
+  function handleTutorialTurn(axis, layer, dir) {
+    if (!tutSession) return;
+    const res = tutSession.applyTurn(axis, layer, dir);
+    if (view3d) view3d.setMoveGuide(res.snap.nextMove);
+    if (res.status === 'completed') {
+      ctx?.confetti?.();
+      ctx?.sfx?.('fanfare');
+      view3d?.triggerVictory();
+    } else if (res.status === 'wrong') {
+      ctx?.sfx?.('tick');
+    }
+    updateHud();
+  }
+
+  function stepTutorialOnce() {
+    if (!tutorialMode || !tutSession || demoTimer) return;
+    const snap = tutSession.snapshot();
+    if (snap.done) return;
+    if (snap.wrongMoves > 0) {
+      tutorialUndo();
+      return;
+    }
+    const mv = snap.nextMove;
+    if (!mv) return;
+    if (view3d) view3d.enqueueServerAnim(mv.axis, mv.layer, mv.dir, 'hint');
+    handleTutorialTurn(mv.axis, mv.layer, mv.dir);
+  }
+
+  function tutorialUndo() {
+    if (!tutorialMode || !tutSession) return;
+    stopDemo();
+    const u = tutSession.undo();
+    if (!u) return;
+    if (view3d) {
+      view3d.enqueueServerAnim(u.axis, u.layer, u.dir, 'undo');
+      view3d.setMoveGuide(u.snap.nextMove);
+    }
+    updateHud();
+  }
+
+  function runTutorialDemo() {
+    if (!tutorialMode || !tutSession) return;
+    if (demoTimer) {
+      stopDemo();
+      updateHud();
+      return;
+    }
+    tutSession.reset();
+    syncTutorialCube(true);
+    const snap0 = tutSession.snapshot();
+    const seq = snap0.steps.slice();
+    let i = 0;
+    function tick() {
+      if (!tutorialMode || !tutSession) { demoTimer = 0; return; }
+      if (i >= seq.length) {
+        demoTimer = setTimeout(() => {
+          demoTimer = 0;
+          if (!tutorialMode || !tutSession) return;
+          tutSession.reset();
+          syncTutorialCube(false);
+          showHintBadge('👆 Now try it yourself!');
+        }, 900);
+        updateHud();
+        return;
+      }
+      const mv = seq[i++];
+      if (view3d) {
+        view3d.setMoveGuide(mv);
+        view3d.enqueueServerAnim(mv.axis, mv.layer, mv.dir, 'hint');
+      }
+      // Advance visual feedback without marking lesson completed during demo
+      const nextMv = seq[i] || null;
+      if (view3d && nextMv) {
+        setTimeout(() => { if (demoTimer && view3d) view3d.setMoveGuide(nextMv); }, 260);
+      }
+      demoTimer = setTimeout(tick, 620);
+    }
+    demoTimer = setTimeout(tick, 320);
+    updateHud();
+  }
+
   // ---------- Server Action Queue ----------
   function queueTurn(axis, layer, dir) {
+    if (tutorialMode) {
+      handleTutorialTurn(axis, layer, dir);
+      return;
+    }
     if (!live()) return;
     inFlight++;
     // Optimistically update local move counter display immediately
@@ -1088,6 +1338,8 @@ UI.rubiks = (() => {
 
   function sendSimple(type) {
     if (!live()) return;
+    // Prevent unbounded request pile-up when rapidly tapping Hint or Undo
+    if ((type === 'hint' || type === 'undo') && inFlight >= 3) return;
     inFlight++;
     sendChain = sendChain.then(() => {
       if (!live()) return;
@@ -1113,23 +1365,36 @@ UI.rubiks = (() => {
     if (k === 'ArrowUp') { e.preventDefault(); view3d?.nudgeCubeRotation(0, -0.35); return; }
     if (k === 'ArrowDown') { e.preventDefault(); view3d?.nudgeCubeRotation(0, 0.35); return; }
 
-    if (!live()) return;
+    if (!canTwist()) return;
     const low = k.toLowerCase();
-    if (low === 'z') { e.preventDefault(); sendSimple('undo'); return; }
-    if (low === 'h') { e.preventDefault(); sendSimple('hint'); return; }
+    if (low === 'z') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (tutorialMode) tutorialUndo();
+      else sendSimple('undo');
+      return;
+    }
+    if (low === 'h') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (tutorialMode) stepTutorialOnce();
+      else sendSimple('hint');
+      return;
+    }
 
     // Standard Singmaster face keys (Shift = counter-clockwise prime ')
     const prime = e.shiftKey;
-    const n = v.n || 3;
+    const n = tutorialMode ? 3 : (v.n || 2);
+    const mc = maxCoord(n);
     const map = {
-      u: ['y', 1, prime ? 1 : -1],
-      d: ['y', -1, prime ? -1 : 1],
-      f: ['z', 1, prime ? 1 : -1],
-      b: ['z', -1, prime ? -1 : 1],
-      r: ['x', 1, prime ? 1 : -1],
-      l: ['x', -1, prime ? -1 : 1],
+      u: ['y', mc, prime ? 1 : -1],
+      d: ['y', -mc, prime ? -1 : 1],
+      f: ['z', mc, prime ? 1 : -1],
+      b: ['z', -mc, prime ? -1 : 1],
+      r: ['x', mc, prime ? 1 : -1],
+      l: ['x', -mc, prime ? -1 : 1],
     };
-    if (n === 3) {
+    if (n % 2 === 1) {
       map.m = ['x', 0, prime ? -1 : 1];
       map.e = ['y', 0, prime ? -1 : 1];
       map.s = ['z', 0, prime ? 1 : -1];
@@ -1155,12 +1420,114 @@ UI.rubiks = (() => {
 
   function updateHud() {
     if (!v) return;
+    const tutCard = $('rkTutCard');
+    const playCtrls = $('rkPlayControls');
+    const tutCtrls = $('rkTutControls');
+    const playSide = $('rkSidePlay');
+    const tutSide = $('rkSideTut');
+
+    if (tutorialMode && tutSession) {
+      const snap = tutSession.snapshot();
+      if (tutCard) tutCard.hidden = false;
+      if (playCtrls) playCtrls.hidden = true;
+      if (tutCtrls) tutCtrls.hidden = false;
+      if (playSide) playSide.hidden = true;
+      if (tutSide) tutSide.hidden = false;
+
+      const roundEl = $('rkRound');
+      if (roundEl) roundEl.textContent = `🎓 Tutorial ${snap.index + 1}/${snap.total}`;
+      const movesEl = $('rkMoves');
+      if (movesEl) movesEl.textContent = `${snap.stepIndex}/${snap.steps.length} steps`;
+      const progEl = $('rkProg');
+      if (progEl) {
+        progEl.textContent = snap.done ? '✓ Mastered' : `${snap.completedCount}/${snap.total} done`;
+        progEl.classList.toggle('solved', snap.done);
+      }
+
+      const badge = $('rkTutBadge');
+      if (badge) badge.textContent = snap.lesson.badge;
+      const title = $('rkTutTitle');
+      if (title) title.textContent = snap.lesson.title;
+      const summary = $('rkTutSummary');
+      if (summary) summary.textContent = snap.lesson.summary;
+
+      const fb = $('rkTutFeedback');
+      if (fb) {
+        fb.textContent = snap.feedback;
+        fb.className = `rk-tut-feedback ${snap.feedbackTone}`;
+      }
+
+      const strip = $('rkAlgStrip');
+      if (strip) {
+        strip.innerHTML = snap.steps.map((st, i) => {
+          const cls = i < snap.stepIndex ? 'done' : (i === snap.stepIndex && !snap.done && snap.wrongMoves === 0 ? 'cur' : '');
+          return `<span class="rk-alg-tok ${cls}">${st.token}</span>`;
+        }).join('');
+      }
+
+      const prevBtn = $('rkTutPrev');
+      const nextBtn = $('rkTutNext');
+      const stepBtn = $('rkTutStep');
+      const demoBtn = $('rkTutDemo');
+      const undoBtn = $('rkTutUndo');
+      const focusBtn = $('rkTutFocus');
+      if (prevBtn) prevBtn.disabled = snap.index <= 0;
+      if (nextBtn) nextBtn.disabled = snap.index >= snap.total - 1;
+      if (stepBtn) stepBtn.disabled = snap.done || !!demoTimer;
+      if (demoBtn) {
+        demoBtn.textContent = demoTimer ? '⏹ Stop Demo' : '🎬 Demo';
+        demoBtn.classList.toggle('active', !!demoTimer);
+      }
+      if (undoBtn) undoBtn.disabled = !snap.canUndo || !!demoTimer;
+      if (focusBtn) {
+        focusBtn.classList.toggle('active', snap.focusEnabled);
+        focusBtn.setAttribute('aria-pressed', String(snap.focusEnabled));
+      }
+
+      const banner = $('rkSolved');
+      if (banner) {
+        if (snap.done) {
+          banner.hidden = false;
+          banner.textContent = snap.index < snap.total - 1
+            ? `✅ ${snap.lesson.title} Complete!`
+            : '🏆 All 7 Lessons Complete — You Solved the Cube!';
+        } else {
+          banner.hidden = true;
+        }
+      }
+
+      const mapEl = $('rkRoadmap');
+      if (mapEl) {
+        mapEl.innerHTML = snap.lessons.map((l, i) =>
+          `<button type="button" class="rk-lesson-btn${l.active ? ' active' : ''}${l.done ? ' done' : ''}" data-li="${i}">`
+          + `<span>${l.num}. ${l.short}</span><span class="rk-lesson-st">${l.done ? '✓' : l.active ? '▶' : ''}</span></button>`
+        ).join('');
+        mapEl.querySelectorAll('button[data-li]').forEach((b) => {
+          b.onclick = () => {
+            stopDemo();
+            tutSession.loadLesson(+b.dataset.li);
+            syncTutorialCube(true);
+          };
+        });
+      }
+      const progNote = $('rkTutProgNote');
+      if (progNote) progNote.textContent = `${snap.completedCount} of ${snap.total} lessons mastered`;
+      return;
+    }
+
+    if (tutCard) tutCard.hidden = true;
+    if (playCtrls) playCtrls.hidden = false;
+    if (tutCtrls) tutCtrls.hidden = true;
+    if (playSide) playSide.hidden = false;
+    if (tutSide) tutSide.hidden = true;
+
     const roundEl = $('rkRound');
     if (roundEl) {
-      roundEl.textContent = v.rounds > 1 ? `Cube ${v.round}/${v.rounds}` : `${v.n}×${v.n} Cube`;
+      roundEl.textContent = v.rounds > 1 ? `Cube ${v.round}/${v.rounds} · ${v.n}×${v.n}` : `${v.n}×${v.n} Cube`;
     }
     const movesEl = $('rkMoves');
-    if (movesEl) movesEl.textContent = `${v.moves || 0} moves`;
+    const mvCount = v.moves || 0;
+    if (movesEl) movesEl.textContent = `${mvCount} ${mvCount === 1 ? 'move' : 'moves'}`;
 
     const meRival = (v.rivals || []).find((r) => r.id === S?.me?.id);
     const progEl = $('rkProg');
@@ -1189,7 +1556,7 @@ UI.rubiks = (() => {
     if (banner) {
       if (v.done) {
         banner.hidden = false;
-        banner.textContent = `🎉 Cube Solved in ${v.moves} moves!`;
+        banner.textContent = `🎉 Cube Solved in ${v.moves} ${v.moves === 1 ? 'move' : 'moves'}!`;
       } else if (v.stage === 'reveal') {
         banner.hidden = false;
         banner.textContent = v.round < v.rounds ? 'Next scramble coming up…' : 'Round complete!';
@@ -1206,7 +1573,7 @@ UI.rubiks = (() => {
         const pct = Math.round((r.prog[0] / Math.max(1, r.prog[1])) * 100);
         const st = r.done != null ? `🏁 ${r.done}s` : r.banked ? '🏳️' : `${pct}%`;
         const gain = v.gained ? ` <b>+${v.gained[r.id] || 0}</b>` : '';
-        return `<div class="pt-racer"><span>${ctx.esc ? ctx.esc(p?.name || 'Player') : (p?.name || 'Player')}</span><span>${st}${gain}</span></div>`
+        return `<div class="pt-racer"><span>${ctx?.esc ? ctx.esc(p?.name || 'Player') : (p?.name || 'Player')}</span><span>${st}${gain}</span></div>`
           + `<div class="dd-bar"><span style="width:${r.done != null ? 100 : pct}%"></span></div>`;
       }).join('');
     }
@@ -1228,6 +1595,9 @@ UI.rubiks = (() => {
   // ---------- Game Night UI Lifecycle ----------
   function mount(main, side) {
     orbitMode = false;
+    tutorialMode = false;
+    autoStartedTutorial = false;
+    stopDemo();
     seenSeq = -1; seenRound = -1; seenDone = false;
     inFlight = 0; sendChain = Promise.resolve();
     animQueue = [];
@@ -1236,7 +1606,7 @@ UI.rubiks = (() => {
     main.innerHTML = `<div class="rk" id="rkRoot">
       <div class="rk-top">
         <div class="rk-stats">
-          <span class="rk-pill" id="rkRound">3×3 Cube</span>
+          <span class="rk-pill" id="rkRound">2×2 Cube</span>
           <span class="rk-pill" id="rkElapsed">⏱ 0:00.0</span>
           <span class="rk-pill" id="rkMoves">0 moves</span>
           <span class="rk-pill" id="rkProg">0%</span>
@@ -1249,21 +1619,40 @@ UI.rubiks = (() => {
         <div class="rk-hint-badge" id="rkHintBadge" hidden></div>
         <div class="rk-solved-banner" id="rkSolved" hidden></div>
       </div>
-      <div class="rk-controls">
+      <div class="rk-tut-card" id="rkTutCard" hidden>
+        <div class="rk-tut-head">
+          <div class="rk-tut-title"><span class="rk-tut-badge" id="rkTutBadge">Step 1 of 7</span><span id="rkTutTitle"></span></div>
+          <div class="rk-alg-strip" id="rkAlgStrip" aria-label="Algorithm steps"></div>
+        </div>
+        <div class="rk-tut-summary" id="rkTutSummary"></div>
+        <div class="rk-tut-feedback" id="rkTutFeedback"></div>
+      </div>
+      <div class="rk-controls" id="rkPlayControls">
         <button type="button" id="rkUndo" title="Undo last twist (Z)">↩ Undo</button>
         <button type="button" id="rkHint" title="Perform the next solving step (-2 pts, H)">💡 Hint</button>
         <button type="button" id="rkOrbit" title="Toggle spin-anywhere mode to rotate the whole cube freely" aria-pressed="false">🌐 Spin</button>
         <button type="button" id="rkCenter" title="Reset viewing angle (Space)">🎯 Center</button>
+        <button type="button" id="rkLearn" title="Open interactive 7-step 3D Rubik's Cube tutorial">🎓 Learn</button>
         <button type="button" id="rkReset" title="Reset cube to the starting scramble">↺ Reset</button>
         <button type="button" id="rkBank" title="Finish this cube early">🏳️ Done</button>
       </div>
-      <div class="rk-guide">Swipe any sticker to twist a slice · Drag outside (or right-drag / 2 fingers) to rotate cube 360°</div>
+      <div class="rk-controls" id="rkTutControls" hidden>
+        <button type="button" id="rkTutPrev" title="Previous lesson">◀ Prev</button>
+        <button type="button" id="rkTutStep" title="Perform the next move (H)">▶ Step</button>
+        <button type="button" id="rkTutDemo" title="Watch an animated demo of this lesson">🎬 Demo</button>
+        <button type="button" id="rkTutUndo" title="Undo last twist (Z)">↩ Undo</button>
+        <button type="button" id="rkTutReplay" title="Restart this lesson drill">↻ Replay</button>
+        <button type="button" id="rkTutFocus" title="Dim unrelated pieces so target pieces stand out" aria-pressed="true">👁 Focus</button>
+        <button type="button" id="rkTutNext" title="Next lesson">Next ▶</button>
+        <button type="button" id="rkTutExit" title="Return to your live cube">✕ Play</button>
+      </div>
+      <div class="rk-guide">Swipe any sticker to twist a slice · Drag outside, right-drag, or use 2 fingers to rotate cube 360°</div>
     </div>`;
 
-    side.innerHTML = `<div class="panel">
+    side.innerHTML = `<div class="panel" id="rkSidePlay">
       <h3>🧩 Solvers</h3>
       <div id="rkRacers"></div>
-      <p class="hint left">Everyone gets the same scramble. Swipe stickers to twist slices; drag the background or right-drag to tumble the cube in any direction.</p>
+      <p class="hint left">Everyone gets the same scramble. Swipe stickers to twist slices; drag the background, right-drag, or use two fingers to tumble the cube in any direction.</p>
       <div class="rk-keys">
         <div class="rk-key-item"><span class="rk-kbd">U D F B R L</span> Twist</div>
         <div class="rk-key-item"><span class="rk-kbd">Shift</span> Reverse (')</div>
@@ -1272,6 +1661,12 @@ UI.rubiks = (() => {
         <div class="rk-key-item"><span class="rk-kbd">Z</span> Undo</div>
         <div class="rk-key-item"><span class="rk-kbd">H</span> Hint</div>
       </div>
+    </div>
+    <div class="panel" id="rkSideTut" hidden>
+      <h3>🎓 7-Step Beginner's Guide</h3>
+      <p class="hint left" id="rkTutProgNote">0 of 7 lessons mastered</p>
+      <div class="rk-roadmap" id="rkRoadmap"></div>
+      <p class="hint left" style="margin-top:8px">Follow the glowing 3D arrow on the cube, or tap <b>▶ Step</b> / <b>🎬 Demo</b> to watch each algorithm in action.</p>
     </div>`;
 
     rootEl = $('rkRoot');
@@ -1285,6 +1680,7 @@ UI.rubiks = (() => {
       showHintBadge(orbitMode ? '🌐 Spin mode: drag anywhere to rotate cube' : '✋ Twist mode: swipe stickers to turn slices');
     };
     $('rkCenter').onclick = () => view3d?.resetCameraView();
+    $('rkLearn').onclick = () => enterTutorial();
     $('rkReset').onclick = async () => {
       if (!live()) return;
       if (await ctx.ask('Reset the cube back to the starting scramble?', { ok: '↺ Reset' })) {
@@ -1298,8 +1694,17 @@ UI.rubiks = (() => {
       }
     };
 
+    $('rkTutPrev').onclick = () => { stopDemo(); tutSession?.prevLesson(); syncTutorialCube(true); };
+    $('rkTutNext').onclick = () => { stopDemo(); tutSession?.nextLesson(); syncTutorialCube(true); };
+    $('rkTutStep').onclick = () => stepTutorialOnce();
+    $('rkTutDemo').onclick = () => runTutorialDemo();
+    $('rkTutUndo').onclick = () => tutorialUndo();
+    $('rkTutReplay').onclick = () => { stopDemo(); tutSession?.reset(); syncTutorialCube(true); };
+    $('rkTutFocus').onclick = () => { tutSession?.toggleFocus(); syncTutorialCube(false); };
+    $('rkTutExit').onclick = () => exitTutorial();
+
     window.addEventListener('keydown', onKey);
-    clk = Kit.clock($('rkBar'), $('rkClock'), { warn: 30, beep: live, sfx: (k) => ctx.sfx(k) });
+    clk = Kit.clock($('rkBar'), $('rkClock'), { warn: 30, beep: live, sfx: (k) => ctx?.sfx?.(k) });
     timerRaf = requestAnimationFrame(tickElapsed);
 
     threeReady = window.THREE ? 'ok' : 'loading';
@@ -1314,6 +1719,7 @@ UI.rubiks = (() => {
   }
 
   function unmount() {
+    stopDemo();
     cancelAnimationFrame(timerRaf);
     clk?.stop();
     window.removeEventListener('keydown', onKey);
@@ -1343,6 +1749,17 @@ UI.rubiks = (() => {
 
     ensureView();
 
+    if (v.mode === 'tutorial' && !autoStartedTutorial && window.RubiksTutorial) {
+      autoStartedTutorial = true;
+      enterTutorial();
+      return;
+    }
+
+    if (tutorialMode) {
+      updateHud();
+      return;
+    }
+
     const newRound = v.round !== seenRound;
     if (newRound) {
       seenRound = v.round;
@@ -1352,16 +1769,19 @@ UI.rubiks = (() => {
       if (view3d) view3d.syncFromData(v.n, v.cubies);
       else if (flatEl) renderFlat();
     } else if (v.seq !== seenSeq) {
+      const seqDelta = v.seq - seenSeq;
       const last = v.last;
       seenSeq = v.seq;
-      if (last?.kind === 'hint') {
+      const sizeMismatch = !!(view3d && view3d.getN() !== v.n);
+      if (last?.kind === 'reset' || sizeMismatch || seqDelta > 1 || seqDelta < 0) {
+        animQueue = [];
+        if (last?.kind === 'hint') showHintBadge(`💡 Hint: ${last.label || 'Next move'}`);
+        if (view3d) view3d.syncFromData(v.n, v.cubies);
+      } else if (last?.kind === 'hint') {
         showHintBadge(`💡 Hint: ${last.label || 'Next move'}`);
         if (view3d) view3d.enqueueServerAnim(last.axis, last.layer, last.dir, 'hint');
       } else if (last?.kind === 'undo') {
         if (view3d) view3d.enqueueServerAnim(last.axis, last.layer, last.dir, 'undo');
-      } else if (last?.kind === 'reset') {
-        animQueue = [];
-        if (view3d) view3d.syncFromData(v.n, v.cubies);
       } else if (inFlight === 0 && view3d && !view3d.isBusy()) {
         // Reconcile cleanly if server updated without a local optimistic drag (e.g. spectator or reconnect)
         view3d.syncFromData(v.n, v.cubies);

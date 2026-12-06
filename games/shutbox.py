@@ -190,6 +190,7 @@ class ShutBox(Game):
             p = self.pl(pid)
             if p:
                 p.g.tiles = list(range(1, self.n + 1))
+                p.g.ledger = []   # #2279 this round's rolls: dice, tiles shut, open sum after
         self.room.add_log(f"🔁 Round {self.round} of {self.s['rounds']}.")
         order = self.seats[self.first:] + self.seats[:self.first]
         self.first = (self.first + 1) % len(self.seats)  # a different opener every round
@@ -240,6 +241,7 @@ class ShutBox(Game):
         self.rolled = True
         self.roll_id += 1
         total = sum(self.dice)
+        p.g.__dict__.setdefault("ledger", []).append({"dice": list(self.dice), "shut": None, "left": sum(p.g.tiles)})
         if options(p.g.tiles, total):
             self.room.add_log(f"🎲 {p.name} rolls {' + '.join(map(str, self.dice))} = {total}." if n == 2 else f"🎲 {p.name} rolls one die: {total}.")
             return
@@ -253,6 +255,8 @@ class ShutBox(Game):
     def shut(self, p, tiles):
         p.g.tiles = [t for t in p.g.tiles if t not in tiles]
         self.rolled = False
+        if getattr(p.g, "ledger", None):
+            p.g.ledger[-1].update(shut=sorted(tiles, reverse=True), left=sum(p.g.tiles))
         if p.g.tiles:
             self.room.add_log(f"📦 {p.name} shuts {' + '.join(map(str, sorted(tiles, reverse=True)))}.", "question")
             if len(p.g.tiles) == 1:
@@ -355,7 +359,7 @@ class ShutBox(Game):
         r = self.room
         cur = self.pl(r.turn) if r.turn else None
         boxes = {pid: {"tiles": getattr(self.pl(pid).g, "tiles", []), "scores": getattr(self.pl(pid).g, "scores", []),
-                       "total": self.total(self.pl(pid))} for pid in self.seats if self.pl(pid)}
+                       "total": self.total(self.pl(pid)), "ledger": getattr(self.pl(pid).g, "ledger", [])} for pid in self.seats if self.pl(pid)}
         open_now = cur.g.tiles if cur else []
         opts = options(open_now, sum(self.dice)) if cur and self.rolled and self.stage == "play" else []
         return {"shutbox": {
@@ -366,7 +370,7 @@ class ShutBox(Game):
             "forecast": forecast(open_now, self.dice if self.rolled else [], self.n, self.s["onedie"])
             if cur and self.stage == "play" and (opts or not self.rolled) else None,
             "canOne": bool(cur) and not self.rolled and may_roll_one(open_now, self.s["onedie"]),
-            "done": self.done, "last": self.last, "target": self.target() if len(self.seats) == 1 else None,
+            "done": self.done, "last": self.last, "instant": bool(self.s.get("instant")), "target": self.target() if len(self.seats) == 1 else None,
             "standings": self.standings() if self.stage == "between" and len(self.seats) > 1 else None,
         }}
 

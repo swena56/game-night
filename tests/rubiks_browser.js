@@ -38,10 +38,11 @@ function startStaticServer() {
     <script>
       window.UI = {};
       window.motionOK = () => true;
-      window.gfxLevel = () => 'high';
+      window.gfxLevel = () => 'low'; // keep software SwiftShader crisp and fast in automated tests
     </script>
     <script src="/kit.js"></script>
     <script src="/gl3.js"></script>
+    <script src="/games/rubiks-tutorial.js"></script>
     <script src="/games/rubiks.js"></script>`;
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
@@ -194,10 +195,10 @@ async function runAll(browser, shotDir, url) {
       await page.waitForTimeout(10);
     }
     await page.mouse.up();
-    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 moves', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 move', null, { timeout: 15000 });
     await page.waitForTimeout(300);
     if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_after_swipe.png') });
-    console.log('ok   direct swipe on sticker turned a slice (1 moves)');
+    console.log('ok   direct swipe on sticker turned a slice (1 move)');
 
     // 2. Free 360° cube rotation by dragging outside the cube
     const qBefore = await page.evaluate(() => window.__rubiksState().quat);
@@ -213,7 +214,7 @@ async function runAll(browser, shotDir, url) {
     const qAfter = await page.evaluate(() => window.__rubiksState().quat);
     const ang = quatAngle(qBefore, qAfter);
     assert(ang > 0.8, `Expected large free rotation angle, got ${ang.toFixed(3)} rad`);
-    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 move');
     if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_rotated.png') });
     console.log(`ok   free 360° cube rotation via background drag (${(ang * 180 / Math.PI).toFixed(1)}°)`);
 
@@ -229,7 +230,7 @@ async function runAll(browser, shotDir, url) {
     await page.waitForTimeout(260);
     const qR1 = await page.evaluate(() => window.__rubiksState().quat);
     assert(quatAngle(qR0, qR1) > 0.4, 'Right-drag on cube should rotate whole cube');
-    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 move');
     console.log('ok   right-drag on cube rotates cube freely without twisting');
 
     // 4. Spin mode toggle lets left-drag directly on cube rotate whole cube
@@ -245,7 +246,7 @@ async function runAll(browser, shotDir, url) {
     await page.waitForTimeout(260);
     const qS1 = await page.evaluate(() => window.__rubiksState().quat);
     assert(quatAngle(qS0, qS1) > 0.4, 'Spin mode drag on cube should rotate whole cube');
-    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 move');
     await page.click('#rkOrbit');
     console.log('ok   Spin mode toggle rotates cube from anywhere');
 
@@ -276,7 +277,7 @@ async function runAll(browser, shotDir, url) {
     const q2f1 = await page.evaluate(() => window.__rubiksState().quat);
     const ang2f = quatAngle(q2f0, q2f1);
     assert(ang2f > 0.7, `Two-finger twist+pan should rotate cube significantly, got ${ang2f.toFixed(3)} rad`);
-    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 move');
     console.log(`ok   two-finger touch pan + twist rotates cube (${(ang2f * 180 / Math.PI).toFixed(1)}°) without twisting`);
 
     // 4c. Two-finger trackpad scroll (wheel) rotates cube smoothly without twisting a slice
@@ -287,7 +288,7 @@ async function runAll(browser, shotDir, url) {
     const qW1 = await page.evaluate(() => window.__rubiksState().quat);
     const angW = quatAngle(qW0, qW1);
     assert(angW > 0.4, `Two-finger trackpad wheel should rotate cube, got ${angW.toFixed(3)} rad`);
-    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 move');
     console.log(`ok   two-finger trackpad wheel rotates cube (${(angW * 180 / Math.PI).toFixed(1)}°)`);
 
     // 5. Center button smoothly restores home orientation
@@ -299,24 +300,138 @@ async function runAll(browser, shotDir, url) {
     }, qBefore, { timeout: 15000 });
     console.log('ok   Center view restores home orientation');
 
-    // 6. Undo + keyboard turn + Hint-to-Solve victory
+    // 6. Undo + keyboard turn + Rapid Hint-to-Solve victory (stress-tests rapid clicking without crash)
     await page.click('#rkUndo');
     await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '0 moves', null, { timeout: 15000 });
     await page.keyboard.press('u');
-    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 moves', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('rkMoves')?.textContent?.trim() === '1 move', null, { timeout: 15000 });
 
-    for (let i = 0; i < 16; i++) {
-      if (await page.evaluate(() => !!window.S?.rubiks?.done)) break;
-      await page.click('#rkHint');
-      await page.waitForTimeout(250);
+    // Rapid-click burst on Hint (reproduces mashing Hint repeatedly) then finish solving cleanly
+    await page.evaluate(() => {
+      const btn = document.getElementById('rkHint');
+      if (btn && !btn.disabled) { btn.click(); btn.click(); btn.click(); }
+    });
+    for (let i = 0; i < 20; i++) {
+      const done = await page.evaluate(() => !!window.S?.rubiks?.done || !!document.getElementById('rkHint')?.disabled);
+      if (done) break;
+      await page.evaluate(() => document.getElementById('rkHint')?.click());
+      await page.waitForTimeout(120);
     }
     await page.waitForFunction(() => !!window.S?.rubiks?.done, null, { timeout: 15000 });
     await page.waitForTimeout(450);
     assert.match(await page.locator('#rkSolved').innerText(), /Solved/);
     if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_solved.png') });
-    console.log('ok   undo, keyboard twist, and hint-to-solve victory');
+    console.log('ok   undo, keyboard twist, and rapid hint-to-solve victory');
 
-    // 7. Mobile viewport layout check
+    // 7. Interactive 7-Step 3D Tutorial E2E check
+    await page.click('#rkLearn');
+    await page.waitForFunction(
+      () => window.__rubiksState()?.tutorialMode === true && window.__rubiksState()?.hasMoveArrow === true,
+      null,
+      { timeout: 15000 },
+    );
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#rkRoadmap .rk-lesson-btn').count(), 7);
+    assert.equal(await page.locator('#rkTutCard').isVisible(), true);
+    assert.equal(await page.locator('#rkPlayControls').isVisible(), false);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_tutorial_lesson1.png') });
+    console.log('ok   3D tutorial mode mounted with glowing 3D arrow and 7-lesson roadmap');
+
+    // Make a wrong move (keyboard 'l') -> warning feedback -> recover with Undo
+    await page.keyboard.press('l');
+    await page.waitForFunction(
+      () => document.getElementById('rkTutFeedback')?.classList.contains('warn'),
+      null,
+      { timeout: 8000 },
+    );
+    await page.click('#rkTutUndo');
+    await page.waitForFunction(
+      () => !document.getElementById('rkTutFeedback')?.classList.contains('warn'),
+      null,
+      { timeout: 8000 },
+    );
+    console.log('ok   tutorial wrong-move detection and undo recovery');
+
+    // Step through Lesson 1 (3 steps: D' F F) -> completes Lesson 1
+    for (let s = 0; s < 3; s++) {
+      await page.click('#rkTutStep');
+      await page.waitForTimeout(260);
+    }
+    await page.waitForFunction(
+      () => (document.getElementById('rkSolved')?.textContent || '').includes('Complete'),
+      null,
+      { timeout: 10000 },
+    );
+    console.log('ok   completed Lesson 1 (White Cross) via interactive steps');
+
+    // Advance to Lesson 2 (White Corners: R U R' U') and toggle Focus
+    await page.click('#rkTutNext');
+    await page.waitForFunction(
+      () => (document.getElementById('rkTutTitle')?.textContent || '').includes('White Corners'),
+      null,
+      { timeout: 10000 },
+    );
+    await page.waitForTimeout(300);
+    if (shotDir) await page.screenshot({ path: join(shotDir, 'rubiks_tutorial_lesson2.png') });
+    await page.click('#rkTutFocus');
+    await page.click('#rkTutFocus');
+    await page.click('#rkTutExit');
+    await page.waitForFunction(
+      () => window.__rubiksState()?.tutorialMode === false && window.__rubiksState()?.hasMoveArrow === false,
+      null,
+      { timeout: 10000 },
+    );
+    console.log('ok   Lesson 2 navigation, focus toggle, and clean exit back to Play');
+
+    // 7b. Verify 2x2, 4x4, 5x5, 6x6, and 7x7 3D cube rendering
+    const sizeChecks = [
+      [2, 8],
+      [4, 56],
+      [5, 98],
+      [6, 152],
+      [7, 218],
+    ];
+    for (const [n, expectedCubies] of sizeChecks) {
+      await page.evaluate((size) => {
+        const coords = [];
+        if (size % 2 === 1) {
+          const half = (size - 1) >> 1;
+          for (let i = -half; i <= half; i++) coords.push(i);
+        } else {
+          for (let i = -(size - 1); i <= size - 1; i += 2) coords.push(i);
+        }
+        const mc = coords[coords.length - 1];
+        const cubies = [];
+        for (const x of coords) for (const y of coords) for (const z of coords) {
+          if (Math.abs(x) < mc && Math.abs(y) < mc && Math.abs(z) < mc) continue;
+          const s = {};
+          if (y === mc) s.U = 0;
+          if (y === -mc) s.D = 1;
+          if (z === mc) s.F = 2;
+          if (z === -mc) s.B = 3;
+          if (x === mc) s.R = 4;
+          if (x === -mc) s.L = 5;
+          cubies.push({ p: [x, y, z], s });
+        }
+        const next = structuredClone(window.S);
+        next.rubiks.round = (next.rubiks.round || 1) + 1;
+        next.rubiks.n = size;
+        next.rubiks.cubies = cubies;
+        next.rubiks.done = false;
+        next.rubiks.stage = 'play';
+        window.S = next;
+        UI.rubiks.render(window.S, window.ctx);
+      }, n);
+      await page.waitForFunction(
+        ({ size, cnt }) => window.__rubiksState()?.n === size && window.__rubiksState()?.cubies === cnt,
+        { size: n, cnt: expectedCubies },
+        { timeout: 10000 },
+      );
+      assert.equal((await page.locator('#rkRound').innerText()).trim(), `${n}×${n} Cube`);
+    }
+    console.log('ok   2x2, 4x4, 5x5, 6x6, and 7x7 3D WebGL cubes render cleanly');
+
+    // 8. Mobile viewport layout check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(350);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

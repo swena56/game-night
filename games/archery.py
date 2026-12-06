@@ -544,6 +544,12 @@ class Archery(Game):
             return
         self.end_bonuses(here)
         self.ends_log.append(list(self.end_pts))
+        # #1443 what the flag didn't say: how much harder (or softer) the range wind really ran this end
+        b = getattr(self, "bias", 0.0)
+        if abs(b) >= 0.05:
+            r.add_log(f"🌬️ The range wind ran {round(abs(b) * 100)}% {'stronger' if b > 0 else 'weaker'} than the flag showed this end.", "info")
+        elif hasattr(self, "bias"):
+            r.add_log("🌬️ The flag read the range wind true this end.", "info")
         if here:
             best = max(here, key=lambda i: self.end_pts[i])
             r.add_log(f"🏁 End {self.end_no} ({self.dist} m): " + ", ".join(f"{self.name_of(i)} {self.end_pts[i]}" for i in here) + ".", "big")

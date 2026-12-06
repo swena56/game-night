@@ -199,11 +199,15 @@ UI.lantern = (() => {
         + (pid === x.winner ? ' win' : '') + (counts[b] > 1 ? ' clash' : ''));
       tag.style.borderColor = p?.color ?? '#777';
       tag.append(ctx.el('b', 'lm-num', String(b)), `${on ? '🏮 ' : ''}${p?.name ?? '?'}`);
+      // #2338 matched bids say so in words, the winning one too (not just by colour or strike-through)
+      if (counts[b] > 1) tag.append(ctx.el('small', 'lm-why', ' canceled (matched)'));
+      else if (pid === x.winner) tag.append(ctx.el('small', 'lm-why', ' highest unmatched'));
       return tag;
     });
     row.append(...tags);
     const text = ctx.el('p', 'lm-outcome' + (fresh ? ' wait' : ''), x.text);
     box.append(lots, row, text);
+    if (x.items) text.append(ctx.el('small', 'lm-items', ` (${x.items.join(' · ')})`));
     const done = () => {
       text.classList.remove('wait');
       if (fresh) {

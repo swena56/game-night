@@ -149,8 +149,18 @@ UI.wordbomb = (() => {
     const alpha = $('wbAlpha'); alpha.innerHTML = '';
     alpha.hidden = !w.alphabet || !w.seats.includes(me);
     const have = w.letters[me] || '';
-    for (const ch of w.alphabet) alpha.append(ctx.el('span', have.includes(ch) ? 'on' : '', ch));
-    if (w.alphabet) alpha.title = `${have.length}/${w.alphabet.length} letters: use them all for a ♥ back`;
+    for (const ch of w.alphabet) {
+      const sp = ctx.el('span', have.includes(ch) ? 'on' : '', ch);
+      sp.title = have.includes(ch) ? `${ch}: from ${w.letterFrom?.[ch] ?? 'an earlier word'}` : `${ch}: still needed`;
+      alpha.append(sp);
+    }
+    // #2318 J, Q, X and Z don't count; and what's still needed, in words
+    if (w.alphabet) for (const ch of 'JQXZ') { const sp = ctx.el('span', 'out', ch); sp.title = `${ch} doesn't count toward the bonus`; alpha.append(sp); }
+    if (w.alphabet) {
+      const need = [...w.alphabet].filter((ch) => !have.includes(ch));
+      alpha.title = `${have.length}/${w.alphabet.length} letters: use them all for a ♥ back`;
+      alpha.setAttribute('aria-label', `Alphabet bonus: ${have.length} of ${w.alphabet.length}. Still needed: ${need.join(' ') || 'none'}. J, Q, X and Z don't count.`);
+    }
 
     paintSeats();
 

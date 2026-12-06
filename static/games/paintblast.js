@@ -148,7 +148,7 @@ UI.paintblast = (() => {
         sfx('tag');
         const c = prev.p[j][0];
         if (S.paintblast.lastStanding) return;
-        pfx.text(((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.3) * cell, '+10', { kind: 'gold', size: cell * 0.6, rise: cell * 0.8 });
+        pfx.text(((c % n) + 0.5) * cell, (Math.floor(c / n) + 0.3) * cell, S.paintblast.deathMatch ? '+1 💥' : '+10', { kind: 'gold', size: cell * 0.6, rise: cell * 0.8 });
       });
     }
   }
@@ -183,10 +183,10 @@ UI.paintblast = (() => {
       box.append(row);
     }
     $('pbRound').textContent = `🎨 Round ${r.round}/${r.rounds}`;
-    $('pbCover').hidden = $('pbPct').hidden = !!r.lastStanding;
-    if (!r.lastStanding) paintCover();
+    $('pbCover').hidden = $('pbPct').hidden = !!(r.lastStanding || r.deathMatch);
+    if (!r.lastStanding && !r.deathMatch) paintCover();
     const mine = r.me != null ? snap.p[r.me] : null;
-    $('pbMe').textContent = mine ? `💣${mine[4]} 🔥${mine[5]}${mine[7] ? ' 👟' : ''}${r.lastStanding ? '' : ` · ${mine[6]} pts`}` : 'Watching';
+    $('pbMe').textContent = mine ? `💣${mine[4]} 🔥${mine[5]}${mine[7] ? ' 👟' : ''}${r.lastStanding ? '' : r.deathMatch ? ` · ${mine[6]} 💥` : ` · ${mine[6]} pts`}` : 'Watching';
     $('pbPad').hidden = r.me == null;
     $('pbBomb').disabled = !mine || !!mine[1] || snap.st !== 'play';
   }

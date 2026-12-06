@@ -112,12 +112,16 @@ for _ in range(4):
 check("co-op: reaching the goal height wins together", r.phase == "over" and r.winner is not None, (r.phase, W.height(g.tower)))
 r, g, ps = game(2, play="coop", lives=1)
 place(g, r, 2.9, 0, 0, "beam")
+if g.phase == "ending":   # (#2138 the fall plays out first)
+    g.on_timeout()
 check("co-op: out of shared lives ends it", r.phase == "over" and r.winner is None)
 
 # --- teams
 r, g, ps = game(4, play="teams", lives=1)
 i = g.seat(cur(r))
 place(g, r, 2.9, 0, 0, "beam")
+if g.phase == "ending":   # (#2138 the fall plays out first)
+    g.on_timeout()
 check("teams: a topple costs the whole team", r.phase == "over" and all(g.lives[k] == 0 for k in range(4) if k % 2 == i % 2)
       and all(g.lives[k] == 1 for k in range(4) if k % 2 != i % 2), g.lives)
 check("teams: the other side wins", r.winner == g.seats[1 - i % 2] or r.winner in [g.seats[k] for k in range(4) if k % 2 != i % 2])

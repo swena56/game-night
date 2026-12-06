@@ -123,6 +123,15 @@ class Briscola(TrickGame):
         sc = self.side_scores()
         top = max(sc)
         sides = range(2) if self.teams else range(self.n)
+        # #2266 where each side's points came from (the deck holds 120: 60–60 is a tie, nobody takes the hand)
+        names = {"A": "aces", "3": "threes", "K": "kings", "Q": "horses", "J": "jacks"}
+        for k in sides:
+            won = [c for j in ([k, k + 2] if self.teams else [k]) for c in self.won[j]]
+            bits = [f"{n} {names[r] if n > 1 else names[r][:-1]} {n * POINTS[r]}" for r in "A3KQJ" if (n := sum(1 for c in won if c[:-1] == r))]
+            who = f"{self.nm(k)} & {self.nm(k + 2)}" if self.teams else self.nm(k)
+            self.recap_line(f"{who}: " + (", ".join(bits) if bits else "no counting cards") + f" = {sc[k]}")
+        if len([k for k in sides if sc[k] == top]) > 1:
+            self.recap_line(f"A tie at {top}" + (" (60–60)" if top == 60 else "") + ": nobody takes the hand.")
         best = [k for k in sides if sc[k] == top]
         if len(best) == 1:
             w = best[0]

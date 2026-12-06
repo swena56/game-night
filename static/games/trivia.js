@@ -66,7 +66,8 @@ UI.trivia = (() => {
     const t = S.trivia;
     const left = Math.max(0, t.left - (performance.now() - receivedAt) / 1000);
     const asking = S.phase === 'playing' && t.stage === 'ask';
-    $('tvBar').style.width = `${asking ? (left / t.secs) * 100 : 0}%`;
+    $('tvBar').style.width = `${asking && !t.practice ? (left / t.secs) * 100 : 0}%`;
+    $('tvBar').parentElement.hidden = !!t.practice && asking;   // 🧪 practice has no clock
     $('tvBar').parentElement.classList.toggle('last', asking && left < 4);
     // the last few seconds tick, louder for anyone still to answer
     if (asking && left < 4 && left > 0 && Math.ceil(left) !== lastTick) { lastTick = Math.ceil(left); if (t.playing && t.mine == null) ctx.sfx('tickfast'); }
@@ -162,7 +163,8 @@ UI.trivia = (() => {
       row.append(dot, ctx.el('span', '', `${p.name}: ${p.meta || '0 pts'}${gain ? ` (+${gain})` : ''}`));
       box.append(row);
       const detail = rv?.breakdown?.[p.id];
-      if (detail) box.append(ctx.el('div', 'hint left tv-breakdown', `(base ${detail.base} + speed ${detail.speed}) × ${detail.multiplier} + streak ${detail.streak} = ${detail.total}`));
+      if (detail?.practice) box.append(ctx.el('div', 'hint left tv-breakdown', '🧪 practice: right, no points'));
+      else if (detail) box.append(ctx.el('div', 'hint left tv-breakdown', `(base ${detail.base} + speed ${detail.speed}) × ${detail.multiplier} + streak ${detail.streak} = ${detail.total}`));
     }
     Kit.glide(box, before, 450);
     if (S.phase !== 'playing' || S.paused) hush();

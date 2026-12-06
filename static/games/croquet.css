@@ -1,0 +1,760 @@
+/* Croquet 3D: full-viewport responsive stage, orientation-aware minimal sports HUD */
+
+/* Let Croquet claim the full viewport width inside game-night's layout */
+#game .layout:has(.cq-root) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+  gap: 10px;
+}
+
+#game .layout:has(.cq-root) > main,
+#game .layout:has(.cq-root) #arena {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+#game .layout:has(.cq-root) > aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#game .layout:has(.cq-root) #sideGame {
+  flex: 2 1 320px;
+  min-width: 0;
+}
+
+#game .layout:has(.cq-root) .log-panel {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+
+body.focus #game .layout:has(.cq-root) > aside {
+  display: none;
+}
+
+.cq-root {
+  position: relative;
+  width: 100%;
+  height: var(--room, 100%);
+  min-height: min(320px, 60dvh);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #2b4524;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+}
+
+body.focus .cq-root {
+  height: calc(var(--app-h, 100dvh) - 64px);
+  border-radius: 10px;
+}
+
+.cq-stage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cq-canvas,
+.cq-flat {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Busy-state HUD dim: keep focus on mallet, ball & wickets while striking/simulating */
+.cq-root.cq-busy .cq-cam-bar,
+.cq-root.cq-busy .cq-top-hud,
+.cq-root.cq-busy .cq-minimap-wrap {
+  opacity: 0.42;
+  transition: opacity 0.22s ease;
+}
+
+/* Top translucent HUD strip */
+.cq-top-hud {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+  flex-wrap: wrap;
+  transition: opacity 0.22s ease;
+}
+
+.cq-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 21, 15, 0.74);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f3f5f0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+.cq-pill.poison-pill {
+  border-color: rgba(57, 232, 108, 0.62);
+  box-shadow: 0 4px 18px rgba(34, 210, 92, 0.24);
+}
+
+.cq-poison-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(57, 232, 108, 0.22);
+  border: 1px solid rgba(57, 232, 108, 0.55);
+  color: #79f79e;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.cq-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+}
+
+.cq-swatch.poison-swatch {
+  box-shadow: 0 0 0 2px rgba(57, 232, 108, 0.85), 0 0 8px rgba(57, 232, 108, 0.65);
+}
+
+.cq-target-badge {
+  color: #f7d56b;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cq-strokes-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(247, 213, 107, 0.18);
+  color: #f7d56b;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+/* Contextual rule notification banner */
+.cq-notice {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(86%, 500px);
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(15, 24, 17, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(247, 213, 107, 0.42);
+  color: #f7f4e8;
+  font-size: 0.81rem;
+  font-weight: 500;
+  text-align: center;
+  z-index: 6;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.cq-notice.hidden {
+  opacity: 0;
+}
+
+.cq-notice.cq-tone-poison {
+  border-color: rgba(57, 232, 108, 0.68);
+  background: rgba(12, 30, 18, 0.9);
+  color: #b7f7c9;
+}
+
+.cq-notice.cq-tone-danger {
+  border-color: rgba(235, 92, 82, 0.68);
+  background: rgba(34, 15, 14, 0.9);
+  color: #ffd4cf;
+}
+
+.cq-notice.cq-tone-gold {
+  border-color: rgba(247, 213, 107, 0.58);
+}
+
+/* Smooth unobtrusive turn transition banner */
+.cq-turn-banner {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translate(-50%, -10px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(14, 22, 16, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(247, 213, 107, 0.45);
+  color: #f6f7f2;
+  font-size: 0.84rem;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  white-space: nowrap;
+}
+
+.cq-turn-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.cq-turn-banner.poison {
+  border-color: rgba(57, 232, 108, 0.68);
+  color: #c2fad1;
+}
+
+.cq-tb-sep {
+  opacity: 0.5;
+}
+
+/* Victory / Match Summary overlay */
+.cq-victory {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(9, 15, 10, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 12;
+}
+
+.cq-victory.hidden {
+  display: none;
+}
+
+.cq-vic-card {
+  width: min(560px, 100%);
+  max-height: 90%;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(15, 24, 17, 0.94);
+  border: 1px solid rgba(247, 213, 107, 0.45);
+  color: #f4f6f0;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+}
+
+.cq-vic-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cq-vic-head h3 {
+  margin: 0;
+  font-size: 1.22rem;
+  color: #f7d56b;
+}
+
+.cq-vic-head p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: rgba(236, 242, 232, 0.78);
+}
+
+.cq-vic-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-vic-table th {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(235, 240, 230, 0.72);
+  font-weight: 600;
+}
+
+.cq-vic-table td {
+  padding: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.cq-vic-table tr.winner {
+  background: rgba(247, 213, 107, 0.12);
+}
+
+.cq-vic-table tr.elim {
+  opacity: 0.68;
+}
+
+.cq-vic-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cq-vic-reason {
+  font-size: 0.72rem;
+  color: #f5a69f;
+  margin-top: 2px;
+}
+
+.cq-vic-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Compact overhead minimap */
+.cq-minimap-wrap {
+  position: absolute;
+  top: 58px;
+  right: max(12px, env(safe-area-inset-right));
+  width: 110px;
+  height: 186px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(13, 21, 14, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  z-index: 5;
+  padding: 4px;
+  box-sizing: border-box;
+  transition: opacity 0.22s ease;
+}
+
+.cq-minimap-wrap.collapsed {
+  display: none;
+}
+
+.cq-minimap {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Bottom floating shot & camera control bar */
+.cq-controls {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 6;
+  flex-wrap: wrap;
+}
+
+.cq-cam-bar,
+.cq-shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: rgba(14, 21, 15, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: auto;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.22s ease;
+}
+
+.cq-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef2ea;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  white-space: nowrap;
+}
+
+.cq-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cq-btn.active {
+  background: rgba(247, 213, 107, 0.24);
+  border-color: #f7d56b;
+  color: #fff8de;
+}
+
+.cq-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cq-strike-btn {
+  padding: 8px 16px;
+  min-height: 36px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 213, 107, 0.72);
+  background: linear-gradient(135deg, #2f824b, #1f5c35);
+  color: #fff;
+  cursor: pointer;
+  letter-spacing: 0.02em;
+  min-width: 116px;
+  text-align: center;
+  touch-action: none;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.cq-strike-btn.charging {
+  background: linear-gradient(135deg, #c97a2b, #a83c28);
+  transform: scale(0.97);
+}
+
+.cq-strike-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Responsive Power Gauge */
+.cq-power-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 108px;
+}
+
+.cq-power-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: rgba(240, 244, 236, 0.86);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-power-track {
+  position: relative;
+  height: 9px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.cq-power-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+
+.cq-power-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #52c97a, #f0c24b 62%, #df503c);
+  transition: width 0.04s linear;
+}
+
+/* Croquet placement panel */
+.cq-croquet-panel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(15, 28, 22, 0.88);
+  border: 1px solid rgba(108, 232, 178, 0.52);
+  color: #e9faf2;
+  font-size: 0.8rem;
+  pointer-events: auto;
+}
+
+.cq-croquet-panel input[type="range"] {
+  width: 110px;
+  accent-color: #6ce8b2;
+}
+
+/* Side panel standings */
+.cq-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cq-side-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  font-size: 0.84rem;
+}
+
+.cq-side-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cq-side-row.active {
+  background: rgba(247, 213, 107, 0.12);
+  border-color: rgba(247, 213, 107, 0.42);
+}
+
+.cq-side-row.poison {
+  background: rgba(57, 232, 108, 0.10);
+  border-color: rgba(57, 232, 108, 0.40);
+}
+
+.cq-side-row.staked,
+.cq-side-row.eliminated {
+  opacity: 0.58;
+}
+
+.cq-side-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cq-side-strokes {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(247, 213, 107, 0.18);
+  color: #f7d56b;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.cq-badge-poison,
+.cq-badge-elim,
+.cq-badge-rover,
+.cq-badge-staked {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cq-badge-poison {
+  background: rgba(57, 232, 108, 0.22);
+  color: #7cf7a0;
+  border: 1px solid rgba(57, 232, 108, 0.45);
+}
+
+.cq-badge-elim {
+  background: rgba(235, 92, 82, 0.20);
+  color: #f7a69f;
+  border: 1px solid rgba(235, 92, 82, 0.38);
+}
+
+.cq-badge-rover {
+  background: rgba(247, 213, 107, 0.20);
+  color: #f7d56b;
+}
+
+.cq-badge-staked {
+  background: rgba(180, 210, 190, 0.16);
+  color: #d6e6db;
+}
+
+.cq-side-reason {
+  font-size: 0.72rem;
+  color: #f3a69e;
+  padding-left: 20px;
+}
+
+.cq-side-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cq-side-score {
+  font-weight: 700;
+  color: #f7d56b;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Mobile Portrait Layout (narrow tall screens) ---------- */
+@media (max-width: 680px) {
+  .cq-root {
+    border-radius: 10px;
+  }
+  .cq-top-hud {
+    top: max(6px, env(safe-area-inset-top));
+    left: 6px;
+    right: 6px;
+    gap: 5px;
+  }
+  .cq-pill {
+    padding: 5px 9px;
+    font-size: 0.76rem;
+    gap: 6px;
+  }
+  .cq-minimap-wrap {
+    width: 72px;
+    height: 124px;
+    top: 48px;
+    right: 6px;
+  }
+  .cq-notice {
+    top: 48px;
+    font-size: 0.74rem;
+    padding: 5px 11px;
+    max-width: 72%;
+  }
+  .cq-controls {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: 6px;
+    right: 6px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .cq-cam-bar {
+    justify-content: space-between;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px 6px;
+  }
+  .cq-cam-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .cq-shot-bar {
+    justify-content: space-between;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .cq-power-wrap {
+    flex: 1 1 70px;
+    min-width: 64px;
+  }
+  .cq-btn {
+    padding: 5px 7px;
+    font-size: 0.72rem;
+    min-height: 30px;
+  }
+  .cq-strike-btn {
+    min-width: 96px;
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
+}
+
+/* ---------- Short Landscape Phone Layout (wide & short screens) ---------- */
+@media (max-height: 480px) and (orientation: landscape) {
+  .cq-root {
+    border-radius: 0;
+  }
+  .cq-top-hud {
+    top: 6px;
+    left: 8px;
+    right: 8px;
+  }
+  .cq-pill {
+    padding: 4px 9px;
+    font-size: 0.74rem;
+  }
+  .cq-minimap-wrap {
+    width: 62px;
+    height: 104px;
+    top: 42px;
+    right: 8px;
+  }
+  .cq-notice {
+    top: 40px;
+    font-size: 0.74rem;
+    padding: 4px 10px;
+  }
+  .cq-controls {
+    bottom: 6px;
+    left: 8px;
+    right: 8px;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .cq-cam-bar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .cq-shot-bar {
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  .cq-btn {
+    padding: 4px 7px;
+    font-size: 0.71rem;
+    min-height: 28px;
+  }
+  .cq-power-wrap {
+    min-width: 78px;
+  }
+  .cq-strike-btn {
+    min-width: 94px;
+    min-height: 30px;
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
+}

@@ -24,7 +24,9 @@ UI.war = CardTable.screen('war', {
           const hidden = down[seat]?.map(card).join(' ');
           return `${name(seat)}: ${hidden ? hidden + ' down, ' : ''}${card(c)} up`;
         });
-        line.append(ctx.el('div', '', `${i ? `War ${i}` : 'Flip'} · ${plays.join(' · ')}`));
+        // #2271 a war names who is still in it (only the tied players fight on), stake face down, decider face up
+        const still = i ? ` (${Object.keys(up).map(name).join(' & ')} still in)` : '';
+        line.append(ctx.el('div', '', `${i ? `War ${i}${still}` : 'Flip'} · ${plays.join(' · ')}`));
       });
       const endedOnTie = entry.ties >= entry.rounds.length;
       if (endedOnTie) line.append(ctx.el('div', '', 'No further war flip available.'));

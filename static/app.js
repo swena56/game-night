@@ -11,6 +11,8 @@ const TAUNTS = ['Nice! 👏', 'Nooo! 💀', 'Rematch! ⚔️', 'Lucky! 🍀', 'G
 const QUICK_CHAT = ['gg', 'nice! 👏', 'hmm… 🤔', 'your turn 😴', 'rematch? 🔁', 'no way 😱'];
 // the games and their groups come from the server's registry (games/__init__.py), by way of /games/list.js
 const { games: CATALOG, categories: CATEGORIES } = window.GAME_CATALOG;
+// games whose icon is drawn art (static/icons/<id>.svg, wired up in style.css) rather than only an emoji
+const GAME_ART = new Set(['rubiks']);
 const SOLO_GAMES = CATALOG.map((g) => [g.id, `${g.icon} ${g.name}`]);
 const SOLO_BOTS = Object.fromEntries(CATALOG.map((g) => [g.id, g.soloBots]));
 const MODE_DESC = {
@@ -452,7 +454,7 @@ addEventListener('beforeunload', (e) => {
 // the first time that game is picked or shown (it used to be 50+ scripts, ~1 MB, before the first screen).
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
-const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'] };  // helpers a game's screen needs first
+const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'] };  // helpers a game's screen needs first
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
 // (a game with no rules of its own) or a slow one never holds the game up: the board just draws unstyled for a moment.
@@ -805,6 +807,7 @@ function renderGame(view = S, readOnly = false, force = false) {
     gc.dataset.key = gcKey;
     gc.innerHTML = '<span class="gc-top"><span class="gc-icon"></span> <span class="gc-code"></span></span><small class="gc-name"></small>';
     gc.querySelector('.gc-icon').textContent = info.icon;
+    if (GAME_ART.has(view.gameId)) gc.querySelector('.gc-icon').dataset.art = view.gameId;
     gc.querySelector('.gc-code').textContent = S.code;
     gc.querySelector('.gc-name').textContent = info.name;
     gc.title = `${info.name} · room ${S.code}`;
@@ -893,7 +896,9 @@ function renderGame(view = S, readOnly = false, force = false) {
     syncOverBack();
   } else {
     const keyOver = `${view.gameId}:${view.history?.length ?? 0}:${view.winner ?? ''}`;
-    const delayMs = ui.overDelay && prevPhase === 'playing' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('calm') ? ui.overDelay : 0;
+    // overDelay: ms to hold the card back, or a function the game answers from its own animation (billiards #46)
+    const wantDelay = typeof ui.overDelay === 'function' ? ui.overDelay(view) : ui.overDelay;
+    const delayMs = wantDelay && prevPhase === 'playing' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('calm') ? wantDelay : 0;
     if (delayMs > 0 && overDelayKey !== keyOver) {
       overDelayKey = keyOver;
       $('#overBanner').hidden = true;
@@ -1511,7 +1516,7 @@ $('#fillBtn').onclick = async () => {
   try { for (let i = 0; i < need; i++) await act('add_bot', { level: $('#botLevel').value }); } catch {}
 };
 $('#defaultsBtn').onclick = () => quiet((async () => {
-  if (S.gameId === 'klondike' && S.settings.deal_code) await act('settings', { settings: { deal_code: '' } });
+  if ((S.gameId === 'klondike' || S.gameId === 'freecell') && S.settings.deal_code) await act('settings', { settings: { deal_code: '' } });
   await act('settings', { settings: Object.fromEntries(gameInfo().settings.map((f) => [f.key, f.default])) });
 })());
 $('#botLevel').onchange = () => S && renderLobby();
@@ -1739,16 +1744,17 @@ function closeSheets() {
   $('#chatPanel').hidden = true; $('#prefsPanel').hidden = true;
   setLogSheet(false); setReactOpen(false); setSideOpen(false);
 }
-// a tap anywhere outside an open drawer, sheet or menu (or Escape) closes it (#36); its own buttons still toggle it
+// a tap anywhere outside an open sheet, menu or the settings drawer (or Escape) closes it; its own buttons still toggle it
 document.addEventListener('pointerdown', (e) => {
   const t = e.target;
   if (!$('#gameMenu').hidden && !t.closest?.('#gameMenu, #menuBtn')) closeMenu();
   if (!$('#dockReactBar').hidden && !t.closest?.('#dock')) setReactOpen(false);
   if (logSheet() && !t.closest?.('.log-panel, #dockLog, #modal')) setLogSheet(false);
   if (sideOpen() && !t.closest?.('#game .layout > aside, #sideBtn, #modal, .drawer, #gameMenu, #menuBtn')) setSideOpen(false);
-  if ($('#chatPanel').hidden && $('#prefsPanel').hidden) return;
+  // #36 the chat stays open while you play round it: only its ✕ (or Escape) closes it. Settings still close on a tap outside.
+  if ($('#prefsPanel').hidden) return;
   if (t.closest?.('.drawer, #fabs, #homePrefsBtn, #dockChat, #gameMenu, #menuBtn, #chatBubble, #modal, [data-keep-drawer]')) return;
-  $('#chatPanel').hidden = true; $('#prefsPanel').hidden = true;
+  $('#prefsPanel').hidden = true;
 }, true);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !$('#modal').hidden) return;

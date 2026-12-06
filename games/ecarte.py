@@ -57,6 +57,7 @@ class Ecarte(TrickGame):
         self.proposed = False
         self.refused = None
         self.played_dealt = None
+        self.steps = []   # #2242 this deal's exchange, in order (how many cards each swapped, never which)
         self.result = None
         self.chosen = [None, None]
         for k in (0, 1):
@@ -107,11 +108,13 @@ class Ecarte(TrickGame):
             if not self.proposed:
                 self.played_dealt = i
             self.room.add_log(f"✋ {self.nm(i)} plays" + (" as dealt!" if not self.proposed else "."))
+            self.step(f"✋ {self.nm(i)} plays" + (f" as dealt (if {self.nm(i)} loses, {self.nm(1 - i)} scores 2)" if not self.proposed else ""))
             return self.begin_play()
         if len(self.stock) < 2:
             raise GameError("There aren't enough stock cards for both players to exchange.")
         self.proposed = True
         self.room.add_log(f"🔄 {self.nm(i)} proposes an exchange.")
+        self.step(f"🔄 {self.nm(i)} proposes")
         self.stage = "accept"
         self.to(self.dealer)
 
@@ -119,13 +122,18 @@ class Ecarte(TrickGame):
         if not ok:
             self.refused = i
             self.room.add_log(f"🙅 {self.nm(i)} refuses!", "power")
+            self.step(f"🙅 {self.nm(i)} refuses (if {self.nm(i)} loses, {self.nm(1 - i)} scores 2)")
             return self.begin_play()
         if len(self.stock) < 2:  # a saved game from before both players needed a card
             self.room.add_log("📭 Too few stock cards for both players to exchange: play!")
             return self.begin_play()
         self.room.add_log(f"👍 {self.nm(i)} accepts.")
+        self.step(f"👍 {self.nm(i)} accepts")
         self.stage = "discard"
         self.to(1 - self.dealer)
+
+    def step(self, text):
+        self.__dict__.setdefault("steps", []).append(text)
 
     def exchange_limit(self, i):
         return min(5, max(0, len(self.stock) - (i != self.dealer)))
@@ -141,6 +149,7 @@ class Ecarte(TrickGame):
         self.stock = self.stock[len(cards):]
         self.sort_hand(i)
         self.room.add_log(f"🔄 {self.nm(i)} swaps {len(cards)}.")
+        self.step(f"{self.nm(i)} swaps {len(cards)}")
         if i != self.dealer:
             if not self.stock:
                 return self.begin_play()
@@ -256,7 +265,8 @@ class Ecarte(TrickGame):
              "piles": [{"cards": [self.turned], "label": "Turned"}, {"cards": ["??"] if self.stock else [], "count": len(self.stock), "label": "Stock"}],
              "banner": self.result if self.stage == "score" else None,
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.score[k]} for k in (0, 1)],
-                        "hint": f"To {self.s['target']} · K Q J A 10 9 8 7"}}
+                        "hint": f"To {self.s['target']} · K Q J A 10 9 8 7"
+                                + (" · This deal: " + " → ".join(getattr(self, "steps", [])) + "." if getattr(self, "steps", None) else "")}}
         t.update(self.trick_view(p, i))
         if i is None or self.room.turn != p.id:
             return t

@@ -32,6 +32,7 @@ class Spite(CardGame):
         "On your turn draw up to five, then play from your hand, your pay-off pile and your discard-pile tops onto the middle.",
         "Empty your hand? Draw five more and keep going.",
         "End your turn by putting a hand card on one of your four discard piles.",
+        "If the deck runs out and nobody can play another card, fewest pay-off cards left wins.",
         "👑 An option: finish a pile up to the queen and you draw a bonus card from the stock.",
         "First to empty their pay-off pile wins. Your private pay-off hint shows where the top card can go and which of your cards it would uncover.",
     ]
@@ -60,8 +61,15 @@ class Spite(CardGame):
 
     def begin(self, i):
         self.turns += 1
-        if self.turns > 60 * self.n and not self.stock and not self.done:
-            return self.win_by_score([len(x) for x in self.payoff], high=False, what="pay-off cards")
+        # #2432 with nothing left to draw, end only when nobody can ever play again (discarding never uncovers a card),
+        # plus a long backstop for tables that keep passing playable cards
+        if not self.stock and not self.done:
+            if self.stalemate():
+                self.room.add_log("🧱 Nothing left to draw and nobody can play: fewest pay-off cards wins.", "big")
+                return self.win_by_score([len(x) for x in self.payoff], high=False, what="pay-off cards")
+            if self.turns > 200 * self.n:
+                self.room.add_log(f"⏳ {200 * self.n} turns with nothing left to draw: fewest pay-off cards wins.", "big")
+                return self.win_by_score([len(x) for x in self.payoff], high=False, what="pay-off cards")
         self.refill(i)
         self.turn_pay = 0
         self.stage = "play"
@@ -106,10 +114,21 @@ class Spite(CardGame):
         self.hands[i].remove(src)
         return src
 
+    def log_turn(self, i, text):
+        """#2434 the turn history: plays, then the discard that ended the turn (only cards now face up)."""
+        hist = self.__dict__.setdefault("turn_hist", [])
+        if not hist or hist[-1]["seat"] != i or hist[-1].get("done"):
+            hist.append({"seat": i, "steps": []})
+        hist[-1]["steps"].append(text)
+        del hist[:-5]
+        self.hist_n = getattr(self, "hist_n", 0) + 1
+
     def build(self, i, src, dst):
         c = self.top(i, src)
         if not c or dst not in self.fits(c):
             raise GameError("That doesn't go there: build up from ace to queen.")
+        where = {"p": "⭐ pay-off", "h": "hand"}.get(src[:1], f"discard {int(src[1:]) + 1}" if src[:1] == "d" else "hand")
+        self.log_turn(i, f"{pretty(c)} from {where} → {'a new pile' if dst == 'new' else f'pile {dst + 1}'}")
         self.take(i, src)
         if dst == "new":
             self.center.append([(c, 1)])
@@ -144,6 +163,8 @@ class Spite(CardGame):
         if c is not None:
             self.hands[i].remove(c)
             self.discards[i][k].append(c)
+        self.log_turn(i, f"ends by discarding {pretty(c)} to discard {k + 1}" if c is not None else "ends the turn")
+        self.turn_hist[-1]["done"] = True
         self.room.add_log(f"{self.nm(i)} ends their turn.")
         self.begin(self.next_seat(i))
 
@@ -171,6 +192,11 @@ class Spite(CardGame):
                 raise GameError("Discard a hand card onto one of your piles.")
             return self.discard(i, src, k)
         raise GameError("Unknown action.")
+
+    def stalemate(self):
+        """No seat has a pay-off top, discard top or hand card that goes on the middle."""
+        return not any(self.fits(c) for k in range(self.n)
+                       for c in [self.top(k, "p")] + [pile[-1] for pile in self.discards[k] if pile] + list(self.hands[k]) if c)
 
     def sources(self, i):
         return ["p"] + [f"d{k}" for k in range(4) if self.discards[i][k]] + list(dict.fromkeys(self.hands[i]))
@@ -249,9 +275,15 @@ class Spite(CardGame):
         if len(self.center) < 4:
             piles.append({"cards": [], "label": "Ace starts a pile"})
         piles.append({"cards": ["??"] if self.stock else [], "count": len(self.stock), "label": "Stock", "corner": True})
+        if self.done:   # #2433 finished piles wait here until the stock runs out, then they're shuffled back in
+            piles.append({"cards": ["??"], "count": len(self.done), "label": f"Cleared: {len(self.done)} (reshuffled into the stock when it runs out)", "corner": True})
         t = {"info": info, "piles": piles, "hand": self.hands[i] if i is not None else [],
              "scores": {"title": "Pay-off left", "rows": [{"seat": k, "value": len(self.payoff[k])} for k in sorted(range(self.n), key=lambda k: len(self.payoff[k]))],
                         "hint": "Build A → Q, any suits. Kings are wild."}}
+        hist = getattr(self, "turn_hist", [])
+        if hist:
+            t["recap"] = {"n": getattr(self, "hist_n", 0), "title": "📋 Recent turns", "quiet": True,
+                          "lines": [f"{self.nm(h['seat'])}: " + "; ".join(h["steps"]) for h in hist]}
         if i is None:
             return t
         tops = [d[-1] if d else "" for d in self.discards[i]]

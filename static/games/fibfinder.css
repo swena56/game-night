@@ -27,3 +27,7 @@
 .fb-card-src { color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
 @keyframes fbCardIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .fb-card { animation: none; } }
+/* #2327 larger answers; #2326 round points */
+.fb-options.fb-big .fb-opt { font-size: 1.35em; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.fb-opt.armed { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fb-math { margin-top: 8px; font-size: 13px; text-align: left; }

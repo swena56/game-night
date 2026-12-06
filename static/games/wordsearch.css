@@ -39,3 +39,14 @@ body.calm .wf-cell.hop, body.calm .wf-word.fresh, body.calm .wf-cell.hint, body.
   .wf { padding: 4px 2px; }
   .wf-word { font-size: 12px; padding: 2px 7px; }
 }
+/* #2321 round parts */
+.wf-parts { margin-top: 8px; font-size: 12px; }
+.wf-parts table { border-collapse: collapse; }
+.wf-parts th, .wf-parts td { padding: 2px 5px; text-align: right; }
+.wf-parts td:first-child { text-align: left; }
+/* #2320 patterned trace style */
+.wf-style { margin-top: 6px; font-size: 13px; }
+.wf-line.pat-rival { stroke-dasharray: .45 .25; }
+.wf-line.pat-missed { stroke-dasharray: .08 .22; stroke-linecap: round; }
+.wf-endnum { font-size: .34px; font-weight: 900; text-anchor: middle; fill: #000; paint-order: stroke; stroke: #fff; stroke-width: .08px; }
+.wf-num { margin-right: 3px; font-weight: 800; }

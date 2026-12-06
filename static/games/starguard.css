@@ -15,3 +15,7 @@
 
 .sg-incoming { display: block; color: var(--text, #fff); }
 .sg-incoming:empty { display: none; }
+/* #2379 run summary */
+.sg-sumtable { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.sg-sumtable th, .sg-sumtable td { padding: .15rem .3rem; text-align: right; }
+.sg-sumtable th:first-child, .sg-sumtable td:first-child { text-align: left; }

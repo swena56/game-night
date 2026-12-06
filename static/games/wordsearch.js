@@ -20,8 +20,12 @@ UI.wordsearch = (() => {
         <button type="button" id="wfHint" title="Show where a word starts">💡<small>Hint</small></button>
         <button type="button" id="wfBank" title="Stop here and keep your points">🏳️<small>Done</small></button>
       </div>
-      <div class="pt-note" id="wfNote"></div></div>`;
-    side.innerHTML = '<div class="panel"><h3>Hunters</h3><div id="wfRacers"></div><p class="hint left" id="wfHelp"></p></div>';
+      <div class="pt-note" id="wfNote"></div>
+      <label class="check wf-style"><input type="checkbox" id="wfPattern"> Patterned lines: yours solid, rivals' dashed, missed dotted, numbered ends</label></div>`;
+    // #2320 a colour-independent trace style (kept on this device)
+    try { $('wfPattern').checked = localStorage.getItem('wordsearch.pattern') === '1'; } catch {}
+    $('wfPattern').onchange = (e) => { try { localStorage.setItem('wordsearch.pattern', e.target.checked ? '1' : '0'); } catch {} if (S) render(S, ctx); };
+    side.innerHTML = '<div class="panel"><h3>Hunters</h3><div id="wfRacers"></div><p class="hint left" id="wfHelp"></p><details id="wfParts" class="wf-parts" hidden open><summary>🧮 This round, in parts</summary><table></table></details></div>';
     const b = $('wfBoard');
     b.addEventListener('pointerdown', down);
     b.addEventListener('pointermove', move);
@@ -139,6 +143,18 @@ UI.wordsearch = (() => {
   function render(s, c) {
     S = s; ctx = c; v = S.wordsearch;
     if (!v) return;
+    // #2321 the round's points in parts, so a total can be checked against the word list
+    const pb = $('wfParts');
+    if (pb) {
+      pb.hidden = !v.parts;
+      if (v.parts) {
+        const t = pb.querySelector('table'), race = v.parts.some((r) => 'clear' in r);
+        const head = ['', 'Letters', '⚡ Combo', '💡 Hints', ...(race ? ['🏁 Clear', '🥇 First'] : []), '='];
+        const tr = (cells, tag) => { const e = ctx.el('tr'); cells.forEach((x) => e.append(ctx.el(tag, '', String(x)))); return e; };
+        t.replaceChildren(tr(head, 'th'), ...v.parts.map((r) => tr([ctx.player(r.id)?.name ?? '?', `${r.letters} (${r.words} words)`, `+${r.combo}`, r.hints,
+          ...(race ? [`+${r.clear}`, `+${r.first}`] : []), r.total], 'td')));
+      }
+    }
     const n = v.size, key = `${v.round}:${v.grid.join('')}`;
     if (key !== seenKey) { seenKey = key; seenOwners = null; anchor = null; drag = null; }
     // the letters (rebuilt only for a new grid)
@@ -181,7 +197,16 @@ UI.wordsearch = (() => {
     for (const [w, [r1, c1, r2, c2]] of Object.entries(v.lines)) {
       const who = v.owners[w];
       const col = who ? ctx.player(who)?.color || 'var(--accent)' : null;
-      ink.append(capsule(r1, c1, r2, c2, 'wf-line' + (who ? '' : ' missed') + (fresh.includes(w) ? ' fresh' : ''), col));
+      const pat = $('wfPattern')?.checked ? (who === S.me.id ? ' pat-mine' : who ? ' pat-rival' : ' pat-missed') : '';
+      ink.append(capsule(r1, c1, r2, c2, 'wf-line' + (who ? '' : ' missed') + (fresh.includes(w) ? ' fresh' : '') + pat, col));
+      if (pat) {   // the word's number at both ends, matching the word list
+        const k = v.words.indexOf(w) + 1;
+        for (const [r, c] of [[r1, c1], [r2, c2]]) {
+          const t = document.createElementNS(NS, 'text');
+          t.setAttribute('x', c + 0.5); t.setAttribute('y', r + 0.62); t.setAttribute('class', 'wf-endnum'); t.textContent = k;
+          ink.append(t);
+        }
+      }
     }
     drawSel();
     for (const el of grid.querySelectorAll('.hint')) el.classList.remove('hint');
@@ -198,6 +223,7 @@ UI.wordsearch = (() => {
       const seen = v.rivalFound?.[w] || 0;
       const chip = ctx.el('span', 'wf-word' + (who ? ' got' : '') + (rival ? ' theirs' : '') + (!who && over ? ' missed' : '') + (fresh.includes(w) ? ' fresh' : ''));
       if (who === S.me.id) { chip.append(ctx.el('b', 'wf-mark', '✓')); mine++; } else if (rival) theirs++; else hidden++;
+      if ($('wfPattern')?.checked) chip.append(ctx.el('small', 'wf-num', `${v.words.indexOf(w) + 1}.`));
       chip.append(ctx.el('span', 'wf-w', w));
       if (rival) chip.append(ctx.el('small', 'wf-tag', `🏴 ${(ctx.player(who)?.name ?? '?').slice(0, 10)}`));
       else if (!who && seen) chip.append(ctx.el('small', 'wf-tag', `👥${seen}`));

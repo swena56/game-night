@@ -86,6 +86,8 @@ UI.archery = (() => {
     // drag anywhere on the range: the sight follows the finger's movement; holding draws the bow, letting go looses
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
+      // #1447 touch: a second finger while drawing eases the string down (Escape on a keyboard)
+      if (hold && hold.id !== 'key' && e.pointerId !== hold.id) { hold = null; SND.letdown(); popText('Let down'); return; }
       if (hold || e.button !== 0 || !canShoot() || e.target.closest('button, .ar-done')) return;
       try { stage.setPointerCapture(e.pointerId); } catch {}
       hold = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: performance.now(), moved: 0 };
@@ -340,13 +342,18 @@ UI.archery = (() => {
     controls(); renderCard(); renderDone(); hint();
   }
 
+  // #1446 the wind's up/down part: a lift raises the arrow, a downdraught drops it
+  function vert(v) {
+    const y = v.wind?.[1] || 0;
+    return Math.abs(y) < 0.6 ? '' : y > 0 ? `; it also lifts ↑ (${y.toFixed(1)} m/s), so aim a touch low` : `; it also pushes down ↓ (${(-y).toFixed(1)} m/s), so aim a touch high`;
+  }
   function hint() {
     const v = V();
     const t = S.phase !== 'playing' ? '' : v.between ? 'Next end in a moment…'
       : !myTurn() ? (busy() ? '' : `Watch where ${v.next != null ? nameOf(v.next) : 'the next archer'} aims and where the arrow lands: it tells you the wind.`)
         : v.kind === 'shootoff' ? 'One arrow: closest to the middle wins the game.'
         : v.kind === 'swing' ? `The target swings: aim where it will be when the arrow arrives. Wind ${v.wind[0] > 0 ? '→, aim left of it' : '←, aim right of it'}.`
-        : `Drag to move the sight, hold to draw, let go to loose (keys: arrows, hold Space). The wind blows ${v.wind[0] > 0 ? 'to the right →, so aim left' : 'to the left ←, so aim right'}.`;
+        : `Drag to move the sight, hold to draw, let go to loose (keys: arrows, hold Space; a second finger lets the draw down). The wind blows ${v.wind[0] > 0 ? 'to the right →, so aim left' : 'to the left ←, so aim right'}${vert(v)}.`;
     if ($('arHint').textContent !== t) $('arHint').textContent = t;
   }
 
@@ -552,6 +559,17 @@ UI.archery = (() => {
     ground.rotation.x = -Math.PI / 2; ground.position.z = -150; ground.receiveShadow = true; scene3.add(ground);
     const line = new T.Mesh(new T.PlaneGeometry(8, 0.12), new T.MeshBasicMaterial({ color: 0xffffff }));
     line.rotation.x = -Math.PI / 2; line.position.set(0, 0.01, -0.6); scene3.add(line);
+    // #1438 distance stakes down the side of the range: 10 m steps, a white board on the 30/50/70 marks
+    const stakeMat = std(0xf4efe2, { roughness: 0.6 }), stakeGeo = new T.BoxGeometry(0.06, 0.5, 0.06);
+    for (let m = 10; m <= 90; m += 10) for (const sx of [-3.2, 3.2]) {
+      const st = new T.Mesh(stakeGeo, stakeMat); st.position.set(sx, 0.25, -m); st.castShadow = !low; scene3.add(st);
+      if (m % 20 === 10 && m >= 30) {
+        const lab = tex(128, 64, (g2, w2, h2) => { g2.fillStyle = '#f4efe2'; g2.fillRect(0, 0, w2, h2); g2.fillStyle = '#2a2a2a'; g2.font = 'bold 40px sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(`${m} m`, w2 / 2, h2 / 2 + 2); });
+        const sign = new T.Mesh(new T.PlaneGeometry(0.7, 0.35), std(0xffffff, { map: lab, roughness: 0.7 }));
+        sign.position.set(sx, 0.72, -m); sign.rotation.y = sx < 0 ? 0.5 : -0.5; scene3.add(sign);
+      }
+      if (sx < 0) { const tick = new T.Mesh(new T.PlaneGeometry(0.9, 0.05), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })); tick.rotation.x = -Math.PI / 2; tick.position.set(0, 0.008, -m); scene3.add(tick); tick.visible = m % 20 === 10; }
+    }
     // a line of trees and soft hills far behind the targets
     const trees = new T.Group();
     const cone = new T.ConeGeometry(1, 1, 7), leaf = [std(0x2f6b2c), std(0x3c7d33), std(0x285a2a)];
@@ -687,7 +705,8 @@ UI.archery = (() => {
     const bow = new T.Mesh(new T.TorusGeometry(0.62, 0.016, 6, 24, Math.PI * 0.9), std(0x5a3418, { roughness: 0.5 }));
     bow.rotation.set(0, Math.PI / 2, -Math.PI * 0.45); bow.position.set(-0.3, 1.3, -0.45);
     const arm = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 0.6, 6), bodyMat); arm.rotation.x = Math.PI / 2; arm.position.set(-0.22, 1.32, -0.3);
-    archer.add(body, legs, head, bow, arm); archer.position.set(0.6, 0, 0.1); scene3.add(archer);
+    const string = new T.Mesh(new T.CylinderGeometry(0.004, 0.004, 1.1, 4), std(0xeeeeee)); string.position.set(-0.3, 1.3, -0.45);
+    archer.add(body, legs, head, bow, arm, string); archer.position.set(0.6, 0, 0.1); scene3.add(archer);
     // bits of straw and apple that fly on a hit
     const bits = []; const bitGeo = new T.BoxGeometry(0.02, 0.02, 0.02);
     function burst(x, y, color, n) {
@@ -718,6 +737,8 @@ UI.archery = (() => {
       boss.position.x = bx;
       frame.visible = sc.swing; for (const m of easel) m.visible = !sc.swing;
       if (sc.swing) hang(bx);
+      // #1439 a hanging target rolls a little as it swings, like a pendulum (pivot high above it)
+      boss.rotation.z = sc.swing ? -Math.atan2(bx, FTOP - CY) * 0.5 : 0;
       pole.position.x = flag.position.x = -bx;   // the flag stands still behind a swinging face
       // arrows in the boss
       while (stuck.length < sc.arrows.length) { const a = makeArrow(); stuckGroup.add(a); stuck.push(a); }
@@ -738,7 +759,10 @@ UI.archery = (() => {
       balloons.forEach((g, k) => {
         const q = sc.prizes.find((p) => p.k !== 'apple' && p.id === k);
         g.visible = !!q; if (!q) return;
-        g.position.set(q.x, CY + q.y + Math.sin(now / 700 + k * 1.7) * 0.006, 0.09); g.rotation.z = Math.sin(now / 900 + k) * 0.08;
+        // #1444 the stronger the wind, the faster and further they lean and flutter
+        const ws = Math.min(1.5, Math.hypot(sc.wind[0], sc.wind[1]) / 5), wd = Math.sign(sc.wind[0]) || 1;
+        g.position.set(q.x, CY + q.y + Math.sin(now / (700 - 300 * ws) + k * 1.7) * 0.006 * (1 + ws), 0.09);
+        g.rotation.z = -wd * ws * 0.22 + Math.sin(now / (900 - 500 * ws) + k) * (0.08 + 0.1 * ws);
       });
       // the flying arrow
       flying.visible = !!sc.fly;
@@ -786,8 +810,20 @@ UI.archery = (() => {
         const a = aimed[k]; m.visible = !!a; if (!a) return;
         m.position.set(a.ax, CY + a.ay, 0.054); m.material.color.set(colorOf(a.o));
       });
-      archer.visible = sc.mode === 'flight' && sc.shooter != null && !sc.slow;
-      if (archer.visible) bodyMat.color.set(colorOf(sc.shooter));
+      // #1440/#1448 the archer stands on the line while aiming and watching too: the bow arm comes up and the
+      // string hand draws back as the bow is drawn, and the arm springs forward on the loose
+      archer.visible = sc.shooter != null && !sc.slow && sc.mode !== 'hit';
+      if (archer.visible) {
+        bodyMat.color.set(colorOf(sc.shooter));
+        const drawn = sc.mode === 'aim' ? (sc.sight?.drawn ? 1 : 0.35) : sc.mode === 'watch' ? 0.6 : 0;
+        archer.userData.d = (archer.userData.d ?? 0) + (drawn - (archer.userData.d ?? 0)) * Math.min(1, dt * (drawn < (archer.userData.d ?? 0) ? 18 : 6));
+        const dv = archer.userData.d;
+        arm.position.z = -0.3 + 0.28 * dv; arm.rotation.z = 0.15 * dv;
+        string.visible = true; string.position.z = -0.45 + 0.4 * dv; string.scale.y = 1 - 0.25 * dv;
+        bow.rotation.z = -Math.PI * 0.45 + (sc.mode === 'flight' ? Math.sin(Math.min(1, (sc.fly?.u ?? 1) * 6) * Math.PI) * 0.12 : 0);
+        // in aim mode the camera sits at the archer's eye: step them aside so they don't fill the view
+        archer.position.set(sc.mode === 'aim' ? 0.75 : 0.6, 0, sc.mode === 'aim' ? 0.4 : 0.1);
+      }
       for (let k = bits.length - 1; k >= 0; k--) {
         const m = bits[k], u = m.userData;
         u.life -= dt; u.vy -= 6 * dt;
@@ -798,7 +834,7 @@ UI.archery = (() => {
       const asp = camera.aspect;
       if (sc.mode === 'aim') {
         want.pos.set(0, 1.62, 0.2); want.look.set(0, CY, -d);
-        want.fov = 2 * Math.atan(sc.span / d / Math.min(1, asp)) * 180 / Math.PI;
+        want.fov = 2 * Math.atan(sc.span / d / Math.min(1, asp)) * 180 / Math.PI * (sc.sight?.calm ? 0.92 : 1);   // #1445 breath: a touch of focus
       } else if (sc.mode === 'flight' && sc.slow) {
         // slow motion: tuck in beside the arrow and look along it at the face
         const f = sc.fly;
@@ -900,6 +936,8 @@ UI.archery = (() => {
         if (a.fire && a.ring) { g.beginPath(); g.arc(px, py2, Math.max(6, 0.035 * k) * (1 + 0.15 * Math.sin(now / 90 + a.id)), 0, 7); g.fillStyle = '#ff8a2a99'; g.fill(); }
         g.beginPath(); g.arc(px, py2, Math.max(3.5, 0.02 * k), 0, 7); g.fillStyle = colorOf(a.o); g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#111'; g.stroke();
       }
+      // #1442 faint rings where each earlier arrow of this end was aimed
+      if (sc.mode !== 'flight') for (const a of sc.arrows) if (a && a.ax != null && a.id !== sc.last?.id) { g.beginPath(); g.arc(X(a.ax), Y(a.ay), Math.max(4, 0.025 * k), 0, 7); g.lineWidth = 1.5; g.strokeStyle = colorOf(a.o) + '88'; g.stroke(); }
       const last = sc.mode !== 'flight' ? sc.last : null;
       if (last && sc.arrows.some((a) => a.id === last.id)) { g.beginPath(); g.arc(X(last.ax), Y(last.ay), Math.max(5, 0.035 * k), 0, 7); g.lineWidth = 2; g.strokeStyle = colorOf(last.o); g.stroke(); }
       if (sc.fly) {
@@ -915,6 +953,13 @@ UI.archery = (() => {
         g.beginPath(); g.arc(sx, sy, r, 0, 7); g.stroke();
         g.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(sx + dx * r * 1.15, sy + dy * r * 1.15); g.lineTo(sx + dx * r * 1.7, sy + dy * r * 1.7); } g.stroke();
         g.beginPath(); g.arc(sx, sy, 2.5, 0, 7); g.fillStyle = '#ff3355'; g.fill();
+        // #1441 where the flag's wind would carry an arrow loosed now
+        const dr = sc.drift;
+        if (dr && Math.hypot(dr[0], dr[1]) > 0.004) {
+          const tx = sx + dr[0] * k, ty = sy - dr[1] * k;
+          g.strokeStyle = '#7fd8ff'; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
+          g.beginPath(); g.arc(tx, ty, 3, 0, 7); g.fillStyle = '#7fd8ff'; g.fill();
+        }
       }
       sparks = sparks.filter((s) => now < s.t + 500);
       for (const s of sparks) {
@@ -1851,6 +1896,10 @@ UI.archery = (() => {
       for (let i = 0; i < 5; i++) {  // few enough to stay separate lines at board size (#22)
         mesh(group, gripRing, groove, 0, 3 + i * 4.2).rotation.x = Math.PI / 2;
       }
+      // #1455 an accent band in the thrower's colour at the back of the barrel, so whose dart is whose reads in a cluster
+      const accent = material(defaultFinColor, { roughness: 0.45, metalness: 0.3, emissiveIntensity: 0.25 });
+      group.userData.accent = accent;
+      const band = mesh(group, gripRing, accent, 0, 21.6); band.rotation.x = Math.PI / 2; band.scale.set(1.12, 1.12, 2.2);
       mesh(group, collarGeometry, steel, 0, -0.65);
       mesh(group, shaftGeometry, steel, 0, -19.7);
       for (let i = 0; i < 4; i++) {
@@ -2180,6 +2229,7 @@ UI.archery = (() => {
         obj.visible = !!p;
         if (!obj.visible) return;
         obj.userData.finMaterial.color.set(pinColors[i] ?? (axe ? defaultAxeHandleColor : defaultFinColor));
+        obj.userData.accent?.color.set(pinColors[i] ?? defaultFinColor);
         const quiver = p.id === impact?.id ? impact.angle : 0;
         if (axe) {
           const pose = axeRestPose(p, axeLodgedAngle ?? AXE_LODGED_ANGLE, quiver * 180 / Math.PI);
@@ -2560,6 +2610,8 @@ UI.archery = (() => {
         if (inspecting) { resetView(); return; }
         inspecting = true;
         keys = null;
+        // #1457 the flat landing dot and trail sit over the face as drawn head-on; hide them while the board is tilted
+        landing.setAttribute('hidden', ''); trail.setAttribute('hidden', '');
         angle.pitch = 12;
         angle.yaw = -24;
         applyView();
@@ -2930,6 +2982,13 @@ UI.archery = (() => {
       // #694: with hints on and a finish in reach, the checkout's first bed glows on the board by itself
       const bed = !hintOn && state?.hintsOk && mine() && !view.axeRings ? bedPoint(view.checkout?.[0]) : null;
       if (bed) shape = `<g class="ar-darts-checkout-bed">${sectionShape(bed.x, bed.y)}</g>`;
+      // #1453 Around the Clock with hints on: the whole wedge you need next glows (every bed of it)
+      const want = !hintOn && state?.hintsOk && mine() && view.mode === 'clock' ? view.nextNumbers?.[view.me] : null;
+      if (want === 25) shape = `<g class="ar-darts-checkout-bed">${sectionShape(0, 0)}${sectionShape(0, (view.radii[0] + view.radii[1]) / 2)}</g>`;
+      else if (want) {
+        const i = view.numbers.indexOf(want), [, outer, t0, t1, d0, edge] = view.radii;
+        if (i >= 0) shape = `<g class="ar-darts-checkout-bed">${[(outer + t0) / 2, (t0 + t1) / 2, (t1 + d0) / 2, (d0 + edge) / 2].map((r) => sectionShape(Math.sin(i * STEP) * r, Math.cos(i * STEP) * r)).join('')}</g>`;
+      }
       // #696: a called corner lights both green 7-point targets (either one scores), hints or not
       if (callCorner && view.axeCorners) shape = `<g class="ar-darts-corner-glow">${view.axeCorners.map(([cx, cy, radius]) => `<circle cx="${xAt(cx)}" cy="${yAt(cy)}" r="${radius * SCALE}"/>`).join('')}</g>`;
       if (aim.dataset.shape !== shape) {
@@ -3022,7 +3081,14 @@ UI.archery = (() => {
         : number == null ? 'Board' : `${radius >= doubleIn ? 'Double' : radius >= tripleIn && radius <= tripleOut ? 'Triple' : 'Single'} ${number}`;
       const spread = 2 * (view.spreadBase + view.spreadPerPace * Math.hypot(vx, vy));
       const blade = axeBladeFeedback(vx, vy, radius <= 1);
-      setText(aimStatus, `${target}. Spread radius ${Math.round(spread * 100)}% of the board radius.${blade ? ` ${blade}.` : ''}`);
+      // #1454 X01: what that bed would leave you
+      let leaves = '';
+      if (view.x01 && view.me != null && !view.axeRings) {
+        const mult = radius > 1 ? 0 : radius <= inner ? 2 : radius <= outer ? 1 : radius >= doubleIn ? 2 : radius >= tripleIn && radius <= tripleOut ? 3 : 1;
+        const val = radius > 1 ? 0 : radius <= outer ? 25 * mult : number * mult, left = view.points[view.me] - val;
+        leaves = left === 0 && (!view.doubleOut || mult === 2) ? ' Checkout!' : left < 0 || left === 1 && view.doubleOut || left === 0 ? ' Bust.' : ` Leaves ${left}.`;
+      }
+      setText(aimStatus, `${target}.${leaves} Spread radius ${Math.round(spread * 100)}% of the board radius.${blade ? ` ${blade}.` : ''}`);
     }
 
     // #695: while dragging an axe, a half-dial shows the spin it will land with: the green arc is blade-first
@@ -3358,7 +3424,7 @@ UI.archery = (() => {
     function paintLanding() {
       const shot = view.shot;
       const visible = !!shot?.number && !flight && view.darts.some((dart) => dart.id === shot.id);
-      if (!visible) {
+      if (!visible || inspecting) {
         landing.setAttribute('hidden', '');
         return;
       }
@@ -3714,7 +3780,8 @@ UI.archery = (() => {
       const table = ctx.el('table', 'scores ar-darts-table');
       const head = ctx.el('thead'), headings = ctx.el('tr');
       const targets = cricket ? view.targets.map((n) => n === 25 ? 'Bull' : String(n)) : [];
-      const columns = clock ? ['Next', 'Hit'] : countup ? [view.axesPerRound ? 'Rounds' : 'Visits', 'Pts'] : [...targets, view.x01 ? 'Left' : view.mode === 'bull' ? 'mm' : 'Pts'];
+      const eff = view.avg ? ['3DA', view.avg] : view.mpr ? ['MPR', view.mpr] : null;   // #1450
+      const columns = clock ? ['Next', 'Hit'] : countup ? [view.axesPerRound ? 'Rounds' : 'Visits', 'Pts'] : [...targets, view.x01 ? 'Left' : view.mode === 'bull' ? 'mm' : 'Pts', ...(eff ? [eff[0]] : [])];
       for (const title of ['Player', ...columns]) {
         const cell = ctx.el('th', '', title); cell.scope = 'col'; headings.append(cell);
       }
@@ -3735,6 +3802,7 @@ UI.archery = (() => {
         if (countup) row.append(ctx.el('td', '', `${view.visitsDone[i]}/${view.visitLimit}`));
         const inAir = view.axeRings && flight?.shot.o === i ? flight.shot.gain ?? flight.shot.value ?? 0 : 0;
         row.append(ctx.el('td', 'total', String(view.points[i] - inAir)));
+        if (eff) { const c = ctx.el('td', 'ar-darts-eff', eff[1][i] == null ? '–' : String(eff[1][i])); c.title = eff[0] === '3DA' ? 'Three-dart average: points per visit' : 'Marks per round of three darts'; row.append(c); }
         body.append(row);
       });
       score.replaceChildren(table);
@@ -3856,8 +3924,14 @@ UI.archery = (() => {
         : view.roundRecap ? 'Round complete'
         : `${view.next === view.me ? (view.axesPerRound ? 'Your throw' : 'Your visit') : player(view.next)?.name ?? 'Player'} · ${view.left} left`);
       const remaining = s.phase === 'over' || view.roundRecap || view.next == null ? 0 : view.left;
+      const visitNow = view.axesPerRound ? [] : (view.visitDarts || []);
       for (const [i, indicator] of Array.from(dartIndicators.children).entries()) {
         indicator.classList.toggle('ready', i < remaining);
+        // #1456 the darts already thrown this visit: a bust, a treble or a bull marked on its dot
+        const thrown = !view.axesPerRound ? visitNow[i] : null;
+        const tag = thrown ? (thrown.bust ? '✕' : thrown.number === 25 ? '◎' : thrown.multiplier === 3 ? 'T' : thrown.multiplier === 2 ? 'D' : !thrown.number ? '·' : '') : '';
+        if (indicator.textContent !== tag) indicator.textContent = tag;
+        indicator.dataset.tag = thrown ? (thrown.bust ? 'bust' : thrown.number === 25 || thrown.multiplier === 3 ? 'big' : '') : '';
       }
       updateHint();
       renderScores();

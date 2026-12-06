@@ -27,3 +27,7 @@
 .bx-score .grow { flex: 1; }
 
 .bx-number-style .bx-box.owned text { font-size: .3px; paint-order: stroke; stroke: #111; stroke-width: .035px; stroke-linejoin: round; }
+/* #2275 the after-game review */
+.bx-replay { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.bx-replay button { min-width: 44px; min-height: 40px; }
+.bx-replay-at { flex-basis: 100%; font-size: 13px; color: var(--muted); }

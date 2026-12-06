@@ -174,6 +174,8 @@ class Derby(Game):
             if current[h] == TRACK:
                 break
         self.n += 1
+        self.final_move = {"by": p.id, "dice": list(dice), "trail": [list(x) for x in self.trail],
+                           "skipped": [["gallop", "trot", "stumble"][k] for k in range(len(self.trail), 3)]}   # #2283
         jobs = ("gallops", "trots", "stumbles")
         r.add_log(f"🏇 {p.name}: " + ", ".join(f"horse {h} {jobs[k]}" for k, (h, _) in enumerate(self.trail)) + ".")
         lead = max(self.pos.values())
@@ -203,7 +205,8 @@ class Derby(Game):
                 self.award(p, "exacta")
                 self.moment(f"🎟️ {p.name} hits the exacta: horses {p.g.tickets[0]} and {p.g.tickets[1]} finish 1-2!", "gold", "fanfare")
         self.result = {"race": self.race, "pos": dict(self.pos), "places": pl,
-                       "tickets": {p.id: p.g.tickets for p in self.players()}, "gains": gains, "n": self.n, "long": won}
+                       "tickets": {p.id: p.g.tickets for p in self.players()}, "gains": gains, "n": self.n, "long": won,
+                       "final": getattr(self, "final_move", None)}
         self.n += 1
         if self.race >= self.s["races"]:
             return self.finish()

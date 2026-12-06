@@ -485,3 +485,8 @@ body.land[data-land="side"] .ar-darts { max-width: none; display: grid; grid-tem
   grid-template-rows: repeat(12, auto) 1fr; align-items: start; }
 body.land[data-land="side"] .ar-darts > * { grid-column: 2; min-width: 0; }
 body.land[data-land="side"] .ar-darts > .ar-darts-board-wrap { grid-column: 1; grid-row: 1 / -1; justify-self: center; }
+/* #1456 a thrown dart's dot: T treble, D double, ◎ bull, ✕ bust */
+.ar-darts-indicators i:not(:empty) { width: auto; min-width: 12px; height: 14px; font: 700 9px/14px system-ui, sans-serif; font-style: normal; text-align: center; color: #ffd487; transform: none; padding: 0 1px; }
+.ar-darts-indicators i[data-tag="big"] { background: #3d8962; border-color: #6fd39c; color: #fff; }
+.ar-darts-indicators i[data-tag="bust"] { background: #c14a48; border-color: #ff8a80; color: #fff; }
+.ar-darts-table .ar-darts-eff { color: #9fd6ff; font-variant-numeric: tabular-nums; }

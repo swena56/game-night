@@ -10,11 +10,14 @@ import tests.testkit as testkit
 from games import GAMES
 from games.base import GameError
 from games.rubiks import (
+    SUPPORTED_SIZES,
     apply_move,
     clone_cubies,
+    coords_for,
     face_progress,
     is_solved,
     make_scramble,
+    move_label,
     simplify_moves,
     solved_cubies,
 )
@@ -23,7 +26,15 @@ testkit.seasoned_players()
 
 
 def check_cube_math():
-    for n, expected_cubies, expected_stickers in ((3, 26, 54), (2, 8, 24)):
+    expected = (
+        (2, 8, 24),
+        (3, 26, 54),
+        (4, 56, 96),
+        (5, 98, 150),
+        (6, 152, 216),
+        (7, 218, 294),
+    )
+    for n, expected_cubies, expected_stickers in expected:
         c = solved_cubies(n)
         assert len(c) == expected_cubies, f"{n}x{n}: expected {expected_cubies} cubies, got {len(c)}"
         assert sum(len(x["s"]) for x in c) == expected_stickers
@@ -32,7 +43,7 @@ def check_cube_math():
         assert done == total
 
         # Order-4 and inverse properties on all axes and layers
-        layers = (-1, 0, 1) if n == 3 else (-1, 1)
+        layers = coords_for(n)
         for ax in ("x", "y", "z"):
             for lay in layers:
                 for d in (-1, 1):
@@ -45,29 +56,39 @@ def check_cube_math():
                         apply_move(c, ax, lay, d)
                     assert c == snap
 
-    # Orientation-independent solved check: rotate entire 3x3 cube around Y by turning all 3 layers
-    c = solved_cubies(3)
-    for lay in (-1, 0, 1):
-        apply_move(c, "y", lay, 1)
-    assert is_solved(c), "Whole-cube rotation should still be solved"
+        # Orientation-independent solved check: rotate entire cube around Y by turning all layers
+        rot_c = solved_cubies(n)
+        for lay in layers:
+            apply_move(rot_c, "y", lay, 1)
+        assert is_solved(rot_c), f"Whole-cube rotation should still be solved for {n}x{n}"
 
-    # Scramble + exact reverse always solves
+    # Scramble + exact reverse always solves for 2x2 through 7x7
     rng = random.Random(42)
-    for n in (2, 3):
+    for n in SUPPORTED_SIZES:
         scr = make_scramble(n, 20, rng)
         c = solved_cubies(n)
         for ax, lay, d in scr:
             apply_move(c, ax, lay, d)
-        assert not is_solved(c)
+        assert not is_solved(c), f"{n}x{n} scramble unexpectedly solved"
         for ax, lay, d in reversed(scr):
             apply_move(c, ax, lay, -d)
         assert is_solved(c)
+
+    # Move notation labels for outer, inner, and middle slices
+    assert move_label("x", 1, -1, 3) == "R"
+    assert move_label("x", 0, 1, 3) == "M"
+    assert move_label("x", 3, -1, 4) == "R"
+    assert move_label("x", 1, -1, 4) == "2R"
+    assert move_label("x", -1, 1, 4) == "2L"
+    assert move_label("y", 1, -1, 6) == "3U"
+    assert move_label("z", 0, -1, 7) == "S"
+    assert move_label("z", 2, -1, 7) == "2F"
 
     # Simplify moves cancels inverses, triples, and parallel-axis commutations
     assert simplify_moves([["x", 1, 1], ["x", 1, -1]]) == []
     assert simplify_moves([["y", 1, 1], ["y", 1, 1], ["y", 1, 1]]) == [["y", 1, -1]]
     assert simplify_moves([["z", 1, 1], ["z", -1, 1], ["z", 1, -1]]) == [["z", -1, 1]]
-    print("ok   cube math invariants (2x2 & 3x3)")
+    print("ok   cube math invariants (2x2 through 7x7)")
 
 
 def check_solo_game_and_hints():
@@ -183,9 +204,40 @@ def check_2x2_and_daily_and_bots():
     print("ok   2x2 mode, daily seed determinism, and bot race")
 
 
+def check_default_2x2_and_big_cubes():
+    # Default cube size must be 2x2
+    r0 = server.Room("DEF")
+    p0 = r0.add_player("DefaultPlayer")
+    r0.switch_game("rubiks")
+    assert r0.settings["size"] == 2, f"Expected default size 2, got {r0.settings['size']}"
+    r0.start()
+    v0 = r0.game.view(p0)["rubiks"]
+    assert v0["n"] == 2
+    assert len(v0["cubies"]) == 8
+
+    # 4x4, 5x5, 6x6, 7x7 full hint-solve lifecycle
+    for n, expected_cubies in ((4, 56), (5, 98), (6, 152), (7, 218)):
+        r = server.Room(f"N{n}")
+        p = r.add_player(f"Solver{n}")
+        r.switch_game("rubiks")
+        r.settings["size"] = n
+        r.settings["scramble"] = "easy"
+        r.start()
+        v = r.game.view(p)["rubiks"]
+        assert v["n"] == n
+        assert len(v["cubies"]) == expected_cubies
+        for _ in range(len(r.game.scramble) + 5):
+            if r.game.stage != "play":
+                break
+            r.game.act(p, {"type": "hint"})
+        assert p.id in r.game.done, f"{n}x{n}: hints must solve the cube"
+    print("ok   default 2x2 and 4x4/5x5/6x6/7x7 hint-solve lifecycles")
+
+
 if __name__ == "__main__":
     check_cube_math()
     check_solo_game_and_hints()
     check_clean_solve_and_badges()
     check_2x2_and_daily_and_bots()
+    check_default_2x2_and_big_cubes()
     print("\nall ok")

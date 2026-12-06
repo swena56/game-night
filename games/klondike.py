@@ -24,6 +24,16 @@ def parse_deal_code(code):
     return int(match.group(1)), int(match.group(2))
 
 
+def parse_freecell_code(code):
+    """#2290 a FreeCell deal code, F1-<deal>: the same layout for anyone who enters it."""
+    if not isinstance(code, str):
+        raise GameError("Enter a FreeCell deal code such as F1-123456.")
+    match = re.fullmatch(r"F1-([1-9][0-9]{0,5})", code.strip(), re.IGNORECASE)
+    if not match:
+        raise GameError("Enter a FreeCell deal code such as F1-123456.")
+    return int(match.group(1))
+
+
 class Klondike(Patience):
     id = "klondike"
     name = "Solitaire"

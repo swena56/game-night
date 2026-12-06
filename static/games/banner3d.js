@@ -78,6 +78,7 @@ const Banner3D = (() => {
       if (rows === h && cols === w) return;
       rows = h; cols = w;
       requestAnimationFrame(resize);   // the home view fits the field
+      tiles.forEach((t) => t.material.dispose()); marks.forEach((m) => m.material.dispose());   // #1490 a rebuilt field frees the old per-square materials
       field.clear(); tiles.length = 0;
       const voidAt = (i) => squares[i]?.classList.contains('void');
       const W2 = w / 2, H2 = h / 2;
@@ -358,6 +359,9 @@ const Banner3D = (() => {
         const r = new T.Mesh(G.rim, mat('#9b7bff', { emissive: '#6b4bff', emissiveIntensity: 0.8 })); r.rotation.x = Math.PI / 2; r.position.y = 0.14; r.scale.setScalar(1.12); g.add(r);
         const eye = badge('🔭', '#9b7bff', true);   // #727: a floating spyglass over a piece only you have looked at
         if (eye) { eye.position.set(0.28, top + 0.1, 0); eye.scale.setScalar(0.24); g.add(eye); }
+      } else if (p.far) {   // #1485 a scout deduced from a long run (never revealed): a dash badge, not a plain scout
+        const dash = badge('💨', p.color, true);
+        if (dash) { dash.position.set(0.28, top + 0.08, 0); dash.scale.setScalar(0.22); g.add(dash); }
       } else if (!p.kind && p.moved) {   // #726: a hidden enemy that has moved (so it isn't a snare or the banner)
         const foot = badge('👣', p.color, true);
         if (foot) { foot.position.set(0.28, top + 0.08, 0); foot.scale.setScalar(0.22); g.add(foot); }
@@ -402,7 +406,7 @@ const Banner3D = (() => {
     }
 
     // ---------- animations: each {start, dur, step(t), done()}; the loop runs only while one is going
-    let anims = [];
+    let anims = [], waving = [];
     const fx = new T.Group(); scene.add(fx);
     function frameLoop(now) {
       raf = 0;
@@ -431,10 +435,10 @@ const Banner3D = (() => {
       let idle = false;
       if (!low && !document.hidden) {
         const t = now / 1000;
-        pieces.traverse((o) => {
+        for (const o of waving) {   // #1482 only the flags and wings, found once per sync
           if (o.name === 'flag') { idle = true; o.rotation.y = 0.18 * Math.sin(t * 2.6 + o.id); o.scale.x = 1 + 0.04 * Math.sin(t * 5.1 + o.id); }
           else if (o.name === 'wingR' || o.name === 'wingL') { idle = true; const s = o.name === 'wingR' ? 1 : -1; o.rotation.z = s * (0.15 + 0.12 * Math.sin(t * 2.2 + (o.parent?.id || 0))); }
-        });
+        }
         if (idle && now - (frameLoop.lastIdle || 0) > 50) { frameLoop.lastIdle = now; dirty = true; }
       }
       if (dirty || shaking) {
@@ -457,39 +461,55 @@ const Banner3D = (() => {
         g.traverse((m) => { if (m.material) m.material.opacity = 1 - t * t; });
       }, done() { g.parent?.remove(g); own.forEach((m) => m.dispose()); } });
     }
+    // #1483 the effects share their geometry (made once); each burst still has its own fading material
+    const fxGeo = new Map();
+    const fxG = (key, make) => { if (!fxGeo.has(key)) fxGeo.set(key, make()); return fxGeo.get(key); };
     function dust(x, z) {
       if (low) return;
-      const g1 = new T.SphereGeometry(0.07, 8, 6), mt = new T.MeshBasicMaterial({ color: 0xcdbb98, transparent: true, opacity: 0.6, depthWrite: false });
+      const g1 = fxG('dust', () => new T.SphereGeometry(0.07, 8, 6)), mt = new T.MeshBasicMaterial({ color: 0xcdbb98, transparent: true, opacity: 0.6, depthWrite: false });
       const puffs = [];
       for (let k = 0; k < 7; k++) { const p = new T.Mesh(g1, mt); const a = (k / 7) * Math.PI * 2; p.userData.d = [Math.cos(a), Math.sin(a)]; p.position.set(x, 0.05, z); fx.add(p); puffs.push(p); }
       anims.push({ start: performance.now(), dur: 450, step(k) {
         puffs.forEach((p) => { p.position.set(x + p.userData.d[0] * 0.38 * ease(k), 0.05 + 0.12 * k, z + p.userData.d[1] * 0.38 * ease(k)); p.scale.setScalar(1 + k * 1.6); });
         mt.opacity = 0.6 * (1 - k);
-      }, done() { puffs.forEach((p) => fx.remove(p)); g1.dispose(); mt.dispose(); } });
+      }, done() { puffs.forEach((p) => fx.remove(p)); mt.dispose(); } });
+    }
+    // #1493 two steel jaws spring up and slam shut on the square, flash, then sink away
+    function snap(x, z, at) {
+      const steel = new T.MeshStandardMaterial({ color: 0xc9d2dc, metalness: 0.9, roughness: 0.25, emissive: 0x334455, transparent: true });
+      const jawG = fxG('jaw', () => new T.TorusGeometry(0.32, 0.035, 6, 18, Math.PI));
+      const jaws = [1, -1].map((sgn) => { const j = new T.Mesh(jawG, steel); j.position.set(x, 0.06, z); j.rotation.set(sgn * 1.3, 0, 0); j.visible = false; fx.add(j); return [j, sgn]; });
+      anims.push({ start: at, dur: 900, step(k) {
+        const shut = Math.min(1, k / 0.18), bite = shut >= 1 ? 1 : ease(shut);
+        jaws.forEach(([j, sgn]) => { j.visible = true; j.rotation.x = sgn * 1.3 * (1 - bite); j.position.y = 0.06 + (k > 0.6 ? -0.1 * (k - 0.6) / 0.4 : 0); });
+        steel.emissiveIntensity = k < 0.3 ? 2.2 * (1 - k / 0.3) + 0.3 : 0.3;
+        steel.opacity = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
+        if (shut >= 1 && !jaws.shook) { jaws.shook = true; GL3.shake?.(camera, 0.08); }
+      }, done() { jaws.forEach(([j]) => fx.remove(j)); steel.dispose(); } });
     }
     const pieceKind = (g) => g?.userData?.sig?.split('|')[0] || null;   // the kind a pooled piece shows (null when hidden)
     function dashTrail(f, t, start, dur, color) {
       if (low) return;
       const n = Math.max(3, Math.round(Math.hypot(t.x - f.x, t.z - f.z) * 2.2));
-      const g1 = new T.CircleGeometry(0.22, 16); g1.rotateX(-Math.PI / 2);
+      const g1 = fxG('trail', () => new T.CircleGeometry(0.22, 16).rotateX(-Math.PI / 2));
       const mt = new T.MeshBasicMaterial({ color: new T.Color(color || '#ffffff'), transparent: true, opacity: 0, depthWrite: false });
       const marks = [];
       for (let k = 0; k < n; k++) { const m = new T.Mesh(g1, mt.clone()); m.position.set(f.x + (t.x - f.x) * (k / n), 0.03, f.z + (t.z - f.z) * (k / n)); m.scale.setScalar(0.6 + 0.4 * (k / n)); fx.add(m); marks.push(m); }
       anims.push({ start, dur: dur + 600, step(u) {
         const head = Math.min(1, u * (dur + 600) / dur);
         marks.forEach((m, k) => { const at = k / n, age = head - at; m.material.opacity = age < 0 ? 0 : Math.max(0, 0.55 - age * 0.9); });
-      }, done() { marks.forEach((m) => { fx.remove(m); m.material.dispose(); }); g1.dispose(); mt.dispose(); } });
+      }, done() { marks.forEach((m) => { fx.remove(m); m.material.dispose(); }); mt.dispose(); } });
     }
     function slash(at, start) {
-      const g1 = new T.PlaneGeometry(1.4, 0.07), mts = [0xff2d55, 0x9b5bff].map((c) => new T.MeshBasicMaterial({ color: c, transparent: true, side: T.DoubleSide, depthWrite: false }));
+      const g1 = fxG('slash', () => new T.PlaneGeometry(1.4, 0.07)), mts = [0xff2d55, 0x9b5bff].map((c) => new T.MeshBasicMaterial({ color: c, transparent: true, side: T.DoubleSide, depthWrite: false }));
       const cuts = mts.map((m, k) => { const c = new T.Mesh(g1, m); c.position.set(at.x, 0.75, at.z); c.rotation.set(0, 0.6, k ? -0.7 : 0.7); c.scale.x = 0.01; fx.add(c); return c; });
       anims.push({ start, dur: 520, step(u) { cuts.forEach((c, k) => { c.scale.x = Math.min(1, u * 3 - k * 0.3); c.material.opacity = 1 - u * u; }); },
-        done() { cuts.forEach((c) => fx.remove(c)); g1.dispose(); mts.forEach((m) => m.dispose()); } });
+        done() { cuts.forEach((c) => fx.remove(c)); mts.forEach((m) => m.dispose()); } });
     }
     const CONFETTI = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x6a4c93, 0xffffff];
     function sparks(x, z, at, big, confetti) {
       if (low && !big) return;
-      const n = confetti ? 60 : big ? 26 : 14, geo1 = new T.BoxGeometry(confetti ? 0.07 : 0.05, confetti ? 0.012 : 0.05, confetti ? 0.05 : 0.05);
+      const n = confetti ? 60 : big ? 26 : 14, geo1 = confetti ? fxG('confetti', () => new T.BoxGeometry(0.07, 0.012, 0.05)) : fxG('spark', () => new T.BoxGeometry(0.05, 0.05, 0.05));
       const mt = new T.MeshBasicMaterial({ color: big ? 0xff8a3d : 0xffe28a, transparent: true });
       const cmats = confetti ? CONFETTI.map((c) => new T.MeshBasicMaterial({ color: c, transparent: true, side: T.DoubleSide })) : [];
       const bits = [];
@@ -503,7 +523,7 @@ const Banner3D = (() => {
         flash.intensity = (1 - t) * (big ? 6 : 3.5);
         bits.forEach((b) => { b.visible = true; const s = t * 0.7, v = b.userData.v; b.position.set(x + v[0] * s, 0.55 + v[1] * s - 4.9 * s * s, z + v[2] * s); b.rotation.x += 0.3; });
         mt.opacity = 1 - t; cmats.forEach((m) => { m.opacity = 1 - t * t; });
-      }, done() { bits.forEach((b) => fx.remove(b)); fx.remove(flash); geo1.dispose(); mt.dispose(); cmats.forEach((m) => m.dispose()); } });
+      }, done() { bits.forEach((b) => fx.remove(b)); fx.remove(flash); mt.dispose(); cmats.forEach((m) => m.dispose()); } });
       setTimeout(() => GL3.shake(camera, big ? 0.32 : 0.2), Math.max(0, at - performance.now()));
     }
 
@@ -616,6 +636,7 @@ const Banner3D = (() => {
       if (next === hoverI) return;
       if (hoverI != null) { const tl = tiles[hoverI]; tl?.material.emissive?.setHex(tl.userData.hoverWas ?? 0); }
       hoverI = next;
+      document.dispatchEvent(new CustomEvent('hbhover', { detail: i }));   // #1494 the panel says how a fight here goes
       if (hoverI != null) { const tl = tiles[hoverI]; if (tl) { tl.userData.hoverWas = tl.material.emissive?.getHex() ?? 0; tl.material.emissive?.setHex(0x3a3410); } }
       redraw();
     });
@@ -636,7 +657,7 @@ const Banner3D = (() => {
       const keep = new Set();
       for (const p of list) {
         const sel = !!squares[p.i]?.classList.contains('sel');
-        const sig = `${p.kind}|${p.color}|${p.peek}|${p.moved}|${p.own}|${sel}`;
+        const sig = `${p.kind}|${p.color}|${p.peek}|${p.moved}|${p.own}|${sel}|${p.far}`;
         let g = p.id != null ? pool.get(p.id) : null;
         if (!g || g.userData.sig !== sig || g.parent !== pieces) {
           if (g) pieces.remove(g);
@@ -652,13 +673,18 @@ const Banner3D = (() => {
           if (p.id != null) pool.set(p.id, g);
         }
         const t = pos(p.i);
-        g.position.set(t.x, g.userData.sel && low ? 0.12 : 0, t.z); g.userData.i = p.i;
-        g.userData.model.rotation.set(0, p.own ? Math.PI + 0.35 : 0.35, 0); g.userData.model.scale.set(1, 1, 1);
+        if (!g.userData.marching) {   // #1484 a packet arriving mid-march doesn't snap the piece to its square
+          g.position.set(t.x, g.userData.sel && low ? 0.12 : 0, t.z);
+          g.userData.model.rotation.set(0, p.own ? Math.PI + 0.35 : 0.35, 0); g.userData.model.scale.set(1, 1, 1);
+        }
+        g.userData.i = p.i;
         keep.add(g);
         if (p.id != null) byId.set(p.id, g);
       }
       for (const g of [...pieces.children]) if (!keep.has(g)) pieces.remove(g);
       for (const [id, g] of pool) if (!keep.has(g)) pool.delete(id);
+      waving = [];
+      pieces.traverse((o) => { if (o.name === 'flag' || o.name === 'wingR' || o.name === 'wingL') waving.push(o); });
       if (move && move.from !== move.to && tiles[move.from] && tiles[move.to]) {
         const f = pos(move.from), t = pos(move.to);
         const span = Math.hypot(t.x - f.x, t.z - f.z), dur = 360 + 150 * Math.min(span, 6);
@@ -669,6 +695,7 @@ const Banner3D = (() => {
         const march = (g, stop, attack, then) => {
           const model = g.userData.model, face = model.rotation.y, hops = Math.max(1, Math.round(span * stop));
           model.rotation.order = 'YXZ';
+          g.userData.marching = true;
           anims.push({ start: now, dur, step(k) {
             const e = ease(k) * stop, ph = Math.min(1, k * 1.04);
             g.position.set(f.x + (t.x - f.x) * e, (attack ? 0.32 : 0.22) * Math.abs(Math.sin(Math.PI * hops * ph)), f.z + (t.z - f.z) * e);
@@ -677,6 +704,7 @@ const Banner3D = (() => {
             const land = k > 0.86 ? Math.sin(((k - 0.86) / 0.14) * Math.PI) : 0;
             model.scale.set(1 + 0.12 * land, 1 - 0.16 * land, 1 + 0.12 * land);
           }, done() {
+            g.userData.marching = false;
             model.rotation.x = 0; model.scale.set(1, 1, 1);
             anims.push({ start: performance.now(), dur: 260, step(k) { model.rotation.y = heading + (face - heading) * ease(k); } });
             if (stop >= 1) dust(g.position.x, g.position.z);
@@ -710,6 +738,7 @@ const Banner3D = (() => {
             if (defender && move.fight === 'lose') recoil(defender, hitAt - 40);
             const hx = f.x + (t.x - f.x) * 0.8, hz = f.z + (t.z - f.z) * 0.8;
             sparks(hx, hz, hitAt, big || move.d === 'S');
+            if (move.d === 'S' && move.fight === 'lose') snap(t.x, t.z, hitAt - 60);   // #1493 the snare's jaws bite
             topple(ag, hitAt + 90, -1, heading);
             if (move.fight === 'tie') topple(ghost(move.d, move.dColor, t, move.dOwn), hitAt + 90, 1, heading);
           }
@@ -736,7 +765,8 @@ const Banner3D = (() => {
         const m = tiles[i]?.material;
         if (!m) return;
         m.color.setHex(cl.contains('ruin') ? 0x4a463d : tiles[i].userData.base);
-        if (marks[i]) { marks[i].visible = cl.contains('target'); marks[i].material.color.setHex(cl.contains('hit') ? 0xff7a2e : 0xffe066); }
+        // #1491 with the spyglass out, every enemy you could peek at gets a cyan ring too
+        if (marks[i]) { marks[i].visible = cl.contains('target') || cl.contains('peekable'); marks[i].material.color.setHex(cl.contains('peekable') ? 0x5ee0ff : cl.contains('hit') ? 0xff7a2e : 0xffe066); }
         m.emissive?.setHex(0);
         const mark = cl.contains('sel') ? MARK.sel : cl.contains('hit') ? MARK.hit : cl.contains('target') ? MARK.target
           : cl.contains('peekable') ? MARK.peek : cl.contains('last') ? MARK.last : cl.contains('can') ? MARK.can : cl.contains('mine-zone') ? MARK.zone : null;
@@ -765,10 +795,27 @@ const Banner3D = (() => {
       tiles.forEach((t) => t.material.dispose()); grassTex?.dispose(); parts.forEach((g) => g.dispose()); Object.values(G).forEach((g) => g.dispose()); tileGeo.dispose();
       mats.forEach((m) => m.dispose());
       badgeCache.forEach((m) => { m?.map?.dispose(); m?.dispose(); });
+      marks.forEach((m) => m.material.dispose()); fxGeo.forEach((g) => g.dispose()); fxGeo.clear(); models.clear(); pool.clear?.(); waving = [];   // #1497
       removeEventListener('keydown', keys);
       stg.dispose(); renderer.dispose(); el.remove(); pad.remove();
     }
-    return { sync, dispose };
+    // #1496 a glowing strip on the kerb along your own home edge, so a turned camera still shows which side is yours
+    let homeStrip = null, homeKey = '';
+    function home(side, color) {
+      const key = `${side}|${color}|${rows}|${cols}`;
+      if (key === homeKey || !rows) return;
+      homeKey = key;
+      if (homeStrip) { field.remove(homeStrip); homeStrip.geometry.dispose(); homeStrip.material.dispose(); homeStrip = null; }
+      if (!side) return;
+      const across = side === 'N' || side === 'S', len = (across ? cols : rows) + 0.4;
+      homeStrip = new T.Mesh(new T.BoxGeometry(across ? len : 0.12, 0.06, across ? 0.12 : len),
+        new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.4 }));
+      const off = 0.86;
+      homeStrip.position.set(side === 'W' ? -(cols - 1) / 2 - off : side === 'E' ? (cols - 1) / 2 + off : 0, 0.13,
+        side === 'N' ? -(rows - 1) / 2 - off : side === 'S' ? (rows - 1) / 2 + off : 0);
+      field.add(homeStrip); dirty = true; kick();
+    }
+    return { sync, dispose, home };
   }
   return { create };
 })();

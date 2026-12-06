@@ -179,10 +179,12 @@ class Reversi(Undo, Game):
         self.place(p, c)
 
     def undo_state(self):
-        return self.board, self.last, list(self.flipped)
+        return self.board, self.last, list(self.flipped), len(getattr(self, "trail", []))
 
     def undo_restore(self, state):
-        self.board, self.last, self.flipped = state
+        self.board, self.last, self.flipped = state[:3]
+        if len(state) > 3:
+            self.trail = getattr(self, "trail", [])[:state[3]]
 
     def place(self, p, c):
         self.snapshot(p)
@@ -199,6 +201,9 @@ class Reversi(Undo, Game):
             self.moment(f"🌊 {p.name} flips {len(self.flipped)}!", "gold", "capture")
         elif c in (0, N - 1, N * (N - 1), N * N - 1):
             self.moment(f"📐 {p.name} takes a corner", "cool", "lock")
+        # #2392 the move for the after-game review: who, where, the flips, a 🌊 extra turn, the board after
+        self.trail = [*getattr(self, "trail", []), {"by": me, "at": c, "flipped": list(self.flipped), "again": bool(again),
+                                                    "board": list(self.board), "count": [self.board.count(0), self.board.count(1)]}]
         self.next_turn(me, again)
 
     def next_turn(self, me, again=False):
@@ -211,6 +216,8 @@ class Reversi(Undo, Game):
         if placements(self.board, me):
             q = r.players.get(self.seats[nxt])
             r.add_log(f"🚫 {q.name if q else '?'} has no move and passes.", "power")
+            if getattr(self, "trail", None):
+                self.trail[-1]["pass"] = nxt   # the next player had to pass after this move
             return r.begin_turn(self.seats[me])
         counts = [self.board.count(0), self.board.count(1)]
         names = [r.players[pid].name if pid in r.players else "?" for pid in self.seats]
@@ -235,6 +242,7 @@ class Reversi(Undo, Game):
         mine = self.room.turn == p.id
         return {"reversi": {
             "board": self.board, "seats": self.seats, "me": i, "last": self.last, "flipped": self.flipped,
+            "trail": getattr(self, "trail", None) if self.room.phase != "playing" else None,
             "legal": placements(self.board, i) if mine and i is not None else [],
             "flipCounts": {c: len(flips(self.board, i, c)) for c in placements(self.board, i)}
             if mine and i is not None and self.s.get("hints") else {},

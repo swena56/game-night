@@ -134,10 +134,12 @@ class Ultimate(Undo, Game):
         self.mark(p, c)
 
     def undo_state(self):
-        return self.state, self.last, self.star
+        return self.state, self.last, self.star, len(getattr(self, "trail", []))
 
     def undo_restore(self, state):
-        self.state, self.last, self.star = state
+        self.state, self.last, self.star = state[:3]
+        if len(state) > 3:
+            self.trail = getattr(self, "trail", [])[:state[3]]
 
     def mark(self, p, c):
         self.snapshot(p)
@@ -148,6 +150,9 @@ class Ultimate(Undo, Game):
         r = self.room
         b = c // 9
         starred = b == self.star and before[b] is None and self.state[1][b] in (0, 1)
+        # #2365 the move for the after-game review
+        self.trail = [*getattr(self, "trail", []), {"by": me, "at": c, "won": b if before[b] is None and self.state[1][b] in (0, 1) else None,
+                                                    "star": bool(starred), "cells": list(self.state[0]), "boards": list(self.state[1])}]
         if before[b] is None and self.state[1][b] in (0, 1):
             r.add_log(f"{'✕◯'[me]} {p.name} wins board {b + 1}!", "power")
             won = self.state[1].count(me)
@@ -166,7 +171,10 @@ class Ultimate(Undo, Game):
             if self.s.get("tiebreak") == "boards" and won[0] != won[1]:
                 k = 0 if won[0] > won[1] else 1
                 w = self.room.players.get(self.seats[k])
+                self.end_note = f"No line of three boards was still possible, so the 'most small boards' tiebreak decided it: {max(won)} to {min(won)}."
                 return r.finish(w, f"🏆 No lines left: {w.name if w else '?'} wins on boards, {max(won)} to {min(won)}!")
+            self.end_note = (f"No line of three boards was still possible; small boards {won[0]}–{won[1]}"
+                             + (" (a tie on boards)" if self.s.get("tiebreak") == "boards" else "") + ".")
             return r.finish(None, "🤝 No lines left to win — a draw.", draw=True)
         if starred:  # ⭐ star board won: same player moves again, anywhere
             self.star = None
@@ -187,6 +195,8 @@ class Ultimate(Undo, Game):
         return {"ultimate": {
             "cells": self.state[0], "boards": self.state[1], "seats": self.seats, "me": i, "last": self.last, "star": self.star,
             "forced": self.state[2],
+            "trail": getattr(self, "trail", None) if self.room.phase != "playing" else None,
+            "endNote": getattr(self, "end_note", None) if self.room.phase != "playing" else None,
             "open": sorted({m // 9 for m in legal(self.state, nxt)}) if nxt is not None else [],
             "legal": legal(self.state, i) if mine and i is not None else [],
             "undo": self.undo_view(p),

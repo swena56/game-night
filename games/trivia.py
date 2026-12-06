@@ -7,6 +7,7 @@ from .trivia_qs import QUESTIONS, TOPICS
 from .trivia_explanations import EXPLANATIONS
 
 REVEAL_SECS = 5
+PRACTICE_SECS = 3600   # 🧪 practice: effectively no clock
 BASE_PTS, SPEED_PTS = 100, 100
 SOLO_GOAL = 0.7   # alone, get this share right to win
 BOT = {  # chance of knowing the answer, and how many seconds they take
@@ -42,7 +43,10 @@ class Trivia(Game):
         "topic": ("Topic", [("all", "🎲 Everything")] + [(k, v) for k, v in TOPICS.items()], "all"),
         "style": ("Answers", [("four", "Four choices"), ("mixed", "🔀 Mixed with true/false"), ("tf", "✅ True or false")], "four"),
         "fifty": ("Lifeline", [(False, "None"), (True, "✂️ One 50:50 each")], False),
+        # #2387 untimed practice: the same questions and explanation cards, but no points and no winner
+        "practice": ("🧪 Practice", [(False, "Off"), (True, "On: untimed, no points, no winner")], False),
     }
+    record_defaults = {"practice": False}
 
     # -- setup
 
@@ -113,7 +117,7 @@ class Trivia(Game):
         self.score_breakdown = {}
         self.stage = "ask"
         self.t0 = self.now()
-        self.end = self.t0 + self.s["secs"]
+        self.end = self.t0 + (PRACTICE_SECS if self.s.get("practice") else self.s["secs"])
         self.plans = []
         for p in self.live():
             if p.bot:
@@ -214,7 +218,13 @@ class Trivia(Game):
         self.score_breakdown = {}
         for p in self.live():
             ans = self.answers.get(p.id)
-            if ans and ans[0] == right:
+            if ans and ans[0] == right and self.s.get("practice"):
+                p.g.right += 1
+                p.g.streak += 1
+                self.gained[p.id] = 0
+                self.score_breakdown[p.id] = {"base": 0, "speed": 0, "multiplier": 1, "streak": 0, "total": 0, "practice": True}
+                got.append(f"{p.name} ✓")
+            elif ans and ans[0] == right:
                 speed = round(SPEED_PTS * max(0.0, 1 - ans[1] / secs) / 10) * 10
                 p.g.right += 1
                 p.g.streak += 1
@@ -245,6 +255,8 @@ class Trivia(Game):
     def finish_game(self):
         r = self.room
         live = self.live()
+        if self.s.get("practice"):   # 🧪 nothing counts: just how many each got right
+            return r.finish(None, "🧪 Practice over: " + (" · ".join(f"{q.name} {q.g.right}/{len(self.queue)} right" for q in live) or "everyone left") + ".", draw=True)
         if self.solo and len(live) == 1:
             p = live[0]
             need = -(-len(self.queue) * SOLO_GOAL // 1)
@@ -276,7 +288,7 @@ class Trivia(Game):
         if not hasattr(p.g, "score"):
             return ""
         tick = " · ✅" if self.stage == "ask" and p.id in self.answers else ""
-        return f"{p.g.score} pts" + tick
+        return (f"✓ {getattr(p.g, 'right', 0)} right" if self.s.get("practice") else f"{p.g.score} pts") + tick
 
     def final_scores(self):
         return {q.id: q.g.score for q in self.room.seated() if hasattr(q.g, "score")}
@@ -290,7 +302,8 @@ class Trivia(Game):
             "claim": self.q.get("claim"),
             "mine": mine[0] if mine else None,
             "answered": list(self.answers) if not reveal else [],
-            "left": max(0.0, self.end - self.now()), "secs": self.s["secs"] if self.stage == "ask" else REVEAL_SECS,
+            "left": max(0.0, self.end - self.now()), "secs": (PRACTICE_SECS if self.s.get("practice") else self.s["secs"]) if self.stage == "ask" else REVEAL_SECS,
+            "practice": bool(self.s.get("practice")),
             "playing": p.id in self.ids and not p.eliminated,
             "streak": getattr(p.g, "streak", 0), "right": getattr(p.g, "right", 0),
             "solo": self.solo, "goal": int(-(-len(self.queue) * SOLO_GOAL // 1)),

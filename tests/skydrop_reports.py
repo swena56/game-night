@@ -1,6 +1,7 @@
 """Sky Drop report fixes: #1979 finish bonus table + mine count, #1980 no perk offer at the finish line,
 #1981 no hazard on a greed gem, #1985 bots time things with their real speed, #1986 Tube Runner bots take gems
-and buffer a jump while landing.
+and buffer a jump while landing, #2538 one diver can play alone,
+#13 no random hazard sits on the ring / coin line.
 
     python3 tests/skydrop_reports.py
 """
@@ -115,6 +116,39 @@ check("#1986 a bot presses jump while landing (buffered)", f.jump_at == CLOCK[0]
 TUBE.move(f, 1 / 30, CLOCK[0] + 1 / 30, False)
 TUBE.move(f, 1 / 30, CLOCK[0] + 2 / 30, False)
 check("#1986 ...and takes off on touchdown", f.rise > 0 or f.height > 0, (f.height, f.rise))
+
+# #13 flying the line through a ring or along its coins never runs into a random turbine / drone / gate / mine
+traps = total = 0
+for lvl in (1, 3, 5, 8):
+    for course in ("spire", "storm", "aurora"):
+        for _ in range(3):
+            r, g = game(bots=0, level=lvl, course=course)
+            pts = [(d, x, z) for d, x, z, _ in g.rings] + [(d, x, z) for d, x, z, k in g.coins if k == 0]
+            plain = [h for h in g.hazards if h[3] in (0, 1, 2, 3)]
+            for pd, px, pz in pts:
+                total += 1
+                for d, x, z, kind, ph in plain:
+                    if abs(d - pd) > 3:
+                        continue
+                    hr = 1.55 if kind == 0 else 1.15 if kind == 3 else 1.25
+                    if any(math.hypot(*(a - b for a, b in zip(g.hazard_position(d, x, z, kind, ph, g.race_started + t / 10), (px, pz)))) < hr
+                           for t in range(0, 60, 3)):
+                        traps += 1
+                        break
+check("#13 rings and coins on the line are (almost) never under a plain hazard", traps <= total * 0.002, f"{traps}/{total}")
+
+# #2538 a lone diver (no bots) can start and finish a dive
+r, g = game(bots=0)
+check("#2538 a solo room starts", r.phase == "playing" and len(g.flyers) == 1, r.phase)
+race(g)
+end = CLOCK[0] + 120
+while r.phase == "playing" and CLOCK[0] < end:
+    CLOCK[0] += 1 / 30
+    with r.cond:
+        if g.frame(CLOCK[0]):
+            r.snap()
+check("#2538 the solo dive reaches the end", r.phase == "over", r.phase)
+check("#2538 the solo result line has no rivals in it", "solo dive" in str(r.log[-3:]), str(r.log[-3:])[:200])
 
 print("all ok" if not fails else f"{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

@@ -55,3 +55,11 @@ body.focus .tp-stage { height: max(240px, calc(var(--room) - 160px)); }
 @media (prefers-reduced-motion: reduce) { .tp-hurry, .tp-bar > button.tp-ready { animation: none; } }
 
 .tp-matchup { display: block; white-space: normal; line-height: 1.35; }
+/* #1406 keyboard hints (not on touch screens) */
+.tp-kbd { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; border: 1px solid #ffffff55; font: 700 10px/1.5 ui-monospace, monospace; opacity: .7; vertical-align: middle; }
+.tp-kbd-btn { margin-left: -2px; align-self: center; }
+@media (hover: none), (pointer: coarse) { .tp-kbd { display: none; } }
+/* #1415 a wobbling top: the spin bar throbs red */
+.tp-pulse { animation: tpPulse .35s ease-in-out infinite alternate; }
+@keyframes tpPulse { from { filter: none; } to { filter: drop-shadow(0 0 6px #ff4a2e) brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .tp-pulse { animation: none; } }

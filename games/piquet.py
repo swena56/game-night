@@ -179,6 +179,7 @@ class Piquet(TrickGame):
                 if self.pl(k):
                     self.award(self.pl(k), "repique")
         self.hand_pts = got
+        self.decl_got = list(got)   # #2255 the declaration points (with any repique), for the deal ledger
         self.pique_on = got[1 - self.elder] == 0 and got[self.elder] < 30
         self.decl = lines or ["Nothing to declare."]
         self.room.add_log("📜 " + " · ".join(self.decl) + f" ({got[0]}–{got[1]})", "power")
@@ -228,6 +229,21 @@ class Piquet(TrickGame):
                 self.comparison_bonus("Run of eight", k, self.run_pts[k])
                 self.room.add_log(f"🔥 {self.nm(k)}'s run of eight: +{self.run_pts[k]}.", "power")
             self.score[k] += self.hand_pts[k]
+        # #2255 the deal ledger: declarations, trick points, the cards / capot and run bonuses, and a running total
+        bonuses = (getattr(self, "decl_comparison", None) or {}).get("bonuses", [])
+        ledger = self.__dict__.setdefault("ledger", [])
+        row = []
+        for k in (0, 1):
+            decl = (getattr(self, "decl_got", None) or [0, 0])[k]
+            extra = [(b["label"], b["points"]) for b in bonuses if b["seat"] == k and b["label"] != "Repique"]
+            tricks = self.hand_pts[k] - decl - sum(v for _, v in extra)
+            row.append(f"{self.nm(k)}: declarations {decl}, tricks {tricks}" + "".join(f", {lbl.lower()} +{v}" for lbl, v in extra)
+                       + f" = {self.hand_pts[k]} (total {self.score[k]})")
+        ledger.append(f"Deal {self.deal_no}: {self.nm(0)} +{self.hand_pts[0]}, {self.nm(1)} +{self.hand_pts[1]} → {self.score[0]}–{self.score[1]}")
+        for line in row:
+            self.recap_line(line)
+        for line in ledger:
+            self.recap_line("📒 " + line)
         self.result = f"Deal {self.deal_no}: {self.nm(0)} +{self.hand_pts[0]}, {self.nm(1)} +{self.hand_pts[1]}" + \
             ("".join(f" · {self.nm(k)}'s run of eight +8" for k in (0, 1) if self.run_pts[k]))
         self.room.add_log(f"🧮 {self.result}", "big")

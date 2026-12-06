@@ -97,6 +97,7 @@ class TicTacToe(Game):
         self.cells = [None] * (self.n * self.n)
         self.history = [[], []]  # per seat, oldest first
         self.moves = 0
+        self.trail = []   # #2215 every move in order: [seat, cell, the mark it made vanish or None], for the replay
         self.line = None
         self.bonus = rng.randrange(len(self.cells)) if self.lucky_on() else None
         if self.bonus is not None:
@@ -178,6 +179,8 @@ class TicTacToe(Game):
     def move(self, p, cell):
         r = self.room
         seat = self.seat(p)
+        gone = self.history[seat][0] if self.vanishing() and len(self.history[seat]) >= self.keep() else None
+        self.__dict__.setdefault("trail", []).append([seat, cell, gone])
         self.cells, self.history = self.place(self.cells, self.history, seat, cell)
         self.moves += 1
         w, line = winner_of(self.cells)
@@ -220,7 +223,8 @@ class TicTacToe(Game):
         if self.vanishing():
             fading = [h[0] for h in self.history if len(h) == self.keep()]
         return {"ttt": {"cells": self.cells, "seats": self.seats, "marks": MARKS, "n": self.n,
-                        "fading": fading, "line": self.line, "bonus": self.bonus, "series": self.series_view()}}
+                        "fading": fading, "line": self.line, "bonus": self.bonus, "series": self.series_view(),
+                        "trail": getattr(self, "trail", []) if self.room.phase == "over" else None}}
 
     # -- bot
 

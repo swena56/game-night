@@ -1761,8 +1761,7 @@ UI.billiards = (() => {
     const turnKey = `${S.turn}:${b.shot?.id ?? 0}`;
     if (ctx.myTurn && aimFor !== turnKey) {
       aimFor = turnKey; called = null; pushing = false;
-      setTip?.(0, 0);  // each shot starts from a centre hit (#52), like the aim and the power do afresh
-      setElev(0);
+      // #52 the spot you strike the cue ball (spin) and the cue's elevation carry over from your last shot
       cuePos = b.inHand ? defaultCue() : null;
       aim = defaultAim();
     }
@@ -1923,5 +1922,7 @@ UI.billiards = (() => {
   }
 
   const turnText = (s) => s.phase !== 'playing' ? null : s.billiards.between ? '🏁 Next rack…' : s.billiards.inHand && s.turn === s.me.id ? '✋ Ball in hand' : null;
-  return { mount, render, unmount, turnText, focus: true };
+  // #46 the game-over card waits for the winning shot to play out (the ball has to drop first), plus a beat
+  const overDelay = () => (anim && !anim.replay ? Math.max(0, ((anim.lead + anim.frames.length / 30 - shotTime()) * 1000) / anim.slow) + 700 : 0);
+  return { mount, render, unmount, turnText, focus: true, overDelay };
 })();

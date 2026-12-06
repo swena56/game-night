@@ -207,6 +207,15 @@ UI.oddone = (() => {
         tally.append(row);
       }
       res.append(tally);
+      // #2258 the round's points, each with its reason (none: say so)
+      if (g.result.gains) {
+        const pts = ctx.el('div', 'oo-gains');
+        pts.append(ctx.el('b', '', 'Points this round'));
+        if (!g.result.gains.length) pts.append(ctx.el('p', 'hint left', 'Nobody scored this round.'));
+        for (const [pid, n, why] of g.result.gains) pts.append(ctx.el('p', 'hint left', `+${n} ${pid === S.me?.id ? 'You' : ctx.player(pid)?.name ?? '?'}: ${why}`));
+        if (g.stage === 'guess') pts.append(ctx.el('p', 'hint left', 'The odd one can still score +3 by guessing the real word.'));
+        res.append(pts);
+      }
       // suspense: the votes pop in first, with a drum roll, and only then is the odd one unmasked
       if (fresh && motionOK() && k) {
         const wait = 0.35 * k + 0.6;

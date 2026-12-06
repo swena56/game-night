@@ -7,7 +7,7 @@ or queen while holding its partner scores a marriage: 20, or 40 in trumps. The l
 swapped for the turned card. When the stock runs out, or someone closes it, you must follow suit and
 win the trick if you can, and trump if you can't follow. The first to 66 wins the hand: 1 game point,
 2 if the other has under 33, 3 if they took no tricks. In Sixty-Six the last trick is worth 10. Close
-and miss 66 and your rival scores 2. First to 7 game points wins."""
+and miss 66 and your rival scores 2, or 3 if they hadn't taken a trick when you closed. First to 7 game points wins."""
 import random
 
 from .cardbase import GameError, deck, rank, suit, pretty, show, SUIT_NAME
@@ -31,6 +31,7 @@ class SixtySix(TrickGame):
         "Lead a K or Q holding its partner to score a marriage: 20, or 40 in trumps. Swap your lowest trump for the turned card.",
         "Once the stock is gone or closed: follow suit, win the trick if you can, trump if you can't follow.",
         "Win the hand for 1 game point, 2 if they have under 33, 3 if they took no tricks. First to 7.",
+        "Close the stock and miss 66: your rival scores 2, or 3 if they hadn't taken a trick when you closed.",
     ]
     min_players, max_players = 2, 2
     order = "9JQKTA"
@@ -155,7 +156,8 @@ class SixtySix(TrickGame):
     def hand_over(self, w, why):
         lose = 1 - w
         if why == "failed":
-            gp = 2 if self.taken[w] else 3
+            # #2435 the standard rule: 2, or 3 if the rival had no trick yet when the stock was closed
+            gp = 2 if getattr(self, "taken_at_close", self.taken)[w] else 3
             text = f"🔓 {self.nm(lose)} closed but missed 66: {self.nm(w)} +{gp}."
         else:
             gp = 1 if self.points[lose] >= 33 else (3 if not self.taken[lose] else 2)
@@ -198,6 +200,7 @@ class SixtySix(TrickGame):
 
     def close(self, i):
         self.closed = i
+        self.taken_at_close = list(self.taken)
         self.moment(f"🔒 {self.nm(i)} closes the stock!", "cool", "whoosh")
         self.room.add_log(f"🔒 {self.nm(i)} closes the stock: follow suit and head the trick now.", "power")
 

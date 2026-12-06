@@ -53,6 +53,14 @@ UI.wordsmith = (() => {
         });
         board.append(cell);
       }
+    board.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -11, ArrowDown: 11 }[e.key];
+      const at = +document.activeElement?.dataset?.i;
+      if (!d || !Number.isInteger(at)) return;
+      const to = at + d;
+      if (to < 0 || to >= 121 || (Math.abs(d) === 1 && Math.floor(to / 11) !== Math.floor(at / 11))) return;
+      e.preventDefault(); board.children[to].focus();
+    });
     for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       const b = document.createElement('button');
       b.textContent = ch;
@@ -135,6 +143,11 @@ UI.wordsmith = (() => {
         if (pend) cell.style.setProperty('--by', ctx.player(S.me.id)?.color ?? '#fff');
         face(cell, ch, letter ? letter !== ch : rack[pend.i] === BLANK);
       } else if (prem) cell.textContent = PREMIUM_LABEL[prem];
+      // #2391 read out where a square is and what's on it (arrow keys move between squares)
+      const here = `Row ${r + 1}, column ${c + 1}`;
+      cell.dataset.i = i;
+      cell.setAttribute('aria-label', letter ? `${here}: ${letter.toUpperCase()}` : pend ? `${here}: your tile ${rack[pend.i] === BLANK ? `blank as ${pend.as || '?'}` : rack[pend.i]}, press to take it back`
+        : `${here}: ${prem ? `${prem} square, ` : ''}empty` + (selected != null ? `. Press to place ${rack[selected]}` : ''));
     });
 
     if (played) {

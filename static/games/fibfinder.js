@@ -16,6 +16,7 @@ UI.fibfinder = (() => {
       </form>
       <div id="fbOptions" class="fb-options"></div>
       <div id="fbCard" class="fb-card" hidden></div>
+      <details id="fbMath" class="fb-math" hidden open><summary>🧮 This round's points</summary><ul></ul></details>
       <p id="fbWaiting" class="hint"></p>
     </div>`;
     side.innerHTML = `<div class="panel"><h3>Scoring</h3><ul class="rules">
@@ -53,9 +54,21 @@ UI.fibfinder = (() => {
     if (card.source) box.append(ctx.el('small', 'fb-card-src', `Source: ${card.source}`));
   }
 
+  // #2326 the round's arithmetic per player (sent only after everyone has voted)
+  function paintMath(f) {
+    const box = $('fbMath'); if (!box) return;
+    const show = !!f.math && performance.now() >= hideTruthUntil;
+    box.hidden = !show;
+    if (!show) return;
+    const key = JSON.stringify(f.math); if (box.dataset.key === key) return; box.dataset.key = key;
+    const rows = Object.entries(f.math).map(([pid, items]) => ctx.el('li', '', `${pid === S.me.id ? 'You' : ctx.player(pid)?.name ?? '?'}: ${items.join(' · ')}`));
+    box.querySelector('ul').replaceChildren(...(rows.length ? rows : [ctx.el('li', '', 'Nobody scored this round.')]));
+  }
+
   function render(s, c) {
     S = s; ctx = c;
     const f = S.fibfinder;
+    paintMath(f);
     if (f.round !== lastRound) { lastRound = f.round; $('fbFib').value = ''; }
     $('fbRound').textContent = `Fact ${f.round} of ${f.rounds}`;
     $('fbFinal').hidden = !f.final;
@@ -75,7 +88,16 @@ UI.fibfinder = (() => {
         f.options.forEach((text, i) => {
           const b = ctx.el('button', 'fb-opt', text);
           if (f.mineIdx.includes(i)) b.append(ctx.el('small', '', ' (your fib)'));
-          b.onclick = () => ctx.quiet(ctx.act('pick', { i, sure: !!$('fbSure')?.checked }));
+          b.setAttribute('aria-label', `Answer ${i + 1} of ${f.options.length}: ${text}`);
+          // #2327 from the keyboard: the first Enter selects, the second confirms (a tap still picks at once)
+          b.onclick = (e) => {
+            if (e.detail === 0 && !b.classList.contains('armed')) {
+              for (const o of box.querySelectorAll('.fb-opt.armed')) o.classList.remove('armed');
+              b.classList.add('armed'); b.setAttribute('aria-label', `Answer ${i + 1}: ${text}. Selected: press Enter again to pick it`);
+              return;
+            }
+            ctx.quiet(ctx.act('pick', { i, sure: !!$('fbSure')?.checked }));
+          };
           box.append(b);
         });
         // ✌️ double down: +5 for the truth, −2 if fooled; toggling after a pick re-sends the pick
@@ -84,6 +106,13 @@ UI.fibfinder = (() => {
         cb.onchange = () => { if (S.fibfinder.myPick != null) ctx.quiet(ctx.act('pick', { i: S.fibfinder.myPick, sure: cb.checked })); };
         sure.append(cb, ctx.el('span', '', ' ✌️ Sure of it? +5 if right, −2 if fooled'));
         box.append(sure);
+        // #2327 larger type for the answers, kept on this device
+        const big = ctx.el('label', 'fb-sure'), bc = ctx.el('input'); bc.type = 'checkbox';
+        try { bc.checked = localStorage.getItem('fibfinder.big') === '1'; } catch {}
+        box.classList.toggle('fb-big', bc.checked);
+        bc.onchange = () => { box.classList.toggle('fb-big', bc.checked); try { localStorage.setItem('fibfinder.big', bc.checked ? '1' : '0'); } catch {} };
+        big.append(bc, ctx.el('span', '', ' 🔠 Larger answers'));
+        box.append(big);
       }
       [...box.querySelectorAll('.fb-opt')].forEach((b, i) => {
         b.classList.toggle('on', f.myPick === i);
@@ -129,7 +158,7 @@ UI.fibfinder = (() => {
           c2.classList.remove('hidden-card'); c2.classList.add('flip-in');
           if (c2.dataset.fooled) Kit.flyText(c2, `🤥 ${c2.dataset.fooled}`, 'gold');
           if (c2.dataset.all) { Kit.stamp(c2, 'Fooled everyone!', 'gold', 1300); ctx.sfx('tag'); }
-          if (c2.classList.contains('truth')) { ctx.sfx('fanfare'); hideTruthUntil = 0; factLine(S.fibfinder); paintCard(S.fibfinder); }
+          if (c2.classList.contains('truth')) { ctx.sfx('fanfare'); hideTruthUntil = 0; factLine(S.fibfinder); paintCard(S.fibfinder); paintMath(S.fibfinder); }
         }, { sound: 'flip' });
         factLine(f);  // the blank stays a mystery until the truth card turns
       }

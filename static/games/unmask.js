@@ -38,6 +38,9 @@ UI.unmask = (() => {
           <button id="accuseBtn" class="danger">🎯 Accuse…</button>
         </div>
         <div id="cards" class="cards"></div>
+        <details id="umCompare" class="um-compare"><summary>🔍 Compare two faces</summary>
+          <div class="row"><select id="umCmpA" aria-label="First face"></select><select id="umCmpB" aria-label="Second face"></select></div>
+          <table id="umCmpT"></table></details>
       </div>
       <div class="panel"><h3>🗒️ Your clues</h3><div id="umNotes" class="um-notes"></div></div>
       <div id="umRecapPanel" class="panel um-recap" hidden><h3>🔎 Round deduction recap</h3><div id="umRecap"></div></div>`;
@@ -305,12 +308,45 @@ UI.unmask = (() => {
     return q;
   }
 
+  // #2313 two of your upright faces side by side, every trait in words (no colour needed); nothing secret shown
+  const TRAITS = [['gender', 'Gender'], ['hair_color', 'Hair colour'], ['hair_style', 'Hair style'], ['eye_color', 'Eyes'], ['glasses', 'Glasses'],
+    ['hat', 'Hat'], ['facial_hair', 'Facial hair'], ['earrings', 'Earrings'], ['expression', 'Expression'], ['shirt', 'Shirt']];
+  function compare() {
+    const box = $('#umCompare'); if (!box || !S?.board) return;
+    const up = S.board.filter((f) => !S.me?.flipped?.includes(f.id));
+    const key = up.map((f) => f.id).join();
+    for (const [id, k] of [['#umCmpA', 0], ['#umCmpB', 1]]) {
+      const sel = $(id);
+      if (sel.dataset.key !== key) {
+        const was = sel.value;
+        sel.dataset.key = key;
+        sel.replaceChildren(...up.map((f) => { const o = document.createElement('option'); o.value = f.id; o.textContent = f.name; return o; }));
+        sel.value = up.some((f) => String(f.id) === was) ? was : String(up[Math.min(k, up.length - 1)]?.id ?? '');
+        sel.onchange = compare;
+      }
+    }
+    const a = S.board.find((f) => String(f.id) === $('#umCmpA').value), b = S.board.find((f) => String(f.id) === $('#umCmpB').value);
+    const t = $('#umCmpT'); t.replaceChildren();
+    if (!a || !b) return;
+    const row = (cells, tag = 'td') => { const tr = document.createElement('tr'); for (const c of cells) { const e = document.createElement(tag); e.textContent = c; tr.append(e); } return tr; };
+    t.append(row(['', a.name, b.name], 'th'));
+    for (const [k, label] of TRAITS) {
+      const tr = row([label, String(a[k] ?? '–').replace('_', ' '), String(b[k] ?? '–').replace('_', ' ')]);
+      if (a[k] !== b[k]) tr.className = 'diff';
+      t.append(tr);
+    }
+  }
+
   function updatePreview() {
+    compare();
     if (!S?.catalog) return;
     const txt = (id) => S.catalog.find((c) => c.id === id)?.text ?? '';
     const q = currentQuestion();
     let t = txt(q.a); if (q.op) t += ` ${q.op.toUpperCase()} ${txt(q.b)}`;
-    $('#qPreview').textContent = t ? `“${t[0].toUpperCase() + t.slice(1)}?”` : '';
+    // #2312 on your own board only: how many still-upright faces each answer would leave standing
+    const up = (S.board || []).filter((f) => !S.me?.flipped?.includes(f.id));
+    const yes = q.a ? up.filter((f) => evaluate(f, q)).length : 0;
+    $('#qPreview').textContent = t ? `“${t[0].toUpperCase() + t.slice(1)}?” · YES keeps ${yes} of your ${up.length} faces, NO keeps ${up.length - yes}` : '';
   }
 
   function flip(ids, down, undoable = false) {

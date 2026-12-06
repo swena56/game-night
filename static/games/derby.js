@@ -63,6 +63,9 @@ UI.derby = (() => {
       if (lastPos[h] != null && lastPos[h] !== d.pos[h] && motionOK()) horse.animate?.([{ left: pct(lastPos[h]) }, { left: pct(d.pos[h]) }], { duration: 560, easing: 'cubic-bezier(.3, 1.2, .5, 1)' });
       lastPos[h] = d.pos[h];
       lane.append(run, ctx.el('span', 'dby-pos', tickets.includes(h) ? `🎟️ ${d.pos[h]}` : String(d.pos[h])));
+      // #2311 read out without colour: the horse, its square and the previewed move
+      lane.setAttribute('role', 'group');
+      lane.setAttribute('aria-label', `Horse ${h}: square ${d.pos[h]} of ${d.track}` + (ghost[h] !== d.pos[h] ? `, this move takes it to ${ghost[h]}` : '') + (tickets.includes(h) ? ', your ticket' : ''));
       track.append(lane);
     }
 
@@ -131,11 +134,18 @@ UI.derby = (() => {
       if (R.n !== seenResult && seenResult !== -1) Kit.callout(`🏁 Horse ${Object.keys(R.places).filter((h) => R.places[h] === 0).join(' & ')} wins!`, 'gold', { sound: 'fanfare' });
       seenResult = R.n;
       res.append(ctx.el('div', 'dby-rhead', `Race ${R.race} result` + ((R.long || []).length ? ` · 🐴 long shot: horse ${R.long.join(' & ')}` : '')));
+      // #2283 the winning move, job by job, and what the finish line cut short
+      if (R.final) {
+        const jobs = ['gallops +2', 'trots +1', 'stumbles −1'];
+        const steps = R.final.trail.map(([h], k) => `horse ${h} ${jobs[k]}` + (k === R.final.trail.length - 1 && R.final.skipped.length ? ' and crosses the line' : ''));
+        res.append(ctx.el('div', 'hint left', `Final move (${ctx.player(R.final.by)?.name ?? '?'}, dice ${R.final.dice.join(' ')}): ${steps.join(', then ')}.`
+          + (R.final.skipped.length ? ` Skipped once the race was over: the ${R.final.skipped.join(' and the ')}.` : '')));
+      }
       for (const [pid, tks] of Object.entries(R.tickets)) {
         const p = ctx.player(pid);
         const row = ctx.el('div', 'dby-rrow');
         const n = ctx.el('b', '', p?.name ?? '?'); n.style.color = p?.color ?? 'inherit';
-        row.append(n, ctx.el('span', '', ` 🎟️ ${tks.map((h) => `${h} (${['1st', '2nd', '3rd'][R.places[h]] ?? '–'})`).join(', ')} → +${R.gains[pid] ?? 0}${tks.some((h) => (R.long || []).includes(h)) ? ' 🐴' : ''}`));
+        row.append(n, ctx.el('span', '', ` 🎟️ ${tks.map((h) => `${h} (${['1st', '2nd', '3rd'][R.places[h]] ?? '–'}: +${([5, 3, 1][R.places[h]] ?? 0) + ((R.long || []).includes(h) ? 3 : 0)}${(R.long || []).includes(h) ? ' incl. 🐴 +3' : ''})`).join(', ')} → +${R.gains[pid] ?? 0}${tks.some((h) => (R.long || []).includes(h)) ? ' 🐴' : ''}`));
         res.append(row);
       }
     }

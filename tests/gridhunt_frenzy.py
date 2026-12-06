@@ -37,7 +37,7 @@ for frenzy in (None, True):
     g.end = g.now() + 10  # ten seconds left: inside the frenzy
     g.act(ann, {"type": "word", "word": late})
     g.reveal()
-    lists = {w: pts for w, pts, _ in g.results["lists"][ann.id]}
+    lists = {w: pts for w, pts, *_ in g.results["lists"][ann.id]}
     if frenzy:
         check("frenzy: a late word scores double", lists[late] == 2 * g.points(late) and lists[early] == g.points(early), lists)
     else:

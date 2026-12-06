@@ -233,6 +233,7 @@ class Midnight(Game):
                 miss = " and ".join(str(x) for x, h in ((1, h1), (4, h4)) if not h)
                 r.add_log(f"💤 {p.name} has no {miss}: 0 this turn.", "power")
         self.last = {"by": p.id, "kept": list(self.kept), "pts": score, "ok": ok, "n": self.n}
+        self.turn_line(p, h1, h4, ok, score)
         self.n += 1
         self.turns += 1
         self.finish_round_if_ready()
@@ -240,6 +241,23 @@ class Midnight(Game):
             return
         r.advance()
         self.begin(r.turn)
+
+    def turn_line(self, p, h1, h4, ok, score):
+        """#2281 one player's turn for the round recap: the 1 and 4 they kept, the four scoring dice, qualified or not."""
+        rest = list(self.kept)
+        for q in (1, 4):
+            if q in rest and (h1 if q == 1 else h4):
+                rest.remove(q)
+        dice = " ".join(map(str, sorted(rest, reverse=True)))
+        if ok:
+            text = f"{p.name}: 1 & 4 kept · {dice} = {score}"
+        elif len(self.kept) < DICE:
+            text = f"{p.name}: didn't keep all six · 0"
+        else:
+            miss = " and ".join(str(x) for x, h in ((1, h1), (4, h4)) if not h)
+            text = f"{p.name}: no {miss}, not qualified · 0"
+        rc = self.__dict__.setdefault("round_lines", {})
+        rc.setdefault(self.round, []).append(text)
 
     def finish_round_if_ready(self):
         r = self.room
@@ -259,6 +277,13 @@ class Midnight(Game):
         live = [q for q in self.players() if q.g.this is not None]
         top = max((q.g.this for q in live), default=0)
         best = [q for q in live if q.g.this == top]
+        lines = self.__dict__.setdefault("round_lines", {}).setdefault(self.round, [])
+        if top and len(best) == 1:
+            lines.append(f"🌙 {best[0].name} takes the moon with the round's best, {top}.")
+        elif top:
+            lines.append(f"🌙 A tie at {top}: everyone tied ({' & '.join(q.name for q in best)}) takes a moon.")
+        else:
+            lines.append("🌙 Nobody qualified: no moon this round.")
         if top and len(best) == 1:
             best[0].g.moons += 1
             self.room.add_log(f"🌙 {best[0].name} takes the round's moon with {top}.", "question")
@@ -366,6 +391,8 @@ class Midnight(Game):
             "seats": self.seats, "round": self.round, "rounds": self.s["rounds"],
             "dice": self.dice, "kept": self.kept, "h1": h1, "h4": h4, "pts": pts, "n": self.n,
             "last": self.last,
+            # #2281 the latest finished (or current) round's recap
+            "recap": (lambda rl: {"round": max(rl), "lines": rl[max(rl)]} if rl else None)(getattr(self, "round_lines", {})),
             # 📊 keep-or-reroll odds for the dice on the table (public, like the dice themselves)
             "risk": risk(tuple(sorted(self.dice, reverse=True)), tuple(sorted(self.kept, reverse=True))) if self.dice and r.phase == "playing" else None,
             "scores": {i: r.players[i].g.score for i in self.seats if i in r.players},

@@ -1,4 +1,5 @@
 UI.oldmaid = CardTable.screen('oldmaid', {
+  keyConfirm: true,   // #2297 Enter on a card back asks before drawing it; a tap still draws at once
   decorate(t, refs, ctx) {
     const entries = t.drawHistory || [];
     const panel = refs.hint.parentElement;

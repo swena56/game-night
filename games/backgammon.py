@@ -187,15 +187,17 @@ def race_eval(pos, side):
 def evaluate(pos, side, level):
     """Higher is better for `side`."""
     them = -side
-    score = (pips(pos, them) - pips(pos, side)) * 1.0
-    score += (off(pos, side) - off(pos, them)) * 6
+    # #1476 Hypergammon (3 checkers each): points and primes hardly exist, so racing off counts for far more
+    few = sum(pos[i] * side for i in range(1, 25) if pos[i] * side > 0) + bar(pos, side) + off(pos, side) <= 3
+    score = (pips(pos, them) - pips(pos, side)) * (1.6 if few else 1.0)
+    score += (off(pos, side) - off(pos, them)) * (14 if few else 6)
     score += (bar(pos, them) - bar(pos, side)) * 12
     # points made, weighted toward our home board and a prime in front of their back checkers
     for i in range(1, 25):
         n = pos[i] * side
         homeish = (7 - i if side == WHITE else i - 18)  # 1..6 inside our home, larger = deeper
         if n >= 2:
-            score += 2.0 + (1.6 if 1 <= homeish <= 6 else 0) * (1 if level != "easy" else 0.5)
+            score += (2.0 + (1.6 if 1 <= homeish <= 6 else 0) * (1 if level != "easy" else 0.5)) * (0.35 if few else 1)
         elif n == 1:
             # a blot: how many enemy rolls hit it, and how costly a hit is (farther along = worse)
             risk = 0
@@ -303,6 +305,7 @@ class Backgammon(Game):
         self.pos = new_position(HYPER if self.hyper() else BEAROFF if self.s.get("variant") == "bearoff" else START)
         self.last_moves, self.plan = [], []
         self.cube, self.owner, self.offer = 1, None, None
+        self.closed_called = None   # #1462 each game gets its own 🔒 callout
         target = self.s["match"]
         self.crawford = target > 1 and not self.crawford_done and target - 1 in self.points.values()
         if self.crawford:
@@ -374,6 +377,11 @@ class Backgammon(Game):
                 self.dice.remove(die)
                 self.turn_moves.append([frm, to, die, hit])
             return
+        if t == "resign":
+            # #1469 give up this game now for what it stands at (a gammon stays a gammon), rather than play out a lost race
+            side = self.side[p.id]
+            self.room.add_log(f"🏳️ {self.name_of(side)} resigns the game.", "power")
+            return self.win(-side, resigned=True)
         if t == "end":
             if not self.rolled:
                 raise GameError("Roll first.")
@@ -409,6 +417,14 @@ class Backgammon(Game):
     def cube_call(self, side, level, offered):
         """A bot's doubling decisions, from the race: double with a clear lead, take unless far behind."""
         mine, theirs = self.cube_load(side), self.cube_load(-side)
+        target = self.s.get("match", 1)
+        if target > 1 and not offered:
+            # #1468 match play: a dead cube (we win the match at this value anyway) is never turned; after the
+            # Crawford game, trailing against a rival one point away, double at once: it costs nothing
+            if self.points[side] + self.cube >= target:
+                return False
+            if self.crawford_done and not self.crawford and self.points[-side] == target - 1 and level != "easy":
+                return True
         if offered:  # take or drop
             return level == "easy" or mine <= theirs * (1.2 if level == "hard" else 1.25)
         return level != "easy" and mine <= theirs * (0.9 if level == "hard" else 0.85)
@@ -518,8 +534,10 @@ class Backgammon(Game):
             return None
         need = max_len(self.pos, self.turn_side, tuple(sorted(self.dice)))
         endings = finals(self.pos, self.turn_side, self.dice, must_use_larger=not bool(self.turn_moves))
-        paths = sorted(endings.values(), key=repr)[:3]
-        return {"dice": list(self.dice), "need": need,
+        # #1470 the best-looking finishes first, and how many different ones there are
+        ranked = sorted(endings.items(), key=lambda kv: (-evaluate(kv[0], self.turn_side, "normal"), repr(kv[1])))
+        paths = [path for _, path in ranked[:3]]
+        return {"dice": list(self.dice), "need": need, "count": len(endings),
                 "plans": [[[f, t, d] for f, t, d in path] for path in paths]}
 
     def label(self, x, side):
@@ -530,7 +548,7 @@ class Backgammon(Game):
             return "off"
         return str(x if side == WHITE else 25 - x)
 
-    def win(self, side, dropped=False):
+    def win(self, side, dropped=False, resigned=False):
         r = self.room
         loser = -side
         pts = 1
@@ -546,7 +564,7 @@ class Backgammon(Game):
             pts *= self.cube
         self.points[side] += pts
         self.last_moves = self.turn_moves
-        how = "wins as the double is dropped" if dropped else "bears off the last checker"
+        how = "wins as the double is dropped" if dropped else "wins by resignation" if resigned else "bears off the last checker"
         cubed = f" (cube ×{self.cube})" if self.cube > 1 and not dropped else ""
         r.add_log(f"🏁 {self.name_of(side)} {how}:{'' if dropped else kind or ' a win'}{cubed}, {pts} point{'s' * (pts > 1)}!", "big")
         target = self.s["match"]
@@ -657,7 +675,7 @@ class Backgammon(Game):
             elif ends:
                 level = p.bot
                 ranked = sorted(ends, key=lambda e: evaluate(e, self.turn_side, level) + random.uniform(0, 0.01), reverse=True)
-                if level == "hard" and not contact(self.pos):  # a pure race: just bear in and off efficiently
+                if level != "easy" and not contact(self.pos):  # a pure race: just bear in and off efficiently (#1467 normal too)
                     pick = max(ends, key=lambda e: race_eval(e, self.turn_side))
                 elif level == "hard" and len(ranked) > 1:
                     pick = lookahead(self.pos, self.turn_side, ranked[:4])

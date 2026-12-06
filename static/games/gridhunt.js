@@ -19,6 +19,8 @@ UI.gridhunt = (() => {
         <button id="ghTurn" class="gh-turn" title="Turn the grid (on your screen only)" aria-label="Turn the grid">⟳</button></div>
       <div class="gh-entry"><button id="ghClear" title="Clear">✕</button><span id="ghWord" class="gh-word"></span><button id="ghSend" class="primary">Send</button></div>
       <div id="ghNote" class="gh-note"></div>
+      <p id="ghSay" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+      <label class="check gh-contrast-toggle"><input type="checkbox" id="ghContrast"> High-contrast grid with numbered path</label>
       <div id="ghMine" class="gh-mine"></div>
       <div id="ghStand" hidden></div><div id="ghResults" class="gh-results" hidden></div></div>`;
     side.innerHTML = '<div class="panel"><h3>Words found</h3><div id="ghCounts"></div><p class="hint left">Only the count shows until time is up. Words someone else also found score nothing.</p></div>';
@@ -27,6 +29,13 @@ UI.gridhunt = (() => {
     turns = 0;
     $('ghTurn').onclick = () => { turns = (turns + 1) % 4; $('ghGrid').style.setProperty('--turn', `${turns * 90}deg`); ctx.sfx('whoosh'); paint(); };
     $('ghSend').onclick = send;
+    // #2287 a high-contrast grid with the traced path numbered step by step (kept on this device)
+    let hc = false; try { hc = localStorage.getItem('gridhunt.contrast') === '1'; } catch {}
+    $('ghContrast').checked = hc; $('ghGrid').classList.toggle('gh-hc', hc);
+    $('ghContrast').onchange = (e) => {
+      $('ghGrid').classList.toggle('gh-hc', e.target.checked);
+      try { localStorage.setItem('gridhunt.contrast', e.target.checked ? '1' : '0'); } catch {}
+    };
     const grid = $('ghGrid');
     grid.addEventListener('pointerdown', (e) => {
       const i = cellOf(e.target);
@@ -136,8 +145,12 @@ UI.gridhunt = (() => {
       const k = path.indexOf(i);
       tiles[i].classList.toggle('on', k >= 0);
       tiles[i].classList.toggle('head', k >= 0 && k === path.length - 1);
+      if (k >= 0) tiles[i].dataset.step = k + 1; else delete tiles[i].dataset.step;
     }
     const w = word();
+    // #2287 the current word for screen readers, and whether the star tile is on the traced path
+    const star = S.gridhunt.star, say = !w ? '' : `${w}, ${w.length} letters` + (star == null ? '' : path.length ? (path.includes(star) ? ', star tile on the path' : ', star tile not on the path') : '');
+    if ($('ghSay').textContent !== say) $('ghSay').textContent = say;
     trail();
     $('ghWord').textContent = w || (live() ? 'drag, tap or type' : '');
     $('ghWord').classList.toggle('empty', !w);
@@ -230,15 +243,18 @@ UI.gridhunt = (() => {
         const head = ctx.el('b', '', `${p?.name ?? '?'} +${g.results.pts[pid]}`);
         head.style.color = p?.color ?? 'inherit';
         box.append(head);
-        for (const [w, pts, shared] of g.results.lists[pid]) {
-          const chip = ctx.el('span', 'gh-chip' + (shared ? ' shared' : ''), shared ? w : `${w} ${pts}`);
+        for (const [w, pts, shared, star, late, route] of g.results.lists[pid]) {
+          // #2259 the doubles named apart (⭐ star tile, ⚡ frenzy), and a shared word says it scored 0 because of that
+          const why = `${star ? ' ⭐×2' : ''}${late ? ' ⚡×2' : ''}`;
+          const chip = ctx.el('span', 'gh-chip' + (shared ? ' shared' : ''), shared ? `${w} 0` : `${w} ${pts}${why}`);
           // words a rival also found are struck out one after another
           if (shared && freshResults) { chip.style.setProperty('--sd', strikeK++ * 0.18 + 's'); chip.classList.add('strike'); }
-          if (shared) chip.title = 'Someone else found it too';
-          traceable(chip, w);
+          chip.title = shared ? 'Shared: someone else found it too, so it scores 0' : `${pts} points${star ? ', doubled by the ⭐ star tile' : ''}${late ? ', doubled in the ⚡ frenzy' : ''}`;
+          traceable(chip, w, route);
           box.append(chip);
         }
         if (!g.results.lists[pid].length) box.append(ctx.el('span', 'hint', ' no words'));
+        else if (pid === S.me.id) box.append(ctx.el('div', 'hint left', 'Struck-out words were shared (0). Words the dictionary turned away never made your list.'));
         res.append(box);
       }
       if (g.results.missed.length) {
@@ -267,11 +283,11 @@ UI.gridhunt = (() => {
     return null;
   }
   let traceTimer = 0;
-  function traceable(chip, word) {
+  function traceable(chip, word, route) {
     chip.classList.add('traceable');
     chip.setAttribute('role', 'button'); chip.tabIndex = 0;
     const go = () => {
-      const path = pathOf(word.toUpperCase()), tiles = [...$('ghGrid').children];
+      const path = route || pathOf(word.toUpperCase()), tiles = [...$('ghGrid').children];   // the route you actually traced
       if (!path) return;
       tiles.forEach((t) => { t.classList.remove('trace'); t.style.removeProperty('--t'); });
       void $('ghGrid').offsetWidth;

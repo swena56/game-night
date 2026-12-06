@@ -178,10 +178,19 @@ class FibFinder(Game):
         found = []
         sure = getattr(self, "sure", set())
         burned = []
+        math = {}   # #2326 each player's round, itemised: truth pick, double down, every player they fooled, ×2 final
+        note = lambda pid, text: math.setdefault(pid, []).append(text)
+        x2 = " ×2 final" if mult == 2 else ""
         for pid, i in self.picks.items():
             p = r.players.get(pid)
             if not p:
                 continue
+            if i == truth:
+                note(pid, f"found the truth{' ✌️ doubled down' if pid in sure else ''}: +{SURE_WIN if pid in sure else TRUTH_PTS}{x2}")
+            elif pid in sure:
+                note(pid, f"✌️ doubled down on a fib: −{SURE_LOSS}{x2}")
+            for aid in self.options[i]["authors"]:
+                note(aid, f"fooled {p.name}: +{FOOL_PTS}{x2}")
             if i == truth:
                 p.g.score += (SURE_WIN if pid in sure else TRUTH_PTS) * mult
                 found.append(p.name + (" ✌️" if pid in sure else ""))
@@ -210,6 +219,7 @@ class FibFinder(Game):
                         self.award(a, "master_liar")
                 names = " & ".join(r.players[a].name for a in o["authors"] if a in r.players)
                 r.add_log(f"🤥 {names}'s “{o['text']}” fooled {', '.join(fooled)}.", "question")
+        self.math = math
         self.stage = "reveal"
         r.deadline = time.time() + REVEAL_SECS
 
@@ -278,6 +288,7 @@ class FibFinder(Game):
             # 📖 the fact card: why the truth is true and where to read more; only once the picks are in
             context, source = NOTES.get(self.fact[0], ("", ""))
             out["card"] = {"fact": self.fact[0], "truth": self.fact[1], "context": context, "source": source}
+            out["math"] = getattr(self, "math", {})   # #2326 only once every pick is in
         return {"fibfinder": out}
 
     # -- bots: everyone moves at once; undecided bots trickle in one at a time

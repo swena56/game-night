@@ -771,7 +771,10 @@ class Realm(Game):
             return
         self.runner = False
         if self.goal == "dominion" and s0 is not None and len(self.lands_of(s0)) >= self.dominion_need():
-            self.moment(f"⚠️ {p.name} holds two thirds of the map! Break their hold before their next turn or they win.", "bad", "alarm")
+            # #2335 the numbers: lands held, the line, and how long the others have
+            k, need, rest = len(self.lands_of(s0)), self.dominion_need(), len([q for q in self.room.contenders() if q.id != p.id])
+            self.moment(f"⚠️ {p.name} holds {k} of {self.mp.n} lands (dominion is {need})! The other {rest} realm{'s' if rest != 1 else ''} each get one turn to cut them below {need} before {p.name}'s next turn starts, or they win.", "bad", "alarm")
+            self.room.add_log(f"⚠️ Dominion warning: {p.name} holds {k}/{self.mp.n} lands; {need} at the start of their next turn wins. Take {k - need + 1} back to break it.", "big")
         if self.conquered:
             card = 3 if self.rng.random() < 0.08 else self.rng.randrange(3)
             p.g.cards.append(card)

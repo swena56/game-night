@@ -682,6 +682,15 @@ class HiddenBanner(Game):
         if foe:
             swing, flag = self.outcome(seat, k, foe, peeked, level == "hard")
             s += swing + flag * 200
+            if level != "easy" and len(self.seats) > 2:
+                # #1487 free-for-all: lean on the strongest army left, not the crippled one
+                sizes = {}
+                for q in self.board.values():
+                    if q["seat"] != seat and q["k"] != "B":
+                        sizes[q["seat"]] = sizes.get(q["seat"], 0) + VALUE[q["k"]]
+                top = max(sizes.values(), default=0)
+                if top:
+                    s += 0.8 * sizes.get(foe["seat"], 0) / top
             if not foe["known"] and foe["id"] not in peeked and VALUE[k] <= 2:
                 s += 0.9      # cheap pieces probe the unknown
             if level == "hard" and not foe["moved"] and not foe["known"] and k == "M":

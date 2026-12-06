@@ -152,6 +152,11 @@ class Euchre(TrickGame):
     def end_hand(self):
         t = self.maker % 2
         got = self.tricks[self.maker] + self.tricks[(self.maker + 2) % 4]
+        # #2223 the hand in one line: who made it, in what, alone or not, and how it went
+        how = ("march" if got == 5 else "made") if got >= 3 else "euchred"
+        pts = ((4 if self.alone is not None else 2) if got == 5 else 1) if got >= 3 else 2
+        self.room.add_log(f"🎺 {self.nm(self.maker)} made {GLYPH[self.trump]} {SUIT_NAME[self.trump]}{' alone' if self.alone is not None else ''}: "
+                          f"{self.team_name(t)} took {got} of 5 tricks, {how} (+{pts} {self.team_name(t if got >= 3 else 1 - t)}).")
         if got >= 3:
             pts = (4 if self.alone is not None else 2) if got == 5 else 1
             self.team_score[t] += pts
