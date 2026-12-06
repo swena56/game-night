@@ -31,6 +31,13 @@ UI.skydrop = (() => {
   let trailPick = lsj('sd.trail', 'team');
   let steerSens = Math.max(0.6, Math.min(1.6, Number(lsj('sd.sens', 1)) || 1));
   let calmCam = !!lsj('sd.calm', false);
+  let showTips = lsj('sd.tipsOn', true) !== false;
+  let seenTips = new Set(lsj('sd.tipsSeen', []));
+  const markTip = (id) => {
+    if (seenTips.has(id)) return;
+    seenTips.add(id);
+    try { localStorage.setItem('sd.tipsSeen', JSON.stringify([...seenTips])); } catch {}
+  };
   const cameraCalm = () => calmCam || (typeof motionOK === 'function' && !motionOK()) || document.body.classList.contains('calm');
   function hazardAhead(v, depth, px, py) {
     let best = null;
@@ -39,6 +46,20 @@ UI.skydrop = (() => {
       if (dz < 6 || dz > 42) continue;
       if (Math.hypot(h[1] - px, h[2] - py) <= 2.4 && (!best || dz < best.dist)) {
         best = { dist: dz, x: h[1], y: h[2], kind: h[4] ?? 0 };
+      }
+    }
+    return best;
+  }
+  function forkAhead(v, depth, px, py) {
+    let best = null;
+    for (const c of v?.coins || []) {
+      if (c[3] !== 1) continue;
+      const dz = c[0] - depth;
+      if (dz < 14 || dz > 60 || dark(v, c[0], dz)) continue;
+      if (!best || dz < best.dist) {
+        const dx = c[1] - px, dy = c[2] - py;
+        const dir = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? '→' : '←') : (dy >= 0 ? '↑' : '↓');
+        best = { dist: dz, x: c[1], y: c[2], dir };
       }
     }
     return best;
@@ -53,7 +74,7 @@ UI.skydrop = (() => {
     S = null; snap = null; gl = flat = null; racingK = null; seatsV = null; sx = sz = sentAt = 0; drag = null; keys = new Set(); lastSeq = -1; flash = ''; tiltOn = false; tiltZero = null;
     main.innerHTML = `<div class="sd"><div class="sd-stage" id="sdStage">
       <div class="sd-hud"><b id="sdPlace">🪂 SKY DROP</b><span id="sdScore">0 pts</span><span id="sdStreak" class="sd-streak" title="Streak toward +10 &amp; speed surge"><i></i><i></i><i></i><i></i><i></i></span><span id="sdClock"></span><span id="sdStatus" class="sd-status" hidden></span></div>
-      <div class="sd-progress"><i id="sdProgress"></i></div><div class="sd-hyper" id="sdHyper"></div><div id="sdGust" class="sd-gust" hidden></div><div class="sd-banner" id="sdBanner" hidden></div>
+      <div class="sd-progress"><i id="sdProgress"></i></div><div class="sd-hyper" id="sdHyper"></div><div id="sdGust" class="sd-gust" hidden></div><div id="sdCoach" class="hint" hidden style="position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:4;background:#0d1a33d8;color:#eaf6ff;padding:5px 12px;border-radius:999px;border:1px solid #7ef4ff55;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis"></div><div class="sd-banner" id="sdBanner" hidden></div>
       <div class="sd-stick" id="sdStick" hidden><i></i></div>
       <div class="sd-perks" id="sdPerks" hidden><b>🎁 Checkpoint! Pick a perk (1–3)</b><div><button data-perk="magnet">1 🧲 Magnet</button><button data-perk="wide">2 ⭕ Wide rings</button><button data-perk="shield">3 🛡️ Shield</button></div></div>
       <div class="sd-controls"><span class="hint" id="sdHint">Drag anywhere to steer · release to stabilize · thread the rings</span><div><button id="sdTilt">📱 Tilt</button> <button id="sdRecenter" hidden>🎯 Center</button> <button id="sdJump" class="primary" hidden>⤴️ Jump</button> <button id="sdBoost" class="primary">⚡ Boost <small id="sdCharges">3</small></button></div></div></div></div>`;
@@ -61,6 +82,7 @@ UI.skydrop = (() => {
       <div class="sd-opts" style="margin-top:8px;display:grid;gap:6px">
         <label class="hint left">Steering sensitivity <span id="sdSensVal">${steerSens.toFixed(1)}×</span> <input id="sdSens" type="range" min="0.6" max="1.6" step="0.1" value="${steerSens}"></label>
         <label class="hint left"><input id="sdCalm" type="checkbox"${calmCam ? ' checked' : ''}> Calm camera (steady FOV, no shake)</label>
+        <label class="hint left"><input id="sdTips" type="checkbox"${showTips ? ' checked' : ''}> 💡 Onboarding tips</label>
       </div>
       <p class="hint left">Steer in two directions. Rings build your combo, dead centre pays +50%; hazards break it. Reach a checkpoint to refill boosts.</p></div>`;
     $('sdSens').addEventListener('input', (e) => {
@@ -71,6 +93,11 @@ UI.skydrop = (() => {
     $('sdCalm').addEventListener('change', (e) => {
       calmCam = e.target.checked;
       try { localStorage.setItem('sd.calm', JSON.stringify(calmCam)); } catch {}
+    });
+    $('sdTips').addEventListener('change', (e) => {
+      showTips = e.target.checked;
+      if (showTips) { seenTips.clear(); try { localStorage.setItem('sd.tipsSeen', '[]'); } catch {} }
+      try { localStorage.setItem('sd.tipsOn', JSON.stringify(showTips)); } catch {}
     });
     stage = $('sdStage'); stage.style.touchAction = 'none';
     // the stage fills the window, upright or on its side; the buttons float over its bottom edge
@@ -452,8 +479,14 @@ out[1]=raw[1]+raw[3]*dt;out[2]=raw[2]+raw[4]*dt;if(i===v.me)lead(v,raw,out,dt);}
     {const pk=f[14]||'';txt($('sdScore'),`${f[5]||0} pts · ${f[6]||0} rings · ×${Math.max(1,f[7]||0)}`+(pk?' · '+({magnet:'🧲',wide:'⭕',shield:'🛡️'}[pk]||''):''));}if(!watching)showGain(v,f[5]||0);txt($('sdCharges'),String(f[8]??3));
     {const bBtn=$('sdBoost'),cool=!watching&&v.stage==='race'&&(f[8]??3)>0?Math.max(0,((f[13]||0)+1.25-serverClock(v))/2.5):0;if(bBtn){if(boostWasCool&&!cool&&v.stage==='race'&&!watching&&!f[9]){ctx?.sfx?.('sdready');bBtn.classList.remove('ready');void bBtn.offsetWidth;bBtn.classList.add('ready');}boostWasCool=cool>0;   // #1997 ready again
       bBtn.classList.toggle('cool',cool>0);prop(bBtn,'--cd',cool.toFixed(2));const dis=watching||v.stage!=='race'||!(f[8]??3);if(bBtn.disabled!==dis)bBtn.disabled=dis;}}
-    {{const st=$('sdStatus'),now=serverClock(v),on=!watching&&v.stage==='race'&&!f[9],b=[];if(on){if(now<(f[11]||0))b.push(['stun','💫 Stunned · ⚡ to shake it off']);else{if(f[18])b.push(['sling','🚀 Sling']);else if(now<(f[13]||0))b.push(['boost','⚡ Boost']);if(now<(f[16]||0))b.push(['surge','🔥 Surge']);if(f[17])b.push(['draft','🌬️ Draft']);const hz=hazardAhead(v,depth,f[1],f[2]);if(hz)b.push(['warn',`⚠️ Hazard ${Math.round(hz.dist)}m`]);}if(f[19])b.push(['charm','🔰']);}   // #1994 #2526 #2528
-      const k=b.map(q=>q[0]).join();if(st&&st.dataset.k!==k){st.dataset.k=k;st.hidden=!b.length;st.replaceChildren(...b.map(([c,t])=>{const e=document.createElement('i');e.className=c;e.textContent=t;return e;}));}}hide($('sdPerks'),!(f[15]&&!watching&&v.stage==='race'));}
+    {{const st=$('sdStatus'),now=serverClock(v),on=!watching&&v.stage==='race'&&!f[9],b=[];let hz=null,fk=null;if(on){if(now<(f[11]||0))b.push(['stun','💫 Stunned · ⚡ to shake it off']);else{if(f[18])b.push(['sling','🚀 Sling']);else if(now<(f[13]||0))b.push(['boost','⚡ Boost']);if(now<(f[16]||0))b.push(['surge','🔥 Surge']);if(f[17])b.push(['draft','🌬️ Draft']);hz=hazardAhead(v,depth,f[1],f[2]);if(hz)b.push(['warn',`⚠️ Hazard ${Math.round(hz.dist)}m`]);fk=forkAhead(v,depth,f[1],f[2]);if(fk)b.push(['fork',`💎 Gem ${fk.dir} ${Math.round(fk.dist)}m`]);}if(f[19])b.push(['charm','🔰']);}   // #1994 #2526 #2527 #2528
+      const k=b.map(q=>q[0]).join();if(st&&st.dataset.k!==k){st.dataset.k=k;st.hidden=!b.length;st.replaceChildren(...b.map(([c,t])=>{const e=document.createElement('i');e.className=c;e.textContent=t;return e;}));}
+      const coach=$('sdCoach');if(coach){let tip='';if(on&&showTips){if(f[6]>0)markTip('steer');if((f[8]??3)<3)markTip('boost');
+        if(!seenTips.has('steer')&&depth<65)tip=v.style==='runner'?'🌀 Drag left/right on the tube · tap or Space to jump':'🎯 Steer through the glowing ring (drag or ←→↑↓)';
+        else if(hz&&!seenTips.has('hazard')){tip='⚠️ Dodge hazards — skimming close earns +3 Near Miss!';if(hz.dist<14)markTip('hazard');}
+        else if(fk&&!seenTips.has('fork')){tip=`💎 Greed fork ${fk.dir}! Peel off for +10 gem, or hold the ring line`;if(fk.dist<22)markTip('fork');}
+        else if(!seenTips.has('boost')&&depth>140&&(f[8]??3)>=3)tip='⚡ Tap Boost (Space) to surge ahead — checkpoints refill charges';}
+        hide(coach,!tip);if(tip)txt(coach,tip);}}hide($('sdPerks'),!(f[15]&&!watching&&v.stage==='race'));}
     {const st=$('sdStreak');if(st){const c=f[7]||0,lit=c>0?(c%5||5):0,surge=c>0&&c%5===0;st.classList.toggle('surge',surge);for(let k=0;k<st.children.length;k++)st.children[k].classList.toggle('lit',k<lit);}}
     prop($('sdProgress'),'transform',`scaleX(${Math.min(1,depth/v.length).toFixed(3)})`);/* a transform: no layout each frame */const finLeft=v.stage==='race'&&v.finishAt!=null?Math.max(0,Math.ceil(v.finishAt-serverClock(v))):null;txt($('sdClock'),finLeft!=null?`Run ${v.run}/${v.runs} · ⏱️ ${finLeft}s`:`Run ${v.run}/${v.runs}`);prop($('sdClock'),'color',finLeft!=null&&finLeft<=5?'#ff8095':'');
     {const gEl=$('sdGust');if(gEl){const ag=v.stage==='race'&&!watching&&!f[9]?(v.gusts||[]).find(([g0,g1])=>depth>=g0&&depth<g1):null;hide(gEl,!ag);if(ag){const right=ag[2]>0,dir=right?'right':'left';if(gEl.dataset.dir!==dir)gEl.dataset.dir=dir;txt(gEl,right?'💨 ▶':'◀ 💨');}}}
@@ -519,5 +552,5 @@ out[1]=raw[1]+raw[3]*dt;out[2]=raw[2]+raw[4]*dt;if(i===v.me)lead(v,raw,out,dt);}
   function events(v){const evs=v?.events||[];if(lastSeq<0||evs.some(e=>e[0]<lastSeq-40)){lastSeq=evs.at(-1)?.[0]??0;return;}for(const [n,kind,i] of evs){if(n<=lastSeq)continue;lastSeq=n;if(i!==me())continue;
     if(kind==='ring'){ctx?.sfx?.('chip');ctx?.buzz?.(8);(gl||flat)?.pulse?.();}else if(kind==='hit'){gl?.sparkle?.(2);ctx?.sfx?.('thud');ctx?.buzz?.(40);(gl||flat)?.shake?.(.35);}else if(kind==='bullseye'){ctx?.sfx?.('sdbull');ctx?.buzz?.([8,20,8]);if(typeof Kit!=='undefined')Kit.callout('🎯 Dead centre! +50%','gold',{ms:800});}else if(kind==='draft'){if(typeof Kit!=='undefined')Kit.callout('🌬️ Slipstream!','cool',{ms:600});}else if(kind==='coin'){ctx?.sfx?.('tick');ctx?.buzz?.(6);gl?.sparkle?.(false);(gl||flat)?.grabCoin?.(false);}else if(kind==='gem'){ctx?.sfx?.('pop');ctx?.buzz?.(14);gl?.sparkle?.(true);(gl||flat)?.grabCoin?.(true);if(typeof Kit!=='undefined')Kit.callout('💎 +10','gold',{ms:600});}else if(kind==='boom'){gl?.sparkle?.(2);ctx?.sfx?.('thud');ctx?.buzz?.([60,40,90]);(gl||flat)?.shake?.(.6);if(typeof Kit!=='undefined')Kit.callout('💥 Mine! −12','bad',{ms:1000});}else if(kind==='graze'){ctx?.sfx?.('tick');ctx?.buzz?.(10);if(typeof Kit!=='undefined')Kit.callout('😮‍💨 Close call! +3','gold',{ms:700});}else if(kind==='streak'){ctx?.sfx?.('rise');ctx?.buzz?.([10,30,10]);if(typeof Kit!=='undefined')Kit.callout('🔥 Hot streak! +10','gold',{ms:800});}else if(kind==='gustl'||kind==='gustr'){ctx?.sfx?.('whoosh');if(typeof Kit!=='undefined')Kit.callout(kind==='gustr'?'💨 Gust ahead: pushes right →':'💨 Gust ahead: pushes left ←','cool',{ms:1400});}else if(kind==='boost')ctx?.sfx?.('whoosh');else if(kind==='finish'){hyperAt=performance.now();hyperRun=V()?.run;ctx?.sfx?.('whoosh');clearTimeout(fanfareT);fanfareT=setTimeout(()=>{fanfareT=0;if(stage?.isConnected)ctx?.sfx?.('fanfare');},HYPER*.7);const h=$('sdHyper');if(h){h.classList.remove('go');void h.offsetWidth;h.classList.add('go');}}else if(kind==='checkpoint')ctx?.sfx?.('rise');else if(kind==='sling'){ctx?.sfx?.('whoosh');ctx?.buzz?.([10,20,10]);(gl||flat)?.shake?.(.2);if(typeof Kit!=='undefined')Kit.callout('🚀 Slingshot!','gold',{ms:700});}else if(kind==='perk'){ctx?.sfx?.('pop');}else if(kind==='shield'){ctx?.sfx?.('pop');ctx?.buzz?.(20);if(typeof Kit!=='undefined')Kit.callout('🛡️ Shield blocked it!','cool',{ms:900});}
     else{const K=typeof Kit!=='undefined'?Kit:null,say={alt:['🔀 Risky ring! ×2','gold'],slalom:['🔀 Slalom! +15','gold'],charm:['🔰 Charm: your next miss keeps the combo','cool'],charmsave:['🔰 The charm saved your combo!','good'],recover:['⚡ Shook it off!','good'],tunnel:['🌪️ Wind tunnel ahead: the air flips left and right','cool'],finalgate:['🏁 Bonus gate!','gold'],handover:['🏃 Your turn! Take it home','gold']}[kind];if(say){ctx?.sfx?.(kind==='tunnel'?'whoosh':'pop');ctx?.buzz?.(15);K?.callout(say[0],say[1],{ms:1200});}}}}
-  return {mount,render,fast,unmount,hazardAhead,turnText:(s)=> s?.skydrop?.style==='runner' ? '🌀 Run the tube · highest score wins' : '🪂 Dive through the rings · highest score wins'};
+  return {mount,render,fast,unmount,hazardAhead,forkAhead,turnText:(s)=> s?.skydrop?.style==='runner' ? '🌀 Run the tube · highest score wins' : '🪂 Dive through the rings · highest score wins'};
 })();
