@@ -872,6 +872,12 @@ class Wobble(Game):
             if self.phase == "place":
                 r.advance()
                 self.room.add_log(f"🎁 {self.name_of(self.seat(r.players[r.turn]))} gets {a_n(SHAPES[self.current]['name'].lower())}.", "info")
+                wait = max(0.0, self.ready_at - time.time())
+                if wait and r.turn:
+                    if r.players[r.turn].bot:
+                        r.bot_at = max(r.bot_at, self.ready_at + 0.4)
+                    if r.deadline:
+                        r.deadline += wait
                 return
             self.gift(i, self.rng.randrange(len(self.next3)), auto=True)
 

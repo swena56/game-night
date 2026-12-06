@@ -295,9 +295,11 @@ UI.pusher = (() => {
 
   function popText(text) {
     pops.push(text);
+    if (pops.length > 3) pops.splice(1, pops.length - 3);   // keep the one showing + the 2 newest
     if (pops.length > 1) return;
     const next = () => {
-      const el = $('ccPop'); if (!el || !pops.length) return;
+      const el = $('ccPop'); if (!el) { pops = []; return; }
+      if (!pops.length) return;
       el.textContent = pops[0]; el.hidden = false; el.className = 'cc-pop cc-pop-in'; void el.offsetWidth;
       popText.t = setTimeout(() => { pops.shift(); if (pops.length) next(); else el.hidden = true; }, 1700);
     };
