@@ -37,10 +37,10 @@ function startStaticServer() {
     <div class="shell"><main id="arena"></main><aside id="sideGame"></aside></div>
     <script>
       window.UI = {};
-      window.Kit = { clock() { return { sync(){}, stop(){} }; } };
       window.motionOK = () => true;
       window.gfxLevel = () => 'high';
     </script>
+    <script src="/kit.js"></script>
     <script src="/gl3.js"></script>
     <script src="/games/rubiks.js"></script>`;
   return new Promise((resolve) => {
@@ -248,6 +248,47 @@ async function runAll(browser, shotDir, url) {
     assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
     await page.click('#rkOrbit');
     console.log('ok   Spin mode toggle rotates cube from anywhere');
+
+    // 4b. Two-finger touch drag + twist directly on cube rotates X/Y and rolls Z without twisting a slice
+    const q2f0 = await page.evaluate(() => window.__rubiksState().quat);
+    await page.evaluate(({ cx, cy }) => {
+      const c = document.querySelector('#rkStage canvas');
+      const fire = (type, id, x, y) => {
+        const target = type === 'pointerdown' ? c : window;
+        target.dispatchEvent(new PointerEvent(type, {
+          pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0,
+        }));
+      };
+      // Finger 1 touches cube, then Finger 2 joins -> switches to 2-finger 3-DOF orbit
+      fire('pointerdown', 11, cx - 40, cy);
+      fire('pointerdown', 12, cx + 40, cy);
+      // Twist both fingers 60 degrees clockwise around midpoint while panning slightly
+      for (let s = 1; s <= 6; s++) {
+        const a = (s / 6) * (Math.PI / 3);
+        const mx = cx + s * 6, my = cy + s * 4;
+        fire('pointermove', 11, mx - Math.cos(a) * 40, my - Math.sin(a) * 40);
+        fire('pointermove', 12, mx + Math.cos(a) * 40, my + Math.sin(a) * 40);
+      }
+      fire('pointerup', 11, cx + 16, cy - 10);
+      fire('pointerup', 12, cx + 56, cy + 58);
+    }, { cx, cy });
+    await page.waitForTimeout(200);
+    const q2f1 = await page.evaluate(() => window.__rubiksState().quat);
+    const ang2f = quatAngle(q2f0, q2f1);
+    assert(ang2f > 0.7, `Two-finger twist+pan should rotate cube significantly, got ${ang2f.toFixed(3)} rad`);
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    console.log(`ok   two-finger touch pan + twist rotates cube (${(ang2f * 180 / Math.PI).toFixed(1)}°) without twisting`);
+
+    // 4c. Two-finger trackpad scroll (wheel) rotates cube smoothly without twisting a slice
+    const qW0 = await page.evaluate(() => window.__rubiksState().quat);
+    await page.mouse.move(cx, cy);
+    await page.mouse.wheel(140, -110);
+    await page.waitForTimeout(150);
+    const qW1 = await page.evaluate(() => window.__rubiksState().quat);
+    const angW = quatAngle(qW0, qW1);
+    assert(angW > 0.4, `Two-finger trackpad wheel should rotate cube, got ${angW.toFixed(3)} rad`);
+    assert.equal((await page.locator('#rkMoves').innerText()).trim(), '1 moves');
+    console.log(`ok   two-finger trackpad wheel rotates cube (${(angW * 180 / Math.PI).toFixed(1)}°)`);
 
     // 5. Center button smoothly restores home orientation
     await page.click('#rkCenter');

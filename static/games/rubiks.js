@@ -462,9 +462,9 @@ UI.rubiks = (() => {
     }
 
     // ---------- Smooth Animation State ----------
-    let activeAnim = null; // { axis, layer, dir, startAngle, targetAngle, elapsed, dur, commit, onDone }
-    let homeSlerp = null;  // { from, to, elapsed, dur }
-    let orbitVelX = 0, orbitVelY = 0;
+    let activeAnim = null; // { axis, layer, dir, startAngle, targetAngle, startAt, dur, commit, onDone }
+    let homeSlerp = null;  // { from, to, startAt, dur }
+    let orbitVelX = 0, orbitVelY = 0, orbitVelZ = 0;
     let victorySpin = 0;
 
     function startSliceAnim(axis, layer, dir, fromAngle = 0, dur = 0.16, commit = true, onDone = null) {
@@ -496,7 +496,7 @@ UI.rubiks = (() => {
     }
 
     function resetCameraView() {
-      orbitVelX = 0; orbitVelY = 0;
+      orbitVelX = 0; orbitVelY = 0; orbitVelZ = 0;
       homeSlerp = {
         from: cubeRoot.quaternion.clone(),
         to: homeQuat.clone(),
@@ -505,11 +505,16 @@ UI.rubiks = (() => {
       };
     }
 
-    function nudgeCubeRotation(dx, dy) {
-      orbitVelX = 0; orbitVelY = 0; homeSlerp = null;
+    function nudgeCubeRotation(dx, dy, dz = 0) {
+      orbitVelX = 0; orbitVelY = 0; orbitVelZ = 0; homeSlerp = null;
       const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), dx);
       const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), dy);
-      cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+      cubeRoot.quaternion.premultiply(qY).premultiply(qX);
+      if (dz) {
+        const qZ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), dz);
+        cubeRoot.quaternion.premultiply(qZ);
+      }
+      cubeRoot.quaternion.normalize();
     }
 
     // ---------- Pointer / Touch Swipe & Free 360° Trackball Input ----------
@@ -521,6 +526,7 @@ UI.rubiks = (() => {
       pointerId: null,
       startX: 0, startY: 0,
       lastX: 0, lastY: 0,
+      lastAngle: null,
       lastT: 0,
       velProj: 0,
       hitPos: null,
@@ -621,21 +627,52 @@ UI.rubiks = (() => {
 
     function onContextMenu(e) { e.preventDefault(); }
 
+    function twoFingerMetrics() {
+      const pts = [...activePointers.values()];
+      const cx = (pts[0].x + pts[1].x) / 2;
+      const cy = (pts[0].y + pts[1].y) / 2;
+      const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+      return { cx, cy, ang };
+    }
+
+    function onTouchBlock(e) {
+      if (e.touches.length >= 2 || e.cancelable) e.preventDefault();
+    }
+
+    function onWheel(e) {
+      e.preventDefault();
+      homeSlerp = null;
+      orbitVelX = 0; orbitVelY = 0; orbitVelZ = 0;
+      const sens = 0.0045;
+      if (e.ctrlKey || e.altKey) {
+        const rz = -e.deltaY * sens;
+        const qZ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), rz);
+        cubeRoot.quaternion.premultiply(qZ).normalize();
+      } else {
+        const rx = -e.deltaX * sens;
+        const ry = -e.deltaY * sens;
+        const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), rx);
+        const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), ry);
+        cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+      }
+    }
+
     function onPointerDown(e) {
       if (e.button > 2) return;
-      canvas.setPointerCapture?.(e.pointerId);
+      try { canvas.setPointerCapture?.(e.pointerId); } catch {}
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       homeSlerp = null;
-      orbitVelX = 0; orbitVelY = 0;
+      orbitVelX = 0; orbitVelY = 0; orbitVelZ = 0;
 
-      // Two-finger touch switches immediately into free 360° cube rotation
+      // Two-finger touch switches immediately into free 360° cube rotation (pan X/Y + twist Z)
       if (activePointers.size >= 2) {
         if (drag.mode === 'slice-active') detachPivot();
-        const pts = [...activePointers.values()];
+        const { cx, cy, ang } = twoFingerMetrics();
         drag.mode = 'orbit';
         drag.pointerId = null;
-        drag.lastX = (pts[0].x + pts[1].x) / 2;
-        drag.lastY = (pts[0].y + pts[1].y) / 2;
+        drag.lastX = cx;
+        drag.lastY = cy;
+        drag.lastAngle = ang;
         drag.lastT = performance.now();
         stageEl.classList.add('dragging');
         return;
@@ -686,11 +723,17 @@ UI.rubiks = (() => {
       const dt = Math.max(1, now - drag.lastT);
 
       if (drag.mode === 'orbit') {
-        let cx = e.clientX, cy = e.clientY;
+        let cx = e.clientX, cy = e.clientY, dAng = 0;
         if (activePointers.size >= 2) {
-          const pts = [...activePointers.values()];
-          cx = (pts[0].x + pts[1].x) / 2;
-          cy = (pts[0].y + pts[1].y) / 2;
+          const m = twoFingerMetrics();
+          cx = m.cx;
+          cy = m.cy;
+          if (drag.lastAngle != null) {
+            dAng = m.ang - drag.lastAngle;
+            if (dAng > Math.PI) dAng -= Math.PI * 2;
+            else if (dAng < -Math.PI) dAng += Math.PI * 2;
+          }
+          drag.lastAngle = m.ang;
         } else if (drag.pointerId !== e.pointerId) {
           return;
         }
@@ -702,12 +745,19 @@ UI.rubiks = (() => {
         const sens = 0.0072;
         const rx = dx * sens;
         const ry = dy * sens;
+        const rz = -dAng;
         const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), rx);
         const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), ry);
-        cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+        cubeRoot.quaternion.premultiply(qY).premultiply(qX);
+        if (rz) {
+          const qZ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), rz);
+          cubeRoot.quaternion.premultiply(qZ);
+        }
+        cubeRoot.quaternion.normalize();
         // Smooth angular velocity for silky coasting inertia
         orbitVelX = orbitVelX * 0.45 + (rx / (dt / 1000)) * 0.55;
         orbitVelY = orbitVelY * 0.45 + (ry / (dt / 1000)) * 0.55;
+        orbitVelZ = orbitVelZ * 0.45 + (rz / (dt / 1000)) * 0.55;
         return;
       }
 
@@ -770,6 +820,7 @@ UI.rubiks = (() => {
     function onPointerUp(e) {
       activePointers.delete(e.pointerId);
       if (drag.mode === 'orbit') {
+        if (activePointers.size < 2) drag.lastAngle = null;
         if (activePointers.size === 0) {
           drag.mode = 'none';
           drag.pointerId = null;
@@ -812,6 +863,9 @@ UI.rubiks = (() => {
     }
 
     canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('touchstart', onTouchBlock, { passive: false });
+    canvas.addEventListener('touchmove', onTouchBlock, { passive: false });
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -863,14 +917,20 @@ UI.rubiks = (() => {
         if (t >= 1) homeSlerp = null;
       }
 
-      // Free 360° trackball inertia
-      if (drag.mode !== 'orbit' && !homeSlerp && (Math.abs(orbitVelX) > 0.005 || Math.abs(orbitVelY) > 0.005)) {
+      // Free 360° trackball inertia (X/Y tumble + Z two-finger roll)
+      if (drag.mode !== 'orbit' && !homeSlerp && (Math.abs(orbitVelX) > 0.005 || Math.abs(orbitVelY) > 0.005 || Math.abs(orbitVelZ) > 0.005)) {
         const qY = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), orbitVelX * dt);
         const qX = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), orbitVelY * dt);
-        cubeRoot.quaternion.premultiply(qY).premultiply(qX).normalize();
+        cubeRoot.quaternion.premultiply(qY).premultiply(qX);
+        if (Math.abs(orbitVelZ) > 0.005) {
+          const qZ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), orbitVelZ * dt);
+          cubeRoot.quaternion.premultiply(qZ);
+        }
+        cubeRoot.quaternion.normalize();
         const damp = Math.exp(-dt * 6.5);
         orbitVelX *= damp;
         orbitVelY *= damp;
+        orbitVelZ *= damp;
       }
 
       // Gentle victory spin when solved
@@ -899,6 +959,9 @@ UI.rubiks = (() => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('touchstart', onTouchBlock);
+      canvas.removeEventListener('touchmove', onTouchBlock);
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -1026,13 +1089,14 @@ UI.rubiks = (() => {
   function sendSimple(type) {
     if (!live()) return;
     inFlight++;
-    sendChain = sendChain.then(() =>
-      ctx.act(type, {}).catch((err) => {
-        ctx?.toast?.(err?.message || 'Not right now.');
-      }).finally(() => {
-        inFlight = Math.max(0, inFlight - 1);
-      })
-    );
+    sendChain = sendChain.then(() => {
+      if (!live()) return;
+      return ctx.act(type, {}).catch((err) => {
+        if (live()) ctx?.toast?.(err?.message || 'Not right now.');
+      });
+    }).finally(() => {
+      inFlight = Math.max(0, inFlight - 1);
+    });
   }
 
   // ---------- Keyboard Controls ----------
@@ -1266,15 +1330,13 @@ UI.rubiks = (() => {
     v = S.rubiks;
     if (!v) return;
 
-    const barWrap = $('rkBarWrap');
-    if (barWrap) barWrap.hidden = !(v.clock || v.stage === 'reveal');
-    if (v.clock || v.stage === 'reveal') {
-      clk?.sync(v.left, v.secs);
-    } else {
-      clk?.stop();
-      const clockEl = $('rkClock');
-      if (clockEl) clockEl.textContent = '';
-    }
+    const showClock = !!(v.clock || v.stage === 'reveal');
+    clk?.set({
+      left: v.left,
+      secs: v.secs,
+      on: S.phase === 'playing' && !S.paused && showClock,
+      hide: !showClock,
+    });
 
     baseElapsed = v.elapsed || 0;
     baseAt = performance.now();
