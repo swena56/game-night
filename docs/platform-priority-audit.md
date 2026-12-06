@@ -17,3 +17,19 @@ their reported large-screen interactions reviewed directly.
 Use the feedback admin's issue labels to group related reports with different wording,
 then review the highest-priority open groups regularly. Do not infer that every
 report in a large game queue has the same cause.
+
+## Local verification on 2026-12-05
+
+The focused checks for #283, #425, #443, #449, #2438 and #2440 passed in this
+checkout, as did the darts input suite related to #329. The Pinball #451 storage
+failure scenario also passed in headless Chromium: the editor preserved the table
+and offered a share code after the named save failed. The darts suite initially
+failed at an exact animation boundary and passed after the test advanced one
+millisecond beyond impact. These checks do not verify the public deployment or
+replace the outstanding large-screen reviews for #327 and #329.
+
+Sheepdog's rules suite passed its checks for several of #2448–#2462, including
+leavers, flock replacement, initial countdown, collisions and cornered sheep.
+The browser suite's 3D round transitions failed timing checks under software
+rendering in this environment; investigate on a normally performing browser before
+attributing those failures to the game or closing the associated reports.

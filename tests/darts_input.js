@@ -563,7 +563,8 @@ async function test() {
     render();
     const bounceStart = window.performance.now();
     const bouncingAxe = axeBoard.querySelector('[data-shot="13"]');
-    frame(bounceStart + 700);
+    // Step past impact: floating-point subtraction at exactly 700 ms can round down.
+    frame(bounceStart + 701);
     assert.ok(!marker.hasAttribute('hidden'));
     const bounceImpact = depth();
     frame(bounceStart + 740);
