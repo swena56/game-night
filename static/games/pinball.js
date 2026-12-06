@@ -560,11 +560,14 @@
           if (!armed) lampMark(sx, sy, 'x', '#ff6854');
         }
         if (geo.special) {
-          const sx = (geo.special[0] + geo.width - 1.2) / 2, sy = geo.special[1] - 1, lit = row[STATS]?.special, used = row[STATS]?.special_used;
+          const sx = (geo.special[0] + geo.width - 1.2) / 2, sy = geo.special[1] - 1;
+          const lit = row[STATS]?.special, used = row[STATS]?.special_used, rKick = row[STATS]?.right_kickback;
+          const ready = !!(lit || rKick);
           disc(sx, sy, .26, '#252049');
-          disc(sx, sy, .2, flash === 'special' ? palette.ivory : lit ? palette.gold : used ? '#1f3a33' : '#38325c');
-          if (lit && flash !== 'special') { c.globalAlpha = (.55 + .45 * Math.abs(Math.sin(performance.now() / 280))) * .5; disc(sx, sy, .3, palette.gold); c.globalAlpha = 1; }
+          disc(sx, sy, .2, flash === 'special' || flash === 'kickback' ? palette.ivory : ready ? palette.gold : used ? '#1f3a33' : '#3a1f2e');
+          if (ready && flash !== 'special' && flash !== 'kickback') { c.globalAlpha = (.55 + .45 * Math.abs(Math.sin(performance.now() / 280))) * .5; disc(sx, sy, .3, palette.gold); c.globalAlpha = 1; }
           if (used) lampMark(sx, sy, 'tick', '#59edd2');
+          else if (!ready) lampMark(sx, sy, 'x', '#ff6854');
         }
         if (geo.magnet) {
           const [mx, my, mr] = geo.magnet, mag = row[STATS]?.magnet || 0;
@@ -1179,7 +1182,7 @@
     if (geo.special) {
       const sx = (geo.special[0] + geo.width - 1.2) / 2, sy = geo.special[1] - 1;
       disc(sx, sy, .27, .03, .04, brass);
-      disc(sx, sy, .2, .04, .08, lamp('special', '#38325c', row => row[STATS]?.special ? palette.gold : row[STATS]?.special_used ? '#59edd2' : '#38325c'));
+      disc(sx, sy, .2, .04, .08, lamp('special', '#38325c', row => (row[STATS]?.special || row[STATS]?.right_kickback) ? palette.gold : row[STATS]?.special_used ? '#59edd2' : '#ff6854'));
     }
     if (geo.outlane) {      // the kickback lamp on the left: gold while armed, red once it has fired
       const sx = geo.outlane[0] / 2, sy = geo.outlane[1] - 1;

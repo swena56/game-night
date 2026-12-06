@@ -79,34 +79,60 @@ class Spades(TrickGame):
     def end_hand(self):
         lines = []
         self.recap = []
+        review_teams = []
         for t in (0, 1):
             got = sum(self.tricks[k] for k in (t, t + 2) if self.bids[k] != NIL)
             pts = 0
+            nils = []
             for k in (t, t + 2):
                 if self.bids[k] == NIL:
                     ok = self.tricks[k] == 0
-                    pts += 100 if ok else -100
+                    nil_pts = 100 if ok else -100
+                    pts += nil_pts
+                    nils.append({"seat": k, "name": self.nm(k), "tricks": self.tricks[k], "made": ok, "pts": nil_pts})
                     lines.append(f"{self.nm(k)} {'made' if ok else 'missed'} Nil")
                     if ok and self.pl(k):
                         self.award(self.pl(k), "nil")
                     if not ok:
                         got += self.tricks[k]   # a failed nil's tricks count toward the partner's bid
             bid = self.contract(t)
+            bags_before = self.bags[t]
+            over = 0
+            penalties = 0
+            contract_pts = 0
+            made = None
             if bid:
                 if got >= bid:
+                    made = True
                     over = got - bid
-                    pts += 10 * bid + over
+                    contract_pts = 10 * bid
+                    pts += contract_pts + over
                     self.bags[t] += over
                     penalties, self.bags[t] = divmod(self.bags[t], 10)
                     if penalties:
                         pts -= 100 * penalties
                         self.moment(f"👜 {self.team_name(t)} hit {penalties * 10} bags: −{100 * penalties}!", "bad", "groan")
                 else:
-                    pts -= 10 * bid
+                    made = False
+                    contract_pts = -10 * bid
+                    pts += contract_pts
                     self.moment(f"💥 {self.team_name(t)} set! ({got} of {bid})", "bad", "groan")
             self.team_score[t] += pts
+            review_teams.append({
+                "team": t, "badge": "🔵" if t == 0 else "🟠", "name": self.team_name(t),
+                "contract": bid, "tricks": got, "made": made, "contractPts": contract_pts,
+                "nils": nils, "newBags": over, "bagsBefore": bags_before, "bagsAfter": self.bags[t],
+                "bagPenalties": penalties, "bagPts": -100 * penalties,
+                "points": pts, "total": self.team_score[t],
+            })
             self.recap.append(f"{'🔵' if t == 0 else '🟠'} bid {bid or '–'}, took {got}" + (f" ({self.bags[t]} bags)" if self.bags[t] else "") + f" → {pts:+}")
             lines.append(f"{self.team_name(t)} {pts:+} ({self.team_score[t]})")
+        reviews = getattr(self, "hand_reviews", None)
+        if reviews is None:
+            reviews = self.hand_reviews = []
+        reviews.append({"hand": len(reviews) + 1, "teams": review_teams})
+        if len(reviews) > 12:
+            del reviews[:-12]
         self.room.add_log("🧮 " + " · ".join(lines), "big")
         target = self.s["target"]
         if max(self.team_score) >= target and self.team_score[0] != self.team_score[1]:
@@ -212,4 +238,6 @@ class Spades(TrickGame):
                 t["turnText"] = "📣 Your bid"
         if self.stage == "score" and getattr(self, "recap", None):
             t["note"] = "Hand review: " + " · ".join(self.recap)
+        if getattr(self, "hand_reviews", None):
+            t["bidReview"] = self.hand_reviews
         return t

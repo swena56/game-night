@@ -961,6 +961,9 @@ UI.archery = (() => {
   const AXE_WINDUP_MS = 140;
   const AXE_RELEASE_WINDOW_MS = 190;
   const DART_RELEASE_WINDOW_MS = 105;
+  const DART_MOUSE_MIN_FLICK = 0.12; // minimum mouse flick travel (board radii) so plain clicks don't throw (#329)
+  const DART_MOUSE_MIN_PACE = 1.8;   // floor mouse release pace to match mobile swipe spread (#329)
+  const DART_MOUSE_MAX_PACE = 4.5;   // damp erratic high-DPI mouse velocity spikes (#329)
   const AXE_FLICK_WINDOW_MS = 115;
   const AXE_FLICK_PAUSE_MS = 75;
   const AXE_FLICK_MIN_DISTANCE = 0.22; // Board radii.
@@ -2380,7 +2383,7 @@ UI.archery = (() => {
           </svg>
           <svg class="ar-darts-hitflash" viewBox="0 0 250 250" aria-hidden="true"></svg>
           <svg class="ar-darts-input" viewBox="0 0 250 250" tabindex="0" role="group"
-            aria-label="Dartboard. Activate Inspect to rotate the board. Touch the right half to pick up a dart and swipe inward; with a mouse, press anywhere on the board, swipe inward and let go. With a keyboard, use arrows to aim, Shift and arrows for larger steps, Enter or Space to throw, and Escape to clear aim.">
+            aria-label="Dartboard. Activate Inspect to rotate the board. Touch the right half to pick up a dart and swipe inward; with a mouse, press on the board and flick toward your target in any direction. With a keyboard, use arrows to aim, Shift and arrows for larger steps, Enter or Space to throw, and Escape to clear aim.">
             <g class="ar-darts-board"></g><g class="ar-darts-holes"></g><g class="ar-darts-pins"></g>
             <circle class="ar-darts-axe-contact-marker" r="3" hidden aria-hidden="true"/>
             <g class="ar-darts-grip" aria-hidden="true"><rect x="-25" y="-25" width="48" height="50" rx="14"/></g>
@@ -2746,28 +2749,40 @@ UI.archery = (() => {
       const pickUp = (e) => {
         if (!ready() || axeDrag || swipe || e.button !== 0 || contacts.size > 1) return;
         resetView();
-        const scale = board.getBoundingClientRect().width * SCALE / WIDTH;
+        const rect = board.getBoundingClientRect();
+        const pointer = e.pointerType || '';
+        const scale = rect.width * SCALE / WIDTH;
         if (!scale) return;
         e.preventDefault();
         keys = null;
-        swipe = { id: e.pointerId, scale, x: e.clientX, y: e.clientY, samples: [], dx: 0, dy: 0, pickedAt: performance.now() };
+        // Mouse flicks on the dartboard start at the cursor and track 1:1 in any direction (#329).
+        let flickOrigin = null;
+        if (!view.axeRings && pointer === 'mouse' && board.contains(e.target)) {
+          const ox = clamp((e.clientX - (rect.left + rect.width / 2)) / scale, 1.3);
+          const oy = clamp(((rect.top + rect.height / 2) - e.clientY) / scale, 1.3);
+          flickOrigin = { x: ox, y: oy };
+        }
+        swipe = { id: e.pointerId, pointer, origin: flickOrigin, scale, x: e.clientX, y: e.clientY, samples: [], dx: 0, dy: 0, pickedAt: performance.now() };
         if (view.axeRings) swipe.capture = {
-          pointer: e.pointerType || 'mouse', start: e.timeStamp,
+          pointer: pointer || 'mouse', start: e.timeStamp,
           points: [], count: 0, path: 0, peak: 0, lastMovement: e.timeStamp,
         };
         sample(e);
         playGrip();
-        board.setPointerCapture?.(e.pointerId);
+        try { board.setPointerCapture?.(e.pointerId); } catch {}
       };
-      swipeButton.addEventListener('pointerdown', pickUp);
-      board.addEventListener('pointermove', (e) => {
-        if (swipe?.id !== e.pointerId) return;
+      let lastSwipeMove = null;
+      const moveSwipe = (e) => {
+        if (swipe?.id !== e.pointerId || e === lastSwipeMove) return;
+        lastSwipeMove = e;
         sample(e);
         clearTimeout(aimTimer);
         if (view.axeRings) announceAim(swipePayload());
-        else aimTimer = setTimeout(() => { if (swipe) announceAim(swipePayload()); }, 180);
-      });
-      board.addEventListener('pointerup', (e) => {
+        else if (!axePlacement && !swipe.origin && swipe.dx > -0.05 && Math.hypot(swipe.dx, swipe.dy) >= 0.12) {
+          setText(aimStatus, 'Swipe left toward the board to throw.');
+        } else aimTimer = setTimeout(() => { if (swipe) announceAim(swipePayload()); }, 180);
+      };
+      const finishSwipe = (e) => {
         if (swipe?.id !== e.pointerId) return;
         sample(e);
         clearTimeout(aimTimer);
@@ -2780,18 +2795,32 @@ UI.archery = (() => {
           scale: hand.scale,
         };
         const swipeStats = swipe.capture && axeSwipeStats();
+        const flickOrigin = swipe.origin;
         swipe = null;
-        if ((!axePlacement && dx > -0.05) || Math.hypot(dx, dy) < (view.axeRings ? 0.18 : 0.1)) {
+        if (flickOrigin) {
+          if (Math.hypot(dx, dy) < DART_MOUSE_MIN_FLICK) {
+            setText(aimStatus, 'Flick toward your target to throw.');
+            return;
+          }
+        } else if ((!axePlacement && dx > -0.05) || Math.hypot(dx, dy) < (view.axeRings ? 0.18 : 0.1)) {
           setText(aimStatus, view.axeRings ? 'Make a longer swipe toward your target.' : 'Swipe inward to throw. Try again.');
           return;
         }
-        submit(dx, dy, vx, vy, from, hand, swipeStats);
-      });
+        submit(dx, dy, vx, vy, from, hand, swipeStats, flickOrigin);
+      };
+      swipeButton.addEventListener('pointerdown', pickUp);
+      board.addEventListener('pointermove', moveSwipe);
+      board.addEventListener('pointerup', finishSwipe);
+      document.addEventListener('pointermove', moveSwipe, options);
+      document.addEventListener('pointerup', finishSwipe, options);
       const cancelSwipe = (e) => {
         if (swipe?.id === e.pointerId) cancelThrow('Aim cleared. Try again.');
       };
       board.addEventListener('pointercancel', cancelSwipe);
-      board.addEventListener('lostpointercapture', cancelSwipe);
+      board.addEventListener('lostpointercapture', (e) => {
+        // Mouse drags are tracked at document level too, so losing board capture won't drop a throw (#329).
+        if (swipe?.id === e.pointerId && swipe.pointer !== 'mouse') cancelThrow('Aim cleared. Try again.');
+      });
       const clearKeys = () => {
         if (keys) setText(aimStatus, '');
         keys = null;
@@ -2981,7 +3010,7 @@ UI.archery = (() => {
     }
 
     function announceAim({ dx, dy, vx, vy }) {
-      const o = origin(), x = o.x + dx, y = o.y + dy;
+      const o = swipe?.origin ?? origin(), x = o.x + dx, y = o.y + dy;
       const [inner, outer, tripleIn, tripleOut, doubleIn] = view.radii;
       const radius = Math.hypot(x, y);
       const wedge = Math.floor(Math.atan2(x, y) / (Math.PI / 10) + 0.5);
@@ -3046,7 +3075,23 @@ UI.archery = (() => {
         t = cutoff;
       }
       const windowMs = Math.max(32, last.t - t);
-      return { vx: 1000 * (last.x - x) / windowMs, vy: 1000 * (last.y - y) / windowMs, windowMs };
+      let vx = 1000 * (last.x - x) / windowMs, vy = 1000 * (last.y - y) / windowMs;
+      if (!swipe.capture && swipe.pointer === 'mouse') {
+        const pace = Math.hypot(vx, vy);
+        const minPace = Math.min(view?.swipePace ?? 2.2, DART_MOUSE_MIN_PACE);
+        if (pace < minPace) {
+          const dist = Math.hypot(swipe.dx, swipe.dy);
+          const dirX = pace > 0.01 ? vx / pace : (dist > 0.01 ? swipe.dx / dist : -1);
+          const dirY = pace > 0.01 ? vy / pace : (dist > 0.01 ? swipe.dy / dist : 0);
+          vx = dirX * minPace;
+          vy = dirY * minPace;
+        } else if (pace > DART_MOUSE_MAX_PACE) {
+          const k = DART_MOUSE_MAX_PACE / pace;
+          vx *= k;
+          vy *= k;
+        }
+      }
+      return { vx, vy, windowMs };
     }
 
     function swipePayload() {
@@ -3057,6 +3102,11 @@ UI.archery = (() => {
     function sample(e) {
       const dx = (e.clientX - swipe.x) / swipe.scale, dy = (swipe.y - e.clientY) / swipe.scale;
       const capture = swipe.capture;
+      const prev = swipe.samples.at(-1);
+      if (!capture && prev && prev.t === e.timeStamp && prev.x === dx && prev.y === dy) {
+        swipe.dx = dx; swipe.dy = dy;
+        return;
+      }
       if (capture) {
         const last = capture.points.at(-1);
         if (last) {
@@ -3095,7 +3145,7 @@ UI.archery = (() => {
       };
     }
 
-    function submit(dx, dy, vx, vy, from = origin(), hand = null, swipeStats = null) {
+    function submit(dx, dy, vx, vy, from = origin(), hand = null, swipeStats = null, flickOrigin = null) {
       if (!ready() || axeDrag) return;
       resetView();
       const surface = tabletop;
@@ -3117,6 +3167,7 @@ UI.archery = (() => {
       const payload = throwPayload(dx, dy, vx, vy);
       if (callCorner) payload.axeCorner = true;
       if (view.axeRings && axePlacement) payload.axeOrigin = [axePlacement.x, axePlacement.y];
+      else if (!view.axeRings && flickOrigin) payload.dartOrigin = [flickOrigin.x, flickOrigin.y];
       ctx.quiet(ctx.act('throw', payload).catch((error) => {
         if (tabletop === surface) {
           waitingHand = null; releasedFrom = null; releasedSwipe = null; paintLanding();
@@ -3173,11 +3224,13 @@ UI.archery = (() => {
 
     function pose(now = performance.now()) {
       const flick = axeDrag && now <= axeDrag.cueUntil ? axeDrag.flick : null;
-      const start = flick?.origin ?? axeDrag?.position ?? origin(), dx = swipe?.dx ?? 0, dy = swipe?.dy ?? 0;
+      const start = flick?.origin ?? axeDrag?.position ?? swipe?.origin ?? origin(), dx = swipe?.dx ?? 0, dy = swipe?.dy ?? 0;
       const lift = swipe ? 1 - (1 - (reduce() ? 1 : c01((now - swipe.pickedAt) / 160))) ** 3 : 0;
-      const x = start.x + (0.56 - start.x) * lift + dx * (1 - 0.18 * lift);
-      const y = start.y + (-0.18 - start.y) * lift + dy * (1 - 0.18 * lift);
-      const angle = keys ? Math.atan2(keys.dx, keys.dy) : Math.atan2(-start.x, -start.y);
+      const x = swipe?.origin ? start.x + dx : start.x + (0.56 - start.x) * lift + dx * (1 - 0.18 * lift);
+      const y = swipe?.origin ? start.y + dy : start.y + (-0.18 - start.y) * lift + dy * (1 - 0.18 * lift);
+      const angle = keys ? Math.atan2(keys.dx, keys.dy)
+        : swipe?.origin && Math.hypot(dx, dy) > 0.04 ? Math.atan2(dx, dy)
+        : Math.atan2(-start.x, -start.y);
       const scale = DART_HELD_SCALE + (DART_AIM_SCALE - DART_HELD_SCALE) * lift;
       if (view.axeRings) {
         let orientation = axeStartOrientation(axeStart);
@@ -3418,7 +3471,7 @@ UI.archery = (() => {
         : keys ? throwPayload(keys.dx, keys.dy, -view.swipePace, 0) : view.aimControl && adjustPayload()));
       spreadEl.hidden = !preview;
       if (preview) {
-        const o = readyFlick?.origin ?? origin();
+        const o = readyFlick?.origin ?? swipe?.origin ?? origin();
         const pace = Math.hypot(preview.vx, preview.vy);
         const radius = 2 * (view.spreadBase + view.spreadPerPace * pace);
         spreadEl.style.left = `${xAt(o.x + preview.dx) / WIDTH * 100}%`;

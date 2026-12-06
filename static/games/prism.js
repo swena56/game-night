@@ -505,8 +505,10 @@ UI.prism = (() => {
     }
     // drag offsets glide to their targets, so a short release or a change of direction never jumps
     if (leaning.length && st.busy && !leaning.every(still)) drop();
+    const pScale = pace();
     const eased = (tau) => 1 - Math.exp(-Math.max(0, Math.min(dt, 0.034)) / tau);
-    const held = eased(0.016), home = eased(0.045 * pace());   // under the finger they keep right up; let go, they glide back
+    // under the finger they keep right up; in large view (#327) they glide with tactile weight
+    const held = eased(pScale > 1 ? 0.055 : 0.016), home = eased(0.045 * pScale);
     for (const c of cells) {
       if (c.lx === c.tx && c.ly === c.ty) continue;
       const glide = c.tx || c.ty ? held : home;
@@ -809,7 +811,8 @@ UI.prism = (() => {
   async function animSwap(a, b, bounce) {
     if (!motion() || !c2) return;
     const ax = a % N, ay = (a / N) | 0, bx = b % N, by = (b / N) | 0;
-    const from = takeLean(a, b), t0 = now(), dur = bounce ? 220 * pace() : Math.max(90, 220 * pace() * (1 - from));
+    const pScale = pace();
+    const from = takeLean(a, b), t0 = now(), dur = bounce ? 220 * pScale : Math.max(90 * pScale, 220 * pScale * (1 - from));
     await new Promise((res) => {
       const step = () => {
         const k = Math.min(1, (now() - t0) / dur);
@@ -1607,7 +1610,8 @@ UI.prism = (() => {
     let start = null;
     // where a drag from the grabbed gem points: how far (in cells, along one axis) and at which neighbour
     const aim = (e) => {
-      const dx = e.clientX - start.x, dy = e.clientY - start.y, far = Math.max(Math.abs(dx), Math.abs(dy)) / (size / N);
+      const cell = (cv.getBoundingClientRect().width || size) / N;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y, far = Math.max(Math.abs(dx), Math.abs(dy)) / cell;
       const x = start.i % N, y = (start.i / N) | 0;
       const [nx, ny] = Math.abs(dx) > Math.abs(dy) ? [x + Math.sign(dx), y] : [x, y + Math.sign(dy)];
       return { far, b: ny * N + nx, off: nx < 0 || nx >= N || ny < 0 || ny >= N };
@@ -1732,7 +1736,8 @@ UI.prism = (() => {
   const testState = () => ({ move: st && !st.busy ? moves()[0] || null : null, cursor, busy: !!st?.busy, rows: g.join(''), score: st?.score,
     queued: st?.pendingMoves?.length || 0, joinable: st?.open ? moves().find(([a, b]) => still(a) && still(b) && !lined(a) && !lined(b) && swapKind(a, b) === 'match') || null : null, joins: st?.joins || 0,
     level: st?.lv ? { n: st.lv.n, left: st.lv.left, over: st.lv.over, have: goalProgress(), want: goalTarget() } : null,
-    fever: st ? { meter: feverMeter(), on: feverOn() } : null, incoming: st?.incoming.length || 0, stats: st?.stats });
+    fever: st ? { meter: feverMeter(), on: feverOn() } : null, incoming: st?.incoming.length || 0, stats: st?.stats,
+    pace: pace(), drag: leaning.length ? { a: leaning[0], b: leaning[1], lx: cells[leaning[0]].lx, ly: cells[leaning[0]].ly, tx: cells[leaning[0]].tx, ty: cells[leaning[0]].ty } : null });
   const testHit = (kind_, n, warn = false) => st && applyEvents([{ id: st.applied + 1, kind: kind_, n, from: 'Test' }], !warn);
   const testBoard = (rows) => { if (st && rows.length === N * N) { g = rows.split(''); kick(); } };
   return { mount, render, unmount, turnText, focus: true, keepTip: true, testTap: tap, testState, testHit, testBoard };

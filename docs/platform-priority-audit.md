@@ -33,3 +33,23 @@ leavers, flock replacement, initial countdown, collisions and cornered sheep.
 The browser suite's 3D round transitions failed timing checks under software
 rendering in this environment; investigate on a normally performing browser before
 attributing those failures to the game or closing the associated reports.
+
+## Local verification on 2026-12-06
+
+Reviewed and fixed the large-screen interactions for #327 and #329:
+
+- **#327 (Prism Pop large-view drag):** Scaled active drag glide (`held`) and the
+  minimum swap completion floor in `static/games/prism.js` with large-view `pace()`,
+  and switched `aim(e)` to use live rendered canvas width. Verified in headless
+  Chromium (`node tests/prism_drag_browser.js`) at 390×844 and 1085×611 (initial-frame
+  drag ratio 0.602 in large view vs 0.876 on mobile, zero page errors) and
+  `python3 tests/prism_rules.py`.
+- **#329 (Bar Darts large-view mouse throws):** Capped large-view mouse drag scale in
+  `static/games/archery.js` to match mobile travel distance, hardened `pointermove` /
+  `pointerup` / `lostpointercapture` handling at document level, deduplicated
+  same-timestamp release samples, and added a mobile-comparable mouse pace floor and
+  spike damping. Verified with `node tests/darts_input.js`,
+  `python3 tests/bar_darts_rules.py` (33/33), and `node tests/darts_browser.js`
+  (fixed the stale Tab-order assertion for the Fine Aim checkbox and added a live
+  Chromium desktop mouse drag-and-release check; all 8 mobile SVG and desktop WebGL
+  scenarios pass).

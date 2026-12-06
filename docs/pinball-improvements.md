@@ -39,8 +39,7 @@ carries speed down the right wall (the spinner at 7.95, the subway mouth at 8.15
 channel. The left side also has the kickback and the saucer to soak up a fast ball.
 
 **Levers to try next, in order (each is a one-file change you can re-measure with Check table):**
-1. A right-side **kickback** like the left one (an outlane save that fires the ball back up once per ball). The special lamp pays a ball
-   save today but does not return the ball. Expected: most of the right outlane's 26% drops. M
+1. **Done (2026-12-06):** A right-side **kickback** like the left one (`right_kickback` in `games/pinball_engine/table.py`, re-armed with rollover lanes, shown on the right outlane lamp in `static/games/pinball.js`). Re-measured with `check.py`: Neon Arcade right-outlane drains dropped from 6% to 0% (average ball time 16.6 s → 17.5 s), Golden Hour stayed at 0% outlane drains, and all 93 tests in `tests/pinball_rules.py` pass.
 2. **Re-centre the cabinet**: move both flipper pivots 0.6 to the right of their current x only if the guides, slings and outlanes move
    with them; or narrow the outlane walls symmetrically. L (touches every table, so it needs a re-test of all clones)
 3. **Soften the right sling's kick** toward the outlane (its direction is fixed by the bar's angle; a shorter bar or a post at its outer end
@@ -65,7 +64,7 @@ channel. The left side also has the kickback and the saucer to soak up a fast ba
 
 ### Pop bumpers
 - Per-bumper lamp ring that flickers on a hit; the skirt dip already exists. S
-- Kick direction jitter of about 3 degrees so a ball cannot be trapped in a perfect loop between two bumpers. S
+- **Done (2026-12-06):** Kick direction jitter of about 3 degrees (`±0.052 rad` in `games/pinball_engine/table.py`) so a ball cannot be trapped in a perfect loop between two bumpers. S
 - Score pop floats from the bumper (+100) instead of only the HUD. S
 
 ### Slingshots
@@ -91,7 +90,7 @@ channel. The left side also has the kickback and the saucer to soak up a fast ba
 
 ### Saucer and kicker holes
 - Ball sinks (scales down) as it is captured, then rises with a small bounce when kicked out; the arrow shows the eject direction. S
-- Eject jitter of about 2 degrees so the same shot is not identical every time. S
+- **Done (2026-12-06):** Eject jitter of about 2 degrees (`±2°` in `hold_in_hole` in `games/pinball_engine/table.py`) so the same shot is not identical every time. S
 
 ### Magnet
 - Strength ramps up over about 0.3 s and the field ring pulses with it, instead of switching on. S

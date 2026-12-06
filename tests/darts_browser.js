@@ -207,6 +207,7 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
       page.getByRole('button', { name: axe ? /^Swipe to throw the axe/ : /^Swipe toward the board/ }),
       page.getByRole('slider', { name: 'Horizontal aim' }),
       page.getByRole('slider', { name: 'Vertical aim' }),
+      page.getByRole('checkbox', { name: 'Fine aim near the middle' }),
       page.getByRole('button', { name: axe ? 'Release axe' : 'Release dart' }),
     ];
     assert.match(await page.locator('.ar-darts-turn[role=status]').textContent(), axe ? /Your throw.*5 left/ : /Your visit.*3 left/);
@@ -247,7 +248,7 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
       assert.ok(to.x < from.x - 25 && to.y < from.y - 10);
       assert.equal(await page.evaluate(() => actions.length), 0);
     }
-    await focusOrder[6].press('Enter');
+    await focusOrder.at(-1).press('Enter');
     assert.equal(await page.evaluate(() => actions[0].payload.vx), 0);
     if (axe) assert.equal(await page.evaluate(() => actions[0].payload.axeOrigin.length), 2);
     await page.evaluate(() => renderShot());
@@ -307,6 +308,24 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
       assert.match(await page.locator('.ar-darts-axe-contact-summary').textContent(), /Contact · edge 2.*686 ms/);
       await page.locator('.ar-darts-axe-contact-marker').waitFor({ state: 'visible' });
       if (mobile) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    if (!mobile && !axe) {
+      // #329: verify real Chromium desktop mouse flick UP-AND-RIGHT lands 1:1 at the bullseye with mobile-parity pace
+      const box = await page.locator('.ar-darts-input').boundingBox();
+      const before = await page.evaluate(() => actions.length);
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      await page.mouse.move(cx - 60, cy + 70);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy, { steps: 4 });
+      await page.waitForTimeout(140);
+      await page.mouse.up();
+      const thrown = await page.evaluate((idx) => actions[idx] || null, before);
+      assert.ok(thrown && thrown.type === 'throw', '#329 desktop upward-right mouse flick submits a throw');
+      assert.ok(Array.isArray(thrown.payload.dartOrigin), '#329 desktop mouse flick sends dartOrigin');
+      assert.ok(Math.abs(thrown.payload.dartOrigin[0] + thrown.payload.dx) < 0.05, '#329 flick X lands at cursor');
+      assert.ok(Math.abs(thrown.payload.dartOrigin[1] + thrown.payload.dy) < 0.05, '#329 flick Y lands at cursor');
+      const pace = Math.hypot(thrown.payload.vx, thrown.payload.vy);
+      assert.ok(pace >= 1.79 && pace <= 4.51, `#329 desktop mouse pace matches mobile range (${pace})`);
     }
     if (!mobile) assert.ok(await page.locator('canvas.ar-darts-webgl').isVisible());
     assert.equal(errors.length, 0, String(errors));

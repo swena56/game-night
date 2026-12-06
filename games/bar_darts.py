@@ -331,10 +331,17 @@ class DartMatch:
                    for v, limit in zip((dx, dy, vx, vy), (2.5, 3.2, 6, 6))):
             raise GameError("Bad swipe.")
         placed = action.get("axeOrigin") if self.mode == "axe" else None
+        dart_origin = action.get("dartOrigin") if self.mode != "axe" else None
         if placed is not None:
             if (not isinstance(placed, list) or len(placed) != 2
                     or any(type(axis) not in (int, float) or not abs(axis) <= AXE_POSITION_LIMIT for axis in placed)):
                 raise GameError("Place the axe inside the board area.")
+        elif dart_origin is not None:
+            if (not isinstance(dart_origin, list) or len(dart_origin) != 2
+                    or any(type(axis) not in (int, float) or not abs(axis) <= 1.35 for axis in dart_origin)):
+                raise GameError("Start your flick on the board.")
+            if math.hypot(dx, dy) < 0.12:
+                raise GameError("Flick toward your target to throw.")
         elif dx > -0.05 or math.hypot(dx, dy) < 0.1:
             raise GameError("Swipe toward the board.")
         if time.time() < self.ready_at - 0.05:
@@ -343,7 +350,7 @@ class DartMatch:
         if type(call_corner) is not bool or (call_corner and not self.can_call_corner()):
             raise GameError("Call a corner on the final axe of your visit.")
         # The endpoint sets aim. Release speed sets scatter and drives axe spin.
-        start_x, start_y = placed if placed is not None else DART_ORIGIN
+        start_x, start_y = placed if placed is not None else dart_origin if dart_origin is not None else DART_ORIGIN
         x, y = start_x + dx, start_y + dy
         pace = math.hypot(vx, vy)
         sigma = SCATTER * spread(pace)

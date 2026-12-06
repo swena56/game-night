@@ -776,6 +776,48 @@ async function test() {
     assert.equal(actions.length, 1, 'a swipe from the left half throws');
     closeTo(actions[0].payload.dx, -1);
     closeTo(actions[0].payload.dy, 0.5);
+
+    // #329: true 1:1 mouse flick-to-throw in any direction, release pace parity, spike damping, and capture resilience
+    const timedMouse = (type, x, y, timeStamp, target = board, pointerId = 8) => {
+      const event = new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+      Object.defineProperties(event, { pointerId: { value: pointerId }, pointerType: { value: 'mouse' }, timeStamp: { value: timeStamp } });
+      target.dispatchEvent(event);
+    };
+    let freshVisit = 2;
+    const renderFresh = async () => {
+      await new Promise(setImmediate);
+      actions.length = 0;
+      ui.render({ phase: 'playing', darts: { ...plain, visit: freshVisit++, left: 3, darts: [] } }, context);
+      frame(window.performance.now() + 2000);
+    };
+    board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 560, height: 560 });
+    const radiusPx = 560 * 98 / 250;
+    // 1. Flick UP-AND-RIGHT from bottom-left onto the bullseye (1:1 cursor tracking + capture resilience + paused pace floor)
+    await renderFresh();
+    const startX = 280 - 0.5 * radiusPx, startY = 280 + 0.5 * radiusPx;
+    timedMouse('pointerdown', startX, startY, 1000);
+    timedMouse('pointermove', 280, 280, 1080);
+    // Simulate a 250ms pause before releasing mouse button
+    timedMouse('pointermove', 280, 280, 1330);
+    // Simulate lostpointercapture mid-drag and duplicate-timestamp pointerup at document level
+    board.dispatchEvent(Object.assign(new window.Event('lostpointercapture', { bubbles: true }), { pointerId: 8 }));
+    timedMouse('pointerup', 280, 280, 1330, document);
+    assert.equal(actions.length, 1, '#329 upward-right mouse flick survives lostpointercapture and throws');
+    const p1 = actions[0].payload;
+    assert.ok(Array.isArray(p1.dartOrigin) && p1.dartOrigin.length === 2, '#329 mouse flick includes dartOrigin');
+    closeTo(p1.dartOrigin[0] + p1.dx, 0, 1e-6);
+    closeTo(p1.dartOrigin[1] + p1.dy, 0, 1e-6);
+    const heldPace = Math.hypot(p1.vx, p1.vy);
+    assert.ok(heldPace >= 1.79 && heldPace <= 2.3, `#329 paused mouse release keeps mobile-comparable pace (${heldPace})`);
+
+    // 2. High-DPI single-frame mouse flick spike is damped instead of hitting max scatter
+    await renderFresh();
+    timedMouse('pointerdown', 280, 280 + 0.8 * radiusPx, 2000, board, 9);
+    timedMouse('pointermove', 280, 280 - 0.6 * radiusPx, 2010, board, 9);
+    timedMouse('pointerup', 280, 280 - 0.6 * radiusPx, 2010, board, 9);
+    assert.equal(actions.length, 1, '#329 fast upward mouse flick still throws');
+    const flickPace = Math.hypot(actions[0].payload.vx, actions[0].payload.vy);
+    assert.ok(flickPace <= 4.51, `#329 fast mouse spike is damped (${flickPace})`);
     }
   } finally {
     ui.unmount();

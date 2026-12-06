@@ -181,5 +181,34 @@ for _ in range(200):
 check("timeouts alone finish the game", r.phase == "over", r.phase)
 check("cards are full", all(len(c) == 3 for c in g.cards))
 
+# Trajectory preview: near-field vs full, private to shooter, matches authoritative simulate() for black holes, wormholes, planets
+r, g, ps = game(2)
+shooter, rival = ps[0], ps[1]
+g.hole = {"feature": "worm", "planets": [(0.0, 2.0, 1.5, 0)], "blacks": [(6.0, 0.0)], "rocks": [],
+          "worms": [(-5.0, 0.0), (5.0, 8.0)], "cup": (0.0, 12.0), "stars": [], "comets": [], "gk": 1.0}
+g.pos[0] = [0.0, -4.0]
+g.ready_at = 0
+# 1. Planet collision preview (straight up at 0 deg)
+g.act(shooter, {"type": "preview", "angle": 0, "power": 0.6, "full": False})
+pv_near = g.view(shooter)["orbit"]["preview"]
+check("near preview is visible to shooter only", pv_near is not None and g.view(rival)["orbit"]["preview"] is None)
+check("preview does not consume strokes or turn", g.strokes[0] == 0 and r.turn == shooter.id)
+g.act(shooter, {"type": "preview", "angle": 0, "power": 0.6, "full": True})
+pv_full = g.view(shooter)["orbit"]["preview"]
+check("full preview extends beyond near-field", len(pv_full["path"]) > len(pv_near["path"]))
+check("full preview reports planet collision", any(e[0] == "bump" for e in pv_full["events"]), pv_full["events"])
+# 2. Black hole preview (aim right toward (6, 0) from (0, 0))
+g.pos[0] = [0.0, 0.0]
+g.act(shooter, {"type": "preview", "angle": 90, "power": 0.6, "full": True})
+pv_bh = g.view(shooter)["orbit"]["preview"]
+check("full preview detects black hole capture", pv_bh["result"] == "black" and any(e[0] == "black" for e in pv_bh["events"]), pv_bh)
+# 3. Wormhole preview (aim left toward (-5, 0) from (0, 0))
+g.act(shooter, {"type": "preview", "angle": -90, "power": 0.6, "full": True})
+pv_wh = g.view(shooter)["orbit"]["preview"]
+check("full preview detects wormhole warp and jump", any(e[0] == "warp" for e in pv_wh["events"]) and any(q[2] == 1 for q in pv_wh["path"]), pv_wh)
+# 4. Launch clears preview
+g.act(shooter, {"type": "launch", "angle": -90, "power": 0.6})
+check("launch clears stored preview", g.view(shooter)["orbit"]["preview"] is None)
+
 print(f"\n{len(fails)} failed" if fails else "\nall ok")
 sys.exit(1 if fails else 0)

@@ -9,6 +9,8 @@ UI.orbit = (() => {
   let S, ctx, V, gl = null, flat = null, raf = 0, ro = null, keyFn = null;
   let anim = null, lastShot = null, lastV = null, readyAt = 0, holeKey = '';
   let angle = 0, power = 0.5, drag = null, aimFor = '', popT = 0, lastDraw = 0, magnet = false;
+  let fullPreview = false, previewTimer = 0, previewKey = '';
+  try { fullPreview = localStorage.getItem('og.fullPreview') === '1'; } catch {}
   let clk = { base: 0, wall: 0 };
   // ideas #1018–#1037: my last aim per hole (for ↺ Same again), the last shot to replay, and when the view arrived
   let lastAim = null, replayShot = null, renderedAt = 0, tickS = -1;
@@ -59,6 +61,7 @@ UI.orbit = (() => {
         <button class="og-mag" id="ogMag" aria-pressed="false" title="Spend ⭐ stardust: a tractor cup for this stroke">🧲 0</button>
         <button class="og-same" id="ogSame" hidden title="Aim and power of your last shot on this hole">↺ Same</button>
         <button class="og-mag" id="ogShield" aria-pressed="false" hidden title="Once a game: the first black hole this stroke meets throws the probe back out">🛡️</button>
+        <button class="og-mag" id="ogPath" aria-pressed="false" hidden title="Toggle trajectory preview between a short near-field path and the full predicted shot">🔭 Near</button>
         <span class="og-practice" id="ogPractice" hidden>🧪 <select id="ogGrav" aria-label="Gravity"><option value="0.5">Gravity ×0.5</option><option value="1">Gravity ×1</option><option value="1.5">Gravity ×1.5</option></select><button id="ogDoneP" type="button">Finish</button></span>
         <button class="og-go" id="ogGo">🚀 Launch</button>
       </div>
@@ -68,6 +71,11 @@ UI.orbit = (() => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'ogGo') return fire();
       if (b.id === 'ogMag') { magnet = !magnet && dust() > 0; ctx.sfx?.('pop'); return controls(); }
+      if (b.id === 'ogPath') {
+        fullPreview = !fullPreview;
+        try { localStorage.setItem('og.fullPreview', fullPreview ? '1' : '0'); } catch {}
+        ctx.sfx?.('tick'); controls(); requestPreview(true); return;
+      }
       if (b.id === 'ogSame' && lastAim) { angle = lastAim.angle; power = lastAim.power; ctx.sfx?.('tick'); return controls(); }   // #1024
       if (b.dataset.a) angle += 1.5 * b.dataset.a;
       if (b.dataset.p) power = clamp(power + 0.02 * b.dataset.p, 0.03, 1);
@@ -171,7 +179,8 @@ UI.orbit = (() => {
   function hideDead() { const d = $('ogDead'); if (d) d.hidden = true; }
 
   function unmount() {
-    cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; drag = null;
+    cancelAnimationFrame(raf); raf = 0; clearTimeout(previewTimer); previewTimer = 0; previewKey = '';
+    ro?.disconnect(); gl?.dispose(); gl = null; flat = null; drag = null;
     if (keyFn) window.removeEventListener('keydown', keyFn); keyFn = null;
     window.Snd?.bed('og.hum').set(0);
   }
@@ -326,8 +335,15 @@ UI.orbit = (() => {
       shb.hidden = V.me == null; shb.disabled = !myTurn() || !has;
       shb.textContent = has ? (shieldOn ? '🛡️ ✅' : '🛡️') : '🛡️ used';
       shb.classList.toggle('on', shieldOn); shb.setAttribute('aria-pressed', String(shieldOn));
-      if (!shb.dataset.wired) { shb.dataset.wired = 1; shb.onclick = () => { shieldOn = !shieldOn; controls(); }; }
+      if (!shb.dataset.wired) { shb.dataset.wired = 1; shb.onclick = () => { shieldOn = !shieldOn; controls(); requestPreview(true); }; }
     }
+    const pb = $('ogPath');
+    if (pb) {
+      pb.hidden = V.me == null; pb.disabled = !myTurn();
+      pb.textContent = fullPreview ? '🔭 Full' : '🔭 Near';
+      pb.classList.toggle('on', fullPreview); pb.setAttribute('aria-pressed', String(fullPreview));
+    }
+    if (canLaunch()) requestPreview(false);
     const pr = $('ogPractice');
     if (pr) {
       pr.hidden = !V.practice || V.me == null;
@@ -403,31 +419,95 @@ UI.orbit = (() => {
     return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
   }
 
-  // the start of the flight (the server's physics, gravity and drag only): the aim guide
+  function requestPreview(immediate = false) {
+    if (!V || !canLaunch() || V.me == null || !ctx?.act) return;
+    const key = `${holeKey}|${angle.toFixed(2)}|${power.toFixed(3)}|${magnet ? 1 : 0}|${shieldOn ? 1 : 0}|${fullPreview ? 1 : 0}`;
+    if (key === previewKey && !immediate) return;
+    clearTimeout(previewTimer);
+    const send = () => {
+      previewTimer = 0;
+      if (!V || !canLaunch() || V.me == null) return;
+      previewKey = key;
+      ctx.quiet(ctx.act('preview', {
+        angle: +angle.toFixed(2), power: +power.toFixed(3),
+        magnet: !!(magnet && dust() > 0), shield: !!(shieldOn && V.shields?.[V.me]), full: fullPreview,
+      }));
+    };
+    if (immediate) send(); else previewTimer = setTimeout(send, 90);
+  }
+  // Authoritative server preview when available; falls back to local integration while dragging.
   function preview() {
     if (!myTurn() || V.me == null) return null;
-    const G = V.geo, a = angle * Math.PI / 180, out = [];
+    const sp = V.preview;
+    if (sp && sp.hole === V.hole && sp.full === fullPreview
+        && Math.abs(sp.angle - angle) < 0.08 && Math.abs(sp.power - power) < 0.008
+        && !!sp.magnet === !!(magnet && dust() > 0) && !!sp.shield === !!(shieldOn && V.shields?.[V.me])) {
+      const pts = sp.path.map(([x, y]) => [x, y]);
+      const evs = sp.events || [];
+      return Object.assign(pts, {
+        events: evs, result: sp.result, full: sp.full, authoritative: true,
+        cupFast: evs.some((e) => e[0] === 'lip'),
+      });
+    }
+    const G = V.geo, a = angle * Math.PI / 180, out = [], events = [];
     let [x, y] = V.pos[V.me], vx = G.vmax * power * Math.sin(a), vy = G.vmax * power * Math.cos(a);
-    for (let t = 0; t < 0.75; t += G.dt) {
-      let ax = 0, ay = 0;
-      let stop = false;
+    let warpCool = 0, sh = !!(shieldOn && V.shields?.[V.me]);
+    let blacks = V.blacks.slice();
+    const tMax = fullPreview ? 6.0 : 0.75, worms = V.worms || [];
+    const cupR = (magnet && dust() > 0) ? (G.magCupR || G.cupR) : G.cupR;
+    for (let t = 0; t < tMax; t += G.dt) {
+      let ax = 0, ay = 0, stop = false;
       for (const [px, py, r] of V.planets) {
         const dx = px - x, dy = py - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2) || 1e-6, f = G.mass * r * r / Math.max(d2, r * r); ax += f * dx / d; ay += f * dy / d;
-        if (d < r + G.probe) {   // #1025: a short tick the way it would bounce off
-          const nx = -dx / d, ny = -dy / d, vn = vx * nx + vy * ny, bx = vx - 1.6 * vn * nx, by = vy - 1.6 * vn * ny, bl = Math.hypot(bx, by) || 1;
-          out.bounce = [x, y, x + bx / bl * 2.2, y + by / bl * 2.2]; stop = true;
+        if (d < r + G.probe) {
+          const nx = -dx / d, ny = -dy / d, vn = vx * nx + vy * ny;
+          if (!fullPreview) {
+            const bx = vx - 1.6 * vn * nx, by = vy - 1.6 * vn * ny, bl = Math.hypot(bx, by) || 1;
+            out.bounce = [x, y, x + bx / bl * 2.2, y + by / bl * 2.2]; events.push(['bump', x, y]); stop = true;
+          } else {
+            x = px + nx * (r + G.probe); y = py + ny * (r + G.probe);
+            if (vn < 0) { const e = vn < -3 ? 0.45 : 0; vx -= (1 + e) * vn * nx; vy -= (1 + e) * vn * ny; if (vn < -3) events.push(['bump', x, y]); }
+          }
         }
       }
-      if (stop) return Object.assign(out.filter((_, k) => k % 5 === 4), { bounce: out.bounce });
-      for (const [bx, by] of V.blacks) { const dx = bx - x, dy = by - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2) || 1e-6, f = G.bhMass / Math.max(d2, 0.5); ax += f * dx / d; ay += f * dy / d; }
+      if (stop) return Object.assign(out.filter((_, k) => k % 5 === 4), { bounce: out.bounce, events, full: fullPreview });
+      for (const [bx, by] of blacks) { const dx = bx - x, dy = by - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2) || 1e-6, f = G.bhMass / Math.max(d2, 0.5); ax += f * dx / d; ay += f * dy / d; }
       const v = Math.hypot(vx, vy);
       if (v > 1e-6) { const k = Math.max(0, v - (G.drag * v + G.friction) * G.dt) / v; vx *= k; vy *= k; }
       vx += ax * G.dt; vy += ay * G.dt; x += vx * G.dt; y += vy * G.dt;
+      warpCool = Math.max(0, warpCool - G.dt);
+      if (worms.length >= 2 && warpCool <= 0) {
+        for (let k2 = 0; k2 < worms.length; k2++) {
+          const [wx, wy] = worms[k2];
+          if (Math.hypot(x - wx, y - wy) < (G.worm || 1.2)) {
+            events.push(['warp', wx, wy]);
+            x = worms[1 - k2][0] + (x - wx); y = worms[1 - k2][1] + (y - wy);
+            warpCool = 0.6; break;
+          }
+        }
+      }
       out.push([x, y]);
-      // #1025: reaching the cup too fast to stay in shows as a red lip-out warning
-      if (Math.hypot(x - V.cup[0], y - V.cup[1]) < G.cupR) { const res = out.filter((_, k) => k % 5 === 4); res.cupFast = Math.hypot(vx, vy) > (G.cupV || 8.5); res.cupAt = [x, y]; return res; }
+      if (Math.hypot(x - V.cup[0], y - V.cup[1]) < cupR) {
+        const fast = Math.hypot(vx, vy) > (G.cupV || 8.5);
+        events.push([fast ? 'lip' : 'cup', x, y]);
+        const stride = Math.max(1, Math.ceil(out.length / 64));
+        const res = out.filter((_, k) => k % stride === 0 || k === out.length - 1);
+        res.cupFast = fast; res.cupAt = [x, y]; res.events = events; res.full = fullPreview; return res;
+      }
+      const hitBh = blacks.find(([bx, by]) => Math.hypot(x - bx, y - by) < (G.bhR || 1.0));
+      if (hitBh && sh) {
+        sh = false; const [bx, by] = hitBh, dx = x - bx, dy = y - by, d = Math.hypot(dx, dy) || 1e-6;
+        x = bx + dx / d * ((G.bhR || 1.0) + 0.35); y = by + dy / d * ((G.bhR || 1.0) + 0.35);
+        const sp2 = Math.max(4, Math.hypot(vx, vy) * 0.6); vx = dx / d * sp2; vy = dy / d * sp2;
+        events.push(['shield', x, y]); blacks = blacks.filter((b) => b !== hitBh);
+      } else if (hitBh) {
+        events.push(['black', x, y]); break;
+      }
+      if (Math.abs(x) > G.xMax || Math.abs(y) > G.yMax) { events.push(['out', x, y]); break; }
+      if (fullPreview && Math.hypot(vx, vy) < 0.25 && t > 0.25) break;
     }
-    return out.filter((_, k) => k % 5 === 4);
+    const stride = fullPreview ? Math.max(1, Math.ceil(out.length / 64)) : 5;
+    return Object.assign(out.filter((_, k) => k % stride === (fullPreview ? 0 : 4) || (fullPreview && k === out.length - 1)), { events, full: fullPreview });
   }
 
   function scene(now) {
@@ -682,7 +762,10 @@ UI.orbit = (() => {
     const ghostLine = new T.Line(ghostGeo, new T.LineBasicMaterial({ color: 0xff9ad5, transparent: true, opacity: 0.5, depthWrite: false }));
     ghostLine.frustumCulled = false; ghostLine.visible = false; scene3.add(ghostLine);
     let ghostFor = null;
-    const dots = Array.from({ length: 14 }, () => { const m = new T.Mesh(new T.SphereGeometry(0.11, 6, 4), dotMat); m.visible = false; scene3.add(m); return m; });
+    const dotGeo = new T.SphereGeometry(0.11, 6, 4);
+    const dots = Array.from({ length: 72 }, () => { const m = new T.Mesh(dotGeo, dotMat); m.visible = false; scene3.add(m); return m; });
+    const pvRingGeo = new T.RingGeometry(0.42, 0.64, 20); pvRingGeo.rotateX(-Math.PI / 2);
+    const pvMarks = Array.from({ length: 6 }, () => { const m = new T.Mesh(pvRingGeo, new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide })); m.visible = false; scene3.add(m); return m; });
     const aimLine = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 1, 6), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8 })); aimLine.visible = false; scene3.add(aimLine);
     const bounceGeo = new T.BufferGeometry(); bounceGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(6), 3));
     const bounceTick = new T.Line(bounceGeo, new T.LineDashedMaterial({ color: 0xffd23f, dashSize: 0.3, gapSize: 0.2 })); bounceTick.frustumCulled = false; bounceTick.visible = false; scene3.add(bounceTick);
@@ -806,10 +889,16 @@ UI.orbit = (() => {
       }
       const pv = sc.preview;
       dots.forEach((d, k) => { d.visible = !!pv && k < pv.length; if (d.visible) d.position.copy(W(pv[k][0], pv[k][1], 0.35)); });
+      const evColors = { black: 0xff5a5a, out: 0xff5a5a, lip: 0xff6a6a, warp: 0xc08aff, bump: 0xffd23f, shield: 0x7ef4ff, cup: 0x5affb0 };
+      const pvEvs = pv?.events || [];
+      pvMarks.forEach((m, k) => {
+        const ev = pvEvs[k]; m.visible = !!ev;
+        if (ev) { m.position.copy(W(ev[1], ev[2], 0.36)); m.material.color.setHex(evColors[ev[0]] || 0xffd23f); }
+      });
       // #1025: the bounce tick and a lip-out warning
       bounceTick.visible = !!pv?.bounce;
       if (pv?.bounce) { const [x0, y0, x1, y1] = pv.bounce; bounceGeo.attributes.position.array.set([x0, 0.35, -y0, x1, 0.35, -y1]); bounceGeo.attributes.position.needsUpdate = true; }
-      dotMat.color.setHex(pv?.cupFast ? 0xff6a6a : 0xffffff);
+      dotMat.color.setHex(pv?.cupFast || pv?.result === 'black' ? 0xff6a6a : pv?.full ? 0x9ef7ff : 0xffffff);
       dotMat.opacity = sc.dragging ? 1 : 0.6;
       aimLine.visible = !!pv && V.me != null;
       if (aimLine.visible) {
@@ -920,7 +1009,14 @@ UI.orbit = (() => {
         g.lineTo(sc.fly.xy[0], sc.fly.xy[1]); g.stroke();
       }
       if (sc.ghost) { g.save(); g.strokeStyle = '#ff9ad588'; g.lineWidth = 1.5 * px; g.setLineDash([4 * px, 4 * px]); g.beginPath(); sc.ghost.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.restore(); }
-      if (sc.preview) { g.fillStyle = '#fff'; for (const [x, y] of sc.preview) { dot(x, y, 2 * px); g.fill(); } }
+      if (sc.preview) {
+        g.fillStyle = sc.preview.cupFast || sc.preview.result === 'black' ? '#ff6a6a' : sc.preview.full ? '#9ef7ff' : '#fff';
+        for (const [x, y] of sc.preview) { dot(x, y, 2 * px); g.fill(); }
+        const evCol = { black: '#ff5a5a', out: '#ff5a5a', lip: '#ff6a6a', warp: '#c08aff', bump: '#ffd23f', shield: '#7ef4ff', cup: '#5affb0' };
+        for (const [kind, ex, ey] of sc.preview.events || []) {
+          g.strokeStyle = evCol[kind] || '#ffd23f'; g.lineWidth = 2 * px; dot(ex, ey, 0.55); g.stroke();
+        }
+      }
       if (sc.preview && V.me != null) {
         const [x, y] = V.pos[V.me], a = sc.aim.angle * Math.PI / 180, L = 0.6 + sc.aim.power * 3;
         g.strokeStyle = `hsl(${120 - 120 * sc.aim.power},100%,55%)`; g.lineWidth = 3 * px; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(a) * L, y - Math.cos(a) * L); g.stroke();

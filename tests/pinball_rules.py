@@ -907,11 +907,53 @@ class PinballRules(unittest.TestCase):
     def test_lanes_rearm_kickback(self):
         table = placed(5, 9)
         table.kickback = False
+        table.right_kickback = False
         table.lane_bits = 3
         x, y = ROLLOVERS[2]
         table.x, table.y = x, y
         table.mechanisms(y)
         self.assertTrue(table.kickback)
+        self.assertTrue(table.right_kickback)
+
+    def test_right_outlane_kickback_fires_once_and_respects_tilt(self):
+        from games.pinball import SPECIAL
+        table = placed(SPECIAL[0] + .4, SPECIAL[1] + .2, 0, 3)
+        table.step()
+        self.assertEqual((table.event, table.right_kickback, table.vy < 0), ("kickback", False, True))
+        # Second pass down the right outlane drains without kicking again until re-armed
+        table.x, table.y, table.vx, table.vy, table.event = SPECIAL[0] + .4, SPECIAL[1] + .2, 0, 3, ""
+        table.step()
+        self.assertFalse(table.vy < 0)
+        # Tilted table disables right kickback too
+        tilted = placed(SPECIAL[0] + .4, SPECIAL[1] + .2, 0, 3)
+        tilted.tilt = True
+        tilted.step()
+        self.assertTrue(tilted.right_kickback)
+        self.assertGreater(tilted.vy, 0)
+
+    def test_bumper_and_kicker_hole_eject_jitter(self):
+        # Bumper kick adds small (~3 deg) angular jitter so balls don't loop identically
+        bx, by, br = GoldenHour.layout.bumps[0]
+        angles = []
+        for seed in (1, 2, 3, 4, 5):
+            t = placed(bx + br + BALL - .01, by, -8, 0)
+            t.rng = random.Random(seed)
+            t.step()
+            angles.append(math.atan2(t.vy, t.vx))
+        self.assertGreater(max(angles) - min(angles), 0.01)
+        self.assertLess(max(angles) - min(angles), 0.12)
+
+        # Kicker hole eject adds small (~2 deg) angular jitter around its configured angle
+        from games.pinball_custom import build
+        lay, _ = build({"items": [["hole", 4.4, 6.0, 0.3, "#ffffff"]]})
+        hole_angles = []
+        for seed in (1, 2, 3, 4, 5):
+            t = CustomTable(layout_override=lay, staged=False, x=4.4, y=6.0, vx=0, vy=0, hole_ticks=1, hole_at=0)
+            t.rng = random.Random(seed)
+            t.hold_in_hole()
+            hole_angles.append(math.degrees(math.atan2(t.vy, t.vx)))
+        self.assertGreater(max(hole_angles) - min(hole_angles), 0.2)
+        self.assertLess(max(hole_angles) - min(hole_angles), 4.1)
 
     def test_neon_arcade_table_is_playable(self):
         neon = TABLES["neon"][1]

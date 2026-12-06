@@ -327,6 +327,15 @@ UI.regatta = (() => {
     const X = (x) => ox + (x - x0) * k, Y = (y) => w - oy - (y - y0) * k;
     g.clearRect(0, 0, w, w); g.fillStyle = '#0b2a4acc'; g.beginPath(); g.roundRect ? g.roundRect(0, 0, w, w, 10) : g.rect(0, 0, w, w); g.fill();
     const my = bs[me()]?.mark ?? 0;
+    const myBoat = me() != null ? bs[me()] : null;
+    const ll = myBoat && !myBoat.place && snap.st !== 'results' ? laylinesOf(navOf(myBoat), snap.w[0], (v.nogo || 38) * Math.PI / 180) : null;
+    if (ll) {
+      g.strokeStyle = '#7ef4ffaa'; g.lineWidth = 1.25; g.setLineDash([3, 3]);
+      for (const a of ll.angles) {
+        g.beginPath(); g.moveTo(X(ll.tx), Y(ll.ty)); g.lineTo(X(ll.tx + Math.cos(a) * ll.len), Y(ll.ty + Math.sin(a) * ll.len)); g.stroke();
+      }
+      g.setLineDash([]);
+    }
     M.forEach(([x, y], n) => { g.beginPath(); g.arc(X(x), Y(y), n === my ? 4.5 : 3, 0, 7); g.fillStyle = n === my ? '#ffd23f' : '#ff8a3a'; g.fill(); g.fillStyle = '#fff'; g.font = '9px system-ui'; g.fillText(String(n + 1), X(x) + 5, Y(y) + 3); });
     const [[fx0, fy], [fx1]] = v.course.finish; g.strokeStyle = my >= M.length ? '#ffd23f' : '#fff8'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(fx0), Y(fy)); g.lineTo(X(fx1), Y(fy)); g.stroke();
     for (const [x, y, on] of snap.kg) if (on) { g.fillStyle = '#c08040'; g.fillRect(X(x) - 2, Y(y) - 2, 4, 4); }
@@ -399,6 +408,14 @@ UI.regatta = (() => {
     const mirror = wrap(2 * (from + Math.PI) - m.h);
     const tackNow = upwind && Math.abs(wrap(m.h - from)) < nogo + 0.5 && Math.abs(wrap(bt - mirror)) + 0.15 < Math.abs(wrap(bt - m.h));
     return { dist: Math.hypot(tx - m.x, ty - m.y), bt, rel: bt - m.h, upwind, tackNow, tx, ty };
+  }
+  // Upwind laylines: the two practical close-hauled tack approaches radiating downwind from the next buoy.
+  function laylinesOf(nav, windFrom, nogoRad) {
+    if (!nav) return null;
+    const close = nogoRad + 7 * Math.PI / 180;
+    if (Math.abs(wrap(nav.bt - windFrom)) > close + 0.35) return null;
+    const len = Math.max(48, Math.min(130, nav.dist * 1.15));
+    return { tx: nav.tx, ty: nav.ty, len, angles: [wrap(windFrom + Math.PI + close), wrap(windFrom + Math.PI - close)] };
   }
 
   function loop(now) {
@@ -772,6 +789,11 @@ UI.regatta = (() => {
     const flatMesh = (geo, mat) => { const m = new T.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; return m; };
     const arrowGeo = (len, wid, head) => { const sh = new T.Shape(); sh.moveTo(0, -wid / 2); sh.lineTo(len - head, -wid / 2); sh.lineTo(len - head, -wid * 1.6); sh.lineTo(len, 0); sh.lineTo(len - head, wid * 1.6); sh.lineTo(len - head, wid / 2); sh.lineTo(0, wid / 2); sh.closePath(); return new T.ShapeGeometry(sh); };
     const NOGO = (V().nogo || 38) * Math.PI / 180;
+    const layTex = tex(32, 8, (g) => { g.fillStyle = '#7ef4ff'; g.fillRect(0, 1, 18, 6); });
+    layTex.wrapS = T.RepeatWrapping; layTex.repeat.set(16, 1);
+    const layMat = new T.MeshBasicMaterial({ map: layTex, transparent: true, opacity: 0.45, depthWrite: false, side: T.DoubleSide });
+    const layGeo = new T.PlaneGeometry(1, 0.55); layGeo.translate(0.5, 0, 0);
+    const layLines = [0, 1].map(() => { const m = flatMesh(layGeo, layMat); m.visible = false; scene3.add(m); return m; });
     const wedge = new T.Group(); scene3.add(wedge);
     const wedgeMat = new T.MeshBasicMaterial({ color: 0xff3a3a, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false, fog: false });
     wedge.add(flatMesh(new T.CircleGeometry(13, 24, -NOGO, 2 * NOGO), wedgeMat));
@@ -892,6 +914,11 @@ UI.regatta = (() => {
       for (const e of sc.fxq) if (e.id > fxDone) { fxDone = e.id; if (now - e.t0 < 800) spawnFx(e, sc.bs, now); }
       tickParts(now, dt);
       const mine = sc.m && !sc.m.place && sc.snap.st !== 'results';
+      const ll = mine && sc.nav ? laylinesOf(sc.nav, wdir, NOGO) : null;
+      layLines.forEach((m, k) => {
+        m.visible = !!ll;
+        if (ll) { m.position.copy(W(ll.tx, ll.ty, lift + 0.04)); m.rotation.y = ll.angles[k]; m.scale.x = ll.len; }
+      });
       wedge.visible = toMark.visible = !!mine;
       aim.visible = !!mine && sc.goal != null;
       arcs.visible = !!mine && guns && sc.snap.st === 'race';
@@ -994,6 +1021,14 @@ UI.regatta = (() => {
         for (let n = 1; n < tr.length; n++) { const a = 1 - (now - tr[n].t) / 3500; if (a <= 0) continue; g.strokeStyle = `rgba(255,255,255,${(a * 0.55 * clamp(tr[n].v / 5, 0.2, 1)).toFixed(3)})`; g.lineWidth = Math.max(1.5, (1 + (1 - a) * 3) * k * 0.9); g.beginPath(); g.moveTo(X(tr[n - 1].x), Y(tr[n - 1].y)); g.lineTo(X(tr[n].x), Y(tr[n].y)); g.stroke(); }
       }
       const my = sc.m ? sc.m.mark : 0;
+      const ll2 = sc.m && !sc.m.place && sc.snap.st !== 'results' && sc.nav ? laylinesOf(sc.nav, sc.snap.w[0], (v.nogo || 38) * Math.PI / 180) : null;
+      if (ll2) {
+        g.strokeStyle = '#7ef4ffaa'; g.lineWidth = 2; g.setLineDash([7, 6]);
+        for (const a of ll2.angles) {
+          g.beginPath(); g.moveTo(X(ll2.tx), Y(ll2.ty)); g.lineTo(X(ll2.tx + Math.cos(a) * ll2.len), Y(ll2.ty + Math.sin(a) * ll2.len)); g.stroke();
+        }
+        g.setLineDash([]);
+      }
       M.forEach(([x, y], n) => { g.beginPath(); g.arc(X(x), Y(y), Math.max(7, 2.2 * k) + Math.sin(t * 2 + n), 0, 7); g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2; g.stroke(); if (n === my) { g.beginPath(); g.arc(X(x), Y(y), v.markR * k, 0, 7); g.strokeStyle = '#ffd23f88'; g.lineWidth = 2; g.stroke(); } g.beginPath(); g.arc(X(x), Y(y), Math.max(4, 1.2 * k), 0, 7); g.fillStyle = n === my ? '#ffd23f' : '#ff7a1a'; g.fill(); g.fillStyle = '#fff'; g.font = '12px system-ui'; g.fillText(String(n + 1), X(x) + 7, Y(y) + 4); });
       const [[fx0, fy], [fx1]] = v.course.finish; g.setLineDash([4, 4]); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(fx0), Y(fy)); g.lineTo(X(fx1), Y(fy)); g.stroke(); g.setLineDash([]);
       if (v.course.start) {   // (#1188) the start line with its green flags
@@ -1049,5 +1084,5 @@ UI.regatta = (() => {
 
   const turnText = (s) => (s.phase === 'playing' && s.regatta ? `⛵ Race ${s.regatta.race} of ${s.regatta.races}` : null);
   const myMove = (s) => s.phase === 'playing' && s.regatta?.me != null && s.regatta.st === 'race';
-  return { mount, unmount, render, fast, turnText, myMove, focus: true };
+  return { mount, unmount, render, fast, turnText, myMove, focus: true, laylinesOf };
 })();

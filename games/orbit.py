@@ -498,6 +498,7 @@ class Orbit(Game):
 
     def new_hole(self):
         self.between = False
+        self.preview_shot = None
         self.mark_round()
         self.hole_no += 1
         feat = self.features[self.hole_no - 1]
@@ -566,7 +567,7 @@ class Orbit(Game):
             self.gk = self.hole["gk"] = gk
             self.room.add_log(f"🧪 Gravity set to ×{gk}.")
             return None
-        if a.get("type") != "launch":
+        if a.get("type") not in ("launch", "preview"):
             raise GameError("Unknown action.")
         if self.between:
             raise GameError("The next hole is coming up.")
@@ -576,6 +577,29 @@ class Orbit(Game):
             raise GameError("Bad launch.")
         if abs(ang) > 360 or not 0.02 <= power <= 1:
             raise GameError("Bad launch.")
+        if a["type"] == "preview":
+            i = self.seat(p)
+            mag = bool(mag and self.dust[i] > 0)
+            sh = bool(a.get("shield") is True and getattr(self, "shields", [0] * len(self.seats))[i])
+            full = bool(a.get("full"))
+            path, events, result, end = simulate(self.hole, tuple(self.pos[i]), float(ang), float(power),
+                                                 self.clock_now(), mag, self.taken, shield=sh)
+            if not full:
+                path = [q for q in path if q[0] <= 0.75] or path[:1]
+                events = [e for e in events if e[0] <= 0.75]
+                result = "near" if not any(e[1] in ("cup", "black", "out") for e in events) else result
+            # Downsample long full paths to <= 72 points while preserving wormhole jumps and the final point.
+            if len(path) > 72:
+                step = max(1, len(path) // 64)
+                kept = [q for k, q in enumerate(path) if k == 0 or k == len(path) - 1 or q[3] or k % step == 0]
+                path = kept[:71] + ([path[-1]] if kept[-1] != path[-1] else [])
+            self.preview_shot = {
+                "by": i, "hole": self.hole_no, "angle": round(float(ang), 2), "power": round(float(power), 3),
+                "magnet": mag, "shield": sh, "full": full, "result": result, "end": list(end),
+                "path": [[q[1], q[2], q[3]] for q in path],
+                "events": [[e[1], e[2], e[3]] for e in events if e[1] in ("bump", "warp", "black", "shield", "cup", "lip", "out")],
+            }
+            return None
         if time.time() < self.ready_at - 0.3:
             raise GameError("Wait for the probe to stop.")
         if mag and self.dust[self.seat(p)] < 1:
@@ -583,6 +607,7 @@ class Orbit(Game):
         sh = a.get("shield") is True
         if sh and not getattr(self, "shields", [0] * len(self.seats))[self.seat(p)]:
             raise GameError("Your shield is used up.")
+        self.preview_shot = None
         self.launch(self.seat(p), float(ang), float(power), mag, shield=sh)
 
     def launch(self, i, ang, power, magnet=False, tau0=None, shield=False):
@@ -763,6 +788,8 @@ class Orbit(Game):
             "pens": getattr(self, "pens", None), "penNow": getattr(self, "pen_now", None), "shields": getattr(self, "shields", None),
             "assists": getattr(self, "assists", None), "practice": self.practice, "gk": self.hole.get("gk", 1.0),
             "day": getattr(self, "day", None),
+            "preview": (pv if (pv := getattr(self, "preview_shot", None))
+                        and pv["by"] == self.seat(p) and pv["hole"] == self.hole_no and not self.between else None),
         }}
 
     # -- bots: try launches in their head with the same physics and take the one that ends nearest the cup

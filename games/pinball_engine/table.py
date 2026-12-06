@@ -96,6 +96,7 @@ class Table:
     ramps: int = 0
     bonus: int = 0
     kickback: bool = True
+    right_kickback: bool = True
     special_used: bool = False
     combo: int = 0
     combo_ticks: int = 0
@@ -358,6 +359,7 @@ class Table:
             self.mult = 1
             self.hold = False
         self.kickback = True
+        self.right_kickback = True
         self.special_used = False
         self.mission = -1
         self.skill_lane = (self.skill_lane + 1) % max(1, len(self.layout.lanes))
@@ -514,6 +516,10 @@ class Table:
                 self.post_glow = 18
         for i, (x, y, radius) in enumerate(lay.bumps):
             if self.contact(x, y, ball + radius, 0.86, 0 if self.tilt else 16 * max(0.7, 1 - self.bumper_heat)) and not self.tilt:
+                # ~3 deg kick jitter so a ball cannot lock into a perfect loop between two bumpers
+                jitter = self.rng.uniform(-0.052, 0.052)
+                cj, sj = math.cos(jitter), math.sin(jitter)
+                self.vx, self.vy = self.vx * cj - self.vy * sj, self.vx * sj + self.vy * cj
                 self.bumper_heat = min(0.5, self.bumper_heat + 0.07)
                 self.bumper_streak = self.bumper_streak + 1 if self.streak_ticks else 1
                 self.streak_ticks = 240
@@ -542,11 +548,19 @@ class Table:
                 if not lay.ramp and not self.bank_ticks and self.bank == (1 << len(lay.targets)) - 1:
                     self.bank_ticks = rules.bank_ticks         # nothing on this table resets the bank, so clearing it pays and then resets it
                     self.signal("bank", rules.bank_points)
+        special_fired = False
         if lay.special and self.special_lit() and not self.special_used and self.vy > 0 \
                 and lay.special[0] < self.x < lay.lane_x and self.y > lay.special[1]:
             self.special_used = True
             self.save_ticks = max(self.save_ticks, rules.special_save_ticks)
             self.signal("special", rules.special_points)
+            special_fired = True
+        if lay.special and self.right_kickback and not self.tilt and self.vy > 0 \
+                and lay.special[0] < self.x < lay.lane_x and self.y > lay.special[1]:
+            self.right_kickback = False
+            self.vx, self.vy = -1.5, -34
+            if not special_fired:
+                self.signal("kickback")
         if lay.outlane and self.kickback and not self.tilt and self.vy > 0 \
                 and self.x < lay.outlane[0] and self.y > lay.outlane[1]:
             self.kickback = False
@@ -564,7 +578,8 @@ class Table:
                 if self.lane_bits == (1 << len(lay.lanes)) - 1:
                     self.lane_bits = 0
                     self.mult = min(rules.max_mult, self.mult + 1)
-                    self.kickback = True       # a full set of lanes re-arms the outlane kickback
+                    self.kickback = True       # a full set of lanes re-arms both outlane kickbacks
+                    self.right_kickback = True
                     self.signal("mult")
                     if lay.spinner and rules.hurry_ticks:
                         self.hurry_ticks = rules.hurry_ticks
@@ -970,7 +985,8 @@ class Table:
         self.hole_ticks -= 1
         if not self.hole_ticks:
             speed = 7 if self.tilt else 10 + 2 * self.rng.random()
-            dx, dy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            eject = math.radians(angle + self.rng.uniform(-2.0, 2.0))
+            dx, dy = math.cos(eject), math.sin(eject)
             self.x, self.y = cx + dx * (radius + self.layout.ball + 0.05), cy + dy * (radius + self.layout.ball + 0.05)
             self.vx, self.vy = dx * speed, dy * speed
             self.still = 0
@@ -1152,6 +1168,7 @@ class Table:
                  "wizard": self.wizards, "targets": len(self.layout.targets), "ramp": int(bool(self.layout.ramp)), "kicker": int(bool(self.layout.outlane)), "skill_lane": self.skill_lane, "missions": self.missions_done,
                  "orbit": int(bool(self.layout.orbit) and not self.orbit_cool and not self.tilt),
                  "special": int(self.special_lit() and not self.special_used), "special_used": int(self.special_used),
+                 "right_kickback": int(self.right_kickback),
                  "post": self.post_glow, "streak": self.bumper_streak if self.streak_ticks else 0, "hold": int(self.saucer_ticks > 0 or self.hole_ticks > 0), "held": self.holding(),
                  "movers": [[round(v, 2) for v in self.mover_at(i)] for i in range(len(self.layout.movers))],
                  "flips2": [round(a, 3) for a in self.angles[2:]],

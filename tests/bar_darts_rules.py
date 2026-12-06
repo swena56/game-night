@@ -606,6 +606,25 @@ class DartsTests(unittest.TestCase):
                 self.assertEqual(self.room.phase, "over")
                 self.assertIn(self.room.winner, [p.id for p in self.players])
 
+    def test_mouse_flick_dart_origin_allows_any_direction(self):
+        self.start("301", 2)
+        p = self.players[0]
+        # Upward flick from center onto Triple 20 (0, 0.605)
+        self.match.ready_at = 0
+        self.match.act(p, {"type": "throw", "dx": 0.0, "dy": 0.605, "vx": 0.0, "vy": 2.0, "dartOrigin": [0.0, 0.0]})
+        self.assertEqual(self.match.darts[-1]["label"], "T20")
+        # Rightward flick from left side onto Bull (0, 0)
+        self.match.ready_at = 0
+        self.match.act(p, {"type": "throw", "dx": 0.5, "dy": 0.0, "vx": 2.0, "vy": 0.0, "dartOrigin": [-0.5, 0.0]})
+        self.assertEqual(self.match.darts[-1]["label"], "Bull")
+        # Short click without flick is rejected
+        self.match.ready_at = 0
+        with self.assertRaises(GameError):
+            self.match.act(p, {"type": "throw", "dx": 0.05, "dy": 0.05, "vx": 1.0, "vy": 1.0, "dartOrigin": [0.0, 0.0]})
+        # Out-of-bounds origin is rejected
+        with self.assertRaises(GameError):
+            self.match.act(p, {"type": "throw", "dx": -0.5, "dy": 0.0, "vx": -2.0, "vy": 0.0, "dartOrigin": [2.0, 0.0]})
+
 
 if __name__ == "__main__":
     unittest.main()
