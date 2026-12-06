@@ -46,3 +46,7 @@ button.ch-turn.on { box-shadow: inset 0 0 0 2px var(--accent, #ffb703); }
 .ch-mat-side b { margin-left: 4px; }
 .ch-prepromo { padding: 0 6px; margin-left: 4px; }
 @media (hover: none) { .ch-keys { display: none; } }
+/* a phone on its side (the board on the left, app.js autoCols): the clocks stack in the column beside it */
+.fit-cols .ch-clocks { grid-template-columns: 1fr; }
+.fit-cols .ch-clock { padding: 4px 8px; }
+.fit-cols .ch-clock b { font-size: 18px; }

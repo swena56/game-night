@@ -1921,3 +1921,15 @@
 .mp-jail-row input { width: 64px; }
 .mp-choice.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .mp-stage-wrap, .mp-board, .mp-tile, .mp-center, .mp-token, .mp-3d { user-select: none; -webkit-user-select: none; }
+
+/* landscape: the board (and the 3D view) take the room the shell fits (--room, app.js fitRoom) instead of a guess at
+   the window's chrome, which left a phone on its side with the board's bottom row cut off */
+@media (max-width: 860px), (max-height: 599px) {
+  body.land .mp-board:not(#_) { width: min(100%, max(180px, calc(var(--room) - 12px))); }
+  body.land .mp-3d:not(#_) { height: max(180px, calc(var(--room) - 12px)); min-height: 0; }
+}
+/* a big landscape window: the game is the height left under the chips and the first-game tip card (--room), not the
+   window's height less the top bar, which ran it past the bottom by their height */
+@media (min-width: 861px) and (min-height: 600px) {
+  body.land .mp:not(#_) { height: max(320px, calc(var(--room) - 4px)); }
+}

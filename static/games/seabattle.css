@@ -74,3 +74,12 @@ body.light #arena .stick-bottom { background: linear-gradient(transparent, #1d17
 .sea-grid.hit-pulse { animation: sbHit .7s ease-out; }
 @keyframes sbHit { 0% { box-shadow: 0 0 0 0 #e63946; transform: scale(1.04); } 100% { box-shadow: 0 0 0 14px #e6394600; transform: none; } }
 body.calm .sea-grid.hit-pulse { animation: none; }
+/* landscape: the two seas side by side, each as big as the room the shell fits (--room, app.js fitRoom); the narrow-
+   screen firing layout (my sea shrunk into a corner under the enemy's) is for an upright phone */
+body.land .seas:not(#_) { grid-template-columns: 1fr 1fr; gap: 10px; }
+body.land .sea-grid:not(#_) { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); }
+body.land .seas.firing > div:nth-child(2) { display: block; }
+body.land .seas.firing #sbMine { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); gap: 2px; padding: 4px; }
+body.land .seas.firing #sbEnemy { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); min-width: 0; }
+body.land .seas.firing #sbMine .sea-cell { font-size: inherit; border-radius: 3px; }
+body.land .seas h3 { margin: 0 0 4px; }

@@ -227,3 +227,5 @@ button.rw-card.picked { transform: translateY(-6px); box-shadow: 0 0 0 3px var(-
 .rw-final-row.head { font-size: 12px; opacity: .8; }
 .rw-final-row.me { background: var(--accent-a20, #ffd54a22); }
 .rw-final-row:nth-child(2) { font-weight: 800; }
+/* landscape: the map is as tall as the room the shell fits (--room, app.js fitRoom), not a guess at the chrome */
+body.land .rw-mapwrap:not(#_) { width: min(100%, 1400px, calc(max(160px, var(--room)) * var(--ar))); margin-inline: auto; }

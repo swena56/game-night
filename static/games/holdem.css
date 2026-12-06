@@ -97,3 +97,11 @@
 /* hold'em: a draining bar under whoever is acting, when there's a turn timer (#76) */
 .he-clock { display: block; flex: 1 0 100%; min-width: 90px; height: 4px; border-radius: 2px; background: #ffffff22; overflow: hidden; margin-top: 3px; }
 .he-clock i { display: block; height: 100%; background: linear-gradient(90deg, var(--danger), var(--accent), var(--ok)); transform-origin: left; }
+/* landscape: the table on the left at the window's height; my cards, the odds and the betting buttons in a column on
+   its right (stacked under the table they ran far below the window's bottom) */
+body.land .he:not(#_) { max-width: 1280px; display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 32%, 340px); column-gap: 10px; align-items: start; }
+body.land .he > * { grid-column: 2; min-width: 0; }
+body.land .he > .he-table { grid-column: 1; grid-row: 1 / span 12; align-self: start; }
+body.land .he .he-me { flex-wrap: wrap; }
+body.land[data-land="side"] .he-table { padding: 10px; gap: 6px; }
+body.land[data-land="side"] .he-seats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: 6px; }

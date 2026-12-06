@@ -40,3 +40,11 @@
 .oo-defense { border-color: #ffd16666; }
 .oo-defense form { margin-bottom: 8px; }
 .oo-defense-result { padding: 8px; border-left: 3px solid #ffd166; background: #ffd16612; }
+/* a phone on its side: the word card and what you do now (clue, vote, result) in a column on the left, the clues list in
+   one on the right (a column-wrap flexbox; under the clues the clue box ran under the window's bottom) */
+body.land[data-land="side"] .oo:not(#_) { display: flex; flex-flow: column wrap; align-content: flex-start; height: calc(var(--room) - 4px); column-gap: 5px; row-gap: 6px; overflow: auto; }
+body.land[data-land="side"] .oo::before { content: ''; order: 0; flex: 0 0 100%; width: 0; }
+body.land[data-land="side"] .oo > * { order: -1; width: calc(55% - 5px); min-width: 0; margin-block: 0; }
+body.land[data-land="side"] .oo > #ooCard + .panel { order: 1; width: calc(45% - 5px); max-height: 100%; overflow: auto; }
+body.land[data-land="side"] .oo > #ooCard { padding-block: 8px; }
+body.land .oo:not(#_) { max-width: 1000px; }

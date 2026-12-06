@@ -30,8 +30,9 @@
   --felt: radial-gradient(circle at 50% 35%, #2a8a6a, #0e3b2e 75%);
   --slate: linear-gradient(160deg, #3a4256, #262c3b);
   /* the room a board has: below the top bar and player chips, above the phone dock (measured by app.js;
-     the fallback is the old guess). Boards take what they need for their own controls off it. */
-  --room: var(--stage-h, calc(var(--app-h, 100vh) - 150px));
+     the fallback is the old guess). Boards take what they need for their own controls off it. In landscape app.js
+     fitRoom() sets --room-fit: the room that makes the whole game fit the window's height. */
+  --room: var(--room-fit, var(--stage-h, calc(var(--app-h, 100vh) - 150px)));
   /* scales: spacing, radii, type, depth. Shell rules use these; games may too */
   --s1: 4px; --s2: 6px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --r-xs: 4px; --r-sm: 8px; --r-md: 10px; --r-lg: 18px; --r-pill: 999px;
@@ -1643,6 +1644,8 @@ body.focus .wf { --wfw: min(100%, 680px, max(260px, calc(var(--room) - 190px)));
 @keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
 /* small phones: the room code shrinks to the game's icon */
 @media (max-width: 400px) { .topbar .gc-code { display: none; } .topbar .gc-icon { font-size: 20px; } }
+/* the header's icon buttons (help, pause, full screen, menu) close up on a small phone so the turn text keeps its room */
+@media (max-width: 400px) { .topbar { gap: 4px; } .topbar > .icon-btn { min-width: 34px; padding-inline: 2px; } }
 /* the game's name sits under the room code (#92) */
 #gameCode { display: flex; flex-direction: column; line-height: 1.05; max-width: 30vw; min-width: 0; flex-shrink: 1; }
 #gameCode .gc-top { white-space: nowrap; }
@@ -1694,12 +1697,26 @@ body.land:not(.side-keep) #game .log-panel { display: block; }
 #arena > .fit-land { max-width: none; }  /* a game's root width cap (Kit.fit marks it) */
 /* a phone on its side (Kit.fit .fit-cols): the stage's branch on the left at full height; the HUD, controls and notes
    stack in a slim column on the right */
-#arena .fit-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(150px, 30%, 250px); grid-auto-flow: row dense;
+#arena .fit-cols, #arena.fit-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(150px, 30%, 250px); grid-auto-flow: row dense;
+  grid-template-rows: repeat(39, auto) 1fr;  /* the stage's spare height goes to the last row, not between the column's blocks */
   column-gap: 8px; align-items: start; align-content: start;
   max-height: var(--fit-h); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }  /* a long column scrolls beside the stage */
-#arena .fit-cols > * { grid-column: 2; min-width: 0; max-width: none; margin: 0 0 6px; }
-#arena .fit-cols > .fit-main { grid-column: 1; grid-row: 1 / span 40; margin: 0; position: sticky; top: 0; }
-#arena .fit-cols > :not(.fit-main) :is(.row, [class$="-ctl"], [class*="-ctl "], [class$="-controls"]) { flex-wrap: wrap; }
+#arena .fit-cols > *, #arena.fit-cols > * { grid-column: 2; min-width: 0; max-width: none; margin: 0 0 6px; }
+#arena .fit-cols > .fit-main, #arena.fit-cols > .fit-main { grid-column: 1; grid-row: 1 / span 40; margin: 0; position: sticky; top: 0; }
+/* the shell's own columns (app.js autoCols): a square board sits in the middle of its side, not against the left edge */
+:is(#arena .auto-cols, #arena.auto-cols) > .fit-main.fit-center { justify-self: center; }
+#arena .auto-cols.auto-wide:not(#_) { width: 100%; max-width: none; min-width: 0; }
+:is(#arena .fit-cols, #arena.fit-cols) > :not(.fit-main) :is(.row, [class$="-ctl"], [class*="-ctl "], [class$="-controls"]) { flex-wrap: wrap; }
+/* dice games in landscape (a dice tray straight under the game's root): the tray, the whose-turn line and the
+   Roll buttons in a column on the left, the players, the track and the notes in one on the right, so the Roll button
+   stays in view. A column-wrap flexbox: the left column's blocks come first (order), then a full-height spacer that
+   starts the second column */
+body.land #arena > :has(> .ya-tray):not(#_) { width: 100%; max-width: 1000px; display: flex; flex-flow: column wrap; align-content: flex-start;
+  height: calc(var(--room) - 4px); column-gap: 7px; overflow: auto; }
+body.land #arena > :has(> .ya-tray)::before { content: ''; order: 0; flex: 0 0 100%; width: 0; }
+body.land #arena > :has(> .ya-tray) > * { order: 1; width: calc(50% - 7px); min-width: 0; margin-block: 2px; }
+body.land #arena > :has(> .ya-tray) > :is(.ya-tray, .row:has(> button.big), [class$="-turn"], [class$="-who"], [class$="-kept"], [class$="-sum"]) { order: -1; }
+body.land #arena > :has(> .ya-tray) .ya-tray { margin-block: 2px 4px; }
 /* a phone on its side: the first-game tip card is one slim line (its rules are under ❓ All rules) */
 body.land[data-land="side"] .tip-card { flex-wrap: nowrap; padding: 4px 8px; margin-bottom: 4px; gap: 8px; }
 body.land[data-land="side"] .tip-card .tip-icon { width: 28px; height: 28px; font-size: 16px; }

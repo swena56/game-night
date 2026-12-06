@@ -1797,16 +1797,17 @@ $('#focusBtn').onclick = () => {
   if (S.phase !== 'playing') toast(focusOn(S.gameId) ? 'Bigger board turns on when the game starts.' : 'Bigger board off.');
   applyFocus();
 };
-const FULL_ENTER_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
-const FULL_EXIT_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+const FULL_ENTER_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const FULL_EXIT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
   $('#fullBtn').hidden = false;
   $('#fullBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
   // SVG icons: the ⛶ / 🗗 glyphs are missing from many Android fonts and showed as boxes
   const fullIcon = () => {
     const on = !!document.fullscreenElement;
-    $('#fullBtn .ico').innerHTML = on ? FULL_EXIT_ICON : FULL_ENTER_ICON;
-    $('#fullBtn .lbl').textContent = on ? 'Exit full screen' : 'Full screen';
+    const b = $('#fullBtn'), say = on ? 'Exit full screen' : 'Full screen';
+    b.innerHTML = on ? FULL_EXIT_ICON : FULL_ENTER_ICON;
+    b.title = say; b.ariaLabel = say; b.ariaPressed = String(on);
   };
   document.addEventListener('fullscreenchange', fullIcon);
   fullIcon();
@@ -1867,7 +1868,102 @@ function measureStage() {
   root.setProperty('--bar-h', `${Math.round($('#game .topbar').offsetHeight)}px`);  // for controls that stick under it
   root.setProperty('--stage-h', `${Math.max(200, Math.round(h - top - dockH - 8))}px`);
   root.setProperty('--stage-top', `${Math.round(top)}px`);
+  fitRoom();
 }
+// Landscape: boards sized on --room (style.css) often have clocks, hands or buttons above and below them, so a board
+// as tall as --stage-h ran the game off the bottom of the window. fitRoom() measures where the game's content ends,
+// takes the overflow off the room (--room-fit) and checks the game shrank with it; a game that doesn't size on --room
+// gets its room back. Upright windows keep --stage-h, and the page scrolls as before.
+var roomFitting = false, roomFitH = -1;  // var: measureStage can run before these lines do
+function fitRoom() {
+  const a = $('#arena'), root = document.documentElement.style;
+  if (roomFitting || !roomContentH) return;  // not yet set up (startup)
+  if (!a || !document.body.classList.contains('land') || $('#game').hidden) { root.removeProperty('--room-fit'); roomFitH = -1; if (a && colsSplit) autoCols(a, 0); return; }
+  roomFitting = true;
+  try {
+    const vh = window.visualViewport?.height || innerHeight;
+    const dk = $('#dock'), dockH = dk && getComputedStyle(dk).display !== 'none' ? dk.offsetHeight : 0;
+    const base = Math.max(200, Math.round(vh - a.getBoundingClientRect().top - scrollY - dockH - 8));
+    // where the game's content ends (its own children, so a min-height on the arena doesn't count), page coordinates
+    const over = () => {
+      let bottom = 0;
+      for (const c of a.children) {
+        const cs = getComputedStyle(c);
+        if (cs.position === 'fixed' || cs.position === 'absolute' || cs.display === 'none') continue;
+        bottom = Math.max(bottom, c.getBoundingClientRect().bottom + (parseFloat(cs.marginBottom) || 0));
+      }
+      return Math.round(bottom + scrollY - (scrollY + vh - dockH - 6));
+    };
+    root.setProperty('--room-fit', `${base}px`);
+    autoCols(a, base);
+    const o1 = over();
+    if (o1 > 2) {
+      let room = Math.max(120, base - o1);
+      root.setProperty('--room-fit', `${room}px`);
+      const o2 = over();
+      if (o2 > o1 - Math.min(8, (base - room) / 3)) root.setProperty('--room-fit', `${base}px`);  // the game ignores --room
+      else if (o2 > 2 && room > 120) root.setProperty('--room-fit', `${Math.max(120, room - o2)}px`);  // not quite 1:1
+    }
+    roomFitH = roomContentH();
+    const top = a.firstElementChild;
+    if (roomRO && top !== roomWatched) { if (roomWatched) roomRO.unobserve(roomWatched); if (top) roomRO.observe(top); roomWatched = top; }
+  } finally { roomFitting = false; }
+}
+// Landscape: a square-ish board with the game's scores, notes or buttons above or below it came out small, the height
+// being short. Like Kit.fit's .fit-cols (style.css), the board's branch goes on the left at
+// full height and the game's other blocks stack in a column on its right. Games that fit their own stage (Kit.fit),
+// or whose biggest box isn't board-shaped (a wide card table), keep their layout; NO_AUTO_COLS opts a game out.
+const NO_AUTO_COLS = new Set(['cribbage', 'fuse', 'heist', 'holdem', 'lantern', 'mia', 'oddone', 'rummy', 'safecracker', 'seabattle', 'speed', 'trivia', 'yacht']);  // their own CSS lays out a phone on its side
+var colsSplit = null, colsMain = null, colsStage = null, colsPrevW = '';
+function autoCols(a, room) {
+  const side = document.body.classList.contains('land'), top = a;  // any landscape window; the arena itself: some games add a toggle beside their root
+  const clear = () => { colsSplit?.classList.remove('fit-cols', 'auto-cols'); colsSplit?.style.removeProperty('--fit-h'); colsMain?.classList.remove('fit-main', 'fit-center'); if (colsMain) colsMain.style.width = colsPrevW; colsSplit?.classList.remove('auto-wide'); colsSplit = colsMain = colsStage = null; };
+  if (!side || !top || NO_AUTO_COLS.has(S?.gameId) || !top.firstElementChild || top.querySelector('.fit-cols:not(.auto-cols), .fit-land, :scope > * > .ya-tray, :scope > :is(.ct, .hh)')) return clear();  // Kit.fit games, dice games and card tables have their own
+  // an explicit width (not a max-width), so centring it can't shrink a board of empty cells to nothing
+  // measured each time: a canvas the game sizes in JS can still be settling when the columns go on
+  const capMain = () => {
+    const sr = colsStage.getBoundingClientRect(), shape = sr.width > 20 && sr.height > 20 ? sr.height / sr.width : 1;
+    const extra = Math.max(0, colsMain.getBoundingClientRect().height - sr.height);
+    colsMain.style.width = `min(100%, ${Math.max(150, Math.round((room - extra) / Math.min(1.7, Math.max(0.6, shape))))}px)`;
+  };
+  if (colsSplit && colsSplit.isConnected && top.contains(colsSplit) && colsMain?.parentElement === colsSplit && colsStage?.isConnected) { colsSplit.style.setProperty('--fit-h', `${room}px`); capMain(); return; }
+  clear();
+  // the board: the biggest visible canvas, svg or board/grid/stage box
+  let stage = null, area = 0;
+  for (const e of top.querySelectorAll('canvas, svg, [class*="board"], [class*="grid"], [class*="stage"], [class*="Stage"], [class*="-table"], .ut-big')) {
+    if (e.closest('[hidden], .over, .tip-card, dialog, .modal')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 120 || r.height < 120) continue;
+    if (r.width * r.height > area) { stage = e; area = r.width * r.height; }
+  }
+  if (!stage) return;
+  const r = stage.getBoundingClientRect(), shape = r.height / r.width;
+  if (shape < 0.6 || shape > 1.7) return;   // a wide table or a tall tower: not a board for the left column
+  // split at the first level below the game's root with more than the board's branch in it (Kit.fit's rule)
+  let split = top, main = null;
+  while (split && split !== stage) {
+    main = [...split.children].find((c) => c.contains(stage)) || null;
+    if (!main || split.childElementCount > 1 || main === stage) break;
+    split = main;
+  }
+  if (!main || split === stage || split.childElementCount < 2) return;
+  // only worth it when the rest really take height from the board
+  const rest = [...split.children].filter((c) => c !== main && c.offsetHeight > 0);
+  if (rest.reduce((n, c) => n + c.offsetHeight, 0) < 36) return;
+  colsSplit = split; colsMain = main; colsPrevW = main.style.width;   // the game's own inline width comes back with clear()
+  split.classList.add('fit-cols', 'auto-cols'); main.classList.add('fit-main');
+  split.classList.toggle('auto-wide', split !== a);   // the game's own width cap (sized for one column) is lifted
+  split.style.setProperty('--fit-h', `${room}px`);
+  // the board as tall as the room: its branch no wider than that height allows (a board at width: 100% of a wide column
+  // would run under the window's bottom)
+  colsStage = stage;
+  capMain();
+  main.classList.add('fit-center');   // the board sits in the middle of its side
+}
+// the game's content changes height (a board drawn, a hand dealt, a row of buttons shown): fit the room again
+var roomContentH = () => [...($('#arena')?.children || [])].reduce((n, c) => n + c.offsetHeight, 0);
+var roomRO = window.ResizeObserver ? new ResizeObserver(() => { if (roomContentH() !== roomFitH) requestAnimationFrame(fitRoom); }) : null;
+var roomWatched = null;
 if (window.ResizeObserver) new ResizeObserver(() => measureStage()).observe($('#players'));
 addEventListener('resize', () => requestAnimationFrame(measureStage));
 window.visualViewport?.addEventListener('resize', fitViewport);

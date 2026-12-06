@@ -29,3 +29,10 @@
   .fz.fz-follow .fz-pad { display: none; }
   .fz.fz-follow .fz-dash { min-height: 64px; }
 }
+/* a phone on its side: the arena on the left at the window's whole height, the clock, the status lines, the pad and Dash
+   in a column on its right (stacked, they left the arena a sliver of the height) */
+body.land[data-land="side"] .fz:not(#_) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 32%); column-gap: 10px; align-items: start; grid-auto-flow: row dense; }
+body.land[data-land="side"] .fz > * { grid-column: 2; min-width: 0; }
+body.land[data-land="side"] .fz > .fz-stage { grid-column: 1; grid-row: 1 / span 10; }
+body.land[data-land="side"] .fz > .fz-hud { max-width: 100%; width: auto !important; }
+body.land[data-land="side"] .fz > .fz-stick { grid-column: auto; }

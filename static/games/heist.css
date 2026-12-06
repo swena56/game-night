@@ -58,3 +58,10 @@
 @keyframes hStrobe { 50% { opacity: .35; } }
 .h-night { transition: opacity .3s; }
 .vault.alarm .h-night, .vault.caught .h-night { opacity: .2; }
+/* landscape: the vault and the night's three choices side by side (stacked, the choices ran under the window's bottom);
+   the tip button, the notes and the night-by-night grid follow under both */
+body.land .heist:not(#_) { max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); column-gap: 10px; align-items: stretch; grid-auto-flow: row dense; }
+body.land .heist > * { grid-column: 1 / -1; min-width: 0; }
+body.land .heist > .vault { grid-column: 1; margin: 0; }
+body.land .heist > .h-choices { grid-column: 2; }
+body.land[data-land="side"] .heist .vault { padding: 8px; gap: 10px; }

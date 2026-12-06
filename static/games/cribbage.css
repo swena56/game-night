@@ -56,3 +56,10 @@ body.calm .cb-plus { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .cb-plus { display: none; }
 }
+/* landscape: the pegging track and the table on the left; my hand, the count and the buttons in a column on its right */
+body.land .cb:not(#_) { max-width: 1280px; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 40%, 420px); column-gap: 12px; align-items: start; grid-auto-flow: row dense; }
+body.land .cb > * { grid-column: 2; min-width: 0; }
+body.land .cb > :is(.cb-track, .cb-table, #cbPegGuide) { grid-column: 1; }
+body.land .cb > .cb-hand { margin-top: 0; min-height: 0; }
+body.land[data-land="side"] .cb-track { margin-bottom: 4px; gap: 3px; }
+body.land[data-land="side"] .cb-hand .pc { --cw: 44px; }

@@ -47,3 +47,11 @@
 .ru-recap h4 { margin: 10px 0 3px; }
 .ru-recap-standing { font-size: var(--fs-sm); }
 .ru-recap > button { display: block; margin: 10px auto 0; }
+/* a phone on its side: the contract, the piles and the melds in a column on the left; the sort buttons, my hand and the
+   play buttons in one on the right (a column-wrap flexbox), so the hand isn't under the window's bottom */
+body.land[data-land="side"] .ru:not(#_) { display: flex; flex-flow: column wrap; align-content: flex-start; height: calc(var(--room) - 4px); column-gap: 5px; row-gap: 4px; overflow: auto; }
+body.land[data-land="side"] .ru::before { content: ''; order: 0; flex: 0 0 100%; width: 0; }
+body.land[data-land="side"] .ru > * { order: -1; width: calc(52% - 5px); min-width: 0; margin-block: 0; }
+body.land[data-land="side"] .ru > :is(.ru-sort, .ru-hand, .ru-actions) { order: 1; width: calc(48% - 5px); }
+body.land[data-land="side"] .ru > .ru-melds { max-height: 50%; overflow: auto; }
+body.land[data-land="side"] .ru-hand .pc { --cw: 40px; }

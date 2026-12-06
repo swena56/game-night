@@ -50,3 +50,5 @@
 .zc-cap.late .zc-cap-bar i { background: #ff9f1c; }
 .zc-info { opacity: .8; }
 @media (prefers-reduced-motion: reduce) { .zc-hole.dest, .zc-peg.mine .zc-body, .zc-hint-chain { animation: none; } }
+/* landscape: the star is as tall as the room the shell fits (--room, app.js fitRoom) */
+body.land .zc-board:not(#_) { width: min(100%, 980px, calc(max(150px, var(--room)) * 13 / 14.6)); }

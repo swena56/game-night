@@ -122,3 +122,33 @@ body.lowgfx .ct-table::after { display: none; }
 .ct-st-row { display: flex; justify-content: space-between; gap: 12px; }
 .ct-st-row .v { font-variant-numeric: tabular-nums; font-weight: 700; }
 .ct-st-row.me { color: var(--accent, #ffd54a); }
+/* landscape (body.land): the table takes the window's width and the height the shell leaves it (--room, shrunk by
+   app.js fitRoom until the hand and the buttons under the table fit above the window's bottom) */
+body.land .ct { width: min(100%, 1100px); }
+body.land .ct-table:not(#_) { height: clamp(150px, var(--room), 600px); }
+body.land[data-land="side"] .ct { gap: 4px; }
+/* landscape: the height is short, so the sort button, the choices and the play buttons sit in a column to the right of
+   the hand instead of under it; on a phone on its side the hand's cards are a little smaller and the table can go flatter */
+body.land .ct:not(#_) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; column-gap: 8px; }
+body.land .ct > * { grid-column: 1 / -1; min-width: 0; }
+body.land .ct > .ct-hand { grid-column: 1; grid-row: span 3; align-self: center; }
+body.land .ct > :is(.ct-handbar, .ct-choice, .ct-btns) { grid-column: 2; max-width: 340px; align-self: center; }
+body.land .ct > .ct-handbar:not(:has(.ct-sort:not([hidden]))) { display: none; }
+body.land[data-land="side"] .ct-btns button.big { width: auto; padding: 9px 16px; font-size: 15px; }
+body.land[data-land="side"] .ct-btns button { min-height: 38px; }
+body.land[data-land="side"] .ct-hand.hand.fan { padding: 12px 18px 4px; }
+body.land[data-land="side"] .ct-hand .pc { --cw: 42px; }
+body.land[data-land="side"] .ct-table:not(#_) { height: clamp(112px, var(--room), 600px); }
+body.land[data-land="side"] .ct-note { min-height: 0; font-size: 12px; }
+/* Palace's face-up/face-down rows and Nertz's piles go in that right-hand column too (under the hand they ran off) */
+body.land[data-land="side"] .ct:is(.ct-palace, .ct-nertz, .ct-spite) > .ct-rows { grid-column: 2; max-width: 300px; align-self: center; }
+body.land[data-land="side"] .ct:is(.ct-palace, .ct-nertz, .ct-spite) > .ct-hand { grid-row: span 4; }
+body.land[data-land="side"] .ct:is(.ct-palace, .ct-nertz, .ct-spite) .ct-rows .pc { --cw: 38px; }
+body.land[data-land="side"] .ct > :is(.ct-handbar, .ct-choice, .ct-btns) { max-width: 260px; }
+/* landscape: a bidding grid (Bridge's 35 bids) runs two levels to a row, so it is half as tall beside the hand */
+body.land .ct > .ct-btns:has(> .ct-bid-grid) { max-width: 520px; }
+body.land .ct-bid-grid:not(#_) { grid-template-columns: repeat(10, minmax(0, 1fr)); max-width: 520px; gap: 3px; }
+body.land .ct-bid-grid button { min-height: 34px; padding: 4px 2px; font-size: 13px; }
+body.land[data-land="side"] .ct-bid-grid button:not(#_) { min-height: 28px; padding: 2px 1px; font-size: 12px; }
+body.land[data-land="side"] .ct > .ct-btns:has(> .ct-bid-grid) { gap: 4px; }
+body.land[data-land="side"] .ct > .ct-btns:has(> .ct-bid-grid) > button { min-height: 30px; padding: 3px 12px; }

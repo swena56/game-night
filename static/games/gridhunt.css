@@ -57,3 +57,8 @@ body.calm .gh-tile.trace { background: linear-gradient(#8ecae6, #4dabf7); }
 .gh-review { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 4px; }
 .gh-review > .hint { flex-basis: 100%; text-align: left; }
 .gh-chip.miss { background: color-mix(in srgb, var(--accent) 25%, var(--panel2)); }
+/* landscape: the game takes the width and the letter grid is as big as the room the shell fits (--room, app.js
+   fitRoom); on a phone on its side the grid goes left and the word, notes and finds stack beside it (autoCols) */
+body.land .gh:not(#_) { width: min(100%, 980px); min-width: 0; }
+body.land .gh-wrap { width: min(100%, max(160px, var(--room))); margin-inline: auto; }
+body.land .gh-tile { font-size: clamp(18px, calc(var(--room) / 11), 40px); }

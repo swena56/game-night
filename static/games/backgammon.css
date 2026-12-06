@@ -90,3 +90,5 @@ body.calm .bg-cubeblock.flip { animation: none; }
 #bgPlanList li[tabindex] { cursor: pointer; border-radius: 6px; padding: 2px 4px; }
 #bgPlanList li.on, #bgPlanList li[tabindex]:hover { background: #5ad7ff22; }
 #bgRace.threat b { color: #ffb74d; font-weight: 800; }   /* #717 */
+/* landscape: the 3D table is as tall as the room the shell fits (--room, app.js fitRoom) and as wide as the window */
+body.land .bg-3d:not(#_) { aspect-ratio: auto; height: clamp(120px, var(--room), 900px); min-height: 0; max-height: none; }

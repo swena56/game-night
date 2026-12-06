@@ -237,3 +237,7 @@ body.light #game .layout:has(.kc) #arena { padding: 0; }
 .kc-lesson-list [aria-pressed="true"] { outline: 2px solid var(--accent, #8bd6ff); }
 .kc-key-summary { margin: 0; color: var(--kc-muted); font-size: 0.8rem; }
 .kc-practice input[aria-label="Practice word"] { min-height: 40px; font: 600 18px ui-monospace, monospace; }
+/* landscape: the duel fits the window's height (--room, fitted by app.js fitRoom); the 390px floor ran a phone on its
+   side off the bottom */
+body.land .kc:not(#_) { height: max(240px, calc(var(--room) - 8px)); }
+body.land[data-land="side"] .kc:not(#_) { gap: 4px; grid-template-rows: auto minmax(80px, 1fr) auto auto; }

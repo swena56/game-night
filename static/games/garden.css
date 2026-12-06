@@ -39,3 +39,7 @@ body.calm .gd-c.bloom, body.calm .gd-word.nope { animation: none; }
   .gd-word { margin-top: 4px; font-size: 21px; }
 }
 .gd-c:not(.gd-x):not(.got):empty { cursor: pointer; }   /* #670: tap an empty square to water its word */
+/* a phone on its side (the plot on the left, the letter ring and the word beside it: app.js autoCols): the plot's cells
+   size to the whole height instead of what the ring left under it */
+body.land .gd-grid:not(#_) { --cs: max(18px, min(48px, calc((62vw - 48px) / var(--gw, 7)), calc((var(--room) - 44px) / var(--gh, 7)))); }
+body.land .fit-cols .gd-ring { width: min(100%, 180px, max(120px, calc(var(--room) * .45))); }

@@ -153,3 +153,9 @@ body:not(.light) #game:has(.ws-board) #players .chip.turn-now { border-color: #f
 @media (max-width: 420px) { .ws-board .ws-cell.tile { padding: 0 .2em .1em 0; } .ws-board .ws-cell.tile sub { font-size: max(8px, .5em); right: 1px; bottom: 2px; } }
 @media (min-width: 861px) { .ws-board .ws-cell.tile { font-size: clamp(14px, 4.3cqw, 40px); } }
 .ws-lookpick { flex-wrap: wrap; } #game:has(.ws-board) #wsLook { flex: 1 1 170px; font-size: var(--fs-sm); padding: 8px 4px 8px 8px; text-overflow: ellipsis; }
+/* landscape: the cells may shrink below their label's width (1fr kept them ≥ 28px, so on a phone on its side the board
+   ran past its own edge and the window's bottom); the labels scale with the board */
+body.land .ws-board:not(#_) { grid-template-columns: repeat(11, minmax(0, 1fr)); container-type: inline-size; }
+body.land .ws-cell:not(#_) { min-width: 0; min-height: 0; font-size: clamp(6px, 2.4cqw, 16px); }
+body.land .ws-cell.pstar:not(#_) { font-size: clamp(9px, 3cqw, 24px); }
+body.land .ws-cell.tile:not(#_) { font-size: clamp(10px, 3.8cqw, 32px); }

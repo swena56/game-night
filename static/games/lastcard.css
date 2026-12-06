@@ -32,3 +32,10 @@
 
 #lcHand .card-btn { position: relative; }
 .lc-playable-label { position: absolute; bottom: .15rem; left: 50%; transform: translateX(-50%); padding: .1rem .3rem; border-radius: .25rem; background: #102238; color: #fff; font-size: .65rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+/* a phone on its side: the hand is one overlapping row that scrolls sideways (wrapped onto several rows it ran under
+   the window's bottom); the seats and the pile close up */
+body.land[data-land="side"] #lcHand { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; justify-content: safe center; gap: 0; padding: 10px 6px 4px; }
+body.land[data-land="side"] #lcHand > * { flex: none; }
+body.land[data-land="side"] #lcHand > * + * { margin-left: -14px; }
+body.land[data-land="side"] #lcHand .pc { --cw: 46px; }
+body.land[data-land="side"] #arena > .table .pile-row { margin-block: 4px; }

@@ -40,3 +40,15 @@ body.calm .hh-seat.moonish { animation: none; }
 .hh-moon-title { font-weight: 800; text-align: center; color: #ffe17a; }
 .hh-moon button { display: grid; gap: 2px; text-align: left; }
 .hh-moon button small { font-size: 12px; opacity: .8; font-weight: 500; }
+/* landscape: the table takes the width and the height left above the hand (--room, fitted by app.js fitRoom) */
+body.land .hh:not(#_) { width: min(100%, 1100px); }
+body.land .hh-table:not(#_) { height: clamp(150px, var(--room), 600px); }
+body.land[data-land="side"] .hh { gap: 4px; }
+/* a phone on its side: the Pass button sits right of the hand, the hand's cards are a little smaller, the table flatter */
+body.land[data-land="side"] .hh:not(#_) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; column-gap: 8px; }
+body.land[data-land="side"] .hh > * { grid-column: 1 / -1; min-width: 0; margin-block: 0; }
+body.land[data-land="side"] .hh > .hh-hand { grid-column: 1; }
+body.land[data-land="side"] .hh > #hhPass { grid-column: 2; align-self: center; width: auto; padding: 9px 16px; font-size: 15px; }
+body.land[data-land="side"] .hh-hand .pc { --cw: 42px; }
+body.land[data-land="side"] .hh-table:not(#_) { height: clamp(112px, var(--room), 600px); }
+body.land[data-land="side"] .hh-note, body.land[data-land="side"] .hh > .hint { font-size: 12px; min-height: 0; }

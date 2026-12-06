@@ -81,3 +81,13 @@ body.light .lm-stall { background: linear-gradient(180deg, #fff4e0, #f6e2bf); co
   .lm-lot .lm-good { font-size: 26px; }
   .lm-tile { height: 46px; font-size: 18px; }
 }
+/* a phone on its side: the stall and the bid tiles in a column on the left, the tiles-left table and the lot history in
+   one on the right (a column-wrap flexbox: the left blocks come first, then a full-height spacer starts the right) */
+body.land[data-land="side"] .lm:not(#_) { flex-flow: column wrap; align-content: flex-start; height: calc(var(--room) - 4px); column-gap: 5px; row-gap: 6px; overflow: auto; }
+body.land[data-land="side"] .lm::before { content: ''; order: 0; flex: 0 0 100%; width: 0; }
+body.land[data-land="side"] .lm > * { order: 1; width: calc(50% - 5px); min-width: 0; max-height: 100%; overflow: auto; }
+body.land[data-land="side"] .lm > :is(.lm-string, .lm-stall, .lm-recap, .lm-bid) { order: -1; width: calc(50% - 5px); overflow: visible; }
+body.land[data-land="side"] .lm .lm-string { height: 22px; }
+body.land[data-land="side"] .lm .lm-tile { height: 42px; font-size: 17px; }
+body.land[data-land="side"] .lm .lm-lots { min-height: 0; }
+body.land[data-land="side"] .lm .lm-tiles { gap: 3px; } body.land[data-land="side"] .lm .lm-tile { min-width: 0; font-size: 15px; }

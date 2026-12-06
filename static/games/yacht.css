@@ -38,3 +38,7 @@ body.light #arena .stick-top { background: linear-gradient(#1d1729 85%, transpar
 .ya-reference { width: 100%; margin: .5rem 0; text-align: left; }
 .ya-reference summary { cursor: pointer; font-weight: 700; }
 .ya-reference li { margin: .35rem 0; }
+/* a phone on its side: the dice and the Roll button stay on the left, the score sheet scrolls in a column on the right */
+body.land[data-land="side"] .ya:not(#_) { max-width: 1100px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 14px; align-items: start; }
+body.land[data-land="side"] .ya > * { grid-column: 2; min-width: 0; }
+body.land[data-land="side"] .ya > .ya-top { grid-column: 1; grid-row: 1 / span 20; position: sticky; top: 0; }

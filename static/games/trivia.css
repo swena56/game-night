@@ -50,3 +50,9 @@
 .tv-read { align-self: center; min-height: 40px; }
 .tv-read[hidden] { display: none; }
 .tv-read[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+/* a phone on its side: the question and the four answers close up so all four fit above the window's bottom */
+body.land[data-land="side"] .tv-q:not(#_) { min-height: 0; font-size: 17px; padding: 4px 8px; }
+body.land[data-land="side"] .tv-opts:not(#_) { min-height: 0; gap: 6px; }
+body.land[data-land="side"] .tv-opt:not(#_) { min-height: 44px; padding: 8px 10px; font-size: 15px; }
+body.land[data-land="side"] .tv-note { min-height: 0; margin-top: 2px; }
+body.land .tv:not(#_) { max-width: 980px; }
