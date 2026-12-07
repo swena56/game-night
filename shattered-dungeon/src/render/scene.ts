@@ -102,6 +102,23 @@ interface AmbientMote {
   phase: number;
 }
 
+/**
+ * Frees the GPU buffers of a removed object tree (#2582): props, world tiles and co-op markers are rebuilt
+ * from fresh geometry/materials on every update, so dropping them without dispose() leaked memory each turn.
+ * Textures are left alone: they are shared region/sprite textures owned elsewhere.
+ */
+function disposeObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !(obj as THREE.Sprite).isSprite) mesh.geometry.dispose(); // sprites share one built-in quad
+    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+    else if (mat) mat.dispose();
+    const light = obj as THREE.Light;
+    if (light.isLight) light.dispose();
+  });
+}
+
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
   onTileHover: (x: number, y: number) => void;
@@ -344,6 +361,7 @@ export class DungeonRenderer {
     this.unsub?.();
     this.engine = engine;
     this.actorsGroup.remove(this.heroVisual.root);
+    disposeObject(this.heroVisual.root);
     this.builtHeroClass = engine.state.hero.heroClass;
     this.heroVisual = createHeroModel(engine.state.hero.heroClass);
     this.actorsGroup.add(this.heroVisual.root);
@@ -366,6 +384,7 @@ export class DungeonRenderer {
 
     if (newClass !== this.builtHeroClass) {
       this.actorsGroup.remove(this.heroVisual.root);
+      disposeObject(this.heroVisual.root);
       this.builtHeroClass = newClass;
       this.heroVisual = createHeroModel(newClass);
       this.actorsGroup.add(this.heroVisual.root);
@@ -437,6 +456,7 @@ export class DungeonRenderer {
       let vis = this.allyVisuals.get(ally.id);
       if (vis && vis.kind !== ally.heroClass) {
         this.actorsGroup.remove(vis.root);
+        disposeObject(vis.root);
         this.allyVisuals.delete(ally.id);
         vis = undefined;
       }
@@ -494,6 +514,7 @@ export class DungeonRenderer {
     for (const [id, vis] of this.allyVisuals.entries()) {
       if (!activeIds.has(id)) {
         this.actorsGroup.remove(vis.root);
+        disposeObject(vis.root);
         this.allyVisuals.delete(id);
         this.actorPositions.delete(id);
       }
@@ -1074,7 +1095,9 @@ export class DungeonRenderer {
 
   private clearGroup(g: THREE.Group): void {
     while (g.children.length > 0) {
-      g.remove(g.children[0]);
+      const child = g.children[0];
+      g.remove(child);
+      disposeObject(child);
     }
   }
 
@@ -1694,6 +1717,7 @@ export class DungeonRenderer {
       const oldPos = this.heroVisual.root.position.clone();
       const oldRotY = this.heroVisual.body.rotation.y;
       this.actorsGroup.remove(this.heroVisual.root);
+      disposeObject(this.heroVisual.root);
       this.heroVisual = createHeroModel(hero.heroClass, hero.equipment, 0x38bdf8);
       this.heroVisual.root.position.copy(oldPos);
       this.heroVisual.body.rotation.y = oldRotY;
@@ -1786,6 +1810,7 @@ export class DungeonRenderer {
     for (const [id, vis] of this.enemyVisuals.entries()) {
       if (!activeIds.has(id)) {
         this.actorsGroup.remove(vis.root);
+        disposeObject(vis.root);
         this.enemyVisuals.delete(id);
         this.actorPositions.delete(id);
       }
@@ -2143,6 +2168,7 @@ export class DungeonRenderer {
       }
       if (p >= 1) {
         this.actorsGroup.remove(da.root);
+        disposeObject(da.root);
         this.dyingActors.splice(i, 1);
       }
     }
@@ -2229,7 +2255,7 @@ export class DungeonRenderer {
       sl.age += dt;
       if (sl.age >= sl.duration) {
         this.fxGroup.remove(sl.mesh);
-        sl.mesh.geometry.dispose();
+        disposeObject(sl.mesh);
         this.slashes.splice(i, 1);
       } else {
         const prog = sl.age / sl.duration;
@@ -2289,7 +2315,7 @@ export class DungeonRenderer {
         this.spawnBurst(p.to.x, p.to.y, p.to.z, p.color, 6);
         this.spawnShockwaveRing(p.to.x, p.to.z, p.color, 0.22);
         this.fxGroup.remove(p.mesh);
-        p.mesh.geometry.dispose();
+        disposeObject(p.mesh);
         this.projectiles.splice(i, 1);
       } else {
         p.mesh.position.lerpVectors(p.from, p.to, p.t);
@@ -2319,6 +2345,7 @@ export class DungeonRenderer {
       fx.age += rawDt;
       if (fx.age >= fx.life) {
         this.fxGroup.remove(fx.mesh);
+        disposeObject(fx.mesh);
         this.transientFx.splice(i, 1);
       } else {
         const prog = fx.age / fx.life;
@@ -2372,6 +2399,7 @@ export class DungeonRenderer {
       pt.age += dt;
       if (pt.age >= pt.life) {
         this.fxGroup.remove(pt.mesh);
+        disposeObject(pt.mesh);
         this.particles.splice(i, 1);
       } else {
         pt.vel.y -= 7.5 * dt;

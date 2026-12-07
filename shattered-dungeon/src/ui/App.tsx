@@ -2052,7 +2052,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
-      {state && eng && state.status !== 'playing' && showEndModal && (
+      {/* Hidden while another window (Switch Class, Journal…) is open, or it would cover it (#2581) */}
+      {state && eng && state.status !== 'playing' && showEndModal && modal === 'none' && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-run-summary">
             <div className="spd-summary-head">
