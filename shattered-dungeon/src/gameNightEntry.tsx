@@ -10,7 +10,9 @@ interface GameNightState {
   code?: string;
   gameNo?: number;
   phase?: string;
-  me?: { id?: string };
+  host?: string;
+  me?: { id?: string; name?: string; spectator?: boolean };
+  players?: { id: string; name: string; spectator?: boolean }[];
   shattered?: {
     seed?: string;
     difficulty?: 'normal' | 'hard';
@@ -69,6 +71,18 @@ function registerGameNightUI() {
         else p.catch(() => {});
       };
 
+      const seatedPlayers = (S.players || []).filter((p) => !p.spectator);
+      const autoCoop =
+        S.code && seatedPlayers.length >= 2 && S.me?.id
+          ? {
+              roomCode: S.code,
+              playerId: S.me.id,
+              playerName: S.me.name || 'Adventurer',
+              isHost: S.host === S.me.id,
+              spectator: Boolean(S.me.spectator),
+            }
+          : undefined;
+
       reactRoot.render(
         <ShatteredApp
           key={key}
@@ -76,6 +90,7 @@ function registerGameNightUI() {
           difficulty={difficulty}
           heroClass={heroClass}
           roomSlotKey={`room_${key}`}
+          autoCoop={autoCoop}
           onSyncProgress={(summary) => {
             const now = Date.now();
             if (now - lastSyncAt > 4000) {

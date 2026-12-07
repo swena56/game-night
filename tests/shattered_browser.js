@@ -101,6 +101,9 @@ function startStaticServer() {
 
     assert.deepEqual(errors, [], `Browser errors encountered: ${errors.join('; ')}`);
     console.log('shattered_browser.js: ALL PASSED');
+  } catch (err) {
+    if (errors.length) console.error('Captured browser errors:', errors);
+    throw err;
   } finally {
     await browser.close();
     srv.close();

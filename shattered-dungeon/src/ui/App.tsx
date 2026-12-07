@@ -29,7 +29,7 @@ import {
   type UserPreferences,
 } from '../save/storage';
 import { Minimap } from './Minimap';
-import { CoopLobbyModal } from './CoopModal';
+import { CoopLobbyModal, TradeModal } from './CoopModal';
 import {
   AlchemyModal,
   DebugModal,
@@ -48,6 +48,13 @@ export interface ShatteredAppProps {
   difficulty: 'normal' | 'hard';
   heroClass?: HeroClass;
   roomSlotKey?: string;
+  autoCoop?: {
+    roomCode: string;
+    playerId: string;
+    playerName: string;
+    isHost: boolean;
+    spectator: boolean;
+  };
   onSyncProgress?: (summary: {
     depth: number;
     level: number;
@@ -72,7 +79,7 @@ export interface ShatteredAppProps {
   }) => void;
 }
 
-type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop';
+type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -85,6 +92,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   difficulty,
   heroClass = 'warrior',
   roomSlotKey = 'autosave',
+  autoCoop,
   onSyncProgress,
   onFinishRun,
 }) => {
@@ -109,7 +117,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Online Co-op state (server-authoritative via Socket.IO)
   const coopClientRef = useRef<CoopClient | null>(null);
-  if (!coopClientRef.current) coopClientRef.current = new CoopClient();
+  if (!coopClientRef.current) coopClientRef.current = new CoopClient(autoCoop?.playerId);
+  const autoJoinedRef = useRef(false);
   const [coopServerUrl, setCoopServerUrl] = useState(() => defaultCoopServerUrl());
   const [coopConnected, setCoopConnected] = useState(false);
   const [coopLobby, setCoopLobby] = useState<LobbyState | null>(null);
@@ -174,6 +183,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         forceRefresh();
       },
       onPing: (ping) => {
+        audioRef.current?.playPickup();
         setCoopPings((prev) => {
           const next = [...prev.slice(-10), ping];
           const cs = coopStateRef.current;
@@ -184,7 +194,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           return next;
         });
       },
-      onChat: (msg) => setCoopChat((prev) => [...prev.slice(-30), msg]),
+      onChat: (msg) => {
+        audioRef.current?.playUI();
+        setCoopChat((prev) => [...prev.slice(-30), msg]);
+      },
     });
   }, [coopServerUrl, projectCoopToMirror, coopPings, forceRefresh]);
 
@@ -216,6 +229,64 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }, 250);
     return () => window.clearInterval(id);
   }, [coopState]);
+
+  // Seamless Game Night Co-op auto-join when 2–4 players launch Shattered Dungeon together!
+  useEffect(() => {
+    if (!autoCoop || autoJoinedRef.current) return;
+    autoJoinedRef.current = true;
+    const client = coopClientRef.current!;
+    client.connect(coopServerUrl, {
+      onConnect: async () => {
+        setCoopConnected(true);
+        if (autoCoop.isHost) {
+          await client.createRoom(
+            autoCoop.playerName,
+            { seed, difficulty, maxDepth: 25, isPublic: false, roomName: `Room ${autoCoop.roomCode}` },
+            autoCoop.roomCode
+          );
+          client.selectHero(heroClass);
+        } else {
+          // Slight stagger so host creates the room first
+          await new Promise((r) => setTimeout(r, 350));
+          const res = await client.joinRoom(autoCoop.roomCode, autoCoop.playerName, autoCoop.spectator);
+          if (!res.ok) {
+            await client.createRoom(
+              autoCoop.playerName,
+              { seed, difficulty, maxDepth: 25, isPublic: false, roomName: `Room ${autoCoop.roomCode}` },
+              autoCoop.roomCode
+            );
+          }
+          client.selectHero(heroClass);
+        }
+        setModal('coop');
+      },
+      onDisconnect: () => setCoopConnected(false),
+      onLobby: (l) => setCoopLobby(l),
+      onState: (pkt) => {
+        coopStateRef.current = pkt.state;
+        setCoopState(pkt.state);
+        const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
+        engineRef.current = mirror;
+        rendererRef.current?.setEngine(mirror);
+        const allies = pkt.state.heroOrder
+          .filter((id) => id !== client.playerId)
+          .map((id) => pkt.state.heroes[id])
+          .filter(Boolean);
+        rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
+        setModal('none');
+        forceRefresh();
+      },
+      onPing: (ping) => {
+        audioRef.current?.playPickup();
+        setCoopPings((prev) => [...prev.slice(-10), ping]);
+      },
+      onChat: (msg) => {
+        audioRef.current?.playUI();
+        setCoopChat((prev) => [...prev.slice(-30), msg]);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCoop]);
 
   useEffect(() => {
     return () => {
@@ -904,6 +975,36 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-controls">
             {/* Context-sensitive buttons */}
             <div className="spd-action-row">
+              {coopState &&
+                hero &&
+                coopState.heroOrder
+                  .filter((id) => id !== coopClientRef.current!.playerId)
+                  .map((id) => coopState.heroes[id])
+                  .filter((a) => a && a.downed && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 1)
+                  .map((downedAlly) => (
+                    <button
+                      key={downedAlly.id}
+                      className="spd-btn spd-btn-accent"
+                      onClick={() => dispatchCoopOrLocal({ type: 'revive', targetHeroId: downedAlly.id }, () => {})}
+                    >
+                      💖 Revive {downedAlly.playerName}
+                    </button>
+                  ))}
+              {coopState &&
+                hero &&
+                coopState.heroOrder.some((id) => {
+                  const a = coopState.heroes[id];
+                  return (
+                    id !== coopClientRef.current!.playerId &&
+                    a &&
+                    !a.dead &&
+                    Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2
+                  );
+                }) && (
+                  <button className="spd-btn spd-btn-accent" onClick={() => setModal('trade')}>
+                    🤝 Trade
+                  </button>
+                )}
               {onStairs && (
                 <button
                   className="spd-btn spd-btn-accent"
@@ -1195,8 +1296,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onServerUrlChange={setCoopServerUrl}
           connected={coopConnected}
           lobby={coopLobby}
-          defaultRoomCode={roomSlotKey.startsWith('room_') ? roomSlotKey.split('_')[1] : undefined}
+          defaultRoomCode={autoCoop?.roomCode ?? (roomSlotKey.startsWith('room_') ? roomSlotKey.split('_')[1] : undefined)}
           onConnect={connectCoop}
+          onClose={() => setModal('none')}
+        />
+      )}
+      {modal === 'trade' && coopState && hero && (
+        <TradeModal
+          allies={coopState.heroOrder
+            .filter((id) => id !== coopClientRef.current!.playerId)
+            .map((id) => coopState.heroes[id])
+            .filter((a) => a && !a.dead && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2)}
+          items={hero.inventory}
+          onGive={(targetHeroId, itemId) => dispatchCoopOrLocal({ type: 'give_item', targetHeroId, itemId }, () => {})}
           onClose={() => setModal('none')}
         />
       )}

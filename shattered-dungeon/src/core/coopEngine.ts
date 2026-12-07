@@ -877,7 +877,20 @@ export class CoopEngine {
         if (!cloak || (cloak.charges ?? 0) <= 0) return 0;
         cloak.charges = (cloak.charges ?? 1) - 1;
         applyStatus(hero.statuses, 'invisibility', 6, 1, 'cloak');
-        this.addLog(`${hero.playerName} vanished into shadows.`, 'positive');
+        // Co-op Synergy: Rogue Smoke Bomb cloaks adjacent teammates for 2 turns!
+        let cloakedAllies = 0;
+        for (const ally of this.getAliveHeroes()) {
+          if (ally.id !== hero.id && chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1) {
+            applyStatus(ally.statuses, 'invisibility', 2, 1, 'smoke bomb');
+            cloakedAllies++;
+          }
+        }
+        this.addLog(
+          cloakedAllies > 0
+            ? `${hero.playerName} dropped a Smoke Bomb, cloaking ${cloakedAllies} adjacent ally!`
+            : `${hero.playerName} vanished into shadows.`,
+          'positive'
+        );
         return 1;
       }
 
@@ -983,14 +996,31 @@ export class CoopEngine {
         const isBow = item.templateId === 'spirit_bow';
         if (!isBow && (item.charges ?? 0) <= 0) return 0;
 
-        // Cleric Holy Tome can shield an ally OR self!
+        // Cleric Holy Tome: shields targeted ally (or self + ALL allies within 2 tiles!)
         if (item.templateId === 'holy_tome') {
           const ally = this.getHeroAt(cmd.tx, cmd.ty);
           if (ally) {
             item.charges = (item.charges ?? 1) - 1;
             const sh = 6 + hero.level * 2;
             ally.shield = Math.max(ally.shield, sh);
-            this.addLog(`${hero.playerName} blessed ${ally.playerName} with Shield of Light (+${sh})!`, 'positive');
+            if (ally.id === hero.id) {
+              // Co-op Synergy: Self-cast radiates Shield of Light to teammates within 2 tiles!
+              let blessed = 0;
+              for (const mate of this.getAliveHeroes()) {
+                if (mate.id !== hero.id && chebyshev(hero.x, hero.y, mate.x, mate.y) <= 2) {
+                  mate.shield = Math.max(mate.shield, Math.round(sh * 0.75));
+                  blessed++;
+                }
+              }
+              this.addLog(
+                blessed > 0
+                  ? `${hero.playerName} radiated Shield of Light to ${blessed} nearby teammate(s)!`
+                  : `${hero.playerName} blessed themselves with Shield of Light (+${sh})!`,
+                'positive'
+              );
+            } else {
+              this.addLog(`${hero.playerName} blessed ${ally.playerName} with Shield of Light (+${sh})!`, 'positive');
+            }
             return 1;
           }
         }
@@ -1154,24 +1184,36 @@ export class CoopEngine {
       getTile(floor, enemy.x, enemy.y)?.type === TileType.DoorOpen;
 
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
+    // Co-op Synergy: Flanking Bonus (+20% damage when 2+ teammates are adjacent to the same enemy!)
+    const adjacentAllies = this.getAliveHeroes().filter(
+      (h) => h.id !== hero.id && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
+    ).length;
+    const finalDmg =
+      outcome.hit && adjacentAllies > 0
+        ? Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.2))
+        : outcome.damage;
+
     this.events.emit({
       type: 'attack',
       attackerId: hero.id,
       defenderId: enemy.id,
-      damage: outcome.damage,
+      damage: finalDmg,
       hit: outcome.hit,
       surprise: outcome.surprise,
-      crit: outcome.crit,
+      crit: outcome.crit || adjacentAllies > 0,
       x: enemy.x,
       y: enemy.y,
     });
 
     if (outcome.hit) {
-      hero.damageDealt += outcome.damage;
-      this.damageEnemy(enemy, outcome.damage, hero, true);
+      hero.damageDealt += finalDmg;
+      this.damageEnemy(enemy, finalDmg, hero, true);
+      const tags = [outcome.surprise ? 'surprise!' : '', adjacentAllies > 0 ? 'flank +20%!' : '']
+        .filter(Boolean)
+        .join(', ');
       this.addLog(
-        `${hero.playerName} hits ${enemy.name} for ${outcome.damage}${outcome.surprise ? ' (surprise!)' : ''}.`,
-        outcome.surprise ? 'positive' : 'combat'
+        `${hero.playerName} hits ${enemy.name} for ${finalDmg}${tags ? ` (${tags})` : ''}.`,
+        outcome.surprise || adjacentAllies > 0 ? 'positive' : 'combat'
       );
     } else {
       this.addLog(`${hero.playerName} missed ${enemy.name}.`, 'info');

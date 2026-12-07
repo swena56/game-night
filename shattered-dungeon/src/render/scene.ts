@@ -367,8 +367,15 @@ export class DungeonRenderer {
       }
     }
 
-    // Rebuild teammate action intention rings & 3D map pings
+    // Rebuild teammate action intention rings + 3D trajectory arrows & 3D map pings
     this.clearGroup(this.coopGroup);
+
+    const heroLookup = new Map<string, { x: number; y: number; color: string }>();
+    const localHero = this.engine.state.hero;
+    heroLookup.set(localHero.id, { x: localHero.x, y: localHero.y, color: '#38bdf8' });
+    for (const ally of allies) {
+      heroLookup.set(ally.id, { x: ally.x, y: ally.y, color: ally.color });
+    }
 
     for (const intent of Object.values(intents)) {
       if (intent.targetX === undefined || intent.targetY === undefined) continue;
@@ -378,8 +385,36 @@ export class DungeonRenderer {
         new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(intent.targetX, 0.07, intent.targetY);
+      ring.position.set(intent.targetX, 0.08, intent.targetY);
       this.coopGroup.add(ring);
+
+      // 3D trajectory beam + arrowhead from actor to target tile
+      const origin = heroLookup.get(intent.heroId);
+      if (origin && (origin.x !== intent.targetX || origin.y !== intent.targetY)) {
+        const pts = [
+          new THREE.Vector3(origin.x, 0.35, origin.y),
+          new THREE.Vector3(
+            (origin.x + intent.targetX) * 0.5,
+            0.55,
+            (origin.y + intent.targetY) * 0.5
+          ),
+          new THREE.Vector3(intent.targetX, 0.2, intent.targetY),
+        ];
+        const curve = new THREE.QuadraticBezierCurve3(pts[0], pts[1], pts[2]);
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(12));
+        const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 });
+        this.coopGroup.add(new THREE.Line(lineGeo, lineMat));
+
+        const arrow = new THREE.Mesh(
+          new THREE.ConeGeometry(0.11, 0.24, 6),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        arrow.position.set(intent.targetX, 0.22, intent.targetY);
+        const angle = Math.atan2(intent.targetX - origin.x, intent.targetY - origin.y);
+        arrow.rotation.x = Math.PI / 2;
+        arrow.rotation.z = -angle;
+        this.coopGroup.add(arrow);
+      }
     }
 
     const now = Date.now();

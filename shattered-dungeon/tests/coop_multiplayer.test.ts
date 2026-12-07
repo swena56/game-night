@@ -176,4 +176,40 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('activates Co-op Class Synergies: Rogue Smoke Bomb, Cleric Radiant Aura, and Flanking Bonus', () => {
+    const eng = new CoopEngine('SYN1', makeSettings(), [
+      { playerId: 'rog', name: 'Shadow', heroClass: 'rogue' },
+      { playerId: 'clr', name: 'Aurelia', heroClass: 'cleric' },
+    ]);
+
+    const rog = eng.state.heroes['rog'];
+    const clr = eng.state.heroes['clr'];
+
+    // 1. Rogue Smoke Bomb cloaks adjacent Cleric!
+    const smokeRes = eng.handlePlayerCommand('rog', { type: 'activate_cloak' });
+    expect(smokeRes.ok).toBe(true);
+    expect(clr.statuses.some((s) => s.kind === 'invisibility')).toBe(true);
+
+    // 2. Cleric self-cast Holy Tome radiates Shield of Light to nearby Rogue!
+    const tome = clr.inventory.find((i) => i.templateId === 'holy_tome')!;
+    const auraRes = eng.handlePlayerCommand('clr', { type: 'zap_item', itemId: tome.id, tx: clr.x, ty: clr.y });
+    expect(auraRes.ok).toBe(true);
+    expect(rog.shield).toBeGreaterThan(0);
+
+    // 3. Flanking bonus log triggers when both teammates are adjacent to the same enemy
+    const floor = eng.getFloor();
+    const e = floor.enemies[0];
+    e.x = rog.x + 1;
+    e.y = rog.y;
+    clr.x = e.x;
+    clr.y = e.y + 1;
+    e.hp = 50;
+    rog.attackSkill = 40;
+    eng.recomputeAllFOV();
+    eng.updateTurnMode();
+    eng.handlePlayerCommand('rog', { type: 'move', dx: 1, dy: 0 }, { confirm: true });
+    eng.handlePlayerCommand('clr', { type: 'wait' }, { confirm: true });
+    expect(eng.state.log.some((l) => l.text.includes('flank +20%!'))).toBe(true);
+  });
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import type { HeroClass } from '../core/types';
+import type { HeroClass, Item } from '../core/types';
 import { HERO_CLASS_DEFS } from '../core/content';
-import type { CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
+import type { CoopHero, CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
 import type { CoopClient } from '../net/coopClient';
 
 interface CoopLobbyModalProps {
@@ -277,6 +277,65 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
               )}
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const TradeModal: React.FC<{
+  allies: CoopHero[];
+  items: Item[];
+  onGive: (targetHeroId: string, itemId: string) => void;
+  onClose: () => void;
+}> = ({ allies, items, onGive, onClose }) => {
+  const [targetId, setTargetId] = useState<string>(allies[0]?.id ?? '');
+  const tradable = items.filter((i) => !i.cursed && i.templateId !== 'amulet_of_yendor');
+
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="spd-modal-head">
+          <h3>🤝 Trade with Nearby Teammates</h3>
+          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+        </div>
+        {allies.length === 0 ? (
+          <p className="spd-hint-line">Move within 2 tiles of a teammate to trade items.</p>
+        ) : (
+          <>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
+              {allies.map((a) => (
+                <button
+                  key={a.id}
+                  className={`spd-btn ${targetId === a.id ? 'spd-btn-accent' : ''}`}
+                  onClick={() => setTargetId(a.id)}
+                >
+                  <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: a.color }} />
+                  {a.playerName} ({HERO_CLASS_DEFS[a.heroClass].icon})
+                </button>
+              ))}
+            </div>
+            {tradable.length === 0 ? (
+              <p className="spd-hint-line">No tradable items in your backpack.</p>
+            ) : (
+              <div className="spd-inv-grid">
+                {tradable.map((it) => (
+                  <button
+                    key={it.id}
+                    className="spd-item-tile"
+                    onClick={() => {
+                      if (!targetId) return;
+                      onGive(targetId, it.id);
+                      onClose();
+                    }}
+                  >
+                    <strong>{it.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</strong>
+                    <span className="spd-hint-line">Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
