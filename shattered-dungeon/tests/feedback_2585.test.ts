@@ -427,3 +427,50 @@ describe('Feedback #2585 item 9 finding: teleport softlock', () => {
     }
   });
 });
+
+describe('Feedback #2585 item 12: endless depths and heroic classes', () => {
+  it('after a full win the run can carry on into scaling, boss-free endless floors', () => {
+    const eng = new GameEngine({ seed: 'ENDLESS-2585', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    expect(eng.canContinueEndless()).toBe(false);
+    eng.state.status = 'victory';
+    expect(eng.canContinueEndless()).toBe(true);
+    expect(eng.continueEndless()).toBe(true);
+    expect(eng.state.status).toBe('playing');
+    expect(eng.state.currentDepth).toBe(26);
+    expect(eng.state.config.endless).toBe(true);
+    expect(eng.canContinueEndless()).toBe(false);
+    const f26 = eng.getFloor();
+    expect(f26.enemies.some((e) => e.isBoss)).toBe(false);
+    // stairs keep going down, never ending the run in victory
+    eng.state.hero.x = f26.exit.x;
+    eng.state.hero.y = f26.exit.y;
+    expect(eng.useStairs()).toBe(true);
+    expect(eng.state.currentDepth).toBe(27);
+    expect(eng.state.status).toBe('playing');
+    eng.debugJumpFloor(30);
+    expect(eng.getFloor().enemies.some((e) => e.isBoss)).toBe(false);
+  });
+
+  it('ascending or short runs are not offered endless', () => {
+    const short = new GameEngine({ seed: 'E2', difficulty: 'normal', heroClass: 'mage', maxDepth: 10 });
+    short.state.status = 'victory';
+    expect(short.canContinueEndless()).toBe(false);
+    const asc = new GameEngine({ seed: 'E3', difficulty: 'normal', heroClass: 'mage', maxDepth: 25 });
+    asc.state.status = 'victory';
+    asc.state.ascending = true;
+    expect(asc.canContinueEndless()).toBe(false);
+  });
+
+  it('Heroic starts with 3/4 max HP, no potions, and scores ×1.5', () => {
+    const plain = new GameEngine({ seed: 'HERO-2585', difficulty: 'normal', heroClass: 'cleric', maxDepth: 25 });
+    const heroic = new GameEngine({ seed: 'HERO-2585', difficulty: 'normal', heroClass: 'cleric', maxDepth: 25, heroic: true });
+    expect(heroic.state.hero.maxHp).toBe(Math.round(plain.state.hero.maxHp * 0.75));
+    expect(heroic.state.hero.inventory.some((i) => i.category === 'potion')).toBe(false);
+    expect(plain.state.hero.inventory.some((i) => i.category === 'potion')).toBe(true);
+    plain.state.hero.kills = heroic.state.hero.kills = 10;
+    const sync = (e: GameEngine) => (e as unknown as { syncMeta(): void }).syncMeta();
+    sync(plain);
+    sync(heroic);
+    expect(heroic.state.score).toBeGreaterThan(plain.state.score);
+  });
+});

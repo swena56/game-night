@@ -94,9 +94,9 @@ export class GameEngine {
       identified: true,
       hasSeal: classDef.hasSeal,
     });
-    const startInv = classDef.startItems.map((entry) =>
-      createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true })
-    );
+    const startInv = classDef.startItems
+      .map((entry) => createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true }))
+      .filter((it) => !(config.heroic && it.category === 'potion')); // Heroic: no starting potions
     const quickslots: (string | null)[] = [
       startInv[0]?.id ?? null,
       startInv[1]?.id ?? null,
@@ -105,7 +105,7 @@ export class GameEngine {
     ];
 
     const asc = config.ascensionLevel ?? 0;
-    const startMaxHp = asc >= 5 ? 18 : 20;
+    const startMaxHp = Math.round((asc >= 5 ? 18 : 20) * (config.heroic ? 0.75 : 1));
     const hero: Hero = {
       id: 'hero',
       heroClass: classDef.id,
@@ -394,6 +394,17 @@ export class GameEngine {
   private applyChallengesToFloor(floor: DungeonFloor): void {
     const ch = this.state.config.challenges ?? [];
     const asc = this.state.config.ascensionLevel ?? 0;
+    // Endless Depths (#2585 item 12): +10% health and accuracy per floor past 25
+    if (floor.depth > 25) {
+      const k = 1 + 0.1 * (floor.depth - 25);
+      for (const e of floor.enemies) {
+        e.maxHp = Math.round(e.maxHp * k);
+        e.hp = e.maxHp;
+        e.attackSkill = Math.round(e.attackSkill * k);
+        e.minDmg = Math.round(e.minDmg * (1 + 0.05 * (floor.depth - 25)));
+        e.maxDmg = Math.round(e.maxDmg * (1 + 0.05 * (floor.depth - 25)));
+      }
+    }
     for (const e of floor.enemies) {
       if (asc >= 1) {
         e.maxHp = Math.round(e.maxHp * 1.15);
@@ -446,7 +457,7 @@ export class GameEngine {
       );
     const asc = Math.max(0, Math.min(5, this.state.config.ascensionLevel ?? 0));
     const ascMult = ASCENSION_DEFS[asc]?.scoreMult ?? 1.0;
-    this.state.score = Math.round(baseScore * chMult * ascMult);
+    this.state.score = Math.round(baseScore * chMult * ascMult * (this.state.config.heroic ? 1.5 : 1));
   }
 
   public toggleSneak(): boolean {
@@ -3042,6 +3053,38 @@ export class GameEngine {
     this.events.emit({ type: 'floor_changed', depth: clamped });
     this.announcePity();
     this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Endless Depths is offered after a full-length win that didn't ascend (#2585 item 12). */
+  public canContinueEndless(): boolean {
+    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless;
+  }
+
+  /** Carry the run on below the final boss: scaling floors with no end; the run is scored by depth when it ends. */
+  public continueEndless(): boolean {
+    if (!this.canContinueEndless()) return false;
+    this.state.config.endless = true;
+    this.state.config.maxDepth = 999;
+    this.state.status = 'playing';
+    const depth = 26;
+    if (!this.state.floors[depth]) {
+      const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
+      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+      this.applyChallengesToFloor(generated);
+      this.state.floors[depth] = generated;
+    }
+    this.state.currentDepth = depth;
+    const f = this.state.floors[depth];
+    this.state.hero.x = f.entrance.x;
+    this.state.hero.y = f.entrance.y;
+    this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, depth);
+    this.initSchedulerForFloor(f);
+    this.recomputeFOV();
+    this.addLog('🌀 You step past the shattered throne into the Endless Depths. Every floor is deadlier; how far can you go?', 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'floor_changed', depth });
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   public debugRevealFloor(): void {

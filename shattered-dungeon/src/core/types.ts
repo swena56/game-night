@@ -497,6 +497,10 @@ export interface GameConfig {
   maxDepth: number;
   challenges?: ChallengeId[];
   ascensionLevel?: number;
+  /** Heroic class variant (#2585 item 12): unlocked by a win with the class; 3/4 max HP, no starting potions, ×1.5 score. */
+  heroic?: boolean;
+  /** Endless Depths (#2585 item 12): the run carried on past the final boss. */
+  endless?: boolean;
 }
 
 export interface SchedulerEntry {

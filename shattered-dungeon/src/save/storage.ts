@@ -381,3 +381,56 @@ export function clearBonesCache(): void {
     // ignore
   }
 }
+
+/* ---- Ending & replay (#2585 item 12) ---- */
+
+/** Classes the player has won with: each earns a 🏅 badge on the class picker and unlocks its Heroic variant. */
+export function loadClassWins(): string[] {
+  try {
+    const raw = localStorage.getItem('spd_class_wins');
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordClassWin(heroClass: string, heroic = false): string[] {
+  const list = loadClassWins();
+  const keys = heroic ? [heroClass, `${heroClass}:heroic`] : [heroClass];
+  const next = [...list, ...keys.filter((k) => !list.includes(k))];
+  try {
+    localStorage.setItem('spd_class_wins', JSON.stringify(next));
+  } catch {
+    /* storage full or blocked */
+  }
+  return next;
+}
+
+export interface EndlessScoreEntry {
+  depth: number;
+  score: number;
+  heroClass: string;
+  date: string;
+}
+
+/** Endless Depths leaderboard per seed: the five deepest runs, ties broken by score. */
+export function loadEndlessScores(seed: string): EndlessScoreEntry[] {
+  try {
+    const raw = localStorage.getItem(`spd_endless_${seed}`);
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveEndlessScore(seed: string, entry: EndlessScoreEntry): EndlessScoreEntry[] {
+  const top = [...loadEndlessScores(seed), entry].sort((a, b) => b.depth - a.depth || b.score - a.score).slice(0, 5);
+  try {
+    localStorage.setItem(`spd_endless_${seed}`, JSON.stringify(top));
+  } catch {
+    /* storage full or blocked */
+  }
+  return top;
+}

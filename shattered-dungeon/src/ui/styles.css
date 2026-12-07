@@ -1877,3 +1877,6 @@
 /* stairs tally (#2585 item 11) */
 .spd-stairs-tally { margin-left: 8px; font-size: 0.8em; opacity: 0.85; font-weight: 600; }
 .spd-stairs-left { color: #fbbf24; }
+
+/* Endless Depths leaderboard (#2585 item 12) */
+.spd-endless-board { margin: 6px 0 0; padding-left: 20px; font-size: 12px; line-height: 1.6; }

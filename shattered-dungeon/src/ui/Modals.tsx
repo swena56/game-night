@@ -25,6 +25,7 @@ import {
   loadCollectedLore,
   loadDailyScores,
   loadUnlockedAscension,
+  loadClassWins,
   META_UNLOCKS,
   type RunRecord,
   type UserPreferences,
@@ -1203,7 +1204,8 @@ export const HeroSelectModal: React.FC<{
     challenges: ChallengeId[],
     difficulty?: 'normal' | 'hard',
     ascensionLevel?: number,
-    maxDepth?: number
+    maxDepth?: number,
+    heroic?: boolean
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
@@ -1222,6 +1224,9 @@ export const HeroSelectModal: React.FC<{
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
   const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 ? 10 : 25);
+  // Heroic variants (#2585 item 12): a class's win badge unlocks its harder version
+  const classWins = loadClassWins();
+  const [heroicOn, setHeroicOn] = useState(false);
   const maxUnlockedAsc = loadUnlockedAscension();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -1246,21 +1251,33 @@ export const HeroSelectModal: React.FC<{
         <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))' }}>
           {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((id) => {
             const c = HERO_CLASS_DEFS[id];
+            const won = classWins.includes(id);
+            const heroicWon = classWins.includes(`${id}:heroic`);
             return (
               <button
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, selectedDepth);
+                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, selectedDepth, heroicOn && won);
                   onClose();
                 }}
               >
-                <strong>{c.icon} {c.name}</strong>
-                <span className="spd-hint-line">{c.tagline}</span>
+                <strong>
+                  {c.icon} {heroicOn && won ? `Heroic ${c.name}` : c.name}
+                  {won && <span title={heroicWon ? 'Won as Heroic too' : 'Won a run with this class'}> {heroicWon ? '🏆' : '🏅'}</span>}
+                </strong>
+                <span className="spd-hint-line">{heroicOn && !won ? '🔒 Win a run with this class to unlock Heroic' : c.tagline}</span>
               </button>
             );
           })}
         </div>
+
+        {/* Heroic variants (#2585 item 12) */}
+        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+          <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
+          ⚔️ Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
+          {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
+        </label>
 
         {/* Run Length Selector (#2582 item 6) */}
         <div className="spd-inspect-box" style={{ marginTop: 12 }}>

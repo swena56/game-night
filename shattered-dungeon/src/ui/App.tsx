@@ -30,6 +30,9 @@ import {
   savePrefs,
   unlockAchievementIds,
   unlockNextAscension,
+  loadEndlessScores,
+  recordClassWin,
+  saveEndlessScore,
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
@@ -456,6 +459,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (engine.state.hasAmulet) earned.push('yog_slayer');
     if (engine.state.status === 'victory') {
       unlockNextAscension(engine.state.config.ascensionLevel ?? 0);
+      recordClassWin(h.heroClass, !!engine.state.config.heroic); // 🏅 class badge, unlocks Heroic (#2585 item 12)
       if (engine.state.ascending) earned.push('true_ascender');
     }
     if (earned.length > 0) {
@@ -468,6 +472,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
       deleteGameSlot(roomSlotKey).catch(() => {});
+      if (engine.state.config.endless) {
+        saveEndlessScore(engine.state.config.seed, {
+          depth: h.deepestFloor,
+          score: engine.state.score,
+          heroClass: h.heroClass,
+          date: new Date().toISOString().slice(0, 10),
+        });
+      }
       // Save Hero's Remains / Bones Cache on death (#2582 item 8) so the next run can recover one item
       if (engine.state.status === 'dead') {
         const candidates = [
@@ -1147,7 +1159,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     forcedSeed?: string,
     newDifficulty?: 'normal' | 'hard',
     newAscension?: number,
-    newMaxDepth?: number
+    newMaxDepth?: number,
+    newHeroic?: boolean
   ) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
@@ -1164,6 +1177,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       maxDepth: chosenDepth === 10 ? 10 : 25,
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
+      heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
     });
     if (!forcedSeed) {
       fresh.applyMetaPerks(achievements);
@@ -2252,11 +2266,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
-          onSelect={(cls, challenges, diff, ascLvl, nextDepth) => {
+          onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth);
+              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic);
             }
           }}
           onClose={() => setModal('none')}
@@ -2448,7 +2462,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               <div className="spd-summary-stat">
                 <span>Deepest Floor</span>
-                <strong>Floor {state.hero.deepestFloor} / 25</strong>
+                <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : ` / ${state.config.maxDepth}`}</strong>
               </div>
               <div className="spd-summary-stat">
                 <span>Turns Survived</span>
@@ -2475,7 +2489,34 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
             </div>
 
+            {state.config.endless && (
+              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                <strong style={{ fontSize: 13 }}>🌀 Endless Depths: best on seed {state.config.seed}</strong>
+                <ol className="spd-endless-board">
+                  {loadEndlessScores(state.config.seed).map((e, i) => (
+                    <li key={i}>
+                      Floor {e.depth} · {e.score.toLocaleString()} pts · {HERO_CLASS_DEFS[e.heroClass as HeroClass]?.name ?? e.heroClass} · {e.date}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
             <div className="spd-action-row" style={{ justifyContent: 'center', marginTop: 12 }}>
+              {!coopState && eng.canContinueEndless() && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  title="Keep going below the final boss: scaling floors with no end, ranked per seed"
+                  onClick={() => {
+                    eng.continueEndless();
+                    reportedFinishRef.current = false;
+                    setShowEndModal(false);
+                    syncAndSave();
+                  }}
+                >
+                  🌀 Continue into the Endless Depths
+                </button>
+              )}
               <button className="spd-btn spd-btn-accent" onClick={() => handleRestart(state.hero.heroClass)}>
                 ⚔️ Play Again ({classDef.name})
               </button>

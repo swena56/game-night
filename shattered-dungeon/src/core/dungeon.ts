@@ -93,6 +93,7 @@ function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
  */
 export function isBossDepth(depth: number, maxDepth = 25): boolean {
   if (maxDepth === 10) return depth === 3 || depth === 6 || depth === 10;
+  if (depth > 25) return false; // Endless Depths: no bosses past the crown (#2585 item 12)
   return depth % 5 === 0;
 }
 
