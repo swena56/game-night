@@ -474,20 +474,220 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
   return group;
 }
 
+let cachedPoisonMistTex: THREE.CanvasTexture | null = null;
+function getPoisonMistTexture(): THREE.CanvasTexture {
+  if (cachedPoisonMistTex) return cachedPoisonMistTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(132, 238, 72, 0.72)');
+  grad.addColorStop(0.45, 'rgba(74, 200, 62, 0.42)');
+  grad.addColorStop(0.78, 'rgba(34, 130, 48, 0.14)');
+  grad.addColorStop(1, 'rgba(20, 80, 30, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  cachedPoisonMistTex = new THREE.CanvasTexture(c);
+  cachedPoisonMistTex.needsUpdate = true;
+  return cachedPoisonMistTex;
+}
+
+export function createPoisonCloudMesh(seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const tex = getPoisonMistTexture();
+  for (let i = 0; i < 3; i++) {
+    const a = seed * 1.37 + i * 2.1;
+    const ox = Math.sin(a) * 0.34;
+    const oz = Math.cos(a * 1.3) * 0.34;
+    const oy = 0.32 + i * 0.14 + Math.sin(a * 0.7) * 0.06;
+    const scale = 1.05 + (i % 2) * 0.28 + Math.abs(Math.cos(a)) * 0.18;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(ox, oy, oz);
+    sp.scale.set(scale, scale, 1);
+    sp.userData.puffBaseY = oy;
+    sp.userData.puffBaseScale = scale;
+    sp.userData.puffPhase = seed + i * 1.9;
+    g.add(sp);
+  }
+  g.userData.poisonSwirl = seed;
+  return g;
+}
+
+export function createStairsMesh(isDown: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const stoneDark = new THREE.MeshStandardMaterial({ color: 0x3f434a, roughness: 0.9 });
+  const stoneMid = new THREE.MeshStandardMaterial({ color: 0x5c626c, roughness: 0.85 });
+  const stoneLight = new THREE.MeshStandardMaterial({ color: 0x7a828f, roughness: 0.8 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x2b3038, metalness: 0.65, roughness: 0.45 });
+  const accentGlow = new THREE.MeshStandardMaterial({
+    color: isDown ? 0x38bdf8 : 0xfbbf24,
+    emissive: isDown ? 0x0284c7 : 0xb45309,
+    emissiveIntensity: 0.65,
+    roughness: 0.4,
+  });
+
+  // Carved stone stairwell side curbs
+  const leftCurb = new THREE.Mesh(new THREE.BoxGeometry(0.11, isDown ? 0.24 : 0.34, 0.88), stoneDark);
+  leftCurb.position.set(-0.4, isDown ? 0.12 : 0.17, 0);
+  const rightCurb = new THREE.Mesh(new THREE.BoxGeometry(0.11, isDown ? 0.24 : 0.34, 0.88), stoneDark);
+  rightCurb.position.set(0.4, isDown ? 0.12 : 0.17, 0);
+  g.add(leftCurb, rightCurb);
+
+  if (isDown) {
+    // Deep dark stairwell opening at bottom + back stone wall
+    const wellPit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.04, 0.82),
+      new THREE.MeshBasicMaterial({ color: 0x05070b })
+    );
+    wellPit.position.set(0, 0.01, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.26, 0.1), stoneDark);
+    backWall.position.set(0, 0.13, -0.4);
+    g.add(wellPit, backWall);
+
+    // 5 descending carved stone steps
+    for (let s = 0; s < 5; s++) {
+      const h = 0.22 - s * 0.042;
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, Math.max(0.03, h), 0.15),
+        s % 2 === 0 ? stoneLight : stoneMid
+      );
+      step.position.set(0, h / 2 + 0.01, 0.32 - s * 0.155);
+      step.receiveShadow = true;
+      g.add(step);
+    }
+
+    // Subtle glowing rune strip at the bottom descent threshold
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.025, 0.07), accentGlow);
+    strip.position.set(0, 0.04, -0.32);
+    // Iron corner posts
+    for (const sx of [-0.4, 0.4]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.36, 6), iron);
+      post.position.set(sx, 0.28, 0.38);
+      g.add(post);
+    }
+    g.add(strip);
+  } else {
+    // Ascending stone staircase with carved archway pillars at top
+    for (let s = 0; s < 5; s++) {
+      const h = 0.08 + s * 0.075;
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, h, 0.15),
+        s % 2 === 0 ? stoneLight : stoneMid
+      );
+      step.position.set(0, h / 2, 0.32 - s * 0.155);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      g.add(step);
+    }
+    // Stone archway framing the upper exit
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.14), stoneDark);
+    pL.position.set(-0.38, 0.39, -0.36);
+    const pR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.14), stoneDark);
+    pR.position.set(0.38, 0.39, -0.36);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.18), stoneMid);
+    lintel.position.set(0, 0.82, -0.36);
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.09), accentGlow);
+    beacon.position.set(0, 0.42, -0.31);
+    g.add(pL, pR, lintel, beacon);
+  }
+
+  return g;
+}
+
 export function createChestMesh(opened: boolean): THREE.Group {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.75 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.7, roughness: 0.3 });
+  const oak = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.78 });
+  const darkOak = new THREE.MeshStandardMaterial({ color: 0x432512, roughness: 0.88 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3b4252, metalness: 0.65, roughness: 0.4 });
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0x854d0e,
+    emissiveIntensity: 0.25,
+    metalness: 0.8,
+    roughness: 0.25,
+  });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.4), wood);
-  base.position.y = 0.14;
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.14, 0.42), wood);
-  lid.position.set(0, opened ? 0.38 : 0.34, opened ? -0.18 : 0);
-  lid.rotation.x = opened ? -1.1 : 0;
-  const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.06), gold);
-  clasp.position.set(0, 0.26, 0.21);
+  // Main oak chest body + base plinth
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.05, 0.46), darkOak);
+  plinth.position.y = 0.025;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.42), oak);
+  base.position.y = 0.17;
+  base.castShadow = true;
+  base.receiveShadow = true;
 
-  g.add(base, lid, clasp);
+  // Vertical metal reinforcement bands on front/sides
+  for (const bx of [-0.21, 0.21]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.27, 0.44), iron);
+    band.position.set(bx, 0.17, 0);
+    g.add(band);
+  }
+
+  // Ornate golden lockplate & keyhole on front
+  const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.04), gold);
+  lockPlate.position.set(0, 0.26, 0.215);
+  const keyhole = new THREE.Mesh(
+    new THREE.BoxGeometry(0.03, 0.055, 0.048),
+    new THREE.MeshBasicMaterial({ color: 0x111317 })
+  );
+  keyhole.position.set(0, 0.255, 0.218);
+
+  // Arched barrel lid pivoted cleanly at rear hinge
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, 0.3, -0.21);
+  const lidFlat = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.07, 0.44), oak);
+  lidFlat.position.set(0, 0.035, 0.21);
+  const lidArch = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.21, 0.21, 0.63, 10, 1, false, 0, Math.PI),
+    oak
+  );
+  lidArch.rotation.z = Math.PI / 2;
+  lidArch.rotation.y = Math.PI / 2;
+  lidArch.position.set(0, 0.065, 0.21);
+  lidPivot.add(lidFlat, lidArch);
+
+  for (const bx of [-0.21, 0.21]) {
+    const lidBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.22, 0.06, 10, 1, false, 0, Math.PI),
+      gold
+    );
+    lidBand.rotation.z = Math.PI / 2;
+    lidBand.rotation.y = Math.PI / 2;
+    lidBand.position.set(bx, 0.065, 0.21);
+    lidPivot.add(lidBand);
+  }
+
+  if (opened) {
+    lidPivot.rotation.x = -1.25;
+    // Dark interior + glittering gold coin & gem pile
+    const interior = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.04, 0.34),
+      new THREE.MeshBasicMaterial({ color: 0x140d08 })
+    );
+    interior.position.set(0, 0.295, 0);
+    const coinMound = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), gold);
+    coinMound.scale.set(1.3, 0.45, 0.85);
+    coinMound.position.set(0, 0.3, 0);
+    const ruby = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.055, 0),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.7 })
+    );
+    ruby.position.set(-0.11, 0.35, 0.04);
+    const emerald = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.05, 0),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.7 })
+    );
+    emerald.position.set(0.12, 0.34, -0.02);
+    g.add(interior, coinMound, ruby, emerald);
+  }
+
+  g.add(plinth, base, lockPlate, keyhole, lidPivot);
   return g;
 }
 

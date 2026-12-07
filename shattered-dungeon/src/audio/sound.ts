@@ -265,16 +265,93 @@ export class DungeonAudio {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+
+    // 1. Crisp iron latch click
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(620, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(190, now + 0.032);
+    clickGain.gain.setValueAtTime(0.11 * vol, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    clickOsc.connect(clickGain).connect(ctx.destination);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.04);
+
+    // 2. Warm low-pass filtered wooden hinge creak
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(340, now + 0.025);
+    filter.frequency.linearRampToValueAtTime(520, now + 0.14);
+    filter.frequency.linearRampToValueAtTime(280, now + 0.24);
+    filter.Q.value = 3.2;
+    filter.connect(ctx.destination);
+
+    const woodOsc = ctx.createOscillator();
+    const woodGain = ctx.createGain();
+    woodOsc.type = 'sawtooth';
+    woodOsc.frequency.setValueAtTime(98, now + 0.025);
+    woodOsc.frequency.linearRampToValueAtTime(132, now + 0.11);
+    woodOsc.frequency.linearRampToValueAtTime(86, now + 0.23);
+
+    woodGain.gain.setValueAtTime(0.0001, now + 0.025);
+    woodGain.gain.linearRampToValueAtTime(0.08 * vol, now + 0.06);
+    woodGain.gain.linearRampToValueAtTime(0.045 * vol, now + 0.15);
+    woodGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+
+    woodOsc.connect(woodGain).connect(filter);
+    woodOsc.start(now + 0.025);
+    woodOsc.stop(now + 0.26);
+  }
+
+  public playBleedTick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(120, now);
-    osc.frequency.linearRampToValueAtTime(185, now + 0.14);
-    gain.gain.setValueAtTime(0.08 * this.settings.sfxVolume, now);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.14);
+    gain.gain.setValueAtTime(0.14 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.16);
+  }
+
+  public playDeath(isHero = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    if (isHero) {
+      const notes = [246.94, 220.0, 185.0, 130.81];
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.12;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.16 * vol, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      });
+    } else {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+      gain.gain.setValueAtTime(0.16 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
   }
 
   public playPickup(): void {

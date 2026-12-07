@@ -185,6 +185,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         aud.playLevelUp();
       } else if (ev.type === 'boss_telegraph') {
         aud.playBossTelegraph();
+      } else if (ev.type === 'damage' && (ev.source || '').toLowerCase().includes('bleed')) {
+        aud.playBleedTick();
+      } else if (ev.type === 'death') {
+        aud.playDeath(ev.isHero);
       }
     }
   }, []);
@@ -418,6 +422,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           aud.playLevelUp();
         } else if (ev.type === 'boss_telegraph') {
           aud.playBossTelegraph();
+        } else if (ev.type === 'damage' && (ev.source || '').toLowerCase().includes('bleed')) {
+          aud.playBleedTick();
+        } else if (ev.type === 'death') {
+          aud.playDeath(ev.isHero);
         } else if (ev.type === 'state_updated') {
           forceRefresh();
         }
@@ -809,14 +817,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearInterval(id);
   }, [modal, syncAndSave]);
 
-  // Auto-scroll combat log & sync regional background music
+  // Auto-scroll combat log reliably after React commits new lines & sync regional music
+  const lastLogId = engineRef.current?.state.log[engineRef.current.state.log.length - 1]?.id ?? 0;
   useEffect(() => {
-    if (logBoxRef.current) {
-      logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
-    }
+    const scrollToBottom = () => {
+      if (logBoxRef.current) {
+        logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
+      }
+    };
+    scrollToBottom();
+    const raf = requestAnimationFrame(scrollToBottom);
     const r = engineRef.current?.getFloor().region;
     if (r) audioRef.current?.setRegion(r);
-  }, [tick]);
+    return () => cancelAnimationFrame(raf);
+  }, [tick, lastLogId]);
 
   const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[]) => {
     stopAutoWalk();
@@ -853,9 +867,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
   const tome = hero?.inventory.find((i) => i.templateId === 'holy_tome') ?? null;
 
+  const isBleeding = Boolean(hero?.statuses.some((s) => s.kind === 'bleeding'));
+  const isDead = state?.status === 'dead';
+
   return (
     <div className="spd-root">
       <div ref={viewportRef} className="spd-viewport" />
+
+      {/* Crimson edge vignette when bleeding or slain */}
+      {(isBleeding || isDead) && (
+        <div
+          className={`spd-bleed-vignette ${isDead ? 'spd-vignette-dead' : ''}`}
+          aria-hidden="true"
+        />
+      )}
 
       {/* 3D-projected floating combat numbers */}
       <div className="spd-floaters">

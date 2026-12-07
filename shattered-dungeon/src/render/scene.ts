@@ -17,9 +17,11 @@ import {
   createGroundItemMesh,
   createHeroModel,
   createIronBarsMesh,
+  createPoisonCloudMesh,
   createPylonMesh,
   createSadGhostMesh,
   createSlashArcMesh,
+  createStairsMesh,
   createStatueMesh,
   type ActorVisual,
 } from './models';
@@ -154,6 +156,9 @@ export class DungeonRenderer {
   private projectiles: ProjectileAnim[] = [];
   private particles: Particle[] = [];
   private slashes: SlashAnim[] = [];
+  private dyingActors: { root: THREE.Group; body: THREE.Group; baseScale: number; age: number; duration: number; fallDir: number }[] = [];
+  private bleedDripAccum = 0;
+  private heroDeathProgress = 0;
   private ambientMotes: AmbientMote[] = [];
   private floaters: FloatingText[] = [];
   private floaterSeq = 1;
@@ -708,15 +713,70 @@ export class DungeonRenderer {
         }
         break;
       }
+      case 'damage': {
+        const src = (ev.source || '').toLowerCase();
+        const isBleed = src.includes('bleed');
+        const isPoison = src.includes('poison') || src.includes('toxic') || src.includes('corros') || src.includes('caustic');
+        const isBurn = src.includes('burn') || src.includes('fire') || src.includes('lava');
+        const isEnv = isBleed || isPoison || isBurn || src.includes('trap') || src.includes('fall') || src.includes('starv');
+        if (isEnv) {
+          const target = ev.targetId === this.engine.state.hero.id || ev.targetId === 'hero'
+            ? this.heroVisual
+            : this.enemyVisuals.get(ev.targetId) ?? this.allyVisuals.get(ev.targetId);
+          if (target) target.hitFlash = 0.85;
+          if (isBleed) {
+            this.addFloater(`-${ev.amount} 🩸`, '#ef4444', ev.x, 1.05, ev.y);
+            this.spawnBurst(ev.x, 0.45, ev.y, 0xdc2626, 10);
+            if (ev.targetId === this.engine.state.hero.id || ev.targetId === 'hero') {
+              this.shakeTime = Math.max(this.shakeTime, 0.14);
+              this.shakeIntensity = Math.max(this.shakeIntensity, 0.08);
+            }
+          } else if (isPoison) {
+            this.addFloater(`-${ev.amount} ☠`, '#c084fc', ev.x, 1.02, ev.y);
+            this.spawnBurst(ev.x, 0.45, ev.y, 0x4ade80, 7);
+          } else if (isBurn) {
+            this.addFloater(`-${ev.amount} 🔥`, '#f97316', ev.x, 1.02, ev.y);
+            this.spawnBurst(ev.x, 0.48, ev.y, 0xf97316, 8);
+          } else {
+            this.addFloater(`-${ev.amount}`, '#f87171', ev.x, 1.0, ev.y);
+            this.spawnBurst(ev.x, 0.45, ev.y, 0xef4444, 6);
+          }
+        }
+        break;
+      }
       case 'heal':
         this.addFloater(`+${ev.amount}`, '#4ade80', ev.x, 1.0, ev.y);
         this.spawnBurst(ev.x, 0.5, ev.y, 0x4ade80, 6);
         break;
       case 'death':
-        this.spawnBurst(ev.x, 0.4, ev.y, ev.isBoss ? 0x39ff14 : 0xdc2626, ev.isBoss ? 24 : 12);
-        if (ev.isBoss) {
-          this.shakeTime = 0.45;
-          this.shakeIntensity = 0.32;
+        this.spawnBurst(ev.x, 0.4, ev.y, ev.isBoss ? 0x39ff14 : 0xdc2626, ev.isBoss ? 26 : 14);
+        this.spawnBurst(ev.x, 0.35, ev.y, 0x1e293b, 8);
+        if (ev.isHero) {
+          this.shakeTime = 0.42;
+          this.shakeIntensity = 0.24;
+        } else {
+          // Detach enemy visual into dyingActors for a smooth 3D topple & fade-out death animation
+          const dyingVis = this.enemyVisuals.get(ev.actorId);
+          if (dyingVis) {
+            this.enemyVisuals.delete(ev.actorId);
+            this.actorPositions.delete(ev.actorId);
+            if (dyingVis.hpBarBg) dyingVis.hpBarBg.visible = false;
+            if (dyingVis.statusRing) dyingVis.statusRing.visible = false;
+            if (dyingVis.sleepSprite) dyingVis.sleepSprite.visible = false;
+            if (dyingVis.telegraphRing) dyingVis.telegraphRing.visible = false;
+            this.dyingActors.push({
+              root: dyingVis.root,
+              body: dyingVis.body,
+              baseScale: dyingVis.baseScale,
+              age: 0,
+              duration: (ev.isBoss ? 1.05 : 0.65) / Math.min(2.5, this.animSpeed),
+              fallDir: Math.random() < 0.5 ? 1 : -1,
+            });
+          }
+          if (ev.isBoss) {
+            this.shakeTime = 0.45;
+            this.shakeIntensity = 0.32;
+          }
         }
         break;
       case 'projectile': {
@@ -1093,7 +1153,6 @@ export class DungeonRenderer {
     const grassGeo = new THREE.ConeGeometry(0.14, 0.56, 4);
     const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f8f46, roughness: 0.9 });
     const fireMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 });
-    const gasMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.34, depthWrite: false });
 
     for (let y = 0; y < floor.height; y++) {
       for (let x = 0; x < floor.width; x++) {
@@ -1143,17 +1202,9 @@ export class DungeonRenderer {
             this.propsGroup.add(blade);
           }
         } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
-          const isDown = cell.type === TileType.StairsDown;
-          const stairMat = new THREE.MeshStandardMaterial({
-            color: isDown ? 0x38bdf8 : 0xeab308,
-            emissive: isDown ? 0x0284c7 : 0x854d0e,
-            emissiveIntensity: 0.45,
-          });
-          for (let s = 0; s < 3; s++) {
-            const step = new THREE.Mesh(new THREE.BoxGeometry(0.74 - s * 0.14, 0.1, 0.24), stairMat);
-            step.position.set(x, 0.05 + (isDown ? (2 - s) * 0.07 : s * 0.09), y - 0.22 + s * 0.22);
-            this.propsGroup.add(step);
-          }
+          const stairs = createStairsMesh(cell.type === TileType.StairsDown);
+          stairs.position.set(x, 0, y);
+          this.propsGroup.add(stairs);
         } else if (cell.type === TileType.AlchemyPot) {
           const pot = createAlchemyPotMesh();
           pot.position.set(x, 0, y);
@@ -1199,8 +1250,8 @@ export class DungeonRenderer {
           this.propsGroup.add(flame);
         }
         if (cell.visible && cell.toxicGas > 0.5) {
-          const cloud = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), gasMat);
-          cloud.position.set(x, 0.45, y);
+          const cloud = createPoisonCloudMesh(x * 7 + y);
+          cloud.position.set(x, 0, y);
           this.propsGroup.add(cloud);
         }
       }
@@ -1345,6 +1396,9 @@ export class DungeonRenderer {
       if (s.kind === 'burning') return 0xf97316;
     }
     for (const s of statuses) {
+      if (s.kind === 'bleeding') return 0xdc2626;
+    }
+    for (const s of statuses) {
       if (s.kind === 'poison' || s.kind === 'corrosion') return 0x4ade80;
     }
     for (const s of statuses) {
@@ -1354,7 +1408,7 @@ export class DungeonRenderer {
       if (s.kind === 'slow' || s.kind === 'crippled') return 0x38bdf8;
     }
     for (const s of statuses) {
-      if (s.kind === 'terror' || s.kind === 'vulnerable' || s.kind === 'blindness' || s.kind === 'weakness' || s.kind === 'bleeding') {
+      if (s.kind === 'terror' || s.kind === 'vulnerable' || s.kind === 'blindness' || s.kind === 'weakness') {
         return 0xa855f7;
       }
     }
@@ -1463,11 +1517,61 @@ export class DungeonRenderer {
     };
 
     updateActor(this.engine.state.hero.id, this.heroVisual);
+    // Hero death topple animation when slain
+    const heroDead = this.engine.state.hero.hp <= 0 || this.engine.state.status === 'dead';
+    if (heroDead) {
+      this.heroDeathProgress = Math.min(1, this.heroDeathProgress + dt * 2.6);
+      const ease = 1 - Math.pow(1 - this.heroDeathProgress, 3);
+      this.heroVisual.body.rotation.z = ease * (Math.PI / 2.05);
+      this.heroVisual.body.position.y = -ease * 0.14;
+    } else if (this.heroDeathProgress > 0) {
+      this.heroDeathProgress = 0;
+      this.heroVisual.body.rotation.z = 0;
+    }
+
     for (const [id, vis] of this.allyVisuals.entries()) {
       updateActor(id, vis);
     }
     for (const [id, vis] of this.enemyVisuals.entries()) {
       updateActor(id, vis);
+    }
+
+    // Dying enemy topple & fade-out animations
+    for (let i = this.dyingActors.length - 1; i >= 0; i--) {
+      const da = this.dyingActors[i];
+      da.age += dt;
+      const p = Math.min(1, da.age / da.duration);
+      const ease = 1 - Math.pow(1 - p, 3);
+      da.body.rotation.z = da.fallDir * ease * (Math.PI / 2);
+      da.body.position.y = -ease * 0.18;
+      if (p > 0.55) {
+        const shrink = Math.max(0.01, 1 - (p - 0.55) / 0.45);
+        da.body.scale.setScalar(da.baseScale * shrink);
+      }
+      if (p >= 1) {
+        this.actorsGroup.remove(da.root);
+        this.dyingActors.splice(i, 1);
+      }
+    }
+
+    // Periodic crimson blood droplet drips on bleeding actors
+    this.bleedDripAccum += dt;
+    if (this.bleedDripAccum >= 0.42) {
+      this.bleedDripAccum = 0;
+      const h = this.engine.state.hero;
+      if (h.hp > 0 && h.statuses.some((s) => s.kind === 'bleeding')) {
+        const hp = this.heroVisual.root.position;
+        this.spawnBurst(hp.x, 0.38, hp.z, 0xdc2626, 2);
+      }
+      const fl = this.engine.getFloor();
+      for (const e of fl.enemies) {
+        if (e.hp > 0 && e.statuses.some((s) => s.kind === 'bleeding')) {
+          const evis = this.enemyVisuals.get(e.id);
+          if (evis && evis.root.visible) {
+            this.spawnBurst(evis.root.position.x, 0.35, evis.root.position.z, 0xdc2626, 2);
+          }
+        }
+      }
     }
 
     // Hero light & directional shadow frustum track hero smoothly
@@ -1548,7 +1652,7 @@ export class DungeonRenderer {
       t.flame.scale.setScalar(1 + f * 0.35);
     }
 
-    // Animate props (bobbing items, swaying grass, flickering fire)
+    // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
         child.position.y = 0.05 + Math.sin(this.elapsed * 3.5 + child.userData.bob) * 0.06;
@@ -1557,6 +1661,16 @@ export class DungeonRenderer {
         child.rotation.z = Math.sin(this.elapsed * 2.4 + child.userData.sway) * 0.12;
       } else if (child.userData.flicker !== undefined) {
         child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;
+      } else if (child.userData.poisonSwirl !== undefined) {
+        child.rotation.y += dt * 0.55;
+        for (const puff of child.children) {
+          const ph = puff.userData.puffPhase ?? 0;
+          const by = puff.userData.puffBaseY ?? 0.45;
+          const bs = puff.userData.puffBaseScale ?? 0.65;
+          puff.position.y = by + Math.sin(this.elapsed * 1.9 + ph) * 0.09;
+          const sc = bs * (0.9 + Math.sin(this.elapsed * 1.4 + ph) * 0.14);
+          puff.scale.set(sc, sc, 1);
+        }
       }
     }
 
