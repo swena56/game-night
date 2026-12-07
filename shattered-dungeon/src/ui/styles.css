@@ -1952,3 +1952,73 @@
   flex-wrap: wrap;
 }
 .spd-confirm-actions .spd-btn { min-height: 44px; }
+
+/* Pause menu (Esc with nothing open) */
+.spd-pause { width: min(380px, 94%); }
+.spd-pause-sub { margin: 0 0 12px; }
+.spd-pause-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.spd-pause-list .spd-btn {
+  min-height: 44px;
+  justify-content: center;
+  font-size: 14px;
+}
+.spd-ctx-tip { border-color: #d6a850; }
+
+/* Keyboard / gamepad focus: always visible inside windows */
+.spd-modal :focus-visible,
+.spd-tip-card :focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+body.spd-pad-active .spd-modal :focus,
+body.spd-pad-active .spd-tip-card :focus {
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
+}
+.spd-pad-hints {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 70;
+  background: rgba(12, 10, 8, 0.85);
+  border: 1px solid #57534e;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: #e7e5e4;
+  pointer-events: none;
+  display: flex;
+  gap: 12px;
+}
+.spd-pad-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-weight: 800;
+  font-size: 11px;
+  margin-right: 4px;
+  color: #111;
+}
+.spd-pad-a { background: #4ade80; }
+.spd-pad-b { background: #f87171; }
+.spd-pad-start { background: #e7e5e4; border-radius: 4px; width: auto; padding: 0 4px; }
+
+/* Settings: key rebinding */
+.spd-settings-keys summary { cursor: pointer; font-size: 13px; padding: 6px 0; min-height: 32px; }
+.spd-rebind { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 6px; }
+.spd-rebind-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.spd-rebind-row .spd-btn { min-width: 110px; justify-content: center; }

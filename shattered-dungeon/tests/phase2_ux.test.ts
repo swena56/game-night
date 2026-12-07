@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { GameEngine } from '../src/core/engine';
+import { TileType } from '../src/core/types';
+import { actionForKey, helpRows, isReservedKey, KEY_ACTIONS, keysFor, moveForKey } from '../src/ui/keymap';
+import { CONTEXT_TIPS, nextContextTip } from '../src/ui/contextTips';
+import { createItemFromTemplate } from '../src/core/content';
+
+describe('Phase 2: one key table drives keys and help', () => {
+  it('maps the default keys, either case', () => {
+    expect(actionForKey('F')).toBe('search');
+    expect(actionForKey('f')).toBe('search');
+    expect(actionForKey(' ')).toBe('wait');
+    expect(actionForKey('.')).toBe('wait');
+    expect(actionForKey('z')).toBe('sneak');
+    expect(actionForKey('h')).toBe('heroStats');
+    expect(actionForKey('c')).toBe('recenter');
+    expect(actionForKey('Enter')).toBe('stairs');
+    expect(moveForKey('W')).toEqual([0, -1]);
+    expect(moveForKey('7')).toEqual([-1, -1]);
+  });
+
+  it('honours rebinds and keeps help in step', () => {
+    const binds = { search: ['g'] };
+    expect(actionForKey('g', binds)).toBe('search');
+    expect(actionForKey('f', binds)).toBe(null);
+    const searchRow = helpRows(binds).find(([, d]) => d.startsWith('Search'));
+    expect(searchRow?.[0]).toBe('G');
+    // help can't be rebound away
+    expect(keysFor('help', { help: ['p'] } as never)).toEqual(['?']);
+  });
+
+  it('lists every action once in help, with no key on two actions by default', () => {
+    const rows = helpRows();
+    for (const a of KEY_ACTIONS) expect(rows.some(([, d]) => d === a.help)).toBe(true);
+    const all = KEY_ACTIONS.flatMap((a) => keysFor(a.id));
+    expect(new Set(all).size).toBe(all.length);
+    for (const k of all) expect(moveForKey(k)).toBe(null);
+  });
+
+  it('reserves movement keys', () => {
+    expect(isReservedKey('w')).toBe(true);
+    expect(isReservedKey('ArrowLeft')).toBe(true);
+    expect(isReservedKey('Escape')).toBe(true);
+    expect(isReservedKey('g')).toBe(false);
+  });
+});
+
+describe('Phase 2: contextual tips', () => {
+  const run = () => new GameEngine({ seed: 'TIPS-1', difficulty: 'normal', heroClass: 'rogue', maxDepth: 10 });
+
+  it('shows the unknown-potion tip once an unidentified potion is carried', () => {
+    const eng = run();
+    const ids = CONTEXT_TIPS.map((t) => t.id).filter((id) => id !== 'unknown_potion');
+    eng.state.hero.inventory = eng.state.hero.inventory.filter((i) => i.category !== 'potion' && i.category !== 'scroll');
+    expect(nextContextTip(eng.state, ids)).toBe(null);
+    const potion = createItemFromTemplate('potion_frost', 'tip-p');
+    eng.state.identifiedTemplates = eng.state.identifiedTemplates.filter((t) => t !== 'potion_frost');
+    eng.state.hero.inventory.push(potion);
+    expect(nextContextTip(eng.state, ids)?.id).toBe('unknown_potion');
+    expect(nextContextTip(eng.state, [...ids, 'unknown_potion'])).toBe(null);
+  });
+
+  it('fires the trap tip for a visible revealed trap, and never after the run ends', () => {
+    const eng = run();
+    const seen = CONTEXT_TIPS.map((t) => t.id).filter((id) => id !== 'trap_seen');
+    const f = eng.getFloor();
+    const cell = f.tiles.find((c) => c.visible && c.type === TileType.Floor)!;
+    cell.type = TileType.TrapRevealed;
+    expect(nextContextTip(eng.state, seen)?.id).toBe('trap_seen');
+    eng.state.status = 'dead';
+    expect(nextContextTip(eng.state, seen)).toBe(null);
+  });
+});

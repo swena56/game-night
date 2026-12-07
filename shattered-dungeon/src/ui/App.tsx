@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { isDebugHost } from './debugHost';
+import { actionForKey, moveForKey } from './keymap';
+import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
+import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item } from '../core/types';
 import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
@@ -101,7 +104,7 @@ export interface ShatteredAppProps {
   }) => void;
 }
 
-type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'coop' | 'trade';
+type ActiveModal = 'pause' | 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -190,6 +193,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [rootSize, setRootSize] = useState<{ w: number; h: number }>({ w: 1280, h: 800 });
   const [mapOpen, setMapOpen] = useState(false);
   const tipOpenRef = useRef(false);
+  const [abandonAsk, setAbandonAsk] = useState<{ className: string; depth: number; level: number; onOk: () => void } | null>(null);
+  /** A one-shot "first time you see X" tip (Phase 2 onboarding). */
+  const [ctxTip, setCtxTip] = useState<ContextTip | null>(null);
+  // Live copies for the key/gamepad handlers, so Esc can close exactly one layer
+  const abandonAskRef = useRef(abandonAsk);
+  abandonAskRef.current = abandonAsk;
+  const ctxTipRef = useRef(ctxTip);
+  ctxTipRef.current = ctxTip;
+  const targetModeRef = useRef(targetMode);
+  targetModeRef.current = targetMode;
+  const mapOpenRef = useRef(mapOpen);
+  mapOpenRef.current = mapOpen;
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   const [hpFlash, setHpFlash] = useState(false);
   const prevHpRef = useRef<number | null>(null);
   const [tipIndex, setTipIndex] = useState<number>(() => {
@@ -888,40 +907,75 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       if (photoModeRef.current && e.key !== 'Escape') return;
       if (e.key === 'Escape') {
+        // One layer at a time: photo mode, confirm, tip, aiming, map, menu, window; with nothing open, pause.
+        stopAutoWalk();
         if (photoModeRef.current) {
           setPhotoModeOn(false);
+          return;
+        }
+        if (abandonAskRef.current) {
+          setAbandonAsk(null);
           return;
         }
         if (tipOpenRef.current) {
           setTipIndex(-1);
           try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
+          return;
         }
-        setMapOpen(false);
-        setModal('none');
-        setTargetMode(null);
-        stopAutoWalk();
+        if (ctxTipRef.current) {
+          setCtxTip(null);
+          return;
+        }
+        if (targetModeRef.current) {
+          setTargetMode(null);
+          return;
+        }
+        if (mapOpenRef.current) {
+          setMapOpen(false);
+          return;
+        }
+        if (menuOpenRef.current) {
+          setMenuOpen(false);
+          return;
+        }
+        if (modal !== 'none') {
+          setModal('none');
+          return;
+        }
+        setModal('pause');
         return;
       }
-      if (modal !== 'none') return;
+      if (modal !== 'none' || abandonAskRef.current) return;
 
-      if (e.key === 'q' || e.key === 'Q') {
+      const binds = prefsRef.current.keyBindings;
+      const action = actionForKey(e.key, binds);
+      if (action === 'rotateLeft') {
         rendererRef.current?.rotateBy(-Math.PI / 2);
         return;
       }
-      if (e.key === 'e' || e.key === 'E') {
+      if (action === 'rotateRight') {
         rendererRef.current?.rotateBy(Math.PI / 2);
         return;
       }
-      if (e.key === 'i' || e.key === 'I') {
+      if (action === 'inventory') {
         setModal('inventory');
         return;
       }
-      if (e.key === 'j' || e.key === 'J') {
+      if (action === 'journal') {
         setModal('journal');
         return;
       }
-      if (e.key === 'c' || e.key === 'C') {
+      if (action === 'heroStats') {
+        setModal('hero');
+        return;
+      }
+      if (action === 'recenter') {
         rendererRef.current?.recenter();
+        return;
+      }
+      if (action === 'help') {
+        e.preventDefault();
+        setModal('shortcuts');
         return;
       }
 
@@ -959,50 +1013,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
       }
 
-      const moveMap: Record<string, [number, number]> = {
-        ArrowUp: [0, -1],
-        w: [0, -1],
-        W: [0, -1],
-        ArrowDown: [0, 1],
-        s: [0, 1],
-        S: [0, 1],
-        ArrowLeft: [-1, 0],
-        a: [-1, 0],
-        A: [-1, 0],
-        ArrowRight: [1, 0],
-        d: [1, 0],
-        D: [1, 0],
-        '7': [-1, -1],
-        '8': [0, -1],
-        '9': [1, -1],
-        '4': [-1, 0],
-        '6': [1, 0],
-        '1': [-1, 1],
-        '2': [0, 1],
-        '3': [1, 1],
-      };
+      const step = moveForKey(e.key, binds);
 
-      if (moveMap[e.key]) {
+      if (step) {
         e.preventDefault();
         stopAutoWalk();
-        const [dx, dy] = moveMap[e.key];
+        const [dx, dy] = step;
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
-      } else if (e.key === ' ' || e.key === '5') {
+      } else if (action === 'wait') {
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
-      } else if (e.key === 'f' || e.key === 'F') {
+      } else if (action === 'search') {
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
-      } else if (e.key === 'r' || e.key === 'R') {
+      } else if (action === 'rest') {
         e.preventDefault();
         stopAutoWalk();
         if (!coopStateRef.current) {
           eng.restUntilHealed();
           syncAndSave();
         }
-      } else if (e.key === 'x' || e.key === 'X') {
+      } else if (action === 'autoExplore') {
         e.preventDefault();
         stopAutoWalk();
         const target = eng.findAutoExploreTarget();
@@ -1010,7 +1043,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const path = eng.planPathTo(target.x, target.y);
           if (path.length > 0) startAutoWalk(path);
         }
-      } else if (e.key === 'k' || e.key === 'K') {
+      } else if (action === 'kick') {
         e.preventDefault();
         stopAutoWalk();
         if (coopStateRef.current) {
@@ -1025,24 +1058,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             setTargetMode({ kind: 'kick' });
           }
         }
-      } else if (e.key === 'v' || e.key === 'V') {
+      } else if (action === 'closeDoor') {
         e.preventDefault();
         stopAutoWalk();
         if (!coopStateRef.current) {
           eng.closeDoor();
           syncAndSave();
         }
-      } else if (e.key === 'z' || e.key === 'Z') {
+      } else if (action === 'sneak') {
         e.preventDefault();
         stopAutoWalk();
         if (!coopStateRef.current) {
           eng.toggleSneak();
           syncAndSave();
         }
-      } else if (e.key === '?') {
-        e.preventDefault();
-        setModal((m) => (m === 'shortcuts' ? 'none' : 'shortcuts'));
-      } else if (e.key === 'Enter' || e.key === '>' || e.key === '<') {
+      } else if (action === 'stairs') {
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
@@ -1052,6 +1082,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modal, stopAutoWalk, syncAndSave]);
+
+  // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
+  useEffect(() => {
+    if (!prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
+    const eng = engineRef.current;
+    const st = eng?.state;
+    if (!eng || !st) return;
+    // never interrupt a fight: wait until no awake foe is in view
+    if (eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
+    const next = nextContextTip(st, loadSeenContextTips());
+    if (next) {
+      markContextTipSeen(next.id);
+      setCtxTip(next);
+    }
+  }, [tick, prefs.contextTips, ctxTip, coopState, modal]);
 
   // Danger confirms follow the setting on whichever engine is current (new runs, restores and co-op mirrors too)
   useEffect(() => {
@@ -1067,10 +1112,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
     audioRef.current?.setSettings({
       muted,
-      sfxVolume: prefs.sfxVolume,
-      musicVolume: prefs.musicVolume,
-      ambienceVolume: prefs.ambienceVolume,
-      uiVolume: prefs.uiVolume,
+      sfxVolume: prefs.sfxVolume * (prefs.masterVolume ?? 1),
+      musicVolume: prefs.musicVolume * (prefs.masterVolume ?? 1),
+      ambienceVolume: prefs.ambienceVolume * (prefs.masterVolume ?? 1),
+      uiVolume: prefs.uiVolume * (prefs.masterVolume ?? 1),
     });
   }, [prefs, muted]);
 
@@ -1120,53 +1165,134 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     prevHpRef.current = h.hp;
   }, [tick, prefs.reduceMotion]);
 
-  // Gamepad polling (left stick / D-pad movement, A wait/stairs, B search, X bag, LB/RB rotate)
+  // Windows: focus the top one when it opens, keep Tab inside it, hand focus back when it closes
+  const windowOpen = modal !== 'none' || !!abandonAsk || !!ctxTip;
   useEffect(() => {
-    let lastPadAct = 0;
-    const id = window.setInterval(() => {
-      if (modal !== 'none' || typeof navigator === 'undefined' || !navigator.getGamepads) return;
-      const pads = navigator.getGamepads();
-      const pad = pads?.[0];
-      if (!pad) return;
-      const now = performance.now();
-      if (now - lastPadAct < 190) return;
-      const eng = engineRef.current;
-      if (!eng || eng.state.status !== 'playing') return;
+    if (!windowOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    const raf = requestAnimationFrame(() => {
+      const top = topDialog(rootRef.current);
+      if (top) enterDialog(top);
+    });
+    const onTab = (e: KeyboardEvent) => {
+      const top = topDialog(rootRef.current);
+      if (top) trapTab(top, e);
+    };
+    window.addEventListener('keydown', onTab);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onTab);
+      if (before && document.contains(before)) before.focus({ preventScroll: true });
+    };
+  }, [windowOpen, modal, abandonAsk, ctxTip]);
 
+  // Gamepad: in play, stick/D-pad move, A stairs-or-wait, B search, X bag, Y auto-explore, LB/RB rotate,
+  // Start pause, Back journal. In a window, D-pad/stick move focus, A presses, B/Start go back.
+  const [padActive, setPadActive] = useState(false);
+  const padActiveRef = useRef(false);
+  const startAutoWalkRef = useRef(startAutoWalk);
+  startAutoWalkRef.current = startAutoWalk;
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    let raf = 0;
+    let lastMove = 0;
+    let prev: boolean[] = [];
+    const sendEscape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const markPad = (on: boolean) => {
+      if (padActiveRef.current === on) return;
+      padActiveRef.current = on;
+      document.body.classList.toggle('spd-pad-active', on);
+      setPadActive(on);
+    };
+    const offPad = () => markPad(false);
+    window.addEventListener('mousemove', offPad);
+    window.addEventListener('touchstart', offPad);
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const pad = [...(navigator.getGamepads() ?? [])].find((p) => p && p.connected);
+      if (!pad) return;
+      const pressed = pad.buttons.map((b) => b.pressed);
+      const tapped = (i: number) => pressed[i] && !prev[i];
       const ax = pad.axes[0] ?? 0;
       const ay = pad.axes[1] ?? 0;
       let dx = ax < -0.5 ? -1 : ax > 0.5 ? 1 : 0;
       let dy = ay < -0.5 ? -1 : ay > 0.5 ? 1 : 0;
-      if (pad.buttons[12]?.pressed) dy = -1;
-      if (pad.buttons[13]?.pressed) dy = 1;
-      if (pad.buttons[14]?.pressed) dx = -1;
-      if (pad.buttons[15]?.pressed) dx = 1;
-
-      if (dx !== 0 || dy !== 0) {
-        lastPadAct = now;
-        eng.moveOrAct(dx, dy);
-        syncAndSave();
-      } else if (pad.buttons[0]?.pressed) {
-        lastPadAct = now;
-        if (!eng.useStairs()) eng.waitTurn();
-        syncAndSave();
-      } else if (pad.buttons[1]?.pressed) {
-        lastPadAct = now;
-        eng.searchArea();
-        syncAndSave();
-      } else if (pad.buttons[2]?.pressed) {
-        lastPadAct = now;
-        setModal('inventory');
-      } else if (pad.buttons[4]?.pressed) {
-        lastPadAct = now;
-        rendererRef.current?.rotateBy(-Math.PI / 2);
-      } else if (pad.buttons[5]?.pressed) {
-        lastPadAct = now;
-        rendererRef.current?.rotateBy(Math.PI / 2);
+      if (pressed[12]) dy = -1;
+      if (pressed[13]) dy = 1;
+      if (pressed[14]) dx = -1;
+      if (pressed[15]) dx = 1;
+      const anyInput = pressed.some(Boolean) || dx !== 0 || dy !== 0;
+      prev = pressed;
+      if (!anyInput) {
+        lastMove = 0;
+        return;
       }
-    }, 60);
-    return () => window.clearInterval(id);
-  }, [modal, syncAndSave]);
+      markPad(true);
+      const now = performance.now();
+      const top = topDialog(rootRef.current);
+      const inWindow = !!top && (top.classList.contains('spd-modal') || top.classList.contains('spd-confirm') || top.classList.contains('spd-tip-card'));
+
+      if (inWindow && top) {
+        if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
+          lastMove = now;
+          moveFocus(top, dy < 0 || dx < 0 ? -1 : 1);
+        }
+        if (tapped(0)) {
+          const a = document.activeElement as HTMLElement | null;
+          if (a && top.contains(a)) a.click();
+          else moveFocus(top, 1);
+        }
+        if (tapped(1) || tapped(9)) sendEscape();
+        return;
+      }
+
+      const eng = engineRef.current;
+      if (tapped(9)) {
+        setModal('pause');
+        return;
+      }
+      if (!eng || eng.state.status !== 'playing') return;
+      if ((dx !== 0 || dy !== 0) && now - lastMove > 190) {
+        lastMove = now;
+        stopAutoWalk();
+        dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
+      } else if (tapped(0)) {
+        stopAutoWalk();
+        const onStairs = (() => {
+          const c = getTile(eng.getFloor(), eng.state.hero.x, eng.state.hero.y);
+          return c?.type === TileType.StairsDown || c?.type === TileType.StairsUp;
+        })();
+        if (onStairs) dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
+        else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
+      } else if (tapped(1)) {
+        stopAutoWalk();
+        dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
+      } else if (tapped(2)) {
+        setModal('inventory');
+      } else if (tapped(3)) {
+        stopAutoWalk();
+        const target = eng.findAutoExploreTarget();
+        if (target) {
+          const path = eng.planPathTo(target.x, target.y);
+          if (path.length > 0) startAutoWalkRef.current(path);
+        }
+      } else if (tapped(4)) {
+        rendererRef.current?.rotateBy(-Math.PI / 2);
+      } else if (tapped(5)) {
+        rendererRef.current?.rotateBy(Math.PI / 2);
+      } else if (tapped(8)) {
+        setModal('journal');
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('mousemove', offPad);
+      window.removeEventListener('touchstart', offPad);
+      document.body.classList.remove('spd-pad-active');
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-scroll combat log reliably after React commits new lines, sync regional music,
   // trigger Boss Intro Banner, Low-HP heartbeat, and Hunger transition toast.
@@ -1231,7 +1357,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [tick, lastLogId]);
 
   /** Ask before throwing away a run that has real progress; a fresh or finished run restarts straight away. */
-  const [abandonAsk, setAbandonAsk] = useState<{ className: string; depth: number; level: number; onOk: () => void } | null>(null);
   const confirmAbandon = (onOk: () => void) => {
     const e = engineRef.current;
     const st = e?.state;
@@ -1426,7 +1551,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       <div
         ref={viewportRef}
         className="spd-viewport"
-        style={prefs.colorGrade !== false && floor ? { filter: gradeFilter(floor.region, isLowHp) } : undefined}
+        style={(() => {
+          const parts: string[] = [];
+          if (prefs.colorGrade !== false && floor) parts.push(gradeFilter(floor.region, isLowHp));
+          const b = prefs.brightness ?? 1;
+          if (Math.abs(b - 1) > 0.01) parts.push(`brightness(${b})`);
+          return parts.length ? { filter: parts.join(' ') } : undefined;
+        })()}
       />
       {/* soft edge vignette so wall height and the lit centre read (#2584 item 6) */}
       <div className="spd-view-vignette" aria-hidden="true" />
@@ -1533,6 +1664,37 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {tipIndex + 1 >= FIRST_FLOOR_TIPS.length ? 'Got it!' : 'Next Tip →'}
             </button>
             <button className="spd-btn" onClick={dismissTips}>Skip</button>
+          </div>
+        </div>
+      )}
+
+      {padActive && (windowOpen || tipOpenRef.current) && (
+        <div className="spd-pad-hints" aria-hidden="true">
+          <span><span className="spd-pad-glyph spd-pad-a">A</span>Select</span>
+          <span><span className="spd-pad-glyph spd-pad-b">B</span>Back</span>
+          <span>✥ Move</span>
+        </div>
+      )}
+      {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
+      {ctxTip && !tipOpenRef.current && modal === 'none' && state?.status === 'playing' && (
+        <div className="spd-tip-card spd-ctx-tip" role="dialog" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
+          <div className="spd-tip-head">
+            <strong>{ctxTip.title}</strong>
+          </div>
+          <div className="spd-tip-body">{ctxTip.body}</div>
+          <div className="spd-tip-actions">
+            <button className="spd-btn spd-btn-accent" onClick={() => setCtxTip(null)}>
+              Got it
+            </button>
+            <button
+              className="spd-btn"
+              onClick={() => {
+                setCtxTip(null);
+                setPrefs((p) => ({ ...p, contextTips: false }));
+              }}
+            >
+              No more tips
+            </button>
           </div>
         </div>
       )}
@@ -2227,7 +2389,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       <button className="spd-btn" onClick={() => rendererRef.current?.recenter()}>◎ Recenter Camera</button>
                     </>
                   )}
-                  {compactHud && !coopState && (
+                  {/* the dock's Sneak button is hidden at ≤860px (styles.css .spd-wide-only), so offer it here then */}
+                  {(compactHud || rootSize.w <= 860) && !coopState && (
                     <button
                       className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
                       onClick={() => {
@@ -2624,7 +2787,53 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <SettingsModal prefs={prefs} onChange={setPrefs} onClose={() => setModal('none')} />
       )}
       {modal === 'shortcuts' && (
-        <ShortcutsModal onClose={() => setModal('none')} />
+        <ShortcutsModal bindings={prefs.keyBindings} onClose={() => setModal('none')} />
+      )}
+      {modal === 'pause' && (
+        <div className="spd-modal-backdrop" onClick={() => setModal('none')} data-testid="pause-menu">
+          <div className="spd-modal spd-pause" onClick={(e) => e.stopPropagation()}>
+            <div className="spd-modal-head">
+              <h3>Paused</h3>
+            </div>
+            {state && (
+              <p className="spd-hint-line spd-pause-sub">
+                {classDef.name} · Level {state.hero.level} · Floor {state.currentDepth}/{state.config.maxDepth} · Turn {state.turn}
+                {coopState ? ' · Co-op keeps going while you are here' : ''}
+              </p>
+            )}
+            <div className="spd-pause-list">
+              <button className="spd-btn spd-btn-accent" autoFocus onClick={() => setModal('none')}>
+                Resume
+              </button>
+              <button className="spd-btn" onClick={() => setModal('settings')}>
+                <UiIcon name="settings" /> Settings
+              </button>
+              <button className="spd-btn" onClick={() => setModal('shortcuts')}>
+                Controls &amp; shortcuts
+              </button>
+              <button className="spd-btn" onClick={() => setModal('journal')}>
+                <UiIcon name="journal" /> Journal &amp; bestiary
+              </button>
+              <button className="spd-btn" onClick={() => setModal('classSelect')}>
+                {coopState ? 'Switch class' : 'New run…'}
+              </button>
+              {!coopState && state?.status === 'playing' && (
+                <button
+                  className="spd-btn spd-btn-danger"
+                  onClick={() =>
+                    confirmAbandon(() => {
+                      setModal('none');
+                      handleRestart();
+                    })
+                  }
+                >
+                  Abandon run
+                </button>
+              )}
+            </div>
+            <p className="spd-hint-line">Your run is saved as you play. Esc resumes.</p>
+          </div>
+        </div>
       )}
       {modal === 'coop' && (
         <CoopLobbyModal

@@ -27,9 +27,20 @@ import {
   loadUnlockedAscension,
   loadClassWins,
   META_UNLOCKS,
+  DEFAULT_PREFS,
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
+import {
+  helpRows,
+  isReservedKey,
+  KEY_ACTIONS,
+  keyLabel,
+  keysFor,
+  normKey,
+  type KeyAction,
+  type KeyBindings,
+} from './keymap';
 import { getBoon } from '../core/boons';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 
@@ -1611,6 +1622,7 @@ export const SettingsModal: React.FC<{
   const set = <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => {
     onChange({ ...prefs, [k]: v });
   };
+  const [confirmReset, setConfirmReset] = useState(false);
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
@@ -1658,6 +1670,10 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
           <label style={{ fontSize: 12 }}>
+            Master Volume ({Math.round((prefs.masterVolume ?? 1) * 100)}%)
+            <input type="range" min={0} max={1} step={0.05} value={prefs.masterVolume ?? 1} onChange={(e) => set('masterVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
+          </label>
+          <label style={{ fontSize: 12 }}>
             SFX Volume ({Math.round(prefs.sfxVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.sfxVolume} onChange={(e) => set('sfxVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
@@ -1703,33 +1719,111 @@ export const SettingsModal: React.FC<{
               ))}
             </div>
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.contextTips !== false} onChange={(e) => set('contextTips', e.target.checked)} />
+            Show tips the first time something new appears (potions, traps, shrines…)
+          </label>
+          <label style={{ fontSize: 12 }}>
+            Brightness ({Math.round((prefs.brightness ?? 1) * 100)}%)
+            <input type="range" min={0.7} max={1.4} step={0.05} value={prefs.brightness ?? 1} onChange={(e) => set('brightness', parseFloat(e.target.value))} style={{ width: '100%' }} />
+          </label>
+          {typeof document !== 'undefined' && document.fullscreenEnabled && (
+            <button
+              className="spd-btn"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => {
+                if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                else document.documentElement.requestFullscreen().catch(() => {});
+              }}
+            >
+              {document.fullscreenElement ? 'Leave full screen' : 'Full screen'}
+            </button>
+          )}
+          <details className="spd-settings-keys">
+            <summary>Keyboard keys</summary>
+            <KeyRebinder bindings={prefs.keyBindings ?? {}} onChange={(kb) => set('keyBindings', kb)} />
+          </details>
           <div className="spd-hint-line">
-            Controls: Click/Tap to move · Right-drag or Q/E rotate · Scroll/Pinch zoom · Shift-drag pan · Press ? for shortcuts.
+            Controls: Click/Tap to move · Right-drag rotates · Scroll/Pinch zooms · Shift-drag pans · Press {keysFor('help').map(keyLabel).join('/')} for every shortcut.
           </div>
+          <button
+            className={`spd-btn ${confirmReset ? 'spd-btn-danger' : ''}`}
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => {
+              if (!confirmReset) {
+                setConfirmReset(true);
+                return;
+              }
+              setConfirmReset(false);
+              onChange({ ...DEFAULT_PREFS });
+            }}
+          >
+            {confirmReset ? 'Tap again to reset everything' : 'Reset all settings'}
+          </button>
         </div>
       </div>
     </div>
   );
 };
 
-export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const rows: [string, string][] = [
-    ['WASD / Arrows / Numpad 1–9', 'Move & Melee Attack (8 directions)'],
-    ['Click / Tap Floor or Minimap', 'Auto-walk via A* pathfinding'],
-    ['Space / .', 'Wait 1 turn (or pick up item on tile)'],
-    ['F', 'Search carefully (up to 4 turns, radius grows); you also spot things next to you as you walk'],
-    ['V', 'Close adjacent open doors (blocks sight and gas)'],
-    ['K', 'Kick an adjacent foe one tile (walls, traps, lava, chasms)'],
-    ['X', 'Auto-Explore nearest unexplored room'],
-    ['R', 'Rest until healed (stops if enemy appears)'],
-    ['I', 'Open Inventory / Bag'],
-    ['1 – 4 (top row)', 'Trigger Quickslots 1–4'],
-    ['C / J', 'Open Hero Stats & Talents / Journal'],
-    ['Enter / > / <', 'Use Stairs (Descend / Ascend)'],
-    ['Q / E or Right-Drag', 'Rotate 3D Camera'],
-    ['Scroll / Pinch', 'Zoom Camera'],
-    ['? / Esc', 'Toggle Shortcuts Help / Close Modal'],
-  ];
+/** Settings section: rebind each action; press a key to assign, Esc to cancel. */
+const KeyRebinder: React.FC<{ bindings: KeyBindings; onChange: (next: KeyBindings) => void }> = ({ bindings, onChange }) => {
+  const [listening, setListening] = useState<KeyAction | null>(null);
+  const [warn, setWarn] = useState('');
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setListening(null);
+        return;
+      }
+      if (isReservedKey(e.key) || /^Digit[1-4]$/.test(e.code)) {
+        setWarn(`${keyLabel(e.key)} is for movement or quickslots; pick another key.`);
+        return;
+      }
+      const k = normKey(e.key);
+      const clash = KEY_ACTIONS.find((a) => a.id !== listening && keysFor(a.id, bindings).includes(k));
+      const next: KeyBindings = { ...bindings, [listening]: [k] };
+      if (clash) {
+        // the other action loses that key; if it had nothing else left, it gets its default back
+        const rest = keysFor(clash.id, bindings).filter((x) => x !== k);
+        next[clash.id] = rest.length ? rest : clash.keys.filter((x) => normKey(x) !== k);
+        setWarn(`${keyLabel(k)} moved from ${clash.label}.`);
+      } else {
+        setWarn('');
+      }
+      onChange(next);
+      setListening(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listening, bindings, onChange]);
+  return (
+    <div className="spd-rebind" data-testid="key-rebind">
+      {KEY_ACTIONS.filter((a) => a.rebindable).map((a) => (
+        <div key={a.id} className="spd-rebind-row">
+          <span>{a.label}</span>
+          <button
+            className={`spd-btn ${listening === a.id ? 'spd-btn-accent' : ''}`}
+            aria-label={`Rebind ${a.label}`}
+            onClick={() => setListening(listening === a.id ? null : a.id)}
+          >
+            {listening === a.id ? 'Press a key…' : keysFor(a.id, bindings).map(keyLabel).join(' / ')}
+          </button>
+        </div>
+      ))}
+      {warn && <div className="spd-hint-line">{warn}</div>}
+      <button className="spd-btn" onClick={() => { onChange({}); setWarn(''); }}>
+        Reset keys to defaults
+      </button>
+    </div>
+  );
+};
+
+export const ShortcutsModal: React.FC<{ bindings?: KeyBindings; onClose: () => void }> = ({ bindings, onClose }) => {
+  const rows = helpRows(bindings);
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>

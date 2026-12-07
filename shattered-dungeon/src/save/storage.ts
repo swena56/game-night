@@ -1,4 +1,5 @@
 import type { GameState, HeroClass, Item } from '../core/types';
+import type { KeyBindings } from '../ui/keymap';
 
 export interface RunRecord {
   id: string;
@@ -210,9 +211,21 @@ export interface UserPreferences {
   colorGrade: boolean;
   /** Performance panel: frame time, draw calls, triangles, shader programs (#2588 item 10). */
   showPerf?: boolean;
+  /** Scales every audio channel (0..1). */
+  masterVolume: number;
+  /** View brightness multiplier (0.7..1.4), applied as a CSS filter on the 3D view. */
+  brightness: number;
+  /** Player key rebinds; actions not listed use the defaults in ui/keymap.ts. */
+  keyBindings: KeyBindings;
+  /** One-shot tips the first time a system shows up (identify, hunger, shrines…). */
+  contextTips: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
+  masterVolume: 1,
+  brightness: 1,
+  keyBindings: {},
+  contextTips: true,
   gfxQuality: 'high',
   animMode: 'normal',
   sfxVolume: 0.6,

@@ -1,0 +1,114 @@
+import { TileType, type GameState } from '../core/types';
+
+/**
+ * Onboarding past the five floor-1 tip cards: each system gets one short tip the first time it shows
+ * up in a run. Seen tips are remembered across runs; the Settings toggle turns them all off.
+ */
+export interface ContextTip {
+  id: string;
+  title: string;
+  body: string;
+}
+
+const SEEN_KEY = 'spd_ctx_tips_seen';
+
+export function loadSeenContextTips(): string[] {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markContextTipSeen(id: string): void {
+  const seen = loadSeenContextTips();
+  if (seen.includes(id)) return;
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, id]));
+  } catch {
+    /* ignore */
+  }
+}
+
+type Check = (s: GameState) => boolean;
+
+function visibleTile(s: GameState, test: (t: TileType) => boolean): boolean {
+  const f = s.floors[s.currentDepth];
+  return !!f && f.tiles.some((c) => c.visible && test(c.type));
+}
+
+/** In priority order: the first unseen one whose condition holds is shown. */
+export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
+  {
+    id: 'unknown_potion',
+    title: '🧪 Unknown potions',
+    body: 'Potions and scrolls start unidentified. Drinking or reading one names that kind for the rest of the run. Try them when it is safe, not mid-fight.',
+    when: (s) =>
+      s.hero.inventory.some((i) => (i.category === 'potion' || i.category === 'scroll') && !s.identifiedTemplates.includes(i.templateId)),
+  },
+  {
+    id: 'trap_seen',
+    title: '⚠️ Traps',
+    body: 'A revealed trap fires when anything steps on it. Walk around it, or kick a foe onto it. Searching (F) uncovers hidden ones nearby.',
+    when: (s) => visibleTile(s, (t) => t === TileType.TrapRevealed),
+  },
+  {
+    id: 'sleeping_foe',
+    title: '🤫 Sneaking',
+    body: 'That foe is asleep. Sneak (Z, or the bag menu on phones) to move quietly and land a surprise hit for extra damage.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      if (!f || s.hero.sneaking) return false;
+      return f.enemies.some((e) => e.hp > 0 && !e.isAlly && e.aiState === 'sleeping' && f.tiles[e.y * f.width + e.x]?.visible);
+    },
+  },
+  {
+    id: 'hunger',
+    title: '🍖 Hunger',
+    body: 'You are getting hungry. Eat food from your bag before you start starving and losing HP. Raw meat is risky; cook it at an alchemy pot.',
+    when: (s) => s.hero.hunger >= 300,
+  },
+  {
+    id: 'alchemy_pot',
+    title: '⚗️ Alchemy pot',
+    body: 'Stand next to the pot to brew: seeds, raw meat and other finds become potions and safe food. The Alchemy button lists what you can make.',
+    when: (s) => visibleTile(s, (t) => t === TileType.AlchemyPot),
+  },
+  {
+    id: 'shrine',
+    title: '⛩️ Shrines',
+    body: 'Shrines offer a deal, such as HP for power or gold for luck. Step next to one to read the offer; each works once.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      return !!f?.shrines?.some((sh) => !sh.used && f.tiles[sh.y * f.width + sh.x]?.visible);
+    },
+  },
+  {
+    id: 'locked_door',
+    title: '🗝️ Locked doors',
+    body: 'Locked doors need an iron key from this floor. Keys are always somewhere reachable; the vault behind holds better loot.',
+    when: (s) => visibleTile(s, (t) => t === TileType.DoorLocked),
+  },
+  {
+    id: 'bounty',
+    title: '🎯 Floor bounties',
+    body: 'Each floor has a bounty goal (top of the screen). Meet it before you take the stairs for bonus gold and score.',
+    when: (s) => s.currentDepth >= 2 && s.bounty?.status === 'active',
+  },
+];
+
+/** The tip to show now, or null. */
+export function nextContextTip(state: GameState, seen: readonly string[]): ContextTip | null {
+  if (state.status !== 'playing') return null;
+  for (const t of CONTEXT_TIPS) {
+    if (seen.includes(t.id)) continue;
+    try {
+      if (t.when(state)) return { id: t.id, title: t.title, body: t.body };
+    } catch {
+      /* a tip check must never break the game */
+    }
+  }
+  return null;
+}
