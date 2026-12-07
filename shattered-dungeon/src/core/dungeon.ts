@@ -82,7 +82,89 @@ export function generateFloor(
     }
   }
   const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
-  return generateBossFloor(depth, rng, difficulty, allocId);
+  return isBossFloor
+    ? generateBossFloor(depth, rng, difficulty, allocId)
+    : generateLinearFallbackFloor(depth, rng, difficulty, allocId);
+}
+
+/**
+ * Guaranteed-valid linear room fallback for non-boss floors (fixes #2576 bug where
+ * failed standard floors fell back to generateBossFloor).
+ */
+function generateLinearFallbackFloor(
+  depth: number,
+  rng: SeededRNG,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string
+): DungeonFloor {
+  const region = getRegionForDepth(depth);
+  const width = 32;
+  const height = 16;
+  const tiles = makeEmptyTiles(width, height, rng);
+  const rooms: RoomRect[] = [];
+  const specs: { x: number; y: number; w: number; h: number; kind: RoomRect['kind'] }[] = [
+    { x: 2, y: 5, w: 5, h: 6, kind: 'entrance' },
+    { x: 9, y: 4, w: 5, h: 8, kind: 'standard' },
+    { x: 16, y: 5, w: 5, h: 6, kind: 'standard' },
+    { x: 23, y: 4, w: 6, h: 8, kind: 'exit' },
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const r: RoomRect = { id: i, ...specs[i] };
+    rooms.push(r);
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        setTile(tiles, width, x, y, TileType.Floor, r.id);
+      }
+    }
+  }
+  for (let i = 0; i < rooms.length - 1; i++) {
+    const xStart = rooms[i].x + rooms[i].w;
+    const xEnd = rooms[i + 1].x;
+    for (let x = xStart; x < xEnd; x++) {
+      setTile(tiles, width, x, 7, x === xStart ? TileType.DoorClosed : TileType.Floor, -1);
+    }
+  }
+  const entrance = roomCenter(rooms[0]);
+  const exit = roomCenter(rooms[rooms.length - 1]);
+  setTile(tiles, width, entrance.x, entrance.y, TileType.StairsUp, rooms[0].id);
+  setTile(tiles, width, exit.x, exit.y, TileType.StairsDown, rooms[rooms.length - 1].id);
+  const fallbackKind: Record<typeof region, EnemyKind> = {
+    sewers: 'rat',
+    prison: 'skeleton',
+    caves: 'bat',
+    metropolis: 'dwarf_ghoul',
+    halls: 'succubus',
+  };
+  const enemies: Enemy[] = [
+    createEnemyFromTemplate(fallbackKind[region], allocId(), 11, 7, difficulty),
+    createEnemyFromTemplate(fallbackKind[region], allocId(), 18, 7, difficulty),
+  ];
+  return {
+    depth,
+    region,
+    width,
+    height,
+    tiles,
+    rooms,
+    entrance,
+    exit,
+    enemies,
+    groundItems: [
+      { x: 11, y: 6, item: createItemFromTemplate('ration', allocId()) },
+      { x: 18, y: 8, item: createItemFromTemplate('potion_healing', allocId()) },
+    ],
+    chests: [],
+    shopItems: [],
+    bossDefeated: false,
+    bossAwakened: false,
+    torches: [
+      { x: 2, y: 5 },
+      { x: 9, y: 4 },
+      { x: 16, y: 5 },
+      { x: 23, y: 4 },
+    ],
+    seed: 0,
+  };
 }
 
 /** Backward-compatible alias for Floor 1–5 callers/tests. */
@@ -110,15 +192,28 @@ function generateBossFloor(
     }
   }
 
-  // Grand octagonal Boss Arena in center
-  const arena: RoomRect = { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
+  // Distinct per-boss arena shapes (#2576)
+  const arena: RoomRect =
+    depth === 20
+      ? { id: 1, x: 7, y: 8, w: 13, h: 13, kind: 'boss' } // Dwarf King: elongated royal throne hall
+      : { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
   rooms.push(arena);
   for (let y = arena.y; y < arena.y + arena.h; y++) {
     for (let x = arena.x; x < arena.x + arena.w; x++) {
       const dx = Math.abs(x - 13);
       const dy = Math.abs(y - 14);
-      if (dx + dy > 12) continue;
-      setTile(tiles, width, x, y, TileType.Floor, arena.id);
+      if (depth === 10 || depth === 20) {
+        // Tengu rectangular prison courtyard & Dwarf King rectangular throne hall
+        setTile(tiles, width, x, y, TileType.Floor, arena.id);
+      } else if (depth === 5) {
+        // Goo rounded sewer cistern
+        if (dx * dx * 0.8 + dy * dy > 56) continue;
+        setTile(tiles, width, x, y, TileType.Floor, arena.id);
+      } else {
+        // DM-300 & Yog octagonal arena
+        if (dx + dy > 12) continue;
+        setTile(tiles, width, x, y, TileType.Floor, arena.id);
+      }
     }
   }
 
@@ -129,12 +224,14 @@ function generateBossFloor(
   // Region-styled cover pillars & Boss Arena mechanics
   const pillars =
     depth === 10
-      ? [[8, 12], [18, 12], [8, 16], [18, 16]]
+      ? [[8, 11], [18, 11], [8, 17], [18, 17]]
       : depth === 15
         ? [[10, 12], [16, 12], [10, 16], [16, 16]]
-        : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
+        : depth === 20
+          ? [[9, 10], [17, 10], [9, 14], [17, 14], [9, 18], [17, 18]]
+          : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
   for (const [px, py] of pillars) {
-    setTile(tiles, width, px, py, TileType.Wall, arena.id);
+    setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Wall, arena.id);
   }
 
   // Floor 15 (DM-300): 4 corner Crystal Pylons!
@@ -262,17 +359,41 @@ function generateStandardFloor(
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
-  const width = 32;
-  const height = 32;
+  // Vary map size and room count by region and depth (#2576)
+  const sizeByRegion: Record<typeof region, number> = {
+    sewers: localDepth <= 2 ? 28 : 30,
+    prison: 32,
+    caves: 34,
+    metropolis: 36,
+    halls: 36,
+  };
+  const width = sizeByRegion[region];
+  const height = sizeByRegion[region];
   const tiles = makeEmptyTiles(width, height, rng);
   const rooms: RoomRect[] = [];
 
-  const targetRooms = 9 + Math.min(3, depth);
-  for (let tries = 0; tries < 220 && rooms.length < targetRooms; tries++) {
-    const rw = rng.int(4, 8);
-    const rh = rng.int(4, 8);
-    const rx = rng.int(2, width - rw - 3);
-    const ry = rng.int(2, height - rh - 3);
+  const targetRooms =
+    region === 'sewers'
+      ? 7 + Math.min(3, localDepth)
+      : region === 'prison'
+        ? 10 + Math.min(3, localDepth)
+        : region === 'caves'
+          ? 10 + Math.min(3, localDepth)
+          : 11 + Math.min(3, localDepth);
+
+  const minRoomDim = region === 'metropolis' ? 5 : 4;
+  const maxRoomDim = region === 'metropolis' ? 9 : region === 'caves' ? 8 : 7;
+
+  // Prison: bias rooms into structured cell blocks flanking a central spine
+  for (let tries = 0; tries < 280 && rooms.length < targetRooms; tries++) {
+    const rw = rng.int(minRoomDim, maxRoomDim);
+    const rh = rng.int(minRoomDim, maxRoomDim);
+    let rx = rng.int(2, width - rw - 3);
+    let ry = rng.int(2, height - rh - 3);
+    if (region === 'prison' && rooms.length > 0 && rng.chance(0.55)) {
+      // Snap near upper or lower cell-block wing
+      ry = rng.chance(0.5) ? rng.int(2, Math.max(3, Math.floor(height * 0.35))) : rng.int(Math.floor(height * 0.55), height - rh - 3);
+    }
     const cand: RoomRect = {
       id: rooms.length,
       x: rx,
@@ -286,9 +407,8 @@ function generateStandardFloor(
     }
   }
 
-  // Assign room roles
+  // Assign entrance room; temporary furthest room as placeholder until BFS runs after corridors
   rooms[0].kind = 'entrance';
-  // Furthest room from entrance is exit
   const entCenter = roomCenter(rooms[0]);
   let exitIdx = rooms.length - 1;
   let bestDist = -1;
@@ -376,7 +496,27 @@ function generateStandardFloor(
     }
   }
 
-  // Connect rooms via Prim's MST + extra loop edges (never branch through locked/secret/barricade rooms!)
+  // Caves: subtle organic cellular-automata cavern wall erosion on standard rooms (#2576)
+  if (region === 'caves') {
+    for (const r of rooms) {
+      if (r.kind !== 'standard') continue;
+      for (let y = Math.max(2, r.y - 1); y <= Math.min(height - 3, r.y + r.h); y++) {
+        for (let x = Math.max(2, r.x - 1); x <= Math.min(width - 3, r.x + r.w); x++) {
+          if (tiles[y * width + x].type !== TileType.Wall) continue;
+          let floorN = 0;
+          for (const d of DIRS_4) {
+            const nc = tiles[(y + d.dy) * width + (x + d.dx)];
+            if (nc.type === TileType.Floor && nc.roomId === r.id) floorN++;
+          }
+          if (floorN >= 2 && rng.chance(0.45)) {
+            setTile(tiles, width, x, y, TileType.Floor, r.id);
+          }
+        }
+      }
+    }
+  }
+
+  // Connect rooms via Prim's MST + SHORT loop edges for natural kiting circuits (#2576)
   const isLeafRoom = (k: RoomRect['kind']) =>
     k === 'treasure' || k === 'secret' || k === 'barricade_vault' || k === 'chasm_vault';
   const connected = new Set<number>([0]);
@@ -404,37 +544,78 @@ function generateStandardFloor(
     edges.push([bestA, bestB]);
   }
 
-  // Add 2–3 loop edges between open rooms for tactical kiting
+  // Prefer short loops between nearby open rooms so kiting circuits form naturally (#2576)
   const loopCandidates = rooms.filter((r) => !isLeafRoom(r.kind));
-  for (let l = 0; l < 3 && loopCandidates.length >= 2; l++) {
-    const a = rng.pick(loopCandidates).id;
-    const b = rng.pick(loopCandidates).id;
-    if (a !== b && !edges.some(([u, v]) => (u === a && v === b) || (u === b && v === a))) {
-      edges.push([a, b]);
+  const pairScores: { a: number; b: number; d: number }[] = [];
+  for (let i = 0; i < loopCandidates.length; i++) {
+    for (let j = i + 1; j < loopCandidates.length; j++) {
+      const a = loopCandidates[i].id;
+      const b = loopCandidates[j].id;
+      if (edges.some(([u, v]) => (u === a && v === b) || (u === b && v === a))) continue;
+      const ca = roomCenter(rooms[a]);
+      const cb = roomCenter(rooms[b]);
+      const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+      if (d <= 15) pairScores.push({ a, b, d });
     }
   }
+  pairScores.sort((p, q) => p.d - q.d);
+  for (let l = 0; l < Math.min(3, pairScores.length); l++) {
+    edges.push([pairScores[l].a, pairScores[l].b]);
+  }
 
-  // Carve L-shaped corridors and place doors at room thresholds
+  // Carve winding room-avoiding corridors via weighted Dijkstra (#2576)
   const carveCorridor = (aId: number, bId: number) => {
     const ca = roomCenter(rooms[aId]);
     const cb = roomCenter(rooms[bId]);
-    const horizFirst = rng.chance(0.5);
-    const pts: { x: number; y: number }[] = [];
+    const total = width * height;
+    const distArr = new Float32Array(total).fill(1e9);
+    const prevArr = new Int32Array(total).fill(-1);
+    const startIdx = ca.y * width + ca.x;
+    const goalIdx = cb.y * width + cb.x;
+    distArr[startIdx] = 0;
+    const open: number[] = [startIdx];
 
-    if (horizFirst) {
-      const sx = ca.x < cb.x ? 1 : -1;
-      for (let x = ca.x; x !== cb.x; x += sx) pts.push({ x, y: ca.y });
-      const sy = ca.y < cb.y ? 1 : -1;
-      for (let y = ca.y; y !== cb.y; y += sy) pts.push({ x: cb.x, y });
-    } else {
-      const sy = ca.y < cb.y ? 1 : -1;
-      for (let y = ca.y; y !== cb.y; y += sy) pts.push({ x: ca.x, y });
-      const sx = ca.x < cb.x ? 1 : -1;
-      for (let x = ca.x; x !== cb.x; x += sx) pts.push({ x, y: cb.y });
+    while (open.length > 0) {
+      let bestI = 0;
+      for (let i = 1; i < open.length; i++) {
+        if (distArr[open[i]] < distArr[open[bestI]]) bestI = i;
+      }
+      const cur = open.splice(bestI, 1)[0];
+      if (cur === goalIdx) break;
+      const cx = cur % width;
+      const cy = Math.floor(cur / width);
+
+      for (const d of DIRS_4) {
+        const nx = cx + d.dx;
+        const ny = cy + d.dy;
+        if (nx <= 1 || ny <= 1 || nx >= width - 2 || ny >= height - 2) continue;
+        const ni = ny * width + nx;
+        const cell = tiles[ni];
+        // Heavily penalize cutting through unrelated rooms (especially leaf vaults!)
+        let stepCost = 1.0;
+        if (cell.roomId >= 0 && cell.roomId !== aId && cell.roomId !== bId) {
+          stepCost = isLeafRoom(rooms[cell.roomId].kind) ? 90 : 22;
+        } else if (cell.type === TileType.Floor && cell.roomId === -1) {
+          stepCost = 0.7; // gently prefer joining existing hallways
+        }
+        const nd = distArr[cur] + stepCost;
+        if (nd < distArr[ni]) {
+          distArr[ni] = nd;
+          prevArr[ni] = cur;
+          open.push(ni);
+        }
+      }
     }
-    pts.push({ x: cb.x, y: cb.y });
 
-    for (const pt of pts) {
+    let cur = goalIdx;
+    const pathPts: { x: number; y: number }[] = [];
+    while (cur !== -1) {
+      pathPts.push({ x: cur % width, y: Math.floor(cur / width) });
+      if (cur === startIdx) break;
+      cur = prevArr[cur];
+    }
+
+    for (const pt of pathPts) {
       const cell = tiles[pt.y * width + pt.x];
       if (cell.type === TileType.Wall) {
         setTile(tiles, width, pt.x, pt.y, TileType.Floor, -1);
@@ -479,6 +660,50 @@ function generateStandardFloor(
     }
   };
   placeDoors();
+
+  // Re-evaluate exit room using true BFS walking distance from entrance (#2576)
+  {
+    const bfsDist = new Int32Array(width * height).fill(-1);
+    const sIdx = entCenter.y * width + entCenter.x;
+    bfsDist[sIdx] = 0;
+    const q: number[] = [sIdx];
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      const cx = cur % width;
+      const cy = Math.floor(cur / width);
+      const cd = bfsDist[cur];
+      for (const d of DIRS_4) {
+        const nx = cx + d.dx;
+        const ny = cy + d.dy;
+        if (nx <= 0 || ny <= 0 || nx >= width - 1 || ny >= height - 1) continue;
+        const ni = ny * width + nx;
+        if (bfsDist[ni] !== -1) continue;
+        const t = tiles[ni].type;
+        if (t === TileType.Wall || t === TileType.Void || t === TileType.DoorLocked || t === TileType.Barricade || t === TileType.DoorSecret) {
+          continue;
+        }
+        bfsDist[ni] = cd + 1;
+        q.push(ni);
+      }
+    }
+    let bestBfsIdx = exitIdx;
+    let maxWalk = -1;
+    for (let i = 1; i < rooms.length; i++) {
+      if (rooms[i].kind !== 'standard' && rooms[i].kind !== 'exit') continue;
+      const c = roomCenter(rooms[i]);
+      const wd = bfsDist[c.y * width + c.x];
+      if (wd > maxWalk) {
+        maxWalk = wd;
+        bestBfsIdx = i;
+      }
+    }
+    if (bestBfsIdx !== exitIdx) {
+      rooms[exitIdx].kind = 'standard';
+      rooms[bestBfsIdx].kind = 'exit';
+      exitIdx = bestBfsIdx;
+    }
+  }
 
   // Environmental decoration: Sewer water pools, moss/grass, garden, alchemy pot, traps, chasms
   const chests: Chest[] = [];
@@ -669,23 +894,51 @@ function generateStandardFloor(
           }
         }
       }
-      // Region-specific architectural props!
-      if (region === 'prison' && r.w >= 5 && r.h >= 5 && rng.chance(0.45)) {
-        const bx = r.x + 1;
-        const by = r.y + 1;
-        if (tiles[by * width + bx].type === TileType.Floor) {
-          setTile(tiles, width, bx, by, TileType.IronBars, r.id);
+      // Region-specific architectural identities (#2576)
+      if (region === 'sewers' && r.w >= 5 && rng.chance(0.55)) {
+        // Sewers: drainage water channel cutting across the room
+        const cy = r.y + Math.floor(r.h / 2);
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          if (tiles[cy * width + x].type === TileType.Floor) {
+            setTile(tiles, width, x, cy, TileType.Water, r.id);
+          }
         }
-      } else if (region === 'caves' && rng.chance(0.55)) {
+      } else if (region === 'prison' && r.w >= 5 && r.h >= 5 && rng.chance(0.5)) {
+        // Prison: iron bar cell partition
+        const bx = r.x + 1;
+        for (let y = r.y + 1; y < r.y + r.h - 2; y++) {
+          if (tiles[y * width + bx].type === TileType.Floor) {
+            setTile(tiles, width, bx, y, TileType.IronBars, r.id);
+          }
+        }
+      } else if (region === 'caves' && rng.chance(0.6)) {
         const kx = rng.int(r.x + 1, r.x + r.w - 2);
         const ky = rng.int(r.y + 1, r.y + r.h - 2);
         if (tiles[ky * width + kx].type === TileType.Floor) {
           setTile(tiles, width, kx, ky, TileType.Crystal, r.id);
         }
-      } else if (region === 'metropolis' && r.w >= 6 && r.h >= 6 && rng.chance(0.5)) {
-        for (const [px, py] of [[r.x + 1, r.y + 1], [r.x + r.w - 2, r.y + r.h - 2]]) {
+      } else if (region === 'metropolis' && r.w >= 6 && r.h >= 6 && rng.chance(0.65)) {
+        // Metropolis: grand symmetric 4-pillar hall
+        for (const [px, py] of [
+          [r.x + 1, r.y + 1],
+          [r.x + r.w - 2, r.y + 1],
+          [r.x + 1, r.y + r.h - 2],
+          [r.x + r.w - 2, r.y + r.h - 2],
+        ]) {
           if (tiles[py * width + px].type === TileType.Floor) {
             setTile(tiles, width, px, py, TileType.Statue, r.id);
+          }
+        }
+      } else if (region === 'halls' && r.w >= 6 && r.h >= 6 && rng.chance(0.55)) {
+        // Demon Halls: lava-moated island with stone bridges!
+        const cx = r.x + Math.floor(r.w / 2);
+        const cy = r.y + Math.floor(r.h / 2);
+        for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+          for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+            const onBorder = x === r.x + 1 || x === r.x + r.w - 2 || y === r.y + 1 || y === r.y + r.h - 2;
+            if (onBorder && x !== cx && y !== cy && tiles[y * width + x].type === TileType.Floor) {
+              setTile(tiles, width, x, y, TileType.Lava, r.id);
+            }
           }
         }
       }
@@ -857,17 +1110,24 @@ function generateStandardFloor(
   };
 
   const table = regionTables[region];
-  const enemyCount = 5 + Math.min(7, localDepth * 2);
+  // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
+  const enemyCount = Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth);
+  const quietRoomIds = new Set<number>([0]);
+  const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard').map((r) => r.id);
+  rng.shuffle(quietCandidates);
+  for (let q = 0; q < Math.min(2, quietCandidates.length); q++) {
+    quietRoomIds.add(quietCandidates[q]);
+  }
   const enemies: Enemy[] = [];
   const usedCoords = new Set<string>([`${entrance.x},${entrance.y}`]);
 
   for (let i = 0; i < enemyCount; i++) {
-    for (let tries = 0; tries < 20; tries++) {
+    for (let tries = 0; tries < 24; tries++) {
       const pos = pickOpenTile();
       const key = `${pos.x},${pos.y}`;
       if (usedCoords.has(key)) continue;
-      // Don't spawn in entrance room
-      if (tiles[pos.y * width + pos.x].roomId === 0) continue;
+      // Don't spawn in entrance room or quiet breather rooms
+      if (quietRoomIds.has(tiles[pos.y * width + pos.x].roomId)) continue;
       usedCoords.add(key);
       const kind = rng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
