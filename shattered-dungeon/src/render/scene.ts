@@ -10,6 +10,10 @@ import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { computeEnemyTelegraphs } from '../core/ai';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
+import { PARTICLE_CAP, ParticlePool } from './particles';
+
+/** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
+const STATIC_MOTES = 44;
 import {
   createAlchemyPotMesh,
   createBarricadeMesh,
@@ -76,19 +80,12 @@ interface TransientFx {
 }
 
 interface RegionParticle {
-  mesh: THREE.Mesh;
+  slot: number;
   offX: number;
   offZ: number;
   y: number;
   speed: number;
   phase: number;
-}
-
-interface Particle {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  age: number;
-  life: number;
 }
 
 interface SlashAnim {
@@ -98,7 +95,7 @@ interface SlashAnim {
 }
 
 interface AmbientMote {
-  mesh: THREE.Mesh;
+  slot: number;
   torchIdx: number;
   offX: number;
   offZ: number;
@@ -243,7 +240,10 @@ export class DungeonRenderer {
 
   // Animations & FX
   private projectiles: ProjectileAnim[] = [];
-  private particles: Particle[] = [];
+  /** One pooled particle system for bursts, drips, trails, embers and region motes (#2584 item 10). */
+  private pool!: ParticlePool;
+  private emberHex = 0xffb347;
+  private regionMote = { region: '' as string, color: 0xcbd5e1, size: 0.044, alpha: 0.3 };
   private slashes: SlashAnim[] = [];
   private transientFx: TransientFx[] = [];
   private regionParticles: RegionParticle[] = [];
@@ -344,14 +344,12 @@ export class DungeonRenderer {
     this.scene.add(this.dirLight, this.dirLight.target);
 
     // Subtle warm rising torch embers (anchored strictly to visible wall torches — never floating over dark void)
-    const emberGeo = new THREE.SphereGeometry(0.024, 5, 5);
-    const emberMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.72 });
+    // slots 0-17 of the particle pool; region motes use 18-43
+    this.pool = new ParticlePool(PARTICLE_CAP[this.gfxQuality], STATIC_MOTES);
+    this.scene.add(this.pool.points);
     for (let i = 0; i < 18; i++) {
-      const m = new THREE.Mesh(emberGeo, emberMat);
-      m.visible = false;
-      this.fxGroup.add(m);
       this.ambientMotes.push({
-        mesh: m,
+        slot: i,
         torchIdx: i % 6,
         offX: (Math.random() - 0.5) * 0.14,
         offZ: (Math.random() - 0.5) * 0.14,
@@ -507,6 +505,10 @@ export class DungeonRenderer {
 
   public setGraphicsQuality(quality: 'low' | 'medium' | 'high'): void {
     this.gfxQuality = quality;
+    if (this.pool && this.pool.capacity !== Math.max(STATIC_MOTES + 8, PARTICLE_CAP[quality])) {
+      this.pool.resize(PARTICLE_CAP[quality], STATIC_MOTES);
+      this.regionParticles = [];
+    }
     const maxPr = quality === 'low' || this.isSoftwareRenderer ? 1 : quality === 'medium' ? 1.5 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
     this.renderer.shadowMap.enabled = quality !== 'low' && !this.isSoftwareRenderer;
@@ -1392,19 +1394,7 @@ export class DungeonRenderer {
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number): void {
-    const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      this.fxGroup.add(m);
-      this.particles.push({
-        mesh: m,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 3.2, 1.6 + Math.random() * 2.2, (Math.random() - 0.5) * 3.2),
-        age: 0,
-        life: 0.45 + Math.random() * 0.25,
-      });
-    }
+    this.pool.burst(x, y, z, colorHex, count);
   }
 
   private clearGroup(g: THREE.Group): void {
@@ -1471,7 +1461,7 @@ export class DungeonRenderer {
 
     // Match torch ember tint subtly to region torch color
     if (this.ambientMotes.length > 0) {
-      (this.ambientMotes[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(regionMeta.torchHex);
+      this.emberHex = regionMeta.torchHex;
     }
 
     // Instanced walls with procedural normal + roughness maps & shadow casting (#2582 item 3)
@@ -2196,17 +2186,9 @@ export class DungeonRenderer {
 
   private ensureRegionParticles(): void {
     const desired = this.gfxQuality === 'low' ? 0 : this.gfxQuality === 'medium' ? 14 : 26;
-    if (this.regionParticles.length === desired && (desired === 0 || this.regionParticles[0]?.mesh.userData.region === this.builtRegion)) {
-      return;
-    }
-    for (const rp of this.regionParticles) {
-      this.fxGroup.remove(rp.mesh);
-      rp.mesh.geometry.dispose();
-      (rp.mesh.material as THREE.Material).dispose();
-    }
+    if (this.regionParticles.length === desired && this.regionMote.region === this.builtRegion) return;
+    for (const rp of this.regionParticles) this.pool.setStatic(rp.slot, 0, 0, 0, 0, 0, 0);
     this.regionParticles = [];
-    if (desired === 0) return;
-
     const regionCol: Record<RegionId, number> = {
       sewers: 0x9ec4a8,
       prison: 0xcbd5e1,
@@ -2214,21 +2196,15 @@ export class DungeonRenderer {
       metropolis: 0xfbbf24,
       halls: 0xf43f5e,
     };
-    const col = regionCol[this.builtRegion] ?? 0xcbd5e1;
+    this.regionMote = {
+      region: this.builtRegion,
+      color: regionCol[this.builtRegion] ?? 0xcbd5e1,
+      size: this.builtRegion === 'caves' ? 0.064 : 0.044,
+      alpha: this.builtRegion === 'sewers' ? 0.26 : this.builtRegion === 'prison' ? 0.3 : 0.48,
+    };
     for (let i = 0; i < desired; i++) {
-      const geo = new THREE.SphereGeometry(this.builtRegion === 'caves' ? 0.032 : 0.022, 6, 6);
-      const mat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: this.builtRegion === 'sewers' ? 0.26 : this.builtRegion === 'prison' ? 0.3 : 0.48,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.region = this.builtRegion;
-      mesh.visible = false;
-      this.fxGroup.add(mesh);
       this.regionParticles.push({
-        mesh,
+        slot: 18 + i,
         offX: (Math.random() - 0.5) * 10,
         offZ: (Math.random() - 0.5) * 10,
         y: 0.25 + Math.random() * 1.4,
@@ -2838,15 +2814,19 @@ export class DungeonRenderer {
       const slot = this.torchPool.length ? this.torchPool[mote.torchIdx % this.torchPool.length] : null;
       const torch = slot && slot.torch >= 0 && slot.level > 0.3 ? this.torchLights[slot.torch] : undefined;
       const show = this.gfxQuality !== 'low' && Boolean(torch && torch.flame.visible);
-      mote.mesh.visible = show;
       if (show && torch) {
         const life = (this.elapsed * mote.speed + mote.phase) % 1;
-        mote.mesh.position.set(
+        this.pool.setStatic(
+          mote.slot,
           torch.x - 0.04 + mote.offX + Math.sin(this.elapsed * 3.5 + mote.phase) * 0.06,
           0.95 + life * 0.55,
-          torch.y + mote.offZ + Math.cos(this.elapsed * 3.0 + mote.phase) * 0.06
+          torch.y + mote.offZ + Math.cos(this.elapsed * 3.0 + mote.phase) * 0.06,
+          this.emberHex,
+          0.048 * Math.max(0.1, 1 - life),
+          0.72
         );
-        mote.mesh.scale.setScalar(Math.max(0.1, 1 - life));
+      } else {
+        this.pool.setStatic(mote.slot, 0, 0, 0, 0, 0, 0);
       }
     }
 
@@ -2942,18 +2922,8 @@ export class DungeonRenderer {
         p.trailAccum += dt;
         if (p.trailAccum >= 0.028) {
           p.trailAccum = 0;
-          const trailDot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.045, 5, 5),
-            new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.8 })
-          );
-          trailDot.position.copy(p.mesh.position);
-          this.fxGroup.add(trailDot);
-          this.particles.push({
-            mesh: trailDot,
-            vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4),
-            age: 0,
-            life: 0.24,
-          });
+          const tp = p.mesh.position;
+          this.pool.emit(tp.x, tp.y, tp.z, (Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4, p.color, 0.09, 0.24);
         }
       }
     }
@@ -3007,10 +2977,8 @@ export class DungeonRenderer {
       const overVisibleFloor = Boolean(
         tile && tile.visible && tile.type !== TileType.Wall && tile.type !== TileType.DoorSecret && tile.type !== TileType.Chasm
       );
-      rp.mesh.visible = overVisibleFloor;
-      if (overVisibleFloor) {
-        rp.mesh.position.set(px, Math.max(0.15, rp.y), pz);
-      }
+      const m = this.regionMote;
+      this.pool.setStatic(rp.slot, px, Math.max(0.15, rp.y), pz, m.color, m.size, overVisibleFloor ? m.alpha : 0);
     }
 
     // Region Arrival Camera Sweep (#2580 item 9)
@@ -3021,19 +2989,7 @@ export class DungeonRenderer {
     }
 
     // Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.age += dt;
-      if (pt.age >= pt.life) {
-        this.fxGroup.remove(pt.mesh);
-        disposeObject(pt.mesh);
-        this.particles.splice(i, 1);
-      } else {
-        pt.vel.y -= 7.5 * dt;
-        pt.mesh.position.addScaledVector(pt.vel, dt);
-        pt.mesh.scale.setScalar(1 - pt.age / pt.life);
-      }
-    }
+    this.pool.update(dt, this.glowMat.uniforms.uScale.value as number);
 
     // Fading floor hit splats (#2575)
     for (let i = this.floorSplats.length - 1; i >= 0; i--) {
@@ -3130,6 +3086,7 @@ export class DungeonRenderer {
     this.textures.dispose();
     this.composerTarget.dispose();
     this.glowGeo.dispose();
+    this.pool.dispose();
     this.glowMat.dispose();
     this.resizeTorchPool(0);
     this.renderer.dispose();
