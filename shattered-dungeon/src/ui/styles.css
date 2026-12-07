@@ -1880,3 +1880,7 @@
 
 /* Endless Depths leaderboard (#2585 item 12) */
 .spd-endless-board { margin: 6px 0 0; padding-left: 20px; font-size: 12px; line-height: 1.6; }
+
+/* drawn HUD icons (#2584 item 12): sit on the text baseline like the emoji they replace */
+.spd-ui-icon { display: inline-block; vertical-align: -0.2em; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45)); }
+.spd-btn .spd-ui-icon + * { margin-left: 2px; }

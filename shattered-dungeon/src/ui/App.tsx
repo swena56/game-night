@@ -38,6 +38,7 @@ import {
 } from '../save/storage';
 import { Minimap } from './Minimap';
 import { ItemIcon } from './ItemIcon';
+import { UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import {
   AlchemyModal,
@@ -1516,7 +1517,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     color: hoverInfo.hitChance >= 80 ? '#86efac' : hoverInfo.hitChance >= 55 ? '#fde047' : '#fca5a5',
                   }}
                 >
-                  🎯 Hit {hoverInfo.hitChance}%
+                  <UiIcon name="target" size={14} /> Hit {hoverInfo.hitChance}%
                 </span>
               )}
               {hoverInfo.eliteAffix && (
@@ -1619,7 +1620,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   className={hero.hunger >= 300 ? 'spd-hunger-pulse' : ''}
                   style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}
                 >
-                  🍖 {hungerLabel}
+                  <UiIcon name="food" size={14} /> {hungerLabel}
                 </span>
               </div>
               <div className="spd-bar">
@@ -1635,9 +1636,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <div className="spd-bar-fill spd-bar-xp" style={{ width: `${Math.min(100, (hero.exp / hero.expToNext) * 100)}%` }} />
               </div>
               <div className="spd-stats-row">
-                <span>💪 {hero.strength}</span>
-                <span>💰 {hero.gold}g</span>
-                <span>💀 {hero.kills}</span>
+                <span><UiIcon name="strength" size={15} /> {hero.strength}</span>
+                <span><UiIcon name="gold" size={15} /> {hero.gold}g</span>
+                <span><UiIcon name="skull" size={15} /> {hero.kills}</span>
                 {hero.talentPoints > 0 && (
                   <button className="spd-btn spd-btn-accent" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setModal('hero')}>
                     +{hero.talentPoints} Talent!
@@ -1687,7 +1688,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <span>Loot: <b style={{ color: '#fde68a' }}>{lootLabel}</b></span>
                     {atStairsCount > 0 && atStairsCount < living.length && (
                       <span style={{ color: '#38bdf8', fontWeight: 700 }}>
-                        ⬇️ Stairs ({atStairsCount}/{living.length})
+                        <UiIcon name="stairsDown" /> Stairs ({atStairsCount}/{living.length})
                       </span>
                     )}
                   </div>
@@ -1755,11 +1756,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 aria-expanded={mapOpen}
                 onClick={() => setMapOpen((v) => !v)}
               >
-                🗺️
+                <UiIcon name="map" />
               </button>
-              <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺</button>
-              <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}>◎</button>
-              <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻</button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+              <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
               <button
                 className="spd-btn"
                 aria-label={muted ? 'Sound off' : 'Sound on'}
@@ -1770,7 +1771,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   audioRef.current?.setSettings({ muted: next });
                 }}
               >
-                {muted ? '🔇' : '🔊'}
+                <UiIcon name={muted ? 'mute' : 'sound'} />
               </button>
               <button
                 className="spd-btn"
@@ -1778,7 +1779,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 aria-label="Settings"
                 onClick={() => setModal('settings')}
               >
-                ⚙️
+                <UiIcon name="settings" />
               </button>
             </div>
           </div>
@@ -1846,13 +1847,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     syncAndSave();
                   }}
                 >
-                  {heroTile?.type === TileType.StairsDown ? (eng.isOnPerilousStairs() ? '☠️ Perilous Descent' : '⬇️ Descend Stairs') : '⬆️ Ascend Stairs'}
+                  <UiIcon name={heroTile?.type === TileType.StairsDown ? 'stairsDown' : 'stairsUp'} /> {heroTile?.type === TileType.StairsDown ? (eng.isOnPerilousStairs() ? 'Perilous Descent' : 'Descend Stairs') : 'Ascend Stairs'}
                   {(() => {
                     // found-this-floor tally, so nothing worth having gets left behind (#2585 item 11)
                     const t = eng.getFloorTally();
                     return (
                       <span className="spd-stairs-tally">
-                        🎒{t.items} 💰{t.gold}
+                        <UiIcon name="bag" size={14} />{t.items} <UiIcon name="gold" size={14} />{t.gold}
                         {t.leftBehind > 0 && <span className="spd-stairs-left"> · {t.leftBehind} left</span>}
                       </span>
                     );
@@ -1916,7 +1917,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     }
                   }}
                 >
-                  🦶 Kick <kbd className="spd-keycap">K</kbd>
+                  <UiIcon name="kick" /> Kick <kbd className="spd-keycap">K</kbd>
                 </button>
               )}
               {!coopState && eng.getClosableDoors().length > 0 && (
@@ -1928,7 +1929,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     syncAndSave();
                   }}
                 >
-                  🚪 Close Door <kbd className="spd-keycap">V</kbd>
+                  <UiIcon name="door" /> Close Door <kbd className="spd-keycap">V</kbd>
                 </button>
               )}
               {(() => {
@@ -2001,7 +2002,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
                 }}
               >
-                <span className="spd-btn-icon" aria-hidden="true">⏳</span><span className="spd-btn-label">Wait</span> <kbd className="spd-keycap">␣</kbd>
+                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="wait" /></span><span className="spd-btn-label">Wait</span> <kbd className="spd-keycap">␣</kbd>
               </button>
               <button
                 className="spd-btn"
@@ -2012,7 +2013,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   syncAndSave();
                 }}
               >
-                <span className="spd-btn-icon" aria-hidden="true">🔍</span><span className="spd-btn-label">Search</span> <kbd className="spd-keycap">F</kbd>
+                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="search" /></span><span className="spd-btn-label">Search</span> <kbd className="spd-keycap">F</kbd>
               </button>
               {!coopState && (
                 <button
@@ -2024,7 +2025,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     syncAndSave();
                   }}
                 >
-                  <span className="spd-btn-icon" aria-hidden="true">🥷</span><span className="spd-btn-label">{hero.sneaking ? 'Sneaking' : 'Sneak'}</span> <kbd className="spd-keycap">Z</kbd>
+                  <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="sneak" /></span><span className="spd-btn-label">{hero.sneaking ? 'Sneaking' : 'Sneak'}</span> <kbd className="spd-keycap">Z</kbd>
                 </button>
               )}
               <button
@@ -2038,10 +2039,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   if (path.length > 0) startAutoWalk(path);
                 }}
               >
-                <span className="spd-btn-icon" aria-hidden="true">🧭</span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
+                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="explore" /></span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
               </button>
               <button className="spd-btn spd-btn-accent" title="Inventory (I)" aria-label={`Bag, ${hero.inventory.length} items`} onClick={() => setModal('inventory')}>
-                <span className="spd-btn-icon" aria-hidden="true">🎒</span><span className="spd-btn-label">Bag ({hero.inventory.length})</span> <kbd className="spd-keycap">I</kbd>
+                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="bag" /></span><span className="spd-btn-label">Bag ({hero.inventory.length})</span> <kbd className="spd-keycap">I</kbd>
               </button>
               <button
                 className={`spd-btn ${menuOpen ? 'spd-btn-accent' : ''}`}
@@ -2050,13 +2051,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
               >
-                <span className="spd-btn-icon" aria-hidden="true">⋯</span><span className="spd-btn-label">Menu</span>
+                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="menu" /></span><span className="spd-btn-label">Menu</span>
               </button>
 
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
                   <button className="spd-btn" onClick={() => setPhotoModeOn(true)}>
-                    📸 Photo Mode
+                    <UiIcon name="photo" /> Photo Mode
                   </button>
                   {!coopState && (
                     <button
@@ -2093,24 +2094,24 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         syncAndSave();
                       }}
                     >
-                      🥷 {hero.sneaking ? 'Stop Sneaking' : 'Sneak'} (Z)
+                      <UiIcon name="sneak" /> {hero.sneaking ? 'Stop Sneaking' : 'Sneak'} (Z)
                     </button>
                   )}
                   <button className="spd-btn" onClick={() => setModal('classSelect')}>
                     {classDef.icon} Switch Class
                   </button>
                   <button className="spd-btn" onClick={() => setModal('journal')}>
-                    📖 Journal &amp; Bestiary (J)
+                    <UiIcon name="journal" /> Journal &amp; Bestiary (J)
                   </button>
                   <button className="spd-btn" onClick={() => setModal('shortcuts')}>
                     ⌨️ Shortcuts (?)
                   </button>
                   <button className="spd-btn" onClick={() => setModal('settings')}>
-                    ⚙️ Settings
+                    <UiIcon name="settings" /> Settings
                   </button>
                   {isDevDebug && (
                     <button className="spd-btn" onClick={() => setModal('debug')}>
-                      🛠️ Debug Tools
+                      <UiIcon name="debug" /> Debug Tools
                     </button>
                   )}
                 </div>
