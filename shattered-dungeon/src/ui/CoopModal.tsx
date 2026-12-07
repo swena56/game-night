@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { HeroClass, Item } from '../core/types';
 import { HERO_CLASS_DEFS } from '../core/content';
+import { ItemIcon } from './ItemIcon';
 import type { CoopHero, CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
 import type { CoopClient } from '../net/coopClient';
 
@@ -322,15 +323,19 @@ export const TradeModal: React.FC<{
                 {tradable.map((it) => (
                   <button
                     key={it.id}
-                    className="spd-item-tile"
+                    className="spd-item-card"
                     onClick={() => {
                       if (!targetId) return;
                       onGive(targetId, it.id);
                       onClose();
                     }}
                   >
-                    <strong>{it.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</strong>
-                    <span className="spd-hint-line">Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
+                    <div className="spd-card-visual" style={{ '--item-col': it.color } as React.CSSProperties}>
+                      <ItemIcon item={it} displayColor={it.color} size={32} />
+                      {it.quantity > 1 && <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>}
+                    </div>
+                    <div className="spd-card-name">{it.name}</div>
+                    <span className="spd-hint-line" style={{ fontSize: 9.5 }}>Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
                   </button>
                 ))}
               </div>

@@ -29,6 +29,7 @@ import {
   type UserPreferences,
 } from '../save/storage';
 import { Minimap } from './Minimap';
+import { ItemIcon } from './ItemIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import {
   AlchemyModal,
@@ -660,6 +661,38 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       if (eng.state.status !== 'playing') return;
 
+      // Top-row Digit1..Digit4 trigger Quickslots 1..4 (preserving Numpad 1..9 for diagonal movement)
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4') {
+        const slotIdx = Number(e.code.slice(5)) - 1;
+        const qid = eng.state.hero.quickslots[slotIdx];
+        const qItem =
+          qid
+            ? eng.state.hero.inventory.find((i) => i.id === qid) ??
+              (eng.state.hero.equipment.weapon?.id === qid ? eng.state.hero.equipment.weapon : null)
+            : null;
+        if (qItem) {
+          e.preventDefault();
+          stopAutoWalk();
+          if (qItem.category === 'thrown') {
+            setTargetMode({ kind: 'throw', itemId: qItem.id });
+          } else if (qItem.category === 'wand' || qItem.templateId === 'mages_staff') {
+            setTargetMode({ kind: 'zap', itemId: qItem.id });
+          } else if (qItem.templateId === 'scroll_upgrade' || qItem.templateId === 'scroll_identify') {
+            setModal('inventory');
+          } else {
+            dispatchCoopOrLocal(
+              qItem.templateId === 'cloak_of_shadows'
+                ? { type: 'activate_cloak' }
+                : qItem.category === 'weapon' || qItem.category === 'armor' || qItem.category === 'ring'
+                  ? { type: 'equip_item', itemId: qItem.id }
+                  : { type: 'use_item', itemId: qItem.id },
+              () => eng.useItem(qItem.id)
+            );
+          }
+          return;
+        }
+      }
+
       const moveMap: Record<string, [number, number]> = {
         ArrowUp: [0, -1],
         w: [0, -1],
@@ -1268,30 +1301,46 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {/* Quickslots */}
             <div className="spd-action-row">
               {hero.quickslots.map((qid, idx) => {
-                const it = qid ? hero.inventory.find((i) => i.id === qid) : null;
+                const it = qid
+                  ? hero.inventory.find((i) => i.id === qid) ??
+                    (hero.equipment.weapon?.id === qid ? hero.equipment.weapon : null)
+                  : null;
                 if (!it) return null;
+                const dispName = eng.getDisplayName(it);
+                const dispColor = eng.getItemDisplayColor(it);
                 return (
                   <button
                     key={idx}
                     className="spd-btn spd-quickslot"
+                    title={`[${idx + 1}] ${dispName}`}
                     onClick={() => {
                       if (it.category === 'thrown') {
                         setTargetMode({ kind: 'throw', itemId: it.id });
                       } else if (it.category === 'wand' || it.templateId === 'mages_staff') {
                         setTargetMode({ kind: 'zap', itemId: it.id });
+                      } else if (it.templateId === 'scroll_upgrade' || it.templateId === 'scroll_identify') {
+                        setModal('inventory');
                       } else {
                         dispatchCoopOrLocal(
                           it.templateId === 'cloak_of_shadows'
                             ? { type: 'activate_cloak' }
-                            : { type: 'use_item', itemId: it.id },
+                            : it.category === 'weapon' || it.category === 'armor' || it.category === 'ring'
+                              ? { type: 'equip_item', itemId: it.id }
+                              : { type: 'use_item', itemId: it.id },
                           () => eng.useItem(it.id)
                         );
                       }
                     }}
                   >
-                    <span className="spd-dot" style={{ background: eng.getItemDisplayColor(it), width: 8, height: 8, borderRadius: '50%' }} />
-                    {eng.getDisplayName(it).slice(0, 12)}
-                    {it.quantity > 1 ? ` ×${it.quantity}` : ''}
+                    <span className="spd-qs-key">{idx + 1}</span>
+                    <ItemIcon item={it} displayColor={dispColor} size={18} />
+                    <span>{dispName.length > 13 ? `${dispName.slice(0, 12)}…` : dispName}</span>
+                    {it.quantity > 1 && <span className="spd-qs-count">×{it.quantity}</span>}
+                    {it.maxCharges && it.templateId !== 'spirit_bow' && (
+                      <span className="spd-qs-count" style={{ color: '#7dd3fc' }}>
+                        {it.charges ?? 0}/{it.maxCharges}
+                      </span>
+                    )}
                   </button>
                 );
               })}

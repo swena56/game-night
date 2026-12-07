@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
 import type { PlayerCommand } from '../core/coopTypes';
@@ -13,6 +13,7 @@ import {
   ITEM_TEMPLATES,
 } from '../core/content';
 import { ACHIEVEMENTS, type RunRecord, type UserPreferences } from '../save/storage';
+import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 
 interface ModalProps {
   engine: GameEngine;
@@ -21,6 +22,43 @@ interface ModalProps {
   onStartZap: (itemId: string) => void;
   onCoopCommand?: (cmd: PlayerCommand) => void;
   onRefresh: () => void;
+}
+
+type InvFilter = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
+type InvSort = 'category' | 'value';
+
+const CATEGORY_ORDER: Record<string, number> = {
+  weapon: 1,
+  armor: 2,
+  ring: 3,
+  wand: 4,
+  potion: 5,
+  scroll: 6,
+  food: 7,
+  thrown: 8,
+  seed: 9,
+  key: 10,
+  misc: 11,
+  gold: 12,
+};
+
+function isRelicItem(it: Item): boolean {
+  return (
+    it.category === 'wand' ||
+    it.templateId.startsWith('artifact_') ||
+    it.templateId === 'cloak_of_shadows' ||
+    it.templateId === 'holy_tome' ||
+    it.templateId === 'spirit_bow'
+  );
+}
+
+function matchesFilter(it: Item, filter: InvFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'gear') return it.category === 'weapon' || it.category === 'armor' || it.category === 'ring';
+  if (filter === 'potions') return it.category === 'potion';
+  if (filter === 'scrolls') return it.category === 'scroll';
+  if (filter === 'relics') return isRelicItem(it);
+  return !isRelicItem(it) && (it.category === 'food' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
 }
 
 export const InventoryModal: React.FC<ModalProps> = ({
@@ -32,8 +70,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
   onRefresh,
 }) => {
   const hero = engine.state.hero;
-  const [selectedId, setSelectedId] = useState<string | null>(hero.inventory[0]?.id ?? null);
-  const [upgradeMode, setUpgradeMode] = useState<string | null>(null); // scroll id awaiting target
+  const [selectedId, setSelectedId] = useState<string | null>(
+    hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? hero.equipment.armor?.id ?? null
+  );
+  const [filter, setFilter] = useState<InvFilter>('all');
+  const [sortBy, setSortBy] = useState<InvSort>('category');
+  const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
 
   const selected: Item | undefined =
     hero.inventory.find((i) => i.id === selectedId) ??
@@ -41,279 +83,614 @@ export const InventoryModal: React.FC<ModalProps> = ({
     (hero.equipment.armor?.id === selectedId ? hero.equipment.armor : undefined) ??
     (hero.equipment.ring?.id === selectedId ? hero.equipment.ring : undefined);
 
-  const isEquipped =
+  const isEquipped = Boolean(
     selected &&
-    (hero.equipment.weapon?.id === selected.id ||
-      hero.equipment.armor?.id === selected.id ||
-      hero.equipment.ring?.id === selected.id);
+      (hero.equipment.weapon?.id === selected.id ||
+        hero.equipment.armor?.id === selected.id ||
+        hero.equipment.ring?.id === selected.id)
+  );
 
   const inShop = engine.isInShop();
 
-  const handleUse = (item: Item) => {
-    if (item.category === 'scroll' && (item.templateId === 'scroll_upgrade' || item.templateId === 'scroll_identify')) {
-      setUpgradeMode(item.id);
+  const filterCounts = useMemo(() => {
+    const counts: Record<InvFilter, number> = {
+      all: hero.inventory.length,
+      gear: 0,
+      potions: 0,
+      scrolls: 0,
+      relics: 0,
+      supplies: 0,
+    };
+    for (const it of hero.inventory) {
+      if (matchesFilter(it, 'gear')) counts.gear++;
+      if (matchesFilter(it, 'potions')) counts.potions++;
+      if (matchesFilter(it, 'scrolls')) counts.scrolls++;
+      if (matchesFilter(it, 'relics')) counts.relics++;
+      if (matchesFilter(it, 'supplies')) counts.supplies++;
+    }
+    return counts;
+  }, [hero.inventory]);
+
+  const visibleItems = useMemo(() => {
+    const list = hero.inventory.filter((it) => (upgradeMode ? true : matchesFilter(it, filter)));
+    return [...list].sort((a, b) => {
+      if (sortBy === 'value') return b.value - a.value || a.name.localeCompare(b.name);
+      const ca = CATEGORY_ORDER[a.category] ?? 99;
+      const cb = CATEGORY_ORDER[b.category] ?? 99;
+      if (ca !== cb) return ca - cb;
+      return (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name);
+    });
+  }, [hero.inventory, filter, sortBy, upgradeMode]);
+
+  const isEligibleForScroll = (item: Item): boolean => {
+    if (!upgradeMode) return true;
+    if (item.id === upgradeMode.scrollId) return false;
+    if (upgradeMode.kind === 'upgrade') {
+      return item.category === 'weapon' || item.category === 'armor' || item.category === 'ring' || item.category === 'wand';
+    }
+    return !engine.isItemIdentified(item);
+  };
+
+  const handleUnequip = (item: Item) => {
+    const slot =
+      hero.equipment.weapon?.id === item.id
+        ? 'weapon'
+        : hero.equipment.armor?.id === item.id
+          ? 'armor'
+          : 'ring';
+    if (onCoopCommand) {
+      onCoopCommand({ type: 'unequip_slot', slot });
       return;
     }
+    engine.unequipSlot(slot);
+    setSelectedId(item.id);
+    onRefresh();
+  };
+
+  const handleUse = (item: Item) => {
+    if (item.category === 'scroll' && (item.templateId === 'scroll_upgrade' || item.templateId === 'scroll_identify')) {
+      setUpgradeMode({
+        scrollId: item.id,
+        kind: item.templateId === 'scroll_upgrade' ? 'upgrade' : 'identify',
+      });
+      setFilter('all');
+      return;
+    }
+    const isGear = item.category === 'weapon' || item.category === 'armor' || item.category === 'ring';
     if (onCoopCommand) {
-      if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') {
+      if (isGear) {
         onCoopCommand({ type: 'equip_item', itemId: item.id });
       } else {
         onCoopCommand({ type: 'use_item', itemId: item.id });
+        onClose();
       }
-      onClose();
       return;
     }
     engine.useItem(item.id);
     onRefresh();
-    onClose();
+    // Keep inventory open when equipping gear so players can manage multiple slots fluidly
+    if (!isGear) {
+      onClose();
+    } else {
+      setSelectedId(item.id);
+    }
   };
 
-  const handleApplyScroll = (targetId: string) => {
-    if (!upgradeMode) return;
+  const handlePrimaryAction = (item: Item, equipped: boolean) => {
+    const meta = getPrimaryActionMeta(item, equipped);
+    if (meta.kind === 'none') return;
+    if (meta.kind === 'unequip') {
+      handleUnequip(item);
+    } else if (meta.kind === 'zap') {
+      onStartZap(item.id);
+      onClose();
+    } else if (meta.kind === 'throw') {
+      onStartThrow(item.id);
+      onClose();
+    } else if (meta.kind === 'cloak') {
+      if (onCoopCommand) onCoopCommand({ type: 'activate_cloak' });
+      else {
+        engine.activateCloak();
+        onRefresh();
+      }
+      onClose();
+    } else {
+      handleUse(item);
+    }
+  };
+
+  const handleApplyScroll = (target: Item) => {
+    if (!upgradeMode || !isEligibleForScroll(target)) return;
     if (onCoopCommand) {
-      onCoopCommand({ type: 'use_item', itemId: upgradeMode, targetItemId: targetId });
+      onCoopCommand({ type: 'use_item', itemId: upgradeMode.scrollId, targetItemId: target.id });
       setUpgradeMode(null);
       onClose();
       return;
     }
-    engine.useItem(upgradeMode, targetId);
+    engine.useItem(upgradeMode.scrollId, target.id);
     setUpgradeMode(null);
     onRefresh();
     onClose();
   };
 
+  const handlePinQuickslot = (slotIdx: number, itemId: string) => {
+    const current = hero.quickslots[slotIdx];
+    if (current === itemId) {
+      engine.setQuickslot(slotIdx, null);
+    } else {
+      // Clear any duplicate pin of the same item in another slot
+      hero.quickslots.forEach((qid, idx) => {
+        if (qid === itemId && idx !== slotIdx) engine.setQuickslot(idx, null);
+      });
+      engine.setQuickslot(slotIdx, itemId);
+    }
+    onRefresh();
+  };
+
+  // Enter executes primary action on selected item
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && selected && !upgradeMode) {
+        e.preventDefault();
+        handlePrimaryAction(selected, isEquipped);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, isEquipped, upgradeMode]);
+
+  const getQuickslotNumber = (itemId: string): number | null => {
+    const idx = hero.quickslots.indexOf(itemId);
+    return idx >= 0 ? idx + 1 : null;
+  };
+
+  // Compute comparison delta for unequipped weapon/armor vs currently equipped
+  const renderStatComparison = (item: Item) => {
+    if (item.category === 'weapon') {
+      const dmg = getWeaponDamageRange(item);
+      const req = getItemStrengthReq(item);
+      const tooHeavy = hero.strength < req;
+      const eqW = !isEquipped ? hero.equipment.weapon : null;
+      const avg = (dmg.min + dmg.max) / 2;
+      const eqAvg = eqW ? (getWeaponDamageRange(eqW).min + getWeaponDamageRange(eqW).max) / 2 : null;
+      const delta = eqAvg !== null ? avg - eqAvg : null;
+      return (
+        <div className="spd-stat-grid">
+          <div className="spd-stat-pill">
+            <span className="spd-stat-k">Damage</span>
+            <span className="spd-stat-v">
+              {dmg.min}–{dmg.max}
+              {delta !== null && Math.abs(delta) >= 0.5 && (
+                <span className={delta > 0 ? 'spd-delta-up' : 'spd-delta-down'}>
+                  {delta > 0 ? ` ▲+${delta.toFixed(1)}` : ` ▼${delta.toFixed(1)}`}
+                </span>
+              )}
+            </span>
+          </div>
+          <div className={`spd-stat-pill ${tooHeavy ? 'spd-stat-warn' : 'spd-stat-ok'}`}>
+            <span className="spd-stat-k">Strength</span>
+            <span className="spd-stat-v">
+              {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
+            </span>
+          </div>
+          {item.delayMod && item.delayMod !== 1 && (
+            <div className="spd-stat-pill">
+              <span className="spd-stat-k">Speed</span>
+              <span className="spd-stat-v">{item.delayMod < 1 ? 'Fast (2×)' : 'Slow'}</span>
+            </div>
+          )}
+          {item.accuracyMod && item.accuracyMod !== 1 && (
+            <div className="spd-stat-pill">
+              <span className="spd-stat-k">Accuracy</span>
+              <span className="spd-stat-v">{Math.round(item.accuracyMod * 100)}%</span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (item.category === 'armor') {
+      const dr = getArmorDrRange(item);
+      const req = getItemStrengthReq(item);
+      const tooHeavy = hero.strength < req;
+      const eqA = !isEquipped ? hero.equipment.armor : null;
+      const avg = (dr.min + dr.max) / 2;
+      const eqAvg = eqA ? (getArmorDrRange(eqA).min + getArmorDrRange(eqA).max) / 2 : null;
+      const delta = eqAvg !== null ? avg - eqAvg : null;
+      return (
+        <div className="spd-stat-grid">
+          <div className="spd-stat-pill">
+            <span className="spd-stat-k">Defense</span>
+            <span className="spd-stat-v">
+              {dr.min}–{dr.max} DR
+              {delta !== null && Math.abs(delta) >= 0.5 && (
+                <span className={delta > 0 ? 'spd-delta-up' : 'spd-delta-down'}>
+                  {delta > 0 ? ` ▲+${delta.toFixed(1)}` : ` ▼${delta.toFixed(1)}`}
+                </span>
+              )}
+            </span>
+          </div>
+          <div className={`spd-stat-pill ${tooHeavy ? 'spd-stat-warn' : 'spd-stat-ok'}`}>
+            <span className="spd-stat-k">Strength</span>
+            <span className="spd-stat-v">
+              {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (item.maxCharges && item.maxCharges > 0) {
+      const ch = item.charges ?? 0;
+      const pct = Math.max(0, Math.min(100, (ch / item.maxCharges) * 100));
+      return (
+        <div className="spd-charge-box">
+          <div className="spd-charge-head">
+            <span>Charges</span>
+            <strong>{ch} / {item.maxCharges}</strong>
+          </div>
+          <div className="spd-bar" style={{ height: 8 }}>
+            <div className="spd-bar-fill" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #0284c7, #38bdf8)' }} />
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const primaryMeta = selected ? getPrimaryActionMeta(selected, isEquipped) : null;
+  const primaryDisabled = Boolean(
+    selected &&
+      selected.maxCharges &&
+      selected.templateId !== 'spirit_bow' &&
+      (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn') &&
+      (selected.charges ?? 0) <= 0
+  );
+
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🎒 Backpack &amp; Equipment ({hero.inventory.length} items · 💰 {hero.gold}g)</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h3>🎒 Backpack &amp; Equipment</h3>
+            <span className="spd-pill-badge">💪 STR {hero.strength}</span>
+            <span className="spd-pill-badge spd-pill-gold">💰 {hero.gold}g</span>
+            <span className="spd-hint-line">{hero.inventory.length} items · Double-click to quick-use</span>
+          </div>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
 
         {upgradeMode && (
-          <div className="spd-inspect-box" style={{ marginBottom: 10, borderColor: '#facc15' }}>
-            <b>Select an item below to apply your scroll to:</b>{' '}
+          <div className="spd-scroll-banner">
+            <span>
+              ✨{' '}
+              <b>
+                {upgradeMode.kind === 'upgrade'
+                  ? 'Select a Weapon, Armor, Ring, or Wand to Upgrade (+1):'
+                  : 'Select an Unidentified Item to Identify:'}
+              </b>
+            </span>
             <button className="spd-btn" onClick={() => setUpgradeMode(null)}>Cancel</button>
           </div>
         )}
 
-        <div className="spd-equip-row">
-          {(['weapon', 'armor', 'ring'] as const).map((slot) => {
-            const it = hero.equipment[slot];
-            return (
-              <button
-                key={slot}
-                className={`spd-item-tile ${it && selectedId === it.id ? 'selected' : ''}`}
-                onClick={() => {
-                  if (!it) return;
-                  if (upgradeMode) handleApplyScroll(it.id);
-                  else setSelectedId(it.id);
-                }}
-              >
-                <span className="spd-hint-line" style={{ textTransform: 'uppercase' }}>{slot}</span>
-                {it ? (
-                  <>
-                    <strong>
-                      <span className="spd-dot" style={{ background: engine.getItemDisplayColor(it) }} />
-                      {engine.getDisplayName(it)}
-                    </strong>
-                    {it.hasSeal && <span className="spd-hint-line">🛡️ Broken Seal affixed</span>}
-                  </>
-                ) : (
-                  <span className="spd-hint-line">— Empty —</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="spd-inv-grid">
-          {hero.inventory.map((it) => (
-            <button
-              key={it.id}
-              className={`spd-item-tile ${selectedId === it.id ? 'selected' : ''}`}
-              onClick={() => {
-                if (upgradeMode) handleApplyScroll(it.id);
-                else setSelectedId(it.id);
-              }}
-            >
-              <strong>
-                <span className="spd-dot" style={{ background: engine.getItemDisplayColor(it) }} />
-                {engine.getDisplayName(it)}
-                {it.quantity > 1 ? ` ×${it.quantity}` : ''}
-              </strong>
-              <span className="spd-hint-line">{it.category}</span>
-            </button>
-          ))}
-        </div>
-
-        {selected && !upgradeMode && (
-          <div className="spd-inspect-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>{engine.getDisplayName(selected)}</strong>
-              <span className="spd-hint-line">Value: {selected.value}g</span>
-            </div>
-            <p style={{ margin: '6px 0', fontSize: 12.5, color: '#d6d3d1' }}>
-              {engine.isItemIdentified(selected)
-                ? selected.description
-                : 'Unidentified item. Use it or read a Scroll of Identify to learn its true nature.'}
-            </p>
-            {selected.category === 'weapon' && (
-              <div className="spd-hint-line">
-                Damage: {getWeaponDamageRange(selected).min}–{getWeaponDamageRange(selected).max} · Str Req: {getItemStrengthReq(selected)} (You: {hero.strength})
-              </div>
-            )}
-            {selected.category === 'armor' && (
-              <div className="spd-hint-line">
-                Blocks: {getArmorDrRange(selected).min}–{getArmorDrRange(selected).max} dmg · Str Req: {getItemStrengthReq(selected)} (You: {hero.strength})
-              </div>
-            )}
-            <div className="spd-action-row" style={{ marginTop: 10, justifyContent: 'flex-start' }}>
-              {isEquipped ? (
-                <>
-                  {selected.templateId === 'mages_staff' && (
-                    <button
-                      className="spd-btn spd-btn-accent"
-                      onClick={() => {
-                        onStartZap(selected.id);
-                        onClose();
-                      }}
-                    >
-                      ⚡ Zap Staff ({selected.charges ?? 0}/{selected.maxCharges ?? 4})
-                    </button>
-                  )}
+        <div className="spd-inv-layout">
+          {/* LEFT COLUMN: Equipped Gear + Filter Tabs + Backpack Grid */}
+          <div className="spd-inv-left">
+            <div className="spd-section-label">Equipped Gear</div>
+            <div className="spd-equip-row">
+              {(['weapon', 'armor', 'ring'] as const).map((slot) => {
+                const it = hero.equipment[slot];
+                const eligible = it ? isEligibleForScroll(it) : false;
+                const req = it && (it.category === 'weapon' || it.category === 'armor') ? getItemStrengthReq(it) : null;
+                const heavy = req !== null && hero.strength < req;
+                const slotIcon = slot === 'weapon' ? '⚔️' : slot === 'armor' ? '🛡️' : '💍';
+                return (
                   <button
-                    className="spd-btn"
+                    key={slot}
+                    className={`spd-equip-card ${it && selectedId === it.id ? 'selected' : ''} ${
+                      upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
+                    } ${it?.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                     onClick={() => {
-                      const slot =
-                        hero.equipment.weapon?.id === selected.id
-                          ? 'weapon'
-                          : hero.equipment.armor?.id === selected.id
-                            ? 'armor'
-                            : 'ring';
-                      if (onCoopCommand) onCoopCommand({ type: 'unequip_slot', slot });
-                      else {
-                        engine.unequipSlot(slot);
-                        onRefresh();
-                      }
+                      if (!it) return;
+                      if (upgradeMode) handleApplyScroll(it);
+                      else setSelectedId(it.id);
+                    }}
+                    onDoubleClick={() => {
+                      if (!it || upgradeMode) return;
+                      handlePrimaryAction(it, true);
                     }}
                   >
-                    Unequip
+                    <div className="spd-equip-slot-tag">{slotIcon} {slot}</div>
+                    {it ? (
+                      <div className="spd-equip-body">
+                        <div className="spd-icon-well" style={{ borderColor: engine.getItemDisplayColor(it) }}>
+                          <ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={30} />
+                          {it.level > 0 && <span className="spd-badge-tr spd-badge-lvl">+{it.level}</span>}
+                          {(it.enchant || it.glyph) && <span className="spd-badge-bl spd-badge-ench">✦</span>}
+                        </div>
+                        <div className="spd-equip-info">
+                          <div className="spd-equip-name">{engine.getDisplayName(it)}</div>
+                          <div className="spd-equip-sub">
+                            {it.category === 'weapon' && `${getWeaponDamageRange(it).min}–${getWeaponDamageRange(it).max} dmg`}
+                            {it.category === 'armor' && `${getArmorDrRange(it).min}–${getArmorDrRange(it).max} DR`}
+                            {it.category === 'ring' && (it.level > 0 ? `+${it.level} Ring` : 'Equipped')}
+                            {heavy && <span style={{ color: '#f87171', marginLeft: 4 }}>⚠ Heavy</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="spd-equip-empty">Empty Slot</div>
+                    )}
                   </button>
-                </>
+                );
+              })}
+            </div>
+
+            {/* Filter tabs + Sort toggle */}
+            <div className="spd-filter-bar">
+              <div className="spd-filter-tabs">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['gear', 'Gear'],
+                    ['potions', 'Potions'],
+                    ['scrolls', 'Scrolls'],
+                    ['relics', 'Relics'],
+                    ['supplies', 'Supplies'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    className={`spd-filter-tab ${filter === key ? 'active' : ''}`}
+                    onClick={() => setFilter(key)}
+                  >
+                    {label} <span className="spd-tab-count">{filterCounts[key]}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                className="spd-btn spd-sort-btn"
+                title="Toggle item sorting"
+                onClick={() => setSortBy((s) => (s === 'category' ? 'value' : 'category'))}
+              >
+                ⇅ {sortBy === 'category' ? 'Type' : 'Value'}
+              </button>
+            </div>
+
+            {/* Visual Backpack Grid */}
+            <div className="spd-inv-grid-scroll">
+              {visibleItems.length === 0 ? (
+                <div className="spd-inv-empty">No items in this category.</div>
               ) : (
-                <>
-                  {(selected.category === 'weapon' || selected.category === 'armor' || selected.category === 'ring') && (
-                    <button className="spd-btn spd-btn-accent" onClick={() => handleUse(selected)}>
-                      Equip
-                    </button>
-                  )}
-                  {selected.category === 'wand' && (
-                    <>
+                <div className="spd-inv-grid">
+                  {visibleItems.map((it) => {
+                    const dispColor = engine.getItemDisplayColor(it);
+                    const identified = engine.isItemIdentified(it);
+                    const req = it.category === 'weapon' || it.category === 'armor' ? getItemStrengthReq(it) : null;
+                    const heavy = req !== null && hero.strength < req;
+                    const qSlot = getQuickslotNumber(it.id);
+                    const eligible = isEligibleForScroll(it);
+                    const displayName = engine.getDisplayName(it);
+
+                    return (
                       <button
-                        className="spd-btn spd-btn-accent"
+                        key={it.id}
+                        title={`${displayName} — Double-click to ${getPrimaryActionMeta(it, false).label}`}
+                        className={`spd-item-card ${selectedId === it.id ? 'selected' : ''} ${
+                          upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
+                        } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                         onClick={() => {
-                          onStartZap(selected.id);
-                          onClose();
+                          if (upgradeMode) handleApplyScroll(it);
+                          else setSelectedId(it.id);
+                        }}
+                        onDoubleClick={() => {
+                          if (upgradeMode) return;
+                          handlePrimaryAction(it, false);
                         }}
                       >
-                        ⚡ {selected.templateId === 'spirit_bow' ? 'Shoot' : selected.templateId === 'holy_tome' ? 'Cast' : 'Zap'}
-                        {selected.templateId !== 'spirit_bow' ? ` (${selected.charges ?? 0}/${selected.maxCharges ?? 0})` : ''}
+                        <div className="spd-card-visual" style={{ '--item-col': dispColor } as React.CSSProperties}>
+                          <ItemIcon item={it} displayColor={dispColor} size={34} />
+
+                          {/* Top-left badge: STR requirement, Charges (when item also has +level), or Unidentified '?' */}
+                          {req !== null ? (
+                            <span className={`spd-badge-tl ${heavy ? 'spd-badge-heavy' : 'spd-badge-str'}`}>
+                              {req}
+                            </span>
+                          ) : it.maxCharges && it.level > 0 ? (
+                            <span className="spd-badge-tl spd-badge-chg">
+                              {it.charges ?? 0}/{it.maxCharges}
+                            </span>
+                          ) : !identified ? (
+                            <span className="spd-badge-tl spd-badge-unid">?</span>
+                          ) : null}
+
+                          {/* Top-right badge: +Level, Quantity, or Charges */}
+                          {it.level > 0 ? (
+                            <span className="spd-badge-tr spd-badge-lvl">+{it.level}</span>
+                          ) : it.quantity > 1 ? (
+                            <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>
+                          ) : it.maxCharges ? (
+                            <span className="spd-badge-tr spd-badge-chg">
+                              {it.charges ?? 0}/{it.maxCharges}
+                            </span>
+                          ) : null}
+
+                          {/* Bottom-left badge: Cursed or Enchanted */}
+                          {it.cursed && it.cursedKnown ? (
+                            <span className="spd-badge-bl spd-badge-curse">☠</span>
+                          ) : it.enchant || it.glyph ? (
+                            <span className="spd-badge-bl spd-badge-ench">✦</span>
+                          ) : null}
+
+                          {/* Bottom-right badge: Pinned Quickslot 1..4 */}
+                          {qSlot !== null && <span className="spd-badge-br spd-badge-qs">{qSlot}</span>}
+                        </div>
+
+                        <div className="spd-card-name">{displayName}</div>
                       </button>
-                      {hero.equipment.weapon?.templateId === 'mages_staff' && selected.templateId.startsWith('wand_') && (
-                        <button
-                          className="spd-btn"
-                          onClick={() => {
-                            engine.imbueStaff(selected.id);
-                            setSelectedId(null);
-                            onRefresh();
-                          }}
-                        >
-                          🔮 Imbue Staff
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {selected.templateId === 'cloak_of_shadows' && (
-                    <button
-                      className="spd-btn spd-btn-accent"
-                      onClick={() => {
-                        if (onCoopCommand) onCoopCommand({ type: 'activate_cloak' });
-                        else {
-                          engine.activateCloak();
-                          onRefresh();
-                        }
-                        onClose();
-                      }}
-                    >
-                      🫥 Cloak ({selected.charges ?? 0}/{selected.maxCharges ?? 5})
-                    </button>
-                  )}
-                  {(selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn') && (
-                    <button
-                      className="spd-btn spd-btn-accent"
-                      onClick={() => handleUse(selected)}
-                    >
-                      ✨ Activate ({selected.charges ?? 0}/{selected.maxCharges ?? 0})
-                    </button>
-                  )}
-                  {(selected.category === 'potion' || selected.category === 'scroll' || selected.category === 'food' || selected.category === 'seed') && (
-                    <button className="spd-btn spd-btn-accent" onClick={() => handleUse(selected)}>
-                      {selected.category === 'potion' ? 'Drink' : selected.category === 'scroll' ? 'Read' : selected.category === 'food' ? 'Eat' : 'Use'}
-                    </button>
-                  )}
-                  {(selected.category === 'thrown' || selected.category === 'potion' || selected.category === 'seed') && (
-                    <button
-                      className="spd-btn"
-                      onClick={() => {
-                        onStartThrow(selected.id);
-                        onClose();
-                      }}
-                    >
-                      🎯 Throw
-                    </button>
-                  )}
-                  <button
-                    className="spd-btn"
-                    onClick={() => {
-                      engine.setQuickslot(0, selected.id);
-                      onRefresh();
-                    }}
-                  >
-                    ⭐ Pin Slot 1
-                  </button>
-                  {inShop && (
-                    <button
-                      className="spd-btn spd-btn-accent"
-                      onClick={() => {
-                        if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
-                        else {
-                          engine.sellItem(selected.id);
-                          onRefresh();
-                        }
-                      }}
-                    >
-                      💰 Sell
-                    </button>
-                  )}
-                  <button
-                    className="spd-btn spd-btn-danger"
-                    onClick={() => {
-                      if (onCoopCommand) onCoopCommand({ type: 'drop_item', itemId: selected.id });
-                      else {
-                        engine.dropItem(selected.id);
-                        onRefresh();
-                      }
-                      setSelectedId(null);
-                    }}
-                  >
-                    Drop
-                  </button>
-                </>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
-        )}
+
+          {/* RIGHT COLUMN: Sticky Item Inspector & Actions */}
+          <div className="spd-inv-right">
+            {selected ? (
+              <div className="spd-inspector">
+                <div className="spd-inspector-head">
+                  <div
+                    className="spd-inspector-icon"
+                    style={{ borderColor: engine.getItemDisplayColor(selected) }}
+                  >
+                    <ItemIcon item={selected} displayColor={engine.getItemDisplayColor(selected)} size={48} />
+                  </div>
+                  <div className="spd-inspector-title">
+                    <h4>{engine.getDisplayName(selected)}</h4>
+                    <div className="spd-inspector-meta">
+                      <span className="spd-cat-chip">{getCategoryDisplayLabel(selected)}</span>
+                      {isEquipped && <span className="spd-cat-chip spd-chip-eq">Equipped</span>}
+                      {selected.quantity > 1 && <span className="spd-cat-chip">×{selected.quantity}</span>}
+                      <span className="spd-hint-line" style={{ marginLeft: 'auto' }}>💰 {selected.value}g</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status / Special property chips */}
+                {(selected.enchant || selected.glyph || selected.hasSeal || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
+                  <div className="spd-prop-chips">
+                    {selected.enchant && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
+                    {selected.glyph && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
+                    {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal">🛡️ Broken Seal</span>}
+                    {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse">☠ Cursed</span>}
+                    {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
+                  </div>
+                )}
+
+                {renderStatComparison(selected)}
+
+                <p className="spd-inspector-desc">
+                  {engine.isItemIdentified(selected)
+                    ? selected.description
+                    : 'Unidentified item. Use it or read a Scroll of Identify to uncover its true effect.'}
+                </p>
+
+                {!upgradeMode && (
+                  <div className="spd-inspector-actions">
+                    {/* Primary CTA */}
+                    {primaryMeta && primaryMeta.kind !== 'none' && (
+                      <button
+                        className="spd-btn spd-btn-accent spd-btn-primary-cta"
+                        disabled={primaryDisabled}
+                        onClick={() => handlePrimaryAction(selected, isEquipped)}
+                      >
+                        <span>{primaryMeta.icon}</span>
+                        <span>{primaryMeta.label}</span>
+                      </button>
+                    )}
+
+                    {/* Secondary actions */}
+                    <div className="spd-secondary-actions">
+                      {isEquipped && selected.templateId === 'mages_staff' && (
+                        <button className="spd-btn" onClick={() => handleUnequip(selected)}>
+                          ↩️ Unequip
+                        </button>
+                      )}
+                      {!isEquipped &&
+                        (selected.category === 'potion' || selected.category === 'seed') && (
+                          <button
+                            className="spd-btn"
+                            onClick={() => {
+                              onStartThrow(selected.id);
+                              onClose();
+                            }}
+                          >
+                            🎯 Throw
+                          </button>
+                        )}
+                      {!isEquipped &&
+                        selected.category === 'wand' &&
+                        hero.equipment.weapon?.templateId === 'mages_staff' &&
+                        selected.templateId.startsWith('wand_') && (
+                          <button
+                            className="spd-btn"
+                            onClick={() => {
+                              engine.imbueStaff(selected.id);
+                              setSelectedId(hero.equipment.weapon?.id ?? null);
+                              onRefresh();
+                            }}
+                          >
+                            🔮 Imbue Staff
+                          </button>
+                        )}
+                      {!isEquipped && inShop && (
+                        <button
+                          className="spd-btn spd-btn-accent"
+                          onClick={() => {
+                            if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
+                            else {
+                              engine.sellItem(selected.id);
+                              onRefresh();
+                            }
+                          }}
+                        >
+                          💰 Sell (+{Math.max(5, Math.floor(selected.value * 0.5))}g)
+                        </button>
+                      )}
+                      {!isEquipped && (
+                        <button
+                          className="spd-btn spd-btn-ghost-danger"
+                          onClick={() => {
+                            if (onCoopCommand) onCoopCommand({ type: 'drop_item', itemId: selected.id });
+                            else {
+                              engine.dropItem(selected.id);
+                              onRefresh();
+                            }
+                            setSelectedId(null);
+                          }}
+                        >
+                          🗑️ Drop
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Quickslot Pin Bar (Slots 1-4) for usable items, weapons & Mage's Staff */}
+                    {((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') ||
+                      selected.templateId === 'mages_staff') && (
+                      <div className="spd-qs-pin-bar">
+                        <span className="spd-hint-line">Quickslot Hotkey:</span>
+                        <div className="spd-qs-pin-btns">
+                          {[0, 1, 2, 3].map((idx) => {
+                            const active = hero.quickslots[idx] === selected.id;
+                            return (
+                              <button
+                                key={idx}
+                                className={`spd-qs-pin-btn ${active ? 'active' : ''}`}
+                                title={active ? `Unpin from Quickslot ${idx + 1}` : `Pin to Quickslot ${idx + 1} (Key ${idx + 1})`}
+                                onClick={() => handlePinQuickslot(idx, selected.id)}
+                              >
+                                {idx + 1}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="spd-inspector-empty">
+                <div style={{ fontSize: 28, opacity: 0.5 }}>🎒</div>
+                <div>Select an item to inspect its stats, compare gear, or use it.</div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -394,10 +771,15 @@ export const ShopModal: React.FC<{
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {floor.shopItems.map((si, idx) => (
-              <div key={si.item.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>{engine.getDisplayName(si.item)}</strong>
-                  <div className="spd-hint-line">{si.item.description}</div>
+              <div key={si.item.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="spd-icon-well" style={{ borderColor: engine.getItemDisplayColor(si.item) }}>
+                    <ItemIcon item={si.item} displayColor={engine.getItemDisplayColor(si.item)} size={28} />
+                  </div>
+                  <div>
+                    <strong>{engine.getDisplayName(si.item)}</strong>
+                    <div className="spd-hint-line">{si.item.description}</div>
+                  </div>
                 </div>
                 <button
                   className="spd-btn spd-btn-accent"

@@ -1,0 +1,346 @@
+import React from 'react';
+import type { Item } from '../core/types';
+
+export interface ItemIconProps {
+  item: Item;
+  displayColor: string;
+  size?: number;
+}
+
+/**
+ * Hand-crafted RPG SVG icons for every item category & relic in Shattered Dungeon 3D.
+ * Tinted dynamically by each item's display color (including unidentified potion/scroll colors).
+ */
+export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 32 }) => {
+  const tpl = item.templateId;
+  const col = displayColor || item.color || '#cbd5e1';
+
+  const renderGlyph = () => {
+    // Special class & unique artifacts first
+    if (tpl === 'amulet_of_yendor') {
+      return (
+        <>
+          <path d="M16 4 L20 10 L16 14 L12 10 Z" fill="#fde047" stroke="#b45309" strokeWidth="1.4" />
+          <circle cx="16" cy="20" r="7" fill="#facc15" stroke="#92400e" strokeWidth="1.8" />
+          <polygon points="16,15 19.5,20 16,25 12.5,20" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+          <circle cx="16" cy="20" r="1.6" fill="#fef08a" />
+        </>
+      );
+    }
+    if (tpl === 'cloak_of_shadows') {
+      return (
+        <>
+          <path d="M16 4 C11 4 8 8 7 14 L5 27 L12 24 L16 28 L20 24 L27 27 L25 14 C24 8 21 4 16 4 Z" fill="#4c1d95" stroke="#c084fc" strokeWidth="1.5" />
+          <path d="M12 11 C13.5 8.5 18.5 8.5 20 11 C18.5 14 13.5 14 12 11 Z" fill="#1e1b4b" />
+          <circle cx="14.2" cy="11.2" r="1" fill="#e9d5ff" />
+          <circle cx="17.8" cy="11.2" r="1" fill="#e9d5ff" />
+        </>
+      );
+    }
+    if (tpl === 'spirit_bow') {
+      return (
+        <>
+          <path d="M9 5 C21 8 21 24 9 27" fill="none" stroke="#34d399" strokeWidth="2.8" strokeLinecap="round" />
+          <line x1="9" y1="6" x2="9" y2="26" stroke="#a7f3d0" strokeWidth="1.2" />
+          <line x1="7" y1="16" x2="25" y2="16" stroke="#fde047" strokeWidth="1.8" />
+          <polygon points="26,16 21,13 21,19" fill="#fef08a" />
+        </>
+      );
+    }
+    if (tpl === 'holy_tome') {
+      return (
+        <>
+          <rect x="7" y="5" width="18" height="22" rx="2.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.8" />
+          <line x1="11" y1="5" x2="11" y2="27" stroke="#b45309" strokeWidth="1.6" />
+          <path d="M18 10 V21 M14.5 14.5 H21.5" stroke="#eab308" strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_chains') {
+      return (
+        <>
+          <ellipse cx="11" cy="21" rx="4.5" ry="3.2" transform="rotate(-45 11 21)" fill="none" stroke="#94a3b8" strokeWidth="2.4" />
+          <ellipse cx="16" cy="16" rx="4.5" ry="3.2" transform="rotate(-45 16 16)" fill="none" stroke="#cbd5e1" strokeWidth="2.4" />
+          <ellipse cx="21" cy="11" rx="4.5" ry="3.2" transform="rotate(-45 21 11)" fill="none" stroke="#e2e8f0" strokeWidth="2.4" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_hourglass') {
+      return (
+        <>
+          <rect x="8" y="4" width="16" height="2.6" rx="1" fill="#d97706" />
+          <rect x="8" y="25.4" width="16" height="2.6" rx="1" fill="#d97706" />
+          <path d="M10 6.6 L22 6.6 L16 15.5 Z" fill="#fef08a" fillOpacity="0.35" stroke="#fbbf24" strokeWidth="1.5" />
+          <path d="M10 25.4 L22 25.4 L16 16.5 Z" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1.5" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_chalice') {
+      return (
+        <>
+          <path d="M9 6 H23 L21 15 C20 18.5 12 18.5 11 15 Z" fill="#dc2626" stroke="#fca5a5" strokeWidth="1.5" />
+          <rect x="14.5" y="17.5" width="3" height="6.5" fill="#d97706" />
+          <rect x="10.5" y="24" width="11" height="2.6" rx="1" fill="#f59e0b" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_horn') {
+      return (
+        <>
+          <path d="M7 23 C12 24 20 18 24 8 C26 11 26 16 22 20 C17 25 10 26 7 23 Z" fill="#d97706" stroke="#fde68a" strokeWidth="1.5" />
+          <ellipse cx="22.5" cy="11.5" rx="3.2" ry="4.5" transform="rotate(-25 22.5 11.5)" fill="#78350f" stroke="#fbbf24" strokeWidth="1.3" />
+          <circle cx="21" cy="12" r="1.7" fill="#ef4444" />
+          <circle cx="23.5" cy="10" r="1.4" fill="#4ade80" />
+        </>
+      );
+    }
+    if (tpl === 'mages_staff') {
+      return (
+        <>
+          <line x1="7" y1="26" x2="22" y2="11" stroke="#92400e" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="23" cy="9" r="5" fill={col} stroke="#e0e7ff" strokeWidth="1.5" />
+          <circle cx="21.5" cy="7.5" r="1.6" fill="#ffffff" fillOpacity="0.85" />
+        </>
+      );
+    }
+    if (tpl.startsWith('stone_')) {
+      return (
+        <>
+          <polygon points="16,4 25,11 23,25 16,28 9,25 7,11" fill="#334155" stroke={col} strokeWidth="1.8" />
+          <path d="M16 9 L19.5 15 L16 22 L12.5 15 Z" fill={col} />
+        </>
+      );
+    }
+
+    switch (item.category) {
+      case 'weapon': {
+        if (tpl.includes('gloves') || tpl.includes('knuckle')) {
+          return (
+            <>
+              <rect x="8" y="9" width="16" height="14" rx="4" fill={col} stroke="#e2e8f0" strokeWidth="1.5" />
+              <circle cx="11.5" cy="13" r="1.5" fill="#fde047" />
+              <circle cx="16" cy="12.5" r="1.5" fill="#fde047" />
+              <circle cx="20.5" cy="13" r="1.5" fill="#fde047" />
+              <rect x="10" y="22" width="12" height="4" rx="1.5" fill="#57534e" />
+            </>
+          );
+        }
+        if (tpl.includes('axe') || tpl.includes('mace') || tpl.includes('cudgel') || tpl.includes('hammer') || tpl.includes('flail')) {
+          return (
+            <>
+              <line x1="8" y1="25" x2="21" y2="12" stroke="#78350f" strokeWidth="3" strokeLinecap="round" />
+              <path d="M15 7 C20 5 26 9 25 15 C22 16 18 14 16 11 Z" fill={col} stroke="#f8fafc" strokeWidth="1.4" />
+            </>
+          );
+        }
+        if (tpl.includes('spear') || tpl.includes('glaive')) {
+          return (
+            <>
+              <line x1="6" y1="26" x2="20" y2="12" stroke="#92400e" strokeWidth="2.6" strokeLinecap="round" />
+              <polygon points="27,5 22,15 17,10" fill={col} stroke="#f8fafc" strokeWidth="1.3" />
+            </>
+          );
+        }
+        // Swords, daggers, rapiers
+        return (
+          <>
+            <polygon points="25,5 27,7 14,20 12,18" fill={col} stroke="#f8fafc" strokeWidth="1.3" />
+            <line x1="10" y1="15" x2="17" y2="22" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
+            <line x1="12" y1="20" x2="7" y2="25" stroke="#78350f" strokeWidth="2.8" strokeLinecap="round" />
+            <circle cx="6.5" cy="25.5" r="2" fill="#facc15" />
+          </>
+        );
+      }
+
+      case 'armor':
+        return (
+          <>
+            <path
+              d="M9 7 L13 5 H19 L23 7 L26 13 L22 15 L21 26 H11 L10 15 L6 13 Z"
+              fill={col}
+              stroke="#e2e8f0"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M13 6 C14.5 9 17.5 9 19 6" fill="none" stroke="#1e293b" strokeWidth="1.6" />
+            <line x1="16" y1="9" x2="16" y2="25" stroke="#0f172a" strokeOpacity="0.4" strokeWidth="1.5" />
+            {item.hasSeal && (
+              <circle cx="21" cy="19" r="3.4" fill="#ef4444" stroke="#fde047" strokeWidth="1.2" />
+            )}
+          </>
+        );
+
+      case 'ring':
+        return (
+          <>
+            <circle cx="16" cy="18" r="7.5" fill="none" stroke="#eab308" strokeWidth="3.2" />
+            <polygon points="16,5 21,10 16,14 11,10" fill={col} stroke="#fef08a" strokeWidth="1.3" />
+            <circle cx="15" cy="9" r="1.2" fill="#ffffff" fillOpacity="0.85" />
+          </>
+        );
+
+      case 'potion':
+        return (
+          <>
+            <rect x="13" y="4.5" width="6" height="3.2" rx="1" fill="#a16207" />
+            <rect x="12" y="7.5" width="8" height="3.5" rx="1" fill="#cbd5e1" fillOpacity="0.65" />
+            <path
+              d="M13 11 L8.5 18.5 C7.5 22.5 10.5 27 16 27 C21.5 27 24.5 22.5 23.5 18.5 L19 11 Z"
+              fill="#1e293b"
+              stroke="#e2e8f0"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M10.4 18.2 C9.6 21.6 11.8 25.2 16 25.2 C20.2 25.2 22.4 21.6 21.6 18.2 Z"
+              fill={col}
+            />
+            <circle cx="13.2" cy="20.5" r="1.5" fill="#ffffff" fillOpacity="0.65" />
+          </>
+        );
+
+      case 'scroll':
+        return (
+          <>
+            <rect x="8" y="6" width="16" height="20" rx="2.5" fill="#f5e6c8" stroke="#a88b5a" strokeWidth="1.6" />
+            <rect x="6" y="5" width="20" height="3.2" rx="1.5" fill="#d4a373" stroke="#78350f" strokeWidth="1.1" />
+            <rect x="6" y="23.8" width="20" height="3.2" rx="1.5" fill="#d4a373" stroke="#78350f" strokeWidth="1.1" />
+            <line x1="11" y1="12" x2="21" y2="12" stroke="#78350f" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="11" y1="16" x2="19" y2="16" stroke={col} strokeWidth="2" strokeLinecap="round" />
+            <circle cx="19" cy="20" r="2.2" fill={col} />
+          </>
+        );
+
+      case 'wand':
+        return (
+          <>
+            <line x1="7" y1="25" x2="21" y2="11" stroke="#7c2d12" strokeWidth="3.2" strokeLinecap="round" />
+            <polygon points="24,5 27,8 22,13 19,10" fill={col} stroke="#ffffff" strokeWidth="1.2" />
+            <circle cx="25" cy="7" r="2.2" fill={col} fillOpacity="0.45" />
+          </>
+        );
+
+      case 'food':
+        return (
+          <>
+            <ellipse cx="16" cy="17" rx="10" ry="7.5" fill="#b45309" stroke="#fde68a" strokeWidth="1.5" />
+            <ellipse cx="16" cy="15.5" rx="7.5" ry="4.5" fill={col} />
+            <path d="M12 14.5 L14 17 M16 14 L18 16.5 M20 14.5 L21 16.5" stroke="#fef3c7" strokeWidth="1.2" strokeLinecap="round" />
+          </>
+        );
+
+      case 'seed':
+        return (
+          <>
+            <path d="M16 6 C22 11 23 20 16 26 C9 20 10 11 16 6 Z" fill={col} stroke="#ecfccb" strokeWidth="1.5" />
+            <line x1="16" y1="9" x2="16" y2="23" stroke="#14532d" strokeWidth="1.4" />
+          </>
+        );
+
+      case 'thrown':
+        return (
+          <>
+            <polygon points="25,7 16,18 14,16" fill={col} stroke="#f8fafc" strokeWidth="1.4" />
+            <line x1="15" y1="17" x2="8" y2="24" stroke="#94a3b8" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="7.5" cy="24.5" r="2.2" fill="none" stroke="#cbd5e1" strokeWidth="1.4" />
+          </>
+        );
+
+      case 'key':
+        return (
+          <>
+            <circle cx="11.5" cy="12" r="5" fill="none" stroke={col} strokeWidth="2.6" />
+            <line x1="15.5" y1="15.5" x2="25" y2="25" stroke={col} strokeWidth="2.6" strokeLinecap="round" />
+            <line x1="21" y1="21" x2="24" y2="18" stroke={col} strokeWidth="2.2" strokeLinecap="round" />
+            <line x1="23.5" y1="23.5" x2="26.5" y2="20.5" stroke={col} strokeWidth="2.2" strokeLinecap="round" />
+          </>
+        );
+
+      default:
+        return (
+          <>
+            <polygon points="16,5 25,16 16,27 7,16" fill={col} stroke="#f8fafc" strokeWidth="1.5" />
+            <circle cx="16" cy="16" r="3" fill="#ffffff" fillOpacity="0.7" />
+          </>
+        );
+    }
+  };
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      style={{ display: 'block', flexShrink: 0, filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.65))' }}
+    >
+      {renderGlyph()}
+    </svg>
+  );
+};
+
+export interface PrimaryActionMeta {
+  label: string;
+  icon: string;
+  kind: 'equip' | 'unequip' | 'use' | 'zap' | 'throw' | 'cloak' | 'none';
+}
+
+export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryActionMeta {
+  if (isEquipped) {
+    if (item.templateId === 'mages_staff') {
+      return {
+        label: `Zap Staff (${item.charges ?? 0}/${item.maxCharges ?? 4})`,
+        icon: '⚡',
+        kind: 'zap',
+      };
+    }
+    return { label: 'Unequip', icon: '↩️', kind: 'unequip' };
+  }
+  if (item.category === 'weapon') return { label: 'Equip Weapon', icon: '⚔️', kind: 'equip' };
+  if (item.category === 'armor') return { label: 'Equip Armor', icon: '🛡️', kind: 'equip' };
+  if (item.category === 'ring') return { label: 'Equip Ring', icon: '💍', kind: 'equip' };
+  if (item.category === 'wand') {
+    if (item.templateId === 'spirit_bow') return { label: 'Shoot Bow', icon: '🏹', kind: 'zap' };
+    if (item.templateId === 'holy_tome') {
+      return { label: `Cast Spell (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '✨', kind: 'zap' };
+    }
+    if (item.templateId === 'artifact_chains') {
+      return { label: `Pull Chains (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '⛓️', kind: 'zap' };
+    }
+    return { label: `Zap Wand (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '⚡', kind: 'zap' };
+  }
+  if (item.templateId === 'cloak_of_shadows') {
+    return { label: `Activate Cloak (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '🫥', kind: 'cloak' };
+  }
+  if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn') {
+    return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '✨', kind: 'use' };
+  }
+  if (item.category === 'potion') return { label: 'Drink Potion', icon: '🧪', kind: 'use' };
+  if (item.category === 'scroll') {
+    if (item.templateId.startsWith('stone_')) return { label: 'Use Runestone', icon: '💎', kind: 'use' };
+    return { label: 'Read Scroll', icon: '📜', kind: 'use' };
+  }
+  if (item.category === 'food') return { label: 'Eat Food', icon: '🍖', kind: 'use' };
+  if (item.category === 'seed') return { label: 'Plant / Use Seed', icon: '🌱', kind: 'use' };
+  if (item.category === 'thrown') return { label: 'Throw', icon: '🎯', kind: 'throw' };
+  return { label: 'Passive Item', icon: '✨', kind: 'none' };
+}
+
+export function getCategoryDisplayLabel(item: Item): string {
+  if (item.templateId.startsWith('artifact_') || item.templateId === 'cloak_of_shadows' || item.templateId === 'holy_tome' || item.templateId === 'spirit_bow') {
+    return 'Relic';
+  }
+  if (item.templateId.startsWith('stone_')) return 'Runestone';
+  switch (item.category) {
+    case 'weapon': return item.tier ? `Tier ${item.tier} Weapon` : 'Weapon';
+    case 'armor': return item.tier ? `Tier ${item.tier} Armor` : 'Armor';
+    case 'ring': return 'Ring';
+    case 'wand': return 'Wand';
+    case 'potion': return 'Potion';
+    case 'scroll': return 'Scroll';
+    case 'food': return 'Food';
+    case 'seed': return 'Seed';
+    case 'thrown': return 'Thrown';
+    case 'key': return 'Key';
+    default: return 'Item';
+  }
+}
