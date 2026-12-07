@@ -1,4 +1,5 @@
-import type { Enemy, Hero, Item } from './types';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
+import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
@@ -9,7 +10,22 @@ export interface AttackOutcome {
   crit: boolean;
   damage: number;
   blockedByShield: number;
+  vampiricHeal?: number;
+  shockArc?: boolean;
+  thornsReflect?: boolean;
   note?: string;
+}
+
+export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy): boolean {
+  const heroCell = getTile(floor, hero.x, hero.y);
+  const enemyCell = getTile(floor, enemy.x, enemy.y);
+  return (
+    enemy.aiState === 'sleeping' ||
+    !enemy.alerted ||
+    hasStatus(hero.statuses, 'invisibility') ||
+    enemyCell?.type === TileType.DoorOpen ||
+    heroCell?.type === TileType.HighGrass
+  );
 }
 
 export function getEffectiveStrength(hero: Hero): number {
@@ -52,6 +68,9 @@ export function getHeroMoveDelay(hero: Hero): number {
     if (effStr < req) {
       speed /= Math.pow(1.2, req - effStr);
     }
+  }
+  if (hero.equipment.armor?.glyph === 'swiftness') {
+    speed *= 1.2;
   }
   if (hero.subclass === 'freerunner') speed *= 1.35;
   if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
@@ -145,6 +164,8 @@ export function resolveHeroAttack(
   }
 
   let note: string | undefined;
+  let vampiricHeal = 0;
+  let shockArc = false;
   // Weapon enchantments
   if (weapon?.enchant === 'blazing' && rng.chance(0.35)) {
     applyStatus(enemy.statuses, 'burning', 4, 2, 'blazing');
@@ -155,6 +176,12 @@ export function resolveHeroAttack(
   } else if (weapon?.enchant === 'venomous' && rng.chance(0.35)) {
     applyStatus(enemy.statuses, 'poison', 5, 2, 'venomous');
     note = 'poisoned';
+  } else if (weapon?.enchant === 'vampiric' && rng.chance(0.45)) {
+    vampiricHeal = Math.max(1, Math.round(finalDmg * 0.3));
+    note = `vampiric +${vampiricHeal}`;
+  } else if (weapon?.enchant === 'shocking' && rng.chance(0.45)) {
+    shockArc = true;
+    note = 'shocking';
   }
 
   const crit = opts.surprise && Boolean(isAssassinBlade);
@@ -164,6 +191,8 @@ export function resolveHeroAttack(
     crit,
     damage: Math.max(1, finalDmg),
     blockedByShield: 0,
+    vampiricHeal,
+    shockArc,
     note,
   };
 }
@@ -235,12 +264,20 @@ export function resolveEnemyAttack(
     note = 'caustic ooze';
   }
 
+  // Armor Glyph of Thorns: bleeds melee attackers!
+  let thornsReflect = false;
+  if (hero.equipment.armor?.glyph === 'thorns' && rng.chance(0.4)) {
+    applyStatus(enemy.statuses, 'bleeding', 4, 2, 'thorns');
+    thornsReflect = true;
+  }
+
   return {
     hit: true,
     surprise: false,
     crit: isSmash,
     damage: dmg,
     blockedByShield,
+    thornsReflect,
     note,
   };
 }

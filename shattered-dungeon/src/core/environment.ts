@@ -94,12 +94,25 @@ export function tickEnvironment(
     tiles[i].toxicGas = nextToxic[i] > 0.35 ? Math.min(10, nextToxic[i]) : 0;
   }
 
-  // Apply tile hazards to Hero
+  // Apply tile hazards to Hero (Fire, Lava, Toxic Gas)
   const heroCell = getTile(floor, hero.x, hero.y);
   if (heroCell) {
-    if (heroCell.fire > 0 && !hasStatus(hero.statuses, 'burning')) {
-      applyStatus(hero.statuses, 'burning', 4, 2, 'fire');
-      events.emit({ type: 'status_applied', targetId: hero.id, kind: 'burning', x: hero.x, y: hero.y });
+    const hasBrimstone = hero.equipment.armor?.glyph === 'brimstone';
+    const isLev = hasStatus(hero.statuses, 'levitation');
+    if (heroCell.fire > 0) {
+      if (hasBrimstone) {
+        hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 1);
+      } else if (!hasStatus(hero.statuses, 'burning')) {
+        applyStatus(hero.statuses, 'burning', 4, 2, 'fire');
+        events.emit({ type: 'status_applied', targetId: hero.id, kind: 'burning', x: hero.x, y: hero.y });
+      }
+    }
+    if (heroCell.type === TileType.Lava && !isLev && !hasBrimstone) {
+      const lavaDmg = Math.max(3, Math.round(floor.depth * 0.35));
+      cb.damageHero(lavaDmg, 'molten lava');
+      if (!hasStatus(hero.statuses, 'burning')) {
+        applyStatus(hero.statuses, 'burning', 4, 2, 'lava');
+      }
     }
     if (heroCell.toxicGas > 0.8 && !hasStatus(hero.statuses, 'magic_immunity')) {
       const dmg = Math.max(1, Math.round(1 + floor.depth * 0.4));
@@ -114,6 +127,10 @@ export function tickEnvironment(
     if (!cell) continue;
     if (cell.fire > 0) {
       applyStatus(enemy.statuses, 'burning', 4, 2, 'fire');
+    }
+    if (cell.type === TileType.Lava && enemy.kind !== 'burning_fist' && enemy.kind !== 'yog_dzewa') {
+      cb.damageEnemy(enemy, Math.max(2, Math.round(floor.depth * 0.25)), 'molten lava');
+      applyStatus(enemy.statuses, 'burning', 3, 2, 'lava');
     }
     if (cell.toxicGas > 0.8) {
       const dmg = Math.max(1, Math.round(1 + floor.depth * 0.5));

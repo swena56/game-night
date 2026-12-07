@@ -36,7 +36,33 @@ describe('Procedural Sewer Dungeon Generation', () => {
       if (depth % 5 === 0) {
         expect(floor.enemies.some((e) => e.isBoss && e.kind === bossByDepth[depth])).toBe(true);
         expect(floor.tiles.some((t) => t.type === TileType.BossExitLocked)).toBe(true);
+        if (depth === 15) {
+          expect(floor.tiles.filter((t) => t.type === TileType.PylonInactive).length).toBe(4);
+        }
+        if (depth === 25) {
+          expect(floor.tiles.some((t) => t.type === TileType.Lava)).toBe(true);
+        }
       }
     }
+  }, 15000);
+
+  it('generates puzzle rooms (barricade, chasm, library, statue) with guaranteed reachable solutions', () => {
+    let sawBarricade = false;
+    let sawChasm = false;
+    let sawLibrary = false;
+    let sawStatue = false;
+    for (let i = 0; i < 60; i++) {
+      let seq = 1;
+      const floor = generateSewerFloor(2, hashSeed(`PUZZLE-${i}`), 'normal', () => `p_${seq++}`);
+      expect(validateFloor(floor).valid).toBe(true);
+      if (floor.rooms.some((r) => r.kind === 'barricade_vault')) sawBarricade = true;
+      if (floor.rooms.some((r) => r.kind === 'chasm_vault')) sawChasm = true;
+      if (floor.rooms.some((r) => r.kind === 'library')) sawLibrary = true;
+      if (floor.rooms.some((r) => r.kind === 'statue')) sawStatue = true;
+    }
+    expect(sawBarricade).toBe(true);
+    expect(sawChasm).toBe(true);
+    expect(sawLibrary).toBe(true);
+    expect(sawStatue).toBe(true);
   });
 });

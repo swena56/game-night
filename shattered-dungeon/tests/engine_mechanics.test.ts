@@ -200,4 +200,63 @@ describe('Core Simulation & Mechanics', () => {
     expect(engine.state.status).toBe('victory');
     expect(engine.state.score).toBeGreaterThanOrEqual(5000);
   });
+
+  it('supports Examine tooltips, Rest-until-healed, Chasm fall, DM-300 Pylons, Lava & Glyphs', () => {
+    const engine = new GameEngine({ seed: 'P3-GAMEPLAY', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const hero = engine.state.hero;
+
+    // 1. Rest until healed
+    hero.hp = 14;
+    const rested = engine.restUntilHealed(80);
+    expect(rested).toBeGreaterThan(0);
+    expect(hero.hp).toBe(hero.maxHp);
+
+    // 2. Camouflage glyph grants invisibility on trampling HighGrass
+    hero.equipment.armor!.glyph = 'camouflage';
+    const floor = engine.getFloor();
+    const cell = getTile(floor, hero.x + 1, hero.y)!;
+    cell.type = TileType.HighGrass;
+    engine.moveOrAct(1, 0);
+    expect(hasStatus(hero.statuses, 'invisibility')).toBe(true);
+
+    // 3. Chasm fall drops to Floor 2 with fall damage + bleeding
+    expect(engine.fallIntoChasm()).toBe(true);
+    expect(engine.state.currentDepth).toBe(2);
+    expect(hasStatus(hero.statuses, 'bleeding')).toBe(true);
+
+    // 4. DM-300 Crystal Pylon invulnerability & shatter on Floor 15
+    engine.debugJumpFloor(15);
+    const f15 = engine.getFloor();
+    const dm300 = f15.enemies.find((e) => e.kind === 'dm300')!;
+    expect(dm300).toBeDefined();
+    // Inspect DM-300
+    f15.tiles[dm300.y * f15.width + dm300.x].visible = true;
+    f15.tiles[dm300.y * f15.width + dm300.x].explored = true;
+    const tip = engine.inspectTile(dm300.x, dm300.y);
+    expect(tip?.title).toContain('DM-300');
+
+    // Drop DM-300 below 50% HP -> activates a Crystal Pylon
+    dm300.hp = Math.floor(dm300.maxHp * 0.45);
+    hero.x = dm300.x;
+    hero.y = dm300.y - 1;
+    hero.attackSkill = 40;
+    hero.hp = 500;
+    hero.maxHp = 500;
+    engine.moveOrAct(0, 1);
+    const activePylonIdx = f15.tiles.findIndex((t) => t.type === TileType.PylonActive);
+    expect(activePylonIdx).toBeGreaterThanOrEqual(0);
+
+    // Attacking DM-300 while pylon is active deals 0 damage
+    const hpWhileShielded = dm300.hp;
+    engine.moveOrAct(0, 1);
+    expect(dm300.hp).toBe(hpWhileShielded);
+
+    // Shatter the active pylon!
+    const px = activePylonIdx % f15.width;
+    const py = Math.floor(activePylonIdx / f15.width);
+    hero.x = px;
+    hero.y = py - 1;
+    engine.moveOrAct(0, 1);
+    expect(f15.tiles[activePylonIdx].type).toBe(TileType.Floor);
+  });
 });

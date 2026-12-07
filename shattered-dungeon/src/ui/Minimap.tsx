@@ -36,6 +36,19 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, version }) => {
           case TileType.Water:
             color = '#1e786c';
             break;
+          case TileType.Lava:
+            color = '#ea580c';
+            break;
+          case TileType.Chasm:
+            color = '#050608';
+            break;
+          case TileType.Barricade:
+            color = '#92400e';
+            break;
+          case TileType.Crystal:
+          case TileType.PylonActive:
+            color = '#38bdf8';
+            break;
           case TileType.HighGrass:
           case TileType.Grass:
             color = '#3b7a44';

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { TileType, type DungeonFloor, type RegionId, type SimEvent } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META } from '../core/content';
@@ -6,11 +9,18 @@ import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import {
   createAlchemyPotMesh,
+  createBarricadeMesh,
+  createBookshelfMesh,
   createChestMesh,
+  createCrystalMesh,
   createEnemyModel,
   createGroundItemMesh,
   createHeroModel,
+  createIronBarsMesh,
+  createPylonMesh,
   createSadGhostMesh,
+  createSlashArcMesh,
+  createStatueMesh,
   type ActorVisual,
 } from './models';
 
@@ -49,6 +59,21 @@ interface Particle {
   life: number;
 }
 
+interface SlashAnim {
+  mesh: THREE.Mesh;
+  age: number;
+  duration: number;
+}
+
+interface AmbientMote {
+  mesh: THREE.Mesh;
+  offX: number;
+  offZ: number;
+  baseY: number;
+  speed: number;
+  phase: number;
+}
+
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
   onTileHover: (x: number, y: number) => void;
@@ -61,6 +86,8 @@ export class DungeonRenderer {
   private callbacks: RendererCallbacks;
 
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
@@ -74,13 +101,16 @@ export class DungeonRenderer {
   private coopGroup = new THREE.Group();
   private allyVisuals = new Map<string, ActorVisual>();
 
-  // Instanced geometry for walls & floors
+  // Instanced geometry for walls, floors, water & lava
   private wallInst: THREE.InstancedMesh | null = null;
   private floorInst: THREE.InstancedMesh | null = null;
   private waterInst: THREE.InstancedMesh | null = null;
+  private lavaInst: THREE.InstancedMesh | null = null;
   private wallCoords: { x: number; y: number; idx: number }[] = [];
+  private wallScales: Float32Array = new Float32Array(0);
   private floorCoords: { x: number; y: number; idx: number }[] = [];
   private waterCoords: { x: number; y: number; idx: number }[] = [];
+  private lavaCoords: { x: number; y: number; idx: number }[] = [];
 
   // Dynamic lights
   private hemiLight: THREE.HemisphereLight;
@@ -123,6 +153,8 @@ export class DungeonRenderer {
   // Animations & FX
   private projectiles: ProjectileAnim[] = [];
   private particles: Particle[] = [];
+  private slashes: SlashAnim[] = [];
+  private ambientMotes: AmbientMote[] = [];
   private floaters: FloatingText[] = [];
   private floaterSeq = 1;
   private animSpeed = 1.0;
@@ -162,19 +194,53 @@ export class DungeonRenderer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     container.appendChild(this.renderer.domElement);
 
+    // Selective post-processing bloom (used on High graphics quality)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.35, 0.82);
+    this.composer.addPass(this.bloomPass);
+
     this.textures = createRegionTextures('sewers');
 
-    // Region-aware atmospheric lighting + warm hero torchlight
+    // Region-aware atmospheric lighting + warm hero torchlight + soft shadows
     this.hemiLight = new THREE.HemisphereLight(0x88b5a0, 0x1a2026, 0.65);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xc8e0d4, 0.55);
+    this.dirLight = new THREE.DirectionalLight(0xc8e0d4, 0.62);
     this.dirLight.position.set(14, 24, 12);
-    this.scene.add(this.dirLight);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.camera.near = 2;
+    this.dirLight.shadow.camera.far = 60;
+    const sBound = 14;
+    this.dirLight.shadow.camera.left = -sBound;
+    this.dirLight.shadow.camera.right = sBound;
+    this.dirLight.shadow.camera.top = sBound;
+    this.dirLight.shadow.camera.bottom = -sBound;
+    this.dirLight.shadow.bias = -0.001;
+    this.scene.add(this.dirLight, this.dirLight.target);
+
+    // Pooled floating ambient motes around the hero
+    const moteGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+    const moteMat = new THREE.MeshBasicMaterial({ color: 0x68d391, transparent: true, opacity: 0.45 });
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Mesh(moteGeo, moteMat);
+      this.fxGroup.add(m);
+      this.ambientMotes.push({
+        mesh: m,
+        offX: (Math.random() - 0.5) * 14,
+        offZ: (Math.random() - 0.5) * 14,
+        baseY: 0.3 + Math.random() * 1.4,
+        speed: 0.4 + Math.random() * 0.7,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
 
     this.heroLight = new THREE.PointLight(0xffb454, 2.4, 9.5, 1.5);
     this.heroLight.position.set(0, 1.6, 0);
@@ -232,6 +298,8 @@ export class DungeonRenderer {
     this.gfxQuality = quality;
     const maxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.dirLight.castShadow = quality !== 'low';
     this.handleResize();
     const maxTorches = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6;
     this.torchLights.forEach((t, idx) => {
@@ -363,6 +431,8 @@ export class DungeonRenderer {
     this.camera.bottom = -this.frustumSize / 2;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloomPass.setSize(w, h);
   }
 
   private bindEvents(): void {
@@ -502,6 +572,16 @@ export class DungeonRenderer {
           const dz = defender.root.position.z - attacker.root.position.z;
           const len = Math.hypot(dx, dz) || 1;
           attacker.lunge = { dx: (dx / len) * 0.35, dz: (dz / len) * 0.35, t: 1 };
+          // Spawn melee crescent slash VFX
+          const slash = createSlashArcMesh(ev.crit || ev.surprise ? 0xfacc15 : ev.defenderId === 'hero' ? 0xf87171 : 0xe2e8f0);
+          slash.position.set(
+            attacker.root.position.x + (dx / len) * 0.48,
+            0.55,
+            attacker.root.position.z + (dz / len) * 0.48
+          );
+          slash.rotation.z = -Math.atan2(dz, dx);
+          this.fxGroup.add(slash);
+          this.slashes.push({ mesh: slash, age: 0, duration: 0.22 / this.animSpeed });
         }
         if (ev.hit && defender) {
           defender.hitFlash = 1;
@@ -631,6 +711,7 @@ export class DungeonRenderer {
     this.wallCoords = [];
     this.floorCoords = [];
     this.waterCoords = [];
+    this.lavaCoords = [];
 
     for (let y = 0; y < floor.height; y++) {
       for (let x = 0; x < floor.width; x++) {
@@ -640,46 +721,92 @@ export class DungeonRenderer {
           this.wallCoords.push({ x, y, idx });
         } else if (t === TileType.Water) {
           this.waterCoords.push({ x, y, idx });
+        } else if (t === TileType.Lava) {
+          this.lavaCoords.push({ x, y, idx });
         } else if (t !== TileType.Void && t !== TileType.Chasm) {
           this.floorCoords.push({ x, y, idx });
         }
       }
     }
+    this.wallScales = new Float32Array(this.wallCoords.length).fill(1);
 
-    // Instanced walls
+    // Update ambient mote color for current region
+    const moteColors: Record<RegionId, number> = {
+      sewers: 0x68d391,
+      prison: 0x94a3b8,
+      caves: 0x38bdf8,
+      metropolis: 0xfacc15,
+      halls: 0xf97316,
+    };
+    if (this.ambientMotes.length > 0) {
+      (this.ambientMotes[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(moteColors[floor.region]);
+    }
+
+    // Instanced walls with 32x32 procedural bump maps & shadow casting
     const wallGeo = new THREE.BoxGeometry(1, 1.25, 1);
+    const wallSideMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wall,
+      bumpMap: this.textures.wallBump,
+      bumpScale: 0.045,
+      roughness: 0.86,
+    });
     const wallMats = [
-      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
-      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+      wallSideMat,
+      wallSideMat,
       new THREE.MeshStandardMaterial({ map: this.textures.wallTop, roughness: 0.92 }),
       new THREE.MeshStandardMaterial({ color: 0x16191d }),
-      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
-      new THREE.MeshStandardMaterial({ map: this.textures.wall, roughness: 0.88 }),
+      wallSideMat,
+      wallSideMat,
     ];
     this.wallInst = new THREE.InstancedMesh(wallGeo, wallMats, Math.max(1, this.wallCoords.length));
+    this.wallInst.castShadow = true;
+    this.wallInst.receiveShadow = true;
     this.wallInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.worldGroup.add(this.wallInst);
 
-    // Instanced floors
+    // Instanced floors with 32x32 procedural bump maps & shadow reception
     const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
-    const floorMat = new THREE.MeshStandardMaterial({ map: this.textures.floor, roughness: 0.85 });
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: this.textures.floor,
+      bumpMap: this.textures.floorBump,
+      bumpScale: 0.03,
+      roughness: 0.85,
+    });
     this.floorInst = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, this.floorCoords.length));
+    this.floorInst.receiveShadow = true;
     this.worldGroup.add(this.floorInst);
 
-    // Instanced water
+    // Instanced scrolling water
     if (this.waterCoords.length > 0) {
       const waterGeo = new THREE.BoxGeometry(1, 0.08, 1);
       const waterMat = new THREE.MeshStandardMaterial({
         map: this.textures.water,
-        roughness: 0.25,
-        metalness: 0.15,
+        roughness: 0.22,
+        metalness: 0.18,
         transparent: true,
         opacity: 0.9,
       });
       this.waterInst = new THREE.InstancedMesh(waterGeo, waterMat, this.waterCoords.length);
+      this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
     } else {
       this.waterInst = null;
+    }
+
+    // Instanced glowing molten lava (blooms warmly on High quality!)
+    if (this.lavaCoords.length > 0) {
+      const lavaGeo = new THREE.BoxGeometry(1, 0.08, 1);
+      const lavaMat = new THREE.MeshStandardMaterial({
+        map: this.textures.lava,
+        emissiveMap: this.textures.lava,
+        emissive: new THREE.Color(0xff5500),
+        emissiveIntensity: 1.15,
+        roughness: 0.4,
+      });
+      this.lavaInst = new THREE.InstancedMesh(lavaGeo, lavaMat, this.lavaCoords.length);
+      this.worldGroup.add(this.lavaInst);
+    } else {
+      this.lavaInst = null;
     }
 
     // Wall torches (limit dynamic PointLights to 6 for 60 FPS performance)
@@ -804,6 +931,28 @@ export class DungeonRenderer {
       if (this.waterInst.instanceColor) this.waterInst.instanceColor.needsUpdate = true;
     }
 
+    if (this.lavaInst) {
+      for (let i = 0; i < this.lavaCoords.length; i++) {
+        const { x, y, idx } = this.lavaCoords[i];
+        const cell = floor.tiles[idx];
+        if (!cell.explored) {
+          this.tmpObj.position.set(x, -10, y);
+          this.tmpObj.scale.set(0.001, 0.001, 0.001);
+          this.tmpObj.updateMatrix();
+          this.lavaInst.setMatrixAt(i, this.tmpObj.matrix);
+          continue;
+        }
+        this.tmpObj.position.set(x, -0.06, y);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.lavaInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(cell.visible ? 0xffffff : 0x5c2214);
+        this.lavaInst.setColorAt(i, this.tmpColor);
+      }
+      this.lavaInst.instanceMatrix.needsUpdate = true;
+      if (this.lavaInst.instanceColor) this.lavaInst.instanceColor.needsUpdate = true;
+    }
+
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
     this.rebuildProps(floor);
   }
@@ -877,6 +1026,31 @@ export class DungeonRenderer {
           const pot = createAlchemyPotMesh();
           pot.position.set(x, 0, y);
           this.propsGroup.add(pot);
+        } else if (cell.type === TileType.Barricade) {
+          const bar = createBarricadeMesh();
+          bar.position.set(x, 0, y);
+          this.propsGroup.add(bar);
+        } else if (cell.type === TileType.Bookshelf) {
+          const shelf = createBookshelfMesh();
+          shelf.position.set(x, 0, y);
+          this.propsGroup.add(shelf);
+        } else if (cell.type === TileType.IronBars) {
+          const bars = createIronBarsMesh();
+          bars.position.set(x, 0, y);
+          this.propsGroup.add(bars);
+        } else if (cell.type === TileType.Crystal) {
+          const crys = createCrystalMesh();
+          crys.position.set(x, 0, y);
+          this.propsGroup.add(crys);
+        } else if (cell.type === TileType.Statue) {
+          const st = createStatueMesh();
+          st.position.set(x, 0, y);
+          this.propsGroup.add(st);
+        } else if (cell.type === TileType.PylonInactive || cell.type === TileType.PylonActive) {
+          const py = createPylonMesh(cell.type === TileType.PylonActive);
+          py.position.set(x, 0, y);
+          if (cell.type === TileType.PylonActive) py.userData.bob = x + y;
+          this.propsGroup.add(py);
         } else if (cell.type === TileType.TrapRevealed) {
           const plate = new THREE.Mesh(
             new THREE.BoxGeometry(0.6, 0.05, 0.6),
@@ -1074,10 +1248,72 @@ export class DungeonRenderer {
       updateActor(id, vis);
     }
 
-    // Hero light tracks hero smoothly
+    // Hero light & directional shadow frustum track hero smoothly
     const hPos = this.heroVisual.root.position;
     this.heroLight.position.set(hPos.x, 1.55, hPos.z);
     this.heroLight.intensity = 2.3 + Math.sin(this.elapsed * 7.5) * 0.15;
+    this.dirLight.position.set(hPos.x + 12, 22, hPos.z + 10);
+    this.dirLight.target.position.set(hPos.x, 0, hPos.z);
+
+    // Smoothly scroll water & lava UVs
+    this.textures.water.offset.set(this.elapsed * 0.08, this.elapsed * 0.05);
+    this.textures.lava.offset.set(this.elapsed * 0.05, -this.elapsed * 0.04);
+
+    // Smooth foreground wall cutaway interpolation
+    if (this.wallInst && this.wallScales.length === this.wallCoords.length) {
+      const floor = this.engine.getFloor();
+      const camDirX = -Math.sin(this.camYaw);
+      const camDirZ = -Math.cos(this.camYaw);
+      let dirty = false;
+      const wLerp = Math.min(1, dt * 10);
+      for (let i = 0; i < this.wallCoords.length; i++) {
+        const { x, y, idx } = this.wallCoords[i];
+        const cell = floor.tiles[idx];
+        if (!cell.explored && !this.hasExploredNeighbor(floor, x, y)) continue;
+        const relX = x - hPos.x;
+        const relZ = y - hPos.z;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.25 && Math.hypot(relX, relZ) < 4.5;
+        const targetS = inFront ? 0.26 : 1.0;
+        const curS = this.wallScales[i];
+        if (Math.abs(targetS - curS) > 0.005) {
+          const nextS = curS + (targetS - curS) * wLerp;
+          this.wallScales[i] = nextS;
+          this.tmpObj.position.set(x, (1.25 * nextS) / 2, y);
+          this.tmpObj.scale.set(1, nextS, 1);
+          this.tmpObj.updateMatrix();
+          this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+          dirty = true;
+        }
+      }
+      if (dirty) this.wallInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // Floating ambient region motes
+    for (const mote of this.ambientMotes) {
+      mote.mesh.visible = this.gfxQuality !== 'low';
+      if (mote.mesh.visible) {
+        mote.mesh.position.set(
+          hPos.x + mote.offX + Math.sin(this.elapsed * mote.speed + mote.phase) * 0.45,
+          mote.baseY + ((this.elapsed * mote.speed * 0.35 + mote.phase) % 1.2),
+          hPos.z + mote.offZ + Math.cos(this.elapsed * mote.speed + mote.phase) * 0.45
+        );
+      }
+    }
+
+    // Melee crescent slash arcs
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const sl = this.slashes[i];
+      sl.age += dt;
+      if (sl.age >= sl.duration) {
+        this.fxGroup.remove(sl.mesh);
+        sl.mesh.geometry.dispose();
+        this.slashes.splice(i, 1);
+      } else {
+        const prog = sl.age / sl.duration;
+        sl.mesh.scale.setScalar(0.8 + prog * 0.65);
+        (sl.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - prog;
+      }
+    }
 
     // Flicker wall torches
     for (const t of this.torchLights) {
@@ -1149,7 +1385,11 @@ export class DungeonRenderer {
     );
     this.camera.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.gfxQuality === 'high') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     // Project floating combat text to 2D screen coordinates
     if (this.callbacks.onFloatersUpdate && this.floaters.length > 0) {

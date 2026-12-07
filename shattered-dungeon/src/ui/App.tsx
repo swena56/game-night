@@ -119,6 +119,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [pingMode, setPingMode] = useState<PingKind | null>(null);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
+  const [chasmPrompt, setChasmPrompt] = useState(false);
 
   const projectCoopToMirror = useCallback((cs: CoopGameState, myId: string): GameState => {
     const myHero = cs.heroes[myId] ?? cs.heroes[cs.heroOrder[0]];
@@ -339,6 +341,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
+          setHoverInfo(eng.inspectTile(tx, ty));
           const cell = getTile(eng.getFloor(), tx, ty);
           if (!cell?.explored) {
             renderer.setPreviewPath([]);
@@ -475,6 +478,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const dx = tx - hero.x;
     const dy = ty - hero.y;
     if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+      const targetCell = getTile(eng.getFloor(), tx, ty);
+      if (targetCell?.type === TileType.Chasm && !hero.statuses.some((s) => s.kind === 'levitation')) {
+        setChasmPrompt(true);
+        return;
+      }
       eng.moveOrAct(dx, dy);
       syncAndSave();
       return;
@@ -562,6 +570,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        stopAutoWalk();
+        if (!coopStateRef.current) {
+          eng.restUntilHealed();
+          syncAndSave();
+        }
       } else if (e.key === 'Enter' || e.key === '>') {
         e.preventDefault();
         stopAutoWalk();
@@ -678,6 +693,38 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         ))}
       </div>
+
+      {/* HOVER EXAMINE TOOLTIP */}
+      {hoverInfo && modal === 'none' && !targetMode && !pingMode && (
+        <div
+          className="spd-card"
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: 320,
+            pointerEvents: 'none',
+            zIndex: 12,
+            padding: '6px 10px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <strong style={{ color: '#f6e4bc' }}>{hoverInfo.title}</strong>
+            {hoverInfo.enemyHp !== undefined && (
+              <span style={{ color: '#fca5a5', fontWeight: 700 }}>
+                ❤️ {hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp} · {hoverInfo.enemyState}
+              </span>
+            )}
+          </div>
+          {hoverInfo.willSurprise && (
+            <div style={{ color: '#facc15', fontSize: 11, fontWeight: 800, marginTop: 2 }}>
+              ⚡ Surprise Attack Guaranteed!
+            </div>
+          )}
+          <div className="spd-hint-line" style={{ marginTop: 2 }}>{hoverInfo.detail}</div>
+        </div>
+      )}
 
       {/* TACTICAL CO-OP COMBAT BANNER */}
       {coopState && coopState.turnMode === 'combat' && (
@@ -938,12 +985,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 className="spd-btn"
                 title="Wait 1 turn (Space)"
                 onClick={() => {
-                  eng.waitTurn();
-                  syncAndSave();
+                  dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
                 }}
               >
                 ⏳ Wait
               </button>
+              {!coopState && (
+                <button
+                  className="spd-btn"
+                  title="Rest until healed or danger spotted (R)"
+                  onClick={() => {
+                    eng.restUntilHealed();
+                    syncAndSave();
+                  }}
+                >
+                  🛏️ Rest
+                </button>
+              )}
               <button
                 className="spd-btn"
                 title="Search for secret doors & traps (F)"
@@ -1136,6 +1194,33 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {eng && modal === 'debug' && (
         <DebugModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+      )}
+
+      {/* CHASM JUMP CONFIRMATION */}
+      {eng && chasmPrompt && (
+        <div className="spd-modal-backdrop" onClick={() => setChasmPrompt(false)}>
+          <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: 0, color: '#f87171' }}>🕳️ Jump into the Chasm?</h3>
+            <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>
+              You are not levitating! Jumping drops you to Floor {eng.state.currentDepth + 1} for ~35% max HP fall damage and bleeding.
+            </p>
+            <div className="spd-action-row">
+              <button
+                className="spd-btn spd-btn-danger"
+                onClick={() => {
+                  setChasmPrompt(false);
+                  eng.fallIntoChasm();
+                  syncAndSave();
+                }}
+              >
+                Jump Down
+              </button>
+              <button className="spd-btn" onClick={() => setChasmPrompt(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* AMULET OF YENDOR CHOICE (Floor 25) */}

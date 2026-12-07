@@ -41,6 +41,12 @@ export enum TileType {
   TrapRevealed = 19,
   TrapTriggered = 20,
   BossExitLocked = 21,
+  Lava = 22,
+  Bookshelf = 23,
+  IronBars = 24,
+  Crystal = 25,
+  PylonInactive = 26,
+  PylonActive = 27,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -270,7 +276,21 @@ export interface RoomRect {
   y: number;
   w: number;
   h: number;
-  kind: 'entrance' | 'exit' | 'standard' | 'treasure' | 'trap' | 'garden' | 'alchemy' | 'shop' | 'boss' | 'secret' | 'library';
+  kind:
+    | 'entrance'
+    | 'exit'
+    | 'standard'
+    | 'treasure'
+    | 'barricade_vault'
+    | 'chasm_vault'
+    | 'statue'
+    | 'trap'
+    | 'garden'
+    | 'alchemy'
+    | 'shop'
+    | 'boss'
+    | 'secret'
+    | 'library';
 }
 
 export interface DungeonFloor {

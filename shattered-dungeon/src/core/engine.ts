@@ -27,7 +27,7 @@ import {
 } from './content';
 import { generateFloor } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack } from './combat';
+import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -384,6 +384,15 @@ export class GameEngine {
       return this.attackEnemy(enemy);
     }
 
+    // 1b. Active DM-300 Crystal Pylon -> smash it to strip DM-300's shield!
+    if (cell.type === TileType.PylonActive) {
+      cell.type = TileType.Floor;
+      this.events.emit({ type: 'explosion', x: nx, y: ny, radius: 1, color: '#facc15' });
+      this.addLog('⚡ You shatter the supercharged Crystal Pylon! DM-300 is vulnerable again!', 'boss');
+      this.finishHeroAction(getHeroAttackDelay(hero));
+      return true;
+    }
+
     // 2. Locked door -> unlock if hero has an Iron Key for this depth
     if (cell.type === TileType.DoorLocked) {
       const keyIdx = hero.inventory.findIndex(
@@ -445,9 +454,12 @@ export class GameEngine {
       this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
     }
 
-    // Trample High Grass -> Dewdrop / Seed chance + Huntress Warden Barkskin!
+    // Trample High Grass -> Dewdrop / Seed chance + Huntress Warden Barkskin + Armor Glyph of Camouflage!
     if (cell.type === TileType.HighGrass && !levitating) {
       cell.type = TileType.Grass;
+      if (hero.equipment.armor?.glyph === 'camouflage') {
+        applyStatus(hero.statuses, 'invisibility', 4, 1, 'camouflage');
+      }
       if (hero.subclass === 'warden') {
         applyStatus(hero.statuses, 'barkskin', 6, 2 + hero.level, 'warden');
       }
@@ -499,6 +511,138 @@ export class GameEngine {
     if (this.state.status !== 'playing') return false;
     this.finishHeroAction(1);
     return true;
+  }
+
+  /**
+   * Rests turn-by-turn until full HP, starving, or any hostile enemy becomes visible.
+   */
+  public restUntilHealed(maxTurns = 80): number {
+    if (this.state.status !== 'playing') return 0;
+    const hero = this.state.hero;
+    let rested = 0;
+    while (
+      rested < maxTurns &&
+      this.state.status === 'playing' &&
+      hero.hp < hero.maxHp &&
+      hero.hunger < 450 &&
+      this.getVisibleEnemies().length === 0
+    ) {
+      const hpBefore = hero.hp;
+      this.finishHeroAction(1);
+      rested++;
+      if (hero.hp < hpBefore) break; // stop immediately if hurt by poison/gas/etc.
+    }
+    if (rested > 0) {
+      this.addLog(
+        hero.hp >= hero.maxHp
+          ? `You rested for ${rested} turn${rested === 1 ? '' : 's'} and feel fully restored.`
+          : `Rest interrupted after ${rested} turn${rested === 1 ? '' : 's'}.`,
+        'info'
+      );
+    }
+    return rested;
+  }
+
+  /**
+   * Intentional Chasm Jump: drops the hero to depth + 1 for 35% max HP damage + Bleeding.
+   */
+  public fallIntoChasm(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    if (floor.depth >= this.state.config.maxDepth) {
+      this.addLog('You peer into the bottomless abyss — there is nowhere below to fall.', 'info');
+      return false;
+    }
+    const nextDepth = floor.depth + 1;
+    if (!this.state.floors[nextDepth]) {
+      const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
+      this.state.floors[nextDepth] = generateFloor(
+        nextDepth,
+        nextSeed,
+        this.state.config.difficulty,
+        () => this.allocId()
+      );
+    }
+    const hero = this.state.hero;
+    this.state.currentDepth = nextDepth;
+    const nextFloor = this.state.floors[nextDepth];
+    hero.x = nextFloor.entrance.x;
+    hero.y = nextFloor.entrance.y;
+    hero.deepestFloor = Math.max(hero.deepestFloor, nextDepth);
+    this.initSchedulerForFloor(nextFloor);
+
+    const fallDmg = Math.max(4, Math.round(hero.maxHp * 0.35));
+    this.damageHero(fallDmg, 'chasm fall');
+    if (this.state.status === 'playing') {
+      applyStatus(hero.statuses, 'bleeding', 4, 2, 'chasm fall');
+      this.addLog(`You plummet into Floor ${nextDepth}, taking ${fallDmg} fall damage and bleeding!`, 'danger');
+    }
+    this.recomputeFOV();
+    this.syncMeta();
+    this.events.emit({ type: 'floor_changed', depth: nextDepth });
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /**
+   * Structured tile & entity inspection for HUD hover tooltips and Examine mode.
+   */
+  public inspectTile(x: number, y: number): {
+    title: string;
+    detail: string;
+    willSurprise?: boolean;
+    enemyHp?: number;
+    enemyMaxHp?: number;
+    enemyState?: string;
+  } | null {
+    const floor = this.getFloor();
+    const cell = getTile(floor, x, y);
+    if (!cell || !cell.explored) return null;
+
+    if (cell.visible) {
+      const enemy = this.getEnemyAt(x, y);
+      if (enemy) {
+        return {
+          title: `${enemy.name}${enemy.isBoss ? ' (BOSS)' : ''}`,
+          detail: enemy.description,
+          willSurprise: willSurpriseAttack(floor, this.state.hero, enemy),
+          enemyHp: enemy.hp,
+          enemyMaxHp: enemy.maxHp,
+          enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
+        };
+      }
+    }
+
+    const gi = floor.groundItems.find((i) => i.x === x && i.y === y);
+    if (gi) {
+      return {
+        title: this.getDisplayName(gi.item),
+        detail: this.isItemIdentified(gi.item) ? gi.item.description : 'Unidentified item on the floor.',
+      };
+    }
+
+    const tileInfo: Partial<Record<TileType, [string, string]>> = {
+      [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning.'],
+      [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
+      [TileType.HighGrass]: ['Tall Grass', 'Blocks vision, grants surprise attacks, and yields Dewdrops or Seeds when trampled.'],
+      [TileType.DoorClosed]: ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack!'],
+      [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
+      [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or Fireblast!'],
+      [TileType.Chasm]: ['Deep Chasm', 'Impassable without Levitation — or jump down to drop to the next floor.'],
+      [TileType.AlchemyPot]: ['Alchemy Pot', 'Stand adjacent to brew seeds and consumables into potent elixirs.'],
+      [TileType.Bookshelf]: ['Dungeon Bookshelf', 'Packed with ancient tomes and scrolls.'],
+      [TileType.IronBars]: ['Iron Bars', 'Blocks movement, but you can see and fire ranged attacks through them.'],
+      [TileType.Crystal]: ['Glowing Crystal', 'Luminous cavern mineral formation.'],
+      [TileType.PylonInactive]: ['Dormant Pylon', 'Powers DM-300 when it becomes supercharged.'],
+      [TileType.PylonActive]: ['Supercharged Pylon', 'DM-300 is shielded! Attack this glowing pylon to shatter it!'],
+      [TileType.TrapRevealed]: ['Revealed Trap', `Active ${cell.trap?.kind.replace('_', ' ') ?? ''} trap. Avoid or trigger by throwing an item.`],
+      [TileType.StairsDown]: ['Stairs Down', 'Descend deeper into the dungeon.'],
+      [TileType.StairsUp]: ['Stairs Up', 'Ascend to the previous floor.'],
+    };
+
+    const info = tileInfo[cell.type];
+    if (!info) return null;
+    return { title: info[0], detail: info[1] };
   }
 
   public searchArea(): boolean {
@@ -1602,16 +1746,26 @@ export class GameEngine {
   private attackEnemy(enemy: Enemy): boolean {
     const hero = this.state.hero;
     const floor = this.getFloor();
-    const heroCell = getTile(floor, hero.x, hero.y);
-    const enemyCell = getTile(floor, enemy.x, enemy.y);
 
-    // Surprise attack if enemy was asleep, unalerted, hero invisible, or enemy just walked into an open doorway!
-    const surprise =
-      enemy.aiState === 'sleeping' ||
-      !enemy.alerted ||
-      hasStatus(hero.statuses, 'invisibility') ||
-      enemyCell?.type === TileType.DoorOpen ||
-      heroCell?.type === TileType.HighGrass;
+    // DM-300 Pylon Invulnerability Check!
+    if (enemy.kind === 'dm300' && floor.tiles.some((t) => t.type === TileType.PylonActive)) {
+      this.events.emit({
+        type: 'attack',
+        attackerId: hero.id,
+        defenderId: enemy.id,
+        damage: 0,
+        hit: false,
+        surprise: false,
+        crit: false,
+        x: enemy.x,
+        y: enemy.y,
+      });
+      this.addLog('⚡ DM-300 is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
+      this.finishHeroAction(getHeroAttackDelay(hero));
+      return true;
+    }
+
+    const surprise = willSurpriseAttack(floor, hero, enemy);
 
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
     this.events.emit({
@@ -1631,6 +1785,19 @@ export class GameEngine {
       this.addLog(`You missed ${enemy.name}.`, 'info');
     } else {
       hero.damageDealt += outcome.damage;
+      if (outcome.vampiricHeal && outcome.vampiricHeal > 0) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + outcome.vampiricHeal);
+        this.events.emit({ type: 'heal', targetId: hero.id, amount: outcome.vampiricHeal, x: hero.x, y: hero.y });
+      }
+      if (outcome.shockArc) {
+        for (const other of [...floor.enemies]) {
+          if (other.id !== enemy.id && other.hp > 0 && chebyshev(other.x, other.y, enemy.x, enemy.y) <= 2) {
+            const inWater = getTile(floor, other.x, other.y)?.type === TileType.Water;
+            const arcDmg = Math.max(1, Math.round(outcome.damage * (inWater ? 0.75 : 0.5)));
+            this.applyDamageToEnemy(other, arcDmg, 'shocking arc', false);
+          }
+        }
+      }
       if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
       if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
         const st = hero.equipment.weapon;
@@ -1695,6 +1862,20 @@ export class GameEngine {
       releaseGas(floor, enemy.x, enemy.y, 1, 5);
     }
 
+    // DM-300 activates a Crystal Pylon when dropping below 50% HP!
+    if (
+      enemy.kind === 'dm300' &&
+      enemy.hp > 0 &&
+      enemy.hp <= enemy.maxHp * 0.5 &&
+      !floor.tiles.some((t) => t.type === TileType.PylonActive)
+    ) {
+      const dormant = floor.tiles.find((t) => t.type === TileType.PylonInactive);
+      if (dormant) {
+        dormant.type = TileType.PylonActive;
+        this.addLog('⚡ DM-300 enters Supercharged Mode! Shatter the glowing corner Crystal Pylon!', 'boss');
+      }
+    }
+
     // Dwarf King summons undead dwarf retainers when damaged!
     if (enemy.kind === 'dwarf_king' && enemy.hp > 0 && floor.enemies.length < 4 && this.rng.chance(0.28)) {
       const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
@@ -1742,6 +1923,15 @@ export class GameEngine {
       }
     } else {
       this.addLog(`You defeated ${enemy.name}.`, 'positive');
+    }
+
+    // Weapon Enchantment: Lucky bonus gold on kill
+    if (hero.equipment.weapon?.enchant === 'lucky' && this.rng.chance(0.5)) {
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(10, 25) }),
+      });
     }
 
     // Loot drops

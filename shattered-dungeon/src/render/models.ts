@@ -446,3 +446,141 @@ export function createAlchemyPotMesh(): THREE.Group {
   g.add(pot, liquid);
   return g;
 }
+
+export function createBarricadeMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.9 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x543117, roughness: 0.92 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.4 });
+  for (let i = 0; i < 3; i++) {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.2, 0.14), i % 2 === 0 ? wood : darkWood);
+    plank.position.set(0, 0.18 + i * 0.28, (i - 1) * 0.04);
+    plank.rotation.z = (i - 1) * 0.08;
+    g.add(plank);
+  }
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.18), darkWood);
+  brace.rotation.z = 0.55;
+  brace.position.set(0, 0.48, 0.05);
+  const nail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.22), iron);
+  nail.position.set(0, 0.48, 0.06);
+  g.add(brace, nail);
+  return g;
+}
+
+export function createBookshelfMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.08, 0.42), wood);
+  frame.position.y = 0.54;
+  g.add(frame);
+  const bookColors = [0xb91c1c, 0x1d4ed8, 0x15803d, 0xa16207, 0x7e22ce];
+  for (let row = 0; row < 2; row++) {
+    for (let b = 0; b < 5; b++) {
+      const book = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.24, 0.12),
+        new THREE.MeshStandardMaterial({ color: bookColors[(b + row * 2) % bookColors.length], roughness: 0.7 })
+      );
+      book.position.set(-0.28 + b * 0.14, 0.34 + row * 0.38, 0.18);
+      g.add(book);
+    }
+  }
+  return g;
+}
+
+export function createIronBarsMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const iron = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.35 });
+  for (let b = -1; b <= 1; b++) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 1.15, 6), iron);
+    pole.position.set(b * 0.26, 0.58, 0);
+    g.add(pole);
+  }
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 0.1), iron);
+  railTop.position.y = 1.02;
+  const railMid = railTop.clone();
+  railMid.position.y = 0.52;
+  g.add(railTop, railMid);
+  return g;
+}
+
+export function createCrystalMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 1.05,
+    roughness: 0.15,
+    metalness: 0.2,
+  });
+  const main = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), mat);
+  main.scale.set(0.75, 1.75, 0.75);
+  main.position.set(0, 0.42, 0);
+  const shardL = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), mat);
+  shardL.scale.set(0.7, 1.35, 0.7);
+  shardL.position.set(-0.18, 0.25, 0.1);
+  shardL.rotation.z = 0.35;
+  const shardR = shardL.clone();
+  shardR.position.set(0.18, 0.24, -0.08);
+  shardR.rotation.z = -0.35;
+  g.add(main, shardL, shardR);
+  return g;
+}
+
+export function createStatueMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.62), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 }));
+  plinth.position.y = 0.13;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.58, 7), stone);
+  body.position.y = 0.55;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), stone);
+  head.position.y = 0.96;
+  g.add(plinth, body, head);
+  return g;
+}
+
+export function createPylonMesh(active: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.34, 0.28, 8),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 })
+  );
+  base.position.y = 0.14;
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.28, 0),
+    new THREE.MeshStandardMaterial({
+      color: active ? 0xfacc15 : 0x475569,
+      emissive: active ? 0xf59e0b : 0x0f172a,
+      emissiveIntensity: active ? 1.5 : 0.15,
+      metalness: 0.4,
+      roughness: 0.2,
+    })
+  );
+  core.scale.set(0.85, 1.5, 0.85);
+  core.position.y = 0.68;
+  g.add(base, core);
+  if (active) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.03, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.68;
+    g.add(ring);
+  }
+  return g;
+}
+
+export function createSlashArcMesh(colorHex = 0xfef08a): THREE.Mesh {
+  const geo = new THREE.RingGeometry(0.24, 0.56, 14, 1, -Math.PI * 0.45, Math.PI * 0.9);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}

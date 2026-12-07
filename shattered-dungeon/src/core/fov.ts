@@ -9,6 +9,7 @@ export function isOpaque(tile: TileType): boolean {
     tile === TileType.DoorSecret ||
     tile === TileType.HighGrass ||
     tile === TileType.Barricade ||
+    tile === TileType.Bookshelf ||
     tile === TileType.BossExitLocked
   );
 }
@@ -20,6 +21,11 @@ export function isPassable(tile: TileType, levitating = false): boolean {
     tile === TileType.DoorLocked ||
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
+    tile === TileType.Bookshelf ||
+    tile === TileType.IronBars ||
+    tile === TileType.Crystal ||
+    tile === TileType.PylonInactive ||
+    tile === TileType.PylonActive ||
     tile === TileType.Statue ||
     tile === TileType.BossExitLocked
   ) {
@@ -38,6 +44,11 @@ export function isSolid(tile: TileType): boolean {
     tile === TileType.DoorLocked ||
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
+    tile === TileType.Bookshelf ||
+    tile === TileType.IronBars ||
+    tile === TileType.Crystal ||
+    tile === TileType.PylonInactive ||
+    tile === TileType.PylonActive ||
     tile === TileType.Statue ||
     tile === TileType.BossExitLocked
   );

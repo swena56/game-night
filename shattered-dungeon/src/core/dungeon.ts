@@ -126,13 +126,22 @@ function generateBossFloor(
   setTile(tiles, width, 13, 6, TileType.Floor, -1);
   setTile(tiles, width, 13, 7, TileType.DoorClosed, -1);
 
-  // Region-styled cover pillars
+  // Region-styled cover pillars & Boss Arena mechanics
   const pillars =
     depth === 10
       ? [[8, 12], [18, 12], [8, 16], [18, 16]]
-      : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
+      : depth === 15
+        ? [[10, 12], [16, 12], [10, 16], [16, 16]]
+        : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
   for (const [px, py] of pillars) {
     setTile(tiles, width, px, py, TileType.Wall, arena.id);
+  }
+
+  // Floor 15 (DM-300): 4 corner Crystal Pylons!
+  if (depth === 15) {
+    for (const [px, py] of [[7, 11], [19, 11], [7, 17], [19, 17]]) {
+      setTile(tiles, width, px, py, TileType.PylonInactive, arena.id);
+    }
   }
 
   if (region === 'prison') {
@@ -145,18 +154,29 @@ function generateBossFloor(
         }
       }
     }
+  } else if (region === 'halls') {
+    // Floor 25 (Yog-Dzewa): Lava moat ring with 4 cardinal obsidian bridges!
+    for (let y = 10; y <= 18; y++) {
+      for (let x = 8; x <= 18; x++) {
+        const onRing = (x === 8 || x === 18 || y === 10 || y === 18) && !(x === 13 || y === 14);
+        if (onRing && tiles[y * width + x].type === TileType.Floor) {
+          setTile(tiles, width, x, y, TileType.Lava, arena.id);
+        }
+      }
+    }
   } else {
+    const liquid = TileType.Water;
     for (let x = 7; x <= 19; x++) {
       if (tiles[14 * width + x].type === TileType.Floor && Math.abs(x - 13) > 1 && rng.chance(0.65)) {
-        setTile(tiles, width, x, 14, TileType.Water, arena.id);
+        setTile(tiles, width, x, 14, liquid, arena.id);
       }
     }
     for (let y = 10; y <= 18; y++) {
       if (tiles[y * width + 11].type === TileType.Floor && rng.chance(0.35)) {
-        setTile(tiles, width, 11, y, TileType.Water, arena.id);
+        setTile(tiles, width, 11, y, liquid, arena.id);
       }
       if (tiles[y * width + 15].type === TileType.Floor && rng.chance(0.35)) {
-        setTile(tiles, width, 15, y, TileType.Water, arena.id);
+        setTile(tiles, width, 15, y, liquid, arena.id);
       }
     }
   }
@@ -300,22 +320,49 @@ function generateStandardFloor(
   if (freeIndices.length > 0 && (depth === 3 || depth === 6 || depth === 11 || depth === 16 || depth === 21)) {
     rooms[freeIndices.pop()!].kind = 'shop';
   }
+  // Puzzle & Special rooms (Barricade Vault, Chasm Vault, Library, Statue Hall)
+  if (freeIndices.length > 0 && rng.chance(0.45)) {
+    rooms[freeIndices.pop()!].kind = 'barricade_vault';
+  }
+  const bigChasmIdx = freeIndices.findIndex((i) => rooms[i].w >= 5 && rooms[i].h >= 5);
+  if (bigChasmIdx >= 0 && rng.chance(0.4)) {
+    const [ci] = freeIndices.splice(bigChasmIdx, 1);
+    rooms[ci].kind = 'chasm_vault';
+  }
+  if (freeIndices.length > 0 && rng.chance(0.5)) {
+    rooms[freeIndices.pop()!].kind = 'library';
+  }
+  if (freeIndices.length > 0 && rng.chance(0.4)) {
+    rooms[freeIndices.pop()!].kind = 'statue';
+  }
   if (freeIndices.length > 0) {
     rooms[freeIndices.pop()!].kind = 'garden';
   }
-  if (freeIndices.length > 0 && rng.chance(0.65)) {
+  if (freeIndices.length > 0 && rng.chance(0.55)) {
     rooms[freeIndices.pop()!].kind = 'trap';
   }
   if (freeIndices.length > 0 && rng.chance(0.5)) {
     rooms[freeIndices.pop()!].kind = 'secret';
   }
 
-  // Carve rooms (with occasional irregular corner trims on standard rooms)
+  // Carve rooms with organic/varied shapes (octagonal, cross, corner-cut, cavern)
   for (const r of rooms) {
-    const irregular = r.kind === 'standard' && r.w >= 6 && r.h >= 6 && rng.chance(0.45);
-    const cutCorner = irregular ? rng.int(0, 3) : -1;
+    const shapeRoll = r.kind === 'standard' && r.w >= 5 && r.h >= 5 ? rng.next() : 1;
+    const isOctagon = shapeRoll < 0.25 || (region === 'caves' && r.kind === 'standard' && r.w >= 5 && r.h >= 5);
+    const isCross = !isOctagon && shapeRoll < 0.42 && r.w >= 6 && r.h >= 6;
+    const cutCorner = !isOctagon && !isCross && shapeRoll < 0.68 ? rng.int(0, 3) : -1;
+
     for (let y = r.y; y < r.y + r.h; y++) {
       for (let x = r.x; x < r.x + r.w; x++) {
+        const onCorner =
+          (x === r.x || x === r.x + r.w - 1) && (y === r.y || y === r.y + r.h - 1);
+        if (isOctagon && onCorner) continue;
+        if (
+          isCross &&
+          ((x < r.x + 1 || x >= r.x + r.w - 1) && (y < r.y + 1 || y >= r.y + r.h - 1))
+        ) {
+          continue;
+        }
         if (
           (cutCorner === 0 && x < r.x + 2 && y < r.y + 2) ||
           (cutCorner === 1 && x >= r.x + r.w - 2 && y < r.y + 2) ||
@@ -329,7 +376,9 @@ function generateStandardFloor(
     }
   }
 
-  // Connect rooms via Prim's MST + extra loop edges (skip extra loops into locked/secret rooms!)
+  // Connect rooms via Prim's MST + extra loop edges (never branch through locked/secret/barricade rooms!)
+  const isLeafRoom = (k: RoomRect['kind']) =>
+    k === 'treasure' || k === 'secret' || k === 'barricade_vault' || k === 'chasm_vault';
   const connected = new Set<number>([0]);
   const edges: [number, number][] = [];
   while (connected.size < rooms.length) {
@@ -337,8 +386,7 @@ function generateStandardFloor(
     let bestB = -1;
     let bestD = Infinity;
     for (const a of connected) {
-      // Avoid branching through a locked treasure room so nothing behind it gets trapped
-      if (rooms[a].kind === 'treasure' || rooms[a].kind === 'secret') continue;
+      if (isLeafRoom(rooms[a].kind)) continue;
       const ca = roomCenter(rooms[a]);
       for (let b = 0; b < rooms.length; b++) {
         if (connected.has(b)) continue;
@@ -356,8 +404,8 @@ function generateStandardFloor(
     edges.push([bestA, bestB]);
   }
 
-  // Add 2–3 loop edges between non-locked, non-secret rooms for tactical kiting
-  const loopCandidates = rooms.filter((r) => r.kind !== 'treasure' && r.kind !== 'secret');
+  // Add 2–3 loop edges between open rooms for tactical kiting
+  const loopCandidates = rooms.filter((r) => !isLeafRoom(r.kind));
   for (let l = 0; l < 3 && loopCandidates.length >= 2; l++) {
     const a = rng.pick(loopCandidates).id;
     const b = rng.pick(loopCandidates).id;
@@ -420,6 +468,8 @@ function generateStandardFloor(
         const targetRoom = rooms[adjRooms[0]];
         if (targetRoom.kind === 'treasure') {
           setTile(tiles, width, x, y, TileType.DoorLocked, -1);
+        } else if (targetRoom.kind === 'barricade_vault') {
+          setTile(tiles, width, x, y, TileType.Barricade, -1);
         } else if (targetRoom.kind === 'secret') {
           setTile(tiles, width, x, y, TileType.DoorSecret, -1);
         } else if (rng.chance(0.75)) {
@@ -471,7 +521,7 @@ function generateStandardFloor(
         y: c.y,
         item: createItemFromTemplate(rng.pick(['potion_healing', 'potion_liquid_flame', 'potion_frost']), allocId()),
       });
-    } else if (r.kind === 'treasure') {
+    } else if (r.kind === 'treasure' || r.kind === 'barricade_vault') {
       const c = roomCenter(r);
       setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
       const lootPool = [
@@ -480,7 +530,7 @@ function generateStandardFloor(
         'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_corruption',
       ];
       const chosen = rng.pick(lootPool);
-      const bonusLvl = rng.chance(0.45) ? 1 : 0;
+      const bonusLvl = rng.chance(0.5) ? 1 : 0;
       chests.push({
         id: allocId(),
         x: c.x,
@@ -489,9 +539,61 @@ function generateStandardFloor(
         locked: false,
         items: [
           createItemFromTemplate(chosen, allocId(), { level: bonusLvl }),
-          createItemFromTemplate('gold', allocId(), { quantity: rng.int(35, 75) }),
+          createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 85) }),
         ],
       });
+    } else if (r.kind === 'chasm_vault') {
+      const c = roomCenter(r);
+      // Surround central pedestal with a 1-tile chasm ring (solvable with Potion of Levitation!)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = c.x + dx;
+          const ny = c.y + dy;
+          if (nx > r.x && nx < r.x + r.w - 1 && ny > r.y && ny < r.y + r.h - 1) {
+            setTile(tiles, width, nx, ny, TileType.Chasm, r.id);
+          }
+        }
+      }
+      setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+      chests.push({
+        id: allocId(),
+        x: c.x,
+        y: c.y,
+        opened: false,
+        locked: false,
+        items: [
+          createItemFromTemplate(rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_lightning', 'wand_fireblast']), allocId(), { level: 1 }),
+          createItemFromTemplate('gold', allocId(), { quantity: rng.int(50, 100) }),
+        ],
+      });
+    } else if (r.kind === 'library') {
+      for (let x = r.x; x < r.x + r.w; x += 2) {
+        if (tiles[r.y * width + x].type === TileType.Floor) {
+          setTile(tiles, width, x, r.y, TileType.Bookshelf, r.id);
+        }
+      }
+      const c = roomCenter(r);
+      groundItems.push({
+        x: c.x,
+        y: c.y,
+        item: createItemFromTemplate(rng.pick(['scroll_identify', 'scroll_magic_mapping', 'scroll_remove_curse']), allocId()),
+      });
+      groundItems.push({
+        x: Math.min(r.x + r.w - 1, c.x + 1),
+        y: c.y,
+        item: createItemFromTemplate(rng.pick(['scroll_teleport', 'scroll_terror', 'scroll_lullaby']), allocId()),
+      });
+    } else if (r.kind === 'statue') {
+      const c = roomCenter(r);
+      setTile(tiles, width, c.x, c.y, TileType.Statue, r.id);
+      const gear = createItemFromTemplate(
+        rng.pick(['sword', 'mace', 'dirk', 'hand_axe', 'longsword']),
+        allocId(),
+        { level: 1 }
+      );
+      gear.enchant = rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric']);
+      groundItems.push({ x: Math.max(r.x, c.x - 1), y: c.y, item: gear });
     } else if (r.kind === 'secret') {
       const c = roomCenter(r);
       groundItems.push({
@@ -544,8 +646,9 @@ function generateStandardFloor(
         }
       }
     } else if (r.kind === 'standard') {
-      // Sewer water puddles & grass patches
-      if (rng.chance(0.55)) {
+      // Region-specific liquid pools (Water in Sewers/Caves, Lava in Demon Halls)
+      const liquidTile = region === 'halls' ? TileType.Lava : TileType.Water;
+      if (rng.chance(region === 'sewers' || region === 'halls' ? 0.6 : 0.35)) {
         const cx = rng.int(r.x + 1, r.x + r.w - 2);
         const cy = rng.int(r.y + 1, r.y + r.h - 2);
         for (let dy = -1; dy <= 1; dy++) {
@@ -553,14 +656,34 @@ function generateStandardFloor(
             const nx = cx + dx;
             const ny = cy + dy;
             if (nx >= r.x && nx < r.x + r.w && ny >= r.y && ny < r.y + r.h) {
-              if (tiles[ny * width + nx].type === TileType.Floor && rng.chance(0.65)) {
-                setTile(tiles, width, nx, ny, TileType.Water, r.id);
+              if (tiles[ny * width + nx].type === TileType.Floor && rng.chance(0.62)) {
+                setTile(tiles, width, nx, ny, liquidTile, r.id);
               }
             }
           }
         }
       }
-      if (rng.chance(0.4)) {
+      // Region-specific architectural props!
+      if (region === 'prison' && r.w >= 5 && r.h >= 5 && rng.chance(0.45)) {
+        const bx = r.x + 1;
+        const by = r.y + 1;
+        if (tiles[by * width + bx].type === TileType.Floor) {
+          setTile(tiles, width, bx, by, TileType.IronBars, r.id);
+        }
+      } else if (region === 'caves' && rng.chance(0.55)) {
+        const kx = rng.int(r.x + 1, r.x + r.w - 2);
+        const ky = rng.int(r.y + 1, r.y + r.h - 2);
+        if (tiles[ky * width + kx].type === TileType.Floor) {
+          setTile(tiles, width, kx, ky, TileType.Crystal, r.id);
+        }
+      } else if (region === 'metropolis' && r.w >= 6 && r.h >= 6 && rng.chance(0.5)) {
+        for (const [px, py] of [[r.x + 1, r.y + 1], [r.x + r.w - 2, r.y + r.h - 2]]) {
+          if (tiles[py * width + px].type === TileType.Floor) {
+            setTile(tiles, width, px, py, TileType.Statue, r.id);
+          }
+        }
+      }
+      if (region === 'sewers' && rng.chance(0.4)) {
         const gx = rng.int(r.x, r.x + r.w - 1);
         const gy = rng.int(r.y, r.y + r.h - 1);
         if (tiles[gy * width + gx].type === TileType.Floor) {
@@ -618,6 +741,16 @@ function generateStandardFloor(
         item: createItemFromTemplate('iron_key', allocId(), { keyDepth: depth }),
       });
     }
+  }
+
+  // Guarantee puzzle solutions on the same floor in unlocked reachable tiles!
+  if (tiles.some((t) => t.type === TileType.Barricade)) {
+    const fPos = pickOpenTile();
+    groundItems.push({ x: fPos.x, y: fPos.y, item: createItemFromTemplate('potion_liquid_flame', allocId()) });
+  }
+  if (rooms.some((r) => r.kind === 'chasm_vault')) {
+    const lPos = pickOpenTile();
+    groundItems.push({ x: lPos.x, y: lPos.y, item: createItemFromTemplate('potion_levitation', allocId()) });
   }
 
   // Guaranteed SPD-style regional progression loot
@@ -818,6 +951,11 @@ function collectReachable(
         t !== TileType.Void &&
         t !== TileType.Wall &&
         t !== TileType.Barricade &&
+        t !== TileType.Bookshelf &&
+        t !== TileType.IronBars &&
+        t !== TileType.Crystal &&
+        t !== TileType.PylonInactive &&
+        t !== TileType.PylonActive &&
         t !== TileType.Statue &&
         t !== TileType.Chasm &&
         (canOpenLocked || (t !== TileType.DoorLocked && t !== TileType.DoorSecret && t !== TileType.BossExitLocked));
@@ -863,6 +1001,24 @@ export function validateFloor(floor: DungeonFloor): FloorValidationResult {
     );
     if (!keyReachable) {
       return { valid: false, reason: 'Locked door present but Iron Key is not reachable' };
+    }
+  }
+
+  if (tiles.some((t) => t.type === TileType.Barricade)) {
+    const flameReachable = floor.groundItems.some(
+      (gi) => gi.item.templateId === 'potion_liquid_flame' && unlockedSet.has(gi.y * width + gi.x)
+    );
+    if (!flameReachable) {
+      return { valid: false, reason: 'Barricade vault present but Potion of Liquid Flame is not reachable' };
+    }
+  }
+
+  if (floor.rooms.some((r) => r.kind === 'chasm_vault')) {
+    const levReachable = floor.groundItems.some(
+      (gi) => gi.item.templateId === 'potion_levitation' && unlockedSet.has(gi.y * width + gi.x)
+    );
+    if (!levReachable) {
+      return { valid: false, reason: 'Chasm vault present but Potion of Levitation is not reachable' };
     }
   }
 
