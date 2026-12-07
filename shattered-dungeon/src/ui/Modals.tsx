@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { GameEngine } from '../core/engine';
 import type { EnemyKind, HeroClass, Item } from '../core/types';
+import type { PlayerCommand } from '../core/coopTypes';
 import {
   ALCHEMY_RECIPES,
   ENEMY_TEMPLATES,
@@ -17,10 +18,18 @@ interface ModalProps {
   onClose: () => void;
   onStartThrow: (itemId: string) => void;
   onStartZap: (itemId: string) => void;
+  onCoopCommand?: (cmd: PlayerCommand) => void;
   onRefresh: () => void;
 }
 
-export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartThrow, onStartZap, onRefresh }) => {
+export const InventoryModal: React.FC<ModalProps> = ({
+  engine,
+  onClose,
+  onStartThrow,
+  onStartZap,
+  onCoopCommand,
+  onRefresh,
+}) => {
   const hero = engine.state.hero;
   const [selectedId, setSelectedId] = useState<string | null>(hero.inventory[0]?.id ?? null);
   const [upgradeMode, setUpgradeMode] = useState<string | null>(null); // scroll id awaiting target
@@ -44,6 +53,15 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
       setUpgradeMode(item.id);
       return;
     }
+    if (onCoopCommand) {
+      if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') {
+        onCoopCommand({ type: 'equip_item', itemId: item.id });
+      } else {
+        onCoopCommand({ type: 'use_item', itemId: item.id });
+      }
+      onClose();
+      return;
+    }
     engine.useItem(item.id);
     onRefresh();
     onClose();
@@ -51,6 +69,12 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
 
   const handleApplyScroll = (targetId: string) => {
     if (!upgradeMode) return;
+    if (onCoopCommand) {
+      onCoopCommand({ type: 'use_item', itemId: upgradeMode, targetItemId: targetId });
+      setUpgradeMode(null);
+      onClose();
+      return;
+    }
     engine.useItem(upgradeMode, targetId);
     setUpgradeMode(null);
     onRefresh();
@@ -166,8 +190,11 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
                           : hero.equipment.armor?.id === selected.id
                             ? 'armor'
                             : 'ring';
-                      engine.unequipSlot(slot);
-                      onRefresh();
+                      if (onCoopCommand) onCoopCommand({ type: 'unequip_slot', slot });
+                      else {
+                        engine.unequipSlot(slot);
+                        onRefresh();
+                      }
                     }}
                   >
                     Unequip
@@ -210,8 +237,11 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
                     <button
                       className="spd-btn spd-btn-accent"
                       onClick={() => {
-                        engine.activateCloak();
-                        onRefresh();
+                        if (onCoopCommand) onCoopCommand({ type: 'activate_cloak' });
+                        else {
+                          engine.activateCloak();
+                          onRefresh();
+                        }
                         onClose();
                       }}
                     >
@@ -247,8 +277,11 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
                     <button
                       className="spd-btn spd-btn-accent"
                       onClick={() => {
-                        engine.sellItem(selected.id);
-                        onRefresh();
+                        if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
+                        else {
+                          engine.sellItem(selected.id);
+                          onRefresh();
+                        }
                       }}
                     >
                       💰 Sell
@@ -257,9 +290,12 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
                   <button
                     className="spd-btn spd-btn-danger"
                     onClick={() => {
-                      engine.dropItem(selected.id);
+                      if (onCoopCommand) onCoopCommand({ type: 'drop_item', itemId: selected.id });
+                      else {
+                        engine.dropItem(selected.id);
+                        onRefresh();
+                      }
                       setSelectedId(null);
-                      onRefresh();
                     }}
                   >
                     Drop
@@ -274,11 +310,12 @@ export const InventoryModal: React.FC<ModalProps> = ({ engine, onClose, onStartT
   );
 };
 
-export const AlchemyModal: React.FC<{ engine: GameEngine; onClose: () => void; onRefresh: () => void }> = ({
-  engine,
-  onClose,
-  onRefresh,
-}) => {
+export const AlchemyModal: React.FC<{
+  engine: GameEngine;
+  onCoopCommand?: (cmd: PlayerCommand) => void;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const countOf = (tpl: string) =>
     engine.state.hero.inventory
       .filter((i) => i.templateId === tpl)
@@ -309,8 +346,11 @@ export const AlchemyModal: React.FC<{ engine: GameEngine; onClose: () => void; o
                   className="spd-btn spd-btn-accent"
                   disabled={!canBrew}
                   onClick={() => {
-                    engine.brewRecipe(r.id);
-                    onRefresh();
+                    if (onCoopCommand) onCoopCommand({ type: 'brew_recipe', recipeId: r.id });
+                    else {
+                      engine.brewRecipe(r.id);
+                      onRefresh();
+                    }
                   }}
                 >
                   Brew
@@ -324,11 +364,12 @@ export const AlchemyModal: React.FC<{ engine: GameEngine; onClose: () => void; o
   );
 };
 
-export const ShopModal: React.FC<{ engine: GameEngine; onClose: () => void; onRefresh: () => void }> = ({
-  engine,
-  onClose,
-  onRefresh,
-}) => {
+export const ShopModal: React.FC<{
+  engine: GameEngine;
+  onCoopCommand?: (cmd: PlayerCommand) => void;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const floor = engine.getFloor();
   const gold = engine.state.hero.gold;
 
@@ -353,8 +394,11 @@ export const ShopModal: React.FC<{ engine: GameEngine; onClose: () => void; onRe
                   className="spd-btn spd-btn-accent"
                   disabled={gold < si.price}
                   onClick={() => {
-                    engine.buyShopItem(idx);
-                    onRefresh();
+                    if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
+                    else {
+                      engine.buyShopItem(idx);
+                      onRefresh();
+                    }
                   }}
                 >
                   Buy · {si.price}g
@@ -368,11 +412,12 @@ export const ShopModal: React.FC<{ engine: GameEngine; onClose: () => void; onRe
   );
 };
 
-export const HeroStatsModal: React.FC<{ engine: GameEngine; onClose: () => void; onRefresh: () => void }> = ({
-  engine,
-  onClose,
-  onRefresh,
-}) => {
+export const HeroStatsModal: React.FC<{
+  engine: GameEngine;
+  onCoopCommand?: (cmd: PlayerCommand) => void;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const h = engine.state.hero;
   const def = HERO_CLASS_DEFS[h.heroClass];
   const activeSub = def.subclasses.find((s) => s.id === h.subclass);
@@ -407,8 +452,11 @@ export const HeroStatsModal: React.FC<{ engine: GameEngine; onClose: () => void;
                   className="spd-btn spd-btn-accent"
                   disabled={h.level < 3}
                   onClick={() => {
-                    engine.chooseSubclass(sub.id);
-                    onRefresh();
+                    if (onCoopCommand) onCoopCommand({ type: 'choose_subclass', subclassId: sub.id });
+                    else {
+                      engine.chooseSubclass(sub.id);
+                      onRefresh();
+                    }
                   }}
                 >
                   Choose {sub.name}
@@ -434,8 +482,12 @@ export const HeroStatsModal: React.FC<{ engine: GameEngine; onClose: () => void;
                   className="spd-btn spd-btn-accent"
                   disabled={h.talentPoints <= 0 || rank >= 2}
                   onClick={() => {
-                    engine.spendTalentPoint(t.id as 'hearty_meal' | 'arms_mastery' | 'iron_will');
-                    onRefresh();
+                    const tid = t.id as 'hearty_meal' | 'arms_mastery' | 'iron_will';
+                    if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
+                    else {
+                      engine.spendTalentPoint(tid);
+                      onRefresh();
+                    }
                   }}
                 >
                   Upgrade
@@ -449,11 +501,12 @@ export const HeroStatsModal: React.FC<{ engine: GameEngine; onClose: () => void;
   );
 };
 
-export const QuestNpcModal: React.FC<{ engine: GameEngine; onClose: () => void; onRefresh: () => void }> = ({
-  engine,
-  onClose,
-  onRefresh,
-}) => {
+export const QuestNpcModal: React.FC<{
+  engine: GameEngine;
+  onCoopCommand?: (cmd: PlayerCommand) => void;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const npc = engine.getFloor().questNpc;
   if (!npc) return null;
 
@@ -472,8 +525,11 @@ export const QuestNpcModal: React.FC<{ engine: GameEngine; onClose: () => void; 
             <button
               className="spd-btn spd-btn-accent"
               onClick={() => {
-                engine.interactQuestNpc();
-                onRefresh();
+                if (onCoopCommand) onCoopCommand({ type: 'quest_npc' });
+                else {
+                  engine.interactQuestNpc();
+                  onRefresh();
+                }
               }}
             >
               Accept Quest
@@ -492,8 +548,11 @@ export const QuestNpcModal: React.FC<{ engine: GameEngine; onClose: () => void; 
               <button
                 className="spd-item-tile"
                 onClick={() => {
-                  engine.interactQuestNpc('weapon');
-                  onRefresh();
+                  if (onCoopCommand) onCoopCommand({ type: 'quest_npc', rewardChoice: 'weapon' });
+                  else {
+                    engine.interactQuestNpc('weapon');
+                    onRefresh();
+                  }
                   onClose();
                 }}
               >
@@ -503,8 +562,11 @@ export const QuestNpcModal: React.FC<{ engine: GameEngine; onClose: () => void; 
               <button
                 className="spd-item-tile"
                 onClick={() => {
-                  engine.interactQuestNpc('armor');
-                  onRefresh();
+                  if (onCoopCommand) onCoopCommand({ type: 'quest_npc', rewardChoice: 'armor' });
+                  else {
+                    engine.interactQuestNpc('armor');
+                    onRefresh();
+                  }
                   onClose();
                 }}
               >

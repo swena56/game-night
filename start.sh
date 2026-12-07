@@ -5,9 +5,30 @@ set -u
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 PIDFILE=data/server.pid
 LOG=data/server.log
+COOP_PIDFILE=data/coop.pid
+COOP_LOG=data/coop.log
 PORT=${PORT:-8000}
-export PORT
+COOP_PORT=${COOP_PORT:-8001}
+export PORT COOP_PORT
 mkdir -p data
+
+start_coop() {
+  [ -d shattered-dungeon/node_modules ] || return 0
+  if [ -f "$COOP_PIDFILE" ] && kill -0 "$(cat "$COOP_PIDFILE")" 2>/dev/null; then return 0; fi
+  COOP_PORT=$COOP_PORT $(command -v setsid) nohup npm --prefix shattered-dungeon run server >> "$COOP_LOG" 2>&1 < /dev/null &
+  echo "$!" > "$COOP_PIDFILE"
+}
+
+stop_coop() {
+  if [ -f "$COOP_PIDFILE" ]; then
+    local cpid
+    cpid=$(cat "$COOP_PIDFILE")
+    if [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null; then
+      kill -- -"$cpid" 2>/dev/null || kill "$cpid" 2>/dev/null || true
+    fi
+    rm -f "$COOP_PIDFILE"
+  fi
+}
 
 server_pids() { python3 tools/dev_server_processes.py list; }
 clear_stale_pidfile() {
@@ -20,6 +41,7 @@ clear_stale_pidfile() {
 start() {
   local pids pid
   pids=$(server_pids) || return 1
+  start_coop
   if [ -n "$pids" ]; then echo "Already running (pid $pids) → http://localhost:$PORT"; return 0; fi
   command -v termux-wake-lock >/dev/null && termux-wake-lock
   PORT=$PORT $(command -v setsid) nohup python3 -u server.py >> "$LOG" 2>&1 < /dev/null &
@@ -40,6 +62,7 @@ start() {
 }
 
 stop() {
+  stop_coop
   local pids
   pids=$(server_pids) || return 1
   if [ -z "$pids" ]; then echo "Not running on port $PORT."; clear_stale_pidfile; return 0; fi

@@ -444,13 +444,14 @@ export class CoopEngine {
       return { ok: false, error: 'Stale turn id.', resolved: false };
     }
 
-    // Free non-turn actions (subclasses, talents, shop buy/sell, quest dialog) always execute immediately
+    // Free non-turn actions (subclasses, talents, shop buy/sell, quest dialog, Floor-1 class switch) always execute immediately
     if (
       command.type === 'choose_subclass' ||
       command.type === 'spend_talent' ||
       command.type === 'buy_shop' ||
       command.type === 'sell_item' ||
-      command.type === 'quest_npc'
+      command.type === 'quest_npc' ||
+      command.type === 'switch_class'
     ) {
       const ok = this.executeFreeCommand(hero, command);
       this.syncMeta();
@@ -599,6 +600,34 @@ export class CoopEngine {
   }
 
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
+    if (cmd.type === 'switch_class') {
+      if (this.state.currentDepth !== 1 || this.state.turnMode !== 'exploration' || hero.level > 1) {
+        return false;
+      }
+      const def = HERO_CLASS_DEFS[cmd.heroClass];
+      if (!def) return false;
+      hero.heroClass = def.id;
+      hero.name = `${hero.playerName} (${def.name})`;
+      const weapon = createItemFromTemplate(def.weapon, this.allocId(), { identified: true });
+      const armor = createItemFromTemplate('cloth_armor', this.allocId(), { identified: true, hasSeal: def.hasSeal });
+      const inv = def.startItems.map((e) =>
+        createItemFromTemplate(e.tpl, this.allocId(), { quantity: e.qty ?? 1, identified: true })
+      );
+      hero.equipment = { weapon, armor, ring: null };
+      hero.inventory = inv;
+      hero.quickslots = [
+        inv[0]?.id ?? null,
+        inv[1]?.id ?? null,
+        inv[2]?.id ?? null,
+        weapon.templateId === 'mages_staff' ? weapon.id : inv[3]?.id ?? null,
+      ];
+      hero.shield = def.hasSeal ? 4 : 0;
+      hero.maxShield = def.hasSeal ? 4 : 0;
+      hero.weaponCharges = def.id === 'duelist' ? 2 : 0;
+      hero.maxWeaponCharges = def.id === 'duelist' ? 2 : 0;
+      this.addLog(`${hero.playerName} switched class to ${def.icon} ${def.name}!`, 'system');
+      return true;
+    }
     if (cmd.type === 'choose_subclass') {
       if (hero.subclass !== 'none' || hero.level < 3) return false;
       const def = HERO_CLASS_DEFS[hero.heroClass];

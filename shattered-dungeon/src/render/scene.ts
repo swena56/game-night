@@ -165,6 +165,7 @@ export class DungeonRenderer {
   private elapsed = 0;
   private unsub: (() => void) | null = null;
   private builtDepth = -1;
+  private builtHeroClass = '';
   private resizeObserver: ResizeObserver;
 
   private readonly tmpObj = new THREE.Object3D();
@@ -250,6 +251,7 @@ export class DungeonRenderer {
     this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup);
 
     // Hero visual tailored to selected class
+    this.builtHeroClass = this.engine.state.hero.heroClass;
     this.heroVisual = createHeroModel(this.engine.state.hero.heroClass);
     this.actorsGroup.add(this.heroVisual.root);
 
@@ -282,6 +284,7 @@ export class DungeonRenderer {
     this.unsub?.();
     this.engine = engine;
     this.actorsGroup.remove(this.heroVisual.root);
+    this.builtHeroClass = engine.state.hero.heroClass;
     this.heroVisual = createHeroModel(engine.state.hero.heroClass);
     this.actorsGroup.add(this.heroVisual.root);
     this.builtDepth = -1;
@@ -289,6 +292,40 @@ export class DungeonRenderer {
     this.syncEntities(true);
     this.recenter(true);
     this.unsub = this.engine.events.subscribe((ev) => this.handleSimEvent(ev));
+  }
+
+  /**
+   * Smoothly applies an authoritative server state update in Co-op mode without snapping
+   * the camera or rebuilding static geometry unless the floor depth actually changed.
+   */
+  public applyExternalState(engine: GameEngine, events: SimEvent[] = []): void {
+    const prevDepth = this.builtDepth;
+    const newDepth = engine.state.currentDepth;
+    const newClass = engine.state.hero.heroClass;
+    this.engine = engine;
+
+    if (newClass !== this.builtHeroClass) {
+      this.actorsGroup.remove(this.heroVisual.root);
+      this.builtHeroClass = newClass;
+      this.heroVisual = createHeroModel(newClass);
+      this.actorsGroup.add(this.heroVisual.root);
+    }
+
+    if (prevDepth !== newDepth) {
+      this.builtDepth = -1;
+      this.rebuildFloor();
+      this.syncEntities(true);
+      this.recenter(true);
+    } else {
+      this.syncEntities(false);
+      this.updateTileVisibility();
+    }
+
+    for (const ev of events) {
+      if (ev.type !== 'state_updated' && ev.type !== 'floor_changed') {
+        this.handleSimEvent(ev);
+      }
+    }
   }
 
   public setAnimationSpeed(speed: number): void {
@@ -338,8 +375,14 @@ export class DungeonRenderer {
       if (ally.dead) continue;
       activeIds.add(ally.id);
       let vis = this.allyVisuals.get(ally.id);
+      if (vis && vis.kind !== ally.heroClass) {
+        this.actorsGroup.remove(vis.root);
+        this.allyVisuals.delete(ally.id);
+        vis = undefined;
+      }
       if (!vis) {
         vis = createHeroModel(ally.heroClass);
+        vis.kind = ally.heroClass;
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.38, 0.48, 20),
           new THREE.MeshBasicMaterial({ color: new THREE.Color(ally.color), side: THREE.DoubleSide })

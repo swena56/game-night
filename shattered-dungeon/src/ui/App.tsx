@@ -164,25 +164,56 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
   }, []);
 
+  const replayAudioEvents = useCallback((eng: GameEngine, events: import('../core/types').SimEvent[] = []) => {
+    const aud = audioRef.current;
+    if (!aud) return;
+    for (const ev of events) {
+      if (ev.type === 'actor_moved') {
+        const c = getTile(eng.getFloor(), ev.toX, ev.toY);
+        const surf =
+          c?.type === TileType.Water ? 'water' : c?.type === TileType.Grass || c?.type === TileType.HighGrass ? 'grass' : 'stone';
+        aud.playFootstep(surf);
+      } else if (ev.type === 'attack') {
+        if (ev.hit) aud.playHit(ev.crit || ev.surprise);
+        else aud.playMiss();
+      } else if (ev.type === 'door_toggled') {
+        aud.playDoor();
+      } else if (ev.type === 'item_pickup') {
+        aud.playPickup();
+      } else if (ev.type === 'level_up') {
+        aud.playLevelUp();
+      } else if (ev.type === 'boss_telegraph') {
+        aud.playBossTelegraph();
+      }
+    }
+  }, []);
+
+  const applyCoopPacket = useCallback(
+    (pkt: { state: CoopGameState; events?: import('../core/types').SimEvent[] }) => {
+      const client = coopClientRef.current!;
+      coopStateRef.current = pkt.state;
+      setCoopState(pkt.state);
+      const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
+      engineRef.current = mirror;
+      rendererRef.current?.applyExternalState(mirror, pkt.events ?? []);
+      replayAudioEvents(mirror, pkt.events ?? []);
+      const allies = pkt.state.heroOrder
+        .filter((id) => id !== client.playerId)
+        .map((id) => pkt.state.heroes[id])
+        .filter(Boolean);
+      rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
+      forceRefresh();
+    },
+    [projectCoopToMirror, replayAudioEvents, coopPings, forceRefresh]
+  );
+
   const connectCoop = useCallback(() => {
     const client = coopClientRef.current!;
     client.connect(coopServerUrl, {
       onConnect: () => setCoopConnected(true),
       onDisconnect: () => setCoopConnected(false),
       onLobby: (l) => setCoopLobby(l),
-      onState: (pkt) => {
-        coopStateRef.current = pkt.state;
-        setCoopState(pkt.state);
-        const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
-        engineRef.current = mirror;
-        rendererRef.current?.setEngine(mirror);
-        const allies = pkt.state.heroOrder
-          .filter((id) => id !== client.playerId)
-          .map((id) => pkt.state.heroes[id])
-          .filter(Boolean);
-        rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
-        forceRefresh();
-      },
+      onState: (pkt) => applyCoopPacket(pkt),
       onPing: (ping) => {
         audioRef.current?.playPickup();
         setCoopPings((prev) => {
@@ -200,7 +231,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setCoopChat((prev) => [...prev.slice(-30), msg]);
       },
     });
-  }, [coopServerUrl, projectCoopToMirror, coopPings, forceRefresh]);
+  }, [coopServerUrl, applyCoopPacket]);
 
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void) => {
@@ -236,20 +267,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!autoCoop || autoJoinedRef.current) return;
     autoJoinedRef.current = true;
     const client = coopClientRef.current!;
-    const applyState = (pkt: { state: CoopGameState }) => {
-      coopStateRef.current = pkt.state;
-      setCoopState(pkt.state);
-      const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
-      engineRef.current = mirror;
-      rendererRef.current?.setEngine(mirror);
-      const allies = pkt.state.heroOrder
-        .filter((id) => id !== client.playerId)
-        .map((id) => pkt.state.heroes[id])
-        .filter(Boolean);
-      rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
-      setModal('none');
-      forceRefresh();
-    };
     client.connect(coopServerUrl, {
       onConnect: async () => {
         setCoopConnected(true);
@@ -264,11 +281,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           spectator: autoCoop.spectator,
         });
         if (res.ok && res.lobby) setCoopLobby(res.lobby);
-        if (res.ok && res.packet) applyState(res.packet);
+        if (res.ok && res.packet) {
+          applyCoopPacket(res.packet);
+          setModal('none');
+        }
       },
       onDisconnect: () => setCoopConnected(false),
       onLobby: (l) => setCoopLobby(l),
-      onState: applyState,
+      onState: (pkt) => {
+        applyCoopPacket(pkt);
+        setModal('none');
+      },
       onPing: (ping) => {
         audioRef.current?.playPickup();
         setCoopPings((prev) => [...prev.slice(-10), ping]);
@@ -448,6 +471,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           stopAutoWalk();
           return;
         }
+        const cs = coopStateRef.current;
+        if (cs) {
+          // Co-op Exploration auto-walk: stop immediately if Tactical Combat begins!
+          if (cs.turnMode === 'combat') {
+            stopAutoWalk();
+            return;
+          }
+          const next = queue.shift()!;
+          const dx = next.x - eng.state.hero.x;
+          const dy = next.y - eng.state.hero.y;
+          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+            stopAutoWalk();
+            return;
+          }
+          dispatchCoopOrLocal({ type: 'move', dx, dy }, () => {});
+          rendererRef.current?.setPreviewPath(queue);
+          if (queue.length === 0) stopAutoWalk();
+          return;
+        }
         const next = queue.shift()!;
         const dx = next.x - eng.state.hero.x;
         const dy = next.y - eng.state.hero.y;
@@ -469,7 +511,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       stepOnce();
       if (queue.length > 0) {
-        autoWalkTimerRef.current = window.setInterval(stepOnce, fastAnim ? 45 : 95);
+        autoWalkTimerRef.current = window.setInterval(stepOnce, coopStateRef.current ? 150 : fastAnim ? 45 : 95);
       }
     },
     [stopAutoWalk, syncAndSave, fastAnim]
@@ -489,6 +531,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
 
     if (coopStateRef.current) {
+      const cs = coopStateRef.current;
       const hero = eng.state.hero;
       const dx = tx - hero.x;
       const dy = ty - hero.y;
@@ -497,6 +540,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         else if (targetMode.kind === 'zap') dispatchCoopOrLocal({ type: 'zap_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'duelist_ability', tx, ty }, () => {});
         setTargetMode(null);
+        return;
+      }
+      // Clicking directly on a nearby teammate opens Trade (or Revives if downed!)
+      const clickedAlly = cs.heroOrder
+        .filter((id) => id !== coopClientRef.current!.playerId)
+        .map((id) => cs.heroes[id])
+        .find((a) => a && !a.dead && a.x === tx && a.y === ty);
+      if (clickedAlly && Math.max(Math.abs(dx), Math.abs(dy)) <= 2) {
+        if (clickedAlly.downed && Math.max(Math.abs(dx), Math.abs(dy)) <= 1) {
+          dispatchCoopOrLocal({ type: 'revive', targetHeroId: clickedAlly.id }, () => {});
+        } else {
+          setModal('trade');
+        }
         return;
       }
       if (tx === hero.x && ty === hero.y) {
@@ -513,7 +569,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       } else {
         const path = eng.planPathTo(tx, ty);
         if (path.length > 0) {
-          dispatchCoopOrLocal({ type: 'move', dx: path[0].x - hero.x, dy: path[0].y - hero.y }, () => {});
+          if (cs.turnMode === 'exploration') {
+            startAutoWalk(path);
+          } else {
+            dispatchCoopOrLocal({ type: 'move', dx: path[0].x - hero.x, dy: path[0].y - hero.y }, () => {});
+          }
         }
       }
       return;
@@ -1040,8 +1100,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   className="spd-btn spd-btn-accent"
                   disabled={(cloak.charges ?? 0) <= 0}
                   onClick={() => {
-                    eng.activateCloak();
-                    syncAndSave();
+                    dispatchCoopOrLocal({ type: 'activate_cloak' }, () => eng.activateCloak());
                   }}
                 >
                   🫥 Cloak ({cloak.charges ?? 0}/{cloak.maxCharges ?? 5})
@@ -1084,8 +1143,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <button
                   className="spd-btn"
                   onClick={() => {
-                    eng.drinkDewVial();
-                    syncAndSave();
+                    dispatchCoopOrLocal({ type: 'drink_dew' }, () => eng.drinkDewVial());
                   }}
                 >
                   💧 Dew ({hero.dewVial}/{hero.maxDewVial})
@@ -1211,8 +1269,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       } else if (it.category === 'wand' || it.templateId === 'mages_staff') {
                         setTargetMode({ kind: 'zap', itemId: it.id });
                       } else {
-                        eng.useItem(it.id);
-                        syncAndSave();
+                        dispatchCoopOrLocal(
+                          it.templateId === 'cloak_of_shadows'
+                            ? { type: 'activate_cloak' }
+                            : { type: 'use_item', itemId: it.id },
+                          () => eng.useItem(it.id)
+                        );
                       }
                     }}
                   >
@@ -1267,6 +1329,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onClose={() => setModal('none')}
           onStartThrow={(id) => setTargetMode({ kind: 'throw', itemId: id })}
           onStartZap={(id) => setTargetMode({ kind: 'zap', itemId: id })}
+          onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
           onRefresh={() => {
             syncAndSave();
             forceRefresh();
@@ -1274,19 +1337,49 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         />
       )}
       {eng && modal === 'quest' && (
-        <QuestNpcModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+        <QuestNpcModal
+          engine={eng}
+          onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
+          onClose={() => setModal('none')}
+          onRefresh={() => { syncAndSave(); forceRefresh(); }}
+        />
       )}
       {hero && modal === 'classSelect' && (
-        <HeroSelectModal current={hero.heroClass} onSelect={(cls) => handleRestart(cls)} onClose={() => setModal('none')} />
+        <HeroSelectModal
+          current={hero.heroClass}
+          onSelect={(cls) => {
+            if (coopState) {
+              dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
+            } else {
+              handleRestart(cls);
+            }
+          }}
+          onClose={() => setModal('none')}
+        />
       )}
       {eng && modal === 'alchemy' && (
-        <AlchemyModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+        <AlchemyModal
+          engine={eng}
+          onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
+          onClose={() => setModal('none')}
+          onRefresh={() => { syncAndSave(); forceRefresh(); }}
+        />
       )}
       {eng && modal === 'shop' && (
-        <ShopModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+        <ShopModal
+          engine={eng}
+          onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
+          onClose={() => setModal('none')}
+          onRefresh={() => { syncAndSave(); forceRefresh(); }}
+        />
       )}
       {eng && modal === 'hero' && (
-        <HeroStatsModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
+        <HeroStatsModal
+          engine={eng}
+          onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
+          onClose={() => setModal('none')}
+          onRefresh={() => { syncAndSave(); forceRefresh(); }}
+        />
       )}
       {eng && modal === 'journal' && (
         <JournalModal engine={eng} history={history} achievements={achievements} onClose={() => setModal('none')} />
