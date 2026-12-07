@@ -11,6 +11,7 @@ export interface ActorVisual {
   hpBarBg?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
   telegraphRing?: THREE.Mesh;
+  eliteRing?: THREE.Mesh;
   statusRing?: THREE.Mesh;
   sleepSprite?: THREE.Sprite;
   hitFlash: number;
@@ -301,6 +302,35 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.08), new THREE.MeshBasicMaterial({ color: 0x050505 }));
     pupil.position.set(0, 0.52, enemy.kind === 'yog_dzewa' ? 0.56 : 0.36);
     body.add(orb, iris, pupil);
+  } else if (enemy.kind === 'mimic') {
+    // Ravenous snapping chest monster with ivory teeth & glowing eyes!
+    const oakMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.78 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b4252, metalness: 0.65, roughness: 0.4 });
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.35 });
+    const tongueMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.5 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.42), oakMat);
+    base.position.set(0, 0.16, 0);
+    const bandL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.27, 0.44), ironMat);
+    bandL.position.set(-0.2, 0.16, 0);
+    const bandR = bandL.clone();
+    bandR.position.x = 0.2;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.44), oakMat);
+    lid.position.set(0, 0.44, -0.06);
+    lid.rotation.x = -0.58;
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.28), tongueMat);
+    tongue.position.set(0, 0.28, 0.16);
+    tongue.rotation.x = 0.22;
+    body.add(base, bandL, bandR, lid, tongue);
+    for (let i = -2; i <= 2; i++) {
+      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.1, 4), toothMat);
+      tooth.position.set(i * 0.11, 0.31, 0.19);
+      body.add(tooth);
+    }
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), accentMat);
+    eyeL.position.set(-0.14, 0.34, 0.14);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.14;
+    body.add(eyeL, eyeR);
   } else if (enemy.kind === 'dm300' || enemy.kind === 'dm100' || enemy.kind === 'golem') {
     // Mechanical / Stone construct
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.46), mainMat);
@@ -378,6 +408,23 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     root.add(telegraphRing);
   }
 
+  let eliteRing: THREE.Mesh | undefined;
+  if (enemy.isElite && !enemy.isBoss) {
+    eliteRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.48, 20),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(enemy.accentColor || '#facc15'),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      })
+    );
+    eliteRing.rotation.x = -Math.PI / 2;
+    eliteRing.position.y = 0.05;
+    root.add(eliteRing);
+  }
+
   const statusRing = new THREE.Mesh(
     new THREE.RingGeometry(0.32, 0.4, 16),
     new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
@@ -402,6 +449,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     hpBarBg,
     hpBarFill,
     telegraphRing,
+    eliteRing,
     statusRing,
     sleepSprite,
     hitFlash: 0,
@@ -601,7 +649,7 @@ export function createStairsMesh(isDown: boolean): THREE.Group {
   return g;
 }
 
-export function createChestMesh(opened: boolean): THREE.Group {
+export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
   const g = new THREE.Group();
   const oak = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.78 });
   const darkOak = new THREE.MeshStandardMaterial({ color: 0x432512, roughness: 0.88 });
@@ -685,6 +733,16 @@ export function createChestMesh(opened: boolean): THREE.Group {
     );
     emerald.position.set(0.12, 0.34, -0.02);
     g.add(interior, coinMound, ruby, emerald);
+  } else if (isMimic) {
+    // Subtle tell for observant players (#2554): slightly ajar lid + tiny ivory teeth along the seam + breathing!
+    lidPivot.rotation.x = -0.14;
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
+    for (let i = -2; i <= 2; i++) {
+      const t = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.048, 4), toothMat);
+      t.position.set(i * 0.105, 0.308, 0.195);
+      g.add(t);
+    }
+    g.userData.mimicBreathe = Math.random() * Math.PI * 2;
   }
 
   g.add(plinth, base, lockPlate, keyhole, lidPivot);

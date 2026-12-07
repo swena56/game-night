@@ -1279,6 +1279,48 @@ export class DungeonRenderer {
           cloud.position.set(x, 0, y);
           this.propsGroup.add(cloud);
         }
+        // Subtle Secret Room Hints (#2564): weathered mortar crack + faint air draft near hidden doors
+        if (cell.type === TileType.DoorSecret) {
+          const dirs = [
+            { dx: 1, dz: 0 },
+            { dx: -1, dz: 0 },
+            { dx: 0, dz: 1 },
+            { dx: 0, dz: -1 },
+          ];
+          for (const d of dirs) {
+            const nx = x + d.dx;
+            const ny = y + d.dz;
+            if (nx < 0 || ny < 0 || nx >= floor.width || ny >= floor.height) continue;
+            const nCell = floor.tiles[ny * floor.width + nx];
+            if (!nCell || !nCell.explored || nCell.type === TileType.Wall || nCell.type === TileType.Void || nCell.type === TileType.DoorSecret) {
+              continue;
+            }
+            // Subtle dark crack line on the wall face facing the explored room
+            const crack = new THREE.Mesh(
+              new THREE.BoxGeometry(d.dx !== 0 ? 0.03 : 0.34, 0.72, d.dz !== 0 ? 0.03 : 0.34),
+              new THREE.MeshBasicMaterial({ color: 0x0b0e14, transparent: true, opacity: 0.42 })
+            );
+            crack.position.set(x + d.dx * 0.505, 0.52, y + d.dz * 0.505);
+            this.propsGroup.add(crack);
+            // Faint drifting draft mote when visible
+            if (nCell.visible) {
+              const draft = new THREE.Mesh(
+                new THREE.SphereGeometry(0.045, 5, 5),
+                new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35, depthWrite: false })
+              );
+              draft.position.set(x + d.dx * 0.54, 0.42, y + d.dz * 0.54);
+              draft.userData.secretDraft = {
+                bx: x + d.dx * 0.52,
+                bz: y + d.dz * 0.52,
+                dx: d.dx,
+                dz: d.dz,
+                phase: (x * 1.7 + y * 2.3) % 6.28,
+              };
+              this.propsGroup.add(draft);
+            }
+            break;
+          }
+        }
       }
     }
 
@@ -1286,7 +1328,7 @@ export class DungeonRenderer {
     for (const c of floor.chests) {
       const cell = floor.tiles[c.y * floor.width + c.x];
       if (!cell?.explored) continue;
-      const mesh = createChestMesh(c.opened);
+      const mesh = createChestMesh(c.opened, Boolean(c.isMimic));
       mesh.position.set(c.x, 0, c.y);
       this.propsGroup.add(mesh);
     }
@@ -1630,6 +1672,12 @@ export class DungeonRenderer {
         const pulse = 1 + Math.sin(this.elapsed * 10) * 0.06;
         vis.telegraphRing.scale.setScalar(pulse);
       }
+
+      // Elite affix aura ring pulse (#2553)
+      if (vis.eliteRing && vis.eliteRing.visible) {
+        const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.08;
+        vis.eliteRing.scale.setScalar(pulse);
+      }
     };
 
     updateActor(this.engine.state.hero.id, this.heroVisual);
@@ -1787,6 +1835,20 @@ export class DungeonRenderer {
           const sc = bs * (0.9 + Math.sin(this.elapsed * 1.4 + ph) * 0.14);
           puff.scale.set(sc, sc, 1);
         }
+      } else if (child.userData.mimicBreathe !== undefined) {
+        const ph = child.userData.mimicBreathe as number;
+        const br = 1 + Math.sin(this.elapsed * 2.6 + ph) * 0.032;
+        child.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
+      } else if (child.userData.secretDraft) {
+        const sd = child.userData.secretDraft as { bx: number; bz: number; dx: number; dz: number; phase: number };
+        const t = ((this.elapsed * 0.65 + sd.phase) % 1);
+        child.position.set(
+          sd.bx + sd.dx * t * 0.42 + Math.sin(this.elapsed * 3 + sd.phase) * 0.04,
+          0.32 + t * 0.25,
+          sd.bz + sd.dz * t * 0.42 + Math.cos(this.elapsed * 3 + sd.phase) * 0.04
+        );
+        const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.sin(t * Math.PI) * 0.36;
       }
     }
 

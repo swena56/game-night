@@ -246,8 +246,8 @@ export function runEnemyTurn(
     } else {
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
-        // Species on-hit specials
-        if (enemy.kind === 'bat') {
+        // Species & Elite on-hit specials
+        if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           const heal = Math.max(1, Math.round(outcome.damage * 0.5));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
           events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });

@@ -12,7 +12,7 @@ import {
   type TrapKind,
 } from './types';
 import { SeededRNG } from './rng';
-import { createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META } from './content';
+import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META } from './content';
 
 export interface FloorValidationResult {
   valid: boolean;
@@ -531,16 +531,18 @@ function generateStandardFloor(
         'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn',
       ];
       const chosen = rng.pick(lootPool);
-      const bonusLvl = rng.chance(0.5) ? 1 : 0;
+      const isMimic = depth >= 2 && rng.chance(0.22);
+      const bonusLvl = isMimic ? 1 : rng.chance(0.5) ? 1 : 0;
       chests.push({
         id: allocId(),
         x: c.x,
         y: c.y,
         opened: false,
         locked: false,
+        isMimic,
         items: [
           createItemFromTemplate(chosen, allocId(), { level: bonusLvl }),
-          createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 85) }),
+          createItemFromTemplate('gold', allocId(), { quantity: rng.int(isMimic ? 65 : 40, isMimic ? 120 : 85) }),
         ],
       });
     } else if (r.kind === 'chasm_vault') {
@@ -870,6 +872,10 @@ function generateStandardFloor(
       const kind = rng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
       enemy.aiState = rng.chance(0.45) ? 'sleeping' : 'wandering';
+      // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
+      if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
+        applyEliteAffix(enemy, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+      }
       enemies.push(enemy);
       break;
     }

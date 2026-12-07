@@ -1051,7 +1051,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             }}
           >
             <div className="spd-enemy-card-head">
-              <strong style={{ color: hoverInfo.isBoss ? '#facc15' : '#f6e4bc' }}>{hoverInfo.title}</strong>
+              <strong style={{ color: hoverInfo.isBoss ? '#facc15' : hoverInfo.isElite ? '#e879f9' : '#f6e4bc' }}>
+                {hoverInfo.isElite && !hoverInfo.isBoss ? '★ ' : ''}{hoverInfo.title}
+              </strong>
               <span className={`spd-ai-pill spd-ai-${(hoverInfo.enemyState || 'wandering').toLowerCase().replace(/[^a-z]/g, '')}`}>
                 {hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
                   ? '⚠️ CHARGING'
@@ -1081,6 +1083,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <span className="spd-stat-chip">⚔️ {hoverInfo.enemyDmgMin}–{hoverInfo.enemyDmgMax}</span>
               <span className="spd-stat-chip">🛡️ {hoverInfo.enemyArmor ?? 0}</span>
               <span className="spd-stat-chip">✨ +{hoverInfo.enemyXp ?? 0} XP</span>
+              {hoverInfo.enemyShield && hoverInfo.enemyShield > 0 && (
+                <span className="spd-stat-chip" style={{ borderColor: '#60a5fa', color: '#93c5fd' }}>
+                  🔷 {hoverInfo.enemyShield}/{hoverInfo.enemyMaxShield} Shield
+                </span>
+              )}
+              {hoverInfo.eliteAffix && (
+                <span className="spd-stat-chip" style={{ borderColor: '#e879f9', color: '#f5d0fe', textTransform: 'uppercase' }}>
+                  ★ {hoverInfo.eliteAffix}
+                </span>
+              )}
             </div>
             {hoverInfo.enemyStatuses && hoverInfo.enemyStatuses.length > 0 && (
               <div className="spd-enemy-status-row">
@@ -1267,6 +1279,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     : []
                 }
                 version={tick}
+                onNavigate={(tx, ty) => handleTileClickRef.current(tx, ty)}
               />
             </div>
             <div className="spd-cam-bar">

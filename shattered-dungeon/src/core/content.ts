@@ -1,4 +1,4 @@
-import type { Enemy, EnemyKind, HeroClass, Item, ItemCategory, RegionId, SubclassId } from './types';
+import type { EliteAffix, Enemy, EnemyKind, HeroClass, Item, ItemCategory, RegionId, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -1639,6 +1639,26 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.65,
     description: 'The Old God of the Demon Halls. Summons Burning Fists and unleashes cosmic blasts. Guarding the Amulet of Yendor.',
   },
+  mimic: {
+    kind: 'mimic',
+    name: 'Mimic',
+    maxHp: 22,
+    attackSkill: 11,
+    defenseSkill: 6,
+    minDmg: 3,
+    maxDmg: 8,
+    dr: 2,
+    exp: 8,
+    maxLvl: 30,
+    moveSpeed: 1.0,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: true,
+    color: '#7c4a21',
+    accentColor: '#ef4444',
+    scale: 1.08,
+    description: 'A ravenous shapeshifter disguised as a treasure chest! Slay it to claim the treasure inside.',
+  },
 };
 
 export interface AlchemyRecipe {
@@ -1988,6 +2008,59 @@ export function createEnemyFromTemplate(
     scale: tpl.scale,
     description: tpl.description,
   };
+}
+
+export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string; color: string; desc: string }> = {
+  vampiric: { label: 'Vampiric', icon: '🩸', color: '#ef4444', desc: 'Drains 50% of damage dealt as HP.' },
+  explosive: { label: 'Explosive', icon: '💥', color: '#f97316', desc: 'Detonates in a fiery 3×3 blast on death.' },
+  swift: { label: 'Swift', icon: '⚡', color: '#38bdf8', desc: 'Moves and strikes significantly faster.' },
+  shielded: { label: 'Shielded', icon: '🛡️', color: '#60a5fa', desc: 'Protected by an arcane damage barrier.' },
+};
+
+export function applyEliteAffix(enemy: Enemy, affix: EliteAffix): Enemy {
+  const meta = ELITE_AFFIX_META[affix];
+  enemy.isElite = true;
+  enemy.eliteAffix = affix;
+  enemy.name = `${meta.label} ${enemy.name}`;
+  enemy.maxHp = Math.round(enemy.maxHp * 1.32);
+  enemy.hp = enemy.maxHp;
+  enemy.minDmg = Math.max(1, Math.round(enemy.minDmg * 1.15));
+  enemy.maxDmg = Math.round(enemy.maxDmg * 1.22);
+  enemy.exp = Math.round(enemy.exp * 2);
+  enemy.scale = Math.max(enemy.scale, 1.0) * 1.12;
+  enemy.accentColor = meta.color;
+  enemy.description = `${enemy.description} [Elite: ${meta.desc}]`;
+  if (affix === 'swift') {
+    enemy.moveSpeed = +(enemy.moveSpeed * 1.45).toFixed(2);
+    enemy.attackDelay = +(enemy.attackDelay * 0.8).toFixed(2);
+  } else if (affix === 'shielded') {
+    const sh = Math.max(6, Math.round(enemy.maxHp * 0.55));
+    enemy.shield = sh;
+    enemy.maxShield = sh;
+  }
+  return enemy;
+}
+
+export function createScaledMimic(
+  id: string,
+  x: number,
+  y: number,
+  depth: number,
+  difficulty: 'normal' | 'hard' = 'normal'
+): Enemy {
+  const mimic = createEnemyFromTemplate('mimic', id, x, y, difficulty);
+  const scaleHp = 12 + depth * 6;
+  mimic.maxHp = Math.round(scaleHp * (difficulty === 'hard' ? 1.25 : 1));
+  mimic.hp = mimic.maxHp;
+  mimic.attackSkill = 8 + depth * 2;
+  mimic.defenseSkill = 4 + depth;
+  mimic.minDmg = Math.max(2, Math.round(1 + depth * 0.85));
+  mimic.maxDmg = Math.max(5, Math.round(4 + depth * 1.65));
+  mimic.dr = Math.floor(depth / 3);
+  mimic.exp = 4 + depth * 2;
+  mimic.aiState = 'hunting';
+  mimic.alerted = true;
+  return mimic;
 }
 
 export function generateAliases(rng: SeededRNG): {

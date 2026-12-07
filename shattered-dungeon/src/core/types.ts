@@ -211,7 +211,11 @@ export type EnemyKind =
   | 'evil_eye'
   | 'scorpio'
   | 'burning_fist'
-  | 'yog_dzewa';
+  | 'yog_dzewa'
+  // Special
+  | 'mimic';
+
+export type EliteAffix = 'vampiric' | 'explosive' | 'swift' | 'shielded';
 
 export type AIState = 'sleeping' | 'wandering' | 'investigating' | 'hunting' | 'fleeing';
 
@@ -238,6 +242,10 @@ export interface Enemy {
   alerted: boolean;
   isBoss: boolean;
   isElite: boolean;
+  eliteAffix?: EliteAffix;
+  shield?: number;
+  maxShield?: number;
+  carriedItems?: Item[];
   statuses: StatusEffect[];
   // Boss / special state
   pumpedUp: number;        // Goo: 0 = normal, 1..2 = charging AoE smash
@@ -261,6 +269,7 @@ export interface Chest {
   y: number;
   opened: boolean;
   locked: boolean;
+  isMimic?: boolean;
   items: Item[];
 }
 

@@ -20,6 +20,7 @@ import {
   CHALLENGE_DEFS,
   createEnemyFromTemplate,
   createItemFromTemplate,
+  createScaledMimic,
   generateAliases,
   getRegionForDepth,
   HERO_CLASS_DEFS,
@@ -449,10 +450,36 @@ export class GameEngine {
       return false;
     }
 
-    // 4. Chest on target tile -> open it
+    // 4. Chest on target tile -> open it (or trigger Mimic ambush!)
     const chest = floor.chests.find((c) => !c.opened && c.x === nx && c.y === ny);
     if (chest) {
       chest.opened = true;
+      if (chest.isMimic) {
+        const mimic = createScaledMimic(this.allocId(), nx, ny, floor.depth, this.state.config.difficulty);
+        mimic.carriedItems = [...chest.items];
+        chest.items = [];
+        floor.enemies.push(mimic);
+        this.scheduler.add(mimic.id, this.state.time + 1);
+        const biteDmg = Math.max(3, Math.round(mimic.maxDmg * 0.85));
+        this.events.emit({
+          type: 'attack',
+          attackerId: mimic.id,
+          defenderId: hero.id,
+          damage: biteDmg,
+          hit: true,
+          surprise: true,
+          crit: false,
+          x: hero.x,
+          y: hero.y,
+        });
+        this.damageHero(biteDmg, 'Mimic ambush bite');
+        if (this.state.status === 'playing') {
+          applyStatus(hero.statuses, 'bleeding', 3, 1, 'Mimic');
+          this.addLog(`CHOMP! That chest is a Mimic! It bites you for ${biteDmg} damage!`, 'danger');
+        }
+        this.finishHeroAction(1);
+        return true;
+      }
       for (const item of chest.items) {
         floor.groundItems.push({ x: nx, y: ny, item });
       }
@@ -638,6 +665,10 @@ export class GameEngine {
     enemyStatuses?: { kind: string; turns: number }[];
     enemyPumpedUp?: number;
     isBoss?: boolean;
+    isElite?: boolean;
+    eliteAffix?: string;
+    enemyShield?: number;
+    enemyMaxShield?: number;
   } | null {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
@@ -662,6 +693,21 @@ export class GameEngine {
           enemyStatuses: enemy.statuses.map((s) => ({ kind: s.kind, turns: s.duration })),
           enemyPumpedUp: enemy.pumpedUp,
           isBoss: enemy.isBoss,
+          isElite: enemy.isElite,
+          eliteAffix: enemy.eliteAffix,
+          enemyShield: enemy.shield,
+          enemyMaxShield: enemy.maxShield,
+        };
+      }
+
+      // Inspect unopened chest (with subtle Mimic clue!)
+      const chest = floor.chests.find((c) => !c.opened && c.x === x && c.y === y);
+      if (chest) {
+        return {
+          title: chest.locked ? 'Locked Treasure Chest' : 'Treasure Chest',
+          detail: chest.isMimic
+            ? 'The lid seam looks strangely jagged and seems to rise and fall ever so slightly… Try Searching (F) nearby!'
+            : 'A sturdy oak chest bound in iron bands. Step onto it to pry it open.',
         };
       }
     }
@@ -718,6 +764,18 @@ export class GameEngine {
           cell.explored = true;
           found++;
           this.addLog(`You spotted a hidden ${cell.trap?.kind.replace('_', ' ')} trap!`, 'positive');
+        }
+        // Searching near a Mimic chest reveals & wakes it safely without getting bitten!
+        const mimicChest = floor.chests.find((c) => !c.opened && c.isMimic && c.x === x + dx && c.y === y + dy);
+        if (mimicChest) {
+          mimicChest.opened = true;
+          const mimic = createScaledMimic(this.allocId(), mimicChest.x, mimicChest.y, floor.depth, this.state.config.difficulty);
+          mimic.carriedItems = [...mimicChest.items];
+          mimicChest.items = [];
+          floor.enemies.push(mimic);
+          this.scheduler.add(mimic.id, this.state.time + 1);
+          found++;
+          this.addLog('You spotted teeth along the chest seam and exposed a Mimic safely!', 'positive');
         }
       }
     }
@@ -2000,8 +2058,17 @@ export class GameEngine {
 
   private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
     const floor = this.getFloor();
-    enemy.hp -= amount;
-    this.events.emit({ type: 'damage', targetId: enemy.id, amount, source, x: enemy.x, y: enemy.y });
+    let remaining = amount;
+    if (enemy.shield && enemy.shield > 0 && remaining > 0) {
+      const absorbed = Math.min(enemy.shield, remaining);
+      enemy.shield -= absorbed;
+      remaining -= absorbed;
+      if (absorbed > 0 && remaining === 0) {
+        this.addLog(`${enemy.name}'s arcane shield absorbs ${absorbed} damage (${enemy.shield} left)!`, 'info');
+      }
+    }
+    enemy.hp -= remaining;
+    this.events.emit({ type: 'damage', targetId: enemy.id, amount: remaining, source, x: enemy.x, y: enemy.y });
 
     // Swarm of Flies splits when hit by melee!
     if (isMelee && enemy.kind === 'swarm' && enemy.hp >= 6 && (enemy.splitCount ?? 0) < 2) {
@@ -2126,6 +2193,56 @@ export class GameEngine {
     if (floor.questNpc && !floor.questNpc.completed && enemy.kind === floor.questNpc.targetKind) {
       floor.questNpc.completed = true;
       this.addLog('You slew the Fetid Rat! Return to the Sad Ghost for your reward.', 'positive');
+    }
+
+    // Carried treasure (Mimic chests!)
+    if (enemy.carriedItems && enemy.carriedItems.length > 0) {
+      for (const ci of enemy.carriedItems) {
+        floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
+      }
+      this.addLog(`The Mimic bursts open, spilling its stolen treasure!`, 'loot');
+    }
+
+    // Elite affixed monster guaranteed bonus loot (#2553)
+    if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
+      const elitePool = [
+        'potion_healing',
+        'potion_strength',
+        'scroll_upgrade',
+        'scroll_identify',
+        'scroll_magic_mapping',
+        'ring_might',
+        'ring_haste',
+        'ring_furor',
+        'wand_magic_missile',
+        'wand_fireblast',
+      ];
+      const dropTpl = this.rng.pick(elitePool);
+      const bonusLvl = dropTpl.startsWith('ring_') || dropTpl.startsWith('wand_') ? 1 : 0;
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate(dropTpl, this.allocId(), { level: bonusLvl }),
+      });
+      floor.groundItems.push({
+        x: enemy.x,
+        y: enemy.y,
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(25, 55) }),
+      });
+      this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
+    }
+
+    // Explosive Elite fiery detonation on death (#2553)
+    if (enemy.eliteAffix === 'explosive') {
+      this.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#f97316' });
+      igniteArea(floor, enemy.x, enemy.y, 1);
+      if (chebyshev(enemy.x, enemy.y, hero.x, hero.y) <= 1) {
+        const blast = Math.max(5, Math.round(enemy.maxDmg * 1.1));
+        this.damageHero(blast, `${enemy.name} (explosive death)`);
+        this.addLog(`💥 ${enemy.name} explodes violently for ${blast} fiery damage!`, 'danger');
+      } else {
+        this.addLog(`💥 ${enemy.name} explodes in a burst of flames!`, 'combat');
+      }
     }
 
     // Skeleton death bone-shrapnel explosion!
