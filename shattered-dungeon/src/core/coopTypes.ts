@@ -67,6 +67,7 @@ export interface CoopHero extends Hero {
   bleedoutTurns: number;
   connected: boolean;
   readyForStairs: boolean;
+  isBot?: boolean;
 }
 
 export interface MapPing {
@@ -129,6 +130,7 @@ export interface LobbyPlayer {
   spectator: boolean;
   isHost: boolean;
   color: string;
+  isBot?: boolean;
 }
 
 export interface LobbyState {

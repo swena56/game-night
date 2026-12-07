@@ -1189,14 +1189,32 @@ export const HeroSelectModal: React.FC<{
   challenges?: ChallengeId[];
   difficulty?: 'normal' | 'hard';
   ascensionLevel?: number;
+  maxDepth?: number;
   achievements?: string[];
-  onSelect: (cls: HeroClass, challenges: ChallengeId[], difficulty?: 'normal' | 'hard', ascensionLevel?: number) => void;
+  onSelect: (
+    cls: HeroClass,
+    challenges: ChallengeId[],
+    difficulty?: 'normal' | 'hard',
+    ascensionLevel?: number,
+    maxDepth?: number
+  ) => void;
   onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
-}> = ({ current, challenges = [], difficulty = 'normal', ascensionLevel = 0, achievements = [], onSelect, onStartDaily, onClose }) => {
+}> = ({
+  current,
+  challenges = [],
+  difficulty = 'normal',
+  ascensionLevel = 0,
+  maxDepth = 25,
+  achievements = [],
+  onSelect,
+  onStartDaily,
+  onClose,
+}) => {
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
+  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 ? 10 : 25);
   const maxUnlockedAsc = loadUnlockedAscension();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -1226,7 +1244,7 @@ export const HeroSelectModal: React.FC<{
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc);
+                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, selectedDepth);
                   onClose();
                 }}
               >
@@ -1235,6 +1253,32 @@ export const HeroSelectModal: React.FC<{
               </button>
             );
           })}
+        </div>
+
+        {/* Run Length Selector (#2582 item 6) */}
+        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 13 }}>⏱️ Run Length</strong>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                className={`spd-btn ${selectedDepth === 10 ? 'spd-btn-accent' : ''}`}
+                onClick={() => setSelectedDepth(10)}
+              >
+                ⚡ Short Run (10 Floors · 3 Bosses · ~20–30 min)
+              </button>
+              <button
+                className={`spd-btn ${selectedDepth === 25 ? 'spd-btn-accent' : ''}`}
+                onClick={() => setSelectedDepth(25)}
+              >
+                🏔️ Full Descent (25 Floors · 5 Bosses · ~55–75 min)
+              </button>
+            </div>
+          </div>
+          <div className="spd-hint-line" style={{ marginTop: 4 }}>
+            {selectedDepth === 10
+              ? 'Fast game-night pace: +35% XP, bosses on Floors 3, 6 & 10, Crown of the Shattered Heart on Floor 10.'
+              : 'Classic full 5-region expedition across 25 floors with bosses every 5th floor.'}
+          </div>
         </div>
 
         {/* Difficulty & Ascension Ladder (#2580 item 6) */}

@@ -91,20 +91,26 @@ function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
  * Generates a deterministic dungeon floor for any depth 1..25 across all 5 regions.
  * Boss floors are depths 5 (Goo), 10 (Tengu), 15 (DM-300), 20 (Dwarf King), and 25 (Yog-Dzewa).
  */
+export function isBossDepth(depth: number, maxDepth = 25): boolean {
+  if (maxDepth === 10) return depth === 3 || depth === 6 || depth === 10;
+  return depth % 5 === 0;
+}
+
 export function generateFloor(
   depth: number,
   floorSeed: number,
   difficulty: 'normal' | 'hard',
-  allocId: () => string
+  allocId: () => string,
+  maxDepth = 25
 ): DungeonFloor {
-  const isBossFloor = depth % 5 === 0;
+  const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
-      ? generateBossFloor(depth, rng, difficulty, allocId)
+      ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
       : generateStandardFloor(depth, rng, difficulty, allocId);
 
-    const check = validateFloor(floor);
+    const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
       return floor;
@@ -112,7 +118,7 @@ export function generateFloor(
   }
   const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
   return isBossFloor
-    ? generateBossFloor(depth, rng, difficulty, allocId)
+    ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
     : generateLinearFallbackFloor(depth, rng, difficulty, allocId);
 }
 
@@ -203,7 +209,8 @@ function generateBossFloor(
   depth: number,
   rng: SeededRNG,
   difficulty: 'normal' | 'hard',
-  allocId: () => string
+  allocId: () => string,
+  maxDepth = 25
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const meta = REGION_META[region];
@@ -343,7 +350,7 @@ function generateBossFloor(
     { x: 14, y: 4, item: createItemFromTemplate('potion_healing', allocId()) },
   ];
 
-  if (depth === 25) {
+  if (depth === maxDepth) {
     groundItems.push({
       x: exit.x,
       y: exit.y,
@@ -1108,6 +1115,9 @@ function generateStandardFloor(
     'scroll_lullaby',
     'throwing_knife',
     'fishing_spear',
+    'throwing_bola',
+    'smoke_bomb',
+    'caltrops',
     'seed_sungrass',
     'seed_firebloom',
     'seed_earthroot',
@@ -1642,12 +1652,12 @@ function collectReachable(
  * Validates that entrance -> exit is reachable (or boss arena is reachable on depth 5),
  * and that if a locked door exists, an Iron Key is reachable without passing through any locked door.
  */
-export function validateFloor(floor: DungeonFloor): FloorValidationResult {
+export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidationResult {
   const { width, height, tiles, entrance, exit, depth } = floor;
   const unlocked = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
   const unlockedSet = new Set(unlocked.map((p) => p.y * width + p.x));
 
-  if (depth % 5 === 0) {
+  if (isBossDepth(depth, maxDepth)) {
     const boss = floor.enemies.find((e) => e.isBoss);
     if (!boss) return { valid: false, reason: `Missing boss on Floor ${depth}` };
     if (!unlockedSet.has(boss.y * width + boss.x)) {

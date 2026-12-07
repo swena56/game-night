@@ -29,8 +29,12 @@ export interface SewerTextureSet {
   wall: THREE.CanvasTexture;
   wallTop: THREE.CanvasTexture;
   wallBump: THREE.CanvasTexture;
+  wallNormal: THREE.CanvasTexture;
+  wallRoughness: THREE.CanvasTexture;
   floor: THREE.CanvasTexture;
   floorBump: THREE.CanvasTexture;
+  floorNormal: THREE.CanvasTexture;
+  floorRoughness: THREE.CanvasTexture;
   water: THREE.CanvasTexture;
   lava: THREE.CanvasTexture;
   doorWood: THREE.CanvasTexture;
@@ -38,6 +42,79 @@ export interface SewerTextureSet {
   embers: THREE.CanvasTexture;
   pedestal: THREE.CanvasTexture;
   dispose: () => void;
+}
+
+/**
+ * Procedurally derive tangent-space normal map + roughness map from a canvas texture's
+ * luminance height field (#2582 item 3) so brick mortar and flagstones catch torchlight.
+ */
+function deriveNormalAndRoughness(
+  sourceTex: THREE.CanvasTexture,
+  strength = 2.6
+): { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
+  const srcCanvas = sourceTex.image as HTMLCanvasElement;
+  const s = srcCanvas.width;
+  const srcCtx = srcCanvas.getContext('2d')!;
+  const srcData = srcCtx.getImageData(0, 0, s, s).data;
+
+  const lum = (x: number, y: number): number => {
+    const wx = ((x % s) + s) % s;
+    const wy = ((y % s) + s) % s;
+    const idx = (wy * s + wx) * 4;
+    return (srcData[idx] * 0.299 + srcData[idx + 1] * 0.587 + srcData[idx + 2] * 0.114) / 255;
+  };
+
+  const nCanvas = document.createElement('canvas');
+  nCanvas.width = s;
+  nCanvas.height = s;
+  const nCtx = nCanvas.getContext('2d')!;
+  const nImg = nCtx.createImageData(s, s);
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = s;
+  rCanvas.height = s;
+  const rCtx = rCanvas.getContext('2d')!;
+  const rImg = rCtx.createImageData(s, s);
+
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const hL = lum(x - 1, y);
+      const hR = lum(x + 1, y);
+      const hU = lum(x, y - 1);
+      const hD = lum(x, y + 1);
+      const dx = (hL - hR) * strength;
+      const dy = (hU - hD) * strength;
+      const dz = 1.0;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const idx = (y * s + x) * 4;
+      nImg.data[idx] = Math.round(((dx / len) * 0.5 + 0.5) * 255);
+      nImg.data[idx + 1] = Math.round(((dy / len) * 0.5 + 0.5) * 255);
+      nImg.data[idx + 2] = Math.round(((dz / len) * 0.5 + 0.5) * 255);
+      nImg.data[idx + 3] = 255;
+
+      // Darker mortar/recesses are rougher (245), stone highlights slightly smoother (155)
+      const hC = lum(x, y);
+      const rough = Math.max(140, Math.min(250, Math.round(245 - hC * 95)));
+      rImg.data[idx] = rough;
+      rImg.data[idx + 1] = rough;
+      rImg.data[idx + 2] = rough;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const normal = new THREE.CanvasTexture(nCanvas);
+  normal.magFilter = THREE.LinearFilter;
+  normal.minFilter = THREE.LinearMipmapLinearFilter;
+  normal.needsUpdate = true;
+
+  const roughness = new THREE.CanvasTexture(rCanvas);
+  roughness.magFilter = THREE.LinearFilter;
+  roughness.minFilter = THREE.LinearMipmapLinearFilter;
+  roughness.needsUpdate = true;
+
+  return { normal, roughness };
 }
 
 export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureSet {
@@ -104,6 +181,13 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       ctx.fillStyle = '#f43f5e';
       ctx.fillRect(15, 11, 2, 2);
     }
+
+    // Wall-base contact ambient occlusion gradient (#2582 item 3) so walls ground cleanly on the floor
+    const aoGrad = ctx.createLinearGradient(0, 25, 0, 32);
+    aoGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    aoGrad.addColorStop(1, 'rgba(0,0,0,0.48)');
+    ctx.fillStyle = aoGrad;
+    ctx.fillRect(0, 25, 32, 7);
   });
 
   // 32x32 procedural bump map matching brick mortar seams
@@ -255,12 +339,19 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     ctx.fillRect(7, 7, 18, 18);
   });
 
+  const wallMaps = deriveNormalAndRoughness(wall, 3.0);
+  const floorMaps = deriveNormalAndRoughness(floor, 2.2);
+
   return {
     wall,
     wallTop,
     wallBump,
+    wallNormal: wallMaps.normal,
+    wallRoughness: wallMaps.roughness,
     floor,
     floorBump,
+    floorNormal: floorMaps.normal,
+    floorRoughness: floorMaps.roughness,
     water,
     lava,
     doorWood,
@@ -271,8 +362,12 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       wall.dispose();
       wallTop.dispose();
       wallBump.dispose();
+      wallMaps.normal.dispose();
+      wallMaps.roughness.dispose();
       floor.dispose();
       floorBump.dispose();
+      floorMaps.normal.dispose();
+      floorMaps.roughness.dispose();
       water.dispose();
       lava.dispose();
       doorWood.dispose();

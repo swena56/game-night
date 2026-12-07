@@ -52,6 +52,7 @@ export class CoopClient {
       onState?: (packet: ServerStatePacket) => void;
       onPing?: (ping: MapPing) => void;
       onChat?: (msg: ChatMessage) => void;
+      onError?: () => void;
     }
   ): void {
     this.disconnect();
@@ -72,6 +73,7 @@ export class CoopClient {
     s.on('state_update', (packet: ServerStatePacket) => handlers.onState?.(packet));
     s.on('map_ping', (ping: MapPing) => handlers.onPing?.(ping));
     s.on('chat_message', (msg: ChatMessage) => handlers.onChat?.(msg));
+    s.on('connect_error', () => handlers.onError?.());
   }
 
   public disconnect(): void {
@@ -122,12 +124,20 @@ export class CoopClient {
     this.socket?.emit('set_ready', ready);
   }
 
+  public addBot(heroClass?: HeroClass): void {
+    this.socket?.emit('add_bot', heroClass);
+  }
+
+  public removeBot(botId: string): void {
+    this.socket?.emit('remove_bot', botId);
+  }
+
   public ensureGameNightMatch(payload: {
     code: string;
     seed: string;
     difficulty: 'normal' | 'hard';
     maxDepth: number;
-    roster: { playerId: string; name: string; heroClass: HeroClass }[];
+    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
     myPlayerId: string;
     myName: string;
     spectator?: boolean;

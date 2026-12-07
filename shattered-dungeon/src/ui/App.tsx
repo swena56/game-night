@@ -24,6 +24,7 @@ import {
   loadPrefs,
   loadRunHistory,
   loadUnlockedAchievements,
+  saveBonesCache,
   saveDailyScore,
   saveGameSlot,
   savePrefs,
@@ -55,6 +56,7 @@ export interface ShatteredAppProps {
   seed: string;
   difficulty: 'normal' | 'hard';
   heroClass?: HeroClass;
+  maxDepth?: number;
   roomSlotKey?: string;
   autoCoop?: {
     roomCode: string;
@@ -62,7 +64,7 @@ export interface ShatteredAppProps {
     playerName: string;
     isHost: boolean;
     spectator: boolean;
-    roster: { playerId: string; name: string; heroClass: HeroClass }[];
+    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
   };
   onSyncProgress?: (summary: {
     depth: number;
@@ -73,6 +75,7 @@ export interface ShatteredAppProps {
     kills: number;
     turns: number;
     score: number;
+    party?: Record<string, { depth: number; level: number; hp: number; maxHp: number; gold: number; kills: number; score: number; status: 'playing' | 'victory' | 'dead' }>;
   }) => void;
   onFinishRun?: (summary: {
     outcome: 'victory' | 'dead';
@@ -85,6 +88,7 @@ export interface ShatteredAppProps {
     kills: number;
     turns: number;
     score: number;
+    party?: Record<string, { depth: number; level: number; hp: number; maxHp: number; gold: number; kills: number; score: number; status: 'playing' | 'victory' | 'dead' }>;
   }) => void;
 }
 
@@ -100,6 +104,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   seed,
   difficulty,
   heroClass = 'warrior',
+  maxDepth = 25,
   roomSlotKey = 'autosave',
   autoCoop,
   onSyncProgress,
@@ -234,9 +239,49 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         .map((id) => pkt.state.heroes[id])
         .filter(Boolean);
       rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
+      // Sync party (including bot teammates) back to Game Night scoreboard
+      const meHero = pkt.state.heroes[client.playerId] ?? pkt.state.heroes[pkt.state.heroOrder[0]];
+      if (meHero) {
+        const party: Record<string, { depth: number; level: number; hp: number; maxHp: number; gold: number; kills: number; score: number; status: 'playing' | 'victory' | 'dead' }> = {};
+        for (const hid of pkt.state.heroOrder) {
+          const hh = pkt.state.heroes[hid];
+          if (!hh) continue;
+          party[hid] = {
+            depth: pkt.state.currentDepth,
+            level: hh.level,
+            hp: hh.hp,
+            maxHp: hh.maxHp,
+            gold: pkt.state.sharedGold,
+            kills: hh.kills,
+            score: pkt.state.score + hh.kills * 40,
+            status: pkt.state.status !== 'playing' ? pkt.state.status : hh.dead ? 'dead' : 'playing',
+          };
+        }
+        const summary = {
+          depth: pkt.state.currentDepth,
+          level: meHero.level,
+          hp: meHero.hp,
+          maxHp: meHero.maxHp,
+          gold: pkt.state.sharedGold,
+          kills: meHero.kills,
+          turns: pkt.state.turnId,
+          score: pkt.state.score,
+          party,
+        };
+        if (pkt.state.status === 'playing') {
+          onSyncProgress?.(summary);
+        } else if (!reportedFinishRef.current) {
+          reportedFinishRef.current = true;
+          onFinishRun?.({
+            ...summary,
+            outcome: pkt.state.status,
+            cause: pkt.state.causeOfDeath,
+          });
+        }
+      }
       forceRefresh();
     },
-    [projectCoopToMirror, replayAudioEvents, coopPings, forceRefresh]
+    [projectCoopToMirror, replayAudioEvents, coopPings, forceRefresh, onSyncProgress, onFinishRun]
   );
 
   const connectCoop = useCallback(() => {
@@ -307,7 +352,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           code: autoCoop.roomCode,
           seed,
           difficulty,
-          maxDepth: 25,
+          maxDepth,
           roster: autoCoop.roster,
           myPlayerId: autoCoop.playerId,
           myName: autoCoop.playerName,
@@ -396,6 +441,28 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
       deleteGameSlot(roomSlotKey).catch(() => {});
+      // Save Hero's Remains / Bones Cache on death (#2582 item 8) so the next run can recover one item
+      if (engine.state.status === 'dead') {
+        const candidates = [
+          h.equipment.ring,
+          h.equipment.weapon,
+          h.equipment.armor,
+          ...h.inventory.filter(
+            (i) => i.category !== 'key' && i.templateId !== 'gold' && i.templateId !== 'amulet_of_yendor'
+          ),
+        ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => (b.level * 3 + (b.tier ?? 1) * 2) - (a.level * 3 + (a.tier ?? 1) * 2));
+          saveBonesCache({
+            depth: engine.state.currentDepth,
+            heroClass: h.heroClass,
+            causeOfDeath: engine.state.causeOfDeath,
+            item: { ...candidates[0], cursed: false },
+            gold: Math.min(150, Math.round(h.gold * 0.5)),
+            savedAt: new Date().toISOString(),
+          });
+        }
+      }
       const rec: RunRecord = {
         id: `${Date.now()}`,
         date: new Date().toISOString(),
@@ -428,7 +495,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Initialize engine, renderer, and audio once
   useEffect(() => {
-    const cfg: GameConfig = { seed, difficulty, heroClass, maxDepth: 25 };
+    const cfg: GameConfig = { seed, difficulty, heroClass, maxDepth: maxDepth === 10 ? 10 : 25 };
     const engine = new GameEngine(cfg);
     engineRef.current = engine;
     reportedFinishRef.current = false;
@@ -509,6 +576,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           handleTileClickRef.current(tx, ty);
         },
         onFloatersUpdate: setFloaters,
+        onAutoQualityChange: (quality, avgFps) => {
+          setPrefs((prev) => ({ ...prev, gfxQuality: quality }));
+          setToastMsg({
+            text: `⚙️ Graphics auto-adjusted to ${quality.toUpperCase()} (${avgFps} fps) for smoother play.`,
+            tone: 'warn',
+          });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
+        },
       });
       rendererRef.current = renderer;
       renderer.setReduceMotion(prefs.reduceMotion);
@@ -1007,7 +1082,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     challenges?: ChallengeId[],
     forcedSeed?: string,
     newDifficulty?: 'normal' | 'hard',
-    newAscension?: number
+    newAscension?: number,
+    newMaxDepth?: number
   ) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
@@ -1015,12 +1091,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
     const chosenDiff = newDifficulty ?? engineRef.current?.state.config.difficulty ?? difficulty;
     const chosenAsc = newAscension ?? engineRef.current?.state.config.ascensionLevel ?? 0;
+    const chosenDepth = newMaxDepth ?? engineRef.current?.state.config.maxDepth ?? maxDepth;
     const freshSeed = forcedSeed ?? `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const fresh = new GameEngine({
       seed: freshSeed,
       difficulty: chosenDiff,
       heroClass: chosenClass,
-      maxDepth: 25,
+      maxDepth: chosenDepth === 10 ? 10 : 25,
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
     });
@@ -1244,6 +1321,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   🔷 {hoverInfo.enemyShield}/{hoverInfo.enemyMaxShield} Shield
                 </span>
               )}
+              {hoverInfo.hitChance !== undefined && (
+                <span
+                  className="spd-stat-chip"
+                  style={{
+                    borderColor: hoverInfo.hitChance >= 80 ? '#4ade80' : hoverInfo.hitChance >= 55 ? '#facc15' : '#f87171',
+                    color: hoverInfo.hitChance >= 80 ? '#86efac' : hoverInfo.hitChance >= 55 ? '#fde047' : '#fca5a5',
+                  }}
+                >
+                  🎯 Hit {hoverInfo.hitChance}%
+                </span>
+              )}
               {hoverInfo.eliteAffix && (
                 <span className="spd-stat-chip" style={{ borderColor: '#e879f9', color: '#f5d0fe', textTransform: 'uppercase' }}>
                   ★ {hoverInfo.eliteAffix}
@@ -1441,7 +1529,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
           <div className="spd-right-col">
             <div className="spd-card spd-floor-badge">
-              <span>{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/25</span>
+              <span>{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/{state.config.maxDepth}</span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
                   {FLOOR_MODIFIER_META[floor.modifier].icon} {FLOOR_MODIFIER_META[floor.modifier].name}
@@ -1635,13 +1723,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     dispatchCoopOrLocal({ type: 'drink_dew' }, () => eng.drinkDewVial());
                   }}
                 >
-                  💧 Dew ({hero.dewVial}/{hero.maxDewVial})
+                  💧 Aether ({hero.dewVial}/{hero.maxDewVial})
                 </button>
               )}
+              {(() => {
+                const qt = eng.getQuickThrowOption();
+                if (!qt) return null;
+                return (
+                  <button
+                    className="spd-btn spd-btn-accent"
+                    title={`Quick Throw ${qt.item.name} at ${qt.enemy.name} (${qt.hitChance}% hit)`}
+                    onClick={() => {
+                      dispatchCoopOrLocal(
+                        { type: 'throw_item', itemId: qt.item.id, tx: qt.enemy.x, ty: qt.enemy.y },
+                        () => eng.throwItem(qt.item.id, qt.enemy.x, qt.enemy.y)
+                      );
+                    }}
+                  >
+                    🎯 Throw {qt.item.name.split(' ').slice(-1)[0]} ({qt.hitChance}%)
+                  </button>
+                );
+              })()}
             </div>
 
-            {/* Primary action bar (decluttered #2574) */}
-            <div className="spd-action-row" style={{ position: 'relative' }}>
+            {/* Unified Action & Quickslot Dock (#2583) */}
+            <div className="spd-dock">
+              <div className="spd-action-row" style={{ position: 'relative' }}>
               <button
                 className="spd-btn"
                 title="Wait 1 turn (Space)"
@@ -1819,6 +1926,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </button>
                 );
               })}
+              </div>
             </div>
           </div>
         </div>
@@ -1885,13 +1993,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           challenges={state?.config.challenges}
           difficulty={state?.config.difficulty}
           ascensionLevel={state?.config.ascensionLevel ?? 0}
+          maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
-          onSelect={(cls, challenges, diff, ascLvl) => {
+          onSelect={(cls, challenges, diff, ascLvl, nextDepth) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls, challenges, undefined, diff, ascLvl);
+              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth);
             }
           }}
           onClose={() => setModal('none')}
@@ -2010,7 +2119,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && state && state.status === 'playing' && state.hasAmulet && !state.ascending && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-overlay-end">
-            <h2 style={{ margin: 0, color: '#facc15' }}>🏆 Amulet of Yendor Claimed!</h2>
+            <h2 style={{ margin: 0, color: '#facc15' }}>🏆 Crown of the Shattered Heart Claimed!</h2>
             <p style={{ margin: 0, color: '#e2e8f0', fontSize: 13.5 }}>
               The legendary artifact radiates immense power. Will you end your quest in triumph now, or brave the perilous ascent all the way back to Floor 1?
             </p>
@@ -2070,8 +2179,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <p className="spd-summary-cause">
                 {state.status === 'victory'
                   ? state.ascending
-                    ? 'You ascended from the Demon Halls to the surface bearing the Amulet of Yendor!'
-                    : 'You conquered the depths and claimed the Amulet of Yendor!'
+                    ? 'You ascended from the Ashen Sanctum to the surface bearing the Crown of the Shattered Heart!'
+                    : 'You conquered the depths and claimed the Crown of the Shattered Heart!'
                   : state.causeOfDeath}
               </p>
             </div>

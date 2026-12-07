@@ -581,7 +581,7 @@ export function runEnemyTurn(
         hero.y = pullY;
         applyStatus(hero.statuses, 'crippled', 2, 1, 'chains');
         events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: pullX, toY: pullY });
-        cb.addLog('The Prison Guard hooks you with heavy chains and drags you close!', 'danger');
+        cb.addLog(`${enemy.name} hooks you with heavy chains and drags you close!`, 'danger');
         return { timeSpent: 1 };
       }
     }
@@ -921,6 +921,9 @@ function stepEnemy(
   events: EventBus,
   cb: EnvDamageCallback
 ): EnemyTurnResult {
+  if (hasStatus(enemy.statuses, 'rooted')) {
+    return { timeSpent: 1 };
+  }
   const fromX = enemy.x;
   const fromY = enemy.y;
   enemy.x = nx;
@@ -1116,6 +1119,7 @@ export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Her
     return `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)`;
   }
   if (hasStatus(enemy.statuses, 'paralysis')) return 'Paralyzed (skipping turn)';
+  if (hasStatus(enemy.statuses, 'rooted')) return 'Rooted (unable to move)';
   if (hasStatus(enemy.statuses, 'charm')) return 'Charmed (docile)';
   if ((enemy.recoveryTurns ?? 0) > 0) return '😮‍💨 Recovering — counterattack for +25% dmg!';
   if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';

@@ -248,8 +248,17 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     <span className="spd-dot" style={{ background: p.color, display: 'inline-block', width: 9, height: 9, borderRadius: '50%', marginRight: 6 }} />
                     <b>{p.name}</b> {p.isHost ? '👑' : ''} {p.spectator ? '(Spectator)' : `· ${HERO_CLASS_DEFS[p.heroClass].icon} ${HERO_CLASS_DEFS[p.heroClass].name}`}
                   </span>
-                  <span style={{ fontSize: 11, color: p.ready ? '#4ade80' : '#94a3b8' }}>
-                    {!p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
+                  <span style={{ fontSize: 11, color: p.ready ? '#4ade80' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {p.isBot ? '🤖 AI Ready' : !p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
+                    {isHost && lobby.phase === 'lobby' && p.isBot && (
+                      <button
+                        className="spd-btn"
+                        style={{ padding: '1px 6px', fontSize: 10 }}
+                        onClick={() => client.removeBot(p.playerId)}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </span>
                 </div>
               ))}
@@ -264,6 +273,11 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
               )}
               {isHost && lobby.phase === 'lobby' && (
                 <>
+                  {lobby.players.filter((p) => !p.spectator).length < lobby.settings.maxPlayers && (
+                    <button className="spd-btn" onClick={() => client.addBot()}>
+                      🤖 Add Bot
+                    </button>
+                  )}
                   <button
                     className="spd-btn spd-btn-accent"
                     onClick={async () => {

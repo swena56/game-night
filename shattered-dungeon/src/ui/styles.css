@@ -387,7 +387,7 @@
 .spd-hud-bottom {
   position: absolute;
   left: 10px;
-  right: 10px;
+  right: 76px; /* keep clear of Game Night floating ⚙️ / 💬 buttons (#2583) */
   bottom: 10px;
   display: flex;
   justify-content: space-between;
@@ -397,8 +397,8 @@
 }
 
 .spd-log {
-  width: min(360px, 44%);
-  max-height: 118px;
+  width: min(340px, 38%);
+  max-height: 112px;
   overflow-y: auto;
   font-size: 11.5px;
   line-height: 1.35;
@@ -418,13 +418,32 @@
   align-items: flex-end;
   gap: 6px;
   pointer-events: auto;
+  max-width: calc(100% - 350px);
+}
+
+.spd-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  background: rgba(17, 15, 14, 0.86);
+  border: 1px solid #443b31;
+  border-radius: 10px;
+  padding: 6px 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
 }
 
 .spd-action-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 5px;
+}
+
+.spd-dock .spd-action-row {
+  justify-content: flex-start;
 }
 
 .spd-btn {
@@ -479,7 +498,8 @@
 }
 
 .spd-quickslot {
-  min-width: 78px;
+  min-width: 74px;
+  max-width: 148px;
   padding: 4px 8px;
   justify-content: flex-start;
   position: relative;

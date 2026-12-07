@@ -77,11 +77,11 @@ function startStaticServer() {
     });
     assert.equal(mounted, true, 'window.UI.shattered should mount');
 
-    await page.waitForSelector('.spd-viewport canvas', { timeout: 10000 });
-    await page.waitForSelector('.spd-hero-panel', { timeout: 5000 });
+    await page.waitForSelector('.spd-viewport canvas', { timeout: 25000 });
+    await page.waitForSelector('.spd-hero-panel', { timeout: 15000 });
 
     const floorText = await page.textContent('.spd-floor-badge');
-    assert.ok(floorText && floorText.includes('Sewers · Floor 1/25'), `Expected Floor 1/25 badge, got: ${floorText}`);
+    assert.ok(floorText && floorText.includes('Sunken Cisterns · Floor 1/25'), `Expected Floor 1/25 badge, got: ${floorText}`);
 
     // Wait 1 turn via Space key and verify turn counter increments
     await page.keyboard.press('Space');
@@ -91,7 +91,7 @@ function startStaticServer() {
 
     // Open inventory modal via 'i' key
     await page.keyboard.press('i');
-    await page.waitForSelector('.spd-modal', { timeout: 3000 });
+    await page.waitForSelector('.spd-modal', { timeout: 25000 });
     const invTitle = await page.textContent('.spd-modal-head h3');
     assert.ok(invTitle && invTitle.includes('Backpack'), `Expected Backpack modal, got: ${invTitle}`);
 

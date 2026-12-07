@@ -19,6 +19,7 @@ import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, inBounds, isPassable, isSolid } from './fov';
+import { findPath } from './pathfinding';
 import {
   ALCHEMY_RECIPES,
   createEnemyFromTemplate,
@@ -53,6 +54,7 @@ export interface CoopRosterEntry {
   name: string;
   heroClass: HeroClass;
   color?: string;
+  isBot?: boolean;
 }
 
 export class CoopEngine {
@@ -164,6 +166,7 @@ export class CoopEngine {
         bleedoutTurns: 0,
         connected: true,
         readyForStairs: false,
+        isBot: Boolean(member.isBot),
       };
       heroOrder.push(heroId);
     });
@@ -404,53 +407,294 @@ export class CoopEngine {
     }
   }
 
-  /** Smart fallback bot intent for disconnected heroes in combat (#2577): heal, attack adjacent foe, or follow party. */
-  private computeDisconnectedBotIntent(h: CoopHero): ActionIntent {
+  /** Check if a clear line of sight exists between two tiles (no solid walls/closed doors). */
+  private hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const floor = this.getFloor();
-    // 1. Drink a healing potion if critically low HP
-    if (h.hp <= h.maxHp * 0.4) {
-      const healPot = h.inventory.find((i) => i.templateId === 'potion_healing');
-      if (healPot) {
-        return {
-          heroId: h.id,
-          command: { type: 'use_item', itemId: healPot.id },
-          confirmed: true,
-          label: 'Bot: Drink Healing',
-          submittedAt: Date.now(),
-        };
+    const line = bresenhamLine(x0, y0, x1, y1);
+    for (let i = 1; i < line.length - 1; i++) {
+      const t = getTile(floor, line[i].x, line[i].y);
+      if (!t || isSolid(t.type) || t.type === TileType.DoorClosed || t.type === TileType.DoorLocked) {
+        return false;
       }
     }
-    // 2. Attack any adjacent enemy
-    const adjEnemy = floor.enemies.find((e) => e.hp > 0 && chebyshev(h.x, h.y, e.x, e.y) === 1);
-    if (adjEnemy) {
-      return {
-        heroId: h.id,
-        command: { type: 'move', dx: Math.sign(adjEnemy.x - h.x), dy: Math.sign(adjEnemy.y - h.y) },
-        confirmed: true,
-        label: `Bot: Attack ${adjEnemy.name}`,
-        submittedAt: Date.now(),
-      };
+    return true;
+  }
+
+  /** Choose the best single step toward (tx, ty) avoiding other living heroes. */
+  private stepToward(h: CoopHero, tx: number, ty: number, allowTargetOccupied = false): { dx: number; dy: number } | null {
+    const floor = this.getFloor();
+    const heroOccupied = new Set<number>();
+    for (const other of this.getAliveHeroes()) {
+      if (other.id !== h.id) {
+        heroOccupied.add(other.y * floor.width + other.x);
+      }
     }
-    // 3. Step toward nearest connected living ally
-    const ally = this.state.heroOrder
+    const path = findPath(floor, h.x, h.y, tx, ty, {
+      avoidHazards: true,
+      maxSteps: 40,
+      occupied: heroOccupied,
+      allowGoalOccupied: allowTargetOccupied,
+    });
+    if (path.length > 0) {
+      const next = path[0];
+      return { dx: Math.sign(next.x - h.x), dy: Math.sign(next.y - h.y) };
+    }
+    // Greedy fallback if A* is blocked by a narrow choke
+    let best: { dx: number; dy: number; dist: number } | null = null;
+    for (const { dx, dy } of DIRS_8) {
+      const nx = h.x + dx;
+      const ny = h.y + dy;
+      if (!inBounds(floor, nx, ny)) continue;
+      const t = getTile(floor, nx, ny);
+      if (!t || (!isPassable(t.type) && t.type !== TileType.DoorClosed)) continue;
+      if (heroOccupied.has(ny * floor.width + nx)) continue;
+      const d = Math.hypot(tx - nx, ty - ny);
+      if (!best || d < best.dist) best = { dx, dy, dist: d };
+    }
+    if (best && best.dist < Math.hypot(tx - h.x, ty - h.y)) {
+      return { dx: best.dx, dy: best.dy };
+    }
+    return null;
+  }
+
+  /** Smart AI decision for bot teammates and disconnected heroes: heal, revive, equip, fight, loot, or follow party. */
+  private computeBotDecision(h: CoopHero): { command: PlayerCommand; label: string; targetX?: number; targetY?: number } {
+    const floor = this.getFloor();
+
+    // 1. Heal if critically low HP
+    if (h.hp <= h.maxHp * 0.45) {
+      const healPot = h.inventory.find((i) => i.templateId === 'potion_healing');
+      if (healPot) {
+        return { command: { type: 'use_item', itemId: healPot.id }, label: 'Bot: Drink Healing' };
+      }
+      if (h.dewVial >= 3) {
+        return { command: { type: 'drink_dew' }, label: 'Bot: Drink Dew' };
+      }
+    }
+
+    // 2. Revive downed teammate (adjacent immediately, or pathfind toward them)
+    const downedAlly = this.state.heroOrder
       .map((id) => this.state.heroes[id])
-      .find((a) => a && a.id !== h.id && a.connected && !a.dead && !a.downed);
-    if (ally && chebyshev(h.x, h.y, ally.x, ally.y) > 2) {
+      .filter((a) => a && a.id !== h.id && a.downed && !a.dead)
+      .sort((a, b) => chebyshev(h.x, h.y, a.x, a.y) - chebyshev(h.x, h.y, b.x, b.y))[0];
+    if (downedAlly) {
+      const d = chebyshev(h.x, h.y, downedAlly.x, downedAlly.y);
+      if (d <= 1) {
+        return {
+          command: { type: 'revive', targetHeroId: downedAlly.id },
+          label: `Bot: Revive ${downedAlly.playerName}`,
+          targetX: downedAlly.x,
+          targetY: downedAlly.y,
+        };
+      }
+      if (d <= 10) {
+        const step = this.stepToward(h, downedAlly.x, downedAlly.y, true);
+        if (step) {
+          return {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: `Bot: Rescue ${downedAlly.playerName}`,
+            targetX: h.x + step.dx,
+            targetY: h.y + step.dy,
+          };
+        }
+      }
+    }
+
+    // 3. Auto-equip strictly better weapon or armor when out of immediate melee danger
+    const adjEnemies = floor.enemies
+      .filter((e) => e.hp > 0 && chebyshev(h.x, h.y, e.x, e.y) === 1)
+      .sort((a, b) => a.hp - b.hp);
+
+    if (adjEnemies.length === 0) {
+      const curWepScore = (h.equipment.weapon?.tier ?? 1) + (h.equipment.weapon?.level ?? 0);
+      const betterWep = h.inventory.find(
+        (i) =>
+          i.category === 'weapon' &&
+          !i.cursed &&
+          (i.strReq ?? 10) <= h.strength &&
+          (i.tier ?? 1) + i.level > curWepScore
+      );
+      if (betterWep && !h.equipment.weapon?.cursed) {
+        return { command: { type: 'equip_item', itemId: betterWep.id }, label: `Bot: Equip ${betterWep.name}` };
+      }
+      const curArmScore = (h.equipment.armor?.tier ?? 1) + (h.equipment.armor?.level ?? 0);
+      const betterArm = h.inventory.find(
+        (i) =>
+          i.category === 'armor' &&
+          !i.cursed &&
+          (i.strReq ?? 10) <= h.strength &&
+          (i.tier ?? 1) + i.level > curArmScore
+      );
+      if (betterArm && !h.equipment.armor?.cursed) {
+        return { command: { type: 'equip_item', itemId: betterArm.id }, label: `Bot: Equip ${betterArm.name}` };
+      }
+    }
+
+    // 4. Attack lowest-HP adjacent enemy
+    if (adjEnemies.length > 0) {
+      const target = adjEnemies[0];
       return {
-        heroId: h.id,
-        command: { type: 'move', dx: Math.sign(ally.x - h.x), dy: Math.sign(ally.y - h.y) },
-        confirmed: true,
-        label: 'Bot: Follow Party',
-        submittedAt: Date.now(),
+        command: { type: 'move', dx: Math.sign(target.x - h.x), dy: Math.sign(target.y - h.y) },
+        label: `Bot: Attack ${target.name}`,
+        targetX: target.x,
+        targetY: target.y,
       };
     }
+
+    // 5. Find visible enemies within engagement range
+    const visibleEnemies = floor.enemies
+      .filter((e) => {
+        if (e.hp <= 0) return false;
+        const tile = getTile(floor, e.x, e.y);
+        return Boolean(tile?.visible);
+      })
+      .sort((a, b) => chebyshev(h.x, h.y, a.x, a.y) - chebyshev(h.x, h.y, b.x, b.y));
+
+    if (visibleEnemies.length > 0) {
+      const target = visibleEnemies[0];
+      const dist = chebyshev(h.x, h.y, target.x, target.y);
+
+      // Ranged zap (wand / mage staff / spirit bow) if clear LOS
+      if (dist >= 2 && dist <= 5 && this.hasLineOfSight(h.x, h.y, target.x, target.y)) {
+        const wand =
+          (h.equipment.weapon?.templateId === 'mages_staff' && (h.equipment.weapon.charges ?? 0) > 0
+            ? h.equipment.weapon
+            : null) ??
+          h.inventory.find(
+            (i) =>
+              (i.category === 'wand' && (i.charges ?? 0) > 0) ||
+              i.templateId === 'spirit_bow'
+          );
+        if (wand) {
+          return {
+            command: { type: 'zap_item', itemId: wand.id, tx: target.x, ty: target.y },
+            label: `Bot: Zap ${target.name}`,
+            targetX: target.x,
+            targetY: target.y,
+          };
+        }
+      }
+
+      // Close distance to visible enemy
+      if (this.state.turnMode === 'combat' || dist <= 7) {
+        const step = this.stepToward(h, target.x, target.y, true);
+        if (step) {
+          return {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: `Bot: Advance on ${target.name}`,
+            targetX: h.x + step.dx,
+            targetY: h.y + step.dy,
+          };
+        }
+      }
+    }
+
+    // 6. Follow nearest living human ally (prefer non-bot connected heroes)
+    const humans = this.state.heroOrder
+      .map((id) => this.state.heroes[id])
+      .filter((a) => a && a.id !== h.id && !a.isBot && a.connected && !a.dead && !a.downed);
+    const leader =
+      humans[0] ??
+      this.state.heroOrder
+        .map((id) => this.state.heroes[id])
+        .find((a) => a && a.id !== h.id && !a.dead && !a.downed);
+
+    if (leader) {
+      const dist = chebyshev(h.x, h.y, leader.x, leader.y);
+      const followThreshold = leader.readyForStairs ? 1 : 2;
+      if (dist > followThreshold) {
+        const step = this.stepToward(h, leader.x, leader.y, false);
+        if (step) {
+          return {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: 'Bot: Follow Party',
+            targetX: h.x + step.dx,
+            targetY: h.y + step.dy,
+          };
+        }
+      }
+    }
+
+    // 7. Pick up nearby floor loot within 2 tiles during exploration
+    if (this.state.turnMode === 'exploration') {
+      const nearItem = floor.groundItems.find(
+        (fi) =>
+          chebyshev(h.x, h.y, fi.x, fi.y) > 0 &&
+          chebyshev(h.x, h.y, fi.x, fi.y) <= 2 &&
+          (!leader || chebyshev(leader.x, leader.y, fi.x, fi.y) <= 3)
+      );
+      if (nearItem) {
+        const step = this.stepToward(h, nearItem.x, nearItem.y, false);
+        if (step) {
+          return {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: 'Bot: Grab Loot',
+            targetX: h.x + step.dx,
+            targetY: h.y + step.dy,
+          };
+        }
+      }
+    }
+
+    return { command: { type: 'wait' }, label: 'Bot: Guard' };
+  }
+
+  /** Smart fallback bot intent for bot teammates & disconnected heroes in combat. */
+  private computeDisconnectedBotIntent(h: CoopHero): ActionIntent {
+    const decision = this.computeBotDecision(h);
     return {
       heroId: h.id,
-      command: { type: 'wait' },
+      command: decision.command,
       confirmed: true,
-      label: 'Bot: Guard',
+      label: decision.label,
+      targetX: decision.targetX,
+      targetY: decision.targetY,
       submittedAt: Date.now(),
     };
+  }
+
+  /** Run 1 exploration turn for every living non-downed bot hero. */
+  private runExplorationBots(excludeHeroId?: string): void {
+    const depthBefore = this.state.currentDepth;
+    for (const hid of this.state.heroOrder) {
+      if (hid === excludeHeroId) continue;
+      if (this.state.status !== 'playing' || this.state.currentDepth !== depthBefore) break;
+      const bot = this.state.heroes[hid];
+      if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
+      const decision = this.computeBotDecision(bot);
+      const cost = this.executeTurnCommand(bot, decision.command);
+      this.scheduler.spend(bot.id, cost > 0 ? cost : 1);
+    }
+  }
+
+  /**
+   * Autonomous bot tick for when no living human can currently issue a command
+   * (e.g., all humans are downed and a bot is walking over to revive them, or only bots are eligible in combat).
+   */
+  public tickBots(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const livingBots = this.getAliveHeroes().filter((h) => h.isBot);
+    if (livingBots.length === 0) return false;
+
+    const livingHumans = this.getAliveHeroes().filter((h) => !h.isBot && h.connected);
+    if (this.state.turnMode === 'combat') {
+      const eligible = this.getEligibleHeroIds();
+      if (eligible.length > 0 && eligible.every((id) => Boolean(this.state.heroes[id]?.isBot || !this.state.heroes[id]?.connected))) {
+        return this.tryResolveCombatRound();
+      }
+      return false;
+    }
+
+    // In exploration, only auto-tick bots if there are no active (non-downed) connected humans
+    if (livingHumans.length > 0) return false;
+    this.runExplorationBots();
+    this.advanceEnemiesAndWorld();
+    this.state.turnId += 1;
+    this.recomputeAllFOV();
+    this.updateTurnMode();
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   public setPlayerConnected(heroId: string, connected: boolean): void {
@@ -505,6 +749,8 @@ export class CoopEngine {
       const cost = this.executeTurnCommand(hero, command);
       if (cost <= 0) return { ok: false, error: 'Invalid action.', resolved: false };
       this.scheduler.spend(hero.id, cost);
+      this.recomputeAllFOV();
+      this.runExplorationBots(hero.id);
       this.advanceEnemiesAndWorld();
       this.state.turnId += 1;
       this.recomputeAllFOV();
@@ -555,7 +801,7 @@ export class CoopEngine {
 
     for (const hid of eligible) {
       const h = this.state.heroes[hid];
-      if (!h.connected && !this.state.intents[hid]) {
+      if ((h.isBot || !h.connected) && !this.state.intents[hid]) {
         this.state.intents[hid] = this.computeDisconnectedBotIntent(h);
       }
       if (!this.state.intents[hid]?.confirmed) return false;
@@ -883,7 +1129,7 @@ export class CoopEngine {
         hero.readyForStairs = true;
         const alive = this.getAliveHeroes();
         const allNear = alive.every(
-          (h) => h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
+          (h) => h.isBot || h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
         );
         if (!allNear) {
           this.addLog(`${hero.playerName} is waiting at the stairs for the party to gather.`, 'system');

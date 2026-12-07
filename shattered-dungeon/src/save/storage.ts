@@ -1,4 +1,4 @@
-import type { GameState } from '../core/types';
+import type { GameState, HeroClass, Item } from '../core/types';
 
 export interface RunRecord {
   id: string;
@@ -330,4 +330,45 @@ export function unlockNextAscension(completedLevel: number): number {
     // ignore
   }
   return next;
+}
+
+// ---------------- HERO'S REMAINS / BONES CACHE (#2582 item 8) ----------------
+
+export interface BonesCacheEntry {
+  depth: number;
+  heroClass: HeroClass;
+  causeOfDeath: string;
+  item: Item;
+  gold: number;
+  savedAt: string;
+}
+
+const BONES_KEY = 'spd_bones_cache_v1';
+
+export function saveBonesCache(entry: BonesCacheEntry): void {
+  try {
+    localStorage.setItem(BONES_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadBonesCache(): BonesCacheEntry | null {
+  try {
+    const raw = localStorage.getItem(BONES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BonesCacheEntry;
+    if (!parsed || typeof parsed.depth !== 'number' || !parsed.item) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearBonesCache(): void {
+  try {
+    localStorage.removeItem(BONES_KEY);
+  } catch {
+    // ignore
+  }
 }

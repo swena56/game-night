@@ -233,7 +233,7 @@ describe('Core Simulation & Mechanics', () => {
     f15.tiles[dm300.y * f15.width + dm300.x].visible = true;
     f15.tiles[dm300.y * f15.width + dm300.x].explored = true;
     const tip = engine.inspectTile(dm300.x, dm300.y);
-    expect(tip?.title).toContain('DM-300');
+    expect(tip?.title).toContain('Ironclad Colossus');
 
     // Drop DM-300 below 50% HP -> activates a Crystal Pylon
     dm300.hp = Math.floor(dm300.maxHp * 0.45);

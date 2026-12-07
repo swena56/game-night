@@ -127,7 +127,8 @@ export type StatusKind =
   | 'terror'
   | 'charm'
   | 'magic_immunity'
-  | 'barkskin';
+  | 'barkskin'
+  | 'rooted';
 
 export interface StatusEffect {
   kind: StatusKind;

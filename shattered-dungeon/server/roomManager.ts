@@ -270,6 +270,7 @@ export class CoopRoomManager {
         name: p.name,
         heroClass: p.heroClass,
         color: p.color,
+        isBot: Boolean(p.isBot),
       }))
     );
     room.phase = 'playing';
@@ -280,6 +281,38 @@ export class CoopRoomManager {
       state: room.engine.exportState(),
       events: room.engine.drainEvents(),
     };
+  }
+
+  public addBot(room: ManagedRoom, hostId: string, heroClass?: HeroClass): LobbyPlayer | null {
+    if (room.hostId !== hostId || room.phase !== 'lobby') return null;
+    const seated = [...room.players.values()].filter((p) => !p.spectator);
+    if (seated.length >= room.settings.maxPlayers) return null;
+    const botClasses: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
+    const botNames = ['Sir Ironclad', 'Lyra Spark', 'Vex Shadow', 'Sylva Arrow', 'Dante Blade', 'Orin Light'];
+    const idx = seated.length;
+    const botId = `bot_${Date.now().toString(36)}_${idx}`;
+    const cls = heroClass ?? botClasses[idx % botClasses.length];
+    const bot: LobbyPlayer = {
+      playerId: botId,
+      name: `${botNames[idx % botNames.length]} (Bot)`,
+      heroClass: cls,
+      ready: true,
+      connected: true,
+      spectator: false,
+      isHost: false,
+      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      isBot: true,
+    };
+    room.players.set(botId, bot);
+    return bot;
+  }
+
+  public removeBot(room: ManagedRoom, hostId: string, botId: string): boolean {
+    if (room.hostId !== hostId || room.phase !== 'lobby') return false;
+    const p = room.players.get(botId);
+    if (!p || !p.isBot) return false;
+    room.players.delete(botId);
+    return true;
   }
 
   /**
@@ -293,7 +326,7 @@ export class CoopRoomManager {
       seed: string;
       difficulty: 'normal' | 'hard';
       maxDepth: number;
-      roster: { playerId: string; name: string; heroClass: HeroClass }[];
+      roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
       myPlayerId: string;
       myName: string;
       spectator?: boolean;
@@ -310,7 +343,7 @@ export class CoopRoomManager {
         seed: payload.seed,
         difficulty: payload.difficulty === 'hard' ? 'hard' : 'normal',
         maxPlayers: Math.max(2, Math.min(4, roster.length)),
-        maxDepth: payload.maxDepth === 5 ? 5 : 25,
+        maxDepth: payload.maxDepth === 5 ? 5 : payload.maxDepth === 10 ? 10 : 25,
         hardcore: false,
         lootMode: 'free_for_all',
         turnTimerSec: 25,
@@ -325,10 +358,11 @@ export class CoopRoomManager {
           name: m.name.slice(0, 18) || `Player ${idx + 1}`,
           heroClass: m.heroClass || (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[idx % 4],
           ready: true,
-          connected: m.playerId === payload.myPlayerId,
+          connected: Boolean(m.isBot) || m.playerId === payload.myPlayerId,
           spectator: false,
           isHost: m.playerId === hostId,
           color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+          isBot: Boolean(m.isBot),
         });
       });
 
@@ -340,6 +374,7 @@ export class CoopRoomManager {
           name: m.name.slice(0, 18) || `Player ${idx + 1}`,
           heroClass: m.heroClass || (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[idx % 4],
           color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+          isBot: Boolean(m.isBot),
         }))
       );
 
@@ -457,19 +492,23 @@ export class CoopRoomManager {
     for (const room of this.rooms.values()) {
       if (room.phase !== 'playing' || !room.engine) continue;
       const st = room.engine.state;
+      let changed = false;
       if (st.turnMode === 'combat' && st.combatDeadline !== null && now >= st.combatDeadline) {
-        if (room.engine.forceResolveTimeout()) {
-          if (room.engine.state.status !== 'playing') room.phase = 'over';
-          this.persistCampaign(room);
-          resolved.push({
-            room,
-            packet: {
-              turnId: room.engine.state.turnId,
-              state: room.engine.exportState(),
-              events: room.engine.drainEvents(),
-            },
-          });
-        }
+        if (room.engine.forceResolveTimeout()) changed = true;
+      } else if (room.engine.tickBots()) {
+        changed = true;
+      }
+      if (changed) {
+        if (room.engine.state.status !== 'playing') room.phase = 'over';
+        this.persistCampaign(room);
+        resolved.push({
+          room,
+          packet: {
+            turnId: room.engine.state.turnId,
+            state: room.engine.exportState(),
+            events: room.engine.drainEvents(),
+          },
+        });
       }
     }
     return resolved;

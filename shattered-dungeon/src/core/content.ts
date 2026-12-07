@@ -24,7 +24,7 @@ export interface RegionMeta {
 export const REGION_META: Record<RegionId, RegionMeta> = {
   sewers: {
     id: 'sewers',
-    name: 'Sewers',
+    name: 'Sunken Cisterns',
     icon: '🌿',
     minDepth: 1,
     maxDepth: 5,
@@ -43,7 +43,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
   prison: {
     id: 'prison',
-    name: 'Prison',
+    name: 'Iron Gaol',
     icon: '⛓️',
     minDepth: 6,
     maxDepth: 10,
@@ -62,7 +62,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
   caves: {
     id: 'caves',
-    name: 'Caves',
+    name: 'Crystal Warren',
     icon: '💎',
     minDepth: 11,
     maxDepth: 15,
@@ -81,7 +81,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
   metropolis: {
     id: 'metropolis',
-    name: 'Dwarven Metropolis',
+    name: 'Gilded Underhold',
     icon: '🏛️',
     minDepth: 16,
     maxDepth: 20,
@@ -100,7 +100,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
   halls: {
     id: 'halls',
-    name: 'Demon Halls',
+    name: 'Ashen Sanctum',
     icon: '🔥',
     minDepth: 21,
     maxDepth: 25,
@@ -364,7 +364,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxCharges: 3,
     value: 100,
     color: '#22c55e',
-    description: 'Roots foes in grasping vines and sprouts lush high grass and dewdrops.',
+    description: 'Roots foes in grasping vines and sprouts lush high grass and aether drops.',
     alwaysIdentified: true,
   },
   wand_warding: {
@@ -731,7 +731,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   amulet_of_yendor: {
     templateId: 'amulet_of_yendor',
-    name: 'Amulet of Yendor',
+    name: 'Crown of the Shattered Heart',
     category: 'misc',
     stackable: false,
     value: 5000,
@@ -874,6 +874,48 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 18,
     color: '#7da1b8',
     description: 'A barbed spear that hits hard from afar.',
+    alwaysIdentified: true,
+  },
+  throwing_bola: {
+    templateId: 'throwing_bola',
+    name: 'Weighted Bola',
+    category: 'thrown',
+    stackable: true,
+    tier: 1,
+    strReq: 10,
+    minDmg: 2,
+    maxDmg: 5,
+    value: 20,
+    color: '#d97706',
+    description: 'Tangles a foe’s legs on impact, rooting them in place for 3 turns.',
+    alwaysIdentified: true,
+  },
+  smoke_bomb: {
+    templateId: 'smoke_bomb',
+    name: 'Smoke Bomb',
+    category: 'thrown',
+    stackable: true,
+    tier: 1,
+    strReq: 10,
+    minDmg: 0,
+    maxDmg: 1,
+    value: 25,
+    color: '#94a3b8',
+    description: 'Bursts into blinding smoke, veiling you in invisibility for 4 turns.',
+    alwaysIdentified: true,
+  },
+  caltrops: {
+    templateId: 'caltrops',
+    name: 'Iron Caltrops',
+    category: 'thrown',
+    stackable: true,
+    tier: 2,
+    strReq: 10,
+    minDmg: 3,
+    maxDmg: 7,
+    value: 22,
+    color: '#e11d48',
+    description: 'Jagged spikes that inflict Bleeding and Cripple the target.',
     alwaysIdentified: true,
   },
 
@@ -1215,7 +1257,7 @@ export interface EnemyTemplate {
 export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   rat: {
     kind: 'rat',
-    name: 'Marsupial Rat',
+    name: 'Cistern Vole',
     maxHp: 8,
     attackSkill: 8,
     defenseSkill: 2,
@@ -1235,7 +1277,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   albino_rat: {
     kind: 'albino_rat',
-    name: 'Albino Rat',
+    name: 'Pale Gnawer',
     maxHp: 15,
     attackSkill: 9,
     defenseSkill: 3,
@@ -1255,7 +1297,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   gnoll: {
     kind: 'gnoll',
-    name: 'Gnoll Scout',
+    name: 'Scavenger Hound',
     maxHp: 12,
     attackSkill: 10,
     defenseSkill: 4,
@@ -1275,7 +1317,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   crab: {
     kind: 'crab',
-    name: 'Sewer Crab',
+    name: 'Shellback Crawler',
     maxHp: 15,
     attackSkill: 12,
     defenseSkill: 5,
@@ -1295,7 +1337,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   swarm: {
     kind: 'swarm',
-    name: 'Swarm of Flies',
+    name: 'Blight Midges',
     maxHp: 50,
     attackSkill: 10,
     defenseSkill: 5,
@@ -1335,7 +1377,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   fetid_rat: {
     kind: 'fetid_rat',
-    name: 'Fetid Rat',
+    name: 'Plague Vole',
     maxHp: 24,
     attackSkill: 12,
     defenseSkill: 5,
@@ -1355,7 +1397,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   goo: {
     kind: 'goo',
-    name: 'The Goo',
+    name: 'Mire Sovereign',
     maxHp: 100,
     attackSkill: 15,
     defenseSkill: 8,
@@ -1396,7 +1438,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   thief: {
     kind: 'thief',
-    name: 'Crazy Thief',
+    name: 'Cutpurse Shade',
     maxHp: 20,
     attackSkill: 12,
     defenseSkill: 12,
@@ -1416,7 +1458,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   prison_guard: {
     kind: 'prison_guard',
-    name: 'Prison Guard',
+    name: 'Chain Warden',
     maxHp: 40,
     attackSkill: 12,
     defenseSkill: 10,
@@ -1436,7 +1478,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   dm100: {
     kind: 'dm100',
-    name: 'DM-100',
+    name: 'Spark Automaton',
     maxHp: 20,
     attackSkill: 11,
     defenseSkill: 8,
@@ -1456,7 +1498,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   tengu: {
     kind: 'tengu',
-    name: 'Tengu',
+    name: 'Vex, Razor Phantom',
     maxHp: 165,
     attackSkill: 20,
     defenseSkill: 14,
@@ -1477,7 +1519,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   // ---- CAVES (Floors 11–15) ----
   bat: {
     kind: 'bat',
-    name: 'Vampire Bat',
+    name: 'Cavern Shrieker',
     maxHp: 30,
     attackSkill: 16,
     defenseSkill: 15,
@@ -1497,7 +1539,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   brute: {
     kind: 'brute',
-    name: 'Gnoll Brute',
+    name: 'Stonejaw Mauler',
     maxHp: 45,
     attackSkill: 20,
     defenseSkill: 15,
@@ -1517,7 +1559,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   shaman: {
     kind: 'shaman',
-    name: 'Gnoll Shaman',
+    name: 'Spark Weaver',
     maxHp: 35,
     attackSkill: 18,
     defenseSkill: 15,
@@ -1537,7 +1579,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   spinner: {
     kind: 'spinner',
-    name: 'Cave Spinner',
+    name: 'Venom Loomer',
     maxHp: 50,
     attackSkill: 20,
     defenseSkill: 17,
@@ -1557,7 +1599,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   dm300: {
     kind: 'dm300',
-    name: 'DM-300',
+    name: 'Ironclad Colossus',
     maxHp: 225,
     attackSkill: 24,
     defenseSkill: 18,
@@ -1578,7 +1620,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   // ---- DWARVEN METROPOLIS (Floors 16–20) ----
   dwarf_ghoul: {
     kind: 'dwarf_ghoul',
-    name: 'Dwarven Ghoul',
+    name: 'Gilded Husk',
     maxHp: 55,
     attackSkill: 24,
     defenseSkill: 20,
@@ -1598,7 +1640,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   dwarf_warlock: {
     kind: 'dwarf_warlock',
-    name: 'Dwarf Warlock',
+    name: 'Hex Scribe',
     maxHp: 70,
     attackSkill: 25,
     defenseSkill: 18,
@@ -1618,7 +1660,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   monk_enemy: {
     kind: 'monk_enemy',
-    name: 'Dwarf Monk',
+    name: 'Brass Acolyte',
     maxHp: 75,
     attackSkill: 30,
     defenseSkill: 26,
@@ -1638,7 +1680,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   golem: {
     kind: 'golem',
-    name: 'Dwarven Golem',
+    name: 'Clockwork Sentinel',
     maxHp: 120,
     attackSkill: 28,
     defenseSkill: 18,
@@ -1658,7 +1700,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   dwarf_king: {
     kind: 'dwarf_king',
-    name: 'King of Dwarves',
+    name: 'Sovereign Auric',
     maxHp: 295,
     attackSkill: 28,
     defenseSkill: 22,
@@ -1679,7 +1721,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   // ---- DEMON HALLS (Floors 21–25) ----
   succubus: {
     kind: 'succubus',
-    name: 'Succubus',
+    name: 'Veil Siren',
     maxHp: 85,
     attackSkill: 34,
     defenseSkill: 25,
@@ -1699,7 +1741,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   evil_eye: {
     kind: 'evil_eye',
-    name: 'Evil Eye',
+    name: 'Oculus of Ruin',
     maxHp: 105,
     attackSkill: 30,
     defenseSkill: 22,
@@ -1719,7 +1761,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   scorpio: {
     kind: 'scorpio',
-    name: 'Scorpio',
+    name: 'Ember Stinger',
     maxHp: 115,
     attackSkill: 36,
     defenseSkill: 24,
@@ -1739,7 +1781,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   burning_fist: {
     kind: 'burning_fist',
-    name: 'Burning Fist',
+    name: 'Cinder Talon',
     maxHp: 150,
     attackSkill: 34,
     defenseSkill: 24,
@@ -1755,11 +1797,11 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#dc2626',
     accentColor: '#fb923c',
     scale: 1.28,
-    description: 'An incandescent manifestation of Yog-Dzewa that ignites everything in its path.',
+    description: 'An incandescent manifestation of Vaelor that ignites everything in its path.',
   },
   yog_dzewa: {
     kind: 'yog_dzewa',
-    name: 'Yog-Dzewa',
+    name: 'Vaelor, Shattered Heart',
     maxHp: 425,
     attackSkill: 35,
     defenseSkill: 23,
@@ -1775,7 +1817,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#1e1b4b',
     accentColor: '#f43f5e',
     scale: 1.65,
-    description: 'The Old God of the Demon Halls. Summons Burning Fists and unleashes cosmic blasts. Guarding the Amulet of Yendor.',
+    description: 'The Ancient Heart of the Ashen Sanctum. Summons Cinder Talons and unleashes cosmic blasts. Guarding the Crown of the Shattered Heart.',
   },
   mimic: {
     kind: 'mimic',
@@ -2118,7 +2160,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'overgrowth_ward',
     name: 'Overgrowth Ward',
     icon: '🌿',
-    desc: 'Wand of Regrowth + Sungrass/Warden: Stepping into high grass grants +2 Barkskin & heals 1 HP.',
+    desc: 'Wand of Regrowth + Sungrass/Grovekeeper: Stepping into high grass grants +2 Barkskin & heals 1 HP.',
     matches: (h) =>
       heroOwnsTemplate(h, 'wand_regrowth') && (heroOwnsTemplate(h, 'seed_sungrass') || h.subclass === 'warden'),
     involvesItem: (i) => i.templateId === 'wand_regrowth' || i.templateId === 'seed_sungrass',
@@ -2265,7 +2307,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     identified: ['potion_haste', 'scroll_lullaby'],
     subclasses: [
       { id: 'sniper', name: 'Sniper', desc: 'Spirit Bow shots ignore enemy armor and deal +35% damage.' },
-      { id: 'warden', name: 'Warden', desc: 'Stepping on tall grass grants Barkskin armor and bonus dewdrops.' },
+      { id: 'warden', name: 'Grovekeeper', desc: 'Stepping on tall grass grants Barkskin armor and bonus aether drops.' },
     ],
     talents: [
       { id: 'hearty_meal', name: "Nature's Bounty", desc: 'Eating food restores +3 HP per rank.' },
@@ -2491,19 +2533,19 @@ export interface LorePageDef {
 export const LORE_PAGES: readonly LorePageDef[] = [
   { id: 'sewers_1', region: 'sewers', title: 'Watchman’s Log I', text: 'The drainage grates beneath the city have begun to swell with dark ooze. Even the rats flee upward.' },
   { id: 'sewers_2', region: 'sewers', title: 'Sewer Mason’s Note', text: 'We bricked off the lowest cistern after the third foreman vanished. Listen for drafts near cracked masonry.' },
-  { id: 'sewers_3', region: 'sewers', title: 'The Goo’s Awakening', text: 'When the alchemical runoff mingled with ancient blood, the sludge learned to hunger—and to mend itself in water.' },
-  { id: 'prison_1', region: 'prison', title: 'Warden’s Ledger', text: 'The iron cells once held common cutpurses. Now the dead guards still patrol their corridors, rattling heavy chains.' },
-  { id: 'prison_2', region: 'prison', title: 'Cellblock 4 Graffiti', text: 'Tengu never left his courtyard. His traps still click in the dark; watch the floorboards before you rush in.' },
+  { id: 'sewers_3', region: 'sewers', title: 'The Mire’s Awakening', text: 'When the alchemical runoff mingled with ancient blood, the sludge learned to hunger—and to mend itself in water.' },
+  { id: 'prison_1', region: 'prison', title: 'Gaoler’s Ledger', text: 'The iron cells once held common cutpurses. Now the dead guards still patrol their corridors, rattling heavy chains.' },
+  { id: 'prison_2', region: 'prison', title: 'Cellblock 4 Graffiti', text: 'Vex never left his courtyard. His traps still click in the dark; watch the floorboards before you rush in.' },
   { id: 'prison_3', region: 'prison', title: 'Wandmaker’s Margin', text: 'Arcane reagents seep through the prison mortar. Even a cracked wand can turn a hopeless corridor.' },
   { id: 'caves_1', region: 'caves', title: 'Surveyor’s Sketch', text: 'Below the prison lies a vast crystalline cavern carved by forgotten gnoll shamans and giant spinners.' },
-  { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Dwarven mining engine DM-300 went rogue when its pylons overcharged. Shatter the glowing crystals to break its shield.' },
+  { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Ironclad Colossus went rogue when its pylons overcharged. Shatter the glowing crystals to break its shield.' },
   { id: 'caves_3', region: 'caves', title: 'Bat-Hunter’s Journal', text: 'Never trade blows carelessly with cave bats—every drop of blood they draw knits their wings anew.' },
   { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest subterranean city of the Dwarves, its grand pillared halls fell silent when the King sought immortality.' },
   { id: 'metropolis_2', region: 'metropolis', title: 'Warlock’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
   { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'The King of Dwarves bound his entire court to undeath. Strike him down, and his summoned retainers crumble with him.' },
   { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the metropolis, stone melts into obsidian islands floating over rivers of magma. Turn back while you can.' },
   { id: 'halls_2', region: 'halls', title: 'Gaze of the Abyss', text: 'When an Evil Eye begins to glow, step behind a wall—its deathgaze pierces armor as though it were parchment.' },
-  { id: 'halls_3', region: 'halls', title: 'The Amulet’s Price', text: 'Yog-Dzewa slumbers around the Amulet of Yendor. Claiming it is only half the legend; ascending back to daylight is true immortality.' },
+  { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor slumbers around the Crown of the Shattered Heart. Claiming it is only half the legend; ascending back to daylight is true immortality.' },
 ];
 
 export const SHRINE_META: Record<

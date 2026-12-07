@@ -123,6 +123,7 @@ export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
+  onAutoQualityChange?: (quality: 'low' | 'medium' | 'high', avgFps: number) => void;
 }
 
 export class DungeonRenderer {
@@ -132,7 +133,13 @@ export class DungeonRenderer {
 
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
+  private composerTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
+  private doorSwingAnims = new Map<string, { age: number; duration: number; opening: boolean }>();
+  private fpsSampleFrames = 0;
+  private fpsSampleTime = 0;
+  private fpsAutoChecked = false;
+  private isSoftwareRenderer = false;
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
@@ -260,8 +267,26 @@ export class DungeonRenderer {
     this.renderer.toneMappingExposure = 1.12;
     container.appendChild(this.renderer.domElement);
 
-    // Selective post-processing bloom (high threshold so only true emissives glow softly)
-    this.composer = new EffectComposer(this.renderer);
+    // Selective post-processing bloom with MSAA render target (#2582 item 2) so edges stay smooth
+    const gl = this.renderer.getContext();
+    const maxSamples = this.renderer.capabilities.isWebGL2
+      ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
+      : 0;
+    const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = String(
+      (dbgInfo ? gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || ''
+    );
+    const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
+    this.isSoftwareRenderer = isSoftware;
+    if (isSoftware) {
+      this.gfxQuality = 'low';
+      this.renderer.shadowMap.enabled = false;
+    }
+    const initSamples = isSoftware ? 0 : maxSamples;
+    this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
+      samples: initSamples,
+    });
+    this.composer = new EffectComposer(this.renderer, this.composerTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.25, 0.9);
     this.composer.addPass(this.bloomPass);
@@ -413,10 +438,35 @@ export class DungeonRenderer {
 
   public setGraphicsQuality(quality: 'low' | 'medium' | 'high'): void {
     this.gfxQuality = quality;
-    const maxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : 2;
+    const maxPr = quality === 'low' || this.isSoftwareRenderer ? 1 : quality === 'medium' ? 1.5 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
-    this.renderer.shadowMap.enabled = quality !== 'low';
-    this.dirLight.castShadow = quality !== 'low';
+    this.renderer.shadowMap.enabled = quality !== 'low' && !this.isSoftwareRenderer;
+    this.dirLight.castShadow = quality !== 'low' && !this.isSoftwareRenderer;
+    // Toggle MSAA samples on composer render target (#2582 item 2): 4x on Medium/High, 0 on Low
+    const gl = this.renderer.getContext();
+    const maxSamples = this.renderer.capabilities.isWebGL2
+      ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
+      : 0;
+    const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = String(
+      (dbgInfo ? gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || ''
+    );
+    const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
+    const desiredSamples = quality === 'low' || isSoftware ? 0 : maxSamples;
+    if (this.composerTarget.samples !== desiredSamples) {
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      const oldTarget = this.composerTarget;
+      this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
+        samples: desiredSamples,
+      });
+      this.composer.renderTarget1.dispose();
+      this.composer.renderTarget2.dispose();
+      this.composer = new EffectComposer(this.renderer, this.composerTarget);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(this.bloomPass);
+      oldTarget.dispose();
+    }
     this.handleResize();
     const maxTorches = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6;
     this.torchLights.forEach((t, idx) => {
@@ -1034,6 +1084,10 @@ export class DungeonRenderer {
       case 'search_pulse':
         this.addFloater(ev.found > 0 ? `FOUND ${ev.found}!` : '...', '#38bdf8', ev.x, 1.0, ev.y);
         break;
+      case 'door_toggled':
+        this.doorSwingAnims.set(`${ev.x},${ev.y}`, { age: 0, duration: 0.16, opening: Boolean(ev.open) });
+        this.spawnBurst(ev.x, 0.35, ev.y, 0xa89984, 7);
+        break;
       case 'boss_telegraph':
         this.addFloater(ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', '#39ff14', ev.x, 1.4, ev.y);
         break;
@@ -1160,13 +1214,14 @@ export class DungeonRenderer {
       (this.ambientMotes[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(regionMeta.torchHex);
     }
 
-    // Instanced walls with 32x32 procedural bump maps & shadow casting
+    // Instanced walls with procedural normal + roughness maps & shadow casting (#2582 item 3)
     const wallGeo = new THREE.BoxGeometry(1, 1.25, 1);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
-      bumpMap: this.textures.wallBump,
-      bumpScale: 0.045,
-      roughness: 0.86,
+      normalMap: this.textures.wallNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: this.textures.wallRoughness,
+      roughness: 0.88,
     });
     const wallMats = [
       wallSideMat,
@@ -1182,13 +1237,14 @@ export class DungeonRenderer {
     this.wallInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.worldGroup.add(this.wallInst);
 
-    // Instanced floors with 32x32 procedural bump maps & shadow reception
+    // Instanced floors with procedural normal + roughness maps & shadow reception (#2582 item 3)
     const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
     const floorMat = new THREE.MeshStandardMaterial({
       map: this.textures.floor,
-      bumpMap: this.textures.floorBump,
-      bumpScale: 0.03,
-      roughness: 0.85,
+      normalMap: this.textures.floorNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: this.textures.floorRoughness,
+      roughness: 0.86,
     });
     this.floorInst = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, this.floorCoords.length));
     this.floorInst.receiveShadow = true;
@@ -1429,20 +1485,30 @@ export class DungeonRenderer {
               : cell.type === TileType.BossExitLocked
                 ? bossDoorMat
                 : doorWoodMat;
-          const m = new THREE.Mesh(doorGeo, mat);
-          if (cell.type === TileType.DoorOpen) {
-            // Swing open door neatly to the doorway jamb so doorways stay clearly readable!
-            if (leftWall) {
-              m.rotation.y = Math.PI / 2;
-              m.position.set(x - 0.42, 0.52, y + 0.36);
-            } else {
-              m.position.set(x + 0.36, 0.52, y - 0.42);
-            }
+          // Hinge-pivoted door group so doors swing smoothly over ~150ms (#2582 item 4)
+          const hinge = new THREE.Group();
+          const baseYaw = leftWall ? 0 : -Math.PI / 2;
+          if (leftWall) {
+            hinge.position.set(x - 0.46, 0.52, y);
           } else {
-            if (!leftWall) m.rotation.y = Math.PI / 2;
-            m.position.set(x, 0.52, y);
+            hinge.position.set(x, 0.52, y - 0.46);
           }
-          this.propsGroup.add(m);
+          const leaf = new THREE.Mesh(doorGeo, mat);
+          leaf.position.set(0.46, 0, 0);
+          hinge.add(leaf);
+          const isOpen = cell.type === TileType.DoorOpen;
+          const doorKey = `${x},${y}`;
+          const anim = this.doorSwingAnims.get(doorKey);
+          let openFrac = isOpen ? 1 : 0;
+          if (anim) {
+            const p = Math.min(1, anim.age / anim.duration);
+            const ease = 1 - Math.pow(1 - p, 3);
+            openFrac = anim.opening ? ease : 1 - ease;
+          }
+          hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
+          hinge.userData.doorKey = doorKey;
+          hinge.userData.doorBaseYaw = baseYaw;
+          this.propsGroup.add(hinge);
         } else if (cell.type === TileType.Chasm) {
           // Recessed abyss rim so chasms look like deep pits rather than missing tiles
           const rim = new THREE.Mesh(
@@ -1674,33 +1740,31 @@ export class DungeonRenderer {
     if (desired === 0) return;
 
     const regionCol: Record<RegionId, number> = {
-      sewers: 0x38bdf8,
+      sewers: 0x9ec4a8,
       prison: 0xcbd5e1,
-      caves: 0x2dd4bf,
+      caves: 0x5eead4,
       metropolis: 0xfbbf24,
       halls: 0xf43f5e,
     };
     const col = regionCol[this.builtRegion] ?? 0xcbd5e1;
     for (let i = 0; i < desired; i++) {
-      const geo =
-        this.builtRegion === 'sewers'
-          ? new THREE.CylinderGeometry(0.015, 0.02, 0.14, 5)
-          : new THREE.SphereGeometry(this.builtRegion === 'caves' ? 0.045 : 0.032, 6, 6);
+      const geo = new THREE.SphereGeometry(this.builtRegion === 'caves' ? 0.032 : 0.022, 6, 6);
       const mat = new THREE.MeshBasicMaterial({
         color: col,
         transparent: true,
-        opacity: this.builtRegion === 'prison' ? 0.38 : 0.72,
+        opacity: this.builtRegion === 'sewers' ? 0.26 : this.builtRegion === 'prison' ? 0.3 : 0.48,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.userData.region = this.builtRegion;
+      mesh.visible = false;
       this.fxGroup.add(mesh);
       this.regionParticles.push({
         mesh,
-        offX: (Math.random() - 0.5) * 14,
-        offZ: (Math.random() - 0.5) * 14,
-        y: Math.random() * 3.2,
-        speed: 0.45 + Math.random() * 0.85,
+        offX: (Math.random() - 0.5) * 10,
+        offZ: (Math.random() - 0.5) * 10,
+        y: 0.25 + Math.random() * 1.4,
+        speed: 0.28 + Math.random() * 0.45,
         phase: Math.random() * 6.28,
       });
     }
@@ -1929,8 +1993,24 @@ export class DungeonRenderer {
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const frameSec = (now - this.lastTime) / 1000;
+    const rawDt = Math.min(0.05, frameSec);
     this.lastTime = now;
+
+    // Auto-pick graphics preset after first ~120 frames if FPS < 40 (#2582 item 10)
+    if (!this.fpsAutoChecked && frameSec > 0.001 && frameSec < 0.25) {
+      this.fpsSampleFrames += 1;
+      this.fpsSampleTime += frameSec;
+      if (this.fpsSampleFrames >= 120) {
+        this.fpsAutoChecked = true;
+        const avgFps = this.fpsSampleFrames / Math.max(0.001, this.fpsSampleTime);
+        if (avgFps < 40 && this.gfxQuality !== 'low') {
+          const nextQ: 'low' | 'medium' = this.gfxQuality === 'high' ? 'medium' : 'low';
+          this.setGraphicsQuality(nextQ);
+          this.callbacks.onAutoQualityChange?.(nextQ, Math.round(avgFps));
+        }
+      }
+    }
 
     // Brief hit-stop freeze on crits, kills & boss slams for tactile punchiness
     let dt = rawDt;
@@ -2271,6 +2351,22 @@ export class DungeonRenderer {
       t.flame.scale.setScalar(1 + f * 0.35);
     }
 
+    // Animate swinging doors on their hinges over ~150ms (#2582 item 4)
+    if (this.doorSwingAnims.size > 0) {
+      for (const [key, anim] of this.doorSwingAnims.entries()) {
+        anim.age += rawDt;
+        const p = Math.min(1, anim.age / anim.duration);
+        const ease = 1 - Math.pow(1 - p, 3);
+        const openFrac = anim.opening ? ease : 1 - ease;
+        for (const child of this.propsGroup.children) {
+          if (child.userData.doorKey === key) {
+            child.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * (Math.PI * 0.48);
+          }
+        }
+        if (p >= 1) this.doorSwingAnims.delete(key);
+      }
+    }
+
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
@@ -2364,26 +2460,34 @@ export class DungeonRenderer {
       }
     }
 
-    // Ambient Region Particles (#2579 item 12)
+    // Ambient Region Particles (#2579 item 12, #2583: strictly over visible floor tiles, no blue rain in void)
     this.ensureRegionParticles();
+    const curFloor = this.engine.getFloor();
     for (const rp of this.regionParticles) {
-      if (this.builtRegion === 'sewers') {
-        rp.y -= rawDt * rp.speed * 2.4;
-        if (rp.y < 0.05) rp.y = 3.2;
-      } else if (this.builtRegion === 'metropolis') {
-        rp.y += rawDt * rp.speed * 1.1;
-        if (rp.y > 3.2) rp.y = 0.1;
+      if (this.builtRegion === 'metropolis') {
+        rp.y += rawDt * rp.speed * 0.85;
+        if (rp.y > 2.2) rp.y = 0.2;
       } else if (this.builtRegion === 'halls') {
-        rp.y -= rawDt * rp.speed * 0.7;
-        if (rp.y < 0.05) rp.y = 3.2;
+        rp.y -= rawDt * rp.speed * 0.55;
+        if (rp.y < 0.15) rp.y = 2.2;
       } else {
-        rp.y += Math.sin(this.elapsed * 1.8 + rp.phase) * rawDt * 0.25;
+        rp.y = Math.max(0.2, Math.min(1.9, rp.y + Math.sin(this.elapsed * 1.4 + rp.phase) * rawDt * 0.18));
       }
-      rp.mesh.position.set(
-        hPos.x + rp.offX + Math.sin(this.elapsed * 0.8 + rp.phase) * 0.35,
-        Math.max(0.08, rp.y),
-        hPos.z + rp.offZ + Math.cos(this.elapsed * 0.7 + rp.phase) * 0.35
+      const px = hPos.x + rp.offX + Math.sin(this.elapsed * 0.7 + rp.phase) * 0.28;
+      const pz = hPos.z + rp.offZ + Math.cos(this.elapsed * 0.65 + rp.phase) * 0.28;
+      const tx = Math.round(px);
+      const tz = Math.round(pz);
+      const tile =
+        tx >= 0 && tz >= 0 && tx < curFloor.width && tz < curFloor.height
+          ? curFloor.tiles[tz * curFloor.width + tx]
+          : null;
+      const overVisibleFloor = Boolean(
+        tile && tile.visible && tile.type !== TileType.Wall && tile.type !== TileType.DoorSecret && tile.type !== TileType.Chasm
       );
+      rp.mesh.visible = overVisibleFloor;
+      if (overVisibleFloor) {
+        rp.mesh.position.set(px, Math.max(0.15, rp.y), pz);
+      }
     }
 
     // Region Arrival Camera Sweep (#2580 item 9)
@@ -2454,7 +2558,7 @@ export class DungeonRenderer {
     );
     this.camera.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
 
-    if (this.gfxQuality === 'high') {
+    if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -2494,6 +2598,7 @@ export class DungeonRenderer {
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();
+    this.composerTarget.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

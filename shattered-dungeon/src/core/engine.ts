@@ -35,10 +35,10 @@ import {
   UNIVERSAL_TALENTS,
   applyEliteAffix,
 } from './content';
-import { collectLorePage } from '../save/storage';
-import { generateFloor } from './dungeon';
+import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
+import { generateFloor, isBossDepth } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
+import { computeHitChance, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -158,7 +158,7 @@ export class GameEngine {
     };
 
     const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
-    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId);
+    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth);
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
 
@@ -195,13 +195,14 @@ export class GameEngine {
       const aDef = ASCENSION_DEFS[Math.min(5, asc)];
       this.addLog(`Ascension ${asc} active: ${aDef.rule}`, 'boss');
     }
+    this.trySpawnBonesOnFloor(floor1);
     this.syncMeta();
     this.events.emit({
       type: 'region_enter',
       region: 'sewers',
       depth: 1,
-      title: 'The Sewers — Floor 1',
-      subtitle: 'Damp stone tunnels beneath the city',
+      title: `${REGION_META.sewers.name} — Floor 1`,
+      subtitle: 'Damp stone tunnels beneath the sunken citadel',
     });
   }
 
@@ -915,7 +916,8 @@ export class GameEngine {
         nextDepth,
         nextSeed,
         this.state.config.difficulty,
-        () => this.allocId()
+        () => this.allocId(),
+        this.state.config.maxDepth
       );
       this.applyChallengesToFloor(generated);
       this.state.floors[nextDepth] = generated;
@@ -964,6 +966,7 @@ export class GameEngine {
     eliteAffix?: string;
     enemyShield?: number;
     enemyMaxShield?: number;
+    hitChance?: number;
   } | null {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
@@ -972,10 +975,12 @@ export class GameEngine {
     if (cell.visible) {
       const enemy = this.getEnemyAt(x, y);
       if (enemy) {
+        const hitInfo = computeHitChance(floor, this.state.hero, enemy);
         return {
           title: `${enemy.name}${enemy.isBoss ? ' (BOSS)' : ''}`,
           detail: enemy.description,
-          willSurprise: willSurpriseAttack(floor, this.state.hero, enemy),
+          willSurprise: hitInfo.surprise,
+          hitChance: hitInfo.percent,
           enemyId: enemy.id,
           enemyHp: enemy.hp,
           enemyMaxHp: enemy.maxHp,
@@ -1135,9 +1140,11 @@ export class GameEngine {
           nextDepth,
           nextSeed,
           this.state.config.difficulty,
-          () => this.allocId()
+          () => this.allocId(),
+          this.state.config.maxDepth
         );
         this.applyChallengesToFloor(generated);
+        this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
       }
       this.state.currentDepth = nextDepth;
@@ -1194,7 +1201,8 @@ export class GameEngine {
           prevDepth,
           prevSeed,
           this.state.config.difficulty,
-          () => this.allocId()
+          () => this.allocId(),
+          this.state.config.maxDepth
         );
       }
       this.state.currentDepth = prevDepth;
@@ -1569,6 +1577,20 @@ export class GameEngine {
       return true;
     }
 
+    // Tactical throwable: Smoke Bomb (#2582 item 7)
+    if (single.templateId === 'smoke_bomb') {
+      applyStatus(hero.statuses, 'invisibility', 4, 1, 'smoke bomb');
+      this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 2, color: '#94a3b8' });
+      for (const e of floor.enemies) {
+        if (e.hp > 0 && chebyshev(e.x, e.y, landX, landY) <= 2) {
+          applyStatus(e.statuses, 'blindness', 3, 1, 'smoke bomb');
+        }
+      }
+      this.addLog('💨 Smoke Bomb bursts! You vanish into the veil of smoke (4 turns).', 'positive');
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // Thrown weapon hits enemy!
     if (hitEnemy) {
       const surprise = hitEnemy.aiState === 'sleeping' || !hitEnemy.alerted || hasStatus(hero.statuses, 'invisibility');
@@ -1589,10 +1611,19 @@ export class GameEngine {
       });
       if (outcome.hit) {
         this.applyDamageToEnemy(hitEnemy, outcome.damage, single.name, false);
-        this.addLog(
-          `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
-          'combat'
-        );
+        if (single.templateId === 'throwing_bola' && hitEnemy.hp > 0) {
+          applyStatus(hitEnemy.statuses, 'rooted', 3, 1, 'bola');
+          this.addLog(`🕸️ Your Weighted Bola tangles ${hitEnemy.name}, rooting them in place!`, 'combat');
+        } else if (single.templateId === 'caltrops' && hitEnemy.hp > 0) {
+          applyStatus(hitEnemy.statuses, 'bleeding', 4, 2, 'caltrops');
+          applyStatus(hitEnemy.statuses, 'crippled', 3, 1, 'caltrops');
+          this.addLog(`🩸 Your Iron Caltrops slice ${hitEnemy.name} (Bleeding & Crippled)!`, 'combat');
+        } else {
+          this.addLog(
+            `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
+            'combat'
+          );
+        }
       } else {
         this.addLog(`Your ${single.name} misses ${hitEnemy.name}.`, 'info');
       }
@@ -2538,6 +2569,67 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  /** Find the nearest visible living enemy + best thrown item for 1-tap Quick Throw (#2582 item 7). */
+  public getQuickThrowOption(): { item: Item; enemy: Enemy; hitChance: number } | null {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const priority = ['caltrops', 'throwing_bola', 'fishing_spear', 'throwing_knife', 'throwing_stone', 'smoke_bomb'];
+    const thrownItems = hero.inventory.filter((i) => i.category === 'thrown');
+    if (thrownItems.length === 0) return null;
+    thrownItems.sort((a, b) => {
+      const ia = priority.indexOf(a.templateId);
+      const ib = priority.indexOf(b.templateId);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    const item = thrownItems[0];
+    const visibleEnemies = floor.enemies
+      .filter((e) => {
+        if (e.hp <= 0 || e.isAlly) return false;
+        const c = getTile(floor, e.x, e.y);
+        if (!c?.visible) return false;
+        const d = chebyshev(hero.x, hero.y, e.x, e.y);
+        return d >= 1 && d <= 7 && hasLineOfSight(floor, hero.x, hero.y, e.x, e.y);
+      })
+      .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
+    if (visibleEnemies.length === 0) return null;
+    const enemy = visibleEnemies[0];
+    const hitInfo = computeHitChance(floor, hero, enemy, item);
+    return { item, enemy, hitChance: hitInfo.percent };
+  }
+
+  /** Spawn a fallen hero's Bones Cache on a matching floor depth (#2582 item 8). */
+  public trySpawnBonesOnFloor(floor: DungeonFloor, explicitCache?: BonesCacheEntry | null): boolean {
+    const cache = explicitCache !== undefined ? explicitCache : loadBonesCache();
+    if (!cache || cache.depth !== floor.depth) return false;
+    const spot = floor.tiles.find(
+      (t, idx) => {
+        const x = idx % floor.width;
+        const y = Math.floor(idx / floor.width);
+        return (
+          t.type === TileType.Floor &&
+          chebyshev(x, y, floor.entrance.x, floor.entrance.y) >= 2 &&
+          !floor.groundItems.some((gi) => gi.x === x && gi.y === y)
+        );
+      }
+    );
+    if (!spot) return false;
+    const idx = floor.tiles.indexOf(spot);
+    const bx = idx % floor.width;
+    const by = Math.floor(idx / floor.width);
+    const cloned: Item = { ...cache.item, id: this.allocId(), cursed: false };
+    floor.groundItems.push({ x: bx, y: by, item: cloned });
+    if (cache.gold > 0) {
+      floor.groundItems.push({
+        x: bx,
+        y: by,
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: Math.min(150, cache.gold) }),
+      });
+    }
+    if (explicitCache === undefined) clearBonesCache();
+    this.addLog(`🦴 You sense the remains of a fallen ${HERO_CLASS_DEFS[cache.heroClass]?.name ?? 'hero'} on this floor…`, 'loot');
+    return true;
+  }
+
   public debugJumpFloor(depth: number): void {
     const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
     if (!this.state.floors[clamped]) {
@@ -2546,7 +2638,8 @@ export class GameEngine {
         clamped,
         nextSeed,
         this.state.config.difficulty,
-        () => this.allocId()
+        () => this.allocId(),
+        this.state.config.maxDepth
       );
       this.applyChallengesToFloor(generated);
       this.state.floors[clamped] = generated;
@@ -3010,7 +3103,8 @@ export class GameEngine {
 
     // Award EXP if hero is not overleveled
     if (hero.level <= enemy.maxLvl) {
-      const xpMult = floor.modifier === 'swarm' ? 1.25 : 1.0;
+      const shortMult = this.state.config.maxDepth === 10 ? 1.35 : 1.0;
+      const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * shortMult;
       const xpGain = Math.max(1, Math.round(enemy.exp * xpMult));
       hero.exp += xpGain;
       this.addLog(`You defeated ${enemy.name} (+${xpGain} XP).`, enemy.isBoss ? 'boss' : 'positive');
@@ -3156,8 +3250,8 @@ export class GameEngine {
       this.addLog(`The Skeleton explodes into sharp bones for ${boom} damage!`, 'danger');
     }
 
-    // Any Regional Boss Defeated (Floors 5, 10, 15, 20, 25)!
-    if (enemy.isBoss && floor.depth % 5 === 0) {
+    // Any Regional Boss Defeated (Floors 5,10,15,20,25 in Full Run; Floors 3,6,10 in Short Run)!
+    if (enemy.isBoss && isBossDepth(floor.depth, this.state.config.maxDepth)) {
       floor.bossDefeated = true;
       for (const cell of floor.tiles) {
         if (cell.type === TileType.BossExitLocked) {
@@ -3170,8 +3264,8 @@ export class GameEngine {
         item: createItemFromTemplate('gold', this.allocId(), { quantity: 100 + floor.depth * 20 }),
       });
       this.addLog(
-        floor.depth === 25
-          ? 'Yog-Dzewa shatters into cosmic dust! The chamber holding the Amulet of Yendor is unsealed!'
+        floor.depth === this.state.config.maxDepth
+          ? `${enemy.name} shatters into dust! The chamber holding the Crown of the Shattered Heart is unsealed!`
           : `${enemy.name} is vanquished! The exit to the next region is now unsealed!`,
         'boss'
       );

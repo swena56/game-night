@@ -30,6 +30,7 @@ export const STATUS_META: Record<StatusKind, StatusMeta> = {
   charm: { kind: 'charm', label: 'Charmed', code: 'CHM', shape: '♥', color: '#f472b6', positive: true, description: 'Reluctant to attack.' },
   magic_immunity: { kind: 'magic_immunity', label: 'Purified', code: 'PUR', shape: '✦', color: '#e2e8f0', positive: true, description: 'Immune to toxic and paralytic gases.' },
   barkskin: { kind: 'barkskin', label: 'Barkskin', code: 'BRK', shape: '⬢', color: '#a16207', positive: true, description: 'Natural armor increases damage reduction.' },
+  rooted: { kind: 'rooted', label: 'Rooted', code: 'ROT', shape: '✖', color: '#d97706', positive: false, description: 'Pinned in place and unable to move.' },
 };
 
 export function hasStatus(list: StatusEffect[], kind: StatusKind): boolean {

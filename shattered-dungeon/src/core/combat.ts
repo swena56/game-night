@@ -87,6 +87,39 @@ export function getHeroMoveDelay(hero: Hero): number {
 }
 
 /**
+ * Exact hit probability (%) for UI Combat Readability (#2582 item 9).
+ * Matches resolveHeroAttack's Uniform(0, acc) >= Uniform(0, def) roll.
+ */
+export function computeHitChance(
+  floor: DungeonFloor,
+  hero: Hero,
+  enemy: Enemy,
+  thrownItem?: Item
+): { percent: number; surprise: boolean } {
+  const surprise = willSurpriseAttack(floor, hero, enemy);
+  if (surprise) return { percent: 100, surprise: true };
+  const weapon = thrownItem ?? hero.equipment.weapon;
+  const effStr = getEffectiveStrength(hero);
+  const keenEye = hero.talents['keen_eye'] ?? 0;
+  let acc = (hero.attackSkill + keenEye * 2) * (weapon?.accuracyMod ?? 1.0);
+  if (hero.equipment.ring?.templateId === 'ring_accuracy') {
+    acc *= 1 + 0.18 * (hero.equipment.ring.level + 1);
+  }
+  if (thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
+    acc *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  }
+  if (weapon) {
+    const req = getItemStrengthReq(weapon);
+    if (effStr < req) {
+      acc /= Math.pow(1.5, req - effStr);
+    }
+  }
+  const def = Math.max(0.01, enemy.defenseSkill);
+  const prob = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
+  return { percent: Math.max(5, Math.min(99, Math.round(prob * 100))), surprise: false };
+}
+
+/**
  * Hero melee (or thrown weapon) attack against an enemy.
  */
 export function resolveHeroAttack(

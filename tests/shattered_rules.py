@@ -32,8 +32,8 @@ class FakeRoom:
     def moment(self, text, tone="gold", sound=None, to=None, at=None):
         self.logs.append((text, tone))
 
-    def finish(self, winner):
-        self.winner = winner
+    def finish(self, winner, text=""):
+        self.winner = getattr(winner, "id", winner)
 
 
 def test_registered_and_flow():
@@ -60,16 +60,45 @@ def test_registered_and_flow():
     assert room.winner == "p1"
     assert game.final_scores() == {"p1": 4100}
 
-    # Verify full server.Room integration (start + view must not raise)
+    # Verify full server.Room integration with a Bot + Short Run setting
     import server
     r = server.Room("TEST")
     p = r.add_player("Alice")
+    r.add_bot("normal")
+    b = [pl for pl in r.players.values() if pl.bot][0]
     r.change_settings(p, {"game": "shattered"})
+    r.change_settings(p, {"run_length": "short"})
     r.start(check_unlock=False)
     state_view = r.view(p)
     assert state_view["gameId"] == "shattered"
     assert state_view["phase"] == "playing"
     assert state_view["shattered"]["seed"]
+    assert state_view["shattered"]["maxDepth"] == 10
+    assert r.game.bot_ready() is True
+
+    # Autonomous bot tick progresses bot stats
+    r.game.bot_tick()
+    assert r.game.progress[b.id]["turns"] > 0
+
+    # Co-op party sync updates bot progress and finishes cleanly
+    r.game.act(p, {
+        "type": "finish",
+        "outcome": "victory",
+        "depth": 10,
+        "level": 11,
+        "hp": 60,
+        "maxHp": 70,
+        "gold": 400,
+        "kills": 40,
+        "turns": 350,
+        "score": 5200,
+        "party": {
+            b.id: {"depth": 10, "level": 10, "hp": 45, "maxHp": 65, "gold": 400, "kills": 25, "score": 4800, "status": "victory"}
+        },
+    })
+    assert r.phase == "over"
+    assert r.game.progress[b.id]["status"] == "victory"
+    assert r.game.progress[b.id]["score"] == 4800
     print("shattered_rules.py: ALL PASSED")
 
 

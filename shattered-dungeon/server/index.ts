@@ -48,7 +48,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           seed: string;
           difficulty: 'normal' | 'hard';
           maxDepth: number;
-          roster: { playerId: string; name: string; heroClass: HeroClass }[];
+          roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
           myPlayerId: string;
           myName: string;
           spectator?: boolean;
@@ -138,6 +138,26 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (!room) return;
       manager.setPlayerReady(room, meta.playerId, ready);
       io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+    });
+
+    socket.on('add_bot', (heroClass?: HeroClass) => {
+      const meta = socketRoom.get(socket.id);
+      if (!meta) return;
+      const room = manager.getRoom(meta.code);
+      if (!room) return;
+      if (manager.addBot(room, meta.playerId, heroClass)) {
+        io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+      }
+    });
+
+    socket.on('remove_bot', (botId: string) => {
+      const meta = socketRoom.get(socket.id);
+      if (!meta) return;
+      const room = manager.getRoom(meta.code);
+      if (!room) return;
+      if (manager.removeBot(room, meta.playerId, botId)) {
+        io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+      }
     });
 
     socket.on('start_game', (payload: { resumeSaved?: boolean } = {}, cb?: (res: unknown) => void) => {

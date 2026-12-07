@@ -321,16 +321,18 @@ export function createHeroModel(
   }
 
   const silhouetteMesh = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.22, 0.44, 4, 8),
+    new THREE.CapsuleGeometry(0.18, 0.36, 4, 8),
     new THREE.MeshBasicMaterial({
       color: silhouetteHex,
       transparent: true,
-      opacity: 0.34,
-      depthTest: false,
+      opacity: 0.28,
+      wireframe: true,
+      depthTest: true,
+      depthFunc: THREE.GreaterDepth,
       depthWrite: false,
     })
   );
-  silhouetteMesh.position.set(0, 0.48, 0);
+  silhouetteMesh.position.set(0, 0.46, 0);
   silhouetteMesh.renderOrder = 999;
   silhouetteMesh.visible = false;
   root.add(silhouetteMesh);

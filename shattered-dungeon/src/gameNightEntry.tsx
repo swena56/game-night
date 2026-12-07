@@ -12,11 +12,12 @@ interface GameNightState {
   phase?: string;
   host?: string;
   me?: { id?: string; name?: string; spectator?: boolean };
-  players?: { id: string; name: string; spectator?: boolean }[];
+  players?: { id: string; name: string; spectator?: boolean; bot?: boolean }[];
   shattered?: {
     seed?: string;
     difficulty?: 'normal' | 'hard';
     heroClass?: 'warrior' | 'mage' | 'rogue' | 'huntress' | 'duelist' | 'cleric';
+    maxDepth?: number;
     progress?: Record<string, { depth?: number; level?: number; hp?: number; maxHp?: number; status?: string }>;
   };
 }
@@ -43,8 +44,9 @@ function registerGameNightUI() {
       if (myProg?.status === 'victory') return '🏆 Dungeon Conquered!';
       if (myProg?.status === 'dead') return '💀 Fallen in the Dungeon';
       const depth = myProg?.depth ?? 1;
+      const maxD = sh?.maxDepth === 10 ? 10 : 25;
       const seed = sh?.seed ?? '';
-      return `⚔️ Floor ${depth}/25${seed ? ` · ${seed}` : ''}`;
+      return `⚔️ Floor ${depth}/${maxD}${seed ? ` · ${seed}` : ''}`;
     },
     mount(main: HTMLElement) {
       main.innerHTML = '';
@@ -60,7 +62,8 @@ function registerGameNightUI() {
       const seed = sh.seed || 'SPD-SEWERS';
       const difficulty = sh.difficulty === 'hard' ? 'hard' : 'normal';
       const heroClass = sh.heroClass || 'warrior';
-      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}`;
+      const maxDepth = sh.maxDepth === 10 ? 10 : 25;
+      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}`;
       if (key === mountKey) return;
       mountKey = key;
 
@@ -92,6 +95,7 @@ function registerGameNightUI() {
                 playerId: p.id,
                 name: p.name || `Player ${idx + 1}`,
                 heroClass: idx === 0 ? heroClass : classCycle[idx % classCycle.length],
+                isBot: Boolean(p.bot),
               })),
             }
           : undefined;
@@ -102,6 +106,7 @@ function registerGameNightUI() {
           seed={seed}
           difficulty={difficulty}
           heroClass={heroClass}
+          maxDepth={maxDepth}
           roomSlotKey={`room_${key}`}
           autoCoop={autoCoop}
           onSyncProgress={(summary) => {
