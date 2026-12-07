@@ -2,8 +2,14 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ShatteredApp } from './ui/App';
 
+interface KitFit {
+  refit(): void;
+  stop(): void;
+}
+
 interface GameNightWindow extends Window {
   UI?: Record<string, unknown>;
+  Kit?: { fit?: (stage: HTMLElement, o?: Record<string, unknown>) => KitFit };
 }
 
 interface GameNightState {
@@ -31,6 +37,7 @@ interface GameNightCtx {
 const w = window as GameNightWindow;
 
 let reactRoot: Root | null = null;
+let fitter: KitFit | null = null;
 let mountKey = '';
 let lastSyncAt = 0;
 
@@ -52,7 +59,12 @@ function registerGameNightUI() {
       main.innerHTML = '';
       const host = document.createElement('div');
       host.style.width = '100%';
+      // Fill the arena (#2586, #2587): the shell's Kit.fit sizes the box down to the window's bottom (or the phone
+      // dock); without the shell (tests, a full-window page) the box takes its parent's height.
+      host.style.height = '100%';
       main.appendChild(host);
+      fitter?.stop();
+      fitter = w.Kit?.fit ? w.Kit.fit(host, { fill: true, min: 300, maxAspect: 4, root: host, gap: 4 }) : null;
       reactRoot = createRoot(host);
       mountKey = '';
     },
@@ -127,6 +139,8 @@ function registerGameNightUI() {
         reactRoot.unmount();
         reactRoot = null;
       }
+      fitter?.stop();
+      fitter = null;
       mountKey = '';
     },
   };

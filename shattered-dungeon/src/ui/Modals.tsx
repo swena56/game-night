@@ -371,7 +371,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
             <h3>🎒 Backpack &amp; Equipment</h3>
             <span className="spd-pill-badge">💪 STR {hero.strength}</span>
             <span className="spd-pill-badge spd-pill-gold">💰 {hero.gold}g</span>
-            <span className="spd-hint-line">{hero.inventory.length} items · Double-click to quick-use</span>
+            <span className="spd-hint-line">{hero.inventory.length} items · {typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} to quick-use</span>
           </div>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
@@ -1446,7 +1446,7 @@ export const JournalModal: React.FC<{
                 <div key={k} className="spd-inspect-box" style={{ marginTop: 0 }}>
                   <strong>{seen ? e.name : '???'}</strong>{' '}
                   {seen && <span className="spd-hint-line">HP {e.maxHp} · Dmg {e.minDmg}–{e.maxDmg} · DR {e.dr} · XP {e.exp}</span>}
-                  <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the Sewers to log its entry.'}</div>
+                  <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
                 </div>
               );
             })}
@@ -1542,7 +1542,7 @@ export const JournalModal: React.FC<{
                 <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0 }}>
                   <strong>{r.outcome === 'victory' ? '🏆 Victory' : '💀 Defeat'} — Score {r.score}</strong>
                   <div className="spd-hint-line">
-                    Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills · {r.cause || 'Conquered the Sewers'}
+                    Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills · {r.cause || 'Conquered the dungeon'}
                   </div>
                 </div>
               ))
@@ -1695,16 +1695,16 @@ export const DebugModal: React.FC<{ engine: GameEngine; onClose: () => void; onR
         </div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
           {[
-            [1, 'F1 Sewers'],
-            [5, 'F5 Goo'],
-            [6, 'F6 Prison'],
-            [10, 'F10 Tengu'],
-            [11, 'F11 Caves'],
-            [15, 'F15 DM-300'],
-            [16, 'F16 Metro'],
-            [20, 'F20 King'],
-            [21, 'F21 Halls'],
-            [25, 'F25 Yog'],
+            [1, 'F1 Cisterns'],
+            [5, 'F5 Boss'],
+            [6, 'F6 Gaol'],
+            [10, 'F10 Boss'],
+            [11, 'F11 Warren'],
+            [15, 'F15 Boss'],
+            [16, 'F16 Underhold'],
+            [20, 'F20 Boss'],
+            [21, 'F21 Sanctum'],
+            [25, 'F25 Boss'],
           ].map(([d, label]) => (
             <button
               key={d as number}

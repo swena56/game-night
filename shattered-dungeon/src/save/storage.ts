@@ -188,10 +188,10 @@ export interface AchievementDef {
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'first_blood', icon: '🩸', name: 'First Blood', desc: 'Defeat your first dungeon monster.' },
-  { id: 'goo_slayer', icon: '🟢', name: 'Sewer Conqueror', desc: 'Defeat The Goo on Floor 5.' },
-  { id: 'tengu_slayer', icon: '⛓️', name: 'Prison Breaker', desc: 'Defeat Tengu on Floor 10.' },
-  { id: 'dm300_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat DM-300 on Floor 15.' },
-  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat the King of Dwarves on Floor 20.' },
+  { id: 'goo_slayer', icon: '🟢', name: 'Cistern Conqueror', desc: 'Defeat the Mire Sovereign on Floor 5.' },
+  { id: 'tengu_slayer', icon: '⛓️', name: 'Gaol Breaker', desc: 'Defeat Vex, Razor Phantom on Floor 10.' },
+  { id: 'dm300_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat the Ironclad Colossus on Floor 15.' },
+  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat Sovereign Auric on Floor 20.' },
   { id: 'yog_slayer', icon: '👁️', name: 'God Slayer', desc: 'Defeat Yog-Dzewa and claim the Amulet of Yendor.' },
   { id: 'true_ascender', icon: '🌟', name: 'True Ascender', desc: 'Ascend back to Floor 1 with the Amulet of Yendor.' },
   { id: 'hoarder', icon: '💰', name: 'Dungeon Hoarder', desc: 'Carry 500 or more gold in a single run.' },

@@ -205,7 +205,7 @@ export class CoopEngine {
     this.recomputeAllFOV();
     this.updateTurnMode();
     this.addLog(
-      `Party of ${partySize} enters the Sewers (Seed: ${settings.seed}${settings.hardcore ? ' · Hardcore' : ''}).`,
+      `Party of ${partySize} enters the ${REGION_META.sewers.name} (Seed: ${settings.seed}${settings.hardcore ? ' · Hardcore' : ''}).`,
       'system'
     );
     this.syncMeta();

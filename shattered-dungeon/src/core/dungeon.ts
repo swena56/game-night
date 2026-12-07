@@ -1242,7 +1242,7 @@ function generateStandardFloor(
     2: {
       npcName: 'Sad Ghost',
       targetKind: 'fetid_rat',
-      prompt: 'A foul Fetid Rat haunts this floor... slay it and I will gift you enchanted gear.',
+      prompt: 'A foul Plague Vole haunts this floor... slay it and I will gift you enchanted gear.',
       r1: ['hand_axe', 'spear', 'dirk', 'sword', 'mace'],
       r2: ['leather_armor', 'mail_armor'],
       lvl: 1,
@@ -1250,7 +1250,7 @@ function generateStandardFloor(
     7: {
       npcName: 'Old Wandmaker',
       targetKind: 'prison_guard',
-      prompt: 'A brutal Prison Guard stole my arcane reagents! Defeat one and choose a fine wand.',
+      prompt: 'A brutal Chain Warden stole my arcane reagents! Defeat one and choose a fine wand.',
       r1: ['wand_fireblast', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave'],
       r2: ['wand_frost', 'wand_corruption', 'wand_regrowth', 'wand_warding'],
       lvl: 2,
@@ -1258,7 +1258,7 @@ function generateStandardFloor(
     12: {
       npcName: 'Troll Blacksmith',
       targetKind: 'spinner',
-      prompt: 'Cave Spinners keep fouling my forge! Squash one and I will gift you masterwork gear.',
+      prompt: 'Venom Loomers keep fouling my forge! Squash one and I will gift you masterwork gear.',
       r1: ['longsword', 'runic_blade'],
       r2: ['scale_armor', 'artifact_chains'],
       lvl: 2,
@@ -1266,7 +1266,7 @@ function generateStandardFloor(
     17: {
       npcName: 'Ambitious Imp',
       targetKind: 'golem',
-      prompt: 'Bring down a Dwarven Golem for me, pal, and I will hook you up with a +2 Ring or Artifact!',
+      prompt: 'Bring down a Clockwork Sentinel for me, pal, and I will hook you up with a +2 Ring or Relic!',
       r1: [...ALL_RINGS],
       r2: ['artifact_hourglass', 'artifact_chalice', 'artifact_horn'],
       lvl: 2,

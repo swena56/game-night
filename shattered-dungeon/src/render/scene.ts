@@ -185,6 +185,8 @@ export class DungeonRenderer {
 
   // Camera state
   private frustumSize = 11.5;
+  private hudInsetTop = 0;
+  private hudInsetBottom = 0;
   private camYaw = Math.PI / 4;
   private targetYaw = Math.PI / 4;
   private camTarget = new THREE.Vector3();
@@ -478,6 +480,16 @@ export class DungeonRenderer {
     this.targetYaw += radians;
   }
 
+  /** Screen space the HUD covers at the top and bottom, so the hero sits in the middle of the free area (#2586). */
+  public setHudInsets(top: number, bottom: number): void {
+    const t = Math.max(0, Math.round(top));
+    const b = Math.max(0, Math.round(bottom));
+    if (t === this.hudInsetTop && b === this.hudInsetBottom) return;
+    this.hudInsetTop = t;
+    this.hudInsetBottom = b;
+    this.handleResize();
+  }
+
   public zoomBy(delta: number): void {
     this.frustumSize = Math.max(5.5, Math.min(24, this.frustumSize + delta));
     this.handleResize();
@@ -668,6 +680,10 @@ export class DungeonRenderer {
     this.camera.right = (this.frustumSize * aspect) / 2;
     this.camera.top = this.frustumSize / 2;
     this.camera.bottom = -this.frustumSize / 2;
+    // shift the picture so the camera's target (the hero) lands mid-way between the top and bottom HUD
+    const offY = Math.max(-h * 0.15, Math.min(h * 0.15, (this.hudInsetBottom - this.hudInsetTop) / 2));
+    if (Math.abs(offY) >= 2) this.camera.setViewOffset(w, h, 0, Math.round(offY), w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
@@ -1319,8 +1335,9 @@ export class DungeonRenderer {
       for (let i = 0; i < this.wallCoords.length; i++) {
         const { x, y, idx } = this.wallCoords[i];
         const cell = floor.tiles[idx];
-        // Show wall if explored OR adjacent to an explored tile
-        const known = cell.explored || this.hasExploredNeighbor(floor, x, y);
+        // Show a wall only where it borders explored open floor: walls deep in unseen rock made the first view a
+        // field of dark slabs (#2587)
+        const known = this.hasExploredOpenNeighbor(floor, x, y);
         if (!known) {
           this.tmpObj.position.set(x, -10, y);
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
@@ -1441,6 +1458,20 @@ export class DungeonRenderer {
 
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
     this.rebuildProps(floor);
+  }
+
+  private hasExploredOpenNeighbor(floor: DungeonFloor, x: number, y: number): boolean {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= floor.width || ny >= floor.height) continue;
+        const t = floor.tiles[ny * floor.width + nx];
+        if (t.explored && t.type !== TileType.Wall && t.type !== TileType.DoorSecret) return true;
+      }
+    }
+    return false;
   }
 
   private hasExploredNeighbor(floor: DungeonFloor, x: number, y: number): boolean {

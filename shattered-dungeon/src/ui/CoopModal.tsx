@@ -199,7 +199,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     value={lobby.settings.maxDepth}
                     onChange={(e) => client.updateSettings({ maxDepth: Number(e.target.value) })}
                   >
-                    <option value={5}>5 (Sewers)</option>
+                    <option value={5}>5 (Sunken Cisterns)</option>
                     <option value={25}>25 (Full)</option>
                   </select>
                 </label>

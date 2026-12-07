@@ -153,6 +153,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [showEndModal, setShowEndModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
+  // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
+  // the tip card above it, and on small screens the minimap folds into a button.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const hudBottomRef = useRef<HTMLDivElement | null>(null);
+  const layoutObserverRef = useRef<ResizeObserver | null>(null);
+  const [rootSize, setRootSize] = useState<{ w: number; h: number }>({ w: 1280, h: 800 });
+  const [mapOpen, setMapOpen] = useState(false);
+  const tipOpenRef = useRef(false);
   const [hpFlash, setHpFlash] = useState(false);
   const prevHpRef = useRef<number | null>(null);
   const [tipIndex, setTipIndex] = useState<number>(() => {
@@ -772,6 +780,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (!eng) return;
 
       if (e.key === 'Escape') {
+        if (tipOpenRef.current) {
+          setTipIndex(-1);
+          try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
+        }
+        setMapOpen(false);
         setModal('none');
         setTargetMode(null);
         stopAutoWalk();
@@ -1039,11 +1052,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if ((cell?.visible || boss.alerted) && !seenBossesRef.current.has(key)) {
           seenBossesRef.current.add(key);
           const BOSS_TITLES: Record<string, string> = {
-            goo: 'Blight of the Sewers',
-            tengu: 'Master of the Prison',
-            dm300: 'Ancient Dwarven Construct',
-            dwarf_king: 'Undead Sovereign of the Metropolis',
-            yog_dzewa: 'Old God of the Demon Halls',
+            goo: 'Blight of the Sunken Cisterns',
+            tengu: 'Master of the Iron Gaol',
+            dm300: 'Ancient Construct of the Crystal Warren',
+            dwarf_king: 'Undying Ruler of the Gilded Underhold',
+            yog_dzewa: 'Burning Heart of the Ashen Sanctum',
           };
           setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian' });
           audioRef.current?.playBossIntro();
@@ -1167,6 +1180,48 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     { title: '⬇️ Descend Deeper', body: 'Find the cyan Stairs Down (▼ on minimap) and press Enter to reach Floor 2.' },
   ];
 
+  // Track the root's size (auto HUD zoom) and the bottom bar's height (tip card sits above it).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const r = root.getBoundingClientRect();
+      setRootSize((old) => (Math.abs(old.w - r.width) < 2 && Math.abs(old.h - r.height) < 2 ? old : { w: r.width, h: r.height }));
+      const bar = hudBottomRef.current;
+      if (bar) root.style.setProperty('--spd-bottom-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
+      // keep the hero centred in the space the HUD leaves free
+      const top = hudTopRef.current;
+      const topCover = top ? top.getBoundingClientRect().bottom - r.top : 0;
+      const bottomCover = bar ? r.bottom - bar.getBoundingClientRect().top : 0;
+      rendererRef.current?.setHudInsets(topCover, bottomCover);
+    });
+    ro.observe(root);
+    if (hudBottomRef.current) ro.observe(hudBottomRef.current);
+    if (hudTopRef.current) ro.observe(hudTopRef.current);
+    layoutObserverRef.current = ro;
+    return () => {
+      ro.disconnect();
+      layoutObserverRef.current = null;
+    };
+  }, []);
+  const hudTopRef = useRef<HTMLDivElement | null>(null);
+  const setHudTopEl = useCallback((el: HTMLDivElement | null) => {
+    if (hudTopRef.current && hudTopRef.current !== el) layoutObserverRef.current?.unobserve(hudTopRef.current);
+    hudTopRef.current = el;
+    if (el) layoutObserverRef.current?.observe(el);
+  }, []);
+  const setHudBottomEl = useCallback((el: HTMLDivElement | null) => {
+    if (hudBottomRef.current && hudBottomRef.current !== el) layoutObserverRef.current?.unobserve(hudBottomRef.current);
+    hudBottomRef.current = el;
+    if (el) layoutObserverRef.current?.observe(el);
+  }, []);
+
+  // Small screens (portrait under 600px wide, or landscape under 500px tall) fold the minimap into a button.
+  const compactHud = rootSize.w < 600 || rootSize.h < 500;
+  // Bigger screens get a bigger HUD: 1 up to ~1400x820, growing to 1.6x on 2560x1440; the UI scale setting multiplies it.
+  const autoHudZoom = compactHud ? 1 : Math.max(1, Math.min(1.6, Math.min(rootSize.w / 1400, rootSize.h / 820)));
+  const hudZoom = Math.round(autoHudZoom * ((prefs.uiScale || 100) / 100) * 100) / 100;
+
   const dismissTips = () => {
     setTipIndex(-1);
     try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
@@ -1174,8 +1229,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   return (
     <div
-      className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''}`}
-      style={{ ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}` }}
+      ref={rootRef}
+      className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''}`}
+      style={{
+        ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
+        ['--spd-hud-zoom' as string]: `${hudZoom}`,
+      }}
     >
       <div ref={viewportRef} className="spd-viewport" />
 
@@ -1239,8 +1298,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && (
-        <div className="spd-tip-card">
+      {(tipOpenRef.current = Boolean(state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
+        <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
             <span className="spd-hint-line">{tipIndex + 1}/{FIRST_FLOOR_TIPS.length}</span>
@@ -1415,7 +1474,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* TOP HUD */}
       {eng && state && hero && floor && (
-        <div className="spd-hud-top">
+        <div ref={setHudTopEl} className="spd-hud-top">
           <div className={`spd-card spd-hero-panel ${isLowHp ? 'spd-low-hp-pulse' : ''}`}>
             <div className="spd-portrait" title="Character Stats, Talents & Subclass" onClick={() => setModal('hero')}>
               {classDef.icon}
@@ -1529,7 +1588,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
           <div className="spd-right-col">
             <div className="spd-card spd-floor-badge">
-              <span>{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/{state.config.maxDepth}</span>
+              <span className="spd-floor-name">{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/{state.config.maxDepth}</span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
                   {FLOOR_MODIFIER_META[floor.modifier].icon} {FLOOR_MODIFIER_META[floor.modifier].name}
@@ -1541,8 +1600,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {state.ascending && <span style={{ color: '#facc15' }}>✨ ASCENDING</span>}
               <span className="spd-hint-line">T{state.turn}</span>
             </div>
-            <div className="spd-card spd-minimap-wrap">
+            <div className="spd-card spd-minimap-wrap" onClick={compactHud ? () => setMapOpen(false) : undefined}>
               <Minimap
+                size={compactHud ? Math.min(260, Math.round(Math.min(rootSize.w, rootSize.h) * 0.62)) : 150}
                 floor={floor}
                 hero={hero}
                 allies={
@@ -1558,11 +1618,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               />
             </div>
             <div className="spd-cam-bar">
-              <button className="spd-btn" title="Rotate Left (Q)" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺</button>
-              <button className="spd-btn" title="Recenter Camera (C)" onClick={() => rendererRef.current?.recenter()}>◎</button>
-              <button className="spd-btn" title="Rotate Right (E)" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻</button>
+              <button
+                className={`spd-btn spd-map-toggle ${mapOpen ? 'spd-btn-accent' : ''}`}
+                title="Map"
+                aria-label="Map"
+                aria-expanded={mapOpen}
+                onClick={() => setMapOpen((v) => !v)}
+              >
+                🗺️
+              </button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺</button>
+              <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}>◎</button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻</button>
               <button
                 className="spd-btn"
+                aria-label={muted ? 'Sound off' : 'Sound on'}
                 title="Toggle Sound"
                 onClick={() => {
                   const next = !muted;
@@ -1575,6 +1645,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <button
                 className="spd-btn"
                 title="Graphics, Audio & Controls"
+                aria-label="Settings"
                 onClick={() => setModal('settings')}
               >
                 ⚙️
@@ -1586,7 +1657,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* BOTTOM HUD */}
       {eng && state && hero && (
-        <div className={`spd-hud-bottom ${hpFlash ? 'spd-hp-damage-flash' : ''}`}>
+        <div ref={setHudBottomEl} className={`spd-hud-bottom ${hpFlash ? 'spd-hp-damage-flash' : ''}`}>
           <div
             ref={logBoxRef}
             className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : ''}`}
@@ -1633,7 +1704,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     🤝 Trade
                   </button>
                 )}
-              {onStairs && (
+              {onStairs && !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) && (
                 <button
                   className="spd-btn spd-btn-accent"
                   onClick={() => {
@@ -1752,37 +1823,41 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <button
                 className="spd-btn"
                 title="Wait 1 turn (Space)"
+                aria-label="Wait"
                 onClick={() => {
                   dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
                 }}
               >
-                ⏳ Wait <kbd className="spd-keycap">␣</kbd>
+                <span className="spd-btn-icon" aria-hidden="true">⏳</span><span className="spd-btn-label">Wait</span> <kbd className="spd-keycap">␣</kbd>
               </button>
               <button
                 className="spd-btn"
                 title="Search for secret doors, traps & mimics (F)"
+                aria-label="Search"
                 onClick={() => {
                   eng.searchArea();
                   syncAndSave();
                 }}
               >
-                🔍 Search <kbd className="spd-keycap">F</kbd>
+                <span className="spd-btn-icon" aria-hidden="true">🔍</span><span className="spd-btn-label">Search</span> <kbd className="spd-keycap">F</kbd>
               </button>
               {!coopState && (
                 <button
-                  className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
+                  className={`spd-btn spd-wide-only ${hero.sneaking ? 'spd-btn-accent' : ''}`}
+                  aria-label="Sneak"
                   title="Toggle Stealth / Sneak mode — silent footsteps (Z)"
                   onClick={() => {
                     eng.toggleSneak();
                     syncAndSave();
                   }}
                 >
-                  🥷 {hero.sneaking ? 'Sneaking' : 'Sneak'} <kbd className="spd-keycap">Z</kbd>
+                  <span className="spd-btn-icon" aria-hidden="true">🥷</span><span className="spd-btn-label">{hero.sneaking ? 'Sneaking' : 'Sneak'}</span> <kbd className="spd-keycap">Z</kbd>
                 </button>
               )}
               <button
                 className="spd-btn"
                 title="Auto-explore until danger or loot (X)"
+                aria-label="Explore"
                 onClick={() => {
                   const target = eng.findAutoExploreTarget();
                   if (!target) return;
@@ -1790,17 +1865,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   if (path.length > 0) startAutoWalk(path);
                 }}
               >
-                🧭 Explore <kbd className="spd-keycap">X</kbd>
+                <span className="spd-btn-icon" aria-hidden="true">🧭</span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
               </button>
-              <button className="spd-btn spd-btn-accent" title="Inventory (I)" onClick={() => setModal('inventory')}>
-                🎒 Bag ({hero.inventory.length}) <kbd className="spd-keycap">I</kbd>
+              <button className="spd-btn spd-btn-accent" title="Inventory (I)" aria-label={`Bag, ${hero.inventory.length} items`} onClick={() => setModal('inventory')}>
+                <span className="spd-btn-icon" aria-hidden="true">🎒</span><span className="spd-btn-label">Bag ({hero.inventory.length})</span> <kbd className="spd-keycap">I</kbd>
               </button>
               <button
                 className={`spd-btn ${menuOpen ? 'spd-btn-accent' : ''}`}
                 title="More actions (Rest, Co-op, Class, Journal, Shortcuts, Settings)"
+                aria-label="Menu"
+                aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
               >
-                ⋯ Menu
+                <span className="spd-btn-icon" aria-hidden="true">⋯</span><span className="spd-btn-label">Menu</span>
               </button>
 
               {menuOpen && (
@@ -1825,6 +1902,24 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   >
                     👥 {coopState ? `Co-op (${coopState.heroOrder.length})` : 'Co-op Multiplayer'}
                   </button>
+                  {compactHud && (
+                    <>
+                      <button className="spd-btn" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺ Rotate View Left</button>
+                      <button className="spd-btn" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻ Rotate View Right</button>
+                      <button className="spd-btn" onClick={() => rendererRef.current?.recenter()}>◎ Recenter Camera</button>
+                    </>
+                  )}
+                  {compactHud && !coopState && (
+                    <button
+                      className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
+                      onClick={() => {
+                        eng.toggleSneak();
+                        syncAndSave();
+                      }}
+                    >
+                      🥷 {hero.sneaking ? 'Stop Sneaking' : 'Sneak'} (Z)
+                    </button>
+                  )}
                   <button className="spd-btn" onClick={() => setModal('classSelect')}>
                     {classDef.icon} Switch Class
                   </button>
@@ -1895,6 +1990,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     key={idx}
                     className="spd-btn spd-quickslot"
                     title={`[${idx + 1}] ${dispName}`}
+                    aria-label={`Quickslot ${idx + 1}: ${dispName}`}
                     onClick={() => {
                       if (it.category === 'thrown') {
                         setTargetMode({ kind: 'throw', itemId: it.id });
@@ -1916,7 +2012,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   >
                     <span className="spd-qs-key">{idx + 1}</span>
                     <ItemIcon item={it} displayColor={dispColor} size={18} />
-                    <span>{dispName.length > 13 ? `${dispName.slice(0, 12)}…` : dispName}</span>
+                    <span className="spd-qs-name">{dispName}</span>
                     {it.quantity > 1 && <span className="spd-qs-count">×{it.quantity}</span>}
                     {it.maxCharges && it.templateId !== 'spirit_bow' && (
                       <span className="spd-qs-count" style={{ color: '#7dd3fc' }}>

@@ -714,7 +714,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 8,
     value: 150,
     color: '#64748b',
-    description: 'Overlapping metal scales offering formidable protection in the Caves and Metropolis.',
+    description: 'Overlapping metal scales offering formidable protection in the Crystal Warren and Gilded Underhold.',
   },
   plate_armor: {
     templateId: 'plate_armor',
@@ -1514,7 +1514,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#991b1b',
     accentColor: '#f97316',
     scale: 1.24,
-    description: 'Master assassin of the Prison. Throws shurikens, teleports across the arena, and hurls incendiary bombs.',
+    description: 'Master assassin of the Iron Gaol. Throws shurikens, teleports across the arena, and hurls incendiary bombs.',
   },
   // ---- CAVES (Floors 11–15) ----
   bat: {

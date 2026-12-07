@@ -7,11 +7,45 @@ interface MinimapProps {
   allies?: { x: number; y: number; color: string; dead?: boolean }[];
   version: number;
   onNavigate?: (x: number, y: number) => void;
+  /** CSS size of the square map box (#2587: the map zooms to the explored area so it fills this box). */
+  size?: number;
 }
 
-export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate }) => {
+/** The explored part of the floor (plus a margin), as a square-ish window of at least 10 tiles. */
+function exploredView(floor: DungeonFloor) {
+  let x0 = floor.width, y0 = floor.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < floor.height; y++) {
+    for (let x = 0; x < floor.width; x++) {
+      if (!floor.tiles[y * floor.width + x].explored) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return { x: 0, y: 0, w: floor.width, h: floor.height };
+  const pad = 2;
+  x0 -= pad; y0 -= pad; x1 += pad + 1; y1 += pad + 1;
+  const grow = (a: number, b: number, min: number, max: number) => {
+    let lo = a, hi = b;
+    if (hi - lo < min) {
+      const extra = min - (hi - lo);
+      lo -= Math.floor(extra / 2);
+      hi += Math.ceil(extra / 2);
+    }
+    if (lo < 0) { hi -= lo; lo = 0; }
+    if (hi > max) { lo -= hi - max; hi = max; }
+    return [Math.max(0, lo), Math.min(max, hi)];
+  };
+  const [ax, bx] = grow(x0, x1, 10, floor.width);
+  const [ay, by] = grow(y0, y1, 10, floor.height);
+  return { x: ax, y: ay, w: bx - ax, h: by - ay };
+}
+
+export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 150 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
+  const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -19,12 +53,22 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // Draw in 5px-per-tile units, scaled so the explored window fills the box (#2587).
     const scale = 5;
-    canvas.width = floor.width * scale;
-    canvas.height = floor.height * scale;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const px = Math.round(size * dpr);
+    canvas.width = px;
+    canvas.height = px;
+    const view = exploredView(floor);
+    const k = px / (Math.max(view.w, view.h) * scale);
+    const ox = (px - view.w * scale * k) / 2 - view.x * scale * k;
+    const oy = (px - view.h * scale * k) / 2 - view.y * scale * k;
+    viewRef.current = { k, ox, oy };
 
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#090b0f';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(k, 0, 0, k, ox, oy);
 
     const hasUnexploredNeighbor = (x: number, y: number) => {
       for (let dy = -1; dy <= 1; dy++) {
@@ -216,15 +260,17 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1;
     ctx.strokeRect(hero.x * scale, hero.y * scale, scale, scale);
-  }, [floor, hero.x, hero.y, allies, version]);
+  }, [floor, hero.x, hero.y, allies, version, size]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onNavigate || !canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const rx = (e.clientX - rect.left) / rect.width;
-    const ry = (e.clientY - rect.top) / rect.height;
-    const tx = Math.floor(rx * floor.width);
-    const ty = Math.floor(ry * floor.height);
+    const cv = canvasRef.current;
+    const rect = cv.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * cv.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * cv.height;
+    const { k, ox, oy } = viewRef.current;
+    const tx = Math.floor((cx - ox) / (k * 5));
+    const ty = Math.floor((cy - oy) / (k * 5));
     if (tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height) {
       if (floor.tiles[ty * floor.width + tx]?.explored) {
         onNavigate(tx, ty);
@@ -239,8 +285,8 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
         onClick={handleCanvasClick}
         title="Click any explored tile on the minimap to auto-walk there"
         style={{
-          width: 140,
-          height: 140,
+          width: size,
+          height: size,
           imageRendering: 'pixelated',
           display: 'block',
           borderRadius: 4,
@@ -254,21 +300,23 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
           setShowLegend((v) => !v);
         }}
         title="Toggle minimap legend"
+        aria-label="Minimap legend"
+        className="spd-mm-legend-btn"
         style={{
           position: 'absolute',
           top: 3,
           right: 3,
-          width: 18,
-          height: 18,
+          width: 24,
+          height: 24,
           borderRadius: 4,
           border: '1px solid #57534e',
           background: 'rgba(15, 23, 42, 0.85)',
           color: '#e2e8f0',
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 800,
           cursor: 'pointer',
           padding: 0,
-          lineHeight: '16px',
+          lineHeight: '22px',
         }}
       >
         ?
@@ -281,7 +329,7 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
             background: 'rgba(12, 14, 18, 0.94)',
             border: '1px solid #44403c',
             borderRadius: 4,
-            fontSize: 10,
+            fontSize: 12,
             color: '#d6d3d1',
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',

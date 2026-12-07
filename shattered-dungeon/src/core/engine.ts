@@ -189,7 +189,7 @@ export class GameEngine {
     this.initSchedulerForFloor(floor1);
     this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
-    this.addLog(`You descend into the Sewers as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
+    this.addLog(`You descend into the ${REGION_META.sewers.name} as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
     this.addLog(classDef.tagline, 'info');
     if (asc > 0) {
       const aDef = ASCENSION_DEFS[Math.min(5, asc)];
@@ -3084,7 +3084,7 @@ export class GameEngine {
         ghoul.alerted = true;
         floor.enemies.push(ghoul);
         this.scheduler.add(ghoul.id, this.state.time + 1);
-        this.addLog('The King of Dwarves summons an undead Dwarven Ghoul!', 'boss');
+        this.addLog(`${enemy.name} summons a ${ghoul.name}!`, 'boss');
       }
     }
 
