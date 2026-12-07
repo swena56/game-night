@@ -55,8 +55,44 @@ import {
 } from './environment';
 import { getEnemyIntentLabel, isShieldFacing, propagateNoise, runEnemyTurn } from './ai';
 
-const SAVE_VERSION = 1;
+export const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
+
+/** A saved run that can't be restored (damaged, or written by a newer build). */
+export class SaveLoadError extends Error {}
+
+/**
+ * Bring a stored run up to the current save format, or throw SaveLoadError when it isn't a usable run.
+ * Add a step here (and bump SAVE_VERSION) whenever GameState changes shape: `if (v < 2) { ...; v = 2; }`.
+ */
+export function migrateSaveState(raw: unknown): GameState {
+  if (!raw || typeof raw !== 'object') throw new SaveLoadError('Save is empty.');
+  const s = raw as Partial<GameState> & Record<string, unknown>;
+  const v = typeof s.version === 'number' ? s.version : 1;
+  if (v > SAVE_VERSION) throw new SaveLoadError(`Save is from a newer version (${v}).`);
+  const cfg = s.config as GameState['config'] | undefined;
+  if (!cfg || typeof cfg.seed !== 'string' || typeof cfg.heroClass !== 'string') throw new SaveLoadError('Save has no run settings.');
+  const hero = s.hero as GameState['hero'] | undefined;
+  if (!hero || typeof hero.hp !== 'number' || typeof hero.x !== 'number' || !Array.isArray(hero.inventory)) {
+    throw new SaveLoadError('Save has no hero.');
+  }
+  const depth = s.currentDepth;
+  const floors = s.floors as GameState['floors'] | undefined;
+  if (typeof depth !== 'number' || !floors || !floors[depth] || !Array.isArray(floors[depth].tiles)) {
+    throw new SaveLoadError('Save is missing the current floor.');
+  }
+  if (s.status !== 'playing' && s.status !== 'victory' && s.status !== 'dead') throw new SaveLoadError('Save has no run status.');
+  // Fields added after version 1 shipped: fill the defaults older saves lack
+  s.log = Array.isArray(s.log) ? s.log : [];
+  s.scheduler = Array.isArray(s.scheduler) ? s.scheduler : [];
+  s.identifiedTemplates = Array.isArray(s.identifiedTemplates) ? s.identifiedTemplates : [];
+  s.discoveredEnemies = Array.isArray(s.discoveredEnemies) ? s.discoveredEnemies : [];
+  s.visitedRegions = Array.isArray(s.visitedRegions) ? s.visitedRegions : ['sewers'];
+  s.itemNotes = s.itemNotes && typeof s.itemNotes === 'object' ? s.itemNotes : {};
+  s.partialClues = s.partialClues && typeof s.partialClues === 'object' ? s.partialClues : {};
+  s.version = SAVE_VERSION;
+  return s as GameState;
+}
 
 /** Damage sources the early-floor save covers (#2589 item 2): ticks and clouds, not hits. */
 const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'fire']);
@@ -226,8 +262,10 @@ export class GameEngine {
     });
   }
 
+  /** Restore a run; throws SaveLoadError when the save can't be used (see migrateSaveState). */
   static fromState(saved: GameState): GameEngine {
-    return new GameEngine(saved.config, saved);
+    const state = migrateSaveState(saved);
+    return new GameEngine(state.config, state);
   }
 
   exportState(): GameState {

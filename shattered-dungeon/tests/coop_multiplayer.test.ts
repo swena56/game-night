@@ -6,6 +6,7 @@ import { io as ioClient } from 'socket.io-client';
 import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { createCoopServer } from '../server/index';
+import { CoopRoomManager } from '../server/roomManager';
 
 function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettings {
   return {
@@ -135,6 +136,7 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
         c2.emit('join_room', { code, playerId: 'p2', name: 'Bob', spectator: false }, res)
       );
       expect(joinRes.ok).toBe(true);
+      expect(typeof joinRes.seatToken).toBe('string');
       c2.emit('select_hero', 'mage');
       c2.emit('set_ready', true);
 
@@ -168,22 +170,102 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       expect(ping.kind).toBe('danger');
       expect(ping.senderName).toBe('Alice');
 
-      // 7. Disconnect & Reconnect Bob to his exact hero
+      // 7. Disconnect & Reconnect Bob to his exact hero (with the seat token he was given)
       c2.disconnect();
       await new Promise((r) => setTimeout(r, 80));
       const c2Re = ioClient(url, { transports: ['websocket'] });
       await new Promise<void>((res) => c2Re.on('connect', () => res()));
+
+      // 7a. Someone else claiming Bob's playerId without his token is turned away
+      const hijack: any = await new Promise((res) =>
+        c2Re.emit('join_room', { code, playerId: 'p2', name: 'Mallory' }, res)
+      );
+      expect(hijack.ok).toBe(false);
+
       const reRes: any = await new Promise((res) =>
-        c2Re.emit('join_room', { code, playerId: 'p2', name: 'Bob' }, res)
+        c2Re.emit('join_room', { code, playerId: 'p2', name: 'Bob', seatToken: joinRes.seatToken }, res)
       );
       expect(reRes.ok).toBe(true);
       expect(reRes.state.heroes['p2'].connected).toBe(true);
+
+      // 8. Junk commands are refused without throwing inside the server
+      for (const bad of [null, { type: 'nuke' }, { type: 'move', dx: 5, dy: 0 }, { type: 'throw_item', itemId: 'x', tx: 1.5, ty: 2 }]) {
+        const r: any = await new Promise((res) => c2Re.emit('command', { command: bad }, res));
+        expect(r.ok).toBe(false);
+      }
+      // ... and buying from the shop while nowhere near it is refused
+      const buy: any = await new Promise((res) => c2Re.emit('command', { command: { type: 'buy_shop', index: 0 } }, res));
+      expect(buy.ok).toBe(false);
       c2Re.disconnect();
     } finally {
       c1.disconnect();
       c2.disconnect();
       spec.disconnect();
       await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resumes a Game Night campaign from disk after a server restart instead of starting over', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-resume-'));
+    try {
+      const match = {
+        code: 'gn42',
+        seed: 'GN-RESUME-1',
+        difficulty: 'normal' as const,
+        maxDepth: 10,
+        roster: [
+          { playerId: 'a', name: 'Ann', heroClass: 'warrior' as const },
+          { playerId: 'b', name: 'Bo', heroClass: 'mage' as const },
+        ],
+        myPlayerId: 'a',
+        myName: 'Ann',
+      };
+      const m1 = new CoopRoomManager(tmpDir);
+      const { room } = m1.ensureGameNightMatch('sock1', match);
+      const tokenA = m1.seatToken(room, 'a');
+      for (let i = 0; i < 3; i++) expect(m1.handleCommand(room, 'a', { type: 'wait' }).ok).toBe(true);
+      room.engine!.state.sharedGold = 321; // a mark that only the saved campaign carries
+      m1.flushAll();
+      m1.persistCampaign(room);
+      const turnBefore = room.engine!.state.turnId;
+      expect(turnBefore).toBeGreaterThan(0);
+
+      // "restart": a fresh manager over the same save folder
+      const m2 = new CoopRoomManager(tmpDir);
+      const { room: back, packet } = m2.ensureGameNightMatch('sock2', { ...match, seatToken: tokenA });
+      expect(packet.turnId).toBe(turnBefore);
+      expect(back.engine!.state.sharedGold).toBe(321);
+      expect(back.players.get('b')?.connected).toBe(false);
+
+      // a different seed (a rematch) still starts fresh
+      const m3 = new CoopRoomManager(tmpDir);
+      const { packet: fresh } = m3.ensureGameNightMatch('sock3', { ...match, seed: 'GN-OTHER' });
+      expect(fresh.state.sharedGold).not.toBe(321);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('drops idle empty rooms from memory but keeps their save', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-evict-'));
+    try {
+      const m = new CoopRoomManager(tmpDir);
+      const { room } = m.ensureGameNightMatch('s1', {
+        code: 'IDLE',
+        seed: 'GN-IDLE',
+        difficulty: 'normal',
+        maxDepth: 10,
+        roster: [{ playerId: 'a', name: 'Ann', heroClass: 'rogue' }],
+        myPlayerId: 'a',
+        myName: 'Ann',
+      });
+      m.handleDisconnect('s1');
+      expect(m.evictIdleRooms(Date.now())).toEqual([]);
+      expect(m.evictIdleRooms(Date.now() + 31 * 60 * 1000)).toEqual(['IDLE']);
+      expect(m.roomCount()).toBe(0);
+      expect(m.hasSavedCampaign(room.code)).toBe(true);
+    } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

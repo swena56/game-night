@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import type { HeroClass } from '../src/core/types';
 import type { CoopRoomSettings, PingKind, PlayerCommand } from '../src/core/coopTypes';
-import { CoopRoomManager } from './roomManager';
+import { CoopRoomManager, isValidCommand } from './roomManager';
 
 export interface CoopServerHandle {
   port: number;
@@ -39,6 +39,35 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
 
   const socketRoom = new Map<string, { code: string; playerId: string }>();
 
+  /** Per-socket token buckets: commands allow auto-walk bursts, chat and pings are slower. */
+  const RATE = {
+    command: { cap: 40, perSec: 15 },
+    chat: { cap: 5, perSec: 1 },
+    ping: { cap: 6, perSec: 2 },
+    join: { cap: 6, perSec: 0.5 },
+  } as const;
+  type RateKind = keyof typeof RATE;
+  const buckets = new Map<string, Record<RateKind, { tokens: number; at: number }>>();
+  const allow = (socketId: string, kind: RateKind): boolean => {
+    let b = buckets.get(socketId);
+    const now = Date.now();
+    if (!b) {
+      b = {
+        command: { tokens: RATE.command.cap, at: now },
+        chat: { tokens: RATE.chat.cap, at: now },
+        ping: { tokens: RATE.ping.cap, at: now },
+        join: { tokens: RATE.join.cap, at: now },
+      };
+      buckets.set(socketId, b);
+    }
+    const s = b[kind];
+    s.tokens = Math.min(RATE[kind].cap, s.tokens + ((now - s.at) / 1000) * RATE[kind].perSec);
+    s.at = now;
+    if (s.tokens < 1) return false;
+    s.tokens -= 1;
+    return true;
+  };
+
   io.on('connection', (socket) => {
     socket.on(
       'ensure_game_night_match',
@@ -53,16 +82,21 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           myPlayerId: string;
           myName: string;
           spectator?: boolean;
+          seatToken?: string;
         },
         cb?: (res: unknown) => void
       ) => {
+        if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
         try {
+          if (!payload || typeof payload.code !== 'string' || typeof payload.myPlayerId !== 'string' || !Array.isArray(payload.roster)) {
+            throw new Error('Bad match request.');
+          }
           const { room, packet } = manager.ensureGameNightMatch(socket.id, payload);
           socket.join(room.code);
           socketRoom.set(socket.id, { code: room.code, playerId: payload.myPlayerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
           io.to(room.code).emit('state_update', packet);
-          cb?.({ ok: true, lobby: manager.getLobbyState(room), packet });
+          cb?.({ ok: true, lobby: manager.getLobbyState(room), packet, seatToken: manager.seatToken(room, payload.myPlayerId) });
         } catch (err) {
           cb?.({ ok: false, error: (err as Error).message });
         }
@@ -79,12 +113,19 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         payload: { playerId: string; name: string; settings?: Partial<CoopRoomSettings>; code?: string },
         cb?: (res: unknown) => void
       ) => {
+        if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
         try {
+          if (!payload || typeof payload.playerId !== 'string' || typeof payload.name !== 'string') throw new Error('Bad room request.');
           const room = manager.createRoom(socket.id, payload.playerId, payload.name, payload.settings, payload.code);
           socket.join(room.code);
           socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
-          cb?.({ ok: true, lobby: manager.getLobbyState(room), state: room.engine?.exportState() ?? null });
+          cb?.({
+            ok: true,
+            lobby: manager.getLobbyState(room),
+            state: room.engine?.exportState() ?? null,
+            seatToken: manager.seatToken(room, payload.playerId),
+          });
         } catch (err) {
           cb?.({ ok: false, error: (err as Error).message });
         }
@@ -94,11 +135,20 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     socket.on(
       'join_room',
       (
-        payload: { code: string; playerId: string; name: string; spectator?: boolean },
+        payload: { code: string; playerId: string; name: string; spectator?: boolean; seatToken?: string },
         cb?: (res: unknown) => void
       ) => {
+        if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
         try {
-          const room = manager.joinRoom(payload.code, socket.id, payload.playerId, payload.name, Boolean(payload.spectator));
+          if (!payload || typeof payload.code !== 'string' || typeof payload.playerId !== 'string') throw new Error('Bad join request.');
+          const room = manager.joinRoom(
+            payload.code,
+            socket.id,
+            payload.playerId,
+            String(payload.name ?? ''),
+            Boolean(payload.spectator),
+            payload.seatToken
+          );
           socket.join(room.code);
           socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
@@ -107,6 +157,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             lobby: manager.getLobbyState(room),
             state: room.engine?.exportState() ?? null,
             chat: room.chat,
+            seatToken: manager.seatToken(room, payload.playerId),
           });
         } catch (err) {
           cb?.({ ok: false, error: (err as Error).message });
@@ -182,27 +233,36 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         payload: { command: PlayerCommand; confirm?: boolean; expectedTurnId?: number },
         cb?: (res: unknown) => void
       ) => {
+        const reply = typeof cb === 'function' ? cb : () => {};
         const meta = socketRoom.get(socket.id);
-        if (!meta) return cb?.({ ok: false, error: 'Not in a room.' });
+        if (!meta) return reply({ ok: false, error: 'Not in a room.' });
+        if (!allow(socket.id, 'command')) return reply({ ok: false, error: 'Too many actions, slow down.' });
         const room = manager.getRoom(meta.code);
-        if (!room) return cb?.({ ok: false, error: 'Room not found.' });
-        const res = manager.handleCommand(room, meta.playerId, payload.command, {
-          confirm: payload.confirm,
-          expectedTurnId: payload.expectedTurnId,
-        });
-        if (res.ok && res.packet) {
-          io.to(room.code).emit('state_update', res.packet);
-          if (room.phase === 'over') {
-            io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+        if (!room) return reply({ ok: false, error: 'Room not found.' });
+        if (!payload || !isValidCommand(payload.command)) return reply({ ok: false, error: 'Unknown action.' });
+        try {
+          const res = manager.handleCommand(room, meta.playerId, payload.command, {
+            confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
+            expectedTurnId: Number.isInteger(payload.expectedTurnId) ? payload.expectedTurnId : undefined,
+          });
+          if (res.ok && res.packet) {
+            io.to(room.code).emit('state_update', res.packet);
+            if (room.phase === 'over') {
+              io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+            }
           }
+          reply({ ok: res.ok, error: res.error });
+        } catch (err) {
+          console.error(`[coop] command ${payload.command.type} in ${room.code} failed:`, err);
+          reply({ ok: false, error: 'That action failed on the server.' });
         }
-        cb?.({ ok: res.ok, error: res.error });
       }
     );
 
     socket.on('ping_map', (payload: { kind: PingKind; x: number; y: number }) => {
       const meta = socketRoom.get(socket.id);
-      if (!meta) return;
+      if (!meta || !allow(socket.id, 'ping')) return;
+      if (!payload || typeof payload.kind !== 'string' || !Number.isInteger(payload.x) || !Number.isInteger(payload.y)) return;
       const room = manager.getRoom(meta.code);
       if (!room) return;
       const ping = manager.addPing(room, meta.playerId, payload.kind, payload.x, payload.y);
@@ -211,7 +271,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
 
     socket.on('chat', (text: string) => {
       const meta = socketRoom.get(socket.id);
-      if (!meta) return;
+      if (!meta || typeof text !== 'string' || !allow(socket.id, 'chat')) return;
       const room = manager.getRoom(meta.code);
       if (!room) return;
       const msg = manager.addChat(room, meta.playerId, text);
@@ -220,6 +280,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
 
     socket.on('disconnect', () => {
       socketRoom.delete(socket.id);
+      buckets.delete(socket.id);
       const room = manager.handleDisconnect(socket.id);
       if (room) {
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
@@ -235,7 +296,9 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   });
 
   // Authoritative combat turn timer tick (every 500ms)
+  let evictTick = 0;
   const timer = setInterval(() => {
+    if (++evictTick % 120 === 0) manager.evictIdleRooms(); // about once a minute
     const resolved = manager.tickTurnTimers();
     for (const { room, packet } of resolved) {
       io.to(room.code).emit('state_update', packet);
@@ -259,6 +322,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     manager,
     async close() {
       clearInterval(timer);
+      manager.flushAll();
       await new Promise<void>((resolve) => io.close(() => resolve()));
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },
@@ -274,5 +338,12 @@ const isDirect =
 if (isDirect) {
   createCoopServer().then((srv) => {
     console.log(`Shattered Dungeon Co-op Server running on port ${srv.port}`);
+    // Write pending campaign saves before a restart or container stop
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+      process.once(sig, () => {
+        srv.manager.flushAll();
+        process.exit(0);
+      });
+    }
   });
 }

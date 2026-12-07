@@ -35,12 +35,45 @@ export function defaultCoopServerUrl(): string {
   return `http://${host}:8001`;
 }
 
+/** Room codes as the server stores them. */
+function normCode(code: string, max = 8): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, max);
+}
+
 export class CoopClient {
   private socket: Socket | null = null;
   public readonly playerId: string;
+  /** Seat tokens the server handed us, per room; kept in localStorage so a reload can retake the hero. */
+  private seatTokens = new Map<string, string>();
 
   constructor(playerId?: string) {
     this.playerId = playerId ?? getOrCreatePlayerId();
+  }
+
+  private seatKey(code: string, playerId: string): string {
+    return `spd_seat_${normCode(code)}_${playerId}`;
+  }
+
+  private getSeatToken(code: string, playerId: string): string | undefined {
+    const key = this.seatKey(code, playerId);
+    const mem = this.seatTokens.get(key);
+    if (mem) return mem;
+    try {
+      return localStorage.getItem(key) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private rememberSeat(code: string | undefined, playerId: string, token: unknown): void {
+    if (!code || typeof token !== 'string' || !token) return;
+    const key = this.seatKey(code, playerId);
+    this.seatTokens.set(key, token);
+    try {
+      localStorage.setItem(key, token);
+    } catch {
+      /* private mode: the in-memory copy still covers reconnects this session */
+    }
   }
 
   public connect(
@@ -97,7 +130,10 @@ export class CoopClient {
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('create_room', { playerId: this.playerId, name, settings, code }, resolve);
+      this.socket.emit('create_room', { playerId: this.playerId, name, settings, code }, (res: any) => {
+        this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+        resolve(res);
+      });
     });
   }
 
@@ -108,7 +144,11 @@ export class CoopClient {
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; chat?: ChatMessage[]; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('join_room', { code, playerId: this.playerId, name, spectator }, resolve);
+      const seatToken = this.getSeatToken(code, this.playerId);
+      this.socket.emit('join_room', { code, playerId: this.playerId, name, spectator, seatToken }, (res: any) => {
+        this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+        resolve(res);
+      });
     });
   }
 
@@ -145,7 +185,11 @@ export class CoopClient {
   }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('ensure_game_night_match', payload, resolve);
+      const seatToken = this.getSeatToken(payload.code, payload.myPlayerId);
+      this.socket.emit('ensure_game_night_match', { ...payload, seatToken }, (res: any) => {
+        this.rememberSeat(res?.lobby?.roomCode, payload.myPlayerId, res?.seatToken);
+        resolve(res);
+      });
     });
   }
 

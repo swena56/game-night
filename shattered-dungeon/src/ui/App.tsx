@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GameEngine } from '../core/engine';
+import { GameEngine, SAVE_VERSION } from '../core/engine';
+import { isDebugHost } from './debugHost';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item } from '../core/types';
 import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
@@ -24,6 +25,7 @@ import {
   loadPrefs,
   loadRunHistory,
   loadUnlockedAchievements,
+  quarantineSave,
   saveBonesCache,
   saveDailyScore,
   saveGameSlot,
@@ -204,7 +206,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const projectCoopToMirror = useCallback((cs: CoopGameState, myId: string): GameState => {
     const myHero = cs.heroes[myId] ?? cs.heroes[cs.heroOrder[0]];
     return {
-      version: cs.version,
+      version: SAVE_VERSION, // a solo-shaped mirror, so it carries the solo save version
       config: {
         seed: cs.settings.seed,
         difficulty: cs.settings.difficulty,
@@ -439,6 +441,45 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setPreviewPath([]);
   }, []);
 
+  // Autosave is debounced: a burst of steps (auto-walk, auto-explore) writes once, not every tile.
+  const saveTimerRef = useRef<number | null>(null);
+  const saveFailedRef = useRef(false);
+  const flushSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const engine = engineRef.current;
+    if (!engine || engine.state.status !== 'playing') return;
+    saveGameSlot(roomSlotKey, engine.exportState())
+      .then((ok) => {
+        if (!ok && !saveFailedRef.current) {
+          saveFailedRef.current = true;
+          setToastMsg({ text: '⚠️ Could not save your run (storage full or blocked). Progress may be lost if you close the page.', tone: 'danger' });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('⚠️ Could not save') ? null : cur)), 6000);
+        } else if (ok && saveFailedRef.current) {
+          saveFailedRef.current = false;
+        }
+      })
+      .catch(() => {});
+  }, [roomSlotKey]);
+  const scheduleSave = useCallback(() => {
+    if (saveTimerRef.current !== null) return;
+    saveTimerRef.current = window.setTimeout(flushSave, 400);
+  }, [flushSave]);
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushSave();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushSave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushSave);
+      flushSave();
+    };
+  }, [flushSave]);
+
   const syncAndSave = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -473,7 +514,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
 
     if (engine.state.status === 'playing') {
-      saveGameSlot(roomSlotKey, engine.exportState()).catch(() => {});
+      scheduleSave();
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
@@ -544,7 +585,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         cause: engine.state.causeOfDeath,
       });
     }
-  }, [roomSlotKey, onSyncProgress, onFinishRun]);
+  }, [roomSlotKey, onSyncProgress, onFinishRun, scheduleSave]);
 
   // Initialize engine, renderer, and audio once
   useEffect(() => {
@@ -565,12 +606,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // Check for saved run matching this room/slot & seed
     loadGameSlot(roomSlotKey)
       .then((saved) => {
-        if (saved && saved.config.seed === seed && saved.status === 'playing') {
+        if (!saved) return;
+        // A save for another seed or a finished run is simply not this run; anything else must restore
+        if (saved.config?.seed !== undefined && (saved.config.seed !== seed || saved.status !== 'playing')) return;
+        try {
           const restored = GameEngine.fromState(saved);
           engineRef.current = restored;
           rendererRef.current?.setEngine(restored);
           bindEngineAudio(restored, audio);
           forceRefresh();
+        } catch (err) {
+          console.warn('[shattered] saved run could not be restored, starting fresh', err);
+          quarantineSave(roomSlotKey, saved).catch(() => {});
+          setToastMsg({ text: '⚠️ Your saved run was damaged and could not be loaded, so a new run has started.', tone: 'danger' });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('saved run was damaged') ? null : cur)), 7000);
         }
       })
       .catch(() => {});
@@ -1181,6 +1230,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [tick, lastLogId]);
 
+  /** Ask before throwing away a run that has real progress; a fresh or finished run restarts straight away. */
+  const [abandonAsk, setAbandonAsk] = useState<{ className: string; depth: number; level: number; onOk: () => void } | null>(null);
+  const confirmAbandon = (onOk: () => void) => {
+    const e = engineRef.current;
+    const st = e?.state;
+    const invested = !!st && st.status === 'playing' && (st.currentDepth > 1 || st.turn > 30 || st.hero.level > 1);
+    if (!invested) {
+      onOk();
+      return;
+    }
+    setAbandonAsk({ className: HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? 'hero', depth: st.currentDepth, level: st.hero.level, onOk });
+  };
+
   const handleRestart = (
     newClass?: HeroClass,
     challenges?: ChallengeId[],
@@ -1295,9 +1357,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return pool.sort((a, b) => (b.level * 100 + (b.tier ?? 0) * 40 + b.value) - (a.level * 100 + (a.tier ?? 0) * 40 + a.value))[0];
   })();
 
-  const isDevDebug =
-    typeof window !== 'undefined' &&
-    (window.location.search.includes('debug=1') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const isDevDebug = isDebugHost();
 
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
@@ -2349,16 +2409,43 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
-          onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
+          onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed())) : undefined}
           onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic, bossRush);
+              confirmAbandon(() => handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic, bossRush));
             }
           }}
           onClose={() => setModal('none')}
         />
+      )}
+      {abandonAsk && (
+        <div className="spd-modal-backdrop spd-confirm-backdrop" data-testid="abandon-confirm">
+          <div className="spd-modal spd-confirm" role="alertdialog" aria-modal="true" aria-labelledby="spd-abandon-title">
+            <div className="spd-modal-head">
+              <h3 id="spd-abandon-title">Abandon this run?</h3>
+            </div>
+            <p className="spd-hint-line">
+              Your {abandonAsk.className} on floor {abandonAsk.depth} (level {abandonAsk.level}) will be lost. This can't be undone.
+            </p>
+            <div className="spd-confirm-actions">
+              <button className="spd-btn" autoFocus onClick={() => setAbandonAsk(null)}>
+                Keep playing
+              </button>
+              <button
+                className="spd-btn spd-btn-danger"
+                onClick={() => {
+                  const go = abandonAsk.onOk;
+                  setAbandonAsk(null);
+                  go();
+                }}
+              >
+                Abandon run
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {/* Party Boss Rush draft (#2589 item 6): each hero picks 1 of 3; the party moves on when everyone has */}
       {coopState && coopState.status === 'playing' && (() => {
@@ -2525,10 +2612,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onReplaySeed={
             coopState
               ? undefined
-              : (seed, cls) => {
-                  setModal('none');
-                  handleRestart((cls as HeroClass) ?? hero?.heroClass ?? 'warrior', [], seed);
-                }
+              : (seed, cls) =>
+                  confirmAbandon(() => {
+                    setModal('none');
+                    handleRestart((cls as HeroClass) ?? hero?.heroClass ?? 'warrior', [], seed);
+                  })
           }
         />
       )}
@@ -2561,7 +2649,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onClose={() => setModal('none')}
         />
       )}
-      {eng && modal === 'debug' && (
+      {eng && modal === 'debug' && isDevDebug && (
         <DebugModal engine={eng} onClose={() => setModal('none')} onRefresh={() => { syncAndSave(); forceRefresh(); }} />
       )}
 

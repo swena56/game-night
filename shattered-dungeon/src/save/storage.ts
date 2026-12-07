@@ -42,39 +42,94 @@ function openDB(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function saveGameSlot(slotKey: string, state: GameState): Promise<void> {
+/** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
+export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
+  const db = await openDB();
+  if (db) {
+    const ok = await new Promise<boolean>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_SAVES, 'readwrite');
+        tx.objectStore(STORE_SAVES).put(state, slotKey);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+    if (ok) return true;
+  }
+  try {
+    localStorage.setItem(`spd_save_${slotKey}`, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Move a save that failed to load out of the way (kept under `corrupt-<time>-<slot>` for a bug report)
+ * so the next launch starts clean instead of tripping over it again.
+ */
+export async function quarantineSave(slotKey: string, raw: unknown): Promise<void> {
+  const key = `corrupt-${Date.now()}-${slotKey}`;
   const db = await openDB();
   if (db) {
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_SAVES, 'readwrite');
-      tx.objectStore(STORE_SAVES).put(state, slotKey);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      try {
+        const tx = db.transaction(STORE_SAVES, 'readwrite');
+        const store = tx.objectStore(STORE_SAVES);
+        store.put(raw, key);
+        store.delete(slotKey);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
     });
     return;
   }
   try {
-    localStorage.setItem(`spd_save_${slotKey}`, JSON.stringify(state));
+    localStorage.setItem(`spd_save_${key}`, JSON.stringify(raw));
   } catch {
-    // ignore quota errors
+    /* no room for the copy: still drop the bad save */
+  }
+  try {
+    localStorage.removeItem(`spd_save_${slotKey}`);
+  } catch {
+    /* ignore */
   }
 }
 
 export async function loadGameSlot(slotKey: string): Promise<GameState | null> {
   const db = await openDB();
   if (db) {
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE_SAVES, 'readonly');
-      const req = tx.objectStore(STORE_SAVES).get(slotKey);
-      req.onsuccess = () => resolve((req.result as GameState) ?? null);
-      req.onerror = () => resolve(null);
+    const found = await new Promise<GameState | null>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_SAVES, 'readonly');
+        const req = tx.objectStore(STORE_SAVES).get(slotKey);
+        req.onsuccess = () => resolve((req.result as GameState) ?? null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
     });
+    if (found) return found;
   }
+  // localStorage also holds runs saved while IndexedDB was unavailable or full
+  const raw = (() => {
+    try {
+      return localStorage.getItem(`spd_save_${slotKey}`);
+    } catch {
+      return null;
+    }
+  })();
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(`spd_save_${slotKey}`);
-    return raw ? (JSON.parse(raw) as GameState) : null;
+    return JSON.parse(raw) as GameState;
   } catch {
-    return null;
+    // unreadable text: hand it back as-is so the caller's restore fails and quarantines it
+    return { corruptText: raw.slice(0, 2000) } as unknown as GameState;
   }
 }
 
@@ -87,8 +142,8 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
-    return;
   }
+  // also clear a localStorage copy (written when IndexedDB was unavailable or full)
   try {
     localStorage.removeItem(`spd_save_${slotKey}`);
   } catch {

@@ -214,6 +214,18 @@ export class CoopEngine {
     this.syncMeta();
   }
 
+  /** Furthest tile a throw or zap may target, so a client can't strike across the map. */
+  static readonly MAX_TARGET_RANGE = 12;
+
+  /** True when this hero stands in the floor's shop room (same rule as solo isInShop). */
+  public heroInShop(hero: CoopHero): boolean {
+    const floor = this.getFloor();
+    if (floor.shopItems.length === 0) return false;
+    const cell = getTile(floor, hero.x, hero.y);
+    if (!cell || cell.roomId < 0) return false;
+    return floor.rooms[cell.roomId]?.kind === 'shop';
+  }
+
   static fromState(saved: CoopGameState): CoopEngine {
     return new CoopEngine(saved.roomCode, saved.settings, [], saved);
   }
@@ -937,6 +949,7 @@ export class CoopEngine {
     }
     if (cmd.type === 'buy_shop') {
       const floor = this.getFloor();
+      if (!this.heroInShop(hero) || !Number.isInteger(cmd.index)) return false;
       const entry = floor.shopItems[cmd.index];
       if (!entry || this.state.sharedGold < entry.price) return false;
       this.state.sharedGold -= entry.price;
@@ -946,6 +959,7 @@ export class CoopEngine {
       return true;
     }
     if (cmd.type === 'sell_item') {
+      if (!this.heroInShop(hero)) return false;
       const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
       if (idx < 0) return false;
       const [item] = hero.inventory.splice(idx, 1);
@@ -1285,7 +1299,7 @@ export class CoopEngine {
 
       case 'throw_item': {
         const item = hero.inventory.find((i) => i.id === cmd.itemId);
-        if (!item || !inBounds(floor, cmd.tx, cmd.ty)) return 0;
+        if (!item || !inBounds(floor, cmd.tx, cmd.ty) || chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) > CoopEngine.MAX_TARGET_RANGE) return 0;
         const line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
         let lx = hero.x;
         let ly = hero.y;
@@ -1320,7 +1334,7 @@ export class CoopEngine {
 
       case 'zap_item': {
         const item = this.findHeroItem(hero, cmd.itemId);
-        if (!item || !inBounds(floor, cmd.tx, cmd.ty)) return 0;
+        if (!item || !inBounds(floor, cmd.tx, cmd.ty) || chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) > CoopEngine.MAX_TARGET_RANGE) return 0;
         const isBow = item.templateId === 'spirit_bow';
         if (!isBow && (item.charges ?? 0) <= 0) return 0;
 

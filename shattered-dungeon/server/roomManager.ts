@@ -27,15 +27,142 @@ export interface ManagedRoom {
   engine: CoopEngine | null;
   chat: ChatMessage[];
   pings: MapPing[];
+  /** playerId -> secret handed to the first socket that took the seat; later claims must show it. */
+  seatTokens?: Map<string, string>;
+  /** Last time anyone joined, left or acted (ms), for idle-room eviction. */
+  lastActivity?: number;
+}
+
+/** Idle rooms with nobody connected are dropped from memory after this long (their save stays on disk). */
+export const ROOM_IDLE_MS = 30 * 60 * 1000;
+/** Finished rooms with nobody connected go sooner. */
+export const ROOM_OVER_IDLE_MS = 5 * 60 * 1000;
+/** Campaign saves are written at most this often while a room is busy. */
+export const SAVE_DEBOUNCE_MS = 1500;
+
+const COMMAND_TYPES = new Set<PlayerCommand['type']>([
+  'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
+  'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
+  'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick',
+]);
+const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass'];
+
+/**
+ * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
+ * The engine still decides whether the move is legal; this only keeps junk from reaching it.
+ */
+export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
+  if (!cmd || typeof cmd !== 'object') return false;
+  const c = cmd as Record<string, unknown>;
+  if (typeof c.type !== 'string' || !COMMAND_TYPES.has(c.type as PlayerCommand['type'])) return false;
+  for (const f of NUMBER_FIELDS) {
+    if (c[f] === undefined) continue;
+    if (typeof c[f] !== 'number' || !Number.isInteger(c[f]) || Math.abs(c[f] as number) > 512) return false;
+  }
+  for (const f of STRING_FIELDS) {
+    if (c[f] === undefined) continue;
+    if (typeof c[f] !== 'string' || (c[f] as string).length > 80) return false;
+  }
+  if (c.type === 'move' && (Math.abs(Number(c.dx)) > 1 || Math.abs(Number(c.dy)) > 1)) return false;
+  return true;
 }
 
 export class CoopRoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private saveDir: string;
+  private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(saveDir: string) {
     this.saveDir = saveDir;
     fs.mkdirSync(saveDir, { recursive: true });
+  }
+
+  /**
+   * Seat ownership: the first socket to sit in a seat gets a secret token; anyone later claiming that
+   * playerId must send the same token (a reconnecting client keeps it). Returns the token, or throws.
+   */
+  public claimSeat(room: ManagedRoom, playerId: string, token: string | undefined): string {
+    if (!room.seatTokens) room.seatTokens = new Map();
+    const known = room.seatTokens.get(playerId);
+    if (known) {
+      if (token !== known) throw new Error('That hero is already taken by another device.');
+      return known;
+    }
+    const fresh = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
+    room.seatTokens.set(playerId, fresh);
+    return fresh;
+  }
+
+  public seatToken(room: ManagedRoom, playerId: string): string | undefined {
+    return room.seatTokens?.get(playerId);
+  }
+
+  private touch(room: ManagedRoom): void {
+    room.lastActivity = Date.now();
+  }
+
+  /** Coalesce saves for a busy room into one async write every SAVE_DEBOUNCE_MS. */
+  public schedulePersist(room: ManagedRoom): void {
+    if (this.pendingSaves.has(room.code)) return;
+    const t = setTimeout(() => {
+      this.pendingSaves.delete(room.code);
+      this.persistCampaignAsync(room);
+    }, SAVE_DEBOUNCE_MS);
+    (t as { unref?: () => void }).unref?.();
+    this.pendingSaves.set(room.code, t);
+  }
+
+  private persistCampaignAsync(room: ManagedRoom): void {
+    if (!room.engine) return;
+    let data: string;
+    try {
+      data = JSON.stringify(room.engine.exportState());
+    } catch {
+      return;
+    }
+    const fp = this.saveFilePath(room.code);
+    const tmp = `${fp}.tmp`;
+    fs.promises
+      .writeFile(tmp, data, 'utf-8')
+      .then(() => fs.promises.rename(tmp, fp))
+      .catch(() => {
+        /* disk errors: the next save retries */
+      });
+  }
+
+  /** Write every room with a pending save now (server shutdown). */
+  public flushAll(): void {
+    for (const [code, t] of this.pendingSaves) {
+      clearTimeout(t);
+      const room = this.rooms.get(code);
+      if (room) this.persistCampaign(room);
+    }
+    this.pendingSaves.clear();
+  }
+
+  /** Drop rooms nobody is connected to after a while; their campaign save stays on disk for a resume. */
+  public evictIdleRooms(now = Date.now()): string[] {
+    const gone: string[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.sockets.size > 0) continue;
+      const idle = now - (room.lastActivity ?? now);
+      const limit = room.phase === 'over' ? ROOM_OVER_IDLE_MS : ROOM_IDLE_MS;
+      if (idle < limit) continue;
+      const pending = this.pendingSaves.get(room.code);
+      if (pending) {
+        clearTimeout(pending);
+        this.pendingSaves.delete(room.code);
+      }
+      if (room.engine && room.phase === 'playing') this.persistCampaign(room);
+      this.rooms.delete(room.code);
+      gone.push(room.code);
+    }
+    return gone;
+  }
+
+  public roomCount(): number {
+    return this.rooms.size;
   }
 
   private genCode(): string {
@@ -59,8 +186,15 @@ export class CoopRoomManager {
   public persistCampaign(room: ManagedRoom): void {
     if (!room.engine) return;
     try {
+      const pending = this.pendingSaves.get(room.code);
+      if (pending) {
+        clearTimeout(pending);
+        this.pendingSaves.delete(room.code);
+      }
       const data = room.engine.exportState();
-      fs.writeFileSync(this.saveFilePath(room.code), JSON.stringify(data), 'utf-8');
+      const fp = this.saveFilePath(room.code);
+      fs.writeFileSync(`${fp}.tmp`, JSON.stringify(data), 'utf-8');
+      fs.renameSync(`${fp}.tmp`, fp);
     } catch {
       // ignore disk errors
     }
@@ -158,7 +292,10 @@ export class CoopRoomManager {
       engine: null,
       chat: [],
       pings: [],
+      seatTokens: new Map(),
+      lastActivity: Date.now(),
     };
+    this.claimSeat(room, playerId, undefined);
     this.rooms.set(code, room);
     return room;
   }
@@ -168,14 +305,17 @@ export class CoopRoomManager {
     socketId: string,
     playerId: string,
     name: string,
-    asSpectator = false
+    asSpectator = false,
+    seatToken?: string
   ): ManagedRoom {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) throw new Error('Room not found.');
+    this.touch(room);
 
-    // Reconnection check!
+    // Reconnection check! The seat token proves this is the same device that took the seat.
     const existing = room.players.get(playerId);
     if (existing) {
+      if (!existing.isBot) this.claimSeat(room, playerId, seatToken);
       existing.connected = true;
       room.sockets.set(socketId, playerId);
       if (room.engine && !existing.spectator) {
@@ -198,6 +338,7 @@ export class CoopRoomManager {
       color: PLAYER_COLORS[seatedCount % PLAYER_COLORS.length],
     };
 
+    this.claimSeat(room, playerId, seatToken);
     room.players.set(playerId, player);
     room.sockets.set(socketId, playerId);
     return room;
@@ -208,6 +349,7 @@ export class CoopRoomManager {
       const pid = room.sockets.get(socketId);
       if (!pid) continue;
       room.sockets.delete(socketId);
+      this.touch(room);
       const stillConnected = [...room.sockets.values()].includes(pid);
       if (!stillConnected) {
         const p = room.players.get(pid);
@@ -318,6 +460,59 @@ export class CoopRoomManager {
   }
 
   /**
+   * Rebuild a Game Night room from its save on disk when the seed and mode match the match being
+   * asked for and the campaign is still running. Every saved hero must still be on the roster.
+   */
+  private resumeGameNightRoom(
+    code: string,
+    payload: { seed: string; bossRush?: boolean; roster: { playerId: string; isBot?: boolean }[]; myPlayerId: string }
+  ): ManagedRoom | null {
+    const saved = this.loadSavedCampaign(code);
+    if (!saved || saved.status !== 'playing') return null;
+    if (saved.settings?.seed !== payload.seed || Boolean(saved.settings.bossRush) !== Boolean(payload.bossRush)) return null;
+    const rosterIds = new Set(payload.roster.map((r) => r.playerId));
+    if (!saved.heroOrder?.length || !saved.heroOrder.every((id) => rosterIds.has(id))) return null;
+    let engine: CoopEngine;
+    try {
+      engine = CoopEngine.fromState(saved);
+    } catch {
+      return null;
+    }
+    const hostId = payload.roster[0]?.playerId ?? payload.myPlayerId;
+    const players = new Map<string, LobbyPlayer>();
+    for (const id of saved.heroOrder) {
+      const h = saved.heroes[id];
+      if (!h) return null;
+      const live = Boolean(h.isBot) || id === payload.myPlayerId;
+      players.set(id, {
+        playerId: id,
+        name: h.playerName,
+        heroClass: h.heroClass,
+        ready: true,
+        connected: live,
+        spectator: false,
+        isHost: id === hostId,
+        color: h.color,
+        isBot: Boolean(h.isBot),
+      });
+      if (!h.isBot) engine.setPlayerConnected(id, live);
+    }
+    return {
+      code,
+      phase: 'playing',
+      hostId,
+      settings: engine.state.settings,
+      players,
+      sockets: new Map(),
+      engine,
+      chat: [],
+      pings: [],
+      seatTokens: new Map(),
+      lastActivity: Date.now(),
+    };
+  }
+
+  /**
    * Idempotently creates & starts a shared Co-op match for a 2-4 player Game Night room
    * so all seated players immediately spawn together on Floor 1 with zero double-lobby.
    */
@@ -333,10 +528,21 @@ export class CoopRoomManager {
       myPlayerId: string;
       myName: string;
       spectator?: boolean;
+      seatToken?: string;
     }
   ): { room: ManagedRoom; packet: ServerStatePacket } {
     const code = payload.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'GN01';
     let room = this.rooms.get(code);
+
+    // Not in memory (server restarted, or the room was evicted while idle): pick the campaign back up
+    // from disk when it is the same match, instead of starting over and writing over the save.
+    if (!room) {
+      const resumed = this.resumeGameNightRoom(code, payload);
+      if (resumed) {
+        room = resumed;
+        this.rooms.set(code, room);
+      }
+    }
 
     // If room doesn't exist yet OR has a different seed (rematch!), create and auto-start with full roster
     if (!room || room.settings.seed !== payload.seed || !room.engine || Boolean(room.settings.bossRush) !== Boolean(payload.bossRush)) {
@@ -392,13 +598,17 @@ export class CoopRoomManager {
         engine,
         chat: [],
         pings: [],
+        seatTokens: new Map(),
+        lastActivity: Date.now(),
       };
       this.rooms.set(code, room);
     }
 
-    // Attach this socket to their hero (or as spectator)
-    room.sockets.set(socketId, payload.myPlayerId);
+    // Attach this socket to their hero (or as spectator); the seat token stops another device driving it
     const existing = room.players.get(payload.myPlayerId);
+    if (!existing?.isBot) this.claimSeat(room, payload.myPlayerId, payload.seatToken);
+    this.touch(room);
+    room.sockets.set(socketId, payload.myPlayerId);
     if (existing) {
       existing.connected = true;
       room.engine?.setPlayerConnected(payload.myPlayerId, true);
@@ -443,10 +653,13 @@ export class CoopRoomManager {
     const res = room.engine.handlePlayerCommand(playerId, command, opts);
     if (!res.ok) return { ok: false, error: res.error };
 
+    this.touch(room);
     if (room.engine.state.status !== 'playing') {
       room.phase = 'over';
+      this.persistCampaign(room);
+    } else {
+      this.schedulePersist(room);
     }
-    this.persistCampaign(room);
 
     return {
       ok: true,
@@ -503,8 +716,12 @@ export class CoopRoomManager {
         changed = true;
       }
       if (changed) {
-        if (room.engine.state.status !== 'playing') room.phase = 'over';
-        this.persistCampaign(room);
+        if (room.engine.state.status !== 'playing') {
+          room.phase = 'over';
+          this.persistCampaign(room);
+        } else {
+          this.schedulePersist(room);
+        }
         resolved.push({
           room,
           packet: {
