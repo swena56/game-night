@@ -36,7 +36,7 @@ import {
   applyEliteAffix,
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
-import { generateFloor, isBossDepth } from './dungeon';
+import { ALL_RINGS, ALL_WANDS, generateFloor, isBossDepth } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { computeHitChance, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
@@ -258,6 +258,84 @@ export class GameEngine {
 
   private hasChallenge(id: string): boolean {
     return Boolean(this.state.config.challenges?.includes(id as any));
+  }
+
+  /** True for finds that change a build: gear, rings, wands, artifacts and upgrade scrolls. */
+  public static isNotableFind(item: Item): boolean {
+    return (
+      item.category === 'weapon' ||
+      item.category === 'armor' ||
+      item.category === 'ring' ||
+      item.category === 'wand' ||
+      item.templateId.startsWith('artifact_') ||
+      item.templateId === 'scroll_upgrade'
+    );
+  }
+
+  /**
+   * Pity timer (#2585 item 11): after 3 new floors without a notable find, the next new floor hides one in a room
+   * (a ring, wand or upgrade scroll, +1 on deeper floors), and the hero gets a hint on arrival.
+   */
+  private applyPityToFloor(floor: DungeonFloor): void {
+    if (floor.depth <= 1 || isBossDepth(floor.depth, this.state.config.maxDepth)) return;
+    const dry = (this.state.pityDry ?? 0) + 1;
+    if (dry < 4) {
+      this.state.pityDry = dry;
+      return;
+    }
+    const taken = new Set(floor.groundItems.map((g) => g.y * floor.width + g.x));
+    const spots: { x: number; y: number }[] = [];
+    for (const r of floor.rooms) {
+      for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          const t = getTile(floor, x, y);
+          if (!t || t.type !== TileType.Floor || taken.has(y * floor.width + x)) continue;
+          if (Math.hypot(x - floor.entrance.x, y - floor.entrance.y) < 4) continue;
+          spots.push({ x, y });
+        }
+      }
+    }
+    if (spots.length === 0) {
+      this.state.pityDry = dry;
+      return;
+    }
+    const at = spots[Math.floor(this.rng.next() * spots.length)];
+    const pool = [...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade', 'scroll_upgrade'];
+    const tid = pool[Math.floor(this.rng.next() * pool.length)];
+    const level = tid !== 'scroll_upgrade' && floor.depth >= 8 ? 1 : 0;
+    floor.groundItems.push({ x: at.x, y: at.y, item: createItemFromTemplate(tid, this.allocId(), { level }) });
+    floor.pityHint = true;
+    this.state.pityDry = 0;
+  }
+
+  private announcePity(): void {
+    const floor = this.getFloor();
+    if (!floor.pityHint) return;
+    floor.pityHint = false;
+    this.addLog('✨ Your luck turns: something worth finding lies on this floor.', 'positive');
+  }
+
+  /** Stairs tally (#2585 item 11): what was picked up here, and what is still lying on explored tiles. */
+  public getFloorTally(): { items: number; gold: number; notable: string[]; leftBehind: number } {
+    const floor = this.getFloor();
+    const f = this.state.floorFinds?.[floor.depth] ?? { items: 0, gold: 0, notable: [] };
+    const leftBehind = floor.groundItems.filter((g) => floor.tiles[g.y * floor.width + g.x]?.explored).length;
+    return { ...f, leftBehind };
+  }
+
+  private recordFind(item: Item, gold = 0): void {
+    const d = this.state.currentDepth;
+    this.state.floorFinds ??= {};
+    const f = (this.state.floorFinds[d] ??= { items: 0, gold: 0, notable: [] });
+    if (gold) {
+      f.gold += gold;
+      return;
+    }
+    f.items += 1;
+    if (GameEngine.isNotableFind(item)) {
+      f.notable.push(this.getDisplayName(item));
+      this.state.pityDry = 0;
+    }
   }
 
   private applyChallengesToFloor(floor: DungeonFloor): void {
@@ -916,6 +994,82 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Shove an enemy one tile along (dx, dy) (#2585 item 10): into a wall or another foe for a small slam, into a chasm
+   * (it falls), onto a trap (it springs), or into lava (it burns). Bosses and other heavyweights don't budge.
+   */
+  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string): void {
+    if (!dx && !dy) return;
+    const floor = this.getFloor();
+    if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
+      this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
+      return;
+    }
+    const tx = enemy.x + dx;
+    const ty = enemy.y + dy;
+    const dest = getTile(floor, tx, ty);
+    const slam = 2 + Math.floor(floor.depth / 3);
+    const other = this.getEnemyAt(tx, ty);
+    const heroThere = this.state.hero.x === tx && this.state.hero.y === ty;
+    if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
+      this.addLog(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}!`, 'combat');
+      this.applyDamageToEnemy(enemy, slam, 'slam', false);
+      return;
+    }
+    if (other) {
+      const k = Math.max(1, slam - 1);
+      this.addLog(`${by} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
+      this.applyDamageToEnemy(enemy, k, 'slam', false);
+      if (other.hp > 0) this.applyDamageToEnemy(other, k, 'slam', false);
+      return;
+    }
+    const fromX = enemy.x;
+    const fromY = enemy.y;
+    enemy.x = tx;
+    enemy.y = ty;
+    this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
+    if (dest.type === TileType.Chasm) {
+      this.addLog(`${by} sends ${enemy.name} tumbling into the chasm!`, 'positive');
+      this.applyDamageToEnemy(enemy, enemy.hp + 999, 'the chasm', false);
+    } else if (dest.type === TileType.Lava) {
+      applyStatus(enemy.statuses, 'burning', 5, 2 + Math.floor(floor.depth / 4), 'lava');
+      this.applyDamageToEnemy(enemy, slam * 2, 'lava', false);
+      if (enemy.hp > 0) this.addLog(`${by} shoves ${enemy.name} into the lava!`, 'positive');
+    } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
+      this.addLog(`${by} shoves ${enemy.name} onto a trap!`, 'positive');
+      triggerTrap(floor, tx, ty, { isHero: false, enemy }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks());
+      if (enemy.hp <= 0 && floor.enemies.includes(enemy)) this.applyDamageToEnemy(enemy, 0, 'trap', false);
+    } else {
+      this.addLog(`${by} knocks ${enemy.name} back.`, 'combat');
+    }
+  }
+
+  /** Foes the hero could kick right now (adjacent, not allies). */
+  public getKickTargets(): Enemy[] {
+    const hero = this.state.hero;
+    return this.getFloor().enemies.filter(
+      (e) => e.hp > 0 && !e.isAlly && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) === 1
+    );
+  }
+
+  /** Kick (#2585 item 10): a basic positional tool for every class: shove an adjacent foe one tile, 1 turn. */
+  public kickAt(tx: number, ty: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const enemy = this.getEnemyAt(tx, ty);
+    if (!enemy || enemy.isAlly || Math.max(Math.abs(tx - hero.x), Math.abs(ty - hero.y)) !== 1) {
+      this.addLog('Kick an enemy standing right next to you.', 'info');
+      return false;
+    }
+    this.pushEnemy(enemy, Math.sign(tx - hero.x), Math.sign(ty - hero.y), 'Your kick');
+    enemy.aiState = 'hunting';
+    enemy.targetX = hero.x;
+    enemy.targetY = hero.y;
+    propagateNoise(this.getFloor(), hero.x, hero.y, 3, this.events);
+    this.finishHeroAction(1);
+    return true;
+  }
+
   /** Open doors next to the hero that nothing stands in (#2585 item 4). */
   public getClosableDoors(): { x: number; y: number }[] {
     const hero = this.state.hero;
@@ -1019,6 +1173,7 @@ export class GameEngine {
         this.state.config.maxDepth
       );
       this.applyChallengesToFloor(generated);
+      this.applyPityToFloor(generated);
       this.state.floors[nextDepth] = generated;
     }
     const hero = this.state.hero;
@@ -1038,6 +1193,7 @@ export class GameEngine {
     this.recomputeFOV();
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth: nextDepth });
+    this.announcePity();
     this.events.emit({ type: 'state_updated' });
     return true;
   }
@@ -1287,6 +1443,8 @@ export class GameEngine {
           this.state.config.maxDepth
         );
         this.applyChallengesToFloor(generated);
+        this.applyPityToFloor(generated);
+      this.applyPityToFloor(generated);
         this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
       }
@@ -1310,6 +1468,7 @@ export class GameEngine {
       }
       this.syncMeta();
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
+      this.announcePity();
       if (!this.state.visitedRegions) this.state.visitedRegions = ['sewers'];
       if (!this.state.visitedRegions.includes(nextRegion)) {
         this.state.visitedRegions.push(nextRegion);
@@ -1782,6 +1941,10 @@ export class GameEngine {
             `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
             'combat'
           );
+        }
+        // heavy throwables knock the target back a tile (#2585 item 10)
+        if ((single.templateId === 'throwing_stone' || single.templateId === 'fishing_spear') && hitEnemy.hp > 0) {
+          this.pushEnemy(hitEnemy, Math.sign(hitEnemy.x - hero.x), Math.sign(hitEnemy.y - hero.y), `Your ${single.name}`);
         }
       } else {
         this.addLog(`Your ${single.name} misses ${hitEnemy.name}.`, 'info');
@@ -2801,6 +2964,7 @@ export class GameEngine {
         this.state.config.maxDepth
       );
       this.applyChallengesToFloor(generated);
+      this.applyPityToFloor(generated);
       this.state.floors[clamped] = generated;
     }
     this.state.currentDepth = clamped;
@@ -2813,6 +2977,7 @@ export class GameEngine {
     this.addLog(`[DEBUG] Warped to Floor ${clamped}.`, 'system');
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth: clamped });
+    this.announcePity();
     this.events.emit({ type: 'state_updated' });
   }
 
@@ -3723,6 +3888,7 @@ export class GameEngine {
         if (gi.item.category === 'gold') {
           hero.gold += gi.item.quantity;
           this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold` });
+          this.recordFind(gi.item, gi.item.quantity);
           this.addLog(`Picked up ${gi.item.quantity} gold.`, 'loot');
         } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
           const lore = LORE_PAGES.find((p) => p.id === gi.item.loreId);
@@ -3741,6 +3907,7 @@ export class GameEngine {
           this.addItemToInventory(gi.item);
           const name = this.getDisplayName(gi.item);
           this.events.emit({ type: 'item_pickup', x, y, itemName: name });
+          this.recordFind(gi.item);
           this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;

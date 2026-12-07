@@ -17,7 +17,7 @@ import {
   type TrapKind,
 } from './types';
 
-const ALL_RINGS = [
+export const ALL_RINGS = [
   'ring_might',
   'ring_haste',
   'ring_furor',
@@ -29,7 +29,7 @@ const ALL_RINGS = [
   'ring_energy',
 ] as const;
 
-const ALL_WANDS = [
+export const ALL_WANDS = [
   'wand_magic_missile',
   'wand_fireblast',
   'wand_frost',
@@ -807,7 +807,7 @@ function generateStandardFloor(
       const c = roomCenter(r);
       setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
       const lootPool = [
-        'hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword',
+        'hand_axe', 'spear', 'dirk', 'leather_armor', 'studded_jack', 'mail_armor', 'brigandine', 'sword',
         ...ALL_RINGS,
         ...ALL_WANDS,
         'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn',
@@ -1137,12 +1137,12 @@ function generateStandardFloor(
     const eqPos = pickOpenTile();
     const eqPool =
       region === 'sewers'
-        ? ['dagger', 'hand_axe', 'leather_armor', 'spear']
+        ? ['dagger', 'hand_axe', 'leather_armor', 'hide_wraps', 'spear']
         : region === 'prison'
-          ? ['hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword', 'mace']
+          ? ['hand_axe', 'spear', 'dirk', 'leather_armor', 'studded_jack', 'mail_armor', 'brigandine', 'sword', 'mace']
           : region === 'caves'
-            ? ['sword', 'mace', 'sai', 'longsword', 'runic_blade', 'mail_armor', 'scale_armor']
-            : ['longsword', 'runic_blade', 'greatsword', 'war_hammer', 'scale_armor', 'plate_armor'];
+            ? ['sword', 'mace', 'sai', 'longsword', 'runic_blade', 'mail_armor', 'brigandine', 'scale_armor', 'lamellar_coat']
+            : ['longsword', 'runic_blade', 'greatsword', 'war_hammer', 'scale_armor', 'lamellar_coat', 'plate_armor', 'thornplate'];
     const tpl = rng.pick(eqPool);
     const cursed = rng.chance(0.2);
     const level = cursed ? 0 : rng.chance(0.3) ? rng.int(1, Math.min(2, Math.ceil(depth / 8))) : 0;

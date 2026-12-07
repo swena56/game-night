@@ -688,7 +688,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 4,
     value: 50,
     color: '#8b5a2b',
-    description: 'Tanned hide armor providing solid early-dungeon defense.',
+    description: 'Tanned hide armor providing solid early-dungeon defense. Evasive: light enough to slip blows.',
   },
   mail_armor: {
     templateId: 'mail_armor',
@@ -701,7 +701,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 6,
     value: 95,
     color: '#9aa7b8',
-    description: 'Interlocking steel rings that turn aside claws and blades.',
+    description: 'Interlocking steel rings that turn aside claws and blades. Braced: every hit is blunted a little.',
   },
   scale_armor: {
     templateId: 'scale_armor',
@@ -714,7 +714,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 8,
     value: 150,
     color: '#64748b',
-    description: 'Overlapping metal scales offering formidable protection in the Crystal Warren and Gilded Underhold.',
+    description: 'Overlapping metal scales offering formidable protection in the Crystal Warren and Gilded Underhold. Braced: every hit is blunted a little.',
   },
   plate_armor: {
     templateId: 'plate_armor',
@@ -727,7 +727,72 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 10,
     value: 220,
     color: '#e2e8f0',
-    description: 'Full forged dwarven steel plate — the finest armor in the dungeon.',
+    description: 'Full forged dwarven steel plate — the heaviest armor in the dungeon. Braced: every hit is blunted a little.',
+  },
+  hide_wraps: {
+    templateId: 'hide_wraps',
+    name: 'Hide Wraps',
+    category: 'armor',
+    stackable: false,
+    tier: 1,
+    strReq: 10,
+    minDr: 0,
+    maxDr: 2,
+    value: 25,
+    color: '#7c5a3a',
+    description: 'Strips of rough hide bound tight. Barbed: melee attackers may snag themselves and bleed.',
+  },
+  studded_jack: {
+    templateId: 'studded_jack',
+    name: 'Studded Jack',
+    category: 'armor',
+    stackable: false,
+    tier: 2,
+    strReq: 12,
+    minDr: 0,
+    maxDr: 4,
+    value: 55,
+    color: '#6b4f2f',
+    description: 'A leather coat set with iron studs. Barbed: melee attackers may snag themselves and bleed.',
+  },
+  brigandine: {
+    templateId: 'brigandine',
+    name: 'Brigandine',
+    category: 'armor',
+    stackable: false,
+    tier: 3,
+    strReq: 13,
+    minDr: 0,
+    maxDr: 5,
+    value: 100,
+    color: '#5b6b7d',
+    description: 'Small plates riveted inside a cloth coat. Evasive: light enough to slip blows.',
+  },
+  lamellar_coat: {
+    templateId: 'lamellar_coat',
+    name: 'Lamellar Coat',
+    category: 'armor',
+    stackable: false,
+    tier: 4,
+    strReq: 15,
+    minDr: 0,
+    maxDr: 7,
+    value: 155,
+    color: '#7a8a9c',
+    description: 'Laced rows of lacquered plates that move with you. Evasive: light enough to slip blows.',
+  },
+  thornplate: {
+    templateId: 'thornplate',
+    name: 'Thornplate',
+    category: 'armor',
+    stackable: false,
+    tier: 5,
+    strReq: 17,
+    minDr: 0,
+    maxDr: 9,
+    value: 230,
+    color: '#94a3b8',
+    description: 'Forged plate grown with steel spines. Barbed: melee attackers may snag themselves and bleed.',
   },
   amulet_of_yendor: {
     templateId: 'amulet_of_yendor',
@@ -2775,9 +2840,33 @@ export function getWeaponDamageRange(item: Item): { min: number; max: number } {
   return { min, max };
 }
 
+/** Armour traits (#2585 item 7): two armours per tier play differently. */
+export type ArmorTrait = 'evasive' | 'braced' | 'barbed';
+export const ARMOR_TRAITS: Record<string, ArmorTrait> = {
+  leather_armor: 'evasive',
+  brigandine: 'evasive',
+  lamellar_coat: 'evasive',
+  mail_armor: 'braced',
+  scale_armor: 'braced',
+  plate_armor: 'braced',
+  hide_wraps: 'barbed',
+  studded_jack: 'barbed',
+  thornplate: 'barbed',
+};
+export const ARMOR_TRAIT_INFO: Record<ArmorTrait, { icon: string; label: string; text: string }> = {
+  evasive: { icon: '💨', label: 'Evasive', text: '+1 evasion per tier' },
+  braced: { icon: '🧱', label: 'Braced', text: 'blocks a steadier amount every hit' },
+  barbed: { icon: '🌵', label: 'Barbed', text: 'melee attackers may bleed' },
+};
+export function getArmorTrait(item: Item | null | undefined): ArmorTrait | undefined {
+  return item && item.category === 'armor' ? ARMOR_TRAITS[item.templateId] : undefined;
+}
+
 export function getArmorDrRange(item: Item): { min: number; max: number } {
   const tier = item.tier ?? 1;
-  const min = (item.minDr ?? 0) + item.level;
-  const max = (item.maxDr ?? 2) + item.level * tier;
+  // braced: steadier, not stronger: the range narrows from both ends, so the average block is unchanged
+  const brace = getArmorTrait(item) === 'braced' ? Math.floor(tier / 2) : 0;
+  const min = (item.minDr ?? 0) + item.level + brace;
+  const max = (item.maxDr ?? 2) + item.level * tier - brace;
   return { min, max };
 }

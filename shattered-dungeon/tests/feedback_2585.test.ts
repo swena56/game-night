@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { hasLineOfSight } from '../src/core/fov';
+import * as combat from '../src/core/combat';
 import { TileType, type EnemyKind, type HeroClass } from '../src/core/types';
-import { createEnemyFromTemplate, ENEMY_TEMPLATES } from '../src/core/content';
+import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES } from '../src/core/content';
 
 /** An engine whose hero stands in the middle of an empty 11x11 room, with no enemies around. */
 function openRoom(seed: string, heroClass: HeroClass = 'warrior') {
@@ -251,5 +252,98 @@ describe('Feedback #2585: search, doors, danger confirms', () => {
 
   it('roster: at least 35 enemy kinds', () => {
     expect(Object.keys(ENEMY_TEMPLATES).length).toBeGreaterThanOrEqual(35);
+  });
+});
+
+describe('Feedback #2585: kick, pity timer, stairs tally', () => {
+  const put = (eng: GameEngine, kind: EnemyKind, x: number, y: number) => {
+    const e = createEnemyFromTemplate(kind, `k-${kind}-${x}-${y}`, x, y);
+    e.maxHp = e.hp = 500;
+    eng.getFloor().enemies.push(e);
+    return e;
+  };
+
+  it('kick shoves an adjacent foe one tile and costs a turn', () => {
+    const { eng, cx, cy } = openRoom('KICK-2585');
+    const rat = put(eng, 'rat', cx + 1, cy);
+    const t0 = eng.state.turn;
+    expect(eng.getKickTargets()).toContain(rat);
+    expect(eng.kickAt(cx + 1, cy)).toBe(true);
+    expect([rat.x, rat.y]).toEqual([cx + 2, cy]);
+    expect(eng.state.turn).toBeGreaterThan(t0);
+  });
+
+  it('kicking a foe into a wall slams it, into a chasm drops it', () => {
+    const { eng, cx, cy, at } = openRoom('KICK2-2585');
+    const a = put(eng, 'rat', cx + 1, cy);
+    at(cx + 2, cy).type = TileType.Wall;
+    eng.kickAt(cx + 1, cy);
+    expect(a.x).toBe(cx + 1);
+    expect(a.hp).toBeLessThan(500);
+    const b = put(eng, 'rat', cx, cy + 1);
+    at(cx, cy + 2).type = TileType.Chasm;
+    eng.kickAt(cx, cy + 1);
+    expect(eng.getFloor().enemies).not.toContain(b);
+  });
+
+  it('bosses and heavyweights do not budge', () => {
+    const { eng, cx, cy } = openRoom('KICK3-2585');
+    const g = put(eng, 'gaol_bulwark', cx + 1, cy);
+    eng.kickAt(cx + 1, cy);
+    expect([g.x, g.y]).toEqual([cx + 1, cy]);
+  });
+
+  it('pity timer: after dry floors a notable find is placed and hinted, and the counter resets', () => {
+    const eng = new GameEngine({ seed: 'PITY-2585', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    eng.state.pityDry = 3;
+    eng.debugJumpFloor(3);
+    expect(eng.state.pityDry).toBe(0);
+    expect(eng.state.log.some((l) => l.text.includes('Your luck turns'))).toBe(true);
+    eng.debugJumpFloor(4);
+    expect(eng.state.pityDry).toBe(1);
+  });
+
+  it('the stairs tally counts what was picked up on this floor', () => {
+    const { eng, cx, cy, floor } = openRoom('TALLY-2585');
+    floor.groundItems.push({ x: cx + 1, y: cy, item: createItemFromTemplate('ring_might', 'tally-ring') });
+    floor.groundItems.push({ x: cx + 2, y: cy, item: createItemFromTemplate('gold', 'tally-gold', { quantity: 30 }) });
+    eng.state.pityDry = 2;
+    eng.moveOrAct(1, 0);
+    eng.moveOrAct(1, 0);
+    const t = eng.getFloorTally();
+    expect(t.items).toBe(1);
+    expect(t.gold).toBe(30);
+    expect(t.notable.length).toBe(1);
+    expect(eng.state.pityDry).toBe(0);
+  });
+});
+
+describe('Feedback #2585 item 7: armour traits', () => {
+  it('every tier has two armours with different traits', async () => {
+    const { ITEM_TEMPLATES: T, ARMOR_TRAITS } = await import('../src/core/content');
+    for (let tier = 2; tier <= 5; tier++) {
+      const arms = Object.values(T).filter((t) => t.category === 'armor' && t.tier === tier);
+      expect(arms.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(arms.map((a) => ARMOR_TRAITS[a.templateId])).size).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('braced armour blocks a minimum; evasive armour dodges more', async () => {
+    const { getArmorDrRange } = await import('../src/core/content');
+    expect(getArmorDrRange(createItemFromTemplate('plate_armor', 'p')).min).toBeGreaterThan(0);
+    expect(getArmorDrRange(createItemFromTemplate('thornplate', 't')).min).toBe(0);
+    const hits = (tid: string) => {
+      const { eng, cx, cy } = openRoom(`EVADE-${tid}`);
+      const h = eng.state.hero;
+      h.strength = 20;
+      h.equipment.armor = createItemFromTemplate(tid, 'a', { identified: true });
+      const rat = createEnemyFromTemplate('rat', 'r', cx + 1, cy);
+      let n = 0;
+      const { resolveEnemyAttack } = combat;
+      const rng = (eng as unknown as { rng: import('../src/core/rng').SeededRNG }).rng;
+      for (let i = 0; i < 400; i++) if (resolveEnemyAttack(rat, h, rng).hit) n++;
+      return n;
+    };
+    expect(hits('lamellar_coat')).toBeLessThan(hits('scale_armor'));
   });
 });

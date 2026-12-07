@@ -98,7 +98,8 @@ type TargetMode =
   | null
   | { kind: 'throw'; itemId: string }
   | { kind: 'zap'; itemId: string }
-  | { kind: 'duelist' };
+  | { kind: 'duelist' }
+  | { kind: 'kick' };
 
 /**
  * Region colour grade on the 3D view (#2584 item 7), as a CSS filter so it works on every graphics preset:
@@ -753,6 +754,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (targetMode.kind === 'throw') eng.throwItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'zap') eng.zapItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'duelist') eng.useDuelistAbility(tx, ty);
+      else if (targetMode.kind === 'kick') eng.kickAt(tx, ty);
       setTargetMode(null);
       syncAndSave();
       return;
@@ -921,6 +923,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (target) {
           const path = eng.planPathTo(target.x, target.y);
           if (path.length > 0) startAutoWalk(path);
+        }
+      } else if (e.key === 'k' || e.key === 'K') {
+        e.preventDefault();
+        stopAutoWalk();
+        if (!coopStateRef.current) {
+          const ts = eng.getKickTargets();
+          if (ts.length === 1) {
+            eng.kickAt(ts[0].x, ts[0].y);
+            syncAndSave();
+          } else if (ts.length > 1) {
+            setTargetMode({ kind: 'kick' });
+          }
         }
       } else if (e.key === 'v' || e.key === 'V') {
         e.preventDefault();
@@ -1564,6 +1578,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               ? '🎯 Click any tile to throw'
               : targetMode.kind === 'duelist'
                 ? '⚔️ Click an enemy to unleash your Weapon Ability'
+                : targetMode.kind === 'kick'
+                  ? '🦶 Click an adjacent enemy to kick it away'
                 : '⚡ Click a target tile to zap / cast (click yourself for Shield of Light)'}
           </span>
           <button className="spd-btn" onClick={() => setTargetMode(null)}>Cancel</button>
@@ -1805,12 +1821,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {onStairs && !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) && (
                 <button
                   className="spd-btn spd-btn-accent"
+                  title={(() => {
+                    const t = eng.getFloorTally();
+                    return `Found on this floor: ${t.items} item${t.items === 1 ? '' : 's'}, ${t.gold} gold${t.notable.length ? ` (${t.notable.join(', ')})` : ''}${t.leftBehind ? `. ${t.leftBehind} item${t.leftBehind === 1 ? '' : 's'} still lying where you have been.` : ''}`;
+                  })()}
                   onClick={() => {
                     eng.useStairs();
                     syncAndSave();
                   }}
                 >
                   {heroTile?.type === TileType.StairsDown ? '⬇️ Descend Stairs' : '⬆️ Ascend Stairs'}
+                  {(() => {
+                    // found-this-floor tally, so nothing worth having gets left behind (#2585 item 11)
+                    const t = eng.getFloorTally();
+                    return (
+                      <span className="spd-stairs-tally">
+                        🎒{t.items} 💰{t.gold}
+                        {t.leftBehind > 0 && <span className="spd-stairs-left"> · {t.leftBehind} left</span>}
+                      </span>
+                    );
+                  })()}
                 </button>
               )}
               {eng.isNearQuestNpc() && (
@@ -1856,6 +1886,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </button>
                 );
               })()}
+              {!coopState && eng.getKickTargets().length > 0 && (
+                <button
+                  className="spd-btn"
+                  title="Kick (K): shove an adjacent foe one tile, into walls, foes, traps, lava or chasms"
+                  onClick={() => {
+                    const ts = eng.getKickTargets();
+                    if (ts.length === 1) {
+                      eng.kickAt(ts[0].x, ts[0].y);
+                      syncAndSave();
+                    } else {
+                      setTargetMode({ kind: 'kick' });
+                    }
+                  }}
+                >
+                  🦶 Kick <kbd className="spd-keycap">K</kbd>
+                </button>
+              )}
               {!coopState && eng.getClosableDoors().length > 0 && (
                 <button
                   className="spd-btn"

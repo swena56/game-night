@@ -16,6 +16,8 @@ import {
   LORE_PAGES,
   REGION_META,
   SHRINE_META,
+  ARMOR_TRAIT_INFO,
+  getArmorTrait,
 } from '../core/content';
 import {
   ACHIEVEMENTS,
@@ -575,8 +577,13 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 </div>
 
                 {/* Status / Special property chips */}
-                {(selected.enchant || selected.glyph || selected.hasSeal || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
+                {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
                   <div className="spd-prop-chips">
+                    {getArmorTrait(selected) && (
+                      <span className="spd-prop-chip" title={ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}>
+                        {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
+                      </span>
+                    )}
                     {selected.enchant && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
                     {selected.glyph && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
                     {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal">🛡️ Aegis Sigil</span>}
@@ -1666,6 +1673,7 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
     ['Space / .', 'Wait 1 turn (or pick up item on tile)'],
     ['F', 'Search carefully (up to 4 turns, radius grows); you also spot things next to you as you walk'],
     ['V', 'Close adjacent open doors (blocks sight and gas)'],
+    ['K', 'Kick an adjacent foe one tile (walls, traps, lava, chasms)'],
     ['X', 'Auto-Explore nearest unexplored room'],
     ['R', 'Rest until healed (stops if enemy appears)'],
     ['I', 'Open Inventory / Bag'],

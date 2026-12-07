@@ -1,7 +1,7 @@
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
-import { getActiveSynergiesForHero, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
+import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
 export interface AttackOutcome {
@@ -276,6 +276,9 @@ export function resolveEnemyAttack(
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
+  if (getArmorTrait(hero.equipment.armor) === 'evasive') {
+    def += hero.equipment.armor!.tier ?? 1;
+  }
   if (hero.equipment.armor) {
     const req = getItemStrengthReq(hero.equipment.armor);
     const effStr = getEffectiveStrength(hero);
@@ -338,6 +341,11 @@ export function resolveEnemyAttack(
   let thornsReflect = false;
   if (hero.equipment.armor?.glyph === 'thorns' && rng.chance(0.4)) {
     applyStatus(enemy.statuses, 'bleeding', 4, 2, 'thorns');
+    thornsReflect = true;
+  }
+  // Barbed armour trait (#2585 item 7)
+  if (!thornsReflect && getArmorTrait(hero.equipment.armor) === 'barbed' && rng.chance(0.3)) {
+    applyStatus(enemy.statuses, 'bleeding', 3, 1 + Math.floor((hero.equipment.armor!.tier ?? 1) / 2), 'barbs');
     thornsReflect = true;
   }
 

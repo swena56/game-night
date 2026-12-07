@@ -402,6 +402,8 @@ export interface DungeonFloor {
   width: number;
   height: number;
   tiles: TileCell[];
+  /** A pity-timer find was placed here (#2585 item 11); the arrival log hints at it once. */
+  pityHint?: boolean;
   rooms: RoomRect[];
   entrance: { x: number; y: number };
   exit: { x: number; y: number };
@@ -522,6 +524,10 @@ export interface GameState {
   causeOfDeath: string;
   score: number;
   discoveredEnemies: EnemyKind[];
+  /** Floors entered since the last notable find (weapon, armour, ring, wand, artifact, upgrade scroll) (#2585 item 11). */
+  pityDry?: number;
+  /** What the hero picked up on each floor, for the stairs tally (#2585 item 11). */
+  floorFinds?: Record<number, { items: number; gold: number; notable: string[] }>;
 }
 
 export type SimEvent =
