@@ -11,9 +11,19 @@ import {
   getWeaponDamageRange,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
+  LORE_PAGES,
+  REGION_META,
   SHRINE_META,
 } from '../core/content';
-import { ACHIEVEMENTS, type RunRecord, type UserPreferences } from '../save/storage';
+import {
+  ACHIEVEMENTS,
+  getDailyDateKey,
+  loadCollectedLore,
+  loadDailyScores,
+  META_UNLOCKS,
+  type RunRecord,
+  type UserPreferences,
+} from '../save/storage';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 
 interface ModalProps {
@@ -1119,10 +1129,15 @@ export const QuestNpcModal: React.FC<{
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
   challenges?: ChallengeId[];
+  achievements?: string[];
   onSelect: (cls: HeroClass, challenges: ChallengeId[]) => void;
+  onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
-}> = ({ current, challenges = [], onSelect, onClose }) => {
+}> = ({ current, challenges = [], achievements = [], onSelect, onStartDaily, onClose }) => {
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
+  const dailyDate = getDailyDateKey();
+  const dailyScores = loadDailyScores(dailyDate);
+  const unlockedMeta = META_UNLOCKS.filter((m) => achievements.includes(m.requiresAchievement));
 
   const toggleChallenge = (id: ChallengeId) => {
     setSelectedChallenges((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
@@ -1181,6 +1196,55 @@ export const HeroSelectModal: React.FC<{
             ))}
           </div>
         </div>
+
+        {/* Daily Dungeon Mode (#2551) */}
+        {onStartDaily && (
+          <div className="spd-inspect-box" style={{ marginTop: 10, borderColor: '#38bdf8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ color: '#7dd3fc', fontSize: 13 }}>📅 Daily Dungeon ({dailyDate})</strong>
+              <div className="spd-hint-line">
+                Shared seed for everyone today · {dailyScores.length > 0 ? `Best: Floor ${dailyScores[0].depth} in ${dailyScores[0].turns} turns` : 'No attempts yet today'}
+              </div>
+            </div>
+            <button
+              className="spd-btn spd-btn-accent"
+              onClick={() => {
+                onStartDaily(current);
+                onClose();
+              }}
+            >
+              📅 Play Daily ({HERO_CLASS_DEFS[current].name})
+            </button>
+          </div>
+        )}
+
+        {/* Meta Unlocks Summary (#2570) */}
+        <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+          <strong style={{ fontSize: 12.5, color: '#fde68a' }}>
+            🏅 Meta Unlocks ({unlockedMeta.length}/{META_UNLOCKS.length})
+          </strong>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+            {META_UNLOCKS.map((m) => {
+              const ok = achievements.includes(m.requiresAchievement);
+              return (
+                <span
+                  key={m.id}
+                  title={`${m.desc} (Requires: ${m.requiresAchievement})`}
+                  style={{
+                    fontSize: 11,
+                    padding: '2px 7px',
+                    borderRadius: 5,
+                    border: `1px solid ${ok ? '#facc15' : '#44403c'}`,
+                    background: ok ? 'rgba(113, 63, 18, 0.35)' : 'rgba(28, 25, 23, 0.5)',
+                    color: ok ? '#fef08a' : '#78716c',
+                  }}
+                >
+                  {m.icon} {m.name} {ok ? '✓' : '🔒'}
+                </span>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1192,7 +1256,10 @@ export const JournalModal: React.FC<{
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose }) => {
-  const [tab, setTab] = useState<'bestiary' | 'identified' | 'achievements' | 'history'>('bestiary');
+  const [tab, setTab] = useState<'bestiary' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history'>('bestiary');
+  const collectedLore = loadCollectedLore();
+  const dailyDate = getDailyDateKey();
+  const dailyScores = loadDailyScores(dailyDate);
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -1201,9 +1268,15 @@ export const JournalModal: React.FC<{
           <h3>📖 Dungeon Journal</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
-        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
+        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
           <button className={`spd-btn ${tab === 'bestiary' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('bestiary')}>
             Bestiary ({engine.state.discoveredEnemies.length}/{Object.keys(ENEMY_TEMPLATES).length})
+          </button>
+          <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
+            📜 Lore ({collectedLore.length}/{LORE_PAGES.length})
+          </button>
+          <button className={`spd-btn ${tab === 'daily' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('daily')}>
+            📅 Daily ({dailyScores.length})
           </button>
           <button className={`spd-btn ${tab === 'identified' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('identified')}>
             Identified ({engine.state.identifiedTemplates.length})
@@ -1229,6 +1302,57 @@ export const JournalModal: React.FC<{
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {tab === 'lore' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {(['sewers', 'prison', 'caves', 'metropolis', 'halls'] as const).map((reg) => {
+              const pages = LORE_PAGES.filter((p) => p.region === reg);
+              const foundCount = pages.filter((p) => collectedLore.includes(p.id)).length;
+              const complete = foundCount === pages.length;
+              return (
+                <div key={reg} className="spd-inspect-box" style={{ marginTop: 0, borderColor: complete ? '#facc15' : undefined }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <strong>{REGION_META[reg].icon} {REGION_META[reg].name} ({foundCount}/{pages.length})</strong>
+                    <span style={{ fontSize: 11, color: complete ? '#4ade80' : '#a8a29e' }}>
+                      {complete ? '✨ +2 Max HP Bonus Unlocked' : 'Collect all 3 for +2 Max HP'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {pages.map((p) => {
+                      const has = collectedLore.includes(p.id);
+                      return (
+                        <div key={p.id} style={{ fontSize: 12, color: has ? '#e7e5e4' : '#78716c' }}>
+                          <b>{has ? `📜 ${p.title}` : '🔒 Undiscovered Page'}</b>
+                          <div className="spd-hint-line">{has ? p.text : 'Explore floors in this region to find this torn page.'}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === 'daily' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="spd-hint-line">
+              📅 Daily Dungeon Scoreboard for <b>{dailyDate}</b> (ranked by deepest floor, then fewest turns):
+            </div>
+            {dailyScores.length === 0 ? (
+              <p className="spd-hint-line">No Daily Dungeon runs completed today. Launch a Daily Run from Switch Class!</p>
+            ) : (
+              dailyScores.map((ds, i) => (
+                <div key={`${ds.dateKey}-${i}`} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>
+                    <b>#{i + 1}</b> · {ds.outcome === 'victory' ? '🏆' : '💀'} {ds.heroClass} · <b>Floor {ds.depth}</b>
+                  </span>
+                  <span className="spd-hint-line">{ds.turns} turns · {ds.score} pts</span>
+                </div>
+              ))
+            )}
           </div>
         )}
 

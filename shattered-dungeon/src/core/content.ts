@@ -695,6 +695,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'The legendary artifact of infinite power. Claim victory now or ascend back to Floor 1!',
     alwaysIdentified: true,
   },
+  lore_page: {
+    templateId: 'lore_page',
+    name: 'Torn Lore Page',
+    category: 'misc',
+    stackable: false,
+    value: 0,
+    color: '#fde68a',
+    description: 'A weathered journal page revealing the forgotten history of this dungeon region.',
+    alwaysIdentified: true,
+  },
 
   // Rings
   ring_might: {
@@ -2071,6 +2081,31 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
     summary: 'Sweeping slash hitting your target and up to 2 adjacent foes for 125% damage.',
   };
 }
+
+export interface LorePageDef {
+  id: string;
+  region: RegionId;
+  title: string;
+  text: string;
+}
+
+export const LORE_PAGES: readonly LorePageDef[] = [
+  { id: 'sewers_1', region: 'sewers', title: 'Watchman’s Log I', text: 'The drainage grates beneath the city have begun to swell with dark ooze. Even the rats flee upward.' },
+  { id: 'sewers_2', region: 'sewers', title: 'Sewer Mason’s Note', text: 'We bricked off the lowest cistern after the third foreman vanished. Listen for drafts near cracked masonry.' },
+  { id: 'sewers_3', region: 'sewers', title: 'The Goo’s Awakening', text: 'When the alchemical runoff mingled with ancient blood, the sludge learned to hunger—and to mend itself in water.' },
+  { id: 'prison_1', region: 'prison', title: 'Warden’s Ledger', text: 'The iron cells once held common cutpurses. Now the dead guards still patrol their corridors, rattling heavy chains.' },
+  { id: 'prison_2', region: 'prison', title: 'Cellblock 4 Graffiti', text: 'Tengu never left his courtyard. His traps still click in the dark; watch the floorboards before you rush in.' },
+  { id: 'prison_3', region: 'prison', title: 'Wandmaker’s Margin', text: 'Arcane reagents seep through the prison mortar. Even a cracked wand can turn a hopeless corridor.' },
+  { id: 'caves_1', region: 'caves', title: 'Surveyor’s Sketch', text: 'Below the prison lies a vast crystalline cavern carved by forgotten gnoll shamans and giant spinners.' },
+  { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Dwarven mining engine DM-300 went rogue when its pylons overcharged. Shatter the glowing crystals to break its shield.' },
+  { id: 'caves_3', region: 'caves', title: 'Bat-Hunter’s Journal', text: 'Never trade blows carelessly with cave bats—every drop of blood they draw knits their wings anew.' },
+  { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest subterranean city of the Dwarves, its grand pillared halls fell silent when the King sought immortality.' },
+  { id: 'metropolis_2', region: 'metropolis', title: 'Warlock’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
+  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'The King of Dwarves bound his entire court to undeath. Strike him down, and his summoned retainers crumble with him.' },
+  { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the metropolis, stone melts into obsidian islands floating over rivers of magma. Turn back while you can.' },
+  { id: 'halls_2', region: 'halls', title: 'Gaze of the Abyss', text: 'When an Evil Eye begins to glow, step behind a wall—its deathgaze pierces armor as though it were parchment.' },
+  { id: 'halls_3', region: 'halls', title: 'The Amulet’s Price', text: 'Yog-Dzewa slumbers around the Amulet of Yendor. Claiming it is only half the legend; ascending back to daylight is true immortality.' },
+];
 
 export const SHRINE_META: Record<
   ShrineKind,

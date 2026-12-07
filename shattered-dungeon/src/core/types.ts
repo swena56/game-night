@@ -177,6 +177,7 @@ export interface Item {
   color: string;
   description: string;
   keyDepth?: number;
+  loreId?: string;
 }
 
 export type EnemyKind =

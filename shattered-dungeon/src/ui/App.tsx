@@ -18,10 +18,13 @@ import { DungeonAudio } from '../audio/sound';
 import {
   appendRunHistory,
   deleteGameSlot,
+  getDailyDateKey,
+  getDailySeed,
   loadGameSlot,
   loadPrefs,
   loadRunHistory,
   loadUnlockedAchievements,
+  saveDailyScore,
   saveGameSlot,
   savePrefs,
   unlockAchievementIds,
@@ -389,6 +392,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         cause: engine.state.causeOfDeath,
       };
       appendRunHistory(rec).then(setHistory).catch(() => {});
+      if (engine.state.config.seed.startsWith('DAILY-')) {
+        saveDailyScore({
+          dateKey: getDailyDateKey(),
+          heroClass: h.heroClass,
+          depth: h.deepestFloor,
+          turns: engine.state.turn,
+          score: engine.state.score,
+          outcome: engine.state.status,
+        });
+      }
       onFinishRun?.({
         ...summary,
         outcome: engine.state.status,
@@ -957,12 +970,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [tick, lastLogId]);
 
-  const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[]) => {
+  const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[], forcedSeed?: string) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
     const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
-    const freshSeed = `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const freshSeed = forcedSeed ?? `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const fresh = new GameEngine({
       seed: freshSeed,
       difficulty,
@@ -970,6 +983,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       maxDepth: 25,
       challenges: chosenChallenges,
     });
+    if (!forcedSeed) {
+      fresh.applyMetaPerks(achievements);
+    }
     engineRef.current = fresh;
     reportedFinishRef.current = false;
     seenBossesRef.current.clear();
@@ -1320,9 +1336,31 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   })}
                 </div>
               )}
-              {/* Co-op Party Teammates */}
-              {coopState && (
+              {/* Co-op Party Teammates + Loot Mode & Stairs Gathering Banner (#2561, #2577) */}
+              {coopState && (() => {
+                const living = coopState.heroOrder
+                  .map((id) => coopState.heroes[id])
+                  .filter((a) => a && !a.dead);
+                const exitPos = floor?.exit;
+                const atStairsCount = exitPos
+                  ? living.filter((a) => Math.max(Math.abs(a.x - exitPos.x), Math.abs(a.y - exitPos.y)) <= 2).length
+                  : 0;
+                const lootLabel =
+                  coopState.settings.lootMode === 'round_robin'
+                    ? '🔄 Round-Robin'
+                    : coopState.settings.lootMode === 'shared_pool'
+                      ? '📦 Shared Pool'
+                      : '⚡ Free-for-All';
+                return (
                 <div style={{ marginTop: 6, borderTop: '1px solid #3f3830', paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8' }}>
+                    <span>Loot: <b style={{ color: '#fde68a' }}>{lootLabel}</b></span>
+                    {atStairsCount > 0 && atStairsCount < living.length && (
+                      <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+                        ⬇️ Stairs ({atStairsCount}/{living.length})
+                      </span>
+                    )}
+                  </div>
                   {coopState.heroOrder
                     .filter((id) => id !== coopClientRef.current!.playerId)
                     .map((id) => {
@@ -1334,7 +1372,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                           <span>
                             <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: ally.color, marginRight: 4 }} />
                             <b>{ally.playerName}</b> ({HERO_CLASS_DEFS[ally.heroClass].icon} {ally.hp}/{ally.maxHp})
-                            {ally.downed ? ` 🩹${ally.bleedoutTurns}` : ally.dead ? ' 💀' : !ally.connected ? ' 📡' : ''}
+                            {ally.downed ? ` 🩹${ally.bleedoutTurns}` : ally.dead ? ' 👻' : !ally.connected ? ' 🤖' : ''}
                           </span>
                           <span style={{ color: intent?.confirmed ? '#4ade80' : '#facc15', fontSize: 10 }}>
                             {intent ? `${intent.confirmed ? '✅' : '⏳'} ${intent.label}` : ''}
@@ -1343,7 +1381,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       );
                     })}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
 
@@ -1771,6 +1810,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <HeroSelectModal
           current={hero.heroClass}
           challenges={state?.config.challenges}
+          achievements={achievements}
+          onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
           onSelect={(cls, challenges) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});

@@ -151,11 +151,23 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <div>
                 <strong>Room {lobby.roomCode}</strong> · <span className="spd-hint-line">{lobby.settings.roomName} · Seed {lobby.settings.seed}</span>
               </div>
-              <span className="spd-hint-line">Phase: {lobby.phase}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  className="spd-btn"
+                  onClick={() => {
+                    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(lobby.roomCode)}`;
+                    navigator.clipboard?.writeText(url).catch(() => {});
+                    setError(`Copied invite link for room ${lobby.roomCode}!`);
+                  }}
+                >
+                  🔗 Copy Invite Link
+                </button>
+                <span className="spd-hint-line">Phase: {lobby.phase}</span>
+              </div>
             </div>
 
             {/* Hero Class Selection */}

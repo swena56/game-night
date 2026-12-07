@@ -349,11 +349,12 @@ export class CoopEngine {
 
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
-      if (!h || h.dead) {
+      if (!h) {
         visibleByHero[hid] = [];
         continue;
       }
-      const radius = h.downed ? 2 : hasStatus(h.statuses, 'blindness') ? 1 : h.viewDistance;
+      // Ghost spectator wisp (#2560): dead teammates still shed a 3-tile light radius so they stay involved!
+      const radius = h.dead ? 3 : h.downed ? 2 : hasStatus(h.statuses, 'blindness') ? 1 : h.viewDistance;
       const vis = computeFOV(floor, h.x, h.y, radius, true);
       visibleByHero[hid] = [...vis];
       vis.forEach((idx) => unionVisible.add(idx));
@@ -403,19 +404,61 @@ export class CoopEngine {
     }
   }
 
+  /** Smart fallback bot intent for disconnected heroes in combat (#2577): heal, attack adjacent foe, or follow party. */
+  private computeDisconnectedBotIntent(h: CoopHero): ActionIntent {
+    const floor = this.getFloor();
+    // 1. Drink a healing potion if critically low HP
+    if (h.hp <= h.maxHp * 0.4) {
+      const healPot = h.inventory.find((i) => i.templateId === 'potion_healing');
+      if (healPot) {
+        return {
+          heroId: h.id,
+          command: { type: 'use_item', itemId: healPot.id },
+          confirmed: true,
+          label: 'Bot: Drink Healing',
+          submittedAt: Date.now(),
+        };
+      }
+    }
+    // 2. Attack any adjacent enemy
+    const adjEnemy = floor.enemies.find((e) => e.hp > 0 && chebyshev(h.x, h.y, e.x, e.y) === 1);
+    if (adjEnemy) {
+      return {
+        heroId: h.id,
+        command: { type: 'move', dx: Math.sign(adjEnemy.x - h.x), dy: Math.sign(adjEnemy.y - h.y) },
+        confirmed: true,
+        label: `Bot: Attack ${adjEnemy.name}`,
+        submittedAt: Date.now(),
+      };
+    }
+    // 3. Step toward nearest connected living ally
+    const ally = this.state.heroOrder
+      .map((id) => this.state.heroes[id])
+      .find((a) => a && a.id !== h.id && a.connected && !a.dead && !a.downed);
+    if (ally && chebyshev(h.x, h.y, ally.x, ally.y) > 2) {
+      return {
+        heroId: h.id,
+        command: { type: 'move', dx: Math.sign(ally.x - h.x), dy: Math.sign(ally.y - h.y) },
+        confirmed: true,
+        label: 'Bot: Follow Party',
+        submittedAt: Date.now(),
+      };
+    }
+    return {
+      heroId: h.id,
+      command: { type: 'wait' },
+      confirmed: true,
+      label: 'Bot: Guard',
+      submittedAt: Date.now(),
+    };
+  }
+
   public setPlayerConnected(heroId: string, connected: boolean): void {
     const h = this.state.heroes[heroId];
     if (!h) return;
     h.connected = connected;
     if (!connected && this.state.turnMode === 'combat') {
-      // Auto-wait for disconnected players so they don't stall the party
-      this.state.intents[heroId] = {
-        heroId,
-        command: { type: 'wait' },
-        confirmed: true,
-        label: 'Wait (disconnected)',
-        submittedAt: Date.now(),
-      };
+      this.state.intents[heroId] = this.computeDisconnectedBotIntent(h);
       this.tryResolveCombatRound();
     }
   }
@@ -513,13 +556,7 @@ export class CoopEngine {
     for (const hid of eligible) {
       const h = this.state.heroes[hid];
       if (!h.connected && !this.state.intents[hid]) {
-        this.state.intents[hid] = {
-          heroId: hid,
-          command: { type: 'wait' },
-          confirmed: true,
-          label: 'Wait (disconnected)',
-          submittedAt: Date.now(),
-        };
+        this.state.intents[hid] = this.computeDisconnectedBotIntent(h);
       }
       if (!this.state.intents[hid]?.confirmed) return false;
     }
@@ -1315,7 +1352,7 @@ export class CoopEngine {
         this.addLog(`💀 ${hero.playerName} was slain by ${source}!`, 'danger');
       } else {
         hero.downed = true;
-        hero.bleedoutTurns = 8;
+        hero.bleedoutTurns = 10;
         this.scheduler.remove(hero.id);
         this.addLog(`🩹 ${hero.playerName} is DOWNED (${hero.bleedoutTurns} turns to revive)!`, 'danger');
       }

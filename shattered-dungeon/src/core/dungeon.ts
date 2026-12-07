@@ -1228,6 +1228,15 @@ function generateStandardFloor(
     }
   }
 
+  // Spawn Hidden Lore Page on floors 1..3 of each region (#2569)
+  if (localDepth <= 3 && openTiles.length > 0) {
+    const lpPos = pickOpenTile();
+    const loreId = `${region}_${localDepth}`;
+    const pageItem = createItemFromTemplate('lore_page', allocId(), { identified: true });
+    pageItem.loreId = loreId;
+    groundItems.push({ x: lpPos.x, y: lpPos.y, item: pageItem });
+  }
+
   // Spawn Random Shrine / Altar on ~50% of floors (depth >= 2) (#2562)
   const shrines: ShrineData[] = [];
   if (depth >= 2 && openTiles.length > 0 && rng.chance(0.5)) {

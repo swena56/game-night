@@ -139,6 +139,7 @@ export interface UserPreferences {
   reduceMotion: boolean;
   uiScale: 90 | 100 | 115 | 130;
   largeText: boolean;
+  heroTint: string;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -152,6 +153,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   reduceMotion: false,
   uiScale: 100,
   largeText: false,
+  heroTint: 'default',
 };
 
 export function loadPrefs(): UserPreferences {
@@ -215,3 +217,94 @@ export function unlockAchievementIds(ids: string[]): string[] {
   }
   return next;
 }
+
+// ---------------- DAILY DUNGEON (#2551) ----------------
+
+export function getDailyDateKey(): string {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDailySeed(): string {
+  return `DAILY-${getDailyDateKey()}`;
+}
+
+export interface DailyScoreEntry {
+  dateKey: string;
+  heroClass: string;
+  depth: number;
+  turns: number;
+  score: number;
+  outcome: 'victory' | 'dead';
+}
+
+export function loadDailyScores(dateKey = getDailyDateKey()): DailyScoreEntry[] {
+  try {
+    const raw = localStorage.getItem(`spd_daily_${dateKey}`);
+    const list: DailyScoreEntry[] = raw ? JSON.parse(raw) : [];
+    return list.sort((a, b) => b.depth - a.depth || a.turns - b.turns || b.score - a.score);
+  } catch {
+    return [];
+  }
+}
+
+export function saveDailyScore(entry: DailyScoreEntry): DailyScoreEntry[] {
+  const cur = loadDailyScores(entry.dateKey);
+  cur.push(entry);
+  cur.sort((a, b) => b.depth - a.depth || a.turns - b.turns || b.score - a.score);
+  const top = cur.slice(0, 10);
+  try {
+    localStorage.setItem(`spd_daily_${entry.dateKey}`, JSON.stringify(top));
+  } catch {
+    // ignore
+  }
+  return top;
+}
+
+// ---------------- LORE PAGES (#2569) ----------------
+
+export function loadCollectedLore(): string[] {
+  try {
+    const raw = localStorage.getItem('spd_lore_pages');
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function collectLorePage(loreId: string): { list: string[]; isNew: boolean } {
+  const cur = new Set(loadCollectedLore());
+  const isNew = !cur.has(loreId);
+  cur.add(loreId);
+  const list = [...cur];
+  try {
+    localStorage.setItem('spd_lore_pages', JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+  return { list, isNew };
+}
+
+// ---------------- META UNLOCKS (#2570) ----------------
+
+export interface MetaUnlockDef {
+  id: string;
+  requiresAchievement: string;
+  name: string;
+  icon: string;
+  desc: string;
+  kind: 'tint' | 'perk';
+  tintHex?: string;
+}
+
+export const META_UNLOCKS: readonly MetaUnlockDef[] = [
+  { id: 'tint_crimson', requiresAchievement: 'first_blood', name: 'Crimson Cloak', icon: '🔴', desc: 'Cosmetic crimson hero palette.', kind: 'tint', tintHex: '#dc2626' },
+  { id: 'tint_emerald', requiresAchievement: 'goo_slayer', name: 'Emerald Cloak', icon: '🟢', desc: 'Cosmetic emerald hero palette.', kind: 'tint', tintHex: '#10b981' },
+  { id: 'perk_provisions', requiresAchievement: 'goo_slayer', name: 'Veteran Provisions', icon: '🍖', desc: 'Start every run with +1 extra Ration of Food.', kind: 'perk' },
+  { id: 'perk_gold', requiresAchievement: 'hoarder', name: 'Merchant Purse', icon: '💰', desc: 'Start every run with +50 Gold.', kind: 'perk' },
+  { id: 'tint_gold', requiresAchievement: 'yog_slayer', name: 'Aurelia Crown Tint', icon: '🟡', desc: 'Cosmetic golden champion palette.', kind: 'tint', tintHex: '#facc15' },
+  { id: 'perk_mapping', requiresAchievement: 'tengu_slayer', name: 'Cartographer Scroll', icon: '🗺️', desc: 'Start every run with +1 Scroll of Magic Mapping.', kind: 'perk' },
+];

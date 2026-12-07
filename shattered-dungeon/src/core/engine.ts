@@ -26,9 +26,11 @@ import {
   getWeaponFamilyArt,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
+  LORE_PAGES,
   REGION_META,
   SHRINE_META,
 } from './content';
+import { collectLorePage } from '../save/storage';
 import { generateFloor } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
@@ -1969,6 +1971,23 @@ export class GameEngine {
     return this.useWeaponArt(tx, ty);
   }
 
+  /** Apply permanent cross-run meta unlocks earned via achievements (#2570). */
+  public applyMetaPerks(unlockedAchievements: string[]): void {
+    const hero = this.state.hero;
+    const set = new Set(unlockedAchievements);
+    if (set.has('goo_slayer')) {
+      this.addItemToInventory(createItemFromTemplate('ration', this.allocId()));
+    }
+    if (set.has('hoarder')) {
+      hero.gold += 50;
+    }
+    if (set.has('tengu_slayer')) {
+      this.addItemToInventory(createItemFromTemplate('scroll_magic_mapping', this.allocId(), { identified: true }));
+    }
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
   // ---------------- DEBUG MODE ----------------
 
   public claimAmuletVictory(): void {
@@ -2760,6 +2779,19 @@ export class GameEngine {
           hero.gold += gi.item.quantity;
           this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold` });
           this.addLog(`Picked up ${gi.item.quantity} gold.`, 'loot');
+        } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
+          const lore = LORE_PAGES.find((p) => p.id === gi.item.loreId);
+          const { list, isNew } = collectLorePage(gi.item.loreId);
+          this.events.emit({ type: 'item_pickup', x, y, itemName: lore?.title ?? 'Lore Page' });
+          this.addLog(`📜 Found Lore Page: "${lore?.title ?? 'Ancient Note'}" (added to Journal).`, 'positive');
+          if (isNew && lore) {
+            const regionPages = LORE_PAGES.filter((p) => p.region === lore.region);
+            if (regionPages.every((p) => list.includes(p.id))) {
+              hero.maxHp += 2;
+              hero.hp = Math.min(hero.maxHp, hero.hp + 2);
+              this.addLog(`✨ Region Lore Complete (${REGION_META[lore.region].name})! Permanent +2 Max HP bonus!`, 'positive');
+            }
+          }
         } else {
           this.addItemToInventory(gi.item);
           const name = this.getDisplayName(gi.item);
