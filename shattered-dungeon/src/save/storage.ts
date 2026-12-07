@@ -136,6 +136,7 @@ export interface UserPreferences {
   ambienceVolume: number;
   uiVolume: number;
   showDpad: boolean;
+  reduceMotion: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -146,14 +147,21 @@ export const DEFAULT_PREFS: UserPreferences = {
   ambienceVolume: 0.3,
   uiVolume: 0.5,
   showDpad: false,
+  reduceMotion: false,
 };
 
 export function loadPrefs(): UserPreferences {
+  const sysReduce =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   try {
     const raw = localStorage.getItem('spd_prefs');
-    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<UserPreferences>) } : { ...DEFAULT_PREFS };
+    return raw
+      ? { ...DEFAULT_PREFS, reduceMotion: sysReduce, ...(JSON.parse(raw) as Partial<UserPreferences>) }
+      : { ...DEFAULT_PREFS, reduceMotion: sysReduce };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, reduceMotion: sysReduce };
   }
 }
 

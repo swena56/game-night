@@ -1194,6 +1194,10 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.showDpad} onChange={(e) => set('showDpad', e.target.checked)} />
             Show on-screen mobile D-pad
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
+            Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
+          </label>
           <div className="spd-hint-line">
             Controls: Click/Tap to move · Right-drag or Q/E rotate · Scroll/Pinch zoom · Shift-drag pan · Gamepad supported.
           </div>

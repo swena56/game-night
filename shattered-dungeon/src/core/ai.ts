@@ -396,3 +396,156 @@ function moveAwayFrom(
   }
   return { timeSpent: 1 };
 }
+
+export interface EnemyTelegraphTile {
+  x: number;
+  y: number;
+  kind: 'aoe' | 'ranged' | 'melee';
+  severity: 'critical' | 'warning';
+  sourceEnemyId: string;
+}
+
+const RANGED_KINDS = new Set<Enemy['kind']>([
+  'dm100',
+  'shaman',
+  'dwarf_warlock',
+  'scorpio',
+  'tengu',
+  'evil_eye',
+  'yog_dzewa',
+]);
+
+function traceLineTiles(x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  let cx = x0;
+  let cy = y0;
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  for (let steps = 0; steps < 24; steps++) {
+    if (cx !== x0 || cy !== y0) pts.push({ x: cx, y: cy });
+    if (cx === x1 && cy === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+  }
+  return pts;
+}
+
+/**
+ * Computes the set of 3D floor tiles threatened next turn by visible, active enemies:
+ * - Charged AoE slams (Goo / DM-300): full radius-2 blast zone (critical)
+ * - Charged beams (Evil Eye / Yog-Dzewa): line of fire to hero + target tile (critical)
+ * - Ranged casters/archers in LOS: line-of-fire tiles to hero (warning)
+ * - Adjacent melee attackers: hero's tile (warning)
+ */
+export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTelegraphTile[] {
+  const byKey = new Map<number, EnemyTelegraphTile>();
+  const heroInvisible = hasStatus(hero.statuses, 'invisibility');
+
+  const put = (x: number, y: number, kind: EnemyTelegraphTile['kind'], severity: EnemyTelegraphTile['severity'], sourceEnemyId: string) => {
+    const cell = getTile(floor, x, y);
+    if (!cell || !cell.explored || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.DoorSecret) {
+      return;
+    }
+    const key = y * floor.width + x;
+    const prev = byKey.get(key);
+    if (!prev || (severity === 'critical' && prev.severity !== 'critical') || (kind === 'aoe' && prev.kind !== 'aoe')) {
+      byKey.set(key, { x, y, kind, severity, sourceEnemyId });
+    }
+  };
+
+  for (const enemy of floor.enemies) {
+    if (enemy.hp <= 0) continue;
+    const eCell = getTile(floor, enemy.x, enemy.y);
+    if (!eCell?.visible) continue;
+    if (enemy.aiState === 'sleeping' || enemy.aiState === 'fleeing') continue;
+    if (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'charm')) continue;
+
+    const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+    const canSeeHero = !heroInvisible && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+
+    // 1. Charged AoE slam (Goo / DM-300)
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300')) {
+      const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const tx = enemy.x + dx;
+          const ty = enemy.y + dy;
+          if (hasLineOfSight(floor, enemy.x, enemy.y, tx, ty, 3)) {
+            put(tx, ty, 'aoe', sev, enemy.id);
+          }
+        }
+      }
+      continue;
+    }
+
+    // 2. Charged Deathgaze / Cosmic Blast beam (Evil Eye / Yog-Dzewa)
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && canSeeHero && dist <= 6) {
+      const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
+      for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
+        put(pt.x, pt.y, 'aoe', sev, enemy.id);
+      }
+      continue;
+    }
+
+    // 3. Ranged line-of-fire telegraph
+    if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) {
+      for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
+        put(pt.x, pt.y, 'ranged', 'warning', enemy.id);
+      }
+      continue;
+    }
+
+    // 4. Prison Guard chain-pull telegraph
+    if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) {
+      for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
+        put(pt.x, pt.y, 'ranged', 'warning', enemy.id);
+      }
+      continue;
+    }
+
+    // 5. Adjacent melee threat
+    if (canSeeHero && dist === 1) {
+      put(hero.x, hero.y, 'melee', 'warning', enemy.id);
+    }
+  }
+
+  return Array.from(byKey.values());
+}
+
+/**
+ * Human-readable next-turn intent label for the Enemy Inspect Card.
+ */
+export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Hero): string {
+  if (hasStatus(enemy.statuses, 'paralysis')) return 'Paralyzed (skipping turn)';
+  if (hasStatus(enemy.statuses, 'charm')) return 'Charmed (docile)';
+  if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';
+  if (enemy.aiState === 'fleeing') return 'Fleeing from you';
+  if (enemy.pumpedUp >= 2) {
+    return enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa'
+      ? '⚡ FIRING DEATH BEAM NEXT TURN!'
+      : '💥 UNLEASHING SLAM NEXT TURN!';
+  }
+  if (enemy.pumpedUp === 1) {
+    return enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa'
+      ? '⚠️ Charging beam — break LOS!'
+      : '⚠️ Charging area slam — step back!';
+  }
+  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+  if (canSeeHero && dist === 1) return '⚔️ Will strike you in melee';
+  if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return '🏹 Will fire ranged attack';
+  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return '⛓️ Ready to chain-pull you';
+  if (enemy.aiState === 'hunting') return '🎯 Hunting — closing distance';
+  return '🚶 Wandering';
+}

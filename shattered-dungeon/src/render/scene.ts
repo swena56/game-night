@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { TileType, type DungeonFloor, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META } from '../core/content';
+import { computeEnemyTelegraphs } from '../core/ai';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import {
@@ -130,6 +131,8 @@ export class DungeonRenderer {
   private hoverMarker: THREE.Mesh;
   private pathMarkers: THREE.Mesh[] = [];
   private previewPath: { x: number; y: number }[] = [];
+  private telegraphGroup = new THREE.Group();
+  private telegraphMeshes: { mesh: THREE.Mesh; baseOpacity: number; speed: number; phase: number }[] = [];
 
   // Camera state
   private frustumSize = 11.5;
@@ -140,6 +143,9 @@ export class DungeonRenderer {
   private followHero = true;
   private shakeTime = 0;
   private shakeIntensity = 0;
+  private trauma = 0;
+  private hitStopTime = 0;
+  private reduceMotion = false;
 
   // Input / Raycasting
   private raycaster = new THREE.Raycaster();
@@ -254,6 +260,7 @@ export class DungeonRenderer {
     this.scene.add(this.heroLight);
 
     this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup);
+    this.overlayGroup.add(this.telegraphGroup);
 
     // Hero visual tailored to selected class
     this.builtHeroClass = this.engine.state.hero.heroClass;
@@ -283,6 +290,23 @@ export class DungeonRenderer {
 
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  public setReduceMotion(enabled: boolean): void {
+    this.reduceMotion = enabled;
+    if (enabled) {
+      this.trauma = 0;
+      this.shakeTime = 0;
+      this.hitStopTime = 0;
+    }
+  }
+
+  private triggerImpact(traumaAdd: number, hitStopSec = 0): void {
+    if (this.reduceMotion) return;
+    this.trauma = Math.min(1, this.trauma + traumaAdd);
+    if (hitStopSec > 0 && this.animSpeed <= 2.5) {
+      this.hitStopTime = Math.max(this.hitStopTime, hitStopSec);
+    }
   }
 
   public setEngine(engine: GameEngine): void {
@@ -699,9 +723,12 @@ export class DungeonRenderer {
         if (ev.hit && defender) {
           defender.hitFlash = 1;
           this.spawnBurst(ev.x, 0.45, ev.y, ev.crit ? 0xfacc15 : 0xef4444, ev.crit ? 12 : 6);
-          if (ev.crit || ev.defenderId === 'hero') {
-            this.shakeTime = 0.22;
-            this.shakeIntensity = ev.crit ? 0.24 : 0.12;
+          if (ev.crit) {
+            this.triggerImpact(0.55, 0.05);
+          } else if (ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id) {
+            this.triggerImpact(0.32, ev.damage >= Math.max(8, this.engine.state.hero.maxHp * 0.18) ? 0.045 : 0);
+          } else if (ev.surprise) {
+            this.triggerImpact(0.38, 0.04);
           }
         }
         if (!ev.hit) {
@@ -728,8 +755,7 @@ export class DungeonRenderer {
             this.addFloater(`-${ev.amount} 🩸`, '#ef4444', ev.x, 1.05, ev.y);
             this.spawnBurst(ev.x, 0.45, ev.y, 0xdc2626, 10);
             if (ev.targetId === this.engine.state.hero.id || ev.targetId === 'hero') {
-              this.shakeTime = Math.max(this.shakeTime, 0.14);
-              this.shakeIntensity = Math.max(this.shakeIntensity, 0.08);
+              this.triggerImpact(0.22, 0);
             }
           } else if (isPoison) {
             this.addFloater(`-${ev.amount} ☠`, '#c084fc', ev.x, 1.02, ev.y);
@@ -752,8 +778,7 @@ export class DungeonRenderer {
         this.spawnBurst(ev.x, 0.4, ev.y, ev.isBoss ? 0x39ff14 : 0xdc2626, ev.isBoss ? 26 : 14);
         this.spawnBurst(ev.x, 0.35, ev.y, 0x1e293b, 8);
         if (ev.isHero) {
-          this.shakeTime = 0.42;
-          this.shakeIntensity = 0.24;
+          this.triggerImpact(0.75, 0.075);
         } else {
           // Detach enemy visual into dyingActors for a smooth 3D topple & fade-out death animation
           const dyingVis = this.enemyVisuals.get(ev.actorId);
@@ -774,8 +799,9 @@ export class DungeonRenderer {
             });
           }
           if (ev.isBoss) {
-            this.shakeTime = 0.45;
-            this.shakeIntensity = 0.32;
+            this.triggerImpact(0.9, 0.09);
+          } else {
+            this.triggerImpact(0.35, 0.055);
           }
         }
         break;
@@ -796,8 +822,7 @@ export class DungeonRenderer {
       }
       case 'explosion':
         this.spawnBurst(ev.x, 0.45, ev.y, new THREE.Color(ev.color).getHex(), 18);
-        this.shakeTime = 0.28;
-        this.shakeIntensity = 0.22;
+        this.triggerImpact(0.7, 0.07);
         break;
       case 'level_up':
         this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.25, ev.y);
@@ -1388,6 +1413,78 @@ export class DungeonRenderer {
         this.actorPositions.delete(id);
       }
     }
+
+    this.syncEnemyTelegraphs();
+  }
+
+  private syncEnemyTelegraphs(): void {
+    // Dispose previous telegraph meshes
+    for (const child of [...this.telegraphGroup.children]) {
+      this.telegraphGroup.remove(child);
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+    this.telegraphMeshes = [];
+
+    if (this.engine.state.status !== 'playing') return;
+    const floor = this.engine.getFloor();
+    const tiles = computeEnemyTelegraphs(floor, this.engine.state.hero);
+    if (tiles.length === 0) return;
+
+    for (const t of tiles) {
+      const color =
+        t.kind === 'aoe'
+          ? t.severity === 'critical'
+            ? 0xef4444
+            : 0xf97316
+          : t.kind === 'ranged'
+            ? 0xf59e0b
+            : 0xf87171;
+      const baseOpacity = t.kind === 'aoe' ? (t.severity === 'critical' ? 0.42 : 0.3) : t.kind === 'ranged' ? 0.22 : 0.24;
+
+      const fillGeo = new THREE.PlaneGeometry(t.kind === 'ranged' ? 0.72 : 0.88, t.kind === 'ranged' ? 0.72 : 0.88);
+      const fillMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: baseOpacity,
+        depthWrite: false,
+      });
+      const fill = new THREE.Mesh(fillGeo, fillMat);
+      fill.rotation.x = -Math.PI / 2;
+      fill.position.set(t.x, 0.032, t.y);
+      this.telegraphGroup.add(fill);
+      this.telegraphMeshes.push({
+        mesh: fill,
+        baseOpacity,
+        speed: t.severity === 'critical' ? 9.5 : 4.5,
+        phase: (t.x * 0.7 + t.y * 0.9) % 6.28,
+      });
+
+      // Add crisp outer warning border for AoE / Critical threats
+      if (t.kind === 'aoe' || t.severity === 'critical') {
+        const ringGeo = new THREE.RingGeometry(0.42, 0.5, 4);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: t.severity === 'critical' ? 0xfef08a : color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.rotation.z = Math.PI / 4;
+        ring.position.set(t.x, 0.038, t.y);
+        this.telegraphGroup.add(ring);
+        this.telegraphMeshes.push({
+          mesh: ring,
+          baseOpacity: 0.72,
+          speed: t.severity === 'critical' ? 11 : 5.5,
+          phase: (t.x + t.y) * 0.5,
+        });
+      }
+    }
   }
 
   private getPrimaryStatusColor(statuses: StatusEffect[]): number | null {
@@ -1420,9 +1517,28 @@ export class DungeonRenderer {
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
+
+    // Brief hit-stop freeze on crits, kills & boss slams for tactile punchiness
+    let dt = rawDt;
+    if (this.hitStopTime > 0 && !this.reduceMotion) {
+      this.hitStopTime = Math.max(0, this.hitStopTime - rawDt);
+      dt = rawDt * 0.08;
+    }
     this.elapsed += dt;
+
+    // Pulse enemy intent telegraph tiles
+    if (this.telegraphMeshes.length > 0) {
+      for (const tm of this.telegraphMeshes) {
+        const mat = tm.mesh.material as THREE.MeshBasicMaterial;
+        if (this.reduceMotion) {
+          mat.opacity = tm.baseOpacity;
+        } else {
+          mat.opacity = tm.baseOpacity * (0.68 + 0.36 * Math.sin(this.elapsed * tm.speed + tm.phase));
+        }
+      }
+    }
 
     // Smooth camera yaw
     const prevYaw = this.camYaw;
@@ -1710,10 +1826,18 @@ export class DungeonRenderer {
 
     let shakeX = 0;
     let shakeZ = 0;
-    if (this.shakeTime > 0) {
-      this.shakeTime = Math.max(0, this.shakeTime - dt);
-      shakeX = (Math.random() - 0.5) * this.shakeIntensity;
-      shakeZ = (Math.random() - 0.5) * this.shakeIntensity;
+    if (!this.reduceMotion) {
+      if (this.trauma > 0) {
+        this.trauma = Math.max(0, this.trauma - rawDt * 2.1);
+        const mag = this.trauma * this.trauma * 0.42;
+        shakeX += (Math.sin(this.elapsed * 58) + (Math.random() - 0.5)) * mag;
+        shakeZ += (Math.cos(this.elapsed * 63) + (Math.random() - 0.5)) * mag;
+      }
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - rawDt);
+        shakeX += (Math.random() - 0.5) * this.shakeIntensity;
+        shakeZ += (Math.random() - 0.5) * this.shakeIntensity;
+      }
     }
 
     const camDist = 24;

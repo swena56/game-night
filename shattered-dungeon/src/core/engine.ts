@@ -39,7 +39,7 @@ import {
   triggerTrap,
   type EnvDamageCallback,
 } from './environment';
-import { runEnemyTurn } from './ai';
+import { getEnemyIntentLabel, runEnemyTurn } from './ai';
 
 const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
@@ -626,9 +626,18 @@ export class GameEngine {
     title: string;
     detail: string;
     willSurprise?: boolean;
+    enemyId?: string;
     enemyHp?: number;
     enemyMaxHp?: number;
+    enemyDmgMin?: number;
+    enemyDmgMax?: number;
+    enemyArmor?: number;
+    enemyXp?: number;
     enemyState?: string;
+    enemyIntent?: string;
+    enemyStatuses?: { kind: string; turns: number }[];
+    enemyPumpedUp?: number;
+    isBoss?: boolean;
   } | null {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
@@ -641,9 +650,18 @@ export class GameEngine {
           title: `${enemy.name}${enemy.isBoss ? ' (BOSS)' : ''}`,
           detail: enemy.description,
           willSurprise: willSurpriseAttack(floor, this.state.hero, enemy),
+          enemyId: enemy.id,
           enemyHp: enemy.hp,
           enemyMaxHp: enemy.maxHp,
+          enemyDmgMin: enemy.minDmg,
+          enemyDmgMax: enemy.maxDmg,
+          enemyArmor: enemy.dr,
+          enemyXp: enemy.exp,
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
+          enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
+          enemyStatuses: enemy.statuses.map((s) => ({ kind: s.kind, turns: s.duration })),
+          enemyPumpedUp: enemy.pumpedUp,
+          isBoss: enemy.isBoss,
         };
       }
     }

@@ -135,6 +135,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [chasmPrompt, setChasmPrompt] = useState(false);
   const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
+  const [showEndModal, setShowEndModal] = useState(false);
   const seenBossesRef = useRef<Set<string>>(new Set());
   const prevHungerStageRef = useRef<'fed' | 'hungry' | 'starving'>('fed');
   const prevLowHpRef = useRef(false);
@@ -459,6 +460,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onFloatersUpdate: setFloaters,
       });
       rendererRef.current = renderer;
+      renderer.setReduceMotion(prefs.reduceMotion);
     }
 
     forceRefresh();
@@ -765,6 +767,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     savePrefs(prefs);
     rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
+    rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     audioRef.current?.setSettings({
       muted,
       sfxVolume: prefs.sfxVolume,
@@ -773,6 +776,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       uiVolume: prefs.uiVolume,
     });
   }, [prefs, muted]);
+
+  // Delay Run Summary modal on death so the 3D hero death animation plays unobstructed
+  const runStatus = engineRef.current?.state.status;
+  useEffect(() => {
+    if (!runStatus || runStatus === 'playing') {
+      setShowEndModal(false);
+      return;
+    }
+    const delayMs =
+      prefs.reduceMotion || prefs.animMode === 'instant'
+        ? 220
+        : runStatus === 'dead'
+          ? 1600
+          : 450;
+    const id = window.setTimeout(() => setShowEndModal(true), delayMs);
+    const onSkip = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        setShowEndModal(true);
+      }
+    };
+    window.addEventListener('keydown', onSkip);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener('keydown', onSkip);
+    };
+  }, [runStatus, prefs.reduceMotion, prefs.animMode]);
 
   // Gamepad polling (left stick / D-pad movement, A wait/stairs, B search, X bag, LB/RB rotate)
   useEffect(() => {
@@ -947,7 +976,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   })();
 
   return (
-    <div className="spd-root">
+    <div className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''}`}>
       <div ref={viewportRef} className="spd-viewport" />
 
       {/* Crimson edge vignette when bleeding, critically low HP, or slain */}
@@ -1012,36 +1041,88 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         ))}
       </div>
 
-      {/* HOVER EXAMINE TOOLTIP */}
-      {hoverInfo && modal === 'none' && !targetMode && !pingMode && (
-        <div
-          className="spd-card"
-          style={{
-            position: 'absolute',
-            top: coopState && coopState.turnMode === 'combat' ? 56 : 12,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            maxWidth: 320,
-            pointerEvents: 'none',
-            zIndex: 12,
-            padding: '6px 10px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
-            <strong style={{ color: '#f6e4bc' }}>{hoverInfo.title}</strong>
-            {hoverInfo.enemyHp !== undefined && (
-              <span style={{ color: '#fca5a5', fontWeight: 700 }}>
-                ❤️ {hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp} · {hoverInfo.enemyState}
+      {/* HOVER / INSPECT TOOLTIP & RICH ENEMY CARD */}
+      {hoverInfo && modal === 'none' && !targetMode && !pingMode && state?.status === 'playing' && (
+        hoverInfo.enemyHp !== undefined ? (
+          <div
+            className="spd-card spd-enemy-card"
+            style={{
+              top: coopState && coopState.turnMode === 'combat' ? 56 : activeBoss ? 64 : 12,
+            }}
+          >
+            <div className="spd-enemy-card-head">
+              <strong style={{ color: hoverInfo.isBoss ? '#facc15' : '#f6e4bc' }}>{hoverInfo.title}</strong>
+              <span className={`spd-ai-pill spd-ai-${(hoverInfo.enemyState || 'wandering').toLowerCase().replace(/[^a-z]/g, '')}`}>
+                {hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
+                  ? '⚠️ CHARGING'
+                  : hoverInfo.enemyState === 'sleeping'
+                    ? '💤 Sleeping'
+                    : hoverInfo.enemyState === 'hunting'
+                      ? '🎯 Hunting'
+                      : hoverInfo.enemyState === 'fleeing'
+                        ? '🏃 Fleeing'
+                        : '🚶 Wandering'}
               </span>
-            )}
-          </div>
-          {hoverInfo.willSurprise && (
-            <div style={{ color: '#facc15', fontSize: 11, fontWeight: 800, marginTop: 2 }}>
-              ⚡ Surprise Attack Guaranteed!
             </div>
-          )}
-          <div className="spd-hint-line" style={{ marginTop: 2 }}>{hoverInfo.detail}</div>
-        </div>
+            <div className="spd-enemy-hp-row">
+              <div className="spd-enemy-hp-track">
+                <div
+                  className="spd-enemy-hp-fill"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, ((hoverInfo.enemyHp ?? 0) / Math.max(1, hoverInfo.enemyMaxHp ?? 1)) * 100))}%`,
+                  }}
+                />
+              </div>
+              <span className="spd-enemy-hp-text">
+                {hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp}
+              </span>
+            </div>
+            <div className="spd-enemy-stats-row">
+              <span className="spd-stat-chip">⚔️ {hoverInfo.enemyDmgMin}–{hoverInfo.enemyDmgMax}</span>
+              <span className="spd-stat-chip">🛡️ {hoverInfo.enemyArmor ?? 0}</span>
+              <span className="spd-stat-chip">✨ +{hoverInfo.enemyXp ?? 0} XP</span>
+            </div>
+            {hoverInfo.enemyStatuses && hoverInfo.enemyStatuses.length > 0 && (
+              <div className="spd-enemy-status-row">
+                {hoverInfo.enemyStatuses.map((st, idx) => (
+                  <span key={`${st.kind}-${idx}`} className="spd-enemy-status-pill">
+                    {st.kind} ({st.turns})
+                  </span>
+                ))}
+              </div>
+            )}
+            {hoverInfo.enemyIntent && (
+              <div className={`spd-enemy-intent ${hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0 ? 'critical' : ''}`}>
+                {hoverInfo.enemyIntent}
+              </div>
+            )}
+            {hoverInfo.willSurprise && (
+              <div className="spd-enemy-surprise">
+                ⚡ Surprise Attack Guaranteed!
+              </div>
+            )}
+            <div className="spd-hint-line" style={{ marginTop: 3 }}>{hoverInfo.detail}</div>
+          </div>
+        ) : (
+          <div
+            className="spd-card"
+            style={{
+              position: 'absolute',
+              top: coopState && coopState.turnMode === 'combat' ? 56 : activeBoss ? 64 : 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              maxWidth: 320,
+              pointerEvents: 'none',
+              zIndex: 12,
+              padding: '6px 10px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+              <strong style={{ color: '#f6e4bc' }}>{hoverInfo.title}</strong>
+            </div>
+            <div className="spd-hint-line" style={{ marginTop: 2 }}>{hoverInfo.detail}</div>
+          </div>
+        )
       )}
 
       {/* TACTICAL CO-OP COMBAT BANNER */}
@@ -1679,8 +1760,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
 
+      {/* BRIEF DRAMATIC DEATH BANNER WHILE 3D DEATH ANIMATION PLAYS */}
+      {state && eng && state.status === 'dead' && !showEndModal && (
+        <div
+          className="spd-death-banner"
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowEndModal(true)}
+        >
+          <span className="spd-death-banner-title">💀 YOU HAVE FALLEN</span>
+          <span className="spd-death-banner-sub">Click or press Space for Run Summary</span>
+        </div>
+      )}
+
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
-      {state && eng && state.status !== 'playing' && (
+      {state && eng && state.status !== 'playing' && showEndModal && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-run-summary">
             <div className="spd-summary-head">
