@@ -89,6 +89,22 @@ export function computeFOV(
   radius: number,
   markExplored = true
 ): Set<number> {
+  const visible = shadowcastTiles(floor, originX, originY, radius);
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const isVis = visible.has(i);
+    floor.tiles[i].visible = isVis;
+    if (isVis && markExplored) {
+      floor.tiles[i].explored = true;
+    }
+  }
+  return visible;
+}
+
+/**
+ * The tiles a point at (originX, originY) can see within `radius`, by the same rules as vision, without touching the
+ * floor's visible/explored flags. The renderer uses it to keep light from passing through walls (#2584).
+ */
+export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
 
@@ -150,14 +166,6 @@ export function computeFOV(
 
   for (const [xx, xy, yx, yy] of OCTANT_TRANSFORMS) {
     castLight(1, 1.0, 0.0, xx, xy, yx, yy);
-  }
-
-  for (let i = 0; i < floor.tiles.length; i++) {
-    const isVis = visible.has(i);
-    floor.tiles[i].visible = isVis;
-    if (isVis && markExplored) {
-      floor.tiles[i].explored = true;
-    }
   }
 
   return visible;

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { isOpaque, shadowcastTiles } from '../core/fov';
 import { TileType, type DungeonFloor, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META } from '../core/content';
@@ -168,7 +170,19 @@ export class DungeonRenderer {
   private hemiLight: THREE.HemisphereLight;
   private dirLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
-  private torchLights: { x: number; y: number; stick: THREE.Mesh; light: THREE.PointLight; flame: THREE.Mesh; baseIntensity: number; phase: number }[] = [];
+  /** Every torch on the floor (flame + stick); `lit` is the set of tiles its light reaches without passing a wall. */
+  private torchLights: { x: number; y: number; stick: THREE.Mesh; flame: THREE.Mesh; phase: number; lit: Set<number> }[] = [];
+  private torchPool: { light: THREE.PointLight; torch: number; level: number }[] = [];
+  private torchPoolTimer = 0;
+  private torchWanted = new Set<number>();
+  /** Baked warm torch light per tile (0..1), from a wall-stopping flood around each torch (#2584 item 3). */
+  private torchBake: Float32Array = new Float32Array(0);
+  // Additive glow halos that work on every preset (#2584 item 5): one Points draw call, radial falloff in the shader.
+  private glowGeo = new THREE.BufferGeometry();
+  private glowPoints: THREE.Points;
+  private glowMat: THREE.ShaderMaterial;
+  private glowStatic: { x: number; y: number; z: number; c: THREE.Color; size: number; flick: number }[] = [];
+  private static readonly GLOW_CAP = 600;
   private builtRegion: RegionId = 'sewers';
 
   // Actor visuals
@@ -288,10 +302,8 @@ export class DungeonRenderer {
     this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
       samples: initSamples,
     });
-    this.composer = new EffectComposer(this.renderer, this.composerTarget);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.25, 0.9);
-    this.composer.addPass(this.bloomPass);
+    this.composer = this.buildComposer(this.composerTarget);
 
     this.textures = createRegionTextures('sewers');
 
@@ -333,6 +345,43 @@ export class DungeonRenderer {
     this.heroLight = new THREE.PointLight(0xffb454, 2.4, 9.5, 1.5);
     this.heroLight.position.set(0, 1.6, 0);
     this.scene.add(this.heroLight);
+
+    // Glow halos (#2584 item 5): additive points sized in world units, so they zoom with the camera
+    const cap = DungeonRenderer.GLOW_CAP;
+    this.glowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+    this.glowGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+    this.glowGeo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(cap), 1));
+    this.glowGeo.setDrawRange(0, 0);
+    this.glowMat = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 40 }, uStrength: { value: 1 } },
+      vertexShader: `
+        attribute float size;
+        attribute vec3 color;
+        uniform float uScale;
+        varying vec3 vColor;
+        void main() {
+          vColor = color;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * uScale;
+        }`,
+      fragmentShader: `
+        uniform float uStrength;
+        varying vec3 vColor;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          float a = 1.0 - smoothstep(0.0, 1.0, d);
+          a *= a;
+          gl_FragColor = vec4(vColor * a * uStrength, 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.glowPoints = new THREE.Points(this.glowGeo, this.glowMat);
+    this.glowPoints.frustumCulled = false;
+    this.glowPoints.renderOrder = 5;
+    this.scene.add(this.glowPoints);
+    this.resizeTorchPool(this.gfxQuality === 'low' ? 2 : this.gfxQuality === 'medium' ? 4 : 6);
 
     this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup);
     this.overlayGroup.add(this.telegraphGroup);
@@ -464,16 +513,131 @@ export class DungeonRenderer {
       });
       this.composer.renderTarget1.dispose();
       this.composer.renderTarget2.dispose();
-      this.composer = new EffectComposer(this.renderer, this.composerTarget);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(this.bloomPass);
+      this.composer = this.buildComposer(this.composerTarget);
       oldTarget.dispose();
     }
     this.handleResize();
-    const maxTorches = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6;
-    this.torchLights.forEach((t, idx) => {
-      t.light.visible = idx < maxTorches;
-    });
+    this.resizeTorchPool(quality === 'low' ? 2 : quality === 'medium' ? 4 : 6);
+    this.glowMat.uniforms.uStrength.value = quality === 'high' && !this.isSoftwareRenderer ? 0.55 : 1;
+  }
+
+  /**
+   * RenderPass + bloom + OutputPass. RenderPass draws into a linear render target, so without the OutputPass the
+   * renderer's ACES tone mapping, exposure and sRGB conversion were skipped and High looked darker than Medium (#2584).
+   */
+  private buildComposer(target: THREE.WebGLRenderTarget): EffectComposer {
+    const c = new EffectComposer(this.renderer, target);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    c.addPass(this.bloomPass);
+    c.addPass(new OutputPass());
+    return c;
+  }
+
+  /**
+   * Torch light pool (#2584 items 2 and 4). A fixed set of point lights stays visible all the time (a change in the
+   * number of visible lights recompiles every lit material, which hitched on entering rooms); each frame they go to
+   * the visible torches nearest the hero, fading out before they move and back in after. The size changes only with
+   * the graphics preset: Low 2, Medium 4, High 6.
+   */
+  private resizeTorchPool(n: number): void {
+    while (this.torchPool.length > n) {
+      const slot = this.torchPool.pop()!;
+      this.scene.remove(slot.light);
+      slot.light.dispose();
+    }
+    const hex = REGION_META[this.engine.getFloor().region]?.torchHex ?? 0xffa040;
+    while (this.torchPool.length < n) {
+      const light = new THREE.PointLight(hex, 0, 6.5, 1.8);
+      light.position.set(0, -20, 0);
+      this.scene.add(light);
+      this.torchPool.push({ light, torch: -1, level: 0 });
+    }
+  }
+
+  private updateTorchPool(dt: number): void {
+    if (this.torchPool.length === 0) return;
+    const hero = this.engine.state.hero;
+    this.torchPoolTimer -= dt;
+    if (this.torchPoolTimer <= 0) {
+      this.torchPoolTimer = 0.2;
+      const ranked = this.torchLights
+        .map((t, i) => ({ i, d: Math.hypot(t.x - hero.x, t.y - hero.y), vis: t.flame.visible }))
+        .filter((r) => r.vis)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, this.torchPool.length)
+        .map((r) => r.i);
+      this.torchWanted = new Set(ranked);
+    }
+    const taken = new Set(this.torchPool.map((s) => s.torch));
+    const fade = Math.min(1, dt * 4);
+    for (const slot of this.torchPool) {
+      const keep = slot.torch >= 0 && this.torchWanted.has(slot.torch);
+      if (keep) {
+        slot.level += (1 - slot.level) * fade;
+      } else {
+        slot.level = Math.max(0, slot.level - dt * 4);
+        if (slot.level <= 0.01) {
+          taken.delete(slot.torch);
+          slot.torch = -1;
+          for (const want of this.torchWanted) {
+            if (!taken.has(want)) {
+              slot.torch = want;
+              taken.add(want);
+              break;
+            }
+          }
+        }
+      }
+      const t = slot.torch >= 0 ? this.torchLights[slot.torch] : null;
+      if (t) {
+        slot.light.position.set(t.x, 1.12, t.y);
+        const f = Math.sin(this.elapsed * 9 + t.phase) * 0.18 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
+        slot.light.intensity = (1.35 + f) * slot.level;
+      } else {
+        slot.light.intensity = 0;
+      }
+    }
+  }
+
+  private glowBufSize = new THREE.Vector2();
+  private bossGlowCol = new THREE.Color(0xff3b30).multiplyScalar(0.42);
+  /** Fill the halo buffer: static sources from updateTileVisibility (flickered here) plus bosses where they stand. */
+  private updateGlow(): void {
+    const pos = this.glowGeo.getAttribute('position') as THREE.BufferAttribute;
+    const col = this.glowGeo.getAttribute('color') as THREE.BufferAttribute;
+    const size = this.glowGeo.getAttribute('size') as THREE.BufferAttribute;
+    const cap = DungeonRenderer.GLOW_CAP;
+    let n = 0;
+    const put = (x: number, y: number, z: number, c: THREE.Color, s: number, k: number) => {
+      if (n >= cap) return;
+      pos.setXYZ(n, x, y, z);
+      col.setXYZ(n, c.r * k, c.g * k, c.b * k);
+      size.setX(n, s);
+      n++;
+    };
+    for (let i = 0; i < this.glowStatic.length; i++) {
+      const g = this.glowStatic[i];
+      const f = g.flick ? 1 + (Math.sin(this.elapsed * 9 + i * 1.7) * 0.14 + Math.cos(this.elapsed * 15 + i) * 0.07) * g.flick : 1;
+      put(g.x, g.y, g.z, g.c, g.size * (0.94 + 0.06 * f), f);
+    }
+    const floor = this.engine.getFloor();
+    for (const e of floor.enemies) {
+      if (!e.isBoss) continue;
+      const vis = this.enemyVisuals.get(e.id);
+      if (!vis || !vis.root.visible || !floor.tiles[e.y * floor.width + e.x]?.visible) continue;
+      const p = vis.root.position;
+      put(p.x, 1.05, p.z, this.bossGlowCol, 2.4, 0.85 + 0.15 * Math.sin(this.elapsed * 3));
+    }
+    this.glowGeo.setDrawRange(0, n);
+    if (n > 0) {
+      pos.needsUpdate = true;
+      col.needsUpdate = true;
+      size.needsUpdate = true;
+    }
+    // world units → pixels for the orthographic camera, so a halo keeps its size in tiles at every zoom
+    this.renderer.getDrawingBufferSize(this.glowBufSize);
+    const worldH = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+    this.glowMat.uniforms.uScale.value = worldH > 0 ? this.glowBufSize.y / worldH : 40;
   }
 
   public rotateBy(radians: number): void {
@@ -1305,20 +1469,85 @@ export class DungeonRenderer {
     const flameGeo = new THREE.OctahedronGeometry(0.075, 0);
     const flameMat = new THREE.MeshBasicMaterial({ color: regionMeta.torchHex });
 
-    floor.torches.slice(0, 6).forEach((pos, idx) => {
+    // Every torch gets a flame and baked light; the few real point lights go to the nearest ones (#2584 item 4)
+    floor.torches.forEach((pos, idx) => {
       const stick = new THREE.Mesh(torchGeo, torchMat);
       stick.position.set(pos.x, 0.72, pos.y);
       stick.rotation.z = 0.22;
       const flame = new THREE.Mesh(flameGeo, flameMat);
       flame.position.set(pos.x - 0.04, 0.9, pos.y);
-      const light = new THREE.PointLight(regionMeta.torchHex, 1.35, 6.5, 1.8);
-      light.position.set(pos.x, 1.12, pos.y);
-      this.worldGroup.add(stick, flame, light);
-      this.torchLights.push({ x: pos.x, y: pos.y, stick, light, flame, baseIntensity: 1.35, phase: idx * 1.7 });
+      this.worldGroup.add(stick, flame);
+      this.torchLights.push({ x: pos.x, y: pos.y, stick, flame, phase: idx * 1.7, lit: new Set() });
     });
+    for (const slot of this.torchPool) {
+      slot.light.color.setHex(regionMeta.torchHex);
+      slot.torch = -1;
+      slot.level = 0;
+      slot.light.intensity = 0;
+    }
+    this.torchWanted = new Set();
+    this.torchPoolTimer = 0;
+    this.lightKey = '';
+    this.torchTint.setHex(regionMeta.torchHex);
 
     this.updateTileVisibility();
   }
+
+  private lightKey = '';
+  /**
+   * Baked torch light (#2584 item 3): each torch floods light over the tiles it can see within 6 tiles (same
+   * line-of-sight rules as vision, so it stops at walls and closed doors). Recomputed only when a door or wall changes.
+   */
+  private rebakeTorchLight(floor: DungeonFloor): void {
+    // cache key: a checksum of which tiles block light (doors, grass, barricades change it)
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < floor.tiles.length; i++) {
+      if (isOpaque(floor.tiles[i].type)) {
+        sum = (sum + (i + 1) * 7919) % 2147483647;
+        n++;
+      }
+    }
+    const key = `${floor.depth}:${floor.torches.length}:${n}:${sum}`;
+    if (key === this.lightKey && this.torchBake.length === floor.tiles.length) return;
+    this.lightKey = key;
+    const bake = new Float32Array(floor.tiles.length);
+    const R = 6;
+    for (const t of this.torchLights) {
+      t.lit = shadowcastTiles(floor, t.x, t.y, R);
+      for (const idx of t.lit) {
+        const d = Math.hypot((idx % floor.width) - t.x, Math.floor(idx / floor.width) - t.y);
+        const v = Math.pow(Math.max(0, 1 - d / (R + 0.5)), 1.4);
+        if (v > bake[idx]) bake[idx] = v;
+      }
+    }
+    this.torchBake = bake;
+  }
+
+  /**
+   * Light that must not cross walls (#2584 item 3): a remembered tile that the hero's light or a pooled torch light
+   * reaches only through a wall is darkened to cancel what that point light adds there.
+   */
+  private leakShade(floor: DungeonFloor, idx: number, x: number, y: number, heroX: number, heroY: number): number {
+    if (floor.tiles[idx].visible) return 1;
+    if (Math.hypot(x - heroX, y - heroY) <= 9.5) return 0.45;
+    for (const slot of this.torchPool) {
+      if (slot.torch < 0 || slot.level < 0.05) continue;
+      const t = this.torchLights[slot.torch];
+      if (t && Math.hypot(x - t.x, y - t.y) <= 6.5 && !t.lit.has(idx)) return 0.45;
+    }
+    return 1;
+  }
+
+  /** Warm the colour by the baked torch light on this tile. */
+  private applyTorchBake(idx: number, visible: boolean): void {
+    const b = this.torchBake[idx] ?? 0;
+    if (b <= 0) return;
+    const k = visible ? 0.55 : 0.3;
+    this.tmpColor.multiplyScalar(1 + b * k);
+    this.tmpColor.lerp(this.torchTint, b * (visible ? 0.22 : 0.12));
+  }
+  private torchTint = new THREE.Color(0xffa040);
 
   /**
    * Updates fog-of-war colors, foreground wall cutaways, and dynamic tile props (doors, grass, traps, stairs, chests, items).
@@ -1330,6 +1559,7 @@ export class DungeonRenderer {
     // Camera forward vector in XZ for foreground wall occlusion test
     const camDirX = -Math.sin(this.camYaw);
     const camDirZ = -Math.cos(this.camYaw);
+    this.rebakeTorchLight(floor);
 
     if (this.wallInst) {
       for (let i = 0; i < this.wallCoords.length; i++) {
@@ -1362,6 +1592,8 @@ export class DungeonRenderer {
         } else {
           this.tmpColor.setHex(0x4a5562);
         }
+        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.applyTorchBake(idx, cell.visible);
         this.wallInst.setColorAt(i, this.tmpColor);
       }
       this.wallInst.instanceMatrix.needsUpdate = true;
@@ -1395,6 +1627,8 @@ export class DungeonRenderer {
         } else {
           this.tmpColor.setHex(0x47535e);
         }
+        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.applyTorchBake(idx, cell.visible);
         this.floorInst.setColorAt(i, this.tmpColor);
       }
       this.floorInst.instanceMatrix.needsUpdate = true;
@@ -1445,16 +1679,39 @@ export class DungeonRenderer {
       if (this.lavaInst.instanceColor) this.lavaInst.instanceColor.needsUpdate = true;
     }
 
-    // Hide torches on unexplored tiles so flames never float in black darkness
-    const maxTorches = this.gfxQuality === 'low' ? 2 : this.gfxQuality === 'medium' ? 4 : 6;
-    this.torchLights.forEach((t, idx) => {
+    // Hide torches on unexplored tiles so flames never float in black darkness; remembered torches keep burning.
+    // The point lights don't change visibility here (that recompiled shaders): the pool fades them (#2584 item 2).
+    const glow = this.glowStatic;
+    glow.length = 0;
+    const torchCol = new THREE.Color(this.torchTint).multiplyScalar(0.55);
+    this.torchLights.forEach((t) => {
       const cell = floor.tiles[t.y * floor.width + t.x];
       const known = Boolean(cell?.explored);
-      const vis = Boolean(cell?.visible);
       t.stick.visible = known;
-      t.flame.visible = vis;
-      t.light.visible = vis && idx < maxTorches;
+      t.flame.visible = Boolean(cell?.visible);
+      if (known) glow.push({ x: t.x - 0.04, y: 0.92, z: t.y, c: cell.visible ? torchCol : torchCol.clone().multiplyScalar(0.45), size: 1.5, flick: 1 });
     });
+
+    // Glow sources that bloom used to carry alone (#2584 item 5): lava, crystals, active pylons, items
+    const lavaCol = new THREE.Color(0xff5a14).multiplyScalar(0.42);
+    const crystalCol = new THREE.Color(0x7dd3fc).multiplyScalar(0.4);
+    const pylonCol = new THREE.Color(0xa78bfa).multiplyScalar(0.5);
+    for (const { x, y, idx } of this.lavaCoords) {
+      if (floor.tiles[idx].visible) glow.push({ x, y: 0.05, z: y, c: lavaCol, size: 1.9, flick: 0.4 });
+    }
+    for (let y = 0; y < floor.height; y++) {
+      for (let x = 0; x < floor.width; x++) {
+        const cell = floor.tiles[y * floor.width + x];
+        if (!cell.visible) continue;
+        if (cell.type === TileType.Crystal) glow.push({ x, y: 0.6, z: y, c: crystalCol, size: 1.6, flick: 0 });
+        else if (cell.type === TileType.PylonActive) glow.push({ x, y: 0.9, z: y, c: pylonCol, size: 1.8, flick: 0.5 });
+      }
+    }
+    for (const gi of floor.groundItems) {
+      if (!floor.tiles[gi.y * floor.width + gi.x]?.visible) continue;
+      const c = new THREE.Color(this.engine.getItemDisplayColor(gi.item)).multiplyScalar(0.3);
+      glow.push({ x: gi.x, y: 0.2, z: gi.y, c, size: 1.0, flick: 0 });
+    }
 
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
     this.rebuildProps(floor);
@@ -2346,7 +2603,9 @@ export class DungeonRenderer {
 
     // Grounded rising embers strictly above visible wall torches
     for (const mote of this.ambientMotes) {
-      const torch = this.torchLights[mote.torchIdx];
+      // embers rise over the torches that hold a pooled light (the nearest visible ones)
+      const slot = this.torchPool.length ? this.torchPool[mote.torchIdx % this.torchPool.length] : null;
+      const torch = slot && slot.torch >= 0 && slot.level > 0.3 ? this.torchLights[slot.torch] : undefined;
       const show = this.gfxQuality !== 'low' && Boolean(torch && torch.flame.visible);
       mote.mesh.visible = show;
       if (show && torch) {
@@ -2375,12 +2634,14 @@ export class DungeonRenderer {
       }
     }
 
-    // Flicker wall torches
+    // Flicker wall torch flames; the pooled point lights follow the nearest visible torches
     for (const t of this.torchLights) {
+      if (!t.flame.visible) continue;
       const f = Math.sin(this.elapsed * 9 + t.phase) * 0.18 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
-      t.light.intensity = t.baseIntensity + f;
       t.flame.scale.setScalar(1 + f * 0.35);
     }
+    this.updateTorchPool(dt);
+    this.updateGlow();
 
     // Animate swinging doors on their hinges over ~150ms (#2582 item 4)
     if (this.doorSwingAnims.size > 0) {
@@ -2630,6 +2891,9 @@ export class DungeonRenderer {
     this.resizeObserver.disconnect();
     this.textures.dispose();
     this.composerTarget.dispose();
+    this.glowGeo.dispose();
+    this.glowMat.dispose();
+    this.resizeTorchPool(0);
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
