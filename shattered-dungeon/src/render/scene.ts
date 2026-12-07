@@ -1975,6 +1975,26 @@ export class DungeonRenderer {
         } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
           const stairs = createStairsMesh(cell.type === TileType.StairsDown);
           stairs.position.set(x, 0, y);
+          if (floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y) {
+            // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
+            stairs.traverse((o) => {
+              const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+              if (m && m.emissive && m.emissiveIntensity > 0) {
+                const c = m.clone();
+                c.emissive = new THREE.Color(0xdc2626);
+                c.color = new THREE.Color(0x7f1d1d);
+                (o as THREE.Mesh).material = c;
+              }
+            });
+            const spikeMat = new THREE.MeshStandardMaterial({ color: 0x3a3236, metalness: 0.6, roughness: 0.4 });
+            const spikeGeo = new THREE.ConeGeometry(0.05, 0.32, 5);
+            for (let k = 0; k < 8; k++) {
+              const a = (k / 8) * Math.PI * 2;
+              const sp = new THREE.Mesh(spikeGeo, spikeMat);
+              sp.position.set(Math.cos(a) * 0.46, 0.16, Math.sin(a) * 0.46);
+              stairs.add(sp);
+            }
+          }
           this.propsGroup.add(stairs);
         } else if (cell.type === TileType.AlchemyPot) {
           const pot = createAlchemyPotMesh();

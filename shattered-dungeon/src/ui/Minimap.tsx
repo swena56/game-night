@@ -131,7 +131,7 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
             unexploredDoors.push({ x, y });
             break;
           case TileType.StairsDown:
-            color = '#0284c7';
+            color = floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y ? '#dc2626' : '#0284c7';
             stairsDownPos.push({ x, y });
             break;
           case TileType.StairsUp:
@@ -218,7 +218,7 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     for (const s of stairsDownPos) {
       const cx = s.x * scale + scale / 2;
       const cy = s.y * scale + scale / 2;
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = floor.perilousStairs && floor.perilousStairs.x === s.x && floor.perilousStairs.y === s.y ? '#f87171' : '#38bdf8';
       ctx.beginPath();
       ctx.moveTo(cx - 3.5, cy - 2.5);
       ctx.lineTo(cx + 3.5, cy - 2.5);

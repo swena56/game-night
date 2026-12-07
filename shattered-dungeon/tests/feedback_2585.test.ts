@@ -363,3 +363,46 @@ describe('Feedback #2585 item 7: armour traits', () => {
     expect(h.statuses.some((s) => s.kind === 'burning')).toBe(false);
   });
 });
+
+describe('Feedback #2585 item 6: branching descents', () => {
+  it('some floors offer a reachable perilous second stairs; it leads to a twisted floor with an elite and an upgrade', async () => {
+    const { generateFloor, offersPerilousStairs, validateFloor } = await import('../src/core/dungeon');
+    let offered = 0;
+    let n = 0;
+    for (let i = 0; i < 20; i++) {
+      for (const d of [2, 8, 11]) {
+        expect(offersPerilousStairs(d)).toBe(true);
+        let id = 0;
+        const f = generateFloor(d, 1000 + i * 37 + d, 'normal', () => `p${id++}`);
+        n++;
+        expect(validateFloor(f).valid).toBe(true);
+        if (f.perilousStairs) {
+          offered++;
+          expect(f.tiles[f.perilousStairs.y * f.width + f.perilousStairs.x].type).toBe(TileType.StairsDown);
+        }
+      }
+    }
+    expect(offered / n).toBeGreaterThan(0.7);
+    expect(offersPerilousStairs(4)).toBe(false); // next to a boss
+    expect(offersPerilousStairs(3)).toBe(false);
+
+    for (let i = 0; i < 10; i++) {
+      const eng = new GameEngine({ seed: `PERIL-${i}`, difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+      eng.debugJumpFloor(2);
+      const f2 = eng.getFloor();
+      if (!f2.perilousStairs) continue;
+      eng.state.hero.x = f2.perilousStairs.x;
+      eng.state.hero.y = f2.perilousStairs.y;
+      expect(eng.isOnPerilousStairs()).toBe(true);
+      expect(eng.useStairs()).toBe(true);
+      const f3 = eng.getFloor();
+      expect(f3.depth).toBe(3);
+      expect(f3.perilous).toBe(true);
+      expect(f3.modifier).toBeTruthy();
+      expect(f3.enemies.some((e) => e.isElite)).toBe(true);
+      expect(f3.groundItems.some((g) => g.item.templateId === 'scroll_upgrade')).toBe(true);
+      return;
+    }
+    throw new Error('no engine seed offered perilous stairs on floor 2');
+  });
+});

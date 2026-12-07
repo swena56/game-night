@@ -261,6 +261,31 @@ export class GameEngine {
     return Boolean(this.state.config.challenges?.includes(id as any));
   }
 
+  /** True when the hero stands on this floor's perilous stairs (#2585 item 6). */
+  public isOnPerilousStairs(): boolean {
+    const f = this.getFloor();
+    const h = this.state.hero;
+    return !!f.perilousStairs && f.perilousStairs.x === h.x && f.perilousStairs.y === h.y;
+  }
+
+  /** The perilous floor (#2585 item 6): a forced twist (from generation), one elite, and a guaranteed upgrade scroll. */
+  private makePerilous(floor: DungeonFloor): void {
+    floor.perilous = true;
+    const pool = floor.enemies.filter((e) => !e.isBoss && !e.isElite && !e.isAlly);
+    if (pool.length > 0) {
+      const e = pool[Math.floor(this.rng.next() * pool.length)];
+      applyEliteAffix(e, this.rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+      e.maxHp = Math.round(e.maxHp * 1.25);
+      e.hp = e.maxHp;
+    }
+    const far = floor.rooms
+      .map((r) => ({ x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) }))
+      .filter((p) => getTile(floor, p.x, p.y)?.type === TileType.Floor)
+      .sort((a, b) => Math.hypot(b.x - floor.entrance.x, b.y - floor.entrance.y) - Math.hypot(a.x - floor.entrance.x, a.y - floor.entrance.y))[0];
+    const at = far ?? floor.exit;
+    floor.groundItems.push({ x: at.x, y: at.y, item: createItemFromTemplate('scroll_upgrade', this.allocId()) });
+  }
+
   /** True for finds that change a build: gear, rings, wands, artifacts and upgrade scrolls. */
   public static isNotableFind(item: Item): boolean {
     return (
@@ -274,13 +299,13 @@ export class GameEngine {
   }
 
   /**
-   * Pity timer (#2585 item 11): after 3 new floors without a notable find, the next new floor hides one in a room
+   * Pity timer (#2585 item 11): after 2 new floors without a notable find, the next new floor hides one in a room
    * (a ring, wand or upgrade scroll, +1 on deeper floors), and the hero gets a hint on arrival.
    */
   private applyPityToFloor(floor: DungeonFloor): void {
     if (floor.depth <= 1 || isBossDepth(floor.depth, this.state.config.maxDepth)) return;
     const dry = (this.state.pityDry ?? 0) + 1;
-    if (dry < 4) {
+    if (dry < 3) {
       this.state.pityDry = dry;
       return;
     }
@@ -1315,7 +1340,10 @@ export class GameEngine {
       [TileType.PylonInactive]: ['Dormant Pylon', 'Powers the Ironclad Colossus when it becomes supercharged.'],
       [TileType.PylonActive]: ['Supercharged Pylon', 'The Ironclad Colossus is shielded! Attack this glowing pylon to shatter it!'],
       [TileType.TrapRevealed]: ['Revealed Trap', `Active ${cell.trap?.kind.replace('_', ' ') ?? ''} trap. Avoid or trigger by throwing an item.`],
-      [TileType.StairsDown]: ['Stairs Down', 'Descend deeper into the dungeon.'],
+      [TileType.StairsDown]:
+        floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y
+          ? ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
+          : ['Stairs Down', 'Descend deeper into the dungeon.'],
       [TileType.StairsUp]: ['Stairs Up', 'Ascend to the previous floor.'],
     };
 
@@ -1436,6 +1464,7 @@ export class GameEngine {
       if (hero.hunger >= 300 && hero.hunger < 450) {
         this.addLog('⚠️ You are getting hungry — starving will begin next floor if you do not eat!', 'danger');
       }
+      const perilous = !!floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y;
       if (!this.state.floors[nextDepth]) {
         const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
         const generated = generateFloor(
@@ -1443,11 +1472,12 @@ export class GameEngine {
           nextSeed,
           this.state.config.difficulty,
           () => this.allocId(),
-          this.state.config.maxDepth
+          this.state.config.maxDepth,
+          perilous
         );
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
-      this.applyPityToFloor(generated);
+        if (perilous) this.makePerilous(generated);
         this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
       }
@@ -1462,6 +1492,9 @@ export class GameEngine {
       const nextRegion = getRegionForDepth(nextDepth);
       const rMeta = REGION_META[nextRegion];
       this.addLog(`You descend to ${rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
+      if (perilous && nextFloor.perilous) {
+        this.addLog('☠️ You took the perilous way down: an elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
+      }
       if (nextFloor.modifier) {
         const mMeta = FLOOR_MODIFIER_META[nextFloor.modifier];
         this.addLog(`${mMeta.icon} Floor Twist — ${mMeta.name}: ${mMeta.desc}`, 'boss');

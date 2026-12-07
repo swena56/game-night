@@ -402,6 +402,10 @@ export interface DungeonFloor {
   width: number;
   height: number;
   tiles: TileCell[];
+  /** A second, perilous Stairs Down (#2585 item 6): leads to a twisted floor with an elite and a better reward. */
+  perilousStairs?: { x: number; y: number };
+  /** This floor was reached by the perilous stairs. */
+  perilous?: boolean;
   /** A pity-timer find was placed here (#2585 item 11); the arrival log hints at it once. */
   pityHint?: boolean;
   rooms: RoomRect[];

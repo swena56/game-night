@@ -101,18 +101,20 @@ export function generateFloor(
   floorSeed: number,
   difficulty: 'normal' | 'hard',
   allocId: () => string,
-  maxDepth = 25
+  maxDepth = 25,
+  perilous = false
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
+      if (!isBossFloor) addPerilousStairs(floor, floorSeed, maxDepth);
       return floor;
     }
   }
@@ -391,7 +393,8 @@ function generateStandardFloor(
   depth: number,
   rng: SeededRNG,
   difficulty: 'normal' | 'hard',
-  allocId: () => string
+  allocId: () => string,
+  perilous = false
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -1361,7 +1364,8 @@ function generateStandardFloor(
 
   // Optional Floor Modifier (~45% of non-boss floors, depth >= 2) (#2580)
   let modifier: FloorModifier | undefined;
-  if (depth >= 2 && rng.chance(0.45)) {
+  // a perilous descent always lands on a twisted floor (#2585 item 6)
+  if (perilous || (depth >= 2 && rng.chance(0.45))) {
     modifier = rng.pick(['flooded', 'darkness', 'swarm', 'treasure', 'haunted'] as const);
     if (modifier === 'flooded') {
       for (let i = 0; i < tiles.length; i++) {
@@ -1610,6 +1614,49 @@ function generateStandardFloor(
     torches,
     seed: 0,
   };
+}
+
+/** Depths that offer a second, perilous way down (#2585 item 6): every few floors, never next to a boss. */
+export function offersPerilousStairs(depth: number, maxDepth = 25): boolean {
+  return depth >= 2 && depth < maxDepth - 1 && depth % 3 === 2 && !isBossDepth(depth, maxDepth) && !isBossDepth(depth + 1, maxDepth);
+}
+
+/**
+ * Branching descents (#2585 item 6): a second Stairs Down in a room away from both stairs. Uses its own RNG so the
+ * rest of the floor (and every existing seed's layout) is unchanged. Reachable because rooms are all connected; the
+ * tile must be a plain room floor with nothing on it.
+ */
+function addPerilousStairs(floor: DungeonFloor, floorSeed: number, maxDepth: number): void {
+  if (!offersPerilousStairs(floor.depth, maxDepth)) return;
+  const prng = new SeededRNG((floorSeed ^ 0x2585a11) >>> 0);
+  const busy = new Set<number>([
+    ...floor.groundItems.map((g) => g.y * floor.width + g.x),
+    ...floor.enemies.map((e) => e.y * floor.width + e.x),
+    ...floor.chests.map((c) => c.y * floor.width + c.x),
+    ...(floor.barrels ?? []).map((b) => b.y * floor.width + b.x),
+  ]);
+  const reach = new Set(
+    collectReachable(floor.tiles, floor.width, floor.height, floor.entrance.x, floor.entrance.y, false).map(
+      (p) => p.y * floor.width + p.x
+    )
+  );
+  const spots: { x: number; y: number }[] = [];
+  for (const r of floor.rooms) {
+    // interior tiles only, so the stairs never block a doorway
+    for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+      for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+        const idx = y * floor.width + x;
+        const t = floor.tiles[idx];
+        if (!t || t.type !== TileType.Floor || busy.has(idx) || !reach.has(idx)) continue;
+        if (Math.hypot(x - floor.entrance.x, y - floor.entrance.y) < 6 || Math.hypot(x - floor.exit.x, y - floor.exit.y) < 6) continue;
+        spots.push({ x, y });
+      }
+    }
+  }
+  if (spots.length === 0) return;
+  const at = prng.pick(spots);
+  floor.tiles[at.y * floor.width + at.x].type = TileType.StairsDown;
+  floor.perilousStairs = at;
 }
 
 function collectReachable(

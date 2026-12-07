@@ -1830,7 +1830,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     syncAndSave();
                   }}
                 >
-                  {heroTile?.type === TileType.StairsDown ? '⬇️ Descend Stairs' : '⬆️ Ascend Stairs'}
+                  {heroTile?.type === TileType.StairsDown ? (eng.isOnPerilousStairs() ? '☠️ Perilous Descent' : '⬇️ Descend Stairs') : '⬆️ Ascend Stairs'}
                   {(() => {
                     // found-this-floor tally, so nothing worth having gets left behind (#2585 item 11)
                     const t = eng.getFloorTally();
