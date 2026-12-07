@@ -89,6 +89,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   onFinishRun,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const logBoxRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<DungeonRenderer | null>(null);
   const audioRef = useRef<DungeonAudio | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -649,6 +650,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearInterval(id);
   }, [modal, syncAndSave]);
 
+  // Auto-scroll combat log to latest entry
+  useEffect(() => {
+    if (logBoxRef.current) {
+      logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
+    }
+  }, [tick]);
+
   const handleRestart = (newClass?: HeroClass) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
@@ -700,7 +708,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           className="spd-card"
           style={{
             position: 'absolute',
-            top: 12,
+            top: coopState && coopState.turnMode === 'combat' ? 56 : 12,
             left: '50%',
             transform: 'translateX(-50%)',
             maxWidth: 320,
@@ -885,8 +893,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {/* BOTTOM HUD */}
       {eng && state && hero && (
         <div className="spd-hud-bottom">
-          <div className="spd-card spd-log">
-            {state.log.slice(-6).map((entry) => (
+          <div ref={logBoxRef} className="spd-card spd-log">
+            {state.log.slice(-14).map((entry) => (
               <div key={entry.id} className={`spd-log-line spd-log-${entry.tone}`}>
                 {entry.text}
               </div>

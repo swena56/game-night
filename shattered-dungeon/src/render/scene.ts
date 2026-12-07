@@ -67,9 +67,9 @@ interface SlashAnim {
 
 interface AmbientMote {
   mesh: THREE.Mesh;
+  torchIdx: number;
   offX: number;
   offZ: number;
-  baseY: number;
   speed: number;
   phase: number;
 }
@@ -116,7 +116,7 @@ export class DungeonRenderer {
   private hemiLight: THREE.HemisphereLight;
   private dirLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
-  private torchLights: { light: THREE.PointLight; flame: THREE.Mesh; baseIntensity: number; phase: number }[] = [];
+  private torchLights: { x: number; y: number; stick: THREE.Mesh; light: THREE.PointLight; flame: THREE.Mesh; baseIntensity: number; phase: number }[] = [];
   private builtRegion: RegionId = 'sewers';
 
   // Actor visuals
@@ -200,10 +200,10 @@ export class DungeonRenderer {
     this.renderer.toneMappingExposure = 1.12;
     container.appendChild(this.renderer.domElement);
 
-    // Selective post-processing bloom (used on High graphics quality)
+    // Selective post-processing bloom (high threshold so only true emissives glow softly)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.35, 0.82);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.25, 0.9);
     this.composer.addPass(this.bloomPass);
 
     this.textures = createRegionTextures('sewers');
@@ -226,18 +226,19 @@ export class DungeonRenderer {
     this.dirLight.shadow.bias = -0.001;
     this.scene.add(this.dirLight, this.dirLight.target);
 
-    // Pooled floating ambient motes around the hero
-    const moteGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
-    const moteMat = new THREE.MeshBasicMaterial({ color: 0x68d391, transparent: true, opacity: 0.45 });
-    for (let i = 0; i < 28; i++) {
-      const m = new THREE.Mesh(moteGeo, moteMat);
+    // Subtle warm rising torch embers (anchored strictly to visible wall torches — never floating over dark void)
+    const emberGeo = new THREE.SphereGeometry(0.024, 5, 5);
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.72 });
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(emberGeo, emberMat);
+      m.visible = false;
       this.fxGroup.add(m);
       this.ambientMotes.push({
         mesh: m,
-        offX: (Math.random() - 0.5) * 14,
-        offZ: (Math.random() - 0.5) * 14,
-        baseY: 0.3 + Math.random() * 1.4,
-        speed: 0.4 + Math.random() * 0.7,
+        torchIdx: i % 6,
+        offX: (Math.random() - 0.5) * 0.14,
+        offZ: (Math.random() - 0.5) * 0.14,
+        speed: 0.55 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -730,16 +731,9 @@ export class DungeonRenderer {
     }
     this.wallScales = new Float32Array(this.wallCoords.length).fill(1);
 
-    // Update ambient mote color for current region
-    const moteColors: Record<RegionId, number> = {
-      sewers: 0x68d391,
-      prison: 0x94a3b8,
-      caves: 0x38bdf8,
-      metropolis: 0xfacc15,
-      halls: 0xf97316,
-    };
+    // Match torch ember tint subtly to region torch color
     if (this.ambientMotes.length > 0) {
-      (this.ambientMotes[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(moteColors[floor.region]);
+      (this.ambientMotes[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(regionMeta.torchHex);
     }
 
     // Instanced walls with 32x32 procedural bump maps & shadow casting
@@ -809,21 +803,22 @@ export class DungeonRenderer {
       this.lavaInst = null;
     }
 
-    // Wall torches (limit dynamic PointLights to 6 for 60 FPS performance)
-    const torchGeo = new THREE.CylinderGeometry(0.04, 0.03, 0.28, 6);
-    const torchMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24 });
-    const flameGeo = new THREE.OctahedronGeometry(0.09, 0);
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa73b });
+    // Wall torches with iron sconce & flickering flame (hidden until explored!)
+    const torchGeo = new THREE.CylinderGeometry(0.035, 0.025, 0.3, 6);
+    const torchMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.85 });
+    const flameGeo = new THREE.OctahedronGeometry(0.075, 0);
+    const flameMat = new THREE.MeshBasicMaterial({ color: regionMeta.torchHex });
 
     floor.torches.slice(0, 6).forEach((pos, idx) => {
       const stick = new THREE.Mesh(torchGeo, torchMat);
       stick.position.set(pos.x, 0.72, pos.y);
+      stick.rotation.z = 0.22;
       const flame = new THREE.Mesh(flameGeo, flameMat);
-      flame.position.set(pos.x, 0.9, pos.y);
+      flame.position.set(pos.x - 0.04, 0.9, pos.y);
       const light = new THREE.PointLight(regionMeta.torchHex, 1.35, 6.5, 1.8);
-      light.position.set(pos.x, 1.1, pos.y);
+      light.position.set(pos.x, 1.12, pos.y);
       this.worldGroup.add(stick, flame, light);
-      this.torchLights.push({ light, flame, baseIntensity: 1.35, phase: idx * 1.7 });
+      this.torchLights.push({ x: pos.x, y: pos.y, stick, light, flame, baseIntensity: 1.35, phase: idx * 1.7 });
     });
 
     this.updateTileVisibility();
@@ -953,6 +948,17 @@ export class DungeonRenderer {
       if (this.lavaInst.instanceColor) this.lavaInst.instanceColor.needsUpdate = true;
     }
 
+    // Hide torches on unexplored tiles so flames never float in black darkness
+    const maxTorches = this.gfxQuality === 'low' ? 2 : this.gfxQuality === 'medium' ? 4 : 6;
+    this.torchLights.forEach((t, idx) => {
+      const cell = floor.tiles[t.y * floor.width + t.x];
+      const known = Boolean(cell?.explored);
+      const vis = Boolean(cell?.visible);
+      t.stick.visible = known;
+      t.flame.visible = vis;
+      t.light.visible = vis && idx < maxTorches;
+    });
+
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
     this.rebuildProps(floor);
   }
@@ -989,9 +995,11 @@ export class DungeonRenderer {
 
         if (
           cell.type === TileType.DoorClosed ||
+          cell.type === TileType.DoorOpen ||
           cell.type === TileType.DoorLocked ||
           cell.type === TileType.BossExitLocked
         ) {
+          const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
           const mat =
             cell.type === TileType.DoorLocked
               ? doorLockedMat
@@ -999,10 +1007,27 @@ export class DungeonRenderer {
                 ? bossDoorMat
                 : doorWoodMat;
           const m = new THREE.Mesh(doorGeo, mat);
-          const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
-          if (!leftWall) m.rotation.y = Math.PI / 2;
-          m.position.set(x, 0.52, y);
+          if (cell.type === TileType.DoorOpen) {
+            // Swing open door neatly to the doorway jamb so doorways stay clearly readable!
+            if (leftWall) {
+              m.rotation.y = Math.PI / 2;
+              m.position.set(x - 0.42, 0.52, y + 0.36);
+            } else {
+              m.position.set(x + 0.36, 0.52, y - 0.42);
+            }
+          } else {
+            if (!leftWall) m.rotation.y = Math.PI / 2;
+            m.position.set(x, 0.52, y);
+          }
           this.propsGroup.add(m);
+        } else if (cell.type === TileType.Chasm) {
+          // Recessed abyss rim so chasms look like deep pits rather than missing tiles
+          const rim = new THREE.Mesh(
+            new THREE.BoxGeometry(0.96, 0.16, 0.96),
+            new THREE.MeshBasicMaterial({ color: 0x050608 })
+          );
+          rim.position.set(x, -0.14, y);
+          this.propsGroup.add(rim);
         } else if (cell.type === TileType.HighGrass) {
           for (let k = 0; k < 3; k++) {
             const blade = new THREE.Mesh(grassGeo, grassMat);
@@ -1228,6 +1253,15 @@ export class DungeonRenderer {
       vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
       vis.body.position.y = bob;
 
+      // Crisp hit-flash scale punch when struck
+      if (vis.hitFlash > 0) {
+        vis.hitFlash = Math.max(0, vis.hitFlash - dt * 6);
+        const punch = 1 + Math.sin(vis.hitFlash * Math.PI) * 0.18;
+        vis.body.scale.set(vis.baseScale * punch, vis.baseScale * (2 - punch * 0.95), vis.baseScale * punch);
+      } else {
+        vis.body.scale.setScalar(vis.baseScale);
+      }
+
       // Keep HP bar facing camera
       if (vis.hpBarBg) {
         vis.hpBarBg.quaternion.copy(this.camera.quaternion);
@@ -1288,15 +1322,19 @@ export class DungeonRenderer {
       if (dirty) this.wallInst.instanceMatrix.needsUpdate = true;
     }
 
-    // Floating ambient region motes
+    // Grounded rising embers strictly above visible wall torches
     for (const mote of this.ambientMotes) {
-      mote.mesh.visible = this.gfxQuality !== 'low';
-      if (mote.mesh.visible) {
+      const torch = this.torchLights[mote.torchIdx];
+      const show = this.gfxQuality !== 'low' && Boolean(torch && torch.flame.visible);
+      mote.mesh.visible = show;
+      if (show && torch) {
+        const life = (this.elapsed * mote.speed + mote.phase) % 1;
         mote.mesh.position.set(
-          hPos.x + mote.offX + Math.sin(this.elapsed * mote.speed + mote.phase) * 0.45,
-          mote.baseY + ((this.elapsed * mote.speed * 0.35 + mote.phase) % 1.2),
-          hPos.z + mote.offZ + Math.cos(this.elapsed * mote.speed + mote.phase) * 0.45
+          torch.x - 0.04 + mote.offX + Math.sin(this.elapsed * 3.5 + mote.phase) * 0.06,
+          0.95 + life * 0.55,
+          torch.y + mote.offZ + Math.cos(this.elapsed * 3.0 + mote.phase) * 0.06
         );
+        mote.mesh.scale.setScalar(Math.max(0.1, 1 - life));
       }
     }
 
