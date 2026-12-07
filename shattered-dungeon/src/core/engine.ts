@@ -261,6 +261,33 @@ export class GameEngine {
     return Boolean(this.state.config.challenges?.includes(id as any));
   }
 
+  /** Tiles reachable on foot from the floor's entrance (closed doors count as open; barricades, locked doors don't). */
+  private walkableFromEntrance(floor: DungeonFloor): Uint8Array {
+    const w = floor.width;
+    const seen = new Uint8Array(w * floor.height);
+    const q = [floor.entrance.y * w + floor.entrance.x];
+    seen[q[0]] = 1;
+    while (q.length) {
+      const i = q.pop()!;
+      const x = i % w;
+      const y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= floor.height) continue;
+          const j = ny * w + nx;
+          if (seen[j]) continue;
+          const t = floor.tiles[j].type;
+          if (!isPassable(t, false) && t !== TileType.DoorClosed) continue;
+          seen[j] = 1;
+          q.push(j);
+        }
+      }
+    }
+    return seen;
+  }
+
   /** True when the hero stands on this floor's perilous stairs (#2585 item 6). */
   public isOnPerilousStairs(): boolean {
     const f = this.getFloor();
@@ -3216,11 +3243,14 @@ export class GameEngine {
         break;
       }
       case 'scroll_teleport': {
+        // only tiles you could walk to from the entrance: never inside a barricaded or locked vault (a softlock
+        // the balance harness found, #2585 item 9)
+        const reach = this.walkableFromEntrance(floor);
         const safe: { x: number; y: number }[] = [];
         for (let y = 1; y < floor.height - 1; y++) {
           for (let x = 1; x < floor.width - 1; x++) {
             const c = floor.tiles[y * floor.width + x];
-            if (c.type === TileType.Floor && !this.getEnemyAt(x, y) && !(x === hero.x && y === hero.y)) {
+            if (c.type === TileType.Floor && reach[y * floor.width + x] && !this.getEnemyAt(x, y) && !(x === hero.x && y === hero.y)) {
               safe.push({ x, y });
             }
           }

@@ -406,3 +406,24 @@ describe('Feedback #2585 item 6: branching descents', () => {
     throw new Error('no engine seed offered perilous stairs on floor 2');
   });
 });
+
+describe('Feedback #2585 item 9 finding: teleport softlock', () => {
+  it('a Scroll of Teleport never drops you inside a sealed vault', () => {
+    for (let i = 0; i < 6; i++) {
+      const { eng, cx, cy, at, floor } = openRoom(`TELE-${i}`);
+      // wall a 3x3 pocket off the room with a barricade; teleport must never land inside it
+      for (let y = 1; y <= 5; y++) for (let x = 1; x <= 5; x++) at(x, y).type = x === 1 || y === 1 || x === 5 || y === 5 ? TileType.Wall : TileType.Floor;
+      at(5, 3).type = TileType.Barricade;
+      for (let n = 0; n < 40; n++) {
+        const scroll = createItemFromTemplate('scroll_teleport', `tp${n}`, { identified: true });
+        eng.state.hero.inventory.push(scroll);
+        eng.state.hero.x = cx;
+        eng.state.hero.y = cy;
+        eng.useItem(scroll.id);
+        const { x, y } = eng.state.hero;
+        expect(x >= 2 && x <= 4 && y >= 2 && y <= 4).toBe(false);
+      }
+      expect(floor.entrance).toBeTruthy();
+    }
+  });
+});

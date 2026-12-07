@@ -1,0 +1,303 @@
+/**
+ * Balance harness (#2585 item 9): a headless bot plays seeded solo runs on the real GameEngine and the results are
+ * rolled up into a report (deaths by floor and cause, win rate per class, average floor, pickup/use rate per item).
+ *
+ * The bot plays like a careful new player: fight what it sees, pick everything up, drink and read unknowns when no
+ * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
+ * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
+ */
+import { GameEngine } from '../core/engine';
+import { getTile, isPassable } from '../core/fov';
+import { findPath } from '../core/pathfinding';
+import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
+
+export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
+
+export interface RunResult {
+  seed: string;
+  heroClass: HeroClass;
+  difficulty: 'normal' | 'hard';
+  won: boolean;
+  deepest: number;
+  diedOn: number | null;
+  cause: string | null;
+  turns: number;
+  stuck: boolean;
+  picked: Record<string, number>;
+  used: Record<string, number>;
+}
+
+export interface BotOptions {
+  maxDepth?: number;
+  /** stop the run once it has spent this many engine turns (counts as neither win nor death) */
+  maxTurns?: number;
+  /** a floor that takes longer than this is abandoned for the stairs */
+  floorTurns?: number;
+  trace?: boolean;
+}
+
+const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
+const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
+
+/** A gear score, so the bot only swaps for something clearly better that it is strong enough to wear. */
+function gearScore(it: Item, str: number): number {
+  if (it.cursed && it.cursedKnown) return -99;
+  const pen = Math.max(0, (it.strReq ?? 10) - str) * 3;
+  if (it.category === 'weapon') return ((it.minDmg ?? 1) + (it.maxDmg ?? 4)) / 2 + it.level * 1.5 - pen;
+  if (it.category === 'armor') return (it.maxDr ?? 0) + it.level * (it.tier ?? 1) - pen;
+  return 0;
+}
+
+/** Reachable tile nearest the exit (straight-line) that has not been searched from yet, BFS over passable tiles. */
+function searchSpot(floor: DungeonFloor, sx: number, sy: number, searched: Set<number>): { x: number; y: number } | null {
+  const w = floor.width;
+  const seen = new Uint8Array(w * floor.height);
+  const q = [sy * w + sx];
+  seen[q[0]] = 1;
+  let best: { x: number; y: number; d: number } | null = null;
+  while (q.length) {
+    const i = q.pop()!;
+    const x = i % w;
+    const y = (i / w) | 0;
+    if (!searched.has(i)) {
+      const d = Math.hypot(x - floor.exit.x, y - floor.exit.y);
+      if (!best || d < best.d) best = { x, y, d };
+    }
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= floor.height) continue;
+        const j = ny * w + nx;
+        if (seen[j] || !isPassable(floor.tiles[j].type, false)) continue;
+        seen[j] = 1;
+        q.push(j);
+      }
+    }
+  }
+  return best;
+}
+
+export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'normal' | 'hard', opts: BotOptions = {}): RunResult {
+  const maxDepth = opts.maxDepth ?? 25;
+  const maxTurns = opts.maxTurns ?? 20000;
+  const floorTurns = opts.floorTurns ?? 700;
+  const eng = new GameEngine({ seed, difficulty, heroClass, maxDepth });
+  eng.confirmDangers = false;
+  const picked: Record<string, number> = {};
+  const used: Record<string, number> = {};
+  const seen = new Set<string>();
+  const use = (it: Item, target?: string) => {
+    bump(used, it.templateId);
+    return eng.useItem(it.id, target);
+  };
+
+  let floorStart = 0;
+  let depthNow = 1;
+  let stuck = false;
+  let idle = 0;
+  let searched = new Set<number>();
+  for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
+    const hero = eng.state.hero;
+    const floor = eng.getFloor();
+    if (floor.depth !== depthNow) {
+      depthNow = floor.depth;
+      floorStart = eng.state.turn;
+      searched = new Set<number>();
+    }
+    for (const it of hero.inventory) {
+      if (!seen.has(it.id)) {
+        seen.add(it.id);
+        bump(picked, it.templateId);
+      }
+    }
+    const before = eng.state.turn;
+    const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
+    const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
+
+    // 0. step out of gas or fire to the clearest passable neighbour
+    const hereT = getTile(floor, hero.x, hero.y);
+    if (hereT && (hereT.toxicGas > 0.2 || hereT.fire > 0)) {
+      let best: { dx: number; dy: number; v: number } | null = null;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const t = getTile(floor, hero.x + dx, hero.y + dy);
+          if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm) continue;
+          if (floor.enemies.some((e) => e.hp > 0 && e.x === hero.x + dx && e.y === hero.y + dy)) continue;
+          const v = t.toxicGas + (t.fire > 0 ? 5 : 0);
+          if (!best || v < best.v) best = { dx, dy, v };
+        }
+      }
+      if (best && best.v < hereT.toxicGas + (hereT.fire > 0 ? 5 : 0)) {
+        eng.moveOrAct(best.dx, best.dy);
+        if (eng.state.turn !== before) continue;
+      }
+    }
+    // 1. survive: heal when low (known healing first, then any unknown potion as a gamble)
+    if (hero.hp < hero.maxHp * 0.35) {
+      const heal = hero.inventory.find((i) => i.templateId === 'potion_healing' && known(eng, i));
+      if (heal && use(heal)) continue;
+      if (near) {
+        const gamble = hero.inventory.find((i) => i.category === 'potion' && !known(eng, i));
+        if (gamble && use(gamble)) continue;
+      }
+    }
+    // 2. eat when hungry
+    if (hero.hunger >= 300) {
+      const food = hero.inventory.find((i) => i.category === 'food');
+      if (food && use(food)) continue;
+    }
+    // 3. fight
+    if (near) {
+      const dx = Math.sign(near.x - hero.x);
+      const dy = Math.sign(near.y - hero.y);
+      if (Math.max(Math.abs(near.x - hero.x), Math.abs(near.y - hero.y)) <= 1) {
+        eng.moveOrAct(dx, dy);
+      } else {
+        const path = eng.planPathTo(near.x, near.y);
+        if (path.length > 0) eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+        else eng.waitTurn();
+      }
+      if (eng.state.turn === before) eng.waitTurn();
+      continue;
+    }
+    // 4. safe: gear up, identify, rest
+    const str = hero.strength;
+    const better = hero.inventory.find(
+      (i) =>
+        (i.category === 'weapon' || i.category === 'armor') &&
+        gearScore(i, str) > (hero.equipment[i.category] ? gearScore(hero.equipment[i.category]!, str) : -1) + 0.5
+    );
+    if (better && use(better)) continue;
+    const upgrade = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && known(eng, i));
+    if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
+    const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
+    if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
+    if (hero.hp < hero.maxHp * 0.9 && hero.hunger < 380) {
+      if (eng.restUntilHealed(120) > 0) continue;
+    }
+    // 5. explore, unless the floor has run long; then head for the stairs
+    const target = eng.state.turn - floorStart < floorTurns ? eng.findAutoExploreTarget() : null;
+    const here = getTile(floor, hero.x, hero.y);
+    if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
+      if (eng.useStairs()) continue;
+    }
+    const goal = target ?? floor.exit;
+    let path = eng.planPathTo(goal.x, goal.y);
+    // planPathTo avoids hazards; when a trap or gas blocks the only way, accept the risk like a player would
+    if (path.length === 0) path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: false, allowGoalOccupied: true });
+    if (path.length > 0) {
+      eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+    } else if (!target && here?.type === TileType.StairsDown) {
+      eng.useStairs();
+    } else {
+      // the way on is hidden (a secret door): search from the reachable spot nearest the exit that we haven't tried
+      const spot = searchSpot(floor, hero.x, hero.y, searched);
+      if (spot && (spot.x !== hero.x || spot.y !== hero.y)) {
+        const p2 = findPath(floor, hero.x, hero.y, spot.x, spot.y, { avoidHazards: false });
+        if (p2.length > 0) eng.moveOrAct(p2[0].x - hero.x, p2[0].y - hero.y);
+        else searched.add(spot.y * floor.width + spot.x);
+      } else {
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) searched.add((hero.y + dy) * floor.width + hero.x + dx);
+        }
+        eng.searchArea();
+      }
+    }
+    if (eng.state.turn === before) {
+      idle++;
+      eng.waitTurn();
+      if (idle > 400) {
+        stuck = true;
+        break;
+      }
+    } else {
+      idle = 0;
+    }
+  }
+
+  const st = eng.state;
+  if (opts.trace) console.log(st.log.slice(-25).map((l) => l.text).join('\n'));
+  return {
+    seed,
+    heroClass,
+    difficulty,
+    won: st.status === 'victory',
+    deepest: st.hero.deepestFloor,
+    diedOn: st.status === 'dead' ? st.currentDepth : null,
+    cause: st.status === 'dead' ? st.causeOfDeath || 'unknown' : null,
+    turns: st.turn,
+    stuck,
+    picked,
+    used,
+  };
+}
+
+export interface BalanceReport {
+  generatedAt: string;
+  runsPerCell: number;
+  maxDepth: number;
+  seconds: number;
+  perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number }>;
+  deathsByFloor: Record<number, number>;
+  deathsByCause: Record<string, number>;
+  items: Record<string, { picked: number; used: number; useRate: number }>;
+}
+
+/** Strip numbers and names so 'Slain by a Marsupial Rat (12 dmg)' and friends group together. */
+function causeKey(c: string): string {
+  return c.replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+export function runBalance(
+  runsPerCell: number,
+  classes: HeroClass[] = ALL_CLASSES,
+  difficulties: ('normal' | 'hard')[] = ['normal', 'hard'],
+  opts: BotOptions = {}
+): { report: BalanceReport; runs: RunResult[] } {
+  const t0 = Date.now();
+  const runs: RunResult[] = [];
+  for (const d of difficulties) {
+    for (const c of classes) {
+      for (let i = 0; i < runsPerCell; i++) runs.push(runBotGame(`BAL-${d}-${c}-${i}`, c, d, opts));
+    }
+  }
+  const perClass: BalanceReport['perClass'] = {};
+  const deathsByFloor: Record<number, number> = {};
+  const deathsByCause: Record<string, number> = {};
+  const items: BalanceReport['items'] = {};
+  for (const r of runs) {
+    const k = `${r.heroClass}/${r.difficulty}`;
+    const pc = (perClass[k] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0, deaths: 0, stuck: 0 });
+    pc.runs++;
+    pc.avgFloor += r.deepest;
+    if (r.won) pc.wins++;
+    if (r.stuck) pc.stuck++;
+    if (r.diedOn != null) {
+      pc.deaths++;
+      deathsByFloor[r.diedOn] = (deathsByFloor[r.diedOn] ?? 0) + 1;
+      bump(deathsByCause, causeKey(r.cause ?? 'unknown'));
+    }
+    for (const [t, n] of Object.entries(r.picked)) (items[t] ??= { picked: 0, used: 0, useRate: 0 }).picked += n;
+    for (const [t, n] of Object.entries(r.used)) (items[t] ??= { picked: 0, used: 0, useRate: 0 }).used += n;
+  }
+  for (const pc of Object.values(perClass)) {
+    pc.winRate = +(pc.wins / pc.runs).toFixed(3);
+    pc.avgFloor = +(pc.avgFloor / pc.runs).toFixed(2);
+  }
+  for (const it of Object.values(items)) it.useRate = it.picked ? +(it.used / it.picked).toFixed(2) : 0;
+  return {
+    report: {
+      generatedAt: new Date().toISOString(),
+      runsPerCell,
+      maxDepth: opts.maxDepth ?? 25,
+      seconds: +((Date.now() - t0) / 1000).toFixed(1),
+      perClass,
+      deathsByFloor,
+      deathsByCause,
+      items,
+    },
+    runs,
+  };
+}
