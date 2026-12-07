@@ -19,13 +19,18 @@ import {
   createGroundItemMesh,
   createHeroModel,
   createIronBarsMesh,
+  createLeverMesh,
   createPoisonCloudMesh,
+  createPressurePlateMesh,
+  createPushBlockMesh,
   createPylonMesh,
   createSadGhostMesh,
   createShrineMesh,
   createSlashArcMesh,
   createStairsMesh,
   createStatueMesh,
+  createVaultGateMesh,
+  getAlertSpriteTexture,
   type ActorVisual,
 } from './models';
 
@@ -55,6 +60,24 @@ interface ProjectileAnim {
   to: THREE.Vector3;
   t: number;
   duration: number;
+  color: number;
+  trailAccum: number;
+}
+
+interface TransientFx {
+  mesh: THREE.Object3D;
+  age: number;
+  life: number;
+  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch';
+}
+
+interface RegionParticle {
+  mesh: THREE.Mesh;
+  offX: number;
+  offZ: number;
+  y: number;
+  speed: number;
+  phase: number;
 }
 
 interface Particle {
@@ -164,10 +187,15 @@ export class DungeonRenderer {
   private projectiles: ProjectileAnim[] = [];
   private particles: Particle[] = [];
   private slashes: SlashAnim[] = [];
+  private transientFx: TransientFx[] = [];
+  private regionParticles: RegionParticle[] = [];
   private floorSplats: { mesh: THREE.Mesh; age: number; life: number }[] = [];
   private dyingActors: { root: THREE.Group; body: THREE.Group; baseScale: number; age: number; duration: number; fallDir: number }[] = [];
   private bleedDripAccum = 0;
   private heroDeathProgress = 0;
+  private heroEquipSig = '';
+  private regionSweepTimer = 0;
+  private regionSweepYawBase = Math.PI / 4;
   private ambientMotes: AmbientMote[] = [];
   private floaters: FloatingText[] = [];
   private floaterSeq = 1;
@@ -810,28 +838,178 @@ export class DungeonRenderer {
         }
         break;
       case 'projectile': {
+        const colHex = new THREE.Color(ev.color).getHex();
+        const isElongated = ev.style === 'arrow' || ev.style === 'bolt' || ev.style === 'lightning';
+        const geo = isElongated
+          ? new THREE.CylinderGeometry(0.035, 0.055, 0.42, 6)
+          : new THREE.SphereGeometry(0.11, 8, 8);
+        if (isElongated) geo.rotateX(Math.PI / 2);
         const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 8, 8),
-          new THREE.MeshBasicMaterial({ color: new THREE.Color(ev.color) })
+          geo,
+          new THREE.MeshBasicMaterial({ color: colHex })
         );
+        const from = new THREE.Vector3(ev.fromX, 0.55, ev.fromY);
+        const to = new THREE.Vector3(ev.toX, 0.35, ev.toY);
+        mesh.position.copy(from);
+        mesh.lookAt(to);
         this.fxGroup.add(mesh);
         this.projectiles.push({
           mesh,
-          from: new THREE.Vector3(ev.fromX, 0.55, ev.fromY),
-          to: new THREE.Vector3(ev.toX, 0.35, ev.toY),
+          from,
+          to,
           t: 0,
           duration: 0.22 / this.animSpeed,
+          color: colHex,
+          trailAccum: 0,
         });
         break;
       }
+      case 'zap_fx': {
+        const colHex = new THREE.Color(ev.color).getHex();
+        const from = new THREE.Vector3(ev.fromX, 0.55, ev.fromY);
+        const to = new THREE.Vector3(ev.toX, 0.4, ev.toY);
+        if (ev.wandKind === 'wand_fireblast') {
+          const dist = Math.max(1, from.distanceTo(to));
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(0.75, dist, 10, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+          );
+          cone.position.copy(from).lerp(to, 0.5);
+          cone.lookAt(to);
+          cone.rotateX(-Math.PI / 2);
+          this.fxGroup.add(cone);
+          this.transientFx.push({ mesh: cone, age: 0, life: 0.36, kind: 'cone' });
+          this.spawnBurst(ev.toX, 0.45, ev.toY, 0xf97316, 16);
+          this.spawnBurst(ev.toX, 0.55, ev.toY, 0xfef08a, 8);
+        } else if (ev.wandKind === 'wand_frost') {
+          const patch = new THREE.Mesh(
+            new THREE.CircleGeometry(0.9, 12),
+            new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.6, depthWrite: false })
+          );
+          patch.rotation.x = -Math.PI / 2;
+          patch.position.set(ev.toX, 0.045, ev.toY);
+          this.fxGroup.add(patch);
+          this.transientFx.push({ mesh: patch, age: 0, life: 1.2, kind: 'patch' });
+          this.spawnBurst(ev.toX, 0.45, ev.toY, 0x38bdf8, 16);
+        } else if (ev.wandKind === 'wand_corruption') {
+          this.spawnBurst(ev.toX, 0.45, ev.toY, 0xa855f7, 20);
+          this.spawnBurst(ev.toX, 0.55, ev.toY, 0x581c87, 12);
+        } else if (ev.wandKind === 'wand_blast_wave') {
+          this.spawnShockwaveRing(ev.toX, ev.toY, 0xe2e8f0, 0.35);
+          this.spawnBurst(ev.toX, 0.35, ev.toY, 0xcbd5e1, 12);
+        } else if (ev.wandKind === 'wand_regrowth') {
+          this.spawnBurst(ev.toX, 0.35, ev.toY, 0x22c55e, 16);
+          this.spawnBurst(ev.toX, 0.45, ev.toY, 0xbef264, 10);
+        } else if (ev.wandKind === 'wand_warding') {
+          this.spawnShockwaveRing(ev.toX, ev.toY, 0x2dd4bf, 0.55);
+          this.spawnBurst(ev.toX, 0.5, ev.toY, 0x2dd4bf, 12);
+        } else if (ev.wandKind === 'wand_disintegration') {
+          const dist = Math.max(0.5, from.distanceTo(to));
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.08, dist, 8),
+            new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.9, depthWrite: false })
+          );
+          beam.position.copy(from).lerp(to, 0.5);
+          beam.lookAt(to);
+          beam.rotateX(Math.PI / 2);
+          this.fxGroup.add(beam);
+          this.transientFx.push({ mesh: beam, age: 0, life: 0.38, kind: 'beam' });
+          this.spawnBurst(ev.toX, 0.5, ev.toY, 0xe879f9, 14);
+        } else {
+          this.spawnBurst(ev.toX, 0.45, ev.toY, colHex, 12);
+        }
+        break;
+      }
+      case 'lightning_arc': {
+        const pts = ev.points;
+        const colHex = new THREE.Color(ev.color).getHex();
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = new THREE.Vector3(pts[i].x, 0.55, pts[i].y);
+          const b = new THREE.Vector3(pts[i + 1].x, 0.55, pts[i + 1].y);
+          const jag: THREE.Vector3[] = [a];
+          const segs = 5;
+          for (let s = 1; s < segs; s++) {
+            const p = a.clone().lerp(b, s / segs);
+            p.x += (Math.random() - 0.5) * 0.28;
+            p.y += (Math.random() - 0.5) * 0.2;
+            p.z += (Math.random() - 0.5) * 0.28;
+            jag.push(p);
+          }
+          jag.push(b);
+          const lineGeo = new THREE.BufferGeometry().setFromPoints(jag);
+          const lineMat = new THREE.LineBasicMaterial({ color: colHex, transparent: true, opacity: 1 });
+          const bolt = new THREE.Line(lineGeo, lineMat);
+          this.fxGroup.add(bolt);
+          this.transientFx.push({ mesh: bolt, age: 0, life: 0.36, kind: 'beam' });
+          this.spawnBurst(pts[i + 1].x, 0.5, pts[i + 1].y, 0x38bdf8, 8);
+        }
+        break;
+      }
+      case 'enemy_alert': {
+        const vis = this.enemyVisuals.get(ev.enemyId);
+        if (vis && vis.alertSprite) {
+          vis.alertSprite.material.map = getAlertSpriteTexture(ev.state);
+          vis.alertSprite.material.needsUpdate = true;
+          vis.alertSprite.visible = true;
+          vis.alertKind = ev.state;
+          vis.alertTimer = 1.6;
+        }
+        break;
+      }
+      case 'boss_phase': {
+        this.addFloater(`PHASE ${ev.phase}!`, '#f59e0b', ev.x, 1.55, ev.y);
+        this.spawnShockwaveRing(ev.x, ev.y, 0xf59e0b, 0.65);
+        this.spawnBurst(ev.x, 0.6, ev.y, 0xf59e0b, 24);
+        this.triggerImpact(0.85, 0.08);
+        break;
+      }
+      case 'region_enter': {
+        if (!this.reduceMotion) {
+          this.regionSweepTimer = 1.4;
+          this.regionSweepYawBase = this.targetYaw;
+        }
+        break;
+      }
+      case 'item_upgraded': {
+        const col = ev.kind === 'upgrade' ? 0xfacc15 : 0xc084fc;
+        this.spawnShockwaveRing(ev.x, ev.y, col, 0.55);
+        this.spawnBurst(ev.x, 0.65, ev.y, col, 22);
+        this.addFloater(
+          ev.kind === 'upgrade' ? `✨ +${ev.level} UPGRADE!` : '🔮 ENCHANTED!',
+          ev.kind === 'upgrade' ? '#facc15' : '#e879f9',
+          ev.x,
+          1.35,
+          ev.y
+        );
+        break;
+      }
       case 'explosion':
+        this.spawnShockwaveRing(ev.x, ev.y, new THREE.Color(ev.color).getHex(), 0.42);
         this.spawnBurst(ev.x, 0.45, ev.y, new THREE.Color(ev.color).getHex(), 18);
         this.triggerImpact(0.7, 0.07);
         break;
-      case 'level_up':
-        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.25, ev.y);
-        this.spawnBurst(ev.x, 0.6, ev.y, 0xfacc15, 16);
+      case 'level_up': {
+        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.35, ev.y);
+        if (ev.statsText) {
+          this.addFloater(ev.statsText, '#fef08a', ev.x, 1.05, ev.y);
+        }
+        const pillar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.48, 3.8, 16, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: 0xfacc15,
+            transparent: true,
+            opacity: 0.48,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        pillar.position.set(ev.x, 1.9, ev.y);
+        this.fxGroup.add(pillar);
+        this.transientFx.push({ mesh: pillar, age: 0, life: 1.15, kind: 'pillar' });
+        this.spawnShockwaveRing(ev.x, ev.y, 0xfacc15, 0.7);
+        this.spawnBurst(ev.x, 0.6, ev.y, 0xfacc15, 22);
         break;
+      }
       case 'search_pulse':
         this.addFloater(ev.found > 0 ? `FOUND ${ev.found}!` : '...', '#38bdf8', ev.x, 1.0, ev.y);
         break;
@@ -1414,11 +1592,113 @@ export class DungeonRenderer {
         this.propsGroup.add(ghost);
       }
     }
+
+    // Environmental Puzzle Props (Lever, Pressure Plate, Push-Block, Collapsing Bridge, Vault Gate) (#2580 item 5)
+    for (let y = 0; y < floor.height; y++) {
+      for (let x = 0; x < floor.width; x++) {
+        const cell = floor.tiles[y * floor.width + x];
+        if (!cell?.explored) continue;
+        if (cell.type === TileType.LeverOff || cell.type === TileType.LeverOn) {
+          const m = createLeverMesh(cell.type === TileType.LeverOn);
+          m.position.set(x, 0, y);
+          this.propsGroup.add(m);
+        } else if (cell.type === TileType.PressurePlate) {
+          const m = createPressurePlateMesh();
+          m.position.set(x, 0, y);
+          this.propsGroup.add(m);
+        } else if (cell.type === TileType.PushBlock) {
+          const m = createPushBlockMesh();
+          m.position.set(x, 0, y);
+          this.propsGroup.add(m);
+        } else if (cell.type === TileType.VaultGate) {
+          const m = createVaultGateMesh();
+          m.position.set(x, 0, y);
+          this.propsGroup.add(m);
+        } else if (cell.type === TileType.CollapsingBridge) {
+          const plank = new THREE.Mesh(
+            new THREE.BoxGeometry(0.92, 0.08, 0.92),
+            new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 })
+          );
+          plank.position.set(x, 0.04, y);
+          this.propsGroup.add(plank);
+        }
+      }
+    }
+  }
+
+  private spawnShockwaveRing(x: number, y: number, colorHex: number, life = 0.45): void {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.34, 24),
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.08, y);
+    this.fxGroup.add(ring);
+    this.transientFx.push({ mesh: ring, age: 0, life, kind: 'ring' });
+  }
+
+  private ensureRegionParticles(): void {
+    const desired = this.gfxQuality === 'low' ? 0 : this.gfxQuality === 'medium' ? 14 : 26;
+    if (this.regionParticles.length === desired && (desired === 0 || this.regionParticles[0]?.mesh.userData.region === this.builtRegion)) {
+      return;
+    }
+    for (const rp of this.regionParticles) {
+      this.fxGroup.remove(rp.mesh);
+      rp.mesh.geometry.dispose();
+      (rp.mesh.material as THREE.Material).dispose();
+    }
+    this.regionParticles = [];
+    if (desired === 0) return;
+
+    const regionCol: Record<RegionId, number> = {
+      sewers: 0x38bdf8,
+      prison: 0xcbd5e1,
+      caves: 0x2dd4bf,
+      metropolis: 0xfbbf24,
+      halls: 0xf43f5e,
+    };
+    const col = regionCol[this.builtRegion] ?? 0xcbd5e1;
+    for (let i = 0; i < desired; i++) {
+      const geo =
+        this.builtRegion === 'sewers'
+          ? new THREE.CylinderGeometry(0.015, 0.02, 0.14, 5)
+          : new THREE.SphereGeometry(this.builtRegion === 'caves' ? 0.045 : 0.032, 6, 6);
+      const mat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: this.builtRegion === 'prison' ? 0.38 : 0.72,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.region = this.builtRegion;
+      this.fxGroup.add(mesh);
+      this.regionParticles.push({
+        mesh,
+        offX: (Math.random() - 0.5) * 14,
+        offZ: (Math.random() - 0.5) * 14,
+        y: Math.random() * 3.2,
+        speed: 0.45 + Math.random() * 0.85,
+        phase: Math.random() * 6.28,
+      });
+    }
   }
 
   private syncEntities(snap: boolean): void {
     const floor = this.engine.getFloor();
     const hero = this.engine.state.hero;
+
+    // Rebuild hero 3D model whenever equipped weapon/armor/tier/level changes (#2580 item 7)
+    const equipSig = `${hero.heroClass}|${hero.equipment.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}|${hero.equipment.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}`;
+    if (equipSig !== this.heroEquipSig) {
+      this.heroEquipSig = equipSig;
+      const oldPos = this.heroVisual.root.position.clone();
+      const oldRotY = this.heroVisual.body.rotation.y;
+      this.actorsGroup.remove(this.heroVisual.root);
+      this.heroVisual = createHeroModel(hero.heroClass, hero.equipment, 0x38bdf8);
+      this.heroVisual.root.position.copy(oldPos);
+      this.heroVisual.body.rotation.y = oldRotY;
+      this.actorsGroup.add(this.heroVisual.root);
+    }
 
     // Hero position
     let heroPos = this.actorPositions.get(hero.id);
@@ -1495,6 +1775,11 @@ export class DungeonRenderer {
       if (vis.sleepSprite) {
         vis.sleepSprite.visible = e.aiState === 'sleeping';
       }
+
+      // Corrupted Ally ring (#2580 item 2)
+      if (vis.allyRing) {
+        vis.allyRing.visible = Boolean(e.isAlly);
+      }
     }
 
     // Remove dead enemies
@@ -1519,6 +1804,9 @@ export class DungeonRenderer {
       }
     }
     this.telegraphMeshes = [];
+    for (const vis of this.enemyVisuals.values()) {
+      vis.windupKind = 'none';
+    }
 
     if (this.engine.state.status !== 'playing') return;
     const floor = this.engine.getFloor();
@@ -1526,6 +1814,13 @@ export class DungeonRenderer {
     if (tiles.length === 0) return;
 
     for (const t of tiles) {
+      const srcVis = this.enemyVisuals.get(t.sourceEnemyId);
+      if (srcVis) {
+        if (t.severity === 'critical') srcVis.windupKind = 'critical';
+        else if (t.kind === 'aoe' && srcVis.windupKind !== 'critical') srcVis.windupKind = 'aoe';
+        else if (t.kind === 'ranged' && srcVis.windupKind === 'none') srcVis.windupKind = 'ranged';
+        else if (t.kind === 'melee' && srcVis.windupKind === 'none') srcVis.windupKind = 'melee';
+      }
       const color =
         t.kind === 'aoe'
           ? t.severity === 'critical'
@@ -1703,6 +1998,53 @@ export class DungeonRenderer {
         vis.sleepSprite.position.y = 1.02 + Math.sin(this.elapsed * 2.6 + pos.curX) * 0.08;
       }
 
+      // Overhead Alert ("!" / "?") bounce animation (#2579 item 11)
+      if (vis.alertSprite && (vis.alertTimer ?? 0) > 0) {
+        vis.alertTimer = Math.max(0, (vis.alertTimer ?? 0) - rawDt);
+        const pop = Math.min(1, (1.6 - (vis.alertTimer ?? 0)) * 6);
+        const bounce = Math.sin(pop * Math.PI * 0.75) * 0.15;
+        vis.alertSprite.position.y = 1.32 + bounce;
+        vis.alertSprite.material.opacity = Math.min(1, (vis.alertTimer ?? 0) * 1.5);
+        if ((vis.alertTimer ?? 0) <= 0) {
+          vis.alertSprite.visible = false;
+        }
+      }
+
+      // Enemy Attack Wind-Up Pose (#2579 item 8)
+      const wk = vis.windupKind ?? 'none';
+      if (wk !== 'none') {
+        const pulse = Math.sin(this.elapsed * (wk === 'critical' ? 18 : 8));
+        if (wk === 'melee') {
+          vis.body.rotation.x = -0.24 + pulse * 0.06;
+        } else if (wk === 'ranged') {
+          vis.body.rotation.x = 0.14 + pulse * 0.04;
+        } else {
+          vis.body.rotation.x = -0.28 + pulse * 0.1;
+          vis.body.position.y += Math.abs(pulse) * 0.08;
+        }
+        if (vis.windupOrb) {
+          vis.windupOrb.visible = wk === 'ranged' || wk === 'aoe' || wk === 'critical';
+          if (vis.windupOrb.visible) {
+            const sc = 0.85 + Math.abs(pulse) * 0.55;
+            vis.windupOrb.scale.setScalar(sc);
+            (vis.windupOrb.material as THREE.MeshBasicMaterial).color.setHex(
+              wk === 'critical' ? 0xef4444 : wk === 'aoe' ? 0x39ff14 : 0xe879f9
+            );
+          }
+        }
+      } else {
+        vis.body.rotation.x *= Math.max(0, 1 - dt * 10);
+        if (vis.windupOrb) vis.windupOrb.visible = false;
+      }
+
+      // Corrupted Ally ring pulse & +3 Upgrade glow pulse
+      if (vis.allyRing && vis.allyRing.visible) {
+        vis.allyRing.scale.setScalar(1 + Math.sin(this.elapsed * 5) * 0.08);
+      }
+      if (vis.upgradeGlow) {
+        vis.upgradeGlow.scale.setScalar(1 + Math.sin(this.elapsed * 4) * 0.07);
+      }
+
       // Crisp hit-flash scale punch when struck
       if (vis.hitFlash > 0) {
         vis.hitFlash = Math.max(0, vis.hitFlash - dt * 6);
@@ -1731,16 +2073,53 @@ export class DungeonRenderer {
     };
 
     updateActor(this.engine.state.hero.id, this.heroVisual);
-    // Hero death topple animation when slain
+    // Hero sneaking crouch visual
+    if (this.engine.state.hero.sneaking && this.heroDeathProgress === 0) {
+      this.heroVisual.body.scale.y = this.heroVisual.baseScale * 0.84;
+    }
+    // Hero & Co-op Teammate X-ray Silhouette behind walls (#2579 item 10)
+    const camDirX = Math.sin(this.camYaw);
+    const camDirZ = Math.cos(this.camYaw);
+    const checkOccluded = (ax: number, az: number): boolean => {
+      const fl = this.engine.getFloor();
+      const fx = Math.round(ax + camDirX * 1.05);
+      const fz = Math.round(az + camDirZ * 1.05);
+      if (fx >= 0 && fz >= 0 && fx < fl.width && fz < fl.height) {
+        const t = fl.tiles[fz * fl.width + fx].type;
+        return t === TileType.Wall || t === TileType.DoorSecret || t === TileType.Bookshelf;
+      }
+      return false;
+    };
+    if (this.heroVisual.silhouetteMesh) {
+      this.heroVisual.silhouetteMesh.visible = checkOccluded(this.heroVisual.root.position.x, this.heroVisual.root.position.z);
+    }
+    for (const vis of this.allyVisuals.values()) {
+      if (vis.silhouetteMesh) {
+        vis.silhouetteMesh.visible = checkOccluded(vis.root.position.x, vis.root.position.z);
+      }
+    }
+
+    // Hero slow-motion death topple + camera pull-back (#2579 item 13)
     const heroDead = this.engine.state.hero.hp <= 0 || this.engine.state.status === 'dead';
     if (heroDead) {
-      this.heroDeathProgress = Math.min(1, this.heroDeathProgress + dt * 2.6);
+      this.heroDeathProgress = Math.min(1, this.heroDeathProgress + rawDt * 0.85);
       const ease = 1 - Math.pow(1 - this.heroDeathProgress, 3);
       this.heroVisual.body.rotation.z = ease * (Math.PI / 2.05);
       this.heroVisual.body.position.y = -ease * 0.14;
+      if (!this.reduceMotion) {
+        const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+        const f = this.frustumSize * (1 + ease * 0.32);
+        this.camera.left = (-f * aspect) / 2;
+        this.camera.right = (f * aspect) / 2;
+        this.camera.top = f / 2;
+        this.camera.bottom = -f / 2;
+        this.camera.updateProjectionMatrix();
+        this.camYaw += rawDt * 0.14 * (1 - ease * 0.5);
+      }
     } else if (this.heroDeathProgress > 0) {
       this.heroDeathProgress = 0;
       this.heroVisual.body.rotation.z = 0;
+      this.handleResize();
     }
 
     for (const [id, vis] of this.allyVisuals.entries()) {
@@ -1902,18 +2281,89 @@ export class DungeonRenderer {
       }
     }
 
-    // Projectiles
+    // Projectiles with coloured trails & impact flash (#2579 item 9)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.t += dt / p.duration;
       if (p.t >= 1) {
+        this.spawnBurst(p.to.x, p.to.y, p.to.z, p.color, 6);
+        this.spawnShockwaveRing(p.to.x, p.to.z, p.color, 0.22);
         this.fxGroup.remove(p.mesh);
         p.mesh.geometry.dispose();
         this.projectiles.splice(i, 1);
       } else {
         p.mesh.position.lerpVectors(p.from, p.to, p.t);
-        p.mesh.position.y += Math.sin(p.t * Math.PI) * 0.65;
+        p.mesh.position.y += Math.sin(p.t * Math.PI) * 0.45;
+        p.trailAccum += dt;
+        if (p.trailAccum >= 0.028) {
+          p.trailAccum = 0;
+          const trailDot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.045, 5, 5),
+            new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.8 })
+          );
+          trailDot.position.copy(p.mesh.position);
+          this.fxGroup.add(trailDot);
+          this.particles.push({
+            mesh: trailDot,
+            vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4),
+            age: 0,
+            life: 0.24,
+          });
+        }
       }
+    }
+
+    // Transient 3D FX (Level-up light pillars, wand beams/cones, shockwave rings, frost patches)
+    for (let i = this.transientFx.length - 1; i >= 0; i--) {
+      const fx = this.transientFx[i];
+      fx.age += rawDt;
+      if (fx.age >= fx.life) {
+        this.fxGroup.remove(fx.mesh);
+        this.transientFx.splice(i, 1);
+      } else {
+        const prog = fx.age / fx.life;
+        if (fx.kind === 'ring') {
+          fx.mesh.scale.setScalar(1 + prog * 3.8);
+          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - prog);
+        } else if (fx.kind === 'pillar') {
+          fx.mesh.scale.set(1 + prog * 0.5, 1, 1 + prog * 0.5);
+          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - prog);
+        } else if (fx.kind === 'cone' || fx.kind === 'patch') {
+          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.58 * (1 - prog);
+        } else if (fx.kind === 'beam') {
+          const mat = (fx.mesh as THREE.Mesh | THREE.Line).material as THREE.Material & { opacity: number };
+          mat.opacity = 1 - prog;
+        }
+      }
+    }
+
+    // Ambient Region Particles (#2579 item 12)
+    this.ensureRegionParticles();
+    for (const rp of this.regionParticles) {
+      if (this.builtRegion === 'sewers') {
+        rp.y -= rawDt * rp.speed * 2.4;
+        if (rp.y < 0.05) rp.y = 3.2;
+      } else if (this.builtRegion === 'metropolis') {
+        rp.y += rawDt * rp.speed * 1.1;
+        if (rp.y > 3.2) rp.y = 0.1;
+      } else if (this.builtRegion === 'halls') {
+        rp.y -= rawDt * rp.speed * 0.7;
+        if (rp.y < 0.05) rp.y = 3.2;
+      } else {
+        rp.y += Math.sin(this.elapsed * 1.8 + rp.phase) * rawDt * 0.25;
+      }
+      rp.mesh.position.set(
+        hPos.x + rp.offX + Math.sin(this.elapsed * 0.8 + rp.phase) * 0.35,
+        Math.max(0.08, rp.y),
+        hPos.z + rp.offZ + Math.cos(this.elapsed * 0.7 + rp.phase) * 0.35
+      );
+    }
+
+    // Region Arrival Camera Sweep (#2580 item 9)
+    if (this.regionSweepTimer > 0) {
+      this.regionSweepTimer = Math.max(0, this.regionSweepTimer - rawDt);
+      const p = this.regionSweepTimer / 1.4;
+      this.camYaw = this.regionSweepYawBase + Math.sin(p * Math.PI) * 0.16;
     }
 
     // Particles

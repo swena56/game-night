@@ -1,4 +1,4 @@
-import type { EliteAffix, Enemy, EnemyKind, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
+import type { AIRole, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -342,7 +342,51 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxCharges: 3,
     value: 100,
     color: '#a855f7',
-    description: 'Afflicts enemies with weakness, vulnerability, or terror.',
+    description: 'Corrupts weakened non-boss foes into temporary allies, or afflicts them with debuffs.',
+    alwaysIdentified: true,
+  },
+  wand_blast_wave: {
+    templateId: 'wand_blast_wave',
+    name: 'Wand of Blast Wave',
+    category: 'wand',
+    stackable: false,
+    maxCharges: 3,
+    value: 105,
+    color: '#94a3b8',
+    description: 'Unleashes a kinetic shockwave that knocks foes back and crushes them against walls.',
+    alwaysIdentified: true,
+  },
+  wand_regrowth: {
+    templateId: 'wand_regrowth',
+    name: 'Wand of Regrowth',
+    category: 'wand',
+    stackable: false,
+    maxCharges: 3,
+    value: 100,
+    color: '#22c55e',
+    description: 'Roots foes in grasping vines and sprouts lush high grass and dewdrops.',
+    alwaysIdentified: true,
+  },
+  wand_warding: {
+    templateId: 'wand_warding',
+    name: 'Wand of Warding',
+    category: 'wand',
+    stackable: false,
+    maxCharges: 3,
+    value: 105,
+    color: '#2dd4bf',
+    description: 'Conjures a stationary Arcane Ward ally that zaps nearby enemies.',
+    alwaysIdentified: true,
+  },
+  wand_disintegration: {
+    templateId: 'wand_disintegration',
+    name: 'Wand of Disintegration',
+    category: 'wand',
+    stackable: false,
+    maxCharges: 3,
+    value: 115,
+    color: '#e879f9',
+    description: 'Fires a piercing beam of pure energy through every enemy and barricade in a line.',
     alwaysIdentified: true,
   },
   // Advanced Alchemy consumables
@@ -734,6 +778,60 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     color: '#e76f51',
     description: 'Increases melee attack speed significantly.',
   },
+  ring_evasion: {
+    templateId: 'ring_evasion',
+    name: 'Ring of Evasion',
+    category: 'ring',
+    stackable: false,
+    value: 110,
+    color: '#38bdf8',
+    description: 'Grants +15% dodge skill per level, helping you slip past enemy blows.',
+  },
+  ring_accuracy: {
+    templateId: 'ring_accuracy',
+    name: 'Ring of Accuracy',
+    category: 'ring',
+    stackable: false,
+    value: 110,
+    color: '#fbbf24',
+    description: 'Sharpens your strikes with +18% attack accuracy per level.',
+  },
+  ring_regeneration: {
+    templateId: 'ring_regeneration',
+    name: 'Ring of Regeneration',
+    category: 'ring',
+    stackable: false,
+    value: 115,
+    color: '#4ade80',
+    description: 'Accelerates natural HP recovery over time.',
+  },
+  ring_wealth: {
+    templateId: 'ring_wealth',
+    name: 'Ring of Wealth',
+    category: 'ring',
+    stackable: false,
+    value: 115,
+    color: '#facc15',
+    description: 'Increases gold dropped by foes and improves bonus treasure odds.',
+  },
+  ring_sharpshooting: {
+    templateId: 'ring_sharpshooting',
+    name: 'Ring of Sharpshooting',
+    category: 'ring',
+    stackable: false,
+    value: 115,
+    color: '#f43f5e',
+    description: 'Boosts thrown weapon and Spirit Bow damage and accuracy.',
+  },
+  ring_energy: {
+    templateId: 'ring_energy',
+    name: 'Ring of Energy',
+    category: 'ring',
+    stackable: false,
+    value: 115,
+    color: '#c084fc',
+    description: 'Accelerates wand, staff, cloak, tome, and artifact recharge by +30% per level.',
+  },
 
   // Thrown weapons
   throwing_stone: {
@@ -975,6 +1073,36 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 18,
     color: '#9c4a1a',
     description: 'Seared monster meat. Safe and filling.',
+    alwaysIdentified: true,
+  },
+  trail_jerky: {
+    templateId: 'trail_jerky',
+    name: 'Trail Jerky',
+    category: 'food',
+    stackable: true,
+    value: 16,
+    color: '#b45309',
+    description: 'Fast combat snack (0.5 turns). Restores light satiety and grants 2 turns of Haste.',
+    alwaysIdentified: true,
+  },
+  meat_pie: {
+    templateId: 'meat_pie',
+    name: 'Spiced Meat Pie',
+    category: 'food',
+    stackable: true,
+    value: 50,
+    color: '#d97706',
+    description: 'A hearty cooked feast (3 turns). Fully satisfies hunger and grants 12 turns of passive regeneration.',
+    alwaysIdentified: true,
+  },
+  honeyed_stew: {
+    templateId: 'honeyed_stew',
+    name: 'Honeyed Herb Stew',
+    category: 'food',
+    stackable: true,
+    value: 48,
+    color: '#84cc16',
+    description: 'Restorative cauldron stew (2 turns). Restores hunger, cures poison & bleeding, and heals 35% HP.',
     alwaysIdentified: true,
   },
 
@@ -1329,11 +1457,11 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   tengu: {
     kind: 'tengu',
     name: 'Tengu',
-    maxHp: 160,
+    maxHp: 165,
     attackSkill: 20,
     defenseSkill: 14,
-    minDmg: 6,
-    maxDmg: 12,
+    minDmg: 8,
+    maxDmg: 15,
     dr: 5,
     exp: 20,
     maxLvl: 16,
@@ -1430,11 +1558,11 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   dm300: {
     kind: 'dm300',
     name: 'DM-300',
-    maxHp: 260,
+    maxHp: 225,
     attackSkill: 24,
     defenseSkill: 18,
-    minDmg: 12,
-    maxDmg: 24,
+    minDmg: 11,
+    maxDmg: 21,
     dr: 10,
     exp: 30,
     maxLvl: 20,
@@ -1531,11 +1659,11 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   dwarf_king: {
     kind: 'dwarf_king',
     name: 'King of Dwarves',
-    maxHp: 340,
+    maxHp: 295,
     attackSkill: 28,
     defenseSkill: 22,
-    minDmg: 16,
-    maxDmg: 28,
+    minDmg: 14,
+    maxDmg: 25,
     dr: 10,
     exp: 40,
     maxLvl: 25,
@@ -1632,11 +1760,11 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   yog_dzewa: {
     kind: 'yog_dzewa',
     name: 'Yog-Dzewa',
-    maxHp: 460,
-    attackSkill: 36,
-    defenseSkill: 24,
-    minDmg: 24,
-    maxDmg: 40,
+    maxHp: 425,
+    attackSkill: 35,
+    defenseSkill: 23,
+    minDmg: 22,
+    maxDmg: 36,
     dr: 12,
     exp: 50,
     maxLvl: 30,
@@ -1669,7 +1797,64 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.08,
     description: 'A ravenous shapeshifter disguised as a treasure chest! Slay it to claim the treasure inside.',
   },
+  arcane_ward: {
+    kind: 'arcane_ward',
+    name: 'Arcane Ward',
+    maxHp: 14,
+    attackSkill: 16,
+    defenseSkill: 4,
+    minDmg: 4,
+    maxDmg: 9,
+    dr: 2,
+    exp: 0,
+    maxLvl: 1,
+    moveSpeed: 0,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#2dd4bf',
+    accentColor: '#facc15',
+    scale: 0.82,
+    description: 'A glowing runic sentinel conjured by a Wand of Warding. Zaps nearby foes automatically.',
+  },
 };
+
+export const ENEMY_AI_ROLES: Record<EnemyKind, AIRole> = {
+  rat: 'pack',
+  albino_rat: 'pack',
+  gnoll: 'pack',
+  crab: 'skirmisher',
+  swarm: 'pack',
+  slime: 'bruiser',
+  fetid_rat: 'coward',
+  goo: 'boss',
+  skeleton: 'bruiser',
+  thief: 'coward',
+  prison_guard: 'bruiser',
+  dm100: 'ranged',
+  tengu: 'boss',
+  bat: 'skirmisher',
+  brute: 'bruiser',
+  shaman: 'ranged',
+  spinner: 'coward',
+  dm300: 'boss',
+  dwarf_ghoul: 'pack',
+  dwarf_warlock: 'ranged',
+  monk_enemy: 'skirmisher',
+  golem: 'bruiser',
+  dwarf_king: 'boss',
+  succubus: 'skirmisher',
+  evil_eye: 'ranged',
+  scorpio: 'ranged',
+  burning_fist: 'bruiser',
+  yog_dzewa: 'boss',
+  mimic: 'bruiser',
+  arcane_ward: 'ranged',
+};
+
+export function getEnemyAIRole(kind: EnemyKind): AIRole {
+  return ENEMY_AI_ROLES[kind] ?? 'bruiser';
+}
 
 export interface AlchemyRecipe {
   id: string;
@@ -1753,7 +1938,217 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     resultQty: 2,
     description: 'Crystallize Liquid Flame into 2 explosive Stones of Blast.',
   },
+  {
+    id: 'cook_meat_pie',
+    name: 'Bake Spiced Meat Pie',
+    ingredients: ['ration', 'mystery_meat'],
+    resultTemplateId: 'meat_pie',
+    resultQty: 1,
+    description: 'Bake a Ration and Mystery Meat into a hearty feast that grants 12 turns of regeneration.',
+  },
+  {
+    id: 'cook_honeyed_stew',
+    name: 'Simmer Honeyed Stew',
+    ingredients: ['chargrilled_meat', 'seed_sungrass'],
+    resultTemplateId: 'honeyed_stew',
+    resultQty: 1,
+    description: 'Simmer cooked meat with Sungrass to cure poison/bleeding and heal 35% HP.',
+  },
 ];
+
+export interface AscensionDef {
+  level: number;
+  name: string;
+  rule: string;
+  scoreMult: number;
+}
+
+export const ASCENSION_DEFS: readonly AscensionDef[] = [
+  { level: 0, name: 'Standard', rule: 'Base dungeon rules.', scoreMult: 1.0 },
+  { level: 1, name: 'Ascension I — Keen Foes', rule: 'Enemies gain +15% HP and +15% accuracy.', scoreMult: 1.2 },
+  { level: 2, name: 'Ascension II — Lean Rations', rule: 'Hunger drains 15% faster & shop prices +15%.', scoreMult: 1.4 },
+  { level: 3, name: 'Ascension III — Elite Vanguard', rule: 'Elite champion spawn rate is doubled.', scoreMult: 1.65 },
+  { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +20% HP and enter Phase II at 60% HP.', scoreMult: 1.95 },
+  { level: 5, name: 'Ascension V — Shattered Apex', rule: 'Starting Max HP -10% and enemies deal +15% damage.', scoreMult: 2.3 },
+];
+
+export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: string; color: string; desc: string; rewardHint: string }> = {
+  flooded: {
+    name: 'Flooded Depths',
+    icon: '🌊',
+    color: '#38bdf8',
+    desc: 'Standing water fills the chambers — Frost & Lightning surge while fire is quenched.',
+    rewardHint: 'Bonus elemental wand or frost potion hidden on this floor.',
+  },
+  darkness: {
+    name: 'Shrouded Darkness',
+    icon: '🌑',
+    color: '#818cf8',
+    desc: 'Torchlight shrinks by 2 tiles, hiding ambushes in the gloom.',
+    rewardHint: 'Bonus Scroll of Magic Mapping & upgraded gear chest.',
+  },
+  swarm: {
+    name: 'Restless Swarm',
+    icon: '🐀',
+    color: '#f97316',
+    desc: 'More pack monsters prowl the halls, granting +25% bonus XP on this floor.',
+    rewardHint: 'Bonus Scroll of Upgrade or Healing Potion.',
+  },
+  treasure: {
+    name: 'Gilded Vaults',
+    icon: '💎',
+    color: '#facc15',
+    desc: 'Extra gold piles and treasure chests glitter across the floor (watch for mimics!).',
+    rewardHint: 'Abundant gold and extra chest.',
+  },
+  haunted: {
+    name: 'Haunted Echoes',
+    icon: '👻',
+    color: '#c084fc',
+    desc: 'Restless elite spirits haunt the chambers.',
+    rewardHint: 'Guaranteed enchanted gear or Scroll of Remove Curse.',
+  },
+};
+
+export interface ExtraTalentDef {
+  id: string;
+  name: string;
+  desc: string;
+  statFormula: (rank: number) => string;
+}
+
+export const UNIVERSAL_TALENTS: readonly ExtraTalentDef[] = [
+  {
+    id: 'shadow_step',
+    name: 'Shadow Step',
+    desc: '+2 Dodge skill per rank and quieter doors while sneaking.',
+    statFormula: (r) => `+${r * 2} DEF, quieter doors`,
+  },
+  {
+    id: 'keen_eye',
+    name: 'Keen Eye',
+    desc: '+2 Accuracy per rank and +1 vision radius at rank 2+.',
+    statFormula: (r) => `+${r * 2} ATK${r >= 2 ? ', +1 Vision' : ''}`,
+  },
+  {
+    id: 'arcane_surge',
+    name: 'Arcane Surge',
+    desc: '+1 Max Charge to all wands & +25% wand recharge per rank.',
+    statFormula: (r) => `+${r} Max Charge, +${r * 25}% Recharge`,
+  },
+];
+
+export interface BuildSynergyDef {
+  id: string;
+  name: string;
+  icon: string;
+  desc: string;
+  matches: (hero: Hero) => boolean;
+  involvesItem: (item: Item) => boolean;
+}
+
+function heroOwnsTemplate(hero: Hero, tpl: string): boolean {
+  return (
+    hero.equipment.weapon?.templateId === tpl ||
+    hero.equipment.armor?.templateId === tpl ||
+    hero.equipment.ring?.templateId === tpl ||
+    hero.inventory.some((i) => i.templateId === tpl)
+  );
+}
+
+function heroHasWeaponEnchant(hero: Hero, ench: string): boolean {
+  return (
+    hero.equipment.weapon?.enchant === ench ||
+    hero.inventory.some((i) => i.category === 'weapon' && i.enchant === ench)
+  );
+}
+
+export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
+  {
+    id: 'inferno_resonance',
+    name: 'Inferno Resonance',
+    icon: '🔥',
+    desc: 'Fireblast + Blazing weapon: +35% fire zap damage & +2 burn turns.',
+    matches: (h) => heroOwnsTemplate(h, 'wand_fireblast') && heroHasWeaponEnchant(h, 'blazing'),
+    involvesItem: (i) => i.templateId === 'wand_fireblast' || i.enchant === 'blazing',
+  },
+  {
+    id: 'thermal_shatter',
+    name: 'Thermal Shatter',
+    icon: '⚡',
+    desc: 'Frost + Lightning wands: +40% shatter bonus when shocking chilled foes.',
+    matches: (h) => heroOwnsTemplate(h, 'wand_frost') && heroOwnsTemplate(h, 'wand_lightning'),
+    involvesItem: (i) => i.templateId === 'wand_frost' || i.templateId === 'wand_lightning',
+  },
+  {
+    id: 'arcane_conduit',
+    name: 'Arcane Conduit',
+    icon: '✨',
+    desc: 'Ring of Energy + Wand/Staff: +20% wand damage & 25% charge refund on kill.',
+    matches: (h) =>
+      heroOwnsTemplate(h, 'ring_energy') &&
+      (h.equipment.weapon?.templateId === 'mages_staff' || h.inventory.some((i) => i.category === 'wand')),
+    involvesItem: (i) => i.templateId === 'ring_energy' || i.category === 'wand' || i.templateId === 'mages_staff',
+  },
+  {
+    id: 'phantom_striker',
+    name: 'Phantom Striker',
+    icon: '🗡️',
+    desc: 'Ring of Evasion + Dagger/Dirk/Cloak: +25% surprise attack damage.',
+    matches: (h) =>
+      heroOwnsTemplate(h, 'ring_evasion') &&
+      (heroOwnsTemplate(h, 'dagger') || heroOwnsTemplate(h, 'dirk') || heroOwnsTemplate(h, 'cloak_of_shadows')),
+    involvesItem: (i) =>
+      i.templateId === 'ring_evasion' ||
+      i.templateId === 'dagger' ||
+      i.templateId === 'dirk' ||
+      i.templateId === 'cloak_of_shadows',
+  },
+  {
+    id: 'deadeye_volley',
+    name: 'Deadeye Volley',
+    icon: '🏹',
+    desc: 'Ring of Sharpshooting + Spirit Bow or Thrown Weapons: +25% ranged crit chance.',
+    matches: (h) =>
+      heroOwnsTemplate(h, 'ring_sharpshooting') &&
+      (heroOwnsTemplate(h, 'spirit_bow') || h.inventory.some((i) => i.category === 'thrown')),
+    involvesItem: (i) => i.templateId === 'ring_sharpshooting' || i.templateId === 'spirit_bow' || i.category === 'thrown',
+  },
+  {
+    id: 'overgrowth_ward',
+    name: 'Overgrowth Ward',
+    icon: '🌿',
+    desc: 'Wand of Regrowth + Sungrass/Warden: Stepping into high grass grants +2 Barkskin & heals 1 HP.',
+    matches: (h) =>
+      heroOwnsTemplate(h, 'wand_regrowth') && (heroOwnsTemplate(h, 'seed_sungrass') || h.subclass === 'warden'),
+    involvesItem: (i) => i.templateId === 'wand_regrowth' || i.templateId === 'seed_sungrass',
+  },
+  {
+    id: 'gravity_crush',
+    name: 'Gravity Crush',
+    icon: '💥',
+    desc: 'Wand of Blast Wave + Ring of Might: +50% wall-slam crush damage.',
+    matches: (h) => heroOwnsTemplate(h, 'wand_blast_wave') && heroOwnsTemplate(h, 'ring_might'),
+    involvesItem: (i) => i.templateId === 'wand_blast_wave' || i.templateId === 'ring_might',
+  },
+  {
+    id: 'soul_harvest',
+    name: 'Soul Harvest',
+    icon: '👻',
+    desc: 'Wand of Corruption + Ring of Wealth/Warlock: Corrupted allies last +8 turns & heal you +3 HP on kill.',
+    matches: (h) =>
+      heroOwnsTemplate(h, 'wand_corruption') && (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock'),
+    involvesItem: (i) => i.templateId === 'wand_corruption' || i.templateId === 'ring_wealth',
+  },
+];
+
+export function getActiveSynergiesForHero(hero: Hero): BuildSynergyDef[] {
+  return BUILD_SYNERGIES.filter((s) => s.matches(hero));
+}
+
+export function getActiveSynergiesForItem(hero: Hero, item: Item): BuildSynergyDef[] {
+  return BUILD_SYNERGIES.filter((s) => s.matches(hero) && s.involvesItem(item));
+}
 
 export interface ChallengeDef {
   id: 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';
@@ -2009,6 +2404,10 @@ export function createEnemyFromTemplate(
     alerted: false,
     isBoss: tpl.isBoss,
     isElite: tpl.isElite,
+    aiRole: getEnemyAIRole(tpl.kind),
+    bossPhase: tpl.isBoss ? 1 : undefined,
+    recoveryTurns: 0,
+    fleeTurns: 0,
     statuses: [],
     pumpedUp: 0,
     oozeCooldown: 0,

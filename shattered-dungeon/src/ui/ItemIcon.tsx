@@ -220,6 +220,32 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
         );
 
       case 'food':
+        if (item.templateId === 'trail_jerky') {
+          return (
+            <>
+              <rect x="7" y="12" width="18" height="4.5" rx="2" fill="#92400e" stroke="#fde68a" strokeWidth="1.2" transform="rotate(-14 16 14)" />
+              <rect x="7" y="17" width="18" height="4.5" rx="2" fill="#b45309" stroke="#fde68a" strokeWidth="1.2" transform="rotate(10 16 19)" />
+            </>
+          );
+        }
+        if (item.templateId === 'honeyed_stew') {
+          return (
+            <>
+              <path d="M6 15 C6 23 11 26 16 26 C21 26 26 23 26 15 Z" fill="#78350f" stroke="#fde68a" strokeWidth="1.4" />
+              <ellipse cx="16" cy="15" rx="10" ry="3.5" fill="#84cc16" stroke="#d9f99d" strokeWidth="1.1" />
+              <path d="M12 10 Q13 7 12 5 M16 9 Q17 6 16 4 M20 10 Q21 7 20 5" stroke="#ecfccb" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+            </>
+          );
+        }
+        if (item.templateId === 'meat_pie') {
+          return (
+            <>
+              <ellipse cx="16" cy="18" rx="11" ry="6.5" fill="#d97706" stroke="#fef08a" strokeWidth="1.5" />
+              <ellipse cx="16" cy="16" rx="9" ry="4.5" fill="#f59e0b" />
+              <path d="M10 16 L22 16 M16 12.5 L16 19.5 M12 13.5 L20 18.5 M20 13.5 L12 18.5" stroke="#92400e" strokeWidth="1.1" />
+            </>
+          );
+        }
         return (
           <>
             <ellipse cx="16" cy="17" rx="10" ry="7.5" fill="#b45309" stroke="#fde68a" strokeWidth="1.5" />

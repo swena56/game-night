@@ -132,7 +132,13 @@ export function tickEnvironment(
       cb.damageEnemy(enemy, Math.max(2, Math.round(floor.depth * 0.25)), 'molten lava');
       applyStatus(enemy.statuses, 'burning', 3, 2, 'lava');
     }
-    if (cell.toxicGas > 0.8) {
+    if (
+      cell.toxicGas > 0.8 &&
+      enemy.kind !== 'dm300' &&
+      enemy.kind !== 'dm100' &&
+      enemy.kind !== 'golem' &&
+      enemy.kind !== 'arcane_ward'
+    ) {
       const dmg = Math.max(1, Math.round(1 + floor.depth * 0.5));
       cb.damageEnemy(enemy, dmg, 'toxic gas');
     }

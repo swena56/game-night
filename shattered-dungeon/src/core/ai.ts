@@ -1,18 +1,348 @@
-import { DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
-import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
+import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
+import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
+import { createEnemyFromTemplate, getEnemyAIRole } from './content';
 
 export interface EnemyTurnResult {
   timeSpent: number;
 }
 
+export interface EnemyTurnOptions {
+  enemyDmgMult?: number;
+  phaseThreshold?: number;
+  allocId?: () => string;
+}
+
 /**
- * Executes a single turn for an enemy according to its AI state and species mechanics.
+ * BFS sound propagation from (x, y) with max sound distance `radius`.
+ * Closed doors attenuate sound (+2 cost); solid walls block sound completely.
+ * Wakes sleeping non-ally enemies within earshot and sets them to investigate.
+ */
+export function propagateNoise(
+  floor: DungeonFloor,
+  originX: number,
+  originY: number,
+  radius: number,
+  events?: EventBus,
+  cb?: Pick<EnvDamageCallback, 'addLog'>
+): number {
+  if (radius <= 0) return 0;
+  const { width, height } = floor;
+  const distGrid = new Int16Array(width * height).fill(9999);
+  const startIdx = originY * width + originX;
+  if (!inBounds(floor, originX, originY)) return 0;
+  distGrid[startIdx] = 0;
+
+  // Bucketed BFS (sound costs are 1 or 3)
+  const queue: { x: number; y: number; d: number }[] = [{ x: originX, y: originY, d: 0 }];
+  while (queue.length > 0) {
+    queue.sort((a, b) => a.d - b.d);
+    const cur = queue.shift()!;
+    const cIdx = cur.y * width + cur.x;
+    if (cur.d > distGrid[cIdx] || cur.d >= radius) continue;
+
+    for (const dir of DIRS_4) {
+      const nx = cur.x + dir.dx;
+      const ny = cur.y + dir.dy;
+      if (!inBounds(floor, nx, ny)) continue;
+      const cell = getTile(floor, nx, ny);
+      if (!cell) continue;
+      if (
+        cell.type === TileType.Void ||
+        cell.type === TileType.Wall ||
+        cell.type === TileType.DoorSecret ||
+        cell.type === TileType.Barricade ||
+        cell.type === TileType.Bookshelf
+      ) {
+        continue;
+      }
+      const stepCost =
+        cell.type === TileType.DoorClosed ||
+        cell.type === TileType.DoorLocked ||
+        cell.type === TileType.VaultGate
+          ? 3
+          : 1;
+      const nd = cur.d + stepCost;
+      if (nd > radius) continue;
+      const nIdx = ny * width + nx;
+      if (nd < distGrid[nIdx]) {
+        distGrid[nIdx] = nd;
+        queue.push({ x: nx, y: ny, d: nd });
+      }
+    }
+  }
+
+  let woken = 0;
+  for (const enemy of floor.enemies) {
+    if (enemy.hp <= 0 || enemy.isAlly || enemy.isBoss) continue;
+    const ed = distGrid[enemy.y * width + enemy.x];
+    if (ed <= radius) {
+      if (enemy.aiState === 'sleeping') {
+        enemy.aiState = 'investigating';
+        enemy.targetX = originX;
+        enemy.targetY = originY;
+        enemy.alerted = true;
+        woken++;
+        events?.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'alert', x: enemy.x, y: enemy.y });
+      } else if (enemy.aiState === 'wandering') {
+        enemy.aiState = 'investigating';
+        enemy.targetX = originX;
+        enemy.targetY = originY;
+      }
+    }
+  }
+  if (woken > 0 && cb && radius >= 6) {
+    cb.addLog(`The commotion alerts ${woken} nearby monster${woken > 1 ? 's' : ''}!`, 'info');
+  }
+  return woken;
+}
+
+/**
+ * When an enemy spots the hero, it calls out to sleeping allies within earshot.
+ */
+function alertNearbySleepers(
+  floor: DungeonFloor,
+  source: Enemy,
+  heroX: number,
+  heroY: number,
+  events: EventBus
+): void {
+  const woken = propagateNoise(floor, source.x, source.y, 4, events);
+  if (woken > 0) {
+    for (const e of floor.enemies) {
+      if (e.hp > 0 && !e.isAlly && e.aiState === 'investigating' && chebyshev(e.x, e.y, source.x, source.y) <= 4) {
+        e.targetX = heroX;
+        e.targetY = heroY;
+      }
+    }
+  }
+}
+
+/**
+ * Triggers a boss's Phase 2 transformation at <= phaseThreshold HP (default 50%).
+ */
+export function checkBossPhaseTransition(
+  enemy: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback,
+  opts: EnemyTurnOptions = {}
+): boolean {
+  if (!enemy.isBoss || (enemy.bossPhase ?? 1) >= 2 || enemy.hp <= 0) return false;
+  const threshold = opts.phaseThreshold ?? 0.5;
+  if (enemy.hp > enemy.maxHp * threshold) return false;
+
+  enemy.bossPhase = 2;
+  events.emit({ type: 'boss_phase', enemyId: enemy.id, phase: 2, x: enemy.x, y: enemy.y, name: enemy.name });
+  events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 2, color: enemy.accentColor || '#f59e0b' });
+
+  const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
+
+  if (enemy.kind === 'goo') {
+    // Flood extra cistern tiles with water
+    let flooded = 0;
+    for (let dy = -3; dy <= 3 && flooded < 10; dy++) {
+      for (let dx = -3; dx <= 3 && flooded < 10; dx++) {
+        const c = getTile(floor, enemy.x + dx, enemy.y + dy);
+        if (c && c.type === TileType.Floor && rng.chance(0.45)) {
+          c.type = TileType.Water;
+          flooded++;
+        }
+      }
+    }
+    cb.addLog('PHASE II: The Goo swells violently, flooding the cistern with caustic water!', 'boss');
+  } else if (enemy.kind === 'tengu') {
+    // Ignite a ring of fire hazards across the boss arena
+    if (bossRoom) {
+      for (let i = 0; i < 4; i++) {
+        const fx = rng.int(bossRoom.x + 1, bossRoom.x + bossRoom.w - 2);
+        const fy = rng.int(bossRoom.y + 1, bossRoom.y + bossRoom.h - 2);
+        if (chebyshev(fx, fy, hero.x, hero.y) >= 2) {
+          igniteArea(floor, fx, fy, 1);
+        }
+      }
+    }
+    cb.addLog('PHASE II: Tengu ignites the arena and readies his Shuriken Volley!', 'boss');
+  } else if (enemy.kind === 'dm300') {
+    // Activate up to 2 inactive pylons & vent toxic steam
+    let activated = 0;
+    for (const t of floor.tiles) {
+      if (t.type === TileType.PylonInactive && activated < 2) {
+        t.type = TileType.PylonActive;
+        activated++;
+      }
+    }
+    releaseGas(floor, enemy.x, enemy.y, 2, 6);
+    cb.addLog('PHASE II: DM-300 enters OVERCLOCK! Corner pylons flare to life!', 'boss');
+  } else if (enemy.kind === 'dwarf_king') {
+    // Summon 2 undead ghoul retainers in the throne hall
+    const alloc = opts.allocId ?? (() => `summon_${Math.floor(rng.next() * 1e9)}`);
+    let spawned = 0;
+    if (bossRoom) {
+      for (let tries = 0; tries < 24 && spawned < 2; tries++) {
+        const sx = rng.int(bossRoom.x + 1, bossRoom.x + bossRoom.w - 2);
+        const sy = rng.int(bossRoom.y + 1, bossRoom.y + bossRoom.h - 2);
+        const c = getTile(floor, sx, sy);
+        if (
+          c &&
+          c.type === TileType.Floor &&
+          !(sx === hero.x && sy === hero.y) &&
+          !floor.enemies.some((e) => e.hp > 0 && e.x === sx && e.y === sy)
+        ) {
+          const ghoul = createEnemyFromTemplate('dwarf_ghoul', alloc(), sx, sy, 'normal');
+          ghoul.aiState = 'hunting';
+          ghoul.alerted = true;
+          ghoul.targetX = hero.x;
+          ghoul.targetY = hero.y;
+          floor.enemies.push(ghoul);
+          spawned++;
+        }
+      }
+    }
+    enemy.pumpedUp = 1;
+    events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
+    cb.addLog('PHASE II: The Dwarf King summons his undead court and charges a Necrotic Nova!', 'boss');
+  } else if (enemy.kind === 'yog_dzewa') {
+    if (bossRoom) {
+      for (let i = 0; i < 4; i++) {
+        const fx = rng.int(bossRoom.x + 1, bossRoom.x + bossRoom.w - 2);
+        const fy = rng.int(bossRoom.y + 1, bossRoom.y + bossRoom.h - 2);
+        if (chebyshev(fx, fy, hero.x, hero.y) >= 2) {
+          igniteArea(floor, fx, fy, 1);
+        }
+      }
+    }
+    enemy.pumpedUp = 1;
+    events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
+    cb.addLog('PHASE II: Yog-Dzewa tears reality open — Cosmic Cataclysm intensifies!', 'boss');
+  }
+  return true;
+}
+
+/**
+ * Executes a turn for a Corrupted Ally or Arcane Ward.
+ * Never attacks heroes or fellow allies; attacks hostile enemies and follows owner.
+ */
+function runAllyTurn(
+  ally: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback
+): EnemyTurnResult {
+  if (ally.allyTurnsLeft !== undefined) {
+    ally.allyTurnsLeft -= 1;
+    if (ally.allyTurnsLeft <= 0) {
+      ally.hp = 0;
+      events.emit({ type: 'explosion', x: ally.x, y: ally.y, radius: 1, color: '#a855f7' });
+      events.emit({ type: 'death', actorId: ally.id, x: ally.x, y: ally.y, isHero: false, isBoss: false });
+      cb.addLog(`${ally.name} dissipates in a wisp of violet smoke.`, 'info');
+      return { timeSpent: 1 };
+    }
+  }
+
+  // Pick a hostile target: prefer hero's last attacked enemy, else nearest hostile within 7 tiles
+  const hostiles = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && e.id !== ally.id);
+  let target: Enemy | null = null;
+  if (hero.lastTargetEnemyId) {
+    const preferred = hostiles.find((e) => e.id === hero.lastTargetEnemyId);
+    if (preferred && chebyshev(ally.x, ally.y, preferred.x, preferred.y) <= 8) {
+      target = preferred;
+    }
+  }
+  if (!target) {
+    let bestD = 999;
+    for (const h of hostiles) {
+      const d = chebyshev(ally.x, ally.y, h.x, h.y);
+      if (d <= 7 && d < bestD && hasLineOfSight(floor, ally.x, ally.y, h.x, h.y, 7)) {
+        bestD = d;
+        target = h;
+      }
+    }
+  }
+
+  // Stationary Arcane Ward turret: zaps hostiles up to range 5, never moves
+  if (ally.kind === 'arcane_ward') {
+    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= 5) {
+      events.emit({
+        type: 'projectile',
+        fromX: ally.x,
+        fromY: ally.y,
+        toX: target.x,
+        toY: target.y,
+        color: '#2dd4bf',
+        style: 'magic',
+      });
+      const dmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+      cb.damageEnemy(target, dmg, ally.name);
+      cb.addLog(`Arcane Ward zaps ${target.name} for ${dmg} damage!`, 'positive');
+    }
+    return { timeSpent: 1 };
+  }
+
+  if (target) {
+    const tDist = chebyshev(ally.x, ally.y, target.x, target.y);
+    if (tDist === 1) {
+      const dmg = Math.max(1, rng.normalInt(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+      events.emit({
+        type: 'attack',
+        attackerId: ally.id,
+        defenderId: target.id,
+        damage: dmg,
+        hit: true,
+        surprise: false,
+        crit: false,
+        x: target.x,
+        y: target.y,
+      });
+      cb.damageEnemy(target, dmg, `${ally.name} (ally)`);
+      cb.addLog(`Allied ${ally.name} strikes ${target.name} for ${dmg} damage!`, 'positive');
+      return { timeSpent: ally.attackDelay };
+    }
+    const occupied = buildOccupiedSet(floor, hero, ally.id);
+    const path = findPath(floor, ally.x, ally.y, target.x, target.y, {
+      occupied,
+      avoidHazards: true,
+      allowGoalOccupied: true,
+    });
+    if (path.length > 0) {
+      const next = path[0];
+      if (!occupied.has(next.y * floor.width + next.x)) {
+        return stepEnemy(ally, next.x, next.y, floor, hero, rng, events, cb);
+      }
+    }
+  }
+
+  // Follow hero when idle and more than 2 tiles away
+  const heroDist = chebyshev(ally.x, ally.y, hero.x, hero.y);
+  if (heroDist > 2) {
+    const occupied = buildOccupiedSet(floor, hero, ally.id);
+    const path = findPath(floor, ally.x, ally.y, hero.x, hero.y, {
+      occupied,
+      avoidHazards: true,
+      allowGoalOccupied: true,
+    });
+    if (path.length > 0) {
+      const next = path[0];
+      if (!occupied.has(next.y * floor.width + next.x)) {
+        return stepEnemy(ally, next.x, next.y, floor, hero, rng, events, cb);
+      }
+    }
+  }
+
+  return { timeSpent: 1 };
+}
+
+/**
+ * Executes a single turn for an enemy according to its AI state, role, and species mechanics.
  * Returns the action time cost consumed on the scheduler.
  */
 export function runEnemyTurn(
@@ -21,13 +351,30 @@ export function runEnemyTurn(
   hero: Hero,
   rng: SeededRNG,
   events: EventBus,
-  cb: EnvDamageCallback
+  cb: EnvDamageCallback,
+  opts: EnemyTurnOptions = {}
 ): EnemyTurnResult {
   if (enemy.hp <= 0) return { timeSpent: 1 };
 
   // Paralysis skips turn
   if (hasStatus(enemy.statuses, 'paralysis')) {
     return { timeSpent: 1 };
+  }
+
+  // Corrupted allies & Arcane Wards run dedicated ally AI (never attack hero!)
+  if (enemy.isAlly) {
+    return runAllyTurn(enemy, floor, hero, rng, events, cb);
+  }
+
+  // Boss safe recovery window after big charged attacks
+  if ((enemy.recoveryTurns ?? 0) > 0) {
+    enemy.recoveryTurns = (enemy.recoveryTurns ?? 1) - 1;
+    return { timeSpent: 1 };
+  }
+
+  // Check Boss Phase 2 transition
+  if (enemy.isBoss) {
+    checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
   }
 
   // Goo special: regenerates 1 HP per turn while standing in water!
@@ -37,20 +384,55 @@ export function runEnemyTurn(
     events.emit({ type: 'heal', targetId: enemy.id, amount: 1, x: enemy.x, y: enemy.y });
   }
 
+  const role = enemy.aiRole ?? getEnemyAIRole(enemy.kind);
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const heroInvisible = hasStatus(hero.statuses, 'invisibility');
-  const canSeeHero =
+  const rawCanSeeHero =
     !heroInvisible &&
     dist <= 8 &&
     hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+
+  // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Rogue)
+  let canSeeHero = rawCanSeeHero;
+  if (canSeeHero && enemy.aiState === 'sleeping' && hero.sneaking) {
+    const rogueBonus =
+      hero.heroClass === 'rogue' ||
+      hero.subclass === 'assassin' ||
+      hero.equipment.armor?.glyph === 'camouflage';
+    if (dist >= 2) {
+      canSeeHero = false;
+    } else if (rogueBonus && rng.chance(0.75)) {
+      canSeeHero = false;
+    }
+  }
+
+  const prevState = enemy.aiState;
 
   // State transitions
   if (hasStatus(enemy.statuses, 'terror')) {
     enemy.aiState = 'fleeing';
   } else if (canSeeHero) {
-    if (enemy.aiState === 'sleeping') {
+    // Low-HP cowardice check (weak / coward enemies flee at <= 25% HP, then rally after 4 turns)
+    const isWeak = role === 'coward' || (!enemy.isBoss && enemy.maxHp <= 20 && role !== 'bruiser');
+    if (isWeak && enemy.hp <= enemy.maxHp * 0.25 && (enemy.fleeTurns ?? 0) === 0 && enemy.aiState !== 'fleeing') {
+      enemy.aiState = 'fleeing';
+      enemy.fleeTurns = 4;
+      cb.addLog(`${enemy.name} panics at low health and flees!`, 'info');
+    } else if (enemy.aiState === 'fleeing' && !hasStatus(enemy.statuses, 'terror')) {
+      enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
+      if (enemy.fleeTurns <= 0 || dist >= 5) {
+        enemy.aiState = 'hunting';
+        enemy.fleeTurns = -1; // already rallied once
+        cb.addLog(`${enemy.name} regains its nerve and returns to the fight!`, 'info');
+      }
+    } else if (enemy.aiState === 'sleeping' || enemy.aiState === 'wandering' || enemy.aiState === 'investigating') {
       enemy.aiState = 'hunting';
+      const newlyAlerted = !enemy.alerted || prevState === 'sleeping';
       enemy.alerted = true;
+      if (newlyAlerted) {
+        events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'alert', x: enemy.x, y: enemy.y });
+        alertNearbySleepers(floor, enemy, hero.x, hero.y, events);
+      }
       if (enemy.isBoss && !floor.bossAwakened) {
         floor.bossAwakened = true;
         const bossCries: Partial<Record<Enemy['kind'], string>> = {
@@ -67,8 +449,15 @@ export function runEnemyTurn(
     }
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
+  } else if (enemy.aiState === 'fleeing' && !hasStatus(enemy.statuses, 'terror')) {
+    enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
+    if (enemy.fleeTurns <= 0) {
+      enemy.aiState = 'hunting';
+      enemy.fleeTurns = -1;
+    }
   } else if (enemy.aiState === 'hunting' && enemy.targetX === null) {
     enemy.aiState = 'wandering';
+    events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'lost', x: enemy.x, y: enemy.y });
   }
 
   // Sleeping enemies stay asleep unless woken
@@ -76,8 +465,18 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
-  // Telegraphed charge attacks (Goo Pump-Up, DM-300 Overdrive, Evil Eye Deathgaze, Yog Cosmic Blast)
-  if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300' || enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa')) {
+  const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
+  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost;
+
+  // Telegraphed charge attacks (Goo Pump-Up, DM-300 Overdrive, Dwarf King Nova, Evil Eye Deathgaze, Yog Cosmic Blast)
+  if (
+    enemy.pumpedUp > 0 &&
+    (enemy.kind === 'goo' ||
+      enemy.kind === 'dm300' ||
+      enemy.kind === 'dwarf_king' ||
+      enemy.kind === 'evil_eye' ||
+      enemy.kind === 'yog_dzewa')
+  ) {
     if (enemy.pumpedUp === 1) {
       enemy.pumpedUp = 2;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 2 });
@@ -86,15 +485,28 @@ export function runEnemyTurn(
     }
     enemy.pumpedUp = 0;
     const isRangedBlast = enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa';
-    const range = isRangedBlast ? 6 : 2;
+    const isPhase2 = (enemy.bossPhase ?? 1) >= 2;
+    const range = isRangedBlast ? (isPhase2 ? 7 : 6) : enemy.kind === 'dm300' && isPhase2 ? 3 : 2;
     const blastColor =
-      enemy.kind === 'goo' ? '#39ff14' : enemy.kind === 'dm300' ? '#f59e0b' : '#f43f5e';
-    events.emit({ type: 'explosion', x: isRangedBlast ? hero.x : enemy.x, y: isRangedBlast ? hero.y : enemy.y, radius: 2, color: blastColor });
+      enemy.kind === 'goo'
+        ? '#39ff14'
+        : enemy.kind === 'dm300'
+          ? '#f59e0b'
+          : enemy.kind === 'dwarf_king'
+            ? '#a855f7'
+            : '#f43f5e';
+    events.emit({
+      type: 'explosion',
+      x: isRangedBlast ? hero.x : enemy.x,
+      y: isRangedBlast ? hero.y : enemy.y,
+      radius: range >= 3 ? 3 : 2,
+      color: blastColor,
+    });
     if (enemy.kind === 'dm300') {
       releaseGas(floor, enemy.x, enemy.y, 2, 6);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
-      const outcome = resolveEnemyAttack(enemy, hero, rng, { isPumpSmash: true });
+      const outcome = resolveEnemyAttack(enemy, hero, rng, { isPumpSmash: true, dmgMult });
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
@@ -116,23 +528,36 @@ export function runEnemyTurn(
     } else {
       cb.addLog(`You dodged ${enemy.name}'s charged attack!`, 'positive');
     }
+    // Safe recovery window after big charged attacks!
+    if (enemy.isBoss) {
+      enemy.recoveryTurns = 1;
+      cb.addLog(`${enemy.name} is momentarily off-balance! Counterattack now (+25% dmg)!`, 'positive');
+    }
     return { timeSpent: 1 };
   }
 
-  // Fleeing behavior (Terror or Scorpio kiting)
-  if (enemy.aiState === 'fleeing' || (enemy.kind === 'scorpio' && canSeeHero && dist <= 2)) {
+  // Fleeing behavior (Terror, cowardice, or Scorpio kiting)
+  if (enemy.aiState === 'fleeing') {
     return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
   }
 
-  // Ranged attackers & Boss ranged abilities (when dist > 1 and in LOS)
+  // Ranged attackers & Boss ranged abilities
   const isRanged =
-    enemy.kind === 'dm100' ||
-    enemy.kind === 'shaman' ||
-    enemy.kind === 'dwarf_warlock' ||
-    enemy.kind === 'scorpio' ||
+    role === 'ranged' ||
     enemy.kind === 'tengu' ||
-    enemy.kind === 'evil_eye' ||
-    enemy.kind === 'yog_dzewa';
+    enemy.kind === 'yog_dzewa' ||
+    (enemy.kind === 'goo' && (enemy.bossPhase ?? 1) >= 2);
+
+  // Ranged kiting: keep 2–3 tiles away when hero closes in!
+  if (
+    canSeeHero &&
+    role === 'ranged' &&
+    !hasStatus(enemy.statuses, 'charm') &&
+    (dist === 1 || (enemy.kind === 'scorpio' && dist <= 2))
+  ) {
+    const kiteRes = tryRangedKiteStep(enemy, hero, floor, events, rng, cb);
+    if (kiteRes) return kiteRes;
+  }
 
   if (canSeeHero && dist > 1 && dist <= 6 && !hasStatus(enemy.statuses, 'charm')) {
     // Evil Eye / Yog-Dzewa start charging Deathgaze / Cosmic Blast from range!
@@ -149,7 +574,7 @@ export function runEnemyTurn(
       const pullX = enemy.x + Math.sign(hero.x - enemy.x);
       const pullY = enemy.y + Math.sign(hero.y - enemy.y);
       const pullCell = getTile(floor, pullX, pullY);
-      if (pullCell && isPassable(pullCell.type, false) && !floor.enemies.some((e) => e.x === pullX && e.y === pullY)) {
+      if (pullCell && isPassable(pullCell.type, false) && !floor.enemies.some((e) => e.hp > 0 && e.x === pullX && e.y === pullY)) {
         const ox = hero.x;
         const oy = hero.y;
         hero.x = pullX;
@@ -162,52 +587,96 @@ export function runEnemyTurn(
     }
 
     if (isRanged) {
-      // Tengu occasionally teleports across the arena and drops fire!
-      if (enemy.kind === 'tengu' && rng.chance(0.3)) {
-        const spots: { x: number; y: number }[] = [];
-        for (let y = 9; y <= 19; y++) {
-          for (let x = 6; x <= 20; x++) {
-            const c = getTile(floor, x, y);
-            if (c?.type === TileType.Floor && chebyshev(x, y, hero.x, hero.y) >= 3) {
-              spots.push({ x, y });
+      // Goo Phase 2: Ooze Lob at distance 2..5
+      if (enemy.kind === 'goo') {
+        if (dist <= 5 && enemy.oozeCooldown <= 0) {
+          enemy.oozeCooldown = 3;
+          events.emit({
+            type: 'projectile',
+            fromX: enemy.x,
+            fromY: enemy.y,
+            toX: hero.x,
+            toY: hero.y,
+            color: '#39ff14',
+            style: 'corruption',
+          });
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { dmgMult: dmgMult * 0.85 });
+          if (outcome.hit && outcome.damage > 0) {
+            cb.damageHero(outcome.damage, 'Goo (ooze lob)');
+            applyStatus(hero.statuses, 'corrosion', 6, 1, 'Goo');
+            cb.addLog(`Goo hurls a glob of caustic ooze for ${outcome.damage} damage!`, 'boss');
+          } else {
+            cb.addLog('You sidestep the Goo\'s caustic glob!', 'info');
+          }
+          return { timeSpent: enemy.attackDelay };
+        }
+      } else {
+        // Tengu teleports across the boss arena dynamically using the boss RoomRect!
+        if (enemy.kind === 'tengu' && rng.chance(0.32)) {
+          const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
+          const minX = bossRoom ? bossRoom.x + 1 : 6;
+          const maxX = bossRoom ? bossRoom.x + bossRoom.w - 2 : 20;
+          const minY = bossRoom ? bossRoom.y + 1 : 9;
+          const maxY = bossRoom ? bossRoom.y + bossRoom.h - 2 : 19;
+          const spots: { x: number; y: number }[] = [];
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              const c = getTile(floor, x, y);
+              if (
+                c &&
+                (c.type === TileType.Floor || c.type === TileType.Water || c.type === TileType.Grass) &&
+                chebyshev(x, y, hero.x, hero.y) >= 3 &&
+                !floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)
+              ) {
+                spots.push({ x, y });
+              }
             }
           }
+          if (spots.length > 0) {
+            const dst = rng.pick(spots);
+            const ox = enemy.x;
+            const oy = enemy.y;
+            enemy.x = dst.x;
+            enemy.y = dst.y;
+            events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: dst.x, toY: dst.y });
+            igniteArea(floor, hero.x, hero.y, 1);
+            cb.addLog('Tengu vanishes in smoke and hurls a fire bomb at your feet!', 'boss');
+            return { timeSpent: 1 };
+          }
         }
-        if (spots.length > 0) {
-          const dst = rng.pick(spots);
-          const ox = enemy.x;
-          const oy = enemy.y;
-          enemy.x = dst.x;
-          enemy.y = dst.y;
-          events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: dst.x, toY: dst.y });
-          igniteArea(floor, hero.x, hero.y, 1);
-          cb.addLog('Tengu vanishes in smoke and hurls a fire bomb at your feet!', 'boss');
-          return { timeSpent: 1 };
-        }
-      }
 
-      const boltColor =
-        enemy.kind === 'dm100'
-          ? '#38bdf8'
-          : enemy.kind === 'dwarf_warlock'
-            ? '#e879f9'
-            : enemy.kind === 'tengu'
-              ? '#f97316'
-              : '#fbbf24';
-      events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: hero.x, toY: hero.y, color: boltColor });
-      const outcome = resolveEnemyAttack(enemy, hero, rng);
-      if (outcome.hit && outcome.damage > 0) {
-        cb.damageHero(outcome.damage, enemy.name);
-        if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
-          applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
-        } else if (enemy.kind === 'scorpio') {
-          applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
+        const { color: boltColor, style: boltStyle } = getEnemyProjectileStyle(enemy.kind);
+        const shots = enemy.kind === 'tengu' && (enemy.bossPhase ?? 1) >= 2 ? 2 : 1;
+        for (let s = 0; s < shots; s++) {
+          events.emit({
+            type: 'projectile',
+            fromX: enemy.x,
+            fromY: enemy.y,
+            toX: hero.x,
+            toY: hero.y,
+            color: boltColor,
+            style: boltStyle,
+          });
+          const outcome = resolveEnemyAttack(enemy, hero, rng, {
+            dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
+          });
+          if (outcome.hit && outcome.damage > 0) {
+            cb.damageHero(outcome.damage, enemy.name);
+            if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
+              applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
+            } else if (enemy.kind === 'scorpio') {
+              applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
+            }
+            cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');
+          } else {
+            cb.addLog(`You dodged ${enemy.name}'s ranged shot.`, 'info');
+          }
         }
-        cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');
-      } else {
-        cb.addLog(`You dodged ${enemy.name}'s ranged shot.`, 'info');
+        if (shots > 1) {
+          enemy.recoveryTurns = 1;
+        }
+        return { timeSpent: enemy.attackDelay };
       }
-      return { timeSpent: enemy.attackDelay };
     }
   }
 
@@ -215,20 +684,26 @@ export function runEnemyTurn(
 
   // Attack if adjacent and can see hero
   if (canSeeHero && dist === 1 && !hasStatus(enemy.statuses, 'charm')) {
-    // Goo / DM-300 telegraphed Pump-Up / Overdrive
-    if ((enemy.kind === 'goo' || enemy.kind === 'dm300') && enemy.pumpedUp === 0 && rng.chance(0.32)) {
+    // Goo / DM-300 / Dwarf King Phase 2 telegraphed charge
+    const canCharge =
+      enemy.kind === 'goo' ||
+      enemy.kind === 'dm300' ||
+      (enemy.kind === 'dwarf_king' && (enemy.bossPhase ?? 1) >= 2);
+    if (canCharge && enemy.pumpedUp === 0 && rng.chance(0.32)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(
         enemy.kind === 'goo'
           ? 'The Goo begins pumping itself up! Step back or break line of sight!'
-          : 'DM-300 vents steam and charges an overdrive slam! Move back!',
+          : enemy.kind === 'dwarf_king'
+            ? 'The Dwarf King channels a Necrotic Nova! Step back!'
+            : 'DM-300 vents steam and charges an overdrive slam! Move back!',
         'boss'
       );
       return { timeSpent: 1 };
     }
 
-    const outcome = resolveEnemyAttack(enemy, hero, rng);
+    const outcome = resolveEnemyAttack(enemy, hero, rng, { dmgMult });
     events.emit({
       type: 'attack',
       attackerId: enemy.id,
@@ -246,7 +721,6 @@ export function runEnemyTurn(
     } else {
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
-        // Species & Elite on-hit specials
         if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           const heal = Math.max(1, Math.round(outcome.damage * 0.5));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
@@ -261,6 +735,7 @@ export function runEnemyTurn(
           const stolen = Math.min(hero.gold, rng.int(10, 25));
           hero.gold -= stolen;
           enemy.aiState = 'fleeing';
+          enemy.fleeTurns = 5;
           cb.addLog(`The Crazy Thief snatches ${stolen}g and bolts!`, 'danger');
         }
       }
@@ -280,21 +755,34 @@ export function runEnemyTurn(
     return { timeSpent: delay };
   }
 
-  // Hunting / Investigating: move toward target
+  // Hunting / Investigating: move toward target (with Pack Flanking!)
   if (enemy.aiState === 'hunting' || enemy.aiState === 'investigating') {
     if (enemy.targetX !== null && enemy.targetY !== null) {
       if (enemy.x === enemy.targetX && enemy.y === enemy.targetY) {
         enemy.targetX = null;
         enemy.targetY = null;
         enemy.aiState = 'wandering';
+        events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'lost', x: enemy.x, y: enemy.y });
         return { timeSpent: 1 };
       }
 
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
-      const path = findPath(floor, enemy.x, enemy.y, enemy.targetX, enemy.targetY, {
+      let goalX = enemy.targetX;
+      let goalY = enemy.targetY;
+
+      // Pack Flanking: if another packmate is already adjacent to the hero, pick an opposite-side tile!
+      if (role === 'pack' && canSeeHero && dist > 1 && dist <= 5) {
+        const flankSpot = pickPackFlankTile(enemy, hero, floor, occupied);
+        if (flankSpot) {
+          goalX = flankSpot.x;
+          goalY = flankSpot.y;
+        }
+      }
+
+      const path = findPath(floor, enemy.x, enemy.y, goalX, goalY, {
         occupied,
         avoidHazards: true,
-        allowGoalOccupied: true,
+        allowGoalOccupied: goalX === hero.x && goalY === hero.y,
       });
 
       if (path.length > 0) {
@@ -322,6 +810,94 @@ export function runEnemyTurn(
   }
 
   return { timeSpent: 1 };
+}
+
+function getEnemyProjectileStyle(kind: Enemy['kind']): {
+  color: string;
+  style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption';
+} {
+  if (kind === 'shaman') return { color: '#a855f7', style: 'magic' };
+  if (kind === 'dm100') return { color: '#38bdf8', style: 'lightning' };
+  if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'corruption' };
+  if (kind === 'tengu') return { color: '#f97316', style: 'fire' };
+  if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
+  return { color: '#fbbf24', style: 'bolt' };
+}
+
+/**
+ * Picks an adjacent tile around the hero that maximizes angular spread from existing adjacent packmates.
+ */
+function pickPackFlankTile(
+  enemy: Enemy,
+  hero: Hero,
+  floor: DungeonFloor,
+  occupied: Set<number>
+): { x: number; y: number } | null {
+  const adjacentAllies = floor.enemies.filter(
+    (e) => e.hp > 0 && !e.isAlly && e.id !== enemy.id && chebyshev(e.x, e.y, hero.x, hero.y) === 1
+  );
+  if (adjacentAllies.length === 0) return null;
+
+  let best: { x: number; y: number } | null = null;
+  let bestScore = -1e9;
+  for (const d of DIRS_8) {
+    const tx = hero.x + d.dx;
+    const ty = hero.y + d.dy;
+    const cell = getTile(floor, tx, ty);
+    if (!cell || !isPassable(cell.type, false) || cell.fire > 0) continue;
+    if (occupied.has(ty * floor.width + tx)) continue;
+
+    // Score: prefer opposite side of existing adjacent allies (lower dot product = better flank)
+    let spreadScore = 0;
+    for (const a of adjacentAllies) {
+      const adx = a.x - hero.x;
+      const ady = a.y - hero.y;
+      const dot = adx * d.dx + ady * d.dy;
+      spreadScore += -dot * 3;
+    }
+    const distPenalty = chebyshev(enemy.x, enemy.y, tx, ty) * 0.7;
+    const score = spreadScore - distPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x: tx, y: ty };
+    }
+  }
+  return best;
+}
+
+/**
+ * Ranged kiting: step to a tile at dist 2–3 from hero that keeps LOS if possible.
+ */
+function tryRangedKiteStep(
+  enemy: Enemy,
+  hero: Hero,
+  floor: DungeonFloor,
+  events: EventBus,
+  rng: SeededRNG,
+  cb: EnvDamageCallback
+): EnemyTurnResult | null {
+  const occupied = buildOccupiedSet(floor, hero, enemy.id);
+  const curDist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  let best: { x: number; y: number } | null = null;
+  let bestScore = -1e9;
+  for (const d of DIRS_8) {
+    const nx = enemy.x + d.dx;
+    const ny = enemy.y + d.dy;
+    const cell = getTile(floor, nx, ny);
+    if (!cell || !isPassable(cell.type, false) || cell.fire > 0) continue;
+    if (occupied.has(ny * floor.width + nx)) continue;
+    const nd = chebyshev(nx, ny, hero.x, hero.y);
+    if (nd <= curDist) continue;
+    const keepsLos = hasLineOfSight(floor, nx, ny, hero.x, hero.y, 6);
+    const idealBonus = nd >= 2 && nd <= 3 ? 4 : 1;
+    const score = (keepsLos ? 10 : 0) + idealBonus + nd;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x: nx, y: ny };
+    }
+  }
+  if (!best) return null;
+  return stepEnemy(enemy, best.x, best.y, floor, hero, rng, events, cb);
 }
 
 function buildOccupiedSet(floor: DungeonFloor, hero: Hero, ignoreId: string): Set<number> {
@@ -441,17 +1017,19 @@ function traceLineTiles(x0: number, y0: number, x1: number, y1: number): { x: nu
 }
 
 /**
- * Computes the set of 3D floor tiles threatened next turn by visible, active enemies:
- * - Charged AoE slams (Goo / DM-300): full radius-2 blast zone (critical)
- * - Charged beams (Evil Eye / Yog-Dzewa): line of fire to hero + target tile (critical)
- * - Ranged casters/archers in LOS: line-of-fire tiles to hero (warning)
- * - Adjacent melee attackers: hero's tile (warning)
+ * Computes the set of 3D floor tiles threatened next turn by visible, active hostile enemies.
  */
 export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTelegraphTile[] {
   const byKey = new Map<number, EnemyTelegraphTile>();
   const heroInvisible = hasStatus(hero.statuses, 'invisibility');
 
-  const put = (x: number, y: number, kind: EnemyTelegraphTile['kind'], severity: EnemyTelegraphTile['severity'], sourceEnemyId: string) => {
+  const put = (
+    x: number,
+    y: number,
+    kind: EnemyTelegraphTile['kind'],
+    severity: EnemyTelegraphTile['severity'],
+    sourceEnemyId: string
+  ) => {
     const cell = getTile(floor, x, y);
     if (!cell || !cell.explored || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.DoorSecret) {
       return;
@@ -464,24 +1042,26 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
   };
 
   for (const enemy of floor.enemies) {
-    if (enemy.hp <= 0) continue;
+    if (enemy.hp <= 0 || enemy.isAlly) continue;
     const eCell = getTile(floor, enemy.x, enemy.y);
     if (!eCell?.visible) continue;
     if (enemy.aiState === 'sleeping' || enemy.aiState === 'fleeing') continue;
+    if ((enemy.recoveryTurns ?? 0) > 0) continue;
     if (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'charm')) continue;
 
     const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
     const canSeeHero = !heroInvisible && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 
-    // 1. Charged AoE slam (Goo / DM-300)
-    if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300')) {
+    // 1. Charged AoE slam (Goo / DM-300 / Dwarf King)
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300' || enemy.kind === 'dwarf_king')) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
+      const rad = enemy.kind === 'dm300' && (enemy.bossPhase ?? 1) >= 2 ? 3 : 2;
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
           if (dx === 0 && dy === 0) continue;
           const tx = enemy.x + dx;
           const ty = enemy.y + dy;
-          if (hasLineOfSight(floor, enemy.x, enemy.y, tx, ty, 3)) {
+          if (hasLineOfSight(floor, enemy.x, enemy.y, tx, ty, rad + 1)) {
             put(tx, ty, 'aoe', sev, enemy.id);
           }
         }
@@ -490,7 +1070,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     }
 
     // 2. Charged Deathgaze / Cosmic Blast beam (Evil Eye / Yog-Dzewa)
-    if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && canSeeHero && dist <= 6) {
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && canSeeHero && dist <= 7) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
         put(pt.x, pt.y, 'aoe', sev, enemy.id);
@@ -499,7 +1079,12 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     }
 
     // 3. Ranged line-of-fire telegraph
-    if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) {
+    if (
+      canSeeHero &&
+      dist > 1 &&
+      dist <= 6 &&
+      (RANGED_KINDS.has(enemy.kind) || (enemy.kind === 'goo' && (enemy.bossPhase ?? 1) >= 2 && dist <= 5))
+    ) {
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
         put(pt.x, pt.y, 'ranged', 'warning', enemy.id);
       }
@@ -527,8 +1112,12 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
  * Human-readable next-turn intent label for the Enemy Inspect Card.
  */
 export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Hero): string {
+  if (enemy.isAlly) {
+    return `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)`;
+  }
   if (hasStatus(enemy.statuses, 'paralysis')) return 'Paralyzed (skipping turn)';
   if (hasStatus(enemy.statuses, 'charm')) return 'Charmed (docile)';
+  if ((enemy.recoveryTurns ?? 0) > 0) return '😮‍💨 Recovering — counterattack for +25% dmg!';
   if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';
   if (enemy.aiState === 'fleeing') return 'Fleeing from you';
   if (enemy.pumpedUp >= 2) {
@@ -546,6 +1135,7 @@ export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Her
   if (canSeeHero && dist === 1) return '⚔️ Will strike you in melee';
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return '🏹 Will fire ranged attack';
   if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return '⛓️ Ready to chain-pull you';
+  if (enemy.aiState === 'investigating') return '❓ Investigating noise';
   if (enemy.aiState === 'hunting') return '🎯 Hunting — closing distance';
   return '🚶 Wandering';
 }

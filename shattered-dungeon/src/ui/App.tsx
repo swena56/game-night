@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/engine';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass } from '../core/types';
-import { HERO_CLASS_DEFS, REGION_META, SHRINE_META } from '../core/content';
+import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, REGION_META, SHRINE_META } from '../core/content';
 import type {
   ChatMessage,
   CoopGameState,
@@ -28,6 +28,7 @@ import {
   saveGameSlot,
   savePrefs,
   unlockAchievementIds,
+  unlockNextAscension,
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
@@ -41,6 +42,7 @@ import {
   HeroStatsModal,
   InventoryModal,
   JournalModal,
+  LevelUpChoiceModal,
   QuestNpcModal,
   SettingsModal,
   ShopModal,
@@ -128,6 +130,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const autoJoinedRef = useRef(false);
   const [coopServerUrl, setCoopServerUrl] = useState(() => defaultCoopServerUrl());
   const [coopConnected, setCoopConnected] = useState(false);
+  const coopWarnedRef = useRef(false);
   const [coopLobby, setCoopLobby] = useState<LobbyState | null>(null);
   const [coopState, setCoopState] = useState<CoopGameState | null>(null);
   const coopStateRef = useRef<CoopGameState | null>(null);
@@ -139,6 +142,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
   const [chasmPrompt, setChasmPrompt] = useState(false);
   const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
+  const [regionBanner, setRegionBanner] = useState<{ title: string; subtitle: string } | null>(null);
+  const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -297,6 +302,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     client.connect(coopServerUrl, {
       onConnect: async () => {
         setCoopConnected(true);
+        coopWarnedRef.current = false;
         const res = await client.ensureGameNightMatch({
           code: autoCoop.roomCode,
           seed,
@@ -318,6 +324,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onState: (pkt) => {
         applyCoopPacket(pkt);
         setModal('none');
+      },
+      onError: () => {
+        // The co-op server is down or not deployed: say so once, and the player keeps a solo run.
+        if (coopWarnedRef.current) return;
+        coopWarnedRef.current = true;
+        setToastMsg({ text: '👥 Co-op server unavailable — playing solo for now.', tone: 'warn' });
+        window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'warn' ? null : cur)), 5000);
       },
       onPing: (ping) => {
         audioRef.current?.playPickup();
@@ -369,7 +382,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (engine.state.floors[15]?.bossDefeated) earned.push('dm300_slayer');
     if (engine.state.floors[20]?.bossDefeated) earned.push('king_slayer');
     if (engine.state.hasAmulet) earned.push('yog_slayer');
-    if (engine.state.status === 'victory' && engine.state.ascending) earned.push('true_ascender');
+    if (engine.state.status === 'victory') {
+      unlockNextAscension(engine.state.config.ascensionLevel ?? 0);
+      if (engine.state.ascending) earned.push('true_ascender');
+    }
     if (earned.length > 0) {
       setAchievements(unlockAchievementIds(earned));
     }
@@ -452,7 +468,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           aud.playPickup();
         } else if (ev.type === 'level_up') {
           aud.playLevelUp();
-        } else if (ev.type === 'boss_telegraph') {
+          setLevelUpDismissed(false);
+        } else if (ev.type === 'zap_fx') {
+          aud.playWandZap(ev.wandKind);
+        } else if (ev.type === 'item_upgraded') {
+          aud.playUpgradeChime();
+        } else if (ev.type === 'region_enter') {
+          aud.playRegionEnter();
+          setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
+          window.setTimeout(() => setRegionBanner(null), 2800);
+        } else if (ev.type === 'boss_telegraph' || ev.type === 'boss_phase') {
           aud.playBossTelegraph();
         } else if (ev.type === 'damage' && (ev.source || '').toLowerCase().includes('bleed')) {
           aud.playBleedTick();
@@ -785,6 +810,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const path = eng.planPathTo(target.x, target.y);
           if (path.length > 0) startAutoWalk(path);
         }
+      } else if (e.key === 'z' || e.key === 'Z') {
+        e.preventDefault();
+        stopAutoWalk();
+        if (!coopStateRef.current) {
+          eng.toggleSneak();
+          syncAndSave();
+        }
       } else if (e.key === '?') {
         e.preventDefault();
         setModal((m) => (m === 'shortcuts' ? 'none' : 'shortcuts'));
@@ -970,18 +1002,27 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [tick, lastLogId]);
 
-  const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[], forcedSeed?: string) => {
+  const handleRestart = (
+    newClass?: HeroClass,
+    challenges?: ChallengeId[],
+    forcedSeed?: string,
+    newDifficulty?: 'normal' | 'hard',
+    newAscension?: number
+  ) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
     const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
+    const chosenDiff = newDifficulty ?? engineRef.current?.state.config.difficulty ?? difficulty;
+    const chosenAsc = newAscension ?? engineRef.current?.state.config.ascensionLevel ?? 0;
     const freshSeed = forcedSeed ?? `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const fresh = new GameEngine({
       seed: freshSeed,
-      difficulty,
+      difficulty: chosenDiff,
       heroClass: chosenClass,
       maxDepth: 25,
       challenges: chosenChallenges,
+      ascensionLevel: chosenAsc,
     });
     if (!forcedSeed) {
       fresh.applyMetaPerks(achievements);
@@ -992,6 +1033,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     prevHungerStageRef.current = 'fed';
     prevLowHpRef.current = false;
     setBossBanner(null);
+    setRegionBanner(null);
+    setLevelUpDismissed(false);
     setToastMsg(null);
     rendererRef.current?.setEngine(fresh);
     setModal('none');
@@ -1067,6 +1110,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         />
       )}
 
+      {/* Region Arrival Title Card (#2580 item 9) */}
+      {regionBanner && !bossBanner && (
+        <div className="spd-region-banner" aria-live="polite">
+          <div className="spd-region-banner-title">{regionBanner.title}</div>
+          <div className="spd-region-banner-sub">{regionBanner.subtitle}</div>
+        </div>
+      )}
+
       {/* Boss Intro Cinematic Banner */}
       {bossBanner && (
         <div className="spd-boss-intro" aria-live="polite">
@@ -1082,13 +1133,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         return (
         <div className="spd-boss-bar-wrap">
           <div className="spd-boss-bar-head">
-            <span>👑 {activeBoss.name}</span>
+            <span>👑 {activeBoss.name}{(activeBoss.bossPhase ?? 1) >= 2 ? ' · PHASE II' : ''}</span>
             <span>
               {bossShielded
                 ? '🛡️ PYLON SHIELDED'
-                : activeBoss.pumpedUp > 0
-                  ? '⚠️ CHARGING SLAM!'
-                  : `${activeBoss.hp} / ${activeBoss.maxHp}`}
+                : (activeBoss.recoveryTurns ?? 0) > 0
+                  ? '😮‍💨 RECOVERING (+25% DMG!)'
+                  : activeBoss.pumpedUp > 0
+                    ? '⚠️ CHARGING SLAM!'
+                    : `${activeBoss.hp} / ${activeBoss.maxHp}`}
             </span>
           </div>
           <div className="spd-boss-bar-track">
@@ -1389,6 +1442,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-right-col">
             <div className="spd-card spd-floor-badge">
               <span>{regionMeta.icon} {regionMeta.name} · Floor {state.currentDepth}/25</span>
+              {floor.modifier && (
+                <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
+                  {FLOOR_MODIFIER_META[floor.modifier].icon} {FLOOR_MODIFIER_META[floor.modifier].name}
+                </span>
+              )}
+              {(state.config.ascensionLevel ?? 0) > 0 && (
+                <span style={{ color: '#f97316', fontWeight: 700 }}>A{state.config.ascensionLevel}</span>
+              )}
               {state.ascending && <span style={{ color: '#facc15' }}>✨ ASCENDING</span>}
               <span className="spd-hint-line">T{state.turn}</span>
             </div>
@@ -1600,6 +1661,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               >
                 🔍 Search <kbd className="spd-keycap">F</kbd>
               </button>
+              {!coopState && (
+                <button
+                  className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
+                  title="Toggle Stealth / Sneak mode — silent footsteps (Z)"
+                  onClick={() => {
+                    eng.toggleSneak();
+                    syncAndSave();
+                  }}
+                >
+                  🥷 {hero.sneaking ? 'Sneaking' : 'Sneak'} <kbd className="spd-keycap">Z</kbd>
+                </button>
+              )}
               <button
                 className="spd-btn"
                 title="Auto-explore until danger or loot (X)"
@@ -1810,16 +1883,28 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <HeroSelectModal
           current={hero.heroClass}
           challenges={state?.config.challenges}
+          difficulty={state?.config.difficulty}
+          ascensionLevel={state?.config.ascensionLevel ?? 0}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
-          onSelect={(cls, challenges) => {
+          onSelect={(cls, challenges, diff, ascLvl) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls, challenges);
+              handleRestart(cls, challenges, undefined, diff, ascLvl);
             }
           }}
           onClose={() => setModal('none')}
+        />
+      )}
+      {eng && !coopState && modal === 'none' && !levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing' && (
+        <LevelUpChoiceModal
+          engine={eng}
+          onChoose={(tid) => {
+            eng.chooseLevelUpTalent(tid);
+            syncAndSave();
+          }}
+          onDismiss={() => setLevelUpDismissed(true)}
         />
       )}
       {eng && modal === 'alchemy' && (

@@ -4,8 +4,10 @@ import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
 import type { PlayerCommand } from '../core/coopTypes';
 import {
   ALCHEMY_RECIPES,
+  ASCENSION_DEFS,
   CHALLENGE_DEFS,
   ENEMY_TEMPLATES,
+  getActiveSynergiesForItem,
   getArmorDrRange,
   getItemStrengthReq,
   getWeaponDamageRange,
@@ -20,6 +22,7 @@ import {
   getDailyDateKey,
   loadCollectedLore,
   loadDailyScores,
+  loadUnlockedAscension,
   META_UNLOCKS,
   type RunRecord,
   type UserPreferences,
@@ -590,6 +593,61 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     : 'Unidentified item. Use it or read a Scroll of Identify to uncover its true effect.'}
                 </p>
 
+                {/* Active Build Synergies (#2580 item 3) */}
+                {(() => {
+                  const syns = getActiveSynergiesForItem(hero, selected);
+                  if (syns.length === 0) return null;
+                  return (
+                    <div className="spd-synergy-box">
+                      {syns.map((s) => (
+                        <div key={s.id} className="spd-synergy-pill">
+                          <strong>{s.icon} Synergy: {s.name}</strong>
+                          <span>{s.desc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Partial Identification Clue & Guess Notes (#2579 item 5) */}
+                {!engine.isItemIdentified(selected) && (
+                  <div className="spd-id-note-box">
+                    {engine.getPartialClue(selected.templateId) && (
+                      <div className="spd-partial-clue">
+                        🔎 Clue: {engine.getPartialClue(selected.templateId)}
+                      </div>
+                    )}
+                    <label className="spd-hint-line" style={{ display: 'block', marginBottom: 4 }}>
+                      📝 Your Guess Note (shared across matching items):
+                    </label>
+                    <input
+                      type="text"
+                      className="spd-note-input"
+                      placeholder="e.g. Healing?, Flame?, Avoid!"
+                      value={engine.getItemNote(selected.templateId)}
+                      onChange={(e) => {
+                        engine.setItemNote(selected.templateId, e.target.value);
+                        onRefresh();
+                      }}
+                    />
+                    <div className="spd-note-chips">
+                      {['Healing?', 'Flame?', 'Upgrade?', 'Avoid!'].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className="spd-chip-btn"
+                          onClick={() => {
+                            engine.setItemNote(selected.templateId, tag);
+                            onRefresh();
+                          }}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {!upgradeMode && (
                   <div className="spd-inspector-actions">
                     {/* Primary CTA */}
@@ -1129,12 +1187,17 @@ export const QuestNpcModal: React.FC<{
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
   challenges?: ChallengeId[];
+  difficulty?: 'normal' | 'hard';
+  ascensionLevel?: number;
   achievements?: string[];
-  onSelect: (cls: HeroClass, challenges: ChallengeId[]) => void;
+  onSelect: (cls: HeroClass, challenges: ChallengeId[], difficulty?: 'normal' | 'hard', ascensionLevel?: number) => void;
   onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
-}> = ({ current, challenges = [], achievements = [], onSelect, onStartDaily, onClose }) => {
+}> = ({ current, challenges = [], difficulty = 'normal', ascensionLevel = 0, achievements = [], onSelect, onStartDaily, onClose }) => {
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
+  const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
+  const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
+  const maxUnlockedAsc = loadUnlockedAscension();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
   const unlockedMeta = META_UNLOCKS.filter((m) => achievements.includes(m.requiresAchievement));
@@ -1146,12 +1209,13 @@ export const HeroSelectModal: React.FC<{
   const bonusPct = Math.round(
     selectedChallenges.reduce((s, cid) => s + (CHALLENGE_DEFS.find((c) => c.id === cid)?.scoreBonus ?? 0), 0) * 100
   );
+  const ascDef = ASCENSION_DEFS[Math.max(0, Math.min(5, selectedAsc))];
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🧙 Choose Hero Class &amp; Challenges</h3>
+          <h3>🧙 Choose Hero Class, Ascension &amp; Challenges</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))' }}>
@@ -1162,7 +1226,7 @@ export const HeroSelectModal: React.FC<{
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id, selectedChallenges);
+                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc);
                   onClose();
                 }}
               >
@@ -1171,6 +1235,46 @@ export const HeroSelectModal: React.FC<{
               </button>
             );
           })}
+        </div>
+
+        {/* Difficulty & Ascension Ladder (#2580 item 6) */}
+        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+            <strong style={{ fontSize: 13 }}>🏔️ Difficulty &amp; Ascension Ladder</strong>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`}
+                onClick={() => setSelectedDiff('normal')}
+              >
+                Normal
+              </button>
+              <button
+                className={`spd-btn ${selectedDiff === 'hard' ? 'spd-btn-accent' : ''}`}
+                onClick={() => setSelectedDiff('hard')}
+              >
+                Hard
+              </button>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
+            {ASCENSION_DEFS.map((a) => {
+              const locked = a.level > maxUnlockedAsc;
+              return (
+                <button
+                  key={a.level}
+                  disabled={locked}
+                  className={`spd-btn ${selectedAsc === a.level ? 'spd-btn-accent' : ''}`}
+                  onClick={() => setSelectedAsc(a.level)}
+                  title={locked ? `Win Ascension ${a.level - 1} to unlock` : a.rule}
+                >
+                  {locked ? `🔒 A${a.level}` : a.level === 0 ? 'A0' : `A${a.level} (×${a.scoreMult.toFixed(2)})`}
+                </button>
+              );
+            })}
+          </div>
+          <div className="spd-hint-line">
+            <strong>{ascDef.name}</strong>: {ascDef.rule} (Score ×{ascDef.scoreMult.toFixed(2)})
+          </div>
         </div>
 
         <div className="spd-inspect-box" style={{ marginTop: 12 }}>
@@ -1619,6 +1723,59 @@ export const DebugModal: React.FC<{ engine: GameEngine; onClose: () => void; onR
           >
             + Spawn Enemy
           </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const LevelUpChoiceModal: React.FC<{
+  engine: GameEngine;
+  onChoose: (talentId: string) => void;
+  onDismiss: () => void;
+}> = ({ engine, onChoose, onDismiss }) => {
+  const hero = engine.state.hero;
+  const choices = hero.pendingLevelUpChoices ?? [];
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '1' && choices[0]) onChoose(choices[0].talentId);
+      else if (e.key === '2' && choices[1]) onChoose(choices[1].talentId);
+      else if (e.key === '3' && choices[2]) onChoose(choices[2].talentId);
+      else if (e.key === 'Escape') onDismiss();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [choices, onChoose, onDismiss]);
+
+  if (choices.length === 0) return null;
+
+  return (
+    <div className="spd-modal-backdrop" onClick={onDismiss}>
+      <div className="spd-modal spd-levelup-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="spd-modal-head">
+          <h3>⭐ Level {hero.level} — Choose a Talent</h3>
+          <button className="spd-btn" onClick={onDismiss}>Later</button>
+        </div>
+        <p className="spd-hint-line" style={{ marginBottom: 10 }}>
+          +5 Max HP, +1 Accuracy, +1 Dodge gained! Pick 1 of 3 talents (or press 1–3):
+        </p>
+        <div className="spd-levelup-grid">
+          {choices.map((ch, idx) => (
+            <button
+              key={ch.talentId}
+              className="spd-levelup-card"
+              onClick={() => onChoose(ch.talentId)}
+            >
+              <div className="spd-levelup-card-head">
+                <span className="spd-levelup-key">{idx + 1}</span>
+                <strong>{ch.name}</strong>
+                <span className="spd-levelup-rank">Rank {ch.currentRank} → {ch.nextRank}</span>
+              </div>
+              <div className="spd-levelup-stat">{ch.statPreview}</div>
+              <div className="spd-hint-line">{ch.description}</div>
+            </button>
+          ))}
         </div>
       </div>
     </div>

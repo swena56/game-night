@@ -2,17 +2,44 @@ import {
   DIRS_4,
   TileType,
   type BarrelData,
+  type ChallengeRoomData,
   type Chest,
   type DungeonFloor,
   type Enemy,
   type EnemyKind,
+  type FloorModifier,
   type GroundItem,
+  type PuzzleData,
   type RoomRect,
   type ShopItem,
   type ShrineData,
   type TileCell,
   type TrapKind,
 } from './types';
+
+const ALL_RINGS = [
+  'ring_might',
+  'ring_haste',
+  'ring_furor',
+  'ring_evasion',
+  'ring_accuracy',
+  'ring_regeneration',
+  'ring_wealth',
+  'ring_sharpshooting',
+  'ring_energy',
+] as const;
+
+const ALL_WANDS = [
+  'wand_magic_missile',
+  'wand_fireblast',
+  'wand_frost',
+  'wand_lightning',
+  'wand_corruption',
+  'wand_blast_wave',
+  'wand_regrowth',
+  'wand_warding',
+  'wand_disintegration',
+] as const;
 import { SeededRNG } from './rng';
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META } from './content';
 
@@ -466,6 +493,20 @@ function generateStandardFloor(
   if (freeIndices.length > 0 && rng.chance(0.5)) {
     rooms[freeIndices.pop()!].kind = 'secret';
   }
+  // Optional Challenge Room (cursed vault, timed arena, or elite sanctum) on ~45% of floors (depth >= 2)
+  if (depth >= 2 && freeIndices.length > 0 && rng.chance(0.45)) {
+    const chIdx = freeIndices.findIndex((i) => rooms[i].w >= 5 && rooms[i].h >= 5);
+    const chosenIdx = chIdx >= 0 ? freeIndices.splice(chIdx, 1)[0] : freeIndices.pop()!;
+    rooms[chosenIdx].kind = rng.pick(['cursed_vault', 'timed_arena', 'elite_sanctum'] as const);
+  }
+  // Optional Environmental Puzzle Room (lever, push-block, or collapsing bridge) on ~40% of floors (depth >= 2)
+  if (depth >= 2 && freeIndices.length > 0 && rng.chance(0.4)) {
+    const pIdx = freeIndices.findIndex((i) => rooms[i].w >= 5 && rooms[i].h >= 5);
+    if (pIdx >= 0) {
+      const [pi] = freeIndices.splice(pIdx, 1);
+      rooms[pi].kind = 'puzzle_vault';
+    }
+  }
 
   // Carve rooms with organic/varied shapes (octagonal, cross, corner-cut, cavern)
   for (const r of rooms) {
@@ -520,7 +561,14 @@ function generateStandardFloor(
 
   // Connect rooms via Prim's MST + SHORT loop edges for natural kiting circuits (#2576)
   const isLeafRoom = (k: RoomRect['kind']) =>
-    k === 'treasure' || k === 'secret' || k === 'barricade_vault' || k === 'chasm_vault';
+    k === 'treasure' ||
+    k === 'secret' ||
+    k === 'barricade_vault' ||
+    k === 'chasm_vault' ||
+    k === 'cursed_vault' ||
+    k === 'timed_arena' ||
+    k === 'elite_sanctum' ||
+    k === 'puzzle_vault';
   const connected = new Set<number>([0]);
   const edges: [number, number][] = [];
   while (connected.size < rooms.length) {
@@ -753,8 +801,8 @@ function generateStandardFloor(
       setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
       const lootPool = [
         'hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword',
-        'ring_might', 'ring_haste', 'ring_furor',
-        'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_corruption',
+        ...ALL_RINGS,
+        ...ALL_WANDS,
         'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn',
       ];
       const chosen = rng.pick(lootPool);
@@ -793,7 +841,7 @@ function generateStandardFloor(
         opened: false,
         locked: false,
         items: [
-          createItemFromTemplate(rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_lightning', 'wand_fireblast']), allocId(), { level: 1 }),
+          createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS]), allocId(), { level: 1 }),
           createItemFromTemplate('gold', allocId(), { quantity: rng.int(50, 100) }),
         ],
       });
@@ -832,7 +880,7 @@ function generateStandardFloor(
       groundItems.push({
         x: c.x,
         y: c.y,
-        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_strength', 'pasty', 'ring_might']), allocId()),
+        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_strength', 'pasty', ...ALL_RINGS, ...ALL_WANDS]), allocId()),
       });
       groundItems.push({
         x: Math.min(r.x + r.w - 1, c.x + 1),
@@ -862,10 +910,11 @@ function generateStandardFloor(
         { tpl: 'scroll_identify', price: 55 },
         { tpl: 'scroll_remove_curse', price: 65 },
         { tpl: 'ration', price: 40 },
-        { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', 'wand_fireblast', 'wand_frost']), price: 110 },
+        { tpl: 'trail_jerky', price: 28 },
+        { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
         // Deal of the Floor: 40% off featured item (#2565)
         {
-          tpl: rng.pick(['scroll_upgrade', 'ring_might', 'ring_haste', 'wand_lightning', 'potion_strength']),
+          tpl: rng.pick(['scroll_upgrade', 'potion_strength', ...ALL_RINGS, ...ALL_WANDS]),
           price: 84,
           originalPrice: 140,
           isDeal: true,
@@ -1062,6 +1111,7 @@ function generateStandardFloor(
     'seed_sungrass',
     'seed_firebloom',
     'seed_earthroot',
+    'trail_jerky',
     'gold',
     'gold',
   ];
@@ -1087,6 +1137,16 @@ function generateStandardFloor(
     const cursed = rng.chance(0.2);
     const level = cursed ? 0 : rng.chance(0.3) ? rng.int(1, Math.min(2, Math.ceil(depth / 8))) : 0;
     groundItems.push({ x: eqPos.x, y: eqPos.y, item: createItemFromTemplate(tpl, allocId(), { level, cursed }) });
+  }
+  // Guarantee varied ring or wand discovery across early/mid floors (#2580)
+  if (rng.chance(0.68)) {
+    const rwPos = pickOpenTile();
+    const rwTpl = rng.chance(0.5) ? rng.pick([...ALL_RINGS]) : rng.pick([...ALL_WANDS]);
+    groundItems.push({
+      x: rwPos.x,
+      y: rwPos.y,
+      item: createItemFromTemplate(rwTpl, allocId(), { level: rng.chance(0.25) ? 1 : 0 }),
+    });
   }
 
   // Regional enemy spawn tables across all 5 regions (Floors 1–25)
@@ -1181,8 +1241,8 @@ function generateStandardFloor(
       npcName: 'Old Wandmaker',
       targetKind: 'prison_guard',
       prompt: 'A brutal Prison Guard stole my arcane reagents! Defeat one and choose a fine wand.',
-      r1: ['wand_fireblast', 'wand_lightning'],
-      r2: ['wand_frost', 'wand_corruption'],
+      r1: ['wand_fireblast', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave'],
+      r2: ['wand_frost', 'wand_corruption', 'wand_regrowth', 'wand_warding'],
       lvl: 2,
     },
     12: {
@@ -1197,7 +1257,7 @@ function generateStandardFloor(
       npcName: 'Ambitious Imp',
       targetKind: 'golem',
       prompt: 'Bring down a Dwarven Golem for me, pal, and I will hook you up with a +2 Ring or Artifact!',
-      r1: ['ring_might', 'ring_haste', 'ring_furor'],
+      r1: [...ALL_RINGS],
       r2: ['artifact_hourglass', 'artifact_chalice', 'artifact_horn'],
       lvl: 2,
     },
@@ -1278,6 +1338,231 @@ function generateStandardFloor(
     }
   }
 
+  // Optional Floor Modifier (~45% of non-boss floors, depth >= 2) (#2580)
+  let modifier: FloorModifier | undefined;
+  if (depth >= 2 && rng.chance(0.45)) {
+    modifier = rng.pick(['flooded', 'darkness', 'swarm', 'treasure', 'haunted'] as const);
+    if (modifier === 'flooded') {
+      for (let i = 0; i < tiles.length; i++) {
+        if (tiles[i].type === TileType.Floor && tiles[i].roomId > 0 && rng.chance(0.35)) {
+          tiles[i].type = TileType.Water;
+        }
+      }
+      const fp = pickOpenTile();
+      groundItems.push({
+        x: fp.x,
+        y: fp.y,
+        item: createItemFromTemplate(rng.pick(['wand_frost', 'wand_lightning', 'potion_frost']), allocId(), { level: 1 }),
+      });
+    } else if (modifier === 'darkness') {
+      const mp = pickOpenTile();
+      groundItems.push({ x: mp.x, y: mp.y, item: createItemFromTemplate('scroll_magic_mapping', allocId()) });
+      const rp = pickOpenTile();
+      groundItems.push({
+        x: rp.x,
+        y: rp.y,
+        item: createItemFromTemplate(rng.pick([...ALL_RINGS]), allocId(), { level: 1 }),
+      });
+    } else if (modifier === 'swarm') {
+      const extra = Math.max(2, Math.round(enemyCount * 0.35));
+      for (let s = 0; s < extra; s++) {
+        const sp = pickOpenTile();
+        if (usedCoords.has(`${sp.x},${sp.y}`)) continue;
+        if (quietRoomIds.has(tiles[sp.y * width + sp.x].roomId)) continue;
+        usedCoords.add(`${sp.x},${sp.y}`);
+        const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), sp.x, sp.y, difficulty);
+        e.aiState = 'wandering';
+        enemies.push(e);
+      }
+      const spLoot = pickOpenTile();
+      groundItems.push({
+        x: spLoot.x,
+        y: spLoot.y,
+        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_healing']), allocId()),
+      });
+    } else if (modifier === 'treasure') {
+      for (let g = 0; g < 3; g++) {
+        const gp = pickOpenTile();
+        groundItems.push({ x: gp.x, y: gp.y, item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 85) }) });
+      }
+      const cp = pickOpenTile();
+      chests.push({
+        id: allocId(),
+        x: cp.x,
+        y: cp.y,
+        opened: false,
+        locked: false,
+        isMimic: rng.chance(0.35),
+        items: [
+          createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS]), allocId(), { level: 1 }),
+          createItemFromTemplate('gold', allocId(), { quantity: rng.int(55, 110) }),
+        ],
+      });
+    } else if (modifier === 'haunted') {
+      for (let h = 0; h < 2; h++) {
+        const hp = pickOpenTile();
+        if (usedCoords.has(`${hp.x},${hp.y}`)) continue;
+        usedCoords.add(`${hp.x},${hp.y}`);
+        const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), hp.x, hp.y, difficulty);
+        applyEliteAffix(e, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+        enemies.push(e);
+      }
+      const ep = pickOpenTile();
+      const gear = createItemFromTemplate(rng.pick(['sword', 'dirk', 'hand_axe', 'longsword', 'mace']), allocId(), { level: 1 });
+      gear.enchant = rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric']);
+      groundItems.push({ x: ep.x, y: ep.y, item: gear });
+    }
+  }
+
+  // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
+  const challengeRooms: ChallengeRoomData[] = [];
+  const puzzles: PuzzleData[] = [];
+  for (const r of rooms) {
+    const c = roomCenter(r);
+    if (r.kind === 'cursed_vault') {
+      setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+      const reward = createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS, 'sword', 'longsword', 'mail_armor']), allocId(), {
+        level: 2,
+      });
+      if (reward.category === 'weapon') {
+        reward.enchant = rng.pick(['blazing', 'chilling', 'shocking', 'vampiric']);
+      }
+      groundItems.push({ x: c.x, y: c.y, item: reward });
+      challengeRooms.push({
+        id: allocId(),
+        roomId: r.id,
+        kind: 'cursed_vault',
+        triggered: false,
+        completed: false,
+      });
+    } else if (r.kind === 'timed_arena') {
+      setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+      challengeRooms.push({
+        id: allocId(),
+        roomId: r.id,
+        kind: 'timed_arena',
+        triggered: false,
+        completed: false,
+        turnsLeft: 12,
+      });
+    } else if (r.kind === 'elite_sanctum') {
+      const elite = createEnemyFromTemplate(rng.weightedPick(table), allocId(), c.x, c.y, difficulty);
+      applyEliteAffix(elite, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+      elite.aiState = 'sleeping';
+      enemies.push(elite);
+      chests.push({
+        id: allocId(),
+        x: Math.min(r.x + r.w - 1, c.x + 1),
+        y: c.y,
+        opened: false,
+        locked: false,
+        items: [
+          createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS]), allocId(), { level: 2 }),
+          createItemFromTemplate('scroll_upgrade', allocId()),
+        ],
+      });
+      challengeRooms.push({
+        id: allocId(),
+        roomId: r.id,
+        kind: 'elite_sanctum',
+        triggered: false,
+        completed: false,
+      });
+    } else if (r.kind === 'puzzle_vault') {
+      const pKind = rng.pick(['lever', 'push_block', 'bridge'] as const);
+      const gateX = c.x;
+      const gateY = Math.max(r.y, c.y - 1);
+      const rewardX = c.x;
+      const rewardY = Math.max(r.y, c.y - 2);
+      if (pKind === 'lever') {
+        // Place a Lever on one side of the room and a VaultGate guarding a Pedestal on the opposite corner
+        const leverPos = pickOpenTile();
+        setTile(tiles, width, leverPos.x, leverPos.y, TileType.LeverOff, tiles[leverPos.y * width + leverPos.x].roomId);
+        // Find entrance door to this room and convert it to VaultGate
+        let gx = -1;
+        let gy = -1;
+        for (let y = r.y - 1; y <= r.y + r.h; y++) {
+          for (let x = r.x - 1; x <= r.x + r.w; x++) {
+            if (x >= 0 && y >= 0 && x < width && y < height) {
+              const t = tiles[y * width + x].type;
+              if (t === TileType.DoorClosed || t === TileType.DoorOpen) {
+                gx = x;
+                gy = y;
+                setTile(tiles, width, x, y, TileType.VaultGate, r.id);
+              }
+            }
+          }
+        }
+        setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+        chests.push({
+          id: allocId(),
+          x: c.x,
+          y: c.y,
+          opened: false,
+          locked: false,
+          items: [
+            createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS]), allocId(), { level: 1 }),
+            createItemFromTemplate('gold', allocId(), { quantity: rng.int(50, 100) }),
+          ],
+        });
+        if (gx >= 0) {
+          puzzles.push({
+            id: allocId(),
+            roomId: r.id,
+            kind: 'lever',
+            solved: false,
+            gateX: gx,
+            gateY: gy,
+            leverX: leverPos.x,
+            leverY: leverPos.y,
+          });
+        }
+      } else if (pKind === 'push_block') {
+        const blockX = Math.max(r.x + 1, c.x - 1);
+        const blockY = c.y;
+        const plateX = Math.min(r.x + r.w - 2, c.x + 1);
+        const plateY = c.y;
+        setTile(tiles, width, blockX, blockY, TileType.PushBlock, r.id);
+        setTile(tiles, width, plateX, plateY, TileType.PressurePlate, r.id);
+        puzzles.push({
+          id: allocId(),
+          roomId: r.id,
+          kind: 'push_block',
+          solved: false,
+          gateX: rewardX,
+          gateY: rewardY,
+          plateX,
+          plateY,
+        });
+      } else {
+        // Collapsing Bridge across a small chasm strip to a guaranteed Pedestal reward
+        const midY = c.y;
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          if (x === c.x) {
+            setTile(tiles, width, x, midY, TileType.CollapsingBridge, r.id);
+          } else if (x === c.x - 1 || x === c.x + 1) {
+            setTile(tiles, width, x, midY, TileType.Chasm, r.id);
+          }
+        }
+        const pedY = Math.min(r.y + r.h - 1, midY + 1);
+        setTile(tiles, width, c.x, pedY, TileType.Pedestal, r.id);
+        groundItems.push({
+          x: c.x,
+          y: pedY,
+          item: createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade']), allocId(), { level: 1 }),
+        });
+        puzzles.push({
+          id: allocId(),
+          roomId: r.id,
+          kind: 'bridge',
+          solved: false,
+          gateX,
+          gateY,
+        });
+      }
+    }
+  }
+
   return {
     depth,
     region,
@@ -1295,6 +1580,10 @@ function generateStandardFloor(
     shrines,
     barrels,
     questNpc,
+    modifier,
+    challengeRooms,
+    puzzles,
+    crackingBridges: [],
     bossDefeated: false,
     bossAwakened: false,
     torches,

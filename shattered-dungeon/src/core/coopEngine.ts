@@ -1091,38 +1091,127 @@ export class CoopEngine {
           }
         }
 
+        const effectKind = item.templateId === 'mages_staff' ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
         const line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
         let lx = hero.x;
         let ly = hero.y;
         let hitEnemy: Enemy | undefined;
+        const pierced: Enemy[] = [];
         for (let i = 1; i < line.length; i++) {
           const pt = line[i];
           const c = getTile(floor, pt.x, pt.y);
-          if (!c || isSolid(c.type)) break;
+          if (!c) break;
+          if (effectKind === 'wand_disintegration') {
+            if (c.type === TileType.Barricade || c.type === TileType.HighGrass) c.type = TileType.Floor;
+            else if (isSolid(c.type)) break;
+            lx = pt.x;
+            ly = pt.y;
+            const e = this.getEnemyAt(pt.x, pt.y);
+            if (e && !e.isAlly) {
+              pierced.push(e);
+              if (!hitEnemy) hitEnemy = e;
+            }
+            continue;
+          }
+          if (isSolid(c.type)) break;
           lx = pt.x;
           ly = pt.y;
           const e = this.getEnemyAt(pt.x, pt.y);
-          if (e) {
+          if (e && !e.isAlly) {
             hitEnemy = e;
             break;
           }
         }
         if (!isBow) item.charges = (item.charges ?? 1) - 1;
         this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
-        if (hitEnemy) {
-          const dmg = this.rng.normalInt(4 + item.level * 2, 9 + item.level * 3 + hero.level);
+        this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
+
+        if (effectKind === 'wand_fireblast') {
+          igniteArea(floor, lx, ly, 1);
+        } else if (effectKind === 'wand_frost') {
+          frostBurst(floor, lx, ly, 1, hero, this.events);
+        } else if (effectKind === 'wand_regrowth') {
+          for (const pt of line.slice(1)) {
+            const c = getTile(floor, pt.x, pt.y);
+            if (c && c.type === TileType.Floor && this.rng.chance(0.75)) c.type = TileType.HighGrass;
+            if (pt.x === lx && pt.y === ly) break;
+          }
+        } else if (effectKind === 'wand_warding') {
+          if (!this.getEnemyAt(lx, ly) && !this.getHeroAt(lx, ly)) {
+            const ward = createEnemyFromTemplate('arcane_ward', this.allocId(), lx, ly, 'normal');
+            ward.isAlly = true;
+            ward.allyOwnerId = hero.id;
+            ward.allyTurnsLeft = 8 + item.level * 2;
+            floor.enemies.push(ward);
+            this.scheduler.add(ward.id, this.state.time + 1);
+            this.addLog(`${hero.playerName} conjured an Arcane Ward!`, 'positive');
+          }
+          return 1;
+        }
+
+        const targets = effectKind === 'wand_disintegration' ? pierced : hitEnemy ? [hitEnemy] : [];
+        for (const tEnemy of targets) {
+          hero.lastTargetEnemyId = tEnemy.id;
+          if (
+            effectKind === 'wand_corruption' &&
+            !tEnemy.isBoss &&
+            (tEnemy.hp <= tEnemy.maxHp * 0.5 || tEnemy.corruptPrimed || this.rng.chance(0.45))
+          ) {
+            tEnemy.isAlly = true;
+            tEnemy.allyOwnerId = hero.id;
+            tEnemy.allyTurnsLeft = 18 + item.level * 4;
+            tEnemy.aiState = 'hunting';
+            tEnemy.hp = Math.max(tEnemy.hp, Math.round(tEnemy.maxHp * 0.5));
+            this.events.emit({ type: 'explosion', x: tEnemy.x, y: tEnemy.y, radius: 1, color: '#a855f7' });
+            this.addLog(`💜 ${hero.playerName} corrupted ${tEnemy.name} into a temporary ally!`, 'positive');
+            continue;
+          }
+          if (effectKind === 'wand_corruption') {
+            tEnemy.corruptPrimed = true;
+            applyStatus(tEnemy.statuses, this.rng.pick(['weakness', 'vulnerable', 'terror']), 8, 1, 'corruption');
+          }
+          let dmg = this.rng.normalInt(4 + item.level * 2, 9 + item.level * 3 + hero.level);
+          if (effectKind === 'wand_lightning') {
+            const arcPoints: { x: number; y: number }[] = [
+              { x: hero.x, y: hero.y },
+              { x: tEnemy.x, y: tEnemy.y },
+            ];
+            for (const other of [...floor.enemies]) {
+              if (other.id !== tEnemy.id && !other.isAlly && other.hp > 0 && chebyshev(other.x, other.y, tEnemy.x, tEnemy.y) <= 2) {
+                arcPoints.push({ x: other.x, y: other.y });
+                this.damageEnemy(other, Math.max(1, Math.round(dmg * 0.6)), hero, false);
+              }
+            }
+            this.events.emit({ type: 'lightning_arc', points: arcPoints, color: '#38bdf8' });
+          } else if (effectKind === 'wand_blast_wave') {
+            const kdx = Math.sign(tEnemy.x - hero.x);
+            const kdy = Math.sign(tEnemy.y - hero.y);
+            const kx = tEnemy.x + kdx;
+            const ky = tEnemy.y + kdy;
+            const kc = getTile(floor, kx, ky);
+            if (kc && isPassable(kc.type, false) && !this.getEnemyAt(kx, ky) && !this.getHeroAt(kx, ky)) {
+              const ox = tEnemy.x;
+              const oy = tEnemy.y;
+              tEnemy.x = kx;
+              tEnemy.y = ky;
+              this.events.emit({ type: 'actor_moved', actorId: tEnemy.id, fromX: ox, fromY: oy, toX: kx, toY: ky });
+            } else {
+              dmg += 4 + item.level * 2;
+              applyStatus(tEnemy.statuses, 'paralysis', 2, 1, 'wall slam');
+            }
+          }
           this.events.emit({
             type: 'attack',
             attackerId: hero.id,
-            defenderId: hitEnemy.id,
+            defenderId: tEnemy.id,
             damage: dmg,
             hit: true,
             surprise: false,
             crit: false,
-            x: hitEnemy.x,
-            y: hitEnemy.y,
+            x: tEnemy.x,
+            y: tEnemy.y,
           });
-          this.damageEnemy(hitEnemy, dmg, hero, false);
+          this.damageEnemy(tEnemy, dmg, hero, false);
         }
         return 1;
       }
@@ -1317,7 +1406,14 @@ export class CoopEngine {
             h.defenseSkill++;
             h.expToNext = 5 + h.level * 5;
             h.talentPoints++;
-            this.events.emit({ type: 'level_up', level: h.level, x: h.x, y: h.y });
+            this.events.emit({
+              type: 'level_up',
+              level: h.level,
+              x: h.x,
+              y: h.y,
+              actorId: h.id,
+              statsText: '+5 HP  +1 ATK  +1 DEF',
+            });
             this.addLog(`${h.playerName} reached Level ${h.level}!`, 'positive');
           }
         }

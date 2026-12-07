@@ -308,3 +308,26 @@ export const META_UNLOCKS: readonly MetaUnlockDef[] = [
   { id: 'tint_gold', requiresAchievement: 'yog_slayer', name: 'Aurelia Crown Tint', icon: '🟡', desc: 'Cosmetic golden champion palette.', kind: 'tint', tintHex: '#facc15' },
   { id: 'perk_mapping', requiresAchievement: 'tengu_slayer', name: 'Cartographer Scroll', icon: '🗺️', desc: 'Start every run with +1 Scroll of Magic Mapping.', kind: 'perk' },
 ];
+
+// ---------------- ASCENSION LADDER (#2580) ----------------
+
+export function loadUnlockedAscension(): number {
+  try {
+    const raw = localStorage.getItem('spd_unlocked_ascension');
+    const parsed = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) ? Math.max(0, Math.min(5, parsed)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function unlockNextAscension(completedLevel: number): number {
+  const cur = loadUnlockedAscension();
+  const next = Math.min(5, Math.max(cur, completedLevel + 1));
+  try {
+    localStorage.setItem('spd_unlocked_ascension', String(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}

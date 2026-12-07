@@ -47,6 +47,12 @@ export enum TileType {
   Crystal = 25,
   PylonInactive = 26,
   PylonActive = 27,
+  LeverOff = 28,
+  LeverOn = 29,
+  PressurePlate = 30,
+  PushBlock = 31,
+  CollapsingBridge = 32,
+  VaultGate = 33,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -214,7 +220,45 @@ export type EnemyKind =
   | 'burning_fist'
   | 'yog_dzewa'
   // Special
-  | 'mimic';
+  | 'mimic'
+  | 'arcane_ward';
+
+export type AIRole = 'bruiser' | 'pack' | 'ranged' | 'skirmisher' | 'coward' | 'boss';
+
+export type FloorModifier = 'flooded' | 'darkness' | 'swarm' | 'treasure' | 'haunted';
+
+export interface LevelUpChoice {
+  talentId: string;
+  name: string;
+  description: string;
+  currentRank: number;
+  nextRank: number;
+  statPreview: string;
+}
+
+export interface ChallengeRoomData {
+  id: string;
+  roomId: number;
+  kind: 'cursed_vault' | 'timed_arena' | 'elite_sanctum';
+  triggered: boolean;
+  completed: boolean;
+  turnsLeft?: number;
+  rewardClaimed?: boolean;
+  doorCoords?: { x: number; y: number }[];
+}
+
+export interface PuzzleData {
+  id: string;
+  roomId: number;
+  kind: 'lever' | 'push_block' | 'bridge';
+  solved: boolean;
+  gateX: number;
+  gateY: number;
+  plateX?: number;
+  plateY?: number;
+  leverX?: number;
+  leverY?: number;
+}
 
 export type EliteAffix = 'vampiric' | 'explosive' | 'swift' | 'shielded';
 
@@ -244,6 +288,14 @@ export interface Enemy {
   isBoss: boolean;
   isElite: boolean;
   eliteAffix?: EliteAffix;
+  aiRole?: AIRole;
+  bossPhase?: 1 | 2;
+  recoveryTurns?: number;
+  fleeTurns?: number;
+  isAlly?: boolean;
+  allyOwnerId?: string;
+  allyTurnsLeft?: number;
+  corruptPrimed?: boolean;
   shield?: number;
   maxShield?: number;
   carriedItems?: Item[];
@@ -323,7 +375,11 @@ export interface RoomRect {
     | 'shop'
     | 'boss'
     | 'secret'
-    | 'library';
+    | 'library'
+    | 'cursed_vault'
+    | 'timed_arena'
+    | 'elite_sanctum'
+    | 'puzzle_vault';
 }
 
 export interface DungeonFloor {
@@ -343,6 +399,10 @@ export interface DungeonFloor {
   shrines?: ShrineData[];
   barrels?: BarrelData[];
   questNpc?: NpcQuest;
+  modifier?: FloorModifier;
+  challengeRooms?: ChallengeRoomData[];
+  puzzles?: PuzzleData[];
+  crackingBridges?: { x: number; y: number }[];
   bossDefeated: boolean;
   bossAwakened: boolean;
   torches: { x: number; y: number }[];
@@ -389,6 +449,11 @@ export interface Hero {
   maxDewVial: number;
   talentPoints: number;
   talents: Record<string, number>;
+  pendingLevelUpChoices?: LevelUpChoice[];
+  sneaking?: boolean;
+  lastTargetEnemyId?: string | null;
+  starvingGraceFloor?: number;
+  ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
   damageTaken: number;
@@ -411,6 +476,7 @@ export interface GameConfig {
   heroClass: HeroClass;
   maxDepth: number;
   challenges?: ChallengeId[];
+  ascensionLevel?: number;
 }
 
 export interface SchedulerEntry {
@@ -430,6 +496,9 @@ export interface GameState {
   identifiedTemplates: string[];
   potionAliases: Record<string, { color: string; label: string }>;
   scrollAliases: Record<string, { rune: string; label: string }>;
+  itemNotes?: Record<string, string>;
+  partialClues?: Record<string, string>;
+  visitedRegions?: RegionId[];
   rngState: number;
   nextEntityId: number;
   log: LogEntry[];
@@ -448,7 +517,7 @@ export type SimEvent =
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
   | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
-  | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string }
+  | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string; style?: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' }
   | { type: 'door_toggled'; x: number; y: number; open: boolean }
   | { type: 'chest_opened'; x: number; y: number }
   | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
@@ -456,7 +525,13 @@ export type SimEvent =
   | { type: 'item_pickup'; x: number; y: number; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number }
-  | { type: 'level_up'; level: number; x: number; y: number }
+  | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }
+  | { type: 'enemy_alert'; enemyId: string; state: 'alert' | 'lost'; x: number; y: number }
+  | { type: 'zap_fx'; wandKind: string; fromX: number; fromY: number; toX: number; toY: number; color: string }
+  | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
+  | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string }
+  | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
+  | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }
   | { type: 'log'; entry: LogEntry }
   | { type: 'state_updated' };

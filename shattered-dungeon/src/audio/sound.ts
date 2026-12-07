@@ -462,18 +462,88 @@ export class DungeonAudio {
   public playLevelUp(): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
-    const notes = [440, 554.37, 659.25, 880];
+    const notes = [440, 554.37, 659.25, 880, 1108.73];
     notes.forEach((freq, idx) => {
-      const now = ctx.currentTime + idx * 0.075;
+      const now = ctx.currentTime + idx * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.14 * this.settings.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    });
+  }
+
+  public playUpgradeChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const notes = [587.33, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const now = ctx.currentTime + idx * 0.06;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.15 * this.settings.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    });
+  }
+
+  public playWandZap(wandKind: string): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    if (wandKind === 'wand_lightning') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(920, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.18);
+    } else if (wandKind === 'wand_fireblast') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(90, now + 0.24);
+    } else if (wandKind === 'wand_frost') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1180, now);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.2);
+    } else if (wandKind === 'wand_blast_wave') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(45, now + 0.22);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+    }
+    gain.gain.setValueAtTime(0.13 * this.settings.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playRegionEnter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const notes = [220, 277.18, 329.63];
+    notes.forEach((freq, idx) => {
+      const now = ctx.currentTime + idx * 0.08;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.14 * this.settings.sfxVolume, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      gain.gain.setValueAtTime(0.09 * this.settings.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
       osc.connect(gain).connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.26);
+      osc.stop(now + 0.78);
     });
   }
 

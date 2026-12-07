@@ -1,7 +1,7 @@
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
-import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
+import { getActiveSynergiesForHero, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
 export interface AttackOutcome {
@@ -22,6 +22,7 @@ export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy
   return (
     enemy.aiState === 'sleeping' ||
     !enemy.alerted ||
+    Boolean(hero.sneaking && enemy.aiState !== 'hunting') ||
     hasStatus(hero.statuses, 'invisibility') ||
     enemyCell?.type === TileType.DoorOpen ||
     heroCell?.type === TileType.HighGrass
@@ -76,7 +77,13 @@ export function getHeroMoveDelay(hero: Hero): number {
   if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
   if (hasStatus(hero.statuses, 'crippled')) speed *= 0.5;
   if (hasStatus(hero.statuses, 'slow')) speed *= 0.65;
-  return Math.max(0.2, 1.0 / speed);
+  let delay = Math.max(0.2, 1.0 / speed);
+  if (hero.sneaking) {
+    const sneakPenalty =
+      hero.heroClass === 'rogue' || hero.subclass === 'assassin' || hero.subclass === 'freerunner' ? 1.05 : 1.35;
+    delay *= sneakPenalty;
+  }
+  return delay;
 }
 
 /**
@@ -93,7 +100,14 @@ export function resolveHeroAttack(
 
   const weapon = opts.thrownItem ?? hero.equipment.weapon;
   const effStr = getEffectiveStrength(hero);
-  let acc = hero.attackSkill * (weapon?.accuracyMod ?? 1.0);
+  const keenEye = hero.talents['keen_eye'] ?? 0;
+  let acc = (hero.attackSkill + keenEye * 2) * (weapon?.accuracyMod ?? 1.0);
+  if (hero.equipment.ring?.templateId === 'ring_accuracy') {
+    acc *= 1 + 0.18 * (hero.equipment.ring.level + 1);
+  }
+  if (opts.thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
+    acc *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  }
   if (weapon) {
     const req = getItemStrengthReq(weapon);
     if (effStr < req) {
@@ -149,6 +163,22 @@ export function resolveHeroAttack(
   if (hero.subclass === 'paladin') {
     raw += 4;
   }
+  if (opts.thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
+    raw += 2 + hero.equipment.ring.level * 2;
+  }
+  const activeSynergies = getActiveSynergiesForHero(hero);
+  let rangedCrit = false;
+  if (opts.surprise && activeSynergies.some((s) => s.id === 'phantom_striker')) {
+    raw = Math.round(raw * 1.25);
+  }
+  if (opts.thrownItem && activeSynergies.some((s) => s.id === 'deadeye_volley') && rng.chance(0.25)) {
+    raw = Math.round(raw * 1.4);
+    rangedCrit = true;
+  }
+  // Boss recovery window counterattack bonus!
+  if ((enemy.recoveryTurns ?? 0) > 0) {
+    raw = Math.round(raw * 1.25);
+  }
 
   // Enemy damage reduction
   const drRoll = enemy.dr > 0 ? rng.int(0, enemy.dr) : 0;
@@ -184,7 +214,7 @@ export function resolveHeroAttack(
     note = 'shocking';
   }
 
-  const crit = opts.surprise && Boolean(isAssassinBlade);
+  const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit;
   return {
     hit: true,
     surprise: opts.surprise,
@@ -204,11 +234,15 @@ export function resolveEnemyAttack(
   enemy: Enemy,
   hero: Hero,
   rng: SeededRNG,
-  opts: { isPumpSmash?: boolean } = {}
+  opts: { isPumpSmash?: boolean; dmgMult?: number } = {}
 ): AttackOutcome {
   const isSmash = Boolean(opts.isPumpSmash);
   const acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
-  let def = hero.defenseSkill + (hero.subclass === 'freerunner' ? 3 : 0);
+  const shadowStep = hero.talents['shadow_step'] ?? 0;
+  let def = hero.defenseSkill + shadowStep * 2 + (hero.subclass === 'freerunner' ? 3 : 0);
+  if (hero.equipment.ring?.templateId === 'ring_evasion') {
+    def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  }
   if (hero.equipment.armor) {
     const req = getItemStrengthReq(hero.equipment.armor);
     const effStr = getEffectiveStrength(hero);
@@ -224,7 +258,10 @@ export function resolveEnemyAttack(
 
   let raw = rng.normalInt(enemy.minDmg, enemy.maxDmg);
   if (isSmash) {
-    raw = rng.normalInt(enemy.minDmg * 3, enemy.maxDmg * 3);
+    raw = rng.normalInt(Math.round(enemy.minDmg * 2.0), Math.round(enemy.maxDmg * 2.0));
+  }
+  if (opts.dmgMult && opts.dmgMult !== 1) {
+    raw = Math.max(1, Math.round(raw * opts.dmgMult));
   }
 
   // Armor DR + Barkskin

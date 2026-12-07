@@ -27,7 +27,9 @@ export function isPassable(tile: TileType, levitating = false): boolean {
     tile === TileType.PylonInactive ||
     tile === TileType.PylonActive ||
     tile === TileType.Statue ||
-    tile === TileType.BossExitLocked
+    tile === TileType.BossExitLocked ||
+    tile === TileType.PushBlock ||
+    tile === TileType.VaultGate
   ) {
     return false;
   }
@@ -50,7 +52,9 @@ export function isSolid(tile: TileType): boolean {
     tile === TileType.PylonInactive ||
     tile === TileType.PylonActive ||
     tile === TileType.Statue ||
-    tile === TileType.BossExitLocked
+    tile === TileType.BossExitLocked ||
+    tile === TileType.PushBlock ||
+    tile === TileType.VaultGate
   );
 }
 
