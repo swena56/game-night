@@ -133,6 +133,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
   const [chasmPrompt, setChasmPrompt] = useState(false);
+  const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
+  const seenBossesRef = useRef<Set<string>>(new Set());
+  const prevHungerStageRef = useRef<'fed' | 'hungry' | 'starving'>('fed');
+  const prevLowHpRef = useRef(false);
 
   const projectCoopToMirror = useCallback((cs: CoopGameState, myId: string): GameState => {
     const myHero = cs.heroes[myId] ?? cs.heroes[cs.heroOrder[0]];
@@ -817,7 +822,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearInterval(id);
   }, [modal, syncAndSave]);
 
-  // Auto-scroll combat log reliably after React commits new lines & sync regional music
+  // Auto-scroll combat log reliably after React commits new lines, sync regional music,
+  // trigger Boss Intro Banner, Low-HP heartbeat, and Hunger transition toast.
   const lastLogId = engineRef.current?.state.log[engineRef.current.state.log.length - 1]?.id ?? 0;
   useEffect(() => {
     const scrollToBottom = () => {
@@ -827,8 +833,54 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
     scrollToBottom();
     const raf = requestAnimationFrame(scrollToBottom);
-    const r = engineRef.current?.getFloor().region;
-    if (r) audioRef.current?.setRegion(r);
+    const curEng = engineRef.current;
+    if (curEng) {
+      const fl = curEng.getFloor();
+      audioRef.current?.setRegion(fl.region);
+
+      // Boss Intro Banner when first spotting a boss on a floor
+      const boss = fl.enemies.find((e) => e.isBoss && e.hp > 0);
+      if (boss) {
+        const cell = getTile(fl, boss.x, boss.y);
+        const key = `${fl.depth}:${boss.id}`;
+        if ((cell?.visible || boss.alerted) && !seenBossesRef.current.has(key)) {
+          seenBossesRef.current.add(key);
+          const BOSS_TITLES: Record<string, string> = {
+            goo: 'Blight of the Sewers',
+            tengu: 'Master of the Prison',
+            dm300: 'Ancient Dwarven Construct',
+            dwarf_king: 'Undead Sovereign of the Metropolis',
+            yog_dzewa: 'Old God of the Demon Halls',
+          };
+          setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian' });
+          audioRef.current?.playBossIntro();
+          window.setTimeout(() => setBossBanner(null), 2800);
+        }
+      }
+
+      // Low-HP heartbeat & Hunger stage one-time toast
+      const h = curEng.state.hero;
+      if (curEng.state.status === 'playing') {
+        const isLow = h.hp > 0 && h.hp / Math.max(1, h.maxHp) <= 0.25;
+        if (isLow && !prevLowHpRef.current) {
+          audioRef.current?.playHeartbeat();
+        }
+        prevLowHpRef.current = isLow;
+
+        const hStage: 'fed' | 'hungry' | 'starving' =
+          h.hunger >= 450 ? 'starving' : h.hunger >= 300 ? 'hungry' : 'fed';
+        if (hStage !== prevHungerStageRef.current) {
+          if (hStage === 'hungry' && prevHungerStageRef.current === 'fed') {
+            setToastMsg({ text: '🍖 You are getting hungry — eat food from your bag!', tone: 'warn' });
+            window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'warn' ? null : cur)), 3200);
+          } else if (hStage === 'starving') {
+            setToastMsg({ text: '⚠️ You are starving and losing HP! Eat immediately!', tone: 'danger' });
+            window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'danger' ? null : cur)), 3600);
+          }
+          prevHungerStageRef.current = hStage;
+        }
+      }
+    }
     return () => cancelAnimationFrame(raf);
   }, [tick, lastLogId]);
 
@@ -847,6 +899,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     });
     engineRef.current = fresh;
     reportedFinishRef.current = false;
+    seenBossesRef.current.clear();
+    prevHungerStageRef.current = 'fed';
+    prevLowHpRef.current = false;
+    setBossBanner(null);
+    setToastMsg(null);
     rendererRef.current?.setEngine(fresh);
     setModal('none');
     setTargetMode(null);
@@ -868,18 +925,78 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const tome = hero?.inventory.find((i) => i.templateId === 'holy_tome') ?? null;
 
   const isBleeding = Boolean(hero?.statuses.some((s) => s.kind === 'bleeding'));
+  const isLowHp = Boolean(state?.status === 'playing' && hero && hero.hp > 0 && hero.hp / Math.max(1, hero.maxHp) <= 0.25);
   const isDead = state?.status === 'dead';
+  const activeBoss = floor?.enemies.find((e) => {
+    if (!e.isBoss || e.hp <= 0) return false;
+    const cell = getTile(floor, e.x, e.y);
+    return Boolean(cell?.visible || e.alerted);
+  });
+
+  // Compute best item found for Run Summary screen
+  const bestItem = (() => {
+    if (!hero) return null;
+    const pool = [
+      hero.equipment.weapon,
+      hero.equipment.armor,
+      hero.equipment.ring,
+      ...hero.inventory,
+    ].filter((i): i is NonNullable<typeof i> => Boolean(i));
+    if (pool.length === 0) return null;
+    return pool.sort((a, b) => (b.level * 100 + (b.tier ?? 0) * 40 + b.value) - (a.level * 100 + (a.tier ?? 0) * 40 + a.value))[0];
+  })();
 
   return (
     <div className="spd-root">
       <div ref={viewportRef} className="spd-viewport" />
 
-      {/* Crimson edge vignette when bleeding or slain */}
-      {(isBleeding || isDead) && (
+      {/* Crimson edge vignette when bleeding, critically low HP, or slain */}
+      {(isBleeding || isLowHp || isDead) && (
         <div
           className={`spd-bleed-vignette ${isDead ? 'spd-vignette-dead' : ''}`}
           aria-hidden="true"
         />
+      )}
+
+      {/* Boss Intro Cinematic Banner */}
+      {bossBanner && (
+        <div className="spd-boss-intro" aria-live="polite">
+          <div className="spd-boss-intro-sub">⚔️ BOSS ENCOUNTER ⚔️</div>
+          <div className="spd-boss-intro-name">{bossBanner.name}</div>
+          <div className="spd-boss-intro-title">{bossBanner.subtitle}</div>
+        </div>
+      )}
+
+      {/* Top-of-Screen Boss Health Bar */}
+      {activeBoss && floor && state?.status === 'playing' && (() => {
+        const bossShielded = activeBoss.kind === 'dm300' && floor.tiles.some((t) => t.type === TileType.PylonActive);
+        return (
+        <div className="spd-boss-bar-wrap">
+          <div className="spd-boss-bar-head">
+            <span>👑 {activeBoss.name}</span>
+            <span>
+              {bossShielded
+                ? '🛡️ PYLON SHIELDED'
+                : activeBoss.pumpedUp > 0
+                  ? '⚠️ CHARGING SLAM!'
+                  : `${activeBoss.hp} / ${activeBoss.maxHp}`}
+            </span>
+          </div>
+          <div className="spd-boss-bar-track">
+            <div
+              className={`spd-boss-bar-fill ${bossShielded ? 'shielded' : activeBoss.pumpedUp > 0 ? 'pumped' : ''}`}
+              style={{ width: `${Math.max(0, Math.min(100, (activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100))}%` }}
+            />
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* One-time Hunger / Status Warning Toast */}
+      {toastMsg && state?.status === 'playing' && (
+        <div className={`spd-toast spd-toast-${toastMsg.tone}`}>
+          {toastMsg.text}
+        </div>
       )}
 
       {/* 3D-projected floating combat numbers */}
@@ -962,7 +1079,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {/* TOP HUD */}
       {eng && state && hero && floor && (
         <div className="spd-hud-top">
-          <div className="spd-card spd-hero-panel">
+          <div className={`spd-card spd-hero-panel ${isLowHp ? 'spd-low-hp-pulse' : ''}`}>
             <div className="spd-portrait" title="Character Stats, Talents & Subclass" onClick={() => setModal('hero')}>
               {classDef.icon}
             </div>
@@ -972,7 +1089,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   {classDef.name}
                   {hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv {hero.level}
                 </span>
-                <span style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}>
+                <span
+                  className={hero.hunger >= 300 ? 'spd-hunger-pulse' : ''}
+                  style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}
+                >
                   🍖 {hungerLabel}
                 </span>
               </div>
@@ -1559,34 +1679,70 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
 
-      {/* VICTORY / DEFEAT OVERLAY */}
-      {state && state.status !== 'playing' && (
+      {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
+      {state && eng && state.status !== 'playing' && (
         <div className="spd-modal-backdrop">
-          <div className="spd-modal spd-overlay-end">
-            <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
-              {state.status === 'victory'
-                ? state.ascending
-                  ? '🌟 True Ascent Victory!'
-                  : '🏆 Dungeon Conquered!'
-                : '💀 You Have Fallen'}
-            </h2>
-            <p style={{ margin: 0, color: '#d6d3d1' }}>
-              {state.status === 'victory'
-                ? state.ascending
-                  ? 'You ascended from the Demon Halls to the surface bearing the Amulet of Yendor!'
-                  : 'You conquered the depths and claimed the Amulet of Yendor!'
-                : state.causeOfDeath}
-            </p>
-            <div className="spd-stats-row" style={{ fontSize: 13 }}>
-              <span>Score: <b>{state.score}</b></span>
-              <span>Floor: <b>{state.currentDepth}</b></span>
-              <span>Level: <b>{state.hero.level}</b></span>
-              <span>Kills: <b>{state.hero.kills}</b></span>
-              <span>Gold: <b>{state.hero.gold}g</b></span>
+          <div className="spd-modal spd-run-summary">
+            <div className="spd-summary-head">
+              <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
+                {state.status === 'victory'
+                  ? state.ascending
+                    ? '🌟 True Ascent Victory!'
+                    : '🏆 Dungeon Conquered!'
+                  : '💀 Run Summary — You Have Fallen'}
+              </h2>
+              <div className="spd-summary-sub">
+                {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {state.currentDepth}
+              </div>
+              <p className="spd-summary-cause">
+                {state.status === 'victory'
+                  ? state.ascending
+                    ? 'You ascended from the Demon Halls to the surface bearing the Amulet of Yendor!'
+                    : 'You conquered the depths and claimed the Amulet of Yendor!'
+                  : state.causeOfDeath}
+              </p>
             </div>
-            <div className="spd-action-row">
-              <button className="spd-btn spd-btn-accent" onClick={() => handleRestart()}>
-                ⚔️ New Run
+
+            <div className="spd-summary-grid">
+              <div className="spd-summary-stat">
+                <span>Final Score</span>
+                <strong style={{ color: '#facc15' }}>{state.score.toLocaleString()}</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Deepest Floor</span>
+                <strong>Floor {state.hero.deepestFloor} / 25</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Turns Survived</span>
+                <strong>{state.turn}</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Monsters Slain</span>
+                <strong>{state.hero.kills}</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Gold Collected</span>
+                <strong style={{ color: '#fde047' }}>{state.hero.gold}g</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Best Item</span>
+                {bestItem ? (
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                    <ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={18} />
+                    {eng.getDisplayName(bestItem)}
+                  </strong>
+                ) : (
+                  <strong>—</strong>
+                )}
+              </div>
+            </div>
+
+            <div className="spd-action-row" style={{ justifyContent: 'center', marginTop: 12 }}>
+              <button className="spd-btn spd-btn-accent" onClick={() => handleRestart(state.hero.heroClass)}>
+                ⚔️ Play Again ({classDef.name})
+              </button>
+              <button className="spd-btn" onClick={() => setModal('classSelect')}>
+                🧙 Switch Class
               </button>
               <button className="spd-btn" onClick={() => setModal('journal')}>
                 📖 Journal

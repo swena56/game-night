@@ -51,6 +51,186 @@
   50% { opacity: 1; }
 }
 
+/* Boss Intro Banner & Top Boss Health Bar */
+.spd-boss-intro {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 24;
+  pointer-events: none;
+  text-align: center;
+  padding: 16px 36px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(15, 10, 12, 0.2), rgba(28, 12, 14, 0.94) 20%, rgba(28, 12, 14, 0.94) 80%, rgba(15, 10, 12, 0.2));
+  border-top: 2px solid #facc15;
+  border-bottom: 2px solid #facc15;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+}
+
+.spd-boss-intro-sub {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f87171;
+}
+
+.spd-boss-intro-name {
+  font-size: 28px;
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.95);
+  margin: 4px 0 2px;
+}
+
+.spd-boss-intro-title {
+  font-size: 13px;
+  font-style: italic;
+  color: #e7e5e4;
+}
+
+.spd-boss-bar-wrap {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(380px, 44%);
+  z-index: 16;
+  pointer-events: none;
+  background: rgba(18, 14, 15, 0.92);
+  border: 1.5px solid #ca8a04;
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7);
+}
+
+.spd-boss-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fef08a;
+  margin-bottom: 4px;
+}
+
+.spd-boss-bar-track {
+  height: 10px;
+  background: #1c1917;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid #44403c;
+}
+
+.spd-boss-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #991b1b, #ef4444, #f97316);
+  transition: width 180ms ease;
+}
+
+.spd-boss-bar-fill.shielded {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.spd-boss-bar-fill.pumped {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}
+
+/* Hunger & Low-HP Warnings */
+.spd-low-hp-pulse {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.55) !important;
+}
+
+.spd-hunger-pulse {
+  font-weight: 800;
+  animation: spdBleedPulse 1.3s ease-in-out infinite;
+}
+
+.spd-toast {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.spd-toast-warn {
+  background: rgba(113, 63, 18, 0.94);
+  border: 1.5px solid #facc15;
+  color: #fef08a;
+}
+
+.spd-toast-danger {
+  background: rgba(127, 29, 29, 0.95);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+/* Rich Run Summary Screen */
+.spd-run-summary {
+  width: min(520px, 95%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+
+.spd-summary-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spd-summary-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.spd-summary-cause {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #d6d3d1;
+}
+
+.spd-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.spd-summary-stat {
+  background: #171514;
+  border: 1px solid #443d35;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spd-summary-stat span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #a8a29e;
+}
+
+.spd-summary-stat strong {
+  font-size: 14px;
+  color: #f5f5f4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .spd-floater {
   position: absolute;
   transform: translate(-50%, -50%);

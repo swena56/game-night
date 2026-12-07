@@ -321,6 +321,50 @@ export class DungeonAudio {
     osc.stop(now + 0.16);
   }
 
+  public playHeartbeat(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    // Double-beat "lub-dub" low pulse
+    [0, 0.18].forEach((offset, i) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(i === 0 ? 74 : 62, t);
+      osc.frequency.exponentialRampToValueAtTime(34, t + 0.12);
+      gain.gain.setValueAtTime((i === 0 ? 0.2 : 0.14) * vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
+  public playBossIntro(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(750, now);
+    filter.connect(ctx.destination);
+    [73.42, 110.0, 146.83].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.09 * vol, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+      osc.connect(gain).connect(filter);
+      osc.start(now);
+      osc.stop(now + 0.9);
+    });
+  }
+
   public playDeath(isHero = false): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
