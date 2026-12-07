@@ -382,6 +382,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     const audio = new DungeonAudio();
     audio.startAmbience();
+    audio.startMusic();
     audioRef.current = audio;
 
     loadRunHistory().then(setHistory).catch(() => {});
@@ -721,6 +722,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     audioRef.current?.setSettings({
       muted,
       sfxVolume: prefs.sfxVolume,
+      musicVolume: prefs.musicVolume,
       ambienceVolume: prefs.ambienceVolume,
       uiVolume: prefs.uiVolume,
     });
@@ -774,11 +776,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearInterval(id);
   }, [modal, syncAndSave]);
 
-  // Auto-scroll combat log to latest entry
+  // Auto-scroll combat log & sync regional background music
   useEffect(() => {
     if (logBoxRef.current) {
       logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
     }
+    const r = engineRef.current?.getFloor().region;
+    if (r) audioRef.current?.setRegion(r);
   }, [tick]);
 
   const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[]) => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { TileType, type DungeonFloor, type RegionId, type SimEvent } from '../core/types';
+import { TileType, type DungeonFloor, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META } from '../core/content';
 import type { GameEngine } from '../core/engine';
@@ -422,6 +422,13 @@ export class DungeonRenderer {
         pos.targetZ = ally.y;
       }
       vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
+      if (vis.statusRing) {
+        const col = this.getPrimaryStatusColor(ally.statuses);
+        vis.statusRing.visible = col !== null && !ally.downed;
+        if (col !== null) {
+          (vis.statusRing.material as THREE.MeshBasicMaterial).color.setHex(col);
+        }
+      }
     }
 
     for (const [id, vis] of this.allyVisuals.entries()) {
@@ -1256,6 +1263,15 @@ export class DungeonRenderer {
       heroPos.targetZ = hero.y;
     }
 
+    // Hero status halo ring
+    if (this.heroVisual.statusRing) {
+      const heroStatusCol = this.getPrimaryStatusColor(hero.statuses);
+      this.heroVisual.statusRing.visible = heroStatusCol !== null;
+      if (heroStatusCol !== null) {
+        (this.heroVisual.statusRing.material as THREE.MeshBasicMaterial).color.setHex(heroStatusCol);
+      }
+    }
+
     // Enemies
     const activeIds = new Set<string>();
     for (const e of floor.enemies) {
@@ -1297,6 +1313,20 @@ export class DungeonRenderer {
         const mat = vis.telegraphRing.material as THREE.MeshBasicMaterial;
         mat.color.setHex(e.pumpedUp >= 2 ? 0xef4444 : 0x39ff14);
       }
+
+      // Enemy status halo ring
+      if (vis.statusRing) {
+        const stCol = this.getPrimaryStatusColor(e.statuses);
+        vis.statusRing.visible = stCol !== null;
+        if (stCol !== null) {
+          (vis.statusRing.material as THREE.MeshBasicMaterial).color.setHex(stCol);
+        }
+      }
+
+      // Enemy sleeping zZ sprite
+      if (vis.sleepSprite) {
+        vis.sleepSprite.visible = e.aiState === 'sleeping';
+      }
     }
 
     // Remove dead enemies
@@ -1307,6 +1337,31 @@ export class DungeonRenderer {
         this.actorPositions.delete(id);
       }
     }
+  }
+
+  private getPrimaryStatusColor(statuses: StatusEffect[]): number | null {
+    if (!statuses || statuses.length === 0) return null;
+    for (const s of statuses) {
+      if (s.kind === 'burning') return 0xf97316;
+    }
+    for (const s of statuses) {
+      if (s.kind === 'poison' || s.kind === 'corrosion') return 0x4ade80;
+    }
+    for (const s of statuses) {
+      if (s.kind === 'paralysis') return 0xeab308;
+    }
+    for (const s of statuses) {
+      if (s.kind === 'slow' || s.kind === 'crippled') return 0x38bdf8;
+    }
+    for (const s of statuses) {
+      if (s.kind === 'terror' || s.kind === 'vulnerable' || s.kind === 'blindness' || s.kind === 'weakness' || s.kind === 'bleeding') {
+        return 0xa855f7;
+      }
+    }
+    for (const s of statuses) {
+      if (s.kind === 'invisibility' || s.kind === 'levitation') return 0x93c5fd;
+    }
+    return 0x22c55e;
   }
 
   private loop = (now: number): void => {
@@ -1352,6 +1407,39 @@ export class DungeonRenderer {
 
       vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
       vis.body.position.y = bob;
+
+      // Articulated leg walk cycle
+      if (vis.leftLeg && vis.rightLeg) {
+        if (moving) {
+          const swing = Math.sin(this.elapsed * 16) * 0.45;
+          vis.leftLeg.rotation.x = swing;
+          vis.rightLeg.rotation.x = -swing;
+        } else {
+          const damp = Math.max(0, 1 - dt * 12);
+          vis.leftLeg.rotation.x *= damp;
+          vis.rightLeg.rotation.x *= damp;
+        }
+      }
+
+      // Articulated weapon swing during attack lunge
+      if (vis.weaponPivot) {
+        if (vis.lunge.t > 0) {
+          vis.weaponPivot.rotation.x = Math.sin(vis.lunge.t * Math.PI) * 1.35;
+        } else {
+          vis.weaponPivot.rotation.x *= Math.max(0, 1 - dt * 14);
+        }
+      }
+
+      // Status halo ring gentle pulse
+      if (vis.statusRing && vis.statusRing.visible) {
+        const sp = 1 + Math.sin(this.elapsed * 5.5) * 0.08;
+        vis.statusRing.scale.setScalar(sp);
+      }
+
+      // Sleeping zZ sprite gentle float
+      if (vis.sleepSprite && vis.sleepSprite.visible) {
+        vis.sleepSprite.position.y = 1.02 + Math.sin(this.elapsed * 2.6 + pos.curX) * 0.08;
+      }
 
       // Crisp hit-flash scale punch when struck
       if (vis.hitFlash > 0) {

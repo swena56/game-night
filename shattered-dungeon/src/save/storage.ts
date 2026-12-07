@@ -132,6 +132,7 @@ export interface UserPreferences {
   gfxQuality: 'low' | 'medium' | 'high';
   animMode: 'normal' | 'fast' | 'instant';
   sfxVolume: number;
+  musicVolume: number;
   ambienceVolume: number;
   uiVolume: number;
   showDpad: boolean;
@@ -141,6 +142,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   gfxQuality: 'high',
   animMode: 'normal',
   sfxVolume: 0.6,
+  musicVolume: 0.25,
   ambienceVolume: 0.3,
   uiVolume: 0.5,
   showDpad: false,

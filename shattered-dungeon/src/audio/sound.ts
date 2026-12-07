@@ -1,23 +1,82 @@
+import type { RegionId } from '../core/types';
+
 /**
- * Procedural Web Audio soundscape & SFX synthesizer (100% offline, zero external files).
- * Supports separate volume controls for SFX, Ambience, and UI.
+ * Procedural Web Audio soundscape, regional music & SFX synthesizer (100% offline, zero external files).
+ * Supports separate volume controls for SFX, Music, Ambience, and UI.
  */
 export interface AudioSettings {
   muted: boolean;
   sfxVolume: number;      // 0..1
+  musicVolume: number;    // 0..1
   ambienceVolume: number; // 0..1
   uiVolume: number;       // 0..1
 }
+
+interface RegionMusicTheme {
+  scale: number[];
+  pattern: number[];
+  tempoMs: number;
+  wave: OscillatorType;
+  bassHz: number;
+  cutoffHz: number;
+}
+
+const REGION_MUSIC: Record<RegionId, RegionMusicTheme> = {
+  sewers: {
+    scale: [293.66, 329.63, 349.23, 440.0, 523.25, 587.33], // D minor
+    pattern: [0, 2, 3, -1, 4, 3, 2, -1, 0, 3, 5, -1, 4, 2, 1, -1],
+    tempoMs: 780,
+    wave: 'sine',
+    bassHz: 73.42,
+    cutoffHz: 1600,
+  },
+  prison: {
+    scale: [261.63, 293.66, 311.13, 392.0, 440.0, 466.16], // C dorian
+    pattern: [0, -1, 2, 3, 2, -1, 5, 3, 0, 1, 2, -1, 4, 3, 1, -1],
+    tempoMs: 720,
+    wave: 'triangle',
+    bassHz: 65.41,
+    cutoffHz: 1400,
+  },
+  caves: {
+    scale: [329.63, 349.23, 392.0, 440.0, 493.88, 523.25], // E phrygian
+    pattern: [0, 1, -1, 4, 3, -1, 2, 1, 0, -1, 5, 4, -1, 3, 1, -1],
+    tempoMs: 860,
+    wave: 'sine',
+    bassHz: 82.41,
+    cutoffHz: 1300,
+  },
+  metropolis: {
+    scale: [220.0, 246.94, 261.63, 329.63, 349.23, 415.3], // A harmonic minor
+    pattern: [0, 2, 3, 5, 4, 3, 2, -1, 0, 3, 4, 5, 3, 2, 1, -1],
+    tempoMs: 680,
+    wave: 'triangle',
+    bassHz: 110.0,
+    cutoffHz: 1700,
+  },
+  halls: {
+    scale: [185.0, 196.0, 220.0, 246.94, 261.63, 311.13], // F# dark ominous
+    pattern: [0, 1, -1, 4, 0, -1, 5, 4, 2, 1, -1, 3, 1, -1, 0, -1],
+    tempoMs: 640,
+    wave: 'sawtooth',
+    bassHz: 92.5,
+    cutoffHz: 850,
+  },
+};
 
 export class DungeonAudio {
   private ctx: AudioContext | null = null;
   private settings: AudioSettings = {
     muted: false,
     sfxVolume: 0.6,
+    musicVolume: 0.25,
     ambienceVolume: 0.3,
     uiVolume: 0.5,
   };
   private ambTimer: number | null = null;
+  private musicTimer: number | null = null;
+  private region: RegionId = 'sewers';
+  private musicStep = 0;
 
   public setSettings(partial: Partial<AudioSettings>): void {
     this.settings = { ...this.settings, ...partial };
@@ -54,6 +113,76 @@ export class DungeonAudio {
       window.clearInterval(this.ambTimer);
       this.ambTimer = null;
     }
+  }
+
+  public setRegion(region: RegionId): void {
+    if (this.region === region) return;
+    this.region = region;
+    this.musicStep = 0;
+    if (this.musicTimer !== null) {
+      this.stopMusic();
+      this.startMusic();
+    }
+  }
+
+  public startMusic(): void {
+    if (this.musicTimer !== null || typeof window === 'undefined') return;
+    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+    this.musicTimer = window.setInterval(() => {
+      this.playMusicStep();
+    }, theme.tempoMs);
+  }
+
+  public stopMusic(): void {
+    if (this.musicTimer !== null) {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  private playMusicStep(): void {
+    if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
+    // Wait until a user gesture has unlocked AudioContext so we never trigger autoplay warnings
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+    const step = this.musicStep % theme.pattern.length;
+    this.musicStep++;
+
+    const now = ctx.currentTime;
+    const noteIdx = theme.pattern[step];
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(theme.cutoffHz, now);
+    filter.connect(ctx.destination);
+
+    // Subtle bass drone on bar downbeats
+    if (step % 8 === 0) {
+      const bass = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(theme.bassHz, now);
+      bGain.gain.setValueAtTime(0.0001, now);
+      bGain.gain.linearRampToValueAtTime(0.08 * this.settings.musicVolume, now + 0.25);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      bass.connect(bGain).connect(filter);
+      bass.start(now);
+      bass.stop(now + 2.45);
+    }
+
+    if (noteIdx < 0) return;
+    const freq = theme.scale[noteIdx % theme.scale.length];
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = theme.wave;
+    osc.frequency.setValueAtTime(freq, now);
+    const dur = (theme.tempoMs / 1000) * 1.45;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.065 * this.settings.musicVolume, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain).connect(filter);
+    osc.start(now);
+    osc.stop(now + dur + 0.04);
   }
 
   private playDrip(): void {
@@ -215,6 +344,7 @@ export class DungeonAudio {
 
   public dispose(): void {
     this.stopAmbience();
+    this.stopMusic();
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

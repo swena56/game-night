@@ -5,13 +5,34 @@ export interface ActorVisual {
   root: THREE.Group;
   body: THREE.Group;
   shadow: THREE.Mesh;
+  leftLeg?: THREE.Object3D;
+  rightLeg?: THREE.Object3D;
+  weaponPivot?: THREE.Object3D;
   hpBarBg?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
   telegraphRing?: THREE.Mesh;
+  statusRing?: THREE.Mesh;
+  sleepSprite?: THREE.Sprite;
   hitFlash: number;
   lunge: { dx: number; dz: number; t: number };
   baseScale: number;
   kind: string;
+}
+
+let cachedSleepTex: THREE.CanvasTexture | null = null;
+function getSleepSpriteTexture(): THREE.CanvasTexture {
+  if (cachedSleepTex) return cachedSleepTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#93c5fd';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('zZ', 32, 34);
+  cachedSleepTex = new THREE.CanvasTexture(c);
+  return cachedSleepTex;
 }
 
 const sharedShadowGeo = new THREE.CircleGeometry(0.36, 16);
@@ -74,40 +95,47 @@ export function createHeroModel(heroClass: HeroClass = 'warrior'): ActorVisual {
   head.position.set(0, 0.72, 0);
   body.add(legL, legR, torso, head);
 
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0.28, 0.44, 0.1);
+  body.add(weaponPivot);
+
   if (heroClass === 'warrior') {
     const helm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.3), primaryMat);
     helm.position.set(0, 0.82, 0);
     const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.26), secMat);
     crest.position.set(0, 0.94, 0);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.46, 0.08), steelMat);
-    blade.position.set(0.28, 0.56, 0.14);
+    blade.position.set(0, 0.16, 0.04);
     blade.rotation.x = 0.55;
+    weaponPivot.add(blade);
     const shield = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.28), primaryMat);
     shield.position.set(-0.26, 0.42, 0.06);
     const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), accentMat);
     seal.position.set(-0.31, 0.42, 0.06);
-    body.add(helm, crest, blade, shield, seal);
+    body.add(helm, crest, shield, seal);
   } else if (heroClass === 'mage') {
     const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.05, 8), primaryMat);
     hatBrim.position.set(0, 0.84, 0);
     const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.36, 8), primaryMat);
     hatCone.position.set(0, 1.04, 0);
     const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 6), new THREE.MeshStandardMaterial({ color: 0x6b4423 }));
-    staff.position.set(0.28, 0.48, 0.08);
+    staff.position.set(0, 0.04, 0);
     const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), accentMat);
-    orb.position.set(0.28, 0.94, 0.08);
-    body.add(hatBrim, hatCone, staff, orb);
+    orb.position.set(0, 0.5, 0);
+    weaponPivot.add(staff, orb);
+    body.add(hatBrim, hatCone);
   } else if (heroClass === 'rogue') {
     const hood = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, 0.32), primaryMat);
     hood.position.set(0, 0.76, -0.02);
     const cape = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.08), secMat);
     cape.position.set(0, 0.4, -0.17);
     const daggerR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.06), steelMat);
-    daggerR.position.set(0.26, 0.42, 0.14);
+    daggerR.position.set(0, 0.02, 0.06);
     daggerR.rotation.x = 0.8;
+    weaponPivot.add(daggerR);
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), accentMat);
     gem.position.set(0, 0.52, 0.14);
-    body.add(hood, cape, daggerR, gem);
+    body.add(hood, cape, gem);
   } else if (heroClass === 'huntress') {
     const hood = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.24, 0.3), primaryMat);
     hood.position.set(0, 0.78, -0.02);
@@ -125,9 +153,10 @@ export function createHeroModel(heroClass: HeroClass = 'warrior'): ActorVisual {
     feather.position.set(-0.14, 0.98, -0.04);
     feather.rotation.z = 0.3;
     const rapier = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.56, 0.04), steelMat);
-    rapier.position.set(0.28, 0.5, 0.18);
+    rapier.position.set(0, 0.1, 0.08);
     rapier.rotation.x = 0.75;
-    body.add(cap, feather, rapier);
+    weaponPivot.add(rapier);
+    body.add(cap, feather);
   } else {
     // Cleric
     const mitre = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.3, 4), primaryMat);
@@ -135,19 +164,33 @@ export function createHeroModel(heroClass: HeroClass = 'warrior'): ActorVisual {
     const tome = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.06), accentMat);
     tome.position.set(-0.26, 0.44, 0.12);
     const cudgel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.03, 0.45, 6), secMat);
-    cudgel.position.set(0.26, 0.48, 0.12);
+    cudgel.position.set(0, 0.08, 0.04);
     cudgel.rotation.x = 0.55;
-    body.add(mitre, tome, cudgel);
+    weaponPivot.add(cudgel);
+    body.add(mitre, tome);
   }
+
+  const statusRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 0.4, 18),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
+  );
+  statusRing.rotation.x = -Math.PI / 2;
+  statusRing.position.y = 0.045;
+  statusRing.visible = false;
+  root.add(statusRing);
 
   return {
     root,
     body,
     shadow,
+    leftLeg: legL,
+    rightLeg: legR,
+    weaponPivot,
+    statusRing,
     hitFlash: 0,
     lunge: { dx: 0, dz: 0, t: 0 },
     baseScale: 1,
-    kind: 'hero',
+    kind: heroClass,
   };
 }
 
@@ -335,6 +378,23 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     root.add(telegraphRing);
   }
 
+  const statusRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 0.4, 16),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
+  );
+  statusRing.rotation.x = -Math.PI / 2;
+  statusRing.position.y = 0.045;
+  statusRing.visible = false;
+  root.add(statusRing);
+
+  const sleepSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: getSleepSpriteTexture(), transparent: true, opacity: 0.88, depthTest: false })
+  );
+  sleepSprite.position.set(0.22, enemy.isBoss ? 1.5 : 1.05, 0);
+  sleepSprite.scale.set(0.38, 0.38, 1);
+  sleepSprite.visible = enemy.aiState === 'sleeping';
+  root.add(sleepSprite);
+
   return {
     root,
     body,
@@ -342,6 +402,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     hpBarBg,
     hpBarFill,
     telegraphRing,
+    statusRing,
+    sleepSprite,
     hitFlash: 0,
     lunge: { dx: 0, dz: 0, t: 0 },
     baseScale: enemy.scale,

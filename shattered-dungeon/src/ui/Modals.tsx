@@ -797,6 +797,10 @@ export const SettingsModal: React.FC<{
             <input type="range" min={0} max={1} step={0.05} value={prefs.sfxVolume} onChange={(e) => set('sfxVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
           <label style={{ fontSize: 12 }}>
+            Music Volume ({Math.round(prefs.musicVolume * 100)}%)
+            <input type="range" min={0} max={1} step={0.05} value={prefs.musicVolume} onChange={(e) => set('musicVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
+          </label>
+          <label style={{ fontSize: 12 }}>
             Ambience Volume ({Math.round(prefs.ambienceVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.ambienceVolume} onChange={(e) => set('ambienceVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
