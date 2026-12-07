@@ -23,10 +23,23 @@ export interface ActorVisual {
   silhouetteMesh?: THREE.Mesh;
   upgradeGlow?: THREE.Mesh;
   hitFlash: number;
-  lunge: { dx: number; dz: number; t: number };
+  lunge: { dx: number; dz: number; t: number; style?: AttackStyle; speed?: number };
+  /** Defender reaction (#2584 item 8): lean away from the blow; a crit staggers longer. */
+  flinch?: { dx: number; dz: number; t: number; speed: number };
   baseScale: number;
   kind: string;
 }
+
+/** Attack moves per weapon family (#2584 item 8); enemies use 'lunge'. */
+export type AttackStyle = 'lunge' | 'arc' | 'thrust' | 'smash' | 'jab2' | 'draw' | 'flick';
+
+/** Shared easing for every attack/flinch timing, so moves feel like one family. */
+export const Ease = {
+  outCubic: (t: number) => 1 - Math.pow(1 - t, 3),
+  inOutSine: (t: number) => -(Math.cos(Math.PI * t) - 1) / 2,
+  /** 0 → 1 → 0 over t in [0, 1], peaking at `peak` */
+  pulse: (t: number, peak = 0.35) => (t < peak ? Ease.outCubic(t / peak) : 1 - Ease.inOutSine((t - peak) / (1 - peak))),
+};
 
 let cachedSleepTex: THREE.CanvasTexture | null = null;
 function getSleepSpriteTexture(): THREE.CanvasTexture {
@@ -85,7 +98,7 @@ function makeShadow(radius = 1): THREE.Mesh {
 }
 
 /**
- * Stylized low-poly 3D Hero models for all 6 classes (Bulwark, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer).
+ * Stylized low-poly 3D Hero models for all 6 classes (Vanguard, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer).
  */
 export function createHeroModel(
   heroClass: HeroClass = 'warrior',

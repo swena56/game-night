@@ -142,6 +142,10 @@ export interface UserPreferences {
   heroTint: string;
   /** Skip the 'are you sure?' step before traps, lava and unknown potions next to a foe (#2585). */
   skipConfirms: boolean;
+  /** Camera view (#2584): classic angled, top-down, or close low tilt. */
+  cameraMode: 'classic' | 'topdown' | 'close';
+  /** Per-region colour grade on the 3D view (#2584). */
+  colorGrade: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -157,6 +161,8 @@ export const DEFAULT_PREFS: UserPreferences = {
   largeText: false,
   heroTint: 'default',
   skipConfirms: false,
+  cameraMode: 'classic',
+  colorGrade: true,
 };
 
 export function loadPrefs(): UserPreferences {

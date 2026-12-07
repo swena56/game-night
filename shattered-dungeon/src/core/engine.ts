@@ -1408,12 +1408,12 @@ export class GameEngine {
       return false;
     }
 
-    // Transfer Bulwark's Aegis Sigil when swapping armor!
+    // Transfer Vanguard's Aegis Sigil when swapping armor!
     if (slot === 'armor' && current?.hasSeal) {
       current.hasSeal = false;
       item.hasSeal = true;
       if (item.level === 0 && current.level > 0) {
-        // Broken seal carries up to +1 upgrade on Bulwark
+        // The Aegis Sigil carries up to +1 upgrade on Vanguard
         item.level = Math.max(item.level, 1);
       }
       this.addLog('You transfer your Aegis Sigil onto the new armor.', 'positive');
@@ -3640,7 +3640,7 @@ export class GameEngine {
       }
     }
 
-    // Bulwark Aegis Sigil shield recharge
+    // Vanguard Aegis Sigil shield recharge
     if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
       hero.shieldRegenAccum += 1;
       if (hero.shieldRegenAccum >= 12) {

@@ -100,6 +100,23 @@ type TargetMode =
   | { kind: 'zap'; itemId: string }
   | { kind: 'duelist' };
 
+/**
+ * Region colour grade on the 3D view (#2584 item 7), as a CSS filter so it works on every graphics preset:
+ * murky green Cisterns, cold steel Gaol, teal-violet Warren, gold Underhold, ember-red Sanctum. Below 25% HP the
+ * view also loses colour, a second danger signal next to the red vignette.
+ */
+function gradeFilter(region: string, lowHp: boolean): string {
+  const grades: Record<string, string> = {
+    sewers: 'sepia(0.14) hue-rotate(38deg) saturate(1.05)',
+    prison: 'sepia(0.1) hue-rotate(175deg) saturate(0.8) contrast(1.04)',
+    caves: 'sepia(0.08) hue-rotate(205deg) saturate(1.15)',
+    metropolis: 'sepia(0.2) saturate(1.18) brightness(1.03)',
+    halls: 'sepia(0.16) hue-rotate(-18deg) saturate(1.22) contrast(1.06)',
+  };
+  const base = grades[region] ?? '';
+  return `${base}${lowHp ? ' grayscale(0.45)' : ''}`.trim() || 'none';
+}
+
 export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   seed,
   difficulty,
@@ -156,6 +173,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
   // the tip card above it, and on small screens the minimap folds into a button.
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const photoModeRef = useRef(false);
   const hudBottomRef = useRef<HTMLDivElement | null>(null);
   const layoutObserverRef = useRef<ResizeObserver | null>(null);
   const [rootSize, setRootSize] = useState<{ w: number; h: number }>({ w: 1280, h: 800 });
@@ -595,6 +613,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       });
       rendererRef.current = renderer;
       renderer.setReduceMotion(prefs.reduceMotion);
+      renderer.setCameraMode(prefs.cameraMode ?? 'classic');
     }
 
     forceRefresh();
@@ -779,7 +798,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const eng = engineRef.current;
       if (!eng) return;
 
+      if (photoModeRef.current && e.key !== 'Escape') return;
       if (e.key === 'Escape') {
+        if (photoModeRef.current) {
+          setPhotoModeOn(false);
+          return;
+        }
         if (tipOpenRef.current) {
           setTipIndex(-1);
           try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
@@ -937,6 +961,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
+    rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
     audioRef.current?.setSettings({
       muted,
       sfxVolume: prefs.sfxVolume,
@@ -1149,6 +1174,38 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const hero = state?.hero;
   const classDef = hero ? HERO_CLASS_DEFS[hero.heroClass] : HERO_CLASS_DEFS.warrior;
   const floor = eng?.getFloor();
+  // Photo mode (#2584 item 11)
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoTilt, setPhotoTilt] = useState(45);
+  photoModeRef.current = photoMode;
+  const setPhotoModeOn = useCallback(
+    (on: boolean) => {
+      setPhotoMode(on);
+      if (on) {
+        stopAutoWalk();
+        setMenuOpen(false);
+        setModal('none');
+      }
+      rendererRef.current?.setPhotoMode(on, photoTilt / 100);
+    },
+    [photoTilt, stopAutoWalk]
+  );
+  const savePhoto = useCallback(() => {
+    const st = engineRef.current?.state;
+    const r = rendererRef.current;
+    if (!st || !r) return;
+    const cls = HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? st.hero.heroClass;
+    const caption = `Shattered Dungeon · Seed ${st.config.seed} · Floor ${st.currentDepth} · ${cls} Lv ${st.hero.level}`;
+    const fl = engineRef.current?.getFloor();
+    const url = r.capturePng(caption, prefs.colorGrade !== false && fl ? gradeFilter(fl.region, false) : 'none');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shattered-${st.config.seed}-F${st.currentDepth}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }, [prefs.colorGrade]);
+
   const regionMeta = floor ? REGION_META[floor.region] : REGION_META.sewers;
   const heroTile = floor && hero ? getTile(floor, hero.x, hero.y) : null;
   const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
@@ -1242,13 +1299,42 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
       }}
     >
-      <div ref={viewportRef} className="spd-viewport" />
+      <div
+        ref={viewportRef}
+        className="spd-viewport"
+        style={prefs.colorGrade !== false && floor ? { filter: gradeFilter(floor.region, isLowHp) } : undefined}
+      />
+      {/* soft edge vignette so wall height and the lit centre read (#2584 item 6) */}
+      <div className="spd-view-vignette" aria-hidden="true" />
+
+      {/* Photo mode (#2584 item 11): HUD hidden, free tilt, save a stamped PNG */}
+      {photoMode && (
+        <div className="spd-photo-bar spd-card">
+          <span className="spd-hint-line">📸 Photo mode: drag to rotate, scroll/pinch to zoom</span>
+          <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            Tilt
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={photoTilt}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setPhotoTilt(v);
+                rendererRef.current?.setPhotoMode(true, v / 100);
+              }}
+            />
+          </label>
+          <button className="spd-btn spd-btn-accent" onClick={savePhoto}>💾 Save PNG</button>
+          <button className="spd-btn" onClick={() => setPhotoModeOn(false)}>✕ Exit</button>
+        </div>
+      )}
 
       {/* Crimson edge vignette when bleeding, critically low HP, or slain */}
       {(isBleeding || isLowHp || isDead) && (
@@ -1906,6 +1992,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
+                  <button className="spd-btn" onClick={() => setPhotoModeOn(true)}>
+                    📸 Photo Mode
+                  </button>
                   {!coopState && (
                     <button
                       className="spd-btn"

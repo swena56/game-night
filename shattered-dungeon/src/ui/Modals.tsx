@@ -1581,6 +1581,24 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
           <div>
+            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Camera</div>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              {([
+                ['classic', 'Classic'],
+                ['topdown', 'Top-down'],
+                ['close', 'Close 3/4'],
+              ] as const).map(([m, label]) => (
+                <button key={m} className={`spd-btn ${(prefs.cameraMode ?? 'classic') === m ? 'spd-btn-accent' : ''}`} onClick={() => set('cameraMode', m)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.colorGrade !== false} onChange={(e) => set('colorGrade', e.target.checked)} />
+            Region colour grading (each region gets its own mood; the view greys out at low HP)
+          </label>
+          <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Animation Speed</div>
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               {(['normal', 'fast', 'instant'] as const).map((m) => (

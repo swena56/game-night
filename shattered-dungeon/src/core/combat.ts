@@ -261,7 +261,7 @@ export function resolveHeroAttack(
 }
 
 /**
- * Enemy attack against the hero (includes Bulwark Aegis Sigil shield & armor DR).
+ * Enemy attack against the hero (includes Vanguard Aegis Sigil shield & armor DR).
  */
 export function resolveEnemyAttack(
   enemy: Enemy,
@@ -316,7 +316,7 @@ export function resolveEnemyAttack(
     dmg = Math.round(dmg * 1.33);
   }
 
-  // Absorb with Bulwark Aegis Sigil shield first
+  // Absorb with Vanguard Aegis Sigil shield first
   let blockedByShield = 0;
   if (hero.shield > 0 && dmg > 0) {
     blockedByShield = Math.min(hero.shield, dmg);

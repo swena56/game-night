@@ -177,7 +177,7 @@ export interface Item {
   glyph?: ArmorGlyph;
   charges?: number;
   maxCharges?: number;
-  hasSeal?: boolean;      // Bulwark's Aegis Sigil affixed to armor
+  hasSeal?: boolean;      // Vanguard's Aegis Sigil affixed to armor
   chargeAccum?: number;   // passive recharge accumulator for wands/artifacts
   imbuedWand?: string;    // Rune Rod imbued wand templateId
   value: number;

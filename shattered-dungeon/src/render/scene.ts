@@ -6,7 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { isOpaque, shadowcastTiles } from '../core/fov';
 import { TileType, type DungeonFloor, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
-import { REGION_META } from '../core/content';
+import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { computeEnemyTelegraphs } from '../core/ai';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -32,8 +32,10 @@ import {
   createStairsMesh,
   createStatueMesh,
   createVaultGateMesh,
+  Ease,
   getAlertSpriteTexture,
   type ActorVisual,
+  type AttackStyle,
 } from './models';
 
 export interface FloatingText {
@@ -160,6 +162,11 @@ export class DungeonRenderer {
   private floorInst: THREE.InstancedMesh | null = null;
   private waterInst: THREE.InstancedMesh | null = null;
   private lavaInst: THREE.InstancedMesh | null = null;
+  /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
+  private shoreInst: THREE.InstancedMesh | null = null;
+  private shoreCoords: { idx: number; lava: boolean; m: THREE.Matrix4 }[] = [];
+  private shoreTex: THREE.CanvasTexture | null = null;
+  private hiddenMatrix = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
   private wallCoords: { x: number; y: number; idx: number }[] = [];
   private wallScales: Float32Array = new Float32Array(0);
   private floorCoords: { x: number; y: number; idx: number }[] = [];
@@ -199,6 +206,17 @@ export class DungeonRenderer {
 
   // Camera state
   private frustumSize = 11.5;
+  // Camera modes (#2584 item 6): pitch = elevation angle of the view; the close view also frames tighter
+  private static readonly CAM_MODES = {
+    classic: { pitch: Math.atan2(21, 24), zoom: 1 },
+    topdown: { pitch: 1.4, zoom: 1.08 },
+    close: { pitch: 0.5, zoom: 0.68 },
+  } as const;
+  private camPitch = Math.atan2(21, 24);
+  private camPitchTarget = Math.atan2(21, 24);
+  private camModeZoom = 1;
+  private camModeZoomTarget = 1;
+  private photoMode = false;
   private hudInsetTop = 0;
   private hudInsetBottom = 0;
   private camYaw = Math.PI / 4;
@@ -521,6 +539,52 @@ export class DungeonRenderer {
     this.glowMat.uniforms.uStrength.value = quality === 'high' && !this.isSoftwareRenderer ? 0.55 : 1;
   }
 
+  /** The hero's melee move from the equipped weapon's family (#2584 item 8). */
+  private heroAttackStyle(): AttackStyle {
+    const fam = getWeaponFamilyArt(this.engine.state.hero.equipment.weapon ?? null).family;
+    return fam === 'sword' ? 'arc' : fam === 'spear' ? 'thrust' : fam === 'axe' || fam === 'mace' ? 'smash' : fam === 'dagger' ? 'jab2' : 'lunge';
+  }
+
+  /** Classic (angled), Top-down (clearest on phones) or Close (lower tilt, tighter framing) (#2584 item 6). */
+  public setCameraMode(mode: 'classic' | 'topdown' | 'close'): void {
+    const m = DungeonRenderer.CAM_MODES[mode] ?? DungeonRenderer.CAM_MODES.classic;
+    this.camMode = mode;
+    if (!this.photoMode) this.camPitchTarget = m.pitch;
+    this.camModeZoomTarget = m.zoom;
+  }
+  private camMode: 'classic' | 'topdown' | 'close' = 'classic';
+
+  /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
+  public setPhotoMode(on: boolean, tilt = 0.5): void {
+    this.photoMode = on;
+    this.camPitchTarget = on ? 0.3 + Math.max(0, Math.min(1, tilt)) * 1.1 : DungeonRenderer.CAM_MODES[this.camMode].pitch;
+  }
+
+  /** Render a frame now and return it as a PNG data URL with a caption strip (seed · floor · class). */
+  public capturePng(caption: string, filter = 'none'): string {
+    if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+    const src = this.renderer.domElement;
+    const out = document.createElement('canvas');
+    out.width = src.width;
+    out.height = src.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return src.toDataURL('image/png');
+    ctx.filter = filter; // the same region grade the player sees on screen
+    ctx.drawImage(src, 0, 0);
+    ctx.filter = 'none';
+    const pad = Math.round(out.height * 0.018);
+    const fontPx = Math.max(12, Math.round(out.height * 0.026));
+    ctx.font = `700 ${fontPx}px system-ui, sans-serif`;
+    const tw = ctx.measureText(caption).width;
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.62)';
+    ctx.fillRect(pad, out.height - fontPx - pad * 3, tw + pad * 2, fontPx + pad * 2);
+    ctx.fillStyle = '#f5e6c8';
+    ctx.textBaseline = 'top';
+    ctx.fillText(caption, pad * 2, out.height - fontPx - pad * 2);
+    return out.toDataURL('image/png');
+  }
+
   /**
    * RenderPass + bloom + OutputPass. RenderPass draws into a linear render target, so without the OutputPass the
    * renderer's ACES tone mapping, exposure and sRGB conversion were skipped and High looked darker than Medium (#2584).
@@ -840,10 +904,11 @@ export class DungeonRenderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    this.camera.left = (-this.frustumSize * aspect) / 2;
-    this.camera.right = (this.frustumSize * aspect) / 2;
-    this.camera.top = this.frustumSize / 2;
-    this.camera.bottom = -this.frustumSize / 2;
+    const fs = this.frustumSize * this.camModeZoom;
+    this.camera.left = (-fs * aspect) / 2;
+    this.camera.right = (fs * aspect) / 2;
+    this.camera.top = fs / 2;
+    this.camera.bottom = -fs / 2;
     // shift the picture so the camera's target (the hero) lands mid-way between the top and bottom HUD
     const offY = Math.max(-h * 0.15, Math.min(h * 0.15, (this.hudInsetBottom - this.hudInsetTop) / 2));
     if (Math.abs(offY) >= 2) this.camera.setViewOffset(w, h, 0, Math.round(offY), w, h);
@@ -905,7 +970,7 @@ export class DungeonRenderer {
         return;
       }
       if (this.dragging === 'pan') {
-        const scale = this.frustumSize / Math.max(1, dom.clientHeight);
+        const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, dom.clientHeight);
         const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
         const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
         this.panOffset.addScaledVector(right, -dx * scale);
@@ -990,7 +1055,14 @@ export class DungeonRenderer {
           const dx = defender.root.position.x - attacker.root.position.x;
           const dz = defender.root.position.z - attacker.root.position.z;
           const len = Math.hypot(dx, dz) || 1;
-          attacker.lunge = { dx: (dx / len) * 0.35, dz: (dz / len) * 0.35, t: 1 };
+          // a move per weapon family for the hero; enemies lunge (#2584 item 8)
+          const style = ev.attackerId === 'hero' ? this.heroAttackStyle() : 'lunge';
+          const reach = style === 'thrust' ? 0.5 : style === 'smash' ? 0.18 : style === 'jab2' ? 0.24 : style === 'arc' ? 0.26 : 0.35;
+          const speed = style === 'smash' ? 4.2 : style === 'thrust' ? 7.5 : style === 'jab2' ? 5 : 6;
+          attacker.lunge = { dx: (dx / len) * reach, dz: (dz / len) * reach, t: 1, style, speed };
+          if (ev.hit) {
+            defender.flinch = { dx: (dx / len) * (ev.crit ? 0.2 : 0.11), dz: (dz / len) * (ev.crit ? 0.2 : 0.11), t: 1, speed: ev.crit ? 2.6 : 5 };
+          }
           // Spawn melee crescent slash VFX
           const slash = createSlashArcMesh(ev.crit || ev.surprise ? 0xfacc15 : ev.defenderId === 'hero' ? 0xf87171 : 0xe2e8f0);
           slash.position.set(
@@ -1089,6 +1161,14 @@ export class DungeonRenderer {
         }
         break;
       case 'projectile': {
+        // the hero draws a bow (arrows) or flicks a wand (bolts and magic) when firing (#2584 item 8)
+        const hero = this.engine.state.hero;
+        if (ev.fromX === hero.x && ev.fromY === hero.y && (ev.toX !== hero.x || ev.toY !== hero.y)) {
+          const ddx = ev.toX - ev.fromX;
+          const ddz = ev.toY - ev.fromY;
+          const l = Math.hypot(ddx, ddz) || 1;
+          this.heroVisual.lunge = { dx: (ddx / l) * 0.16, dz: (ddz / l) * 0.16, t: 1, style: ev.style === 'arrow' ? 'draw' : 'flick', speed: 5 };
+        }
         const colHex = new THREE.Color(ev.color).getHex();
         const isElongated = ev.style === 'arrow' || ev.style === 'bolt' || ev.style === 'lightning';
         const geo = isElongated
@@ -1463,6 +1543,63 @@ export class DungeonRenderer {
       this.lavaInst = null;
     }
 
+    // Shorelines: a 4-neighbour mask picks the edges of each liquid tile that meet dry ground (#2584 item 9)
+    this.shoreCoords = [];
+    this.shoreInst = null;
+    const liquid = (t: TileType) => t === TileType.Water || t === TileType.Lava;
+    const shoreMats: THREE.Matrix4[] = [];
+    for (const { x, y, idx } of [...this.waterCoords, ...this.lavaCoords]) {
+      const isLava = floor.tiles[idx].type === TileType.Lava;
+      for (const d of [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ] as const) {
+        const nx = x + d[0];
+        const ny = y + d[1];
+        if (nx < 0 || ny < 0 || nx >= floor.width || ny >= floor.height) continue;
+        const nt = floor.tiles[ny * floor.width + nx].type;
+        if (liquid(nt) || nt === TileType.Wall || nt === TileType.Void) continue;
+        this.tmpObj.position.set(x + d[0] * 0.37, -0.012, y + d[1] * 0.37);
+        this.tmpObj.rotation.set(0, Math.atan2(d[0], d[1]), 0);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        shoreMats.push(this.tmpObj.matrix.clone());
+        this.shoreCoords.push({ idx, lava: isLava, m: shoreMats[shoreMats.length - 1] });
+      }
+    }
+    this.tmpObj.rotation.set(0, 0, 0);
+    if (shoreMats.length > 0) {
+      if (!this.shoreTex) {
+        // opaque at the shore, fading out toward open liquid
+        const c = document.createElement('canvas');
+        c.width = 4;
+        c.height = 32;
+        const g = c.getContext('2d')!;
+        const grad = g.createLinearGradient(0, 0, 0, 32);
+        // alphaMap reads the green channel, so the fade is drawn black → white (not with alpha)
+        grad.addColorStop(0, '#000');
+        grad.addColorStop(0.6, '#666');
+        grad.addColorStop(1, '#fff');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 4, 32);
+        this.shoreTex = new THREE.CanvasTexture(c);
+      }
+      const geo = new THREE.PlaneGeometry(1, 0.26);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: this.shoreTex, transparent: true, depthWrite: false });
+      this.shoreInst = new THREE.InstancedMesh(geo, mat, shoreMats.length);
+      // colours exist before the first draw, so the shader is built with per-instance colour
+      const black = new THREE.Color(0, 0, 0);
+      shoreMats.forEach((m, i) => {
+        this.shoreInst!.setMatrixAt(i, this.hiddenMatrix);
+        this.shoreInst!.setColorAt(i, black);
+      });
+      this.shoreInst.renderOrder = 2;
+      this.worldGroup.add(this.shoreInst);
+    }
+
     // Wall torches with iron sconce & flickering flame (hidden until explored!)
     const torchGeo = new THREE.CylinderGeometry(0.035, 0.025, 0.3, 6);
     const torchMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.85 });
@@ -1530,13 +1667,18 @@ export class DungeonRenderer {
    */
   private leakShade(floor: DungeonFloor, idx: number, x: number, y: number, heroX: number, heroY: number): number {
     if (floor.tiles[idx].visible) return 1;
-    if (Math.hypot(x - heroX, y - heroY) <= 9.5) return 0.45;
+    // the point lights fall off with distance, so the cancelling shade does too (strongest right behind the wall)
+    let shade = 1;
+    const dh = Math.hypot(x - heroX, y - heroY);
+    if (dh <= 9.5) shade = Math.min(shade, 1 - 0.6 * (1 - dh / 9.5));
     for (const slot of this.torchPool) {
       if (slot.torch < 0 || slot.level < 0.05) continue;
       const t = this.torchLights[slot.torch];
-      if (t && Math.hypot(x - t.x, y - t.y) <= 6.5 && !t.lit.has(idx)) return 0.45;
+      if (!t || t.lit.has(idx)) continue;
+      const dt = Math.hypot(x - t.x, y - t.y);
+      if (dt <= 6.5) shade = Math.min(shade, 1 - 0.5 * slot.level * (1 - dt / 6.5));
     }
-    return 1;
+    return shade;
   }
 
   /** Warm the colour by the baked torch light on this tile. */
@@ -1677,6 +1819,24 @@ export class DungeonRenderer {
       }
       this.lavaInst.instanceMatrix.needsUpdate = true;
       if (this.lavaInst.instanceColor) this.lavaInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.shoreInst) {
+      const foam = new THREE.Color(0xd8f3ee);
+      const char = new THREE.Color(0x1c1210);
+      for (let i = 0; i < this.shoreCoords.length; i++) {
+        const sc = this.shoreCoords[i];
+        const cell = floor.tiles[sc.idx];
+        this.shoreInst.setMatrixAt(i, cell.explored ? sc.m : this.hiddenMatrix);
+        if (!cell.explored) {
+          this.tmpColor.setRGB(0, 0, 0);
+        } else {
+          this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.42) : sc.lava ? 0.8 : 0.07);
+        }
+        this.shoreInst.setColorAt(i, this.tmpColor);
+      }
+      if (this.shoreInst.instanceColor) this.shoreInst.instanceColor.needsUpdate = true;
+      this.shoreInst.instanceMatrix.needsUpdate = true;
     }
 
     // Hide torches on unexplored tiles so flames never float in black darkness; remembered torches keep burning.
@@ -2352,11 +2512,27 @@ export class DungeonRenderer {
       let lx = 0;
       let lz = 0;
       if (vis.lunge.t > 0) {
-        vis.lunge.t = Math.max(0, vis.lunge.t - dt * 6 * this.animSpeed);
-        const s = Math.sin(vis.lunge.t * Math.PI);
+        vis.lunge.t = Math.max(0, vis.lunge.t - dt * (vis.lunge.speed ?? 6) * this.animSpeed);
+        const p = 1 - vis.lunge.t; // progress 0 → 1
+        const st = vis.lunge.style ?? 'lunge';
+        // jab2: two quick pokes; draw: pull back then snap; others: one eased push
+        const s =
+          st === 'jab2' ? Ease.pulse((p * 2) % 1, 0.4) : st === 'draw' ? -Ease.pulse(p, 0.7) : Ease.pulse(p, st === 'smash' ? 0.6 : 0.35);
         lx = vis.lunge.dx * s;
         lz = vis.lunge.dz * s;
       }
+      let leanX = 0;
+      let leanZ = 0;
+      if (vis.flinch && vis.flinch.t > 0) {
+        vis.flinch.t = Math.max(0, vis.flinch.t - dt * vis.flinch.speed * this.animSpeed);
+        const f = Ease.pulse(1 - vis.flinch.t, 0.2);
+        lx += vis.flinch.dx * f;
+        lz += vis.flinch.dz * f;
+        leanX = vis.flinch.dz * f * 1.6;
+        leanZ = -vis.flinch.dx * f * 1.6;
+      }
+      vis.root.rotation.x = leanX;
+      vis.root.rotation.z = leanZ;
 
       const moving = Math.hypot(dx, dz) > 0.04;
       const bob = moving
@@ -2382,9 +2558,36 @@ export class DungeonRenderer {
       // Articulated weapon swing during attack lunge
       if (vis.weaponPivot) {
         if (vis.lunge.t > 0) {
-          vis.weaponPivot.rotation.x = Math.sin(vis.lunge.t * Math.PI) * 1.35;
+          const p = 1 - vis.lunge.t;
+          const st = vis.lunge.style ?? 'lunge';
+          const wp = vis.weaponPivot.rotation;
+          if (st === 'arc') {
+            // side-to-side sweep
+            wp.x = 0.5;
+            wp.z = 1.3 - Ease.inOutSine(p) * 2.6;
+          } else if (st === 'smash') {
+            // raise overhead, then slam down past level
+            wp.z = 0;
+            wp.x = p < 0.55 ? -1.7 * Ease.outCubic(p / 0.55) : -1.7 + 3.2 * Ease.outCubic((p - 0.55) / 0.45);
+          } else if (st === 'thrust') {
+            wp.z = 0;
+            wp.x = 1.45 * Ease.pulse(p, 0.3);
+          } else if (st === 'jab2') {
+            wp.z = 0;
+            wp.x = 1.1 * Ease.pulse((p * 2) % 1, 0.4);
+          } else if (st === 'draw') {
+            wp.z = 0;
+            wp.x = -0.5 * Ease.pulse(p, 0.7);
+          } else if (st === 'flick') {
+            wp.z = 0;
+            wp.x = 1.6 * Ease.pulse(p, 0.25);
+          } else {
+            wp.x = Ease.pulse(p) * 1.35;
+          }
         } else {
-          vis.weaponPivot.rotation.x *= Math.max(0, 1 - dt * 14);
+          const k = Math.max(0, 1 - dt * 14);
+          vis.weaponPivot.rotation.x *= k;
+          vis.weaponPivot.rotation.z *= k;
         }
       }
 
@@ -2849,8 +3052,15 @@ export class DungeonRenderer {
       }
     }
 
-    const camDist = 24;
-    const camElev = 21;
+    // camera pitch/framing glide toward the chosen mode (or the photo-mode tilt)
+    this.camPitch += (this.camPitchTarget - this.camPitch) * Math.min(1, rawDt * 6);
+    if (Math.abs(this.camModeZoomTarget - this.camModeZoom) > 0.002) {
+      this.camModeZoom += (this.camModeZoomTarget - this.camModeZoom) * Math.min(1, rawDt * 6);
+      this.handleResize();
+    }
+    const camR = Math.hypot(24, 21);
+    const camDist = Math.cos(this.camPitch) * camR;
+    const camElev = Math.sin(this.camPitch) * camR;
     this.camera.position.set(
       this.camTarget.x + Math.sin(this.camYaw) * camDist + shakeX,
       camElev,

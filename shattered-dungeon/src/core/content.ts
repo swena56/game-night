@@ -2329,7 +2329,7 @@ export interface HeroClassDef {
 export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
   warrior: {
     id: 'warrior',
-    name: 'Bulwark',
+    name: 'Vanguard',
     icon: '🛡️',
     tagline: 'Aegis Sigil shielding, durability, and melee mastery.',
     weapon: 'worn_shortsword',

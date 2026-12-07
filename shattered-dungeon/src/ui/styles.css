@@ -1843,3 +1843,33 @@
   .spd-btn { min-height: 44px; min-width: 44px; }
   .spd-cam-bar .spd-btn { justify-content: center; }
 }
+
+/* === #2584: vignette, photo mode === */
+.spd-view-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 48%, transparent 55%, rgba(0, 0, 0, 0.38) 100%);
+}
+.spd-photo .spd-hud-top,
+.spd-photo .spd-hud-bottom,
+.spd-photo .spd-tip-card,
+.spd-photo .spd-target-banner,
+.spd-photo .spd-bleed-vignette,
+.spd-photo .spd-toast { display: none !important; }
+.spd-photo-bar {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  max-width: calc(100% - 20px);
+  zoom: var(--spd-hud-zoom, 1);
+}
