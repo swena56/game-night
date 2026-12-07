@@ -1618,6 +1618,10 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />
             Larger text for game log &amp; item names
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={Boolean(prefs.skipConfirms)} onChange={(e) => set('skipConfirms', e.target.checked)} />
+            Skip danger confirms (step onto traps/lava and drink unknown potions next to foes without asking)
+          </label>
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>UI Scale</div>
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
@@ -1642,7 +1646,8 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
     ['WASD / Arrows / Numpad 1–9', 'Move & Melee Attack (8 directions)'],
     ['Click / Tap Floor or Minimap', 'Auto-walk via A* pathfinding'],
     ['Space / .', 'Wait 1 turn (or pick up item on tile)'],
-    ['F', 'Search surroundings for secret doors, traps & mimics'],
+    ['F', 'Search carefully (up to 4 turns, radius grows); you also spot things next to you as you walk'],
+    ['V', 'Close adjacent open doors (blocks sight and gas)'],
     ['X', 'Auto-Explore nearest unexplored room'],
     ['R', 'Rest until healed (stops if enemy appears)'],
     ['I', 'Open Inventory / Bag'],

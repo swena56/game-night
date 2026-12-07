@@ -60,6 +60,10 @@ export class GameEngine {
   private rng: SeededRNG;
   private scheduler: TurnScheduler;
   private logSeq = 1;
+  /** Ask before stepping onto a revealed trap or lava, or drinking an unknown potion next to a foe (#2585 item 5). */
+  public confirmDangers = true;
+  /** The action waiting for its confirming repeat, e.g. 'move:3:10,12' or 'potion:<itemId>'. */
+  private pendingConfirm: string | null = null;
 
   constructor(config: GameConfig, existingState?: GameState) {
     this.events = new EventBus();
@@ -691,6 +695,24 @@ export class GameEngine {
       }
     }
 
+    // Danger confirm (#2585 item 5): the first step onto a revealed trap or lava only warns; the same step again goes
+    if (this.confirmDangers && !levitating) {
+      const danger =
+        cell.type === TileType.TrapRevealed
+          ? `the ${(cell.trap?.kind ?? 'hidden').replace(/_/g, ' ')} trap`
+          : cell.type === TileType.Lava
+            ? 'the lava'
+            : null;
+      const key = `move:${floor.depth}:${nx},${ny}`;
+      if (danger && this.pendingConfirm !== key) {
+        this.pendingConfirm = key;
+        this.addLog(`⚠️ Step onto ${danger}? Move there again to confirm.`, 'danger');
+        this.events.emit({ type: 'state_updated' });
+        return false;
+      }
+    }
+    this.pendingConfirm = null;
+
     // Execute movement
     const fromX = hero.x;
     const fromY = hero.y;
@@ -859,7 +881,54 @@ export class GameEngine {
       }
     }
 
+    this.passiveSpot();
     this.finishHeroAction(getHeroMoveDelay(hero));
+    return true;
+  }
+
+  /** Open doors next to the hero that nothing stands in (#2585 item 4). */
+  public getClosableDoors(): { x: number; y: number }[] {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const out: { x: number; y: number }[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const x = hero.x + dx;
+        const y = hero.y + dy;
+        const cell = getTile(floor, x, y);
+        if (!cell || cell.type !== TileType.DoorOpen) continue;
+        if (this.getEnemyAt(x, y)) continue;
+        if (floor.groundItems.some((g) => g.x === x && g.y === y)) continue;
+        if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) continue;
+        out.push({ x, y });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Close Door (#2585 item 4): shuts every clear open door next to the hero in one turn. A closed door blocks sight
+   * (ranged foes lose you), gas doesn't pass it, and fire has to burn through the wood first.
+   */
+  public closeDoor(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const doors = this.getClosableDoors();
+    if (doors.length === 0) {
+      this.addLog('There is no open door next to you that can be shut.', 'info');
+      return false;
+    }
+    const floor = this.getFloor();
+    for (const d of doors) {
+      const cell = getTile(floor, d.x, d.y)!;
+      cell.type = TileType.DoorClosed;
+      this.events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
+    }
+    const hero = this.state.hero;
+    propagateNoise(floor, hero.x, hero.y, hero.sneaking ? 1 : 3, this.events);
+    this.addLog(doors.length === 1 ? '🚪 You pull the door shut.' : `🚪 You pull ${doors.length} doors shut.`, 'info');
+    this.recomputeFOV();
+    this.finishHeroAction(1);
     return true;
   }
 
@@ -1066,14 +1135,62 @@ export class GameEngine {
     return { title: info[0], detail: info[1] };
   }
 
+  /**
+   * Passive spotting (#2585 item 2): every step, each hidden door or trap next to the hero has a chance to be
+   * noticed (scouting classes and sneaking notice more), so walking a room finds most secrets without pressing Search.
+   */
+  private passiveSpot(): void {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const scout = hero.heroClass === 'rogue' || hero.heroClass === 'huntress';
+    const chance = (scout ? 0.3 : 0.15) + (hero.sneaking ? 0.1 : 0);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const cell = getTile(floor, hero.x + dx, hero.y + dy);
+        if (!cell || (cell.type !== TileType.DoorSecret && cell.type !== TileType.TrapHidden)) continue;
+        if (this.rng.next() >= chance) continue;
+        cell.explored = true;
+        if (cell.type === TileType.DoorSecret) {
+          cell.type = TileType.DoorClosed;
+          this.addLog('👁️ You notice a draught: a secret door!', 'positive');
+        } else {
+          cell.type = TileType.TrapRevealed;
+          this.addLog(`👁️ You notice a hidden ${cell.trap?.kind.replace(/_/g, ' ') ?? ''} trap underfoot.`, 'positive');
+        }
+        this.events.emit({ type: 'search_pulse', x: hero.x + dx, y: hero.y + dy, found: 1 });
+      }
+    }
+  }
+
+  /**
+   * Active search (#2585 item 2): a careful sweep over up to 4 turns whose radius grows by one each turn
+   * (1 → 4 tiles); each turn costs time and food as usual. Stops early once something is found or a foe shows up.
+   */
   public searchArea(): boolean {
     if (this.state.status !== 'playing') return false;
+    const startDepth = this.state.currentDepth;
+    let total = 0;
+    for (let r = 1; r <= 4; r++) {
+      if (this.state.status !== 'playing' || this.state.currentDepth !== startDepth) break;
+      const found = this.searchSweep(r);
+      total += found;
+      this.finishHeroAction(1);
+      if (found > 0 || this.getVisibleEnemies().length > 0) break;
+    }
+    if (total === 0) {
+      this.addLog('You search your surroundings carefully, but find nothing hidden.', 'info');
+    }
+    return true;
+  }
+
+  /** One ring of the search: everything hidden within `radius` is found. Returns how many. */
+  private searchSweep(radius: number): number {
     const floor = this.getFloor();
     const { x, y } = this.state.hero;
     let found = 0;
 
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         const cell = getTile(floor, x + dx, y + dy);
         if (!cell) continue;
         if (cell.type === TileType.DoorSecret) {
@@ -1103,11 +1220,7 @@ export class GameEngine {
     }
 
     this.events.emit({ type: 'search_pulse', x, y, found });
-    if (found === 0) {
-      this.addLog('You search your surroundings, but find nothing hidden.', 'info');
-    }
-    this.finishHeroAction(2);
-    return true;
+    return found;
   }
 
   public useStairs(): boolean {
@@ -1339,6 +1452,22 @@ export class GameEngine {
     if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') {
       return this.equipItem(itemId);
     }
+
+    // Danger confirm (#2585 item 5): an unknown potion with a foe next to you asks first
+    if (this.confirmDangers && item.category === 'potion') {
+      const known = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+      const foeAdjacent = this.getFloor().enemies.some(
+        (e) => !e.isAlly && e.hp > 0 && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 1
+      );
+      const key = `potion:${item.id}`;
+      if (!known && foeAdjacent && this.pendingConfirm !== key) {
+        this.pendingConfirm = key;
+        this.addLog('⚠️ Drink an unknown potion with a foe right next to you? Use it again to confirm.', 'danger');
+        this.events.emit({ type: 'state_updated' });
+        return false;
+      }
+    }
+    this.pendingConfirm = null;
 
     if (item.templateId === 'cloak_of_shadows') {
       return this.activateCloak();

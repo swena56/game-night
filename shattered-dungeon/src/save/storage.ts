@@ -140,6 +140,8 @@ export interface UserPreferences {
   uiScale: 90 | 100 | 115 | 130;
   largeText: boolean;
   heroTint: string;
+  /** Skip the 'are you sure?' step before traps, lava and unknown potions next to a foe (#2585). */
+  skipConfirms: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -154,6 +156,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   uiScale: 100,
   largeText: false,
   heroTint: 'default',
+  skipConfirms: false,
 };
 
 export function loadPrefs(): UserPreferences {

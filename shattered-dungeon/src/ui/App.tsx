@@ -898,6 +898,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const path = eng.planPathTo(target.x, target.y);
           if (path.length > 0) startAutoWalk(path);
         }
+      } else if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        stopAutoWalk();
+        if (!coopStateRef.current) {
+          eng.closeDoor();
+          syncAndSave();
+        }
       } else if (e.key === 'z' || e.key === 'Z') {
         e.preventDefault();
         stopAutoWalk();
@@ -918,6 +925,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modal, stopAutoWalk, syncAndSave]);
+
+  // Danger confirms follow the setting on whichever engine is current (new runs, restores and co-op mirrors too)
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.confirmDangers = !prefs.skipConfirms;
+  });
 
   // Apply user graphics/audio/animation preferences whenever they change
   useEffect(() => {
@@ -1758,6 +1770,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </button>
                 );
               })()}
+              {!coopState && eng.getClosableDoors().length > 0 && (
+                <button
+                  className="spd-btn"
+                  title="Close Door (V): blocks sight and gas"
+                  onClick={() => {
+                    eng.closeDoor();
+                    syncAndSave();
+                  }}
+                >
+                  🚪 Close Door <kbd className="spd-keycap">V</kbd>
+                </button>
+              )}
               {(() => {
                 const sh = eng.getAdjacentShrine();
                 if (!sh) return null;
