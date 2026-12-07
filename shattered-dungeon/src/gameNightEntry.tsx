@@ -71,7 +71,7 @@ function registerGameNightUI() {
     render(S: GameNightState, ctx?: GameNightCtx) {
       if (!reactRoot) return;
       const sh = S.shattered || {};
-      const seed = sh.seed || 'SPD-SEWERS';
+      const seed = sh.seed || 'CISTERNS-1';
       const difficulty = sh.difficulty === 'hard' ? 'hard' : 'normal';
       const heroClass = sh.heroClass || 'warrior';
       const maxDepth = sh.maxDepth === 10 ? 10 : 25;

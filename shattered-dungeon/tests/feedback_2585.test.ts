@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { hasLineOfSight } from '../src/core/fov';
@@ -55,7 +57,7 @@ describe('Feedback #2585: search, doors, danger confirms', () => {
       trap.trap = { kind: 'poison_dart' } as never;
       // pace beside the trap: 8 steps, always within 1 tile of it
       for (let i = 0; i < 8; i++) eng.moveOrAct(i % 2 === 0 ? 1 : -1, 0);
-      if (trap.type === TileType.TrapRevealed) spotted++;
+      if ((trap.type as TileType) === TileType.TrapRevealed) spotted++;
     }
     expect(spotted).toBeGreaterThanOrEqual(10);
   });
@@ -91,5 +93,44 @@ describe('Feedback #2585: search, doors, danger confirms', () => {
     t2.trap = { kind: 'poison_dart' } as never;
     expect(b.eng.moveOrAct(1, 0)).toBe(true);
     expect(b.eng.state.hero.x).toBe(b.cx + 1);
+  });
+
+  it('originality: no class, kit, subclass, artifact, seed, food, challenge or quest-giver name from the other game, and no SPD', () => {
+    const borrowed = [
+      'Warrior', 'Huntress', 'Duelist', 'Cleric', 'Broken Seal', "Mage's Staff", 'Cloak of Shadows', 'Spirit Bow',
+      'Holy Tome', 'Berserker', 'Gladiator', 'Battlemage', 'Warlock', 'Assassin', 'Freerunner', 'Sniper', 'Paladin',
+      'Ethereal Chains', 'Timekeeper', 'Chalice of Blood', 'Horn of Plenty', 'Sungrass', 'Firebloom', 'Sorrowmoss',
+      'Earthroot', 'Icecap', 'Mystery Meat', 'Chargrilled', 'Meat Pasty', 'Dew Vial', 'dewdrop', 'Badder Bosses',
+      'Hostile Champions', 'On Diet', 'Into Darkness', 'Sad Ghost', 'Wandmaker', 'Troll Blacksmith', 'Ambitious Imp',
+      'Yog-Dzewa', 'Yendor', 'DM-300', 'Tengu', 'Dwarf King', 'Wand of Corruption', 'Wand of Disintegration', 'SPD',
+    ];
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(n)) files.push(p);
+      }
+    };
+    walk(join(__dirname, '../src'));
+    const hits: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8');
+      for (const name of borrowed) {
+        if (new RegExp(`\\b${name.replace(/[-']/g, (c) => `\\${c}`)}`).test(text)) hits.push(`${f.split('/src/')[1]}: ${name}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('an old save gets the new item and quest-giver names on load (ids unchanged)', () => {
+    const eng = new GameEngine({ seed: 'SAVE-2585', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const saved = JSON.parse(JSON.stringify(eng.state));
+    const food = saved.hero.inventory.find((i: { templateId: string }) => i.templateId === 'ration') ?? saved.hero.inventory[0];
+    food.name = 'Mystery Meat';
+    const reloaded = new GameEngine(saved.config, saved);
+    const again = reloaded.state.hero.inventory.find((i) => i.id === food.id)!;
+    expect(again.name).not.toBe('Mystery Meat');
+    expect(again.templateId).toBe(food.templateId);
   });
 });

@@ -119,7 +119,7 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       expect(createRes.ok).toBe(true);
       const code = createRes.lobby.roomCode;
 
-      // 2. Bob joins & picks Mage; Spectator joins as spectator
+      // 2. Bob joins & picks Runecaster; Spectator joins as spectator
       const joinRes: any = await new Promise((res) =>
         c2.emit('join_room', { code, playerId: 'p2', name: 'Bob', spectator: false }, res)
       );
@@ -177,7 +177,7 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
     }
   });
 
-  it('activates Co-op Class Synergies: Rogue Smoke Bomb, Cleric Radiant Aura, and Flanking Bonus', () => {
+  it('activates Co-op Class Synergies: Nightblade Smoke Bomb, Lampbearer Radiant Aura, and Flanking Bonus', () => {
     const eng = new CoopEngine('SYN1', makeSettings(), [
       { playerId: 'rog', name: 'Shadow', heroClass: 'rogue' },
       { playerId: 'clr', name: 'Aurelia', heroClass: 'cleric' },
@@ -186,12 +186,12 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
     const rog = eng.state.heroes['rog'];
     const clr = eng.state.heroes['clr'];
 
-    // 1. Rogue Smoke Bomb cloaks adjacent Cleric!
+    // 1. Nightblade Smoke Bomb cloaks adjacent Lampbearer!
     const smokeRes = eng.handlePlayerCommand('rog', { type: 'activate_cloak' });
     expect(smokeRes.ok).toBe(true);
     expect(clr.statuses.some((s) => s.kind === 'invisibility')).toBe(true);
 
-    // 2. Cleric self-cast Holy Tome radiates Shield of Light to nearby Rogue!
+    // 2. Lampbearer self-cast Ember Psalter radiates Shield of Light to nearby Nightblade!
     const tome = clr.inventory.find((i) => i.templateId === 'holy_tome')!;
     const auraRes = eng.handlePlayerCommand('clr', { type: 'zap_item', itemId: tome.id, tx: clr.x, ty: clr.y });
     expect(auraRes.ok).toBe(true);

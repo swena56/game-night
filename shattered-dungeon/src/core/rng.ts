@@ -48,7 +48,7 @@ export class SeededRNG {
     return min + this.next() * (max - min);
   }
 
-  /** Normal-like triangular roll in [min, max] (SPD uses triangular rolls for damage). */
+  /** Normal-like triangular roll in [min, max] (triangular rolls for damage). */
   normalInt(min: number, max: number): number {
     if (max <= min) return min;
     return Math.round((this.float(min, max) + this.float(min, max)) * 0.5);

@@ -4,5 +4,5 @@ import { ShatteredApp } from './ui/App';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
-  createRoot(rootEl).render(<ShatteredApp seed="SPD-DEMO-1" difficulty="normal" />);
+  createRoot(rootEl).render(<ShatteredApp seed="DEMO-1" difficulty="normal" />);
 }

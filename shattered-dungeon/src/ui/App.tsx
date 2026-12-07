@@ -1754,7 +1754,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {bow && (
                 <button className="spd-btn spd-btn-accent" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
-                  🏹 Spirit Bow
+                  🏹 Thornwood Bow
                 </button>
               )}
               {hero.maxWeaponCharges > 0 && (() => {
@@ -1798,7 +1798,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   disabled={(tome.charges ?? 0) <= 0}
                   onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })}
                 >
-                  ✨ Holy Tome ({tome.charges ?? 0}/{tome.maxCharges ?? 5})
+                  ✨ Ember Psalter ({tome.charges ?? 0}/{tome.maxCharges ?? 5})
                 </button>
               )}
               {eng.isNearAlchemyPot() && (

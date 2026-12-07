@@ -74,6 +74,7 @@ export class GameEngine {
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+      GameEngine.refreshSavedNames(this.state);
       this.recomputeFOV();
       return;
     }
@@ -281,7 +282,7 @@ export class GameEngine {
         e.maxDmg = Math.round(e.maxDmg * 1.2);
       } else if (!e.isBoss && ch.includes('hostile_champions') && this.rng.chance(0.2)) {
         e.isElite = true;
-        e.name = `Champion ${e.name}`;
+        e.name = `Elite ${e.name}`;
         e.maxHp = Math.round(e.maxHp * 1.4);
         e.hp = e.maxHp;
         e.maxDmg = Math.round(e.maxDmg * 1.3);
@@ -572,11 +573,11 @@ export class GameEngine {
       return false;
     }
 
-    // 1b. Active DM-300 Crystal Pylon -> smash it to strip DM-300's shield!
+    // 1b. Active Crystal Pylon -> smash it to strip the Ironclad Colossus's shield!
     if (cell.type === TileType.PylonActive) {
       cell.type = TileType.Floor;
       this.events.emit({ type: 'explosion', x: nx, y: ny, radius: 1, color: '#facc15' });
-      this.addLog('⚡ You shatter the supercharged Crystal Pylon! DM-300 is vulnerable again!', 'boss');
+      this.addLog('⚡ You shatter the supercharged Crystal Pylon! The Ironclad Colossus is vulnerable again!', 'boss');
       this.finishHeroAction(getHeroAttackDelay(hero));
       return true;
     }
@@ -600,7 +601,7 @@ export class GameEngine {
 
     // 3. Locked Boss Exit
     if (cell.type === TileType.BossExitLocked) {
-      this.addLog('The exit is sealed by the Goo. Defeat it first!', 'boss');
+      this.addLog('The exit is sealed by the Mire Sovereign. Defeat it first!', 'boss');
       return false;
     }
 
@@ -764,7 +765,7 @@ export class GameEngine {
       }
     }
 
-    // Trample High Grass -> Dewdrop / Seed chance + Huntress Warden Barkskin + Armor Glyph of Camouflage!
+    // Trample High Grass -> Mist Bead / Seed chance + Thornstalker Grovekeeper Barkskin + Armor Glyph of Camouflage!
     if (cell.type === TileType.HighGrass && !levitating) {
       cell.type = TileType.Grass;
       if (hero.equipment.armor?.glyph === 'camouflage') {
@@ -789,10 +790,10 @@ export class GameEngine {
           const heal = Math.max(1, Math.round(hero.maxHp * 0.05));
           hero.hp = Math.min(hero.maxHp, hero.hp + heal);
           this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: nx, y: ny });
-          this.addLog(`A fresh dewdrop heals you for ${heal} HP.`, 'positive');
+          this.addLog(`A fresh mist bead heals you for ${heal} HP.`, 'positive');
         } else if (hero.dewVial < hero.maxDewVial) {
           hero.dewVial++;
-          this.addLog(`Collected a dewdrop (${hero.dewVial}/${hero.maxDewVial}).`, 'positive');
+          this.addLog(`Collected a mist bead (${hero.dewVial}/${hero.maxDewVial}).`, 'positive');
         }
       } else if (this.rng.chance(0.14)) {
         const seedTpl = this.rng.pick(['seed_sungrass', 'seed_firebloom', 'seed_sorrowmoss', 'seed_earthroot', 'seed_icecap']);
@@ -884,6 +885,28 @@ export class GameEngine {
     this.passiveSpot();
     this.finishHeroAction(getHeroMoveDelay(hero));
     return true;
+  }
+
+  /**
+   * Save migration for renamed content (#2585 item 1): a saved run stores item and quest-giver names, so a run saved
+   * before the rename would keep the old names. Ids never changed, so names are refreshed from today's templates.
+   */
+  public static refreshSavedNames(state: GameState): void {
+    const fix = (it: Item | null | undefined) => {
+      const tpl = it && ITEM_TEMPLATES[it.templateId];
+      if (it && tpl) it.name = tpl.name;
+    };
+    const hero = state.hero;
+    hero.inventory.forEach(fix);
+    Object.values(hero.equipment ?? {}).forEach((it) => fix(it as Item | null));
+    const npcByDepth: Record<number, string> = { 2: 'Drowned Lamplighter', 7: 'Exiled Rodwright', 12: 'Ogre Smith', 17: 'Grinning Broker' };
+    for (const floor of Object.values(state.floors ?? {})) {
+      floor.groundItems?.forEach((g) => fix(g.item));
+      floor.shopItems?.forEach((s) => fix(s.item));
+      floor.chests?.forEach((c) => c.items?.forEach(fix));
+      floor.enemies?.forEach((e) => e.carriedItems?.forEach(fix));
+      if (floor.questNpc && npcByDepth[floor.depth]) floor.questNpc.npcName = npcByDepth[floor.depth];
+    }
   }
 
   /** Open doors next to the hero that nothing stands in (#2585 item 4). */
@@ -1114,7 +1137,7 @@ export class GameEngine {
     const tileInfo: Partial<Record<TileType, [string, string]>> = {
       [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning.'],
       [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
-      [TileType.HighGrass]: ['Tall Grass', 'Blocks vision, grants surprise attacks, and yields Dewdrops or Seeds when trampled.'],
+      [TileType.HighGrass]: ['Tall Grass', 'Blocks vision, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
       [TileType.DoorClosed]: ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack!'],
       [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
       [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or Fireblast!'],
@@ -1123,8 +1146,8 @@ export class GameEngine {
       [TileType.Bookshelf]: ['Dungeon Bookshelf', 'Packed with ancient tomes and scrolls.'],
       [TileType.IronBars]: ['Iron Bars', 'Blocks movement, but you can see and fire ranged attacks through them.'],
       [TileType.Crystal]: ['Glowing Crystal', 'Luminous cavern mineral formation.'],
-      [TileType.PylonInactive]: ['Dormant Pylon', 'Powers DM-300 when it becomes supercharged.'],
-      [TileType.PylonActive]: ['Supercharged Pylon', 'DM-300 is shielded! Attack this glowing pylon to shatter it!'],
+      [TileType.PylonInactive]: ['Dormant Pylon', 'Powers the Ironclad Colossus when it becomes supercharged.'],
+      [TileType.PylonActive]: ['Supercharged Pylon', 'The Ironclad Colossus is shielded! Attack this glowing pylon to shatter it!'],
       [TileType.TrapRevealed]: ['Revealed Trap', `Active ${cell.trap?.kind.replace('_', ' ') ?? ''} trap. Avoid or trigger by throwing an item.`],
       [TileType.StairsDown]: ['Stairs Down', 'Descend deeper into the dungeon.'],
       [TileType.StairsUp]: ['Stairs Up', 'Ascend to the previous floor.'],
@@ -1299,12 +1322,12 @@ export class GameEngine {
       if (floor.depth <= 1) {
         if (this.state.hasAmulet && this.state.ascending) {
           this.state.status = 'victory';
-          this.addLog('You emerge into the sunlight bearing the Amulet of Yendor! TRUE ASCENT VICTORY!', 'boss');
+          this.addLog('You emerge into the sunlight bearing the Crown of the Shattered Heart! TRUE ASCENT VICTORY!', 'boss');
           this.syncMeta();
           this.events.emit({ type: 'state_updated' });
           return true;
         }
-        this.addLog('There is no turning back without the Amulet of Yendor.', 'info');
+        this.addLog('There is no turning back without the Crown of the Shattered Heart.', 'info');
         return false;
       }
       const prevDepth = floor.depth - 1;
@@ -1339,7 +1362,7 @@ export class GameEngine {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
     if (hero.dewVial <= 0) {
-      this.addLog('Your Dew Vial is empty.', 'info');
+      this.addLog('Your Mist Flask is empty.', 'info');
       return false;
     }
     if (hero.hp >= hero.maxHp) {
@@ -1353,7 +1376,7 @@ export class GameEngine {
     hero.dewVial -= used;
     hero.hp += healed;
     this.events.emit({ type: 'heal', targetId: hero.id, amount: healed, x: hero.x, y: hero.y });
-    this.addLog(`You drink ${used} dewdrop${used > 1 ? 's' : ''} and recover ${healed} HP.`, 'positive');
+    this.addLog(`You drink ${used} mist bead${used > 1 ? 's' : ''} and recover ${healed} HP.`, 'positive');
     this.finishHeroAction(1);
     return true;
   }
@@ -1378,15 +1401,15 @@ export class GameEngine {
       return false;
     }
 
-    // Transfer Warrior's Broken Seal when swapping armor!
+    // Transfer Bulwark's Aegis Sigil when swapping armor!
     if (slot === 'armor' && current?.hasSeal) {
       current.hasSeal = false;
       item.hasSeal = true;
       if (item.level === 0 && current.level > 0) {
-        // Broken seal carries up to +1 upgrade on Warrior
+        // Broken seal carries up to +1 upgrade on Bulwark
         item.level = Math.max(item.level, 1);
       }
-      this.addLog('You transfer your Broken Seal onto the new armor.', 'positive');
+      this.addLog('You transfer your Aegis Sigil onto the new armor.', 'positive');
     }
 
     hero.inventory.splice(idx, 1);
@@ -1475,7 +1498,7 @@ export class GameEngine {
 
     if (item.templateId === 'artifact_hourglass') {
       if ((item.charges ?? 0) <= 0) {
-        this.addLog("Timekeeper's Hourglass has no sand left!", 'info');
+        this.addLog("Stillwater Hourglass has no sand left!", 'info');
         return false;
       }
       item.charges = (item.charges ?? 1) - 1;
@@ -1488,12 +1511,12 @@ export class GameEngine {
 
     if (item.templateId === 'artifact_horn') {
       if ((item.charges ?? 0) <= 0) {
-        this.addLog('Horn of Plenty is empty — wait for it to recharge.', 'info');
+        this.addLog('Hearth Horn is empty — wait for it to recharge.', 'info');
         return false;
       }
       item.charges = (item.charges ?? 1) - 1;
       hero.hunger = Math.max(0, hero.hunger - 220);
-      this.addLog('🥐 You feast from the Horn of Plenty!', 'positive');
+      this.addLog('🥐 You feast from the Hearth Horn!', 'positive');
       this.finishHeroAction(1);
       return true;
     }
@@ -1576,19 +1599,19 @@ export class GameEngine {
       hero.itemsUsed++;
       if (item.templateId === 'seed_sungrass') {
         applyStatus(hero.statuses, 'healing', 10, 2, 'sungrass');
-        this.addLog('Sungrass herbs mend your wounds.', 'positive');
+        this.addLog('Sunmoss herbs mend your wounds.', 'positive');
       } else if (item.templateId === 'seed_earthroot') {
         applyStatus(hero.statuses, 'barkskin', 12, 4 + hero.level, 'earthroot');
         this.addLog('Thick earthen roots armor your skin!', 'positive');
       } else if (item.templateId === 'seed_firebloom') {
         igniteArea(this.getFloor(), hero.x, hero.y, 1);
-        this.addLog('Firebloom bursts into flames!', 'danger');
+        this.addLog('Emberbud bursts into flames!', 'danger');
       } else if (item.templateId === 'seed_icecap') {
         frostBurst(this.getFloor(), hero.x, hero.y, 1, hero, this.events);
-        this.addLog('Icecap erupts in freezing mist!', 'info');
+        this.addLog('Frostcap erupts in freezing mist!', 'info');
       } else if (item.templateId === 'seed_sorrowmoss') {
         applyStatus(hero.statuses, 'poison', 4, 2, 'sorrowmoss');
-        this.addLog('Sorrowmoss coats you in venom!', 'danger');
+        this.addLog('Mirewort coats you in venom!', 'danger');
       }
       this.finishHeroAction(1);
       return true;
@@ -2147,8 +2170,8 @@ export class GameEngine {
       }
       this.addLog(
         npc.completed
-          ? 'Sad Ghost: "You already slew the Fetid Rat! Please, choose a reward!"'
-          : 'Sad Ghost: "A foul Fetid Rat haunts this floor... slay it and I will reward you."',
+          ? 'Drowned Lamplighter: "You already slew the Fetid Rat! Please, choose a reward!"'
+          : 'Drowned Lamplighter: "A foul Fetid Rat haunts this floor... slay it and I will reward you."',
         'positive'
       );
       this.events.emit({ type: 'state_updated' });
@@ -2159,7 +2182,7 @@ export class GameEngine {
       const reward = rewardChoice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor;
       npc.rewardClaimed = true;
       this.addItemToInventory(reward);
-      this.addLog(`Sad Ghost fades peacefully, leaving you ${this.getDisplayName(reward)}!`, 'loot');
+      this.addLog(`Drowned Lamplighter fades peacefully, leaving you ${this.getDisplayName(reward)}!`, 'loot');
       this.syncMeta();
       this.events.emit({ type: 'state_updated' });
       return true;
@@ -2186,7 +2209,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const cloak = hero.inventory.find((i) => i.templateId === 'cloak_of_shadows');
     if (!cloak || (cloak.charges ?? 0) <= 0) {
-      this.addLog('Your Cloak of Shadows has no charges left.', 'info');
+      this.addLog('Your Smokeweave Mantle has no charges left.', 'info');
       return false;
     }
     cloak.charges = (cloak.charges ?? 1) - 1;
@@ -2195,7 +2218,7 @@ export class GameEngine {
     if (prot > 0) {
       hero.shield = Math.max(hero.shield, prot * 3);
     }
-    this.addLog(`You vanish beneath the Cloak of Shadows (${cloak.charges}/${cloak.maxCharges} charges).`, 'positive');
+    this.addLog(`You vanish beneath the Smokeweave Mantle (${cloak.charges}/${cloak.maxCharges} charges).`, 'positive');
     this.finishHeroAction(1);
     return true;
   }
@@ -2211,7 +2234,7 @@ export class GameEngine {
     staff.level = Math.max(staff.level, wand.level);
     staff.maxCharges = Math.max(staff.maxCharges ?? 4, (wand.maxCharges ?? 3) + 1);
     staff.charges = staff.maxCharges;
-    this.addLog(`You imbue your Mage's Staff with ${wand.name}!`, 'positive');
+    this.addLog(`You imbue your Rune Rod with ${wand.name}!`, 'positive');
     this.finishHeroAction(1);
     return true;
   }
@@ -2234,7 +2257,7 @@ export class GameEngine {
       return false;
     }
 
-    // Ethereal Chains Artifact: pull self to open tile OR yank enemy next to hero!
+    // Gaolbreaker Chains Artifact: pull self to open tile OR yank enemy next to hero!
     if (item.templateId === 'artifact_chains') {
       const targetEnemy = this.getEnemyAt(tx, ty);
       const targetCell = getTile(floor, tx, ty);
@@ -2250,7 +2273,7 @@ export class GameEngine {
           targetEnemy.y = pullY;
           applyStatus(targetEnemy.statuses, 'crippled', 3, 1, 'chains');
           this.events.emit({ type: 'actor_moved', actorId: targetEnemy.id, fromX: ox, fromY: oy, toX: pullX, toY: pullY });
-          this.addLog(`⛓️ Ethereal Chains yank ${targetEnemy.name} right in front of you!`, 'positive');
+          this.addLog(`⛓️ Gaolbreaker Chains yank ${targetEnemy.name} right in front of you!`, 'positive');
           this.finishHeroAction(1);
           return true;
         }
@@ -2263,14 +2286,14 @@ export class GameEngine {
         hero.x = tx;
         hero.y = ty;
         this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: tx, toY: ty });
-        this.addLog('⛓️ Ethereal Chains pull you swiftly across the room!', 'positive');
+        this.addLog('⛓️ Gaolbreaker Chains pull you swiftly across the room!', 'positive');
         this.finishHeroAction(1);
         return true;
       }
       return false;
     }
 
-    // Cleric Holy Tome cast on self -> Shield of Light!
+    // Lampbearer Ember Psalter cast on self -> Shield of Light!
     if (isTome && tx === hero.x && ty === hero.y) {
       item.charges = (item.charges ?? 1) - 1;
       const bonus = 6 + hero.level * 2 + (hero.talents['iron_will'] ?? 0) * 3;
@@ -2317,7 +2340,7 @@ export class GameEngine {
 
     if (!isBow) {
       item.charges = (item.charges ?? 1) - 1;
-      // Mage Backup Barrier talent on last charge
+      // Runecaster Backup Barrier talent on last charge
       if (isStaff && item.charges === 0 && (hero.talents['iron_will'] ?? 0) > 0) {
         hero.shield = Math.max(hero.shield, (hero.talents['iron_will'] ?? 0) * 4);
       }
@@ -2685,7 +2708,7 @@ export class GameEngine {
   public claimAmuletVictory(): void {
     if (!this.state.hasAmulet) return;
     this.state.status = 'victory';
-    this.addLog('You hold the Amulet of Yendor aloft and claim victory!', 'boss');
+    this.addLog('You hold the Crown of the Shattered Heart aloft and claim victory!', 'boss');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
   }
@@ -3062,7 +3085,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const floor = this.getFloor();
 
-    // DM-300 Pylon Invulnerability Check!
+    // The Ironclad Colossus Pylon Invulnerability Check!
     if (enemy.kind === 'dm300' && floor.tiles.some((t) => t.type === TileType.PylonActive)) {
       this.events.emit({
         type: 'attack',
@@ -3075,7 +3098,7 @@ export class GameEngine {
         x: enemy.x,
         y: enemy.y,
       });
-      this.addLog('⚡ DM-300 is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
+      this.addLog('⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
       this.finishHeroAction(getHeroAttackDelay(hero));
       return true;
     }
@@ -3188,7 +3211,7 @@ export class GameEngine {
       releaseGas(floor, enemy.x, enemy.y, 1, 5);
     }
 
-    // DM-300 activates a Crystal Pylon when dropping below 50% HP!
+    // The Ironclad Colossus activates a Crystal Pylon when dropping below 50% HP!
     if (
       enemy.kind === 'dm300' &&
       enemy.hp > 0 &&
@@ -3198,11 +3221,11 @@ export class GameEngine {
       const dormant = floor.tiles.find((t) => t.type === TileType.PylonInactive);
       if (dormant) {
         dormant.type = TileType.PylonActive;
-        this.addLog('⚡ DM-300 enters Supercharged Mode! Shatter the glowing corner Crystal Pylon!', 'boss');
+        this.addLog('⚡ The Ironclad Colossus enters Supercharged Mode! Shatter the glowing corner Crystal Pylon!', 'boss');
       }
     }
 
-    // Dwarf King summons undead dwarf retainers when damaged!
+    // Sovereign Auric summons undead dwarf retainers when damaged!
     if (enemy.kind === 'dwarf_king' && enemy.hp > 0 && floor.enemies.length < 4 && this.rng.chance(0.28)) {
       const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
       for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
@@ -3315,10 +3338,10 @@ export class GameEngine {
       });
     }
 
-    // Sad Ghost Quest completion check
+    // Drowned Lamplighter Quest completion check
     if (floor.questNpc && !floor.questNpc.completed && enemy.kind === floor.questNpc.targetKind) {
       floor.questNpc.completed = true;
-      this.addLog('You slew the Fetid Rat! Return to the Sad Ghost for your reward.', 'positive');
+      this.addLog('You slew the Fetid Rat! Return to the Drowned Lamplighter for your reward.', 'positive');
     }
 
     // Carried treasure (Mimic chests!)
@@ -3582,7 +3605,7 @@ export class GameEngine {
       }
     }
 
-    // Warrior Broken Seal shield recharge
+    // Bulwark Aegis Sigil shield recharge
     if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
       hero.shieldRegenAccum += 1;
       if (hero.shieldRegenAccum >= 12) {
@@ -3591,7 +3614,7 @@ export class GameEngine {
       }
     }
 
-    // Passive recharge for Wands, Mage's Staff, Cloak of Shadows, Holy Tome, and Duelist Weapon Charges
+    // Passive recharge for Wands, Rune Rod, Smokeweave Mantle, Ember Psalter, and Bladedancer Weapon Charges
     const rechargeable: Item[] = [
       ...(hero.equipment.weapon?.maxCharges ? [hero.equipment.weapon] : []),
       ...hero.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
@@ -3686,7 +3709,7 @@ export class GameEngine {
           this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
-            this.addLog('You hold the Amulet of Yendor! Claim Victory now or ascend back to Floor 1!', 'boss');
+            this.addLog('You hold the Crown of the Shattered Heart! Claim Victory now or ascend back to Floor 1!', 'boss');
           }
         }
       } else {

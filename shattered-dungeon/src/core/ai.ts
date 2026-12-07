@@ -157,7 +157,7 @@ export function checkBossPhaseTransition(
         }
       }
     }
-    cb.addLog('PHASE II: The Goo swells violently, flooding the cistern with caustic water!', 'boss');
+    cb.addLog('PHASE II: The Mire Sovereign swells violently, flooding the cistern with caustic water!', 'boss');
   } else if (enemy.kind === 'tengu') {
     // Ignite a ring of fire hazards across the boss arena
     if (bossRoom) {
@@ -169,7 +169,7 @@ export function checkBossPhaseTransition(
         }
       }
     }
-    cb.addLog('PHASE II: Tengu ignites the arena and readies his Shuriken Volley!', 'boss');
+    cb.addLog('PHASE II: Vex ignites the arena and readies his Shuriken Volley!', 'boss');
   } else if (enemy.kind === 'dm300') {
     // Activate up to 2 inactive pylons & vent toxic steam
     let activated = 0;
@@ -180,7 +180,7 @@ export function checkBossPhaseTransition(
       }
     }
     releaseGas(floor, enemy.x, enemy.y, 2, 6);
-    cb.addLog('PHASE II: DM-300 enters OVERCLOCK! Corner pylons flare to life!', 'boss');
+    cb.addLog('PHASE II: The Ironclad Colossus enters OVERCLOCK! Corner pylons flare to life!', 'boss');
   } else if (enemy.kind === 'dwarf_king') {
     // Summon 2 undead ghoul retainers in the throne hall
     const alloc = opts.allocId ?? (() => `summon_${Math.floor(rng.next() * 1e9)}`);
@@ -208,7 +208,7 @@ export function checkBossPhaseTransition(
     }
     enemy.pumpedUp = 1;
     events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
-    cb.addLog('PHASE II: The Dwarf King summons his undead court and charges a Necrotic Nova!', 'boss');
+    cb.addLog('PHASE II: Sovereign Auric summons his undead court and charges a Necrotic Nova!', 'boss');
   } else if (enemy.kind === 'yog_dzewa') {
     if (bossRoom) {
       for (let i = 0; i < 4; i++) {
@@ -221,7 +221,7 @@ export function checkBossPhaseTransition(
     }
     enemy.pumpedUp = 1;
     events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
-    cb.addLog('PHASE II: Yog-Dzewa tears reality open — Cosmic Cataclysm intensifies!', 'boss');
+    cb.addLog('PHASE II: Vaelor tears reality open — Cosmic Cataclysm intensifies!', 'boss');
   }
   return true;
 }
@@ -377,7 +377,7 @@ export function runEnemyTurn(
     checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
   }
 
-  // Goo special: regenerates 1 HP per turn while standing in water!
+  // Mire Sovereign special: regenerates 1 HP per turn while standing in water!
   const standingCell = getTile(floor, enemy.x, enemy.y);
   if (enemy.kind === 'goo' && standingCell?.type === TileType.Water && enemy.hp < enemy.maxHp) {
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + 1);
@@ -392,7 +392,7 @@ export function runEnemyTurn(
     dist <= 8 &&
     hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 
-  // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Rogue)
+  // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
   let canSeeHero = rawCanSeeHero;
   if (canSeeHero && enemy.aiState === 'sleeping' && hero.sneaking) {
     const rogueBonus =
@@ -436,11 +436,11 @@ export function runEnemyTurn(
       if (enemy.isBoss && !floor.bossAwakened) {
         floor.bossAwakened = true;
         const bossCries: Partial<Record<Enemy['kind'], string>> = {
-          goo: 'The Goo stirs in the murky water! "GLURP-GLURP!"',
-          tengu: 'Tengu emerges from the shadows! "You have come far, intruder..."',
-          dm300: 'DM-300 powers up with a deafening roar! "INTRUDER DETECTED."',
-          dwarf_king: 'The King of Dwarves rises from his throne! "Kneel before the undead court!"',
-          yog_dzewa: 'Yog-Dzewa opens its colossal eye! Reality trembles around you!',
+          goo: 'The Mire Sovereign stirs in the murky water! "GLURP-GLURP!"',
+          tengu: 'Vex emerges from the shadows! "You have come far, intruder..."',
+          dm300: 'The Ironclad Colossus powers up with a deafening roar! "INTRUDER DETECTED."',
+          dwarf_king: 'The Sovereign Auric rises from his throne! "Kneel before the undead court!"',
+          yog_dzewa: 'Vaelor opens its colossal eye! Reality trembles around you!',
         };
         cb.addLog(bossCries[enemy.kind] ?? `${enemy.name} awakens!`, 'boss');
       }
@@ -468,7 +468,7 @@ export function runEnemyTurn(
   const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
   const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost;
 
-  // Telegraphed charge attacks (Goo Pump-Up, DM-300 Overdrive, Dwarf King Nova, Evil Eye Deathgaze, Yog Cosmic Blast)
+  // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
   if (
     enemy.pumpedUp > 0 &&
     (enemy.kind === 'goo' ||
@@ -560,7 +560,7 @@ export function runEnemyTurn(
   }
 
   if (canSeeHero && dist > 1 && dist <= 6 && !hasStatus(enemy.statuses, 'charm')) {
-    // Evil Eye / Yog-Dzewa start charging Deathgaze / Cosmic Blast from range!
+    // Evil Eye / Vaelor start charging Deathgaze / Cosmic Blast from range!
     if ((enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && rng.chance(0.35)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
@@ -587,7 +587,7 @@ export function runEnemyTurn(
     }
 
     if (isRanged) {
-      // Goo Phase 2: Ooze Lob at distance 2..5
+      // Mire Sovereign Phase 2: Ooze Lob at distance 2..5
       if (enemy.kind === 'goo') {
         if (dist <= 5 && enemy.oozeCooldown <= 0) {
           enemy.oozeCooldown = 3;
@@ -602,16 +602,16 @@ export function runEnemyTurn(
           });
           const outcome = resolveEnemyAttack(enemy, hero, rng, { dmgMult: dmgMult * 0.85 });
           if (outcome.hit && outcome.damage > 0) {
-            cb.damageHero(outcome.damage, 'Goo (ooze lob)');
-            applyStatus(hero.statuses, 'corrosion', 6, 1, 'Goo');
-            cb.addLog(`Goo hurls a glob of caustic ooze for ${outcome.damage} damage!`, 'boss');
+            cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
+            applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
+            cb.addLog(`Mire Sovereign hurls a glob of caustic ooze for ${outcome.damage} damage!`, 'boss');
           } else {
-            cb.addLog('You sidestep the Goo\'s caustic glob!', 'info');
+            cb.addLog('You sidestep the Mire Sovereign\'s caustic glob!', 'info');
           }
           return { timeSpent: enemy.attackDelay };
         }
       } else {
-        // Tengu teleports across the boss arena dynamically using the boss RoomRect!
+        // Vex teleports across the boss arena dynamically using the boss RoomRect!
         if (enemy.kind === 'tengu' && rng.chance(0.32)) {
           const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
           const minX = bossRoom ? bossRoom.x + 1 : 6;
@@ -640,7 +640,7 @@ export function runEnemyTurn(
             enemy.y = dst.y;
             events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: dst.x, toY: dst.y });
             igniteArea(floor, hero.x, hero.y, 1);
-            cb.addLog('Tengu vanishes in smoke and hurls a fire bomb at your feet!', 'boss');
+            cb.addLog('Vex vanishes in smoke and hurls a fire bomb at your feet!', 'boss');
             return { timeSpent: 1 };
           }
         }
@@ -684,7 +684,7 @@ export function runEnemyTurn(
 
   // Attack if adjacent and can see hero
   if (canSeeHero && dist === 1 && !hasStatus(enemy.statuses, 'charm')) {
-    // Goo / DM-300 / Dwarf King Phase 2 telegraphed charge
+    // Mire Sovereign / Ironclad Colossus / Sovereign Auric Phase 2 telegraphed charge
     const canCharge =
       enemy.kind === 'goo' ||
       enemy.kind === 'dm300' ||
@@ -694,10 +694,10 @@ export function runEnemyTurn(
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(
         enemy.kind === 'goo'
-          ? 'The Goo begins pumping itself up! Step back or break line of sight!'
+          ? 'The Mire Sovereign begins pumping itself up! Step back or break line of sight!'
           : enemy.kind === 'dwarf_king'
-            ? 'The Dwarf King channels a Necrotic Nova! Step back!'
-            : 'DM-300 vents steam and charges an overdrive slam! Move back!',
+            ? 'Sovereign Auric channels a Necrotic Nova! Step back!'
+            : 'The Ironclad Colossus vents steam and charges an overdrive slam! Move back!',
         'boss'
       );
       return { timeSpent: 1 };
@@ -1055,7 +1055,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
     const canSeeHero = !heroInvisible && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 
-    // 1. Charged AoE slam (Goo / DM-300 / Dwarf King)
+    // 1. Charged AoE slam (Mire Sovereign / Ironclad Colossus / Sovereign Auric)
     if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300' || enemy.kind === 'dwarf_king')) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
       const rad = enemy.kind === 'dm300' && (enemy.bossPhase ?? 1) >= 2 ? 3 : 2;
@@ -1072,7 +1072,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
       continue;
     }
 
-    // 2. Charged Deathgaze / Cosmic Blast beam (Evil Eye / Yog-Dzewa)
+    // 2. Charged Deathgaze / Cosmic Blast beam (Evil Eye / Vaelor)
     if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && canSeeHero && dist <= 7) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {

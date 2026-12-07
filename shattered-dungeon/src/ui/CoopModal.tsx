@@ -99,7 +99,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(5, true)}>
-                🌿 Create Sewer Co-op (5F)
+                🌿 Create Cisterns Co-op (5F)
               </button>
               <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(25, true)}>
                 ⚔️ Create Full Campaign (25F)

@@ -89,7 +89,7 @@ function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
 
 /**
  * Generates a deterministic dungeon floor for any depth 1..25 across all 5 regions.
- * Boss floors are depths 5 (Goo), 10 (Tengu), 15 (DM-300), 20 (Dwarf King), and 25 (Yog-Dzewa).
+ * Boss floors are depths 5 (Mire Sovereign), 10 (Vex), 15 (Ironclad Colossus), 20 (Sovereign Auric), and 25 (Vaelor).
  */
 export function isBossDepth(depth: number, maxDepth = 25): boolean {
   if (maxDepth === 10) return depth === 3 || depth === 6 || depth === 10;
@@ -231,7 +231,7 @@ function generateBossFloor(
   // Distinct per-boss arena shapes (#2576)
   const arena: RoomRect =
     depth === 20
-      ? { id: 1, x: 7, y: 8, w: 13, h: 13, kind: 'boss' } // Dwarf King: elongated royal throne hall
+      ? { id: 1, x: 7, y: 8, w: 13, h: 13, kind: 'boss' } // Sovereign Auric: elongated royal throne hall
       : { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
   rooms.push(arena);
   for (let y = arena.y; y < arena.y + arena.h; y++) {
@@ -239,14 +239,14 @@ function generateBossFloor(
       const dx = Math.abs(x - 13);
       const dy = Math.abs(y - 14);
       if (depth === 10 || depth === 20) {
-        // Tengu rectangular prison courtyard & Dwarf King rectangular throne hall
+        // Vex rectangular prison courtyard & Sovereign Auric rectangular throne hall
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
       } else if (depth === 5) {
-        // Goo rounded sewer cistern
+        // Mire Sovereign rounded sewer cistern
         if (dx * dx * 0.8 + dy * dy > 56) continue;
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
       } else {
-        // DM-300 & Yog octagonal arena
+        // The Ironclad Colossus & Vaelor octagonal arena
         if (dx + dy > 12) continue;
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
       }
@@ -270,7 +270,7 @@ function generateBossFloor(
     setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Wall, arena.id);
   }
 
-  // Floor 15 (DM-300): 4 corner Crystal Pylons!
+  // Floor 15 (Ironclad Colossus): 4 corner Crystal Pylons!
   if (depth === 15) {
     for (const [px, py] of [[7, 11], [19, 11], [7, 17], [19, 17]]) {
       setTile(tiles, width, px, py, TileType.PylonInactive, arena.id);
@@ -288,7 +288,7 @@ function generateBossFloor(
       }
     }
   } else if (region === 'halls') {
-    // Floor 25 (Yog-Dzewa): Lava moat ring with 4 cardinal obsidian bridges!
+    // Floor 25 (Vaelor): Lava moat ring with 4 cardinal obsidian bridges!
     for (let y = 10; y <= 18; y++) {
       for (let x = 8; x <= 18; x++) {
         const onRing = (x === 8 || x === 18 || y === 10 || y === 18) && !(x === 13 || y === 14);
@@ -1083,7 +1083,7 @@ function generateStandardFloor(
     groundItems.push({ x: lPos.x, y: lPos.y, item: createItemFromTemplate('potion_levitation', allocId()) });
   }
 
-  // Guaranteed SPD-style regional progression loot
+  // Guaranteed classic-style regional progression loot
   const foodPos = pickOpenTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
 
@@ -1226,7 +1226,7 @@ function generateStandardFloor(
     }
   }
 
-  // Spawn Regional NPC Quests (F2 Sad Ghost, F7 Old Wandmaker, F12 Troll Blacksmith, F17 Ambitious Imp)
+  // Spawn Regional NPC Quests (F2 Drowned Lamplighter, F7 Exiled Rodwright, F12 Ogre Smith, F17 Grinning Broker)
   let questNpc = undefined;
   const questConfigs: Record<
     number,
@@ -1240,7 +1240,7 @@ function generateStandardFloor(
     }
   > = {
     2: {
-      npcName: 'Sad Ghost',
+      npcName: 'Drowned Lamplighter',
       targetKind: 'fetid_rat',
       prompt: 'A foul Plague Vole haunts this floor... slay it and I will gift you enchanted gear.',
       r1: ['hand_axe', 'spear', 'dirk', 'sword', 'mace'],
@@ -1248,15 +1248,15 @@ function generateStandardFloor(
       lvl: 1,
     },
     7: {
-      npcName: 'Old Wandmaker',
+      npcName: 'Exiled Rodwright',
       targetKind: 'prison_guard',
-      prompt: 'A brutal Chain Warden stole my arcane reagents! Defeat one and choose a fine wand.',
+      prompt: 'A brutal Chain Grovekeeper stole my arcane reagents! Defeat one and choose a fine wand.',
       r1: ['wand_fireblast', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave'],
       r2: ['wand_frost', 'wand_corruption', 'wand_regrowth', 'wand_warding'],
       lvl: 2,
     },
     12: {
-      npcName: 'Troll Blacksmith',
+      npcName: 'Ogre Smith',
       targetKind: 'spinner',
       prompt: 'Venom Loomers keep fouling my forge! Squash one and I will gift you masterwork gear.',
       r1: ['longsword', 'runic_blade'],
@@ -1264,7 +1264,7 @@ function generateStandardFloor(
       lvl: 2,
     },
     17: {
-      npcName: 'Ambitious Imp',
+      npcName: 'Grinning Broker',
       targetKind: 'golem',
       prompt: 'Bring down a Clockwork Sentinel for me, pal, and I will hook you up with a +2 Ring or Relic!',
       r1: [...ALL_RINGS],

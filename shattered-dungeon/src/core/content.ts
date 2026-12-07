@@ -192,7 +192,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   mages_staff: {
     templateId: 'mages_staff',
-    name: "Mage's Staff",
+    name: "Rune Rod",
     category: 'weapon',
     stackable: false,
     tier: 1,
@@ -236,7 +236,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     delayMod: 1.0,
     value: 25,
     color: '#e2e8f0',
-    description: 'A sleek dueling blade. Duelist Ability: Lunge forward for a guaranteed critical strike.',
+    description: 'A sleek dueling blade. Bladedancer Ability: Lunge forward for a guaranteed critical strike.',
     alwaysIdentified: true,
   },
   cudgel: {
@@ -258,7 +258,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Class unique artifacts / tools
   cloak_of_shadows: {
     templateId: 'cloak_of_shadows',
-    name: 'Cloak of Shadows',
+    name: 'Smokeweave Mantle',
     category: 'misc',
     stackable: false,
     maxCharges: 5,
@@ -269,7 +269,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   spirit_bow: {
     templateId: 'spirit_bow',
-    name: 'Spirit Bow',
+    name: 'Thornwood Bow',
     category: 'wand',
     stackable: false,
     maxCharges: 99,
@@ -280,7 +280,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   holy_tome: {
     templateId: 'holy_tome',
-    name: 'Holy Tome',
+    name: 'Ember Psalter',
     category: 'wand',
     stackable: false,
     maxCharges: 5,
@@ -336,7 +336,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_corruption: {
     templateId: 'wand_corruption',
-    name: 'Wand of Corruption',
+    name: 'Wand of Thralldom',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -347,7 +347,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_blast_wave: {
     templateId: 'wand_blast_wave',
-    name: 'Wand of Blast Wave',
+    name: 'Wand of Gale Burst',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -358,7 +358,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_regrowth: {
     templateId: 'wand_regrowth',
-    name: 'Wand of Regrowth',
+    name: 'Wand of Wildgrowth',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -369,7 +369,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_warding: {
     templateId: 'wand_warding',
-    name: 'Wand of Warding',
+    name: 'Wand of Sentinels',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -380,7 +380,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_disintegration: {
     templateId: 'wand_disintegration',
-    name: 'Wand of Disintegration',
+    name: 'Wand of Unmaking',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -410,10 +410,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Imbues your equipped weapon with a powerful elemental enchantment.',
     alwaysIdentified: true,
   },
-  // Iconic SPD Artifacts
+  // Iconic classic Artifacts
   artifact_chains: {
     templateId: 'artifact_chains',
-    name: 'Ethereal Chains',
+    name: 'Gaolbreaker Chains',
     category: 'wand',
     stackable: false,
     maxCharges: 5,
@@ -424,7 +424,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   artifact_hourglass: {
     templateId: 'artifact_hourglass',
-    name: "Timekeeper's Hourglass",
+    name: "Stillwater Hourglass",
     category: 'misc',
     stackable: false,
     maxCharges: 4,
@@ -435,7 +435,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   artifact_chalice: {
     templateId: 'artifact_chalice',
-    name: 'Chalice of Blood',
+    name: 'Crimson Ewer',
     category: 'misc',
     stackable: false,
     value: 140,
@@ -445,7 +445,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   artifact_horn: {
     templateId: 'artifact_horn',
-    name: 'Horn of Plenty',
+    name: 'Hearth Horn',
     category: 'misc',
     stackable: false,
     maxCharges: 5,
@@ -454,7 +454,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Spend 1 charge to magically restore satiety without consuming rations.',
     alwaysIdentified: true,
   },
-  // Iconic SPD Runestones
+  // Iconic classic Runestones
   stone_blink: {
     templateId: 'stone_blink',
     name: 'Stone of Blink',
@@ -821,7 +821,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: false,
     value: 115,
     color: '#f43f5e',
-    description: 'Boosts thrown weapon and Spirit Bow damage and accuracy.',
+    description: 'Boosts thrown weapon and Thornwood Bow damage and accuracy.',
   },
   ring_energy: {
     templateId: 'ring_energy',
@@ -1089,7 +1089,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   pasty: {
     templateId: 'pasty',
-    name: 'Meat Pasty',
+    name: "Delver's Pie",
     category: 'food',
     stackable: true,
     value: 35,
@@ -1099,7 +1099,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   mystery_meat: {
     templateId: 'mystery_meat',
-    name: 'Mystery Meat',
+    name: 'Grey Haunch',
     category: 'food',
     stackable: true,
     value: 10,
@@ -1109,7 +1109,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   chargrilled_meat: {
     templateId: 'chargrilled_meat',
-    name: 'Chargrilled Meat',
+    name: 'Fire-Seared Haunch',
     category: 'food',
     stackable: true,
     value: 18,
@@ -1151,7 +1151,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Seeds
   seed_sungrass: {
     templateId: 'seed_sungrass',
-    name: 'Sungrass Seed',
+    name: 'Sunmoss Seed',
     category: 'seed',
     stackable: true,
     value: 15,
@@ -1161,7 +1161,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   seed_firebloom: {
     templateId: 'seed_firebloom',
-    name: 'Firebloom Seed',
+    name: 'Emberbud Seed',
     category: 'seed',
     stackable: true,
     value: 15,
@@ -1171,7 +1171,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   seed_sorrowmoss: {
     templateId: 'seed_sorrowmoss',
-    name: 'Sorrowmoss Seed',
+    name: 'Mirewort Seed',
     category: 'seed',
     stackable: true,
     value: 15,
@@ -1181,7 +1181,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   seed_earthroot: {
     templateId: 'seed_earthroot',
-    name: 'Earthroot Seed',
+    name: 'Stonetuber Seed',
     category: 'seed',
     stackable: true,
     value: 15,
@@ -1191,7 +1191,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   seed_icecap: {
     templateId: 'seed_icecap',
-    name: 'Icecap Seed',
+    name: 'Frostcap Seed',
     category: 'seed',
     stackable: true,
     value: 15,
@@ -1458,7 +1458,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   prison_guard: {
     kind: 'prison_guard',
-    name: 'Chain Warden',
+    name: 'Chain Grovekeeper',
     maxHp: 40,
     attackSkill: 12,
     defenseSkill: 10,
@@ -1857,7 +1857,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#2dd4bf',
     accentColor: '#facc15',
     scale: 0.82,
-    description: 'A glowing runic sentinel conjured by a Wand of Warding. Zaps nearby foes automatically.',
+    description: 'A glowing runic sentinel conjured by a Wand of Sentinels. Zaps nearby foes automatically.',
   },
 };
 
@@ -1914,7 +1914,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['seed_sungrass', 'seed_sungrass'],
     resultTemplateId: 'potion_healing',
     resultQty: 1,
-    description: 'Distill two Sungrass Seeds into a Potion of Healing.',
+    description: 'Distill two Sunmoss Seeds into a Potion of Healing.',
   },
   {
     id: 'brew_flame',
@@ -1922,7 +1922,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['seed_firebloom', 'seed_firebloom'],
     resultTemplateId: 'potion_liquid_flame',
     resultQty: 1,
-    description: 'Distill two Firebloom Seeds into a Potion of Liquid Flame.',
+    description: 'Distill two Emberbud Seeds into a Potion of Liquid Flame.',
   },
   {
     id: 'brew_toxic',
@@ -1930,7 +1930,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['seed_sorrowmoss', 'seed_sorrowmoss'],
     resultTemplateId: 'potion_toxic_gas',
     resultQty: 1,
-    description: 'Distill two Sorrowmoss Seeds into a Potion of Toxic Gas.',
+    description: 'Distill two Mirewort Seeds into a Potion of Toxic Gas.',
   },
   {
     id: 'brew_frost',
@@ -1938,15 +1938,15 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['seed_icecap', 'seed_icecap'],
     resultTemplateId: 'potion_frost',
     resultQty: 1,
-    description: 'Distill two Icecap Seeds into a Potion of Frost.',
+    description: 'Distill two Frostcap Seeds into a Potion of Frost.',
   },
   {
     id: 'cook_meat',
-    name: 'Stew Mystery Meat',
+    name: 'Stew Grey Haunch',
     ingredients: ['mystery_meat'],
     resultTemplateId: 'chargrilled_meat',
     resultQty: 1,
-    description: 'Safely cook Mystery Meat over the alchemy cauldron.',
+    description: 'Safely cook Grey Haunch over the alchemy cauldron.',
   },
   {
     id: 'brew_shielding',
@@ -1954,7 +1954,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['potion_healing', 'seed_earthroot'],
     resultTemplateId: 'potion_shielding',
     resultQty: 1,
-    description: 'Combine Healing and Earthroot into a protective Potion of Shielding.',
+    description: 'Combine Healing and Stonetuber into a protective Potion of Shielding.',
   },
   {
     id: 'scribe_enchantment',
@@ -1986,7 +1986,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['ration', 'mystery_meat'],
     resultTemplateId: 'meat_pie',
     resultQty: 1,
-    description: 'Bake a Ration and Mystery Meat into a hearty feast that grants 12 turns of regeneration.',
+    description: 'Bake a Ration and Grey Haunch into a hearty feast that grants 12 turns of regeneration.',
   },
   {
     id: 'cook_honeyed_stew',
@@ -1994,7 +1994,7 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['chargrilled_meat', 'seed_sungrass'],
     resultTemplateId: 'honeyed_stew',
     resultQty: 1,
-    description: 'Simmer cooked meat with Sungrass to cure poison/bleeding and heal 35% HP.',
+    description: 'Simmer cooked meat with Sunmoss to cure poison/bleeding and heal 35% HP.',
   },
 ];
 
@@ -2150,7 +2150,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'deadeye_volley',
     name: 'Deadeye Volley',
     icon: '🏹',
-    desc: 'Ring of Sharpshooting + Spirit Bow or Thrown Weapons: +25% ranged crit chance.',
+    desc: 'Ring of Sharpshooting + Thornwood Bow or Thrown Weapons: +25% ranged crit chance.',
     matches: (h) =>
       heroOwnsTemplate(h, 'ring_sharpshooting') &&
       (heroOwnsTemplate(h, 'spirit_bow') || h.inventory.some((i) => i.category === 'thrown')),
@@ -2160,7 +2160,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'overgrowth_ward',
     name: 'Overgrowth Ward',
     icon: '🌿',
-    desc: 'Wand of Regrowth + Sungrass/Grovekeeper: Stepping into high grass grants +2 Barkskin & heals 1 HP.',
+    desc: 'Wand of Wildgrowth + Sunmoss/Grovekeeper: Stepping into high grass grants +2 Barkskin & heals 1 HP.',
     matches: (h) =>
       heroOwnsTemplate(h, 'wand_regrowth') && (heroOwnsTemplate(h, 'seed_sungrass') || h.subclass === 'warden'),
     involvesItem: (i) => i.templateId === 'wand_regrowth' || i.templateId === 'seed_sungrass',
@@ -2169,7 +2169,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'gravity_crush',
     name: 'Gravity Crush',
     icon: '💥',
-    desc: 'Wand of Blast Wave + Ring of Might: +50% wall-slam crush damage.',
+    desc: 'Wand of Gale Burst + Ring of Might: +50% wall-slam crush damage.',
     matches: (h) => heroOwnsTemplate(h, 'wand_blast_wave') && heroOwnsTemplate(h, 'ring_might'),
     involvesItem: (i) => i.templateId === 'wand_blast_wave' || i.templateId === 'ring_might',
   },
@@ -2177,7 +2177,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'soul_harvest',
     name: 'Soul Harvest',
     icon: '👻',
-    desc: 'Wand of Corruption + Ring of Wealth/Warlock: Corrupted allies last +8 turns & heal you +3 HP on kill.',
+    desc: 'Wand of Thralldom + Ring of Wealth/Hexbinder: Corrupted allies last +8 turns & heal you +3 HP on kill.',
     matches: (h) =>
       heroOwnsTemplate(h, 'wand_corruption') && (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock'),
     involvesItem: (i) => i.templateId === 'wand_corruption' || i.templateId === 'ring_wealth',
@@ -2201,10 +2201,10 @@ export interface ChallengeDef {
 }
 
 export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
-  { id: 'badder_bosses', icon: '👹', name: 'Badder Bosses', desc: 'Bosses gain +35% HP and hit harder (+25% score).', scoreBonus: 0.25 },
-  { id: 'hostile_champions', icon: '⚡', name: 'Hostile Champions', desc: '20% of enemies spawn as Elite Champions (+25% score).', scoreBonus: 0.25 },
-  { id: 'on_diet', icon: '🥗', name: 'On Diet', desc: 'Food restores half as much satiety (+20% score).', scoreBonus: 0.2 },
-  { id: 'into_darkness', icon: '🌑', name: 'Into Darkness', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
+  { id: 'badder_bosses', icon: '👹', name: 'Tyrant Bosses', desc: 'Bosses gain +35% HP and hit harder (+25% score).', scoreBonus: 0.25 },
+  { id: 'hostile_champions', icon: '⚡', name: 'Elite Swarm', desc: '20% of enemies spawn as Elites (+25% score).', scoreBonus: 0.25 },
+  { id: 'on_diet', icon: '🥗', name: 'Lean Rations', desc: 'Food restores half as much satiety (+20% score).', scoreBonus: 0.2 },
+  { id: 'into_darkness', icon: '🌑', name: 'Guttering Torch', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
 ];
 
 export interface HeroClassDef {
@@ -2223,9 +2223,9 @@ export interface HeroClassDef {
 export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
   warrior: {
     id: 'warrior',
-    name: 'Warrior',
+    name: 'Bulwark',
     icon: '🛡️',
-    tagline: 'Broken Seal shielding, durability, and melee mastery.',
+    tagline: 'Aegis Sigil shielding, durability, and melee mastery.',
     weapon: 'worn_shortsword',
     hasSeal: true,
     startItems: [
@@ -2235,18 +2235,18 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['potion_healing', 'scroll_upgrade'],
     subclasses: [
-      { id: 'berserker', name: 'Berserker', desc: 'Taking damage builds Rage, amplifying melee damage up to +45%.' },
-      { id: 'gladiator', name: 'Gladiator', desc: 'Consecutive melee hits build Combo for devastating bonus strikes.' },
+      { id: 'berserker', name: 'Bloodrager', desc: 'Taking damage builds Rage, amplifying melee damage up to +45%.' },
+      { id: 'gladiator', name: 'Pit Fighter', desc: 'Consecutive melee hits build Combo for devastating bonus strikes.' },
     ],
     talents: [
       { id: 'hearty_meal', name: 'Hearty Meal', desc: 'Eating food below 50% HP restores +3 HP per rank.' },
       { id: 'arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Iron Will', desc: 'Broken Seal grants +2 max shielding per rank.' },
+      { id: 'iron_will', name: 'Iron Will', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
     ],
   },
   mage: {
     id: 'mage',
-    name: 'Mage',
+    name: 'Runecaster',
     icon: '🧙',
     tagline: 'Rechargeable Staff, elemental wands, and arcane bursts.',
     weapon: 'mages_staff',
@@ -2258,8 +2258,8 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['scroll_upgrade', 'potion_liquid_flame'],
     subclasses: [
-      { id: 'battlemage', name: 'Battlemage', desc: 'Melee hits with your Staff restore wand charge and deal bonus arcane damage.' },
-      { id: 'warlock', name: 'Warlock', desc: 'Wand zaps weaken enemies; melee hits siphon HP and restore satiety.' },
+      { id: 'battlemage', name: 'Spellblade', desc: 'Melee hits with your Staff restore wand charge and deal bonus arcane damage.' },
+      { id: 'warlock', name: 'Hexbinder', desc: 'Wand zaps weaken enemies; melee hits siphon HP and restore satiety.' },
     ],
     talents: [
       { id: 'hearty_meal', name: 'Empowering Meal', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
@@ -2269,9 +2269,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
   },
   rogue: {
     id: 'rogue',
-    name: 'Rogue',
+    name: 'Nightblade',
     icon: '🗡️',
-    tagline: 'Cloak of Shadows invisibility and lethal surprise attacks.',
+    tagline: 'Smokeweave Mantle invisibility and lethal surprise attacks.',
     weapon: 'dagger',
     hasSeal: false,
     startItems: [
@@ -2282,20 +2282,20 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['scroll_magic_mapping', 'potion_invisibility'],
     subclasses: [
-      { id: 'assassin', name: 'Assassin', desc: 'Surprise attacks from invisibility deal +45% lethal damage.' },
-      { id: 'freerunner', name: 'Freerunner', desc: 'Permanently move 35% faster and gain +3 evasion.' },
+      { id: 'assassin', name: 'Cutthroat', desc: 'Surprise attacks from invisibility deal +45% lethal damage.' },
+      { id: 'freerunner', name: 'Skirmisher', desc: 'Permanently move 35% faster and gain +3 evasion.' },
     ],
     talents: [
       { id: 'hearty_meal', name: 'Cached Rations', desc: 'Eating food grants +3 HP when wounded per rank.' },
       { id: 'arms_mastery', name: 'Silent Blade', desc: 'Surprise attacks deal +2 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Protective Shadows', desc: 'Activating Cloak of Shadows grants +3 shielding per rank.' },
+      { id: 'iron_will', name: 'Protective Shadows', desc: 'Activating Smokeweave Mantle grants +3 shielding per rank.' },
     ],
   },
   huntress: {
     id: 'huntress',
-    name: 'Huntress',
+    name: 'Thornstalker',
     icon: '🏹',
-    tagline: 'Unlimited Spirit Bow ranged shots and terrain mastery.',
+    tagline: 'Unlimited Thornwood Bow ranged shots and terrain mastery.',
     weapon: 'studded_gloves',
     hasSeal: false,
     startItems: [
@@ -2306,18 +2306,18 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['potion_haste', 'scroll_lullaby'],
     subclasses: [
-      { id: 'sniper', name: 'Sniper', desc: 'Spirit Bow shots ignore enemy armor and deal +35% damage.' },
+      { id: 'sniper', name: 'Deadeye', desc: 'Thornwood Bow shots ignore enemy armor and deal +35% damage.' },
       { id: 'warden', name: 'Grovekeeper', desc: 'Stepping on tall grass grants Barkskin armor and bonus aether drops.' },
     ],
     talents: [
       { id: 'hearty_meal', name: "Nature's Bounty", desc: 'Eating food restores +3 HP per rank.' },
-      { id: 'arms_mastery', name: 'Keen Shot', desc: 'Spirit Bow shots deal +2 bonus damage per rank.' },
+      { id: 'arms_mastery', name: 'Keen Shot', desc: 'Thornwood Bow shots deal +2 bonus damage per rank.' },
       { id: 'iron_will', name: 'Barkskin Stride', desc: 'Trampling grass grants +2 shielding per rank.' },
     ],
   },
   duelist: {
     id: 'duelist',
-    name: 'Duelist',
+    name: 'Bladedancer',
     icon: '⚔️',
     tagline: 'Weapon mastery and rechargeable weapon-specific combat arts.',
     weapon: 'rapier',
@@ -2329,8 +2329,8 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['potion_strength', 'scroll_identify'],
     subclasses: [
-      { id: 'champion', name: 'Champion', desc: '+2 maximum Weapon Ability charges and faster charge recovery.' },
-      { id: 'monk', name: 'Monk', desc: 'Using Weapon Abilities heals you for 4 HP and grants +4 shielding.' },
+      { id: 'champion', name: 'Weaponmaster', desc: '+2 maximum Weapon Ability charges and faster charge recovery.' },
+      { id: 'monk', name: 'Ascetic', desc: 'Using Weapon Abilities heals you for 4 HP and grants +4 shielding.' },
     ],
     talents: [
       { id: 'hearty_meal', name: 'Focused Meal', desc: 'Eating food restores +1 Weapon Charge per rank.' },
@@ -2340,9 +2340,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
   },
   cleric: {
     id: 'cleric',
-    name: 'Cleric',
+    name: 'Lampbearer',
     icon: '✨',
-    tagline: 'Holy Tome spells, protective barriers, and radiant strikes.',
+    tagline: 'Ember Psalter spells, protective barriers, and radiant strikes.',
     weapon: 'cudgel',
     hasSeal: false,
     startItems: [
@@ -2353,12 +2353,12 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     identified: ['potion_purification', 'scroll_remove_curse'],
     subclasses: [
-      { id: 'priest', name: 'Priest', desc: 'Guiding Light deals +50% radiant damage and makes enemies Vulnerable.' },
-      { id: 'paladin', name: 'Paladin', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },
+      { id: 'priest', name: 'Lightspeaker', desc: 'Guiding Light deals +50% radiant damage and makes enemies Vulnerable.' },
+      { id: 'paladin', name: 'Oathkeeper', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Satiated Spells', desc: 'Eating food restores +1 Holy Tome charge per rank.' },
-      { id: 'arms_mastery', name: 'Radiant Bolt', desc: 'Holy Tome bolts deal +2 bonus damage per rank.' },
+      { id: 'hearty_meal', name: 'Satiated Spells', desc: 'Eating food restores +1 Ember Psalter charge per rank.' },
+      { id: 'arms_mastery', name: 'Radiant Bolt', desc: 'Ember Psalter bolts deal +2 bonus damage per rank.' },
       { id: 'iron_will', name: 'Shield of Faith', desc: 'Shield of Light grants +3 extra barrier per rank.' },
     ],
   },
@@ -2536,13 +2536,13 @@ export const LORE_PAGES: readonly LorePageDef[] = [
   { id: 'sewers_3', region: 'sewers', title: 'The Mire’s Awakening', text: 'When the alchemical runoff mingled with ancient blood, the sludge learned to hunger—and to mend itself in water.' },
   { id: 'prison_1', region: 'prison', title: 'Gaoler’s Ledger', text: 'The iron cells once held common cutpurses. Now the dead guards still patrol their corridors, rattling heavy chains.' },
   { id: 'prison_2', region: 'prison', title: 'Cellblock 4 Graffiti', text: 'Vex never left his courtyard. His traps still click in the dark; watch the floorboards before you rush in.' },
-  { id: 'prison_3', region: 'prison', title: 'Wandmaker’s Margin', text: 'Arcane reagents seep through the prison mortar. Even a cracked wand can turn a hopeless corridor.' },
+  { id: 'prison_3', region: 'prison', title: 'Rodwright’s Margin', text: 'Arcane reagents seep through the prison mortar. Even a cracked wand can turn a hopeless corridor.' },
   { id: 'caves_1', region: 'caves', title: 'Surveyor’s Sketch', text: 'Below the prison lies a vast crystalline cavern carved by forgotten gnoll shamans and giant spinners.' },
   { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Ironclad Colossus went rogue when its pylons overcharged. Shatter the glowing crystals to break its shield.' },
   { id: 'caves_3', region: 'caves', title: 'Bat-Hunter’s Journal', text: 'Never trade blows carelessly with cave bats—every drop of blood they draw knits their wings anew.' },
   { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest subterranean city of the Dwarves, its grand pillared halls fell silent when the King sought immortality.' },
-  { id: 'metropolis_2', region: 'metropolis', title: 'Warlock’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
-  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'The King of Dwarves bound his entire court to undeath. Strike him down, and his summoned retainers crumble with him.' },
+  { id: 'metropolis_2', region: 'metropolis', title: 'Hexbinder’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
+  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'The Sovereign Auric bound his entire court to undeath. Strike him down, and his summoned retainers crumble with him.' },
   { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the metropolis, stone melts into obsidian islands floating over rivers of magma. Turn back while you can.' },
   { id: 'halls_2', region: 'halls', title: 'Gaze of the Abyss', text: 'When an Evil Eye begins to glow, step behind a wall—its deathgaze pierces armor as though it were parchment.' },
   { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor slumbers around the Crown of the Shattered Heart. Claiming it is only half the legend; ascending back to daylight is true immortality.' },
@@ -2653,7 +2653,7 @@ export function generateAliases(rng: SeededRNG): {
 
 export function getItemStrengthReq(item: Item): number {
   if (!item.strReq) return 0;
-  // SPD strength reduction milestones at +1, +3, +6, +10...
+  // classic strength reduction milestones at +1, +3, +6, +10...
   let reduction = 0;
   if (item.level >= 1) reduction++;
   if (item.level >= 3) reduction++;

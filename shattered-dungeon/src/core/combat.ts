@@ -47,7 +47,7 @@ export function getHeroAttackDelay(hero: Hero): number {
   if (weapon) {
     const req = getItemStrengthReq(weapon);
     if (effStr < req) {
-      // Heavy weapon penalty (SPD rule)
+      // Heavy weapon penalty (rule)
       delay *= Math.pow(1.2, req - effStr);
     }
   }
@@ -162,7 +162,7 @@ export function resolveHeroAttack(
     maxD = range.max;
     const req = getItemStrengthReq(weapon);
     if (effStr > req) {
-      maxD += effStr - req; // SPD excess strength bonus
+      maxD += effStr - req; // excess strength bonus
     }
   }
 
@@ -217,7 +217,7 @@ export function resolveHeroAttack(
   const drRoll = enemy.dr > 0 ? rng.int(0, enemy.dr) : 0;
   let finalDmg = Math.max(0, raw - drRoll);
 
-  // Slime heavy-hit cap (SPD mechanic: slimes resist huge single hits)
+  // Slime heavy-hit cap (classic mechanic: slimes resist huge single hits)
   if (enemy.kind === 'slime' && finalDmg > 5) {
     finalDmg = Math.round(5 + (finalDmg - 5) * 0.4);
   }
@@ -261,7 +261,7 @@ export function resolveHeroAttack(
 }
 
 /**
- * Enemy attack against the hero (includes Warrior Broken Seal shield & armor DR).
+ * Enemy attack against the hero (includes Bulwark Aegis Sigil shield & armor DR).
  */
 export function resolveEnemyAttack(
   enemy: Enemy,
@@ -316,7 +316,7 @@ export function resolveEnemyAttack(
     dmg = Math.round(dmg * 1.33);
   }
 
-  // Absorb with Warrior Broken Seal shield first
+  // Absorb with Bulwark Aegis Sigil shield first
   let blockedByShield = 0;
   if (hero.shield > 0 && dmg > 0) {
     blockedByShield = Math.min(hero.shield, dmg);

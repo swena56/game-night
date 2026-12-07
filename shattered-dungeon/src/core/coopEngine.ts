@@ -468,7 +468,7 @@ export class CoopEngine {
         return { command: { type: 'use_item', itemId: healPot.id }, label: 'Bot: Drink Healing' };
       }
       if (h.dewVial >= 3) {
-        return { command: { type: 'drink_dew' }, label: 'Bot: Drink Dew' };
+        return { command: { type: 'drink_dew' }, label: 'Bot: Drink Mist' };
       }
     }
 
@@ -955,14 +955,14 @@ export class CoopEngine {
       if (!npc.accepted) {
         npc.accepted = true;
         if (!floor.enemies.some((e) => e.kind === npc.targetKind && e.hp > 0)) npc.completed = true;
-        this.addLog(`${hero.playerName} spoke with the Sad Ghost.`, 'positive');
+        this.addLog(`${hero.playerName} spoke with the Drowned Lamplighter.`, 'positive');
         return true;
       }
       if (npc.completed && cmd.rewardChoice) {
         const reward = cmd.rewardChoice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor;
         npc.rewardClaimed = true;
         this.addItemToHero(hero, reward);
-        this.addLog(`${hero.playerName} claimed ${reward.name} from the Sad Ghost!`, 'loot');
+        this.addLog(`${hero.playerName} claimed ${reward.name} from the Drowned Lamplighter!`, 'loot');
         return true;
       }
       return false;
@@ -1189,7 +1189,7 @@ export class CoopEngine {
         if (!cloak || (cloak.charges ?? 0) <= 0) return 0;
         cloak.charges = (cloak.charges ?? 1) - 1;
         applyStatus(hero.statuses, 'invisibility', 6, 1, 'cloak');
-        // Co-op Synergy: Rogue Smoke Bomb cloaks adjacent teammates for 2 turns!
+        // Co-op Synergy: Nightblade Smoke Bomb cloaks adjacent teammates for 2 turns!
         let cloakedAllies = 0;
         for (const ally of this.getAliveHeroes()) {
           if (ally.id !== hero.id && chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1) {
@@ -1308,7 +1308,7 @@ export class CoopEngine {
         const isBow = item.templateId === 'spirit_bow';
         if (!isBow && (item.charges ?? 0) <= 0) return 0;
 
-        // Cleric Holy Tome: shields targeted ally (or self + ALL allies within 2 tiles!)
+        // Lampbearer Ember Psalter: shields targeted ally (or self + ALL allies within 2 tiles!)
         if (item.templateId === 'holy_tome') {
           const ally = this.getHeroAt(cmd.tx, cmd.ty);
           if (ally) {
@@ -1554,7 +1554,7 @@ export class CoopEngine {
       if (floor.depth <= 1) {
         if (this.state.hasAmulet && this.state.ascending) {
           this.state.status = 'victory';
-          this.addLog('🌟 The party escaped to the surface with the Amulet of Yendor!', 'boss');
+          this.addLog('🌟 The party escaped to the surface with the Crown of the Shattered Heart!', 'boss');
         }
         return;
       }
@@ -1667,7 +1667,7 @@ export class CoopEngine {
 
       if (floor.questNpc && !floor.questNpc.completed && enemy.kind === floor.questNpc.targetKind) {
         floor.questNpc.completed = true;
-        this.addLog('The party slew the Fetid Rat! Return to the Sad Ghost.', 'positive');
+        this.addLog('The party slew the Fetid Rat! Return to the Drowned Lamplighter.', 'positive');
       }
 
       if (enemy.isBoss && floor.depth % 5 === 0) {
@@ -1830,7 +1830,7 @@ export class CoopEngine {
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
             this.state.status = 'victory';
-            this.addLog(`🏆 ${recipient.playerName} claimed the Amulet of Yendor! VICTORY!`, 'boss');
+            this.addLog(`🏆 ${recipient.playerName} claimed the Crown of the Shattered Heart! VICTORY!`, 'boss');
           }
         }
       } else {

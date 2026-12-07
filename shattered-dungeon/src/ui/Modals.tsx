@@ -579,7 +579,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <div className="spd-prop-chips">
                     {selected.enchant && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
                     {selected.glyph && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
-                    {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal">🛡️ Broken Seal</span>}
+                    {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal">🛡️ Aegis Sigil</span>}
                     {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse">☠ Cursed</span>}
                     {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
                   </div>
@@ -727,7 +727,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       )}
                     </div>
 
-                    {/* Quickslot Pin Bar (Slots 1-4) for usable items, weapons & Mage's Staff */}
+                    {/* Quickslot Pin Bar (Slots 1-4) for usable items, weapons & Rune Rod */}
                     {((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') ||
                       selected.templateId === 'mages_staff') && (
                       <div className="spd-qs-pin-bar">

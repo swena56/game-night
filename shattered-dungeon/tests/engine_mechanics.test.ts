@@ -79,7 +79,7 @@ describe('Core Simulation & Mechanics', () => {
     expect(restored.state.scheduler).toEqual(engine.state.scheduler);
   });
 
-  it('defeating the Goo on Floor 5 unseals the exit and allows Sewer victory', () => {
+  it('defeating the Mire Sovereign on Floor 5 unseals the exit and allows Sewer victory', () => {
     const engine = new GameEngine({ seed: 'GOO-TEST-5', difficulty: 'normal', heroClass: 'warrior', maxDepth: 5 });
     engine.debugJumpFloor(5);
     const floor = engine.getFloor();
@@ -87,7 +87,7 @@ describe('Core Simulation & Mechanics', () => {
     expect(goo).toBeDefined();
     expect(floor.bossDefeated).toBe(false);
 
-    // Place hero adjacent to Goo with an overpowered weapon to test boss defeat & exit unsealing
+    // Place hero adjacent to Mire Sovereign with an overpowered weapon to test boss defeat & exit unsealing
     engine.state.hero.x = goo.x;
     engine.state.hero.y = goo.y - 1;
     engine.state.hero.equipment.weapon!.level = 20;
@@ -112,8 +112,8 @@ describe('Core Simulation & Mechanics', () => {
     expect(engine.state.status).toBe('victory');
   });
 
-  it('supports all 6 hero classes, unique abilities, subclasses, and Sad Ghost quest', () => {
-    // 1. Mage: Staff zap & wand imbuing
+  it('supports all 6 hero classes, unique abilities, subclasses, and Drowned Lamplighter quest', () => {
+    // 1. Runecaster: Staff zap & wand imbuing
     const mage = new GameEngine({ seed: 'P4-MAGE', difficulty: 'normal', heroClass: 'mage', maxDepth: 5 });
     const staff = mage.state.hero.equipment.weapon!;
     expect(staff.templateId).toBe('mages_staff');
@@ -122,12 +122,12 @@ describe('Core Simulation & Mechanics', () => {
     expect(mage.imbueStaff(fb.id)).toBe(true);
     expect(staff.imbuedWand).toBe('wand_fireblast');
 
-    // 2. Rogue: Cloak of Shadows grants invisibility
+    // 2. Nightblade: Smokeweave Mantle grants invisibility
     const rogue = new GameEngine({ seed: 'P4-ROGUE', difficulty: 'normal', heroClass: 'rogue', maxDepth: 5 });
     expect(rogue.activateCloak()).toBe(true);
     expect(hasStatus(rogue.state.hero.statuses, 'invisibility')).toBe(true);
 
-    // 3. Huntress: Spirit Bow shoots enemy
+    // 3. Thornstalker: Thornwood Bow shoots enemy
     const huntress = new GameEngine({ seed: 'P4-HUNT', difficulty: 'normal', heroClass: 'huntress', maxDepth: 5 });
     huntress.debugSpawnEnemy('rat');
     const rat = huntress.getFloor().enemies[huntress.getFloor().enemies.length - 1];
@@ -136,19 +136,19 @@ describe('Core Simulation & Mechanics', () => {
     expect(huntress.zapItem(bow.id, rat.x, rat.y)).toBe(true);
     expect(rat.hp).toBeLessThan(hpBefore);
 
-    // 4. Duelist: Weapon Ability & Subclass selection at Level 3
+    // 4. Bladedancer: Weapon Ability & Subclass selection at Level 3
     const duelist = new GameEngine({ seed: 'P4-DUEL', difficulty: 'normal', heroClass: 'duelist', maxDepth: 5 });
     duelist.state.hero.level = 3;
     expect(duelist.chooseSubclass('champion')).toBe(true);
     expect(duelist.state.hero.maxWeaponCharges).toBe(4);
 
-    // 5. Cleric: Holy Tome cast on self grants Shield of Light
+    // 5. Lampbearer: Ember Psalter cast on self grants Shield of Light
     const cleric = new GameEngine({ seed: 'P4-CLER', difficulty: 'normal', heroClass: 'cleric', maxDepth: 5 });
     const tome = cleric.state.hero.inventory.find((i) => i.templateId === 'holy_tome')!;
     expect(cleric.zapItem(tome.id, cleric.state.hero.x, cleric.state.hero.y)).toBe(true);
     expect(cleric.state.hero.shield).toBeGreaterThan(0);
 
-    // 6. Sad Ghost Quest on Floor 2
+    // 6. Drowned Lamplighter Quest on Floor 2
     mage.debugJumpFloor(2);
     const f2 = mage.getFloor();
     expect(f2.questNpc).toBeDefined();
@@ -161,7 +161,7 @@ describe('Core Simulation & Mechanics', () => {
     expect(mage.state.hero.inventory.length).toBe(invBefore + 1);
   });
 
-  it('supports Floor 25 Yog-Dzewa defeat, Amulet of Yendor pickup, and True Ascent Victory on Floor 1', () => {
+  it('supports Floor 25 Vaelor defeat, Crown of the Shattered Heart pickup, and True Ascent Victory on Floor 1', () => {
     const engine = new GameEngine({ seed: 'P5-YOG-25', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
     engine.debugJumpFloor(25);
     const f25 = engine.getFloor();
@@ -183,7 +183,7 @@ describe('Core Simulation & Mechanics', () => {
     }
     expect(f25.bossDefeated).toBe(true);
 
-    // Step onto Pedestal to pick up the Amulet of Yendor
+    // Step onto Pedestal to pick up the Crown of the Shattered Heart
     engine.state.hero.x = f25.exit.x;
     engine.state.hero.y = f25.exit.y - 1;
     engine.moveOrAct(0, 1);
@@ -201,7 +201,7 @@ describe('Core Simulation & Mechanics', () => {
     expect(engine.state.score).toBeGreaterThanOrEqual(5000);
   });
 
-  it('supports Examine tooltips, Rest-until-healed, Chasm fall, DM-300 Pylons, Lava & Glyphs', () => {
+  it('supports Examine tooltips, Rest-until-healed, Chasm fall, the Ironclad Colossus Pylons, Lava & Glyphs', () => {
     const engine = new GameEngine({ seed: 'P3-GAMEPLAY', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
     const hero = engine.state.hero;
 
@@ -224,18 +224,18 @@ describe('Core Simulation & Mechanics', () => {
     expect(engine.state.currentDepth).toBe(2);
     expect(hasStatus(hero.statuses, 'bleeding')).toBe(true);
 
-    // 4. DM-300 Crystal Pylon invulnerability & shatter on Floor 15
+    // 4. the Ironclad Colossus Crystal Pylon invulnerability & shatter on Floor 15
     engine.debugJumpFloor(15);
     const f15 = engine.getFloor();
     const dm300 = f15.enemies.find((e) => e.kind === 'dm300')!;
     expect(dm300).toBeDefined();
-    // Inspect DM-300
+    // Inspect the Ironclad Colossus
     f15.tiles[dm300.y * f15.width + dm300.x].visible = true;
     f15.tiles[dm300.y * f15.width + dm300.x].explored = true;
     const tip = engine.inspectTile(dm300.x, dm300.y);
     expect(tip?.title).toContain('Ironclad Colossus');
 
-    // Drop DM-300 below 50% HP -> activates a Crystal Pylon
+    // Drop the Ironclad Colossus below 50% HP -> activates a Crystal Pylon
     dm300.hp = Math.floor(dm300.maxHp * 0.45);
     hero.x = dm300.x;
     hero.y = dm300.y - 1;
@@ -246,7 +246,7 @@ describe('Core Simulation & Mechanics', () => {
     const activePylonIdx = f15.tiles.findIndex((t) => t.type === TileType.PylonActive);
     expect(activePylonIdx).toBeGreaterThanOrEqual(0);
 
-    // Attacking DM-300 while pylon is active deals 0 damage
+    // Attacking the Ironclad Colossus while pylon is active deals 0 damage
     const hpWhileShielded = dm300.hp;
     engine.moveOrAct(0, 1);
     expect(dm300.hp).toBe(hpWhileShielded);
@@ -260,9 +260,9 @@ describe('Core Simulation & Mechanics', () => {
     expect(f15.tiles[activePylonIdx].type).toBe(TileType.Floor);
   });
 
-  it('supports SPD Artifacts, Runestones, Regional NPC Quests (F7/F12/F17), and Challenge Modifiers', () => {
+  it('supports classic Artifacts, Runestones, Regional NPC Quests (F7/F12/F17), and Challenge Modifiers', () => {
     const engine = new GameEngine({
-      seed: 'SPD-CLASSICS',
+      seed: 'classic-CLASSICS',
       difficulty: 'normal',
       heroClass: 'warrior',
       maxDepth: 25,
@@ -270,13 +270,13 @@ describe('Core Simulation & Mechanics', () => {
     });
     const hero = engine.state.hero;
 
-    // 1. Timekeeper's Hourglass grants Haste + Shield
+    // 1. Stillwater Hourglass grants Haste + Shield
     engine.debugSpawnItem('artifact_hourglass');
     const hg = hero.inventory.find((i) => i.templateId === 'artifact_hourglass')!;
     expect(engine.useItem(hg.id)).toBe(true);
     expect(hasStatus(hero.statuses, 'haste')).toBe(true);
 
-    // 2. Horn of Plenty reduces hunger
+    // 2. Hearth Horn reduces hunger
     hero.hunger = 320;
     engine.debugSpawnItem('artifact_horn');
     const horn = hero.inventory.find((i) => i.templateId === 'artifact_horn')!;
@@ -293,15 +293,15 @@ describe('Core Simulation & Mechanics', () => {
       expect(engine.throwItem(blink.id, targetX, targetY)).toBe(true);
     }
 
-    // 4. Regional NPC Quests spawn on Floors 7 (Wandmaker), 12 (Blacksmith), and 17 (Imp)
+    // 4. Regional NPC Quests spawn on Floors 7 (Rodwright), 12 (Blacksmith), and 17 (Imp)
     engine.debugJumpFloor(7);
-    expect(engine.getFloor().questNpc?.npcName).toBe('Old Wandmaker');
+    expect(engine.getFloor().questNpc?.npcName).toBe('Exiled Rodwright');
     engine.debugJumpFloor(12);
-    expect(engine.getFloor().questNpc?.npcName).toBe('Troll Blacksmith');
+    expect(engine.getFloor().questNpc?.npcName).toBe('Ogre Smith');
     engine.debugJumpFloor(17);
-    expect(engine.getFloor().questNpc?.npcName).toBe('Ambitious Imp');
+    expect(engine.getFloor().questNpc?.npcName).toBe('Grinning Broker');
 
-    // 5. Badder Bosses challenge boosts Floor 5 Goo maxHp (+35%)
+    // 5. Tyrant Bosses challenge boosts Floor 5 Mire Sovereign maxHp (+35%)
     engine.debugJumpFloor(5);
     const goo = engine.getFloor().enemies.find((e) => e.kind === 'goo')!;
     expect(goo.maxHp).toBeGreaterThan(120);

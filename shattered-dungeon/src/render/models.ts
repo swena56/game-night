@@ -85,7 +85,7 @@ function makeShadow(radius = 1): THREE.Mesh {
 }
 
 /**
- * Stylized low-poly 3D Hero models for all 6 classes (Warrior, Mage, Rogue, Huntress, Duelist, Cleric).
+ * Stylized low-poly 3D Hero models for all 6 classes (Bulwark, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer).
  */
 export function createHeroModel(
   heroClass: HeroClass = 'warrior',
@@ -382,7 +382,7 @@ export function createSadGhostMesh(): THREE.Group {
 }
 
 /**
- * Stylized low-poly 3D enemy models tailored to each Sewer species + Goo Boss.
+ * Stylized low-poly 3D enemy models tailored to each Sewer species + Mire Sovereign Boss.
  */
 export function createEnemyModel(enemy: Enemy): ActorVisual {
   const root = new THREE.Group();
@@ -448,7 +448,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       body.add(fly);
     }
   } else if (enemy.kind === 'goo') {
-    // The Goo Boss: menacing dark ooze mound with glowing caustic core & eyes!
+    // The Mire Sovereign Boss: menacing dark ooze mound with glowing caustic core & eyes!
     const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 1), mainMat);
     core.scale.set(1.1, 0.85, 1.1);
     core.position.set(0, 0.36, 0);
@@ -543,7 +543,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     visor.position.set(0, 0.75, 0.13);
     body.add(torso, helm, shield, visor);
   } else if (enemy.kind === 'tengu') {
-    // Distinct Tengu Boss: scarlet mask, dark ninja cowl, kunai blades (#2575)
+    // Distinct Vex Boss: scarlet mask, dark ninja cowl, kunai blades (#2575)
     const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.26), mainMat);
     cowl.position.set(0, 0.36, 0);
     const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.32), accentMat);
@@ -560,7 +560,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     bladeR.position.x = 0.24;
     body.add(cowl, scarf, mask, nose, bladeL, bladeR);
   } else if (enemy.kind === 'dwarf_king') {
-    // Distinct Dwarf King Boss: royal crimson cape, golden crown, scepter (#2575)
+    // Distinct Sovereign Auric Boss: royal crimson cape, golden crown, scepter (#2575)
     const robe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.3), mainMat);
     robe.position.set(0, 0.36, 0);
     const cape = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.08), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.8 }));
@@ -574,7 +574,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     scepter.position.set(0.28, 0.46, 0.1);
     body.add(robe, cape, head, crown, scepter);
   } else if (enemy.kind === 'dwarf_warlock') {
-    // Distinct Warlock: dark robes, pointed arcane hood, glowing crystal staff (#2575)
+    // Distinct Hexbinder: dark robes, pointed arcane hood, glowing crystal staff (#2575)
     const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.54, 8), mainMat);
     robe.position.set(0, 0.3, 0);
     const hood = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 6), mainMat);
@@ -585,7 +585,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     orb.position.set(0.26, 0.9, 0.08);
     body.add(robe, hood, staff, orb);
   } else if (enemy.kind === 'monk_enemy') {
-    // Distinct Monk: saffron martial gi + prayer beads (#2575)
+    // Distinct Ascetic: saffron martial gi + prayer beads (#2575)
     const gi = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.46, 0.26), mainMat);
     gi.position.set(0, 0.35, 0);
     const sash = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.28), accentMat);

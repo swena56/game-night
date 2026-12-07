@@ -1958,7 +1958,7 @@ export class DungeonRenderer {
       this.propsGroup.add(mesh);
     }
 
-    // Sad Ghost Quest NPC
+    // Drowned Lamplighter Quest NPC
     if (floor.questNpc && !floor.questNpc.rewardClaimed) {
       const npc = floor.questNpc;
       const cell = floor.tiles[npc.y * floor.width + npc.x];

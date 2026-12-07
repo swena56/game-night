@@ -177,9 +177,9 @@ export interface Item {
   glyph?: ArmorGlyph;
   charges?: number;
   maxCharges?: number;
-  hasSeal?: boolean;      // Warrior's Broken Seal affixed to armor
+  hasSeal?: boolean;      // Bulwark's Aegis Sigil affixed to armor
   chargeAccum?: number;   // passive recharge accumulator for wands/artifacts
-  imbuedWand?: string;    // Mage's Staff imbued wand templateId
+  imbuedWand?: string;    // Rune Rod imbued wand templateId
   value: number;
   color: string;
   description: string;
@@ -208,7 +208,7 @@ export type EnemyKind =
   | 'shaman'
   | 'spinner'
   | 'dm300'
-  // Dwarven Metropolis (Floors 16–20)
+  // Gilded Underhold (Floors 16–20)
   | 'dwarf_ghoul'
   | 'dwarf_warlock'
   | 'monk_enemy'
@@ -302,7 +302,7 @@ export interface Enemy {
   carriedItems?: Item[];
   statuses: StatusEffect[];
   // Boss / special state
-  pumpedUp: number;        // Goo: 0 = normal, 1..2 = charging AoE smash
+  pumpedUp: number;        // Mire Sovereign: 0 = normal, 1..2 = charging AoE smash
   oozeCooldown: number;
   splitCount?: number;     // Swarm of Flies
   color: string;
