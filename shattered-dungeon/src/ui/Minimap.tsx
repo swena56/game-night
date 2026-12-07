@@ -24,7 +24,7 @@ function exploredView(floor: DungeonFloor) {
     }
   }
   if (x1 < 0) return { x: 0, y: 0, w: floor.width, h: floor.height };
-  const pad = 2;
+  const pad = 1;
   x0 -= pad; y0 -= pad; x1 += pad + 1; y1 += pad + 1;
   const grow = (a: number, b: number, min: number, max: number) => {
     let lo = a, hi = b;

@@ -203,6 +203,12 @@ export class DungeonRenderer {
 
   // Camera state
   private frustumSize = 11.5;
+  /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
+  private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+  private renderPass: RenderPass | null = null;
+  private get viewCam(): THREE.Camera {
+    return this.camMode === 'close' && !this.photoMode ? this.persp : this.camera;
+  }
   // Camera modes (#2584 item 6): pitch = elevation angle of the view; the close view also frames tighter
   private static readonly CAM_MODES = {
     classic: { pitch: Math.atan2(21, 24), zoom: 1 },
@@ -565,7 +571,7 @@ export class DungeonRenderer {
   /** Render a frame now and return it as a PNG data URL with a caption strip (seed · floor · class). */
   public capturePng(caption: string, filter = 'none'): string {
     if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.viewCam);
     const src = this.renderer.domElement;
     const out = document.createElement('canvas');
     out.width = src.width;
@@ -593,7 +599,8 @@ export class DungeonRenderer {
    */
   private buildComposer(target: THREE.WebGLRenderTarget): EffectComposer {
     const c = new EffectComposer(this.renderer, target);
-    c.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    c.addPass(this.renderPass);
     c.addPass(this.bloomPass);
     c.addPass(new OutputPass());
     return c;
@@ -1024,7 +1031,7 @@ export class DungeonRenderer {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.raycaster.setFromCamera(this.pointer, this.viewCam as THREE.PerspectiveCamera | THREE.OrthographicCamera);
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
     const tx = Math.round(hit.x);
@@ -1476,7 +1483,8 @@ export class DungeonRenderer {
     const wallMats = [
       wallSideMat,
       wallSideMat,
-      new THREE.MeshStandardMaterial({ map: this.textures.wallTop, roughness: 0.92 }),
+      // darker caps so wall height reads against the floor (#2584 item 6)
+      new THREE.MeshStandardMaterial({ map: this.textures.wallTop, color: 0x6a6660, roughness: 0.92 }),
       new THREE.MeshStandardMaterial({ color: 0x16191d }),
       wallSideMat,
       wallSideMat,
@@ -2656,7 +2664,7 @@ export class DungeonRenderer {
 
       // Keep HP bar facing camera
       if (vis.hpBarBg) {
-        vis.hpBarBg.quaternion.copy(this.camera.quaternion);
+        vis.hpBarBg.quaternion.copy(this.viewCam.quaternion);
       }
 
       // Boss telegraph ring pulse
@@ -3043,11 +3051,27 @@ export class DungeonRenderer {
       this.camTarget.z + Math.cos(this.camYaw) * camDist + shakeZ
     );
     this.camera.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
+    if (this.viewCam === this.persp) {
+      // same direction and framing as the orthographic view: the visible height at the hero matches the frustum
+      const fs = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+      const d = fs / 2 / Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+      const dir = this.camera.position.clone().sub(new THREE.Vector3(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ)).normalize();
+      this.persp.position.set(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ).addScaledVector(dir, d);
+      this.persp.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      if (this.persp.aspect !== w / h) this.persp.aspect = w / h;
+      const vo = this.camera.view;
+      if (vo && vo.enabled) this.persp.setViewOffset(w, h, vo.offsetX, vo.offsetY, w, h);
+      else this.persp.clearViewOffset();
+      this.persp.updateProjectionMatrix();
+    }
+    if (this.renderPass) this.renderPass.camera = this.viewCam;
 
     if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) {
       this.composer.render();
     } else {
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.viewCam);
     }
 
     // Project floating combat text to 2D screen coordinates
@@ -3063,7 +3087,7 @@ export class DungeonRenderer {
           continue;
         }
         const v = new THREE.Vector3(fl.worldX, fl.worldY + fl.age * 0.9, fl.worldZ);
-        v.project(this.camera);
+        v.project(this.viewCam);
         projected.push({
           id: fl.id,
           text: fl.text,
