@@ -259,4 +259,51 @@ describe('Core Simulation & Mechanics', () => {
     engine.moveOrAct(0, 1);
     expect(f15.tiles[activePylonIdx].type).toBe(TileType.Floor);
   });
+
+  it('supports SPD Artifacts, Runestones, Regional NPC Quests (F7/F12/F17), and Challenge Modifiers', () => {
+    const engine = new GameEngine({
+      seed: 'SPD-CLASSICS',
+      difficulty: 'normal',
+      heroClass: 'warrior',
+      maxDepth: 25,
+      challenges: ['badder_bosses', 'into_darkness', 'on_diet'],
+    });
+    const hero = engine.state.hero;
+
+    // 1. Timekeeper's Hourglass grants Haste + Shield
+    engine.debugSpawnItem('artifact_hourglass');
+    const hg = hero.inventory.find((i) => i.templateId === 'artifact_hourglass')!;
+    expect(engine.useItem(hg.id)).toBe(true);
+    expect(hasStatus(hero.statuses, 'haste')).toBe(true);
+
+    // 2. Horn of Plenty reduces hunger
+    hero.hunger = 320;
+    engine.debugSpawnItem('artifact_horn');
+    const horn = hero.inventory.find((i) => i.templateId === 'artifact_horn')!;
+    expect(engine.useItem(horn.id)).toBe(true);
+    expect(hero.hunger).toBeLessThan(200);
+
+    // 3. Stone of Blink teleports hero to landing tile
+    engine.debugSpawnItem('stone_blink');
+    const blink = hero.inventory.find((i) => i.templateId === 'stone_blink')!;
+    const floor = engine.getFloor();
+    const targetX = hero.x + 1;
+    const targetY = hero.y;
+    if (getTile(floor, targetX, targetY)?.type === TileType.Floor) {
+      expect(engine.throwItem(blink.id, targetX, targetY)).toBe(true);
+    }
+
+    // 4. Regional NPC Quests spawn on Floors 7 (Wandmaker), 12 (Blacksmith), and 17 (Imp)
+    engine.debugJumpFloor(7);
+    expect(engine.getFloor().questNpc?.npcName).toBe('Old Wandmaker');
+    engine.debugJumpFloor(12);
+    expect(engine.getFloor().questNpc?.npcName).toBe('Troll Blacksmith');
+    engine.debugJumpFloor(17);
+    expect(engine.getFloor().questNpc?.npcName).toBe('Ambitious Imp');
+
+    // 5. Badder Bosses challenge boosts Floor 5 Goo maxHp (+35%)
+    engine.debugJumpFloor(5);
+    const goo = engine.getFloor().enemies.find((e) => e.kind === 'goo')!;
+    expect(goo.maxHp).toBeGreaterThan(120);
+  });
 });

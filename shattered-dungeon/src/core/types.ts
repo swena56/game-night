@@ -94,6 +94,7 @@ export interface NpcQuest {
   x: number;
   y: number;
   targetKind: EnemyKind;
+  prompt?: string;
   accepted: boolean;
   completed: boolean;
   rewardClaimed: boolean;
@@ -367,11 +368,14 @@ export interface LogEntry {
   tone: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system';
 }
 
+export type ChallengeId = 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';
+
 export interface GameConfig {
   seed: string;
   difficulty: 'normal' | 'hard';
   heroClass: HeroClass;
   maxDepth: number;
+  challenges?: ChallengeId[];
 }
 
 export interface SchedulerEntry {

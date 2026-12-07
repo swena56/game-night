@@ -17,6 +17,7 @@ import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds
 import { findPath } from './pathfinding';
 import {
   ALCHEMY_RECIPES,
+  CHALLENGE_DEFS,
   createEnemyFromTemplate,
   createItemFromTemplate,
   generateAliases,
@@ -163,6 +164,7 @@ export class GameEngine {
     };
 
     this.initSchedulerForFloor(floor1);
+    this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
     this.addLog(`You descend into the Sewers as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
     this.addLog(classDef.tagline, 'info');
@@ -214,17 +216,47 @@ export class GameEngine {
     return `e_${this.state.nextEntityId++}`;
   }
 
+  private hasChallenge(id: string): boolean {
+    return Boolean(this.state.config.challenges?.includes(id as any));
+  }
+
+  private applyChallengesToFloor(floor: DungeonFloor): void {
+    const ch = this.state.config.challenges;
+    if (!ch || ch.length === 0) return;
+    for (const e of floor.enemies) {
+      if (e.isBoss && ch.includes('badder_bosses')) {
+        e.maxHp = Math.round(e.maxHp * 1.35);
+        e.hp = e.maxHp;
+        e.maxDmg = Math.round(e.maxDmg * 1.2);
+      } else if (!e.isBoss && ch.includes('hostile_champions') && this.rng.chance(0.2)) {
+        e.isElite = true;
+        e.name = `Champion ${e.name}`;
+        e.maxHp = Math.round(e.maxHp * 1.4);
+        e.hp = e.maxHp;
+        e.maxDmg = Math.round(e.maxDmg * 1.3);
+        e.accentColor = '#facc15';
+      }
+    }
+  }
+
   private syncMeta(): void {
     this.state.rngState = this.rng.getState();
     this.state.scheduler = this.scheduler.exportState();
     const h = this.state.hero;
-    this.state.score =
+    const baseScore =
       h.deepestFloor * 250 +
       h.level * 120 +
       h.kills * 35 +
       h.gold * 2 +
       (this.state.hasAmulet ? 1500 : 0) +
       (this.state.status === 'victory' ? (this.state.ascending ? 3500 : 1500) : 0);
+    const chMult =
+      1 +
+      (this.state.config.challenges ?? []).reduce(
+        (sum, cid) => sum + (CHALLENGE_DEFS.find((c) => c.id === cid)?.scoreBonus ?? 0),
+        0
+      );
+    this.state.score = Math.round(baseScore * chMult);
   }
 
   private addLog(text: string, tone: LogEntry['tone'] = 'info'): void {
@@ -250,7 +282,8 @@ export class GameEngine {
   public recomputeFOV(): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
-    const radius = hasStatus(hero.statuses, 'blindness') ? 1 : hero.viewDistance;
+    const baseView = this.hasChallenge('into_darkness') ? 4 : hero.viewDistance;
+    const radius = hasStatus(hero.statuses, 'blindness') ? 1 : baseView;
     computeFOV(floor, hero.x, hero.y, radius, true);
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
@@ -556,12 +589,14 @@ export class GameEngine {
     const nextDepth = floor.depth + 1;
     if (!this.state.floors[nextDepth]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-      this.state.floors[nextDepth] = generateFloor(
+      const generated = generateFloor(
         nextDepth,
         nextSeed,
         this.state.config.difficulty,
         () => this.allocId()
       );
+      this.applyChallengesToFloor(generated);
+      this.state.floors[nextDepth] = generated;
     }
     const hero = this.state.hero;
     this.state.currentDepth = nextDepth;
@@ -700,12 +735,14 @@ export class GameEngine {
       const nextDepth = floor.depth + 1;
       if (!this.state.floors[nextDepth]) {
         const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-        this.state.floors[nextDepth] = generateFloor(
+        const generated = generateFloor(
           nextDepth,
           nextSeed,
           this.state.config.difficulty,
           () => this.allocId()
         );
+        this.applyChallengesToFloor(generated);
+        this.state.floors[nextDepth] = generated;
       }
       this.state.currentDepth = nextDepth;
       const nextFloor = this.state.floors[nextDepth];
@@ -880,15 +917,41 @@ export class GameEngine {
       return this.activateCloak();
     }
 
+    if (item.templateId === 'artifact_hourglass') {
+      if ((item.charges ?? 0) <= 0) {
+        this.addLog("Timekeeper's Hourglass has no sand left!", 'info');
+        return false;
+      }
+      item.charges = (item.charges ?? 1) - 1;
+      applyStatus(hero.statuses, 'haste', 5, 1, 'hourglass');
+      hero.shield = Math.max(hero.shield, 8 + hero.level * 2);
+      this.addLog("⏳ Time slows around you! Haste + Arcane Shield active.", 'positive');
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    if (item.templateId === 'artifact_horn') {
+      if ((item.charges ?? 0) <= 0) {
+        this.addLog('Horn of Plenty is empty — wait for it to recharge.', 'info');
+        return false;
+      }
+      item.charges = (item.charges ?? 1) - 1;
+      hero.hunger = Math.max(0, hero.hunger - 220);
+      this.addLog('🥐 You feast from the Horn of Plenty!', 'positive');
+      this.finishHeroAction(1);
+      return true;
+    }
+
     if (item.category === 'food') {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
+      const dietMult = this.hasChallenge('on_diet') ? 0.5 : 1.0;
       if (item.templateId === 'pasty') {
-        hero.hunger = 0;
+        hero.hunger = Math.max(0, hero.hunger - Math.round(450 * dietMult));
       } else if (item.templateId === 'ration') {
-        hero.hunger = Math.max(0, hero.hunger - 300);
+        hero.hunger = Math.max(0, hero.hunger - Math.round(300 * dietMult));
       } else {
-        hero.hunger = Math.max(0, hero.hunger - 180);
+        hero.hunger = Math.max(0, hero.hunger - Math.round(180 * dietMult));
       }
       if (item.templateId === 'mystery_meat' && this.rng.chance(0.35)) {
         applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');
@@ -988,6 +1051,53 @@ export class GameEngine {
     const single = this.takeOneFromInventory(itemId);
     if (!single) return false;
     hero.itemsUsed++;
+
+    // Iconic Runestones on impact!
+    if (single.templateId === 'stone_blink') {
+      const destCell = getTile(floor, landX, landY);
+      if (destCell && isPassable(destCell.type, true) && !this.getEnemyAt(landX, landY)) {
+        const ox = hero.x;
+        const oy = hero.y;
+        hero.x = landX;
+        hero.y = landY;
+        this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: landX, toY: landY });
+        this.addLog('✨ You blink instantly to the Stone of Blink!', 'positive');
+      }
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    if (single.templateId === 'stone_blast') {
+      this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const c = getTile(floor, landX + dx, landY + dy);
+          if (c?.type === TileType.Barricade || c?.type === TileType.DoorClosed) {
+            c.type = TileType.Embers;
+          }
+          const e = this.getEnemyAt(landX + dx, landY + dy);
+          if (e) {
+            const boom = this.rng.int(10 + floor.depth * 2, 18 + floor.depth * 3);
+            this.applyDamageToEnemy(e, boom, 'Stone of Blast', false);
+          }
+        }
+      }
+      this.addLog('💥 Stone of Blast detonates in a thunderous shockwave!', 'combat');
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    if (single.templateId === 'stone_aggression') {
+      this.alertFloor(landX, landY);
+      for (const e of floor.enemies) {
+        if (chebyshev(e.x, e.y, landX, landY) <= 3) {
+          applyStatus(e.statuses, 'vulnerable', 10, 1, 'aggression');
+        }
+      }
+      this.addLog('😡 Stone of Aggression enrages nearby foes, leaving them Vulnerable!', 'combat');
+      this.finishHeroAction(1);
+      return true;
+    }
 
     // Shattering potions on impact!
     if (single.category === 'potion') {
@@ -1266,6 +1376,42 @@ export class GameEngine {
       return false;
     }
 
+    // Ethereal Chains Artifact: pull self to open tile OR yank enemy next to hero!
+    if (item.templateId === 'artifact_chains') {
+      const targetEnemy = this.getEnemyAt(tx, ty);
+      const targetCell = getTile(floor, tx, ty);
+      if (targetEnemy) {
+        const pullX = hero.x + Math.sign(tx - hero.x);
+        const pullY = hero.y + Math.sign(ty - hero.y);
+        const pc = getTile(floor, pullX, pullY);
+        if (pc && isPassable(pc.type, false) && !this.getEnemyAt(pullX, pullY)) {
+          item.charges = (item.charges ?? 1) - 1;
+          const ox = targetEnemy.x;
+          const oy = targetEnemy.y;
+          targetEnemy.x = pullX;
+          targetEnemy.y = pullY;
+          applyStatus(targetEnemy.statuses, 'crippled', 3, 1, 'chains');
+          this.events.emit({ type: 'actor_moved', actorId: targetEnemy.id, fromX: ox, fromY: oy, toX: pullX, toY: pullY });
+          this.addLog(`⛓️ Ethereal Chains yank ${targetEnemy.name} right in front of you!`, 'positive');
+          this.finishHeroAction(1);
+          return true;
+        }
+        return false;
+      }
+      if (targetCell && isPassable(targetCell.type, false) && !this.getEnemyAt(tx, ty)) {
+        item.charges = (item.charges ?? 1) - 1;
+        const ox = hero.x;
+        const oy = hero.y;
+        hero.x = tx;
+        hero.y = ty;
+        this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: tx, toY: ty });
+        this.addLog('⛓️ Ethereal Chains pull you swiftly across the room!', 'positive');
+        this.finishHeroAction(1);
+        return true;
+      }
+      return false;
+    }
+
     // Cleric Holy Tome cast on self -> Shield of Light!
     if (isTome && tx === hero.x && ty === hero.y) {
       item.charges = (item.charges ?? 1) - 1;
@@ -1470,12 +1616,14 @@ export class GameEngine {
     const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
     if (!this.state.floors[clamped]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${clamped}`)) >>> 0;
-      this.state.floors[clamped] = generateFloor(
+      const generated = generateFloor(
         clamped,
         nextSeed,
         this.state.config.difficulty,
         () => this.allocId()
       );
+      this.applyChallengesToFloor(generated);
+      this.state.floors[clamped] = generated;
     }
     this.state.currentDepth = clamped;
     const f = this.state.floors[clamped];
@@ -1726,10 +1874,11 @@ export class GameEngine {
         this.addLog('A furious war cry echoes through the dungeon!', 'combat');
         break;
       }
-      case 'scroll_enchantment': {
+      case 'scroll_enchantment':
+      case 'stone_enchantment': {
         const w = hero.equipment.weapon;
         if (w) {
-          w.enchant = this.rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric']);
+          w.enchant = this.rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric', 'lucky']);
           w.identified = true;
           this.addLog(`Your ${this.getDisplayName(w)} shimmers with elemental power!`, 'positive');
         } else {
@@ -2084,14 +2233,16 @@ export class GameEngine {
       this.addLog('You are starving! Eat food soon.', 'danger');
     }
 
+    const hasChalice = hero.inventory.some((i) => i.templateId === 'artifact_chalice');
+    const regenEvery = hasChalice ? 4 : 10;
     if (hero.hunger >= 450) {
       // Starvation damage every 10 turns
       if (this.state.turn % 10 === 0) {
         this.damageHero(1, 'starvation');
         if (this.state.status !== 'playing') return;
       }
-    } else if (hero.hp < hero.maxHp && this.state.turn % 10 === 0) {
-      // Natural regeneration when not starving
+    } else if (hero.hp < hero.maxHp && this.state.turn % regenEvery === 0) {
+      // Natural regeneration when not starving (2.5x faster with Chalice of Blood!)
       hero.hp = Math.min(hero.maxHp, hero.hp + 1);
     }
 

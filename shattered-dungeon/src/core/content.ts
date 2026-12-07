@@ -366,6 +366,91 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Imbues your equipped weapon with a powerful elemental enchantment.',
     alwaysIdentified: true,
   },
+  // Iconic SPD Artifacts
+  artifact_chains: {
+    templateId: 'artifact_chains',
+    name: 'Ethereal Chains',
+    category: 'wand',
+    stackable: false,
+    maxCharges: 5,
+    value: 140,
+    color: '#94a3b8',
+    description: 'Pull yourself across rooms/chasms to a target tile, or yank a distant enemy right next to you!',
+    alwaysIdentified: true,
+  },
+  artifact_hourglass: {
+    templateId: 'artifact_hourglass',
+    name: "Timekeeper's Hourglass",
+    category: 'misc',
+    stackable: false,
+    maxCharges: 4,
+    value: 140,
+    color: '#fbbf24',
+    description: 'Bend time: grants Haste + temporary arcane shielding to escape or reposition.',
+    alwaysIdentified: true,
+  },
+  artifact_chalice: {
+    templateId: 'artifact_chalice',
+    name: 'Chalice of Blood',
+    category: 'misc',
+    stackable: false,
+    value: 140,
+    color: '#dc2626',
+    description: 'Passively accelerates natural health regeneration by 2.5x while carried.',
+    alwaysIdentified: true,
+  },
+  artifact_horn: {
+    templateId: 'artifact_horn',
+    name: 'Horn of Plenty',
+    category: 'misc',
+    stackable: false,
+    maxCharges: 5,
+    value: 130,
+    color: '#d97706',
+    description: 'Spend 1 charge to magically restore satiety without consuming rations.',
+    alwaysIdentified: true,
+  },
+  // Iconic SPD Runestones
+  stone_blink: {
+    templateId: 'stone_blink',
+    name: 'Stone of Blink',
+    category: 'thrown',
+    stackable: true,
+    value: 35,
+    color: '#38bdf8',
+    description: 'Throw to instantly teleport yourself to the tile where the runestone lands!',
+    alwaysIdentified: true,
+  },
+  stone_blast: {
+    templateId: 'stone_blast',
+    name: 'Stone of Blast',
+    category: 'thrown',
+    stackable: true,
+    value: 40,
+    color: '#f97316',
+    description: 'Detonates in a 3x3 explosive shockwave on impact, shattering barricades and foes.',
+    alwaysIdentified: true,
+  },
+  stone_aggression: {
+    templateId: 'stone_aggression',
+    name: 'Stone of Aggression',
+    category: 'thrown',
+    stackable: true,
+    value: 30,
+    color: '#ef4444',
+    description: 'Makes enemies near impact Vulnerable and draws their fury.',
+    alwaysIdentified: true,
+  },
+  stone_enchantment: {
+    templateId: 'stone_enchantment',
+    name: 'Stone of Enchantment',
+    category: 'scroll',
+    stackable: true,
+    value: 55,
+    color: '#c084fc',
+    description: 'Use to imbue your equipped weapon with a random elemental enchantment.',
+    alwaysIdentified: true,
+  },
   dagger: {
     templateId: 'dagger',
     name: 'Dagger',
@@ -1622,6 +1707,37 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     resultQty: 1,
     description: 'Infuse a Scroll of Upgrade with herbal magic to enchant your weapon.',
   },
+  {
+    id: 'carve_blink',
+    name: 'Carve 2x Stone of Blink',
+    ingredients: ['scroll_teleport'],
+    resultTemplateId: 'stone_blink',
+    resultQty: 2,
+    description: 'Break down a Scroll of Teleportation into 2 targeted Stones of Blink.',
+  },
+  {
+    id: 'carve_blast',
+    name: 'Carve 2x Stone of Blast',
+    ingredients: ['potion_liquid_flame'],
+    resultTemplateId: 'stone_blast',
+    resultQty: 2,
+    description: 'Crystallize Liquid Flame into 2 explosive Stones of Blast.',
+  },
+];
+
+export interface ChallengeDef {
+  id: 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';
+  icon: string;
+  name: string;
+  desc: string;
+  scoreBonus: number;
+}
+
+export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
+  { id: 'badder_bosses', icon: '👹', name: 'Badder Bosses', desc: 'Bosses gain +35% HP and hit harder (+25% score).', scoreBonus: 0.25 },
+  { id: 'hostile_champions', icon: '⚡', name: 'Hostile Champions', desc: '20% of enemies spawn as Elite Champions (+25% score).', scoreBonus: 0.25 },
+  { id: 'on_diet', icon: '🥗', name: 'On Diet', desc: 'Food restores half as much satiety (+20% score).', scoreBonus: 0.2 },
+  { id: 'into_darkness', icon: '🌑', name: 'Into Darkness', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
 ];
 
 export interface HeroClassDef {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/engine';
-import { TileType, type GameConfig, type GameState, type HeroClass } from '../core/types';
+import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass } from '../core/types';
 import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
 import type {
   ChatMessage,
@@ -781,12 +781,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
   }, [tick]);
 
-  const handleRestart = (newClass?: HeroClass) => {
+  const handleRestart = (newClass?: HeroClass, challenges?: ChallengeId[]) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
+    const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
     const freshSeed = `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-    const fresh = new GameEngine({ seed: freshSeed, difficulty, heroClass: chosenClass, maxDepth: 25 });
+    const fresh = new GameEngine({
+      seed: freshSeed,
+      difficulty,
+      heroClass: chosenClass,
+      maxDepth: 25,
+      challenges: chosenChallenges,
+    });
     engineRef.current = fresh;
     reportedFinishRef.current = false;
     rendererRef.current?.setEngine(fresh);
@@ -1083,7 +1090,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {eng.isNearQuestNpc() && (
                 <button className="spd-btn spd-btn-accent" onClick={() => setModal('quest')}>
-                  👻 Talk to Sad Ghost
+                  👻 Talk to {floor?.questNpc?.npcName ?? 'NPC'}
                 </button>
               )}
               {staff && (
@@ -1347,11 +1354,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {hero && modal === 'classSelect' && (
         <HeroSelectModal
           current={hero.heroClass}
-          onSelect={(cls) => {
+          challenges={state?.config.challenges}
+          onSelect={(cls, challenges) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls);
+              handleRestart(cls, challenges);
             }
           }}
           onClose={() => setModal('none')}

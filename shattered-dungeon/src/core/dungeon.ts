@@ -528,6 +528,7 @@ function generateStandardFloor(
         'hand_axe', 'spear', 'dirk', 'leather_armor', 'mail_armor', 'sword',
         'ring_might', 'ring_haste', 'ring_furor',
         'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_corruption',
+        'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn',
       ];
       const chosen = rng.pick(lootPool);
       const bonusLvl = rng.chance(0.5) ? 1 : 0;
@@ -582,7 +583,10 @@ function generateStandardFloor(
       groundItems.push({
         x: Math.min(r.x + r.w - 1, c.x + 1),
         y: c.y,
-        item: createItemFromTemplate(rng.pick(['scroll_teleport', 'scroll_terror', 'scroll_lullaby']), allocId()),
+        item: createItemFromTemplate(
+          rng.pick(['scroll_teleport', 'scroll_terror', 'scroll_lullaby', 'stone_blink', 'stone_blast', 'stone_enchantment']),
+          allocId()
+        ),
       });
     } else if (r.kind === 'statue') {
       const c = roomCenter(r);
@@ -871,30 +875,74 @@ function generateStandardFloor(
     }
   }
 
-  // Spawn Sad Ghost NPC Quest on Floor 2 ("Slay the Fetid Rat")
+  // Spawn Regional NPC Quests (F2 Sad Ghost, F7 Old Wandmaker, F12 Troll Blacksmith, F17 Ambitious Imp)
   let questNpc = undefined;
-  if (depth === 2 && openTiles.length > 0) {
+  const questConfigs: Record<
+    number,
+    {
+      npcName: string;
+      targetKind: EnemyKind;
+      prompt: string;
+      r1: string[];
+      r2: string[];
+      lvl: number;
+    }
+  > = {
+    2: {
+      npcName: 'Sad Ghost',
+      targetKind: 'fetid_rat',
+      prompt: 'A foul Fetid Rat haunts this floor... slay it and I will gift you enchanted gear.',
+      r1: ['hand_axe', 'spear', 'dirk', 'sword', 'mace'],
+      r2: ['leather_armor', 'mail_armor'],
+      lvl: 1,
+    },
+    7: {
+      npcName: 'Old Wandmaker',
+      targetKind: 'prison_guard',
+      prompt: 'A brutal Prison Guard stole my arcane reagents! Defeat one and choose a fine wand.',
+      r1: ['wand_fireblast', 'wand_lightning'],
+      r2: ['wand_frost', 'wand_corruption'],
+      lvl: 2,
+    },
+    12: {
+      npcName: 'Troll Blacksmith',
+      targetKind: 'spinner',
+      prompt: 'Cave Spinners keep fouling my forge! Squash one and I will gift you masterwork gear.',
+      r1: ['longsword', 'runic_blade'],
+      r2: ['scale_armor', 'artifact_chains'],
+      lvl: 2,
+    },
+    17: {
+      npcName: 'Ambitious Imp',
+      targetKind: 'golem',
+      prompt: 'Bring down a Dwarven Golem for me, pal, and I will hook you up with a +2 Ring or Artifact!',
+      r1: ['ring_might', 'ring_haste', 'ring_furor'],
+      r2: ['artifact_hourglass', 'artifact_chalice', 'artifact_horn'],
+      lvl: 2,
+    },
+  };
+
+  const qCfg = questConfigs[depth];
+  if (qCfg && openTiles.length > 0) {
     const npcPos = pickOpenTile();
     if (!usedCoords.has(`${npcPos.x},${npcPos.y}`)) {
       usedCoords.add(`${npcPos.x},${npcPos.y}`);
-      const rwTpl = rng.pick(['hand_axe', 'spear', 'dirk', 'sword', 'mace']);
-      const raTpl = rng.pick(['leather_armor', 'mail_armor']);
       questNpc = {
         id: allocId(),
-        npcName: 'Sad Ghost',
+        npcName: qCfg.npcName,
         x: npcPos.x,
         y: npcPos.y,
-        targetKind: 'fetid_rat' as EnemyKind,
+        targetKind: qCfg.targetKind,
+        prompt: qCfg.prompt,
         accepted: false,
         completed: false,
         rewardClaimed: false,
-        rewardWeapon: createItemFromTemplate(rwTpl, allocId(), { level: rng.int(1, 2), identified: true }),
-        rewardArmor: createItemFromTemplate(raTpl, allocId(), { level: rng.int(1, 2), identified: true }),
+        rewardWeapon: createItemFromTemplate(rng.pick(qCfg.r1), allocId(), { level: qCfg.lvl, identified: true }),
+        rewardArmor: createItemFromTemplate(rng.pick(qCfg.r2), allocId(), { level: qCfg.lvl, identified: true }),
       };
-      // Ensure a Fetid Rat miniboss exists on Floor 2!
-      if (!enemies.some((e) => e.kind === 'fetid_rat')) {
-        const ratPos = pickOpenTile();
-        enemies.push(createEnemyFromTemplate('fetid_rat', allocId(), ratPos.x, ratPos.y, difficulty));
+      if (!enemies.some((e) => e.kind === qCfg.targetKind)) {
+        const tPos = pickOpenTile();
+        enemies.push(createEnemyFromTemplate(qCfg.targetKind, allocId(), tPos.x, tPos.y, difficulty));
       }
     }
   }

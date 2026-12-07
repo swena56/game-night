@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import type { GameEngine } from '../core/engine';
-import type { EnemyKind, HeroClass, Item } from '../core/types';
+import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
 import type { PlayerCommand } from '../core/coopTypes';
 import {
   ALCHEMY_RECIPES,
+  CHALLENGE_DEFS,
   ENEMY_TEMPLATES,
   getArmorDrRange,
   getItemStrengthReq,
@@ -246,6 +247,14 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       }}
                     >
                       🫥 Cloak ({selected.charges ?? 0}/{selected.maxCharges ?? 5})
+                    </button>
+                  )}
+                  {(selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn') && (
+                    <button
+                      className="spd-btn spd-btn-accent"
+                      onClick={() => handleUse(selected)}
+                    >
+                      ✨ Activate ({selected.charges ?? 0}/{selected.maxCharges ?? 0})
                     </button>
                   )}
                   {(selected.category === 'potion' || selected.category === 'scroll' || selected.category === 'food' || selected.category === 'seed') && (
@@ -520,7 +529,7 @@ export const QuestNpcModal: React.FC<{
         {!npc.accepted ? (
           <div>
             <p style={{ fontSize: 13, color: '#e2e8f0' }}>
-              "Hello, adventurer... a foul <b>Fetid Rat</b> stalks this floor, choking the tunnels with its stench. Please slay it, and I will gift you enchanted gear from my pack."
+              "{npc.prompt || 'A foul creature stalks this floor... please slay it and I will reward you.'}"
             </p>
             <button
               className="spd-btn spd-btn-accent"
@@ -537,7 +546,7 @@ export const QuestNpcModal: React.FC<{
           </div>
         ) : !npc.completed ? (
           <p style={{ fontSize: 13, color: '#cbd5e1' }}>
-            "Have you found the <b>Fetid Rat</b> yet? Search this floor and defeat it, then return to me."
+            "Have you defeated the <b>{npc.targetKind.replace('_', ' ')}</b> yet? Search this floor, then return to me."
           </p>
         ) : (
           <div>
@@ -583,14 +592,25 @@ export const QuestNpcModal: React.FC<{
 
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
-  onSelect: (cls: HeroClass) => void;
+  challenges?: ChallengeId[];
+  onSelect: (cls: HeroClass, challenges: ChallengeId[]) => void;
   onClose: () => void;
-}> = ({ current, onSelect, onClose }) => {
+}> = ({ current, challenges = [], onSelect, onClose }) => {
+  const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
+
+  const toggleChallenge = (id: ChallengeId) => {
+    setSelectedChallenges((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
+  };
+
+  const bonusPct = Math.round(
+    selectedChallenges.reduce((s, cid) => s + (CHALLENGE_DEFS.find((c) => c.id === cid)?.scoreBonus ?? 0), 0) * 100
+  );
+
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🧙 Choose Hero Class (Starts New Run)</h3>
+          <h3>🧙 Choose Hero Class &amp; Challenges</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))' }}>
@@ -601,7 +621,7 @@ export const HeroSelectModal: React.FC<{
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id);
+                  onSelect(id, selectedChallenges);
                   onClose();
                 }}
               >
@@ -610,6 +630,30 @@ export const HeroSelectModal: React.FC<{
               </button>
             );
           })}
+        </div>
+
+        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <strong style={{ fontSize: 13 }}>🔥 Optional Challenge Modifiers</strong>
+            <span style={{ fontSize: 11, color: '#facc15', fontWeight: 700 }}>
+              {bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            {CHALLENGE_DEFS.map((ch) => (
+              <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={selectedChallenges.includes(ch.id)}
+                  onChange={() => toggleChallenge(ch.id)}
+                />
+                <span>
+                  <b>{ch.icon} {ch.name}</b>
+                  <div className="spd-hint-line">{ch.desc}</div>
+                </span>
+              </label>
+            ))}
+          </div>
         </div>
       </div>
     </div>
