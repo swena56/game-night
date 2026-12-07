@@ -54,6 +54,7 @@ export interface ShatteredAppProps {
     playerName: string;
     isHost: boolean;
     spectator: boolean;
+    roster: { playerId: string; name: string; heroClass: HeroClass }[];
   };
   onSyncProgress?: (summary: {
     depth: number;
@@ -230,52 +231,44 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearInterval(id);
   }, [coopState]);
 
-  // Seamless Game Night Co-op auto-join when 2–4 players launch Shattered Dungeon together!
+  // Seamless Game Night Co-op auto-spawn: 2–4 players immediately appear together in the same 3D level!
   useEffect(() => {
     if (!autoCoop || autoJoinedRef.current) return;
     autoJoinedRef.current = true;
     const client = coopClientRef.current!;
+    const applyState = (pkt: { state: CoopGameState }) => {
+      coopStateRef.current = pkt.state;
+      setCoopState(pkt.state);
+      const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
+      engineRef.current = mirror;
+      rendererRef.current?.setEngine(mirror);
+      const allies = pkt.state.heroOrder
+        .filter((id) => id !== client.playerId)
+        .map((id) => pkt.state.heroes[id])
+        .filter(Boolean);
+      rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
+      setModal('none');
+      forceRefresh();
+    };
     client.connect(coopServerUrl, {
       onConnect: async () => {
         setCoopConnected(true);
-        if (autoCoop.isHost) {
-          await client.createRoom(
-            autoCoop.playerName,
-            { seed, difficulty, maxDepth: 25, isPublic: false, roomName: `Room ${autoCoop.roomCode}` },
-            autoCoop.roomCode
-          );
-          client.selectHero(heroClass);
-        } else {
-          // Slight stagger so host creates the room first
-          await new Promise((r) => setTimeout(r, 350));
-          const res = await client.joinRoom(autoCoop.roomCode, autoCoop.playerName, autoCoop.spectator);
-          if (!res.ok) {
-            await client.createRoom(
-              autoCoop.playerName,
-              { seed, difficulty, maxDepth: 25, isPublic: false, roomName: `Room ${autoCoop.roomCode}` },
-              autoCoop.roomCode
-            );
-          }
-          client.selectHero(heroClass);
-        }
-        setModal('coop');
+        const res = await client.ensureGameNightMatch({
+          code: autoCoop.roomCode,
+          seed,
+          difficulty,
+          maxDepth: 25,
+          roster: autoCoop.roster,
+          myPlayerId: autoCoop.playerId,
+          myName: autoCoop.playerName,
+          spectator: autoCoop.spectator,
+        });
+        if (res.ok && res.lobby) setCoopLobby(res.lobby);
+        if (res.ok && res.packet) applyState(res.packet);
       },
       onDisconnect: () => setCoopConnected(false),
       onLobby: (l) => setCoopLobby(l),
-      onState: (pkt) => {
-        coopStateRef.current = pkt.state;
-        setCoopState(pkt.state);
-        const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId));
-        engineRef.current = mirror;
-        rendererRef.current?.setEngine(mirror);
-        const allies = pkt.state.heroOrder
-          .filter((id) => id !== client.playerId)
-          .map((id) => pkt.state.heroes[id])
-          .filter(Boolean);
-        rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPings, pkt.state.currentDepth);
-        setModal('none');
-        forceRefresh();
-      },
+      onState: applyState,
       onPing: (ping) => {
         audioRef.current?.playPickup();
         setCoopPings((prev) => [...prev.slice(-10), ping]);
@@ -932,7 +925,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <span className="spd-hint-line">T{state.turn}</span>
             </div>
             <div className="spd-card spd-minimap-wrap">
-              <Minimap floor={floor} hero={hero} version={tick} />
+              <Minimap
+                floor={floor}
+                hero={hero}
+                allies={
+                  coopState
+                    ? coopState.heroOrder
+                        .filter((id) => id !== coopClientRef.current!.playerId)
+                        .map((id) => coopState.heroes[id])
+                        .filter(Boolean)
+                    : []
+                }
+                version={tick}
+              />
             </div>
             <div className="spd-cam-bar">
               <button className="spd-btn" title="Rotate Left (Q)" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺</button>

@@ -4,10 +4,11 @@ import { TileType, type DungeonFloor, type Hero } from '../core/types';
 interface MinimapProps {
   floor: DungeonFloor;
   hero: Hero;
+  allies?: { x: number; y: number; color: string; dead?: boolean }[];
   version: number;
 }
 
-export const Minimap: React.FC<MinimapProps> = ({ floor, hero, version }) => {
+export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -98,10 +99,17 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, version }) => {
       }
     }
 
+    // Teammates (in Co-op)
+    for (const a of allies) {
+      if (a.dead) continue;
+      ctx.fillStyle = a.color;
+      ctx.fillRect(a.x * scale, a.y * scale, scale, scale);
+    }
+
     // Hero
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(hero.x * scale, hero.y * scale, scale, scale);
-  }, [floor, hero.x, hero.y, version]);
+  }, [floor, hero.x, hero.y, allies, version]);
 
   return (
     <canvas

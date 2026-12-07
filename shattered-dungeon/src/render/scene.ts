@@ -347,6 +347,28 @@ export class DungeonRenderer {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.035;
         vis.root.add(ring);
+
+        // Floating 3D nameplate sprite above teammate
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 64;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = 'rgba(12, 14, 18, 0.78)';
+        ctx.fillRect(16, 12, 224, 40);
+        ctx.strokeStyle = ally.color;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(16, 12, 224, 40);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 26px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ally.playerName.slice(0, 14), 128, 33);
+        const tex = new THREE.CanvasTexture(c);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        sprite.position.set(0, 1.38, 0);
+        sprite.scale.set(1.25, 0.32, 1);
+        vis.root.add(sprite);
+
         this.actorsGroup.add(vis.root);
         this.allyVisuals.set(ally.id, vis);
         this.actorPositions.set(ally.id, { curX: ally.x, curZ: ally.y, targetX: ally.x, targetZ: ally.y });

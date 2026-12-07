@@ -2468,8 +2468,46 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         return self.do_GET()
 
+    def proxy_coop_io(self, method):
+        """Forward /coop-io/... (Socket.IO long-polling) to the local Node.js Shattered Dungeon Co-op server."""
+        import http.client
+        coop_port = int(os.environ.get("COOP_PORT", "8001"))
+        suffix = self.path[len("/coop-io"):] or "/"
+        target = "/socket.io" + (suffix if suffix.startswith("/") else "/" + suffix)
+        body = None
+        if method == "POST":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            body = self.rfile.read(max(0, min(length, 512 * 1024)))
+        headers = {}
+        if self.headers.get("Content-Type"):
+            headers["Content-Type"] = self.headers["Content-Type"]
+        conn = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", coop_port, timeout=35)
+            conn.request(method, target, body=body, headers=headers)
+            resp = conn.getresponse()
+            data = resp.read()
+            self.send_response(resp.status)
+            ct = resp.getheader("Content-Type")
+            if ct:
+                self.send_header("Content-Type", ct)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+        except Exception:
+            self.send_json(502, {"error": "Co-op server unavailable on port " + str(coop_port)})
+        finally:
+            if conn:
+                conn.close()
+
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
+            return self.proxy_coop_io("GET")
         if url.path in self.EDITOR_FILES and not self.editor_ok():
             return self.send_json(404, {"error": "Not found"})
         if url.path in ADMIN_FILES:   # the page holds no data; from elsewhere it opens on its sign-in form
@@ -2628,6 +2666,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        url = urlparse(self.path)
+        if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
+            return self.proxy_coop_io("POST")
         routes = {"/api/create": create_room, "/api/join": join_room, "/api/join-public": lambda body: join_room(body, public_only=True), "/api/action": do_action, "/api/input": realtime_input,
                   "/api/status": status, "/api/replay": replay, "/api/peek": peek,
                   "/api/profile/get": profile_get, "/api/profile/put": profile_put,

@@ -40,6 +40,34 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   const socketRoom = new Map<string, { code: string; playerId: string }>();
 
   io.on('connection', (socket) => {
+    socket.on(
+      'ensure_game_night_match',
+      (
+        payload: {
+          code: string;
+          seed: string;
+          difficulty: 'normal' | 'hard';
+          maxDepth: number;
+          roster: { playerId: string; name: string; heroClass: HeroClass }[];
+          myPlayerId: string;
+          myName: string;
+          spectator?: boolean;
+        },
+        cb?: (res: unknown) => void
+      ) => {
+        try {
+          const { room, packet } = manager.ensureGameNightMatch(socket.id, payload);
+          socket.join(room.code);
+          socketRoom.set(socket.id, { code: room.code, playerId: payload.myPlayerId });
+          io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+          io.to(room.code).emit('state_update', packet);
+          cb?.({ ok: true, lobby: manager.getLobbyState(room), packet });
+        } catch (err) {
+          cb?.({ ok: false, error: (err as Error).message });
+        }
+      }
+    );
+
     socket.on('list_rooms', (cb?: (rooms: unknown) => void) => {
       cb?.(manager.listPublicRooms());
     });

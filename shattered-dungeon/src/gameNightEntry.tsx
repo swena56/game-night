@@ -72,6 +72,14 @@ function registerGameNightUI() {
       };
 
       const seatedPlayers = (S.players || []).filter((p) => !p.spectator);
+      const classCycle: ('warrior' | 'mage' | 'rogue' | 'huntress' | 'duelist' | 'cleric')[] = [
+        heroClass,
+        'mage',
+        'rogue',
+        'huntress',
+        'duelist',
+        'cleric',
+      ];
       const autoCoop =
         S.code && seatedPlayers.length >= 2 && S.me?.id
           ? {
@@ -80,6 +88,11 @@ function registerGameNightUI() {
               playerName: S.me.name || 'Adventurer',
               isHost: S.host === S.me.id,
               spectator: Boolean(S.me.spectator),
+              roster: seatedPlayers.slice(0, 4).map((p, idx) => ({
+                playerId: p.id,
+                name: p.name || `Player ${idx + 1}`,
+                heroClass: idx === 0 ? heroClass : classCycle[idx % classCycle.length],
+              })),
             }
           : undefined;
 

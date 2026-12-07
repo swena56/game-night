@@ -27,6 +27,10 @@ export function getOrCreatePlayerId(): string {
 
 export function defaultCoopServerUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:8001';
+  // When running inside Game Night (https://:8000 or http://:8000), use same-origin /coop-io proxy!
+  if (window.location.protocol === 'https:' || window.location.port === '8000') {
+    return window.location.origin;
+  }
   const host = window.location.hostname || 'localhost';
   return `http://${host}:8001`;
 }
@@ -51,7 +55,15 @@ export class CoopClient {
     }
   ): void {
     this.disconnect();
-    const s = io(serverUrl, { transports: ['websocket', 'polling'], reconnection: true });
+    const useProxy =
+      typeof window !== 'undefined' &&
+      (serverUrl === window.location.origin || serverUrl.startsWith('https://'));
+    const s = io(serverUrl, {
+      path: useProxy ? '/coop-io' : '/socket.io',
+      transports: useProxy ? ['polling'] : ['websocket', 'polling'],
+      upgrade: !useProxy,
+      reconnection: true,
+    });
     this.socket = s;
 
     s.on('connect', () => handlers.onConnect?.());
@@ -108,6 +120,22 @@ export class CoopClient {
 
   public setReady(ready: boolean): void {
     this.socket?.emit('set_ready', ready);
+  }
+
+  public ensureGameNightMatch(payload: {
+    code: string;
+    seed: string;
+    difficulty: 'normal' | 'hard';
+    maxDepth: number;
+    roster: { playerId: string; name: string; heroClass: HeroClass }[];
+    myPlayerId: string;
+    myName: string;
+    spectator?: boolean;
+  }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('ensure_game_night_match', payload, resolve);
+    });
   }
 
   public startGame(resumeSaved = false): Promise<{ ok: boolean; packet?: ServerStatePacket; error?: string }> {

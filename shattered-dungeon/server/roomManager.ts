@@ -282,6 +282,111 @@ export class CoopRoomManager {
     };
   }
 
+  /**
+   * Idempotently creates & starts a shared Co-op match for a 2-4 player Game Night room
+   * so all seated players immediately spawn together on Floor 1 with zero double-lobby.
+   */
+  public ensureGameNightMatch(
+    socketId: string,
+    payload: {
+      code: string;
+      seed: string;
+      difficulty: 'normal' | 'hard';
+      maxDepth: number;
+      roster: { playerId: string; name: string; heroClass: HeroClass }[];
+      myPlayerId: string;
+      myName: string;
+      spectator?: boolean;
+    }
+  ): { room: ManagedRoom; packet: ServerStatePacket } {
+    const code = payload.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'GN01';
+    let room = this.rooms.get(code);
+
+    // If room doesn't exist yet OR has a different seed (rematch!), create and auto-start with full roster
+    if (!room || room.settings.seed !== payload.seed || !room.engine) {
+      const roster = payload.roster.slice(0, 4);
+      const hostId = roster[0]?.playerId ?? payload.myPlayerId;
+      const settings: CoopRoomSettings = {
+        seed: payload.seed,
+        difficulty: payload.difficulty === 'hard' ? 'hard' : 'normal',
+        maxPlayers: Math.max(2, Math.min(4, roster.length)),
+        maxDepth: payload.maxDepth === 5 ? 5 : 25,
+        hardcore: false,
+        lootMode: 'free_for_all',
+        turnTimerSec: 25,
+        isPublic: false,
+        roomName: `Game Night ${code}`,
+      };
+
+      const players = new Map<string, LobbyPlayer>();
+      roster.forEach((m, idx) => {
+        players.set(m.playerId, {
+          playerId: m.playerId,
+          name: m.name.slice(0, 18) || `Player ${idx + 1}`,
+          heroClass: m.heroClass || (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[idx % 4],
+          ready: true,
+          connected: m.playerId === payload.myPlayerId,
+          spectator: false,
+          isHost: m.playerId === hostId,
+          color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+        });
+      });
+
+      const engine = new CoopEngine(
+        code,
+        settings,
+        roster.map((m, idx) => ({
+          playerId: m.playerId,
+          name: m.name.slice(0, 18) || `Player ${idx + 1}`,
+          heroClass: m.heroClass || (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[idx % 4],
+          color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+        }))
+      );
+
+      room = {
+        code,
+        phase: 'playing',
+        hostId,
+        settings,
+        players,
+        sockets: new Map(),
+        engine,
+        chat: [],
+        pings: [],
+      };
+      this.rooms.set(code, room);
+    }
+
+    // Attach this socket to their hero (or as spectator)
+    room.sockets.set(socketId, payload.myPlayerId);
+    const existing = room.players.get(payload.myPlayerId);
+    if (existing) {
+      existing.connected = true;
+      room.engine?.setPlayerConnected(payload.myPlayerId, true);
+    } else {
+      room.players.set(payload.myPlayerId, {
+        playerId: payload.myPlayerId,
+        name: payload.myName.slice(0, 18) || 'Spectator',
+        heroClass: 'warrior',
+        ready: true,
+        connected: true,
+        spectator: true,
+        isHost: false,
+        color: '#94a3b8',
+      });
+    }
+
+    this.persistCampaign(room);
+    return {
+      room,
+      packet: {
+        turnId: room.engine!.state.turnId,
+        state: room.engine!.exportState(),
+        events: room.engine!.drainEvents(),
+      },
+    };
+  }
+
   public handleCommand(
     room: ManagedRoom,
     playerId: string,
