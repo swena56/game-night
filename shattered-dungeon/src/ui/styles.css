@@ -420,7 +420,8 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-  pointer-events: auto;
+  /* the box itself is see-through: taps in its empty corners reach the dungeon, only its buttons catch them */
+  pointer-events: none;
   min-width: 0;
   /* the log beside it takes min(340px, 38%) + the 10px gap */
   max-width: calc(100% - min(340px, 38%) - 10px);
@@ -1771,10 +1772,21 @@
   .spd-dock .spd-action-row:last-child > .spd-quickslot { flex: 0 0 auto; }
 }
 
-/* Short portrait phones: the 💪/💰/💀 row moves to the hero sheet (tap the portrait) */
+/* Short portrait phones: the 💪/💰/💀 row moves to the hero sheet (tap the portrait); a 2-line log, a slimmer hero
+   strip and 44px dock buttons keep the HUD near a third of the screen */
 @container spd (max-width: 599px) and (min-height: 500px) and (max-height: 700px) {
   .spd-stats-row > span { display: none; }
   .spd-stats-row:not(:has(button)) { display: none; }
+  .spd-hero-panel { padding-top: 4px; padding-bottom: 4px; }
+  .spd-portrait { width: 36px; height: 36px; }
+  .spd-log { max-height: 2.4em; padding: 3px 8px; line-height: 1.2; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6px); mask-image: linear-gradient(to bottom, transparent 0, #000 6px); }
+  .spd-log.spd-log-expanded { -webkit-mask-image: none; mask-image: none; }
+  .spd-log .spd-log-line { margin: 0; }
+  .spd-hero-panel .spd-bar:has(> .spd-bar-xp) { height: 3px !important; }
+  .spd-dock { padding: 3px; }
+  .spd-dock .spd-action-row > .spd-btn { min-height: 44px; }
+  .spd-dock .spd-quickslot { min-height: 44px; }
+  .spd-hud-bottom { gap: 4px; }
 }
 
 /* Landscape phone: hero + log on the left, a rail of icon buttons on the right edge */
@@ -1884,3 +1896,5 @@
 /* drawn HUD icons (#2584 item 12): sit on the text baseline like the emoji they replace */
 .spd-ui-icon { display: inline-block; vertical-align: -0.2em; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45)); }
 .spd-btn .spd-ui-icon + * { margin-left: 2px; }
+
+.spd-controls > * { pointer-events: auto; }
