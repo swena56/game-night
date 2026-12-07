@@ -41,6 +41,7 @@ import {
   QuestNpcModal,
   SettingsModal,
   ShopModal,
+  ShortcutsModal,
   ShrineModal,
 } from './Modals';
 import './styles.css';
@@ -82,7 +83,7 @@ export interface ShatteredAppProps {
   }) => void;
 }
 
-type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop' | 'trade';
+type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -137,6 +138,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileLogOpen, setMobileLogOpen] = useState(false);
+  const [hpFlash, setHpFlash] = useState(false);
+  const prevHpRef = useRef<number | null>(null);
+  const [tipIndex, setTipIndex] = useState<number>(() => {
+    try {
+      return localStorage.getItem('spd_tips_seen') === '1' ? -1 : 0;
+    } catch {
+      return -1;
+    }
+  });
   const seenBossesRef = useRef<Set<string>>(new Set());
   const prevHungerStageRef = useRef<'fed' | 'hungry' | 'starving'>('fed');
   const prevLowHpRef = useRef(false);
@@ -752,7 +764,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           eng.restUntilHealed();
           syncAndSave();
         }
-      } else if (e.key === 'Enter' || e.key === '>') {
+      } else if (e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        stopAutoWalk();
+        const target = eng.findAutoExploreTarget();
+        if (target) {
+          const path = eng.planPathTo(target.x, target.y);
+          if (path.length > 0) startAutoWalk(path);
+        }
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setModal((m) => (m === 'shortcuts' ? 'none' : 'shortcuts'));
+      } else if (e.key === 'Enter' || e.key === '>' || e.key === '<') {
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
@@ -803,6 +826,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.removeEventListener('keydown', onSkip);
     };
   }, [runStatus, prefs.reduceMotion, prefs.animMode]);
+
+  // Adaptive combat music layer (#2567) + HP damage flash (#2574)
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const fl = eng.getFloor();
+    const h = eng.state.hero;
+    const hasVisibleEnemy =
+      eng.state.status === 'playing' &&
+      fl.enemies.some((e) => e.hp > 0 && Boolean(getTile(fl, e.x, e.y)?.visible));
+    audioRef.current?.setInCombat(hasVisibleEnemy);
+
+    if (prevHpRef.current !== null && h.hp < prevHpRef.current && !prefs.reduceMotion) {
+      setHpFlash(true);
+      const tid = window.setTimeout(() => setHpFlash(false), 360);
+      prevHpRef.current = h.hp;
+      return () => window.clearTimeout(tid);
+    }
+    prevHpRef.current = h.hp;
+  }, [tick, prefs.reduceMotion]);
 
   // Gamepad polling (left stick / D-pad movement, A wait/stairs, B search, X bag, LB/RB rotate)
   useEffect(() => {
@@ -976,8 +1019,28 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return pool.sort((a, b) => (b.level * 100 + (b.tier ?? 0) * 40 + b.value) - (a.level * 100 + (a.tier ?? 0) * 40 + a.value))[0];
   })();
 
+  const isDevDebug =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('debug=1') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
+    { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
+    { title: '⚔️ Combat & Surprise', body: 'Bump an enemy to attack. Luring foes through a doorway guarantees a Surprise Crit!' },
+    { title: '🎒 Bag & Quickslots', body: 'Press I to equip weapons, drink potions, and pin items to keys 1–4.' },
+    { title: '🔍 Search for Secrets', body: 'Notice a cracked wall or suspicious chest? Press F to Search safely.' },
+    { title: '⬇️ Descend Deeper', body: 'Find the cyan Stairs Down (▼ on minimap) and press Enter to reach Floor 2.' },
+  ];
+
+  const dismissTips = () => {
+    setTipIndex(-1);
+    try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
+  };
+
   return (
-    <div className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''}`}>
+    <div
+      className={`spd-root ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''}`}
+      style={{ ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}` }}
+    >
       <div ref={viewportRef} className="spd-viewport" />
 
       {/* Crimson edge vignette when bleeding, critically low HP, or slain */}
@@ -1026,6 +1089,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {toastMsg && state?.status === 'playing' && (
         <div className={`spd-toast spd-toast-${toastMsg.tone}`}>
           {toastMsg.text}
+        </div>
+      )}
+
+      {/* Guided First Floor Tip Card (#2571) */}
+      {state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && (
+        <div className="spd-tip-card">
+          <div className="spd-tip-head">
+            <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
+            <span className="spd-hint-line">{tipIndex + 1}/{FIRST_FLOOR_TIPS.length}</span>
+          </div>
+          <div className="spd-tip-body">{FIRST_FLOOR_TIPS[tipIndex].body}</div>
+          <div className="spd-tip-actions">
+            <button
+              className="spd-btn spd-btn-accent"
+              onClick={() => {
+                if (tipIndex + 1 >= FIRST_FLOOR_TIPS.length) dismissTips();
+                else setTipIndex(tipIndex + 1);
+              }}
+            >
+              {tipIndex + 1 >= FIRST_FLOOR_TIPS.length ? 'Got it!' : 'Next Tip →'}
+            </button>
+            <button className="spd-btn" onClick={dismissTips}>Skip</button>
+          </div>
         </div>
       )}
 
@@ -1228,7 +1314,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         style={{ color: meta.color }}
                         title={`${meta.label}: ${meta.description}`}
                       >
-                        {meta.label} ({Math.ceil(st.duration)})
+                        {meta.shape} {meta.code} ({Math.ceil(st.duration)})
                       </span>
                     );
                   })}
@@ -1312,8 +1398,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* BOTTOM HUD */}
       {eng && state && hero && (
-        <div className="spd-hud-bottom">
-          <div ref={logBoxRef} className="spd-card spd-log">
+        <div className={`spd-hud-bottom ${hpFlash ? 'spd-hp-damage-flash' : ''}`}>
+          <div
+            ref={logBoxRef}
+            className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : ''}`}
+            onClick={() => setMobileLogOpen((v) => !v)}
+            title="Tap to expand/collapse log on small screens"
+          >
             {state.log.slice(-14).map((entry) => (
               <div key={entry.id} className={`spd-log-line spd-log-${entry.tone}`}>
                 {entry.text}
@@ -1449,8 +1540,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
             </div>
 
-            {/* Primary action bar */}
-            <div className="spd-action-row">
+            {/* Primary action bar (decluttered #2574) */}
+            <div className="spd-action-row" style={{ position: 'relative' }}>
               <button
                 className="spd-btn"
                 title="Wait 1 turn (Space)"
@@ -1458,33 +1549,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
                 }}
               >
-                ⏳ Wait
+                ⏳ Wait <kbd className="spd-keycap">␣</kbd>
               </button>
-              {!coopState && (
-                <button
-                  className="spd-btn"
-                  title="Rest until healed or danger spotted (R)"
-                  onClick={() => {
-                    eng.restUntilHealed();
-                    syncAndSave();
-                  }}
-                >
-                  🛏️ Rest
-                </button>
-              )}
               <button
                 className="spd-btn"
-                title="Search for secret doors & traps (F)"
+                title="Search for secret doors, traps & mimics (F)"
                 onClick={() => {
                   eng.searchArea();
                   syncAndSave();
                 }}
               >
-                🔍 Search
+                🔍 Search <kbd className="spd-keycap">F</kbd>
               </button>
               <button
                 className="spd-btn"
-                title="Auto-explore until danger or loot"
+                title="Auto-explore until danger or loot (X)"
                 onClick={() => {
                   const target = eng.findAutoExploreTarget();
                   if (!target) return;
@@ -1492,30 +1571,60 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   if (path.length > 0) startAutoWalk(path);
                 }}
               >
-                🧭 Explore
+                🧭 Explore <kbd className="spd-keycap">X</kbd>
               </button>
               <button className="spd-btn spd-btn-accent" title="Inventory (I)" onClick={() => setModal('inventory')}>
-                🎒 Bag ({hero.inventory.length})
+                🎒 Bag ({hero.inventory.length}) <kbd className="spd-keycap">I</kbd>
               </button>
               <button
-                className="spd-btn"
-                title="Online Co-op Multiplayer (1–4 players)"
-                onClick={() => {
-                  if (!coopConnected) connectCoop();
-                  setModal('coop');
-                }}
+                className={`spd-btn ${menuOpen ? 'spd-btn-accent' : ''}`}
+                title="More actions (Rest, Co-op, Class, Journal, Shortcuts, Settings)"
+                onClick={() => setMenuOpen((v) => !v)}
               >
-                👥 {coopState ? `Co-op (${coopState.heroOrder.length})` : 'Co-op'}
+                ⋯ Menu
               </button>
-              <button className="spd-btn" title="Switch Hero Class" onClick={() => setModal('classSelect')}>
-                {classDef.icon} Class
-              </button>
-              <button className="spd-btn" title="Journal & Bestiary (J)" onClick={() => setModal('journal')}>
-                📖 Journal
-              </button>
-              <button className="spd-btn" title="Developer Debug" onClick={() => setModal('debug')}>
-                🛠️
-              </button>
+
+              {menuOpen && (
+                <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
+                  {!coopState && (
+                    <button
+                      className="spd-btn"
+                      onClick={() => {
+                        eng.restUntilHealed();
+                        syncAndSave();
+                      }}
+                    >
+                      🛏️ Rest Until Healed (R)
+                    </button>
+                  )}
+                  <button
+                    className="spd-btn"
+                    onClick={() => {
+                      if (!coopConnected) connectCoop();
+                      setModal('coop');
+                    }}
+                  >
+                    👥 {coopState ? `Co-op (${coopState.heroOrder.length})` : 'Co-op Multiplayer'}
+                  </button>
+                  <button className="spd-btn" onClick={() => setModal('classSelect')}>
+                    {classDef.icon} Switch Class
+                  </button>
+                  <button className="spd-btn" onClick={() => setModal('journal')}>
+                    📖 Journal &amp; Bestiary (J)
+                  </button>
+                  <button className="spd-btn" onClick={() => setModal('shortcuts')}>
+                    ⌨️ Shortcuts (?)
+                  </button>
+                  <button className="spd-btn" onClick={() => setModal('settings')}>
+                    ⚙️ Settings
+                  </button>
+                  {isDevDebug && (
+                    <button className="spd-btn" onClick={() => setModal('debug')}>
+                      🛠️ Debug Tools
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Co-op Map Pings & Party Chat */}
@@ -1713,6 +1822,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {modal === 'settings' && (
         <SettingsModal prefs={prefs} onChange={setPrefs} onClose={() => setModal('none')} />
+      )}
+      {modal === 'shortcuts' && (
+        <ShortcutsModal onClose={() => setModal('none')} />
       )}
       {modal === 'coop' && (
         <CoopLobbyModal

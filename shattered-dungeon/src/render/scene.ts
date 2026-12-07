@@ -164,6 +164,7 @@ export class DungeonRenderer {
   private projectiles: ProjectileAnim[] = [];
   private particles: Particle[] = [];
   private slashes: SlashAnim[] = [];
+  private floorSplats: { mesh: THREE.Mesh; age: number; life: number }[] = [];
   private dyingActors: { root: THREE.Group; body: THREE.Group; baseScale: number; age: number; duration: number; fallDir: number }[] = [];
   private bleedDripAccum = 0;
   private heroDeathProgress = 0;
@@ -725,6 +726,7 @@ export class DungeonRenderer {
         if (ev.hit && defender) {
           defender.hitFlash = 1;
           this.spawnBurst(ev.x, 0.45, ev.y, ev.crit ? 0xfacc15 : 0xef4444, ev.crit ? 12 : 6);
+          this.spawnFloorSplat(ev.x, ev.y, ev.defenderId === 'hero' ? 0x991b1b : 0x7f1d1d);
           if (ev.crit) {
             this.triggerImpact(0.55, 0.05);
           } else if (ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id) {
@@ -856,6 +858,26 @@ export class DungeonRenderer {
     });
   }
 
+  private spawnFloorSplat(x: number, z: number, colorHex: number): void {
+    if (this.floorSplats.length >= 24) {
+      const oldest = this.floorSplats.shift();
+      if (oldest) {
+        this.fxGroup.remove(oldest.mesh);
+        oldest.mesh.geometry.dispose();
+        (oldest.mesh.material as THREE.Material).dispose();
+      }
+    }
+    const r = 0.16 + Math.random() * 0.14;
+    const mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 7),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x + (Math.random() - 0.5) * 0.3, 0.018, z + (Math.random() - 0.5) * 0.3);
+    this.fxGroup.add(mesh);
+    this.floorSplats.push({ mesh, age: 0, life: 6.0 });
+  }
+
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number): void {
     const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
     const mat = new THREE.MeshBasicMaterial({ color: colorHex });
@@ -895,7 +917,14 @@ export class DungeonRenderer {
       this.builtRegion = floor.region;
     }
     this.scene.background = new THREE.Color(regionMeta.bgHex);
-    this.scene.fog = new THREE.FogExp2(regionMeta.fogHex, 0.018);
+    const fogDensityByRegion: Record<RegionId, number> = {
+      sewers: 0.022,
+      prison: 0.019,
+      caves: 0.024,
+      metropolis: 0.015,
+      halls: 0.021,
+    };
+    this.scene.fog = new THREE.FogExp2(regionMeta.fogHex, fogDensityByRegion[floor.region] ?? 0.018);
     this.hemiLight.color.setHex(regionMeta.ambientSky);
     this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
     this.dirLight.color.setHex(regionMeta.dirHex);
@@ -1898,6 +1927,21 @@ export class DungeonRenderer {
         pt.vel.y -= 7.5 * dt;
         pt.mesh.position.addScaledVector(pt.vel, dt);
         pt.mesh.scale.setScalar(1 - pt.age / pt.life);
+      }
+    }
+
+    // Fading floor hit splats (#2575)
+    for (let i = this.floorSplats.length - 1; i >= 0; i--) {
+      const sp = this.floorSplats[i];
+      sp.age += rawDt;
+      if (sp.age >= sp.life) {
+        this.fxGroup.remove(sp.mesh);
+        sp.mesh.geometry.dispose();
+        (sp.mesh.material as THREE.Material).dispose();
+        this.floorSplats.splice(i, 1);
+      } else {
+        const mat = sp.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.55 * (1 - sp.age / sp.life);
       }
     }
 

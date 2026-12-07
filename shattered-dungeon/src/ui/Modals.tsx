@@ -1342,9 +1342,61 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
           </label>
-          <div className="spd-hint-line">
-            Controls: Click/Tap to move · Right-drag or Q/E rotate · Scroll/Pinch zoom · Shift-drag pan · Gamepad supported.
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />
+            Larger text for game log &amp; item names
+          </label>
+          <div>
+            <div className="spd-hint-line" style={{ marginBottom: 4 }}>UI Scale</div>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              {([90, 100, 115, 130] as const).map((sc) => (
+                <button key={sc} className={`spd-btn ${prefs.uiScale === sc ? 'spd-btn-accent' : ''}`} onClick={() => set('uiScale', sc)}>
+                  {sc}%
+                </button>
+              ))}
+            </div>
           </div>
+          <div className="spd-hint-line">
+            Controls: Click/Tap to move · Right-drag or Q/E rotate · Scroll/Pinch zoom · Shift-drag pan · Press ? for shortcuts.
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const rows: [string, string][] = [
+    ['WASD / Arrows / Numpad 1–9', 'Move & Melee Attack (8 directions)'],
+    ['Click / Tap Floor or Minimap', 'Auto-walk via A* pathfinding'],
+    ['Space / .', 'Wait 1 turn (or pick up item on tile)'],
+    ['F', 'Search surroundings for secret doors, traps & mimics'],
+    ['X', 'Auto-Explore nearest unexplored room'],
+    ['R', 'Rest until healed (stops if enemy appears)'],
+    ['I', 'Open Inventory / Bag'],
+    ['1 – 4 (top row)', 'Trigger Quickslots 1–4'],
+    ['C / J', 'Open Hero Stats & Talents / Journal'],
+    ['Enter / > / <', 'Use Stairs (Descend / Ascend)'],
+    ['Q / E or Right-Drag', 'Rotate 3D Camera'],
+    ['Scroll / Pinch', 'Zoom Camera'],
+    ['? / Esc', 'Toggle Shortcuts Help / Close Modal'],
+  ];
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+        <div className="spd-modal-head">
+          <h3>⌨️ Keyboard &amp; Camera Shortcuts</h3>
+          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {rows.map(([k, desc]) => (
+            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 12.5, padding: '4px 6px', background: 'rgba(28, 25, 23, 0.7)', borderRadius: 5 }}>
+              <kbd style={{ background: '#292524', border: '1px solid #57534e', borderRadius: 4, padding: '2px 6px', fontSize: 11, color: '#fef08a', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                {k}
+              </kbd>
+              <span style={{ color: '#e7e5e4', textAlign: 'right' }}>{desc}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>

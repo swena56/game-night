@@ -342,18 +342,111 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const legR = legL.clone();
     legR.position.x = 0.22;
     body.add(chassis, visor, legL, legR);
-  } else if (enemy.kind === 'dwarf_king' || enemy.kind === 'tengu' || enemy.kind === 'skeleton' || enemy.kind === 'prison_guard' || enemy.kind === 'dwarf_warlock' || enemy.kind === 'monk_enemy' || enemy.kind === 'succubus') {
-    // Humanoid / Boss silhouette with crown/mask/hood
-    const robe = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.28), mainMat);
-    robe.position.set(0, 0.36, 0);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.26), enemy.kind === 'skeleton' ? mainMat : accentMat);
-    head.position.set(0, 0.72, 0);
-    if (enemy.kind === 'dwarf_king') {
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.14, 6), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 }));
-      crown.position.set(0, 0.92, 0);
-      body.add(crown);
+  } else if (enemy.kind === 'skeleton') {
+    // Distinct Skeleton silhouette: exposed spine, 3 ivory ribs, skull + rusty sword (#2575)
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.1), boneMat);
+    spine.position.set(0, 0.36, 0);
+    for (let r = 0; r < 3; r++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.18), boneMat);
+      rib.position.set(0, 0.28 + r * 0.11, 0);
+      body.add(rib);
     }
-    body.add(robe, head);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), boneMat);
+    skull.position.set(0, 0.7, 0);
+    const eyeSocketL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+    eyeSocketL.position.set(-0.06, 0.72, 0.11);
+    const eyeSocketR = eyeSocketL.clone();
+    eyeSocketR.position.x = 0.06;
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.05), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7 }));
+    sword.position.set(0.26, 0.44, 0.14);
+    sword.rotation.x = 0.4;
+    body.add(spine, skull, eyeSocketL, eyeSocketR, sword);
+  } else if (enemy.kind === 'prison_guard') {
+    // Distinct Prison Guard: dark steel plate + heavy tower shield + iron helm (#2575)
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.38 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.3), mainMat);
+    torso.position.set(0, 0.38, 0);
+    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.28), steelMat);
+    helm.position.set(0, 0.74, 0);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.34), steelMat);
+    shield.position.set(-0.27, 0.4, 0.08);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.05), accentMat);
+    visor.position.set(0, 0.75, 0.13);
+    body.add(torso, helm, shield, visor);
+  } else if (enemy.kind === 'tengu') {
+    // Distinct Tengu Boss: scarlet mask, dark ninja cowl, kunai blades (#2575)
+    const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.26), mainMat);
+    cowl.position.set(0, 0.36, 0);
+    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.32), accentMat);
+    scarf.position.set(0, 0.58, 0);
+    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.26), accentMat);
+    mask.position.set(0, 0.74, 0);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.18, 5), accentMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 0.72, 0.18);
+    const bladeL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.06), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85 }));
+    bladeL.position.set(-0.24, 0.42, 0.16);
+    bladeL.rotation.x = 0.65;
+    const bladeR = bladeL.clone();
+    bladeR.position.x = 0.24;
+    body.add(cowl, scarf, mask, nose, bladeL, bladeR);
+  } else if (enemy.kind === 'dwarf_king') {
+    // Distinct Dwarf King Boss: royal crimson cape, golden crown, scepter (#2575)
+    const robe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.3), mainMat);
+    robe.position.set(0, 0.36, 0);
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.08), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.8 }));
+    cape.position.set(0, 0.36, -0.18);
+    cape.rotation.x = 0.18;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.26), accentMat);
+    head.position.set(0, 0.72, 0);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.35, metalness: 0.85, roughness: 0.2 }));
+    crown.position.set(0, 0.92, 0);
+    const scepter = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8 }));
+    scepter.position.set(0.28, 0.46, 0.1);
+    body.add(robe, cape, head, crown, scepter);
+  } else if (enemy.kind === 'dwarf_warlock') {
+    // Distinct Warlock: dark robes, pointed arcane hood, glowing crystal staff (#2575)
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.54, 8), mainMat);
+    robe.position.set(0, 0.3, 0);
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 6), mainMat);
+    hood.position.set(0, 0.74, 0);
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.86, 6), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+    staff.position.set(0.26, 0.45, 0.08);
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), accentMat);
+    orb.position.set(0.26, 0.9, 0.08);
+    body.add(robe, hood, staff, orb);
+  } else if (enemy.kind === 'monk_enemy') {
+    // Distinct Monk: saffron martial gi + prayer beads (#2575)
+    const gi = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.46, 0.26), mainMat);
+    gi.position.set(0, 0.35, 0);
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.28), accentMat);
+    sash.position.set(0, 0.24, 0);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.7 }));
+    head.position.set(0, 0.7, 0);
+    const beads = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 10), accentMat);
+    beads.rotation.x = Math.PI / 2;
+    beads.position.set(0, 0.56, 0.04);
+    body.add(gi, sash, head, beads);
+  } else if (enemy.kind === 'succubus') {
+    // Distinct Succubus: bat wings + curved horns (#2575)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.22), mainMat);
+    torso.position.set(0, 0.36, 0);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), accentMat);
+    head.position.set(0, 0.7, 0);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 5), new THREE.MeshStandardMaterial({ color: 0x1e1b4b }));
+    hornL.position.set(-0.09, 0.84, 0);
+    hornL.rotation.z = 0.35;
+    const hornR = hornL.clone();
+    hornR.position.x = 0.09;
+    hornR.rotation.z = -0.35;
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.04), new THREE.MeshStandardMaterial({ color: 0x4c0519, roughness: 0.7 }));
+    wingL.position.set(-0.28, 0.5, -0.14);
+    wingL.rotation.y = 0.35;
+    const wingR = wingL.clone();
+    wingR.position.x = 0.28;
+    wingR.rotation.y = -0.35;
+    body.add(torso, head, hornL, hornR, wingL, wingR);
   } else if (enemy.kind === 'bat') {
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), mainMat);
     core.position.set(0, 0.55, 0);
@@ -406,6 +499,21 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     telegraphRing.position.y = 0.06;
     telegraphRing.visible = false;
     root.add(telegraphRing);
+
+    // Permanent subtle boss ground sigil ring (#2575)
+    const bossSigil = new THREE.Mesh(
+      new THREE.RingGeometry(0.54, 0.66, 24),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(enemy.accentColor || '#facc15'),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    bossSigil.rotation.x = -Math.PI / 2;
+    bossSigil.position.y = 0.042;
+    root.add(bossSigil);
   }
 
   let eliteRing: THREE.Mesh | undefined;
@@ -517,6 +625,47 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     const box = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), mat);
     box.position.y = 0.2;
     group.add(box);
+  }
+
+  // Rarity ground halo + vertical light beam for Artifacts & Amulet (#2575)
+  const isArtifact = item.templateId.startsWith('artifact_') || item.templateId === 'amulet_of_yendor';
+  const rarityHex = isArtifact
+    ? 0xfacc15
+    : item.level > 0
+      ? 0xf59e0b
+      : item.category === 'wand' || item.category === 'ring'
+        ? 0x38bdf8
+        : item.category === 'key'
+          ? 0xfde047
+          : null;
+  if (rarityHex !== null) {
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.26, 14),
+      new THREE.MeshBasicMaterial({
+        color: rarityHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: isArtifact ? 0.72 : 0.42,
+        depthWrite: false,
+      })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.03;
+    group.add(halo);
+  }
+  if (isArtifact) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.16, 1.85, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    beam.position.y = 0.95;
+    group.add(beam);
   }
 
   return group;

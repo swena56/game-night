@@ -137,6 +137,8 @@ export interface UserPreferences {
   uiVolume: number;
   showDpad: boolean;
   reduceMotion: boolean;
+  uiScale: 90 | 100 | 115 | 130;
+  largeText: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -148,6 +150,8 @@ export const DEFAULT_PREFS: UserPreferences = {
   uiVolume: 0.5,
   showDpad: false,
   reduceMotion: false,
+  uiScale: 100,
+  largeText: false,
 };
 
 export function loadPrefs(): UserPreferences {

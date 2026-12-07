@@ -77,6 +77,12 @@ export class DungeonAudio {
   private musicTimer: number | null = null;
   private region: RegionId = 'sewers';
   private musicStep = 0;
+  private combatIntensity = 0;
+  private targetCombatIntensity = 0;
+
+  public setInCombat(inCombat: boolean): void {
+    this.targetCombatIntensity = inCombat ? 1 : 0;
+  }
 
   public setSettings(partial: Partial<AudioSettings>): void {
     this.settings = { ...this.settings, ...partial };
@@ -149,7 +155,46 @@ export class DungeonAudio {
     const step = this.musicStep % theme.pattern.length;
     this.musicStep++;
 
+    // Smoothly ramp adaptive combat percussion layer in/out (#2567)
+    if (this.targetCombatIntensity > this.combatIntensity) {
+      this.combatIntensity = Math.min(1, this.combatIntensity + 0.25);
+    } else if (this.targetCombatIntensity < this.combatIntensity) {
+      this.combatIntensity = Math.max(0, this.combatIntensity - 0.1);
+    }
+
     const now = ctx.currentTime;
+
+    // Adaptive combat percussion layer: muted war-drum kick & hi-hat pulse
+    if (this.combatIntensity > 0.05) {
+      const cVol = this.combatIntensity * this.settings.musicVolume;
+      if (step % 4 === 0) {
+        const kick = ctx.createOscillator();
+        const kGain = ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(110, now);
+        kick.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        kGain.gain.setValueAtTime(0.0001, now);
+        kGain.gain.linearRampToValueAtTime(0.11 * cVol, now + 0.01);
+        kGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        kick.connect(kGain).connect(ctx.destination);
+        kick.start(now);
+        kick.stop(now + 0.2);
+      } else if (step % 2 === 1) {
+        const hat = ctx.createOscillator();
+        const hFilter = ctx.createBiquadFilter();
+        const hGain = ctx.createGain();
+        hat.type = 'triangle';
+        hat.frequency.setValueAtTime(420, now);
+        hFilter.type = 'highpass';
+        hFilter.frequency.setValueAtTime(900, now);
+        hGain.gain.setValueAtTime(0.0001, now);
+        hGain.gain.linearRampToValueAtTime(0.035 * cVol, now + 0.006);
+        hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+        hat.connect(hFilter).connect(hGain).connect(ctx.destination);
+        hat.start(now);
+        hat.stop(now + 0.08);
+      }
+    }
     const noteIdx = theme.pattern[step];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';

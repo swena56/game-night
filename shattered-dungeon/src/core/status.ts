@@ -3,31 +3,33 @@ import type { StatusEffect, StatusKind } from './types';
 export interface StatusMeta {
   kind: StatusKind;
   label: string;
+  code: string;   // Colorblind-safe 3-letter tag (#2573)
+  shape: string;  // Colorblind-safe geometric symbol (#2573)
   color: string;
   positive: boolean;
   description: string;
 }
 
 export const STATUS_META: Record<StatusKind, StatusMeta> = {
-  poison: { kind: 'poison', label: 'Poisoned', color: '#4ade80', positive: false, description: 'Takes periodic poison damage each turn.' },
-  burning: { kind: 'burning', label: 'Burning', color: '#f97316', positive: false, description: 'On fire! Step into water to extinguish.' },
-  bleeding: { kind: 'bleeding', label: 'Bleeding', color: '#ef4444', positive: false, description: 'Losing blood each turn.' },
-  paralysis: { kind: 'paralysis', label: 'Paralyzed', color: '#eab308', positive: false, description: 'Unable to move or act.' },
-  invisibility: { kind: 'invisibility', label: 'Invisible', color: '#93c5fd', positive: true, description: 'Enemies cannot see you; attacks break stealth.' },
-  blindness: { kind: 'blindness', label: 'Blinded', color: '#94a3b8', positive: false, description: 'Vision severely reduced.' },
-  crippled: { kind: 'crippled', label: 'Crippled', color: '#fb7185', positive: false, description: 'Movement speed halved.' },
-  slow: { kind: 'slow', label: 'Chilled', color: '#38bdf8', positive: false, description: 'Action speed slowed by cold.' },
-  haste: { kind: 'haste', label: 'Haste', color: '#facc15', positive: true, description: 'Movement speed tripled.' },
-  weakness: { kind: 'weakness', label: 'Weakened', color: '#a78bfa', positive: false, description: 'Reduced melee strength.' },
-  vulnerable: { kind: 'vulnerable', label: 'Vulnerable', color: '#f43f5e', positive: false, description: 'Takes 33% more damage from all sources.' },
-  healing: { kind: 'healing', label: 'Healing', color: '#22c55e', positive: true, description: 'Steadily restoring HP each turn.' },
-  shielding: { kind: 'shielding', label: 'Shielded', color: '#60a5fa', positive: true, description: 'Absorbing incoming damage.' },
-  corrosion: { kind: 'corrosion', label: 'Caustic Ooze', color: '#84cc16', positive: false, description: 'Corrosive slime burns each turn. Step in water to wash it off!' },
-  levitation: { kind: 'levitation', label: 'Levitation', color: '#c084fc', positive: true, description: 'Floating over traps and chasms.' },
-  terror: { kind: 'terror', label: 'Terror', color: '#c026d3', positive: false, description: 'Fleeing in panic.' },
-  charm: { kind: 'charm', label: 'Charmed', color: '#f472b6', positive: true, description: 'Reluctant to attack.' },
-  magic_immunity: { kind: 'magic_immunity', label: 'Purified', color: '#e2e8f0', positive: true, description: 'Immune to toxic and paralytic gases.' },
-  barkskin: { kind: 'barkskin', label: 'Barkskin', color: '#a16207', positive: true, description: 'Natural armor increases damage reduction.' },
+  poison: { kind: 'poison', label: 'Poisoned', code: 'PSN', shape: '●', color: '#4ade80', positive: false, description: 'Takes periodic poison damage each turn.' },
+  burning: { kind: 'burning', label: 'Burning', code: 'BRN', shape: '▲', color: '#f97316', positive: false, description: 'On fire! Step into water to extinguish.' },
+  bleeding: { kind: 'bleeding', label: 'Bleeding', code: 'BLD', shape: '◆', color: '#ef4444', positive: false, description: 'Losing blood each turn.' },
+  paralysis: { kind: 'paralysis', label: 'Paralyzed', code: 'PAR', shape: '■', color: '#eab308', positive: false, description: 'Unable to move or act.' },
+  invisibility: { kind: 'invisibility', label: 'Invisible', code: 'INV', shape: '○', color: '#93c5fd', positive: true, description: 'Enemies cannot see you; attacks break stealth.' },
+  blindness: { kind: 'blindness', label: 'Blinded', code: 'BLN', shape: '✕', color: '#94a3b8', positive: false, description: 'Vision severely reduced.' },
+  crippled: { kind: 'crippled', label: 'Crippled', code: 'CRP', shape: '▼', color: '#fb7185', positive: false, description: 'Movement speed halved.' },
+  slow: { kind: 'slow', label: 'Chilled', code: 'SLW', shape: '▼', color: '#38bdf8', positive: false, description: 'Action speed slowed by cold.' },
+  haste: { kind: 'haste', label: 'Haste', code: 'HST', shape: '★', color: '#facc15', positive: true, description: 'Movement speed tripled.' },
+  weakness: { kind: 'weakness', label: 'Weakened', code: 'WKN', shape: '▽', color: '#a78bfa', positive: false, description: 'Reduced melee strength.' },
+  vulnerable: { kind: 'vulnerable', label: 'Vulnerable', code: 'VLN', shape: '◇', color: '#f43f5e', positive: false, description: 'Takes 33% more damage from all sources.' },
+  healing: { kind: 'healing', label: 'Healing', code: 'HEL', shape: '+', color: '#22c55e', positive: true, description: 'Steadily restoring HP each turn.' },
+  shielding: { kind: 'shielding', label: 'Shielded', code: 'SHD', shape: '⬡', color: '#60a5fa', positive: true, description: 'Absorbing incoming damage.' },
+  corrosion: { kind: 'corrosion', label: 'Caustic Ooze', code: 'OOZ', shape: '◉', color: '#84cc16', positive: false, description: 'Corrosive slime burns each turn. Step in water to wash it off!' },
+  levitation: { kind: 'levitation', label: 'Levitation', code: 'LEV', shape: '△', color: '#c084fc', positive: true, description: 'Floating over traps and chasms.' },
+  terror: { kind: 'terror', label: 'Terror', code: 'TER', shape: '!', color: '#c026d3', positive: false, description: 'Fleeing in panic.' },
+  charm: { kind: 'charm', label: 'Charmed', code: 'CHM', shape: '♥', color: '#f472b6', positive: true, description: 'Reluctant to attack.' },
+  magic_immunity: { kind: 'magic_immunity', label: 'Purified', code: 'PUR', shape: '✦', color: '#e2e8f0', positive: true, description: 'Immune to toxic and paralytic gases.' },
+  barkskin: { kind: 'barkskin', label: 'Barkskin', code: 'BRK', shape: '⬢', color: '#a16207', positive: true, description: 'Natural armor increases damage reduction.' },
 };
 
 export function hasStatus(list: StatusEffect[], kind: StatusKind): boolean {
