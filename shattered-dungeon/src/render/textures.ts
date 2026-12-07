@@ -41,7 +41,33 @@ export interface SewerTextureSet {
   doorLocked: THREE.CanvasTexture;
   embers: THREE.CanvasTexture;
   pedestal: THREE.CanvasTexture;
+  /** Glowing vein mask for the walls (Crystal Warren) or floor cracks (Ashen Sanctum); null elsewhere (#2588 item 8). */
+  veins: THREE.CanvasTexture | null;
   dispose: () => void;
+}
+
+/** A dark mask with bright branching cracks, used as an emissive map (#2588 item 8). */
+function makeVeinTexture(seed: number, color: string, branches: number): THREE.CanvasTexture {
+  let st = seed >>> 0 || 1;
+  const rnd = () => {
+    st = (st * 1664525 + 1013904223) >>> 0;
+    return st / 4294967296;
+  };
+  return makePixelTexture(32, (ctx) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 32, 32);
+    ctx.fillStyle = color;
+    for (let b = 0; b < branches; b++) {
+      let x = Math.floor(rnd() * 32);
+      let y = Math.floor(rnd() * 32);
+      const len = 6 + Math.floor(rnd() * 12);
+      for (let i = 0; i < len; i++) {
+        ctx.fillRect((x + 32) % 32, (y + 32) % 32, 1, 1);
+        x += Math.round(rnd() * 2 - 1);
+        y += rnd() < 0.7 ? 1 : 0;
+      }
+    }
+  });
 }
 
 /**
@@ -339,6 +365,13 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     ctx.fillRect(7, 7, 18, 18);
   });
 
+  const veins =
+    region === 'caves'
+      ? makeVeinTexture(7, '#7dd3fc', 5)
+      : region === 'halls'
+        ? makeVeinTexture(13, '#f97316', 4)
+        : null;
+
   const wallMaps = deriveNormalAndRoughness(wall, 3.0);
   const floorMaps = deriveNormalAndRoughness(floor, 2.2);
 
@@ -358,7 +391,9 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     doorLocked,
     embers,
     pedestal,
+    veins,
     dispose() {
+      veins?.dispose();
       wall.dispose();
       wallTop.dispose();
       wallBump.dispose();

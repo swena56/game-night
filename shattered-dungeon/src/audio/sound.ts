@@ -105,13 +105,140 @@ export class DungeonAudio {
     return this.ctx;
   }
 
+  // ---- Buses, noise and panning (#2588 item 9) ----
+  private musicBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+
+  /** Music goes through its own gain so big hits can duck it. */
+  private musicOut(ctx: AudioContext): AudioNode {
+    if (!this.musicBus || this.musicBus.context !== ctx) {
+      this.musicBus = ctx.createGain();
+      this.musicBus.connect(ctx.destination);
+    }
+    return this.musicBus;
+  }
+
+  private sfxOut(ctx: AudioContext): AudioNode {
+    if (!this.sfxBus || this.sfxBus.context !== ctx) {
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.connect(ctx.destination);
+    }
+    return this.sfxBus;
+  }
+
+  /** A stereo panner into the sfx bus; pan -1 (left) .. 1 (right) from the source's screen x. */
+  private panOut(ctx: AudioContext, pan = 0): AudioNode {
+    if (!pan || typeof ctx.createStereoPanner !== 'function') return this.sfxOut(ctx);
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(this.sfxOut(ctx));
+    return p;
+  }
+
+  private noise(ctx: AudioContext): AudioBuffer {
+    if (!this.noiseBuf || this.noiseBuf.sampleRate !== ctx.sampleRate) {
+      const len = Math.floor(ctx.sampleRate * 1.0);
+      this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    return this.noiseBuf;
+  }
+
+  /**
+   * A filtered noise burst: the texture under footsteps, impacts and ambience. No audio files needed.
+   * `attack`/`dur` in seconds; `type` is the biquad filter shape.
+   */
+  private noiseBurst(
+    ctx: AudioContext,
+    opts: { type: BiquadFilterType; freq: number; q?: number; gain: number; dur: number; attack?: number; pan?: number; at?: number; sweepTo?: number; out?: AudioNode }
+  ): void {
+    const now = opts.at ?? ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise(ctx);
+    const f = ctx.createBiquadFilter();
+    f.type = opts.type;
+    f.frequency.setValueAtTime(opts.freq, now);
+    if (opts.sweepTo) f.frequency.exponentialRampToValueAtTime(opts.sweepTo, now + opts.dur);
+    f.Q.value = opts.q ?? 1;
+    const g = ctx.createGain();
+    const atk = opts.attack ?? 0.004;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(opts.gain, now + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + opts.dur);
+    src.connect(f).connect(g).connect(opts.out ?? this.panOut(ctx, opts.pan));
+    src.start(now, Math.random() * 0.5);
+    src.stop(now + opts.dur + 0.02);
+  }
+
+  /** Dip the music for ~200 ms under a big hit. */
+  public duck(amount = 0.35, ms = 200): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus) return;
+    const now = ctx.currentTime;
+    const g = this.musicBus.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(amount, now + 0.02);
+    g.linearRampToValueAtTime(1, now + ms / 1000 + 0.12);
+  }
+
   public startAmbience(): void {
     if (this.ambTimer !== null || typeof window === 'undefined') return;
-    // Periodic soft Sewer water drips
+    // A quiet bed per region (#2588 item 9): drips, distant chains, crystal hum, gilded-hall wind, fire roar
     this.ambTimer = window.setInterval(() => {
       if (this.settings.muted || this.settings.ambienceVolume <= 0.01) return;
-      if (Math.random() < 0.45) this.playDrip();
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (Math.random() < 0.5) this.playAmbientCue();
     }, 2800);
+  }
+
+  private playAmbientCue(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const v = this.settings.ambienceVolume;
+    const pan = Math.random() * 1.6 - 0.8;
+    switch (this.region) {
+      case 'sewers':
+        this.playDrip();
+        if (Math.random() < 0.35) this.noiseBurst(ctx, { type: 'lowpass', freq: 500, gain: 0.03 * v, dur: 1.4, attack: 0.5, pan });
+        break;
+      case 'prison': {
+        // distant chain: a few metallic clinks
+        const t0 = ctx.currentTime;
+        for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) {
+          this.noiseBurst(ctx, { type: 'bandpass', freq: 2600 + Math.random() * 1400, q: 14, gain: 0.05 * v, dur: 0.12, pan, at: t0 + i * 0.11 });
+        }
+        break;
+      }
+      case 'caves': {
+        // crystal hum: two soft detuned sines
+        const t0 = ctx.currentTime;
+        const base = [523.25, 659.25, 783.99][Math.floor(Math.random() * 3)];
+        for (const mult of [1, 1.501]) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(base * mult, t0);
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(0.025 * v, t0 + 0.6);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.6);
+          o.connect(g).connect(this.panOut(ctx, pan));
+          o.start(t0);
+          o.stop(t0 + 2.7);
+        }
+        break;
+      }
+      case 'metropolis':
+        // wind through the gilded halls
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 380, sweepTo: 900, q: 0.8, gain: 0.045 * v, dur: 2.6, attack: 1.1, pan });
+        break;
+      case 'halls':
+        // low fire roar
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 260, q: 0.7, gain: 0.07 * v, dur: 2.2, attack: 0.6, pan });
+        break;
+    }
   }
 
   public stopAmbience(): void {
@@ -176,7 +303,7 @@ export class DungeonAudio {
         kGain.gain.setValueAtTime(0.0001, now);
         kGain.gain.linearRampToValueAtTime(0.11 * cVol, now + 0.01);
         kGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-        kick.connect(kGain).connect(ctx.destination);
+        kick.connect(kGain).connect(this.musicOut(ctx));
         kick.start(now);
         kick.stop(now + 0.2);
       } else if (step % 2 === 1) {
@@ -190,7 +317,7 @@ export class DungeonAudio {
         hGain.gain.setValueAtTime(0.0001, now);
         hGain.gain.linearRampToValueAtTime(0.035 * cVol, now + 0.006);
         hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
-        hat.connect(hFilter).connect(hGain).connect(ctx.destination);
+        hat.connect(hFilter).connect(hGain).connect(this.musicOut(ctx));
         hat.start(now);
         hat.stop(now + 0.08);
       }
@@ -199,7 +326,7 @@ export class DungeonAudio {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(theme.cutoffHz, now);
-    filter.connect(ctx.destination);
+    filter.connect(this.musicOut(ctx));
 
     // Subtle bass drone on bar downbeats
     if (step % 8 === 0) {
@@ -243,15 +370,27 @@ export class DungeonAudio {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(0.06 * this.settings.ambienceVolume, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.15);
   }
 
-  public playFootstep(surface: 'stone' | 'water' | 'grass'): void {
+  public playFootstep(surface: 'stone' | 'water' | 'grass' | 'metal'): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
+    // a noise layer per surface so stone, water, grass and metal sound different with eyes closed (#2588 item 9)
+    const sv = this.settings.sfxVolume;
+    if (surface === 'water') {
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 1400, sweepTo: 500, gain: 0.09 * sv, dur: 0.22, attack: 0.01 });
+    } else if (surface === 'grass') {
+      this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02 });
+    } else if (surface === 'metal') {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 9, gain: 0.06 * sv, dur: 0.16 });
+    } else {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1700 + Math.random() * 300, q: 2.2, gain: 0.05 * sv, dur: 0.05 });
+    }
+    if (surface === 'metal') surface = 'stone';
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     if (surface === 'water') {
@@ -269,15 +408,18 @@ export class DungeonAudio {
     }
     gain.gain.setValueAtTime(0.11 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.09);
   }
 
-  public playHit(crit = false): void {
+  public playHit(crit = false, pan = 0, heavy = false): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
+    // filtered-noise thud under the tone, panned to where the blow lands, and the music ducks on big ones
+    this.noiseBurst(ctx, { type: 'lowpass', freq: crit ? 1800 : 1200, sweepTo: 300, gain: (crit ? 0.22 : 0.14) * this.settings.sfxVolume, dur: crit ? 0.2 : 0.12, pan });
+    if (crit || heavy) this.duck(0.35, 200);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = crit ? 'sawtooth' : 'square';
@@ -285,15 +427,17 @@ export class DungeonAudio {
     osc.frequency.exponentialRampToValueAtTime(55, now + (crit ? 0.16 : 0.1));
     gain.gain.setValueAtTime((crit ? 0.24 : 0.16) * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + (crit ? 0.17 : 0.11));
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.18);
   }
 
-  public playMiss(): void {
+  public playMiss(pan = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
+    // a whoosh of air for the swing that missed
+    this.noiseBurst(ctx, { type: 'bandpass', freq: 900, sweepTo: 2400, q: 1.4, gain: 0.05 * this.settings.sfxVolume, dur: 0.14, attack: 0.03, pan });
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -301,7 +445,7 @@ export class DungeonAudio {
     osc.frequency.exponentialRampToValueAtTime(170, now + 0.08);
     gain.gain.setValueAtTime(0.08 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -320,7 +464,7 @@ export class DungeonAudio {
     clickOsc.frequency.exponentialRampToValueAtTime(190, now + 0.032);
     clickGain.gain.setValueAtTime(0.11 * vol, now);
     clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
-    clickOsc.connect(clickGain).connect(ctx.destination);
+    clickOsc.connect(clickGain).connect(this.sfxOut(ctx));
     clickOsc.start(now);
     clickOsc.stop(now + 0.04);
 
@@ -331,7 +475,7 @@ export class DungeonAudio {
     filter.frequency.linearRampToValueAtTime(520, now + 0.14);
     filter.frequency.linearRampToValueAtTime(280, now + 0.24);
     filter.Q.value = 3.2;
-    filter.connect(ctx.destination);
+    filter.connect(this.sfxOut(ctx));
 
     const woodOsc = ctx.createOscillator();
     const woodGain = ctx.createGain();
@@ -361,7 +505,7 @@ export class DungeonAudio {
     osc.frequency.exponentialRampToValueAtTime(58, now + 0.14);
     gain.gain.setValueAtTime(0.14 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -381,7 +525,7 @@ export class DungeonAudio {
       osc.frequency.exponentialRampToValueAtTime(34, t + 0.12);
       gain.gain.setValueAtTime((i === 0 ? 0.2 : 0.14) * vol, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.sfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.15);
     });
@@ -395,7 +539,7 @@ export class DungeonAudio {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(750, now);
-    filter.connect(ctx.destination);
+    filter.connect(this.sfxOut(ctx));
     [73.42, 110.0, 146.83].forEach((freq) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -425,7 +569,7 @@ export class DungeonAudio {
         osc.frequency.setValueAtTime(freq, t);
         gain.gain.setValueAtTime(0.16 * vol, t);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-        osc.connect(gain).connect(ctx.destination);
+        osc.connect(gain).connect(this.sfxOut(ctx));
         osc.start(t);
         osc.stop(t + 0.36);
       });
@@ -437,7 +581,7 @@ export class DungeonAudio {
       osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
       gain.gain.setValueAtTime(0.16 * vol, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.sfxOut(ctx));
       osc.start(now);
       osc.stop(now + 0.25);
     }
@@ -454,7 +598,7 @@ export class DungeonAudio {
     osc.frequency.setValueAtTime(780, now + 0.05);
     gain.gain.setValueAtTime(0.12 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -471,7 +615,7 @@ export class DungeonAudio {
       osc.frequency.setValueAtTime(freq, now);
       gain.gain.setValueAtTime(0.14 * this.settings.sfxVolume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.sfxOut(ctx));
       osc.start(now);
       osc.stop(now + 0.32);
     });
@@ -489,7 +633,7 @@ export class DungeonAudio {
       osc.frequency.setValueAtTime(freq, now);
       gain.gain.setValueAtTime(0.15 * this.settings.sfxVolume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.sfxOut(ctx));
       osc.start(now);
       osc.stop(now + 0.36);
     });
@@ -524,7 +668,7 @@ export class DungeonAudio {
     }
     gain.gain.setValueAtTime(0.13 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.26);
   }
@@ -541,7 +685,7 @@ export class DungeonAudio {
       osc.frequency.setValueAtTime(freq, now);
       gain.gain.setValueAtTime(0.09 * this.settings.sfxVolume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.sfxOut(ctx));
       osc.start(now);
       osc.stop(now + 0.78);
     });
@@ -558,7 +702,7 @@ export class DungeonAudio {
     osc.frequency.linearRampToValueAtTime(60, now + 0.32);
     gain.gain.setValueAtTime(0.2 * this.settings.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.35);
   }
@@ -573,7 +717,7 @@ export class DungeonAudio {
     osc.frequency.setValueAtTime(640, now);
     gain.gain.setValueAtTime(0.07 * this.settings.uiVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.sfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.05);
   }
@@ -581,6 +725,8 @@ export class DungeonAudio {
   public dispose(): void {
     this.stopAmbience();
     this.stopMusic();
+    this.musicBus = null;
+    this.sfxBus = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

@@ -1463,11 +1463,12 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   goo: {
     kind: 'goo',
     name: 'Mire Sovereign',
-    maxHp: 100,
-    attackSkill: 15,
-    defenseSkill: 8,
+    // tougher first boss: only 3 of ~270 bot runs that reached it died there (#2589 item 3)
+    maxHp: 115,
+    attackSkill: 16,
+    defenseSkill: 9,
     minDmg: 2,
-    maxDmg: 9,
+    maxDmg: 10,
     dr: 2,
     exp: 10,
     maxLvl: 12,
@@ -2386,6 +2387,8 @@ export interface HeroClassDef {
   weapon: string;
   hasSeal: boolean;
   startItems: { tpl: string; qty?: number }[];
+  /** extra starting max HP for classes without the Vanguard's sigil shield (#2589 item 4) */
+  bonusHp?: number;
   identified: string[];
   subclasses: { id: SubclassId; name: string; desc: string }[];
   talents: { id: string; name: string; desc: string }[];
@@ -2450,8 +2453,10 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { tpl: 'ration', qty: 1 },
       { tpl: 'throwing_knife', qty: 3 },
       { tpl: 'scroll_magic_mapping', qty: 1 },
+      { tpl: 'potion_healing', qty: 1 },
     ],
-    identified: ['scroll_magic_mapping', 'potion_invisibility'],
+    bonusHp: 3,
+    identified: ['scroll_magic_mapping', 'potion_invisibility', 'potion_healing'],
     subclasses: [
       { id: 'assassin', name: 'Cutthroat', desc: 'Surprise attacks from invisibility deal +45% lethal damage.' },
       { id: 'freerunner', name: 'Skirmisher', desc: 'Permanently move 35% faster and gain +3 evasion.' },
@@ -2497,8 +2502,10 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { tpl: 'ration', qty: 1 },
       { tpl: 'throwing_stone', qty: 2 },
       { tpl: 'potion_strength', qty: 1 },
+      { tpl: 'potion_healing', qty: 1 },
     ],
-    identified: ['potion_strength', 'scroll_identify'],
+    bonusHp: 4,
+    identified: ['potion_strength', 'scroll_identify', 'potion_healing'],
     subclasses: [
       { id: 'champion', name: 'Weaponmaster', desc: '+2 maximum Weapon Ability charges and faster charge recovery.' },
       { id: 'monk', name: 'Ascetic', desc: 'Using Weapon Abilities heals you for 4 HP and grants +4 shielding.' },
@@ -2521,8 +2528,10 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { tpl: 'ration', qty: 1 },
       { tpl: 'potion_purification', qty: 1 },
       { tpl: 'scroll_remove_curse', qty: 1 },
+      { tpl: 'potion_healing', qty: 1 },
     ],
-    identified: ['potion_purification', 'scroll_remove_curse'],
+    bonusHp: 2,
+    identified: ['potion_purification', 'scroll_remove_curse', 'potion_healing'],
     subclasses: [
       { id: 'priest', name: 'Lightspeaker', desc: 'Guiding Light deals +50% radiant damage and makes enemies Vulnerable.' },
       { id: 'paladin', name: 'Oathkeeper', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },

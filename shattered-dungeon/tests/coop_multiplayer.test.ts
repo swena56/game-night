@@ -28,6 +28,17 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       { playerId: 'p1', name: 'Alice', heroClass: 'warrior' },
       { playerId: 'p2', name: 'Bob', heroClass: 'mage' },
     ]);
+    // start from a quiet floor: which foes wander into view at spawn depends on the seed's layout
+    {
+      // keep one foe for the test to place, parked asleep out of sight (which wander into view depends on the seed)
+      const f = eng.getFloor();
+      f.enemies = f.enemies.slice(0, 1);
+      f.enemies[0].x = 0;
+      f.enemies[0].y = 0;
+      f.enemies[0].aiState = 'sleeping';
+      eng.recomputeAllFOV();
+      eng.updateTurnMode();
+    }
 
     expect(eng.state.heroOrder).toEqual(['p1', 'p2']);
     expect(eng.state.turnMode).toBe('exploration');
@@ -182,6 +193,16 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       { playerId: 'rog', name: 'Shadow', heroClass: 'rogue' },
       { playerId: 'clr', name: 'Aurelia', heroClass: 'cleric' },
     ]);
+    {
+      // keep one foe for the test to place, parked asleep out of sight (which wander into view depends on the seed)
+      const f = eng.getFloor();
+      f.enemies = f.enemies.slice(0, 1);
+      f.enemies[0].x = 0;
+      f.enemies[0].y = 0;
+      f.enemies[0].aiState = 'sleeping';
+      eng.recomputeAllFOV();
+      eng.updateTurnMode();
+    }
 
     const rog = eng.state.heroes['rog'];
     const clr = eng.state.heroes['clr'];

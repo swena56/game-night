@@ -7,7 +7,7 @@
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
 import { GameEngine } from '../core/engine';
-import { getTile, isPassable } from '../core/fov';
+import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
 
@@ -34,7 +34,19 @@ export interface BotOptions {
   /** a floor that takes longer than this is abandoned for the stairs */
   floorTurns?: number;
   trace?: boolean;
+  /**
+   * 'careful' (default) plays like a cautious new player; 'strong' plays like a practised one (#2589 item 5): heals
+   * earlier, rests to full, opens fights at range with wands/throws/seeds, steps out of gas, wears rings, so the late
+   * floors and bosses get measured too.
+   */
+  policy?: 'careful' | 'strong';
 }
+
+const ATTACK_WANDS = new Set([
+  'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
+  'wand_corruption', 'wand_regrowth', 'mages_staff',
+]);
+const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot']);
 
 const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
@@ -79,6 +91,7 @@ function searchSpot(floor: DungeonFloor, sx: number, sy: number, searched: Set<n
 }
 
 export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'normal' | 'hard', opts: BotOptions = {}): RunResult {
+  const strong = opts.policy === 'strong';
   const maxDepth = opts.maxDepth ?? 25;
   const maxTurns = opts.maxTurns ?? 20000;
   const floorTurns = opts.floorTurns ?? 700;
@@ -88,9 +101,29 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   const used: Record<string, number> = {};
   const seen = new Set<string>();
   const use = (it: Item, target?: string) => {
-    bump(used, it.templateId);
-    return eng.useItem(it.id, target);
+    const tpl = it.templateId;
+    const ok = eng.useItem(it.id, target);
+    if (ok) bump(used, tpl);
+    return ok;
   };
+  const zap = (it: Item, x: number, y: number) => {
+    const tpl = it.templateId;
+    const ok = eng.zapItem(it.id, x, y);
+    if (ok) bump(used, tpl);
+    return ok;
+  };
+  const toss = (it: Item, x: number, y: number) => {
+    const tpl = it.templateId;
+    const ok = eng.throwItem(it.id, x, y);
+    if (ok) bump(used, tpl);
+    return ok;
+  };
+  // take the first starting boon on offer, like a player who doesn't read closely (#2589 item 8)
+  if (eng.state.boonOffer?.length) eng.chooseStartBoon(eng.state.boonOffer[0]);
+  const keyCount = () =>
+    eng.state.hero.inventory
+      .filter((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === eng.state.currentDepth))
+      .reduce((n, i) => n + i.quantity, 0);
 
   let floorStart = 0;
   let depthNow = 1;
@@ -112,10 +145,12 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       }
     }
     const before = eng.state.turn;
+    const keysBefore = keyCount();
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
 
-    // 0. step out of gas or fire to the clearest passable neighbour
+    // 0. step out of gas or fire: the strong bot walks to clean air, the careful one to the clearest neighbour
+    if (strong && eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
     const hereT = getTile(floor, hero.x, hero.y);
     if (hereT && (hereT.toxicGas > 0.2 || hereT.fire > 0)) {
       let best: { dx: number; dy: number; v: number } | null = null;
@@ -135,7 +170,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       }
     }
     // 1. survive: heal when low (known healing first, then any unknown potion as a gamble)
-    if (hero.hp < hero.maxHp * 0.35) {
+    if (hero.hp < hero.maxHp * (strong ? 0.5 : 0.35) || (strong && eng.getDotForecast().lethal)) {
       const heal = hero.inventory.find((i) => i.templateId === 'potion_healing' && known(eng, i));
       if (heal && use(heal)) continue;
       if (near) {
@@ -147,6 +182,37 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     if (hero.hunger >= 300) {
       const food = hero.inventory.find((i) => i.category === 'food');
       if (food && use(food)) continue;
+    }
+    // 3a. open at range: wands, throwables and attack seeds (#2589 item 5)
+    if (near) {
+      const dist = chebyshev(hero.x, hero.y, near.x, near.y);
+      const los = hasLineOfSight(floor, hero.x, hero.y, near.x, near.y);
+      if (los && dist <= 6) {
+        const wands = [
+          ...hero.inventory.filter((i) => (i.category === 'wand' || i.templateId === 'mages_staff') && (i.charges ?? 0) > 0),
+          ...(hero.equipment.weapon?.templateId === 'mages_staff' && (hero.equipment.weapon.charges ?? 0) > 0 ? [hero.equipment.weapon] : []),
+        ];
+        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && (dist >= 2 || strong));
+        if (attackWand && zap(attackWand, near.x, near.y)) continue;
+        const ward = wands.find((w) => w.templateId === 'wand_warding');
+        if (ward && dist >= 2) {
+          const wx = hero.x + Math.sign(near.x - hero.x);
+          const wy = hero.y + Math.sign(near.y - hero.y);
+          const wt = getTile(floor, wx, wy);
+          if (wt && isPassable(wt.type, false) && !eng.getEnemyAt(wx, wy) && zap(ward, wx, wy)) continue;
+        }
+        if (dist >= 2) {
+          const seedIt = hero.inventory.find((i) => THROW_SEEDS.has(i.templateId) && (strong || dist >= 3));
+          if (seedIt && toss(seedIt, near.x, near.y)) continue;
+          const qt = eng.getQuickThrowOption();
+          if (qt && qt.enemy.id === near.id && qt.item.templateId !== 'smoke_bomb' && toss(qt.item, near.x, near.y)) continue;
+        }
+      }
+      // planted seeds that help: Stonetuber when a foe is on you, Sunmoss when hurt
+      if (dist <= 1 && hero.hp < hero.maxHp * 0.7) {
+        const root = hero.inventory.find((i) => i.templateId === 'seed_earthroot');
+        if (root && use(root)) continue;
+      }
     }
     // 3. fight
     if (near) {
@@ -170,11 +236,35 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         gearScore(i, str) > (hero.equipment[i.category] ? gearScore(hero.equipment[i.category]!, str) : -1) + 0.5
     );
     if (better && use(better)) continue;
+    // wear a ring when the finger is bare (known-cursed ones excepted)
+    if (!hero.equipment.ring) {
+      const ring = hero.inventory.find((i) => i.category === 'ring' && !(i.cursed && i.cursedKnown));
+      if (ring && use(ring)) continue;
+    }
+    const sun = hero.inventory.find((i) => i.templateId === 'seed_sungrass');
+    if (sun && hero.hp < hero.maxHp * 0.6 && use(sun)) continue;
+    // a key for this floor and a locked door we've seen: go and open it
+    if (keyCount() > 0) {
+      let door: { x: number; y: number } | null = null;
+      for (let i = 0; i < floor.tiles.length && !door; i++) {
+        if (floor.tiles[i].type === TileType.DoorLocked && floor.tiles[i].explored) door = { x: i % floor.width, y: (i / floor.width) | 0 };
+      }
+      if (door) {
+        if (chebyshev(hero.x, hero.y, door.x, door.y) <= 1) {
+          eng.moveOrAct(door.x - hero.x, door.y - hero.y);
+        } else {
+          const p = findPath(floor, hero.x, hero.y, door.x, door.y, { avoidHazards: true, allowGoalOccupied: true });
+          if (p.length > 1) eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
+        }
+        if (keyCount() < keysBefore) bump(used, 'iron_key');
+        if (eng.state.turn !== before) continue;
+      }
+    }
     const upgrade = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && known(eng, i));
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
-    if (hero.hp < hero.maxHp * 0.9 && hero.hunger < 380) {
+    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && hero.hunger < 380) {
       if (eng.restUntilHealed(120) > 0) continue;
     }
     // 5. explore, unless the floor has run long; then head for the stairs
@@ -205,6 +295,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         eng.searchArea();
       }
     }
+    if (keyCount() < keysBefore) bump(used, 'iron_key');
     if (eng.state.turn === before) {
       idle++;
       eng.waitTurn();
@@ -236,6 +327,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
 
 export interface BalanceReport {
   generatedAt: string;
+  policy: 'careful' | 'strong';
   runsPerCell: number;
   maxDepth: number;
   seconds: number;
@@ -290,6 +382,7 @@ export function runBalance(
   return {
     report: {
       generatedAt: new Date().toISOString(),
+      policy: opts.policy ?? 'careful',
       runsPerCell,
       maxDepth: opts.maxDepth ?? 25,
       seconds: +((Date.now() - t0) / 1000).toFixed(1),

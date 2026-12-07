@@ -540,6 +540,30 @@ export interface GameState {
   rush?: { stage: number; draft: string[] };
   /** What the hero picked up on each floor, for the stairs tally (#2585 item 11). */
   floorFinds?: Record<number, { items: number; gold: number; notable: string[] }>;
+  /** This floor's optional mini-goal (#2589 item 7), and how many were met this run. */
+  bounty?: FloorBounty | null;
+  bountiesDone?: number;
+  /** Depth on which the early-floor 'cling to life' save was used (#2589 item 2). */
+  dotMercyFloor?: number;
+  /** Starting boons on offer (#2589 item 8) until one is picked, and the one picked. */
+  boonOffer?: string[];
+  boon?: string;
+}
+
+export interface FloorBounty {
+  depth: number;
+  kind: 'untouched' | 'swift' | 'elite' | 'secret' | 'hunter';
+  goal: string;
+  status: 'active' | 'done' | 'failed';
+  startTurn: number;
+  startDamage: number;
+  startKills: number;
+  turnLimit?: number;
+  killTarget?: number;
+  targetId?: string;
+  secretsAtStart?: number;
+  rewardGold: number;
+  rewardItem: string;
 }
 
 export type SimEvent =

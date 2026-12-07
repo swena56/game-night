@@ -30,6 +30,7 @@ import {
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
+import { getBoon } from '../core/boons';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 
 interface ModalProps {
@@ -1433,9 +1434,11 @@ export const HeroSelectModal: React.FC<{
 export const JournalModal: React.FC<{
   engine: GameEngine;
   history: RunRecord[];
+  /** Start a new run on a past run's seed (#2589 item 10). */
+  onReplaySeed?: (seed: string, heroClass?: string) => void;
   achievements: string[];
   onClose: () => void;
-}> = ({ engine, history, achievements, onClose }) => {
+}> = ({ engine, history, achievements, onClose, onReplaySeed }) => {
   const [tab, setTab] = useState<'bestiary' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history'>('bestiary');
   const collectedLore = loadCollectedLore();
   const dailyDate = getDailyDateKey();
@@ -1574,8 +1577,22 @@ export const JournalModal: React.FC<{
                 <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0 }}>
                   <strong>{r.outcome === 'victory' ? '🏆 Victory' : '💀 Defeat'} — Score {r.score}</strong>
                   <div className="spd-hint-line">
-                    Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills · {r.cause || 'Conquered the dungeon'}
+                    {r.heroClass ? `${HERO_CLASS_DEFS[r.heroClass as HeroClass]?.name ?? r.heroClass} · ` : ''}
+                    {r.difficulty === 'hard' ? 'Hard · ' : ''}Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills
+                    {r.turns ? ` · ${r.turns} turns` : ''} · {r.cause || 'Conquered the dungeon'}
                   </div>
+                  {(r.notable?.length || r.bounties || r.boon) && (
+                    <div className="spd-hint-line">
+                      {r.notable?.length ? `Found: ${r.notable.join(', ')}` : ''}
+                      {r.bounties ? ` · ${r.bounties} bount${r.bounties === 1 ? 'y' : 'ies'}` : ''}
+                      {r.boon ? ` · boon: ${getBoon(r.boon)?.name ?? r.boon}` : ''}
+                    </div>
+                  )}
+                  {onReplaySeed && (
+                    <button className="spd-btn" style={{ marginTop: 4, alignSelf: 'flex-start' }} onClick={() => onReplaySeed(r.seed, r.heroClass)}>
+                      🔁 Replay seed
+                    </button>
+                  )}
                 </div>
               ))
             )}
@@ -1663,6 +1680,10 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={Boolean(prefs.showPerf)} onChange={(e) => set('showPerf', e.target.checked)} />
+            Show performance panel (frame time, draw calls, triangles)
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />

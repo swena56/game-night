@@ -24,6 +24,7 @@ interface GameNightState {
     difficulty?: 'normal' | 'hard';
     heroClass?: 'warrior' | 'mage' | 'rogue' | 'huntress' | 'duelist' | 'cleric';
     maxDepth?: number;
+    bossRush?: boolean;
     progress?: Record<string, { depth?: number; level?: number; hp?: number; maxHp?: number; status?: string }>;
   };
 }
@@ -75,7 +76,8 @@ function registerGameNightUI() {
       const difficulty = sh.difficulty === 'hard' ? 'hard' : 'normal';
       const heroClass = sh.heroClass || 'warrior';
       const maxDepth = sh.maxDepth === 10 ? 10 : 25;
-      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}`;
+      const bossRush = Boolean(sh.bossRush);
+      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}`;
       if (key === mountKey) return;
       mountKey = key;
 
@@ -119,6 +121,7 @@ function registerGameNightUI() {
           difficulty={difficulty}
           heroClass={heroClass}
           maxDepth={maxDepth}
+          bossRush={bossRush}
           roomSlotKey={`room_${key}`}
           autoCoop={autoCoop}
           onSyncProgress={(summary) => {

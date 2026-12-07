@@ -205,7 +205,8 @@ describe('Core Simulation & Mechanics', () => {
     const engine = new GameEngine({ seed: 'P3-GAMEPLAY', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
     const hero = engine.state.hero;
 
-    // 1. Rest until healed
+    // 1. Rest until healed (with no foes around to interrupt; which wander by depends on the seed's layout)
+    engine.getFloor().enemies = [];
     hero.hp = 14;
     const rested = engine.restUntilHealed(80);
     expect(rested).toBeGreaterThan(0);

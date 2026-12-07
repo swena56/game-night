@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Enemy, HeroClass, HeroEquipment, Item } from '../core/types';
 
 export interface ActorVisual {
@@ -100,6 +101,59 @@ function makeShadow(radius = 1): THREE.Mesh {
 /**
  * Stylized low-poly 3D Hero models for all 6 classes (Vanguard, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer).
  */
+/**
+ * Merge the static parts of a model's body into one mesh per material (#2588 item 2). Models are built from many small
+ * primitives (a monster was 10-25 draw calls); parts that never move on their own are baked into one geometry per
+ * material, so a monster costs a few draw calls. Animated parts (legs, weapon pivot) and anything with children or
+ * userData stay as they are.
+ */
+export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | undefined)[] = []): void {
+  const keepSet = new Set(keep.filter(Boolean) as THREE.Object3D[]);
+  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const child of body.children) {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || keepSet.has(mesh) || mesh.children.length > 0) continue;
+    if (Array.isArray(mesh.material) || Object.keys(mesh.userData).length > 0) continue;
+    const list = byMat.get(mesh.material) ?? [];
+    list.push(mesh);
+    byMat.set(mesh.material, list);
+  }
+  for (const [mat, meshes] of byMat) {
+    if (meshes.length < 2) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const m of meshes) {
+      m.updateMatrix();
+      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      // keep only the attributes every primitive has, so they merge
+      for (const name of Object.keys(g.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      }
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((g.attributes.position.count) * 2), 2));
+      }
+      g.applyMatrix4(m.matrix);
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    const castShadow = meshes.some((m) => m.castShadow);
+    for (const m of meshes) body.remove(m);
+    // free the originals unless a part that stays (a leg, a weapon) shares the geometry
+    const inUse = new Set<THREE.BufferGeometry>();
+    body.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry;
+      if (g) inUse.add(g);
+    });
+    for (const m of meshes) if (!inUse.has(m.geometry)) m.geometry.dispose();
+    const out = new THREE.Mesh(merged, mat);
+    out.castShadow = castShadow;
+    out.receiveShadow = meshes.some((m) => m.receiveShadow);
+    out.userData.mergedParts = meshes.length;
+    body.add(out);
+  }
+}
+
 export function createHeroModel(
   heroClass: HeroClass = 'warrior',
   equipment?: HeroEquipment,
@@ -358,6 +412,7 @@ export function createHeroModel(
   statusRing.position.y = 0.045;
   statusRing.visible = false;
   root.add(statusRing);
+  mergeStaticParts(body, [legL, legR, weaponPivot]);
 
   return {
     root,
@@ -397,25 +452,39 @@ export function createSadGhostMesh(): THREE.Group {
 /**
  * Stylized low-poly 3D enemy models tailored to each Sewer species + Mire Sovereign Boss.
  */
+const ENEMY_PALETTES = new Map<string, { main: THREE.MeshStandardMaterial; accent: THREE.MeshStandardMaterial }>();
+
 export function createEnemyModel(enemy: Enemy): ActorVisual {
   const root = new THREE.Group();
   const body = new THREE.Group();
   const shadow = makeShadow(enemy.isBoss ? 1.55 : 0.85);
   root.add(shadow, body);
 
-  const mainMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(enemy.color),
-    roughness: enemy.kind === 'slime' || enemy.kind === 'goo' ? 0.25 : 0.78,
-    metalness: enemy.kind === 'crab' ? 0.25 : 0.05,
-    transparent: enemy.kind === 'slime',
-    opacity: enemy.kind === 'slime' ? 0.86 : 1.0,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(enemy.accentColor),
-    emissive: enemy.kind === 'goo' || enemy.kind === 'fetid_rat' ? new THREE.Color(enemy.accentColor) : new THREE.Color(0x000000),
-    emissiveIntensity: enemy.kind === 'goo' ? 0.9 : 0.35,
-    roughness: 0.5,
-  });
+  // One main and one accent material per monster kind and palette, shared by every monster of that kind (#2588 item 2)
+  const palKey = `${enemy.kind}|${enemy.color}|${enemy.accentColor}`;
+  let pal = ENEMY_PALETTES.get(palKey);
+  if (!pal) {
+    pal = {
+      main: new THREE.MeshStandardMaterial({
+        color: new THREE.Color(enemy.color),
+        roughness: enemy.kind === 'slime' || enemy.kind === 'goo' ? 0.25 : 0.78,
+        metalness: enemy.kind === 'crab' ? 0.25 : 0.05,
+        transparent: enemy.kind === 'slime',
+        opacity: enemy.kind === 'slime' ? 0.86 : 1.0,
+      }),
+      accent: new THREE.MeshStandardMaterial({
+        color: new THREE.Color(enemy.accentColor),
+        emissive: enemy.kind === 'goo' || enemy.kind === 'fetid_rat' ? new THREE.Color(enemy.accentColor) : new THREE.Color(0x000000),
+        emissiveIntensity: enemy.kind === 'goo' ? 0.9 : 0.35,
+        roughness: 0.5,
+      }),
+    };
+    pal.main.userData.shared = true;
+    pal.accent.userData.shared = true;
+    ENEMY_PALETTES.set(palKey, pal);
+  }
+  const mainMat = pal.main;
+  const accentMat = pal.accent;
 
   if (enemy.kind === 'rat' || enemy.kind === 'albino_rat' || enemy.kind === 'fetid_rat') {
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.46), mainMat);
@@ -803,6 +872,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   allyRing.visible = Boolean(enemy.isAlly);
   root.add(allyRing);
 
+  mergeStaticParts(body);
+
   return {
     root,
     body,
@@ -949,7 +1020,11 @@ function getPoisonMistTexture(): THREE.CanvasTexture {
   return cachedPoisonMistTex;
 }
 
-export function createPoisonCloudMesh(seed = 0): THREE.Group {
+/**
+ * A gas puff group. `density` is the tile's gas concentration (0.5-10): thin wisps fade out, thick clouds are dense
+ * (#2588 item 6). `lethal` tints it red when the next breath would kill the hero.
+ */
+export function createPoisonCloudMesh(seed = 0, density = 3, lethal = false): THREE.Group {
   const g = new THREE.Group();
   const tex = getPoisonMistTexture();
   for (let i = 0; i < 3; i++) {
@@ -960,8 +1035,9 @@ export function createPoisonCloudMesh(seed = 0): THREE.Group {
     const scale = 1.05 + (i % 2) * 0.28 + Math.abs(Math.cos(a)) * 0.18;
     const mat = new THREE.SpriteMaterial({
       map: tex,
+      color: lethal ? 0xff7a7a : 0xffffff,
       transparent: true,
-      opacity: 0.38,
+      opacity: Math.min(0.62, 0.12 + density * 0.075),
       depthWrite: false,
     });
     const sp = new THREE.Sprite(mat);

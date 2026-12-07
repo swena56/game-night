@@ -72,7 +72,8 @@ export function tickEnvironment(
 
       // Toxic gas diffusion
       if (cell.toxicGas > 0.25) {
-        const stay = cell.toxicGas * 0.55;
+        // gas thins out faster in the first region, where it killed a third of new runs (#2589 item 2)
+        const stay = cell.toxicGas * (floor.depth <= 5 ? 0.45 : 0.55);
         nextToxic[idx] += stay;
         const spread = (cell.toxicGas * 0.35) / 4;
         for (const d of DIRS_4) {

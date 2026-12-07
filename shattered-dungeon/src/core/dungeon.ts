@@ -899,7 +899,11 @@ function generateStandardFloor(
         item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 90) }),
       });
     } else if (r.kind === 'trap') {
-      const trapKinds: TrapKind[] = ['poison_dart', 'fire', 'chilling', 'toxic_vent', 'gripping', 'alarm'];
+      // no gas vents before floor 3: gas was the top killer of new runs (#2589 item 1)
+      const trapKinds: TrapKind[] =
+        depth < 3
+          ? ['poison_dart', 'chilling', 'gripping', 'alarm']
+          : ['poison_dart', 'fire', 'chilling', 'toxic_vent', 'gripping', 'alarm'];
       for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
         for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
           if (tiles[y * width + x].type === TileType.Floor && rng.chance(0.35)) {
@@ -1087,6 +1091,12 @@ function generateStandardFloor(
     groundItems.push({ x: lPos.x, y: lPos.y, item: createItemFromTemplate('potion_levitation', allocId()) });
   }
 
+  // A healing potion is guaranteed on the first floor (#2589 item 1)
+  if (depth === 1) {
+    const hPos = pickOpenTile();
+    groundItems.push({ x: hPos.x, y: hPos.y, item: createItemFromTemplate('potion_healing', allocId()) });
+  }
+
   // Guaranteed classic-style regional progression loot
   const foodPos = pickOpenTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
@@ -1210,11 +1220,15 @@ function generateStandardFloor(
 
   const table = regionTables[region];
   // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
-  const enemyCount = Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth);
+  // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
+  // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
+  const landing = localDepth === 1 && depth > 1;
+  const enemyCount = Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth) - (depth <= 2 ? 1 : 0) - (landing ? 2 : 0);
+  const sleepChance = depth <= 2 ? 0.65 : landing ? 0.6 : 0.45;
   const quietRoomIds = new Set<number>([0]);
   const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard').map((r) => r.id);
   rng.shuffle(quietCandidates);
-  for (let q = 0; q < Math.min(2, quietCandidates.length); q++) {
+  for (let q = 0; q < Math.min(landing ? 3 : 2, quietCandidates.length); q++) {
     quietRoomIds.add(quietCandidates[q]);
   }
   const enemies: Enemy[] = [];
@@ -1230,7 +1244,7 @@ function generateStandardFloor(
       usedCoords.add(key);
       const kind = rng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
-      enemy.aiState = rng.chance(0.45) ? 'sleeping' : 'wandering';
+      enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
       scaleRoleVariant(enemy, depth);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
       if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {

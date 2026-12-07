@@ -10,6 +10,13 @@ export interface RunRecord {
   kills: number;
   score: number;
   cause: string;
+  /** Added for the run journal (#2589 item 10); older records lack them. */
+  heroClass?: string;
+  difficulty?: string;
+  turns?: number;
+  notable?: string[];
+  bounties?: number;
+  boon?: string;
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
@@ -146,6 +153,8 @@ export interface UserPreferences {
   cameraMode: 'classic' | 'topdown' | 'close';
   /** Per-region colour grade on the 3D view (#2584). */
   colorGrade: boolean;
+  /** Performance panel: frame time, draw calls, triangles, shader programs (#2588 item 10). */
+  showPerf?: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {

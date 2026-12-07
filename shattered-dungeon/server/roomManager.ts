@@ -134,6 +134,7 @@ export class CoopRoomManager {
       turnTimerSec: partialSettings.turnTimerSec ?? 25,
       isPublic: partialSettings.isPublic ?? true,
       roomName: (partialSettings.roomName || `${name}'s Dungeon`).slice(0, 32),
+      bossRush: Boolean(partialSettings.bossRush),
     };
 
     const host: LobbyPlayer = {
@@ -226,6 +227,7 @@ export class CoopRoomManager {
     room.settings = {
       ...room.settings,
       ...partial,
+      bossRush: partial.bossRush === undefined ? room.settings.bossRush : Boolean(partial.bossRush),
       maxPlayers: Math.max(1, Math.min(4, partial.maxPlayers ?? room.settings.maxPlayers)),
       turnTimerSec: Math.max(0, Math.min(120, partial.turnTimerSec ?? room.settings.turnTimerSec)),
     };
@@ -326,6 +328,7 @@ export class CoopRoomManager {
       seed: string;
       difficulty: 'normal' | 'hard';
       maxDepth: number;
+      bossRush?: boolean;
       roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
       myPlayerId: string;
       myName: string;
@@ -336,14 +339,15 @@ export class CoopRoomManager {
     let room = this.rooms.get(code);
 
     // If room doesn't exist yet OR has a different seed (rematch!), create and auto-start with full roster
-    if (!room || room.settings.seed !== payload.seed || !room.engine) {
+    if (!room || room.settings.seed !== payload.seed || !room.engine || Boolean(room.settings.bossRush) !== Boolean(payload.bossRush)) {
       const roster = payload.roster.slice(0, 4);
       const hostId = roster[0]?.playerId ?? payload.myPlayerId;
       const settings: CoopRoomSettings = {
         seed: payload.seed,
         difficulty: payload.difficulty === 'hard' ? 'hard' : 'normal',
         maxPlayers: Math.max(2, Math.min(4, roster.length)),
-        maxDepth: payload.maxDepth === 5 ? 5 : payload.maxDepth === 10 ? 10 : 25,
+        maxDepth: payload.bossRush ? 25 : payload.maxDepth === 5 ? 5 : payload.maxDepth === 10 ? 10 : 25,
+        bossRush: Boolean(payload.bossRush),
         hardcore: false,
         lootMode: 'free_for_all',
         turnTimerSec: 25,

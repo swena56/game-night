@@ -111,10 +111,11 @@ interface AmbientMote {
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && !(obj as THREE.Sprite).isSprite) mesh.geometry.dispose(); // sprites share one built-in quad
+    // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
+    if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-    else if (mat) mat.dispose();
+    if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && m.dispose());
+    else if (mat && !mat.userData?.shared) mat.dispose();
     const light = obj as THREE.Light;
     if (light.isLight) light.dispose();
   });
@@ -125,6 +126,9 @@ export interface RendererCallbacks {
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
   onAutoQualityChange?: (quality: 'low' | 'medium' | 'high', avgFps: number) => void;
+  /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 export class DungeonRenderer {
@@ -310,6 +314,11 @@ export class DungeonRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    this.renderer.info.autoReset = false; // count a whole frame (bloom passes included) for the perf panel
+    // Survive a lost WebGL context (#2588 item 4): without preventDefault the browser never gives it back and the
+    // view stays black until a reload. On restore three.js re-creates its GL state; we rebuild the floor and props.
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false);
     container.appendChild(this.renderer.domElement);
 
     // Selective post-processing bloom with MSAA render target (#2582 item 2) so edges stay smooth
@@ -559,13 +568,63 @@ export class DungeonRenderer {
   }
 
   /** Classic (angled), Top-down (clearest on phones) or Close (lower tilt, tighter framing) (#2584 item 6). */
+  /** Half-size of the shadow box in tiles: tighter in the Close view, where it is seen up close (#2588 item 5). */
+  private shadowBound = 14;
+  private static readonly SHADOW_DIR = new THREE.Vector3(12, 22, 10).normalize();
+  private static readonly SHADOW_RIGHT = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), DungeonRenderer.SHADOW_DIR).normalize();
+  private static readonly SHADOW_UP = new THREE.Vector3().crossVectors(DungeonRenderer.SHADOW_DIR, DungeonRenderer.SHADOW_RIGHT).normalize();
+
+  private setShadowBound(b: number): void {
+    if (this.shadowBound === b) return;
+    this.shadowBound = b;
+    const c = this.dirLight.shadow.camera;
+    c.left = -b;
+    c.right = b;
+    c.top = b;
+    c.bottom = -b;
+    c.updateProjectionMatrix();
+  }
+
+  /**
+   * Follow the hero with the sun's shadow box, snapped to whole shadow-map texels in the light's own frame
+   * (#2588 item 5). Moving it smoothly made shadow edges crawl while walking or panning.
+   */
+  private placeShadowLight(x: number, z: number): void {
+    const texel = (2 * this.shadowBound) / this.dirLight.shadow.mapSize.x;
+    const t = new THREE.Vector3(x, 0, z);
+    const R = DungeonRenderer.SHADOW_RIGHT;
+    const U = DungeonRenderer.SHADOW_UP;
+    const D = DungeonRenderer.SHADOW_DIR;
+    const r = Math.round(t.dot(R) / texel) * texel;
+    const u = Math.round(t.dot(U) / texel) * texel;
+    const d = t.dot(D);
+    const snapped = new THREE.Vector3().addScaledVector(R, r).addScaledVector(U, u).addScaledVector(D, d);
+    this.dirLight.target.position.copy(snapped);
+    this.dirLight.position.copy(snapped).addScaledVector(D, Math.hypot(12, 22, 10));
+  }
+
   public setCameraMode(mode: 'classic' | 'topdown' | 'close'): void {
     const m = DungeonRenderer.CAM_MODES[mode] ?? DungeonRenderer.CAM_MODES.classic;
     this.camMode = mode;
+    this.setShadowBound(mode === 'close' ? 8 : 14);
     if (!this.photoMode) this.camPitchTarget = m.pitch;
     this.camModeZoomTarget = m.zoom;
   }
   private camMode: 'classic' | 'topdown' | 'close' = 'classic';
+
+  /** Per-region wall/floor surface response (#2588 item 8). */
+  private static readonly REGION_SURFACE: Record<
+    RegionId,
+    { floorRough: number; floorMetal: number; wallRough: number; wallMetal: number; capColor: number; capMetal: number; wallVeins: boolean; floorVeins: boolean }
+  > = {
+    sewers: { floorRough: 0.34, floorMetal: 0.12, wallRough: 0.7, wallMetal: 0.04, capColor: 0x6a6660, capMetal: 0, wallVeins: false, floorVeins: false },
+    prison: { floorRough: 0.86, floorMetal: 0.0, wallRough: 0.82, wallMetal: 0.12, capColor: 0x5f646b, capMetal: 0, wallVeins: false, floorVeins: false },
+    caves: { floorRough: 0.8, floorMetal: 0.0, wallRough: 0.6, wallMetal: 0.05, capColor: 0x5b5470, capMetal: 0, wallVeins: true, floorVeins: false },
+    metropolis: { floorRough: 0.62, floorMetal: 0.18, wallRough: 0.66, wallMetal: 0.2, capColor: 0xc9a24a, capMetal: 0.65, wallVeins: false, floorVeins: false },
+    halls: { floorRough: 0.9, floorMetal: 0.0, wallRough: 0.9, wallMetal: 0.0, capColor: 0x4a3a36, capMetal: 0, wallVeins: false, floorVeins: true },
+  };
+  /** Materials whose emissive veins pulse (#2588 item 8). */
+  private veinMats: THREE.MeshStandardMaterial[] = [];
 
   /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
   public setPhotoMode(on: boolean, tilt = 0.5): void {
@@ -915,6 +974,7 @@ export class DungeonRenderer {
   }
 
   private handleResize(): void {
+    this.poke();
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
@@ -939,6 +999,7 @@ export class DungeonRenderer {
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
     dom.addEventListener('pointerdown', (e) => {
+      this.poke();
       if (e.pointerType === 'touch') {
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.activeTouches.size === 2) {
@@ -961,6 +1022,7 @@ export class DungeonRenderer {
     });
 
     dom.addEventListener('pointermove', (e) => {
+      this.poke();
       if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.activeTouches.size === 2) {
@@ -1004,6 +1066,7 @@ export class DungeonRenderer {
     });
 
     dom.addEventListener('pointerup', (e) => {
+      this.poke();
       if (e.pointerType === 'touch') {
         this.activeTouches.delete(e.pointerId);
         if (this.activeTouches.size < 2) this.pinchDist = 0;
@@ -1046,7 +1109,46 @@ export class DungeonRenderer {
     return { x: tx, y: ty };
   }
 
+  /** Enemy attacks of one turn play one after another (#2588 item 7), so you can see who hit you. */
+  private staggerQueue: { due: number; ev: SimEvent }[] = [];
+  private batchAttacks = 0;
+  private batchDelay = 0;
+  private batchOpen = false;
+
   private handleSimEvent(ev: SimEvent): void {
+    this.poke();
+    if (!this.batchOpen) {
+      // events of one engine turn arrive in one task; a microtask closes the batch
+      this.batchOpen = true;
+      queueMicrotask(() => {
+        this.batchOpen = false;
+        this.batchAttacks = 0;
+        this.batchDelay = 0;
+      });
+    }
+    const heroId = this.engine.state.hero.id;
+    const enemyAttack = ev.type === 'attack' && ev.attackerId !== 'hero' && ev.attackerId !== heroId;
+    if (enemyAttack && !this.reduceMotion && this.animSpeed <= 2.5) {
+      const i = this.batchAttacks++;
+      this.batchDelay = Math.min(i, 5) * (85 / Math.max(1, this.animSpeed));
+    }
+    // once one event of the turn is held back, the rest of the turn's hits, damage and deaths follow in order;
+    // movement and state updates go straight through so positions stay current
+    const passThrough = ev.type === 'state_updated' || ev.type === 'actor_moved';
+    if (this.batchDelay > 0 && !passThrough) {
+      this.staggerQueue.push({ due: performance.now() + this.batchDelay, ev });
+      return;
+    }
+    this.applySimEvent(ev);
+  }
+
+  private flushStaggered(now: number, all = false): void {
+    while (this.staggerQueue.length && (all || this.staggerQueue[0].due <= now)) {
+      this.applySimEvent(this.staggerQueue.shift()!.ev);
+    }
+  }
+
+  private applySimEvent(ev: SimEvent): void {
     switch (ev.type) {
       case 'floor_changed':
         this.builtDepth = -1;
@@ -1065,6 +1167,10 @@ export class DungeonRenderer {
       case 'attack': {
         const attacker = ev.attackerId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.attackerId);
         const defender = ev.defenderId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.defenderId);
+        if (attacker && attacker !== this.heroVisual && (ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id)) {
+          // light the attacker's base as its blow lands (#2588 item 7)
+          this.spawnShockwaveRing(attacker.root.position.x, attacker.root.position.z, ev.hit ? 0xf97316 : 0x94a3b8, 0.3);
+        }
         if (attacker && defender) {
           const dx = defender.root.position.x - attacker.root.position.x;
           const dz = defender.root.position.z - attacker.root.position.z;
@@ -1427,6 +1533,7 @@ export class DungeonRenderer {
       return;
     }
     this.builtDepth = floor.depth;
+    this.resetProps(); // new floor: drop the old floor's props and shared prop materials (#2588 item 1)
     const regionMeta = REGION_META[floor.region];
     if (this.builtRegion !== floor.region) {
       this.textures.dispose();
@@ -1477,19 +1584,32 @@ export class DungeonRenderer {
     }
 
     // Instanced walls with procedural normal + roughness maps & shadow casting (#2582 item 3)
+    // Region surfaces (#2588 item 8): wet Cistern floors catch the torchlight, Crystal Warren walls carry pulsing
+    // veins, Gilded Underhold caps are gilt metal, Ashen Sanctum floors glow from their cracks
+    const surf = DungeonRenderer.REGION_SURFACE[floor.region] ?? DungeonRenderer.REGION_SURFACE.sewers;
     const wallGeo = new THREE.BoxGeometry(1, 1.25, 1);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
       normalMap: this.textures.wallNormal,
       normalScale: new THREE.Vector2(0.95, 0.95),
       roughnessMap: this.textures.wallRoughness,
-      roughness: 0.88,
+      roughness: surf.wallRough,
+      metalness: surf.wallMetal,
+      ...(surf.wallVeins && this.textures.veins
+        ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.9 }
+        : {}),
     });
+    this.veinMats = surf.wallVeins && this.textures.veins ? [wallSideMat] : [];
     const wallMats = [
       wallSideMat,
       wallSideMat,
       // darker caps so wall height reads against the floor (#2584 item 6)
-      new THREE.MeshStandardMaterial({ map: this.textures.wallTop, color: 0x6a6660, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({
+        map: this.textures.wallTop,
+        color: surf.capColor,
+        roughness: surf.capMetal > 0 ? 0.42 : 0.92,
+        metalness: surf.capMetal,
+      }),
       new THREE.MeshStandardMaterial({ color: 0x16191d }),
       wallSideMat,
       wallSideMat,
@@ -1507,8 +1627,13 @@ export class DungeonRenderer {
       normalMap: this.textures.floorNormal,
       normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: this.textures.floorRoughness,
-      roughness: 0.86,
+      roughness: surf.floorRough,
+      metalness: surf.floorMetal,
+      ...(surf.floorVeins && this.textures.veins
+        ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.7 }
+        : {}),
     });
+    if (surf.floorVeins && this.textures.veins) this.veinMats.push(floorMat);
     this.floorInst = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, this.floorCoords.length));
     this.floorInst.receiveShadow = true;
     this.worldGroup.add(this.floorInst);
@@ -1907,21 +2032,98 @@ export class DungeonRenderer {
     return false;
   }
 
-  private rebuildProps(floor: DungeonFloor): void {
-    this.clearGroup(this.propsGroup);
+  /** Shared prop geometry/materials, built once per floor (#2588 item 1). Marked shared so disposeObject skips them. */
+  private propRes: Record<string, THREE.BufferGeometry | THREE.Material> | null = null;
+  /** Live props by key ('door:3,4', 'item:<id>'), with the signature they were built from (#2588 item 1). */
+  private propMap = new Map<string, { obj: THREE.Object3D; sig: string }>();
+  private propSeen = new Set<string>();
+  /** Props built in the last rebuild (for the perf panel and tests). */
+  public propStats = { built: 0, kept: 0, removed: 0 };
 
-    const doorGeo = new THREE.BoxGeometry(0.92, 1.05, 0.16);
-    const doorWoodMat = new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.8 });
-    const doorLockedMat = new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.6, metalness: 0.4 });
-    const bossDoorMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x39ff14, emissiveIntensity: 0.45 });
-    const grassGeo = new THREE.ConeGeometry(0.14, 0.56, 4);
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f8f46, roughness: 0.9 });
-    const fireMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 });
+  private sharedRes(): Record<string, THREE.BufferGeometry | THREE.Material> {
+    if (this.propRes) return this.propRes;
+    const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
+      doorGeo: new THREE.BoxGeometry(0.92, 1.05, 0.16),
+      doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.8 }),
+      doorLockedMat: new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.6, metalness: 0.4 }),
+      bossDoorMat: new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x39ff14, emissiveIntensity: 0.45 }),
+      grassGeo: new THREE.ConeGeometry(0.14, 0.56, 4),
+      grassMat: new THREE.MeshStandardMaterial({ color: 0x3f8f46, roughness: 0.9 }),
+      fireGeo: new THREE.ConeGeometry(0.26, 0.65, 5),
+      fireMat: new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 }),
+      rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
+      rimMat: new THREE.MeshBasicMaterial({ color: 0x050608 }),
+      trapGeo: new THREE.BoxGeometry(0.6, 0.05, 0.6),
+      trapMat: new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.5 }),
+      crackXGeo: new THREE.BoxGeometry(0.03, 0.72, 0.34),
+      crackZGeo: new THREE.BoxGeometry(0.34, 0.72, 0.03),
+      crackMat: new THREE.MeshBasicMaterial({ color: 0x0b0e14, transparent: true, opacity: 0.42 }),
+      draftGeo: new THREE.SphereGeometry(0.045, 5, 5),
+      draftMat: new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35, depthWrite: false }),
+      plankGeo: new THREE.BoxGeometry(0.92, 0.08, 0.92),
+      plankMat: new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 }),
+      spikeGeo: new THREE.ConeGeometry(0.05, 0.32, 5),
+      spikeMat: new THREE.MeshStandardMaterial({ color: 0x3a3236, metalness: 0.6, roughness: 0.4 }),
+    };
+    for (const v of Object.values(r)) v.userData.shared = true;
+    this.propRes = r;
+    return r;
+  }
+
+  /** Drop every prop and the shared resources (new floor or new region textures). */
+  private resetProps(): void {
+    this.clearGroup(this.propsGroup);
+    this.propMap.clear();
+    if (this.propRes) {
+      for (const v of Object.values(this.propRes)) v.dispose();
+      this.propRes = null;
+    }
+  }
+
+  /** Keep a prop whose signature is unchanged; otherwise build it again (and free the old one). */
+  private placeProp(key: string, sig: string, make: () => THREE.Object3D): void {
+    this.propSeen.add(key);
+    const cur = this.propMap.get(key);
+    if (cur && cur.sig === sig) {
+      this.propStats.kept++;
+      return;
+    }
+    if (cur) {
+      this.propsGroup.remove(cur.obj);
+      disposeObject(cur.obj);
+    }
+    const obj = make();
+    this.propsGroup.add(obj);
+    this.propMap.set(key, { obj, sig });
+    this.propStats.built++;
+  }
+
+  /**
+   * Doors, grass, stairs, traps, fire, gas, chests, items and the rest. Called on every tile update, so it only
+   * builds what is new or changed and keeps the rest (#2588 item 1): before, every prop on the floor was thrown
+   * away and rebuilt, with new geometry and materials, each step.
+   */
+  private rebuildProps(floor: DungeonFloor): void {
+    const R = this.sharedRes();
+    const geo = (k: string) => R[k] as THREE.BufferGeometry;
+    const mat = (k: string) => R[k] as THREE.Material;
+    this.propSeen.clear();
+    this.propStats = { built: 0, kept: 0, removed: 0 };
+    // the red 'lethal' tint on gas needs the hero's forecast (#2588 item 6)
+    let heroLethalGas = false;
+    try {
+      const fc = this.engine.getDotForecast();
+      heroLethalGas = fc.gas > 0 && fc.lethal;
+    } catch {
+      heroLethalGas = false;
+    }
+    const heroPos = this.engine.state.hero;
 
     for (let y = 0; y < floor.height; y++) {
       for (let x = 0; x < floor.width; x++) {
         const cell = floor.tiles[y * floor.width + x];
         if (!cell.explored) continue;
+        const at = `${x},${y}`;
 
         if (
           cell.type === TileType.DoorClosed ||
@@ -1929,124 +2131,178 @@ export class DungeonRenderer {
           cell.type === TileType.DoorLocked ||
           cell.type === TileType.BossExitLocked
         ) {
-          const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
-          const mat =
-            cell.type === TileType.DoorLocked
-              ? doorLockedMat
-              : cell.type === TileType.BossExitLocked
-                ? bossDoorMat
-                : doorWoodMat;
-          // Hinge-pivoted door group so doors swing smoothly over ~150ms (#2582 item 4)
-          const hinge = new THREE.Group();
-          const baseYaw = leftWall ? 0 : -Math.PI / 2;
-          if (leftWall) {
-            hinge.position.set(x - 0.46, 0.52, y);
-          } else {
-            hinge.position.set(x, 0.52, y - 0.46);
-          }
-          const leaf = new THREE.Mesh(doorGeo, mat);
-          leaf.position.set(0.46, 0, 0);
-          hinge.add(leaf);
-          const isOpen = cell.type === TileType.DoorOpen;
-          const doorKey = `${x},${y}`;
-          const anim = this.doorSwingAnims.get(doorKey);
-          let openFrac = isOpen ? 1 : 0;
-          if (anim) {
-            const p = Math.min(1, anim.age / anim.duration);
-            const ease = 1 - Math.pow(1 - p, 3);
-            openFrac = anim.opening ? ease : 1 - ease;
-          }
-          hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
-          hinge.userData.doorKey = doorKey;
-          hinge.userData.doorBaseYaw = baseYaw;
-          this.propsGroup.add(hinge);
+          this.placeProp(`door:${at}`, `${cell.type}`, () => {
+            const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
+            const m =
+              cell.type === TileType.DoorLocked
+                ? mat('doorLockedMat')
+                : cell.type === TileType.BossExitLocked
+                  ? mat('bossDoorMat')
+                  : mat('doorWoodMat');
+            // Hinge-pivoted door group so doors swing smoothly over ~150ms (#2582 item 4)
+            const hinge = new THREE.Group();
+            const baseYaw = leftWall ? 0 : -Math.PI / 2;
+            if (leftWall) hinge.position.set(x - 0.46, 0.52, y);
+            else hinge.position.set(x, 0.52, y - 0.46);
+            const leaf = new THREE.Mesh(geo('doorGeo'), m);
+            leaf.position.set(0.46, 0, 0);
+            hinge.add(leaf);
+            const anim = this.doorSwingAnims.get(at);
+            let openFrac = cell.type === TileType.DoorOpen ? 1 : 0;
+            if (anim) {
+              const p = Math.min(1, anim.age / anim.duration);
+              const ease = 1 - Math.pow(1 - p, 3);
+              openFrac = anim.opening ? ease : 1 - ease;
+            }
+            hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
+            hinge.userData.doorKey = at;
+            hinge.userData.doorBaseYaw = baseYaw;
+            return hinge;
+          });
         } else if (cell.type === TileType.Chasm) {
           // Recessed abyss rim so chasms look like deep pits rather than missing tiles
-          const rim = new THREE.Mesh(
-            new THREE.BoxGeometry(0.96, 0.16, 0.96),
-            new THREE.MeshBasicMaterial({ color: 0x050608 })
-          );
-          rim.position.set(x, -0.14, y);
-          this.propsGroup.add(rim);
+          this.placeProp(`rim:${at}`, 'r', () => {
+            const rim = new THREE.Mesh(geo('rimGeo'), mat('rimMat'));
+            rim.position.set(x, -0.14, y);
+            return rim;
+          });
         } else if (cell.type === TileType.HighGrass) {
-          for (let k = 0; k < 3; k++) {
-            const blade = new THREE.Mesh(grassGeo, grassMat);
-            blade.position.set(x + (k - 1) * 0.18, 0.28, y + ((k % 2) - 0.5) * 0.22);
-            blade.userData.sway = k * 1.4 + x + y;
-            this.propsGroup.add(blade);
-          }
-        } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
-          const stairs = createStairsMesh(cell.type === TileType.StairsDown);
-          stairs.position.set(x, 0, y);
-          if (floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y) {
-            // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
-            stairs.traverse((o) => {
-              const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-              if (m && m.emissive && m.emissiveIntensity > 0) {
-                const c = m.clone();
-                c.emissive = new THREE.Color(0xdc2626);
-                c.color = new THREE.Color(0x7f1d1d);
-                (o as THREE.Mesh).material = c;
-              }
-            });
-            const spikeMat = new THREE.MeshStandardMaterial({ color: 0x3a3236, metalness: 0.6, roughness: 0.4 });
-            const spikeGeo = new THREE.ConeGeometry(0.05, 0.32, 5);
-            for (let k = 0; k < 8; k++) {
-              const a = (k / 8) * Math.PI * 2;
-              const sp = new THREE.Mesh(spikeGeo, spikeMat);
-              sp.position.set(Math.cos(a) * 0.46, 0.16, Math.sin(a) * 0.46);
-              stairs.add(sp);
+          this.placeProp(`grass:${at}`, 'g', () => {
+            const g = new THREE.Group();
+            for (let k = 0; k < 3; k++) {
+              const blade = new THREE.Mesh(geo('grassGeo'), mat('grassMat'));
+              blade.position.set(x + (k - 1) * 0.18, 0.28, y + ((k % 2) - 0.5) * 0.22);
+              blade.userData.sway = k * 1.4 + x + y;
+              g.add(blade);
             }
-          }
-          this.propsGroup.add(stairs);
+            g.userData.swayGroup = true;
+            return g;
+          });
+        } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
+          const perilous = !!floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y;
+          this.placeProp(`stairs:${at}`, `${cell.type}:${perilous}`, () => {
+            const stairs = createStairsMesh(cell.type === TileType.StairsDown);
+            stairs.position.set(x, 0, y);
+            if (perilous) {
+              // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
+              stairs.traverse((o) => {
+                const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+                if (m && m.emissive && m.emissiveIntensity > 0) {
+                  const c = m.clone();
+                  c.emissive = new THREE.Color(0xdc2626);
+                  c.color = new THREE.Color(0x7f1d1d);
+                  m.dispose();
+                  (o as THREE.Mesh).material = c;
+                }
+              });
+              for (let k = 0; k < 8; k++) {
+                const a = (k / 8) * Math.PI * 2;
+                const sp = new THREE.Mesh(geo('spikeGeo'), mat('spikeMat'));
+                sp.position.set(Math.cos(a) * 0.46, 0.16, Math.sin(a) * 0.46);
+                stairs.add(sp);
+              }
+            }
+            return stairs;
+          });
         } else if (cell.type === TileType.AlchemyPot) {
-          const pot = createAlchemyPotMesh();
-          pot.position.set(x, 0, y);
-          this.propsGroup.add(pot);
+          this.placeProp(`pot:${at}`, 'p', () => {
+            const pot = createAlchemyPotMesh();
+            pot.position.set(x, 0, y);
+            return pot;
+          });
         } else if (cell.type === TileType.Barricade) {
-          const bar = createBarricadeMesh();
-          bar.position.set(x, 0, y);
-          this.propsGroup.add(bar);
+          this.placeProp(`bar:${at}`, 'b', () => {
+            const bar = createBarricadeMesh();
+            bar.position.set(x, 0, y);
+            return bar;
+          });
         } else if (cell.type === TileType.Bookshelf) {
-          const shelf = createBookshelfMesh();
-          shelf.position.set(x, 0, y);
-          this.propsGroup.add(shelf);
+          this.placeProp(`shelf:${at}`, 's', () => {
+            const shelf = createBookshelfMesh();
+            shelf.position.set(x, 0, y);
+            return shelf;
+          });
         } else if (cell.type === TileType.IronBars) {
-          const bars = createIronBarsMesh();
-          bars.position.set(x, 0, y);
-          this.propsGroup.add(bars);
+          this.placeProp(`bars:${at}`, 'i', () => {
+            const bars = createIronBarsMesh();
+            bars.position.set(x, 0, y);
+            return bars;
+          });
         } else if (cell.type === TileType.Crystal) {
-          const crys = createCrystalMesh();
-          crys.position.set(x, 0, y);
-          this.propsGroup.add(crys);
+          this.placeProp(`crys:${at}`, 'c', () => {
+            const crys = createCrystalMesh();
+            crys.position.set(x, 0, y);
+            return crys;
+          });
         } else if (cell.type === TileType.Statue) {
-          const st = createStatueMesh();
-          st.position.set(x, 0, y);
-          this.propsGroup.add(st);
+          this.placeProp(`statue:${at}`, 's', () => {
+            const st = createStatueMesh();
+            st.position.set(x, 0, y);
+            return st;
+          });
         } else if (cell.type === TileType.PylonInactive || cell.type === TileType.PylonActive) {
-          const py = createPylonMesh(cell.type === TileType.PylonActive);
-          py.position.set(x, 0, y);
-          if (cell.type === TileType.PylonActive) py.userData.bob = x + y;
-          this.propsGroup.add(py);
+          this.placeProp(`pylon:${at}`, `${cell.type}`, () => {
+            const py = createPylonMesh(cell.type === TileType.PylonActive);
+            py.position.set(x, 0, y);
+            if (cell.type === TileType.PylonActive) py.userData.bob = x + y;
+            return py;
+          });
         } else if (cell.type === TileType.TrapRevealed) {
-          const plate = new THREE.Mesh(
-            new THREE.BoxGeometry(0.6, 0.05, 0.6),
-            new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.5 })
-          );
-          plate.position.set(x, 0.025, y);
-          this.propsGroup.add(plate);
+          this.placeProp(`trap:${at}`, 't', () => {
+            const plate = new THREE.Mesh(geo('trapGeo'), mat('trapMat'));
+            plate.position.set(x, 0.025, y);
+            return plate;
+          });
+        } else if (cell.type === TileType.LeverOff || cell.type === TileType.LeverOn) {
+          // Environmental Puzzle Props (Lever, Pressure Plate, Push-Block, Collapsing Bridge, Vault Gate) (#2580 item 5)
+          this.placeProp(`lever:${at}`, `${cell.type}`, () => {
+            const m = createLeverMesh(cell.type === TileType.LeverOn);
+            m.position.set(x, 0, y);
+            return m;
+          });
+        } else if (cell.type === TileType.PressurePlate) {
+          this.placeProp(`plate:${at}`, 'p', () => {
+            const m = createPressurePlateMesh();
+            m.position.set(x, 0, y);
+            return m;
+          });
+        } else if (cell.type === TileType.PushBlock) {
+          this.placeProp(`push:${at}`, 'p', () => {
+            const m = createPushBlockMesh();
+            m.position.set(x, 0, y);
+            return m;
+          });
+        } else if (cell.type === TileType.VaultGate) {
+          this.placeProp(`gate:${at}`, 'g', () => {
+            const m = createVaultGateMesh();
+            m.position.set(x, 0, y);
+            return m;
+          });
+        } else if (cell.type === TileType.CollapsingBridge) {
+          this.placeProp(`plank:${at}`, 'p', () => {
+            const plank = new THREE.Mesh(geo('plankGeo'), mat('plankMat'));
+            plank.position.set(x, 0.04, y);
+            return plank;
+          });
         }
 
         if (cell.visible && cell.fire > 0) {
-          const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.65, 5), fireMat);
-          flame.position.set(x, 0.34, y);
-          flame.userData.flicker = x * 3 + y;
-          this.propsGroup.add(flame);
+          this.placeProp(`fire:${at}`, 'f', () => {
+            const flame = new THREE.Mesh(geo('fireGeo'), mat('fireMat'));
+            flame.position.set(x, 0.34, y);
+            flame.userData.flicker = x * 3 + y;
+            return flame;
+          });
         }
         if (cell.visible && cell.toxicGas > 0.5) {
-          const cloud = createPoisonCloudMesh(x * 7 + y);
-          cloud.position.set(x, 0, y);
-          this.propsGroup.add(cloud);
+          // density bucket + lethal flag: thin gas looks thin, deadly gas looks red (#2588 item 6)
+          const bucket = Math.min(10, Math.round(cell.toxicGas));
+          const lethal = heroLethalGas && Math.max(Math.abs(x - heroPos.x), Math.abs(y - heroPos.y)) <= 2 && cell.toxicGas > 0.8;
+          this.placeProp(`gas:${at}`, `${bucket}:${lethal}`, () => {
+            const cloud = createPoisonCloudMesh(x * 7 + y, cell.toxicGas, lethal);
+            cloud.position.set(x, 0, y);
+            return cloud;
+          });
         }
         // Subtle Secret Room Hints (#2564): weathered mortar crack + faint air draft near hidden doors
         if (cell.type === TileType.DoorSecret) {
@@ -2064,28 +2320,28 @@ export class DungeonRenderer {
             if (!nCell || !nCell.explored || nCell.type === TileType.Wall || nCell.type === TileType.Void || nCell.type === TileType.DoorSecret) {
               continue;
             }
-            // Subtle dark crack line on the wall face facing the explored room
-            const crack = new THREE.Mesh(
-              new THREE.BoxGeometry(d.dx !== 0 ? 0.03 : 0.34, 0.72, d.dz !== 0 ? 0.03 : 0.34),
-              new THREE.MeshBasicMaterial({ color: 0x0b0e14, transparent: true, opacity: 0.42 })
-            );
-            crack.position.set(x + d.dx * 0.505, 0.52, y + d.dz * 0.505);
-            this.propsGroup.add(crack);
+            this.placeProp(`crack:${at}`, `${d.dx},${d.dz}`, () => {
+              const crack = new THREE.Mesh(geo(d.dx !== 0 ? 'crackXGeo' : 'crackZGeo'), mat('crackMat'));
+              crack.position.set(x + d.dx * 0.505, 0.52, y + d.dz * 0.505);
+              return crack;
+            });
             // Faint drifting draft mote when visible
             if (nCell.visible) {
-              const draft = new THREE.Mesh(
-                new THREE.SphereGeometry(0.045, 5, 5),
-                new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35, depthWrite: false })
-              );
-              draft.position.set(x + d.dx * 0.54, 0.42, y + d.dz * 0.54);
-              draft.userData.secretDraft = {
-                bx: x + d.dx * 0.52,
-                bz: y + d.dz * 0.52,
-                dx: d.dx,
-                dz: d.dz,
-                phase: (x * 1.7 + y * 2.3) % 6.28,
-              };
-              this.propsGroup.add(draft);
+              this.placeProp(`draft:${at}`, `${d.dx},${d.dz}`, () => {
+                // own material: its opacity is animated per draft
+                const dm = mat('draftMat').clone();
+                dm.userData.shared = false;
+                const draft = new THREE.Mesh(geo('draftGeo'), dm);
+                draft.position.set(x + d.dx * 0.54, 0.42, y + d.dz * 0.54);
+                draft.userData.secretDraft = {
+                  bx: x + d.dx * 0.52,
+                  bz: y + d.dz * 0.52,
+                  dx: d.dx,
+                  dz: d.dz,
+                  phase: (x * 1.7 + y * 2.3) % 6.28,
+                };
+                return draft;
+              });
             }
             break;
           }
@@ -2097,18 +2353,22 @@ export class DungeonRenderer {
     for (const c of floor.chests) {
       const cell = floor.tiles[c.y * floor.width + c.x];
       if (!cell?.explored) continue;
-      const mesh = createChestMesh(c.opened, Boolean(c.isMimic));
-      mesh.position.set(c.x, 0, c.y);
-      this.propsGroup.add(mesh);
+      this.placeProp(`chest:${c.id}`, `${c.x},${c.y}:${c.opened}:${Boolean(c.isMimic)}`, () => {
+        const mesh = createChestMesh(c.opened, Boolean(c.isMimic));
+        mesh.position.set(c.x, 0, c.y);
+        return mesh;
+      });
     }
 
     // Shrines / Altars (#2562)
     for (const s of floor.shrines ?? []) {
       const cell = floor.tiles[s.y * floor.width + s.x];
       if (!cell?.explored) continue;
-      const mesh = createShrineMesh(s.kind, s.used);
-      mesh.position.set(s.x, 0, s.y);
-      this.propsGroup.add(mesh);
+      this.placeProp(`shrine:${s.x},${s.y}`, `${s.kind}:${s.used}`, () => {
+        const mesh = createShrineMesh(s.kind, s.used);
+        mesh.position.set(s.x, 0, s.y);
+        return mesh;
+      });
     }
 
     // Explosive & Oil Barrels (#2563)
@@ -2116,29 +2376,37 @@ export class DungeonRenderer {
       if (!b.intact) continue;
       const cell = floor.tiles[b.y * floor.width + b.x];
       if (!cell?.explored) continue;
-      const mesh = createBarrelMesh(b.kind);
-      mesh.position.set(b.x, 0, b.y);
-      this.propsGroup.add(mesh);
+      this.placeProp(`barrel:${b.x},${b.y}`, `${b.kind}`, () => {
+        const mesh = createBarrelMesh(b.kind);
+        mesh.position.set(b.x, 0, b.y);
+        return mesh;
+      });
     }
 
     // Ground items
     for (const gi of floor.groundItems) {
       const cell = floor.tiles[gi.y * floor.width + gi.x];
       if (!cell?.explored) continue;
-      const mesh = createGroundItemMesh(gi.item, this.engine.getItemDisplayColor(gi.item));
-      mesh.position.set(gi.x, 0, gi.y);
-      mesh.userData.bob = gi.x * 2 + gi.y;
-      this.propsGroup.add(mesh);
+      const color = this.engine.getItemDisplayColor(gi.item);
+      this.placeProp(`item:${gi.item.id}`, `${gi.x},${gi.y}:${color}:${gi.item.templateId}:${gi.item.quantity}`, () => {
+        const mesh = createGroundItemMesh(gi.item, color);
+        mesh.position.set(gi.x, 0, gi.y);
+        mesh.userData.bob = gi.x * 2 + gi.y;
+        return mesh;
+      });
     }
 
     // Shop items
     for (const si of floor.shopItems) {
       const cell = floor.tiles[si.y * floor.width + si.x];
       if (!cell?.explored) continue;
-      const mesh = createGroundItemMesh(si.item, this.engine.getItemDisplayColor(si.item));
-      mesh.position.set(si.x, 0.08, si.y);
-      mesh.userData.bob = si.x + si.y;
-      this.propsGroup.add(mesh);
+      const color = this.engine.getItemDisplayColor(si.item);
+      this.placeProp(`shop:${si.item.id}`, `${si.x},${si.y}:${color}`, () => {
+        const mesh = createGroundItemMesh(si.item, color);
+        mesh.position.set(si.x, 0.08, si.y);
+        mesh.userData.bob = si.x + si.y;
+        return mesh;
+      });
     }
 
     // Drowned Lamplighter Quest NPC
@@ -2146,45 +2414,25 @@ export class DungeonRenderer {
       const npc = floor.questNpc;
       const cell = floor.tiles[npc.y * floor.width + npc.x];
       if (cell?.explored) {
-        const ghost = createSadGhostMesh();
-        ghost.position.set(npc.x, 0.05, npc.y);
-        ghost.userData.bob = npc.x + npc.y + 5;
-        this.propsGroup.add(ghost);
+        this.placeProp('npc', `${npc.x},${npc.y}`, () => {
+          const ghost = createSadGhostMesh();
+          ghost.position.set(npc.x, 0.05, npc.y);
+          ghost.userData.bob = npc.x + npc.y + 5;
+          return ghost;
+        });
       }
     }
 
-    // Environmental Puzzle Props (Lever, Pressure Plate, Push-Block, Collapsing Bridge, Vault Gate) (#2580 item 5)
-    for (let y = 0; y < floor.height; y++) {
-      for (let x = 0; x < floor.width; x++) {
-        const cell = floor.tiles[y * floor.width + x];
-        if (!cell?.explored) continue;
-        if (cell.type === TileType.LeverOff || cell.type === TileType.LeverOn) {
-          const m = createLeverMesh(cell.type === TileType.LeverOn);
-          m.position.set(x, 0, y);
-          this.propsGroup.add(m);
-        } else if (cell.type === TileType.PressurePlate) {
-          const m = createPressurePlateMesh();
-          m.position.set(x, 0, y);
-          this.propsGroup.add(m);
-        } else if (cell.type === TileType.PushBlock) {
-          const m = createPushBlockMesh();
-          m.position.set(x, 0, y);
-          this.propsGroup.add(m);
-        } else if (cell.type === TileType.VaultGate) {
-          const m = createVaultGateMesh();
-          m.position.set(x, 0, y);
-          this.propsGroup.add(m);
-        } else if (cell.type === TileType.CollapsingBridge) {
-          const plank = new THREE.Mesh(
-            new THREE.BoxGeometry(0.92, 0.08, 0.92),
-            new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 })
-          );
-          plank.position.set(x, 0.04, y);
-          this.propsGroup.add(plank);
-        }
-      }
+    // Anything not seen this pass is gone (picked up, burnt, opened elsewhere)
+    for (const [key, entry] of this.propMap) {
+      if (this.propSeen.has(key)) continue;
+      this.propsGroup.remove(entry.obj);
+      disposeObject(entry.obj);
+      this.propMap.delete(key);
+      this.propStats.removed++;
     }
   }
+
 
   private spawnShockwaveRing(x: number, y: number, colorHex: number, life = 0.45): void {
     const ring = new THREE.Mesh(
@@ -2450,8 +2698,109 @@ export class DungeonRenderer {
     return 0x22c55e;
   }
 
+  /** Last time something happened (an engine event, input, a camera move) (#2588 item 3). */
+  private lastActivityAt = 0;
+  private lastCamSig = '';
+  /** Frames actually drawn and frames skipped while idle, for the perf panel. */
+  public frameStats = { drawn: 0, skipped: 0, idle: false };
+  private static readonly IDLE_FPS = 20;
+
+  public contextLost = false;
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.callbacks.onContextLost?.();
+  };
+  private onContextRestored = (): void => {
+    this.contextLost = false;
+    // re-upload everything: canvas textures, then the floor and props from the engine state
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      const mats = Array.isArray(m) ? m : m ? [m] : [];
+      for (const mat of mats) {
+        const map = (mat as THREE.MeshStandardMaterial).map;
+        if (map) map.needsUpdate = true;
+      }
+    });
+    this.builtDepth = -1;
+    this.rebuildFloor();
+    this.poke();
+    this.callbacks.onContextRestored?.();
+  };
+
+  private perfWindow = { start: 0, frames: 0, fps: 0, cpuMs: 0, cpuAcc: 0 };
+
+  /** Numbers for the performance panel (#2588 item 10). */
+  public getPerfStats(): {
+    fps: number;
+    cpuMs: number;
+    calls: number;
+    triangles: number;
+    programs: number;
+    geometries: number;
+    textures: number;
+    idle: boolean;
+    props: { built: number; kept: number; removed: number };
+    quality: string;
+  } {
+    const info = this.renderer.info;
+    return {
+      fps: this.perfWindow.fps,
+      cpuMs: this.perfWindow.cpuMs,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      programs: info.programs?.length ?? 0,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      idle: this.frameStats.idle,
+      props: { ...this.propStats },
+      quality: this.gfxQuality,
+    };
+  }
+
+  /** Stereo pan for a sound at tile (x, y): its screen x, -1 (left edge) .. 1 (right edge) (#2588 item 9). */
+  public screenPan(x: number, y: number): number {
+    const v = new THREE.Vector3(x, 0.5, y).project(this.viewCam);
+    return Number.isFinite(v.x) ? Math.max(-1, Math.min(1, v.x * 0.8)) : 0;
+  }
+
+  /** Mark the scene as active: full frame rate for the next ~1.2 s. */
+  public poke(): void {
+    this.lastActivityAt = performance.now();
+  }
+
+  /**
+   * Is anything moving that needs the full frame rate (#2588 item 3)? A turn-based game spends most of its time
+   * waiting for input; then only flames, water and motes move, and 20 fps is plenty for those.
+   */
+  private isBusy(now: number): boolean {
+    if (!this.fpsAutoChecked || this.photoMode) return true;
+    if (now - this.lastActivityAt < 1200) return true;
+    if (this.projectiles.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
+    if (this.staggerQueue.length) return true;
+    if (this.doorSwingAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
+    const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
+    if (camSig !== this.lastCamSig) {
+      this.lastCamSig = camSig;
+      this.lastActivityAt = now;
+      return true;
+    }
+    return false;
+  }
+
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
+    // Render on demand (#2588 item 3): nothing drawn while the tab is hidden; ~20 fps when idle
+    if ((typeof document !== 'undefined' && document.hidden) || this.contextLost) return;
+    const busy = this.isBusy(now);
+    this.frameStats.idle = !busy;
+    if (!busy && now - this.lastTime < 1000 / DungeonRenderer.IDLE_FPS - 2) {
+      this.frameStats.skipped++;
+      return;
+    }
+    this.frameStats.drawn++;
+    const cpuStart = performance.now();
+    this.flushStaggered(cpuStart);
     const frameSec = (now - this.lastTime) / 1000;
     const rawDt = Math.min(0.05, frameSec);
     this.lastTime = now;
@@ -2785,8 +3134,11 @@ export class DungeonRenderer {
     const hPos = this.heroVisual.root.position;
     this.heroLight.position.set(hPos.x, 1.55, hPos.z);
     this.heroLight.intensity = 2.3 + Math.sin(this.elapsed * 7.5) * 0.15;
-    this.dirLight.position.set(hPos.x + 12, 22, hPos.z + 10);
-    this.dirLight.target.position.set(hPos.x, 0, hPos.z);
+    this.placeShadowLight(hPos.x, hPos.z);
+    // slow pulse in crystal veins and ember cracks (#2588 item 8)
+    for (let i = 0; i < this.veinMats.length; i++) {
+      this.veinMats[i].emissiveIntensity = 0.55 + Math.sin(this.elapsed * 1.6 + i) * 0.35;
+    }
 
     // Smoothly scroll water & lava UVs
     this.textures.water.offset.set(this.elapsed * 0.08, this.elapsed * 0.05);
@@ -2888,8 +3240,10 @@ export class DungeonRenderer {
       if (child.userData.bob !== undefined) {
         child.position.y = 0.05 + Math.sin(this.elapsed * 3.5 + child.userData.bob) * 0.06;
         child.rotation.y += dt * 1.4;
-      } else if (child.userData.sway !== undefined) {
-        child.rotation.z = Math.sin(this.elapsed * 2.4 + child.userData.sway) * 0.12;
+      } else if (child.userData.swayGroup) {
+        for (const blade of child.children) {
+          blade.rotation.z = Math.sin(this.elapsed * 2.4 + (blade.userData.sway as number)) * 0.12;
+        }
       } else if (child.userData.flicker !== undefined) {
         child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;
       } else if (child.userData.poisonSwirl !== undefined) {
@@ -3073,10 +3427,22 @@ export class DungeonRenderer {
     }
     if (this.renderPass) this.renderPass.camera = this.viewCam;
 
+    this.renderer.info.reset();
     if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.viewCam);
+    }
+    // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
+    const pw = this.perfWindow;
+    pw.frames++;
+    pw.cpuAcc += performance.now() - cpuStart;
+    if (now - pw.start >= 1000) {
+      pw.fps = Math.round((pw.frames * 1000) / Math.max(1, now - pw.start));
+      pw.cpuMs = +(pw.cpuAcc / Math.max(1, pw.frames)).toFixed(1);
+      pw.start = now;
+      pw.frames = 0;
+      pw.cpuAcc = 0;
     }
     // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
     if (this.litSpanTick++ % 30 === 1) {
@@ -3125,6 +3491,9 @@ export class DungeonRenderer {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+    this.resetProps();
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();

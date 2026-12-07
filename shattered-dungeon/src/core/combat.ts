@@ -368,3 +368,44 @@ export function resolveEnemyAttack(
     note,
   };
 }
+
+export interface ThreatRating {
+  level: 'easy' | 'even' | 'deadly';
+  /** hero swings to kill it, and its swings to kill the hero, from expected (average) hits */
+  turnsToKill: number;
+  turnsToDie: number;
+}
+
+/**
+ * How dangerous a foe is for the hero as geared right now (#2589 item 9): expected damage per swing both ways
+ * (hit chance x average damage after armour), then turns to kill each other. Deadly = it wins the race, even = close.
+ */
+export function estimateThreat(floor: DungeonFloor, hero: Hero, enemy: Enemy): ThreatRating {
+  const heroHit = computeHitChance(floor, hero, enemy).percent / 100;
+  const weapon = hero.equipment.weapon;
+  let minD = 1;
+  let maxD = Math.max(4, getEffectiveStrength(hero) - 6);
+  if (weapon) {
+    const r = getWeaponDamageRange(weapon);
+    minD = r.min;
+    maxD = r.max + Math.max(0, getEffectiveStrength(hero) - getItemStrengthReq(weapon));
+  }
+  const enemyDr = enemy.dr ?? 0;
+  const heroDmg = Math.max(0.5, heroHit * Math.max(0.5, (minD + maxD) / 2 - enemyDr / 2));
+
+  const acc = Math.max(0.01, enemy.attackSkill);
+  const def = Math.max(0.01, hero.defenseSkill);
+  const enemyHit = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
+  let armorAvg = 0;
+  if (hero.equipment.armor) {
+    const r = getArmorDrRange(hero.equipment.armor);
+    armorAvg = (r.min + r.max) / 2;
+  }
+  const enemyDmg = Math.max(0, enemyHit * Math.max(0.3, (enemy.minDmg + enemy.maxDmg) / 2 - armorAvg));
+
+  const turnsToKill = Math.ceil(enemy.hp / heroDmg);
+  const heroPool = hero.hp + hero.shield;
+  const turnsToDie = enemyDmg > 0 ? Math.ceil(heroPool / enemyDmg) : 99;
+  const level = turnsToDie <= turnsToKill ? 'deadly' : turnsToDie <= turnsToKill * 2.5 ? 'even' : 'easy';
+  return { level, turnsToKill, turnsToDie: Math.min(99, turnsToDie) };
+}

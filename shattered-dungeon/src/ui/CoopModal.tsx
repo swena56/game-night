@@ -237,6 +237,14 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                   />
                   Hardcore Permadeath
                 </label>
+                <label className="spd-hint-line" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(lobby.settings.bossRush)}
+                    onChange={(e) => client.updateSettings({ bossRush: e.target.checked, maxDepth: 25 })}
+                  />
+                  ⚔️ Boss Rush (5 bosses, draft between)
+                </label>
               </div>
             )}
 

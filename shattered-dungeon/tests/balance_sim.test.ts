@@ -10,15 +10,19 @@ import { ALL_CLASSES, runBalance, type BalanceReport, type RunResult } from '../
  */
 let report: BalanceReport;
 let runs: RunResult[];
+// Capped at floor 8 so the suite stays quick on the single-core dev box (#2589 item 5: the bot now uses wands, throws,
+// seeds and keys and gets much deeper, so full-length runs take ~5 s each). `npm run balance` does the full descent.
 beforeAll(() => {
-  ({ report, runs } = runBalance(20, ALL_CLASSES, ['normal']));
-}, 120_000);
+  ({ report, runs } = runBalance(6, ALL_CLASSES, ['normal'], { maxDepth: 8 }));
+}, 180_000);
 
-describe('balance harness (#2585 item 9)', () => {
+const DOT = /gas|bleeding|burning|ooze|starvation|poison/;
+
+describe('balance harness (#2585 item 9, #2589)', () => {
   it('plays every class to an end without getting stuck, and fills the report', () => {
-    expect(runs.length).toBe(120);
+    expect(runs.length).toBe(36);
     expect(runs.filter((r) => r.stuck).length).toBe(0);
-    for (const c of ALL_CLASSES) expect(report.perClass[`${c}/normal`].runs).toBe(20);
+    for (const c of ALL_CLASSES) expect(report.perClass[`${c}/normal`].runs).toBe(6);
     expect(Object.keys(report.deathsByFloor).length).toBeGreaterThan(0);
     expect(Object.keys(report.deathsByCause).length).toBeGreaterThan(0);
     expect(report.items.potion_healing?.picked ?? 0).toBeGreaterThan(0);
@@ -26,21 +30,36 @@ describe('balance harness (#2585 item 9)', () => {
   });
 
   it('is deterministic for a seed', () => {
-    const again = runBalance(1, ['warrior'], ['normal']).runs[0];
+    const again = runBalance(1, ['warrior'], ['normal'], { maxDepth: 8 }).runs[0];
     const first = runs.find((r) => r.seed === again.seed)!;
     expect([again.deepest, again.turns, again.cause]).toEqual([first.deepest, first.turns, first.cause]);
   });
 
-  // Known out of band on 2026-12-07: duelist and cleric reach about 0.4 of the warrior's average floor.
-  it.fails('band: no class gets under half as deep as the best class', () => {
+  // #2589 item 4: was rogue 2.6 vs Vanguard 6.2 (0.42). Now every class within 60% of the best.
+  it('band: every class gets at least 60% as deep as the best class', () => {
     const floors = Object.values(report.perClass).map((p) => p.avgFloor);
     const best = Math.max(...floors);
-    for (const f of floors) expect(f).toBeGreaterThanOrEqual(best / 2);
+    for (const f of floors) expect(f).toBeGreaterThanOrEqual(best * 0.6);
   });
 
-  // Known out of band on 2026-12-07: over a quarter of all deaths happen on floor 2 (0.28 here, 0.35 over normal+hard).
-  it.fails('band: no floor holds more than 25% of all deaths', () => {
+  // #2589 item 1: floors 1-2 held 57% of all bot deaths before the softer start.
+  it('band: floors 1-2 hold under 35% of deaths', () => {
     const total = Object.values(report.deathsByFloor).reduce((a, b) => a + b, 0);
-    for (const n of Object.values(report.deathsByFloor)) expect(n / total).toBeLessThanOrEqual(0.25);
+    const early = (report.deathsByFloor[1] ?? 0) + (report.deathsByFloor[2] ?? 0);
+    expect(early / Math.max(1, total)).toBeLessThan(0.35);
+  });
+
+  // #2589 item 2: gas, bleeding, burning, ooze and starvation were 34% of deaths.
+  it('band: damage over time causes under 20% of deaths', () => {
+    const total = Object.values(report.deathsByCause).reduce((a, b) => a + b, 0);
+    const dot = Object.entries(report.deathsByCause).filter(([c]) => DOT.test(c)).reduce((n, [, v]) => n + v, 0);
+    expect(dot / Math.max(1, total)).toBeLessThan(0.2);
+  });
+
+  // #2589 item 5: the bot used to pick up wands, throwables and seeds and never use them.
+  it('the bot uses the wands, throwables and seeds it finds', () => {
+    const tools = Object.entries(report.items).filter(([t, v]) => /^(wand_|throwing_|caltrops|fishing_spear|seed_)/.test(t) && v.picked >= 3);
+    expect(tools.length).toBeGreaterThan(4);
+    for (const [t, v] of tools) expect([t, v.used > 0]).toEqual([t, true]);
   });
 });

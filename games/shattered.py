@@ -53,6 +53,7 @@ class ShatteredDungeon(Game):
         "run_length": ("Run length", [
             ("short", "⚡ Short Run (10 floors · 3 bosses · ~20–30 min)"),
             ("full", "🏔️ Full Descent (25 floors · 5 bosses · ~55–75 min)"),
+            ("rush", "⚔️ Boss Rush (5 bosses back to back · draft between · ~10–15 min)"),
         ], "full"),
         "mode": ("Run mode", [
             ("standard", "⚔️ Standard (random seed)"),
@@ -87,6 +88,7 @@ class ShatteredDungeon(Game):
         self.difficulty = self.s.get("difficulty", "normal")
         self.hero_class = self.s.get("hero_class", "warrior")
         self.max_depth = 10 if self.s.get("run_length") == "short" else 25
+        self.boss_rush = self.s.get("run_length") == "rush"
         self._bot_rng = random.Random(f"{self.seed}-bots")
         self._coop_bot_sync_at = 0.0
         self.progress = {
@@ -267,6 +269,7 @@ class ShatteredDungeon(Game):
                 "difficulty": self.difficulty,
                 "heroClass": getattr(self, "hero_class", "warrior"),
                 "maxDepth": getattr(self, "max_depth", 25),
+                "bossRush": bool(getattr(self, "boss_rush", False)),
                 "progress": self.progress,
             },
         }

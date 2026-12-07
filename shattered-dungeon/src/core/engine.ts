@@ -38,8 +38,11 @@ import {
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
 import { ALL_RINGS, ALL_WANDS, generateFloor, isBossDepth } from './dungeon';
-import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { computeHitChance, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
+import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
+import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
+import { boonRing, getBoon, rollBoonOffer } from './boons';
+import { rollRushDraftItems } from './bossRush';
+import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -54,6 +57,9 @@ import { getEnemyIntentLabel, isShieldFacing, propagateNoise, runEnemyTurn } fro
 
 const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
+
+/** Damage sources the early-floor save covers (#2589 item 2): ticks and clouds, not hits. */
+const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'fire']);
 
 export class GameEngine {
   public state: GameState;
@@ -105,7 +111,7 @@ export class GameEngine {
     ];
 
     const asc = config.ascensionLevel ?? 0;
-    const startMaxHp = Math.round((asc >= 5 ? 18 : 20) * (config.heroic ? 0.75 : 1));
+    const startMaxHp = Math.round(((asc >= 5 ? 18 : 20) + (classDef.bonusHp ?? 0)) * (config.heroic ? 0.75 : 1));
     const hero: Hero = {
       id: 'hero',
       heroClass: classDef.id,
@@ -205,6 +211,10 @@ export class GameEngine {
     if (config.bossRush && config.maxDepth === 25) {
       this.state.rush = { stage: 0, draft: this.rollRushDraft(0) };
       this.addLog('⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.', 'boss');
+    } else {
+      // Pick 1 of 3 starting boons (#2589 item 8), seeded so the daily run offers everyone the same three
+      this.state.boonOffer = rollBoonOffer(config.seed);
+      this.startFloorBounty(floor1);
     }
     this.syncMeta();
     this.events.emit({
@@ -542,6 +552,11 @@ export class GameEngine {
     return floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible));
   }
 
+  /** Easy / even / deadly for the hero as geared now (#2589 item 9). */
+  public getThreat(enemy: Enemy): ThreatRating {
+    return estimateThreat(this.getFloor(), this.state.hero, enemy);
+  }
+
   public getEnemyAt(x: number, y: number): Enemy | undefined {
     return this.getFloor().enemies.find((e) => e.hp > 0 && e.x === x && e.y === y);
   }
@@ -595,7 +610,8 @@ export class GameEngine {
     let bestItemDist = Infinity;
     for (const gi of floor.groundItems) {
       const c = getTile(floor, gi.x, gi.y);
-      if (c?.explored && !(gi.x === hero.x && gi.y === hero.y)) {
+      // skip items over a chasm or in lava: you can't walk there, and chasing one left auto-explore stuck
+      if (c?.explored && c.type !== TileType.Chasm && c.type !== TileType.Lava && !(gi.x === hero.x && gi.y === hero.y)) {
         const d = chebyshev(hero.x, hero.y, gi.x, gi.y);
         if (d < bestItemDist) {
           bestItemDist = d;
@@ -1292,6 +1308,7 @@ export class GameEngine {
     enemyShield?: number;
     enemyMaxShield?: number;
     hitChance?: number;
+    threat?: ThreatRating;
   } | null {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
@@ -1306,6 +1323,7 @@ export class GameEngine {
           detail: enemy.description,
           willSurprise: hitInfo.surprise,
           hitChance: hitInfo.percent,
+          threat: enemy.isAlly ? undefined : estimateThreat(floor, this.state.hero, enemy),
           enemyId: enemy.id,
           enemyHp: enemy.hp,
           enemyMaxHp: enemy.maxHp,
@@ -1503,6 +1521,7 @@ export class GameEngine {
       }
 
       const nextDepth = floor.depth + 1;
+      this.updateBounty(true);
       if (hero.hunger >= 300 && hero.hunger < 450) {
         this.addLog('⚠️ You are getting hungry — starving will begin next floor if you do not eat!', 'danger');
       }
@@ -1522,6 +1541,9 @@ export class GameEngine {
         if (perilous) this.makePerilous(generated);
         this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
+        if (!this.state.rush) this.startFloorBounty(generated);
+      } else if (this.state.bounty && this.state.bounty.depth !== nextDepth) {
+        this.state.bounty = null;
       }
       this.state.currentDepth = nextDepth;
       const nextFloor = this.state.floors[nextDepth];
@@ -1973,6 +1995,39 @@ export class GameEngine {
       return true;
     }
 
+    // Thrown seeds burst where they land (#2589 item 5): Emberbud ignites, Frostcap freezes, Mirewort poisons,
+    // Stonetuber snares; before this the attack seeds only worked on the hero, so nobody used them
+    if (single.category === 'seed') {
+      const near = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, landX, landY) <= 1);
+      if (single.templateId === 'seed_firebloom') {
+        igniteArea(floor, landX, landY, 1);
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
+        this.addLog('The Emberbud bursts into flames where it lands!', 'combat');
+      } else if (single.templateId === 'seed_icecap') {
+        frostBurst(floor, landX, landY, 1, hero, this.events);
+        this.addLog('The Frostcap erupts in freezing mist!', 'combat');
+      } else if (single.templateId === 'seed_sorrowmoss') {
+        for (const e of near) applyStatus(e.statuses, 'poison', 6, 2 + Math.floor(floor.depth / 5), 'mirewort');
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#4ade80' });
+        this.addLog(`Mirewort spores coat ${near.length ? near.map((e) => e.name).join(', ') : 'the floor'} in venom!`, 'combat');
+      } else if (single.templateId === 'seed_earthroot') {
+        for (const e of near) applyStatus(e.statuses, 'rooted', 4, 1, 'earthroot');
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#a16207' });
+        this.addLog(`Stonetuber roots burst up${near.length ? `, snaring ${near.map((e) => e.name).join(', ')}` : ''}!`, 'combat');
+      } else if (this.dropThrown(landX, landY, single)) {
+        this.addLog(`The ${single.name} lands on the floor.`, 'info');
+      }
+      for (const e of near) {
+        e.aiState = 'hunting';
+        e.alerted = true;
+        e.targetX = hero.x;
+        e.targetY = hero.y;
+      }
+      hero.itemsUsed++;
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // Tactical throwable: Smoke Bomb (#2582 item 7)
     if (single.templateId === 'smoke_bomb') {
       applyStatus(hero.statuses, 'invisibility', 4, 1, 'smoke bomb');
@@ -2034,8 +2089,8 @@ export class GameEngine {
       hitEnemy.alerted = true;
     }
 
-    // Thrown item lands on the floor (reusable!)
-    floor.groundItems.push({ x: landX, y: landY, item: single });
+    // Thrown item lands on the floor (reusable!), unless it fell into a chasm or lava
+    this.dropThrown(landX, landY, single);
     const cell = getTile(floor, landX, landY);
     if (cell && (cell.type === TileType.TrapHidden || cell.type === TileType.TrapRevealed)) {
       triggerTrap(floor, landX, landY, { isHero: false }, hero, this.rng, this.events, this.makeEnvCallbacks());
@@ -3059,31 +3114,20 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
-  /** Boss Rush draft pools (#2585 item 8): gear tiers climb with the stage; rings, wands and consumables throughout. */
+  /** Boss Rush draft pools (#2585 item 8), shared with co-op (#2589 item 6). */
   private rollRushDraft(stage: number): string[] {
-    const weapons = [
-      ['spear', 'hand_axe', 'sword', 'mace'],
-      ['sword', 'mace', 'longsword', 'sai'],
-      ['longsword', 'runic_blade', 'sai'],
-      ['runic_blade', 'greatsword', 'war_hammer'],
-      ['greatsword', 'war_hammer'],
-    ][Math.min(4, stage)];
-    const armours = [
-      ['leather_armor', 'studded_jack', 'hide_wraps'],
-      ['mail_armor', 'brigandine', 'studded_jack'],
-      ['mail_armor', 'brigandine', 'scale_armor', 'lamellar_coat'],
-      ['scale_armor', 'lamellar_coat', 'plate_armor'],
-      ['plate_armor', 'thornplate'],
-    ][Math.min(4, stage)];
-    const groups = [weapons, armours, [...ALL_RINGS], [...ALL_WANDS], ['potion_healing', 'scroll_upgrade', 'artifact_chalice', 'artifact_hourglass']];
-    const picks: string[] = [];
-    const order = groups.map((g, i) => ({ g, k: this.rng.next() + (i < 2 ? 0.35 : 0) })).sort((a, b) => b.k - a.k);
-    for (const { g } of order) {
-      if (picks.length >= 3) break;
-      const t = g[Math.floor(this.rng.next() * g.length)];
-      if (ITEM_TEMPLATES[t] && !picks.includes(t)) picks.push(t);
+    return rollRushDraftItems(this.rng, stage);
+  }
+
+  /** Drop a thrown item where it lands. Over a chasm or in lava it is gone for good; returns false then. */
+  private dropThrown(x: number, y: number, item: Item): boolean {
+    const t = getTile(this.getFloor(), x, y);
+    if (t && (t.type === TileType.Chasm || t.type === TileType.Lava)) {
+      this.addLog(`The ${item.name} ${t.type === TileType.Lava ? 'is swallowed by the lava' : 'tumbles into the chasm'}.`, 'info');
+      return false;
     }
-    return picks;
+    this.getFloor().groundItems.push({ x, y, item });
+    return true;
   }
 
   /** The depth of a Boss Rush stage's boss floor. */
@@ -3827,6 +3871,25 @@ export class GameEngine {
   private damageHero(amount: number, source: string): void {
     const hero = this.state.hero;
     if (amount <= 0 || this.state.status !== 'playing') return;
+    // Early floors: once per floor, a damage-over-time tick leaves you at 1 HP instead of killing you (#2589 item 2)
+    if (
+      hero.hp - amount <= 0 &&
+      hero.hp > 1 &&
+      DOT_SOURCES.has(source) &&
+      this.state.config.difficulty === 'normal' &&
+      !this.state.config.heroic &&
+      this.state.currentDepth <= 4 &&
+      this.state.dotMercyFloor !== this.state.currentDepth
+    ) {
+      this.state.dotMercyFloor = this.state.currentDepth;
+      amount = hero.hp - 1;
+      // and the status that would have killed you wears off, so the save is a real second chance
+      const kind = ({ poison: 'poison', burning: 'burning', bleeding: 'bleeding', 'caustic ooze': 'corrosion' } as const)[
+        source as 'poison' | 'burning' | 'bleeding' | 'caustic ooze'
+      ];
+      if (kind) removeStatus(hero.statuses, kind);
+      this.addLog(`🫀 You cling to life against the ${source}! (once per floor on the first floors) Get clear and heal!`, 'danger');
+    }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     if (hero.subclass === 'berserker') {
@@ -3900,8 +3963,147 @@ export class GameEngine {
     }
 
     this.recomputeFOV();
+    this.updateBounty(false);
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
+  }
+
+  private startFloorBounty(floor: DungeonFloor): void {
+    const b = rollFloorBounty(this.state.config.seed, floor, this.state.hero, this.state.turn);
+    this.state.bounty = b;
+    if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Floor bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
+  }
+
+  /** Check this floor's bounty after an action, and pay out when it is met (#2589 item 7). */
+  private updateBounty(leaving: boolean): void {
+    const b = this.state.bounty;
+    if (!b || b.status !== 'active' || b.depth !== this.state.currentDepth || this.state.status !== 'playing') return;
+    const next = evaluateBounty(b, this.getFloor(), this.state.hero, this.state.turn, leaving);
+    if (next === b.status) return;
+    b.status = next;
+    const meta = BOUNTY_META[b.kind];
+    if (next === 'failed') {
+      this.addLog(`${meta.icon} Bounty missed: ${meta.name}.`, 'info');
+      return;
+    }
+    const hero = this.state.hero;
+    hero.gold += b.rewardGold;
+    const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
+    this.addItemToInventory(item);
+    this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
+    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} gold and ${item.name}.`, 'loot');
+    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: `Bounty: ${meta.name}` });
+  }
+
+  public getBountyLabel(): string | null {
+    const b = this.state.bounty;
+    if (!b || b.depth !== this.state.currentDepth) return null;
+    return bountyLabel(b, this.state.turn);
+  }
+
+  /** Take one of the three starting boons on offer (#2589 item 8). */
+  public chooseStartBoon(id: string): boolean {
+    const offer = this.state.boonOffer;
+    const def = getBoon(id);
+    if (!offer || !offer.includes(id) || !def) return false;
+    const hero = this.state.hero;
+    for (const it of def.items ?? []) {
+      const item = createItemFromTemplate(it.tpl, this.allocId(), { quantity: it.qty ?? 1, level: it.level, identified: true });
+      if (item.category === 'wand') item.charges = item.maxCharges;
+      this.addItemToInventory(item);
+      this.identifyTemplate(it.tpl);
+    }
+    const ringTpl = boonRing(this.state.config.seed, def);
+    if (ringTpl) {
+      const ring = createItemFromTemplate(ringTpl, this.allocId(), { identified: true, cursed: false });
+      this.addItemToInventory(ring);
+      this.identifyTemplate(ringTpl);
+    }
+    if (def.maxHp) {
+      hero.maxHp += def.maxHp;
+      hero.hp += def.maxHp;
+    }
+    this.state.boon = id;
+    this.state.boonOffer = undefined;
+    this.addLog(`${def.icon} Starting boon: ${def.name}. ${def.desc}`, 'positive');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public skipStartBoon(): void {
+    this.state.boonOffer = undefined;
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /**
+   * What the hero's damage-over-time statuses and the gas under them will still deal (#2589 item 2). `lethal` means
+   * that, doing nothing, it kills: the HUD turns the status chip red and auto-walk stops.
+   */
+  public getDotForecast(): DotForecast & { gas: number; lethal: boolean } {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const cell = getTile(floor, hero.x, hero.y);
+    const f = forecastStatusDamage(hero.statuses, cell?.type === TileType.Water);
+    const gas =
+      cell && cell.toxicGas > 0.8 && !hasStatus(hero.statuses, 'magic_immunity') ? Math.max(1, Math.round(1 + floor.depth * 0.4)) : 0;
+    const healing = hasStatus(hero.statuses, 'healing');
+    return { ...f, gas, lethal: !healing && f.total + gas * 2 >= hero.hp };
+  }
+
+  /** Standing in gas or fire? */
+  public isHeroInHazard(): boolean {
+    const hero = this.state.hero;
+    const cell = getTile(this.getFloor(), hero.x, hero.y);
+    return !!cell && (cell.toxicGas > 0.35 || cell.fire > 0);
+  }
+
+  /** First step of the shortest walk to the nearest tile free of gas and fire (#2589 item 2 'Escape gas'). */
+  public getEscapeStep(): { x: number; y: number } | null {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const w = floor.width;
+    const start = hero.y * w + hero.x;
+    const prev = new Int32Array(w * floor.height).fill(-2);
+    prev[start] = -1;
+    const q = [start];
+    for (let qi = 0; qi < q.length && qi < 600; qi++) {
+      const i = q[qi];
+      const x = i % w;
+      const y = (i / w) | 0;
+      const t = floor.tiles[i];
+      if (i !== start && t.toxicGas <= 0.35 && t.fire <= 0) {
+        let cur = i;
+        while (prev[cur] !== start) cur = prev[cur];
+        return { x: cur % w, y: (cur / w) | 0 };
+      }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!inBounds(floor, nx, ny)) continue;
+          const j = ny * w + nx;
+          if (prev[j] !== -2) continue;
+          const nt = floor.tiles[j];
+          if (!isPassable(nt.type, false) || nt.type === TileType.Lava || nt.type === TileType.Chasm) continue;
+          if (nt.type === TileType.TrapRevealed) continue;
+          if (floor.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) continue;
+          prev[j] = i;
+          q.push(j);
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Step out of gas or fire towards the nearest clear tile. */
+  public escapeHazard(): boolean {
+    if (this.state.status !== 'playing' || !this.isHeroInHazard()) return false;
+    const step = this.getEscapeStep();
+    if (!step) return false;
+    const hero = this.state.hero;
+    return this.moveOrAct(step.x - hero.x, step.y - hero.y);
   }
 
   private tickHeroSurvivalAndWorld(): void {
@@ -4116,6 +4318,7 @@ export class GameEngine {
           this.events.emit({ type: 'item_pickup', x, y, itemName: name });
           this.recordFind(gi.item);
           this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
+          if (gi.item.templateId === 'iron_key') this.pointToVault(gi.item.keyDepth);
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
             this.addLog('You hold the Crown of the Shattered Heart! Claim Victory now or ascend back to Floor 1!', 'boss');
@@ -4126,6 +4329,31 @@ export class GameEngine {
       }
     }
     floor.groundItems = remaining;
+  }
+
+  /**
+   * A key tells you what it opens (#2589 item 5: 1,639 keys picked up by the bot, none used): the floor's locked
+   * vault door is marked on the map and the log says which way it is.
+   */
+  private pointToVault(keyDepth?: number): void {
+    const floor = this.getFloor();
+    if (keyDepth !== undefined && keyDepth !== floor.depth) return;
+    const hero = this.state.hero;
+    let door: { x: number; y: number } | null = null;
+    for (let i = 0; i < floor.tiles.length; i++) {
+      if (floor.tiles[i].type === TileType.DoorLocked) {
+        door = { x: i % floor.width, y: Math.floor(i / floor.width) };
+        floor.tiles[i].explored = true;
+        break;
+      }
+    }
+    if (!door) return;
+    const dx = door.x - hero.x;
+    const dy = door.y - hero.y;
+    const ns = dy < -2 ? 'north' : dy > 2 ? 'south' : '';
+    const ew = dx < -2 ? 'west' : dx > 2 ? 'east' : '';
+    const dir = ns && ew ? `${ns}-${ew}` : ns || ew || 'close by';
+    this.addLog(`🗝️ This key opens a locked vault on this floor (${dir}); its door is marked gold on your map.`, 'loot');
   }
 
   private addItemToInventory(item: Item): void {

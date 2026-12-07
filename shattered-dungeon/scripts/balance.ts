@@ -13,8 +13,16 @@ const arg = (name: string, def: string) => {
 };
 const runs = Number(arg('runs', '80'));
 const out = arg('out', 'balance-report.json');
-const { report } = runBalance(runs);
+const policy = arg('policy', 'careful') as 'careful' | 'strong';
+const { report } = runBalance(runs, undefined, undefined, { policy });
 writeFileSync(out, JSON.stringify(report, null, 2));
 const rows = Object.entries(report.perClass).map(([k, v]) => `${k.padEnd(16)} win ${(v.winRate * 100).toFixed(1)}%  floor ${v.avgFloor}`);
 console.log(rows.join('\n'));
-console.log(`${report.seconds}s, ${runs * 12} runs -> ${out}`);
+const df = Object.entries(report.deathsByFloor).map(([f, n]) => `${f}:${n}`).join(' ');
+const dot = Object.entries(report.deathsByCause)
+  .filter(([c]) => /gas|bleeding|burning|ooze|starvation|poison/.test(c))
+  .reduce((n, [, v]) => n + v, 0);
+const deaths = Object.values(report.deathsByFloor).reduce((a, b) => a + b, 0);
+console.log(`deaths by floor ${df}`);
+console.log(`damage-over-time deaths ${dot}/${deaths} (${deaths ? Math.round((dot / deaths) * 100) : 0}%)`);
+console.log(`${report.seconds}s, ${runs * 12} runs (${policy}) -> ${out}`);

@@ -1,3 +1,4 @@
+import { rollRushDraftItems, rushDepth } from './bossRush';
 import {
   DIRS_8,
   TileType,
@@ -29,6 +30,7 @@ import {
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
   REGION_META,
+  applyEliteAffix,
 } from './content';
 import { generateFloor } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
@@ -129,8 +131,8 @@ export class CoopEngine {
         name: `${member.name} (${def.name})`,
         x: pos.x,
         y: pos.y,
-        hp: 20,
-        maxHp: 20,
+        hp: 20 + (def.bonusHp ?? 0),
+        maxHp: 20 + (def.bonusHp ?? 0),
         shield: def.hasSeal ? 4 : 0,
         maxShield: def.hasSeal ? 4 : 0,
         shieldRegenAccum: 0,
@@ -202,6 +204,7 @@ export class CoopEngine {
     };
 
     this.initSchedulerForFloor(floor1);
+    if (settings.bossRush && settings.maxDepth === 25) this.openRushDrafts(0);
     this.recomputeAllFOV();
     this.updateTurnMode();
     this.addLog(
@@ -246,9 +249,10 @@ export class CoopEngine {
     floorSeed: number,
     difficulty: 'normal' | 'hard',
     partySize: number,
-    allocId: () => string
+    allocId: () => string,
+    perilous = false
   ): DungeonFloor {
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId);
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous);
     const extraPlayers = Math.max(0, partySize - 1);
     if (extraPlayers === 0) return floor;
 
@@ -733,6 +737,7 @@ export class CoopEngine {
 
     // Free non-turn actions (subclasses, talents, shop buy/sell, quest dialog, Floor-1 class switch) always execute immediately
     if (
+      command.type === 'rush_pick' ||
       command.type === 'choose_subclass' ||
       command.type === 'spend_talent' ||
       command.type === 'buy_shop' ||
@@ -883,6 +888,7 @@ export class CoopEngine {
   }
 
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
+    if (cmd.type === 'rush_pick') return this.pickRush(hero, cmd.templateId);
     if (cmd.type === 'switch_class') {
       if (this.state.currentDepth !== 1 || this.state.turnMode !== 'exploration' || hero.level > 1) {
         return false;
@@ -1123,10 +1129,20 @@ export class CoopEngine {
         return 1;
       }
 
+      case 'kick': {
+        const target = this.getEnemyAt(cmd.tx, cmd.ty);
+        if (!target || target.isAlly || chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) !== 1) return 0;
+        this.kickEnemy(hero, target, Math.sign(cmd.tx - hero.x), Math.sign(cmd.ty - hero.y));
+        return 1;
+      }
+
       case 'stairs': {
         const cell = getTile(floor, hero.x, hero.y);
         if (!cell || (cell.type !== TileType.StairsDown && cell.type !== TileType.StairsUp)) return 0;
         hero.readyForStairs = true;
+        // standing on the red stairs is a vote for the perilous way down (#2589 item 6)
+        hero.stairsChoice =
+          floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y ? 'perilous' : 'calm';
         const alive = this.getAliveHeroes();
         const allNear = alive.every(
           (h) => h.isBot || h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
@@ -1523,6 +1539,23 @@ export class CoopEngine {
         return;
       }
       const nextDepth = floor.depth + 1;
+      // Perilous stairs vote (#2589 item 6): a strict majority of the living humans must stand on the red stairs;
+      // bots go with the majority, and a tie takes the calm way
+      const voters = this.getAliveHeroes().filter((h) => !h.isBot);
+      const onPeril = (h: CoopHero) =>
+        h.stairsChoice === 'perilous' ||
+        (!h.stairsChoice && !!floor.perilousStairs && floor.perilousStairs.x === h.x && floor.perilousStairs.y === h.y);
+      const perilVotes = voters.filter(onPeril).length;
+      const perilous = !!floor.perilousStairs && voters.length > 0 && perilVotes * 2 > voters.length;
+      if (floor.perilousStairs && voters.length > 1 && perilVotes > 0) {
+        this.addLog(
+          perilous
+            ? `☠️ The party votes ${perilVotes}–${voters.length - perilVotes} for the perilous way down!`
+            : `🛡️ The party votes ${voters.length - perilVotes}–${perilVotes} for the calm way down.`,
+          'system'
+        );
+      }
+      for (const h of Object.values(this.state.heroes)) h.stairsChoice = undefined;
       if (!this.state.floors[nextDepth]) {
         const seed = (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth}`)) >>> 0;
         this.state.floors[nextDepth] = this.buildScaledFloor(
@@ -1530,8 +1563,13 @@ export class CoopEngine {
           seed,
           this.state.settings.difficulty,
           partySize,
-          () => this.allocId()
+          () => this.allocId(),
+          perilous
         );
+        if (perilous) {
+          this.makePerilousFloor(this.state.floors[nextDepth]);
+          this.addLog('☠️ An elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
+        }
       }
       this.state.currentDepth = nextDepth;
       const nextFloor = this.state.floors[nextDepth];
@@ -1676,8 +1714,161 @@ export class CoopEngine {
           if (c.type === TileType.BossExitLocked) c.type = TileType.DoorOpen;
         }
         this.addLog(`🏆 ${enemy.name} has been defeated! The exit is unsealed!`, 'boss');
+        // Party Boss Rush (#2589 item 6): next draft, or the win after the fifth boss
+        const rush = this.state.rush;
+        if (this.state.settings.bossRush && rush && floor.depth === rushDepth(rush.stage)) {
+          if (rush.stage >= 4) {
+            this.state.status = 'victory';
+            this.addLog(`🏆 The party cleared the Boss Rush in ${this.state.turnId} turns!`, 'boss');
+          } else {
+            this.openRushDrafts(rush.stage + 1);
+            this.addLog('🎁 Everyone picks a reward, then the next boss awaits.', 'boss');
+          }
+        }
       }
     }
+  }
+
+  /** Kick (#2589 item 6): the solo shove, for the party. Heavy foes and bosses don't budge. */
+  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number): void {
+    const floor = this.getFloor();
+    enemy.aiState = 'hunting';
+    enemy.targetX = hero.x;
+    enemy.targetY = hero.y;
+    enemy.alerted = true;
+    if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
+      this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
+      return;
+    }
+    const tx = enemy.x + dx;
+    const ty = enemy.y + dy;
+    const dest = getTile(floor, tx, ty);
+    const slam = 2 + Math.floor(floor.depth / 3);
+    const other = this.getEnemyAt(tx, ty);
+    const heroThere = this.getHeroAt(tx, ty);
+    if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
+      this.addLog(`${hero.playerName} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}!`, 'combat');
+      this.damageEnemy(enemy, slam, hero, false);
+      return;
+    }
+    if (other) {
+      const k = Math.max(1, slam - 1);
+      this.addLog(`${hero.playerName} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
+      this.damageEnemy(enemy, k, hero, false);
+      if (other.hp > 0) this.damageEnemy(other, k, hero, false);
+      return;
+    }
+    const fromX = enemy.x;
+    const fromY = enemy.y;
+    enemy.x = tx;
+    enemy.y = ty;
+    this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
+    if (dest.type === TileType.Chasm) {
+      this.addLog(`${hero.playerName} sends ${enemy.name} tumbling into the chasm!`, 'positive');
+      this.damageEnemy(enemy, enemy.hp + 999, hero, false);
+    } else if (dest.type === TileType.Lava) {
+      applyStatus(enemy.statuses, 'burning', 5, 2 + Math.floor(floor.depth / 4), 'lava');
+      this.damageEnemy(enemy, slam * 2, hero, false);
+      if (enemy.hp > 0) this.addLog(`${hero.playerName} shoves ${enemy.name} into the lava!`, 'positive');
+    } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
+      this.addLog(`${hero.playerName} shoves ${enemy.name} onto a trap!`, 'positive');
+      triggerTrap(floor, tx, ty, { isHero: false, enemy }, hero, this.rng, this.events, this.makeEnvCb(hero));
+    } else {
+      this.addLog(`${hero.playerName} knocks ${enemy.name} back.`, 'combat');
+    }
+  }
+
+  /** The perilous floor for the party: one elite and a guaranteed upgrade scroll at the far end (#2589 item 6). */
+  private makePerilousFloor(floor: DungeonFloor): void {
+    floor.perilous = true;
+    const pool = floor.enemies.filter((e) => !e.isBoss && !e.isElite && !e.isAlly);
+    if (pool.length > 0) {
+      const e = pool[Math.floor(this.rng.next() * pool.length)];
+      applyEliteAffix(e, this.rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+      e.maxHp = Math.round(e.maxHp * 1.25);
+      e.hp = e.maxHp;
+    }
+    const far = floor.rooms
+      .map((r) => ({ x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) }))
+      .filter((p) => getTile(floor, p.x, p.y)?.type === TileType.Floor)
+      .sort((a, b) => Math.hypot(b.x - floor.entrance.x, b.y - floor.entrance.y) - Math.hypot(a.x - floor.entrance.x, a.y - floor.entrance.y))[0];
+    const at = far ?? floor.exit;
+    floor.groundItems.push({ x: at.x, y: at.y, item: createItemFromTemplate('scroll_upgrade', this.allocId()) });
+  }
+
+  /** Open a Boss Rush draft for every living hero; bots take their first option at once (#2589 item 6). */
+  private openRushDrafts(stage: number): void {
+    const drafts: Record<string, string[]> = {};
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (!h || h.dead) continue;
+      drafts[id] = rollRushDraftItems(this.rng, stage);
+    }
+    this.state.rush = { stage, drafts };
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (h?.isBot && drafts[id]?.length) this.pickRush(h, drafts[id][0]);
+    }
+  }
+
+  private pickRush(hero: CoopHero, templateId: string): boolean {
+    const rush = this.state.rush;
+    const draft = rush?.drafts[hero.id];
+    if (!rush || !draft || !draft.includes(templateId) || this.state.status !== 'playing') return false;
+    const stage = rush.stage;
+    const t = ITEM_TEMPLATES[templateId];
+    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(3, Math.floor(stage / 2) + 1) : 0;
+    const qty = templateId === 'potion_healing' ? 3 : templateId === 'scroll_upgrade' ? 2 : 1;
+    const item = createItemFromTemplate(templateId, this.allocId(), { identified: true, level, quantity: qty });
+    this.addItemToHero(hero, item);
+    if (!this.state.identifiedTemplates.includes(templateId)) this.state.identifiedTemplates.push(templateId);
+    rush.drafts[hero.id] = [];
+    this.addLog(`🎁 ${hero.playerName} drafted ${item.name}.`, 'loot');
+    // everyone picked: level up to the boss, heal, and step onto its floor
+    const waiting = this.state.heroOrder.some((id) => (rush.drafts[id]?.length ?? 0) > 0 && !this.state.heroes[id]?.dead);
+    if (!waiting) this.advanceRush();
+    return true;
+  }
+
+  private advanceRush(): void {
+    const rush = this.state.rush!;
+    const stage = rush.stage;
+    const target = 3 + stage * 4;
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (!h || h.dead) continue;
+      while (h.level < target) {
+        h.level++;
+        h.maxHp += 5;
+        h.attackSkill += 1;
+        h.defenseSkill += 1;
+        h.expToNext = 5 + h.level * 5;
+        h.talentPoints += 1;
+      }
+      h.downed = false;
+      h.hp = h.maxHp;
+    }
+    const depth = rushDepth(stage);
+    const seed = (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-rush-${depth}`)) >>> 0;
+    const f = this.buildScaledFloor(depth, seed, this.state.settings.difficulty, this.state.heroOrder.length, () => this.allocId());
+    this.state.floors[depth] = f;
+    this.state.currentDepth = depth;
+    const spawns = this.pickPartySpawnTiles(f, f.entrance.x, f.entrance.y, this.state.heroOrder.length);
+    this.state.heroOrder.forEach((hid, idx) => {
+      const h = this.state.heroes[hid];
+      if (h && !h.dead) {
+        const sp = spawns[idx] ?? f.entrance;
+        h.x = sp.x;
+        h.y = sp.y;
+        h.readyForStairs = false;
+        h.deepestFloor = Math.max(h.deepestFloor, depth);
+      }
+    });
+    this.initSchedulerForFloor(f);
+    this.recomputeAllFOV();
+    this.addLog(`⚔️ Boss ${stage + 1} of 5: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
+    this.events.emit({ type: 'floor_changed', depth });
+    this.events.emit({ type: 'state_updated' });
   }
 
   private damageHero(hero: CoopHero, amount: number, source: string): void {

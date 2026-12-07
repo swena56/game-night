@@ -130,3 +130,40 @@ export function tickStatuses(
 
   return { damage, heal, damageSource, expired };
 }
+
+export interface DotForecast {
+  /** total damage the hero's damage-over-time statuses will still deal, if nothing changes */
+  total: number;
+  /** turns until they all run out */
+  turns: number;
+  /** per status kind, for the status chip ('Bleeding: 6 over 3 turns') */
+  parts: { kind: StatusKind; damage: number; turns: number }[];
+}
+
+/**
+ * Damage the current damage-over-time statuses will still deal (#2589 item 2), worked out by running tickStatuses on a
+ * copy, so the forecast always matches the real tick (bleeding fades, water washes off burning and ooze).
+ */
+export function forecastStatusDamage(list: StatusEffect[], standingInWater = false): DotForecast {
+  const dotKinds: StatusKind[] = ['poison', 'burning', 'bleeding', 'corrosion'];
+  const parts: DotForecast['parts'] = [];
+  let total = 0;
+  let turns = 0;
+  for (const kind of dotKinds) {
+    const s = list.find((x) => x.kind === kind && x.duration > 0);
+    if (!s) continue;
+    const copy: StatusEffect[] = [{ ...s }];
+    let dmg = 0;
+    let t = 0;
+    while (copy.length && t < 60) {
+      dmg += tickStatuses(copy, standingInWater && t === 0, 1).damage;
+      t++;
+    }
+    if (dmg > 0) {
+      parts.push({ kind, damage: dmg, turns: t });
+      total += dmg;
+      turns = Math.max(turns, t);
+    }
+  }
+  return { total, turns, parts };
+}

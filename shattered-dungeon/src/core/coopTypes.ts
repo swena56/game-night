@@ -22,6 +22,8 @@ export interface CoopRoomSettings {
   turnTimerSec: number;     // 0 = disabled, otherwise e.g. 20s
   isPublic: boolean;
   roomName: string;
+  /** Boss Rush for the party (#2589 item 6): the five bosses back to back, everyone drafts 1 of 3 before each. */
+  bossRush?: boolean;
 }
 
 export type PlayerCommand =
@@ -46,7 +48,11 @@ export type PlayerCommand =
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: 'hearty_meal' | 'arms_mastery' | 'iron_will' }
-  | { type: 'switch_class'; heroClass: HeroClass };
+  | { type: 'switch_class'; heroClass: HeroClass }
+  /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
+  | { type: 'kick'; tx: number; ty: number }
+  /** Take one item from your Boss Rush draft (#2589 item 6). */
+  | { type: 'rush_pick'; templateId: string };
 
 export interface ActionIntent {
   heroId: string;
@@ -67,6 +73,8 @@ export interface CoopHero extends Hero {
   bleedoutTurns: number;
   connected: boolean;
   readyForStairs: boolean;
+  /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
+  stairsChoice?: 'calm' | 'perilous';
   isBot?: boolean;
 }
 
@@ -119,6 +127,8 @@ export interface CoopGameState {
   causeOfDeath: string;
   score: number;
   discoveredEnemies: EnemyKind[];
+  /** Party Boss Rush (#2589 item 6): stage 0-4 and each hero's open draft (empty once picked). */
+  rush?: { stage: number; drafts: Record<string, string[]> };
 }
 
 export interface LobbyPlayer {

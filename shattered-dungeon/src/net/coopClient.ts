@@ -137,6 +137,7 @@ export class CoopClient {
     seed: string;
     difficulty: 'normal' | 'hard';
     maxDepth: number;
+    bossRush?: boolean;
     roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
     myPlayerId: string;
     myName: string;
