@@ -688,7 +688,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 4,
     value: 50,
     color: '#8b5a2b',
-    description: 'Tanned hide armor providing solid early-dungeon defense. Evasive: light enough to slip blows.',
+    description: 'Soft tanned hide. Light-footed: your steps make no noise.',
   },
   mail_armor: {
     templateId: 'mail_armor',
@@ -701,7 +701,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 6,
     value: 95,
     color: '#9aa7b8',
-    description: 'Interlocking steel rings that turn aside claws and blades. Braced: every hit is blunted a little.',
+    description: 'Interlocking steel rings that turn aside claws and blades. Heavy: blocks a steadier amount every hit.',
   },
   scale_armor: {
     templateId: 'scale_armor',
@@ -714,7 +714,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 8,
     value: 150,
     color: '#64748b',
-    description: 'Overlapping metal scales offering formidable protection in the Crystal Warren and Gilded Underhold. Braced: every hit is blunted a little.',
+    description: 'Overlapping metal scales offering formidable protection in the Crystal Warren and Gilded Underhold. Heavy: blocks a steadier amount every hit.',
   },
   plate_armor: {
     templateId: 'plate_armor',
@@ -727,7 +727,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 10,
     value: 220,
     color: '#e2e8f0',
-    description: 'Full forged dwarven steel plate — the heaviest armor in the dungeon. Braced: every hit is blunted a little.',
+    description: 'Full forged dwarven steel plate — the heaviest armor in the dungeon. Heavy: blocks a steadier amount every hit.',
   },
   hide_wraps: {
     templateId: 'hide_wraps',
@@ -740,7 +740,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 2,
     value: 25,
     color: '#7c5a3a',
-    description: 'Strips of rough hide bound tight. Barbed: melee attackers may snag themselves and bleed.',
+    description: 'Strips of rough hide bound tight. Thorns: melee attackers may snag themselves and bleed.',
   },
   studded_jack: {
     templateId: 'studded_jack',
@@ -753,7 +753,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 4,
     value: 55,
     color: '#6b4f2f',
-    description: 'A leather coat set with iron studs. Barbed: melee attackers may snag themselves and bleed.',
+    description: 'A leather coat set with iron studs. Thorns: melee attackers may snag themselves and bleed.',
   },
   brigandine: {
     templateId: 'brigandine',
@@ -766,7 +766,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 5,
     value: 100,
     color: '#5b6b7d',
-    description: 'Small plates riveted inside a cloth coat. Evasive: light enough to slip blows.',
+    description: 'Small plates riveted inside a cloth coat. Evasive: the more open ground around you, the easier you slip blows.',
   },
   lamellar_coat: {
     templateId: 'lamellar_coat',
@@ -779,7 +779,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 7,
     value: 155,
     color: '#7a8a9c',
-    description: 'Laced rows of lacquered plates that move with you. Evasive: light enough to slip blows.',
+    description: 'Laced rows of lacquered plates, fired in a kiln. Fireproof: flames never catch; lava hurts half as much.',
   },
   thornplate: {
     templateId: 'thornplate',
@@ -792,7 +792,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxDr: 9,
     value: 230,
     color: '#94a3b8',
-    description: 'Forged plate grown with steel spines. Barbed: melee attackers may snag themselves and bleed.',
+    description: 'Forged plate grown with steel spines. Thorns: melee attackers may snag themselves and bleed.',
   },
   amulet_of_yendor: {
     templateId: 'amulet_of_yendor',
@@ -2841,22 +2841,25 @@ export function getWeaponDamageRange(item: Item): { min: number; max: number } {
 }
 
 /** Armour traits (#2585 item 7): two armours per tier play differently. */
-export type ArmorTrait = 'evasive' | 'braced' | 'barbed';
+export type ArmorTrait = 'lightfoot' | 'evasive' | 'braced' | 'thorns' | 'fireproof';
+/** Light armours trade raw protection for a trick; heavy (braced) ones block steadily. */
 export const ARMOR_TRAITS: Record<string, ArmorTrait> = {
-  leather_armor: 'evasive',
-  brigandine: 'evasive',
-  lamellar_coat: 'evasive',
+  hide_wraps: 'thorns',
+  leather_armor: 'lightfoot',
+  studded_jack: 'thorns',
   mail_armor: 'braced',
+  brigandine: 'evasive',
   scale_armor: 'braced',
+  lamellar_coat: 'fireproof',
   plate_armor: 'braced',
-  hide_wraps: 'barbed',
-  studded_jack: 'barbed',
-  thornplate: 'barbed',
+  thornplate: 'thorns',
 };
 export const ARMOR_TRAIT_INFO: Record<ArmorTrait, { icon: string; label: string; text: string }> = {
-  evasive: { icon: '💨', label: 'Evasive', text: '+1 evasion per tier' },
-  braced: { icon: '🧱', label: 'Braced', text: 'blocks a steadier amount every hit' },
-  barbed: { icon: '🌵', label: 'Barbed', text: 'melee attackers may bleed' },
+  lightfoot: { icon: '🪶', label: 'Light-footed', text: 'your steps make no noise' },
+  evasive: { icon: '💨', label: 'Evasive', text: '+1 evasion for each open tile around you' },
+  braced: { icon: '🧱', label: 'Heavy', text: 'blocks a steadier amount every hit' },
+  thorns: { icon: '🌵', label: 'Thorns', text: 'melee attackers may snag themselves and bleed' },
+  fireproof: { icon: '🔥', label: 'Fireproof', text: 'fire and lava never set you burning; lava hurts half as much' },
 };
 export function getArmorTrait(item: Item | null | undefined): ArmorTrait | undefined {
   return item && item.category === 'armor' ? ARMOR_TRAITS[item.templateId] : undefined;

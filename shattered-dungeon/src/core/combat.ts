@@ -1,4 +1,5 @@
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
+import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange } from './content';
@@ -267,7 +268,7 @@ export function resolveEnemyAttack(
   enemy: Enemy,
   hero: Hero,
   rng: SeededRNG,
-  opts: { isPumpSmash?: boolean; dmgMult?: number } = {}
+  opts: { isPumpSmash?: boolean; dmgMult?: number; floor?: DungeonFloor } = {}
 ): AttackOutcome {
   const isSmash = Boolean(opts.isPumpSmash);
   const acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
@@ -276,8 +277,16 @@ export function resolveEnemyAttack(
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
-  if (getArmorTrait(hero.equipment.armor) === 'evasive') {
-    def += hero.equipment.armor!.tier ?? 1;
+  if (getArmorTrait(hero.equipment.armor) === 'evasive' && opts.floor) {
+    // +1 evasion per open tile around the hero (#2585 item 7): strong in rooms, weak in corridors
+    const f = opts.floor;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const t = f.tiles[(hero.y + dy) * f.width + hero.x + dx];
+        if (t && !isSolid(t.type) && !f.enemies.some((e) => e.hp > 0 && e.x === hero.x + dx && e.y === hero.y + dy)) def += 1;
+      }
+    }
   }
   if (hero.equipment.armor) {
     const req = getItemStrengthReq(hero.equipment.armor);
@@ -343,8 +352,8 @@ export function resolveEnemyAttack(
     applyStatus(enemy.statuses, 'bleeding', 4, 2, 'thorns');
     thornsReflect = true;
   }
-  // Barbed armour trait (#2585 item 7)
-  if (!thornsReflect && getArmorTrait(hero.equipment.armor) === 'barbed' && rng.chance(0.3)) {
+  // Thorns armour trait (#2585 item 7)
+  if (!thornsReflect && getArmorTrait(hero.equipment.armor) === 'thorns' && rng.chance(0.3)) {
     applyStatus(enemy.statuses, 'bleeding', 3, 1 + Math.floor((hero.equipment.armor!.tier ?? 1) / 2), 'barbs');
     thornsReflect = true;
   }

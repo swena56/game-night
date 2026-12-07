@@ -3,6 +3,7 @@ import { getTile, inBounds, isSolid } from './fov';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
+import { getArmorTrait } from './content';
 
 export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
@@ -98,19 +99,20 @@ export function tickEnvironment(
   const heroCell = getTile(floor, hero.x, hero.y);
   if (heroCell) {
     const hasBrimstone = hero.equipment.armor?.glyph === 'brimstone';
+    const fireproof = getArmorTrait(hero.equipment.armor) === 'fireproof'; // #2585 item 7
     const isLev = hasStatus(hero.statuses, 'levitation');
     if (heroCell.fire > 0) {
       if (hasBrimstone) {
         hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 1);
-      } else if (!hasStatus(hero.statuses, 'burning')) {
+      } else if (!fireproof && !hasStatus(hero.statuses, 'burning')) {
         applyStatus(hero.statuses, 'burning', 4, 2, 'fire');
         events.emit({ type: 'status_applied', targetId: hero.id, kind: 'burning', x: hero.x, y: hero.y });
       }
     }
     if (heroCell.type === TileType.Lava && !isLev && !hasBrimstone) {
       const lavaDmg = Math.max(3, Math.round(floor.depth * 0.35));
-      cb.damageHero(lavaDmg, 'molten lava');
-      if (!hasStatus(hero.statuses, 'burning')) {
+      cb.damageHero(fireproof ? Math.ceil(lavaDmg / 2) : lavaDmg, 'molten lava');
+      if (!fireproof && !hasStatus(hero.statuses, 'burning')) {
         applyStatus(hero.statuses, 'burning', 4, 2, 'lava');
       }
     }

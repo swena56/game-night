@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as ai from '../src/core/ai';
 import { GameEngine } from '../src/core/engine';
 import { hasLineOfSight } from '../src/core/fov';
 import * as combat from '../src/core/combat';
@@ -328,7 +329,7 @@ describe('Feedback #2585 item 7: armour traits', () => {
     }
   });
 
-  it('braced armour blocks a minimum; evasive armour dodges more', async () => {
+  it('heavy armour blocks a steady amount; evasive armour dodges more in the open', async () => {
     const { getArmorDrRange } = await import('../src/core/content');
     expect(getArmorDrRange(createItemFromTemplate('plate_armor', 'p')).min).toBeGreaterThan(0);
     expect(getArmorDrRange(createItemFromTemplate('thornplate', 't')).min).toBe(0);
@@ -339,11 +340,26 @@ describe('Feedback #2585 item 7: armour traits', () => {
       h.equipment.armor = createItemFromTemplate(tid, 'a', { identified: true });
       const rat = createEnemyFromTemplate('rat', 'r', cx + 1, cy);
       let n = 0;
-      const { resolveEnemyAttack } = combat;
       const rng = (eng as unknown as { rng: import('../src/core/rng').SeededRNG }).rng;
-      for (let i = 0; i < 400; i++) if (resolveEnemyAttack(rat, h, rng).hit) n++;
+      for (let i = 0; i < 400; i++) if (combat.resolveEnemyAttack(rat, h, rng, { floor: eng.getFloor() }).hit) n++;
       return n;
     };
-    expect(hits('lamellar_coat')).toBeLessThan(hits('scale_armor'));
+    expect(hits('brigandine')).toBeLessThan(hits('mail_armor'));
+  });
+
+  it('light-footed armour walks silently; fireproof armour never catches fire', () => {
+    const { eng, cx, cy, at } = openRoom('LIGHT-2585');
+    const h = eng.state.hero;
+    h.strength = 20;
+    h.equipment.armor = createItemFromTemplate('leather_armor', 'l', { identified: true });
+    // footstep noise only travels when the armour isn't light-footed
+    const spy = vi.spyOn(ai, 'propagateNoise');
+    for (let i = 0; i < 6; i++) eng.moveOrAct(0, i % 2 ? 1 : -1);
+    expect(spy.mock.calls.filter((c) => (c[3] as number) > 0).length).toBe(0);
+    spy.mockRestore();
+    h.equipment.armor = createItemFromTemplate('lamellar_coat', 'f', { identified: true });
+    at(h.x, h.y).fire = 5;
+    eng.waitTurn();
+    expect(h.statuses.some((s) => s.kind === 'burning')).toBe(false);
   });
 });

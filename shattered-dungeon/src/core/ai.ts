@@ -506,7 +506,7 @@ export function runEnemyTurn(
       releaseGas(floor, enemy.x, enemy.y, 2, 6);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
-      const outcome = resolveEnemyAttack(enemy, hero, rng, { isPumpSmash: true, dmgMult });
+      const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, isPumpSmash: true, dmgMult });
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
@@ -606,7 +606,7 @@ export function runEnemyTurn(
             color: '#39ff14',
             style: 'corruption',
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, { dmgMult: dmgMult * 0.85 });
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult: dmgMult * 0.85 });
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -663,7 +663,7 @@ export function runEnemyTurn(
             color: boltColor,
             style: boltStyle,
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, {
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
           if (outcome.hit && outcome.damage > 0) {
@@ -712,7 +712,7 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
 
-    const outcome = resolveEnemyAttack(enemy, hero, rng, { dmgMult });
+    const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult });
     events.emit({
       type: 'attack',
       attackerId: enemy.id,

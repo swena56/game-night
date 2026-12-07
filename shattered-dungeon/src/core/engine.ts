@@ -21,6 +21,7 @@ import {
   CHALLENGE_DEFS,
   createEnemyFromTemplate,
   createItemFromTemplate,
+  getArmorTrait,
   createScaledMimic,
   FLOOR_MODIFIER_META,
   generateAliases,
@@ -840,10 +841,12 @@ export class GameEngine {
       let stepNoise = 2;
       if (hero.sneaking) {
         stepNoise = 0;
-      } else if (hero.heroClass === 'rogue' || hero.equipment.armor?.glyph === 'camouflage') {
-        stepNoise = 1;
       } else if (hero.equipment.armor && (hero.equipment.armor.strReq ?? 10) > getEffectiveStrength(hero)) {
         stepNoise = 3;
+      } else if (getArmorTrait(hero.equipment.armor) === 'lightfoot') {
+        stepNoise = 0; // light-footed armour (#2585 item 7)
+      } else if (hero.heroClass === 'rogue' || hero.equipment.armor?.glyph === 'camouflage') {
+        stepNoise = 1;
       }
       if (stepNoise > 0) {
         propagateNoise(floor, nx, ny, stepNoise, this.events);
