@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { hasLineOfSight } from '../src/core/fov';
-import { TileType, type HeroClass } from '../src/core/types';
+import { TileType, type EnemyKind, type HeroClass } from '../src/core/types';
+import { createEnemyFromTemplate, ENEMY_TEMPLATES } from '../src/core/content';
 
 /** An engine whose hero stands in the middle of an empty 11x11 room, with no enemies around. */
 function openRoom(seed: string, heroClass: HeroClass = 'warrior') {
@@ -132,5 +133,123 @@ describe('Feedback #2585: search, doors, danger confirms', () => {
     const again = reloaded.state.hero.inventory.find((i) => i.id === food.id)!;
     expect(again.name).not.toBe('Mystery Meat');
     expect(again.templateId).toBe(food.templateId);
+  });
+
+  // ---- #2585 item 3: new positional roles ----
+  const spawn = (eng: GameEngine, kind: EnemyKind, x: number, y: number) => {
+    const e = createEnemyFromTemplate(kind, `t_${kind}_${x}_${y}`, x, y);
+    e.aiState = 'hunting';
+    e.alerted = true;
+    e.targetX = eng.state.hero.x;
+    e.targetY = eng.state.hero.y;
+    eng.getFloor().enemies.push(e);
+    (eng as unknown as { scheduler: { add(id: string, t: number): void } }).scheduler.add(e.id, eng.state.time + 0.5);
+    return e;
+  };
+  const tank = (eng: GameEngine) => {
+    const h = eng.state.hero;
+    h.maxHp = h.hp = 5000;
+  };
+
+  it('Gaol Bulwark: blows from the front lose most of their damage; from behind they land in full', () => {
+    const { eng, cx, cy } = openRoom('BULWARK-2585');
+    tank(eng);
+    eng.state.hero.equipment.weapon!.minDmg = 12;
+    const front = spawn(eng, 'gaol_bulwark', cx + 1, cy);
+    front.maxHp = front.hp = 100000;
+    front.defenseSkill = 0;
+    let frontDmg = 0;
+    for (let i = 0; i < 40; i++) {
+      front.facingX = -1;
+      front.facingY = 0;
+      front.guardDown = false;
+      const before = front.hp;
+      eng.moveOrAct(1, 0);
+      frontDmg += before - front.hp;
+    }
+    front.hp = 0;
+    eng.getFloor().enemies = [];
+    const back = spawn(eng, 'gaol_bulwark', cx + 1, cy);
+    back.maxHp = back.hp = 100000;
+    back.defenseSkill = 0;
+    let backDmg = 0;
+    for (let i = 0; i < 40; i++) {
+      back.facingX = 1; // facing away from the hero
+      back.facingY = 0;
+      back.guardDown = false;
+      const before = back.hp;
+      eng.moveOrAct(1, 0);
+      backDmg += before - back.hp;
+    }
+    expect(backDmg).toBeGreaterThan(0);
+    expect(frontDmg).toBeLessThan(backDmg * 0.25);
+  });
+
+  it('Gaol Bulwark: stepping round its flank makes it spend a turn turning, with its guard down', () => {
+    const { eng, cx, cy } = openRoom('BULWARK-TURN');
+    tank(eng);
+    const b = spawn(eng, 'gaol_bulwark', cx + 1, cy);
+    b.facingX = 1;
+    b.facingY = 0; // you are behind it
+    eng.waitTurn();
+    eng.waitTurn();
+    expect(b.facingX).toBe(-1);
+  });
+
+  it('Silt Lurker: erupts right beside you from a distance', () => {
+    const { eng, cx, cy } = openRoom('LURKER-2585');
+    tank(eng);
+    const l = spawn(eng, 'silt_lurker', cx + 4, cy);
+    let adjacentAt = -1;
+    for (let i = 0; i < 6 && adjacentAt < 0; i++) {
+      eng.waitTurn();
+      if (Math.max(Math.abs(l.x - cx), Math.abs(l.y - cy)) <= 1) adjacentAt = i;
+    }
+    expect(adjacentAt).toBeGreaterThanOrEqual(0);
+  });
+
+  it('Chain Binder: its chains root you so a step fails', () => {
+    const { eng, cx, cy } = openRoom('BINDER-2585');
+    tank(eng);
+    const c = spawn(eng, 'chain_binder', cx + 4, cy);
+    c.attackSkill = 1000;
+    for (let i = 0; i < 8 && !eng.state.hero.statuses.some((s) => s.kind === 'rooted'); i++) eng.waitTurn();
+    expect(eng.state.hero.statuses.some((s) => s.kind === 'rooted')).toBe(true);
+    const x0 = eng.state.hero.x;
+    eng.moveOrAct(-1, 0);
+    expect(eng.state.hero.x).toBe(x0);
+  });
+
+  it('Shard Caller: summons mites that crumble when it dies', () => {
+    const { eng, cx, cy } = openRoom('CALLER-2585');
+    tank(eng);
+    const caller = spawn(eng, 'shard_caller', cx + 5, cy);
+    for (let i = 0; i < 4; i++) eng.waitTurn();
+    const mites = () => eng.getFloor().enemies.filter((e) => e.summonerId === caller.id && e.hp > 0);
+    expect(mites().length).toBeGreaterThan(0);
+    // the mites take turns (they were scheduled)
+    const m = mites()[0];
+    const start = `${m.x},${m.y}`;
+    for (let i = 0; i < 3; i++) eng.waitTurn();
+    expect(`${m.x},${m.y}` !== start || Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= 1).toBe(true);
+    // kill the caller with a thrown stone's worth of damage applied directly
+    caller.hp = 1;
+    (eng as unknown as { applyDamageToEnemy(e: unknown, n: number, s: string, m: boolean): void }).applyDamageToEnemy(caller, 5, 'test', false);
+    expect(mites().length).toBe(0);
+  });
+
+  it('Gilded Chaplain: heals a wounded foe beside it', () => {
+    const { eng, cx, cy } = openRoom('CHAPLAIN-2585');
+    tank(eng);
+    const brute = spawn(eng, 'skeleton', cx + 3, cy);
+    brute.hp = Math.round(brute.maxHp * 0.3);
+    spawn(eng, 'gilded_chaplain', cx + 4, cy + 1);
+    const hp0 = brute.hp;
+    for (let i = 0; i < 3; i++) eng.waitTurn();
+    expect(brute.hp).toBeGreaterThan(hp0);
+  });
+
+  it('roster: at least 35 enemy kinds', () => {
+    expect(Object.keys(ENEMY_TEMPLATES).length).toBeGreaterThanOrEqual(35);
   });
 });

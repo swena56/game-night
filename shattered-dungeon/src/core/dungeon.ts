@@ -1167,30 +1167,40 @@ function generateStandardFloor(
         : localDepth === 2
           ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
           : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }],
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }],
     prison: [
       { item: 'skeleton', weight: 5 },
       { item: 'thief', weight: 4 },
       { item: 'dm100', weight: 3 },
       { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
+      { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
     ],
     caves: [
       { item: 'bat', weight: 5 },
       { item: 'brute', weight: 4 },
       { item: 'shaman', weight: 4 },
       { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
+      { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'chain_binder', weight: 1 },
     ],
     metropolis: [
       { item: 'dwarf_ghoul', weight: 5 },
       { item: 'dwarf_warlock', weight: 4 },
       { item: 'monk_enemy', weight: 4 },
       { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'gaol_bulwark', weight: 1 },
     ],
     halls: [
       { item: 'succubus', weight: 5 },
       { item: 'evil_eye', weight: 4 },
       { item: 'scorpio', weight: 4 },
+      // rare deeper variants of earlier roles (scaled up below)
+      { item: 'gaol_bulwark', weight: 1 },
+      { item: 'gilded_chaplain', weight: 1 },
+      { item: 'shard_caller', weight: 1 },
     ],
   };
 
@@ -1217,6 +1227,7 @@ function generateStandardFloor(
       const kind = rng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
       enemy.aiState = rng.chance(0.45) ? 'sleeping' : 'wandering';
+      scaleRoleVariant(enemy, depth);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
       if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
         applyEliteAffix(enemy, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
@@ -1704,4 +1715,30 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
   }
 
   return { valid: true };
+}
+
+/** Home depth of each positional role (#2585 item 3); deeper spawns come back as tougher rare variants. */
+const ROLE_HOME_DEPTH: Partial<Record<EnemyKind, number>> = {
+  silt_lurker: 4,
+  gaol_bulwark: 8,
+  chain_binder: 8,
+  shard_caller: 13,
+  gilded_chaplain: 18,
+};
+
+/** Scale a positional-role enemy met below its home region: +5% stats per floor deeper, with an 'Elder' prefix. */
+export function scaleRoleVariant(enemy: Enemy, depth: number): void {
+  const home = ROLE_HOME_DEPTH[enemy.kind];
+  if (!home || depth - home < 5) return;
+  const k = 1 + (depth - home) * 0.05;
+  enemy.maxHp = Math.round(enemy.maxHp * k);
+  enemy.hp = enemy.maxHp;
+  enemy.minDmg = Math.round(enemy.minDmg * k);
+  enemy.maxDmg = Math.round(enemy.maxDmg * k);
+  enemy.attackSkill = Math.round(enemy.attackSkill * k);
+  enemy.defenseSkill = Math.round(enemy.defenseSkill * k);
+  enemy.dr = Math.round(enemy.dr * k);
+  enemy.exp = Math.round(enemy.exp * k);
+  enemy.maxLvl += depth - home;
+  if (!enemy.name.startsWith('Elder ')) enemy.name = `Elder ${enemy.name}`;
 }

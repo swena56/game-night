@@ -615,6 +615,47 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     wingR.position.x = 0.28;
     wingR.rotation.y = -0.35;
     body.add(torso, head, hornL, hornR, wingL, wingR);
+  } else if (enemy.kind === 'gaol_bulwark') {
+    // Gaol Bulwark (#2585): squat plated body behind a full tower shield on its front (+z)
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.35 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.32), mainMat);
+    torso.position.set(0, 0.38, -0.04);
+    const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.24, 8), steelMat);
+    helm.position.set(0, 0.76, -0.04);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.78, 0.07), steelMat);
+    shield.position.set(0, 0.45, 0.24);
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), accentMat);
+    boss.rotation.x = Math.PI / 2;
+    boss.position.set(0, 0.5, 0.29);
+    body.add(torso, helm, shield, boss);
+  } else if (enemy.kind === 'shard_caller' || enemy.kind === 'gilded_chaplain') {
+    // Robed casters (#2585): tall robe, hood, and a glowing focus (crystal for the caller, gilded lamp for the chaplain)
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.72, 8), mainMat);
+    robe.position.set(0, 0.36, 0);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mainMat);
+    hood.position.set(0, 0.8, 0);
+    const focus = new THREE.Mesh(
+      enemy.kind === 'shard_caller' ? new THREE.OctahedronGeometry(0.1, 0) : new THREE.SphereGeometry(0.08, 10, 8),
+      new THREE.MeshStandardMaterial({ color: enemy.accentColor, emissive: new THREE.Color(enemy.accentColor), emissiveIntensity: 1.1 })
+    );
+    focus.position.set(0.2, 0.68, 0.14);
+    body.add(robe, hood, focus);
+  } else if (enemy.kind === 'chain_binder') {
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.26), mainMat);
+    torso.position.set(0, 0.4, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), mainMat);
+    head.position.set(0, 0.78, 0);
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.035, 6, 14), accentMat);
+    coil.position.set(0.26, 0.4, 0.06);
+    coil.rotation.y = Math.PI / 2;
+    body.add(torso, head, coil);
+  } else if (enemy.kind === 'silt_lurker') {
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mainMat);
+    mound.scale.set(1.15, 0.6, 1.15);
+    const maw = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 6), accentMat);
+    maw.position.set(0, 0.2, 0.22);
+    maw.rotation.x = Math.PI / 2;
+    body.add(mound, maw);
   } else if (enemy.kind === 'bat') {
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), mainMat);
     core.position.set(0, 0.55, 0);

@@ -2122,6 +2122,8 @@ export class DungeonRenderer {
 
       const cell = floor.tiles[e.y * floor.width + e.x];
       vis.root.visible = Boolean(cell?.visible);
+      // Shield-bearers turn their model with their shield, not just with their steps (#2585)
+      vis.root.userData.facing = e.facingX !== undefined || e.facingY !== undefined ? { x: e.facingX ?? 0, y: e.facingY ?? 0 } : null;
 
       // Update HP bar
       if (vis.hpBarBg && vis.hpBarFill) {
@@ -2337,7 +2339,13 @@ export class DungeonRenderer {
       pos.curX += dx * lerpSpeed;
       pos.curZ += dz * lerpSpeed;
 
-      if (Math.hypot(dx, dz) > 0.02) {
+      const facing = vis.root.userData.facing as { x: number; y: number } | null | undefined;
+      if (facing && (facing.x || facing.y)) {
+        const want = Math.atan2(facing.x, facing.y);
+        let d = want - vis.body.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        vis.body.rotation.y += d * Math.min(1, dt * 10);
+      } else if (Math.hypot(dx, dz) > 0.02) {
         vis.body.rotation.y = Math.atan2(dx, dz);
       }
 

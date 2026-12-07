@@ -220,6 +220,12 @@ export type EnemyKind =
   | 'scorpio'
   | 'burning_fist'
   | 'yog_dzewa'
+  // Positional roles added in #2585 item 3 (a few return deeper as rare variants)
+  | 'silt_lurker'
+  | 'gaol_bulwark'
+  | 'chain_binder'
+  | 'shard_caller'
+  | 'gilded_chaplain'
   // Special
   | 'mimic'
   | 'arcane_ward';
@@ -305,6 +311,13 @@ export interface Enemy {
   pumpedUp: number;        // Mire Sovereign: 0 = normal, 1..2 = charging AoE smash
   oozeCooldown: number;
   splitCount?: number;     // Swarm of Flies
+  /** Gaol Bulwark: the way its tower shield faces (unit steps); hits from the 3 front tiles are mostly blocked. */
+  facingX?: number;
+  facingY?: number;
+  /** Gaol Bulwark: true after it spent its turn turning to face you, until its next action. */
+  guardDown?: boolean;
+  /** Shard Caller minions: the caller's id (they crumble when it dies). */
+  summonerId?: string;
   color: string;
   accentColor: string;
   scale: number;

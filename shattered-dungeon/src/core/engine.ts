@@ -49,7 +49,7 @@ import {
   triggerTrap,
   type EnvDamageCallback,
 } from './environment';
-import { getEnemyIntentLabel, propagateNoise, runEnemyTurn } from './ai';
+import { getEnemyIntentLabel, isShieldFacing, propagateNoise, runEnemyTurn } from './ai';
 
 const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
@@ -694,6 +694,13 @@ export class GameEngine {
       if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) {
         return false;
       }
+    }
+
+    // Rooted (Chain Binder chains): you can still fight, but a step only strains against the bind
+    if (hasStatus(hero.statuses, 'rooted')) {
+      this.addLog('You strain against the bind but cannot move!', 'danger');
+      this.finishHeroAction(1);
+      return true;
     }
 
     // Danger confirm (#2585 item 5): the first step onto a revealed trap or lava only warns; the same step again goes
@@ -1762,7 +1769,7 @@ export class GameEngine {
         y: hitEnemy.y,
       });
       if (outcome.hit) {
-        this.applyDamageToEnemy(hitEnemy, outcome.damage, single.name, false);
+        this.applyDamageToEnemy(hitEnemy, this.shieldBlock(hitEnemy, outcome.damage), single.name, false);
         if (single.templateId === 'throwing_bola' && hitEnemy.hp > 0) {
           applyStatus(hitEnemy.statuses, 'rooted', 3, 1, 'bola');
           this.addLog(`🕸️ Your Weighted Bola tangles ${hitEnemy.name}, rooting them in place!`, 'combat');
@@ -2566,7 +2573,7 @@ export class GameEngine {
         });
         hero.damageDealt += dmg;
         const wasAlive = targetEnemy.hp > 0;
-        this.applyDamageToEnemy(targetEnemy, dmg, item.name, false);
+        this.applyDamageToEnemy(targetEnemy, this.shieldBlock(targetEnemy, dmg), item.name, false);
         if (wasAlive && targetEnemy.hp <= 0 && !isBow && activeSynergies.some((s) => s.id === 'arcane_conduit') && this.rng.chance(0.25)) {
           item.charges = Math.min(item.maxCharges ?? 3, (item.charges ?? 0) + 1);
           this.addLog('✨ Arcane Conduit refunds 1 wand charge!', 'positive');
@@ -2631,7 +2638,7 @@ export class GameEngine {
         y: target.y,
       });
       hero.damageDealt += dmg;
-      this.applyDamageToEnemy(target, dmg, `${weapon?.name ?? 'Weapon'} (${art.name})`, true);
+      this.applyDamageToEnemy(target, this.shieldBlock(target, dmg), `${weapon?.name ?? 'Weapon'} (${art.name})`, true);
       return dmg;
     };
 
@@ -3152,7 +3159,7 @@ export class GameEngine {
       if (hero.subclass === 'paladin') {
         hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 2);
       }
-      this.applyDamageToEnemy(enemy, outcome.damage, hero.equipment.weapon?.name ?? 'fists', true);
+      this.applyDamageToEnemy(enemy, this.shieldBlock(enemy, outcome.damage), hero.equipment.weapon?.name ?? 'fists', true);
       const tags = [outcome.surprise ? 'surprise!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
       this.addLog(
         `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
@@ -3169,6 +3176,17 @@ export class GameEngine {
 
     this.finishHeroAction(getHeroAttackDelay(hero));
     return true;
+  }
+
+  /**
+   * Gaol Bulwark tower shield (#2585 item 3): the hero's hits from the 3 tiles it faces lose 80%, unless its guard is
+   * down (it just spent a turn turning). Explosions, fire, poison and allies on its flanks go around the shield.
+   */
+  private shieldBlock(enemy: Enemy, amount: number): number {
+    if (amount <= 0 || !isShieldFacing(enemy, this.state.hero.x, this.state.hero.y)) return amount;
+    const kept = Math.max(0, Math.floor(amount * 0.2));
+    this.addLog(`🛡️ ${enemy.name}'s tower shield blocks ${amount - kept} damage. Step around it!`, 'info');
+    return kept;
   }
 
   private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
@@ -3252,6 +3270,16 @@ export class GameEngine {
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
     hero.kills++;
     this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+    // A Shard Caller's mites crumble with it (#2585 item 3)
+    const mites = floor.enemies.filter((e) => e.summonerId === enemy.id);
+    if (mites.length > 0) {
+      for (const m of mites) {
+        this.scheduler.remove(m.id);
+        this.events.emit({ type: 'death', actorId: m.id, x: m.x, y: m.y, isHero: false, isBoss: false });
+      }
+      floor.enemies = floor.enemies.filter((e) => e.summonerId !== enemy.id);
+      this.addLog(`The crystal mites shatter as ${enemy.name} falls!`, 'positive');
+    }
 
     // Award EXP if hero is not overleveled
     if (hero.level <= enemy.maxLvl) {
@@ -3477,12 +3505,19 @@ export class GameEngine {
       }
 
       const asc = this.state.config.ascensionLevel ?? 0;
+      const countBefore = floor.enemies.length;
       const res = runEnemyTurn(enemy, floor, hero, this.rng, this.events, this.makeEnvCallbacks(), {
         enemyDmgMult: asc >= 5 ? 1.15 : 1.0,
         phaseThreshold: asc >= 4 ? 0.6 : 0.5,
         allocId: () => this.allocId(),
       });
       this.scheduler.spend(enemy.id, res.timeSpent);
+      // Foes the AI summoned this turn (crystal mites, boss retainers) join the turn order
+      if (floor.enemies.length !== countBefore) {
+        for (const e of floor.enemies) {
+          if (e.hp > 0 && !this.scheduler.has(e.id)) this.scheduler.add(e.id, this.state.time + 1);
+        }
+      }
     }
 
     // World ticks for each full turn unit elapsed

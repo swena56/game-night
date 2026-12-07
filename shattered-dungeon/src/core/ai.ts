@@ -536,6 +536,12 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
+  // Positional roles (#2585 item 3): bulwark facing, burrower, summoner, healer
+  if (!hasStatus(enemy.statuses, 'charm')) {
+    const roleRes = runPositionalRole(enemy, floor, hero, rng, events, cb, opts, canSeeHero, dist);
+    if (roleRes) return roleRes;
+  }
+
   // Fleeing behavior (Terror, cowardice, or Scorpio kiting)
   if (enemy.aiState === 'fleeing') {
     return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
@@ -666,6 +672,9 @@ export function runEnemyTurn(
               applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
             } else if (enemy.kind === 'scorpio') {
               applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
+            } else if (enemy.kind === 'chain_binder') {
+              applyStatus(hero.statuses, 'rooted', 2, 1, enemy.name);
+              cb.addLog(`${enemy.name}'s chain wraps your legs: you're rooted for 2 turns!`, 'danger');
             }
             cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');
           } else {
@@ -821,6 +830,7 @@ function getEnemyProjectileStyle(kind: Enemy['kind']): {
   if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'corruption' };
   if (kind === 'tengu') return { color: '#f97316', style: 'fire' };
   if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
+  if (kind === 'chain_binder') return { color: '#a1a1aa', style: 'bolt' };
   return { color: '#fbbf24', style: 'bolt' };
 }
 
@@ -898,6 +908,152 @@ function tryRangedKiteStep(
   }
   if (!best) return null;
   return stepEnemy(enemy, best.x, best.y, floor, hero, rng, events, cb);
+}
+
+/**
+ * Gaol Bulwark (#2585 item 3): is a blow from (fromX, fromY) coming at the shield? The shield covers the 3 tiles in
+ * front (within 45° of where it faces) while its guard is up.
+ */
+export function isShieldFacing(enemy: Enemy, fromX: number, fromY: number): boolean {
+  if (enemy.kind !== 'gaol_bulwark' || enemy.guardDown || enemy.hp <= 0) return false;
+  if (hasStatus(enemy.statuses, 'paralysis')) return false;
+  const fx = enemy.facingX ?? 0;
+  const fy = enemy.facingY ?? 0;
+  const dx = fromX - enemy.x;
+  const dy = fromY - enemy.y;
+  if ((!fx && !fy) || (!dx && !dy)) return false;
+  const dot = (fx * dx + fy * dy) / (Math.hypot(fx, fy) * Math.hypot(dx, dy));
+  return dot >= 0.7;
+}
+
+function freeTilesAround(floor: DungeonFloor, hero: Hero, cx: number, cy: number, ignoreId: string): { x: number; y: number }[] {
+  const occupied = buildOccupiedSet(floor, hero, ignoreId);
+  const out: { x: number; y: number }[] = [];
+  for (const d of DIRS_8) {
+    const x = cx + d.dx;
+    const y = cy + d.dy;
+    const c = getTile(floor, x, y);
+    if (!c || !isPassable(c.type, false) || occupied.has(y * floor.width + x)) continue;
+    if (c.type === TileType.Lava || c.type === TileType.TrapRevealed || c.fire > 0) continue;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+/** Species moves for the positional roles; returns null when the enemy should take its normal turn. */
+function runPositionalRole(
+  enemy: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback,
+  opts: EnemyTurnOptions,
+  canSeeHero: boolean,
+  dist: number
+): EnemyTurnResult | null {
+  switch (enemy.kind) {
+    case 'gaol_bulwark': {
+      enemy.guardDown = false;
+      if (!canSeeHero) return null;
+      const sx = Math.sign(hero.x - enemy.x);
+      const sy = Math.sign(hero.y - enemy.y);
+      if (dist > 1 || enemy.facingX === undefined) {
+        // marching toward you, shield first
+        enemy.facingX = sx;
+        enemy.facingY = sy;
+        return null;
+      }
+      if (!isShieldFacing(enemy, hero.x, hero.y)) {
+        // you slipped round its flank: turning the heavy shield takes its whole turn and leaves it open
+        enemy.facingX = sx;
+        enemy.facingY = sy;
+        enemy.guardDown = true;
+        cb.addLog(`${enemy.name} hauls its shield round to face you. Its guard is down!`, 'positive');
+        return { timeSpent: 1 };
+      }
+      return null;
+    }
+    case 'silt_lurker': {
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (!canSeeHero || dist < 2 || dist > 6 || enemy.oozeCooldown > 0 || hasStatus(enemy.statuses, 'rooted')) return null;
+      if (!rng.chance(0.6)) return null;
+      const spots = freeTilesAround(floor, hero, hero.x, hero.y, enemy.id);
+      if (spots.length === 0) return null;
+      const dst = rng.pick(spots);
+      const fromX = enemy.x;
+      const fromY = enemy.y;
+      enemy.x = dst.x;
+      enemy.y = dst.y;
+      enemy.oozeCooldown = 5;
+      events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: dst.x, toY: dst.y });
+      cb.addLog(`${enemy.name} burrows through the silt and erupts right beside you!`, 'danger');
+      return { timeSpent: 1 };
+    }
+    case 'shard_caller': {
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (!canSeeHero) return null;
+      const mites = floor.enemies.filter((e) => e.hp > 0 && e.summonerId === enemy.id).length;
+      if (enemy.oozeCooldown <= 0 && mites < 4 && dist <= 7) {
+        const spots = rng.shuffle(freeTilesAround(floor, hero, enemy.x, enemy.y, enemy.id)).slice(0, mites <= 2 ? 2 : 1);
+        if (spots.length > 0) {
+          const alloc = opts.allocId ?? (() => `mite_${Math.floor(rng.next() * 1e9)}`);
+          for (const p of spots) {
+            const mite = createEnemyFromTemplate('bat', alloc(), p.x, p.y);
+            mite.name = 'Crystal Mite';
+            mite.maxHp = mite.hp = Math.max(6, Math.round(mite.maxHp * 0.4));
+            mite.exp = 0;
+            mite.color = '#67e8f9';
+            mite.summonerId = enemy.id;
+            mite.aiState = 'hunting';
+            mite.alerted = true;
+            mite.targetX = hero.x;
+            mite.targetY = hero.y;
+            floor.enemies.push(mite);
+          }
+          enemy.oozeCooldown = 5;
+          events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#67e8f9' });
+          cb.addLog(`${enemy.name} sings a crystal note: ${spots.length} mite${spots.length > 1 ? 's' : ''} crack out of the walls!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      // hang back behind the swarm
+      if (dist <= 3) return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      return null;
+    }
+    case 'gilded_chaplain': {
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const wounded = floor.enemies
+          .filter(
+            (e) =>
+              e.id !== enemy.id &&
+              e.hp > 0 &&
+              !e.isAlly &&
+              e.hp < e.maxHp * 0.65 &&
+              chebyshev(e.x, e.y, enemy.x, enemy.y) <= 4 &&
+              hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 4)
+          )
+          .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+        if (wounded) {
+          const amount = Math.max(4, Math.round(wounded.maxHp * 0.3));
+          wounded.hp = Math.min(wounded.maxHp, wounded.hp + amount);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: wounded.x, toY: wounded.y, color: '#fde68a', style: 'magic' });
+          events.emit({ type: 'heal', targetId: wounded.id, amount, x: wounded.x, y: wounded.y });
+          cb.addLog(`${enemy.name} mends ${wounded.name} for ${amount} HP. Focus the chaplain!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      // stays a step behind the front line
+      if (canSeeHero && dist === 1 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 1) && rng.chance(0.5)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
 }
 
 function buildOccupiedSet(floor: DungeonFloor, hero: Hero, ignoreId: string): Set<number> {
@@ -989,6 +1145,7 @@ const RANGED_KINDS = new Set<Enemy['kind']>([
   'shaman',
   'dwarf_warlock',
   'scorpio',
+  'chain_binder',
   'tengu',
   'evil_eye',
   'yog_dzewa',
