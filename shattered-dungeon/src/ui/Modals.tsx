@@ -1205,7 +1205,8 @@ export const HeroSelectModal: React.FC<{
     difficulty?: 'normal' | 'hard',
     ascensionLevel?: number,
     maxDepth?: number,
-    heroic?: boolean
+    heroic?: boolean,
+    bossRush?: boolean
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
@@ -1227,6 +1228,7 @@ export const HeroSelectModal: React.FC<{
   // Heroic variants (#2585 item 12): a class's win badge unlocks its harder version
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
+  const [rushOn, setRushOn] = useState(false);
   const maxUnlockedAsc = loadUnlockedAscension();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -1258,7 +1260,7 @@ export const HeroSelectModal: React.FC<{
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, selectedDepth, heroicOn && won);
+                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicOn && won, rushOn);
                   onClose();
                 }}
               >
@@ -1277,6 +1279,12 @@ export const HeroSelectModal: React.FC<{
           <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
           ⚔️ Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
           {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
+        </label>
+
+        {/* Boss Rush (#2585 item 8) */}
+        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
+          <input type="checkbox" checked={rushOn} onChange={(e) => setRushOn(e.target.checked)} />
+          ⚔️ Boss Rush: the five bosses back to back, picking 1 of 3 items before each (~10–15 min). Then pick a class above.
         </label>
 
         {/* Run Length Selector (#2582 item 6) */}

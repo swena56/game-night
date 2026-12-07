@@ -202,6 +202,10 @@ export class GameEngine {
       this.addLog(`Ascension ${asc} active: ${aDef.rule}`, 'boss');
     }
     this.trySpawnBonesOnFloor(floor1);
+    if (config.bossRush && config.maxDepth === 25) {
+      this.state.rush = { stage: 0, draft: this.rollRushDraft(0) };
+      this.addLog('⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.', 'boss');
+    }
     this.syncMeta();
     this.events.emit({
       type: 'region_enter',
@@ -3055,9 +3059,90 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  /** Boss Rush draft pools (#2585 item 8): gear tiers climb with the stage; rings, wands and consumables throughout. */
+  private rollRushDraft(stage: number): string[] {
+    const weapons = [
+      ['spear', 'hand_axe', 'sword', 'mace'],
+      ['sword', 'mace', 'longsword', 'sai'],
+      ['longsword', 'runic_blade', 'sai'],
+      ['runic_blade', 'greatsword', 'war_hammer'],
+      ['greatsword', 'war_hammer'],
+    ][Math.min(4, stage)];
+    const armours = [
+      ['leather_armor', 'studded_jack', 'hide_wraps'],
+      ['mail_armor', 'brigandine', 'studded_jack'],
+      ['mail_armor', 'brigandine', 'scale_armor', 'lamellar_coat'],
+      ['scale_armor', 'lamellar_coat', 'plate_armor'],
+      ['plate_armor', 'thornplate'],
+    ][Math.min(4, stage)];
+    const groups = [weapons, armours, [...ALL_RINGS], [...ALL_WANDS], ['potion_healing', 'scroll_upgrade', 'artifact_chalice', 'artifact_hourglass']];
+    const picks: string[] = [];
+    const order = groups.map((g, i) => ({ g, k: this.rng.next() + (i < 2 ? 0.35 : 0) })).sort((a, b) => b.k - a.k);
+    for (const { g } of order) {
+      if (picks.length >= 3) break;
+      const t = g[Math.floor(this.rng.next() * g.length)];
+      if (ITEM_TEMPLATES[t] && !picks.includes(t)) picks.push(t);
+    }
+    return picks;
+  }
+
+  /** The depth of a Boss Rush stage's boss floor. */
+  private static rushDepth(stage: number): number {
+    return (stage + 1) * 5;
+  }
+
+  /** Take one item from the open Boss Rush draft, then step onto the next boss floor (#2585 item 8). */
+  public pickRushDraft(templateId: string): boolean {
+    const rush = this.state.rush;
+    if (!rush || !rush.draft.includes(templateId) || this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const stage = rush.stage;
+    const t = ITEM_TEMPLATES[templateId];
+    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(3, Math.floor(stage / 2) + 1) : 0;
+    const qty = templateId === 'potion_healing' ? 3 : templateId === 'scroll_upgrade' ? 2 : 1;
+    const item = createItemFromTemplate(templateId, this.allocId(), { identified: true, level, quantity: qty });
+    this.addItemToInventory(item);
+    if (!this.state.identifiedTemplates.includes(templateId)) this.state.identifiedTemplates.push(templateId);
+    if ((t.category === 'weapon' || t.category === 'armor') && (t.strReq ?? 10) <= getEffectiveStrength(hero) + 1) {
+      hero.strength = Math.max(hero.strength, t.strReq ?? 10);
+      this.equipItem(item.id);
+    }
+    this.addLog(`🎁 Drafted ${this.getDisplayName(item)}.`, 'loot');
+    rush.draft = [];
+    // levels to match the boss: 3 / 7 / 11 / 15 / 19, each one a talent pick
+    const target = 3 + stage * 4;
+    while (hero.level < target) {
+      hero.level++;
+      hero.maxHp += 5;
+      hero.attackSkill += 1;
+      hero.defenseSkill += 1;
+      hero.expToNext = 5 + hero.level * 5;
+      hero.talentPoints += 1;
+    }
+    if (hero.talentPoints > 0) hero.pendingLevelUpChoices = this.generateLevelUpChoices();
+    hero.hp = hero.maxHp;
+    this.recalcHeroDerived();
+    const depth = GameEngine.rushDepth(stage);
+    const seedN = (hashSeed(this.state.config.seed) ^ hashSeed(`rush-${depth}`)) >>> 0;
+    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+    this.applyChallengesToFloor(f);
+    this.state.floors[depth] = f;
+    this.state.currentDepth = depth;
+    hero.x = f.entrance.x;
+    hero.y = f.entrance.y;
+    hero.deepestFloor = Math.max(hero.deepestFloor, depth);
+    this.initSchedulerForFloor(f);
+    this.recomputeFOV();
+    this.addLog(`⚔️ Boss ${stage + 1} of 5: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'floor_changed', depth });
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
   /** Endless Depths is offered after a full-length win that didn't ascend (#2585 item 12). */
   public canContinueEndless(): boolean {
-    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless;
+    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush;
   }
 
   /** Carry the run on below the final boss: scaling floors with no end; the run is scored by depth when it ends. */
@@ -3723,6 +3808,19 @@ export class GameEngine {
           : `${enemy.name} is vanquished! The exit to the next region is now unsealed!`,
         'boss'
       );
+      // Boss Rush (#2585 item 8): straight to the next draft, or the win after the fifth boss
+      const rush = this.state.rush;
+      if (this.state.config.bossRush && rush && floor.depth === GameEngine.rushDepth(rush.stage)) {
+        if (rush.stage >= 4) {
+          this.state.status = 'victory';
+          this.addLog(`🏆 Boss Rush complete in ${this.state.turn} turns!`, 'boss');
+          this.syncMeta();
+        } else {
+          rush.stage += 1;
+          rush.draft = this.rollRushDraft(rush.stage);
+          this.addLog('🎁 Pick your reward, then the next boss awaits.', 'boss');
+        }
+      }
     }
   }
 

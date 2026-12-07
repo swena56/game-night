@@ -474,3 +474,32 @@ describe('Feedback #2585 item 12: endless depths and heroic classes', () => {
     expect(heroic.state.score).toBeGreaterThan(plain.state.score);
   });
 });
+
+describe('Feedback #2585 item 8: boss rush', () => {
+  it('drafts 1 of 3, fights the five bosses in order, levels up between them, and wins after the fifth', () => {
+    const eng = new GameEngine({ seed: 'RUSH-2585', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25, bossRush: true });
+    const kill = (e: import('../src/core/types').Enemy) =>
+      (eng as unknown as { applyDamageToEnemy(e: unknown, d: number, s: string, x: boolean): void }).applyDamageToEnemy(e, e.hp + 9999, 'test', false);
+    for (let stage = 0; stage < 5; stage++) {
+      const rush = eng.state.rush!;
+      expect(rush.stage).toBe(stage);
+      expect(rush.draft.length).toBe(3);
+      expect(new Set(rush.draft).size).toBe(3);
+      expect(eng.pickRushDraft(rush.draft[0])).toBe(true);
+      expect(eng.state.currentDepth).toBe((stage + 1) * 5);
+      expect(eng.state.hero.level).toBe(3 + stage * 4);
+      expect(eng.state.hero.hp).toBe(eng.state.hero.maxHp);
+      const boss = eng.getFloor().enemies.find((e) => e.isBoss);
+      expect(boss, `boss on floor ${(stage + 1) * 5}`).toBeTruthy();
+      kill(boss!);
+    }
+    expect(eng.state.status).toBe('victory');
+    expect(eng.canContinueEndless()).toBe(false);
+  });
+
+  it('a draft pick not on offer is refused', () => {
+    const eng = new GameEngine({ seed: 'RUSH2', difficulty: 'normal', heroClass: 'mage', maxDepth: 25, bossRush: true });
+    expect(eng.pickRushDraft('amulet_of_yendor')).toBe(false);
+    expect(eng.state.currentDepth).toBe(1);
+  });
+});

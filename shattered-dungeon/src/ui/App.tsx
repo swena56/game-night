@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/engine';
-import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass } from '../core/types';
-import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, REGION_META, SHRINE_META } from '../core/content';
+import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item } from '../core/types';
+import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
   ChatMessage,
   CoopGameState,
@@ -1160,7 +1160,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     newDifficulty?: 'normal' | 'hard',
     newAscension?: number,
     newMaxDepth?: number,
-    newHeroic?: boolean
+    newHeroic?: boolean,
+    newBossRush?: boolean
   ) => {
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
@@ -1174,10 +1175,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       seed: freshSeed,
       difficulty: chosenDiff,
       heroClass: chosenClass,
-      maxDepth: chosenDepth === 10 ? 10 : 25,
+      maxDepth: chosenDepth === 10 && !(newBossRush ?? engineRef.current?.state.config.bossRush) ? 10 : 25,
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
       heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
+      bossRush: newBossRush ?? engineRef.current?.state.config.bossRush ?? false,
     });
     if (!forcedSeed) {
       fresh.applyMetaPerks(achievements);
@@ -2266,15 +2268,45 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => handleRestart(cls, [], getDailySeed()) : undefined}
-          onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic) => {
+          onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic);
+              handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic, bossRush);
             }
           }}
           onClose={() => setModal('none')}
         />
+      )}
+      {/* Boss Rush draft (#2585 item 8): pick 1 of 3 before each boss */}
+      {eng && !coopState && state?.status === 'playing' && (state.rush?.draft.length ?? 0) > 0 && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-rush-draft">
+            <div className="spd-modal-head">
+              <h3>⚔️ Boss Rush: pick your reward ({(state.rush?.stage ?? 0) + 1} of 5)</h3>
+            </div>
+            <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+              {state.rush!.draft.map((tid) => {
+                const t = ITEM_TEMPLATES[tid];
+                const preview = { id: `draft-${tid}`, templateId: tid, name: t.name, category: t.category, quantity: 1, level: 0, identified: true, stackable: t.stackable, tier: t.tier } as unknown as Item;
+                return (
+                  <button
+                    key={tid}
+                    className="spd-item-tile"
+                    onClick={() => {
+                      eng.pickRushDraft(tid);
+                      syncAndSave();
+                    }}
+                  >
+                    <ItemIcon item={preview} displayColor={t.color} size={30} />
+                    <strong>{t.name}{tid === 'potion_healing' ? ' ×3' : tid === 'scroll_upgrade' ? ' ×2' : ''}</strong>
+                    <span className="spd-hint-line">{t.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
       {eng && !coopState && modal === 'none' && !levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing' && (
         <LevelUpChoiceModal

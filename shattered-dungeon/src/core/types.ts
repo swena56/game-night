@@ -501,6 +501,8 @@ export interface GameConfig {
   heroic?: boolean;
   /** Endless Depths (#2585 item 12): the run carried on past the final boss. */
   endless?: boolean;
+  /** Boss Rush (#2585 item 8): the five bosses back to back, with a pick-1-of-3 draft before each. */
+  bossRush?: boolean;
 }
 
 export interface SchedulerEntry {
@@ -534,6 +536,8 @@ export interface GameState {
   discoveredEnemies: EnemyKind[];
   /** Floors entered since the last notable find (weapon, armour, ring, wand, artifact, upgrade scroll) (#2585 item 11). */
   pityDry?: number;
+  /** Boss Rush progress (#2585 item 8): stage 0-4, and the draft on offer (item templates) when one is open. */
+  rush?: { stage: number; draft: string[] };
   /** What the hero picked up on each floor, for the stairs tally (#2585 item 11). */
   floorFinds?: Record<number, { items: number; gold: number; notable: string[] }>;
 }
