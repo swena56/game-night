@@ -1,6 +1,7 @@
 import {
   DIRS_4,
   TileType,
+  type BarrelData,
   type Chest,
   type DungeonFloor,
   type Enemy,
@@ -8,6 +9,7 @@ import {
   type GroundItem,
   type RoomRect,
   type ShopItem,
+  type ShrineData,
   type TileCell,
   type TrapKind,
 } from './types';
@@ -855,12 +857,20 @@ function generateStandardFloor(
         item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(25, 60) }),
       });
     } else if (r.kind === 'shop') {
-      const stock = [
+      const stock: { tpl: string; price: number; isDeal?: boolean; originalPrice?: number; level?: number }[] = [
         { tpl: 'potion_healing', price: 75 },
         { tpl: 'scroll_identify', price: 55 },
         { tpl: 'scroll_remove_curse', price: 65 },
         { tpl: 'ration', price: 40 },
         { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', 'wand_fireblast', 'wand_frost']), price: 110 },
+        // Deal of the Floor: 40% off featured item (#2565)
+        {
+          tpl: rng.pick(['scroll_upgrade', 'ring_might', 'ring_haste', 'wand_lightning', 'potion_strength']),
+          price: 84,
+          originalPrice: 140,
+          isDeal: true,
+          level: 1,
+        },
       ];
       let idx = 0;
       for (let y = r.y + 1; y < r.y + r.h - 1 && idx < stock.length; y++) {
@@ -870,8 +880,13 @@ function generateStandardFloor(
             shopItems.push({
               x,
               y,
-              item: createItemFromTemplate(s.tpl, allocId(), { identified: true }),
+              item: createItemFromTemplate(s.tpl, allocId(), {
+                identified: true,
+                level: s.tpl.startsWith('ring_') || s.tpl.startsWith('wand_') ? s.level ?? 0 : 0,
+              }),
               price: s.price,
+              isDeal: s.isDeal,
+              originalPrice: s.originalPrice,
             });
           }
         }
@@ -1213,6 +1228,47 @@ function generateStandardFloor(
     }
   }
 
+  // Spawn Random Shrine / Altar on ~50% of floors (depth >= 2) (#2562)
+  const shrines: ShrineData[] = [];
+  if (depth >= 2 && openTiles.length > 0 && rng.chance(0.5)) {
+    for (let tries = 0; tries < 20; tries++) {
+      const sp = pickOpenTile();
+      const key = `${sp.x},${sp.y}`;
+      if (usedCoords.has(key)) continue;
+      if (tiles[sp.y * width + sp.x].roomId <= 0) continue;
+      usedCoords.add(key);
+      shrines.push({
+        id: allocId(),
+        x: sp.x,
+        y: sp.y,
+        kind: rng.pick(['blood', 'greed', 'fate'] as const),
+        used: false,
+      });
+      break;
+    }
+  }
+
+  // Spawn 2–3 Explosive & Oil Barrels per floor for environmental combos (#2563)
+  const barrels: BarrelData[] = [];
+  const barrelCount = rng.int(2, 3);
+  for (let b = 0; b < barrelCount && openTiles.length > 0; b++) {
+    for (let tries = 0; tries < 20; tries++) {
+      const bp = pickOpenTile();
+      const key = `${bp.x},${bp.y}`;
+      if (usedCoords.has(key)) continue;
+      if (tiles[bp.y * width + bp.x].roomId <= 0) continue;
+      usedCoords.add(key);
+      barrels.push({
+        id: allocId(),
+        x: bp.x,
+        y: bp.y,
+        kind: rng.chance(0.55) ? 'explosive' : 'oil',
+        intact: true,
+      });
+      break;
+    }
+  }
+
   return {
     depth,
     region,
@@ -1226,6 +1282,9 @@ function generateStandardFloor(
     groundItems,
     chests,
     shopItems,
+    shopHaggled: 'none',
+    shrines,
+    barrels,
     questNpc,
     bossDefeated: false,
     bossAwakened: false,

@@ -1,4 +1,4 @@
-import type { EliteAffix, Enemy, EnemyKind, HeroClass, Item, ItemCategory, RegionId, SubclassId } from './types';
+import type { EliteAffix, Enemy, EnemyKind, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -2015,6 +2015,91 @@ export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string;
   explosive: { label: 'Explosive', icon: '💥', color: '#f97316', desc: 'Detonates in a fiery 3×3 blast on death.' },
   swift: { label: 'Swift', icon: '⚡', color: '#38bdf8', desc: 'Moves and strikes significantly faster.' },
   shielded: { label: 'Shielded', icon: '🛡️', color: '#60a5fa', desc: 'Protected by an arcane damage barrier.' },
+};
+
+export interface WeaponArtDef {
+  family: 'sword' | 'spear' | 'axe' | 'dagger' | 'mace';
+  name: string;
+  icon: string;
+  range: number;
+  summary: string;
+}
+
+export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
+  const id = (weapon?.templateId ?? '').toLowerCase();
+  if (id.includes('spear') || id.includes('glaive')) {
+    return {
+      family: 'spear',
+      name: 'Piercing Lunge',
+      icon: '🔱',
+      range: 2,
+      summary: 'Lunges up to 2 tiles in a line, piercing enemies for 145% damage.',
+    };
+  }
+  if (id.includes('axe')) {
+    return {
+      family: 'axe',
+      name: 'Heavy Cleave',
+      icon: '🪓',
+      range: 1,
+      summary: 'Brutal 165% strike that shreds armor (Vulnerable for 4 turns).',
+    };
+  }
+  if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) {
+    return {
+      family: 'dagger',
+      name: 'Shadow Backstab',
+      icon: '🗡️',
+      range: 1,
+      summary: 'Guaranteed crit (185% damage) + vanish into 2 turns of Invisibility.',
+    };
+  }
+  if (id.includes('mace') || id.includes('hammer') || id.includes('staff') || id.includes('cudgel')) {
+    return {
+      family: 'mace',
+      name: 'Concussive Smash',
+      icon: '🔨',
+      range: 1,
+      summary: '135% impact that stuns the target (Paralysis for 2 turns).',
+    };
+  }
+  return {
+    family: 'sword',
+    name: 'Arc Sweep',
+    icon: '⚔️',
+    range: 1,
+    summary: 'Sweeping slash hitting your target and up to 2 adjacent foes for 125% damage.',
+  };
+}
+
+export const SHRINE_META: Record<
+  ShrineKind,
+  { name: string; icon: string; color: string; costLabel: string; rewardLabel: string; desc: string }
+> = {
+  blood: {
+    name: 'Altar of Blood',
+    icon: '🩸',
+    color: '#ef4444',
+    costLabel: 'Offer 25% Max HP',
+    rewardLabel: '+1 Weapon/Armor Upgrade + Shielding & Haste',
+    desc: 'An ancient crimson altar demanding vitality in exchange for forged might.',
+  },
+  greed: {
+    name: 'Altar of Greed',
+    icon: '💰',
+    color: '#facc15',
+    costLabel: 'Offer 60 Gold',
+    rewardLabel: 'Guaranteed Identified Ring, Wand, or Scroll of Upgrade',
+    desc: 'A gilded shrine that transmutes dungeon gold into rare relics.',
+  },
+  fate: {
+    name: 'Altar of Fate',
+    icon: '🎲',
+    color: '#a855f7',
+    costLabel: 'Free Gamble (High Risk)',
+    rewardLabel: '60% Full Heal + Blessing (+1 STR or Upgrade) · 40% Hex & Ambush',
+    desc: 'A swirling obsidian altar where fortune favors the bold… or punishes them.',
+  },
 };
 
 export function applyEliteAffix(enemy: Enemy, affix: EliteAffix): Enemy {

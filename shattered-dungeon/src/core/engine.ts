@@ -23,9 +23,11 @@ import {
   createScaledMimic,
   generateAliases,
   getRegionForDepth,
+  getWeaponFamilyArt,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
   REGION_META,
+  SHRINE_META,
 } from './content';
 import { generateFloor } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
@@ -101,8 +103,8 @@ export class GameEngine {
       shield: classDef.hasSeal ? 4 : 0,
       maxShield: classDef.hasSeal ? 4 : 0,
       shieldRegenAccum: 0,
-      weaponCharges: classDef.id === 'duelist' ? 2 : 0,
-      maxWeaponCharges: classDef.id === 'duelist' ? 2 : 0,
+      weaponCharges: classDef.id === 'duelist' ? 3 : 2,
+      maxWeaponCharges: classDef.id === 'duelist' ? 3 : 2,
       weaponChargeAccum: 0,
       comboCount: 0,
       rage: 0,
@@ -450,6 +452,44 @@ export class GameEngine {
       return false;
     }
 
+    // 4b. Intact Barrel on target tile -> kick it 1..3 tiles into enemies or walls! (#2563)
+    const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
+    if (barrel) {
+      let bx = barrel.x;
+      let by = barrel.y;
+      let hitTarget = false;
+      for (let step = 0; step < 3; step++) {
+        const tx = bx + dx;
+        const ty = by + dy;
+        const tc = getTile(floor, tx, ty);
+        const hitEnemy = this.getEnemyAt(tx, ty);
+        const hitBarrel = floor.barrels?.find((ob) => ob.intact && ob.id !== barrel.id && ob.x === tx && ob.y === ty);
+        if (hitEnemy || hitBarrel || !tc || !isPassable(tc.type, false)) {
+          if (hitEnemy) {
+            bx = tx;
+            by = ty;
+          }
+          hitTarget = true;
+          break;
+        }
+        bx = tx;
+        by = ty;
+      }
+      barrel.x = bx;
+      barrel.y = by;
+      if (hitTarget) {
+        this.addLog(
+          `You kick the ${barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel'} — it smashes on impact!`,
+          'combat'
+        );
+        this.detonateBarrel(barrel);
+      } else {
+        this.addLog(`You kick the ${barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel'} across the floor!`, 'info');
+      }
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // 4. Chest on target tile -> open it (or trigger Mimic ambush!)
     const chest = floor.chests.find((c) => !c.opened && c.x === nx && c.y === ny);
     if (chest) {
@@ -697,6 +737,28 @@ export class GameEngine {
           eliteAffix: enemy.eliteAffix,
           enemyShield: enemy.shield,
           enemyMaxShield: enemy.maxShield,
+        };
+      }
+
+      // Inspect Shrine / Altar (#2562)
+      const shrine = floor.shrines?.find((s) => s.x === x && s.y === y);
+      if (shrine) {
+        const meta = SHRINE_META[shrine.kind];
+        return {
+          title: `${meta.icon} ${meta.name}${shrine.used ? ' (Depleted)' : ''}`,
+          detail: shrine.used ? 'The runes have faded.' : `${meta.costLabel} → ${meta.rewardLabel}`,
+        };
+      }
+
+      // Inspect Explosive / Oil Barrel (#2563)
+      const barrel = floor.barrels?.find((b) => b.intact && b.x === x && b.y === y);
+      if (barrel) {
+        return {
+          title: barrel.kind === 'explosive' ? '🧨 Explosive Powder Keg' : '🛢️ Oil Barrel',
+          detail:
+            barrel.kind === 'explosive'
+              ? 'Walk into it to kick it into enemies, or ignite with fire for a 3×3 chain explosion!'
+              : 'Walk into it to kick & spill slippery oil (slows foes), then ignite with fire!',
         };
       }
 
@@ -1309,6 +1371,200 @@ export class GameEngine {
     return true;
   }
 
+  /** Sell an unequipped inventory item back to the shopkeeper for half value (#2565). */
+  public sellInventoryItem(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const idx = hero.inventory.findIndex((i) => i.id === itemId);
+    if (idx < 0) return false;
+    const item = hero.inventory[idx];
+    if (item.cursed && item.cursedKnown) {
+      this.addLog('The merchant refuses to buy visibly cursed goods.', 'info');
+      return false;
+    }
+    const unitPrice = Math.max(5, Math.round((item.value + item.level * 25) * 0.5));
+    const name = this.getDisplayName(item);
+    if (item.stackable && item.quantity > 1) {
+      item.quantity -= 1;
+    } else {
+      hero.inventory.splice(idx, 1);
+      hero.quickslots = hero.quickslots.map((q) => (q === itemId ? null : q));
+    }
+    hero.gold += unitPrice;
+    this.addLog(`Sold ${name} to the merchant for ${unitPrice}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Once-per-shop Haggle roll: 55% chance for 20% off, 45% chance for +10% markup (#2565). */
+  public haggleShop(): 'success' | 'fail' | null {
+    if (this.state.status !== 'playing') return null;
+    const floor = this.getFloor();
+    if (floor.shopItems.length === 0) return null;
+    if (floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
+
+    if (this.rng.chance(0.55)) {
+      floor.shopHaggled = 'success';
+      for (const si of floor.shopItems) {
+        si.originalPrice = si.originalPrice ?? si.price;
+        si.price = Math.max(10, Math.round(si.price * 0.8));
+      }
+      this.addLog('🎲 Haggle succeeded! The merchant grins and takes 20% off all items!', 'positive');
+    } else {
+      floor.shopHaggled = 'fail';
+      for (const si of floor.shopItems) {
+        si.price = Math.round(si.price * 1.1);
+      }
+      this.addLog('🎲 Haggle failed! The merchant scowls and raises prices by 10%.', 'danger');
+    }
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return floor.shopHaggled;
+  }
+
+  /** Returns an unused Shrine adjacent to the hero, if any (#2562). */
+  public getAdjacentShrine(): import('./types').ShrineData | null {
+    const floor = this.getFloor();
+    if (!floor.shrines) return null;
+    const h = this.state.hero;
+    return floor.shrines.find((s) => !s.used && chebyshev(s.x, s.y, h.x, h.y) <= 1) ?? null;
+  }
+
+  /** Activate a Shrine / Altar trade (#2562). */
+  public activateShrine(shrineId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const shrine = floor.shrines?.find((s) => s.id === shrineId && !s.used);
+    if (!shrine) return false;
+    const hero = this.state.hero;
+    if (chebyshev(shrine.x, shrine.y, hero.x, hero.y) > 1) return false;
+
+    if (shrine.kind === 'blood') {
+      const hpCost = Math.max(4, Math.round(hero.maxHp * 0.25));
+      if (hero.hp <= hpCost) {
+        this.addLog(`You need more than ${hpCost} HP to offer blood safely!`, 'info');
+        return false;
+      }
+      shrine.used = true;
+      hero.hp -= hpCost;
+      const target = hero.equipment.weapon ?? hero.equipment.armor;
+      if (target) {
+        target.level += 1;
+        target.identified = true;
+        target.cursed = false;
+        this.recalcHeroDerived();
+      }
+      hero.shield = Math.max(hero.shield, Math.round(hero.maxHp * 0.35));
+      applyStatus(hero.statuses, 'haste', 8, 1, 'Altar of Blood');
+      this.addLog(
+        `🩸 You offer ${hpCost} HP to the Altar of Blood! ${target ? `${this.getDisplayName(target)} surges to +${target.level}` : 'Power surges through you'} + Shield & Haste!`,
+        'positive'
+      );
+    } else if (shrine.kind === 'greed') {
+      if (hero.gold < 60) {
+        this.addLog('The Altar of Greed demands 60 Gold.', 'info');
+        return false;
+      }
+      shrine.used = true;
+      hero.gold -= 60;
+      const rewardTpl = this.rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast', 'wand_lightning', 'scroll_upgrade']);
+      const reward = createItemFromTemplate(rewardTpl, this.allocId(), {
+        identified: true,
+        level: rewardTpl.startsWith('ring_') || rewardTpl.startsWith('wand_') ? 1 : 0,
+      });
+      this.addItemToInventory(reward);
+      this.addLog(`💰 You offer 60g to the Altar of Greed and receive ${this.getDisplayName(reward)}!`, 'loot');
+    } else {
+      // Altar of Fate gamble
+      shrine.used = true;
+      if (this.rng.chance(0.6)) {
+        hero.hp = hero.maxHp;
+        if (this.rng.chance(0.5)) {
+          hero.strength += 1;
+          this.recalcHeroDerived();
+          this.addLog('🎲 Fate smiles upon you! Full Heal + Permanent +1 Strength!', 'positive');
+        } else {
+          const gear = hero.equipment.weapon ?? hero.equipment.armor;
+          if (gear) gear.level += 1;
+          this.recalcHeroDerived();
+          this.addLog('🎲 Fate smiles upon you! Full Heal + +1 Gear Upgrade!', 'positive');
+        }
+        this.events.emit({ type: 'heal', targetId: hero.id, amount: hero.maxHp, x: hero.x, y: hero.y });
+      } else {
+        applyStatus(hero.statuses, 'weakness', 6, 1, 'Altar of Fate');
+        const occupied = new Set<number>([hero.y * floor.width + hero.x]);
+        for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+        const spot = adjacentOpenTile(floor, shrine.x, shrine.y, occupied);
+        if (spot) {
+          const mimic = createScaledMimic(this.allocId(), spot.x, spot.y, floor.depth, this.state.config.difficulty);
+          mimic.name = 'Cursed Guardian';
+          floor.enemies.push(mimic);
+          this.scheduler.add(mimic.id, this.state.time + 1);
+        }
+        this.addLog('🎲 The Altar of Fate laughs wickedly — you are hexed with Weakness and ambushed!', 'danger');
+      }
+    }
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  private detonateBarrel(barrel: import('./types').BarrelData): void {
+    if (!barrel.intact) return;
+    barrel.intact = false;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+
+    if (barrel.kind === 'explosive') {
+      this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#f97316' });
+      igniteArea(floor, barrel.x, barrel.y, 1);
+      const dmg = 12 + floor.depth * 3;
+      for (const e of [...floor.enemies]) {
+        if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
+          this.applyDamageToEnemy(e, dmg, 'Powder Keg explosion', false);
+          applyStatus(e.statuses, 'burning', 4, 2, 'Powder Keg');
+        }
+      }
+      if (chebyshev(hero.x, hero.y, barrel.x, barrel.y) <= 1) {
+        const selfDmg = Math.max(4, Math.round(dmg * 0.45));
+        this.damageHero(selfDmg, 'Powder Keg blast');
+      }
+      this.addLog(`💥 BOOM! The Powder Keg explodes in a 3×3 fireball!`, 'combat');
+    } else {
+      // Oil Barrel: slicks 3×3 area, slowing enemies and erupting if any fire is present!
+      let hasFireNearby = false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const c = getTile(floor, barrel.x + dx, barrel.y + dy);
+          if (c && (c.fire > 0 || c.type === TileType.Lava)) hasFireNearby = true;
+        }
+      }
+      for (const e of floor.enemies) {
+        if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
+          applyStatus(e.statuses, 'crippled', 5, 1, 'Oil slick');
+          applyStatus(e.statuses, 'slow', 5, 1, 'Oil slick');
+        }
+      }
+      if (hasFireNearby) {
+        this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#fb923c' });
+        igniteArea(floor, barrel.x, barrel.y, 2);
+        this.addLog('🔥 The spilled oil catches fire in a blazing inferno!', 'combat');
+      } else {
+        this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 1, color: '#a16207' });
+        this.addLog('🛢️ Oil splashes across the floor, slowing nearby foes! Light it with fire!', 'positive');
+      }
+    }
+
+    // Chain-detonate any adjacent intact barrels!
+    for (const other of floor.barrels ?? []) {
+      if (other.intact && other.id !== barrel.id && chebyshev(other.x, other.y, barrel.x, barrel.y) <= 1) {
+        if (barrel.kind === 'explosive') {
+          this.detonateBarrel(other);
+        }
+      }
+    }
+  }
+
   public sellItem(itemId: string): boolean {
     if (this.state.status !== 'playing' || !this.isInShop()) return false;
     const hero = this.state.hero;
@@ -1614,45 +1870,89 @@ export class GameEngine {
     return true;
   }
 
-  public useDuelistAbility(tx: number, ty: number): boolean {
+  public getWeaponArtInfo() {
+    return getWeaponFamilyArt(this.state.hero.equipment.weapon);
+  }
+
+  /** Universal Weapon Art per weapon family (#2566): Sword Sweep, Spear Lunge, Axe Cleave, Dagger Backstab, Mace Stun. */
+  public useWeaponArt(tx: number, ty: number): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
-    if (hero.heroClass !== 'duelist' || hero.weaponCharges <= 0) {
-      this.addLog('No Weapon Ability charges ready!', 'info');
+    if (hero.weaponCharges <= 0) {
+      this.addLog('No Weapon Art charges ready! Charges recover as you fight and explore.', 'info');
       return false;
     }
+    const art = getWeaponFamilyArt(hero.equipment.weapon);
     const enemy = this.getEnemyAt(tx, ty);
     if (!enemy) {
-      this.addLog('Target an enemy within range for your Weapon Ability.', 'info');
+      this.addLog(`Target an enemy within range ${art.range} for ${art.name}.`, 'info');
       return false;
     }
     const dist = chebyshev(hero.x, hero.y, tx, ty);
-    const weapon = hero.equipment.weapon;
-    const isLunge = weapon?.templateId === 'rapier' || weapon?.templateId === 'dagger' || weapon?.templateId === 'dirk';
-    const maxRange = isLunge ? 2 : 1;
-    if (dist > maxRange) {
-      this.addLog(`Move closer (range ${maxRange}) to use your weapon ability!`, 'info');
+    if (dist > art.range) {
+      this.addLog(`Move closer (range ${art.range}) to use ${art.name}!`, 'info');
       return false;
     }
 
     hero.weaponCharges -= 1;
-    const bonus = 4 + (hero.talents['arms_mastery'] ?? 0) * 3;
-    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise: true });
-    const totalDmg = Math.max(2, outcome.damage + bonus);
+    const weapon = hero.equipment.weapon;
+    const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + (hero.talents['arms_mastery'] ?? 0) * 3;
+    const floor = this.getFloor();
 
-    this.events.emit({
-      type: 'attack',
-      attackerId: hero.id,
-      defenderId: enemy.id,
-      damage: totalDmg,
-      hit: true,
-      surprise: true,
-      crit: true,
-      x: enemy.x,
-      y: enemy.y,
-    });
-    hero.damageDealt += totalDmg;
-    this.applyDamageToEnemy(enemy, totalDmg, `${weapon?.name ?? 'Weapon'} Ability`, true);
+    const strikeTarget = (target: Enemy, mult: number, extraCrit = true) => {
+      const outcome = resolveHeroAttack(hero, target, this.rng, { surprise: true });
+      const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult));
+      this.events.emit({
+        type: 'attack',
+        attackerId: hero.id,
+        defenderId: target.id,
+        damage: dmg,
+        hit: true,
+        surprise: true,
+        crit: extraCrit,
+        x: target.x,
+        y: target.y,
+      });
+      hero.damageDealt += dmg;
+      this.applyDamageToEnemy(target, dmg, `${weapon?.name ?? 'Weapon'} (${art.name})`, true);
+      return dmg;
+    };
+
+    if (art.family === 'sword') {
+      // 3-tile Arc Sweep: hits primary target + up to 2 other enemies adjacent to hero
+      const mainDmg = strikeTarget(enemy, 1.25);
+      const extras = floor.enemies
+        .filter((e) => e.id !== enemy.id && e.hp > 0 && chebyshev(hero.x, hero.y, e.x, e.y) <= 1)
+        .slice(0, 2);
+      for (const ex of extras) strikeTarget(ex, 1.1, false);
+      this.addLog(
+        `⚔️ ${art.name} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`,
+        'positive'
+      );
+    } else if (art.family === 'spear') {
+      // 2-tile Piercing Lunge: pierces enemy at mid-tile AND target tile!
+      const dx = Math.sign(tx - hero.x);
+      const dy = Math.sign(ty - hero.y);
+      const midEnemy = dist === 2 ? this.getEnemyAt(hero.x + dx, hero.y + dy) : null;
+      const dmg = strikeTarget(enemy, 1.45);
+      if (midEnemy && midEnemy.id !== enemy.id) strikeTarget(midEnemy, 1.25, false);
+      this.addLog(`🔱 ${art.name} skewers ${enemy.name} for ${dmg} damage!`, 'positive');
+    } else if (art.family === 'axe') {
+      // Heavy Cleave: 165% + Vulnerable armor shred
+      const dmg = strikeTarget(enemy, 1.65);
+      if (enemy.hp > 0) applyStatus(enemy.statuses, 'vulnerable', 4, 1, art.name);
+      this.addLog(`🪓 ${art.name} shatters ${enemy.name}'s guard for ${dmg} damage (Vulnerable)!`, 'positive');
+    } else if (art.family === 'dagger') {
+      // Shadow Backstab: 185% crit + 2 turns Invisibility
+      const dmg = strikeTarget(enemy, 1.85);
+      applyStatus(hero.statuses, 'invisibility', 2, 1, art.name);
+      this.addLog(`🗡️ ${art.name} strikes ${enemy.name} for ${dmg} and shrouds you in shadow!`, 'positive');
+    } else {
+      // Mace / Hammer Concussive Smash: 135% + 2-turn Paralysis stun
+      const dmg = strikeTarget(enemy, 1.35);
+      if (enemy.hp > 0) applyStatus(enemy.statuses, 'paralysis', 2, 1, art.name);
+      this.addLog(`🔨 ${art.name} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
+    }
 
     const parry = hero.talents['iron_will'] ?? 0;
     if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
@@ -1661,13 +1961,12 @@ export class GameEngine {
       hero.shield = Math.max(hero.shield, 4);
       this.events.emit({ type: 'heal', targetId: hero.id, amount: 4, x: hero.x, y: hero.y });
     }
-
-    this.addLog(
-      `Duelist ${isLunge ? 'Lunge' : 'Weapon Strike'} devastates ${enemy.name} for ${totalDmg} damage!`,
-      'positive'
-    );
     this.finishHeroAction(1);
     return true;
+  }
+
+  public useDuelistAbility(tx: number, ty: number): boolean {
+    return this.useWeaponArt(tx, ty);
   }
 
   // ---------------- DEBUG MODE ----------------
@@ -2405,9 +2704,9 @@ export class GameEngine {
         }
       }
     }
-    if (hero.heroClass === 'duelist' && hero.weaponCharges < hero.maxWeaponCharges) {
+    if (hero.weaponCharges < hero.maxWeaponCharges) {
       hero.weaponChargeAccum += 1;
-      const rate = hero.subclass === 'champion' ? 7 : 10;
+      const rate = hero.subclass === 'champion' ? 6 : hero.heroClass === 'duelist' ? 8 : 10;
       if (hero.weaponChargeAccum >= rate) {
         hero.weaponChargeAccum = 0;
         hero.weaponCharges += 1;
@@ -2419,6 +2718,15 @@ export class GameEngine {
 
     // Environment tick (fire spread, gas diffusion, tile hazards)
     tickEnvironment(floor, hero, this.rng, this.events, this.makeEnvCallbacks());
+
+    // Chain-detonate any intact barrels sitting on burning tiles (#2563)
+    for (const b of floor.barrels ?? []) {
+      if (!b.intact) continue;
+      const bc = getTile(floor, b.x, b.y);
+      if (bc && (bc.fire > 0 || bc.type === TileType.Lava)) {
+        this.detonateBarrel(b);
+      }
+    }
   }
 
   private makeEnvCallbacks(): EnvDamageCallback {

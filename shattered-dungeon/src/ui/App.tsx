@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/engine';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass } from '../core/types';
-import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
+import { HERO_CLASS_DEFS, REGION_META, SHRINE_META } from '../core/content';
 import type {
   ChatMessage,
   CoopGameState,
@@ -41,6 +41,7 @@ import {
   QuestNpcModal,
   SettingsModal,
   ShopModal,
+  ShrineModal,
 } from './Modals';
 import './styles.css';
 
@@ -81,7 +82,7 @@ export interface ShatteredAppProps {
   }) => void;
 }
 
-type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop' | 'trade';
+type ActiveModal = 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -1394,15 +1395,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   🏹 Spirit Bow
                 </button>
               )}
-              {hero.heroClass === 'duelist' && (
-                <button
-                  className="spd-btn spd-btn-accent"
-                  disabled={hero.weaponCharges <= 0}
-                  onClick={() => setTargetMode({ kind: 'duelist' })}
-                >
-                  ⚔️ Weapon Art ({hero.weaponCharges}/{hero.maxWeaponCharges})
-                </button>
-              )}
+              {hero.maxWeaponCharges > 0 && (() => {
+                const art = eng.getWeaponArtInfo();
+                return (
+                  <button
+                    className="spd-btn spd-btn-accent"
+                    disabled={hero.weaponCharges <= 0}
+                    title={`${art.name}: ${art.summary}`}
+                    onClick={() => setTargetMode({ kind: 'duelist' })}
+                  >
+                    {art.icon} {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges})
+                  </button>
+                );
+              })()}
+              {(() => {
+                const sh = eng.getAdjacentShrine();
+                if (!sh) return null;
+                const sm = SHRINE_META[sh.kind];
+                return (
+                  <button className="spd-btn spd-btn-accent" onClick={() => setModal('shrine')}>
+                    {sm.icon} {sm.name}
+                  </button>
+                );
+              })()}
               {tome && (
                 <button
                   className="spd-btn spd-btn-accent"
@@ -1673,6 +1688,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onRefresh={() => { syncAndSave(); forceRefresh(); }}
         />
       )}
+      {eng && modal === 'shrine' && (() => {
+        const sh = eng.getAdjacentShrine();
+        if (!sh) return null;
+        return (
+          <ShrineModal
+            engine={eng}
+            shrine={sh}
+            onClose={() => setModal('none')}
+            onRefresh={() => { syncAndSave(); forceRefresh(); }}
+          />
+        );
+      })()}
       {eng && modal === 'hero' && (
         <HeroStatsModal
           engine={eng}

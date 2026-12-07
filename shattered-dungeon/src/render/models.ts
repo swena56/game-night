@@ -904,3 +904,63 @@ export function createSlashArcMesh(colorHex = 0xfef08a): THREE.Mesh {
   m.rotation.x = -Math.PI / 2;
   return m;
 }
+
+export function createShrineMesh(kind: 'blood' | 'greed' | 'fate', used: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.85 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.9 });
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.14, 8), darkStone);
+  plinth.position.y = 0.07;
+  const altar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.38), stone);
+  altar.position.y = 0.32;
+  altar.castShadow = true;
+  const topSlab = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.46), darkStone);
+  topSlab.position.y = 0.53;
+  g.add(plinth, altar, topSlab);
+
+  const glowHex = kind === 'blood' ? 0xef4444 : kind === 'greed' ? 0xfacc15 : 0xa855f7;
+  if (!used) {
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16, 0),
+      new THREE.MeshStandardMaterial({
+        color: glowHex,
+        emissive: glowHex,
+        emissiveIntensity: 1.1,
+        roughness: 0.2,
+        metalness: 0.3,
+      })
+    );
+    gem.position.y = 0.82;
+    gem.userData.bob = 1;
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.46, 16),
+      new THREE.MeshBasicMaterial({ color: glowHex, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.04;
+    g.add(gem, halo);
+  }
+  return g;
+}
+
+export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: kind === 'explosive' ? 0x7c2d12 : 0x5c3a21, roughness: 0.82 });
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: kind === 'explosive' ? 0xef4444 : 0xf59e0b,
+    emissive: kind === 'explosive' ? 0x7f1d1d : 0x78350f,
+    emissiveIntensity: 0.35,
+    metalness: 0.5,
+    roughness: 0.35,
+  });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.52, 10), wood);
+  body.position.y = 0.26;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  const bandTop = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.06, 10), bandMat);
+  bandTop.position.y = 0.4;
+  const bandBot = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.06, 10), bandMat);
+  bandBot.position.y = 0.14;
+  g.add(body, bandTop, bandBot);
+  return g;
+}

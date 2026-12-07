@@ -11,6 +11,7 @@ import {
   getWeaponDamageRange,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
+  SHRINE_META,
 } from '../core/content';
 import { ACHIEVEMENTS, type RunRecord, type UserPreferences } from '../save/storage';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
@@ -756,48 +757,191 @@ export const ShopModal: React.FC<{
   onClose: () => void;
   onRefresh: () => void;
 }> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
+  const [tab, setTab] = useState<'buy' | 'sell'>('buy');
   const floor = engine.getFloor();
   const gold = engine.state.hero.gold;
+  const haggleStatus = floor.shopHaggled ?? 'none';
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🏪 Sewer Merchant (Your Gold: 💰 {gold}g)</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <h3>🏪 Dungeon Merchant · 💰 {gold}g</h3>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {!onCoopCommand && floor.shopItems.length > 0 && (
+              <button
+                className={`spd-btn ${haggleStatus === 'none' ? 'spd-btn-accent' : ''}`}
+                disabled={haggleStatus !== 'none'}
+                onClick={() => {
+                  engine.haggleShop();
+                  onRefresh();
+                }}
+                title="Once per shop: 55% chance for 20% off, 45% chance for +10% markup"
+              >
+                {haggleStatus === 'none'
+                  ? '🎲 Haggle'
+                  : haggleStatus === 'success'
+                    ? '✅ -20% Deal'
+                    : '😠 +10% Markup'}
+              </button>
+            )}
+            <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          </div>
         </div>
-        {floor.shopItems.length === 0 ? (
-          <p className="spd-hint-line">The shopkeeper is sold out!</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {floor.shopItems.map((si, idx) => (
-              <div key={si.item.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div className="spd-icon-well" style={{ borderColor: engine.getItemDisplayColor(si.item) }}>
-                    <ItemIcon item={si.item} displayColor={engine.getItemDisplayColor(si.item)} size={28} />
-                  </div>
-                  <div>
-                    <strong>{engine.getDisplayName(si.item)}</strong>
-                    <div className="spd-hint-line">{si.item.description}</div>
-                  </div>
-                </div>
-                <button
-                  className="spd-btn spd-btn-accent"
-                  disabled={gold < si.price}
-                  onClick={() => {
-                    if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
-                    else {
-                      engine.buyShopItem(idx);
-                      onRefresh();
-                    }
+
+        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
+          <button className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
+            🛒 Buy ({floor.shopItems.length})
+          </button>
+          {!onCoopCommand && (
+            <button className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
+              💰 Sell Items ({engine.state.hero.inventory.length})
+            </button>
+          )}
+        </div>
+
+        {tab === 'buy' ? (
+          floor.shopItems.length === 0 ? (
+            <p className="spd-hint-line">The shopkeeper is sold out!</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {floor.shopItems.map((si, idx) => (
+                <div
+                  key={si.item.id}
+                  className="spd-inspect-box"
+                  style={{
+                    marginTop: 0,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    borderColor: si.isDeal ? '#facc15' : undefined,
                   }}
                 >
-                  Buy · {si.price}g
-                </button>
-              </div>
-            ))}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="spd-icon-well" style={{ borderColor: si.isDeal ? '#facc15' : engine.getItemDisplayColor(si.item) }}>
+                      <ItemIcon item={si.item} displayColor={engine.getItemDisplayColor(si.item)} size={28} />
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong>{engine.getDisplayName(si.item)}</strong>
+                        {si.isDeal && (
+                          <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#facc15', color: '#1c1917' }}>
+                            ⭐ DEAL OF THE FLOOR
+                          </span>
+                        )}
+                      </div>
+                      <div className="spd-hint-line">{si.item.description}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="spd-btn spd-btn-accent"
+                    disabled={gold < si.price}
+                    onClick={() => {
+                      if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
+                      else {
+                        engine.buyShopItem(idx);
+                        onRefresh();
+                      }
+                    }}
+                  >
+                    {si.originalPrice && si.originalPrice > si.price ? (
+                      <>
+                        <span style={{ textDecoration: 'line-through', opacity: 0.65, marginRight: 4 }}>{si.originalPrice}g</span>
+                        {si.price}g
+                      </>
+                    ) : (
+                      `Buy · ${si.price}g`
+                    )}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
+        ) : engine.state.hero.inventory.length === 0 ? (
+          <p className="spd-hint-line">Your backpack has no unequipped items to sell.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {engine.state.hero.inventory.map((it) => {
+              const sellPrice = Math.max(5, Math.round((it.value + it.level * 25) * 0.5));
+              const cursed = it.cursed && it.cursedKnown;
+              return (
+                <div key={it.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="spd-icon-well" style={{ borderColor: engine.getItemDisplayColor(it) }}>
+                      <ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={26} />
+                    </div>
+                    <div>
+                      <strong>{engine.getDisplayName(it)}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</strong>
+                      <div className="spd-hint-line">{cursed ? 'Visibly cursed — merchant refuses to buy.' : `Sell 1 for ${sellPrice}g (50% value)`}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="spd-btn"
+                    disabled={cursed}
+                    onClick={() => {
+                      engine.sellInventoryItem(it.id);
+                      onRefresh();
+                    }}
+                  >
+                    Sell · +{sellPrice}g
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export const ShrineModal: React.FC<{
+  engine: GameEngine;
+  shrine: import('../core/types').ShrineData;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, shrine, onClose, onRefresh }) => {
+  const meta = SHRINE_META[shrine.kind];
+  const hero = engine.state.hero;
+  const hpCost = Math.max(4, Math.round(hero.maxHp * 0.25));
+  const canAfford =
+    shrine.kind === 'blood'
+      ? hero.hp > hpCost
+      : shrine.kind === 'greed'
+        ? hero.gold >= 60
+        : true;
+
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+        <div className="spd-modal-head" style={{ width: '100%' }}>
+          <h3 style={{ margin: 0, color: meta.color }}>{meta.icon} {meta.name}</h3>
+          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>{meta.desc}</p>
+        <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: meta.color }}>
+          <div style={{ fontSize: 12.5, marginBottom: 4 }}>
+            <strong style={{ color: '#fca5a5' }}>Offering:</strong> {shrine.kind === 'blood' ? `${hpCost} HP (25% Max HP)` : meta.costLabel}
+          </div>
+          <div style={{ fontSize: 12.5 }}>
+            <strong style={{ color: '#86efac' }}>Blessing / Outcome:</strong> {meta.rewardLabel}
+          </div>
+        </div>
+        <div className="spd-action-row" style={{ marginTop: 6 }}>
+          <button
+            className="spd-btn spd-btn-accent"
+            disabled={!canAfford}
+            onClick={() => {
+              engine.activateShrine(shrine.id);
+              onRefresh();
+              onClose();
+            }}
+          >
+            {canAfford ? `${meta.icon} Accept Trade` : 'Cannot Afford Offering'}
+          </button>
+          <button className="spd-btn" onClick={onClose}>Leave Shrine</button>
+        </div>
       </div>
     </div>
   );

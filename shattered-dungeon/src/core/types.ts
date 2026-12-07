@@ -278,6 +278,28 @@ export interface ShopItem {
   y: number;
   item: Item;
   price: number;
+  isDeal?: boolean;
+  originalPrice?: number;
+}
+
+export type ShrineKind = 'blood' | 'greed' | 'fate';
+
+export interface ShrineData {
+  id: string;
+  x: number;
+  y: number;
+  kind: ShrineKind;
+  used: boolean;
+}
+
+export type BarrelKind = 'explosive' | 'oil';
+
+export interface BarrelData {
+  id: string;
+  x: number;
+  y: number;
+  kind: BarrelKind;
+  intact: boolean;
 }
 
 export interface RoomRect {
@@ -316,6 +338,9 @@ export interface DungeonFloor {
   groundItems: GroundItem[];
   chests: Chest[];
   shopItems: ShopItem[];
+  shopHaggled?: 'none' | 'success' | 'fail';
+  shrines?: ShrineData[];
+  barrels?: BarrelData[];
   questNpc?: NpcQuest;
   bossDefeated: boolean;
   bossAwakened: boolean;

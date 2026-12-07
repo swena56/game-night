@@ -11,6 +11,7 @@ import { createRegionTextures, type SewerTextureSet } from './textures';
 import {
   createAlchemyPotMesh,
   createBarricadeMesh,
+  createBarrelMesh,
   createBookshelfMesh,
   createChestMesh,
   createCrystalMesh,
@@ -21,6 +22,7 @@ import {
   createPoisonCloudMesh,
   createPylonMesh,
   createSadGhostMesh,
+  createShrineMesh,
   createSlashArcMesh,
   createStairsMesh,
   createStatueMesh,
@@ -1330,6 +1332,25 @@ export class DungeonRenderer {
       if (!cell?.explored) continue;
       const mesh = createChestMesh(c.opened, Boolean(c.isMimic));
       mesh.position.set(c.x, 0, c.y);
+      this.propsGroup.add(mesh);
+    }
+
+    // Shrines / Altars (#2562)
+    for (const s of floor.shrines ?? []) {
+      const cell = floor.tiles[s.y * floor.width + s.x];
+      if (!cell?.explored) continue;
+      const mesh = createShrineMesh(s.kind, s.used);
+      mesh.position.set(s.x, 0, s.y);
+      this.propsGroup.add(mesh);
+    }
+
+    // Explosive & Oil Barrels (#2563)
+    for (const b of floor.barrels ?? []) {
+      if (!b.intact) continue;
+      const cell = floor.tiles[b.y * floor.width + b.x];
+      if (!cell?.explored) continue;
+      const mesh = createBarrelMesh(b.kind);
+      mesh.position.set(b.x, 0, b.y);
       this.propsGroup.add(mesh);
     }
 
