@@ -544,7 +544,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     sword.rotation.x = 0.4;
     body.add(spine, skull, eyeSocketL, eyeSocketR, sword);
   } else if (enemy.kind === 'prison_guard') {
-    // Distinct Prison Guard: dark steel plate + heavy tower shield + iron helm (#2575)
+    // Distinct Chain Grovekeeper (prison_guard): dark steel plate + heavy tower shield + iron helm (#2575)
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.38 });
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.3), mainMat);
     torso.position.set(0, 0.38, 0);

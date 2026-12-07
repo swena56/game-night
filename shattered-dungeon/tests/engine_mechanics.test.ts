@@ -104,7 +104,7 @@ describe('Core Simulation & Mechanics', () => {
     expect(floor.bossDefeated).toBe(true);
     expect(floor.tiles.some((t) => t.type === TileType.BossExitLocked)).toBe(false);
 
-    // Step onto exit stairs and descend to win Sewers
+    // Step onto exit stairs and descend out of the Sunken Cisterns
     engine.state.hero.x = floor.exit.x;
     engine.state.hero.y = floor.exit.y;
     expect(getTile(floor, floor.exit.x, floor.exit.y)?.type).toBe(TileType.StairsDown);

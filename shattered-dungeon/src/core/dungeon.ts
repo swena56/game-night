@@ -424,7 +424,7 @@ function generateStandardFloor(
   const minRoomDim = region === 'metropolis' ? 5 : 4;
   const maxRoomDim = region === 'metropolis' ? 9 : region === 'caves' ? 8 : 7;
 
-  // Prison: bias rooms into structured cell blocks flanking a central spine
+  // Iron Gaol: bias rooms into structured cell blocks flanking a central spine
   for (let tries = 0; tries < 280 && rooms.length < targetRooms; tries++) {
     const rw = rng.int(minRoomDim, maxRoomDim);
     const rh = rng.int(minRoomDim, maxRoomDim);
@@ -550,7 +550,7 @@ function generateStandardFloor(
     }
   }
 
-  // Caves: subtle organic cellular-automata cavern wall erosion on standard rooms (#2576)
+  // Crystal Warren: subtle organic cellular-automata cavern wall erosion on standard rooms (#2576)
   if (region === 'caves') {
     for (const r of rooms) {
       if (r.kind !== 'standard') continue;
@@ -952,7 +952,7 @@ function generateStandardFloor(
         }
       }
     } else if (r.kind === 'standard') {
-      // Region-specific liquid pools (Water in Sewers/Caves, Lava in Demon Halls)
+      // Region-specific liquid pools (Water in Sunken Cisterns/Crystal Warren, Lava in Ashen Sanctum)
       const liquidTile = region === 'halls' ? TileType.Lava : TileType.Water;
       if (rng.chance(region === 'sewers' || region === 'halls' ? 0.6 : 0.35)) {
         const cx = rng.int(r.x + 1, r.x + r.w - 2);
@@ -971,7 +971,7 @@ function generateStandardFloor(
       }
       // Region-specific architectural identities (#2576)
       if (region === 'sewers' && r.w >= 5 && rng.chance(0.55)) {
-        // Sewers: drainage water channel cutting across the room
+        // Sunken Cisterns: drainage water channel cutting across the room
         const cy = r.y + Math.floor(r.h / 2);
         for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
           if (tiles[cy * width + x].type === TileType.Floor) {
@@ -979,7 +979,7 @@ function generateStandardFloor(
           }
         }
       } else if (region === 'prison' && r.w >= 5 && r.h >= 5 && rng.chance(0.5)) {
-        // Prison: iron bar cell partition
+        // Iron Gaol: iron bar cell partition
         const bx = r.x + 1;
         for (let y = r.y + 1; y < r.y + r.h - 2; y++) {
           if (tiles[y * width + bx].type === TileType.Floor) {
@@ -993,7 +993,7 @@ function generateStandardFloor(
           setTile(tiles, width, kx, ky, TileType.Crystal, r.id);
         }
       } else if (region === 'metropolis' && r.w >= 6 && r.h >= 6 && rng.chance(0.65)) {
-        // Metropolis: grand symmetric 4-pillar hall
+        // Gilded Underhold: grand symmetric 4-pillar hall
         for (const [px, py] of [
           [r.x + 1, r.y + 1],
           [r.x + r.w - 2, r.y + 1],
@@ -1005,7 +1005,7 @@ function generateStandardFloor(
           }
         }
       } else if (region === 'halls' && r.w >= 6 && r.h >= 6 && rng.chance(0.55)) {
-        // Demon Halls: lava-moated island with stone bridges!
+        // Ashen Sanctum: lava-moated island with stone bridges!
         const cx = r.x + Math.floor(r.w / 2);
         const cy = r.y + Math.floor(r.h / 2);
         for (let y = r.y + 1; y < r.y + r.h - 1; y++) {

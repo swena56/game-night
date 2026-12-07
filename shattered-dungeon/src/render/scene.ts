@@ -206,6 +206,7 @@ export class DungeonRenderer {
   /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
   private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
   private renderPass: RenderPass | null = null;
+  private litSpanTick = 0;
   private get viewCam(): THREE.Camera {
     return this.camMode === 'close' && !this.photoMode ? this.persp : this.camera;
   }
@@ -289,6 +290,10 @@ export class DungeonRenderer {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     const aspect = w / h;
+    // large screens start a little closer, so the first room fills more of the view (#2587)
+    if (w >= 1000 && h >= 700) this.frustumSize = 9.5;
+    // short landscape phones: the wide view left the room a quarter of the width (#2586/#2587)
+    else if (h < 500 && w > h * 1.5) this.frustumSize = 8;
     this.camera = new THREE.OrthographicCamera(
       (-this.frustumSize * aspect) / 2,
       (this.frustumSize * aspect) / 2,
@@ -3072,6 +3077,21 @@ export class DungeonRenderer {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.viewCam);
+    }
+    // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
+    if (this.litSpanTick++ % 30 === 1) {
+      const fl = this.engine.getFloor();
+      let lo = Infinity;
+      let hi = -Infinity;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < fl.tiles.length; i++) {
+        const t = fl.tiles[i];
+        if (!t.visible || isOpaque(t.type)) continue;
+        v.set(i % fl.width, 0, Math.floor(i / fl.width)).project(this.viewCam);
+        if (v.x < lo) lo = v.x;
+        if (v.x > hi) hi = v.x;
+      }
+      if (hi > lo) this.container.dataset.litSpan = (Math.min(1, hi) - Math.max(-1, lo)) / 2 + '';
     }
 
     // Project floating combat text to 2D screen coordinates

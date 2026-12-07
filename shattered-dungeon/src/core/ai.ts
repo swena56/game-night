@@ -574,7 +574,7 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
 
-    // Prison Guard chain-pull!
+    // Chain Grovekeeper (prison_guard) chain-pull!
     if (enemy.kind === 'prison_guard' && dist <= 4 && enemy.oozeCooldown <= 0 && rng.chance(0.5)) {
       enemy.oozeCooldown = 6;
       const pullX = enemy.x + Math.sign(hero.x - enemy.x);
@@ -1251,7 +1251,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
       continue;
     }
 
-    // 4. Prison Guard chain-pull telegraph
+    // 4. Chain Grovekeeper (prison_guard) chain-pull telegraph
     if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) {
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
         put(pt.x, pt.y, 'ranged', 'warning', enemy.id);

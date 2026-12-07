@@ -196,13 +196,13 @@ export type EnemyKind =
   | 'slime'
   | 'fetid_rat'
   | 'goo'
-  // Prison (Floors 6–10)
+  // Iron Gaol (Floors 6–10)
   | 'skeleton'
   | 'thief'
   | 'prison_guard'
   | 'dm100'
   | 'tengu'
-  // Caves (Floors 11–15)
+  // Crystal Warren (Floors 11–15)
   | 'bat'
   | 'brute'
   | 'shaman'
@@ -214,7 +214,7 @@ export type EnemyKind =
   | 'monk_enemy'
   | 'golem'
   | 'dwarf_king'
-  // Demon Halls (Floors 21–25)
+  // Ashen Sanctum (Floors 21–25)
   | 'succubus'
   | 'evil_eye'
   | 'scorpio'
