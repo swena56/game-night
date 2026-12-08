@@ -1,3 +1,4 @@
+import { recordFloor, recordHeroDamage } from './runStats';
 import {
   DIRS_8,
   TileType,
@@ -113,6 +114,10 @@ export class GameEngine {
 
   constructor(config: GameConfig, existingState?: GameState, opts: { preserveFov?: boolean } = {}) {
     this.events = new EventBus();
+    // Run summary bookkeeping: note each floor arrival from the one place every floor change announces itself
+    this.events.subscribe((ev) => {
+      if (ev.type === 'floor_changed' && this.state) recordFloor(this.state, ev.depth);
+    });
 
     if (existingState) {
       this.state = JSON.parse(JSON.stringify(existingState)) as GameState;
@@ -258,6 +263,7 @@ export class GameEngine {
       this.startFloorBounty(floor1);
     }
     this.syncMeta();
+    recordFloor(this.state, this.state.currentDepth);
     this.events.emit({
       type: 'region_enter',
       region: 'sewers',
@@ -4111,6 +4117,7 @@ export class GameEngine {
     }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
+    recordHeroDamage(this.state, source, amount);
     if (hero.subclass === 'berserker') {
       hero.rage = Math.min(30, hero.rage + Math.max(2, amount));
     }

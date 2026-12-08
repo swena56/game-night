@@ -489,6 +489,15 @@ export class DungeonRenderer {
     this.loop(this.lastTime);
   }
 
+  /** Shapes on colour-coded threat tiles (✕ melee, ○ ranged, ◇ area), for colour-vision accessibility. */
+  private shapeCues = false;
+
+  public setShapeCues(enabled: boolean): void {
+    if (this.shapeCues === enabled) return;
+    this.shapeCues = enabled;
+    if (this.engine) this.syncEnemyTelegraphs();
+  }
+
   public setReduceMotion(enabled: boolean): void {
     this.reduceMotion = enabled;
     if (enabled) {
@@ -1609,6 +1618,36 @@ export class DungeonRenderer {
     mesh.position.set(x + (Math.random() - 0.5) * 0.3, 0.018, z + (Math.random() - 0.5) * 0.3);
     this.fxGroup.add(mesh);
     this.floorSplats.push({ mesh, age: 0, life: 6.0 });
+  }
+
+  /** Seconds of victory embers left, and the clock for the next volley. */
+  private celebrateLeft = 0;
+  private celebrateNext = 0;
+
+  /** Victory: a few seconds of gold/white ember volleys around the hero (polish plan phase 3 juice). */
+  public celebrate(seconds = 3.6): void {
+    if (this.reduceMotion) {
+      const h = this.engine.state.hero;
+      this.spawnBurst(h.x, 0.9, h.y, 0xfacc15, 30);
+      return;
+    }
+    this.celebrateLeft = seconds;
+    this.celebrateNext = 0;
+  }
+
+  private updateCelebration(dt: number): void {
+    if (this.celebrateLeft <= 0) return;
+    this.celebrateLeft -= dt;
+    this.celebrateNext -= dt;
+    if (this.celebrateNext > 0) return;
+    this.celebrateNext = 0.16;
+    const h = this.engine.state.hero;
+    const colors = [0xfacc15, 0xfff3cc, 0xf97316, 0xfde68a, 0xffffff];
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.6 + Math.random() * 1.6;
+      this.spawnBurst(h.x + Math.cos(a) * r, 1.1 + Math.random() * 1.2, h.y + Math.sin(a) * r, colors[(Math.random() * colors.length) | 0], 14);
+    }
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number): void {
@@ -3361,6 +3400,27 @@ export class DungeonRenderer {
           phase: (t.x + t.y) * 0.5,
         });
       }
+
+      if (this.shapeCues) {
+        // A pale glyph over the tint: ✕ melee, ○ ranged, ◇ area/critical
+        const glyphMat = new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+        const glyphs: { geo: THREE.BufferGeometry; z: number }[] =
+          t.kind === 'ranged'
+            ? [{ geo: new THREE.RingGeometry(0.15, 0.21, 20), z: 0 }]
+            : t.kind === 'melee'
+              ? [
+                  { geo: new THREE.PlaneGeometry(0.46, 0.065), z: Math.PI / 4 },
+                  { geo: new THREE.PlaneGeometry(0.46, 0.065), z: -Math.PI / 4 },
+                ]
+              : [{ geo: new THREE.RingGeometry(0.12, 0.19, 4), z: 0 }];
+        for (const g of glyphs) {
+          const m = new THREE.Mesh(g.geo, glyphMat);
+          m.rotation.x = -Math.PI / 2;
+          m.rotation.z = g.z;
+          m.position.set(t.x, 0.044, t.y);
+          this.telegraphGroup.add(m);
+        }
+      }
     }
   }
 
@@ -3456,6 +3516,14 @@ export class DungeonRenderer {
   public screenPan(x: number, y: number): number {
     const v = new THREE.Vector3(x, 0.5, y).project(this.viewCam);
     return Number.isFinite(v.x) ? Math.max(-1, Math.min(1, v.x * 0.8)) : 0;
+  }
+
+  /** Page (client) pixel position of tile (x, y) at item height, or null when it's off screen. */
+  public screenPoint(x: number, y: number): { x: number; y: number } | null {
+    const v = new THREE.Vector3(x, 0.45, y).project(this.viewCam);
+    if (!Number.isFinite(v.x) || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
+    const r = this.container.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
 
   /** Mark the scene as active: full frame rate for the next ~1.2 s. */
@@ -3995,6 +4063,7 @@ export class DungeonRenderer {
       }
     }
     this.updateTorchPool(dt);
+    this.updateCelebration(dt);
     this.updateGlow();
 
     // Animate swinging doors on their hinges over ~150ms (#2582 item 4)

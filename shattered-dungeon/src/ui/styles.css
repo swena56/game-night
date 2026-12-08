@@ -1736,6 +1736,26 @@
   backdrop-filter: blur(6px);
   animation: spdSummaryFadeIn 0.7s ease forwards;
 }
+/* Run summary: damage taken by source + per-floor timeline (polish plan phase 3) */
+.spd-summary-extra { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.spd-summary-section { background: #171514; border: 1px solid #443d35; border-radius: 8px; padding: 8px 10px; }
+.spd-summary-section h3, .spd-summary-section summary {
+  margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #a8a29e; font-weight: 700;
+}
+.spd-summary-section summary { cursor: pointer; min-height: 28px; display: list-item; }
+.spd-dmg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.spd-dmg-list li { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.spd-dmg-name { color: #f5f5f4; text-transform: capitalize; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spd-dmg-bar { height: 8px; background: #2a2521; border-radius: 4px; overflow: hidden; }
+.spd-dmg-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #b91c1c, #f97316); border-radius: 4px; }
+.spd-dmg-val { color: #d6d3d1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spd-floor-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.spd-floor-table th { font-weight: 700; color: #a8a29e; text-align: right; padding: 2px 6px; border-bottom: 1px solid #443d35; }
+.spd-floor-table td { text-align: right; padding: 3px 6px; color: #e7e5e4; }
+.spd-floor-table th:first-child, .spd-floor-table td:first-child { text-align: left; }
+.spd-floor-table tr.spd-floor-last td { color: #fde68a; font-weight: 700; }
+.spd-floor-lv { margin-left: 6px; color: #facc15; font-size: 12px; }
+
 @keyframes spdSummaryFadeIn {
   from { opacity: 0; transform: translateY(12px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -2202,6 +2222,9 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-boss-intro-name,
 .spd-region-banner-title,
 .spd-modal-title,
+.spd-modal-head h3,
+.spd-modal h2,
+.spd-death-banner-title,
 .spd-title-logo {
   font-family: var(--spd-display);
   letter-spacing: 0.03em;
@@ -2628,3 +2651,42 @@ body.spd-pad-active .spd-tip-card :focus {
     height: 64px;
   }
 }
+
+/* Pickup token flying to the Bag button (polish plan phase 3) */
+.spd-pickup-fly {
+  position: fixed;
+  z-index: 9999;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, #fff 0 25%, var(--fly-color, #facc15) 55%, transparent 72%);
+  box-shadow: 0 0 10px 3px var(--fly-color, #facc15);
+  transform: translate(-50%, -50%);
+}
+
+/* Screen-reader-only text (live log announcer) */
+.spd-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Drawn icons sit on the heading's text line (phase 3 visual consistency) */
+.spd-modal-head h3,
+.spd-modal h2,
+.spd-modal > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spd-death-banner-title { display: inline-flex; align-items: center; gap: 8px; }
+.spd-run-summary h2 { justify-content: center; }
+.spd-settings-advanced > summary { cursor: pointer; font-size: 12.5px; color: #a8a29e; min-height: 28px; display: list-item; }

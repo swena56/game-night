@@ -1,0 +1,91 @@
+import type { GameState } from './types';
+
+/** A snapshot taken as the hero arrives on a floor; the summary diffs consecutive ones. */
+export interface FloorMark {
+  depth: number;
+  turn: number;
+  kills: number;
+  damageTaken: number;
+  gold: number;
+  level: number;
+}
+
+export interface RunStats {
+  floors: FloorMark[];
+  /** Damage the hero took, keyed by what dealt it ("gnoll brute", "poison", …). */
+  damageBySource: Record<string, number>;
+}
+
+export interface FloorTimelineRow {
+  depth: number;
+  turns: number;
+  kills: number;
+  damageTaken: number;
+  gold: number;
+  levels: number;
+  /** True for the floor the run ended on. */
+  last: boolean;
+}
+
+function mark(state: GameState, depth: number): FloorMark {
+  const h = state.hero;
+  return { depth, turn: state.turn, kills: h.kills, damageTaken: h.damageTaken, gold: h.gold, level: h.level };
+}
+
+function ensure(state: GameState): RunStats {
+  if (!state.runStats) {
+    // Older saves: start the timeline where we are, so the totals still add up
+    state.runStats = { floors: [mark(state, state.currentDepth)], damageBySource: {} };
+  }
+  return state.runStats;
+}
+
+/** Call when the hero arrives on a floor (descend, ascend, teleport, Boss Rush stage). */
+export function recordFloor(state: GameState, depth: number): void {
+  const rs = ensure(state);
+  const prev = rs.floors[rs.floors.length - 1];
+  if (prev && prev.depth === depth && prev.turn === state.turn) return;
+  rs.floors.push(mark(state, depth));
+  // Bound save size on very long Endless runs
+  if (rs.floors.length > 120) rs.floors.splice(1, rs.floors.length - 120);
+}
+
+export function recordHeroDamage(state: GameState, source: string, amount: number): void {
+  if (!(amount > 0)) return;
+  const rs = ensure(state);
+  const key = (source || 'unknown').trim().toLowerCase().slice(0, 40) || 'unknown';
+  rs.damageBySource[key] = (rs.damageBySource[key] ?? 0) + amount;
+}
+
+/** One row per floor visit, oldest first; the last row runs to the current state. */
+export function floorTimeline(state: GameState): FloorTimelineRow[] {
+  const rs = ensure(state);
+  const marks = [...rs.floors, mark(state, state.currentDepth)];
+  const rows: FloorTimelineRow[] = [];
+  for (let i = 0; i < marks.length - 1; i++) {
+    const a = marks[i];
+    const b = marks[i + 1];
+    rows.push({
+      depth: a.depth,
+      turns: Math.max(0, b.turn - a.turn),
+      kills: Math.max(0, b.kills - a.kills),
+      damageTaken: Math.max(0, b.damageTaken - a.damageTaken),
+      gold: Math.max(0, b.gold - a.gold),
+      levels: Math.max(0, b.level - a.level),
+      last: i === marks.length - 2,
+    });
+  }
+  return rows;
+}
+
+/** Sources of damage taken, biggest first, with the tail folded into "other". */
+export function damageBreakdown(state: GameState, top = 6): { source: string; amount: number; share: number }[] {
+  const rs = ensure(state);
+  const entries = Object.entries(rs.damageBySource).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((s, [, v]) => s + v, 0);
+  if (total <= 0) return [];
+  const head = entries.slice(0, top);
+  const rest = entries.slice(top).reduce((s, [, v]) => s + v, 0);
+  if (rest > 0) head.push(['other', rest]);
+  return head.map(([source, amount]) => ({ source, amount, share: amount / total }));
+}

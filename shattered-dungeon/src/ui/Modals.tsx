@@ -1,3 +1,4 @@
+import { COLOR_VISION_MODES } from './colorVision';
 import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
@@ -822,7 +823,7 @@ export const AlchemyModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>⚗️ Alchemy Pot</h3>
+          <h3><UiIcon name="potion" size={20} /> Alchemy Pot</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -876,7 +877,7 @@ export const ShopModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🏪 Dungeon Merchant · 💰 {gold}g</h3>
+          <h3><UiIcon name="gold" size={20} /> Dungeon Merchant · {gold}g</h3>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {!onCoopCommand && floor.shopItems.length > 0 && (
               <button
@@ -1236,7 +1237,7 @@ export const QuestNpcModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>👻 {npc.npcName}</h3>
+          <h3><UiIcon name="chat" size={20} /> {npc.npcName}</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         {!npc.accepted ? (
@@ -1358,7 +1359,7 @@ export const HeroSelectModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🧙 Choose Hero Class, Ascension &amp; Challenges</h3>
+          <h3><UiIcon name="shield" size={20} /> Choose Hero Class, Ascension &amp; Challenges</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))' }}>
@@ -1558,7 +1559,7 @@ export const JournalModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>📖 Dungeon Journal</h3>
+          <h3><UiIcon name="journal" size={20} /> Dungeon Journal</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
@@ -1726,7 +1727,7 @@ export const SettingsModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>⚙️ Graphics, Audio &amp; Controls</h3>
+          <h3><UiIcon name="settings" size={20} /> Graphics, Audio &amp; Controls</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1757,6 +1758,29 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.colorGrade !== false} onChange={(e) => set('colorGrade', e.target.checked)} />
             Region colour grading (each region gets its own mood; the view greys out at low HP)
+          </label>
+          <div>
+            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Colour vision</div>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Colour vision filter">
+              {COLOR_VISION_MODES.map(({ id, label }) => (
+                <button
+                  key={id}
+                  className={`spd-btn ${(prefs.colorVision ?? 'off') === id ? 'spd-btn-accent' : ''}`}
+                  aria-pressed={(prefs.colorVision ?? 'off') === id}
+                  onClick={() => onChange({ ...prefs, colorVision: id, shapeCues: id !== 'off' ? true : prefs.shapeCues })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
+            Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.announceLog !== false} onChange={(e) => set('announceLog', e.target.checked)} />
+            Screen reader: announce important log lines (danger, bosses, finds)
           </label>
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Animation Speed</div>
@@ -1796,10 +1820,13 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
-            <input type="checkbox" checked={Boolean(prefs.showPerf)} onChange={(e) => set('showPerf', e.target.checked)} />
-            Show performance panel (frame time, draw calls, triangles)
-          </label>
+          <details className="spd-settings-advanced">
+            <summary>Advanced</summary>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer', marginTop: 6 }}>
+              <input type="checkbox" checked={Boolean(prefs.showPerf)} onChange={(e) => set('showPerf', e.target.checked)} />
+              Show performance panel (frame time, draw calls, triangles)
+            </label>
+          </details>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />
             Larger text for game log &amp; item names
@@ -1981,7 +2008,7 @@ export const DebugModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🛠️ Developer Debug</h3>
+          <h3><UiIcon name="debug" size={20} /> Developer Debug</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="spd-hint-line" style={{ marginBottom: 10 }}>

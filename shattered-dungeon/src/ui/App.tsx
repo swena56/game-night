@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
+import { damageBreakdown, floorTimeline } from '../core/runStats';
+import { flyToBag } from './pickupFly';
+import { colorVisionFilterId, feColorMatrixValues } from './colorVision';
+import { LogAnnouncer } from './LogAnnouncer';
 import { isDebugHost } from './debugHost';
 import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
@@ -381,8 +385,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onSyncProgress?.(summary);
         } else if (!reportedFinishRef.current) {
           reportedFinishRef.current = true;
-          if (pkt.state.status === 'victory') audioRef.current?.playVictorySting();
-          else audioRef.current?.playDefeatSting();
+          if (pkt.state.status === 'victory') {
+            audioRef.current?.playVictorySting();
+            rendererRef.current?.celebrate();
+          } else audioRef.current?.playDefeatSting();
           onFinishRun?.({
             ...summary,
             outcome: pkt.state.status,
@@ -661,8 +667,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
-      if (engine.state.status === 'victory') audioRef.current?.playVictorySting();
-      else audioRef.current?.playDefeatSting();
+      if (engine.state.status === 'victory') {
+        audioRef.current?.playVictorySting();
+        rendererRef.current?.celebrate();
+      } else audioRef.current?.playDefeatSting();
       deleteGameSlot(roomSlotKey).catch(() => {});
       if (engine.state.config.endless) {
         saveEndlessScore(engine.state.config.seed, {
@@ -792,7 +800,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
       return eng.events.subscribe((ev) => {
         playEventSound(aud, ev, soundContext(eng, (id) => id === eng.state.hero.id || id === 'hero'));
-        if (ev.type === 'level_up') {
+        if (ev.type === 'item_pickup') {
+          const p = prefsRef.current;
+          if (!p.reduceMotion && p.animMode !== 'instant' && !/ gold$|^Bounty:/.test(ev.itemName)) {
+            flyToBag(rendererRef.current?.screenPoint(ev.x, ev.y) ?? null);
+          }
+        } else if (ev.type === 'level_up') {
           setLevelUpDismissed(false);
         } else if (ev.type === 'floor_changed' || ev.type === 'death') {
           setHoverInfo(null);
@@ -856,6 +869,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       });
       rendererRef.current = renderer;
       renderer.setReduceMotion(prefs.reduceMotion);
+      renderer.setShapeCues(Boolean(prefs.shapeCues));
       renderer.setCameraMode(prefs.cameraMode ?? 'classic');
     }
 
@@ -1297,6 +1311,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
+    rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
     rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
     audioRef.current?.setSettings({
       muted,
@@ -1756,9 +1771,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           if (prefs.colorGrade !== false && floor) parts.push(gradeFilter(floor.region, isLowHp));
           const b = prefs.brightness ?? 1;
           if (Math.abs(b - 1) > 0.01) parts.push(`brightness(${b})`);
+          if (prefs.colorVision && prefs.colorVision !== 'off') parts.push(`url(#${colorVisionFilterId(prefs.colorVision)})`);
           return parts.length ? { filter: parts.join(' ') } : undefined;
         })()}
       />
+      {prefs.colorVision && prefs.colorVision !== 'off' && (
+        <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
+          <filter id={colorVisionFilterId(prefs.colorVision)} colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values={feColorMatrixValues(prefs.colorVision)} />
+          </filter>
+        </svg>
+      )}
+      {prefs.announceLog !== false && state && <LogAnnouncer log={state.log} />}
       {/* soft edge vignette so wall height and the lit centre read (#2584 item 6) */}
       <div className="spd-view-vignette" aria-hidden="true" />
 
@@ -2705,7 +2729,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               >
                 <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="explore" /></span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
               </button>
-              <button className="spd-btn spd-btn-accent" title="Inventory (I)" aria-label={`Bag, ${hero.inventory.length} items`} onClick={() => setModal('inventory')}>
+              <button data-spd-bag className="spd-btn spd-btn-accent" title="Inventory (I)" aria-label={`Bag, ${hero.inventory.length} items`} onClick={() => setModal('inventory')}>
                 <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="bag" /></span><span className="spd-btn-label">Bag ({hero.inventory.length})</span> <kbd className="spd-keycap">I</kbd>
               </button>
               <button
@@ -2985,7 +3009,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-modal-backdrop">
             <div className="spd-modal spd-rush-draft" data-testid="coop-rush-draft">
               <div className="spd-modal-head">
-                <h3>⚔️ Party Boss Rush: pick your reward ({coopState.rush.stage + 1} of 5)</h3>
+                <h3><UiIcon name="sword" size={20} /> Party Boss Rush: pick your reward ({coopState.rush.stage + 1} of 5)</h3>
               </div>
               {mine.length > 0 ? (
                 <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
@@ -3058,7 +3082,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-rush-draft">
             <div className="spd-modal-head">
-              <h3>⚔️ Boss Rush: pick your reward ({(state.rush?.stage ?? 0) + 1} of 5)</h3>
+              <h3><UiIcon name="sword" size={20} /> Boss Rush: pick your reward ({(state.rush?.stage ?? 0) + 1} of 5)</h3>
             </div>
             <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
               {state.rush!.draft.map((tid) => {
@@ -3288,7 +3312,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && chasmPrompt && (
         <div className="spd-modal-backdrop" onClick={() => setChasmPrompt(false)}>
           <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: 0, color: '#f87171' }}>🕳️ Jump into the Chasm?</h3>
+            <h3 style={{ margin: 0, color: '#f87171' }}><UiIcon name="warning" size={20} /> Jump into the Chasm?</h3>
             <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>
               You are not levitating! Jumping drops you to Floor {eng.state.currentDepth + 1} for ~35% max HP fall damage and bleeding.
             </p>
@@ -3315,7 +3339,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && state && state.status === 'playing' && state.hasAmulet && !state.ascending && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-overlay-end">
-            <h2 style={{ margin: 0, color: '#facc15' }}>🏆 Crown of the Shattered Heart Claimed!</h2>
+            <h2 style={{ margin: 0, color: '#facc15' }}><UiIcon name="crown" size={20} /> Crown of the Shattered Heart Claimed!</h2>
             <p style={{ margin: 0, color: '#e2e8f0', fontSize: 13.5 }}>
               The legendary artifact radiates immense power. Will you end your quest in triumph now, or brave the perilous ascent all the way back to Floor 1?
             </p>
@@ -3351,7 +3375,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           tabIndex={0}
           onClick={() => setShowEndModal(true)}
         >
-          <span className="spd-death-banner-title">💀 YOU HAVE FALLEN</span>
+          <span className="spd-death-banner-title"><UiIcon name="skull" size={22} /> YOU HAVE FALLEN</span>
           <span className="spd-death-banner-sub">Click or press Space for Run Summary</span>
         </div>
       )}
@@ -3363,11 +3387,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-modal spd-run-summary">
             <div className="spd-summary-head">
               <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
+                <UiIcon name={state.status === 'victory' ? 'crown' : 'skull'} size={22} />{' '}
                 {state.status === 'victory'
                   ? state.ascending
-                    ? '🌟 True Ascent Victory!'
-                    : '🏆 Dungeon Conquered!'
-                  : '💀 Run Summary — You Have Fallen'}
+                    ? 'True Ascent Victory!'
+                    : 'Dungeon Conquered!'
+                  : 'Run Summary — You Have Fallen'}
               </h2>
               <div className="spd-summary-sub">
                 {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {state.currentDepth}
@@ -3414,6 +3439,64 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 )}
               </div>
             </div>
+
+            {(() => {
+              const hits = damageBreakdown(state);
+              const floors = floorTimeline(state);
+              if (!hits.length && floors.length < 2) return null;
+              return (
+                <div className="spd-summary-extra">
+                  {hits.length > 0 && (
+                    <div className="spd-summary-section">
+                      <h3>Damage taken · {state.hero.damageTaken}</h3>
+                      <ul className="spd-dmg-list">
+                        {hits.map((h) => (
+                          <li key={h.source}>
+                            <span className="spd-dmg-name">{h.source}</span>
+                            <span className="spd-dmg-bar" aria-hidden="true">
+                              <span style={{ width: `${Math.max(3, Math.round(h.share * 100))}%` }} />
+                            </span>
+                            <span className="spd-dmg-val">
+                              {h.amount} · {Math.round(h.share * 100)}%
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {floors.length > 0 && (
+                    <details className="spd-summary-section" open={floors.length <= 6}>
+                      <summary>Floor by floor · {floors.length} {floors.length === 1 ? 'visit' : 'visits'}</summary>
+                      <table className="spd-floor-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Floor</th>
+                            <th scope="col">Turns</th>
+                            <th scope="col">Kills</th>
+                            <th scope="col">Hurt</th>
+                            <th scope="col">Gold</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {floors.map((f, i) => (
+                            <tr key={i} className={f.last ? 'spd-floor-last' : undefined}>
+                              <td>
+                                {f.depth}
+                                {f.levels > 0 ? <span className="spd-floor-lv" title="Levels gained">▲{f.levels}</span> : null}
+                              </td>
+                              <td>{f.turns}</td>
+                              <td>{f.kills}</td>
+                              <td>{f.damageTaken}</td>
+                              <td>{f.gold > 0 ? `+${f.gold}` : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </details>
+                  )}
+                </div>
+              );
+            })()}
 
             {state.config.endless && (
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>

@@ -542,6 +542,8 @@ export interface GameState {
   hasAmulet?: boolean;
   ascending?: boolean;
   causeOfDeath: string;
+  /** Per-floor timeline and damage-by-source for the run summary (polish plan phase 3). */
+  runStats?: import('./runStats').RunStats;
   score: number;
   discoveredEnemies: EnemyKind[];
   /** Floors entered since the last notable find (weapon, armour, ring, wand, artifact, upgrade scroll) (#2585 item 11). */

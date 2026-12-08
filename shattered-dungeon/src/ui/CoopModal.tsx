@@ -1,3 +1,4 @@
+import { UiIcon } from './UiIcon';
 import React, { useEffect, useState } from 'react';
 import type { HeroClass, Item } from '../core/types';
 import { HERO_CLASS_DEFS } from '../core/content';
@@ -60,7 +61,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>👥 Online Co-op Multiplayer (1–4 Players)</h3>
+          <h3><UiIcon name="gather" size={20} /> Online Co-op Multiplayer (1–4 Players)</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
 
@@ -331,7 +332,7 @@ export const TradeModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>🤝 Trade with Nearby Teammates</h3>
+          <h3><UiIcon name="trade" size={20} /> Trade with Nearby Teammates</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
         {allies.length === 0 ? (

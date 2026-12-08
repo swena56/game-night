@@ -233,6 +233,12 @@ export interface UserPreferences {
   keyBindings: KeyBindings;
   /** One-shot tips the first time a system shows up (identify, hunger, shrines…). */
   contextTips: boolean;
+  /** Daltonize filter on the 3D view for colour-vision deficiencies (polish plan phase 3). */
+  colorVision?: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia';
+  /** Draw shapes on colour-coded cues: threat tiles get ✕ (melee) / ○ (ranged) / ◇ (area), boss bars get end caps. */
+  shapeCues?: boolean;
+  /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
+  announceLog?: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -254,6 +260,9 @@ export const DEFAULT_PREFS: UserPreferences = {
   skipConfirms: false,
   cameraMode: 'classic',
   colorGrade: true,
+  colorVision: 'off',
+  shapeCues: false,
+  announceLog: true,
 };
 
 export function loadPrefs(): UserPreferences {

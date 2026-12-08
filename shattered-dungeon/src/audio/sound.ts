@@ -64,6 +64,28 @@ const REGION_MUSIC: Record<RegionId, RegionMusicTheme> = {
   },
 };
 
+/**
+ * The phrase a 16-step bar plays, so the loop doesn't repeat endlessly (Phase 3 audio).
+ * A four-bar cycle: the theme, the theme again, an answer a scale degree up with rests shifted,
+ * then a sparse cadence that keeps the downbeats and resolves to the root.
+ */
+export function musicPhrase(pattern: number[], bar: number): number[] {
+  const kind = ((bar % 4) + 4) % 4;
+  if (kind < 2) return pattern;
+  if (kind === 2) {
+    const n = pattern.length;
+    return pattern.map((_, i) => {
+      const v = pattern[(i + n / 4) % n];
+      return v < 0 ? -1 : v + 1;
+    });
+  }
+  return pattern.map((v, i) => (i === pattern.length - 2 ? 0 : i % 4 === 0 ? v : i % 4 === 2 && v >= 0 ? v : -1));
+}
+
+/** How far ahead music notes are queued on the AudioContext clock, and how often the queue is topped up. */
+const MUSIC_LOOKAHEAD_S = 0.25;
+const MUSIC_TICK_MS = 60;
+
 export class DungeonAudio {
   private ctx: AudioContext | null = null;
   private settings: AudioSettings = {
@@ -77,6 +99,8 @@ export class DungeonAudio {
   private musicTimer: number | null = null;
   private region: RegionId = 'sewers';
   private musicStep = 0;
+  /** AudioContext time of the next music step; 0 until the first step is queued. */
+  private nextMusicTime = 0;
   private combatIntensity = 0;
   private targetCombatIntensity = 0;
 
@@ -252,6 +276,7 @@ export class DungeonAudio {
     if (this.region === region) return;
     this.region = region;
     this.musicStep = 0;
+    this.nextMusicTime = 0;
     if (this.musicTimer !== null) {
       this.stopMusic();
       this.startMusic();
@@ -260,10 +285,10 @@ export class DungeonAudio {
 
   public startMusic(): void {
     if (this.musicTimer !== null || typeof window === 'undefined') return;
-    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
-    this.musicTimer = window.setInterval(() => {
-      this.playMusicStep();
-    }, theme.tempoMs);
+    this.nextMusicTime = 0;
+    // Lookahead scheduling: a light timer queues every step due in the next quarter second at exact
+    // AudioContext times, so background-tab throttling or a busy frame can't make the rhythm stagger.
+    this.musicTimer = window.setInterval(() => this.scheduleMusic(), MUSIC_TICK_MS);
   }
 
   public stopMusic(): void {
@@ -271,15 +296,34 @@ export class DungeonAudio {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    this.nextMusicTime = 0;
   }
 
-  private playMusicStep(): void {
+  private scheduleMusic(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') {
+      this.nextMusicTime = 0;
+      return;
+    }
+    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+    const stepS = theme.tempoMs / 1000;
+    // First step, or we fell far behind (tab was asleep): restart just ahead of now instead of bursting notes
+    if (this.nextMusicTime === 0 || this.nextMusicTime < ctx.currentTime - stepS) this.nextMusicTime = ctx.currentTime + 0.05;
+    let guard = 0;
+    while (this.nextMusicTime < ctx.currentTime + MUSIC_LOOKAHEAD_S && guard++ < 8) {
+      this.playMusicStep(this.nextMusicTime);
+      this.nextMusicTime += stepS;
+    }
+  }
+
+  private playMusicStep(at: number): void {
     if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
     // Wait until a user gesture has unlocked AudioContext so we never trigger autoplay warnings
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
     const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
     const step = this.musicStep % theme.pattern.length;
+    const phrase = musicPhrase(theme.pattern, Math.floor(this.musicStep / theme.pattern.length));
     this.musicStep++;
 
     // Smoothly ramp adaptive combat percussion layer in/out (#2567)
@@ -289,7 +333,7 @@ export class DungeonAudio {
       this.combatIntensity = Math.max(0, this.combatIntensity - 0.1);
     }
 
-    const now = ctx.currentTime;
+    const now = Math.max(at, ctx.currentTime);
 
     // Adaptive combat percussion layer: muted war-drum kick & hi-hat pulse
     if (this.combatIntensity > 0.05) {
@@ -322,7 +366,7 @@ export class DungeonAudio {
         hat.stop(now + 0.08);
       }
     }
-    const noteIdx = theme.pattern[step];
+    const noteIdx = phrase[step];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(theme.cutoffHz, now);

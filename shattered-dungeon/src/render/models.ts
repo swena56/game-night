@@ -1675,6 +1675,16 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   );
   hpBarFill.position.set(0, 0, 0.004);
   hpBarBg.add(hpBarFill);
+  if (enemy.isBoss) {
+    // Boss bars carry diamond end caps, so boss vs ordinary foe doesn't rest on green vs red alone (phase 3)
+    const capMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const capGeo = new THREE.CircleGeometry(0.075, 4);
+    for (const side of [-1, 1]) {
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(side * 0.345, 0, 0.006);
+      hpBarBg.add(cap);
+    }
+  }
   root.add(hpBarBg);
 
   let telegraphRing: THREE.Mesh | undefined;
