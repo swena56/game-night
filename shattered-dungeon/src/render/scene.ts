@@ -275,6 +275,8 @@ export class DungeonRenderer {
   /** One pooled particle system for bursts, drips, trails, embers and region motes (#2584 item 10). */
   private pool!: ParticlePool;
   private emberHex = 0xffb347;
+  private emberCol = new THREE.Color();
+  private emberTint = new THREE.Color();
   private regionMote = { region: '' as string, color: 0xcbd5e1, size: 0.044, alpha: 0.3 };
   private slashes: SlashAnim[] = [];
   private transientFx: TransientFx[] = [];
@@ -771,7 +773,8 @@ export class DungeonRenderer {
         slot.light.position.set(t.x, 1.18, t.y);
         const f = this.reduceMotion
           ? 0
-          : Math.sin(this.elapsed * 8.5 + t.phase) * 0.44 + Math.cos(this.elapsed * 14.2 + t.phase) * 0.22;
+          : Math.sin(this.elapsed * 9 + t.phase) * 0.5 + Math.cos(this.elapsed * 15.3 + t.phase * 1.3) * 0.24 -
+            Math.max(0, Math.sin(this.elapsed * 0.9 + t.phase * 0.7) - 0.92) * 9;
         slot.light.intensity = (6.1 + f) * slot.level;
       } else {
         slot.light.intensity = 0;
@@ -1955,7 +1958,21 @@ export class DungeonRenderer {
     const sconceMat = new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.72, roughness: 0.42 });
     const flameOuterGeo = new THREE.OctahedronGeometry(0.095, 0);
     const flameCoreGeo = new THREE.OctahedronGeometry(0.052, 0);
-    const flameOuterMat = new THREE.MeshBasicMaterial({ color: regionMeta.torchHex });
+    const flameTipGeo = new THREE.ConeGeometry(0.045, 0.16, 5);
+    const flameOuterMat = new THREE.MeshBasicMaterial({
+      color: regionMeta.torchHex,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flameTipMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(regionMeta.torchHex).lerp(new THREE.Color(0xffe2a0), 0.35),
+      transparent: true,
+      opacity: 0.6,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc });
 
     // Every torch gets a sculpted flame + sconce and baked warm light; the pooled point lights track the nearest ones
@@ -1976,7 +1993,10 @@ export class DungeonRenderer {
       const core = new THREE.Mesh(flameCoreGeo, flameCoreMat);
       core.position.y = -0.015;
       core.scale.set(0.85, 1.2, 0.85);
-      flameGroup.add(outer, core);
+      core.renderOrder = 1;
+      const tip = new THREE.Mesh(flameTipGeo, flameTipMat);
+      tip.position.y = 0.16;
+      flameGroup.add(outer, core, tip);
 
       this.worldGroup.add(stickGroup, flameGroup);
       this.torchLights.push({ x: pos.x, y: pos.y, stick: stickGroup, flame: flameGroup, phase: idx * 1.7, lit: new Set() });
@@ -3909,14 +3929,19 @@ export class DungeonRenderer {
       const show = this.gfxQuality !== 'low' && Boolean(torch && torch.flame.visible);
       if (show && torch) {
         const life = (this.elapsed * mote.speed + mote.phase) % 1;
+        // Embers spark white-hot, cool to torch colour, drift wider as they rise and wink out
+        this.emberCol.setHex(0xfff1c4).lerp(this.emberTint.setHex(this.emberHex), Math.min(1, life * 1.8));
+        if (life > 0.6) this.emberCol.multiplyScalar(1 - (life - 0.6) * 1.2);
+        const spread = 0.04 + life * 0.08;
+        const pop = Math.min(1, life * 8);
         this.pool.setStatic(
           mote.slot,
-          torch.x - 0.04 + mote.offX + Math.sin(this.elapsed * 3.5 + mote.phase) * 0.06,
-          0.95 + life * 0.55,
-          torch.y + mote.offZ + Math.cos(this.elapsed * 3.0 + mote.phase) * 0.06,
-          this.emberHex,
-          0.048 * Math.max(0.1, 1 - life),
-          0.72
+          torch.x - 0.04 + mote.offX + Math.sin(this.elapsed * 3.5 + mote.phase) * spread,
+          1.02 + life * 0.6 + life * life * 0.15,
+          torch.y + mote.offZ + Math.cos(this.elapsed * 3.0 + mote.phase) * spread,
+          this.emberCol.getHex(),
+          0.05 * pop * Math.max(0.1, 1 - life),
+          0.85 * (1 - life * life)
         );
       } else {
         this.pool.setStatic(mote.slot, 0, 0, 0, 0, 0, 0);
@@ -3941,8 +3966,33 @@ export class DungeonRenderer {
     // Flicker wall torch flames; the pooled point lights follow the nearest visible torches
     for (const t of this.torchLights) {
       if (!t.flame.visible) continue;
-      const f = Math.sin(this.elapsed * 9 + t.phase) * 0.18 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
-      t.flame.scale.setScalar(1 + f * 0.35);
+      if (this.reduceMotion) {
+        t.flame.scale.setScalar(1);
+        t.flame.rotation.set(0, 0, 0);
+        continue;
+      }
+      const e = this.elapsed;
+      const p = t.phase;
+      // Layered noise: slow breathing + fast lick + rare gutter dip, so torches never pulse in lockstep
+      const lick = Math.sin(e * 9 + p) * 0.18 + Math.cos(e * 15.3 + p * 1.3) * 0.08 + Math.sin(e * 23.7 + p * 2.1) * 0.04;
+      const gutter = Math.max(0, Math.sin(e * 0.9 + p * 0.7) - 0.92) * 2.2;
+      const h = 1 + lick * 0.5 - gutter;
+      const w = 1 - lick * 0.18 + gutter * 0.3;
+      t.flame.scale.set(w, h, w);
+      // Gentle sway/lean as if caught in a draught
+      t.flame.rotation.z = Math.sin(e * 2.3 + p) * 0.09 + Math.sin(e * 6.1 + p * 1.7) * 0.04;
+      t.flame.rotation.x = Math.cos(e * 1.9 + p * 0.8) * 0.06;
+      const [outer, core, tip] = t.flame.children;
+      if (outer) outer.rotation.y = e * 1.6 + p;
+      if (core) {
+        core.rotation.y = -e * 2.4 + p;
+        core.scale.set(0.85, 1.2 + Math.sin(e * 19 + p) * 0.1, 0.85);
+      }
+      if (tip) {
+        tip.position.x = Math.sin(e * 7.3 + p * 1.9) * 0.02;
+        tip.position.y = 0.15 + Math.sin(e * 11 + p) * 0.025;
+        tip.scale.y = 0.8 + Math.max(0, lick) * 1.4;
+      }
     }
     this.updateTorchPool(dt);
     this.updateGlow();
