@@ -52,7 +52,7 @@ import {
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
-import { Minimap } from './Minimap';
+import { Minimap, mapExploredKey } from './Minimap';
 import { ItemIcon } from './ItemIcon';
 import { getBoon } from '../core/boons';
 import { UiIcon } from './UiIcon';
@@ -205,6 +205,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [coopLobby, setCoopLobby] = useState<LobbyState | null>(null);
   const [coopState, setCoopState] = useState<CoopGameState | null>(null);
   const coopStateRef = useRef<CoopGameState | null>(null);
+  const coopMirrorRef = useRef<GameEngine | null>(null);
   const [coopPings, setCoopPings] = useState<MapPing[]>([]);
   const coopPingsRef = useRef<MapPing[]>([]);
   coopPingsRef.current = coopPings;
@@ -300,6 +301,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       causeOfDeath: cs.causeOfDeath,
       score: cs.score,
       discoveredEnemies: cs.discoveredEnemies,
+      boonOffer: myHero.boonOffer,
+      bounty: cs.bounty,
     };
   }, []);
 
@@ -347,7 +350,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       coopStateRef.current = pkt.state;
       setCoopState(pkt.state);
-      const mirror = GameEngine.fromState(projectCoopToMirror(pkt.state, client.playerId), { preserveFov: true });
+      // one persistent mirror engine, refilled per packet (polish plan phase 5), instead of a new engine each time
+      const projected = projectCoopToMirror(pkt.state, client.playerId);
+      let mirror = coopMirrorRef.current;
+      if (mirror && engineRef.current === mirror) mirror.loadMirrorState(projected);
+      else {
+        mirror = GameEngine.fromState(projected, { preserveFov: true });
+        coopMirrorRef.current = mirror;
+      }
       engineRef.current = mirror;
       rendererRef.current?.applyExternalState(mirror, pkt.events ?? []);
       replayAudioEvents(mirror, pkt.events ?? []);
@@ -472,6 +482,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
+
+  /** Co-op rest: wait turn by turn until healed, hungry, hurt, or a foe shows up (polish plan phase 5). */
+  const coopRestingRef = useRef(false);
+  const coopRest = useCallback(async () => {
+    if (coopRestingRef.current) return;
+    coopRestingRef.current = true;
+    try {
+      for (let i = 0; i < 60; i++) {
+        const cs = coopStateRef.current;
+        const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : undefined;
+        const mirror = engineRef.current;
+        if (!cs || !me || cs.status !== 'playing' || cs.turnMode !== 'exploration') break;
+        if (me.hp >= me.maxHp || me.hunger >= 450 || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
+        const hpBefore = me.hp;
+        const res = await dispatchCoopOrLocal({ type: 'wait' }, () => {});
+        if (!res.ok) break;
+        const after = coopStateRef.current?.heroes[coopClientRef.current!.playerId];
+        if (after && after.hp < hpBefore) break;
+      }
+    } finally {
+      coopRestingRef.current = false;
+    }
+  }, [dispatchCoopOrLocal]);
 
   // Update combat turn countdown display every 250ms in co-op mode
   useEffect(() => {
@@ -1020,7 +1053,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (targetMode) {
         if (targetMode.kind === 'throw') dispatchCoopOrLocal({ type: 'throw_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'zap') dispatchCoopOrLocal({ type: 'zap_item', itemId: targetMode.itemId, tx, ty }, () => {});
-        else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'duelist_ability', tx, ty }, () => {});
+        else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'weapon_art', tx, ty }, () => {});
         else if (targetMode.kind === 'kick') dispatchCoopOrLocal({ type: 'kick', tx, ty }, () => {});
         setTargetMode(null);
         return;
@@ -1248,7 +1281,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (!coopStateRef.current) {
           eng.restUntilHealed();
           syncAndSave();
-        }
+        } else void coopRest();
       } else if (action === 'autoExplore') {
         e.preventDefault();
         stopAutoWalk();
@@ -1275,17 +1308,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       } else if (action === 'closeDoor') {
         e.preventDefault();
         stopAutoWalk();
-        if (!coopStateRef.current) {
-          eng.closeDoor();
-          syncAndSave();
-        }
+        dispatchCoopOrLocal({ type: 'close_door' }, () => eng.closeDoor());
       } else if (action === 'sneak') {
         e.preventDefault();
         stopAutoWalk();
-        if (!coopStateRef.current) {
-          eng.toggleSneak();
-          syncAndSave();
-        }
+        dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak());
       } else if (action === 'stairs') {
         e.preventDefault();
         stopAutoWalk();
@@ -2409,7 +2436,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         .filter(Boolean)
                     : []
                 }
-                version={tick}
+                version={`${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}`}
                 onNavigate={(tx, ty) => handleTileClickRef.current(tx, ty)}
               />
             </div>
@@ -2604,14 +2631,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <UiIcon name="kick" /> Kick <kbd className="spd-keycap">K</kbd>
                 </button>
               )}
-              {!coopState && eng.getClosableDoors().length > 0 && (
+              {eng.getClosableDoors().length > 0 && (
                 <button
                   className="spd-btn"
                   title="Close Door (V): blocks sight and gas"
-                  onClick={() => {
-                    eng.closeDoor();
-                    syncAndSave();
-                  }}
+                  onClick={() => void dispatchCoopOrLocal({ type: 'close_door' }, () => eng.closeDoor())}
                 >
                   <UiIcon name="door" /> Close Door <kbd className="spd-keycap">V</kbd>
                 </button>
@@ -2715,15 +2739,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               >
                 <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="search" /></span><span className="spd-btn-label">Search</span> <kbd className="spd-keycap">F</kbd>
               </button>
-              {!coopState && (
+              {(
                 <button
                   className={`spd-btn spd-wide-only ${hero.sneaking ? 'spd-btn-accent' : ''}`}
                   aria-label="Sneak"
                   title="Toggle Stealth / Sneak mode — silent footsteps (Z)"
-                  onClick={() => {
-                    eng.toggleSneak();
-                    syncAndSave();
-                  }}
+                  onClick={() => void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak())}
                 >
                   <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="sneak" /></span><span className="spd-btn-label">{hero.sneaking ? 'Sneaking' : 'Sneak'}</span> <kbd className="spd-keycap">Z</kbd>
                 </button>
@@ -2759,12 +2780,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <button className="spd-btn" onClick={() => setPhotoModeOn(true)}>
                     <UiIcon name="photo" /> Photo Mode
                   </button>
-                  {!coopState && (
+                  {(
                     <button
                       className="spd-btn"
                       onClick={() => {
-                        eng.restUntilHealed();
-                        syncAndSave();
+                        if (coopState) void coopRest();
+                        else {
+                          eng.restUntilHealed();
+                          syncAndSave();
+                        }
                       }}
                     >
                       🛏️ Rest Until Healed (R)
@@ -2787,13 +2811,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </>
                   )}
                   {/* the dock's Sneak button is hidden at ≤860px (styles.css .spd-wide-only), so offer it here then */}
-                  {(compactHud || rootSize.w <= 860) && !coopState && (
+                  {(compactHud || rootSize.w <= 860) && (
                     <button
                       className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
-                      onClick={() => {
-                        eng.toggleSneak();
-                        syncAndSave();
-                      }}
+                      onClick={() => void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak())}
                     >
                       <UiIcon name="sneak" /> {hero.sneaking ? 'Stop Sneaking' : 'Sneak'} (Z)
                     </button>
@@ -3047,7 +3068,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         );
       })()}
       {/* Starting boon (#2589 item 8): pick 1 of 3 before the first step; same three for everyone on a seed */}
-      {eng && !coopState && state?.status === 'playing' && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
+      {eng && state?.status === 'playing' && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-boon-draft" data-testid="boon-draft">
             <div className="spd-modal-head">
@@ -3063,10 +3084,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     key={bid}
                     className="spd-item-tile spd-boon-tile"
                     data-boon={bid}
-                    onClick={() => {
-                      eng.chooseStartBoon(bid);
-                      syncAndSave();
-                    }}
+                    onClick={() => void dispatchCoopOrLocal({ type: 'choose_boon', boonId: bid }, () => eng.chooseStartBoon(bid))}
                   >
                     <span style={{ fontSize: 28 }}>{b.icon}</span>
                     <strong>{b.name}</strong>
@@ -3078,10 +3096,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
               <button
                 className="spd-btn"
-                onClick={() => {
-                  eng.skipStartBoon();
-                  syncAndSave();
-                }}
+                onClick={() => void dispatchCoopOrLocal({ type: 'choose_boon', boonId: '' }, () => eng.skipStartBoon())}
               >
                 No boon
               </button>
@@ -3119,12 +3134,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         </div>
       )}
-      {eng && !coopState && modal === 'none' && !levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing' && (
+      {eng && modal === 'none' && !levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing' && (
         <LevelUpChoiceModal
           engine={eng}
           onChoose={(tid) => {
-            eng.chooseLevelUpTalent(tid);
-            syncAndSave();
+            if (coopState) void dispatchCoopOrLocal({ type: 'spend_talent', talentId: tid }, () => {});
+            else {
+              eng.chooseLevelUpTalent(tid);
+              syncAndSave();
+            }
           }}
           onDismiss={() => setLevelUpDismissed(true)}
         />
@@ -3160,6 +3178,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <ShrineModal
             engine={eng}
             shrine={sh}
+            onCoopAccept={coopState ? (id) => void dispatchCoopOrLocal({ type: 'use_shrine', shrineId: id }, () => {}) : undefined}
             onClose={() => setModal('none')}
             onRefresh={() => { syncAndSave(); forceRefresh(); }}
           />

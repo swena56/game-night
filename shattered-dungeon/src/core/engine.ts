@@ -1,3 +1,8 @@
+import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
+import { activateShrine as activateShrineShared } from './actions/shrines';
+import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
+import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHeroDamage } from './runStats';
 import { achievementsFor } from './meta';
@@ -313,6 +318,23 @@ export class GameEngine {
     return new GameEngine(state.config, state, opts);
   }
 
+  /**
+   * Co-op mirror (polish plan phase 5): take a new projected state in place of building a fresh engine per packet.
+   * The packet is already a private copy, so no deep clone; FOV comes from the host, so it is kept as sent.
+   */
+  loadMirrorState(projected: GameState): void {
+    // the player's own notes on unknown items live only in this mirror, so they carry over between packets
+    const notes = this.state.itemNotes;
+    const clues = this.state.partialClues;
+    this.state = migrateSaveState(projected);
+    if (notes) this.state.itemNotes = notes;
+    if (clues) this.state.partialClues = clues;
+    this.rng.setState(this.state.rngState);
+    this.scheduler = new TurnScheduler(this.state.scheduler);
+    this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+    this.pendingConfirm = null;
+  }
+
   exportState(): GameState {
     this.syncMeta();
     return JSON.parse(JSON.stringify(this.state)) as GameState;
@@ -360,29 +382,7 @@ export class GameEngine {
 
   /** Tiles reachable on foot from the floor's entrance (closed doors count as open; barricades, locked doors don't). */
   private walkableFromEntrance(floor: DungeonFloor): Uint8Array {
-    const w = floor.width;
-    const seen = new Uint8Array(w * floor.height);
-    const q = [floor.entrance.y * w + floor.entrance.x];
-    seen[q[0]] = 1;
-    while (q.length) {
-      const i = q.pop()!;
-      const x = i % w;
-      const y = (i / w) | 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= floor.height) continue;
-          const j = ny * w + nx;
-          if (seen[j]) continue;
-          const t = floor.tiles[j].type;
-          if (!isPassable(t, false) && t !== TileType.DoorClosed) continue;
-          seen[j] = 1;
-          q.push(j);
-        }
-      }
-    }
-    return seen;
+    return walkableFromEntrance(floor);
   }
 
   /** True when the hero stands on this floor's perilous stairs (#2585 item 6). */
@@ -427,35 +427,7 @@ export class GameEngine {
    * (a ring, wand or upgrade scroll, +1 on deeper floors), and the hero gets a hint on arrival.
    */
   private applyPityToFloor(floor: DungeonFloor): void {
-    if (floor.depth <= 1 || isBossDepth(floor.depth, this.state.config.maxDepth)) return;
-    const dry = (this.state.pityDry ?? 0) + 1;
-    if (dry < 3) {
-      this.state.pityDry = dry;
-      return;
-    }
-    const taken = new Set(floor.groundItems.map((g) => g.y * floor.width + g.x));
-    const spots: { x: number; y: number }[] = [];
-    for (const r of floor.rooms) {
-      for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
-        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
-          const t = getTile(floor, x, y);
-          if (!t || t.type !== TileType.Floor || taken.has(y * floor.width + x)) continue;
-          if (Math.hypot(x - floor.entrance.x, y - floor.entrance.y) < 4) continue;
-          spots.push({ x, y });
-        }
-      }
-    }
-    if (spots.length === 0) {
-      this.state.pityDry = dry;
-      return;
-    }
-    const at = spots[Math.floor(this.rng.next() * spots.length)];
-    const pool = [...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade', 'scroll_upgrade'];
-    const tid = pool[Math.floor(this.rng.next() * pool.length)];
-    const level = tid !== 'scroll_upgrade' && floor.depth >= 8 ? 1 : 0;
-    floor.groundItems.push({ x: at.x, y: at.y, item: createItemFromTemplate(tid, this.allocId(), { level }) });
-    floor.pityHint = true;
-    this.state.pityDry = 0;
+    this.state.pityDry = applyPity(floor, this.state.pityDry ?? 0, this.state.config.maxDepth, this.rng, () => this.allocId());
   }
 
   private announcePity(): void {
@@ -871,37 +843,7 @@ export class GameEngine {
     // 4b. Intact Barrel on target tile -> kick it 1..3 tiles into enemies or walls! (#2563)
     const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
     if (barrel) {
-      let bx = barrel.x;
-      let by = barrel.y;
-      let hitTarget = false;
-      for (let step = 0; step < 3; step++) {
-        const tx = bx + dx;
-        const ty = by + dy;
-        const tc = getTile(floor, tx, ty);
-        const hitEnemy = this.getEnemyAt(tx, ty);
-        const hitBarrel = floor.barrels?.find((ob) => ob.intact && ob.id !== barrel.id && ob.x === tx && ob.y === ty);
-        if (hitEnemy || hitBarrel || !tc || !isPassable(tc.type, false)) {
-          if (hitEnemy) {
-            bx = tx;
-            by = ty;
-          }
-          hitTarget = true;
-          break;
-        }
-        bx = tx;
-        by = ty;
-      }
-      barrel.x = bx;
-      barrel.y = by;
-      if (hitTarget) {
-        this.addLog(
-          `You kick the ${barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel'} — it smashes on impact!`,
-          'combat'
-        );
-        this.detonateBarrel(barrel);
-      } else {
-        this.addLog(`You kick the ${barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel'} across the floor!`, 'info');
-      }
+      kickBarrel(this.barrelCtx(), barrel, dx, dy);
       this.finishHeroAction(1);
       return true;
     }
@@ -1260,22 +1202,7 @@ export class GameEngine {
   /** Open doors next to the hero that nothing stands in (#2585 item 4). */
   public getClosableDoors(): { x: number; y: number }[] {
     const hero = this.state.hero;
-    const floor = this.getFloor();
-    const out: { x: number; y: number }[] = [];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        const x = hero.x + dx;
-        const y = hero.y + dy;
-        const cell = getTile(floor, x, y);
-        if (!cell || cell.type !== TileType.DoorOpen) continue;
-        if (this.getEnemyAt(x, y)) continue;
-        if (floor.groundItems.some((g) => g.x === x && g.y === y)) continue;
-        if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) continue;
-        out.push({ x, y });
-      }
-    }
-    return out;
+    return closableDoors(this.getFloor(), hero.x, hero.y, (x, y) => Boolean(this.getEnemyAt(x, y)));
   }
 
   /**
@@ -1290,11 +1217,7 @@ export class GameEngine {
       return false;
     }
     const floor = this.getFloor();
-    for (const d of doors) {
-      const cell = getTile(floor, d.x, d.y)!;
-      cell.type = TileType.DoorClosed;
-      this.events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
-    }
+    shutDoors(floor, doors, this.events);
     const hero = this.state.hero;
     propagateNoise(floor, hero.x, hero.y, hero.sneaking ? 1 : 3, this.events);
     this.addLog(doors.length === 1 ? '🚪 You pull the door shut.' : `🚪 You pull ${doors.length} doors shut.`, 'info');
@@ -1871,42 +1794,10 @@ export class GameEngine {
       return this.activateCloak();
     }
 
-    if (item.templateId === 'artifact_hourglass') {
-      if ((item.charges ?? 0) <= 0) {
-        this.addLog("Stillwater Hourglass has no sand left!", 'info');
-        return false;
-      }
-      item.charges = (item.charges ?? 1) - 1;
-      applyStatus(hero.statuses, 'haste', 5, 1, 'hourglass');
-      hero.shield = Math.max(hero.shield, 8 + hero.level * 2);
-      this.addLog("⏳ Time slows around you! Haste + Arcane Shield active.", 'positive');
-      this.finishHeroAction(1);
-      return true;
-    }
-
-    if (item.templateId === 'artifact_bell') {
-      if ((item.charges ?? 0) <= 0) {
-        this.addLog('The Warding Bell is silent: wait for it to recharge.', 'info');
-        return false;
-      }
-      item.charges = (item.charges ?? 1) - 1;
-      hero.shield = Math.max(hero.shield, 6 + hero.level * 2);
-      const dazed = this.getFloor().enemies.filter((e) => e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 2);
-      for (const e of dazed) applyStatus(e.statuses, 'paralysis', 2, 1, 'warding bell');
-      this.events.emit({ type: 'explosion', x: hero.x, y: hero.y, radius: 2, color: '#93c5fd' });
-      this.addLog(`🔔 The Warding Bell rings out: you're shielded${dazed.length ? ` and ${dazed.length} foe${dazed.length > 1 ? 's are' : ' is'} dazed` : ''}!`, 'positive');
-      this.finishHeroAction(1);
-      return true;
-    }
-
-    if (item.templateId === 'artifact_horn') {
-      if ((item.charges ?? 0) <= 0) {
-        this.addLog('Hearth Horn is empty — wait for it to recharge.', 'info');
-        return false;
-      }
-      item.charges = (item.charges ?? 1) - 1;
-      hero.hunger = Math.max(0, hero.hunger - 220);
-      this.addLog('🥐 You feast from the Hearth Horn!', 'positive');
+    // Hourglass, Warding Bell, Hearth Horn (shared with co-op: core/actions/items.ts)
+    const art = useChargedArtifact(this.getFloor(), hero, item, this.events, (t, tone) => this.addLog(t, tone));
+    if (art === 'empty') return false;
+    if (art === 'used') {
       this.finishHeroAction(1);
       return true;
     }
@@ -1987,28 +1878,7 @@ export class GameEngine {
     if (item.category === 'seed') {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
-      if (item.templateId === 'seed_sungrass') {
-        applyStatus(hero.statuses, 'healing', 10, 2, 'sungrass');
-        this.addLog('Sunmoss herbs mend your wounds.', 'positive');
-      } else if (item.templateId === 'seed_earthroot') {
-        applyStatus(hero.statuses, 'barkskin', 12, 4 + hero.level, 'earthroot');
-        this.addLog('Thick earthen roots armor your skin!', 'positive');
-      } else if (item.templateId === 'seed_firebloom') {
-        igniteArea(this.getFloor(), hero.x, hero.y, 1);
-        this.addLog('Emberbud bursts into flames!', 'danger');
-      } else if (item.templateId === 'seed_icecap') {
-        frostBurst(this.getFloor(), hero.x, hero.y, 1, hero, this.events);
-        this.addLog('Frostcap erupts in freezing mist!', 'info');
-      } else if (item.templateId === 'seed_sorrowmoss') {
-        applyStatus(hero.statuses, 'poison', 4, 2, 'sorrowmoss');
-        this.addLog('Mirewort coats you in venom!', 'danger');
-      } else if (item.templateId === 'seed_dreamleaf') {
-        for (const k of ['poison', 'bleeding', 'burning', 'weakness'] as const) removeStatus(hero.statuses, k);
-        this.addLog('The Dusk Poppy calms your blood: poison, bleeding, burning and weakness fade.', 'positive');
-      } else if (item.templateId === 'seed_swiftthistle') {
-        applyStatus(hero.statuses, 'haste', 4, 1, 'windthistle');
-        this.addLog('Windthistle quickens your step!', 'positive');
-      }
+      eatSeed(this.getFloor(), hero, item.templateId, this.events, (t, tone) => this.addLog(t, tone));
       this.finishHeroAction(1);
       return true;
     }
@@ -2128,33 +1998,9 @@ export class GameEngine {
     // Thrown seeds burst where they land (#2589 item 5): Emberbud ignites, Frostcap freezes, Mirewort poisons,
     // Stonetuber snares; before this the attack seeds only worked on the hero, so nobody used them
     if (single.category === 'seed') {
-      const near = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, landX, landY) <= 1);
-      if (single.templateId === 'seed_firebloom') {
-        igniteArea(floor, landX, landY, 1);
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
-        this.addLog('The Emberbud bursts into flames where it lands!', 'combat');
-      } else if (single.templateId === 'seed_icecap') {
-        frostBurst(floor, landX, landY, 1, hero, this.events);
-        this.addLog('The Frostcap erupts in freezing mist!', 'combat');
-      } else if (single.templateId === 'seed_sorrowmoss') {
-        for (const e of near) applyStatus(e.statuses, 'poison', 6, 2 + Math.floor(floor.depth / 5), 'mirewort');
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#4ade80' });
-        this.addLog(`Mirewort spores coat ${near.length ? near.map((e) => e.name).join(', ') : 'the floor'} in venom!`, 'combat');
-      } else if (single.templateId === 'seed_earthroot') {
-        for (const e of near) applyStatus(e.statuses, 'rooted', 4, 1, 'earthroot');
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#a16207' });
-        this.addLog(`Stonetuber roots burst up${near.length ? `, snaring ${near.map((e) => e.name).join(', ')}` : ''}!`, 'combat');
-      } else if (single.templateId === 'seed_dreamleaf') {
-        for (const e of near) if (!e.isBoss) e.aiState = 'sleeping';
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#c084fc' });
-        this.addLog(`Dusk Poppy pollen drifts down${near.length ? `: ${near.filter((e) => !e.isBoss).map((e) => e.name).join(', ') || 'nothing'} falls asleep` : ''}.`, 'combat');
-      } else if (single.templateId === 'seed_swiftthistle') {
-        for (const e of near) applyStatus(e.statuses, 'crippled', 5, 1, 'windthistle');
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#5eead4' });
-        this.addLog(`Windthistle burrs tangle${near.length ? ` ${near.map((e) => e.name).join(', ')}` : ' the floor'}!`, 'combat');
-      } else if (this.dropThrown(landX, landY, single)) {
-        this.addLog(`The ${single.name} lands on the floor.`, 'info');
-      }
+      const burst = burstSeed(floor, hero, single.templateId, landX, landY, this.events, (t, tone) => this.addLog(t, tone));
+      if (burst === null && this.dropThrown(landX, landY, single)) this.addLog(`The ${single.name} lands on the floor.`, 'info');
+      const near = burst ?? [];
       for (const e of near) {
         e.aiState = 'hunting';
         e.alerted = true;
@@ -2332,27 +2178,11 @@ export class GameEngine {
   /** Once-per-shop Haggle roll: 55% chance for 20% off, 45% chance for +10% markup (#2565). */
   public haggleShop(): 'success' | 'fail' | null {
     if (this.state.status !== 'playing') return null;
-    const floor = this.getFloor();
-    if (floor.shopItems.length === 0) return null;
-    if (floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
-
-    if (this.rng.chance(0.55)) {
-      floor.shopHaggled = 'success';
-      for (const si of floor.shopItems) {
-        si.originalPrice = si.originalPrice ?? si.price;
-        si.price = Math.max(10, Math.round(si.price * 0.8));
-      }
-      this.addLog('🎲 Haggle succeeded! The merchant grins and takes 20% off all items!', 'positive');
-    } else {
-      floor.shopHaggled = 'fail';
-      for (const si of floor.shopItems) {
-        si.price = Math.round(si.price * 1.1);
-      }
-      this.addLog('🎲 Haggle failed! The merchant scowls and raises prices by 10%.', 'danger');
-    }
+    const res = haggle(this.getFloor(), this.rng, (t, tone) => this.addLog(t, tone));
+    if (res === null) return null;
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
-    return floor.shopHaggled;
+    return res;
   }
 
   // ── Optional risk-and-reward rooms: rune seals & bargains ──────────────────────
@@ -2521,129 +2351,55 @@ export class GameEngine {
     const hero = this.state.hero;
     if (chebyshev(shrine.x, shrine.y, hero.x, hero.y) > 1) return false;
 
-    if (shrine.kind === 'blood') {
-      const hpCost = Math.max(4, Math.round(hero.maxHp * 0.25));
-      if (hero.hp <= hpCost) {
-        this.addLog(`You need more than ${hpCost} HP to offer blood safely!`, 'info');
-        return false;
-      }
-      shrine.used = true;
-      hero.hp -= hpCost;
-      const target = hero.equipment.weapon ?? hero.equipment.armor;
-      if (target) {
-        target.level += 1;
-        target.identified = true;
-        target.cursed = false;
-        this.recalcHeroDerived();
-      }
-      hero.shield = Math.max(hero.shield, Math.round(hero.maxHp * 0.35));
-      applyStatus(hero.statuses, 'haste', 8, 1, 'Altar of Blood');
-      this.addLog(
-        `🩸 You offer ${hpCost} HP to the Altar of Blood! ${target ? `${this.getDisplayName(target)} surges to +${target.level}` : 'Power surges through you'} + Shield & Haste!`,
-        'positive'
-      );
-    } else if (shrine.kind === 'greed') {
-      if (hero.gold < 60) {
-        this.addLog('The Altar of Greed demands 60 Gold.', 'info');
-        return false;
-      }
-      shrine.used = true;
-      hero.gold -= 60;
-      const rewardTpl = this.rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast', 'wand_lightning', 'scroll_upgrade']);
-      const reward = createItemFromTemplate(rewardTpl, this.allocId(), {
-        identified: true,
-        level: rewardTpl.startsWith('ring_') || rewardTpl.startsWith('wand_') ? 1 : 0,
-      });
-      this.addItemToInventory(reward);
-      this.addLog(`💰 You offer 60g to the Altar of Greed and receive ${this.getDisplayName(reward)}!`, 'loot');
-    } else {
-      // Altar of Fate gamble
-      shrine.used = true;
-      if (this.rng.chance(0.6)) {
-        hero.hp = hero.maxHp;
-        if (this.rng.chance(0.5)) {
-          hero.strength += 1;
-          this.recalcHeroDerived();
-          this.addLog('🎲 Fate smiles upon you! Full Heal + Permanent +1 Strength!', 'positive');
-        } else {
-          const gear = hero.equipment.weapon ?? hero.equipment.armor;
-          if (gear) gear.level += 1;
-          this.recalcHeroDerived();
-          this.addLog('🎲 Fate smiles upon you! Full Heal + +1 Gear Upgrade!', 'positive');
-        }
-        this.events.emit({ type: 'heal', targetId: hero.id, amount: hero.maxHp, x: hero.x, y: hero.y });
-      } else {
-        applyStatus(hero.statuses, 'weakness', 6, 1, 'Altar of Fate');
-        const occupied = new Set<number>([hero.y * floor.width + hero.x]);
-        for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
-        const spot = adjacentOpenTile(floor, shrine.x, shrine.y, occupied);
-        if (spot) {
-          const mimic = createScaledMimic(this.allocId(), spot.x, spot.y, floor.depth, this.state.config.difficulty);
-          mimic.name = 'Cursed Guardian';
-          floor.enemies.push(mimic);
-          this.scheduler.add(mimic.id, this.state.time + 1);
-        }
-        this.addLog('🎲 The Altar of Fate laughs wickedly — you are hexed with Weakness and ambushed!', 'danger');
-      }
-    }
+    const ok = activateShrineShared(
+      {
+        floor,
+        hero,
+        rng: this.rng,
+        events: this.events,
+        difficulty: this.state.config.difficulty,
+        log: (text, tone) => this.addLog(text, tone),
+        allocId: () => this.allocId(),
+        recalc: () => this.recalcHeroDerived(),
+        displayName: (i) => this.getDisplayName(i),
+        giveItem: (i) => this.addItemToInventory(i),
+        getGold: () => hero.gold,
+        spendGold: (n) => {
+          hero.gold -= n;
+        },
+        addEnemy: (e) => {
+          floor.enemies.push(e);
+          this.scheduler.add(e.id, this.state.time + 1);
+        },
+        occupiedSet: () => {
+          const occ = new Set<number>([hero.y * floor.width + hero.x]);
+          for (const e of floor.enemies) if (e.hp > 0) occ.add(e.y * floor.width + e.x);
+          return occ;
+        },
+      },
+      shrine
+    );
+    if (!ok) return false;
     this.finishHeroAction(1);
     return true;
   }
 
-  private detonateBarrel(barrel: import('./types').BarrelData): void {
-    if (!barrel.intact) return;
-    barrel.intact = false;
-    const floor = this.getFloor();
+  /** Context for the shared barrel code (core/actions/barrels.ts, polish plan phase 5). */
+  private barrelCtx(): BarrelCtx {
     const hero = this.state.hero;
+    return {
+      floor: this.getFloor(),
+      events: this.events,
+      log: (text, tone) => this.addLog(text, tone),
+      damageEnemy: (e, n, source) => this.applyDamageToEnemy(e, n, source, false),
+      heroesNear: (x, y, r) => (chebyshev(hero.x, hero.y, x, y) <= r ? [{ damage: (n: number, src: string) => this.damageHero(n, src) }] : []),
+      enemyAt: (x, y) => this.getEnemyAt(x, y),
+      heroAt: () => false,
+    };
+  }
 
-    if (barrel.kind === 'explosive') {
-      this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#f97316' });
-      igniteArea(floor, barrel.x, barrel.y, 1);
-      const dmg = 12 + floor.depth * 3;
-      for (const e of [...floor.enemies]) {
-        if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
-          this.applyDamageToEnemy(e, dmg, 'Powder Keg explosion', false);
-          applyStatus(e.statuses, 'burning', 4, 2, 'Powder Keg');
-        }
-      }
-      if (chebyshev(hero.x, hero.y, barrel.x, barrel.y) <= 1) {
-        const selfDmg = Math.max(4, Math.round(dmg * 0.45));
-        this.damageHero(selfDmg, 'Powder Keg blast');
-      }
-      this.addLog(`💥 BOOM! The Powder Keg explodes in a 3×3 fireball!`, 'combat');
-    } else {
-      // Oil Barrel: slicks 3×3 area, slowing enemies and erupting if any fire is present!
-      let hasFireNearby = false;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const c = getTile(floor, barrel.x + dx, barrel.y + dy);
-          if (c && (c.fire > 0 || c.type === TileType.Lava)) hasFireNearby = true;
-        }
-      }
-      for (const e of floor.enemies) {
-        if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
-          applyStatus(e.statuses, 'crippled', 5, 1, 'Oil slick');
-          applyStatus(e.statuses, 'slow', 5, 1, 'Oil slick');
-        }
-      }
-      if (hasFireNearby) {
-        this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#fb923c' });
-        igniteArea(floor, barrel.x, barrel.y, 2);
-        this.addLog('🔥 The spilled oil catches fire in a blazing inferno!', 'combat');
-      } else {
-        this.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 1, color: '#a16207' });
-        this.addLog('🛢️ Oil splashes across the floor, slowing nearby foes! Light it with fire!', 'positive');
-      }
-    }
-
-    // Chain-detonate any adjacent intact barrels!
-    for (const other of floor.barrels ?? []) {
-      if (other.intact && other.id !== barrel.id && chebyshev(other.x, other.y, barrel.x, barrel.y) <= 1) {
-        if (barrel.kind === 'explosive') {
-          this.detonateBarrel(other);
-        }
-      }
-    }
+  private detonateBarrel(barrel: import('./types').BarrelData): void {
+    detonateBarrel(this.barrelCtx(), barrel);
   }
 
   public sellItem(itemId: string): boolean {
@@ -2663,19 +2419,8 @@ export class GameEngine {
 
   public spendTalentPoint(talentId: string): boolean {
     const hero = this.state.hero;
-    if (hero.talentPoints <= 0) return false;
     const cur = hero.talents[talentId] ?? 0;
-    if (cur >= 3) return false;
-    hero.talents[talentId] = cur + 1;
-    hero.talentPoints--;
-    if (talentId === 'arcane_surge') {
-      for (const it of [hero.equipment.weapon, ...hero.inventory]) {
-        if (it && it.maxCharges && it.templateId !== 'spirit_bow') {
-          it.maxCharges += 1;
-          it.charges = Math.min(it.maxCharges, (it.charges ?? 0) + 1);
-        }
-      }
-    }
+    if (!spendTalent(hero, talentId)) return false;
     if (hero.pendingLevelUpChoices && hero.pendingLevelUpChoices.length > 0 && hero.talentPoints <= 0) {
       hero.pendingLevelUpChoices = [];
     }
@@ -2697,40 +2442,7 @@ export class GameEngine {
   }
 
   private generateLevelUpChoices(): import('./types').LevelUpChoice[] {
-    const hero = this.state.hero;
-    const classDef = HERO_CLASS_DEFS[hero.heroClass] ?? HERO_CLASS_DEFS.warrior;
-    const pool: { id: string; name: string; desc: string; preview: (r: number) => string }[] = [
-      ...classDef.talents.map((t) => ({
-        id: t.id,
-        name: t.name,
-        desc: t.desc,
-        preview: (r: number) =>
-          t.id.endsWith('_iron_will')
-            ? `+${r * 2} Shield / Barrier`
-            : t.id.endsWith('_arms_mastery')
-              ? `+${r * 2} Surprise & Zap DMG`
-              : `+${r * 3} Eat Heal / +${r} Charge`,
-      })),
-      ...UNIVERSAL_TALENTS.map((t) => ({
-        id: t.id,
-        name: t.name,
-        desc: t.desc,
-        preview: t.statFormula,
-      })),
-    ];
-    const eligible = pool.filter((p) => (hero.talents[p.id] ?? 0) < 3);
-    const shuffled = this.rng.shuffle(eligible);
-    return shuffled.slice(0, 3).map((p) => {
-      const cur = hero.talents[p.id] ?? 0;
-      return {
-        talentId: p.id,
-        name: p.name,
-        description: p.desc,
-        currentRank: cur,
-        nextRank: cur + 1,
-        statPreview: p.preview(cur + 1),
-      };
-    });
+    return talentDraft(this.state.hero, this.rng);
   }
 
   public setQuickslot(slotIdx: number, itemId: string | null): void {
@@ -2813,17 +2525,7 @@ export class GameEngine {
   }
 
   public imbueStaff(wandId: string): boolean {
-    const hero = this.state.hero;
-    const staff = hero.equipment.weapon;
-    if (!staff || staff.templateId !== 'mages_staff') return false;
-    const wandIdx = hero.inventory.findIndex((i) => i.id === wandId && i.category === 'wand' && i.templateId.startsWith('wand_'));
-    if (wandIdx < 0) return false;
-    const [wand] = hero.inventory.splice(wandIdx, 1);
-    staff.imbuedWand = wand.templateId;
-    staff.level = Math.max(staff.level, wand.level);
-    staff.maxCharges = Math.max(staff.maxCharges ?? 4, (wand.maxCharges ?? 3) + 1);
-    staff.charges = staff.maxCharges;
-    this.addLog(`You imbue your Rune Rod with ${wand.name}!`, 'positive');
+    if (!imbueStaff(this.state.hero, wandId, (t, tone) => this.addLog(t, tone))) return false;
     this.finishHeroAction(1);
     return true;
   }
@@ -3183,94 +2885,23 @@ export class GameEngine {
   /** Universal Weapon Art per weapon family (#2566): Sword Sweep, Spear Lunge, Axe Cleave, Dagger Backstab, Mace Stun. */
   public useWeaponArt(tx: number, ty: number): boolean {
     if (this.state.status !== 'playing') return false;
-    const hero = this.state.hero;
-    if (hero.weaponCharges <= 0) {
-      this.addLog('No Weapon Art charges ready! Charges recover as you fight and explore.', 'info');
-      return false;
-    }
-    const art = getWeaponFamilyArt(hero.equipment.weapon);
-    const enemy = this.getEnemyAt(tx, ty);
-    if (!enemy) {
-      this.addLog(`Target an enemy within range ${art.range} for ${art.name}.`, 'info');
-      return false;
-    }
-    const dist = chebyshev(hero.x, hero.y, tx, ty);
-    if (dist > art.range) {
-      this.addLog(`Move closer (range ${art.range}) to use ${art.name}!`, 'info');
-      return false;
-    }
-
-    hero.weaponCharges -= 1;
-    const weapon = hero.equipment.weapon;
-    const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + talentRank(hero, 'arms_mastery') * 3;
-    const floor = this.getFloor();
-
-    const strikeTarget = (target: Enemy, mult: number, extraCrit = true) => {
-      const outcome = resolveHeroAttack(hero, target, this.rng, { surprise: true });
-      const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult));
-      this.events.emit({
-        type: 'attack',
-        attackerId: hero.id,
-        defenderId: target.id,
-        damage: dmg,
-        hit: true,
-        surprise: true,
-        crit: extraCrit,
-        x: target.x,
-        y: target.y,
-      });
-      hero.damageDealt += dmg;
-      this.applyDamageToEnemy(target, this.shieldBlock(target, dmg), `${weapon?.name ?? 'Weapon'} (${art.name})`, true);
-      return dmg;
-    };
-
-    if (art.family === 'sword') {
-      // 3-tile Arc Sweep: hits primary target + up to 2 other enemies adjacent to hero
-      const mainDmg = strikeTarget(enemy, 1.25);
-      const extras = floor.enemies
-        .filter((e) => e.id !== enemy.id && e.hp > 0 && chebyshev(hero.x, hero.y, e.x, e.y) <= 1)
-        .slice(0, 2);
-      for (const ex of extras) strikeTarget(ex, 1.1, false);
-      this.addLog(
-        `⚔️ ${art.name} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`,
-        'positive'
-      );
-    } else if (art.family === 'spear') {
-      // 2-tile Piercing Lunge: pierces enemy at mid-tile AND target tile!
-      const dx = Math.sign(tx - hero.x);
-      const dy = Math.sign(ty - hero.y);
-      const midEnemy = dist === 2 ? this.getEnemyAt(hero.x + dx, hero.y + dy) : null;
-      const dmg = strikeTarget(enemy, 1.45);
-      if (midEnemy && midEnemy.id !== enemy.id) strikeTarget(midEnemy, 1.25, false);
-      this.addLog(`🔱 ${art.name} skewers ${enemy.name} for ${dmg} damage!`, 'positive');
-    } else if (art.family === 'axe') {
-      // Heavy Cleave: 165% + Vulnerable armor shred
-      const dmg = strikeTarget(enemy, 1.65);
-      if (enemy.hp > 0) applyStatus(enemy.statuses, 'vulnerable', 4, 1, art.name);
-      this.addLog(`🪓 ${art.name} shatters ${enemy.name}'s guard for ${dmg} damage (Vulnerable)!`, 'positive');
-    } else if (art.family === 'dagger') {
-      // Shadow Backstab: 185% crit + 2 turns Invisibility
-      const dmg = strikeTarget(enemy, 1.85);
-      applyStatus(hero.statuses, 'invisibility', 2, 1, art.name);
-      this.addLog(`🗡️ ${art.name} strikes ${enemy.name} for ${dmg} and shrouds you in shadow!`, 'positive');
-    } else {
-      // Mace / Hammer Concussive Smash: 135% + 2-turn Paralysis stun
-      const dmg = strikeTarget(enemy, 1.35);
-      if (enemy.hp > 0) applyStatus(enemy.statuses, 'paralysis', 2, 1, art.name);
-      this.addLog(`🔨 ${art.name} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
-    }
-
-    const parry = talentRank(hero, 'iron_will');
-    if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
-    if (hero.subclass === 'monk') {
-      hero.hp = Math.min(hero.maxHp, hero.hp + 4);
-      hero.shield = Math.max(hero.shield, 4);
-      this.events.emit({ type: 'heal', targetId: hero.id, amount: 4, x: hero.x, y: hero.y });
-    }
+    const ok = useWeaponArtShared(
+      {
+        floor: this.getFloor(),
+        hero: this.state.hero,
+        rng: this.rng,
+        events: this.events,
+        log: (t, tone) => this.addLog(t, tone),
+        enemyAt: (x, y) => this.getEnemyAt(x, y),
+        hit: (target, n, source) => this.applyDamageToEnemy(target, this.shieldBlock(target, n), source, true),
+      },
+      tx,
+      ty
+    );
+    if (!ok) return false;
     this.finishHeroAction(1);
     return true;
   }
-
   public useDuelistAbility(tx: number, ty: number): boolean {
     return this.useWeaponArt(tx, ty);
   }
@@ -3546,235 +3177,43 @@ export class GameEngine {
 
   // ---------------- INTERNAL MECHANICS ----------------
 
+  /** Context for the shared potion/scroll effects (core/actions/consumables.ts, polish plan phase 5). */
+  private consumeCtx(): ConsumeCtx {
+    return {
+      floor: this.getFloor(),
+      hero: this.state.hero,
+      rng: this.rng,
+      events: this.events,
+      log: (text, tone) => this.addLog(text, tone),
+      identifyTemplate: (t) => this.identifyTemplate(t),
+      isIdentified: (i) => this.isItemIdentified(i),
+      displayName: (i) => this.getDisplayName(i),
+      recalc: () => this.recalcHeroDerived(),
+      findItem: (id) => this.findHeroItemById(id),
+      visibleEnemies: () => this.getVisibleEnemies(),
+      alertFloor: (x, y) => this.alertFloor(x, y),
+      occupied: (x, y) => Boolean(this.getEnemyAt(x, y)),
+    };
+  }
+
   private drinkPotion(item: Item): boolean {
     const hero = this.state.hero;
-    const floor = this.getFloor();
     this.consumeInventoryItem(item.id, 1);
     this.identifyTemplate(item.templateId);
     hero.itemsUsed++;
     bumpRunCounter(this.state, 'potions');
-
-    switch (item.templateId) {
-      case 'potion_healing': {
-        const heal = hero.maxHp;
-        hero.hp = hero.maxHp;
-        removeStatus(hero.statuses, 'poison');
-        removeStatus(hero.statuses, 'bleeding');
-        removeStatus(hero.statuses, 'crippled');
-        removeStatus(hero.statuses, 'weakness');
-        this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-        this.addLog('You drink a Potion of Healing! Your wounds close completely.', 'positive');
-        break;
-      }
-      case 'potion_strength': {
-        hero.strength += 1;
-        this.addLog(`Newfound vigor surges through you! Strength increased to ${hero.strength}.`, 'positive');
-        break;
-      }
-      case 'potion_invisibility': {
-        applyStatus(hero.statuses, 'invisibility', 20, 1, 'potion');
-        this.addLog('You fade from sight, becoming completely invisible!', 'positive');
-        break;
-      }
-      case 'potion_levitation': {
-        applyStatus(hero.statuses, 'levitation', 20, 1, 'potion');
-        this.addLog('You float gently above the dungeon floor!', 'positive');
-        break;
-      }
-      case 'potion_haste': {
-        applyStatus(hero.statuses, 'haste', 20, 1, 'potion');
-        this.addLog('Time seems to slow as your feet blur with haste!', 'positive');
-        break;
-      }
-      case 'potion_purification': {
-        purifyArea(floor, hero.x, hero.y, 2);
-        applyStatus(hero.statuses, 'magic_immunity', 20, 1, 'potion');
-        this.addLog('Clean air surrounds you, granting immunity to toxic gases.', 'positive');
-        break;
-      }
-      case 'potion_liquid_flame': {
-        igniteArea(floor, hero.x, hero.y, 1);
-        applyStatus(hero.statuses, 'burning', 4, 2, 'potion');
-        this.addLog('Ouch! You drank Liquid Flame and burst into fire!', 'danger');
-        break;
-      }
-      case 'potion_toxic_gas': {
-        releaseGas(floor, hero.x, hero.y, 1, 7);
-        this.addLog('Choking green vapors pour from the flask!', 'danger');
-        break;
-      }
-      case 'potion_frost': {
-        frostBurst(floor, hero.x, hero.y, 1, hero, this.events);
-        this.addLog('Bitter frost chills everything nearby!', 'info');
-        break;
-      }
-      case 'potion_shielding': {
-        const shield = 12 + hero.level * 3;
-        hero.shield = Math.max(hero.shield, shield);
-        this.addLog(`An arcane barrier absorbs up to ${shield} damage!`, 'positive');
-        break;
-      }
-    }
-
+    applyPotion(this.consumeCtx(), item);
     this.finishHeroAction(1);
     return true;
   }
 
   private readScroll(item: Item, targetItemId?: string): boolean {
     const hero = this.state.hero;
-    const floor = this.getFloor();
     this.consumeInventoryItem(item.id, 1);
     this.identifyTemplate(item.templateId);
     hero.itemsUsed++;
-
     if (item.templateId === 'scroll_upgrade') bumpRunCounter(this.state, 'upgrades');
-    switch (item.templateId) {
-      case 'scroll_upgrade': {
-        const target =
-          this.findHeroItemById(targetItemId) ??
-          hero.equipment.weapon ??
-          hero.equipment.armor ??
-          hero.equipment.ring;
-        if (target) {
-          target.level += 1;
-          target.identified = true;
-          if (target.cursed) {
-            target.cursed = false;
-            target.cursedKnown = true;
-          }
-          this.recalcHeroDerived();
-          this.events.emit({
-            type: 'item_upgraded',
-            itemId: target.id,
-            itemName: this.getDisplayName(target),
-            level: target.level,
-            kind: 'upgrade',
-            x: hero.x,
-            y: hero.y,
-          });
-          this.addLog(`Your ${this.getDisplayName(target)} glows with golden power!`, 'positive');
-        } else {
-          this.addLog('The Scroll of Upgrade fades with no gear to empower.', 'info');
-        }
-        break;
-      }
-      case 'scroll_identify': {
-        const target =
-          this.findHeroItemById(targetItemId) ??
-          hero.inventory.find((i) => !this.isItemIdentified(i)) ??
-          hero.equipment.weapon;
-        if (target) {
-          target.identified = true;
-          target.cursedKnown = true;
-          if (target.category === 'potion' || target.category === 'scroll') {
-            this.identifyTemplate(target.templateId);
-          }
-          this.addLog(`Identified: ${this.getDisplayName(target)}.`, 'positive');
-        } else {
-          this.addLog('All your items are already identified.', 'info');
-        }
-        break;
-      }
-      case 'scroll_remove_curse': {
-        let cleansed = 0;
-        const all = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory];
-        for (const it of all) {
-          if (it?.cursed) {
-            it.cursed = false;
-            it.cursedKnown = true;
-            cleansed++;
-          }
-        }
-        this.addLog(
-          cleansed > 0
-            ? `A cleansing light banishes ${cleansed} curse${cleansed > 1 ? 's' : ''} from your gear!`
-            : 'A gentle chime echoes — none of your items were cursed.',
-          'positive'
-        );
-        break;
-      }
-      case 'scroll_magic_mapping': {
-        for (const tile of floor.tiles) {
-          tile.explored = true;
-          if (tile.type === TileType.DoorSecret) tile.type = TileType.DoorClosed;
-          if (tile.type === TileType.TrapHidden) tile.type = TileType.TrapRevealed;
-        }
-        this.addLog('The entire floor layout burns into your mind!', 'positive');
-        break;
-      }
-      case 'scroll_teleport': {
-        // only tiles you could walk to from the entrance: never inside a barricaded or locked vault (a softlock
-        // the balance harness found, #2585 item 9)
-        const reach = this.walkableFromEntrance(floor);
-        const safe: { x: number; y: number }[] = [];
-        for (let y = 1; y < floor.height - 1; y++) {
-          for (let x = 1; x < floor.width - 1; x++) {
-            const c = floor.tiles[y * floor.width + x];
-            if (c.type === TileType.Floor && reach[y * floor.width + x] && !this.getEnemyAt(x, y) && !(x === hero.x && y === hero.y)) {
-              safe.push({ x, y });
-            }
-          }
-        }
-        if (safe.length > 0) {
-          const dest = this.rng.pick(safe);
-          const ox = hero.x;
-          const oy = hero.y;
-          hero.x = dest.x;
-          hero.y = dest.y;
-          this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: dest.x, toY: dest.y });
-          this.addLog('In a blink of arcane light, you teleport across the floor!', 'positive');
-        }
-        break;
-      }
-      case 'scroll_terror': {
-        let affected = 0;
-        for (const e of this.getVisibleEnemies()) {
-          applyStatus(e.statuses, 'terror', 12, 1, 'scroll');
-          e.aiState = 'fleeing';
-          affected++;
-        }
-        this.addLog(`A wave of dread sends ${affected} nearby foe${affected === 1 ? '' : 's'} fleeing!`, 'positive');
-        break;
-      }
-      case 'scroll_lullaby': {
-        for (const e of this.getVisibleEnemies()) {
-          e.aiState = 'sleeping';
-          e.pumpedUp = 0;
-        }
-        this.addLog('A soothing melody lulls nearby enemies to sleep.', 'positive');
-        break;
-      }
-      case 'scroll_rage': {
-        this.alertFloor(hero.x, hero.y);
-        for (const e of this.getVisibleEnemies()) {
-          applyStatus(e.statuses, 'vulnerable', 10, 1, 'rage');
-        }
-        this.addLog('A furious war cry echoes through the dungeon!', 'combat');
-        break;
-      }
-      case 'scroll_enchantment':
-      case 'stone_enchantment': {
-        const w = hero.equipment.weapon;
-        if (w) {
-          w.enchant = this.rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric', 'lucky']);
-          w.identified = true;
-          this.events.emit({
-            type: 'item_upgraded',
-            itemId: w.id,
-            itemName: this.getDisplayName(w),
-            level: w.level,
-            kind: 'enchant',
-            x: hero.x,
-            y: hero.y,
-          });
-          this.addLog(`Your ${this.getDisplayName(w)} shimmers with elemental power!`, 'positive');
-        } else {
-          this.addLog('Equip a weapon first to enchant it.', 'info');
-        }
-        break;
-      }
-    }
-
+    applyScroll(this.consumeCtx(), item, targetItemId);
     this.finishHeroAction(1);
     return true;
   }
@@ -3874,15 +3313,8 @@ export class GameEngine {
    * down (it just spent a turn turning). Explosions, fire, poison and allies on its flanks go around the shield.
    */
   private shieldBlock(enemy: Enemy, amount: number): number {
-    if (amount > 0 && isWarded(this.getFloor(), enemy)) {
-      const halved = Math.max(1, Math.floor(amount / 2));
-      this.addLog(`🔥 A Brimstone Warden's aura halves your blow on ${enemy.name} (${amount} → ${halved}).`, 'info');
-      amount = halved;
-    }
-    if (amount <= 0 || !isShieldFacing(enemy, this.state.hero.x, this.state.hero.y)) return amount;
-    const kept = Math.max(0, Math.floor(amount * 0.2));
-    this.addLog(`🛡️ ${enemy.name}'s tower shield blocks ${amount - kept} damage. Step around it!`, 'info');
-    return kept;
+    const hero = this.state.hero;
+    return guardedHit(this.getFloor(), enemy, hero.x, hero.y, amount, (t, tone) => this.addLog(t, tone));
   }
 
   private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
@@ -4185,15 +3617,7 @@ export class GameEngine {
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     recordHeroDamage(this.state, source, amount);
-    // Second Wind talent (phase 4): once per floor, a heal when you fall below a quarter
-    const windRank = hero.talents['second_wind'] ?? 0;
-    if (windRank > 0 && hero.hp > 0 && hero.hp < hero.maxHp * 0.25 && hero.secondWindFloor !== this.state.currentDepth) {
-      hero.secondWindFloor = this.state.currentDepth;
-      const heal = Math.max(1, Math.round(hero.maxHp * 0.12 * windRank));
-      hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-      this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-      this.addLog(`💨 Second Wind! You steady yourself and recover ${heal} HP.`, 'positive');
-    }
+    trySecondWind(hero, this.state.currentDepth, this.events, (t, tone) => this.addLog(t, tone));
     const duelLine = questOnHeroHit(this.getFloor(), source);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
     if (hero.subclass === 'berserker') {
@@ -4310,28 +3734,19 @@ export class GameEngine {
   /** Take one of the three starting boons on offer (#2589 item 8). */
   public chooseStartBoon(id: string): boolean {
     const offer = this.state.boonOffer;
-    const def = getBoon(id);
-    if (!offer || !offer.includes(id) || !def) return false;
-    const hero = this.state.hero;
-    for (const it of def.items ?? []) {
-      const item = createItemFromTemplate(it.tpl, this.allocId(), { quantity: it.qty ?? 1, level: it.level, identified: true });
-      if (item.category === 'wand') item.charges = item.maxCharges;
-      this.addItemToInventory(item);
-      this.identifyTemplate(it.tpl);
-    }
-    const ringTpl = boonRing(this.state.config.seed, def);
-    if (ringTpl) {
-      const ring = createItemFromTemplate(ringTpl, this.allocId(), { identified: true, cursed: false });
-      this.addItemToInventory(ring);
-      this.identifyTemplate(ringTpl);
-    }
-    if (def.maxHp) {
-      hero.maxHp += def.maxHp;
-      hero.hp += def.maxHp;
-    }
+    if (!offer || !offer.includes(id)) return false;
+    const ok = grantBoon(
+      this.state.hero,
+      id,
+      this.state.config.seed,
+      () => this.allocId(),
+      (i) => this.addItemToInventory(i),
+      (t) => this.identifyTemplate(t),
+      (t, tone) => this.addLog(t, tone)
+    );
+    if (!ok) return false;
     this.state.boon = id;
     this.state.boonOffer = undefined;
-    this.addLog(`${def.icon} Starting boon: ${def.name}. ${def.desc}`, 'positive');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -4521,23 +3936,8 @@ export class GameEngine {
       }
     }
 
-    // Pilgrim's Lantern: spot traps within 2 tiles
-    if (hero.inventory.some((i) => i.templateId === 'artifact_lantern')) {
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const c = getTile(floor, hero.x + dx, hero.y + dy);
-          if (c && c.type === TileType.TrapHidden) {
-            c.type = TileType.TrapRevealed;
-            c.explored = true;
-            this.addLog("🏮 Your Pilgrim's Lantern picks out a hidden trap!", 'info');
-          }
-        }
-      }
-    }
-
-    // Shielded status mirrors the shield pool, so the HUD shows when damage is being absorbed
-    if (hero.shield > 0 && !hasStatus(hero.statuses, 'shielding')) applyStatus(hero.statuses, 'shielding', 9999, 1, 'shield');
-    else if (hero.shield <= 0 && hasStatus(hero.statuses, 'shielding')) removeStatus(hero.statuses, 'shielding');
+    lanternSweep(floor, hero, (t, tone) => this.addLog(t, tone));
+    syncShieldStatus(hero);
 
     // Vanguard Aegis Sigil shield recharge
     if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
@@ -4583,13 +3983,7 @@ export class GameEngine {
     tickEnvironment(floor, hero, this.rng, this.events, this.makeEnvCallbacks());
 
     // Chain-detonate any intact barrels sitting on burning tiles (#2563)
-    for (const b of floor.barrels ?? []) {
-      if (!b.intact) continue;
-      const bc = getTile(floor, b.x, b.y);
-      if (bc && (bc.fire > 0 || bc.type === TileType.Lava)) {
-        this.detonateBarrel(b);
-      }
-    }
+    igniteBurningBarrels(this.barrelCtx());
   }
 
   private makeEnvCallbacks(): EnvDamageCallback {
@@ -4620,8 +4014,7 @@ export class GameEngine {
     for (const gi of floor.groundItems) {
       if (gi.x === x && gi.y === y) {
         if (gi.item.category === 'gold') {
-          const forager = hero.talents['forager'] ?? 0;
-          if (forager > 0) gi.item.quantity = Math.round(gi.item.quantity * (1 + 0.15 * forager));
+          gi.item.quantity = foragedGold(hero, gi.item.quantity);
           hero.gold += gi.item.quantity;
           this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold` });
           this.recordFind(gi.item, gi.item.quantity);
@@ -4754,7 +4147,7 @@ export class GameEngine {
     const keenEye = hero.talents['keen_eye'] ?? 0;
     const baseView = this.hasChallenge('into_darkness') ? 4 : 8;
     const floorDarkPenalty = this.getFloor().modifier === 'darkness' ? 2 : 0;
-    const lantern = hero.inventory.some((i) => i.templateId === 'artifact_lantern') ? 1 : 0;
+    const lantern = hasLantern(hero) ? 1 : 0;
     hero.viewDistance = Math.max(4, baseView - floorDarkPenalty + (keenEye >= 2 ? 1 : 0) + lantern);
   }
 }

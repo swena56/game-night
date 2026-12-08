@@ -1751,7 +1751,7 @@ export function pickBotFreeProgression(hero: CoopHero): PlayerCommand | null {
         ? ['iron_will', 'hearty_meal', 'arms_mastery']
         : ['arms_mastery', 'iron_will', 'hearty_meal'];
     for (const tid of order.map((slot) => classTalentId(hero.heroClass, slot))) {
-      if ((hero.talents[tid] ?? 0) < 2) {
+      if ((hero.talents[tid] ?? 0) < 3) {
         return { type: 'spend_talent', talentId: tid };
       }
     }

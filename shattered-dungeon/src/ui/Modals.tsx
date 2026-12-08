@@ -735,7 +735,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           <button
                             className="spd-btn"
                             onClick={() => {
-                              engine.imbueStaff(selected.id);
+                              if (onCoopCommand) onCoopCommand({ type: 'imbue_staff', itemId: selected.id });
+                              else engine.imbueStaff(selected.id);
                               setSelectedId(hero.equipment.weapon?.id ?? null);
                               onRefresh();
                             }}
@@ -883,12 +884,13 @@ export const ShopModal: React.FC<{
         <div className="spd-modal-head">
           <h3><UiIcon name="gold" size={20} /> Dungeon Merchant · {gold}g</h3>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {!onCoopCommand && floor.shopItems.length > 0 && (
+            {floor.shopItems.length > 0 && (
               <button
                 className={`spd-btn ${haggleStatus === 'none' ? 'spd-btn-accent' : ''}`}
                 disabled={haggleStatus !== 'none'}
                 onClick={() => {
-                  engine.haggleShop();
+                  if (onCoopCommand) onCoopCommand({ type: 'haggle' });
+                  else engine.haggleShop();
                   onRefresh();
                 }}
                 title="Once per shop: 55% chance for 20% off, 45% chance for +10% markup"
@@ -908,7 +910,7 @@ export const ShopModal: React.FC<{
           <button className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
             🛒 Buy ({floor.shopItems.length})
           </button>
-          {!onCoopCommand && (
+          {(
             <button className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
               💰 Sell Items ({engine.state.hero.inventory.length})
             </button>
@@ -995,7 +997,8 @@ export const ShopModal: React.FC<{
                     className="spd-btn"
                     disabled={cursed}
                     onClick={() => {
-                      engine.sellInventoryItem(it.id);
+                      if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: it.id });
+                      else engine.sellInventoryItem(it.id);
                       onRefresh();
                     }}
                   >
@@ -1016,7 +1019,9 @@ export const ShrineModal: React.FC<{
   shrine: import('../core/types').ShrineData;
   onClose: () => void;
   onRefresh: () => void;
-}> = ({ engine, shrine, onClose, onRefresh }) => {
+  /** Co-op: send the trade to the host instead of applying it to the local mirror. */
+  onCoopAccept?: (shrineId: string) => void;
+}> = ({ engine, shrine, onClose, onRefresh, onCoopAccept }) => {
   const meta = SHRINE_META[shrine.kind];
   const hero = engine.state.hero;
   const hpCost = Math.max(4, Math.round(hero.maxHp * 0.25));
@@ -1048,7 +1053,8 @@ export const ShrineModal: React.FC<{
             className="spd-btn spd-btn-accent"
             disabled={!canAfford}
             onClick={() => {
-              engine.activateShrine(shrine.id);
+              if (onCoopAccept) onCoopAccept(shrine.id);
+              else engine.activateShrine(shrine.id);
               onRefresh();
               onClose();
             }}
@@ -1202,12 +1208,12 @@ export const HeroStatsModal: React.FC<{
             return (
               <div key={t.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
-                  <strong>{t.name} ({rank}/2)</strong>
+                  <strong>{t.name} ({rank}/3)</strong>
                   <div className="spd-hint-line">{t.desc}</div>
                 </div>
                 <button
                   className="spd-btn spd-btn-accent"
-                  disabled={h.talentPoints <= 0 || rank >= 2}
+                  disabled={h.talentPoints <= 0 || rank >= 3}
                   onClick={() => {
                     const tid = t.id;
                     if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });

@@ -43,10 +43,10 @@ export const SAVE_DEBOUNCE_MS = 1500;
 const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
-  'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick',
+  'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'choose_boon', 'weapon_art',
 ]);
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.

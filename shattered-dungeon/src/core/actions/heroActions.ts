@@ -1,0 +1,240 @@
+import { boonRing, getBoon } from '../boons';
+import { resolveHeroAttack } from '../combat';
+import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, talentRank, UNIVERSAL_TALENTS } from '../content';
+import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
+import type { EventBus } from '../events';
+import { chebyshev, getTile } from '../fov';
+import type { SeededRNG } from '../rng';
+import { applyStatus } from '../status';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
+
+/**
+ * Per-hero actions shared by the solo and co-op engines (polish plan phase 5): weapon arts, closing doors, haggling,
+ * staff imbuing, starting boons and the pity timer.
+ */
+export type Log = (text: string, tone: 'info' | 'positive' | 'danger' | 'loot') => void;
+
+export interface ArtCtx {
+  floor: DungeonFloor;
+  hero: Hero;
+  rng: SeededRNG;
+  events: EventBus;
+  log: Log;
+  enemyAt: (x: number, y: number) => Enemy | undefined;
+  /** Land a hero hit (the engine applies guards, kills and xp). */
+  hit: (target: Enemy, amount: number, source: string) => void;
+}
+
+/** Universal Weapon Art per weapon family (#2566). False (no turn) when it can't be used. */
+export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
+  const { hero, floor } = ctx;
+  if (hero.weaponCharges <= 0) {
+    ctx.log('No Weapon Art charges ready! Charges recover as you fight and explore.', 'info');
+    return false;
+  }
+  const art = getWeaponFamilyArt(hero.equipment.weapon);
+  const enemy = ctx.enemyAt(tx, ty);
+  if (!enemy || enemy.isAlly) {
+    ctx.log(`Target an enemy within range ${art.range} for ${art.name}.`, 'info');
+    return false;
+  }
+  const dist = chebyshev(hero.x, hero.y, tx, ty);
+  if (dist > art.range) {
+    ctx.log(`Move closer (range ${art.range}) to use ${art.name}!`, 'info');
+    return false;
+  }
+  hero.weaponCharges -= 1;
+  const weapon = hero.equipment.weapon;
+  const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + talentRank(hero, 'arms_mastery') * 3;
+  const strike = (target: Enemy, mult: number, crit = true) => {
+    const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true });
+    const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult));
+    ctx.events.emit({ type: 'attack', attackerId: hero.id, defenderId: target.id, damage: dmg, hit: true, surprise: true, crit, x: target.x, y: target.y });
+    hero.damageDealt += dmg;
+    ctx.hit(target, dmg, `${weapon?.name ?? 'Weapon'} (${art.name})`);
+    return dmg;
+  };
+  if (art.family === 'sword') {
+    const mainDmg = strike(enemy, 1.25);
+    const extras = floor.enemies.filter((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(hero.x, hero.y, e.x, e.y) <= 1).slice(0, 2);
+    for (const ex of extras) strike(ex, 1.1, false);
+    ctx.log(`⚔️ ${art.name} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`, 'positive');
+  } else if (art.family === 'spear') {
+    const dx = Math.sign(tx - hero.x);
+    const dy = Math.sign(ty - hero.y);
+    const mid = dist === 2 ? ctx.enemyAt(hero.x + dx, hero.y + dy) : undefined;
+    const dmg = strike(enemy, 1.45);
+    if (mid && mid.id !== enemy.id && !mid.isAlly) strike(mid, 1.25, false);
+    ctx.log(`🔱 ${art.name} skewers ${enemy.name} for ${dmg} damage!`, 'positive');
+  } else if (art.family === 'axe') {
+    const dmg = strike(enemy, 1.65);
+    if (enemy.hp > 0) applyStatus(enemy.statuses, 'vulnerable', 4, 1, art.name);
+    ctx.log(`🪓 ${art.name} shatters ${enemy.name}'s guard for ${dmg} damage (Vulnerable)!`, 'positive');
+  } else if (art.family === 'dagger') {
+    const dmg = strike(enemy, 1.85);
+    applyStatus(hero.statuses, 'invisibility', 2, 1, art.name);
+    ctx.log(`🗡️ ${art.name} strikes ${enemy.name} for ${dmg} and shrouds you in shadow!`, 'positive');
+  } else {
+    const dmg = strike(enemy, 1.35);
+    if (enemy.hp > 0) applyStatus(enemy.statuses, 'paralysis', 2, 1, art.name);
+    ctx.log(`🔨 ${art.name} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
+  }
+  const parry = talentRank(hero, 'iron_will');
+  if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
+  if (hero.subclass === 'monk') {
+    hero.hp = Math.min(hero.maxHp, hero.hp + 4);
+    hero.shield = Math.max(hero.shield, 4);
+    ctx.events.emit({ type: 'heal', targetId: hero.id, amount: 4, x: hero.x, y: hero.y });
+  }
+  return true;
+}
+
+/** Open doors next to (x, y) that nothing stands in (#2585 item 4). `blocked` covers actors. */
+export function closableDoors(floor: DungeonFloor, x0: number, y0: number, blocked: (x: number, y: number) => boolean): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = x0 + dx;
+      const y = y0 + dy;
+      const cell = getTile(floor, x, y);
+      if (!cell || cell.type !== TileType.DoorOpen) continue;
+      if (blocked(x, y)) continue;
+      if (floor.groundItems.some((g) => g.x === x && g.y === y)) continue;
+      if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) continue;
+      out.push({ x, y });
+    }
+  }
+  return out;
+}
+
+export function shutDoors(floor: DungeonFloor, doors: { x: number; y: number }[], events: EventBus): void {
+  for (const d of doors) {
+    getTile(floor, d.x, d.y)!.type = TileType.DoorClosed;
+    events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
+  }
+}
+
+/** One haggle per shop: 55% for 20% off everything, otherwise +10%. Null when there's nothing to haggle over. */
+export function haggle(floor: DungeonFloor, rng: SeededRNG, log: Log): 'success' | 'fail' | null {
+  if (floor.shopItems.length === 0 || floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
+  if (rng.chance(0.55)) {
+    floor.shopHaggled = 'success';
+    for (const si of floor.shopItems) {
+      si.originalPrice = si.originalPrice ?? si.price;
+      si.price = Math.max(10, Math.round(si.price * 0.8));
+    }
+    log('🎲 Haggle succeeded! The merchant grins and takes 20% off all items!', 'positive');
+  } else {
+    floor.shopHaggled = 'fail';
+    for (const si of floor.shopItems) si.price = Math.round(si.price * 1.1);
+    log('🎲 Haggle failed! The merchant scowls and raises prices by 10%.', 'danger');
+  }
+  return floor.shopHaggled;
+}
+
+/** Fuse a wand into an equipped Rune Rod. */
+export function imbueStaff(hero: Hero, wandId: string, log: Log): boolean {
+  const staff = hero.equipment.weapon;
+  if (!staff || staff.templateId !== 'mages_staff') return false;
+  const idx = hero.inventory.findIndex((i) => i.id === wandId && i.category === 'wand' && i.templateId.startsWith('wand_'));
+  if (idx < 0) return false;
+  const [wand] = hero.inventory.splice(idx, 1);
+  staff.imbuedWand = wand.templateId;
+  staff.level = Math.max(staff.level, wand.level);
+  staff.maxCharges = Math.max(staff.maxCharges ?? 4, (wand.maxCharges ?? 3) + 1);
+  staff.charges = staff.maxCharges;
+  log(`Rune Rod imbued with ${wand.name}!`, 'positive');
+  return true;
+}
+
+/** Grant a starting boon (#2589 item 8). False for an unknown id. */
+export function grantBoon(hero: Hero, id: string, seed: string, allocId: () => string, give: (item: Item) => void, identify: (tpl: string) => void, log: Log): boolean {
+  const def = getBoon(id);
+  if (!def) return false;
+  for (const it of def.items ?? []) {
+    const item = createItemFromTemplate(it.tpl, allocId(), { quantity: it.qty ?? 1, level: it.level, identified: true });
+    if (item.category === 'wand') item.charges = item.maxCharges;
+    give(item);
+    identify(it.tpl);
+  }
+  const ringTpl = boonRing(seed, def);
+  if (ringTpl) {
+    give(createItemFromTemplate(ringTpl, allocId(), { identified: true, cursed: false }));
+    identify(ringTpl);
+  }
+  if (def.maxHp) {
+    hero.maxHp += def.maxHp;
+    hero.hp += def.maxHp;
+  }
+  log(`${def.icon} Starting boon: ${def.name}. ${def.desc}`, 'positive');
+  return true;
+}
+
+/**
+ * Pity timer (#2585 item 11): after 2 new floors without a notable find, the next new floor hides one in a room.
+ * Returns the new dry count.
+ */
+export function applyPity(floor: DungeonFloor, dryBefore: number, maxDepth: number, rng: SeededRNG, allocId: () => string): number {
+  if (floor.depth <= 1 || isBossDepth(floor.depth, maxDepth)) return dryBefore;
+  const dry = dryBefore + 1;
+  if (dry < 3) return dry;
+  const taken = new Set(floor.groundItems.map((g) => g.y * floor.width + g.x));
+  const spots: { x: number; y: number }[] = [];
+  for (const r of floor.rooms) {
+    for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+      for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+        const t = getTile(floor, x, y);
+        if (!t || t.type !== TileType.Floor || taken.has(y * floor.width + x)) continue;
+        if (Math.hypot(x - floor.entrance.x, y - floor.entrance.y) < 4) continue;
+        spots.push({ x, y });
+      }
+    }
+  }
+  if (spots.length === 0) return dry;
+  const at = spots[Math.floor(rng.next() * spots.length)];
+  const pool = [...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade', 'scroll_upgrade'];
+  const tid = pool[Math.floor(rng.next() * pool.length)];
+  const level = tid !== 'scroll_upgrade' && floor.depth >= 8 ? 1 : 0;
+  floor.groundItems.push({ x: at.x, y: at.y, item: createItemFromTemplate(tid, allocId(), { level }) });
+  floor.pityHint = true;
+  return 0;
+}
+
+/** Spend a talent point (max rank 3). Arcane Surge also adds a charge to every charged item. The caller recalcs. */
+export function spendTalent(hero: Hero, talentId: string): boolean {
+  if (hero.talentPoints <= 0) return false;
+  const cur = hero.talents[talentId] ?? 0;
+  if (cur >= 3) return false;
+  hero.talents[talentId] = cur + 1;
+  hero.talentPoints--;
+  if (talentId === 'arcane_surge') {
+    for (const it of [hero.equipment.weapon, ...hero.inventory]) {
+      if (it && it.maxCharges && it.templateId !== 'spirit_bow') {
+        it.maxCharges += 1;
+        it.charges = Math.min(it.maxCharges, (it.charges ?? 0) + 1);
+      }
+    }
+  }
+  return true;
+}
+
+/** The level-up talent draft: 3 talents the hero can still rank up, shuffled by the run RNG. */
+export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
+  const classDef = HERO_CLASS_DEFS[hero.heroClass] ?? HERO_CLASS_DEFS.warrior;
+  const pool: { id: string; name: string; desc: string; preview: (r: number) => string }[] = [
+    ...classDef.talents.map((t) => ({
+      id: t.id,
+      name: t.name,
+      desc: t.desc,
+      preview: (r: number) =>
+        t.id.endsWith('_iron_will') ? `+${r * 2} Shield / Barrier` : t.id.endsWith('_arms_mastery') ? `+${r * 2} Surprise & Zap DMG` : `+${r * 3} Eat Heal / +${r} Charge`,
+    })),
+    ...UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })),
+  ];
+  const eligible = pool.filter((p) => (hero.talents[p.id] ?? 0) < 3);
+  return rng.shuffle(eligible).slice(0, 3).map((p) => {
+    const cur = hero.talents[p.id] ?? 0;
+    return { talentId: p.id, name: p.name, description: p.desc, currentRank: cur, nextRank: cur + 1, statPreview: p.preview(cur + 1) };
+  });
+}

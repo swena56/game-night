@@ -51,6 +51,13 @@ export type PlayerCommand =
   | { type: 'switch_class'; heroClass: HeroClass }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
+  | { type: 'use_shrine'; shrineId: string }
+  | { type: 'close_door' }
+  | { type: 'sneak' }
+  | { type: 'haggle' }
+  | { type: 'imbue_staff'; itemId: string }
+  | { type: 'choose_boon'; boonId: string }
+  | { type: 'weapon_art'; tx: number; ty: number }
   /** Take one item from your Boss Rush draft (#2589 item 6). */
   | { type: 'rush_pick'; templateId: string };
 
@@ -128,6 +135,9 @@ export interface CoopHero extends Hero {
   downed: boolean;
   dead: boolean;
   bleedoutTurns: number;
+  /** Starting boons on offer to this hero (empty/undefined once picked or skipped). */
+  boonOffer?: string[];
+  boon?: string;
   connected: boolean;
   readyForStairs: boolean;
   /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
@@ -191,6 +201,11 @@ export interface CoopGameState {
   discoveredEnemies: EnemyKind[];
   /** Party Boss Rush (#2589 item 6): stage 0-4 and each hero's open draft (empty once picked). */
   rush?: { stage: number; drafts: Record<string, string[]> };
+  /** Party floor bounty (shared with solo's bounty.ts, polish plan phase 5); pays into the shared purse. */
+  bounty?: import('./types').FloorBounty | null;
+  bountiesDone?: number;
+  /** Pity timer: new floors since the last notable find was hidden. */
+  pityDry?: number;
   /** Bounded diagnostic trace (only shown in developer diagnostic mode). */
   diagnostics?: DiagnosticLogEntry[];
 }

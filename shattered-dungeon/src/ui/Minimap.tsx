@@ -5,7 +5,7 @@ interface MinimapProps {
   floor: DungeonFloor;
   hero: Hero;
   allies?: { x: number; y: number; color: string; dead?: boolean }[];
-  version: number;
+  version: number | string;
   onNavigate?: (x: number, y: number) => void;
   /** CSS size of the square map box (#2587: the map zooms to the explored area so it fills this box). */
   size?: number;
@@ -42,7 +42,7 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
-export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132 }) => {
+const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -442,3 +442,24 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     </div>
   );
 };
+
+/**
+ * Redraw only when what the map shows changed (polish plan phase 5): `version` is the caller's key for that (turn,
+ * depth, positions), so a HUD refresh for a hover or a toast no longer repaints the canvas. onNavigate is read through
+ * a ref by the caller, so an older copy is fine.
+ */
+export const Minimap = React.memo(MinimapInner, (a, b) => a.version === b.version && a.size === b.size && a.floor === b.floor);
+
+/** A cheap fingerprint of what the map can show: explored tiles and their kinds (doors opening, traps revealed). */
+export function mapExploredKey(floor: { tiles: { explored: boolean; type: number | string }[] }): string {
+  let h = 0;
+  let n = 0;
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const t = floor.tiles[i];
+    if (!t.explored) continue;
+    n++;
+    const code = typeof t.type === 'number' ? t.type : t.type.length;
+    h = (Math.imul(h, 31) + i * 7 + code) | 0;
+  }
+  return `${n}.${h}`;
+}

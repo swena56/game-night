@@ -1,0 +1,234 @@
+import { applyStatus, removeStatus } from '../status';
+import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
+import { isPassable } from '../fov';
+import type { EventBus } from '../events';
+import type { SeededRNG } from '../rng';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
+
+/**
+ * Potion and scroll effects shared by the solo and co-op engines (polish plan phase 5). Both engines used to keep
+ * their own copy and co-op had drifted: a levitation potion and six scrolls did nothing there. One copy now.
+ */
+export interface ConsumeCtx {
+  floor: DungeonFloor;
+  hero: Hero;
+  rng: SeededRNG;
+  events: EventBus;
+  /** Log line; co-op prefixes the player's name. */
+  log: (text: string, tone: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system') => void;
+  identifyTemplate: (templateId: string) => void;
+  isIdentified: (item: Item) => boolean;
+  displayName: (item: Item) => string;
+  /** Re-derive stats after gear changes. */
+  recalc: () => void;
+  /** The item a targeted scroll points at, if any. */
+  findItem: (id?: string) => Item | undefined;
+  /** Foes the reader can see (co-op: the party's shared sight). */
+  visibleEnemies: () => Enemy[];
+  alertFloor: (x: number, y: number) => void;
+  /** True when some actor stands on the tile (teleport won't land there). */
+  occupied: (x: number, y: number) => boolean;
+}
+
+export const SHARED_POTIONS = [
+  'potion_healing', 'potion_strength', 'potion_invisibility', 'potion_levitation', 'potion_haste', 'potion_purification',
+  'potion_liquid_flame', 'potion_toxic_gas', 'potion_frost', 'potion_shielding',
+] as const;
+
+export const SHARED_SCROLLS = [
+  'scroll_upgrade', 'scroll_identify', 'scroll_remove_curse', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror',
+  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'stone_enchantment',
+] as const;
+
+/** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
+export function applyPotion(ctx: ConsumeCtx, item: Item): void {
+  const { hero, floor } = ctx;
+  switch (item.templateId) {
+    case 'potion_healing': {
+      const heal = hero.maxHp;
+      hero.hp = hero.maxHp;
+      for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);
+      ctx.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+      ctx.log('A Potion of Healing closes every wound.', 'positive');
+      break;
+    }
+    case 'potion_strength':
+      hero.strength += 1;
+      ctx.log(`Newfound vigor surges through you! Strength is now ${hero.strength}.`, 'positive');
+      break;
+    case 'potion_invisibility':
+      applyStatus(hero.statuses, 'invisibility', 20, 1, 'potion');
+      ctx.log('You fade from sight, completely invisible!', 'positive');
+      break;
+    case 'potion_levitation':
+      applyStatus(hero.statuses, 'levitation', 20, 1, 'potion');
+      ctx.log('You float gently above the dungeon floor!', 'positive');
+      break;
+    case 'potion_haste':
+      applyStatus(hero.statuses, 'haste', 20, 1, 'potion');
+      ctx.log('Time seems to slow as your feet blur with haste!', 'positive');
+      break;
+    case 'potion_purification':
+      purifyArea(floor, hero.x, hero.y, 2);
+      applyStatus(hero.statuses, 'magic_immunity', 20, 1, 'potion');
+      ctx.log('Clean air surrounds you, granting immunity to toxic gases.', 'positive');
+      break;
+    case 'potion_liquid_flame':
+      igniteArea(floor, hero.x, hero.y, 1);
+      applyStatus(hero.statuses, 'burning', 4, 2, 'potion');
+      ctx.log('Ouch! Liquid Flame bursts into fire!', 'danger');
+      break;
+    case 'potion_toxic_gas':
+      releaseGas(floor, hero.x, hero.y, 1, 7);
+      ctx.log('Choking green vapors pour from the flask!', 'danger');
+      break;
+    case 'potion_frost':
+      frostBurst(floor, hero.x, hero.y, 1, hero, ctx.events);
+      ctx.log('Bitter frost chills everything nearby!', 'info');
+      break;
+    case 'potion_shielding': {
+      const shield = 12 + hero.level * 3;
+      hero.shield = Math.max(hero.shield, shield);
+      ctx.log(`An arcane barrier absorbs up to ${shield} damage!`, 'positive');
+      break;
+    }
+  }
+}
+
+/** Every tile reachable on foot from the floor's entrance (closed doors count as open). */
+export function walkableFromEntrance(floor: DungeonFloor): Uint8Array {
+  const w = floor.width;
+  const seen = new Uint8Array(w * floor.height);
+  const q = [floor.entrance.y * w + floor.entrance.x];
+  seen[q[0]] = 1;
+  while (q.length) {
+    const i = q.pop()!;
+    const x = i % w;
+    const y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= floor.height) continue;
+        const j = ny * w + nx;
+        if (seen[j]) continue;
+        const t = floor.tiles[j].type;
+        if (!isPassable(t, false) && t !== TileType.DoorClosed) continue;
+        seen[j] = 1;
+        q.push(j);
+      }
+    }
+  }
+  return seen;
+}
+
+/** Read: the effect only (the caller consumes, identifies and spends the turn). */
+export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string): void {
+  const { hero, floor } = ctx;
+  switch (item.templateId) {
+    case 'scroll_upgrade': {
+      const target = ctx.findItem(targetItemId) ?? hero.equipment.weapon ?? hero.equipment.armor ?? hero.equipment.ring;
+      if (!target) {
+        ctx.log('The Scroll of Upgrade fades with no gear to empower.', 'info');
+        break;
+      }
+      target.level += 1;
+      target.identified = true;
+      if (target.cursed) {
+        target.cursed = false;
+        target.cursedKnown = true;
+      }
+      ctx.recalc();
+      ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
+      ctx.log(`${ctx.displayName(target)} glows with golden power!`, 'positive');
+      break;
+    }
+    case 'scroll_identify': {
+      const target = ctx.findItem(targetItemId) ?? hero.inventory.find((i) => !ctx.isIdentified(i)) ?? hero.equipment.weapon;
+      if (!target) {
+        ctx.log('Everything you carry is already identified.', 'info');
+        break;
+      }
+      target.identified = true;
+      target.cursedKnown = true;
+      if (target.category === 'potion' || target.category === 'scroll') ctx.identifyTemplate(target.templateId);
+      ctx.log(`Identified: ${ctx.displayName(target)}.`, 'positive');
+      break;
+    }
+    case 'scroll_remove_curse': {
+      let cleansed = 0;
+      for (const it of [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory]) {
+        if (it?.cursed) {
+          it.cursed = false;
+          it.cursedKnown = true;
+          cleansed++;
+        }
+      }
+      ctx.log(cleansed > 0 ? `A cleansing light banishes ${cleansed} curse${cleansed > 1 ? 's' : ''}!` : 'A gentle chime: nothing was cursed.', 'positive');
+      break;
+    }
+    case 'scroll_magic_mapping':
+      for (const tile of floor.tiles) {
+        tile.explored = true;
+        if (tile.type === TileType.DoorSecret) tile.type = TileType.DoorClosed;
+        if (tile.type === TileType.TrapHidden) tile.type = TileType.TrapRevealed;
+      }
+      ctx.log('The entire floor layout burns into your mind!', 'positive');
+      break;
+    case 'scroll_teleport': {
+      // only tiles reachable from the entrance: never inside a barricaded or locked vault (#2585 item 9 softlock)
+      const reach = walkableFromEntrance(floor);
+      const safe: { x: number; y: number }[] = [];
+      for (let y = 1; y < floor.height - 1; y++) {
+        for (let x = 1; x < floor.width - 1; x++) {
+          const c = floor.tiles[y * floor.width + x];
+          if (c.type === TileType.Floor && reach[y * floor.width + x] && !ctx.occupied(x, y) && !(x === hero.x && y === hero.y)) safe.push({ x, y });
+        }
+      }
+      if (safe.length > 0) {
+        const dest = ctx.rng.pick(safe);
+        const ox = hero.x;
+        const oy = hero.y;
+        hero.x = dest.x;
+        hero.y = dest.y;
+        ctx.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: dest.x, toY: dest.y });
+        ctx.log('In a blink of arcane light, you teleport across the floor!', 'positive');
+      }
+      break;
+    }
+    case 'scroll_terror': {
+      const foes = ctx.visibleEnemies();
+      for (const e of foes) {
+        applyStatus(e.statuses, 'terror', 12, 1, 'scroll');
+        e.aiState = 'fleeing';
+      }
+      ctx.log(`A wave of dread sends ${foes.length} foe${foes.length === 1 ? '' : 's'} fleeing!`, 'positive');
+      break;
+    }
+    case 'scroll_lullaby':
+      for (const e of ctx.visibleEnemies()) {
+        e.aiState = 'sleeping';
+        e.pumpedUp = 0;
+      }
+      ctx.log('A soothing melody lulls nearby enemies to sleep.', 'positive');
+      break;
+    case 'scroll_rage':
+      ctx.alertFloor(hero.x, hero.y);
+      for (const e of ctx.visibleEnemies()) applyStatus(e.statuses, 'vulnerable', 10, 1, 'rage');
+      ctx.log('A furious war cry echoes through the dungeon!', 'combat');
+      break;
+    case 'scroll_enchantment':
+    case 'stone_enchantment': {
+      const w = hero.equipment.weapon;
+      if (!w) {
+        ctx.log('Equip a weapon first to enchant it.', 'info');
+        break;
+      }
+      w.enchant = ctx.rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric', 'lucky']);
+      w.identified = true;
+      ctx.events.emit({ type: 'item_upgraded', itemId: w.id, itemName: ctx.displayName(w), level: w.level, kind: 'enchant', x: hero.x, y: hero.y });
+      ctx.log(`${ctx.displayName(w)} shimmers with elemental power!`, 'positive');
+      break;
+    }
+  }
+}

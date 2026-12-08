@@ -1,0 +1,108 @@
+import { chebyshev, getTile, isPassable } from '../fov';
+import { igniteArea } from '../environment';
+import type { EventBus } from '../events';
+import { applyStatus } from '../status';
+import { TileType, type BarrelData, type DungeonFloor, type Enemy } from '../types';
+
+/** Powder kegs and oil barrels (#2563), shared by solo and co-op (polish plan phase 5). */
+export interface BarrelCtx {
+  floor: DungeonFloor;
+  events: EventBus;
+  log: (text: string, tone: 'info' | 'combat' | 'positive') => void;
+  damageEnemy: (e: Enemy, amount: number, source: string) => void;
+  /** Heroes standing at these tiles take the blast (solo: one, co-op: the party). */
+  heroesNear: (x: number, y: number, r: number) => { damage: (n: number, source: string) => void }[];
+  enemyAt: (x: number, y: number) => Enemy | undefined;
+  heroAt: (x: number, y: number) => boolean;
+}
+
+export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
+  if (!barrel.intact) return;
+  barrel.intact = false;
+  const { floor } = ctx;
+  if (barrel.kind === 'explosive') {
+    ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#f97316' });
+    igniteArea(floor, barrel.x, barrel.y, 1);
+    const dmg = 12 + floor.depth * 3;
+    for (const e of [...floor.enemies]) {
+      if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
+        ctx.damageEnemy(e, dmg, 'Powder Keg explosion');
+        applyStatus(e.statuses, 'burning', 4, 2, 'Powder Keg');
+      }
+    }
+    for (const h of ctx.heroesNear(barrel.x, barrel.y, 1)) h.damage(Math.max(4, Math.round(dmg * 0.45)), 'Powder Keg blast');
+    ctx.log('💥 BOOM! The Powder Keg explodes in a 3×3 fireball!', 'combat');
+  } else {
+    let hasFireNearby = false;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = getTile(floor, barrel.x + dx, barrel.y + dy);
+        if (c && (c.fire > 0 || c.type === TileType.Lava)) hasFireNearby = true;
+      }
+    }
+    for (const e of floor.enemies) {
+      if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
+        applyStatus(e.statuses, 'crippled', 5, 1, 'Oil slick');
+        applyStatus(e.statuses, 'slow', 5, 1, 'Oil slick');
+      }
+    }
+    if (hasFireNearby) {
+      ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#fb923c' });
+      igniteArea(floor, barrel.x, barrel.y, 2);
+      ctx.log('🔥 The spilled oil catches fire in a blazing inferno!', 'combat');
+    } else {
+      ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 1, color: '#a16207' });
+      ctx.log('🛢️ Oil splashes across the floor, slowing nearby foes! Light it with fire!', 'positive');
+    }
+  }
+  // Chain-detonate adjacent kegs
+  if (barrel.kind === 'explosive') {
+    for (const other of floor.barrels ?? []) {
+      if (other.intact && other.id !== barrel.id && chebyshev(other.x, other.y, barrel.x, barrel.y) <= 1) detonateBarrel(ctx, other);
+    }
+  }
+}
+
+/** Kick a barrel 1–3 tiles along (dx, dy); it smashes on whatever stops it. Returns true when it smashed. */
+export function kickBarrel(ctx: BarrelCtx, barrel: BarrelData, dx: number, dy: number): boolean {
+  const { floor } = ctx;
+  let bx = barrel.x;
+  let by = barrel.y;
+  let hitTarget = false;
+  for (let step = 0; step < 3; step++) {
+    const tx = bx + dx;
+    const ty = by + dy;
+    const tc = getTile(floor, tx, ty);
+    const hitEnemy = ctx.enemyAt(tx, ty);
+    const hitBarrel = floor.barrels?.find((ob) => ob.intact && ob.id !== barrel.id && ob.x === tx && ob.y === ty);
+    if (hitEnemy || hitBarrel || ctx.heroAt(tx, ty) || !tc || !isPassable(tc.type, false)) {
+      if (hitEnemy) {
+        bx = tx;
+        by = ty;
+      }
+      hitTarget = true;
+      break;
+    }
+    bx = tx;
+    by = ty;
+  }
+  barrel.x = bx;
+  barrel.y = by;
+  const name = barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel';
+  if (hitTarget) {
+    ctx.log(`The ${name} smashes on impact!`, 'combat');
+    detonateBarrel(ctx, barrel);
+  } else {
+    ctx.log(`The ${name} rolls across the floor.`, 'info');
+  }
+  return hitTarget;
+}
+
+/** Barrels sitting on fire or lava go off (called after the environment ticks). */
+export function igniteBurningBarrels(ctx: BarrelCtx): void {
+  for (const b of ctx.floor.barrels ?? []) {
+    if (!b.intact) continue;
+    const c = getTile(ctx.floor, b.x, b.y);
+    if (c && (c.fire > 0 || c.type === TileType.Lava)) detonateBarrel(ctx, b);
+  }
+}
