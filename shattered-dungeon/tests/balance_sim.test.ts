@@ -62,4 +62,28 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(tools.length).toBeGreaterThan(4);
     for (const [t, v] of tools) expect([t, v.used > 0]).toEqual([t, true]);
   });
+
+  // Polish plan phase 6: no boss takes 40% or more of the deaths in its region (the Mire Sovereign here, floors 1-5).
+  it('band: the floor-5 boss holds under 40% of region-1 deaths', () => {
+    const region = [1, 2, 3, 4, 5].reduce((n, f) => n + (report.deathsByFloor[f] ?? 0), 0);
+    const boss = report.deathsByFloor[5] ?? 0;
+    // a ratio over a handful of deaths says nothing: with fewer than 5 in the region, just keep the boss to 2 kills
+    if (region >= 5) expect(boss / region).toBeLessThan(0.4);
+    else expect(boss).toBeLessThanOrEqual(2);
+  });
+
+  // Polish plan phase 6: the bot grows its hero like a player (talents, subclass, shop buys), not just fights.
+  it('the bot spends talents and shops', () => {
+    expect(Object.keys(report.items).some((k) => k.startsWith('talent:'))).toBe(true);
+    expect(Object.keys(report.items).some((k) => k.startsWith('shop:'))).toBe(true);
+  });
+
+  // Polish plan phase 6 target: a careful player wins 15-35% on normal. The bot doesn't win yet (docs/balance-report.md),
+  // so this is a known miss: it turns red the day the bot starts winning, and then becomes a plain test.
+  it.fails('band: the careful bot wins 15-35% of full-length normal runs', () => {
+    const { report: full } = runBalance(2, ['warrior', 'mage'], ['normal'], { maxDepth: 25 });
+    const rates = Object.values(full.perClass).map((p) => p.winRate);
+    const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
+    expect(avg).toBeGreaterThanOrEqual(0.15);
+  }, 120_000);
 });

@@ -503,7 +503,8 @@ export function runEnemyTurn(
       color: blastColor,
     });
     if (enemy.kind === 'ironclad_colossus') {
-      releaseGas(floor, enemy.x, enemy.y, 2, 6);
+      // phase 6: half the old 6, which filled the arena and caused most floor-15 deaths (docs/balance-report.md)
+      releaseGas(floor, enemy.x, enemy.y, 2, 3);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
       const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, isPumpSmash: true, dmgMult });

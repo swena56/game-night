@@ -899,9 +899,22 @@ function generateStandardFloor(
       });
     } else if (r.kind === 'library') {
       for (let x = r.x; x < r.x + r.w; x += 2) {
-        if (tiles[r.y * width + x].type === TileType.Floor) {
-          setTile(tiles, width, x, r.y, TileType.Bookshelf, r.id);
-        }
+        if (tiles[r.y * width + x].type !== TileType.Floor) continue;
+        // never against an opening: a shelf next to a doorway or corridor mouth left only a diagonal squeeze past a
+        // wall, which no one may take, and could cut the exit off (phase 6 balance bot found it on floor 4)
+        const nearOpening = [
+          [x, r.y - 1],
+          [x - 1, r.y],
+          [x + 1, r.y],
+          [x - 1, r.y - 1],
+          [x + 1, r.y - 1],
+        ].some(([nx, ny]) => {
+          if (nx < 0 || ny < 0 || nx >= width) return false;
+          const t = tiles[ny * width + nx]?.type;
+          const outside = ny < r.y || nx < r.x || nx >= r.x + r.w;
+          return outside && t !== undefined && t !== TileType.Wall;
+        });
+        if (!nearOpening) setTile(tiles, width, x, r.y, TileType.Bookshelf, r.id);
       }
       const c = roomCenter(r);
       groundItems.push({

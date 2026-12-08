@@ -1753,8 +1753,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 55,
     attackSkill: 24,
     defenseSkill: 20,
-    minDmg: 14,
-    maxDmg: 24,
+    minDmg: 12,
+    maxDmg: 20, // phase 6: was a cliff after region 3 (balance report)
     dr: 6,
     exp: 10,
     maxLvl: 20,
@@ -1773,8 +1773,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 70,
     attackSkill: 25,
     defenseSkill: 18,
-    minDmg: 12,
-    maxDmg: 20,
+    minDmg: 10,
+    maxDmg: 17, // phase 6: was a cliff after region 3 (balance report)
     dr: 8,
     exp: 11,
     maxLvl: 21,
@@ -1793,8 +1793,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 75,
     attackSkill: 30,
     defenseSkill: 26,
-    minDmg: 12,
-    maxDmg: 25,
+    minDmg: 10,
+    maxDmg: 21, // phase 6: was a cliff after region 3 (balance report)
     dr: 4,
     exp: 11,
     maxLvl: 21,
@@ -1813,8 +1813,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 120,
     attackSkill: 28,
     defenseSkill: 18,
-    minDmg: 20,
-    maxDmg: 32,
+    minDmg: 16,
+    maxDmg: 26, // phase 6: was a cliff after region 3 (balance report)
     dr: 12,
     exp: 14,
     maxLvl: 22,

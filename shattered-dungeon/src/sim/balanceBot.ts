@@ -10,6 +10,7 @@ import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
+import { HERO_CLASS_DEFS } from '../core/content';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -40,6 +41,8 @@ export interface BotOptions {
    * floors and bosses get measured too.
    */
   policy?: 'careful' | 'strong';
+  /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
+  ascension?: number;
 }
 
 const ATTACK_WANDS = new Set([
@@ -95,7 +98,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   const maxDepth = opts.maxDepth ?? 25;
   const maxTurns = opts.maxTurns ?? 20000;
   const floorTurns = opts.floorTurns ?? 700;
-  const eng = new GameEngine({ seed, difficulty, heroClass, maxDepth });
+  const eng = new GameEngine({ seed, difficulty, heroClass, maxDepth, ascensionLevel: opts.ascension ?? 0 });
   eng.confirmDangers = false;
   const picked: Record<string, number> = {};
   const used: Record<string, number> = {};
@@ -183,6 +186,39 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       const food = hero.inventory.find((i) => i.category === 'food');
       if (food && use(food)) continue;
     }
+    // 2a. a boss shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it
+    const charged = foes.find((e) => e.isBoss && e.pumpedUp >= 1 && chebyshev(e.x, e.y, hero.x, hero.y) <= 3);
+    if (charged) {
+      let best: { dx: number; dy: number; d: number } | null = null;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const t = getTile(floor, hero.x + dx, hero.y + dy);
+          if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || t.toxicGas > 0.2 || t.fire > 0) continue;
+          if (floor.enemies.some((e) => e.hp > 0 && e.x === hero.x + dx && e.y === hero.y + dy)) continue;
+          const d = chebyshev(hero.x + dx, hero.y + dy, charged.x, charged.y);
+          if (d > chebyshev(hero.x, hero.y, charged.x, charged.y) && (!best || d > best.d)) best = { dx, dy, d };
+        }
+      }
+      if (best) {
+        eng.moveOrAct(best.dx, best.dy);
+        if (eng.state.turn !== before) continue;
+      }
+    }
+    // 2b. the Ironclad Colossus is invulnerable while a pylon glows: go and smash the pylon first, as the log says
+    if (near?.kind === 'ironclad_colossus') {
+      const pi = floor.tiles.findIndex((t) => t.type === TileType.PylonActive);
+      if (pi >= 0) {
+        const px = pi % floor.width;
+        const py = (pi / floor.width) | 0;
+        if (chebyshev(hero.x, hero.y, px, py) <= 1) eng.moveOrAct(px - hero.x, py - hero.y);
+        else {
+          const p = findPath(floor, hero.x, hero.y, px, py, { avoidHazards: false, allowGoalOccupied: true });
+          if (p.length > 0) eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
+        }
+        if (eng.state.turn !== before) continue;
+      }
+    }
     // 3a. open at range: wands, throwables and attack seeds (#2589 item 5)
     if (near) {
       const dist = chebyshev(hero.x, hero.y, near.x, near.y);
@@ -192,10 +228,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           ...hero.inventory.filter((i) => (i.category === 'wand' || i.templateId === 'mages_staff') && (i.charges ?? 0) > 0),
           ...(hero.equipment.weapon?.templateId === 'mages_staff' && (hero.equipment.weapon.charges ?? 0) > 0 ? [hero.equipment.weapon] : []),
         ];
-        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && (dist >= 2 || strong));
+        // never Fireblast a foe close enough for its 3x3 blaze to catch you
+        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && (dist >= 2 || strong) && !(w.templateId === 'wand_fireblast' && dist <= 2));
         if (attackWand && zap(attackWand, near.x, near.y)) continue;
         const ward = wands.find((w) => w.templateId === 'wand_warding');
-        if (ward && dist >= 2) {
+        // one ward at a time: re-zapping a standing ward only extends it, and a ward in a corridor blocks the way on
+        const wardUp = floor.enemies.some((e) => e.isAlly && e.kind === 'arcane_ward' && e.hp > 0);
+        if (ward && dist >= 2 && !wardUp) {
           const wx = hero.x + Math.sign(near.x - hero.x);
           const wy = hero.y + Math.sign(near.y - hero.y);
           const wt = getTile(floor, wx, wy);
@@ -233,7 +272,8 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       if (eng.state.turn === before) eng.waitTurn();
       continue;
     }
-    // 4. safe: gear up, identify, rest
+    // 4. safe: grow the hero (polish plan phase 6) — subclass, talents, shop, quests — then gear up, identify, rest
+    if (develop(eng, used)) continue;
     const str = hero.strength;
     const better = hero.inventory.find(
       (i) =>
@@ -328,6 +368,52 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     picked,
     used,
   };
+}
+
+/** Talents a sensible player ranks first: damage and defence before utility. */
+const TALENT_ORDER = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];
+const SHOP_ORDER = ['potion_healing', 'scroll_upgrade', 'ration', 'potion_shielding', 'pasty'];
+
+function talentScore(id: string): number {
+  const i = TALENT_ORDER.findIndex((t) => id === t || id.endsWith(`_${t}`));
+  return i < 0 ? TALENT_ORDER.length : i;
+}
+
+/**
+ * Out-of-fight growth a practised player does (polish plan phase 6): pick a subclass at level 3, spend talent points
+ * (taking the level-up draft when offered), buy healing and upgrades in shops, and take quests. Returns true when it
+ * used the step (so the caller re-plans); free actions return false and fall through.
+ */
+function develop(eng: GameEngine, used: Record<string, number>): boolean {
+  const hero = eng.state.hero;
+  if (hero.subclass === 'none' && hero.level >= 3) {
+    const def = HERO_CLASS_DEFS[hero.heroClass];
+    if (def?.subclasses.length) eng.chooseSubclass(def.subclasses[0].id);
+  }
+  if ((hero.pendingLevelUpChoices?.length ?? 0) > 0) {
+    const pick = [...hero.pendingLevelUpChoices!].sort((a, b) => talentScore(a.talentId) - talentScore(b.talentId))[0];
+    if (eng.chooseLevelUpTalent(pick.talentId)) bump(used, `talent:${pick.talentId.replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
+  }
+  while (hero.talentPoints > 0) {
+    const ids = Object.keys(hero.talents).filter((t) => (hero.talents[t] ?? 0) < 3).sort((a, b) => talentScore(a) - talentScore(b));
+    if (!ids.length || !eng.spendTalentPoint(ids[0])) break;
+    bump(used, `talent:${ids[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
+  }
+  if (eng.isInShop()) {
+    const floor = eng.getFloor();
+    for (const tpl of SHOP_ORDER) {
+      const idx = floor.shopItems.findIndex((si) => si.item.templateId === tpl && si.price <= hero.gold);
+      if (idx >= 0 && eng.buyShopItem(idx)) {
+        bump(used, `shop:${tpl}`);
+        return false;
+      }
+    }
+  }
+  if (eng.isNearQuestNpc() && eng.interactQuestNpc('armor')) {
+    bump(used, 'quest');
+    return true;
+  }
+  return false;
 }
 
 export interface BalanceReport {

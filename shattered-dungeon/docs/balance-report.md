@@ -1,0 +1,82 @@
+# Torchworn balance report (polish plan phase 6)
+
+Measured 2026-12-08 with the headless bot in `src/sim/balanceBot.ts`, on full-length runs (to floor 25). Each
+number below is from 10 seeded runs per class (60 per row) unless noted. Rerun with
+`npm run balance -- --runs 10 --policy strong` (about 2 minutes on the single-core dev box); add `--ascension N`
+for an ascension level.
+
+## What the bot now does
+
+- **Grows its hero:** it takes a subclass at level 3 and spends talent points, taking the level-up draft by priority
+  (Arms Mastery, Iron Will, Second Wind, Hearty Meal, …). In shops it buys healing, upgrade scrolls and food, it
+  accepts quests, and it puts upgrade scrolls on whichever of weapon or armour is behind.
+- **Reads boss warnings:** before anything else, it steps out of range when a boss is charging, and it smashes the
+  active Crystal Pylon instead of hitting an invulnerable Ironclad Colossus.
+- **Stopped misplaying:** it no longer Fireblasts a foe close enough to set itself alight, and it puts up one Arcane
+  Ward at a time (it used to keep re-zapping a ward that blocked its own corridor).
+- **Two policies:** "careful" plays like a cautious new player; "strong" plays like a practised one (heals earlier,
+  rests to full, opens at range).
+
+## Results (normal difficulty, after the changes below)
+
+| Policy | Wins | Average floor | Deaths by region, boss share |
+|--------|------|---------------|------------------------------|
+| careful | 0/60 | 13.2 | R1 0/1 · R2 0/15 · R3 13/29 (45%) · R4 0/10 · R5 0/5 |
+| strong  | 0/60 | 16.6 | R1 0/1 · R2 0/5 · R3 0/9 · R4 6/31 (19%) · R5 0/13 |
+
+**Biggest killers.** Careful bot: Crystal Mite swarms, toxic gas, Brass Acolyte, Stonejaw Mauler. Strong bot: Gilded
+Husk, Brass Acolyte, Hex Scribe, and the Oculus of Ruin's charged blast. Damage over time causes 8% of strong-bot
+deaths.
+
+## Changes made from these numbers
+
+1. **A generation bug.** A library room could put a bookshelf on the tile where a corridor met the room, leaving only
+   a diagonal squeeze past a wall. Nobody may take that squeeze, so the exit could be cut off (the bot starved for
+   10,000 turns on floor 4). Bookshelves now stay clear of every opening.
+2. **Region 4 was a cliff.** Its regular foes hit as hard as the region-3 boss or harder, and 38 of the strong bot's
+   60 deaths came on floors 16–20. Their damage is now about 20% lower:
+
+   | Foe | Old damage | New damage |
+   |-----|-----------|-----------|
+   | Gilded Husk | 14–24 | 12–20 |
+   | Hex Scribe | 12–20 | 10–17 |
+   | Brass Acolyte | 12–25 | 10–21 |
+   | Clockwork Sentinel | 20–32 | 16–26 |
+
+3. **The Ironclad Colossus takes about 45% of the careful bot's region-3 deaths.** Its charged blast now vents half as
+   much gas: the gas filled the arena and was the single biggest floor-15 killer. Cutting its HP (to 180, 200 or 212)
+   did bring the careful bot under 40%, but it broke the older duel band in `tests/feedback_2579_2580.test.ts`: a
+   geared level-14 hero must win at most 90% of the time, and lower HP pushed that win rate to 95–98%. Its HP stays
+   225. The practised bot loses no runs to it (0 of 9 region-3 deaths).
+
+   A shorter phase-2 blast range was also tried and made no difference, so the range was left as designed.
+
+## Ascension (strong bot, 18 runs per level on the same seeds)
+
+| Level | 0 | 1 | 2 | 3 | 4 | 5 |
+|-------|---|---|---|---|---|---|
+| Average floor | 14.1 | 12.9 | 13.3 | 13.1 | 12.5 | 9.7 |
+
+Each level is harder than level 0, and level 5 is clearly the hardest. Levels 1 to 4 sit within about one floor of
+each other. Level 2 (hunger 15% faster, shops 15% dearer) measures slightly easier than level 1, which is inside the
+spread between seeds at 18 runs. For a clearly stepped curve, level 2 needs a sharper rule; that is a design call
+left open.
+
+## Bands
+
+| Band | Status |
+|------|--------|
+| Each boss under 40% of its region's deaths | Met for the practised bot in every region and for the careful bot everywhere but region 3 (Colossus ≈45%; see change 3). CI checks region 1. |
+| Damage over time under 20% of deaths | Met (8% strong; CI checks floors 1–8). |
+| Every class within 60% of the best class's depth | Met (CI). |
+| Careful bot wins 15–35% on normal | **Not met:** no bot wins yet. Kept as an `it.fails` band in `tests/balance_sim.test.ts`, so CI turns red the day the bot starts winning. |
+| Ascension lowers the win rate level by level | Not measurable while nobody wins. The depth proxy falls overall, but not strictly level by level. |
+
+**Why nobody wins.** The bot still dies to things a person handles by reading the board:
+- It stands in Crystal Mite swarms.
+- It doesn't pull fights back into corridors.
+- It never brews.
+
+The next bot work is corridor fighting and retreating on low HP; after that the win band means something.
+`tests/balance_deep.test.ts` plays two classes to floor 15 on every CI run, so long runs can't quietly start getting
+stuck or crashing.

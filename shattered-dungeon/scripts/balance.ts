@@ -14,7 +14,8 @@ const arg = (name: string, def: string) => {
 const runs = Number(arg('runs', '80'));
 const out = arg('out', 'balance-report.json');
 const policy = arg('policy', 'careful') as 'careful' | 'strong';
-const { report } = runBalance(runs, undefined, undefined, { policy });
+const ascension = Number(arg('ascension', '0'));
+const { report } = runBalance(runs, undefined, undefined, { policy, ascension });
 writeFileSync(out, JSON.stringify(report, null, 2));
 const rows = Object.entries(report.perClass).map(([k, v]) => `${k.padEnd(16)} win ${(v.winRate * 100).toFixed(1)}%  floor ${v.avgFloor}`);
 console.log(rows.join('\n'));
@@ -24,5 +25,10 @@ const dot = Object.entries(report.deathsByCause)
   .reduce((n, [, v]) => n + v, 0);
 const deaths = Object.values(report.deathsByFloor).reduce((a, b) => a + b, 0);
 console.log(`deaths by floor ${df}`);
+// boss share per region (phase 6 band: under 40% each)
+for (let g = 1; g <= 5; g++) {
+  const all = [1, 2, 3, 4, 5].reduce((n, k) => n + (report.deathsByFloor[(g - 1) * 5 + k] ?? 0), 0);
+  if (all) console.log(`region ${g}: boss ${report.deathsByFloor[g * 5] ?? 0}/${all} (${Math.round(((report.deathsByFloor[g * 5] ?? 0) / all) * 100)}%)`);
+}
 console.log(`damage-over-time deaths ${dot}/${deaths} (${deaths ? Math.round((dot / deaths) * 100) : 0}%)`);
 console.log(`${report.seconds}s, ${runs * 12} runs (${policy}) -> ${out}`);
