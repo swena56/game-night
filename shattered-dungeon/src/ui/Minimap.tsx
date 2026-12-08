@@ -42,10 +42,13 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
-export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 150 }) => {
+export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [mapZoom, setMapZoom] = useState(1);
   const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
+  const renderSize = expanded ? Math.min(340, Math.max(240, Math.round(window.innerWidth * 0.78))) : size;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -56,11 +59,12 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     // Draw in 5px-per-tile units, scaled so the explored window fills the box (#2587).
     const scale = 5;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const px = Math.round(size * dpr);
+    const px = Math.round(renderSize * dpr);
     canvas.width = px;
     canvas.height = px;
     const view = exploredView(floor);
-    const k = px / (Math.max(view.w, view.h) * scale);
+    const zoom = expanded ? mapZoom : 1;
+    const k = (px / (Math.max(view.w, view.h) * scale)) * zoom;
     const ox = (px - view.w * scale * k) / 2 - view.x * scale * k;
     const oy = (px - view.h * scale * k) / 2 - view.y * scale * k;
     viewRef.current = { k, ox, oy };
@@ -124,6 +128,9 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
             break;
           case TileType.DoorOpen:
             color = '#92400e';
+            break;
+          case TileType.SealedDoor:
+            color = '#f59e0b';
             break;
           case TileType.DoorLocked:
           case TileType.BossExitLocked:
@@ -260,7 +267,7 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1;
     ctx.strokeRect(hero.x * scale, hero.y * scale, scale, scale);
-  }, [floor, hero.x, hero.y, allies, version, size]);
+  }, [floor, hero.x, hero.y, allies, version, renderSize, expanded, mapZoom]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onNavigate || !canvasRef.current) return;
@@ -279,58 +286,142 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
   };
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div
+      style={
+        expanded
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 60,
+              background: 'rgba(10, 10, 14, 0.78)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }
+          : { position: 'relative' }
+      }
+      onClick={expanded ? () => setExpanded(false) : undefined}
+    >
+      <div
+        style={
+          expanded
+            ? {
+                position: 'relative',
+                padding: 10,
+                borderRadius: 10,
+                background: 'rgba(20, 19, 22, 0.96)',
+                border: '1px solid rgba(114, 93, 68, 0.65)',
+                boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7)',
+              }
+            : { position: 'relative' }
+        }
+        onClick={expanded ? (ev) => ev.stopPropagation() : undefined}
+      >
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
         title="Click any explored tile on the minimap to auto-walk there"
         style={{
-          width: size,
-          height: size,
+          width: renderSize,
+          height: renderSize,
           imageRendering: 'pixelated',
           display: 'block',
           borderRadius: 4,
           cursor: onNavigate ? 'pointer' : 'default',
         }}
       />
-      <button
-        type="button"
-        onClick={(ev) => {
-          ev.stopPropagation();
-          setShowLegend((v) => !v);
-        }}
-        title="Toggle minimap legend"
-        aria-label="Minimap legend"
-        className="spd-mm-legend-btn"
-        style={{
-          position: 'absolute',
-          top: 3,
-          right: 3,
-          width: 24,
-          height: 24,
-          borderRadius: 4,
-          border: '1px solid #57534e',
-          background: 'rgba(15, 23, 42, 0.85)',
-          color: '#e2e8f0',
-          fontSize: 12,
-          fontWeight: 800,
-          cursor: 'pointer',
-          padding: 0,
-          lineHeight: '22px',
-        }}
-      >
-        ?
-      </button>
-      {showLegend && (
+      <div style={{ position: 'absolute', top: expanded ? 14 : 3, right: expanded ? 14 : 3, display: 'flex', gap: 3 }}>
+        {expanded && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMapZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
+              title="Zoom out map"
+              aria-label="Zoom out map"
+              className="spd-mm-legend-btn"
+              style={{
+                width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
+                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 13, fontWeight: 800, cursor: 'pointer', padding: 0,
+              }}
+            >−</button>
+            <button
+              type="button"
+              onClick={() => setMapZoom((z) => Math.min(2.25, +(z + 0.25).toFixed(2)))}
+              title="Zoom in map"
+              aria-label="Zoom in map"
+              className="spd-mm-legend-btn"
+              style={{
+                width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
+                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 13, fontWeight: 800, cursor: 'pointer', padding: 0,
+              }}
+            >+</button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            setExpanded((v) => !v);
+            setMapZoom(1);
+          }}
+          title={expanded ? 'Collapse map' : 'Expand full map'}
+          aria-label={expanded ? 'Collapse map' : 'Expand full map'}
+          className="spd-mm-legend-btn"
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 4,
+            border: '1px solid #725d44',
+            background: 'rgba(20, 19, 22, 0.88)',
+            color: '#e8dfd1',
+            fontSize: 12,
+            fontWeight: 800,
+            cursor: 'pointer',
+            padding: 0,
+            lineHeight: '22px',
+          }}
+        >
+          {expanded ? '×' : '⤢'}
+        </button>
+        {!expanded && (
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              setShowLegend((v) => !v);
+            }}
+            title="Toggle minimap legend"
+            aria-label="Minimap legend"
+            className="spd-mm-legend-btn"
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 4,
+              border: '1px solid #725d44',
+              background: 'rgba(20, 19, 22, 0.88)',
+              color: '#e8dfd1',
+              fontSize: 12,
+              fontWeight: 800,
+              cursor: 'pointer',
+              padding: 0,
+              lineHeight: '22px',
+            }}
+          >
+            ?
+          </button>
+        )}
+      </div>
+      {(showLegend || expanded) && (
         <div
           style={{
             marginTop: 5,
             padding: '5px 6px',
-            background: 'rgba(12, 14, 18, 0.94)',
-            border: '1px solid #44403c',
+            background: 'rgba(16, 15, 18, 0.94)',
+            border: '1px solid #725d44',
             borderRadius: 4,
             fontSize: 12,
-            color: '#d6d3d1',
+            color: '#e8dfd1',
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
             gap: '2px 6px',
@@ -347,6 +438,7 @@ export const Minimap: React.FC<MinimapProps> = ({ floor, hero, allies = [], vers
           <span><b style={{ color: '#e879f9' }}>■</b> Elite</span>
         </div>
       )}
+      </div>
     </div>
   );
 };

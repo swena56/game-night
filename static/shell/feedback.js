@@ -33,9 +33,17 @@ function holdGame() {
   return async () => { if (await held && session === seat) quiet(act('resume')); };
 }
 
+// Unsent text survives closing the dialog (backdrop, Cancel, Esc, even a reload) and comes back the next time it
+// opens; a report the server accepts clears it.
+const DRAFT_KEY = 'feedbackDraft';
+const saveDraft = (text, kind) => store(DRAFT_KEY, text.trim() ? { text, kind } : null);
+
 async function reportDialog(kind = 'bug') {
   const release = holdGame();
-  try { await reportForm(kind); } finally { release(); }
+  const saved = load(DRAFT_KEY);
+  const draft = typeof saved?.text === 'string' ? saved.text : '';
+  if (draft && (saved.kind === 'bug' || saved.kind === 'idea')) kind = saved.kind;
+  try { await reportForm(kind, { draft }); } finally { release(); }
 }
 
 function formatRetryWait(secs) {
@@ -85,7 +93,8 @@ async function reportForm(kind, retry = {}) {
       : 'Describe your idea and how it would make the game more fun.';
     count.textContent = `${text.value.length} / 2000 characters`;
   };
-  text.oninput = updateTextHelp;
+  const kindNow = () => body.querySelector('input[name=reportKind]:checked').value;
+  text.oninput = () => { updateTextHelp(); saveDraft(text.value, kindNow()); };
   const details = el('label', 'check');
   const include = el('input'); include.type = 'checkbox'; include.checked = includeDetails; include.id = 'reportDetails';
   details.append(include, 'Include technical details');
@@ -112,7 +121,7 @@ async function reportForm(kind, retry = {}) {
   body.append(kinds, perfectRow, textLabel, prompt, text, count, details,
     el('p', 'hint left', 'Technical details can include game settings, recent game events, browser information and recent errors.'), peek, pre,
     el('p', 'hint left', 'Sent to whoever runs this Game Night server, along with your name.'));
-  kinds.onchange = () => { text.placeholder = placeholder(); updateTextHelp(); };
+  kinds.onchange = () => { text.placeholder = placeholder(); updateTextHelp(); saveDraft(text.value, kindNow()); };
   text.placeholder = placeholder(); updateTextHelp();
   // (#251) on a touch screen, leave the box unfocused: focus set by a timer often comes without the keyboard, and a tap
   // on an already-focused box may not bring it up. The player's own tap does.
@@ -176,6 +185,7 @@ async function reportForm(kind, retry = {}) {
     toast(msg);
     return reopen({ errorMsg: msg, retryAt: nextRetryAt });
   }
+  store(DRAFT_KEY, null);
   // The server accepted the report. Local progress is optional and must not
   // make a successful submission look like a failed one that needs resending.
   let unlocked = null;

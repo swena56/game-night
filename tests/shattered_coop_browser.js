@@ -1,0 +1,311 @@
+// Real Multiplayer E2E Browser & WebGL Test for Shattered Dungeon 3D.
+// Spins up the real authoritative Node Co-op server + HTTP proxy (/coop-io) + separate Chromium browser contexts
+// (Desktop + Mobile) to verify live synchronization, autonomous bot movement, combat, UI feedback, and camera controls.
+// Run from repo root: node tests/shattered_coop_browser.js
+const assert = require('node:assert/strict');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const { extname, join } = require('node:path');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright-core');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+};
+
+function waitForHealth(port, timeoutMs = 15000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const poll = () => {
+      const req = http.get(`http://127.0.0.1:${port}/health`, (res) => {
+        if (res.statusCode === 200) return resolve();
+        res.resume();
+        retry();
+      });
+      req.on('error', retry);
+    };
+    const retry = () => {
+      if (Date.now() - start > timeoutMs) return reject(new Error(`Co-op server on port ${port} did not become healthy`));
+      setTimeout(poll, 200);
+    };
+    poll();
+  });
+}
+
+function startStaticWithCoopProxy(coopPort) {
+  const staticDir = join(__dirname, '../static');
+  const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="/games/shattered.css">
+    <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#111;overflow:hidden;}</style>
+    <div id="arena" style="width:100vw;height:100vh;"></div>
+    <script>window.UI = {}; window.__SPD_COOP_URL__ = window.location.origin;</script>
+    <script src="/games/shattered.js"></script>`;
+
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      if (req.url && (req.url === '/coop-io' || req.url.startsWith('/coop-io/'))) {
+        const suffix = req.url.slice('/coop-io'.length) || '/';
+        const targetPath = '/socket.io' + (suffix.startsWith('/') ? suffix : '/' + suffix);
+        const proxyReq = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: coopPort,
+            path: targetPath,
+            method: req.method,
+            headers: { ...req.headers, host: `127.0.0.1:${coopPort}` },
+          },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+            proxyRes.pipe(res);
+          }
+        );
+        proxyReq.on('error', () => {
+          res.writeHead(502);
+          res.end('Co-op proxy error');
+        });
+        req.pipe(proxyReq);
+        return;
+      }
+
+      const p = new URL(req.url, 'http://127.0.0.1').pathname;
+      if (p === '/') {
+        res.writeHead(200, { 'Content-Type': MIME['.html'] });
+        return res.end(html);
+      }
+      if (p === '/favicon.ico') {
+        res.writeHead(204);
+        return res.end();
+      }
+      const fp = join(staticDir, p);
+      if (!existsSync(fp)) {
+        res.writeHead(404);
+        return res.end('Not found');
+      }
+      res.writeHead(200, { 'Content-Type': MIME[extname(fp)] || 'application/octet-stream' });
+      res.end(readFileSync(fp));
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}/` }));
+  });
+}
+
+(async () => {
+  const coopPort = 18001 + Math.floor(Math.random() * 1000);
+  const saveDir = mkdtempSync(join(os.tmpdir(), 'spd-e2e-coop-'));
+  const shotDir = process.env.SHOT_DIR || '';
+  if (shotDir) mkdirSync(shotDir, { recursive: true });
+
+  // Launch real Node Co-op server
+  const coopProc = spawn(
+    'npx',
+    ['tsx', 'server/index.ts'],
+    {
+      cwd: join(__dirname, '../shattered-dungeon'),
+      env: { ...process.env, COOP_PORT: String(coopPort), COOP_SAVE_DIR: saveDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  let serverStderr = '';
+  coopProc.stderr.on('data', (d) => { serverStderr += d.toString(); });
+
+  const { srv, url } = await startStaticWithCoopProxy(coopPort);
+  let browser;
+  const errors = [];
+
+  try {
+    await waitForHealth(coopPort, 20000);
+
+    // Note: if static server fell back to ephemeral port, defaultCoopServerUrl() targets :8001 unless overridden.
+    // Let's make sure when testing against ephemeral port we point coop directly or use port 8000!
+    // Check if static server bound port 8000 (which activates same-origin /coop-io proxy in CoopClient)
+    const boundPort = new URL(url).port;
+    console.log(`[e2e] Co-op server on :${coopPort}, Static+Proxy on :${boundPort}`);
+
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+      args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
+    });
+
+    // =========================================================================
+    // SCENARIO A: 1 Human + 1 Bot (Desktop) — verify bot moves autonomously while human is idle
+    // =========================================================================
+    const ctx1 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page1 = await ctx1.newPage();
+    page1.on('pageerror', (e) => errors.push(`p1 pageerror: ${e.message}`));
+    page1.on('console', (m) => { if (m.type() === 'error') errors.push(`p1 console.error: ${m.text()}`); });
+
+    await page1.goto(url, { waitUntil: 'networkidle' });
+    await page1.evaluate(() => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        {
+          code: 'E2EB1',
+          gameNo: 1,
+          phase: 'playing',
+          host: 'h1',
+          me: { id: 'h1', name: 'Alice' },
+          players: [
+            { id: 'h1', name: 'Alice', bot: false },
+            { id: 'b1', name: 'Lyra (Bot)', bot: true },
+          ],
+          shattered: { seed: 'E2E-BOT-LIVE-1', difficulty: 'normal', heroClass: 'warrior', maxDepth: 10, progress: {} },
+        },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    });
+
+    await page1.waitForFunction(() => document.querySelector('.spd-viewport canvas') !== null, undefined, { polling: 200, timeout: 45000 });
+    try {
+      await page1.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 30000 });
+    } catch (e) {
+      console.error('[e2e] DOM text on p1 timeout:', await page1.evaluate(() => document.body.innerText.slice(0, 600)));
+      throw e;
+    }
+    await page1.keyboard.press('Escape'); // dismiss tip
+
+    const initialBadge = await page1.textContent('.spd-floor-badge');
+    // Wait for autonomous bot heartbeat ticks while Alice does nothing
+    await page1.waitForTimeout(2200);
+    const afterBotTicksBadge = await page1.textContent('.spd-floor-badge');
+    const botCardText = await page1.textContent('.spd-party-card[data-ally-id="b1"]');
+    console.log('[e2e] Scenario A (1H+1B):', { initialBadge, afterBotTicksBadge, botCardText });
+    assert.ok(botCardText && botCardText.includes('Lyra'), `Expected bot card, got: ${botCardText}`);
+    // Either turn counter advanced from autonomous bot ticks, or combat began immediately
+    const inCombatA = (await page1.locator('[data-testid="coop-combat-banner"]').count()) > 0;
+    assert.ok(afterBotTicksBadge !== initialBadge || inCombatA, 'Bot should autonomously advance turns or initiate combat while human is idle');
+
+    // Verify human input (Space wait, camera Q/E rotate, Inventory I without errors)
+    await page1.keyboard.press('q');
+    await page1.keyboard.press('e');
+    await page1.keyboard.press('Space');
+    await page1.waitForTimeout(400);
+    await page1.keyboard.press('i');
+    await page1.waitForSelector('.spd-modal', { timeout: 20000 });
+    await page1.keyboard.press('Escape');
+
+    if (shotDir) await page1.screenshot({ path: join(shotDir, 'scenario_a_1h_1b_desktop.png'), animations: 'disabled', timeout: 60000 });
+    await ctx1.close();
+
+    // =========================================================================
+    // SCENARIO B: Full 4-Player Party (2 Humans + 2 Bots) across Desktop + Mobile (2 independent browser processes)
+    // =========================================================================
+    const browserMob = await chromium.launch({
+      executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+      args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
+    });
+    const ctxDesk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const ctxMob = await browserMob.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pDesk = await ctxDesk.newPage();
+    const pMob = await ctxMob.newPage();
+    pDesk.on('pageerror', (e) => errors.push(`desk pageerror: ${e.message}`));
+    pMob.on('pageerror', (e) => errors.push(`mob pageerror: ${e.message}`));
+    pDesk.on('console', (m) => { if (m.type() === 'error') errors.push(`desk console.error: ${m.text()}`); });
+    pMob.on('console', (m) => { if (m.type() === 'error') errors.push(`mob console.error: ${m.text()}`); });
+
+    const sharedPlayers = [
+      { id: 'h1', name: 'Alice', bot: false },
+      { id: 'h2', name: 'Bob', bot: false },
+      { id: 'b1', name: 'Lyra (Bot)', bot: true },
+      { id: 'b2', name: 'Orin (Bot)', bot: true },
+    ];
+    const sharedState = { seed: 'E2E-4P-LIVE-2', difficulty: 'normal', heroClass: 'warrior', maxDepth: 10, progress: {} };
+
+    await Promise.all([
+      pDesk.goto(url, { waitUntil: 'networkidle' }),
+      pMob.goto(url, { waitUntil: 'networkidle' }),
+    ]);
+
+    await pDesk.evaluate(({ players, sh }) => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        { code: 'MP4P', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'h1', name: 'Alice' }, players, shattered: sh },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    }, { players: sharedPlayers, sh: sharedState });
+
+    await pDesk.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 30000 });
+
+    await pMob.evaluate(({ players, sh }) => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        { code: 'MP4P', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'h2', name: 'Bob' }, players, shattered: sh },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    }, { players: sharedPlayers, sh: sharedState });
+
+    try {
+      await pMob.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 35000 });
+    } catch (e) {
+      console.error('[e2e] pMob DOM text on timeout:', await pMob.evaluate(() => ({
+        text: document.body.innerText.slice(0, 600),
+        cards: document.querySelectorAll('.spd-party-card').length,
+        cardStyles: [...document.querySelectorAll('.spd-party-card')].map((el) => ({
+          id: el.getAttribute('data-ally-id'),
+          rect: el.getBoundingClientRect().toJSON(),
+          display: getComputedStyle(el).display,
+        })),
+      })));
+      throw e;
+    }
+    await pDesk.keyboard.press('Escape');
+    await pMob.keyboard.press('Escape');
+
+    // Both clients must see 3 ally cards each (4 total party members)
+    const deskAllies = await pDesk.locator('.spd-party-card').count();
+    const mobAllies = await pMob.locator('.spd-party-card').count();
+    assert.equal(deskAllies, 3, `Desktop should display 3 teammates, saw ${deskAllies}`);
+    assert.equal(mobAllies, 3, `Mobile should display 3 teammates, saw ${mobAllies}`);
+
+    // Both humans take synchronized actions (handles both exploration and combat!)
+    for (let i = 0; i < 4; i++) {
+      await pDesk.keyboard.press('Space');
+      await pMob.keyboard.press('Space');
+      await pDesk.waitForTimeout(350);
+    }
+
+    const deskFloor = await pDesk.textContent('.spd-floor-badge');
+    const mobFloor = await pMob.textContent('.spd-floor-badge');
+    console.log('[e2e] Scenario B (2H+2B Desktop/Mobile):', { deskFloor, mobFloor });
+    // Extract turn numbers and assert synchronized within 1 turn (in-flight tick)
+    const parseT = (s) => Number((s.match(/T(\d+)/) || [0, 0])[1]);
+    const tDesk = parseT(deskFloor || '');
+    const tMob = parseT(mobFloor || '');
+    assert.ok(tDesk >= 2 && tMob >= 2, `Expected both clients to advance >= 2 turns, got desk=${tDesk} mob=${tMob}`);
+    assert.ok(Math.abs(tDesk - tMob) <= 1, `Desktop and Mobile fell out of sync: desk=${tDesk} vs mob=${tMob}`);
+
+    // Verify Developer Diagnostics panel opens cleanly on localhost and exposes multiplayer state
+    await pDesk.click('button[aria-label="Menu"]');
+    await pDesk.click('text=Debug Tools');
+    await pDesk.waitForSelector('text=Multiplayer Diagnostics', { timeout: 20000 });
+    await pDesk.click('text=Show Live Overlay');
+    await pDesk.click('button:has-text("Close")');
+    await pDesk.waitForSelector('[data-testid="coop-dev-diagnostics"]', { timeout: 20000 });
+    const diagText = await pDesk.textContent('[data-testid="coop-dev-diagnostics"]');
+    assert.ok(diagText && diagText.includes('DEV CO-OP DIAG'), `Expected dev diag overlay, got: ${diagText}`);
+
+    if (shotDir) {
+      await pDesk.screenshot({ path: join(shotDir, 'scenario_b_4p_desktop_diag.png'), animations: 'disabled', timeout: 60000 });
+      await pMob.screenshot({ path: join(shotDir, 'scenario_b_4p_mobile.png'), animations: 'disabled', timeout: 60000 });
+    }
+
+    await ctxDesk.close();
+    await ctxMob.close();
+    await browserMob.close();
+
+    assert.deepEqual(errors, [], `Browser errors encountered: ${errors.join('; ')}`);
+    console.log('shattered_coop_browser.js: ALL MULTIPLAYER E2E SCENARIOS PASSED');
+  } catch (err) {
+    if (serverStderr) console.error('[e2e] Co-op server stderr:', serverStderr);
+    if (errors.length) console.error('[e2e] Browser errors:', errors);
+    throw err;
+  } finally {
+    if (browser) await browser.close();
+    srv.closeAllConnections?.();
+    srv.close();
+    coopProc.kill('SIGTERM');
+    rmSync(saveDir, { recursive: true, force: true });
+  }
+  process.exit(0);
+})();

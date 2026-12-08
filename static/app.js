@@ -144,7 +144,7 @@ addEventListener('popstate', () => {
   if (backNav.stack.length) try { history.pushState({ gnOverlay: 1 }, ''); backNav.guard = 'on'; } catch {}
 });
 // In-app dialog: resolves true (OK) or false (Cancel, ✕, Escape, Back, tap outside).
-function ask(text, { ok = 'OK', cancel = 'Cancel', danger = false, title = '', body = null } = {}) {
+function ask(text, { ok = 'OK', cancel = 'Cancel', danger = false, title = '', body = null, focusCancel = false } = {}) {
   ask.close?.(false);  // a newer question replaces an unanswered one
   return new Promise((resolve) => {
     const m = $('#modal');
@@ -177,7 +177,7 @@ function ask(text, { ok = 'OK', cancel = 'Cancel', danger = false, title = '', b
     m.onclick = (e) => { if (e.target === m) done(false); };
     m.hidden = false; backOpen(back);
     $('#modalBody').parentElement.scrollTop = 0;
-    $('#modalOk').focus();
+    $(focusCancel && cancel ? '#modalCancel' : '#modalOk').focus();
   });
 }
 function showHelp(id = S?.gameId) {
@@ -504,6 +504,7 @@ function unmountUI() {
   overDelayKey = null;
   lastGamePhase = null;
   if (mounted) UI[mounted]?.unmount?.();
+  if (mounted === "holdem") setSideOpen(false);
   mounted = null;
   clearHelpHint(); dropTip();
 }
@@ -702,7 +703,7 @@ document.addEventListener('keydown', (e) => {
 // Updates that only carry chat, reactions or the clock don't redraw the game: rebuilding buttons between a
 // phone's touch and its click loses the tap (bots chat a lot). `force` (ctx.rerender) always redraws.
 let renderedKey = null;
-const renderKey = (view, readOnly) => JSON.stringify(view, (k, v) => (k === 'chat' || k === 'reactions' || k === 'timeLeft' ? undefined : v)) + readOnly;
+const renderKey = (view, readOnly) => JSON.stringify(view, (k, v) => (k === 'chat' || k === 'reactions' || k === 'timeLeft' || k === 'cueAge' ? undefined : v)) + readOnly;
 // ---------- first-time help: a tip card the first time a game opens on this device, and a nudge
 // towards ❓ when a turn sits idle. Neither blocks the board, so they suit real-time games too.
 const helpHint = { timer: null, on: false, used: false };
@@ -896,18 +897,30 @@ function renderGame(view = S, readOnly = false, force = false) {
     syncOverBack();
   } else {
     const keyOver = `${view.gameId}:${view.history?.length ?? 0}:${view.winner ?? ''}`;
-    // overDelay: ms to hold the card back, or a function the game answers from its own animation (billiards #46)
-    const wantDelay = typeof ui.overDelay === 'function' ? ui.overDelay(view) : ui.overDelay;
-    const delayMs = wantDelay && prevPhase === 'playing' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('calm') ? wantDelay : 0;
-    if (delayMs > 0 && overDelayKey !== keyOver) {
-      overDelayKey = keyOver;
-      $('#overBanner').hidden = true;
-      syncOverBack();
-      clearOverDelay();
-      overDelayTimer = setTimeout(revealOverBanner, delayMs);
-    } else if (!overDelayTimer) {
-      overDelayKey = keyOver;
-      revealOverBanner();
+    // deferOver: game presents its own end-game modal first and calls ctx.showOver() when ready
+    if (ui.deferOver) {
+      if (overDelayKey !== keyOver) {
+        overDelayKey = keyOver;
+        clearOverDelay();
+        $('#overBanner').hidden = true;
+        syncOverBack();
+      } else if (!$('#overBanner').hidden) {
+        renderOver();
+      }
+    } else {
+      // overDelay: ms to hold the card back, or a function the game answers from its own animation (billiards #46)
+      const wantDelay = typeof ui.overDelay === 'function' ? ui.overDelay(view) : ui.overDelay;
+      const delayMs = wantDelay && prevPhase === 'playing' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('calm') ? wantDelay : 0;
+      if (delayMs > 0 && overDelayKey !== keyOver) {
+        overDelayKey = keyOver;
+        $('#overBanner').hidden = true;
+        syncOverBack();
+        clearOverDelay();
+        overDelayTimer = setTimeout(revealOverBanner, delayMs);
+      } else if (!overDelayTimer) {
+        overDelayKey = keyOver;
+        revealOverBanner();
+      }
     }
   }
 }
@@ -1774,7 +1787,11 @@ $('#reportBtn').onclick = () => { $('#prefsPanel').hidden = true; reportDialog('
 addEventListener('keydown', (e) => {
   if (e.key !== 'F2' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault(); e.stopPropagation();
-  if (e.repeat || !$('#modal').hidden) return;  // already in a dialog (this one, maybe): leave it be
+  if (e.repeat) return;
+  if (!$('#modal').hidden) {  // F2 again closes the report dialog (its draft is kept); any other dialog is left be
+    if ($('#modalBody #reportText')) ask.close?.(false);
+    return;
+  }
   closeMenu(); closeSheets(); $('#prefsPanel').hidden = true;
   reportDialog('bug');
 }, true);
@@ -1847,7 +1864,7 @@ function fitViewport() {
 // on its side, where height is short too. Games fit their stage to the room left (Kit.fit).
 const sideOpen = () => document.body.classList.contains('side-open');
 function setSideOpen(on) {
-  on = !!on && document.body.classList.contains('land');
+  on = !!on && (document.body.classList.contains('land') || !!document.querySelector('#arena .he'));
   document.body.classList.toggle('side-open', on);
   $('#sideBtn').ariaExpanded = String(on);
 }
@@ -1860,7 +1877,7 @@ function applyLand() {
   const keep = land && SIDE_CONTROLS.has(S?.gameId);
   b.classList.toggle('side-keep', keep);
   if (keep && sideOpen()) setSideOpen(false);
-  if (b.classList.contains('land') !== land) { b.classList.toggle('land', land); if (!land) setSideOpen(false); }
+  if (b.classList.contains('land') !== land) { b.classList.toggle('land', land); if (!land && !document.querySelector('#arena .he')) setSideOpen(false); }
   const side = land && (window.visualViewport?.height || innerHeight) < 560;
   if (side) b.dataset.land = 'side'; else delete b.dataset.land;
 }

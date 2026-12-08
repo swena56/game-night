@@ -1,19 +1,50 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { Item } from '../core/types';
+import { getItemThumbnailUrl } from '../render/itemThumbnails';
+import type { UiIconName } from './UiIcon';
 
 export interface ItemIconProps {
   item: Item;
   displayColor: string;
   size?: number;
+  prefer3D?: boolean;
 }
 
 /**
- * Hand-crafted RPG SVG icons for every item category & relic in Shattered Dungeon 3D.
- * Tinted dynamically by each item's display color (including unidentified potion/scroll colors).
+ * Cohesive fantasy RPG item artwork: renders the existing 3D item model into a
+ * transparent, consistently lit thumbnail when WebGL is available, with a
+ * hand-crafted SVG fallback. Preserves unidentified item appearances.
  */
-export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 32 }) => {
+export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 32, prefer3D = true }) => {
   const tpl = item.templateId;
   const col = displayColor || item.color || '#cbd5e1';
+
+  const thumbUrl = useMemo(() => {
+    if (!prefer3D) return null;
+    return getItemThumbnailUrl(item, col);
+  }, [prefer3D, item.templateId, item.category, item.identified, col]);
+
+  if (thumbUrl) {
+    return (
+      <img
+        src={thumbUrl}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        draggable={false}
+        style={{
+          width: size,
+          height: size,
+          objectFit: 'contain',
+          display: 'block',
+          flexShrink: 0,
+          filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.62))',
+          pointerEvents: 'none',
+        }}
+      />
+    );
+  }
 
   const renderGlyph = () => {
     // Special class & unique artifacts first
@@ -307,6 +338,7 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
 export interface PrimaryActionMeta {
   label: string;
   icon: string;
+  iconName: UiIconName;
   kind: 'equip' | 'unequip' | 'use' | 'zap' | 'throw' | 'cloak' | 'none';
 }
 
@@ -315,40 +347,41 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
     if (item.templateId === 'mages_staff') {
       return {
         label: `Zap Staff (${item.charges ?? 0}/${item.maxCharges ?? 4})`,
-        icon: '⚡',
+        icon: '',
+        iconName: 'bolt',
         kind: 'zap',
       };
     }
-    return { label: 'Unequip', icon: '↩️', kind: 'unequip' };
+    return { label: 'Unequip', icon: '', iconName: 'rotateLeft', kind: 'unequip' };
   }
-  if (item.category === 'weapon') return { label: 'Equip Weapon', icon: '⚔️', kind: 'equip' };
-  if (item.category === 'armor') return { label: 'Equip Armor', icon: '🛡️', kind: 'equip' };
-  if (item.category === 'ring') return { label: 'Equip Ring', icon: '💍', kind: 'equip' };
+  if (item.category === 'weapon') return { label: 'Equip Weapon', icon: '', iconName: 'sword', kind: 'equip' };
+  if (item.category === 'armor') return { label: 'Equip Armor', icon: '', iconName: 'shield', kind: 'equip' };
+  if (item.category === 'ring') return { label: 'Equip Ring', icon: '', iconName: 'spark', kind: 'equip' };
   if (item.category === 'wand') {
-    if (item.templateId === 'spirit_bow') return { label: 'Shoot Bow', icon: '🏹', kind: 'zap' };
+    if (item.templateId === 'spirit_bow') return { label: 'Shoot Bow', icon: '', iconName: 'target', kind: 'zap' };
     if (item.templateId === 'holy_tome') {
-      return { label: `Cast Spell (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '✨', kind: 'zap' };
+      return { label: `Cast Spell (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '', iconName: 'spark', kind: 'zap' };
     }
     if (item.templateId === 'artifact_chains') {
-      return { label: `Pull Chains (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '⛓️', kind: 'zap' };
+      return { label: `Pull Chains (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '', iconName: 'target', kind: 'zap' };
     }
-    return { label: `Zap Wand (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '⚡', kind: 'zap' };
+    return { label: `Zap Wand (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '', iconName: 'bolt', kind: 'zap' };
   }
   if (item.templateId === 'cloak_of_shadows') {
-    return { label: `Activate Cloak (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '🫥', kind: 'cloak' };
+    return { label: `Activate Cloak (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '', iconName: 'sneak', kind: 'cloak' };
   }
   if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn') {
-    return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '✨', kind: 'use' };
+    return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '', iconName: 'spark', kind: 'use' };
   }
-  if (item.category === 'potion') return { label: 'Drink Potion', icon: '🧪', kind: 'use' };
+  if (item.category === 'potion') return { label: 'Drink Potion', icon: '', iconName: 'potion', kind: 'use' };
   if (item.category === 'scroll') {
-    if (item.templateId.startsWith('stone_')) return { label: 'Use Runestone', icon: '💎', kind: 'use' };
-    return { label: 'Read Scroll', icon: '📜', kind: 'use' };
+    if (item.templateId.startsWith('stone_')) return { label: 'Use Runestone', icon: '', iconName: 'spark', kind: 'use' };
+    return { label: 'Read Scroll', icon: '', iconName: 'journal', kind: 'use' };
   }
-  if (item.category === 'food') return { label: 'Eat Food', icon: '🍖', kind: 'use' };
-  if (item.category === 'seed') return { label: 'Plant / Use Seed', icon: '🌱', kind: 'use' };
-  if (item.category === 'thrown') return { label: 'Throw', icon: '🎯', kind: 'throw' };
-  return { label: 'Passive Item', icon: '✨', kind: 'none' };
+  if (item.category === 'food') return { label: 'Eat Food', icon: '', iconName: 'food', kind: 'use' };
+  if (item.category === 'seed') return { label: 'Plant / Use Seed', icon: '', iconName: 'spark', kind: 'use' };
+  if (item.category === 'thrown') return { label: 'Throw', icon: '', iconName: 'target', kind: 'throw' };
+  return { label: 'Passive Item', icon: '', iconName: 'spark', kind: 'none' };
 }
 
 export function getCategoryDisplayLabel(item: Item): string {

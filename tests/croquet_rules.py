@@ -131,7 +131,17 @@ def test_bonus_strokes_roquet_and_croquet_shot():
     assert g.balls[0]["progress"] == 1
     assert g.turn_idx == 0 and g.strokes_left == 1, "Clearing W1 must grant +1 bonus stroke"
 
-    # Now place Ball 1 directly ahead of Ball 0 to test Roquet -> Croquet Place -> Croquet Shot -> Continuation
+    # A ball that has not cleared wicket 1 yet is not alive: hitting it is no roquet
+    g.balls[0]["x"], g.balls[0]["z"] = 1.5, 4.0
+    g.balls[1]["x"], g.balls[1]["z"] = 1.5, 3.0
+    g.act(players[0], {"kind": "shoot", "angle": -math.pi / 2, "power": 0.35})
+    assert g.phase == "aiming" and g.turn_idx == 1, "Unentered ball must not be roqueted"
+    g.turn_idx = 0
+    g.strokes_left = 1
+    g._sync_room_turn()
+
+    # Now place Ball 1 (entered) directly ahead of Ball 0 to test Roquet -> Croquet Place -> Croquet Shot -> Continuation
+    g.balls[1]["progress"] = 1
     g.balls[0]["x"], g.balls[0]["z"] = 1.5, 4.0
     g.balls[1]["x"], g.balls[1]["z"] = 1.5, 3.0
     g.act(players[0], {"kind": "shoot", "angle": -math.pi / 2, "power": 0.35})
@@ -347,6 +357,86 @@ def test_poison_wicket_stake_and_simultaneous_draw():
     print("✓ Poison wicket/stake self-elimination & simultaneous elimination draw verified")
 
 
+def test_ball_in_jaws_completes_next_stroke():
+    """A ball that stops halfway through its wicket may finish running it with the next stroke."""
+    room, players = make_room({"mode": "backyard"}, n_players=2)
+    g = room.game
+    w1 = g.course["wickets"][0]
+    g.balls[1]["x"], g.balls[1]["z"] = 4.0, 8.0
+    # Gentle tap from just in front: should come to rest inside the jaws, not through
+    for pw in (0.05, 0.06, 0.07, 0.08, 0.09, 0.1):
+        g.balls[0]["x"], g.balls[0]["z"], g.balls[0]["progress"] = w1["x"], w1["z"] + 0.62, 0
+        g.gates = []
+        r = simulate_shot(g.course, g.balls, 0, -math.pi / 2, pw, record_frames=False)
+        end_z = r["balls"][0]["z"]
+        if w1["z"] - BALL_R * 0.48 < end_z < w1["z"] + BALL_R * 0.15 and r["gates"]:
+            break
+    else:
+        raise AssertionError("could not find a power that stops the ball in the jaws")
+    g.act(players[0], {"kind": "shoot", "angle": -math.pi / 2, "power": pw})
+    assert g.balls[0]["progress"] == 0 and g.gates, "ball should be resting in the jaws, not through"
+    g.turn_idx, g.strokes_left = 0, 1
+    g._sync_room_turn()
+    g.act(players[0], {"kind": "shoot", "angle": -math.pi / 2, "power": 0.12})
+    assert g.balls[0]["progress"] == 1, "finishing the run from the jaws must score the wicket"
+    print("✓ Ball resting in the jaws completes the wicket on the next stroke")
+
+
+def test_croquet_shot_must_move_partner():
+    room, players = make_room({"mode": "backyard", "rules": "classic"}, n_players=2)
+    g = room.game
+    for b in g.balls:
+        b["progress"] = 3
+    g.balls[0]["x"], g.balls[0]["z"] = 1.5, 4.0
+    g.balls[1]["x"], g.balls[1]["z"] = 1.5, 3.0
+    g.act(players[0], {"kind": "shoot", "angle": -math.pi / 2, "power": 0.35})
+    assert g.phase == "croquet_place"
+    g.act(players[0], {"kind": "croquet_place", "angle": math.pi / 2})
+    # Strike away from the croqueted ball: a fault, so the turn ends
+    g.act(players[0], {"kind": "shoot", "angle": math.pi / 2, "power": 0.3})
+    assert g.turn_idx == 1, "croquet shot that misses the other ball earns no continuation"
+    print("✓ Croquet shot must move the croqueted ball")
+
+
+def test_poison_spares_partner_ball():
+    room, players = make_room({"mode": "quick", "poison": "on", "teams": "teams"}, n_players=4)
+    g = room.game
+    assert g.balls[0]["side"] == g.balls[2]["side"]
+    g.balls[0]["poison"] = True
+    g.balls[0]["progress"] = len(g.course["sequence"])
+    g.balls[0]["x"], g.balls[0]["z"] = -2.0, 2.0
+    g.balls[2]["x"], g.balls[2]["z"] = -1.2, 2.0
+    g.act(players[0], {"kind": "shoot", "angle": 0.0, "power": 0.40})
+    assert not g.balls[2]["eliminated"] and not g.balls[0]["eliminated"]
+    print("✓ Poison spares partner balls")
+
+
+def test_bots_finish_matches():
+    """Bots must actually make progress: each mode's bot match ends well inside the shot budget."""
+    import games.croquet as C
+    real = C.time.monotonic
+    C.time.monotonic = lambda: 1e12
+    try:
+        for mode, levels in (("quick", ("hard", "normal")), ("golf", ("easy", "hard")),
+                             ("backyard", ("normal", "normal"))):
+            room = server.Room("BOTS")
+            room.switch_game("croquet")
+            room.settings.update({"mode": mode})
+            for lv in levels:
+                room.add_bot(lv)
+            room.start()
+            g = room.game
+            shots = 0
+            while g.phase != "finished" and shots < 260:
+                seq = g.shot_seq
+                g.bot_turn(room.players[g.current_ball()["owner"]])
+                shots += g.shot_seq != seq
+            assert g.phase == "finished", f"{mode} bot match stalled after {shots} shots"
+    finally:
+        C.time.monotonic = real
+    print("✓ Bot matches finish (Quick, Golf, Backyard)")
+
+
 def test_registered_in_catalogue():
     assert "croquet" in GAMES
     info = Croquet.info()
@@ -367,7 +457,11 @@ if __name__ == "__main__":
     test_golf_croquet_mode()
     test_practice_and_ai_difficulties()
     test_refined_hoop_geometry_and_glancing_collisions()
-    test_poison_activation_and_no_self_elimination_on_home_stake()
+    test_poison_activation_and_classic_toggle()
     test_poison_collisions_and_turn_skipping()
     test_poison_wicket_stake_and_simultaneous_draw()
+    test_ball_in_jaws_completes_next_stroke()
+    test_croquet_shot_must_move_partner()
+    test_poison_spares_partner_ball()
+    test_bots_finish_matches()
     print("\nALL CROQUET RULES & PHYSICS TESTS PASSED!")

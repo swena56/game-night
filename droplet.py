@@ -23,7 +23,11 @@ from urllib.request import HTTPBasicAuthHandler, HTTPPasswordMgrWithDefaultRealm
 API = "https://api.digitalocean.com/v2"
 APP_FILES = (".dockerignore", "Dockerfile", "compose.yaml", "compose.droplet.yaml",
              "Caddyfile", "Caddyfile.http", "server.py",
-             "games", "static", "data/words.txt")
+             "games", "static", "data/words.txt",
+             # Shattered Dungeon co-op server (the coop service in compose.yaml); never node_modules or saves
+             "shattered-dungeon/Dockerfile", "shattered-dungeon/.dockerignore",
+             "shattered-dungeon/package.json", "shattered-dungeon/package-lock.json",
+             "shattered-dungeon/tsconfig.json", "shattered-dungeon/server", "shattered-dungeon/src")
 DEPLOY_SCRIPT = """set -eu
 export DEBIAN_FRONTEND=noninteractive
 umask 077
@@ -60,7 +64,7 @@ compose run --rm -T --no-deps game-night sh -ec \
 compose up -d
 for attempt in $(seq 1 15); do
     if compose exec -T game-night python -c \
-        'from urllib.request import urlopen; urlopen("http://127.0.0.1:8000/api/health", timeout=3).close()' \
+        'from urllib.request import urlopen; urlopen("http://127.0.0.1:8000/api/health", timeout=3).close(); urlopen("http://coop:8001/health", timeout=3).close()' \
         >/dev/null 2>&1; then
         exit 0
     fi

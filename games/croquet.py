@@ -330,7 +330,7 @@ def _clamp_in_bounds(x, z, course, balls, ignore_id=None):
 
 
 def simulate_shot(course, balls_in, striker_id, angle, power, *,
-                  spin_y=0.0, spin_x=0.0, surface="backyard", record_frames=True):
+                  spin_y=0.0, spin_x=0.0, surface="backyard", record_frames=True, gates=None):
     """Deterministic fixed-timestep physics simulation for a single croquet stroke.
 
     Args:
@@ -343,6 +343,8 @@ def simulate_shot(course, balls_in, striker_id, angle, power, *,
         spin_x: horizontal cut [-1 .. 1] (subtle swerve/cut).
         surface: key in SURFACES.
         record_frames: if True, captures 30 fps trajectory keyframes for client playback.
+        gates: [[ball_id, wicket_id, side], ...] carried over from the last shot for balls
+            that came to rest in a wicket's jaws, so a hoop can be run over two strokes.
 
     Returns:
         dict with final ball states, keyframes, collision events, wicket passages,
@@ -420,7 +422,7 @@ def simulate_shot(course, balls_in, striker_id, angle, power, *,
 
     # Track continuous wicket gate state per (ball_id, wicket_id):
     # entry_side: -1 if ball entered opening from -n side, +1 if from +n side, 0 if not inside opening
-    gate_entry = {}
+    gate_entry = {(g[0], g[1]): g[2] for g in (gates or [])}
     passages = []       # [{"t", "ball", "wicket", "dir": [dx, dz]}]
     stake_hits = []     # [{"t", "ball", "stake"}]
     ball_hits = []      # [{"t", "a", "b", "va", "vb", "speed", "x", "z"}]
@@ -637,7 +639,39 @@ def simulate_shot(course, balls_in, striker_id, angle, power, *,
         "stake_hits": stake_hits,
         "roquets": roquets,
         "oob": oob_balls,
+        # Balls still sitting in a wicket's jaws (OOB replacements have left the hoop)
+        "gates": [[bid, wid, side] for (bid, wid), side in gate_entry.items() if bid not in oob_balls],
     }
+
+
+_EMPTY_LAWN = {"width": 400.0, "length": 400.0, "wickets": [], "stakes": []}
+_ROLL_TABLES = {}
+
+
+def _roll_table(surface, spin_y):
+    """(power, distance) samples for a lone ball on open lawn, measured with the real physics."""
+    key = (surface, round(spin_y, 2))
+    tab = _ROLL_TABLES.get(key)
+    if tab is None:
+        tab = []
+        for i in range(24):
+            pw = 0.05 + 0.95 * (i / 23.0) ** 1.6
+            r = simulate_shot(_EMPTY_LAWN, [{"id": 0, "x": 0.0, "z": 0.0}], 0, 0.0, pw,
+                              spin_y=spin_y, surface=surface, record_frames=False)
+            tab.append((pw, r["balls"][0]["x"]))
+        _ROLL_TABLES[key] = tab
+    return tab
+
+
+def power_for_distance(d, surface="backyard", spin_y=0.0):
+    """Mallet power that rolls a lone ball `d` metres on this lawn (inverse of the roll table)."""
+    tab = _roll_table(surface, spin_y)
+    if d <= tab[0][1]:
+        return tab[0][0]
+    for (p0, d0), (p1, d1) in zip(tab, tab[1:]):
+        if d <= d1:
+            return p0 + (p1 - p0) * (d - d0) / max(1e-6, d1 - d0)
+    return 1.0
 
 
 # ---------- Main Game Class (RulesEngine, TurnManager, AIController) ----------
@@ -653,7 +687,8 @@ class Croquet(Game):
     solo_bots = 1
     howto = [
         "Aim with mouse drag, arrow keys, or touch — hold Strike (or Space) to draw back the mallet and release to swing.",
-        "Backyard Croquet: pass through wickets in order and direction (+1 bonus stroke per wicket). Hit another ball to earn a Roquet & Croquet Shot!",
+        "Backyard Croquet: pass through wickets in order and direction (+1 bonus stroke per wicket). Once through wicket 1, hit another ball to earn a Roquet & Croquet Shot!",
+        "Croquet Shot: your ball is set touching the one you hit — strike into it to move both (aim off-centre to split them apart), then take one more stroke.",
         "Poison Endgame: strike the Home Stake after completing the course to become Poison — eliminate opponents by hitting them, avoid all wickets & stakes, and be the last ball standing!",
         "Switch cameras anytime (1–5 or C): Shot, Overview, Tactical top-down, Follow, and Free orbit.",
     ]
@@ -742,6 +777,7 @@ class Croquet(Game):
         self.recent_shots = []
         self.turn_history_croquet_bonus = False
         self.watch_until = 0.0
+        self.gates = []  # [[ball_id, wicket_id, side]] balls resting in a wicket's jaws
 
         # Build ball roster
         if self.mode == "practice":
@@ -815,6 +851,10 @@ class Croquet(Game):
             "eliminations": 0,
         }
 
+    def _forget_gates(self, ball_id):
+        """A ball picked up and placed by hand has left whatever hoop it was sitting in."""
+        self.gates = [g for g in getattr(self, "gates", []) if g[0] != ball_id]
+
     def current_ball(self):
         return self.balls[self.turn_idx]
 
@@ -869,6 +909,15 @@ class Croquet(Game):
         self.croquet_shot_pending = False
         self.turn_history_croquet_bonus = False
         self._sync_room_turn()
+
+    def _can_roquet(self, ball):
+        """A ball comes alive for roquets once it has cleared the first wicket (any lawn but practice)."""
+        return self.mode == "practice" or ball["progress"] > 0
+
+    def _can_be_roqueted(self, ball):
+        if ball["eliminated"] or ball["poison"] or ball["staked"]:
+            return False
+        return self.mode == "practice" or ball["progress"] > 0
 
     def _is_poison_active(self):
         return bool(self.poison_enabled and self.mode in ("backyard", "quick") and len(self.balls) >= 2)
@@ -980,13 +1029,8 @@ class Croquet(Game):
         if not math.isfinite(ang):
             raise GameError("Invalid placement angle.")
         # Place striker touching the roqueted ball at angle `ang`
-        dist = 2.0 * BALL_R + 0.001
-        nx = target["x"] + math.cos(ang) * dist
-        nz = target["z"] + math.sin(ang) * dist
-        hw = self.course["width"] * 0.5 - BALL_R
-        hl = self.course["length"] * 0.5 - BALL_R
-        cur["x"] = round(max(-hw, min(hw, nx)), 4)
-        cur["z"] = round(max(-hl, min(hl, nz)), 4)
+        cur["x"], cur["z"] = self._croquet_spot(target, ang)
+        self._forget_gates(cur["id"])
         self.phase = "aiming"
         self.croquet_shot_pending = True
         self.last_notice = f"Croquet shot set against {target['label']} — strike both balls, then take your continuation stroke."
@@ -1018,6 +1062,7 @@ class Croquet(Game):
         self.balls[bid]["x"] = round(max(-hw, min(hw, x)), 4)
         self.balls[bid]["z"] = round(max(-hl, min(hl, z)), 4)
         self.balls[bid]["staked"] = False
+        self._forget_gates(bid)
         self.last_notice = f"Positioned {self.balls[bid]['label']} on the lawn."
         return True
 
@@ -1046,6 +1091,7 @@ class Croquet(Game):
             b["dead"] = []
             b["rover"] = False
             b["staked"] = False
+        self.gates = []
         self.turn_idx = 0
         self.phase = "aiming"
         self.roqueted_id = None
@@ -1075,7 +1121,9 @@ class Croquet(Game):
         res = simulate_shot(
             self.course, self.balls, cur["id"], angle, power,
             spin_y=spin_y, spin_x=spin_x, surface=self.surface, record_frames=True,
+            gates=getattr(self, "gates", None),
         )
+        self.gates = res["gates"]
 
         # Commit authoritative final positions
         for b in self.balls:
@@ -1089,6 +1137,7 @@ class Croquet(Game):
         poison_events = []
 
         # Evaluate rules
+        self._score_events = []
         if self.mode == "golf":
             notices.extend(self._evaluate_golf_shot(cur, res))
             self.last_notice_tone = "gold" if notices else "info"
@@ -1114,6 +1163,7 @@ class Croquet(Game):
             "frames": res["frames"],
             "events": res["events"],
             "poisonEvents": poison_events,
+            "scoreEvents": list(self._score_events),
             "notices": notices,
             "noticeTone": self.last_notice_tone,
         }
@@ -1158,6 +1208,9 @@ class Croquet(Game):
                     self.golf_scores[scorer["side"]] = self.golf_scores.get(scorer["side"], 0) + 1
                     self.active_hoop += 1
                     notices.append(f"⛳ {scorer['label']} scored {target['name']}!")
+                    wm = next((w for w in self.course["wickets"] if w["id"] == target["id"]), None)
+                    if wm:
+                        self._score_events.append({"t": ps["t"], "kind": "wicket", "x": wm["x"], "z": wm["z"]})
                     self.moment(f"⛳ {scorer['label']} wins {target['name']}!", tone="good", sound="chime")
                     break
 
@@ -1173,6 +1226,7 @@ class Croquet(Game):
         and Poison Endgame eliminations evaluated in strict chronological order."""
         notices = []
         poison_events = []
+        self._score_events = []
         seq = self.course["sequence"]
         poison_mode = self._is_poison_active()
         wickets_scored_this_shot = 0
@@ -1251,6 +1305,7 @@ class Croquet(Game):
                             wickets_scored_this_shot += 1
                             had_positive = True
                             notices.append(f"✨ Cleared {req['name']} (+1 bonus stroke)")
+                            self._score_events.append({"t": round(ev_t, 4), "kind": "wicket", "x": wx, "z": wz})
                             if cur["progress"] == len(seq) - 1:
                                 cur["rover"] = True
                                 if poison_mode:
@@ -1281,6 +1336,7 @@ class Croquet(Game):
                         scored_step_indices.add(cur["progress"])
                         cur["progress"] += 1
                         cur["dead"] = []
+                        self._score_events.append({"t": round(ev_t, 4), "kind": "stake", "x": sx, "z": sz})
                         if cur["progress"] >= len(seq):
                             if poison_mode:
                                 # Become Poison instead of finishing the game!
@@ -1314,6 +1370,8 @@ class Croquet(Game):
                 bb = self.balls[ev["b"]]
                 if not (is_alive_at(ba["id"], ev_t) and is_alive_at(bb["id"], ev_t)):
                     continue
+                if ba["side"] == bb["side"]:
+                    continue  # Poison never harms a partner ball
                 if ba["poison"] and not bb["poison"]:
                     eliminate_ball(bb, ev_t, f"Hit by {ba['label']} (Poison)", ev["x"], ev["z"], by_ball=ba)
                 elif bb["poison"] and not ba["poison"]:
@@ -1342,8 +1400,14 @@ class Croquet(Game):
             if wickets_scored_this_shot > 0:
                 self.strokes_left = min(2, self.strokes_left + wickets_scored_this_shot)
 
-            # 2. If this was a croquet shot, award the 1 continuation stroke!
-            if was_croquet_shot:
+            # 2. If this was a croquet shot, award the 1 continuation stroke — but only if the
+            # mallet drove the striker into the croqueted ball (otherwise it's a fault).
+            croquet_fault = was_croquet_shot and roquet_partner is not None and roquet_partner not in res["roquets"]
+            if croquet_fault:
+                notices.append("Croquet shot missed the other ball — no continuation stroke.")
+                if roquet_partner not in cur["dead"]:
+                    cur["dead"].append(roquet_partner)
+            elif was_croquet_shot:
                 self.strokes_left = max(1, self.strokes_left + 1)
                 self.turn_history_croquet_bonus = True
                 had_positive = True
@@ -1352,10 +1416,10 @@ class Croquet(Game):
                     cur["dead"].append(roquet_partner)
 
             # 3. Check for new Roquet (only against live non-poison, non-eliminated balls)
-            if not was_croquet_shot:
+            if not was_croquet_shot and self._can_roquet(cur):
                 for hit_id in res["roquets"]:
                     other = self.balls[hit_id]
-                    if other["eliminated"] or other["poison"] or other["staked"]:
+                    if not self._can_be_roqueted(other):
                         continue
                     if hit_id not in cur["dead"]:
                         cur["dead"].append(hit_id)
@@ -1388,194 +1452,339 @@ class Croquet(Game):
 
     # ---------- AIController (Easy / Medium / Hard) ----------
 
+    def _ai_power(self, d, spin=0.0):
+        return max(0.05, min(1.0, power_for_distance(max(0.05, d), self.surface, spin)))
+
+    def _front_point(self, target, back=0.95):
+        """Where to park before running `target`: just in front of a wicket, beside a stake."""
+        tx, tz = self._target_pos(target)
+        dnx, dnz = target["dir"]
+        if target["kind"] == "stake":
+            back = 0.45
+        return tx - dnx * back, tz - dnz * back
+
+    def _lineup_cost(self, x, z, target):
+        """How hard the next stroke at `target` would be from (x, z): small when squarely in
+        front of the hoop at a comfortable distance, growing fast with sideways offset."""
+        tx, tz = self._target_pos(target)
+        dnx, dnz = target["dir"]
+        rx, rz = x - tx, z - tz
+        if target["kind"] == "stake":
+            d = math.hypot(rx, rz)
+            return 2.5 * max(0.0, d - 0.6) + 1.5
+        along = rx * dnx + rz * dnz          # negative = playing side
+        lat = abs(-rx * dnz + rz * dnx)
+        cost = 9.0 * lat + 3.0 * max(0.0, along + 0.35) + 2.0 * max(0.0, -along - 1.4)
+        if along > -0.05:
+            cost += 8.0 + 4.0 * along      # wrong side: must come round the hoop
+        return cost
+
+    def _croquet_spot(self, target, ang):
+        """Striker position for a croquet shot: touching `target` on the side given by `ang`."""
+        dist = 2.0 * BALL_R + 0.001
+        hw = self.course["width"] * 0.5 - BALL_R
+        hl = self.course["length"] * 0.5 - BALL_R
+        x = target["x"] + math.cos(ang) * dist
+        z = target["z"] + math.sin(ang) * dist
+        return round(max(-hw, min(hw, x)), 4), round(max(-hl, min(hl, z)), 4)
+
+    def _ai_sim(self, ang, pwr, spin, balls=None):
+        return simulate_shot(
+            self.course, balls or self.balls, self.current_ball()["id"], ang, pwr,
+            spin_y=spin, surface=self.surface, record_frames=False,
+            gates=getattr(self, "gates", None) if balls is None else None,
+        )
+
+    def _bot_diff(self, p):
+        diff = (p.bot if isinstance(p.bot, str) else getattr(p, "bot_level", "normal")) or "normal"
+        return "medium" if diff == "normal" else diff
+
     def bot_turn(self, p):
         if self.phase == "finished":
             return
         cur = self.current_ball()
         if cur["owner"] != p.id:
             return
-        diff = (p.bot if isinstance(p.bot, str) else getattr(p, "bot_level", "normal")) or "normal"
-        if diff == "normal":
-            diff = "medium"
+        diff = self._bot_diff(p)
 
-        # Handle croquet placement phase
         if self.phase == "croquet_place" and self.roqueted_id is not None:
-            target_ball = self.balls[self.roqueted_id]
-            req = self._next_target_for(cur)
-            tx, tz = self._target_pos(req)
-            # Approach point slightly in front of own next wicket
-            ax = tx - req["dir"][0] * 0.9
-            az = tz - req["dir"][1] * 0.9
-
-            if diff == "hard":
-                # Place striker on the side opposite to where we want to send the opponent (away from their wicket!)
-                opp_req = self._next_target_for(target_ball)
-                ox, oz = self._target_pos(opp_req)
-                # Send opponent away from their wicket (or toward sidelines)
-                away_ang = math.atan2(target_ball["z"] - oz, target_ball["x"] - ox)
-                place_ang = away_ang + math.pi
-            else:
-                # Place behind target ball facing generally toward our next wicket
-                to_w = math.atan2(az - target_ball["z"], ax - target_ball["x"])
-                place_ang = to_w + math.pi
-
+            place_ang, plan = self._plan_croquet(cur, self.balls[self.roqueted_id], diff)
+            self._bot_plan = plan
             self.act(p, {"kind": "croquet_place", "angle": place_ang})
             return
 
-        # Aiming phase: select best shot based on difficulty
-        def speed_for_dist(d):
-            roll = SURFACES.get(self.surface, SURFACES["backyard"])["roll"]
-            v_need = math.sqrt(max(0.1, 2.0 * roll * d))
-            p_raw = (v_need / MAX_SPEED - 0.10) / 0.90
-            return max(0.12, min(0.96, max(0.01, p_raw) ** (1.0 / 1.18)))
+        plan = getattr(self, "_bot_plan", None)
+        self._bot_plan = None
+        if self.croquet_shot_pending and plan and plan.get("ball") == cur["id"]:
+            ang, pwr, spy = plan["angle"], plan["power"], plan["spin"]
+        else:
+            ang, pwr, spy = self._choose_shot(cur, diff)
 
-        candidates = []
+        # Human-like dispersion per difficulty (the physics is exact, the hands are not)
+        if diff == "easy":
+            ang += self.rng.gauss(0.0, 0.06)
+            pwr *= 1.0 + self.rng.gauss(0.0, 0.14)
+        elif diff == "medium":
+            ang += self.rng.gauss(0.0, 0.022)
+            pwr *= 1.0 + self.rng.gauss(0.0, 0.06)
+        else:
+            ang += self.rng.gauss(0.0, 0.007)
+            pwr *= 1.0 + self.rng.gauss(0.0, 0.02)
+        pwr = max(0.05, min(1.0, pwr))
+        self.act(p, {"kind": "shoot", "angle": ang, "power": pwr, "spinY": spy, "spinX": 0.0})
+
+    def _choose_shot(self, cur, diff):
         req = self._next_target_for(cur)
-        front_x, front_z = 0.0, 0.0
+        cands = []  # (angle, power, spin)
 
         if cur["poison"]:
-            # Poison AI: hunt nearest surviving opponent while avoiding wickets & stakes
-            opponents = [
-                ob for ob in self.balls
-                if ob["id"] != cur["id"] and ob["side"] != cur["side"]
-                and not ob["eliminated"] and not ob["staked"]
-            ]
-            if not opponents:
-                opponents = [
-                    ob for ob in self.balls
-                    if ob["id"] != cur["id"] and not ob["eliminated"] and not ob["staked"]
-                ]
+            opponents = [ob for ob in self.balls if ob["id"] != cur["id"] and ob["side"] != cur["side"]
+                         and not ob["eliminated"] and not ob["staked"]]
             opponents.sort(key=lambda ob: math.hypot(ob["x"] - cur["x"], ob["z"] - cur["z"]))
             for ob in opponents[:3]:
                 d_o = math.hypot(ob["x"] - cur["x"], ob["z"] - cur["z"])
                 ang_o = math.atan2(ob["z"] - cur["z"], ob["x"] - cur["x"])
-                # Offer both controlled stop-strike and firm strike so Hard AI avoids following through into hazards
-                candidates.append((ang_o, speed_for_dist(d_o + 0.6), -0.35))
-                candidates.append((ang_o, speed_for_dist(d_o + 1.4), 0.0))
-            if not candidates:
-                candidates.append((0.0, 0.25, 0.0))
-            front_x, front_z = (opponents[0]["x"], opponents[0]["z"]) if opponents else (0.0, 0.0)
-        else:
-            tx, tz = self._target_pos(req)
-            dnx, dnz = req["dir"]
+                # A firm stop-shot that just carries past the victim, and a softer creep
+                cands.append((ang_o, self._ai_power(d_o + 0.5, -0.35), -0.35))
+                cands.append((ang_o, self._ai_power(d_o + 1.2, 0.0), 0.0))
+                if diff == "hard":
+                    for off in (-0.02, 0.02):
+                        cands.append((ang_o + off, self._ai_power(d_o + 0.5, -0.35), -0.35))
+            if not cands:
+                return 0.0, 0.25, 0.0
+            if diff == "easy":
+                return cands[1]
+            return self._pick_best(cur, req, cands, opponents[0] if opponents else None)
 
-            # Ideal point 0.65 m behind the wicket along required direction (so ball clears completely)
-            through_x = tx + dnx * 0.65
-            through_z = tz + dnz * 0.65
-            # Approach point 0.95 m in front of the wicket
-            front_x = tx - dnx * 0.95
-            front_z = tz - dnz * 0.95
+        tx, tz = self._target_pos(req)
+        dnx, dnz = req["dir"]
+        fx, fz = self._front_point(req)
+        dx_w, dz_w = tx - cur["x"], tz - cur["z"]
+        dist_w = math.hypot(dx_w, dz_w)
+        # align → 1 when squarely in front of the wicket on its playing side
+        align = (dx_w * dnx + dz_w * dnz) / max(0.01, dist_w)
+        is_stake = req["kind"] == "stake"
+        can_run = is_stake or (align > 0.55 and dist_w < 9.0)
 
-            dx_w = tx - cur["x"]
-            dz_w = tz - cur["z"]
-            dist_w = math.hypot(dx_w, dz_w)
-            # Check if ball is on the valid approach side of the wicket
-            side_dot = (-dx_w) * dnx + (-dz_w) * dnz
-            align = side_dot / max(0.01, dist_w)
+        run_cands = []
+        if can_run:
+            # Aim for a point past the hoop so the ball fully clears it, then stops for the next one
+            over = 0.0 if is_stake else 0.6
+            ax, az = tx + dnx * over, tz + dnz * over
+            base_ang = math.atan2(az - cur["z"], ax - cur["x"])
+            d_run = math.hypot(ax - cur["x"], az - cur["z"]) + (0.45 if is_stake else 0.3)
+            spin = 0.15
+            run_cands.append((base_ang, self._ai_power(d_run, spin), spin))
+            if diff == "hard":
+                lat = 0.025 if not is_stake else 0.03
+                d_aim = max(0.3, math.hypot(ax - cur["x"], az - cur["z"]))
+                for off in (-lat, lat):
+                    run_cands.append((base_ang + off / d_aim, self._ai_power(d_run, spin), spin))
+                run_cands.append((base_ang, self._ai_power(d_run + 0.8, spin), spin))
+        cands.extend(run_cands)
 
-            if self.croquet_shot_pending and self.roqueted_id is not None:
-                # Aim straight through the roqueted ball with medium-firm power
-                tb = self.balls[self.roqueted_id]
-                ang = math.atan2(tb["z"] - cur["z"], tb["x"] - cur["x"])
-                candidates.append((ang, 0.58 if diff == "hard" else 0.48, 0.0))
-            else:
-                # Candidate 1: Direct wicket/stake run (if well aligned or target is a stake)
-                if req["kind"] == "stake" or align > 0.35:
-                    ang = math.atan2(through_z - cur["z"], through_x - cur["x"])
-                    d_run = math.hypot(through_x - cur["x"], through_z - cur["z"]) + 0.55
-                    candidates.append((ang, speed_for_dist(d_run), 0.15))
+        # Approach: roll up to the playing side of the hoop (around it if we're on the wrong side)
+        tnx, tnz = -dnz, dnx
+        approach_pts = [(fx, fz)]
+        if diff == "hard" and not is_stake:
+            approach_pts += [(tx - dnx * 0.6, tz - dnz * 0.6), (tx - dnx * 1.3, tz - dnz * 1.3)]
+        if align < 0.2 and not is_stake:
+            for s in (-1, 1):
+                approach_pts.append((fx + tnx * 0.55 * s, fz + tnz * 0.55 * s))
+        for ax, az in approach_pts:
+            d_f = math.hypot(ax - cur["x"], az - cur["z"])
+            if d_f < 0.15:
+                continue
+            ang_f = math.atan2(az - cur["z"], ax - cur["x"])
+            cands.append((ang_f, self._ai_power(d_f, -0.15), -0.15))
 
-                # Candidate 2: Controlled approach to front of wicket
-                ang_f = math.atan2(front_z - cur["z"], front_x - cur["x"])
-                d_f = math.hypot(front_x - cur["x"], front_z - cur["z"])
-                candidates.append((ang_f, speed_for_dist(d_f), -0.15))
+        # Roquets on live balls (Backyard / Quick only — Golf Croquet has none)
+        if (diff != "easy" and self.mode != "golf" and not self.croquet_shot_pending
+                and self._can_roquet(cur)):
+            for ob in self.balls:
+                if ob["id"] == cur["id"] or ob["id"] in cur["dead"] or not self._can_be_roqueted(ob):
+                    continue
+                d_o = math.hypot(ob["x"] - cur["x"], ob["z"] - cur["z"])
+                if 0.25 < d_o < (7.0 if diff == "hard" else 4.0):
+                    ang_o = math.atan2(ob["z"] - cur["z"], ob["x"] - cur["x"])
+                    cands.append((ang_o, self._ai_power(d_o + 0.6, 0.0), 0.0))
 
-                # Candidate 3 (Medium/Hard): Strategic Roquet on live non-poison ball
-                if diff in ("medium", "hard"):
-                    for ob in self.balls:
-                        if ob["id"] == cur["id"] or ob["staked"] or ob["eliminated"] or ob["poison"] or ob["id"] in cur["dead"]:
-                            continue
-                        d_o = math.hypot(ob["x"] - cur["x"], ob["z"] - cur["z"])
-                        if 0.6 < d_o < 7.5:
-                            ang_o = math.atan2(ob["z"] - cur["z"], ob["x"] - cur["x"])
-                            candidates.append((ang_o, speed_for_dist(d_o + 1.8), 0.1))
-
-        # Evaluate candidates using forward physics simulation for Medium & Hard!
-        best_shot = candidates[0]
-        if (diff == "hard" or (cur["poison"] and diff == "medium")) and len(candidates) > 1:
-            best_score = -1e9
-            for ang, pwr, spy in candidates:
-                sim_r = simulate_shot(
-                    self.course, self.balls, cur["id"], ang, pwr,
-                    spin_y=spy, surface=self.surface, record_frames=False,
-                )
-                score = self._score_ai_outcome(cur, req, front_x, front_z, sim_r)
-                if score > best_score:
-                    best_score = score
-                    best_shot = (ang, pwr, spy)
-        elif diff == "medium" and len(candidates) > 1:
-            best_shot = candidates[0]
-
-        ang, pwr, spy = best_shot
-        # Apply realistic human-like aiming dispersion per difficulty (obeying exact physics)
+        if not cands:
+            return math.atan2(fz - cur["z"], fx - cur["x"]), 0.2, 0.0
         if diff == "easy":
-            ang += self.rng.gauss(0.0, 0.085)
-            pwr = max(0.10, min(0.98, pwr + self.rng.gauss(0.0, 0.12)))
-        elif diff == "medium":
-            ang += self.rng.gauss(0.0, 0.028)
-            pwr = max(0.10, min(0.98, pwr + self.rng.gauss(0.0, 0.045)))
-        else:
-            ang += self.rng.gauss(0.0, 0.008)
-            pwr = max(0.10, min(0.98, pwr + self.rng.gauss(0.0, 0.015)))
+            # Easy: no look-ahead — run it if lined up, otherwise walk the ball up
+            return cands[0]
+        return self._pick_best(cur, req, cands, None)
 
-        self.act(p, {"kind": "shoot", "angle": ang, "power": pwr, "spinY": spy, "spinX": 0.0})
+    def _pick_best(self, cur, req, cands, prey):
+        best, best_score = cands[0], -1e18
+        t_end = time.perf_counter() + 0.8  # think-time budget: bots share the server's one loop
+        for i, c in enumerate(cands):
+            if i >= 2 and time.perf_counter() > t_end:
+                break
+            sim_r = self._ai_sim(*c)
+            score = self._score_ai_outcome(cur, req, sim_r, prey)
+            if score > best_score:
+                best, best_score = c, score
+        return best
 
-    def _score_ai_outcome(self, cur, req, front_x, front_z, sim_r):
+    def _score_ai_outcome(self, cur, req, sim_r, prey=None):
         score = 0.0
+        end = sim_r["balls"][cur["id"]]
         if cur["poison"]:
-            # Reward eliminating opponent balls
             for rid in sim_r["roquets"]:
-                ob = self.balls[rid]
-                if ob["side"] != cur["side"]:
-                    score += 130.0
-                else:
-                    score -= 60.0
-            # Strongly penalize self-elimination via wickets or stakes
+                score += 130.0 if self.balls[rid]["side"] != cur["side"] else -60.0
             for ps in sim_r["passages"]:
                 if ps["ball"] == cur["id"]:
                     score -= 220.0
             for sh in sim_r["stake_hits"]:
                 if sh["ball"] == cur["id"]:
                     score -= 220.0
-            end = sim_r["balls"][cur["id"]]
-            score -= math.hypot(end["x"] - front_x, end["z"] - front_z) * 4.0
+            if prey is not None:
+                score -= math.hypot(end["x"] - prey["x"], end["z"] - prey["z"]) * 4.0
+            # Stay well clear of hoops and stakes we could blunder into next turn
+            for w in self.course["wickets"]:
+                if math.hypot(end["x"] - w["x"], end["z"] - w["z"]) < 0.35:
+                    score -= 15.0
             return score
 
-        # Normal ball: avoid colliding with any Poison ball!
         for rid in sim_r["roquets"]:
-            if self.balls[rid]["poison"]:
+            if self.balls[rid]["poison"] and self.balls[rid]["side"] != cur["side"]:
                 score -= 180.0
-        # Huge reward for clearing the required wicket or hitting the required stake
+
+        scored = False
         if req:
             for ps in sim_r["passages"]:
-                if ps["ball"] == cur["id"] and req["kind"] == "wicket" and ps["wicket"] == req["id"]:
-                    if ps["dir"][0] * req["dir"][0] + ps["dir"][1] * req["dir"][1] > 0.7:
-                        score += 100.0
+                if req["kind"] != "wicket" or ps["wicket"] != req["id"]:
+                    continue
+                if ps["dir"][0] * req["dir"][0] + ps["dir"][1] * req["dir"][1] <= 0.7:
+                    continue
+                if ps["ball"] == cur["id"]:
+                    scored = True
+                elif self.mode == "golf":
+                    # Golf Croquet: whoever clears the hoop first takes the point
+                    if self.balls[ps["ball"]]["side"] == cur["side"]:
+                        scored = True
+                    else:
+                        score -= 100.0
+                break
             for sh in sim_r["stake_hits"]:
                 if sh["ball"] == cur["id"] and req["kind"] == "stake" and sh["stake"] == req["id"]:
-                    score += 100.0
-        # Reward roquet on a live non-poison ball in backyard mode
-        if self.mode != "golf":
+                    scored = True
+
+        roquet_gain = None
+        if self.mode != "golf" and not self.croquet_shot_pending:
+            fx, fz = self._front_point(req) if req else (end["x"], end["z"])
             for rid in sim_r["roquets"]:
-                if rid not in cur["dead"] and not self.balls[rid]["poison"]:
-                    score += 38.0
-        # Reward ending close to ideal front approach position
-        end = sim_r["balls"][cur["id"]]
-        d_front = math.hypot(end["x"] - front_x, end["z"] - front_z)
-        score -= d_front * 6.0
+                ob = self.balls[rid]
+                if rid in cur["dead"] or not self._can_roquet(cur) or not self._can_be_roqueted(ob):
+                    continue
+                # A roquet buys a croquet shot played from where that ball sits now
+                gain = 34.0 - 4.0 * math.hypot(ob["x"] - fx, ob["z"] - fz)
+                roquet_gain = gain if roquet_gain is None else max(roquet_gain, gain)
+                break
+
+        if scored:
+            score += 100.0
+            nxt = self._peek_next_target(cur, req)
+            if nxt is not None:
+                score -= self._lineup_cost(end["x"], end["z"], nxt) * 1.0
+        elif roquet_gain is not None:
+            score += roquet_gain
+        elif req:
+            score -= self._lineup_cost(end["x"], end["z"], req) * 4.0
         if end["oob"]:
-            score -= 12.0
+            score -= 10.0
         return score
+
+    def _peek_next_target(self, cur, req):
+        seq = self.course["sequence"]
+        if self.mode == "golf":
+            i = self.active_hoop + 1
+        else:
+            i = cur["progress"] + 1
+        return seq[i] if i < len(seq) else None
+
+    def _plan_croquet(self, cur, partner, diff):
+        """Choose where to set the striker against the roqueted ball and how to play the
+        croquet shot. Returns (placement angle, shot plan). Splits send the striker toward its
+        own hoop while the partner goes elsewhere; opponents get sent away from their hoop."""
+        req = self._next_target_for(cur)
+        fx, fz = self._front_point(req) if req else (0.0, 0.0)
+        px, pz = partner["x"], partner["z"]
+        d_s = math.hypot(fx - px, fz - pz)
+        d_ang = math.atan2(fz - pz, fx - px)
+        opp_req = self._next_target_for(partner)
+        is_opp = partner["side"] != cur["side"]
+
+        def split_power(s):
+            # Striker keeps ~sin(s) of the speed after the split; scale power so it reaches the hoop
+            return self._ai_power(max(0.6, d_s) / max(0.25, math.sin(abs(s)) ** 2) ** 0.5)
+
+        # Straight drive: partner rolls toward our hoop (keeps a pilot ball close)
+        straight = (d_ang, 0.0, self._ai_power(min(4.0, max(1.0, d_s * 0.7)) / 0.86))
+        if diff == "easy":
+            L, s, pw = straight
+            return L + math.pi, {"ball": cur["id"], "angle": L + s, "power": pw, "spin": 0.0}
+
+        def score(opt):
+            L, s, pw = opt
+            sx, sz = self._croquet_spot(partner, L + math.pi)
+            trial = [dict(b, x=sx, z=sz) if b["id"] == cur["id"] else b for b in self.balls]
+            r = simulate_shot(self.course, trial, cur["id"], L + s, pw, spin_y=0.0,
+                              surface=self.surface, record_frames=False)
+            sc = 0.0 if partner["id"] in r["roquets"] else -500.0
+            end = r["balls"][cur["id"]]
+            pend = r["balls"][partner["id"]]
+            ran = any(ps["ball"] == cur["id"] and req and req["kind"] == "wicket"
+                      and ps["wicket"] == req["id"]
+                      and ps["dir"][0] * req["dir"][0] + ps["dir"][1] * req["dir"][1] > 0.7
+                      for ps in r["passages"])
+            if ran:
+                sc += 100.0
+            elif req:
+                sc -= 4.0 * self._lineup_cost(end["x"], end["z"], req)
+            if end["oob"]:
+                sc -= 15.0
+            if opp_req is not None:
+                ofx, ofz = self._front_point(opp_req)
+                d_p = math.hypot(pend["x"] - ofx, pend["z"] - ofz)
+                sc += 1.6 * min(6.0, d_p) if is_opp else -2.0 * d_p
+            return sc
+
+        options = [straight]
+        for sgn in (-1, 1):
+            options.append((d_ang - sgn * 1.45, sgn * 0.6, split_power(0.6)))
+        if opp_req is not None and is_opp:
+            ox, oz = self._target_pos(opp_req)
+            options.append((math.atan2(pz - oz, px - ox), 0.0, self._ai_power(3.5)))
+        scored = [(score(o), o) for o in options]
+        best_sc, best = max(scored, key=lambda t: t[0])
+
+        if diff == "hard":
+            # Local refinement of split angle and strength, within a small think-time budget
+            t_end = time.perf_counter() + 0.7
+            step_s, step_k = 0.2, 0.14
+            for _round in range(3):
+                L, s, pw = best
+                trials = []
+                if s != 0.0:
+                    sgn = 1 if s > 0 else -1
+                    for ds in (-step_s, step_s):
+                        ns = sgn * max(0.2, min(1.1, abs(s) + ds))
+                        trials.append((L, ns, max(0.05, min(1.0, split_power(ns) * pw / split_power(s)))))
+                for k in (1.0 - step_k, 1.0 + step_k):
+                    trials.append((L, s, max(0.05, min(1.0, pw * k))))
+                for t in trials:
+                    if time.perf_counter() > t_end:
+                        break
+                    sc = score(t)
+                    if sc > best_sc:
+                        best_sc, best = sc, t
+                step_s *= 0.5
+                step_k *= 0.5
+        L, s, pw = best
+        return L + math.pi, {"ball": cur["id"], "angle": L + s, "power": pw, "spin": 0.0}
 
     # ---------- View, Meta & Scores ----------
 
@@ -1631,6 +1840,9 @@ class Croquet(Game):
             "recentShots": self.recent_shots,
             "notice": self.last_notice,
             "noticeTone": self.last_notice_tone,
+            # Flat-lawn roll distance per mallet power, for the power readout and aim line
+            "rollTables": {str(sp): [[round(pw, 3), round(d, 2)] for pw, d in _roll_table(self.surface, sp)]
+                           for sp in (-0.6, 0.0, 0.6)},
             "winnerSide": self.winner_side,
             "isDraw": self.is_draw,
             "canAct": (self.phase != "finished" and cur["owner"] == p.id),

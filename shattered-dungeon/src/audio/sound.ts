@@ -707,6 +707,129 @@ export class DungeonAudio {
     osc.stop(now + 0.35);
   }
 
+  // ---- Event sounds added in the polish pass: every SimEvent that matters now makes a sound ----
+
+  /** A short run of oscillator notes, `step` seconds apart; the base of most stings below. */
+  private notes(
+    freqs: number[],
+    opts: { type?: OscillatorType; dur?: number; gain?: number; step?: number; pan?: number; glideTo?: number; vol?: number } = {}
+  ): void {
+    const ctx = this.ensureContext();
+    const vol = opts.vol ?? this.settings.sfxVolume;
+    if (!ctx || vol <= 0) return;
+    const out = this.panOut(ctx, opts.pan);
+    freqs.forEach((freq, i) => {
+      const now = ctx.currentTime + i * (opts.step ?? 0.07);
+      const dur = opts.dur ?? 0.2;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = opts.type ?? 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      if (opts.glideTo) osc.frequency.exponentialRampToValueAtTime(opts.glideTo, now + dur);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime((opts.gain ?? 0.12) * vol, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(g).connect(out);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    });
+  }
+
+  public playTrap(kind: string, pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    // a mechanical click, then the trap's own voice
+    this.noiseBurst(ctx, { type: 'highpass', freq: 2400, gain: 0.22 * v, dur: 0.05, pan });
+    if (kind === 'fire') this.noiseBurst(ctx, { type: 'lowpass', freq: 900, sweepTo: 3000, gain: 0.3 * v, dur: 0.5, attack: 0.03, pan });
+    else if (kind === 'alarm') this.notes([880, 660, 880, 660], { type: 'square', dur: 0.12, step: 0.14, gain: 0.08, pan });
+    else if (kind === 'chilling') this.notes([1500, 1200], { type: 'sine', dur: 0.35, step: 0.05, gain: 0.08, pan });
+    else if (kind === 'toxic_vent') this.noiseBurst(ctx, { type: 'bandpass', freq: 500, q: 0.8, gain: 0.25 * v, dur: 0.7, attack: 0.08, pan });
+    else this.notes([300], { type: 'sawtooth', dur: 0.12, glideTo: 120, gain: 0.1, pan });
+  }
+
+  public playExplosion(pan = 0, big = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    this.noiseBurst(ctx, { type: 'lowpass', freq: 1800, sweepTo: 120, gain: (big ? 0.55 : 0.42) * v, dur: big ? 0.9 : 0.6, attack: 0.006, pan });
+    this.notes([90], { type: 'sine', dur: 0.5, glideTo: 35, gain: 0.3, pan });
+    this.duck(0.3, 300);
+  }
+
+  public playChestOpen(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    this.noiseBurst(ctx, { type: 'bandpass', freq: 700, sweepTo: 400, q: 3, gain: 0.14 * this.settings.sfxVolume, dur: 0.22 });
+    this.notes([659.25, 830.61, 987.77, 1318.5], { type: 'sine', dur: 0.32, step: 0.05, gain: 0.08 });
+  }
+
+  /** A foe spotted you: a sharp two-note "!" so you hear danger before you see it. */
+  public playAlert(pan = 0): void {
+    this.notes([740, 988], { type: 'square', dur: 0.09, step: 0.07, gain: 0.06, pan });
+  }
+
+  public playStairs(down = true): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    for (let i = 0; i < 4; i++) {
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 500 - i * 60, gain: 0.16 * v, dur: 0.09, at: ctx.currentTime + i * 0.11 });
+    }
+    this.notes(down ? [392, 329.63, 261.63] : [261.63, 329.63, 392], { type: 'triangle', dur: 0.5, step: 0.12, gain: 0.07 });
+  }
+
+  public playHeal(pan = 0): void {
+    this.notes([523.25, 659.25, 783.99], { type: 'sine', dur: 0.4, step: 0.06, gain: 0.08, pan });
+  }
+
+  public playThrow(style: string | undefined, pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    if (style === 'arrow') this.noiseBurst(ctx, { type: 'highpass', freq: 3000, sweepTo: 1200, gain: 0.12 * v, dur: 0.18, pan });
+    else if (style === 'fire') this.noiseBurst(ctx, { type: 'lowpass', freq: 1200, sweepTo: 400, gain: 0.2 * v, dur: 0.3, pan });
+    else this.noiseBurst(ctx, { type: 'bandpass', freq: 1400, sweepTo: 600, q: 1.2, gain: 0.14 * v, dur: 0.2, pan });
+  }
+
+  public playLightning(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    this.noiseBurst(ctx, { type: 'highpass', freq: 1800, gain: 0.3 * this.settings.sfxVolume, dur: 0.25, attack: 0.002, pan });
+    this.notes([1200], { type: 'sawtooth', dur: 0.2, glideTo: 150, gain: 0.07, pan });
+  }
+
+  public playSearch(found: number): void {
+    this.notes(found > 0 ? [440, 660, 880] : [440], { type: 'sine', dur: found > 0 ? 0.3 : 0.18, step: 0.07, gain: 0.05 });
+  }
+
+  public playStatus(kind: string, pan = 0): void {
+    if (kind === 'poison' || kind === 'corrosion') this.notes([220, 207], { type: 'sawtooth', dur: 0.18, step: 0.06, gain: 0.04, pan });
+    else if (kind === 'burning') this.notes([180], { type: 'sawtooth', dur: 0.25, glideTo: 320, gain: 0.05, pan });
+    else if (kind === 'slow' || kind === 'crippled') this.notes([660, 440], { type: 'sine', dur: 0.2, step: 0.06, gain: 0.04, pan });
+    else if (kind === 'paralysis' || kind === 'rooted') this.notes([300, 300], { type: 'square', dur: 0.06, step: 0.08, gain: 0.04, pan });
+    else if (kind === 'haste' || kind === 'barkskin' || kind === 'shielding' || kind === 'invisibility') {
+      this.notes([660, 990], { type: 'sine', dur: 0.22, step: 0.05, gain: 0.045, pan });
+    }
+    else this.notes([520], { type: 'triangle', dur: 0.12, gain: 0.035, pan });
+  }
+
+  public playCoins(): void {
+    this.notes([1568, 2093, 1760], { type: 'triangle', dur: 0.12, step: 0.045, gain: 0.06 });
+  }
+
+  /** Run won: a bright rising fanfare over the music. */
+  public playVictorySting(): void {
+    this.notes([523.25, 659.25, 783.99, 1046.5], { type: 'triangle', dur: 0.5, step: 0.14, gain: 0.14 });
+    this.notes([261.63, 392, 523.25], { type: 'sine', dur: 1.4, step: 0.14, gain: 0.08 });
+  }
+
+  /** Run lost: a falling minor line, low and slow. */
+  public playDefeatSting(): void {
+    this.notes([392, 349.23, 311.13, 261.63], { type: 'sine', dur: 0.7, step: 0.32, gain: 0.12 });
+    this.notes([98], { type: 'triangle', dur: 2.0, gain: 0.08 });
+  }
+
   public playUI(): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.uiVolume <= 0) return;

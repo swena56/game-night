@@ -256,20 +256,29 @@ class Holdem(Game):
         alive = self.alive()
         if len(alive) < 2:
             return self.finish()
+        previous_bb = getattr(self, "bb_id", None)
+        previous_count = getattr(self, "dealt_count", len(getattr(self, "in_hand", ())))
         self.hand_no += 1
         # move the button to the next player still in the game
         self.dealer = (self.dealer + 1) % len(self.seats)
         while self.seats[self.dealer] not in alive:
             self.dealer = (self.dealer + 1) % len(self.seats)
+        if len(alive) == 2 and previous_count > 2 and previous_bb in self.seats:
+            next_bb = self.after(previous_bb, alive)
+            self.dealer = self.seats.index(self.after(next_bb, alive))
         button = self.seats[self.dealer]
         deck = [rk + s for rk in RANKS for s in SUITS]
         self.rng.shuffle(deck)
         self.deck = deck
         self.in_hand = list(alive)
+        self.dealt_count = len(alive)
+        self.cue_at = time.time()
+        self.dead_puts = {}
         self.dead = 0  # chips from players who left mid-hand stay in the pot
         self.board, self.shown, self.result, self.last_act = [], {}, "", {}
         self.best5, self.winners = [], []
         self.runout = None
+        self.payouts, self.winning_cards = {}, {}
         for i in self.in_hand:
             p = self.pl(i)
             p.g.cards = [self.deck.pop(), self.deck.pop()]
@@ -285,39 +294,63 @@ class Holdem(Game):
         self.put_in(self.pl(sb_id), sb)
         self.put_in(self.pl(bb_id), bb)
         self.stage = "preflop"
-        # the bet to match is what was really posted (a short all-in blind can be less than the big blind)
-        self.cur_bet, self.min_raise, self.acted = max(self.pl(i).g.bet for i in self.in_hand), bb, set()
+        self.min_raise, self.acted_at = bb, {}
+        self.cur_bet = bb if len(self.can_act()) >= 2 else max(self.pl(i).g.bet for i in self.in_hand)
         r.add_log(f"🃏 Hand {self.hand_no}: {self.pl(button).name} has the button. Blinds {sb:,}/{bb:,}.")
-        first = self.after(bb_id, self.can_act())
-        if first is None or (len(self.can_act()) == 1 and self.pl(first).g.bet >= self.cur_bet):
-            return self.run_out()
-        r.begin_turn(first)
+        self.continue_round(bb_id)
 
-    def round_done(self):
-        return all(i in self.acted and self.pl(i).g.bet == self.cur_bet for i in self.can_act())
+    def token(self):
+        return f"{self.room.game_no}:{self.hand_no}:{self.stage}:{getattr(self, 'action_no', 0)}"
+
+    def can_raise(self, p):
+        acted_at = getattr(self, "acted_at", {})
+        # Saved games from before this field used a set of players who had acted.
+        previous = acted_at.get(p.id) if hasattr(self, "acted_at") else (
+            self.cur_bet if p.id in getattr(self, "acted", ()) else None
+        )
+        return (len(self.can_act()) > 1 and p.g.bet + p.g.chips > self.cur_bet
+                and (previous is None or self.cur_bet - previous >= self.min_raise))
+
+    def mark_acted(self, p):
+        if not hasattr(self, "acted_at"):
+            self.acted_at = dict.fromkeys(getattr(self, "acted", ()), self.cur_bet)
+        self.acted_at[p.id] = self.cur_bet
 
     def after_action(self, p):
-        if len(self.live()) == 1:
+        self.action_no = getattr(self, "action_no", 0) + 1
+        self.continue_round(p.id)
+
+    def continue_round(self, after):
+        live = self.live()
+        if len(live) == 1:
             return self.payout()
-        if self.round_done():
-            return self.next_street()
-        nxt = self.after(p.id, self.can_act())
-        self.room.begin_turn(nxt)
+        acting = self.can_act()
+        if not acting:
+            return self.run_out()
+        if len(acting) == 1:
+            player = self.pl(acting[0])
+            self.cur_bet = max(self.pl(i).g.bet for i in live if i != player.id)
+            if player.g.bet >= self.cur_bet:
+                return self.run_out()
+            return self.room.begin_turn(player.id)
+        acted = getattr(self, "acted_at", getattr(self, "acted", ()))
+        pending = [i for i in acting if i not in acted or self.pl(i).g.bet < self.cur_bet]
+        if pending:
+            return self.room.begin_turn(self.after(after, pending))
+        return self.next_street()
 
     def next_street(self):
         for i in self.in_hand:
             self.pl(i).g.bet = 0
-        self.cur_bet, self.acted = 0, set()
+        self.cur_bet, self.acted_at = 0, {}
         self.min_raise = self.blinds()[1]
         if self.stage == "river":
             return self.payout()
         self.deal_street()
-        acting = self.can_act()
-        if len(acting) <= 1:  # everyone else is all-in: no more betting
-            return self.run_out()
-        self.room.begin_turn(self.after(self.seats[self.dealer], acting))
+        self.continue_round(self.seats[self.dealer])
 
     def deal_street(self):
+        self.cue_at = time.time()
         self.stage = STREETS[STREETS.index(self.stage) + 1]
         n = 3 if self.stage == "flop" else 1
         self.deck.pop()  # burn
@@ -341,27 +374,37 @@ class Holdem(Game):
         live = self.live()
         total = self.pot()
         winnings = {i: 0 for i in self.in_hand}
+        returned = {}
+        puts = {i: self.pl(i).g.put for i in self.in_hand}
+        puts.update(getattr(self, "dead_puts", {}))
         if len(live) == 1:
-            winnings[live[0]] = total
-            self.result = f"{self.pl(live[0]).name} wins {total:,} (everyone else folded)."
+            winner = live[0]
+            matched = max((v for i, v in puts.items() if i != winner), default=0)
+            refund = max(0, puts[winner] - matched)
+            winnings[winner] = total
+            if refund:
+                returned[winner] = refund
+            self.result = f"{self.pl(winner).name} wins {total - refund:,} (everyone else folded)."
+            if refund:
+                self.result += f" {refund:,} returned."
         else:
             ranks = {i: evaluate(self.pl(i).g.cards + self.board) for i in live}
             self.shown = {i: {"cards": self.pl(i).g.cards, "hand": describe(self.pl(i).g.cards + self.board)} for i in live}
-            puts = {i: self.pl(i).g.put for i in self.in_hand}
-            prev, paid, returned = 0, 0, {}
-            pot_lines = []   # #2396 each pot: its size, who could win it, who did, and any odd chip
-            levels = sorted({puts[i] for i in live})
-            for li, lvl in enumerate(levels):
-                layer = sum(min(v, lvl) - min(v, prev) for v in puts.values())
-                if li == len(levels) - 1:
-                    layer = total - paid  # folded money above the last all-in level goes here too
+            prev = 0
+            pot_lines = []
+            legacy_dead = total - sum(puts.values())
+            for lvl in sorted({v for v in puts.values() if v > 0}):
+                contributors = [i for i, v in puts.items() if v >= lvl]
+                layer = (lvl - prev) * len(contributors) + legacy_dead
+                prev, legacy_dead = lvl, 0
                 eligible = [i for i in live if puts[i] >= lvl]
-                if len(eligible) == 1:  # nobody matched this part of the bet: it just comes back
-                    winnings[eligible[0]] += layer
-                    returned[eligible[0]] = returned.get(eligible[0], 0) + layer
-                    paid += layer
-                    prev = lvl
+                if len(contributors) == 1 and eligible == contributors:
+                    winner = eligible[0]
+                    winnings[winner] += layer
+                    returned[winner] = returned.get(winner, 0) + layer
                     continue
+                if not eligible:
+                    eligible = [i for i in live if puts[i] == max(puts[j] for j in live)]
                 best = max(ranks[i] for i in eligible)
                 winners = [i for i in eligible if ranks[i] == best]
                 share, odd = divmod(layer, len(winners))
@@ -374,8 +417,6 @@ class Holdem(Game):
                 pot_lines.append(f"{label} {layer:,} (in it: {', '.join(nm(i) for i in eligible)}) → "
                                  + (nm(winners[0]) if len(winners) == 1 else f"split {' & '.join(nm(i) for i in order)}, {share:,} each"
                                     + (f", odd chip{'s' if odd > 1 else ''} to {', '.join(nm(i) for i in order[:odd])}" if odd else "")))
-                paid += layer
-                prev = lvl
             said = {i: in_words(self.shown[i]["hand"]) for i in live}
             parts = [f"{self.pl(i).name} wins {v - returned.get(i, 0):,} with {said[i]}"
                      for i, v in winnings.items() if v - returned.get(i, 0)]
@@ -383,12 +424,16 @@ class Holdem(Game):
             self.result = "; ".join(parts) + "."
             if len(pot_lines) > 1 or any("split" in x for x in pot_lines):
                 self.result += " " + " · ".join(pot_lines) + "."
-        self.winners = [i for i, v in winnings.items() if v - (returned.get(i, 0) if len(live) > 1 else 0) > 0]
+        self.payouts = {i: v - returned.get(i, 0) for i, v in winnings.items() if v > returned.get(i, 0)}
+        self.winners = list(self.payouts)
+        self.winning_cards = {
+            i: list(max(combinations(self.pl(i).g.cards + self.board, 5), key=evaluate))
+            for i in self.winners if len(live) > 1
+        }
         self.best5 = []
         if len(live) > 1 and self.winners:
             top = self.winners[0]
-            cards = self.pl(top).g.cards + self.board
-            self.best5 = list(max(combinations(cards, 5), key=evaluate))
+            self.best5 = self.winning_cards[top]
             if ranks[top][0] >= 7:  # four of a kind or a straight flush
                 self.award(top, "quads")
             # 😵 a bad beat: lost a showdown holding three of a kind or better
@@ -420,6 +465,7 @@ class Holdem(Game):
                     hunter.g.chips += prize
                     r.add_log(f"🎯 Bounty! {hunter.name} collects {prize:,} for knocking out {p.name}.", "big")
         self.stage = "done"
+        self.cue_at = time.time()
         r.turn = None
         if len(self.alive()) < 2:
             if not self.waiting_rebuy():
@@ -463,6 +509,8 @@ class Holdem(Game):
 
     def act(self, p, a):
         t = a.get("type")
+        if "pokerTurn" in a and a.get("pokerTurn") != self.token():
+            raise GameError("The table has moved on. Try again.")
         if t == "next":
             return self.next_please(p)
         if t == "rebuy":
@@ -524,31 +572,35 @@ class Holdem(Game):
         self.after_action(p)
 
     def check(self, p):
-        self.acted.add(p.id)
+        self.mark_acted(p)
         self.note(p, "checks")
         self.after_action(p)
 
     def call(self, p):
         paid = self.put_in(p, self.cur_bet - p.g.bet)
-        self.acted.add(p.id)
+        self.mark_acted(p)
         self.note(p, f"calls {paid:,}" + (" (all-in)" if p.g.allin else ""))
         self.after_action(p)
 
     def raise_to(self, p, to):
         most = p.g.bet + p.g.chips
-        if to >= most:
-            to = most  # all-in
-        elif to < self.cur_bet + self.min_raise:
-            raise GameError(f"Raise to at least {self.cur_bet + self.min_raise:,} (or go all-in).")
-        if to <= self.cur_bet:  # an all-in that doesn't cover the bet is a call
-            return self.call(p)
+        if to > most or to <= p.g.bet:
+            raise GameError("Choose an amount within your stack.")
+        if to <= self.cur_bet:
+            if to == most:
+                return self.call(p)
+            raise GameError("A raise must increase the current bet.")
+        if not self.can_raise(p):
+            raise GameError("Betting has not reopened for you.")
         raise_by = to - self.cur_bet
+        if raise_by < self.min_raise and to != most:
+            raise GameError(f"Raise to at least {self.cur_bet + self.min_raise:,} (or go all-in).")
         self.put_in(p, to - p.g.bet)
+        opening = self.cur_bet == 0
         if raise_by >= self.min_raise:
             self.min_raise = raise_by
-        opening = self.cur_bet == 0
-        self.cur_bet = to
-        self.acted = {p.id}
+        self.mark_acted(p)  # migrate legacy state before moving the price
+        self.cur_bet = self.acted_at[p.id] = to
         word = "bets" if opening else "raises to"
         self.note(p, f"{word} {to:,}" + (" (all-in!)" if p.g.allin else ""), "question")
         self.after_action(p)
@@ -591,6 +643,9 @@ class Holdem(Game):
             self.streak_id, self.streak_n = None, 0
         if self.stage != "done" and p.id in self.in_hand:
             p.g.folded = True
+            if not hasattr(self, "dead_puts"):
+                self.dead_puts = {}
+            self.dead_puts[p.id] = p.g.put
             self.dead += p.g.put  # the room removes the player next; their chips stay in the pot
             self.in_hand.remove(p.id)
             if len(self.alive()) < 2:
@@ -598,6 +653,8 @@ class Holdem(Game):
             if len(self.live()) == 1:
                 return self.payout()
             if was_turn:
+                return self.after_action(p)
+            if len(self.can_act()) <= 1:
                 return self.after_action(p)
         elif len(self.alive()) < 2:
             self.finish()
@@ -614,14 +671,13 @@ class Holdem(Game):
         return {i: self.pl(i).g.chips for i in self.seats if self.pl(i)}
 
     def view(self, p):
-        over = self.room.phase == "over"
         seats = []
         for i in self.seats:
             o = self.pl(i)
             if not o:
                 continue
             seats.append({
-                "id": i, "chips": o.g.chips, "bet": o.g.bet, "folded": o.g.folded, "allin": o.g.allin,
+                "id": i, "chips": o.g.chips, "bet": o.g.bet, "put": o.g.put, "folded": o.g.folded, "allin": o.g.allin,
                 "out": o.eliminated, "inHand": i in getattr(self, "in_hand", []), "last": self.last_act.get(i, ""),
                 "button": i == self.seats[self.dealer], "sb": i == getattr(self, "sb_id", None), "bb": i == getattr(self, "bb_id", None),
             })
@@ -629,9 +685,14 @@ class Holdem(Game):
         me = p.g if mine else None
         sb, bb = self.blinds() if self.hand_no else BLINDS[0]
         return {"holdem": {
-            "stage": self.stage, "hand": self.hand_no, "board": self.board, "pot": self.pot() if self.hand_no else 0,
+            "cueAge": max(0, time.time() - getattr(self, "cue_at", 0)) if p.id in self.room.players else None,
+            "stage": self.stage, "hand": self.hand_no, "board": self.board,
+            "pot": sum(self.payouts.values()) if self.stage == "done" and getattr(self, "payouts", None)
+                   else self.pot() if self.hand_no else 0,
             "seats": seats, "blinds": [sb, bb], "pace": self.s["pace"], "curBet": self.cur_bet if self.hand_no else 0,
-            "shown": self.shown, "result": self.result, "runout": getattr(self, "runout", None),
+            "shown": self.shown, "result": self.result, "actionKey": self.token(),
+            "canRaise": bool(me and self.stage != "done" and self.room.turn == p.id and self.can_raise(p)),
+            "payouts": getattr(self, "payouts", {}), "winningCards": getattr(self, "winning_cards", {}), "runout": getattr(self, "runout", None),
             "best5": getattr(self, "best5", []), "winners": getattr(self, "winners", []), "ready": sorted(getattr(self, "ready", ())) if self.stage == "done" else [],
             "canShow": self.stage == "done" and not self.shown and self.live() == [p.id] and self.room.phase == "playing",
             "history": [{"n": e["n"], "board": e["board"], "result": e["result"], "shown": e["shown"],
@@ -647,8 +708,6 @@ class Holdem(Game):
             "bank": getattr(p.g, "bank", 0) if mine and self.room.settings.get("timer") else None,
             "canRebuy": self.can_rebuy(p), "rebuysLeft": getattr(p.g, "rebuys", 0) if p.id in self.seats else 0,
             "rebuyWait": self.stage == "done" and len(self.alive()) < 2,
-            "reveal": {i: self.pl(i).g.cards for i in self.seats if self.pl(i) and over and hasattr(self.pl(i).g, "cards")
-                       and i in getattr(self, "in_hand", []) and not self.pl(i).g.folded},
         }}
 
     # -- bots: equity from their own cards and the board only, against pot odds
@@ -683,20 +742,25 @@ class Holdem(Game):
         if level == "easy":
             eq += random.uniform(-0.15, 0.15)
         to_call = self.cur_bet - p.g.bet
+        committed = min(p.g.chips, to_call)
+        ceiling = p.g.put + committed
         pot = self.pot()
-        odds = to_call / (pot + to_call) if to_call else 0
+        contestable = sum(min(self.pl(i).g.put, ceiling) for i in self.in_hand) + getattr(self, "dead", 0)
+        odds = committed / (contestable + committed) if committed else 0
+        style = (self.seats.index(p.id) + self.room.game_no) % 3
+        aggression = (0.88, 1.0, 1.12)[style]
         fair = 1 / (opponents + 1)  # an average hand's share
-        strong = eq > max(0.5, fair * {"easy": 2.2, "normal": 1.8, "hard": 1.6}[level])
-        bluff = level != "easy" and to_call == 0 and random.random() < {"normal": 0.06, "hard": 0.12}[level] and opponents <= 2
-        if (strong or bluff) and p.g.chips > to_call:
+        strong = eq > max(0.5, fair * {"easy": 2.2, "normal": 1.8, "hard": 1.6}[level]) / aggression
+        bluff = level != "easy" and to_call == 0 and random.random() < {"normal": 0.06, "hard": 0.12}[level] * aggression and opponents <= 2
+        if (strong or bluff) and self.can_raise(p):
             frac = random.choice([0.5, 0.75, 1.0]) if level != "easy" else 1.0
-            to = self.cur_bet + max(self.min_raise, int(pot * frac))
+            to = self.cur_bet + max(self.min_raise, int(pot * frac * aggression))
             if level == "hard" and eq > 0.85 and self.stage == "river":
                 to = p.g.bet + p.g.chips  # shove the nuts on the river
             # don't keep re-raising forever: past three bets, just call strong hands
             if self.cur_bet >= 8 * self.blinds()[1] and eq < 0.8:
                 return self.call(p) if to_call else self.check(p)
-            return self.raise_to(p, to)
+            return self.raise_to(p, min(to, p.g.bet + p.g.chips))
         margin = {"easy": -0.08, "normal": 0.0, "hard": 0.03}[level]
         if to_call == 0:
             return self.check(p)

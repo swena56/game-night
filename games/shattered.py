@@ -1,4 +1,4 @@
-"""Shattered Dungeon 3D: a turn-based 3D roguelike inspired by Shattered Pixel Dungeon.
+"""Torchworn: a turn-based 3D roguelike inspired by Shattered Pixel Dungeon.
 
 The deterministic turn-based roguelike simulation, Three.js miniature diorama renderer,
 and IndexedDB persistence run locally in the browser (built from shattered-dungeon/).
@@ -21,7 +21,7 @@ def daily_seed():
 class ShatteredDungeon(Game):
     id = "shattered"
     category = "strategy"
-    name = "Shattered Dungeon"
+    name = "Torchworn"
     icon = "⚔️"
     blurb = ("Descend through procedural 3D dungeon floors across 5 distinct regions. "
              "Choose from 6 hero classes, defeat regional bosses, and claim the Crown of the Shattered Heart.")
@@ -29,7 +29,7 @@ class ShatteredDungeon(Game):
         "Click or tap any floor tile to move or attack along the A* path; WASD / Arrow keys / Numpad also move in 8 directions.",
         "The dungeon only advances when you take a turn — inspecting menus, rotating the camera, or checking stats is free.",
         "Use Q/E (or right-drag) to rotate the 3D diorama camera, scroll to zoom, and Space to wait or F to search.",
-        "Choose from 6 hero classes (Warrior, Mage, Rogue, Huntress, Duelist, Cleric), unlock subclasses at Level 3, and brew alchemy.",
+        "Choose from 6 hero classes (Vanguard, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer), unlock subclasses at Level 3, and brew alchemy.",
         "Conquer Sunken Cisterns, Iron Gaol, Crystal Warren, Gilded Underhold, and Ashen Sanctum — or pick a 10-floor Short Run!",
     ]
     min_players = 1
@@ -43,12 +43,12 @@ class ShatteredDungeon(Game):
     }
     settings_schema = {
         "hero_class": ("Hero class", [
-            ("warrior", "🛡️ Warrior (Armor & Broken Seal)"),
-            ("mage", "🧙 Mage (Staff & Wands)"),
-            ("rogue", "🗡️ Rogue (Cloak of Shadows)"),
-            ("huntress", "🏹 Huntress (Spirit Bow)"),
-            ("duelist", "⚔️ Duelist (Weapon Abilities)"),
-            ("cleric", "✨ Cleric (Holy Tome)"),
+            ("warrior", "🛡️ Vanguard (Aegis Sigil & Armor)"),
+            ("mage", "🧙 Runecaster (Staff & Wands)"),
+            ("rogue", "🗡️ Nightblade (Smokeweave Mantle)"),
+            ("huntress", "🏹 Thornstalker (Thornwood Bow)"),
+            ("duelist", "⚔️ Bladedancer (Weapon Arts)"),
+            ("cleric", "✨ Lampbearer (Ember Psalter)"),
         ], "warrior"),
         "run_length": ("Run length", [
             ("short", "⚡ Short Run (10 floors · 3 bosses · ~20–30 min)"),
@@ -68,11 +68,11 @@ class ShatteredDungeon(Game):
     setting_notes = {
         "mode": {
             "standard": "Fresh deterministic seed every run.",
-            "daily": "Everyone plays today's shared Sewer seed.",
+            "daily": "Everyone plays today's shared dungeon seed.",
             "custom": "Deterministic seed you can replay or share.",
         },
         "difficulty": {
-            "normal": "Classic Shattered Pixel Dungeon Sewer balance.",
+            "normal": "Standard Torchworn balance.",
             "hard": "Tougher enemies and sharper resource pressure.",
         },
     }
@@ -260,7 +260,7 @@ class ShatteredDungeon(Game):
                 # Speed up remaining bots if all humans finished
                 self.room.bot_at = time.time() + 0.5
             return
-        raise GameError("Unknown Shattered Dungeon action.")
+        raise GameError("Unknown Torchworn action.")
 
     def view(self, p):
         return {

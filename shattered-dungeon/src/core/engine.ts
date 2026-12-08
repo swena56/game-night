@@ -1,6 +1,7 @@
 import {
   DIRS_8,
   TileType,
+  type ChallengeRoomData,
   type DungeonFloor,
   type Enemy,
   type EnemyKind,
@@ -33,6 +34,8 @@ import {
   LORE_PAGES,
   REGION_META,
   SHRINE_META,
+  CHALLENGE_ROOM_META,
+  ELITE_AFFIX_TELL,
   UNIVERSAL_TALENTS,
   applyEliteAffix,
 } from './content';
@@ -108,7 +111,7 @@ export class GameEngine {
   /** The action waiting for its confirming repeat, e.g. 'move:3:10,12' or 'potion:<itemId>'. */
   private pendingConfirm: string | null = null;
 
-  constructor(config: GameConfig, existingState?: GameState) {
+  constructor(config: GameConfig, existingState?: GameState, opts: { preserveFov?: boolean } = {}) {
     this.events = new EventBus();
 
     if (existingState) {
@@ -118,7 +121,9 @@ export class GameEngine {
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
       GameEngine.refreshSavedNames(this.state);
-      this.recomputeFOV();
+      if (!opts.preserveFov) {
+        this.recomputeFOV();
+      }
       return;
     }
 
@@ -263,9 +268,9 @@ export class GameEngine {
   }
 
   /** Restore a run; throws SaveLoadError when the save can't be used (see migrateSaveState). */
-  static fromState(saved: GameState): GameEngine {
+  static fromState(saved: GameState, opts: { preserveFov?: boolean } = {}): GameEngine {
     const state = migrateSaveState(saved);
-    return new GameEngine(state.config, state);
+    return new GameEngine(state.config, state, opts);
   }
 
   exportState(): GameState {
@@ -662,12 +667,19 @@ export class GameEngine {
     }
 
     // 2. Find nearest explored tile adjacent to an unexplored passable tile
+    // (never inside a sealed challenge room: you can see in through the seal, but it's optional and unreachable)
+    const sealedRooms = new Set(
+      (floor.challengeRooms ?? [])
+        .filter((c) => c.doorCoords?.some((d) => getTile(floor, d.x, d.y)?.type === TileType.SealedDoor))
+        .map((c) => c.roomId)
+    );
     let bestFrontier: { x: number; y: number } | null = null;
     let bestDist = Infinity;
     for (let y = 1; y < floor.height - 1; y++) {
       for (let x = 1; x < floor.width - 1; x++) {
         const cell = floor.tiles[y * floor.width + x];
         if (!cell.explored || !isPassable(cell.type, false)) continue;
+        if (sealedRooms.has(cell.roomId) && !(this.getFloor().tiles[hero.y * floor.width + hero.x].roomId === cell.roomId)) continue;
         if (x === hero.x && y === hero.y) continue;
         let touchesUnexplored = false;
         for (const d of DIRS_8) {
@@ -764,6 +776,17 @@ export class GameEngine {
         return true;
       }
       this.addLog('The stone block will not budge in that direction.', 'info');
+      return false;
+    }
+
+    // 1c. Rune seal on an optional challenge room: show the bargain instead of moving (no turn spent)
+    if (cell.type === TileType.SealedDoor) {
+      const ch = this.getChallengeAtSeal(nx, ny);
+      if (ch && !ch.accepted) {
+        this.events.emit({ type: 'challenge_prompt', challengeId: ch.id });
+      } else {
+        this.addLog('The seal holds fast until the champion falls!', 'info');
+      }
       return false;
     }
 
@@ -1430,6 +1453,14 @@ export class GameEngine {
       [TileType.DoorClosed]: ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack!'],
       [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
       [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or Fireblast!'],
+      [TileType.SealedDoor]: (() => {
+        const ch = this.getChallengeAtSeal(x, y);
+        const meta = ch ? CHALLENGE_ROOM_META[ch.kind] : null;
+        if (!ch || !meta) return ['Rune Seal', 'A glowing seal bars the way.'];
+        return ch.accepted
+          ? [`${meta.icon} ${meta.name} (sealed)`, 'The seal holds until the champion falls.']
+          : [`${meta.icon} ${meta.name}`, `Optional. Risk: ${meta.risk} Reward: ${ch.rewardItem ? this.getDisplayName(ch.rewardItem) : meta.reward} Bump the seal to decide.`];
+      })() as [string, string],
       [TileType.Chasm]: ['Deep Chasm', 'Impassable without Levitation — or jump down to drop to the next floor.'],
       [TileType.AlchemyPot]: ['Alchemy Pot', 'Stand adjacent to brew seeds and consumables into potent elixirs.'],
       [TileType.Bookshelf]: ['Dungeon Bookshelf', 'Packed with ancient tomes and scrolls.'],
@@ -2253,6 +2284,155 @@ export class GameEngine {
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return floor.shopHaggled;
+  }
+
+  // ── Optional risk-and-reward rooms: rune seals & bargains ──────────────────────
+
+  /** The challenge room whose seal covers (x, y), if any. */
+  public getChallengeAtSeal(x: number, y: number): ChallengeRoomData | null {
+    const floor = this.getFloor();
+    return floor.challengeRooms?.find((c) => c.doorCoords?.some((d) => d.x === x && d.y === y)) ?? null;
+  }
+
+  /** A not-yet-accepted challenge seal next to the hero (for the interact button). */
+  public getAdjacentChallengeSeal(): ChallengeRoomData | null {
+    const floor = this.getFloor();
+    const h = this.state.hero;
+    return (
+      floor.challengeRooms?.find(
+        (c) =>
+          !c.accepted &&
+          !c.completed &&
+          c.doorCoords?.some((d) => chebyshev(d.x, d.y, h.x, h.y) <= 1 && getTile(floor, d.x, d.y)?.type === TileType.SealedDoor)
+      ) ?? null
+    );
+  }
+
+  /** Everything the bargain prompt shows: the risk, the reward, and the champion (if any). */
+  public getChallengeBargain(id: string): {
+    challenge: ChallengeRoomData;
+    name: string;
+    icon: string;
+    color: string;
+    desc: string;
+    risk: string;
+    reward: string;
+    rewardItem?: Item;
+    champion?: { name: string; hp: number; minDmg: number; maxDmg: number; tell: string };
+  } | null {
+    const floor = this.getFloor();
+    const ch = floor.challengeRooms?.find((c) => c.id === id);
+    if (!ch) return null;
+    const meta = CHALLENGE_ROOM_META[ch.kind];
+    const champ = ch.championId ? floor.enemies.find((e) => e.id === ch.championId) : undefined;
+    return {
+      challenge: ch,
+      ...meta,
+      rewardItem: ch.rewardItem,
+      champion: champ
+        ? {
+            name: champ.name,
+            hp: champ.maxHp,
+            minDmg: champ.minDmg,
+            maxDmg: champ.maxDmg,
+            tell: champ.eliteAffix ? ELITE_AFFIX_TELL[champ.eliteAffix] : 'No special ability.',
+          }
+        : undefined,
+    };
+  }
+
+  private setSealTiles(ch: ChallengeRoomData, sealed: boolean): void {
+    const floor = this.getFloor();
+    (ch.doorCoords ?? []).forEach((d, i) => {
+      const cell = getTile(floor, d.x, d.y);
+      if (!cell) return;
+      if (sealed) {
+        // never seal an actor inside a doorway
+        if (this.getEnemyAt(d.x, d.y) || (this.state.hero.x === d.x && this.state.hero.y === d.y)) return;
+        cell.type = TileType.SealedDoor;
+      } else if (cell.type === TileType.SealedDoor) {
+        const orig = ch.sealOriginal?.[i] ?? TileType.DoorOpen;
+        cell.type = orig === TileType.DoorClosed ? TileType.DoorOpen : orig;
+      }
+      this.events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: !sealed });
+    });
+  }
+
+  /** Accept the bargain: break the seal. Must be standing next to it. */
+  public acceptChallenge(id: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const ch = floor.challengeRooms?.find((c) => c.id === id);
+    if (!ch || ch.accepted || ch.completed) return false;
+    const h = this.state.hero;
+    if (!ch.doorCoords?.some((d) => chebyshev(d.x, d.y, h.x, h.y) <= 1)) return false;
+    ch.accepted = true;
+    this.setSealTiles(ch, false);
+    const meta = CHALLENGE_ROOM_META[ch.kind];
+    const d0 = ch.doorCoords[0];
+    this.events.emit({ type: 'explosion', x: d0.x, y: d0.y, radius: 1, color: meta.color });
+    if (ch.kind === 'elite_sanctum') {
+      const champ = floor.enemies.find((e) => e.id === ch.championId);
+      if (champ) {
+        champ.aiState = 'hunting';
+        champ.alerted = true;
+        champ.targetX = h.x;
+        champ.targetY = h.y;
+      }
+      this.addLog(`${meta.icon} The seal shatters! The champion rises. Once you step inside, the seal closes behind you.`, 'boss');
+    } else {
+      this.addLog(`${meta.icon} The seal shatters. The ${meta.name} lies open.`, 'info');
+    }
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** Close the seal once the hero is inside a Champion's Seal; reset the room if the hero escapes mid-fight. */
+  private tickChallengeSeals(floor: DungeonFloor): void {
+    if (!floor.challengeRooms) return;
+    const h = this.state.hero;
+    const heroCell = getTile(floor, h.x, h.y);
+    for (const ch of floor.challengeRooms) {
+      if (ch.kind !== 'elite_sanctum' || !ch.accepted || ch.completed || !ch.doorCoords) continue;
+      const onRing = ch.doorCoords.some((d) => d.x === h.x && d.y === h.y);
+      const inRoom = !onRing && heroCell?.roomId === ch.roomId;
+      if (!ch.triggered && inRoom) {
+        ch.triggered = true;
+        this.setSealTiles(ch, true);
+        this.addLog('🛡️ The seal closes behind you! Defeat the champion to break it.', 'boss');
+      } else if (ch.triggered && !inRoom && !onRing) {
+        // Escaped by teleport or stairs: the champion recovers and the seal is restored
+        ch.triggered = false;
+        ch.accepted = false;
+        const champ = floor.enemies.find((e) => e.id === ch.championId);
+        if (champ) {
+          champ.hp = champ.maxHp;
+          champ.aiState = 'sleeping';
+          champ.alerted = false;
+        }
+        this.setSealTiles(ch, true);
+        this.addLog('🛡️ You fled the duel. The champion recovers and the seal reforms.', 'info');
+      }
+    }
+  }
+
+  /** The champion fell: break the seal and drop the reward that was promised. */
+  private resolveChampionDeath(floor: DungeonFloor, enemy: Enemy): void {
+    const ch = floor.challengeRooms?.find((c) => c.championId === enemy.id && !c.completed);
+    if (!ch) return;
+    ch.completed = true;
+    ch.triggered = true;
+    ch.accepted = true;
+    this.setSealTiles(ch, false);
+    const room = floor.rooms.find((r) => r.id === ch.roomId);
+    const x = room ? Math.floor(room.x + room.w / 2) : enemy.x;
+    const y = room ? Math.floor(room.y + room.h / 2) : enemy.y;
+    if (ch.rewardItem && !ch.rewardClaimed) {
+      ch.rewardClaimed = true;
+      floor.groundItems.push({ x, y, item: ch.rewardItem });
+      this.addLog(`🏆 The champion falls and the seal breaks! ${this.getDisplayName(ch.rewardItem)} appears on the pedestal.`, 'loot');
+    }
+    this.events.emit({ type: 'explosion', x, y, radius: 1, color: CHALLENGE_ROOM_META.elite_sanctum.color });
   }
 
   /** Returns an unused Shrine adjacent to the hero, if any (#2562). */
@@ -3707,6 +3887,7 @@ export class GameEngine {
   private handleEnemyDeath(enemy: Enemy): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
+    this.resolveChampionDeath(floor, enemy);
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
     hero.kills++;
@@ -4218,6 +4399,7 @@ export class GameEngine {
     }
 
     // Tick active Timed Arena challenge rooms (#2579 item 7)
+    this.tickChallengeSeals(floor);
     if (floor.challengeRooms) {
       for (const ch of floor.challengeRooms) {
         if (ch.kind === 'timed_arena' && ch.triggered && !ch.completed) {

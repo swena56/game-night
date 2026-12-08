@@ -29,7 +29,28 @@ export type UiIconName =
   | 'photo'
   | 'journal'
   | 'debug'
-  | 'target';
+  | 'target'
+  | 'sword'
+  | 'shield'
+  | 'spark'
+  | 'warning'
+  | 'bolt'
+  | 'chat'
+  | 'ping'
+  | 'gather'
+  | 'help'
+  | 'move'
+  | 'trade'
+  | 'save'
+  | 'close'
+  | 'check'
+  | 'crown'
+  | 'heart'
+  | 'eye'
+  | 'potion'
+  | 'chevronDown'
+  | 'chevronUp'
+  | 'trash';
 
 const OUT = '#1e1b16';
 
@@ -217,6 +238,139 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
       <circle cx="16" cy="16" r="11.5" fill="#fef2f2" stroke="#b91c1c" strokeWidth="2.2" />
       <circle cx="16" cy="16" r="7" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1.2" />
       <circle cx="16" cy="16" r="2.8" fill="#fef2f2" />
+    </>
+  ),
+  sword: (
+    <>
+      <path d="M25 5 L27 7 L14 20 L11 17 Z" fill="#cbd5e1" stroke={OUT} strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M9 14 L18 23" stroke="#ca8a04" strokeWidth="3" strokeLinecap="round" />
+      <path d="M11 21 L6 26" stroke="#78350f" strokeWidth="3.2" strokeLinecap="round" />
+      <circle cx="5.5" cy="26.5" r="2" fill="#eab308" stroke={OUT} strokeWidth="0.9" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M16 4 L26 8 V15 C26 22 21.5 26.5 16 28.5 C10.5 26.5 6 22 6 15 V8 Z" fill="#64748b" stroke={OUT} strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M16 7 L23 10 V15 C23 20 19.8 23.5 16 25.2 Z" fill="#94a3b8" />
+      <path d="M16 7 V25.2 M9 14 H23" stroke="#ca8a04" strokeWidth="1.8" />
+    </>
+  ),
+  spark: (
+    <>
+      <path d="M16 3 L19 13 L29 16 L19 19 L16 29 L13 19 L3 16 L13 13 Z" fill="#fcd34d" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
+      <circle cx="16" cy="16" r="2.5" fill="#fffbeb" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M16 4 L29 27 H3 Z" fill="#f59e0b" stroke={OUT} strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M16 12 V19" stroke={OUT} strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="16" cy="23.5" r="1.6" fill={OUT} />
+    </>
+  ),
+  bolt: (
+    <>
+      <path d="M18 3 L7 18 H15 L13 29 L25 14 H17 Z" fill="#fde047" stroke={OUT} strokeWidth="1.4" strokeLinejoin="round" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M5 7 H27 V21 H14 L8 26 V21 H5 Z" fill="#d6cbb8" stroke={OUT} strokeWidth="1.6" strokeLinejoin="round" />
+      <line x1="10" y1="12" x2="22" y2="12" stroke="#57534e" strokeWidth="2" strokeLinecap="round" />
+      <line x1="10" y1="16" x2="18" y2="16" stroke="#57534e" strokeWidth="2" strokeLinecap="round" />
+    </>
+  ),
+  ping: (
+    <>
+      <path d="M16 4 C10.5 4 7 8 7 13 C7 19.5 16 28 16 28 C16 28 25 19.5 25 13 C25 8 21.5 4 16 4 Z" fill="#2dd4bf" stroke={OUT} strokeWidth="1.6" />
+      <circle cx="16" cy="13" r="3.5" fill="#0f172a" />
+    </>
+  ),
+  gather: (
+    <>
+      <circle cx="16" cy="16" r="10" fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="4 2" />
+      <circle cx="16" cy="16" r="3.5" fill="#38bdf8" stroke={OUT} strokeWidth="1" />
+      <path d="M16 3 V9 M16 23 V29 M3 16 H9 M23 16 H29" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
+    </>
+  ),
+  help: (
+    <>
+      <rect x="12" y="5" width="8" height="22" rx="2" fill="#ef4444" stroke={OUT} strokeWidth="1.4" />
+      <rect x="5" y="12" width="22" height="8" rx="2" fill="#ef4444" stroke={OUT} strokeWidth="1.4" />
+    </>
+  ),
+  move: (
+    <>
+      <path d="M6 22 Q12 10 24 10" fill="none" stroke="#2dd4bf" strokeWidth="2.8" strokeLinecap="round" strokeDasharray="3 3" />
+      <polygon points="22,6 28,10 22,14" fill="#2dd4bf" stroke={OUT} strokeWidth="1" />
+      <circle cx="6" cy="22" r="2.8" fill="#e2e8f0" stroke={OUT} strokeWidth="1" />
+    </>
+  ),
+  trade: (
+    <>
+      <path d="M5 12 H24 M19 7 L25 12 L19 17" fill="none" stroke="#fbbf24" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M27 21 H8 M13 16 L7 21 L13 26" fill="none" stroke="#2dd4bf" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  save: (
+    <>
+      <path d="M6 5 H22 L27 10 V27 H6 Z" fill="#475569" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+      <rect x="10" y="5" width="10" height="8" fill="#cbd5e1" stroke={OUT} strokeWidth="1" />
+      <rect x="9" y="17" width="14" height="10" rx="1" fill="#e2e8f0" stroke={OUT} strokeWidth="1" />
+    </>
+  ),
+  close: (
+    <>
+      <path d="M8 8 L24 24 M24 8 L8 24" stroke="#e2e8f0" strokeWidth="3.2" strokeLinecap="round" />
+    </>
+  ),
+  check: (
+    <>
+      <path d="M6 17 L13 24 L26 9" fill="none" stroke="#4ade80" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  crown: (
+    <>
+      <path d="M4 23 L6 10 L12 16 L16 7 L20 16 L26 10 L28 23 Z" fill="#eab308" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+      <rect x="5" y="23" width="22" height="4" rx="1" fill="#ca8a04" stroke={OUT} strokeWidth="1.2" />
+    </>
+  ),
+  heart: (
+    <>
+      <path d="M16 27 C16 27 5 19.5 5 12 C5 8 8 5.5 11.5 5.5 C13.8 5.5 15.3 7 16 8.5 C16.7 7 18.2 5.5 20.5 5.5 C24 5.5 27 8 27 12 C27 19.5 16 27 16 27 Z" fill="#dc2626" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M3 16 C7 9 11.5 7 16 7 C20.5 7 25 9 29 16 C25 23 20.5 25 16 25 C11.5 25 7 23 3 16 Z" fill="#e2e8f0" stroke={OUT} strokeWidth="1.6" />
+      <circle cx="16" cy="16" r="4.5" fill="#0d9488" stroke={OUT} strokeWidth="1.2" />
+      <circle cx="16" cy="16" r="2" fill="#0f172a" />
+    </>
+  ),
+  potion: (
+    <>
+      <rect x="13" y="4" width="6" height="4" rx="1" fill="#92400e" stroke={OUT} strokeWidth="1.2" />
+      <path d="M13 8 H19 L21 13 C25 15 26 20 24 24 C22 27 10 27 8 24 C6 20 7 15 11 13 Z" fill="#ef4444" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M11 18 C11 15 13 14 15 14" fill="none" stroke="#fecaca" strokeWidth="1.6" strokeLinecap="round" />
+    </>
+  ),
+  chevronDown: (
+    <>
+      <path d="M7 12 L16 21 L25 12" fill="none" stroke="#d6cbb8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  chevronUp: (
+    <>
+      <path d="M7 20 L16 11 L25 20" fill="none" stroke="#d6cbb8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M6 9 H26" stroke="#cbd5e1" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M12 9 V6 C12 5 13 4.5 14 4.5 H18 C19 4.5 20 5 20 6 V9" fill="none" stroke="#94a3b8" strokeWidth="2" />
+      <path d="M9 9 L10.5 26 C10.6 27 11.4 27.5 12.4 27.5 H19.6 C20.6 27.5 21.4 27 21.5 26 L23 9 Z" fill="#475569" stroke={OUT} strokeWidth="1.4" />
+      <line x1="13.5" y1="13" x2="14" y2="23" stroke="#cbd5e1" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="18.5" y1="13" x2="18" y2="23" stroke="#cbd5e1" strokeWidth="1.6" strokeLinecap="round" />
     </>
   ),
 };

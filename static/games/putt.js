@@ -507,6 +507,7 @@ UI.putt = (() => {
       return true;
     };
     const release = (e) => {
+      if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
       if (gest && ['orbit', 'aim-tap'].includes(gest.kind) && aimSet && Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 6 && tapAim(e)) { gest = null; return; }
       if (gest) {
@@ -562,6 +563,13 @@ UI.putt = (() => {
     };
     const applyView = () => {
       if (!stage.isConnected) return;
+      // A drag belongs to the renderer where it began. Ignore its eventual release
+      // after a switch, including releases delivered after pointer capture is lost.
+      for (const id of pts.keys()) {
+        try { if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id); } catch {}
+      }
+      pts.clear(); aim = null; gest = null; lastTap = null;
+      $('ppPower').hidden = true;
       if (view2d || !webglReady) {
         gl?.dispose(); gl = null;
         if (!flat) flat = make2d(stage);

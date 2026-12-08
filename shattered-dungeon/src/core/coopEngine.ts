@@ -14,8 +14,16 @@ import type {
   CoopGameState,
   CoopHero,
   CoopRoomSettings,
+  DiagnosticLogEntry,
   PlayerCommand,
 } from './coopTypes';
+import {
+  createInitialBotState,
+  ensureBotState,
+  evaluateBotDecision,
+  pickBotFreeProgression,
+  recordBotOutcome,
+} from './coopBotAI';
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
@@ -26,13 +34,14 @@ import {
   createEnemyFromTemplate,
   createItemFromTemplate,
   generateAliases,
+  getArmorTrait,
   getRegionForDepth,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
   REGION_META,
   applyEliteAffix,
 } from './content';
-import { generateFloor } from './dungeon';
+import { generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack } from './combat';
 import {
@@ -49,6 +58,8 @@ import { runEnemyTurn } from './ai';
 
 const COOP_SAVE_VERSION = 1;
 const MAX_LOG = 140;
+const MAX_DIAGNOSTICS = 80;
+const MAX_RECENT_ACTIONS = 32;
 const PLAYER_COLORS = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'];
 
 export interface CoopRosterEntry {
@@ -65,7 +76,11 @@ export class CoopEngine {
   private rng: SeededRNG;
   private scheduler: TurnScheduler;
   private logSeq = 1;
+  private diagSeq = 1;
   private stepEvents: SimEvent[] = [];
+  private recentActionIds = new Map<string, string[]>();
+  private lastAutoBotTickAt = 0;
+  private lastRejectReason: string | null = null;
 
   constructor(
     roomCode: string,
@@ -82,7 +97,15 @@ export class CoopEngine {
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+      this.state.stateRevision = this.state.stateRevision ?? this.state.turnId + 1;
+      this.state.diagnostics = Array.isArray(this.state.diagnostics) ? this.state.diagnostics.slice(-MAX_DIAGNOSTICS) : [];
+      this.diagSeq = (this.state.diagnostics[this.state.diagnostics.length - 1]?.seq ?? 0) + 1;
+      for (const hid of this.state.heroOrder) {
+        const h = this.state.heroes[hid];
+        if (h?.isBot) ensureBotState(h, this.state.currentDepth);
+      }
       this.recomputeAllFOV();
+      this.syncMeta();
       return;
     }
 
@@ -169,6 +192,7 @@ export class CoopEngine {
         connected: true,
         readyForStairs: false,
         isBot: Boolean(member.isBot),
+        botState: member.isBot ? createInitialBotState(1) : undefined,
       };
       heroOrder.push(heroId);
     });
@@ -178,9 +202,11 @@ export class CoopEngine {
       roomCode,
       settings: { ...settings },
       turnId: 0,
+      stateRevision: 1,
       time: 0,
       turnMode: 'exploration',
       combatDeadline: null,
+      eligibleHeroIds: [...heroOrder],
       currentDepth: 1,
       floors: { 1: floor1 },
       heroes,
@@ -201,6 +227,7 @@ export class CoopEngine {
       causeOfDeath: '',
       score: 0,
       discoveredEnemies: [],
+      diagnostics: [],
     };
 
     this.initSchedulerForFloor(floor1);
@@ -264,7 +291,9 @@ export class CoopEngine {
     allocId: () => string,
     perilous = false
   ): DungeonFloor {
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous);
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize);
+    // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
+    unsealChallengeRooms(floor);
     const extraPlayers = Math.max(0, partySize - 1);
     if (extraPlayers === 0) return floor;
 
@@ -315,17 +344,75 @@ export class CoopEngine {
     return floor;
   }
 
-  private pickPartySpawnTiles(floor: DungeonFloor, cx: number, cy: number, count: number): { x: number; y: number }[] {
-    const out: { x: number; y: number }[] = [{ x: cx, y: cy }];
-    for (const d of DIRS_8) {
-      if (out.length >= count) break;
-      const nx = cx + d.dx;
-      const ny = cy + d.dy;
-      const c = getTile(floor, nx, ny);
-      if (c && isPassable(c.type, false)) {
-        out.push({ x: nx, y: ny });
-      }
+  private bumpRevision(): void {
+    this.state.stateRevision = (this.state.stateRevision ?? 0) + 1;
+  }
+
+  private recordDiagnostic(
+    category: DiagnosticLogEntry['category'],
+    message: string,
+    opts: { actorId?: string; accepted?: boolean; reason?: string } = {}
+  ): void {
+    if (!this.state.diagnostics) this.state.diagnostics = [];
+    this.state.diagnostics.push({
+      seq: this.diagSeq++,
+      at: Date.now(),
+      turnId: this.state.turnId,
+      revision: this.state.stateRevision ?? 0,
+      category,
+      actorId: opts.actorId,
+      message,
+      accepted: opts.accepted,
+      reason: opts.reason,
+    });
+    if (this.state.diagnostics.length > MAX_DIAGNOSTICS) {
+      this.state.diagnostics.shift();
     }
+  }
+
+  private pickPartySpawnTiles(floor: DungeonFloor, cx: number, cy: number, count: number): { x: number; y: number }[] {
+    const out: { x: number; y: number }[] = [];
+    const seen = new Set<number>();
+    const w = floor.width;
+    const isSafeSpawn = (x: number, y: number, strict: boolean): boolean => {
+      const c = getTile(floor, x, y);
+      if (!c || !isPassable(c.type, false)) return false;
+      if (strict && (c.type === TileType.Lava || c.type === TileType.TrapHidden || c.type === TileType.TrapRevealed)) {
+        return false;
+      }
+      if (floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)) return false;
+      return true;
+    };
+
+    const runBfs = (strict: boolean) => {
+      const visited = new Set<number>([cy * w + cx]);
+      const queue: { x: number; y: number }[] = [{ x: cx, y: cy }];
+      let qHead = 0;
+      while (qHead < queue.length && out.length < count) {
+        const cur = queue[qHead++];
+        const key = cur.y * w + cur.x;
+        if (!seen.has(key) && isSafeSpawn(cur.x, cur.y, strict)) {
+          seen.add(key);
+          out.push({ x: cur.x, y: cur.y });
+          if (out.length >= count) break;
+        }
+        for (const d of DIRS_8) {
+          const nx = cur.x + d.dx;
+          const ny = cur.y + d.dy;
+          if (!inBounds(floor, nx, ny)) continue;
+          const nKey = ny * w + nx;
+          if (visited.has(nKey)) continue;
+          const nc = getTile(floor, nx, ny);
+          if (!nc || !isPassable(nc.type, false)) continue;
+          visited.add(nKey);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    };
+
+    runBfs(true);
+    if (out.length < count) runBfs(false);
+    while (out.length < count) out.push({ x: cx, y: cy });
     return out;
   }
 
@@ -333,7 +420,7 @@ export class CoopEngine {
     this.scheduler.clear();
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
-      if (!h.dead) this.scheduler.add(hid, this.state.time);
+      if (!h.dead && !h.downed) this.scheduler.add(hid, this.state.time);
     }
     for (const e of floor.enemies) {
       if (e.hp > 0) this.scheduler.add(e.id, this.state.time + 0.5);
@@ -397,317 +484,308 @@ export class CoopEngine {
 
   public updateTurnMode(): void {
     const floor = this.getFloor();
+    // Only visible HOSTILE enemies trigger Tactical Combat (exclude corrupted allies & arcane wards!)
     const anyDanger = floor.enemies.some(
-      (e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible)
+      (e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible)
     );
     const prev = this.state.turnMode;
     this.state.turnMode = anyDanger ? 'combat' : 'exploration';
 
     if (this.state.turnMode === 'combat' && prev !== 'combat') {
-      // Synchronize party initiative cleanly when transitioning from free exploration into Tactical Combat
-      let syncTime = this.state.time;
-      for (const h of this.getAliveHeroes()) {
-        syncTime = Math.max(syncTime, this.scheduler.getNextTime(h.id));
-      }
+      // Synchronize party and clamp lagging enemies to the current authoritative world clock
+      // so enemies NEVER burst multiple free turns upon combat entry!
+      const syncTime = this.state.time;
       for (const h of this.getAliveHeroes()) {
         this.scheduler.add(h.id, syncTime);
+      }
+      for (const e of floor.enemies) {
+        if (e.hp <= 0) continue;
+        if (!this.scheduler.has(e.id) || this.scheduler.getNextTime(e.id) < syncTime) {
+          this.scheduler.add(e.id, syncTime + 0.5);
+        }
       }
       this.state.intents = {};
       if (this.state.settings.turnTimerSec > 0) {
         this.state.combatDeadline = Date.now() + this.state.settings.turnTimerSec * 1000;
       }
       this.addLog('⚔️ Tactical Combat initiated! Choose and confirm your actions.', 'combat');
+      this.recordDiagnostic('combat', 'Entered tactical combat mode');
+      this.populateBotCombatIntents();
     } else if (this.state.turnMode === 'exploration') {
+      if (prev === 'combat') {
+        for (const h of this.getAliveHeroes()) {
+          this.scheduler.add(h.id, this.state.time);
+        }
+        this.addLog('✅ Threat cleared — returning to exploration.', 'system');
+        this.recordDiagnostic('combat', 'Returned to exploration mode');
+      }
       this.state.intents = {};
       this.state.combatDeadline = null;
     }
+
+    this.state.eligibleHeroIds =
+      this.state.turnMode === 'combat'
+        ? this.getEligibleHeroIds()
+        : this.getAliveHeroes().map((h) => h.id);
   }
 
-  /** Check if a clear line of sight exists between two tiles (no solid walls/closed doors). */
-  private hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+  /** Pre-compute and lock in confirmed combat intents for all eligible bots and disconnected heroes. */
+  public populateBotCombatIntents(): boolean {
+    if (this.state.status !== 'playing' || this.state.turnMode !== 'combat') return false;
     const floor = this.getFloor();
-    const line = bresenhamLine(x0, y0, x1, y1);
-    for (let i = 1; i < line.length - 1; i++) {
-      const t = getTile(floor, line[i].x, line[i].y);
-      if (!t || isSolid(t.type) || t.type === TileType.DoorClosed || t.type === TileType.DoorLocked) {
-        return false;
-      }
-    }
-    return true;
-  }
+    const eligible = this.getEligibleHeroIds();
+    const reservedTiles = new Set<number>();
+    const claimedTargets = new Set<string>();
+    let added = false;
 
-  /** Choose the best single step toward (tx, ty) avoiding other living heroes. */
-  private stepToward(h: CoopHero, tx: number, ty: number, allowTargetOccupied = false): { dx: number; dy: number } | null {
-    const floor = this.getFloor();
-    const heroOccupied = new Set<number>();
-    for (const other of this.getAliveHeroes()) {
-      if (other.id !== h.id) {
-        heroOccupied.add(other.y * floor.width + other.x);
-      }
-    }
-    const path = findPath(floor, h.x, h.y, tx, ty, {
-      avoidHazards: true,
-      maxSteps: 40,
-      occupied: heroOccupied,
-      allowGoalOccupied: allowTargetOccupied,
-    });
-    if (path.length > 0) {
-      const next = path[0];
-      return { dx: Math.sign(next.x - h.x), dy: Math.sign(next.y - h.y) };
-    }
-    // Greedy fallback if A* is blocked by a narrow choke
-    let best: { dx: number; dy: number; dist: number } | null = null;
-    for (const { dx, dy } of DIRS_8) {
-      const nx = h.x + dx;
-      const ny = h.y + dy;
-      if (!inBounds(floor, nx, ny)) continue;
-      const t = getTile(floor, nx, ny);
-      if (!t || (!isPassable(t.type) && t.type !== TileType.DoorClosed)) continue;
-      if (heroOccupied.has(ny * floor.width + nx)) continue;
-      const d = Math.hypot(tx - nx, ty - ny);
-      if (!best || d < best.dist) best = { dx, dy, dist: d };
-    }
-    if (best && best.dist < Math.hypot(tx - h.x, ty - h.y)) {
-      return { dx: best.dx, dy: best.dy };
-    }
-    return null;
-  }
-
-  /** Smart AI decision for bot teammates and disconnected heroes: heal, revive, equip, fight, loot, or follow party. */
-  private computeBotDecision(h: CoopHero): { command: PlayerCommand; label: string; targetX?: number; targetY?: number } {
-    const floor = this.getFloor();
-
-    // 1. Heal if critically low HP
-    if (h.hp <= h.maxHp * 0.45) {
-      const healPot = h.inventory.find((i) => i.templateId === 'potion_healing');
-      if (healPot) {
-        return { command: { type: 'use_item', itemId: healPot.id }, label: 'Bot: Drink Healing' };
-      }
-      if (h.dewVial >= 3) {
-        return { command: { type: 'drink_dew' }, label: 'Bot: Drink Mist' };
+    // Reserve tiles already targeted by confirmed human intents so bots avoid colliding with them
+    for (const hid of eligible) {
+      const existing = this.state.intents[hid];
+      if (existing?.confirmed && existing.command.type === 'move' && existing.targetX !== undefined && existing.targetY !== undefined) {
+        reservedTiles.add(existing.targetY * floor.width + existing.targetX);
       }
     }
 
-    // 2. Revive downed teammate (adjacent immediately, or pathfind toward them)
-    const downedAlly = this.state.heroOrder
-      .map((id) => this.state.heroes[id])
-      .filter((a) => a && a.id !== h.id && a.downed && !a.dead)
-      .sort((a, b) => chebyshev(h.x, h.y, a.x, a.y) - chebyshev(h.x, h.y, b.x, b.y))[0];
-    if (downedAlly) {
-      const d = chebyshev(h.x, h.y, downedAlly.x, downedAlly.y);
-      if (d <= 1) {
-        return {
-          command: { type: 'revive', targetHeroId: downedAlly.id },
-          label: `Bot: Revive ${downedAlly.playerName}`,
-          targetX: downedAlly.x,
-          targetY: downedAlly.y,
-        };
-      }
-      if (d <= 10) {
-        const step = this.stepToward(h, downedAlly.x, downedAlly.y, true);
-        if (step) {
-          return {
-            command: { type: 'move', dx: step.dx, dy: step.dy },
-            label: `Bot: Rescue ${downedAlly.playerName}`,
-            targetX: h.x + step.dx,
-            targetY: h.y + step.dy,
-          };
-        }
-      }
-    }
+    for (const hid of eligible) {
+      const h = this.state.heroes[hid];
+      if (!h || h.dead || h.downed) continue;
+      if (!h.isBot && h.connected) continue;
+      if (this.state.intents[hid]?.confirmed) continue;
 
-    // 3. Auto-equip strictly better weapon or armor when out of immediate melee danger
-    const adjEnemies = floor.enemies
-      .filter((e) => e.hp > 0 && chebyshev(h.x, h.y, e.x, e.y) === 1)
-      .sort((a, b) => a.hp - b.hp);
-
-    if (adjEnemies.length === 0) {
-      const curWepScore = (h.equipment.weapon?.tier ?? 1) + (h.equipment.weapon?.level ?? 0);
-      const betterWep = h.inventory.find(
-        (i) =>
-          i.category === 'weapon' &&
-          !i.cursed &&
-          (i.strReq ?? 10) <= h.strength &&
-          (i.tier ?? 1) + i.level > curWepScore
-      );
-      if (betterWep && !h.equipment.weapon?.cursed) {
-        return { command: { type: 'equip_item', itemId: betterWep.id }, label: `Bot: Equip ${betterWep.name}` };
+      // Apply free progression (subclass/talents) before combat action
+      if (h.isBot) {
+        const freeCmd = pickBotFreeProgression(h);
+        if (freeCmd) this.executeFreeCommand(h, freeCmd);
       }
-      const curArmScore = (h.equipment.armor?.tier ?? 1) + (h.equipment.armor?.level ?? 0);
-      const betterArm = h.inventory.find(
-        (i) =>
-          i.category === 'armor' &&
-          !i.cursed &&
-          (i.strReq ?? 10) <= h.strength &&
-          (i.tier ?? 1) + i.level > curArmScore
-      );
-      if (betterArm && !h.equipment.armor?.cursed) {
-        return { command: { type: 'equip_item', itemId: betterArm.id }, label: `Bot: Equip ${betterArm.name}` };
-      }
-    }
 
-    // 4. Attack lowest-HP adjacent enemy
-    if (adjEnemies.length > 0) {
-      const target = adjEnemies[0];
-      return {
-        command: { type: 'move', dx: Math.sign(target.x - h.x), dy: Math.sign(target.y - h.y) },
-        label: `Bot: Attack ${target.name}`,
-        targetX: target.x,
-        targetY: target.y,
+      const decision = evaluateBotDecision({
+        state: this.state,
+        floor,
+        hero: h,
+        reservedTiles,
+        claimedTargets,
+      });
+
+      if (decision.command.type === 'move' && decision.targetX !== undefined && decision.targetY !== undefined) {
+        reservedTiles.add(decision.targetY * floor.width + decision.targetX);
+      }
+
+      this.state.intents[hid] = {
+        heroId: h.id,
+        command: decision.command,
+        confirmed: true,
+        label: decision.label,
+        targetX: decision.targetX,
+        targetY: decision.targetY,
+        submittedAt: Date.now(),
       };
+      this.recordDiagnostic('bot', `${h.playerName} queued ${decision.label}`, {
+        actorId: h.id,
+        accepted: true,
+        reason: decision.reason,
+      });
+      added = true;
     }
-
-    // 5. Find visible enemies within engagement range
-    const visibleEnemies = floor.enemies
-      .filter((e) => {
-        if (e.hp <= 0) return false;
-        const tile = getTile(floor, e.x, e.y);
-        return Boolean(tile?.visible);
-      })
-      .sort((a, b) => chebyshev(h.x, h.y, a.x, a.y) - chebyshev(h.x, h.y, b.x, b.y));
-
-    if (visibleEnemies.length > 0) {
-      const target = visibleEnemies[0];
-      const dist = chebyshev(h.x, h.y, target.x, target.y);
-
-      // Ranged zap (wand / mage staff / spirit bow) if clear LOS
-      if (dist >= 2 && dist <= 5 && this.hasLineOfSight(h.x, h.y, target.x, target.y)) {
-        const wand =
-          (h.equipment.weapon?.templateId === 'mages_staff' && (h.equipment.weapon.charges ?? 0) > 0
-            ? h.equipment.weapon
-            : null) ??
-          h.inventory.find(
-            (i) =>
-              (i.category === 'wand' && (i.charges ?? 0) > 0) ||
-              i.templateId === 'spirit_bow'
-          );
-        if (wand) {
-          return {
-            command: { type: 'zap_item', itemId: wand.id, tx: target.x, ty: target.y },
-            label: `Bot: Zap ${target.name}`,
-            targetX: target.x,
-            targetY: target.y,
-          };
-        }
-      }
-
-      // Close distance to visible enemy
-      if (this.state.turnMode === 'combat' || dist <= 7) {
-        const step = this.stepToward(h, target.x, target.y, true);
-        if (step) {
-          return {
-            command: { type: 'move', dx: step.dx, dy: step.dy },
-            label: `Bot: Advance on ${target.name}`,
-            targetX: h.x + step.dx,
-            targetY: h.y + step.dy,
-          };
-        }
-      }
-    }
-
-    // 6. Follow nearest living human ally (prefer non-bot connected heroes)
-    const humans = this.state.heroOrder
-      .map((id) => this.state.heroes[id])
-      .filter((a) => a && a.id !== h.id && !a.isBot && a.connected && !a.dead && !a.downed);
-    const leader =
-      humans[0] ??
-      this.state.heroOrder
-        .map((id) => this.state.heroes[id])
-        .find((a) => a && a.id !== h.id && !a.dead && !a.downed);
-
-    if (leader) {
-      const dist = chebyshev(h.x, h.y, leader.x, leader.y);
-      const followThreshold = leader.readyForStairs ? 1 : 2;
-      if (dist > followThreshold) {
-        const step = this.stepToward(h, leader.x, leader.y, false);
-        if (step) {
-          return {
-            command: { type: 'move', dx: step.dx, dy: step.dy },
-            label: 'Bot: Follow Party',
-            targetX: h.x + step.dx,
-            targetY: h.y + step.dy,
-          };
-        }
-      }
-    }
-
-    // 7. Pick up nearby floor loot within 2 tiles during exploration
-    if (this.state.turnMode === 'exploration') {
-      const nearItem = floor.groundItems.find(
-        (fi) =>
-          chebyshev(h.x, h.y, fi.x, fi.y) > 0 &&
-          chebyshev(h.x, h.y, fi.x, fi.y) <= 2 &&
-          (!leader || chebyshev(leader.x, leader.y, fi.x, fi.y) <= 3)
-      );
-      if (nearItem) {
-        const step = this.stepToward(h, nearItem.x, nearItem.y, false);
-        if (step) {
-          return {
-            command: { type: 'move', dx: step.dx, dy: step.dy },
-            label: 'Bot: Grab Loot',
-            targetX: h.x + step.dx,
-            targetY: h.y + step.dy,
-          };
-        }
-      }
-    }
-
-    return { command: { type: 'wait' }, label: 'Bot: Guard' };
+    return added;
   }
 
-  /** Smart fallback bot intent for bot teammates & disconnected heroes in combat. */
-  private computeDisconnectedBotIntent(h: CoopHero): ActionIntent {
-    const decision = this.computeBotDecision(h);
-    return {
-      heroId: h.id,
-      command: decision.command,
-      confirmed: true,
-      label: decision.label,
-      targetX: decision.targetX,
-      targetY: decision.targetY,
-      submittedAt: Date.now(),
-    };
-  }
-
-  /** Run 1 exploration turn for every living non-downed bot hero. */
-  private runExplorationBots(excludeHeroId?: string): void {
-    const depthBefore = this.state.currentDepth;
-    for (const hid of this.state.heroOrder) {
-      if (hid === excludeHeroId) continue;
-      if (this.state.status !== 'playing' || this.state.currentDepth !== depthBefore) break;
-      const bot = this.state.heroes[hid];
-      if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
-      const decision = this.computeBotDecision(bot);
-      const cost = this.executeTurnCommand(bot, decision.command);
-      this.scheduler.spend(bot.id, cost > 0 ? cost : 1);
-    }
+  private objectiveTargetKey(decision: ReturnType<typeof evaluateBotDecision>): string | undefined {
+    const obj = decision.objective;
+    if (!obj) return undefined;
+    if (obj.kind === 'enemy' && obj.targetId) return `enemy:${obj.targetId}`;
+    if (obj.kind === 'item' && obj.x !== undefined && obj.y !== undefined) return `item:${obj.x},${obj.y}`;
+    if (obj.kind === 'chest' && obj.x !== undefined && obj.y !== undefined) return `chest:${obj.x},${obj.y}`;
+    if (obj.kind === 'locked_door' && obj.x !== undefined && obj.y !== undefined) return `door:${obj.x},${obj.y}`;
+    if (obj.x !== undefined && obj.y !== undefined) return `tile:${obj.x},${obj.y}`;
+    return undefined;
   }
 
   /**
-   * Autonomous bot tick for when no living human can currently issue a command
-   * (e.g., all humans are downed and a bot is walking over to revive them, or only bots are eligible in combat).
+   * Run 1 exploration turn for every living non-downed bot hero.
+   * Returns `{ actedCount, meaningfulCount, actedHeroIds }`.
    */
-  public tickBots(): boolean {
-    if (this.state.status !== 'playing') return false;
-    const livingBots = this.getAliveHeroes().filter((h) => h.isBot);
-    if (livingBots.length === 0) return false;
+  private runExplorationBots(
+    excludeHeroId?: string,
+    opts: { skipIfAllWait?: boolean } = {}
+  ): { actedCount: number; meaningfulCount: number; actedHeroIds: Set<string> } {
+    const depthBefore = this.state.currentDepth;
+    const floor = this.getFloor();
+    const reservedTiles = new Set<number>();
+    const claimedTargets = new Set<string>();
+    const actedHeroIds = new Set<string>();
+    let actedCount = 0;
+    let meaningfulCount = 0;
 
-    const livingHumans = this.getAliveHeroes().filter((h) => !h.isBot && h.connected);
+    // Optional dry-check: when humans are idle, avoid advancing world time if all bots only want to wait/guard
+    if (opts.skipIfAllWait) {
+      let anyNonWait = false;
+      const previewReserved = new Set<number>();
+      const previewClaimed = new Set<string>();
+      for (const hid of this.state.heroOrder) {
+        if (hid === excludeHeroId) continue;
+        const bot = this.state.heroes[hid];
+        if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
+        const preview = evaluateBotDecision({
+          state: this.state,
+          floor,
+          hero: bot,
+          reservedTiles: previewReserved,
+          claimedTargets: previewClaimed,
+        });
+        if (preview.command.type !== 'wait') {
+          anyNonWait = true;
+          break;
+        }
+      }
+      if (!anyNonWait) {
+        return { actedCount: 0, meaningfulCount: 0, actedHeroIds };
+      }
+    }
+
+    for (const hid of this.state.heroOrder) {
+      if (hid === excludeHeroId) continue;
+      if (
+        this.state.status !== 'playing' ||
+        this.state.currentDepth !== depthBefore ||
+        this.state.turnMode === 'combat'
+      ) {
+        break;
+      }
+      const bot = this.state.heroes[hid];
+      if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
+
+      const freeCmd = pickBotFreeProgression(bot);
+      if (freeCmd) this.executeFreeCommand(bot, freeCmd);
+
+      let decision = evaluateBotDecision({
+        state: this.state,
+        floor: this.getFloor(),
+        hero: bot,
+        reservedTiles,
+        claimedTargets,
+      });
+
+      const prevX = bot.x;
+      const prevY = bot.y;
+      let cost = this.executeTurnCommand(bot, decision.command);
+      let targetKey = this.objectiveTargetKey(decision);
+
+      // Bounded recovery retry if chosen command was rejected by authoritative rules
+      if (cost <= 0) {
+        const rejectReason = this.lastRejectReason ?? 'Invalid action';
+        const rec = recordBotOutcome(bot, this.state.currentDepth, prevX, prevY, decision.command, false, targetKey);
+        this.recordDiagnostic('bot', `${bot.playerName} action rejected (${decision.command.type}): ${rejectReason}`, {
+          actorId: bot.id,
+          accepted: false,
+          reason: rec.reason ?? rejectReason,
+        });
+        decision = evaluateBotDecision({
+          state: this.state,
+          floor: this.getFloor(),
+          hero: bot,
+          reservedTiles,
+          claimedTargets,
+        });
+        targetKey = this.objectiveTargetKey(decision);
+        cost = this.executeTurnCommand(bot, decision.command);
+        if (cost <= 0) {
+          decision = {
+            command: { type: 'wait' },
+            label: 'Bot: Recover Wait',
+            mode: 'wait',
+            objective: { kind: 'wait', label: 'Recovering' },
+            destination: null,
+            reason: 'Fallback wait after retry rejection',
+          };
+          cost = 1;
+        }
+      }
+
+      const outcome = recordBotOutcome(bot, this.state.currentDepth, prevX, prevY, decision.command, true, targetKey);
+      if (outcome.unstuckTriggered) {
+        this.recordDiagnostic('bot', `${bot.playerName} stuck recovery: ${outcome.reason}`, {
+          actorId: bot.id,
+          accepted: true,
+          reason: outcome.reason,
+        });
+      }
+
+      if (decision.command.type !== 'wait') meaningfulCount++;
+      actedCount++;
+      actedHeroIds.add(bot.id);
+      reservedTiles.add(bot.y * this.getFloor().width + bot.x);
+      this.scheduler.spend(bot.id, cost > 0 ? cost : 1);
+
+      this.recordDiagnostic('bot', `${bot.playerName}: ${decision.label}`, {
+        actorId: bot.id,
+        accepted: true,
+        reason: decision.reason,
+      });
+
+      // Recompute FOV after each bot moves so newly revealed enemies immediately trigger Tactical Combat
+      this.recomputeAllFOV();
+      if (this.state.currentDepth === depthBefore && this.state.status === 'playing') {
+        this.updateTurnMode();
+      }
+    }
+
+    return { actedCount, meaningfulCount, actedHeroIds };
+  }
+
+  /**
+   * Authoritative bot heartbeat called by the server loop (and tests):
+   * - In combat: ensures all eligible bots/disconnected heroes have confirmed intents and resolves the round
+   *   automatically whenever no living connected human still needs to act.
+   * - In exploration: allows bots to explore, loot, rescue, and descend autonomously at a paced cadence
+   *   even when human players are idle, inspecting inventory, downed, or absent!
+   */
+  public tickBots(opts: { now?: number; force?: boolean; intervalMs?: number } = {}): boolean {
+    if (this.state.status !== 'playing') return false;
+    const now = opts.now ?? Date.now();
+    const alive = this.getAliveHeroes();
+    const livingBots = alive.filter((h) => h.isBot);
+    const disconnectedHumans = alive.filter((h) => !h.isBot && !h.connected);
+
     if (this.state.turnMode === 'combat') {
+      const populated = this.populateBotCombatIntents();
       const eligible = this.getEligibleHeroIds();
-      if (eligible.length > 0 && eligible.every((id) => Boolean(this.state.heroes[id]?.isBot || !this.state.heroes[id]?.connected))) {
+      if (
+        eligible.length > 0 &&
+        eligible.every((id) => Boolean(this.state.intents[id]?.confirmed))
+      ) {
         return this.tryResolveCombatRound();
+      }
+      if (populated) {
+        this.bumpRevision();
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+        return true;
       }
       return false;
     }
 
-    // In exploration, only auto-tick bots if there are no active (non-downed) connected humans
-    if (livingHumans.length > 0) return false;
-    this.runExplorationBots();
-    this.advanceEnemiesAndWorld();
+    if (livingBots.length === 0 && disconnectedHumans.length === 0) return false;
+    if (livingBots.length === 0) return false;
+
+    const livingHumans = alive.filter((h) => !h.isBot && h.connected);
+    const defaultInterval = livingHumans.length > 0 ? 700 : 350;
+    const intervalMs = opts.intervalMs ?? defaultInterval;
+    if (!opts.force && now - this.lastAutoBotTickAt < intervalMs) {
+      return false;
+    }
+
+    const res = this.runExplorationBots(undefined, { skipIfAllWait: livingHumans.length > 0 });
+    if (res.actedCount === 0) return false;
+
+    this.lastAutoBotTickAt = now;
+    this.advanceEnemiesAndWorld({
+      actingHeroIds: livingHumans.length > 0 ? res.actedHeroIds : undefined,
+      worldStep: 1,
+    });
     this.state.turnId += 1;
     this.recomputeAllFOV();
     this.updateTurnMode();
+    this.bumpRevision();
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -716,11 +794,28 @@ export class CoopEngine {
   public setPlayerConnected(heroId: string, connected: boolean): void {
     const h = this.state.heroes[heroId];
     if (!h) return;
+    const prev = h.connected;
     h.connected = connected;
-    if (!connected && this.state.turnMode === 'combat') {
-      this.state.intents[heroId] = this.computeDisconnectedBotIntent(h);
-      this.tryResolveCombatRound();
+    if (prev !== connected) {
+      this.recordDiagnostic('connection', `${h.playerName} ${connected ? 'connected' : 'disconnected'}`, {
+        actorId: heroId,
+        accepted: true,
+      });
     }
+    if (!connected && this.state.turnMode === 'combat') {
+      this.populateBotCombatIntents();
+      this.tryResolveCombatRound();
+    } else if (!connected && this.state.turnMode === 'exploration') {
+      this.checkPendingStairsTransition();
+    } else if (connected && this.state.turnMode === 'combat') {
+      // Allow reconnected human to override an auto-generated disconnected bot intent if round hasn't resolved yet
+      const existing = this.state.intents[heroId];
+      if (existing && existing.label.startsWith('Bot:')) {
+        delete this.state.intents[heroId];
+      }
+    }
+    this.bumpRevision();
+    this.syncMeta();
   }
 
   /**
@@ -731,21 +826,61 @@ export class CoopEngine {
   public handlePlayerCommand(
     heroId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number } = {}
-  ): { ok: boolean; error?: string; resolved: boolean } {
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; actionId?: string } = {}
+  ): { ok: boolean; error?: string; resolved: boolean; duplicate?: boolean } {
+    this.lastRejectReason = null;
+
+    if (opts.actionId) {
+      const seen = this.recentActionIds.get(heroId) ?? [];
+      if (seen.includes(opts.actionId)) {
+        this.recordDiagnostic('sync', `Deduplicated repeated action ${opts.actionId}`, {
+          actorId: heroId,
+          accepted: true,
+          reason: 'duplicate_action_id',
+        });
+        return { ok: true, resolved: false, duplicate: true };
+      }
+    }
+
     if (this.state.status !== 'playing') {
-      return { ok: false, error: 'Game is already over.', resolved: false };
+      const error = 'Game is already over.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
     const hero = this.state.heroes[heroId];
     if (!hero || hero.dead) {
-      return { ok: false, error: 'Hero cannot act.', resolved: false };
+      const error = 'Hero cannot act.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
     if (hero.downed) {
-      return { ok: false, error: 'You are downed! Wait for a teammate to revive you.', resolved: false };
+      const error = 'You are downed! Wait for a teammate to revive you.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
-    if (opts.expectedTurnId !== undefined && opts.expectedTurnId !== this.state.turnId) {
-      return { ok: false, error: 'Stale turn id.', resolved: false };
+    if (opts.expectedDepth !== undefined && opts.expectedDepth !== this.state.currentDepth) {
+      const error = 'Floor changed — action cancelled.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
+    // Enforce strict expectedTurnId only in Tactical Combat so concurrent exploration moves/bot ticks never fail spuriously
+    if (
+      this.state.turnMode === 'combat' &&
+      opts.expectedTurnId !== undefined &&
+      opts.expectedTurnId !== this.state.turnId
+    ) {
+      const error = 'Combat round already advanced — select your next action.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
+    }
+
+    const rememberAction = () => {
+      if (!opts.actionId) return;
+      const list = this.recentActionIds.get(heroId) ?? [];
+      list.push(opts.actionId);
+      if (list.length > MAX_RECENT_ACTIONS) list.shift();
+      this.recentActionIds.set(heroId, list);
+    };
 
     // Free non-turn actions (subclasses, talents, shop buy/sell, quest dialog, Floor-1 class switch) always execute immediately
     if (
@@ -758,20 +893,52 @@ export class CoopEngine {
       command.type === 'switch_class'
     ) {
       const ok = this.executeFreeCommand(hero, command);
-      this.syncMeta();
-      return { ok, resolved: ok };
+      if (ok) {
+        rememberAction();
+        this.bumpRevision();
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+      }
+      this.recordDiagnostic('command', `Free command ${command.type}`, {
+        actorId: heroId,
+        accepted: ok,
+        reason: ok ? undefined : this.lastRejectReason ?? 'Cannot perform that action right now.',
+      });
+      return { ok, error: ok ? undefined : this.lastRejectReason ?? 'Cannot perform that action right now.', resolved: ok };
     }
 
     if (this.state.turnMode === 'exploration') {
+      const depthBefore = this.state.currentDepth;
       const cost = this.executeTurnCommand(hero, command);
-      if (cost <= 0) return { ok: false, error: 'Invalid action.', resolved: false };
+      if (cost <= 0) {
+        const error = this.lastRejectReason ?? 'Invalid action.';
+        this.recordDiagnostic('command', `Rejected exploration ${command.type}`, {
+          actorId: heroId,
+          accepted: false,
+          reason: error,
+        });
+        return { ok: false, error, resolved: false };
+      }
+      rememberAction();
       this.scheduler.spend(hero.id, cost);
       this.recomputeAllFOV();
-      this.runExplorationBots(hero.id);
-      this.advanceEnemiesAndWorld();
+      const acting = new Set<string>([hero.id]);
+
+      if (this.state.currentDepth === depthBefore && this.state.status === 'playing') {
+        this.updateTurnMode();
+        if (this.state.turnMode === 'exploration') {
+          const botRes = this.runExplorationBots(hero.id);
+          botRes.actedHeroIds.forEach((id) => acting.add(id));
+          this.lastAutoBotTickAt = Date.now();
+        }
+        if (this.state.currentDepth === depthBefore && this.state.status === 'playing') {
+          this.advanceEnemiesAndWorld({ actingHeroIds: acting, worldStep: cost });
+        }
+      }
       this.state.turnId += 1;
       this.recomputeAllFOV();
       this.updateTurnMode();
+      this.bumpRevision();
       this.syncMeta();
       this.events.emit({ type: 'state_updated' });
       return { ok: true, resolved: true };
@@ -780,14 +947,24 @@ export class CoopEngine {
     // Tactical Combat Mode: check eligibility
     const eligible = this.getEligibleHeroIds();
     if (!eligible.includes(heroId)) {
-      return { ok: false, error: 'Not eligible to act this round (recovering from slower action).', resolved: false };
+      const error = 'Not eligible to act this round (recovering from slower action).';
+      this.recordDiagnostic('command', `Rejected combat ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
 
+    rememberAction();
     const intent = this.describeIntent(hero, command, opts.confirm ?? true);
     this.state.intents[heroId] = intent;
+    this.recordDiagnostic('combat', `${hero.playerName} ${intent.confirmed ? 'confirmed' : 'previewed'} ${intent.label}`, {
+      actorId: heroId,
+      accepted: true,
+    });
 
     const resolved = this.tryResolveCombatRound();
-    this.syncMeta();
+    if (!resolved) {
+      this.bumpRevision();
+      this.syncMeta();
+    }
     this.events.emit({ type: 'state_updated' });
     return { ok: true, resolved };
   }
@@ -795,6 +972,7 @@ export class CoopEngine {
   public forceResolveTimeout(): boolean {
     if (this.state.status !== 'playing' || this.state.turnMode !== 'combat') return false;
     const eligible = this.getEligibleHeroIds();
+    this.populateBotCombatIntents();
     for (const hid of eligible) {
       const existing = this.state.intents[hid];
       if (!existing || !existing.confirmed) {
@@ -807,6 +985,10 @@ export class CoopEngine {
           targetY: existing?.targetY,
           submittedAt: Date.now(),
         };
+        this.recordDiagnostic('combat', `Combat turn timer expired for ${hid}; auto-confirmed`, {
+          actorId: hid,
+          accepted: true,
+        });
       }
     }
     return this.tryResolveCombatRound();
@@ -816,11 +998,8 @@ export class CoopEngine {
     const eligible = this.getEligibleHeroIds();
     if (eligible.length === 0) return false;
 
+    this.populateBotCombatIntents();
     for (const hid of eligible) {
-      const h = this.state.heroes[hid];
-      if ((h.isBot || !h.connected) && !this.state.intents[hid]) {
-        this.state.intents[hid] = this.computeDisconnectedBotIntent(h);
-      }
       if (!this.state.intents[hid]?.confirmed) return false;
     }
 
@@ -832,22 +1011,116 @@ export class CoopEngine {
       return this.state.heroOrder.indexOf(a) - this.state.heroOrder.indexOf(b);
     });
 
+    const depthBefore = this.state.currentDepth;
+    const handled = new Set<string>();
+
+    // Atomic mutual position swap resolution when two adjacent heroes move into each other's tile simultaneously
+    for (let i = 0; i < ordered.length; i++) {
+      const idA = ordered[i];
+      if (handled.has(idA)) continue;
+      const heroA = this.state.heroes[idA];
+      const intentA = this.state.intents[idA];
+      if (!heroA || heroA.dead || heroA.downed || hasStatus(heroA.statuses, 'paralysis') || intentA?.command.type !== 'move') continue;
+      const ax = heroA.x + Math.sign(intentA.command.dx);
+      const ay = heroA.y + Math.sign(intentA.command.dy);
+
+      for (let j = i + 1; j < ordered.length; j++) {
+        const idB = ordered[j];
+        if (handled.has(idB)) continue;
+        const heroB = this.state.heroes[idB];
+        const intentB = this.state.intents[idB];
+        if (!heroB || heroB.dead || heroB.downed || hasStatus(heroB.statuses, 'paralysis') || intentB?.command.type !== 'move') continue;
+        const bx = heroB.x + Math.sign(intentB.command.dx);
+        const by = heroB.y + Math.sign(intentB.command.dy);
+
+        if (ax === heroB.x && ay === heroB.y && bx === heroA.x && by === heroA.y) {
+          const oldAx = heroA.x;
+          const oldAy = heroA.y;
+          heroA.x = heroB.x;
+          heroA.y = heroB.y;
+          heroB.x = oldAx;
+          heroB.y = oldAy;
+          heroA.readyForStairs = false;
+          heroB.readyForStairs = false;
+          this.events.emit({ type: 'actor_moved', actorId: heroA.id, fromX: oldAx, fromY: oldAy, toX: heroA.x, toY: heroA.y });
+          this.events.emit({ type: 'actor_moved', actorId: heroB.id, fromX: heroA.x, fromY: heroA.y, toX: heroB.x, toY: heroB.y });
+          this.scheduler.spend(heroA.id, getHeroMoveDelay(heroA));
+          this.scheduler.spend(heroB.id, getHeroMoveDelay(heroB));
+          handled.add(idA);
+          handled.add(idB);
+          this.recordDiagnostic('combat', `${heroA.playerName} and ${heroB.playerName} swapped positions`, { accepted: true });
+          break;
+        }
+      }
+    }
+
     for (const hid of ordered) {
+      if (handled.has(hid)) continue;
+      if (this.state.status !== 'playing' || this.state.currentDepth !== depthBefore) break;
       const hero = this.state.heroes[hid];
       if (!hero || hero.dead || hero.downed) continue;
       const intent = this.state.intents[hid];
-      const cost = this.executeTurnCommand(hero, intent.command);
+      const prevX = hero.x;
+      const prevY = hero.y;
+      this.lastRejectReason = null;
+      let cost = this.executeTurnCommand(hero, intent.command);
+
+      // If an action became invalid mid-round (e.g., teammate killed target first), recover deterministically
+      if (cost <= 0) {
+        const rejectReason = this.lastRejectReason ?? 'target no longer valid';
+        if (hero.isBot || !hero.connected) {
+          recordBotOutcome(hero, this.state.currentDepth, prevX, prevY, intent.command, false);
+          const fallback = evaluateBotDecision({
+            state: this.state,
+            floor: this.getFloor(),
+            hero,
+          });
+          cost = this.executeTurnCommand(hero, fallback.command);
+          if (cost > 0) {
+            recordBotOutcome(hero, this.state.currentDepth, prevX, prevY, fallback.command, true);
+            this.recordDiagnostic('combat', `${hero.playerName} adapted mid-round to ${fallback.label}`, {
+              actorId: hero.id,
+              accepted: true,
+              reason: `Original (${intent.label}) invalid: ${rejectReason}`,
+            });
+          } else {
+            cost = 1;
+            this.recordDiagnostic('combat', `${hero.playerName} waited after fallback failed`, {
+              actorId: hero.id,
+              accepted: true,
+              reason: rejectReason,
+            });
+          }
+        } else {
+          this.addLog(`${hero.playerName}'s action (${intent.label}) could no longer resolve — waited instead.`, 'info');
+          this.recordDiagnostic('combat', `${hero.playerName} combat fallback to wait`, {
+            actorId: hero.id,
+            accepted: true,
+            reason: rejectReason,
+          });
+          cost = 1;
+        }
+      } else if (hero.isBot) {
+        recordBotOutcome(hero, this.state.currentDepth, prevX, prevY, intent.command, true);
+      }
+
       this.scheduler.spend(hero.id, cost > 0 ? cost : 1);
     }
 
     this.state.intents = {};
-    this.advanceEnemiesAndWorld();
+    if (this.state.status === 'playing' && this.state.currentDepth === depthBefore) {
+      this.advanceEnemiesAndWorld();
+    }
     this.state.turnId += 1;
     this.recomputeAllFOV();
     this.updateTurnMode();
-    if (this.state.turnMode === 'combat' && this.state.settings.turnTimerSec > 0) {
-      this.state.combatDeadline = Date.now() + this.state.settings.turnTimerSec * 1000;
+    if (this.state.turnMode === 'combat') {
+      if (this.state.settings.turnTimerSec > 0) {
+        this.state.combatDeadline = Date.now() + this.state.settings.turnTimerSec * 1000;
+      }
+      this.populateBotCombatIntents();
     }
+    this.bumpRevision();
     this.syncMeta();
     return true;
   }
@@ -861,7 +1134,14 @@ export class CoopEngine {
       targetX = hero.x + cmd.dx;
       targetY = hero.y + cmd.dy;
       const e = this.getEnemyAt(targetX, targetY);
-      label = e ? `Attack ${e.name}` : `Move (${targetX},${targetY})`;
+      const a = this.getHeroAt(targetX, targetY, hero.id);
+      label = e
+        ? `Attack ${e.name}`
+        : a
+          ? a.downed
+            ? `Revive ${a.playerName}`
+            : `Swap with ${a.playerName}`
+          : `Move (${targetX},${targetY})`;
     } else if (cmd.type === 'wait') {
       label = 'Wait';
     } else if (cmd.type === 'search') {
@@ -1032,24 +1312,93 @@ export class CoopEngine {
         const nx = hero.x + dx;
         const ny = hero.y + dy;
         const cell = getTile(floor, nx, ny);
-        if (!cell) return 0;
+        if (!cell) {
+          this.lastRejectReason = 'Out of dungeon bounds.';
+          return 0;
+        }
 
-        // 1. Enemy on target tile -> Melee Attack!
+        // 1. Enemy on target tile -> Melee Attack (or swap with movable allied summon)
         const enemy = this.getEnemyAt(nx, ny);
         if (enemy) {
+          if (enemy.isAlly) {
+            if (enemy.kind !== 'arcane_ward') {
+              const ox = hero.x;
+              const oy = hero.y;
+              hero.x = nx;
+              hero.y = ny;
+              enemy.x = ox;
+              enemy.y = oy;
+              this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
+              this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: nx, fromY: ny, toX: ox, toY: oy });
+              return getHeroMoveDelay(hero);
+            }
+            this.lastRejectReason = 'Allied Arcane Ward occupies that tile.';
+            return 0;
+          }
           this.heroAttackEnemy(hero, enemy);
           return getHeroAttackDelay(hero);
         }
 
-        // 2. Teammate on target tile -> Movement conflict resolution (safe wait/revive if downed!)
+        const lev = hasStatus(hero.statuses, 'levitation');
+        if (dx !== 0 && dy !== 0) {
+          const a1 = getTile(floor, hero.x + dx, hero.y);
+          const a2 = getTile(floor, hero.x, hero.y + dy);
+          if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) {
+            this.lastRejectReason = 'Cannot cut diagonally past a wall.';
+            return 0;
+          }
+        }
+
+        // 2. Teammate on target tile -> Revive if downed, deterministic corridor swap in exploration, or yield in combat
         const ally = this.getHeroAt(nx, ny, hero.id);
         if (ally) {
           if (ally.downed) {
             this.reviveTeammate(hero, ally);
             return 1;
           }
-          // Movement conflict: yield safely instead of overlapping
-          return this.state.turnMode === 'combat' ? 1 : 0;
+          // Allow swap when:
+          // - Human bumps any living bot (in BOTH exploration AND combat so a bot can never trap a human in a doorway!)
+          // - Human bumps any living teammate in exploration
+          // - Bot bumps another bot/disconnected hero in exploration
+          // Bots never yank a connected human player backward out of their chosen tile.
+          const humanPushingBot = !hero.isBot && Boolean(ally.isBot || !ally.connected);
+          const explorationSwap = this.state.turnMode === 'exploration' && (!hero.isBot || Boolean(ally.isBot || !ally.connected));
+          if (
+            (humanPushingBot || explorationSwap) &&
+            !hasStatus(hero.statuses, 'rooted') &&
+            !hasStatus(ally.statuses, 'rooted') &&
+            !hasStatus(ally.statuses, 'paralysis')
+          ) {
+            const originCell = getTile(floor, hero.x, hero.y);
+            const allyLev = hasStatus(ally.statuses, 'levitation');
+            if (originCell && isPassable(cell.type, lev) && isPassable(originCell.type, allyLev)) {
+              const ox = hero.x;
+              const oy = hero.y;
+              hero.x = nx;
+              hero.y = ny;
+              ally.x = ox;
+              ally.y = oy;
+              hero.readyForStairs = false;
+              ally.readyForStairs = false;
+              this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
+              this.events.emit({ type: 'actor_moved', actorId: ally.id, fromX: nx, fromY: ny, toX: ox, toY: oy });
+              this.pickupItemsAt(hero, nx, ny);
+              this.recordDiagnostic('command', `${hero.playerName} swapped positions with ${ally.playerName}`, {
+                actorId: hero.id,
+                accepted: true,
+              });
+              return getHeroMoveDelay(hero);
+            }
+          }
+          if (this.state.turnMode === 'combat') {
+            this.recordDiagnostic('combat', `${hero.playerName} yielded tile (${nx},${ny}) to ${ally.playerName}`, {
+              actorId: hero.id,
+              accepted: true,
+            });
+            return 1;
+          }
+          this.lastRejectReason = `${ally.playerName} occupies that tile.`;
+          return 0;
         }
 
         // 3. Locked door -> shared Iron Key
@@ -1062,10 +1411,14 @@ export class CoopEngine {
             this.addLog(`${hero.playerName} unlocked the iron door (shared key).`, 'positive');
             return 1;
           }
+          this.lastRejectReason = 'Door is locked — find an Iron Key on this floor.';
           return 0;
         }
 
-        if (cell.type === TileType.BossExitLocked) return 0;
+        if (cell.type === TileType.BossExitLocked) {
+          this.lastRejectReason = 'Defeat the floor boss to unseal this door.';
+          return 0;
+        }
 
         // 4. Chest
         const chest = floor.chests.find((c) => !c.opened && c.x === nx && c.y === ny);
@@ -1078,12 +1431,13 @@ export class CoopEngine {
           return 1;
         }
 
-        const lev = hasStatus(hero.statuses, 'levitation');
-        if (!isPassable(cell.type, lev)) return 0;
-        if (dx !== 0 && dy !== 0) {
-          const a1 = getTile(floor, hero.x + dx, hero.y);
-          const a2 = getTile(floor, hero.x, hero.y + dy);
-          if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) return 0;
+        if (hasStatus(hero.statuses, 'rooted')) {
+          this.lastRejectReason = 'You are rooted in place!';
+          return 0;
+        }
+        if (!isPassable(cell.type, lev)) {
+          this.lastRejectReason = 'Path is blocked.';
+          return 0;
         }
 
         const ox = hero.x;
@@ -1118,6 +1472,8 @@ export class CoopEngine {
           removeStatus(hero.statuses, 'corrosion');
           removeStatus(hero.statuses, 'burning');
         }
+        // If another teammate was already waiting at the stairs and our arrival completes party gathering, descend cleanly!
+        this.checkPendingStairsTransition();
         return getHeroMoveDelay(hero);
       }
 
@@ -1152,17 +1508,32 @@ export class CoopEngine {
 
       case 'stairs': {
         const cell = getTile(floor, hero.x, hero.y);
-        if (!cell || (cell.type !== TileType.StairsDown && cell.type !== TileType.StairsUp)) return 0;
+        if (!cell || (cell.type !== TileType.StairsDown && cell.type !== TileType.StairsUp)) {
+          this.lastRejectReason = 'Stand on the stairs to ascend or descend.';
+          return 0;
+        }
+        if (cell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated) {
+          this.lastRejectReason = 'Defeat the floor boss before descending!';
+          return 0;
+        }
         hero.readyForStairs = true;
         // standing on the red stairs is a vote for the perilous way down (#2589 item 6)
         hero.stairsChoice =
           floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y ? 'perilous' : 'calm';
         const alive = this.getAliveHeroes();
+        // Bots and disconnected players never indefinitely block descent
         const allNear = alive.every(
-          (h) => h.isBot || h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
+          (h) => h.isBot || !h.connected || h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
         );
         if (!allNear) {
-          this.addLog(`${hero.playerName} is waiting at the stairs for the party to gather.`, 'system');
+          const waitingFor = alive
+            .filter((h) => !h.isBot && h.connected && !h.readyForStairs && chebyshev(h.x, h.y, hero.x, hero.y) > 2)
+            .map((h) => h.playerName);
+          this.addLog(`${hero.playerName} is waiting at the stairs for ${waitingFor.join(', ')}.`, 'system');
+          this.recordDiagnostic('stairs', `${hero.playerName} ready at stairs; waiting for ${waitingFor.join(', ')}`, {
+            actorId: hero.id,
+            accepted: true,
+          });
           return 1;
         }
         this.transitionPartyStairs(cell.type === TileType.StairsDown ? 'down' : 'up');
@@ -1541,6 +1912,27 @@ export class CoopEngine {
     this.addLog(`💖 ${helper.playerName} revived ${ally.playerName}!`, 'positive');
   }
 
+  /** If a hero already confirmed stairs readiness and all living connected teammates have now gathered nearby, transition cleanly. */
+  private checkPendingStairsTransition(): boolean {
+    if (this.state.status !== 'playing' || this.state.turnMode !== 'exploration') return false;
+    const floor = this.getFloor();
+    const alive = this.getAliveHeroes();
+    const waiter = alive.find((h) => {
+      if (!h.readyForStairs) return false;
+      const c = getTile(floor, h.x, h.y);
+      return Boolean(c && (c.type === TileType.StairsDown || c.type === TileType.StairsUp));
+    });
+    if (!waiter) return false;
+    const waiterCell = getTile(floor, waiter.x, waiter.y)!;
+    if (waiterCell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated) return false;
+    const allNear = alive.every(
+      (h) => h.isBot || !h.connected || h.readyForStairs || chebyshev(h.x, h.y, waiter.x, waiter.y) <= 2
+    );
+    if (!allNear) return false;
+    this.transitionPartyStairs(waiterCell.type === TileType.StairsDown ? 'down' : 'up');
+    return true;
+  }
+
   private transitionPartyStairs(dir: 'down' | 'up'): void {
     const floor = this.getFloor();
     const partySize = this.state.heroOrder.length;
@@ -1596,11 +1988,16 @@ export class CoopEngine {
           h.y = sp.y;
           h.readyForStairs = false;
           h.deepestFloor = Math.max(h.deepestFloor, nextDepth);
+          if (h.isBot) h.botState = createInitialBotState(nextDepth);
         }
       });
+      this.state.intents = {};
+      this.state.combatDeadline = null;
       this.initSchedulerForFloor(nextFloor);
+      this.recomputeAllFOV();
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
       this.addLog(`⬇️ The party descended to ${rMeta.name} — Floor ${nextDepth}.`, 'system');
+      this.recordDiagnostic('stairs', `Party descended to Floor ${nextDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
     } else {
       if (floor.depth <= 1) {
@@ -1621,9 +2018,14 @@ export class CoopEngine {
           h.x = sp.x;
           h.y = sp.y;
           h.readyForStairs = false;
+          if (h.isBot) h.botState = createInitialBotState(prevDepth);
         }
       });
+      this.state.intents = {};
+      this.state.combatDeadline = null;
       this.initSchedulerForFloor(prevFloor);
+      this.recomputeAllFOV();
+      this.recordDiagnostic('stairs', `Party ascended to Floor ${prevDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: prevDepth });
     }
   }
@@ -1876,10 +2278,14 @@ export class CoopEngine {
         h.y = sp.y;
         h.readyForStairs = false;
         h.deepestFloor = Math.max(h.deepestFloor, depth);
+        if (h.isBot) h.botState = createInitialBotState(depth);
       }
     });
+    this.state.intents = {};
+    this.state.combatDeadline = null;
     this.initSchedulerForFloor(f);
     this.recomputeAllFOV();
+    this.updateTurnMode();
     this.addLog(`⚔️ Boss ${stage + 1} of 5: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
     this.events.emit({ type: 'floor_changed', depth });
     this.events.emit({ type: 'state_updated' });
@@ -1913,15 +2319,29 @@ export class CoopEngine {
     }
   }
 
-  private advanceEnemiesAndWorld(): void {
+  private advanceEnemiesAndWorld(opts: { actingHeroIds?: Set<string>; worldStep?: number } = {}): void {
     const floor = this.getFloor();
     const alive = this.getAliveHeroes();
     if (alive.length === 0) return;
 
-    let minHeroTime = Infinity;
-    for (const h of alive) {
-      const t = this.scheduler.getNextTime(h.id);
-      if (t < minHeroTime) minHeroTime = t;
+    let targetTime: number;
+    if (this.state.turnMode === 'exploration') {
+      // Single authoritative world clock in exploration: advance by step cost and sync idle heroes
+      // so an idle teammate never freezes enemy/environment time or causes a combat-entry burst!
+      const step = Math.max(0.5, Math.min(2, opts.worldStep ?? 1));
+      targetTime = Math.round((this.state.time + step) * 10000) / 10000;
+      for (const h of alive) {
+        if (this.scheduler.getNextTime(h.id) < targetTime) {
+          this.scheduler.add(h.id, targetTime);
+        }
+      }
+    } else {
+      let minHeroTime = Infinity;
+      for (const h of alive) {
+        const t = this.scheduler.getNextTime(h.id);
+        if (t < minHeroTime) minHeroTime = t;
+      }
+      targetTime = minHeroTime;
     }
 
     const prevInt = Math.floor(this.state.time);
@@ -1930,7 +2350,7 @@ export class CoopEngine {
     while (this.state.status === 'playing' && safety < 250) {
       safety++;
       const next = this.scheduler.peekNext();
-      if (!next || next.nextTime > minHeroTime + 1e-6) break;
+      if (!next || next.nextTime > targetTime + 1e-6) break;
       if (this.state.heroes[next.actorId]) break;
 
       this.state.time = next.nextTime;
@@ -1954,16 +2374,16 @@ export class CoopEngine {
       this.scheduler.spend(enemy.id, res.timeSpent);
     }
 
-    this.state.time = Math.max(this.state.time, minHeroTime);
+    this.state.time = Math.max(this.state.time, targetTime);
     const newInt = Math.floor(this.state.time);
     const fullTurns = Math.max(0, newInt - prevInt);
 
     for (let t = 0; t < fullTurns && this.state.status === 'playing'; t++) {
-      this.tickPartyAndEnvironment();
+      this.tickPartyAndEnvironment(prevInt + t + 1, opts.actingHeroIds);
     }
   }
 
-  private tickPartyAndEnvironment(): void {
+  private tickPartyAndEnvironment(worldTurn: number, actingHeroIds?: Set<string>): void {
     const floor = this.getFloor();
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
@@ -1988,13 +2408,19 @@ export class CoopEngine {
       if (tick.damage > 0) this.damageHero(h, tick.damage, tick.damageSource);
       if (h.downed || h.dead) continue;
 
-      h.hunger = Math.min(450, h.hunger + 1);
-      if (h.hunger >= 450 && this.state.turnId % 10 === 0) {
+      // Only tick hunger for heroes who acted during exploration (prevents starving an idle human in menus),
+      // and always tick hunger during combat or full-party world ticks.
+      const shouldTickHunger = !actingHeroIds || actingHeroIds.has(h.id);
+      if (shouldTickHunger) {
+        h.hunger = Math.min(450, h.hunger + 1);
+      }
+      if (h.hunger >= 450 && worldTurn % 10 === 0) {
         this.damageHero(h, 1, 'starvation');
-      } else if (h.hunger < 450 && h.hp < h.maxHp && this.state.turnId % 10 === 0) {
+      } else if (h.hunger < 450 && h.hp < h.maxHp && worldTurn % 10 === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
       }
 
+      // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
         h.shieldRegenAccum++;
         if (h.shieldRegenAccum >= 12) {
@@ -2002,11 +2428,67 @@ export class CoopEngine {
           h.shield = Math.min(h.maxShield, h.shield + 1);
         }
       }
+
+      // Passive recharge for Wands, Rune Rod, Smokeweave Mantle, Ember Psalter, and Bladedancer Weapon Charges
+      const rechargeable: Item[] = [
+        ...(h.equipment.weapon?.maxCharges ? [h.equipment.weapon] : []),
+        ...h.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
+      ];
+      const energyRing = h.equipment.ring?.templateId === 'ring_energy' ? h.equipment.ring : null;
+      const rechargeSpeed = energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0;
+      for (const rItem of rechargeable) {
+        if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
+          rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
+          const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
+          if (rItem.chargeAccum >= rate) {
+            rItem.chargeAccum = 0;
+            rItem.charges = (rItem.charges ?? 0) + 1;
+          }
+        }
+      }
+      if (h.weaponCharges < h.maxWeaponCharges) {
+        h.weaponChargeAccum += 1;
+        const rate = h.subclass === 'champion' ? 6 : h.heroClass === 'duelist' ? 8 : 10;
+        if (h.weaponChargeAccum >= rate) {
+          h.weaponChargeAccum = 0;
+          h.weaponCharges += 1;
+        }
+      }
     }
 
-    const lead = this.getAliveHeroes()[0];
+    const alive = this.getAliveHeroes();
+    const lead = alive[0];
     if (lead) {
       tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));
+      // Apply tile hazards (fire, lava, toxic gas) to all OTHER living party members too!
+      for (let i = 1; i < alive.length && this.state.status === 'playing'; i++) {
+        const mate = alive[i];
+        if (mate.dead || mate.downed) continue;
+        const cell = getTile(floor, mate.x, mate.y);
+        if (!cell) continue;
+        const hasBrimstone = mate.equipment.armor?.glyph === 'brimstone';
+        const fireproof = getArmorTrait(mate.equipment.armor) === 'fireproof';
+        const isLev = hasStatus(mate.statuses, 'levitation');
+        if (cell.fire > 0) {
+          if (hasBrimstone) {
+            mate.shield = Math.min(Math.max(mate.maxShield, 6), mate.shield + 1);
+          } else if (!fireproof && !hasStatus(mate.statuses, 'burning')) {
+            applyStatus(mate.statuses, 'burning', 4, 2, 'fire');
+            this.events.emit({ type: 'status_applied', targetId: mate.id, kind: 'burning', x: mate.x, y: mate.y });
+          }
+        }
+        if (cell.type === TileType.Lava && !isLev && !hasBrimstone) {
+          const lavaDmg = Math.max(3, Math.round(floor.depth * 0.35));
+          this.damageHero(mate, fireproof ? Math.ceil(lavaDmg / 2) : lavaDmg, 'molten lava');
+          if (!fireproof && !hasStatus(mate.statuses, 'burning')) {
+            applyStatus(mate.statuses, 'burning', 4, 2, 'lava');
+          }
+        }
+        if (cell.toxicGas > 0.8 && !hasStatus(mate.statuses, 'magic_immunity')) {
+          const dmg = Math.max(1, Math.round(1 + floor.depth * 0.4));
+          this.damageHero(mate, dmg, 'toxic gas');
+        }
+      }
     }
   }
 
@@ -2031,6 +2513,7 @@ export class CoopEngine {
             }
           }
           this.addItemToHero(recipient, gi.item);
+          this.events.emit({ type: 'item_pickup', x, y, itemName: gi.item.name });
           this.addLog(`${recipient.playerName} received ${gi.item.name}.`, 'loot');
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
@@ -2138,6 +2621,10 @@ export class CoopEngine {
   private syncMeta(): void {
     this.state.rngState = this.rng.getState();
     this.state.scheduler = this.scheduler.exportState();
+    this.state.eligibleHeroIds =
+      this.state.turnMode === 'combat'
+        ? this.getEligibleHeroIds()
+        : this.getAliveHeroes().map((h) => h.id);
     const totalKills = this.state.heroOrder.reduce((s, id) => s + (this.state.heroes[id]?.kills ?? 0), 0);
     const maxLvl = Math.max(1, ...this.state.heroOrder.map((id) => this.state.heroes[id]?.level ?? 1));
     this.state.score =

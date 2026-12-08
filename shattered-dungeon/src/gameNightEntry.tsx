@@ -7,6 +7,8 @@ interface KitFit {
   stop(): void;
 }
 
+declare const Kit: { fit?: (stage: HTMLElement, o?: Record<string, unknown>) => KitFit } | undefined;
+
 interface GameNightWindow extends Window {
   UI?: Record<string, unknown>;
   Kit?: { fit?: (stage: HTMLElement, o?: Record<string, unknown>) => KitFit };
@@ -33,6 +35,7 @@ interface GameNightCtx {
   readOnly?: boolean;
   act?: (type: string, extra?: Record<string, unknown>) => Promise<unknown>;
   quiet?: (p: Promise<unknown>) => void;
+  showOver?: () => void;
 }
 
 const w = window as GameNightWindow;
@@ -46,6 +49,8 @@ function registerGameNightUI() {
   w.UI = w.UI || {};
   w.UI.shattered = {
     keepTip: true,
+    focus: true,
+    deferOver: true,
     turnText(S: GameNightState) {
       const sh = S.shattered;
       const myProg = S.me?.id ? sh?.progress?.[S.me.id] : null;
@@ -58,6 +63,7 @@ function registerGameNightUI() {
     },
     mount(main: HTMLElement) {
       main.innerHTML = '';
+      document.body.classList.add('shattered-active');
       const host = document.createElement('div');
       host.style.width = '100%';
       // Fill the arena (#2586, #2587): the shell's Kit.fit sizes the box down to the window's bottom (or the phone
@@ -65,7 +71,9 @@ function registerGameNightUI() {
       host.style.height = '100%';
       main.appendChild(host);
       fitter?.stop();
-      fitter = w.Kit?.fit ? w.Kit.fit(host, { fill: true, min: 300, maxAspect: 4, root: host, gap: 4 }) : null;
+      const kit = typeof Kit !== 'undefined' ? Kit : w.Kit;
+      fitter = kit?.fit ? kit.fit(host, { fill: true, min: 260, maxAspect: 4, root: host, gap: 0, below: 0 }) : null;
+      requestAnimationFrame(() => fitter?.refit());
       reactRoot = createRoot(host);
       mountKey = '';
     },
@@ -134,10 +142,18 @@ function registerGameNightUI() {
           onFinishRun={(summary) => {
             sendAct('finish', summary);
           }}
+          onOpenRoomResults={
+            typeof ctx?.showOver === 'function'
+              ? () => {
+                  ctx.showOver?.();
+                }
+              : undefined
+          }
         />
       );
     },
     unmount() {
+      document.body.classList.remove('shattered-active');
       if (reactRoot) {
         reactRoot.unmount();
         reactRoot = null;

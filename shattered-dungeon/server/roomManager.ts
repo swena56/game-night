@@ -387,6 +387,16 @@ export class CoopRoomManager {
     p.ready = ready;
   }
 
+  public makeStatePacket(room: ManagedRoom): ServerStatePacket {
+    const eng = room.engine!;
+    return {
+      turnId: eng.state.turnId,
+      stateRevision: eng.state.stateRevision,
+      state: eng.exportState(),
+      events: eng.drainEvents(),
+    };
+  }
+
   public startGame(room: ManagedRoom, playerId: string, resumeSaved = false): ServerStatePacket {
     if (room.hostId !== playerId) throw new Error('Only the host can start the dungeon.');
 
@@ -395,11 +405,7 @@ export class CoopRoomManager {
       if (saved) {
         room.engine = CoopEngine.fromState(saved);
         room.phase = 'playing';
-        return {
-          turnId: room.engine.state.turnId,
-          state: room.engine.exportState(),
-          events: room.engine.drainEvents(),
-        };
+        return this.makeStatePacket(room);
       }
     }
 
@@ -420,11 +426,7 @@ export class CoopRoomManager {
     room.phase = 'playing';
     this.persistCampaign(room);
 
-    return {
-      turnId: room.engine.state.turnId,
-      state: room.engine.exportState(),
-      events: room.engine.drainEvents(),
-    };
+    return this.makeStatePacket(room);
   }
 
   public addBot(room: ManagedRoom, hostId: string, heroClass?: HeroClass): LobbyPlayer | null {
@@ -628,11 +630,7 @@ export class CoopRoomManager {
     this.persistCampaign(room);
     return {
       room,
-      packet: {
-        turnId: room.engine!.state.turnId,
-        state: room.engine!.exportState(),
-        events: room.engine!.drainEvents(),
-      },
+      packet: this.makeStatePacket(room),
     };
   }
 
@@ -640,8 +638,8 @@ export class CoopRoomManager {
     room: ManagedRoom,
     playerId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number } = {}
-  ): { ok: boolean; error?: string; packet?: ServerStatePacket } {
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; actionId?: string } = {}
+  ): { ok: boolean; error?: string; packet?: ServerStatePacket; duplicate?: boolean } {
     if (!room.engine || room.phase !== 'playing') {
       return { ok: false, error: 'Game is not running.' };
     }
@@ -652,6 +650,7 @@ export class CoopRoomManager {
 
     const res = room.engine.handlePlayerCommand(playerId, command, opts);
     if (!res.ok) return { ok: false, error: res.error };
+    if (res.duplicate) return { ok: true, duplicate: true };
 
     this.touch(room);
     if (room.engine.state.status !== 'playing') {
@@ -663,11 +662,7 @@ export class CoopRoomManager {
 
     return {
       ok: true,
-      packet: {
-        turnId: room.engine.state.turnId,
-        state: room.engine.exportState(),
-        events: room.engine.drainEvents(),
-      },
+      packet: this.makeStatePacket(room),
     };
   }
 
@@ -703,8 +698,7 @@ export class CoopRoomManager {
     return msg;
   }
 
-  public tickTurnTimers(): { room: ManagedRoom; packet: ServerStatePacket }[] {
-    const now = Date.now();
+  public tickTurnTimers(now = Date.now()): { room: ManagedRoom; packet: ServerStatePacket }[] {
     const resolved: { room: ManagedRoom; packet: ServerStatePacket }[] = [];
     for (const room of this.rooms.values()) {
       if (room.phase !== 'playing' || !room.engine) continue;
@@ -712,7 +706,7 @@ export class CoopRoomManager {
       let changed = false;
       if (st.turnMode === 'combat' && st.combatDeadline !== null && now >= st.combatDeadline) {
         if (room.engine.forceResolveTimeout()) changed = true;
-      } else if (room.engine.tickBots()) {
+      } else if (room.engine.tickBots({ now })) {
         changed = true;
       }
       if (changed) {
@@ -724,11 +718,7 @@ export class CoopRoomManager {
         }
         resolved.push({
           room,
-          packet: {
-            turnId: room.engine.state.turnId,
-            state: room.engine.exportState(),
-            events: room.engine.drainEvents(),
-          },
+          packet: this.makeStatePacket(room),
         });
       }
     }

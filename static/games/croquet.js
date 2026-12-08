@@ -5,6 +5,28 @@ UI.croquet = (() => {
   const BALL_R = 0.046;
   const CAM_MODES = ['shot', 'overview', 'tactical', 'follow', 'free'];
   const CAM_LABELS = { shot: 'Shot', overview: 'Overview', tactical: 'Tactical', follow: 'Follow', free: 'Free' };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // Charge meter → mallet power. The meter sweeps evenly; power rises slowly at first so
+  // delicate approach and hoop-running taps (10–25%) get most of the meter's travel.
+  const meterToPower = (m) => 0.05 + 0.95 * Math.pow(Math.max(0, Math.min(1, m)), 1.6);
+
+  // Flat-lawn roll distance (m) for a mallet power, from the server's measured physics tables
+  function rollDistance(pw, spin) {
+    const tabs = v?.rollTables;
+    if (!tabs) return null;
+    const key = spin > 0.1 ? '0.6' : spin < -0.1 ? '-0.6' : '0.0';
+    const tab = tabs[key] || tabs['0.0'];
+    if (!tab || !tab.length) return null;
+    if (pw <= tab[0][0]) return tab[0][1];
+    for (let i = 1; i < tab.length; i++) {
+      if (pw <= tab[i][0]) {
+        const [p0, d0] = tab[i - 1], [p1, d1] = tab[i];
+        return d0 + ((d1 - d0) * (pw - p0)) / Math.max(1e-6, p1 - p0);
+      }
+    }
+    return tab[tab.length - 1][1];
+  }
 
   // ---------- Procedural Web Audio (AudioManager) ----------
   const AudioMgr = (() => {
@@ -236,6 +258,7 @@ UI.croquet = (() => {
   let S = null, ctx = null, v = null;
   let rootEl = null, stageEl = null, miniCanvas = null, flatCanvas = null;
   let view3d = null, threeState = 'loading'; // loading | ok | no
+  let flatXform = null; // last 2D fallback court transform, for tap-to-place
   let raf = 0, lastTs = 0, lastRenderTs = 0, ro = null;
 
   // Explicit client gameplay state machine
@@ -243,11 +266,13 @@ UI.croquet = (() => {
   let gState = 'WAITING';
 
   let aimAngle = -Math.PI / 2;
-  let power = 0.0;
+  let power = 0.0;        // mallet power sent with the shot
+  let meter = 0.0;        // charge-meter fill 0..1 (power = meterToPower(meter))
+  let lastPower = 0.25;   // preview power for the aim line between shots
   let chargeStartAt = 0;
   let fineAim = false;
   let spinY = 0.0; // -0.6 (stop) | 0 (center) | +0.6 (follow)
-  let croquetAngle = 0.0;
+  let croquetOffset = 0.0;   // player's turn of the placement around the roqueted ball (rad)
   let practicePlaceMode = false;
   let minimapOpen = true;
   let userCam = 'shot';
@@ -282,10 +307,43 @@ UI.croquet = (() => {
       ? '☠️ Poison — Hunt Opponents'
       : (v?.nextTarget ? `Target: ${v.nextTarget.name}` : 'Your Turn');
     el.innerHTML = `<span class="cq-swatch" style="background:${ball.hex}"></span>`
-      + `<strong>${ball.label}'s Turn</strong><span class="cq-tb-sep">•</span><span>${cue}</span>`;
+      + `<strong>${esc(ball.label)}'s Turn</strong><span class="cq-tb-sep">•</span><span>${esc(cue)}</span>`;
     el.classList.toggle('poison', !!ball.poison);
     el.classList.add('show');
     turnBannerTimer = setTimeout(() => el.classList.remove('show'), 1850);
+  }
+
+  function targetXZ(t) {
+    if (!t || !v?.course) return null;
+    const list = t.kind === 'wicket' ? v.course.wickets : v.course.stakes;
+    const o = list.find((k) => k.id === t.id);
+    return o ? { x: o.x, z: o.z } : null;
+  }
+
+  // Default croquet placement: striker sits behind the roqueted ball, lined up so a straight
+  // croquet shot drives it toward the striker's next hoop. The slider/drag turn it from there.
+  function croquetBaseAngle(target) {
+    const tp = targetXZ(v?.nextTarget);
+    if (!target || !tp) return Math.PI / 2;
+    return Math.atan2(target.z - tp.z, target.x - tp.x);
+  }
+  function croquetAngleNow(target) {
+    return croquetBaseAngle(target) + croquetOffset;
+  }
+  function croquetSpot(target) {
+    const a = croquetAngleNow(target);
+    const d = 2 * BALL_R + 0.001;
+    const hw = v.course.width / 2 - BALL_R, hl = v.course.length / 2 - BALL_R;
+    return {
+      x: Math.max(-hw, Math.min(hw, target.x + Math.cos(a) * d)),
+      z: Math.max(-hl, Math.min(hl, target.z + Math.sin(a) * d)),
+      angle: a,
+    };
+  }
+  function setCroquetOffset(off) {
+    croquetOffset = Math.atan2(Math.sin(off), Math.cos(off));
+    const sl = $('cqCroquetSlider');
+    if (sl) sl.value = String(Math.round((croquetOffset * 180) / Math.PI));
   }
 
   function autoAimAtTarget() {
@@ -294,6 +352,14 @@ UI.croquet = (() => {
 
     const cur = v.balls[v.turnBall];
     if (!cur) return;
+    // Croquet shot: the stroke must drive into the ball it was set against
+    if (v.croquetPending && v.roquetedId != null) {
+      const rb = v.balls[v.roquetedId];
+      if (rb) {
+        aimAngle = Math.atan2(rb.z - cur.z, rb.x - cur.x);
+        return;
+      }
+    }
     if (cur.poison) {
       // Poison ball auto-aims toward nearest surviving opponent
       let best = null, bestD = Infinity;
@@ -337,13 +403,17 @@ UI.croquet = (() => {
   const IMPACT_DELAY = 0.105; // seconds from downswing start to mallet-ball contact
 
   function startPlayback(shot) {
+    // Where the striker stood when the mallet met it (the mallet swing is drawn there)
+    const row0 = (shot.frames?.[0]?.b || []).find((r) => r[0] === shot.striker);
     playback = {
       shot,
+      origin: row0 ? { id: shot.striker, x: row0[1], z: row0[2], visible: true } : null,
       t: 0,
       startAt: performance.now(),
       impactPlayed: false,
       evIdx: 0,
       pEvIdx: 0,
+      sEvIdx: 0,
       duration: Math.max(0.32, shot.duration || 0.4),
     };
     gState = 'SIMULATING';
@@ -389,10 +459,14 @@ UI.croquet = (() => {
       const ev = evs[playback.evIdx++];
       if (ev.kind === 'ball') AudioMgr.playBallClack(ev.speed);
       else if (ev.kind === 'wicket') AudioMgr.playWicketClink(ev.speed);
-      else if (ev.kind === 'stake') {
-        AudioMgr.playStakeKnock(ev.speed);
-        view3d?.triggerWicketPulse?.(ev.x, ev.z);
-      }
+      else if (ev.kind === 'stake') AudioMgr.playStakeKnock(ev.speed);
+    }
+
+    // Golden halo the moment a wicket is cleared or a stake scored
+    const sEvs = playback.shot.scoreEvents || [];
+    while (playback.sEvIdx < sEvs.length && sEvs[playback.sEvIdx].t <= playback.t) {
+      const sev = sEvs[playback.sEvIdx++];
+      view3d?.triggerWicketPulse?.(sev.x, sev.z);
     }
 
     // Trigger Poison activation & elimination audio/animations at exact event timestamps
@@ -481,13 +555,24 @@ UI.croquet = (() => {
   }
 
   // ---------- Shot Execution ----------
-  function computeChargePower(nowMs) {
-    // Frame-rate-independent triangle wave: 0.08 -> 1.0 -> 0.08 over 2.1 s cycle
+  function computeChargeMeter(nowMs) {
+    // Frame-rate-independent triangle wave: empty -> full -> empty over a 2.6 s cycle
     const elapsed = Math.max(0, (nowMs - chargeStartAt) / 1000);
-    const halfPeriod = 1.05;
+    const halfPeriod = 1.3;
     const phase = (elapsed / halfPeriod) % 2;
-    const tri = phase <= 1 ? phase : (2 - phase);
-    return 0.08 + tri * 0.92;
+    return phase <= 1 ? phase : (2 - phase);
+  }
+  function computeChargePower(nowMs) {
+    return meterToPower(computeChargeMeter(nowMs));
+  }
+  function paintPowerMeter() {
+    const fill = $('cqPowerFill');
+    const pct = $('cqPowerPct');
+    if (fill) fill.style.width = `${Math.round(meter * 100)}%`;
+    if (pct) {
+      const d = rollDistance(power, spinY);
+      pct.textContent = d != null ? `${Math.round(power * 100)}% · ≈${d < 10 ? d.toFixed(1) : Math.round(d)} m` : `${Math.round(power * 100)}%`;
+    }
   }
 
   function beginCharge() {
@@ -496,8 +581,16 @@ UI.croquet = (() => {
     gState = 'CHARGING';
     swingPhase = 'charge';
     chargeStartAt = performance.now();
-    power = 0.08;
+    meter = 0;
+    power = meterToPower(0);
+    paintPowerMeter();
     updateHud();
+  }
+
+  function placeCroquet() {
+    const rb = v?.roquetedId != null ? v.balls[v.roquetedId] : null;
+    if (!rb) return;
+    sendAction('croquet_place', { angle: croquetAngleNow(rb) });
   }
 
   function sendAction(type, extra = {}) {
@@ -507,8 +600,11 @@ UI.croquet = (() => {
 
   function releaseCharge() {
     if (gState !== 'CHARGING') return;
-    power = computeChargePower(performance.now());
-    const pwr = Math.max(0.08, Math.min(1.0, power));
+    meter = computeChargeMeter(performance.now());
+    power = meterToPower(meter);
+    const pwr = Math.max(0.05, Math.min(1.0, power));
+    lastPower = pwr;
+    paintPowerMeter();
     gState = 'EXECUTING';
     swingPhase = 'strike';
     swingT = 0;
@@ -549,6 +645,7 @@ UI.croquet = (() => {
     const ox = cw * 0.5, oy = ch * 0.5;
     const toX = (x) => ox + x * scale;
     const toY = (z) => oy + z * scale;
+    if (!isMinimap) flatXform = { canvas: canvasEl, ox, oy, scale };
 
     // Lawn background & subtle stripes
     const lw = c.width * scale, lh = c.length * scale;
@@ -601,7 +698,8 @@ UI.croquet = (() => {
     const active = liveBalls.get(v.turnBall);
     if (active && active.visible && (gState === 'AIMING' || gState === 'CHARGING' || gState === 'INSPECTING')) {
       const ax = toX(active.x), ay = toY(active.z);
-      const len = (2.5 + power * 4.5) * scale;
+      const pw = gState === 'CHARGING' ? power : lastPower;
+      const len = Math.min(Math.max(c.width, c.length), rollDistance(pw, spinY) ?? (2.5 + pw * 4.5)) * scale;
       g.strokeStyle = 'rgba(255,255,255,0.65)';
       g.lineWidth = 1.3;
       g.setLineDash([4, 3]);
@@ -610,6 +708,29 @@ UI.croquet = (() => {
       g.lineTo(ax + Math.cos(aimAngle) * len, ay + Math.sin(aimAngle) * len);
       g.stroke();
       g.setLineDash([]);
+    }
+
+    // Croquet placement preview: where your ball will be set, and the line it drives along
+    if (!playback && v.canAct && v.phase === 'croquet_place' && v.roquetedId != null) {
+      const rb = liveBalls.get(v.roquetedId);
+      if (rb) {
+        const spot = croquetSpot(rb);
+        const rad = Math.max(isMinimap ? 3.5 : 6, BALL_R * scale * 2.2);
+        const dx = rb.x - spot.x, dz = rb.z - spot.z;
+        const dn = Math.hypot(dx, dz) || 1;
+        g.strokeStyle = 'rgba(108,232,178,0.85)';
+        g.lineWidth = 1.4;
+        g.setLineDash([4, 3]);
+        g.beginPath();
+        g.moveTo(toX(rb.x), toY(rb.z));
+        g.lineTo(toX(rb.x + (dx / dn) * 2.5), toY(rb.z + (dz / dn) * 2.5));
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = 'rgba(255,255,255,0.45)';
+        g.beginPath();
+        g.arc(toX(spot.x), toY(spot.z), rad, 0, Math.PI * 2);
+        g.fill();
+      }
     }
 
     // Balls
@@ -672,11 +793,9 @@ UI.croquet = (() => {
 
     // Frame-rate-independent power meter oscillation (0.08 -> 1.0 -> 0.08)
     if (gState === 'CHARGING') {
-      power = computeChargePower(performance.now());
-      const fill = $('cqPowerFill');
-      const pct = $('cqPowerPct');
-      if (fill) fill.style.width = `${Math.round(power * 100)}%`;
-      if (pct) pct.textContent = `${Math.round(power * 100)}%`;
+      meter = computeChargeMeter(performance.now());
+      power = meterToPower(meter);
+      paintPowerMeter();
     }
 
     if (playback) {
@@ -691,17 +810,24 @@ UI.croquet = (() => {
     // Render 3D scene or 2D fallback
     if (shouldDraw && view3d && v) {
       lastRenderTs = ts;
-      const activeBall = liveBalls.get(v.turnBall);
+      // While a shot plays back, the mallet and shot camera belong to the striker, at the spot
+      // it was struck from, along the shot's real line — not the next player's ball and aim.
+      const activeBall = playback ? (playback.origin || liveBalls.get(playback.shot.striker)) : liveBalls.get(v.turnBall);
       const followBall = playback ? liveBalls.get(playback.shot.striker) : activeBall;
-      const croquetTarget = v.phase === 'croquet_place' && v.roquetedId != null
+      const croquetTarget = !playback && v.phase === 'croquet_place' && v.roquetedId != null
         ? liveBalls.get(v.roquetedId) : null;
+      const shotAngle = playback ? (playback.shot.angle ?? aimAngle) : aimAngle;
+      const shotPower = playback ? (playback.shot.power ?? 0.4) : (gState === 'CHARGING' ? power : lastPower);
 
       view3d.renderFrame(dt, timeSec, {
         activeBall,
         followBall,
         followVel: followBall ? { x: followBall.vx, z: followBall.vz } : null,
-        aimAngle,
-        power: gState === 'CHARGING' ? power : 0.38,
+        ringBall: followBall,
+        aimAngle: shotAngle,
+        power: shotPower,
+        rollDistance: (p) => rollDistance(p, spinY),
+        croquetPreview: croquetTarget && v.canAct ? croquetSpot(croquetTarget) : null,
         surface: v.surface,
         showAim: !playback && v.canAct && v.phase === 'aiming',
         swingPhase,
@@ -723,8 +849,14 @@ UI.croquet = (() => {
   function onKeyDown(e) {
     if (!v || document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
     keys.add(e.code);
-    if ((e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD') &&
-        v.canAct && !playback && v.phase === 'aiming') {
+    const isTurnKey = e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD';
+    if (isTurnKey && v.canAct && !playback && v.phase === 'croquet_place') {
+      const step = (fineAim || e.shiftKey) ? 0.02 : 0.09;
+      setCroquetOffset(croquetOffset + ((e.code === 'ArrowLeft' || e.code === 'KeyA') ? -step : step));
+    } else if (e.code === 'Enter' && v.canAct && !playback && v.phase === 'croquet_place') {
+      e.preventDefault();
+      placeCroquet();
+    } else if (isTurnKey && v.canAct && !playback && v.phase === 'aiming') {
       const fine = fineAim || e.shiftKey;
       const step = fine ? 0.004 : 0.018;
       aimAngle += (e.code === 'ArrowLeft' || e.code === 'KeyA') ? -step : step;
@@ -759,8 +891,13 @@ UI.croquet = (() => {
       AudioMgr.startAmbience();
 
       // Practice mode click-to-place ball on lawn
-      if (practicePlaceMode && v?.mode === 'practice' && view3d) {
-        const pt = view3d.pickGround(e.clientX, e.clientY);
+      if (practicePlaceMode && v?.mode === 'practice' && (view3d || flatXform)) {
+        let pt = null;
+        if (view3d) pt = view3d.pickGround(e.clientX, e.clientY);
+        else {
+          const r = flatXform.canvas.getBoundingClientRect();
+          pt = { x: (e.clientX - r.left - flatXform.ox) / flatXform.scale, z: (e.clientY - r.top - flatXform.oy) / flatXform.scale };
+        }
         if (pt) {
           sendAction('practice_place', { ball: v.turnBall, x: pt.x, z: pt.z });
           practicePlaceMode = false;
@@ -806,6 +943,8 @@ UI.croquet = (() => {
       } else if (v?.canAct && !playback && v.phase === 'aiming') {
         const sens = (fineAim || e.shiftKey) ? 0.0014 : 0.0058;
         aimAngle += dx * sens;
+      } else if (v?.canAct && !playback && v.phase === 'croquet_place') {
+        setCroquetOffset(croquetOffset + dx * ((fineAim || e.shiftKey) ? 0.003 : 0.012));
       }
     });
 
@@ -981,7 +1120,7 @@ UI.croquet = (() => {
         const winners = ranked.filter((b) => !v.isDraw && b.side === v.winnerSide);
         const title = v.isDraw
           ? '🤝 Match Draw'
-          : `🏆 ${winners.map((w) => w.label).join(' & ')} Wins!`;
+          : `🏆 ${esc(winners.map((w) => w.label).join(' & '))} Wins!`;
         const sub = v.isDraw
           ? 'Simultaneous elimination — no players remaining.'
           : (v.poisonEnabled && v.balls.some((b) => b.eliminated)
@@ -999,10 +1138,10 @@ UI.croquet = (() => {
                   ? '🏁 Staked'
                   : `${b.progress}/${b.total}`;
           const reasonHtml = b.eliminated && b.elimReason
-            ? `<div class="cq-vic-reason">${b.elimReason}</div>` : '';
+            ? `<div class="cq-vic-reason">${esc(b.elimReason)}</div>` : '';
           return `<tr class="${isW ? 'winner' : ''}${b.eliminated ? ' elim' : ''}">
             <td>${idx + 1}</td>
-            <td><span class="cq-vic-player"><span class="cq-swatch" style="background:${b.hex}"></span><span>${b.label}${reasonHtml}</span></span></td>
+            <td><span class="cq-vic-player"><span class="cq-swatch" style="background:${b.hex}"></span><span>${esc(b.label)}${reasonHtml}</span></span></td>
             <td>${status}</td>
             <td>${b.hoops ?? 0}</td>
             <td>${b.strokes ?? 0}</td>
@@ -1012,7 +1151,7 @@ UI.croquet = (() => {
         }).join('');
         vicEl.innerHTML = `<div class="cq-vic-card">
           <div class="cq-vic-head">
-            <div><h3>${title}</h3><p>${sub}</p></div>
+            <div><h3>${title}</h3><p>${esc(sub)}</p></div>
             <button type="button" class="cq-btn" id="cqVicClose">View Court</button>
           </div>
           <table class="cq-vic-table">
@@ -1066,12 +1205,12 @@ UI.croquet = (() => {
         const strokesTag = isAct && v.mode !== 'practice'
           ? `<span class="cq-side-strokes">${v.strokesLeft}s</span>` : '';
         const elimSub = b.eliminated && b.elimReason
-          ? `<div class="cq-side-reason">${b.elimReason}</div>` : '';
+          ? `<div class="cq-side-reason">${esc(b.elimReason)}</div>` : '';
         return `<div class="cq-side-row${isAct ? ' active' : ''}${b.staked ? ' staked' : ''}${b.poison && !b.eliminated ? ' poison' : ''}${b.eliminated ? ' eliminated' : ''}">
           <div class="cq-side-main">
             <span class="cq-side-name">
               <span class="cq-swatch${b.poison && !b.eliminated ? ' poison-swatch' : ''}" style="background:${b.hex}"></span>
-              <span>${b.label}</span>
+              <span>${esc(b.label)}</span>
               ${statusBadge}
             </span>
             <span class="cq-side-right">${strokesTag}<span class="cq-side-score">${scoreStr}</span></span>
@@ -1124,8 +1263,9 @@ UI.croquet = (() => {
               <button type="button" class="cq-btn" id="cqResetBtn">Reset</button>
             </div>
             <div class="cq-croquet-panel" id="cqCroquetBar" style="display:none">
-              <span>Croquet Position:</span>
-              <input type="range" id="cqCroquetSlider" min="0" max="360" value="180">
+              <span title="Drag the lawn or use ←/→ to turn your ball around the one you hit">Set your ball:</span>
+              <input type="range" id="cqCroquetSlider" min="-180" max="180" step="1" value="0"
+                aria-label="Turn your ball around the roqueted ball">
               <button type="button" class="cq-btn active" id="cqCroquetSetBtn">Set Ball</button>
               <button type="button" class="cq-btn" id="cqCroquetSkipBtn">Play Direct</button>
             </div>
@@ -1189,11 +1329,9 @@ UI.croquet = (() => {
 
     // Croquet placement controls
     $('cqCroquetSlider')?.addEventListener('input', (e) => {
-      croquetAngle = (parseFloat(e.target.value) * Math.PI) / 180;
+      croquetOffset = (parseFloat(e.target.value) * Math.PI) / 180;
     });
-    $('cqCroquetSetBtn')?.addEventListener('click', () => {
-      sendAction('croquet_place', { angle: croquetAngle });
-    });
+    $('cqCroquetSetBtn')?.addEventListener('click', placeCroquet);
     $('cqCroquetSkipBtn')?.addEventListener('click', () => {
       sendAction('croquet_skip');
     });
@@ -1256,6 +1394,7 @@ UI.croquet = (() => {
     view3d?.dispose();
     view3d = null;
     flatCanvas = null;
+    flatXform = null;
     playback = null;
     shotQueue = [];
     seenSeq = 0;
@@ -1296,6 +1435,7 @@ UI.croquet = (() => {
     const turnKey = `${v.turnBall}:${v.nextTarget?.id}:${v.phase}:${v.shotSeq}`;
     if (turnKey !== lastTurnKey) {
       lastTurnKey = turnKey;
+      if (v.phase === 'croquet_place') setCroquetOffset(0);
       if (!playback) {
         autoAimAtTarget();
         if (lastTurnBallSeen === -1) {

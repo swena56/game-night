@@ -43,21 +43,21 @@ function visibleTile(s: GameState, test: (t: TileType) => boolean): boolean {
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'unknown_potion',
-    title: '🧪 Unknown potions',
+    title: 'Unknown potions',
     body: 'Potions and scrolls start unidentified. Drinking or reading one names that kind for the rest of the run. Try them when it is safe, not mid-fight.',
     when: (s) =>
       s.hero.inventory.some((i) => (i.category === 'potion' || i.category === 'scroll') && !s.identifiedTemplates.includes(i.templateId)),
   },
   {
     id: 'trap_seen',
-    title: '⚠️ Traps',
+    title: 'Traps',
     body: 'A revealed trap fires when anything steps on it. Walk around it, or kick a foe onto it. Searching (F) uncovers hidden ones nearby.',
     when: (s) => visibleTile(s, (t) => t === TileType.TrapRevealed),
   },
   {
     id: 'sleeping_foe',
-    title: '🤫 Sneaking',
-    body: 'That foe is asleep. Sneak (Z, or the bag menu on phones) to move quietly and land a surprise hit for extra damage.',
+    title: 'Sneaking',
+    body: 'That foe is asleep. Sneak (Z, or the ⋯ menu on phones) to move quietly and land a surprise hit for extra damage.',
     when: (s) => {
       const f = s.floors[s.currentDepth];
       if (!f || s.hero.sneaking) return false;
@@ -66,19 +66,19 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   },
   {
     id: 'hunger',
-    title: '🍖 Hunger',
+    title: 'Hunger',
     body: 'You are getting hungry. Eat food from your bag before you start starving and losing HP. Raw meat is risky; cook it at an alchemy pot.',
     when: (s) => s.hero.hunger >= 300,
   },
   {
     id: 'alchemy_pot',
-    title: '⚗️ Alchemy pot',
+    title: 'Alchemy pot',
     body: 'Stand next to the pot to brew: seeds, raw meat and other finds become potions and safe food. The Alchemy button lists what you can make.',
     when: (s) => visibleTile(s, (t) => t === TileType.AlchemyPot),
   },
   {
     id: 'shrine',
-    title: '⛩️ Shrines',
+    title: 'Shrines',
     body: 'Shrines offer a deal, such as HP for power or gold for luck. Step next to one to read the offer; each works once.',
     when: (s) => {
       const f = s.floors[s.currentDepth];
@@ -87,13 +87,13 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   },
   {
     id: 'locked_door',
-    title: '🗝️ Locked doors',
+    title: 'Locked doors',
     body: 'Locked doors need an iron key from this floor. Keys are always somewhere reachable; the vault behind holds better loot.',
     when: (s) => visibleTile(s, (t) => t === TileType.DoorLocked),
   },
   {
     id: 'bounty',
-    title: '🎯 Floor bounties',
+    title: 'Floor bounties',
     body: 'Each floor has a bounty goal (top of the screen). Meet it before you take the stairs for bonus gold and score.',
     when: (s) => s.currentDepth >= 2 && s.bounty?.status === 'active',
   },

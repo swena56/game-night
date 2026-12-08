@@ -5,6 +5,8 @@ services:
     environment:
       PORT: ${PORT:-8000}
       SSL: "0"
+      COOP_HOST: coop
+      COOP_PORT: "8001"
     ports:
       - "${PORT:-8000}:${PORT:-8000}"
     volumes:
@@ -20,5 +22,25 @@ services:
       retries: 3
       start_period: 30s
 
+  # Shattered Dungeon co-op server: only game-night reaches it (through /coop-io/), so no published port
+  coop:
+    build: ./shattered-dungeon
+    restart: unless-stopped
+    environment:
+      COOP_PORT: "8001"
+    volumes:
+      - coop-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 volumes:
   game-night-data:
+  coop-data:

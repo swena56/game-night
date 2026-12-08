@@ -32,6 +32,7 @@ export interface SewerTextureSet {
   wallNormal: THREE.CanvasTexture;
   wallRoughness: THREE.CanvasTexture;
   floor: THREE.CanvasTexture;
+  floorVariants: THREE.CanvasTexture[];
   floorBump: THREE.CanvasTexture;
   floorNormal: THREE.CanvasTexture;
   floorRoughness: THREE.CanvasTexture;
@@ -118,9 +119,9 @@ function deriveNormalAndRoughness(
       nImg.data[idx + 2] = Math.round(((dz / len) * 0.5 + 0.5) * 255);
       nImg.data[idx + 3] = 255;
 
-      // Darker mortar/recesses are rougher (245), stone highlights slightly smoother (155)
+      // Weathered stone roughness: mortar & cracks stay matte (245), worn/damp stone faces catch soft torch sheen (154..225)
       const hC = lum(x, y);
-      const rough = Math.max(140, Math.min(250, Math.round(245 - hC * 95)));
+      const rough = Math.max(154, Math.min(248, Math.round(248 - hC * 92)));
       rImg.data[idx] = rough;
       rImg.data[idx + 1] = rough;
       rImg.data[idx + 2] = rough;
@@ -146,74 +147,116 @@ function deriveNormalAndRoughness(
 export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureSet {
   const meta = REGION_META[region];
 
-  // 32x32 crisp pixel-art brick wall with mortar depth, bevels & region details
-  const wall = makePixelTexture(32, (ctx) => {
+  // 64x64 weathered ashlar stone wall with chiselled bevels, recessed mortar, stone grain & region weathering
+  const wall = makePixelTexture(64, (ctx) => {
     ctx.fillStyle = meta.wallBase;
-    ctx.fillRect(0, 0, 32, 32);
+    ctx.fillRect(0, 0, 64, 64);
 
-    // Subtle stone highlight & shadow rows
-    const rows = [0, 8, 16, 24];
+    let wst = (region.charCodeAt(0) * 1291 + 47) >>> 0;
+    const wrnd = () => {
+      wst = (wst * 1664525 + 1013904223) >>> 0;
+      return wst / 4294967296;
+    };
+
+    // 4 courses of hand-dressed stone blocks with staggered joints and organic value variation
+    const rows = [0, 16, 32, 48];
     for (let r = 0; r < rows.length; r++) {
       const y = rows[r];
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(0, y + 1, 32, 1);
-      ctx.fillStyle = 'rgba(0,0,0,0.38)';
-      ctx.fillRect(0, y + 7, 32, 1);
+      const offset = r % 2 === 0 ? 0 : 16;
+      for (let x = offset - 32; x < 64; x += 32) {
+        const bx = Math.max(0, x);
+        const bw = Math.min(64, x + 32) - bx;
+        if (bw <= 0) continue;
+        // Per-block weathered tone & slight warm/cool stone variation
+        const v = (wrnd() - 0.45) * 0.16;
+        ctx.fillStyle = v >= 0 ? `rgba(235,240,248,${v.toFixed(3)})` : `rgba(8,12,18,${(-v).toFixed(3)})`;
+        ctx.fillRect(bx + 1, y + 1, Math.max(0, bw - 2), 14);
+        // Subtle worn stone center highlight
+        ctx.fillStyle = 'rgba(255,252,244,0.05)';
+        ctx.fillRect(bx + 3, y + 3, Math.max(0, bw - 6), 8);
+      }
+      // Upper chiselled bevel catching overhead/torchlight
+      ctx.fillStyle = 'rgba(240,246,255,0.14)';
+      ctx.fillRect(0, y + 2, 64, 1);
+      ctx.fillStyle = 'rgba(240,246,255,0.06)';
+      ctx.fillRect(0, y + 3, 64, 1);
+      // Recessed mortar shadow line
+      ctx.fillStyle = 'rgba(6,9,14,0.46)';
+      ctx.fillRect(0, y + 14, 64, 2);
 
-      const offset = r % 2 === 0 ? 0 : 8;
-      for (let x = offset; x < 32; x += 16) {
-        ctx.fillStyle = 'rgba(0,0,0,0.42)';
-        ctx.fillRect(x, y, 1, 8);
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.fillRect(x + 1, y + 1, 1, 5);
+      for (let x = offset; x < 64; x += 32) {
+        ctx.fillStyle = 'rgba(6,9,14,0.48)';
+        ctx.fillRect(x, y, 2, 16);
+        ctx.fillStyle = 'rgba(240,246,255,0.10)';
+        ctx.fillRect(x + 2, y + 2, 1, 11);
       }
     }
 
+    // Fine weathered stone pockmarks, mineral speckles & hairline cracks
+    for (let i = 0; i < 85; i++) {
+      const px = Math.floor(wrnd() * 62) + 1;
+      const py = Math.floor(wrnd() * 62) + 1;
+      const sz = wrnd() < 0.72 ? 1 : 2;
+      ctx.fillStyle = wrnd() < 0.5 ? 'rgba(6,9,14,0.20)' : 'rgba(230,238,248,0.09)';
+      ctx.fillRect(px, py, sz, sz);
+    }
+    ctx.fillStyle = 'rgba(6,9,14,0.34)';
+    ctx.fillRect(12, 8, 4, 2);
+    ctx.fillRect(42, 22, 5, 2);
+    ctx.fillRect(22, 38, 4, 3);
+    ctx.fillRect(50, 52, 4, 2);
+
     // Region-distinct architectural details
-    ctx.fillStyle = meta.wallAccent;
     if (region === 'sewers') {
-      // Hanging moss & damp drips
-      ctx.fillRect(2, 16, 6, 4);
-      ctx.fillRect(4, 20, 3, 5);
-      ctx.fillRect(20, 23, 8, 5);
-      ctx.fillStyle = '#5ca86b';
-      ctx.fillRect(3, 17, 3, 2);
-      ctx.fillRect(22, 24, 4, 2);
+      // Damp cistern moss tufts & water seepage streaks
+      ctx.fillStyle = 'rgba(42, 84, 58, 0.50)';
+      ctx.fillRect(4, 36, 10, 8);
+      ctx.fillRect(8, 44, 4, 10);
+      ctx.fillRect(42, 48, 12, 8);
+      ctx.fillStyle = 'rgba(84, 142, 92, 0.42)';
+      ctx.fillRect(6, 38, 6, 4);
+      ctx.fillRect(44, 50, 6, 4);
     } else if (region === 'prison') {
-      // Iron rivets & grate slit
-      ctx.fillStyle = '#1b1f26';
-      ctx.fillRect(10, 10, 12, 5);
-      ctx.fillStyle = '#748196';
-      for (let bx = 12; bx <= 20; bx += 3) ctx.fillRect(bx, 10, 1, 5);
+      // Recessed iron grate slit & bolted plates
+      ctx.fillStyle = '#1b2028';
+      ctx.fillRect(20, 20, 24, 10);
+      ctx.fillStyle = '#8b99ad';
+      for (let bx = 24; bx <= 40; bx += 6) ctx.fillRect(bx, 20, 2, 10);
     } else if (region === 'caves') {
-      // Glowing cyan mineral veins
-      ctx.fillRect(5, 9, 3, 5);
-      ctx.fillRect(22, 2, 4, 5);
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillRect(6, 10, 1, 2);
-      ctx.fillRect(23, 3, 2, 2);
+      // Subtle embedded crystalline mineral flecks
+      ctx.fillStyle = 'rgba(94, 178, 212, 0.42)';
+      ctx.fillRect(10, 20, 4, 6);
+      ctx.fillRect(46, 6, 4, 6);
+      ctx.fillStyle = 'rgba(204, 242, 255, 0.42)';
+      ctx.fillRect(11, 22, 2, 2);
     } else if (region === 'metropolis') {
-      // Gilded dwarven crown & base trim
-      ctx.fillRect(0, 0, 32, 3);
-      ctx.fillRect(0, 27, 32, 3);
+      // Gilded dwarven cornice & plinth trim
+      ctx.fillStyle = meta.wallAccent;
+      ctx.fillRect(0, 0, 64, 5);
+      ctx.fillRect(0, 55, 64, 5);
       ctx.fillStyle = '#fde68a';
-      ctx.fillRect(0, 1, 32, 1);
-      ctx.fillRect(0, 28, 32, 1);
+      ctx.fillRect(0, 2, 64, 2);
+      ctx.fillRect(0, 57, 64, 2);
     } else if (region === 'halls') {
-      // Glowing corrupted runes
-      ctx.fillRect(12, 10, 8, 2);
-      ctx.fillRect(15, 8, 2, 8);
-      ctx.fillRect(12, 14, 8, 2);
-      ctx.fillStyle = '#f43f5e';
-      ctx.fillRect(15, 11, 2, 2);
+      // Carved obsidian-stone relief with warm ember trace
+      ctx.fillStyle = 'rgba(138, 38, 44, 0.60)';
+      ctx.fillRect(24, 20, 16, 4);
+      ctx.fillRect(30, 16, 4, 16);
+      ctx.fillRect(24, 28, 16, 4);
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
+      ctx.fillRect(30, 22, 4, 4);
     }
 
-    // Wall-base contact ambient occlusion gradient (#2582 item 3) so walls ground cleanly on the floor
-    const aoGrad = ctx.createLinearGradient(0, 25, 0, 32);
+    // Subtle top rim edge highlight so wall tops separate cleanly from vertical stone faces
+    ctx.fillStyle = 'rgba(220,234,248,0.12)';
+    ctx.fillRect(0, 0, 64, 2);
+
+    // Wall-base contact ambient occlusion gradient so walls ground naturally on the floor
+    const aoGrad = ctx.createLinearGradient(0, 50, 0, 64);
     aoGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    aoGrad.addColorStop(1, 'rgba(0,0,0,0.48)');
+    aoGrad.addColorStop(1, 'rgba(4,7,12,0.38)');
     ctx.fillStyle = aoGrad;
-    ctx.fillRect(0, 25, 32, 7);
+    ctx.fillRect(0, 50, 64, 14);
   });
 
   // 32x32 procedural bump map matching brick mortar seams
@@ -236,53 +279,210 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     { srgb: false }
   );
 
-  const wallTop = makePixelTexture(32, (ctx) => {
-    ctx.fillStyle = '#191d22';
-    ctx.fillRect(0, 0, 32, 32);
+  const wallTop = makePixelTexture(64, (ctx) => {
+    // Detailed cut-stone cross-section with mortar lines, rubble core, and chipped edges
     ctx.fillStyle = meta.wallBase;
-    ctx.fillRect(2, 2, 28, 28);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(6, 6, 20, 20);
+    ctx.fillRect(0, 0, 64, 64);
+    // Outer dressed-stone rim blocks
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fillRect(2, 2, 60, 10);
+    ctx.fillRect(2, 52, 60, 10);
+    ctx.fillRect(2, 12, 10, 40);
+    ctx.fillRect(52, 12, 10, 40);
+    // Mortar lines dividing rim blocks
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    for (const p of [0, 62]) {
+      ctx.fillRect(0, p, 64, 2);
+      ctx.fillRect(p, 0, 2, 64);
+    }
+    ctx.fillRect(12, 12, 40, 2);
+    ctx.fillRect(12, 50, 40, 2);
+    ctx.fillRect(12, 12, 2, 40);
+    ctx.fillRect(50, 12, 2, 40);
+    for (const s of [20, 42]) {
+      ctx.fillRect(s, 0, 2, 12);
+      ctx.fillRect(s + 4, 52, 2, 12);
+      ctx.fillRect(0, s + 2, 12, 2);
+      ctx.fillRect(52, s - 2, 12, 2);
+    }
+    // Inner dressed rubble fill
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(14, 14, 36, 36);
+    const coreStones = [
+      [16, 16, 15, 14],
+      [33, 16, 15, 16],
+      [16, 32, 17, 16],
+      [35, 34, 13, 14],
+    ];
+    for (const [sx, sy, sw, sh] of coreStones) {
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(sx, sy + sh - 1, sw, 1);
+      ctx.fillRect(sx + sw - 1, sy, 1, sh);
+    }
+    // Subtle moss/weathering on corners
     ctx.fillStyle = meta.wallAccent;
-    ctx.fillRect(3, 3, 5, 3);
-    ctx.fillRect(23, 24, 5, 4);
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(4, 4, 7, 5);
+    ctx.fillRect(51, 53, 8, 6);
+    ctx.globalAlpha = 1;
   });
 
-  // 32x32 flagstone floor with cracks & beveled tiles
-  const floor = makePixelTexture(32, (ctx) => {
-    ctx.fillStyle = meta.floorBase;
-    ctx.fillRect(0, 0, 32, 32);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(0, 0, 32, 1);
-    ctx.fillRect(0, 0, 1, 32);
-    ctx.fillRect(16, 0, 1, 32);
-    ctx.fillRect(0, 16, 32, 1);
+  // 8 visually distinct 64x64 weathered medieval stone floor tile variations
+  const makeFloorVariant = (variantIdx: number): THREE.CanvasTexture =>
+    makePixelTexture(64, (ctx) => {
+      ctx.fillStyle = meta.floorBase;
+      ctx.fillRect(0, 0, 64, 64);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    ctx.fillRect(2, 2, 12, 2);
-    ctx.fillRect(18, 18, 12, 2);
-    ctx.fillRect(2, 18, 12, 2);
-    ctx.fillRect(18, 2, 12, 2);
+      let st = (region.charCodeAt(0) * 977 + 131 + variantIdx * 7919) >>> 0;
+      const rnd = () => {
+        st = (st * 1664525 + 1013904223) >>> 0;
+        return st / 4294967296;
+      };
 
-    // Small stone crack
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(6, 7, 4, 1);
-    ctx.fillRect(9, 8, 2, 2);
-    ctx.fillRect(22, 22, 3, 1);
-  });
+      // Choose distinct flagstone layout per variant (reduced prominent grid seams)
+      const layouts: Array<Array<{ x: number; y: number; w: number; h: number }>> = [
+        [
+          { x: 1, y: 1, w: 30, h: 29 },
+          { x: 33, y: 1, w: 30, h: 33 },
+          { x: 1, y: 32, w: 27, h: 31 },
+          { x: 30, y: 36, w: 33, h: 27 },
+        ],
+        [
+          { x: 1, y: 1, w: 40, h: 28 },
+          { x: 43, y: 1, w: 20, h: 28 },
+          { x: 1, y: 31, w: 22, h: 32 },
+          { x: 25, y: 31, w: 38, h: 32 },
+        ],
+        [
+          { x: 1, y: 1, w: 28, h: 42 },
+          { x: 31, y: 1, w: 32, h: 22 },
+          { x: 31, y: 25, w: 32, h: 38 },
+          { x: 1, y: 45, w: 28, h: 18 },
+        ],
+        [
+          { x: 1, y: 1, w: 62, h: 20 },
+          { x: 1, y: 23, w: 30, h: 20 },
+          { x: 33, y: 23, w: 30, h: 20 },
+          { x: 1, y: 45, w: 42, h: 18 },
+          { x: 45, y: 45, w: 18, h: 18 },
+        ],
+        [
+          { x: 1, y: 1, w: 20, h: 20 },
+          { x: 23, y: 1, w: 20, h: 20 },
+          { x: 45, y: 1, w: 18, h: 30 },
+          { x: 1, y: 23, w: 42, h: 20 },
+          { x: 1, y: 45, w: 28, h: 18 },
+          { x: 31, y: 45, w: 32, h: 18 },
+        ],
+        [
+          { x: 1, y: 1, w: 34, h: 34 },
+          { x: 37, y: 1, w: 26, h: 16 },
+          { x: 37, y: 19, w: 26, h: 16 },
+          { x: 1, y: 37, w: 18, h: 26 },
+          { x: 21, y: 37, w: 42, h: 26 },
+        ],
+        [
+          { x: 1, y: 1, w: 46, h: 46 },
+          { x: 49, y: 1, w: 14, h: 22 },
+          { x: 49, y: 25, w: 14, h: 22 },
+          { x: 1, y: 49, w: 30, h: 14 },
+          { x: 33, y: 49, w: 30, h: 14 },
+        ],
+        [
+          { x: 1, y: 1, w: 24, h: 30 },
+          { x: 27, y: 1, w: 36, h: 30 },
+          { x: 1, y: 33, w: 36, h: 30 },
+          { x: 39, y: 33, w: 24, h: 30 },
+        ],
+      ];
+
+      const blocks = layouts[variantIdx % layouts.length];
+      for (const b of blocks) {
+        const shade = (rnd() - 0.44) * 0.14;
+        ctx.fillStyle = shade >= 0 ? `rgba(242,248,255,${shade.toFixed(3)})` : `rgba(8,12,18,${(-shade).toFixed(3)})`;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        // Worn stone center catching light
+        if (b.w > 12 && b.h > 12) {
+          ctx.fillStyle = 'rgba(255,250,242,0.045)';
+          ctx.fillRect(b.x + 3, b.y + 3, b.w - 6, b.h - 6);
+        }
+        // Crisp chiselled bevel catching torchlight & cool ambient
+        ctx.fillStyle = 'rgba(235,244,255,0.11)';
+        ctx.fillRect(b.x, b.y, b.w, 1);
+        ctx.fillRect(b.x, b.y, 1, b.h);
+        // Soft weathered mortar seam
+        ctx.fillStyle = 'rgba(6,10,16,0.28)';
+        ctx.fillRect(b.x, b.y + b.h, b.w + 1, 1);
+        ctx.fillRect(b.x + b.w, b.y, 1, b.h + 1);
+      }
+
+      // Organic micro-grit & weathered stone grain
+      for (let i = 0; i < 80; i++) {
+        const px = Math.floor(rnd() * 62) + 1;
+        const py = Math.floor(rnd() * 62) + 1;
+        const sz = rnd() < 0.72 ? 1 : 2;
+        ctx.fillStyle = rnd() < 0.5 ? 'rgba(6,10,16,0.16)' : 'rgba(235,242,250,0.08)';
+        ctx.fillRect(px, py, sz, sz);
+      }
+
+      // Variant-specific weathering: cracks, dirt, moss, dampness, chips
+      if (variantIdx === 1 || variantIdx === 5) {
+        // Fine branching stone crack
+        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+        let cx = 12 + Math.floor(rnd() * 24);
+        let cy = 8 + Math.floor(rnd() * 16);
+        for (let k = 0; k < 20; k++) {
+          ctx.fillRect(cx, cy, 1, 1);
+          cx += rnd() < 0.65 ? 1 : 0;
+          cy += rnd() < 0.55 ? 1 : -1;
+        }
+      }
+      if (variantIdx === 2 || variantIdx === 6) {
+        // Moss patches along mortar seams
+        ctx.fillStyle = region === 'sewers' ? 'rgba(62,118,74,0.42)' : 'rgba(72,96,68,0.28)';
+        for (let m = 0; m < 4; m++) {
+          const mx = Math.floor(rnd() * 48) + 4;
+          const my = Math.floor(rnd() * 48) + 4;
+          ctx.fillRect(mx, my, 5 + Math.floor(rnd() * 6), 3 + Math.floor(rnd() * 4));
+        }
+      }
+      if (variantIdx === 3 || variantIdx === 7) {
+        // Subtle damp patch / mineral stain
+        ctx.fillStyle = 'rgba(18,32,38,0.22)';
+        const dx = 10 + Math.floor(rnd() * 22);
+        const dy = 10 + Math.floor(rnd() * 22);
+        ctx.fillRect(dx, dy, 18, 14);
+        ctx.fillStyle = 'rgba(180,220,215,0.06)';
+        ctx.fillRect(dx + 3, dy + 2, 8, 3);
+      }
+      if (variantIdx === 4) {
+        // Dusty dirt / grit accumulation in corner
+        ctx.fillStyle = 'rgba(84,72,56,0.24)';
+        ctx.fillRect(2, 42, 22, 20);
+        ctx.fillRect(10, 36, 14, 10);
+      }
+    });
+
+  const floorVariants = Array.from({ length: 8 }, (_, i) => makeFloorVariant(i));
+  const floor = floorVariants[0];
 
   const floorBump = makePixelTexture(
-    32,
+    64,
     (ctx) => {
-      ctx.fillStyle = '#b8b8b8';
-      ctx.fillRect(0, 0, 32, 32);
-      ctx.fillStyle = '#303030';
-      ctx.fillRect(0, 0, 32, 1);
-      ctx.fillRect(0, 0, 1, 32);
-      ctx.fillRect(16, 0, 1, 32);
-      ctx.fillRect(0, 16, 32, 1);
-      ctx.fillRect(6, 7, 4, 1);
-      ctx.fillRect(9, 8, 2, 2);
+      ctx.fillStyle = '#c4c4c4';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(0, 0, 64, 2);
+      ctx.fillRect(0, 0, 2, 64);
+      ctx.fillRect(32, 0, 2, 34);
+      ctx.fillRect(28, 30, 2, 34);
+      ctx.fillRect(0, 30, 32, 2);
+      ctx.fillRect(30, 34, 34, 2);
+      ctx.fillRect(10, 12, 8, 1);
+      ctx.fillRect(17, 13, 4, 2);
+      ctx.fillRect(42, 46, 9, 1);
     },
     { srgb: false }
   );
@@ -323,26 +523,33 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
   );
 
   const doorWood = makePixelTexture(32, (ctx) => {
-    ctx.fillStyle = '#6e472b';
+    ctx.fillStyle = '#9c663a';
     ctx.fillRect(0, 0, 32, 32);
-    ctx.fillStyle = '#4f301a';
+    ctx.fillStyle = '#b47a49';
+    for (let x = 2; x < 32; x += 6) ctx.fillRect(x, 0, 3, 32);
+    ctx.fillStyle = '#633c1e';
     for (let x = 0; x < 32; x += 6) ctx.fillRect(x, 0, 1, 32);
-    ctx.fillStyle = '#333b42';
+    ctx.fillStyle = '#47515e';
     ctx.fillRect(0, 6, 32, 3);
     ctx.fillRect(0, 22, 32, 3);
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = '#7b8a9c';
+    ctx.fillRect(0, 6, 32, 1);
+    ctx.fillRect(0, 22, 32, 1);
+    ctx.fillStyle = '#fbbf24';
     ctx.fillRect(23, 14, 4, 4);
   });
 
   const doorLocked = makePixelTexture(32, (ctx) => {
-    ctx.fillStyle = '#464d57';
+    ctx.fillStyle = '#5c6675';
     ctx.fillRect(0, 0, 32, 32);
-    ctx.fillStyle = '#292e36';
+    ctx.fillStyle = '#363e4a';
     ctx.fillRect(0, 0, 32, 3);
     ctx.fillRect(0, 29, 32, 3);
     ctx.fillRect(4, 3, 3, 26);
     ctx.fillRect(25, 3, 3, 26);
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = '#7c8899';
+    ctx.fillRect(7, 4, 18, 2);
+    ctx.fillStyle = '#fbbf24';
     ctx.fillRect(14, 12, 4, 8);
   });
 
@@ -382,6 +589,7 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     wallNormal: wallMaps.normal,
     wallRoughness: wallMaps.roughness,
     floor,
+    floorVariants,
     floorBump,
     floorNormal: floorMaps.normal,
     floorRoughness: floorMaps.roughness,
@@ -400,6 +608,7 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       wallMaps.normal.dispose();
       wallMaps.roughness.dispose();
       floor.dispose();
+      for (let i = 1; i < floorVariants.length; i++) floorVariants[i].dispose();
       floorBump.dispose();
       floorMaps.normal.dispose();
       floorMaps.roughness.dispose();

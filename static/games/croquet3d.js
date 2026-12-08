@@ -504,19 +504,31 @@ window.Croquet3D = (() => {
     const crownCurve = new T.CatmullRomCurve3(crownPts);
     const crownGeo = track(new T.TubeGeometry(crownCurve, 14, 0.0072, 10, false));
 
-    // Sun-aligned slender ground cast shadow arch so hoops read crisply on all graphics levels
+    // Sun-aligned flat ground shadow for each hoop, only on Low graphics (real shadow maps
+    // draw it otherwise). Built per wicket in its local frame so it always falls away from
+    // the sun, whichever way the hoop faces.
     const sunDirX = -16 / 24, sunDirZ = -14 / 24;
-    const shadowArchPts = archPts.map((pt) => new T.Vector3(
-      pt.x + Math.max(0, pt.y) * sunDirX,
-      0.0035,
-      pt.z + Math.max(0, pt.y) * sunDirZ,
-    ));
-    const shadowArchCurve = new T.CatmullRomCurve3(shadowArchPts);
-    const wicketCastShadowGeo = track(new T.TubeGeometry(shadowArchCurve, 20, 0.0075, 6, false));
+    const castShadowGeoFor = (yaw) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      // world sun offset → hoop-local (inverse of the group's Y rotation)
+      const lx = c * sunDirX - s * sunDirZ, lz = s * sunDirX + c * sunDirZ;
+      const pts = archPts.map((pt) => new T.Vector3(
+        pt.x + Math.max(0, pt.y) * lx, 0.0035, pt.z + Math.max(0, pt.y) * lz,
+      ));
+      return track(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 20, 0.0075, 6, false));
+    };
+    const castShadowGeos = new Map();
+
+    // Crown colours: blue on the first hoop, red on the hoop at the far turn (the last before
+    // the turning stake, or the final hoop on a course without one), slate elsewhere.
+    const seqW = (course.sequence || []).filter((st) => st.kind === 'wicket');
+    const firstHoop = seqW[0]?.id;
+    const turnIdx = (course.sequence || []).findIndex((st) => st.kind === 'stake');
+    const turnHoop = turnIdx > 0 ? course.sequence[turnIdx - 1]?.id : seqW[seqW.length - 1]?.id;
 
     const wicketMeshes = new Map();
     const wicketPostsWorld = []; // exact post colliders for accurate trajectory preview raycasting
-    course.wickets.forEach((w, idx) => {
+    course.wickets.forEach((w) => {
       const grp = new T.Group();
       grp.position.set(w.x, 0, w.z);
       const yaw = Math.atan2(w.nx, w.nz);
@@ -531,16 +543,18 @@ window.Croquet3D = (() => {
       arch.receiveShadow = !low;
       grp.add(arch);
 
-      // Authentic tournament crown band (Blue = Hoop 1, Red = final/north hoop, Deep Green = others)
-      const cMat = idx === 0 ? crownBlueMat : idx === course.wickets.length - 1 ? crownRedMat : crownSlateMat;
+      const cMat = w.id === firstHoop ? crownBlueMat : w.id === turnHoop ? crownRedMat : crownSlateMat;
       const crown = new T.Mesh(crownGeo, cMat);
       grp.add(crown);
 
-      // Grounded cast shadow silhouette (flattened onto turf along sun angle)
-      const castSh = new T.Mesh(wicketCastShadowGeo, groundCastMat);
-      castSh.scale.set(1, 0.05, 1);
-      castSh.position.y = 0.003;
-      grp.add(castSh);
+      if (low) {
+        const key = yaw.toFixed(3);
+        if (!castShadowGeos.has(key)) castShadowGeos.set(key, castShadowGeoFor(yaw));
+        const castSh = new T.Mesh(castShadowGeos.get(key), groundCastMat);
+        castSh.scale.set(1, 0.05, 1);
+        castSh.position.y = 0.003;
+        grp.add(castSh);
+      }
 
       for (const s of [-1, 1]) {
         const col = new T.Mesh(collarGeo, collarMat);
@@ -960,6 +974,21 @@ window.Croquet3D = (() => {
     croquetRing.visible = false;
     scene.add(croquetRing);
 
+    // 5. Croquet placement preview: ghost of the striker where it will be set + drive line
+    const cqGhostMat = track(new T.MeshBasicMaterial({
+      color: '#bff5dc', transparent: true, opacity: 0.45, depthWrite: false,
+    }));
+    const cqGhost = new T.Mesh(track(new T.SphereGeometry(BALL_R, 18, 14)), cqGhostMat);
+    cqGhost.visible = false;
+    scene.add(cqGhost);
+    const cqLinePts = new Float32Array(2 * 3);
+    const cqLineGeo = track(new T.BufferGeometry());
+    cqLineGeo.setAttribute('position', new T.BufferAttribute(cqLinePts, 3));
+    const cqLineMat = track(new T.LineBasicMaterial({ color: '#6ce8b2', transparent: true, opacity: 0.8 }));
+    const cqLine = new T.Line(cqLineGeo, cqLineMat);
+    cqLine.visible = false;
+    scene.add(cqLine);
+
     // ---------- Detailed Tournament Croquet Balls + Poison Ground Aura ----------
     const ballGeo = track(new T.SphereGeometry(BALL_R, low ? 20 : 36, low ? 14 : 26));
     const ballShadowGeo = track(new T.PlaneGeometry(BALL_R * 2.8, BALL_R * 2.8));
@@ -1047,7 +1076,8 @@ window.Croquet3D = (() => {
       entry.shadow.position.set(x, 0.005, z);
       entry.poisonGrp.position.set(x, 0, z);
       const dist = Math.hypot(dx, dz);
-      if (dist > 1e-5) {
+      // Only roll the ball's texture during playback; placements and syncs teleport it
+      if (dt > 0 && dist > 1e-5 && dist < 0.6) {
         // Pure rolling quaternion around axis perpendicular to travel
         _rollAxis.set(dz / dist, 0, -dx / dist);
         _rollQuat.setFromAxisAngle(_rollAxis, dist / BALL_R);
@@ -1174,10 +1204,11 @@ window.Croquet3D = (() => {
         ballsList, nextTarget, croquetTarget,
       } = state;
 
-      // Active ball ring
-      if (activeBall && activeBall.visible !== false) {
+      // Active ball ring (rides the rolling striker during playback)
+      const ringBall = state.ringBall || activeBall;
+      if (ringBall && ringBall.visible !== false) {
         activeRing.visible = true;
-        activeRing.position.set(activeBall.x, 0.006, activeBall.z);
+        activeRing.position.set(ringBall.x, 0.006, ringBall.z);
         const pulse = 1.0 + 0.08 * Math.sin(timeSec * 3.5);
         activeRing.scale.set(pulse, pulse, 1);
       } else {
@@ -1198,22 +1229,39 @@ window.Croquet3D = (() => {
         targetGroup.position.set(tx, 0, tz);
         const dir = nextTarget.dir || [0, -1];
         // Rotate chevron so its tip (+y in shape -> -z after -pi/2 X rot) points along (dir[0], dir[1])
-        const yaw = Math.atan2(dir[0], dir[1]);
-        chevMesh.rotation.z = -yaw + Math.PI;
+        // Shape +y maps to world (-sin θz, -cos θz) after the -π/2 X tilt; solve for dir
+        const yaw = Math.atan2(-dir[0], -dir[1]);
+        chevMesh.rotation.z = yaw;
         chevMesh.position.y = (isStake ? STAKE_H + 0.16 : WICKET_H + 0.14) + Math.sin(timeSec * 3.2) * 0.025;
         groundChev.visible = !isStake;
-        groundChev.rotation.z = -yaw + Math.PI;
+        groundChev.rotation.z = yaw;
         groundChevMat.opacity = 0.42 + 0.22 * Math.sin(timeSec * 3.4);
       } else {
         targetGroup.visible = false;
       }
 
-      // Croquet placement ring
+      // Croquet placement ring + preview of where the striker will be set
       if (croquetTarget) {
         croquetRing.visible = true;
         croquetRing.position.set(croquetTarget.x, 0.007, croquetTarget.z);
       } else {
         croquetRing.visible = false;
+      }
+      const cqp = state.croquetPreview;
+      if (croquetTarget && cqp) {
+        cqGhost.visible = true;
+        cqGhost.position.set(cqp.x, BALL_R, cqp.z);
+        cqGhostMat.opacity = 0.38 + 0.12 * Math.sin(timeSec * 4.0);
+        const dx = croquetTarget.x - cqp.x, dz = croquetTarget.z - cqp.z;
+        const dn = Math.hypot(dx, dz) || 1;
+        const a = cqLineGeo.attributes.position;
+        a.setXYZ(0, croquetTarget.x, 0.02, croquetTarget.z);
+        a.setXYZ(1, croquetTarget.x + (dx / dn) * 2.5, 0.02, croquetTarget.z + (dz / dn) * 2.5);
+        a.needsUpdate = true;
+        cqLine.visible = true;
+      } else {
+        cqGhost.visible = false;
+        cqLine.visible = false;
       }
 
       // Mallet positioning & swing animation
@@ -1254,11 +1302,15 @@ window.Croquet3D = (() => {
       // Physics-accurate projected aiming line + collision ghost ball preview (balls, wicket posts & stakes)
       if (showAim && activeBall) {
         const ux = Math.cos(aimAngle), uz = Math.sin(aimAngle);
-        const rollDec = SURFACE_ROLL[state.surface] || SURFACE_ROLL.backyard;
-        const effPwr = Math.max(0.08, Math.min(1.0, power || 0.38));
-        const v0 = MAX_SPEED * (0.10 + 0.90 * Math.pow(effPwr, 1.18));
-        const physRollDist = (v0 * v0) / (2.0 * rollDec);
-        const maxLen = Math.max(0.75, Math.min(7.4, physRollDist));
+        const effPwr = Math.max(0.05, Math.min(1.0, power || 0.25));
+        // Measured flat-lawn roll distance from the server tables; formula only as a fallback
+        let physRollDist = state.rollDistance ? state.rollDistance(effPwr) : null;
+        if (physRollDist == null) {
+          const rollDec = SURFACE_ROLL[state.surface] || SURFACE_ROLL.backyard;
+          const v0 = MAX_SPEED * (0.10 + 0.90 * Math.pow(effPwr, 1.18));
+          physRollDist = (v0 * v0) / (2.0 * rollDec) * 0.6;
+        }
+        const maxLen = Math.max(0.3, Math.min(Math.max(W, L) * 1.2, physRollDist));
         let hitDist = maxLen;
         let hitBall = null;
         let hitObstacle = false;

@@ -1,0 +1,299 @@
+import { TileType, type GameState, type SimEvent } from '../core/types';
+
+export interface InspectedEntry {
+  x: number;
+  y: number;
+  direction: string;
+  distance: number;
+  category: 'enemy' | 'item' | 'hazard' | 'feature';
+  summary: string;
+}
+
+export interface SoundCaption {
+  id: number;
+  direction: string;
+  text: string;
+  priority: 'low' | 'normal' | 'high';
+}
+
+export interface RuleEntry {
+  id: string;
+  category: string;
+  title: string;
+  body: string;
+  keywords: string[];
+}
+
+export interface DiagnosticSnapshot {
+  seed: string;
+  depth: number;
+  region: string;
+  turn: number;
+  heroClass: string;
+  difficulty: string;
+  level: number;
+  hp: string;
+  statusEffects: string[];
+  activeBoons: string[];
+  mode: string;
+}
+
+export function relativeDirection(fromX: number, fromY: number, toX: number, toY: number): string {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  if (dx === 0 && dy === 0) return 'Here';
+  const ns = dy < 0 ? 'North' : dy > 0 ? 'South' : '';
+  const ew = dx > 0 ? 'East' : dx < 0 ? 'West' : '';
+  if (ns && ew) return `${ns}-${ew}`;
+  return ns || ew;
+}
+
+const FEATURE_LABELS: Partial<Record<TileType, string>> = {
+  [TileType.StairsDown]: 'Stairs down',
+  [TileType.StairsUp]: 'Stairs up',
+  [TileType.DoorClosed]: 'Closed door',
+  [TileType.DoorOpen]: 'Open door',
+  [TileType.DoorLocked]: 'Locked door (key required)',
+  [TileType.BossExitLocked]: 'Boss door',
+  [TileType.AlchemyPot]: 'Alchemy pot',
+  [TileType.Barricade]: 'Wooden barricade',
+  [TileType.TrapRevealed]: 'Revealed trap',
+  [TileType.Chasm]: 'Chasm',
+  [TileType.Lava]: 'Lava',
+  [TileType.Pedestal]: 'Pedestal',
+  [TileType.SealedDoor]: 'Rune seal (optional challenge room)',
+};
+
+/**
+ * #2692: Keyboard-accessible board inspector.
+ * Scans visible tiles within `radius` in reading order (north-to-south, west-to-east)
+ * and returns concise descriptions of enemies, items, hazards, and interactable features.
+ */
+export function inspectNearbyTiles(state: GameState, radius = 6): InspectedEntry[] {
+  const { hero } = state;
+  const level = state.floors[state.currentDepth];
+  if (!level) return [];
+  const entries: InspectedEntry[] = [];
+
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const x = hero.x + dx;
+      const y = hero.y + dy;
+      if (x < 0 || y < 0 || x >= level.width || y >= level.height) continue;
+      const tile = level.tiles[y * level.width + x];
+      if (!tile || !tile.visible) continue;
+      const dist = Math.max(Math.abs(dx), Math.abs(dy));
+      const dir = relativeDirection(hero.x, hero.y, x, y);
+
+      const enemy = level.enemies.find((e) => e.hp > 0 && e.x === x && e.y === y);
+      if (enemy) {
+        const statuses = enemy.statuses.length > 0 ? ` [${enemy.statuses.map((s) => s.kind).join(', ')}]` : '';
+        const intent = enemy.aiState === 'hunting' ? 'hunting' : enemy.aiState === 'sleeping' ? 'asleep' : 'wandering';
+        entries.push({
+          x,
+          y,
+          direction: dir,
+          distance: dist,
+          category: 'enemy',
+          summary: `${enemy.name} (${enemy.hp}/${enemy.maxHp} HP, ${intent})${statuses}`,
+        });
+      }
+
+      const items = level.groundItems.filter((g) => g.x === x && g.y === y);
+      for (const g of items) {
+        entries.push({
+          x,
+          y,
+          direction: dir,
+          distance: dist,
+          category: 'item',
+          summary: g.item.name,
+        });
+      }
+
+      const featureLabel = FEATURE_LABELS[tile.type];
+      if (featureLabel) {
+        const isHazard = tile.type === TileType.TrapRevealed || tile.type === TileType.Chasm || tile.type === TileType.Lava;
+        entries.push({
+          x,
+          y,
+          direction: dir,
+          distance: dist,
+          category: isHazard ? 'hazard' : 'feature',
+          summary: featureLabel,
+        });
+      }
+    }
+  }
+
+  return entries;
+}
+
+let captionSeq = 1;
+
+/**
+ * #2696: Directional audio captions for important gameplay sounds.
+ */
+export function describeSoundCaption(
+  ev: SimEvent,
+  heroPos: { x: number; y: number },
+): SoundCaption | null {
+  switch (ev.type) {
+    case 'trap_triggered':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: `${ev.kind} trap triggered`,
+        priority: 'high',
+      };
+    case 'explosion':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: 'Explosion',
+        priority: 'high',
+      };
+    case 'door_toggled':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: ev.open ? 'Door opened' : 'Door closed',
+        priority: 'low',
+      };
+    case 'chest_opened':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: 'Chest opened',
+        priority: 'normal',
+      };
+    case 'enemy_alert':
+      if (ev.state === 'alert') {
+        return {
+          id: captionSeq++,
+          direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+          text: 'Enemy alerted',
+          priority: 'normal',
+        };
+      }
+      return null;
+    case 'boss_phase':
+      return {
+        id: captionSeq++,
+        direction: 'Boss',
+        text: `${ev.name} enters phase ${ev.phase}`,
+        priority: 'high',
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * #2695: Specific reason why an action or ability is currently unavailable.
+ */
+export function getActionUnavailableReason(
+  opts: {
+    cooldown?: number;
+    charges?: number;
+    maxCharges?: number;
+    locked?: boolean;
+    hasKey?: boolean;
+    dead?: boolean;
+    outOfRange?: boolean;
+  },
+): string | null {
+  if (opts.dead) return 'Hero is incapacitated';
+  if (opts.cooldown && opts.cooldown > 0) {
+    return opts.cooldown === 1 ? 'Cooldown: 1 turn' : `Cooldown: ${opts.cooldown} turns`;
+  }
+  if (opts.maxCharges !== undefined && (opts.charges ?? 0) <= 0) {
+    return 'No charges left';
+  }
+  if (opts.locked && !opts.hasKey) {
+    return 'Requires a key';
+  }
+  if (opts.outOfRange) {
+    return 'Target out of range';
+  }
+  return null;
+}
+
+/**
+ * #2698: Searchable in-run rules reference.
+ */
+export const RULES_REFERENCE: RuleEntry[] = [
+  {
+    id: 'movement',
+    category: 'Basics',
+    title: 'Movement & Auto-Walk',
+    body: 'Tap any visible tile or use WASD / Arrow keys to move. Auto-walk stops immediately if a hostile enemy enters view or you press any movement key.',
+    keywords: ['move', 'walk', 'wasd', 'arrows', 'cancel', 'auto'],
+  },
+  {
+    id: 'combat',
+    category: 'Combat',
+    title: 'Melee, Surprise Attacks & Weapon Arts',
+    body: 'Bump into an enemy to attack. Attacking through a doorway or from stealth triggers a guaranteed surprise hit. Weapon Arts charge through combat and unleash special patterns.',
+    keywords: ['attack', 'melee', 'surprise', 'stealth', 'door', 'weapon art', 'crit'],
+  },
+  {
+    id: 'targeting',
+    category: 'Controls',
+    title: 'Targeting & Canceling',
+    body: 'Select a wand, thrown item, or ability to preview its affected tiles. Press Escape or Cancel to exit targeting without spending a turn.',
+    keywords: ['target', 'cancel', 'escape', 'throw', 'wand', 'preview'],
+  },
+  {
+    id: 'traps',
+    category: 'Exploration',
+    title: 'Traps & Secret Doors',
+    body: 'Use Search (S) to reveal hidden traps and secret doors around you. Cracked walls and faint drafts hint at concealed rooms.',
+    keywords: ['trap', 'secret', 'search', 'hidden', 'door'],
+  },
+  {
+    id: 'hunger',
+    category: 'Survival',
+    title: 'Hunger & Healing',
+    body: 'Hunger increases as you take turns. Eat rations when hungry to keep natural regeneration active. Use dew, healing potions, or shrines when low on HP.',
+    keywords: ['hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
+  },
+  {
+    id: 'coop',
+    category: 'Co-op',
+    title: 'Co-op Revive, Pings & Handoffs',
+    body: 'Downed allies can be revived by standing adjacent for a turn. Long-press a tile to ping allies, and coordinate swaps or item handoffs when adjacent.',
+    keywords: ['coop', 'multiplayer', 'revive', 'ping', 'swap', 'handoff'],
+  },
+];
+
+export function searchRulesReference(query: string): RuleEntry[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return RULES_REFERENCE;
+  return RULES_REFERENCE.filter(
+    (entry) =>
+      entry.title.toLowerCase().includes(q) ||
+      entry.category.toLowerCase().includes(q) ||
+      entry.body.toLowerCase().includes(q) ||
+      entry.keywords.some((k) => k.includes(q)),
+  );
+}
+
+/**
+ * #2697: Opt-in diagnostic preview snapshot for bug reports.
+ */
+export function buildDiagnosticSnapshot(state: GameState): DiagnosticSnapshot {
+  return {
+    seed: state.config.seed,
+    depth: state.currentDepth,
+    region: state.floors[state.currentDepth]?.region ?? 'sewers',
+    turn: state.turn,
+    heroClass: state.hero.heroClass,
+    difficulty: state.config.difficulty ?? 'normal',
+    level: state.hero.level,
+    hp: `${state.hero.hp}/${state.hero.maxHp}`,
+    statusEffects: state.hero.statuses.map((s) => `${s.kind}(${s.duration})`),
+    activeBoons: state.boon ? [state.boon] : [],
+    mode: state.config.bossRush ? 'boss_rush' : 'standard',
+  };
+}

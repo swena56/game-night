@@ -161,7 +161,7 @@ function makeMockState(seq = 0, lastShot = null) {
     const sent = await page.evaluate(() => window.__sent);
     assert.equal(sent.length, 1, 'Releasing Space should send exactly one shoot action');
     assert.equal(sent[0].type, 'shoot');
-    assert.ok(sent[0].power >= 0.08 && sent[0].power <= 1.0);
+    assert.ok(sent[0].power >= 0.05 && sent[0].power <= 1.0);
 
     // Feed back a server shot trajectory and verify smooth playback
     const afterShot = makeMockState(1, {

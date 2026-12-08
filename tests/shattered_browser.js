@@ -50,8 +50,9 @@ function startStaticServer() {
     args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
   });
   const errors = [];
+  let page;
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
@@ -80,6 +81,8 @@ function startStaticServer() {
     await page.waitForSelector('.spd-viewport canvas', { timeout: 25000 });
     await page.waitForSelector('.spd-hero-panel', { timeout: 15000 });
 
+    await page.keyboard.press('Escape'); // Dismiss the first-run tip.
+
     const floorText = await page.textContent('.spd-floor-badge');
     assert.ok(floorText && floorText.includes('Sunken Cisterns · Floor 1/25'), `Expected Floor 1/25 badge, got: ${floorText}`);
 
@@ -103,6 +106,7 @@ function startStaticServer() {
     console.log('shattered_browser.js: ALL PASSED');
   } catch (err) {
     if (errors.length) console.error('Captured browser errors:', errors);
+    console.error(await page.locator('#arena').evaluate((arena) => ({ text: arena.textContent.slice(0, 400), canvases: arena.querySelectorAll('canvas').length, size: arena.getBoundingClientRect().toJSON() })));
     throw err;
   } finally {
     await browser.close();

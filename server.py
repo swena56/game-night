@@ -1672,6 +1672,9 @@ def do_action(body):
                 raise GameError(seen[aid])
             return {"ok": True, "repeat": True}
         try:
+            if (room.game and room.game.id == "holdem" and body.get("type") not in room.ACTIONS
+                    and body.get("pokerTurn") != room.game.token()):
+                raise GameError("The table has moved on. Try again.")
             room.act(p, body)
         except GameError as e:
             if aid:
@@ -1761,8 +1764,11 @@ def replay(body):
         if room.phase == "playing":
             raise GameError("Replays unlock when the game ends.")
         # rooms saved before frames were compressed hold plain JSON strings
-        return {"frames": [json.loads(zlib.decompress(f) if isinstance(f, bytes) else f) for f in room.replay],
-                "dropped": getattr(room, "replay_dropped", 0)}
+        frames = [json.loads(zlib.decompress(f) if isinstance(f, bytes) else f) for f in room.replay]
+        for frame in frames:
+            if "holdem" in frame:
+                frame["holdem"].pop("reveal", None)
+        return {"frames": frames, "dropped": getattr(room, "replay_dropped", 0)}
 
 
 server_profiles.configure(sys.modules[__name__])
@@ -2486,7 +2492,8 @@ class Handler(BaseHTTPRequestHandler):
             headers["Content-Type"] = self.headers["Content-Type"]
         conn = None
         try:
-            conn = http.client.HTTPConnection("127.0.0.1", coop_port, timeout=35)
+            # COOP_HOST: the co-op container's name under Docker Compose ("coop"); the same machine when run by start.sh
+            conn = http.client.HTTPConnection(os.environ.get("COOP_HOST") or "127.0.0.1", coop_port, timeout=35)
             conn.request(method, target, body=body, headers=headers)
             resp = conn.getresponse()
             data = resp.read()

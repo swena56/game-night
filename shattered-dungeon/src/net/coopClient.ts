@@ -27,6 +27,8 @@ export function getOrCreatePlayerId(): string {
 
 export function defaultCoopServerUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:8001';
+  const override = (window as unknown as { __SPD_COOP_URL__?: string }).__SPD_COOP_URL__;
+  if (typeof override === 'string' && override) return override;
   // When running inside Game Night (https://:8000 or http://:8000), use same-origin /coop-io proxy!
   if (window.location.protocol === 'https:' || window.location.port === '8000') {
     return window.location.origin;
@@ -200,13 +202,23 @@ export class CoopClient {
     });
   }
 
+  private actionSeq = 0;
+
   public sendCommand(
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number } = {}
-  ): Promise<{ ok: boolean; error?: string }> {
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; actionId?: string } = {}
+  ): Promise<{ ok: boolean; error?: string; duplicate?: boolean; stateRevision?: number }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('command', { command, ...opts }, resolve);
+      const actionId = opts.actionId ?? `${this.playerId}_${Date.now().toString(36)}_${++this.actionSeq}`;
+      this.socket.emit('command', { command, ...opts, actionId }, resolve);
+    });
+  }
+
+  public requestSync(): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket | null; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('request_sync', resolve);
     });
   }
 

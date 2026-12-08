@@ -1,0 +1,103 @@
+import type { SimEvent } from '../core/types';
+import type { DungeonAudio } from './sound';
+
+/**
+ * One mapping from game events to sounds, used by solo play (live engine events) and co-op (events
+ * replayed from server packets), so both hear the same game.
+ */
+export interface EventSoundContext {
+  /** Stereo pan -1..1 for a tile, from its screen position. */
+  pan: (x: number, y: number) => number;
+  /** Footstep surface for the tile a hero stepped onto. */
+  footSurface: (x: number, y: number) => 'stone' | 'water' | 'grass' | 'metal';
+  /** True for the local player's hero (and, in co-op, teammates' heroes for footsteps). */
+  isHero: (actorId: string) => boolean;
+  /** Local hero's max HP, to tell a heavy hit on you from a scratch. */
+  heroMaxHp: number;
+  heroId: string;
+  heroPos?: { x: number; y: number };
+  /** True when climbing back up with the Crown. */
+  ascending?: boolean;
+}
+
+export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundContext): void {
+  switch (ev.type) {
+    case 'actor_moved':
+      if (c.isHero(ev.actorId)) aud.playFootstep(c.footSurface(ev.toX, ev.toY));
+      return;
+    case 'attack': {
+      const pan = c.pan(ev.x, ev.y);
+      const heavy = ev.hit && ev.defenderId === c.heroId && ev.damage >= Math.max(8, c.heroMaxHp * 0.18);
+      if (ev.hit) aud.playHit(ev.crit || ev.surprise, pan, heavy);
+      else aud.playMiss(pan);
+      return;
+    }
+    case 'door_toggled':
+      aud.playDoor();
+      return;
+    case 'item_pickup':
+      if (/\bgold\b/i.test(ev.itemName)) aud.playCoins();
+      else aud.playPickup();
+      return;
+    case 'level_up':
+      aud.playLevelUp();
+      return;
+    case 'zap_fx':
+      aud.playWandZap(ev.wandKind);
+      return;
+    case 'item_upgraded':
+      aud.playUpgradeChime();
+      return;
+    case 'region_enter':
+      aud.playRegionEnter();
+      return;
+    case 'boss_telegraph':
+    case 'boss_phase':
+      aud.playBossTelegraph();
+      return;
+    case 'damage':
+      if ((ev.source || '').toLowerCase().includes('bleed')) aud.playBleedTick();
+      return;
+    case 'death':
+      aud.playDeath(ev.isHero);
+      return;
+    case 'trap_triggered':
+      aud.playTrap(ev.kind, c.pan(ev.x, ev.y));
+      return;
+    case 'explosion':
+      aud.playExplosion(c.pan(ev.x, ev.y), ev.radius >= 2);
+      return;
+    case 'chest_opened':
+      aud.playChestOpen();
+      return;
+    case 'enemy_alert':
+      if (ev.state === 'alert') aud.playAlert(c.pan(ev.x, ev.y));
+      return;
+    case 'floor_changed':
+      aud.playStairs(!c.ascending);
+      return;
+    case 'heal':
+      // regrowth ticks heal 1 HP a step; only real heals get the chime
+      if (ev.amount >= 3 && ev.targetId === c.heroId) aud.playHeal(c.pan(ev.x, ev.y));
+      return;
+    case 'projectile':
+      // a styled bolt from your own tile is a wand/bow shot, which its zap_fx event already voices
+      if (ev.style && c.heroPos && ev.fromX === c.heroPos.x && ev.fromY === c.heroPos.y) return;
+      if (ev.style === 'lightning') aud.playLightning(c.pan(ev.toX, ev.toY));
+      else aud.playThrow(ev.style, c.pan(ev.fromX, ev.fromY));
+      return;
+    case 'lightning_arc': {
+      const p = ev.points[ev.points.length - 1];
+      aud.playLightning(p ? c.pan(p.x, p.y) : 0);
+      return;
+    }
+    case 'search_pulse':
+      aud.playSearch(ev.found);
+      return;
+    case 'status_applied':
+      aud.playStatus(ev.kind, c.pan(ev.x, ev.y));
+      return;
+    default:
+      return;
+  }
+}

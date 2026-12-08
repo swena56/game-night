@@ -53,6 +53,8 @@ export enum TileType {
   PushBlock = 31,
   CollapsingBridge = 32,
   VaultGate = 33,
+  /** Rune seal across an optional challenge room's doorway: bump it to see the bargain, accept to break it. */
+  SealedDoor = 34,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -252,6 +254,14 @@ export interface ChallengeRoomData {
   turnsLeft?: number;
   rewardClaimed?: boolean;
   doorCoords?: { x: number; y: number }[];
+  /** Tile types under the seal, restored when it breaks (same order as doorCoords). */
+  sealOriginal?: TileType[];
+  /** The hero accepted the bargain (seal broken). */
+  accepted?: boolean;
+  /** Champion's Seal: the champion guarding the room. */
+  championId?: string;
+  /** Champion's Seal: the reward shown in the bargain prompt and dropped when the champion falls. */
+  rewardItem?: Item;
 }
 
 export interface PuzzleData {
@@ -589,5 +599,6 @@ export type SimEvent =
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }
+  | { type: 'challenge_prompt'; challengeId: string }
   | { type: 'log'; entry: LogEntry }
   | { type: 'state_updated' };

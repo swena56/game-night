@@ -29,17 +29,17 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     minDepth: 1,
     maxDepth: 5,
     bossKind: 'goo',
-    bgHex: 0x0b0d10,
-    fogHex: 0x0b0d10,
-    ambientSky: 0x88b5a0,
-    ambientGround: 0x1a2026,
-    dirHex: 0xc8e0d4,
-    torchHex: 0xff9b3d,
-    wallBase: '#3b4248',
-    wallAccent: '#3d6b47',
-    floorBase: '#4a5054',
-    liquidBase: '#1b5e54',
-    liquidAccent: '#48a898',
+    bgHex: 0x0d131a,
+    fogHex: 0x0f1720,
+    ambientSky: 0x7fa0bd,
+    ambientGround: 0x2a3542,
+    dirHex: 0x9fb8cc,
+    torchHex: 0xff9a36,
+    wallBase: '#5d6973',
+    wallAccent: '#4d825a',
+    floorBase: '#6c7780',
+    liquidBase: '#1f6e64',
+    liquidAccent: '#56c2b0',
   },
   prison: {
     id: 'prison',
@@ -48,17 +48,17 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     minDepth: 6,
     maxDepth: 10,
     bossKind: 'tengu',
-    bgHex: 0x090b10,
-    fogHex: 0x090b10,
-    ambientSky: 0x8ea4bd,
-    ambientGround: 0x161922,
-    dirHex: 0xb8c7d9,
-    torchHex: 0xffa857,
-    wallBase: '#363b47',
-    wallAccent: '#525b6e',
-    floorBase: '#414652',
-    liquidBase: '#243c4a',
-    liquidAccent: '#4f7a91',
+    bgHex: 0x0c1018,
+    fogHex: 0x0e141e,
+    ambientSky: 0x7c93b2,
+    ambientGround: 0x252e3b,
+    dirHex: 0x97acc4,
+    torchHex: 0xffa042,
+    wallBase: '#545f6e',
+    wallAccent: '#6b778c',
+    floorBase: '#636e7d',
+    liquidBase: '#274657',
+    liquidAccent: '#5a8ba6',
   },
   caves: {
     id: 'caves',
@@ -67,17 +67,17 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     minDepth: 11,
     maxDepth: 15,
     bossKind: 'dm300',
-    bgHex: 0x100c09,
-    fogHex: 0x100c09,
-    ambientSky: 0xc4a484,
-    ambientGround: 0x241911,
-    dirHex: 0xe6c8a8,
-    torchHex: 0xfbbf24,
-    wallBase: '#594233',
-    wallAccent: '#38bdf8',
-    floorBase: '#524438',
-    liquidBase: '#265c5c',
-    liquidAccent: '#38bdf8',
+    bgHex: 0x0e1118,
+    fogHex: 0x111520,
+    ambientSky: 0x8ca2b8,
+    ambientGround: 0x2b2c36,
+    dirHex: 0xa8b8c8,
+    torchHex: 0xffb338,
+    wallBase: '#696059',
+    wallAccent: '#4ec8f0',
+    floorBase: '#6e6860',
+    liquidBase: '#296666',
+    liquidAccent: '#4cc9f0',
   },
   metropolis: {
     id: 'metropolis',
@@ -86,16 +86,16 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     minDepth: 16,
     maxDepth: 20,
     bossKind: 'dwarf_king',
-    bgHex: 0x110d16,
-    fogHex: 0x110d16,
-    ambientSky: 0xd4b88c,
-    ambientGround: 0x261b33,
-    dirHex: 0xf0d6a8,
-    torchHex: 0xd9a04a,
-    wallBase: '#4d4454',
-    wallAccent: '#c49b45',
-    floorBase: '#57505c',
-    liquidBase: '#2e4a5e',
+    bgHex: 0x11101a,
+    fogHex: 0x151322,
+    ambientSky: 0x9ea3b8,
+    ambientGround: 0x2c2838,
+    dirHex: 0xc2beb8,
+    torchHex: 0xffae45,
+    wallBase: '#5e5a66',
+    wallAccent: '#d6ac4f',
+    floorBase: '#6b6775',
+    liquidBase: '#315269',
     liquidAccent: '#818cf8',
   },
   halls: {
@@ -105,17 +105,17 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     minDepth: 21,
     maxDepth: 25,
     bossKind: 'yog_dzewa',
-    bgHex: 0x14070a,
-    fogHex: 0x14070a,
-    ambientSky: 0xc86478,
-    ambientGround: 0x240b12,
-    dirHex: 0xf08c8c,
-    torchHex: 0xf43f5e,
-    wallBase: '#3d1c24',
-    wallAccent: '#a855f7',
-    floorBase: '#331e24',
-    liquidBase: '#b91c1c',
-    liquidAccent: '#f97316',
+    bgHex: 0x160b0f,
+    fogHex: 0x1a0d12,
+    ambientSky: 0xb07c86,
+    ambientGround: 0x331c24,
+    dirHex: 0xd19a96,
+    torchHex: 0xff6b4a,
+    wallBase: '#5e3c45',
+    wallAccent: '#b065f5',
+    floorBase: '#583d46',
+    liquidBase: '#c22323',
+    liquidAccent: '#fb923c',
     isLava: true,
   },
 };
@@ -2757,6 +2757,62 @@ export const SHRINE_META: Record<
     desc: 'A swirling obsidian altar where fortune favors the bold… or punishes them.',
   },
 };
+
+/** Bargain copy for the optional risk-and-reward rooms, shown before the seal is broken. */
+export const CHALLENGE_ROOM_META: Record<
+  'cursed_vault' | 'timed_arena' | 'elite_sanctum',
+  { name: string; icon: string; color: string; risk: string; reward: string; desc: string }
+> = {
+  elite_sanctum: {
+    name: "Champion's Seal",
+    icon: '🛡️',
+    color: '#f59e0b',
+    risk: 'Duel one champion. The seal closes behind you until it falls (stairs or teleport still work).',
+    reward: 'A guaranteed, identified equipment upgrade, shown below.',
+    desc: 'Rune-light bars the doorway. Beyond it, a champion waits on a pedestal.',
+  },
+  cursed_vault: {
+    name: 'Cursed Vault',
+    icon: '💀',
+    color: '#a855f7',
+    risk: 'Claiming the relic makes you Vulnerable for 8 turns and summons 2 guardians next to you.',
+    reward: 'An upgraded (+2) ring, wand or weapon on the pedestal.',
+    desc: 'A relic glows inside a sealed chamber. Whispers warn of its curse.',
+  },
+  timed_arena: {
+    name: 'Timed Arena',
+    icon: '⚔️',
+    color: '#ef4444',
+    risk: 'Stepping on the pedestal summons 2 enemies. Survive for 12 turns.',
+    reward: 'A Golden Chest: Scroll of Upgrade, a +2 ring or wand, and 120 gold.',
+    desc: 'An arena floor scored with old blood. The seal hums, waiting for a challenger.',
+  },
+};
+
+/** One-line special-attack tells for elite affixes, used in bargain prompts. */
+export const ELITE_AFFIX_TELL: Record<EliteAffix, string> = {
+  vampiric: 'Vampiric: heals itself with each hit it lands.',
+  explosive: 'Explosive: blows up in a fiery 3×3 blast when it dies. A ranged finishing blow is safest.',
+  swift: 'Swift: moves and strikes much faster than normal.',
+  shielded: 'Shielded: starts behind a damage-absorbing barrier.',
+};
+
+/** Pick a Champion's Seal reward: an identified, never-cursed weapon or armor scaled to the depth. */
+export function rollChampionReward(depth: number, pick: <T>(arr: readonly T[]) => T, id: string): Item {
+  const tier = Math.max(2, Math.min(5, Math.ceil(depth / 5) + 1));
+  const pool = Object.values(ITEM_TEMPLATES).filter(
+    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified && t.tier === tier
+  );
+  const fallback = Object.values(ITEM_TEMPLATES).filter(
+    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified
+  );
+  const tpl = pick(pool.length > 0 ? pool : fallback);
+  return createItemFromTemplate(tpl.templateId, id, {
+    level: depth >= 10 ? 2 : 1,
+    identified: true,
+    cursed: false,
+  });
+}
 
 export function applyEliteAffix(enemy: Enemy, affix: EliteAffix): Enemy {
   const meta = ELITE_AFFIX_META[affix];

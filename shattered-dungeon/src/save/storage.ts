@@ -43,6 +43,8 @@ function openDB(): Promise<IDBDatabase | null> {
   });
 }
 
+const previousSlot = (slotKey: string) => `previous:${slotKey}`;
+
 /** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
 export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
   const db = await openDB();
@@ -50,7 +52,12 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
     const ok = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(STORE_SAVES, 'readwrite');
-        tx.objectStore(STORE_SAVES).put(state, slotKey);
+        const store = tx.objectStore(STORE_SAVES);
+        const current = store.get(slotKey);
+        current.onsuccess = () => {
+          if (current.result != null) store.put(current.result, previousSlot(slotKey));
+          store.put(state, slotKey);
+        };
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
@@ -61,7 +68,10 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
     if (ok) return true;
   }
   try {
-    localStorage.setItem(`spd_save_${slotKey}`, JSON.stringify(state));
+    const key = `spd_save_${slotKey}`;
+    const previous = localStorage.getItem(key);
+    if (previous !== null) localStorage.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
+    localStorage.setItem(key, JSON.stringify(state));
     return true;
   } catch {
     return false;
@@ -102,7 +112,8 @@ export async function quarantineSave(slotKey: string, raw: unknown): Promise<voi
   }
 }
 
-export async function loadGameSlot(slotKey: string): Promise<GameState | null> {
+export async function loadGameSlot(slotKey: string, previous = false): Promise<GameState | null> {
+  if (previous) slotKey = previousSlot(slotKey);
   const db = await openDB();
   if (db) {
     const found = await new Promise<GameState | null>((resolve) => {
@@ -139,7 +150,9 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
   if (db) {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_SAVES, 'readwrite');
-      tx.objectStore(STORE_SAVES).delete(slotKey);
+      const store = tx.objectStore(STORE_SAVES);
+      store.delete(slotKey);
+      store.delete(previousSlot(slotKey));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -147,6 +160,7 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
   // also clear a localStorage copy (written when IndexedDB was unavailable or full)
   try {
     localStorage.removeItem(`spd_save_${slotKey}`);
+    localStorage.removeItem(`spd_save_${previousSlot(slotKey)}`);
   } catch {
     // ignore
   }

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UiIcon } from './UiIcon';
+import { getHeroPreviewUrl } from '../render/itemThumbnails';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
-import type { PlayerCommand } from '../core/coopTypes';
+import type { CoopGameState, PlayerCommand } from '../core/coopTypes';
 import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
@@ -383,12 +385,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
       <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3>🎒 Backpack &amp; Equipment</h3>
-            <span className="spd-pill-badge">💪 STR {hero.strength}</span>
-            <span className="spd-pill-badge spd-pill-gold">💰 {hero.gold}g</span>
+            <h3><UiIcon name="bag" size={18} /> Backpack &amp; Equipment</h3>
+            <span className="spd-pill-badge"><UiIcon name="strength" size={14} /> STR {hero.strength}</span>
+            <span className="spd-pill-badge spd-pill-gold"><UiIcon name="gold" size={14} /> {hero.gold}g</span>
             <span className="spd-hint-line">{hero.inventory.length} items · {typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} to quick-use</span>
           </div>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
 
         {upgradeMode && (
@@ -406,16 +408,35 @@ export const InventoryModal: React.FC<ModalProps> = ({
         )}
 
         <div className="spd-inv-layout">
-          {/* LEFT COLUMN: Equipped Gear + Filter Tabs + Backpack Grid */}
+          {/* LEFT COLUMN: Equipped Gear + Live 3D Preview + Filter Tabs + Backpack Grid */}
           <div className="spd-inv-left">
             <div className="spd-section-label">Equipped Gear</div>
-            <div className="spd-equip-row">
+            <div className="spd-equip-stage">
+              {(() => {
+                const previewUrl = getHeroPreviewUrl(hero);
+                return (
+                  <div className="spd-hero-preview-card" aria-label="Character equipment preview">
+                    {previewUrl ? (
+                      <img src={previewUrl} alt="" className="spd-hero-preview-img" draggable={false} />
+                    ) : (
+                      <div className="spd-hero-preview-fallback">
+                        <UiIcon name="shield" size={32} />
+                      </div>
+                    )}
+                    <div className="spd-hero-preview-meta">
+                      <span className="spd-hero-preview-cls">{HERO_CLASS_DEFS[hero.heroClass]?.name ?? hero.heroClass}</span>
+                      <span className="spd-hero-preview-stat">Lv.{hero.level} · STR {hero.strength}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="spd-equip-row">
               {(['weapon', 'armor', 'ring'] as const).map((slot) => {
                 const it = hero.equipment[slot];
                 const eligible = it ? isEligibleForScroll(it) : false;
                 const req = it && (it.category === 'weapon' || it.category === 'armor') ? getItemStrengthReq(it) : null;
                 const heavy = req !== null && hero.strength < req;
-                const slotIcon = slot === 'weapon' ? '⚔️' : slot === 'armor' ? '🛡️' : '💍';
+                const slotIcon = slot === 'weapon' ? <UiIcon name="sword" size={14} /> : slot === 'armor' ? <UiIcon name="shield" size={14} /> : <UiIcon name="spark" size={14} />;
                 return (
                   <button
                     key={slot}
@@ -456,6 +477,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   </button>
                 );
               })}
+              </div>
             </div>
 
             {/* Filter tabs + Sort toggle */}
@@ -584,7 +606,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       <span className="spd-cat-chip">{getCategoryDisplayLabel(selected)}</span>
                       {isEquipped && <span className="spd-cat-chip spd-chip-eq">Equipped</span>}
                       {selected.quantity > 1 && <span className="spd-cat-chip">×{selected.quantity}</span>}
-                      <span className="spd-hint-line" style={{ marginLeft: 'auto' }}>💰 {selected.value}g</span>
+                      <span className="spd-hint-line" style={{ marginLeft: 'auto' }}><UiIcon name="gold" size={14} /> {selected.value}g</span>
                     </div>
                   </div>
                 </div>
@@ -599,8 +621,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     )}
                     {selected.enchant && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
                     {selected.glyph && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
-                    {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal">🛡️ Aegis Sigil</span>}
-                    {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse">☠ Cursed</span>}
+                    {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal"><UiIcon name="shield" size={13} /> Aegis Sigil</span>}
+                    {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse"><UiIcon name="skull" size={13} /> Cursed</span>}
                     {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
                   </div>
                 )}
@@ -634,11 +656,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <div className="spd-id-note-box">
                     {engine.getPartialClue(selected.templateId) && (
                       <div className="spd-partial-clue">
-                        🔎 Clue: {engine.getPartialClue(selected.templateId)}
+                        <UiIcon name="search" size={14} /> Clue: {engine.getPartialClue(selected.templateId)}
                       </div>
                     )}
                     <label className="spd-hint-line" style={{ display: 'block', marginBottom: 4 }}>
-                      📝 Your Guess Note (shared across matching items):
+                      <UiIcon name="journal" size={14} /> Your Guess Note (shared across matching items):
                     </label>
                     <input
                       type="text"
@@ -677,7 +699,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         disabled={primaryDisabled}
                         onClick={() => handlePrimaryAction(selected, isEquipped)}
                       >
-                        <span>{primaryMeta.icon}</span>
+                        <UiIcon name={primaryMeta.iconName} size={15} />
                         <span>{primaryMeta.label}</span>
                       </button>
                     )}
@@ -686,7 +708,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     <div className="spd-secondary-actions">
                       {isEquipped && selected.templateId === 'mages_staff' && (
                         <button className="spd-btn" onClick={() => handleUnequip(selected)}>
-                          ↩️ Unequip
+                          <UiIcon name="rotateLeft" size={14} /> Unequip
                         </button>
                       )}
                       {!isEquipped &&
@@ -698,7 +720,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                               onClose();
                             }}
                           >
-                            🎯 Throw
+                            <UiIcon name="target" size={14} /> Throw
                           </button>
                         )}
                       {!isEquipped &&
@@ -713,7 +735,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                               onRefresh();
                             }}
                           >
-                            🔮 Imbue Staff
+                            <UiIcon name="spark" size={14} /> Imbue Staff
                           </button>
                         )}
                       {!isEquipped && inShop && (
@@ -727,7 +749,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             }
                           }}
                         >
-                          💰 Sell (+{Math.max(5, Math.floor(selected.value * 0.5))}g)
+                          <UiIcon name="gold" size={14} /> Sell (+{Math.max(5, Math.floor(selected.value * 0.5))}g)
                         </button>
                       )}
                       {!isEquipped && (
@@ -742,7 +764,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             setSelectedId(null);
                           }}
                         >
-                          🗑️ Drop
+                          <UiIcon name="trash" size={14} /> Drop
                         </button>
                       )}
                     </div>
@@ -774,7 +796,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
               </div>
             ) : (
               <div className="spd-inspector-empty">
-                <div style={{ fontSize: 28, opacity: 0.5 }}>🎒</div>
+                <div style={{ opacity: 0.55 }}><UiIcon name="bag" size={28} /></div>
                 <div>Select an item to inspect its stats, compare gear, or use it.</div>
               </div>
             )}
@@ -1029,6 +1051,83 @@ export const ShrineModal: React.FC<{
             {canAfford ? `${meta.icon} Accept Trade` : 'Cannot Afford Offering'}
           </button>
           <button className="spd-btn" onClick={onClose}>Leave Shrine</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Bargain prompt for an optional risk-and-reward room: see the whole deal before breaking the seal. */
+export const ChallengeModal: React.FC<{
+  engine: GameEngine;
+  challengeId: string;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({ engine, challengeId, onClose, onRefresh }) => {
+  const bargain = engine.getChallengeBargain(challengeId);
+  if (!bargain) return null;
+  const hero = engine.state.hero;
+  const { champion, rewardItem } = bargain;
+  const worn = rewardItem ? (rewardItem.category === 'weapon' ? hero.equipment.weapon : hero.equipment.armor) : undefined;
+  const statLine = (it: import('../core/types').Item) =>
+    it.category === 'weapon'
+      ? `${it.minDmg ?? 0}-${it.maxDmg ?? 0} dmg, tier ${it.tier ?? 1}, +${it.level}`
+      : `${it.minDr ?? 0}-${it.maxDr ?? 0} armor, tier ${it.tier ?? 1}, +${it.level}`;
+
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+        <div className="spd-modal-head" style={{ width: '100%' }}>
+          <h3 style={{ margin: 0, color: bargain.color }}>
+            {bargain.icon} {bargain.name} <span style={{ fontSize: 12, color: '#a8a29e' }}>(optional)</span>
+          </h3>
+          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>{bargain.desc}</p>
+        <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: '#ef4444' }}>
+          <div style={{ fontSize: 13, marginBottom: 4 }}>
+            <strong style={{ color: '#fca5a5' }}>Risk:</strong> {bargain.risk}
+          </div>
+          {champion && (
+            <div style={{ fontSize: 12.5, color: '#e7e5e4' }}>
+              <div>
+                ⚔️ <strong>{champion.name}</strong>: {champion.hp} HP, hits for {champion.minDmg}-{champion.maxDmg}
+              </div>
+              <div>✨ {champion.tell}</div>
+              <div style={{ color: hero.hp < champion.hp ? '#fca5a5' : '#86efac' }}>
+                ❤️ You: {hero.hp}/{hero.maxHp} HP
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: '#22c55e' }}>
+          <div style={{ fontSize: 13, marginBottom: 4 }}>
+            <strong style={{ color: '#86efac' }}>Reward:</strong> {bargain.reward}
+          </div>
+          {rewardItem && (
+            <div style={{ fontSize: 12.5, color: '#e7e5e4' }}>
+              <div>
+                🏆 <strong>{engine.getDisplayName(rewardItem)}</strong>: {statLine(rewardItem)}
+              </div>
+              <div style={{ color: '#a8a29e' }}>
+                Now wearing: {worn ? `${engine.getDisplayName(worn)} (${statLine(worn)})` : 'nothing'}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="spd-action-row" style={{ marginTop: 6 }}>
+          <button
+            className="spd-btn spd-btn-accent"
+            autoFocus
+            onClick={() => {
+              engine.acceptChallenge(challengeId);
+              onRefresh();
+              onClose();
+            }}
+          >
+            {bargain.icon} Break the Seal
+          </button>
+          <button className="spd-btn" onClick={onClose}>Not now</button>
         </div>
       </div>
     </div>
@@ -1846,8 +1945,32 @@ export const ShortcutsModal: React.FC<{ bindings?: KeyBindings; onClose: () => v
   );
 };
 
-export const DebugModal: React.FC<{ engine: GameEngine; onClose: () => void; onRefresh: () => void }> = ({
+export interface CoopNetDiagnostics {
+  connected: boolean;
+  packetsReceived: number;
+  lastRevision: number;
+  lastPacketAt: number;
+  lastCommandLabel: string;
+  lastCommandOk: boolean | null;
+  lastCommandError: string;
+}
+
+export const DebugModal: React.FC<{
+  engine: GameEngine;
+  coopState?: CoopGameState | null;
+  coopDiag?: CoopNetDiagnostics;
+  showCoopDiagOverlay?: boolean;
+  onToggleCoopDiagOverlay?: () => void;
+  onRequestCoopSync?: () => void;
+  onClose: () => void;
+  onRefresh: () => void;
+}> = ({
   engine,
+  coopState,
+  coopDiag,
+  showCoopDiagOverlay,
+  onToggleCoopDiagOverlay,
+  onRequestCoopSync,
   onClose,
   onRefresh,
 }) => {
@@ -1864,6 +1987,64 @@ export const DebugModal: React.FC<{ engine: GameEngine; onClose: () => void; onR
         <div className="spd-hint-line" style={{ marginBottom: 10 }}>
           Seed: <b>{engine.state.config.seed}</b> · Floor {engine.state.currentDepth} · Turn {engine.state.turn} · Time {engine.state.time.toFixed(2)}
         </div>
+        {coopState && (
+          <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10, fontSize: 11.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+              <strong>🌐 Multiplayer Diagnostics (Room {coopState.roomCode})</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {onToggleCoopDiagOverlay && (
+                  <button className={`spd-btn ${showCoopDiagOverlay ? 'spd-btn-accent' : ''}`} onClick={onToggleCoopDiagOverlay}>
+                    {showCoopDiagOverlay ? 'Hide Live Overlay' : 'Show Live Overlay'}
+                  </button>
+                )}
+                {onRequestCoopSync && (
+                  <button className="spd-btn" onClick={onRequestCoopSync}>
+                    ↻ Force Sync
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="spd-hint-line">
+              Mode: <b>{coopState.turnMode}</b> · Turn: <b>{coopState.turnId}</b> · Rev: <b>{coopState.stateRevision ?? 0}</b> ·
+              Status: <b>{coopState.status}</b> · Eligible: <b>{(coopState.eligibleHeroIds ?? []).join(', ') || 'none'}</b>
+            </div>
+            {coopDiag && (
+              <div className="spd-hint-line" style={{ marginTop: 3 }}>
+                Socket: <b>{coopDiag.connected ? 'connected' : 'disconnected'}</b> · Packets: <b>{coopDiag.packetsReceived}</b> ·
+                Last Cmd: <b>{coopDiag.lastCommandLabel || '—'}</b>
+                {coopDiag.lastCommandOk === false && coopDiag.lastCommandError ? (
+                  <span style={{ color: '#f87171' }}> ({coopDiag.lastCommandError})</span>
+                ) : null}
+              </div>
+            )}
+            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {coopState.heroOrder.map((hid) => {
+                const h = coopState.heroes[hid];
+                if (!h) return null;
+                const intent = coopState.intents[hid];
+                const bs = h.botState;
+                return (
+                  <div key={hid} style={{ fontSize: 11, color: '#e2e8f0' }}>
+                    <b>{h.playerName}</b> ({h.heroClass}{h.isBot ? ', bot' : ''}) @({h.x},{h.y}) HP {h.hp}/{h.maxHp}
+                    {' · '}{h.dead ? 'DEAD' : h.downed ? `DOWNED(${h.bleedoutTurns})` : h.connected ? 'online' : 'offline'}
+                    {h.readyForStairs ? ' · STAIRS' : ''}
+                    {intent ? ` · intent=${intent.label}${intent.confirmed ? '✓' : '?'}` : ''}
+                    {bs ? ` · AI[${bs.mode}] ${bs.objective?.label ?? 'idle'}${bs.destination ? ` ->(${bs.destination.x},${bs.destination.y})` : ''} stuck=${bs.stuckCount} (${bs.lastDecisionReason})` : ''}
+                  </div>
+                );
+              })}
+            </div>
+            {(coopState.diagnostics?.length ?? 0) > 0 && (
+              <div style={{ marginTop: 6, maxHeight: 110, overflowY: 'auto', fontFamily: 'monospace', fontSize: 10.5, background: 'rgba(0,0,0,0.35)', padding: 6, borderRadius: 4 }}>
+                {coopState.diagnostics!.slice(-12).reverse().map((d) => (
+                  <div key={d.seq} style={{ color: d.accepted === false ? '#fca5a5' : '#cbd5e1' }}>
+                    [T{d.turnId}/r{d.revision}] [{d.category}] {d.message}{d.reason ? ` — ${d.reason}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
           {[
             [1, 'F1 Cisterns'],

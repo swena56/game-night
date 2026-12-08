@@ -41,7 +41,7 @@ export const ALL_WANDS = [
   'wand_disintegration',
 ] as const;
 import { SeededRNG } from './rng';
-import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META } from './content';
+import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 
 export interface FloorValidationResult {
   valid: boolean;
@@ -103,14 +103,15 @@ export function generateFloor(
   difficulty: 'normal' | 'hard',
   allocId: () => string,
   maxDepth = 25,
-  perilous = false
+  perilous = false,
+  partySize = 1
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -395,37 +396,41 @@ function generateStandardFloor(
   rng: SeededRNG,
   difficulty: 'normal' | 'hard',
   allocId: () => string,
-  perilous = false
+  perilous = false,
+  partySize = 1
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
-  // Vary map size and room count by region and depth (#2576)
-  const sizeByRegion: Record<typeof region, number> = {
-    sewers: localDepth <= 2 ? 28 : 30,
-    prison: 32,
-    caves: 34,
-    metropolis: 36,
-    halls: 36,
+  // Configurable generation profile by party size, region, and depth
+  const clampedParty = Math.max(1, Math.min(4, partySize));
+  const baseSizeByRegion: Record<typeof region, number> = {
+    sewers: localDepth <= 2 ? 38 : 40,
+    prison: 40,
+    caves: 42,
+    metropolis: 42,
+    halls: 44,
   };
-  const width = sizeByRegion[region];
-  const height = sizeByRegion[region];
+  const partySizeBonus = clampedParty >= 3 ? 18 : clampedParty === 2 ? 10 : 0;
+  const width = Math.min(62, baseSizeByRegion[region] + partySizeBonus);
+  const height = Math.min(62, baseSizeByRegion[region] + partySizeBonus);
   const tiles = makeEmptyTiles(width, height, rng);
   const rooms: RoomRect[] = [];
 
-  const targetRooms =
+  const baseTargetRooms =
     region === 'sewers'
-      ? 7 + Math.min(3, localDepth)
+      ? 9 + Math.min(3, localDepth)
       : region === 'prison'
         ? 10 + Math.min(3, localDepth)
         : region === 'caves'
-          ? 10 + Math.min(3, localDepth)
+          ? 11 + Math.min(3, localDepth)
           : 11 + Math.min(3, localDepth);
+  const targetRooms = baseTargetRooms + (clampedParty >= 3 ? 7 : clampedParty === 2 ? 4 : 0);
 
-  const minRoomDim = region === 'metropolis' ? 5 : 4;
-  const maxRoomDim = region === 'metropolis' ? 9 : region === 'caves' ? 8 : 7;
+  const minRoomDim = region === 'metropolis' || clampedParty >= 2 ? 5 : 4;
+  const maxRoomDim = clampedParty >= 3 ? 10 : region === 'metropolis' ? 9 : region === 'caves' ? 9 : 8;
 
   // Iron Gaol: bias rooms into structured cell blocks flanking a central spine
-  for (let tries = 0; tries < 280 && rooms.length < targetRooms; tries++) {
+  for (let tries = 0; tries < 440 && rooms.length < targetRooms; tries++) {
     const rw = rng.int(minRoomDim, maxRoomDim);
     const rh = rng.int(minRoomDim, maxRoomDim);
     let rx = rng.int(2, width - rw - 3);
@@ -519,12 +524,13 @@ function generateStandardFloor(
     }
   }
 
-  // Carve rooms with organic/varied shapes (octagonal, cross, corner-cut, cavern)
+  // Carve rooms with varied architectural shapes (octagonal, cross, T-shaped, L-shaped, cavern)
   for (const r of rooms) {
     const shapeRoll = r.kind === 'standard' && r.w >= 5 && r.h >= 5 ? rng.next() : 1;
-    const isOctagon = shapeRoll < 0.25 || (region === 'caves' && r.kind === 'standard' && r.w >= 5 && r.h >= 5);
-    const isCross = !isOctagon && shapeRoll < 0.42 && r.w >= 6 && r.h >= 6;
-    const cutCorner = !isOctagon && !isCross && shapeRoll < 0.68 ? rng.int(0, 3) : -1;
+    const isOctagon = shapeRoll < 0.24 || (region === 'caves' && r.kind === 'standard' && r.w >= 5 && r.h >= 5);
+    const isCross = !isOctagon && shapeRoll < 0.38 && r.w >= 6 && r.h >= 6;
+    const isTShape = !isOctagon && !isCross && shapeRoll < 0.54 && r.w >= 6 && r.h >= 6;
+    const cutCorner = !isOctagon && !isCross && !isTShape && shapeRoll < 0.76 ? rng.int(0, 3) : -1;
 
     for (let y = r.y; y < r.y + r.h; y++) {
       for (let x = r.x; x < r.x + r.w; x++) {
@@ -534,6 +540,13 @@ function generateStandardFloor(
         if (
           isCross &&
           ((x < r.x + 1 || x >= r.x + r.w - 1) && (y < r.y + 1 || y >= r.y + r.h - 1))
+        ) {
+          continue;
+        }
+        if (
+          isTShape &&
+          y >= r.y + Math.ceil(r.h * 0.45) &&
+          (x < r.x + 2 || x >= r.x + r.w - 2)
         ) {
           continue;
         }
@@ -676,10 +689,36 @@ function generateStandardFloor(
       cur = prevArr[cur];
     }
 
-    for (const pt of pathPts) {
+    const widenCorridor =
+      !isLeafRoom(rooms[aId].kind) &&
+      !isLeafRoom(rooms[bId].kind) &&
+      rng.chance(clampedParty >= 2 ? 0.72 : 0.48);
+
+    for (let pi = 0; pi < pathPts.length; pi++) {
+      const pt = pathPts[pi];
       const cell = tiles[pt.y * width + pt.x];
       if (cell.type === TileType.Wall) {
         setTile(tiles, width, pt.x, pt.y, TileType.Floor, -1);
+        // Widen interior corridor tiles to 2-wide for multiplayer flanking, keeping 1-wide doorways at room edges
+        if (widenCorridor && pi >= 2 && pi <= pathPts.length - 3) {
+          const prev = pathPts[pi - 1];
+          const wx = pt.x + (prev.y !== pt.y ? 1 : 0);
+          const wy = pt.y + (prev.x !== pt.x ? 1 : 0);
+          if (wx > 1 && wy > 1 && wx < width - 2 && wy < height - 2) {
+            const wCell = tiles[wy * width + wx];
+            if (wCell.type === TileType.Wall && wCell.roomId === -1) {
+              // Ensure widening doesn't punch into an unrelated room
+              let touchesRoom = false;
+              for (const d of DIRS_4) {
+                if (tiles[(wy + d.dy) * width + (wx + d.dx)].roomId >= 0) {
+                  touchesRoom = true;
+                  break;
+                }
+              }
+              if (!touchesRoom) setTile(tiles, width, wx, wy, TileType.Floor, -1);
+            }
+          }
+        }
       }
     }
   };
@@ -1486,27 +1525,21 @@ function generateStandardFloor(
         turnsLeft: 12,
       });
     } else if (r.kind === 'elite_sanctum') {
+      // Champion's Seal: one telegraphed champion and a reward that is rolled now and shown in the bargain prompt
+      setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
       const elite = createEnemyFromTemplate(rng.weightedPick(table), allocId(), c.x, c.y, difficulty);
       applyEliteAffix(elite, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+      elite.name = `Champion ${elite.name}`;
       elite.aiState = 'sleeping';
       enemies.push(elite);
-      chests.push({
-        id: allocId(),
-        x: Math.min(r.x + r.w - 1, c.x + 1),
-        y: c.y,
-        opened: false,
-        locked: false,
-        items: [
-          createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS]), allocId(), { level: 2 }),
-          createItemFromTemplate('scroll_upgrade', allocId()),
-        ],
-      });
       challengeRooms.push({
         id: allocId(),
         roomId: r.id,
         kind: 'elite_sanctum',
         triggered: false,
         completed: false,
+        championId: elite.id,
+        rewardItem: rollChampionReward(depth, (arr) => rng.pick(arr), allocId()),
       });
     } else if (r.kind === 'puzzle_vault') {
       const pKind = rng.pick(['lever', 'push_block', 'bridge'] as const);
@@ -1603,6 +1636,12 @@ function generateStandardFloor(
     }
   }
 
+  // Seal every optional challenge room's doorways so the bargain is shown before entry (risk-and-reward rooms)
+  for (const ch of challengeRooms) {
+    const room = rooms.find((rr) => rr.id === ch.roomId);
+    if (room) sealChallengeRoom(ch, room, { tiles, width, height, rooms, entrance, exit, groundItems });
+  }
+
   return {
     depth,
     region,
@@ -1680,7 +1719,8 @@ function collectReachable(
   h: number,
   startX: number,
   startY: number,
-  canOpenLocked: boolean
+  canOpenLocked: boolean,
+  blocked?: Set<number>
 ): { x: number; y: number }[] {
   const visited = new Uint8Array(w * h);
   const queue: number[] = [startY * w + startX];
@@ -1700,6 +1740,7 @@ function collectReachable(
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const nIdx = ny * w + nx;
       if (visited[nIdx]) continue;
+      if (blocked?.has(nIdx)) continue;
       const t = tiles[nIdx].type;
       const walkable =
         t !== TileType.Void &&
@@ -1719,6 +1760,71 @@ function collectReachable(
     }
   }
   return result;
+}
+
+/**
+ * Put rune seals (TileType.SealedDoor) on every walkable tile in the ring around a challenge room. The room has to stay
+ * optional: if sealing it would cut the entrance off from the exit, another room, or any item outside the room, the
+ * room is left unsealed and works the old way.
+ */
+export function sealChallengeRoom(
+  ch: ChallengeRoomData,
+  room: RoomRect,
+  f: Pick<DungeonFloor, 'tiles' | 'width' | 'height' | 'rooms' | 'entrance' | 'exit' | 'groundItems'>
+): boolean {
+  const { tiles, width, height } = f;
+  const ring: number[] = [];
+  for (let y = room.y - 1; y <= room.y + room.h; y++) {
+    for (let x = room.x - 1; x <= room.x + room.w; x++) {
+      if (x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h) continue;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const t = tiles[y * width + x].type;
+      if (t === TileType.DoorClosed || t === TileType.DoorOpen || t === TileType.Floor || t === TileType.Grass) {
+        ring.push(y * width + x);
+      }
+    }
+  }
+  if (ring.length === 0) return false;
+  const blocked = new Set(ring);
+  const inRoom = (x: number, y: number) => x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
+  const reach = new Set(
+    collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, true, blocked).map((p) => p.y * width + p.x)
+  );
+  const before = new Set(
+    collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, true).map((p) => p.y * width + p.x)
+  );
+  const lost = (x: number, y: number) => !inRoom(x, y) && !blocked.has(y * width + x) && before.has(y * width + x) && !reach.has(y * width + x);
+  if (lost(f.exit.x, f.exit.y)) return false;
+  for (const r of f.rooms) {
+    if (r.id === room.id) continue;
+    const c = roomCenter(r);
+    if (lost(c.x, c.y)) return false;
+  }
+  for (const gi of f.groundItems) if (lost(gi.x, gi.y)) return false;
+
+  ch.doorCoords = ring.map((i) => ({ x: i % width, y: Math.floor(i / width) }));
+  ch.sealOriginal = ring.map((i) => tiles[i].type);
+  for (const i of ring) tiles[i].type = TileType.SealedDoor;
+  return true;
+}
+
+/** Open every challenge seal on a floor (co-op): restore the doorways and put a champion's reward on its pedestal. */
+export function unsealChallengeRooms(floor: DungeonFloor): void {
+  for (const ch of floor.challengeRooms ?? []) {
+    (ch.doorCoords ?? []).forEach((d, i) => {
+      const cell = floor.tiles[d.y * floor.width + d.x];
+      if (cell.type === TileType.SealedDoor) cell.type = ch.sealOriginal?.[i] ?? TileType.DoorOpen;
+    });
+    ch.accepted = true;
+    if (ch.rewardItem && !ch.rewardClaimed) {
+      const room = floor.rooms.find((r) => r.id === ch.roomId);
+      if (room) {
+        const c = roomCenter(room);
+        floor.groundItems.push({ x: c.x, y: c.y, item: ch.rewardItem });
+        ch.rewardClaimed = true;
+      }
+    }
+  }
 }
 
 /**

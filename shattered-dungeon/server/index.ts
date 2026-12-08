@@ -14,7 +14,7 @@ export interface CoopServerHandle {
 }
 
 export async function createCoopServer(opts: { port?: number; saveDir?: string } = {}): Promise<CoopServerHandle> {
-  const saveDir = opts.saveDir ?? path.resolve(process.cwd(), 'data/coop-saves');
+  const saveDir = opts.saveDir ?? (process.env.COOP_SAVE_DIR || path.resolve(process.cwd(), 'data/coop-saves'));
   const manager = new CoopRoomManager(saveDir);
 
   const httpServer = http.createServer((req, res) => {
@@ -152,10 +152,15 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           socket.join(room.code);
           socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+          const statePacket = room.engine ? manager.makeStatePacket(room) : null;
+          if (statePacket) {
+            io.to(room.code).emit('state_update', statePacket);
+          }
           cb?.({
             ok: true,
             lobby: manager.getLobbyState(room),
-            state: room.engine?.exportState() ?? null,
+            state: statePacket?.state ?? null,
+            packet: statePacket,
             chat: room.chat,
             seatToken: manager.seatToken(room, payload.playerId),
           });
@@ -230,7 +235,13 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     socket.on(
       'command',
       (
-        payload: { command: PlayerCommand; confirm?: boolean; expectedTurnId?: number },
+        payload: {
+          command: PlayerCommand;
+          confirm?: boolean;
+          expectedTurnId?: number;
+          expectedDepth?: number;
+          actionId?: string;
+        },
         cb?: (res: unknown) => void
       ) => {
         const reply = typeof cb === 'function' ? cb : () => {};
@@ -244,6 +255,8 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           const res = manager.handleCommand(room, meta.playerId, payload.command, {
             confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
             expectedTurnId: Number.isInteger(payload.expectedTurnId) ? payload.expectedTurnId : undefined,
+            expectedDepth: Number.isInteger(payload.expectedDepth) ? payload.expectedDepth : undefined,
+            actionId: typeof payload.actionId === 'string' && payload.actionId.length <= 64 ? payload.actionId : undefined,
           });
           if (res.ok && res.packet) {
             io.to(room.code).emit('state_update', res.packet);
@@ -251,13 +264,34 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
               io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
             }
           }
-          reply({ ok: res.ok, error: res.error });
+          reply({
+            ok: res.ok,
+            error: res.error,
+            duplicate: res.duplicate,
+            stateRevision: room.engine?.state.stateRevision,
+          });
         } catch (err) {
           console.error(`[coop] command ${payload.command.type} in ${room.code} failed:`, err);
           reply({ ok: false, error: 'That action failed on the server.' });
         }
       }
     );
+
+    socket.on('request_sync', (cb?: (res: unknown) => void) => {
+      const meta = socketRoom.get(socket.id);
+      if (!meta) return cb?.({ ok: false, error: 'Not in a room.' });
+      const room = manager.getRoom(meta.code);
+      if (!room) return cb?.({ ok: false, error: 'Room not found.' });
+      const packet = room.engine
+        ? {
+            turnId: room.engine.state.turnId,
+            stateRevision: room.engine.state.stateRevision,
+            state: room.engine.exportState(),
+            events: [],
+          }
+        : null;
+      cb?.({ ok: true, lobby: manager.getLobbyState(room), packet });
+    });
 
     socket.on('ping_map', (payload: { kind: PingKind; x: number; y: number }) => {
       const meta = socketRoom.get(socket.id);
@@ -285,20 +319,16 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (room) {
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
         if (room.engine) {
-          io.to(room.code).emit('state_update', {
-            turnId: room.engine.state.turnId,
-            state: room.engine.exportState(),
-            events: room.engine.drainEvents(),
-          });
+          io.to(room.code).emit('state_update', manager.makeStatePacket(room));
         }
       }
     });
   });
 
-  // Authoritative combat turn timer tick (every 500ms)
+  // Authoritative combat turn timer & autonomous bot heartbeat (every 400ms)
   let evictTick = 0;
   const timer = setInterval(() => {
-    if (++evictTick % 120 === 0) manager.evictIdleRooms(); // about once a minute
+    if (++evictTick % 150 === 0) manager.evictIdleRooms(); // about once a minute
     const resolved = manager.tickTurnTimers();
     for (const { room, packet } of resolved) {
       io.to(room.code).emit('state_update', packet);
@@ -306,7 +336,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
       }
     }
-  }, 500);
+  }, 400);
 
   const requestedPort = opts.port ?? Number(process.env.COOP_PORT || 8001);
   await new Promise<void>((resolve) => {
@@ -337,7 +367,7 @@ const isDirect =
 
 if (isDirect) {
   createCoopServer().then((srv) => {
-    console.log(`Shattered Dungeon Co-op Server running on port ${srv.port}`);
+    console.log(`Torchworn Co-op Server running on port ${srv.port}`);
     // Write pending campaign saves before a restart or container stop
     for (const sig of ['SIGTERM', 'SIGINT'] as const) {
       process.once(sig, () => {

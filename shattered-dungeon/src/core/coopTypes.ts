@@ -64,6 +64,63 @@ export interface ActionIntent {
   submittedAt: number;
 }
 
+export type BotMode =
+  | 'combat'
+  | 'retreat'
+  | 'rescue'
+  | 'heal'
+  | 'loot'
+  | 'explore'
+  | 'regroup'
+  | 'stairs'
+  | 'yield'
+  | 'wait';
+
+export interface BotObjective {
+  kind:
+    | 'enemy'
+    | 'downed_ally'
+    | 'ally_support'
+    | 'item'
+    | 'chest'
+    | 'locked_door'
+    | 'frontier'
+    | 'regroup'
+    | 'stairs'
+    | 'hazard_escape'
+    | 'yield'
+    | 'search'
+    | 'wait';
+  x?: number;
+  y?: number;
+  targetId?: string;
+  label: string;
+}
+
+export interface BotRuntimeState {
+  mode: BotMode;
+  objective: BotObjective | null;
+  destination: { x: number; y: number } | null;
+  recentPositions: { x: number; y: number }[];
+  stuckCount: number;
+  blacklistedTargets: string[];
+  lastDecisionReason: string;
+  lastCommandType?: PlayerCommand['type'];
+  floorDepth: number;
+}
+
+export interface DiagnosticLogEntry {
+  seq: number;
+  at: number;
+  turnId: number;
+  revision: number;
+  category: 'command' | 'bot' | 'combat' | 'sync' | 'stairs' | 'connection';
+  actorId?: string;
+  message: string;
+  accepted?: boolean;
+  reason?: string;
+}
+
 export interface CoopHero extends Hero {
   playerId: string;
   playerName: string;
@@ -76,6 +133,7 @@ export interface CoopHero extends Hero {
   /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
   stairsChoice?: 'calm' | 'perilous';
   isBot?: boolean;
+  botState?: BotRuntimeState;
 }
 
 export interface MapPing {
@@ -102,9 +160,13 @@ export interface CoopGameState {
   roomCode: string;
   settings: CoopRoomSettings;
   turnId: number;
+  /** Monotonically increasing authoritative revision for out-of-order packet rejection & diagnostics. */
+  stateRevision?: number;
   time: number;
   turnMode: TurnMode;
   combatDeadline: number | null;
+  /** Heroes currently eligible to act in this tactical combat round. */
+  eligibleHeroIds?: string[];
   currentDepth: number;
   floors: Record<number, DungeonFloor>;
   heroes: Record<string, CoopHero>;
@@ -129,6 +191,8 @@ export interface CoopGameState {
   discoveredEnemies: EnemyKind[];
   /** Party Boss Rush (#2589 item 6): stage 0-4 and each hero's open draft (empty once picked). */
   rush?: { stage: number; drafts: Record<string, string[]> };
+  /** Bounded diagnostic trace (only shown in developer diagnostic mode). */
+  diagnostics?: DiagnosticLogEntry[];
 }
 
 export interface LobbyPlayer {
@@ -163,6 +227,7 @@ export interface PublicRoomSummary {
 
 export interface ServerStatePacket {
   turnId: number;
+  stateRevision?: number;
   state: CoopGameState;
   events: SimEvent[];
 }

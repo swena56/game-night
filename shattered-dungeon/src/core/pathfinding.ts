@@ -7,6 +7,10 @@ export interface PathOptions {
   ignoreEnemies?: boolean;
   allowGoalOccupied?: boolean;
   occupied?: Set<number>;
+  /** Tiles to strongly avoid routing through unless no alternate route exists (e.g., teammates in corridors). */
+  softOccupied?: Set<number>;
+  /** When true, intermediate path tiles must already be explored (strict fog-of-war compliance). */
+  exploredOnly?: boolean;
   maxSteps?: number;
 }
 
@@ -32,6 +36,8 @@ export function findPath(
   const avoidHazards = opts.avoidHazards ?? true;
   const allowGoalOccupied = opts.allowGoalOccupied ?? true;
   const occupied = opts.occupied ?? new Set<number>();
+  const softOccupied = opts.softOccupied;
+  const exploredOnly = opts.exploredOnly ?? false;
 
   const goalCell = floor.tiles[goalIdx];
   if (!isPassable(goalCell.type, levitating) && !allowGoalOccupied) {
@@ -101,6 +107,7 @@ export function findPath(
       const cell = floor.tiles[nIdx];
       const isGoal = nIdx === goalIdx;
 
+      if (!isGoal && exploredOnly && !cell.explored) continue;
       if (!isGoal && !isPassable(cell.type, levitating)) continue;
       if (isGoal && !isPassable(cell.type, levitating) && !(allowGoalOccupied && !isSolid(cell.type))) {
         continue;
@@ -117,11 +124,15 @@ export function findPath(
       }
 
       let stepCost = dir.dx !== 0 && dir.dy !== 0 ? 1.05 : 1.0;
+      if (!isGoal && softOccupied?.has(nIdx)) {
+        stepCost += 6;
+      }
       if (avoidHazards && !isGoal) {
         if (cell.fire > 0) stepCost += 12;
         if (cell.toxicGas > 0) stepCost += 10;
         if (cell.paralyticGas > 0) stepCost += 10;
         if (cell.type === TileType.TrapRevealed) stepCost += 15;
+        if (cell.type === TileType.Lava && !levitating) stepCost += 25;
       }
 
       const tentativeG = curG + stepCost;

@@ -36,6 +36,8 @@ import {
   createStairsMesh,
   createStatueMesh,
   createVaultGateMesh,
+  createRuneSealMesh,
+  createTrapMesh,
   Ease,
   getAlertSpriteTexture,
   type ActorVisual,
@@ -160,7 +162,14 @@ export class DungeonRenderer {
 
   // Instanced geometry for walls, floors, water & lava
   private wallInst: THREE.InstancedMesh | null = null;
-  private floorInst: THREE.InstancedMesh | null = null;
+  private wallPillarInst: THREE.InstancedMesh | null = null;
+  private wallPillarCoords: { x: number; y: number; wx: number; wz: number; idx: number }[] = [];
+  private wallArchInst: THREE.InstancedMesh | null = null;
+  private wallArchCoords: { x: number; y: number; idx: number; rotY: number }[] = [];
+  private wallNicheInst: THREE.InstancedMesh | null = null;
+  private wallNicheCoords: { x: number; y: number; wx: number; wz: number; idx: number; rotY: number }[] = [];
+  private floorInsts: THREE.InstancedMesh[] = [];
+  private floorBuckets: Array<Array<{ x: number; y: number; idx: number; rot: number; tint: number }>> = [];
   private waterInst: THREE.InstancedMesh | null = null;
   private lavaInst: THREE.InstancedMesh | null = null;
   /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
@@ -174,12 +183,22 @@ export class DungeonRenderer {
   private waterCoords: { x: number; y: number; idx: number }[] = [];
   private lavaCoords: { x: number; y: number; idx: number }[] = [];
 
+  /** Localized floor-hugging mist patches over damp water, room corners, and distant corridors. */
+  private mistInst: THREE.InstancedMesh | null = null;
+  private mistTex: THREE.CanvasTexture | null = null;
+  private mistPatches: { x: number; z: number; idx: number; scale: number; phase: number; speed: number; baseY: number; damp: boolean }[] = [];
+  /** Region floor/wall storytelling instanced props gated by tile exploration so nothing floats in unexplored darkness. */
+  private decorInsts: { inst: THREE.InstancedMesh; items: { idx: number; m: THREE.Matrix4 }[] }[] = [];
+
   // Dynamic lights
   private hemiLight: THREE.HemisphereLight;
   private dirLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
-  /** Every torch on the floor (flame + stick); `lit` is the set of tiles its light reaches without passing a wall. */
-  private torchLights: { x: number; y: number; stick: THREE.Mesh; flame: THREE.Mesh; phase: number; lit: Set<number> }[] = [];
+  private static readonly HERO_LIGHT_RANGE = 9.5;
+  private static readonly HERO_LIGHT_OFFSET = 0.72;
+  /** Every torch on the floor (flame + sconce/stick); `lit` is the set of tiles its light reaches without passing a wall. */
+  private torchLights: { x: number; y: number; stick: THREE.Object3D; flame: THREE.Object3D; phase: number; lit: Set<number> }[] = [];
   private torchPool: { light: THREE.PointLight; torch: number; level: number }[] = [];
   private torchPoolTimer = 0;
   private torchWanted = new Set<number>();
@@ -207,6 +226,7 @@ export class DungeonRenderer {
 
   // Camera state
   private frustumSize = 11.5;
+  private lastAspectPortrait = false;
   /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
   private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
   private renderPass: RenderPass | null = null;
@@ -247,6 +267,7 @@ export class DungeonRenderer {
   private dragMoved = false;
   private activeTouches = new Map<number, { x: number; y: number }>();
   private pinchDist = 0;
+  private wasPinching = false;
   private gfxQuality: 'low' | 'medium' | 'high' = 'high';
 
   // Animations & FX
@@ -276,6 +297,8 @@ export class DungeonRenderer {
   private elapsed = 0;
   private unsub: (() => void) | null = null;
   private builtDepth = -1;
+  private builtFloorSeed: number | null = null;
+  private snapAlliesOnNextOverlay = false;
   private builtHeroClass = '';
   private resizeObserver: ResizeObserver;
 
@@ -288,16 +311,15 @@ export class DungeonRenderer {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0d10);
-    this.scene.fog = new THREE.FogExp2(0x0b0d10, 0.018);
+    this.scene.background = new THREE.Color(0x0d131a);
+    // Camera-calibrated linear depth fog (updated per-frame to camera distance so active rooms never dim!)
+    this.scene.fog = new THREE.Fog(0x0f1720, 38, 62);
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     const aspect = w / h;
-    // large screens start a little closer, so the first room fills more of the view (#2587)
-    if (w >= 1000 && h >= 700) this.frustumSize = 9.5;
-    // short landscape phones: the wide view left the room a quarter of the width (#2586/#2587)
-    else if (h < 500 && w > h * 1.5) this.frustumSize = 8;
+    this.lastAspectPortrait = aspect < 0.85;
+    this.frustumSize = this.defaultFrustumFor(w, h);
     this.camera = new THREE.OrthographicCamera(
       (-this.frustumSize * aspect) / 2,
       (this.frustumSize * aspect) / 2,
@@ -313,7 +335,7 @@ export class DungeonRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.info.autoReset = false; // count a whole frame (bloom passes included) for the perf panel
     // Survive a lost WebGL context (#2588 item 4): without preventDefault the browser never gives it back and the
     // view stays black until a reload. On restore three.js re-creates its GL state; we rebuild the floor and props.
@@ -340,16 +362,16 @@ export class DungeonRenderer {
     this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
       samples: initSamples,
     });
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.25, 0.9);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.24, 0.88);
     this.composer = this.buildComposer(this.composerTarget);
 
     this.textures = createRegionTextures('sewers');
 
-    // Region-aware atmospheric lighting + warm hero torchlight + soft shadows
-    this.hemiLight = new THREE.HemisphereLight(0x88b5a0, 0x1a2026, 0.65);
+    // Dramatic dark-fantasy lighting rig: cool desaturated environmental fill/key/rim vs. warm amber torchlight
+    this.hemiLight = new THREE.HemisphereLight(0x7698b8, 0x242f3d, 0.90);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xc8e0d4, 0.62);
+    this.dirLight = new THREE.DirectionalLight(0x93aec6, 0.60);
     this.dirLight.position.set(14, 24, 12);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
@@ -360,8 +382,15 @@ export class DungeonRenderer {
     this.dirLight.shadow.camera.right = sBound;
     this.dirLight.shadow.camera.top = sBound;
     this.dirLight.shadow.camera.bottom = -sBound;
-    this.dirLight.shadow.bias = -0.001;
+    this.dirLight.shadow.bias = -0.0008;
+    this.dirLight.shadow.normalBias = 0.025;
+    this.dirLight.shadow.radius = 2.8;
     this.scene.add(this.dirLight, this.dirLight.target);
+
+    // Cool slate-blue grazing rim light opposite camera for silhouette separation & warm-cool contrast
+    this.rimLight = new THREE.DirectionalLight(0x7aa4d4, 0.48);
+    this.rimLight.position.set(-16, 10, -14);
+    this.scene.add(this.rimLight, this.rimLight.target);
 
     // Subtle warm rising torch embers (anchored strictly to visible wall torches — never floating over dark void)
     // slots 0-17 of the particle pool; region motes use 18-43
@@ -378,8 +407,8 @@ export class DungeonRenderer {
       });
     }
 
-    this.heroLight = new THREE.PointLight(0xffb454, 2.4, 9.5, 1.5);
-    this.heroLight.position.set(0, 1.6, 0);
+    this.heroLight = new THREE.PointLight(0xff9430, 7.6, DungeonRenderer.HERO_LIGHT_RANGE + 1.0, 1.82);
+    this.heroLight.position.set(0, 1.68, 0);
     this.scene.add(this.heroLight);
 
     // Glow halos (#2584 item 5): additive points sized in world units, so they zoom with the camera
@@ -427,10 +456,16 @@ export class DungeonRenderer {
     this.heroVisual = createHeroModel(this.engine.state.hero.heroClass);
     this.actorsGroup.add(this.heroVisual.root);
 
-    // Tile hover ring
+    // Thin, restrained tactical tile selection outline
     this.hoverMarker = new THREE.Mesh(
-      new THREE.RingGeometry(0.36, 0.46, 4),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      new THREE.RingGeometry(0.44, 0.47, 4),
+      new THREE.MeshBasicMaterial({
+        color: 0xe8dfd1,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      })
     );
     this.hoverMarker.rotation.x = -Math.PI / 2;
     this.hoverMarker.rotation.z = Math.PI / 4;
@@ -490,7 +525,9 @@ export class DungeonRenderer {
    */
   public applyExternalState(engine: GameEngine, events: SimEvent[] = []): void {
     const prevDepth = this.builtDepth;
+    const prevSeed = this.builtFloorSeed;
     const newDepth = engine.state.currentDepth;
+    const newSeed = engine.getFloor().seed;
     const newClass = engine.state.hero.heroClass;
     this.engine = engine;
 
@@ -502,8 +539,11 @@ export class DungeonRenderer {
       this.actorsGroup.add(this.heroVisual.root);
     }
 
-    if (prevDepth !== newDepth) {
+    const floorChanged = prevDepth !== newDepth || prevSeed !== newSeed;
+    if (floorChanged) {
       this.builtDepth = -1;
+      this.builtFloorSeed = null;
+      this.snapAlliesOnNextOverlay = true;
       this.rebuildFloor();
       this.syncEntities(true);
       this.recenter(true);
@@ -517,6 +557,7 @@ export class DungeonRenderer {
         this.handleSimEvent(ev);
       }
     }
+    this.poke();
   }
 
   public setAnimationSpeed(speed: number): void {
@@ -558,7 +599,7 @@ export class DungeonRenderer {
     }
     this.handleResize();
     this.resizeTorchPool(quality === 'low' ? 2 : quality === 'medium' ? 4 : 6);
-    this.glowMat.uniforms.uStrength.value = quality === 'high' && !this.isSoftwareRenderer ? 0.55 : 1;
+    this.glowMat.uniforms.uStrength.value = quality === 'high' && !this.isSoftwareRenderer ? 0.50 : 0.72;
   }
 
   /** The hero's melee move from the equipped weapon's family (#2584 item 8). */
@@ -617,11 +658,11 @@ export class DungeonRenderer {
     RegionId,
     { floorRough: number; floorMetal: number; wallRough: number; wallMetal: number; capColor: number; capMetal: number; wallVeins: boolean; floorVeins: boolean }
   > = {
-    sewers: { floorRough: 0.34, floorMetal: 0.12, wallRough: 0.7, wallMetal: 0.04, capColor: 0x6a6660, capMetal: 0, wallVeins: false, floorVeins: false },
-    prison: { floorRough: 0.86, floorMetal: 0.0, wallRough: 0.82, wallMetal: 0.12, capColor: 0x5f646b, capMetal: 0, wallVeins: false, floorVeins: false },
-    caves: { floorRough: 0.8, floorMetal: 0.0, wallRough: 0.6, wallMetal: 0.05, capColor: 0x5b5470, capMetal: 0, wallVeins: true, floorVeins: false },
-    metropolis: { floorRough: 0.62, floorMetal: 0.18, wallRough: 0.66, wallMetal: 0.2, capColor: 0xc9a24a, capMetal: 0.65, wallVeins: false, floorVeins: false },
-    halls: { floorRough: 0.9, floorMetal: 0.0, wallRough: 0.9, wallMetal: 0.0, capColor: 0x4a3a36, capMetal: 0, wallVeins: false, floorVeins: true },
+    sewers: { floorRough: 0.72, floorMetal: 0.04, wallRough: 0.84, wallMetal: 0.02, capColor: 0x62707d, capMetal: 0, wallVeins: false, floorVeins: false },
+    prison: { floorRough: 0.84, floorMetal: 0.02, wallRough: 0.85, wallMetal: 0.06, capColor: 0x596575, capMetal: 0, wallVeins: false, floorVeins: false },
+    caves: { floorRough: 0.82, floorMetal: 0.02, wallRough: 0.78, wallMetal: 0.04, capColor: 0x6b6478, capMetal: 0, wallVeins: true, floorVeins: false },
+    metropolis: { floorRough: 0.70, floorMetal: 0.08, wallRough: 0.76, wallMetal: 0.12, capColor: 0xc9a24a, capMetal: 0.55, wallVeins: false, floorVeins: false },
+    halls: { floorRough: 0.84, floorMetal: 0.02, wallRough: 0.88, wallMetal: 0.02, capColor: 0x61444d, capMetal: 0, wallVeins: false, floorVeins: true },
   };
   /** Materials whose emissive veins pulse (#2588 item 8). */
   private veinMats: THREE.MeshStandardMaterial[] = [];
@@ -682,9 +723,9 @@ export class DungeonRenderer {
       this.scene.remove(slot.light);
       slot.light.dispose();
     }
-    const hex = REGION_META[this.engine.getFloor().region]?.torchHex ?? 0xffa040;
+    const hex = REGION_META[this.engine.getFloor().region]?.torchHex ?? 0xff9a36;
     while (this.torchPool.length < n) {
-      const light = new THREE.PointLight(hex, 0, 6.5, 1.8);
+      const light = new THREE.PointLight(hex, 0, 8.2, 1.92);
       light.position.set(0, -20, 0);
       this.scene.add(light);
       this.torchPool.push({ light, torch: -1, level: 0 });
@@ -727,9 +768,11 @@ export class DungeonRenderer {
       }
       const t = slot.torch >= 0 ? this.torchLights[slot.torch] : null;
       if (t) {
-        slot.light.position.set(t.x, 1.12, t.y);
-        const f = Math.sin(this.elapsed * 9 + t.phase) * 0.18 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
-        slot.light.intensity = (1.35 + f) * slot.level;
+        slot.light.position.set(t.x, 1.18, t.y);
+        const f = this.reduceMotion
+          ? 0
+          : Math.sin(this.elapsed * 8.5 + t.phase) * 0.44 + Math.cos(this.elapsed * 14.2 + t.phase) * 0.22;
+        slot.light.intensity = (6.1 + f) * slot.level;
       } else {
         slot.light.intensity = 0;
       }
@@ -792,7 +835,12 @@ export class DungeonRenderer {
   }
 
   public zoomBy(delta: number): void {
-    this.frustumSize = Math.max(5.5, Math.min(24, this.frustumSize + delta));
+    this.frustumSize = Math.max(2.8, Math.min(24, this.frustumSize + delta));
+    this.handleResize();
+  }
+
+  public setZoom(frustum: number): void {
+    this.frustumSize = Math.max(2.8, Math.min(24, frustum));
     this.handleResize();
   }
 
@@ -861,8 +909,14 @@ export class DungeonRenderer {
         vis.root.position.set(ally.x, 0, ally.y);
       } else {
         const pos = this.actorPositions.get(ally.id)!;
-        pos.targetX = ally.x;
-        pos.targetZ = ally.y;
+        if (this.snapAlliesOnNextOverlay) {
+          pos.curX = pos.targetX = ally.x;
+          pos.curZ = pos.targetZ = ally.y;
+          vis.root.position.set(ally.x, 0, ally.y);
+        } else {
+          pos.targetX = ally.x;
+          pos.targetZ = ally.y;
+        }
       }
       vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
       if (vis.statusRing) {
@@ -954,6 +1008,8 @@ export class DungeonRenderer {
       beacon.position.set(ping.x, 0.7, ping.y);
       this.coopGroup.add(beacon);
     }
+    this.snapAlliesOnNextOverlay = false;
+    this.poke();
   }
 
   public setPreviewPath(path: { x: number; y: number }[]): void {
@@ -963,14 +1019,29 @@ export class DungeonRenderer {
       m.geometry.dispose();
     }
     this.pathMarkers = [];
-    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.7 });
-    for (const pt of path) {
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.14, 10), mat);
-      dot.rotation.x = -Math.PI / 2;
-      dot.position.set(pt.x, 0.05, pt.y);
-      this.overlayGroup.add(dot);
-      this.pathMarkers.push(dot);
+    const stepMat = new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.42, depthWrite: false });
+    const destMat = new THREE.MeshBasicMaterial({ color: 0x99f6e4, side: THREE.DoubleSide, transparent: true, opacity: 0.58, depthWrite: false });
+    for (let i = 0; i < path.length; i++) {
+      const pt = path[i];
+      const isDest = i === path.length - 1;
+      const marker = isDest
+        ? new THREE.Mesh(new THREE.RingGeometry(0.28, 0.32, 20), destMat)
+        : new THREE.Mesh(new THREE.CircleGeometry(0.065, 10), stepMat);
+      marker.rotation.x = -Math.PI / 2;
+      marker.position.set(pt.x, 0.05, pt.y);
+      this.overlayGroup.add(marker);
+      this.pathMarkers.push(marker);
     }
+  }
+
+  /** Default orthographic vertical frustum sized so rooms read well on desktop, landscape, and portrait phones. */
+  private defaultFrustumFor(w: number, h: number): number {
+    const aspect = w / Math.max(1, h);
+    if (w >= 1000 && h >= 700) return 9.5;
+    if (h < 500 && w > h * 1.5) return 8;
+    // Portrait phones: keep ~8.2 tiles visible horizontally so the room isn't cropped on left & right
+    if (aspect < 0.85) return Math.min(18, Math.max(12.5, 8.2 / Math.max(0.42, aspect)));
+    return 11.5;
   }
 
   private handleResize(): void {
@@ -978,6 +1049,11 @@ export class DungeonRenderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
+    const isPortrait = aspect < 0.85;
+    if (isPortrait !== this.lastAspectPortrait) {
+      this.lastAspectPortrait = isPortrait;
+      this.frustumSize = this.defaultFrustumFor(w, h);
+    }
     const fs = this.frustumSize * this.camModeZoom;
     this.camera.left = (-fs * aspect) / 2;
     this.camera.right = (fs * aspect) / 2;
@@ -995,16 +1071,23 @@ export class DungeonRenderer {
 
   private bindEvents(): void {
     const dom = this.renderer.domElement;
+    dom.style.touchAction = 'none';
 
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
     dom.addEventListener('pointerdown', (e) => {
       this.poke();
       if (e.pointerType === 'touch') {
+        try {
+          dom.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore if capture is unavailable
+        }
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.activeTouches.size === 2) {
           const pts = [...this.activeTouches.values()];
           this.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          this.wasPinching = true;
           this.dragMoved = true;
           return;
         }
@@ -1028,10 +1111,11 @@ export class DungeonRenderer {
         if (this.activeTouches.size === 2) {
           const pts = [...this.activeTouches.values()];
           const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-          if (this.pinchDist > 0) {
-            this.zoomBy((this.pinchDist - dist) * 0.03);
+          if (this.pinchDist > 4 && dist > 4) {
+            this.setZoom(this.frustumSize * (this.pinchDist / dist));
           }
           this.pinchDist = dist;
+          this.wasPinching = true;
           this.dragMoved = true;
           return;
         }
@@ -1070,6 +1154,11 @@ export class DungeonRenderer {
       if (e.pointerType === 'touch') {
         this.activeTouches.delete(e.pointerId);
         if (this.activeTouches.size < 2) this.pinchDist = 0;
+        if (this.wasPinching) {
+          if (this.activeTouches.size === 0) this.wasPinching = false;
+          this.dragging = 'none';
+          return;
+        }
       }
       const wasDragging = this.dragging !== 'none' && this.dragMoved;
       this.dragging = 'none';
@@ -1083,6 +1172,7 @@ export class DungeonRenderer {
     dom.addEventListener('pointercancel', (e) => {
       this.activeTouches.delete(e.pointerId);
       if (this.activeTouches.size < 2) this.pinchDist = 0;
+      if (this.activeTouches.size === 0) this.wasPinching = false;
     });
 
     dom.addEventListener(
@@ -1165,9 +1255,16 @@ export class DungeonRenderer {
         break;
       }
       case 'attack': {
-        const attacker = ev.attackerId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.attackerId);
-        const defender = ev.defenderId === 'hero' ? this.heroVisual : this.enemyVisuals.get(ev.defenderId);
-        if (attacker && attacker !== this.heroVisual && (ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id)) {
+        const localHeroId = this.engine.state.hero.id;
+        const isLocalAttacker = ev.attackerId === 'hero' || ev.attackerId === localHeroId;
+        const isLocalDefender = ev.defenderId === 'hero' || ev.defenderId === localHeroId;
+        const attacker = isLocalAttacker
+          ? this.heroVisual
+          : this.allyVisuals.get(ev.attackerId) ?? this.enemyVisuals.get(ev.attackerId);
+        const defender = isLocalDefender
+          ? this.heroVisual
+          : this.allyVisuals.get(ev.defenderId) ?? this.enemyVisuals.get(ev.defenderId);
+        if (attacker && attacker !== this.heroVisual && !this.allyVisuals.has(ev.attackerId) && isLocalDefender) {
           // light the attacker's base as its blow lands (#2588 item 7)
           this.spawnShockwaveRing(attacker.root.position.x, attacker.root.position.z, ev.hit ? 0xf97316 : 0x94a3b8, 0.3);
         }
@@ -1176,7 +1273,7 @@ export class DungeonRenderer {
           const dz = defender.root.position.z - attacker.root.position.z;
           const len = Math.hypot(dx, dz) || 1;
           // a move per weapon family for the hero; enemies lunge (#2584 item 8)
-          const style = ev.attackerId === 'hero' ? this.heroAttackStyle() : 'lunge';
+          const style = isLocalAttacker ? this.heroAttackStyle() : 'lunge';
           const reach = style === 'thrust' ? 0.5 : style === 'smash' ? 0.18 : style === 'jab2' ? 0.24 : style === 'arc' ? 0.26 : 0.35;
           const speed = style === 'smash' ? 4.2 : style === 'thrust' ? 7.5 : style === 'jab2' ? 5 : 6;
           attacker.lunge = { dx: (dx / len) * reach, dz: (dz / len) * reach, t: 1, style, speed };
@@ -1528,11 +1625,12 @@ export class DungeonRenderer {
    */
   private rebuildFloor(): void {
     const floor = this.engine.getFloor();
-    if (this.builtDepth === floor.depth && this.wallInst) {
+    if (this.builtDepth === floor.depth && this.builtFloorSeed === floor.seed && this.wallInst) {
       this.updateTileVisibility();
       return;
     }
     this.builtDepth = floor.depth;
+    this.builtFloorSeed = floor.seed;
     this.resetProps(); // new floor: drop the old floor's props and shared prop materials (#2588 item 1)
     const regionMeta = REGION_META[floor.region];
     if (this.builtRegion !== floor.region) {
@@ -1541,17 +1639,18 @@ export class DungeonRenderer {
       this.builtRegion = floor.region;
     }
     this.scene.background = new THREE.Color(regionMeta.bgHex);
-    const fogDensityByRegion: Record<RegionId, number> = {
-      sewers: 0.022,
-      prison: 0.019,
-      caves: 0.024,
-      metropolis: 0.015,
-      halls: 0.021,
-    };
-    this.scene.fog = new THREE.FogExp2(regionMeta.fogHex, fogDensityByRegion[floor.region] ?? 0.018);
+    this.scene.fog = new THREE.Fog(regionMeta.fogHex, 38, 62);
     this.hemiLight.color.setHex(regionMeta.ambientSky);
     this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
     this.dirLight.color.setHex(regionMeta.dirHex);
+    const rimHexByRegion: Record<RegionId, number> = {
+      sewers: 0x7aa8d6,
+      prison: 0x7e9ec7,
+      caves: 0x7cc0e0,
+      metropolis: 0x9bb0d4,
+      halls: 0xc28090,
+    };
+    this.rimLight.color.setHex(rimHexByRegion[floor.region] ?? 0x7aa8d6);
 
     this.clearGroup(this.worldGroup);
     this.torchLights = [];
@@ -1583,11 +1682,9 @@ export class DungeonRenderer {
       this.emberHex = regionMeta.torchHex;
     }
 
-    // Instanced walls with procedural normal + roughness maps & shadow casting (#2582 item 3)
-    // Region surfaces (#2588 item 8): wet Cistern floors catch the torchlight, Crystal Warren walls carry pulsing
-    // veins, Gilded Underhold caps are gilt metal, Ashen Sanctum floors glow from their cracks
+    // Instanced continuous stone walls: 1.005 seamless masonry so adjacent walls connect without pillar gaps
     const surf = DungeonRenderer.REGION_SURFACE[floor.region] ?? DungeonRenderer.REGION_SURFACE.sewers;
-    const wallGeo = new THREE.BoxGeometry(1, 1.25, 1);
+    const wallGeo = new THREE.BoxGeometry(1.005, 1.12, 1.005);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
       normalMap: this.textures.wallNormal,
@@ -1603,14 +1700,16 @@ export class DungeonRenderer {
     const wallMats = [
       wallSideMat,
       wallSideMat,
-      // darker caps so wall height reads against the floor (#2584 item 6)
+      // Recessed cut-stone cap darker than walkable floors so room boundaries and wall height pop cleanly
       new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
+        normalMap: this.textures.wallNormal,
+        normalScale: new THREE.Vector2(0.5, 0.5),
         color: surf.capColor,
-        roughness: surf.capMetal > 0 ? 0.42 : 0.92,
+        roughness: surf.capMetal > 0 ? 0.42 : 0.88,
         metalness: surf.capMetal,
       }),
-      new THREE.MeshStandardMaterial({ color: 0x16191d }),
+      new THREE.MeshStandardMaterial({ color: 0x1e2428 }),
       wallSideMat,
       wallSideMat,
     ];
@@ -1620,23 +1719,144 @@ export class DungeonRenderer {
     this.wallInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.worldGroup.add(this.wallInst);
 
-    // Instanced floors with procedural normal + roughness maps & shadow reception (#2582 item 3)
-    const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: this.textures.floor,
-      normalMap: this.textures.floorNormal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughnessMap: this.textures.floorRoughness,
-      roughness: surf.floorRough,
-      metalness: surf.floorMetal,
-      ...(surf.floorVeins && this.textures.veins
-        ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.7 }
-        : {}),
+    // Modular architectural details: corner pilasters, doorway archways, and recessed straight-wall alcoves
+    this.wallPillarCoords = [];
+    this.wallArchCoords = [];
+    this.wallNicheCoords = [];
+    const isWallAt = (tx: number, ty: number): boolean => {
+      if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return true;
+      const tt = floor.tiles[ty * floor.width + tx].type;
+      return tt === TileType.Wall || tt === TileType.DoorSecret;
+    };
+    const isDoorAt = (tx: number, ty: number): boolean => {
+      if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return false;
+      const tt = floor.tiles[ty * floor.width + tx].type;
+      return tt === TileType.DoorClosed || tt === TileType.DoorOpen || tt === TileType.DoorLocked;
+    };
+    const isOpenFloorAt = (tx: number, ty: number): boolean => {
+      if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return false;
+      const tt = floor.tiles[ty * floor.width + tx].type;
+      return tt !== TileType.Wall && tt !== TileType.DoorSecret && tt !== TileType.Void && tt !== TileType.Chasm;
+    };
+
+    for (const wc of this.wallCoords) {
+      const { x, y, idx } = wc;
+      const nW = isWallAt(x, y - 1);
+      const sW = isWallAt(x, y + 1);
+      const eW = isWallAt(x + 1, y);
+      const wW = isWallAt(x - 1, y);
+      const count = (nW ? 1 : 0) + (sW ? 1 : 0) + (eW ? 1 : 0) + (wW ? 1 : 0);
+      const adjDoor = isDoorAt(x, y - 1) || isDoorAt(x, y + 1) || isDoorAt(x + 1, y) || isDoorAt(x - 1, y);
+      const isCorner = count === 2 && !((nW && sW) || (eW && wW));
+      const isEndCap = count <= 1;
+      const isTJunction = count === 3;
+
+      if (isCorner || isEndCap || isTJunction || adjDoor) {
+        this.wallPillarCoords.push({ x, y, wx: x, wz: y, idx });
+      } else if (count === 2) {
+        // Intentional architectural variation on straight walls facing open floor: recessed alcove / stone relief
+        const h = ((x * 73856093) ^ (y * 19349663) ^ (floor.depth * 2654435761)) >>> 0;
+        if (h % 7 === 0) {
+          if (eW && wW && isOpenFloorAt(x, y + 1)) {
+            this.wallNicheCoords.push({ x, y, wx: x, wz: y + 0.48, idx, rotY: 0 });
+          } else if (eW && wW && isOpenFloorAt(x, y - 1)) {
+            this.wallNicheCoords.push({ x, y, wx: x, wz: y - 0.48, idx, rotY: Math.PI });
+          } else if (nW && sW && isOpenFloorAt(x + 1, y)) {
+            this.wallNicheCoords.push({ x, y, wx: x + 0.48, wz: y, idx, rotY: Math.PI / 2 });
+          } else if (nW && sW && isOpenFloorAt(x - 1, y)) {
+            this.wallNicheCoords.push({ x, y, wx: x - 0.48, wz: y, idx, rotY: -Math.PI / 2 });
+          }
+        }
+      }
+    }
+
+    // Doorway stone archways spanning between wall jambs
+    for (let y = 1; y < floor.height - 1; y++) {
+      for (let x = 1; x < floor.width - 1; x++) {
+        const idx = y * floor.width + x;
+        if (!isDoorAt(x, y)) continue;
+        if (isWallAt(x - 1, y) && isWallAt(x + 1, y)) {
+          this.wallArchCoords.push({ x, y, idx, rotY: 0 });
+        } else if (isWallAt(x, y - 1) && isWallAt(x, y + 1)) {
+          this.wallArchCoords.push({ x, y, idx, rotY: Math.PI / 2 });
+        }
+      }
+    }
+
+    const trimMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wallTop,
+      normalMap: this.textures.wallNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      color: surf.capMetal > 0 ? surf.capColor : 0x9aa4a0,
+      roughness: surf.capMetal > 0 ? 0.45 : 0.86,
+      metalness: surf.capMetal,
     });
-    if (surf.floorVeins && this.textures.veins) this.veinMats.push(floorMat);
-    this.floorInst = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, this.floorCoords.length));
-    this.floorInst.receiveShadow = true;
-    this.worldGroup.add(this.floorInst);
+    if (this.wallPillarCoords.length > 0) {
+      const pillarGeo = new THREE.BoxGeometry(0.24, 1.18, 0.24);
+      this.wallPillarInst = new THREE.InstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
+      this.wallPillarInst.castShadow = true;
+      this.wallPillarInst.receiveShadow = true;
+      this.wallPillarInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.worldGroup.add(this.wallPillarInst);
+    } else {
+      this.wallPillarInst = null;
+    }
+
+    if (this.wallArchCoords.length > 0) {
+      const archGeo = new THREE.BoxGeometry(1.06, 0.22, 0.34);
+      this.wallArchInst = new THREE.InstancedMesh(archGeo, trimMat, this.wallArchCoords.length);
+      this.wallArchInst.castShadow = true;
+      this.wallArchInst.receiveShadow = true;
+      this.wallArchInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.worldGroup.add(this.wallArchInst);
+    } else {
+      this.wallArchInst = null;
+    }
+
+    if (this.wallNicheCoords.length > 0) {
+      const nicheGeo = new THREE.BoxGeometry(0.46, 0.58, 0.12);
+      const nicheMat = new THREE.MeshStandardMaterial({ color: 0x2a3136, roughness: 0.94, metalness: 0.05 });
+      this.wallNicheInst = new THREE.InstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
+      this.wallNicheInst.receiveShadow = true;
+      this.wallNicheInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.worldGroup.add(this.wallNicheInst);
+    } else {
+      this.wallNicheInst = null;
+    }
+
+    // Instanced floors across 8 weathered medieval stone variants with randomized rotation & subtle tint
+    const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
+    const variantCount = this.textures.floorVariants.length;
+    this.floorBuckets = Array.from({ length: variantCount }, () => []);
+    for (const fc of this.floorCoords) {
+      const h = ((fc.x * 73856093) ^ (fc.y * 19349663) ^ (floor.depth * 83492791)) >>> 0;
+      const vIdx = h % variantCount;
+      const rot = ((h >>> 4) & 3) * (Math.PI / 2);
+      const tint = 0.93 + (((h >>> 8) & 15) / 15) * 0.14;
+      this.floorBuckets[vIdx].push({ ...fc, rot, tint });
+    }
+    this.floorInsts = [];
+    for (let v = 0; v < variantCount; v++) {
+      const bucket = this.floorBuckets[v];
+      if (bucket.length === 0) continue;
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: this.textures.floorVariants[v],
+        normalMap: this.textures.floorNormal,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: this.textures.floorRoughness,
+        roughness: surf.floorRough,
+        metalness: Math.min(0.1, surf.floorMetal),
+        ...(surf.floorVeins && this.textures.veins
+          ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.75 }
+          : {}),
+      });
+      if (surf.floorVeins && this.textures.veins) this.veinMats.push(floorMat);
+      const inst = new THREE.InstancedMesh(floorGeo, floorMat, bucket.length);
+      inst.receiveShadow = true;
+      inst.userData.variantIdx = v;
+      this.worldGroup.add(inst);
+      this.floorInsts.push(inst);
+    }
 
     // Instanced scrolling water
     if (this.waterCoords.length > 0) {
@@ -1728,21 +1948,38 @@ export class DungeonRenderer {
       this.worldGroup.add(this.shoreInst);
     }
 
-    // Wall torches with iron sconce & flickering flame (hidden until explored!)
-    const torchGeo = new THREE.CylinderGeometry(0.035, 0.025, 0.3, 6);
-    const torchMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.85 });
-    const flameGeo = new THREE.OctahedronGeometry(0.075, 0);
-    const flameMat = new THREE.MeshBasicMaterial({ color: regionMeta.torchHex });
+    // Wall torches with sculpted forged-iron sconce & two-layer warm amber flame (hidden until explored!)
+    const torchGeo = new THREE.CylinderGeometry(0.038, 0.024, 0.34, 6);
+    const torchMat = new THREE.MeshStandardMaterial({ color: 0x5c3e28, roughness: 0.82 });
+    const sconceRingGeo = new THREE.TorusGeometry(0.055, 0.016, 5, 8);
+    const sconceMat = new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.72, roughness: 0.42 });
+    const flameOuterGeo = new THREE.OctahedronGeometry(0.095, 0);
+    const flameCoreGeo = new THREE.OctahedronGeometry(0.052, 0);
+    const flameOuterMat = new THREE.MeshBasicMaterial({ color: regionMeta.torchHex });
+    const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc });
 
-    // Every torch gets a flame and baked light; the few real point lights go to the nearest ones (#2584 item 4)
+    // Every torch gets a sculpted flame + sconce and baked warm light; the pooled point lights track the nearest ones
     floor.torches.forEach((pos, idx) => {
-      const stick = new THREE.Mesh(torchGeo, torchMat);
-      stick.position.set(pos.x, 0.72, pos.y);
-      stick.rotation.z = 0.22;
-      const flame = new THREE.Mesh(flameGeo, flameMat);
-      flame.position.set(pos.x - 0.04, 0.9, pos.y);
-      this.worldGroup.add(stick, flame);
-      this.torchLights.push({ x: pos.x, y: pos.y, stick, flame, phase: idx * 1.7, lit: new Set() });
+      const stickGroup = new THREE.Group();
+      stickGroup.position.set(pos.x, 0.72, pos.y);
+      const shaft = new THREE.Mesh(torchGeo, torchMat);
+      shaft.rotation.z = 0.22;
+      const cup = new THREE.Mesh(sconceRingGeo, sconceMat);
+      cup.rotation.x = Math.PI / 2;
+      cup.position.set(-0.025, 0.09, 0);
+      stickGroup.add(shaft, cup);
+
+      const flameGroup = new THREE.Group();
+      flameGroup.position.set(pos.x - 0.04, 0.93, pos.y);
+      const outer = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+      outer.scale.set(0.9, 1.35, 0.9);
+      const core = new THREE.Mesh(flameCoreGeo, flameCoreMat);
+      core.position.y = -0.015;
+      core.scale.set(0.85, 1.2, 0.85);
+      flameGroup.add(outer, core);
+
+      this.worldGroup.add(stickGroup, flameGroup);
+      this.torchLights.push({ x: pos.x, y: pos.y, stick: stickGroup, flame: flameGroup, phase: idx * 1.7, lit: new Set() });
     });
     for (const slot of this.torchPool) {
       slot.light.color.setHex(regionMeta.torchHex);
@@ -1754,6 +1991,220 @@ export class DungeonRenderer {
     this.torchPoolTimer = 0;
     this.lightKey = '';
     this.torchTint.setHex(regionMeta.torchHex);
+
+    // Sunken Cisterns environmental storytelling: rusted drainage grates, mossy stones & small mushrooms along room edges
+    this.decorInsts = [];
+    if (floor.region === 'sewers') {
+      const grateCoords: { x: number; y: number; idx: number }[] = [];
+      const mossCoords: { x: number; y: number; idx: number; rot: number; s: number }[] = [];
+      const mushCoords: { x: number; y: number; idx: number; offX: number; offZ: number }[] = [];
+      for (const r of floor.rooms) {
+        if (r.kind === 'entrance' || r.kind === 'exit') continue;
+        const h = ((r.x * 73856093) ^ (r.y * 19349663) ^ (floor.depth * 2654435761)) >>> 0;
+        const gx = r.x + 1 + (h % Math.max(1, r.w - 2));
+        const gy = r.y + 1 + ((h >>> 4) % Math.max(1, r.h - 2));
+        const gIdx = gy * floor.width + gx;
+        const gCell = floor.tiles[gIdx];
+        if (gCell && gCell.type === TileType.Floor && (h % 3 !== 0)) {
+          grateCoords.push({ x: gx, y: gy, idx: gIdx });
+        }
+        const corners = [
+          { x: r.x, y: r.y, ox: -0.34, oz: -0.34 },
+          { x: r.x + r.w - 1, y: r.y, ox: 0.34, oz: -0.34 },
+          { x: r.x, y: r.y + r.h - 1, ox: -0.34, oz: 0.34 },
+          { x: r.x + r.w - 1, y: r.y + r.h - 1, ox: 0.34, oz: 0.34 },
+        ];
+        for (let ci = 0; ci < corners.length; ci++) {
+          const c = corners[ci];
+          const cIdx = c.y * floor.width + c.x;
+          const cCell = floor.tiles[cIdx];
+          if (!cCell || cCell.type !== TileType.Floor) continue;
+          const ch = (h + ci * 1013904223) >>> 0;
+          if (ch % 3 === 0) {
+            mossCoords.push({ x: c.x + c.ox, y: c.y + c.oz, idx: cIdx, rot: (ch % 6) * 0.5, s: 0.75 + (ch % 4) * 0.12 });
+          } else if (ch % 5 === 1) {
+            mushCoords.push({ x: c.x, y: c.y, idx: cIdx, offX: c.ox * 0.85, offZ: c.oz * 0.85 });
+          }
+        }
+      }
+      if (grateCoords.length > 0) {
+        const grateGeo = new THREE.BoxGeometry(0.56, 0.025, 0.56);
+        const grateMat = new THREE.MeshStandardMaterial({ color: 0x4a3b32, roughness: 0.78, metalness: 0.55 });
+        const grateInst = new THREE.InstancedMesh(grateGeo, grateMat, grateCoords.length);
+        grateInst.receiveShadow = true;
+        const items: { idx: number; m: THREE.Matrix4 }[] = [];
+        grateCoords.forEach((g, i) => {
+          this.tmpObj.position.set(g.x, 0.012, g.y);
+          this.tmpObj.rotation.set(0, 0, 0);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          items.push({ idx: g.idx, m: this.tmpObj.matrix.clone() });
+          grateInst.setMatrixAt(i, this.hiddenMatrix);
+        });
+        grateInst.instanceMatrix.needsUpdate = true;
+        this.worldGroup.add(grateInst);
+        this.decorInsts.push({ inst: grateInst, items });
+      }
+      if (mossCoords.length > 0) {
+        const mossGeo = new THREE.DodecahedronGeometry(0.11, 0);
+        const mossMat = new THREE.MeshStandardMaterial({ color: 0x3b6344, roughness: 0.92, metalness: 0.02 });
+        const mossInst = new THREE.InstancedMesh(mossGeo, mossMat, mossCoords.length);
+        const items: { idx: number; m: THREE.Matrix4 }[] = [];
+        mossCoords.forEach((m, i) => {
+          this.tmpObj.position.set(m.x, 0.05, m.y);
+          this.tmpObj.rotation.set(0, m.rot, 0);
+          this.tmpObj.scale.set(m.s, m.s * 0.65, m.s);
+          this.tmpObj.updateMatrix();
+          items.push({ idx: m.idx, m: this.tmpObj.matrix.clone() });
+          mossInst.setMatrixAt(i, this.hiddenMatrix);
+        });
+        mossInst.instanceMatrix.needsUpdate = true;
+        this.worldGroup.add(mossInst);
+        this.decorInsts.push({ inst: mossInst, items });
+      }
+      if (mushCoords.length > 0) {
+        const capGeo = new THREE.ConeGeometry(0.065, 0.06, 6);
+        const capMat = new THREE.MeshStandardMaterial({
+          color: 0x5eead4,
+          emissive: 0x2dd4bf,
+          emissiveIntensity: 0.35,
+          roughness: 0.65,
+        });
+        const mushInst = new THREE.InstancedMesh(capGeo, capMat, mushCoords.length);
+        const items: { idx: number; m: THREE.Matrix4 }[] = [];
+        mushCoords.forEach((m, i) => {
+          this.tmpObj.position.set(m.x + m.offX, 0.07, m.y + m.offZ);
+          this.tmpObj.rotation.set(0, i * 1.1, 0);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          items.push({ idx: m.idx, m: this.tmpObj.matrix.clone() });
+          mushInst.setMatrixAt(i, this.hiddenMatrix);
+        });
+        mushInst.instanceMatrix.needsUpdate = true;
+        this.worldGroup.add(mushInst);
+        this.decorInsts.push({ inst: mushInst, items });
+      }
+
+      // Rusted iron drainage pipes along damp cistern walls near water (never blocking walkable tiles)
+      const pipeCoords: { x: number; y: number; idx: number; rotY: number }[] = [];
+      for (const wc of this.waterCoords) {
+        const h = ((wc.x * 73856093) ^ (wc.y * 19349663)) >>> 0;
+        if (h % 5 !== 0) continue;
+        if (wc.y > 0 && floor.tiles[(wc.y - 1) * floor.width + wc.x]?.type === TileType.Wall) {
+          pipeCoords.push({ x: wc.x, y: wc.y - 0.44, idx: wc.idx, rotY: 0 });
+        } else if (wc.x > 0 && floor.tiles[wc.y * floor.width + (wc.x - 1)]?.type === TileType.Wall) {
+          pipeCoords.push({ x: wc.x - 0.44, y: wc.y, idx: wc.idx, rotY: Math.PI / 2 });
+        }
+      }
+      if (pipeCoords.length > 0) {
+        const pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.32, 8);
+        pipeGeo.rotateX(Math.PI / 2);
+        const pipeMat = new THREE.MeshStandardMaterial({ color: 0x6b4432, roughness: 0.72, metalness: 0.62 });
+        const pipeInst = new THREE.InstancedMesh(pipeGeo, pipeMat, pipeCoords.length);
+        const items: { idx: number; m: THREE.Matrix4 }[] = [];
+        pipeCoords.forEach((p, i) => {
+          this.tmpObj.position.set(p.x, 0.32, p.y);
+          this.tmpObj.rotation.set(0, p.rotY, 0);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          items.push({ idx: p.idx, m: this.tmpObj.matrix.clone() });
+          pipeInst.setMatrixAt(i, this.hiddenMatrix);
+        });
+        pipeInst.instanceMatrix.needsUpdate = true;
+        this.worldGroup.add(pipeInst);
+        this.decorInsts.push({ inst: pipeInst, items });
+      }
+      this.tmpObj.rotation.set(0, 0, 0);
+    }
+
+    // Localized floor-hugging atmospheric mist over damp water, cistern alcoves & dim room corners
+    this.mistPatches = [];
+    this.mistInst = null;
+    for (const wc of this.waterCoords) {
+      const h = ((wc.x * 73856093) ^ (wc.y * 19349663) ^ (floor.depth * 83492791)) >>> 0;
+      if (h % 2 === 0) {
+        this.mistPatches.push({
+          x: wc.x + (((h >> 4) % 7) - 3) * 0.08,
+          z: wc.y + (((h >> 8) % 7) - 3) * 0.08,
+          idx: wc.idx,
+          scale: 1.8 + ((h >> 12) % 7) * 0.16,
+          phase: (h % 628) / 100,
+          speed: 0.24 + ((h >> 16) % 5) * 0.05,
+          baseY: 0.10 + ((h >> 20) % 4) * 0.04,
+          damp: true,
+        });
+      }
+    }
+    for (const r of floor.rooms) {
+      const h = ((r.x * 92821) ^ (r.y * 68917) ^ (floor.depth * 1337)) >>> 0;
+      const corners = [
+        { x: r.x + 0.55, z: r.y + 0.55, tx: r.x, ty: r.y },
+        { x: r.x + r.w - 1.55, z: r.y + 0.55, tx: r.x + r.w - 1, ty: r.y },
+        { x: r.x + 0.55, z: r.y + r.h - 1.55, tx: r.x, ty: r.y + r.h - 1 },
+        { x: r.x + r.w - 1.55, z: r.y + r.h - 1.55, tx: r.x + r.w - 1, ty: r.y + r.h - 1 },
+      ];
+      for (let ci = 0; ci < corners.length; ci++) {
+        const c = corners[ci];
+        if (((h + ci * 5) % 2) !== 0) continue;
+        const idx = c.ty * floor.width + c.tx;
+        const cell = floor.tiles[idx];
+        if (!cell || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.Chasm) continue;
+        this.mistPatches.push({
+          x: c.x,
+          z: c.z,
+          idx,
+          scale: 2.0 + ((h >> (ci * 3)) % 6) * 0.18,
+          phase: ((h + ci * 193) % 628) / 100,
+          speed: 0.18 + ((h >> 10) % 4) * 0.04,
+          baseY: 0.09 + (ci % 2) * 0.04,
+          damp: false,
+        });
+      }
+    }
+    if (this.mistPatches.length > 0) {
+      if (!this.mistTex && typeof document !== 'undefined') {
+        const mc = document.createElement('canvas');
+        mc.width = 64;
+        mc.height = 64;
+        const mctx = mc.getContext('2d')!;
+        const drawPuff = (cx: number, cy: number, rad: number, a: number) => {
+          const g = mctx.createRadialGradient(cx, cy, 1, cx, cy, rad);
+          g.addColorStop(0, `rgba(255,255,255,${a})`);
+          g.addColorStop(0.5, `rgba(255,255,255,${(a * 0.45).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          mctx.fillStyle = g;
+          mctx.fillRect(0, 0, 64, 64);
+        };
+        drawPuff(32, 32, 30, 0.65);
+        drawPuff(21, 25, 22, 0.42);
+        drawPuff(43, 37, 22, 0.42);
+        this.mistTex = new THREE.CanvasTexture(mc);
+      }
+      const mistColorByRegion: Record<RegionId, number> = {
+        sewers: 0x99c4dc,
+        prison: 0x94aec9,
+        caves: 0x8ccce3,
+        metropolis: 0xc2b298,
+        halls: 0xcf806e,
+      };
+      const mistGeo = new THREE.PlaneGeometry(1.0, 1.0);
+      mistGeo.rotateX(-Math.PI / 2);
+      const mistMat = new THREE.MeshBasicMaterial({
+        map: this.mistTex ?? undefined,
+        color: mistColorByRegion[floor.region] ?? 0x99c4dc,
+        transparent: true,
+        opacity: floor.region === 'sewers' ? 0.23 : 0.17,
+        depthWrite: false,
+        fog: true,
+      });
+      this.mistInst = new THREE.InstancedMesh(mistGeo, mistMat, this.mistPatches.length);
+      this.mistInst.renderOrder = 3;
+      for (let i = 0; i < this.mistPatches.length; i++) {
+        this.mistInst.setMatrixAt(i, this.hiddenMatrix);
+      }
+      this.mistInst.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(this.mistInst);
+    }
 
     this.updateTileVisibility();
   }
@@ -1777,12 +2228,12 @@ export class DungeonRenderer {
     if (key === this.lightKey && this.torchBake.length === floor.tiles.length) return;
     this.lightKey = key;
     const bake = new Float32Array(floor.tiles.length);
-    const R = 6;
+    const R = 5.5;
     for (const t of this.torchLights) {
-      t.lit = shadowcastTiles(floor, t.x, t.y, R);
+      t.lit = shadowcastTiles(floor, t.x, t.y, Math.ceil(R));
       for (const idx of t.lit) {
         const d = Math.hypot((idx % floor.width) - t.x, Math.floor(idx / floor.width) - t.y);
-        const v = Math.pow(Math.max(0, 1 - d / (R + 0.5)), 1.4);
+        const v = Math.pow(Math.max(0, 1 - d / (R + 0.45)), 1.65);
         if (v > bake[idx]) bake[idx] = v;
       }
     }
@@ -1791,31 +2242,31 @@ export class DungeonRenderer {
 
   /**
    * Light that must not cross walls (#2584 item 3): a remembered tile that the hero's light or a pooled torch light
-   * reaches only through a wall is darkened to cancel what that point light adds there.
+   * reaches only through a wall is gently dimmed to prevent light bleed while preserving fog-of-war legibility.
    */
   private leakShade(floor: DungeonFloor, idx: number, x: number, y: number, heroX: number, heroY: number): number {
     if (floor.tiles[idx].visible) return 1;
-    // the point lights fall off with distance, so the cancelling shade does too (strongest right behind the wall)
     let shade = 1;
+    const heroReach = DungeonRenderer.HERO_LIGHT_RANGE + DungeonRenderer.HERO_LIGHT_OFFSET;
     const dh = Math.hypot(x - heroX, y - heroY);
-    if (dh <= 9.5) shade = Math.min(shade, 1 - 0.6 * (1 - dh / 9.5));
+    if (dh <= heroReach) shade = Math.min(shade, 1 - 0.34 * (1 - dh / heroReach));
     for (const slot of this.torchPool) {
       if (slot.torch < 0 || slot.level < 0.05) continue;
       const t = this.torchLights[slot.torch];
       if (!t || t.lit.has(idx)) continue;
       const dt = Math.hypot(x - t.x, y - t.y);
-      if (dt <= 6.5) shade = Math.min(shade, 1 - 0.5 * slot.level * (1 - dt / 6.5));
+      if (dt <= 7.0) shade = Math.min(shade, 1 - 0.28 * slot.level * (1 - dt / 7.0));
     }
     return shade;
   }
 
-  /** Warm the colour by the baked torch light on this tile. */
+  /** Warm the colour by the baked torch light on this tile so torch pools glow amber against cool ambient shadows. */
   private applyTorchBake(idx: number, visible: boolean): void {
     const b = this.torchBake[idx] ?? 0;
     if (b <= 0) return;
-    const k = visible ? 0.55 : 0.3;
+    const k = visible ? 0.28 : 0.18;
     this.tmpColor.multiplyScalar(1 + b * k);
-    this.tmpColor.lerp(this.torchTint, b * (visible ? 0.22 : 0.12));
+    this.tmpColor.lerp(this.torchTint, b * (visible ? 0.30 : 0.14));
   }
   private torchTint = new THREE.Color(0xffa040);
 
@@ -1849,18 +2300,19 @@ export class DungeonRenderer {
         // Foreground cutaway: shrink walls sitting between camera and hero
         const relX = x - hero.x;
         const relZ = y - hero.y;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.25 && Math.hypot(relX, relZ) < 4.5;
-        const hScale = inFront ? 0.28 : 1.0;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        const hScale = inFront ? 0.22 : 1.0;
 
-        this.tmpObj.position.set(x, (1.25 * hScale) / 2, y);
+        this.tmpObj.position.set(x, (1.12 * hScale) / 2, y);
+        this.tmpObj.rotation.set(0, 0, 0);
         this.tmpObj.scale.set(1, hScale, 1);
         this.tmpObj.updateMatrix();
         this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
 
         if (cell.visible) {
-          this.tmpColor.setHex(0xffffff);
+          this.tmpColor.setHex(0xf4f8fc);
         } else {
-          this.tmpColor.setHex(0x4a5562);
+          this.tmpColor.setHex(0x5b6c82);
         }
         this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
@@ -1870,40 +2322,123 @@ export class DungeonRenderer {
       if (this.wallInst.instanceColor) this.wallInst.instanceColor.needsUpdate = true;
     }
 
-    if (this.floorInst) {
-      for (let i = 0; i < this.floorCoords.length; i++) {
-        const { x, y, idx } = this.floorCoords[i];
+    if (this.wallPillarInst) {
+      for (let i = 0; i < this.wallPillarCoords.length; i++) {
+        const { x, y, wx, wz, idx } = this.wallPillarCoords[i];
+        const cell = floor.tiles[idx];
+        const known = this.hasExploredOpenNeighbor(floor, x, y);
+        if (!known) {
+          this.wallPillarInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        const relX = x - hero.x;
+        const relZ = y - hero.y;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        const hScale = inFront ? 0.22 : 1.0;
+        this.tmpObj.position.set(wx, (1.18 * hScale) / 2, wz);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.set(1, hScale, 1);
+        this.tmpObj.updateMatrix();
+        this.wallPillarInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(cell.visible ? 0xf4f8fc : 0x5b6c82);
+        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.applyTorchBake(idx, cell.visible);
+        this.wallPillarInst.setColorAt(i, this.tmpColor);
+      }
+      this.wallPillarInst.instanceMatrix.needsUpdate = true;
+      if (this.wallPillarInst.instanceColor) this.wallPillarInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.wallArchInst) {
+      for (let i = 0; i < this.wallArchCoords.length; i++) {
+        const { x, y, idx, rotY } = this.wallArchCoords[i];
+        const cell = floor.tiles[idx];
+        if (!cell.explored) {
+          this.wallArchInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        const relX = x - hero.x;
+        const relZ = y - hero.y;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        if (inFront) {
+          this.wallArchInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        this.tmpObj.position.set(x, 1.01, y);
+        this.tmpObj.rotation.set(0, rotY, 0);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.wallArchInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(cell.visible ? 0xf0f4f8 : 0x5b6c82);
+        this.applyTorchBake(idx, cell.visible);
+        this.wallArchInst.setColorAt(i, this.tmpColor);
+      }
+      this.wallArchInst.instanceMatrix.needsUpdate = true;
+      if (this.wallArchInst.instanceColor) this.wallArchInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.wallNicheInst) {
+      for (let i = 0; i < this.wallNicheCoords.length; i++) {
+        const { x, y, wx, wz, idx, rotY } = this.wallNicheCoords[i];
+        const cell = floor.tiles[idx];
+        const known = this.hasExploredOpenNeighbor(floor, x, y);
+        const relX = x - hero.x;
+        const relZ = y - hero.y;
+        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        if (!known || inFront) {
+          this.wallNicheInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        this.tmpObj.position.set(wx, 0.56, wz);
+        this.tmpObj.rotation.set(0, rotY, 0);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.wallNicheInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(cell.visible ? 0xeef3f8 : 0x4d5d70);
+        this.wallNicheInst.setColorAt(i, this.tmpColor);
+      }
+      this.wallNicheInst.instanceMatrix.needsUpdate = true;
+      if (this.wallNicheInst.instanceColor) this.wallNicheInst.instanceColor.needsUpdate = true;
+    }
+
+    for (const inst of this.floorInsts) {
+      const bucket = this.floorBuckets[inst.userData.variantIdx as number] ?? [];
+      for (let i = 0; i < bucket.length; i++) {
+        const { x, y, idx, rot, tint } = bucket[i];
         const cell = floor.tiles[idx];
         if (!cell.explored) {
           this.tmpObj.position.set(x, -10, y);
+          this.tmpObj.rotation.set(0, 0, 0);
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
           this.tmpObj.updateMatrix();
-          this.floorInst.setMatrixAt(i, this.tmpObj.matrix);
+          inst.setMatrixAt(i, this.tmpObj.matrix);
           continue;
         }
         this.tmpObj.position.set(x, -0.07, y);
+        this.tmpObj.rotation.set(0, rot, 0);
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
-        this.floorInst.setMatrixAt(i, this.tmpObj.matrix);
+        inst.setMatrixAt(i, this.tmpObj.matrix);
 
         if (cell.type === TileType.Embers) {
-          this.tmpColor.setHex(cell.visible ? 0x6b4538 : 0x2b1d19);
+          this.tmpColor.setHex(cell.visible ? 0x8a5846 : 0x46312b);
         } else if (cell.type === TileType.Grass) {
-          this.tmpColor.setHex(cell.visible ? 0x5c8f52 : 0x2a3f28);
+          this.tmpColor.setHex(cell.visible ? 0x6ea662 : 0x3f5b42);
         } else if (cell.type === TileType.Pedestal) {
-          this.tmpColor.setHex(cell.visible ? 0xd4b66a : 0x5e5236);
+          this.tmpColor.setHex(cell.visible ? 0xe0c478 : 0x7c7050);
         } else if (cell.visible) {
-          this.tmpColor.setHex(0xeaf2ed);
+          this.tmpColor.setHex(0xecf2f7);
         } else {
-          this.tmpColor.setHex(0x47535e);
+          this.tmpColor.setHex(0x687b94);
         }
-        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
-        this.floorInst.setColorAt(i, this.tmpColor);
+        inst.setColorAt(i, this.tmpColor);
       }
-      this.floorInst.instanceMatrix.needsUpdate = true;
-      if (this.floorInst.instanceColor) this.floorInst.instanceColor.needsUpdate = true;
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     }
+    this.tmpObj.rotation.set(0, 0, 0);
 
     if (this.waterInst) {
       for (let i = 0; i < this.waterCoords.length; i++) {
@@ -1967,17 +2502,34 @@ export class DungeonRenderer {
       this.shoreInst.instanceMatrix.needsUpdate = true;
     }
 
+    for (const d of this.decorInsts) {
+      for (let i = 0; i < d.items.length; i++) {
+        const item = d.items[i];
+        const cell = floor.tiles[item.idx];
+        d.inst.setMatrixAt(i, cell?.explored ? item.m : this.hiddenMatrix);
+      }
+      d.inst.instanceMatrix.needsUpdate = true;
+    }
+
     // Hide torches on unexplored tiles so flames never float in black darkness; remembered torches keep burning.
     // The point lights don't change visibility here (that recompiled shaders): the pool fades them (#2584 item 2).
     const glow = this.glowStatic;
     glow.length = 0;
-    const torchCol = new THREE.Color(this.torchTint).multiplyScalar(0.55);
+    const torchCoreCol = new THREE.Color(this.torchTint).multiplyScalar(0.68);
+    const torchBloomCol = new THREE.Color(this.torchTint).multiplyScalar(0.22);
     this.torchLights.forEach((t) => {
       const cell = floor.tiles[t.y * floor.width + t.x];
       const known = Boolean(cell?.explored);
       t.stick.visible = known;
       t.flame.visible = Boolean(cell?.visible);
-      if (known) glow.push({ x: t.x - 0.04, y: 0.92, z: t.y, c: cell.visible ? torchCol : torchCol.clone().multiplyScalar(0.45), size: 1.5, flick: 1 });
+      if (known) {
+        if (cell.visible) {
+          glow.push({ x: t.x - 0.04, y: 0.94, z: t.y, c: torchCoreCol, size: 1.55, flick: 1 });
+          glow.push({ x: t.x - 0.04, y: 0.88, z: t.y, c: torchBloomCol, size: 3.1, flick: 0.65 });
+        } else {
+          glow.push({ x: t.x - 0.04, y: 0.94, z: t.y, c: torchCoreCol.clone().multiplyScalar(0.32), size: 1.25, flick: 0.5 });
+        }
+      }
     });
 
     // Glow sources that bloom used to carry alone (#2584 item 5): lava, crystals, active pylons, items
@@ -2044,11 +2596,25 @@ export class DungeonRenderer {
     if (this.propRes) return this.propRes;
     const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
       doorGeo: new THREE.BoxGeometry(0.92, 1.05, 0.16),
-      doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.8 }),
-      doorLockedMat: new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.6, metalness: 0.4 }),
+      doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.78 }),
+      doorLockedMat: new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.55, metalness: 0.45 }),
+      doorFrameMat: new THREE.MeshStandardMaterial({
+        map: this.textures.wallTop,
+        color: 0x8e99a6,
+        roughness: 0.86,
+        metalness: 0.04,
+      }),
+      doorHandleMat: new THREE.MeshStandardMaterial({ color: 0xdfb152, metalness: 0.78, roughness: 0.32 }),
       bossDoorMat: new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x39ff14, emissiveIntensity: 0.45 }),
-      grassGeo: new THREE.ConeGeometry(0.14, 0.56, 4),
-      grassMat: new THREE.MeshStandardMaterial({ color: 0x3f8f46, roughness: 0.9 }),
+      grassGeo: new THREE.BoxGeometry(0.042, 0.42, 0.016),
+      grassMat: new THREE.MeshStandardMaterial({ color: 0x3b7a42, roughness: 0.92 }),
+      grassMatLight: new THREE.MeshStandardMaterial({ color: 0x55964e, roughness: 0.9 }),
+      grassMatOlive: new THREE.MeshStandardMaterial({ color: 0x2e5f36, roughness: 0.94 }),
+      mossGeo: new THREE.DodecahedronGeometry(0.11, 0),
+      shroomStemGeo: new THREE.CylinderGeometry(0.018, 0.024, 0.09, 5),
+      shroomCapGeo: new THREE.SphereGeometry(0.055, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      shroomStemMat: new THREE.MeshStandardMaterial({ color: 0xd6ccb8, roughness: 0.88 }),
+      shroomCapMat: new THREE.MeshStandardMaterial({ color: 0x9a4b32, roughness: 0.78 }),
       fireGeo: new THREE.ConeGeometry(0.26, 0.65, 5),
       fireMat: new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 }),
       rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
@@ -2139,14 +2705,44 @@ export class DungeonRenderer {
                 : cell.type === TileType.BossExitLocked
                   ? mat('bossDoorMat')
                   : mat('doorWoodMat');
-            // Hinge-pivoted door group so doors swing smoothly over ~150ms (#2582 item 4)
-            const hinge = new THREE.Group();
+            // Architectural stone doorway frame (jambs + lintel) + hinge-pivoted reinforced door leaf
+            const doorRoot = new THREE.Group();
+            const frameMat = mat('doorFrameMat');
+            const ironMat = mat('spikeMat');
             const baseYaw = leftWall ? 0 : -Math.PI / 2;
-            if (leftWall) hinge.position.set(x - 0.46, 0.52, y);
-            else hinge.position.set(x, 0.52, y - 0.46);
+
+            // Stone jambs & lintel anchored to the tile
+            const jambGeo = new THREE.BoxGeometry(0.12, 1.18, 0.24);
+            const lintelGeo = new THREE.BoxGeometry(1.04, 0.16, 0.28);
+            const frameGroup = new THREE.Group();
+            frameGroup.position.set(x, 0, y);
+            frameGroup.rotation.y = baseYaw;
+            const jambL = new THREE.Mesh(jambGeo, frameMat);
+            jambL.position.set(-0.46, 0.59, 0);
+            const jambR = new THREE.Mesh(jambGeo, frameMat);
+            jambR.position.set(0.46, 0.59, 0);
+            const lintel = new THREE.Mesh(lintelGeo, frameMat);
+            lintel.position.set(0, 1.14, 0);
+            frameGroup.add(jambL, jambR, lintel);
+            doorRoot.add(frameGroup);
+
+            const hinge = new THREE.Group();
+            if (leftWall) hinge.position.set(x - 0.44, 0.52, y);
+            else hinge.position.set(x, 0.52, y - 0.44);
             const leaf = new THREE.Mesh(geo('doorGeo'), m);
-            leaf.position.set(0.46, 0, 0);
-            hinge.add(leaf);
+            leaf.position.set(0.44, 0, 0);
+            // Iron hinge straps & brass handle
+            const strapGeo = new THREE.BoxGeometry(0.84, 0.06, 0.14);
+            const strapTop = new THREE.Mesh(strapGeo, ironMat);
+            strapTop.position.set(0.44, 0.28, 0);
+            const strapBot = new THREE.Mesh(strapGeo, ironMat);
+            strapBot.position.set(0.44, -0.28, 0);
+            const handle = new THREE.Mesh(
+              new THREE.SphereGeometry(0.045, 6, 6),
+              cell.type === TileType.BossExitLocked ? mat('bossDoorMat') : mat('doorHandleMat')
+            );
+            handle.position.set(0.74, -0.02, 0.08);
+            hinge.add(leaf, strapTop, strapBot, handle);
             const anim = this.doorSwingAnims.get(at);
             let openFrac = cell.type === TileType.DoorOpen ? 1 : 0;
             if (anim) {
@@ -2157,7 +2753,8 @@ export class DungeonRenderer {
             hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
             hinge.userData.doorKey = at;
             hinge.userData.doorBaseYaw = baseYaw;
-            return hinge;
+            doorRoot.add(hinge);
+            return doorRoot;
           });
         } else if (cell.type === TileType.Chasm) {
           // Recessed abyss rim so chasms look like deep pits rather than missing tiles
@@ -2168,12 +2765,38 @@ export class DungeonRenderer {
           });
         } else if (cell.type === TileType.HighGrass) {
           this.placeProp(`grass:${at}`, 'g', () => {
+            // Irregular organic cluster of leaning grass blades, reeds, moss cushions, and occasional mushrooms
             const g = new THREE.Group();
-            for (let k = 0; k < 3; k++) {
-              const blade = new THREE.Mesh(geo('grassGeo'), mat('grassMat'));
-              blade.position.set(x + (k - 1) * 0.18, 0.28, y + ((k % 2) - 0.5) * 0.22);
-              blade.userData.sway = k * 1.4 + x + y;
+            const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+            const mats = [mat('grassMat'), mat('grassMatLight'), mat('grassMatOlive')];
+            // Low moss clump at the base
+            const moss = new THREE.Mesh(geo('mossGeo'), mats[2]);
+            moss.scale.set(1.45, 0.38, 1.35);
+            moss.position.set(x + (((hash % 7) - 3) * 0.02), 0.03, y + ((((hash >> 3) % 7) - 3) * 0.02));
+            g.add(moss);
+            // 7 varied, outward-leaning grass blades & reeds
+            const bladeCount = 7;
+            for (let k = 0; k < bladeCount; k++) {
+              const bHash = (hash + k * 2654435761) >>> 0;
+              const ang = (k / bladeCount) * Math.PI * 2 + ((bHash % 100) / 100) * 0.55;
+              const rad = 0.06 + ((bHash >> 4) % 10) * 0.026;
+              const hScale = 0.65 + ((bHash >> 8) % 10) * 0.085;
+              const blade = new THREE.Mesh(geo('grassGeo'), mats[(k + (bHash & 3)) % mats.length]);
+              blade.scale.set(0.85 + ((bHash >> 12) % 4) * 0.15, hScale, 1);
+              blade.position.set(x + Math.cos(ang) * rad, 0.2 * hScale, y + Math.sin(ang) * rad);
+              blade.rotation.set(Math.sin(ang) * 0.32, ang, -Math.cos(ang) * 0.32);
+              blade.userData.sway = k * 1.15 + x * 0.7 + y * 0.9;
               g.add(blade);
+            }
+            // Occasional tiny dungeon mushroom nestled in the tuft
+            if ((hash % 3) === 0) {
+              const mx = x + (((hash >> 5) % 5) - 2) * 0.07;
+              const mz = y + (((hash >> 9) % 5) - 2) * 0.07;
+              const stem = new THREE.Mesh(geo('shroomStemGeo'), mat('shroomStemMat'));
+              stem.position.set(mx, 0.045, mz);
+              const cap = new THREE.Mesh(geo('shroomCapGeo'), mat('shroomCapMat'));
+              cap.position.set(mx, 0.085, mz);
+              g.add(stem, cap);
             }
             g.userData.swayGroup = true;
             return g;
@@ -2247,11 +2870,53 @@ export class DungeonRenderer {
             if (cell.type === TileType.PylonActive) py.userData.bob = x + y;
             return py;
           });
+        } else if (cell.type === TileType.Floor && floor.region === 'sewers') {
+          const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+          const hasAdjWater =
+            (x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Water) ||
+            (x + 1 < floor.width && floor.tiles[y * floor.width + (x + 1)].type === TileType.Water) ||
+            (y > 0 && floor.tiles[(y - 1) * floor.width + x].type === TileType.Water) ||
+            (y + 1 < floor.height && floor.tiles[(y + 1) * floor.width + x].type === TileType.Water);
+          const hasNorthWall = y > 0 && floor.tiles[(y - 1) * floor.width + x].type === TileType.Wall;
+          if (hasAdjWater && hash % 7 === 0) {
+            this.placeProp(`grate:${at}`, 'g', () => {
+              const grate = new THREE.Group();
+              grate.position.set(x, 0.015, y);
+              const iron = mat('spikeMat');
+              const rim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.46), iron);
+              grate.add(rim);
+              const hole = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.024, 0.36), mat('rimMat'));
+              grate.add(hole);
+              for (let b = -1; b <= 1; b++) {
+                const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, 0.38), iron);
+                bar.position.x = b * 0.1;
+                grate.add(bar);
+              }
+              return grate;
+            });
+          } else if (hasNorthWall && hash % 11 === 0) {
+            this.placeProp(`shroom:${at}`, 'm', () => {
+              const g = new THREE.Group();
+              g.position.set(x + ((hash % 5) - 2) * 0.12, 0, y - 0.38);
+              const stemMat = mat('plankMat');
+              const capMat = mat('grassMat');
+              for (let k = 0; k < 2; k++) {
+                const s = k === 0 ? 1 : 0.72;
+                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.025 * s, 0.08 * s, 5), stemMat);
+                stem.position.set(k * 0.09, 0.04 * s, k * 0.04);
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.06 * s, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+                cap.position.set(k * 0.09, 0.08 * s, k * 0.04);
+                g.add(stem, cap);
+              }
+              return g;
+            });
+          }
         } else if (cell.type === TileType.TrapRevealed) {
-          this.placeProp(`trap:${at}`, 't', () => {
-            const plate = new THREE.Mesh(geo('trapGeo'), mat('trapMat'));
-            plate.position.set(x, 0.025, y);
-            return plate;
+          const tKind = cell.trap?.kind || 'dart';
+          this.placeProp(`trap:${at}`, `t:${tKind}`, () => {
+            const trap = createTrapMesh(tKind);
+            trap.position.set(x, 0, y);
+            return trap;
           });
         } else if (cell.type === TileType.LeverOff || cell.type === TileType.LeverOn) {
           // Environmental Puzzle Props (Lever, Pressure Plate, Push-Block, Collapsing Bridge, Vault Gate) (#2580 item 5)
@@ -2270,6 +2935,15 @@ export class DungeonRenderer {
           this.placeProp(`push:${at}`, 'p', () => {
             const m = createPushBlockMesh();
             m.position.set(x, 0, y);
+            return m;
+          });
+        } else if (cell.type === TileType.SealedDoor) {
+          this.placeProp(`seal:${at}`, 'g', () => {
+            const leftWall = x > 0 && floor.tiles[y * floor.width + (x - 1)].type === TileType.Wall;
+            const rightWall = x < floor.width - 1 && floor.tiles[y * floor.width + (x + 1)].type === TileType.Wall;
+            const m = createRuneSealMesh();
+            m.position.set(x, 0, y);
+            m.rotation.y = leftWall || rightWall ? 0 : Math.PI / 2;
             return m;
           });
         } else if (cell.type === TileType.VaultGate) {
@@ -2900,6 +3574,15 @@ export class DungeonRenderer {
       vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
       vis.body.position.y = bob;
 
+      // Monsters without jointed legs waddle side to side as they walk; hovering ones just bob
+      if (!vis.leftLeg && vis.root.userData.gait === 'waddle') {
+        if (moving && !this.reduceMotion) {
+          vis.body.rotation.z = Math.sin(this.elapsed * 16 + pos.curZ) * 0.12;
+        } else {
+          vis.body.rotation.z *= Math.max(0, 1 - dt * 10);
+        }
+      }
+
       // Articulated leg walk cycle
       if (vis.leftLeg && vis.rightLeg) {
         if (moving) {
@@ -3039,26 +3722,22 @@ export class DungeonRenderer {
     if (this.engine.state.hero.sneaking && this.heroDeathProgress === 0) {
       this.heroVisual.body.scale.y = this.heroVisual.baseScale * 0.84;
     }
-    // Hero & Co-op Teammate X-ray Silhouette behind walls (#2579 item 10)
-    const camDirX = Math.sin(this.camYaw);
-    const camDirZ = Math.cos(this.camYaw);
-    const checkOccluded = (ax: number, az: number): boolean => {
-      const fl = this.engine.getFloor();
-      const fx = Math.round(ax + camDirX * 1.05);
-      const fz = Math.round(az + camDirZ * 1.05);
-      if (fx >= 0 && fz >= 0 && fx < fl.width && fz < fl.height) {
-        const t = fl.tiles[fz * fl.width + fx].type;
-        return t === TileType.Wall || t === TileType.DoorSecret || t === TileType.Bookshelf;
-      }
-      return false;
-    };
-    if (this.heroVisual.silhouetteMesh) {
-      this.heroVisual.silhouetteMesh.visible = checkOccluded(this.heroVisual.root.position.x, this.heroVisual.root.position.z);
+    // Subtle translucent Fresnel energy barrier when magical shielding/warding is active
+    const heroShielded =
+      this.engine.state.hero.shield > 0 ||
+      this.engine.state.hero.statuses.some((s) => s.kind === 'barkskin');
+    if (this.heroVisual.shieldBarrier) {
+      this.heroVisual.shieldBarrier.visible = heroShielded && this.heroDeathProgress === 0;
+      const mat = this.heroVisual.shieldBarrier.material as THREE.ShaderMaterial;
+      if (mat.uniforms?.uTime) mat.uniforms.uTime.value = this.elapsed;
     }
-    for (const vis of this.allyVisuals.values()) {
-      if (vis.silhouetteMesh) {
-        vis.silhouetteMesh.visible = checkOccluded(vis.root.position.x, vis.root.position.z);
-      }
+    if (this.heroVisual.shieldPivot && this.heroDeathProgress === 0) {
+      // Raise shield slightly when shielded or reacting to a hit
+      const blocking = heroShielded || this.heroVisual.hitFlash > 0;
+      const targetRotY = blocking ? -0.18 : -0.54;
+      const targetPosZ = blocking ? 0.27 : 0.20;
+      this.heroVisual.shieldPivot.rotation.y += (targetRotY - this.heroVisual.shieldPivot.rotation.y) * Math.min(1, dt * 12);
+      this.heroVisual.shieldPivot.position.z += (targetPosZ - this.heroVisual.shieldPivot.position.z) * Math.min(1, dt * 12);
     }
 
     // Hero slow-motion death topple + camera pull-back (#2579 item 13)
@@ -3130,11 +3809,50 @@ export class DungeonRenderer {
       }
     }
 
-    // Hero light & directional shadow frustum track hero smoothly
+    // Warm amber hero lantern/torchlight: illuminating the hero and immediate stone flagstones with realistic falloff
     const hPos = this.heroVisual.root.position;
-    this.heroLight.position.set(hPos.x, 1.55, hPos.z);
-    this.heroLight.intensity = 2.3 + Math.sin(this.elapsed * 7.5) * 0.15;
+    this.heroLight.position.set(
+      hPos.x + Math.sin(this.camYaw) * DungeonRenderer.HERO_LIGHT_OFFSET,
+      1.68,
+      hPos.z + Math.cos(this.camYaw) * DungeonRenderer.HERO_LIGHT_OFFSET
+    );
+    const heroFlicker = this.reduceMotion
+      ? 0
+      : Math.sin(this.elapsed * 6.4) * 0.28 + Math.cos(this.elapsed * 11.7) * 0.14;
+    this.heroLight.intensity = 7.6 + heroFlicker;
     this.placeShadowLight(hPos.x, hPos.z);
+
+    // Keep cool grazing rim light behind the hero relative to camera yaw so silhouettes always separate cleanly
+    this.rimLight.target.position.set(hPos.x, 0.4, hPos.z);
+    this.rimLight.position.set(
+      hPos.x - Math.sin(this.camYaw + 0.42) * 16,
+      9.5,
+      hPos.z - Math.cos(this.camYaw + 0.42) * 16
+    );
+
+    // Gentle organic drift for localized ground mist patches (strictly on explored/visible floor tiles)
+    if (this.mistInst && this.mistPatches.length > 0) {
+      const mFloor = this.engine.getFloor();
+      for (let i = 0; i < this.mistPatches.length; i++) {
+        const mp = this.mistPatches[i];
+        const cell = mFloor.tiles[mp.idx];
+        if (!cell || !cell.explored) {
+          this.mistInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        const driftX = this.reduceMotion ? 0 : Math.sin(this.elapsed * mp.speed + mp.phase) * 0.32;
+        const driftZ = this.reduceMotion ? 0 : Math.cos(this.elapsed * mp.speed * 0.8 + mp.phase * 1.3) * 0.28;
+        const breathe = this.reduceMotion ? 1 : 0.92 + Math.sin(this.elapsed * 0.75 + mp.phase) * 0.1;
+        const sc = mp.scale * breathe * (cell.visible ? 1.0 : 0.82);
+        this.tmpObj.position.set(mp.x + driftX, mp.baseY, mp.z + driftZ);
+        this.tmpObj.rotation.set(0, mp.phase + (this.reduceMotion ? 0 : this.elapsed * 0.04), 0);
+        this.tmpObj.scale.set(sc, 1, sc);
+        this.tmpObj.updateMatrix();
+        this.mistInst.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      this.mistInst.instanceMatrix.needsUpdate = true;
+      this.tmpObj.rotation.set(0, 0, 0);
+    }
     // slow pulse in crystal veins and ember cracks (#2588 item 8)
     for (let i = 0; i < this.veinMats.length; i++) {
       this.veinMats[i].emissiveIntensity = 0.55 + Math.sin(this.elapsed * 1.6 + i) * 0.35;
@@ -3157,13 +3875,23 @@ export class DungeonRenderer {
         if (!cell.explored && !this.hasExploredNeighbor(floor, x, y)) continue;
         const relX = x - hPos.x;
         const relZ = y - hPos.z;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.25 && Math.hypot(relX, relZ) < 4.5;
-        const targetS = inFront ? 0.26 : 1.0;
+        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        if (!inFront && this.allyVisuals.size > 0) {
+          for (const ally of this.allyVisuals.values()) {
+            const ax = x - ally.root.position.x;
+            const az = y - ally.root.position.z;
+            if (ax * camDirX + az * camDirZ < -0.2 && Math.hypot(ax, az) < 3.6) {
+              inFront = true;
+              break;
+            }
+          }
+        }
+        const targetS = inFront ? 0.22 : 1.0;
         const curS = this.wallScales[i];
         if (Math.abs(targetS - curS) > 0.005) {
           const nextS = curS + (targetS - curS) * wLerp;
           this.wallScales[i] = nextS;
-          this.tmpObj.position.set(x, (1.25 * nextS) / 2, y);
+          this.tmpObj.position.set(x, (1.12 * nextS) / 2, y);
           this.tmpObj.scale.set(1, nextS, 1);
           this.tmpObj.updateMatrix();
           this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
@@ -3427,6 +4155,18 @@ export class DungeonRenderer {
     }
     if (this.renderPass) this.renderPass.camera = this.viewCam;
 
+    // Calibrate linear depth fog to active camera distance so the hero's room stays crisp and clear (0% dimming),
+    // while far explored corridors and edges recede gently into cool atmospheric shadow.
+    if (this.scene.fog instanceof THREE.Fog) {
+      const activeCamDist =
+        this.viewCam === this.persp
+          ? this.persp.position.distanceTo(this.camTarget)
+          : camR;
+      const isClose = this.viewCam === this.persp;
+      this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5);
+      this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0);
+    }
+
     this.renderer.info.reset();
     if (this.gfxQuality === 'high' && !this.isSoftwareRenderer) {
       this.composer.render();
@@ -3497,6 +4237,8 @@ export class DungeonRenderer {
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();
+    this.mistTex?.dispose();
+    this.shoreTex?.dispose();
     this.composerTarget.dispose();
     this.glowGeo.dispose();
     this.pool.dispose();
