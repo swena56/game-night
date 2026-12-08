@@ -145,7 +145,7 @@ export function checkBossPhaseTransition(
 
   const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
 
-  if (enemy.kind === 'goo') {
+  if (enemy.kind === 'mire_sovereign') {
     // Flood extra cistern tiles with water
     let flooded = 0;
     for (let dy = -3; dy <= 3 && flooded < 10; dy++) {
@@ -158,7 +158,7 @@ export function checkBossPhaseTransition(
       }
     }
     cb.addLog('PHASE II: The Mire Sovereign swells violently, flooding the cistern with caustic water!', 'boss');
-  } else if (enemy.kind === 'tengu') {
+  } else if (enemy.kind === 'razor_phantom') {
     // Ignite a ring of fire hazards across the boss arena
     if (bossRoom) {
       for (let i = 0; i < 4; i++) {
@@ -170,7 +170,7 @@ export function checkBossPhaseTransition(
       }
     }
     cb.addLog('PHASE II: Vex ignites the arena and readies his Shuriken Volley!', 'boss');
-  } else if (enemy.kind === 'dm300') {
+  } else if (enemy.kind === 'ironclad_colossus') {
     // Activate up to 2 inactive pylons & vent toxic steam
     let activated = 0;
     for (const t of floor.tiles) {
@@ -181,7 +181,7 @@ export function checkBossPhaseTransition(
     }
     releaseGas(floor, enemy.x, enemy.y, 2, 6);
     cb.addLog('PHASE II: The Ironclad Colossus enters OVERCLOCK! Corner pylons flare to life!', 'boss');
-  } else if (enemy.kind === 'dwarf_king') {
+  } else if (enemy.kind === 'sovereign_auric') {
     // Summon 2 undead ghoul retainers in the throne hall
     const alloc = opts.allocId ?? (() => `summon_${Math.floor(rng.next() * 1e9)}`);
     let spawned = 0;
@@ -209,7 +209,7 @@ export function checkBossPhaseTransition(
     enemy.pumpedUp = 1;
     events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
     cb.addLog('PHASE II: Sovereign Auric summons his undead court and charges a Necrotic Nova!', 'boss');
-  } else if (enemy.kind === 'yog_dzewa') {
+  } else if (enemy.kind === 'vaelor') {
     if (bossRoom) {
       for (let i = 0; i < 4; i++) {
         const fx = rng.int(bossRoom.x + 1, bossRoom.x + bossRoom.w - 2);
@@ -379,7 +379,7 @@ export function runEnemyTurn(
 
   // Mire Sovereign special: regenerates 1 HP per turn while standing in water!
   const standingCell = getTile(floor, enemy.x, enemy.y);
-  if (enemy.kind === 'goo' && standingCell?.type === TileType.Water && enemy.hp < enemy.maxHp) {
+  if (enemy.kind === 'mire_sovereign' && standingCell?.type === TileType.Water && enemy.hp < enemy.maxHp) {
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + 1);
     events.emit({ type: 'heal', targetId: enemy.id, amount: 1, x: enemy.x, y: enemy.y });
   }
@@ -436,11 +436,11 @@ export function runEnemyTurn(
       if (enemy.isBoss && !floor.bossAwakened) {
         floor.bossAwakened = true;
         const bossCries: Partial<Record<Enemy['kind'], string>> = {
-          goo: 'The Mire Sovereign stirs in the murky water! "GLURP-GLURP!"',
-          tengu: 'Vex emerges from the shadows! "You have come far, intruder..."',
-          dm300: 'The Ironclad Colossus powers up with a deafening roar! "INTRUDER DETECTED."',
-          dwarf_king: 'The Sovereign Auric rises from his throne! "Kneel before the undead court!"',
-          yog_dzewa: 'Vaelor opens its colossal eye! Reality trembles around you!',
+          mire_sovereign: 'The Mire Sovereign stirs in the murky water! "GLURP-GLURP!"',
+          razor_phantom: 'Vex emerges from the shadows! "You have come far, intruder..."',
+          ironclad_colossus: 'The Ironclad Colossus powers up with a deafening roar! "INTRUDER DETECTED."',
+          sovereign_auric: 'The Sovereign Auric rises from his throne! "Kneel before the undead court!"',
+          vaelor: 'Vaelor opens its colossal eye! Reality trembles around you!',
         };
         cb.addLog(bossCries[enemy.kind] ?? `${enemy.name} awakens!`, 'boss');
       }
@@ -471,11 +471,11 @@ export function runEnemyTurn(
   // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
   if (
     enemy.pumpedUp > 0 &&
-    (enemy.kind === 'goo' ||
-      enemy.kind === 'dm300' ||
-      enemy.kind === 'dwarf_king' ||
+    (enemy.kind === 'mire_sovereign' ||
+      enemy.kind === 'ironclad_colossus' ||
+      enemy.kind === 'sovereign_auric' ||
       enemy.kind === 'evil_eye' ||
-      enemy.kind === 'yog_dzewa')
+      enemy.kind === 'vaelor')
   ) {
     if (enemy.pumpedUp === 1) {
       enemy.pumpedUp = 2;
@@ -484,15 +484,15 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
     enemy.pumpedUp = 0;
-    const isRangedBlast = enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa';
+    const isRangedBlast = enemy.kind === 'evil_eye' || enemy.kind === 'vaelor';
     const isPhase2 = (enemy.bossPhase ?? 1) >= 2;
-    const range = isRangedBlast ? (isPhase2 ? 7 : 6) : enemy.kind === 'dm300' && isPhase2 ? 3 : 2;
+    const range = isRangedBlast ? (isPhase2 ? 7 : 6) : enemy.kind === 'ironclad_colossus' && isPhase2 ? 3 : 2;
     const blastColor =
-      enemy.kind === 'goo'
+      enemy.kind === 'mire_sovereign'
         ? '#39ff14'
-        : enemy.kind === 'dm300'
+        : enemy.kind === 'ironclad_colossus'
           ? '#f59e0b'
-          : enemy.kind === 'dwarf_king'
+          : enemy.kind === 'sovereign_auric'
             ? '#a855f7'
             : '#f43f5e';
     events.emit({
@@ -502,7 +502,7 @@ export function runEnemyTurn(
       radius: range >= 3 ? 3 : 2,
       color: blastColor,
     });
-    if (enemy.kind === 'dm300') {
+    if (enemy.kind === 'ironclad_colossus') {
       releaseGas(floor, enemy.x, enemy.y, 2, 6);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
@@ -550,9 +550,9 @@ export function runEnemyTurn(
   // Ranged attackers & Boss ranged abilities
   const isRanged =
     role === 'ranged' ||
-    enemy.kind === 'tengu' ||
-    enemy.kind === 'yog_dzewa' ||
-    (enemy.kind === 'goo' && (enemy.bossPhase ?? 1) >= 2);
+    enemy.kind === 'razor_phantom' ||
+    enemy.kind === 'vaelor' ||
+    (enemy.kind === 'mire_sovereign' && (enemy.bossPhase ?? 1) >= 2);
 
   // Ranged kiting: keep 2–3 tiles away when hero closes in!
   if (
@@ -567,7 +567,7 @@ export function runEnemyTurn(
 
   if (canSeeHero && dist > 1 && dist <= 6 && !hasStatus(enemy.statuses, 'charm')) {
     // Evil Eye / Vaelor start charging Deathgaze / Cosmic Blast from range!
-    if ((enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && rng.chance(0.35)) {
+    if ((enemy.kind === 'evil_eye' || enemy.kind === 'vaelor') && rng.chance(0.35)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(`${enemy.name} begins charging a deadly beam! Break line of sight!`, 'boss');
@@ -594,7 +594,7 @@ export function runEnemyTurn(
 
     if (isRanged) {
       // Mire Sovereign Phase 2: Ooze Lob at distance 2..5
-      if (enemy.kind === 'goo') {
+      if (enemy.kind === 'mire_sovereign') {
         if (dist <= 5 && enemy.oozeCooldown <= 0) {
           enemy.oozeCooldown = 3;
           events.emit({
@@ -618,7 +618,7 @@ export function runEnemyTurn(
         }
       } else {
         // Vex teleports across the boss arena dynamically using the boss RoomRect!
-        if (enemy.kind === 'tengu' && rng.chance(0.32)) {
+        if (enemy.kind === 'razor_phantom' && rng.chance(0.32)) {
           const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
           const minX = bossRoom ? bossRoom.x + 1 : 6;
           const maxX = bossRoom ? bossRoom.x + bossRoom.w - 2 : 20;
@@ -652,7 +652,7 @@ export function runEnemyTurn(
         }
 
         const { color: boltColor, style: boltStyle } = getEnemyProjectileStyle(enemy.kind);
-        const shots = enemy.kind === 'tengu' && (enemy.bossPhase ?? 1) >= 2 ? 2 : 1;
+        const shots = enemy.kind === 'razor_phantom' && (enemy.bossPhase ?? 1) >= 2 ? 2 : 1;
         for (let s = 0; s < shots; s++) {
           events.emit({
             type: 'projectile',
@@ -695,16 +695,16 @@ export function runEnemyTurn(
   if (canSeeHero && dist === 1 && !hasStatus(enemy.statuses, 'charm')) {
     // Mire Sovereign / Ironclad Colossus / Sovereign Auric Phase 2 telegraphed charge
     const canCharge =
-      enemy.kind === 'goo' ||
-      enemy.kind === 'dm300' ||
-      (enemy.kind === 'dwarf_king' && (enemy.bossPhase ?? 1) >= 2);
+      enemy.kind === 'mire_sovereign' ||
+      enemy.kind === 'ironclad_colossus' ||
+      (enemy.kind === 'sovereign_auric' && (enemy.bossPhase ?? 1) >= 2);
     if (canCharge && enemy.pumpedUp === 0 && rng.chance(0.32)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(
-        enemy.kind === 'goo'
+        enemy.kind === 'mire_sovereign'
           ? 'The Mire Sovereign begins pumping itself up! Step back or break line of sight!'
-          : enemy.kind === 'dwarf_king'
+          : enemy.kind === 'sovereign_auric'
             ? 'Sovereign Auric channels a Necrotic Nova! Step back!'
             : 'The Ironclad Colossus vents steam and charges an overdrive slam! Move back!',
         'boss'
@@ -730,6 +730,11 @@ export function runEnemyTurn(
     } else {
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
+        // Ember Censer (phase 4): melee attackers may catch fire
+        if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
+          applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');
+          cb.addLog(`🔥 Your Ember Censer sets ${enemy.name} alight!`, 'combat');
+        }
         if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           const heal = Math.max(1, Math.round(outcome.damage * 0.5));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
@@ -826,9 +831,9 @@ function getEnemyProjectileStyle(kind: Enemy['kind']): {
   style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption';
 } {
   if (kind === 'shaman') return { color: '#a855f7', style: 'magic' };
-  if (kind === 'dm100') return { color: '#38bdf8', style: 'lightning' };
+  if (kind === 'spark_automaton') return { color: '#38bdf8', style: 'lightning' };
   if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'corruption' };
-  if (kind === 'tengu') return { color: '#f97316', style: 'fire' };
+  if (kind === 'razor_phantom') return { color: '#f97316', style: 'fire' };
   if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
   if (kind === 'chain_binder') return { color: '#a1a1aa', style: 'bolt' };
   return { color: '#fbbf24', style: 'bolt' };
@@ -926,6 +931,13 @@ export function isShieldFacing(enemy: Enemy, fromX: number, fromY: number): bool
   return dot >= 0.7;
 }
 
+/** Brimstone Warden aura (phase 4): is this foe within 2 tiles of a living warden other than itself? */
+export function isWarded(floor: DungeonFloor, enemy: Enemy): boolean {
+  return floor.enemies.some(
+    (w) => w.kind === 'brimstone_warden' && w.id !== enemy.id && w.hp > 0 && !w.isAlly && chebyshev(w.x, w.y, enemy.x, enemy.y) <= 2
+  );
+}
+
 function freeTilesAround(floor: DungeonFloor, hero: Hero, cx: number, cy: number, ignoreId: string): { x: number; y: number }[] {
   const occupied = buildOccupiedSet(floor, hero, ignoreId);
   const out: { x: number; y: number }[] = [];
@@ -1019,6 +1031,65 @@ function runPositionalRole(
       }
       // hang back behind the swarm
       if (dist <= 3) return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      return null;
+    }
+    case 'cinder_herald': {
+      // Halls native (phase 4): marks a 3×3 around you, erupts on its next turn; step out of the square
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.markX !== undefined && enemy.markY !== undefined) {
+        const mx = enemy.markX;
+        const my = enemy.markY;
+        enemy.markX = undefined;
+        enemy.markY = undefined;
+        enemy.oozeCooldown = 3;
+        events.emit({ type: 'explosion', x: mx, y: my, radius: 1, color: '#fb923c' });
+        if (chebyshev(hero.x, hero.y, mx, my) <= 1) {
+          const dmg = rng.int(enemy.minDmg + 2, enemy.maxDmg + 4);
+          cb.damageHero(dmg, `${enemy.name}'s sigil`);
+          applyStatus(hero.statuses, 'burning', 3, 1, enemy.name);
+          cb.addLog(`The sigil erupts under you for ${dmg} damage!`, 'danger');
+        } else {
+          cb.addLog(`${enemy.name}'s sigil erupts on empty stone. You stepped clear!`, 'positive');
+        }
+        for (const e of floor.enemies) {
+          if (e.id !== enemy.id && e.hp > 0 && chebyshev(e.x, e.y, mx, my) <= 1) cb.damageEnemy(e, Math.round(enemy.maxDmg * 0.6), `${enemy.name}'s sigil`);
+        }
+        return { timeSpent: 1 };
+      }
+      if (canSeeHero && dist <= 6 && enemy.oozeCooldown <= 0) {
+        enemy.markX = hero.x;
+        enemy.markY = hero.y;
+        cb.addLog(`${enemy.name} brands the ground around you with a burning sigil. Move out of the square!`, 'danger');
+        return { timeSpent: 1 };
+      }
+      if (canSeeHero && dist <= 2) return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      return null;
+    }
+    case 'shade_duelist': {
+      // Halls native (phase 4): lunge, then slip back; pinned against walls it has to keep fighting
+      if (!canSeeHero) {
+        enemy.struckLast = false;
+        return null;
+      }
+      if (dist === 1 && enemy.struckLast) {
+        enemy.struckLast = false;
+        const fromX = enemy.x;
+        const fromY = enemy.y;
+        const res = moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+        if (enemy.x !== fromX || enemy.y !== fromY) {
+          cb.addLog(`${enemy.name} slips back out of reach. Corner it!`, 'info');
+          return res;
+        }
+        return null; // cornered: it stands and fights
+      }
+      enemy.struckLast = dist === 1;
+      return null;
+    }
+    case 'brimstone_warden': {
+      // Halls native (phase 4): its aura (see wardedReduction) shields nearby foes; it hangs back behind them
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, enemy.x, enemy.y) <= 2)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
       return null;
     }
     case 'gilded_chaplain': {
@@ -1141,14 +1212,14 @@ export interface EnemyTelegraphTile {
 }
 
 const RANGED_KINDS = new Set<Enemy['kind']>([
-  'dm100',
+  'spark_automaton',
   'shaman',
   'dwarf_warlock',
   'scorpio',
   'chain_binder',
-  'tengu',
+  'razor_phantom',
   'evil_eye',
-  'yog_dzewa',
+  'vaelor',
 ]);
 
 function traceLineTiles(x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] {
@@ -1212,10 +1283,16 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
     const canSeeHero = !heroInvisible && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 
+    // Cinder Herald sigil (phase 4): the marked 3×3 erupts on its next turn
+    if (enemy.kind === 'cinder_herald' && enemy.markX !== undefined && enemy.markY !== undefined) {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) put(enemy.markX + dx, enemy.markY + dy, 'aoe', 'critical', enemy.id);
+      continue;
+    }
+
     // 1. Charged AoE slam (Mire Sovereign / Ironclad Colossus / Sovereign Auric)
-    if (enemy.pumpedUp > 0 && (enemy.kind === 'goo' || enemy.kind === 'dm300' || enemy.kind === 'dwarf_king')) {
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'mire_sovereign' || enemy.kind === 'ironclad_colossus' || enemy.kind === 'sovereign_auric')) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
-      const rad = enemy.kind === 'dm300' && (enemy.bossPhase ?? 1) >= 2 ? 3 : 2;
+      const rad = enemy.kind === 'ironclad_colossus' && (enemy.bossPhase ?? 1) >= 2 ? 3 : 2;
       for (let dy = -rad; dy <= rad; dy++) {
         for (let dx = -rad; dx <= rad; dx++) {
           if (dx === 0 && dy === 0) continue;
@@ -1230,7 +1307,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     }
 
     // 2. Charged Deathgaze / Cosmic Blast beam (Evil Eye / Vaelor)
-    if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa') && canSeeHero && dist <= 7) {
+    if (enemy.pumpedUp > 0 && (enemy.kind === 'evil_eye' || enemy.kind === 'vaelor') && canSeeHero && dist <= 7) {
       const sev: EnemyTelegraphTile['severity'] = enemy.pumpedUp >= 2 ? 'critical' : 'warning';
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
         put(pt.x, pt.y, 'aoe', sev, enemy.id);
@@ -1243,7 +1320,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
       canSeeHero &&
       dist > 1 &&
       dist <= 6 &&
-      (RANGED_KINDS.has(enemy.kind) || (enemy.kind === 'goo' && (enemy.bossPhase ?? 1) >= 2 && dist <= 5))
+      (RANGED_KINDS.has(enemy.kind) || (enemy.kind === 'mire_sovereign' && (enemy.bossPhase ?? 1) >= 2 && dist <= 5))
     ) {
       for (const pt of traceLineTiles(enemy.x, enemy.y, hero.x, hero.y)) {
         put(pt.x, pt.y, 'ranged', 'warning', enemy.id);
@@ -1282,12 +1359,12 @@ export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Her
   if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';
   if (enemy.aiState === 'fleeing') return 'Fleeing from you';
   if (enemy.pumpedUp >= 2) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa'
+    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
       ? '⚡ FIRING DEATH BEAM NEXT TURN!'
       : '💥 UNLEASHING SLAM NEXT TURN!';
   }
   if (enemy.pumpedUp === 1) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'yog_dzewa'
+    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
       ? '⚠️ Charging beam — break LOS!'
       : '⚠️ Charging area slam — step back!';
   }

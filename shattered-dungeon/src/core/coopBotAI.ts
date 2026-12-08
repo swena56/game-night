@@ -17,6 +17,7 @@ import type {
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { findPath } from './pathfinding';
 import { hasStatus } from './status';
+import { classTalentId, type TalentSlot } from './content';
 
 export interface BotDecision {
   command: PlayerCommand;
@@ -1745,11 +1746,11 @@ export function pickBotFreeProgression(hero: CoopHero): PlayerCommand | null {
     return { type: 'choose_subclass', subclassId: preferred[hero.heroClass] };
   }
   if (hero.talentPoints > 0) {
-    const order: ('iron_will' | 'arms_mastery' | 'hearty_meal')[] =
+    const order: TalentSlot[] =
       hero.heroClass === 'warrior' || hero.heroClass === 'cleric'
         ? ['iron_will', 'hearty_meal', 'arms_mastery']
         : ['arms_mastery', 'iron_will', 'hearty_meal'];
-    for (const tid of order) {
+    for (const tid of order.map((slot) => classTalentId(hero.heroClass, slot))) {
       if ((hero.talents[tid] ?? 0) < 2) {
         return { type: 'spend_talent', talentId: tid };
       }

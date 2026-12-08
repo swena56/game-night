@@ -150,11 +150,11 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
       str: number;
       potions: number;
     }[] = [
-      { kind: 'goo', heroLvl: 5, weaponTpl: 'hand_axe', weaponLvl: 1, armorTpl: 'leather_armor', armorLvl: 1, str: 12, potions: 0 },
-      { kind: 'tengu', heroLvl: 9, weaponTpl: 'sword', weaponLvl: 2, armorTpl: 'mail_armor', armorLvl: 1, str: 14, potions: 1 },
-      { kind: 'dm300', heroLvl: 14, weaponTpl: 'longsword', weaponLvl: 3, armorTpl: 'scale_armor', armorLvl: 3, str: 16, potions: 2 },
-      { kind: 'dwarf_king', heroLvl: 18, weaponTpl: 'runic_blade', weaponLvl: 4, armorTpl: 'scale_armor', armorLvl: 3, str: 18, potions: 2 },
-      { kind: 'yog_dzewa', heroLvl: 22, weaponTpl: 'greatsword', weaponLvl: 5, armorTpl: 'plate_armor', armorLvl: 4, str: 20, potions: 2 },
+      { kind: 'mire_sovereign', heroLvl: 5, weaponTpl: 'hand_axe', weaponLvl: 1, armorTpl: 'leather_armor', armorLvl: 1, str: 12, potions: 0 },
+      { kind: 'razor_phantom', heroLvl: 9, weaponTpl: 'sword', weaponLvl: 2, armorTpl: 'mail_armor', armorLvl: 1, str: 14, potions: 1 },
+      { kind: 'ironclad_colossus', heroLvl: 14, weaponTpl: 'longsword', weaponLvl: 3, armorTpl: 'scale_armor', armorLvl: 3, str: 16, potions: 2 },
+      { kind: 'sovereign_auric', heroLvl: 18, weaponTpl: 'runic_blade', weaponLvl: 4, armorTpl: 'scale_armor', armorLvl: 3, str: 18, potions: 2 },
+      { kind: 'vaelor', heroLvl: 22, weaponTpl: 'greatsword', weaponLvl: 5, armorTpl: 'plate_armor', armorLvl: 4, str: 20, potions: 2 },
     ];
 
     for (const setup of bossSetups) {
@@ -367,7 +367,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
     // Telegraph -> enemy wind-up alignment
     const fl = eng.getFloor();
     fl.enemies = [];
-    const e = createEnemyFromTemplate('goo', 'g_boss', hero.x + 1, hero.y, 'normal');
+    const e = createEnemyFromTemplate('mire_sovereign', 'g_boss', hero.x + 1, hero.y, 'normal');
     e.aiState = 'hunting';
     e.pumpedUp = 2;
     fl.enemies.push(e);

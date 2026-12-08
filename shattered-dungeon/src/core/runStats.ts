@@ -14,6 +14,22 @@ export interface RunStats {
   floors: FloorMark[];
   /** Damage the hero took, keyed by what dealt it ("gnoll brute", "poison", …). */
   damageBySource: Record<string, number>;
+  /** Run counters for "win without…" achievements and quest badges (phase 4). */
+  potions?: number;
+  upgrades?: number;
+  quests?: number;
+  flawless?: boolean;
+  rescues?: number;
+}
+
+/** Bump a run counter (creates the run stats for older saves). */
+export function bumpRunCounter(state: GameState, key: 'potions' | 'upgrades' | 'quests' | 'rescues', by = 1): void {
+  const rs = ensure(state);
+  rs[key] = (rs[key] ?? 0) + by;
+}
+
+export function markFlawless(state: GameState): void {
+  ensure(state).flawless = true;
 }
 
 export interface FloorTimelineRow {

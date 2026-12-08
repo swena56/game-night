@@ -787,6 +787,32 @@ export function createHeroModel(
   };
 }
 
+/** Rescue-quest prisoner (polish plan phase 4): a kneeling figure in iron shackles chained to a floor ring. */
+export function createPrisonerMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x8b7d6b, roughness: 0.95 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xd6b08c, roughness: 0.8 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.75, roughness: 0.45 });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.2, 4, 8), cloth);
+  torso.position.set(0, 0.3, 0);
+  torso.rotation.x = 0.35;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skin);
+  head.position.set(0, 0.52, 0.07);
+  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.26), cloth);
+  legs.position.set(0, 0.07, -0.02);
+  const cuffL = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 5, 10), iron);
+  cuffL.position.set(-0.08, 0.26, 0.14);
+  const cuffR = cuffL.clone();
+  cuffR.position.x = 0.08;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 6), iron);
+  post.position.set(0.26, 0.25, -0.12);
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 4), iron);
+  chain.position.set(0.17, 0.27, 0.02);
+  chain.rotation.z = 1.1;
+  g.add(torso, head, legs, cuffL, cuffR, post, chain);
+  return g;
+}
+
 export function createSadGhostMesh(): THREE.Group {
   const g = new THREE.Group();
   const ghostMat = new THREE.MeshStandardMaterial({
@@ -824,7 +850,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       main: applyRimLight(
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(enemy.color),
-          roughness: enemy.kind === 'slime' || enemy.kind === 'goo' ? 0.25 : 0.78,
+          roughness: enemy.kind === 'slime' || enemy.kind === 'mire_sovereign' ? 0.25 : 0.78,
           metalness: enemy.kind === 'crab' ? 0.25 : 0.05,
           transparent: enemy.kind === 'slime',
           opacity: enemy.kind === 'slime' ? 0.86 : 1.0,
@@ -835,8 +861,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       accent: applyRimLight(
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(enemy.accentColor),
-          emissive: enemy.kind === 'goo' || enemy.kind === 'fetid_rat' ? new THREE.Color(enemy.accentColor) : new THREE.Color(0x000000),
-          emissiveIntensity: enemy.kind === 'goo' ? 0.9 : 0.35,
+          emissive: enemy.kind === 'mire_sovereign' || enemy.kind === 'fetid_rat' ? new THREE.Color(enemy.accentColor) : new THREE.Color(0x000000),
+          emissiveIntensity: enemy.kind === 'mire_sovereign' ? 0.9 : 0.35,
           roughness: 0.5,
         }),
         0xb4d2f0,
@@ -1167,7 +1193,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       fly.add(abdomen, wingL, wingR);
       body.add(fly);
     }
-  } else if (enemy.kind === 'goo') {
+  } else if (enemy.kind === 'mire_sovereign') {
     // The Mire Sovereign Boss: menacing dark ooze mound with glowing caustic core & eyes!
     const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 1), mainMat);
     core.scale.set(1.1, 0.85, 1.1);
@@ -1196,7 +1222,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       stalk.rotation.set(Math.PI + 0.3, 0, (i - 1) * 0.3);
       body.add(stalk);
     }
-  } else if (enemy.kind === 'yog_dzewa') {
+  } else if (enemy.kind === 'vaelor') {
     // Vaelor, Shattered Heart: a vast cracked crystal heart, an eye at its core, shards hanging in orbit
     const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 1), mainMat);
     heart.scale.set(1, 1.15, 0.9);
@@ -1247,7 +1273,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const eyeR = eyeL.clone();
     eyeR.position.x = 0.14;
     body.add(eyeL, eyeR);
-  } else if (enemy.kind === 'dm100') {
+  } else if (enemy.kind === 'spark_automaton') {
     // Spark Automaton: a hovering brass drone, one lens, a tesla coil crackling on top
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), mainMat);
     shell.scale.set(1, 0.8, 1);
@@ -1287,7 +1313,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const armR = armL.clone();
     armR.position.x = 0.33;
     body.add(hips, chest, gear, head, eye, legL, legR, armL, armR);
-  } else if (enemy.kind === 'dm300') {
+  } else if (enemy.kind === 'ironclad_colossus') {
     // Ironclad Colossus: heavy treaded construct
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.46), mainMat);
     chassis.position.set(0, 0.42, 0);
@@ -1330,7 +1356,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.05), accentMat);
     visor.position.set(0, 0.75, 0.13);
     body.add(torso, helm, shield, visor);
-  } else if (enemy.kind === 'tengu') {
+  } else if (enemy.kind === 'razor_phantom') {
     // Distinct Vex Boss: scarlet mask, dark ninja cowl, kunai blades (#2575)
     const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.26), mainMat);
     cowl.position.set(0, 0.36, 0);
@@ -1347,7 +1373,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const bladeR = bladeL.clone();
     bladeR.position.x = 0.24;
     body.add(cowl, scarf, mask, nose, bladeL, bladeR);
-  } else if (enemy.kind === 'dwarf_king') {
+  } else if (enemy.kind === 'sovereign_auric') {
     // Distinct Sovereign Auric Boss: royal crimson cape, golden crown, scepter (#2575)
     const robe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.3), mainMat);
     robe.position.set(0, 0.36, 0);
@@ -1648,6 +1674,83 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       shard.position.set(Math.cos(a) * 0.4, 0.6 + (i - 1) * 0.08, Math.sin(a) * 0.4);
       body.add(shard);
     }
+  } else if (enemy.kind === 'cinder_herald') {
+    // Cinder Herald: a cowled ash-robed crier holding up a burning brand, a sigil disc on its back
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 0.7, 7), mainMat);
+    robe.position.set(0, 0.35, 0);
+    const cowl = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 7), mainMat);
+    cowl.position.set(0, 0.84, 0);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: 0x1c1917 }));
+    face.position.set(0, 0.78, 0.1);
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.9, 5), new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.9 }));
+    staff.position.set(0.24, 0.5, 0.06);
+    const brand = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.08, 0),
+      new THREE.MeshStandardMaterial({ color: enemy.accentColor, emissive: new THREE.Color(enemy.accentColor), emissiveIntensity: 1.4 })
+    );
+    brand.position.set(0.24, 0.98, 0.06);
+    brand.scale.set(0.9, 1.4, 0.9);
+    const sigil = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 5, 6), accentMat);
+    sigil.position.set(0, 0.55, -0.2);
+    body.add(robe, cowl, face, staff, brand, sigil);
+  } else if (enemy.kind === 'shade_duelist') {
+    // Shade Fencer: a lean shadow fencer, long rapier forward, trailing tatters
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.34, 4, 8), mainMat);
+    torso.position.set(0, 0.5, 0);
+    torso.rotation.x = 0.18;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mainMat);
+    head.position.set(0, 0.84, 0.05);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: enemy.accentColor });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), eyeMat);
+    eyeL.position.set(-0.035, 0.86, 0.14);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.035;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.62), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.25 }));
+    blade.position.set(0.18, 0.56, 0.36);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 4, 10), accentMat);
+    guard.position.set(0.18, 0.56, 0.06);
+    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.32, 5), mainMat);
+    legL.position.set(-0.08, 0.16, 0.06);
+    legL.rotation.x = -0.3;
+    const legR = legL.clone();
+    legR.position.set(0.08, 0.16, -0.06);
+    legR.rotation.x = 0.3;
+    body.add(torso, head, eyeL, eyeR, blade, guard, legL, legR);
+    for (let i = 0; i < 3; i++) {
+      const tatter = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 4), mainMat);
+      tatter.position.set((i - 1) * 0.08, 0.3, -0.14);
+      tatter.rotation.x = Math.PI + 0.4;
+      body.add(tatter);
+    }
+  } else if (enemy.kind === 'brimstone_warden') {
+    // Brimstone Warden: a squat stone brazier-bearer; the glowing ring on the floor shows its 2-tile aura
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.36), mainMat);
+    trunk.position.set(0, 0.3, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.22), mainMat);
+    head.position.set(0, 0.64, 0.02);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.14, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0x292524, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide }));
+    bowl.position.set(0, 0.86, 0);
+    const coals = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: enemy.accentColor, emissive: new THREE.Color(0xf97316), emissiveIntensity: 1.3 })
+    );
+    coals.position.set(0, 0.86, 0);
+    coals.scale.y = 0.6;
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.09), mainMat);
+    armL.position.set(-0.24, 0.66, 0);
+    armL.rotation.z = -0.45;
+    const armR = armL.clone();
+    armR.position.x = 0.24;
+    armR.rotation.z = 0.45;
+    const aura = new THREE.Mesh(
+      new THREE.RingGeometry(2.3, 2.5, 40),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })
+    );
+    aura.rotation.x = -Math.PI / 2;
+    aura.position.y = 0.03;
+    // the aura is measured in tiles, so undo the body scale
+    aura.scale.setScalar(1 / Math.max(0.01, enemy.scale));
+    body.add(trunk, head, bowl, coals, armL, armR, aura);
   } else {
     // Any kind without its own builder yet (new content): a plain blob, so it still shows up
     const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 1), mainMat);
@@ -1660,7 +1763,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
   body.scale.setScalar(enemy.scale);
   // Gait for the walk animation in scene.ts: floating things bob, everything else waddles
-  const HOVERING = new Set<string>(['dm100', 'arcane_ward', 'burning_fist', 'evil_eye', 'yog_dzewa', 'swarm', 'bat', 'shard_caller']);
+  const HOVERING = new Set<string>(['spark_automaton', 'arcane_ward', 'burning_fist', 'evil_eye', 'vaelor', 'swarm', 'bat', 'shard_caller']);
   root.userData.gait = HOVERING.has(enemy.kind) ? 'hover' : 'waddle';
 
   // Overhead HP bar (shown when injured or boss)

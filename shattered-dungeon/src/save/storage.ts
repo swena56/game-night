@@ -1,3 +1,5 @@
+import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
+import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import type { GameState, HeroClass, Item } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
 
@@ -288,28 +290,102 @@ export function savePrefs(prefs: UserPreferences): void {
   }
 }
 
-export interface AchievementDef {
-  id: string;
-  icon: string;
-  name: string;
-  desc: string;
+export type { AchievementDef } from '../core/meta';
+/** Badge list lives with the rules that award it (core/meta.ts, polish plan phase 4). */
+export const ACHIEVEMENTS = ACHIEVEMENT_DEFS;
+
+/** Persistent Codex (phase 4): every enemy seen and item identified, across all runs. */
+export interface Codex {
+  enemies: string[];
+  items: string[];
 }
 
-export const ACHIEVEMENTS: readonly AchievementDef[] = [
-  { id: 'first_blood', icon: '🩸', name: 'First Blood', desc: 'Defeat your first dungeon monster.' },
-  { id: 'goo_slayer', icon: '🟢', name: 'Cistern Conqueror', desc: 'Defeat the Mire Sovereign on Floor 5.' },
-  { id: 'tengu_slayer', icon: '⛓️', name: 'Gaol Breaker', desc: 'Defeat Vex, Razor Phantom on Floor 10.' },
-  { id: 'dm300_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat the Ironclad Colossus on Floor 15.' },
-  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat Sovereign Auric on Floor 20.' },
-  { id: 'yog_slayer', icon: '👁️', name: 'God Slayer', desc: 'Defeat Vaelor and claim the Crown of the Shattered Heart.' },
-  { id: 'true_ascender', icon: '🌟', name: 'True Ascender', desc: 'Ascend back to Floor 1 with the Crown of the Shattered Heart.' },
-  { id: 'hoarder', icon: '💰', name: 'Dungeon Hoarder', desc: 'Carry 500 or more gold in a single run.' },
-];
+export function loadCodex(): Codex {
+  try {
+    const raw = localStorage.getItem('spd_codex');
+    const c = raw ? (JSON.parse(raw) as Partial<Codex>) : {};
+    const enemies = Array.isArray(c.enemies) ? [...new Set(c.enemies.map((k) => migrateEnemyKind(k)))] : [];
+    return { enemies, items: Array.isArray(c.items) ? c.items : [] };
+  } catch {
+    return { enemies: [], items: [] };
+  }
+}
+
+/** Add this run's discoveries; writes only when something is new. Returns the merged codex. */
+export function mergeCodex(enemies: readonly string[], items: readonly string[]): Codex {
+  const c = loadCodex();
+  const e = new Set(c.enemies);
+  const i = new Set(c.items);
+  const before = e.size + i.size;
+  enemies.forEach((x) => e.add(x));
+  items.forEach((x) => i.add(x));
+  const next = { enemies: [...e], items: [...i] };
+  if (e.size + i.size !== before) {
+    try {
+      localStorage.setItem('spd_codex', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
+
+/** Lifetime stats screen (phase 4). */
+export interface LifetimeStats {
+  runs: number;
+  wins: number;
+  kills: number;
+  turns: number;
+  deathsByCause: Record<string, number>;
+  bestDepthByClass: Record<string, number>;
+  winsByClass: Record<string, number>;
+}
+
+const EMPTY_LIFETIME: LifetimeStats = { runs: 0, wins: 0, kills: 0, turns: 0, deathsByCause: {}, bestDepthByClass: {}, winsByClass: {} };
+
+export function loadLifetimeStats(): LifetimeStats {
+  try {
+    const raw = localStorage.getItem('spd_lifetime');
+    return raw ? { ...EMPTY_LIFETIME, ...(JSON.parse(raw) as Partial<LifetimeStats>) } : { ...EMPTY_LIFETIME };
+  } catch {
+    return { ...EMPTY_LIFETIME };
+  }
+}
+
+/** Fold a finished run into the lifetime totals. */
+export function recordLifetimeRun(run: {
+  heroClass: string;
+  outcome: 'victory' | 'dead';
+  kills: number;
+  turns: number;
+  deepest: number;
+  cause: string;
+}): LifetimeStats {
+  const s = loadLifetimeStats();
+  s.runs += 1;
+  s.kills += run.kills;
+  s.turns += run.turns;
+  s.bestDepthByClass = { ...s.bestDepthByClass, [run.heroClass]: Math.max(s.bestDepthByClass[run.heroClass] ?? 0, run.deepest) };
+  if (run.outcome === 'victory') {
+    s.wins += 1;
+    s.winsByClass = { ...s.winsByClass, [run.heroClass]: (s.winsByClass[run.heroClass] ?? 0) + 1 };
+  } else {
+    const k = deathCauseKey(run.cause);
+    s.deathsByCause = { ...s.deathsByCause, [k]: (s.deathsByCause[k] ?? 0) + 1 };
+  }
+  try {
+    localStorage.setItem('spd_lifetime', JSON.stringify(s));
+  } catch {
+    // ignore
+  }
+  return s;
+}
 
 export function loadUnlockedAchievements(): string[] {
   try {
     const raw = localStorage.getItem('spd_achievements');
-    return raw ? (JSON.parse(raw) as string[]) : [];
+    // badge ids renamed in the originality pass (phase 4)
+    return raw ? [...new Set((JSON.parse(raw) as string[]).map((a) => LEGACY_ACHIEVEMENT_IDS[a] ?? a))] : [];
   } catch {
     return [];
   }
@@ -411,11 +487,11 @@ export interface MetaUnlockDef {
 
 export const META_UNLOCKS: readonly MetaUnlockDef[] = [
   { id: 'tint_crimson', requiresAchievement: 'first_blood', name: 'Crimson Cloak', icon: '🔴', desc: 'Cosmetic crimson hero palette.', kind: 'tint', tintHex: '#dc2626' },
-  { id: 'tint_emerald', requiresAchievement: 'goo_slayer', name: 'Emerald Cloak', icon: '🟢', desc: 'Cosmetic emerald hero palette.', kind: 'tint', tintHex: '#10b981' },
-  { id: 'perk_provisions', requiresAchievement: 'goo_slayer', name: 'Veteran Provisions', icon: '🍖', desc: 'Start every run with +1 extra Ration of Food.', kind: 'perk' },
+  { id: 'tint_emerald', requiresAchievement: 'mire_slayer', name: 'Emerald Cloak', icon: '🟢', desc: 'Cosmetic emerald hero palette.', kind: 'tint', tintHex: '#10b981' },
+  { id: 'perk_provisions', requiresAchievement: 'mire_slayer', name: 'Veteran Provisions', icon: '🍖', desc: 'Start every run with +1 extra Ration of Food.', kind: 'perk' },
   { id: 'perk_gold', requiresAchievement: 'hoarder', name: 'Merchant Purse', icon: '💰', desc: 'Start every run with +50 Gold.', kind: 'perk' },
-  { id: 'tint_gold', requiresAchievement: 'yog_slayer', name: 'Aurelia Crown Tint', icon: '🟡', desc: 'Cosmetic golden champion palette.', kind: 'tint', tintHex: '#facc15' },
-  { id: 'perk_mapping', requiresAchievement: 'tengu_slayer', name: 'Cartographer Scroll', icon: '🗺️', desc: 'Start every run with +1 Scroll of Magic Mapping.', kind: 'perk' },
+  { id: 'tint_gold', requiresAchievement: 'heart_slayer', name: 'Aurelia Crown Tint', icon: '🟡', desc: 'Cosmetic golden champion palette.', kind: 'tint', tintHex: '#facc15' },
+  { id: 'perk_mapping', requiresAchievement: 'gaol_slayer', name: 'Cartographer Scroll', icon: '🗺️', desc: 'Start every run with +1 Scroll of Magic Mapping.', kind: 'perk' },
 ];
 
 // ---------------- ASCENSION LADDER (#2580) ----------------

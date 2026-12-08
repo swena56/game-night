@@ -7,6 +7,8 @@ import {
   type DungeonFloor,
   type Enemy,
   type EnemyKind,
+  type NpcQuest,
+  type QuestKind,
   type FloorModifier,
   type GroundItem,
   type PuzzleData,
@@ -829,7 +831,7 @@ function generateStandardFloor(
         x: c.x,
         y: c.y,
         item: createItemFromTemplate(
-          rng.pick(['seed_sungrass', 'seed_earthroot', 'seed_firebloom', 'seed_sorrowmoss', 'seed_icecap']),
+          rng.pick(['seed_sungrass', 'seed_earthroot', 'seed_firebloom', 'seed_sorrowmoss', 'seed_icecap', 'seed_dreamleaf', 'seed_swiftthistle']),
           allocId()
         ),
       });
@@ -853,7 +855,7 @@ function generateStandardFloor(
         'hand_axe', 'spear', 'dirk', 'leather_armor', 'studded_jack', 'mail_armor', 'brigandine', 'sword',
         ...ALL_RINGS,
         ...ALL_WANDS,
-        'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn',
+        'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn', 'artifact_bell', 'artifact_lantern', 'artifact_censer',
       ];
       const chosen = rng.pick(lootPool);
       const isMimic = depth >= 2 && rng.chance(0.22);
@@ -1174,6 +1176,8 @@ function generateStandardFloor(
     'seed_sungrass',
     'seed_firebloom',
     'seed_earthroot',
+    'seed_dreamleaf',
+    'seed_swiftthistle',
     'trail_jerky',
     'gold',
     'gold',
@@ -1225,7 +1229,7 @@ function generateStandardFloor(
     prison: [
       { item: 'skeleton', weight: 5 },
       { item: 'thief', weight: 4 },
-      { item: 'dm100', weight: 3 },
+      { item: 'spark_automaton', weight: 3 },
       { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
       { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
@@ -1247,9 +1251,14 @@ function generateStandardFloor(
       { item: 'gaol_bulwark', weight: 1 },
     ],
     halls: [
-      { item: 'succubus', weight: 5 },
-      { item: 'evil_eye', weight: 4 },
-      { item: 'scorpio', weight: 4 },
+      { item: 'succubus', weight: 4 },
+      { item: 'evil_eye', weight: 3 },
+      { item: 'scorpio', weight: 3 },
+      // Halls natives (polish plan phase 4); burning fists now roam the halls too, not just the boss arena
+      { item: 'cinder_herald', weight: 3 },
+      { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
+      { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
       // rare deeper variants of earlier roles (scaled up below)
       { item: 'gaol_bulwark', weight: 1 },
       { item: 'gilded_chaplain', weight: 1 },
@@ -1285,6 +1294,7 @@ function generateStandardFloor(
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
       enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
       scaleRoleVariant(enemy, depth);
+      if (enemy.kind === 'burning_fist') makeStrayFist(enemy);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
       if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
         applyEliteAffix(enemy, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
@@ -1295,7 +1305,7 @@ function generateStandardFloor(
   }
 
   // Spawn Regional NPC Quests (F2 Drowned Lamplighter, F7 Exiled Rodwright, F12 Ogre Smith, F17 Grinning Broker)
-  let questNpc = undefined;
+  let questNpc: NpcQuest | undefined = undefined;
   const questConfigs: Record<
     number,
     {
@@ -1305,8 +1315,53 @@ function generateStandardFloor(
       r1: string[];
       r2: string[];
       lvl: number;
+      kind?: QuestKind;
+      fetchName?: string;
+      prisonerName?: string;
+      guardKind?: EnemyKind;
     }
   > = {
+    // New quest kinds (polish plan phase 4): fetch, rescue, flawless duel
+    4: {
+      kind: 'fetch',
+      npcName: 'Sluice Warden',
+      targetKind: 'rat',
+      fetchName: "the Sluice Warden's Locket",
+      prompt: 'I dropped my brass locket when the water rose. It is somewhere on this floor. Bring it back and pick a reward.',
+      r1: ['spear', 'dirk', 'sword', 'mace'],
+      r2: ['studded_jack', 'mail_armor', 'hide_wraps'],
+      lvl: 1,
+    },
+    9: {
+      kind: 'rescue',
+      npcName: "Turnkey's Widow",
+      targetKind: 'prison_guard',
+      prisonerName: 'the shackled boy',
+      guardKind: 'prison_guard',
+      prompt: 'They shackled my boy in a cell on this floor and set guards on him. Clear them off and strike his chains!',
+      r1: ['sword', 'mace', 'longsword', 'sai'],
+      r2: ['brigandine', 'scale_armor', 'mail_armor'],
+      lvl: 2,
+    },
+    14: {
+      kind: 'fetch',
+      npcName: 'Lost Cartographer',
+      targetKind: 'bat',
+      fetchName: 'the Survey Journal',
+      prompt: 'Bats knocked my survey journal from my hands. It fell somewhere on this floor. Find it and I will share my best finds.',
+      r1: ['wand_lightning', 'wand_frost', 'wand_blast_wave'],
+      r2: [...ALL_RINGS],
+      lvl: 2,
+    },
+    22: {
+      kind: 'flawless',
+      npcName: 'Ashen Fencing Master',
+      targetKind: 'shade_duelist',
+      prompt: 'A Shade Fencer mocks my school on this floor. Kill it. If its blade never touches you, take both my prizes.',
+      r1: ['greatsword', 'war_hammer', 'runic_blade'],
+      r2: ['plate_armor', 'thornplate', 'artifact_hourglass'],
+      lvl: 3,
+    },
     2: {
       npcName: 'Drowned Lamplighter',
       targetKind: 'fetid_rat',
@@ -1346,11 +1401,13 @@ function generateStandardFloor(
     const npcPos = pickOpenTile();
     if (!usedCoords.has(`${npcPos.x},${npcPos.y}`)) {
       usedCoords.add(`${npcPos.x},${npcPos.y}`);
-      questNpc = {
-        id: allocId(),
+      const qid = allocId();
+      const quest: NpcQuest = {
+        id: qid,
         npcName: qCfg.npcName,
         x: npcPos.x,
         y: npcPos.y,
+        kind: qCfg.kind ?? 'slay',
         targetKind: qCfg.targetKind,
         prompt: qCfg.prompt,
         accepted: false,
@@ -1359,10 +1416,48 @@ function generateStandardFloor(
         rewardWeapon: createItemFromTemplate(rng.pick(qCfg.r1), allocId(), { level: qCfg.lvl, identified: true }),
         rewardArmor: createItemFromTemplate(rng.pick(qCfg.r2), allocId(), { level: qCfg.lvl, identified: true }),
       };
-      if (!enemies.some((e) => e.kind === qCfg.targetKind)) {
+      const kind = quest.kind;
+      if (kind === 'fetch') {
+        // the keepsake lies in a room away from the giver
+        const far = openTiles.filter((t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 10);
+        const pos = far.length ? rng.pick(far) : pickOpenTile();
+        const keepsake = createItemFromTemplate('quest_keepsake', allocId(), { identified: true });
+        keepsake.name = (qCfg.fetchName ?? 'Lost Keepsake').replace(/^the /, '').replace(/^./, (c) => c.toUpperCase());
+        keepsake.description = `${qCfg.npcName} is looking for this. Bring it back to them.`;
+        keepsake.questId = qid;
+        groundItems.push({ x: pos.x, y: pos.y, item: keepsake });
+        quest.fetchName = qCfg.fetchName;
+      } else if (kind === 'rescue') {
+        const far = openTiles.filter(
+          (t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 8 && !usedCoords.has(`${t.x},${t.y}`)
+        );
+        const pos = far.length ? rng.pick(far) : pickOpenTile();
+        usedCoords.add(`${pos.x},${pos.y}`);
+        quest.prisonerX = pos.x;
+        quest.prisonerY = pos.y;
+        quest.prisonerName = qCfg.prisonerName;
+        quest.prisonerFreed = false;
+        // two guards posted beside the cell
+        const spots = openTiles.filter(
+          (t) => Math.max(Math.abs(t.x - pos.x), Math.abs(t.y - pos.y)) <= 2 && !usedCoords.has(`${t.x},${t.y}`) && !(t.x === pos.x && t.y === pos.y)
+        );
+        rng.shuffle(spots);
+        for (const g of spots.slice(0, 2)) {
+          usedCoords.add(`${g.x},${g.y}`);
+          const guard = createEnemyFromTemplate(qCfg.guardKind ?? qCfg.targetKind, allocId(), g.x, g.y, difficulty);
+          guard.aiState = 'wandering';
+          enemies.push(guard);
+        }
+      } else if (kind === 'flawless' || !enemies.some((e) => e.kind === qCfg.targetKind)) {
         const tPos = pickOpenTile();
-        enemies.push(createEnemyFromTemplate(qCfg.targetKind, allocId(), tPos.x, tPos.y, difficulty));
+        const target = createEnemyFromTemplate(qCfg.targetKind, allocId(), tPos.x, tPos.y, difficulty);
+        enemies.push(target);
+        if (kind === 'flawless') {
+          quest.targetId = target.id;
+          target.name = `Rival ${target.name}`;
+        }
       }
+      questNpc = quest;
     }
   }
 
@@ -1450,6 +1545,7 @@ function generateStandardFloor(
         if (quietRoomIds.has(tiles[sp.y * width + sp.x].roomId)) continue;
         usedCoords.add(`${sp.x},${sp.y}`);
         const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), sp.x, sp.y, difficulty);
+        if (e.kind === 'burning_fist') makeStrayFist(e);
         e.aiState = 'wandering';
         enemies.push(e);
       }
@@ -1483,6 +1579,7 @@ function generateStandardFloor(
         if (usedCoords.has(`${hp.x},${hp.y}`)) continue;
         usedCoords.add(`${hp.x},${hp.y}`);
         const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), hp.x, hp.y, difficulty);
+        if (e.kind === 'burning_fist') makeStrayFist(e);
         applyEliteAffix(e, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
         enemies.push(e);
       }
@@ -1528,6 +1625,7 @@ function generateStandardFloor(
       // Champion's Seal: one telegraphed champion and a reward that is rolled now and shown in the bargain prompt
       setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
       const elite = createEnemyFromTemplate(rng.weightedPick(table), allocId(), c.x, c.y, difficulty);
+      if (elite.kind === 'burning_fist') makeStrayFist(elite);
       applyEliteAffix(elite, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
       elite.name = `Champion ${elite.name}`;
       elite.aiState = 'sleeping';
@@ -1909,4 +2007,16 @@ export function scaleRoleVariant(enemy: Enemy, depth: number): void {
   enemy.exp = Math.round(enemy.exp * k);
   enemy.maxLvl += depth - home;
   if (!enemy.name.startsWith('Elder ')) enemy.name = `Elder ${enemy.name}`;
+}
+
+/**
+ * A burning fist met on an ordinary Halls floor (polish plan phase 4): the arena guardian's little sibling, about
+ * half as tough and hard-hitting, so it's a dangerous regular rather than a second boss.
+ */
+export function makeStrayFist(enemy: Enemy): void {
+  enemy.name = `Stray ${enemy.name}`;
+  enemy.maxHp = enemy.hp = Math.round(enemy.maxHp * 0.45);
+  enemy.minDmg = Math.round(enemy.minDmg * 0.5);
+  enemy.maxDmg = Math.round(enemy.maxDmg * 0.5);
+  enemy.exp = Math.round(enemy.exp * 0.8);
 }

@@ -46,7 +46,7 @@ const ATTACK_WANDS = new Set([
   'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
   'wand_corruption', 'wand_regrowth', 'mages_staff',
 ]);
-const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot']);
+const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf']);
 
 const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
@@ -207,6 +207,11 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           const qt = eng.getQuickThrowOption();
           if (qt && qt.enemy.id === near.id && qt.item.templateId !== 'smoke_bomb' && toss(qt.item, near.x, near.y)) continue;
         }
+      }
+      // Dusk Poppy cures a ticking status (phase 4 seed)
+      if (hero.statuses.some((st) => st.kind === 'poison' || st.kind === 'burning' || st.kind === 'bleeding') && hero.hp < hero.maxHp * 0.6) {
+        const poppy = hero.inventory.find((i) => i.templateId === 'seed_dreamleaf');
+        if (poppy && use(poppy)) continue;
       }
       // planted seeds that help: Stonetuber when a foe is on you, Sunmoss when hurt
       if (dist <= 1 && hero.hp < hero.maxHp * 0.7) {

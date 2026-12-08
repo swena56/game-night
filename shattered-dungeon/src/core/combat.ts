@@ -2,7 +2,7 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
 import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
-import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange } from './content';
+import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
 export interface AttackOutcome {
@@ -178,7 +178,7 @@ export function resolveHeroAttack(
     : rng.normalInt(minD, maxD);
 
   // Talent & subclass bonuses
-  const lethal = hero.talents['arms_mastery'] ?? 0;
+  const lethal = talentRank(hero, 'arms_mastery');
   if (lethal > 0 && opts.surprise) {
     raw += hero.heroClass === 'rogue' ? lethal * 2 : lethal;
   }
@@ -341,7 +341,7 @@ export function resolveEnemyAttack(
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);
     note = 'bleeding';
-  } else if ((enemy.kind === 'slime' || enemy.kind === 'goo') && rng.chance(enemy.kind === 'goo' ? 0.55 : 0.35)) {
+  } else if ((enemy.kind === 'slime' || enemy.kind === 'mire_sovereign') && rng.chance(enemy.kind === 'mire_sovereign' ? 0.55 : 0.35)) {
     applyStatus(hero.statuses, 'corrosion', 10, 1, enemy.name);
     note = 'caustic ooze';
   }

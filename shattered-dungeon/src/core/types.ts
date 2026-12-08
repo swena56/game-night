@@ -96,12 +96,27 @@ export type SubclassId =
   | 'priest'
   | 'paladin';
 
+/** Quest kinds (polish plan phase 4): slay one foe, fetch a keepsake, free a prisoner, or a flawless duel. */
+export type QuestKind = 'slay' | 'fetch' | 'rescue' | 'flawless';
+
 export interface NpcQuest {
   id: string;
   npcName: string;
   x: number;
   y: number;
+  /** Missing on older saves, which were all 'slay'. */
+  kind?: QuestKind;
   targetKind: EnemyKind;
+  /** fetch: the keepsake's name (the item carries questId = this quest's id). */
+  fetchName?: string;
+  /** rescue: where the prisoner is shackled, their name, and whether they're free. */
+  prisonerX?: number;
+  prisonerY?: number;
+  prisonerName?: string;
+  prisonerFreed?: boolean;
+  /** flawless: the duel target's id, and whether it has landed a hit on you. */
+  targetId?: string;
+  flawlessBroken?: boolean;
   prompt?: string;
   accepted: boolean;
   completed: boolean;
@@ -187,6 +202,8 @@ export interface Item {
   description: string;
   keyDepth?: number;
   loreId?: string;
+  /** Fetch-quest keepsake: the quest it belongs to (polish plan phase 4). */
+  questId?: string;
 }
 
 export type EnemyKind =
@@ -197,37 +214,41 @@ export type EnemyKind =
   | 'swarm'
   | 'slime'
   | 'fetid_rat'
-  | 'goo'
+  | 'mire_sovereign'
   // Iron Gaol (Floors 6–10)
   | 'skeleton'
   | 'thief'
   | 'prison_guard'
-  | 'dm100'
-  | 'tengu'
+  | 'spark_automaton'
+  | 'razor_phantom'
   // Crystal Warren (Floors 11–15)
   | 'bat'
   | 'brute'
   | 'shaman'
   | 'spinner'
-  | 'dm300'
+  | 'ironclad_colossus'
   // Gilded Underhold (Floors 16–20)
   | 'dwarf_ghoul'
   | 'dwarf_warlock'
   | 'monk_enemy'
   | 'golem'
-  | 'dwarf_king'
+  | 'sovereign_auric'
   // Ashen Sanctum (Floors 21–25)
   | 'succubus'
   | 'evil_eye'
   | 'scorpio'
   | 'burning_fist'
-  | 'yog_dzewa'
+  | 'vaelor'
   // Positional roles added in #2585 item 3 (a few return deeper as rare variants)
   | 'silt_lurker'
   | 'gaol_bulwark'
   | 'chain_binder'
   | 'shard_caller'
   | 'gilded_chaplain'
+  // Halls of Ash natives (polish plan phase 4)
+  | 'cinder_herald'
+  | 'shade_duelist'
+  | 'brimstone_warden'
   // Special
   | 'mimic'
   | 'arcane_ward';
@@ -326,6 +347,11 @@ export interface Enemy {
   facingY?: number;
   /** Gaol Bulwark: true after it spent its turn turning to face you, until its next action. */
   guardDown?: boolean;
+  /** Cinder Herald: the centre of the 3×3 it has marked; it erupts on the herald's next turn. */
+  markX?: number;
+  markY?: number;
+  /** Shade Fencer: struck last turn, so this turn it slips back out of reach. */
+  struckLast?: boolean;
   /** Shard Caller minions: the caller's id (they crumble when it dies). */
   summonerId?: string;
   color: string;
@@ -483,6 +509,8 @@ export interface Hero {
   sneaking?: boolean;
   lastTargetEnemyId?: string | null;
   starvingGraceFloor?: number;
+  /** Second Wind talent: the floor it last fired on (once per floor). */
+  secondWindFloor?: number;
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
@@ -544,6 +572,8 @@ export interface GameState {
   causeOfDeath: string;
   /** Per-floor timeline and damage-by-source for the run summary (polish plan phase 3). */
   runStats?: import('./runStats').RunStats;
+  /** Achievements already announced this run (phase 4). */
+  runAchievements?: string[];
   score: number;
   discoveredEnemies: EnemyKind[];
   /** Floors entered since the last notable find (weapon, armour, ring, wand, artifact, upgrade scroll) (#2585 item 11). */
@@ -603,4 +633,6 @@ export type SimEvent =
   | { type: 'search_pulse'; x: number; y: number; found: number }
   | { type: 'challenge_prompt'; challengeId: string }
   | { type: 'log'; entry: LogEntry }
-  | { type: 'state_updated' };
+  | { type: 'state_updated' }
+  /** A run achievement was met (polish plan phase 4); the UI persists and toasts it. */
+  | { type: 'achievement'; id: string };

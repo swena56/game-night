@@ -1,3 +1,5 @@
+import { copySeed, normalizeSeed } from './copySeed';
+import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
 import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
@@ -29,6 +31,8 @@ import {
   loadDailyScores,
   loadUnlockedAscension,
   loadClassWins,
+  loadCodex,
+  loadLifetimeStats,
   META_UNLOCKS,
   DEFAULT_PREFS,
   type RunRecord,
@@ -377,7 +381,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
     selected &&
       selected.maxCharges &&
       selected.templateId !== 'spirit_bow' &&
-      (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn') &&
+      (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn' || selected.templateId === 'artifact_bell') &&
       (selected.charges ?? 0) <= 0
   );
 
@@ -1205,7 +1209,7 @@ export const HeroStatsModal: React.FC<{
                   className="spd-btn spd-btn-accent"
                   disabled={h.talentPoints <= 0 || rank >= 2}
                   onClick={() => {
-                    const tid = t.id as 'hearty_meal' | 'arms_mastery' | 'iron_will';
+                    const tid = t.id;
                     if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
                     else {
                       engine.spendTalentPoint(tid);
@@ -1245,6 +1249,7 @@ export const QuestNpcModal: React.FC<{
             <p style={{ fontSize: 13, color: '#e2e8f0' }}>
               "{npc.prompt || 'A foul creature stalks this floor... please slay it and I will reward you.'}"
             </p>
+            <p className="spd-hint-line" style={{ fontSize: 12.5 }}>Goal: {questGoalText(npc)}</p>
             <button
               className="spd-btn spd-btn-accent"
               onClick={() => {
@@ -1259,13 +1264,18 @@ export const QuestNpcModal: React.FC<{
             </button>
           </div>
         ) : !npc.completed ? (
-          <p style={{ fontSize: 13, color: '#cbd5e1' }}>
-            "Have you defeated the <b>{npc.targetKind.replace('_', ' ')}</b> yet? Search this floor, then return to me."
-          </p>
+          <div style={{ fontSize: 13, color: '#cbd5e1' }}>
+            <p>"Not yet? {questGoalText(npc)}"</p>
+            {questKind(npc) === 'flawless' && (
+              <p className="spd-hint-line">{npc.flawlessBroken ? 'The flawless prize is lost: slaying it still earns one reward.' : 'Untouched so far: both prizes are still on offer.'}</p>
+            )}
+          </div>
         ) : (
           <div>
             <p style={{ fontSize: 13, color: '#86efac' }}>
-              "Thank you! The stench is gone. Please choose one of my treasures before I rest:"
+              {questKind(npc) === 'flawless' && !npc.flawlessBroken
+                ? '"Not a scratch on you! Both treasures are yours:"'
+                : '"Thank you! Please choose one of my treasures:"'}
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <button
@@ -1318,7 +1328,8 @@ export const HeroSelectModal: React.FC<{
     ascensionLevel?: number,
     maxDepth?: number,
     heroic?: boolean,
-    bossRush?: boolean
+    bossRush?: boolean,
+    seed?: string
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
   onClose: () => void;
@@ -1341,6 +1352,7 @@ export const HeroSelectModal: React.FC<{
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
   const [rushOn, setRushOn] = useState(false);
+  const [seedText, setSeedText] = useState('');
   const maxUnlockedAsc = loadUnlockedAscension();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -1372,7 +1384,7 @@ export const HeroSelectModal: React.FC<{
                 key={id}
                 className={`spd-item-tile ${id === current ? 'selected' : ''}`}
                 onClick={() => {
-                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicOn && won, rushOn);
+                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicOn && won, rushOn, normalizeSeed(seedText) || undefined);
                   onClose();
                 }}
               >
@@ -1385,6 +1397,23 @@ export const HeroSelectModal: React.FC<{
             );
           })}
         </div>
+
+        {/* Custom seed (phase 4): replay a friend's dungeon, or leave blank for a fresh one */}
+        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          🌱 Seed (optional)
+          <input
+            type="text"
+            value={seedText}
+            onChange={(e) => setSeedText(e.target.value)}
+            placeholder="Random"
+            maxLength={24}
+            autoCapitalize="characters"
+            spellCheck={false}
+            aria-label="Custom seed; leave blank for a random dungeon"
+            style={{ minWidth: 140, minHeight: 32, padding: '4px 8px', background: '#171514', color: '#f5f5f4', border: '1px solid #443d35', borderRadius: 6 }}
+          />
+          <span>Same seed, same dungeon. Custom seeds skip meta perks so runs stay comparable.</span>
+        </label>
 
         {/* Heroic variants (#2585 item 12) */}
         <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
@@ -1550,7 +1579,10 @@ export const JournalModal: React.FC<{
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose, onReplaySeed }) => {
-  const [tab, setTab] = useState<'bestiary' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history'>('bestiary');
+  const [tab, setTab] = useState<'bestiary' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>('bestiary');
+  const codex = loadCodex();
+  const lifetime = loadLifetimeStats();
+  const [copied, setCopied] = useState<string | null>(null);
   const collectedLore = loadCollectedLore();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -1564,7 +1596,7 @@ export const JournalModal: React.FC<{
         </div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
           <button className={`spd-btn ${tab === 'bestiary' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('bestiary')}>
-            Bestiary ({engine.state.discoveredEnemies.length}/{Object.keys(ENEMY_TEMPLATES).length})
+            Codex ({new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size}/{Object.keys(ENEMY_TEMPLATES).length})
           </button>
           <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
             📜 Lore ({collectedLore.length}/{LORE_PAGES.length})
@@ -1581,21 +1613,76 @@ export const JournalModal: React.FC<{
           <button className={`spd-btn ${tab === 'history' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('history')}>
             Runs ({history.length})
           </button>
+          <button className={`spd-btn ${tab === 'stats' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('stats')}>
+            Stats
+          </button>
         </div>
 
         {tab === 'bestiary' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="spd-hint-line">The Codex remembers every creature from every run; ✦ marks ones met this run.</div>
             {(Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).map((k) => {
               const e = ENEMY_TEMPLATES[k];
-              const seen = engine.state.discoveredEnemies.includes(k);
+              const thisRun = engine.state.discoveredEnemies.includes(k);
+              const seen = thisRun || codex.enemies.includes(k);
               return (
                 <div key={k} className="spd-inspect-box" style={{ marginTop: 0 }}>
-                  <strong>{seen ? e.name : '???'}</strong>{' '}
+                  <strong>{seen ? e.name : '???'}</strong>{thisRun ? <span title="Met this run"> ✦</span> : null}{' '}
                   {seen && <span className="spd-hint-line">HP {e.maxHp} · Dmg {e.minDmg}–{e.maxDmg} · DR {e.dr} · XP {e.exp}</span>}
                   <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {tab === 'stats' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="spd-summary-grid">
+              <div className="spd-summary-stat"><span>Runs</span><strong>{lifetime.runs}</strong></div>
+              <div className="spd-summary-stat"><span>Wins</span><strong>{lifetime.wins}</strong></div>
+              <div className="spd-summary-stat"><span>Win rate</span><strong>{lifetime.runs ? Math.round((lifetime.wins / lifetime.runs) * 100) : 0}%</strong></div>
+              <div className="spd-summary-stat"><span>Monsters slain</span><strong>{lifetime.kills.toLocaleString()}</strong></div>
+              <div className="spd-summary-stat"><span>Turns played</span><strong>{lifetime.turns.toLocaleString()}</strong></div>
+              <div className="spd-summary-stat"><span>Codex</span><strong>{codex.enemies.length} foes · {codex.items.length} items</strong></div>
+            </div>
+            <div className="spd-summary-section">
+              <h3>Best floor by class</h3>
+              <table className="spd-floor-table">
+                <thead><tr><th scope="col">Class</th><th scope="col">Best floor</th><th scope="col">Wins</th></tr></thead>
+                <tbody>
+                  {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((c) => (
+                    <tr key={c}>
+                      <td>{HERO_CLASS_DEFS[c].icon} {HERO_CLASS_DEFS[c].name}</td>
+                      <td>{lifetime.bestDepthByClass[c] ?? '—'}</td>
+                      <td>{lifetime.winsByClass[c] ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="spd-summary-section">
+              <h3>Deaths by cause</h3>
+              {Object.keys(lifetime.deathsByCause).length === 0 ? (
+                <div className="spd-hint-line">No deaths recorded yet. Long may it last.</div>
+              ) : (
+                <ul className="spd-dmg-list">
+                  {Object.entries(lifetime.deathsByCause)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 10)
+                    .map(([cause, n]) => {
+                      const top = Math.max(...Object.values(lifetime.deathsByCause));
+                      return (
+                        <li key={cause}>
+                          <span className="spd-dmg-name">{cause}</span>
+                          <span className="spd-dmg-bar" aria-hidden="true"><span style={{ width: `${Math.round((n / top) * 100)}%` }} /></span>
+                          <span className="spd-dmg-val">{n}</span>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
+            </div>
           </div>
         )}
 
@@ -1699,6 +1786,13 @@ export const JournalModal: React.FC<{
                       {r.boon ? ` · boon: ${getBoon(r.boon)?.name ?? r.boon}` : ''}
                     </div>
                   )}
+                  <button
+                    className="spd-btn"
+                    style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                    onClick={() => void copySeed(r.seed).then((ok) => setCopied(ok ? r.seed : null))}
+                  >
+                    {copied === r.seed ? '✓ Copied' : '📋 Copy seed'}
+                  </button>
                   {onReplaySeed && (
                     <button className="spd-btn" style={{ marginTop: 4, alignSelf: 'flex-start' }} onClick={() => onReplaySeed(r.seed, r.heroClass)}>
                       🔁 Replay seed

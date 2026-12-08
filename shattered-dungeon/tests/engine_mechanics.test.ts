@@ -36,7 +36,7 @@ describe('Core Simulation & Mechanics', () => {
   it('water extinguishes Burning and washes off Caustic Ooze', () => {
     const statuses: ReturnType<typeof GameEngine.prototype.exportState>['hero']['statuses'] = [];
     applyStatus(statuses, 'burning', 5, 2, 'fire');
-    applyStatus(statuses, 'corrosion', 8, 1, 'goo');
+    applyStatus(statuses, 'corrosion', 8, 1, 'mire_sovereign');
     expect(hasStatus(statuses, 'burning')).toBe(true);
     expect(hasStatus(statuses, 'corrosion')).toBe(true);
 
@@ -166,7 +166,7 @@ describe('Core Simulation & Mechanics', () => {
     engine.debugJumpFloor(25);
     const f25 = engine.getFloor();
     expect(f25.region).toBe('halls');
-    const yog = f25.enemies.find((e) => e.kind === 'yog_dzewa')!;
+    const yog = f25.enemies.find((e) => e.kind === 'vaelor')!;
     expect(yog).toBeDefined();
 
     engine.state.hero.x = yog.x;
@@ -228,7 +228,7 @@ describe('Core Simulation & Mechanics', () => {
     // 4. the Ironclad Colossus Crystal Pylon invulnerability & shatter on Floor 15
     engine.debugJumpFloor(15);
     const f15 = engine.getFloor();
-    const dm300 = f15.enemies.find((e) => e.kind === 'dm300')!;
+    const dm300 = f15.enemies.find((e) => e.kind === 'ironclad_colossus')!;
     expect(dm300).toBeDefined();
     // Inspect the Ironclad Colossus
     f15.tiles[dm300.y * f15.width + dm300.x].visible = true;
@@ -304,7 +304,7 @@ describe('Core Simulation & Mechanics', () => {
 
     // 5. Tyrant Bosses challenge boosts Floor 5 Mire Sovereign maxHp (+35%)
     engine.debugJumpFloor(5);
-    const goo = engine.getFloor().enemies.find((e) => e.kind === 'goo')!;
+    const goo = engine.getFloor().enemies.find((e) => e.kind === 'mire_sovereign')!;
     expect(goo.maxHp).toBeGreaterThan(120);
   });
 });

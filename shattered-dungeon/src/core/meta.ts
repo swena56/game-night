@@ -1,0 +1,104 @@
+import type { GameState } from './types';
+
+/**
+ * Achievements (polish plan phase 4): about 30 badges across classes, modes, challenges and "win without…" runs.
+ * They are read from the run's state, so the engine can announce them from its own event stream and Boss Rush
+ * no longer counts as clearing the floor bosses.
+ */
+export interface AchievementDef {
+  id: string;
+  icon: string;
+  name: string;
+  desc: string;
+}
+
+export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
+  { id: 'first_blood', icon: '🩸', name: 'First Blood', desc: 'Defeat your first dungeon monster.' },
+  { id: 'hoarder', icon: '💰', name: 'Dungeon Hoarder', desc: 'Carry 500 or more gold in a single run.' },
+  { id: 'mire_slayer', icon: '🟢', name: 'Cistern Conqueror', desc: 'Defeat the Mire Sovereign on Floor 5.' },
+  { id: 'gaol_slayer', icon: '⛓️', name: 'Gaol Breaker', desc: 'Defeat Vex, Razor Phantom on Floor 10.' },
+  { id: 'colossus_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat the Ironclad Colossus on Floor 15.' },
+  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat Sovereign Auric on Floor 20.' },
+  { id: 'heart_slayer', icon: '👁️', name: 'God Slayer', desc: 'Defeat Vaelor and claim the Crown of the Shattered Heart.' },
+  { id: 'true_ascender', icon: '🌟', name: 'True Ascender', desc: 'Ascend back to Floor 1 with the Crown of the Shattered Heart.' },
+  { id: 'win_warrior', icon: '🛡️', name: 'Vanguard Victor', desc: 'Win a run as the Vanguard.' },
+  { id: 'win_mage', icon: '🔮', name: 'Runecaster Victor', desc: 'Win a run as the Runecaster.' },
+  { id: 'win_rogue', icon: '🗡️', name: 'Nightblade Victor', desc: 'Win a run as the Nightblade.' },
+  { id: 'win_huntress', icon: '🏹', name: 'Thornstalker Victor', desc: 'Win a run as the Thornstalker.' },
+  { id: 'win_duelist', icon: '⚔️', name: 'Bladedancer Victor', desc: 'Win a run as the Bladedancer.' },
+  { id: 'win_cleric', icon: '✨', name: 'Lampbearer Victor', desc: 'Win a run as the Lampbearer.' },
+  { id: 'daily_win', icon: '📅', name: 'Daily Champion', desc: 'Win a Daily run.' },
+  { id: 'rush_champion', icon: '🔥', name: 'Rush Champion', desc: 'Beat all five bosses in Boss Rush.' },
+  { id: 'endless_30', icon: '🌀', name: 'Into the Endless', desc: 'Reach Floor 30 in the Endless Depths.' },
+  { id: 'heroic_win', icon: '🏆', name: 'Heroic Deed', desc: 'Win a Heroic run.' },
+  { id: 'short_win', icon: '⚡', name: 'Sprinter', desc: 'Win a Short Run.' },
+  { id: 'challenger', icon: '🎯', name: 'Challenger', desc: 'Win with at least one challenge on.' },
+  { id: 'gauntlet', icon: '💀', name: 'The Gauntlet', desc: 'Win with three or more challenges on.' },
+  { id: 'ascension_win', icon: '🔺', name: 'Ascendant', desc: 'Win at Ascension 1 or higher.' },
+  { id: 'ascension_5', icon: '🔻', name: 'Peak Ascension', desc: 'Win at Ascension 5.' },
+  { id: 'teetotal_win', icon: '🚱', name: 'Teetotaller', desc: 'Win without drinking a single potion.' },
+  { id: 'pure_win', icon: '📜', name: 'Unforged', desc: 'Win without reading a Scroll of Upgrade.' },
+  { id: 'speedrunner', icon: '⏱️', name: 'Swift Descent', desc: 'Win a full run in under 15,000 turns.' },
+  { id: 'deep_10', icon: '🪜', name: 'Halfway Down', desc: 'Reach Floor 10.' },
+  { id: 'deep_20', icon: '🕳️', name: 'The Deep Places', desc: 'Reach Floor 20.' },
+  { id: 'level_15', icon: '⭐', name: 'Seasoned', desc: 'Reach hero level 15.' },
+  { id: 'slayer_100', icon: '☠️', name: 'Centurion', desc: 'Slay 100 monsters in one run.' },
+  { id: 'quest_done', icon: '🤝', name: 'Good Samaritan', desc: 'Complete a quest for someone in the dungeon.' },
+  { id: 'questmaster', icon: '📯', name: 'Questmaster', desc: 'Complete three quests in one run.' },
+  { id: 'flawless_duel', icon: '🤺', name: 'Untouched', desc: "Win the Ashen Fencing Master's flawless duel." },
+  { id: 'rescuer', icon: '⛓️‍💥', name: 'Chainbreaker', desc: 'Free a shackled prisoner.' },
+];
+
+/** Every achievement the run's current state satisfies. */
+export function achievementsFor(state: GameState): string[] {
+  const out: string[] = [];
+  const h = state.hero;
+  const cfg = state.config;
+  const rush = Boolean(cfg.bossRush);
+  const won = state.status === 'victory';
+  const rs = state.runStats;
+  if (h.kills >= 1) out.push('first_blood');
+  if (h.gold >= 500) out.push('hoarder');
+  if (!rush) {
+    if (state.floors[5]?.bossDefeated) out.push('mire_slayer');
+    if (state.floors[10]?.bossDefeated) out.push('gaol_slayer');
+    if (state.floors[15]?.bossDefeated) out.push('colossus_slayer');
+    if (state.floors[20]?.bossDefeated) out.push('king_slayer');
+    if (state.hasAmulet) out.push('heart_slayer');
+    if (h.deepestFloor >= 10) out.push('deep_10');
+    if (h.deepestFloor >= 20) out.push('deep_20');
+  }
+  if (cfg.endless && h.deepestFloor >= 30) out.push('endless_30');
+  if (h.level >= 15) out.push('level_15');
+  if (h.kills >= 100) out.push('slayer_100');
+  if ((rs?.quests ?? 0) >= 1) out.push('quest_done');
+  if ((rs?.quests ?? 0) >= 3) out.push('questmaster');
+  if (rs?.flawless) out.push('flawless_duel');
+  if (rs?.rescues) out.push('rescuer');
+  if (won) {
+    if (rush) {
+      out.push('rush_champion');
+    } else {
+      out.push(`win_${h.heroClass}`);
+      if (state.ascending) out.push('true_ascender');
+      if (cfg.seed.startsWith('DAILY-')) out.push('daily_win');
+      if (cfg.heroic) out.push('heroic_win');
+      if (cfg.maxDepth === 10) out.push('short_win');
+      const ch = cfg.challenges?.length ?? 0;
+      if (ch >= 1) out.push('challenger');
+      if (ch >= 3) out.push('gauntlet');
+      if ((cfg.ascensionLevel ?? 0) >= 1) out.push('ascension_win');
+      if ((cfg.ascensionLevel ?? 0) >= 5) out.push('ascension_5');
+      if ((rs?.potions ?? 0) === 0) out.push('teetotal_win');
+      if ((rs?.upgrades ?? 0) === 0) out.push('pure_win');
+      if (cfg.maxDepth >= 25 && state.turn < 15000) out.push('speedrunner');
+    }
+  }
+  return out;
+}
+
+/** Shorten "Slain by gnoll brute on Floor 3" style causes to the killer, for the deaths-by-cause table. */
+export function deathCauseKey(cause: string): string {
+  const m = /^Slain by (.+?) on Floor \d+/i.exec(cause.trim());
+  return (m ? m[1] : cause || 'unknown').trim().toLowerCase().slice(0, 40) || 'unknown';
+}

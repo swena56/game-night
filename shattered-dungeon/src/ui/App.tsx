@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
 import { flyToBag } from './pickupFly';
+import { copySeed } from './copySeed';
 import { colorVisionFilterId, feColorMatrixValues } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
 import { isDebugHost } from './debugHost';
@@ -42,6 +43,9 @@ import {
   savePrefs,
   unlockAchievementIds,
   unlockNextAscension,
+  ACHIEVEMENTS,
+  mergeCodex,
+  recordLifetimeRun,
   loadEndlessScores,
   recordClassWin,
   saveEndlessScore,
@@ -644,29 +648,30 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       score: engine.state.score,
     };
 
-    // Check & persist achievements
-    const earned: string[] = [];
-    if (h.kills >= 1) earned.push('first_blood');
-    if (h.gold >= 500) earned.push('hoarder');
-    if (engine.state.floors[5]?.bossDefeated) earned.push('goo_slayer');
-    if (engine.state.floors[10]?.bossDefeated) earned.push('tengu_slayer');
-    if (engine.state.floors[15]?.bossDefeated) earned.push('dm300_slayer');
-    if (engine.state.floors[20]?.bossDefeated) earned.push('king_slayer');
-    if (engine.state.hasAmulet) earned.push('yog_slayer');
+    // Achievements are announced by the engine's event stream (phase 4); this catches anything a save restored
+    engine.checkAchievements();
     if (engine.state.status === 'victory') {
       unlockNextAscension(engine.state.config.ascensionLevel ?? 0);
       recordClassWin(h.heroClass, !!engine.state.config.heroic); // 🏅 class badge, unlocks Heroic (#2585 item 12)
-      if (engine.state.ascending) earned.push('true_ascender');
     }
-    if (earned.length > 0) {
-      setAchievements(unlockAchievementIds(earned));
-    }
+    // Persistent Codex: what this run has seen joins every earlier run's
+    mergeCodex(engine.state.discoveredEnemies, engine.state.identifiedTemplates);
 
     if (engine.state.status === 'playing') {
       scheduleSave();
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
+      if (!engine.state.config.bossRush) {
+        recordLifetimeRun({
+          heroClass: h.heroClass,
+          outcome: engine.state.status === 'victory' ? 'victory' : 'dead',
+          kills: h.kills,
+          turns: engine.state.turn,
+          deepest: h.deepestFloor,
+          cause: engine.state.causeOfDeath,
+        });
+      }
       if (engine.state.status === 'victory') {
         audioRef.current?.playVictorySting();
         rendererRef.current?.celebrate();
@@ -800,7 +805,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
       return eng.events.subscribe((ev) => {
         playEventSound(aud, ev, soundContext(eng, (id) => id === eng.state.hero.id || id === 'hero'));
-        if (ev.type === 'item_pickup') {
+        if (ev.type === 'achievement') {
+          // Engine-announced badge (phase 4): persist, and toast only the first time ever
+          if (!loadUnlockedAchievements().includes(ev.id)) {
+            setAchievements(unlockAchievementIds([ev.id]));
+            const def = ACHIEVEMENTS.find((a) => a.id === ev.id);
+            if (def) setToastMsg({ text: `${def.icon} Badge earned: ${def.name}. ${def.desc}`, tone: 'warn' });
+          }
+        } else if (ev.type === 'item_pickup') {
           const p = prefsRef.current;
           if (!p.reduceMotion && p.animMode !== 'instant' && !/ gold$|^Bounty:/.test(ev.itemName)) {
             flyToBag(rendererRef.current?.screenPoint(ev.x, ev.y) ?? null);
@@ -1521,11 +1533,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if ((cell?.visible || boss.alerted) && !seenBossesRef.current.has(key)) {
           seenBossesRef.current.add(key);
           const BOSS_TITLES: Record<string, string> = {
-            goo: 'Blight of the Sunken Cisterns',
-            tengu: 'Master of the Iron Gaol',
-            dm300: 'Ancient Construct of the Crystal Warren',
-            dwarf_king: 'Undying Ruler of the Gilded Underhold',
-            yog_dzewa: 'Burning Heart of the Ashen Sanctum',
+            mire_sovereign: 'Blight of the Sunken Cisterns',
+            razor_phantom: 'Master of the Iron Gaol',
+            ironclad_colossus: 'Ancient Construct of the Crystal Warren',
+            sovereign_auric: 'Undying Ruler of the Gilded Underhold',
+            vaelor: 'Burning Heart of the Ashen Sanctum',
           };
           setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian' });
           audioRef.current?.playBossIntro();
@@ -1844,7 +1856,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* Top-of-Screen Boss Health Bar */}
       {activeBoss && floor && state?.status === 'playing' && (() => {
-        const bossShielded = activeBoss.kind === 'dm300' && floor.tiles.some((t) => t.type === TileType.PylonActive);
+        const bossShielded = activeBoss.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
         return (
         <div className="spd-boss-bar-wrap">
           <div className="spd-boss-bar-head">
@@ -2271,7 +2283,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         style={{ color: meta.color }}
                         title={`${meta.label}: ${meta.description}${part ? ` ${part.damage} damage over ${part.turns} turn${part.turns === 1 ? '' : 's'}.` : ''}`}
                       >
-                        {meta.shape} {meta.code} ({Math.ceil(st.duration)}){part ? ` −${part.damage}` : ''}
+                        {meta.shape} {meta.code} ({st.kind === 'shielding' ? `+${hero.shield}` : Math.ceil(st.duration)}){part ? ` −${part.damage}` : ''}
                       </span>
                     );
                   })}
@@ -2960,11 +2972,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed())) : undefined}
-          onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush) => {
+          onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush, customSeed) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
-              confirmAbandon(() => handleRestart(cls, challenges, undefined, diff, ascLvl, nextDepth, heroic, bossRush));
+              confirmAbandon(() => handleRestart(cls, challenges, customSeed, diff, ascLvl, nextDepth, heroic, bossRush));
             }
           }}
           onClose={() => setModal('none')}
@@ -3396,6 +3408,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </h2>
               <div className="spd-summary-sub">
                 {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {state.currentDepth}
+              </div>
+              <div className="spd-summary-sub" style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>Seed {state.config.seed}</span>
+                <button
+                  className="spd-btn"
+                  style={{ minHeight: 32, padding: '2px 10px' }}
+                  onClick={() => void copySeed(state.config.seed).then((ok) => setToastMsg({ text: ok ? `Seed ${state.config.seed} copied` : 'Could not copy the seed', tone: 'warn' }))}
+                >
+                  📋 Copy seed
+                </button>
               </div>
               <p className="spd-summary-cause">
                 {state.status === 'victory'

@@ -21,11 +21,11 @@ describe('Procedural Sewer Dungeon Generation', () => {
 
   it('validates 1,000 generated floors across all 25 depths & 5 regions with zero unreachable exits or keys', () => {
     const bossByDepth: Record<number, string> = {
-      5: 'goo',
-      10: 'tengu',
-      15: 'dm300',
-      20: 'dwarf_king',
-      25: 'yog_dzewa',
+      5: 'mire_sovereign',
+      10: 'razor_phantom',
+      15: 'ironclad_colossus',
+      20: 'sovereign_auric',
+      25: 'vaelor',
     };
     for (let i = 0; i < 1000; i++) {
       const depth = (i % 25) + 1;

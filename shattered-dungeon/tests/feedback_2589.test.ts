@@ -118,7 +118,7 @@ describe('#2589 item 2: damage over time', () => {
 
 describe('#2589 item 3 and 4: boss and classes', () => {
   it('the first boss is tougher than before', () => {
-    const goo = createEnemyFromTemplate('goo', 'g', 0, 0, 'normal');
+    const goo = createEnemyFromTemplate('mire_sovereign', 'g', 0, 0, 'normal');
     expect(goo.maxHp).toBeGreaterThan(100);
   });
 
@@ -202,7 +202,7 @@ describe('#2589 item 9: threat rating', () => {
   it('a rat is easy and a boss is deadly for a fresh hero', () => {
     const { eng, floor, cx, cy } = openRoom('THREAT');
     const rat = createEnemyFromTemplate('rat', 'r1', cx + 1, cy, 'normal');
-    const boss = createEnemyFromTemplate('goo', 'b1', cx - 1, cy, 'normal');
+    const boss = createEnemyFromTemplate('mire_sovereign', 'b1', cx - 1, cy, 'normal');
     expect(estimateThreat(floor, eng.state.hero, rat).level).toBe('easy');
     expect(estimateThreat(floor, eng.state.hero, boss).level).toBe('deadly');
   });

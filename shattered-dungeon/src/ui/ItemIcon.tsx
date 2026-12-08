@@ -115,6 +115,50 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
         </>
       );
     }
+    if (tpl === 'artifact_bell') {
+      return (
+        <>
+          <rect x="14.5" y="3.5" width="3" height="4" rx="1" fill="#475569" />
+          <path d="M9 22 C9 13 11 8 16 8 C21 8 23 13 23 22 Z" fill="#93c5fd" stroke="#1e3a8a" strokeWidth="1.5" />
+          <rect x="7" y="21.5" width="18" height="3" rx="1.2" fill="#60a5fa" stroke="#1e3a8a" strokeWidth="1.2" />
+          <circle cx="16" cy="26.5" r="2" fill="#fde68a" />
+          <path d="M4 14 Q2.5 17 4 20 M28 14 Q29.5 17 28 20" fill="none" stroke="#bfdbfe" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_lantern') {
+      return (
+        <>
+          <path d="M12 6 Q16 2 20 6" fill="none" stroke="#a16207" strokeWidth="1.8" />
+          <rect x="10" y="7" width="12" height="3" rx="1" fill="#a16207" />
+          <rect x="11" y="10" width="10" height="13" rx="2" fill="#fde047" fillOpacity="0.85" stroke="#854d0e" strokeWidth="1.5" />
+          <path d="M16 13 C18 15.5 18 18 16 20 C14 18 14 15.5 16 13 Z" fill="#f97316" />
+          <rect x="10" y="23" width="12" height="3" rx="1" fill="#a16207" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_censer') {
+      return (
+        <>
+          <line x1="16" y1="3" x2="16" y2="9" stroke="#78716c" strokeWidth="1.6" />
+          <path d="M8 13 H24 L22 22 C21 25 11 25 10 22 Z" fill="#7c2d12" stroke="#fdba74" strokeWidth="1.5" />
+          <rect x="9" y="10" width="14" height="3.5" rx="1.5" fill="#9a3412" stroke="#fdba74" strokeWidth="1.2" />
+          <circle cx="13" cy="18" r="1.4" fill="#fb923c" />
+          <circle cx="19" cy="18" r="1.4" fill="#fb923c" />
+          <path d="M12 9 Q10 6 12 3 M20 9 Q22 6 20 3" fill="none" stroke="#d6d3d1" strokeWidth="1.2" strokeOpacity="0.7" />
+        </>
+      );
+    }
+    if (tpl === 'quest_keepsake') {
+      return (
+        <>
+          <path d="M11 5 Q16 1 21 5" fill="none" stroke="#a16207" strokeWidth="1.6" />
+          <circle cx="16" cy="17" r="9" fill="#fbbf24" stroke="#92400e" strokeWidth="1.8" />
+          <circle cx="16" cy="17" r="5.5" fill="none" stroke="#92400e" strokeWidth="1.2" />
+          <path d="M16 13.5 L17 16 L19.5 16.5 L17.5 18 L18 20.5 L16 19 L14 20.5 L14.5 18 L12.5 16.5 L15 16 Z" fill="#fef3c7" />
+        </>
+      );
+    }
     if (tpl === 'artifact_horn') {
       return (
         <>
@@ -370,7 +414,7 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
   if (item.templateId === 'cloak_of_shadows') {
     return { label: `Activate Cloak (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '', iconName: 'sneak', kind: 'cloak' };
   }
-  if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn') {
+  if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn' || item.templateId === 'artifact_bell') {
     return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '', iconName: 'spark', kind: 'use' };
   }
   if (item.category === 'potion') return { label: 'Drink Potion', icon: '', iconName: 'potion', kind: 'use' };

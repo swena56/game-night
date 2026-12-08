@@ -47,7 +47,7 @@ export type PlayerCommand =
   | { type: 'sell_item'; itemId: string }
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
-  | { type: 'spend_talent'; talentId: 'hearty_meal' | 'arms_mastery' | 'iron_will' }
+  | { type: 'spend_talent'; talentId: string }
   | { type: 'switch_class'; heroClass: HeroClass }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }

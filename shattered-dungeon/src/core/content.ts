@@ -28,7 +28,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     icon: '🌿',
     minDepth: 1,
     maxDepth: 5,
-    bossKind: 'goo',
+    bossKind: 'mire_sovereign',
     bgHex: 0x0d131a,
     fogHex: 0x0f1720,
     ambientSky: 0x7fa0bd,
@@ -47,7 +47,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     icon: '⛓️',
     minDepth: 6,
     maxDepth: 10,
-    bossKind: 'tengu',
+    bossKind: 'razor_phantom',
     bgHex: 0x0c1018,
     fogHex: 0x0e141e,
     ambientSky: 0x7c93b2,
@@ -66,7 +66,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     icon: '💎',
     minDepth: 11,
     maxDepth: 15,
-    bossKind: 'dm300',
+    bossKind: 'ironclad_colossus',
     bgHex: 0x0e1118,
     fogHex: 0x111520,
     ambientSky: 0x8ca2b8,
@@ -85,7 +85,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     icon: '🏛️',
     minDepth: 16,
     maxDepth: 20,
-    bossKind: 'dwarf_king',
+    bossKind: 'sovereign_auric',
     bgHex: 0x11101a,
     fogHex: 0x151322,
     ambientSky: 0x9ea3b8,
@@ -104,7 +104,7 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
     icon: '🔥',
     minDepth: 21,
     maxDepth: 25,
-    bossKind: 'yog_dzewa',
+    bossKind: 'vaelor',
     bgHex: 0x160b0f,
     fogHex: 0x1a0d12,
     ambientSky: 0xb07c86,
@@ -452,6 +452,38 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 130,
     color: '#d97706',
     description: 'Spend 1 charge to magically restore satiety without consuming rations.',
+    alwaysIdentified: true,
+  },
+  // Phase 4 artifacts
+  artifact_bell: {
+    templateId: 'artifact_bell',
+    name: 'Warding Bell',
+    category: 'misc',
+    stackable: false,
+    maxCharges: 3,
+    value: 140,
+    color: '#93c5fd',
+    description: 'Ring it: a ward of sound shields you and dazes every foe within 2 tiles, costing them their next move. Recharges slowly.',
+    alwaysIdentified: true,
+  },
+  artifact_lantern: {
+    templateId: 'artifact_lantern',
+    name: "Pilgrim's Lantern",
+    category: 'misc',
+    stackable: false,
+    value: 130,
+    color: '#fde047',
+    description: 'While carried, you see 1 tile further and spot traps within 2 tiles of you.',
+    alwaysIdentified: true,
+  },
+  artifact_censer: {
+    templateId: 'artifact_censer',
+    name: 'Ember Censer',
+    category: 'misc',
+    stackable: false,
+    value: 130,
+    color: '#fb923c',
+    description: 'While carried, a foe that strikes you in melee has a 1 in 4 chance to catch fire.',
     alwaysIdentified: true,
   },
   // Iconic classic Runestones
@@ -1265,7 +1297,38 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     alwaysIdentified: true,
   },
 
+  seed_dreamleaf: {
+    templateId: 'seed_dreamleaf',
+    name: 'Dusk Poppy Seed',
+    category: 'seed',
+    stackable: true,
+    value: 15,
+    color: '#c084fc',
+    description: 'Eat to shake off poison, bleeding, burning and weakness. Throw to lull nearby foes to sleep.',
+    alwaysIdentified: true,
+  },
+  seed_swiftthistle: {
+    templateId: 'seed_swiftthistle',
+    name: 'Windthistle Seed',
+    category: 'seed',
+    stackable: true,
+    value: 15,
+    color: '#5eead4',
+    description: 'Eat for a burst of haste. Throw to tangle nearby foes, crippling them.',
+    alwaysIdentified: true,
+  },
+
   // Keys & Misc
+  quest_keepsake: {
+    templateId: 'quest_keepsake',
+    name: 'Lost Keepsake',
+    category: 'misc',
+    stackable: false,
+    value: 0,
+    color: '#fbbf24',
+    description: 'Someone on this floor is looking for this. Bring it back to them.',
+    alwaysIdentified: true,
+  },
   iron_key: {
     templateId: 'iron_key',
     name: 'Iron Key',
@@ -1460,8 +1523,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 0.92,
     description: 'A bloated plague rat that releases clouds of toxic stench when hit.',
   },
-  goo: {
-    kind: 'goo',
+  mire_sovereign: {
+    kind: 'mire_sovereign',
     name: 'Mire Sovereign',
     // tougher first boss: only 3 of ~270 bot runs that reached it died there (#2589 item 3)
     maxHp: 115,
@@ -1542,8 +1605,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.06,
     description: 'An armored warden who yanks distant intruders closer with heavy iron chains.',
   },
-  dm100: {
-    kind: 'dm100',
+  spark_automaton: {
+    kind: 'spark_automaton',
     name: 'Spark Automaton',
     maxHp: 20,
     attackSkill: 11,
@@ -1562,8 +1625,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 0.92,
     description: 'An antique security automaton that fires crackling lightning bolts from afar.',
   },
-  tengu: {
-    kind: 'tengu',
+  razor_phantom: {
+    kind: 'razor_phantom',
     name: 'Vex, Razor Phantom',
     maxHp: 165,
     attackSkill: 20,
@@ -1663,8 +1726,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.0,
     description: 'Venomous arachnid whose fangs inject potent poison.',
   },
-  dm300: {
-    kind: 'dm300',
+  ironclad_colossus: {
+    kind: 'ironclad_colossus',
     name: 'Ironclad Colossus',
     maxHp: 225,
     attackSkill: 24,
@@ -1764,8 +1827,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.25,
     description: 'An ancient runic construct of immense durability and crushing force.',
   },
-  dwarf_king: {
-    kind: 'dwarf_king',
+  sovereign_auric: {
+    kind: 'sovereign_auric',
     name: 'Sovereign Auric',
     maxHp: 295,
     attackSkill: 28,
@@ -1865,8 +1928,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.28,
     description: 'An incandescent manifestation of Vaelor that ignites everything in its path.',
   },
-  yog_dzewa: {
-    kind: 'yog_dzewa',
+  vaelor: {
+    kind: 'vaelor',
     name: 'Vaelor, Shattered Heart',
     maxHp: 425,
     attackSkill: 35,
@@ -1986,6 +2049,67 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.0,
     description: 'Mends wounded foes around it with gilded light. Kill it first, or the fight never ends.',
   },
+  // ---- Halls of Ash natives (polish plan phase 4): each asks for a different kind of footwork ----
+  cinder_herald: {
+    kind: 'cinder_herald',
+    name: 'Cinder Herald',
+    maxHp: 46,
+    attackSkill: 22,
+    defenseSkill: 16,
+    minDmg: 6,
+    maxDmg: 12,
+    dr: 4,
+    exp: 13,
+    maxLvl: 28,
+    moveSpeed: 1.0,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#7c2d12',
+    accentColor: '#fb923c',
+    scale: 1.02,
+    description: 'Marks the ground around you with a burning sigil that erupts on its next turn. Step out of the glowing square.',
+  },
+  shade_duelist: {
+    kind: 'shade_duelist',
+    name: 'Shade Fencer',
+    maxHp: 40,
+    attackSkill: 27,
+    defenseSkill: 22,
+    minDmg: 8,
+    maxDmg: 14,
+    dr: 3,
+    exp: 13,
+    maxLvl: 28,
+    moveSpeed: 1.0,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#1e1b4b',
+    accentColor: '#a5b4fc',
+    scale: 0.98,
+    description: 'Lunges, then slips back out of reach. Pin it in a corner or a corridor and it has to stand and fight.',
+  },
+  brimstone_warden: {
+    kind: 'brimstone_warden',
+    name: 'Brimstone Warden',
+    maxHp: 58,
+    attackSkill: 20,
+    defenseSkill: 14,
+    minDmg: 5,
+    maxDmg: 10,
+    dr: 6,
+    exp: 15,
+    maxLvl: 28,
+    moveSpeed: 1.0,
+    attackDelay: 1.2,
+    isBoss: false,
+    isElite: false,
+    color: '#44403c',
+    accentColor: '#facc15',
+    scale: 1.12,
+    description: 'Its brimstone aura halves the damage you deal to foes within 2 tiles of it. Take the warden down first, or pull fights away from it.',
+  },
   mimic: {
     kind: 'mimic',
     name: 'Mimic',
@@ -2036,32 +2160,35 @@ export const ENEMY_AI_ROLES: Record<EnemyKind, AIRole> = {
   swarm: 'pack',
   slime: 'bruiser',
   fetid_rat: 'coward',
-  goo: 'boss',
+  mire_sovereign: 'boss',
   skeleton: 'bruiser',
   thief: 'coward',
   prison_guard: 'bruiser',
-  dm100: 'ranged',
-  tengu: 'boss',
+  spark_automaton: 'ranged',
+  razor_phantom: 'boss',
   bat: 'skirmisher',
   brute: 'bruiser',
   shaman: 'ranged',
   spinner: 'coward',
-  dm300: 'boss',
+  ironclad_colossus: 'boss',
   dwarf_ghoul: 'pack',
   dwarf_warlock: 'ranged',
   monk_enemy: 'skirmisher',
   golem: 'bruiser',
-  dwarf_king: 'boss',
+  sovereign_auric: 'boss',
   succubus: 'skirmisher',
   evil_eye: 'ranged',
   scorpio: 'ranged',
   burning_fist: 'bruiser',
-  yog_dzewa: 'boss',
+  vaelor: 'boss',
   silt_lurker: 'skirmisher',
   gaol_bulwark: 'bruiser',
   chain_binder: 'ranged',
   shard_caller: 'coward',
   gilded_chaplain: 'skirmisher',
+  cinder_herald: 'coward',
+  shade_duelist: 'skirmisher',
+  brimstone_warden: 'coward',
   mimic: 'bruiser',
   arcane_ward: 'ranged',
 };
@@ -2224,6 +2351,62 @@ export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: st
   },
 };
 
+/** Enemy ids from before the originality pass (polish plan phase 4), mapped to the names players know. */
+export const LEGACY_ENEMY_IDS: Readonly<Record<string, EnemyKind>> = {
+  goo: 'mire_sovereign',
+  tengu: 'razor_phantom',
+  dm300: 'ironclad_colossus',
+  dwarf_king: 'sovereign_auric',
+  yog_dzewa: 'vaelor',
+  dm100: 'spark_automaton',
+};
+
+export function migrateEnemyKind<T extends string>(kind: T): T | EnemyKind {
+  return LEGACY_ENEMY_IDS[kind] ?? kind;
+}
+
+/** Badge ids from before the same pass. */
+export const LEGACY_ACHIEVEMENT_IDS: Readonly<Record<string, string>> = {
+  goo_slayer: 'mire_slayer',
+  tengu_slayer: 'gaol_slayer',
+  dm300_slayer: 'colossus_slayer',
+  yog_slayer: 'heart_slayer',
+};
+
+/** Rename legacy enemy ids everywhere a saved floor keeps them. */
+export function migrateFloorEnemyIds(floors: Record<number, { enemies?: { kind: string }[]; questNpc?: { targetKind: string } }>): void {
+  for (const f of Object.values(floors ?? {})) {
+    for (const e of f?.enemies ?? []) e.kind = migrateEnemyKind(e.kind);
+    if (f?.questNpc) f.questNpc.targetKind = migrateEnemyKind(f.questNpc.targetKind);
+  }
+}
+
+/** The three class talent slots. Each class has its own talent in each slot, stored as `<class>_<slot>`. */
+export type TalentSlot = 'iron_will' | 'arms_mastery' | 'hearty_meal';
+export const TALENT_SLOTS: readonly TalentSlot[] = ['hearty_meal', 'arms_mastery', 'iron_will'];
+
+export function classTalentId(heroClass: string, slot: TalentSlot): string {
+  return `${heroClass}_${slot}`;
+}
+
+/** Rank of the hero's own class talent in `slot` (polish plan phase 4: per-class ids, so text and effect can't drift). */
+export function talentRank(hero: { heroClass: string; talents: Record<string, number> }, slot: TalentSlot): number {
+  return hero.talents[classTalentId(hero.heroClass, slot)] ?? 0;
+}
+
+/** Old saves stored the bare slot ids; move them onto the hero's class ids. */
+export function migrateTalentIds(hero: { heroClass: string; talents?: Record<string, number> }): void {
+  if (!hero.talents) return;
+  for (const slot of TALENT_SLOTS) {
+    if (slot in hero.talents) {
+      const v = hero.talents[slot] ?? 0;
+      delete hero.talents[slot];
+      const id = classTalentId(hero.heroClass, slot);
+      hero.talents[id] = Math.max(hero.talents[id] ?? 0, v);
+    }
+  }
+}
+
 export interface ExtraTalentDef {
   id: string;
   name: string;
@@ -2249,6 +2432,18 @@ export const UNIVERSAL_TALENTS: readonly ExtraTalentDef[] = [
     name: 'Arcane Surge',
     desc: '+1 Max Charge to all wands & +25% wand recharge per rank.',
     statFormula: (r) => `+${r} Max Charge, +${r * 25}% Recharge`,
+  },
+  {
+    id: 'forager',
+    name: 'Forager',
+    desc: '+15% gold from every pile per rank.',
+    statFormula: (r) => `+${r * 15}% gold`,
+  },
+  {
+    id: 'second_wind',
+    name: 'Second Wind',
+    desc: 'Once per floor, dropping below 25% HP heals you for 12% of max HP per rank.',
+    statFormula: (r) => `Heal ${r * 12}% at low HP, once per floor`,
   },
 ];
 
@@ -2413,9 +2608,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'gladiator', name: 'Pit Fighter', desc: 'Consecutive melee hits build Combo for devastating bonus strikes.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Hearty Meal', desc: 'Eating food below 50% HP restores +3 HP per rank.' },
-      { id: 'arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Iron Will', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
+      { id: 'warrior_hearty_meal', name: 'Hearty Meal', desc: 'Eating food below 50% HP restores +3 HP per rank.' },
+      { id: 'warrior_arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 bonus damage per rank.' },
+      { id: 'warrior_iron_will', name: 'Iron Will', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
     ],
   },
   mage: {
@@ -2436,9 +2631,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'warlock', name: 'Hexbinder', desc: 'Wand zaps weaken enemies; melee hits siphon HP and restore satiety.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Empowering Meal', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
-      { id: 'arms_mastery', name: 'Arcane Surge', desc: 'Wand zaps deal +2 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Backup Barrier', desc: 'Expending your last Staff charge grants +4 shielding per rank.' },
+      { id: 'mage_hearty_meal', name: 'Empowering Meal', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
+      { id: 'mage_arms_mastery', name: 'Arcane Surge', desc: 'Wand zaps deal +2 bonus damage per rank.' },
+      { id: 'mage_iron_will', name: 'Backup Barrier', desc: 'Expending your last Staff charge grants +4 shielding per rank.' },
     ],
   },
   rogue: {
@@ -2462,9 +2657,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'freerunner', name: 'Skirmisher', desc: 'Permanently move 35% faster and gain +3 evasion.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Cached Rations', desc: 'Eating food grants +3 HP when wounded per rank.' },
-      { id: 'arms_mastery', name: 'Silent Blade', desc: 'Surprise attacks deal +2 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Protective Shadows', desc: 'Activating Smokeweave Mantle grants +3 shielding per rank.' },
+      { id: 'rogue_hearty_meal', name: 'Cached Rations', desc: 'Eating food grants +3 HP when wounded per rank.' },
+      { id: 'rogue_arms_mastery', name: 'Silent Blade', desc: 'Surprise attacks deal +2 bonus damage per rank.' },
+      { id: 'rogue_iron_will', name: 'Protective Shadows', desc: 'Activating Smokeweave Mantle grants +3 shielding per rank.' },
     ],
   },
   huntress: {
@@ -2486,9 +2681,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'warden', name: 'Grovekeeper', desc: 'Stepping on tall grass grants Barkskin armor and bonus aether drops.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: "Nature's Bounty", desc: 'Eating food restores +3 HP per rank.' },
-      { id: 'arms_mastery', name: 'Keen Shot', desc: 'Thornwood Bow shots deal +2 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Barkskin Stride', desc: 'Trampling grass grants +2 shielding per rank.' },
+      { id: 'huntress_hearty_meal', name: "Nature's Bounty", desc: 'Eating food restores +3 HP per rank.' },
+      { id: 'huntress_arms_mastery', name: 'Keen Shot', desc: 'Thornwood Bow shots deal +2 bonus damage per rank.' },
+      { id: 'huntress_iron_will', name: 'Barkskin Stride', desc: 'Trampling grass grants +2 shielding per rank.' },
     ],
   },
   duelist: {
@@ -2511,9 +2706,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'monk', name: 'Ascetic', desc: 'Using Weapon Abilities heals you for 4 HP and grants +4 shielding.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Focused Meal', desc: 'Eating food restores +1 Weapon Charge per rank.' },
-      { id: 'arms_mastery', name: 'Weapon Mastery', desc: 'Weapon abilities deal +3 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Parry Stance', desc: 'Weapon abilities grant +3 shielding per rank.' },
+      { id: 'duelist_hearty_meal', name: 'Focused Meal', desc: 'Eating food restores +1 Weapon Charge per rank.' },
+      { id: 'duelist_arms_mastery', name: 'Weapon Mastery', desc: 'Weapon abilities deal +3 bonus damage per rank.' },
+      { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities grant +3 shielding per rank.' },
     ],
   },
   cleric: {
@@ -2537,9 +2732,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'paladin', name: 'Oathkeeper', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },
     ],
     talents: [
-      { id: 'hearty_meal', name: 'Satiated Spells', desc: 'Eating food restores +1 Ember Psalter charge per rank.' },
-      { id: 'arms_mastery', name: 'Radiant Bolt', desc: 'Ember Psalter bolts deal +2 bonus damage per rank.' },
-      { id: 'iron_will', name: 'Shield of Faith', desc: 'Shield of Light grants +3 extra barrier per rank.' },
+      { id: 'cleric_hearty_meal', name: 'Satiated Spells', desc: 'Eating food restores +1 Ember Psalter charge per rank.' },
+      { id: 'cleric_arms_mastery', name: 'Radiant Bolt', desc: 'Ember Psalter bolts deal +2 bonus damage per rank.' },
+      { id: 'cleric_iron_will', name: 'Shield of Faith', desc: 'Shield of Light grants +3 extra barrier per rank.' },
     ],
   },
 };

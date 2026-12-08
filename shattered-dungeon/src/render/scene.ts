@@ -31,6 +31,7 @@ import {
   createPushBlockMesh,
   createPylonMesh,
   createSadGhostMesh,
+  createPrisonerMesh,
   createShrineMesh,
   createSlashArcMesh,
   createStairsMesh,
@@ -3152,6 +3153,20 @@ export class DungeonRenderer {
           ghost.position.set(npc.x, 0.05, npc.y);
           ghost.userData.bob = npc.x + npc.y + 5;
           return ghost;
+        });
+      }
+    }
+
+    // Rescue-quest prisoner, shackled until freed (polish plan phase 4)
+    const q = floor.questNpc;
+    if (q && q.prisonerX !== undefined && q.prisonerY !== undefined && !q.prisonerFreed) {
+      const px = q.prisonerX;
+      const py = q.prisonerY;
+      if (floor.tiles[py * floor.width + px]?.explored) {
+        this.placeProp('prisoner', `${px},${py}`, () => {
+          const m = createPrisonerMesh();
+          m.position.set(px, 0.02, py);
+          return m;
         });
       }
     }

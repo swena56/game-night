@@ -1,3 +1,4 @@
+import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { rollRushDraftItems, rushDepth } from './bossRush';
 import {
   DIRS_8,
@@ -40,6 +41,10 @@ import {
   ITEM_TEMPLATES,
   REGION_META,
   applyEliteAffix,
+  classTalentId,
+  migrateTalentIds,
+  migrateFloorEnemyIds,
+  talentRank,
 } from './content';
 import { generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
@@ -180,7 +185,11 @@ export class CoopEngine {
         dewVial: 0,
         maxDewVial: 10,
         talentPoints: 0,
-        talents: { hearty_meal: 0, arms_mastery: 0, iron_will: 0 },
+        talents: {
+          [classTalentId(def.id, 'hearty_meal')]: 0,
+          [classTalentId(def.id, 'arms_mastery')]: 0,
+          [classTalentId(def.id, 'iron_will')]: 0,
+        },
         kills: 0,
         damageDealt: 0,
         damageTaken: 0,
@@ -254,6 +263,9 @@ export class CoopEngine {
   }
 
   static fromState(saved: CoopGameState): CoopEngine {
+    // older co-op saves stored bare talent slot ids (polish plan phase 4)
+    for (const h of Object.values(saved.heroes ?? {})) migrateTalentIds(h);
+    migrateFloorEnemyIds(saved.floors as unknown as Parameters<typeof migrateFloorEnemyIds>[0]);
     return new CoopEngine(saved.roomCode, saved.settings, [], saved);
   }
 
@@ -1253,16 +1265,19 @@ export class CoopEngine {
       const npc = floor.questNpc;
       if (!npc || npc.rewardClaimed) return false;
       if (!npc.accepted) {
-        npc.accepted = true;
-        if (!floor.enemies.some((e) => e.kind === npc.targetKind && e.hp > 0)) npc.completed = true;
-        this.addLog(`${hero.playerName} spoke with the Drowned Lamplighter.`, 'positive');
+        const line = acceptQuest(npc, floor, hero.inventory);
+        this.addLog(`${hero.playerName} spoke with ${npc.npcName}. ${line.replace(`${npc.npcName}: `, '')}`, 'positive');
         return true;
       }
+      if (!npc.completed && questKind(npc) === 'fetch' && isQuestDone(npc, floor, hero.inventory)) npc.completed = true;
       if (npc.completed && cmd.rewardChoice) {
-        const reward = cmd.rewardChoice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor;
-        npc.rewardClaimed = true;
-        this.addItemToHero(hero, reward);
-        this.addLog(`${hero.playerName} claimed ${reward.name} from the Drowned Lamplighter!`, 'loot');
+        if (questKind(npc) === 'fetch' && !isQuestDone(npc, floor, hero.inventory)) {
+          this.addLog(`${npc.npcName} wants the keepsake itself: whoever carries it should hand it over.`, 'info');
+          return false;
+        }
+        const rewards = claimQuest(npc, cmd.rewardChoice, hero.inventory);
+        for (const r of rewards) this.addItemToHero(hero, r);
+        this.addLog(`${hero.playerName} claimed ${rewards.map((r) => r.name).join(' and ')} from ${npc.npcName}!`, 'loot');
         return true;
       }
       return false;
@@ -1274,6 +1289,16 @@ export class CoopEngine {
    * Executes a turn-consuming command for `hero`. Returns time cost (>0) or 0 if invalid.
    */
   private executeTurnCommand(hero: CoopHero, cmd: PlayerCommand): number {
+    const cost = this.executeTurnCommandInner(hero, cmd);
+    if (cost > 0 && !hero.dead) {
+      // Fetch / rescue quest progress (shared rules in quests.ts, polish plan phase 4)
+      const line = questOnStep(this.getFloor(), hero.x, hero.y, hero.inventory);
+      if (line) this.addLog(`📜 ${hero.playerName}: ${line}`, 'positive');
+    }
+    return cost;
+  }
+
+  private executeTurnCommandInner(hero: CoopHero, cmd: PlayerCommand): number {
     if (hasStatus(hero.statuses, 'paralysis')) {
       this.addLog(`${hero.playerName} is paralyzed!`, 'danger');
       return 1;
@@ -2119,10 +2144,8 @@ export class CoopEngine {
         }
       }
 
-      if (floor.questNpc && !floor.questNpc.completed && enemy.kind === floor.questNpc.targetKind) {
-        floor.questNpc.completed = true;
-        this.addLog('The party slew the Fetid Rat! Return to the Drowned Lamplighter.', 'positive');
-      }
+      const killLine = questOnKill(floor, enemy);
+      if (killLine) this.addLog(`📜 ${killLine}`, 'positive');
 
       if (enemy.isBoss && floor.depth % 5 === 0) {
         floor.bossDefeated = true;
@@ -2296,6 +2319,8 @@ export class CoopEngine {
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444' });
+    const duelLine = questOnHeroHit(this.getFloor(), source);
+    if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
 
     if (hero.hp <= 0) {
       if (this.state.settings.hardcore || this.state.heroOrder.length === 1) {
@@ -2591,7 +2616,7 @@ export class CoopEngine {
   }
 
   private recalcHeroDerived(hero: CoopHero): void {
-    const ironWill = hero.talents['iron_will'] ?? 0;
+    const ironWill = talentRank(hero, 'iron_will');
     hero.maxShield = hero.equipment.armor?.hasSeal
       ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
       : 0;

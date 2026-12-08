@@ -131,14 +131,14 @@ export function tickEnvironment(
     if (cell.fire > 0) {
       applyStatus(enemy.statuses, 'burning', 4, 2, 'fire');
     }
-    if (cell.type === TileType.Lava && enemy.kind !== 'burning_fist' && enemy.kind !== 'yog_dzewa') {
+    if (cell.type === TileType.Lava && enemy.kind !== 'burning_fist' && enemy.kind !== 'vaelor') {
       cb.damageEnemy(enemy, Math.max(2, Math.round(floor.depth * 0.25)), 'molten lava');
       applyStatus(enemy.statuses, 'burning', 3, 2, 'lava');
     }
     if (
       cell.toxicGas > 0.8 &&
-      enemy.kind !== 'dm300' &&
-      enemy.kind !== 'dm100' &&
+      enemy.kind !== 'ironclad_colossus' &&
+      enemy.kind !== 'spark_automaton' &&
       enemy.kind !== 'golem' &&
       enemy.kind !== 'arcane_ward'
     ) {
