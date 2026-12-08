@@ -4,6 +4,7 @@ gates, slalom bonus, boost recovery, no-mines, practice, daily course, relay, ph
     python3 tests/skydrop_more_fun.py
 """
 import os
+import random
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,7 +49,6 @@ check("risky twin rings on the course", len(g.alts) >= 4 and all(a[3] == M.ALT_M
 check("charms hang between rings", any(c[3] == 2 for c in g.coins))
 check("one wind tunnel", len(g.tunnels) == 1 and g.tunnels[0][1] - g.tunnels[0][0] == M.TUNNEL_LEN)
 check("three final gates before the finish", len(g.finals) == 3)
-check("the gate set piece can spin blades", any(h[3] in M.BLADE_KINDS for h in g.hazards) or True)
 x0 = g.hazard_position(100, 0, 0, M.BLADE_KINDS[0], 0, g.race_started)
 x1 = g.hazard_position(100, 0, 0, M.BLADE_KINDS[0], 0, g.race_started + 1)
 check("a blade turns round its centre", abs(x0[0] - x1[0]) > 0.1 and abs(abs(complex(*x0)) - 1.75) < 0.6)
@@ -129,6 +129,44 @@ r.players[g.seats[0]].bot = "hard"
 tick(g, 120, step=1 / 30)
 v = g.fast_view(CLOCK[0])
 check("the results carry a breakdown for everyone", g.stage == "results" and v["breakdown"] and all("finish" in b for b in v["breakdown"]), g.stage)
+check("scoring categories reconcile with every diver's final score",
+      all(sum(b["points"].values()) == b["score"]
+          and b["points"].get("coins", 0) == b["coins"] * M.COIN_PTS
+          and b["points"].get("gems", 0) == b["gems"] * M.GEM_PTS
+          and b["points"].get("grazes", 0) == b["grazes"] * M.GRAZE_PTS
+          and b["points"].get("slalom", 0) == b["slaloms"] * M.SLALOM_PTS
+          and b["points"].get("finish", 0) == b["finish"] for b in v["breakdown"]))
 check("photo finish data is well formed (when it was close)", g.photo is None or (len(g.photo["tracks"]) == 2 and g.photo["gap"] < 3))
+
+r, g, _ = game()
+g.stage = "race"
+for i, f in enumerate(g.flyers):
+    f.depth, f.done_at = M.LENGTH, CLOCK[0] - 1 + i * 0.6
+    f.track = [[650, i, 0, CLOCK[0] - 4], [680, i, 0, CLOCK[0] - 2], [720, i, 0, f.done_at]]
+g.finished = [0, 1]
+g.end_run(CLOCK[0])
+check("close finish records both final approaches", g.photo is not None and g.photo["who"] == [0, 1]
+      and abs(g.photo["gap"] - 0.6) < 0.001 and all(len(track) == 2 for track in g.photo["tracks"]))
+
+# Score floors and saves created before the breakdown was introduced.
+f = M.Flyer(0)
+f.score = 5
+f.add_score("hits", -M.MINE_PTS)
+check("penalties record only points actually lost", f.score == 0 and f.score_breakdown() == {"earlier": 5, "hits": -5})
+f.add_score("coins", M.COIN_PTS)
+check("older score balance remains reconciled", sum(f.score_breakdown().values()) == f.score == M.COIN_PTS)
+
+rotor_found = False
+for seed in range(10):
+    _, course, _ = game(level=5)
+    course.rng = random.Random(seed)
+    course.run = 0
+    course.new_run(CLOCK[0])
+    groups = {}
+    for h in course.hazards:
+        if h[3] in M.BLADE_KINDS:
+            groups.setdefault((h[0], h[4]), set()).add(h[3])
+    rotor_found |= any(kinds == set(M.BLADE_KINDS) for kinds in groups.values())
+check("generated courses include a complete rotating gate", rotor_found)
 print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
 sys.exit(1 if fails else 0)

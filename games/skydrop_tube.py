@@ -69,7 +69,7 @@ def build(game, r, depths, level):
             x, z = spot((a + b) / 2 + r.choice((-1, 1)) * 1.5, GEM_HIGH)
             game.coins.append([gd, x, z, 1])
             game.forks[j] = (gd, x, z)
-    if game.s.get("hazards", True):
+    if game.s.get("hazards", True) and game.s.get("mode") != "practice":
         gap = max(20, 40 - 2.5 * level)
         d = 46.0
         while d < depths[-1]:
@@ -78,7 +78,7 @@ def build(game, r, depths, level):
             t = max(0.0, min(1.0, (d - depths[j]) / (depths[j + 1] - depths[j])))
             on = line[j][0] + (line[j + 1][0] - line[j][0]) * t
             flat = not line[j][1] and not line[j + 1][1] and 0.3 < t < 0.7
-            kind = 3 if r.random() < 0.2 else r.choice((0, 1))
+            kind = 3 if r.random() < 0.2 and game.s.get("hazards") != "nomines" else r.choice((0, 1))
             if flat and r.random() < 0.25 + 0.04 * level:
                 offs = [0.0]                                      # right across your path: jump it
                 kind = r.choice((0, 1))
@@ -90,6 +90,11 @@ def build(game, r, depths, level):
                 x, z = spot(on + off)
                 game.hazards.append([round(d, 1), x, z, kind, round(r.uniform(0, math.tau), 2)])
             d += gap * (1 - 0.35 * d / depths[-1])
+        # The runner course replaces the dive hazards, so it must apply the same
+        # clearance to its own greed gems after generating them.
+        game.hazards = [h for h in game.hazards if not any(
+            abs(h[0] - gd) < 5 and math.hypot(h[1] - gx, h[2] - gz) < 3.4
+            for gd, gx, gz in game.forks.values())]
 
 
 def jump(f, now):

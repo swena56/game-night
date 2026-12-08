@@ -79,10 +79,11 @@ body.calm .sd-hyper.go, body.calm .sd-hyper.go::after, .sd.sd-calm .sd-hyper.go,
 .sd-stage::before { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; opacity: calc(var(--sdv, .25) * .85); background: radial-gradient(ellipse at 50% 50%, transparent 52%, #05081a99 100%); transition: opacity .12s linear; }
 body.calm .sd-stage::before, .sd.sd-calm .sd-stage::before { transition: none; opacity: .2; }
 
-.sd-perks { position: absolute; left: 50%; bottom: max(14%, 80px); transform: translateX(-50%); z-index: 6; display: grid; gap: var(--s2); justify-items: center; padding: var(--s2) var(--s3); border-radius: 14px; background: #0b1230cc; border: 1px solid #7df6ff66; text-align: center; }
+.sd-perks { position: absolute; left: 50%; bottom: max(14%, 80px); transform: translateX(-50%); z-index: 6; display: grid; gap: var(--s2); justify-items: center; width: min(94%, 430px); box-sizing: border-box; padding: var(--s2) var(--s3); border-radius: 14px; background: #0b1230ee; border: 1px solid #7df6ff66; text-align: center; }
 .sd-perks[hidden] { display: none; }
-.sd-perks div { display: flex; gap: var(--s2); }
-.sd-perks button { min-height: 48px; padding: 0 12px; font-size: 16px; }
+.sd-perks div { display: flex; gap: var(--s2); width: 100%; }
+.sd-perks button { flex: 1; min-width: 0; min-height: 48px; padding: 5px 3px; font-size: clamp(12px, 3vw, 16px); }
+.sd-perks button small { display: block; font-size: 12px; line-height: 1.2; }
 /* 🌀 Tube Runner: your ship rides at the bottom of the view, so the perk choice sits up top, clear of it */
 .sd.sd-tube .sd-perks { top: 64px; bottom: auto; }
 /* #2164 more fun */
@@ -98,6 +99,7 @@ body.calm .sd-stage::before, .sd.sd-calm .sd-stage::before { transition: none; o
 .sd-trails .on { outline: 2px solid var(--accent); }
 .sd-row { cursor: pointer; }
 .sd-row.follow { outline: 1px solid #7df6ff; border-radius: 6px; }
+.sd-row:focus-visible { outline: 2px solid #ffe17d; outline-offset: 2px; border-radius: 6px; }
 /* #1991 Tube Runner: the stick is a left-right bar */
 .sd-stick.bar { width: 96px; height: 34px; margin: -17px -48px; border-radius: 999px; }
 .sd-stick.bar::before { display: none; }
@@ -117,7 +119,8 @@ body.calm .sd-stage::before, .sd.sd-calm .sd-stage::before { transition: none; o
 .sd-coach { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 4; max-width: min(92%, 440px); padding: 6px 14px; border-radius: 999px; border: 1px solid #7ef4ff66; background: #0b1630e6; color: #eaf6ff; font: 700 13px system-ui, sans-serif; text-align: center; pointer-events: none; box-shadow: 0 6px 20px #05081888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sd-coach[hidden] { display: none; }
 .sd.sd-calm .sd-gust, .sd.sd-calm .sd-status .stun, .sd.sd-calm #sdBoost.ready { animation: none; }
-@media (max-width: 560px) { .sd-status { top: 62px; left: 8px; right: 8px; } .sd-status i { font-size: 11px; padding: 2px 8px; } .sd-coach { bottom: 92px; font-size: 12px; padding: 5px 11px; white-space: normal; } }
+@media (max-width: 560px) { .sd-status { top: 62px; left: 8px; right: 8px; } .sd-status i { font-size: 12px; padding: 2px 8px; } .sd-coach { bottom: 92px; font-size: 12px; padding: 5px 11px; white-space: normal; } }
+@media (max-width: 360px) { .sd-progress { top: 64px; } .sd-status { top: 74px; } .sd-coach { bottom: 132px; white-space: nowrap; } }
 /* #1997 boost ready again */
 #sdBoost.ready { animation: sdReady .45s ease-out; }
 @keyframes sdReady { 0% { box-shadow: 0 0 0 0 #8deeffcc; } 100% { box-shadow: 0 0 0 12px #8deeff00; } }
@@ -125,7 +128,7 @@ body.calm .sd-stage::before, .sd.sd-calm .sd-stage::before { transition: none; o
 .sd-banner p small { opacity: .8; font-weight: 600; font-size: 13px; }
 .sd-banner p.me { color: #ffe17d; }
 .sd-banner p.sd-standings { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ffffff30; font-size: 13px; opacity: .9; }
-@media (prefers-reduced-motion: reduce) { .sd-status .stun, #sdBoost.ready { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sd-gust, .sd-status .stun, #sdBoost.ready { animation: none; } }
 /* a phone held upright: the dive runs edge to edge, past the page's side margins */
 @media (max-width: 860px) { body:not(.land) .sd { width: calc(100% + 20px); max-width: none; margin: 0 -10px; } body:not(.land) .sd-stage { border-radius: 0; border-left: 0; border-right: 0; } }
 @media (max-width: 440px) { .sd-hud { gap: 4px; left: 8px; right: 8px; font-size: 12px; } .sd-hud > * { padding: 4px 8px; } .sd-streak { gap: 3px; padding: 4px 7px; } .sd-streak i { width: 6px; height: 6px; } }

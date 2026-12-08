@@ -68,6 +68,8 @@ async function freePort() {
   assert.ok(rep0 && rep0.snaps.length >= 20, `expected >=20 server snapshots, got ${rep0?.snaps?.length}`);
   assert.deepEqual(rep0.finished, serverState.skydrop.finished, 'replay finish order matches server');
   assert.deepEqual(rep0.scores, serverState.skydrop.flyers.map((f) => f[5]), 'replay scores match server');
+  // Model a completed multi-run match with a distinct earlier replay.
+  serverState.skydrop.replays = [{ ...rep0, run: 1, events: [] }, { ...rep0, run: 2 }];
 
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skydrop-replay-'));
@@ -138,11 +140,49 @@ async function freePort() {
         const b = document.querySelector('.sd-replay-btn');
         return b && b.getBoundingClientRect().width > 0;
       }, null, { polling: 100, timeout: 10000 });
+      await page.waitForFunction(() => document.getElementById('sdBreak')?.textContent.includes('Run score'));
+      const resultText = await page.locator('#sdBreak').textContent();
+      const ownBreakdown = serverState.skydrop.breakdown[0];
+      assert.equal(Object.values(ownBreakdown.points).reduce((a, b) => a + b, 0), ownBreakdown.score);
+      assert.match(resultText, new RegExp(`Run score: ${ownBreakdown.score}`), `${label}: server score shown`);
+      assert.match(resultText, /Rings \(\d+, \d+ risky\): \+\d+/, `${label}: ring points explained`);
+      const savedSplits = await page.evaluate(() => {
+        const v = S.skydrop, s = S.settings;
+        const key = `sd.pb2.${v.course}.${v.level}.${v.style}.${s.mode || 'race'}.${s.walls || 'wind'}.${s.hazards ?? true}`;
+        return JSON.parse(localStorage.getItem(key) || '{}');
+      });
+      assert.deepEqual(savedSplits, serverState.skydrop.splitTimes[0], `${label}: personal best stores server crossing times`);
+      const follow = page.locator('#sdSeats .sd-row').nth(1);
+      const openSide = await follow.evaluate(e => getComputedStyle(e).visibility === 'hidden');
+      if (openSide) await page.locator('#sideBtn').click();
+      await follow.focus();
+      const focusInfo = await follow.evaluate(e => ({ focused: document.activeElement === e, active: document.activeElement?.outerHTML?.slice(0, 180), rect: e.getBoundingClientRect().toJSON(), display: getComputedStyle(e).display, visibility: getComputedStyle(e).visibility }));
+      assert.equal(focusInfo.focused, true, `${label}: follow row can receive focus: ${JSON.stringify(focusInfo)}`);
+      await page.keyboard.press('Enter');
+      assert.equal(await follow.getAttribute('aria-pressed'), 'true', `${label}: follow selection supports keyboard`);
+      assert.equal(await page.evaluate(() => UI.skydrop.viewIdx()), 1, `${label}: camera follows the selected diver after finishing`);
+      assert.equal(await follow.evaluate(e => document.activeElement === e), true, `${label}: follow selection keeps focus`);
+      await page.keyboard.press('Enter');
+      assert.equal(await follow.getAttribute('aria-pressed'), 'false', `${label}: keyboard can clear follow selection`);
+      if (openSide) await page.locator('#sideBtn').click();
       await page.locator('.sd-replay-btn').click();
       await page.waitForFunction(() => {
         const el = document.getElementById('sdReplay');
         return el && !el.hidden;
       }, null, { polling: 100, timeout: 5000 });
+
+      await page.locator('#sdRepRun').selectOption('0');
+      assert.match(await page.locator('#sdRepToggles [data-ov="ring"]').textContent(), /\(0\)/, `${label}: earlier run selected`);
+      assert.match(await page.locator('.sd-rep-head b').textContent(), /Run 1/, `${label}: selected run is labeled`);
+      await page.evaluate(() => {
+        const { replay, replays, breakdown, photo, ...fast } = S.skydrop;
+        UI.skydrop.fast({ skydrop: fast });
+      });
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('#sdRepRun').inputValue(), '0', `${label}: fast update retains selected run`);
+      assert.match(await page.locator('#sdRepToggles [data-ov="ring"]').textContent(), /\(0\)/, `${label}: fast update retains replay history`);
+      assert.match(await page.locator('#sdBreak').textContent(), new RegExp(`Run score: ${ownBreakdown.score}`), `${label}: fast update retains score breakdown`);
+      await page.locator('#sdRepRun').selectOption('1');
 
       // Check all three overlay toggles (ring catches, hazard hits, boost use)
       for (const kind of ['ring', 'hit', 'boost']) {
@@ -208,6 +248,36 @@ async function freePort() {
       await context.close();
       console.log(`ok   ${label} (${vp.width}x${vp.height}): canvas ${checkLayout.cvW}x${checkLayout.cvH}, overflow=${checkLayout.repOverflowX}px, ${rep0.snaps.length} snaps, ${rep0.events.length} events`);
     }
+    // Reopening a clean result must not award the same cosmetic progress twice.
+    const context = await browser.newContext({ bypassCSP: true, viewport: { width: 390, height: 844 } });
+    await context.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...args) { return /webgl/i.test(kind) ? null : get.call(this, kind, ...args); }; });
+    const page = await context.newPage();
+    const cleanState = structuredClone(serverState);
+    cleanState.skydrop.flyers[0][0] = cleanState.skydrop.length;
+    cleanState.skydrop.flyers[0][12] = 0;
+    const showResult = async () => {
+      await page.goto(base, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => typeof needUI === 'function' && typeof renderGame === 'function');
+      await page.evaluate(async st => {
+        st.games = (await loadGameInfo?.()) || [];
+        await needUI('skydrop'); S = st; show('game'); renderGame(st, false, true);
+      }, cleanState);
+      await page.waitForFunction(() => Number(localStorage.getItem('sd.clean')) >= 1);
+    };
+    await showResult();
+    assert.equal(await page.evaluate(() => Number(localStorage.getItem('sd.clean'))), 1);
+    const spectator = await page.evaluate(() => {
+      S.me.spectator = true; S.skydrop.me = null; S.skydrop.stage = 'race';
+      S.skydrop.flyers[0][0] = 200; S.skydrop.flyers[0][9] = 0;
+      S.skydrop.flyers[1][0] = 300; S.skydrop.flyers[1][9] = 0;
+      renderGame(S, false, true);
+      return UI.skydrop.viewIdx();
+    });
+    assert.equal(spectator, 1, 'a spectator initially follows the leading active diver');
+    await showResult();
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => Number(localStorage.getItem('sd.clean'))), 1, 'same clean run is awarded only once');
+    await context.close();
     console.log('Sky Drop race replay browser check passed');
   } finally {
     await browser?.close();

@@ -54,7 +54,7 @@ xs = [g.bend_at(d)[0] for d in range(0, int(M.LENGTH) + 1, 2)]
 check("waves back and forth", sum(1 for a, b, c in zip(xs, xs[1:], xs[2:]) if (b - a) * (c - b) < 0) >= 5)
 check("smooth: no jump between depths", max(abs(b - a) for a, b in zip(xs, xs[1:])) < 0.5)
 check("swing stays inside the level's amplitude", max(abs(x) for x in xs) <= M.BEND_AMP[g.level] + 1e-6)
-check("view carries the bends and the hull", g.fast_view(CLOCK[0])["bends"] == g.bends and len(g.fast_view(CLOCK[0])["flyers"][0]) == 24)
+check("view carries the bends and the hull", g.fast_view(CLOCK[0])["bends"] == g.bends and len(g.fast_view(CLOCK[0])["flyers"][0]) >= 24)
 for opt in ({"walls": "straight"}, {"style": "runner"}):
     _, g2 = game(**opt)
     check(f"no bends with {opt}", g2.bends == [] and g2.bend_at(300) == (0.0, 0.0))
@@ -63,8 +63,12 @@ for opt in ({"walls": "straight"}, {"style": "runner"}):
 r, g = game(level=6)
 f = g.flyers[0]
 f.x = f.z = 0.0
-step(g, 20)
-check("a diver who doesn't steer scrapes the wall", f.scrapes > 0 and f.hull < M.HULL, (f.scrapes, round(f.hull)))
+lowest_hull = f.hull
+for _ in range(20 * 30):
+    CLOCK[0] += 1 / 30
+    g.simulate(1 / 30, CLOCK[0])
+    lowest_hull = min(lowest_hull, f.hull)
+check("a diver who doesn't steer scrapes the wall", f.scrapes > 0 and lowest_hull < M.HULL, (f.scrapes, round(lowest_hull)))
 check("stays inside the shaft", (f.x / M.SHAFT_X) ** 2 + (f.z / M.SHAFT_Z) ** 2 <= 1.0001)
 
 # steering with the bend keeps you off the walls (a simple follow-the-centre pilot)

@@ -75,9 +75,19 @@ for level in (1, 4, 8):
     assert all(abs(tube.turn_to(a, b)) <= tube.MAX_TURN + .02 for a, b in zip(angles, angles[1:]))
     assert g.hazards and all(abs(tube.polar(x, z)[1]) < .02 for _, x, z, _, _ in g.hazards)
     assert all(math.hypot(x, z) <= tube.WALL + .01 for _, x, z, _ in g.coins)
+    assert not any(c[3] == sd.SHORTCUT_KIND for c in g.coins), "Tube Runner uses its own jump-focused routes"
     assert g.view(r.players[g.seats[0]])["skydrop"]["style"] == "runner"
 r, g, _ = table(hazards=False)
 assert not g.hazards
+for level in (1, 4, 8):
+    for _ in range(8):
+        _, practice, _ = table(level=level, mode="practice")
+        assert not practice.hazards, "practice must not generate Tube Runner hazards"
+        assert practice.ring_r == round((sd.LEVELS[level]["ring_r"] + 0.6) * tube.RING_SCALE, 2)
+        _, relaxed, _ = table(level=level, hazards="nomines")
+        assert relaxed.hazards and all(h[3] != 3 for h in relaxed.hazards), "no-mines must retain other hazards"
+        assert all(abs(h[0] - gd) >= 5 or math.hypot(h[1] - gx, h[2] - gz) >= 3.4
+                   for h in relaxed.hazards for gd, gx, gz in relaxed.forks.values()), "fork gems must be clear of hazards"
 
 # the jump comes from the player's input, only while racing
 r, g, (a, b) = table()

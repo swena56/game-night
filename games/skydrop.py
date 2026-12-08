@@ -14,6 +14,8 @@ LENGTH = 720.0
 STEP = 1 / 30
 SEND_EVERY = 2
 REPLAY_STEP = 0.25   # seconds between server race-replay snapshots
+# Immutable within a run; full room views carry these for joins and run changes.
+COURSE_FIELDS = ("rings", "hazards", "streams", "gusts", "drifts", "dark", "alts", "tunnels", "bends", "finals")
 COUNTDOWN = 3.0
 INTRO = 6.0   # (#247) the first run counts down longer, so there is time to read the briefing card
 FINISH_WINDOW = 20.0   # (#1252) finish countdown once the first diver crosses LENGTH
@@ -25,6 +27,7 @@ GRAZE, GRAZE_PTS = 0.8, 3   # skim a hazard within this much of its edge for a f
 LINE_GAP, LINE_SPAN = 0.35, 3.0   # #13 how far inside the graze band the ring/coin line passes a random hazard, and how much line around it is checked
 PLACE_BONUS = (40, 26, 16, 10, 6, 2)   # 1st through 6th. Enough to swing a close run; a missed shaft still loses.
 FORK_OFF = 3.8   # greed gem sits this far off the ring-to-ring line, past the coin grab radius
+SHORTCUT_KIND, SHORTCUT_SPEED, SHORTCUT_TIME = 3, 5.0, 2.4   # off-line boost gem: time saved at the risk of missing the ring line
 SHAFT_X, SHAFT_Z = 8.5, 5.5
 STEER_X, STEER_Z = 10.8, 8.6   # the speed full stick asks for (#283: 8 and 6.6 took over two seconds to cross the shaft)
 STEER_RESPONSE = 12.0           # how fast you reach it: about 80 ms
@@ -201,9 +204,13 @@ class Flyer:
         self.coins = self.gems = self.mines = 0
         self.drafting = False
         self.surge_until = 0.0
+        self.shortcut_until = 0.0
+        self.shortcuts = 0
+        self.splits = {}            # checkpoint number -> elapsed race seconds, independent of network latency
         self.aim_ring = -1          # bots: the ring they're lining up and their offset from it
         self.aim_dx = self.aim_dz = 0.0
         self.gust_warned = -1       # the last gust this diver was warned about
+        self.tunnel_warned = -1     # independent: a tunnel must not suppress later gust warnings
         self.fork_go = False        # bots: this gap's gem is worth leaving the ring line for
         self.fork_x = self.fork_z = self.fork_d = 0.0
         self.perk = ""              # 🎁 this stretch's checkpoint perk; "shield" is spent by the next hit
@@ -226,6 +233,20 @@ class Flyer:
         self.scrape_at = -9.0        # the last scrape call
         self.scraping = False
 
+    def score_breakdown(self):
+        """Points actually applied, including a balance for runs restored from older saves."""
+        parts = dict(getattr(self, "score_parts", {}))
+        balance = self.score - sum(parts.values())
+        if balance:
+            parts["earlier"] = parts.get("earlier", 0) + balance
+        return parts
+
+    def add_score(self, kind, amount):
+        parts = self.score_breakdown()
+        new_score = max(0, self.score + amount)
+        parts[kind] = parts.get(kind, 0) + new_score - self.score
+        self.score, self.score_parts = new_score, parts
+
 
 class SkyDrop(Game):
     id = "skydrop"
@@ -243,9 +264,10 @@ class SkyDrop(Game):
         "Steering is stabilized, so you can make small corrections without drifting away. Avoid turbines and storm gates, and keep well clear of the red 💥 mines: they blow you out of the dive for two seconds. Checkpoints refill boosts.",
         "🌬️ Tuck in close behind a rival and you ride their slipstream: a little extra speed to slingshot past. Tap ⚡ or Space for one of three short boosts. The boost refills at the checkpoint.",
         "😮‍💨 Skim a hazard for +3. Most gaps pay a coin line (+2). About one gap in three is a 💎 greed fork off to the side (+10): take it and you can miss the next ring.",
+        "🚀 Some off-line boost gems give +10 and a brief speed shortcut. Detour for them or stay on the ring line to protect your combo.",
         "🚀 Boost while inside an air stream and you slingshot: 25% more speed, but you steer at 60% until it ends.",
         "🎚️ Levels 2-5 add smaller rings, corridor / pendulum / mine-field set pieces, drifting gold rings (4+) and a dark, fast Redline (5). 6 Storm Front adds 💨 gusts (a warning shows first), 7 adds 🪟 shutters that slide shut and open (wait for the gap), 8 Zero Hour is all of it with tiny rings. 📈 Climb steps 1, 4, 8 over a 3-run match. 🏅 A dive with no hits (level 3+) pays +15. Pick a 🎁 perk at each checkpoint.",
-        "Cloud Spire mixes those forks in. Stormwell hangs the gem on a moving gate. Aurora Shaft slides the gold rings off the coin line.",
+        "Cloud Spire mixes varied routes. Stormwell favors zigzags, stronger currents and closer hazards; Aurora Shaft favors spirals and more rewarding gold rings.",
         "🧩 Every dive is a brand-new course built from sections (slalom, spiral, zigzag, drift, breather) and it gets busier the deeper you go.",
         "Finish order pays 40, 26, 16, 10, 6, then 2. Ring points still decide a messy dive.",
         "🐍 The shaft winds: it snakes left and right as you fall, so steer to stay with it. Scrape a wall and your 🛠️ hull wears down (a hard knock costs more, and so do hazard hits). At zero your ship blows up: you're out for a moment, lose 15 points and respawn in a fresh ship. Checkpoints patch the hull. Pick 'Straight' under Shaft for the old soft walls.",
@@ -285,6 +307,7 @@ class SkyDrop(Game):
         self.run = 0
         self.points = [0] * len(seated)
         self.ring_totals = [0] * len(seated)
+        self.replay_history = []
         self.last = time.time()
         self.frames = 0
         self.room.turn = self.room.deadline = None
@@ -333,7 +356,8 @@ class SkyDrop(Game):
                 tries = [_place_off(a, b, 0.5, px * sd, pz * sd, FORK_OFF, FORK_OFF - 0.4) for sd in (side, -side)]
                 gx, gz = max(tries, key=lambda q: (math.hypot(q[0] - lx, q[1] - lz) >= COIN_R + 1.05, tries.index(q) == 0, math.hypot(q[0] - lx, q[1] - lz)))
                 gd = round((d + nd) / 2, 2)
-                self.coins.append([gd, gx, gz, 1])
+                shortcut = not practice and not self.runner() and j >= 10 and j % 9 == 1 and gd < LENGTH - 70
+                self.coins.append([gd, gx, gz, SHORTCUT_KIND if shortcut else 1])
                 self.forks[j] = (gd, gx, gz)
         self.hazards = []
         if self.s.get("hazards", True) and not self.runner() and not practice:
@@ -353,7 +377,12 @@ class SkyDrop(Game):
         # 💎 #1981 a greed gem is a reward for the detour, never a trap: no hazard sits on it
         if self.forks:
             gems = list(self.forks.values())
-            self.hazards = [h for h in self.hazards if not any(abs(h[0] - gd) < 5 and math.hypot(h[1] - gx, h[2] - gz) < 3.4 for gd, gx, gz in gems)]
+            def conflicts(h):
+                return any(abs(h[0] - gd) < 5 and math.hypot(h[1] - gx, h[2] - gz) < 3.4 for gd, gx, gz in gems)
+            # A shutter's two jaws form one obstacle; never leave a misleading
+            # half-shutter when just one jaw is too close to a fork.
+            blocked_shutters = {(h[0], h[4]) for h in self.hazards if h[3] in SHUT_KINDS and conflicts(h)}
+            self.hazards = [h for h in self.hazards if not conflicts(h) and not (h[3] in SHUT_KINDS and (h[0], h[4]) in blocked_shutters)]
         # 🔀 #2164.1 risky twin rings, 🔰 #2164.7 charms, 🌪️ #2164.3 a tunnel, 🏁 #2164.13 the final gates
         self.alts = []
         if not self.runner():
@@ -376,7 +405,7 @@ class SkyDrop(Game):
         self.bends = _bend_knots(r, self.level) if self.winding() else []   # 🐍
         if self.runner():   # 🌀 its own course, all on or just above the tube's wall
             tube.build(self, r, depths, self.level)
-            self.ring_r = round(lv["ring_r"] * tube.RING_SCALE, 2)
+            self.ring_r = round(self.ring_r * tube.RING_SCALE, 2)
             lv = {**lv, "drift": 0, "gusts": False}
         # 🌀 level 4+: some rings drift on a slow orbit, so you lead the shot. They pay more. Rings with a set piece in front stay put.
         self.drifts = [None] * len(self.rings)
@@ -470,9 +499,13 @@ class SkyDrop(Game):
         so a bot or player aiming at the ring finds the gap. Ordinary hazards near a set piece are cleared out."""
         for j in range(every - 1, len(self.rings) - 1, every):
             a, b = self.rings[j - 1], self.rings[j]
-            d = b[0] - 6
+            # Shutter levels promise at least one complete shutter. Place the
+            # first one five units past any preceding fork gem so the gem-clearance
+            # pass cannot remove one of its jaws.
+            guaranteed_shutter = shutters and j == every - 1
+            d = b[0] - (4 if guaranteed_shutter else 6)
             lx, lz = _line_xz(a, b, d)
-            kind = r.choice(("corridor", "pendulum", "field", "shutter", "rotor") if shutters else ("corridor", "pendulum", "field", "rotor"))
+            kind = "shutter" if guaranteed_shutter else r.choice(("corridor", "pendulum", "field", "shutter", "rotor") if shutters else ("corridor", "pendulum", "field", "rotor"))
             self.hazards = [h for h in self.hazards if abs(h[0] - d) > 12]
             if kind == "corridor":
                 for side in (-1, 1):
@@ -583,6 +616,7 @@ class SkyDrop(Game):
         if not snaps:
             return None
         return {
+            "run": self.run,
             "length": LENGTH,
             "duration": snaps[-1][0],
             "snaps": snaps,
@@ -677,6 +711,10 @@ class SkyDrop(Game):
         return bool(p and not p.eliminated)
 
     def simulate(self, dt, now):
+        # All divers observe the same start-of-tick positions. Otherwise later
+        # seats can draft a rival that only moved ahead earlier in this loop.
+        draft_positions = [(f.depth, f.x, f.z) if self.active(i) and not f.done_at and not f.wait else None
+                           for i, f in enumerate(self.flyers)]
         for i, f in enumerate(self.flyers):
             if not self.active(i) or f.done_at or f.wait:
                 continue
@@ -690,7 +728,8 @@ class SkyDrop(Game):
                 f.hit_cool_until = now + 1.5
                 self.event(now, "respawn", i)
             if now < f.stun_until:
-                f.depth = min(LENGTH, f.depth + 4.2 * dt)
+                next_depth = f.depth + 4.2 * dt
+                f.depth = min(LENGTH, next_depth)
                 if self.runner():   # stunned: still falls back to the wall
                     tube.move(f, dt, now, True)
             else:
@@ -712,9 +751,16 @@ class SkyDrop(Game):
                         k = (1 - dd / 9) * (1 - dist / 4) * current_scale
                         ax += dx * 8 * k
                         az += dz * 8 * k
+                # Older saved games used a shared counter, with 100+ indicating a tunnel warning.
+                # Recover the already-passed gusts without repeating their warnings on resume.
+                if not hasattr(f, "tunnel_warned"):
+                    f.tunnel_warned = max(-1, f.gust_warned - 100) if f.gust_warned >= 100 else -1
+                    if f.gust_warned >= 100:
+                        f.gust_warned = max((gi for gi, (g0, _, _) in enumerate(self.gusts)
+                                             if f.depth >= g0 - GUST_WARN), default=-1)
                 for ti, (t0, t1, tdir) in enumerate(getattr(self, "tunnels", [])):   # 🌪️ #2164.3 / .12
-                    if f.gust_warned < 100 + ti and f.depth >= t0 - GUST_WARN:
-                        f.gust_warned = 100 + ti
+                    if f.tunnel_warned < ti and f.depth >= t0 - GUST_WARN:
+                        f.tunnel_warned = ti
                         self.event(now, "tunnel", i)
                     if t0 <= f.depth < t1:
                         ax += tdir * TUNNEL_ACC * (1 if int((f.depth - t0) // TUNNEL_FLIP) % 2 == 0 else -1)
@@ -726,9 +772,9 @@ class SkyDrop(Game):
                         ax += gdir * GUST_ACC
                 f.vx = max(-12, min(12, (f.vx + ax * dt) * (1 - 1.2 * dt)))
                 f.vz = max(-10, min(10, (f.vz + az * dt) * (1 - 1.35 * dt)))
-                speed = 12.5 * (1 + LEVELS[self.level]["ramp"] * f.depth / LENGTH) + (4.0 if now < f.boost_until else 0) + (3.0 if now < f.surge_until else 0)
-                tow = any(0 < o.depth - f.depth < DRAFT_GAP and math.hypot(o.x - f.x, o.z - f.z) < DRAFT_R
-                          for j, o in enumerate(self.flyers) if o is not f and self.active(j) and not o.done_at)
+                speed = self.speed_of(f, now)
+                tow = any(o is not None and 0 < o[0] - prev_depth < DRAFT_GAP and math.hypot(o[1] - prev_x, o[2] - prev_z) < DRAFT_R
+                          for j, o in enumerate(draft_positions) if j != i)
                 if tow:
                     speed *= DRAFT_BOOST
                 slinging = in_stream and now < f.boost_until   # 🚀 boosting inside a current: a big speed kick, but it fights your steering
@@ -744,7 +790,8 @@ class SkyDrop(Game):
                     if tow:
                         self.event(now, "draft", i)
                 bx0, bz0 = self.bend_at(f.depth)
-                f.depth = min(LENGTH, f.depth + speed * dt)
+                next_depth = f.depth + speed * dt
+                f.depth = min(LENGTH, next_depth)
                 if self.runner():
                     tube.move(f, dt, now, False)
                 else:
@@ -773,7 +820,7 @@ class SkyDrop(Game):
                         f.rings += 1
                         f.sides = (f.sides + [1 if x > 0.6 else -1 if x < -0.6 else 0])[-SLALOM_N:]
                         if len(f.sides) == SLALOM_N and 0 not in f.sides and all(f.sides[k] != f.sides[k + 1] for k in range(SLALOM_N - 1)):
-                            f.score += SLALOM_PTS     # 🔀 #2164.18
+                            f.add_score("slalom", SLALOM_PTS)     # 🔀 #2164.18
                             f.slaloms += 1
                             f.sides = []
                             self.event(now, "slalom", i)
@@ -781,10 +828,10 @@ class SkyDrop(Game):
                         if math.hypot(cross_x - x, cross_z - z) <= self.ring_r * 0.3:   # 🎯 dead centre pays half again
                             pts *= 1.5
                             self.event(now, "bullseye", i)
-                        f.score += round(pts)
+                        f.add_score("rings", round(pts))
                         self.event(now, "ring", i)
                         if f.combo % STREAK_EVERY == 0:
-                            f.score += STREAK_PTS
+                            f.add_score("streak", STREAK_PTS)
                             f.surge_until = now + STREAK_SURGE
                             self.event(now, "streak", i)
                     elif f.charm and f.combo:
@@ -804,11 +851,15 @@ class SkyDrop(Game):
                                 self.event(now, "charm", i)
                         elif kind:
                             f.gems += 1
-                            f.score += GEM_PTS
+                            f.add_score("gems", GEM_PTS)
                             self.event(now, "gem", i)
+                            if kind == SHORTCUT_KIND:
+                                f.shortcut_until = now + SHORTCUT_TIME
+                                f.shortcuts = getattr(f, "shortcuts", 0) + 1
+                                self.event(now, "shortcut", i)
                         else:
                             f.coins += 1
-                            f.score += COIN_PTS
+                            f.add_score("coins", COIN_PTS)
                             self.event(now, "coin", i)
             for d, x, z, kind, phase in self.hazards:
                 crossed = prev_depth < d <= f.depth
@@ -819,7 +870,7 @@ class SkyDrop(Game):
                 hz_r = 1.55 if kind == 0 else 1.15 if kind == 3 else 1.3 if kind == PENDULUM_KIND else BLADE_R if kind in BLADE_KINDS else 1.25
                 hz_d = math.hypot(hit_x - hazard_x, hit_z - hazard_z)
                 if crossed and now >= f.stun_until and hz_r <= hz_d < hz_r + GRAZE:   # 😮‍💨 a close call pays
-                    f.score += GRAZE_PTS
+                    f.add_score("grazes", GRAZE_PTS)
                     f.grazes += 1
                     self.event(now, "graze", i)
                 if now >= f.hit_cool_until and crossed and hz_d < hz_r and f.perk == "shield":
@@ -834,7 +885,7 @@ class SkyDrop(Game):
                     f.vz += (1 if f.z < z else -1) * 3.0
                     f.spin *= -0.5
                     f.combo = 0
-                    f.score = max(0, f.score - (MINE_PTS if kind == 3 else 4))
+                    f.add_score("hits", -(MINE_PTS if kind == 3 else 4))
                     f.hits += 1
                     if kind == 3:
                         f.mines += 1   # #1979
@@ -844,6 +895,10 @@ class SkyDrop(Game):
             # Checkpoints restore the boost charges, while the finish registers exact time.
             if f.depth < LENGTH and int(f.depth // 180) > getattr(f, "checkpoint", 0):   # #1980 not on the finish line
                 f.checkpoint = int(f.depth // 180)
+                if not hasattr(f, "splits"):
+                    f.splits = {}
+                crossing = max(0.0, min(1.0, (f.checkpoint * 180 - prev_depth) / max(1e-9, f.depth - prev_depth)))
+                f.splits[f.checkpoint] = round(max(0.0, now - dt + crossing * dt - self.race_started), 3)
                 f.boosts = 3
                 if not f.wreck_until:
                     f.hull = min(HULL, f.hull + PATCH)   # 🛠️ a quick patch
@@ -861,7 +916,7 @@ class SkyDrop(Game):
                 if prev_depth < fd <= f.depth:
                     t = (fd - prev_depth) / max(1e-9, f.depth - prev_depth)
                     if math.hypot(prev_x + (f.x - prev_x) * t - gx, prev_z + (f.z - prev_z) * t - gz) <= FINAL_R:
-                        f.score += gp
+                        f.add_score("finals", gp)
                         f.finals += gp
                         self.event(now, "finalgate", i)
             f.track = (f.track + [[round(f.depth, 2), round(f.x, 2), round(f.z, 2), round(now, 3)]])[-90:]
@@ -876,7 +931,7 @@ class SkyDrop(Game):
                 continue
             if f.depth >= LENGTH:
                 f.depth = LENGTH
-                f.done_at = now - dt + max(0.0, LENGTH - prev_depth) / max(1e-9, f.depth - prev_depth) * dt
+                f.done_at = now - dt + max(0.0, LENGTH - prev_depth) / max(1e-9, next_depth - prev_depth) * dt
                 self.finished.append(i)
                 if self.finish_at is None:
                     self.finish_at = min(self.race_started + 100.0, now + FINISH_WINDOW)
@@ -931,7 +986,7 @@ class SkyDrop(Game):
         f.hit_cool_until = now + WRECK_TIME + 1.5
         f.combo = 0
         f.sides = []
-        f.score = max(0, f.score - WRECK_PTS)
+        f.add_score("wrecks", -WRECK_PTS)
         f.wrecks += 1
         f.vx = f.vz = 0.0
         f.scraping = False
@@ -942,7 +997,9 @@ class SkyDrop(Game):
         """(#1985) How fast this diver is falling right now: the ramp, boost and streak surge (draft and sling left out)."""
         if now < f.stun_until:
             return 4.2
-        return 12.5 * (1 + LEVELS[self.level]["ramp"] * f.depth / LENGTH) + (4.0 if now < f.boost_until else 0) + (3.0 if now < f.surge_until else 0)
+        return (12.5 * (1 + LEVELS[self.level]["ramp"] * f.depth / LENGTH)
+                + (4.0 if now < f.boost_until else 0) + (3.0 if now < f.surge_until else 0)
+                + (SHORTCUT_SPEED if now < getattr(f, "shortcut_until", 0) else 0))
 
     def bot_perk(self, level):
         """(#1255) Level-aware perk selection for bots: shield for dense hazards (5+), wide for tight rings (8), magnet early."""
@@ -1047,13 +1104,13 @@ class SkyDrop(Game):
             f = self.flyers[i]
             f.place = place
             f.finish_pts = PLACE_BONUS[min(place, len(PLACE_BONUS)) - 1]   # #1979 the table the how-to shows
-            f.score += f.finish_pts
+            f.add_score("finish", f.finish_pts)
             if self.level >= 3 and f.done_at and f.depth >= LENGTH:   # 🏅 a dive with no hits, 🥈 with one
                 if f.hits == 0:
-                    f.score += MEDAL_PERFECT
+                    f.add_score("medal", MEDAL_PERFECT)
                     self.moment(f"🏅 {self.player_name(i)}: perfect line, no hits! +{MEDAL_PERFECT}", "gold", "fanfare")
                 elif f.hits == 1:
-                    f.score += MEDAL_CLEAN
+                    f.add_score("medal", MEDAL_CLEAN)
                     self.room.add_log(f"🥈 {self.player_name(i)}: a clean dive, one hit. +{MEDAL_CLEAN}", "power")
         for i, f in enumerate(self.flyers):
             if not self.active(i):
@@ -1062,6 +1119,9 @@ class SkyDrop(Game):
             self.ring_totals[i] += f.rings
         self.stage = "results"
         self.record_replay_snap(now, force=True)
+        if not hasattr(self, "replay_history"):
+            self.replay_history = []
+        self.replay_history.append(self.replay_data())
         self.next_at = now + 4.5
         order = ", ".join(self.player_name(i) for i in self.finished)
         self.room.add_log(f"🪂 Run {self.run}: {order}. Ring points and finish bonuses added.", "big")
@@ -1090,9 +1150,20 @@ class SkyDrop(Game):
         self.room.finish(winner, f"🏆 {', '.join(self.player_name(i) for i in winners)} wins Sky Drop with {top} points!")
 
     def broadcast(self, now=None):
-        self.room.push_fast({"skydrop": self.fast_view(now or time.time())})
+        view = self.fast_view(now or time.time())
+        for key in COURSE_FIELDS:
+            view.pop(key, None)
+        if self.stage == "results":
+            # Results arrive in the full state when the run ends; photo tracks can
+            # otherwise dominate every repeated results update.
+            view.pop("photo", None)
+            view.pop("breakdown", None)
+        self.room.push_fast({"skydrop": view})
 
     def fast_view(self, now, full=False):
+        # Full room views can still be requested while paused (for example on
+        # reconnect or chat). Their clock must remain at the pause instant.
+        now = self.room.paused or now
         return {"stage": self.stage, "run": self.run, "runs": self.runs, "go": self.go_at,
                 "time": now, "raceStarted": self.race_started, "style": "runner" if self.runner() else "dive", "wall": tube.WALL, "length": LENGTH, "seed": self.seed, "course": self.s.get("course", "spire"), "level": self.level, "levelName": LEVELS[self.level]["name"], "ringR": self.ring_r, "ramp": LEVELS[self.level]["ramp"], "steer": [STEER_X, STEER_Z, STEER_RESPONSE, tube.TURN], "drifts": self.drifts, "dark": self.dark,
                 "rings": self.rings, "hazards": self.hazards, "streams": self.streams, "gusts": self.gusts, **({"coins": self.coins} if full else {}),
@@ -1100,13 +1171,15 @@ class SkyDrop(Game):
                 "relay": self.relay(), "day": getattr(self, "day", None), "practice": self.s.get("mode") == "practice",
                 "photo": getattr(self, "photo", None) if self.stage == "results" else None,
                 **({"replay": self.replay_data()} if full and self.stage == "results" else {}),
+                **({"replays": self.replay_history} if full and self.stage == "results" and getattr(self, "replay_history", None) else {}),
                 "breakdown": [{"rings": f.rings, "coins": f.coins, "gems": f.gems, "alts": f.alts, "charms": f.charms, "slaloms": f.slaloms,
-                               "finals": f.finals, "grazes": f.grazes, "hits": f.hits, "wrecks": f.wrecks, "scrapes": f.scrapes, "finish": f.finish_pts, "score": f.score}
+                               "finals": f.finals, "grazes": f.grazes, "hits": f.hits, "wrecks": f.wrecks, "scrapes": f.scrapes, "shortcuts": getattr(f, "shortcuts", 0), "finish": f.finish_pts, "score": f.score, "points": f.score_breakdown()}
                               for f in self.flyers] if self.stage == "results" else None,
                 "finished": self.finished, "finishAt": self.finish_at, "events": self.events,
+                "splitTimes": [getattr(f, "splits", {}) for f in self.flyers],
                 "flyers": [[f.depth, f.x, f.z, f.vx, f.vz, f.score, f.rings, f.combo,
                             f.boosts, f.done_at, f.place, f.stun_until, f.hits, f.boost_until, f.perk, f.offer, round(f.surge_until, 2), int(f.drafting), int(f.slinging),
-                            f.charm, int(f.wait), round(f.hull, 1), round(f.wreck_until, 2), int(f.scraping)] for f in self.flyers],
+                            f.charm, int(f.wait), round(f.hull, 1), round(f.wreck_until, 2), int(f.scraping), round(getattr(f, "shortcut_until", 0), 2)] for f in self.flyers],
                 "points": self.points, "ringTotals": self.ring_totals}
 
     def view(self, p):

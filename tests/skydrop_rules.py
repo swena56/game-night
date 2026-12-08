@@ -265,6 +265,15 @@ tick(g, 75)
 check("race ends with a quitter", r.phase == "over", r.phase)
 check("fast view is JSON", isinstance(json.dumps(g.fast_view(CLOCK[0])), str))
 check("all finite", all(math.isfinite(x) for f in g.flyers for x in (f.depth, f.x, f.z)))
+packets = []
+r.push_fast = packets.append
+g.broadcast(CLOCK[0])
+compact, full = packets[0]["skydrop"], g.view(ps[0])["skydrop"]
+check("live updates omit immutable course while full views retain it",
+      all(k not in compact and k in full for k in M.COURSE_FIELDS)
+      and compact["flyers"] == full["flyers"] and compact["seed"] == full["seed"])
+check("compact race update is substantially smaller", len(json.dumps(compact)) < len(json.dumps(full)) / 2,
+      (len(json.dumps(compact)), len(json.dumps(full))))
 
 # 🧩 dynamic levels: every run is built from random sections, always flyable, different every time
 import random
@@ -279,7 +288,7 @@ check("hazards get denser with depth", len([h for h in g.hazards if h[0] > M.LEN
 
 # 💎 greed forks: about one gap in three hangs a gem well off the ring line
 r, g, ps = game(2)
-gems = [c for c in g.coins if c[3] == 1]
+gems = [c for c in g.coins if c[3] in (1, M.SHORTCUT_KIND)]
 check("greed forks: about a third of the gaps", 10 <= len(gems) <= 15, str(len(gems)))
 off = []
 for j, (gd, gx, gz) in g.forks.items():
@@ -445,6 +454,13 @@ check("replay preserves finish order and final scores",
       rep["finished"] == g.finished and rep["scores"] == [f.score for f in g.flyers],
       f"fin={rep['finished']} scores={rep['scores']}")
 check("replay is JSON serializable", bool(json.dumps(rep)))
+# A later run must not discard the earlier run's server snapshots or results.
+g.new_run(CLOCK[0])
+to_race(g)
+g.record_replay_snap(CLOCK[0], force=True)
+g.end_run(CLOCK[0] + 1)
+history = g.view(ps[0])["skydrop"]["replays"]
+check("earlier race replay survives the next run", len(history) == 2 and history[0] == rep and history[1] == g.replay_data())
 # Old-save compatibility: missing replay_snaps does not crash view()
 del g.replay_snaps
 check("old-save view without replay_snaps does not crash", g.view(ps[0])["skydrop"].get("replay") is None)

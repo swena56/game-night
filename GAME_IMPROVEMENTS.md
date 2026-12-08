@@ -66,7 +66,7 @@ acceptance check before they can be considered complete.
 | Wind Archery (`archery`) | Add a compact shot history showing aim, wind correction, target motion, and score for each arrow. | History matches the server result and can be opened after the shot without blocking the next archer. |
 | Meteor Shot (`meteorshot`) | Add a ghost path and closest-approach marker while adjusting a comet's launch parameters. | Preview uses the same physics as the scored shot and clearly distinguishes a near miss from a hit. |
 | Lane Night (`lanes`) | Add a frame-by-frame score explanation for strikes, spares, splits, and bonus balls. | Frame totals reconcile with standard bowling scoring, including the tenth-frame bonus rolls. |
-| Sky Drop (`skydrop`) | Add a race replay with a depth timeline and a selectable overlay for ring catches, hazard hits, and boost use. | Replay uses server snapshots, finish order and scores remain unchanged, and the overlay is readable on mobile. |
+| Sky Drop (`skydrop`) | Add a race replay with a depth timeline and a selectable overlay for ring catches, hazard hits, and boost use. **Implemented; verified with server rules and mobile/desktop Chromium replay checks, including multiple runs.** | Replay uses server snapshots, finish order and scores remain unchanged, and the overlay is readable on mobile. |
 
 ## Strategy
 

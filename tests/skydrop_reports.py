@@ -54,6 +54,18 @@ g.finished = list(range(6))
 g.end_run(CLOCK[0] + 10)
 check("#1979 finish bonus follows PLACE_BONUS", [f.finish_pts for f in g.flyers] == list(M.PLACE_BONUS), [f.finish_pts for f in g.flyers])
 
+# Two divers crossing in the same tick must be ordered by their actual crossing time,
+# even when the later finisher is iterated first.
+r, g = game(bots=1, hazards=False, walls="straight")
+race(g)
+a, b = g.flyers
+a.depth, b.depth, a.x, b.x = M.LENGTH - 0.3, M.LENGTH - 0.1, -4.0, 4.0
+now = CLOCK[0] + 0.05
+g.simulate(0.05, now)
+check("same-tick finish times retain crossing order", b.done_at < a.done_at <= now, (a.done_at, b.done_at))
+g.end_run(now)
+check("same-tick finish bonuses follow crossing order", g.finished == [1, 0] and b.finish_pts == M.PLACE_BONUS[0] and a.finish_pts == M.PLACE_BONUS[1], g.finished)
+
 # #1979 a mine hit is counted
 r, g = game()
 race(g)
