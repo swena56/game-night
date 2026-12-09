@@ -736,10 +736,7 @@ export class GameEngine {
     const enemy = this.getEnemyAt(nx, ny);
     if (enemy) {
       if (enemy.isAlly) {
-        if (enemy.kind === 'arcane_ward') {
-          this.addLog('Your Arcane Ward holds this tile.', 'info');
-          return false;
-        }
+        // every ally swaps places, Arcane Wards too: a ward in a corridor used to wall the hero in until it expired
         const ox = hero.x;
         const oy = hero.y;
         hero.x = enemy.x;

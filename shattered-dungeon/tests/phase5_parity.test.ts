@@ -5,6 +5,7 @@ import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { SHARED_POTIONS, SHARED_SCROLLS } from '../src/core/actions/consumables';
 import { TileType, type DungeonFloor, type Hero } from '../src/core/types';
+import { applyStatus } from '../src/core/status';
 
 /**
  * Polish plan phase 5: co-op runs the same rules as solo. Each consumable, artifact and seed is used by a solo hero
@@ -251,5 +252,57 @@ describe('phase 5: systems co-op used to lack', () => {
     const { eng } = coop();
     expect(eng.state.bounty === null || eng.state.bounty?.depth === 1).toBe(true);
     expect(eng.state.pityDry ?? 0).toBe(0);
+  });
+});
+
+describe('nobody walls a player into a corridor', () => {
+  function corridor() {
+    const eng = new CoopEngine('TRAP', { ...coopSettings(), seed: 'TRAP' }, [
+      { playerId: 'p1', name: 'Ann', heroClass: 'warrior' },
+      { playerId: 'bot1', name: 'Bot', heroClass: 'mage', isBot: true } as never,
+    ]);
+    const floor = eng.getFloor();
+    const h = eng.state.heroes.p1;
+    clearRoom(floor, h.x, h.y);
+    // a one-tile corridor running east from the player, walled above and below
+    for (let dx = -1; dx <= 4; dx++) {
+      floor.tiles[(h.y - 1) * floor.width + h.x + dx].type = TileType.Wall;
+      floor.tiles[(h.y + 1) * floor.width + h.x + dx].type = TileType.Wall;
+    }
+    return { eng, floor, h };
+  }
+
+  it('a rooted, stunned bot teammate in the corridor still swaps places with the player', () => {
+    const { eng, h } = corridor();
+    const bot = Object.values(eng.state.heroes).find((x) => x.id !== h.id)!;
+    bot.isBot = true;
+    bot.x = h.x + 1;
+    bot.y = h.y;
+    applyStatus(bot.statuses, 'rooted', 10, 1, 'test');
+    applyStatus(bot.statuses, 'paralysis', 10, 1, 'test');
+    const x0 = h.x;
+    expect(eng.handlePlayerCommand('p1', { type: 'move', dx: 1, dy: 0 }, { confirm: true }).ok).toBe(true);
+    expect(h.x).toBe(x0 + 1);
+    expect(bot.x).toBe(x0);
+  });
+
+  it("your own Arcane Ward swaps with you instead of blocking (solo and co-op)", () => {
+    const solo = soloRig();
+    const ward = createEnemyFromTemplate('arcane_ward', 'w', solo.hero.x + 1, solo.hero.y, 'normal');
+    ward.isAlly = true;
+    ward.allyOwnerId = solo.hero.id;
+    solo.floor.enemies.push(ward);
+    const sx = solo.hero.x;
+    solo.move(1, 0);
+    expect(solo.hero.x).toBe(sx + 1);
+
+    const { eng, floor, h } = corridor();
+    const cw = createEnemyFromTemplate('arcane_ward', 'cw', h.x + 1, h.y, 'normal');
+    cw.isAlly = true;
+    cw.allyOwnerId = h.id;
+    floor.enemies.push(cw);
+    const cx = h.x;
+    expect(eng.handlePlayerCommand('p1', { type: 'move', dx: 1, dy: 0 }, { confirm: true }).ok).toBe(true);
+    expect(h.x).toBe(cx + 1);
   });
 });

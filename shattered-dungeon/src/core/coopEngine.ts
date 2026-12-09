@@ -1400,7 +1400,8 @@ export class CoopEngine {
         const enemy = this.getEnemyAt(nx, ny);
         if (enemy) {
           if (enemy.isAlly) {
-            if (enemy.kind !== 'arcane_ward') {
+            // your own summons, Arcane Wards included, swap places so they never wall you into a corridor
+            if (enemy.kind !== 'arcane_ward' || enemy.allyOwnerId === hero.id) {
               const ox = hero.x;
               const oy = hero.y;
               hero.x = nx;
@@ -1449,12 +1450,9 @@ export class CoopEngine {
           // Bots never yank a connected human player backward out of their chosen tile.
           const humanPushingBot = !hero.isBot && Boolean(ally.isBot || !ally.connected);
           const explorationSwap = this.state.turnMode === 'exploration' && (!hero.isBot || Boolean(ally.isBot || !ally.connected));
-          if (
-            (humanPushingBot || explorationSwap) &&
-            !hasStatus(hero.statuses, 'rooted') &&
-            !hasStatus(ally.statuses, 'rooted') &&
-            !hasStatus(ally.statuses, 'paralysis')
-          ) {
+          // a rooted or stunned bot still gives way to a person: a bot frozen in a doorway trapped players
+          const allyStuck = hasStatus(ally.statuses, 'rooted') || hasStatus(ally.statuses, 'paralysis');
+          if ((humanPushingBot || explorationSwap) && !hasStatus(hero.statuses, 'rooted') && (humanPushingBot || !allyStuck)) {
             const originCell = getTile(floor, hero.x, hero.y);
             const allyLev = hasStatus(ally.statuses, 'levitation');
             if (originCell && isPassable(cell.type, lev) && isPassable(originCell.type, allyLev)) {
