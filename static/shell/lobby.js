@@ -677,6 +677,8 @@ function renderLobby() {
   for (const f of [...(info.settings || []), ...(S.roomSettings || [])]) {
     if (darts && ['ends', 'wind'].includes(f.key)) continue;
     if (S.gameId === 'putt' && f.key === 'drill' && S.settings.course !== 'practice') continue;
+    // a setting that only applies under some values of another (Torchworn's per-mode options)
+    if (f.when && !Object.entries(f.when).every(([k, vals]) => vals.some((v) => sameVal(v, S.settings[k] ?? info.settings.find((x) => x.key === k)?.default)))) continue;
     if (daily && ['holes', 'strokes', 'contact', 'longshot', 'timer'].includes(f.key)) continue;
     const label = f.key === 'timer' && S.gameId === 'heist' ? 'Night timer' : f.label;
     const lab = el('label', '', label);

@@ -18,6 +18,7 @@ import {
   type Item,
   type LogEntry,
   type SimEvent,
+  type EnemyKind,
 } from './types';
 import type {
   ActionIntent,
@@ -63,6 +64,7 @@ import {
   createEnemyFromTemplate,
   createItemFromTemplate,
   generateAliases,
+  getArmorDrRange,
   getArmorTrait,
   getRegionForDepth,
   HERO_CLASS_DEFS,
@@ -88,6 +90,43 @@ import {
   type EnvDamageCallback,
 } from './environment';
 import { propagateNoise, runEnemyTurn } from './ai';
+import {
+  dealTeams,
+  RIVAL_COMBAT_RANGE,
+  PVP_SHIELD_MULT,
+  computeSightings,
+  emptyStats,
+  hostile,
+  isCompetitive,
+  isPvp,
+  longSight,
+  modeOf,
+  MODE_META,
+  newMatch,
+  normalizeComp,
+  PACE_SLACK,
+  sightRadius,
+  stat,
+  teamMembers,
+  teamOf,
+  teamStanding,
+  TEAM_COLORS,
+} from './competitive';
+import { buildArena } from './arena';
+import {
+  clearStarts,
+  GATE_LINGER_TURNS,
+  GATE_OPEN_TURN,
+  planHuntStarts,
+  planRelicRush,
+  RELIC_GLOW_VALUE,
+  RELIC_RESPAWN_TURNS,
+  RELIC_WAVE_EVERY,
+  type RelicPlan,
+} from './relicRush';
+import { DARK_SIGHT, darkBite, FLAME_HOLD, FLAME_MIN_RADIUS, inLight, newFlame, planLastFlame, warnTurns } from './lastFlame';
+import type { FlamePlan } from './lastFlame';
+import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView } from './compBotAI';
 import type { Hero } from './types';
 
 const COOP_SAVE_VERSION = 1;
@@ -103,7 +142,25 @@ export interface CoopRosterEntry {
   color?: string;
   isBot?: boolean;
   personality?: BotPersonality | string;
+  /** Phase 6: team for competitive modes (default: dealt from the mode's layout). */
+  team?: number;
 }
+
+/** Phase 6 PvP balance: rival blows are scaled and capped so no first strike decides a duel. */
+export const PVP_DAMAGE_MULT = 0.8;
+export const PVP_HIT_CAP = 0.45;
+/** Oathkeeper's flat melee bonus given back against rivals (+4 → +2). */
+export const PVP_PALADIN_TRIM = 2;
+/** Fast weapons (two blows a turn) per blow against rivals. */
+export const PVP_FAST_WEAPON_MULT = 0.75;
+/** Aegis seal recharge against rivals: 1 shield every this many turns (co-op: 12). */
+export const PVP_SEAL_REGEN = 4;
+/** A rival who traded blows this recently cannot be ambushed (no chained shroud ambushes). */
+export const PVP_GUARD_TURNS = 2;
+/** Extra health for the Vanguard (seal bearer) in PvP modes. */
+export const PVP_VANGUARD_HP = 6;
+/** Turns of immunity to paralysis/root after a rival's crowd control ends (no permanent lockdown). */
+export const PVP_CC_IMMUNITY = 4;
 
 const MAX_ALERTS = 24;
 
@@ -111,6 +168,13 @@ export class CoopEngine {
   public state: CoopGameState;
   public readonly events: EventBus;
   private rng: SeededRNG;
+  /** Race to the Depths: scale floors for this party size instead of the real one. */
+  private scaleParty?: number;
+  /** Relic Rush: world turns each hero has idled beside a gate with nothing to carry out. */
+  private gateLinger = new Map<string, number>();
+  private lastIdleTurnAt = 0;
+  /** The Hollow Hunt: teams waiting to be moved down a floor (applied by HuntEngine after the command). */
+  private pendingDescents: number[] = [];
   private scheduler: TurnScheduler;
   private logSeq = 1;
   private diagSeq = 1;
@@ -121,6 +185,14 @@ export class CoopEngine {
   /** Stalemate breaker: signature of the last combat round and how many rounds in a row changed nothing. */
   private combatSig = '';
   private staleRounds = 0;
+  /** Phase 6: who is landing the current blow on a hero (credit for rival defeats). */
+  private pvpAttacker: CoopHero | null = null;
+  /** Phase 6: teams allowed to read log lines written right now (null = everyone). */
+  private logScope: number[] | null = null;
+  /** Phase 6: when each hero last acted (idle humans are auto-waited so nobody can stall the pace). */
+  private lastActAt = new Map<string, number>();
+  /** Phase 6: Enemy-shaped stand-ins for rival heroes (so weapon arts, wands and throws resolve against them). */
+  private proxies = new WeakMap<Enemy, string>();
 
   constructor(
     roomCode: string,
@@ -130,6 +202,7 @@ export class CoopEngine {
   ) {
     this.events = new EventBus();
     this.events.subscribe((ev) => this.stepEvents.push(ev));
+    this.scaleParty = settings.scaleParty;
 
     if (existingState) {
       this.state = JSON.parse(JSON.stringify(existingState)) as CoopGameState;
@@ -146,6 +219,7 @@ export class CoopEngine {
       }
       this.recomputeAllFOV();
       this.syncMeta();
+      this.startIdleClocks();
       return;
     }
 
@@ -157,14 +231,74 @@ export class CoopEngine {
     const allocId = () => `c_${nextEntityId++}`;
 
     const partySize = Math.max(1, Math.min(4, roster.length));
+    const mode = modeOf(settings);
+    const competitive = mode !== 'coop';
+    const comp = competitive ? normalizeComp(mode, settings.comp) : undefined;
+    const teamIds = comp ? dealTeams(roster.slice(0, 4), comp) : roster.slice(0, 4).map(() => 0);
+    const teamList = [...new Set(teamIds)].sort((a, b) => a - b);
+    const arena = mode === 'crucible' ? buildArena(settings.seed, teamList.length) : null;
     const floor1Seed = (hashSeed(settings.seed) ^ hashSeed('coop-floor-1')) >>> 0;
-    const floor1 = this.buildScaledFloor(1, floor1Seed, settings.difficulty, partySize, allocId);
+    let rush: RelicPlan | null = null;
+    let huntStarts: { x: number; y: number }[] | null = null;
+    let flame: FlamePlan | null = null;
+    let floor1 = arena ? arena.floor : (null as unknown as DungeonFloor);
+    if (mode === 'relic_rush') {
+      // a validated fair hunt: try floors from the seed until one passes (spec §9), the last one leniently
+      for (let a = 0; a < 24 && !rush; a++) {
+        const f = this.buildScaledFloor(1, (hashSeed(settings.seed) ^ hashSeed(`rush-${a}`)) >>> 0, settings.difficulty, partySize, allocId);
+        rush = planRelicRush(f, teamList.length, settings.seed, a === 23);
+        if (rush || a === 23) floor1 = f;
+      }
+      if (rush) {
+        clearStarts(floor1, rush.spawns);
+        // one floor, no way down: the hunt is here
+        for (const t of floor1.tiles) if (t.type === TileType.StairsDown || t.type === TileType.StairsUp) t.type = TileType.Floor;
+      }
+    } else if (mode === 'hollow_hunt') {
+      // every team gets its own start room, as far from the stairs down as the others (spec §3, §9)
+      this.scaleParty = partySize;
+      settings = { ...settings, scaleParty: partySize };
+      let starts: { x: number; y: number }[] | null = null;
+      for (let a = 0; a < 24 && !starts; a++) {
+        const f = this.buildScaledFloor(1, a === 0 ? floor1Seed : (hashSeed(settings.seed) ^ hashSeed(`hunt-${a}`)) >>> 0, settings.difficulty, partySize, allocId);
+        starts = planHuntStarts(f, teamList.length);
+        if (starts || a === 23) floor1 = f;
+      }
+      if (starts) {
+        clearStarts(floor1, starts);
+        huntStarts = starts;
+      }
+    } else if (mode === 'last_flame') {
+      // a central hearth and fair starts around it (spec §5, §9); one floor, no way off it
+      for (let a = 0; a < 24 && !flame; a++) {
+        const f = this.buildScaledFloor(1, a === 0 ? floor1Seed : (hashSeed(settings.seed) ^ hashSeed(`flame-${a}`)) >>> 0, settings.difficulty, partySize, allocId);
+        flame = planLastFlame(f, teamList.length);
+        if (flame || a === 23) floor1 = f;
+      }
+      for (const t of floor1.tiles) if (t.type === TileType.StairsDown || t.type === TileType.StairsUp) t.type = TileType.Floor;
+      if (flame) {
+        clearStarts(floor1, flame.starts);
+        huntStarts = flame.starts;
+        floor1.flameDist = flame.dist;
+      }
+    } else if (!arena) floor1 = this.buildScaledFloor(1, floor1Seed, settings.difficulty, partySize, allocId);
 
     const heroes: Record<string, CoopHero> = {};
     const heroOrder: string[] = [];
     const identifiedSet = new Set<string>(['potion_healing', 'scroll_upgrade']);
 
-    const spawnTiles = this.pickPartySpawnTiles(floor1, floor1.entrance.x, floor1.entrance.y, partySize);
+    let spawnTiles = this.pickPartySpawnTiles(floor1, floor1.entrance.x, floor1.entrance.y, partySize);
+    const teamStarts = arena?.spawns ?? rush?.spawns ?? huntStarts ?? undefined;
+    if (teamStarts) {
+      // each team around its own start (arena corner, or the relic hunt's start rooms)
+      spawnTiles = [];
+      const byTeam = new Map<number, { x: number; y: number }[]>();
+      teamList.forEach((t, i) => {
+        const sp = teamStarts[i % teamStarts.length];
+        byTeam.set(t, this.pickPartySpawnTiles(floor1, sp.x, sp.y, teamIds.filter((x) => x === t).length));
+      });
+      teamIds.forEach((t) => spawnTiles.push(byTeam.get(t)!.shift()!));
+    }
 
     roster.slice(0, 4).forEach((member, idx) => {
       const def = HERO_CLASS_DEFS[member.heroClass] ?? HERO_CLASS_DEFS.warrior;
@@ -188,7 +322,9 @@ export class CoopEngine {
         id: heroId,
         playerId: member.playerId,
         playerName: member.name,
-        color: member.color ?? PLAYER_COLORS[idx % PLAYER_COLORS.length],
+        team: competitive ? teamIds[idx] : undefined,
+        torch: competitive ? 'lit' : undefined,
+        color: competitive && comp?.layout === 'teams' ? TEAM_COLORS[teamIds[idx] % TEAM_COLORS.length] : member.color ?? PLAYER_COLORS[idx % PLAYER_COLORS.length],
         heroClass: def.id,
         subclass: 'none',
         name: `${member.name} (${def.name})`,
@@ -248,7 +384,16 @@ export class CoopEngine {
     this.state = {
       version: COOP_SAVE_VERSION,
       roomCode,
-      settings: { ...settings },
+      settings: competitive
+        ? {
+            ...settings,
+            mode,
+            comp,
+            // bounded action timers in every competitive match: nobody can stall a round
+            turnTimerSec: Math.max(10, Math.min(60, settings.turnTimerSec || 20)),
+            hardcore: false,
+          }
+        : { ...settings },
       turnId: 0,
       stateRevision: 1,
       time: 0,
@@ -279,7 +424,48 @@ export class CoopEngine {
     };
 
     this.initSchedulerForFloor(floor1);
-    if (settings.bossRush && settings.maxDepth === 25) this.openRushDrafts(0);
+    if (competitive) {
+      this.state.match = newMatch(mode, teamIds, comp!);
+      for (const id of heroOrder) this.state.match.stats[id] = emptyStats();
+      // names and sides are public (the lobby showed them): the scoreboard can name a rival nobody has seen yet
+      this.state.match.roster = heroOrder.map((id) => ({ id, name: heroes[id].playerName, team: heroes[id].team ?? 0 }));
+      // §10 audit (PvP only): the Vanguard fronts the fight — it lost 3 duels in 4 with the lowest health of the
+      // melee classes, so against rivals it carries more
+      if (isPvp(this.state)) {
+        for (const h of Object.values(heroes)) {
+          if (h.equipment.armor?.hasSeal) {
+            h.maxHp += PVP_VANGUARD_HP;
+            h.hp = h.maxHp;
+          }
+        }
+      }
+      if (arena) {
+        this.state.match.arenaName = arena.name;
+        for (const h of Object.values(heroes)) applyArenaKit(h, comp!.kit, allocId);
+        this.state.nextEntityId = nextEntityId;
+      }
+      if (flame) {
+        this.state.match.flame = newFlame(flame);
+        this.state.match.spawns = {};
+        teamList.forEach((t, i) => (this.state.match!.spawns![t] = flame!.starts[i]));
+      }
+      if (mode === 'hollow_hunt') {
+        this.state.match.huntFloors = comp!.floors;
+        this.state.match.crown = 'guarded';
+        for (const h of Object.values(heroes)) h.relics = [];
+      }
+      if (rush) {
+        const m = this.state.match;
+        m.relics = rush.relics;
+        m.relicTotal = rush.relics.length;
+        m.extracts = rush.gates.map((g) => ({ ...g, depth: 1, open: false }));
+        m.spawns = {};
+        teamList.forEach((t, i) => (m.spawns![t] = rush!.spawns[i]));
+        m.waves = 0;
+        m.relicMemory = {};
+        for (const h of Object.values(heroes)) h.relics = [];
+      }
+    } else if (settings.bossRush && settings.maxDepth === 25) this.openRushDrafts(0);
     else {
       // Starting boons and the floor-1 bounty, as in solo (polish plan phase 5)
       const offer = rollBoonOffer(settings.seed);
@@ -288,11 +474,24 @@ export class CoopEngine {
     }
     this.recomputeAllFOV();
     this.updateTurnMode();
-    this.addLog(
-      `Party of ${partySize} enters the ${REGION_META.sewers.name} (Seed: ${settings.seed}${settings.hardcore ? ' · Hardcore' : ''}).`,
-      'system'
-    );
+    if (competitive) {
+      const meta = MODE_META[mode];
+      const sides = comp!.layout === 'ffa' ? `${partySize}-way free-for-all` : teamList.map((t) => teamIds.filter((x) => x === t).length).join(' v ');
+      this.addLog(`${meta.icon} ${meta.name}${arena ? ` — ${arena.name}` : ''}: ${sides}. ${meta.blurb}`, 'system');
+    } else {
+      this.addLog(
+        `Party of ${partySize} enters the ${REGION_META.sewers.name} (Seed: ${settings.seed}${settings.hardcore ? ' · Hardcore' : ''}).`,
+        'system'
+      );
+    }
     this.syncMeta();
+    this.startIdleClocks();
+  }
+
+  /** Phase 6: everyone starts the idle clock now (a player who never moved is not instantly auto-waited). */
+  private startIdleClocks(): void {
+    const now = Date.now();
+    for (const id of this.state.heroOrder) this.lastActAt.set(id, now);
   }
 
   /** Furthest tile a throw or zap may target, so a client can't strike across the map. */
@@ -333,8 +532,15 @@ export class CoopEngine {
     return `c_${this.state.nextEntityId++}`;
   }
 
+  /** A line from outside this dungeon (Race to the Depths: a rival party's progress). */
+  public announce(text: string, tone: LogEntry['tone'] = 'info'): void {
+    this.addLog(text, tone);
+    this.bumpRevision();
+  }
+
   private addLog(text: string, tone: LogEntry['tone'] = 'info'): void {
     const entry: LogEntry = { id: this.logSeq++, turn: this.state.turnId, text, tone };
+    if (this.state.match && this.logScope && this.state.match.winnerTeam === null) entry.teams = [...this.logScope];
     this.state.log.push(entry);
     if (this.state.log.length > MAX_LOG) this.state.log.shift();
     this.events.emit({ type: 'log', entry });
@@ -348,6 +554,7 @@ export class CoopEngine {
     allocId: () => string,
     perilous = false
   ): DungeonFloor {
+    if (this.scaleParty) partySize = this.scaleParty;
     const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize);
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
@@ -548,7 +755,17 @@ export class CoopEngine {
         continue;
       }
       // Ghost spectator wisp (#2560): dead teammates still shed a 3-tile light radius so they stay involved!
-      const radius = h.dead ? 3 : h.downed ? 2 : hasStatus(h.statuses, 'blindness') ? 1 : h.viewDistance;
+      // (not in a competitive match: the fallen give their team no eyes)
+      if (h.dead && this.state.match) {
+        visibleByHero[hid] = [];
+        continue;
+      }
+      const base = h.dead ? 3 : h.downed ? 2 : hasStatus(h.statuses, 'blindness') ? 1 : h.viewDistance;
+      let radius = this.state.match ? sightRadius(h, base) : base;
+      // the Last Flame: in the dark you see only what is right around you
+      if (this.state.match?.flame && floor.flameDist && !inLight(this.state.match.flame, floor.flameDist[h.y * floor.width + h.x])) {
+        radius = Math.min(radius, DARK_SIGHT);
+      }
       const vis = computeFOV(floor, h.x, h.y, radius, true);
       visibleByHero[hid] = [...vis];
       vis.forEach((idx) => unionVisible.add(idx));
@@ -590,6 +807,41 @@ export class CoopEngine {
     }
 
     this.state.visibleByHero = visibleByHero;
+    if (this.state.match) this.updateCompetitiveSight(floor);
+  }
+
+  /** Phase 6: each team's explored map, and which teams see each hero (torch, darkness and line of sight). */
+  private updateCompetitiveSight(floor: DungeonFloor): void {
+    const m = this.state.match!;
+    for (const t of m.teams) {
+      const byDepth = (m.explored[t.id] ??= {});
+      const set = new Set(byDepth[floor.depth] ?? []);
+      const before = set.size;
+      for (const h of teamMembers(this.state, t.id)) for (const i of this.state.visibleByHero[h.id] ?? []) set.add(i);
+      if (set.size !== before) byDepth[floor.depth] = [...set];
+    }
+    const los = longSight(this.state, floor);
+    m.seen = computeSightings(this.state, floor, los);
+    if (m.relics.length) {
+      // each team remembers where it last saw each relic (-1: saw it taken); a relic glints, so it is noticed as far
+      // as a lit torch would be (line of sight, 12 tiles), not only inside the torch's own light
+      const mem = (m.relicMemory ??= {});
+      for (const t of m.teams) {
+        const vis = new Set<number>();
+        for (const h of teamMembers(this.state, t.id)) {
+          for (const i of this.state.visibleByHero[h.id] ?? []) vis.add(i);
+          for (const i of los[h.id] ?? []) vis.add(i);
+        }
+        const tm = (mem[t.id] ??= {});
+        for (const r of m.relics) {
+          if (r.extracted || r.depth !== floor.depth) continue;
+          const carrier = r.carrierId ? this.state.heroes[r.carrierId] : undefined;
+          if (carrier && teamOf(carrier) === t.id) tm[r.id] = -1;
+          else if (!carrier && vis.has(r.y * floor.width + r.x)) tm[r.id] = r.y * floor.width + r.x;
+          else if (carrier && tm[r.id] !== undefined && tm[r.id] >= 0 && vis.has(tm[r.id])) tm[r.id] = -1; // its old spot is empty now
+        }
+      }
+    }
   }
 
   public updateTurnMode(): void {
@@ -608,9 +860,9 @@ export class CoopEngine {
       }
       this.state.standoffIds = [...standoff];
     }
-    const anyDanger = floor.enemies.some(
-      (e) => e.hp > 0 && !e.isAlly && !standoff.has(e.id) && Boolean(getTile(floor, e.x, e.y)?.visible)
-    );
+    const anyDanger =
+      floor.enemies.some((e) => e.hp > 0 && !e.isAlly && !standoff.has(e.id) && Boolean(getTile(floor, e.x, e.y)?.visible)) ||
+      this.rivalsInSight();
     const prev = this.state.turnMode;
     this.state.turnMode = anyDanger ? 'combat' : 'exploration';
 
@@ -652,6 +904,23 @@ export class CoopEngine {
         : this.getAliveHeroes().map((h) => h.id);
   }
 
+  /** Phase 6: a standing hero is seen by a rival team that still has someone standing. */
+  private rivalsInSight(): boolean {
+    const m = this.state.match;
+    if (!m || !isPvp(this.state) || m.winnerTeam !== null) return false;
+    // in the arena any sighting starts a round; in a dungeon a far-off rival is just a sighting until they close in
+    // (otherwise two wary parties freeze each other in turn-based play across a hall)
+    const reach = m.mode === 'crucible' ? Infinity : RIVAL_COMBAT_RANGE;
+    const alive = this.getAliveHeroes();
+    for (const h of alive) {
+      for (const t of m.seen?.[h.id] ?? []) {
+        if (t === teamOf(h) || !teamStanding(this.state, t)) continue;
+        if (alive.some((v) => teamOf(v) === t && chebyshev(v.x, v.y, h.x, h.y) <= reach)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Pre-compute and lock in confirmed combat intents for all eligible bots and disconnected heroes. */
   public populateBotCombatIntents(): boolean {
     if (this.state.status !== 'playing' || this.state.turnMode !== 'combat') return false;
@@ -681,13 +950,7 @@ export class CoopEngine {
         if (freeCmd) this.executeFreeCommand(h, freeCmd);
       }
 
-      const decision = evaluateBotDecision({
-        state: this.state,
-        floor,
-        hero: h,
-        reservedTiles,
-        claimedTargets,
-      });
+      const decision = this.botDecide(h, reservedTiles, claimedTargets);
 
       if (decision.command.type === 'move' && decision.targetX !== undefined && decision.targetY !== undefined) {
         reservedTiles.add(decision.targetY * floor.width + decision.targetX);
@@ -714,6 +977,51 @@ export class CoopEngine {
       added = true;
     }
     return added;
+  }
+
+  /**
+   * One bot decision. In co-op: the party AI. In a competitive match the bot reads the match through its own team's
+   * eyes only (rivals it cannot see do not exist for it), then the competitive layer may override with a PvP or
+   * objective move.
+   */
+  private botDecide(bot: CoopHero, reservedTiles: Set<number>, claimedTargets: Set<string>): ReturnType<typeof evaluateBotDecision> {
+    if (!this.state.match) {
+      return evaluateBotDecision({ state: this.state, floor: this.getFloor(), hero: bot, reservedTiles, claimedTargets });
+    }
+    const free = compBotFreeAction(this.state, bot);
+    if (free) this.executeFreeCommand(bot, free);
+    const comp = decideCompetitive({ state: this.state, floor: this.getFloor(), hero: bot, rng: this.botRng(bot), reservedTiles });
+    if (comp) return comp;
+    const view = compBotFallbackView(this.state, bot);
+    const floorView = teamFloorView(this.state, this.getFloor(), teamOf(bot));
+    return evaluateBotDecision({ state: view, floor: floorView, hero: bot, reservedTiles, claimedTargets });
+  }
+
+  /** A per-bot, per-turn deterministic stream for bot mistakes (difficulty), independent of the game RNG. */
+  private botRng(bot: CoopHero): () => number {
+    let x = (hashSeed(`${this.state.settings.seed}:${bot.id}:${this.state.turnId}`) || 1) >>> 0;
+    return () => {
+      x ^= x << 13;
+      x >>>= 0;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      x >>>= 0;
+      return x / 4294967296;
+    };
+  }
+
+  /**
+   * Phase 6 fair pacing: in a competitive match nobody may get more than PACE_SLACK turns ahead of the slowest
+   * standing rival outside combat (an idle player is auto-waited after a while, so nobody can stall either).
+   */
+  private paceAllows(hero: CoopHero): boolean {
+    if (!this.state.match || this.state.turnMode !== 'exploration') return true;
+    const mine = this.scheduler.getNextTime(hero.id);
+    for (const h of this.getAliveHeroes()) {
+      if (h.id === hero.id || teamOf(h) === teamOf(hero)) continue;
+      if (mine > this.scheduler.getNextTime(h.id) + PACE_SLACK + 1e-6) return false;
+    }
+    return true;
   }
 
   private objectiveTargetKey(decision: ReturnType<typeof evaluateBotDecision>): string | undefined {
@@ -752,13 +1060,7 @@ export class CoopEngine {
         if (hid === excludeHeroId) continue;
         const bot = this.state.heroes[hid];
         if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
-        const preview = evaluateBotDecision({
-          state: this.state,
-          floor,
-          hero: bot,
-          reservedTiles: previewReserved,
-          claimedTargets: previewClaimed,
-        });
+        const preview = this.botDecide(bot, previewReserved, previewClaimed);
         if (preview.command.type !== 'wait') {
           anyNonWait = true;
           break;
@@ -784,13 +1086,8 @@ export class CoopEngine {
       const freeCmd = pickBotFreeProgression(bot);
       if (freeCmd) this.executeFreeCommand(bot, freeCmd);
 
-      let decision = evaluateBotDecision({
-        state: this.state,
-        floor: this.getFloor(),
-        hero: bot,
-        reservedTiles,
-        claimedTargets,
-      });
+      if (!this.paceAllows(bot)) continue;
+      let decision = this.botDecide(bot, reservedTiles, claimedTargets);
 
       const prevX = bot.x;
       const prevY = bot.y;
@@ -807,13 +1104,7 @@ export class CoopEngine {
           accepted: false,
           reason: rec.reason ?? rejectReason,
         });
-        decision = evaluateBotDecision({
-          state: this.state,
-          floor: this.getFloor(),
-          hero: bot,
-          reservedTiles,
-          claimedTargets,
-        });
+        decision = this.botDecide(bot, reservedTiles, claimedTargets);
         targetKey = this.objectiveTargetKey(decision);
         cost = this.executeTurnCommand(bot, decision.command);
         if (cost <= 0) {
@@ -875,6 +1166,22 @@ export class CoopEngine {
     const livingBots = alive.filter((h) => h.isBot);
     const disconnectedHumans = alive.filter((h) => !h.isBot && !h.connected);
 
+    // Relic Rush: everyone is down awaiting a respawn — the dark keeps its own time (a turn a second)
+    if (alive.length === 0 && this.state.match?.mode === 'relic_rush' && this.state.match.winnerTeam === null) {
+      if (!opts.force && now - this.lastIdleTurnAt < 1000) return false;
+      this.lastIdleTurnAt = now;
+      const next = Math.floor(this.state.time) + 1;
+      this.state.time = next;
+      this.tickPartyAndEnvironment(next);
+      this.state.turnId += 1;
+      this.recomputeAllFOV();
+      this.updateTurnMode();
+      this.bumpRevision();
+      this.syncMeta();
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+
     if (this.state.turnMode === 'combat') {
       const populated = this.populateBotCombatIntents();
       const eligible = this.getEligibleHeroIds();
@@ -893,6 +1200,7 @@ export class CoopEngine {
       return false;
     }
 
+    if (this.state.match && this.autoWaitIdle(now)) return true;
     if (livingBots.length === 0 && disconnectedHumans.length === 0) return false;
     if (livingBots.length === 0) return false;
 
@@ -911,6 +1219,40 @@ export class CoopEngine {
       actingHeroIds: livingHumans.length > 0 ? res.actedHeroIds : undefined,
       worldStep: 1,
     });
+    this.state.turnId += 1;
+    this.recomputeAllFOV();
+    this.updateTurnMode();
+    this.bumpRevision();
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /**
+   * Phase 6: in exploration, a human who holds up a rival (the rival is at the pace limit) and has not moved for a
+   * while, or who is disconnected, waits a turn automatically. Returns true when it advanced the world.
+   */
+  private autoWaitIdle(now: number): boolean {
+    if (this.state.turnMode !== 'exploration' || this.state.status !== 'playing') return false;
+    const alive = this.getAliveHeroes();
+    const blocked = alive.some((h) => !this.paceAllows(h));
+    if (!blocked) return false;
+    const idleMs = Math.max(3000, (this.state.settings.turnTimerSec * 1000) / 3);
+    let minT = Infinity;
+    for (const h of alive) minT = Math.min(minT, this.scheduler.getNextTime(h.id));
+    let acted = false;
+    for (const h of alive) {
+      if (h.isBot) continue;
+      if (this.scheduler.getNextTime(h.id) > minT + 1e-6) continue;
+      const last = this.lastActAt.get(h.id) ?? 0;
+      if (h.connected && now - last < idleMs) continue;
+      this.lastActAt.set(h.id, now);
+      this.scheduler.spend(h.id, 1);
+      this.recordDiagnostic('command', `${h.playerName} auto-waited (idle while a rival was paced)`, { actorId: h.id, accepted: true });
+      acted = true;
+    }
+    if (!acted) return false;
+    this.advanceEnemiesAndWorld({ worldStep: 1 });
     this.state.turnId += 1;
     this.recomputeAllFOV();
     this.updateTurnMode();
@@ -1025,7 +1367,9 @@ export class CoopEngine {
       command.type === 'choose_boon' ||
       command.type === 'party_order' ||
       command.type === 'cancel_orders' ||
-      command.type === 'bot_personality'
+      command.type === 'bot_personality' ||
+      command.type === 'torch' ||
+      command.type === 'extract'
     ) {
       const ok = this.executeFreeCommand(hero, command);
       if (ok) {
@@ -1044,6 +1388,12 @@ export class CoopEngine {
 
     if (this.state.turnMode === 'exploration') {
       const depthBefore = this.state.currentDepth;
+      if (!this.paceAllows(hero)) {
+        const error = 'Waiting for rivals to catch up (fair pacing) — they get a moment to move.';
+        this.recordDiagnostic('command', `Paced ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+        return { ok: false, error, resolved: false };
+      }
+      this.lastActAt.set(heroId, Date.now());
       const cost = this.executeTurnCommand(hero, command);
       if (cost <= 0) {
         const error = this.lastRejectReason ?? 'Invalid action.';
@@ -1088,6 +1438,7 @@ export class CoopEngine {
     }
 
     rememberAction();
+    this.lastActAt.set(heroId, Date.now());
     const intent = this.describeIntent(hero, command, opts.confirm ?? true);
     this.state.intents[heroId] = intent;
     this.recordDiagnostic('combat', `${hero.playerName} ${intent.confirmed ? 'confirmed' : 'previewed'} ${intent.label}`, {
@@ -1165,6 +1516,8 @@ export class CoopEngine {
         const heroB = this.state.heroes[idB];
         const intentB = this.state.intents[idB];
         if (!heroB || heroB.dead || heroB.downed || hasStatus(heroB.statuses, 'paralysis') || intentB?.command.type !== 'move') continue;
+        // rivals stepping into each other trade blows, they never trade places
+        if (hostile(this.state, heroA, heroB)) continue;
         const bx = heroB.x + Math.sign(intentB.command.dx);
         const by = heroB.y + Math.sign(intentB.command.dy);
 
@@ -1205,11 +1558,7 @@ export class CoopEngine {
         const rejectReason = this.lastRejectReason ?? 'target no longer valid';
         if (hero.isBot || !hero.connected) {
           recordBotOutcome(hero, this.state.currentDepth, prevX, prevY, intent.command, false);
-          const fallback = evaluateBotDecision({
-            state: this.state,
-            floor: this.getFloor(),
-            hero,
-          });
+          const fallback = this.botDecide(hero, new Set(), new Set());
           cost = this.executeTurnCommand(hero, fallback.command);
           if (cost > 0) {
             recordBotOutcome(hero, this.state.currentDepth, prevX, prevY, fallback.command, true);
@@ -1316,6 +1665,36 @@ export class CoopEngine {
   }
 
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
+    if (cmd.type === 'extract') {
+      const m = this.state.match;
+      const gate = m?.extracts.find((g) => g.x === hero.x && g.y === hero.y && g.depth === this.state.currentDepth);
+      if (!m || m.mode !== 'relic_rush' || !gate || hero.dead || hero.downed) {
+        this.lastRejectReason = 'Stand on an extraction gate to carry relics out.';
+        return false;
+      }
+      const before = m.stats[hero.id]?.relicValueExtracted ?? 0;
+      this.relicStep(hero);
+      if ((m.stats[hero.id]?.relicValueExtracted ?? 0) === before) {
+        this.lastRejectReason = gate.open ? 'You carry no relics.' : `The gate opens on turn ${GATE_OPEN_TURN}.`;
+        return false;
+      }
+      return true;
+    }
+    if (cmd.type === 'torch') {
+      if (!this.state.match) {
+        this.lastRejectReason = 'Torches only matter in competitive matches.';
+        return false;
+      }
+      const want = cmd.lit ? 'lit' : 'doused';
+      if (hero.torch === want) return false;
+      hero.torch = want;
+      this.logScope = [teamOf(hero)];
+      this.addLog(cmd.lit ? `🔥 ${hero.playerName} relights their torch.` : `🌑 ${hero.playerName} douses their torch (harder to spot, shorter sight).`, 'info');
+      this.logScope = null;
+      this.recomputeAllFOV();
+      this.updateTurnMode();
+      return true;
+    }
     if (cmd.type === 'rush_pick') return this.pickRush(hero, cmd.templateId);
     if (cmd.type === 'party_order') return this.issueOrder(hero, cmd.kind, cmd);
     if (cmd.type === 'bot_personality') {
@@ -1463,6 +1842,22 @@ export class CoopEngine {
    * Executes a turn-consuming command for `hero`. Returns time cost (>0) or 0 if invalid.
    */
   private executeTurnCommand(hero: CoopHero, cmd: PlayerCommand): number {
+    const prevScope = this.logScope;
+    if (this.state.match) this.logScope = this.watchersOf(hero);
+    try {
+      return this.executeTurnCommandScoped(hero, cmd);
+    } finally {
+      this.logScope = prevScope;
+    }
+  }
+
+  /** Teams that may read about what this hero does: its own, and any rival team that can see it. */
+  private watchersOf(hero: CoopHero): number[] {
+    const seen = this.state.match?.seen?.[hero.id] ?? [];
+    return [...new Set([teamOf(hero), ...seen])];
+  }
+
+  private executeTurnCommandScoped(hero: CoopHero, cmd: PlayerCommand): number {
     const cost = this.executeTurnCommandInner(hero, cmd);
     if (cost > 0 && !hero.dead) {
       // Fetch / rescue quest progress (shared rules in quests.ts, polish plan phase 4)
@@ -1471,7 +1866,8 @@ export class CoopEngine {
       lanternSweep(this.getFloor(), hero, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
     }
     for (const h of Object.values(this.state.heroes)) syncShieldStatus(h);
-    if (cost > 0) this.updateBounty(false);
+    if (this.state.match) for (const h of this.getAliveHeroes()) this.clampCrowdControl(h);
+    if (cost > 0 && !this.state.match) this.updateBounty(false);
     this.refreshViewDistance(hero);
     return cost;
   }
@@ -1545,6 +1941,21 @@ export class CoopEngine {
           return getHeroAttackDelay(hero);
         }
 
+        // Phase 6: a rival hero on the target tile -> strike them (or finish them if they are down)
+        const rival = this.getHeroAt(nx, ny, hero.id);
+        if (rival && hostile(this.state, hero, rival)) {
+          if (!isPvp(this.state)) {
+            this.lastRejectReason = `${rival.playerName} is in the way.`;
+            return 0;
+          }
+          if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+            this.lastRejectReason = 'Cannot strike diagonally past a wall.';
+            return 0;
+          }
+          this.heroAttackHero(hero, rival);
+          return getHeroAttackDelay(hero);
+        }
+
         // Intact barrel on the target tile -> kick it along, as in solo (#2563, polish plan phase 5)
         const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
         if (barrel) {
@@ -1588,6 +1999,10 @@ export class CoopEngine {
         const ally = this.getHeroAt(nx, ny, hero.id);
         if (ally) {
           if (ally.downed) return this.attemptRevive(hero, ally);
+          if (this.state.match && hostile(this.state, hero, ally)) {
+            this.lastRejectReason = `${ally.playerName} occupies that tile.`;
+            return 0;
+          }
           // Allow swap when:
           // - Human bumps any living bot (in BOTH exploration AND combat so a bot can never trap a human in a doorway!)
           // - Human bumps any living teammate in exploration
@@ -1714,7 +2129,7 @@ export class CoopEngine {
 
       case 'revive': {
         const ally = this.state.heroes[cmd.targetHeroId];
-        if (!ally || !ally.downed || chebyshev(hero.x, hero.y, ally.x, ally.y) > 1) {
+        if (!ally || !ally.downed || hostile(this.state, hero, ally) || chebyshev(hero.x, hero.y, ally.x, ally.y) > 1) {
           this.lastRejectReason = 'Stand next to a downed teammate to revive them.';
           return 0;
         }
@@ -1723,7 +2138,8 @@ export class CoopEngine {
 
       case 'give_item': {
         const ally = this.state.heroes[cmd.targetHeroId];
-        if (!ally || ally.dead || ally.id === hero.id || chebyshev(hero.x, hero.y, ally.x, ally.y) > 2) {
+        if (!ally || ally.dead || ally.id === hero.id || hostile(this.state, hero, ally) || chebyshev(hero.x, hero.y, ally.x, ally.y) > 2) {
+          this.lastRejectReason = 'Hand items only to a teammate within 2 tiles.';
           return 0;
         }
         const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
@@ -1798,7 +2214,7 @@ export class CoopEngine {
               for (const e of floor.enemies) if (e.hp > 0) occ.add(e.y * floor.width + e.x);
               return occ;
             },
-            partyNear: (x, y, r) => this.getAliveHeroes().filter((h) => !h.downed && chebyshev(h.x, h.y, x, y) <= r),
+            partyNear: (x, y, r) => this.getAliveHeroes().filter((h) => !h.downed && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, x, y) <= r),
           },
           shrine
         );
@@ -1810,6 +2226,11 @@ export class CoopEngine {
       }
 
       case 'kick': {
+        const rivalK = this.getHeroAt(cmd.tx, cmd.ty, hero.id);
+        if (rivalK && hostile(this.state, hero, rivalK) && isPvp(this.state) && !rivalK.downed && chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) === 1) {
+          this.kickHero(hero, rivalK, Math.sign(cmd.tx - hero.x), Math.sign(cmd.ty - hero.y));
+          return 1;
+        }
         const target = this.getEnemyAt(cmd.tx, cmd.ty);
         if (!target || target.isAlly || chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) !== 1) return 0;
         this.kickEnemy(hero, target, Math.sign(cmd.tx - hero.x), Math.sign(cmd.ty - hero.y));
@@ -1822,15 +2243,19 @@ export class CoopEngine {
           this.lastRejectReason = 'Stand on the stairs to ascend or descend.';
           return 0;
         }
-        if (cell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated) {
+        if (cell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated && this.state.match?.mode !== 'hollow_hunt') {
           this.lastRejectReason = 'Defeat the floor boss before descending!';
+          return 0;
+        }
+        if (this.state.match?.mode === 'hollow_hunt' && cell.type === TileType.StairsUp) {
+          this.lastRejectReason = 'The way up has caved in — the only way out is down, and through a gate.';
           return 0;
         }
         hero.readyForStairs = true;
         // standing on the red stairs is a vote for the perilous way down (#2589 item 6)
         hero.stairsChoice =
           floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y ? 'perilous' : 'calm';
-        const alive = this.getAliveHeroes();
+        const alive = this.stairsParty(hero);
         // Bots and disconnected players never indefinitely block descent
         const allNear = alive.every(
           (h) => h.isBot || !h.connected || h.readyForStairs || chebyshev(h.x, h.y, hero.x, hero.y) <= 2
@@ -1846,7 +2271,7 @@ export class CoopEngine {
           });
           return 1;
         }
-        this.transitionPartyStairs(cell.type === TileType.StairsDown ? 'down' : 'up');
+        this.goStairs(cell.type === TileType.StairsDown ? 'down' : 'up', hero);
         return 1;
       }
 
@@ -1903,7 +2328,7 @@ export class CoopEngine {
         // Co-op Synergy: Nightblade Smoke Bomb cloaks adjacent teammates for 2 turns!
         let cloakedAllies = 0;
         for (const ally of this.getAliveHeroes()) {
-          if (ally.id !== hero.id && chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1) {
+          if (ally.id !== hero.id && !hostile(this.state, hero, ally) && chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1) {
             applyStatus(ally.statuses, 'invisibility', 2, 1, 'smoke bomb');
             cloakedAllies++;
           }
@@ -1967,7 +2392,7 @@ export class CoopEngine {
           if (!c || isSolid(c.type)) break;
           lx = pt.x;
           ly = pt.y;
-          const e = this.getEnemyAt(pt.x, pt.y);
+          const e = this.targetAt(pt.x, pt.y, hero);
           if (e) {
             hitEnemy = e;
             break;
@@ -2004,7 +2429,8 @@ export class CoopEngine {
         }
         if (hitEnemy) {
           const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item });
-          if (out.hit) this.damageEnemy(hitEnemy, this.guard(hero, hitEnemy, out.damage), hero, false);
+          if (out.hit) this.strikeTarget(hero, hitEnemy, out.damage, false);
+          else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
         }
         return 1;
       }
@@ -2018,16 +2444,21 @@ export class CoopEngine {
         // Lampbearer Ember Psalter: shields targeted ally (or self + ALL allies within 2 tiles!)
         if (item.templateId === 'holy_tome') {
           const ally = this.getHeroAt(cmd.tx, cmd.ty);
+          if (ally && hostile(this.state, hero, ally)) {
+            this.lastRejectReason = 'The Ember Psalter only shields your own team.';
+            return 0;
+          }
           if (ally) {
             item.charges = (item.charges ?? 1) - 1;
-            const sh = 6 + hero.level * 2;
+            // PvP balance (§10): a full barrier per charge out-lasts any rival; against rivals it is half as thick
+            const sh = isPvp(this.state) ? Math.round((6 + hero.level * 2) * PVP_SHIELD_MULT) : 6 + hero.level * 2;
             if (ally.id !== hero.id) credit(this.state, hero.id, 'healingGiven', Math.max(0, sh - ally.shield));
             ally.shield = Math.max(ally.shield, sh);
             if (ally.id === hero.id) {
               // Co-op Synergy: Self-cast radiates Shield of Light to teammates within 2 tiles!
               let blessed = 0;
               for (const mate of this.getAliveHeroes()) {
-                if (mate.id !== hero.id && chebyshev(hero.x, hero.y, mate.x, mate.y) <= 2) {
+                if (mate.id !== hero.id && !hostile(this.state, hero, mate) && chebyshev(hero.x, hero.y, mate.x, mate.y) <= 2) {
                   credit(this.state, hero.id, 'healingGiven', Math.max(0, Math.round(sh * 0.75) - mate.shield));
                   mate.shield = Math.max(mate.shield, Math.round(sh * 0.75));
                   blessed++;
@@ -2061,17 +2492,20 @@ export class CoopEngine {
             else if (isSolid(c.type)) break;
             lx = pt.x;
             ly = pt.y;
-            const e = this.getEnemyAt(pt.x, pt.y);
+            const e = this.targetAt(pt.x, pt.y, hero);
             if (e && !e.isAlly) {
               pierced.push(e);
               if (!hitEnemy) hitEnemy = e;
             }
+            // friendly fire: the beam goes through your own team too
+            const mateHit = this.friendlyFireAt(pt.x, pt.y, hero);
+            if (mateHit) pierced.push(mateHit);
             continue;
           }
           if (isSolid(c.type)) break;
           lx = pt.x;
           ly = pt.y;
-          const e = this.getEnemyAt(pt.x, pt.y);
+          const e = this.targetAt(pt.x, pt.y, hero);
           if (e && !e.isAlly) {
             hitEnemy = e;
             break;
@@ -2107,8 +2541,10 @@ export class CoopEngine {
         const targets = effectKind === 'wand_disintegration' ? pierced : hitEnemy ? [hitEnemy] : [];
         for (const tEnemy of targets) {
           hero.lastTargetEnemyId = tEnemy.id;
+          const rivalHit = this.proxies.has(tEnemy);
           if (
             effectKind === 'wand_corruption' &&
+            !rivalHit &&
             !tEnemy.isBoss &&
             (tEnemy.hp <= tEnemy.maxHp * 0.5 || tEnemy.corruptPrimed || this.rng.chance(0.45))
           ) {
@@ -2137,6 +2573,15 @@ export class CoopEngine {
                 this.damageEnemy(other, Math.max(1, Math.round(dmg * 0.6)), hero, false);
               }
             }
+            // Phase 6: the arc jumps to rivals (and to your own team with friendly fire on)
+            for (const near of this.getAliveHeroes()) {
+              if (near.id === hero.id || near.id === this.proxies.get(tEnemy) || chebyshev(near.x, near.y, tEnemy.x, tEnemy.y) > 2) continue;
+              const rivalNear = hostile(this.state, hero, near) && isPvp(this.state);
+              const mateNear = !rivalNear && this.state.match && this.state.settings.comp?.friendlyFire;
+              if (!rivalNear && !mateNear) continue;
+              arcPoints.push({ x: near.x, y: near.y });
+              this.pvpDamage(hero, near, Math.max(1, Math.round(dmg * 0.6)), false);
+            }
             this.events.emit({ type: 'lightning_arc', points: arcPoints, color: '#38bdf8' });
           } else if (effectKind === 'wand_blast_wave') {
             const kdx = Math.sign(tEnemy.x - hero.x);
@@ -2144,7 +2589,10 @@ export class CoopEngine {
             const kx = tEnemy.x + kdx;
             const ky = tEnemy.y + kdy;
             const kc = getTile(floor, kx, ky);
-            if (kc && isPassable(kc.type, false) && !this.getEnemyAt(kx, ky) && !this.getHeroAt(kx, ky)) {
+            const blownHero = this.proxyHero(tEnemy);
+            if (blownHero) {
+              this.kickHero(hero, blownHero, kdx, kdy, 'blast wave');
+            } else if (kc && isPassable(kc.type, false) && !this.getEnemyAt(kx, ky) && !this.getHeroAt(kx, ky)) {
               const ox = tEnemy.x;
               const oy = tEnemy.y;
               tEnemy.x = kx;
@@ -2166,7 +2614,7 @@ export class CoopEngine {
             x: tEnemy.x,
             y: tEnemy.y,
           });
-          this.damageEnemy(tEnemy, this.guard(hero, tEnemy, dmg), hero, false);
+          this.strikeTarget(hero, tEnemy, dmg, false);
         }
         return 1;
       }
@@ -2346,7 +2794,7 @@ export class CoopEngine {
   public orderFromPing(heroId: string, kind: PingKind, x: number, y: number): boolean {
     const hero = this.state.heroes[heroId];
     if (!hero || hero.isBot || hero.dead || hero.downed || this.state.status !== 'playing') return false;
-    if (!this.getAliveHeroes().some((h) => h.isBot)) return false;
+    if (!this.getAliveHeroes().some((h) => h.isBot && !hostile(this.state, h, hero))) return false;
     const floor = this.getFloor();
     if (!inBounds(floor, x, y) || !getTile(floor, x, y)?.explored) return false;
     let ok = false;
@@ -2419,7 +2867,7 @@ export class CoopEngine {
   /** A bot in a losing fight with no healing calls the other bots over (a short Help! order of its own). */
   private maybeCallForHelp(bot: CoopHero): void {
     if (this.state.turnMode !== 'combat' || bot.hp > bot.maxHp * 0.35) return;
-    const others = this.getAliveHeroes().filter((h) => h.isBot && h.id !== bot.id);
+    const others = this.getAliveHeroes().filter((h) => h.isBot && h.id !== bot.id && !hostile(this.state, h, bot));
     if (others.length === 0) return;
     if ((this.state.orders ?? []).some((o) => o.kind === 'help' && o.issuerId === bot.id && o.expiresTurn >= this.state.turnId)) return;
     const heal = bot.inventory.some((i) => i.templateId === 'potion_healing') || bot.dewVial >= 2;
@@ -2443,6 +2891,12 @@ export class CoopEngine {
    * one for a Lampbearer or with a healing draught, which also gets them up with more health.
    */
   private attemptRevive(hero: CoopHero, ally: CoopHero, itemId?: string): number {
+    if (hostile(this.state, hero, ally)) {
+      // a downed rival: finish them
+      if (!isPvp(this.state)) return 0;
+      this.heroAttackHero(hero, ally);
+      return getHeroAttackDelay(hero);
+    }
     const draught = itemId ? hero.inventory.find((i) => i.id === itemId && i.templateId === 'potion_healing') : undefined;
     if (itemId && !draught) {
       this.lastRejectReason = 'That healing draught is gone.';
@@ -2490,13 +2944,132 @@ export class CoopEngine {
     });
     if (!waiter) return false;
     const waiterCell = getTile(floor, waiter.x, waiter.y)!;
-    if (waiterCell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated) return false;
-    const allNear = alive.every(
+    const hunt = this.state.match?.mode === 'hollow_hunt';
+    if (waiterCell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated && !hunt) return false;
+    const allNear = this.stairsParty(waiter).every(
       (h) => h.isBot || !h.connected || h.readyForStairs || chebyshev(h.x, h.y, waiter.x, waiter.y) <= 2
     );
     if (!allNear) return false;
-    this.transitionPartyStairs(waiterCell.type === TileType.StairsDown ? 'down' : 'up');
+    this.goStairs(waiterCell.type === TileType.StairsDown ? 'down' : 'up', waiter);
     return true;
+  }
+
+  /** Who has to gather at the stairs: the whole party, or (the Hollow Hunt) the hero's own team. */
+  private stairsParty(hero: CoopHero): CoopHero[] {
+    const alive = this.getAliveHeroes();
+    return this.state.match?.mode === 'hollow_hunt' ? alive.filter((h) => teamOf(h) === teamOf(hero)) : alive;
+  }
+
+  /** Take the stairs: the party moves here; in the Hollow Hunt the team is handed to the next floor's engine. */
+  private goStairs(dir: 'down' | 'up', hero: CoopHero): void {
+    if (this.state.match?.mode === 'hollow_hunt') {
+      if (dir === 'down' && !this.pendingDescents.includes(teamOf(hero))) this.pendingDescents.push(teamOf(hero));
+      return;
+    }
+    this.transitionPartyStairs(dir);
+  }
+
+  /** The Hollow Hunt: teams that gathered at the stairs down since the last call. */
+  public takePendingDescents(): number[] {
+    const out = this.pendingDescents;
+    this.pendingDescents = [];
+    return out;
+  }
+
+  /** The Hollow Hunt: hand heroes over to another floor (they leave this engine entirely). */
+  public releaseHeroes(ids: string[]): CoopHero[] {
+    const out: CoopHero[] = [];
+    for (const id of ids) {
+      const h = this.state.heroes[id];
+      if (!h) continue;
+      out.push(h);
+      delete this.state.heroes[id];
+      delete this.state.intents[id];
+      this.state.heroOrder = this.state.heroOrder.filter((x) => x !== id);
+      this.scheduler.remove(id);
+      this.lastActAt.delete(id);
+      this.gateLinger.delete(id);
+    }
+    if (this.state.heroOrder.length === 0) {
+      this.state.intents = {};
+      this.state.combatDeadline = null;
+      this.state.turnMode = 'exploration';
+    }
+    this.recomputeAllFOV();
+    if (this.state.heroOrder.length) this.updateTurnMode();
+    this.bumpRevision();
+    this.syncMeta();
+    return out;
+  }
+
+  /** The Hollow Hunt: heroes arrive down the stairs, briefly hidden in the stairwell's shadow (no stair camping). */
+  public admitHeroes(arrivals: CoopHero[]): void {
+    const floor = this.getFloor();
+    const taken = new Set(this.state.heroOrder.map((id) => this.state.heroes[id]).filter((h) => h && !h.dead).map((h) => h.y * floor.width + h.x));
+    const spots = this.pickPartySpawnTiles(floor, floor.entrance.x, floor.entrance.y, arrivals.length + taken.size + 2).filter(
+      (p) => !taken.has(p.y * floor.width + p.x)
+    );
+    arrivals.forEach((h, i) => {
+      const sp = spots[i] ?? floor.entrance;
+      h.x = sp.x;
+      h.y = sp.y;
+      h.readyForStairs = false;
+      h.stairsChoice = undefined;
+      h.deepestFloor = Math.max(h.deepestFloor, floor.depth);
+      if (h.isBot) h.botState = createInitialBotState(floor.depth);
+      if (!h.dead) {
+        h.statuses = [...(h.statuses ?? []).filter((x) => x.kind !== 'invisibility'), { kind: 'invisibility', duration: 3, power: 1, source: 'stairwell shadow' }];
+        this.scheduler.add(h.id, this.state.time);
+      }
+      this.state.heroes[h.id] = h;
+      this.state.heroOrder.push(h.id);
+      this.lastActAt.set(h.id, Date.now());
+    });
+    if (arrivals[0]) {
+      this.logScope = [teamOf(arrivals[0])];
+      this.addLog(`⬇️ Your party slips down to floor ${floor.depth}, hidden in the stairwell's shadow for a moment.`, 'system');
+      this.logScope = null;
+    }
+    this.recomputeAllFOV();
+    this.updateTurnMode();
+    this.bumpRevision();
+    this.syncMeta();
+  }
+
+  /**
+   * The Hollow Hunt: a fresh engine for the floor below, built from the same seed (so it is the same dungeon for
+   * every team), with nobody in it yet. Floors above are not carried (nobody can go back up).
+   */
+  public static forkToDepth(src: CoopEngine, depth: number): CoopEngine {
+    const e = CoopEngine.fromState(src.exportState());
+    e.releaseHeroes([...e.state.heroOrder]);
+    const seed = (hashSeed(e.state.settings.seed) ^ hashSeed(`coop-floor-${depth}`)) >>> 0;
+    const f = e.buildScaledFloor(depth, seed, e.state.settings.difficulty, e.scaleParty ?? 4, () => e.allocId());
+    e.state.floors = { [depth]: f };
+    e.state.currentDepth = depth;
+    e.state.intents = {};
+    e.state.combatDeadline = null;
+    e.state.turnMode = 'exploration';
+    e.initSchedulerForFloor(f);
+    e.recomputeAllFOV();
+    e.bumpRevision();
+    e.syncMeta();
+    return e;
+  }
+
+  /** The Hollow Hunt: the match was decided on another floor — stop here too. */
+  public concludeMatch(): void {
+    if (this.state.status !== 'playing') return;
+    this.state.status = 'victory';
+    this.state.intents = {};
+    this.state.combatDeadline = null;
+    this.state.turnMode = 'exploration';
+    this.bumpRevision();
+  }
+
+  /** Engine-side plumbing for the Hollow Hunt (spawning the guardian, gates). */
+  public huntAllocId(): string {
+    return this.allocId();
   }
 
   private transitionPartyStairs(dir: 'down' | 'up'): void {
@@ -2610,7 +3183,7 @@ export class CoopEngine {
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
     // Co-op Synergy: Flanking Bonus (+20% damage when 2+ teammates are adjacent to the same enemy!)
     const adjacentAllies = this.getAliveHeroes().filter(
-      (h) => h.id !== hero.id && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
+      (h) => h.id !== hero.id && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
     ).length;
     // Phase 5 synergy: a foe pinned by a teammate (paralysed by a slam or weapon art, rooted, crippled) is an opening
     const opening = isPinned(enemy);
@@ -2679,8 +3252,17 @@ export class CoopEngine {
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
       enemy.carriedItems = [];
 
-      // Share EXP across all alive heroes!
-      for (const h of this.getAliveHeroes()) {
+      if (!enemy.isAlly) stat(this.state, attacker.id, 'monstersDefeated');
+      const hm = this.state.match;
+      if (hm?.mode === 'hollow_hunt' && hm.guardianId === enemy.id) {
+        // the guardian falls: the crown drops where it stood
+        hm.crown = 'loose';
+        hm.relics.push({ id: 'hollow_crown', name: 'Hollow Crown', value: 10, x: enemy.x, y: enemy.y, depth: floor.depth, ultimate: true });
+        stat(this.state, attacker.id, 'objectives');
+        this.addLog(`👑 ${attacker.playerName} brings down the guardian — the Hollow Crown clatters to the floor!`, 'boss');
+      }
+      // Share EXP across all alive heroes! (only the killer's team in a competitive match)
+      for (const h of this.getAliveHeroes().filter((x) => !hostile(this.state, x, attacker))) {
         if (h.level <= enemy.maxLvl) {
           h.exp += floor.modifier === 'swarm' ? Math.round(enemy.exp * 1.25) : enemy.exp;
           while (h.exp >= h.expToNext) {
@@ -2876,8 +3458,614 @@ export class CoopEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  // ───────────────────────── Phase 6: hero versus hero ─────────────────────────
+
+  /** The hero an Enemy stand-in represents, if it is one. */
+  private proxyHero(e: Enemy): CoopHero | undefined {
+    const id = this.proxies.get(e);
+    return id ? this.state.heroes[id] : undefined;
+  }
+
+  /** What a hero's strike lands on at (x, y): a monster, or in PvP a standing rival (as an Enemy stand-in). */
+  private targetAt(x: number, y: number, attacker: CoopHero): Enemy | undefined {
+    const e = this.getEnemyAt(x, y);
+    if (e) return e;
+    if (!this.state.match || !isPvp(this.state)) return undefined;
+    const h = this.getHeroAt(x, y, attacker.id);
+    if (!h || h.downed || !hostile(this.state, attacker, h)) return undefined;
+    return this.heroProxy(h, attacker);
+  }
+
+  /** A teammate a piercing effect passes through, when friendly fire is on. */
+  private friendlyFireAt(x: number, y: number, attacker: CoopHero): Enemy | undefined {
+    if (!this.state.match || !this.state.settings.comp?.friendlyFire) return undefined;
+    const h = this.getHeroAt(x, y, attacker.id);
+    if (!h || h.downed || hostile(this.state, attacker, h)) return undefined;
+    return this.heroProxy(h, attacker);
+  }
+
+  /**
+   * An Enemy-shaped view of a rival hero, so every hero attack (melee, throws, wands, weapon arts) resolves against
+   * the rival with the same rules: evasion like an enemy's blow against the hero, armour as damage reduction, and the
+   * rival's own status list (so a chilling blade or a stun lands on the hero). Surprise only when the rival's team
+   * could not see the attacker: an ambush from the dark.
+   */
+  private heroProxy(def: CoopHero, attacker: CoopHero): Enemy {
+    let defense = def.defenseSkill + (def.talents['shadow_step'] ?? 0) * 2 + (def.subclass === 'freerunner' ? 3 : 0);
+    if (def.equipment.ring?.templateId === 'ring_evasion') defense *= 1 + 0.15 * (def.equipment.ring.level + 1);
+    const dr = def.equipment.armor ? getArmorDrRange(def.equipment.armor).max : 0;
+    const sawIt = (this.state.match?.seen?.[attacker.id] ?? []).includes(teamOf(def));
+    const proxy = {
+      id: def.id,
+      kind: 'rat',
+      name: def.playerName,
+      x: def.x,
+      y: def.y,
+      hp: def.hp,
+      maxHp: def.maxHp,
+      attackSkill: def.attackSkill,
+      defenseSkill: defense,
+      minDmg: 1,
+      maxDmg: 4,
+      dr,
+      exp: 0,
+      maxLvl: 0,
+      moveSpeed: 1,
+      attackDelay: 1,
+      aiState: 'hunting',
+      targetX: attacker.x,
+      targetY: attacker.y,
+      alerted: sawIt,
+      isBoss: false,
+      isElite: false,
+      statuses: def.statuses,
+      pumpedUp: 0,
+      oozeCooldown: 0,
+      color: def.color,
+      scale: 1,
+    } as unknown as Enemy;
+    this.proxies.set(proxy, def.id);
+    return proxy;
+  }
+
+  /** Land a hero's hit on whatever it struck (monster or rival). */
+  private strikeTarget(attacker: CoopHero, target: Enemy, amount: number, melee: boolean): void {
+    const h = this.proxyHero(target);
+    if (h) {
+      this.pvpDamage(attacker, h, amount, melee);
+      return;
+    }
+    this.damageEnemy(target, this.guard(attacker, target, amount), attacker, melee);
+  }
+
+  /**
+   * Damage from one hero to another. PvP balance: blows are scaled (PVP_DAMAGE_MULT) and no single blow takes more
+   * than PVP_HIT_CAP of the target's max health, so no opening strike decides a duel; shields absorb first.
+   */
+  private pvpDamage(attacker: CoopHero, def: CoopHero, raw: number, melee: boolean, announce?: (dmg: number) => void): void {
+    if (def.dead || def.downed || !this.state.match) return;
+    // §10 audit: the Oathkeeper's flat +4 on every swing was +80% damage at low levels (a 95% duel win rate);
+    // against rivals it is +2. (Co-op keeps the full bonus.)
+    if (melee && attacker.subclass === 'paladin') raw = Math.max(1, raw - PVP_PALADIN_TRIM);
+    // two blows a turn (studded gloves) out-damaged every other starting weapon by a third against rivals
+    if (melee && (attacker.equipment.weapon?.delayMod ?? 1) < 1) raw *= PVP_FAST_WEAPON_MULT;
+    let dmg = Math.max(1, Math.round(raw * PVP_DAMAGE_MULT));
+    dmg = Math.min(dmg, Math.ceil(def.maxHp * PVP_HIT_CAP));
+    if (def.shield > 0) {
+      const b = Math.min(def.shield, dmg);
+      def.shield -= b;
+      dmg -= b;
+    }
+    def.pvpHitTurn = this.state.turnId;
+    attacker.pvpHitTurn = this.state.turnId;
+    this.clampCrowdControl(def);
+    if (dmg <= 0) {
+      this.addLog(`🛡️ ${def.playerName}'s shield soaks ${attacker.playerName}'s blow.`, 'combat');
+      return;
+    }
+    attacker.damageDealt += dmg;
+    announce?.(dmg);
+    const rival = hostile(this.state, attacker, def);
+    this.pvpAttacker = rival ? attacker : null;
+    try {
+      this.damageHero(def, dmg, attacker.playerName);
+    } finally {
+      this.pvpAttacker = null;
+    }
+    void melee;
+  }
+
+  /** Melee (or finishing) blow on a rival hero. */
+  private heroAttackHero(hero: CoopHero, def: CoopHero): void {
+    if (def.downed) {
+      // a downed rival can be finished: it costs your attack, and it is what ends a team's hopes of a revive
+      def.downed = false;
+      def.hp = 0;
+      def.dead = true;
+      this.scheduler.remove(def.id);
+      this.events.emit({ type: 'attack', attackerId: hero.id, defenderId: def.id, damage: 1, hit: true, surprise: false, crit: true, x: def.x, y: def.y });
+      this.events.emit({ type: 'death', actorId: def.id, x: def.x, y: def.y, isHero: true });
+      this.addLog(`⚔️ ${hero.playerName} finishes ${def.playerName}!`, 'danger');
+      this.eliminate(def, hero);
+      this.checkMatchEnd();
+      return;
+    }
+    const proxy = this.heroProxy(def, hero);
+    // §10 audit: a rival already trading blows is on guard — vanishing mid-fight repositions you, but the next
+    // blow is no guaranteed ambush (shroud → ambush → shroud won 4 duels in 5). Ambushes still open fights.
+    const onGuard = def.pvpHitTurn !== undefined && this.state.turnId - def.pvpHitTurn <= PVP_GUARD_TURNS;
+    const surprise = !onGuard && (!proxy.alerted || hasStatus(hero.statuses, 'invisibility'));
+    const outcome = resolveHeroAttack(hero, proxy, this.rng, { surprise });
+    const flank = this.getAliveHeroes().some(
+      (h) => h.id !== hero.id && !hostile(this.state, hero, h) && h.id !== def.id && chebyshev(h.x, h.y, def.x, def.y) <= 1
+    );
+    const dmg = outcome.hit && flank ? Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.2)) : outcome.damage;
+    this.events.emit({
+      type: 'attack',
+      attackerId: hero.id,
+      defenderId: def.id,
+      damage: dmg,
+      hit: outcome.hit,
+      surprise: outcome.surprise,
+      crit: outcome.crit || flank,
+      x: def.x,
+      y: def.y,
+    });
+    if (!outcome.hit) {
+      this.addLog(`${def.playerName} evades ${hero.playerName}'s blow.`, 'info');
+      return;
+    }
+    if (outcome.vampiricHeal) hero.hp = Math.min(hero.maxHp, hero.hp + Math.min(4, outcome.vampiricHeal));
+    const tags = [outcome.surprise ? 'ambush!' : '', flank ? 'flank +20%' : ''].filter(Boolean).join(', ');
+    this.pvpDamage(hero, def, dmg, true, (landed) =>
+      this.addLog(`⚔️ ${hero.playerName} hits ${def.playerName} for ${landed}${tags ? ` (${tags})` : ''}.`, 'combat')
+    );
+  }
+
+  /** Shove a rival a tile (kick, blast wave): into a wall hurts, into lava burns, into a chasm is a bad fall. */
+  private kickHero(hero: CoopHero, def: CoopHero, dx: number, dy: number, how = 'kick'): void {
+    const floor = this.getFloor();
+    const tx = def.x + dx;
+    const ty = def.y + dy;
+    const dest = getTile(floor, tx, ty);
+    const slam = 3;
+    if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || this.getEnemyAt(tx, ty) || this.getHeroAt(tx, ty)) {
+      this.addLog(`${hero.playerName}'s ${how} slams ${def.playerName} into the wall!`, 'combat');
+      this.pvpDamage(hero, def, slam, false);
+      return;
+    }
+    const fx = def.x;
+    const fy = def.y;
+    if (dest.type === TileType.Chasm) {
+      // a fall: hurt, dazed for a turn, and back up on the nearest safe edge (no floor below an arena)
+      this.addLog(`🕳️ ${hero.playerName}'s ${how} sends ${def.playerName} over the edge!`, 'danger');
+      this.pvpDamage(hero, def, Math.round(def.maxHp * 0.35) + 2, false);
+      const back = this.pickPartySpawnTiles(floor, fx, fy, 1)[0];
+      if (back && !def.dead) {
+        def.x = back.x;
+        def.y = back.y;
+        this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: def.x, toY: def.y });
+      }
+      return;
+    }
+    def.x = tx;
+    def.y = ty;
+    def.readyForStairs = false;
+    this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: tx, toY: ty });
+    if (dest.type === TileType.Lava) {
+      applyStatus(def.statuses, 'burning', 3, 2, 'lava');
+      this.addLog(`🔥 ${hero.playerName}'s ${how} shoves ${def.playerName} into the lava!`, 'danger');
+      this.pvpDamage(hero, def, slam * 2, false);
+    } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
+      this.addLog(`${hero.playerName}'s ${how} shoves ${def.playerName} onto a trap!`, 'combat');
+      triggerTrap(floor, tx, ty, { isHero: true }, def, this.rng, this.events, this.makeEnvCb(def));
+    } else {
+      this.addLog(`${hero.playerName}'s ${how} knocks ${def.playerName} back.`, 'combat');
+    }
+  }
+
+  /**
+   * No permanent lockdown in a competitive match: a paralysis or root on a hero lasts at most one turn, and then the
+   * hero shrugs off any new one for PVP_CC_IMMUNITY turns.
+   */
+  private clampCrowdControl(h: CoopHero): void {
+    for (const kind of ['paralysis', 'rooted'] as const) {
+      const st = h.statuses.find((x) => x.kind === kind) as (StatusEffectLike & { clamped?: boolean }) | undefined;
+      if (!st || st.clamped) continue;
+      if ((h.ccImmuneUntil ?? -1) >= this.state.turnId) {
+        removeStatus(h.statuses, kind);
+        continue;
+      }
+      st.duration = Math.min(st.duration, 1);
+      st.clamped = true;
+      h.ccImmuneUntil = this.state.turnId + 1 + PVP_CC_IMMUNITY;
+    }
+  }
+
+  /** Out of the match: spectating from now on. Relics they carried fall where they stood. */
+  private eliminate(h: CoopHero, by: CoopHero | null): void {
+    const m = this.state.match;
+    if (!m || h.eliminated) return;
+    if (m.mode === 'relic_rush') h.respawnAt = Math.floor(this.state.time) + RELIC_RESPAWN_TURNS;
+    h.eliminated = true;
+    h.dead = true;
+    h.downed = false;
+    h.eliminatedTurn = this.state.turnId;
+    this.scheduler.remove(h.id);
+    const st = (m.stats[h.id] ??= emptyStats());
+    st.survivedTurns = this.state.turnId;
+    if (by && hostile(this.state, by, h)) {
+      stat(this.state, by.id, 'rivalsDefeated');
+      this.addLog(`☠️ ${h.playerName} was defeated by ${by.playerName}.`, 'danger');
+    }
+    for (const r of m.relics) {
+      if (r.carrierId === h.id) {
+        r.carrierId = undefined;
+        r.x = h.x;
+        r.y = h.y;
+        r.depth = this.state.currentDepth;
+        this.addLog(`💎 ${r.name} falls from ${h.playerName}'s grip.`, 'loot');
+      }
+    }
+    h.relics = [];
+    for (const t of m.mode === 'relic_rush' ? [] : m.teams) {
+      const here = teamMembers(this.state, t.id);
+      if (t.outTurn === null && here.length > 0 && !teamStanding(this.state, t.id) && !here.some((x) => x.downed)) {
+        t.outTurn = this.state.turnId;
+        m.outOrder.push(t.id);
+      }
+    }
+  }
+
+  /**
+   * Decide the match once (guarded by match.winnerTeam): the last team standing wins; at the turn limit, the most
+   * points (rivals defeated, health left). A downed team with nobody standing to revive it is out.
+   */
+  private checkMatchEnd(): void {
+    const m = this.state.match;
+    if (!m || m.winnerTeam !== null || this.state.status !== 'playing') return;
+    // downed heroes with no standing teammate cannot be saved: they fall
+    for (const t of m.teams) {
+      if (teamStanding(this.state, t.id)) continue;
+      for (const h of teamMembers(this.state, t.id)) {
+        if (h.downed) {
+          h.downed = false;
+          h.dead = true;
+          this.eliminate(h, null);
+        }
+      }
+    }
+    for (const t of m.mode === 'relic_rush' ? [] : m.teams) {
+      // (a team with nobody on this floor is not out — the Hollow Hunt spreads teams over floor engines)
+      if (t.outTurn === null && teamMembers(this.state, t.id).length > 0 && !teamStanding(this.state, t.id)) {
+        t.outTurn = this.state.turnId;
+        m.outOrder.push(t.id);
+      }
+    }
+    if (m.mode === 'hollow_hunt') return; // HuntEngine settles the hunt across floors
+    if (m.mode === 'relic_rush') {
+      // every relic carried out: nothing left to fight over
+      if (m.relics.length && m.relics.every((r) => r.extracted)) return this.endRelicRush('Every relic has been carried out.');
+      if (m.turnLimit > 0 && this.state.turnId >= m.turnLimit) return this.endRelicRush('Time! The gates seal.');
+      return;
+    }
+    const standing = m.teams.filter((t) => t.outTurn === null);
+    if (isPvp(this.state) && (m.mode === 'crucible' || m.mode === 'last_flame')) {
+      if (standing.length === 1) return this.endMatch(standing[0].id, `${this.teamLabel(standing[0].id)} is the last standing.`);
+      if (standing.length === 0) return this.endMatch(-1, 'Everyone fell at once — a draw.');
+    }
+    if (m.turnLimit > 0 && this.state.turnId >= m.turnLimit) {
+      const scored = m.teams.map((t) => ({ t, pts: this.teamPoints(t.id) })).sort((a, b) => b.pts - a.pts);
+      const top = scored[0];
+      const tie = scored.length > 1 && scored[1].pts === top.pts;
+      return this.endMatch(tie ? -1 : top.t.id, tie ? 'Time! Dead even — a draw.' : `Time! ${this.teamLabel(top.t.id)} leads on points.`);
+    }
+  }
+
+  /** Relic Rush: the team that carried out the most value wins; a tie goes to more relics out, then it is a draw. */
+  private endRelicRush(why: string): void {
+    const m = this.state.match!;
+    const out = (t: number) => m.relics.filter((r) => r.extracted && r.extractedBy === t);
+    const ranked = [...m.teams].sort((a, b) => b.score - a.score || out(b.id).length - out(a.id).length);
+    const [a, b] = ranked;
+    if (b && a.score === b.score && out(a.id).length === out(b.id).length) {
+      return this.endMatch(-1, `${why} Level on treasure (${a.score}) — a draw.`);
+    }
+    if (a.score === 0) return this.endMatch(-1, `${why} Nobody carried a relic out — a draw.`);
+    this.endMatch(a.id, `${why} ${this.teamLabel(a.id)} carried out the most treasure (${a.score}).`);
+  }
+
+  /** Relic Rush: what a hero carries (relics), and its total value. */
+  private carriedValue(heroId: string): number {
+    return (this.state.match?.relics ?? []).filter((r) => r.carrierId === heroId).reduce((s, r) => s + r.value, 0);
+  }
+
+  /** Relic Rush: a step onto a relic picks it up; onto an open gate, carries everything out. */
+  private relicStep(hero: CoopHero): void {
+    const m = this.state.match;
+    if (!m || m.winnerTeam !== null || hero.dead || hero.downed) return;
+    const depth = this.state.currentDepth;
+    const team = teamOf(hero);
+    for (const r of m.relics) {
+      if (r.extracted || r.carrierId || r.depth !== depth || r.x !== hero.x || r.y !== hero.y) continue;
+      r.carrierId = hero.id;
+      hero.relics = [...(hero.relics ?? []), r.id];
+      const st = (m.stats[hero.id] ??= emptyStats());
+      st.relicsFound++;
+      const glowing = this.carriedValue(hero.id) >= RELIC_GLOW_VALUE;
+      if (r.ultimate) {
+        m.crown = 'carried';
+        if (m.extracts.some((g) => !g.open)) {
+          for (const g of m.extracts) g.open = true;
+          this.addLog(`👑 ${hero.playerName} lifts the ${r.name}! It blazes for all to see — and the escape gates grind open.`, 'boss');
+        } else this.addLog(`👑 ${hero.playerName} takes up the ${r.name}!`, 'boss');
+        continue;
+      }
+      if (glowing) {
+        // a big prize lights its bearer up for everyone — that is public by design
+        this.addLog(`✨ ${hero.playerName} lifts the ${r.name} (${r.value}) — it blazes; every team can see them now!`, 'loot');
+      } else {
+        this.logScope = this.watchersOf(hero);
+        this.addLog(`💎 ${hero.playerName} picks up an ${r.name} (${r.value}).`, 'loot');
+        this.logScope = null;
+      }
+    }
+    const gate = m.extracts.find((g) => g.depth === depth && g.x === hero.x && g.y === hero.y);
+    const carried = m.relics.filter((r) => r.carrierId === hero.id);
+    if (!gate || !carried.length) return;
+    if (!gate.open) {
+      this.logScope = [team];
+      this.addLog(m.mode === 'hollow_hunt' ? '🚪 The gate stays sealed until the crown is lifted.' : `🚪 The gate is still sealed — it opens on turn ${GATE_OPEN_TURN}.`, 'info');
+      this.logScope = null;
+      return;
+    }
+    if (m.mode === 'hollow_hunt') {
+      const crown = carried.find((r) => r.ultimate);
+      if (!crown) return;
+      crown.extracted = true;
+      crown.extractedBy = team;
+      crown.carrierId = undefined;
+      hero.relics = [];
+      m.crown = 'out';
+      const st = (m.stats[hero.id] ??= emptyStats());
+      st.relicValueExtracted += crown.value;
+      st.objectives += 3;
+      const t = m.teams.find((x) => x.id === team);
+      if (t) t.score += 1000;
+      this.endMatch(team, `${this.teamLabel(team)} escaped with the ${crown.name}!`);
+      return;
+    }
+    const value = carried.reduce((s, r) => s + r.value, 0);
+    for (const r of carried) {
+      r.extracted = true;
+      r.extractedBy = team;
+      r.carrierId = undefined;
+      r.x = gate.x;
+      r.y = gate.y;
+    }
+    hero.relics = [];
+    const t = m.teams.find((x) => x.id === team);
+    if (t) t.score += value;
+    const st = (m.stats[hero.id] ??= emptyStats());
+    st.relicValueExtracted += value;
+    st.objectives += carried.length;
+    this.addLog(`💎 ${hero.playerName} carries out ${carried.length} relic${carried.length > 1 ? 's' : ''} (+${value}) — ${this.teamLabel(team)}: ${t?.score ?? value}.`, 'boss');
+    this.recomputeAllFOV();
+    this.checkMatchEnd();
+  }
+
+  /** Relic Rush, once per world turn: gates open, the fallen walk back in, idlers at a gate burn, the dark sends waves. */
+  private tickRelicRush(worldTurn: number): void {
+    const m = this.state.match!;
+    const floor = this.getFloor();
+    if (worldTurn >= GATE_OPEN_TURN && m.extracts.some((g) => !g.open)) {
+      for (const g of m.extracts) g.open = true;
+      this.addLog('🚪 The extraction gates grind open — carry your relics out!', 'boss');
+    }
+    // the fallen return at their team's start, empty-handed
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (!h?.eliminated || h.respawnAt === undefined || worldTurn < h.respawnAt) continue;
+      const sp = m.spawns?.[teamOf(h)] ?? floor.entrance;
+      const spot = this.pickPartySpawnTiles(floor, sp.x, sp.y, 1)[0] ?? sp;
+      h.x = spot.x;
+      h.y = spot.y;
+      h.dead = false;
+      h.downed = false;
+      h.eliminated = false;
+      h.respawnAt = undefined;
+      h.hp = Math.ceil(h.maxHp * 0.6);
+      h.statuses = [];
+      h.bleedoutTurns = 0;
+      this.scheduler.add(h.id, this.state.time);
+      this.lastActAt.set(h.id, Date.now());
+      this.logScope = [teamOf(h)];
+      this.addLog(`🕯️ ${h.playerName} stumbles back in at your start.`, 'positive');
+      this.logScope = null;
+    }
+    // gate wards: no camping an exit empty-handed
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (!h || h.dead || h.downed) continue;
+      const atGate = m.extracts.some((g) => g.open && g.depth === this.state.currentDepth && chebyshev(g.x, g.y, h.x, h.y) <= 1);
+      const n = atGate && this.carriedValue(h.id) === 0 ? (this.gateLinger.get(h.id) ?? 0) + 1 : 0;
+      this.gateLinger.set(h.id, n);
+      if (n === GATE_LINGER_TURNS - 1) {
+        this.logScope = [teamOf(h)];
+        this.addLog(`⚠️ The gate's wards stir around ${h.playerName} — move on or be burned.`, 'danger');
+        this.logScope = null;
+      } else if (n >= GATE_LINGER_TURNS && h.hp > 1) {
+        // the wards sap but never kill: they are there to move campers on, not to finish fights
+        h.hp = Math.max(1, h.hp - 2);
+        this.events.emit({ type: 'damage', targetId: h.id, amount: 2, source: 'gate wards', x: h.x, y: h.y } as SimEvent);
+      }
+    }
+    // escalation: foes pour in from the dark, a little deadlier each time
+    if (worldTurn > 0 && worldTurn % RELIC_WAVE_EVERY === 0) {
+      m.waves = (m.waves ?? 0) + 1;
+      const tiers: EnemyKind[][] = [['rat', 'gnoll', 'crab'], ['gnoll', 'fetid_rat', 'slime'], ['skeleton', 'thief', 'gnoll'], ['skeleton', 'prison_guard', 'thief']];
+      const kinds = tiers[Math.min(tiers.length - 1, m.waves - 1)];
+      const heroesUp = this.getAliveHeroes();
+      const spots: { x: number; y: number }[] = [];
+      for (let y = 1; y < floor.height - 1; y++) {
+        for (let x = 1; x < floor.width - 1; x++) {
+          const t = floor.tiles[y * floor.width + x];
+          if (t.type !== TileType.Floor || t.roomId <= 0 || t.visible) continue;
+          if (heroesUp.some((h) => chebyshev(h.x, h.y, x, y) < 8)) continue;
+          if (Object.values(m.spawns ?? {}).some((s) => chebyshev(s.x, s.y, x, y) < 7)) continue;
+          if (floor.enemies.some((e) => e.x === x && e.y === y)) continue;
+          spots.push({ x, y });
+        }
+      }
+      const n = Math.min(spots.length, m.teams.length + m.waves);
+      for (let i = 0; i < n; i++) {
+        const at = spots.splice(this.rng.int(0, spots.length - 1), 1)[0];
+        const e = createEnemyFromTemplate(kinds[this.rng.int(0, kinds.length - 1)], this.allocId(), at.x, at.y, this.state.settings.difficulty);
+        e.aiState = 'hunting';
+        floor.enemies.push(e);
+        this.scheduler.add(e.id, this.state.time + 0.5);
+      }
+      if (n) this.addLog(`🌒 The dark stirs — ${n} foes pour into the halls (wave ${m.waves}).`, 'danger');
+    }
+  }
+
+  /**
+   * The Last Flame (spec §5): warnings, then the ring shrinks; what the dark takes (items, chests) is gone, foes
+   * born of it come in at its edge, a little deadlier each step; anyone standing in it is bitten, more each turn.
+   */
+  private tickLastFlame(worldTurn: number): void {
+    const m = this.state.match!;
+    const fl = m.flame!;
+    const floor = this.getFloor();
+    const dist = floor.flameDist;
+    if (!dist) return;
+    const W = floor.width;
+    if (fl.warnAt !== null && worldTurn >= fl.warnAt && fl.step < fl.radii.length) {
+      const to = fl.radii[fl.step];
+      const w = warnTurns(fl.radius, to);
+      fl.next = to;
+      fl.shrinkAt = worldTurn + w;
+      fl.warnAt = null;
+      this.addLog(
+        to < 0
+          ? `🕯️ The last flame gutters — in ${w} turns it goes out, and the dark takes everything. Finish it!`
+          : to <= FLAME_MIN_RADIUS
+            ? `⚠️ The dark closes on the hearth: in ${w} turns only ${to <= 0 ? 'the hearth itself' : 'the hearth room'} stays lit.`
+            : `⚠️ The dark is coming: in ${w} turns the outer halls go dark (red on your map). Head for the hearth!`,
+        'danger'
+      );
+    }
+    if (fl.shrinkAt !== null && worldTurn >= fl.shrinkAt && fl.next !== null) {
+      fl.radius = fl.next;
+      fl.step++;
+      fl.next = null;
+      fl.shrinkAt = null;
+      fl.warnAt = fl.step < fl.radii.length ? worldTurn + (fl.radius > FLAME_MIN_RADIUS ? FLAME_HOLD : Math.ceil(FLAME_HOLD / 2)) : null;
+      const dark = (x: number, y: number) => !inLight(fl, dist[y * W + x]);
+      // what the dark takes is gone: the light is where the supplies are
+      const lostItems = floor.groundItems.filter((g) => dark(g.x, g.y)).length + floor.chests.filter((c) => dark(c.x, c.y)).length;
+      floor.groundItems = floor.groundItems.filter((g) => !dark(g.x, g.y));
+      floor.chests = floor.chests.filter((c) => !dark(c.x, c.y));
+      // the dark's own come in at its edge, deadlier each step
+      let born = 0;
+      if (fl.radius >= 2) {
+        const tiers: EnemyKind[][] = [['rat', 'gnoll', 'crab'], ['gnoll', 'fetid_rat', 'slime'], ['skeleton', 'thief', 'gnoll'], ['skeleton', 'prison_guard', 'thief']];
+        const kinds = tiers[Math.min(tiers.length - 1, Math.floor(fl.step / 2))];
+        const heroesUp = this.getAliveHeroes();
+        const spots: { x: number; y: number }[] = [];
+        for (let i = 0; i < dist.length; i++) {
+          const d = dist[i];
+          if (d < fl.radius - 3 || d > fl.radius || floor.tiles[i].type !== TileType.Floor || floor.tiles[i].visible) continue;
+          const x = i % W;
+          const y = (i - x) / W;
+          if (heroesUp.some((h) => chebyshev(h.x, h.y, x, y) < 5) || floor.enemies.some((e) => e.x === x && e.y === y)) continue;
+          spots.push({ x, y });
+        }
+        const n = Math.min(spots.length, m.teams.filter((t) => t.outTurn === null).length + Math.floor(fl.step / 2));
+        for (let i = 0; i < n; i++) {
+          const at = spots.splice(this.rng.int(0, spots.length - 1), 1)[0];
+          const e = createEnemyFromTemplate(kinds[this.rng.int(0, kinds.length - 1)], this.allocId(), at.x, at.y, this.state.settings.difficulty);
+          e.aiState = 'hunting';
+          floor.enemies.push(e);
+          this.scheduler.add(e.id, this.state.time + 0.5);
+          born++;
+        }
+      }
+      this.addLog(
+        fl.radius < 0
+          ? '🌑 The last flame goes out. Only the strongest will see it lit again.'
+          : `🌑 The dark swallows the outer halls${lostItems ? ` and ${lostItems} cache${lostItems === 1 ? '' : 's'} with them` : ''}${born ? `; ${born} things crawl out of it` : ''}.`,
+        'danger'
+      );
+    }
+    // the bite of the dark
+    for (const id of this.state.heroOrder) {
+      const h = this.state.heroes[id];
+      if (!h || h.dead || h.downed) continue;
+      if (inLight(fl, dist[h.y * W + h.x])) {
+        h.darkTurns = 0;
+        continue;
+      }
+      h.darkTurns = (h.darkTurns ?? 0) + 1;
+      if (h.darkTurns === 1 && fl.radius >= 0) {
+        this.logScope = [teamOf(h)];
+        this.addLog(`🌑 The dark bites ${h.playerName} — get back into the light!`, 'danger');
+        this.logScope = null;
+      }
+      this.damageHero(h, darkBite(h.darkTurns), 'the dark');
+    }
+    this.checkMatchEnd();
+  }
+
+  /** Points for the turn-limit decision: rivals defeated (100 each) plus health still standing (percent). */
+  private teamPoints(team: number): number {
+    const m = this.state.match!;
+    let pts = 0;
+    for (const h of teamMembers(this.state, team)) {
+      pts += (m.stats[h.id]?.rivalsDefeated ?? 0) * 100;
+      if (!h.dead) pts += Math.round((Math.max(0, h.hp) / h.maxHp) * 100);
+    }
+    return pts;
+  }
+
+  private teamLabel(team: number): string {
+    const m = this.state.match;
+    const t = m?.teams.find((x) => x.id === team);
+    if (t?.name) return `Team ${t.name}`;
+    const members = teamMembers(this.state, team).map((h) => h.playerName);
+    return members.join(' & ') || `Team ${team + 1}`;
+  }
+
+  private endMatch(winner: number, reason: string): void {
+    const m = this.state.match!;
+    if (m.winnerTeam !== null) return;
+    m.winnerTeam = winner;
+    m.endedTurn = this.state.turnId;
+    m.endReason = reason;
+    // (Relic Rush keeps its score: the treasure carried out)
+    if (m.mode !== 'relic_rush') for (const t of m.teams) t.score = this.teamPoints(t.id);
+    for (const h of Object.values(this.state.heroes)) {
+      const st = (m.stats[h.id] ??= emptyStats());
+      if (!h.eliminated) st.survivedTurns = this.state.turnId;
+    }
+    this.state.status = 'victory';
+    this.state.intents = {};
+    this.state.combatDeadline = null;
+    this.state.turnMode = 'exploration';
+    this.logScope = null;
+    this.addLog(`🏆 ${reason}`, 'boss');
+  }
+
   private damageHero(hero: CoopHero, amount: number, source: string): void {
     if (amount <= 0 || hero.dead || hero.downed) return;
+    if (this.state.match) {
+      if (this.state.match.winnerTeam !== null) return;
+      if (source !== 'the dark') stat(this.state, hero.id, 'damageTaken', Math.min(amount, hero.hp));
+      if (this.pvpAttacker) {
+        stat(this.state, hero.id, 'damageFromRivals', Math.min(amount, hero.hp));
+        stat(this.state, this.pvpAttacker.id, 'damageToRivals', Math.min(amount, hero.hp));
+      }
+    }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444' });
@@ -2893,7 +4081,12 @@ export class CoopEngine {
       const downs = (hero.downsThisFloor ?? 0) + 1;
       const bleed = bleedoutFor(downs);
       credit(this.state, hero.id, 'timesDowned');
-      if (this.state.settings.hardcore || this.state.heroOrder.length === 1 || bleed === 0) {
+      // competitive: you go down only if the mode allows revives and a teammate is still standing to reach you
+      const compOut =
+        Boolean(this.state.match) &&
+        (this.state.settings.comp?.revive !== 'downed' ||
+          !this.getAliveHeroes().some((h) => h.id !== hero.id && teamOf(h) === teamOf(hero)));
+      if (this.state.settings.hardcore || this.state.heroOrder.length === 1 || bleed === 0 || compOut) {
         hero.dead = true;
         hero.downsThisFloor = downs;
         this.scheduler.remove(hero.id);
@@ -2914,8 +4107,11 @@ export class CoopEngine {
         this.alert('downed', `${hero.playerName} is down — ${bleed} turns to reach them`, hero.x, hero.y, hero.id);
       }
 
-      // Check party wipe
-      if (this.getAliveHeroes().length === 0) {
+      if (this.state.match) {
+        if (hero.dead) this.eliminate(hero, this.pvpAttacker);
+        this.checkMatchEnd();
+      } else if (this.getAliveHeroes().length === 0) {
+        // Check party wipe
         this.state.status = 'dead';
         this.state.causeOfDeath = `Party defeated by ${source} on Floor ${this.state.currentDepth}`;
         this.addLog('💀 The entire party has fallen...', 'danger');
@@ -2929,7 +4125,13 @@ export class CoopEngine {
     if (alive.length === 0) return;
 
     let targetTime: number;
-    if (this.state.turnMode === 'exploration') {
+    if (this.state.turnMode === 'exploration' && this.state.match) {
+      // Phase 6: no hero is dragged forward (that would rob an idle rival of turns); the world keeps to the slowest
+      // hero, and fair pacing stops anyone running more than PACE_SLACK turns ahead
+      let minHeroTime = Infinity;
+      for (const h of alive) minHeroTime = Math.min(minHeroTime, this.scheduler.getNextTime(h.id));
+      targetTime = minHeroTime;
+    } else if (this.state.turnMode === 'exploration') {
       // Single authoritative world clock in exploration: advance by step cost and sync idle heroes
       // so an idle teammate never freezes enemy/environment time or causes a combat-entry burst!
       const step = Math.max(0.5, Math.min(2, opts.worldStep ?? 1));
@@ -2989,6 +4191,8 @@ export class CoopEngine {
 
   private tickPartyAndEnvironment(worldTurn: number, actingHeroIds?: Set<string>): void {
     const floor = this.getFloor();
+    if (this.state.match?.mode === 'relic_rush' && this.state.match.winnerTeam === null) this.tickRelicRush(worldTurn);
+    if (this.state.match?.flame && this.state.match.winnerTeam === null) this.tickLastFlame(worldTurn);
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
       if (!h || h.dead) continue;
@@ -3002,7 +4206,10 @@ export class CoopEngine {
           h.downed = false;
           h.dead = true;
           this.addLog(`💀 ${h.playerName} bled out...`, 'danger');
-          if (this.getAliveHeroes().length === 0) {
+          if (this.state.match) {
+            this.eliminate(h, null);
+            this.checkMatchEnd();
+          } else if (this.getAliveHeroes().length === 0) {
             this.state.status = 'dead';
             this.state.causeOfDeath = `Party fell on Floor ${this.state.currentDepth}`;
           }
@@ -3031,7 +4238,8 @@ export class CoopEngine {
       // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
         h.shieldRegenAccum++;
-        if (h.shieldRegenAccum >= 12) {
+        // §10 audit: the Vanguard's defensive identity barely registered in a duel at 1 per 12 turns
+        if (h.shieldRegenAccum >= (isPvp(this.state) ? PVP_SEAL_REGEN : 12)) {
           h.shieldRegenAccum = 0;
           h.shield = Math.min(h.maxShield, h.shield + 1);
         }
@@ -3103,6 +4311,7 @@ export class CoopEngine {
 
   private pickupItemsAt(hero: CoopHero, x: number, y: number): void {
     const floor = this.getFloor();
+    if (this.state.match?.mode === 'relic_rush' || this.state.match?.mode === 'hollow_hunt') this.relicStep(hero);
     this.collectShard(hero, x, y);
     const rem = [];
     for (const gi of floor.groundItems) {
@@ -3160,7 +4369,7 @@ export class CoopEngine {
   private vanguardGuard(target: CoopHero, attacker: Enemy, amount: number): number {
     if (amount <= 1 || chebyshev(attacker.x, attacker.y, target.x, target.y) > 1) return amount;
     const guardian = this.getAliveHeroes().find(
-      (h) => h.id !== target.id && roleOf(h) === 'vanguard' && chebyshev(h.x, h.y, target.x, target.y) <= 1
+      (h) => h.id !== target.id && !hostile(this.state, h, target) && roleOf(h) === 'vanguard' && chebyshev(h.x, h.y, target.x, target.y) <= 1
     );
     if (!guardian) return amount;
     const reduced = Math.max(1, Math.round(amount * 0.75));
@@ -3223,8 +4432,8 @@ export class CoopEngine {
       rng: this.rng,
       events: this.events,
       log: (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone),
-      enemyAt: (x, y) => this.getEnemyAt(x, y),
-      hit: (target, n) => this.damageEnemy(target, this.guard(hero, target, n), hero, true),
+      enemyAt: (x, y) => this.targetAt(x, y, hero),
+      hit: (target, n) => this.strikeTarget(hero, target, n, true),
     };
   }
 
@@ -3474,6 +4683,15 @@ export class CoopEngine {
   }
 
   private syncMeta(): void {
+    if (this.state.match) {
+      this.checkMatchEnd();
+      // (the Hollow Hunt counts teams across all its floors — HuntEngine does that)
+      for (const t of this.state.match.mode === 'hollow_hunt' ? [] : this.state.match.teams) {
+        const members = teamMembers(this.state, t.id);
+        t.size = members.length;
+        t.standing = members.filter((h) => !h.dead && !h.eliminated).length;
+      }
+    }
     this.tickOrders();
     this.state.rngState = this.rng.getState();
     this.state.scheduler = this.scheduler.exportState();
@@ -3490,4 +4708,29 @@ export class CoopEngine {
       this.state.sharedGold * 2 +
       (this.state.status === 'victory' ? 2000 : 0);
   }
+}
+
+type StatusEffectLike = { kind: string; duration: number };
+
+/**
+ * The Crucible's starting kit: everyone at level 4 with the class's own gear, a healing draught and (with the
+ * 'even' rule) the same leather armour, so a duel tests play rather than what was found on the way.
+ */
+function applyArenaKit(h: CoopHero, kit: 'class' | 'even', allocId: () => string): void {
+  const levels = 3;
+  h.level += levels;
+  h.maxHp += 5 * levels;
+  h.hp = h.maxHp;
+  h.attackSkill += levels;
+  h.defenseSkill += levels;
+  h.expToNext = 5 + h.level * 5;
+  if (kit === 'even') {
+    const seal = Boolean(h.equipment.armor?.hasSeal);
+    h.equipment.armor = createItemFromTemplate('leather_armor', allocId(), { identified: true, hasSeal: seal });
+  }
+  // comparable resources (§9): everyone enters with two healing draughts, whatever their class starts with
+  const draughts = h.inventory.filter((i) => i.templateId === 'potion_healing').reduce((n, i) => n + (i.quantity ?? 1), 0);
+  for (let i = draughts; i < 2; i++) h.inventory.push(createItemFromTemplate('potion_healing', allocId(), { identified: true }));
+  // the arena is lit and short: nobody arrives hungry
+  h.hunger = 0;
 }

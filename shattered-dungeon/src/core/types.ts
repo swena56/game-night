@@ -505,6 +505,8 @@ export interface DungeonFloor {
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
+  /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
+  flameDist?: number[];
 }
 
 export interface SconceData {
@@ -589,6 +591,8 @@ export interface LogEntry {
   turn: number;
   text: string;
   tone: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system';
+  /** Phase 6: competitive matches — only these teams may read the line (absent = everyone). */
+  teams?: number[];
 }
 
 export type ChallengeId = 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';

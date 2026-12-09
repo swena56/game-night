@@ -158,6 +158,11 @@ export class CoopClient {
     this.socket?.emit('update_settings', partial);
   }
 
+  /** Phase 6: choose a team in a competitive lobby (the host may move anyone, bots included). */
+  public setTeam(team: number | null, playerId?: string): void {
+    this.socket?.emit('set_team', { team, playerId });
+  }
+
   public selectHero(heroClass: HeroClass): void {
     this.socket?.emit('select_hero', heroClass);
   }
@@ -180,10 +185,12 @@ export class CoopClient {
     difficulty: 'normal' | 'hard';
     maxDepth: number;
     bossRush?: boolean;
-    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
+    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean; team?: number }[];
     myPlayerId: string;
     myName: string;
     spectator?: boolean;
+    mode?: string;
+    comp?: Record<string, unknown>;
   }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });

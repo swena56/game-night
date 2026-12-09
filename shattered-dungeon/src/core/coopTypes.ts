@@ -14,6 +14,8 @@ export type PingKind = 'danger' | 'loot' | 'gather' | 'help';
 
 export interface CoopRoomSettings {
   seed: string;
+  /** Race to the Depths: every copy of the dungeon is scaled for this party size, so all teams face the same one. */
+  scaleParty?: number;
   difficulty: 'normal' | 'hard';
   maxPlayers: number;       // 1..4
   maxDepth: number;         // 5 (Sewer campaign) or 25 (Full campaign)
@@ -24,6 +26,36 @@ export interface CoopRoomSettings {
   roomName: string;
   /** Boss Rush for the party (#2589 item 6): the five bosses back to back, everyone drafts 1 of 3 before each. */
   bossRush?: boolean;
+  /** Phase 6: game mode. Absent or 'coop' = the cooperative expedition (the default). */
+  mode?: GameMode;
+  /** Phase 6: competitive rules (ignored in co-op). */
+  comp?: CompSettings;
+}
+
+/** Phase 6 game modes. */
+export type GameMode = 'coop' | 'crucible' | 'race' | 'relic_rush' | 'hollow_hunt' | 'last_flame';
+
+export type BotSkill = 'novice' | 'skilled' | 'veteran';
+
+export interface CompSettings {
+  /** Team layout: 'ffa' = everyone for themselves; 'teams' = split into `teamCount` teams in roster order. */
+  layout: 'ffa' | 'teams';
+  teamCount: number;
+  /** Teammates can be hurt by your area effects (bolts that arc, piercing beams, fire you start). */
+  friendlyFire: boolean;
+  botSkill: BotSkill;
+  /** Turns before the match is decided on points (0 = no limit). */
+  matchTurns: number;
+  /** Hollow Hunt / Race / Relic Rush: floors in the expedition (3-5). */
+  floors: number;
+  /** 'downed' = teammates may revive you; 'out' = eliminated at 0 HP. */
+  revive: 'downed' | 'out';
+  /** 'team' = spectators and the fallen see only their own team's view; 'open' = outsiders may see everything. */
+  spectate: 'team' | 'open';
+  /** Starting kit: 'class' = the class's start + a mode kit; 'even' = everyone the same weapon/armor tier. */
+  kit: 'class' | 'even';
+  /** Race to the Depths: 'first' = first party to clear wins; 'turns' = fewest turns to clear wins. */
+  raceWin?: 'first' | 'turns';
 }
 
 export type PlayerCommand =
@@ -65,7 +97,11 @@ export type PlayerCommand =
   /** Phase 5: withdraw the orders you gave. */
   | { type: 'cancel_orders' }
   /** Phase 5: change a bot's personality (any person in the party may). */
-  | { type: 'bot_personality'; botId: string; personality: BotPersonality };
+  | { type: 'bot_personality'; botId: string; personality: BotPersonality }
+  /** Phase 6: light or douse your torch (free action). */
+  | { type: 'torch'; lit: boolean }
+  /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
+  | { type: 'extract' };
 
 /** Phase 5 party orders. Bots weigh them as objectives, never as suicidal instructions. */
 export type PartyOrderKind =
@@ -207,6 +243,24 @@ export interface DiagnosticLogEntry {
 
 export interface CoopHero extends Hero {
   playerId: string;
+  /** Phase 6: team number (0-based). Every hero is on team 0 in co-op. */
+  team?: number;
+  /** Phase 6: out of this match (spectating). */
+  eliminated?: boolean;
+  /** Phase 6: turn the hero was eliminated (placement and survival time). */
+  eliminatedTurn?: number;
+  /** Phase 6: carrying a relic (Hollow Hunt / Relic Rush): the relic ids. */
+  relics?: string[];
+  /** Phase 6: torch state — 'lit' shows you to rivals at range, 'doused' hides you but shortens your sight. */
+  torch?: 'lit' | 'doused';
+  /** Relic Rush: world turn this fallen hero walks back in at their team's start. */
+  respawnAt?: number;
+  /** The Last Flame: turns in a row this hero has stood in the dark. */
+  darkTurns?: number;
+  /** Phase 6: last turn this hero struck or was struck by a rival (for crowd-control immunity, retreat AI). */
+  pvpHitTurn?: number;
+  /** Phase 6: paralysis/rooted immunity until this turn (no permanent lockdown). */
+  ccImmuneUntil?: number;
   playerName: string;
   color: string;
   downed: boolean;
@@ -304,6 +358,113 @@ export interface CoopGameState {
   nextAlertId?: number;
   /** Phase 5 stalemate breaker: visible foes that ignored the party for many still rounds (no longer hold combat). */
   standoffIds?: string[];
+  /** Phase 6: competitive match state (absent in co-op). */
+  match?: MatchState;
+  /** Race to the Depths (server-side and saves only): each team's own copy of the dungeon. Never sent to a client. */
+  raceLanes?: CoopGameState[];
+  /** The Hollow Hunt (server-side and saves only): one engine state per occupied floor. Never sent to a client. */
+  huntDepths?: CoopGameState[];
+}
+
+export interface TeamInfo {
+  id: number;
+  name: string;
+  color: string;
+  score: number;
+  /** Turn the last member fell (null while anyone stands). */
+  outTurn: number | null;
+  /** Members still standing (public: every team knows how many rivals remain). */
+  standing?: number;
+  size?: number;
+  /** Race to the Depths: deepest floor reached and the turn it was reached on. */
+  depth?: number;
+  depthTurn?: number;
+  extracted?: boolean;
+  /** Race to the Depths: where the party stands in its own copy of the dungeon (public). */
+  raceStatus?: 'delving' | 'cleared' | 'fallen' | 'timeout';
+  /** Turns the party took (its own copy's clock). */
+  turns?: number;
+  /** Wall-clock order of finishing (1 = first). */
+  finishOrder?: number;
+  /** Bosses defeated so far. */
+  bosses?: number;
+}
+
+export interface CompHeroStats {
+  rivalsDefeated: number;
+  monstersDefeated: number;
+  damageToRivals: number;
+  damageFromRivals: number;
+  damageTaken: number;
+  healing: number;
+  /** Teammates got back on their feet (revives). */
+  rescues: number;
+  relicsFound: number;
+  relicValueExtracted: number;
+  objectives: number;
+  survivedTurns: number;
+}
+
+export interface RelicData {
+  id: string;
+  name: string;
+  value: number;
+  /** On the ground (x, y) or carried (carrierId). */
+  x: number;
+  y: number;
+  carrierId?: string;
+  depth: number;
+  extracted?: boolean;
+  /** Team that carried it out. */
+  extractedBy?: number;
+  /** The Hollow Hunt's ultimate relic. */
+  ultimate?: boolean;
+}
+
+export interface MatchState {
+  mode: GameMode;
+  teams: TeamInfo[];
+  /** Set once (guarded): the winning team, -1 = draw. */
+  winnerTeam: number | null;
+  endedTurn: number | null;
+  endReason: string;
+  /** Team ids in elimination order (first out first). */
+  outOrder: number[];
+  stats: Record<string, CompHeroStats>;
+  /** Per team, per depth: tiles that team has explored (indices). Hidden from the other teams. */
+  explored: Record<number, Record<number, number[]>>;
+  relics: RelicData[];
+  /** Extraction tiles (Relic Rush / Hollow Hunt), per depth. */
+  extracts: { x: number; y: number; depth: number; open: boolean }[];
+  /** The Last Flame: tiles already swallowed by darkness, and tiles marked to go dark next (warning). */
+  darkness?: { dark: number[]; warn: number[]; nextTurn: number; stage: number; safeX: number; safeY: number };
+  /** Match turn limit (0 = none) and when the escalation began. */
+  turnLimit: number;
+  /** Rewards resolved (results reported upstream) exactly once. */
+  resolved: boolean;
+  /** Engine-side: which teams see each hero right now (stripped before sending to clients). */
+  seen?: Record<string, number[]>;
+  /** Arena name (The Crucible). */
+  arenaName?: string;
+  /** Relic Rush: each team's start (respawn point), by team id. */
+  spawns?: Record<number, { x: number; y: number }>;
+  /** The Hollow Hunt: the guardian holding the crown, and where the crown stands (public — it is announced). */
+  guardianId?: string;
+  crown?: 'guarded' | 'loose' | 'carried' | 'out';
+  /** The Hollow Hunt: floors of the expedition (the last holds the guardian). */
+  huntFloors?: number;
+  /** Relic Rush: how many relics the hunt began with (public). */
+  relicTotal?: number;
+  /** The Last Flame: the hearth and the safe ring (public — every step is announced). */
+  flame?: FlameState;
+  /** The Last Flame, per viewer only: the dark and the soon-dark tiles among those the viewer's team has explored. */
+  flameView?: { dark: number[]; warn: number[] };
+  /** Relic Rush: escalation waves so far, and the world turn of the last one. */
+  waves?: number;
+  /** Relic Rush: per team, where it last saw each relic (relic id → tile, or -1 once seen taken). Engine-side. */
+  relicMemory?: Record<number, Record<string, number>>;
+  /** Race to the Depths: every hero's name and team (public — the lobby showed them), for the scoreboard. */
+  roster?: { id: string; name: string; team: number }[];
 }
 
 export interface PartyObjective {
@@ -336,6 +497,8 @@ export interface LobbyPlayer {
   color: string;
   isBot?: boolean;
   personality?: BotPersonality;
+  /** Phase 6: chosen team in a competitive lobby (undefined = dealt automatically). */
+  team?: number;
 }
 
 export interface LobbyState {
@@ -361,4 +524,19 @@ export interface ServerStatePacket {
   stateRevision?: number;
   state: CoopGameState;
   events: SimEvent[];
+}
+
+/** The Last Flame's safe ring: tiles whose walk to the hearth is ≤ radius are lit. */
+export interface FlameState {
+  hx: number;
+  hy: number;
+  radius: number;
+  /** The radii still to come, in order, and how far through them we are. */
+  radii: number[];
+  step: number;
+  /** While a warning runs: the radius coming, and the world turn it arrives. */
+  next: number | null;
+  shrinkAt: number | null;
+  /** World turn the next warning sounds (null while one runs, or when the dark has taken everything). */
+  warnAt: number | null;
 }

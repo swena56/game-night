@@ -206,6 +206,13 @@ export class DungeonRenderer {
   private fxGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
   private coopGroup = new THREE.Group();
+  /** Phase 6 Relic Rush: relics on the ground and extraction gates (rebuilt with the overlay, spun in the loop). */
+  private matchGroup = new THREE.Group();
+  private matchSpin: THREE.Object3D[] = [];
+  /** The Last Flame: a shroud over the dark tiles and a pulsing red film over the soon-dark ones. */
+  private flameGroup = new THREE.Group();
+  private flameKey = '';
+  private flameWarn: THREE.InstancedMesh | null = null;
   private allyVisuals = new Map<string, ActorVisual>();
 
   // Instanced geometry for walls, floors, water & lava
@@ -544,7 +551,7 @@ export class DungeonRenderer {
     this.scene.add(this.glowPoints);
     this.resizeTorchPool(this.gfxQuality === 'low' ? 2 : this.gfxQuality === 'medium' ? 4 : 6);
 
-    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup);
+    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup, this.matchGroup, this.flameGroup);
     this.overlayGroup.add(this.telegraphGroup);
     this.overlayGroup.add(this.aimGroup);
 
@@ -971,7 +978,9 @@ export class DungeonRenderer {
     allies: CoopHero[],
     intents: Record<string, ActionIntent>,
     pings: MapPing[],
-    currentDepth: number
+    currentDepth: number,
+    /** Phase 6: the viewer's team in a competitive match (rivals get a red sigil and a crossed-swords plate). */
+    myTeam?: number
   ): void {
     // Sync teammate 3D models
     const activeIds = new Set<string>();
@@ -986,10 +995,11 @@ export class DungeonRenderer {
         this.allyVisuals.delete(ally.id);
         vis = undefined;
       }
+      const rival = myTeam !== undefined && (ally.team ?? 0) !== myTeam;
       if (!vis) {
         vis = createHeroModel(ally.heroClass);
         vis.kind = ally.heroClass;
-        const ring = sigilDecal('ally', new THREE.Color(ally.color), 0.48, 0.9);
+        const ring = sigilDecal('ally', new THREE.Color(rival ? '#ef4444' : ally.color), rival ? 0.56 : 0.48, 0.9);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.035;
         vis.root.add(ring);
@@ -999,7 +1009,7 @@ export class DungeonRenderer {
         c.width = 256;
         c.height = 64;
         const ctx = c.getContext('2d')!;
-        const name = ally.playerName.slice(0, 14);
+        const name = `${rival ? '⚔ ' : ''}${ally.playerName.slice(0, 14)}`;
         ctx.font = '600 24px Georgia, "Times New Roman", serif';
         const tw = Math.min(200, ctx.measureText(name).width);
         const w = tw + 46;
@@ -1008,7 +1018,7 @@ export class DungeonRenderer {
         ctx.beginPath();
         ctx.roundRect(x0, 14, w, 34, 8);
         ctx.fill();
-        ctx.fillStyle = ally.color;
+        ctx.fillStyle = rival ? '#ef4444' : ally.color;
         ctx.globalAlpha = 0.9;
         ctx.fillRect(x0 + 10, 44, w - 20, 2);
         ctx.beginPath();
@@ -1132,6 +1142,102 @@ export class DungeonRenderer {
       this.coopGroup.add(beacon);
     }
     this.snapAlliesOnNextOverlay = false;
+    this.poke();
+  }
+
+  /**
+   * Phase 6 Relic Rush markers: relics the team knows of (a gem, bigger and hotter the more it is worth) and the
+   * extraction gates (a ring of light — dim and red while sealed, teal once open).
+   */
+  public setMatchMarkers(markers: { kind: 'relic' | 'gate' | 'hearth'; x: number; y: number; value?: number; open?: boolean }[]): void {
+    this.clearGroup(this.matchGroup);
+    this.matchSpin = [];
+    for (const mk of markers) {
+      if (mk.kind === 'hearth') {
+        // the Last Flame's hearth: a tall warm column you can find from anywhere you can see
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.28, 0.9, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })
+        );
+        flame.position.set(mk.x, 0.55, mk.y);
+        flame.userData.baseY = 0.55;
+        this.matchGroup.add(flame);
+        this.matchSpin.push(flame);
+        const glow = new THREE.Mesh(
+          new THREE.CircleGeometry(1.1, 24),
+          new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0.3, depthWrite: false })
+        );
+        glow.rotation.x = -Math.PI / 2;
+        glow.position.set(mk.x, 0.03, mk.y);
+        this.matchGroup.add(glow);
+        continue;
+      }
+      if (mk.kind === 'relic') {
+        const v = mk.value ?? 1;
+        const size = v >= 10 ? 0.32 : v >= 6 ? 0.26 : v >= 3 ? 0.2 : 0.15;
+        const color = v >= 10 ? 0xfacc15 : v >= 6 ? 0xff6a3d : v >= 3 ? 0xffd166 : 0xc9b37e;
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(size, 0),
+          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: v >= 3 ? 0.9 : 0.55, roughness: 0.3, metalness: 0.6 })
+        );
+        gem.position.set(mk.x, 0.42, mk.y);
+        gem.userData.baseY = 0.42;
+        this.matchGroup.add(gem);
+        this.matchSpin.push(gem);
+        const glow = new THREE.Mesh(
+          new THREE.CircleGeometry(size * 2.2, 18),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false })
+        );
+        glow.rotation.x = -Math.PI / 2;
+        glow.position.set(mk.x, 0.03, mk.y);
+        this.matchGroup.add(glow);
+      } else {
+        const color = mk.open ? 0x2dd4bf : 0xb91c1c;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.32, 0.46, 24),
+          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(mk.x, 0.04, mk.y);
+        this.matchGroup.add(ring);
+        const column = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.3, 0.38, 1.8, 16, 1, true),
+          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: mk.open ? 0.22 : 0.1, depthWrite: false })
+        );
+        column.position.set(mk.x, 0.9, mk.y);
+        this.matchGroup.add(column);
+      }
+    }
+    this.poke();
+  }
+
+  /** The Last Flame: shroud the dark tiles, and lay a pulsing red film on those the dark takes next. */
+  public setFlameZones(width: number, dark: number[], warn: number[]): void {
+    let sum = 0;
+    for (const i of dark) sum = (sum + i * 31) % 1000003;
+    for (const i of warn) sum = (sum + i * 17) % 1000003;
+    const key = `${width}|${dark.length}|${warn.length}|${sum}`;
+    if (key === this.flameKey) return;
+    this.flameKey = key;
+    this.clearGroup(this.flameGroup);
+    this.flameWarn = null;
+    const layer = (cells: number[], color: number, opacity: number, y: number) => {
+      if (!cells.length) return null;
+      const geo = new THREE.PlaneGeometry(1, 1);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), cells.length);
+      const m = new THREE.Matrix4();
+      cells.forEach((i, k) => {
+        m.makeTranslation(i % width, y, Math.floor(i / width));
+        mesh.setMatrixAt(k, m);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.renderOrder = 3;
+      this.flameGroup.add(mesh);
+      return mesh;
+    };
+    layer(dark, 0x05030a, 0.72, 0.06);
+    this.flameWarn = layer(warn, 0xdc2626, 0.3, 0.05);
     this.poke();
   }
 
@@ -4456,6 +4562,13 @@ export class DungeonRenderer {
       dt = rawDt * 0.08;
     }
     this.elapsed += dt;
+    if (this.flameWarn) {
+      (this.flameWarn.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.14 * Math.sin(this.elapsed * 4);
+    }
+    for (const gem of this.matchSpin) {
+      gem.rotation.y += dt * 1.6;
+      gem.position.y = (gem.userData.baseY as number) + Math.sin(this.elapsed * 2.4 + gem.position.x) * 0.05;
+    }
 
     // Pulse enemy intent telegraph tiles
     if (this.telegraphMeshes.length > 0) {

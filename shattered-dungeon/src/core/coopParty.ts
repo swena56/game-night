@@ -321,6 +321,15 @@ export function credit(state: CoopGameState, heroId: string | undefined, key: ke
   if (!heroId || !state.heroes[heroId] || !amount) return;
   const c = contributionOf(state, heroId);
   c[key] += amount;
+  // a competitive match keeps its own scoreboard (§15): support counts there too
+  const m = state.match;
+  if (m && (key === 'healingGiven' || key === 'alliesRescued')) {
+    const s = m.stats[heroId];
+    if (s) {
+      if (key === 'healingGiven') s.healing += amount;
+      else s.rescues = (s.rescues ?? 0) + amount;
+    }
+  }
 }
 
 export interface ExpeditionAward {

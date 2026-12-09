@@ -5,6 +5,80 @@ import { HERO_CLASS_DEFS } from '../core/content';
 import { ItemIcon } from './ItemIcon';
 import type { CoopHero, CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
 import type { CoopClient } from '../net/coopClient';
+import { MODE_META, modeOf, normalizeComp, TEAM_COLORS, TEAM_NAMES } from '../core/competitive';
+import type { CompSettings, GameMode } from '../core/coopTypes';
+
+const COMP_LABELS: Record<keyof CompSettings, string> = {
+  layout: 'Sides',
+  teamCount: 'Teams',
+  friendlyFire: 'Friendly fire',
+  botSkill: 'Bot skill',
+  matchTurns: 'Turn limit',
+  floors: 'Floors',
+  revive: 'When a hero falls',
+  spectate: 'Spectators see',
+  kit: 'Starting kit',
+  raceWin: 'Winner',
+};
+const COMP_OPTIONS: Record<keyof CompSettings, [string, string][]> = {
+  layout: [['teams', 'Teams'], ['ffa', 'Free-for-all']],
+  teamCount: [['2', '2'], ['3', '3'], ['4', '4']],
+  friendlyFire: [['false', 'Off'], ['true', 'On']],
+  botSkill: [['novice', 'Novice'], ['skilled', 'Skilled'], ['veteran', 'Veteran']],
+  matchTurns: [['0', 'None'], ['100', '100 turns'], ['150', '150 turns'], ['260', '260 turns'], ['400', '400 turns']],
+  floors: [['3', '3'], ['4', '4'], ['5', '5']],
+  revive: [['downed', 'Downed — revivable'], ['out', 'Out']],
+  spectate: [['team', 'Own team only'], ['open', 'Everything']],
+  kit: [['even', 'Even'], ['class', 'Class kit']],
+  raceWin: [['first', 'First to clear'], ['turns', 'Fewest turns']],
+};
+
+/** Phase 6: game mode and the rules that apply to it (others are hidden), host only. */
+const ModeSettings: React.FC<{ lobby: LobbyState; client: CoopClient }> = ({ lobby, client }) => {
+  const mode = modeOf(lobby.settings);
+  const comp = mode === 'coop' ? null : normalizeComp(mode, lobby.settings.comp);
+  const set = (key: keyof CompSettings, raw: string) => {
+    if (!comp) return;
+    const v: unknown = key === 'friendlyFire' ? raw === 'true' : ['teamCount', 'matchTurns', 'floors'].includes(key) ? Number(raw) : raw;
+    client.updateSettings({ comp: { ...comp, [key]: v } as CompSettings });
+  };
+  return (
+    <div className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }} data-testid="mode-settings">
+      <label className="spd-hint-line">
+        Mode:
+        <select
+          className="spd-btn"
+          style={{ marginLeft: 4 }}
+          value={mode}
+          data-testid="mode-select"
+          onChange={(e) => client.updateSettings({ mode: e.target.value as GameMode, comp: undefined })}
+        >
+          {(Object.keys(MODE_META) as GameMode[]).map((m) => (
+            <option key={m} value={m}>
+              {MODE_META[m].icon} {MODE_META[m].name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="spd-hint-line" style={{ flexBasis: '100%' }}>{MODE_META[mode].blurb}</span>
+      {comp &&
+        MODE_META[mode].shows
+          .filter((k) => k !== 'teamCount' || comp.layout === 'teams')
+          .map((k) => (
+            <label key={k} className="spd-hint-line">
+              {COMP_LABELS[k]}:
+              <select className="spd-btn" style={{ marginLeft: 4 }} value={String(comp[k])} onChange={(e) => set(k, e.target.value)}>
+                {COMP_OPTIONS[k].map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+    </div>
+  );
+};
 
 interface CoopLobbyModalProps {
   client: CoopClient;
@@ -189,8 +263,15 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
               </div>
             )}
 
-            {/* Host Settings */}
-            {isHost && lobby.phase === 'lobby' && (
+            {isHost && lobby.phase === 'lobby' && <ModeSettings lobby={lobby} client={client} />}
+            {!isHost && modeOf(lobby.settings) !== 'coop' && (
+              <div className="spd-hint-line">
+                {MODE_META[modeOf(lobby.settings)].icon} {MODE_META[modeOf(lobby.settings)].name} — {MODE_META[modeOf(lobby.settings)].blurb}
+              </div>
+            )}
+
+            {/* Host Settings (the co-op expedition's own) */}
+            {isHost && lobby.phase === 'lobby' && modeOf(lobby.settings) === 'coop' && (
               <div className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <label className="spd-hint-line">
                   Floors:
@@ -256,6 +337,23 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                   <span>
                     <span className="spd-dot" style={{ background: p.color, display: 'inline-block', width: 9, height: 9, borderRadius: '50%', marginRight: 6 }} />
                     <b>{p.name}</b> {p.isHost ? '👑' : ''} {p.spectator ? '(Spectator)' : `· ${HERO_CLASS_DEFS[p.heroClass].icon} ${HERO_CLASS_DEFS[p.heroClass].name}`}
+                    {!p.spectator && modeOf(lobby.settings) !== 'coop' && normalizeComp(modeOf(lobby.settings), lobby.settings.comp).layout === 'teams' && (
+                      <select
+                        className="spd-btn"
+                        style={{ marginLeft: 6, padding: '1px 4px', fontSize: 11, borderColor: p.team !== undefined ? TEAM_COLORS[p.team] : undefined }}
+                        value={p.team === undefined ? '' : String(p.team)}
+                        disabled={lobby.phase !== 'lobby' || !(isHost || p.playerId === client.playerId)}
+                        aria-label={`Team for ${p.name}`}
+                        onChange={(e) => client.setTeam(e.target.value === '' ? null : Number(e.target.value), p.playerId)}
+                      >
+                        <option value="">Auto team</option>
+                        {TEAM_NAMES.slice(0, normalizeComp(modeOf(lobby.settings), lobby.settings.comp).teamCount).map((n, i) => (
+                          <option key={n} value={i}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </span>
                   <span style={{ fontSize: 11, color: p.ready ? '#4ade80' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     {p.isBot ? '🤖 AI Ready' : !p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
@@ -295,7 +393,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                       else onClose();
                     }}
                   >
-                    ⚔️ Start Co-op Dungeon
+                    {modeOf(lobby.settings) === 'coop' ? '⚔️ Start Co-op Dungeon' : `${MODE_META[modeOf(lobby.settings)].icon} Start ${MODE_META[modeOf(lobby.settings)].name}`}
                   </button>
                   {lobby.hasSavedCampaign && (
                     <button

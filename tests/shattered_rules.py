@@ -102,5 +102,59 @@ def test_registered_and_flow():
     print("shattered_rules.py: ALL PASSED")
 
 
+def test_competitive_flow():
+    """Phase 6: match settings show only for their modes; the room ends once, from the server's verified result."""
+    import server
+    import games.shattered as sh
+
+    info = ShatteredDungeon.info()
+    when = {f["key"]: f.get("when") for f in info["settings"]} if isinstance(info.get("settings"), list) else None
+    if when is not None:
+        assert when.get("race_win") == {"match": ["race"]}
+        assert when.get("kit") == {"match": ["crucible"]}
+
+    r = server.Room("PVPT")
+    p = r.add_player("Alice")
+    r.change_settings(p, {"game": "shattered"})
+    r.change_settings(p, {"match": "race", "race_win": "turns", "floors": 4})
+    try:
+        r.start(check_unlock=False)
+        raise AssertionError("a race needs two seats")
+    except Exception as e:  # GameError surfaces as a refusal
+        assert "2 seats" in str(e) or "at least 2" in str(e), e
+    r.add_bot("normal")
+    bot = [pl for pl in r.players.values() if pl.bot][0]
+    r.start(check_unlock=False)
+    comp = r.view(p)["shattered"]["comp"]
+    assert comp["mode"] == "race"
+    assert comp["comp"]["raceWin"] == "turns"
+    assert comp["comp"]["floors"] == 4
+
+    # not confirmed by the co-op server yet: no finish, however the client insists
+    calls = []
+    sh.coop_match_result = lambda code: calls.append(code) or None
+    try:
+        r.game.act(p, {"type": "finish", "outcome": "victory"})
+    except Exception:
+        pass
+    assert r.phase == "playing"
+
+    sh.coop_match_result = lambda code: {
+        "ended": True, "mode": "race", "modeName": "Race to the Depths", "winnerTeam": 1,
+        "endReason": "Bot cleared the dungeon first.",
+        "heroes": [{"id": p.id, "team": 0, "score": 200, "monstersDefeated": 4},
+                   {"id": bot.id, "team": 1, "score": 1300, "monstersDefeated": 9}],
+    }
+    r.game.act(p, {"type": "finish", "outcome": "victory"})
+    assert r.phase == "over"
+    assert r.game.progress[bot.id]["status"] == "victory"
+    assert r.game.progress[p.id]["status"] == "dead"
+    first = r.game.match_result
+    r.game._finish_competitive()  # a second report changes nothing
+    assert r.game.match_result is first
+    print("shattered_rules.py competitive: ALL PASSED")
+
+
 if __name__ == "__main__":
     test_registered_and_flow()
+    test_competitive_flow()

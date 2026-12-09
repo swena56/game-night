@@ -36,7 +36,10 @@ class Game:
             "tipLines": getattr(cls, "tip_lines", None),
             "min": cls.min_players, "max": cls.max_players, "soloBots": cls.solo_bots, "lateJoin": hasattr(cls, "late_join"),
             "badges": {k: list(v) for k, v in cls.badges.items()},
-            "settings": [{"key": k, "label": lbl, "options": opts, "default": d}
+            # settings_when = {key: {other_key: [values]}}: the lobby shows the setting only while every listed
+            # setting has one of its values (a mode's own options hide under the other modes)
+            "settings": [{"key": k, "label": lbl, "options": opts, "default": d,
+                          **({"when": getattr(cls, "settings_when", {})[k]} if k in getattr(cls, "settings_when", {}) else {})}
                          for k, (lbl, opts, d) in cls.settings_schema.items()],
             # {setting: {value: one line}}: the lobby shows the chosen value's line under the game's blurb (#412)
             **({"settingNotes": {k: {str(v): t for v, t in notes.items()} for k, notes in cls.setting_notes.items()}}

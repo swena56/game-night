@@ -27,6 +27,7 @@ interface GameNightState {
     heroClass?: 'warrior' | 'mage' | 'rogue' | 'huntress' | 'duelist' | 'cleric';
     maxDepth?: number;
     bossRush?: boolean;
+    comp?: { mode: string; comp: Record<string, unknown>; humansVsBots?: boolean } | null;
     progress?: Record<string, { depth?: number; level?: number; hp?: number; maxHp?: number; status?: string }>;
   };
 }
@@ -54,6 +55,19 @@ function registerGameNightUI() {
     turnText(S: GameNightState) {
       const sh = S.shattered;
       const myProg = S.me?.id ? sh?.progress?.[S.me.id] : null;
+      const compMode = sh?.comp?.mode;
+      if (compMode) {
+        const names: Record<string, string> = {
+          crucible: '⚔️ The Crucible',
+          race: '🏁 Race to the Depths',
+          relic_rush: '💎 Relic Rush',
+          hollow_hunt: '👑 The Hollow Hunt',
+          last_flame: '🕯️ The Last Flame',
+        };
+        if (myProg?.status === 'victory') return '🏆 Victory!';
+        if (myProg?.status === 'dead') return `${names[compMode] ?? 'Match'} · over`;
+        return names[compMode] ?? 'Competitive match';
+      }
       if (myProg?.status === 'victory') return '🏆 Dungeon Conquered!';
       if (myProg?.status === 'dead') return '💀 Fallen in the Dungeon';
       const depth = myProg?.depth ?? 1;
@@ -85,7 +99,8 @@ function registerGameNightUI() {
       const heroClass = sh.heroClass || 'warrior';
       const maxDepth = sh.maxDepth === 10 ? 10 : 25;
       const bossRush = Boolean(sh.bossRush);
-      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}`;
+      const comp = sh.comp && typeof sh.comp.mode === 'string' ? sh.comp : null;
+      const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}${comp ? `_${comp.mode}` : ''}`;
       if (key === mountKey) return;
       mountKey = key;
 
@@ -118,7 +133,11 @@ function registerGameNightUI() {
                 name: p.name || `Player ${idx + 1}`,
                 heroClass: idx === 0 ? heroClass : classCycle[idx % classCycle.length],
                 isBot: Boolean(p.bot),
+                // People vs bots: every person on one side, the bots on the other
+                team: comp?.humansVsBots ? (p.bot ? 1 : 0) : undefined,
               })),
+              mode: comp?.mode,
+              comp: comp?.comp,
             }
           : undefined;
 

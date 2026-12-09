@@ -3,7 +3,9 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import type { HeroClass } from '../src/core/types';
 import type { CoopRoomSettings, PingKind, PlayerCommand } from '../src/core/coopTypes';
-import { CoopRoomManager, isValidCommand } from './roomManager';
+import { CoopRoomManager, isValidCommand, type ManagedRoom } from './roomManager';
+import type { ServerStatePacket } from '../src/core/coopTypes';
+import { MODE_META } from '../src/core/competitive';
 
 export interface CoopServerHandle {
   port: number;
@@ -24,6 +26,37 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       res.end(JSON.stringify({ ok: true, rooms: manager.listPublicRooms().length }));
       return;
     }
+    // Phase 6: a finished competitive match's result, for Game Night to verify instead of trusting a client
+    const matchUrl = /^\/match\/([A-Za-z0-9]{1,8})$/.exec(req.url ?? '');
+    if (matchUrl) {
+      const room = manager.getRoom(matchUrl[1]);
+      const st = room?.engine?.state;
+      const m = st?.match;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (!st || !m || m.winnerTeam === null) {
+        res.end(JSON.stringify({ ended: false }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          ended: true,
+          mode: m.mode,
+          modeName: MODE_META[m.mode].name,
+          winnerTeam: m.winnerTeam,
+          endReason: m.endReason,
+          endedTurn: m.endedTurn,
+          teams: m.teams.map((t) => ({ id: t.id, score: t.score })),
+          heroes: st.heroOrder.map((id) => ({
+            id,
+            team: st.heroes[id]?.team ?? 0,
+            eliminated: Boolean(st.heroes[id]?.eliminated),
+            score: m.teams.find((t) => t.id === (st.heroes[id]?.team ?? 0))?.score ?? 0,
+            ...m.stats[id],
+          })),
+        })
+      );
+      return;
+    }
     if (req.url === '/rooms') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(manager.listPublicRooms()));
@@ -38,6 +71,21 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   });
 
   const socketRoom = new Map<string, { code: string; playerId: string }>();
+
+  /**
+   * Send a state packet to a room. Co-op rooms get one broadcast; in a competitive match every socket gets its own
+   * copy holding only what its team may know (phase 6: no hidden rivals, intents or tiles on the wire).
+   */
+  const sendState = (room: ManagedRoom, packet: ServerStatePacket) => {
+    if (!room.engine?.state.match) {
+      io.to(room.code).emit('state_update', packet);
+      return;
+    }
+    for (const [sid, pid] of room.sockets) io.to(sid).emit('state_update', manager.packetFor(room, packet, pid));
+  };
+  /** The packet for the socket that asked (callbacks). */
+  const own = (room: ManagedRoom, packet: ServerStatePacket | null, playerId: string) =>
+    packet ? manager.packetFor(room, packet, playerId) : null;
 
   /** Per-socket token buckets: commands allow auto-walk bursts, chat and pings are slower. */
   const RATE = {
@@ -95,8 +143,8 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           socket.join(room.code);
           socketRoom.set(socket.id, { code: room.code, playerId: payload.myPlayerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
-          io.to(room.code).emit('state_update', packet);
-          cb?.({ ok: true, lobby: manager.getLobbyState(room), packet, seatToken: manager.seatToken(room, payload.myPlayerId) });
+          sendState(room, packet);
+          cb?.({ ok: true, lobby: manager.getLobbyState(room), packet: own(room, packet, payload.myPlayerId), seatToken: manager.seatToken(room, payload.myPlayerId) });
         } catch (err) {
           cb?.({ ok: false, error: (err as Error).message });
         }
@@ -123,7 +171,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           cb?.({
             ok: true,
             lobby: manager.getLobbyState(room),
-            state: room.engine?.exportState() ?? null,
+            state: room.engine ? own(room, manager.makeStatePacket(room), payload.playerId)?.state ?? null : null,
             seatToken: manager.seatToken(room, payload.playerId),
           });
         } catch (err) {
@@ -153,14 +201,13 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
           const statePacket = room.engine ? manager.makeStatePacket(room) : null;
-          if (statePacket) {
-            io.to(room.code).emit('state_update', statePacket);
-          }
+          if (statePacket) sendState(room, statePacket);
+          const mine = own(room, statePacket, payload.playerId);
           cb?.({
             ok: true,
             lobby: manager.getLobbyState(room),
-            state: statePacket?.state ?? null,
-            packet: statePacket,
+            state: mine?.state ?? null,
+            packet: mine,
             chat: room.chat,
             seatToken: manager.seatToken(room, payload.playerId),
           });
@@ -186,6 +233,17 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (!room) return;
       manager.setPlayerHero(room, meta.playerId, heroClass);
       io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+    });
+
+    socket.on('set_team', (payload: { playerId?: string; team: number | null }) => {
+      const meta = socketRoom.get(socket.id);
+      if (!meta || !payload) return;
+      const room = manager.getRoom(meta.code);
+      if (!room) return;
+      const target = typeof payload.playerId === 'string' ? payload.playerId : meta.playerId;
+      if (manager.setPlayerTeam(room, meta.playerId, target, payload.team === null ? null : Number(payload.team))) {
+        io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+      }
     });
 
     socket.on('set_ready', (ready: boolean) => {
@@ -225,8 +283,8 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       try {
         const packet = manager.startGame(room, meta.playerId, Boolean(payload.resumeSaved));
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
-        io.to(room.code).emit('state_update', packet);
-        cb?.({ ok: true, packet });
+        sendState(room, packet);
+        cb?.({ ok: true, packet: own(room, packet, meta.playerId) });
       } catch (err) {
         cb?.({ ok: false, error: (err as Error).message });
       }
@@ -259,7 +317,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             actionId: typeof payload.actionId === 'string' && payload.actionId.length <= 64 ? payload.actionId : undefined,
           });
           if (res.ok && res.packet) {
-            io.to(room.code).emit('state_update', res.packet);
+            sendState(room, res.packet);
             if (room.phase === 'over') {
               io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
             }
@@ -290,7 +348,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             events: [],
           }
         : null;
-      cb?.({ ok: true, lobby: manager.getLobbyState(room), packet });
+      cb?.({ ok: true, lobby: manager.getLobbyState(room), packet: own(room, packet, meta.playerId) });
     });
 
     socket.on('ping_map', (payload: { kind: PingKind; x: number; y: number }) => {
@@ -301,10 +359,15 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (!room) return;
       const revBefore = room.engine?.state.stateRevision;
       const ping = manager.addPing(room, meta.playerId, payload.kind, payload.x, payload.y);
-      if (ping) io.to(room.code).emit('map_ping', ping);
+      if (ping) {
+        // competitive matches: pings are team talk
+        if (room.engine?.state.match) {
+          for (const [sid, pid] of room.sockets) if (manager.samePingTeam(room, meta.playerId, pid)) io.to(sid).emit('map_ping', ping);
+        } else io.to(room.code).emit('map_ping', ping);
+      }
       // a ping that became a bot order changes the state: send it now rather than on the next turn
       if (room.engine && room.engine.state.stateRevision !== revBefore) {
-        io.to(room.code).emit('state_update', manager.makeStatePacket(room));
+        sendState(room, manager.makeStatePacket(room));
       }
     });
 
@@ -323,9 +386,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       const room = manager.handleDisconnect(socket.id);
       if (room) {
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
-        if (room.engine) {
-          io.to(room.code).emit('state_update', manager.makeStatePacket(room));
-        }
+        if (room.engine) sendState(room, manager.makeStatePacket(room));
       }
     });
   });
@@ -336,7 +397,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     if (++evictTick % 150 === 0) manager.evictIdleRooms(); // about once a minute
     const resolved = manager.tickTurnTimers();
     for (const { room, packet } of resolved) {
-      io.to(room.code).emit('state_update', packet);
+      sendState(room, packet);
       if (room.phase === 'over') {
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
       }

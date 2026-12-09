@@ -13,7 +13,11 @@ import type {
   PublicRoomSummary,
   ServerStatePacket,
 } from '../src/core/coopTypes';
-import { CoopEngine } from '../src/core/coopEngine';
+import { createEngine, engineFromState, type MatchEngine } from '../src/core/matchEngine';
+import { raceEventsFor, raceViewFor } from '../src/core/race';
+import { huntEventsFor, huntViewFor } from '../src/core/hunt';
+import { filterEventsFor, filterStateFor, isCompetitiveSettings, modeOf, MODE_META, normalizeComp, type ViewerInfo } from '../src/core/competitive';
+import type { CompSettings, GameMode } from '../src/core/coopTypes';
 
 const PLAYER_COLORS = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'];
 
@@ -24,7 +28,7 @@ export interface ManagedRoom {
   settings: CoopRoomSettings;
   players: Map<string, LobbyPlayer>;
   sockets: Map<string, string>; // socketId -> playerId
-  engine: CoopEngine | null;
+  engine: MatchEngine | null;
   chat: ChatMessage[];
   pings: MapPing[];
   /** playerId -> secret handed to the first socket that took the seat; later claims must show it. */
@@ -44,7 +48,7 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'choose_boon', 'weapon_art',
-  'party_order', 'cancel_orders', 'bot_personality',
+  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'extract',
 ]);
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
 const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality'];
@@ -66,7 +70,15 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
     if (typeof c[f] !== 'string' || (c[f] as string).length > 80) return false;
   }
   if (c.type === 'move' && (Math.abs(Number(c.dx)) > 1 || Math.abs(Number(c.dy)) > 1)) return false;
+  if (c.lit !== undefined && typeof c.lit !== 'boolean') return false;
   return true;
+}
+
+/** Phase 6: mode and competitive rules from the wire, normalised (unknown modes become co-op). */
+export function cleanMode(mode: unknown, comp: unknown): { mode: GameMode; comp?: CompSettings } {
+  const m = modeOf({ mode: typeof mode === 'string' ? (mode as GameMode) : undefined });
+  if (m === 'coop') return { mode: 'coop' };
+  return { mode: m, comp: normalizeComp(m, comp && typeof comp === 'object' ? (comp as Partial<CompSettings>) : undefined) };
 }
 
 export class CoopRoomManager {
@@ -270,6 +282,7 @@ export class CoopRoomManager {
       isPublic: partialSettings.isPublic ?? true,
       roomName: (partialSettings.roomName || `${name}'s Dungeon`).slice(0, 32),
       bossRush: Boolean(partialSettings.bossRush),
+      ...cleanMode(partialSettings.mode, partialSettings.comp),
     };
 
     const host: LobbyPlayer = {
@@ -367,9 +380,13 @@ export class CoopRoomManager {
 
   public updateSettings(room: ManagedRoom, playerId: string, partial: Partial<CoopRoomSettings>): void {
     if (room.hostId !== playerId || room.phase !== 'lobby') return;
+    const nextMode = partial.mode === undefined ? room.settings.mode : partial.mode;
+    const modeFields = cleanMode(nextMode, partial.comp ?? (partial.mode && partial.mode !== room.settings.mode ? undefined : room.settings.comp));
     room.settings = {
       ...room.settings,
       ...partial,
+      mode: modeFields.mode,
+      comp: modeFields.comp,
       bossRush: partial.bossRush === undefined ? room.settings.bossRush : Boolean(partial.bossRush),
       maxPlayers: Math.max(1, Math.min(4, partial.maxPlayers ?? room.settings.maxPlayers)),
       turnTimerSec: Math.max(0, Math.min(120, partial.turnTimerSec ?? room.settings.turnTimerSec)),
@@ -380,6 +397,48 @@ export class CoopRoomManager {
     const p = room.players.get(playerId);
     if (!p || room.phase !== 'lobby') return;
     p.heroClass = heroClass;
+  }
+
+  /** Phase 6: pick a team in a competitive lobby (yourself, or the host for anyone incl. bots). */
+  public setPlayerTeam(room: ManagedRoom, actorId: string, playerId: string, team: number | null): boolean {
+    const p = room.players.get(playerId);
+    if (!p || room.phase !== 'lobby' || p.spectator) return false;
+    if (actorId !== playerId && room.hostId !== actorId) return false;
+    if (!isCompetitiveSettings(room.settings)) return false;
+    if (team === null) p.team = undefined;
+    else if (Number.isInteger(team) && team >= 0 && team < 4) p.team = team;
+    else return false;
+    return true;
+  }
+
+  /** Phase 6: the packet one viewer may see (competitive rooms hide what their team does not know). */
+  public packetFor(room: ManagedRoom, packet: ServerStatePacket, playerId: string | undefined): ServerStatePacket {
+    if (!isCompetitiveSettings(packet.state.settings)) return packet;
+    const seat = playerId ? room.players.get(playerId) : undefined;
+    const viewer: ViewerInfo = { playerId: seat && !seat.spectator ? seat.playerId : null };
+    if (packet.state.huntDepths) {
+      // the Hollow Hunt: your own floor, as your team sees it
+      return { ...packet, state: huntViewFor(packet.state, viewer), events: huntEventsFor(packet.events, packet.state, viewer) };
+    }
+    if (packet.state.raceLanes) {
+      // Race to the Depths: your own copy of the dungeon and the public scoreboard, nothing of the other parties'
+      return { ...packet, state: raceViewFor(packet.state, viewer.playerId), events: raceEventsFor(packet.events, packet.state, viewer.playerId) };
+    }
+    return {
+      ...packet,
+      state: filterStateFor(packet.state, viewer),
+      events: filterEventsFor(packet.events, packet.state, viewer),
+    };
+  }
+
+  /** Phase 6: whether pings from this player may be shown to that one (team-only in competitive rooms). */
+  public samePingTeam(room: ManagedRoom, from: string, to: string): boolean {
+    if (!room.engine?.state.match) return true;
+    const a = room.engine.state.heroes[from];
+    const b = room.engine.state.heroes[to];
+    if (!a) return false;
+    if (!b) return room.settings.comp?.spectate === 'open';
+    return (a.team ?? 0) === (b.team ?? 0);
   }
 
   public setPlayerReady(room: ManagedRoom, playerId: string, ready: boolean): void {
@@ -404,7 +463,7 @@ export class CoopRoomManager {
     if (resumeSaved) {
       const saved = this.loadSavedCampaign(room.code);
       if (saved) {
-        room.engine = CoopEngine.fromState(saved);
+        room.engine = engineFromState(saved);
         room.phase = 'playing';
         return this.makeStatePacket(room);
       }
@@ -413,7 +472,7 @@ export class CoopRoomManager {
     const seated = [...room.players.values()].filter((p) => !p.spectator);
     if (seated.length === 0) throw new Error('Need at least 1 seated player.');
 
-    room.engine = new CoopEngine(
+    room.engine = createEngine(
       room.code,
       room.settings,
       seated.map((p) => ({
@@ -422,6 +481,7 @@ export class CoopRoomManager {
         heroClass: p.heroClass,
         color: p.color,
         isBot: Boolean(p.isBot),
+        team: p.team,
       }))
     );
     room.phase = 'playing';
@@ -468,16 +528,17 @@ export class CoopRoomManager {
    */
   private resumeGameNightRoom(
     code: string,
-    payload: { seed: string; bossRush?: boolean; roster: { playerId: string; isBot?: boolean }[]; myPlayerId: string }
+    payload: { seed: string; bossRush?: boolean; mode?: string; comp?: unknown; roster: { playerId: string; isBot?: boolean }[]; myPlayerId: string }
   ): ManagedRoom | null {
     const saved = this.loadSavedCampaign(code);
     if (!saved || saved.status !== 'playing') return null;
     if (saved.settings?.seed !== payload.seed || Boolean(saved.settings.bossRush) !== Boolean(payload.bossRush)) return null;
+    if (modeOf(saved.settings) !== cleanMode(payload.mode, payload.comp).mode) return null;
     const rosterIds = new Set(payload.roster.map((r) => r.playerId));
     if (!saved.heroOrder?.length || !saved.heroOrder.every((id) => rosterIds.has(id))) return null;
-    let engine: CoopEngine;
+    let engine: MatchEngine;
     try {
-      engine = CoopEngine.fromState(saved);
+      engine = engineFromState(saved);
     } catch {
       return null;
     }
@@ -527,13 +588,17 @@ export class CoopRoomManager {
       difficulty: 'normal' | 'hard';
       maxDepth: number;
       bossRush?: boolean;
-      roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
+      /** Phase 6: competitive mode for the match (absent = co-op) and its rules. */
+      mode?: string;
+      comp?: unknown;
+      roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean; team?: number }[];
       myPlayerId: string;
       myName: string;
       spectator?: boolean;
       seatToken?: string;
     }
   ): { room: ManagedRoom; packet: ServerStatePacket } {
+    const wanted = cleanMode(payload.mode, payload.comp);
     const code = payload.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'GN01';
     let room = this.rooms.get(code);
 
@@ -548,7 +613,13 @@ export class CoopRoomManager {
     }
 
     // If room doesn't exist yet OR has a different seed (rematch!), create and auto-start with full roster
-    if (!room || room.settings.seed !== payload.seed || !room.engine || Boolean(room.settings.bossRush) !== Boolean(payload.bossRush)) {
+    if (
+      !room ||
+      room.settings.seed !== payload.seed ||
+      !room.engine ||
+      Boolean(room.settings.bossRush) !== Boolean(payload.bossRush) ||
+      modeOf(room.settings) !== wanted.mode
+    ) {
       const roster = payload.roster.slice(0, 4);
       const hostId = roster[0]?.playerId ?? payload.myPlayerId;
       const settings: CoopRoomSettings = {
@@ -562,7 +633,9 @@ export class CoopRoomManager {
         turnTimerSec: 25,
         isPublic: false,
         roomName: `Game Night ${code}`,
+        ...wanted,
       };
+      if (wanted.mode !== 'coop') settings.roomName = `${MODE_META[wanted.mode].name} ${code}`;
 
       const players = new Map<string, LobbyPlayer>();
       roster.forEach((m, idx) => {
@@ -579,7 +652,7 @@ export class CoopRoomManager {
         });
       });
 
-      const engine = new CoopEngine(
+      const engine = createEngine(
         code,
         settings,
         roster.map((m, idx) => ({
@@ -588,6 +661,7 @@ export class CoopRoomManager {
           heroClass: m.heroClass || (['warrior', 'mage', 'rogue', 'huntress'] as HeroClass[])[idx % 4],
           color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
           isBot: Boolean(m.isBot),
+          team: Number.isInteger(m.team) ? m.team : undefined,
         }))
       );
 

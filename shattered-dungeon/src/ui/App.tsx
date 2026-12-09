@@ -1,3 +1,4 @@
+import { MODE_META } from '../core/competitive';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
@@ -61,6 +62,34 @@ import { getBoon } from '../core/boons';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
+import { EliminatedBanner, MatchBar, MatchResults } from './MatchHud';
+
+/** Phase 6 Relic Rush: what the scene marks — relics this team knows lie on the ground here, and the gates. */
+function matchMarkers(cs: CoopGameState): { kind: 'relic' | 'gate' | 'hearth'; x: number; y: number; value?: number; open?: boolean }[] {
+  const m = cs.match;
+  if (m?.flame) return [{ kind: 'hearth', x: m.flame.hx, y: m.flame.hy }];
+  if (!m || (m.mode !== 'relic_rush' && m.mode !== 'hollow_hunt')) return [];
+  return [
+    ...m.relics
+      .filter((r) => !r.extracted && !r.carrierId && r.depth === cs.currentDepth && r.x >= 0)
+      .map((r) => ({ kind: 'relic' as const, x: r.x, y: r.y, value: r.value })),
+    ...m.extracts.filter((g) => g.depth === cs.currentDepth).map((g) => ({ kind: 'gate' as const, x: g.x, y: g.y, open: g.open })),
+  ];
+}
+
+/** Phase 6: a teammate (always, in co-op) — rivals never appear in party panels, trades or revives. */
+function isMate(cs: CoopGameState, myId: string, id: string): boolean {
+  if (!cs.match) return true;
+  return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
+}
+
+/** Phase 6: whose eyes the screen follows — yours, or once you are out of a match, a standing teammate's. */
+function coopViewId(cs: CoopGameState, myId: string): string {
+  const me = cs.heroes[myId];
+  if (!cs.match || !me?.eliminated) return myId;
+  const mate = cs.heroOrder.map((id) => cs.heroes[id]).find((h) => h && !h.dead && (h.team ?? 0) === (me.team ?? 0));
+  return mate?.id ?? myId;
+}
 import { ORDER_META } from '../core/coopParty';
 import {
   AlchemyModal,
@@ -96,7 +125,10 @@ export interface ShatteredAppProps {
     playerName: string;
     isHost: boolean;
     spectator: boolean;
-    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
+    roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean; team?: number }[];
+    /** Phase 6: a competitive mode and its rules (absent = the co-op expedition). */
+    mode?: string;
+    comp?: Record<string, unknown>;
   };
   onSyncProgress?: (summary: {
     depth: number;
@@ -289,6 +321,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
+  const [matchResultsClosed, setMatchResultsClosed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
   // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
@@ -422,8 +455,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       coopStateRef.current = pkt.state;
       setCoopState(pkt.state);
+      // dev only: browser probes read the client's (already filtered) copy of the match
+      if (isDebugHost()) {
+        (window as unknown as { __spdCoop?: unknown }).__spdCoop = {
+          state: pkt.state,
+          me: client.playerId,
+          // world-direction commands for multiplayer probes (keys follow the camera)
+          send: (cmd: PlayerCommand) => client.sendCommand(cmd, { confirm: true, expectedDepth: pkt.state.currentDepth, expectedTurnId: coopStateRef.current?.turnMode === 'combat' ? coopStateRef.current.turnId : undefined }),
+        };
+      }
       // one persistent mirror engine, refilled per packet (polish plan phase 5), instead of a new engine each time
-      const projected = projectCoopToMirror(pkt.state, client.playerId);
+      const viewId = coopViewId(pkt.state, client.playerId);
+      const projected = projectCoopToMirror(pkt.state, viewId);
       let mirror = coopMirrorRef.current;
       if (mirror && engineRef.current === mirror) mirror.loadMirrorState(projected);
       else {
@@ -434,10 +477,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       rendererRef.current?.applyExternalState(mirror, pkt.events ?? []);
       replayAudioEvents(mirror, pkt.events ?? []);
       const allies = pkt.state.heroOrder
-        .filter((id) => id !== client.playerId)
+        .filter((id) => id !== viewId)
         .map((id) => pkt.state.heroes[id])
         .filter(Boolean);
-      rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPingsRef.current, pkt.state.currentDepth);
+      rendererRef.current?.setCoopOverlay(allies, pkt.state.intents, coopPingsRef.current, pkt.state.currentDepth, pkt.state.match ? pkt.state.heroes[client.playerId]?.team ?? 0 : undefined);
+      rendererRef.current?.setMatchMarkers(matchMarkers(pkt.state));
+      rendererRef.current?.setFlameZones(
+        pkt.state.floors[pkt.state.currentDepth]?.width ?? 1,
+        pkt.state.match?.flameView?.dark ?? [],
+        pkt.state.match?.flameView?.warn ?? []
+      );
       // Sync party (including bot teammates) back to Game Night scoreboard
       const meHero = pkt.state.heroes[client.playerId] ?? pkt.state.heroes[pkt.state.heroOrder[0]];
       if (meHero) {
@@ -471,14 +520,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onSyncProgress?.(summary);
         } else if (!reportedFinishRef.current) {
           reportedFinishRef.current = true;
-          if (pkt.state.status === 'victory') {
+          const m = pkt.state.match;
+          const won = m ? m.winnerTeam === (pkt.state.heroes[client.playerId]?.team ?? -2) : pkt.state.status === 'victory';
+          if (won) {
             audioRef.current?.playVictorySting();
             rendererRef.current?.celebrate();
           } else audioRef.current?.playDefeatSting();
           onFinishRun?.({
             ...summary,
-            outcome: pkt.state.status,
-            cause: pkt.state.causeOfDeath,
+            outcome: won ? 'victory' : 'dead',
+            cause: m ? m.endReason : pkt.state.causeOfDeath,
+            ...(m ? { match: { code: pkt.state.roomCode, mode: m.mode, winnerTeam: m.winnerTeam } } : {}),
           });
         }
       }
@@ -513,8 +565,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const next = [...prev.slice(-10), ping];
           const cs = coopStateRef.current;
           if (cs) {
-            const allies = cs.heroOrder.filter((id) => id !== client.playerId).map((id) => cs.heroes[id]).filter(Boolean);
-            rendererRef.current?.setCoopOverlay(allies, cs.intents, next, cs.currentDepth);
+            const vid = coopViewId(cs, client.playerId);
+            const allies = cs.heroOrder.filter((id) => id !== vid).map((id) => cs.heroes[id]).filter(Boolean);
+            rendererRef.current?.setCoopOverlay(allies, cs.intents, next, cs.currentDepth, cs.match ? cs.heroes[client.playerId]?.team ?? 0 : undefined);
           }
           return next;
         });
@@ -617,6 +670,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           myPlayerId: autoCoop.playerId,
           myName: autoCoop.playerName,
           spectator: autoCoop.spectator,
+          mode: autoCoop.mode,
+          comp: autoCoop.comp,
         });
         if (res.ok && res.lobby) setCoopLobby(res.lobby);
         if (res.ok && res.packet) {
@@ -1263,6 +1318,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         .filter((id) => id !== coopClientRef.current!.playerId)
         .map((id) => cs.heroes[id])
         .find((a) => a && !a.dead && a.x === tx && a.y === ty);
+      const myTeamNow = cs.heroes[coopClientRef.current!.playerId]?.team ?? 0;
+      if (clickedAlly && cs.match && (clickedAlly.team ?? 0) !== myTeamNow) {
+        // a rival: strike (or finish) when adjacent, otherwise close in
+        if (Math.max(Math.abs(dx), Math.abs(dy)) <= 1) dispatchCoopOrLocal({ type: 'move', dx, dy }, () => {});
+        else {
+          const path = planSmartPath(eng, tx, ty);
+          if (path.length > 0) dispatchCoopOrLocal({ type: 'move', dx: path[0].x - hero.x, dy: path[0].y - hero.y }, () => {});
+          else warnNoWay(eng, tx, ty);
+        }
+        return;
+      }
       if (clickedAlly && Math.max(Math.abs(dx), Math.abs(dy)) <= 1) {
         if (clickedAlly.downed) {
           dispatchCoopOrLocal({ type: 'revive', targetHeroId: clickedAlly.id }, () => {});
@@ -2374,7 +2440,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       })()}
 
       {/* TACTICAL CO-OP COMBAT BANNER */}
-      {coopState && coopState.turnMode === 'combat' && (() => {
+      {coopState && coopState.turnMode === 'combat' && (!coopState.match || coopState.match.winnerTeam === null) && (() => {
         const myId = coopClientRef.current!.playerId;
         const me = coopState.heroes[myId];
         const alivePlayers = coopState.heroOrder
@@ -2430,6 +2496,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         );
       })()}
+
+      {coopState?.match && coopClientRef.current && (
+        <>
+          <MatchBar
+            state={coopState}
+            myId={coopClientRef.current.playerId}
+            onTorch={(lit) => void dispatchCoopOrLocal({ type: 'torch', lit }, () => {})}
+          />
+          <EliminatedBanner state={coopState} myId={coopClientRef.current.playerId} />
+        </>
+      )}
+      {coopState?.match && coopState.match.winnerTeam !== null && !matchResultsClosed && coopClientRef.current && modal === 'none' && (
+        <MatchResults
+          state={coopState}
+          myId={coopClientRef.current.playerId}
+          onClose={() => setMatchResultsClosed(true)}
+          onRoomResults={onOpenRoomResults}
+        />
+      )}
 
       {orderMode && (
         <div className="spd-target-banner spd-ping-banner" data-testid="order-banner">
@@ -2592,7 +2677,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     )}
                   </div>
                   {coopState.heroOrder
-                    .filter((id) => id !== coopClientRef.current!.playerId)
+                    .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
                     .map((id) => {
                       const ally = coopState.heroes[id];
                       const intent = coopState.intents[id];
@@ -2645,7 +2730,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-right-col">
             <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${state.currentDepth}/${state.config.maxDepth}`}>
               <span className="spd-floor-name">{REGION_ICON[regionMeta.id] ? <UiIcon name={REGION_ICON[regionMeta.id]} size={16} /> : regionMeta.icon}<span className="spd-floor-region"> {regionMeta.name}</span></span>
-              <span className="spd-floor-num"><span className="spd-floor-sep"> · </span>Floor {state.currentDepth}/{state.config.maxDepth}</span>
+              <span className="spd-floor-num">
+                <span className="spd-floor-sep"> · </span>
+                {coopState?.match?.mode === 'crucible'
+                  ? 'Arena'
+                  : coopState?.match && !MODE_META[coopState.match.mode].shows.includes('floors')
+                    ? 'One floor'
+                    : coopState?.match && coopState.settings.comp
+                      ? `Floor ${state.currentDepth}/${coopState.settings.comp.floors}`
+                      : `Floor ${state.currentDepth}/${state.config.maxDepth}`}
+              </span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
                   {OMEN_ICON[floor.modifier] ? <UiIcon name={OMEN_ICON[floor.modifier]} size={16} /> : FLOOR_MODIFIER_META[floor.modifier].icon}<span className="spd-floor-mod-name"> {FLOOR_MODIFIER_META[floor.modifier].name}</span>
@@ -2670,7 +2764,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         .filter(Boolean)
                     : []
                 }
-                version={`${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}`}
+                flame={
+                  coopState?.match?.flame
+                    ? { dark: coopState.match.flameView?.dark ?? [], warn: coopState.match.flameView?.warn ?? [], hearth: { x: coopState.match.flame.hx, y: coopState.match.flame.hy } }
+                    : undefined
+                }
+                version={`${coopState?.match?.flame ? `${coopState.match.flame.step}/${coopState.match.flame.next}/${coopState.match.flameView?.dark.length}:` : ''}${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}`}
                 onNavigate={(tx, ty) => handleTileClickRef.current(tx, ty)}
               />
             </div>
@@ -2734,7 +2833,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {coopState &&
                 hero &&
                 coopState.heroOrder
-                  .filter((id) => id !== coopClientRef.current!.playerId)
+                  .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
                   .map((id) => coopState.heroes[id])
                   .filter((a) => a && a.downed && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 1)
                   .map((downedAlly) => (
@@ -2752,6 +2851,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   const a = coopState.heroes[id];
                   return (
                     id !== coopClientRef.current!.playerId &&
+                    isMate(coopState, coopClientRef.current!.playerId, id) &&
                     a &&
                     !a.dead &&
                     Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2
@@ -2773,7 +2873,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <UiIcon name="warning" size={14} /> Escape hazard
                 </button>
               )}
-              {onStairs && !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) && (
+              {onStairs &&
+                !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) &&
+                !(heroTile?.type === TileType.StairsUp && coopState?.match?.mode === 'hollow_hunt') && (
                 <button
                   className="spd-btn spd-btn-accent"
                   title={(() => {
@@ -3577,7 +3679,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {modal === 'trade' && coopState && hero && (
         <TradeModal
           allies={coopState.heroOrder
-            .filter((id) => id !== coopClientRef.current!.playerId)
+            .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
             .map((id) => coopState.heroes[id])
             .filter((a) => a && !a.dead && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2)}
           items={hero.inventory}
@@ -3727,7 +3829,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
       {/* Hidden while another window (Switch Class, Journal…) is open, or it would cover it (#2581) */}
-      {state && eng && state.status !== 'playing' && showEndModal && modal === 'none' && (
+      {state && eng && state.status !== 'playing' && showEndModal && modal === 'none' && !coopState?.match && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-run-summary">
             <div className="spd-summary-head">

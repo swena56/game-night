@@ -10,6 +10,8 @@ interface MinimapProps {
   onNavigate?: (x: number, y: number) => void;
   /** CSS size of the square map box (#2587: the map zooms to the explored area so it fills this box). */
   size?: number;
+  /** The Last Flame: dark tiles (shrouded) and soon-dark ones (red), and the hearth. */
+  flame?: { dark: number[]; warn: number[]; hearth: { x: number; y: number } };
 }
 
 /** The explored part of the floor (plus a margin), as a square-ish window of at least 10 tiles. */
@@ -43,7 +45,7 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
-const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132 }) => {
+const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132, flame }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -178,6 +180,18 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       }
     }
 
+    // The Last Flame: shroud what the dark has taken, paint red what it takes next, and mark the hearth
+    if (flame) {
+      ctx.fillStyle = 'rgba(12, 4, 28, 0.9)';
+      for (const i of flame.dark) ctx.fillRect((i % floor.width) * scale, Math.floor(i / floor.width) * scale, scale, scale);
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.6)';
+      for (const i of flame.warn) ctx.fillRect((i % floor.width) * scale, Math.floor(i / floor.width) * scale, scale, scale);
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.arc(flame.hearth.x * scale + scale / 2, flame.hearth.y * scale + scale / 2, Math.max(2.5, scale * 0.9), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Highlight unexplored doors with bright amber border (#2568)
     for (const d of unexploredDoors) {
       ctx.strokeStyle = '#fb923c';
@@ -285,7 +299,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1;
     ctx.strokeRect(hero.x * scale, hero.y * scale, scale, scale);
-  }, [floor, hero.x, hero.y, allies, version, renderSize, expanded, mapZoom]);
+  }, [floor, hero.x, hero.y, allies, version, renderSize, expanded, mapZoom, flame]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onNavigate || !canvasRef.current) return;
