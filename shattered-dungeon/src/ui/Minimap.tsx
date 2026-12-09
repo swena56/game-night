@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { TileType, type DungeonFloor, type Hero } from '../core/types';
 
 interface MinimapProps {
@@ -48,7 +49,24 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
   const [expanded, setExpanded] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
   const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
-  const renderSize = expanded ? Math.min(340, Math.max(240, Math.round(window.innerWidth * 0.78))) : size;
+  // the expanded map fits the screen both ways (#2754: sized from the width only, a landscape phone pushed it, and
+  // its close button, off the bottom)
+  const renderSize = expanded
+    ? Math.max(160, Math.min(340, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight - 110)))
+    : size;
+
+  // Esc closes the expanded map before the game's own Esc (pause) sees it
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [expanded]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -285,7 +303,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     }
   };
 
-  return (
+  const tree = (
     <div
       style={
         expanded
@@ -301,7 +319,15 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             }
           : { position: 'relative' }
       }
-      onClick={expanded ? () => setExpanded(false) : undefined}
+      onClick={
+        expanded
+          ? (ev) => {
+              // a portal still bubbles React clicks to the phone's map wrapper, which folds the whole map away
+              ev.stopPropagation();
+              setExpanded(false);
+            }
+          : undefined
+      }
     >
       <div
         style={
@@ -441,6 +467,10 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       </div>
     </div>
   );
+  // Expanded, the map renders at the top of the page (or the fullscreen element): a transformed or clipped HUD
+  // ancestor turned position: fixed into 'fixed to that box', and the map spilled out of view (#2754)
+  if (expanded && typeof document !== 'undefined') return createPortal(tree, document.fullscreenElement ?? document.body);
+  return tree;
 };
 
 /**

@@ -387,8 +387,10 @@ export function runEnemyTurn(
   const role = enemy.aiRole ?? getEnemyAIRole(enemy.kind);
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const heroInvisible = hasStatus(hero.statuses, 'invisibility');
+  // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
   const rawCanSeeHero =
     !heroInvisible &&
+    !hasStatus(enemy.statuses, 'blindness') &&
     dist <= 8 &&
     hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 

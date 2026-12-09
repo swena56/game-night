@@ -1,4 +1,5 @@
 import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { burstSmoke } from './actions/smoke';
 import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
@@ -1820,6 +1821,11 @@ export class CoopEngine {
         }
         this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
         this.consumeItem(hero, item.id, 1);
+        if (item.templateId === 'smoke_bomb') {
+          const lost = burstSmoke(floor, hero, lx, ly, this.events);
+          this.addLog(`${hero.playerName} vanishes in a burst of smoke${lost > 0 ? `; ${lost} pursuer${lost === 1 ? ' loses' : 's lose'} the trail` : ''}!`, 'positive');
+          return 1;
+        }
         if (item.category === 'seed') {
           const woke = burstSeed(floor, hero, item.templateId, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
           if (woke === null) {

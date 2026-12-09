@@ -1,4 +1,5 @@
 import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
@@ -2045,14 +2046,12 @@ export class GameEngine {
 
     // Tactical throwable: Smoke Bomb (#2582 item 7)
     if (single.templateId === 'smoke_bomb') {
-      applyStatus(hero.statuses, 'invisibility', 4, 1, 'smoke bomb');
-      this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 2, color: '#94a3b8' });
-      for (const e of floor.enemies) {
-        if (e.hp > 0 && chebyshev(e.x, e.y, landX, landY) <= 2) {
-          applyStatus(e.statuses, 'blindness', 3, 1, 'smoke bomb');
-        }
-      }
-      this.addLog('💨 Smoke Bomb bursts! You vanish into the veil of smoke (4 turns).', 'positive');
+      const lost = burstSmoke(floor, hero, landX, landY, this.events);
+      this.addLog(
+        `💨 Smoke Bomb bursts! You vanish for ${SMOKE_HIDE_TURNS} turns${lost > 0 ? ` and ${lost === 1 ? 'your pursuer loses' : `${lost} pursuers lose`} the trail` : ''}. Slip away!`,
+        'positive'
+      );
+      hero.itemsUsed++;
       this.finishHeroAction(1);
       return true;
     }

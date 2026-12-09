@@ -1203,11 +1203,17 @@ export class DungeonRenderer {
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.viewCam as THREE.PerspectiveCamera | THREE.OrthographicCamera);
+    const ray = this.raycaster.ray;
     const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
+    if (!ray.intersectPlane(this.groundPlane, hit)) return null;
+    const floor = this.engine.getFloor();
+    // Tall things first (#2752, #2753): a tap on the visible part of a door, the alchemy pot, an NPC or a foe used to
+    // fall through to the floor one or two tiles behind it, so the door 'didn't open' and the pot or ghost 'didn't
+    // respond'. The nearest standing box the ray passes through wins; otherwise the ground tile under the pointer.
+    const tall = pickTallTile(floor, ray.origin, ray.direction, this.engine.getVisibleEnemies());
+    if (tall) return tall;
     const tx = Math.round(hit.x);
     const ty = Math.round(hit.z);
-    const floor = this.engine.getFloor();
     if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return null;
     return { x: tx, y: ty };
   }
@@ -2811,8 +2817,12 @@ export class DungeonRenderer {
               openFrac = anim.opening ? ease : 1 - ease;
             }
             hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
-            hinge.userData.doorKey = at;
-            hinge.userData.doorBaseYaw = baseYaw;
+            // the swing animation looks the door up among propsGroup's children, which is doorRoot, not the hinge:
+            // with the key on the hinge it never swung, and an incremental rebuild froze a shut door open and an
+            // opened door shut (#2752, #2759)
+            doorRoot.userData.doorKey = at;
+            doorRoot.userData.doorHinge = hinge;
+            doorRoot.userData.doorBaseYaw = baseYaw;
             doorRoot.add(hinge);
             return doorRoot;
           });
@@ -4090,7 +4100,8 @@ export class DungeonRenderer {
         const openFrac = anim.opening ? ease : 1 - ease;
         for (const child of this.propsGroup.children) {
           if (child.userData.doorKey === key) {
-            child.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * (Math.PI * 0.48);
+            const hinge = (child.userData.doorHinge as THREE.Object3D | undefined) ?? child;
+            hinge.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * (Math.PI * 0.48);
           }
         }
         if (p >= 1) this.doorSwingAnims.delete(key);
@@ -4383,4 +4394,57 @@ export class DungeonRenderer {
       this.container.removeChild(this.renderer.domElement);
     }
   }
+}
+
+/** Standing height of what sits on a tile, for tap picking; 0 = nothing tall to hit. */
+function tallHeight(floor: DungeonFloor, x: number, y: number): number {
+  const t = floor.tiles[y * floor.width + x];
+  if (!t || !t.explored) return 0;
+  switch (t.type) {
+    case TileType.DoorClosed:
+    case TileType.DoorLocked:
+    case TileType.DoorOpen:
+    case TileType.SealedDoor:
+    case TileType.VaultGate:
+      return 1.6;
+    case TileType.AlchemyPot:
+      return 1.0;
+    default:
+      break;
+  }
+  const q = floor.questNpc;
+  if (q && !q.rewardClaimed && q.x === x && q.y === y) return 1.5;
+  if (floor.chests.some((c) => !c.opened && c.x === x && c.y === y)) return 0.8;
+  if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) return 0.9;
+  return 0;
+}
+
+/**
+ * Tap picking against standing objects: each tall tile is a box 0.9 wide from the floor up to its height; the ray's
+ * nearest box hit wins. Visible foes count too, at a height from their model scale.
+ */
+export function pickTallTile(
+  floor: DungeonFloor,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  enemies: readonly { x: number; y: number; hp: number; scale?: number }[] = []
+): { x: number; y: number } | null {
+  const ray = new THREE.Ray(origin, dir);
+  const box = new THREE.Box3();
+  const p = new THREE.Vector3();
+  let best: { x: number; y: number; d: number } | null = null;
+  const test = (x: number, y: number, h: number) => {
+    if (h <= 0) return;
+    box.min.set(x - 0.45, 0.05, y - 0.45);
+    box.max.set(x + 0.45, h, y + 0.45);
+    if (!ray.intersectBox(box, p)) return;
+    const d = p.distanceToSquared(origin);
+    if (!best || d < best.d) best = { x, y, d };
+  };
+  for (let y = 0; y < floor.height; y++) {
+    for (let x = 0; x < floor.width; x++) test(x, y, tallHeight(floor, x, y));
+  }
+  for (const e of enemies) if (e.hp > 0) test(e.x, e.y, 1.1 * (e.scale ?? 1));
+  const b = best as { x: number; y: number; d: number } | null;
+  return b ? { x: b.x, y: b.y } : null;
 }

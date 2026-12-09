@@ -4,7 +4,8 @@ import { TileType, type DungeonFloor, type TileCell } from './types';
 /**
  * Dev-only test map (debug hosts only, see ui/debugHost.ts): one open, fully lit arena for trying any monster or item
  * in a real run. A few pillars to break line of sight, a water pool, grass, stairs both ways, torches on the walls.
- * The region (and so its textures, music and lighting) follows the depth it is loaded at.
+ * A wall with a door and an alchemy pot sit beside the start. The region (and so its textures, music and lighting)
+ * follows the depth it is loaded at.
  */
 export const TEST_MAP_W = 31;
 export const TEST_MAP_H = 23;
@@ -25,6 +26,10 @@ export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
   // a shallow pool and some grass (high grass hides, so it is worth testing stealth against)
   for (let y = 16; y <= 19; y++) for (let x = 3; x <= 6; x++) set(x, y, TileType.Water, { waterDepth: x === 3 || x === 6 || y === 16 || y === 19 ? 1 : 2 });
   for (let y = 3; y <= 6; y++) for (let x = 24; x <= 27; x++) set(x, y, (x + y) % 3 === 0 ? TileType.HighGrass : TileType.Grass);
+  // a wall with a wooden door just south of the start, and an alchemy pot beside it, for tap and door tests
+  // (#2752, #2753, #2759); the hero starts at (15, 14)
+  for (let x = 11; x <= 19; x++) set(x, 17, x === 13 ? TileType.DoorClosed : TileType.Wall, { roomId: -1 });
+  set(18, 14, TileType.AlchemyPot);
   const entrance = { x: 3, y: 3 };
   const exit = { x: W - 4, y: H - 4 };
   set(entrance.x, entrance.y, TileType.StairsUp);

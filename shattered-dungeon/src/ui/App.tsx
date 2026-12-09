@@ -941,7 +941,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [seed, difficulty, roomSlotKey, forceRefresh, stopAutoWalk]);
 
   const startAutoWalk = useCallback(
-    (path: { x: number; y: number }[]) => {
+    (path: { x: number; y: number }[], onArrive?: () => void) => {
       stopAutoWalk();
       if (path.length === 0) return;
       const queue = [...path];
@@ -1001,7 +1001,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               break;
             }
           }
+          const arrived = queue.length === 0 && autoWalkGenRef.current === gen;
           if (autoWalkGenRef.current === gen) stopAutoWalk();
+          if (arrived) onArrive?.();
         };
         void runCoopSteps();
         return;
@@ -1029,7 +1031,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           return;
         }
         rendererRef.current?.setPreviewPath(queue);
-        if (queue.length === 0) stopAutoWalk();
+        if (queue.length === 0) {
+          stopAutoWalk();
+          onArrive?.();
+        }
       };
 
       stepOnce();
@@ -1059,6 +1064,50 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       coopClientRef.current?.sendPing(pingMode, tx, ty);
       setPingMode(null);
       return;
+    }
+
+    // Tapping the alchemy pot or the quest NPC opens it (#2753); from afar, walk up to it first and open on arrival.
+    // Both used to do nothing: the pot is not walkable, so a tap planned no path, and bumping an NPC only stepped.
+    if (!targetMode) {
+      const floorNow = eng.getFloor();
+      const npc = floorNow.questNpc;
+      const kind: 'alchemy' | 'quest' | null =
+        getTile(floorNow, tx, ty)?.type === TileType.AlchemyPot
+          ? 'alchemy'
+          : npc && !npc.rewardClaimed && npc.x === tx && npc.y === ty
+            ? 'quest'
+            : null;
+      if (kind) {
+        const inReach = () => {
+          const h = engineRef.current?.state.hero;
+          if (!h) return false;
+          const d = Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty));
+          return kind === 'alchemy' ? d <= 1 : d <= 2;
+        };
+        if (inReach()) {
+          setModal(kind);
+          return;
+        }
+        // shortest walk to any open neighbour of it
+        let bestPath: { x: number; y: number }[] = [];
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            if (!ox && !oy) continue;
+            const cell = getTile(floorNow, tx + ox, ty + oy);
+            if (!cell?.explored) continue;
+            const p = planSmartPath(eng, tx + ox, ty + oy);
+            if (p.length > 0 && (bestPath.length === 0 || p.length < bestPath.length)) bestPath = p;
+          }
+        }
+        if (bestPath.length > 0) {
+          startAutoWalk(bestPath, () => {
+            if (inReach()) setModal(kind);
+          });
+        } else {
+          setToastMsg({ text: kind === 'alchemy' ? 'No way to reach the alchemy pot from here.' : `No way to reach ${npc?.npcName ?? 'them'} from here.`, tone: 'warn' });
+        }
+        return;
+      }
     }
 
     if (coopStateRef.current) {
