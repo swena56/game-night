@@ -1877,7 +1877,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -2069,8 +2069,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         {floaters.map((fl) => (
           <div
             key={fl.id}
-            className="spd-floater"
-            style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity }}
+            className={`spd-floater${fl.scale >= 1.4 ? ' spd-floater-big' : ''}`}
+            style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity, transform: `translate(-50%, -50%) scale(${fl.scale.toFixed(2)})` }}
           >
             {fl.text}
           </div>

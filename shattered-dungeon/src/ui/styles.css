@@ -317,11 +317,15 @@
 
 .spd-bar-hp { background: linear-gradient(90deg, #b91c1c, #ef4444); }
 .spd-bar-shield {
+  /* a band along the bottom edge, so full health still reads as a full red bar (the shield used to paint over it) */
   position: absolute;
-  top: 0;
-  right: 0;
-  height: 100%;
-  background: rgba(56, 189, 248, 0.72);
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  max-height: 35%;
+  min-height: 2px;
+  background: #7dd3fc;
+  box-shadow: 0 0 4px rgba(56, 189, 248, 0.9);
 }
 .spd-bar-xp { background: linear-gradient(90deg, #b45309, #facc15); height: 6px; }
 .spd-bar-text {
@@ -2690,3 +2694,45 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-death-banner-title { display: inline-flex; align-items: center; gap: 8px; }
 .spd-run-summary h2 { justify-content: center; }
 .spd-settings-advanced > summary { cursor: pointer; font-size: 12.5px; color: #a8a29e; min-height: 28px; display: list-item; }
+
+/* Portrait phone: the hero strip spans the full width, so the boss bar docks under it instead of covering the
+   hero's own health bar; the enemy card and tile tip step down below the boss bar. */
+@container spd (max-width: 599px) {
+  .spd-boss-bar-wrap {
+    top: calc(var(--spd-top-h, 92px) + 4px);
+    width: calc(100% - 12px);
+    box-sizing: border-box;
+    padding: 4px 8px;
+  }
+  .spd-boss-bar-head { font-size: 11px; margin-bottom: 3px; }
+  .spd-boss-bar-track { height: 8px; }
+  .spd-has-boss .spd-enemy-card.spd-enemy-compact,
+  .spd-has-boss .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
+}
+
+/* Backpack header health pill (#2764) */
+.spd-inv-hp { gap: 6px; font-variant-numeric: tabular-nums; }
+.spd-inv-hp-track { display: inline-block; flex-shrink: 0; position: relative; width: 56px; height: 8px; border-radius: 4px; background: #1b1918; border: 1px solid #3f3830; overflow: hidden; }
+.spd-inv-hp-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #b91c1c, #ef4444); transition: width 160ms ease; }
+
+/* Portrait backpack: the selected item's panel stays docked at the bottom, so a long bag doesn't need scrolling
+   to reach Drink / Equip (#2764); the panel scrolls on its own when it is tall. */
+@container spd (max-width: 599px) {
+  .spd-inv-layout > .spd-inv-right {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    max-height: 52%;
+    overflow-y: auto;
+    background: #121011;
+    box-shadow: 0 -8px 16px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* Crits and big hits: heavier stroke so the number reads at a glance */
+.spd-floater { will-change: transform; transform-origin: 50% 50%; }
+.spd-floater-big {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 6px rgba(234, 88, 12, 0.85), 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 2px #000;
+}

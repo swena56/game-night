@@ -54,6 +54,10 @@ export interface FloatingText {
   worldZ: number;
   age: number;
   duration: number;
+  /** text size multiplier: big hits and crits read bigger */
+  scale: number;
+  /** sideways drift so numbers landing on one tile in the same turn don't stack */
+  drift: number;
 }
 
 export interface ProjectedFloater {
@@ -63,6 +67,7 @@ export interface ProjectedFloater {
   x: number;
   y: number;
   opacity: number;
+  scale: number;
 }
 
 interface ProjectileAnim {
@@ -1322,12 +1327,24 @@ export class DungeonRenderer {
             this.triggerImpact(0.38, 0.04);
           }
         }
+        const heroDefends = isLocalDefender;
         if (!ev.hit) {
-          this.addFloater('MISS', '#94a3b8', ev.x, 0.9, ev.y);
+          // a foe whiffing on you is your dodge (blue, good news); your own whiff stays a grey MISS
+          if (heroDefends) this.addFloater('DODGE', '#7dd3fc', ev.x, 0.95, ev.y, 1.05);
+          else this.addFloater('MISS', '#94a3b8', ev.x, 0.9, ev.y, 0.9);
+        } else if (ev.damage <= 0) {
+          // armor soaked the whole blow: say so instead of a bare 0
+          this.addFloater(heroDefends ? 'BLOCKED' : 'ARMOR', heroDefends ? '#7dd3fc' : '#a8a29e', ev.x, 0.95, ev.y, 0.95);
         } else {
-          const label = ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
-          const color = ev.defenderId === 'hero' ? '#f87171' : ev.surprise ? '#facc15' : '#ffffff';
-          this.addFloater(label, color, ev.x, 0.95, ev.y);
+          // numbers grow with how much of the target's health the blow took, so big hits feel big
+          const defMax = heroDefends
+            ? this.engine.state.hero.maxHp
+            : this.engine.getFloor()?.enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
+          const share = defMax > 0 ? Math.min(1, ev.damage / defMax) : 0;
+          const scale = (ev.crit ? 1.45 : ev.surprise ? 1.3 : 1) * (1 + share * 0.6);
+          const label = ev.crit ? `CRIT ${ev.damage}!` : ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
+          const color = heroDefends ? '#f87171' : ev.crit ? '#fde047' : ev.surprise ? '#facc15' : '#ffffff';
+          this.addFloater(label, color, ev.x, 0.95, ev.y, scale);
         }
         break;
       }
@@ -1594,7 +1611,10 @@ export class DungeonRenderer {
     }
   }
 
-  private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number): void {
+  private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number, scale = 1): void {
+    // numbers already rising from this tile push the new one sideways, alternating left and right
+    const near = this.floaters.filter((f) => f.age < 0.5 && Math.abs(f.worldX - worldX) < 0.5 && Math.abs(f.worldZ - worldZ) < 0.5).length;
+    const drift = near === 0 ? 0 : (near % 2 ? 1 : -1) * Math.ceil(near / 2) * 18;
     this.floaters.push({
       id: this.floaterSeq++,
       text,
@@ -1603,7 +1623,9 @@ export class DungeonRenderer {
       worldY,
       worldZ,
       age: 0,
-      duration: 0.95,
+      duration: scale > 1.3 ? 1.15 : 0.95,
+      scale,
+      drift,
     });
   }
 
@@ -4357,15 +4379,20 @@ export class DungeonRenderer {
           this.floaters.splice(i, 1);
           continue;
         }
-        const v = new THREE.Vector3(fl.worldX, fl.worldY + fl.age * 0.9, fl.worldZ);
+        // fast rise that eases out, a quick pop on arrival, and a fade only in the last third
+        const k = fl.age / fl.duration;
+        const rise = 1 - (1 - k) * (1 - k);
+        const v = new THREE.Vector3(fl.worldX, fl.worldY + rise * 0.75, fl.worldZ);
         v.project(this.viewCam);
+        const pop = this.reduceMotion || fl.age >= 0.14 ? 1 : 1 + (1 - fl.age / 0.14) * 0.55;
         projected.push({
           id: fl.id,
           text: fl.text,
           color: fl.color,
-          x: (v.x * 0.5 + 0.5) * w,
+          x: (v.x * 0.5 + 0.5) * w + fl.drift * Math.min(1, fl.age / 0.2),
           y: (-v.y * 0.5 + 0.5) * h,
-          opacity: Math.max(0, 1 - fl.age / fl.duration),
+          opacity: k < 0.66 ? 1 : Math.max(0, (1 - k) / 0.34),
+          scale: fl.scale * pop,
         });
       }
       this.callbacks.onFloatersUpdate(projected);

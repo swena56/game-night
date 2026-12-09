@@ -391,6 +391,13 @@ export const InventoryModal: React.FC<ModalProps> = ({
         <div className="spd-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h3><UiIcon name="bag" size={18} /> Backpack &amp; Equipment</h3>
+            {/* health stays in sight while picking a potion (#2764) */}
+            <span className="spd-pill-badge spd-inv-hp" role="img" aria-label={`Health ${hero.hp} of ${hero.maxHp}${hero.shield > 0 ? `, shield ${hero.shield}` : ''}`}>
+              <span className="spd-inv-hp-track" aria-hidden="true">
+                <span className="spd-inv-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (hero.hp / Math.max(1, hero.maxHp)) * 100))}%` }} />
+              </span>
+              <span aria-hidden="true">{hero.hp}/{hero.maxHp}{hero.shield > 0 ? ` +${hero.shield}` : ''}</span>
+            </span>
             <span className="spd-pill-badge"><UiIcon name="strength" size={14} /> STR {hero.strength}</span>
             <span className="spd-pill-badge spd-pill-gold"><UiIcon name="gold" size={14} /> {hero.gold}g</span>
             <span className="spd-hint-line">{hero.inventory.length} items · {typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} to quick-use</span>
