@@ -19,6 +19,7 @@ function startStaticServer() {
     <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#111;}</style>
     <div id="arena" style="width:100vw;height:100vh;"></div>
     <script>window.UI = {};</script>
+    <script src="/games/shattered-three.js"></script>
     <script src="/games/shattered.js"></script>`;
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {

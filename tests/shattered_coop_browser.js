@@ -42,6 +42,7 @@ function startStaticWithCoopProxy(coopPort) {
     <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#111;overflow:hidden;}</style>
     <div id="arena" style="width:100vw;height:100vh;"></div>
     <script>window.UI = {}; window.__SPD_COOP_URL__ = window.location.origin;</script>
+    <script src="/games/shattered-three.js"></script>
     <script src="/games/shattered.js"></script>`;
 
   return new Promise((resolve) => {
@@ -97,10 +98,11 @@ function startStaticWithCoopProxy(coopPort) {
   const shotDir = process.env.SHOT_DIR || '';
   if (shotDir) mkdirSync(shotDir, { recursive: true });
 
-  // Launch real Node Co-op server
+  // Launch real Node Co-op server: the precompiled one the image ships (npm run build:server) when built, else tsx
+  const builtServer = existsSync(join(__dirname, '../shattered-dungeon/dist/server.mjs'));
   const coopProc = spawn(
-    'npx',
-    ['tsx', 'server/index.ts'],
+    builtServer ? 'node' : 'npx',
+    builtServer ? ['dist/server.mjs'] : ['tsx', 'server/index.ts'],
     {
       cwd: join(__dirname, '../shattered-dungeon'),
       env: { ...process.env, COOP_PORT: String(coopPort), COOP_SAVE_DIR: saveDir },
@@ -265,6 +267,14 @@ function startStaticWithCoopProxy(coopPort) {
       await pDesk.waitForTimeout(350);
     }
 
+    // let in-flight packets land (a single-core host can lag a client a few hundred ms) before comparing
+    const parseTurn = (s) => Number((s.match(/T(\d+)/) || [0, 0])[1]);
+    for (let w = 0; w < 25; w++) {
+      const a = parseTurn((await pDesk.textContent('.spd-floor-badge')) || '');
+      const b = parseTurn((await pMob.textContent('.spd-floor-badge')) || '');
+      if (Math.abs(a - b) <= 1) break;
+      await pDesk.waitForTimeout(200);
+    }
     const deskFloor = await pDesk.textContent('.spd-floor-badge');
     const mobFloor = await pMob.textContent('.spd-floor-badge');
     console.log('[e2e] Scenario B (2H+2B Desktop/Mobile):', { deskFloor, mobFloor });
@@ -275,6 +285,11 @@ function startStaticWithCoopProxy(coopPort) {
     assert.ok(tDesk >= 2 && tMob >= 2, `Expected both clients to advance >= 2 turns, got desk=${tDesk} mob=${tMob}`);
     assert.ok(Math.abs(tDesk - tMob) <= 1, `Desktop and Mobile fell out of sync: desk=${tDesk} vs mob=${tMob}`);
 
+    // co-op heroes are offered a starting boon now (polish plan phase 5): skip it as a player would
+    for (const pg of [pDesk, pMob]) {
+      const skip = pg.locator('[data-testid="boon-draft"] button:has-text("No boon")');
+      if (await skip.count()) await skip.click();
+    }
     // Verify Developer Diagnostics panel opens cleanly on localhost and exposes multiplayer state
     await pDesk.click('button[aria-label="Menu"]');
     await pDesk.click('text=Debug Tools');

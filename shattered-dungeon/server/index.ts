@@ -359,11 +359,11 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   };
 }
 
-// Direct CLI execution: `npx tsx server/index.ts`
+// Direct CLI execution: `npx tsx server/index.ts`, or the precompiled `node dist/server.mjs` (polish plan phase 7)
 const isDirect =
   typeof process !== 'undefined' &&
   process.argv[1] &&
-  (process.argv[1].endsWith('server/index.ts') || process.argv[1].endsWith('server\\index.ts'));
+  /(server[\\/]index\.ts|dist[\\/]server\.mjs)$/.test(process.argv[1]);
 
 if (isDirect) {
   createCoopServer().then((srv) => {

@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && npm run build:bundle",
     "server": "tsx server/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "balance": "tsx scripts/balance.ts"
+    "balance": "tsx scripts/balance.ts",
+    "build:bundle": "vite build && SPD_CHUNK=three vite build",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --sourcemap --outfile=dist/server.mjs",
+    "server:prod": "node dist/server.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",
