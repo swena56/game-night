@@ -1,8 +1,10 @@
 // Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies
 import * as THREE from 'three';
 import * as M from '../src/render/models';
+import { createPrisonerFigure, createQuestNpcMesh, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
-import type { EnemyKind, HeroClass } from '../src/core/types';
+import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type RegionId } from '../src/core/types';
+import { buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
 
 const q = new URLSearchParams(location.search);
 const set = q.get('set') ?? 'enemies';
@@ -55,18 +57,86 @@ if (set === 'heroes') {
     ['shrine blood', () => M.createShrineMesh('blood', false)], ['shrine greed', () => M.createShrineMesh('greed', false)], ['shrine fate', () => M.createShrineMesh('fate', false)],
     ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever', () => M.createLeverMesh(true)],
     ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
-    ['trap', () => M.createTrapMesh()], ['prisoner', M.createPrisonerMesh], ['ghost', M.createSadGhostMesh],
+    ['trap', () => M.createTrapMesh()], ['prisoner', createPrisonerFigure], ...QUEST_NPC_NAMES.map((n) => [n, () => createQuestNpcMesh(n)] as [string, () => THREE.Object3D]),
   ];
   for (const [name, make] of p) entries.push({ name, make });
+} else if (set === 'npcs') {
+  entries.push({ name: 'prisoner', make: createPrisonerFigure });
+  for (const n of QUEST_NPC_NAMES) entries.push({ name: n, make: () => createQuestNpcMesh(n) });
 } else if (set === 'items') {
   for (const k of Object.keys(ITEM_TEMPLATES)) entries.push({ name: k, make: () => M.createGroundItemMesh(createItemFromTemplate(k, k), ITEM_TEMPLATES[k].color ?? '#ccc') });
+}
+if (set === 'rooms') {
+  // one walled room per theme, laid side by side (?region=halls etc)
+  const themes: RoomTheme[] = ['storage', 'flooded', 'shrine', 'guardpost', 'collapsed', 'burial', 'cells', 'plain'];
+  const region = (q.get('region') ?? 'sewers') as RegionId;
+  const RW = 6, RH = 5, cols = 4;
+  const FW = cols * (RW + 1) + 1, FH = 2 * (RH + 1) + 1;
+  const tiles = Array.from({ length: FW * FH }, () => ({ type: TileType.Wall, visible: true, explored: true, fire: 0, toxicGas: 0, paralyticGas: 0, variant: 0, roomId: -1 }));
+  const rooms = themes.map((_, i) => ({ id: i, x: 1 + (i % cols) * (RW + 1), y: 1 + Math.floor(i / cols) * (RH + 1), w: RW, h: RH, kind: 'standard' as const }));
+  for (const r of rooms) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) Object.assign(tiles[y * FW + x], { type: TileType.Floor, roomId: r.id });
+  // a puddle of water in the flooded room
+  for (const [dx, dy] of [[2, 2], [3, 2], [2, 3], [3, 3]]) tiles[(rooms[1].y + dy) * FW + rooms[1].x + dx].type = TileType.Water;
+  const floorData = { depth: 3, region, width: FW, height: FH, tiles, rooms, entrance: { x: 0, y: 0 }, exit: { x: 0, y: 0 }, enemies: [], groundItems: [], chests: [], shopItems: [], torches: [], seed: 99 } as unknown as DungeonFloor;
+  const walls: { x: number; y: number; h: number }[] = [];
+  const wallGeo = new THREE.BoxGeometry(1, 1.1, 1);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x59626b, roughness: 0.9 });
+  const tileGeo = new THREE.BoxGeometry(0.98, 0.1, 0.98);
+  const tileMat = new THREE.MeshStandardMaterial({ color: 0x6a717a, roughness: 0.9 });
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x1f5e64, roughness: 0.2, metalness: 0.2 });
+  floor.visible = false;
+  const focus = q.get('focus');
+  const fr = focus !== null ? rooms[Number(focus)] : null;
+  const ox = fr ? -(fr.x + fr.w / 2 - 0.5) : -FW / 2, oz = fr ? -(fr.y + fr.h / 2 - 0.5) : -FH / 2;
+  const world = new THREE.Group();
+  world.position.set(ox, 0, oz);
+  scene.add(world);
+  tiles.forEach((t, i) => {
+    const x = i % FW, y = Math.floor(i / FW);
+    if (t.type === TileType.Wall) {
+      walls.push({ x, y, h: 1.1 });
+      // only walls on the far (north/west) side stand full height, so the rooms read from the camera
+      const nearSide = y + 1 < FH && tiles[(y + 1) * FW + x].type !== TileType.Wall;
+      const m = new THREE.Mesh(wallGeo, wallMat);
+      m.scale.y = nearSide ? 1 : 0.12;
+      m.position.set(x, (1.1 * m.scale.y) / 2, y);
+      m.castShadow = m.receiveShadow = true;
+      world.add(m);
+    } else {
+      const m = new THREE.Mesh(tileGeo, t.type === TileType.Water ? waterMat : tileMat);
+      m.position.set(x, t.type === TileType.Water ? -0.08 : -0.05, y);
+      m.receiveShadow = true;
+      world.add(m);
+    }
+  });
+  const built = buildRoomThemes(floorData, walls, new Map(themes.map((t, i) => [i, t])));
+  for (const d of built.insts) {
+    d.items.forEach((it, i) => d.inst.setMatrixAt(i, it.m));
+    d.inst.instanceMatrix.needsUpdate = true;
+    world.add(d.inst);
+  }
+  for (const g of built.glows) {
+    const l = new THREE.PointLight(g.color, g.size * 1.2, 2.5, 1.6);
+    l.position.set(g.x, g.y + 0.1, g.z);
+    world.add(l);
+  }
+  themes.forEach((t, i) => entries.push({ name: `${t} (${built.emitters.filter((e) => floorData.tiles[e.idx].roomId === i).length} fx)`, make: () => new THREE.Object3D() }));
+  (window as unknown as { roomLabels: unknown }).roomLabels = rooms.map((r) => [r.x + ox + r.w / 2, r.y + oz + r.h]);
 }
 const shown = entries.slice(page * per, page * per + per);
 const cols = Math.ceil(Math.sqrt(shown.length * 1.6));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
 const objs: THREE.Object3D[] = [];
+const roomLabels = (window as unknown as { roomLabels?: [number, number][] }).roomLabels;
 shown.forEach((e, i) => {
   const o = e.make();
+  if (roomLabels) {
+    o.position.set(roomLabels[i][0], 0, roomLabels[i][1]);
+    o.userData.label = e.name;
+    scene.add(o);
+    objs.push(o);
+    return;
+  }
   o.position.set((i % cols - (cols - 1) / 2) * gap, 0, (Math.floor(i / cols) - (Math.ceil(shown.length / cols) - 1) / 2) * gap);
   o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } });
   o.userData.label = e.name;
@@ -74,7 +144,7 @@ shown.forEach((e, i) => {
   objs.push(o);
 });
 const rows = Math.ceil(shown.length / cols);
-const span = Math.max(cols, rows * 1.6) * gap * 0.5;
+const span = roomLabels ? Number(q.get('span') ?? 15) : Math.max(cols, rows * 1.6) * gap * 0.5;
 const cam = new THREE.OrthographicCamera(-span, span, span / 1.6, -span / 1.6, 0.1, 200);
 const pitch = Number(q.get('pitch') ?? Math.atan2(21, 24));
 const yaw = Number(q.get('yaw') ?? 0);

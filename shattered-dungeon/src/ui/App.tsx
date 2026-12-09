@@ -56,7 +56,7 @@ import {
 import { Minimap, mapExploredKey } from './Minimap';
 import { ItemIcon } from './ItemIcon';
 import { getBoon } from '../core/boons';
-import { UiIcon } from './UiIcon';
+import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import {
   AlchemyModal,
@@ -228,6 +228,36 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [coopChat, setCoopChat] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [pingMode, setPingMode] = useState<PingKind | null>(null);
+  // Party chat and pings fold into one ☰-style toggle so they don't hold a dock row (remembered per device)
+  const [commsOpen, setCommsOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('spd_comms_open') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [chatSeen, setChatSeen] = useState(0);
+  const [chatPeek, setChatPeek] = useState<ChatMessage | null>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem('spd_comms_open', commsOpen ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+  }, [commsOpen]);
+  useEffect(() => {
+    if (commsOpen) {
+      setChatSeen(coopChat.length);
+      setChatPeek(null);
+      return;
+    }
+    const last = coopChat[coopChat.length - 1];
+    if (!last || coopChat.length <= chatSeen) return;
+    // folded: show the newest line for a few seconds, then just the unread count
+    setChatPeek(last);
+    const t = window.setTimeout(() => setChatPeek(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [coopChat, commsOpen, chatSeen]);
   const [testPanel, setTestPanel] = useState(() => testMap && isDebugHost());
   const [testPlacement, setTestPlacement] = useState<TestPlacement>(null);
   const [testSpec, setTestSpec] = useState<TestSpawnSpec>({ kind: 'rat', count: 1, elite: '', asleep: false, ally: false, item: 'potion_healing', level: 0, qty: 1 });
@@ -903,6 +933,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onTileClick: (tx, ty) => {
           handleTileClickRef.current(tx, ty);
         },
+        onAmbientCue: (_kind, pan, vol) => audioRef.current?.playDripAt(pan, vol),
+        onAmbientField: (f) => audioRef.current?.setSurroundings(f),
         onFloatersUpdate: setFloaters,
         onContextLost: () => {
           setToastMsg({ text: '⚠️ Graphics paused by the device. Restoring the view…', tone: 'warn' });
@@ -2333,14 +2365,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && state && hero && floor && (
         <div ref={setHudTopEl} className="spd-hud-top">
           <div className={`spd-card spd-hero-panel ${isLowHp ? 'spd-low-hp-pulse' : ''}`}>
-            <div className="spd-portrait" title="Character Stats, Talents & Subclass" onClick={() => setModal('hero')}>
-              {classDef.icon}
+            <div
+              className="spd-portrait"
+              title="Character Stats, Talents & Subclass"
+              onClick={() => setModal('hero')}
+              role="button"
+              aria-label={`Character sheet${hero.talentPoints > 0 ? `, ${hero.talentPoints} talent point${hero.talentPoints === 1 ? '' : 's'} to spend` : ''}${hero.level >= 3 && hero.subclass === 'none' ? ', subclass ready' : ''}`}
+            >
+              {CLASS_ICON[classDef.id] ? <UiIcon name={CLASS_ICON[classDef.id]} size={30} /> : classDef.icon}
+              {(hero.talentPoints > 0 || (hero.level >= 3 && hero.subclass === 'none')) && <span className="spd-portrait-badge" aria-hidden="true" />}
             </div>
             <div className="spd-bars">
               <div className="spd-hero-title">
-                <span>
+                <span className="spd-hero-name">
                   {classDef.name}
                   {hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv {hero.level}
+                  {/* subclass and talent prompts ride in the title line instead of a row of their own */}
+                  {hero.level >= 3 && hero.subclass === 'none' && (
+                    <button className="spd-title-chip" onClick={() => setModal('hero')} title="Choose a subclass">
+                      <UiIcon name="spark" size={11} /> Subclass
+                    </button>
+                  )}
+                  {hero.talentPoints > 0 && (
+                    <button className="spd-title-chip" onClick={() => setModal('hero')} title={`${hero.talentPoints} talent point(s) to spend`}>
+                      +{hero.talentPoints}<span className="spd-chip-long"> Talent</span>
+                    </button>
+                  )}
                 </span>
                 <span
                   className={hero.hunger >= 300 ? 'spd-hunger-pulse' : ''}
@@ -2365,17 +2415,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <span><UiIcon name="strength" size={15} /> {hero.strength}</span>
                 <span><UiIcon name="gold" size={15} /> {hero.gold}g</span>
                 <span><UiIcon name="skull" size={15} /> {hero.kills}</span>
-                {hero.talentPoints > 0 && (
-                  <button className="spd-btn spd-btn-accent" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setModal('hero')}>
-                    +{hero.talentPoints} Talent!
-                  </button>
-                )}
-                {hero.level >= 3 && hero.subclass === 'none' && (
-                  <button className="spd-btn spd-btn-accent" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setModal('hero')}>
-                    <UiIcon name="spark" size={12} /> Subclass
-                  </button>
-                )}
               </div>
+              {/* statuses and the floor bounty share one line on phones (styles.css .spd-hero-sub) */}
+              <div className="spd-hero-sub">
               {hero.statuses.length > 0 && (() => {
                 // damage-over-time forecast: 'Bleeding: 6 over 3 turns', red when it would kill (#2589 item 2)
                 const fc = eng.getDotForecast();
@@ -2387,7 +2429,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     return (
                       <span
                         key={st.kind}
-                        className={`spd-status-pill${part && fc.lethal ? ' spd-status-lethal' : ''}`}
+                        className={`spd-status-pill spd-status-${st.kind}${part && fc.lethal ? ' spd-status-lethal' : ''}`}
                         style={{ color: meta.color }}
                         title={`${meta.label}: ${meta.description}${part ? ` ${part.damage} damage over ${part.turns} turn${part.turns === 1 ? '' : 's'}.` : ''}`}
                       >
@@ -2413,6 +2455,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </div>
                 ) : null;
               })()}
+              </div>
               {/* Co-op Party Teammates + Loot Mode & Stairs Gathering Banner (#2561, #2577) */}
               {coopState && (() => {
                 const living = coopState.heroOrder
@@ -2490,12 +2533,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
 
           <div className="spd-right-col">
-            <div className="spd-card spd-floor-badge">
-              <span className="spd-floor-name">{regionMeta.icon} {regionMeta.name}</span>
-              <span className="spd-floor-num"> · Floor {state.currentDepth}/{state.config.maxDepth}</span>
+            <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${state.currentDepth}/${state.config.maxDepth}`}>
+              <span className="spd-floor-name">{REGION_ICON[regionMeta.id] ? <UiIcon name={REGION_ICON[regionMeta.id]} size={16} /> : regionMeta.icon}<span className="spd-floor-region"> {regionMeta.name}</span></span>
+              <span className="spd-floor-num"><span className="spd-floor-sep"> · </span>Floor {state.currentDepth}/{state.config.maxDepth}</span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
-                  {FLOOR_MODIFIER_META[floor.modifier].icon} {FLOOR_MODIFIER_META[floor.modifier].name}
+                  {OMEN_ICON[floor.modifier] ? <UiIcon name={OMEN_ICON[floor.modifier]} size={16} /> : FLOOR_MODIFIER_META[floor.modifier].icon}<span className="spd-floor-mod-name"> {FLOOR_MODIFIER_META[floor.modifier].name}</span>
                 </span>
               )}
               {(state.config.ascensionLevel ?? 0) > 0 && (
@@ -2688,7 +2731,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     title={`${art.name}: ${art.summary}`}
                     onClick={() => setTargetMode({ kind: 'duelist' })}
                   >
-                    {art.icon} {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges})
+                    <UiIcon name="sword" size={16} /> {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges})
                   </button>
                 );
               })()}
@@ -2791,7 +2834,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       );
                     }}
                   >
-                    🎯 Throw {qt.item.name.split(' ').slice(-1)[0]} ({qt.hitChance}%)
+                    <UiIcon name="target" size={16} /> Throw {qt.item.name.split(' ').slice(-1)[0]} ({qt.hitChance}%)
                   </button>
                 );
               })()}
@@ -2921,40 +2964,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
             </div>
 
-            {/* Co-op Map Pings & Party Chat */}
-            {coopState && (
-              <div className="spd-action-row">
-                {(['danger', 'loot', 'gather', 'help'] as PingKind[]).map((pk) => (
-                  <button
-                    key={pk}
-                    className={`spd-btn ${pingMode === pk ? 'spd-btn-accent' : ''}`}
-                    style={{ fontSize: 11, padding: '3px 7px' }}
-                    onClick={() => setPingMode(pingMode === pk ? null : pk)}
-                  >
-                    📍 {pk}
-                  </button>
-                ))}
-                <form
-                  style={{ display: 'inline-flex', gap: 4 }}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!chatInput.trim()) return;
-                    coopClientRef.current?.sendChat(chatInput);
-                    setChatInput('');
-                  }}
-                >
-                  <input
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Party chat…"
-                    className="spd-btn"
-                    style={{ width: 115, padding: '3px 7px', fontSize: 11 }}
-                  />
-                  <button className="spd-btn" type="submit" style={{ fontSize: 11, padding: '3px 7px' }}>Send</button>
-                </form>
-              </div>
-            )}
-
             {/* Quickslots */}
             <div className="spd-action-row">
               {hero.quickslots.map((qid, idx) => {
@@ -3002,6 +3011,87 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </button>
                 );
               })}
+              {/* Co-op party comms: one Party toggle at the end of the quickslot row (unread count + a short peek); chat
+                  log, pings and the chat box open in a popover above the dock, so folded they take no row at all */}
+              {coopState && (() => {
+                const unread = Math.max(0, coopChat.length - chatSeen);
+                const PING_META: Record<PingKind, { icon: string; label: string }> = {
+                  danger: { icon: '⚠️', label: 'Danger' },
+                  loot: { icon: '💰', label: 'Loot' },
+                  gather: { icon: '🚩', label: 'Gather' },
+                  help: { icon: '🆘', label: 'Help' },
+                };
+                return (
+                  <div className={`spd-comms${commsOpen ? ' open' : ''}`}>
+                    <button
+                      className={`spd-btn spd-comms-toggle${commsOpen ? ' spd-btn-accent' : ''}`}
+                      aria-expanded={commsOpen}
+                      aria-label={`Party chat and pings${unread ? `, ${unread} unread` : ''}`}
+                      title="Party chat & pings"
+                      onClick={() => setCommsOpen((v) => !v)}
+                    >
+                      <UiIcon name="chat" size={14} />
+                      <span className="spd-comms-label">Party</span>
+                      {!commsOpen && unread > 0 && <span className="spd-comms-badge">{unread > 9 ? '9+' : unread}</span>}
+                    </button>
+                    {!commsOpen && chatPeek && (
+                      <button className="spd-comms-peek" onClick={() => setCommsOpen(true)}>
+                        <b>{chatPeek.senderName}:</b> {chatPeek.text}
+                      </button>
+                    )}
+                    {commsOpen && (
+                      <div className="spd-card spd-comms-pop" role="group" aria-label="Party chat and pings">
+                        <div className="spd-ping-row">
+                          {(['danger', 'loot', 'gather', 'help'] as PingKind[]).map((pk) => (
+                            <button
+                              key={pk}
+                              className={`spd-btn spd-ping-btn ${pingMode === pk ? 'spd-btn-accent' : ''}`}
+                              title={`Ping: ${PING_META[pk].label}`}
+                              aria-label={`Ping ${PING_META[pk].label}`}
+                              aria-pressed={pingMode === pk}
+                              onClick={() => {
+                                setPingMode(pingMode === pk ? null : pk);
+                                setCommsOpen(false);
+                              }}
+                            >
+                              <span aria-hidden="true">{PING_META[pk].icon}</span>
+                              <span className="spd-ping-label">{PING_META[pk].label}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {coopChat.length > 0 && (
+                          <div className="spd-chat-log" aria-live="polite">
+                            {coopChat.slice(-5).map((cm) => (
+                              <div key={cm.id} className="spd-chat-line">
+                                <b>{cm.senderName}</b> {cm.text}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <form
+                          className="spd-chat-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!chatInput.trim()) return;
+                            coopClientRef.current?.sendChat(chatInput);
+                            setChatInput('');
+                          }}
+                        >
+                          <input
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            placeholder="Party chat…"
+                            aria-label="Party chat message"
+                            className="spd-btn spd-chat-input"
+                            maxLength={160}
+                          />
+                          <button className="spd-btn" type="submit">Send</button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               </div>
             </div>
           </div>

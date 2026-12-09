@@ -2185,6 +2185,7 @@ export const DebugModal: React.FC<{
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
           {[
             [1, 'F1 Cisterns'],
+            [2, 'F2 Lamplighter'],
             [5, 'F5 Boss'],
             [6, 'F6 Gaol'],
             [10, 'F10 Boss'],
@@ -2206,6 +2207,24 @@ export const DebugModal: React.FC<{
               {label}
             </button>
           ))}
+          <button
+            className="spd-btn"
+            onClick={() => {
+              engine.debugVisitQuestNpc();
+              onRefresh();
+            }}
+          >
+            Visit quest NPC
+          </button>
+          <button
+            className="spd-btn"
+            onClick={() => {
+              engine.debugNextRoom();
+              onRefresh();
+            }}
+          >
+            Next room
+          </button>
           <button
             className="spd-btn spd-btn-accent"
             onClick={() => {

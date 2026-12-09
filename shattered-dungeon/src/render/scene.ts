@@ -11,6 +11,11 @@ import { computeEnemyTelegraphs } from '../core/ai';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
+import { BevelBox } from './modelKit';
+import { sigilDecal } from './decals';
+import { createPrisonerFigure, createQuestNpcMesh } from './npcModels';
+import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
+import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
@@ -30,8 +35,6 @@ import {
   createPressurePlateMesh,
   createPushBlockMesh,
   createPylonMesh,
-  createSadGhostMesh,
-  createPrisonerMesh,
   createShrineMesh,
   createSlashArcMesh,
   createStairsMesh,
@@ -137,6 +140,22 @@ export interface RendererCallbacks {
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
   onContextLost?: () => void;
   onContextRestored?: () => void;
+  /** A one-shot environmental sound from a place in view (a drip landing): stereo pan and 0..1 loudness by distance. */
+  onAmbientCue?: (kind: 'drip', pan: number, vol: number) => void;
+  /** What the hero can hear around them, a few times a second: torch crackle, water, the room's purpose. */
+  onAmbientField?: (field: AmbientField) => void;
+}
+
+export interface AmbientField {
+  /** 0..1 closeness of the nearest burning torch or brazier in view, and its pan */
+  torch: number;
+  torchPan: number;
+  /** 0..1 how much open water is in view nearby */
+  water: number;
+  /** the purpose of the room the hero stands in ('plain' in corridors) */
+  theme: RoomTheme;
+  /** 0..1 how open the space around the hero is (corridor ≈ 0, a great hall ≈ 1): footsteps echo more */
+  space: number;
 }
 
 export class DungeonRenderer {
@@ -183,7 +202,10 @@ export class DungeonRenderer {
   private shoreCoords: { idx: number; lava: boolean; m: THREE.Matrix4 }[] = [];
   private shoreTex: THREE.CanvasTexture | null = null;
   private hiddenMatrix = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
-  private wallCoords: { x: number; y: number; idx: number }[] = [];
+  /** h: weathered wall height; tint: per-block stone tone (damp walls darker); crumb: a broken-down wall top. */
+  private wallCoords: { x: number; y: number; idx: number; h: number; tint: number; crumb: boolean }[] = [];
+  /** Capstone coping along every wall top (a beveled ledge with a shadow line), displaced on crumbled walls. */
+  private wallCapInst: THREE.InstancedMesh | null = null;
   private wallScales: Float32Array = new Float32Array(0);
   private floorCoords: { x: number; y: number; idx: number }[] = [];
   private waterCoords: { x: number; y: number; idx: number }[] = [];
@@ -194,13 +216,28 @@ export class DungeonRenderer {
   private mistTex: THREE.CanvasTexture | null = null;
   private mistPatches: { x: number; z: number; idx: number; scale: number; phase: number; speed: number; baseY: number; damp: boolean }[] = [];
   /** Region floor/wall storytelling instanced props gated by tile exploration so nothing floats in unexplored darkness. */
-  private decorInsts: { inst: THREE.InstancedMesh; items: { idx: number; m: THREE.Matrix4 }[] }[] = [];
+  private decorInsts: { inst: THREE.InstancedMesh; items: DetailItem[] }[] = [];
+  /** 1 where a wall is cut away in front of the hero this turn: props hung on it hide with it. */
+  private wallCutNow = new Uint8Array(0);
+  /** Room purposes on this floor (room id → theme) and what they give off: candle/brazier halos, drips, dust, motes. */
+  private roomThemes = new Map<number, RoomTheme>();
+  private themeGlows: ThemeGlow[] = [];
+  private themeEmitters: (ThemeEmitter & { next: number })[] = [];
+  /** Pooled expanding rings for drips landing and water stirring (cosmetic only). */
+  private ripples: { mesh: THREE.Mesh; age: number; life: number; max: number }[] = [];
+  private rippleTimer = 0;
+  /** Where the ambience is coming from, refreshed a few times a second for the soundscape. */
+  private ambientTimer = 0;
+  private pendingDrips: { x: number; z: number; at: number }[] = [];
+  private tmpV3 = new THREE.Vector3();
 
   // Dynamic lights
   private hemiLight: THREE.HemisphereLight;
   private dirLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
+  /** Torchlight reflected off the flagstones: a low, soft warm fill that lifts wall bases and undersides near the hero. */
+  private bounceLight: THREE.PointLight;
   private static readonly HERO_LIGHT_RANGE = 9.5;
   private static readonly HERO_LIGHT_OFFSET = 0.72;
   /** Every torch on the floor (flame + sconce/stick); `lit` is the set of tiles its light reaches without passing a wall. */
@@ -376,10 +413,10 @@ export class DungeonRenderer {
     this.textures = createRegionTextures('sewers');
 
     // Dramatic dark-fantasy lighting rig: cool desaturated environmental fill/key/rim vs. warm amber torchlight
-    this.hemiLight = new THREE.HemisphereLight(0x7698b8, 0x242f3d, 0.90);
+    this.hemiLight = new THREE.HemisphereLight(0x8d9aa6, 0x352e27, 0.92);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0x93aec6, 0.60);
+    this.dirLight = new THREE.DirectionalLight(0xa9b3bb, 0.60);
     this.dirLight.position.set(14, 24, 12);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
@@ -396,7 +433,7 @@ export class DungeonRenderer {
     this.scene.add(this.dirLight, this.dirLight.target);
 
     // Cool slate-blue grazing rim light opposite camera for silhouette separation & warm-cool contrast
-    this.rimLight = new THREE.DirectionalLight(0x7aa4d4, 0.48);
+    this.rimLight = new THREE.DirectionalLight(0x8e9cab, 0.40);
     this.rimLight.position.set(-16, 10, -14);
     this.scene.add(this.rimLight, this.rimLight.target);
 
@@ -418,6 +455,9 @@ export class DungeonRenderer {
     this.heroLight = new THREE.PointLight(0xff9430, 7.6, DungeonRenderer.HERO_LIGHT_RANGE + 1.0, 1.82);
     this.heroLight.position.set(0, 1.68, 0);
     this.scene.add(this.heroLight);
+    this.bounceLight = new THREE.PointLight(0xd8834a, 1.15, 4.2, 2);
+    this.bounceLight.position.set(0, 0.22, 0);
+    this.scene.add(this.bounceLight);
 
     // Glow halos (#2584 item 5): additive points sized in world units, so they zoom with the camera
     const cap = DungeonRenderer.GLOW_CAP;
@@ -892,33 +932,41 @@ export class DungeonRenderer {
       if (!vis) {
         vis = createHeroModel(ally.heroClass);
         vis.kind = ally.heroClass;
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.38, 0.48, 20),
-          new THREE.MeshBasicMaterial({ color: new THREE.Color(ally.color), side: THREE.DoubleSide })
-        );
+        const ring = sigilDecal('ally', new THREE.Color(ally.color), 0.48, 0.9);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.035;
         vis.root.add(ring);
 
-        // Floating 3D nameplate sprite above teammate
+        // Floating nameplate: a small dark plate with the player's colour as a pip and an underline, not a boxed label
         const c = document.createElement('canvas');
         c.width = 256;
         c.height = 64;
         const ctx = c.getContext('2d')!;
-        ctx.fillStyle = 'rgba(12, 14, 18, 0.78)';
-        ctx.fillRect(16, 12, 224, 40);
-        ctx.strokeStyle = ally.color;
-        ctx.lineWidth = 4;
-        ctx.strokeRect(16, 12, 224, 40);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 26px system-ui, sans-serif';
-        ctx.textAlign = 'center';
+        const name = ally.playerName.slice(0, 14);
+        ctx.font = '600 24px Georgia, "Times New Roman", serif';
+        const tw = Math.min(200, ctx.measureText(name).width);
+        const w = tw + 46;
+        const x0 = 128 - w / 2;
+        ctx.fillStyle = 'rgba(10, 9, 8, 0.66)';
+        ctx.beginPath();
+        ctx.roundRect(x0, 14, w, 34, 8);
+        ctx.fill();
+        ctx.fillStyle = ally.color;
+        ctx.globalAlpha = 0.9;
+        ctx.fillRect(x0 + 10, 44, w - 20, 2);
+        ctx.beginPath();
+        ctx.arc(x0 + 16, 31, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ede4d3';
+        ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(ally.playerName.slice(0, 14), 128, 33);
+        ctx.fillText(name, x0 + 28, 31, 200);
         const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-        sprite.position.set(0, 1.38, 0);
-        sprite.scale.set(1.25, 0.32, 1);
+        sprite.position.set(0, 1.34, 0);
+        sprite.scale.set(1.0, 0.25, 1);
         vis.root.add(sprite);
 
         this.actorsGroup.add(vis.root);
@@ -1037,14 +1085,12 @@ export class DungeonRenderer {
       m.geometry.dispose();
     }
     this.pathMarkers = [];
-    const stepMat = new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.42, depthWrite: false });
-    const destMat = new THREE.MeshBasicMaterial({ color: 0x99f6e4, side: THREE.DoubleSide, transparent: true, opacity: 0.58, depthWrite: false });
+    // warm chalk-like steps toward a bracketed destination: legible on stone without a neon trail
+    const stepMat = new THREE.MeshBasicMaterial({ color: 0xead9b0, transparent: true, opacity: 0.4, depthWrite: false });
     for (let i = 0; i < path.length; i++) {
       const pt = path[i];
       const isDest = i === path.length - 1;
-      const marker = isDest
-        ? new THREE.Mesh(new THREE.RingGeometry(0.28, 0.32, 20), destMat)
-        : new THREE.Mesh(new THREE.CircleGeometry(0.065, 10), stepMat);
+      const marker = isDest ? sigilDecal('target', 0xf1dfb4, 0.36, 0.75) : new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), stepMat);
       marker.rotation.x = -Math.PI / 2;
       marker.position.set(pt.x, 0.05, pt.y);
       this.overlayGroup.add(marker);
@@ -1715,13 +1761,13 @@ export class DungeonRenderer {
     this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
     this.dirLight.color.setHex(regionMeta.dirHex);
     const rimHexByRegion: Record<RegionId, number> = {
-      sewers: 0x7aa8d6,
-      prison: 0x7e9ec7,
-      caves: 0x7cc0e0,
-      metropolis: 0x9bb0d4,
+      sewers: 0x8e9cab,
+      prison: 0x8f9aa8,
+      caves: 0x8aa4b4,
+      metropolis: 0xa3acbc,
       halls: 0xc28090,
     };
-    this.rimLight.color.setHex(rimHexByRegion[floor.region] ?? 0x7aa8d6);
+    this.rimLight.color.setHex(rimHexByRegion[floor.region] ?? 0x8e9cab);
 
     this.clearGroup(this.worldGroup);
     this.torchLights = [];
@@ -1736,7 +1782,9 @@ export class DungeonRenderer {
         const idx = y * floor.width + x;
         const t = floor.tiles[idx].type;
         if (t === TileType.Wall || t === TileType.DoorSecret) {
-          this.wallCoords.push({ x, y, idx });
+          // height and tone come from a hash of the cell only, so a secret door looks like any other wall
+          const wh = ((x * 2654435761) ^ (y * 40503) ^ (floor.depth * 97)) >>> 0;
+          this.wallCoords.push({ x, y, idx, h: 1.12 * (0.965 + ((wh >>> 3) % 9) * 0.009), tint: 0.9 + ((wh >>> 7) % 8) * 0.018, crumb: false });
         } else if (t === TileType.Water) {
           this.waterCoords.push({ x, y, idx });
         } else if (t === TileType.Lava) {
@@ -1822,6 +1870,20 @@ export class DungeonRenderer {
       const isEndCap = count <= 1;
       const isTJunction = count === 3;
 
+      // Weathering: now and then a straight run has lost its top courses; walls by water are stained darker
+      {
+        const ch = ((x * 19349663) ^ (y * 83492791) ^ (floor.depth * 31)) >>> 0;
+        if (count === 2 && !isCorner && !adjDoor && ch % 9 === 0) {
+          wc.crumb = true;
+          wc.h = 1.12 * (0.8 + ((ch >>> 5) % 4) * 0.035);
+        }
+        const nearWater = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx, dy]) => {
+          const tx = x + dx;
+          const ty = y + dy;
+          return tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && floor.tiles[ty * floor.width + tx].type === TileType.Water;
+        });
+        if (nearWater) wc.tint *= 0.84;
+      }
       if (isCorner || isEndCap || isTJunction || adjDoor) {
         this.wallPillarCoords.push({ x, y, wx: x, wz: y, idx });
       } else if (count === 2) {
@@ -1862,8 +1924,27 @@ export class DungeonRenderer {
       roughness: surf.capMetal > 0 ? 0.45 : 0.86,
       metalness: surf.capMetal,
     });
+    // Coping: one beveled capstone per wall, a touch wider than the wall so it throws a thin shadow line; a crumbled
+    // wall keeps a smaller stone knocked askew on its broken top instead
+    {
+      const capGeo = new BevelBox(1.05, 0.075, 1.05);
+      const capMat = new THREE.MeshStandardMaterial({
+        map: this.textures.wallTop,
+        normalMap: this.textures.wallNormal,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        color: surf.capMetal > 0 ? surf.capColor : 0x8f9692,
+        roughness: surf.capMetal > 0 ? 0.45 : 0.9,
+        metalness: surf.capMetal,
+      });
+      this.wallCapInst = new THREE.InstancedMesh(capGeo, capMat, Math.max(1, this.wallCoords.length));
+      this.wallCapInst.castShadow = true;
+      this.wallCapInst.receiveShadow = true;
+      this.wallCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.worldGroup.add(this.wallCapInst);
+    }
+
     if (this.wallPillarCoords.length > 0) {
-      const pillarGeo = new THREE.BoxGeometry(0.24, 1.18, 0.24);
+      const pillarGeo = new BevelBox(0.3, 1.3, 0.3);
       this.wallPillarInst = new THREE.InstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
       this.wallPillarInst.castShadow = true;
       this.wallPillarInst.receiveShadow = true;
@@ -1917,11 +1998,12 @@ export class DungeonRenderer {
         roughnessMap: this.textures.floorRoughness,
         roughness: surf.floorRough,
         metalness: Math.min(0.1, surf.floorMetal),
-        ...(surf.floorVeins && this.textures.veins
+        // only some flagstones carry the glowing veins, so a whole floor doesn't read as one repeated texture
+        ...(surf.floorVeins && this.textures.veins && v % 3 === 0
           ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.75 }
           : {}),
       });
-      if (surf.floorVeins && this.textures.veins) this.veinMats.push(floorMat);
+      if (surf.floorVeins && this.textures.veins && v % 3 === 0) this.veinMats.push(floorMat);
       const inst = new THREE.InstancedMesh(floorGeo, floorMat, bucket.length);
       inst.receiveShadow = true;
       inst.userData.variantIdx = v;
@@ -2205,6 +2287,23 @@ export class DungeonRenderer {
       this.tmpObj.rotation.set(0, 0, 0);
     }
 
+    // Rubble, moss, seepage, puddles, roots, cobwebs, shackles and bones in every region
+    for (const d of buildEnvironmentDetails(floor, this.wallCoords)) {
+      this.worldGroup.add(d.inst);
+      this.decorInsts.push(d);
+    }
+
+    // Room purposes: storerooms, flooded chambers, shrines, guard posts, collapsed halls, burial chambers, cells
+    const themed = buildRoomThemes(floor, this.wallCoords);
+    for (const d of themed.insts) {
+      this.worldGroup.add(d.inst);
+      this.decorInsts.push(d);
+    }
+    this.roomThemes = themed.themes;
+    this.themeGlows = themed.glows;
+    this.themeEmitters = themed.emitters.map((e, i) => ({ ...e, next: (i * 0.37) % 2 }));
+    for (const rp of this.ripples) rp.mesh.visible = false;
+
     // Localized floor-hugging atmospheric mist over damp water, cistern alcoves & dim room corners
     this.mistPatches = [];
     this.mistInst = null;
@@ -2223,31 +2322,19 @@ export class DungeonRenderer {
         });
       }
     }
-    for (const r of floor.rooms) {
-      const h = ((r.x * 92821) ^ (r.y * 68917) ^ (floor.depth * 1337)) >>> 0;
-      const corners = [
-        { x: r.x + 0.55, z: r.y + 0.55, tx: r.x, ty: r.y },
-        { x: r.x + r.w - 1.55, z: r.y + 0.55, tx: r.x + r.w - 1, ty: r.y },
-        { x: r.x + 0.55, z: r.y + r.h - 1.55, tx: r.x, ty: r.y + r.h - 1 },
-        { x: r.x + r.w - 1.55, z: r.y + r.h - 1.55, tx: r.x + r.w - 1, ty: r.y + r.h - 1 },
-      ];
-      for (let ci = 0; ci < corners.length; ci++) {
-        const c = corners[ci];
-        if (((h + ci * 5) % 2) !== 0) continue;
-        const idx = c.ty * floor.width + c.tx;
-        const cell = floor.tiles[idx];
-        if (!cell || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.Chasm) continue;
-        this.mistPatches.push({
-          x: c.x,
-          z: c.z,
-          idx,
-          scale: 2.0 + ((h >> (ci * 3)) % 6) * 0.18,
-          phase: ((h + ci * 193) % 628) / 100,
-          speed: 0.18 + ((h >> 10) % 4) * 0.04,
-          baseY: 0.09 + (ci % 2) * 0.04,
-          damp: false,
-        });
-      }
+    // Ground mist gathers only where it is damp: over water and across flooded chambers, never in dry rooms
+    for (const m of themed.mist) {
+      const h = ((m.idx * 2654435761) ^ (floor.depth * 97)) >>> 0;
+      this.mistPatches.push({
+        x: m.x,
+        z: m.z,
+        idx: m.idx,
+        scale: m.scale,
+        phase: (h % 628) / 100,
+        speed: 0.16 + ((h >> 9) % 5) * 0.03,
+        baseY: 0.08 + ((h >> 13) % 4) * 0.03,
+        damp: true,
+      });
     }
     if (this.mistPatches.length > 0) {
       if (!this.mistTex && typeof document !== 'undefined') {
@@ -2295,6 +2382,35 @@ export class DungeonRenderer {
     }
 
     this.updateTileVisibility();
+  }
+
+  /** Set wall i's block and capstone for a cutaway scale s (1 = full height). */
+  private placeWall(i: number, s: number): void {
+    const wc = this.wallCoords[i];
+    if (!this.wallInst) return;
+    const top = wc.h * s;
+    this.tmpObj.position.set(wc.x, top / 2, wc.y);
+    this.tmpObj.rotation.set(0, 0, 0);
+    this.tmpObj.scale.set(1, top / 1.12, 1);
+    this.tmpObj.updateMatrix();
+    this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+    if (!this.wallCapInst) return;
+    const hh = ((wc.x * 7919) ^ (wc.y * 104729)) >>> 0;
+    if (wc.crumb) {
+      // a loose capstone, smaller and knocked askew on the broken top
+      const off = ((hh % 7) - 3) * 0.05;
+      this.tmpObj.position.set(wc.x + off, top + 0.03, wc.y - off * 0.6);
+      this.tmpObj.rotation.set(((hh >>> 3) % 5 - 2) * 0.07, (hh % 11) * 0.29, ((hh >>> 6) % 5 - 2) * 0.08);
+      this.tmpObj.scale.set(0.58, 1.1, 0.5);
+    } else {
+      this.tmpObj.position.set(wc.x, top + 0.03, wc.y);
+      // capstones settle unevenly over the years: a hair of tilt and rotation per stone
+      this.tmpObj.rotation.set(((hh >>> 2) % 5 - 2) * 0.006, ((hh >>> 5) % 5 - 2) * 0.008, ((hh >>> 8) % 5 - 2) * 0.006);
+      this.tmpObj.scale.set(1, 1, 1);
+    }
+    this.tmpObj.updateMatrix();
+    this.wallCapInst.setMatrixAt(i, this.tmpObj.matrix);
+    this.tmpObj.rotation.set(0, 0, 0);
   }
 
   private lightKey = '';
@@ -2370,6 +2486,8 @@ export class DungeonRenderer {
     const camDirZ = -Math.cos(this.camYaw);
     this.rebakeTorchLight(floor);
 
+    if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
+    else this.wallCutNow.fill(0);
     if (this.wallInst) {
       for (let i = 0; i < this.wallCoords.length; i++) {
         const { x, y, idx } = this.wallCoords[i];
@@ -2382,6 +2500,7 @@ export class DungeonRenderer {
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
           this.tmpObj.updateMatrix();
           this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+          this.wallCapInst?.setMatrixAt(i, this.hiddenMatrix);
           continue;
         }
 
@@ -2390,24 +2509,26 @@ export class DungeonRenderer {
         const relZ = y - hero.y;
         const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
         const hScale = inFront ? 0.22 : 1.0;
+        if (inFront) this.wallCutNow[i] = 1;
 
-        this.tmpObj.position.set(x, (1.12 * hScale) / 2, y);
-        this.tmpObj.rotation.set(0, 0, 0);
-        this.tmpObj.scale.set(1, hScale, 1);
-        this.tmpObj.updateMatrix();
-        this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.placeWall(i, hScale);
 
         if (cell.visible) {
-          this.tmpColor.setHex(0xf4f8fc);
+          this.tmpColor.setHex(0xf5f5f2);
         } else {
-          this.tmpColor.setHex(0x5b6c82);
+          this.tmpColor.setHex(0x5d636c);
         }
-        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
         this.wallInst.setColorAt(i, this.tmpColor);
+        this.wallCapInst?.setColorAt(i, this.tmpColor);
       }
       this.wallInst.instanceMatrix.needsUpdate = true;
       if (this.wallInst.instanceColor) this.wallInst.instanceColor.needsUpdate = true;
+      if (this.wallCapInst) {
+        this.wallCapInst.instanceMatrix.needsUpdate = true;
+        if (this.wallCapInst.instanceColor) this.wallCapInst.instanceColor.needsUpdate = true;
+      }
     }
 
     if (this.wallPillarInst) {
@@ -2423,12 +2544,12 @@ export class DungeonRenderer {
         const relZ = y - hero.y;
         const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
         const hScale = inFront ? 0.22 : 1.0;
-        this.tmpObj.position.set(wx, (1.18 * hScale) / 2, wz);
+        this.tmpObj.position.set(wx, (1.3 * hScale) / 2, wz);
         this.tmpObj.rotation.set(0, 0, 0);
         this.tmpObj.scale.set(1, hScale, 1);
         this.tmpObj.updateMatrix();
         this.wallPillarInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xf4f8fc : 0x5b6c82);
+        this.tmpColor.setHex(cell.visible ? 0xf5f5f2 : 0x5d636c);
         this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
         this.wallPillarInst.setColorAt(i, this.tmpColor);
@@ -2457,7 +2578,7 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.wallArchInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xf0f4f8 : 0x5b6c82);
+        this.tmpColor.setHex(cell.visible ? 0xf2f2ef : 0x5d636c);
         this.applyTorchBake(idx, cell.visible);
         this.wallArchInst.setColorAt(i, this.tmpColor);
       }
@@ -2482,7 +2603,7 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.wallNicheInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xeef3f8 : 0x4d5d70);
+        this.tmpColor.setHex(cell.visible ? 0xf0f0ed : 0x4f555d);
         this.wallNicheInst.setColorAt(i, this.tmpColor);
       }
       this.wallNicheInst.instanceMatrix.needsUpdate = true;
@@ -2515,9 +2636,9 @@ export class DungeonRenderer {
         } else if (cell.type === TileType.Pedestal) {
           this.tmpColor.setHex(cell.visible ? 0xe0c478 : 0x7c7050);
         } else if (cell.visible) {
-          this.tmpColor.setHex(0xecf2f7);
+          this.tmpColor.setHex(0xeff0ee);
         } else {
-          this.tmpColor.setHex(0x687b94);
+          this.tmpColor.setHex(0x6a717b);
         }
         this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
@@ -2591,12 +2712,21 @@ export class DungeonRenderer {
     }
 
     for (const d of this.decorInsts) {
+      let colDirty = false;
       for (let i = 0; i < d.items.length; i++) {
         const item = d.items[i];
         const cell = floor.tiles[item.idx];
-        d.inst.setMatrixAt(i, cell?.explored ? item.m : this.hiddenMatrix);
+        const cut = item.cut ? item.cut.some((w) => this.wallCutNow[w] === 1) : false;
+        d.inst.setMatrixAt(i, cell?.explored && !cut ? item.m : this.hiddenMatrix);
+        if (item.col && cell?.explored) {
+          // remembered props dim with the stone around them instead of staying lit
+          this.tmpColor.copy(item.col).multiplyScalar(cell.visible ? 1 : 0.5);
+          d.inst.setColorAt(i, this.tmpColor);
+          colDirty = true;
+        }
       }
       d.inst.instanceMatrix.needsUpdate = true;
+      if (colDirty && d.inst.instanceColor) d.inst.instanceColor.needsUpdate = true;
     }
 
     // Hide torches on unexplored tiles so flames never float in black darkness; remembered torches keep burning.
@@ -2619,6 +2749,14 @@ export class DungeonRenderer {
         }
       }
     });
+
+    // Candles, braziers and shrine idols in themed rooms: warm halos while in view, a faint ember when remembered
+    for (const g of this.themeGlows) {
+      const cell = floor.tiles[g.idx];
+      if (!cell?.explored) continue;
+      const c = new THREE.Color(g.color).multiplyScalar(cell.visible ? 0.5 : 0.12);
+      glow.push({ x: g.x, y: g.y, z: g.z, c, size: cell.visible ? g.size : g.size * 0.6, flick: g.flick });
+    }
 
     // Glow sources that bloom used to carry alone (#2584 item 5): lava, crystals, active pylons, items
     const lavaCol = new THREE.Color(0xff5a14).multiplyScalar(0.42);
@@ -3175,16 +3313,16 @@ export class DungeonRenderer {
       });
     }
 
-    // Drowned Lamplighter Quest NPC
+    // Quest-giver: each has their own figure (Drowned Lamplighter, Exiled Rodwright, Ogre Smith...)
     if (floor.questNpc && !floor.questNpc.rewardClaimed) {
       const npc = floor.questNpc;
       const cell = floor.tiles[npc.y * floor.width + npc.x];
       if (cell?.explored) {
-        this.placeProp('npc', `${npc.x},${npc.y}`, () => {
-          const ghost = createSadGhostMesh();
-          ghost.position.set(npc.x, 0.05, npc.y);
-          ghost.userData.bob = npc.x + npc.y + 5;
-          return ghost;
+        this.placeProp('npc', `${npc.x},${npc.y}:${npc.npcName}`, () => {
+          const fig = createQuestNpcMesh(npc.npcName);
+          fig.position.set(npc.x, 0, npc.y);
+          fig.userData.phase = npc.x * 1.3 + npc.y;
+          return fig;
         });
       }
     }
@@ -3196,7 +3334,7 @@ export class DungeonRenderer {
       const py = q.prisonerY;
       if (floor.tiles[py * floor.width + px]?.explored) {
         this.placeProp('prisoner', `${px},${py}`, () => {
-          const m = createPrisonerMesh();
+          const m = createPrisonerFigure();
           m.position.set(px, 0.02, py);
           return m;
         });
@@ -3225,23 +3363,181 @@ export class DungeonRenderer {
     this.transientFx.push({ mesh: ring, age: 0, life, kind: 'ring' });
   }
 
+  /** Screen pan -1..1 of a world point, for positional ambience. */
+  private panOf(x: number, z: number): number {
+    this.tmpV3.set(x, 0.3, z).project(this.viewCam);
+    return Math.max(-1, Math.min(1, this.tmpV3.x));
+  }
+
+  private ripple(x: number, z: number, max: number, y = 0.012): void {
+    let rp = this.ripples.find((r) => !r.mesh.visible);
+    if (!rp) {
+      if (this.ripples.length >= 12) return;
+      const geo = new THREE.RingGeometry(0.82, 1, 28);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0, depthWrite: false });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = 3;
+      this.scene.add(mesh);
+      rp = { mesh, age: 0, life: 1, max };
+      this.ripples.push(rp);
+    }
+    rp.mesh.position.set(x, y, z);
+    rp.mesh.scale.setScalar(0.02);
+    rp.mesh.visible = true;
+    rp.age = 0;
+    rp.life = 0.9 + max * 0.6;
+    rp.max = max;
+  }
+
+  /**
+   * Cosmetic life in the rooms the hero can see. Purely visual: it reads the floor and never touches game state, so
+   * it can't affect movement, bots or turns. Off on Low graphics and with reduced motion (rings still finish).
+   */
+  private updateAmbientLife(dt: number, floor: DungeonFloor, hero: THREE.Vector3): void {
+    for (const rp of this.ripples) {
+      if (!rp.mesh.visible) continue;
+      rp.age += dt;
+      const k = rp.age / rp.life;
+      if (k >= 1) {
+        rp.mesh.visible = false;
+        continue;
+      }
+      const ease = 1 - (1 - k) * (1 - k);
+      rp.mesh.scale.setScalar(0.03 + ease * rp.max);
+      (rp.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - k) * (1 - k);
+    }
+
+    // the soundscape's picture of the surroundings
+    this.ambientTimer -= dt;
+    if (this.ambientTimer <= 0 && this.callbacks.onAmbientField) {
+      this.ambientTimer = 0.4;
+      let best = Infinity;
+      let bx = hero.x;
+      let bz = hero.z;
+      for (const t of this.torchLights) {
+        if (!t.flame.visible) continue;
+        const d = Math.hypot(t.x - hero.x, t.y - hero.z);
+        if (d < best) {
+          best = d;
+          bx = t.x;
+          bz = t.y;
+        }
+      }
+      for (const g of this.themeGlows) {
+        if (g.flick < 0.9 || g.size < 1) continue; // lit braziers crackle; candles are silent
+        if (!floor.tiles[g.idx]?.visible) continue;
+        const d = Math.hypot(g.x - hero.x, g.z - hero.z);
+        if (d < best) {
+          best = d;
+          bx = g.x;
+          bz = g.z;
+        }
+      }
+      let water = 0;
+      for (const w of this.waterCoords) {
+        if (Math.abs(w.x - hero.x) > 5 || Math.abs(w.y - hero.z) > 5) continue;
+        if (floor.tiles[w.idx].visible) water++;
+      }
+      const hx = Math.round(hero.x);
+      const hz = Math.round(hero.z);
+      const cell = floor.tiles[hz * floor.width + hx];
+      const room = cell && cell.roomId >= 0 ? floor.rooms.find((r) => r.id === cell.roomId) : undefined;
+      this.callbacks.onAmbientField({
+        torch: best === Infinity ? 0 : Math.max(0, 1 - best / 7),
+        torchPan: best === Infinity ? 0 : this.panOf(bx, bz),
+        water: Math.min(1, water / 10),
+        theme: room ? (this.roomThemes.get(room.id) ?? 'plain') : 'plain',
+        space: room ? Math.min(1, (room.w * room.h) / 70) : 0.1,
+      });
+    }
+
+    // drops land: a ring on water or a puddle, and a soft plink from where it fell
+    for (let i = this.pendingDrips.length - 1; i >= 0; i--) {
+      const d = this.pendingDrips[i];
+      if (this.elapsed < d.at) continue;
+      this.pendingDrips.splice(i, 1);
+      const lt = floor.tiles[Math.round(d.z) * floor.width + Math.round(d.x)]?.type;
+      this.ripple(d.x, d.z, 0.22, lt === TileType.Water ? -0.012 : 0.012);
+      this.pool.emit(d.x, 0.03, d.z, 0.4, 0.6, 0.1, 0xbcd4e0, 0.022, 0.22, 6);
+      this.pool.emit(d.x, 0.03, d.z, -0.3, 0.7, -0.2, 0xbcd4e0, 0.02, 0.22, 6);
+      const dist = Math.hypot(d.x - hero.x, d.z - hero.z);
+      if (dist < 9) this.callbacks.onAmbientCue?.('drip', this.panOf(d.x, d.z), 1 - dist / 9);
+    }
+
+    if (this.gfxQuality === 'low' || this.reduceMotion) return;
+    for (const e of this.themeEmitters) {
+      e.next -= dt;
+      if (e.next > 0) continue;
+      if (!floor.tiles[e.idx]?.visible) {
+        e.next = 0.6 + Math.random();
+        continue;
+      }
+      switch (e.kind) {
+        case 'drip': {
+          const g = 9;
+          const fall = Math.sqrt((2 * Math.max(0.1, e.y - 0.02)) / g);
+          this.pool.emit(e.x, e.y, e.z, 0, 0, 0, e.color, 0.032, fall + 0.02, g);
+          this.pendingDrips.push({ x: e.x, z: e.z, at: this.elapsed + fall });
+          e.next = 1.6 + Math.random() * 3.6;
+          break;
+        }
+        case 'dust': {
+          // a sift of grit from the broken vault, drifting down slowly
+          const n = 4 + Math.floor(Math.random() * 4);
+          for (let k = 0; k < n; k++) {
+            this.pool.emit(e.x + (Math.random() - 0.5) * 0.4, e.y + Math.random() * 0.2, e.z + (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.06, -0.15, (Math.random() - 0.5) * 0.06, e.color, 0.03 + Math.random() * 0.02, 1.6 + Math.random() * 0.8, 0.25);
+          }
+          e.next = 3.5 + Math.random() * 6;
+          break;
+        }
+        case 'magic': {
+          const a = Math.random() * 6.28;
+          this.pool.emit(e.x + Math.cos(a) * 0.18, e.y - 0.2, e.z + Math.sin(a) * 0.18, -Math.cos(a) * 0.03, 0.16 + Math.random() * 0.08, -Math.sin(a) * 0.03, e.color, 0.04, 2.4, -0.03);
+          e.next = 0.4 + Math.random() * 0.4;
+          break;
+        }
+        case 'ember': {
+          this.pool.emit(e.x + (Math.random() - 0.5) * 0.12, e.y, e.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, 0.45 + Math.random() * 0.35, (Math.random() - 0.5) * 0.12, e.color, 0.03, 1 + Math.random() * 0.5, -0.15);
+          e.next = 0.22 + Math.random() * 0.4;
+          break;
+        }
+      }
+    }
+
+    // open water stirs: now and then a ring spreads on a visible pool near the hero
+    this.rippleTimer -= dt;
+    if (this.rippleTimer <= 0 && this.waterCoords.length > 0) {
+      this.rippleTimer = 0.5 + Math.random() * 0.9;
+      for (let tries = 0; tries < 6; tries++) {
+        const w = this.waterCoords[Math.floor(Math.random() * this.waterCoords.length)];
+        if (Math.abs(w.x - hero.x) > 7 || Math.abs(w.y - hero.z) > 7) continue;
+        if (!floor.tiles[w.idx].visible) continue;
+        this.ripple(w.x + (Math.random() - 0.5) * 0.6, w.y + (Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.25, -0.012);
+        break;
+      }
+    }
+  }
+
   private ensureRegionParticles(): void {
-    const desired = this.gfxQuality === 'low' ? 0 : this.gfxQuality === 'medium' ? 14 : 26;
+    const desired = this.gfxQuality === 'low' ? 0 : this.gfxQuality === 'medium' ? 10 : 18;
     if (this.regionParticles.length === desired && this.regionMote.region === this.builtRegion) return;
     for (const rp of this.regionParticles) this.pool.setStatic(rp.slot, 0, 0, 0, 0, 0, 0);
     this.regionParticles = [];
+    // Dust hanging in the torchlight, not glowing confetti: muted, small and faint (the bright motes read as
+    // floating light patches). Caves keep a pale spore, the Gilded halls a gold dust, the Sanctum falling ash.
     const regionCol: Record<RegionId, number> = {
-      sewers: 0x9ec4a8,
-      prison: 0xcbd5e1,
-      caves: 0x5eead4,
-      metropolis: 0xfbbf24,
-      halls: 0xf43f5e,
+      sewers: 0xb4bcb0,
+      prison: 0xc4c2ba,
+      caves: 0xb0d8d4,
+      metropolis: 0xe2cc94,
+      halls: 0x8c8280,
     };
     this.regionMote = {
       region: this.builtRegion,
-      color: regionCol[this.builtRegion] ?? 0xcbd5e1,
-      size: this.builtRegion === 'caves' ? 0.064 : 0.044,
-      alpha: this.builtRegion === 'sewers' ? 0.26 : this.builtRegion === 'prison' ? 0.3 : 0.48,
+      color: regionCol[this.builtRegion] ?? 0xc4c2ba,
+      size: 0.034,
+      alpha: this.builtRegion === 'halls' ? 0.34 : this.builtRegion === 'metropolis' ? 0.26 : 0.18,
     };
     for (let i = 0; i < desired; i++) {
       this.regionParticles.push({
@@ -3496,7 +3792,8 @@ export class DungeonRenderer {
     for (const s of statuses) {
       if (s.kind === 'invisibility' || s.kind === 'levitation') return 0x93c5fd;
     }
-    return 0x22c55e;
+    // anything else is a boon (fed, regenerating...): a muted parchment tone, so harmful conditions stand out
+    return 0xb9a77a;
   }
 
   /** Last time something happened (an engine event, input, a camera move) (#2588 item 3). */
@@ -3661,8 +3958,14 @@ export class DungeonRenderer {
     const updateActor = (id: string, vis: ActorVisual) => {
       const pos = this.actorPositions.get(id);
       if (!pos) return;
-      const dx = pos.targetX - pos.curX;
-      const dz = pos.targetZ - pos.curZ;
+      let dx = pos.targetX - pos.curX;
+      let dz = pos.targetZ - pos.curZ;
+      // a teammate who jumped several tiles at once (stairs, a late packet, a dash) appears there instead of skating
+      if (dx * dx + dz * dz > 16 && this.allyVisuals.has(id)) {
+        pos.curX = pos.targetX;
+        pos.curZ = pos.targetZ;
+        dx = dz = 0;
+      }
       pos.curX += dx * lerpSpeed;
       pos.curZ += dz * lerpSpeed;
 
@@ -3673,7 +3976,11 @@ export class DungeonRenderer {
         d = Math.atan2(Math.sin(d), Math.cos(d));
         vis.body.rotation.y += d * Math.min(1, dt * 10);
       } else if (Math.hypot(dx, dz) > 0.02) {
-        vis.body.rotation.y = Math.atan2(dx, dz);
+        // turn into the step quickly but not in one frame, so diagonal zig-zags and late packets don't snap
+        const want = Math.atan2(dx, dz);
+        let d = want - vis.body.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        vis.body.rotation.y += this.reduceMotion ? d : d * Math.min(1, dt * 16);
       }
 
       let lx = 0;
@@ -3955,6 +4262,9 @@ export class DungeonRenderer {
       ? 0
       : Math.sin(this.elapsed * 6.4) * 0.28 + Math.cos(this.elapsed * 11.7) * 0.14;
     this.heroLight.intensity = 7.6 + heroFlicker;
+    // the bounce sits just above the floor under the lantern and breathes with it, a beat behind
+    this.bounceLight.position.set(hPos.x, 0.22, hPos.z);
+    this.bounceLight.intensity = 1.15 + heroFlicker * 0.12;
     this.placeShadowLight(hPos.x, hPos.z);
 
     // Keep cool grazing rim light behind the hero relative to camera yaw so silhouettes always separate cleanly
@@ -4026,14 +4336,14 @@ export class DungeonRenderer {
         if (Math.abs(targetS - curS) > 0.005) {
           const nextS = curS + (targetS - curS) * wLerp;
           this.wallScales[i] = nextS;
-          this.tmpObj.position.set(x, (1.12 * nextS) / 2, y);
-          this.tmpObj.scale.set(1, nextS, 1);
-          this.tmpObj.updateMatrix();
-          this.wallInst.setMatrixAt(i, this.tmpObj.matrix);
+          this.placeWall(i, nextS);
           dirty = true;
         }
       }
-      if (dirty) this.wallInst.instanceMatrix.needsUpdate = true;
+      if (dirty) {
+        this.wallInst.instanceMatrix.needsUpdate = true;
+        if (this.wallCapInst) this.wallCapInst.instanceMatrix.needsUpdate = true;
+      }
     }
 
     // Grounded rising embers strictly above visible wall torches
@@ -4135,6 +4445,23 @@ export class DungeonRenderer {
       if (child.userData.bob !== undefined) {
         child.position.y = 0.05 + Math.sin(this.elapsed * 3.5 + child.userData.bob) * 0.06;
         child.rotation.y += dt * 1.4;
+      } else if (child.userData.idle !== undefined) {
+        // quest figures breathe, turn slowly to face the hero, and their lantern or candle gutters
+        const ph = (child.userData.phase as number) ?? 0;
+        const body = child.children[1];
+        if (body && !this.reduceMotion) body.scale.y = 1 + Math.sin(this.elapsed * 1.7 + ph) * 0.012;
+        if (child.userData.idle) {
+          const hp = this.heroVisual.root.position;
+          const want = Math.atan2(hp.x - child.position.x, hp.z - child.position.z);
+          let d = want - child.rotation.y;
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          child.rotation.y += d * Math.min(1, dt * 2.2);
+        }
+        const glow = child.userData.glow as THREE.Object3D | null | undefined;
+        if (glow && !this.reduceMotion) {
+          const f = 1 + Math.sin(this.elapsed * 13 + ph) * 0.12 + Math.sin(this.elapsed * 23.7 + ph * 2) * 0.07;
+          glow.scale.set(f, 1.5 * f, f);
+        }
       } else if (child.userData.swayGroup) {
         for (const blade of child.children) {
           blade.rotation.z = Math.sin(this.elapsed * 2.4 + (blade.userData.sway as number)) * 0.12;
@@ -4242,6 +4569,9 @@ export class DungeonRenderer {
       const m = this.regionMote;
       this.pool.setStatic(rp.slot, px, Math.max(0.15, rp.y), pz, m.color, m.size, overVisibleFloor ? m.alpha : 0);
     }
+
+    // Themed-room life: drips from the vault, dust sifting down, shrine motes, brazier embers; water stirs
+    this.updateAmbientLife(rawDt, curFloor, hPos);
 
     // Region Arrival Camera Sweep (#2580 item 9)
     if (this.regionSweepTimer > 0) {

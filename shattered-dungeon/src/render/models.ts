@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BevelBox, bladeGeo, limb, part, sharedMat, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
+import { sigilDecal } from './decals';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
 function centredBlade(len: number, width: number, thick: number): THREE.BufferGeometry {
@@ -182,7 +183,7 @@ function installShade(mat: THREE.MeshStandardMaterial, opts: ShadeOpts): void {
   mat.needsUpdate = true;
 }
 
-function applyRimLight(
+export function applyRimLight(
   mat: THREE.MeshStandardMaterial,
   colorHex = 0x9ec5ea,
   strength = 0.34
@@ -209,7 +210,7 @@ export function finishModel<T extends THREE.Object3D>(obj: T): T {
   return obj;
 }
 
-function makeShadow(radius = 1): THREE.Mesh {
+export function makeShadow(radius = 1): THREE.Mesh {
   const m = new THREE.Mesh(sharedShadowGeo, getSharedShadowMat());
   m.rotation.x = -Math.PI / 2;
   m.position.y = 0.022;
@@ -764,16 +765,7 @@ export function createHeroModel(
 
   let upgradeGlow: THREE.Mesh | undefined;
   if (wLvl >= 3 || aLvl >= 3) {
-    upgradeGlow = new THREE.Mesh(
-      new THREE.RingGeometry(0.36, 0.46, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xfacc15,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.65,
-        depthWrite: false,
-      })
-    );
+    upgradeGlow = sigilDecal('upgrade', 0xe8c169, 0.46, 0.55);
     upgradeGlow.rotation.x = -Math.PI / 2;
     upgradeGlow.position.y = 0.055;
     root.add(upgradeGlow);
@@ -790,22 +782,30 @@ export function createHeroModel(
       vertexShader: `
         varying vec3 vNormal;
         varying vec3 vViewPos;
+        varying vec3 vLocal;
         void main() {
           vNormal = normalize(normalMatrix * normal);
+          vLocal = position;
           vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
           vViewPos = -mvPos.xyz;
           gl_Position = projectionMatrix * mvPos;
         }`,
+      // A warding shimmer rather than a glass bubble: only the silhouette edge glows, broken into slow rising
+      // runic bands, fading out toward the feet so it never paints a disc on the floor
       fragmentShader: `
         uniform vec3 uColor;
         uniform float uTime;
         varying vec3 vNormal;
         varying vec3 vViewPos;
+        varying vec3 vLocal;
         void main() {
-          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPos))), 2.5);
-          float pulse = 0.85 + 0.15 * sin(uTime * 3.2);
-          float alpha = fresnel * 0.48 * pulse;
-          gl_FragColor = vec4(uColor * (1.1 + fresnel * 0.6), alpha);
+          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPos))), 3.2);
+          float bands = 0.55 + 0.45 * smoothstep(0.55, 1.0, sin(vLocal.y * 26.0 - uTime * 1.6 + atan(vLocal.x, vLocal.z) * 3.0));
+          float foot = smoothstep(-0.5, -0.1, vLocal.y);
+          float pulse = 0.9 + 0.1 * sin(uTime * 2.2);
+          float alpha = fresnel * 0.26 * bands * foot * pulse;
+          vec3 col = mix(uColor, vec3(1.0, 0.93, 0.8), 0.35);
+          gl_FragColor = vec4(col * (0.9 + fresnel * 0.5), alpha);
         }`,
       transparent: true,
       depthWrite: false,
@@ -813,14 +813,12 @@ export function createHeroModel(
       side: THREE.FrontSide,
     })
   );
-  shieldBarrier.position.set(0, 0.50, 0);
+  shieldBarrier.position.set(0, 0.52, 0);
+  shieldBarrier.scale.set(0.86, 1.1, 0.86);
   shieldBarrier.visible = false;
   root.add(shieldBarrier);
 
-  const statusRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.32, 0.4, 18),
-    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
-  );
+  const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
   statusRing.position.y = 0.045;
   statusRing.visible = false;
@@ -1475,16 +1473,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     root.add(telegraphRing);
 
     // Permanent subtle boss ground sigil ring (#2575)
-    const bossSigil = new THREE.Mesh(
-      new THREE.RingGeometry(0.54, 0.66, 24),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(enemy.accentColor || '#facc15'),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
-      })
-    );
+    const bossSigil = sigilDecal('boss', new THREE.Color(enemy.accentColor || '#facc15'), 0.68, 0.6);
     bossSigil.rotation.x = -Math.PI / 2;
     bossSigil.position.y = 0.042;
     root.add(bossSigil);
@@ -1492,25 +1481,13 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
   let eliteRing: THREE.Mesh | undefined;
   if (enemy.isElite && !enemy.isBoss) {
-    eliteRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.38, 0.48, 20),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(enemy.accentColor || '#facc15'),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.78,
-        depthWrite: false,
-      })
-    );
+    eliteRing = sigilDecal('elite', new THREE.Color(enemy.accentColor || '#facc15'), 0.48, 0.8);
     eliteRing.rotation.x = -Math.PI / 2;
     eliteRing.position.y = 0.05;
     root.add(eliteRing);
   }
 
-  const statusRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.32, 0.4, 16),
-    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
-  );
+  const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
   statusRing.position.y = 0.045;
   statusRing.visible = false;
@@ -1540,16 +1517,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   windupOrb.visible = false;
   body.add(windupOrb);
 
-  const allyRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.36, 0.48, 20),
-    new THREE.MeshBasicMaterial({
-      color: 0xc084fc,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    })
-  );
+  const allyRing = sigilDecal('ally', 0xc084fc, 0.48, 0.85);
   allyRing.rotation.x = -Math.PI / 2;
   allyRing.position.y = 0.052;
   allyRing.visible = Boolean(enemy.isAlly);

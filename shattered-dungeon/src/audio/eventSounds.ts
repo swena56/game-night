@@ -23,7 +23,11 @@ export interface EventSoundContext {
 export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundContext): void {
   switch (ev.type) {
     case 'actor_moved':
-      if (c.isHero(ev.actorId)) aud.playFootstep(c.footSurface(ev.toX, ev.toY));
+      if (c.isHero(ev.actorId)) {
+        // your own steps sit in the middle; a teammate's come from where they walk, a little softer
+        const own = ev.actorId === c.heroId || ev.actorId === 'hero';
+        aud.playFootstep(c.footSurface(ev.toX, ev.toY), own ? 0 : c.pan(ev.toX, ev.toY), own ? 1 : 0.6);
+      }
       return;
     case 'attack': {
       const pan = c.pan(ev.x, ev.y);
@@ -33,7 +37,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       return;
     }
     case 'door_toggled':
-      aud.playDoor();
+      aud.playDoor(c.pan(ev.x, ev.y));
       return;
     case 'item_pickup':
       if (/\bgold\b/i.test(ev.itemName)) aud.playCoins();

@@ -50,7 +50,26 @@ export type UiIconName =
   | 'potion'
   | 'chevronDown'
   | 'chevronUp'
-  | 'trash';
+  | 'trash'
+  // hero classes
+  | 'clsWarrior'
+  | 'clsMage'
+  | 'clsRogue'
+  | 'clsHuntress'
+  | 'clsDuelist'
+  | 'clsCleric'
+  // dungeon regions
+  | 'rgSewers'
+  | 'rgPrison'
+  | 'rgCaves'
+  | 'rgMetropolis'
+  | 'rgHalls'
+  // floor omens
+  | 'omFlooded'
+  | 'omDarkness'
+  | 'omSwarm'
+  | 'omTreasure'
+  | 'omHaunted';
 
 const OUT = '#1e1b16';
 
@@ -364,6 +383,125 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
       <path d="M7 20 L16 11 L25 20" fill="none" stroke="#d6cbb8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </>
   ),
+  clsWarrior: (
+    <>
+      <path d="M16 3 L27 7 C27 17 23 24 16 29 C9 24 5 17 5 7 Z" fill="#7f1d1d" stroke={OUT} strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M16 6.5 L24 9.4 C24 17 21 22 16 25.6 C11 22 8 17 8 9.4 Z" fill="#b45309" stroke="#fbbf24" strokeWidth="1" />
+      <path d="M16 8 V24 M9.5 14 H22.5" stroke="#fde68a" strokeWidth="2" strokeLinecap="round" />
+    </>
+  ),
+  clsMage: (
+    <>
+      <line x1="9" y1="28" x2="20" y2="9" stroke="#78350f" strokeWidth="3" strokeLinecap="round" />
+      <line x1="9" y1="28" x2="20" y2="9" stroke={OUT} strokeWidth="0.6" />
+      <path d="M18 11 C16 8 18 4 21 4 C24 4 26.5 6.5 25 10 C23.5 13 20 13 18 11 Z" fill="#7c3aed" stroke={OUT} strokeWidth="1.2" />
+      <circle cx="21.5" cy="7.8" r="2.6" fill="#c4b5fd" stroke="#ede9fe" strokeWidth="0.8" />
+      <path d="M26 15 l1 2 l2 1 l-2 1 l-1 2 l-1 -2 l-2 -1 l2 -1 Z" fill="#e9d5ff" />
+    </>
+  ),
+  clsRogue: (
+    <>
+      <path d="M6 26 L19 9 L23 5 L22 10 L9 28 Z" fill="#cbd5e1" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M19 9 L22 10" stroke="#64748b" strokeWidth="1" />
+      <path d="M5 21 L11 27" stroke="#78350f" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M16 28 C20 25 25 24 28 26 C26 20 21 18 17 20 Z" fill="#334155" stroke={OUT} strokeWidth="1.1" />
+    </>
+  ),
+  clsHuntress: (
+    <>
+      <path d="M9 4 C20 8 20 24 9 28" fill="none" stroke="#92400e" strokeWidth="3" strokeLinecap="round" />
+      <path d="M9 4 C20 8 20 24 9 28" fill="none" stroke={OUT} strokeWidth="0.6" />
+      <line x1="9" y1="4" x2="9" y2="28" stroke="#e7e5e4" strokeWidth="1" />
+      <line x1="5" y1="16" x2="27" y2="16" stroke="#d6d3d1" strokeWidth="1.8" />
+      <path d="M27 16 L22.5 13 L22.5 19 Z" fill="#94a3b8" stroke={OUT} strokeWidth="0.8" />
+      <path d="M5 16 L3 13.5 M5 16 L3 18.5 M7 16 L5 13.5 M7 16 L5 18.5" stroke="#16a34a" strokeWidth="1.3" strokeLinecap="round" />
+    </>
+  ),
+  clsDuelist: (
+    <>
+      <path d="M5 5 L23 23" stroke="#e2e8f0" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M27 5 L9 23" stroke="#e2e8f0" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M21 25 C21 21 25 21 25 25 M11 25 C11 21 7 21 7 25" fill="none" stroke="#fbbf24" strokeWidth="1.8" />
+      <path d="M23 23 L27 27 M9 23 L5 27" stroke="#78350f" strokeWidth="3" strokeLinecap="round" />
+    </>
+  ),
+  clsCleric: (
+    <>
+      <circle cx="16" cy="16" r="11" fill="#fde68a" fillOpacity="0.25" stroke="#fbbf24" strokeWidth="1.4" />
+      <path d="M16 5 V27 M7.5 13 H24.5" stroke="#fef3c7" strokeWidth="4" strokeLinecap="round" />
+      <path d="M16 5 V27 M7.5 13 H24.5" stroke="#d97706" strokeWidth="1.2" strokeLinecap="round" />
+    </>
+  ),
+  rgSewers: (
+    <>
+      <path d="M16 4 C20 10 24 14 24 19 A8 8 0 0 1 8 19 C8 14 12 10 16 4 Z" fill="#0f766e" stroke={OUT} strokeWidth="1.4" />
+      <path d="M12 19 A4 4 0 0 0 16 23" fill="none" stroke="#99f6e4" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M22 8 C26 7 28 9 28 12 C25 13 23 11 22 8 Z" fill="#4d7c0f" stroke={OUT} strokeWidth="0.9" />
+    </>
+  ),
+  rgPrison: (
+    <>
+      <rect x="4" y="9" width="10" height="7" rx="3.5" fill="none" stroke="#94a3b8" strokeWidth="2.6" />
+      <rect x="11" y="13" width="10" height="7" rx="3.5" fill="none" stroke="#cbd5e1" strokeWidth="2.6" />
+      <rect x="18" y="17" width="10" height="7" rx="3.5" fill="none" stroke="#94a3b8" strokeWidth="2.6" />
+    </>
+  ),
+  rgCaves: (
+    <>
+      <path d="M16 3 L22 12 L19 28 L13 28 L10 12 Z" fill="#22d3ee" fillOpacity="0.55" stroke="#a5f3fc" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M16 3 L16 28 M10 12 L22 12" stroke="#0e7490" strokeWidth="0.9" />
+      <path d="M6 28 L8 18 L12 28 Z M26 28 L24 20 L21 28 Z" fill="#0891b2" stroke={OUT} strokeWidth="0.9" />
+    </>
+  ),
+  rgMetropolis: (
+    <>
+      <path d="M5 28 V12 L16 5 L27 12 V28 Z" fill="#a16207" stroke={OUT} strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M12 28 V19 A4 4 0 0 1 20 19 V28" fill="#1c1917" stroke="#fbbf24" strokeWidth="1.2" />
+      <path d="M5 12 H27" stroke="#fde68a" strokeWidth="1.6" />
+      <circle cx="16" cy="9.5" r="1.6" fill="#fde68a" />
+    </>
+  ),
+  rgHalls: (
+    <>
+      <path d="M16 3 C19 9 25 12 24 20 C23.5 25 20 28 16 28 C12 28 8.5 25 8 20 C7.5 15 11 12 12 8 C14 11 14 13 16 14 C17 10 16 7 16 3 Z" fill="#dc2626" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M16 15 C18 18 20 19 19.5 22.5 C19 25 17.5 26 16 26 C14 26 12.6 24.6 12.6 22.5 C12.6 20 15 18.5 16 15 Z" fill="#fbbf24" />
+    </>
+  ),
+  omFlooded: (
+    <>
+      <path d="M3 13 Q7.5 9 12 13 T21 13 T30 13" fill="none" stroke="#38bdf8" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M3 20 Q7.5 16 12 20 T21 20 T30 20" fill="none" stroke="#0ea5e9" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M3 27 Q7.5 23 12 27 T21 27 T30 27" fill="none" stroke="#0369a1" strokeWidth="2.6" strokeLinecap="round" />
+    </>
+  ),
+  omDarkness: (
+    <>
+      <path d="M20 4 A12 12 0 1 0 28 22 A10 10 0 0 1 20 4 Z" fill="#334155" stroke="#94a3b8" strokeWidth="1.4" strokeLinejoin="round" />
+      <circle cx="11" cy="14" r="1.3" fill="#e2e8f0" />
+      <circle cx="15" cy="21" r="0.9" fill="#cbd5e1" />
+    </>
+  ),
+  omSwarm: (
+    <>
+      <path d="M5 22 C5 15 11 12 17 13 C21 13 24 15 25 18 L29 19 L25 21 C23 24 19 25 14 25 C9 25 5 24 5 22 Z" fill="#78716c" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
+      <circle cx="21" cy="12.5" r="2.6" fill="#a8a29e" stroke={OUT} strokeWidth="1" />
+      <circle cx="24" cy="17.5" r="1" fill="#fca5a5" />
+      <path d="M5 22 C2 22 2 27 6 27" fill="none" stroke="#a8a29e" strokeWidth="1.4" strokeLinecap="round" />
+    </>
+  ),
+  omTreasure: (
+    <>
+      <path d="M9 6 H23 L28 13 L16 28 L4 13 Z" fill="#f472b6" fillOpacity="0.7" stroke="#fbcfe8" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M4 13 H28 M9 6 L12 13 L16 28 L20 13 L23 6" fill="none" stroke="#9d174d" strokeWidth="1" />
+    </>
+  ),
+  omHaunted: (
+    <>
+      <path d="M7 28 V15 A9 9 0 0 1 25 15 V28 L22 25 L19 28 L16 25 L13 28 L10 25 Z" fill="#e2e8f0" fillOpacity="0.85" stroke="#94a3b8" strokeWidth="1.3" strokeLinejoin="round" />
+      <ellipse cx="12.5" cy="15.5" rx="1.8" ry="2.6" fill="#1e293b" />
+      <ellipse cx="19.5" cy="15.5" rx="1.8" ry="2.6" fill="#1e293b" />
+    </>
+  ),
   trash: (
     <>
       <path d="M6 9 H26" stroke="#cbd5e1" strokeWidth="2.4" strokeLinecap="round" />
@@ -388,3 +526,27 @@ export const UiIcon: React.FC<{ name: UiIconName; size?: number; className?: str
     {GLYPHS[name]}
   </svg>
 );
+
+/** Drawn icons for the emoji that come from game data (class, region and floor omen tables). */
+export const CLASS_ICON: Record<string, UiIconName> = {
+  warrior: 'clsWarrior',
+  mage: 'clsMage',
+  rogue: 'clsRogue',
+  huntress: 'clsHuntress',
+  duelist: 'clsDuelist',
+  cleric: 'clsCleric',
+};
+export const REGION_ICON: Record<string, UiIconName> = {
+  sewers: 'rgSewers',
+  prison: 'rgPrison',
+  caves: 'rgCaves',
+  metropolis: 'rgMetropolis',
+  halls: 'rgHalls',
+};
+export const OMEN_ICON: Record<string, UiIconName> = {
+  flooded: 'omFlooded',
+  darkness: 'omDarkness',
+  swarm: 'omSwarm',
+  treasure: 'omTreasure',
+  haunted: 'omHaunted',
+};

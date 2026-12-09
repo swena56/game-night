@@ -1,0 +1,139 @@
+import * as THREE from 'three';
+
+/**
+ * Ground sigils under actors: thin engraved-looking rings with a soft glow and a few notches, in place of the thick
+ * solid rings (they read as arcade selection circles). Drawn white on a canvas and tinted by the material colour, so
+ * callers can still `material.color.setHex(...)` for status colours. One texture per style, shared.
+ */
+export type SigilStyle = 'status' | 'ally' | 'elite' | 'boss' | 'upgrade' | 'target';
+
+const cache = new Map<SigilStyle, THREE.CanvasTexture>();
+
+function draw(style: SigilStyle): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const cx = S / 2;
+  const R = S * 0.4; // main ring radius; the margin is for the glow
+  g.strokeStyle = '#fff';
+  g.fillStyle = '#fff';
+  g.lineCap = 'round';
+  g.shadowColor = 'rgba(255,255,255,0.9)';
+  g.shadowBlur = 7;
+
+  const arc = (r: number, w: number, a0: number, a1: number, alpha = 1): void => {
+    g.globalAlpha = alpha;
+    g.lineWidth = w;
+    g.beginPath();
+    g.arc(cx, cx, r, a0, a1);
+    g.stroke();
+  };
+  const tick = (r0: number, r1: number, a: number, w: number, alpha = 1): void => {
+    g.globalAlpha = alpha;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cx + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cx + Math.sin(a) * r1);
+    g.stroke();
+  };
+  const diamond = (r: number, a: number, s: number): void => {
+    g.globalAlpha = 1;
+    const x = cx + Math.cos(a) * r;
+    const y = cx + Math.sin(a) * r;
+    g.beginPath();
+    g.moveTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
+    g.lineTo(x + Math.cos(a + Math.PI / 2) * s * 0.6, y + Math.sin(a + Math.PI / 2) * s * 0.6);
+    g.lineTo(x - Math.cos(a) * s, y - Math.sin(a) * s);
+    g.lineTo(x - Math.cos(a + Math.PI / 2) * s * 0.6, y - Math.sin(a + Math.PI / 2) * s * 0.6);
+    g.closePath();
+    g.fill();
+  };
+
+  // a faint pool of light inside every sigil grounds the figure without a hard disc
+  g.shadowBlur = 0;
+  const pool = g.createRadialGradient(cx, cx, 0, cx, cx, R);
+  pool.addColorStop(0, 'rgba(255,255,255,0.0)');
+  pool.addColorStop(0.7, 'rgba(255,255,255,0.05)');
+  pool.addColorStop(1, 'rgba(255,255,255,0.16)');
+  g.fillStyle = pool;
+  g.beginPath();
+  g.arc(cx, cx, R, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#fff';
+  g.shadowBlur = 7;
+
+  const TAU = Math.PI * 2;
+  if (style === 'status') {
+    // three arcs with gaps: reads as a condition, not a selection
+    for (let i = 0; i < 3; i++) arc(R, 4, (i / 3) * TAU + 0.22, ((i + 1) / 3) * TAU - 0.22);
+  } else if (style === 'ally') {
+    arc(R, 3.5, 0, TAU);
+    arc(R * 0.84, 1.5, 0, TAU, 0.45);
+    for (let i = 0; i < 4; i++) tick(R + 3, R + 13, (i / 4) * TAU + Math.PI / 4, 3);
+  } else if (style === 'elite') {
+    arc(R, 3, 0, TAU);
+    arc(R * 0.86, 1.5, 0, TAU, 0.6);
+    for (let i = 0; i < 8; i++) tick(R * 0.86, R, (i / 8) * TAU, 2, 0.8);
+    for (let i = 0; i < 4; i++) diamond(R + 8, (i / 4) * TAU, 7);
+  } else if (style === 'boss') {
+    arc(R, 3.5, 0, TAU);
+    arc(R * 0.82, 2, 0, TAU, 0.7);
+    for (let i = 0; i < 24; i++) tick(R * 0.84, R * (i % 3 === 0 ? 0.98 : 0.92), (i / 24) * TAU, i % 3 === 0 ? 2.5 : 1.5, 0.85);
+  } else if (style === 'upgrade') {
+    for (let i = 0; i < 18; i++) arc(R, 3, (i / 18) * TAU, (i / 18) * TAU + 0.18, 0.9);
+  } else {
+    // target: four corner brackets
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      arc(R, 4, a - 0.32, a + 0.32);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function texture(style: SigilStyle): THREE.CanvasTexture | null {
+  let t = cache.get(style) ?? null;
+  if (!t) {
+    try {
+      t = draw(style);
+    } catch {
+      t = null; // a stub canvas (tests, very old browsers): fall back to the plain ring
+    }
+    if (t) cache.set(style, t);
+  }
+  return t;
+}
+
+/**
+ * A flat sigil of outer radius `radius` (the drawn ring sits at that radius). Lay it flat with rotation.x = -PI/2
+ * like the ring meshes it replaces. Falls back to a thin RingGeometry where there is no canvas (tests).
+ */
+export function sigilDecal(style: SigilStyle, colorHex: number | THREE.Color, radius: number, opacity = 0.8): THREE.Mesh {
+  const tex = texture(style);
+  const color = colorHex instanceof THREE.Color ? colorHex.clone() : new THREE.Color(colorHex);
+  if (!tex) {
+    return new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.9, radius, 24),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false })
+    );
+  }
+  const size = (radius / 0.4) * 1.0;
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    map: tex,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  // disposeObject() leaves textures alone, so the shared sigil texture outlives any one actor
+  return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+}

@@ -4,6 +4,15 @@ import type { RegionId } from '../core/types';
  * Procedural Web Audio soundscape, regional music & SFX synthesizer (100% offline, zero external files).
  * Supports separate volume controls for SFX, Music, Ambience, and UI.
  */
+/** What the renderer hears around the hero (see DungeonRenderer AmbientField); kept loose to avoid a render import. */
+export interface AmbientSurroundings {
+  torch: number;
+  torchPan: number;
+  water: number;
+  theme: string;
+  space: number;
+}
+
 export interface AudioSettings {
   muted: boolean;
   sfxVolume: number;      // 0..1
@@ -211,10 +220,16 @@ export class DungeonAudio {
   public startAmbience(): void {
     if (this.ambTimer !== null || typeof window === 'undefined') return;
     // A quiet bed per region (#2588 item 9): drips, distant chains, crystal hum, gilded-hall wind, fire roar
+    this.startCrackle();
     this.ambTimer = window.setInterval(() => {
-      if (this.settings.muted || this.settings.ambienceVolume <= 0.01) return;
+      if (this.settings.muted || this.settings.ambienceVolume <= 0.01) {
+        if (this.windGain && this.ctx) this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
+        return;
+      }
       if (!this.ctx || this.ctx.state !== 'running') return;
-      if (Math.random() < 0.5) this.playAmbientCue();
+      this.updateWind();
+      if (Math.random() < 0.45) this.playAmbientCue();
+      else if (Math.random() < 0.22) this.playDistantCue();
     }, 2800);
   }
 
@@ -266,6 +281,11 @@ export class DungeonAudio {
   }
 
   public stopAmbience(): void {
+    if (this.crackleTimer !== null) {
+      window.clearInterval(this.crackleTimer);
+      this.crackleTimer = null;
+    }
+    if (this.windGain && this.ctx) this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
     if (this.ambTimer !== null) {
       window.clearInterval(this.ambTimer);
       this.ambTimer = null;
@@ -419,20 +439,22 @@ export class DungeonAudio {
     osc.stop(now + 0.15);
   }
 
-  public playFootstep(surface: 'stone' | 'water' | 'grass' | 'metal'): void {
+  public playFootstep(surface: 'stone' | 'water' | 'grass' | 'metal', pan = 0, level = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
     // a noise layer per surface so stone, water, grass and metal sound different with eyes closed (#2588 item 9)
-    const sv = this.settings.sfxVolume;
+    const sv = this.settings.sfxVolume * level;
+    // stone and metal ring back off the walls: a short echo that grows with the room
+    const out = surface === 'stone' || surface === 'metal' ? this.echoSend(ctx, pan) : this.panOut(ctx, pan);
     if (surface === 'water') {
-      this.noiseBurst(ctx, { type: 'lowpass', freq: 1400, sweepTo: 500, gain: 0.09 * sv, dur: 0.22, attack: 0.01 });
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 1400, sweepTo: 500, gain: 0.09 * sv, dur: 0.22, attack: 0.01, out });
     } else if (surface === 'grass') {
-      this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02 });
+      this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02, out });
     } else if (surface === 'metal') {
-      this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 9, gain: 0.06 * sv, dur: 0.16 });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 9, gain: 0.06 * sv, dur: 0.16, out });
     } else {
-      this.noiseBurst(ctx, { type: 'bandpass', freq: 1700 + Math.random() * 300, q: 2.2, gain: 0.05 * sv, dur: 0.05 });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1700 + Math.random() * 300, q: 2.2, gain: 0.05 * sv, dur: 0.05, out });
     }
     if (surface === 'metal') surface = 'stone';
     const osc = ctx.createOscillator();
@@ -450,9 +472,9 @@ export class DungeonAudio {
       osc.frequency.setValueAtTime(140 + Math.random() * 25, now);
       osc.frequency.exponentialRampToValueAtTime(55, now + 0.05);
     }
-    gain.gain.setValueAtTime(0.11 * this.settings.sfxVolume, now);
+    gain.gain.setValueAtTime(0.11 * sv, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-    osc.connect(gain).connect(this.sfxOut(ctx));
+    osc.connect(gain).connect(out);
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -494,11 +516,12 @@ export class DungeonAudio {
     osc.stop(now + 0.1);
   }
 
-  public playDoor(): void {
+  public playDoor(pan = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
     const vol = this.settings.sfxVolume;
+    this.creak(ctx, now + 0.05, 0.045 * vol, pan, 0.45 + Math.random() * 0.25);
 
     // 1. Crisp iron latch click
     const clickOsc = ctx.createOscillator();
@@ -889,7 +912,251 @@ export class DungeonAudio {
     osc.stop(now + 0.05);
   }
 
+  // ---- Layered environmental soundscape ----
+  private echoIn: GainNode | null = null;
+  private echoDelay: DelayNode | null = null;
+  private echoFb: GainNode | null = null;
+  private windSrc: AudioBufferSourceNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private surroundings: AmbientSurroundings = { torch: 0, torchPan: 0, water: 0, theme: 'plain', space: 0.3 };
+  private crackleTimer: number | null = null;
+  private recentCues: string[] = [];
+  private cueCooldown = new Map<string, number>();
+
+  /** The renderer's picture of the hero's surroundings: drives crackle, echo, wind and which distant sounds fit. */
+  public setSurroundings(f: AmbientSurroundings): void {
+    this.surroundings = f;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    // bigger rooms ring longer; corridors give a tight slap-back
+    if (this.echoDelay && this.echoFb && this.echoIn) {
+      this.echoDelay.delayTime.setTargetAtTime(0.07 + f.space * 0.13, t, 0.4);
+      this.echoFb.gain.setTargetAtTime(0.18 + f.space * 0.22, t, 0.4);
+      this.echoIn.gain.setTargetAtTime(0.16 + f.space * 0.24, t, 0.4);
+    }
+    this.updateWind();
+  }
+
+  /** Footsteps and scrapes go out dry and into a short echo. */
+  private echoSend(ctx: AudioContext, pan = 0): AudioNode {
+    if (!this.echoIn || this.echoIn.context !== ctx) {
+      this.echoIn = ctx.createGain();
+      this.echoIn.gain.value = 0.25;
+      this.echoDelay = ctx.createDelay(0.6);
+      this.echoDelay.delayTime.value = 0.12;
+      this.echoFb = ctx.createGain();
+      this.echoFb.gain.value = 0.28;
+      const tone = ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.value = 1700;
+      this.echoIn.connect(this.echoDelay).connect(tone).connect(this.echoFb).connect(this.echoDelay);
+      tone.connect(this.sfxOut(ctx));
+    }
+    const split = ctx.createGain();
+    split.connect(this.panOut(ctx, pan));
+    split.connect(this.echoIn);
+    return split;
+  }
+
+  /** A slow, breathing underground draught: looped noise through a wandering band-pass. */
+  private updateWind(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const v = this.settings.muted ? 0 : this.settings.ambienceVolume;
+    if (!this.windSrc || this.windSrc.context !== ctx) {
+      const len = ctx.sampleRate * 4;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      // brown-ish noise: smoother than white, reads as moving air rather than hiss
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+        d[i] = last * 3.2;
+      }
+      this.windSrc = ctx.createBufferSource();
+      this.windSrc.buffer = buf;
+      this.windSrc.loop = true;
+      this.windFilter = ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.Q.value = 0.9;
+      this.windFilter.frequency.value = 320;
+      this.windGain = ctx.createGain();
+      this.windGain.gain.value = 0;
+      this.windSrc.connect(this.windFilter).connect(this.windGain).connect(this.sfxOut(ctx));
+      this.windSrc.start();
+    }
+    const t = ctx.currentTime;
+    const deep: Record<RegionId, number> = { sewers: 0.6, prison: 0.75, caves: 0.9, metropolis: 0.8, halls: 1.1 };
+    const base = (deep[this.region] ?? 0.7) * 0.05 * v * (0.6 + this.surroundings.space * 0.6);
+    // gusts: the level and pitch drift toward a new random target every update
+    const gust = 0.55 + Math.random() * 0.9;
+    this.windGain!.gain.setTargetAtTime(base * gust, t, 1.6);
+    const pitch = (this.region === 'halls' ? 210 : this.region === 'caves' ? 260 : 330) * (0.8 + Math.random() * 0.5);
+    this.windFilter!.frequency.setTargetAtTime(pitch, t, 2.2);
+  }
+
+  /** Torch crackle: quick pops from the nearest flame, denser the closer it burns. */
+  private startCrackle(): void {
+    if (this.crackleTimer !== null || typeof window === 'undefined') return;
+    this.crackleTimer = window.setInterval(() => {
+      const ctx = this.ctx;
+      if (!ctx || ctx.state !== 'running' || this.settings.muted) return;
+      const f = this.surroundings;
+      const v = this.settings.ambienceVolume;
+      if (f.torch <= 0.05 || v <= 0.01) return;
+      if (Math.random() > 0.25 + f.torch * 0.5) return;
+      const t = ctx.currentTime + Math.random() * 0.1;
+      const n = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 3) : 1;
+      for (let i = 0; i < n; i++) {
+        this.noiseBurst(ctx, { type: 'highpass', freq: 2200 + Math.random() * 3500, q: 0.7, gain: (0.02 + Math.random() * 0.03) * f.torch * v, dur: 0.012 + Math.random() * 0.02, pan: f.torchPan, at: t + i * (0.015 + Math.random() * 0.04) });
+      }
+      // the soft roar under the pops when standing right by it
+      if (f.torch > 0.6 && Math.random() < 0.15) this.noiseBurst(ctx, { type: 'lowpass', freq: 420, gain: 0.02 * f.torch * v, dur: 0.9, attack: 0.3, pan: f.torchPan, at: t });
+    }, 140);
+  }
+
+  /** A drop landing somewhere in view (from the renderer), panned and scaled by distance. */
+  public playDripAt(pan: number, level: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.settings.muted) return;
+    const v = this.settings.ambienceVolume * level;
+    if (v <= 0.005) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const base = 900 + Math.random() * 700;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * (1.5 + Math.random() * 0.4), now + 0.06);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.07 * v, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(gain).connect(this.echoSend(ctx, pan));
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  /** A hinge or timber groaning: stick-slip pulses through a resonant band. */
+  private creak(ctx: AudioContext, at: number, gain: number, pan: number, dur: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const f0 = 28 + Math.random() * 18;
+    osc.frequency.setValueAtTime(f0, at);
+    osc.frequency.linearRampToValueAtTime(f0 * (1.6 + Math.random() * 0.8), at + dur * 0.45);
+    osc.frequency.linearRampToValueAtTime(f0 * 0.9, at + dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(700 + Math.random() * 500, at);
+    bp.Q.value = 7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(gain, at + 0.05);
+    g.gain.setValueAtTime(gain * 0.8, at + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(bp).connect(g).connect(this.panOut(ctx, pan));
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+
+  /**
+   * The rarer layer: distant sounds chosen for the place, never the same one twice running and each with its own
+   * cool-down, so long sessions don't settle into a loop. Deeper regions lean toward the unsettling.
+   */
+  private playDistantCue(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const v = this.settings.ambienceVolume;
+    const f = this.surroundings;
+    const depth = { sewers: 0, prison: 1, caves: 2, metropolis: 3, halls: 4 }[this.region] ?? 0;
+    const options: [string, number, number][] = [
+      // name, weight, cool-down seconds
+      ['scrape', 1.2, 25],
+      ['creature', 0.6 + depth * 0.25, 30],
+      ['knock', 0.3 + depth * 0.15, 45],
+      ['creak', f.theme === 'storage' || f.theme === 'guardpost' ? 1.2 : 0.5, 20],
+      ['water', f.water > 0.1 || f.theme === 'flooded' || this.region === 'sewers' ? 1.4 : 0.2, 12],
+      ['whisper', depth >= 2 ? 0.2 + depth * 0.12 : f.theme === 'burial' || f.theme === 'shrine' ? 0.25 : 0, 90],
+      ['stones', f.theme === 'collapsed' ? 1.5 : 0.4, 18],
+    ];
+    const now = ctx.currentTime;
+    const pool = options.filter(([n, w, cd]) => w > 0 && !this.recentCues.includes(n) && (this.cueCooldown.get(n) ?? 0) <= now - cd);
+    if (pool.length === 0) return;
+    let pick = Math.random() * pool.reduce((a, [, w]) => a + w, 0);
+    let name = pool[0][0];
+    for (const [n, w] of pool) {
+      pick -= w;
+      if (pick <= 0) {
+        name = n;
+        break;
+      }
+    }
+    this.recentCues.push(name);
+    if (this.recentCues.length > 2) this.recentCues.shift();
+    this.cueCooldown.set(name, now);
+    const pan = Math.random() * 1.8 - 0.9;
+    const far = { type: 'lowpass' as BiquadFilterType };
+    switch (name) {
+      case 'scrape':
+        // a stone block dragged somewhere beyond the walls
+        this.noiseBurst(ctx, { ...far, type: 'bandpass', freq: 240, sweepTo: 420, q: 3, gain: 0.05 * v, dur: 1.4 + Math.random(), attack: 0.4, pan });
+        break;
+      case 'creature': {
+        // a low growl or moan from far off: a gliding saw through a muffling low-pass
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        const f0 = 55 + Math.random() * 40 - depth * 4;
+        o.frequency.setValueAtTime(f0, now);
+        o.frequency.linearRampToValueAtTime(f0 * (1.25 + Math.random() * 0.3), now + 0.7);
+        o.frequency.linearRampToValueAtTime(f0 * 0.8, now + 1.8);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 260;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.05 * v, now + 0.5);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
+        o.connect(lp).connect(g).connect(this.echoSend(ctx, pan));
+        o.start(now);
+        o.stop(now + 2);
+        break;
+      }
+      case 'knock': {
+        const n = 2 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) this.noiseBurst(ctx, { type: 'lowpass', freq: 180, q: 2, gain: 0.08 * v, dur: 0.12, pan, at: now + i * (0.32 + Math.random() * 0.12) });
+        break;
+      }
+      case 'creak':
+        this.creak(ctx, now, 0.025 * v, pan, 0.8 + Math.random() * 0.6);
+        break;
+      case 'water':
+        // water lapping in a channel, or a slow trickle
+        for (let i = 0; i < 3; i++) this.noiseBurst(ctx, { type: 'lowpass', freq: 700 + Math.random() * 300, gain: 0.025 * v, dur: 0.5, attack: 0.18, pan, at: now + i * 0.42 });
+        break;
+      case 'whisper': {
+        // breathy, formant-swept noise: almost a voice, never a word
+        for (let i = 0; i < 2; i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 900 + Math.random() * 400, sweepTo: 1800 + Math.random() * 600, q: 8, gain: 0.03 * v, dur: 0.7, attack: 0.25, pan: pan * 0.6, at: now + i * 0.6 });
+        break;
+      }
+      case 'stones':
+        // pebbles skittering down a heap
+        for (let i = 0; i < 4 + Math.floor(Math.random() * 4); i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 1400 + Math.random() * 1600, q: 5, gain: 0.03 * v, dur: 0.04, pan, at: now + i * (0.05 + Math.random() * 0.09) });
+        break;
+    }
+  }
+
   public dispose(): void {
+    if (this.crackleTimer !== null) {
+      window.clearInterval(this.crackleTimer);
+      this.crackleTimer = null;
+    }
+    try {
+      this.windSrc?.stop();
+    } catch {
+      /* already stopped */
+    }
+    this.windSrc = null;
     this.stopAmbience();
     this.stopMusic();
     this.musicBus = null;

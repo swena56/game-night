@@ -3159,6 +3159,52 @@ export class GameEngine {
     return true;
   }
 
+  /** Dev: put the hero on a free tile beside this floor's quest-giver (for looking at NPC models in place). */
+  public debugVisitQuestNpc(): boolean {
+    const floor = this.getFloor();
+    const npc = floor.questNpc;
+    if (!npc) return false;
+    const hero = this.state.hero;
+    for (const [dx, dy] of [[0, 2], [1, 2], [-1, 2], [2, 0], [-2, 0], [0, -2], [0, 1], [1, 0], [-1, 0], [0, -1]]) {
+      const x = npc.x + dx;
+      const y = npc.y + dy;
+      const t = getTile(floor, x, y);
+      if (!t || !isPassable(t.type) || floor.enemies.some((e) => e.x === x && e.y === y)) continue;
+      hero.x = x;
+      hero.y = y;
+      this.recomputeFOV();
+      this.addLog(`[DEBUG] Beside the ${npc.npcName}.`, 'system');
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+    return false;
+  }
+
+  /** Dev: step to the middle of the next room (cycles), to look at each room's dressing. Returns the room's kind. */
+  private debugRoomCursor = -1;
+  public debugNextRoom(): string | null {
+    const floor = this.getFloor();
+    if (floor.rooms.length === 0) return null;
+    const hero = this.state.hero;
+    for (let n = 0; n < floor.rooms.length; n++) {
+      this.debugRoomCursor = (this.debugRoomCursor + 1) % floor.rooms.length;
+      const r = floor.rooms[this.debugRoomCursor];
+      const cx = Math.floor(r.x + r.w / 2);
+      const cy = Math.floor(r.y + r.h / 2);
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1]]) {
+        const t = getTile(floor, cx + dx, cy + dy);
+        if (!t || !isPassable(t.type) || floor.enemies.some((e) => e.x === cx + dx && e.y === cy + dy)) continue;
+        hero.x = cx + dx;
+        hero.y = cy + dy;
+        this.recomputeFOV();
+        this.addLog(`[DEBUG] Room ${r.id} (${r.kind}, ${r.w}×${r.h}).`, 'system');
+        this.events.emit({ type: 'state_updated' });
+        return r.kind;
+      }
+    }
+    return null;
+  }
+
   public debugRevealFloor(): void {
     const floor = this.getFloor();
     for (const tile of floor.tiles) {

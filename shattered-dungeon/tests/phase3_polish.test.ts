@@ -54,7 +54,7 @@ describe('Phase 3: unified event sound mapping', () => {
     expect(aud.playFootstep).not.toHaveBeenCalled();
 
     playEventSound(aud as unknown as DungeonAudio, { type: 'actor_moved', actorId: 'hero', fromX: 1, fromY: 1, toX: 2, toY: 2 }, ctx);
-    expect(aud.playFootstep).toHaveBeenCalledWith('water');
+    expect(aud.playFootstep).toHaveBeenCalledWith('water', 0, 1); // your own steps: centred, full level
   });
 
   it('distinguishes gold coins from normal item pickups', () => {

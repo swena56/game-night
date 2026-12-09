@@ -2736,3 +2736,170 @@ body.spd-pad-active .spd-tip-card :focus {
   letter-spacing: 0.02em;
   text-shadow: 0 0 6px rgba(234, 88, 12, 0.85), 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 2px #000;
 }
+
+/* ---- HUD compaction (2026-12-09): subclass/talent prompts in the title line, statuses + bounty on one line,
+   party chat & pings folded behind one toggle ---- */
+.spd-portrait { position: relative; }
+.spd-portrait-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f4c95d;
+  box-shadow: 0 0 0 1.5px #1c1917, 0 0 6px rgba(244, 201, 93, 0.85);
+  animation: spd-badge-glow 1.8s ease-in-out infinite;
+}
+@keyframes spd-badge-glow { 50% { box-shadow: 0 0 0 1.5px #1c1917, 0 0 2px rgba(244, 201, 93, 0.4); } }
+.spd-reduce-motion .spd-portrait-badge { animation: none; }
+.spd-hero-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spd-title-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid #b8964c;
+  background: rgba(184, 150, 76, 0.16);
+  color: #f2d995;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.spd-title-chip:hover { background: rgba(184, 150, 76, 0.3); }
+/* a 44px-ish hit area without growing the line */
+.spd-title-chip::after { content: ''; position: absolute; inset: -12px -4px; }
+.spd-hero-sub { display: flex; flex-direction: column; min-width: 0; }
+.spd-hero-sub:empty { display: none; }
+
+.spd-comms { position: relative; margin-left: auto; display: flex; align-items: center; }
+.spd-comms-toggle { position: relative; gap: 4px; font-size: 11px; padding: 3px 8px; }
+.spd-comms-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #c2410c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px #1c1917;
+}
+/* the newest line floats above the toggle for a few seconds while folded */
+.spd-comms-peek {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-width: min(260px, 70cqw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid #574c3f;
+  background: rgba(17, 15, 14, 0.94);
+  color: #e7dcc7;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  z-index: 6;
+  animation: spd-peek-in 180ms ease-out;
+}
+.spd-comms-peek b { color: #f2d995; }
+@keyframes spd-peek-in { from { opacity: 0; transform: translateY(4px); } }
+.spd-comms-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 6;
+  width: min(320px, calc(100cqw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+}
+.spd-ping-row { display: flex; gap: 4px; }
+.spd-ping-btn { flex: 1; justify-content: center; font-size: 11px; padding: 3px 6px; gap: 3px; min-height: 32px; }
+.spd-chat-log {
+  max-height: 84px;
+  overflow-y: auto;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(10, 9, 8, 0.6);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #e7dcc7;
+}
+.spd-chat-line b { color: #f2d995; margin-right: 3px; }
+.spd-chat-form { display: flex; gap: 4px; }
+.spd-chat-input { flex: 1; min-width: 0; padding: 3px 7px; font-size: 12px; min-height: 32px; }
+.spd-chat-form .spd-btn[type='submit'] { font-size: 11px; padding: 3px 10px; }
+
+@container spd (max-width: 599px) or (max-height: 499px) {
+  /* status pills and the bounty share one line; the shield pill repeats the HP bar's shield, so it goes */
+  .spd-hero-sub { flex-direction: row; align-items: center; gap: 4px; overflow: hidden; }
+  .spd-hero-sub .spd-statuses { flex-wrap: nowrap; flex-shrink: 0; margin-top: 0; gap: 3px; }
+  .spd-hero-sub .spd-status-pill { font-size: 10px; padding: 0 5px; line-height: 15px; }
+  .spd-hero-sub .spd-status-shielding { display: none; }
+  .spd-hero-sub .spd-statuses:not(:has(.spd-status-pill:not(.spd-status-shielding))):not(:has(.spd-dot-forecast)) { display: none; }
+  .spd-hero-sub .spd-bounty { flex: 1; min-width: 0; margin-top: 0; }
+  .spd-chip-long { display: none; }
+  .spd-hero-title { gap: 6px; }
+  .spd-comms-label { display: none; }
+  .spd-comms-toggle { min-width: 38px; min-height: 34px; height: 34px; justify-content: center; }
+}
+
+/* Portrait phones: the hero card takes the left of the top strip; the camera buttons and a short floor badge stack
+   on its right, so the whole top HUD is one card tall instead of a card plus a full-width floor row */
+@container spd (max-width: 599px) {
+  .spd-hud-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'hero cam' 'hero floor';
+    align-items: start;
+    column-gap: 4px;
+    row-gap: 3px;
+  }
+  .spd-hud-top > .spd-hero-panel { grid-area: hero; align-self: stretch; }
+  .spd-hud-top > .spd-right-col { display: contents; }
+  .spd-hud-top .spd-cam-bar { grid-area: cam; }
+  .spd-hud-top .spd-floor-badge { grid-area: floor; justify-content: center; padding: 2px 6px; font-size: 11px; }
+  .spd-floor-region, .spd-floor-sep, .spd-floor-mod-name { display: none; }
+  .spd-floor-name { overflow: visible; }
+}
+@container spd (max-width: 599px) {
+  /* the hero card is narrower beside the camera column: an ally's intent drops under their bar and truncates */
+  .spd-hud-top .spd-party-card { flex-wrap: wrap; row-gap: 1px; min-width: 0; }
+  .spd-hud-top .spd-party-intent { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 14px; }
+  .spd-hud-top .spd-hero-panel, .spd-hud-top .spd-bars { min-width: 0; }
+}
+@container spd (max-width: 599px) {
+  .spd-hud-top { grid-template-rows: auto 1fr; }
+  .spd-hud-top .spd-floor-badge { align-self: start; }
+  /* the co-op turn banner stays inside the screen: its last part truncates instead of running off the edge */
+  .spd-coop-combat-banner { max-width: calc(100% - 10px); overflow: hidden; }
+  .spd-coop-combat-banner > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Drawn class/region/omen icons (replacing data-table emoji): scale with their box */
+.spd-portrait .spd-ui-icon { width: 74%; height: 74%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); }
+.spd-floor-badge .spd-ui-icon { margin-right: 2px; }
