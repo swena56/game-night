@@ -299,8 +299,13 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (!payload || typeof payload.kind !== 'string' || !Number.isInteger(payload.x) || !Number.isInteger(payload.y)) return;
       const room = manager.getRoom(meta.code);
       if (!room) return;
+      const revBefore = room.engine?.state.stateRevision;
       const ping = manager.addPing(room, meta.playerId, payload.kind, payload.x, payload.y);
       if (ping) io.to(room.code).emit('map_ping', ping);
+      // a ping that became a bot order changes the state: send it now rather than on the next turn
+      if (room.engine && room.engine.state.stateRevision !== revBefore) {
+        io.to(room.code).emit('state_update', manager.makeStatePacket(room));
+      }
     });
 
     socket.on('chat', (text: string) => {

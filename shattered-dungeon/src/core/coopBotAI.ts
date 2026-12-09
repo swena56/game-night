@@ -18,6 +18,16 @@ import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from
 import { findPath } from './pathfinding';
 import { hasStatus } from './status';
 import { classTalentId, type TalentSlot } from './content';
+import {
+  avoidCostMap,
+  inAvoidArea,
+  isFragile as roleIsFragile,
+  personalityParams,
+  roleOf,
+  steeringOrderFor,
+  type PartyRole,
+} from './coopParty';
+import type { PartyAlert, PartyOrder } from './coopTypes';
 
 export interface BotDecision {
   command: PlayerCommand;
@@ -28,6 +38,10 @@ export interface BotDecision {
   targetX?: number;
   targetY?: number;
   reason: string;
+  /** Phase 5: a line the bot says to the party (requests, acknowledgements); the engine rate-limits it. */
+  say?: { text: string; kind: PartyAlert['kind'] };
+  /** Phase 5: the bot asks the other bots to come and help (becomes a short 'help' order). */
+  callForHelp?: boolean;
 }
 
 export interface BotEvaluationContext {
@@ -180,6 +194,22 @@ function detectOscillation(positions: { x: number; y: number }[]): boolean {
   return false;
 }
 
+/**
+ * Bot ↔ bot swaps only when they don't set the other bot back toward its own goal. Three bots regrouping through a
+ * corridor mouth used to trade places in a ring forever, each swap undoing the last (phase 4 and phase 5 sims).
+ * Shared by the planner and the engine so a planned swap is never refused.
+ */
+export function botSwapAllowed(hero: CoopHero, ally: CoopHero): boolean {
+  if (!hero.isBot || !ally.isBot) return true;
+  const bs = ally.botState;
+  const kind = bs?.objective?.kind;
+  if (!bs?.destination || kind === 'wait' || kind === 'guard' || bs.mode === 'wait' || bs.mode === 'yield') return true;
+  const dest = bs.destination;
+  // strictly closer: on a tie two bots heading the same way through a doorway traded places back and forth forever
+  const d2 = (x: number, y: number) => (x - dest.x) ** 2 + (y - dest.y) ** 2;
+  return d2(hero.x, hero.y) < d2(ally.x, ally.y);
+}
+
 function isItemKnown(state: CoopGameState, item: Item): boolean {
   return item.identified || state.identifiedTemplates.includes(item.templateId);
 }
@@ -304,6 +334,8 @@ export function computeBotPathStep(
   const lev = hasStatus(hero.statuses, 'levitation');
   const { hardOccupied, heroOccupied, enemyOccupied } = buildOccupancySets(state, floor, hero, opts.reservedTiles);
   const maxExpansions = Math.max(800, floor.width * floor.height * 2);
+  // Phase 5: areas a teammate asked bots to keep out of cost extra, so bots route round them when they can
+  const extraCost = hero.isBot ? avoidCostMap(state, floor.width, floor.height) : undefined;
 
   // Pass 1: Strict A* avoiding hazards and all occupied tiles, staying strictly within explored map
   let path = findPath(floor, hero.x, hero.y, tx, ty, {
@@ -313,6 +345,7 @@ export function computeBotPathStep(
     allowGoalOccupied: opts.allowGoalOccupied ?? false,
     exploredOnly: true,
     maxSteps: maxExpansions,
+    extraCost,
   });
 
   // Pass 2: If blocked by hazard in a choke, allow walking through hazards to avoid permanent stall
@@ -324,6 +357,7 @@ export function computeBotPathStep(
       allowGoalOccupied: opts.allowGoalOccupied ?? false,
       exploredOnly: true,
       maxSteps: maxExpansions,
+      extraCost,
     });
   }
 
@@ -348,8 +382,8 @@ export function computeBotPathStep(
       const other = state.heroes[hid];
       if (!other || other.dead) continue;
       const idx = other.y * floor.width + other.x;
-      if (hero.isBot && !other.isBot && other.connected) {
-        // Bots never swap a connected human player backward
+      if ((hero.isBot && !other.isBot && other.connected) || !botSwapAllowed(hero, other)) {
+        // Bots never swap a connected human player backward, nor a bot that is further along its own way
         hardForSwap.add(idx);
       } else {
         softForSwap.add(idx);
@@ -363,6 +397,7 @@ export function computeBotPathStep(
       allowGoalOccupied: opts.allowGoalOccupied ?? false,
       exploredOnly: true,
       maxSteps: maxExpansions,
+      extraCost,
     });
     if (softPath.length > 0) {
       const next = softPath[0];
@@ -489,8 +524,9 @@ function findExplorationCandidates(
 ): {
   frontiers: { x: number; y: number; dist: number }[];
   items: { x: number; y: number; dist: number; priority: number; name: string }[];
-  chests: { x: number; y: number; dist: number }[];
-  lockedDoors: { x: number; y: number; dist: number }[];
+  /** sx/sy: the reachable tile the search found it from (where to stand to open it). */
+  chests: { x: number; y: number; dist: number; sx: number; sy: number }[];
+  lockedDoors: { x: number; y: number; dist: number; sx: number; sy: number }[];
   stairsReachable: boolean;
   stairsDist: number;
 } {
@@ -505,9 +541,9 @@ function findExplorationCandidates(
   let qHead = 0;
 
   const frontiers: { x: number; y: number; dist: number }[] = [];
-  const lockedDoors: { x: number; y: number; dist: number }[] = [];
+  const lockedDoors: { x: number; y: number; dist: number; sx: number; sy: number }[] = [];
   const lockedSeen = new Set<number>();
-  const chests: { x: number; y: number; dist: number }[] = [];
+  const chests: { x: number; y: number; dist: number; sx: number; sy: number }[] = [];
   const chestByTile = new Map<number, boolean>();
   for (const ch of floor.chests) {
     if (!ch.opened) chestByTile.set(ch.y * w + ch.x, true);
@@ -523,7 +559,7 @@ function findExplorationCandidates(
     // Check if this explored passable tile borders unexplored non-wall/non-void tiles
     if (!(cx === hero.x && cy === hero.y)) {
       const tileKey = `tile:${cx},${cy}`;
-      if (!blacklist.has(tileKey) && !claimedTargets.has(tileKey) && !occupied.has(idx)) {
+      if (!blacklist.has(tileKey) && !claimedTargets.has(tileKey) && !occupied.has(idx) && !(hero.isBot && inAvoidArea(state, cx, cy))) {
         const cell = floor.tiles[idx];
         let touchesUnexplored = false;
         for (const dir of DIRS_8) {
@@ -556,7 +592,7 @@ function findExplorationCandidates(
         const tKey = `tile:${nx},${ny}`;
         if (!blacklist.has(cKey) && !blacklist.has(tKey) && !claimedTargets.has(cKey) && !lockedSeen.has(-nIdx - 1)) {
           lockedSeen.add(-nIdx - 1);
-          chests.push({ x: nx, y: ny, dist: d + 1 });
+          chests.push({ x: nx, y: ny, dist: d + 1, sx: cx, sy: cy });
         }
       }
       if (hasKeys && nCell.type === TileType.DoorLocked && nCell.explored && !lockedSeen.has(nIdx)) {
@@ -564,7 +600,7 @@ function findExplorationCandidates(
         const tKey = `tile:${nx},${ny}`;
         if (!blacklist.has(dKey) && !blacklist.has(tKey)) {
           lockedSeen.add(nIdx);
-          lockedDoors.push({ x: nx, y: ny, dist: d + 1 });
+          lockedDoors.push({ x: nx, y: ny, dist: d + 1, sx: cx, sy: cy });
         }
       }
 
@@ -595,6 +631,17 @@ function findExplorationCandidates(
     const tKey = `tile:${gi.x},${gi.y}`;
     if (blacklist.has(iKey) || blacklist.has(tKey) || claimedTargets.has(iKey)) continue;
     if (occupied.has(gIdx)) continue;
+    if (hero.isBot && inAvoidArea(state, gi.x, gi.y)) continue;
+    // Loot courtesy (phase 5): a bot leaves an item a person is standing next to for that person
+    if (
+      hero.isBot &&
+      state.heroOrder.some((id) => {
+        const o = state.heroes[id];
+        return o && o.id !== hero.id && !o.isBot && o.connected && !o.dead && !o.downed && chebyshev(o.x, o.y, gi.x, gi.y) <= 1;
+      })
+    ) {
+      continue;
+    }
     let priority = 10;
     if (gi.item.templateId === 'amulet_of_yendor') priority = 100;
     else if (gi.item.templateId === 'iron_key') priority = 35;
@@ -603,6 +650,20 @@ function findExplorationCandidates(
     else if (gi.item.category === 'weapon' || gi.item.category === 'armor' || gi.item.category === 'ring' || gi.item.category === 'wand') priority = 22;
     else if (gi.item.category === 'gold') priority = 14;
     items.push({ x: gi.x, y: gi.y, dist: d, priority, name: gi.item.name });
+  }
+
+  // Phase 5 party objective: relic shards a person could see glinting on explored ground
+  const po = state.partyObjective;
+  if (po && !po.done && po.depth === floor.depth) {
+    for (const sh of po.shards) {
+      if (sh.found) continue;
+      const sIdx = sh.y * w + sh.x;
+      const d = distGrid[sIdx];
+      if (d <= 0 || !floor.tiles[sIdx]?.explored) continue;
+      const key = `item:${sh.x},${sh.y}`;
+      if (blacklist.has(key) || claimedTargets.has(key) || occupied.has(sIdx)) continue;
+      items.push({ x: sh.x, y: sh.y, dist: d, priority: 40, name: 'Relic Shard' });
+    }
   }
 
   const exitIdx = floor.exit.y * w + floor.exit.x;
@@ -849,20 +910,268 @@ function findRangedAttackItem(
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Phase 5 tactical helpers: threat, openings, flanks, escort and formation
+// ---------------------------------------------------------------------------
+
+/** How dangerous a foe is to the party: shooters, elites and bosses first (what a marksman or caster aims at). */
+export function threatScore(e: Enemy): number {
+  let s = (e.minDmg + e.maxDmg) / 2;
+  if (e.aiRole === 'ranged') s += 6;
+  if (e.isElite) s += 5;
+  if (e.isBoss) s += 8;
+  if (e.aiRole === 'coward') s -= 2;
+  return s;
+}
+
+/** A foe that can't fight back properly this turn: the opening allies should strike (paralysed, rooted, crippled). */
+export function isPinned(e: Enemy): boolean {
+  return hasStatus(e.statuses, 'paralysis') || hasStatus(e.statuses, 'rooted') || hasStatus(e.statuses, 'crippled');
+}
+
+function livingAllies(state: CoopGameState, self: CoopHero): CoopHero[] {
+  return state.heroOrder
+    .map((id) => state.heroes[id])
+    .filter((a): a is CoopHero => Boolean(a) && a.id !== self.id && !a.dead && !a.downed);
+}
+
+/** Rough damage this hero deals in one blow, for "will my teammate already finish it" checks. */
+function expectedBlow(hero: CoopHero): number {
+  const w = hero.equipment.weapon;
+  const avg = w ? ((w.minDmg ?? 1) + (w.maxDmg ?? 4)) / 2 + (w.level ?? 0) : 2;
+  return Math.max(1, avg * 0.75);
+}
+
+/** The key a bot's objective reserves, so other bots pick something else (phase 5 objective reservations). */
+export function reservationKey(obj: BotObjective | null | undefined): string | undefined {
+  if (!obj || obj.x === undefined || obj.y === undefined) return undefined;
+  switch (obj.kind) {
+    case 'item':
+      return `item:${obj.x},${obj.y}`;
+    case 'chest':
+      return `chest:${obj.x},${obj.y}`;
+    case 'frontier':
+      return `tile:${obj.x},${obj.y}`;
+    case 'locked_door':
+      return `door:${obj.x},${obj.y}`;
+    case 'interact':
+      return obj.label.startsWith('Relight') ? `sconce:${obj.x},${obj.y}` : `explorer:${obj.x},${obj.y}`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The teammate this bot should keep close to: hurt and fragile first, people before bots. Never another guardian
+ * or front-liner (two guardian bots used to escort each other round in circles).
+ */
+function pickWard(state: CoopGameState, hero: CoopHero): CoopHero | null {
+  const allies = livingAllies(state, hero).filter(
+    (a) => !(a.isBot && (a.personality === 'guardian' || roleOf(a) === 'vanguard') && a.hp > a.maxHp * 0.5)
+  );
+  let best: CoopHero | null = null;
+  let bestScore = -Infinity;
+  let currentScore = -Infinity;
+  const bs = hero.botState;
+  for (const a of allies) {
+    const hpR = a.hp / Math.max(1, a.maxHp);
+    const score = (1 - hpR) * 10 + (roleIsFragile(a) ? 4 : 0) + (!a.isBot && a.connected ? 3 : 0) - chebyshev(hero.x, hero.y, a.x, a.y) * 0.15;
+    if (a.id === bs?.wardId) currentScore = score;
+    if (score > bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  }
+  // stay with the current ward unless someone clearly needs it more (no running back and forth between two)
+  if (bs?.wardId && currentScore > -Infinity && bestScore - currentScore < 4) best = allies.find((a) => a.id === bs.wardId) ?? best;
+  if (bs) bs.wardId = best?.id;
+  return best;
+}
+
+/**
+ * The tile next to `foe` that is furthest from the ally already fighting it: stepping there flanks (the engine's
+ * +20% flank bonus) instead of queueing behind the ally.
+ */
+function flankTile(
+  floor: DungeonFloor,
+  hero: CoopHero,
+  foe: Enemy,
+  engagedBy: CoopHero,
+  occupied: Set<number>
+): { x: number; y: number } | null {
+  const lev = hasStatus(hero.statuses, 'levitation');
+  let best: { x: number; y: number; score: number } | null = null;
+  for (const d of DIRS_8) {
+    const nx = foe.x + d.dx;
+    const ny = foe.y + d.dy;
+    const cell = getTile(floor, nx, ny);
+    if (!cell || !cell.explored || !isPassable(cell.type, lev)) continue;
+    if (!(nx === hero.x && ny === hero.y) && occupied.has(ny * floor.width + nx)) continue;
+    if (isTileHazard(floor, nx, ny, lev) > 0) continue;
+    const score = chebyshev(nx, ny, engagedBy.x, engagedBy.y) * 3 - chebyshev(hero.x, hero.y, nx, ny);
+    if (!best || score > best.score) best = { x: nx, y: ny, score };
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
+/**
+ * Formation slot near the leader: a free tile 1-2 steps away that isn't a doorway and isn't hugging another bot,
+ * so a party doesn't pile into one corridor behind a person. Vanguards take the slot nearest the unexplored side.
+ */
+function formationSlot(
+  state: CoopGameState,
+  floor: DungeonFloor,
+  hero: CoopHero,
+  leader: CoopHero,
+  occupied: Set<number>,
+  role: PartyRole
+): { x: number; y: number } | null {
+  const lev = hasStatus(hero.statuses, 'levitation');
+  const others = livingAllies(state, hero).filter((a) => a.id !== leader.id);
+  let best: { x: number; y: number; score: number } | null = null;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = leader.x + dx;
+      const ny = leader.y + dy;
+      const cell = getTile(floor, nx, ny);
+      if (!cell || !cell.explored || !isPassable(cell.type, lev)) continue;
+      if (!(nx === hero.x && ny === hero.y) && occupied.has(ny * floor.width + nx)) continue;
+      if (!hasClearLOS(floor, leader.x, leader.y, nx, ny)) continue;
+      let score = chebyshev(hero.x, hero.y, nx, ny);
+      if (isDoorwayOrChoke(floor, nx, ny)) score += 8;
+      score += isTileHazard(floor, nx, ny, lev);
+      for (const o of others) if (chebyshev(o.x, o.y, nx, ny) <= 1) score += 2.5;
+      // fragile roles like the second ring, front-liners the first
+      const ring = Math.max(Math.abs(dx), Math.abs(dy));
+      if (role === 'vanguard' || role === 'bladedancer') score += ring === 1 ? 0 : 1;
+      else score += ring === 2 ? 0 : 0.8;
+      if (!best || score < best.score) best = { x: nx, y: ny, score };
+    }
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
+const AOE_WANDS = new Set(['wand_fireblast', 'wand_lightning', 'wand_blast_wave']);
+
+/**
+ * What a bot could hand a teammate right now: a healing draught to someone hurt who has none, food to someone
+ * starving who has none, or gear it carries but won't use that suits the teammate better. Bots only ever give
+ * from their own pack.
+ */
+function findShareOffer(
+  state: CoopGameState,
+  hero: CoopHero,
+  maxDist: number
+): { ally: CoopHero; item: Item; why: string } | null {
+  if (!hero.isBot) return null;
+  const allies = livingAllies(state, hero)
+    .filter((a) => chebyshev(hero.x, hero.y, a.x, a.y) <= maxDist)
+    .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
+  if (allies.length === 0) return null;
+  const myHp = hero.hp / Math.max(1, hero.maxHp);
+  const heals = hero.inventory.filter((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
+  const healCount = heals.reduce((n, i) => n + i.quantity, 0);
+  const foods = hero.inventory.filter((i) => i.category === 'food');
+  const foodCount = foods.reduce((n, i) => n + i.quantity, 0);
+  const support = roleOf(hero) === 'support';
+  for (const a of allies) {
+    const aHp = a.hp / Math.max(1, a.maxHp);
+    const aHeals = a.inventory.some((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
+    if (heals.length > 0 && !aHeals && aHp <= 0.5 && (healCount >= 2 || (support && myHp >= 0.75 && aHp <= 0.35))) {
+      return { ally: a, item: heals[0], why: `${a.playerName} is hurt with no healing draught` };
+    }
+    const aFood = a.inventory.some((i) => i.category === 'food');
+    if (foods.length > 0 && !aFood && a.hunger >= 250 && ((foodCount >= 2 && hero.hunger < 250) || hero.hunger < 120)) {
+      return { ally: a, item: foods[0], why: `${a.playerName} is hungry with nothing to eat` };
+    }
+    for (const g of hero.inventory) {
+      if ((g.category !== 'weapon' && g.category !== 'armor') || !g.identified || (g.cursed && g.cursedKnown)) continue;
+      const slot = g.category === 'weapon' ? 'weapon' : 'armor';
+      const mine = hero.equipment[slot];
+      if (gearScore(g, hero.strength) > (mine ? gearScore(mine, hero.strength) : -1) + 0.5) continue; // I'll use it
+      if ((g.strReq ?? 10) > a.strength) continue;
+      const theirs = a.equipment[slot];
+      if (theirs?.cursed) continue;
+      if (gearScore(g, a.strength) > (theirs ? gearScore(theirs, a.strength) : -1) + 1.5) {
+        return { ally: a, item: g, why: `${g.name} suits ${a.playerName} better` };
+      }
+    }
+  }
+  return null;
+}
+
+/** A hero standing in the way of an order's point (the order is a tactical objective, not a blind command). */
+function orderPoint(state: CoopGameState, order: PartyOrder): { x: number; y: number } | null {
+  if (order.x !== undefined && order.y !== undefined) return { x: order.x, y: order.y };
+  const issuer = state.heroes[order.issuerId];
+  if (issuer && !issuer.dead) return { x: issuer.x, y: issuer.y };
+  return null;
+}
+
 /**
  * Main structured decision engine for autonomous bots (and disconnected human AI takeover).
  */
 export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
+  const d = evaluateBotDecisionInner(ctx);
+  const { state, hero } = ctx;
+  if (!hero.isBot || d.say) return d;
+  // Requests (phase 5): a bot asks for what it lacks. Voice only: nobody's pack is touched without them.
+  const bs = hero.botState;
+  if (!bs || state.turnId - (bs.lastSayTurn ?? -999) <= 80) return d;
+  if (hero.hunger >= 300 && !hero.inventory.some((i) => i.category === 'food')) {
+    return { ...d, say: { text: `I'm starving — anyone have food to spare?`, kind: 'request' } };
+  }
+  const hurt = hero.hp <= hero.maxHp * 0.4;
+  const noHeal = !hero.inventory.some((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
+  if (hurt && noHeal && state.turnMode === 'exploration') {
+    const giver = state.heroOrder
+      .map((id) => state.heroes[id])
+      .find((a) => a && a.id !== hero.id && !a.dead && a.inventory.some((i) => i.templateId === 'potion_healing' && i.quantity >= 2));
+    if (giver) return { ...d, say: { text: `${giver.playerName}, could you spare a healing draught?`, kind: 'request' } };
+  }
+  return d;
+}
+
+function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   const { state, floor, hero } = ctx;
   const bs = ensureBotState(hero, floor.depth);
   const blacklist = new Set(bs.blacklistedTargets);
   const claimedTargets = ctx.claimedTargets ?? new Set<string>();
+  // Objective reservations (phase 5): what the other bots are already going for stays theirs across ticks, so two
+  // bots never race for one item or keep trading targets turn by turn
+  const othersFrontiers: { x: number; y: number }[] = [];
+  bs.lastTurn = state.turnId;
+  {
+    for (const id of state.heroOrder) {
+      const o = state.heroes[id];
+      // any AI-driven teammate (bot, or a disconnected person's stand-in) that decided recently
+      if (!o || o.id === hero.id || o.dead || o.downed || !o.botState || state.turnId - (o.botState.lastTurn ?? -99) > 3) continue;
+      const key = reservationKey(o.botState?.objective);
+      if (key) claimedTargets.add(key);
+      const ob = o.botState?.objective;
+      if (ob?.kind === 'frontier' && ob.x !== undefined && ob.y !== undefined) othersFrontiers.push({ x: ob.x, y: ob.y });
+    }
+    const mine = reservationKey(bs.objective);
+    if (mine) claimedTargets.delete(mine);
+  }
   const { hardOccupied } = buildOccupancySets(state, floor, hero, ctx.reservedTiles);
   const lev = hasStatus(hero.statuses, 'levitation');
 
   const isFragile = hero.heroClass === 'mage' || hero.heroClass === 'huntress' || hero.heroClass === 'rogue';
   const isRangedClass = hero.heroClass === 'mage' || hero.heroClass === 'huntress';
-  const healThreshold = isFragile ? 0.5 : 0.42;
+  // Phase 5: a bot's role (its class's job in a party) and personality (its priorities) shape every choice below.
+  // Disconnected people keep the plain class-based play they always had.
+  const role = roleOf(hero);
+  const pers = personalityParams(state, hero);
+  const healThreshold = hero.isBot ? Math.max(pers.healAt, isFragile ? 0.47 : 0.4) : isFragile ? 0.5 : 0.42;
+  const order = hero.isBot ? steeringOrderFor(state, hero) : null;
+  bs.orderId = order?.id;
+  const orderPt = order ? orderPoint(state, order) : null;
+  const say = (text: string, kind: PartyAlert['kind'] = 'order'): BotDecision['say'] => ({ text, kind });
+  const acked = new Set(bs.ackedOrders ?? []);
+  const firstHearing = Boolean(order && !acked.has(order.id));
+  if (order && firstHearing) bs.ackedOrders = [...(bs.ackedOrders ?? []).slice(-8), order.id];
 
   // Visible hostile enemies ONLY (strictly respects fog of war and ignores allied wards/corrupted allies)
   const visibleHostiles = floor.enemies
@@ -874,6 +1183,11 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
       if (da !== db) return da - db;
       return a.hp - b.hp;
     });
+  // Focus fire (party order) and coordination: foes a teammate's queued blow will already finish this round are
+  // left alone, so the whole party doesn't swing at a corpse
+  const focusId = order?.kind === 'attack' ? order.targetId : undefined;
+  const focus = focusId ? visibleHostiles.find((e) => e.id === focusId) : undefined;
+  const doomed = (e: Enemy) => claimedTargets.has(`kill:${e.id}`) && visibleHostiles.length > 1;
 
   const adjEnemies = visibleHostiles.filter((e) => chebyshev(hero.x, hero.y, e.x, e.y) === 1);
 
@@ -1009,8 +1323,12 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   for (const ally of downedAllies) {
     const dist = chebyshev(hero.x, hero.y, ally.x, ally.y);
     if (dist <= 1) {
+      // a healing draught gets them up in one action: worth it when they'd bleed out before a two-action revive
+      const draught = hero.inventory.find((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
+      const slowRevive = roleOf(hero) !== 'support' && !(ally.reviveBy?.heroId === hero.id && ally.reviveBy.progress >= 1);
+      const useDraught = Boolean(draught) && slowRevive && ally.bleedoutTurns <= 3;
       return finalize(bs, {
-        command: { type: 'revive', targetHeroId: ally.id },
+        command: useDraught ? { type: 'revive', targetHeroId: ally.id, itemId: draught!.id } : { type: 'revive', targetHeroId: ally.id },
         label: `Bot: Revive ${ally.playerName}`,
         mode: 'rescue',
         objective: { kind: 'downed_ally', targetId: ally.id, x: ally.x, y: ally.y, label: `Reviving ${ally.playerName}` },
@@ -1108,10 +1426,58 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     }
   }
 
+  // 5b. Hand a hurt teammate a healing draught (bots only, from their own pack), even mid-fight when they're close
+  if (hero.isBot) {
+    const offer = findShareOffer(state, hero, 2);
+    if (offer && offer.item.category !== 'weapon' && offer.item.category !== 'armor') {
+      return finalize(bs, {
+        command: { type: 'give_item', targetHeroId: offer.ally.id, itemId: offer.item.id },
+        label: `Bot: Give ${offer.item.name}`,
+        mode: 'support',
+        objective: { kind: 'share', targetId: offer.ally.id, x: offer.ally.x, y: offer.ally.y, label: `Giving ${offer.item.name} to ${offer.ally.playerName}` },
+        destination: null,
+        reason: `Sharing ${offer.item.name}: ${offer.why}`,
+        say: say(`Here, ${offer.ally.playerName}: take my ${offer.item.name}.`, 'request'),
+      });
+    }
+  }
+
+  // 5c. Retreat order: disengage toward the person who called it (never into a wall of foes)
+  if (order?.kind === 'retreat' && orderPt && visibleHostiles.length > 0) {
+    const step = computeBotPathStep(state, floor, hero, orderPt.x, orderPt.y, {
+      allowGoalOccupied: true,
+      reservedTiles: ctx.reservedTiles,
+      allowSwapWithAlly: true,
+    });
+    const nearest = visibleHostiles[0];
+    const tx = step ? hero.x + step.dx : hero.x;
+    const ty = step ? hero.y + step.dy : hero.y;
+    const safer = step && chebyshev(tx, ty, nearest.x, nearest.y) >= chebyshev(hero.x, hero.y, nearest.x, nearest.y);
+    const fallback = !safer ? findRetreatStep(state, floor, hero, visibleHostiles, hardOccupied) : null;
+    const mv = safer ? step : fallback;
+    if (mv && chebyshev(hero.x, hero.y, orderPt.x, orderPt.y) > 1) {
+      return finalize(bs, {
+        command: { type: 'move', dx: mv.dx, dy: mv.dy },
+        label: 'Bot: Fall Back',
+        mode: 'order',
+        objective: { kind: 'order', x: orderPt.x, y: orderPt.y, label: 'Falling back' },
+        destination: { x: orderPt.x, y: orderPt.y },
+        targetX: hero.x + mv.dx,
+        targetY: hero.y + mv.dy,
+        reason: `Retreat order from ${order.issuerName}`,
+        say: firstHearing ? say('Falling back!') : undefined,
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 6. TACTICAL RETREAT WHEN OVERWHELMED (Critically low HP, no heals, melee threat)
   // ---------------------------------------------------------------------------
-  if (hpRatio <= 0.3 && adjEnemies.length > 0 && (adjEnemies.length >= 2 || hpRatio <= 0.22)) {
+  const retreatAt = hero.isBot ? pers.retreatAt : 0.3;
+  const noHeals = !hero.inventory.some((i) => i.templateId === 'potion_healing' && isItemKnown(state, i)) && hero.dewVial < 2;
+  // calling for help once a fight turns bad (the other bots answer it like a person's Help! order)
+  const wantsHelp = hero.isBot && visibleHostiles.length > 0 && hpRatio <= retreatAt + 0.08 && noHeals;
+  if (hpRatio <= retreatAt && adjEnemies.length > 0 && (adjEnemies.length >= 2 || hpRatio <= retreatAt - 0.08)) {
     const retreat = findRetreatStep(state, floor, hero, visibleHostiles, hardOccupied);
     if (retreat) {
       const tx = hero.x + retreat.dx;
@@ -1125,6 +1491,8 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
         targetX: tx,
         targetY: ty,
         reason: `Critically low HP (${hero.hp}/${hero.maxHp}) next to ${adjEnemies.length} foe(s); retreating`,
+        callForHelp: wantsHelp,
+        say: wantsHelp ? say(`I'm in trouble — need help!`, 'help') : undefined,
       });
     }
   }
@@ -1133,9 +1501,81 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   // 7. CLASS-SPECIFIC COMBAT EVALUATION
   // ---------------------------------------------------------------------------
   if (visibleHostiles.length > 0) {
+    const allies = livingAllies(state, hero);
+    const holding = order?.kind === 'hold';
+    const defendPt = order?.kind === 'defend' ? orderPt : null;
+    const helpPt = order?.kind === 'help' ? orderPt : null;
+    if (order?.kind === 'attack' && focus && firstHearing && hpRatio < retreatAt + 0.05) {
+      // too hurt to charge: say so instead of throwing the bot away
+      bs.ackedOrders = [...(bs.ackedOrders ?? []), order.id];
+    }
+    const chargeOk = !(order?.kind === 'attack' && hpRatio < retreatAt + 0.05);
+
+    // 7-0. Vanguard intercept: a foe on a fragile or hurt teammate is the vanguard's first job
+    if ((role === 'vanguard' || pers.escort > 0) && adjEnemies.length === 0 && !holding) {
+      const threatened = allies
+        .filter((a) => roleIsFragile(a) || a.hp < a.maxHp * 0.5)
+        .flatMap((a) => visibleHostiles.filter((e) => chebyshev(e.x, e.y, a.x, a.y) <= 1).map((e) => ({ a, e })))
+        .filter(({ e }) => !doomed(e))
+        .sort((p1, p2) => chebyshev(hero.x, hero.y, p1.e.x, p1.e.y) - chebyshev(hero.x, hero.y, p2.e.x, p2.e.y))[0];
+      if (threatened && chebyshev(hero.x, hero.y, threatened.e.x, threatened.e.y) <= 8 + pers.engageBonus) {
+        const step = computeBotPathStep(state, floor, hero, threatened.e.x, threatened.e.y, {
+          allowGoalOccupied: true,
+          reservedTiles: ctx.reservedTiles,
+          allowSwapWithAlly: true,
+        });
+        if (step) {
+          return finalize(bs, {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: `Bot: Intercept ${threatened.e.name}`,
+            mode: 'combat',
+            objective: { kind: 'guard', targetId: threatened.e.id, x: threatened.e.x, y: threatened.e.y, label: `Protecting ${threatened.a.playerName}` },
+            destination: { x: threatened.e.x, y: threatened.e.y },
+            targetX: hero.x + step.dx,
+            targetY: hero.y + step.dy,
+            reason: `${threatened.e.name} is on ${threatened.a.playerName}; stepping in`,
+          });
+        }
+      }
+    }
+
+    // 7-1. Guardian escort: never wander more than a few tiles from the teammate it looks after
+    if (pers.escort > 0 && !holding && !defendPt) {
+      const ward = pickWard(state, hero);
+      // only when the ward is actually threatened or hurt: otherwise the guardian fights like anyone (it used to
+      // step toward a foe, then back to its ward, forever)
+      const wardThreat = ward
+        ? visibleHostiles.some((e) => chebyshev(e.x, e.y, ward.x, ward.y) <= 3) || ward.hp < ward.maxHp * 0.5
+        : false;
+      if (ward && wardThreat && chebyshev(hero.x, hero.y, ward.x, ward.y) > pers.escort + 1 && adjEnemies.length === 0) {
+        const goal = findNearestAdjacentTile(floor, hero, ward.x, ward.y, hardOccupied) ?? { x: ward.x, y: ward.y };
+        const step = computeBotPathStep(state, floor, hero, goal.x, goal.y, {
+          allowGoalOccupied: true,
+          reservedTiles: ctx.reservedTiles,
+          allowSwapWithAlly: true,
+        });
+        if (step) {
+          return finalize(bs, {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: `Bot: Guard ${ward.playerName}`,
+            mode: 'combat',
+            objective: { kind: 'guard', targetId: ward.id, x: ward.x, y: ward.y, label: `Guarding ${ward.playerName}` },
+            destination: goal,
+            targetX: hero.x + step.dx,
+            targetY: hero.y + step.dy,
+            reason: `Guardian: staying within ${pers.escort} of ${ward.playerName}`,
+          });
+        }
+      }
+    }
+
     // 7a. Bladedancer Weapon Ability (range <= 2)
     if (hero.heroClass === 'duelist' && hero.weaponCharges > 0) {
-      const artTarget = visibleHostiles.find((e) => chebyshev(hero.x, hero.y, e.x, e.y) <= 2);
+      const inReach = visibleHostiles.filter((e) => chebyshev(hero.x, hero.y, e.x, e.y) <= 2 && !doomed(e));
+      const artTarget =
+        (focus && inReach.includes(focus) ? focus : undefined) ??
+        inReach.find((e) => isPinned(e) || allies.some((a) => chebyshev(a.x, a.y, e.x, e.y) <= 1)) ??
+        inReach[0];
       if (artTarget) {
         return finalize(bs, {
           command: { type: 'duelist_ability', tx: artTarget.x, ty: artTarget.y },
@@ -1151,7 +1591,7 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     }
 
     // 7b. Ranged class kiting when a melee foe closes to distance 1 (if safe kite tile exists & has ranged ammo)
-    if (isRangedClass && adjEnemies.length > 0) {
+    if (isRangedClass && adjEnemies.length > 0 && !holding) {
       const hasRanged = findRangedAttackItem(hero, 2, true);
       if (hasRanged) {
         const kite = findKiteStep(floor, hero, adjEnemies[0], visibleHostiles, hardOccupied);
@@ -1192,6 +1632,10 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     // 7d. Melee attack adjacent enemy (prefer flanked targets for +20% bonus, then lowest HP)
     if (adjEnemies.length > 0) {
       const sortedAdj = [...adjEnemies].sort((a, b) => {
+        // ordered focus first, then an opening (pinned foe), then foes a teammate's blow won't already finish
+        if (focus && (a.id === focus.id) !== (b.id === focus.id)) return a.id === focus.id ? -1 : 1;
+        if (isPinned(a) !== isPinned(b)) return isPinned(a) ? -1 : 1;
+        if (doomed(a) !== doomed(b)) return doomed(a) ? 1 : -1;
         const aFlanked = state.heroOrder.some(
           (id) =>
             id !== hero.id &&
@@ -1216,6 +1660,23 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
         return a.hp - b.hp;
       });
       const target = sortedAdj[0];
+      if (target.hp <= expectedBlow(hero)) claimedTargets.add(`kill:${target.id}`);
+      // a skirmisher doesn't trade blows with a crowd: slip out to a flank when two or more are on it
+      if (role === 'skirmisher' && adjEnemies.length >= 2 && hpRatio < 0.6 && !holding) {
+        const out = findRetreatStep(state, floor, hero, visibleHostiles, hardOccupied);
+        if (out) {
+          return finalize(bs, {
+            command: { type: 'move', dx: out.dx, dy: out.dy },
+            label: 'Bot: Slip Away',
+            mode: 'combat',
+            objective: { kind: 'enemy', targetId: target.id, x: target.x, y: target.y, label: 'Disengaging to flank' },
+            destination: { x: hero.x + out.dx, y: hero.y + out.dy },
+            targetX: hero.x + out.dx,
+            targetY: hero.y + out.dy,
+            reason: `Skirmisher: ${adjEnemies.length} foes on me; slipping out to re-flank`,
+          });
+        }
+      }
       return finalize(bs, {
         command: { type: 'move', dx: Math.sign(target.x - hero.x), dy: Math.sign(target.y - hero.y) },
         label: `Bot: Attack ${target.name}`,
@@ -1238,12 +1699,34 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
       if (combatYield) return finalize(bs, combatYield);
     }
 
-    // 7f. Ranged engagement (Bow, Staff, Wands, Thrown weapons)
-    for (const target of visibleHostiles) {
+    // 7f. Ranged engagement (Bow, Staff, Wands, Thrown weapons). Marksmen and casters shoot the most dangerous foe;
+    // others the nearest. A caster saves its charges when a teammate is about to finish the foe anyway.
+    const rangedOrder = [...visibleHostiles].filter((e) => !doomed(e));
+    if (role === 'marksman' || role === 'caster') {
+      rangedOrder.sort((a, b) => threatScore(b) - threatScore(a) || chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
+    }
+    if (focus && !doomed(focus)) {
+      rangedOrder.splice(rangedOrder.indexOf(focus), 1);
+      rangedOrder.unshift(focus);
+    }
+    for (const target of rangedOrder) {
       const dist = chebyshev(hero.x, hero.y, target.x, target.y);
       if (dist > 7 || !hasClearLOS(floor, hero.x, hero.y, target.x, target.y)) continue;
-      const ranged = findRangedAttackItem(hero, dist, isRangedClass);
+      if (defendPt && chebyshev(target.x, target.y, defendPt.x, defendPt.y) > 6) continue;
+      const engagedByAlly = allies.some((a) => chebyshev(a.x, a.y, target.x, target.y) <= 1);
+      if (role === 'caster' && engagedByAlly && target.hp <= 2 && rangedOrder.length > 1) continue;
+      let ranged = findRangedAttackItem(hero, dist, isRangedClass);
+      // blast a pack with an area wand when no teammate stands in it
+      if (ranged?.kind === 'zap' && role === 'caster') {
+        const packed = visibleHostiles.filter((e) => chebyshev(e.x, e.y, target.x, target.y) <= 1).length >= 2;
+        const aoe = hero.inventory.find((i) => AOE_WANDS.has(i.templateId) && (i.charges ?? 0) > 0 && dist <= 6);
+        if (packed && aoe && !engagedByAlly && !allies.some((a) => chebyshev(a.x, a.y, target.x, target.y) <= 2)) {
+          ranged = { kind: 'zap', item: aoe };
+        }
+      }
       if (ranged) {
+        const blow = ranged.kind === 'zap' ? 4 : 2;
+        if (target.hp <= blow) claimedTargets.add(`kill:${target.id}`);
         return finalize(bs, {
           command:
             ranged.kind === 'zap'
@@ -1280,12 +1763,83 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
       }
     }
 
-    // 7g. Advance toward nearest reachable visible enemy
-    for (const target of visibleHostiles) {
+    // 7g. Hold / defend orders: stay on the spot (or go back to it) instead of chasing
+    if (holding || defendPt) {
+      const anchor = defendPt ?? (holding && order?.x !== undefined && order.y !== undefined ? { x: order.x, y: order.y } : null);
+      if (anchor && chebyshev(hero.x, hero.y, anchor.x, anchor.y) > (defendPt ? 2 : 0)) {
+        const step = computeBotPathStep(state, floor, hero, anchor.x, anchor.y, {
+          allowGoalOccupied: true,
+          reservedTiles: ctx.reservedTiles,
+          allowSwapWithAlly: true,
+        });
+        if (step) {
+          return finalize(bs, {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: defendPt ? 'Bot: Back to Post' : 'Bot: Hold',
+            mode: 'order',
+            objective: { kind: 'order', x: anchor.x, y: anchor.y, label: defendPt ? 'Defending the spot' : 'Holding position' },
+            destination: anchor,
+            targetX: hero.x + step.dx,
+            targetY: hero.y + step.dy,
+            reason: `${order!.kind} order from ${order!.issuerName}`,
+          });
+        }
+      }
+      const nearPost = defendPt ? visibleHostiles.filter((e) => chebyshev(e.x, e.y, defendPt.x, defendPt.y) <= 4) : [];
+      if (holding || nearPost.length === 0) {
+        return finalize(bs, {
+          command: { type: 'wait' },
+          label: holding ? 'Bot: Hold Position' : 'Bot: Guard Post',
+          mode: 'order',
+          objective: { kind: 'order', x: hero.x, y: hero.y, label: holding ? 'Holding position' : 'Defending the spot' },
+          destination: null,
+          reason: `${order!.kind} order from ${order!.issuerName}: nothing in reach`,
+          say: firstHearing ? say(holding ? 'Holding here.' : 'Guarding this spot.') : undefined,
+        });
+      }
+    }
+
+    // 7h. Fragile roles with nothing to shoot don't walk into melee a front-liner is already handling
+    if (role !== 'vanguard' && role !== 'bladedancer' && hero.isBot && adjEnemies.length === 0 && !helpPt) {
+      const nearest = visibleHostiles[0];
+      const frontHeld = allies.some(
+        (a) => !roleIsFragile(a) && chebyshev(a.x, a.y, nearest.x, nearest.y) <= 1 && a.hp > a.maxHp * 0.4
+      );
+      if ((role === 'caster' || role === 'marksman' || role === 'support') && frontHeld && chebyshev(hero.x, hero.y, nearest.x, nearest.y) <= 3) {
+        return finalize(bs, {
+          command: { type: 'wait' },
+          label: 'Bot: Backline',
+          mode: 'combat',
+          objective: { kind: 'guard', x: hero.x, y: hero.y, label: 'Holding the back line' },
+          destination: null,
+          reason: `Front line holds ${nearest.name}; ${role} stays back`,
+        });
+      }
+    }
+
+    // 7i. Advance toward a reachable visible enemy: the ordered focus, foes on a Help! caller, flanks for skirmishers
+    const advanceOrder = [...visibleHostiles];
+    if (helpPt) advanceOrder.sort((a, b) => chebyshev(a.x, a.y, helpPt.x, helpPt.y) - chebyshev(b.x, b.y, helpPt.x, helpPt.y));
+    if (focus && chargeOk) {
+      advanceOrder.splice(advanceOrder.indexOf(focus), 1);
+      advanceOrder.unshift(focus);
+    }
+    const chaseRange = 12 + pers.engageBonus;
+    // two passes: foes within this bot's chase range first, then anything reachable (holding still while a far foe
+    // stays in view froze whole combats)
+    const passes = [...advanceOrder.filter((t) => chebyshev(hero.x, hero.y, t.x, t.y) <= chaseRange || t === focus), ...advanceOrder];
+    for (const target of passes) {
       const eKey = `enemy:${target.id}`;
       if (blacklist.has(eKey) && visibleHostiles.length > 1) continue;
-      const step = computeBotPathStep(state, floor, hero, target.x, target.y, {
-        allowGoalOccupied: true,
+      if (doomed(target)) continue;
+      // skirmishers and bladedancers go round to the far side of a foe a teammate already holds
+      const holder = role === 'skirmisher' || role === 'bladedancer'
+        ? allies.find((a) => chebyshev(a.x, a.y, target.x, target.y) <= 1)
+        : undefined;
+      const flank = holder ? flankTile(floor, hero, target, holder, hardOccupied) : null;
+      const goal = flank ?? { x: target.x, y: target.y };
+      const step = computeBotPathStep(state, floor, hero, goal.x, goal.y, {
+        allowGoalOccupied: !flank,
         reservedTiles: ctx.reservedTiles,
         allowSwapWithAlly: true,
       });
@@ -1300,7 +1854,10 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
           destination: { x: target.x, y: target.y },
           targetX: tx,
           targetY: ty,
-          reason: `Advancing ${step.pathLength} tiles toward visible ${target.name}`,
+          reason: flank
+            ? `Flanking ${target.name} opposite ${holder!.playerName}`
+            : `Advancing ${step.pathLength} tiles toward visible ${target.name}`,
+          say: focus === target && firstHearing ? say(`On it — going for the ${target.name}.`) : undefined,
         });
       }
     }
@@ -1426,12 +1983,29 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     .map((id) => state.heroes[id])
     .filter((a) => a && a.id !== hero.id && !a.isBot && a.connected && !a.dead && !a.downed);
 
-  // Bots treat the nearest living connected human as leader; a human evaluating AI never mutually chases another human
-  const leader = hero.isBot
+  const exitExploredEarly = Boolean(getTile(floor, floor.exit.x, floor.exit.y)?.explored);
+  // Bots treat the nearest living connected human as leader; a human evaluating AI never mutually chases another human.
+  // Phase 5: a Follow order makes its giver the leader; an Explore order lets the bot roam free.
+  const issuer = order ? state.heroes[order.issuerId] : undefined;
+  const nearestHuman = hero.isBot
     ? connectedLivingHumans.sort(
         (a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y)
       )[0] ?? null
     : null;
+  // a starving bot with no food forages on its own rather than guarding a leader who isn't moving on
+  const desperate = hero.isBot && hero.hunger >= 330 && !hero.inventory.some((i) => i.category === 'food');
+  // a guardian with no person to follow treats its ward as the leader, so its loot and scouting stay near them
+  const guardianWard = hero.isBot && pers.escort > 0 && !nearestHuman ? pickWard(state, hero) : null;
+  const leader: CoopHero | null =
+    desperate || order?.kind === 'explore' || (order?.kind === 'stairs' && !exitExploredEarly)
+      ? null
+      : order?.kind === 'follow' && issuer && !issuer.dead && !issuer.downed
+        ? issuer
+        : nearestHuman ?? guardianWard;
+  const following = order?.kind === 'follow' && leader === issuer;
+  const leash = following ? 3 : pers.leash;
+  const lootRange = following ? 2 : pers.lootRange;
+  const regroupAt = following ? 4 : pers.regroupAt;
 
   const humanWaitingAtStairs = connectedLivingHumans.find(
     (h) =>
@@ -1444,7 +2018,7 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   const exitCell = getTile(floor, floor.exit.x, floor.exit.y);
   const exitExplored = Boolean(exitCell?.explored);
 
-  const tryHeadToStairs = (reasonOverride?: string): BotDecision | null => {
+  const tryHeadToStairs = (reasonOverride?: string, ordered = false): BotDecision | null => {
     if (state.turnMode !== 'exploration' || bossBlocksExit || !exitExplored) return null;
     const stairTarget = humanWaitingAtStairs
       ? { x: humanWaitingAtStairs.x, y: humanWaitingAtStairs.y }
@@ -1453,7 +2027,7 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
 
     // If standing on StairsDown and ready to descend (bot-only, human waiting at stairs, or human driving themselves), descend!
     if (hero.x === floor.exit.x && hero.y === floor.exit.y && exitCell?.type === TileType.StairsDown) {
-      if (!hero.isBot || connectedLivingHumans.length === 0 || Boolean(humanWaitingAtStairs)) {
+      if (!hero.isBot || connectedLivingHumans.length === 0 || Boolean(humanWaitingAtStairs) || ordered) {
         return finalize(bs, {
           command: { type: 'stairs' },
           label: 'Bot: Descend Stairs',
@@ -1510,14 +2084,150 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     return null;
   };
 
+  // 10-0. Party orders out of combat: tactical objectives, weighed against what the bot can actually do
+  if (order && state.turnMode === 'exploration') {
+    const goTo = (pt: { x: number; y: number }, label: string, why: string, near = 1): BotDecision | null => {
+      if (chebyshev(hero.x, hero.y, pt.x, pt.y) <= near) return null;
+      const goal = hardOccupied.has(pt.y * floor.width + pt.x) || near > 0
+        ? findNearestAdjacentTile(floor, hero, pt.x, pt.y, hardOccupied) ?? pt
+        : pt;
+      const step = computeBotPathStep(state, floor, hero, goal.x, goal.y, {
+        allowGoalOccupied: true,
+        reservedTiles: ctx.reservedTiles,
+        allowSwapWithAlly: true,
+      });
+      if (!step) {
+        bs.pathFails = (bs.pathFails ?? 0) + 1;
+        return null;
+      }
+      return finalize(bs, {
+        command: { type: 'move', dx: step.dx, dy: step.dy },
+        label: `Bot: ${label}`,
+        mode: 'order',
+        objective: { kind: 'order', x: pt.x, y: pt.y, label },
+        destination: goal,
+        targetX: hero.x + step.dx,
+        targetY: hero.y + step.dy,
+        reason: why,
+        say: firstHearing ? say(order.kind === 'help' ? 'Coming!' : 'On my way.') : undefined,
+      });
+    };
+    const from = order.issuerName;
+    if (order.kind === 'stairs') {
+      const d = tryHeadToStairs(`Stairs order from ${from}`, true);
+      if (d) return d.say || !firstHearing ? d : { ...d, say: say('Heading for the stairs.') };
+    } else if ((order.kind === 'regroup' || order.kind === 'help' || order.kind === 'defend') && orderPt) {
+      const d = goTo(orderPt, order.kind === 'regroup' ? 'Regroup' : order.kind === 'help' ? `Help ${from}` : 'To Post', `${order.kind} order from ${from}`, order.kind === 'defend' ? 1 : 2);
+      if (d) return d;
+      if (order.kind !== 'help') {
+        return finalize(bs, {
+          command: { type: 'wait' },
+          label: order.kind === 'regroup' ? 'Bot: Regrouped' : 'Bot: Guard Post',
+          mode: 'order',
+          objective: { kind: 'order', x: orderPt.x, y: orderPt.y, label: order.kind === 'regroup' ? 'Regrouped' : 'Defending the spot' },
+          destination: null,
+          reason: `${order.kind} order from ${from}: in place`,
+          say: firstHearing ? say(order.kind === 'regroup' ? 'Here.' : 'Guarding this spot.') : undefined,
+        });
+      }
+    } else if (order.kind === 'hold') {
+      const anchor = order.x !== undefined && order.y !== undefined ? { x: order.x, y: order.y } : null;
+      const d = anchor ? goTo(anchor, 'Hold', `Hold order from ${from}`, 0) : null;
+      if (d) return d;
+      return finalize(bs, {
+        command: { type: 'wait' },
+        label: 'Bot: Hold Position',
+        mode: 'order',
+        objective: { kind: 'order', x: hero.x, y: hero.y, label: 'Holding position' },
+        destination: null,
+        reason: `Hold order from ${from}`,
+        say: firstHearing ? say('Holding here.') : undefined,
+      });
+    } else if (order.kind === 'collect' && order.x !== undefined && order.y !== undefined) {
+      const ox = order.x;
+      const oy = order.y;
+      const there = floor.groundItems.some((g) => g.x === ox && g.y === oy) || Boolean(state.partyObjective?.shards.some((sh) => !sh.found && sh.x === ox && sh.y === oy));
+      const cell = getTile(floor, ox, oy);
+      const unsafe = isTileHazard(floor, ox, oy, lev) >= 18 || cell?.type === TileType.Chasm;
+      if (there && !unsafe) {
+        const step = computeBotPathStep(state, floor, hero, ox, oy, {
+          allowGoalOccupied: false,
+          reservedTiles: ctx.reservedTiles,
+          allowSwapWithAlly: true,
+        });
+        if (step) {
+          claimedTargets.add(`item:${ox},${oy}`);
+          return finalize(bs, {
+            command: { type: 'move', dx: step.dx, dy: step.dy },
+            label: 'Bot: Fetch Item',
+            mode: 'order',
+            objective: { kind: 'item', x: ox, y: oy, label: 'Fetching the item' },
+            destination: { x: ox, y: oy },
+            targetX: hero.x + step.dx,
+            targetY: hero.y + step.dy,
+            reason: `Collect order from ${from}`,
+            say: firstHearing ? say('Fetching it.') : undefined,
+          });
+        }
+      }
+      if (firstHearing) {
+        // impossible or dangerous: say why instead of trying blindly
+        return finalize(bs, {
+          command: { type: 'wait' },
+          label: 'Bot: Cannot Fetch',
+          mode: 'wait',
+          objective: null,
+          destination: null,
+          reason: unsafe ? 'Item sits in a hazard' : there ? 'No safe path to the item' : 'Nothing there to fetch',
+          say: say(unsafe ? "Too dangerous to grab that." : there ? "I can't reach that." : "There's nothing there."),
+        });
+      }
+    }
+  }
+
   // 10a. Immediate Stairs Gathering if a human teammate is already waiting at the stairs
   if (humanWaitingAtStairs) {
     const stairDecision = tryHeadToStairs();
     if (stairDecision) return stairDecision;
   }
 
-  // 10b. Regroup if far behind human leader (distance > 9)
-  if (leader && chebyshev(hero.x, hero.y, leader.x, leader.y) > 9) {
+  // 10a2. Share gear a teammate can use better (bots only): walk it over if they're close
+  if (hero.isBot && state.turnMode === 'exploration') {
+    const offer = findShareOffer(state, hero, 10);
+    if (offer) {
+      const d = chebyshev(hero.x, hero.y, offer.ally.x, offer.ally.y);
+      if (d <= 2) {
+        return finalize(bs, {
+          command: { type: 'give_item', targetHeroId: offer.ally.id, itemId: offer.item.id },
+          label: `Bot: Give ${offer.item.name}`,
+          mode: 'support',
+          objective: { kind: 'share', targetId: offer.ally.id, x: offer.ally.x, y: offer.ally.y, label: `Giving ${offer.item.name}` },
+          destination: null,
+          reason: `Sharing: ${offer.why}`,
+          say: say(`${offer.ally.playerName}, take this ${offer.item.name} — ${offer.item.category === 'weapon' || offer.item.category === 'armor' ? 'it suits you better' : 'you need it more'}.`, 'request'),
+        });
+      }
+      const goal = findNearestAdjacentTile(floor, hero, offer.ally.x, offer.ally.y, hardOccupied);
+      const step = goal
+        ? computeBotPathStep(state, floor, hero, goal.x, goal.y, { allowGoalOccupied: true, reservedTiles: ctx.reservedTiles, allowSwapWithAlly: true })
+        : null;
+      if (step && step.pathLength <= 12) {
+        return finalize(bs, {
+          command: { type: 'move', dx: step.dx, dy: step.dy },
+          label: `Bot: Bring ${offer.item.name}`,
+          mode: 'support',
+          objective: { kind: 'share', targetId: offer.ally.id, x: offer.ally.x, y: offer.ally.y, label: `Bringing ${offer.item.name} to ${offer.ally.playerName}` },
+          destination: goal,
+          targetX: hero.x + step.dx,
+          targetY: hero.y + step.dy,
+          reason: `Delivering: ${offer.why}`,
+        });
+      }
+    }
+  }
+
+  // 10b. Regroup if far behind human leader
+  if (leader && chebyshev(hero.x, hero.y, leader.x, leader.y) > regroupAt) {
     const regroupGoal = findNearestAdjacentTile(floor, hero, leader.x, leader.y, hardOccupied) ?? {
       x: leader.x,
       y: leader.y,
@@ -1559,7 +2269,10 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
           reason: `Unlocking iron door at (${door.x},${door.y}) with shared key`,
         });
       }
-      const adj = findNearestAdjacentTile(floor, hero, door.x, door.y, hardOccupied);
+      // stand where the search reached it from: the nearest neighbour as the crow flies may be behind the door
+      const adj = hardOccupied.has(door.sy * floor.width + door.sx)
+        ? findNearestAdjacentTile(floor, hero, door.x, door.y, hardOccupied)
+        : { x: door.sx, y: door.sy };
       if (adj) {
         const step = computeBotPathStep(state, floor, hero, adj.x, adj.y, {
           allowGoalOccupied: false,
@@ -1583,8 +2296,8 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   }
 
   // 10c2. Phase 4 clues a person could see: relight a cold sconce in view-range, help the explorer with spare food
-  if (state.turnMode === 'exploration') {
-    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? 6 : 9);
+  if (state.turnMode === 'exploration' && !following) {
+    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? Math.min(6, lootRange) : 9);
     if (interact) {
       const { x, y, standX, standY, key, label } = interact;
       if (hero.x === standX && hero.y === standY) {
@@ -1623,11 +2336,11 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
 
   // 10d. Open nearby explored unopened chests
   if (state.turnMode === 'exploration' && scan.chests.length > 0) {
-    const maxChestDist = leader ? 10 : 40;
+    const maxChestDist = leader ? lootRange + 2 : 40;
     for (const ch of scan.chests) {
       if (ch.dist > maxChestDist) break;
       // a hexed chest (its runes are plain to see) is only worth it at good health
-      if (floor.chests.some((c) => c.cursed && c.x === ch.x && c.y === ch.y) && hero.hp < hero.maxHp * 0.7) continue;
+      if (floor.chests.some((c) => c.cursed && c.x === ch.x && c.y === ch.y) && hero.hp < hero.maxHp * (hero.isBot ? pers.gambleAt : 0.7)) continue;
       const d = chebyshev(hero.x, hero.y, ch.x, ch.y);
       if (d === 1) {
         claimedTargets.add(`chest:${ch.x},${ch.y}`);
@@ -1642,7 +2355,9 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
           reason: `Opening treasure chest at (${ch.x},${ch.y})`,
         });
       }
-      const adj = findNearestAdjacentTile(floor, hero, ch.x, ch.y, hardOccupied);
+      const adj = hardOccupied.has(ch.sy * floor.width + ch.sx)
+        ? findNearestAdjacentTile(floor, hero, ch.x, ch.y, hardOccupied)
+        : { x: ch.sx, y: ch.sy };
       if (adj) {
         const step = computeBotPathStep(state, floor, hero, adj.x, adj.y, {
           allowGoalOccupied: false,
@@ -1668,10 +2383,19 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
 
   // 10e. Collect useful explored ground loot
   if (state.turnMode === 'exploration' && scan.items.length > 0) {
-    const maxItemDist = leader ? 8 : 40;
-    for (const item of scan.items) {
-      if (item.dist > maxItemDist) continue;
-      if (leader && chebyshev(leader.x, leader.y, item.x, item.y) > 10) continue;
+    const maxItemDist = leader ? lootRange : 40;
+    const prevItem = bs.objective?.kind === 'item' ? bs.objective : null;
+    const items = [...scan.items];
+    const keepItem = prevItem ? items.find((it) => it.x === prevItem.x && it.y === prevItem.y) : undefined;
+    if (keepItem) {
+      items.splice(items.indexOf(keepItem), 1);
+      items.unshift(keepItem);
+    }
+    for (const item of items) {
+      // relic shards are a party objective: worth a longer walk
+      const isShard = item.name === 'Relic Shard';
+      if (item.dist > maxItemDist + (isShard ? 10 : 0)) continue;
+      if (leader && chebyshev(leader.x, leader.y, item.x, item.y) > lootRange + 2 + (isShard ? 10 : 0)) continue;
       const step = computeBotPathStep(state, floor, hero, item.x, item.y, {
         allowGoalOccupied: false,
         reservedTiles: ctx.reservedTiles,
@@ -1696,18 +2420,30 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   }
 
   // 10f. Autonomous Exploration of Unexplored Frontiers & Closed Doors!
-  if (state.turnMode === 'exploration' && scan.frontiers.length > 0) {
-    // Prefer frontiers reasonably close to leader (if present), otherwise nearest frontier
-    const rankedFrontiers = leader
+  if (state.turnMode === 'exploration' && scan.frontiers.length > 0 && !following) {
+    // Prefer frontiers reasonably close to leader (if present), otherwise nearest frontier.
+    // Phase 5: keep the frontier already chosen while it's still one (no flip-flopping between two equal ones)
+    const prev = bs.objective?.kind === 'frontier' ? bs.objective : null;
+    const keep = prev ? scan.frontiers.find((f) => f.x === prev.x && f.y === prev.y) : undefined;
+    const rankedFrontiers: { x: number; y: number; dist: number }[] = leader
       ? [...scan.frontiers].sort((a, b) => {
-          const scoreA = a.dist + Math.max(0, chebyshev(leader.x, leader.y, a.x, a.y) - 7) * 1.5;
-          const scoreB = b.dist + Math.max(0, chebyshev(leader.x, leader.y, b.x, b.y) - 7) * 1.5;
+          const scoreA = a.dist + Math.max(0, chebyshev(leader.x, leader.y, a.x, a.y) - (leash - 5)) * 1.5;
+          const scoreB = b.dist + Math.max(0, chebyshev(leader.x, leader.y, b.x, b.y) - (leash - 5)) * 1.5;
           return scoreA - scoreB;
         })
-      : scan.frontiers;
+      : [...scan.frontiers];
+    if (othersFrontiers.length > 0) {
+      // fan out: a frontier right next to another bot's is worth less than a fresh direction
+      const crowd = (f: { x: number; y: number }) => (othersFrontiers.some((o) => chebyshev(o.x, o.y, f.x, f.y) <= 4) ? 8 : 0);
+      rankedFrontiers.sort((a, b) => a.dist + crowd(a) - (b.dist + crowd(b)));
+    }
+    if (keep) {
+      rankedFrontiers.splice(rankedFrontiers.indexOf(keep), 1);
+      rankedFrontiers.unshift(keep);
+    }
 
     for (const f of rankedFrontiers.slice(0, 6)) {
-      if (leader && chebyshev(leader.x, leader.y, f.x, f.y) > 12) continue;
+      if (leader && chebyshev(leader.x, leader.y, f.x, f.y) > leash) continue;
       const step = computeBotPathStep(state, floor, hero, f.x, f.y, {
         allowGoalOccupied: false,
         reservedTiles: ctx.reservedTiles,
@@ -1741,8 +2477,11 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   // 10g. Follow / Regroup with leader if no local frontier or in combat waiting for allies
   if (leader) {
     const dist = chebyshev(hero.x, hero.y, leader.x, leader.y);
-    if (dist > 2) {
-      const regroupGoal = findNearestAdjacentTile(floor, hero, leader.x, leader.y, hardOccupied) ?? {
+    // Phase 5 formation: each bot takes its own slot round the leader instead of everyone queueing behind them
+    const slot = hero.isBot ? formationSlot(state, floor, hero, leader, hardOccupied, role) : null;
+    const atSlot = slot && slot.x === hero.x && slot.y === hero.y;
+    if (dist > 2 || (slot && !atSlot && dist > 1 && chebyshev(hero.x, hero.y, slot.x, slot.y) <= 3 && isDoorwayOrChoke(floor, hero.x, hero.y))) {
+      const regroupGoal = slot ?? findNearestAdjacentTile(floor, hero, leader.x, leader.y, hardOccupied) ?? {
         x: leader.x,
         y: leader.y,
       };
@@ -1772,7 +2511,74 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     }
   }
 
-  // 10h. Secret Door Search Fallback when floor has unexplored areas unreachable (e.g., hidden door to exit)
+  // 10g2. Explorer personality: search dead ends for secrets once the obvious ways are mapped
+  if (
+    hero.isBot &&
+    state.turnMode === 'exploration' &&
+    (hero.personality ?? '') === 'explorer' &&
+    bs.lastCommandType !== 'search' &&
+    !blacklist.has(`search:${hero.x},${hero.y}`)
+  ) {
+    const walls = DIRS_4.filter((d) => {
+      const c = getTile(floor, hero.x + d.dx, hero.y + d.dy);
+      return !c || isSolid(c.type);
+    }).length;
+    if (walls >= 3) {
+      addBlacklist(bs, `search:${hero.x},${hero.y}`);
+      return finalize(bs, {
+        command: { type: 'search' },
+        label: 'Bot: Search Dead End',
+        mode: 'explore',
+        objective: { kind: 'search', x: hero.x, y: hero.y, label: 'Searching a dead end' },
+        destination: null,
+        reason: 'Explorer: a dead end often hides a secret door',
+      });
+    }
+  }
+
+  // 10h. The way on is hidden: walk the walls that border unmapped ground and search there (a search covers 2
+  // tiles around), instead of searching the same spot over and over. Uses only what the party has mapped.
+  if (state.turnMode === 'exploration' && !exitExplored) {
+    const spot = pickSearchSpot(state, floor, hero);
+    if (spot && spot.dist === 0) {
+      bs.searched!.push(hero.y * floor.width + hero.x);
+      return finalize(bs, {
+        command: { type: 'search' },
+        label: 'Bot: Search Secrets',
+        mode: 'explore',
+        objective: { kind: 'search', x: hero.x, y: hero.y, label: 'Searching for hidden doors' },
+        destination: null,
+        reason: 'Exit not found yet; searching walls by unmapped ground for a hidden door',
+      });
+    }
+    if (spot) {
+      const step = computeBotPathStep(state, floor, hero, spot.x, spot.y, { reservedTiles: ctx.reservedTiles, allowSwapWithAlly: true });
+      if (step) {
+        return finalize(bs, {
+          command: { type: 'move', dx: step.dx, dy: step.dy },
+          label: 'Bot: Hunt Secret Door',
+          mode: 'explore',
+          objective: { kind: 'search', x: spot.x, y: spot.y, label: 'Checking walls for hidden doors' },
+          destination: { x: spot.x, y: spot.y },
+          targetX: hero.x + step.dx,
+          targetY: hero.y + step.dy,
+          reason: `Exit not found yet; heading to search the walls at (${spot.x},${spot.y})`,
+        });
+      }
+      // a teammate in the corridor is only a short hold-up; ground we can't reach at all is crossed off
+      if (findPath(floor, hero.x, hero.y, spot.x, spot.y, { exploredOnly: true }).length === 0) bs.searched!.push(spot.y * floor.width + spot.x);
+      else {
+        return finalize(bs, {
+          command: { type: 'wait' },
+          label: 'Bot: Wait Turn',
+          mode: 'wait',
+          objective: { kind: 'search', x: spot.x, y: spot.y, label: 'Waiting for the corridor' },
+          destination: { x: spot.x, y: spot.y },
+          reason: `Waiting for a teammate to clear the way to (${spot.x},${spot.y})`,
+        });
+      }
+    }
+  }
   if (state.turnMode === 'exploration' && !exitExplored && bs.stuckCount < 3) {
     // Look for an explored tile adjacent to a wall that might hide a secret door
     if (bs.lastCommandType !== 'search') {
@@ -1811,6 +2617,60 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
         ? 'No immediate clear attack or move; holding tactical position'
         : 'All local objectives complete; guarding party',
   });
+}
+
+/**
+ * Where to search next for a hidden door: the nearest mapped floor tile with walls in reach (2 tiles) that border
+ * ground nobody has mapped, away from spots this bot or another already searched. dist 0 = search here.
+ */
+export function pickSearchSpot(state: CoopGameState, floor: DungeonFloor, hero: CoopHero): { x: number; y: number; dist: number } | null {
+  const bs = hero.botState!;
+  if (bs.searchedDepth !== state.currentDepth) {
+    bs.searched = [];
+    bs.searchedDepth = state.currentDepth;
+  }
+  const searched: number[] = [];
+  for (const id of state.heroOrder) {
+    const o = state.heroes[id];
+    if (o?.botState?.searchedDepth === state.currentDepth) searched.push(...(o.botState.searched ?? []));
+  }
+  const W = floor.width;
+  const covered = (x: number, y: number) => searched.some((k) => Math.max(Math.abs((k % W) - x), Math.abs(Math.floor(k / W) - y)) <= 1);
+  const promise = (x: number, y: number): number => {
+    let n = 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const c = getTile(floor, x + dx, y + dy);
+        if (!c || !c.explored || !isSolid(c.type)) continue;
+        // a mapped wall with unmapped ground right behind it
+        if (DIRS_4.some((d) => {
+          const b = getTile(floor, x + dx + d.dx, y + dy + d.dy);
+          return Boolean(b) && !b!.explored;
+        })) n++;
+      }
+    }
+    return n;
+  };
+  const seen = new Set<number>([hero.y * W + hero.x]);
+  let frontier = [{ x: hero.x, y: hero.y }];
+  for (let dist = 0; frontier.length > 0 && dist <= 80; dist++) {
+    const next: { x: number; y: number }[] = [];
+    for (const c of frontier) {
+      if (!covered(c.x, c.y) && promise(c.x, c.y) >= 3) return { x: c.x, y: c.y, dist };
+      for (const d of DIRS_4) {
+        const nx = c.x + d.dx;
+        const ny = c.y + d.dy;
+        const k = ny * W + nx;
+        if (seen.has(k)) continue;
+        const t = getTile(floor, nx, ny);
+        if (!t || !t.explored || !isPassable(t.type, false) || t.type === TileType.Chasm) continue;
+        seen.add(k);
+        next.push({ x: nx, y: ny });
+      }
+    }
+    frontier = next;
+  }
+  return null;
 }
 
 function finalize(bs: BotRuntimeState, decision: BotDecision): BotDecision {

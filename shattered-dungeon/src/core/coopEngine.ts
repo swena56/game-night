@@ -25,12 +25,31 @@ import type {
   CoopHero,
   CoopRoomSettings,
   DiagnosticLogEntry,
+  PartyAlert,
+  PartyOrderKind,
+  PingKind,
   PlayerCommand,
+  BotPersonality,
 } from './coopTypes';
 import {
+  addOrder,
+  bleedoutFor,
+  clearOrdersBy,
+  contributionOf,
+  credit,
+  defaultPersonality,
+  isOrderKind,
+  isPersonality,
+  ORDER_META,
+  reviveActionsNeeded,
+  roleOf,
+} from './coopParty';
+import {
+  botSwapAllowed,
   createInitialBotState,
   ensureBotState,
   evaluateBotDecision,
+  isPinned,
   pickBotFreeProgression,
   recordBotOutcome,
 } from './coopBotAI';
@@ -83,7 +102,10 @@ export interface CoopRosterEntry {
   heroClass: HeroClass;
   color?: string;
   isBot?: boolean;
+  personality?: BotPersonality | string;
 }
+
+const MAX_ALERTS = 24;
 
 export class CoopEngine {
   public state: CoopGameState;
@@ -96,6 +118,9 @@ export class CoopEngine {
   private recentActionIds = new Map<string, string[]>();
   private lastAutoBotTickAt = 0;
   private lastRejectReason: string | null = null;
+  /** Stalemate breaker: signature of the last combat round and how many rounds in a row changed nothing. */
+  private combatSig = '';
+  private staleRounds = 0;
 
   constructor(
     roomCode: string,
@@ -212,6 +237,10 @@ export class CoopEngine {
         readyForStairs: false,
         isBot: Boolean(member.isBot),
         botState: member.isBot ? createInitialBotState(1) : undefined,
+        personality: member.isBot
+          ? isPersonality(member.personality) ? member.personality : defaultPersonality(def.id)
+          : undefined,
+        downsThisFloor: 0,
       };
       heroOrder.push(heroId);
     });
@@ -327,10 +356,10 @@ export class CoopEngine {
 
     const rng = new SeededRNG((floorSeed ^ 0x99aabbcc) >>> 0);
 
-    // Scale bosses modestly (+25% HP per extra player) rather than excessive HP sponges
+    // Scale bosses modestly (+20% HP per extra hero, bots included) rather than excessive HP sponges
     for (const e of floor.enemies) {
       if (e.isBoss) {
-        const mult = 1 + extraPlayers * 0.25;
+        const mult = 1 + extraPlayers * 0.2;
         e.maxHp = Math.round(e.maxHp * mult);
         e.hp = e.maxHp;
       }
@@ -349,14 +378,45 @@ export class CoopEngine {
       }
     }
 
+    // Phase 5 adaptive party difficulty: a bigger party meets a smarter floor, not spongier foes. Each extra hero
+    // brings one more foe, and from floor 2 one ordinary foe per extra hero becomes an elite leading an escort
+    // (an elite to focus, an escort to peel off), carrying a little extra loot so the fight pays for itself.
     if (depth % 5 !== 0 && openSpots.length > 0 && floor.enemies.length > 0) {
-      const sampleKinds = floor.enemies.map((e) => e.kind);
-      for (let i = 0; i < extraPlayers * 2; i++) {
+      const sampleKinds = floor.enemies.filter((e) => !e.isBoss && !e.isAlly).map((e) => e.kind);
+      const kinds = sampleKinds.length ? sampleKinds : floor.enemies.map((e) => e.kind);
+      const leaders = depth >= 2
+        ? rng.shuffle(floor.enemies.filter((e) => !e.isBoss && !e.isElite && !e.isAlly && e.ambushRoom === undefined)).slice(0, extraPlayers)
+        : [];
+      const affixes = ['vampiric', 'swift', 'shielded', 'explosive'] as const;
+      for (const lead of leaders) {
+        applyEliteAffix(lead, rng.pick([...affixes]));
+        lead.carriedItems = [
+          ...(lead.carriedItems ?? []),
+          rng.chance(0.5)
+            ? createItemFromTemplate('potion_healing', allocId())
+            : createItemFromTemplate('gold', allocId(), { quantity: 25 + depth * 6 }),
+        ];
+        // its escort stands beside it
+        const spot = openSpots.find((p) => chebyshev(p.x, p.y, lead.x, lead.y) === 1 && !occupied.has(p.y * floor.width + p.x));
+        if (spot) {
+          occupied.add(spot.y * floor.width + spot.x);
+          const esc = createEnemyFromTemplate(rng.pick(kinds), allocId(), spot.x, spot.y, difficulty);
+          esc.aiState = lead.aiState;
+          if (lead.patrol) {
+            esc.patrol = lead.patrol.map((p) => ({ ...p }));
+            esc.patrolIdx = lead.patrolIdx;
+          }
+          floor.enemies.push(esc);
+        }
+      }
+      // floor 1 (no elites yet) keeps the plain two extra foes per extra hero
+      const loose = Math.max(0, 2 * extraPlayers - 2 * leaders.length);
+      for (let i = 0; i < loose; i++) {
         const pos = rng.pick(openSpots);
         const key = pos.y * floor.width + pos.x;
         if (occupied.has(key)) continue;
         occupied.add(key);
-        const kind = rng.pick(sampleKinds);
+        const kind = rng.pick(kinds);
         floor.enemies.push(createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty));
       }
     }
@@ -494,6 +554,28 @@ export class CoopEngine {
       vis.forEach((idx) => unionVisible.add(idx));
     }
 
+    // Phase 5 credit and alerts: who first saw each room, and who found the stairs down
+    const exitIdx = floor.exit.y * floor.width + floor.exit.x;
+    const exitWasExplored = Boolean(floor.tiles[exitIdx]?.explored);
+    if (!this.state.roomsSeen) this.state.roomsSeen = {};
+    const seen = new Set(this.state.roomsSeen[floor.depth] ?? []);
+    const before = seen.size;
+    for (const hid of this.state.heroOrder) {
+      const h = this.state.heroes[hid];
+      if (!h || h.dead || h.downed) continue;
+      for (const idx of visibleByHero[hid] ?? []) {
+        const rid = floor.tiles[idx]?.roomId ?? -1;
+        if (rid >= 0 && !seen.has(rid)) {
+          seen.add(rid);
+          credit(this.state, hid, 'roomsDiscovered');
+        }
+      }
+      if (!exitWasExplored && (visibleByHero[hid] ?? []).includes(exitIdx) && this.state.heroOrder.length > 1) {
+        this.alert('stairs', `${h.playerName} found the stairs down`, floor.exit.x, floor.exit.y, hid);
+      }
+    }
+    if (seen.size !== before) this.state.roomsSeen[floor.depth] = [...seen];
+
     for (let i = 0; i < floor.tiles.length; i++) {
       const isVis = unionVisible.has(i);
       floor.tiles[i].visible = isVis;
@@ -513,8 +595,21 @@ export class CoopEngine {
   public updateTurnMode(): void {
     const floor = this.getFloor();
     // Only visible HOSTILE enemies trigger Tactical Combat (exclude corrupted allies & arcane wards!)
+    // a foe that sat out many rounds without stirring (asleep across a chasm, a wanderer out of reach) stops holding
+    // the party in turn-based combat until it wakes, closes in or is hurt (phase 5 stalemate breaker)
+    const standoff = new Set(this.state.standoffIds ?? []);
+    if (standoff.size) {
+      const living = this.getAliveHeroes();
+      for (const id of [...standoff]) {
+        const e = floor.enemies.find((en) => en.id === id);
+        if (!e || e.hp <= 0 || e.hp < e.maxHp || e.aiState === 'hunting' || living.some((h) => chebyshev(h.x, h.y, e.x, e.y) <= 2)) {
+          standoff.delete(id);
+        }
+      }
+      this.state.standoffIds = [...standoff];
+    }
     const anyDanger = floor.enemies.some(
-      (e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible)
+      (e) => e.hp > 0 && !e.isAlly && !standoff.has(e.id) && Boolean(getTile(floor, e.x, e.y)?.visible)
     );
     const prev = this.state.turnMode;
     this.state.turnMode = anyDanger ? 'combat' : 'exploration';
@@ -612,6 +707,10 @@ export class CoopEngine {
         accepted: true,
         reason: decision.reason,
       });
+      if (h.isBot) {
+        this.botVoice(h, decision);
+        this.maybeCallForHelp(h);
+      }
       added = true;
     }
     return added;
@@ -702,6 +801,7 @@ export class CoopEngine {
       if (cost <= 0) {
         const rejectReason = this.lastRejectReason ?? 'Invalid action';
         const rec = recordBotOutcome(bot, this.state.currentDepth, prevX, prevY, decision.command, false, targetKey);
+        if (bot.botState) bot.botState.rejects = (bot.botState.rejects ?? 0) + 1;
         this.recordDiagnostic('bot', `${bot.playerName} action rejected (${decision.command.type}): ${rejectReason}`, {
           actorId: bot.id,
           accepted: false,
@@ -738,6 +838,7 @@ export class CoopEngine {
         });
       }
 
+      this.botVoice(bot, decision);
       if (decision.command.type !== 'wait') meaningfulCount++;
       actedCount++;
       actedHeroIds.add(bot.id);
@@ -921,7 +1022,10 @@ export class CoopEngine {
       command.type === 'switch_class' ||
       command.type === 'sneak' ||
       command.type === 'haggle' ||
-      command.type === 'choose_boon'
+      command.type === 'choose_boon' ||
+      command.type === 'party_order' ||
+      command.type === 'cancel_orders' ||
+      command.type === 'bot_personality'
     ) {
       const ok = this.executeFreeCommand(hero, command);
       if (ok) {
@@ -1142,6 +1246,7 @@ export class CoopEngine {
     if (this.state.status === 'playing' && this.state.currentDepth === depthBefore) {
       this.advanceEnemiesAndWorld();
     }
+    this.noteCombatProgress();
     this.state.turnId += 1;
     this.recomputeAllFOV();
     this.updateTurnMode();
@@ -1212,6 +1317,23 @@ export class CoopEngine {
 
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
     if (cmd.type === 'rush_pick') return this.pickRush(hero, cmd.templateId);
+    if (cmd.type === 'party_order') return this.issueOrder(hero, cmd.kind, cmd);
+    if (cmd.type === 'bot_personality') {
+      const bot = this.state.heroes[cmd.botId];
+      if (!bot?.isBot || !isPersonality(cmd.personality) || hero.isBot) {
+        this.lastRejectReason = 'Pick one of your party\'s bots and a personality.';
+        return false;
+      }
+      bot.personality = cmd.personality;
+      this.addLog(`🎭 ${hero.playerName} set ${bot.playerName} to ${cmd.personality}.`, 'info');
+      return true;
+    }
+    if (cmd.type === 'cancel_orders') {
+      const n = clearOrdersBy(this.state, hero.id);
+      if (n > 0) this.addLog(`📯 ${hero.playerName} called off their orders.`, 'info');
+      else this.lastRejectReason = 'You have no standing orders.';
+      return n > 0;
+    }
     if (cmd.type === 'sneak') {
       hero.sneaking = !hero.sneaking;
       this.addLog(`${hero.playerName} ${hero.sneaking ? 'crouches into stealth.' : 'stands up and resumes a normal pace.'}`, 'info');
@@ -1375,9 +1497,11 @@ export class CoopEngine {
             if (c.type === TileType.DoorSecret) {
               c.type = TileType.DoorClosed;
               found++;
+              credit(this.state, hero.id, 'secretsFound');
             } else if (c.type === TileType.TrapHidden) {
               c.type = TileType.TrapRevealed;
               found++;
+              credit(this.state, hero.id, 'trapsFound');
             }
           }
         }
@@ -1463,10 +1587,7 @@ export class CoopEngine {
         // 2. Teammate on target tile -> Revive if downed, deterministic corridor swap in exploration, or yield in combat
         const ally = this.getHeroAt(nx, ny, hero.id);
         if (ally) {
-          if (ally.downed) {
-            this.reviveTeammate(hero, ally);
-            return 1;
-          }
+          if (ally.downed) return this.attemptRevive(hero, ally);
           // Allow swap when:
           // - Human bumps any living bot (in BOTH exploration AND combat so a bot can never trap a human in a doorway!)
           // - Human bumps any living teammate in exploration
@@ -1475,12 +1596,7 @@ export class CoopEngine {
           const humanPushingBot = !hero.isBot && Boolean(ally.isBot || !ally.connected);
           // bot ↔ bot: only when it doesn't set the other bot back. Three bots in a corridor mouth used to trade
           // places in a ring forever, each swap undoing the last (found by the phase 4 expedition runs)
-          const botSwapHelps = (): boolean => {
-            if (!hero.isBot || !ally.isBot) return true;
-            const dest = ally.botState?.destination;
-            if (!dest || ally.botState?.objective?.kind === 'wait' || ally.botState?.objective?.kind === 'regroup') return true;
-            return chebyshev(hero.x, hero.y, dest.x, dest.y) <= chebyshev(ally.x, ally.y, dest.x, dest.y);
-          };
+          const botSwapHelps = (): boolean => botSwapAllowed(hero, ally);
           const explorationSwap =
             this.state.turnMode === 'exploration' && (!hero.isBot || Boolean(ally.isBot || !ally.connected)) && botSwapHelps();
           // a rooted or stunned bot still gives way to a person: a bot frozen in a doorway trapped players
@@ -1598,9 +1714,11 @@ export class CoopEngine {
 
       case 'revive': {
         const ally = this.state.heroes[cmd.targetHeroId];
-        if (!ally || !ally.downed || chebyshev(hero.x, hero.y, ally.x, ally.y) > 1) return 0;
-        this.reviveTeammate(hero, ally);
-        return 1;
+        if (!ally || !ally.downed || chebyshev(hero.x, hero.y, ally.x, ally.y) > 1) {
+          this.lastRejectReason = 'Stand next to a downed teammate to revive them.';
+          return 0;
+        }
+        return this.attemptRevive(hero, ally, cmd.itemId);
       }
 
       case 'give_item': {
@@ -1614,7 +1732,8 @@ export class CoopEngine {
         if (item.cursed) return 0;
         hero.inventory.splice(idx, 1);
         this.addItemToHero(ally, item);
-        this.addLog(`${hero.playerName} gave ${item.name} to ${ally.playerName}.`, 'loot');
+        credit(this.state, hero.id, 'itemsShared');
+        this.addLog(`🤝 ${hero.playerName} gave ${item.name} to ${ally.playerName}.`, 'loot');
         return 1;
       }
 
@@ -1902,12 +2021,14 @@ export class CoopEngine {
           if (ally) {
             item.charges = (item.charges ?? 1) - 1;
             const sh = 6 + hero.level * 2;
+            if (ally.id !== hero.id) credit(this.state, hero.id, 'healingGiven', Math.max(0, sh - ally.shield));
             ally.shield = Math.max(ally.shield, sh);
             if (ally.id === hero.id) {
               // Co-op Synergy: Self-cast radiates Shield of Light to teammates within 2 tiles!
               let blessed = 0;
               for (const mate of this.getAliveHeroes()) {
                 if (mate.id !== hero.id && chebyshev(hero.x, hero.y, mate.x, mate.y) <= 2) {
+                  credit(this.state, hero.id, 'healingGiven', Math.max(0, Math.round(sh * 0.75) - mate.shield));
                   mate.shield = Math.max(mate.shield, Math.round(sh * 0.75));
                   blessed++;
                 }
@@ -2089,13 +2210,272 @@ export class CoopEngine {
     }
   }
 
-  private reviveTeammate(helper: CoopHero, ally: CoopHero): void {
+  /**
+   * Stalemate breaker: when 20 combat rounds in a row change nothing (no one moves, no one is hurt), the visible
+   * foes that never stirred are set aside so the party can get on with the floor instead of waiting forever.
+   */
+  private noteCombatProgress(): void {
+    if (this.state.turnMode !== 'combat') {
+      this.staleRounds = 0;
+      return;
+    }
+    const floor = this.getFloor();
+    const sig =
+      this.state.heroOrder.map((id) => {
+        const h = this.state.heroes[id];
+        return h ? `${h.x},${h.y},${h.hp},${h.downed ? 1 : 0}` : '';
+      }).join(';') +
+      '|' +
+      floor.enemies.filter((e) => e.hp > 0).map((e) => `${e.id}:${e.x},${e.y},${e.hp}`).join(';');
+    this.staleRounds = sig === this.combatSig ? this.staleRounds + 1 : 0;
+    this.combatSig = sig;
+    if (this.staleRounds < 20) return;
+    const idle = floor.enemies.filter(
+      (e) => e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible && e.aiState !== 'hunting'
+    );
+    if (idle.length === 0) return;
+    this.state.standoffIds = [...new Set([...(this.state.standoffIds ?? []), ...idle.map((e) => e.id)])];
+    this.staleRounds = 0;
+    this.recordDiagnostic('combat', `Stalemate: ${idle.map((e) => e.name).join(', ')} set aside after 20 still rounds`, {
+      accepted: true,
+      reason: 'no progress',
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 5: party orders, alerts and bot voices
+  // ---------------------------------------------------------------------------
+
+  private alert(kind: PartyAlert['kind'], text: string, x?: number, y?: number, heroId?: string): void {
+    const list = this.state.alerts ?? [];
+    // the same news about the same hero inside a few turns is noise
+    if (list.some((a) => a.kind === kind && a.heroId === heroId && a.text === text && this.state.turnId - a.turnId < 12)) return;
+    const id = (this.state.nextAlertId ?? 1);
+    this.state.nextAlertId = id + 1;
+    list.push({ id, turnId: this.state.turnId, kind, text, x, y, heroId });
+    this.state.alerts = list.slice(-MAX_ALERTS);
+  }
+
+  /**
+   * A tactical order to the party's bots. Tile orders must point at ground the party has seen; an attack order at a
+   * foe someone can see. A Collect order goes to the nearest bot unless one is named.
+   */
+  public issueOrder(
+    hero: CoopHero,
+    kind: PartyOrderKind,
+    opts: { tx?: number; ty?: number; targetId?: string; botId?: string } = {}
+  ): boolean {
+    if (!isOrderKind(kind)) {
+      this.lastRejectReason = 'Unknown order.';
+      return false;
+    }
+    if (hero.dead || hero.downed) {
+      this.lastRejectReason = 'You cannot give orders right now.';
+      return false;
+    }
+    const meta = ORDER_META[kind];
+    const floor = this.getFloor();
+    let x: number | undefined;
+    let y: number | undefined;
+    let targetId: string | undefined;
+    if (meta.target === 'tile') {
+      if (opts.tx === undefined || opts.ty === undefined || !inBounds(floor, opts.tx, opts.ty)) {
+        this.lastRejectReason = 'Pick a spot for that order.';
+        return false;
+      }
+      if (!getTile(floor, opts.tx, opts.ty)?.explored) {
+        this.lastRejectReason = 'Point at ground the party has seen.';
+        return false;
+      }
+      x = opts.tx;
+      y = opts.ty;
+    } else if (meta.target === 'enemy') {
+      const foe = floor.enemies.find(
+        (e) =>
+          e.hp > 0 &&
+          !e.isAlly &&
+          (opts.targetId ? e.id === opts.targetId : e.x === opts.tx && e.y === opts.ty) &&
+          getTile(floor, e.x, e.y)?.visible
+      );
+      if (!foe) {
+        this.lastRejectReason = 'Pick a foe the party can see.';
+        return false;
+      }
+      targetId = foe.id;
+      x = foe.x;
+      y = foe.y;
+    } else if (kind === 'regroup') {
+      x = hero.x;
+      y = hero.y;
+    }
+    const bots = this.getAliveHeroes().filter((h) => h.isBot);
+    let botIds: string[] = [];
+    if (opts.botId) {
+      if (!bots.some((b) => b.id === opts.botId)) {
+        this.lastRejectReason = 'That bot cannot take orders right now.';
+        return false;
+      }
+      botIds = [opts.botId];
+    } else if (kind === 'collect' && x !== undefined && y !== undefined && bots.length > 0) {
+      const tx = x;
+      const ty = y;
+      botIds = [bots.sort((a, b) => chebyshev(a.x, a.y, tx, ty) - chebyshev(b.x, b.y, tx, ty))[0].id];
+    }
+    addOrder(this.state, {
+      id: `o${this.state.turnId}_${this.allocId()}`,
+      kind,
+      issuerId: hero.id,
+      issuerName: hero.playerName,
+      botIds,
+      x,
+      y,
+      targetId,
+      depth: this.state.currentDepth,
+      issuedTurn: this.state.turnId,
+      expiresTurn: this.state.turnId + meta.turns,
+    });
+    const who = botIds.length === 1 ? this.state.heroes[botIds[0]]?.playerName ?? 'bot' : 'party';
+    const what = targetId ? ` → ${floor.enemies.find((e) => e.id === targetId)?.name ?? 'foe'}` : '';
+    this.addLog(`📯 ${hero.playerName} → ${who}: ${meta.icon} ${meta.label}${what}`, 'system');
+    this.alert(kind === 'help' ? 'help' : 'order', `${hero.playerName}: ${meta.label}${what}`, x ?? hero.x, y ?? hero.y, hero.id);
+    this.recordDiagnostic('command', `${hero.playerName} ordered ${kind}`, { actorId: hero.id, accepted: true });
+    return true;
+  }
+
+  /** Map pings double as quick orders: Danger = avoid, Loot = collect, Gather = regroup there, Help = come to me. */
+  public orderFromPing(heroId: string, kind: PingKind, x: number, y: number): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || hero.isBot || hero.dead || hero.downed || this.state.status !== 'playing') return false;
+    if (!this.getAliveHeroes().some((h) => h.isBot)) return false;
+    const floor = this.getFloor();
+    if (!inBounds(floor, x, y) || !getTile(floor, x, y)?.explored) return false;
+    let ok = false;
+    if (kind === 'danger') ok = this.issueOrder(hero, 'avoid', { tx: x, ty: y });
+    else if (kind === 'loot') {
+      const hasItem = floor.groundItems.some((g) => g.x === x && g.y === y);
+      ok = hasItem ? this.issueOrder(hero, 'collect', { tx: x, ty: y }) : false;
+    } else if (kind === 'gather') {
+      ok = this.issueOrder(hero, 'regroup', {});
+      const o = this.state.orders?.[this.state.orders.length - 1];
+      if (ok && o && o.kind === 'regroup') {
+        o.x = x;
+        o.y = y;
+      }
+    } else if (kind === 'help') ok = this.issueOrder(hero, 'help', {});
+    if (ok) {
+      this.bumpRevision();
+      this.syncMeta();
+    }
+    return ok;
+  }
+
+  /** Drop orders that are done, impossible or stale (called on every sync). */
+  private tickOrders(): void {
+    const list = this.state.orders;
+    if (!list || list.length === 0) return;
+    const floor = this.getFloor();
+    const visibleFoe = (x: number, y: number, r: number) =>
+      floor.enemies.some((e) => e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible && chebyshev(e.x, e.y, x, y) <= r);
+    const keep = list.filter((o) => {
+      if (o.depth !== this.state.currentDepth || o.expiresTurn < this.state.turnId) return false;
+      const issuer = this.state.heroes[o.issuerId];
+      if (!issuer || issuer.dead) return false;
+      const bots = (o.botIds.length ? o.botIds.map((id) => this.state.heroes[id]) : this.getAliveHeroes().filter((h) => h.isBot && h.id !== o.issuerId))
+        .filter((b): b is CoopHero => Boolean(b) && !b.dead);
+      if (bots.length === 0 && o.kind !== 'avoid') return false;
+      switch (o.kind) {
+        case 'attack':
+          return floor.enemies.some((e) => e.id === o.targetId && e.hp > 0);
+        case 'collect':
+          return (
+            floor.groundItems.some((g) => g.x === o.x && g.y === o.y) ||
+            Boolean(this.state.partyObjective?.shards.some((sh) => !sh.found && sh.x === o.x && sh.y === o.y))
+          );
+        case 'retreat':
+          return this.state.turnMode === 'combat' || this.state.turnId - o.issuedTurn < 3;
+        case 'regroup':
+          return !bots.every((b) => chebyshev(b.x, b.y, o.x ?? issuer.x, o.y ?? issuer.y) <= 2);
+        case 'help':
+          // done once the caller is safe and a bot has reached them
+          return issuer.downed || visibleFoe(issuer.x, issuer.y, 4) || !bots.some((b) => chebyshev(b.x, b.y, issuer.x, issuer.y) <= 2);
+        default:
+          return true;
+      }
+    });
+    if (keep.length !== list.length) this.state.orders = keep;
+  }
+
+  /** What a bot says (requests, answers to orders), rate-limited so the log stays readable. */
+  private botVoice(bot: CoopHero, decision: { say?: { text: string; kind: PartyAlert['kind'] } }): void {
+    const bs = bot.botState;
+    if (!decision.say || !bs) return;
+    const gap = decision.say.kind === 'order' ? 2 : 40;
+    if (this.state.turnId - (bs.lastSayTurn ?? -999) < gap) return;
+    bs.lastSayTurn = this.state.turnId;
+    this.addLog(`🗨️ ${bot.playerName}: ${decision.say.text}`, 'info');
+    if (decision.say.kind !== 'order') this.alert(decision.say.kind, `${bot.playerName}: ${decision.say.text}`, bot.x, bot.y, bot.id);
+  }
+
+  /** A bot in a losing fight with no healing calls the other bots over (a short Help! order of its own). */
+  private maybeCallForHelp(bot: CoopHero): void {
+    if (this.state.turnMode !== 'combat' || bot.hp > bot.maxHp * 0.35) return;
+    const others = this.getAliveHeroes().filter((h) => h.isBot && h.id !== bot.id);
+    if (others.length === 0) return;
+    if ((this.state.orders ?? []).some((o) => o.kind === 'help' && o.issuerId === bot.id && o.expiresTurn >= this.state.turnId)) return;
+    const heal = bot.inventory.some((i) => i.templateId === 'potion_healing') || bot.dewVial >= 2;
+    if (heal) return;
+    addOrder(this.state, {
+      id: `o${this.state.turnId}_${this.allocId()}`,
+      kind: 'help',
+      issuerId: bot.id,
+      issuerName: bot.playerName,
+      botIds: [],
+      depth: this.state.currentDepth,
+      issuedTurn: this.state.turnId,
+      expiresTurn: this.state.turnId + 12,
+    });
+    this.addLog(`🆘 ${bot.playerName}: I need help over here!`, 'danger');
+    this.alert('help', `${bot.playerName} needs help`, bot.x, bot.y, bot.id);
+  }
+
+  /**
+   * Phase 5 rescue: a revive takes two actions next to the downed ally (progress is lost if the helper steps away),
+   * one for a Lampbearer or with a healing draught, which also gets them up with more health.
+   */
+  private attemptRevive(hero: CoopHero, ally: CoopHero, itemId?: string): number {
+    const draught = itemId ? hero.inventory.find((i) => i.id === itemId && i.templateId === 'potion_healing') : undefined;
+    if (itemId && !draught) {
+      this.lastRejectReason = 'That healing draught is gone.';
+      return 0;
+    }
+    const need = reviveActionsNeeded(hero, Boolean(draught));
+    const progress = ally.reviveBy?.heroId === hero.id ? ally.reviveBy.progress + 1 : 1;
+    if (progress < need) {
+      ally.reviveBy = { heroId: hero.id, progress };
+      this.events.emit({ type: 'heal', targetId: ally.id, amount: 0, x: ally.x, y: ally.y });
+      this.addLog(`🩹 ${hero.playerName} is getting ${ally.playerName} back on their feet (${progress}/${need})…`, 'info');
+      return 1;
+    }
+    if (draught) this.consumeItem(hero, draught.id, 1);
+    const frac = draught ? 0.5 : roleOf(hero) === 'support' ? 0.4 : 0.3;
+    this.reviveTeammate(hero, ally, frac);
+    return 1;
+  }
+
+  private reviveTeammate(helper: CoopHero, ally: CoopHero, frac = 0.35): void {
     ally.downed = false;
     ally.bleedoutTurns = 0;
-    ally.hp = Math.max(4, Math.round(ally.maxHp * 0.35));
+    ally.reviveBy = undefined;
+    ally.hp = Math.max(4, Math.round(ally.maxHp * frac));
     this.scheduler.add(ally.id, this.state.time + 1);
+    credit(this.state, helper.id, 'alliesRescued');
+    credit(this.state, helper.id, 'healingGiven', ally.hp);
     this.events.emit({ type: 'heal', targetId: ally.id, amount: ally.hp, x: ally.x, y: ally.y });
-    this.addLog(`💖 ${helper.playerName} revived ${ally.playerName}!`, 'positive');
+    const left = 3 - (ally.downsThisFloor ?? 0);
+    this.addLog(
+      `💖 ${helper.playerName} revived ${ally.playerName}!${left <= 1 ? ` (${left === 1 ? 'one more fall on this floor is fatal' : 'no more falls'})` : ''}`,
+      'positive'
+    );
   }
 
   /** If a hero already confirmed stairs readiness and all living connected teammates have now gathered nearby, transition cleanly. */
@@ -2232,10 +2612,13 @@ export class CoopEngine {
     const adjacentAllies = this.getAliveHeroes().filter(
       (h) => h.id !== hero.id && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
     ).length;
-    const finalDmg =
+    // Phase 5 synergy: a foe pinned by a teammate (paralysed by a slam or weapon art, rooted, crippled) is an opening
+    const opening = isPinned(enemy);
+    let finalDmg =
       outcome.hit && adjacentAllies > 0
         ? Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.2))
         : outcome.damage;
+    if (outcome.hit && opening) finalDmg = Math.max(finalDmg + 1, Math.round(finalDmg * 1.3));
 
     this.events.emit({
       type: 'attack',
@@ -2244,7 +2627,7 @@ export class CoopEngine {
       damage: finalDmg,
       hit: outcome.hit,
       surprise: outcome.surprise,
-      crit: outcome.crit || adjacentAllies > 0,
+      crit: outcome.crit || adjacentAllies > 0 || (outcome.hit && opening),
       x: enemy.x,
       y: enemy.y,
     });
@@ -2253,12 +2636,12 @@ export class CoopEngine {
       const landed = this.guard(hero, enemy, finalDmg);
       hero.damageDealt += landed;
       this.damageEnemy(enemy, landed, hero, true);
-      const tags = [outcome.surprise ? 'surprise!' : '', adjacentAllies > 0 ? 'flank +20%!' : '']
+      const tags = [outcome.surprise ? 'surprise!' : '', adjacentAllies > 0 ? 'flank +20%!' : '', opening ? 'opening +30%!' : '']
         .filter(Boolean)
         .join(', ');
       this.addLog(
         `${hero.playerName} hits ${enemy.name} for ${finalDmg}${tags ? ` (${tags})` : ''}.`,
-        outcome.surprise || adjacentAllies > 0 ? 'positive' : 'combat'
+        outcome.surprise || adjacentAllies > 0 || opening ? 'positive' : 'combat'
       );
     } else {
       this.addLog(`${hero.playerName} missed ${enemy.name}.`, 'info');
@@ -2274,6 +2657,11 @@ export class CoopEngine {
 
   private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean): void {
     const floor = this.getFloor();
+    if (!enemy.isAlly && amount > 0) {
+      const dealt = Math.min(amount, Math.max(0, enemy.hp));
+      credit(this.state, attacker.id, 'damageDealt', dealt);
+      if (enemy.isBoss) credit(this.state, attacker.id, 'bossDamage', dealt);
+    }
     enemy.hp -= amount;
     this.events.emit({ type: 'damage', targetId: enemy.id, amount, source: attacker.playerName, x: enemy.x, y: enemy.y });
 
@@ -2281,6 +2669,11 @@ export class CoopEngine {
       this.scheduler.remove(enemy.id);
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
       attacker.kills++;
+      if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
+      // a focused foe is down: the attack order is done
+      if (this.state.orders?.some((o) => o.kind === 'attack' && o.targetId === enemy.id)) {
+        this.state.orders = this.state.orders.filter((o) => !(o.kind === 'attack' && o.targetId === enemy.id));
+      }
       this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
       // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
@@ -2492,17 +2885,33 @@ export class CoopEngine {
     const duelLine = questOnHeroHit(this.getFloor(), source);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
 
+    if (hero.hp > 0 && hero.hp <= hero.maxHp * 0.3 && hero.hp + amount > hero.maxHp * 0.3) {
+      this.alert('danger', `${hero.playerName} is badly hurt (${hero.hp}/${hero.maxHp})`, hero.x, hero.y, hero.id);
+    }
     if (hero.hp <= 0) {
-      if (this.state.settings.hardcore || this.state.heroOrder.length === 1) {
+      // Phase 5 rescue rules: each fall on a floor bleeds out faster, and the fourth is fatal
+      const downs = (hero.downsThisFloor ?? 0) + 1;
+      const bleed = bleedoutFor(downs);
+      credit(this.state, hero.id, 'timesDowned');
+      if (this.state.settings.hardcore || this.state.heroOrder.length === 1 || bleed === 0) {
         hero.dead = true;
+        hero.downsThisFloor = downs;
         this.scheduler.remove(hero.id);
         this.events.emit({ type: 'death', actorId: hero.id, x: hero.x, y: hero.y, isHero: true });
-        this.addLog(`💀 ${hero.playerName} was slain by ${source}!`, 'danger');
+        this.addLog(
+          bleed === 0 && !this.state.settings.hardcore
+            ? `💀 ${hero.playerName} fell once too often on this floor — slain by ${source}!`
+            : `💀 ${hero.playerName} was slain by ${source}!`,
+          'danger'
+        );
       } else {
         hero.downed = true;
-        hero.bleedoutTurns = 10;
+        hero.downsThisFloor = downs;
+        hero.bleedoutTurns = bleed;
+        hero.reviveBy = undefined;
         this.scheduler.remove(hero.id);
-        this.addLog(`🩹 ${hero.playerName} is DOWNED (${hero.bleedoutTurns} turns to revive)!`, 'danger');
+        this.addLog(`🩹 ${hero.playerName} is DOWNED (${hero.bleedoutTurns} turns to revive${downs > 1 ? `, fall ${downs} of 3 this floor` : ''})!`, 'danger');
+        this.alert('downed', `${hero.playerName} is down — ${bleed} turns to reach them`, hero.x, hero.y, hero.id);
       }
 
       // Check party wipe
@@ -2555,8 +2964,8 @@ export class CoopEngine {
         continue;
       }
 
-      // Target nearest alive hero
-      const targetHero = this.nearestAliveHero(enemy.x, enemy.y);
+      // Target nearest alive hero (a Vanguard next to the foe draws it, phase 5)
+      const targetHero = this.enemyTarget(enemy);
       if (!targetHero) break;
 
       const stTick = tickStatuses(enemy.statuses, getTile(floor, enemy.x, enemy.y)?.type === TileType.Water, 1);
@@ -2565,7 +2974,7 @@ export class CoopEngine {
         if (enemy.hp <= 0) continue;
       }
 
-      const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero));
+      const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero, enemy));
       this.scheduler.spend(enemy.id, res.timeSpent);
     }
 
@@ -2584,7 +2993,11 @@ export class CoopEngine {
       const h = this.state.heroes[hid];
       if (!h || h.dead) continue;
       if (h.downed) {
-        h.bleedoutTurns--;
+        // foes standing over a downed hero hasten the end: guard them, or get them up fast
+        const menace = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, h.x, h.y) <= 1).length;
+        h.bleedoutTurns -= 1 + Math.min(2, menace);
+        const helper = h.reviveBy ? this.state.heroes[h.reviveBy.heroId] : undefined;
+        if (h.reviveBy && (!helper || helper.dead || helper.downed || chebyshev(helper.x, helper.y, h.x, h.y) > 1)) h.reviveBy = undefined;
         if (h.bleedoutTurns <= 0) {
           h.downed = false;
           h.dead = true;
@@ -2690,6 +3103,7 @@ export class CoopEngine {
 
   private pickupItemsAt(hero: CoopHero, x: number, y: number): void {
     const floor = this.getFloor();
+    this.collectShard(hero, x, y);
     const rem = [];
     for (const gi of floor.groundItems) {
       if (gi.x === x && gi.y === y) {
@@ -2723,6 +3137,35 @@ export class CoopEngine {
       }
     }
     floor.groundItems = rem;
+  }
+
+  /**
+   * Phase 5: who a foe goes for. The nearest hero, except that a Vanguard standing next to the foe challenges it:
+   * it turns on the Vanguard instead of a softer teammate beside it.
+   */
+  private enemyTarget(enemy: Enemy): CoopHero | null {
+    const nearest = this.nearestAliveHero(enemy.x, enemy.y);
+    if (!nearest || roleOf(nearest) === 'vanguard') return nearest;
+    if (chebyshev(enemy.x, enemy.y, nearest.x, nearest.y) > 1) return nearest;
+    const vanguard = this.getAliveHeroes().find(
+      (h) => h.id !== nearest.id && roleOf(h) === 'vanguard' && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
+    );
+    return vanguard ?? nearest;
+  }
+
+  /**
+   * Phase 5: a Vanguard beside a teammate takes a quarter off a foe's blow on them (not on itself), and that is
+   * credited to the Vanguard as damage prevented.
+   */
+  private vanguardGuard(target: CoopHero, attacker: Enemy, amount: number): number {
+    if (amount <= 1 || chebyshev(attacker.x, attacker.y, target.x, target.y) > 1) return amount;
+    const guardian = this.getAliveHeroes().find(
+      (h) => h.id !== target.id && roleOf(h) === 'vanguard' && chebyshev(h.x, h.y, target.x, target.y) <= 1
+    );
+    if (!guardian) return amount;
+    const reduced = Math.max(1, Math.round(amount * 0.75));
+    credit(this.state, guardian.id, 'damagePrevented', amount - reduced);
+    return reduced;
   }
 
   private nearestAliveHero(x: number, y: number): CoopHero | null {
@@ -2794,6 +3237,14 @@ export class CoopEngine {
 
   /** Arriving on a new floor: the pity timer and the party bounty (shared with solo). */
   private onNewFloor(floor: DungeonFloor, fresh: boolean): void {
+    // Phase 5: orders and fall counts belong to a floor; everyone standing gets credit for reaching it
+    this.state.orders = [];
+    for (const h of Object.values(this.state.heroes)) {
+      h.downsThisFloor = 0;
+      if (!h.dead) contributionOf(this.state, h.id).floorsReached = Math.max(contributionOf(this.state, h.id).floorsReached, floor.depth);
+    }
+    if (fresh) this.rollPartyObjective(floor);
+    else if (this.state.partyObjective && this.state.partyObjective.depth !== floor.depth) this.state.partyObjective = null;
     if (fresh && !this.state.settings.bossRush) {
       this.state.pityDry = applyPity(floor, this.state.pityDry ?? 0, this.state.settings.maxDepth, this.rng, () => this.allocId());
       if (floor.pityHint) this.addLog('✨ Something valuable glints somewhere on this floor...', 'loot');
@@ -2802,6 +3253,92 @@ export class CoopEngine {
     const b = rollFloorBounty(this.state.settings.seed, floor, this.partyBountyHero(), this.state.turnId);
     this.state.bounty = b;
     if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Party bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
+  }
+
+  /**
+   * Phase 5 party objective: on some floors a relic lies in three shards in three far-apart rooms. Anyone can pick a
+   * shard up by walking over it; all three pay the whole party. Splitting up finds them faster, at a risk.
+   */
+  private rollPartyObjective(floor: DungeonFloor): void {
+    this.state.partyObjective = null;
+    if (this.state.settings.bossRush || this.state.heroOrder.length < 2) return;
+    if (floor.depth < 2 || floor.depth % 5 === 0) return;
+    const roll = new SeededRNG((hashSeed(this.state.settings.seed) ^ hashSeed(`relics-${floor.depth}`)) >>> 0);
+    if (!roll.chance(0.45)) return;
+    const taken = new Set<number>();
+    for (const gi of floor.groundItems) taken.add(gi.y * floor.width + gi.x);
+    for (const e of floor.enemies) taken.add(e.y * floor.width + e.x);
+    for (const c of floor.chests) taken.add(c.y * floor.width + c.x);
+    const rooms = floor.rooms.filter(
+      (r) => r.kind === 'standard' && chebyshev(r.x + (r.w >> 1), r.y + (r.h >> 1), floor.entrance.x, floor.entrance.y) >= 8
+    );
+    roll.shuffle(rooms);
+    const shards: { x: number; y: number; found: boolean }[] = [];
+    for (const r of rooms) {
+      if (shards.length >= 3) break;
+      const cx = r.x + (r.w >> 1);
+      const cy = r.y + (r.h >> 1);
+      if (shards.some((sh) => chebyshev(sh.x, sh.y, cx, cy) < 10)) continue;
+      const spots: { x: number; y: number }[] = [];
+      for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          const c = getTile(floor, x, y);
+          if (c && c.type === TileType.Floor && c.roomId === r.id && !taken.has(y * floor.width + x)) spots.push({ x, y });
+        }
+      }
+      if (spots.length === 0) continue;
+      const sp = roll.pick(spots);
+      taken.add(sp.y * floor.width + sp.x);
+      shards.push({ x: sp.x, y: sp.y, found: false });
+    }
+    if (shards.length < 3) return;
+    this.state.partyObjective = {
+      kind: 'relics',
+      depth: floor.depth,
+      shards,
+      done: false,
+      label: 'Recover the 3 shards of a sundered relic',
+    };
+    this.addLog('💠 A sundered relic: three shards glow somewhere on this floor. Recover them all for the party.', 'loot');
+    this.alert('objective', 'Party objective: recover 3 relic shards');
+  }
+
+  /** A hero stepped on a relic shard. */
+  private collectShard(hero: CoopHero, x: number, y: number): void {
+    const po = this.state.partyObjective;
+    if (!po || po.done || po.depth !== this.state.currentDepth) return;
+    const sh = po.shards.find((s0) => !s0.found && s0.x === x && s0.y === y);
+    if (!sh) return;
+    sh.found = true;
+    credit(this.state, hero.id, 'objectivesDone');
+    const got = po.shards.filter((s0) => s0.found).length;
+    this.events.emit({ type: 'item_pickup', x, y, itemName: 'Relic Shard' });
+    if (got < po.shards.length) {
+      this.addLog(`💠 ${hero.playerName} recovered a relic shard (${got}/${po.shards.length}).`, 'loot');
+      this.alert('objective', `Relic shard ${got}/${po.shards.length} — ${hero.playerName}`, x, y, hero.id);
+      return;
+    }
+    po.done = true;
+    const gold = 40 + this.state.currentDepth * 12;
+    this.state.sharedGold += gold;
+    // the reward goes where it helps most: an upgrade for whoever's gear lags, and a mend for everyone standing
+    const alive = this.getAliveHeroes();
+    const weakest = [...alive].sort(
+      (a, b) =>
+        (a.equipment.weapon?.level ?? 0) + (a.equipment.armor?.level ?? 0) - ((b.equipment.weapon?.level ?? 0) + (b.equipment.armor?.level ?? 0))
+    )[0];
+    if (weakest) this.addItemToHero(weakest, createItemFromTemplate('scroll_upgrade', this.allocId(), { identified: true }));
+    for (const h of alive) {
+      const heal = Math.round(h.maxHp * 0.25);
+      h.hp = Math.min(h.maxHp, h.hp + heal);
+      this.events.emit({ type: 'heal', targetId: h.id, amount: heal, x: h.x, y: h.y });
+    }
+    for (const h of alive) credit(this.state, h.id, 'objectivesDone');
+    this.addLog(
+      `💠 The relic is whole! +${gold} party gold, everyone mends, and ${weakest ? `${weakest.playerName} receives a Scroll of Upgrade` : 'the party is stronger'}.`,
+      'positive'
+    );
+    this.alert('objective', 'The relic is whole — reward shared', x, y, hero.id);
   }
 
   private updateBounty(leaving: boolean): void {
@@ -2918,9 +3455,9 @@ export class CoopEngine {
     }
   }
 
-  private makeEnvCb(targetHero: CoopHero): EnvDamageCallback {
+  private makeEnvCb(targetHero: CoopHero, attacker?: Enemy): EnvDamageCallback {
     return {
-      damageHero: (amt, src) => this.damageHero(targetHero, amt, src),
+      damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src),
       damageEnemy: (e, amt) => this.damageEnemy(e, amt, targetHero, false),
       alertFloor: (x, y) => {
         for (const e of this.getFloor().enemies) {
@@ -2937,6 +3474,7 @@ export class CoopEngine {
   }
 
   private syncMeta(): void {
+    this.tickOrders();
     this.state.rngState = this.rng.getState();
     this.state.scheduler = this.scheduler.exportState();
     this.state.eligibleHeroIds =

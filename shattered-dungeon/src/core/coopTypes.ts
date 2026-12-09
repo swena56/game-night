@@ -40,7 +40,7 @@ export type PlayerCommand =
   | { type: 'activate_cloak' }
   | { type: 'duelist_ability'; tx: number; ty: number }
   | { type: 'drink_dew' }
-  | { type: 'revive'; targetHeroId: string }
+  | { type: 'revive'; targetHeroId: string; itemId?: string }
   | { type: 'give_item'; targetHeroId: string; itemId: string }
   | { type: 'brew_recipe'; recipeId: string }
   | { type: 'buy_shop'; index: number }
@@ -59,7 +59,62 @@ export type PlayerCommand =
   | { type: 'choose_boon'; boonId: string }
   | { type: 'weapon_art'; tx: number; ty: number }
   /** Take one item from your Boss Rush draft (#2589 item 6). */
-  | { type: 'rush_pick'; templateId: string };
+  | { type: 'rush_pick'; templateId: string }
+  /** Phase 5: a tactical order to the party's bots (free action). `botId` narrows it to one bot. */
+  | { type: 'party_order'; kind: PartyOrderKind; tx?: number; ty?: number; targetId?: string; botId?: string }
+  /** Phase 5: withdraw the orders you gave. */
+  | { type: 'cancel_orders' }
+  /** Phase 5: change a bot's personality (any person in the party may). */
+  | { type: 'bot_personality'; botId: string; personality: BotPersonality };
+
+/** Phase 5 party orders. Bots weigh them as objectives, never as suicidal instructions. */
+export type PartyOrderKind =
+  | 'follow'
+  | 'regroup'
+  | 'hold'
+  | 'explore'
+  | 'attack'
+  | 'retreat'
+  | 'defend'
+  | 'collect'
+  | 'avoid'
+  | 'stairs'
+  | 'help';
+
+export interface PartyOrder {
+  id: string;
+  kind: PartyOrderKind;
+  issuerId: string;
+  issuerName: string;
+  /** Empty = every bot in the party. */
+  botIds: string[];
+  x?: number;
+  y?: number;
+  targetId?: string;
+  depth: number;
+  issuedTurn: number;
+  expiresTurn: number;
+}
+
+/** Phase 5 behaviour personalities: change priorities only, never stats. */
+export type BotPersonality = 'balanced' | 'aggressive' | 'cautious' | 'explorer' | 'scavenger' | 'guardian';
+
+/** What each adventurer did for the expedition (phase 5 summaries). */
+export interface HeroContribution {
+  damageDealt: number;
+  damagePrevented: number;
+  healingGiven: number;
+  alliesRescued: number;
+  kills: number;
+  bossDamage: number;
+  roomsDiscovered: number;
+  secretsFound: number;
+  trapsFound: number;
+  itemsShared: number;
+  objectivesDone: number;
+  timesDowned: number;
+  floorsReached: number;
+}
 
 export interface ActionIntent {
   heroId: string;
@@ -81,6 +136,8 @@ export type BotMode =
   | 'regroup'
   | 'stairs'
   | 'yield'
+  | 'support'
+  | 'order'
   | 'wait';
 
 export interface BotObjective {
@@ -98,6 +155,9 @@ export interface BotObjective {
     | 'yield'
     | 'search'
     | 'interact'
+    | 'share'
+    | 'guard'
+    | 'order'
     | 'wait';
   x?: number;
   y?: number;
@@ -115,6 +175,22 @@ export interface BotRuntimeState {
   lastDecisionReason: string;
   lastCommandType?: PlayerCommand['type'];
   floorDepth: number;
+  /** Phase 5 telemetry for the developer panel. */
+  rejects?: number;
+  pathFails?: number;
+  /** Turn of the bot's last spoken line (requests, acknowledgements), to keep the log readable. */
+  lastSayTurn?: number;
+  /** Ids of orders already acknowledged, so a bot answers each once. */
+  ackedOrders?: string[];
+  /** The order the bot is acting on right now (shown on its party card). */
+  orderId?: string;
+  /** Guardian: the teammate it is looking after (kept until someone needs it clearly more). */
+  wardId?: string;
+  /** Turn of this AI's last decision (reservations from stale objectives are ignored). */
+  lastTurn?: number;
+  /** Tiles (y*width+x) this bot already searched for hidden doors on `searchedDepth`. */
+  searched?: number[];
+  searchedDepth?: number;
 }
 
 export interface DiagnosticLogEntry {
@@ -145,6 +221,12 @@ export interface CoopHero extends Hero {
   stairsChoice?: 'calm' | 'perilous';
   isBot?: boolean;
   botState?: BotRuntimeState;
+  /** Phase 5: a bot's behaviour personality. */
+  personality?: BotPersonality;
+  /** Phase 5 rescue rules: times downed on this floor (each down bleeds out faster; the fourth is fatal). */
+  downsThisFloor?: number;
+  /** Phase 5: a teammate part-way through a two-action revive. */
+  reviveBy?: { heroId: string; progress: number };
 }
 
 export interface MapPing {
@@ -209,6 +291,38 @@ export interface CoopGameState {
   pityDry?: number;
   /** Bounded diagnostic trace (only shown in developer diagnostic mode). */
   diagnostics?: DiagnosticLogEntry[];
+  /** Phase 5: standing party orders (expire on completion, floor change, or after a while). */
+  orders?: PartyOrder[];
+  /** Phase 5: what each hero did for the party. */
+  contributions?: Record<string, HeroContribution>;
+  /** Phase 5: the party's shared objective on this floor (relic shards), if any. */
+  partyObjective?: PartyObjective | null;
+  /** Phase 5: cooperative alerts for the client (stairs found, ally in trouble); newest last, bounded. */
+  alerts?: PartyAlert[];
+  /** Phase 5: room ids seen per depth (for "rooms discovered" credit). */
+  roomsSeen?: Record<number, number[]>;
+  nextAlertId?: number;
+  /** Phase 5 stalemate breaker: visible foes that ignored the party for many still rounds (no longer hold combat). */
+  standoffIds?: string[];
+}
+
+export interface PartyObjective {
+  kind: 'relics';
+  depth: number;
+  /** Shard positions still on the floor. */
+  shards: { x: number; y: number; found: boolean }[];
+  done: boolean;
+  label: string;
+}
+
+export interface PartyAlert {
+  id: number;
+  turnId: number;
+  kind: 'stairs' | 'danger' | 'downed' | 'help' | 'objective' | 'request' | 'order';
+  text: string;
+  x?: number;
+  y?: number;
+  heroId?: string;
 }
 
 export interface LobbyPlayer {
@@ -221,6 +335,7 @@ export interface LobbyPlayer {
   isHost: boolean;
   color: string;
   isBot?: boolean;
+  personality?: BotPersonality;
 }
 
 export interface LobbyState {

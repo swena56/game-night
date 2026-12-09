@@ -11,13 +11,15 @@ import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
 import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item } from '../core/types';
-import { FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
+import { createItemFromTemplate, FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
   BotMode,
   ChatMessage,
   CoopGameState,
   LobbyState,
   MapPing,
+  PartyAlert,
+  PartyOrderKind,
   PingKind,
   PlayerCommand,
 } from '../core/coopTypes';
@@ -58,6 +60,8 @@ import { ItemIcon } from './ItemIcon';
 import { getBoon } from '../core/boons';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
+import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
+import { ORDER_META } from '../core/coopParty';
 import {
   AlchemyModal,
   DebugModal,
@@ -130,6 +134,17 @@ type TargetMode =
   | { kind: 'duelist' }
   | { kind: 'kick' };
 
+/** Unfound relic shards as glinting items on the mirrored floor, so the renderer and minimap show them. */
+function withRelicShards(cs: CoopGameState): CoopGameState['floors'] {
+  const po = cs.partyObjective;
+  if (!po || po.done || po.depth !== cs.currentDepth || !cs.floors[cs.currentDepth]) return cs.floors;
+  const floor = cs.floors[cs.currentDepth];
+  const shards = po.shards
+    .filter((sh) => !sh.found)
+    .map((sh, i) => ({ x: sh.x, y: sh.y, item: createItemFromTemplate('relic_shard', `relic_${po.depth}_${i}`, { identified: true }) }));
+  return { ...cs.floors, [cs.currentDepth]: { ...floor, groundItems: [...floor.groundItems, ...shards] } };
+}
+
 function botModeLabel(mode?: BotMode): string {
   switch (mode) {
     case 'combat': return 'Fighting';
@@ -141,6 +156,8 @@ function botModeLabel(mode?: BotMode): string {
     case 'regroup': return 'Regrouping';
     case 'stairs': return 'To Stairs';
     case 'yield': return 'Yielding';
+    case 'support': return 'Supporting';
+    case 'order': return 'On orders';
     case 'wait': return 'Guarding';
     default: return 'Active';
   }
@@ -228,6 +245,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [coopChat, setCoopChat] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [pingMode, setPingMode] = useState<PingKind | null>(null);
+  // Phase 5: an order that needs a spot or a foe picked on the map (Attack / Defend / Collect / Avoid)
+  const [orderMode, setOrderMode] = useState<{ kind: PartyOrderKind; botId?: string } | null>(null);
   // Party chat and pings fold into one ☰-style toggle so they don't hold a dock row (remembered per device)
   const [commsOpen, setCommsOpen] = useState<boolean>(() => {
     try {
@@ -338,7 +357,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       turn: cs.turnId,
       time: cs.time,
       currentDepth: cs.currentDepth,
-      floors: cs.floors,
+      floors: withRelicShards(cs),
       hero: { ...myHero, gold: cs.sharedGold },
       scheduler: cs.scheduler,
       identifiedTemplates: cs.identifiedTemplates,
@@ -1130,6 +1149,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (pingMode && coopStateRef.current) {
       coopClientRef.current?.sendPing(pingMode, tx, ty);
       setPingMode(null);
+      return;
+    }
+
+    if (orderMode && coopStateRef.current) {
+      const om = orderMode;
+      setOrderMode(null);
+      const foe = eng.getFloor().enemies.find((e) => e.hp > 0 && e.x === tx && e.y === ty && !e.isAlly);
+      void coopClientRef.current
+        ?.sendCommand({ type: 'party_order', kind: om.kind, tx, ty, targetId: foe?.id, botId: om.botId })
+        .then((res) => {
+          if (!res.ok) setToastMsg({ text: res.error ?? 'The bots could not take that order.', tone: 'warn' });
+        });
       return;
     }
 
@@ -2096,6 +2127,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* One-time Hunger / Status Warning Toast */}
       {prefs.showPerf && <PerfPanel getStats={() => rendererRef.current?.getPerfStats() ?? null} />}
+      {coopState && state?.status === 'playing' && coopClientRef.current && (
+        <PartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
+      )}
       {toastMsg && state?.status === 'playing' && (
         <div className={`spd-toast spd-toast-${toastMsg.tone}`}>
           {toastMsg.text}
@@ -2397,6 +2431,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         );
       })()}
 
+      {orderMode && (
+        <div className="spd-target-banner spd-ping-banner" data-testid="order-banner">
+          <span>
+            {ORDER_META[orderMode.kind].icon} {ORDER_META[orderMode.kind].target === 'enemy' ? 'Tap a foe' : 'Tap a spot'} for: {ORDER_META[orderMode.kind].label}
+          </span>
+          <button className="spd-btn" onClick={() => setOrderMode(null)}>Cancel</button>
+        </div>
+      )}
       {pingMode && (
         <div className="spd-target-banner spd-ping-banner">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -2535,6 +2577,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <div className="spd-party-list">
                   <div className="spd-party-meta">
                     <span>Loot: <b style={{ color: '#e8d5a8' }}>{lootLabel}</b></span>
+                    {objectiveLine(coopState) && (
+                      <span style={{ color: '#67e8f9', fontWeight: 700 }} data-testid="party-objective">{objectiveLine(coopState)}</span>
+                    )}
                     {atStairsCount > 0 && atStairsCount < living.length && (
                       <span style={{ color: '#2dd4bf', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                         <UiIcon name="stairsDown" size={12} /> Gathering at Stairs ({atStairsCount}/{living.length})
@@ -2560,13 +2605,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                             <div className="spd-party-name-row">
                               <b>{ally.playerName}</b>
                               <span className="spd-party-hp">{ally.hp}/{ally.maxHp}</span>
+                              {!ally.dead && coopState.heroes[coopClientRef.current!.playerId] && (
+                                <span className="spd-party-bearing" title="Distance and direction">
+                                  {allyBearing(coopState.heroes[coopClientRef.current!.playerId], ally)}
+                                </span>
+                              )}
                               {ally.downed ? (
                                 <span className="spd-party-tag danger">Downed {ally.bleedoutTurns}t</span>
                               ) : ally.dead ? (
                                 <span className="spd-party-tag">Slain</span>
                               ) : ally.isBot ? (
-                                <span className="spd-party-tag" title={ally.botState?.lastDecisionReason ?? 'AI Adventurer'}>
-                                  {botModeLabel(ally.botState?.mode)}
+                                <span className="spd-party-tag" title={`${botIdentity(ally).title}\n${ally.botState?.lastDecisionReason ?? ''}`}>
+                                  {botIdentity(ally).icon} {botOrderTag(coopState, ally) ?? botModeLabel(ally.botState?.mode)}
                                 </span>
                               ) : !ally.connected ? (
                                 <span className="spd-party-tag">Offline (AI)</span>
@@ -3101,6 +3151,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     )}
                     {commsOpen && (
                       <div className="spd-card spd-comms-pop" role="group" aria-label="Party chat and pings">
+                        <PartyOrdersPanel
+                          state={coopState}
+                          myId={coopClientRef.current!.playerId}
+                          onPickTarget={(kind, botId) => {
+                            setPingMode(null);
+                            setOrderMode({ kind, botId });
+                            setCommsOpen(false);
+                          }}
+                          onOrder={(kind, botId) => {
+                            void coopClientRef.current?.sendCommand({ type: 'party_order', kind, botId }).then((res) => {
+                              if (!res.ok) setToastMsg({ text: res.error ?? 'The bots could not take that order.', tone: 'warn' });
+                            });
+                            setCommsOpen(false);
+                          }}
+                          onCancel={() => void coopClientRef.current?.sendCommand({ type: 'cancel_orders' })}
+                          onPersonality={(botId, personality) =>
+                            void coopClientRef.current?.sendCommand({ type: 'bot_personality', botId, personality })
+                          }
+                        />
                         <div className="spd-ping-row">
                           {(['danger', 'loot', 'gather', 'help'] as PingKind[]).map((pk) => (
                             <button
@@ -3111,6 +3180,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                               aria-pressed={pingMode === pk}
                               onClick={() => {
                                 setPingMode(pingMode === pk ? null : pk);
+                                setOrderMode(null);
                                 setCommsOpen(false);
                               }}
                             >
@@ -3574,7 +3644,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             return (
               <div key={hid} style={{ color: h.isBot ? '#93c5fd' : '#f8fafc', marginTop: 2 }}>
                 {h.playerName.slice(0, 12)} @({h.x},{h.y}) {h.hp}/{h.maxHp}
-                {h.botState ? ` [${h.botState.mode}:${h.botState.objective?.kind ?? 'none'} s=${h.botState.stuckCount}]` : ''}
+                {h.botState ? ` [${h.botState.mode}:${h.botState.objective?.kind ?? 'none'} s=${h.botState.stuckCount} rej=${h.botState.rejects ?? 0} pf=${h.botState.pathFails ?? 0}${h.personality ? ` ${h.personality}` : ''}${h.botState.orderId ? ' ord' : ''}]` : ''}
+                {h.botState?.lastDecisionReason ? <div style={{ opacity: 0.7, paddingLeft: 8 }}>{h.botState.lastDecisionReason.slice(0, 70)}</div> : null}
                 {coopState.intents[hid] ? ` ->${coopState.intents[hid].label}` : ''}
               </div>
             );
@@ -3689,6 +3760,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   : state.causeOfDeath}
               </p>
             </div>
+
+            {coopState && <CoopExpeditionSummary state={coopState} />}
 
             <div className="spd-summary-grid">
               <div className="spd-summary-stat">

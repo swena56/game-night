@@ -12,6 +12,8 @@ export interface PathOptions {
   /** When true, intermediate path tiles must already be explored (strict fog-of-war compliance). */
   exploredOnly?: boolean;
   maxSteps?: number;
+  /** Extra step cost per tile (phase 5: areas a teammate asked bots to avoid). Never applied to the goal. */
+  extraCost?: Map<number, number>;
 }
 
 /** A diagonal step from (x,y) is blocked when either orthogonal neighbour is solid (no cutting past a wall corner). */
@@ -132,6 +134,7 @@ export function findPath(
       if (!isGoal && softOccupied?.has(nIdx)) {
         stepCost += 6;
       }
+      if (!isGoal && opts.extraCost) stepCost += opts.extraCost.get(nIdx) ?? 0;
       if (avoidHazards && !isGoal) {
         if (cell.fire > 0) stepCost += 12;
         if (cell.toxicGas > 0) stepCost += 10;

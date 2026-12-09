@@ -836,6 +836,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'The legendary artifact of infinite power. Claim victory now or ascend back to Floor 1!',
     alwaysIdentified: true,
   },
+  relic_shard: {
+    templateId: 'relic_shard',
+    name: 'Relic Shard',
+    category: 'misc',
+    stackable: false,
+    value: 0,
+    color: '#67e8f9',
+    description: 'A glowing fragment of a sundered relic. Recover every shard on this floor as a party.',
+    alwaysIdentified: true,
+  },
   lore_page: {
     templateId: 'lore_page',
     name: 'Torn Lore Page',

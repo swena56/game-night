@@ -44,9 +44,10 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'choose_boon', 'weapon_art',
+  'party_order', 'cancel_orders', 'bot_personality',
 ]);
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
@@ -680,6 +681,8 @@ export class CoopRoomManager {
       createdAt: Date.now(),
     };
     room.pings = [...room.pings.slice(-12), ping];
+    // Phase 5: a ping doubles as a quick order to the party's bots (Danger = avoid, Loot = fetch, Gather, Help)
+    if (room.engine.orderFromPing(playerId, kind, x, y)) this.schedulePersist(room);
     return ping;
   }
 
