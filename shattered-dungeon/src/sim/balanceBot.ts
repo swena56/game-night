@@ -36,8 +36,8 @@ export interface BotOptions {
   floorTurns?: number;
   trace?: boolean;
   /**
-   * 'careful' (default) plays like a cautious new player; 'strong' plays like a practised one (#2589 item 5): heals
-   * earlier, rests to full, opens fights at range with wands/throws/seeds, steps out of gas, wears rings, so the late
+   * 'careful' (default) plays like a cautious new player; 'strong' plays like a practised one (#2589 item 5): rests
+   * to full (it drinks healing at 35% like the careful bot: drinking at 50% ran it dry by region 5, 1 win in 60), opens fights at range with wands/throws/seeds, steps out of gas, wears rings, so the late
    * floors and bosses get measured too.
    */
   policy?: 'careful' | 'strong';
@@ -50,6 +50,9 @@ const ATTACK_WANDS = new Set([
   'wand_corruption', 'wand_regrowth', 'mages_staff',
 ]);
 const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf']);
+
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding'];
+const THROW_POTIONS = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 
 const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
@@ -133,11 +136,15 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   let stuck = false;
   let idle = 0;
   let searched = new Set<number>();
+  // where the foe we were closing on was last seen: tall grass or a corner can hide it for a step, and turning back to
+  // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
+  let chase: { x: number; y: number; ttl: number } | null = null;
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
     const hero = eng.state.hero;
     const floor = eng.getFloor();
     if (floor.depth !== depthNow) {
       depthNow = floor.depth;
+      chase = null;
       floorStart = eng.state.turn;
       searched = new Set<number>();
     }
@@ -147,13 +154,18 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         bump(picked, it.templateId);
       }
     }
+    // holding the Crown: press Claim Victory, as the game prompts
+    if (eng.state.hasAmulet) {
+      eng.claimAmuletVictory();
+      break;
+    }
     const before = eng.state.turn;
     const keysBefore = keyCount();
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
 
-    // 0. step out of gas or fire: the strong bot walks to clean air, the careful one to the clearest neighbour
-    if (strong && eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
+    // 0. step out of gas or fire: walk to clean air, else to the clearest neighbour
+    if (eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
     const hereT = getTile(floor, hero.x, hero.y);
     if (hereT && (hereT.toxicGas > 0.2 || hereT.fire > 0)) {
       let best: { dx: number; dy: number; v: number } | null = null;
@@ -173,10 +185,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       }
     }
     // 1. survive: heal when low (known healing first, then any unknown potion as a gamble)
-    if (hero.hp < hero.maxHp * (strong ? 0.5 : 0.35) || (strong && eng.getDotForecast().lethal)) {
+    if (hero.hp < hero.maxHp * 0.35 || (strong && eng.getDotForecast().lethal)) {
       const heal = hero.inventory.find((i) => i.templateId === 'potion_healing' && known(eng, i));
       if (heal && use(heal)) continue;
       if (near) {
+        // no healing: the escape tools a player reaches for, then any unknown potion as a gamble
+        const escape = hero.inventory.find((i) => ESCAPES.includes(i.templateId) && known(eng, i));
+        if (escape && use(escape)) continue;
         const gamble = hero.inventory.find((i) => i.category === 'potion' && !known(eng, i));
         if (gamble && use(gamble)) continue;
       }
@@ -186,8 +201,11 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       const food = hero.inventory.find((i) => i.category === 'food');
       if (food && use(food)) continue;
     }
-    // 2a. a boss shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it
-    const charged = foes.find((e) => e.isBoss && e.pumpedUp >= 1 && chebyshev(e.x, e.y, hero.x, hero.y) <= 3);
+    // 2a. a foe shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it.
+    // The Oculus of Ruin and Vaelor fire a 6-7 tile beam along line of sight, so for them breaking sight beats distance
+    // (the Oculus blast was the strong bot's top killer while it only dodged bosses within 3)
+    const beam = (e: { kind: string }) => e.kind === 'evil_eye' || e.kind === 'vaelor';
+    const charged = foes.find((e) => (e.isBoss || beam(e)) && e.pumpedUp >= 1 && chebyshev(e.x, e.y, hero.x, hero.y) <= (beam(e) ? 7 : 3));
     if (charged) {
       let best: { dx: number; dy: number; d: number } | null = null;
       for (let dy = -1; dy <= 1; dy++) {
@@ -196,8 +214,10 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           const t = getTile(floor, hero.x + dx, hero.y + dy);
           if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || t.toxicGas > 0.2 || t.fire > 0) continue;
           if (floor.enemies.some((e) => e.hp > 0 && e.x === hero.x + dx && e.y === hero.y + dy)) continue;
-          const d = chebyshev(hero.x + dx, hero.y + dy, charged.x, charged.y);
-          if (d > chebyshev(hero.x, hero.y, charged.x, charged.y) && (!best || d > best.d)) best = { dx, dy, d };
+          const far = chebyshev(hero.x + dx, hero.y + dy, charged.x, charged.y);
+          const hidden = beam(charged) && !hasLineOfSight(floor, charged.x, charged.y, hero.x + dx, hero.y + dy, 8);
+          const d = far + (hidden ? 100 : 0);
+          if ((hidden || far > chebyshev(hero.x, hero.y, charged.x, charged.y)) && (!best || d > best.d)) best = { dx, dy, d };
         }
       }
       if (best) {
@@ -229,7 +249,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           ...(hero.equipment.weapon?.templateId === 'mages_staff' && (hero.equipment.weapon.charges ?? 0) > 0 ? [hero.equipment.weapon] : []),
         ];
         // never Fireblast a foe close enough for its 3x3 blaze to catch you
-        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && (dist >= 2 || strong) && !(w.templateId === 'wand_fireblast' && dist <= 2));
+        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && !(w.templateId === 'wand_fireblast' && dist <= 2));
         if (attackWand && zap(attackWand, near.x, near.y)) continue;
         const ward = wands.find((w) => w.templateId === 'wand_warding');
         // one ward at a time: re-zapping a standing ward only extends it, and a ward in a corridor blocks the way on
@@ -241,6 +261,9 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           if (wt && isPassable(wt.type, false) && !eng.getEnemyAt(wx, wy) && zap(ward, wx, wy)) continue;
         }
         if (dist >= 2) {
+          // known attack potions are grenades: shatter them on the foe, from far enough not to share the cloud
+          const grenade = hero.inventory.find((i) => THROW_POTIONS.has(i.templateId) && known(eng, i) && dist >= 3);
+          if (grenade && toss(grenade, near.x, near.y)) continue;
           const seedIt = hero.inventory.find((i) => THROW_SEEDS.has(i.templateId) && (strong || dist >= 3));
           if (seedIt && toss(seedIt, near.x, near.y)) continue;
           const qt = eng.getQuickThrowOption();
@@ -259,6 +282,16 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       }
     }
     // 3. fight
+    if (near) chase = chebyshev(hero.x, hero.y, near.x, near.y) > 1 ? { x: near.x, y: near.y, ttl: 12 } : null;
+    else if (chase && (chase.ttl-- <= 0 || (chase.x === hero.x && chase.y === hero.y))) chase = null;
+    if (!near && chase) {
+      const path = eng.planPathTo(chase.x, chase.y);
+      if (path.length > 0) {
+        eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+        if (eng.state.turn !== before) continue;
+      }
+      chase = null;
+    }
     if (near) {
       const dx = Math.sign(near.x - hero.x);
       const dy = Math.sign(near.y - hero.y);
@@ -305,6 +338,11 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         if (eng.state.turn !== before) continue;
       }
     }
+    // permanent boosts a new player takes at once: strength, and an enchantment on a plain weapon
+    const might = hero.inventory.find((i) => i.templateId === 'potion_strength' && known(eng, i));
+    if (might && use(might)) continue;
+    const ench = hero.inventory.find((i) => (i.templateId === 'stone_enchantment' || i.templateId === 'scroll_enchantment') && known(eng, i));
+    if (ench && hero.equipment.weapon && !hero.equipment.weapon.enchant && use(ench)) continue;
     const upgrade = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && known(eng, i));
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
@@ -372,7 +410,9 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
 
 /** Talents a sensible player ranks first: damage and defence before utility. */
 const TALENT_ORDER = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];
-const SHOP_ORDER = ['potion_healing', 'scroll_upgrade', 'ration', 'potion_shielding', 'pasty'];
+const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'ration', 'potion_shielding', 'pasty'];
+/** how many of a stock item the bot wants to carry before it stops buying more */
+const SHOP_CAP: Record<string, number> = { potion_healing: 4, ration: 3, pasty: 2, potion_shielding: 2 };
 
 function talentScore(id: string): number {
   const i = TALENT_ORDER.findIndex((t) => id === t || id.endsWith(`_${t}`));
@@ -402,6 +442,8 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
   if (eng.isInShop()) {
     const floor = eng.getFloor();
     for (const tpl of SHOP_ORDER) {
+      const held = hero.inventory.filter((i) => i.templateId === tpl).reduce((n, i) => n + i.quantity, 0);
+      if (held >= (SHOP_CAP[tpl] ?? 99)) continue;
       const idx = floor.shopItems.findIndex((si) => si.item.templateId === tpl && si.price <= hero.gold);
       if (idx >= 0 && eng.buyShopItem(idx)) {
         bump(used, `shop:${tpl}`);

@@ -11,6 +11,7 @@ import {
   TileType,
   type ChallengeRoomData,
   type DungeonFloor,
+  type EliteAffix,
   type Enemy,
   type EnemyKind,
   type GameConfig,
@@ -59,6 +60,7 @@ import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuse
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
+import { buildTestMapFloor } from './testMap';
 import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
@@ -476,15 +478,15 @@ export class GameEngine {
     }
     for (const e of floor.enemies) {
       if (asc >= 1) {
-        e.maxHp = Math.round(e.maxHp * 1.15);
+        e.maxHp = Math.round(e.maxHp * 1.1);
         e.hp = e.maxHp;
-        e.attackSkill = Math.round(e.attackSkill * 1.15);
+        e.attackSkill = Math.round(e.attackSkill * 1.1);
       }
       if (asc >= 4 && e.isBoss) {
-        e.maxHp = Math.round(e.maxHp * 1.2);
+        e.maxHp = Math.round(e.maxHp * 1.3);
         e.hp = e.maxHp;
       }
-      if (asc >= 3 && !e.isBoss && !e.isElite && floor.depth >= 2 && this.rng.chance(0.085)) {
+      if (asc >= 3 && !e.isBoss && !e.isElite && floor.depth >= 2 && this.rng.chance(0.16)) {
         applyEliteAffix(e, this.rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
       }
       if (e.isBoss && ch.includes('badder_bosses')) {
@@ -659,6 +661,10 @@ export class GameEngine {
     const floor = this.getFloor();
     const hero = this.state.hero;
     if (this.getVisibleEnemies().length > 0) return null;
+    // only targets you can walk to without wading through lava or dropping into a chasm: a pocket behind a lava pool
+    // pulled the hero in again and again until it burned to death
+    const reach = this.safeReach();
+    const w = floor.width;
 
     // 1. Check nearby visible ground items first
     let bestItem: { x: number; y: number } | null = null;
@@ -666,7 +672,7 @@ export class GameEngine {
     for (const gi of floor.groundItems) {
       const c = getTile(floor, gi.x, gi.y);
       // skip items over a chasm or in lava: you can't walk there, and chasing one left auto-explore stuck
-      if (c?.explored && c.type !== TileType.Chasm && c.type !== TileType.Lava && !(gi.x === hero.x && gi.y === hero.y)) {
+      if (c?.explored && c.type !== TileType.Chasm && c.type !== TileType.Lava && reach[gi.y * w + gi.x] && !(gi.x === hero.x && gi.y === hero.y)) {
         const d = chebyshev(hero.x, hero.y, gi.x, gi.y);
         if (d < bestItemDist) {
           bestItemDist = d;
@@ -690,7 +696,7 @@ export class GameEngine {
     for (let y = 1; y < floor.height - 1; y++) {
       for (let x = 1; x < floor.width - 1; x++) {
         const cell = floor.tiles[y * floor.width + x];
-        if (!cell.explored || !isPassable(cell.type, false)) continue;
+        if (!cell.explored || !isPassable(cell.type, false) || !reach[y * w + x]) continue;
         if (sealedRooms.has(cell.roomId) && !(this.getFloor().tiles[hero.y * floor.width + hero.x].roomId === cell.roomId)) continue;
         if (x === hero.x && y === hero.y) continue;
         let touchesUnexplored = false;
@@ -711,6 +717,34 @@ export class GameEngine {
       }
     }
     return bestFrontier;
+  }
+
+  /** Tiles the hero can walk to from here without stepping on lava (unless levitating) or into a chasm. */
+  private safeReach(): Uint8Array {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const lev = hasStatus(hero.statuses, 'levitation');
+    const w = floor.width;
+    const seen = new Uint8Array(w * floor.height);
+    const start = hero.y * w + hero.x;
+    seen[start] = 1;
+    const q = [start];
+    for (let qi = 0; qi < q.length; qi++) {
+      const x = q[qi] % w;
+      const y = (q[qi] / w) | 0;
+      for (const d of DIRS_8) {
+        const nx = x + d.dx;
+        const ny = y + d.dy;
+        if (!inBounds(floor, nx, ny)) continue;
+        const j = ny * w + nx;
+        if (seen[j]) continue;
+        const t = floor.tiles[j].type;
+        if (!isPassable(t, lev) || (!lev && (t === TileType.Lava || t === TileType.Chasm))) continue;
+        seen[j] = 1;
+        q.push(j);
+      }
+    }
+    return seen;
   }
 
   // ---------------- PLAYER ACTIONS ----------------
@@ -3172,6 +3206,74 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  /** Dev only (test map panel): a killing blow refills HP instead. Not saved with the run. */
+  public debugGodMode = false;
+
+  /** Dev test map (core/testMap.ts): an open arena at this depth's region, replacing that floor for this run. */
+  public debugLoadTestMap(depth = this.state.currentDepth): void {
+    const d = Math.max(1, Math.min(this.state.config.maxDepth, depth));
+    const f = buildTestMapFloor(d, (hashSeed(this.state.config.seed) ^ hashSeed(`test-${d}`)) >>> 0);
+    this.state.floors[d] = f;
+    this.state.boonOffer = undefined; // no starting-boon picker or floor bounty over the test map
+    this.state.bounty = null;
+    this.state.currentDepth = d;
+    this.state.hero.x = Math.floor(f.width / 2);
+    this.state.hero.y = Math.floor(f.height / 2) + 3;
+    this.initSchedulerForFloor(f);
+    this.recomputeFOV();
+    this.addLog(`[DEBUG] Test map loaded (${REGION_META[f.region].name}). Spawn monsters and items from the test panel.`, 'system');
+    this.events.emit({ type: 'floor_changed', depth: d });
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Spawn a monster on a tile (or the nearest open one), optionally as an elite, an ally, or asleep. */
+  public debugSpawnEnemyAt(kind: EnemyKind, x: number, y: number, opts: { elite?: EliteAffix; ally?: boolean; asleep?: boolean } = {}): boolean {
+    const floor = this.getFloor();
+    const occupied = new Set<number>([this.state.hero.y * floor.width + this.state.hero.x]);
+    for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+    const cell = getTile(floor, x, y);
+    const free = Boolean(cell && isPassable(cell.type)) && !occupied.has(y * floor.width + x);
+    const pos = free ? { x, y } : adjacentOpenTile(floor, x, y, occupied);
+    if (!pos) return false;
+    const enemy = createEnemyFromTemplate(kind, this.allocId(), pos.x, pos.y, this.state.config.difficulty);
+    if (opts.elite) applyEliteAffix(enemy, opts.elite);
+    if (opts.ally) {
+      enemy.isAlly = true;
+      enemy.allyOwnerId = this.state.hero.id;
+      enemy.allyTurnsLeft = 999;
+    }
+    enemy.aiState = opts.asleep ? 'sleeping' : 'hunting';
+    if (!opts.asleep && !opts.ally) {
+      enemy.alerted = true;
+      enemy.targetX = this.state.hero.x;
+      enemy.targetY = this.state.hero.y;
+    }
+    floor.enemies.push(enemy);
+    this.scheduler.add(enemy.id, this.state.time + 1);
+    this.recomputeFOV();
+    this.addLog(`[DEBUG] Spawned ${enemy.name}${opts.elite ? ` (${opts.elite})` : ''}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Drop an item on a tile (identified, at the given upgrade level). */
+  public debugDropItemAt(templateId: string, x: number, y: number, level = 0, quantity = 1): void {
+    if (!ITEM_TEMPLATES[templateId]) return;
+    const item = createItemFromTemplate(templateId, this.allocId(), { level, identified: true, quantity });
+    this.getFloor().groundItems.push({ x, y, item });
+    this.addLog(`[DEBUG] Dropped ${this.getDisplayName(item)}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Remove every monster on this floor (allies too). */
+  public debugClearEnemies(): void {
+    const floor = this.getFloor();
+    for (const e of floor.enemies) this.scheduler.remove(e.id);
+    floor.enemies = [];
+    this.addLog('[DEBUG] Cleared all monsters.', 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
   // ---------------- INTERNAL MECHANICS ----------------
 
   /** Context for the shared potion/scroll effects (core/actions/consumables.ts, polish plan phase 5). */
@@ -3622,6 +3724,10 @@ export class GameEngine {
     }
     this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444' });
 
+    if (hero.hp <= 0 && this.debugGodMode) {
+      hero.hp = hero.maxHp;
+      this.addLog(`[DEBUG] God mode: ${source} would have killed you; HP restored.`, 'system');
+    }
     if (hero.hp <= 0) {
       this.state.status = 'dead';
       this.state.causeOfDeath = `Slain by ${source} on Floor ${this.state.currentDepth}`;
@@ -3669,7 +3775,7 @@ export class GameEngine {
       const asc = this.state.config.ascensionLevel ?? 0;
       const countBefore = floor.enemies.length;
       const res = runEnemyTurn(enemy, floor, hero, this.rng, this.events, this.makeEnvCallbacks(), {
-        enemyDmgMult: asc >= 5 ? 1.15 : 1.0,
+        enemyDmgMult: (asc >= 5 ? 1.15 : 1.0) * (asc >= 4 && enemy.isBoss ? 1.15 : 1.0),
         phaseThreshold: asc >= 4 ? 0.6 : 0.5,
         allocId: () => this.allocId(),
       });
@@ -3773,10 +3879,13 @@ export class GameEngine {
   public isHeroInHazard(): boolean {
     const hero = this.state.hero;
     const cell = getTile(this.getFloor(), hero.x, hero.y);
-    return !!cell && (cell.toxicGas > 0.35 || cell.fire > 0);
+    if (!cell) return false;
+    // lava too: a hero left on it (knocked back, levitation ran out) burns every turn, and resting there killed them
+    const onLava = cell.type === TileType.Lava && !hasStatus(hero.statuses, 'levitation');
+    return cell.toxicGas > 0.35 || cell.fire > 0 || onLava;
   }
 
-  /** First step of the shortest walk to the nearest tile free of gas and fire (#2589 item 2 'Escape gas'). */
+  /** First step of the shortest walk to the nearest tile free of gas, fire and lava (#2589 item 2 'Escape gas'). */
   public getEscapeStep(): { x: number; y: number } | null {
     const hero = this.state.hero;
     const floor = this.getFloor();
@@ -3860,11 +3969,9 @@ export class GameEngine {
 
     const hasChalice = hero.inventory.some((i) => i.templateId === 'artifact_chalice');
     const regenRing = hero.equipment.ring?.templateId === 'ring_regeneration' ? hero.equipment.ring : null;
-    const regenEvery = hasChalice
-      ? 4
-      : regenRing
-        ? Math.max(3, 10 - 2 * (regenRing.level + 1))
-        : 10;
+    const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
+    // Ascension II (Lean Rations): an underfed body knits a third slower
+    const regenEvery = (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen;
     const inStarveGrace = hero.starvingGraceFloor === floor.depth && hero.hunger >= 450 && this.state.turn % 40 !== 0;
     if (hero.hunger >= 450) {
       // Starvation damage every 10 turns (after 1-floor warning grace!)

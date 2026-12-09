@@ -6,6 +6,7 @@ import { copySeed } from './copySeed';
 import { colorVisionFilterId, feColorMatrixValues } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
 import { isDebugHost } from './debugHost';
+import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } from './TestMapPanel';
 import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
 import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
@@ -83,6 +84,8 @@ export interface ShatteredAppProps {
   /** Boss Rush from the Game Night 'Run length' setting (#2589 item 6). */
   bossRush?: boolean;
   roomSlotKey?: string;
+  /** Dev only (debug hosts): start in the test map with the spawn panel open (standalone `?testmap=1`). */
+  testMap?: boolean;
   autoCoop?: {
     roomCode: string;
     playerId: string;
@@ -169,6 +172,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   maxDepth = 25,
   bossRush = false,
   roomSlotKey = 'autosave',
+  testMap = false,
   autoCoop,
   onSyncProgress,
   onFinishRun,
@@ -224,6 +228,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [coopChat, setCoopChat] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [pingMode, setPingMode] = useState<PingKind | null>(null);
+  const [testPanel, setTestPanel] = useState(() => testMap && isDebugHost());
+  const [testPlacement, setTestPlacement] = useState<TestPlacement>(null);
+  const [testSpec, setTestSpec] = useState<TestSpawnSpec>({ kind: 'rat', count: 1, elite: '', asleep: false, ally: false, item: 'potion_healing', level: 0, qty: 1 });
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
   const [enemyDetailsOpen, setEnemyDetailsOpen] = useState(false);
@@ -802,7 +809,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       forceRefresh();
     };
     let active = true;
-    void (async () => {
+    if (testMap && isDebugHost()) engine.debugLoadTestMap(1);
+    else void (async () => {
       const saved = await loadGameSlot(roomSlotKey);
       // Game Night slots are scoped to a room and game number. Local restarts can change the seed.
       if (!saved || !active || engineRef.current !== engine || engine.state.turn > 0) return;
@@ -1038,6 +1046,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!eng || eng.state.status !== 'playing' || modal !== 'none') return;
 
     stopAutoWalk();
+
+    if (testPlacement && testPanel && !coopStateRef.current) {
+      if (testPlacement.what === 'enemy') spawnEnemies(eng, testSpec, tx, ty);
+      else eng.debugDropItemAt(testSpec.item, tx, ty, testSpec.level, testSpec.qty);
+      syncAndSave();
+      forceRefresh();
+      return;
+    }
 
     if (pingMode && coopStateRef.current) {
       coopClientRef.current?.sendPing(pingMode, tx, ty);
@@ -2530,7 +2546,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {!coopState && eng.isHeroInHazard() && (
                 <button
                   className="spd-btn spd-btn-danger"
-                  title="Step towards the nearest tile without gas or fire"
+                  title="Step towards the nearest tile without gas, fire or lava"
                   onClick={() => {
                     eng.escapeHazard();
                     syncAndSave();
@@ -3284,9 +3300,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onClose={() => setModal('none')}
         />
       )}
+      {eng && isDevDebug && testPanel && !coopState && (
+        <TestMapPanel
+          engine={eng}
+          spec={testSpec}
+          onSpec={setTestSpec}
+          placement={testPlacement}
+          onPlacement={setTestPlacement}
+          onRefresh={() => { syncAndSave(); forceRefresh(); }}
+          onClose={() => { setTestPanel(false); setTestPlacement(null); }}
+        />
+      )}
       {eng && modal === 'debug' && isDevDebug && (
         <DebugModal
           engine={eng}
+          onOpenTestMap={coopState ? undefined : () => { eng.debugLoadTestMap(eng.state.currentDepth); setTestPanel(true); setModal('none'); syncAndSave(); forceRefresh(); }}
           coopState={coopState}
           coopDiag={coopNetDiagRef.current}
           showCoopDiagOverlay={showCoopDiagOverlay}

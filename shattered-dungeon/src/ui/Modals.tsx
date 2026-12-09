@@ -2089,10 +2089,13 @@ export const DebugModal: React.FC<{
   showCoopDiagOverlay?: boolean;
   onToggleCoopDiagOverlay?: () => void;
   onRequestCoopSync?: () => void;
+  /** Dev test map (ui/TestMapPanel.tsx); not offered in co-op. */
+  onOpenTestMap?: () => void;
   onClose: () => void;
   onRefresh: () => void;
 }> = ({
   engine,
+  onOpenTestMap,
   coopState,
   coopDiag,
   showCoopDiagOverlay,
@@ -2214,6 +2217,11 @@ export const DebugModal: React.FC<{
           >
             ❤️ Full Heal
           </button>
+          {onOpenTestMap && (
+            <button className="spd-btn spd-btn-accent" onClick={onOpenTestMap}>
+              🧪 Test Map
+            </button>
+          )}
         </div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
           <select value={spawnItem} onChange={(e) => setSpawnItem(e.target.value)} className="spd-btn">

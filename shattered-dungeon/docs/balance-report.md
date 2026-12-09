@@ -5,6 +5,23 @@ number below is from 10 seeded runs per class (60 per row) unless noted. Rerun w
 `npm run balance -- --runs 10 --policy strong` (about 2 minutes on the single-core dev box); add `--ascension N`
 for an ascension level.
 
+## Update, later on 2026-12-08: the hero can win
+
+Normal difficulty, 5 seeded runs per class (30 runs per policy):
+
+| Policy | Wins | Notes |
+|--------|------|-------|
+| careful | 9/30 (30%) | inside the 15–35% target; `tests/balance_sim.test.ts` now checks the band as a plain test, no longer a known miss |
+| strong  | 8/30 (27%) | was 1/60 |
+
+What changed:
+- **Region 5 regulars hit softer** (Veil Siren 19–28, from 22–32; Ember Stinger 20–33, from 24–38), on top of the region-4 trim below.
+- **Lava never sits in a doorway or corridor mouth**, so the only way into a room is never a forced burn.
+- **Ascension 1–4 rules restated and retuned** (Keen Foes +10%, Lean Rations also slows healing, more elites, bosses +30% HP and 15% harder hits).
+- **The bot plays like a player:** it presses Claim Victory when holding the Crown, uses escape scrolls and potions when out of healing, throws known attack potions as grenades, chases a foe it loses sight of for a step, and ducks out of the line of sight of a charging Oculus of Ruin or Vaelor (their 6–7 tile beam was the strong bot's top killer). The strong bot also drinks healing at 35% HP like the careful bot: drinking at 50% ran it dry before region 5.
+
+Still open: floor 21 (first floor of region 5) holds about a quarter of all deaths, and the Rogue won 0 of 5 under both policies. The sample is small, so check with `--runs 10` before tuning the Rogue.
+
 ## What the bot now does
 
 - **Grows its hero:** it takes a subclass at level 3 and spends talent points, taking the level-up draft by priority

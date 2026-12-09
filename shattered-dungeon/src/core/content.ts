@@ -1854,8 +1854,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 85,
     attackSkill: 34,
     defenseSkill: 25,
-    minDmg: 22,
-    maxDmg: 32,
+    minDmg: 19,
+    maxDmg: 28,
     dr: 10,
     exp: 13,
     maxLvl: 26,
@@ -1894,8 +1894,8 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     maxHp: 115,
     attackSkill: 36,
     defenseSkill: 24,
-    minDmg: 24,
-    maxDmg: 38,
+    minDmg: 20,
+    maxDmg: 33,
     dr: 12,
     exp: 15,
     maxLvl: 27,
@@ -2306,10 +2306,10 @@ export interface AscensionDef {
 
 export const ASCENSION_DEFS: readonly AscensionDef[] = [
   { level: 0, name: 'Standard', rule: 'Base dungeon rules.', scoreMult: 1.0 },
-  { level: 1, name: 'Ascension I — Keen Foes', rule: 'Enemies gain +15% HP and +15% accuracy.', scoreMult: 1.2 },
-  { level: 2, name: 'Ascension II — Lean Rations', rule: 'Hunger drains 15% faster & shop prices +15%.', scoreMult: 1.4 },
-  { level: 3, name: 'Ascension III — Elite Vanguard', rule: 'Elite champion spawn rate is doubled.', scoreMult: 1.65 },
-  { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +20% HP and enter Phase II at 60% HP.', scoreMult: 1.95 },
+  { level: 1, name: 'Ascension I — Keen Foes', rule: 'Enemies gain +10% HP and +10% accuracy.', scoreMult: 1.2 },
+  { level: 2, name: 'Ascension II — Lean Rations', rule: 'Hunger drains 15% faster, shop prices +15% and wounds heal a third slower.', scoreMult: 1.4 },
+  { level: 3, name: 'Ascension III — Elite Vanguard', rule: 'Elite champions are far more common: about one foe in six.', scoreMult: 1.65 },
+  { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +30% HP, hit 15% harder and enter Phase II at 60% HP.', scoreMult: 1.95 },
   { level: 5, name: 'Ascension V — Shattered Apex', rule: 'Starting Max HP -10% and enemies deal +15% damage.', scoreMult: 2.3 },
 ];
 

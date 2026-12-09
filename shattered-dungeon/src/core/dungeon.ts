@@ -393,6 +393,8 @@ function generateBossFloor(
   };
 }
 
+const DIRS_8_LOCAL: [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+
 function generateStandardFloor(
   depth: number,
   rng: SeededRNG,
@@ -1020,7 +1022,18 @@ function generateStandardFloor(
             const nx = cx + dx;
             const ny = cy + dy;
             if (nx >= r.x && nx < r.x + r.w && ny >= r.y && ny < r.y + r.h) {
-              if (tiles[ny * width + nx].type === TileType.Floor && rng.chance(0.62)) {
+              // lava never touches a doorway or corridor mouth: one lava tile there, with walls blocking the diagonal,
+              // made the only way in a burn every time (the balance bot died going back and forth over it)
+              const mouth =
+                liquidTile === TileType.Lava &&
+                DIRS_8_LOCAL.some(([ddx, ddy]) => {
+                  const ox = nx + ddx;
+                  const oy = ny + ddy;
+                  if (ox < 0 || oy < 0 || ox >= width || oy * width + ox >= tiles.length) return false;
+                  const outside = ox < r.x || ox >= r.x + r.w || oy < r.y || oy >= r.y + r.h;
+                  return outside && tiles[oy * width + ox].type !== TileType.Wall && tiles[oy * width + ox].type !== TileType.Void;
+                });
+              if (!mouth && tiles[ny * width + nx].type === TileType.Floor && rng.chance(0.62)) {
                 setTile(tiles, width, nx, ny, liquidTile, r.id);
               }
             }

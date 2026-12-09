@@ -1,0 +1,55 @@
+import { getRegionForDepth } from './content';
+import { TileType, type DungeonFloor, type TileCell } from './types';
+
+/**
+ * Dev-only test map (debug hosts only, see ui/debugHost.ts): one open, fully lit arena for trying any monster or item
+ * in a real run. A few pillars to break line of sight, a water pool, grass, stairs both ways, torches on the walls.
+ * The region (and so its textures, music and lighting) follows the depth it is loaded at.
+ */
+export const TEST_MAP_W = 31;
+export const TEST_MAP_H = 23;
+
+export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
+  const W = TEST_MAP_W;
+  const H = TEST_MAP_H;
+  const tiles: TileCell[] = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+      tiles.push({ type: edge ? TileType.Wall : TileType.Floor, visible: false, explored: true, fire: 0, toxicGas: 0, paralyticGas: 0, variant: (x * 7 + y * 13) % 4, roomId: edge ? -1 : 0 });
+    }
+  }
+  const set = (x: number, y: number, type: TileType, extra: Partial<TileCell> = {}) => Object.assign(tiles[y * W + x], { type }, extra);
+  // pillars: a ring of four plus two near the walls, to test line of sight and ranged foes
+  for (const [x, y] of [[9, 7], [21, 7], [9, 15], [21, 15], [15, 4], [15, 18]]) set(x, y, TileType.Wall, { roomId: -1 });
+  // a shallow pool and some grass (high grass hides, so it is worth testing stealth against)
+  for (let y = 16; y <= 19; y++) for (let x = 3; x <= 6; x++) set(x, y, TileType.Water, { waterDepth: x === 3 || x === 6 || y === 16 || y === 19 ? 1 : 2 });
+  for (let y = 3; y <= 6; y++) for (let x = 24; x <= 27; x++) set(x, y, (x + y) % 3 === 0 ? TileType.HighGrass : TileType.Grass);
+  const entrance = { x: 3, y: 3 };
+  const exit = { x: W - 4, y: H - 4 };
+  set(entrance.x, entrance.y, TileType.StairsUp);
+  set(exit.x, exit.y, TileType.StairsDown);
+  const torches: { x: number; y: number }[] = [];
+  for (let x = 4; x < W - 2; x += 8) torches.push({ x, y: 0 }, { x, y: H - 1 });
+  for (let y = 5; y < H - 2; y += 8) torches.push({ x: 0, y }, { x: W - 1, y });
+  return {
+    depth,
+    region: getRegionForDepth(depth),
+    width: W,
+    height: H,
+    tiles,
+    rooms: [{ id: 0, x: 1, y: 1, w: W - 2, h: H - 2, kind: 'standard' } as DungeonFloor['rooms'][number]],
+    entrance,
+    exit,
+    enemies: [],
+    groundItems: [],
+    chests: [],
+    shopItems: [],
+    shrines: [],
+    barrels: [],
+    bossDefeated: true,
+    bossAwakened: false,
+    torches,
+    seed,
+  };
+}

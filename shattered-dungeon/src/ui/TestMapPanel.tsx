@@ -1,0 +1,181 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../core/content';
+import type { GameEngine } from '../core/engine';
+import type { EliteAffix, EnemyKind } from '../core/types';
+
+/**
+ * Dev-only test map panel (debug hosts only; see debugHost.ts). Loads the open arena (core/testMap.ts) in any region and
+ * spawns any monster or item, next to the hero or on a tapped tile. Opened with `?testmap=1` on the standalone page, or
+ * from Debug Tools.
+ */
+export type TestPlacement = { what: 'enemy' | 'item' } | null;
+
+export interface TestSpawnSpec {
+  kind: EnemyKind;
+  count: number;
+  elite: EliteAffix | '';
+  asleep: boolean;
+  ally: boolean;
+  item: string;
+  level: number;
+  qty: number;
+}
+
+const REGIONS: [number, string][] = [
+  [1, 'Cisterns (1)'],
+  [6, 'Gaol (6)'],
+  [11, 'Warren (11)'],
+  [16, 'Underhold (16)'],
+  [21, 'Sanctum (21)'],
+];
+
+/** Place the current enemy spec at (x, y): `count` of them, spread over the nearest open tiles. */
+export function spawnEnemies(engine: GameEngine, spec: TestSpawnSpec, x: number, y: number): void {
+  for (let i = 0; i < spec.count; i++) {
+    engine.debugSpawnEnemyAt(spec.kind, x, y, { elite: spec.elite || undefined, asleep: spec.asleep, ally: spec.ally });
+  }
+}
+
+export const TestMapPanel: React.FC<{
+  engine: GameEngine;
+  spec: TestSpawnSpec;
+  onSpec: (s: TestSpawnSpec) => void;
+  placement: TestPlacement;
+  onPlacement: (p: TestPlacement) => void;
+  onRefresh: () => void;
+  onClose: () => void;
+}> = ({ engine, spec, onSpec, placement, onPlacement, onRefresh, onClose }) => {
+  const [folded, setFolded] = useState(false);
+  // god mode is on by default in the test map, so a pack of bosses can be watched without dying
+  useEffect(() => {
+    engine.debugGodMode = true;
+    onRefresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine]);
+  const set = (patch: Partial<TestSpawnSpec>) => onSpec({ ...spec, ...patch });
+  const itemGroups = useMemo(() => {
+    const groups = new Map<string, { id: string; name: string }[]>();
+    for (const t of Object.values(ITEM_TEMPLATES)) {
+      const list = groups.get(t.category) ?? [];
+      list.push({ id: t.templateId, name: t.name });
+      groups.set(t.category, list);
+    }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, []);
+  const enemyKinds = useMemo(
+    () => (Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).sort((a, b) => ENEMY_TEMPLATES[a].name.localeCompare(ENEMY_TEMPLATES[b].name)),
+    []
+  );
+  const hero = engine.state.hero;
+  const act = (fn: () => void) => () => {
+    fn();
+    onRefresh();
+  };
+  const row: React.CSSProperties = { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginTop: 5 };
+  const sel: React.CSSProperties = { maxWidth: 190, padding: '3px 4px', fontSize: 12 };
+  const btn = (on = false): string => `spd-btn${on ? ' spd-btn-accent' : ''}`;
+
+  return (
+    <div
+      className="spd-card"
+      data-testid="test-map-panel"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      style={{
+        position: 'absolute',
+        right: 8,
+        top: 112,
+        zIndex: 44,
+        width: folded ? 'auto' : 290,
+        padding: '6px 8px',
+        fontSize: 12,
+        background: 'rgba(10, 12, 16, 0.92)',
+        pointerEvents: 'auto',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <strong>🧪 Test map (dev)</strong>
+        <span style={{ display: 'flex', gap: 4 }}>
+          <button className="spd-btn" style={{ padding: '1px 6px' }} onClick={() => setFolded((f) => !f)} aria-label={folded ? 'Expand test panel' : 'Fold test panel'}>
+            {folded ? '▸' : '▾'}
+          </button>
+          <button className="spd-btn" style={{ padding: '1px 6px' }} onClick={onClose} aria-label="Close test panel">✕</button>
+        </span>
+      </div>
+      {!folded && (
+        <>
+          <div style={row}>
+            {REGIONS.map(([d, label]) => (
+              <button key={d} className={btn(engine.state.currentDepth === d)} style={{ padding: '2px 6px', fontSize: 11 }} onClick={act(() => engine.debugLoadTestMap(d))}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ ...row, marginTop: 8 }}>
+            <b>Monster</b>
+            <select aria-label="Monster" className="spd-btn" style={sel} value={spec.kind} onChange={(e) => set({ kind: e.target.value as EnemyKind })}>
+              {enemyKinds.map((k) => (
+                <option key={k} value={k}>
+                  {ENEMY_TEMPLATES[k].name}{ENEMY_TEMPLATES[k].isBoss ? ' (boss)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={row}>
+            <select aria-label="How many" className="spd-btn" style={sel} value={spec.count} onChange={(e) => set({ count: Number(e.target.value) })}>
+              {[1, 2, 3, 5, 8].map((n) => <option key={n} value={n}>×{n}</option>)}
+            </select>
+            <select aria-label="Elite affix" className="spd-btn" style={sel} value={spec.elite} onChange={(e) => set({ elite: e.target.value as EliteAffix | '' })}>
+              <option value="">normal</option>
+              {(['vampiric', 'explosive', 'swift', 'shielded'] as EliteAffix[]).map((a) => <option key={a} value={a}>elite: {a}</option>)}
+            </select>
+            <label><input type="checkbox" checked={spec.asleep} onChange={(e) => set({ asleep: e.target.checked })} /> asleep</label>
+            <label><input type="checkbox" checked={spec.ally} onChange={(e) => set({ ally: e.target.checked })} /> ally</label>
+          </div>
+          <div style={row}>
+            <button className={btn()} onClick={act(() => spawnEnemies(engine, spec, hero.x, hero.y - 2))}>Spawn near me</button>
+            <button className={btn(placement?.what === 'enemy')} onClick={() => onPlacement(placement?.what === 'enemy' ? null : { what: 'enemy' })}>
+              {placement?.what === 'enemy' ? 'Tap a tile…' : 'Place by tap'}
+            </button>
+          </div>
+
+          <div style={{ ...row, marginTop: 8 }}>
+            <b>Item</b>
+            <select aria-label="Item" className="spd-btn" style={sel} value={spec.item} onChange={(e) => set({ item: e.target.value })}>
+              {itemGroups.map(([cat, list]) => (
+                <optgroup key={cat} label={cat}>
+                  {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <div style={row}>
+            <select aria-label="Upgrade level" className="spd-btn" style={sel} value={spec.level} onChange={(e) => set({ level: Number(e.target.value) })}>
+              {[0, 1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>+{n}</option>)}
+            </select>
+            <select aria-label="Quantity" className="spd-btn" style={sel} value={spec.qty} onChange={(e) => set({ qty: Number(e.target.value) })}>
+              {[1, 3, 10, 100].map((n) => <option key={n} value={n}>qty {n}</option>)}
+            </select>
+          </div>
+          <div style={row}>
+            <button className={btn()} onClick={act(() => engine.debugSpawnItem(spec.item, spec.level))}>To bag</button>
+            <button className={btn()} onClick={act(() => engine.debugDropItemAt(spec.item, hero.x, hero.y, spec.level, spec.qty))}>Drop at feet</button>
+            <button className={btn(placement?.what === 'item')} onClick={() => onPlacement(placement?.what === 'item' ? null : { what: 'item' })}>
+              {placement?.what === 'item' ? 'Tap a tile…' : 'Place by tap'}
+            </button>
+          </div>
+
+          <div style={{ ...row, marginTop: 8 }}>
+            <button className={btn()} onClick={act(() => engine.debugFullHeal())}>❤️ Heal</button>
+            <button className={btn(engine.debugGodMode)} aria-pressed={engine.debugGodMode} onClick={act(() => { engine.debugGodMode = !engine.debugGodMode; })}>
+              🛡️ God {engine.debugGodMode ? 'on' : 'off'}
+            </button>
+            <button className={btn()} onClick={act(() => engine.debugClearEnemies())}>🧹 Clear monsters</button>
+            <button className={btn()} onClick={act(() => engine.debugLoadTestMap(engine.state.currentDepth))}>↺ Reset map</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

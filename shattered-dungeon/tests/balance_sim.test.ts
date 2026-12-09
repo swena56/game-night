@@ -78,9 +78,8 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(Object.keys(report.items).some((k) => k.startsWith('shop:'))).toBe(true);
   });
 
-  // Polish plan phase 6 target: a careful player wins 15-35% on normal. The bot doesn't win yet (docs/balance-report.md),
-  // so this is a known miss: it turns red the day the bot starts winning, and then becomes a plain test.
-  it.fails('band: the careful bot wins 15-35% of full-length normal runs', () => {
+  // Polish plan phase 6 target: a careful player wins 15-35% on normal (docs/balance-report.md).
+  it('band: the careful bot wins 15-35% of full-length normal runs', () => {
     const { report: full } = runBalance(2, ['warrior', 'mage'], ['normal'], { maxDepth: 25 });
     const rates = Object.values(full.perClass).map((p) => p.winRate);
     const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
