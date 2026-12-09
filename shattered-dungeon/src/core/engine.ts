@@ -25,7 +25,7 @@ import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isPassable, isSolid } from './fov';
-import { findPath } from './pathfinding';
+import { diagonalBlocked, findPath } from './pathfinding';
 import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
@@ -925,12 +925,8 @@ export class GameEngine {
     if (!isPassable(cell.type, levitating)) {
       return false;
     }
-    if (dx !== 0 && dy !== 0) {
-      const a1 = getTile(floor, hero.x + dx, hero.y);
-      const a2 = getTile(floor, hero.x, hero.y + dy);
-      if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) {
-        return false;
-      }
+    if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+      return false;
     }
 
     // Rooted (Chain Binder chains): you can still fight, but a step only strains against the bind

@@ -37,7 +37,7 @@ import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, inBounds, isPassable, isSolid } from './fov';
-import { findPath } from './pathfinding';
+import { diagonalBlocked, findPath } from './pathfinding';
 import {
   ALCHEMY_RECIPES,
   createEnemyFromTemplate,
@@ -1428,13 +1428,9 @@ export class CoopEngine {
         }
 
         const lev = hasStatus(hero.statuses, 'levitation');
-        if (dx !== 0 && dy !== 0) {
-          const a1 = getTile(floor, hero.x + dx, hero.y);
-          const a2 = getTile(floor, hero.x, hero.y + dy);
-          if ((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type))) {
-            this.lastRejectReason = 'Cannot cut diagonally past a wall.';
-            return 0;
-          }
+        if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+          this.lastRejectReason = 'Cannot cut diagonally past a wall.';
+          return 0;
         }
 
         // 2. Teammate on target tile -> Revive if downed, deterministic corridor swap in exploration, or yield in combat

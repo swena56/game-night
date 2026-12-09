@@ -23,7 +23,7 @@ import type {
 } from '../core/coopTypes';
 import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
 import { getTile } from '../core/fov';
-import { findPath } from '../core/pathfinding';
+import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { hasStatus, STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
 import { DungeonAudio } from '../audio/sound';
@@ -1046,6 +1046,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   );
 
   const handleTileClickRef = useRef<(tx: number, ty: number) => void>(() => {});
+  // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
+  // used to do nothing): walk around instead. A foe there is still attacked directly, as before.
+  const needsDetour = (eng: GameEngine, dx: number, dy: number, tx: number, ty: number): boolean => {
+    const floor = eng.getFloor();
+    if (!diagonalBlocked(floor, eng.state.hero.x, eng.state.hero.y, dx, dy)) return false;
+    return !floor.enemies.some((e) => e.hp > 0 && e.x === tx && e.y === ty && getTile(floor, tx, ty)?.visible);
+  };
+  const warnNoWay = (eng: GameEngine, tx: number, ty: number) => {
+    if (!getTile(eng.getFloor(), tx, ty)?.explored) return;
+    setToastMsg({ text: "Can't find a way there.", tone: 'warn' });
+    window.setTimeout(() => setToastMsg((cur) => (cur?.text === "Can't find a way there." ? null : cur)), 2500);
+  };
   handleTileClickRef.current = (tx: number, ty: number) => {
     const eng = engineRef.current;
     if (!eng || eng.state.status !== 'playing' || modal !== 'none') return;
@@ -1152,7 +1164,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
         return;
       }
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && !needsDetour(eng, dx, dy, tx, ty)) {
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => {});
       } else {
         const path = planSmartPath(eng, tx, ty);
@@ -1162,6 +1174,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           } else {
             dispatchCoopOrLocal({ type: 'move', dx: path[0].x - hero.x, dy: path[0].y - hero.y }, () => {});
           }
+        } else {
+          warnNoWay(eng, tx, ty);
         }
       }
       return;
@@ -1191,7 +1205,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     const dx = tx - hero.x;
     const dy = ty - hero.y;
-    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && !needsDetour(eng, dx, dy, tx, ty)) {
       const targetCell = getTile(eng.getFloor(), tx, ty);
       if (targetCell?.type === TileType.Chasm && !hero.statuses.some((s) => s.kind === 'levitation')) {
         setChasmPrompt(true);
@@ -1205,6 +1219,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const path = eng.planPathTo(tx, ty);
     if (path.length > 0) {
       startAutoWalk(path);
+    } else {
+      warnNoWay(eng, tx, ty);
     }
   };
 

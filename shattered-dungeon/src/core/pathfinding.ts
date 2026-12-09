@@ -14,6 +14,14 @@ export interface PathOptions {
   maxSteps?: number;
 }
 
+/** A diagonal step from (x,y) is blocked when either orthogonal neighbour is solid (no cutting past a wall corner). */
+export function diagonalBlocked(floor: DungeonFloor, x: number, y: number, dx: number, dy: number): boolean {
+  if (dx === 0 || dy === 0) return false;
+  const a1 = getTile(floor, x + dx, y);
+  const a2 = getTile(floor, x, y + dy);
+  return Boolean((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type)));
+}
+
 /**
  * 8-directional A* pathfinding with corner-cutting protection and hazard weighting.
  * Returns array of steps EXCLUDING start and INCLUDING goal, or [] if unreachable.
@@ -115,13 +123,7 @@ export function findPath(
       if (!isGoal && !opts.ignoreEnemies && occupied.has(nIdx)) continue;
 
       // Prevent diagonal corner cutting through solid walls
-      if (dir.dx !== 0 && dir.dy !== 0) {
-        const adj1 = getTile(floor, cx + dir.dx, cy);
-        const adj2 = getTile(floor, cx, cy + dir.dy);
-        if ((adj1 && isSolid(adj1.type)) || (adj2 && isSolid(adj2.type))) {
-          continue;
-        }
-      }
+      if (diagonalBlocked(floor, cx, cy, dir.dx, dir.dy)) continue;
 
       let stepCost = dir.dx !== 0 && dir.dy !== 0 ? 1.05 : 1.0;
       if (!isGoal && softOccupied?.has(nIdx)) {
