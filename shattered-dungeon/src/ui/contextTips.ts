@@ -39,8 +39,34 @@ function visibleTile(s: GameState, test: (t: TileType) => boolean): boolean {
   return !!f && f.tiles.some((c) => c.visible && test(c.type));
 }
 
+function floorOf(s: GameState) {
+  return s.floors[s.currentDepth];
+}
+const seenAt = (s: GameState, x: number, y: number) => Boolean(floorOf(s)?.tiles[y * floorOf(s)!.width + x]?.visible);
+
 /** In priority order: the first unseen one whose condition holds is shown. */
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
+  {
+    id: 'cold_sconce',
+    title: 'Cold sconces',
+    body: 'Bump the wall (or tap the sconce) to relight it. Firelight reveals hidden doors and traps nearby and makes light-shy creatures flee, but fire-loving ones come to look.',
+    when: (s) => (floorOf(s)?.sconces ?? []).some((sc) => !sc.lit && seenAt(s, sc.fx, sc.fy)),
+  },
+  {
+    id: 'wounded_explorer',
+    title: 'A wounded explorer',
+    body: 'Bump them to talk. Give them a ration or a healing potion and they will mark this floor\'s secrets on your map and hand over their best find.',
+    when: (s) => {
+      const ex = floorOf(s)?.explorer;
+      return !!ex && ex.state === 'waiting' && seenAt(s, ex.x, ex.y);
+    },
+  },
+  {
+    id: 'hexed_chest',
+    title: 'Hexed chests',
+    body: 'Violet runes mean a curse: the loot inside is richer, but opening it calls up a guardian and weakens you for a while. Open it at full health, or leave it.',
+    when: (s) => (floorOf(s)?.chests ?? []).some((c) => c.cursed && !c.opened && seenAt(s, c.x, c.y)),
+  },
   {
     id: 'unknown_potion',
     title: 'Unknown potions',

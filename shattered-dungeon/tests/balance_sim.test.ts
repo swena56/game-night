@@ -23,8 +23,11 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(runs.length).toBe(36);
     expect(runs.filter((r) => r.stuck).length).toBe(0);
     for (const c of ALL_CLASSES) expect(report.perClass[`${c}/normal`].runs).toBe(6);
-    expect(Object.keys(report.deathsByFloor).length).toBeGreaterThan(0);
-    expect(Object.keys(report.deathsByCause).length).toBeGreaterThan(0);
+    // every run ends in a death (recorded by floor and cause) or reaches the floor-8 cap; since phase 4 a whole sweep
+    // can reach the cap with no deaths, so an empty death table is fine as long as every run is accounted for
+    const deaths = Object.values(report.deathsByFloor).reduce((a, b) => a + b, 0);
+    expect(deaths + runs.filter((r) => !r.cause && r.deepest >= 8).length).toBe(36);
+    expect(Object.values(report.deathsByCause).reduce((a, b) => a + b, 0)).toBe(deaths);
     expect(report.items.potion_healing?.picked ?? 0).toBeGreaterThan(0);
     expect(report.seconds).toBeLessThan(120);
   });

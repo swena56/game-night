@@ -137,3 +137,112 @@ export function sigilDecal(style: SigilStyle, colorHex: number | THREE.Color, ra
   // disposeObject() leaves textures alone, so the shared sigil texture outlives any one actor
   return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
 }
+
+/**
+ * Tile marks (Phase 3 tactical indicators): square, chiselled-looking marks that sit in a floor tile instead of
+ * bright translucent squares. Drawn white and tinted by the material colour; one shared texture per style.
+ * - danger: thin inset border, faint diagonal hatching and notched corners (a foe can reach this tile)
+ * - hover: four small corner brackets (the tile under the pointer)
+ * - aoe: dashed border over a faint wash (an ability's area)
+ * - aim: a small diamond pip (a step on an aim line)
+ */
+export type TileMarkStyle = 'danger' | 'hover' | 'aoe' | 'aim';
+
+const tileCache = new Map<TileMarkStyle, THREE.CanvasTexture>();
+
+function drawTile(style: TileMarkStyle): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.strokeStyle = '#fff';
+  g.fillStyle = '#fff';
+  g.lineCap = 'square';
+  const m = 10; // inset from the tile edge so neighbouring marks don't merge into a slab
+  if (style === 'danger') {
+    // hatching clipped to the inset square, faint, so the stone still reads through
+    g.save();
+    g.beginPath();
+    g.rect(m, m, S - 2 * m, S - 2 * m);
+    g.clip();
+    g.globalAlpha = 0.28;
+    g.lineWidth = 3;
+    for (let k = -S; k < S * 2; k += 16) {
+      g.beginPath();
+      g.moveTo(k, 0);
+      g.lineTo(k - S, S);
+      g.stroke();
+    }
+    g.restore();
+    g.globalAlpha = 0.55;
+    g.lineWidth = 2;
+    g.strokeRect(m, m, S - 2 * m, S - 2 * m);
+    // heavier notched corners
+    g.globalAlpha = 1;
+    g.lineWidth = 5;
+    const L = 20;
+    for (const [x, y, sx, sy] of [[m, m, 1, 1], [S - m, m, -1, 1], [m, S - m, 1, -1], [S - m, S - m, -1, -1]] as const) {
+      g.beginPath();
+      g.moveTo(x + sx * L, y);
+      g.lineTo(x, y);
+      g.lineTo(x, y + sy * L);
+      g.stroke();
+    }
+  } else if (style === 'hover') {
+    g.lineWidth = 4;
+    const L = 22;
+    for (const [x, y, sx, sy] of [[m, m, 1, 1], [S - m, m, -1, 1], [m, S - m, 1, -1], [S - m, S - m, -1, -1]] as const) {
+      g.beginPath();
+      g.moveTo(x + sx * L, y);
+      g.lineTo(x, y);
+      g.lineTo(x, y + sy * L);
+      g.stroke();
+    }
+  } else if (style === 'aoe') {
+    g.globalAlpha = 0.14;
+    g.fillRect(m, m, S - 2 * m, S - 2 * m);
+    g.globalAlpha = 0.85;
+    g.lineWidth = 3;
+    g.setLineDash([10, 8]);
+    g.strokeRect(m, m, S - 2 * m, S - 2 * m);
+  } else {
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.moveTo(S / 2, S / 2 - 14);
+    g.lineTo(S / 2 + 10, S / 2);
+    g.lineTo(S / 2, S / 2 + 14);
+    g.lineTo(S / 2 - 10, S / 2);
+    g.closePath();
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A flat tile mark `size` tiles across. Lay flat with rotation.x = -PI/2. Plain square fallback without a canvas. */
+export function tileMark(style: TileMarkStyle, colorHex: number, size = 1, opacity = 0.7): THREE.Mesh {
+  let tex = tileCache.get(style) ?? null;
+  if (!tex) {
+    try {
+      tex = drawTile(style);
+    } catch {
+      tex = null;
+    }
+    if (tex) tileCache.set(style, tex);
+  }
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(colorHex),
+    map: tex ?? undefined,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: tex ? opacity : opacity * 0.4,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+}

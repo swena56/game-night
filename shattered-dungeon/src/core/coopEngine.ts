@@ -4,6 +4,7 @@ import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine } from './actions/shrines';
+import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -1427,6 +1428,32 @@ export class CoopEngine {
           return 1;
         }
 
+        // Phase 4: relight a cold sconce; hear out / help the wounded explorer (shared with solo)
+        const sconce = floor.sconces?.find((sc) => !sc.lit && sc.x === nx && sc.y === ny);
+        if (sconce) {
+          lightSconce(this.delveCtx(), sconce, hero.playerName);
+          return 1;
+        }
+        const explorer = explorerAt(floor, nx, ny);
+        if (explorer) {
+          bumpExplorer(
+            {
+              ...this.delveCtx(),
+              hero,
+              heroName: hero.playerName,
+              takeOne: (ids) => {
+                const it = ids.map((id) => hero.inventory.find((i) => i.templateId === id)).find(Boolean);
+                if (!it) return null;
+                this.consumeItem(hero, it.id, 1);
+                return it.name;
+              },
+              giveItem: (i) => this.addItemToHero(hero, i),
+            },
+            explorer
+          );
+          return 1;
+        }
+
         const lev = hasStatus(hero.statuses, 'levitation');
         if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
           this.lastRejectReason = 'Cannot cut diagonally past a wall.';
@@ -1446,7 +1473,16 @@ export class CoopEngine {
           // - Bot bumps another bot/disconnected hero in exploration
           // Bots never yank a connected human player backward out of their chosen tile.
           const humanPushingBot = !hero.isBot && Boolean(ally.isBot || !ally.connected);
-          const explorationSwap = this.state.turnMode === 'exploration' && (!hero.isBot || Boolean(ally.isBot || !ally.connected));
+          // bot ↔ bot: only when it doesn't set the other bot back. Three bots in a corridor mouth used to trade
+          // places in a ring forever, each swap undoing the last (found by the phase 4 expedition runs)
+          const botSwapHelps = (): boolean => {
+            if (!hero.isBot || !ally.isBot) return true;
+            const dest = ally.botState?.destination;
+            if (!dest || ally.botState?.objective?.kind === 'wait' || ally.botState?.objective?.kind === 'regroup') return true;
+            return chebyshev(hero.x, hero.y, dest.x, dest.y) <= chebyshev(ally.x, ally.y, dest.x, dest.y);
+          };
+          const explorationSwap =
+            this.state.turnMode === 'exploration' && (!hero.isBot || Boolean(ally.isBot || !ally.connected)) && botSwapHelps();
           // a rooted or stunned bot still gives way to a person: a bot frozen in a doorway trapped players
           const allyStuck = hasStatus(ally.statuses, 'rooted') || hasStatus(ally.statuses, 'paralysis');
           if ((humanPushingBot || explorationSwap) && !hasStatus(hero.statuses, 'rooted') && (humanPushingBot || !allyStuck)) {
@@ -1509,6 +1545,7 @@ export class CoopEngine {
           chest.items = [];
           this.events.emit({ type: 'chest_opened', x: nx, y: ny });
           this.addLog(`${hero.playerName} opened a treasure chest!`, 'loot');
+          afterChestOpened(this.delveCtx(), chest, hero, hero.playerName);
           return 1;
         }
 
@@ -1553,6 +1590,7 @@ export class CoopEngine {
           removeStatus(hero.statuses, 'corrosion');
           removeStatus(hero.statuses, 'burning');
         }
+        afterHeroStep(this.delveCtx());
         // If another teammate was already waiting at the stairs and our arrival completes party gathering, descend cleanly!
         this.checkPendingStairsTransition();
         return getHeroMoveDelay(hero);
@@ -1641,6 +1679,7 @@ export class CoopEngine {
               for (const e of floor.enemies) if (e.hp > 0) occ.add(e.y * floor.width + e.x);
               return occ;
             },
+            partyNear: (x, y, r) => this.getAliveHeroes().filter((h) => !h.downed && chebyshev(h.x, h.y, x, y) <= r),
           },
           shrine
         );
@@ -2243,6 +2282,9 @@ export class CoopEngine {
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
       attacker.kills++;
       this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+      // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
+      for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
+      enemy.carriedItems = [];
 
       // Share EXP across all alive heroes!
       for (const h of this.getAliveHeroes()) {
@@ -2790,6 +2832,30 @@ export class CoopEngine {
   private refreshViewDistance(hero: CoopHero): void {
     const dark = this.getFloor().modifier === 'darkness' ? 2 : 0;
     hero.viewDistance = Math.max(4, 8 - dark + ((hero.talents['keen_eye'] ?? 0) >= 2 ? 1 : 0) + (hasLantern(hero) ? 1 : 0));
+  }
+
+  /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
+  private delveCtx(): DelveCtx {
+    const floor = this.getFloor();
+    return {
+      floor,
+      rng: this.rng,
+      events: this.events,
+      difficulty: this.state.settings.difficulty === 'hard' ? 'hard' : 'normal',
+      log: (text, tone) => this.addLog(text, tone),
+      allocId: () => this.allocId(),
+      addEnemy: (e) => {
+        floor.enemies.push(e);
+        this.scheduler.add(e.id, this.state.time + 1);
+      },
+      occupiedSet: () => {
+        const occ = new Set<number>();
+        for (const h of this.getAliveHeroes()) occ.add(h.y * floor.width + h.x);
+        for (const e of floor.enemies) if (e.hp > 0) occ.add(e.y * floor.width + e.x);
+        return occ;
+      },
+      heroes: () => this.getAliveHeroes().filter((h) => !h.downed),
+    };
   }
 
   private barrelCtx(hero: CoopHero): BarrelCtx {

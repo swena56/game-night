@@ -516,6 +516,196 @@ export class DungeonAudio {
     osc.stop(now + 0.1);
   }
 
+  // ---------------------------------------------------------------- Phase 3: weapons, bodies, creatures
+
+  private tone(ctx: AudioContext, o: { type: OscillatorType; f0: number; f1?: number; at: number; dur: number; gain: number; out: AudioNode; attack?: number }): void {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = o.type;
+    osc.frequency.setValueAtTime(o.f0, o.at);
+    if (o.f1) osc.frequency.exponentialRampToValueAtTime(o.f1, o.at + o.dur);
+    g.gain.setValueAtTime(0.0001, o.at);
+    g.gain.linearRampToValueAtTime(o.gain, o.at + (o.attack ?? 0.004));
+    g.gain.exponentialRampToValueAtTime(0.0001, o.at + o.dur);
+    osc.connect(g).connect(o.out);
+    osc.start(o.at);
+    osc.stop(o.at + o.dur + 0.02);
+  }
+
+  /**
+   * The swing itself, by weapon: a thin blade hiss, a heavy low whump for axes and maces, a short pierce for stabs,
+   * a scrabble for claws and teeth, a breathy gather for spells, a string thrum for bows. `delay` lines it up with the
+   * on-screen strike.
+   */
+  public playSwing(move: string, pan = 0, delay = 0, level = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume * level;
+    const at = ctx.currentTime + Math.max(0, delay);
+    const out = this.panOut(ctx, pan);
+    switch (move) {
+      case 'smash':
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 520, sweepTo: 180, gain: 0.09 * v, dur: 0.2, attack: 0.05, at, out });
+        break;
+      case 'thrust':
+      case 'jab2':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 1800, sweepTo: 3200, q: 2, gain: 0.05 * v, dur: 0.08, attack: 0.012, at, out });
+        if (move === 'jab2') this.noiseBurst(ctx, { type: 'bandpass', freq: 1900, sweepTo: 3300, q: 2, gain: 0.04 * v, dur: 0.07, attack: 0.01, at: at + 0.09, out });
+        break;
+      case 'bite':
+        this.noiseBurst(ctx, { type: 'highpass', freq: 2400, gain: 0.04 * v, dur: 0.06, at, out });
+        this.noiseBurst(ctx, { type: 'highpass', freq: 2800, gain: 0.03 * v, dur: 0.05, at: at + 0.05, out });
+        break;
+      case 'cast':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 600, sweepTo: 2200, q: 3, gain: 0.045 * v, dur: 0.3, attack: 0.15, at, out });
+        this.tone(ctx, { type: 'sine', f0: 330, f1: 495, at, dur: 0.32, gain: 0.03 * v, attack: 0.14, out });
+        break;
+      case 'draw':
+        this.tone(ctx, { type: 'triangle', f0: 180, f1: 120, at, dur: 0.12, gain: 0.07 * v, out });
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2600, sweepTo: 1200, q: 1.5, gain: 0.04 * v, dur: 0.12, at, out });
+        break;
+      case 'flick':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 1400, sweepTo: 2800, q: 2.5, gain: 0.04 * v, dur: 0.1, attack: 0.02, at, out });
+        break;
+      default:
+        // sword arc / generic lunge: an airy blade hiss
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 1100, sweepTo: 2600, q: 1.6, gain: 0.055 * v, dur: 0.13, attack: 0.03, at, out });
+    }
+  }
+
+  /** What the blow struck: flesh thuds, bone cracks, stone knocks, metal rings, ooze squelches, spirits hiss, shells crunch; a shield clangs. */
+  public playImpact(material: string, crit = false, pan = 0, delay = 0, heavy = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume * (crit ? 1.25 : 1);
+    const at = ctx.currentTime + Math.max(0, delay);
+    const out = this.panOut(ctx, pan);
+    switch (material) {
+      case 'shield':
+        this.tone(ctx, { type: 'triangle', f0: 1240, f1: 1180, at, dur: 0.22, gain: 0.06 * v, out });
+        this.tone(ctx, { type: 'sine', f0: 1860, f1: 1800, at, dur: 0.16, gain: 0.035 * v, out });
+        this.noiseBurst(ctx, { type: 'highpass', freq: 3000, gain: 0.07 * v, dur: 0.05, at, out });
+        break;
+      case 'metal':
+        this.tone(ctx, { type: 'square', f0: 880, f1: 820, at, dur: 0.14, gain: 0.04 * v, out });
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 6, gain: 0.08 * v, dur: 0.1, at, out });
+        break;
+      case 'bone':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2200, q: 4, gain: 0.1 * v, dur: 0.05, at, out });
+        this.tone(ctx, { type: 'triangle', f0: 420, f1: 260, at, dur: 0.06, gain: 0.08 * v, out });
+        break;
+      case 'stone':
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 900, sweepTo: 300, gain: 0.14 * v, dur: 0.1, at, out });
+        this.tone(ctx, { type: 'triangle', f0: 160, f1: 90, at, dur: 0.09, gain: 0.1 * v, out });
+        break;
+      case 'ooze':
+        this.tone(ctx, { type: 'sine', f0: 140, f1: 320, at, dur: 0.12, gain: 0.1 * v, out });
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 700, gain: 0.07 * v, dur: 0.12, at, out });
+        break;
+      case 'spirit':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2600, sweepTo: 900, q: 3, gain: 0.07 * v, dur: 0.22, attack: 0.02, at, out });
+        this.tone(ctx, { type: 'sine', f0: 660, f1: 330, at, dur: 0.2, gain: 0.04 * v, out });
+        break;
+      case 'chitin':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 1600, q: 2.5, gain: 0.11 * v, dur: 0.06, at, out });
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2400, q: 3, gain: 0.07 * v, dur: 0.05, at: at + 0.03, out });
+        break;
+      default:
+        // flesh: a dull body thud
+        this.noiseBurst(ctx, { type: 'lowpass', freq: crit ? 1500 : 1000, sweepTo: 240, gain: (crit ? 0.2 : 0.14) * this.settings.sfxVolume, dur: crit ? 0.18 : 0.11, at, out });
+        this.tone(ctx, { type: 'triangle', f0: crit ? 190 : 150, f1: 55, at, dur: crit ? 0.15 : 0.1, gain: (crit ? 0.18 : 0.13) * this.settings.sfxVolume, out });
+    }
+    if (crit) this.tone(ctx, { type: 'sawtooth', f0: 300, f1: 70, at, dur: 0.14, gain: 0.08 * this.settings.sfxVolume, out });
+    if (crit || heavy) this.duck(0.4, 200);
+  }
+
+  private lastVoiceAt = 0;
+
+  /** A short creature voice as it attacks (rate-limited so a pack doesn't become a choir). */
+  public playCreature(kind: string, pan = 0, delay = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    if (ctx.currentTime - this.lastVoiceAt < 0.6) return;
+    this.lastVoiceAt = ctx.currentTime;
+    const v = this.settings.sfxVolume * 0.8;
+    const at = ctx.currentTime + Math.max(0, delay);
+    const out = this.panOut(ctx, pan);
+    const voice = /rat|bat|swarm/.test(kind)
+      ? 'squeak'
+      : /crab|scorpio|spinner|silt/.test(kind)
+        ? 'click'
+        : /skeleton|ghoul/.test(kind)
+          ? 'rattle'
+          : /golem|colossus|automaton|bulwark|ward/.test(kind)
+            ? 'grind'
+            : /phantom|shade|eye|vaelor|succubus|herald|warden/.test(kind)
+              ? 'whisper'
+              : /slime|mire/.test(kind)
+                ? 'gurgle'
+                : 'growl';
+    switch (voice) {
+      case 'squeak':
+        this.tone(ctx, { type: 'triangle', f0: 1700 + Math.random() * 400, f1: 2400, at, dur: 0.07, gain: 0.035 * v, out });
+        break;
+      case 'click':
+        for (let i = 0; i < 3; i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 3000, q: 8, gain: 0.05 * v, dur: 0.02, at: at + i * 0.035, out });
+        break;
+      case 'rattle':
+        for (let i = 0; i < 4; i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 1800 + i * 150, q: 5, gain: 0.04 * v, dur: 0.025, at: at + i * 0.03, out });
+        break;
+      case 'grind':
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 400, gain: 0.07 * v, dur: 0.25, attack: 0.05, at, out });
+        this.tone(ctx, { type: 'sawtooth', f0: 55, f1: 48, at, dur: 0.25, gain: 0.03 * v, attack: 0.05, out });
+        break;
+      case 'whisper':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2200, sweepTo: 1300, q: 4, gain: 0.04 * v, dur: 0.3, attack: 0.08, at, out });
+        break;
+      case 'gurgle':
+        this.tone(ctx, { type: 'sine', f0: 110, f1: 210, at, dur: 0.14, gain: 0.06 * v, out });
+        this.tone(ctx, { type: 'sine', f0: 130, f1: 240, at: at + 0.1, dur: 0.1, gain: 0.04 * v, out });
+        break;
+      default: {
+        // a throaty growl: a low saw through a closing filter
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(700, at);
+        f.frequency.exponentialRampToValueAtTime(260, at + 0.22);
+        f.connect(out);
+        this.tone(ctx, { type: 'sawtooth', f0: 92 + Math.random() * 20, f1: 70, at, dur: 0.22, gain: 0.05 * v, attack: 0.03, out: f });
+      }
+    }
+  }
+
+  /** Quaffing / eating: a glug or a crunch, so using an item is heard as well as seen. */
+  public playConsume(kind: 'drink' | 'eat' | 'read', pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    const at = ctx.currentTime;
+    const out = this.panOut(ctx, pan);
+    if (kind === 'drink') {
+      for (let i = 0; i < 3; i++) this.tone(ctx, { type: 'sine', f0: 240 + i * 30, f1: 420 + i * 40, at: at + i * 0.11, dur: 0.08, gain: 0.06 * v, out });
+    } else if (kind === 'eat') {
+      for (let i = 0; i < 3; i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 1400 + Math.random() * 600, q: 2, gain: 0.07 * v, dur: 0.05, at: at + i * 0.13, out });
+    } else {
+      this.noiseBurst(ctx, { type: 'highpass', freq: 3600, sweepTo: 1800, gain: 0.04 * v, dur: 0.25, attack: 0.05, at, out });
+      this.tone(ctx, { type: 'sine', f0: 523, f1: 784, at: at + 0.12, dur: 0.3, gain: 0.04 * v, attack: 0.05, out });
+    }
+  }
+
+  /** Phase 4: a sconce catching: a soft whoomp of air and a crackle as the old wood takes. */
+  public playIgnite(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    const at = ctx.currentTime;
+    const out = this.panOut(ctx, pan);
+    this.noiseBurst(ctx, { type: 'lowpass', freq: 900, sweepTo: 2400, gain: 0.09 * v, dur: 0.32, attack: 0.04, at, out });
+    for (let i = 0; i < 4; i++) {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2600 + Math.random() * 1800, q: 3, gain: 0.035 * v, dur: 0.03, at: at + 0.18 + i * (0.06 + Math.random() * 0.05), out });
+    }
+  }
+
   public playDoor(pan = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;

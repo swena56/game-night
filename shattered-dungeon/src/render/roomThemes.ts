@@ -100,6 +100,18 @@ const SPECIAL: Partial<Record<RoomRect['kind'], RoomTheme>> = {
   elite_sanctum: 'shrine',
 };
 
+/** Phase 4 room archetypes → the dressing that sells them (grand halls and caverns keep the regional mix). */
+const FEATURE_THEME: Partial<Record<NonNullable<RoomRect['feature']>, RoomTheme>> = {
+  collapsed: 'collapsed',
+  armory: 'guardpost',
+  nest: 'storage',
+  ritual: 'shrine',
+  sanctuary: 'shrine',
+  crypt: 'burial',
+  cells: 'cells',
+  flooded: 'flooded',
+};
+
 const THEMED_KINDS = new Set<RoomRect['kind']>(['standard', 'trap', 'statue', 'timed_arena', 'cursed_vault']);
 
 /** The theme of every room on the floor (room id → theme). Deterministic for a floor seed. */
@@ -111,6 +123,12 @@ export function assignRoomThemes(floor: DungeonFloor): Map<number, RoomTheme> {
     const fixed = SPECIAL[r.kind];
     if (fixed) {
       out.set(r.id, fixed);
+      continue;
+    }
+    // phase 4 archetypes dress themselves to match what they are
+    const byFeature = r.feature ? FEATURE_THEME[r.feature] : undefined;
+    if (byFeature) {
+      out.set(r.id, byFeature);
       continue;
     }
     if (!THEMED_KINDS.has(r.kind)) {

@@ -427,6 +427,54 @@ function findNearestAdjacentTile(
   return best ? { x: best.x, y: best.y } : null;
 }
 
+const BOT_FOOD = ['ration', 'trail_jerky', 'pasty', 'mystery_meat'];
+
+/**
+ * Phase 4: the nearest thing worth bumping that the bot has actually seen: a cold sconce whose front tile is explored,
+ * or the wounded explorer once the bot carries two or more food items (it keeps one for itself). Bots never read
+ * hidden state: no secret doors, no ambush flags.
+ */
+function findDelveInteraction(
+  floor: DungeonFloor,
+  hero: CoopHero,
+  blacklist: Set<string>,
+  claimed: Set<string>,
+  maxDist: number
+): { x: number; y: number; standX: number; standY: number; key: string; label: string } | null {
+  let best: { x: number; y: number; standX: number; standY: number; key: string; label: string; d: number } | null = null;
+  for (const s of floor.sconces ?? []) {
+    if (s.lit) continue;
+    const key = `sconce:${s.x},${s.y}`;
+    if (blacklist.has(key) || claimed.has(key)) continue;
+    if (!getTile(floor, s.fx, s.fy)?.explored) continue;
+    const d = chebyshev(hero.x, hero.y, s.fx, s.fy);
+    if (d > maxDist) continue;
+    if (!best || d < best.d) best = { x: s.x, y: s.y, standX: s.fx, standY: s.fy, key, label: 'Relight sconce', d };
+  }
+  const ex = floor.explorer;
+  const food = hero.inventory.filter((i) => BOT_FOOD.includes(i.templateId)).reduce((n, i) => n + i.quantity, 0);
+  if (ex && ex.state === 'waiting' && food >= 2 && getTile(floor, ex.x, ex.y)?.explored) {
+    const key = `explorer:${ex.x},${ex.y}`;
+    if (!blacklist.has(key) && !claimed.has(key)) {
+      const d = chebyshev(hero.x, hero.y, ex.x, ex.y);
+      if (d <= maxDist) {
+        // stand on any open neighbour; the one nearest the bot
+        let stand: { x: number; y: number } | null = null;
+        for (const dir of DIRS_8) {
+          const nx = ex.x + dir.dx;
+          const ny = ex.y + dir.dy;
+          const c = getTile(floor, nx, ny);
+          if (!c || !c.explored || !isPassable(c.type, false)) continue;
+          if (!stand || chebyshev(hero.x, hero.y, nx, ny) < chebyshev(hero.x, hero.y, stand.x, stand.y)) stand = { x: nx, y: ny };
+        }
+        if (d === 1) stand = { x: hero.x, y: hero.y };
+        if (stand && (!best || d < best.d)) best = { x: ex.x, y: ex.y, standX: stand.x, standY: stand.y, key, label: 'Help the explorer', d };
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * BFS over explored passable tiles to find the nearest exploration frontier, chest, locked door, or loot.
  * Strictly respects fog of war: only expands through explored tiles!
@@ -1534,11 +1582,52 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
     }
   }
 
+  // 10c2. Phase 4 clues a person could see: relight a cold sconce in view-range, help the explorer with spare food
+  if (state.turnMode === 'exploration') {
+    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? 6 : 9);
+    if (interact) {
+      const { x, y, standX, standY, key, label } = interact;
+      if (hero.x === standX && hero.y === standY) {
+        claimedTargets.add(key);
+        return finalize(bs, {
+          command: { type: 'move', dx: x - hero.x, dy: y - hero.y },
+          label: `Bot: ${label}`,
+          mode: 'loot',
+          objective: { kind: 'interact', x, y, label },
+          destination: { x: standX, y: standY },
+          targetX: x,
+          targetY: y,
+          reason: `${label} at (${x},${y})`,
+        });
+      }
+      const step = computeBotPathStep(state, floor, hero, standX, standY, {
+        allowGoalOccupied: false,
+        reservedTiles: ctx.reservedTiles,
+        allowSwapWithAlly: true,
+      });
+      if (step) {
+        claimedTargets.add(key);
+        return finalize(bs, {
+          command: { type: 'move', dx: step.dx, dy: step.dy },
+          label: `Bot: ${label}`,
+          mode: 'loot',
+          objective: { kind: 'interact', x, y, label },
+          destination: { x: standX, y: standY },
+          targetX: hero.x + step.dx,
+          targetY: hero.y + step.dy,
+          reason: `Heading to: ${label} at (${x},${y})`,
+        });
+      }
+    }
+  }
+
   // 10d. Open nearby explored unopened chests
   if (state.turnMode === 'exploration' && scan.chests.length > 0) {
     const maxChestDist = leader ? 10 : 40;
     for (const ch of scan.chests) {
       if (ch.dist > maxChestDist) break;
+      // a hexed chest (its runes are plain to see) is only worth it at good health
+      if (floor.chests.some((c) => c.cursed && c.x === ch.x && c.y === ch.y) && hero.hp < hero.maxHp * 0.7) continue;
       const d = chebyshev(hero.x, hero.y, ch.x, ch.y);
       if (d === 1) {
         claimedTargets.add(`chest:${ch.x},${ch.y}`);

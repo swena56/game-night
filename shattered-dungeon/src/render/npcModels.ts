@@ -467,3 +467,30 @@ export function createPrisonerFigure(): THREE.Group {
   root.userData.idle = false; // shackled: he does not turn to follow you
   return root;
 }
+
+/** Wounded explorer (phase 4): slumped against a pack, a bloody bandage round the thigh, a guttering lamp beside them. */
+export function createWoundedExplorerFigure(): THREE.Group {
+  const body = new THREE.Group();
+  const cloth = m('explorer_cloth', 0x5b6b4e, 0.92);
+  const leather = m('explorer_leather', 0x6b4a2e, 0.85);
+  const skin = m('explorer_skin', 0xc8a283, 0.8);
+  const bandage = m('explorer_bandage', 0xb94a48, 0.9);
+  // sitting: legs out in front, one knee drawn up
+  body.add(limb(cloth, [0.08, 0.05, 0.0], [0.09, 0.05, 0.3], 0.05, 0.045), limb(cloth, [-0.08, 0.05, 0.0], [-0.06, 0.2, 0.16], 0.05, 0.045));
+  body.add(limb(cloth, [-0.06, 0.2, 0.16], [-0.06, 0.04, 0.3], 0.045, 0.04));
+  body.add(part(new SmoothTorus(0.052, 0.018, 6, 12), bandage, [0.085, 0.05, 0.16], [0, 0, Math.PI / 2]));
+  // torso leaning back on a pack
+  body.add(part(robe([[0.13, 0.04], [0.13, 0.16], [0.11, 0.32], [0.05, 0.38]], 6, 0.02, 16), leather, [0, 0, -0.04], [-0.3, 0, 0]));
+  body.add(part(new BevelBox(0.26, 0.22, 0.14), m('explorer_pack', 0x4a3a28, 0.9), [0, 0.16, -0.2], [-0.2, 0, 0]));
+  body.add(part(new SmoothSphere(0.075, 14, 10), skin, [0, 0.44, -0.1], undefined, [0.92, 1.05, 0.96]));
+  body.add(part(new SmoothSphere(0.08, 12, 8), m('explorer_hood', 0x3f4a37, 0.95), [0, 0.47, -0.12], undefined, [1.1, 0.9, 1.1]));
+  // one arm pressed to the wound, one resting
+  body.add(limb(skin, [0.11, 0.32, -0.02], [0.09, 0.12, 0.14], 0.03, 0.026), limb(skin, [-0.11, 0.32, -0.02], [-0.2, 0.08, 0.06], 0.03, 0.026));
+  // a lamp on the floor beside them
+  const lampMetal = m('explorer_lamp', 0x8a6d3b, 0.5, 0.6);
+  body.add(part(new SmoothCylinder(0.04, 0.05, 0.1, 8), lampMetal, [0.28, 0.05, 0.08]));
+  body.add(part(new SmoothSphere(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc46b }), [0.28, 0.12, 0.08]));
+  const root = finish('explorer', { body, headY: 0.44, handR: [0, 0, 0], handL: [0, 0, 0] }, [], 0.5);
+  root.userData.idle = false;
+  return root;
+}

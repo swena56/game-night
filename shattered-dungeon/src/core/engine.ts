@@ -57,6 +57,8 @@ import {
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
 import { ALL_RINGS, ALL_WANDS, generateFloor, isBossDepth } from './dungeon';
+import { TRADEOFF_PREFIX } from './variety';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
@@ -880,6 +882,35 @@ export class GameEngine {
       return true;
     }
 
+    // 4c. Phase 4: a cold sconce on the wall -> relight it; the wounded explorer -> hear them out / help them
+    const sconce = floor.sconces?.find((s) => !s.lit && s.x === nx && s.y === ny);
+    if (sconce) {
+      lightSconce(this.delveCtx(), sconce, 'You');
+      this.finishHeroAction(1);
+      return true;
+    }
+    const explorer = explorerAt(floor, nx, ny);
+    if (explorer) {
+      bumpExplorer(
+        {
+          ...this.delveCtx(),
+          hero,
+          heroName: 'You',
+          takeOne: (ids) => {
+            const it = ids.map((id) => hero.inventory.find((i) => i.templateId === id)).find(Boolean);
+            if (!it) return null;
+            const name = this.getDisplayName(it);
+            this.consumeInventoryItem(it.id, 1);
+            return name;
+          },
+          giveItem: (i) => this.addItemToInventory(i),
+        },
+        explorer
+      );
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // 4. Chest on target tile -> open it (or trigger Mimic ambush!)
     const chest = floor.chests.find((c) => !c.opened && c.x === nx && c.y === ny);
     if (chest) {
@@ -916,6 +947,7 @@ export class GameEngine {
       chest.items = [];
       this.events.emit({ type: 'chest_opened', x: nx, y: ny });
       this.addLog('You pry open the treasure chest!', 'loot');
+      afterChestOpened(this.delveCtx(), chest, hero, 'you');
       this.finishHeroAction(1);
       return true;
     }
@@ -1125,6 +1157,7 @@ export class GameEngine {
     }
 
     this.passiveSpot();
+    afterHeroStep(this.delveCtx());
     this.finishHeroAction(getHeroMoveDelay(hero));
     return true;
   }
@@ -1136,7 +1169,7 @@ export class GameEngine {
   public static refreshSavedNames(state: GameState): void {
     const fix = (it: Item | null | undefined) => {
       const tpl = it && ITEM_TEMPLATES[it.templateId];
-      if (it && tpl) it.name = tpl.name;
+      if (it && tpl) it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
     };
     const hero = state.hero;
     hero.inventory.forEach(fix);
@@ -1365,6 +1398,9 @@ export class GameEngine {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
     if (!cell || !cell.explored) return null;
+
+    const delveInfo = describeDelveTile(floor, x, y);
+    if (delveInfo && !(cell.visible && this.getEnemyAt(x, y))) return delveInfo;
 
     if (cell.visible) {
       const enemy = this.getEnemyAt(x, y);
@@ -2408,6 +2444,30 @@ export class GameEngine {
     if (!ok) return false;
     this.finishHeroAction(1);
     return true;
+  }
+
+  /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
+  private delveCtx(): DelveCtx {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    return {
+      floor,
+      rng: this.rng,
+      events: this.events,
+      difficulty: this.state.config.difficulty,
+      log: (text, tone) => this.addLog(text, tone),
+      allocId: () => this.allocId(),
+      addEnemy: (e) => {
+        floor.enemies.push(e);
+        this.scheduler.add(e.id, this.state.time + 1);
+      },
+      occupiedSet: () => {
+        const occ = new Set<number>([hero.y * floor.width + hero.x]);
+        for (const e of floor.enemies) if (e.hp > 0) occ.add(e.y * floor.width + e.x);
+        return occ;
+      },
+      heroes: () => (this.state.status === 'playing' ? [hero] : []),
+    };
   }
 
   /** Context for the shared barrel code (core/actions/barrels.ts, polish plan phase 5). */

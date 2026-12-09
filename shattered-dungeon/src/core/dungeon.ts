@@ -44,6 +44,16 @@ export const ALL_WANDS = [
 ] as const;
 import { SeededRNG } from './rng';
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META, rollChampionReward } from './content';
+import {
+  addRewardAlcoves,
+  addSecretShortcuts,
+  assignFeatures,
+  carveCavern,
+  planGrandHall,
+  populateVariety,
+  varietyRng,
+  type Alcove,
+} from './variety';
 
 export interface FloorValidationResult {
   valid: boolean;
@@ -113,7 +123,7 @@ export function generateFloor(
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -401,10 +411,13 @@ function generateStandardFloor(
   difficulty: 'normal' | 'hard',
   allocId: () => string,
   perilous = false,
-  partySize = 1
+  partySize = 1,
+  floorSeed = 0
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
+  // Phase 4 variety layer: its own random stream, so the base layout's stream is untouched
+  const vrng = varietyRng(floorSeed);
   // Configurable generation profile by party size, region, and depth
   const clampedParty = Math.max(1, Math.min(4, partySize));
   const baseSizeByRegion: Record<typeof region, number> = {
@@ -432,6 +445,8 @@ function generateStandardFloor(
 
   const minRoomDim = region === 'metropolis' || clampedParty >= 2 ? 5 : 4;
   const maxRoomDim = clampedParty >= 3 ? 10 : region === 'metropolis' ? 9 : region === 'caves' ? 9 : 8;
+  // Phase 4: a large central chamber, offered right after the entrance room is placed
+  const hallPlan = planGrandHall(vrng, region, width, height, clampedParty);
 
   // Iron Gaol: bias rooms into structured cell blocks flanking a central spine
   for (let tries = 0; tries < 440 && rooms.length < targetRooms; tries++) {
@@ -453,6 +468,10 @@ function generateStandardFloor(
     };
     if (rooms.every((r) => !roomsOverlap(r, cand, 2))) {
       rooms.push(cand);
+      if (rooms.length === 1 && hallPlan) {
+        const hall: RoomRect = { id: 1, ...hallPlan, kind: 'standard', feature: 'grand_hall' };
+        if (!roomsOverlap(rooms[0], hall, 2)) rooms.push(hall);
+      }
     }
   }
 
@@ -474,7 +493,7 @@ function generateStandardFloor(
   // Pick special rooms among remaining rooms
   const freeIndices = rooms
     .map((_, i) => i)
-    .filter((i) => i !== 0 && i !== exitIdx);
+    .filter((i) => i !== 0 && i !== exitIdx && rooms[i].feature !== 'grand_hall');
   rng.shuffle(freeIndices);
 
   let lockedRoomId: number | null = null;
@@ -528,8 +547,20 @@ function generateStandardFloor(
     }
   }
 
+  // Phase 4 room archetypes (cavern, collapsed, armory, nest, ritual, sanctuary, crypt, cells, flooded) + dark rooms
+  assignFeatures(vrng, region, rooms, depth, clampedParty);
+  const grid = { tiles, width, height };
+
   // Carve rooms with varied architectural shapes (octagonal, cross, T-shaped, L-shaped, cavern)
   for (const r of rooms) {
+    if (r.feature === 'cavern') {
+      carveCavern(grid, vrng, r);
+      continue;
+    }
+    if (r.feature === 'grand_hall') {
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) setTile(tiles, width, x, y, TileType.Floor, r.id);
+      continue;
+    }
     const shapeRoll = r.kind === 'standard' && r.w >= 5 && r.h >= 5 ? rng.next() : 1;
     const isOctagon = shapeRoll < 0.24 || (region === 'caves' && r.kind === 'standard' && r.w >= 5 && r.h >= 5);
     const isCross = !isOctagon && shapeRoll < 0.38 && r.w >= 6 && r.h >= 6;
@@ -570,7 +601,7 @@ function generateStandardFloor(
   // Crystal Warren: subtle organic cellular-automata cavern wall erosion on standard rooms (#2576)
   if (region === 'caves') {
     for (const r of rooms) {
-      if (r.kind !== 'standard') continue;
+      if (r.kind !== 'standard' || r.feature) continue;
       for (let y = Math.max(2, r.y - 1); y <= Math.min(height - 3, r.y + r.h); y++) {
         for (let x = Math.max(2, r.x - 1); x <= Math.min(width - 3, r.x + r.w); x++) {
           if (tiles[y * width + x].type !== TileType.Wall) continue;
@@ -809,6 +840,10 @@ function generateStandardFloor(
     }
   }
 
+  // Phase 4: hidden passages that close loops, and optional dead ends with a stash
+  addSecretShortcuts(grid, vrng, rooms, region);
+  const alcoves: Alcove[] = addRewardAlcoves(grid, vrng, rooms, region);
+
   // Environmental decoration: Sewer water pools, moss/grass, garden, alchemy pot, traps, chasms
   const chests: Chest[] = [];
   const groundItems: GroundItem[] = [];
@@ -1011,7 +1046,7 @@ function generateStandardFloor(
           }
         }
       }
-    } else if (r.kind === 'standard') {
+    } else if (r.kind === 'standard' && (!r.feature || r.feature === 'cavern' || r.feature === 'collapsed' || r.feature === 'flooded')) {
       // Region-specific liquid pools (Water in Sunken Cisterns/Crystal Warren, Lava in Ashen Sanctum)
       const liquidTile = region === 'halls' ? TileType.Lava : TileType.Water;
       if (rng.chance(region === 'sewers' || region === 'halls' ? 0.6 : 0.35)) {
@@ -1305,6 +1340,7 @@ function generateStandardFloor(
   for (let q = 0; q < Math.min(landing ? 3 : 2, quietCandidates.length); q++) {
     quietRoomIds.add(quietCandidates[q]);
   }
+  for (const r of rooms) if (r.feature === 'sanctuary') quietRoomIds.add(r.id);
   const enemies: Enemy[] = [];
   const usedCoords = new Set<string>([`${entrance.x},${entrance.y}`]);
 
@@ -1616,6 +1652,31 @@ function generateStandardFloor(
     }
   }
 
+  // Phase 4: archetype contents, sconces, dark rooms, alcove stashes and encounters
+  const variety = populateVariety({
+    tiles,
+    width,
+    height,
+    vrng,
+    region,
+    depth,
+    partySize: clampedParty,
+    difficulty,
+    rooms,
+    entrance,
+    exit,
+    enemies,
+    groundItems,
+    chests,
+    shrines,
+    torches,
+    quietRoomIds,
+    usedCoords,
+    alcoves,
+    allocId,
+    table,
+  });
+
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
   const challengeRooms: ChallengeRoomData[] = [];
   const puzzles: PuzzleData[] = [];
@@ -1760,6 +1821,12 @@ function generateStandardFloor(
     }
   }
 
+  // A puzzle block or gate set down on a foe's tile would leave it stuck inside the stone: drop such foes
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const t = tiles[enemies[i].y * width + enemies[i].x].type;
+    if (!enemies[i].isBoss && (t === TileType.PushBlock || t === TileType.VaultGate || t === TileType.Wall || t === TileType.Statue)) enemies.splice(i, 1);
+  }
+
   // Seal every optional challenge room's doorways so the bargain is shown before entry (risk-and-reward rooms)
   for (const ch of challengeRooms) {
     const room = rooms.find((rr) => rr.id === ch.roomId);
@@ -1790,6 +1857,10 @@ function generateStandardFloor(
     bossDefeated: false,
     bossAwakened: false,
     torches,
+    sconces: variety.sconces,
+    explorer: variety.explorer,
+    ambushes: variety.ambushes,
+    rituals: variety.rituals,
     seed: 0,
   };
 }
@@ -1820,6 +1891,8 @@ function addPerilousStairs(floor: DungeonFloor, floorSeed: number, maxDepth: num
   );
   const spots: { x: number; y: number }[] = [];
   for (const r of floor.rooms) {
+    // never inside a vault or sealed challenge room: the way down must not wait on a key, a puzzle or a bargain
+    if (r.kind !== 'standard' && r.kind !== 'exit' && r.kind !== 'library' && r.kind !== 'statue' && r.kind !== 'garden') continue;
     // interior tiles only, so the stairs never block a doorway
     for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
       for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
@@ -1911,13 +1984,20 @@ export function sealChallengeRoom(
   if (ring.length === 0) return false;
   const blocked = new Set(ring);
   const inRoom = (x: number, y: number) => x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
-  const reach = new Set(
-    collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, true, blocked).map((p) => p.y * width + p.x)
-  );
-  const before = new Set(
-    collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, true).map((p) => p.y * width + p.x)
-  );
-  const lost = (x: number, y: number) => !inRoom(x, y) && !blocked.has(y * width + x) && before.has(y * width + x) && !reach.has(y * width + x);
+  // routes through an unfound secret door don't count: a seal across the only open corridor left the bargain (or a
+  // search) as the only way on, and the balance bot starved on floor 2 searching for it
+  // (and with secrets found, nothing behind one may be cut off either)
+  const set = (open: boolean, block?: Set<number>) =>
+    new Set(collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, open, block).map((p) => p.y * width + p.x));
+  const before = set(false);
+  const reach = set(false, blocked);
+  const beforeAll = set(true);
+  const reachAll = set(true, blocked);
+  const lost = (x: number, y: number) => {
+    if (inRoom(x, y) || blocked.has(y * width + x)) return false;
+    const i = y * width + x;
+    return (before.has(i) && !reach.has(i)) || (beforeAll.has(i) && !reachAll.has(i));
+  };
   if (lost(f.exit.x, f.exit.y)) return false;
   for (const r of f.rooms) {
     if (r.id === room.id) continue;
@@ -1994,6 +2074,24 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
     );
     if (!flameReachable) {
       return { valid: false, reason: 'Barricade vault present but Potion of Liquid Flame is not reachable' };
+    }
+  }
+
+  // Phase 4: everything a hero can interact with must be reachable (secret doors count as found)
+  {
+    const all = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, true).map((p) => p.y * width + p.x));
+    for (const s of floor.sconces ?? []) {
+      if (!all.has(s.fy * width + s.fx)) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
+    }
+    if (floor.explorer && !all.has(floor.explorer.y * width + floor.explorer.x)) return { valid: false, reason: 'Explorer unreachable' };
+    for (const r of floor.rituals ?? []) {
+      if (!all.has(r.y * width + r.x)) return { valid: false, reason: 'Ritual altar unreachable' };
+    }
+    for (const c of floor.chests) {
+      const rid = tiles[c.y * width + c.x].roomId;
+      const kind = rid >= 0 ? floor.rooms[rid]?.kind : 'standard';
+      if (kind !== 'standard' && kind !== 'exit') continue; // vault chests have their own puzzle checks
+      if (!all.has(c.y * width + c.x)) return { valid: false, reason: `Chest at ${c.x},${c.y} unreachable` };
     }
   }
 

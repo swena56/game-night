@@ -24,12 +24,31 @@ export interface ShrineCtx {
   addEnemy: (e: Enemy) => void;
   /** Tiles nobody stands on (for the Fate ambush). */
   occupiedSet: () => Set<number>;
+  /** Sanctuary spring (phase 4): everyone within this many tiles drinks too (co-op: the party; solo: just the hero). */
+  partyNear?: (x: number, y: number, r: number) => Hero[];
 }
 
 /** Try the trade. Returns false (with a log line) when the hero can't pay; true when it happened (spend the turn). */
 export function activateShrine(ctx: ShrineCtx, shrine: ShrineData): boolean {
   const { hero } = ctx;
   if (shrine.used) return false;
+  if (shrine.kind === 'spring') {
+    shrine.used = true;
+    const drinkers = ctx.partyNear?.(shrine.x, shrine.y, 3) ?? [hero];
+    for (const h of drinkers) {
+      const amount = Math.max(1, Math.min(h.maxHp - h.hp, Math.round(h.maxHp * 0.4)));
+      h.hp = Math.min(h.maxHp, h.hp + amount);
+      h.statuses = h.statuses.filter((st) => st.kind !== 'poison' && st.kind !== 'corrosion');
+      ctx.events.emit({ type: 'heal', targetId: h.id, amount, x: h.x, y: h.y });
+    }
+    ctx.log(
+      drinkers.length > 1
+        ? `⛲ ${drinkers.length} of you drink from the Sanctuary Spring and feel whole again. The basin runs dry.`
+        : '⛲ You drink from the Sanctuary Spring and feel whole again. The basin runs dry.',
+      'positive'
+    );
+    return true;
+  }
   if (shrine.kind === 'blood') {
     const hpCost = Math.max(4, Math.round(hero.maxHp * 0.25));
     if (hero.hp <= hpCost) {

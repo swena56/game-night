@@ -97,6 +97,7 @@ export interface BotObjective {
     | 'hazard_escape'
     | 'yield'
     | 'search'
+    | 'interact'
     | 'wait';
   x?: number;
   y?: number;

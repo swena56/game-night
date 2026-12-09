@@ -43,7 +43,10 @@ export function findPath(
   const levitating = opts.levitating ?? false;
   const avoidHazards = opts.avoidHazards ?? true;
   const allowGoalOccupied = opts.allowGoalOccupied ?? true;
-  const occupied = opts.occupied ?? new Set<number>();
+  const occupied = new Set<number>(opts.occupied ?? []);
+  // the phase 4 wounded explorer sits on their tile: walk round them (bumping them is how you talk to them)
+  const ex = floor.explorer;
+  if (ex && ex.state === 'waiting' && !(ex.x === goalX && ex.y === goalY)) occupied.add(ex.y * floor.width + ex.x);
   const softOccupied = opts.softOccupied;
   const exploredOnly = opts.exploredOnly ?? false;
 

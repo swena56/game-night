@@ -7,6 +7,8 @@ import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatu
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { createEnemyFromTemplate, getEnemyAIRole } from './content';
+import { LIGHT_SHY } from './variety';
+import { litTiles } from './actions/delve';
 
 export interface EnemyTurnResult {
   timeSpent: number;
@@ -364,6 +366,11 @@ export function runEnemyTurn(
   // Corrupted allies & Arcane Wards run dedicated ally AI (never attack hero!)
   if (enemy.isAlly) {
     return runAllyTurn(enemy, floor, hero, rng, events, cb);
+  }
+
+  // Phase 4 ambushers lie still until the ambush springs (actions/delve.ts afterHeroStep) or something wakes them
+  if (enemy.ambushRoom !== undefined && enemy.aiState === 'sleeping') {
+    return { timeSpent: 1 };
   }
 
   // Boss safe recovery window after big charged attacks
@@ -811,10 +818,35 @@ export function runEnemyTurn(
     }
   }
 
+  // Phase 4 patrols walk their loop of rooms; guardians drift back to their post
+  if (enemy.aiState === 'wandering') {
+    const goal = wanderGoal(enemy);
+    if (goal) {
+      const occupied = buildOccupiedSet(floor, hero, enemy.id);
+      // reuse the walk planned last turn while its next tile is still open (a full search every turn was costly)
+      const cached = patrolPaths.get(enemy);
+      let path = cached && cached.gx === goal.x && cached.gy === goal.y ? cached.path : [];
+      if (path.length && Math.max(Math.abs(path[0].x - enemy.x), Math.abs(path[0].y - enemy.y)) !== 1) path = [];
+      const nextOpen = (p: { x: number; y: number }) => {
+        const c = getTile(floor, p.x, p.y);
+        return Boolean(c && isPassable(c.type, false) && c.fire <= 0 && !occupied.has(p.y * floor.width + p.x));
+      };
+      if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true });
+      if (path.length > 0 && nextOpen(path[0])) {
+        patrolPaths.set(enemy, { gx: goal.x, gy: goal.y, path: path.slice(1) });
+        return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+      }
+      patrolPaths.delete(enemy);
+      if (enemy.patrol?.length) enemy.patrolIdx = ((enemy.patrolIdx ?? 0) + 1) % enemy.patrol.length; // blocked: next leg
+      return { timeSpent: 1 };
+    }
+  }
+
   // Wandering: occasional random step
   if (rng.chance(0.55)) {
     const occupied = buildOccupiedSet(floor, hero, enemy.id);
     const dirs = rng.shuffle([...DIRS_8]);
+    const shy = LIGHT_SHY.has(enemy.kind) && floor.sconces?.some((s) => s.lit) ? litTiles(floor) : null;
     for (const d of dirs) {
       const nx = enemy.x + d.dx;
       const ny = enemy.y + d.dy;
@@ -822,6 +854,10 @@ export function runEnemyTurn(
       if (!cell || !isPassable(cell.type, false)) continue;
       if (cell.type === TileType.TrapRevealed || cell.fire > 0) continue;
       if (occupied.has(ny * floor.width + nx)) continue;
+      // light-shy creatures keep to the dark
+      if (shy?.has(ny * floor.width + nx)) continue;
+      // guardians never wander more than 3 tiles from their post
+      if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(nx, ny, enemy.guardX, enemy.guardY) > 3) continue;
       return stepEnemy(enemy, nx, ny, floor, hero, rng, events, cb);
     }
   }
@@ -1130,9 +1166,33 @@ function runPositionalRole(
   }
 }
 
+/** Planned patrol walks, kept between turns (not saved: a reload simply plans again). */
+const patrolPaths = new WeakMap<Enemy, { gx: number; gy: number; path: { x: number; y: number }[] }>();
+
+/**
+ * Where a wandering phase 4 patroller or guardian is heading: the next waypoint of its loop (advanced on arrival),
+ * or its post when it has strayed more than 3 tiles. Null for ordinary wanderers.
+ */
+function wanderGoal(enemy: Enemy): { x: number; y: number } | null {
+  if (enemy.patrol && enemy.patrol.length >= 2) {
+    let i = (enemy.patrolIdx ?? 0) % enemy.patrol.length;
+    if (chebyshev(enemy.x, enemy.y, enemy.patrol[i].x, enemy.patrol[i].y) <= 1) {
+      i = (i + 1) % enemy.patrol.length;
+      enemy.patrolIdx = i;
+    }
+    return enemy.patrol[i];
+  }
+  if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(enemy.x, enemy.y, enemy.guardX, enemy.guardY) > 3) {
+    return { x: enemy.guardX, y: enemy.guardY };
+  }
+  return null;
+}
+
 function buildOccupiedSet(floor: DungeonFloor, hero: Hero, ignoreId: string): Set<number> {
   const set = new Set<number>();
   set.add(hero.y * floor.width + hero.x);
+  const ex = floor.explorer;
+  if (ex && ex.state === 'waiting') set.add(ex.y * floor.width + ex.x);
   for (const e of floor.enemies) {
     if (e.id !== ignoreId && e.hp > 0) {
       set.add(e.y * floor.width + e.x);

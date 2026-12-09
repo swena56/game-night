@@ -204,6 +204,8 @@ export interface Item {
   loreId?: string;
   /** Fetch-quest keepsake: the quest it belongs to (polish plan phase 4). */
   questId?: string;
+  /** Phase 4 tradeoff variant (stats already applied; the name carries the prefix). */
+  tradeoff?: 'brutal' | 'balanced' | 'quick' | 'heavy' | 'light';
 }
 
 export type EnemyKind =
@@ -354,6 +356,14 @@ export interface Enemy {
   struckLast?: boolean;
   /** Shard Caller minions: the caller's id (they crumble when it dies). */
   summonerId?: string;
+  /** Phase 4 encounters: a patrol route (room centres walked in a loop) and the waypoint it is heading for. */
+  patrol?: { x: number; y: number }[];
+  patrolIdx?: number;
+  /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting. */
+  guardX?: number;
+  guardY?: number;
+  /** Phase 4: lying in wait in this room; the whole group springs when a hero walks in. */
+  ambushRoom?: number;
   color: string;
   accentColor: string;
   scale: number;
@@ -374,6 +384,10 @@ export interface Chest {
   locked: boolean;
   isMimic?: boolean;
   items: Item[];
+  /** Phase 4: a hexed chest — richer loot, but opening it calls up a guardian and saps the opener. */
+  cursed?: boolean;
+  /** Phase 4: the sleeping guardian beside it, woken when the lid creaks open. */
+  guardId?: string;
 }
 
 export interface ShopItem {
@@ -385,7 +399,7 @@ export interface ShopItem {
   originalPrice?: number;
 }
 
-export type ShrineKind = 'blood' | 'greed' | 'fate';
+export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring';
 
 export interface ShrineData {
   id: string;
@@ -405,12 +419,32 @@ export interface BarrelData {
   intact: boolean;
 }
 
+/**
+ * Phase 4 room archetype / layout layer on top of `kind` (which drives keys, seals and puzzles). A feature changes
+ * the room's shape, contents and encounters; old saves simply have none.
+ */
+export type RoomFeature =
+  | 'grand_hall'
+  | 'cavern'
+  | 'collapsed'
+  | 'armory'
+  | 'nest'
+  | 'ritual'
+  | 'sanctuary'
+  | 'crypt'
+  | 'cells'
+  | 'flooded'
+  | 'alcove';
+
 export interface RoomRect {
   id: number;
   x: number;
   y: number;
   w: number;
   h: number;
+  feature?: RoomFeature;
+  /** Phase 4: an unlit chamber (no torches; its sconces start cold). */
+  dark?: boolean;
   kind:
     | 'entrance'
     | 'exit'
@@ -462,7 +496,38 @@ export interface DungeonFloor {
   bossDefeated: boolean;
   bossAwakened: boolean;
   torches: { x: number; y: number }[];
+  /** Phase 4: wall sconces a hero can light by bumping the wall (fx, fy = the floor tile in front of it). */
+  sconces?: SconceData[];
+  /** Phase 4: a wounded explorer who trades a map of the floor's secrets (and their pack) for food or a draught. */
+  explorer?: ExplorerData;
+  /** Phase 4: ambush rooms, and whether each has sprung / shown its clue. */
+  ambushes?: { roomId: number; sprung: boolean; clued: boolean }[];
+  /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
+  rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
+}
+
+export interface SconceData {
+  id: string;
+  /** The wall tile the sconce hangs on. */
+  x: number;
+  y: number;
+  /** The floor tile in front of it (stand here and bump the wall). */
+  fx: number;
+  fy: number;
+  lit: boolean;
+  roomId: number;
+}
+
+export interface ExplorerData {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  state: 'waiting' | 'helped';
+  /** Who has been asked (first bump asks, the second bump gives). */
+  askedBy?: string[];
+  reward: Item;
 }
 
 export interface HeroEquipment {
@@ -634,5 +699,7 @@ export type SimEvent =
   | { type: 'challenge_prompt'; challengeId: string }
   | { type: 'log'; entry: LogEntry }
   | { type: 'state_updated' }
+  /** Phase 4: a wall sconce was relit (wx, wy = the wall tile; x, y = the floor tile in front). */
+  | { type: 'sconce_lit'; x: number; y: number; wx: number; wy: number }
   /** A run achievement was met (polish plan phase 4); the UI persists and toasts it. */
   | { type: 'achievement'; id: string };

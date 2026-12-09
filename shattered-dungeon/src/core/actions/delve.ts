@@ -1,0 +1,364 @@
+/**
+ * Phase 4 delve mechanics, shared by solo and co-op: wall sconces and firelight, ambush rooms, the wounded explorer,
+ * cursed and guarded chests, and ritual altars. Everything here changes floor state that both engines already
+ * serialise, so co-op clients see it through the normal state sync; the light itself (which tiles are lit) is
+ * derived from `sconce.lit`, never from the renderer's lights.
+ */
+import { createScaledMimic } from '../content';
+import { adjacentOpenTile } from '../environment';
+import type { EventBus } from '../events';
+import { chebyshev, hasLineOfSight } from '../fov';
+import type { SeededRNG } from '../rng';
+import { applyStatus, hasStatus } from '../status';
+import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
+import { LIGHT_DRAWN, LIGHT_SHY, REGION_PROFILE, SCONCE_RADIUS } from '../variety';
+
+export interface DelveCtx {
+  floor: DungeonFloor;
+  rng: SeededRNG;
+  events: EventBus;
+  difficulty: 'normal' | 'hard';
+  log: (text: string, tone: 'info' | 'positive' | 'loot' | 'danger' | 'combat') => void;
+  allocId: () => string;
+  /** Schedule a newly spawned foe. */
+  addEnemy: (e: Enemy) => void;
+  /** Tiles anyone stands on. */
+  occupiedSet: () => Set<number>;
+  /** Living heroes on this floor (solo: just the one). */
+  heroes: () => Hero[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Light
+// ---------------------------------------------------------------------------------------------------------------
+
+const litCache = new WeakMap<DungeonFloor, { sig: string; set: Set<number> }>();
+
+/** Tiles lit by the floor's burning sconces (radius 4, line of sight from the tile in front of the sconce). */
+export function litTiles(floor: DungeonFloor): Set<number> {
+  const lit = (floor.sconces ?? []).filter((s) => s.lit);
+  const sig = lit.map((s) => s.id).join(',');
+  const hit = litCache.get(floor);
+  if (hit && hit.sig === sig) return hit.set;
+  const set = new Set<number>();
+  for (const s of lit) {
+    for (let dy = -SCONCE_RADIUS; dy <= SCONCE_RADIUS; dy++) {
+      for (let dx = -SCONCE_RADIUS; dx <= SCONCE_RADIUS; dx++) {
+        const x = s.fx + dx;
+        const y = s.fy + dy;
+        if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
+        const t = floor.tiles[y * floor.width + x];
+        if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+        if (hasLineOfSight(floor, s.fx, s.fy, x, y, SCONCE_RADIUS + 1)) set.add(y * floor.width + x);
+      }
+    }
+  }
+  litCache.set(floor, { sig, set });
+  return set;
+}
+
+export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
+  if (!floor.sconces?.some((s) => s.lit)) return false;
+  return litTiles(floor).has(y * floor.width + x);
+}
+
+/** The unlit sconce on wall tile (x, y), if any. */
+export function sconceAt(floor: DungeonFloor, x: number, y: number): SconceData | undefined {
+  return floor.sconces?.find((s) => s.x === x && s.y === y);
+}
+
+/**
+ * Relight a sconce (a hero bumped its wall). The firelight picks out what the dark hid: secret seams and hidden
+ * traps in its glow are revealed, light-shy foes caught in it scatter, light-drawn ones come to look, a dark room
+ * is no longer dark, and a ritual completes once all of its room's sconces burn.
+ */
+export function lightSconce(ctx: DelveCtx, sconce: SconceData, by: string): void {
+  const { floor } = ctx;
+  if (sconce.lit) return;
+  sconce.lit = true;
+  ctx.events.emit({ type: 'sconce_lit', x: sconce.fx, y: sconce.fy, wx: sconce.x, wy: sconce.y });
+  const room = floor.rooms[sconce.roomId];
+  let found = 0;
+  const lit = litTiles(floor);
+  for (const i of lit) {
+    const t = floor.tiles[i];
+    if (t.type === TileType.DoorSecret) {
+      t.type = TileType.DoorClosed;
+      t.explored = true;
+      found++;
+    } else if (t.type === TileType.TrapHidden) {
+      t.type = TileType.TrapRevealed;
+      t.explored = true;
+      found++;
+    }
+  }
+  // hidden passages whose door sits just outside the lit area still show their seam in the firelight
+  for (let dy = -(SCONCE_RADIUS + 1); dy <= SCONCE_RADIUS + 1; dy++) {
+    for (let dx = -(SCONCE_RADIUS + 1); dx <= SCONCE_RADIUS + 1; dx++) {
+      const x = sconce.fx + dx;
+      const y = sconce.fy + dy;
+      if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
+      const t = floor.tiles[y * floor.width + x];
+      if (t.type !== TileType.DoorSecret) continue;
+      const touchesLit = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([ox, oy]) => lit.has((y + oy) * floor.width + (x + ox)));
+      if (touchesLit) {
+        t.type = TileType.DoorClosed;
+        t.explored = true;
+        found++;
+      }
+    }
+  }
+  ctx.log(
+    found > 0
+      ? `🔥 ${by} relights the sconce. Firelight picks out ${found === 1 ? 'something the dark hid' : `${found} things the dark hid`}!`
+      : `🔥 ${by} relights the sconce.`,
+    found > 0 ? 'positive' : 'info'
+  );
+  if (found > 0) ctx.events.emit({ type: 'search_pulse', x: sconce.fx, y: sconce.fy, found });
+  if (room?.dark) {
+    room.dark = false;
+    ctx.log('The chamber is no longer dark.', 'info');
+  }
+  // creatures react
+  let scattered = 0;
+  for (const e of floor.enemies) {
+    if (e.hp <= 0 || e.isAlly || e.isBoss) continue;
+    const d = chebyshev(e.x, e.y, sconce.fx, sconce.fy);
+    if (LIGHT_SHY.has(e.kind) && lit.has(e.y * floor.width + e.x)) {
+      applyStatus(e.statuses, 'terror', 3, 1, 'firelight');
+      e.aiState = 'fleeing';
+      e.fleeTurns = 3;
+      scattered++;
+    } else if (LIGHT_DRAWN.has(e.kind) && d <= 10 && e.aiState !== 'hunting') {
+      e.aiState = 'investigating';
+      e.targetX = sconce.fx;
+      e.targetY = sconce.fy;
+    }
+  }
+  if (scattered > 0) ctx.log(`${scattered === 1 ? 'A creature recoils' : 'Creatures recoil'} from the sudden light!`, 'positive');
+  checkRitual(ctx, sconce.roomId);
+}
+
+function checkRitual(ctx: DelveCtx, roomId: number): void {
+  const { floor } = ctx;
+  const rit = floor.rituals?.find((r) => r.roomId === roomId && !r.done);
+  if (!rit) return;
+  const sc = (floor.sconces ?? []).filter((s) => s.roomId === roomId);
+  const litCount = sc.filter((s) => s.lit).length;
+  if (litCount < sc.length) {
+    ctx.log(`The altar's runes stir: ${litCount} of ${sc.length} flames burn.`, 'info');
+    return;
+  }
+  rit.done = true;
+  floor.groundItems.push({ x: rit.x, y: rit.y, item: rit.reward });
+  ctx.events.emit({ type: 'explosion', x: rit.x, y: rit.y, radius: 1, color: '#c084fc' });
+  ctx.log(`✨ Every flame burns. The ritual completes and ${rit.reward.name} rises onto the altar!`, 'loot');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ambushes and per-step checks
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Run after any hero moves. Shows an ambush room's clue the first time it is in view, springs the ambush when a
+ * hero walks in (a sneaking hero gets to within two tiles of a lurker first), and leaves light-shy foes standing in
+ * firelight exposed.
+ */
+export function afterHeroStep(ctx: DelveCtx): void {
+  const { floor } = ctx;
+  const heroes = ctx.heroes();
+  for (const amb of floor.ambushes ?? []) {
+    if (amb.sprung) continue;
+    const group = floor.enemies.filter((e) => e.ambushRoom === amb.roomId && e.hp > 0);
+    if (group.length === 0) {
+      amb.sprung = true;
+      continue;
+    }
+    // woken some other way (noise, a spell): the trap is spent, they fight as normal
+    if (group.some((e) => e.aiState !== 'sleeping')) {
+      spring(ctx, amb, group, null);
+      continue;
+    }
+    const room = floor.rooms[amb.roomId];
+    if (!amb.clued && room) {
+      const seen = heroes.some(() => {
+        for (let y = room.y; y < room.y + room.h; y++) {
+          for (let x = room.x; x < room.x + room.w; x++) {
+            const t = floor.tiles[y * floor.width + x];
+            if (t.roomId === amb.roomId && t.visible) return true;
+          }
+        }
+        return false;
+      });
+      if (seen) {
+        amb.clued = true;
+        ctx.log(`⚠️ ${REGION_PROFILE[floor.region].ambushClue}`, 'danger');
+      }
+    }
+    const trigger = heroes.find((h) => {
+      const inRoom = floor.tiles[h.y * floor.width + h.x]?.roomId === amb.roomId;
+      if (!inRoom) return false;
+      if (!h.sneaking) return true;
+      return group.some((e) => chebyshev(e.x, e.y, h.x, h.y) <= 2);
+    });
+    if (trigger) spring(ctx, amb, group, trigger);
+  }
+  // light-shy foes caught in firelight fight badly
+  if (floor.sconces?.some((s) => s.lit)) {
+    const lit = litTiles(floor);
+    for (const e of floor.enemies) {
+      if (e.hp <= 0 || e.isAlly || !LIGHT_SHY.has(e.kind)) continue;
+      if (lit.has(e.y * floor.width + e.x) && !hasStatus(e.statuses, 'vulnerable')) applyStatus(e.statuses, 'vulnerable', 2, 1, 'firelight');
+    }
+  }
+}
+
+function spring(ctx: DelveCtx, amb: { sprung: boolean }, group: Enemy[], by: Hero | null): void {
+  amb.sprung = true;
+  for (const e of group) {
+    e.ambushRoom = undefined;
+    if (!by) continue;
+    e.aiState = 'hunting';
+    e.alerted = true;
+    e.targetX = by.x;
+    e.targetY = by.y;
+    ctx.events.emit({ type: 'enemy_alert', enemyId: e.id, state: 'alert', x: e.x, y: e.y });
+  }
+  if (by) ctx.log(`💀 Ambush! ${group.length} foes burst from hiding!`, 'danger');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The wounded explorer
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface ExplorerHelpCtx extends DelveCtx {
+  hero: Hero;
+  heroName: string;
+  /** Remove one of these from the hero's pack and return its name, or null when they carry none. */
+  takeOne: (templateIds: string[]) => string | null;
+  giveItem: (item: Item) => void;
+}
+
+const EXPLORER_WANTS = ['ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
+
+/**
+ * Bump the explorer: the first bump hears them out, the second hands over food or a healing draught. In return they
+ * mark every hidden door and trap on the floor, warn of any ambush, and give up their best find.
+ */
+export function bumpExplorer(ctx: ExplorerHelpCtx, explorer: ExplorerData): boolean {
+  if (explorer.state === 'helped') return false;
+  const asked = (explorer.askedBy ??= []);
+  if (!asked.includes(ctx.hero.id)) {
+    asked.push(ctx.hero.id);
+    ctx.log(
+      `${explorer.name}: "Please... food, or a healing draught. I can show you what I found down here." (Bump again to give one.)`,
+      'info'
+    );
+    return true;
+  }
+  const gave = ctx.takeOne(EXPLORER_WANTS);
+  if (!gave) {
+    ctx.log(`${explorer.name}: "You have nothing to spare? Then go carefully."`, 'info');
+    return true;
+  }
+  explorer.state = 'helped';
+  const { floor } = ctx;
+  let marked = 0;
+  for (const t of floor.tiles) {
+    if (t.type === TileType.DoorSecret) {
+      t.type = TileType.DoorClosed;
+      t.explored = true;
+      marked++;
+    } else if (t.type === TileType.TrapHidden) {
+      t.type = TileType.TrapRevealed;
+      t.explored = true;
+      marked++;
+    }
+  }
+  for (const amb of floor.ambushes ?? []) amb.clued = true;
+  const warn = (floor.ambushes ?? []).some((a) => !a.sprung) ? ' "And beware: something lies in wait on this floor."' : '';
+  ctx.giveItem(explorer.reward);
+  ctx.events.emit({ type: 'heal', targetId: explorer.id, amount: 10, x: explorer.x, y: explorer.y });
+  ctx.log(
+    `${ctx.heroName} gives ${gave} to ${explorer.name}. They mark ${marked} hidden ${marked === 1 ? 'feature' : 'features'} on your map and hand over ${explorer.reward.name}.${warn}`,
+    'loot'
+  );
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chests
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * After a chest opens: a guarded chest wakes its guardian; a cursed chest calls up a Hexbound guardian beside it and
+ * saps the opener with Weakness. The richer loot has already spilled out.
+ */
+export function afterChestOpened(ctx: DelveCtx, chest: Chest, opener: Hero, openerName: string): void {
+  const { floor } = ctx;
+  if (chest.guardId) {
+    const g = floor.enemies.find((e) => e.id === chest.guardId && e.hp > 0);
+    if (g && g.aiState === 'sleeping') {
+      g.aiState = 'hunting';
+      g.alerted = true;
+      g.targetX = opener.x;
+      g.targetY = opener.y;
+      ctx.events.emit({ type: 'enemy_alert', enemyId: g.id, state: 'alert', x: g.x, y: g.y });
+      ctx.log(`The lid groans, and ${g.name} wakes!`, 'danger');
+    }
+  }
+  if (chest.cursed) {
+    chest.cursed = false;
+    applyStatus(opener.statuses, 'weakness', 6, 1, 'cursed chest');
+    const spot = adjacentOpenTile(floor, chest.x, chest.y, ctx.occupiedSet());
+    if (spot) {
+      const g = createScaledMimic(ctx.allocId(), spot.x, spot.y, floor.depth, ctx.difficulty);
+      g.name = 'Hexbound Guardian';
+      g.description = 'Bound to the chest by its curse. It fights for what was taken.';
+      g.aiState = 'hunting';
+      g.alerted = true;
+      g.targetX = opener.x;
+      g.targetY = opener.y;
+      ctx.addEnemy(g);
+    }
+    ctx.events.emit({ type: 'explosion', x: chest.x, y: chest.y, radius: 1, color: '#7c3aed' });
+    ctx.log(`☠️ The curse breaks over ${openerName}: weakened, and a Hexbound Guardian rises!`, 'danger');
+  }
+}
+
+/** Inspect text for phase 4 things on a tile (null when there is nothing). */
+export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
+  const s = sconceAt(floor, x, y);
+  if (s) {
+    return s.lit
+      ? { title: '🔥 Burning Sconce', detail: 'Its light lays bare hidden seams and traps, and light-shy creatures fight badly in it.' }
+      : {
+          title: 'Cold Sconce',
+          detail: 'Bump the wall to relight it. Firelight reveals hidden doors and traps nearby, but draws some creatures.',
+        };
+  }
+  const ex = floor.explorer;
+  if (ex && ex.state === 'waiting' && ex.x === x && ex.y === y) {
+    return { title: `🩹 ${ex.name}`, detail: 'Wounded and starving. Give them food or a healing potion and they will share what they know.' };
+  }
+  const chest = floor.chests.find((c) => !c.opened && c.x === x && c.y === y);
+  if (chest?.cursed) return { title: '☠️ Hexed Chest', detail: 'Black runes crawl over the lid. Rich loot inside, but opening it calls up a guardian and saps your strength.' };
+  if (chest?.guardId) return { title: 'Guarded Sarcophagus', detail: 'Something sleeps beside it. Opening the lid will wake it.' };
+  const rit = floor.rituals?.find((r) => r.x === x && r.y === y && !r.done);
+  if (rit) {
+    const sc = (floor.sconces ?? []).filter((q) => q.roomId === rit.roomId);
+    return { title: 'Ritual Altar', detail: `Light every sconce in this chamber to raise its offering (${sc.filter((q) => q.lit).length}/${sc.length} lit).` };
+  }
+  return null;
+}
+
+/** The explorer occupying (x, y), if they are still waiting there. */
+export function explorerAt(floor: DungeonFloor, x: number, y: number): ExplorerData | undefined {
+  const ex = floor.explorer;
+  return ex && ex.state === 'waiting' && ex.x === x && ex.y === y ? ex : undefined;
+}

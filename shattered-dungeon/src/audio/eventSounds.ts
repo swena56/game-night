@@ -18,6 +18,10 @@ export interface EventSoundContext {
   heroPos?: { x: number; y: number };
   /** True when climbing back up with the Crown. */
   ascending?: boolean;
+  /** Phase 3: how the renderer will show this attack (move, strike timing, what was struck). */
+  describeAttack?: (ev: Extract<SimEvent, { type: 'attack' }>) =>
+    | { move: string; ranged: boolean; impactDelay: number; swingDelay: number; defenderMaterial: string; defenderIsHero: boolean; attackerIsEnemy: boolean; attackerKind: string }
+    | undefined;
 }
 
 export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundContext): void {
@@ -32,8 +36,22 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'attack': {
       const pan = c.pan(ev.x, ev.y);
       const heavy = ev.hit && ev.defenderId === c.heroId && ev.damage >= Math.max(8, c.heroMaxHp * 0.18);
-      if (ev.hit) aud.playHit(ev.crit || ev.surprise, pan, heavy);
-      else aud.playMiss(pan);
+      const d = c.describeAttack?.(ev);
+      if (!d) {
+        if (ev.hit) aud.playHit(ev.crit || ev.surprise, pan, heavy);
+        else aud.playMiss(pan);
+        return;
+      }
+      // the swing (by weapon or body), a voice from monsters now and then, then what it struck at the strike frame
+      if (!d.ranged) aud.playSwing(d.move, pan, d.swingDelay, d.attackerIsEnemy ? 0.75 : 1);
+      if (d.attackerIsEnemy && d.attackerKind && Math.random() < 0.45) aud.playCreature(d.attackerKind, pan, 0);
+      if (!ev.hit) {
+        if (d.ranged) aud.playMiss(pan);
+      } else if (ev.damage <= 0) {
+        aud.playImpact(d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial, false, pan, d.impactDelay);
+      } else {
+        aud.playImpact(d.defenderMaterial, ev.crit || ev.surprise, pan, d.impactDelay, heavy);
+      }
       return;
     }
     case 'door_toggled':
@@ -97,6 +115,9 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     }
     case 'search_pulse':
       aud.playSearch(ev.found);
+      return;
+    case 'sconce_lit':
+      aud.playIgnite(c.pan(ev.wx, ev.wy));
       return;
     case 'status_applied':
       aud.playStatus(ev.kind, c.pan(ev.x, ev.y));

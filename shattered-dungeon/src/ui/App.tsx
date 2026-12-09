@@ -291,6 +291,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   ctxTipRef.current = ctxTip;
   const targetModeRef = useRef(targetMode);
   targetModeRef.current = targetMode;
+  // Phase 3 tactical indicators: aiming shows eligible foes and, for throws and wands, where it lands and what it covers
+  useEffect(() => {
+    const r = rendererRef.current;
+    if (!r) return;
+    if (!targetMode) r.setTargeting(null);
+    else if (targetMode.kind === 'kick') r.setTargeting({ kind: 'adjacent' });
+    else if (targetMode.kind === 'duelist') r.setTargeting({ kind: 'enemy' });
+    else {
+      const inv = engineRef.current?.state.hero.inventory ?? [];
+      const item = inv.find((i) => i.id === targetMode.itemId);
+      const tid = item?.templateId ?? '';
+      const aoe = targetMode.kind === 'throw' ? (tid === 'stone_blast' || tid === 'potion_liquid_flame' || tid === 'potion_toxic_gas' ? 1 : 0) : 0;
+      r.setTargeting({ kind: 'line', aoe });
+    }
+  }, [targetMode]);
   const mapOpenRef = useRef(mapOpen);
   mapOpenRef.current = mapOpen;
   const menuOpenRef = useRef(menuOpen);
@@ -352,6 +367,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       heroId: eng.state.hero.id,
       heroPos: { x: eng.state.hero.x, y: eng.state.hero.y },
       ascending: eng.state.ascending,
+      describeAttack: (ev) => rendererRef.current?.describeAttack(ev),
     }),
     []
   );
@@ -493,6 +509,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
+      if (cmd.type === 'use_item') {
+        // Phase 3: using an item is heard as well as seen (a glug, a crunch, a page turning)
+        const it = engineRef.current?.state.hero.inventory.find((i) => i.id === cmd.itemId);
+        const kind = it?.category === 'potion' ? 'drink' : it?.category === 'food' ? 'eat' : it?.category === 'scroll' ? 'read' : null;
+        if (kind) audioRef.current?.playConsume(kind);
+      }
       const cs = coopStateRef.current;
       if (cs && coopClientRef.current) {
         coopNetDiagRef.current.lastCommandLabel = cmd.type;
@@ -1026,7 +1048,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             }
             rendererRef.current?.setPreviewPath(queue);
             if (queue.length === 0) break;
-            await new Promise((r) => window.setTimeout(r, fastAnim ? 65 : 110));
+            // Phase 3 pacing: the server reply already spaced the steps; a short gap keeps the walk flowing
+            await new Promise((r) => window.setTimeout(r, fastAnim ? 40 : 70));
             const afterCs = coopStateRef.current;
             const afterEng = engineRef.current;
             if (!afterCs || !afterEng || afterCs.turnMode === 'combat' || afterEng.state.hero.hp < hpBefore) {
@@ -1108,6 +1131,43 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       coopClientRef.current?.sendPing(pingMode, tx, ty);
       setPingMode(null);
       return;
+    }
+
+    // Phase 4: tapping a cold sconce or the wounded explorer walks up to it and bumps it (relight / talk / give)
+    if (!targetMode) {
+      const floorNow = eng.getFloor();
+      const sconce = floorNow.sconces?.find((s) => !s.lit && s.x === tx && s.y === ty);
+      const ex = floorNow.explorer && floorNow.explorer.state === 'waiting' && floorNow.explorer.x === tx && floorNow.explorer.y === ty;
+      if (sconce || ex) {
+        const bump = () => {
+          const h = engineRef.current?.state.hero;
+          if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
+          const ddx = tx - h.x;
+          const ddy = ty - h.y;
+          if (coopStateRef.current) dispatchCoopOrLocal({ type: 'move', dx: ddx, dy: ddy }, () => {});
+          else {
+            engineRef.current?.moveOrAct(ddx, ddy);
+            syncAndSave();
+          }
+        };
+        const hero = eng.state.hero;
+        const stands = sconce
+          ? [{ x: sconce.fx, y: sconce.fy }]
+          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => p.x !== tx || p.y !== ty);
+        if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
+          bump();
+          return;
+        }
+        let bestPath: { x: number; y: number }[] = [];
+        for (const p of stands) {
+          if (!getTile(floorNow, p.x, p.y)?.explored) continue;
+          const path = planSmartPath(eng, p.x, p.y);
+          if (path.length > 0 && (bestPath.length === 0 || path.length < bestPath.length)) bestPath = path;
+        }
+        if (bestPath.length > 0) startAutoWalk(bestPath, bump);
+        else warnNoWay(eng, tx, ty);
+        return;
+      }
     }
 
     // Tapping the alchemy pot or the quest NPC opens it (#2753); from afar, walk up to it first and open on arrival.

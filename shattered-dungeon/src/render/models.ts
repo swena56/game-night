@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AttackMove } from './combatAnim';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BevelBox, bladeGeo, limb, part, sharedMat, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
@@ -37,12 +38,26 @@ export interface ActorVisual {
   lunge: { dx: number; dz: number; t: number; style?: AttackStyle; speed?: number };
   /** Defender reaction (#2584 item 8): lean away from the blow; a crit staggers longer. */
   flinch?: { dx: number; dz: number; t: number; speed: number };
+  /** Phase 3: face the target before the blow; seconds left to hold that facing. */
+  aim?: { yaw: number; hold: number };
+  /** Phase 3: sidestep (dodge) offset direction and progress 1 → 0. */
+  dodge?: { px: number; pz: number; t: number };
+  /** Phase 3: shield raised to take a blow, 1 → 0. */
+  blockT?: number;
+  /** Phase 3: the attack in flight missed, so it over-commits and stumbles back. */
+  missed?: boolean;
+  /** Phase 3: direction of the last blow taken (deaths fall away from it). */
+  lastHit?: { x: number; z: number };
+  /** Phase 3: smoothed body pitch from wind-up telegraphs, so attack pitch can add on top. */
+  basePitch?: number;
+  /** Phase 3: per-actor phase so idle breathing doesn't march in step. */
+  breath?: number;
   baseScale: number;
   kind: string;
 }
 
-/** Attack moves per weapon family (#2584 item 8); enemies use 'lunge'. */
-export type AttackStyle = 'lunge' | 'arc' | 'thrust' | 'smash' | 'jab2' | 'draw' | 'flick';
+/** Attack moves per weapon family (#2584 item 8) and, since Phase 3, per monster body plan (bite, cast…). */
+export type AttackStyle = AttackMove;
 
 /** Shared easing for every attack/flinch timing, so moves feel like one family. */
 export const Ease = {
@@ -282,6 +297,8 @@ export function createHeroModel(
 ): ActorVisual {
   const root = new THREE.Group();
   const body = new THREE.Group();
+  // yaw, then pitch and roll in the body's own frame: leaning into a blow follows the way it faces (Phase 3)
+  body.rotation.order = 'YXZ';
   const shadow = makeShadow(1.0);
   root.add(shadow, body);
 
@@ -778,6 +795,9 @@ export function createHeroModel(
       uniforms: {
         uColor: { value: new THREE.Color(silhouetteHex) },
         uTime: { value: 0 },
+        // Phase 3: fades in/out instead of popping, and flares briefly where a blow is turned aside
+        uFade: { value: 0 },
+        uFlare: { value: 0 },
       },
       vertexShader: `
         varying vec3 vNormal;
@@ -795,17 +815,20 @@ export function createHeroModel(
       fragmentShader: `
         uniform vec3 uColor;
         uniform float uTime;
+        uniform float uFade;
+        uniform float uFlare;
         varying vec3 vNormal;
         varying vec3 vViewPos;
         varying vec3 vLocal;
         void main() {
-          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPos))), 3.2);
-          float bands = 0.55 + 0.45 * smoothstep(0.55, 1.0, sin(vLocal.y * 26.0 - uTime * 1.6 + atan(vLocal.x, vLocal.z) * 3.0));
-          float foot = smoothstep(-0.5, -0.1, vLocal.y);
-          float pulse = 0.9 + 0.1 * sin(uTime * 2.2);
-          float alpha = fresnel * 0.26 * bands * foot * pulse;
-          vec3 col = mix(uColor, vec3(1.0, 0.93, 0.8), 0.35);
-          gl_FragColor = vec4(col * (0.9 + fresnel * 0.5), alpha);
+          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPos))), 3.6);
+          // a few thin runic threads drifting upward rather than a glassy bubble
+          float bands = 0.35 + 0.65 * smoothstep(0.82, 1.0, sin(vLocal.y * 30.0 - uTime * 1.2 + atan(vLocal.x, vLocal.z) * 3.0));
+          float foot = smoothstep(-0.45, -0.05, vLocal.y);
+          float pulse = 0.92 + 0.08 * sin(uTime * 1.8);
+          float alpha = fresnel * (0.16 + uFlare * 0.5) * bands * foot * pulse * uFade;
+          vec3 col = mix(uColor, vec3(1.0, 0.9, 0.72), 0.45 + uFlare * 0.4);
+          gl_FragColor = vec4(col * (0.85 + fresnel * 0.4), alpha);
         }`,
       transparent: true,
       depthWrite: false,
@@ -896,6 +919,7 @@ const ENEMY_PALETTES = new Map<string, { main: THREE.MeshStandardMaterial; accen
 export function createEnemyModel(enemy: Enemy): ActorVisual {
   const root = new THREE.Group();
   const body = new THREE.Group();
+  body.rotation.order = 'YXZ';
   const shadow = makeShadow(enemy.isBoss ? 1.55 : 0.85);
   root.add(shadow, body);
 
@@ -2223,7 +2247,8 @@ export function createSlashArcMesh(colorHex = 0xfef08a): THREE.Mesh {
   return m;
 }
 
-export function createShrineMesh(kind: 'blood' | 'greed' | 'fate', used: boolean): THREE.Group {
+export function createShrineMesh(kind: 'blood' | 'greed' | 'fate' | 'spring', used: boolean): THREE.Group {
+  if (kind === 'spring') return createSpringMesh(used);
   const g = new THREE.Group();
   g.add(makeShadow(1.15));
   const stone = sharedMat('prop_shrine_stone', () => new THREE.MeshStandardMaterial({ color: 0x626873, roughness: 0.86 }));
@@ -2272,6 +2297,92 @@ export function createShrineMesh(kind: 'blood' | 'greed' | 'fate', used: boolean
     g.add(gem, halo);
   }
   return finishModel(g);
+}
+
+/** Sanctuary spring (phase 4): a round stone basin of still water fed by a carved spout; dry once drunk. */
+export function createSpringMesh(used: boolean): THREE.Group {
+  const g = new THREE.Group();
+  g.add(makeShadow(1.1));
+  const stone = sharedMat('spring_stone', () => new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85 }));
+  const dark = sharedMat('spring_dark', () => new THREE.MeshStandardMaterial({ color: 0x3f4450, roughness: 0.92 }));
+  const base = new THREE.Mesh(new SmoothCylinder(0.44, 0.48, 0.1, 14), dark);
+  base.position.y = 0.05;
+  const rim = new THREE.Mesh(new SmoothTorus(0.36, 0.07, 8, 20), stone);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.26;
+  const bowl = new THREE.Mesh(new SmoothCylinder(0.36, 0.3, 0.2, 14), stone);
+  bowl.position.y = 0.17;
+  bowl.castShadow = true;
+  const spout = new THREE.Mesh(new BevelBox(0.12, 0.42, 0.1), dark);
+  spout.position.set(0, 0.43, -0.3);
+  g.add(base, bowl, rim, spout);
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(0.31, 20),
+    new THREE.MeshStandardMaterial({
+      color: used ? 0x2a2f38 : 0x38bdf8,
+      emissive: used ? 0x000000 : 0x0e7490,
+      emissiveIntensity: used ? 0 : 0.6,
+      roughness: 0.08,
+      metalness: 0.2,
+      transparent: true,
+      opacity: used ? 0.5 : 0.85,
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0.27;
+  g.add(water);
+  if (!used) {
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.44, 0.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.35, depthWrite: false })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.03;
+    g.add(halo);
+  }
+  return finishModel(g);
+}
+
+/**
+ * Wall sconce (phase 4): an iron bracket and bowl on the room-facing side of a wall tile. `dx, dz` point from the
+ * wall into the room. Cold sconces hold charred wood; lit ones a flame (the scene adds the glow).
+ */
+export function createSconceMesh(lit: boolean, dx: number, dz: number): THREE.Group {
+  const g = new THREE.Group();
+  const iron = sharedMat('sconce_iron', () => new THREE.MeshStandardMaterial({ color: 0x2f3237, metalness: 0.7, roughness: 0.45 }));
+  const plate = new THREE.Mesh(new BevelBox(0.16, 0.26, 0.04), iron);
+  plate.position.set(0, 0.95, 0);
+  const arm = new THREE.Mesh(new SmoothCylinder(0.018, 0.018, 0.2, 6), iron);
+  arm.rotation.x = Math.PI / 2;
+  arm.position.set(0, 0.92, 0.1);
+  const bowl = new THREE.Mesh(new SmoothCylinder(0.09, 0.05, 0.08, 10), iron);
+  bowl.position.set(0, 0.97, 0.2);
+  g.add(plate, arm, bowl);
+  if (lit) {
+    const flame = new THREE.Mesh(
+      new SmoothCone(0.06, 0.2, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.92, depthWrite: false })
+    );
+    flame.position.set(0, 1.1, 0.2);
+    flame.userData.flicker = 1;
+    const core = new THREE.Mesh(new SmoothSphere(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1b8 }));
+    core.position.set(0, 1.04, 0.2);
+    g.add(flame, core);
+  } else {
+    const char = sharedMat('sconce_char', () => new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 1 }));
+    for (let i = 0; i < 3; i++) {
+      const stick = new THREE.Mesh(new SmoothCylinder(0.014, 0.014, 0.12, 5), char);
+      stick.position.set(-0.03 + i * 0.03, 1.02, 0.2);
+      stick.rotation.z = (i - 1) * 0.5;
+      g.add(stick);
+    }
+  }
+  // face the room: the bracket is built facing +z, sitting on the wall face
+  g.rotation.y = Math.atan2(dx, dz);
+  g.position.set(dx * 0.5, 0, dz * 0.5);
+  const root = new THREE.Group();
+  root.add(g);
+  return finishModel(root);
 }
 
 export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {

@@ -1,0 +1,370 @@
+/**
+ * Phase 3 combat & movement feel: pure presentation maths shared by the renderer and the sound layer.
+ *
+ * Nothing here touches game state. The renderer reads authoritative events (attack / death / moves) and uses these
+ * curves to *show* them: anticipation → strike → impact → recovery for every attack, distance-driven strides so feet
+ * never skate, and a death that matches what the creature is made of. No three.js import, so it is unit-testable and
+ * the audio layer can share the creature/weapon tables.
+ */
+import type { CombatOutcomeKind, SurfaceMaterial } from './animationCues';
+
+/** Every attack move. Heroes pick from their weapon family; monsters from their body plan. */
+export type AttackMove =
+  | 'lunge' // generic melee push
+  | 'arc' // sword: side sweep
+  | 'thrust' // spear: straight stab
+  | 'smash' // axe / mace / brute: overhead slam
+  | 'jab2' // dagger / fists: two quick pokes
+  | 'draw' // bow: pull back and release
+  | 'flick' // wand: snap forward
+  | 'bite' // beasts: head dips and darts in
+  | 'cast'; // casters: rear up, gather, release
+
+export interface MoveTiming {
+  /** Seconds for the whole move at animation speed 1. */
+  duration: number;
+  /** Fraction of the move where the blow lands (the authoritative hit is shown here, not before). */
+  impactAt: number;
+  /** How far the body travels toward the target at the strike, in tiles. */
+  reach: number;
+}
+
+export const MOVE_TIMING: Record<AttackMove, MoveTiming> = {
+  lunge: { duration: 0.3, impactAt: 0.42, reach: 0.34 },
+  arc: { duration: 0.34, impactAt: 0.46, reach: 0.26 },
+  thrust: { duration: 0.3, impactAt: 0.4, reach: 0.46 },
+  smash: { duration: 0.42, impactAt: 0.56, reach: 0.2 },
+  jab2: { duration: 0.32, impactAt: 0.3, reach: 0.24 },
+  draw: { duration: 0.32, impactAt: 0.5, reach: 0.12 },
+  flick: { duration: 0.26, impactAt: 0.36, reach: 0.14 },
+  bite: { duration: 0.26, impactAt: 0.4, reach: 0.4 },
+  cast: { duration: 0.4, impactAt: 0.52, reach: 0.08 },
+};
+
+const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
+const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const inCubic = (t: number) => t * t * t;
+const inOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
+
+export interface AttackPose {
+  /** Multiplier on the reach vector: negative during wind-up (weight shifts back), ~1 at the strike. */
+  reach: number;
+  /** Body pitch in radians (local, + leans toward the target). */
+  pitch: number;
+  /** Extra body height (casters rise, smashers hop). */
+  lift: number;
+  /** Weapon pivot rotation (x = raise/lower, z = side sweep). */
+  weaponX: number;
+  weaponZ: number;
+  /** Which beat of the move this frame is in. */
+  phase: 'windup' | 'strike' | 'recover';
+}
+
+/**
+ * Pose for progress p (0..1) through a move. A miss over-commits (more reach, a slower stumble back).
+ * Anticipation, a fast strike and an eased recovery — the three beats that make a blow read as weighty.
+ */
+export function attackPose(move: AttackMove, p: number, missed = false): AttackPose {
+  p = clamp01(p);
+  const { impactAt } = MOVE_TIMING[move];
+  const windEnd = impactAt * 0.72; // wind-up, then a short fast strike into the impact
+  const over = missed ? 1.35 : 1;
+  let reach: number;
+  let phase: AttackPose['phase'];
+  let s: number; // strike amount 0..1
+  if (p < windEnd) {
+    phase = 'windup';
+    const w = outCubic(p / windEnd);
+    reach = -0.28 * w;
+    s = 0;
+  } else if (p < impactAt) {
+    phase = 'strike';
+    const k = inCubic((p - windEnd) / (impactAt - windEnd));
+    reach = -0.28 + (over + 0.28) * k;
+    s = k;
+  } else {
+    phase = 'recover';
+    const r = (p - impactAt) / (1 - impactAt);
+    // hold the contact a beat, then ease home; a miss drifts past before recovering
+    const hold = missed ? 0.3 : 0.16;
+    reach = r < hold ? over : over * (1 - inOutSine((r - hold) / (1 - hold)));
+    s = 1 - inOutSine(r);
+  }
+  let pitch = 0;
+  let lift = 0;
+  let weaponX = 0;
+  let weaponZ = 0;
+  const wind = phase === 'windup' ? outCubic(p / windEnd) : phase === 'strike' ? 1 - s : 0;
+  switch (move) {
+    case 'arc':
+      weaponX = 0.5 * (wind + s);
+      weaponZ = 1.3 * wind - 1.4 * s;
+      pitch = 0.1 * s - 0.08 * wind;
+      break;
+    case 'smash':
+      weaponX = -1.9 * wind + 1.6 * s;
+      pitch = -0.22 * wind + 0.3 * s;
+      lift = 0.06 * wind;
+      break;
+    case 'thrust':
+      weaponX = -0.35 * wind + 1.45 * s;
+      pitch = 0.14 * s - 0.06 * wind;
+      break;
+    case 'jab2': {
+      // two pokes: the first lands at impactAt, the second during recovery
+      const second = phase === 'recover' ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
+      weaponX = 1.1 * Math.max(s, second) - 0.3 * wind;
+      pitch = 0.1 * Math.max(s, second);
+      if (phase === 'recover') reach = Math.max(reach * 0.6, second * over);
+      break;
+    }
+    case 'draw':
+      weaponX = -0.55 * wind + 0.2 * s;
+      pitch = -0.08 * wind;
+      reach = phase === 'windup' ? -0.6 * wind : reach * 0.4;
+      break;
+    case 'flick':
+      weaponX = -0.4 * wind + 1.6 * s;
+      pitch = 0.06 * s;
+      break;
+    case 'bite':
+      pitch = -0.2 * wind + 0.42 * s;
+      lift = -0.04 * s;
+      break;
+    case 'cast':
+      weaponX = -0.9 * wind + 0.8 * s;
+      pitch = -0.2 * wind + 0.12 * s;
+      lift = 0.1 * wind + 0.04 * s;
+      reach = phase === 'windup' ? -0.15 * wind : reach * 0.5;
+      break;
+    default:
+      weaponX = 1.35 * s - 0.4 * wind;
+      pitch = -0.14 * wind + 0.22 * s;
+  }
+  return { reach, pitch, lift, weaponX, weaponZ, phase };
+}
+
+/** Hero move from weapon family (melee) or the ranged kind it is using. */
+export function heroMove(family: string, ranged: boolean, bow: boolean): AttackMove {
+  if (ranged) return bow ? 'draw' : 'flick';
+  if (family === 'sword') return 'arc';
+  if (family === 'spear') return 'thrust';
+  if (family === 'axe' || family === 'mace' || family === 'hammer') return 'smash';
+  if (family === 'dagger' || family === 'fist') return 'jab2';
+  return 'lunge';
+}
+
+const BEASTS = new Set(['rat', 'albino_rat', 'fetid_rat', 'swarm', 'bat', 'crab', 'silt_lurker', 'spinner', 'mimic', 'scorpio', 'gnoll', 'dwarf_ghoul', 'slime']);
+const BRUTES = new Set(['brute', 'golem', 'ironclad_colossus', 'gaol_bulwark', 'burning_fist', 'mire_sovereign']);
+const CASTERS = new Set([
+  'shaman', 'dwarf_warlock', 'evil_eye', 'arcane_ward', 'shard_caller', 'cinder_herald', 'brimstone_warden', 'succubus',
+  'gilded_chaplain', 'spark_automaton', 'vaelor', 'sovereign_auric',
+]);
+const BLADES = new Set(['skeleton', 'shade_duelist', 'razor_phantom']);
+const SPEARS = new Set(['prison_guard', 'chain_binder']);
+const QUICK = new Set(['thief', 'monk_enemy']);
+
+/** A monster's move: beasts bite, brutes slam, casters cast at range, armed foes use their weapon. */
+export function enemyMove(kind: string, ranged: boolean): AttackMove {
+  if (ranged) return CASTERS.has(kind) ? 'cast' : 'draw';
+  if (BEASTS.has(kind)) return 'bite';
+  if (BRUTES.has(kind)) return 'smash';
+  if (BLADES.has(kind)) return 'arc';
+  if (SPEARS.has(kind)) return 'thrust';
+  if (QUICK.has(kind)) return 'jab2';
+  return 'lunge';
+}
+
+/** What a body is made of, for impact particles and sounds. */
+export type BodyMaterial = 'flesh' | 'bone' | 'stone' | 'metal' | 'ooze' | 'spirit' | 'chitin';
+
+const MATERIAL: Record<string, BodyMaterial> = {
+  skeleton: 'bone', dwarf_ghoul: 'bone',
+  golem: 'stone', gaol_bulwark: 'stone', arcane_ward: 'stone', shard_caller: 'stone',
+  ironclad_colossus: 'metal', spark_automaton: 'metal', prison_guard: 'metal', mimic: 'metal',
+  slime: 'ooze', mire_sovereign: 'ooze', fetid_rat: 'flesh',
+  razor_phantom: 'spirit', shade_duelist: 'spirit', evil_eye: 'spirit', vaelor: 'spirit', succubus: 'spirit', cinder_herald: 'spirit', brimstone_warden: 'spirit', burning_fist: 'spirit',
+  crab: 'chitin', scorpio: 'chitin', spinner: 'chitin', swarm: 'chitin', silt_lurker: 'chitin',
+};
+export function bodyMaterial(kind: string): BodyMaterial {
+  return MATERIAL[kind] ?? 'flesh';
+}
+
+/** Impact colour/shape per body: blood for flesh, chips for stone and bone, sparks off metal, wisps off spirits. */
+export function impactLook(mat: BodyMaterial): { color: number; shape: 'blood' | 'chip' | 'spark' | 'wisp' | 'splash'; count: number; surface: SurfaceMaterial | null } {
+  switch (mat) {
+    case 'bone':
+      return { color: 0xd9cfb8, shape: 'chip', count: 7, surface: 'stone' };
+    case 'stone':
+      return { color: 0x9a948a, shape: 'chip', count: 8, surface: 'stone' };
+    case 'metal':
+      return { color: 0xffd27a, shape: 'spark', count: 9, surface: 'metal' };
+    case 'ooze':
+      return { color: 0x6fae4f, shape: 'splash', count: 8, surface: null };
+    case 'spirit':
+      return { color: 0xb9a7e0, shape: 'wisp', count: 8, surface: 'crystal' };
+    case 'chitin':
+      return { color: 0x8a7a4f, shape: 'chip', count: 6, surface: 'wood' };
+    default:
+      return { color: 0x8f1d1d, shape: 'blood', count: 6, surface: null };
+  }
+}
+
+export type DeathStyle = 'topple' | 'collapse' | 'crumble' | 'dissolve';
+
+/** How a creature dies: people fall over, oozes and swarms slump, constructs and bones crumble, spirits fade out. */
+export function deathStyle(kind: string): DeathStyle {
+  const m = bodyMaterial(kind);
+  if (m === 'spirit') return 'dissolve';
+  if (m === 'bone' || m === 'stone' || kind === 'ironclad_colossus' || kind === 'spark_automaton') return 'crumble';
+  if (m === 'ooze' || kind === 'swarm' || kind === 'bat' || kind === 'spinner' || kind.endsWith('rat')) return 'collapse';
+  return 'topple';
+}
+
+export interface DeathPose {
+  /** Local pitch (negative = falls backward, away from the blow). */
+  pitch: number;
+  roll: number;
+  sink: number;
+  scaleXZ: number;
+  scaleY: number;
+  /** Slide along the killing blow in tiles. */
+  slide: number;
+  spin: number;
+}
+
+/** Pose at progress p (0..1) of a death. Bodies settle and sink into the floor rather than shrinking to a point. */
+export function deathPose(style: DeathStyle, p: number, rollSign: number): DeathPose {
+  p = clamp01(p);
+  const fall = outCubic(Math.min(1, p / 0.55));
+  const settle = p > 0.6 ? inOutSine((p - 0.6) / 0.4) : 0;
+  const slide = 0.22 * outCubic(Math.min(1, p / 0.3));
+  switch (style) {
+    case 'collapse':
+      return { pitch: 0, roll: 0.15 * rollSign * fall, sink: -0.06 * fall - 0.25 * settle, scaleXZ: 1 + 0.35 * fall, scaleY: 1 - 0.78 * fall, slide: slide * 0.5, spin: 0 };
+    case 'crumble': {
+      const drop = outCubic(Math.min(1, p / 0.4));
+      return { pitch: -0.25 * drop, roll: 0.3 * rollSign * drop, sink: -0.3 * drop - 0.3 * settle, scaleXZ: 1 + 0.12 * drop, scaleY: 1 - 0.55 * drop, slide: slide * 0.3, spin: 0 };
+    }
+    case 'dissolve': {
+      const k = inOutSine(p);
+      return { pitch: -0.2 * k, roll: 0, sink: 0.25 * k, scaleXZ: 1 - 0.85 * k, scaleY: 1 - 0.6 * k, slide: slide * 0.6, spin: 1.6 * k };
+    }
+    default:
+      return { pitch: -(Math.PI / 2) * fall, roll: 0.25 * rollSign * fall, sink: -0.12 * fall - 0.32 * settle, scaleXZ: 1, scaleY: 1, slide, spin: 0 };
+  }
+}
+
+/** Seconds a death takes (bosses linger). */
+export function deathDuration(style: DeathStyle, boss: boolean): number {
+  const base = style === 'dissolve' ? 0.8 : style === 'crumble' ? 0.7 : style === 'collapse' ? 0.6 : 0.85;
+  return boss ? base * 1.5 : base;
+}
+
+/** Outcome of one authoritative attack event, as it should be shown. */
+export function attackOutcome(ev: { hit: boolean; crit: boolean; damage: number }, defenderIsHero: boolean, defenderShielded = false): CombatOutcomeKind {
+  if (!ev.hit) return defenderIsHero ? 'dodge' : 'miss';
+  if (ev.damage <= 0 || (defenderIsHero && defenderShielded && ev.damage <= 1)) return 'block';
+  return ev.crit ? 'crit' : 'hit';
+}
+
+// ---------------------------------------------------------------- locomotion
+
+export interface Motion {
+  curX: number;
+  curZ: number;
+  targetX: number;
+  targetZ: number;
+  /** Current speed in tiles/s. */
+  vel?: number;
+  /** Stride phase in radians: advances with distance walked, so feet plant instead of skating. */
+  stride?: number;
+}
+
+/** Cruise speed (tiles/s), acceleration and braking at animation speed 1. */
+export const LOCO = { cruise: 10, accel: 62, brake: 78, snapDist: 4.2 };
+
+/**
+ * Move toward the authoritative tile with acceleration and braking. Chained steps (auto-walk, a bot's path) flow
+ * through each tile at speed instead of stopping on each; a backlog speeds up so the model never lags far behind the
+ * game; a jump of several tiles (stairs, a teleport, a resync) snaps rather than skating across the room.
+ * Returns the distance moved this frame.
+ */
+export function stepMotion(m: Motion, dt: number, animSpeed = 1, instant = false): number {
+  const dx = m.targetX - m.curX;
+  const dz = m.targetZ - m.curZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) {
+    m.curX = m.targetX;
+    m.curZ = m.targetZ;
+    m.vel = 0;
+    return 0;
+  }
+  if (instant || dist > LOCO.snapDist) {
+    m.curX = m.targetX;
+    m.curZ = m.targetZ;
+    m.vel = 0;
+    return 0;
+  }
+  const s = Math.max(0.5, animSpeed);
+  const cruise = Math.max(LOCO.cruise * s, dist * 12 * s); // a backlog catches up
+  const brakeA = LOCO.brake * s * s;
+  const want = Math.min(cruise, Math.sqrt(2 * brakeA * dist) + 0.6 * s);
+  let v = m.vel ?? 0;
+  const dv = want - v;
+  v += dv > 0 ? Math.min(dv, LOCO.accel * s * s * dt) : Math.max(dv, -brakeA * dt);
+  v = Math.max(0, v);
+  let step = v * dt;
+  if (step >= dist) {
+    step = dist;
+    m.curX = m.targetX;
+    m.curZ = m.targetZ;
+  } else {
+    m.curX += (dx / dist) * step;
+    m.curZ += (dz / dist) * step;
+  }
+  m.vel = v;
+  m.stride = ((m.stride ?? 0) + step * Math.PI) % (Math.PI * 2);
+  return step;
+}
+
+/** 0..1 how much of a walk to show, from speed: legs swing fully at cruise, fade out while braking. */
+export function gaitAmount(vel: number | undefined, animSpeed = 1): number {
+  return clamp01((vel ?? 0) / (LOCO.cruise * Math.max(0.5, animSpeed) * 0.55));
+}
+
+/** Turn `cur` toward `want` (radians) at most `rate` rad/s, eased near the end. */
+export function turnToward(cur: number, want: number, dt: number, rate: number): number {
+  let d = want - cur;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  const max = rate * dt;
+  const step = Math.abs(d) <= max ? d : Math.sign(d) * Math.max(max, Math.abs(d) * Math.min(1, dt * 14));
+  return cur + step;
+}
+
+// ---------------------------------------------------------------- floating text for conditions
+
+const STATUS_LABEL: Partial<Record<string, { text: string; color: string }>> = {
+  poison: { text: 'Poisoned', color: '#a3e635' },
+  burning: { text: 'Burning', color: '#fb923c' },
+  bleeding: { text: 'Bleeding', color: '#f87171' },
+  paralysis: { text: 'Paralysed', color: '#fde68a' },
+  blindness: { text: 'Blinded', color: '#cbd5e1' },
+  crippled: { text: 'Crippled', color: '#d6b98c' },
+  slow: { text: 'Slowed', color: '#93c5fd' },
+  haste: { text: 'Hasted', color: '#fde047' },
+  weakness: { text: 'Weakened', color: '#c4b5fd' },
+  vulnerable: { text: 'Vulnerable', color: '#fca5a5' },
+  shielding: { text: 'Warded', color: '#99f6e4' },
+  corrosion: { text: 'Corroding', color: '#bef264' },
+  terror: { text: 'Terrified', color: '#e9d5ff' },
+  charm: { text: 'Charmed', color: '#f9a8d4' },
+  barkskin: { text: 'Barkskin', color: '#bbf7d0' },
+  rooted: { text: 'Rooted', color: '#a3a380' },
+  levitation: { text: 'Levitating', color: '#e0f2fe' },
+  invisibility: { text: 'Unseen', color: '#e2e8f0' },
+  magic_immunity: { text: 'Spellproof', color: '#ddd6fe' },
+};
+export function statusLabel(kind: string): { text: string; color: string } | null {
+  return STATUS_LABEL[kind] ?? null;
+}

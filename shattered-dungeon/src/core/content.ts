@@ -2935,6 +2935,14 @@ export const SHRINE_META: Record<
     rewardLabel: '+1 Weapon/Armor Upgrade + Shielding & Haste',
     desc: 'An ancient crimson altar demanding vitality in exchange for forged might.',
   },
+  spring: {
+    name: 'Sanctuary Spring',
+    icon: '⛲',
+    color: '#38bdf8',
+    costLabel: 'Free, once',
+    rewardLabel: 'Heals everyone within 3 tiles (40% HP) and washes off poison',
+    desc: 'Clear water wells up in a quiet chapel. Gather round before you drink: it will not fill again.',
+  },
   greed: {
     name: 'Altar of Greed',
     icon: '💰',
