@@ -141,6 +141,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           myName: string;
           spectator?: boolean;
           seatToken?: string;
+          matchNo?: number;
         },
         cb?: (res: unknown) => void
       ) => {
@@ -282,6 +283,22 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (!room) return;
       if (manager.removeBot(room, meta.playerId, botId)) {
         io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+      }
+    });
+
+    socket.on('after_match', (payload: { choice?: string } = {}, cb?: (res: unknown) => void) => {
+      const meta = socketRoom.get(socket.id);
+      if (!meta) return cb?.({ ok: false, error: 'Not in a room.' });
+      if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
+      const room = manager.getRoom(meta.code);
+      if (!room) return cb?.({ ok: false, error: 'Room not found.' });
+      try {
+        const packet = manager.afterMatch(room, meta.playerId, payload?.choice === 'lobby' ? 'lobby' : 'rematch');
+        io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
+        if (packet) sendState(room, packet);
+        cb?.({ ok: true, lobby: manager.getLobbyState(room) });
+      } catch (err) {
+        cb?.({ ok: false, error: (err as Error).message });
       }
     });
 

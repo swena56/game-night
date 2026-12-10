@@ -10,6 +10,7 @@
  * party AI run on the team-only view from `compBotFallbackView` (monsters, loot, revives, exploring).
  */
 import { getWeaponFamilyArt } from './content';
+import { weaponArtBlock } from './actions/heroActions';
 import { hostile, isPvp, RIVAL_COMBAT_RANGE, seenByTeam, teamOf, teamVision } from './competitive';
 import type { BotDecision } from './coopBotAI';
 import type { BotSkill, CoopGameState, CoopHero, PlayerCommand } from './coopTypes';
@@ -405,7 +406,7 @@ export function decideCompetitive(ctx: CompBotCtx): BotDecision | null {
 
   // 6. weapon art when in its reach
   const art = getWeaponFamilyArt(hero.equipment.weapon);
-  if (hero.weaponCharges > 0 && dist <= art.range && dist >= 1 && hasLos(floor, hero.x, hero.y, target.x, target.y)) {
+  if (hero.weaponCharges > 0 && hasLos(floor, hero.x, hero.y, target.x, target.y) && weaponArtBlock(floor, hero, art.range, target.x, target.y) === null) {
     return decision({ type: 'weapon_art', tx: target.x, ty: target.y }, `${art.name} on ${target.playerName}`, 'competitive: weapon art', 'combat', target);
   }
 

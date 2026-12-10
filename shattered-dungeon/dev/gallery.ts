@@ -56,10 +56,14 @@ if (set === 'heroes') {
     ['crystal', M.createCrystalMesh], ['statue', M.createStatueMesh], ['pylon', () => M.createPylonMesh(true)], ['pylon off', () => M.createPylonMesh(false)],
     ['shrine blood', () => M.createShrineMesh('blood', false)], ['shrine greed', () => M.createShrineMesh('greed', false)], ['shrine fate', () => M.createShrineMesh('fate', false)],
     ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever', () => M.createLeverMesh(true)],
-    ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
+    ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['bridge', M.createBridgeMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
     ['trap', () => M.createTrapMesh()], ['prisoner', createPrisonerFigure], ...QUEST_NPC_NAMES.map((n) => [n, () => createQuestNpcMesh(n)] as [string, () => THREE.Object3D]),
   ];
   for (const [name, make] of p) entries.push({ name, make });
+} else if (set === 'stairs') {
+  for (const r of ['sewers', 'prison', 'caves', 'metropolis', 'halls'] as RegionId[]) {
+    entries.push({ name: `${r} down`, make: () => M.createStairsMesh(true, r) }, { name: `${r} up`, make: () => M.createStairsMesh(false, r) });
+  }
 } else if (set === 'npcs') {
   entries.push({ name: 'prisoner', make: createPrisonerFigure });
   for (const n of QUEST_NPC_NAMES) entries.push({ name: n, make: () => createQuestNpcMesh(n) });
@@ -144,7 +148,7 @@ shown.forEach((e, i) => {
   objs.push(o);
 });
 const rows = Math.ceil(shown.length / cols);
-const span = roomLabels ? Number(q.get('span') ?? 15) : Math.max(cols, rows * 1.6) * gap * 0.5;
+const span = Number(q.get('span') ?? (roomLabels ? 15 : Math.max(cols, rows * 1.6) * gap * 0.5));
 const cam = new THREE.OrthographicCamera(-span, span, span / 1.6, -span / 1.6, 0.1, 200);
 const pitch = Number(q.get('pitch') ?? Math.atan2(21, 24));
 const yaw = Number(q.get('yaw') ?? 0);

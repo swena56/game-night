@@ -9,7 +9,7 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
   return bladeGeo(len, width, thick).translate(0, -len / 2, 0);
 }
 import { buildMonster } from './monsterModels';
-import type { Enemy, HeroClass, HeroEquipment, Item } from '../core/types';
+import type { Enemy, HeroClass, HeroEquipment, Item, RegionId } from '../core/types';
 
 export interface ActorVisual {
   root: THREE.Group;
@@ -1822,84 +1822,131 @@ export function createPoisonCloudMesh(seed = 0, density = 3, lethal = false): TH
   return g;
 }
 
-export function createStairsMesh(isDown: boolean): THREE.Group {
+/** Stone colours and trim for each region's staircase (phase 7: stairs match the region they stand in). */
+const STAIR_STYLE: Record<RegionId, { riser: number; tread: number; worn: number; frame: number; trim: number; trimMetal: number; rough: number }> = {
+  sewers: { riser: 0x4b565e, tread: 0x6c7780, worn: 0x87929a, frame: 0x3f4a51, trim: 0x4d825a, trimMetal: 0, rough: 0.8 },
+  prison: { riser: 0x4e5660, tread: 0x6d7682, worn: 0x8b94a0, frame: 0x3c434c, trim: 0x5a6270, trimMetal: 0.55, rough: 0.86 },
+  caves: { riser: 0x4d4656, tread: 0x6a6276, worn: 0x857c92, frame: 0x3d3745, trim: 0x7c5fb0, trimMetal: 0.1, rough: 0.9 },
+  metropolis: { riser: 0x7a6a55, tread: 0x9c8a70, worn: 0xb7a58a, frame: 0x5d5142, trim: 0xc9a24a, trimMetal: 0.6, rough: 0.7 },
+  halls: { riser: 0x4a3036, tread: 0x67464d, worn: 0x80606a, frame: 0x3a252a, trim: 0xd8cdb8, trimMetal: 0, rough: 0.88 },
+};
+
+/**
+ * Staircase prop (phase 7). A flight of five treads between two sloped stringers, with a landing at the top. Each tread
+ * is a riser block plus a slab with a rounded nose; the middle of the slab is paler and a touch lower, worn by feet.
+ * Stone and trim follow the region. Down stairs sink toward a dark well under an arch; up stairs climb to an archway.
+ * Static parts are merged per material, so the whole flight is a handful of draw calls.
+ */
+export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): THREE.Group {
+  const st = STAIR_STYLE[region] ?? STAIR_STYLE.sewers;
   const g = new THREE.Group();
-  const stoneDark = new THREE.MeshStandardMaterial({ color: 0x555e6a, roughness: 0.86 });
-  const stoneMid = new THREE.MeshStandardMaterial({ color: 0x727c8a, roughness: 0.82 });
-  const stoneLight = new THREE.MeshStandardMaterial({ color: 0x8e99a8, roughness: 0.76 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x2b3038, metalness: 0.65, roughness: 0.45 });
+  const key = `stairs:${region}`;
+  const std = (name: string, color: number, rough: number, metal = 0) =>
+    sharedMat(`${key}:${name}`, () => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
+  const riserMat = std('riser', st.riser, st.rough);
+  const treadMat = std('tread', st.tread, st.rough - 0.04);
+  const wornMat = std('worn', st.worn, st.rough - 0.16);
+  const frameMat = std('frame', st.frame, st.rough + 0.04);
+  const trimMat = std('trim', st.trim, 0.5, st.trimMetal);
+  // the glow is per flight: perilous stairs recolour it
   const accentGlow = new THREE.MeshStandardMaterial({
     color: isDown ? 0x38bdf8 : 0xfbbf24,
     emissive: isDown ? 0x0284c7 : 0xb45309,
     emissiveIntensity: 0.65,
     roughness: 0.4,
   });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, cast = false) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = cast;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
 
-  // Carved stone stairwell side curbs
-  const leftCurb = new THREE.Mesh(new BevelBox(0.11, isDown ? 0.24 : 0.34, 0.88), stoneDark);
-  leftCurb.position.set(-0.4, isDown ? 0.12 : 0.17, 0);
-  const rightCurb = new THREE.Mesh(new BevelBox(0.11, isDown ? 0.24 : 0.34, 0.88), stoneDark);
-  rightCurb.position.set(0.4, isDown ? 0.12 : 0.17, 0);
-  g.add(leftCurb, rightCurb);
+  const STEPS = 5;
+  const run = 0.13; // tread depth
+  const width = 0.62;
+  // heights of each tread top: down stairs fall from the front landing to the well, up stairs climb to the back landing
+  const topAt = (s: number) => (isDown ? 0.24 - s * 0.045 : 0.07 + s * 0.065);
+  const zAt = (s: number) => (isDown ? 0.2 - s * run : 0.3 - s * run);
 
-  if (isDown) {
-    // Deep dark stairwell opening at bottom + back stone wall
-    const wellPit = new THREE.Mesh(
-      new BevelBox(0.72, 0.04, 0.82),
-      new THREE.MeshBasicMaterial({ color: 0x05070b })
-    );
-    wellPit.position.set(0, 0.01, 0);
-    const backWall = new THREE.Mesh(new BevelBox(0.92, 0.26, 0.1), stoneDark);
-    backWall.position.set(0, 0.13, -0.4);
-    g.add(wellPit, backWall);
-
-    // 5 descending carved stone steps
-    for (let s = 0; s < 5; s++) {
-      const h = 0.22 - s * 0.042;
-      const step = new THREE.Mesh(
-        new BevelBox(0.68, Math.max(0.03, h), 0.15),
-        s % 2 === 0 ? stoneLight : stoneMid
-      );
-      step.position.set(0, h / 2 + 0.01, 0.32 - s * 0.155);
-      step.receiveShadow = true;
-      g.add(step);
-    }
-
-    // Subtle glowing rune strip at the bottom descent threshold
-    const strip = new THREE.Mesh(new BevelBox(0.62, 0.025, 0.07), accentGlow);
-    strip.position.set(0, 0.04, -0.32);
-    // Iron corner posts
-    for (const sx of [-0.4, 0.4]) {
-      const post = new THREE.Mesh(new SmoothCylinder(0.03, 0.035, 0.36, 6), iron);
-      post.position.set(sx, 0.28, 0.38);
-      g.add(post);
-    }
-    g.add(strip);
-  } else {
-    // Ascending stone staircase with carved archway pillars at top
-    for (let s = 0; s < 5; s++) {
-      const h = 0.08 + s * 0.075;
-      const step = new THREE.Mesh(
-        new BevelBox(0.68, h, 0.15),
-        s % 2 === 0 ? stoneLight : stoneMid
-      );
-      step.position.set(0, h / 2, 0.32 - s * 0.155);
-      step.castShadow = true;
-      step.receiveShadow = true;
-      g.add(step);
-    }
-    // Stone archway framing the upper exit
-    const pL = new THREE.Mesh(new BevelBox(0.14, 0.78, 0.14), stoneDark);
-    pL.position.set(-0.38, 0.39, -0.36);
-    const pR = new THREE.Mesh(new BevelBox(0.14, 0.78, 0.14), stoneDark);
-    pR.position.set(0.38, 0.39, -0.36);
-    const lintel = new THREE.Mesh(new BevelBox(0.92, 0.14, 0.18), stoneMid);
-    lintel.position.set(0, 0.82, -0.36);
-    const beacon = new THREE.Mesh(new BevelBox(0.56, 0.04, 0.09), accentGlow);
-    beacon.position.set(0, 0.42, -0.31);
-    g.add(pL, pR, lintel, beacon);
+  for (let s = 0; s < STEPS; s++) {
+    const top = topAt(s);
+    const z = zAt(s);
+    // small per-step settling so the flight reads as laid by hand
+    const jit = Math.sin(s * 2.7 + (isDown ? 1 : 0)) * 0.006;
+    // riser block fills under the tread
+    add(new BevelBox(width, Math.max(0.02, top - 0.025), run), riserMat, 0, (top - 0.025) / 2, z);
+    // tread slab: pale worn middle, firmer edges a few millimetres proud
+    add(new BevelBox(width * 0.56, 0.024, run + 0.012), wornMat, jit, top - 0.014, z + 0.006);
+    for (const sx of [-1, 1]) add(new BevelBox(width * 0.22, 0.03, run + 0.012), treadMat, sx * width * 0.39, top - 0.011, z + 0.006);
+    // rounded nosing along the front edge
+    const nose = add(new SmoothCylinder(0.014, 0.014, width * 0.98, 8), treadMat, 0, top - 0.016, z + run / 2 + 0.008);
+    nose.rotation.z = Math.PI / 2;
   }
 
+  // stringers: a sloped beam on each side following the flight, capped by trim
+  const zFirst = zAt(0);
+  const zLast = zAt(STEPS - 1);
+  const yFirst = topAt(0);
+  const yLast = topAt(STEPS - 1);
+  const len = Math.hypot(zFirst - zLast, yFirst - yLast) + run;
+  const slope = Math.atan2(yLast - yFirst, zFirst - zLast);
+  for (const sx of [-1, 1]) {
+    const x = sx * (width / 2 + 0.05);
+    const beam = add(new BevelBox(0.09, 0.12, len), frameMat, x, (yFirst + yLast) / 2 + 0.02, (zFirst + zLast) / 2, true);
+    beam.rotation.x = slope;
+    const cap = add(new BevelBox(0.1, 0.02, len), treadMat, x, (yFirst + yLast) / 2 + 0.085, (zFirst + zLast) / 2);
+    cap.rotation.x = slope;
+    // plinth under the low end so the beam never floats
+    const lowY = Math.min(yFirst, yLast);
+    add(new BevelBox(0.1, lowY + 0.04, 0.1), frameMat, x, (lowY + 0.04) / 2, isDown ? zLast - 0.04 : zFirst + 0.04);
+  }
+
+  if (isDown) {
+    // landing at the front, level with the top tread, edged in trim
+    add(new BevelBox(width + 0.2, 0.25, 0.16), riserMat, 0, 0.125, 0.39, true);
+    add(new BevelBox(width + 0.22, 0.02, 0.17), trimMat, 0, 0.255, 0.39);
+    // the well: dark floor below the last tread and an arch over the way down
+    add(new BevelBox(width, 0.02, 0.2), new THREE.MeshBasicMaterial({ color: 0x05070b }), 0, 0.012, -0.36);
+    add(new BevelBox(width + 0.3, 0.34, 0.08), frameMat, 0, 0.17, -0.46, true);
+    const arch = add(new SmoothTorus(0.25, 0.035, 8, 20, Math.PI), trimMat, 0, 0.26, -0.415);
+    arch.scale.set(1.15, 1, 1);
+    const shaft = add(new BevelBox(width - 0.08, 0.26, 0.02), new THREE.MeshBasicMaterial({ color: 0x030406 }), 0, 0.13, -0.415);
+    shaft.receiveShadow = false;
+    // rune strip at the threshold
+    add(new BevelBox(width - 0.06, 0.016, 0.05), accentGlow, 0, topAt(STEPS - 1) + 0.006, zLast - run / 2 - 0.03);
+  } else {
+    // landing at the back, level with the top tread
+    const landTop = topAt(STEPS - 1) + 0.065;
+    add(new BevelBox(width + 0.2, landTop, 0.2), riserMat, 0, landTop / 2, -0.36, true);
+    add(new BevelBox(width + 0.22, 0.02, 0.21), trimMat, 0, landTop + 0.008, -0.36);
+    // archway over the landing
+    for (const sx of [-1, 1]) {
+      add(new BevelBox(0.12, 0.62, 0.14), frameMat, sx * 0.4, landTop + 0.31, -0.4, true);
+      add(new BevelBox(0.15, 0.04, 0.16), trimMat, sx * 0.4, landTop + 0.62, -0.4);
+    }
+    add(new BevelBox(0.94, 0.12, 0.17), frameMat, 0, landTop + 0.69, -0.4, true);
+    add(new BevelBox(0.5, 0.035, 0.05), accentGlow, 0, landTop + 0.69, -0.31);
+  }
+
+  // region dressing at the foot of the stringers
+  if (region === 'sewers' || region === 'caves') {
+    const mossMat = std('moss', region === 'sewers' ? 0x3f6b46 : 0x5b4a73, 0.95);
+    for (const sx of [-1, 1]) {
+      const lump = add(new SmoothSphere(0.06, 10, 6), mossMat, sx * (width / 2 + 0.07), 0.02, isDown ? 0.3 : 0.36);
+      lump.scale.set(1.4, 0.45, 1.1);
+    }
+  } else if (region === 'halls') {
+    // a worn runner down the middle of the flight
+    const runner = add(new BevelBox(width * 0.4, 0.006, len), std('runner', 0x7f1d1d, 0.95), 0, (yFirst + yLast) / 2 + 0.006, (zFirst + zLast) / 2);
+    runner.rotation.x = slope;
+  } else if (region === 'prison') {
+    for (const sx of [-1, 1]) add(new SmoothCylinder(0.018, 0.022, 0.3, 6), trimMat, sx * (width / 2 + 0.05), 0.33, isDown ? 0.4 : 0.33, true);
+  }
+
+  mergeStaticParts(g);
   return g;
 }
 
@@ -2476,37 +2523,121 @@ export function createLeverMesh(on: boolean): THREE.Group {
 
 export function createPressurePlateMesh(): THREE.Group {
   const g = new THREE.Group();
-  const frameMat = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x3f4654, roughness: 0.85 }));
-  const frame = new THREE.Mesh(new BevelBox(0.76, 0.04, 0.76), frameMat);
-  frame.position.y = 0.02;
-  const plate = new THREE.Mesh(
-    new BevelBox(0.62, 0.055, 0.62),
+  const frameMat = sharedMat('plate_frame', () => new THREE.MeshStandardMaterial({ color: 0x3f4654, roughness: 0.85 }));
+  const brassMat = sharedMat('plate_brass', () =>
     new THREE.MeshStandardMaterial({ color: 0xd4a017, emissive: 0x854d0e, emissiveIntensity: 0.24, roughness: 0.45, metalness: 0.58 })
   );
-  plate.position.y = 0.045;
-  g.add(frame, plate);
+  const rivetMat = sharedMat('barrel_iron', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
+  const runeMat = sharedMat('plate_rune', () =>
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0.7, roughness: 0.3 })
+  );
+  // sunken stone frame, four brass quarters split by a carved cross, a glowing boss in the middle, rivets at the corners
+  const frame = new THREE.Mesh(new BevelBox(0.78, 0.04, 0.78), frameMat);
+  frame.position.y = 0.02;
+  frame.receiveShadow = true;
+  g.add(frame);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const q = new THREE.Mesh(new BevelBox(0.29, 0.05, 0.29), brassMat);
+      q.position.set(sx * 0.158, 0.045, sz * 0.158);
+      q.receiveShadow = true;
+      const rivet = new THREE.Mesh(new SmoothSphere(0.022, 8, 6), rivetMat);
+      rivet.position.set(sx * 0.34, 0.042, sz * 0.34);
+      g.add(q, rivet);
+    }
+  }
+  const boss = new THREE.Mesh(new SmoothCylinder(0.07, 0.08, 0.03, 16), runeMat);
+  boss.position.y = 0.07;
+  g.add(boss);
+  mergeStaticParts(g);
   return g;
 }
 
 export function createPushBlockMesh(): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = sharedMat('prop_push_stone', () => new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82, metalness: 0.15 }));
-  const trimMat = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
-  const block = new THREE.Mesh(new BevelBox(0.74, 0.68, 0.74), stoneMat);
-  block.position.y = 0.36;
-  block.castShadow = true;
-  const cap = new THREE.Mesh(new BevelBox(0.78, 0.08, 0.78), trimMat);
-  cap.position.y = 0.7;
-  const base = new THREE.Mesh(new BevelBox(0.78, 0.08, 0.78), trimMat);
-  base.position.y = 0.04;
-  const rune = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.14, 0),
+  const trimMat = sharedMat('prop_push_trim', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
+  const ironMat = sharedMat('barrel_iron', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
+  const scuffMat = sharedMat('prop_push_scuff', () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+  const runeMat = sharedMat('prop_push_rune', () =>
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, roughness: 0.2 })
   );
+  const block = new THREE.Mesh(new BevelBox(0.74, 0.6, 0.74), stoneMat);
+  block.position.y = 0.38;
+  block.castShadow = true;
+  block.receiveShadow = true;
+  const cap = new THREE.Mesh(new BevelBox(0.78, 0.08, 0.78), trimMat);
+  cap.position.y = 0.7;
+  cap.castShadow = true;
+  const base = new THREE.Mesh(new BevelBox(0.78, 0.08, 0.78), trimMat);
+  base.position.y = 0.04;
+  g.add(block, cap, base);
+  // a carved band around the middle and an iron pull ring on every face, so it reads as something to shove
+  const band = new THREE.Mesh(new BevelBox(0.76, 0.05, 0.76), trimMat);
+  band.position.y = 0.4;
+  g.add(band);
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    const ring = new THREE.Mesh(new SmoothTorus(0.06, 0.012, 6, 16), ironMat);
+    ring.position.set(Math.sin(a) * 0.385, 0.28, Math.cos(a) * 0.385);
+    ring.rotation.y = a;
+    const staple = new THREE.Mesh(new BevelBox(0.05, 0.04, 0.03), ironMat);
+    staple.position.set(Math.sin(a) * 0.375, 0.34, Math.cos(a) * 0.375);
+    staple.rotation.y = a;
+    g.add(ring, staple);
+  }
+  // drag marks on the floor either side
+  for (const sx of [-0.22, 0.22]) {
+    const scuff = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.1), scuffMat);
+    scuff.rotation.x = -Math.PI / 2;
+    scuff.position.set(sx, 0.012, 0.44);
+    g.add(scuff);
+  }
+  const rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), runeMat);
   rune.scale.set(1.2, 0.35, 1.2);
   rune.position.y = 0.75;
-  g.add(block, cap, base, rune);
+  g.add(rune);
+  mergeStaticParts(g);
   return finishModel(g);
+}
+
+/**
+ * Collapsing bridge (phase 7): planks laid across two side beams, one plank already cracked and sagging. Spans along z;
+ * rotate it a quarter turn for a bridge that runs east-west.
+ */
+export function createBridgeMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const plankMat = sharedMat('bridge_plank', () => new THREE.MeshStandardMaterial({ color: 0x8a4a1c, roughness: 0.9 }));
+  const darkMat = sharedMat('bridge_beam', () => new THREE.MeshStandardMaterial({ color: 0x4a2a12, roughness: 0.92 }));
+  const ropeMat = sharedMat('bridge_rope', () => new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.95 }));
+  for (const sx of [-1, 1]) {
+    const beam = new THREE.Mesh(new BevelBox(0.08, 0.07, 1.02), darkMat);
+    beam.position.set(sx * 0.4, 0.03, 0);
+    beam.castShadow = true;
+    const post = new THREE.Mesh(new SmoothCylinder(0.03, 0.035, 0.26, 8), darkMat);
+    post.position.set(sx * 0.42, 0.15, 0.46);
+    const post2 = post.clone();
+    post2.position.z = -0.46;
+    const rope = new THREE.Mesh(new SmoothCylinder(0.009, 0.009, 0.92, 6), ropeMat);
+    rope.rotation.x = Math.PI / 2;
+    rope.position.set(sx * 0.42, 0.24, 0);
+    g.add(beam, post, post2, rope);
+  }
+  for (let k = 0; k < 6; k++) {
+    const z = -0.42 + k * 0.168;
+    const plank = new THREE.Mesh(new BevelBox(0.86, 0.04, 0.14), k === 3 ? darkMat : plankMat);
+    plank.position.set(Math.sin(k * 2.1) * 0.02, 0.08, z);
+    plank.rotation.y = Math.sin(k * 1.7) * 0.04;
+    if (k === 3) {
+      // the cracked one sags
+      plank.position.y = 0.06;
+      plank.rotation.z = 0.12;
+    }
+    plank.receiveShadow = true;
+    g.add(plank);
+  }
+  mergeStaticParts(g);
+  return g;
 }
 
 export function createVaultGateMesh(): THREE.Group {

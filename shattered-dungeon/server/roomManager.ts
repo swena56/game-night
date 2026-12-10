@@ -35,6 +35,8 @@ export interface ManagedRoom {
   seatTokens?: Map<string, string>;
   /** Last time anyone joined, left or acted (ms), for idle-room eviction. */
   lastActivity?: number;
+  /** Game Night's game number this room's match belongs to (a rematch on the same seed is a new number). */
+  gnMatchNo?: number;
 }
 
 /** Idle rooms with nobody connected are dropped from memory after this long (their save stays on disk). */
@@ -497,6 +499,23 @@ export class CoopRoomManager {
     };
   }
 
+  /**
+   * After a finished match or run (phase 'over'), the host either plays again at once on a fresh seed with the same
+   * roster and rules ('rematch'), or takes everyone back to the lobby to change classes, teams or the mode ('lobby').
+   * Before this the lobby hid every action once a room was over, so nobody could start again.
+   */
+  public afterMatch(room: ManagedRoom, playerId: string, choice: 'rematch' | 'lobby'): ServerStatePacket | null {
+    if (room.hostId !== playerId) throw new Error('Only the host can start the next match.');
+    if (room.phase !== 'over') throw new Error('The match is still being played.');
+    room.settings = { ...room.settings, seed: `COOP-${room.code}-${Math.random().toString(36).slice(2, 6).toUpperCase()}` };
+    this.touch(room);
+    if (choice === 'rematch') return this.startGame(room, playerId, false);
+    room.phase = 'lobby';
+    room.engine = null;
+    for (const p of room.players.values()) if (!p.isBot) p.ready = false;
+    return null;
+  }
+
   public startGame(room: ManagedRoom, playerId: string, resumeSaved = false): ServerStatePacket {
     if (room.hostId !== playerId) throw new Error('Only the host can start the dungeon.');
 
@@ -636,8 +655,10 @@ export class CoopRoomManager {
       myName: string;
       spectator?: boolean;
       seatToken?: string;
+      matchNo?: number;
     }
   ): { room: ManagedRoom; packet: ServerStatePacket } {
+    const matchNo = Number.isInteger(payload.matchNo) ? (payload.matchNo as number) : undefined;
     const wanted = cleanMode(payload.mode, payload.comp);
     const code = payload.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'GN01';
     let room = this.rooms.get(code);
@@ -658,7 +679,9 @@ export class CoopRoomManager {
       room.settings.seed !== payload.seed ||
       !room.engine ||
       Boolean(room.settings.bossRush) !== Boolean(payload.bossRush) ||
-      modeOf(room.settings) !== wanted.mode
+      modeOf(room.settings) !== wanted.mode ||
+      // a finished match and a newer Game Night game: a rematch, even on the same (daily) seed
+      (room.phase === 'over' && matchNo !== undefined && room.gnMatchNo !== matchNo)
     ) {
       const roster = payload.roster.slice(0, 4);
       const hostId = roster[0]?.playerId ?? payload.myPlayerId;
@@ -717,9 +740,12 @@ export class CoopRoomManager {
         pings: [],
         seatTokens: new Map(),
         lastActivity: Date.now(),
+        gnMatchNo: matchNo,
       };
       this.rooms.set(code, room);
     }
+    // a match picked back up from disk learns its number while it is still running
+    if (room.gnMatchNo === undefined && room.phase !== 'over') room.gnMatchNo = matchNo;
 
     // Attach this socket to their hero (or as spectator); the seat token stops another device driving it
     const existing = room.players.get(payload.myPlayerId);

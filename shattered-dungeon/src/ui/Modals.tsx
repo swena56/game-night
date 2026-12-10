@@ -1345,6 +1345,8 @@ export const HeroSelectModal: React.FC<{
     seed?: string
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
+  /** Co-op: only switch class (the run's settings belong to the room). */
+  classOnly?: boolean;
   onClose: () => void;
 }> = ({
   current,
@@ -1355,8 +1357,10 @@ export const HeroSelectModal: React.FC<{
   achievements = [],
   onSelect,
   onStartDaily,
+  classOnly = false,
   onClose,
 }) => {
+  const [picked, setPicked] = useState<HeroClass>(current);
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
@@ -1380,14 +1384,32 @@ export const HeroSelectModal: React.FC<{
   );
   const ascDef = ASCENSION_DEFS[Math.max(0, Math.min(5, selectedAsc))];
 
+  const pickedDef = HERO_CLASS_DEFS[picked];
+  const pickedWon = classWins.includes(picked);
+  const heroicNow = heroicOn && pickedWon;
+  const start = () => {
+    onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined);
+    onClose();
+  };
+  const summary = [
+    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : 'Full descent',
+    `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
+    heroicNow ? 'Heroic' : '',
+    bonusPct > 0 ? `+${bonusPct}% score` : '',
+    normalizeSeed(seedText) ? `seed ${normalizeSeed(seedText)}` : '',
+  ].filter(Boolean).join(' · ');
+
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="spd-modal spd-hero-select" role="dialog" aria-label="Choose your hero" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3><UiIcon name="shield" size={20} /> Choose Hero Class, Ascension &amp; Challenges</h3>
+          <h3><UiIcon name="shield" size={20} /> {classOnly ? 'Switch Hero Class' : 'New Run'}</h3>
           <button className="spd-btn" onClick={onClose}>✕ Close</button>
         </div>
-        <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))' }}>
+
+        {/* 1. Class: a tap selects (it used to start the run at once, before the options below could be set) */}
+        <div className="spd-hs-step">1 · Hero</div>
+        <div className="spd-hs-classes" role="radiogroup" aria-label="Hero class">
           {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((id) => {
             const c = HERO_CLASS_DEFS[id];
             const won = classWins.includes(id);
@@ -1395,11 +1417,12 @@ export const HeroSelectModal: React.FC<{
             return (
               <button
                 key={id}
-                className={`spd-item-tile ${id === current ? 'selected' : ''}`}
-                onClick={() => {
-                  onSelect(id, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicOn && won, rushOn, normalizeSeed(seedText) || undefined);
-                  onClose();
-                }}
+                role="radio"
+                aria-checked={id === picked}
+                data-testid={`class-${id}`}
+                className={`spd-item-tile ${id === picked ? 'selected' : ''}`}
+                onClick={() => setPicked(id)}
+                onDoubleClick={() => (classOnly ? null : start())}
               >
                 <strong>
                   {c.icon} {heroicOn && won ? `Heroic ${c.name}` : c.name}
@@ -1411,172 +1434,158 @@ export const HeroSelectModal: React.FC<{
           })}
         </div>
 
-        {/* Custom seed (phase 4): replay a friend's dungeon, or leave blank for a fresh one */}
-        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          🌱 Seed (optional)
-          <input
-            type="text"
-            value={seedText}
-            onChange={(e) => setSeedText(e.target.value)}
-            placeholder="Random"
-            maxLength={24}
-            autoCapitalize="characters"
-            spellCheck={false}
-            aria-label="Custom seed; leave blank for a random dungeon"
-            style={{ minWidth: 140, minHeight: 32, padding: '4px 8px', background: '#171514', color: '#f5f5f4', border: '1px solid #443d35', borderRadius: 6 }}
-          />
-          <span>Same seed, same dungeon. Custom seeds skip meta perks so runs stay comparable.</span>
-        </label>
-
-        {/* Heroic variants (#2585 item 12) */}
-        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-          <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
-          ⚔️ Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
-          {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
-        </label>
-
-        {/* Boss Rush (#2585 item 8) */}
-        <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-          <input type="checkbox" checked={rushOn} onChange={(e) => setRushOn(e.target.checked)} />
-          ⚔️ Boss Rush: the five bosses back to back, picking 1 of 3 items before each (~10–15 min). Then pick a class above.
-        </label>
-
-        {/* Run Length Selector (#2582 item 6) */}
-        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 13 }}>⏱️ Run Length</strong>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                className={`spd-btn ${selectedDepth === 10 ? 'spd-btn-accent' : ''}`}
-                onClick={() => setSelectedDepth(10)}
-              >
-                ⚡ Short Run (10 Floors · 3 Bosses · ~20–30 min)
-              </button>
-              <button
-                className={`spd-btn ${selectedDepth === 25 ? 'spd-btn-accent' : ''}`}
-                onClick={() => setSelectedDepth(25)}
-              >
-                🏔️ Full Descent (25 Floors · 5 Bosses · ~55–75 min)
-              </button>
-            </div>
-          </div>
-          <div className="spd-hint-line" style={{ marginTop: 4 }}>
-            {selectedDepth === 10
-              ? 'Fast game-night pace: +35% XP, bosses on Floors 3, 6 & 10, Crown of the Shattered Heart on Floor 10.'
-              : 'Classic full 5-region expedition across 25 floors with bosses every 5th floor.'}
-          </div>
-        </div>
-
-        {/* Difficulty & Ascension Ladder (#2580 item 6) */}
-        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-            <strong style={{ fontSize: 13 }}>🏔️ Difficulty &amp; Ascension Ladder</strong>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`}
-                onClick={() => setSelectedDiff('normal')}
-              >
-                Normal
-              </button>
-              <button
-                className={`spd-btn ${selectedDiff === 'hard' ? 'spd-btn-accent' : ''}`}
-                onClick={() => setSelectedDiff('hard')}
-              >
-                Hard
-              </button>
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
-            {ASCENSION_DEFS.map((a) => {
-              const locked = a.level > maxUnlockedAsc;
-              return (
-                <button
-                  key={a.level}
-                  disabled={locked}
-                  className={`spd-btn ${selectedAsc === a.level ? 'spd-btn-accent' : ''}`}
-                  onClick={() => setSelectedAsc(a.level)}
-                  title={locked ? `Win Ascension ${a.level - 1} to unlock` : a.rule}
-                >
-                  {locked ? `🔒 A${a.level}` : a.level === 0 ? 'A0' : `A${a.level} (×${a.scoreMult.toFixed(2)})`}
-                </button>
-              );
-            })}
-          </div>
-          <div className="spd-hint-line">
-            <strong>{ascDef.name}</strong>: {ascDef.rule} (Score ×{ascDef.scoreMult.toFixed(2)})
-          </div>
-        </div>
-
-        <div className="spd-inspect-box" style={{ marginTop: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <strong style={{ fontSize: 13 }}>🔥 Optional Challenge Modifiers</strong>
-            <span style={{ fontSize: 11, color: '#facc15', fontWeight: 700 }}>
-              {bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}
-            </span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            {CHALLENGE_DEFS.map((ch) => (
-              <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={selectedChallenges.includes(ch.id)}
-                  onChange={() => toggleChallenge(ch.id)}
-                />
-                <span>
-                  <b>{ch.icon} {ch.name}</b>
-                  <div className="spd-hint-line">{ch.desc}</div>
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* Daily Dungeon Mode (#2551) */}
-        {onStartDaily && (
-          <div className="spd-inspect-box" style={{ marginTop: 10, borderColor: '#38bdf8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div>
-              <strong style={{ color: '#7dd3fc', fontSize: 13 }}>📅 Daily Dungeon ({dailyDate})</strong>
-              <div className="spd-hint-line">
-                Shared seed for everyone today · {dailyScores.length > 0 ? `Best: Floor ${dailyScores[0].depth} in ${dailyScores[0].turns} turns` : 'No attempts yet today'}
+        {!classOnly && (
+          <>
+            {/* 2. Run: length (or Boss Rush) and difficulty side by side */}
+            <div className="spd-hs-step">2 · Run</div>
+            <div className="spd-hs-run">
+              <div className="spd-inspect-box">
+                <strong style={{ fontSize: 13 }}>⏱️ Length</strong>
+                <div className="spd-hs-seg">
+                  <button className={`spd-btn ${!rushOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 10} onClick={() => { setRushOn(false); setSelectedDepth(10); }}>
+                    ⚡ Short · 10F
+                  </button>
+                  <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
+                    🏔️ Full · 25F
+                  </button>
+                  <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => setRushOn(true)}>
+                    ⚔️ Boss Rush
+                  </button>
+                </div>
+                <div className="spd-hint-line">
+                  {rushOn
+                    ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
+                    : selectedDepth === 10
+                      ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
+                      : '5 regions, a boss every 5th floor, ~55–75 min.'}
+                </div>
+              </div>
+              <div className="spd-inspect-box">
+                <strong style={{ fontSize: 13 }}>🏔️ Difficulty</strong>
+                <div className="spd-hs-seg">
+                  <button className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'normal'} onClick={() => setSelectedDiff('normal')}>
+                    Normal
+                  </button>
+                  <button className={`spd-btn ${selectedDiff === 'hard' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'hard'} onClick={() => setSelectedDiff('hard')}>
+                    Hard
+                  </button>
+                </div>
+                <div className="spd-hs-seg">
+                  {ASCENSION_DEFS.map((a) => {
+                    const locked = a.level > maxUnlockedAsc;
+                    return (
+                      <button
+                        key={a.level}
+                        disabled={locked}
+                        className={`spd-btn spd-btn-sm ${selectedAsc === a.level ? 'spd-btn-accent' : ''}`}
+                        onClick={() => setSelectedAsc(a.level)}
+                        title={locked ? `Win Ascension ${a.level - 1} to unlock` : a.rule}
+                      >
+                        {locked ? `🔒A${a.level}` : `A${a.level}`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="spd-hint-line">
+                  <strong>{ascDef.name}</strong>: {ascDef.rule} (score ×{ascDef.scoreMult.toFixed(2)})
+                </div>
               </div>
             </div>
-            <button
-              className="spd-btn spd-btn-accent"
-              onClick={() => {
-                onStartDaily(current);
-                onClose();
-              }}
-            >
-              📅 Play Daily ({HERO_CLASS_DEFS[current].name})
-            </button>
-          </div>
+
+            {/* 3. Extras, folded away: heroic, seed, challenges, meta unlocks */}
+            <details className="spd-hs-more">
+              <summary>
+                3 · Extras <span className="spd-hint-line">Heroic, seed, challenges{bonusPct > 0 ? ` · +${bonusPct}% score` : ''}</span>
+              </summary>
+              <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
+                ⚔️ Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
+                {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
+              </label>
+              <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                🌱 Seed
+                <input
+                  type="text"
+                  value={seedText}
+                  onChange={(e) => setSeedText(e.target.value)}
+                  placeholder="Random"
+                  maxLength={24}
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  aria-label="Custom seed; leave blank for a random dungeon"
+                  style={{ minWidth: 140, minHeight: 32, padding: '4px 8px', background: '#171514', color: '#f5f5f4', border: '1px solid #443d35', borderRadius: 6 }}
+                />
+                <span>Same seed, same dungeon. Custom seeds skip meta perks.</span>
+              </label>
+              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <strong style={{ fontSize: 13 }}>🔥 Challenge Modifiers</strong>
+                  <span style={{ fontSize: 11, color: '#facc15', fontWeight: 700 }}>{bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}</span>
+                </div>
+                <div className="spd-hs-challenges">
+                  {CHALLENGE_DEFS.map((ch) => (
+                    <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={selectedChallenges.includes(ch.id)} onChange={() => toggleChallenge(ch.id)} />
+                      <span>
+                        <b>{ch.icon} {ch.name}</b>
+                        <div className="spd-hint-line">{ch.desc}</div>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                <strong style={{ fontSize: 12.5, color: '#fde68a' }}>
+                  🏅 Meta Unlocks ({unlockedMeta.length}/{META_UNLOCKS.length})
+                </strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                  {META_UNLOCKS.map((m) => {
+                    const ok = achievements.includes(m.requiresAchievement);
+                    return (
+                      <span
+                        key={m.id}
+                        title={`${m.desc} (Requires: ${m.requiresAchievement})`}
+                        style={{
+                          fontSize: 11,
+                          padding: '2px 7px',
+                          borderRadius: 5,
+                          border: `1px solid ${ok ? '#facc15' : '#44403c'}`,
+                          background: ok ? 'rgba(113, 63, 18, 0.35)' : 'rgba(28, 25, 23, 0.5)',
+                          color: ok ? '#fef08a' : '#78716c',
+                        }}
+                      >
+                        {m.icon} {m.name} {ok ? '✓' : '🔒'}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </details>
+          </>
         )}
 
-        {/* Meta Unlocks Summary (#2570) */}
-        <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-          <strong style={{ fontSize: 12.5, color: '#fde68a' }}>
-            🏅 Meta Unlocks ({unlockedMeta.length}/{META_UNLOCKS.length})
-          </strong>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-            {META_UNLOCKS.map((m) => {
-              const ok = achievements.includes(m.requiresAchievement);
-              return (
-                <span
-                  key={m.id}
-                  title={`${m.desc} (Requires: ${m.requiresAchievement})`}
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 7px',
-                    borderRadius: 5,
-                    border: `1px solid ${ok ? '#facc15' : '#44403c'}`,
-                    background: ok ? 'rgba(113, 63, 18, 0.35)' : 'rgba(28, 25, 23, 0.5)',
-                    color: ok ? '#fef08a' : '#78716c',
-                  }}
-                >
-                  {m.icon} {m.name} {ok ? '✓' : '🔒'}
-                </span>
-              );
-            })}
+        {/* Start bar: always in view at the bottom, says exactly what will start */}
+        <div className="spd-hs-footer">
+          <div className="spd-hs-summary">
+            <b>{pickedDef.icon} {heroicNow ? `Heroic ${pickedDef.name}` : pickedDef.name}</b>
+            {!classOnly && <span className="spd-hint-line"> {summary}</span>}
+          </div>
+          <div className="spd-hs-actions">
+            {!classOnly && onStartDaily && (
+              <button
+                className="spd-btn"
+                title={`Daily Dungeon ${dailyDate}: shared seed for everyone today. ${dailyScores.length > 0 ? `Best: Floor ${dailyScores[0].depth} in ${dailyScores[0].turns} turns` : 'No attempts yet today.'}`}
+                onClick={() => {
+                  onStartDaily(picked);
+                  onClose();
+                }}
+              >
+                📅 Daily
+              </button>
+            )}
+            <button className="spd-btn spd-btn-accent" data-testid="start-run" onClick={start} autoFocus>
+              {classOnly ? `Switch to ${pickedDef.name}` : '▶ Start Run'}
+            </button>
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { MODE_META } from '../core/competitive';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
 import { flyToBag } from './pickupFly';
@@ -27,6 +27,7 @@ import type {
 import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
 import { formatClientLine, formatServerLine, gameNightProbe, type ServerStatsLite } from './perfProbe';
 import { getTile } from '../core/fov';
+import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { hasStatus, STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
@@ -130,7 +131,13 @@ export interface ShatteredAppProps {
     /** Phase 6: a competitive mode and its rules (absent = the co-op expedition). */
     mode?: string;
     comp?: Record<string, unknown>;
+    /** Game Night's game number, so a rematch on the same seed is still a new match. */
+    matchNo?: number;
   };
+  /** Game Night's live room phase and host (embedded only): drives the Rematch button on the results. */
+  gameNightRoom?: { get: () => { phase?: string; isHost: boolean; hostName?: string }; subscribe: (fn: () => void) => () => void };
+  /** Game Night host: start the same game again (embedded only). */
+  onRematch?: () => void;
   onSyncProgress?: (summary: {
     depth: number;
     level: number;
@@ -227,6 +234,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   onSyncProgress,
   onFinishRun,
   onOpenRoomResults,
+  gameNightRoom,
+  onRematch,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
@@ -323,6 +332,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   const [matchResultsClosed, setMatchResultsClosed] = useState(false);
+  const noRoom = useRef({ subscribe: () => () => {}, get: () => undefined as { phase?: string; isHost: boolean; hostName?: string } | undefined }).current;
+  const gnRoom = useSyncExternalStore(gameNightRoom?.subscribe ?? noRoom.subscribe, gameNightRoom?.get ?? noRoom.get);
+  const [afterMatchBusy, setAfterMatchBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
   // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
@@ -350,7 +362,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!r) return;
     if (!targetMode) r.setTargeting(null);
     else if (targetMode.kind === 'kick') r.setTargeting({ kind: 'adjacent' });
-    else if (targetMode.kind === 'duelist') r.setTargeting({ kind: 'enemy' });
+    else if (targetMode.kind === 'duelist') r.setTargeting({ kind: 'enemy', range: engineRef.current?.getWeaponArtInfo().range ?? 1 });
     else {
       const inv = engineRef.current?.state.hero.inventory ?? [];
       const item = inv.find((i) => i.id === targetMode.itemId);
@@ -359,6 +371,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       r.setTargeting({ kind: 'line', aoe });
     }
   }, [targetMode]);
+  // The host took the room back to the lobby after a match: everyone sees the lobby (classes, teams, Start)
+  const lobbyPhase = coopLobby?.phase;
+  useEffect(() => {
+    if (autoCoop || lobbyPhase !== 'lobby' || !coopStateRef.current || coopStateRef.current.status === 'playing') return;
+    setModal((cur) => (cur === 'none' ? 'coop' : cur));
+  }, [lobbyPhase, autoCoop]);
   const mapOpenRef = useRef(mapOpen);
   mapOpenRef.current = mapOpen;
   const menuOpenRef = useRef(menuOpen);
@@ -444,6 +462,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         lastCoopRevRef.current.seed === pkt.state.settings.seed;
       if (sameSession && rev < lastCoopRevRef.current.rev) {
         return; // Ignore out-of-order / stale packet
+      }
+      if (!sameSession && lastCoopRevRef.current.roomCode) {
+        // a new match in the same room (rematch): its end gets reported and shown again
+        reportedFinishRef.current = false;
+        setMatchResultsClosed(false);
       }
       lastCoopRevRef.current = {
         roomCode: pkt.state.roomCode,
@@ -559,7 +582,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         coopNetDiagRef.current.connected = false;
       },
       onLobby: (l) => setCoopLobby(l),
-      onState: (pkt) => applyCoopPacket(pkt),
+      onState: (pkt) => {
+        applyCoopPacket(pkt);
+        // the host started (or restarted) the match: whoever still has the lobby open goes in
+        if (pkt.state.status === 'playing') setModal((cur) => (cur === 'coop' ? 'none' : cur));
+      },
       onPing: (ping) => {
         audioRef.current?.playPickup();
         setCoopPings((prev) => {
@@ -673,6 +700,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           spectator: autoCoop.spectator,
           mode: autoCoop.mode,
           comp: autoCoop.comp,
+          matchNo: autoCoop.matchNo,
         });
         if (res.ok && res.lobby) setCoopLobby(res.lobby);
         if (res.ok && res.packet) {
@@ -1176,6 +1204,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   );
 
   const handleTileClickRef = useRef<(tx: number, ty: number) => void>(() => {});
+  const startWeaponArtRef = useRef<(eng: GameEngine) => void>(() => {});
   // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
   // used to do nothing): walk around instead. A foe there is still attacked directly, as before.
   const needsDetour = (eng: GameEngine, dx: number, dy: number, tx: number, ty: number): boolean => {
@@ -1188,6 +1217,52 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setToastMsg({ text: "Can't find a way there.", tone: 'warn' });
     window.setTimeout(() => setToastMsg((cur) => (cur?.text === "Can't find a way there." ? null : cur)), 2500);
   };
+  const flashToast = (text: string) => {
+    setToastMsg({ text, tone: 'warn' });
+    window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 2500);
+  };
+  /**
+   * A tap while aiming a Weapon Art or kick that can't land keeps aim mode on and says why, instead of spending the
+   * attempt and dropping out (a tap on the wall behind a foe used to do that). Null when the tap is fine to send.
+   */
+  const aimRefusal = (eng: GameEngine, mode: NonNullable<TargetMode>, tx: number, ty: number): string | null => {
+    if (mode.kind !== 'duelist' && mode.kind !== 'kick') return null;
+    const hero = eng.state.hero;
+    // co-op rivals (PvP) are legal too; let the server judge a tap on another hero
+    if (coopStateRef.current && Object.values(coopStateRef.current.heroes).some((h) => h.x === tx && h.y === ty && h.id !== hero.id)) return null;
+    const floor = eng.getFloor();
+    const foe = floor.enemies.find((e) => e.hp > 0 && !e.isAlly && e.x === tx && e.y === ty && getTile(floor, tx, ty)?.visible);
+    if (mode.kind === 'kick') {
+      if (!foe) return 'Tap a ringed foe next to you to kick it.';
+      return Math.max(Math.abs(tx - hero.x), Math.abs(ty - hero.y)) === 1 ? null : 'Kick only reaches a foe right next to you.';
+    }
+    const art = eng.getWeaponArtInfo();
+    if (!foe) return `Tap a ringed foe for ${art.name}.`;
+    const why = weaponArtBlock(floor, hero, art.range, tx, ty);
+    return why ? `${art.name}: ${why}` : null;
+  };
+  /** Weapon Art button: one foe in reach fires at once, several open aiming, none says so (and spends nothing). */
+  const startWeaponArt = (eng: GameEngine) => {
+    const hero = eng.state.hero;
+    const art = eng.getWeaponArtInfo();
+    const ts = weaponArtTargets(eng.getFloor(), hero, art.range, eng.getVisibleEnemies());
+    const cs = coopStateRef.current;
+    const rivals = cs ? Object.values(cs.heroes).some((h) => h.id !== hero.id && Math.max(Math.abs(h.x - hero.x), Math.abs(h.y - hero.y)) <= art.range) : false;
+    if (ts.length === 1 && !rivals) {
+      if (cs) dispatchCoopOrLocal({ type: 'weapon_art', tx: ts[0].x, ty: ts[0].y }, () => {});
+      else {
+        eng.useWeaponArt(ts[0].x, ts[0].y);
+        syncAndSave();
+      }
+      return;
+    }
+    if (ts.length === 0 && !rivals) {
+      flashToast(art.range === 1 ? `${art.name}: no foe next to you (a wall corner blocks diagonal blows).` : `${art.name}: no foe within ${art.range} tiles.`);
+      return;
+    }
+    setTargetMode({ kind: 'duelist' });
+  };
+  startWeaponArtRef.current = startWeaponArt;
   handleTileClickRef.current = (tx: number, ty: number) => {
     const eng = engineRef.current;
     if (!eng || eng.state.status !== 'playing' || modal !== 'none') return;
@@ -1307,6 +1382,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const dx = tx - hero.x;
       const dy = ty - hero.y;
       if (targetMode) {
+        const why = aimRefusal(eng, targetMode, tx, ty);
+        if (why) {
+          flashToast(why);
+          return;
+        }
         if (targetMode.kind === 'throw') dispatchCoopOrLocal({ type: 'throw_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'zap') dispatchCoopOrLocal({ type: 'zap_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'weapon_art', tx, ty }, () => {});
@@ -1372,6 +1452,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
 
     if (targetMode) {
+      const why = aimRefusal(eng, targetMode, tx, ty);
+      if (why) {
+        flashToast(why);
+        return;
+      }
       if (targetMode.kind === 'throw') eng.throwItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'zap') eng.zapItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'duelist') eng.useDuelistAbility(tx, ty);
@@ -2518,8 +2603,52 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           state={coopState}
           myId={coopClientRef.current.playerId}
           onClose={() => setMatchResultsClosed(true)}
-          onRoomResults={onOpenRoomResults}
+          onRoomResults={gnRoom?.phase === 'over' ? onOpenRoomResults : undefined}
+          next={(() => {
+            const client = coopClientRef.current!;
+            if (autoCoop) {
+              // Game Night room: its host restarts the game (new match number, fresh seed) for everyone
+              const ready = gnRoom?.phase === 'over';
+              return {
+                isHost: Boolean(gnRoom?.isHost),
+                hostName: gnRoom?.hostName,
+                ready,
+                busy: afterMatchBusy,
+                onRematch: onRematch
+                  ? () => {
+                      setAfterMatchBusy(true);
+                      onRematch();
+                      window.setTimeout(() => setAfterMatchBusy(false), 4000);
+                    }
+                  : undefined,
+                lobbyLabel: '',
+              };
+            }
+            const isHost = Boolean(coopLobby?.players.some((p) => p.isHost && p.playerId === client.playerId));
+            const go = (choice: 'rematch' | 'lobby') => {
+              setAfterMatchBusy(true);
+              void client.afterMatch(choice).then((res) => {
+                setAfterMatchBusy(false);
+                if (!res.ok) setToastMsg({ text: res.error ?? 'Could not start the next match.', tone: 'warn' });
+                else if (choice === 'lobby') setModal('coop');
+              });
+            };
+            return {
+              isHost,
+              hostName: coopLobby?.players.find((p) => p.isHost)?.name,
+              ready: coopLobby?.phase === 'over',
+              busy: afterMatchBusy,
+              onRematch: () => go('rematch'),
+              onLobby: () => go('lobby'),
+              lobbyLabel: 'Change teams / mode',
+            };
+          })()}
         />
+      )}
+      {coopState?.match && coopState.match.winnerTeam !== null && matchResultsClosed && modal === 'none' && (
+        <button className="spd-btn spd-btn-accent spd-match-reopen" data-testid="match-reopen" onClick={() => setMatchResultsClosed(false)}>
+          🏁 Results &amp; next match
+        </button>
       )}
 
       {orderMode && (
@@ -2545,7 +2674,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {targetMode.kind === 'throw'
               ? <><UiIcon name="target" size={14} /> Tap any tile to throw</>
               : targetMode.kind === 'duelist'
-                ? <><UiIcon name="sword" size={14} /> Tap an enemy to unleash your Weapon Ability</>
+                ? <><UiIcon name="sword" size={14} /> Tap a ringed foe for {engineRef.current?.getWeaponArtInfo().name ?? 'your Weapon Art'}</>
                 : targetMode.kind === 'kick'
                   ? <><UiIcon name="kick" size={14} /> Tap an adjacent enemy to kick it away</>
                   : <><UiIcon name="bolt" size={14} /> Tap a target tile to cast</>}
@@ -2947,7 +3076,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     className="spd-btn spd-btn-accent"
                     disabled={hero.weaponCharges <= 0}
                     title={`${art.name}: ${art.summary}`}
-                    onClick={() => setTargetMode({ kind: 'duelist' })}
+                    onClick={() => startWeaponArtRef.current(eng)}
                   >
                     <UiIcon name="sword" size={16} /> {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges})
                   </button>
@@ -3402,6 +3531,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed())) : undefined}
+          classOnly={Boolean(coopState)}
           onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush, customSeed) => {
             if (coopState) {
               dispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});

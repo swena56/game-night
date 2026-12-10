@@ -223,7 +223,19 @@ function awards(state: CoopGameState): { heroId: string; title: string }[] {
   return out;
 }
 
-export function MatchResults(props: { state: CoopGameState; myId: string; onClose?: () => void; onRoomResults?: () => void }): React.ReactElement | null {
+/** What comes after the match: the host rematches or goes back to the lobby; everyone else sees who they wait for. */
+export interface NextMatch {
+  isHost: boolean;
+  hostName?: string;
+  /** The room has finished closing the match (the server refuses a rematch before then). */
+  ready: boolean;
+  busy?: boolean;
+  onRematch?: () => void;
+  onLobby?: () => void;
+  lobbyLabel?: string;
+}
+
+export function MatchResults(props: { state: CoopGameState; myId: string; onClose?: () => void; onRoomResults?: () => void; next?: NextMatch }): React.ReactElement | null {
   const { state, myId } = props;
   const m = state.match;
   if (!m || m.winnerTeam === null) return null;
@@ -302,6 +314,32 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
           </table>
         </div>
         {m.mode === 'crucible' && <div className="spd-summary-sub">Damage share of your team: {pct(m.stats[myId]?.damageToRivals ?? 0, state.heroOrder.filter((id) => (state.heroes[id]?.team ?? 0) === myTeam).reduce((n, id) => n + (m.stats[id]?.damageToRivals ?? 0), 0))}%</div>}
+        {props.next && (
+          <div className="spd-match-next" data-testid="match-next">
+            {props.next.isHost ? (
+              <>
+                <button
+                  className="spd-btn spd-btn-accent"
+                  data-testid="match-rematch"
+                  disabled={!props.next.ready || props.next.busy || !props.next.onRematch}
+                  onClick={props.next.onRematch}
+                >
+                  {props.next.busy ? '⏳ Starting…' : props.next.ready ? '🔁 Rematch' : '⏳ Wrapping up the match…'}
+                </button>
+                {props.next.onLobby && (
+                  <button className="spd-btn" data-testid="match-lobby" disabled={!props.next.ready || props.next.busy} onClick={props.next.onLobby}>
+                    🏠 {props.next.lobbyLabel || 'Back to lobby'}
+                  </button>
+                )}
+                <span className="spd-hint-line">Rematch keeps the players, teams and rules on a fresh map.</span>
+              </>
+            ) : (
+              <span className="spd-hint-line" data-testid="match-waiting">
+                ⏳ Waiting for {props.next.hostName ?? 'the host'} to start the next match. It starts for you automatically.
+              </span>
+            )}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 10 }}>
           {props.onRoomResults && (
             <button className="spd-btn" onClick={props.onRoomResults}>

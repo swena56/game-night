@@ -3,11 +3,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { bresenhamLine, isOpaque, shadowcastTiles } from '../core/fov';
+import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fov';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { computeEnemyTelegraphs } from '../core/ai';
+import { weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
@@ -61,6 +62,7 @@ import {
   createSconceMesh,
   createSlashArcMesh,
   createStairsMesh,
+  createBridgeMesh,
   createStatueMesh,
   createVaultGateMesh,
   createRuneSealMesh,
@@ -219,7 +221,9 @@ export class DungeonRenderer {
   // Instanced geometry for walls, floors, water & lava
   private wallInst: THREE.InstancedMesh | null = null;
   private wallPillarInst: THREE.InstancedMesh | null = null;
-  private wallPillarCoords: { x: number; y: number; wx: number; wz: number; idx: number }[] = [];
+  /** A cap stone on each pillar, wider than the shaft, so pillar tops read as finished. */
+  private wallPillarCapInst: THREE.InstancedMesh | null = null;
+  private wallPillarCoords: { x: number; y: number; wx: number; wz: number; idx: number; top: number }[] = [];
   private wallArchInst: THREE.InstancedMesh | null = null;
   private wallArchCoords: { x: number; y: number; idx: number; rotY: number }[] = [];
   private wallNicheInst: THREE.InstancedMesh | null = null;
@@ -238,7 +242,8 @@ export class DungeonRenderer {
   private shoreTex: THREE.Texture | null = null;
   private hiddenMatrix = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
   /** h: weathered wall height; tint: per-block stone tone (damp walls darker); crumb: a broken-down wall top. */
-  private wallCoords: { x: number; y: number; idx: number; h: number; tint: number; crumb: boolean }[] = [];
+  /** cw/cd/cox/coz: capstone size and offset, overhanging only the sides that face open floor (phase 7: no z-fighting). */
+  private wallCoords: { x: number; y: number; idx: number; h: number; tint: number; crumb: boolean; cw: number; cd: number; cox: number; coz: number }[] = [];
   /** Capstone coping along every wall top (a beveled ledge with a shadow line), displaced on crumbled walls. */
   private wallCapInst: THREE.InstancedMesh | null = null;
   private wallScales: Float32Array = new Float32Array(0);
@@ -300,7 +305,7 @@ export class DungeonRenderer {
   private hoverTarget!: THREE.Mesh;
   private hoverTile: { x: number; y: number } | null = null;
   /** Aiming a throw / wand / weapon art / kick: eligible foes get a sigil, a line shows where it will land. */
-  private targeting: { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number } | null = null;
+  private targeting: AimSpec | null = null;
   private targetingGroup = new THREE.Group();
   private aimGroup = new THREE.Group();
   private aimKey = '';
@@ -1247,7 +1252,7 @@ export class DungeonRenderer {
   }
 
   /** Enter/leave aiming (App's target mode). Presentation only; App still validates and dispatches the tap. */
-  public setTargeting(t: { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number } | null): void {
+  public setTargeting(t: AimSpec | null): void {
     this.targeting = t;
     this.aimKey = '';
     this.refreshTargeting();
@@ -1255,19 +1260,70 @@ export class DungeonRenderer {
     this.poke();
   }
 
+  /**
+   * Foes the current aim can take, from the same rule the action uses (Weapon Art reach, kick = adjacent). Line aims
+   * (throws, wands) list every visible foe; they only snap when the tap itself landed on a wall.
+   */
+  public aimTargets(): { x: number; y: number; isBoss?: boolean; scale?: number }[] {
+    const t = this.targeting;
+    if (!t) return [];
+    const floor = this.engine.getFloor();
+    const h = this.engine.state.hero;
+    const seen = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible);
+    if (t.kind === 'enemy') return weaponArtTargets(floor, h, t.range ?? 1, seen);
+    if (t.kind === 'adjacent') return seen.filter((e) => Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) === 1);
+    return seen;
+  }
+
   private refreshTargeting(): void {
     this.clearGroup(this.targetingGroup);
     if (!this.targeting) return;
-    const floor = this.engine.getFloor();
-    const h = this.engine.state.hero;
-    for (const e of floor.enemies) {
-      if (e.hp <= 0 || e.isAlly || !floor.tiles[e.y * floor.width + e.x]?.visible) continue;
-      if (this.targeting.kind === 'adjacent' && Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) !== 1) continue;
+    for (const e of this.aimTargets()) {
       const ring = sigilDecal('target', 0xc9a46a, e.isBoss ? 0.7 : 0.44, 0.6);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(e.x, 0.05, e.y);
       this.targetingGroup.add(ring);
+      if (this.targeting.kind === 'line') continue;
+      // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
+      const xray = sigilDecal('target', 0xe8c98a, e.isBoss ? 0.7 : 0.44, 0.35);
+      const m = xray.material as THREE.Material;
+      m.depthTest = false;
+      xray.renderOrder = 20;
+      xray.rotation.x = -Math.PI / 2;
+      xray.position.set(e.x, 0.06, e.y);
+      this.targetingGroup.add(xray);
     }
+  }
+
+  /**
+   * While aiming, a tap near a legal target takes it even when a wall or another model covers that spot (the ground
+   * under the pointer is often a tile behind the wall). Measured in screen pixels against the foe's standing height.
+   */
+  private snapAim(clientX: number, clientY: number, groundTile: { x: number; y: number } | null): { x: number; y: number } | null {
+    const t = this.targeting;
+    if (!t) return null;
+    const floor = this.engine.getFloor();
+    if (t.kind === 'line' && groundTile) {
+      const cell = floor.tiles[groundTile.y * floor.width + groundTile.x];
+      if (cell && !isOpaque(cell.type) && cell.explored) return null;
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const toPx = (x: number, y: number, z: number) => {
+      const v = new THREE.Vector3(x, y, z).project(this.viewCam);
+      return { x: ((v.x + 1) / 2) * rect.width, y: ((1 - v.y) / 2) * rect.height };
+    };
+    let best: { x: number; y: number; d: number } | null = null;
+    for (const e of this.aimTargets()) {
+      const a = toPx(e.x, 0, e.y);
+      const b = toPx(e.x, 1.1 * (e.scale ?? 1), e.y);
+      const side = toPx(e.x + 0.5, 0, e.y);
+      const reach = Math.max(30, Math.hypot(side.x - a.x, side.y - a.y) * (e.isBoss ? 1.4 : 0.9));
+      const d = distToSegment(px, py, a.x, a.y, b.x, b.y);
+      if (d <= reach && (!best || d < best.d)) best = { x: e.x, y: e.y, d };
+    }
+    return best ? { x: best.x, y: best.y } : null;
   }
 
   private showHover(tile: { x: number; y: number } | null): void {
@@ -1518,15 +1574,22 @@ export class DungeonRenderer {
     const hit = new THREE.Vector3();
     if (!ray.intersectPlane(this.groundPlane, hit)) return null;
     const floor = this.engine.getFloor();
+    const gx = Math.round(hit.x);
+    const gy = Math.round(hit.z);
+    const ground = gx < 0 || gy < 0 || gx >= floor.width || gy >= floor.height ? null : { x: gx, y: gy };
+    // Aiming: a legal target near the tap wins over walls and floor (Arc Sweep at a foe against a wall)
+    if (this.targeting) {
+      const snapped = this.snapAim(clientX, clientY, ground);
+      if (snapped) return snapped;
+    }
     // Tall things first (#2752, #2753): a tap on the visible part of a door, the alchemy pot, an NPC or a foe used to
     // fall through to the floor one or two tiles behind it, so the door 'didn't open' and the pot or ghost 'didn't
     // respond'. The nearest standing box the ray passes through wins; otherwise the ground tile under the pointer.
-    const tall = pickTallTile(floor, ray.origin, ray.direction, this.engine.getVisibleEnemies());
+    // Walls count too: a tap on a wall face means the open tile in front of that face, not the floor behind the wall.
+    const walls = this.wallCoords.map((w, i) => ({ x: w.x, y: w.y, h: w.h * (this.wallScales[i] ?? 1) }));
+    const tall = pickTallTile(floor, ray.origin, ray.direction, this.engine.getVisibleEnemies(), walls);
     if (tall) return tall;
-    const tx = Math.round(hit.x);
-    const ty = Math.round(hit.z);
-    if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return null;
-    return { x: tx, y: ty };
+    return ground;
   }
 
   /** Enemy attacks of one turn play one after another (#2588 item 7), so you can see who hit you. */
@@ -2380,7 +2443,7 @@ export class DungeonRenderer {
         if (t === TileType.Wall || t === TileType.DoorSecret) {
           // height and tone come from a hash of the cell only, so a secret door looks like any other wall
           const wh = ((x * 2654435761) ^ (y * 40503) ^ (floor.depth * 97)) >>> 0;
-          this.wallCoords.push({ x, y, idx, h: 1.12 * (0.965 + ((wh >>> 3) % 9) * 0.009), tint: 0.9 + ((wh >>> 7) % 8) * 0.018, crumb: false });
+          this.wallCoords.push({ x, y, idx, h: 1.12 * (0.965 + ((wh >>> 3) % 9) * 0.009), tint: 0.9 + ((wh >>> 7) % 8) * 0.018, crumb: false, cw: 1.05, cd: 1.05, cox: 0, coz: 0 });
         } else if (t === TileType.Water) {
           this.waterCoords.push({ x, y, idx });
         } else if (t === TileType.Lava) {
@@ -2465,6 +2528,16 @@ export class DungeonRenderer {
       const isCorner = count === 2 && !((nW && sW) || (eW && wW));
       const isEndCap = count <= 1;
       const isTJunction = count === 3;
+      // Capstone: flush against a neighbouring wall's cap, a 2.5 cm lip over open floor. Overlapping caps at nearly
+      // the same height used to flicker along every seam.
+      {
+        const lip = (wall: boolean) => (wall ? 0.5 : 0.525);
+        const west = lip(wW), east = lip(eW), north = lip(nW), south = lip(sW);
+        wc.cw = west + east;
+        wc.cd = north + south;
+        wc.cox = (east - west) / 2;
+        wc.coz = (south - north) / 2;
+      }
 
       // Weathering: now and then a straight run has lost its top courses; walls by water are stained darker
       {
@@ -2480,8 +2553,10 @@ export class DungeonRenderer {
         });
         if (nearWater) wc.tint *= 0.84;
       }
-      if (isCorner || isEndCap || isTJunction || adjDoor) {
-        this.wallPillarCoords.push({ x, y, wx: x, wz: y, idx });
+      // a pillar only where the corner shows: buried corners inside solid rock read as crates on the wall top
+      const exposed = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([dx, dy]) => isOpenFloorAt(x + dx, y + dy));
+      if ((isCorner || isEndCap || isTJunction || adjDoor) && exposed) {
+        this.wallPillarCoords.push({ x, y, wx: x, wz: y, idx, top: wc.h });
       } else if (count === 2) {
         // Intentional architectural variation on straight walls facing open floor: recessed alcove / stone relief
         const h = ((x * 73856093) ^ (y * 19349663) ^ (floor.depth * 2654435761)) >>> 0;
@@ -2546,8 +2621,14 @@ export class DungeonRenderer {
       this.wallPillarInst.receiveShadow = true;
       this.wallPillarInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.worldGroup.add(this.wallPillarInst);
+      this.wallPillarCapInst = new THREE.InstancedMesh(new BevelBox(0.38, 0.07, 0.38), trimMat, this.wallPillarCoords.length);
+      this.wallPillarCapInst.castShadow = true;
+      this.wallPillarCapInst.receiveShadow = true;
+      this.wallPillarCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.worldGroup.add(this.wallPillarCapInst);
     } else {
       this.wallPillarInst = null;
+      this.wallPillarCapInst = null;
     }
 
     if (this.wallArchCoords.length > 0) {
@@ -2982,10 +3063,10 @@ export class DungeonRenderer {
       this.tmpObj.rotation.set(((hh >>> 3) % 5 - 2) * 0.07, (hh % 11) * 0.29, ((hh >>> 6) % 5 - 2) * 0.08);
       this.tmpObj.scale.set(0.58, 1.1, 0.5);
     } else {
-      this.tmpObj.position.set(wc.x, top + 0.03, wc.y);
-      // capstones settle unevenly over the years: a hair of tilt and rotation per stone
-      this.tmpObj.rotation.set(((hh >>> 2) % 5 - 2) * 0.006, ((hh >>> 5) % 5 - 2) * 0.008, ((hh >>> 8) % 5 - 2) * 0.006);
-      this.tmpObj.scale.set(1, 1, 1);
+      this.tmpObj.position.set(wc.x + wc.cox, top + 0.03, wc.y + wc.coz);
+      // capstones settle unevenly over the years: a hair of tilt per stone (no twist, so flush seams stay closed)
+      this.tmpObj.rotation.set(((hh >>> 2) % 5 - 2) * 0.004, 0, ((hh >>> 8) % 5 - 2) * 0.004);
+      this.tmpObj.scale.set(wc.cw / 1.05, 1, wc.cd / 1.05);
     }
     this.tmpObj.updateMatrix();
     this.wallCapInst.setMatrixAt(i, this.tmpObj.matrix);
@@ -3128,29 +3209,43 @@ export class DungeonRenderer {
 
     if (this.wallPillarInst) {
       for (let i = 0; i < this.wallPillarCoords.length; i++) {
-        const { x, y, wx, wz, idx } = this.wallPillarCoords[i];
+        const { x, y, wx, wz, idx, top } = this.wallPillarCoords[i];
         const cell = floor.tiles[idx];
         const known = this.hasExploredOpenNeighbor(floor, x, y);
         if (!known) {
           this.wallPillarInst.setMatrixAt(i, this.hiddenMatrix);
+          this.wallPillarCapInst?.setMatrixAt(i, this.hiddenMatrix);
           continue;
         }
         const relX = x - hero.x;
         const relZ = y - hero.y;
         const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
         const hScale = inFront ? 0.22 : 1.0;
-        this.tmpObj.position.set(wx, (1.3 * hScale) / 2, wz);
+        // the shaft rises a hand's width over its own wall's coping, so only a cap stone shows above the wall
+        const shaft = top * hScale + 0.11;
+        this.tmpObj.position.set(wx, shaft / 2, wz);
         this.tmpObj.rotation.set(0, 0, 0);
-        this.tmpObj.scale.set(1, hScale, 1);
+        this.tmpObj.scale.set(1, shaft / 1.3, 1);
         this.tmpObj.updateMatrix();
         this.wallPillarInst.setMatrixAt(i, this.tmpObj.matrix);
+        if (this.wallPillarCapInst) {
+          this.tmpObj.position.set(wx, shaft + 0.025, wz);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          this.wallPillarCapInst.setMatrixAt(i, this.tmpObj.matrix);
+        }
         this.tmpColor.setHex(cell.visible ? 0xf5f5f2 : 0x5d636c);
         this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
         this.wallPillarInst.setColorAt(i, this.tmpColor);
+        this.wallPillarCapInst?.setColorAt(i, this.tmpColor);
       }
       this.wallPillarInst.instanceMatrix.needsUpdate = true;
       if (this.wallPillarInst.instanceColor) this.wallPillarInst.instanceColor.needsUpdate = true;
+      if (this.wallPillarCapInst) {
+        this.wallPillarCapInst.instanceMatrix.needsUpdate = true;
+        if (this.wallPillarCapInst.instanceColor) this.wallPillarCapInst.instanceColor.needsUpdate = true;
+      }
     }
 
     if (this.wallArchInst) {
@@ -3460,6 +3555,8 @@ export class DungeonRenderer {
       shroomCapMat: new THREE.MeshStandardMaterial({ color: 0x9a4b32, roughness: 0.78 }),
       fireGeo: new THREE.ConeGeometry(0.26, 0.65, 5),
       fireMat: new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 }),
+      fireCoreGeo: new THREE.ConeGeometry(0.12, 0.36, 6),
+      fireCoreMat: new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false }),
       rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
       rimMat: new THREE.MeshBasicMaterial({ color: 0x050608 }),
       trapGeo: new THREE.BoxGeometry(0.6, 0.05, 0.6),
@@ -3490,6 +3587,27 @@ export class DungeonRenderer {
   }
 
   /** Keep a prop whose signature is unchanged; otherwise build it again (and free the old one). */
+  /**
+   * Prop kinds that stand up off the floor (phase 7). One rule for all of them: every solid lit part casts a shadow
+   * and receives one. Flat or tiny kinds (plates, traps, seals, grass, items, gas, fire) cast none, so a kind never
+   * casts on one floor and not on the next.
+   */
+  static readonly SHADOW_CASTING_PROPS = new Set([
+    'door', 'stairs', 'pot', 'bar', 'shelf', 'bars', 'crys', 'statue', 'pylon', 'lever', 'push', 'gate', 'plank',
+    'chest', 'shrine', 'barrel', 'shop',
+  ]);
+  static applyPropShadows(obj: THREE.Object3D, kind: string): void {
+    const cast = DungeonRenderer.SHADOW_CASTING_PROPS.has(kind);
+    obj.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const solid = !!m && (m as THREE.Material & { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial === true && !m.transparent;
+      mesh.castShadow = cast && solid;
+      if (solid) mesh.receiveShadow = true;
+    });
+  }
+
   private placeProp(key: string, sig: string, make: () => THREE.Object3D): void {
     this.propSeen.add(key);
     const cur = this.propMap.get(key);
@@ -3502,6 +3620,7 @@ export class DungeonRenderer {
       disposeObject(cur.obj);
     }
     const obj = make();
+    DungeonRenderer.applyPropShadows(obj, key.slice(0, key.indexOf(':')));
     this.propsGroup.add(obj);
     this.propMap.set(key, { obj, sig });
     this.propStats.built++;
@@ -3650,8 +3769,8 @@ export class DungeonRenderer {
           });
         } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
           const perilous = !!floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y;
-          this.placeProp(`stairs:${at}`, `${cell.type}:${perilous}`, () => {
-            const stairs = createStairsMesh(cell.type === TileType.StairsDown);
+          this.placeProp(`stairs:${at}`, `${cell.type}:${perilous}:${floor.region}`, () => {
+            const stairs = createStairsMesh(cell.type === TileType.StairsDown, floor.region);
             stairs.position.set(x, 0, y);
             if (perilous) {
               // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
@@ -3659,9 +3778,10 @@ export class DungeonRenderer {
                 const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
                 if (m && m.emissive && m.emissiveIntensity > 0) {
                   const c = m.clone();
+                  c.userData.shared = false;
                   c.emissive = new THREE.Color(0xdc2626);
                   c.color = new THREE.Color(0x7f1d1d);
-                  m.dispose();
+                  if (!m.userData.shared) m.dispose();
                   (o as THREE.Mesh).material = c;
                 }
               });
@@ -3801,16 +3921,34 @@ export class DungeonRenderer {
           });
         } else if (cell.type === TileType.CollapsingBridge) {
           this.placeProp(`plank:${at}`, 'p', () => {
-            const plank = new THREE.Mesh(geo('plankGeo'), mat('plankMat'));
-            plank.position.set(x, 0.04, y);
-            return plank;
+            const bridge = createBridgeMesh();
+            bridge.position.set(x, 0, y);
+            // span the gap: planks run across the way the chasm lies
+            const chasmAt = (tx: number, ty: number) =>
+              tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && floor.tiles[ty * floor.width + tx].type === TileType.Chasm;
+            if (chasmAt(x, y - 1) || chasmAt(x, y + 1)) bridge.rotation.y = Math.PI / 2;
+            return bridge;
           });
         }
 
         if (cell.visible && cell.fire > 0) {
           this.placeProp(`fire:${at}`, 'f', () => {
-            const flame = new THREE.Mesh(geo('fireGeo'), mat('fireMat'));
-            flame.position.set(x, 0.34, y);
+            // a ring of tongues around a bright core; the whole group flickers
+            const flame = new THREE.Group();
+            flame.position.set(x, 0, y);
+            const outer = new THREE.Mesh(geo('fireGeo'), mat('fireMat'));
+            outer.position.y = 0.34;
+            const core = new THREE.Mesh(geo('fireCoreGeo'), mat('fireCoreMat'));
+            core.position.y = 0.22;
+            flame.add(outer, core);
+            for (let k = 0; k < 3; k++) {
+              const a = k * 2.09 + x * 0.7 + y * 1.3;
+              const tongue = new THREE.Mesh(geo('fireCoreGeo'), mat('fireMat'));
+              tongue.position.set(Math.cos(a) * 0.17, 0.16, Math.sin(a) * 0.17);
+              tongue.scale.set(0.9, 0.7 + k * 0.12, 0.9);
+              tongue.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3);
+              flame.add(tongue);
+            }
             flame.userData.flicker = x * 3 + y;
             return flame;
           });
@@ -5442,24 +5580,56 @@ export function pickTallTile(
   floor: DungeonFloor,
   origin: THREE.Vector3,
   dir: THREE.Vector3,
-  enemies: readonly { x: number; y: number; hp: number; scale?: number }[] = []
+  enemies: readonly { x: number; y: number; hp: number; scale?: number }[] = [],
+  walls: readonly { x: number; y: number; h: number }[] = []
 ): { x: number; y: number } | null {
   const ray = new THREE.Ray(origin, dir);
   const box = new THREE.Box3();
   const p = new THREE.Vector3();
-  let best: { x: number; y: number; d: number } | null = null;
-  const test = (x: number, y: number, h: number) => {
+  let best: { x: number; y: number; d: number; wall?: { px: number; pz: number } } | null = null;
+  const test = (x: number, y: number, h: number, half = 0.45, wall = false) => {
     if (h <= 0) return;
-    box.min.set(x - 0.45, 0.05, y - 0.45);
-    box.max.set(x + 0.45, h, y + 0.45);
+    box.min.set(x - half, 0.05, y - half);
+    box.max.set(x + half, h, y + half);
     if (!ray.intersectBox(box, p)) return;
     const d = p.distanceToSquared(origin);
-    if (!best || d < best.d) best = { x, y, d };
+    if (!best || d < best.d) best = { x, y, d, wall: wall ? { px: p.x, pz: p.z } : undefined };
   };
   for (let y = 0; y < floor.height; y++) {
     for (let x = 0; x < floor.width; x++) test(x, y, tallHeight(floor, x, y));
   }
   for (const e of enemies) if (e.hp > 0) test(e.x, e.y, 1.1 * (e.scale ?? 1));
-  const b = best as { x: number; y: number; d: number } | null;
-  return b ? { x: b.x, y: b.y } : null;
+  for (const w of walls) {
+    if (floor.tiles[w.y * floor.width + w.x]?.explored) test(w.x, w.y, w.h - 0.05, 0.5, true);
+  }
+  const b = best as { x: number; y: number; d: number; wall?: { px: number; pz: number } } | null;
+  if (!b) return null;
+  if (!b.wall) return { x: b.x, y: b.y };
+  // the face the ray entered: step off the wall that way (the top counts as the face toward the camera)
+  const ox = b.wall.px - b.x;
+  const oz = b.wall.pz - b.y;
+  let fx = 0;
+  let fz = 0;
+  if (Math.abs(ox) > 0.49 || Math.abs(oz) > 0.49) {
+    if (Math.abs(ox) >= Math.abs(oz)) fx = Math.sign(ox);
+    else fz = Math.sign(oz);
+  } else if (Math.abs(dir.x) >= Math.abs(dir.z)) fx = -Math.sign(dir.x);
+  else fz = -Math.sign(dir.z);
+  const nx = b.x + fx;
+  const ny = b.y + fz;
+  const cell = floor.tiles[ny * floor.width + nx];
+  if (nx >= 0 && ny >= 0 && nx < floor.width && ny < floor.height && cell?.explored && isPassable(cell.type)) return { x: nx, y: ny };
+  return null;
 }
+
+/** Pixel distance from (px, py) to the segment a-b. */
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len = vx * vx + vy * vy;
+  const t = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len)) : 0;
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+/** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
+export type AimSpec = { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number; range?: number };

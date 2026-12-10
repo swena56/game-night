@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torchworn · Bot watch review</title>
+<style>
+  :root {
+    --bg: #0f0e13; --panel: #18161f; --panel2: #211e2a; --line: #2f2b3a; --text: #e8e2d6; --dim: #9a93a8;
+    --accent: #f0a24a; --flag: #ef4444; --ok: #4ade80; --warn: #facc15; --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, select {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer;
+    min-height: 32px;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary { background: var(--accent); color: #1a1208; border-color: var(--accent); font-weight: 600; }
+  button.flagged { background: var(--flag); border-color: var(--flag); color: #fff; font-weight: 600; }
+  kbd { font: 11px ui-monospace, monospace; background: #0003; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--dim); }
+  .app { display: grid; grid-template-rows: auto auto 1fr; height: 100%; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; white-space: nowrap; }
+  header .grow { flex: 1; }
+  .live { color: var(--ok); font-size: 12px; }
+  main { display: grid; grid-template-columns: 260px 1fr 320px; min-height: 0; }
+  /* filmstrip */
+  .strip { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+  .filters select, .filters input { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  .thumbs { overflow-y: auto; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+  .thumb { position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; background: #000; aspect-ratio: 16/10; padding: 0; min-height: 0; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.cur { border-color: var(--accent); }
+  .thumb.sel { box-shadow: inset 0 0 0 3px #60a5fa; }
+  .thumb .n { position: absolute; left: 3px; bottom: 3px; font-size: 10px; background: #000b; padding: 0 4px; border-radius: 3px; }
+  .thumb .b { position: absolute; right: 3px; top: 3px; font-size: 11px; display: flex; gap: 2px; }
+  .thumb .b span { background: #000b; border-radius: 3px; padding: 0 3px; }
+  .count { padding: 6px 10px; font-size: 12px; color: var(--dim); border-top: 1px solid var(--line); }
+  /* viewer */
+  .viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 10px; position: relative; }
+  .stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; box-shadow: 0 4px 30px #0008; }
+  .stage.isflag img { outline: 3px solid var(--flag); }
+  .stage .empty { color: var(--dim); text-align: center; max-width: 420px; }
+  .stage .empty code { color: var(--accent); }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 8px; border-top: 1px solid var(--line); background: var(--panel); }
+  .controls input[type=range] { width: min(320px, 40vw); accent-color: var(--accent); }
+  .controls .pos { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 90px; text-align: center; }
+  /* side panel */
+  .side { border-left: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; background: var(--panel); }
+  .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+  .meta dt { color: var(--dim); }
+  .meta dd { margin: 0; }
+  .hero { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; margin-bottom: 6px; }
+  .bar { grid-column: 1 / -1; height: 5px; background: #0006; border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  .bar i.low { background: var(--flag); }
+  .log { font-size: 12px; color: var(--dim); margin: 0; padding-left: 16px; }
+  .log .danger, .log .boss { color: #fca5a5; } .log .positive, .log .loot { color: #fde68a; } .log .combat { color: #fdba74; }
+  .errs { font: 11px/1.35 ui-monospace, monospace; color: #fca5a5; background: #2a0f12; border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tags button { font-size: 12px; padding: 3px 8px; min-height: 26px; border-radius: 999px; }
+  .tags button.on { background: #60a5fa; border-color: #60a5fa; color: #06121f; }
+  textarea { width: 100%; min-height: 90px; resize: vertical; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  .saved { font-size: 11px; color: var(--dim); height: 14px; }
+  .dl { display: flex; flex-direction: column; gap: 6px; }
+  .keys { font-size: 12px; color: var(--dim); display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; }
+  .toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .runbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; background: #13251a; border-bottom: 1px solid #1f4a2c; font-size: 13px; }
+  .runbar.ended { background: var(--panel2); border-color: var(--line); }
+  .runbar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s infinite; }
+  .runbar.ended .dot { background: var(--dim); animation: none; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .runbar pre { flex-basis: 100%; margin: 0; max-height: 7.5em; overflow: auto; font: 11px/1.35 ui-monospace, monospace; color: var(--dim); white-space: pre-wrap; }
+  .runbar label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(560px, 94vw); }
+  dialog::backdrop { background: #0009; }
+  dialog form { padding: 16px 18px; display: grid; gap: 12px; }
+  dialog h2 { margin: 0; font-size: 17px; }
+  dialog fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 10px; margin: 0; }
+  dialog legend { color: var(--dim); font-size: 12px; padding: 0 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .grid2 label, .stack label { display: grid; gap: 3px; font-size: 13px; color: var(--dim); }
+  dialog input[type=number], dialog input[type=text], dialog select { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; color: var(--text); min-height: 32px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips label { display: flex; align-items: center; gap: 5px; background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 13px; color: var(--text); }
+  .chips label:has(input:checked) { border-color: var(--accent); background: #3a2a14; }
+  .chips input { accent-color: var(--accent); margin: 0; }
+  .sizes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .sizes button { font-size: 12px; padding: 4px 9px; min-height: 28px; }
+  .sizes button.on { background: var(--accent); color: #1a1208; border-color: var(--accent); }
+  .sizerow { display: flex; gap: 6px; align-items: center; }
+  .sizerow input { width: 90px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+  .checks label { display: flex; gap: 6px; align-items: center; }
+  .formerr { color: #fca5a5; font-size: 13px; min-height: 1em; margin: 0; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .hint { font-size: 12px; color: var(--dim); margin: 0; }
+  @media (max-width: 1000px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 45vh auto auto; overflow-y: auto; }
+    .strip { order: 2; border-right: 0; border-top: 1px solid var(--line); max-height: 40vh; }
+    .side { order: 3; border-left: 0; }
+    .thumbs { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>🔦 Torchworn · Bot watch</h1>
+    <label>Session <select id="session" aria-label="Capture session"></select></label>
+    <span id="live" class="live" hidden>● capturing</span>
+    <span class="grow"></span>
+    <button id="newRun" class="primary">▶ New bot run</button>
+    <button id="dlFlagged" title="Zip of flagged frames + notes.md">⬇ Flagged (.zip)</button>
+    <button id="dlSelected" title="Zip of the frames you shift/ctrl-clicked in the strip">⬇ Selected (.zip)</button>
+    <button id="dlAll" title="Zip of every frame in this session">⬇ All (.zip)</button>
+  </header>
+  <div id="runbar" class="runbar" hidden>
+    <span class="dot"></span>
+    <b id="runTitle">Bot run</b>
+    <span id="runInfo" style="color:var(--dim)"></span>
+    <span class="grow" style="flex:1"></span>
+    <label title="Jump to each new frame as it is captured"><input type="checkbox" id="follow" checked> Follow new frames</label>
+    <button id="runLogBtn">Log</button>
+    <button id="stopRun">■ Stop</button>
+    <button id="closeRunbar" hidden aria-label="Hide">✕</button>
+    <pre id="runLog" hidden></pre>
+  </div>
+  <main>
+    <section class="strip" aria-label="Frames">
+      <div class="filters">
+        <select id="filter" aria-label="Show">
+          <option value="all">All frames</option>
+          <option value="flagged">🚩 Flagged</option>
+          <option value="noted">📝 With notes/tags</option>
+          <option value="errors">⚠ With console errors</option>
+          <option value="events">⚡ Event frames</option>
+          <option value="unflagged">Not flagged</option>
+        </select>
+        <select id="run" aria-label="Run"><option value="">All runs</option></select>
+        <input id="search" type="search" placeholder="Search notes, log, floor…" aria-label="Search">
+      </div>
+      <div id="thumbs" class="thumbs"></div>
+      <div id="count" class="count"></div>
+    </section>
+    <section class="viewer">
+      <div id="stage" class="stage"><div class="empty">Loading…</div></div>
+      <div class="controls">
+        <button id="first" title="First (Home)">⏮</button>
+        <button id="prev" title="Previous (← / K)">◀</button>
+        <button id="play" title="Play / pause (Space)">▶</button>
+        <button id="next" title="Next (→ / J)">▶︎▶︎</button>
+        <button id="last" title="Last (End)">⏭</button>
+        <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Scrub frames">
+        <span id="pos" class="pos"></span>
+        <select id="speed" aria-label="Playback speed">
+          <option value="1000">1 fps</option><option value="400" selected>2.5 fps</option><option value="150">6 fps</option><option value="60">16 fps</option>
+        </select>
+        <button id="flagBtn" title="Flag for review (F)">🚩 Flag</button>
+        <button id="prevFlag" title="Previous flagged (Shift+←)">◀🚩</button>
+        <button id="nextFlag" title="Next flagged (Shift+→)">🚩▶</button>
+      </div>
+    </section>
+    <aside class="side">
+      <div>
+        <h2>Frame</h2>
+        <dl id="meta" class="meta"></dl>
+      </div>
+      <div id="heroesBox"><h2>Heroes</h2><div id="heroes"></div></div>
+      <div id="logBox"><h2>Log</h2><ul id="log" class="log"></ul></div>
+      <div id="errBox" hidden><h2>Console errors</h2><pre id="errs" class="errs"></pre></div>
+      <div>
+        <h2>Review</h2>
+        <div id="tags" class="tags"></div>
+        <p style="margin:8px 0 4px"><label for="note">Note</label></p>
+        <textarea id="note" placeholder="What's wrong in this frame? (saves as you type)"></textarea>
+        <div id="saved" class="saved"></div>
+      </div>
+      <div class="dl">
+        <h2>Download</h2>
+        <button id="dlThis">⬇ This frame</button>
+        <button id="dlEach" title="Each flagged image as its own file (the browser may ask to allow several downloads)">⬇ Flagged, one file each</button>
+      </div>
+      <div>
+        <h2>Keys</h2>
+        <div class="keys">
+          <kbd>← →</kbd><span>previous / next</span>
+          <kbd>⇧← ⇧→</kbd><span>previous / next flagged</span>
+          <kbd>F</kbd><span>flag / unflag</span>
+          <kbd>1–8</kbd><span>toggle tag</span>
+          <kbd>N</kbd><span>write a note (Esc leaves it)</span>
+          <kbd>Space</kbd><span>play / pause</span>
+          <kbd>⇧/Ctrl click</kbd><span>select frames for zip</span>
+          <kbd>D</kbd><span>download this frame</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<dialog id="runDlg" aria-labelledby="runDlgTitle">
+  <form id="runForm" method="dialog">
+    <h2 id="runDlgTitle">▶ New bot run</h2>
+    <p class="hint">Bots play an all-bot co-op match on the dev server (Vite 5173 + co-op 8001); headless Chromium spectates and screenshots it. Frames show up here as they are taken.</p>
+    <fieldset>
+      <legend>Window size</legend>
+      <div class="sizes" id="sizePresets"></div>
+      <div class="sizerow"><input type="number" id="w" min="240" max="3840" value="960" aria-label="Width"> × <input type="number" id="h" min="240" max="2160" value="600" aria-label="Height"> px</div>
+    </fieldset>
+    <fieldset>
+      <legend>Bot heroes (1–4)</legend>
+      <div class="chips" id="roster"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Capture</legend>
+      <div class="grid2">
+        <label>Seconds between frames <input type="number" id="interval" min="0.5" step="0.5" value="5"></label>
+        <label>Stop after (minutes) <input type="number" id="minutes" min="0.5" step="0.5" value="10"></label>
+        <label>…or after frames (blank = no limit) <input type="number" id="frames" min="1" placeholder="no limit"></label>
+        <label>Matches in a row <input type="number" id="runs" min="1" max="50" value="1"></label>
+        <label>Mode <select id="mode"><option value="">Co-op expedition</option><option value="crucible">Crucible (PvP)</option><option value="race">Race</option><option value="hunt">Hollow Hunt</option><option value="relic">Relic Rush</option><option value="flame">Last Flame</option></select></label>
+        <label>Seed (blank = random) <input type="text" id="seed" maxlength="24" placeholder="e.g. DEMO-1"></label>
+        <label>Image format <select id="format"><option value="jpg">JPEG (small)</option><option value="png">PNG (lossless)</option></select></label>
+        <label>Label <input type="text" id="label" maxlength="30" value="web"></label>
+      </div>
+      <div class="checks" style="margin-top:10px">
+        <label><input type="checkbox" id="events" checked> Extra frames on floor change, combat start, hero down</label>
+        <label><input type="checkbox" id="hideHud"> Hide HUD (scene only)</label>
+      </div>
+    </fieldset>
+    <p class="hint">This host has one CPU core: software WebGL makes a frame take ~20–30 s at 960×600, longer at larger sizes, whatever the interval.</p>
+    <p id="formErr" class="formerr" role="alert"></p>
+    <div class="actions"><button type="button" id="cancelRun">Cancel</button><button type="submit" class="primary" id="startRun">▶ Start</button></div>
+  </form>
+</dialog>
+<div id="toast" class="toast" role="status"></div>
+<script>
+const TAGS = ['visual bug', 'UI overlap', 'clipping', 'lighting', 'bot stuck', 'bot dumb', 'camera', 'perf'];
+const $ = (id) => document.getElementById(id);
+// '' when served by review.py itself, '/botwatch' through the Game Night server
+const BASE = location.pathname.replace(/\/[^/]*$/, '');
+const S = { sessions: [], sid: null, frames: [], flags: {}, view: [], idx: 0, playing: null, selected: new Set(), noteTimer: null };
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800); }
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText); return r.json(); }
+const imgUrl = (f, dl) => `${BASE}/captures/${encodeURIComponent(S.sid)}/${encodeURIComponent(f)}${dl ? '?dl=1' : ''}`;
+const cur = () => S.view[S.idx];
+const flagOf = (f) => S.flags[f.file] || {};
+
+async function loadSessions(keep) {
+  S.sessions = await api(`${BASE}/api/sessions`);
+  const sel = $('session');
+  renderSessionSelect();
+  if (!S.sessions.length) {
+    $('stage').innerHTML = '<div class="empty">No captures yet.<br><br>Press <b>▶ New bot run</b> above, or run <code>node tools/botwatch/capture.mjs</code> in shattered-dungeon.</div>';
+    return;
+  }
+  const want = keep && S.sessions.some((s) => s.id === keep) ? keep : (new URLSearchParams(location.search).get('s') || S.sessions[0].id);
+  sel.value = S.sessions.some((s) => s.id === want) ? want : S.sessions[0].id;
+  await openSession(sel.value);
+}
+
+async function openSession(sid, keepPos) {
+  const prevFile = keepPos && cur()?.file;
+  const d = await api(`${BASE}/api/session/${encodeURIComponent(sid)}`);
+  if (sid !== S.sid) S.selected.clear();
+  S.sid = sid; S.frames = d.session.frames || []; S.flags = d.flags || {};
+  history.replaceState(null, '', `?s=${encodeURIComponent(sid)}`);
+  const runs = d.session.runs || [];
+  const runSel = $('run'); const rv = runSel.value;
+  runSel.innerHTML = '<option value="">All runs</option>' + runs.map((r) => `<option value="${r.n}">Run ${r.n} · ${esc(r.seed)}${r.result ? ` · ${esc(r.result)} F${r.depth}` : ''}${r.error ? ' · ⚠ never started' : ''}</option>`).join('');
+  runSel.value = runs.some((r) => String(r.n) === rv) ? rv : '';
+  const info = S.sessions.find((s) => s.id === sid);
+  $('live').hidden = !info?.live;
+  applyFilter(prevFile);
+}
+
+function matches(f) {
+  const fl = flagOf(f);
+  const v = $('filter').value;
+  if (v === 'flagged' && !fl.flagged) return false;
+  if (v === 'unflagged' && fl.flagged) return false;
+  if (v === 'noted' && !(fl.note || fl.tags?.length)) return false;
+  if (v === 'errors' && !f.errors?.length) return false;
+  if (v === 'events' && f.reason === 'interval') return false;
+  if ($('run').value && String(f.run) !== $('run').value) return false;
+  const q = $('search').value.trim().toLowerCase();
+  if (q) {
+    const st = f.state || {};
+    const hay = [fl.note, ...(fl.tags || []), f.reason, `floor ${st.depth}`, st.turnMode, ...(st.log || []).map((l) => l.text), ...(f.errors || [])].join(' ').toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+function applyFilter(keepFile) {
+  const before = keepFile || cur()?.file;
+  S.view = S.frames.filter(matches);
+  const i = S.view.findIndex((f) => f.file === before);
+  S.idx = i >= 0 ? i : 0;
+  renderThumbs(); show();
+}
+
+function renderThumbs() {
+  const box = $('thumbs');
+  box.innerHTML = S.view.map((f, i) => {
+    const fl = flagOf(f);
+    const badges = [fl.flagged && '🚩', (fl.note || fl.tags?.length) && '📝', f.errors?.length && '⚠', f.reason !== 'interval' && '⚡'].filter(Boolean);
+    return `<button class="thumb${i === S.idx ? ' cur' : ''}${S.selected.has(f.file) ? ' sel' : ''}" data-i="${i}" aria-label="Frame ${f.n}${fl.flagged ? ', flagged' : ''}">
+      <img loading="lazy" src="${imgUrl(f.file)}" alt=""><span class="n">#${f.n}${f.state ? ` F${f.state.depth}` : ''}</span>
+      <span class="b">${badges.map((b) => `<span>${b}</span>`).join('')}</span></button>`;
+  }).join('');
+  const flagged = S.frames.filter((f) => flagOf(f).flagged).length;
+  $('count').textContent = `${S.view.length} of ${S.frames.length} shown · ${flagged} flagged${S.selected.size ? ` · ${S.selected.size} selected` : ''}`;
+  $('dlFlagged').disabled = !flagged; $('dlEach').disabled = !flagged; $('dlSelected').disabled = !S.selected.size;
+  $('dlAll').disabled = !S.frames.length;
+}
+
+function show() {
+  const f = cur();
+  $('scrub').max = Math.max(0, S.view.length - 1); $('scrub').value = S.idx;
+  $('pos').textContent = S.view.length ? `${S.idx + 1} / ${S.view.length}` : '0 / 0';
+  for (const b of ['prev', 'next', 'first', 'last', 'flagBtn', 'dlThis', 'play', 'prevFlag', 'nextFlag']) $(b).disabled = !f;
+  if (!f) {
+    $('stage').innerHTML = `<div class="empty">${S.frames.length ? 'No frames match this filter.' : 'This session has no frames yet.'}</div>`;
+    $('meta').innerHTML = ''; $('heroes').innerHTML = ''; $('log').innerHTML = ''; $('errBox').hidden = true; $('tags').innerHTML = ''; $('note').value = '';
+    return;
+  }
+  const fl = flagOf(f); const st = f.state || {};
+  $('stage').className = 'stage' + (fl.flagged ? ' isflag' : '');
+  $('stage').innerHTML = `<img src="${imgUrl(f.file)}" alt="Frame ${f.n}">`;
+  $('meta').innerHTML = [
+    ['Frame', `#${f.n} · ${esc(f.file)}`], ['Run', f.run], ['Why', esc(f.reason)], ['Time', new Date(f.at).toLocaleTimeString()],
+    ['Floor', st.depth ?? '—'], ['Turn', st.turn ?? '—'], ['Mode', esc(st.turnMode ?? '—')], ['Status', esc(st.status ?? '—') + (st.cause ? ` (${esc(st.cause)})` : '')],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('heroes').innerHTML = (st.heroes || []).map((h) => {
+    const pct = h.maxHp ? Math.max(0, Math.min(100, (h.hp / h.maxHp) * 100)) : 0;
+    return `<div class="hero"><span>${h.alive ? '' : '💀 '}${esc(h.name || h.id)} <span style="color:var(--dim)">${esc(h.cls)} L${h.level ?? '?'}</span></span><span>${h.hp}/${h.maxHp}</span><div class="bar"><i class="${pct < 30 ? 'low' : ''}" style="width:${pct}%"></i></div></div>`;
+  }).join('') || '<span style="color:var(--dim)">—</span>';
+  $('log').innerHTML = (st.log || []).map((l) => `<li class="${esc(l.tone)}">${esc(l.text)}</li>`).join('');
+  $('errBox').hidden = !f.errors?.length; $('errs').textContent = (f.errors || []).join('\n');
+  const tags = new Set(fl.tags || []);
+  $('tags').innerHTML = TAGS.map((t, i) => `<button data-tag="${esc(t)}" class="${tags.has(t) ? 'on' : ''}" title="key ${i + 1}">${esc(t)}</button>`).join('');
+  if (document.activeElement !== $('note')) $('note').value = fl.note || '';
+  $('saved').textContent = fl.updatedAt ? `saved ${fl.updatedAt.replace('T', ' ')}` : '';
+  $('flagBtn').className = fl.flagged ? 'flagged' : ''; $('flagBtn').textContent = fl.flagged ? '🚩 Flagged' : '🚩 Flag';
+  document.querySelectorAll('.thumb').forEach((el) => el.classList.toggle('cur', Number(el.dataset.i) === S.idx));
+  document.querySelector('.thumb.cur')?.scrollIntoView({ block: 'nearest' });
+  const nxt = S.view[S.idx + 1]; if (nxt) new Image().src = imgUrl(nxt.file); // preload
+}
+
+function go(i) { if (!S.view.length) return; S.idx = Math.max(0, Math.min(S.view.length - 1, i)); show(); }
+function goFlag(dir) {
+  for (let i = S.idx + dir; i >= 0 && i < S.view.length; i += dir) if (flagOf(S.view[i]).flagged) return go(i);
+  toast(dir > 0 ? 'No later flagged frame' : 'No earlier flagged frame');
+}
+
+async function saveFlag(f, patch) {
+  try {
+    const d = await api(`${BASE}/api/session/${encodeURIComponent(S.sid)}/flag`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: f.file, ...patch }) });
+    S.flags = d.flags;
+    renderThumbs(); show();
+    const info = S.sessions.find((s) => s.id === S.sid); if (info) info.flagged = Object.values(S.flags).filter((v) => v.flagged).length;
+  } catch (e) { toast(`Not saved: ${e.message}`); }
+}
+function toggleFlag() { const f = cur(); if (!f) return; const on = !flagOf(f).flagged; saveFlag(f, { flagged: on }); toast(on ? `🚩 Flagged #${f.n}` : `Unflagged #${f.n}`); }
+function toggleTag(t) {
+  const f = cur(); if (!f) return; const tags = new Set(flagOf(f).tags || []);
+  tags.has(t) ? tags.delete(t) : tags.add(t);
+  // tagging a frame means it needs a look: flag it too
+  saveFlag(f, { tags: [...tags], ...(tags.size && !flagOf(f).flagged ? { flagged: true } : {}) });
+}
+
+function play() {
+  if (S.playing) { clearInterval(S.playing); S.playing = null; $('play').textContent = '▶'; return; }
+  if (S.idx >= S.view.length - 1) S.idx = 0;
+  $('play').textContent = '⏸';
+  S.playing = setInterval(() => { if (S.idx >= S.view.length - 1) return play(); go(S.idx + 1); }, Number($('speed').value));
+}
+
+function download(url) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
+const zipUrl = (which) => `${BASE}/api/session/${encodeURIComponent(S.sid)}/download?which=${encodeURIComponent(which)}`;
+
+// wiring
+$('session').onchange = (e) => openSession(e.target.value);
+$('filter').onchange = () => applyFilter(); $('run').onchange = () => applyFilter();
+$('search').oninput = () => applyFilter();
+$('first').onclick = () => go(0); $('last').onclick = () => go(S.view.length - 1);
+$('prev').onclick = () => go(S.idx - 1); $('next').onclick = () => go(S.idx + 1);
+$('prevFlag').onclick = () => goFlag(-1); $('nextFlag').onclick = () => goFlag(1);
+$('scrub').oninput = (e) => go(Number(e.target.value));
+$('play').onclick = play;
+$('speed').onchange = () => { if (S.playing) { play(); play(); } };
+$('flagBtn').onclick = toggleFlag;
+$('tags').onclick = (e) => { const t = e.target.closest('[data-tag]'); if (t) toggleTag(t.dataset.tag); };
+$('thumbs').onclick = (e) => {
+  const t = e.target.closest('.thumb'); if (!t) return; const i = Number(t.dataset.i); const f = S.view[i];
+  if (e.shiftKey && S.selected.size) { // range from current frame
+    const [a, b] = [Math.min(i, S.idx), Math.max(i, S.idx)]; for (let k = a; k <= b; k++) S.selected.add(S.view[k].file);
+  } else if (e.shiftKey || e.ctrlKey || e.metaKey) { S.selected.has(f.file) ? S.selected.delete(f.file) : S.selected.add(f.file); }
+  else { go(i); return; }
+  renderThumbs(); go(i);
+};
+$('note').oninput = () => {
+  const f = cur(); if (!f) return; $('saved').textContent = 'saving…'; clearTimeout(S.noteTimer);
+  const note = $('note').value;
+  S.noteTimer = setTimeout(() => saveFlag(f, { note, ...(note.trim() && !flagOf(f).flagged ? { flagged: true } : {}) }), 600);
+};
+$('dlThis').onclick = () => cur() && download(imgUrl(cur().file, true));
+$('dlFlagged').onclick = () => download(zipUrl('flagged'));
+$('dlAll').onclick = () => { if (S.frames.length < 300 || confirm(`Zip all ${S.frames.length} frames?`)) download(zipUrl('all')); };
+$('dlSelected').onclick = () => download(zipUrl([...S.selected].join(',')));
+$('dlEach').onclick = async () => {
+  const files = S.frames.filter((f) => flagOf(f).flagged);
+  for (const f of files) { download(imgUrl(f.file, true)); await new Promise((r) => setTimeout(r, 350)); }
+  toast(`Started ${files.length} downloads`);
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('textarea, input[type=search]')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.target.matches('select') && /Arrow/.test(e.key)) return;
+  const k = e.key;
+  if (k === 'ArrowRight' || k === 'j') { e.preventDefault(); e.shiftKey ? goFlag(1) : go(S.idx + 1); }
+  else if (k === 'ArrowLeft' || k === 'k') { e.preventDefault(); e.shiftKey ? goFlag(-1) : go(S.idx - 1); }
+  else if (k === 'Home') go(0);
+  else if (k === 'End') go(S.view.length - 1);
+  else if (k === 'f' || k === 'F') toggleFlag();
+  else if (k === 'n' || k === 'N') { e.preventDefault(); $('note').focus(); }
+  else if (k === 'd' || k === 'D') $('dlThis').click();
+  else if (k === ' ') { e.preventDefault(); play(); }
+  else if (/^[1-8]$/.test(k)) toggleTag(TAGS[Number(k) - 1]);
+});
+
+function renderSessionSelect() {
+  $('session').innerHTML = S.sessions.map((s) => `<option value="${esc(s.id)}">${esc(s.id)} · ${s.frames} frames${s.flagged ? ` · 🚩${s.flagged}` : ''}${s.live ? ' · live' : ''}</option>`).join('');
+  if (S.sid) $('session').value = S.sid;
+}
+// pick up new frames while a capture runs (every 2 s while live, else every 6 s)
+let lastRefresh = 0;
+async function refresh(force) {
+  if (!S.sid || (!force && (document.hidden || document.activeElement === $('note')))) return;
+  const info = S.sessions.find((s) => s.id === S.sid);
+  if (!force && !info?.live && Date.now() - lastRefresh < 6000) return;
+  lastRefresh = Date.now();
+  try {
+    const list = await api(`${BASE}/api/sessions`);
+    const now = list.find((s) => s.id === S.sid);
+    const changed = force || list.length !== S.sessions.length || (now && (now.frames !== S.frames.length || now.live !== info?.live));
+    if (!changed) return;
+    const prevCount = S.view.length;
+    const atEnd = S.idx >= S.view.length - 1;
+    S.sessions = list; renderSessionSelect();
+    await openSession(S.sid, true);
+    const follow = now?.live ? $('follow').checked : atEnd;
+    if (follow && !S.playing && S.view.length > prevCount) go(S.view.length - 1); // show each new frame as it lands
+  } catch { /* server restarting */ }
+}
+setInterval(refresh, 2000);
+
+// ---- bot runs started from this page ----
+const SIZES = [['960×600', 960, 600], ['1280×720', 1280, 720], ['1920×1080', 1920, 1080], ['Phone portrait 390×844', 390, 844], ['Phone landscape 844×390', 844, 390], ['Tablet 1024×768', 1024, 768]];
+const CLASSES = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
+const RUN = { status: null, timer: null, hidden: false };
+const savedForm = JSON.parse(localStorage.getItem('botwatch_form') || '{}');
+$('sizePresets').innerHTML = SIZES.map(([l, w, h]) => `<button type="button" data-w="${w}" data-h="${h}">${l}</button>`).join('');
+$('roster').innerHTML = CLASSES.map((c) => `<label><input type="checkbox" value="${c}"> ${c}</label>`).join('');
+function markSize() { document.querySelectorAll('#sizePresets button').forEach((b) => b.classList.toggle('on', b.dataset.w === $('w').value && b.dataset.h === $('h').value)); }
+$('sizePresets').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $('w').value = b.dataset.w; $('h').value = b.dataset.h; markSize(); };
+$('w').oninput = markSize; $('h').oninput = markSize;
+function fillForm(f) {
+  for (const k of ['w', 'h', 'interval', 'minutes', 'frames', 'runs', 'mode', 'seed', 'format', 'label']) if (f[k] !== undefined) $(k).value = f[k];
+  for (const k of ['events', 'hideHud']) if (f[k] !== undefined) $(k).checked = f[k];
+  const roster = f.roster || ['warrior', 'cleric'];
+  document.querySelectorAll('#roster input').forEach((i) => { i.checked = roster.includes(i.value); });
+  markSize();
+}
+fillForm(savedForm);
+$('newRun').onclick = () => {
+  if (RUN.status?.running) { toast('A bot run is already going'); return; }
+  $('formErr').textContent = ''; $('runDlg').showModal();
+};
+$('cancelRun').onclick = () => $('runDlg').close();
+$('runForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const roster = [...document.querySelectorAll('#roster input:checked')].map((i) => i.value);
+  if (!roster.length || roster.length > 4) { $('formErr').textContent = 'Pick 1 to 4 bot heroes.'; return; }
+  const f = { w: $('w').value, h: $('h').value, interval: $('interval').value, minutes: $('minutes').value, frames: $('frames').value, runs: $('runs').value,
+    mode: $('mode').value, seed: $('seed').value.trim(), format: $('format').value, label: $('label').value.trim(), events: $('events').checked, hideHud: $('hideHud').checked, roster };
+  localStorage.setItem('botwatch_form', JSON.stringify(f));
+  $('startRun').disabled = true;
+  try {
+    const st = await api(`${BASE}/api/capture/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      size: `${f.w}x${f.h}`, interval: Number(f.interval), minutes: Number(f.minutes), frames: f.frames ? Number(f.frames) : null, runs: Number(f.runs),
+      roster, mode: f.mode, seed: f.seed, format: f.format, name: f.label, events: f.events, hideHud: f.hideHud }) });
+    $('runDlg').close();
+    RUN.hidden = false; $('follow').checked = true; $('filter').value = 'all'; $('run').value = ''; $('search').value = '';
+    onRunStatus(st);
+    toast('▶ Bot run started: the first frame takes a little while');
+  } catch (err) { $('formErr').textContent = err.message; }
+  finally { $('startRun').disabled = false; }
+};
+$('stopRun').onclick = async () => { $('stopRun').disabled = true; try { onRunStatus(await api(`${BASE}/api/capture/stop`, { method: 'POST' })); toast('Stopping: the run saves what it has'); } catch (e) { toast(e.message); } };
+$('runLogBtn').onclick = () => { $('runLog').hidden = !$('runLog').hidden; };
+$('closeRunbar').onclick = () => { RUN.hidden = true; $('runbar').hidden = true; };
+
+let waitingForSession = null;
+async function onRunStatus(st) {
+  const was = RUN.status;
+  RUN.status = st;
+  const bar = $('runbar');
+  if (!st.session || RUN.hidden) { bar.hidden = true; } else {
+    bar.hidden = false;
+    bar.classList.toggle('ended', !st.running);
+    const info = S.sessions.find((s) => s.id === st.session);
+    $('runTitle').textContent = st.running ? 'Bot run going' : (st.exitCode === 0 || st.exitCode === null ? 'Bot run finished' : `Bot run ended (exit ${st.exitCode})`);
+    const a = st.args || []; const arg = (k) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null; };
+    $('runInfo').textContent = `${st.session} · ${arg('--size')?.replace('x', '×')} · ${arg('--roster')}${info ? ` · ${info.frames} frames` : ''}`;
+    $('runLog').textContent = st.log || '';
+    if (!$('runLog').hidden) $('runLog').scrollTop = 1e9;
+    $('stopRun').hidden = !st.running; $('stopRun').disabled = false;
+    $('closeRunbar').hidden = st.running;
+    $('newRun').disabled = st.running;
+  }
+  if (st.running && st.session !== S.sid) waitingForSession = st.session;
+  if (waitingForSession) {
+    const list = await api(`${BASE}/api/sessions`).catch(() => null);
+    if (list?.some((s) => s.id === waitingForSession)) {
+      S.sessions = list; renderSessionSelect();
+      $('session').value = waitingForSession; const sid = waitingForSession; waitingForSession = null;
+      await openSession(sid);
+    }
+  }
+  if (was?.running && !st.running) { await refresh(true); toast('Bot run finished'); }
+  clearTimeout(RUN.timer);
+  RUN.timer = setTimeout(pollRun, st.running ? 2000 : 8000);
+}
+async function pollRun() { try { await onRunStatus(await api(`${BASE}/api/capture`)); } catch { RUN.timer = setTimeout(pollRun, 5000); } }
+pollRun();
+
+loadSessions().catch((e) => { $('stage').innerHTML = `<div class="empty">Could not reach the review server: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

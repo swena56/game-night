@@ -46,6 +46,23 @@ let fitter: KitFit | null = null;
 let mountKey = '';
 let lastSyncAt = 0;
 
+/** The Game Night room's live phase and host (render() only remounts the app on a new match, so the app reads these). */
+type RoomStatus = { phase?: string; isHost: boolean; hostName?: string };
+let roomStatus: RoomStatus = { isHost: false };
+const roomListeners = new Set<() => void>();
+const roomStore = {
+  get: () => roomStatus,
+  subscribe: (fn: () => void) => {
+    roomListeners.add(fn);
+    return () => roomListeners.delete(fn);
+  },
+};
+function setRoomStatus(next: RoomStatus) {
+  if (next.phase === roomStatus.phase && next.isHost === roomStatus.isHost && next.hostName === roomStatus.hostName) return;
+  roomStatus = next;
+  roomListeners.forEach((fn) => fn());
+}
+
 function registerGameNightUI() {
   w.UI = w.UI || {};
   w.UI.shattered = {
@@ -101,6 +118,11 @@ function registerGameNightUI() {
       const bossRush = Boolean(sh.bossRush);
       const comp = sh.comp && typeof sh.comp.mode === 'string' ? sh.comp : null;
       const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}${comp ? `_${comp.mode}` : ''}`;
+      setRoomStatus({
+        phase: S.phase,
+        isHost: Boolean(S.me?.id && S.host === S.me.id && !ctx?.readOnly),
+        hostName: (S.players || []).find((p) => p.id === S.host)?.name,
+      });
       if (key === mountKey) return;
       mountKey = key;
 
@@ -138,6 +160,7 @@ function registerGameNightUI() {
               })),
               mode: comp?.mode,
               comp: comp?.comp,
+              matchNo: S.gameNo,
             }
           : undefined;
 
@@ -161,6 +184,8 @@ function registerGameNightUI() {
           onFinishRun={(summary) => {
             sendAct('finish', summary);
           }}
+          gameNightRoom={roomStore}
+          onRematch={() => sendAct('rematch', {})}
           onOpenRoomResults={
             typeof ctx?.showOver === 'function'
               ? () => {

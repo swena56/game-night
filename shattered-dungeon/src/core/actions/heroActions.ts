@@ -3,7 +3,8 @@ import { resolveHeroAttack } from '../combat';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, talentRank, UNIVERSAL_TALENTS } from '../content';
 import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
-import { chebyshev, getTile } from '../fov';
+import { chebyshev, getTile, isSolid } from '../fov';
+import { diagonalBlocked } from '../pathfinding';
 import type { SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
@@ -23,26 +24,58 @@ export interface ArtCtx {
   enemyAt: (x: number, y: number) => Enemy | undefined;
   /** Land a hero hit (the engine applies guards, kills and xp). */
   hit: (target: Enemy, amount: number, source: string) => void;
+  /** Told why the art was refused (co-op shows it as the reject reason). */
+  reject?: (why: string) => void;
 }
 
-/** Universal Weapon Art per weapon family (#2566). False (no turn) when it can't be used. */
+/**
+ * Can a Weapon Art reach (tx, ty) from where the hero stands? Null when it can, else the reason it can't. A diagonal
+ * blow can't cut past a wall corner (as ordinary attacks), and a range-2 lunge needs the tile between to be open.
+ * The aiming UI uses this too, so what it rings is exactly what the art will accept.
+ */
+export function weaponArtBlock(floor: DungeonFloor, hero: { x: number; y: number }, range: number, tx: number, ty: number): string | null {
+  const dist = chebyshev(hero.x, hero.y, tx, ty);
+  if (dist < 1) return 'Target an enemy, not yourself.';
+  if (dist > range) return range === 1 ? 'Out of reach: step next to the foe first.' : `Out of reach: get within ${range} tiles.`;
+  const dx = Math.sign(tx - hero.x);
+  const dy = Math.sign(ty - hero.y);
+  if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) return "A wall corner is in the way: you can't strike diagonally past it.";
+  if (dist === 2) {
+    const mx = hero.x + dx;
+    const my = hero.y + dy;
+    const mid = getTile(floor, mx, my);
+    if (!mid || isSolid(mid.type) || diagonalBlocked(floor, mx, my, Math.sign(tx - mx), Math.sign(ty - my))) return 'A wall is in the way.';
+  }
+  return null;
+}
+
+/** Foes a Weapon Art could hit right now, nearest first (aiming rings, one-target auto-fire). */
+export function weaponArtTargets<E extends { x: number; y: number; hp: number; isAlly?: boolean }>(
+  floor: DungeonFloor,
+  hero: { x: number; y: number },
+  range: number,
+  foes: readonly E[]
+): E[] {
+  return foes
+    .filter((e) => e.hp > 0 && !e.isAlly && weaponArtBlock(floor, hero, range, e.x, e.y) === null)
+    .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
+}
+
+/** Universal Weapon Art per weapon family (#2566). False (no turn) when it can't be used; `ctx.reject` gets why. */
 export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const { hero, floor } = ctx;
-  if (hero.weaponCharges <= 0) {
-    ctx.log('No Weapon Art charges ready! Charges recover as you fight and explore.', 'info');
+  const refuse = (why: string) => {
+    ctx.log(why, 'info');
+    ctx.reject?.(why);
     return false;
-  }
+  };
+  if (hero.weaponCharges <= 0) return refuse('No Weapon Art charges ready! Charges recover as you fight and explore.');
   const art = getWeaponFamilyArt(hero.equipment.weapon);
   const enemy = ctx.enemyAt(tx, ty);
-  if (!enemy || enemy.isAlly) {
-    ctx.log(`Target an enemy within range ${art.range} for ${art.name}.`, 'info');
-    return false;
-  }
+  if (!enemy || enemy.isAlly) return refuse(`Target an enemy within range ${art.range} for ${art.name}.`);
+  const blocked = weaponArtBlock(floor, hero, art.range, tx, ty);
+  if (blocked) return refuse(`${art.name}: ${blocked}`);
   const dist = chebyshev(hero.x, hero.y, tx, ty);
-  if (dist > art.range) {
-    ctx.log(`Move closer (range ${art.range}) to use ${art.name}!`, 'info');
-    return false;
-  }
   hero.weaponCharges -= 1;
   const weapon = hero.equipment.weapon;
   const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + talentRank(hero, 'arms_mastery') * 3;
@@ -56,7 +89,7 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   };
   if (art.family === 'sword') {
     const mainDmg = strike(enemy, 1.25);
-    const extras = floor.enemies.filter((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(hero.x, hero.y, e.x, e.y) <= 1).slice(0, 2);
+    const extras = floor.enemies.filter((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(hero.x, hero.y, e.x, e.y) <= 1 && !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y)).slice(0, 2);
     for (const ex of extras) strike(ex, 1.1, false);
     ctx.log(`⚔️ ${art.name} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`, 'positive');
   } else if (art.family === 'spear') {

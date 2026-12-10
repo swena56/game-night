@@ -2511,10 +2511,70 @@ class Handler(BaseHTTPRequestHandler):
             if conn:
                 conn.close()
 
+    BOTWATCH_PORT = int(os.environ.get("BOTWATCH_PORT", "5180"))
+
+    def proxy_botwatch(self, method):
+        """/botwatch/...: the Torchworn bot watch review page (shattered-dungeon/tools/botwatch/review.py, localhost:5180),
+        so the admin page's link works from any device that can use the developer tools. It starts bot runs (processes on
+        this machine), so it has the same gate as Implement; the review server is started on first use."""
+        import http.client
+        import subprocess
+        if not self.dev_tools():
+            return self.send_json(404, {"error": "Not found"})
+        path = self.path[len("/botwatch"):]
+        if not path.startswith("/"):
+            self.send_response(301)
+            self.send_header("Location", "/botwatch/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = None
+        if method == "POST":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            body = self.rfile.read(max(0, min(length, 64 * 1024)))
+        headers = {"Content-Type": self.headers["Content-Type"]} if self.headers.get("Content-Type") else {}
+        started = False
+        for attempt in range(30):
+            conn = http.client.HTTPConnection("127.0.0.1", self.BOTWATCH_PORT, timeout=120)
+            try:
+                conn.request(method, path, body=body, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read()
+            except ConnectionRefusedError:
+                conn.close()
+                if not started:
+                    script = os.path.join(APP_DIR, "shattered-dungeon", "tools", "botwatch", "review.py")
+                    log = open(os.path.join(APP_DIR, "data", "botwatch-review.log"), "ab")
+                    subprocess.Popen([sys.executable, script, "--port", str(self.BOTWATCH_PORT)], stdout=log, stderr=log,
+                                     stdin=subprocess.DEVNULL, start_new_session=True, cwd=APP_DIR)
+                    log.close()
+                    started = True
+                time.sleep(0.25)
+                continue
+            except Exception:
+                conn.close()
+                break
+            conn.close()
+            self.send_response(resp.status)
+            for h in ("Content-Type", "Content-Disposition", "Cache-Control"):
+                if resp.getheader(h):
+                    self.send_header(h, resp.getheader(h))
+            self.send_header("Content-Length", str(len(data)))
+            self.send_security_headers(csp=False)
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        return self.send_json(502, {"error": f"Bot watch review server unavailable on port {self.BOTWATCH_PORT}"})
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("GET")
+        if url.path == "/botwatch" or url.path.startswith("/botwatch/"):
+            return self.proxy_botwatch("GET")
         if url.path in self.EDITOR_FILES and not self.editor_ok():
             return self.send_json(404, {"error": "Not found"})
         if url.path in ADMIN_FILES:   # the page holds no data; from elsewhere it opens on its sign-in form
@@ -2676,6 +2736,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("POST")
+        if url.path.startswith("/botwatch/"):
+            return self.proxy_botwatch("POST")
         routes = {"/api/create": create_room, "/api/join": join_room, "/api/join-public": lambda body: join_room(body, public_only=True), "/api/action": do_action, "/api/input": realtime_input,
                   "/api/status": status, "/api/replay": replay, "/api/peek": peek,
                   "/api/profile/get": profile_get, "/api/profile/put": profile_put,

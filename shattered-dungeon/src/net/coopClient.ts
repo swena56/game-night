@@ -204,6 +204,8 @@ export class CoopClient {
     spectator?: boolean;
     mode?: string;
     comp?: Record<string, unknown>;
+    /** Game Night's game number: a new one is a new match even on the same seed (Daily mode rematch). */
+    matchNo?: number;
   }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
@@ -223,6 +225,14 @@ export class CoopClient {
   }
 
   private actionSeq = 0;
+
+  /** Host, once a match is over: play again on a fresh seed, or take everyone back to the lobby. */
+  public afterMatch(choice: 'rematch' | 'lobby'): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.emit('after_match', { choice }, (res: any) => resolve(unpackWire(res) ?? { ok: false }));
+    });
+  }
 
   public sendCommand(
     command: PlayerCommand,

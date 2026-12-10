@@ -14,17 +14,30 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   A solo run says it runs in the browser instead of showing "no game running". Code: `src/ui/perfProbe.ts`.
 - ✅ Tests: `tests/phase7_diag.test.ts`.
 
-## 2. Visual consistency 🟡
+## 2. Visual consistency ✅
 - ✅ Floor and water light (fog of war, torch pools, light spill) comes from a light map with one texel per tile,
   sampled bilinearly, so it no longer steps tile by tile. Code: `src/render/tileBlend.ts`, `DungeonRenderer.writeLight`.
 - ✅ Mist puffs fade to exactly zero at the edge of their quad. Shore strips feather at both ends and overlap.
 - ✅ Remembered torches and sconces no longer leave a halo floating where their flame is hidden.
-- ⬜ Staircases: the current prop is a plain box flight. Add stringers, worn treads and a landing that matches the
-  region.
-- ⬜ Wall tops: check the coping and pillar caps for z-fighting and gaps at T-junctions and outer corners.
-- ⬜ Vegetation and props: replace the remaining single-primitive props. List them with the `?testmap=1` spawn panel.
-- ⬜ Shadows: check which props cast shadows and which don't. Make props of the same kind consistent.
-- ⬜ Look for clipping in each region: props inside walls, doors against coping, banners.
+- ✅ Staircases: five treads on risers, each with a rounded nose and a paler worn middle, between sloped stringers,
+  with a landing at the top. Stone and trim follow the region (moss in the cisterns and caves, iron posts in the
+  prison, gold in the metropolis, a red runner in the halls). Merged per material (≤ 12 meshes). Perilous stairs no
+  longer dispose a shared material. Code: `createStairsMesh(isDown, region)`; gallery `dev/gallery.html?set=stairs`.
+- ✅ Wall tops: capstones overlapped their neighbours by 5 cm at nearly the same height and flickered along every
+  seam. Each cap is now flush against a neighbouring wall and keeps a 2.5 cm lip only over open floor, with tilt but
+  no twist, so seams stay closed at T-junctions and corners. Corner pillars stood at buried corners inside solid
+  rock and poked 15 cm above the coping like crates. They now appear only where the corner borders open floor, rise
+  11 cm above their own wall, and carry a cap stone.
+- ✅ Single-primitive props replaced: pressure plate (four brass quarters, carved cross, rivets, glowing boss), push
+  block (band, iron pull rings, drag marks), collapsing bridge (`createBridgeMesh`: planks on beams, rope rails, a
+  sagging cracked plank, turned to span the chasm), floor fire (core and tongues around the outer flame). Fire
+  and gas are effects and stay simple. Grass blades and mushrooms are deliberately small.
+- ✅ Shadows: one rule in `DungeonRenderer.applyPropShadows`, applied in `placeProp`. Standing kinds
+  (`SHADOW_CASTING_PROPS`: doors, stairs, chests, shrines, barrels, statues, crystals, pylons, bars, levers, push
+  blocks, gates, bridges, shelves, barricades, shop) cast from every solid lit part. Flat and tiny kinds cast none.
+- ✅ Clipping: `tests/phase7_models.test.ts` builds the wall dressing and room themes for 3 seeds in every region and
+  checks that nothing sits more than 0.3 inside rock (wall-top moss excepted). All clean. Stairs stay inside their
+  tile.
 
 ## 3. Interface consistency ⬜
 - ⬜ Icons: one set (drawn HUD icons, phase 2 immersion) across the action bar, bag, status chips and party panel.
@@ -78,7 +91,7 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
 - ⬜ Frame-time consistency: count slow frames over 2 minutes of exploration and of combat. Target fewer than 2.
 
 ## 7. Tests 🟡
-- ✅ The full suite passes: 351 tests in 36 files. The vitest "onTaskUpdate" RPC timeout on this host comes from the
+- ✅ The full suite passes: 351 tests in 36 files (plus `phase7_models`, 17 tests, for section 2). The vitest "onTaskUpdate" RPC timeout on this host comes from the
   CPU being saturated, not from a failing test.
 - ⬜ Add regression tests for every defect found in sections 3–6.
 

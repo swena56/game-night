@@ -2202,7 +2202,6 @@ export class CoopEngine {
       case 'weapon_art': {
         const ok = useWeaponArt(this.artCtx(hero), cmd.tx, cmd.ty);
         if (!ok) {
-          this.lastRejectReason = 'No Weapon Art target in range, or no charges.';
           return 0;
         }
         return 1;
@@ -2648,7 +2647,6 @@ export class CoopEngine {
       case 'duelist_ability': {
         // the old duelist-only ability is now everyone's Weapon Art, as in solo (#2566)
         if (!useWeaponArt(this.artCtx(hero), cmd.tx, cmd.ty)) {
-          this.lastRejectReason = 'No Weapon Art target in range, or no charges.';
           return 0;
         }
         return 1;
@@ -4460,6 +4458,9 @@ export class CoopEngine {
       log: (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone),
       enemyAt: (x, y) => this.targetAt(x, y, hero),
       hit: (target, n) => this.strikeTarget(hero, target, n, true),
+      reject: (why) => {
+        this.lastRejectReason = why;
+      },
     };
   }
 
