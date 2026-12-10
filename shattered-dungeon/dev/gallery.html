@@ -1,3 +1,8 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Torchworn model gallery</title>
-<style>html,body{margin:0;background:#0b0f16;color:#cbd5e1;font:12px system-ui}canvas{display:block}#l{position:absolute;inset:0;pointer-events:none}#l div{position:absolute;transform:translateX(-50%);white-space:nowrap}</style>
-</head><body><div id="l"></div><script type="module" src="./gallery.ts"></script></body></html>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Torchworn model gallery</title>
+<style>html,body{margin:0;background:#0b0f16;color:#cbd5e1;font:12px system-ui}canvas{display:block}
+#nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;font-size:14px}
+#nav a{color:#cbd5e1;text-decoration:none;padding:6px 10px;border:1px solid #334155;border-radius:8px;min-height:20px}
+#nav a.on{background:#334155;color:#fff}#nav a.off{opacity:.35;pointer-events:none}#nav span{color:#94a3b8;margin:0 4px}
+#wrap{position:relative;width:1600px;height:1000px;transform-origin:0 0}
+#l{position:absolute;inset:0;pointer-events:none}#l div{position:absolute;transform:translateX(-50%);white-space:nowrap}</style>
+</head><body><nav id="nav"></nav><div id="box"><div id="wrap"><div id="l"></div></div></div><script type="module" src="./gallery.ts"></script></body></html>

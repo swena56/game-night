@@ -9,15 +9,15 @@ import { buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
 const q = new URLSearchParams(location.search);
 const set = q.get('set') ?? 'enemies';
 const page = Number(q.get('page') ?? 0);
-const per = Number(q.get('per') ?? 24);
-const W = 1600, H = 1000;
+const perQ = q.get('per') ?? '24';
+let W = 1600, H = 1000;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(W, H);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
-document.body.appendChild(renderer.domElement);
+document.getElementById('wrap')!.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x10151d);
 scene.add(new THREE.HemisphereLight(0x7698b8, 0x242f3d, 0.9));
@@ -32,7 +32,7 @@ scene.add(dir);
 const rim = new THREE.DirectionalLight(0x7aa4d4, 0.48);
 rim.position.set(-16, 10, -14);
 scene.add(rim);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.9 }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.9 }));
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
@@ -40,6 +40,7 @@ scene.add(floor);
 type Entry = { name: string; make: () => THREE.Object3D };
 const entries: Entry[] = [];
 const heroes: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
+const addSet = (set: string) => {
 if (set === 'heroes') {
   for (const c of heroes) entries.push({ name: c, make: () => M.createHeroModel(c).root });
   const gear = (w: string, a: string, lvl = 0) => ({ weapon: createItemFromTemplate(w, 'w', { level: lvl }), armor: createItemFromTemplate(a, 'a') }) as never;
@@ -70,6 +71,10 @@ if (set === 'heroes') {
 } else if (set === 'items') {
   for (const k of Object.keys(ITEM_TEMPLATES)) entries.push({ name: k, make: () => M.createGroundItemMesh(createItemFromTemplate(k, k), ITEM_TEMPLATES[k].color ?? '#ccc') });
 }
+};
+// set=all: every model of every set at once (rooms excepted: they are a whole floor, not a model)
+if (set === 'all') for (const s of ['heroes', 'enemies', 'npcs', 'props', 'stairs', 'items']) addSet(s);
+else addSet(set);
 if (set === 'rooms') {
   // one walled room per theme, laid side by side (?region=halls etc)
   const themes: RoomTheme[] = ['storage', 'flooded', 'shrine', 'guardpost', 'collapsed', 'burial', 'cells', 'plain'];
@@ -129,6 +134,7 @@ if (set === 'rooms') {
 }
 const only = q.get('only'); // comma-separated name filters, e.g. ?set=items&only=potion
 const picked = only ? entries.filter((e) => only.split(',').some((w) => e.name.includes(w))) : entries;
+const per = perQ === 'all' ? Math.max(1, picked.length) : Number(perQ);
 const shown = picked.slice(page * per, page * per + per);
 const cols = Math.ceil(Math.sqrt(shown.length * 1.6));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
@@ -151,6 +157,15 @@ shown.forEach((e, i) => {
 });
 const rows = Math.ceil(shown.length / cols);
 const span = Number(q.get('span') ?? (roomLabels ? 15 : Math.max(cols, rows * 1.6) * gap * 0.5));
+// Many models (show all): grow the canvas so each keeps ~170px, up to 4096 wide; the page still fits it to the window
+// and ⬇ Save PNG keeps the full size.
+W = Math.min(4096, Math.max(1600, Math.round(cols * 170 / 8) * 8));
+H = Math.round(W / 1.6);
+renderer.setSize(W, H);
+Object.assign(document.getElementById('wrap')!.style, { width: `${W}px`, height: `${H}px` });
+Object.assign(dir.shadow.camera, { left: -span - 2, right: span + 2, top: span + 2, bottom: -span - 2 });
+if (span > 18) dir.shadow.mapSize.set(4096, 4096);
+dir.shadow.camera.updateProjectionMatrix();
 const cam = new THREE.OrthographicCamera(-span, span, span / 1.6, -span / 1.6, 0.1, 200);
 const pitch = Number(q.get('pitch') ?? Math.atan2(21, 24));
 const yaw = Number(q.get('yaw') ?? 0);
@@ -171,3 +186,58 @@ for (const o of objs) {
 }
 (window as unknown as { galleryDone: boolean; info: unknown }).galleryDone = true;
 (window as unknown as { info: unknown }).info = renderer.info.render;
+
+// Navigation (sets, pages) and fit-to-width, for the copy Game Night serves at /model-gallery/.
+const nav = document.getElementById('nav')!;
+const link = (label: string, params: Record<string, string | number | null>, cls = '') => {
+  const u = new URLSearchParams(q);
+  for (const [k, v] of Object.entries(params)) if (v === null) u.delete(k); else u.set(k, String(v));
+  const a = document.createElement('a');
+  a.href = `?${u}`;
+  a.textContent = label;
+  if (cls) a.className = cls;
+  nav.appendChild(a);
+};
+for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms']) link(s, { set: s, page: null, only: null }, s === set ? 'on' : '');
+const pages = Math.max(1, Math.ceil(picked.length / per));
+const info = document.createElement('span');
+info.textContent = `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;
+nav.appendChild(info);
+link('‹ prev', { page: page - 1 }, page > 0 ? '' : 'off');
+link('next ›', { page: page + 1 }, page + 1 < pages ? '' : 'off');
+link(perQ === 'all' ? 'pages of 24' : 'show all', { per: perQ === 'all' ? null : 'all', page: null }, perQ === 'all' ? 'on' : '');
+link('side view', { yaw: q.get('yaw') ? null : 1.1, pitch: q.get('yaw') ? null : 0.25 }, q.get('yaw') ? 'on' : '');
+// ⬇ Save PNG: re-render and read the canvas in the same task (no preserveDrawingBuffer needed), then draw the name
+// labels on top so the file matches the page.
+const save = document.createElement('a');
+save.href = '#';
+save.textContent = '⬇ Save PNG';
+save.onclick = (ev) => {
+  ev.preventDefault();
+  renderer.render(scene, cam);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const g = out.getContext('2d')!;
+  g.drawImage(renderer.domElement, 0, 0, W, H);
+  g.font = '12px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.fillStyle = '#cbd5e1';
+  for (const d of l.children as HTMLCollectionOf<HTMLElement>) g.fillText(d.textContent ?? '', parseFloat(d.style.left), parseFloat(d.style.top));
+  out.toBlob((b) => {
+    if (!b) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `torchworn-${set}${only ? `-${only.replace(/[^a-z0-9]+/gi, '_')}` : ''}${perQ === 'all' ? '-all' : `-p${page + 1}`}${q.get('yaw') ? '-side' : ''}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
+};
+nav.appendChild(save);
+const fit = () => {
+  const k = Math.min(1, innerWidth / W);
+  document.getElementById('wrap')!.style.transform = `scale(${k})`;
+  document.getElementById('box')!.style.height = `${H * k}px`;
+};
+fit();
+addEventListener('resize', fit);

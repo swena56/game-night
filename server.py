@@ -2569,8 +2569,73 @@ class Handler(BaseHTTPRequestHandler):
             return
         return self.send_json(502, {"error": f"Bot watch review server unavailable on port {self.BOTWATCH_PORT}"})
 
+    GALLERY_DIR = os.path.join(APP_DIR, "shattered-dungeon", "dist", "gallery")
+    gallery_build = None   # the running `npm run build:gallery` (subprocess.Popen), shared by every request
+
+    def model_gallery(self):
+        """/model-gallery/...: the Torchworn model gallery (shattered-dungeon/dev/gallery.*), built to dist/gallery/ by
+        `npm run build:gallery`. Developer-tools gate like /botwatch/. When a model source is newer than the build (or
+        there is none), a build starts in the background and the page says so and reloads itself."""
+        import subprocess
+        if not self.dev_tools():
+            return self.send_json(404, {"error": "Not found"})
+        path = urlparse(self.path).path[len("/model-gallery"):]
+        if not path.startswith("/"):
+            self.send_response(301)
+            self.send_header("Location", "/model-gallery/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        root = os.path.join(APP_DIR, "shattered-dungeon")
+        page = os.path.join(self.GALLERY_DIR, "gallery.html")
+        building = Handler.gallery_build is not None and Handler.gallery_build.poll() is None
+        if path == "/":
+            newest = 0.0
+            for sub in ("src/render", "src/core", "dev"):
+                for dirpath, _, files in os.walk(os.path.join(root, sub)):
+                    for f in files:
+                        if f.endswith((".ts", ".tsx", ".html")):
+                            newest = max(newest, os.path.getmtime(os.path.join(dirpath, f)))
+            stale = not os.path.exists(page) or os.path.getmtime(page) < newest
+            if stale and not building:
+                log = open(os.path.join(APP_DIR, "data", "model-gallery-build.log"), "ab")
+                Handler.gallery_build = subprocess.Popen(["nice", "npm", "run", "build:gallery"], cwd=root, stdout=log, stderr=log,
+                                                         stdin=subprocess.DEVNULL, start_new_session=True)
+                log.close()
+                building = True
+            if building:
+                msg = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                       "<meta http-equiv=refresh content=5><title>Model gallery</title>"
+                       "<body style='background:#0b0f16;color:#cbd5e1;font:16px system-ui;padding:24px'>"
+                       "<p>🧸 Building the Torchworn model gallery from the current sources… this page reloads by itself"
+                       " (about a minute on this machine).</p>").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(msg)))
+                self.send_security_headers(csp=False)
+                self.end_headers()
+                self.wfile.write(msg)
+                return
+            path = "/gallery.html"
+        file = os.path.realpath(os.path.join(self.GALLERY_DIR, path.lstrip("/")))
+        if not file.startswith(os.path.realpath(self.GALLERY_DIR) + os.sep) or not os.path.isfile(file):
+            return self.send_json(404, {"error": "Not found"})
+        with open(file, "rb") as fh:
+            data = fh.read()
+        ctype = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}.get(os.path.splitext(file)[1], "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store" if file.endswith(".html") else "max-age=86400")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_security_headers(csp=False)
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/model-gallery" or url.path.startswith("/model-gallery/"):
+            return self.model_gallery()
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("GET")
         if url.path == "/botwatch" or url.path.startswith("/botwatch/"):
