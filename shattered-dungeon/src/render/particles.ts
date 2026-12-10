@@ -45,9 +45,9 @@ export class ParticlePool {
         varying float vAlpha;
         void main() {
           if (vAlpha <= 0.0) discard;
-          // soft-edged square chip: reads as the old box debris, cheaper than a mesh each
+          // A radial falloff avoids square borders around ambient motes and embers.
           vec2 d = abs(gl_PointCoord - 0.5) * 2.0;
-          float a = 1.0 - smoothstep(0.7, 1.0, max(d.x, d.y));
+          float a = 1.0 - smoothstep(0.35, 1.0, length(d));
           gl_FragColor = vec4(vColor, a * vAlpha);
         }`,
       transparent: true,
@@ -140,9 +140,9 @@ export class ParticlePool {
         this.alpha[i] = 0;
         continue;
       }
-      this.vel[i * 3 + 1] -= this.grav[i] * dt;
       this.pos[i * 3] += this.vel[i * 3] * dt;
-      this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
+      this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt - 0.5 * this.grav[i] * dt * dt;
+      this.vel[i * 3 + 1] -= this.grav[i] * dt;
       this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
       const k = 1 - this.age[i] / this.life[i];
       this.size[i] = this.baseSize[i] * k;

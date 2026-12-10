@@ -1511,6 +1511,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
         return;
       }
+      // Let focused controls handle their own keyboard activation without also taking a game turn.
+      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [contenteditable="true"]')) return;
       const eng = engineRef.current;
       if (!eng) return;
 
@@ -2693,16 +2695,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && state && hero && floor && (
         <div ref={setHudTopEl} className="spd-hud-top">
           <div className={`spd-card spd-hero-panel ${isLowHp ? 'spd-low-hp-pulse' : ''}`}>
-            <div
+            <button
+              type="button"
               className="spd-portrait"
               title="Character Stats, Talents & Subclass"
               onClick={() => setModal('hero')}
-              role="button"
               aria-label={`Character sheet${hero.talentPoints > 0 ? `, ${hero.talentPoints} talent point${hero.talentPoints === 1 ? '' : 's'} to spend` : ''}${hero.level >= 3 && hero.subclass === 'none' ? ', subclass ready' : ''}`}
             >
               {CLASS_ICON[classDef.id] ? <UiIcon name={CLASS_ICON[classDef.id]} size={30} /> : classDef.icon}
               {(hero.talentPoints > 0 || (hero.level >= 3 && hero.subclass === 'none')) && <span className="spd-portrait-badge" aria-hidden="true" />}
-            </div>
+            </button>
             <div className="spd-bars">
               <div className="spd-hero-title">
                 <span className="spd-hero-name">
@@ -3958,15 +3960,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* BRIEF DRAMATIC DEATH BANNER WHILE 3D DEATH ANIMATION PLAYS */}
       {state && eng && state.status === 'dead' && !showEndModal && (
-        <div
+        <button
+          type="button"
           className="spd-death-banner"
-          role="button"
-          tabIndex={0}
           onClick={() => setShowEndModal(true)}
         >
           <span className="spd-death-banner-title"><UiIcon name="skull" size={22} /> YOU HAVE FALLEN</span>
           <span className="spd-death-banner-sub">Click or press Space for Run Summary</span>
-        </div>
+        </button>
       )}
 
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}

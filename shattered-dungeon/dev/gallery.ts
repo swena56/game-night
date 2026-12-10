@@ -133,17 +133,20 @@ if (set === 'rooms') {
   (window as unknown as { roomLabels: unknown }).roomLabels = rooms.map((r) => [r.x + ox + r.w / 2, r.y + oz + r.h]);
 }
 const only = q.get('only'); // comma-separated name filters, e.g. ?set=items&only=potion
-const picked = only ? entries.filter((e) => only.split(',').some((w) => e.name.includes(w))) : entries;
+const picked = only ? entries.filter((e) => only.toLowerCase().split(',').some((w) => e.name.toLowerCase().includes(w.trim()))) : entries;
 const per = perQ === 'all' ? Math.max(1, picked.length) : Number(perQ);
-const shown = picked.slice(page * per, page * per + per);
-const cols = Math.ceil(Math.sqrt(shown.length * 1.6));
+const inspectIndex = q.has('inspect') ? Number(q.get('inspect')) : -1;
+const inspecting = set !== 'rooms' && Number.isInteger(inspectIndex) && inspectIndex >= 0 && inspectIndex < picked.length;
+const shown = inspecting ? [picked[inspectIndex]] : picked.slice(page * per, page * per + per);
+const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length * 1.6)));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
 const objs: THREE.Object3D[] = [];
 const roomLabels = (window as unknown as { roomLabels?: [number, number][] }).roomLabels;
 shown.forEach((e, i) => {
   const o = e.make();
   if (roomLabels) {
-    o.position.set(roomLabels[i][0], 0, roomLabels[i][1]);
+    const roomIndex = entries.indexOf(e);
+    o.position.set(roomLabels[roomIndex][0], 0, roomLabels[roomIndex][1]);
     o.userData.label = e.name;
     scene.add(o);
     objs.push(o);
@@ -156,7 +159,7 @@ shown.forEach((e, i) => {
   objs.push(o);
 });
 const rows = Math.ceil(shown.length / cols);
-const span = Number(q.get('span') ?? (roomLabels ? 15 : Math.max(cols, rows * 1.6) * gap * 0.5));
+const span = Number(q.get('span') ?? (roomLabels ? 15 : inspecting ? 1.8 : Math.max(cols, rows * 1.6) * gap * 0.5));
 // Many models (show all): grow the canvas so each keeps ~170px, up to 4096 wide; the page still fits it to the window
 // and ⬇ Save PNG keeps the full size.
 W = Math.min(4096, Math.max(1600, Math.round(cols * 170 / 8) * 8));
@@ -174,6 +177,23 @@ cam.lookAt(0, 0.3, 0);
 const torch = new THREE.PointLight(0xff9430, Number(q.get('torch') ?? 30), 40, 1.4);
 torch.position.set(0, 5, 4);
 scene.add(torch);
+if (q.get('light') === 'studio') {
+  scene.background = new THREE.Color(0x282828);
+  scene.traverse((object) => {
+    if (object instanceof THREE.HemisphereLight) { object.color.set(0xffffff); object.groundColor.set(0x777777); object.intensity = 1.2; }
+    if (object instanceof THREE.DirectionalLight) { object.color.set(0xffffff); }
+  });
+  torch.visible = false;
+}
+if (q.get('wire') === '1') {
+  const wireMaterials = new Map<THREE.Material, THREE.Material>();
+  for (const obj of objs) obj.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    const copies = materials.map((material) => { let copy = wireMaterials.get(material); if (!copy) { copy = material.clone(); (copy as THREE.Material & { wireframe: boolean }).wireframe = true; wireMaterials.set(material, copy); } return copy; });
+    child.material = Array.isArray(child.material) ? copies : copies[0];
+  });
+}
 renderer.render(scene, cam);
 const l = document.getElementById('l')!;
 for (const o of objs) {
@@ -198,14 +218,43 @@ const link = (label: string, params: Record<string, string | number | null>, cls
   if (cls) a.className = cls;
   nav.appendChild(a);
 };
-for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms']) link(s, { set: s, page: null, only: null }, s === set ? 'on' : '');
+const search = document.createElement('form');
+search.innerHTML = '<label>Search <input name="only" type="search" placeholder="Model name"></label><button type="submit">Find</button>';
+(search.querySelector('input') as HTMLInputElement).value = only ?? '';
+search.onsubmit = (event) => { event.preventDefault(); const params = new URLSearchParams(q); const value = (search.querySelector('input') as HTMLInputElement).value.trim(); if (value) params.set('only', value); else params.delete('only'); params.delete('page'); params.delete('inspect'); location.search = params.toString(); };
+nav.appendChild(search);
+for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms']) link(s, { set: s, page: null, only: null, inspect: null }, s === set ? 'on' : '');
 const pages = Math.max(1, Math.ceil(picked.length / per));
 const info = document.createElement('span');
 info.textContent = `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;
 nav.appendChild(info);
+if (set !== 'rooms' && picked.length) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Inspect an individual model');
+  const prompt = document.createElement('option');
+  prompt.value = ''; prompt.textContent = 'Inspect a model…'; select.appendChild(prompt);
+  picked.forEach((entry, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = entry.name; select.appendChild(option); });
+  select.value = inspecting ? String(inspectIndex) : '';
+  select.onchange = () => { const params = new URLSearchParams(q); if (select.value) params.set('inspect', select.value); else params.delete('inspect'); location.search = params.toString(); };
+  nav.appendChild(select);
+  if (inspecting) {
+    const label = document.createElement('label'); label.textContent = 'Rotate model ';
+    const slider = document.createElement('input'); slider.type = 'range'; slider.min = '-180'; slider.max = '180'; slider.value = '0'; slider.setAttribute('aria-label', 'Rotate model');
+    slider.oninput = () => { objs[0].rotation.y = Number(slider.value) * Math.PI / 180; renderer.render(scene, cam); };
+    label.appendChild(slider); nav.appendChild(label);
+    link('back to gallery', { inspect: null });
+  }
+}
 link('‹ prev', { page: page - 1 }, page > 0 ? '' : 'off');
 link('next ›', { page: page + 1 }, page + 1 < pages ? '' : 'off');
 link(perQ === 'all' ? 'pages of 24' : 'show all', { per: perQ === 'all' ? null : 'all', page: null }, perQ === 'all' ? 'on' : '');
+link(q.get('light') === 'studio' ? 'dungeon light' : 'studio light', { light: q.get('light') === 'studio' ? null : 'studio' });
+link('wireframe', { wire: q.get('wire') === '1' ? null : '1' }, q.get('wire') === '1' ? 'on' : '');
+const metrics = document.createElement('span');
+const materials = new Set<THREE.Material>();
+for (const obj of objs) obj.traverse((child) => { if (child instanceof THREE.Mesh) for (const material of Array.isArray(child.material) ? child.material : [child.material]) materials.add(material); });
+metrics.textContent = `${renderer.info.render.triangles.toLocaleString()} scene triangles · ${renderer.info.render.calls} scene draw calls · ${materials.size} model materials`;
+nav.appendChild(metrics);
 link('side view', { yaw: q.get('yaw') ? null : 1.1, pitch: q.get('yaw') ? null : 0.25 }, q.get('yaw') ? 'on' : '');
 // ⬇ Save PNG: re-render and read the canvas in the same task (no preserveDrawingBuffer needed), then draw the name
 // labels on top so the file matches the page.

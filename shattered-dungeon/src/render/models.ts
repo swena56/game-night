@@ -304,10 +304,10 @@ export function createHeroModel(
 
   const palettes: Record<HeroClass, { primary: number; secondary: number; accent: number }> = {
     warrior: { primary: 0x6f7f91, secondary: 0x9e322a, accent: 0x38bdf8 },
-    mage: { primary: 0x3b4cca, secondary: 0x1e293b, accent: 0x60a5fa },
+    mage: { primary: 0x394779, secondary: 0x1e293b, accent: 0x60a5fa },
     rogue: { primary: 0x334155, secondary: 0x1e1b2e, accent: 0x818cf8 },
     huntress: { primary: 0x2d6a4f, secondary: 0x5c4033, accent: 0x4ade80 },
-    duelist: { primary: 0x9d174d, secondary: 0x334155, accent: 0xf472b6 },
+    duelist: { primary: 0x71364a, secondary: 0x334155, accent: 0xf472b6 },
     cleric: { primary: 0xe2e8f0, secondary: 0x92400e, accent: 0xfacc15 },
   };
   const pal = palettes[heroClass] ?? palettes.warrior;
@@ -316,9 +316,9 @@ export function createHeroModel(
   const armorColors: Record<number, { color: number; metalness: number; roughness: number }> = {
     1: { color: pal.primary, metalness: 0.12, roughness: 0.72 },
     2: { color: 0x7c4a21, metalness: 0.18, roughness: 0.65 },
-    3: { color: 0x94a3b8, metalness: 0.55, roughness: 0.42 },
-    4: { color: 0x64748b, metalness: 0.68, roughness: 0.34 },
-    5: { color: 0xdbeafe, metalness: 0.85, roughness: 0.22 },
+    3: { color: 0x89949f, metalness: 0.55, roughness: 0.56 },
+    4: { color: 0x64707e, metalness: 0.68, roughness: 0.49 },
+    5: { color: 0xb2bec7, metalness: 0.8, roughness: 0.42 },
   };
   const armorStyle = armorColors[armorTier] ?? armorColors[1];
 
@@ -338,7 +338,7 @@ export function createHeroModel(
   );
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6be98, roughness: 0.7 });
   const steelMat = applyRimLight(
-    new THREE.MeshStandardMaterial({ color: 0xd0dbe6, roughness: 0.34, metalness: 0.72 }),
+    new THREE.MeshStandardMaterial({ color: 0xaab7c2, roughness: 0.48, metalness: 0.72 }),
     0xcbe0f5,
     0.24
   );
@@ -2140,7 +2140,7 @@ export function createBarricadeMesh(): THREE.Group {
 export function createBookshelfMesh(): THREE.Group {
   const g = new THREE.Group();
   const wood = sharedMat('prop_wood_oak', () => new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 }));
-  const trimWood = sharedMat('prop_wood_dark', () => new THREE.MeshStandardMaterial({ color: 0x422614, roughness: 0.9 }));
+  const trimWood = sharedMat('prop_wood_trim_dark', () => new THREE.MeshStandardMaterial({ color: 0x422614, roughness: 0.9 }));
   const back = new THREE.Mesh(new BevelBox(0.84, 1.08, 0.08), trimWood);
   back.position.set(0, 0.54, -0.16);
   const cornice = new THREE.Mesh(new BevelBox(0.92, 0.09, 0.44), trimWood);
@@ -2232,7 +2232,7 @@ export function createStatueMesh(): THREE.Group {
   const g = new THREE.Group();
   g.add(makeShadow(1.15));
   const stone = sharedMat('prop_statue_stone', () => new THREE.MeshStandardMaterial({ color: 0x8a95a3, roughness: 0.84 }));
-  const darkStone = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x555f6d, roughness: 0.9 }));
+  const darkStone = sharedMat('prop_stone_dark_warm', () => new THREE.MeshStandardMaterial({ color: 0x555f6d, roughness: 0.9 }));
   const plinthBase = new THREE.Mesh(new BevelBox(0.7, 0.12, 0.7), darkStone);
   plinthBase.position.y = 0.06;
   const plinthMid = new THREE.Mesh(new BevelBox(0.56, 0.18, 0.56), stone);
@@ -2510,8 +2510,8 @@ export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
 
 export function createLeverMesh(on: boolean): THREE.Group {
   const g = new THREE.Group();
-  const stoneMat = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }));
-  const ironMat = sharedMat('barrel_iron', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
+  const stoneMat = sharedMat('prop_stone_dark_smooth', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }));
+  const ironMat = sharedMat('barrel_iron_light', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
   const base = new THREE.Mesh(new BevelBox(0.4, 0.1, 0.34), stoneMat);
   base.position.y = 0.05;
   const housing = new THREE.Mesh(new BevelBox(0.22, 0.12, 0.16), ironMat);
@@ -2539,7 +2539,7 @@ export function createPressurePlateMesh(): THREE.Group {
   const brassMat = sharedMat('plate_brass', () =>
     new THREE.MeshStandardMaterial({ color: 0xd4a017, emissive: 0x854d0e, emissiveIntensity: 0.24, roughness: 0.45, metalness: 0.58 })
   );
-  const rivetMat = sharedMat('barrel_iron', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
+  const rivetMat = sharedMat('barrel_iron_light', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
   const runeMat = sharedMat('plate_rune', () =>
     new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0.7, roughness: 0.3 })
   );
@@ -2569,7 +2569,7 @@ export function createPushBlockMesh(): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = sharedMat('prop_push_stone', () => new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82, metalness: 0.15 }));
   const trimMat = sharedMat('prop_push_trim', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
-  const ironMat = sharedMat('barrel_iron', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
+  const ironMat = sharedMat('barrel_iron_light', () => new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.38 }));
   const scuffMat = sharedMat('prop_push_scuff', () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
   const runeMat = sharedMat('prop_push_rune', () =>
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, roughness: 0.2 })

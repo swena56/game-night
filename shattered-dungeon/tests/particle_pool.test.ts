@@ -22,4 +22,18 @@ describe('pooled particles (#2584 item 10)', () => {
     expect(pool.live).toBe(1); // only the static ember is left
     pool.dispose();
   });
+
+  it('integrates gravity consistently at different frame rates', () => {
+    const coarse = new ParticlePool(16, 0);
+    const fine = new ParticlePool(16, 0);
+    for (const pool of [coarse, fine]) pool.emit(0, 2, 0, 1, 3, 0, 0xffffff, 0.1, 2, 4);
+    coarse.update(0.5, 40);
+    for (let i = 0; i < 10; i++) fine.update(0.05, 40);
+    const coarseY = coarse.points.geometry.getAttribute('position').getY(0);
+    const fineY = fine.points.geometry.getAttribute('position').getY(0);
+    expect(coarseY).toBeCloseTo(3, 5);
+    expect(fineY).toBeCloseTo(coarseY, 5);
+    coarse.dispose();
+    fine.dispose();
+  });
 });
