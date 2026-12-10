@@ -1169,7 +1169,8 @@ export class GameEngine {
   public static refreshSavedNames(state: GameState): void {
     const fix = (it: Item | null | undefined) => {
       const tpl = it && ITEM_TEMPLATES[it.templateId];
-      if (it && tpl) it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
+      // quest keepsakes carry their own story name ("Sluice Warden's Locket"); the template only says "Lost Keepsake"
+      if (it && tpl && !it.questId) it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
     };
     const hero = state.hero;
     hero.inventory.forEach(fix);

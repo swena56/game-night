@@ -45,7 +45,8 @@ const Probe = (() => {
     const lines = [
       `fps ${stats.fps.toFixed(0)}  frame ${stats.frameAvg.toFixed(0)}/${bad(stats.frameMax > 50, stats.frameMax.toFixed(0))} ms  slow ${bad(stats.slowFrames > 2, stats.slowFrames)}`,
       pk.length ? `server msgs ${stats.msgPerSec.toFixed(0)}/s  gap ${stats.msgGapAvg.toFixed(0)}/${bad(stats.msgGapMax > 150, stats.msgGapMax.toFixed(0))} ms` : 'server msgs —',
-      h && h.p50 == null ? 'server frame — (no game running)' : h ? `server frame ${h.p50}/${h.p95}/${bad(h.max > 50, h.max)} ms  late ${bad(h.late > 0, h.late)}` : 'server frame …',
+      // n == 0 means no real-time game is ticking; turn-based games (and Torchworn, which has its own server line) never use this loop
+      h && h.p50 == null ? 'server frame — idle (no real-time game ticking)' : h ? `server frame ${h.p50}/${h.p95}/${bad(h.max > 50, h.max)} ms  late ${bad(h.late > 0, h.late)}` : 'server frame …',
       ...extra.values(),
     ];
     box.innerHTML = lines.join('\n');

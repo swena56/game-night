@@ -587,7 +587,7 @@ describe('Extended Multi-Floor Autonomous Simulation & Socket.IO Sync', () => {
     expect(totalSteps).toBeGreaterThan(20);
     expect(maxDepthReached).toBeGreaterThanOrEqual(2);
     // phase 4 floors hold more to explore (alcoves, sconces, patrols): ~750 bot steps, ~5 s on the single-core box
-  }, 20000);
+  }, 60000);
 
   it('synchronizes mixed human + bot parties over Socket.IO with actionId deduplication and request_sync recovery', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-audit-'));

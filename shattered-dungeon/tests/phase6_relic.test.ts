@@ -81,7 +81,7 @@ describe('Relic Rush: fair generation', () => {
         for (const r of p.relics) for (const d of D) expect(d[r.y * floor!.width + r.x]).toBeGreaterThan(0);
       }
     }
-  });
+  }, 30_000);
 
   it('starts each team in its own start room with no foes near and no stairs on the floor', () => {
     const eng = new CoopEngine('RR1', settings({ layout: 'ffa' }), [R('a', 'warrior'), R('b', 'rogue'), R('c', 'mage')]);

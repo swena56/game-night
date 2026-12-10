@@ -81,6 +81,22 @@ export function cleanMode(mode: unknown, comp: unknown): { mode: GameMode; comp?
   return { mode: m, comp: normalizeComp(m, comp && typeof comp === 'object' ? (comp as Partial<CompSettings>) : undefined) };
 }
 
+/**
+ * Phase 7: what goes on the wire. The client only ever draws the floor being played, but every packet used to carry
+ * every floor visited so far (~325 kB each as JSON), so a state update grew from ~0.4 MB on floor 1 to several MB
+ * deep in a run. Saves keep every floor (persistCampaign exports the engine directly).
+ */
+import { packStateTiles } from '../src/core/wire';
+
+export function wireState(s: CoopGameState): CoopGameState {
+  const floors = s.floors;
+  if (!floors) return s;
+  const cur = floors[s.currentDepth];
+  const one = !cur || Object.keys(floors).length <= 1 ? s : { ...s, floors: { [s.currentDepth]: cur } };
+  // and its tile grid as flat arrays (src/core/wire.ts; the client unpacks it in CoopClient)
+  return packStateTiles(one);
+}
+
 export class CoopRoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private saveDir: string;
@@ -221,6 +237,25 @@ export class CoopRoomManager {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Counts over every room in memory, public or not (phase 7: /health used to count only public rooms, so a
+   * private Game Night match showed "0 rooms" while it was being played).
+   */
+  public roomStats(): { rooms: number; playing: number; over: number; lobby: number; players: number; connected: number; bots: number } {
+    const s = { rooms: 0, playing: 0, over: 0, lobby: 0, players: 0, connected: 0, bots: 0 };
+    for (const r of this.rooms.values()) {
+      s.rooms++;
+      s[r.phase]++;
+      for (const p of r.players.values()) {
+        if (p.spectator) continue;
+        if (p.isBot) s.bots++;
+        else s.players++;
+      }
+      s.connected += r.sockets.size;
+    }
+    return s;
   }
 
   public listPublicRooms(): PublicRoomSummary[] {
@@ -413,6 +448,11 @@ export class CoopRoomManager {
 
   /** Phase 6: the packet one viewer may see (competitive rooms hide what their team does not know). */
   public packetFor(room: ManagedRoom, packet: ServerStatePacket, playerId: string | undefined): ServerStatePacket {
+    const p = this.viewPacket(room, packet, playerId);
+    return { ...p, state: wireState(p.state) };
+  }
+
+  private viewPacket(room: ManagedRoom, packet: ServerStatePacket, playerId: string | undefined): ServerStatePacket {
     if (!isCompetitiveSettings(packet.state.settings)) return packet;
     const seat = playerId ? room.players.get(playerId) : undefined;
     const viewer: ViewerInfo = { playerId: seat && !seat.spectator ? seat.playerId : null };

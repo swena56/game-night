@@ -164,6 +164,9 @@ export const PVP_CC_IMMUNITY = 4;
 
 const MAX_ALERTS = 24;
 
+/** World turns a fight must stay over before "Threat cleared" is announced (phase 7). */
+const COMBAT_CLEAR_DELAY = 2;
+
 export class CoopEngine {
   public state: CoopGameState;
   public readonly events: EventBus;
@@ -665,7 +668,8 @@ export class CoopEngine {
     }
   }
 
-  private pickPartySpawnTiles(floor: DungeonFloor, cx: number, cy: number, count: number): { x: number; y: number }[] {
+  /** `avoidHeroesExcept`: also skip tiles standing heroes occupy (a mid-match respawn / ledge rescue; the id is the hero being placed). */
+  private pickPartySpawnTiles(floor: DungeonFloor, cx: number, cy: number, count: number, avoidHeroesExcept?: string): { x: number; y: number }[] {
     const out: { x: number; y: number }[] = [];
     const seen = new Set<number>();
     const w = floor.width;
@@ -676,6 +680,12 @@ export class CoopEngine {
         return false;
       }
       if (floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)) return false;
+      if (avoidHeroesExcept !== undefined) {
+        for (const id of this.state.heroOrder) {
+          const o = this.state.heroes[id];
+          if (o && id !== avoidHeroesExcept && !o.dead && !o.eliminated && o.x === x && o.y === y) return false;
+        }
+      }
       return true;
     };
 
@@ -844,6 +854,15 @@ export class CoopEngine {
     }
   }
 
+  /** World time combat last ended, while its "Threat cleared" line waits (phase 7 debounce); null when none is due. */
+  private pendingClearAt: number | null = null;
+
+  /** A living foe within 8 tiles of the party: the fight may flare up again, so "cleared" waits. */
+  private anyHostileNear(floor: DungeonFloor): boolean {
+    const hs = this.getAliveHeroes();
+    return floor.enemies.some((e) => e.hp > 0 && !e.isAlly && hs.some((h) => chebyshev(h.x, h.y, e.x, e.y) <= 8));
+  }
+
   public updateTurnMode(): void {
     const floor = this.getFloor();
     // Only visible HOSTILE enemies trigger Tactical Combat (exclude corrupted allies & arcane wards!)
@@ -883,7 +902,10 @@ export class CoopEngine {
       if (this.state.settings.turnTimerSec > 0) {
         this.state.combatDeadline = Date.now() + this.state.settings.turnTimerSec * 1000;
       }
-      this.addLog('⚔️ Tactical Combat initiated! Choose and confirm your actions.', 'combat');
+      // Phase 7: a foe flickering at the edge of sight used to log "cleared" and "initiated" back to back every few
+      // steps; the "cleared" line now waits two world turns and a quick re-entry announces nothing
+      if (this.pendingClearAt === null) this.addLog('⚔️ Tactical Combat initiated! Choose and confirm your actions.', 'combat');
+      this.pendingClearAt = null;
       this.recordDiagnostic('combat', 'Entered tactical combat mode');
       this.populateBotCombatIntents();
     } else if (this.state.turnMode === 'exploration') {
@@ -891,8 +913,12 @@ export class CoopEngine {
         for (const h of this.getAliveHeroes()) {
           this.scheduler.add(h.id, this.state.time);
         }
-        this.addLog('✅ Threat cleared — returning to exploration.', 'system');
+        this.pendingClearAt = this.state.time;
         this.recordDiagnostic('combat', 'Returned to exploration mode');
+      }
+      if (this.pendingClearAt !== null && (this.state.time - this.pendingClearAt >= COMBAT_CLEAR_DELAY || !this.anyHostileNear(floor))) {
+        this.pendingClearAt = null;
+        this.addLog('✅ Threat cleared — returning to exploration.', 'system');
       }
       this.state.intents = {};
       this.state.combatDeadline = null;
@@ -3640,7 +3666,7 @@ export class CoopEngine {
       // a fall: hurt, dazed for a turn, and back up on the nearest safe edge (no floor below an arena)
       this.addLog(`🕳️ ${hero.playerName}'s ${how} sends ${def.playerName} over the edge!`, 'danger');
       this.pvpDamage(hero, def, Math.round(def.maxHp * 0.35) + 2, false);
-      const back = this.pickPartySpawnTiles(floor, fx, fy, 1)[0];
+      const back = this.pickPartySpawnTiles(floor, fx, fy, 1, def.id)[0];
       if (back && !def.dead) {
         def.x = back.x;
         def.y = back.y;
@@ -3867,7 +3893,7 @@ export class CoopEngine {
       const h = this.state.heroes[id];
       if (!h?.eliminated || h.respawnAt === undefined || worldTurn < h.respawnAt) continue;
       const sp = m.spawns?.[teamOf(h)] ?? floor.entrance;
-      const spot = this.pickPartySpawnTiles(floor, sp.x, sp.y, 1)[0] ?? sp;
+      const spot = this.pickPartySpawnTiles(floor, sp.x, sp.y, 1, h.id)[0] ?? sp;
       h.x = spot.x;
       h.y = spot.y;
       h.dead = false;

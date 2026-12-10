@@ -6,6 +6,7 @@ import type { CoopRoomSettings, PingKind, PlayerCommand } from '../src/core/coop
 import { CoopRoomManager, isValidCommand, type ManagedRoom } from './roomManager';
 import type { ServerStatePacket } from '../src/core/coopTypes';
 import { MODE_META } from '../src/core/competitive';
+import { ServerMetrics, healthReport } from './metrics';
 
 export interface CoopServerHandle {
   port: number;
@@ -18,12 +19,13 @@ export interface CoopServerHandle {
 export async function createCoopServer(opts: { port?: number; saveDir?: string } = {}): Promise<CoopServerHandle> {
   const saveDir = opts.saveDir ?? (process.env.COOP_SAVE_DIR || path.resolve(process.cwd(), 'data/coop-saves'));
   const manager = new CoopRoomManager(saveDir);
+  const metrics = new ServerMetrics();
 
   const httpServer = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, rooms: manager.listPublicRooms().length }));
+      res.end(JSON.stringify(healthReport(manager, metrics)));
       return;
     }
     // Phase 6: a finished competitive match's result, for Game Night to verify instead of trusting a client
@@ -68,6 +70,8 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
 
   const io = new Server(httpServer, {
     cors: { origin: '*', methods: ['GET', 'POST'] },
+    // phase 7: state packets are large, repetitive JSON (tile grids); deflate cuts them ~10x on the wire
+    perMessageDeflate: { threshold: 2048 },
   });
 
   const socketRoom = new Map<string, { code: string; playerId: string }>();
@@ -78,10 +82,16 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
    */
   const sendState = (room: ManagedRoom, packet: ServerStatePacket) => {
     if (!room.engine?.state.match) {
-      io.to(room.code).emit('state_update', packet);
+      const p = manager.packetFor(room, packet, undefined);
+      metrics.packet(p, room.sockets.size);
+      io.to(room.code).emit('state_update', p);
       return;
     }
-    for (const [sid, pid] of room.sockets) io.to(sid).emit('state_update', manager.packetFor(room, packet, pid));
+    for (const [sid, pid] of room.sockets) {
+      const p = manager.packetFor(room, packet, pid);
+      metrics.packet(p, 1);
+      io.to(sid).emit('state_update', p);
+    }
   };
   /** The packet for the socket that asked (callbacks). */
   const own = (room: ManagedRoom, packet: ServerStatePacket | null, playerId: string) =>
@@ -309,6 +319,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         const room = manager.getRoom(meta.code);
         if (!room) return reply({ ok: false, error: 'Room not found.' });
         if (!payload || !isValidCommand(payload.command)) return reply({ ok: false, error: 'Unknown action.' });
+        const t0 = performance.now();
         try {
           const res = manager.handleCommand(room, meta.playerId, payload.command, {
             confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
@@ -322,6 +333,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
               io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
             }
           }
+          metrics.command(performance.now() - t0, res.ok);
           reply({
             ok: res.ok,
             error: res.error,
@@ -349,6 +361,11 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           }
         : null;
       cb?.({ ok: true, lobby: manager.getLobbyState(room), packet: own(room, packet, meta.playerId) });
+    });
+
+    // Phase 7: the client's performance panel / 🔬 probe asks for the co-op server's own numbers
+    socket.on('server_stats', (cb?: (res: unknown) => void) => {
+      if (typeof cb === 'function') cb(healthReport(manager, metrics));
     });
 
     socket.on('ping_map', (payload: { kind: PingKind; x: number; y: number }) => {
@@ -395,7 +412,9 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   let evictTick = 0;
   const timer = setInterval(() => {
     if (++evictTick % 150 === 0) manager.evictIdleRooms(); // about once a minute
+    const t0 = performance.now();
     const resolved = manager.tickTurnTimers();
+    metrics.tick(performance.now() - t0);
     for (const { room, packet } of resolved) {
       sendState(room, packet);
       if (room.phase === 'over') {

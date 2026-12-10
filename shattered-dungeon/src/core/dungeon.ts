@@ -1827,6 +1827,46 @@ function generateStandardFloor(
     if (!enemies[i].isBoss && (t === TileType.PushBlock || t === TileType.VaultGate || t === TileType.Wall || t === TileType.Statue)) enemies.splice(i, 1);
   }
 
+  // Phase 7 QA: two spawners can pick the same tile (a sanctum champion on its pedestal and a wandering elite), which
+  // left two foes stacked on one tile. The later one steps to the nearest free floor tile (or is dropped).
+  {
+    const taken = new Set<number>();
+    const champions = new Set(challengeRooms.map((c) => c.championId).filter(Boolean));
+    // champions and bosses keep their spot; everyone else yields
+    const order = [...enemies].sort((a, b) => Number(champions.has(b.id) || !!b.isBoss) - Number(champions.has(a.id) || !!a.isBoss));
+    const drop = new Set<string>();
+    for (const e of order) {
+      let i = e.y * width + e.x;
+      if (taken.has(i)) {
+        let moved = false;
+        for (let r = 1; r <= 4 && !moved; r++) {
+          for (let dy = -r; dy <= r && !moved; dy++) {
+            for (let dx = -r; dx <= r && !moved; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              const nx = e.x + dx;
+              const ny = e.y + dy;
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+              const j = ny * width + nx;
+              const t = tiles[j].type;
+              if (taken.has(j) || (t !== TileType.Floor && t !== TileType.Grass && t !== TileType.HighGrass)) continue;
+              if (nx === entrance.x && ny === entrance.y) continue;
+              e.x = nx;
+              e.y = ny;
+              i = j;
+              moved = true;
+            }
+          }
+        }
+        if (!moved) {
+          drop.add(e.id);
+          continue;
+        }
+      }
+      taken.add(i);
+    }
+    if (drop.size) for (let k = enemies.length - 1; k >= 0; k--) if (drop.has(enemies[k].id)) enemies.splice(k, 1);
+  }
+
   // Seal every optional challenge room's doorways so the bargain is shown before entry (risk-and-reward rooms)
   for (const ch of challengeRooms) {
     const room = rooms.find((rr) => rr.id === ch.roomId);

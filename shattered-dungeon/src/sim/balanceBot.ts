@@ -43,6 +43,8 @@ export interface BotOptions {
   policy?: 'careful' | 'strong';
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
+  /** Called before every bot decision (QA invariant sweeps). */
+  onStep?: (eng: GameEngine) => void;
 }
 
 const ATTACK_WANDS = new Set([
@@ -140,6 +142,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
+    opts.onStep?.(eng);
     const hero = eng.state.hero;
     const floor = eng.getFloor();
     if (floor.depth !== depthNow) {

@@ -8,7 +8,7 @@
  */
 import { CoopEngine, type CoopRosterEntry } from '../core/coopEngine';
 import { ensureBotState, evaluateBotDecision } from '../core/coopBotAI';
-import type { CoopRoomSettings } from '../core/coopTypes';
+import type { CompSettings, CoopRoomSettings, GameMode } from '../core/coopTypes';
 import type { HeroClass } from '../core/types';
 
 export interface CoopSimOptions {
@@ -26,6 +26,13 @@ export interface CoopSimOptions {
   disconnectAt?: number;
   reconnectAfter?: number;
   personalities?: string[];
+  /** Game mode (default co-op) and competitive settings. */
+  mode?: GameMode;
+  comp?: Partial<CompSettings>;
+  /** Stop condition override (e.g. a competitive match ended). */
+  stopWhen?: (eng: CoopEngine) => boolean;
+  /** Synthetic clock per tick in ms (competitive pacing uses wall time); default real time. */
+  tickClockMs?: number;
   /** Called after every tick (debugging and tests). */
   onTick?: (eng: CoopEngine, tick: number) => void;
 }
@@ -72,6 +79,7 @@ export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
     turnTimerSec: 0,
     isPublic: false,
     roomName: 'sim',
+    ...(opts.mode ? { mode: opts.mode, comp: (opts.comp ?? {}) as CompSettings } : {}),
   };
   const eng = new CoopEngine('SIM', settings, roster);
   const target = opts.targetDepth ?? 4;
@@ -104,7 +112,8 @@ export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
 
   const humanIds = roster.filter((r) => !r.isBot).map((r) => r.playerId);
 
-  while (eng.state.status === 'playing' && ticks < maxTicks && eng.state.currentDepth < target) {
+  let clock = 1_000_000;
+  while (eng.state.status === 'playing' && ticks < maxTicks && (opts.stopWhen ? !opts.stopWhen(eng) : eng.state.currentDepth < target)) {
     ticks++;
     const s0 = performance.now();
     let changed = false;
@@ -144,7 +153,7 @@ export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
       if (res.ok) changed = true;
       else if (eng.handlePlayerCommand(hid, { type: 'wait' }, { confirm: true }).ok) changed = true;
     }
-    if (eng.tickBots({ force: true })) changed = true;
+    if (eng.tickBots(opts.tickClockMs ? { force: true, now: (clock += opts.tickClockMs) } : { force: true })) changed = true;
 
     opts.onTick?.(eng, ticks);
     const ms = performance.now() - s0;

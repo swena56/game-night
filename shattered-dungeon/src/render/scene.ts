@@ -17,6 +17,7 @@ import { createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure }
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
+import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
   attackOutcome,
   attackPose,
@@ -226,11 +227,15 @@ export class DungeonRenderer {
   private floorInsts: THREE.InstancedMesh[] = [];
   private floorBuckets: Array<Array<{ x: number; y: number; idx: number; rot: number; tint: number }>> = [];
   private waterInst: THREE.InstancedMesh | null = null;
+  /** Phase 7: floor/water light (fog of war, torch pools, light leak) as a smooth per-tile lightmap, not stepped instance colours. */
+  private tileLight: TileLightmap | null = null;
+  private tileLightUniforms = { uTileLight: { value: null as THREE.Texture | null }, uTileSize: { value: new THREE.Vector2(1, 1) } };
+  private albedo = new THREE.Color();
   private lavaInst: THREE.InstancedMesh | null = null;
   /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
   private shoreInst: THREE.InstancedMesh | null = null;
   private shoreCoords: { idx: number; lava: boolean; m: THREE.Matrix4 }[] = [];
-  private shoreTex: THREE.CanvasTexture | null = null;
+  private shoreTex: THREE.Texture | null = null;
   private hiddenMatrix = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
   /** h: weathered wall height; tint: per-block stone tone (damp walls darker); crumb: a broken-down wall top. */
   private wallCoords: { x: number; y: number; idx: number; h: number; tint: number; crumb: boolean }[] = [];
@@ -243,7 +248,7 @@ export class DungeonRenderer {
 
   /** Localized floor-hugging mist patches over damp water, room corners, and distant corridors. */
   private mistInst: THREE.InstancedMesh | null = null;
-  private mistTex: THREE.CanvasTexture | null = null;
+  private mistTex: THREE.Texture | null = null;
   private mistPatches: { x: number; z: number; idx: number; scale: number; phase: number; speed: number; baseY: number; damp: boolean }[] = [];
   /** Region floor/wall storytelling instanced props gated by tile exploration so nothing floats in unexplored darkness. */
   private decorInsts: { inst: THREE.InstancedMesh; items: DetailItem[] }[] = [];
@@ -2579,6 +2584,10 @@ export class DungeonRenderer {
       this.floorBuckets[vIdx].push({ ...fc, rot, tint });
     }
     this.floorInsts = [];
+    this.tileLight?.texture.dispose();
+    this.tileLight = createTileLightmap(floor.width, floor.height);
+    this.tileLightUniforms.uTileLight.value = this.tileLight.texture;
+    this.tileLightUniforms.uTileSize.value.set(floor.width, floor.height);
     for (let v = 0; v < variantCount; v++) {
       const bucket = this.floorBuckets[v];
       if (bucket.length === 0) continue;
@@ -2595,6 +2604,7 @@ export class DungeonRenderer {
           : {}),
       });
       if (surf.floorVeins && this.textures.veins && v % 3 === 0) this.veinMats.push(floorMat);
+      applyTileLightmap(floorMat, this.tileLightUniforms);
       const inst = new THREE.InstancedMesh(floorGeo, floorMat, bucket.length);
       inst.receiveShadow = true;
       inst.userData.variantIdx = v;
@@ -2612,6 +2622,7 @@ export class DungeonRenderer {
         transparent: true,
         opacity: 0.9,
       });
+      applyTileLightmap(waterMat, this.tileLightUniforms);
       this.waterInst = new THREE.InstancedMesh(waterGeo, waterMat, this.waterCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
@@ -2664,21 +2675,11 @@ export class DungeonRenderer {
     this.tmpObj.rotation.set(0, 0, 0);
     if (shoreMats.length > 0) {
       if (!this.shoreTex) {
-        // opaque at the shore, fading out toward open liquid
-        const c = document.createElement('canvas');
-        c.width = 4;
-        c.height = 32;
-        const g = c.getContext('2d')!;
-        const grad = g.createLinearGradient(0, 0, 0, 32);
-        // alphaMap reads the green channel, so the fade is drawn black → white (not with alpha)
-        grad.addColorStop(0, '#000');
-        grad.addColorStop(0.6, '#666');
-        grad.addColorStop(1, '#fff');
-        g.fillStyle = grad;
-        g.fillRect(0, 0, 4, 32);
-        this.shoreTex = new THREE.CanvasTexture(c);
+        // opaque at the bank, fading toward open liquid; phase 7: the strip ends feather too, so neighbouring strips
+        // overlap and cross-fade instead of meeting in a hard seam at every tile corner
+        this.shoreTex = alphaFieldTexture(shoreAlpha(16, 32), 16, 32, true);
       }
-      const geo = new THREE.PlaneGeometry(1, 0.26);
+      const geo = new THREE.PlaneGeometry(1.2, 0.26);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: this.shoreTex, transparent: true, depthWrite: false });
       this.shoreInst = new THREE.InstancedMesh(geo, mat, shoreMats.length);
@@ -2928,23 +2929,10 @@ export class DungeonRenderer {
       });
     }
     if (this.mistPatches.length > 0) {
-      if (!this.mistTex && typeof document !== 'undefined') {
-        const mc = document.createElement('canvas');
-        mc.width = 64;
-        mc.height = 64;
-        const mctx = mc.getContext('2d')!;
-        const drawPuff = (cx: number, cy: number, rad: number, a: number) => {
-          const g = mctx.createRadialGradient(cx, cy, 1, cx, cy, rad);
-          g.addColorStop(0, `rgba(255,255,255,${a})`);
-          g.addColorStop(0.5, `rgba(255,255,255,${(a * 0.45).toFixed(3)})`);
-          g.addColorStop(1, 'rgba(255,255,255,0)');
-          mctx.fillStyle = g;
-          mctx.fillRect(0, 0, 64, 64);
-        };
-        drawPuff(32, 32, 30, 0.65);
-        drawPuff(21, 25, 22, 0.42);
-        drawPuff(43, 37, 22, 0.42);
-        this.mistTex = new THREE.CanvasTexture(mc);
+      if (!this.mistTex) {
+        // phase 7: soft puffs feathered to exactly zero at the quad's border (the old canvas puffs reached the edge, so
+        // every mist tile showed a faint square outline where it met the next)
+        this.mistTex = alphaFieldTexture(mistAlpha(64), 64, 64, false);
       }
       const mistColorByRegion: Record<RegionId, number> = {
         sewers: 0x99c4dc,
@@ -3053,6 +3041,22 @@ export class DungeonRenderer {
       if (dt <= 7.0) shade = Math.min(shade, 1 - 0.28 * slot.level * (1 - dt / 7.0));
     }
     return shade;
+  }
+
+  /**
+   * Phase 7: split a tile's final colour (tmpColor) into its surface colour (albedo, per instance) and its light
+   * (final / albedo, into the smooth lightmap), so light blends across tile borders instead of stepping tile by tile.
+   * Without a lightmap (headless) the old flat instance colour is kept.
+   */
+  private writeLight(idx: number, i: number, inst: THREE.InstancedMesh): void {
+    if (!this.tileLight) {
+      inst.setColorAt(i, this.tmpColor);
+      return;
+    }
+    const a = this.albedo;
+    this.tmpColor.setRGB(this.tmpColor.r / Math.max(a.r, 1e-3), this.tmpColor.g / Math.max(a.g, 1e-3), this.tmpColor.b / Math.max(a.b, 1e-3));
+    writeTileLight(this.tileLight, idx, this.tmpColor);
+    inst.setColorAt(i, a);
   }
 
   /** Warm the colour by the baked torch light on this tile so torch pools glow amber against cool ambient shadows. */
@@ -3201,6 +3205,7 @@ export class DungeonRenderer {
       if (this.wallNicheInst.instanceColor) this.wallNicheInst.instanceColor.needsUpdate = true;
     }
 
+    if (this.tileLight) clearTileLightmap(this.tileLight);
     for (const inst of this.floorInsts) {
       const bucket = this.floorBuckets[inst.userData.variantIdx as number] ?? [];
       for (let i = 0; i < bucket.length; i++) {
@@ -3222,18 +3227,21 @@ export class DungeonRenderer {
 
         if (cell.type === TileType.Embers) {
           this.tmpColor.setHex(cell.visible ? 0x8a5846 : 0x46312b);
+          this.albedo.setHex(0x8a5846);
         } else if (cell.type === TileType.Grass) {
           this.tmpColor.setHex(cell.visible ? 0x6ea662 : 0x3f5b42);
+          this.albedo.setHex(0x6ea662);
         } else if (cell.type === TileType.Pedestal) {
           this.tmpColor.setHex(cell.visible ? 0xe0c478 : 0x7c7050);
-        } else if (cell.visible) {
-          this.tmpColor.setHex(0xeff0ee);
+          this.albedo.setHex(0xe0c478);
         } else {
-          this.tmpColor.setHex(0x6a717b);
+          this.tmpColor.setHex(cell.visible ? 0xeff0ee : 0x6a717b);
+          this.albedo.setHex(0xeff0ee);
         }
         this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
-        inst.setColorAt(i, this.tmpColor);
+        this.albedo.multiplyScalar(tint);
+        this.writeLight(idx, i, inst);
       }
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -3256,11 +3264,13 @@ export class DungeonRenderer {
         this.tmpObj.updateMatrix();
         this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
         this.tmpColor.setHex(cell.visible ? 0x5ad4c2 : 0x234c47);
-        this.waterInst.setColorAt(i, this.tmpColor);
+        this.albedo.setHex(0x5ad4c2);
+        this.writeLight(idx, i, this.waterInst);
       }
       this.waterInst.instanceMatrix.needsUpdate = true;
       if (this.waterInst.instanceColor) this.waterInst.instanceColor.needsUpdate = true;
     }
+    if (this.tileLight) finishTileLightmap(this.tileLight);
 
     if (this.lavaInst) {
       for (let i = 0; i < this.lavaCoords.length; i++) {
@@ -3335,9 +3345,8 @@ export class DungeonRenderer {
         if (cell.visible) {
           glow.push({ x: t.x - 0.04, y: 0.94, z: t.y, c: torchCoreCol, size: 1.55, flick: 1 });
           glow.push({ x: t.x - 0.04, y: 0.88, z: t.y, c: torchBloomCol, size: 3.1, flick: 0.65 });
-        } else {
-          glow.push({ x: t.x - 0.04, y: 0.94, z: t.y, c: torchCoreCol.clone().multiplyScalar(0.32), size: 1.25, flick: 0.5 });
         }
+        // phase 7: no halo for a remembered torch: its flame model is hidden out of sight, so the halo floated alone
       }
     });
 
@@ -3345,15 +3354,11 @@ export class DungeonRenderer {
     for (const sc of floor.sconces ?? []) {
       if (!sc.lit) continue;
       const cell = floor.tiles[sc.fy * floor.width + sc.fx];
-      if (!cell?.explored) continue;
+      if (!cell?.visible) continue;
       const gx = sc.x + (sc.fx - sc.x) * 0.7;
       const gz = sc.y + (sc.fy - sc.y) * 0.7;
-      if (cell.visible) {
-        glow.push({ x: gx, y: 1.08, z: gz, c: torchCoreCol, size: 1.5, flick: 1 });
-        glow.push({ x: gx, y: 1.0, z: gz, c: torchBloomCol, size: 3.4, flick: 0.65 });
-      } else {
-        glow.push({ x: gx, y: 1.08, z: gz, c: torchCoreCol.clone().multiplyScalar(0.32), size: 1.2, flick: 0.5 });
-      }
+      glow.push({ x: gx, y: 1.08, z: gz, c: torchCoreCol, size: 1.5, flick: 1 });
+      glow.push({ x: gx, y: 1.0, z: gz, c: torchBloomCol, size: 3.4, flick: 0.65 });
     }
     for (const rit of floor.rituals ?? []) {
       if (rit.done) continue;
@@ -5392,6 +5397,7 @@ export class DungeonRenderer {
     this.resizeObserver.disconnect();
     this.textures.dispose();
     this.mistTex?.dispose();
+    this.tileLight?.texture.dispose();
     this.shoreTex?.dispose();
     this.composerTarget.dispose();
     this.glowGeo.dispose();
