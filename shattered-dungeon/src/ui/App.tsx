@@ -88,7 +88,13 @@ function isMate(cs: CoopGameState, myId: string, id: string): boolean {
 /** Phase 6: whose eyes the screen follows — yours, or once you are out of a match, a standing teammate's. */
 function coopViewId(cs: CoopGameState, myId: string): string {
   const me = cs.heroes[myId];
-  if (!cs.match || !me?.eliminated) return myId;
+  // A spectator has no hero: follow the first living hero (else the first), so the mirror hero and the ally
+  // overlay never both draw it — they share one position entry by id and fought over it (bot watch frames).
+  if (!me) {
+    const live = cs.heroOrder.find((id) => cs.heroes[id] && !cs.heroes[id].dead);
+    return live ?? cs.heroOrder.find((id) => cs.heroes[id]) ?? myId;
+  }
+  if (!cs.match || !me.eliminated) return myId;
   const mate = cs.heroOrder.map((id) => cs.heroes[id]).find((h) => h && !h.dead && (h.team ?? 0) === (me.team ?? 0));
   return mate?.id ?? myId;
 }
@@ -2294,7 +2300,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
+      {(tipOpenRef.current = Boolean(!autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -2324,7 +2330,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
-      {ctxTip && !tipOpenRef.current && modal === 'none' && state?.status === 'playing' && (
+      {ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && state?.status === 'playing' && (
         <div className="spd-tip-card spd-ctx-tip" role="dialog" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
           <div className="spd-tip-head">
             <strong>{ctxTip.title}</strong>

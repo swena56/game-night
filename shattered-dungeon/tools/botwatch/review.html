@@ -34,8 +34,8 @@
   .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
   .filters select, .filters input { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
   .thumbs { overflow-y: auto; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
-  .thumb { position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; background: #000; aspect-ratio: 16/10; padding: 0; min-height: 0; }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb { position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; background: #000; height: 96px; padding: 0; min-height: 0; }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .thumb.cur { border-color: var(--accent); }
   .thumb.sel { box-shadow: inset 0 0 0 3px #60a5fa; }
   .thumb .n { position: absolute; left: 3px; bottom: 3px; font-size: 10px; background: #000b; padding: 0 4px; border-radius: 3px; }
@@ -47,6 +47,25 @@
   .stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 10px; position: relative; }
   .stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; box-shadow: 0 4px 30px #0008; }
   .stage.isflag img { outline: 3px solid var(--flag); }
+  .stage.zoomed { overflow: auto; display: block; padding: 0; cursor: grab; }
+  .stage.zoomed.panning { cursor: grabbing; user-select: none; }
+  .stage.zoomed img { max-width: none; max-height: none; border-radius: 0; box-shadow: none; }
+  .stage:not(.zoomed) img { cursor: zoom-in; }
+  .stage .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 88px; font-size: 26px; padding: 0; opacity: 0; transition: opacity .15s; background: #000a; border-color: #0000; z-index: 2; }
+  .stage .nav.l { left: 6px; } .stage .nav.r { right: 6px; }
+  .viewer:hover .stage .nav:not(:disabled) { opacity: .75; } .stage .nav:hover:not(:disabled), .stage .nav:focus-visible { opacity: 1; }
+  .stage.zoomed .nav { display: none; }
+  .stage img { touch-action: none; }
+  .stage.zoomed img { margin: auto; display: block; }
+  .stagebar { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; z-index: 3; opacity: .35; transition: opacity .15s; }
+  .viewer:hover .stagebar, .stagebar:focus-within { opacity: 1; }
+  .stagebar button, .stagebar a { background: #000c; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; min-height: 30px; font-size: 13px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; }
+  .stagebar a:hover { border-color: var(--accent); }
+  .stagebar .zl { min-width: 52px; justify-content: center; font-variant-numeric: tabular-nums; }
+  .viewer { position: relative; }
+  .app.focus { grid-template-rows: 1fr; }
+  .app.focus > header, .app.focus > .runbar, .app.focus .strip, .app.focus .side { display: none; }
+  .app.focus main { grid-template-columns: 1fr; grid-template-rows: 1fr; }
   .stage .empty { color: var(--dim); text-align: center; max-width: 420px; }
   .stage .empty code { color: var(--accent); }
   .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 8px; border-top: 1px solid var(--line); background: var(--panel); }
@@ -153,6 +172,14 @@
       <div id="count" class="count"></div>
     </section>
     <section class="viewer">
+      <div class="stagebar" role="toolbar" aria-label="Image">
+        <button id="zoomOut" title="Zoom out (-)" aria-label="Zoom out">−</button>
+        <button id="zoomFit" class="zl" title="Fit / actual size (Z, or click the image)">Fit</button>
+        <button id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <a id="rawOpen" target="_blank" rel="noopener" title="Open the raw image in a new tab (O)">↗ Raw</a>
+        <a id="rawDl" download title="Download the raw image file (D)">⬇ Raw</a>
+        <button id="focusBtn" title="Image only: hide the panels (V, Esc leaves)">⛶</button>
+      </div>
       <div id="stage" class="stage"><div class="empty">Loading…</div></div>
       <div class="controls">
         <button id="first" title="First (Home)">⏮</button>
@@ -187,7 +214,7 @@
       </div>
       <div class="dl">
         <h2>Download</h2>
-        <button id="dlThis">⬇ This frame</button>
+        <button id="dlThis" title="The raw image file, not zipped (D)">⬇ This frame (raw image)</button>
         <button id="dlEach" title="Each flagged image as its own file (the browser may ask to allow several downloads)">⬇ Flagged, one file each</button>
       </div>
       <div>
@@ -200,7 +227,13 @@
           <kbd>N</kbd><span>write a note (Esc leaves it)</span>
           <kbd>Space</kbd><span>play / pause</span>
           <kbd>⇧/Ctrl click</kbd><span>select frames for zip</span>
-          <kbd>D</kbd><span>download this frame</span>
+          <kbd>D</kbd><span>download raw image</span>
+          <kbd>O</kbd><span>open raw image in a new tab</span>
+          <kbd>Z</kbd><span>fit / actual size (or click image)</span>
+          <kbd>+ −</kbd><span>zoom (Ctrl+wheel too); drag to pan</span>
+          <kbd>V</kbd><span>image only view (Esc leaves)</span>
+          <kbd>wheel</kbd><span>previous / next frame when fitted</span>
+          <kbd>swipe</kbd><span>previous / next on touch</span>
         </div>
       </div>
     </aside>
@@ -330,16 +363,18 @@ function show() {
   $('scrub').max = Math.max(0, S.view.length - 1); $('scrub').value = S.idx;
   $('pos').textContent = S.view.length ? `${S.idx + 1} / ${S.view.length}` : '0 / 0';
   for (const b of ['prev', 'next', 'first', 'last', 'flagBtn', 'dlThis', 'play', 'prevFlag', 'nextFlag']) $(b).disabled = !f;
+  setRaw(f);
   if (!f) {
-    $('stage').innerHTML = `<div class="empty">${S.frames.length ? 'No frames match this filter.' : 'This session has no frames yet.'}</div>`;
+    $('stage').classList.remove('zoomed'); $('stage').innerHTML = `<div class="empty">${S.frames.length ? 'No frames match this filter.' : 'This session has no frames yet.'}</div>`;
     $('meta').innerHTML = ''; $('heroes').innerHTML = ''; $('log').innerHTML = ''; $('errBox').hidden = true; $('tags').innerHTML = ''; $('note').value = '';
     return;
   }
   const fl = flagOf(f); const st = f.state || {};
-  $('stage').className = 'stage' + (fl.flagged ? ' isflag' : '');
-  $('stage').innerHTML = `<img src="${imgUrl(f.file)}" alt="Frame ${f.n}">`;
+  $('stage').classList.toggle('isflag', !!fl.flagged);
+  setStageImage(f);
   $('meta').innerHTML = [
-    ['Frame', `#${f.n} · ${esc(f.file)}`], ['Run', f.run], ['Why', esc(f.reason)], ['Time', new Date(f.at).toLocaleTimeString()],
+    ['Frame', `#${f.n} · <a href="${imgUrl(f.file)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(f.file)}</a>`],
+    ['Size', `<span id="natSize">${S.nat ? `${S.nat[0]}×${S.nat[1]}` : '…'}</span>`], ['Run', f.run], ['Why', esc(f.reason)], ['Time', new Date(f.at).toLocaleTimeString()],
     ['Floor', st.depth ?? '—'], ['Turn', st.turn ?? '—'], ['Mode', esc(st.turnMode ?? '—')], ['Status', esc(st.status ?? '—') + (st.cause ? ` (${esc(st.cause)})` : '')],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('heroes').innerHTML = (st.heroes || []).map((h) => {
@@ -390,6 +425,93 @@ function play() {
 function download(url) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
 const zipUrl = (which) => `${BASE}/api/session/${encodeURIComponent(S.sid)}/download?which=${encodeURIComponent(which)}`;
 
+// ---- image viewer: persistent <img>, zoom that survives frame changes, pan, raw links ----
+const V = { z: 0 }; // 0 = fit, otherwise scale of natural pixels
+function setRaw(f) {
+  for (const id of ['rawOpen', 'rawDl']) { const a = $(id); if (f) { a.href = imgUrl(f.file, id === 'rawDl'); a.removeAttribute('aria-disabled'); } else { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); } }
+  if (f) $('rawDl').download = `${S.sid}_${f.file}`;
+  for (const id of ['zoomIn', 'zoomOut', 'zoomFit']) $(id).disabled = !f;
+}
+function setStageImage(f) {
+  const st = $('stage');
+  let img = st.querySelector('img');
+  if (!img) {
+    st.innerHTML = '<button class="nav l" id="navL" aria-label="Previous frame">‹</button><img alt=""><button class="nav r" id="navR" aria-label="Next frame">›</button>';
+    img = st.querySelector('img'); img.draggable = false;
+    $('navL').onclick = (e) => { e.stopPropagation(); go(S.idx - 1); };
+    $('navR').onclick = (e) => { e.stopPropagation(); go(S.idx + 1); };
+    img.onload = () => { S.nat = [img.naturalWidth, img.naturalHeight]; const n = $('natSize'); if (n) n.textContent = `${S.nat[0]}×${S.nat[1]}`; applyZoom(true); };
+  }
+  const src = imgUrl(f.file);
+  if (img.getAttribute('src') !== src) img.src = src;
+  img.alt = `Frame ${f.n}`;
+  $('navL').disabled = S.idx <= 0; $('navR').disabled = S.idx >= S.view.length - 1;
+}
+function applyZoom(keepScroll) {
+  const st = $('stage'); const img = st.querySelector('img'); if (!img) return;
+  st.classList.toggle('zoomed', V.z > 0);
+  if (V.z > 0 && img.naturalWidth) { img.style.width = `${img.naturalWidth * V.z}px`; img.style.height = `${img.naturalHeight * V.z}px`; }
+  else { img.style.width = ''; img.style.height = ''; }
+  $('zoomFit').textContent = V.z ? `${Math.round(V.z * 100)}%` : 'Fit';
+  if (!keepScroll && V.z === 0) st.scrollTo(0, 0);
+}
+function fitScale() { const st = $('stage'); const img = st.querySelector('img'); if (!img?.naturalWidth) return 1; return Math.min((st.clientWidth - 20) / img.naturalWidth, (st.clientHeight - 20) / img.naturalHeight); }
+// zoom to scale z keeping the image point under (cx, cy) (stage client coords) in place
+function zoomTo(z, cx, cy) {
+  const st = $('stage'); const img = st.querySelector('img'); if (!img) return;
+  const r = img.getBoundingClientRect(); const sr = st.getBoundingClientRect();
+  cx ??= sr.left + sr.width / 2; cy ??= sr.top + sr.height / 2;
+  const fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
+  const fit = fitScale();
+  V.z = z <= fit * 1.01 ? 0 : Math.min(8, z);
+  applyZoom();
+  if (V.z) { const nr = img.getBoundingClientRect(); st.scrollLeft += (nr.left + fx * nr.width) - cx; st.scrollTop += (nr.top + fy * nr.height) - cy; }
+}
+const curScale = () => V.z || fitScale();
+const ZSTEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+function zoomStep(dir, cx, cy) {
+  const s = curScale();
+  const z = dir > 0 ? (ZSTEPS.find((v) => v > s * 1.01) ?? 8) : ([...ZSTEPS].reverse().find((v) => v < s * 0.99) ?? 0);
+  zoomTo(z, cx, cy);
+}
+function toggleZoom(cx, cy) { if (V.z) { V.z = 0; applyZoom(); } else zoomTo(Math.max(1, fitScale() * 2), cx, cy); }
+function toggleFocus(on) { const a = document.querySelector('.app'); a.classList.toggle('focus', on ?? !a.classList.contains('focus')); applyZoom(true); }
+$('zoomIn').onclick = () => zoomStep(1); $('zoomOut').onclick = () => zoomStep(-1);
+$('zoomFit').onclick = () => toggleZoom();
+$('focusBtn').onclick = () => toggleFocus();
+(() => {
+  const st = $('stage'); let p = null; let moved = false; let touch = null;
+  st.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.target.matches('img')) return;
+    moved = false;
+    if (e.pointerType === 'touch' && !V.z) { touch = { x: e.clientX, y: e.clientY }; return; }
+    if (V.z) { p = { x: e.clientX, y: e.clientY, sl: st.scrollLeft, stp: st.scrollTop }; st.setPointerCapture(e.pointerId); st.classList.add('panning'); }
+  });
+  st.addEventListener('pointermove', (e) => {
+    if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+    st.scrollLeft = p.sl - dx; st.scrollTop = p.stp - dy;
+  });
+  const end = (e) => {
+    if (touch) { const dx = e.clientX - touch.x, dy = e.clientY - touch.y; touch = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { moved = true; go(S.idx + (dx < 0 ? 1 : -1)); } }
+    if (p) { p = null; st.classList.remove('panning'); }
+  };
+  st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+  st.addEventListener('click', (e) => { if (e.target.matches('img') && !moved) toggleZoom(e.clientX, e.clientY); });
+  st.addEventListener('dblclick', (e) => e.preventDefault());
+  let wheelAt = 0;
+  st.addEventListener('wheel', (e) => {
+    if (!st.querySelector('img')) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomStep(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); return; }
+    if (V.z) return; // scroll the zoomed image natively
+    e.preventDefault();
+    const now = Date.now(); if (now - wheelAt < 120 || Math.abs(e.deltaY) + Math.abs(e.deltaX) < 4) return; wheelAt = now;
+    go(S.idx + ((e.deltaY || e.deltaX) > 0 ? 1 : -1));
+  }, { passive: false });
+  window.addEventListener('resize', () => applyZoom(true));
+})();
+
 // wiring
 $('session').onchange = (e) => openSession(e.target.value);
 $('filter').onchange = () => applyFilter(); $('run').onchange = () => applyFilter();
@@ -415,7 +537,7 @@ $('note').oninput = () => {
   const note = $('note').value;
   S.noteTimer = setTimeout(() => saveFlag(f, { note, ...(note.trim() && !flagOf(f).flagged ? { flagged: true } : {}) }), 600);
 };
-$('dlThis').onclick = () => cur() && download(imgUrl(cur().file, true));
+$('dlThis').onclick = () => cur() && $('rawDl').click();
 $('dlFlagged').onclick = () => download(zipUrl('flagged'));
 $('dlAll').onclick = () => { if (S.frames.length < 300 || confirm(`Zip all ${S.frames.length} frames?`)) download(zipUrl('all')); };
 $('dlSelected').onclick = () => download(zipUrl([...S.selected].join(',')));
@@ -426,7 +548,8 @@ $('dlEach').onclick = async () => {
 };
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches('textarea, input[type=search]')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.target.matches('textarea, input[type=search], input[type=text], input[type=number]')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if ($('runDlg').open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.matches('select') && /Arrow/.test(e.key)) return;
   const k = e.key;
   if (k === 'ArrowRight' || k === 'j') { e.preventDefault(); e.shiftKey ? goFlag(1) : go(S.idx + 1); }
@@ -436,6 +559,13 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'f' || k === 'F') toggleFlag();
   else if (k === 'n' || k === 'N') { e.preventDefault(); $('note').focus(); }
   else if (k === 'd' || k === 'D') $('dlThis').click();
+  else if ((k === 'o' || k === 'O') && cur()) window.open(imgUrl(cur().file), '_blank', 'noopener');
+  else if (k === 'z' || k === 'Z') toggleZoom();
+  else if (k === '+' || k === '=') zoomStep(1);
+  else if (k === '-' || k === '_') zoomStep(-1);
+  else if (k === '0') { V.z = 0; applyZoom(); }
+  else if (k === 'v' || k === 'V') toggleFocus();
+  else if (k === 'Escape' && document.querySelector('.app.focus')) toggleFocus(false);
   else if (k === ' ') { e.preventDefault(); play(); }
   else if (/^[1-8]$/.test(k)) toggleTag(TAGS[Number(k) - 1]);
 });

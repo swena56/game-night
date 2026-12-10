@@ -86,6 +86,8 @@ export interface FloatingText {
   scale: number;
   /** sideways drift so numbers landing on one tile in the same turn don't stack */
   drift: number;
+  /** px pushed down: wide lines (level-up, XP, statuses) on a busy tile stack in rows instead of overprinting */
+  lift: number;
 }
 
 export interface ProjectedFloater {
@@ -342,6 +344,8 @@ export class DungeonRenderer {
   private camTarget = new THREE.Vector3();
   private panOffset = new THREE.Vector3();
   private followHero = true;
+  /** Uncapped seconds since the previous frame (camera catch-up on slow frames). */
+  private lastFrameSec = 0;
   private shakeTime = 0;
   private shakeIntensity = 0;
   private trauma = 0;
@@ -2318,8 +2322,12 @@ export class DungeonRenderer {
 
   private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number, scale = 1): void {
     // numbers already rising from this tile push the new one sideways, alternating left and right
-    const near = this.floaters.filter((f) => f.age < 0.5 && Math.abs(f.worldX - worldX) < 0.5 && Math.abs(f.worldZ - worldZ) < 0.5).length;
-    const drift = near === 0 ? 0 : (near % 2 ? 1 : -1) * Math.ceil(near / 2) * 18;
+    const nearList = this.floaters.filter((f) => f.age < 0.5 && Math.abs(f.worldX - worldX) < 0.5 && Math.abs(f.worldZ - worldZ) < 0.5);
+    const near = nearList.length;
+    // short numbers fan out sideways; once a wide line is involved, sideways nudges still overprint, so stack rows
+    const wide = text.length > 4 || nearList.some((f) => f.text.length > 4);
+    const drift = near === 0 || wide ? 0 : (near % 2 ? 1 : -1) * Math.ceil(near / 2) * 18;
+    const lift = wide ? Math.min(near, 4) * 22 : 0;
     this.floaters.push({
       id: this.floaterSeq++,
       text,
@@ -2331,6 +2339,7 @@ export class DungeonRenderer {
       duration: scale > 1.3 ? 1.15 : 0.95,
       scale,
       drift,
+      lift,
     });
   }
 
@@ -4681,6 +4690,7 @@ export class DungeonRenderer {
     this.flushImpacts(cpuStart);
     const frameSec = (now - this.lastTime) / 1000;
     const rawDt = Math.min(0.05, frameSec);
+    this.lastFrameSec = frameSec;
     this.lastTime = now;
 
     // Auto-pick graphics preset after first ~120 frames if FPS < 40 (#2582 item 10)
@@ -5397,7 +5407,10 @@ export class DungeonRenderer {
     const desiredTarget = this.followHero
       ? new THREE.Vector3(hPos.x, 0, hPos.z)
       : new THREE.Vector3(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
-    this.camTarget.lerp(desiredTarget, Math.min(1, dt * 8));
+    // Real frame time (not the 0.05 s-capped dt), so a slow device or a headless watcher at a few fps still keeps
+    // the hero framed; at 60 fps this matches the old dt * 8. Hit-stop keeps its slowed camera.
+    const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-8 * Math.min(0.5, this.lastFrameSec));
+    this.camTarget.lerp(desiredTarget, camK);
 
     let shakeX = 0;
     let shakeZ = 0;
@@ -5515,7 +5528,7 @@ export class DungeonRenderer {
           text: fl.text,
           color: fl.color,
           x: (v.x * 0.5 + 0.5) * w + fl.drift * Math.min(1, fl.age / 0.2),
-          y: (-v.y * 0.5 + 0.5) * h,
+          y: (-v.y * 0.5 + 0.5) * h + fl.lift,
           opacity: k < 0.66 ? 1 : Math.max(0, (1 - k) / 0.34),
           scale: fl.scale * pop,
         });
