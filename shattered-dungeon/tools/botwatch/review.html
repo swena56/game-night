@@ -20,6 +20,8 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
   button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.danger { color: #fca5a5; border-color: #7f1d1d; }
+  button.danger:hover { background: #7f1d1d; color: #fff; }
   button.primary { background: var(--accent); color: #1a1208; border-color: var(--accent); font-weight: 600; }
   button.flagged { background: var(--flag); border-color: var(--flag); color: #fff; font-weight: 600; }
   kbd { font: 11px ui-monospace, monospace; background: #0003; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--dim); }
@@ -142,6 +144,7 @@
     <button id="dlFlagged" title="Zip of flagged frames + notes.md">⬇ Flagged (.zip)</button>
     <button id="dlSelected" title="Zip of the frames you shift/ctrl-clicked in the strip">⬇ Selected (.zip)</button>
     <button id="dlAll" title="Zip of every frame in this session">⬇ All (.zip)</button>
+    <button id="clearAll" class="danger" title="Delete the images, flags and notes of every run (a run still capturing is kept)">🗑 Clear all runs</button>
   </header>
   <div id="runbar" class="runbar" hidden>
     <span class="dot"></span>
@@ -294,6 +297,10 @@ async function loadSessions(keep) {
   const sel = $('session');
   renderSessionSelect();
   if (!S.sessions.length) {
+    S.sid = null; S.frames = []; S.flags = {}; S.view = []; S.idx = 0; S.selected.clear();
+    $('run').innerHTML = '<option value="">All runs</option>'; $('live').hidden = true;
+    renderThumbs(); show();
+    history.replaceState(null, '', location.pathname);
     $('stage').innerHTML = '<div class="empty">No captures yet.<br><br>Press <b>▶ New bot run</b> above, or run <code>node tools/botwatch/capture.mjs</code> in shattered-dungeon.</div>';
     return;
   }
@@ -514,6 +521,18 @@ $('focusBtn').onclick = () => toggleFocus();
 
 // wiring
 $('session').onchange = (e) => openSession(e.target.value);
+$('clearAll').onclick = async () => {
+  const n = S.sessions.reduce((a, s) => a + s.frames, 0);
+  const flagged = S.sessions.reduce((a, s) => a + s.flagged, 0);
+  if (!S.sessions.length) return toast('Nothing to clear');
+  if (!confirm(`Delete all ${S.sessions.length} runs (${n} images${flagged ? `, ${flagged} flagged` : ''}) with their flags and notes?\nThis can't be undone. A run still capturing is kept.`)) return;
+  try {
+    if (S.playing) $('play').click();
+    const r = await api(`${BASE}/api/sessions/clear`, { method: 'POST' });
+    toast(`Cleared ${r.removed.length} run${r.removed.length === 1 ? '' : 's'}${r.kept.length ? ` · kept ${r.kept.length} still capturing` : ''}`);
+    await loadSessions(r.kept.includes(S.sid) ? S.sid : null);
+  } catch (e) { toast(e.message); }
+};
 $('filter').onchange = () => applyFilter(); $('run').onchange = () => applyFilter();
 $('search').oninput = () => applyFilter();
 $('first').onclick = () => go(0); $('last').onclick = () => go(S.view.length - 1);

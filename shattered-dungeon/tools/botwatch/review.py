@@ -14,12 +14,14 @@ API (all JSON unless noted):
   GET  /api/capture                       the bot run started from this page: running?, session, log tail
   POST /api/capture/start                 {"size": "960x600", "interval": 3, "minutes": 10, "roster": [...], ...}
   POST /api/capture/stop                  ask it to finish (it closes the browser and keeps its frames)
+  POST /api/sessions/clear                delete every session's frames, flags and notes (a run still capturing is kept)
 """
 import argparse
 import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -181,6 +183,20 @@ class Store:
             })
         return out
 
+    def clear_all(self, keep=()):
+        """Delete every capture session folder except those in keep (runs still capturing)."""
+        removed, kept = [], []
+        with LOCK:
+            for s in self.sessions():
+                if s['id'] in keep or s['live']:
+                    kept.append(s['id'])
+                    continue
+                d = self.session_dir(s['id'])
+                if d and os.path.dirname(d) == self.root:
+                    shutil.rmtree(d, ignore_errors=True)
+                    removed.append(s['id'])
+        return {'removed': removed, 'kept': kept}
+
     def set_flag(self, d, frame, body):
         with LOCK:
             flags = self.flags(d)
@@ -318,6 +334,9 @@ def make_handler(store, runner):
                         return self.send(200, runner.stop())
                 except ValueError as e:
                     return self.send(400, {'error': str(e)})
+            if parts == ['api', 'sessions', 'clear']:
+                keep = {runner.sid} if runner.running() and runner.sid else set()
+                return self.send(200, store.clear_all(keep))
             if len(parts) == 4 and parts[:2] == ['api', 'session'] and parts[3] == 'flag':
                 d = store.session_dir(parts[2])
                 if not d:

@@ -1932,12 +1932,16 @@ body.shattered-active #tipCard { display: none !important; }
     gap: 3px;
     max-width: 100%;
   }
+  /* labels stay on one line (botwatch: 'Concussive Smash (2/2)' wrapped to three lines and spilled out of a 32px
+     button); long labels take more of the row and the row wraps instead */
   .spd-controls > .spd-action-row:first-child > .spd-btn {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-height: 32px;
-    height: 32px;
+    height: auto;
     padding: 3px 8px;
     font-size: 11.5px;
+    line-height: 1.15;
+    white-space: nowrap;
     justify-content: center;
   }
   .spd-controls > .spd-action-row:first-child:empty { display: none; }
@@ -1970,7 +1974,7 @@ body.shattered-active #tipCard { display: none !important; }
     flex-wrap: nowrap;
     gap: 3px;
   }
-  .spd-controls > .spd-action-row:first-child > .spd-btn { min-height: 30px; height: 30px; padding: 3px 8px; font-size: 11.5px; }
+  .spd-controls > .spd-action-row:first-child > .spd-btn { min-height: 30px; height: 30px; padding: 3px 8px; font-size: 11.5px; white-space: nowrap; }
   .spd-tip-card {
     bottom: calc(var(--spd-bottom-h, 46px) / var(--spd-hud-zoom, 1) + 8px);
     left: max(6px, env(safe-area-inset-left));

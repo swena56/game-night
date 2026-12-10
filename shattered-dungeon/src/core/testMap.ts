@@ -1,5 +1,5 @@
-import { getRegionForDepth } from './content';
-import { TileType, type DungeonFloor, type TileCell } from './types';
+import { createItemFromTemplate, getRegionForDepth } from './content';
+import { TileType, type DungeonFloor, type ShopItem, type TileCell } from './types';
 
 /**
  * Dev-only test map (debug hosts only, see ui/debugHost.ts): one open, fully lit arena for trying any monster or item
@@ -30,6 +30,20 @@ export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
   // (#2752, #2753, #2759); the hero starts at (15, 14)
   for (let x = 11; x <= 19; x++) set(x, 17, x === 13 ? TileType.DoorClosed : TileType.Wall, { roomId: -1 });
   set(18, 14, TileType.AlchemyPot);
+  // a small market corner, a patch of burning floor and perilous down stairs, so the shop, fire and stair looks can be
+  // checked without hunting for them (botwatch review 2026-12-09)
+  const shop = { id: 1, x: 22, y: 9, w: 7, h: 5, kind: 'shop' } as DungeonFloor['rooms'][number];
+  for (let y = shop.y; y < shop.y + shop.h; y++) for (let x = shop.x; x < shop.x + shop.w; x++) tiles[y * W + x].roomId = 1;
+  const wares: [string, number, number?][] = [['potion_healing', 75], ['scroll_identify', 55], ['scroll_remove_curse', 65], ['ration', 40], ['trail_jerky', 28], ['spear', 110], ['scroll_upgrade', 84, 140]];
+  const shopItems: ShopItem[] = wares.map(([tpl, price, was], i) => ({
+    x: shop.x + 1 + (i % (shop.w - 2)),
+    y: shop.y + 1 + Math.floor(i / (shop.w - 2)),
+    item: createItemFromTemplate(tpl, `tm_shop_${i}`, { identified: true }),
+    price,
+    ...(was ? { isDeal: true, originalPrice: was } : {}),
+  }));
+  // fire burns down one step a turn: a long-lived patch stays lit for a whole test session
+  for (let y = 10; y <= 11; y++) for (let x = 6; x <= 7; x++) tiles[y * W + x].fire = 400;
   const entrance = { x: 3, y: 3 };
   const exit = { x: W - 4, y: H - 4 };
   set(entrance.x, entrance.y, TileType.StairsUp);
@@ -43,13 +57,14 @@ export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
     width: W,
     height: H,
     tiles,
-    rooms: [{ id: 0, x: 1, y: 1, w: W - 2, h: H - 2, kind: 'standard' } as DungeonFloor['rooms'][number]],
+    rooms: [{ id: 0, x: 1, y: 1, w: W - 2, h: H - 2, kind: 'standard' } as DungeonFloor['rooms'][number], shop],
+    perilousStairs: { ...exit },
     entrance,
     exit,
     enemies: [],
     groundItems: [],
     chests: [],
-    shopItems: [],
+    shopItems,
     shrines: [],
     barrels: [],
     bossDefeated: true,

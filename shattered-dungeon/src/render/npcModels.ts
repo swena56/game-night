@@ -494,3 +494,126 @@ export function createWoundedExplorerFigure(): THREE.Group {
   root.userData.idle = false;
   return root;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shop dressing (botwatch review 2026-12-09: the shop was wares lying on bare floor with no one selling them)
+
+/** The dungeon merchant: a stout figure in a leather apron and wide hat, a ledger in one hand and a lantern in the other. */
+export function createMerchantFigure(): THREE.Group {
+  const coat = m('merchant_coat', 0x5a3d2a, 0.82);
+  const skin = m('merchant_skin', 0xc49a7a, 0.75);
+  const fig = figure({ coat, skin, h: 0.6, w: 0.17, hem: 0.24, folds: 7, sleeve: m('merchant_sleeve', 0x7a5634, 0.85) });
+  const b = fig.body;
+  const hy = fig.headY;
+  // leather apron with a coin pocket, a belt and a fat purse
+  const apron = m('merchant_apron', 0x8a6a44, 0.7);
+  b.add(part(new BevelBox(0.2, 0.34, 0.02), apron, [0, 0.3, 0.2], [0.18, 0, 0]));
+  b.add(part(new BevelBox(0.1, 0.06, 0.02), m('merchant_pocket', 0x6b4f30, 0.75), [0, 0.24, 0.225], [0.18, 0, 0]));
+  b.add(part(new SmoothTorus(0.19, 0.018, 6, 26), m('merchant_belt', 0x2e2018, 0.6), [0, 0.44, 0], [Math.PI / 2, 0, 0], [1, 0.82, 1]));
+  const gold = m('merchant_gold', 0xd4a63c, 0.3, 0.85);
+  b.add(part(new SmoothSphere(0.016, 8, 6), gold, [0, 0.44, 0.17]));
+  b.add(part(new SmoothSphere(0.055, 12, 10), m('merchant_purse', 0x4a3622, 0.85), [0.18, 0.36, 0.04], undefined, [1, 1.25, 0.85]));
+  // bushy beard, nose and dark eyes
+  const beard = m('merchant_beard', 0x8a8478, 0.95);
+  b.add(part(new SmoothSphere(0.07, 12, 10), beard, [0, hy - 0.06, 0.05], undefined, [1.1, 1.05, 0.8]));
+  b.add(part(new SmoothSphere(0.022, 8, 6), skin, [0, hy, 0.09]));
+  eyes(b, hy + 0.025, 0.08, m('merchant_eye', 0x1a1410, 0.4), 0.032, 0.01);
+  // wide-brimmed hat with a red feather
+  const hat = m('merchant_hat', 0x3a2a1e, 0.8);
+  b.add(part(new SmoothCylinder(0.17, 0.17, 0.014, 24), hat, [0, hy + 0.07, 0]));
+  b.add(part(new SmoothCylinder(0.08, 0.095, 0.09, 20), hat, [0, hy + 0.12, 0]));
+  b.add(part(new SmoothCylinder(0.097, 0.097, 0.02, 20), m('merchant_band', 0x8a2a1e, 0.6), [0, hy + 0.09, 0]));
+  b.add(limb(m('merchant_feather', 0xc8402a, 0.7), [-0.08, hy + 0.1, -0.02], [-0.16, hy + 0.26, -0.1], 0.016, 0.004, 6));
+  // ledger held open in the left hand
+  const [lx, ly, lz] = fig.handL;
+  b.add(part(new BevelBox(0.12, 0.016, 0.09), m('merchant_ledger', 0x5b1f1a, 0.7), [lx + 0.04, ly + 0.03, lz + 0.03], [0.5, 0, 0.1]));
+  b.add(part(new BevelBox(0.11, 0.008, 0.08), m('merchant_page', 0xe8dcc0, 0.9), [lx + 0.04, ly + 0.042, lz + 0.03], [0.5, 0, 0.1]));
+  // a small lantern hanging from the right hand
+  const [rx, ry, rz] = fig.handR;
+  const brass = m('merchant_brass', 0xa07a3a, 0.4, 0.7);
+  b.add(limb(brass, [rx, ry, rz], [rx, ry - 0.08, rz], 0.004));
+  b.add(part(new SmoothCylinder(0.035, 0.04, 0.012, 10), brass, [rx, ry - 0.08, rz]));
+  b.add(part(new SmoothCylinder(0.04, 0.04, 0.012, 10), brass, [rx, ry - 0.17, rz]));
+  const flame = part(new SmoothCylinder(0.03, 0.034, 0.075, 10), glowMat('merchant_lamp', 0xffc46b, 1.8), [rx, ry - 0.125, rz]);
+  const root = finish('Dungeon Merchant', fig, [flame], 0.7);
+  fig.body.add(flame);
+  root.userData.glow = flame;
+  return root;
+}
+
+const tagTextures = new Map<string, THREE.Texture>();
+/** A small parchment price card ("75g", or "84g" over a struck "140g" for the floor's deal), cached per label. */
+function priceTagTexture(price: number, was?: number): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${price}:${was ?? ''}`;
+  const hit = tagTextures.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.fillStyle = was ? '#f2d27a' : '#e9dcbc';
+  g.fillRect(0, 0, 128, 64);
+  g.strokeStyle = '#5b3a1e';
+  g.lineWidth = 5;
+  g.strokeRect(3, 3, 122, 58);
+  g.fillStyle = '#2a1a0e';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 34px sans-serif';
+  if (was) {
+    g.fillText(`${price}g`, 64, 40);
+    g.font = 'bold 18px sans-serif';
+    g.fillStyle = '#8a2a1e';
+    g.fillText(`${was}g`, 64, 15);
+    g.fillRect(40, 14, 48, 3);
+  } else {
+    g.fillText(`${price}g`, 64, 34);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tagTextures.set(key, tex);
+  return tex;
+}
+
+/**
+ * One market stall under a shop ware: a trestle table with a coloured cloth and a price card propped at the front.
+ * `price` undefined = sold (an empty table with the cloth left rumpled). Wares sit on top at STALL_TOP.
+ */
+export const STALL_TOP = 0.34;
+export function createShopStallMesh(price?: number, was?: number, clothHue = 0): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'shop:stall';
+  const wood = m('stall_wood', 0x6b4a2e, 0.88);
+  const dark = m('stall_wood_dark', 0x4a3220, 0.9);
+  const cloths = [0x7a2a2a, 0x2a4a6a, 0x3a5a2a, 0x6a4a1a];
+  const cloth = m(`stall_cloth_${clothHue % cloths.length}`, cloths[clothHue % cloths.length], 0.95);
+  g.add(part(new BevelBox(0.7, 0.05, 0.56), wood, [0, STALL_TOP - 0.025, 0]));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(part(new BevelBox(0.05, STALL_TOP - 0.05, 0.05), dark, [sx * 0.3, (STALL_TOP - 0.05) / 2, sz * 0.22]));
+  g.add(part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, 0.22]), part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, -0.22]));
+  // the cloth drapes over the front edge
+  g.add(part(new BevelBox(0.5, 0.012, 0.5), cloth, [0, STALL_TOP + 0.004, 0], undefined, price === undefined ? [0.85, 1, 0.7] : undefined));
+  g.add(part(new BevelBox(0.5, 0.12, 0.012), cloth, [0, STALL_TOP - 0.06, 0.255]));
+  const tex = price !== undefined ? priceTagTexture(price, was) : null;
+  if (tex) {
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: tex }));
+    card.position.set(0.14, STALL_TOP + 0.09, 0.2);
+    card.rotation.x = -0.5;
+    g.add(card);
+    g.add(part(new BevelBox(0.02, 0.1, 0.015), dark, [0.14, STALL_TOP + 0.04, 0.17], [-0.5, 0, 0]));
+  }
+  return g;
+}
+
+/** A rug laid across the shop floor and a pole lantern, so the room reads as a market from across the floor. */
+export function createShopRugMesh(w: number, h: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'shop:rug';
+  const rug = m('shop_rug', 0x5a2422, 0.98);
+  const trim = m('shop_rug_trim', 0xb08a3a, 0.9);
+  g.add(part(new BevelBox(w, 0.012, h), rug, [0, 0.008, 0]));
+  g.add(part(new BevelBox(w - 0.2, 0.014, h - 0.2), trim, [0, 0.009, 0]));
+  g.add(part(new BevelBox(w - 0.3, 0.016, h - 0.3), rug, [0, 0.01, 0]));
+  return g;
+}

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BevelBox, bladeGeo, limb, part, sharedMat, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
+import { BevelBox, bladeGeo, lathe, limb, part, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
@@ -422,8 +422,24 @@ export function createHeroModel(
     body.add(pL, pR);
   }
   if (armorTier >= 4 || heroClass === 'warrior') {
-    const chestPlate = new THREE.Mesh(new SmoothCylinder(torsoRadius * 1.12, torsoRadius * 0.92, 0.24, 10, 1, false, -0.95, 1.9), steelMat);
-    chestPlate.position.set(0, 0.46, 0.025);
+    let chestPlate: THREE.Mesh;
+    if (heroClass === 'warrior') {
+      const plate = new THREE.Shape();
+      plate.moveTo(-torsoRadius * 0.83, 0.105);
+      plate.lineTo(torsoRadius * 0.83, 0.105);
+      plate.lineTo(torsoRadius * 0.97, 0.055);
+      plate.lineTo(torsoRadius * 0.61, -0.087);
+      plate.lineTo(0, -0.12);
+      plate.lineTo(-torsoRadius * 0.61, -0.087);
+      plate.lineTo(-torsoRadius * 0.97, 0.055);
+      plate.closePath();
+      chestPlate = part(slab(plate, 0.064, 0.012), steelMat, [0, 0.46, torsoRadius * 0.91]);
+      // Shift the diagonal strap onto the raised plate instead of burying it behind it.
+      strap.scale.z = 0.18;
+      strap.position.z = torsoRadius * 0.91 + 0.035;
+    } else {
+      chestPlate = part(new SmoothCylinder(torsoRadius * 1.12, torsoRadius * 0.92, 0.24, 10, 1, false, -0.95, 1.9), steelMat, [0, 0.46, 0.025]);
+    }
     const tassetL = new THREE.Mesh(new BevelBox(0.12, 0.11, 0.045), steelMat);
     tassetL.position.set(-0.10, 0.21, 0.12);
     tassetL.rotation.x = -0.15;
@@ -504,9 +520,9 @@ export function createHeroModel(
   if (heroClass === 'warrior') {
     const helm = new THREE.Mesh(new SmoothSphere(0.178, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), steelMat);
     helm.position.set(0, 0.78, 0);
-    const browRim = new THREE.Mesh(new SmoothTorus(0.168, 0.018, 6, 14), buckleMat);
-    browRim.rotation.x = Math.PI / 2;
-    browRim.position.set(0, 0.80, 0);
+    // A thick brow band wrapped around the front of the dome (lathe arc centred on +z), so it stays visible when the
+    // helmet is only a few pixels tall without jutting out sideways like a flat plank.
+    const browRim = part(lathe([[0.169, 0.79], [0.197, 0.797], [0.195, 0.826], [0.166, 0.834], [0.169, 0.79]], 14, -1.05, 2.1), buckleMat);
     const visor = new THREE.Mesh(new BevelBox(0.22, 0.042, 0.07), sharedMat('visor_slit', () => new THREE.MeshBasicMaterial({ color: 0x0f172a })));
     visor.position.set(0, 0.77, 0.145);
     const cheekL = new THREE.Mesh(new BevelBox(0.055, 0.11, 0.11), steelMat);
@@ -547,13 +563,15 @@ export function createHeroModel(
     shieldPivot.rotation.set(-0.32, -0.54, -0.14);
 
     const outline = new THREE.Shape();
-    outline.moveTo(-0.18, 0.20);
-    outline.lineTo(0.18, 0.20);
-    outline.lineTo(0.17, -0.015);
-    outline.lineTo(0.105, -0.145);
+    outline.moveTo(-0.205, 0.165);
+    outline.lineTo(-0.17, 0.205);
+    outline.lineTo(0.17, 0.205);
+    outline.lineTo(0.205, 0.165);
+    outline.lineTo(0.194, -0.022);
+    outline.lineTo(0.125, -0.145);
     outline.lineTo(0, -0.235);
-    outline.lineTo(-0.105, -0.145);
-    outline.lineTo(-0.17, -0.015);
+    outline.lineTo(-0.125, -0.145);
+    outline.lineTo(-0.194, -0.022);
     outline.closePath();
 
     const rim = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, {
@@ -974,19 +992,19 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     }));
 
     const haunch = new THREE.Mesh(new SmoothSphere(0.18, 10, 8), mainMat);
-    haunch.scale.set(0.95, 0.82, 1.15);
-    haunch.position.set(0, 0.18, -0.08);
+    haunch.scale.set(1.08, 1.04, 1.15);
+    haunch.position.set(0, 0.204, -0.09);
     const chest = new THREE.Mesh(new SmoothSphere(0.15, 10, 8), mainMat);
     chest.scale.set(0.88, 0.78, 1.05);
     chest.position.set(0, 0.16, 0.1);
     const spineRidge = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.18, 4, 8), furDark);
     spineRidge.rotation.x = Math.PI / 2 - 0.12;
-    spineRidge.position.set(0, 0.27, -0.02);
+    spineRidge.position.set(0, 0.327, -0.047);
 
     const head = new THREE.Mesh(new SmoothSphere(0.115, 10, 8), mainMat);
-    head.scale.set(0.92, 0.82, 1.18);
-    head.position.set(0, 0.21, 0.26);
-    const snout = new THREE.Mesh(new SmoothCone(0.072, 0.18, 8), mainMat);
+    head.scale.set(0.88, 0.74, 1.24);
+    head.position.set(0, 0.20, 0.26);
+    const snout = new THREE.Mesh(new SmoothCone(0.083, 0.20, 6), mainMat);
     snout.rotation.x = Math.PI / 2 + 0.08;
     snout.position.set(0, 0.19, 0.4);
     const nose = new THREE.Mesh(new SmoothSphere(0.026, 6, 6), accentMat);
@@ -1028,29 +1046,10 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       body.add(fLeg, fPaw, bLeg, bPaw);
     }
 
-    // Articulated whiskers on both sides of the snout
-    const whiskerMat = sharedMat('rat_whisker', () => new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.6 }));
-    const whiskerGeo = new SmoothCylinder(0.003, 0.002, 0.12, 4);
-    whiskerGeo.rotateZ(Math.PI / 2);
-    for (const sx of [-1, 1]) {
-      for (const ang of [-0.18, 0.12]) {
-        const w = new THREE.Mesh(whiskerGeo, whiskerMat);
-        w.position.set(sx * 0.085, 0.175 + ang * 0.06, 0.34);
-        w.rotation.y = sx * (0.28 + ang);
-        body.add(w);
-      }
-    }
-
-    // Sinuous 3-segment tail
-    const tail1 = new THREE.Mesh(new SmoothCylinder(0.028, 0.02, 0.2, 6), accentMat);
-    tail1.rotation.x = Math.PI / 2 + 0.16;
-    tail1.position.set(0, 0.12, -0.3);
-    const tail2 = new THREE.Mesh(new SmoothCylinder(0.02, 0.013, 0.2, 6), accentMat);
-    tail2.rotation.set(Math.PI / 2 - 0.18, 0, 0.26);
-    tail2.position.set(0.04, 0.12, -0.47);
-    const tail3 = new THREE.Mesh(new SmoothCylinder(0.013, 0.005, 0.16, 5), accentMat);
-    tail3.rotation.set(Math.PI / 2 - 0.32, 0, 0.5);
-    tail3.position.set(0.11, 0.15, -0.61);
+    // Three-segment tail curling off to one side (whiskers dropped: too thin to read at play size).
+    const tail1 = limb(accentMat, [0, 0.16, -0.255], [0.035, 0.095, -0.415], 0.029, 0.018, 6);
+    const tail2 = limb(accentMat, [0.035, 0.095, -0.415], [0.135, 0.096, -0.54], 0.019, 0.012, 6);
+    const tail3 = limb(accentMat, [0.135, 0.096, -0.54], [0.25, 0.145, -0.596], 0.013, 0.004, 5);
 
     if (enemy.kind === 'fetid_rat') {
       // Toxic pustules along the back
@@ -1601,21 +1600,16 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     return group;
   }
   if (item.category === 'potion') {
-    const glassMat = sharedMat('potion_glass', () => new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.12 }));
+    const glassMat = sharedMat('potion_glass', () => new THREE.MeshStandardMaterial({ color: 0xc4dde1, roughness: 0.29, metalness: 0.08 }));
     const corkMat = sharedMat('potion_cork', () => new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.92 }));
-    const base = new THREE.Mesh(new SmoothCylinder(0.11, 0.12, 0.05, 10), mat);
-    base.position.y = 0.05;
-    const flask = new THREE.Mesh(new SmoothSphere(0.125, 10, 8), mat);
-    flask.scale.set(1, 0.88, 1);
-    flask.position.y = 0.15;
-    const neck = new THREE.Mesh(new SmoothCylinder(0.042, 0.058, 0.095, 8), glassMat);
-    neck.position.y = 0.28;
-    const lip = new THREE.Mesh(new SmoothTorus(0.046, 0.012, 6, 10), glassMat);
-    lip.rotation.x = Math.PI / 2;
-    lip.position.y = 0.325;
-    const cork = new THREE.Mesh(new SmoothCylinder(0.036, 0.032, 0.055, 6), corkMat);
-    cork.position.y = 0.355;
-    group.add(base, flask, neck, lip, cork);
+    // Coloured belly up to the base of the neck (the top-down camera mostly sees the shoulder, and colour is how players
+    // tell potions apart); only the neck and lip are glass. Opaque: no transparent sorting or extra render pass.
+    // The liquid uses displayColor, so unidentified potion colors still follow the run's mapping.
+    // phiStart = π puts the lathe seam (a hard shading line) on the back, away from the camera.
+    const flask = part(lathe([[0, 0.034], [0.098, 0.034], [0.129, 0.074], [0.136, 0.146], [0.118, 0.205], [0.082, 0.24], [0.05, 0.258]], 16, Math.PI), mat);
+    const neck = part(lathe([[0.05, 0.258], [0.044, 0.302], [0.054, 0.309], [0.054, 0.327], [0.032, 0.33]], 16, Math.PI), glassMat);
+    const cork = part(new SmoothCylinder(0.036, 0.031, 0.056, 6), corkMat, [0, 0.349, 0]);
+    group.add(flask, neck, cork);
   } else if (item.category === 'scroll') {
     const parchMat = sharedMat('scroll_parchment', () => new THREE.MeshStandardMaterial({ color: 0xead8b8, roughness: 0.9 }));
     const woodMat = sharedMat('item_leather', () => new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 }));
@@ -1830,6 +1824,24 @@ const STAIR_STYLE: Record<RegionId, { riser: number; tread: number; worn: number
   metropolis: { riser: 0x7a6a55, tread: 0x9c8a70, worn: 0xb7a58a, frame: 0x5d5142, trim: 0xc9a24a, trimMetal: 0.6, rough: 0.7 },
   halls: { riser: 0x4a3036, tread: 0x67464d, worn: 0x80606a, frame: 0x3a252a, trim: 0xd8cdb8, trimMetal: 0, rough: 0.88 },
 };
+
+/**
+ * Perilous stairs (#2585 item 6): a blood-red glow. Only the glowing accent is recoloured: every standard material has
+ * an emissive colour (black) and intensity 1, so testing the intensity alone painted the whole flight solid red
+ * (botwatch review 2026-12-09).
+ */
+export function tintPerilousStairs(stairs: THREE.Object3D): void {
+  stairs.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!m || !m.emissive || m.emissiveIntensity <= 0 || m.emissive.getHex() === 0) return;
+    const c = m.clone();
+    c.userData.shared = false;
+    c.emissive = new THREE.Color(0xdc2626);
+    c.color = new THREE.Color(0x7f1d1d);
+    if (!m.userData.shared) m.dispose();
+    (o as THREE.Mesh).material = c;
+  });
+}
 
 /**
  * Staircase prop (phase 7). A flight of five treads between two sloped stringers, with a landing at the top. Each tread

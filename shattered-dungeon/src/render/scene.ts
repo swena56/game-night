@@ -14,7 +14,7 @@ import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
 import { BevelBox } from './modelKit';
 import { sigilDecal, tileMark } from './decals';
-import { createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure } from './npcModels';
+import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
@@ -40,6 +40,9 @@ import {
   type Motion,
 } from './combatAnim';
 
+/** Wares a shop is stocked with (core/dungeon.ts shop stock): one stall each. */
+const SHOP_SLOTS = 7;
+
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
 import {
@@ -62,6 +65,7 @@ import {
   createSconceMesh,
   createSlashArcMesh,
   createStairsMesh,
+  tintPerilousStairs,
   createBridgeMesh,
   createStatueMesh,
   createVaultGateMesh,
@@ -3399,7 +3403,9 @@ export class DungeonRenderer {
     }
 
     if (this.shoreInst) {
-      const foam = new THREE.Color(0xd8f3ee);
+      // a damp, soft bank line rather than a bright unlit rim: at 0.42 of near-white the foam read as a glowing
+      // blue outline round every pool (botwatch review 2026-12-09)
+      const foam = new THREE.Color(0x8fa8a2);
       const char = new THREE.Color(0x1c1210);
       for (let i = 0; i < this.shoreCoords.length; i++) {
         const sc = this.shoreCoords[i];
@@ -3408,7 +3414,7 @@ export class DungeonRenderer {
         if (!cell.explored) {
           this.tmpColor.setRGB(0, 0, 0);
         } else {
-          this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.42) : sc.lava ? 0.8 : 0.07);
+          this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.2) : sc.lava ? 0.8 : 0.04);
         }
         this.shoreInst.setColorAt(i, this.tmpColor);
       }
@@ -3541,6 +3547,17 @@ export class DungeonRenderer {
 
   private sharedRes(): Record<string, THREE.BufferGeometry | THREE.Material> {
     if (this.propRes) return this.propRes;
+    // a soft round falloff (alpha map) for fire scorch and glow
+    const RN = 32;
+    const radial = new Float32Array(RN * RN);
+    for (let j = 0; j < RN; j++) {
+      for (let i = 0; i < RN; i++) {
+        const d = Math.hypot((i + 0.5) / RN - 0.5, (j + 0.5) / RN - 0.5) / 0.5;
+        const f = Math.max(0, 1 - d);
+        radial[j * RN + i] = f * f;
+      }
+    }
+    const radialTex = alphaFieldTexture(radial, RN, RN, true);
     const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
       doorGeo: new THREE.BoxGeometry(0.92, 1.05, 0.16),
       doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.78 }),
@@ -3562,10 +3579,25 @@ export class DungeonRenderer {
       shroomCapGeo: new THREE.SphereGeometry(0.055, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.58),
       shroomStemMat: new THREE.MeshStandardMaterial({ color: 0xd6ccb8, roughness: 0.88 }),
       shroomCapMat: new THREE.MeshStandardMaterial({ color: 0x9a4b32, roughness: 0.78 }),
-      fireGeo: new THREE.ConeGeometry(0.26, 0.65, 5),
-      fireMat: new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85 }),
-      fireCoreGeo: new THREE.ConeGeometry(0.12, 0.36, 6),
-      fireCoreMat: new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false }),
+      // fire (botwatch review 2026-12-09): smooth teardrop tongues in three additive layers over an ember bed,
+      // replacing flat 5-sided cones that read as orange paper
+      fireGeo: new THREE.LatheGeometry(
+        [[0, 0], [0.15, 0.03], [0.21, 0.12], [0.2, 0.24], [0.14, 0.4], [0.07, 0.54], [0.025, 0.64], [0, 0.7]].map(([r, y]) => new THREE.Vector2(r, y)),
+        14
+      ),
+      fireMat: new THREE.MeshBasicMaterial({ color: 0xff6418, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }),
+      fireMidMat: new THREE.MeshBasicMaterial({ color: 0xff9a2a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }),
+      fireCoreGeo: new THREE.LatheGeometry(
+        [[0, 0], [0.1, 0.03], [0.12, 0.1], [0.09, 0.2], [0.04, 0.3], [0, 0.36]].map(([r, y]) => new THREE.Vector2(r, y)),
+        12
+      ),
+      fireCoreMat: new THREE.MeshBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+      // soft radial scorch and glow, wider than a tile, so a burning patch reads as one fire rather than discs
+      fireBedGeo: new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2),
+      fireBedMat: new THREE.MeshBasicMaterial({ color: 0x140804, alphaMap: radialTex, transparent: true, opacity: 0.6, depthWrite: false }),
+      fireGlowMat: new THREE.MeshBasicMaterial({ color: 0xff6a1a, alphaMap: radialTex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      emberGeo: new THREE.DodecahedronGeometry(0.035, 0),
+      emberMat: new THREE.MeshBasicMaterial({ color: 0xff7a24 }),
       rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
       rimMat: new THREE.MeshBasicMaterial({ color: 0x050608 }),
       trapGeo: new THREE.BoxGeometry(0.6, 0.05, 0.6),
@@ -3783,17 +3815,7 @@ export class DungeonRenderer {
             stairs.position.set(x, 0, y);
             if (perilous) {
               // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
-              stairs.traverse((o) => {
-                const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-                if (m && m.emissive && m.emissiveIntensity > 0) {
-                  const c = m.clone();
-                  c.userData.shared = false;
-                  c.emissive = new THREE.Color(0xdc2626);
-                  c.color = new THREE.Color(0x7f1d1d);
-                  if (!m.userData.shared) m.dispose();
-                  (o as THREE.Mesh).material = c;
-                }
-              });
+              tintPerilousStairs(stairs);
               for (let k = 0; k < 8; k++) {
                 const a = (k / 8) * Math.PI * 2;
                 const sp = new THREE.Mesh(geo('spikeGeo'), mat('spikeMat'));
@@ -3942,23 +3964,42 @@ export class DungeonRenderer {
 
         if (cell.visible && cell.fire > 0) {
           this.placeProp(`fire:${at}`, 'f', () => {
-            // a ring of tongues around a bright core; the whole group flickers
+            // ember bed + glow on the floor, then tongues in three additive layers that each lick on their own
             const flame = new THREE.Group();
             flame.position.set(x, 0, y);
-            const outer = new THREE.Mesh(geo('fireGeo'), mat('fireMat'));
-            outer.position.y = 0.34;
-            const core = new THREE.Mesh(geo('fireCoreGeo'), mat('fireCoreMat'));
-            core.position.y = 0.22;
-            flame.add(outer, core);
-            for (let k = 0; k < 3; k++) {
-              const a = k * 2.09 + x * 0.7 + y * 1.3;
-              const tongue = new THREE.Mesh(geo('fireCoreGeo'), mat('fireMat'));
-              tongue.position.set(Math.cos(a) * 0.17, 0.16, Math.sin(a) * 0.17);
-              tongue.scale.set(0.9, 0.7 + k * 0.12, 0.9);
-              tongue.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3);
-              flame.add(tongue);
+            const seed = x * 7.31 + y * 3.17;
+            const bed = new THREE.Mesh(geo('fireBedGeo'), mat('fireBedMat'));
+            bed.position.y = 0.012;
+            const glow = new THREE.Mesh(geo('fireBedGeo'), mat('fireGlowMat'));
+            glow.position.y = 0.016;
+            glow.scale.setScalar(1.1);
+            flame.add(bed, glow);
+            for (let k = 0; k < 5; k++) {
+              const a = seed + k * 1.26;
+              const ember = new THREE.Mesh(geo('emberGeo'), mat('emberMat'));
+              ember.position.set(Math.cos(a) * (0.12 + (k % 3) * 0.07), 0.02, Math.sin(a) * (0.12 + (k % 3) * 0.07));
+              ember.rotation.set(a, a * 2, 0);
+              flame.add(ember);
             }
-            flame.userData.flicker = x * 3 + y;
+            const layers: THREE.Object3D[] = [];
+            const tongue = (g: string, m: string, px: number, pz: number, sc: number, h: number) => {
+              const t = new THREE.Mesh(geo(g), mat(m));
+              t.position.set(px, 0.02, pz);
+              t.scale.set(sc, h, sc);
+              t.userData.base = [sc, h];
+              t.userData.ph = seed + layers.length * 1.7;
+              t.renderOrder = 3;
+              flame.add(t);
+              layers.push(t);
+            };
+            tongue('fireGeo', 'fireMat', 0, 0, 1.05, 1.0);
+            for (let k = 0; k < 3; k++) {
+              const a = seed + k * 2.09;
+              tongue('fireGeo', 'fireMidMat', Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.6, 0.55 + ((k * 37) % 3) * 0.12);
+            }
+            tongue('fireGeo', 'fireMidMat', 0, 0, 0.7, 0.85);
+            tongue('fireCoreGeo', 'fireCoreMat', 0, 0, 1.0, 1.0);
+            flame.userData.fireLayers = layers;
             return flame;
           });
         }
@@ -4074,15 +4115,71 @@ export class DungeonRenderer {
       });
     }
 
-    // Shop items
+    // Shop (botwatch review 2026-12-09): a rug, a merchant and a stall with a price card under each ware, instead of
+    // wares lying on bare floor. Stalls stand on the slots the generator fills (first interior floor tiles, row by
+    // row), so a sold ware leaves its empty table behind.
+    const shopAt = new Map<number, (typeof floor.shopItems)[number]>();
+    for (const si of floor.shopItems) shopAt.set(si.y * floor.width + si.x, si);
+    for (const r of floor.rooms) {
+      if (r.kind !== 'shop') continue;
+      const slots: number[] = [];
+      let explored = false;
+      for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          const i = y * floor.width + x;
+          if (floor.tiles[i]?.explored) explored = true;
+          if (floor.tiles[i]?.type === TileType.Floor && slots.length < SHOP_SLOTS) slots.push(i);
+        }
+      }
+      if (!explored) continue;
+      this.placeProp(`shop:rug:${r.id}`, `${r.x},${r.y},${r.w},${r.h}`, () => {
+        const rug = createShopRugMesh(Math.max(1, r.w - 2.4), Math.max(1, r.h - 2.4));
+        rug.position.set(r.x + (r.w - 1) / 2, 0, r.y + (r.h - 1) / 2);
+        return rug;
+      });
+      slots.forEach((i, n) => {
+        const x = i % floor.width;
+        const y = Math.floor(i / floor.width);
+        const si = shopAt.get(i);
+        this.placeProp(`shop:stall:${i}`, si ? `${si.price}:${si.originalPrice ?? ''}` : 'sold', () => {
+          const st = createShopStallMesh(si?.price, si?.isDeal ? si.originalPrice : undefined, n);
+          st.position.set(x, 0, y);
+          return st;
+        });
+      });
+      // the merchant keeps the far corner, away from the wares, facing whoever walks in
+      let keeper = -1;
+      for (let y = r.y + r.h - 2; y > r.y && keeper < 0; y--) {
+        for (let x = r.x + r.w - 2; x > r.x; x--) {
+          const i = y * floor.width + x;
+          if (floor.tiles[i]?.type === TileType.Floor && !slots.includes(i)) {
+            keeper = i;
+            break;
+          }
+        }
+      }
+      if (keeper >= 0) {
+        const kx = keeper % floor.width;
+        const ky = Math.floor(keeper / floor.width);
+        this.placeProp(`shop:merchant:${r.id}`, `${kx},${ky}`, () => {
+          const fig = createMerchantFigure();
+          fig.position.set(kx + 0.22, 0, ky + 0.22);
+          fig.userData.phase = kx * 1.3 + ky;
+          return fig;
+        });
+      }
+    }
     for (const si of floor.shopItems) {
       const cell = floor.tiles[si.y * floor.width + si.x];
       if (!cell?.explored) continue;
       const color = this.engine.getItemDisplayColor(si.item);
       this.placeProp(`shop:${si.item.id}`, `${si.x},${si.y}:${color}`, () => {
         const mesh = createGroundItemMesh(si.item, color);
-        mesh.position.set(si.x, 0.08, si.y);
+        mesh.position.set(si.x - 0.06, STALL_TOP + 0.04, si.y - 0.06);
+        mesh.scale.setScalar(0.85);
         mesh.userData.bob = si.x + si.y;
+        mesh.userData.bobBase = STALL_TOP + 0.04;
+        mesh.userData.bobAmp = 0.03;
         return mesh;
       });
     }
@@ -5248,7 +5345,7 @@ export class DungeonRenderer {
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
-        child.position.y = 0.05 + Math.sin(this.elapsed * 3.5 + child.userData.bob) * 0.06;
+        child.position.y = ((child.userData.bobBase as number) ?? 0.05) + Math.sin(this.elapsed * 3.5 + child.userData.bob) * ((child.userData.bobAmp as number) ?? 0.06);
         child.rotation.y += dt * 1.4;
       } else if (child.userData.idle !== undefined) {
         // quest figures breathe, turn slowly to face the hero, and their lantern or candle gutters
@@ -5270,6 +5367,23 @@ export class DungeonRenderer {
       } else if (child.userData.swayGroup) {
         for (const blade of child.children) {
           blade.rotation.z = Math.sin(this.elapsed * 2.4 + (blade.userData.sway as number)) * 0.12;
+        }
+      } else if (child.userData.fireLayers) {
+        // each tongue licks on its own beat and leans a little; now and then a spark lifts off
+        const layers = child.userData.fireLayers as THREE.Object3D[];
+        for (const t of layers) {
+          const [sc, h] = t.userData.base as [number, number];
+          const ph = t.userData.ph as number;
+          const lick = this.reduceMotion ? 0 : Math.sin(this.elapsed * 11 + ph) * 0.14 + Math.sin(this.elapsed * 17.3 + ph * 1.9) * 0.08;
+          t.scale.set(sc * (1 - lick * 0.35), h * (1 + lick), sc * (1 - lick * 0.35));
+          if (!this.reduceMotion) {
+            t.rotation.x = Math.sin(this.elapsed * 3.1 + ph) * 0.09;
+            t.rotation.z = Math.cos(this.elapsed * 2.7 + ph) * 0.09;
+          }
+        }
+        if (this.gfxQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2.5) {
+          const p = child.position;
+          this.pool.emit(p.x + (Math.random() - 0.5) * 0.3, 0.45, p.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 1.1 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3, Math.random() < 0.5 ? 0xffb040 : 0xff6a20, 0.05, 0.7 + Math.random() * 0.4, -0.6);
         }
       } else if (child.userData.flicker !== undefined) {
         child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;

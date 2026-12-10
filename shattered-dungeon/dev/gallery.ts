@@ -1,4 +1,4 @@
-// Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies
+// Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies (&only=rat,potion filters by name)
 import * as THREE from 'three';
 import * as M from '../src/render/models';
 import { createPrisonerFigure, createQuestNpcMesh, QUEST_NPC_NAMES } from '../src/render/npcModels';
@@ -127,7 +127,9 @@ if (set === 'rooms') {
   themes.forEach((t, i) => entries.push({ name: `${t} (${built.emitters.filter((e) => floorData.tiles[e.idx].roomId === i).length} fx)`, make: () => new THREE.Object3D() }));
   (window as unknown as { roomLabels: unknown }).roomLabels = rooms.map((r) => [r.x + ox + r.w / 2, r.y + oz + r.h]);
 }
-const shown = entries.slice(page * per, page * per + per);
+const only = q.get('only'); // comma-separated name filters, e.g. ?set=items&only=potion
+const picked = only ? entries.filter((e) => only.split(',').some((w) => e.name.includes(w))) : entries;
+const shown = picked.slice(page * per, page * per + per);
 const cols = Math.ceil(Math.sqrt(shown.length * 1.6));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
 const objs: THREE.Object3D[] = [];
