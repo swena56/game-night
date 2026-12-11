@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ShatteredApp } from './ui/App';
+import { CrashGuard } from './ui/CrashGuard';
 
 interface KitFit {
   refit(): void;
@@ -165,35 +166,37 @@ function registerGameNightUI() {
           : undefined;
 
       reactRoot.render(
-        <ShatteredApp
-          key={key}
-          seed={seed}
-          difficulty={difficulty}
-          heroClass={heroClass}
-          maxDepth={maxDepth}
-          bossRush={bossRush}
-          roomSlotKey={`room_${key}`}
-          autoCoop={autoCoop}
-          onSyncProgress={(summary) => {
-            const now = Date.now();
-            if (now - lastSyncAt > 4000) {
-              lastSyncAt = now;
-              sendAct('sync', summary);
+        <CrashGuard key={key}>
+          <ShatteredApp
+            key={key}
+            seed={seed}
+            difficulty={difficulty}
+            heroClass={heroClass}
+            maxDepth={maxDepth}
+            bossRush={bossRush}
+            roomSlotKey={`room_${key}`}
+            autoCoop={autoCoop}
+            onSyncProgress={(summary) => {
+              const now = Date.now();
+              if (now - lastSyncAt > 4000) {
+                lastSyncAt = now;
+                sendAct('sync', summary);
+              }
+            }}
+            onFinishRun={(summary) => {
+              sendAct('finish', summary);
+            }}
+            gameNightRoom={roomStore}
+            onRematch={() => sendAct('rematch', {})}
+            onOpenRoomResults={
+              typeof ctx?.showOver === 'function'
+                ? () => {
+                    ctx.showOver?.();
+                  }
+                : undefined
             }
-          }}
-          onFinishRun={(summary) => {
-            sendAct('finish', summary);
-          }}
-          gameNightRoom={roomStore}
-          onRematch={() => sendAct('rematch', {})}
-          onOpenRoomResults={
-            typeof ctx?.showOver === 'function'
-              ? () => {
-                  ctx.showOver?.();
-                }
-              : undefined
-          }
-        />
+          />
+        </CrashGuard>
       );
     },
     unmount() {

@@ -59,6 +59,7 @@ import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, inBounds, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
+import { hasBridgeEscape } from './bridgeSafety';
 import {
   ALCHEMY_RECIPES,
   createEnemyFromTemplate,
@@ -2075,6 +2076,33 @@ export class CoopEngine {
           return 0;
         }
 
+        // Environmental vault puzzles use the same rules in a party as in solo play.
+        if (cell.type === TileType.PushBlock) {
+          const px = nx + dx, py = ny + dy;
+          const destination = getTile(floor, px, py);
+          if (!destination || (destination.type !== TileType.Floor && destination.type !== TileType.PressurePlate) ||
+              this.getEnemyAt(px, py) || this.getHeroAt(px, py, hero.id) || floor.barrels?.some((b) => b.intact && b.x === px && b.y === py)) {
+            this.lastRejectReason = 'The stone block will not budge in that direction.';
+            return 0;
+          }
+          const onPlate = destination.type === TileType.PressurePlate;
+          cell.type = TileType.Floor;
+          destination.type = TileType.PushBlock;
+          this.addLog(`${hero.playerName} shoves the stone block.`, 'info');
+          if (onPlate) {
+            const puzzle = floor.puzzles?.find((p) => !p.solved && p.kind === 'push_block' && p.plateX === px && p.plateY === py);
+            if (puzzle) {
+              puzzle.solved = true;
+              const reward = createItemFromTemplate(this.rng.pick(['ring_evasion', 'ring_accuracy', 'ring_energy', 'wand_blast_wave', 'wand_disintegration', 'scroll_upgrade']), this.allocId(), { level: 1 });
+              floor.groundItems.push({ x: hero.x, y: hero.y, item: reward });
+              this.events.emit({ type: 'explosion', x: px, y: py, radius: 1, color: '#facc15' });
+              this.addLog('The pressure plate locks down and a hidden cache drops at your feet!', 'loot');
+            }
+          }
+          propagateNoise(floor, nx, ny, 4, this.events);
+          return 1;
+        }
+
         // 3. Locked door -> shared Iron Key
         if (cell.type === TileType.DoorLocked) {
           const keys = this.state.sharedKeys[floor.depth] ?? 0;
@@ -2120,6 +2148,36 @@ export class CoopEngine {
         hero.x = nx;
         hero.y = ny;
         hero.readyForStairs = false;
+
+        // A party can use up both crossings while members are still on the island. Let the bridge give way only
+        // when every living hero retains a route out, and never collapse it underneath another hero.
+        const previousCell = getTile(floor, ox, oy);
+        if (previousCell?.type === TileType.CollapsingBridge) {
+          const heroes = this.state.heroOrder.map((id) => this.state.heroes[id]).filter((h) => h && !h.dead);
+          const occupied = heroes.some((h) => h.x === ox && h.y === oy);
+          previousCell.type = TileType.Chasm;
+          const safe = !occupied && heroes.every((h) => hasBridgeEscape(floor, h.x, h.y));
+          if (safe) this.addLog('The bridge planks collapse behind the party!', 'danger');
+          else {
+            previousCell.type = TileType.CollapsingBridge;
+            this.addLog('The bridge creaks, but holds for the party.', 'info');
+          }
+        }
+
+        if (cell.type === TileType.LeverOff) {
+          cell.type = TileType.LeverOn;
+          const puzzle = floor.puzzles?.find((p) => !p.solved && p.kind === 'lever' && p.leverX === nx && p.leverY === ny);
+          if (puzzle) {
+            puzzle.solved = true;
+            const gate = getTile(floor, puzzle.gateX, puzzle.gateY);
+            if (gate?.type === TileType.VaultGate) {
+              gate.type = TileType.DoorOpen;
+              this.events.emit({ type: 'door_toggled', x: puzzle.gateX, y: puzzle.gateY, open: true });
+            }
+            this.addLog(`${hero.playerName} pulls a lever and a vault gate grinds open!`, 'positive');
+          }
+          propagateNoise(floor, nx, ny, 5, this.events);
+        }
 
         if (cell.type === TileType.DoorClosed) {
           cell.type = TileType.DoorOpen;

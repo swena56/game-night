@@ -73,7 +73,7 @@ export const EXTRA_HELP: readonly [string, string][] = [
   ['Click / Tap floor or minimap', 'Walk there'],
   ['1 – 4 (top row)', 'Use quickslots 1–4'],
   ['Right-drag', 'Rotate the camera'],
-  ['Shift-drag', 'Pan the camera'],
+  ['Shift-drag / Two-finger swipe', 'Pan the camera'],
   ['Scroll / Pinch', 'Zoom'],
   ['Esc', 'Close the window on top, or pause'],
 ];

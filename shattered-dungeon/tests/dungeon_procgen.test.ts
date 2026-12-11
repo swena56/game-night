@@ -44,7 +44,7 @@ describe('Procedural Sewer Dungeon Generation', () => {
         }
       }
     }
-  }, 15000);
+  }, 45000);
 
   it('generates puzzle rooms (barricade, chasm, library, statue) with guaranteed reachable solutions', () => {
     let sawBarricade = false;

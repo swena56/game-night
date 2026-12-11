@@ -388,6 +388,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const menuOpenRef = useRef(menuOpen);
   menuOpenRef.current = menuOpen;
   const prefsRef = useRef(prefs);
+  /** Bumped each time the 3D view is rebuilt after a crash, so effects that push state into it run again. */
+  const [rendererGen, setRendererGen] = useState(0);
   prefsRef.current = prefs;
   const [hpFlash, setHpFlash] = useState(false);
   const prevHpRef = useRef<number | null>(null);
@@ -1043,8 +1045,48 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
     bindSoloEngineRef.current(engine);
 
-    if (viewportRef.current) {
-      const renderer = new DungeonRenderer(viewportRef.current, engine, {
+    // Self-healing view (render crash): the renderer reports when it can't recover by itself; we then throw it
+    // away and build a fresh one on the current engine. Three rebuilds a minute is the most we try.
+    const rebuildTimes: number[] = [];
+    let rebuildTimer = 0;
+    const onRenderCrash = () => {
+      if (!active) return;
+      const now = Date.now();
+      while (rebuildTimes.length && now - rebuildTimes[0] > 60000) rebuildTimes.shift();
+      if (rebuildTimes.length >= 3) {
+        setToastMsg({ text: '⚠️ The 3D view keeps failing. Reload the page to carry on: your run is saved.', tone: 'warn' });
+        return;
+      }
+      rebuildTimes.push(now);
+      // the second rebuild in a minute also drops to Low graphics, the likeliest thing to be too much for the device
+      if (rebuildTimes.length >= 2 && prefsRef.current.gfxQuality !== 'low') setPrefs((prev) => ({ ...prev, gfxQuality: 'low' }));
+      setToastMsg({ text: '🔧 The view hit a snag. Rebuilding it…', tone: 'warn' });
+      window.clearTimeout(rebuildTimer);
+      rebuildTimer = window.setTimeout(() => {
+        if (!active) return;
+        try {
+          rendererRef.current?.dispose();
+        } catch (err) {
+          console.error('[torchworn] dispose of crashed renderer failed', err);
+        }
+        rendererRef.current = null;
+        // a stray canvas from a renderer that died half-built would sit on top of the new one
+        viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
+        try {
+          mountRenderer(engineRef.current ?? engine, rebuildTimes.length >= 2 ? 'low' : undefined);
+          setRendererGen((g) => g + 1);
+          setToastMsg({ text: '✅ View rebuilt.', tone: 'warn' });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.text === '✅ View rebuilt.' ? null : cur)), 2500);
+        } catch (err) {
+          console.error('[torchworn] renderer rebuild failed', err);
+          onRenderCrash();
+        }
+      }, 400);
+    };
+
+    const mountRenderer = (eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
+      if (!viewportRef.current) return;
+      const renderer = new DungeonRenderer(viewportRef.current, eng, {
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
@@ -1055,11 +1097,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           });
           const cell = getTile(eng.getFloor(), tx, ty);
           if (!cell?.explored) {
-            renderer.setPreviewPath([]);
+            rendererRef.current?.setPreviewPath([]);
             return;
           }
           const path = planSmartPath(eng, tx, ty);
-          renderer.setPreviewPath(path.slice(0, 18));
+          rendererRef.current?.setPreviewPath(path.slice(0, 18));
         },
         onTileClick: (tx, ty) => {
           handleTileClickRef.current(tx, ty);
@@ -1082,11 +1124,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
         },
+        onRenderRecover: (quality) => {
+          if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality }));
+          setToastMsg({ text: quality ? `🔧 View repaired; graphics set to ${quality.toUpperCase()}.` : '🔧 View repaired.', tone: 'warn' });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('🔧 View repaired') ? null : cur)), 3000);
+        },
+        onRenderCrash,
       });
       rendererRef.current = renderer;
-      renderer.setReduceMotion(prefs.reduceMotion);
-      renderer.setShapeCues(Boolean(prefs.shapeCues));
-      renderer.setCameraMode(prefs.cameraMode ?? 'classic');
+      const p = prefsRef.current;
+      renderer.setGraphicsQuality(quality ?? p.gfxQuality);
+      renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
+      renderer.setReduceMotion(p.reduceMotion);
+      renderer.setShapeCues(Boolean(p.shapeCues));
+      renderer.setCameraMode(p.cameraMode ?? 'classic');
+    };
+    mountRenderer(engine);
+    // dev hosts only: probes (headless render checks) reach the live engine and view
+    if (isDebugHost()) {
+      (window as unknown as { __spdDebug?: unknown }).__spdDebug = { engine: () => engineRef.current, renderer: () => rendererRef.current };
     }
 
     forceRefresh();
@@ -1094,6 +1150,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => {
       stopAutoWalk();
       active = false;
+      window.clearTimeout(rebuildTimer);
       bindSoloEngineRef.current = null;
       unsubscribeEngine?.();
       rendererRef.current?.dispose();
@@ -1723,7 +1780,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ambienceVolume: prefs.ambienceVolume * (prefs.masterVolume ?? 1),
       uiVolume: prefs.uiVolume * (prefs.masterVolume ?? 1),
     });
-  }, [prefs, muted]);
+  }, [prefs, muted, rendererGen]);
 
   // Delay Run Summary modal on death so the 3D hero death animation plays unobstructed
   const runStatus = engineRef.current?.state.status;
@@ -2133,7 +2190,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ro.disconnect();
       layoutObserverRef.current = null;
     };
-  }, []);
+  }, [rendererGen]);
   const hudTopRef = useRef<HTMLDivElement | null>(null);
   const setHudTopEl = useCallback((el: HTMLDivElement | null) => {
     if (hudTopRef.current && hudTopRef.current !== el) layoutObserverRef.current?.unobserve(hudTopRef.current);

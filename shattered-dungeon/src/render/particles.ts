@@ -47,8 +47,10 @@ export class ParticlePool {
           if (vAlpha <= 0.0) discard;
           // A radial falloff avoids square borders around ambient motes and embers.
           vec2 d = abs(gl_PointCoord - 0.5) * 2.0;
-          float a = 1.0 - smoothstep(0.35, 1.0, length(d));
-          gl_FragColor = vec4(vColor, a * vAlpha);
+          float radius = length(d);
+          float a = 1.0 - smoothstep(0.15, 1.0, radius);
+          float core = 1.0 - smoothstep(0.0, 0.42, radius);
+          gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.2), a * vAlpha);
         }`,
       transparent: true,
       depthWrite: false,

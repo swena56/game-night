@@ -26,6 +26,7 @@ import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
+import { hasBridgeEscape } from './bridgeSafety';
 import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
@@ -797,7 +798,8 @@ export class GameEngine {
       if (
         destCell &&
         (destCell.type === TileType.Floor || destCell.type === TileType.PressurePlate) &&
-        !this.getEnemyAt(pushX, pushY)
+        !this.getEnemyAt(pushX, pushY) &&
+        !floor.barrels?.some((b) => b.intact && b.x === pushX && b.y === pushY)
       ) {
         const landedOnPlate = destCell.type === TileType.PressurePlate;
         cell.type = TileType.Floor;
@@ -991,9 +993,17 @@ export class GameEngine {
     const fromY = hero.y;
     const prevCell = getTile(floor, fromX, fromY);
     if (prevCell?.type === TileType.CollapsingBridge) {
-      if (!floor.crackingBridges) floor.crackingBridges = [];
-      floor.crackingBridges.push({ x: fromX, y: fromY });
-      this.addLog('The wooden bridge planks crack behind you!', 'danger');
+      // A player can retreat across one bridge before entering the island. Never destroy the last route out.
+      prevCell.type = TileType.Chasm;
+      const canEscape = hasBridgeEscape(floor, nx, ny);
+      prevCell.type = TileType.CollapsingBridge;
+      if (canEscape) {
+        if (!floor.crackingBridges) floor.crackingBridges = [];
+        floor.crackingBridges.push({ x: fromX, y: fromY });
+        this.addLog('The wooden bridge planks crack behind you!', 'danger');
+      } else {
+        this.addLog('The bridge creaks, but holds under your weight.', 'info');
+      }
     }
     hero.x = nx;
     hero.y = ny;

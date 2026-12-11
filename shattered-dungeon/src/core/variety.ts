@@ -402,7 +402,7 @@ export function assignFeatures(vrng: SeededRNG, region: RegionId, rooms: RoomRec
 
 /**
  * Carve an organic cavern into the room rectangle (cellular automaton), keep the part joined to the centre, and
- * fall back to the plain rectangle when the cave comes out too small to be a room.
+ * grow undersized caves from their connected edge so small rooms do not silently become rectangles.
  */
 export function carveCavern(g: Grid, vrng: SeededRNG, r: RoomRect): void {
   const w = r.w;
@@ -453,13 +453,22 @@ export function carveCavern(g: Grid, vrng: SeededRNG, r: RoomRect): void {
     }
   }
   if (q.length < w * h * 0.45) {
-    r.feature = undefined;
-    for (let y = r.y; y < r.y + h; y++) for (let x = r.x; x < r.x + w; x++) {
-      const cell = g.tiles[idx(g, x, y)];
-      cell.type = TileType.Floor;
-      cell.roomId = r.id;
+    const target = Math.ceil(w * h * (0.52 + vrng.next() * 0.12));
+    while (q.length < target) {
+      const edge: number[] = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (keep[i]) continue;
+        if (DIRS_4.some((d) => {
+          const nx = x + d.dx, ny = y + d.dy;
+          return nx >= 0 && ny >= 0 && nx < w && ny < h && keep[ny * w + nx] === 1;
+        })) edge.push(i);
+      }
+      if (!edge.length) break;
+      const i = vrng.pick(edge);
+      keep[i] = 1;
+      q.push(i);
     }
-    return;
   }
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {

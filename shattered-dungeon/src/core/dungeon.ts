@@ -43,6 +43,8 @@ export const ALL_WANDS = [
   'wand_disintegration',
 ] as const;
 import { SeededRNG } from './rng';
+import { isPassable } from './fov';
+import { crossRoomContains } from './roomShapes';
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
@@ -572,12 +574,7 @@ function generateStandardFloor(
         const onCorner =
           (x === r.x || x === r.x + r.w - 1) && (y === r.y || y === r.y + r.h - 1);
         if (isOctagon && onCorner) continue;
-        if (
-          isCross &&
-          ((x < r.x + 1 || x >= r.x + r.w - 1) && (y < r.y + 1 || y >= r.y + r.h - 1))
-        ) {
-          continue;
-        }
+        if (isCross && !crossRoomContains(x - r.x, y - r.y, r.w, r.h)) continue;
         if (
           isTShape &&
           y >= r.y + Math.ceil(r.h * 0.45) &&
@@ -653,7 +650,8 @@ function generateStandardFloor(
     edges.push([bestA, bestB]);
   }
 
-  // Prefer short loops between nearby open rooms so kiting circuits form naturally (#2576)
+  // Join nearby rooms that are far apart along the existing network. A short edge between rooms already
+  // connected by a short route adds little choice; a larger detour makes a useful shortcut and kiting loop.
   const loopCandidates = rooms.filter((r) => !isLeafRoom(r.kind));
   const pairScores: { a: number; b: number; d: number }[] = [];
   for (let i = 0; i < loopCandidates.length; i++) {
@@ -667,13 +665,30 @@ function generateStandardFloor(
       if (d <= 15) pairScores.push({ a, b, d });
     }
   }
-  pairScores.sort((p, q) => p.d - q.d);
-  for (let l = 0; l < Math.min(3, pairScores.length); l++) {
-    edges.push([pairScores[l].a, pairScores[l].b]);
+  const treeEdgeCount = edges.length;
+  for (let l = 0; l < 3 && pairScores.length; l++) {
+    // The room graph is small. Compute all distances once per added loop, rather than searching it for every pair.
+    const n = rooms.length;
+    const distances = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 0 : Infinity));
+    for (const [a, b] of edges) {
+      const p = roomCenter(rooms[a]), q = roomCenter(rooms[b]);
+      distances[a][b] = distances[b][a] = Math.hypot(p.x - q.x, p.y - q.y);
+    }
+    for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+      distances[i][j] = Math.min(distances[i][j], distances[i][k] + distances[k][j]);
+    let bestIndex = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < pairScores.length; i++) {
+      const p = pairScores[i];
+      const score = distances[p.a][p.b] / p.d;
+      if (score > bestScore) { bestScore = score; bestIndex = i; }
+    }
+    const [best] = pairScores.splice(bestIndex, 1);
+    edges.push([best.a, best.b]);
   }
 
   // Carve winding room-avoiding corridors via weighted Dijkstra (#2576)
-  const carveCorridor = (aId: number, bId: number) => {
+  const carveCorridor = (aId: number, bId: number, loop: boolean) => {
     const ca = roomCenter(rooms[aId]);
     const cb = roomCenter(rooms[bId]);
     const total = width * height;
@@ -705,7 +720,7 @@ function generateStandardFloor(
         if (cell.roomId >= 0 && cell.roomId !== aId && cell.roomId !== bId) {
           stepCost = isLeafRoom(rooms[cell.roomId].kind) ? 90 : 22;
         } else if (cell.type === TileType.Floor && cell.roomId === -1) {
-          stepCost = 0.7; // gently prefer joining existing hallways
+          stepCost = loop ? 4 : 0.7; // loops should create an alternative, not retrace the existing hallway
         }
         const nd = distArr[cur] + stepCost;
         if (nd < distArr[ni]) {
@@ -758,8 +773,9 @@ function generateStandardFloor(
     }
   };
 
-  for (const [a, b] of edges) {
-    carveCorridor(a, b);
+  for (let i = 0; i < edges.length; i++) {
+    const [a, b] = edges[i];
+    carveCorridor(a, b, i >= treeEdgeCount);
   }
 
   // Place doors on 1-wide corridor entrances bordering rooms
@@ -1160,6 +1176,7 @@ function generateStandardFloor(
       cell.type === TileType.Floor &&
       cell.roomId >= 0 &&
       rooms[cell.roomId].kind !== 'shop' &&
+      rooms[cell.roomId].kind !== 'puzzle_vault' &&
       !(pt.x === entrance.x && pt.y === entrance.y) &&
       !(pt.x === exit.x && pt.y === exit.y)
     );
@@ -1170,11 +1187,18 @@ function generateStandardFloor(
     return rng.pick(openTiles);
   };
 
+  // Distribute discoveries across the floor instead of repeatedly hiding several items in one stack.
+  const pickGroundTile = () => {
+    const occupied = new Set(groundItems.map((g) => g.y * width + g.x));
+    const free = openTiles.filter((p) => !occupied.has(p.y * width + p.x) && tiles[p.y * width + p.x].type === TileType.Floor);
+    return free.length ? rng.pick(free) : pickOpenTile();
+  };
+
   // If there is a locked treasure room, place an Iron Key in an unlocked reachable tile!
   if (lockedRoomId !== null) {
     const hasLockedDoor = tiles.some((t) => t.type === TileType.DoorLocked);
     if (hasLockedDoor) {
-      const kPos = pickOpenTile();
+      const kPos = pickGroundTile();
       groundItems.push({
         x: kPos.x,
         y: kPos.y,
@@ -1185,30 +1209,30 @@ function generateStandardFloor(
 
   // Guarantee puzzle solutions on the same floor in unlocked reachable tiles!
   if (tiles.some((t) => t.type === TileType.Barricade)) {
-    const fPos = pickOpenTile();
+    const fPos = pickGroundTile();
     groundItems.push({ x: fPos.x, y: fPos.y, item: createItemFromTemplate('potion_liquid_flame', allocId()) });
   }
   if (rooms.some((r) => r.kind === 'chasm_vault')) {
-    const lPos = pickOpenTile();
+    const lPos = pickGroundTile();
     groundItems.push({ x: lPos.x, y: lPos.y, item: createItemFromTemplate('potion_levitation', allocId()) });
   }
 
   // A healing potion is guaranteed on the first floor (#2589 item 1)
   if (depth === 1) {
-    const hPos = pickOpenTile();
+    const hPos = pickGroundTile();
     groundItems.push({ x: hPos.x, y: hPos.y, item: createItemFromTemplate('potion_healing', allocId()) });
   }
 
   // Guaranteed classic-style regional progression loot
-  const foodPos = pickOpenTile();
+  const foodPos = pickGroundTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
 
   if (localDepth === 1 || localDepth === 2 || localDepth === 4) {
-    const upPos = pickOpenTile();
+    const upPos = pickGroundTile();
     groundItems.push({ x: upPos.x, y: upPos.y, item: createItemFromTemplate('scroll_upgrade', allocId()) });
   }
   if (localDepth === 2 || localDepth === 4) {
-    const strPos = pickOpenTile();
+    const strPos = pickGroundTile();
     groundItems.push({ x: strPos.x, y: strPos.y, item: createItemFromTemplate('potion_strength', allocId()) });
   }
 
@@ -1244,7 +1268,7 @@ function generateStandardFloor(
     'gold',
   ];
   for (let i = 0; i < miscCount; i++) {
-    const pos = pickOpenTile();
+    const pos = pickGroundTile();
     const tpl = rng.pick(miscPool);
     const qty = tpl === 'gold' ? rng.int(15, 45) : tpl === 'throwing_knife' ? 2 : 1;
     groundItems.push({ x: pos.x, y: pos.y, item: createItemFromTemplate(tpl, allocId(), { quantity: qty }) });
@@ -1252,7 +1276,7 @@ function generateStandardFloor(
 
   // Occasional ground weapon/armor scaled by region
   if (rng.chance(0.75)) {
-    const eqPos = pickOpenTile();
+    const eqPos = pickGroundTile();
     const eqPool =
       region === 'sewers'
         ? ['dagger', 'hand_axe', 'leather_armor', 'hide_wraps', 'spear']
@@ -1268,7 +1292,7 @@ function generateStandardFloor(
   }
   // Guarantee varied ring or wand discovery across early/mid floors (#2580)
   if (rng.chance(0.68)) {
-    const rwPos = pickOpenTile();
+    const rwPos = pickGroundTile();
     const rwTpl = rng.chance(0.5) ? rng.pick([...ALL_RINGS]) : rng.pick([...ALL_WANDS]);
     groundItems.push({
       x: rwPos.x,
@@ -1335,7 +1359,8 @@ function generateStandardFloor(
   const enemyCount = Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth) - (depth <= 2 ? 1 : 0) - (landing ? 2 : 0);
   const sleepChance = depth <= 2 ? 0.65 : landing ? 0.6 : 0.45;
   const quietRoomIds = new Set<number>([0]);
-  const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard').map((r) => r.id);
+  // Nests are deliberate encounters; assigning them as quiet rooms silently removed their brood and hoard.
+  const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard' && r.feature !== 'nest').map((r) => r.id);
   rng.shuffle(quietCandidates);
   for (let q = 0; q < Math.min(landing ? 3 : 2, quietCandidates.length); q++) {
     quietRoomIds.add(quietCandidates[q]);
@@ -1351,6 +1376,8 @@ function generateStandardFloor(
       if (usedCoords.has(key)) continue;
       // Don't spawn in entrance room or quiet breather rooms
       if (quietRoomIds.has(tiles[pos.y * width + pos.x].roomId)) continue;
+      // Leave room for the themed brood instead of filling the nest with unrelated wandering monsters.
+      if (rooms[tiles[pos.y * width + pos.x].roomId]?.feature === 'nest') continue;
       usedCoords.add(key);
       const kind = rng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
@@ -1459,8 +1486,9 @@ function generateStandardFloor(
   };
 
   const qCfg = questConfigs[depth];
-  if (qCfg && openTiles.length > 0) {
-    const npcPos = pickOpenTile();
+  const npcSpots = openTiles.filter((p) => !usedCoords.has(`${p.x},${p.y}`));
+  if (qCfg && npcSpots.length > 0) {
+    const npcPos = rng.pick(npcSpots);
     if (!usedCoords.has(`${npcPos.x},${npcPos.y}`)) {
       usedCoords.add(`${npcPos.x},${npcPos.y}`);
       const qid = allocId();
@@ -1481,8 +1509,9 @@ function generateStandardFloor(
       const kind = quest.kind;
       if (kind === 'fetch') {
         // the keepsake lies in a room away from the giver
-        const far = openTiles.filter((t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 10);
-        const pos = far.length ? rng.pick(far) : pickOpenTile();
+        const occupied = new Set(groundItems.map((g) => g.y * width + g.x));
+        const far = openTiles.filter((t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 10 && !occupied.has(t.y * width + t.x));
+        const pos = far.length ? rng.pick(far) : pickGroundTile();
         const keepsake = createItemFromTemplate('quest_keepsake', allocId(), { identified: true });
         keepsake.name = (qCfg.fetchName ?? 'Lost Keepsake').replace(/^the /, '').replace(/^./, (c) => c.toUpperCase());
         keepsake.description = `${qCfg.npcName} is looking for this. Bring it back to them.`;
@@ -1525,7 +1554,7 @@ function generateStandardFloor(
 
   // Spawn Hidden Lore Page on floors 1..3 of each region (#2569)
   if (localDepth <= 3 && openTiles.length > 0) {
-    const lpPos = pickOpenTile();
+    const lpPos = pickGroundTile();
     const loreId = `${region}_${localDepth}`;
     const pageItem = createItemFromTemplate('lore_page', allocId(), { identified: true });
     pageItem.loreId = loreId;
@@ -1584,16 +1613,16 @@ function generateStandardFloor(
           tiles[i].type = TileType.Water;
         }
       }
-      const fp = pickOpenTile();
+      const fp = pickGroundTile();
       groundItems.push({
         x: fp.x,
         y: fp.y,
         item: createItemFromTemplate(rng.pick(['wand_frost', 'wand_lightning', 'potion_frost']), allocId(), { level: 1 }),
       });
     } else if (modifier === 'darkness') {
-      const mp = pickOpenTile();
+      const mp = pickGroundTile();
       groundItems.push({ x: mp.x, y: mp.y, item: createItemFromTemplate('scroll_magic_mapping', allocId()) });
-      const rp = pickOpenTile();
+      const rp = pickGroundTile();
       groundItems.push({
         x: rp.x,
         y: rp.y,
@@ -1605,13 +1634,14 @@ function generateStandardFloor(
         const sp = pickOpenTile();
         if (usedCoords.has(`${sp.x},${sp.y}`)) continue;
         if (quietRoomIds.has(tiles[sp.y * width + sp.x].roomId)) continue;
+        if (rooms[tiles[sp.y * width + sp.x].roomId]?.feature === 'nest') continue;
         usedCoords.add(`${sp.x},${sp.y}`);
         const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), sp.x, sp.y, difficulty);
         if (e.kind === 'burning_fist') makeStrayFist(e);
         e.aiState = 'wandering';
         enemies.push(e);
       }
-      const spLoot = pickOpenTile();
+      const spLoot = pickGroundTile();
       groundItems.push({
         x: spLoot.x,
         y: spLoot.y,
@@ -1619,7 +1649,7 @@ function generateStandardFloor(
       });
     } else if (modifier === 'treasure') {
       for (let g = 0; g < 3; g++) {
-        const gp = pickOpenTile();
+        const gp = pickGroundTile();
         groundItems.push({ x: gp.x, y: gp.y, item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(40, 85) }) });
       }
       const cp = pickOpenTile();
@@ -1639,13 +1669,14 @@ function generateStandardFloor(
       for (let h = 0; h < 2; h++) {
         const hp = pickOpenTile();
         if (usedCoords.has(`${hp.x},${hp.y}`)) continue;
+        if (rooms[tiles[hp.y * width + hp.x].roomId]?.feature === 'nest') continue;
         usedCoords.add(`${hp.x},${hp.y}`);
         const e = createEnemyFromTemplate(rng.weightedPick(table), allocId(), hp.x, hp.y, difficulty);
         if (e.kind === 'burning_fist') makeStrayFist(e);
         applyEliteAffix(e, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
         enemies.push(e);
       }
-      const ep = pickOpenTile();
+      const ep = pickGroundTile();
       const gear = createItemFromTemplate(rng.pick(['sword', 'dirk', 'hand_axe', 'longsword', 'mace']), allocId(), { level: 1 });
       gear.enchant = rng.pick(['blazing', 'chilling', 'venomous', 'shocking', 'vampiric']);
       groundItems.push({ x: ep.x, y: ep.y, item: gear });
@@ -1727,30 +1758,55 @@ function generateStandardFloor(
         rewardItem: rollChampionReward(depth, (arr) => rng.pick(arr), allocId()),
       });
     } else if (r.kind === 'puzzle_vault') {
-      const pKind = rng.pick(['lever', 'push_block', 'bridge'] as const);
-      const gateX = c.x;
-      const gateY = Math.max(r.y, c.y - 1);
+      let pKind: 'lever' | 'push_block' | 'bridge' = rng.pick(['lever', 'push_block', 'bridge'] as const);
       const rewardX = c.x;
       const rewardY = Math.max(r.y, c.y - 2);
+      let leverGate: { x: number; y: number; lever: { x: number; y: number } } | undefined;
       if (pKind === 'lever') {
-        // Place a Lever on one side of the room and a VaultGate guarding a Pedestal on the opposite corner
-        const leverPos = pickOpenTile();
-        setTile(tiles, width, leverPos.x, leverPos.y, TileType.LeverOff, tiles[leverPos.y * width + leverPos.x].roomId);
-        // Find entrance door to this room and convert it to VaultGate
-        let gx = -1;
-        let gy = -1;
+        // Only use an actual entrance whose closure isolates the reward, and put the lever on the accessible side.
+        // A room can have more than one opening, and an arbitrary nearby door may belong to another room.
+        const occupied = new Set<number>([
+          ...groundItems.map((p) => p.y * width + p.x), ...enemies.map((p) => p.y * width + p.x),
+          ...chests.map((p) => p.y * width + p.x), ...shrines.map((p) => p.y * width + p.x),
+          ...barrels.map((p) => p.y * width + p.x),
+          ...(questNpc ? [questNpc.y * width + questNpc.x] : []),
+        ]);
+        const obstacles = new Set<number>();
+        for (let i = 0; i < tiles.length; i++) {
+          if (tiles[i].type === TileType.Lava || tiles[i].type === TileType.SealedDoor || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.PushBlock) obstacles.add(i);
+        }
+        const initiallyReachable = collectReachable(tiles, width, height, entrance.x, entrance.y, false, obstacles);
+        const canReachReward = initiallyReachable.some((p) => p.x === c.x && p.y === c.y);
+        const candidates: { x: number; y: number }[] = [];
         for (let y = r.y - 1; y <= r.y + r.h; y++) {
           for (let x = r.x - 1; x <= r.x + r.w; x++) {
-            if (x >= 0 && y >= 0 && x < width && y < height) {
-              const t = tiles[y * width + x].type;
-              if (t === TileType.DoorClosed || t === TileType.DoorOpen) {
-                gx = x;
-                gy = y;
-                setTile(tiles, width, x, y, TileType.VaultGate, r.id);
-              }
-            }
+            if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1 || (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) continue;
+            const cell = tiles[y * width + x];
+            if (cell.roomId !== -1 || (cell.type !== TileType.Floor && cell.type !== TileType.DoorClosed && cell.type !== TileType.DoorOpen)) continue;
+            if (occupied.has(y * width + x)) continue;
+            if (!DIRS_4.some((d) => tiles[(y + d.dy) * width + x + d.dx].roomId === r.id)) continue;
+            candidates.push({ x, y });
           }
         }
+        rng.shuffle(candidates);
+        for (const gate of candidates) {
+          if (!canReachReward) break;
+          const blocked = new Set([...obstacles, gate.y * width + gate.x]);
+          const accessible = collectReachable(tiles, width, height, entrance.x, entrance.y, false, blocked);
+          if (accessible.some((p) => p.x === c.x && p.y === c.y)) continue;
+          const spots = accessible.filter((p) => {
+            const i = p.y * width + p.x;
+            const room = rooms[tiles[i].roomId];
+            return tiles[i].type === TileType.Floor && !!room && (room.kind === 'standard' || room.kind === 'entrance' || room.kind === 'exit') && !occupied.has(i);
+          });
+          if (spots.length) { leverGate = { ...gate, lever: rng.pick(spots) }; break; }
+        }
+        if (!leverGate) pKind = 'push_block';
+      }
+      if (pKind === 'lever' && leverGate) {
+        const { x: gx, y: gy, lever: leverPos } = leverGate;
+        setTile(tiles, width, leverPos.x, leverPos.y, TileType.LeverOff, tiles[leverPos.y * width + leverPos.x].roomId);
+        setTile(tiles, width, gx, gy, TileType.VaultGate, -1);
         setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
         chests.push({
           id: allocId(),
@@ -1763,8 +1819,7 @@ function generateStandardFloor(
             createItemFromTemplate('gold', allocId(), { quantity: rng.int(50, 100) }),
           ],
         });
-        if (gx >= 0) {
-          puzzles.push({
+        puzzles.push({
             id: allocId(),
             roomId: r.id,
             kind: 'lever',
@@ -1773,50 +1828,83 @@ function generateStandardFloor(
             gateY: gy,
             leverX: leverPos.x,
             leverY: leverPos.y,
-          });
-        }
+        });
       } else if (pKind === 'push_block') {
         const blockX = Math.max(r.x + 1, c.x - 1);
         const blockY = c.y;
         const plateX = Math.min(r.x + r.w - 2, c.x + 1);
         const plateY = c.y;
+        const original = [tiles[blockY * width + blockX].type, tiles[c.y * width + c.x].type, tiles[plateY * width + plateX].type];
         setTile(tiles, width, blockX, blockY, TileType.PushBlock, r.id);
+        // A block can only be pushed onto plain floor or the plate, not water left by a flooded modifier.
+        setTile(tiles, width, c.x, c.y, TileType.Floor, r.id);
         setTile(tiles, width, plateX, plateY, TileType.PressurePlate, r.id);
-        puzzles.push({
-          id: allocId(),
-          roomId: r.id,
-          kind: 'push_block',
-          solved: false,
-          gateX: rewardX,
-          gateY: rewardY,
-          plateX,
-          plateY,
-        });
-      } else {
-        // Collapsing Bridge across a small chasm strip to a guaranteed Pedestal reward
-        const midY = c.y;
-        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
-          if (x === c.x) {
-            setTile(tiles, width, x, midY, TileType.CollapsingBridge, r.id);
-          } else if (x === c.x - 1 || x === c.x + 1) {
-            setTile(tiles, width, x, midY, TileType.Chasm, r.id);
+        const blocked = new Set<number>();
+        for (let i = 0; i < tiles.length; i++) {
+          if (tiles[i].type === TileType.Lava || tiles[i].type === TileType.SealedDoor || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.PushBlock) blocked.add(i);
+        }
+        const reach = collectReachable(tiles, width, height, entrance.x, entrance.y, false, blocked);
+        if (!reach.some((p) => p.x === blockX - 1 && p.y === blockY)) {
+          setTile(tiles, width, blockX, blockY, original[0], r.id);
+          setTile(tiles, width, c.x, c.y, original[1], r.id);
+          setTile(tiles, width, plateX, plateY, original[2], r.id);
+          pKind = 'bridge';
+        } else {
+          puzzles.push({ id: allocId(), roomId: r.id, kind: 'push_block', solved: false, gateX: rewardX, gateY: rewardY, plateX, plateY });
+        }
+      }
+      if (pKind === 'bridge') {
+        // An island with two one-use bridges: crossing one to the reward leaves the other as a safe way out.
+        // Both outside landings must already be reachable without crossing either bridge or another optional puzzle.
+        const ring: { x: number; y: number; old: TileType }[] = [];
+        const occupied = new Set<number>([
+          ...groundItems.map((p) => p.y * width + p.x), ...enemies.map((p) => p.y * width + p.x),
+          ...chests.map((p) => p.y * width + p.x), ...shrines.map((p) => p.y * width + p.x),
+          ...barrels.map((p) => p.y * width + p.x), ...(questNpc ? [questNpc.y * width + questNpc.x] : []),
+          ...(variety.explorer ? [variety.explorer.y * width + variety.explorer.x] : []),
+        ]);
+        let suitable = true;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const x = c.x + dx, y = c.y + dy, cell = tiles[y * width + x];
+          if (!cell || cell.roomId !== r.id || occupied.has(y * width + x) ||
+              ![TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass].includes(cell.type)) suitable = false;
+          if (cell && (dx !== 0 || dy !== 0)) ring.push({ x, y, old: cell.type });
+        }
+        let crossing: { x: number; y: number }[] | undefined;
+        if (suitable) {
+          for (const p of ring) setTile(tiles, width, p.x, p.y, TileType.Chasm, r.id);
+          const blocked = new Set<number>();
+          for (let i = 0; i < tiles.length; i++) {
+            if (tiles[i].type === TileType.Lava || tiles[i].type === TileType.SealedDoor || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.PushBlock) blocked.add(i);
+          }
+          const reach = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, false, blocked).map((p) => p.y * width + p.x));
+          for (const [dx, dy] of rng.shuffle([[0, 1], [1, 0]] as [number, number][])) {
+            const a = { x: c.x + dx, y: c.y + dy }, b = { x: c.x - dx, y: c.y - dy };
+            const landingA = (c.y + 2 * dy) * width + c.x + 2 * dx;
+            const landingB = (c.y - 2 * dy) * width + c.x - 2 * dx;
+            if (reach.has(landingA) && reach.has(landingB)) { crossing = [a, b]; break; }
           }
         }
-        const pedY = Math.min(r.y + r.h - 1, midY + 1);
-        setTile(tiles, width, c.x, pedY, TileType.Pedestal, r.id);
-        groundItems.push({
-          x: c.x,
-          y: pedY,
-          item: createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade']), allocId(), { level: 1 }),
-        });
-        puzzles.push({
-          id: allocId(),
-          roomId: r.id,
-          kind: 'bridge',
-          solved: false,
-          gateX,
-          gateY,
-        });
+        if (crossing) {
+          for (const p of crossing) setTile(tiles, width, p.x, p.y, TileType.CollapsingBridge, r.id);
+          setTile(tiles, width, c.x, c.y, TileType.Pedestal, r.id);
+          groundItems.push({ x: c.x, y: c.y, item: createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade']), allocId(), { level: 1 }) });
+          puzzles.push({ id: allocId(), roomId: r.id, kind: 'bridge', solved: false, gateX: c.x, gateY: c.y });
+        } else {
+          // If no safe island fits, preserve the room and offer an ordinary cache instead of an empty vault.
+          if (suitable) for (const p of ring) setTile(tiles, width, p.x, p.y, p.old, r.id);
+          const reach = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
+          const spots = reach.filter((p) => {
+            const i = p.y * width + p.x;
+            return tiles[i].roomId === r.id && tiles[i].type === TileType.Floor && !occupied.has(i);
+          });
+          if (spots.length) {
+            const at = rng.pick(spots);
+            chests.push({ id: allocId(), x: at.x, y: at.y, opened: false, locked: false,
+              items: [createItemFromTemplate(rng.pick([...ALL_RINGS, ...ALL_WANDS, 'scroll_upgrade']), allocId(), { level: 1 })] });
+          }
+          r.kind = 'standard';
+        }
       }
     }
   }
@@ -2098,6 +2186,19 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
     return { valid: false, reason: 'Exit stairs unreachable from entrance without keys' };
   }
 
+  // A regular descent must not require walking through lava or accepting an optional challenge.
+  // Check the finished floor: decorations and puzzles can change the route after corridors are carved.
+  const unsafe = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i].type === TileType.Lava || tiles[i].type === TileType.SealedDoor || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.PushBlock) unsafe.add(i);
+  }
+  if (unsafe.size) {
+    const safe = collectReachable(tiles, width, height, entrance.x, entrance.y, false, unsafe);
+    if (!safe.some((p) => p.x === exit.x && p.y === exit.y)) {
+      return { valid: false, reason: 'Exit requires lava or an optional puzzle' };
+    }
+  }
+
   const hasLockedDoor = tiles.some((t) => t.type === TileType.DoorLocked);
   if (hasLockedDoor) {
     const keyReachable = floor.groundItems.some(
@@ -2119,13 +2220,40 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
 
   // Phase 4: everything a hero can interact with must be reachable (secret doors count as found)
   {
-    const all = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, true).map((p) => p.y * width + p.x));
+    const obstacles = new Set<number>();
+    for (let i = 0; i < tiles.length; i++) {
+      if (tiles[i].type === TileType.PushBlock || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.SealedDoor) obstacles.add(i);
+    }
+    const all = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, true, obstacles).map((p) => p.y * width + p.x));
+    const optional = new Set<RoomRect['kind']>(['barricade_vault', 'chasm_vault', 'cursed_vault', 'timed_arena', 'elite_sanctum', 'puzzle_vault', 'treasure']);
+    for (const room of floor.rooms) {
+      if (optional.has(room.kind)) continue;
+      let total = 0, reached = 0;
+      for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) {
+        const i = y * width + x, tile = tiles[i];
+        if (tile.roomId !== room.id || !isPassable(tile.type) || tile.type === TileType.Water || tile.type === TileType.Lava) continue;
+        total++;
+        if (all.has(i)) reached++;
+      }
+      if (!total || reached / total <= 0.85) return { valid: false, reason: `Room ${room.id} is mostly inaccessible` };
+    }
     for (const s of floor.sconces ?? []) {
       if (!all.has(s.fy * width + s.fx)) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
     }
     if (floor.explorer && !all.has(floor.explorer.y * width + floor.explorer.x)) return { valid: false, reason: 'Explorer unreachable' };
     for (const r of floor.rituals ?? []) {
       if (!all.has(r.y * width + r.x)) return { valid: false, reason: 'Ritual altar unreachable' };
+    }
+    // Furnishings and puzzles are added after actors and loot; do not leave ordinary content stranded by them.
+    for (const item of floor.groundItems) {
+      const i = item.y * width + item.x;
+      const room = floor.rooms[tiles[i].roomId];
+      if ((!room || !optional.has(room.kind)) && !all.has(i)) return { valid: false, reason: `Item at ${item.x},${item.y} unreachable` };
+    }
+    for (const enemy of floor.enemies) {
+      const i = enemy.y * width + enemy.x;
+      const room = floor.rooms[tiles[i].roomId];
+      if ((!room || !optional.has(room.kind)) && !all.has(i)) return { valid: false, reason: `Enemy at ${enemy.x},${enemy.y} unreachable` };
     }
     for (const c of floor.chests) {
       const rid = tiles[c.y * width + c.x].roomId;

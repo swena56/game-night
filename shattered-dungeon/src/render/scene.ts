@@ -12,6 +12,7 @@ import { weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
+import { twoFingerDelta } from './touchGesture';
 import { BevelBox } from './modelKit';
 import { sigilDecal, tileMark } from './decals';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, STALL_TOP } from './npcModels';
@@ -172,6 +173,11 @@ export interface RendererCallbacks {
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
   onContextLost?: () => void;
   onContextRestored?: () => void;
+  /** Frames kept failing and the renderer rebuilt its scene in place; `quality` is set when it also lowered graphics. */
+  onRenderRecover?: (quality?: 'low' | 'medium' | 'high') => void;
+  /** The renderer can't recover on its own (frames still failing after a rebuild, or the GPU never gave the
+   * context back): it has stopped drawing and the host should dispose it and build a fresh one. */
+  onRenderCrash?: (err: unknown) => void;
   /** A one-shot environmental sound from a place in view (a drip landing): stereo pan and 0..1 loudness by distance. */
   onAmbientCue?: (kind: 'drip', pan: number, vol: number) => void;
   /** What the hero can hear around them, a few times a second: torch crackle, water, the room's purpose. */
@@ -364,8 +370,10 @@ export class DungeonRenderer {
   private dragStart = { x: 0, y: 0 };
   private dragMoved = false;
   private activeTouches = new Map<number, { x: number; y: number }>();
-  private pinchDist = 0;
   private wasPinching = false;
+  /** Midpoint drift of the current two-finger gesture; it only pans (and stops following the hero) past a threshold. */
+  private pinchDrift = { x: 0, y: 0 };
+  private pinchPanning = false;
   private gfxQuality: 'low' | 'medium' | 'high' = 'high';
 
   // Animations & FX
@@ -596,7 +604,7 @@ export class DungeonRenderer {
     this.syncEntities(true);
     this.recenter(true);
 
-    this.unsub = this.engine.events.subscribe((ev) => this.handleSimEvent(ev));
+    this.unsub = this.engine.events.subscribe(this.onSimEvent);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -643,7 +651,7 @@ export class DungeonRenderer {
     this.rebuildFloor();
     this.syncEntities(true);
     this.recenter(true);
-    this.unsub = this.engine.events.subscribe((ev) => this.handleSimEvent(ev));
+    this.unsub = this.engine.events.subscribe(this.onSimEvent);
   }
 
   /**
@@ -981,6 +989,15 @@ export class DungeonRenderer {
   public setZoom(frustum: number): void {
     this.frustumSize = Math.max(2.8, Math.min(24, frustum));
     this.handleResize();
+  }
+
+  private panBy(dx: number, dy: number): void {
+    const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, this.renderer.domElement.clientHeight);
+    const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    this.panOffset.addScaledVector(right, -dx * scale);
+    this.panOffset.addScaledVector(forward, dy * scale * 1.4);
+    this.followHero = false;
   }
 
   public recenter(instant = false): void {
@@ -1478,8 +1495,8 @@ export class DungeonRenderer {
         }
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.activeTouches.size === 2) {
-          const pts = [...this.activeTouches.values()];
-          this.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          this.pinchDrift = { x: 0, y: 0 };
+          this.pinchPanning = false;
           this.wasPinching = true;
           this.dragMoved = true;
           return;
@@ -1500,14 +1517,22 @@ export class DungeonRenderer {
     dom.addEventListener('pointermove', (e) => {
       this.poke();
       if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
+        const before = [...this.activeTouches.values()];
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.activeTouches.size === 2) {
-          const pts = [...this.activeTouches.values()];
-          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-          if (this.pinchDist > 4 && dist > 4) {
-            this.setZoom(this.frustumSize * (this.pinchDist / dist));
+          const after = [...this.activeTouches.values()];
+          const gesture = twoFingerDelta([before[0], before[1]], [after[0], after[1]]);
+          // A pure pinch wobbles the midpoint a little; keep following the hero until the fingers travel together.
+          if (this.pinchPanning) this.panBy(gesture.dx, gesture.dy);
+          else {
+            this.pinchDrift.x += gesture.dx;
+            this.pinchDrift.y += gesture.dy;
+            if (Math.hypot(this.pinchDrift.x, this.pinchDrift.y) > 14) {
+              this.pinchPanning = true;
+              this.panBy(this.pinchDrift.x, this.pinchDrift.y);
+            }
           }
-          this.pinchDist = dist;
+          if (gesture.zoomFactor !== 1) this.setZoom(this.frustumSize * gesture.zoomFactor);
           this.wasPinching = true;
           this.dragMoved = true;
           return;
@@ -1523,11 +1548,7 @@ export class DungeonRenderer {
         return;
       }
       if (this.dragging === 'pan') {
-        const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, dom.clientHeight);
-        const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-        const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-        this.panOffset.addScaledVector(right, -dx * scale);
-        this.panOffset.addScaledVector(forward, dy * scale * 1.4);
+        this.panBy(dx, dy);
         this.dragStart = { x: e.clientX, y: e.clientY };
         return;
       }
@@ -1541,7 +1562,6 @@ export class DungeonRenderer {
       this.poke();
       if (e.pointerType === 'touch') {
         this.activeTouches.delete(e.pointerId);
-        if (this.activeTouches.size < 2) this.pinchDist = 0;
         if (this.wasPinching) {
           if (this.activeTouches.size === 0) this.wasPinching = false;
           this.dragging = 'none';
@@ -1559,7 +1579,6 @@ export class DungeonRenderer {
 
     dom.addEventListener('pointercancel', (e) => {
       this.activeTouches.delete(e.pointerId);
-      if (this.activeTouches.size < 2) this.pinchDist = 0;
       if (this.activeTouches.size === 0) this.wasPinching = false;
     });
 
@@ -1938,7 +1957,14 @@ export class DungeonRenderer {
         const lab = statusLabel(ev.kind);
         if (!lab) break;
         const near = this.floaters.some((f) => f.text === lab.text && f.age < 0.6 && Math.abs(f.worldX - ev.x) < 0.5 && Math.abs(f.worldZ - ev.y) < 0.5);
-        if (!near) this.addFloater(lab.text, lab.color, ev.x, 1.25, ev.y, 0.72);
+        if (!near) {
+          this.addFloater(lab.text, lab.color, ev.x, 1.25, ev.y, 0.72);
+          if (!this.reduceMotion) {
+            const color = new THREE.Color(lab.color).getHex();
+            this.wisps(ev.x, ev.y, color, this.gfxQuality === 'low' ? 3 : 6, 0.8);
+            this.glowPulse(ev.x, 0.35, ev.y, color, 0.25);
+          }
+        }
         break;
       }
       case 'boss_telegraph':
@@ -4681,13 +4707,26 @@ export class DungeonRenderer {
   private static readonly IDLE_FPS = 20;
 
   public contextLost = false;
+  private contextLostTimer = 0;
   private onContextLost = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
     this.callbacks.onContextLost?.();
+    this.armContextWatch();
   };
+  /** The GPU usually hands the context back in a moment; if it hasn't after a few visible seconds, give up on this
+   * canvas and let the host build a new renderer (a hidden tab waits: browsers restore on return). */
+  private armContextWatch(): void {
+    window.clearTimeout(this.contextLostTimer);
+    this.contextLostTimer = window.setTimeout(() => {
+      if (!this.contextLost || this.crashed) return;
+      if (typeof document !== 'undefined' && document.hidden) return this.armContextWatch();
+      this.giveUp(new Error('WebGL context was lost and not restored'));
+    }, 5000);
+  }
   private onContextRestored = (): void => {
     this.contextLost = false;
+    window.clearTimeout(this.contextLostTimer);
     // re-upload everything: canvas textures, then the floor and props from the engine state
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -4771,8 +4810,71 @@ export class DungeonRenderer {
     return false;
   }
 
+  /** Self-healing (render crash): a frame or a sim event that throws must not kill the view (the loop would
+   * throw every frame) nor the engine (EventBus listeners run inside engine actions). */
+  public crashed = false;
+  private frameErrorTimes: number[] = [];
+  private recoverySteps = 0;
+  private lastFrameErrorAt = 0;
+  private onSimEvent = (ev: SimEvent): void => {
+    if (this.crashed) return;
+    try {
+      this.handleSimEvent(ev);
+    } catch (err) {
+      this.onFrameError(err);
+    }
+  };
+  private onFrameError(err: unknown): void {
+    const t = performance.now();
+    this.lastFrameErrorAt = t;
+    this.frameErrorTimes = this.frameErrorTimes.filter((x) => t - x < 4000);
+    this.frameErrorTimes.push(t);
+    if (this.frameErrorTimes.length === 1) console.error('[torchworn] render error', err);
+    // one bad frame (a half-built mesh, a stale id) is usually gone by the next: only act on a streak
+    if (this.frameErrorTimes.length < 3) return;
+    this.frameErrorTimes = [];
+    this.recoverySteps++;
+    if (this.recoverySteps === 1) {
+      // step 1: rebuild the scene from the engine state in place, and drop High's post-processing
+      try {
+        const lowered = this.gfxQuality === 'high' ? 'medium' : undefined;
+        if (lowered) this.setGraphicsQuality(lowered);
+        this.resetProps();
+        this.builtDepth = -1;
+        this.rebuildFloor();
+        this.syncEntities(true);
+        this.recenter(true);
+        this.poke();
+        this.callbacks.onRenderRecover?.(lowered);
+        return;
+      } catch (e2) {
+        console.error('[torchworn] in-place rebuild failed', e2);
+      }
+    }
+    this.giveUp(err);
+  }
+  /** Stop drawing and ask the host for a brand-new renderer. */
+  private giveUp(err: unknown): void {
+    if (this.crashed) return;
+    this.crashed = true;
+    console.error('[torchworn] renderer gave up; host will rebuild it', err);
+    this.callbacks.onRenderCrash?.(err);
+  }
+
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
+    if (this.crashed) return;
+    try {
+      this.frame(now);
+    } catch (err) {
+      this.onFrameError(err);
+      return;
+    }
+    // a clean half-minute forgives earlier trouble
+    if (this.recoverySteps && now - this.lastFrameErrorAt > 30000) this.recoverySteps = 0;
+  };
+
+  private frame(now: number): void {
     // Render on demand (#2588 item 3): nothing drawn while the tab is hidden; ~20 fps when idle
     if ((typeof document !== 'undefined' && document.hidden) || this.contextLost) return;
     const busy = this.isBusy(now);
@@ -5651,10 +5753,12 @@ export class DungeonRenderer {
     } else if (this.callbacks.onFloatersUpdate && this.floaters.length === 0) {
       this.callbacks.onFloatersUpdate([]);
     }
-  };
+  }
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.contextLostTimer);
+    this.crashed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.resetProps();

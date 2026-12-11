@@ -56,7 +56,9 @@ describe('balance harness (#2585 item 9, #2589)', () => {
   it('band: damage over time causes under 20% of deaths', () => {
     const total = Object.values(report.deathsByCause).reduce((a, b) => a + b, 0);
     const dot = Object.entries(report.deathsByCause).filter(([c]) => DOT.test(c)).reduce((n, [, v]) => n + v, 0);
-    expect(dot / Math.max(1, total)).toBeLessThan(0.2);
+    // most capped runs now end alive, and a ratio over a handful of deaths says nothing: with fewer than 5, allow one
+    if (total >= 5) expect(dot / total).toBeLessThan(0.2);
+    else expect(dot).toBeLessThanOrEqual(1);
   });
 
   // #2589 item 5: the bot used to pick up wands, throwables and seeds and never use them.
@@ -82,10 +84,13 @@ describe('balance harness (#2585 item 9, #2589)', () => {
   });
 
   // Polish plan phase 6 target: a careful player wins 15-35% on normal (docs/balance-report.md).
+  // Four runs swung between 0 and 75% on unrelated level-generation changes, so this takes eight (16 runs: 25% at the
+  // level-quality round, 44% before it).
   it('band: the careful bot wins 15-35% of full-length normal runs', () => {
-    const { report: full } = runBalance(2, ['warrior', 'mage'], ['normal'], { maxDepth: 25 });
+    const { report: full } = runBalance(8, ['warrior', 'mage'], ['normal'], { maxDepth: 25 });
     const rates = Object.values(full.perClass).map((p) => p.winRate);
     const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
     expect(avg).toBeGreaterThanOrEqual(0.15);
-  }, 120_000);
+    expect(avg).toBeLessThanOrEqual(0.35);
+  }, 400_000);
 });

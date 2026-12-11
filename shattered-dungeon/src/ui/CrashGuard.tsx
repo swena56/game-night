@@ -1,0 +1,77 @@
+import React from 'react';
+
+/**
+ * Self-healing shell (render crash): if anything under it throws while rendering, remount it after a moment
+ * instead of leaving a blank box. The run is restored from its save slot on remount. Two automatic tries a
+ * minute; after that it shows a button.
+ */
+interface Props {
+  children: React.ReactNode;
+}
+interface State {
+  error: unknown;
+  generation: number;
+}
+
+export class CrashGuard extends React.Component<Props, State> {
+  state: State = { error: null, generation: 0 };
+  private tries: number[] = [];
+  private timer = 0;
+
+  static getDerivedStateFromError(error: unknown): Partial<State> {
+    return { error };
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo): void {
+    console.error('[torchworn] UI crashed; recovering', error, info.componentStack);
+    const now = Date.now();
+    this.tries = this.tries.filter((t) => now - t < 60000);
+    if (this.tries.length >= 2) return;
+    this.tries.push(now);
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.retry(), 900);
+  }
+
+  componentWillUnmount(): void {
+    window.clearTimeout(this.timer);
+  }
+
+  private retry = (): void => {
+    this.setState((s) => ({ error: null, generation: s.generation + 1 }));
+  };
+
+  render(): React.ReactNode {
+    if (this.state.error) {
+      const auto = this.tries.length < 2 || Date.now() - this.tries[this.tries.length - 1] < 900;
+      return (
+        <div
+          className="spd-crash"
+          role="alert"
+          style={{
+            display: 'grid',
+            placeItems: 'center',
+            height: '100%',
+            minHeight: 260,
+            color: '#e8dcc4',
+            background: '#14110d',
+            textAlign: 'center',
+            padding: 16,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 28 }}>🔧</div>
+            <div style={{ margin: '8px 0 12px' }}>
+              {auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error. Your run is saved.'}
+            </div>
+            {!auto && (
+              <button type="button" onClick={this.retry} style={{ minHeight: 44, padding: '0 18px', fontSize: 16 }}>
+                Try again
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    return <React.Fragment key={this.state.generation}>{this.props.children}</React.Fragment>;
+  }
+}

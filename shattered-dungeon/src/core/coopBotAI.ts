@@ -474,8 +474,12 @@ function findDelveInteraction(
   hero: CoopHero,
   blacklist: Set<string>,
   claimed: Set<string>,
-  maxDist: number
+  maxDist: number,
+  /** The interaction the bot is already walking to: it keeps it over a longer reach, so a sconce whose route leads
+   *  away first (it sits behind a wall) doesn't drop out of range one step later and flip the bot back and forth. */
+  current?: { x?: number; y?: number } | null
 ): { x: number; y: number; standX: number; standY: number; key: string; label: string } | null {
+  const reach = (x: number, y: number) => (current && current.x === x && current.y === y ? maxDist + 14 : maxDist);
   let best: { x: number; y: number; standX: number; standY: number; key: string; label: string; d: number } | null = null;
   for (const s of floor.sconces ?? []) {
     if (s.lit) continue;
@@ -483,7 +487,7 @@ function findDelveInteraction(
     if (blacklist.has(key) || claimed.has(key)) continue;
     if (!getTile(floor, s.fx, s.fy)?.explored) continue;
     const d = chebyshev(hero.x, hero.y, s.fx, s.fy);
-    if (d > maxDist) continue;
+    if (d > reach(s.x, s.y)) continue;
     if (!best || d < best.d) best = { x: s.x, y: s.y, standX: s.fx, standY: s.fy, key, label: 'Relight sconce', d };
   }
   const ex = floor.explorer;
@@ -492,7 +496,7 @@ function findDelveInteraction(
     const key = `explorer:${ex.x},${ex.y}`;
     if (!blacklist.has(key) && !claimed.has(key)) {
       const d = chebyshev(hero.x, hero.y, ex.x, ex.y);
-      if (d <= maxDist) {
+      if (d <= reach(ex.x, ex.y)) {
         // stand on any open neighbour; the one nearest the bot
         let stand: { x: number; y: number } | null = null;
         for (const dir of DIRS_8) {
@@ -2297,7 +2301,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
 
   // 10c2. Phase 4 clues a person could see: relight a cold sconce in view-range, help the explorer with spare food
   if (state.turnMode === 'exploration' && !following) {
-    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? Math.min(6, lootRange) : 9);
+    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? Math.min(6, lootRange) : 9,
+      bs.objective?.kind === 'interact' ? bs.objective : null);
     if (interact) {
       const { x, y, standX, standY, key, label } = interact;
       if (hero.x === standX && hero.y === standY) {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ShatteredApp } from './ui/App';
+import { CrashGuard } from './ui/CrashGuard';
 import { isDebugHost } from './ui/debugHost';
 import type { HeroClass } from './core/types';
 
@@ -37,12 +38,14 @@ if (rootEl) {
   // dev: `?testmap=1` opens the test arena with the spawn panel (debug hosts only), in its own save slot
   const testMap = new URLSearchParams(location.search).get('testmap') === '1';
   createRoot(rootEl).render(
-    <ShatteredApp
-      seed={testMap ? 'TESTMAP' : new URLSearchParams(location.search).get('seed') ?? 'DEMO-1'}
-      difficulty="normal"
-      testMap={testMap}
-      roomSlotKey={testMap ? 'devtest' : undefined}
-      autoCoop={devAutoCoop()}
-    />
+    <CrashGuard>
+      <ShatteredApp
+        seed={testMap ? 'TESTMAP' : new URLSearchParams(location.search).get('seed') ?? 'DEMO-1'}
+        difficulty="normal"
+        testMap={testMap}
+        roomSlotKey={testMap ? 'devtest' : undefined}
+        autoCoop={devAutoCoop()}
+      />
+    </CrashGuard>
   );
 }
