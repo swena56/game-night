@@ -12,7 +12,7 @@
  * Writes tools/botwatch/captures/<session>/frame_00001.jpg … and session.json (frame metadata).
  * Review them with: python3 tools/botwatch/review.py   → http://localhost:5180
  *
- * Needs: vite dev server on 5173 (`npx vite`), co-op server on 8001, playwright-core in ../tests/node_modules.
+ * Needs: vite dev server on 5173 (started here when it is down), co-op server on 8001, playwright-core in ../tests/node_modules.
  * The host has one CPU core: SwiftShader WebGL is heavy, so keep the interval ≥ 2 s and stop it when done.
  */
 import { createRequire } from 'node:module';
@@ -127,6 +127,56 @@ function readState() {
     heroes,
     log: (st.log ?? []).slice(-6).map((l) => ({ text: l.text, tone: l.tone })),
   };
+}
+
+/**
+ * The dev page must answer before a run can join. When it is a local Vite port and nothing listens there, start
+ * Vite (niced, detached, left running so the next run is quick) and wait for it; a cold start on this one-core host
+ * can take a minute or two. Log: data/botwatch-vite.log.
+ */
+async function pageUp(url) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(5000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function ensureDevPage() {
+  if (await pageUp(opts.url)) return;
+  const u = new URL(opts.url);
+  if (!/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) return;
+  const port = u.port || '80';
+  const { spawn } = await import('node:child_process');
+  fs.mkdirSync(path.join(REPO, 'data'), { recursive: true });
+  const logFd = fs.openSync(path.join(REPO, 'data/botwatch-vite.log'), 'a');
+  console.log(`dev page ${opts.url} is down: starting Vite on ${port} (log data/botwatch-vite.log)…`);
+  const vite = spawn('nice', ['-n', '5', path.join(REPO, 'shattered-dungeon/node_modules/.bin/vite'), '--port', port,
+    '--strictPort', '--host', '127.0.0.1'], {
+    cwd: path.join(REPO, 'shattered-dungeon'), detached: true, stdio: ['ignore', logFd, logFd],
+  });
+  vite.unref();
+  let exited = null;
+  vite.on('exit', (code) => { exited = code; });
+  const until = Date.now() + 240_000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 2000));
+    if (exited !== null) throw new Error(`Vite exited (code ${exited}): see data/botwatch-vite.log`);
+    if (await pageUp(opts.url)) {
+      console.log('Vite is up.');
+      return;
+    }
+  }
+  throw new Error(`Vite did not answer on ${opts.url} within 4 minutes: see data/botwatch-vite.log`);
+}
+try {
+  await ensureDevPage();
+} catch (e) {
+  session.error = String(e.message ?? e);
+  session.endedAt = new Date().toISOString();
+  saveSession();
+  console.log(session.error);
+  process.exit(1);
 }
 
 const browser = await chromium.launch({
