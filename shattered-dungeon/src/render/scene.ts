@@ -1,3 +1,5 @@
+import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION } from './projectileFx';
+import { VisualImpactQueue } from './visualImpactQueue';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -12,6 +14,9 @@ import { weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
+import { emitEffect } from './effects';
+import { updateStatusMarks } from './statusVisuals';
+import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleEffectTile } from './effectVisibility';
 import { twoFingerDelta } from './touchGesture';
 import { BevelBox } from './modelKit';
 import { sigilDecal, tileMark } from './decals';
@@ -267,6 +272,9 @@ export class DungeonRenderer {
   private mistInst: THREE.InstancedMesh | null = null;
   private mistTex: THREE.Texture | null = null;
   private mistPatches: { x: number; z: number; idx: number; scale: number; phase: number; speed: number; baseY: number; damp: boolean }[] = [];
+  /** Global allowance keeps many burning tiles from emitting unbounded ambient smoke. */
+  private fireSmokeAllowance = 0;
+  private fireEmberAllowance = 0;
   /** Region floor/wall storytelling instanced props gated by tile exploration so nothing floats in unexplored darkness. */
   private decorInsts: { inst: THREE.InstancedMesh; items: DetailItem[] }[] = [];
   /** 1 where a wall is cut away in front of the hero this turn: props hung on it hide with it. */
@@ -948,7 +956,7 @@ export class DungeonRenderer {
     for (let i = this.glowPulses.length - 1; i >= 0; i--) {
       const g = this.glowPulses[i];
       const t = (this.elapsed - g.born) / g.life;
-      if (t >= 1 || t < 0) {
+      if (t >= 1 || t < 0 || !visibleEffectTile(floor, Math.round(g.x), Math.round(g.z))) {
         this.glowPulses.splice(i, 1);
         continue;
       }
@@ -1087,6 +1095,7 @@ export class DungeonRenderer {
         }
       }
       vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
+      updateStatusMarks(vis.root, ally.downed ? [] : ally.statuses);
       if (vis.statusRing) {
         const col = this.getPrimaryStatusColor(ally.statuses);
         vis.statusRing.visible = col !== null && !ally.downed;
@@ -1659,9 +1668,18 @@ export class DungeonRenderer {
   }
 
   private applySimEvent(ev: SimEvent): void {
+    // Event streams may contain actions outside the local player's field of view.
+    if (!visibleEffectEvent(this.engine.getFloor(), ev)) return;
     switch (ev.type) {
       case 'floor_changed':
-        this.flushImpacts(0, true);
+        // Old-floor callbacks cannot safely be replayed against a new visibility map.
+        this.pendingImpacts.clear();
+        this.staggerQueue.length = 0;
+        this.clearGroup(this.fxGroup);
+        this.projectiles.length = this.slashes.length = this.transientFx.length = this.floorSplats.length = 0;
+        for (const dying of this.dyingActors) { this.actorsGroup.remove(dying.root); disposeObject(dying.root); }
+        this.dyingActors.length = this.floaters.length = this.glowPulses.length = 0;
+        this.pool.clear();
         this.builtDepth = -1;
         this.rebuildFloor();
         this.syncEntities(true);
@@ -1699,10 +1717,10 @@ export class DungeonRenderer {
             }
           } else if (isPoison) {
             this.addFloater(`-${ev.amount}`, '#a3e635', ev.x, 1.02, ev.y, 0.9);
-            this.wisps(ev.x, ev.y, 0x6b8f3a, 5);
+            emitEffect(this.pool, 'poison', { x: ev.x, z: ev.y, intensity: 0.65 });
           } else if (isBurn) {
             this.addFloater(`-${ev.amount}`, '#fb923c', ev.x, 1.02, ev.y, 0.9);
-            this.wisps(ev.x, ev.y, 0xf08a3c, 6, 1.6);
+            emitEffect(this.pool, 'fire', { x: ev.x, z: ev.y, intensity: 0.6 });
           } else {
             this.addFloater(`-${ev.amount}`, '#f87171', ev.x, 1.0, ev.y);
             this.spawnBurst(ev.x, 0.45, ev.y, 0xef4444, 6);
@@ -1713,7 +1731,7 @@ export class DungeonRenderer {
       case 'heal':
         // a soft rise of green-gold motes; tiny regen ticks stay quiet so a long rest isn't a firework
         this.addFloater(`+${ev.amount}`, '#86efac', ev.x, 1.0, ev.y, ev.amount >= 3 ? 1 : 0.8);
-        this.wisps(ev.x, ev.y, 0x9fd88a, ev.amount >= 3 ? 7 : 2, 1.1);
+        emitEffect(this.pool, 'holy', { x: ev.x, z: ev.y, intensity: ev.amount >= 3 ? 0.9 : 0.25 });
         break;
       case 'death': {
         // a death waits for the blow that caused it to land on screen
@@ -1736,15 +1754,7 @@ export class DungeonRenderer {
           this.heroVisual.aim = { yaw: Math.atan2(ddx, ddz), hold: dur + 0.1 };
         }
         const colHex = new THREE.Color(ev.color).getHex();
-        const isElongated = ev.style === 'arrow' || ev.style === 'bolt' || ev.style === 'lightning';
-        const geo = isElongated
-          ? new THREE.CylinderGeometry(0.035, 0.055, 0.42, 6)
-          : new THREE.SphereGeometry(0.11, 8, 8);
-        if (isElongated) geo.rotateX(Math.PI / 2);
-        const mesh = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({ color: colHex })
-        );
+        const mesh = createProjectileMesh(colHex, ev.style);
         const from = new THREE.Vector3(ev.fromX, 0.55, ev.fromY);
         const to = new THREE.Vector3(ev.toX, 0.35, ev.toY);
         mesh.position.copy(from);
@@ -1755,7 +1765,7 @@ export class DungeonRenderer {
           from,
           to,
           t: 0,
-          duration: 0.22 / this.animSpeed,
+          duration: PROJECTILE_DURATION / this.animSpeed,
           color: colHex,
           trailAccum: 0,
         });
@@ -1774,10 +1784,10 @@ export class DungeonRenderer {
           cone.position.copy(from).lerp(to, 0.5);
           cone.lookAt(to);
           cone.rotateX(-Math.PI / 2);
+          cone.userData.effectPath = [ev.fromX, ev.fromY, ev.toX, ev.toY];
           this.fxGroup.add(cone);
           this.transientFx.push({ mesh: cone, age: 0, life: 0.36, kind: 'cone' });
-          this.spawnBurst(ev.toX, 0.45, ev.toY, 0xf97316, 16);
-          this.spawnBurst(ev.toX, 0.55, ev.toY, 0xfef08a, 8);
+          emitEffect(this.pool, 'fire', { x: ev.toX, z: ev.toY, intensity: 1.2 });
         } else if (ev.wandKind === 'wand_frost') {
           const patch = new THREE.Mesh(
             new THREE.CircleGeometry(0.9, 12),
@@ -1787,10 +1797,9 @@ export class DungeonRenderer {
           patch.position.set(ev.toX, 0.045, ev.toY);
           this.fxGroup.add(patch);
           this.transientFx.push({ mesh: patch, age: 0, life: 1.2, kind: 'patch' });
-          this.spawnBurst(ev.toX, 0.45, ev.toY, 0x38bdf8, 16);
+          emitEffect(this.pool, 'frost', { x: ev.toX, z: ev.toY, intensity: 1.5 });
         } else if (ev.wandKind === 'wand_corruption') {
-          this.spawnBurst(ev.toX, 0.45, ev.toY, 0xa855f7, 20);
-          this.spawnBurst(ev.toX, 0.55, ev.toY, 0x581c87, 12);
+          emitEffect(this.pool, 'shadow', { x: ev.toX, z: ev.toY, intensity: 1.5 });
         } else if (ev.wandKind === 'wand_blast_wave') {
           this.spawnShockwaveRing(ev.toX, ev.toY, 0xe2e8f0, 0.35);
           this.spawnBurst(ev.toX, 0.35, ev.toY, 0xcbd5e1, 12);
@@ -1799,7 +1808,7 @@ export class DungeonRenderer {
           this.spawnBurst(ev.toX, 0.45, ev.toY, 0xbef264, 10);
         } else if (ev.wandKind === 'wand_warding') {
           this.spawnShockwaveRing(ev.toX, ev.toY, 0x2dd4bf, 0.55);
-          this.spawnBurst(ev.toX, 0.5, ev.toY, 0x2dd4bf, 12);
+          emitEffect(this.pool, 'arcane', { x: ev.toX, z: ev.toY, intensity: 1.2 });
         } else if (ev.wandKind === 'wand_disintegration') {
           const dist = Math.max(0.5, from.distanceTo(to));
           const beam = new THREE.Mesh(
@@ -1809,6 +1818,7 @@ export class DungeonRenderer {
           beam.position.copy(from).lerp(to, 0.5);
           beam.lookAt(to);
           beam.rotateX(Math.PI / 2);
+          beam.userData.effectPath = [ev.fromX, ev.fromY, ev.toX, ev.toY];
           this.fxGroup.add(beam);
           this.transientFx.push({ mesh: beam, age: 0, life: 0.38, kind: 'beam' });
           this.spawnBurst(ev.toX, 0.5, ev.toY, 0xe879f9, 14);
@@ -1836,9 +1846,10 @@ export class DungeonRenderer {
           const lineGeo = new THREE.BufferGeometry().setFromPoints(jag);
           const lineMat = new THREE.LineBasicMaterial({ color: colHex, transparent: true, opacity: 1 });
           const bolt = new THREE.Line(lineGeo, lineMat);
+          bolt.userData.effectPath = [pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y];
           this.fxGroup.add(bolt);
           this.transientFx.push({ mesh: bolt, age: 0, life: 0.36, kind: 'beam' });
-          this.spawnBurst(pts[i + 1].x, 0.5, pts[i + 1].y, 0x38bdf8, 8);
+          emitEffect(this.pool, 'lightning', { x: pts[i + 1].x, z: pts[i + 1].y, intensity: 0.7 });
         }
         break;
       }
@@ -1961,8 +1972,16 @@ export class DungeonRenderer {
           this.addFloater(lab.text, lab.color, ev.x, 1.25, ev.y, 0.72);
           if (!this.reduceMotion) {
             const color = new THREE.Color(lab.color).getHex();
-            this.wisps(ev.x, ev.y, color, this.gfxQuality === 'low' ? 3 : 6, 0.8);
-            this.glowPulse(ev.x, 0.35, ev.y, color, 0.25);
+            const intensity = this.gfxQuality === 'low' ? 0.35 : 0.7;
+            if (ev.kind === 'burning') emitEffect(this.pool, 'fire', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'poison' || ev.kind === 'corrosion') emitEffect(this.pool, 'poison', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'paralysis') emitEffect(this.pool, 'lightning', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'slow') emitEffect(this.pool, 'frost', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'shielding' || ev.kind === 'magic_immunity') emitEffect(this.pool, 'arcane', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'invisibility' || ev.kind === 'terror' || ev.kind === 'blindness') emitEffect(this.pool, 'shadow', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'healing') emitEffect(this.pool, 'holy', { x: ev.x, z: ev.y, intensity });
+            else if (ev.kind === 'bleeding') this.spray(ev.x, 0.4, ev.y, 0, 0, 0x9e3834, this.gfxQuality === 'low' ? 3 : 5, 0.65, 0.8, 7, 0.045, 0.32);
+            else this.wisps(ev.x, ev.y, color, this.gfxQuality === 'low' ? 3 : 6, 0.8);
           }
         }
         break;
@@ -1979,32 +1998,26 @@ export class DungeonRenderer {
 
   // ---------------------------------------------------------------- Phase 3: combat presentation
 
-  /** Visual effects waiting for the strike frame of the move that causes them (performance.now ms). */
-  private pendingImpacts: { due: number; actorId?: string; fn: () => void }[] = [];
+  /** Cosmetic contact cues advance on the same clock as weapon poses and projectiles. */
+  private pendingImpacts = new VisualImpactQueue();
   /** Teammates' weapons (from the co-op overlay), so their swings match their gear like yours do. */
   private allyWeapons = new Map<string, Item | null>();
 
   private queueImpact(delaySec: number, actorId: string | undefined, fn: () => void): void {
-    if (delaySec <= 0.001) {
-      fn();
-      return;
-    }
-    this.pendingImpacts.push({ due: performance.now() + delaySec * 1000, actorId, fn });
-    this.pendingImpacts.sort((a, b) => a.due - b.due);
+    this.pendingImpacts.enqueue(delaySec, actorId, fn);
   }
 
-  /** Seconds until the last queued impact on this actor (0 if none). */
+  /** Schedule presentation audio on the same clock as the visible strike. */
+  public scheduleAttackCue(delaySec: number, fn: () => void): void {
+    this.queueImpact(delaySec, undefined, fn);
+  }
+
   private impactDueFor(actorId: string): number {
-    const now = performance.now();
-    let due = 0;
-    for (const p of this.pendingImpacts) if (p.actorId === actorId) due = Math.max(due, (p.due - now) / 1000);
-    return due;
+    return this.pendingImpacts.remaining(actorId);
   }
 
-  private flushImpacts(now: number, all = false): void {
-    while (this.pendingImpacts.length && (all || this.pendingImpacts[0].due <= now)) {
-      this.pendingImpacts.shift()!.fn();
-    }
+  private flushImpacts(_now: number, all = false): void {
+    this.pendingImpacts.flush(all);
   }
 
   /** Directional particles: a cone of `count` points thrown along (ux, uz) (or all round when both are 0). */
@@ -2040,10 +2053,7 @@ export class DungeonRenderer {
 
   /** A low puff of floor dust (sidesteps, whiffs, landings, doors). */
   private dustPuff(x: number, z: number, count = 6, color = 0x8a7f70): void {
-    for (let k = 0; k < count; k++) {
-      const a = (k / count) * Math.PI * 2 + Math.random() * 0.5;
-      this.pool.emit(x + Math.cos(a) * 0.12, 0.06, z + Math.sin(a) * 0.12, Math.cos(a) * 0.9, 0.35 + Math.random() * 0.3, Math.sin(a) * 0.9, color, 0.09, 0.45 + Math.random() * 0.2, 1.4);
-    }
+    emitEffect(this.pool, 'dust', { x, z, color, intensity: count / 6 });
   }
 
   private visualFor(id: string): ActorVisual | undefined {
@@ -2096,7 +2106,7 @@ export class DungeonRenderer {
     const move = this.moveFor(ev.attackerId, ranged);
     const quick = this.reduceMotion || this.animSpeed > 2.5;
     const dur = MOVE_TIMING[move].duration / this.animSpeed;
-    const impactDelay = quick ? 0 : ranged ? 0.22 / this.animSpeed : MOVE_TIMING[move].impactAt * dur;
+    const impactDelay = quick ? 0 : ranged ? PROJECTILE_DURATION / this.animSpeed : MOVE_TIMING[move].impactAt * dur;
     const defenderIsHero = this.isHeroId(ev.defenderId);
     const attackerIsEnemy = !this.isHeroId(ev.attackerId);
     return {
@@ -2117,14 +2127,16 @@ export class DungeonRenderer {
    * Presentation only: nothing here waits on or feeds back into the game.
    */
   private showAttack(ev: Extract<SimEvent, { type: 'attack' }>): void {
-    const attacker = this.visualFor(ev.attackerId);
+    const candidate = this.visualFor(ev.attackerId);
+    const candidateTile = this.tileOf(ev.attackerId, candidate);
+    const attacker = candidateTile && visibleEffectTile(this.engine.getFloor(), candidateTile.x, candidateTile.z) ? candidate : undefined;
     const defender = this.visualFor(ev.defenderId);
     const localDef = ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id;
     const heroSideDef = this.isHeroId(ev.defenderId);
-    const aT = this.tileOf(ev.attackerId, attacker);
+    const aT = attacker ? candidateTile : null;
     const dT = this.tileOf(ev.defenderId, defender) ?? { x: ev.x, z: ev.y };
     let ux = 0;
-    let uz = 1;
+    let uz = 0;
     let dist = 1;
     if (aT) {
       const dx = dT.x - aT.x;
@@ -2136,23 +2148,25 @@ export class DungeonRenderer {
       }
     }
     const ranged = dist > 1.6;
-    const move = this.moveFor(ev.attackerId, ranged);
+    const move = attacker ? this.moveFor(ev.attackerId, ranged) : 'lunge';
     const timing = MOVE_TIMING[move];
     const quick = this.reduceMotion || this.animSpeed > 2.5;
     const dur = timing.duration / this.animSpeed;
     if (attacker) {
-      attacker.lunge = { dx: ux * timing.reach, dz: uz * timing.reach, t: 1, style: move, speed: 1 / dur };
-      attacker.missed = !ev.hit;
+      if (!this.reduceMotion) {
+        attacker.lunge = { dx: ux * timing.reach, dz: uz * timing.reach, t: 1, style: move, speed: 1 / dur };
+        attacker.missed = !ev.hit;
+      }
       attacker.aim = { yaw: Math.atan2(ux, uz), hold: dur + 0.12 };
       if (attacker !== this.heroVisual && !this.allyVisuals.has(ev.attackerId) && localDef && ev.hit && ev.damage > 0) {
         // light the attacker's base as its blow lands (#2588 item 7)
         const ax = attacker.root.position.x;
         const az = attacker.root.position.z;
-        this.queueImpact(quick ? 0 : timing.impactAt * dur, undefined, () => this.spawnShockwaveRing(ax, az, 0xb8542c, 0.3));
+        this.queueImpact(quick ? 0 : timing.impactAt * dur, undefined, () => { if (visibleEffectTile(this.engine.getFloor(), Math.round(ax), Math.round(az))) this.spawnShockwaveRing(ax, az, 0xb8542c, 0.3); });
       }
     }
     // a projectile is still in the air: the outcome shows when it arrives
-    const delay = quick ? 0 : ranged ? 0.22 / this.animSpeed : timing.impactAt * dur;
+    const delay = quick ? 0 : ranged ? PROJECTILE_DURATION / this.animSpeed : timing.impactAt * dur;
     const shielded = localDef && this.engine.state.hero.shield > 0;
     const outcome = attackOutcome(ev, heroSideDef, shielded);
     this.queueImpact(delay, ev.defenderId, () => this.showImpact(ev, attacker, defender, ux, uz, move, outcome, ranged, localDef));
@@ -2169,8 +2183,14 @@ export class DungeonRenderer {
     ranged: boolean,
     localDef: boolean
   ): void {
+    if (!visibleEffectTile(this.engine.getFloor(), ev.x, ev.y)) return;
+    const source = attacker ? this.tileOf(ev.attackerId, attacker) : null;
+    if (!source || !visibleEffectTile(this.engine.getFloor(), source.x, source.z)) {
+      attacker = undefined;
+      ux = 0; uz = 0;
+    }
     const heroSideDef = this.isHeroId(ev.defenderId);
-    if (attacker && !ranged) this.spawnTrail(attacker, ux, uz, move, outcome, heroSideDef);
+    if (attacker && !ranged && !this.reduceMotion) this.spawnTrail(attacker, ux, uz, move, outcome, heroSideDef);
     const cue = computeCombatContactCue(outcome);
     // contact point: the front of the defender, toward the attacker
     const cx = ev.x - ux * 0.28;
@@ -2192,10 +2212,10 @@ export class DungeonRenderer {
       const n = Math.round(look.count * (outcome === 'crit' ? 1.6 : 1));
       if (look.shape === 'spark') this.spray(cx, 0.55, cz, ux, uz, look.color, n, 2.4, 0.9, 9, 0.05, 0.3);
       else if (look.shape === 'wisp') this.wisps(ev.x, ev.y, look.color, n, 1.2);
-      else this.spray(cx, 0.5, cz, ux, uz, look.color, n, 1.5, 0.75, 8, 0.075);
+      else emitEffect(this.pool, 'impact', { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
       if (look.shape === 'blood' || look.shape === 'splash') this.spawnFloorSplat(ev.x + ux * 0.25, ev.y + uz * 0.25, look.shape === 'splash' ? 0x3f5f2a : localDef ? 0x7a1616 : 0x5f1414);
       if (outcome === 'crit') {
-        this.spray(cx, 0.6, cz, ux, uz, 0xf3d79a, 6, 2.8, 0.5, 6, 0.045, 0.25);
+        emitEffect(this.pool, 'critical', { x: cx, y: 0.1, z: cz, dx: ux, dz: uz, intensity: 0.4 });
         this.triggerImpact(0.5, 0.05);
       } else if (localDef) {
         this.triggerImpact(0.3, ev.damage >= Math.max(8, this.engine.state.hero.maxHp * 0.18) ? 0.045 : 0);
@@ -2208,7 +2228,7 @@ export class DungeonRenderer {
         defender.flinch = { dx: ux * 0.06, dz: uz * 0.06, t: 1, speed: 6 };
       }
       // steel on steel: a short fan of sparks off the guard, and the ward flares if that's what took it
-      this.spray(cx, 0.58, cz, -ux, -uz, 0xffe2a8, 7, 2.2, 1.1, 9, 0.045, 0.26);
+      emitEffect(this.pool, 'block', { x: cx, y: 0.08, z: cz, dx: -ux, dz: -uz });
       if (localDef && this.engine.state.hero.shield > 0) this.shieldFlare = 1;
     } else {
       // a whiff or a sidestep: the defender slips aside (or the blow simply goes wide) and dust kicks up
@@ -2281,6 +2301,7 @@ export class DungeonRenderer {
 
   /** A death that matches the body: fall away from the killing blow, slump, crumble or fade. */
   private showDeath(ev: Extract<SimEvent, { type: 'death' }>): void {
+    if (!visibleEffectTile(this.engine.getFloor(), ev.x, ev.y)) return;
     if (ev.isHero) {
       this.spray(ev.x, 0.45, ev.y, 0, 0, 0x7a1616, 10, 1.2, 1, 8, 0.08);
       this.triggerImpact(0.75, 0.075);
@@ -3055,9 +3076,9 @@ export class DungeonRenderer {
         this.mistTex = alphaFieldTexture(mistAlpha(64), 64, 64, false);
       }
       const mistColorByRegion: Record<RegionId, number> = {
-        sewers: 0x99c4dc,
-        prison: 0x94aec9,
-        caves: 0x8ccce3,
+        sewers: 0xa2b2aa,
+        prison: 0x9aa9a5,
+        caves: 0x9badac,
         metropolis: 0xc2b298,
         halls: 0xcf806e,
       };
@@ -3067,7 +3088,7 @@ export class DungeonRenderer {
         map: this.mistTex ?? undefined,
         color: mistColorByRegion[floor.region] ?? 0x99c4dc,
         transparent: true,
-        opacity: floor.region === 'sewers' ? 0.23 : 0.17,
+        opacity: floor.region === 'sewers' ? 0.18 : 0.14,
         depthWrite: false,
         fog: true,
       });
@@ -3999,6 +4020,8 @@ export class DungeonRenderer {
             const glow = new THREE.Mesh(geo('fireBedGeo'), mat('fireGlowMat'));
             glow.position.y = 0.016;
             glow.scale.setScalar(1.1);
+            flame.userData.fireGlow = glow;
+            flame.userData.firePhase = seed;
             flame.add(bed, glow);
             for (let k = 0; k < 5; k++) {
               const a = seed + k * 1.26;
@@ -4313,6 +4336,11 @@ export class DungeonRenderer {
   private updateAmbientLife(dt: number, floor: DungeonFloor, hero: THREE.Vector3): void {
     for (const rp of this.ripples) {
       if (!rp.mesh.visible) continue;
+      const x = Math.round(rp.mesh.position.x), z = Math.round(rp.mesh.position.z);
+      if (x < 0 || z < 0 || x >= floor.width || z >= floor.height || !floor.tiles[z * floor.width + x]?.visible) {
+        rp.mesh.visible = false;
+        continue;
+      }
       rp.age += dt;
       const k = rp.age / rp.life;
       if (k >= 1) {
@@ -4373,10 +4401,12 @@ export class DungeonRenderer {
       const d = this.pendingDrips[i];
       if (this.elapsed < d.at) continue;
       this.pendingDrips.splice(i, 1);
-      const lt = floor.tiles[Math.round(d.z) * floor.width + Math.round(d.x)]?.type;
-      this.ripple(d.x, d.z, 0.22, lt === TileType.Water ? -0.012 : 0.012);
-      this.pool.emit(d.x, 0.03, d.z, 0.4, 0.6, 0.1, 0xbcd4e0, 0.022, 0.22, 6);
-      this.pool.emit(d.x, 0.03, d.z, -0.3, 0.7, -0.2, 0xbcd4e0, 0.02, 0.22, 6);
+      const dx = Math.round(d.x), dz = Math.round(d.z);
+      const dripCell = dx >= 0 && dz >= 0 && dx < floor.width && dz < floor.height ? floor.tiles[dz * floor.width + dx] : undefined;
+      if (dripCell?.visible) {
+        this.ripple(d.x, d.z, 0.22, dripCell.type === TileType.Water ? -0.012 : 0.012);
+        emitEffect(this.pool, 'water', { x: d.x, z: d.z, intensity: 0.25, scale: 0.45 });
+      }
       const dist = Math.hypot(d.x - hero.x, d.z - hero.z);
       if (dist < 9) this.callbacks.onAmbientCue?.('drip', this.panOf(d.x, d.z), 1 - dist / 9);
     }
@@ -4496,6 +4526,8 @@ export class DungeonRenderer {
       heroPos.targetZ = hero.y;
     }
 
+    updateStatusMarks(this.heroVisual.root, hero.statuses);
+
     // Hero status halo ring
     if (this.heroVisual.statusRing) {
       const heroStatusCol = this.getPrimaryStatusColor(hero.statuses);
@@ -4548,6 +4580,8 @@ export class DungeonRenderer {
         const mat = vis.telegraphRing.material as THREE.MeshBasicMaterial;
         mat.color.setHex(e.pumpedUp >= 2 ? 0xef4444 : 0x39ff14);
       }
+
+      updateStatusMarks(vis.root, e.statuses);
 
       // Enemy status halo ring
       if (vis.statusRing) {
@@ -4886,7 +4920,6 @@ export class DungeonRenderer {
     this.frameStats.drawn++;
     const cpuStart = performance.now();
     this.flushStaggered(cpuStart);
-    this.flushImpacts(cpuStart);
     const frameSec = (now - this.lastTime) / 1000;
     const rawDt = Math.min(0.05, frameSec);
     this.lastFrameSec = frameSec;
@@ -4913,6 +4946,7 @@ export class DungeonRenderer {
       this.hitStopTime = Math.max(0, this.hitStopTime - rawDt);
       dt = rawDt * 0.08;
     }
+    this.pendingImpacts.advance(dt);
     this.elapsed += dt;
     if (this.flameWarn) {
       (this.flameWarn.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.14 * Math.sin(this.elapsed * 4);
@@ -4952,6 +4986,22 @@ export class DungeonRenderer {
       const moved = stepMotion(pos, dt, this.animSpeed);
       const mvx = pos.curX - preX;
       const mvz = pos.curZ - preZ;
+      // Footfalls follow the presentation path, never authoritative state or callbacks. Only visible actors on
+      // currently visible water can disturb it; distance accumulation prevents emissions at frame rate.
+      const waterFloor = this.engine.getFloor();
+      const wx = Math.round(pos.curX), wz = Math.round(pos.curZ);
+      const waterCell = wx >= 0 && wz >= 0 && wx < waterFloor.width && wz < waterFloor.height
+        ? waterFloor.tiles[wz * waterFloor.width + wx] : undefined;
+      if (!this.reduceMotion && vis.root.visible && waterCell?.visible && waterCell.type === TileType.Water && moved > 0) {
+        const stride = ((vis.root.userData.waterStride as number | undefined) ?? 0) + moved;
+        if (stride >= 0.65) {
+          vis.root.userData.waterStride = stride % 0.65;
+          this.ripple(pos.curX, pos.curZ, 0.24, -0.012);
+          if (this.gfxQuality !== 'low') emitEffect(this.pool, 'water', { x: pos.curX, z: pos.curZ, intensity: 0.35, scale: 0.55 });
+        } else vis.root.userData.waterStride = stride;
+      } else if (!waterCell?.visible || waterCell.type !== TileType.Water || !vis.root.visible) {
+        vis.root.userData.waterStride = 0;
+      }
       const gait = this.reduceMotion ? Math.min(1, gaitAmount(pos.vel, this.animSpeed)) * 0.5 : gaitAmount(pos.vel, this.animSpeed);
       if (vis.breath === undefined) {
         let h = 0;
@@ -4974,6 +5024,8 @@ export class DungeonRenderer {
         wantYaw = Math.atan2(mvx, mvz);
         turnRate = 15;
       }
+      vis.body.rotation.y -= vis.attackTwist ?? 0;
+      vis.attackTwist = 0;
       if (wantYaw !== null) {
         vis.body.rotation.y = this.reduceMotion ? wantYaw : turnToward(vis.body.rotation.y, wantYaw, dt, turnRate);
       }
@@ -4983,6 +5035,7 @@ export class DungeonRenderer {
       let atkPitch = 0;
       let atkLift = 0;
       let pose: ReturnType<typeof attackPose> | null = null;
+      if (this.reduceMotion) vis.lunge.t = 0;
       if (vis.lunge.t > 0) {
         vis.lunge.t = Math.max(0, vis.lunge.t - dt * (vis.lunge.speed ?? 3));
         pose = attackPose(vis.lunge.style ?? 'lunge', 1 - vis.lunge.t, vis.missed);
@@ -4990,6 +5043,11 @@ export class DungeonRenderer {
         lz = vis.lunge.dz * pose.reach;
         atkPitch = pose.pitch;
         atkLift = pose.lift;
+      }
+      // Apply the twist relative to facing, so the body and its weapon turn together.
+      if (pose && !this.reduceMotion) {
+        vis.attackTwist = pose.twist;
+        vis.body.rotation.y += pose.twist;
       }
       let leanX = 0;
       let leanZ = 0;
@@ -5036,8 +5094,8 @@ export class DungeonRenderer {
       // Articulated legs: one swing per tile walked, settling to stand as the actor brakes
       if (vis.leftLeg && vis.rightLeg) {
         const swing = Math.sin(stride) * 0.5 * gait;
-        vis.leftLeg.rotation.x = swing;
-        vis.rightLeg.rotation.x = -swing;
+        vis.leftLeg.rotation.x = pose ? pose.stance : swing;
+        vis.rightLeg.rotation.x = pose ? -pose.stance : -swing;
       }
 
       // Weapon: the move's pose while attacking; otherwise it swings a little with the walk and sways at rest
@@ -5222,7 +5280,8 @@ export class DungeonRenderer {
       if (da.startX !== undefined && da.startZ !== undefined) {
         da.root.position.set(da.startX + Math.sin(yaw) * pose.slide, 0, da.startZ + Math.cos(yaw) * pose.slide);
       }
-      if (da.dust && !da.settled && p > 0.5) {
+      da.root.visible = visibleEffectTile(this.engine.getFloor(), Math.round(da.root.position.x), Math.round(da.root.position.z));
+      if (da.root.visible && da.dust && !da.settled && p > 0.5) {
         da.settled = true;
         this.dustPuff(da.root.position.x + Math.sin(yaw) * 0.3, da.root.position.z + Math.cos(yaw) * 0.3, 5);
       }
@@ -5283,14 +5342,14 @@ export class DungeonRenderer {
       for (let i = 0; i < this.mistPatches.length; i++) {
         const mp = this.mistPatches[i];
         const cell = mFloor.tiles[mp.idx];
-        if (!cell || !cell.explored) {
+        if (!cell?.visible) {
           this.mistInst.setMatrixAt(i, this.hiddenMatrix);
           continue;
         }
         const driftX = this.reduceMotion ? 0 : Math.sin(this.elapsed * mp.speed + mp.phase) * 0.32;
         const driftZ = this.reduceMotion ? 0 : Math.cos(this.elapsed * mp.speed * 0.8 + mp.phase * 1.3) * 0.28;
         const breathe = this.reduceMotion ? 1 : 0.92 + Math.sin(this.elapsed * 0.75 + mp.phase) * 0.1;
-        const sc = mp.scale * breathe * (cell.visible ? 1.0 : 0.82);
+        const sc = mp.scale * breathe;
         this.tmpObj.position.set(mp.x + driftX, mp.baseY, mp.z + driftZ);
         this.tmpObj.rotation.set(0, mp.phase + (this.reduceMotion ? 0 : this.elapsed * 0.04), 0);
         this.tmpObj.scale.set(sc, 1, sc);
@@ -5306,7 +5365,7 @@ export class DungeonRenderer {
     }
 
     // Smoothly scroll water & lava UVs
-    this.textures.water.offset.set(this.elapsed * 0.08, this.elapsed * 0.05);
+    this.textures.water.offset.set(this.elapsed * 0.025, this.elapsed * 0.014);
     this.textures.lava.offset.set(this.elapsed * 0.05, -this.elapsed * 0.04);
 
     // Smooth foreground wall cutaway interpolation
@@ -5379,7 +5438,7 @@ export class DungeonRenderer {
     for (let i = this.slashes.length - 1; i >= 0; i--) {
       const sl = this.slashes[i];
       sl.age += dt;
-      if (sl.age >= sl.duration) {
+      if (sl.age >= sl.duration || !visibleEffectTile(this.engine.getFloor(), Math.round(sl.mesh.position.x), Math.round(sl.mesh.position.z))) {
         this.fxGroup.remove(sl.mesh);
         disposeObject(sl.mesh);
         this.slashes.splice(i, 1);
@@ -5445,6 +5504,8 @@ export class DungeonRenderer {
     }
 
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
+    this.fireSmokeAllowance = Math.min(2, this.fireSmokeAllowance + dt * 4);
+    this.fireEmberAllowance = Math.min(4, this.fireEmberAllowance + dt * 8);
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
         child.position.y = ((child.userData.bobBase as number) ?? 0.05) + Math.sin(this.elapsed * 3.5 + child.userData.bob) * ((child.userData.bobAmp as number) ?? 0.06);
@@ -5473,6 +5534,12 @@ export class DungeonRenderer {
       } else if (child.userData.fireLayers) {
         // each tongue licks on its own beat and leans a little; now and then a spark lifts off
         const layers = child.userData.fireLayers as THREE.Object3D[];
+        const glow = child.userData.fireGlow as THREE.Object3D | undefined;
+        if (glow) {
+          const phase = child.userData.firePhase as number;
+          const flicker = this.reduceMotion ? 1 : 1 + 0.035 * Math.sin(this.elapsed * 7 + phase) + 0.025 * Math.sin(this.elapsed * 13.1 + phase * 1.7);
+          glow.scale.setScalar(1.1 * flicker);
+        }
         for (const t of layers) {
           const [sc, h] = t.userData.base as [number, number];
           const ph = t.userData.ph as number;
@@ -5483,9 +5550,20 @@ export class DungeonRenderer {
             t.rotation.z = Math.cos(this.elapsed * 2.7 + ph) * 0.09;
           }
         }
-        if (this.gfxQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2.5) {
-          const p = child.position;
+        const p = child.position;
+        const fireFloor = this.engine.getFloor();
+        const fireX = Math.round(p.x), fireZ = Math.round(p.z);
+        const fireVisible = fireX >= 0 && fireZ >= 0 && fireX < fireFloor.width && fireZ < fireFloor.height && fireFloor.tiles[fireZ * fireFloor.width + fireX]?.visible;
+        if (fireVisible && this.fireEmberAllowance >= 1 && this.gfxQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2.5) {
+          this.fireEmberAllowance--;
           this.pool.emit(p.x + (Math.random() - 0.5) * 0.3, 0.45, p.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 1.1 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3, Math.random() < 0.5 ? 0xffb040 : 0xff6a20, 0.05, 0.7 + Math.random() * 0.4, -0.6);
+        }
+        if (fireVisible && this.fireSmokeAllowance >= 1 && this.gfxQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2) {
+          this.fireSmokeAllowance--;
+          this.pool.emit(p.x + (Math.random() - 0.5) * 0.16, 0.72, p.z + (Math.random() - 0.5) * 0.16,
+            (Math.random() - 0.5) * 0.18, 0.38 + Math.random() * 0.2, (Math.random() - 0.5) * 0.18,
+            0x69615a, 0.09, 0.9 + Math.random() * 0.4, -0.06,
+            { opacity: 0.28, turbulence: 0.12, sizeCurve: 'expand' });
         }
       } else if (child.userData.flicker !== undefined) {
         child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;
@@ -5519,16 +5597,21 @@ export class DungeonRenderer {
     // Projectiles with coloured trails & impact flash (#2579 item 9)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      // A moving projectile must disappear if its path leaves current visibility.
+      if (!visibleEffectPath(this.engine.getFloor(), p.from.x, p.from.z, p.to.x, p.to.z)) {
+        this.fxGroup.remove(p.mesh);
+        disposeObject(p.mesh);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
       p.t += dt / p.duration;
       if (p.t >= 1) {
-        this.spawnBurst(p.to.x, p.to.y, p.to.z, p.color, 6);
-        this.spawnShockwaveRing(p.to.x, p.to.z, p.color, 0.22);
+        // Arrival alone does not imply a hit; the authoritative contact cue supplies impacts.
         this.fxGroup.remove(p.mesh);
         disposeObject(p.mesh);
         this.projectiles.splice(i, 1);
       } else {
-        p.mesh.position.lerpVectors(p.from, p.to, p.t);
-        p.mesh.position.y += Math.sin(p.t * Math.PI) * 0.45;
+        positionProjectile(p.mesh, p.from, p.to, p.t);
         p.trailAccum += dt;
         if (p.trailAccum >= 0.028) {
           p.trailAccum = 0;
@@ -5542,7 +5625,10 @@ export class DungeonRenderer {
     for (let i = this.transientFx.length - 1; i >= 0; i--) {
       const fx = this.transientFx[i];
       fx.age += rawDt;
-      if (fx.age >= fx.life) {
+      const path = fx.mesh.userData.effectPath as [number, number, number, number] | undefined;
+      const footprint = fx.kind === 'ring' ? 0.34 * (1 + Math.min(1, fx.age / fx.life) * 3.8) : fx.kind === 'patch' ? 0.9 : 0;
+      const visible = path ? visibleEffectPath(this.engine.getFloor(), ...path) : visibleEffectFootprint(this.engine.getFloor(), fx.mesh.position.x, fx.mesh.position.z, footprint);
+      if (fx.age >= fx.life || !visible) {
         this.fxGroup.remove(fx.mesh);
         disposeObject(fx.mesh);
         this.transientFx.splice(i, 1);
@@ -5602,13 +5688,13 @@ export class DungeonRenderer {
     }
 
     // Particles
-    this.pool.update(dt, this.glowMat.uniforms.uScale.value as number);
+    this.pool.update(dt, this.glowMat.uniforms.uScale.value as number, curFloor);
 
     // Fading floor hit splats (#2575)
     for (let i = this.floorSplats.length - 1; i >= 0; i--) {
       const sp = this.floorSplats[i];
       sp.age += rawDt;
-      if (sp.age >= sp.life) {
+      if (sp.age >= sp.life || !visibleEffectTile(curFloor, Math.round(sp.mesh.position.x), Math.round(sp.mesh.position.z))) {
         this.fxGroup.remove(sp.mesh);
         sp.mesh.geometry.dispose();
         (sp.mesh.material as THREE.Material).dispose();
@@ -5729,7 +5815,7 @@ export class DungeonRenderer {
       for (let i = this.floaters.length - 1; i >= 0; i--) {
         const fl = this.floaters[i];
         fl.age += dt;
-        if (fl.age >= fl.duration) {
+        if (fl.age >= fl.duration || !visibleEffectTile(this.engine.getFloor(), Math.round(fl.worldX), Math.round(fl.worldZ))) {
           this.floaters.splice(i, 1);
           continue;
         }

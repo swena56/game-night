@@ -447,6 +447,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       heroPos: { x: eng.state.hero.x, y: eng.state.hero.y },
       ascending: eng.state.ascending,
       describeAttack: (ev) => rendererRef.current?.describeAttack(ev),
+      scheduleAttackCue: (delay, cue) => {
+        const renderer = rendererRef.current;
+        if (!renderer) return false;
+        renderer.scheduleAttackCue(delay, cue);
+        return true;
+      },
     }),
     []
   );

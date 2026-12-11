@@ -677,7 +677,7 @@ export interface FloorBounty {
   rewardItem: string;
 }
 
-export type SimEvent =
+export type SimEvent = (
   | { type: 'floor_changed'; depth: number }
   | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
   | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number }
@@ -706,4 +706,10 @@ export type SimEvent =
   /** Phase 4: a wall sconce was relit (wx, wy = the wall tile; x, y = the floor tile in front). */
   | { type: 'sconce_lit'; x: number; y: number; wx: number; wy: number }
   /** A run achievement was met (polish plan phase 4); the UI persists and toasts it. */
-  | { type: 'achievement'; id: string };
+  | { type: 'achievement'; id: string }
+) & {
+  /** Internal competitive audience for source-less cosmetic events. Removed before delivery. */
+  effectAudience?: number[];
+  /** Teams allowed to see the source identity at emission time. Never sent to clients. */
+  sourceAudience?: number[];
+};

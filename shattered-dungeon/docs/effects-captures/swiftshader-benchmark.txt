@@ -1,0 +1,6 @@
+Headless Chromium, SwiftShader software rendering, 1280 × 900 browser viewport. Not a GPU or mobile-device measurement.
+Recipe: fire; seed 42; 50 effects; intensity 1; scale 1; viewport 1600 × 1000
+low: 1 FPS, p95 1333.3 ms, CPU render 1.11 ms, peak 150 particles
+medium: 2 FPS, p95 1083.3 ms, CPU render 0.51 ms, peak 400 particles
+high: 2 FPS, p95 666.6 ms, CPU render 2.23 ms, peak 700 particles
+CPU render is submission time, not GPU time. Compare on the same device and viewport.

@@ -266,32 +266,42 @@ export function sightRadius(h: CoopHero, base: number): number {
  * glow), invisibility only when adjacent. Your own team always sees you. Pure rules, no randomness, so the UI can
  * explain them.
  */
+/** Teams that can see one source now. With no precomputed LOS, only nearby eligible viewers
+ * are shadowcast. This is used when a cosmetic event is emitted during an action. */
+export function actorSightings(
+  state: CoopGameState,
+  floor: DungeonFloor,
+  targetId: string,
+  los?: Record<string, Set<number>>
+): number[] {
+  const target = state.heroes[targetId];
+  if (!target) return [];
+  const seenBy = new Set<number>([teamOf(target)]);
+  const glow = (state.match?.relics ?? []).filter((r) => r.carrierId === target.id).reduce((s, r) => s + r.value, 0) >= RELIC_GLOW_VALUE;
+  if (!target.dead && glow) for (const t of state.match?.teams ?? []) seenBy.add(t.id);
+  if (!target.dead) {
+    const idx = target.y * floor.width + target.x;
+    const invisible = target.statuses?.some((s) => s.kind === 'invisibility');
+    const range = invisible ? 1 : target.torch === 'doused' && !isLit(floor, target.x, target.y) ? DOUSED_REVEAL : TORCH_REVEAL;
+    for (const id of state.heroOrder) {
+      const viewer = state.heroes[id];
+      if (!viewer || viewer.dead || viewer.eliminated || teamOf(viewer) === teamOf(target)) continue;
+      if (seenBy.has(teamOf(viewer))) continue;
+      const d = Math.max(Math.abs(viewer.x - target.x), Math.abs(viewer.y - target.y));
+      if (d > range) continue;
+      if (d <= 1 || (los ? los[viewer.id]?.has(idx) : shadowcastTiles(floor, viewer.x, viewer.y, TORCH_REVEAL).has(idx))) seenBy.add(teamOf(viewer));
+    }
+  }
+  return [...seenBy];
+}
+
 export function computeSightings(
   state: CoopGameState,
   floor: DungeonFloor,
   los: Record<string, Set<number>>
 ): Record<string, number[]> {
   const out: Record<string, number[]> = {};
-  const heroes = state.heroOrder.map((id) => state.heroes[id]).filter((h): h is CoopHero => Boolean(h));
-  for (const target of heroes) {
-    const seenBy = new Set<number>([teamOf(target)]);
-    // Relic Rush: a big prize blazes — its bearer is seen by every team
-    const glow = (state.match?.relics ?? []).filter((r) => r.carrierId === target.id).reduce((s, r) => s + r.value, 0) >= RELIC_GLOW_VALUE;
-    if (!target.dead && glow) for (const t of state.match?.teams ?? []) seenBy.add(t.id);
-    if (!target.dead) {
-      const idx = target.y * floor.width + target.x;
-      const invisible = target.statuses?.some((s) => s.kind === 'invisibility');
-      const range = invisible ? 1 : target.torch === 'doused' && !isLit(floor, target.x, target.y) ? DOUSED_REVEAL : TORCH_REVEAL;
-      for (const viewer of heroes) {
-        if (viewer.dead || viewer.eliminated || teamOf(viewer) === teamOf(target)) continue;
-        if (seenBy.has(teamOf(viewer))) continue;
-        const d = Math.max(Math.abs(viewer.x - target.x), Math.abs(viewer.y - target.y));
-        if (d > range) continue;
-        if (d <= 1 || los[viewer.id]?.has(idx)) seenBy.add(teamOf(viewer));
-      }
-    }
-    out[target.id] = [...seenBy];
-  }
+  for (const id of state.heroOrder) if (state.heroes[id]) out[id] = actorSightings(state, floor, id, los);
   return out;
 }
 
@@ -490,15 +500,41 @@ function at2(floor: DungeonFloor | undefined, x: number, y: number): number {
  * suffer, and floor-wide announcements. Rival footsteps out of sight are dropped.
  */
 export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer: ViewerInfo): SimEvent[] {
-  if (!isCompetitive(state) || !state.match) return events;
+  const stripAudience = (event: SimEvent): SimEvent => { const { effectAudience: _audience, sourceAudience: _sourceAudience, ...publicEvent } = event; return publicEvent; };
+  if (!isCompetitive(state) || !state.match) return events.map(stripAudience);
   const team = viewerTeam(state, viewer);
-  if ((team === null && state.settings.comp?.spectate === 'open') || state.match.winnerTeam !== null) return events;
+  if ((team === null && state.settings.comp?.spectate === 'open') || state.match.winnerTeam !== null) return events.map(stripAudience);
   const floor = state.floors[state.currentDepth];
-  if (!floor) return events;
+  if (!floor) return events.map(stripAudience);
   const vision = team === null ? new Set<number>() : teamVision(state, team);
-  const sees = (x: number, y: number) => vision.has(y * floor.width + x);
+  const sees = (x: number, y: number) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < floor.width && y < floor.height && vision.has(y * floor.width + x);
+  // A path event exposes every coordinate it carries, including the segment between its endpoints.
+  // Suppress the complete event when any part crosses fog; delivering just the visible endpoint
+  // would disclose where an unseen projectile originated or landed.
+  const seesPath = (x0: number, y0: number, x1: number, y1: number): boolean => {
+    if (!sees(x0, y0) || !sees(x1, y1)) return false;
+    const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let error = dx - dy;
+    while (x0 !== x1 || y0 !== y1) {
+      const twice = 2 * error;
+      if (twice > -dy) { error -= dy; x0 += sx; }
+      if (twice < dx) { error += dx; y0 += sy; }
+      if (!sees(x0, y0)) return false;
+    }
+    return true;
+  };
   const mine = (id?: string) => Boolean(id && team !== null && state.heroes[id] && teamOf(state.heroes[id]) === team);
+  // Tile vision alone does not reveal a stealthed hero standing on that tile.
+  const hiddenRival = (id?: string) => Boolean(id && state.heroes[id] && !mine(id) && (team === null || !seenByTeam(state, id, team)));
+  const hiddenAt = (x: number, y: number) => state.heroOrder.some((id) => {
+    const h = state.heroes[id];
+    return h && h.x === x && h.y === y && hiddenRival(id);
+  });
   return events.filter((ev) => {
+    // A source-less effect emitted during an action carries a snapshot, not a guess based on the
+    // actor's current position. No team outside that snapshot may receive its coordinates.
+    if (ev.effectAudience && (team === null || !ev.effectAudience.includes(team))) return false;
     switch (ev.type) {
       case 'floor_changed':
       case 'region_enter':
@@ -509,24 +545,33 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
       case 'log':
         return !ev.entry.teams || (team !== null && ev.entry.teams.includes(team));
       case 'actor_moved':
-        return mine(ev.actorId) || sees(ev.fromX, ev.fromY) || sees(ev.toX, ev.toY);
+        return !hiddenRival(ev.actorId) && (mine(ev.actorId) || seesPath(ev.fromX, ev.fromY, ev.toX, ev.toY));
       case 'attack':
-        return mine(ev.attackerId) || mine(ev.defenderId) || sees(ev.x, ev.y);
+        return !hiddenRival(ev.defenderId) && (mine(ev.attackerId) || mine(ev.defenderId) || sees(ev.x, ev.y)) && (!hiddenRival(ev.attackerId) || mine(ev.defenderId));
       case 'damage':
       case 'heal':
       case 'status_applied':
-        return mine(ev.targetId) || sees(ev.x, ev.y);
+        return !hiddenRival(ev.targetId) && (mine(ev.targetId) || sees(ev.x, ev.y));
       case 'death':
-        return mine(ev.actorId) || sees(ev.x, ev.y);
+        return !hiddenRival(ev.actorId) && (mine(ev.actorId) || sees(ev.x, ev.y));
       case 'level_up':
         return mine(ev.actorId) || (!ev.actorId && sees(ev.x, ev.y));
       case 'projectile':
       case 'zap_fx':
-        return sees(ev.fromX, ev.fromY) || sees(ev.toX, ev.toY);
+        return !hiddenAt(ev.fromX, ev.fromY) && seesPath(ev.fromX, ev.fromY, ev.toX, ev.toY);
       case 'lightning_arc':
-        return ev.points.some((p) => sees(p.x, p.y));
+        return ev.points.length > 0 && !hiddenAt(ev.points[0].x, ev.points[0].y) &&
+          sees(ev.points[0].x, ev.points[0].y) && ev.points.slice(1).every((p, i) => seesPath(ev.points[i].x, ev.points[i].y, p.x, p.y));
+      case 'sconce_lit':
+        return !hiddenAt(ev.x, ev.y) && sees(ev.x, ev.y) && sees(ev.wx, ev.wy);
       default:
-        return 'x' in ev && 'y' in ev ? sees((ev as { x: number }).x, (ev as { y: number }).y) : true;
+        return 'x' in ev && 'y' in ev ? !hiddenAt(ev.x, ev.y) && sees(ev.x, ev.y) : true;
     }
+  }).map((ev) => {
+    const publicEvent = stripAudience(ev);
+    const hiddenSource = ev.sourceAudience ? team === null || !ev.sourceAudience.includes(team) : false;
+    if (publicEvent.type === 'attack' && (hiddenSource || hiddenRival(publicEvent.attackerId))) return { ...publicEvent, attackerId: 'hidden' };
+    if (publicEvent.type === 'damage' && hiddenSource) return { ...publicEvent, source: 'unknown attacker' };
+    return publicEvent;
   });
 }

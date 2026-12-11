@@ -43,7 +43,6 @@ export const MOVE_TIMING: Record<AttackMove, MoveTiming> = {
 
 const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
 const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-const inCubic = (t: number) => t * t * t;
 const inOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 export interface AttackPose {
@@ -53,6 +52,10 @@ export interface AttackPose {
   pitch: number;
   /** Extra body height (casters rise, smashers hop). */
   lift: number;
+  /** Twist and weight shift around the facing direction. */
+  twist: number;
+  /** Staggered stance for actors with articulated legs. */
+  stance: number;
   /** Weapon pivot rotation (x = raise/lower, z = side sweep). */
   weaponX: number;
   weaponZ: number;
@@ -79,7 +82,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
     s = 0;
   } else if (p < impactAt) {
     phase = 'strike';
-    const k = inCubic((p - windEnd) / (impactAt - windEnd));
+    const k = outCubic((p - windEnd) / (impactAt - windEnd));
     reach = -0.28 + (over + 0.28) * k;
     s = k;
   } else {
@@ -94,27 +97,37 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
   let lift = 0;
   let weaponX = 0;
   let weaponZ = 0;
+  let twist = 0;
+  let stance = 0;
   const wind = phase === 'windup' ? outCubic(p / windEnd) : phase === 'strike' ? 1 - s : 0;
   switch (move) {
     case 'arc':
       weaponX = 0.5 * (wind + s);
-      weaponZ = 1.3 * wind - 1.4 * s;
+      weaponZ = 1.5 * wind - 1.6 * s;
       pitch = 0.1 * s - 0.08 * wind;
+      twist = -0.3 * wind + 0.38 * s;
+      stance = -0.2 * wind + 0.32 * s;
       break;
     case 'smash':
-      weaponX = -1.9 * wind + 1.6 * s;
+      weaponX = -2.05 * wind + 1.7 * s;
       pitch = -0.22 * wind + 0.3 * s;
       lift = 0.06 * wind;
+      twist = -0.12 * wind + 0.08 * s;
+      stance = -0.15 * wind + 0.26 * s;
       break;
     case 'thrust':
       weaponX = -0.35 * wind + 1.45 * s;
       pitch = 0.14 * s - 0.06 * wind;
+      twist = -0.16 * wind + 0.12 * s;
+      stance = -0.16 * wind + 0.4 * s;
       break;
     case 'jab2': {
       // two pokes: the first lands at impactAt, the second during recovery
       const second = phase === 'recover' ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
       weaponX = 1.1 * Math.max(s, second) - 0.3 * wind;
       pitch = 0.1 * Math.max(s, second);
+      twist = 0.18 * Math.max(s, second) - 0.12 * wind;
+      stance = 0.24 * Math.max(s, second) - 0.12 * wind;
       if (phase === 'recover') reach = Math.max(reach * 0.6, second * over);
       break;
     }
@@ -122,26 +135,32 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       weaponX = -0.55 * wind + 0.2 * s;
       pitch = -0.08 * wind;
       reach = phase === 'windup' ? -0.6 * wind : reach * 0.4;
+      twist = -0.22 * wind + 0.08 * s;
+      stance = -0.12 * wind;
       break;
     case 'flick':
       weaponX = -0.4 * wind + 1.6 * s;
       pitch = 0.06 * s;
+      twist = -0.14 * wind + 0.2 * s;
       break;
     case 'bite':
       pitch = -0.2 * wind + 0.42 * s;
       lift = -0.04 * s;
+      stance = -0.12 * wind + 0.3 * s;
       break;
     case 'cast':
       weaponX = -0.9 * wind + 0.8 * s;
       pitch = -0.2 * wind + 0.12 * s;
       lift = 0.1 * wind + 0.04 * s;
       reach = phase === 'windup' ? -0.15 * wind : reach * 0.5;
+      twist = -0.08 * wind + 0.12 * s;
       break;
     default:
       weaponX = 1.35 * s - 0.4 * wind;
       pitch = -0.14 * wind + 0.22 * s;
+      stance = -0.15 * wind + 0.3 * s;
   }
-  return { reach, pitch, lift, weaponX, weaponZ, phase };
+  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, phase };
 }
 
 /** Hero move from weapon family (melee) or the ranged kind it is using. */

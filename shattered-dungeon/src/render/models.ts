@@ -36,6 +36,8 @@ export interface ActorVisual {
   upgradeGlow?: THREE.Mesh;
   hitFlash: number;
   lunge: { dx: number; dz: number; t: number; style?: AttackStyle; speed?: number };
+  /** Presentation-only twist applied on the previous frame, removed before tracking facing. */
+  attackTwist?: number;
   /** Defender reaction (#2584 item 8): lean away from the blow; a crit staggers longer. */
   flinch?: { dx: number; dz: number; t: number; speed: number };
   /** Phase 3: face the target before the blow; seconds left to hold that facing. */

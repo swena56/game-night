@@ -38,12 +38,31 @@ describe('attack moves: anticipation, strike, impact, recovery', () => {
       expect(Math.abs(end.reach)).toBeLessThan(0.05);
       expect(Math.abs(end.pitch)).toBeLessThan(0.05);
       expect(Math.abs(end.weaponX)).toBeLessThan(0.08);
+      expect(Math.abs(end.weaponZ)).toBeLessThan(0.08);
+      expect(Math.abs(end.twist)).toBeLessThan(0.01);
+      expect(Math.abs(end.stance)).toBeLessThan(0.01);
+      for (let frame = 0; frame <= 100; frame++) {
+        for (const missed of [false, true]) {
+          const pose = attackPose(mv, frame / 100, missed);
+          for (const value of [pose.reach, pose.pitch, pose.lift, pose.twist, pose.stance, pose.weaponX, pose.weaponZ]) {
+            expect(Number.isFinite(value)).toBe(true);
+          }
+        }
+      }
     });
   }
 
   it('a miss over-commits and recovers more slowly than a hit', () => {
     const p = MOVE_TIMING.arc.impactAt + 0.12;
     expect(attackPose('arc', p, true).reach).toBeGreaterThan(attackPose('arc', p, false).reach);
+  });
+
+  it('sweeps twist through the strike while heavy blows raise the weapon', () => {
+    const arc = MOVE_TIMING.arc.impactAt;
+    expect(attackPose('arc', arc * 0.5).twist).toBeLessThan(0);
+    expect(attackPose('arc', arc).twist).toBeGreaterThan(0);
+    expect(attackPose('smash', MOVE_TIMING.smash.impactAt * 0.5).weaponX).toBeLessThan(-1);
+    expect(attackPose('thrust', MOVE_TIMING.thrust.impactAt).stance).toBeGreaterThan(0);
   });
 
   it('impact lands inside the move, after the wind-up', () => {

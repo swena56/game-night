@@ -1,0 +1,17 @@
+{
+  "simulatedMinutes": 10,
+  "effectsPerSecond": 50,
+  "capacity": 1000,
+  "peakParticles": 589,
+  "finalParticles": 0,
+  "frameCpuP95Ms": 0.06297599999993508,
+  "frameCpuP99Ms": 0.08074700000008761,
+  "heapAfterGcBytesEveryTwoMinutes": [
+    9610248,
+    9621848,
+    9621624,
+    9620936,
+    9621888
+  ],
+  "caveat": "Node CPU and JavaScript heap only; not rendering, GPU, mobile, or total process memory."
+}

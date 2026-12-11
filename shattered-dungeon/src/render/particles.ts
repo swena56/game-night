@@ -6,6 +6,17 @@ import * as THREE from 'three';
  * oldest slot when the pool is full, so an 8-enemy fight costs the same frame time as a skirmish. The first
  * `staticCount` slots are reserved for persistent motes that the scene positions each frame.
  */
+export interface ParticleMotion {
+  /** Maximum opacity; zero-opacity particles are not emitted. */
+  opacity?: number;
+  /** Lateral oscillation in world units per second. */
+  turbulence?: number;
+  /** Expanding particles suit smoke; the default shrinks like an ember. */
+  sizeCurve?: 'shrink' | 'expand';
+  /** Screen-space silhouette, still rendered in the same batched draw. */
+  shape?: 'soft' | 'shard' | 'spark' | 'drop';
+}
+
 export class ParticlePool {
   readonly points: THREE.Points;
   readonly material: THREE.ShaderMaterial;
@@ -22,6 +33,10 @@ export class ParticlePool {
   private life!: Float32Array;
   private grav!: Float32Array;
   private baseSize!: Float32Array;
+  private baseAlpha!: Float32Array;
+  private turbulence!: Float32Array;
+  private expanding!: Uint8Array;
+  private shape!: Float32Array;
   private tmp = new THREE.Color();
 
   constructor(cap: number, staticCount: number) {
@@ -30,11 +45,14 @@ export class ParticlePool {
       vertexShader: `
         attribute float size;
         attribute float alpha;
+        attribute float shape;
         attribute vec3 color;
         uniform float uScale;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vShape;
         void main() {
+          vShape = shape;
           vColor = color;
           vAlpha = alpha;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -43,12 +61,24 @@ export class ParticlePool {
       fragmentShader: `
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vShape;
         void main() {
           if (vAlpha <= 0.0) discard;
           // A radial falloff avoids square borders around ambient motes and embers.
           vec2 d = abs(gl_PointCoord - 0.5) * 2.0;
           float radius = length(d);
           float a = 1.0 - smoothstep(0.15, 1.0, radius);
+          if (vShape > 0.5 && vShape < 1.5) {
+            // Faceted diamond, for crystalline chips.
+            a = 1.0 - smoothstep(0.72, 1.0, d.x * 1.25 + d.y * 0.8);
+          } else if (vShape > 1.5 && vShape < 2.5) {
+            // Fine cross-shaped glint rather than a round flash.
+            float crossShape = min(max(d.x * 2.8, d.y), max(d.y * 2.8, d.x));
+            a = 1.0 - smoothstep(0.45, 1.0, crossShape);
+          } else if (vShape > 2.5) {
+            // Narrow droplets read differently from smoke at small scales.
+            a = 1.0 - smoothstep(0.5, 1.0, length(vec2(d.x * 1.6, d.y * 0.8)));
+          }
           float core = 1.0 - smoothstep(0.0, 0.42, radius);
           gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.2), a * vAlpha);
         }`,
@@ -73,6 +103,8 @@ export class ParticlePool {
   }
 
   resize(cap: number, staticCount: number): void {
+    // Release old GPU buffers when changing quality; the geometry object stays attached to Points.
+    this.geo.dispose();
     this.cap = Math.max(staticCount + 8, cap);
     this.staticCount = staticCount;
     this.next = staticCount;
@@ -85,14 +117,21 @@ export class ParticlePool {
     this.life = new Float32Array(this.cap);
     this.grav = new Float32Array(this.cap);
     this.baseSize = new Float32Array(this.cap);
+    this.baseAlpha = new Float32Array(this.cap);
+    this.turbulence = new Float32Array(this.cap);
+    this.expanding = new Uint8Array(this.cap);
+    this.shape = new Float32Array(this.cap);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('shape', new THREE.BufferAttribute(this.shape, 1).setUsage(THREE.DynamicDrawUsage));
   }
 
   /** A moving particle: velocity, gravity, life in seconds; it shrinks and fades out over its life. */
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, size: number, life: number, gravity = 7.5): void {
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, size: number, life: number, gravity = 7.5, motion?: ParticleMotion): void {
+    const opacity = Math.max(0, Math.min(1, motion?.opacity ?? 1));
+    if (opacity <= 0 || life <= 0 || size <= 0) return;
     const i = this.next;
     this.next = this.next + 1 >= this.cap ? this.staticCount : this.next + 1;
     this.pos[i * 3] = x;
@@ -107,7 +146,11 @@ export class ParticlePool {
     this.col[i * 3 + 2] = this.tmp.b;
     this.baseSize[i] = size;
     this.size[i] = size;
-    this.alpha[i] = 1;
+    this.alpha[i] = opacity;
+    this.baseAlpha[i] = opacity;
+    this.turbulence[i] = motion?.turbulence ?? 0;
+    this.expanding[i] = motion?.sizeCurve === 'expand' ? 1 : 0;
+    this.shape[i] = motion?.shape === 'shard' ? 1 : motion?.shape === 'spark' ? 2 : motion?.shape === 'drop' ? 3 : 0;
     this.age[i] = 0;
     this.life[i] = life;
     this.grav[i] = gravity;
@@ -134,7 +177,7 @@ export class ParticlePool {
     this.alpha[slot] = alpha;
   }
 
-  update(dt: number, pixelsPerUnit: number): void {
+  update(dt: number, pixelsPerUnit: number, visibleFloor?: { width: number; height: number; tiles: readonly { visible: boolean }[] }): void {
     for (let i = this.staticCount; i < this.cap; i++) {
       if (this.alpha[i] <= 0) continue;
       this.age[i] += dt;
@@ -142,15 +185,23 @@ export class ParticlePool {
         this.alpha[i] = 0;
         continue;
       }
-      this.pos[i * 3] += this.vel[i * 3] * dt;
+      const drift = this.turbulence[i];
+      this.pos[i * 3] += (this.vel[i * 3] + (drift ? Math.sin(this.age[i] * 3.1 + i * 1.7) * drift : 0)) * dt;
       this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt - 0.5 * this.grav[i] * dt * dt;
       this.vel[i * 3 + 1] -= this.grav[i] * dt;
-      this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      this.pos[i * 3 + 2] += (this.vel[i * 3 + 2] + (drift ? Math.cos(this.age[i] * 2.3 + i * 2.1) * drift : 0)) * dt;
+      if (visibleFloor) {
+        const x = Math.round(this.pos[i * 3]), z = Math.round(this.pos[i * 3 + 2]);
+        if (x < 0 || z < 0 || x >= visibleFloor.width || z >= visibleFloor.height || !visibleFloor.tiles[z * visibleFloor.width + x]?.visible) {
+          this.alpha[i] = 0;
+          continue;
+        }
+      }
       const k = 1 - this.age[i] / this.life[i];
-      this.size[i] = this.baseSize[i] * k;
-      this.alpha[i] = Math.min(1, k * 1.6);
+      this.size[i] = this.baseSize[i] * (this.expanding[i] ? 0.65 + (1 - k) * 1.1 : k);
+      this.alpha[i] = this.baseAlpha[i] * Math.min(1, k * 1.6);
     }
-    for (const name of ['position', 'color', 'size', 'alpha']) (this.geo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    for (const name of ['position', 'color', 'size', 'alpha', 'shape']) (this.geo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
     this.material.uniforms.uScale.value = pixelsPerUnit;
   }
 

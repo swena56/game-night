@@ -487,19 +487,26 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     { srgb: false }
   );
 
-  // Seamless scrolling 32x32 Water
+  // Periodic, broken wavelets read as moving reflections instead of a grid of straight marks.
   const water = makePixelTexture(
-    32,
+    64,
     (ctx) => {
       ctx.fillStyle = meta.isLava ? '#1b5e54' : meta.liquidBase;
-      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillRect(0, 0, 64, 64);
       ctx.fillStyle = meta.isLava ? '#48a898' : meta.liquidAccent;
-      ctx.fillRect(3, 5, 10, 2);
-      ctx.fillRect(17, 15, 11, 2);
-      ctx.fillRect(6, 25, 9, 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(5, 5, 4, 1);
-      ctx.fillRect(20, 15, 5, 1);
+      for (let y = 0; y < 64; y++) {
+        for (let x = 0; x < 64; x++) {
+          const u = x * Math.PI / 32, v = y * Math.PI / 32;
+          // Integer frequencies make the field continuous at both texture edges.
+          const wave = Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2);
+          if (wave > 1.08) ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      ctx.fillStyle = 'rgba(228,239,226,0.12)';
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+        const u = x * Math.PI / 32, v = y * Math.PI / 32;
+        if (Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2) > 1.28) ctx.fillRect(x, y, 1, 1);
+      }
     },
     { repeat: true }
   );

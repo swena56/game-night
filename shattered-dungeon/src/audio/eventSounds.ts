@@ -22,6 +22,8 @@ export interface EventSoundContext {
   describeAttack?: (ev: Extract<SimEvent, { type: 'attack' }>) =>
     | { move: string; ranged: boolean; impactDelay: number; swingDelay: number; defenderMaterial: string; defenderIsHero: boolean; attackerIsEnemy: boolean; attackerKind: string }
     | undefined;
+  /** Return true when the renderer accepted a cue on its animation clock. */
+  scheduleAttackCue?: (delay: number, cue: () => void) => boolean;
 }
 
 export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundContext): void {
@@ -42,15 +44,18 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
         else aud.playMiss(pan);
         return;
       }
+      const atStrikeTime = (delay: number, cue: (audioDelay: number) => void) => {
+        if (!c.scheduleAttackCue?.(delay, () => cue(0))) cue(delay);
+      };
       // the swing (by weapon or body), a voice from monsters now and then, then what it struck at the strike frame
-      if (!d.ranged) aud.playSwing(d.move, pan, d.swingDelay, d.attackerIsEnemy ? 0.75 : 1);
+      if (!d.ranged) atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1));
       if (d.attackerIsEnemy && d.attackerKind && Math.random() < 0.45) aud.playCreature(d.attackerKind, pan, 0);
       if (!ev.hit) {
         if (d.ranged) aud.playMiss(pan);
       } else if (ev.damage <= 0) {
-        aud.playImpact(d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial, false, pan, d.impactDelay);
+        atStrikeTime(d.impactDelay, (delay) => aud.playImpact(d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial, false, pan, delay));
       } else {
-        aud.playImpact(d.defenderMaterial, ev.crit || ev.surprise, pan, d.impactDelay, heavy);
+        atStrikeTime(d.impactDelay, (delay) => aud.playImpact(d.defenderMaterial, ev.crit || ev.surprise, pan, delay, heavy));
       }
       return;
     }

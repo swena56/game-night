@@ -96,6 +96,7 @@ import {
   RIVAL_COMBAT_RANGE,
   PVP_SHIELD_MULT,
   computeSightings,
+  actorSightings,
   emptyStats,
   hostile,
   isCompetitive,
@@ -1872,7 +1873,11 @@ export class CoopEngine {
     const prevScope = this.logScope;
     if (this.state.match) this.logScope = this.watchersOf(hero);
     try {
-      return this.executeTurnCommandScoped(hero, cmd);
+      if (!this.state.match) return this.executeTurnCommandScoped(hero, cmd);
+      return this.events.withEffectAudience(() => {
+        const floor = this.getFloor();
+        return actorSightings(this.state, floor, hero.id);
+      }, () => this.executeTurnCommandScoped(hero, cmd), hero.id);
     } finally {
       this.logScope = prevScope;
     }
@@ -4150,7 +4155,9 @@ export class CoopEngine {
     }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
-    this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444' });
+    const sourceAudience = this.pvpAttacker && this.state.match
+      ? actorSightings(this.state, this.getFloor(), this.pvpAttacker.id) : undefined;
+    this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444', sourceAudience });
     trySecondWind(hero, this.state.currentDepth, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
     const duelLine = questOnHeroHit(this.getFloor(), source);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');

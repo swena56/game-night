@@ -1,10 +1,16 @@
 // Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies (&only=rat,potion filters by name)
 import * as THREE from 'three';
+import { EFFECTS, emitEffect, seededRandom, type EffectId } from '../src/render/effects';
+import { PARTICLE_CAP, ParticlePool } from '../src/render/particles';
+import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type ProjectileStyle } from '../src/render/projectileFx';
+import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, heroMove, impactLook, MOVE_TIMING } from '../src/render/combatAnim';
+import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
 import { createPrisonerFigure, createQuestNpcMesh, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type RegionId } from '../src/core/types';
 import { buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
+import { STATUS_VISUAL_KINDS, updateStatusMarks } from '../src/render/statusVisuals';
 
 const q = new URLSearchParams(location.search);
 const set = q.get('set') ?? 'enemies';
@@ -70,6 +76,12 @@ if (set === 'heroes') {
   for (const n of QUEST_NPC_NAMES) entries.push({ name: n, make: () => createQuestNpcMesh(n) });
 } else if (set === 'items') {
   for (const k of Object.keys(ITEM_TEMPLATES)) entries.push({ name: k, make: () => M.createGroundItemMesh(createItemFromTemplate(k, k), ITEM_TEMPLATES[k].color ?? '#ccc') });
+} else if (set === 'statuses') {
+  for (const kind of STATUS_VISUAL_KINDS) entries.push({ name: kind, make: () => {
+    const actor = M.createHeroModel('warrior');
+    updateStatusMarks(actor.root, [{ kind, duration: 1, power: 1 }]);
+    return actor.root;
+  } });
 }
 };
 // set=all: every model of every set at once (rooms excepted: they are a whole floor, not a model)
@@ -190,7 +202,7 @@ if (q.get('wire') === '1') {
   for (const obj of objs) obj.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     const materials = Array.isArray(child.material) ? child.material : [child.material];
-    const copies = materials.map((material) => { let copy = wireMaterials.get(material); if (!copy) { copy = material.clone(); (copy as THREE.Material & { wireframe: boolean }).wireframe = true; wireMaterials.set(material, copy); } return copy; });
+    const copies = materials.map((material) => { const copy = wireMaterials.get(material) ?? material.clone(); if (!wireMaterials.has(material)) { (copy as THREE.Material & { wireframe: boolean }).wireframe = true; wireMaterials.set(material, copy); } return copy; });
     child.material = Array.isArray(child.material) ? copies : copies[0];
   });
 }
@@ -223,10 +235,10 @@ search.innerHTML = '<label>Search <input name="only" type="search" placeholder="
 (search.querySelector('input') as HTMLInputElement).value = only ?? '';
 search.onsubmit = (event) => { event.preventDefault(); const params = new URLSearchParams(q); const value = (search.querySelector('input') as HTMLInputElement).value.trim(); if (value) params.set('only', value); else params.delete('only'); params.delete('page'); params.delete('inspect'); location.search = params.toString(); };
 nav.appendChild(search);
-for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms']) link(s, { set: s, page: null, only: null, inspect: null }, s === set ? 'on' : '');
+for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms', 'effects', 'statuses', 'combat']) link(s, { set: s, page: null, only: null, inspect: null }, s === set ? 'on' : '');
 const pages = Math.max(1, Math.ceil(picked.length / per));
 const info = document.createElement('span');
-info.textContent = `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;
+info.textContent = set === 'effects' ? `${Object.entries(EFFECTS).filter(([id, effect]) => !only || `${id} ${effect.label} ${effect.category}`.toLowerCase().includes(only.toLowerCase())).length} effects` : `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;
 nav.appendChild(info);
 if (set !== 'rooms' && picked.length) {
   const select = document.createElement('select');
@@ -290,3 +302,300 @@ const fit = () => {
 };
 fit();
 addEventListener('resize', fit);
+
+
+// The effects laboratory uses the same registry and particle pool as the dungeon.
+if (set === 'effects') {
+  const pool = new ParticlePool(PARTICLE_CAP.high, 0);
+  scene.add(pool.points);
+  cam.left = -2.5; cam.right = 2.5; cam.top = 1.5625; cam.bottom = -1.5625;
+  cam.updateProjectionMatrix();
+  const controls = document.createElement('div');
+  controls.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px';
+  nav.after(controls);
+  const select = document.createElement('select'); select.setAttribute('aria-label', 'Effect');
+  const filter = (only ?? '').toLowerCase();
+  for (const [id, def] of Object.entries(EFFECTS)) {
+    if (filter && !`${id} ${def.label} ${def.category}`.toLowerCase().includes(filter)) continue;
+    const option = document.createElement('option'); option.value = id; option.textContent = `${def.category} · ${def.label}`; select.appendChild(option);
+  }
+  controls.append('Effect ', select);
+  const input = (name: string, value: string, min: string, max: string, step: string) => {
+    const label = document.createElement('label'); label.textContent = `${name} `;
+    const el = document.createElement('input'); el.type = 'number'; el.value = value; el.min = min; el.max = max; el.step = step; el.style.width = '5em'; label.appendChild(el); controls.appendChild(label); return el;
+  };
+  const seed = input('Seed', '42', '0', '4294967295', '1');
+  const intensity = input('Intensity', '1', '0', '5', '0.1');
+  const scale = input('Scale', '1', '0.1', '3', '0.1');
+  const particleSpeed = input('Speed ×', '1', '0', '5', '0.1');
+  const particleSpread = input('Spread ×', '1', '0', '5', '0.1');
+  const particleLife = input('Lifetime ×', '1', '0', '5', '0.1');
+  const particleGravity = input('Gravity ×', '1', '0', '5', '0.1');
+  const count = document.createElement('select'); count.setAttribute('aria-label', 'Simultaneous effects');
+  for (const n of [1, 5, 10, 25, 50]) { const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} effects`; count.appendChild(o); } controls.appendChild(count);
+  const quality = document.createElement('select'); quality.setAttribute('aria-label', 'Graphics quality');
+  for (const q of ['low', 'medium', 'high'] as const) { const o = document.createElement('option'); o.value = q; o.textContent = q; quality.appendChild(o); } quality.value = 'high'; controls.appendChild(quality);
+  const metrics = document.createElement('span'); metrics.setAttribute('role', 'status'); controls.appendChild(metrics);
+  const report = document.createElement('pre'); report.style.cssText = 'white-space:pre-wrap;margin:8px;color:#cbd5e1'; controls.after(report);
+  const details = document.createElement('details'); const detailsTitle = document.createElement('summary'); detailsTitle.textContent = 'Recipe layers'; const detailsText = document.createElement('pre'); detailsText.style.whiteSpace = 'pre-wrap'; details.append(detailsTitle, detailsText); report.after(details);
+  let playing = true, looping = true, elapsed = 0, last = performance.now(), renderTime = 0;
+  const frameTimes: number[] = [];
+  let yaw = 0, zoom = 1;
+  const updateCamera = () => { cam.position.set(Math.sin(yaw) * Math.cos(pitch) * 40, Math.sin(pitch) * 40, Math.cos(yaw) * Math.cos(pitch) * 40); cam.lookAt(0, 0.3, 0); cam.zoom = zoom; cam.updateProjectionMatrix(); };
+  const yawInput = input('Camera rotation °', '0', '-180', '180', '5');
+  const zoomInput = input('Camera zoom', '1', '0.5', '3', '0.1');
+  yawInput.oninput = () => { yaw = Number(yawInput.value) * Math.PI / 180; updateCamera(); };
+  zoomInput.oninput = () => { zoom = Math.max(0.5, Math.min(3, Number(zoomInput.value))); updateCamera(); };
+  const lifetime = () => select.value ? Math.max(...EFFECTS[select.value as EffectId].layers.map((layer) => layer.life * 1.25 * Math.max(0, Number(particleLife.value)))) : 0;
+  const replay = () => {
+    pool.clear(); elapsed = 0;
+    if (!select.value) { detailsText.textContent = 'No effect matches the search.'; return; }
+    detailsText.textContent = JSON.stringify(EFFECTS[select.value as EffectId].layers, null, 2);
+    const random = seededRandom(Number(seed.value));
+    const n = Number(count.value);
+    for (let i = 0; i < n; i++) {
+      const angle = i * 2.399963, radius = n === 1 ? 0 : Math.sqrt(i / n) * 1.5;
+      emitEffect(pool, select.value as EffectId, { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, random, intensity: Number(intensity.value), scale: Number(scale.value), speedMultiplier: Number(particleSpeed.value), spreadMultiplier: Number(particleSpread.value), lifeMultiplier: Number(particleLife.value), gravityMultiplier: Number(particleGravity.value) });
+    }
+  };
+  const button = (name: string, action: () => void) => { const b = document.createElement('button'); b.textContent = name; b.onclick = action; controls.appendChild(b); return b; };
+  const pause = button('Pause', () => { playing = !playing; pause.textContent = playing ? 'Pause' : 'Play'; });
+  button('Replay', replay);
+  const loop = button('Loop: on', () => { looping = !looping; loop.textContent = `Loop: ${looping ? 'on' : 'off'}`; });
+  button('Step 1/60s', () => { if (!playing) { elapsed += 1 / 60; pool.update(1 / 60, W * cam.zoom / (cam.right - cam.left)); renderer.render(scene, cam); } });
+  const speed = document.createElement('select'); speed.setAttribute('aria-label', 'Playback speed');
+  for (const v of ['1', '0.5', '0.25']) { const o = document.createElement('option'); o.value = v; o.textContent = `${v}×`; speed.appendChild(o); } controls.appendChild(speed);
+  // Benchmarks hold the seed, selected recipe, positions and viewport fixed; the pool cap is the only changed setting.
+  type Sample = { frames: number[]; cpu: number; peak: number; start: number };
+  let benchmark: { index: number; sample: Sample; rows: string[]; previousQuality: string; previousPlaying: boolean; previousLooping: boolean } | null = null;
+  const benchQualities = ['low', 'medium', 'high'] as const;
+  button('Compare quality (15 s)', () => {
+    if (benchmark) return;
+    benchmark = { index: 0, sample: { frames: [], cpu: 0, peak: 0, start: performance.now() }, rows: [], previousQuality: quality.value, previousPlaying: playing, previousLooping: looping };
+    playing = true; looping = true; pause.textContent = 'Pause'; loop.textContent = 'Loop: on';
+    quality.value = benchQualities[0]; quality.dispatchEvent(new Event('change'));
+    report.textContent = 'Measuring low… keep this tab visible.';
+    controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button').forEach((element) => { element.disabled = true; });
+  });
+  const finishSample = (now: number) => {
+    if (!benchmark || now - benchmark.sample.start < 5000) return;
+    const b = benchmark, sample = b.sample, sorted = [...sample.frames].sort((a, b) => a - b);
+    const avg = sample.frames.reduce((a, v) => a + v, 0) / Math.max(1, sample.frames.length);
+    b.rows.push(`${benchQualities[b.index]}: ${Math.round(1000 / Math.max(avg, 0.001))} FPS, p95 ${(sorted[Math.floor(sorted.length * 0.95)] ?? 0).toFixed(1)} ms, CPU render ${(sample.cpu / Math.max(1, sample.frames.length)).toFixed(2)} ms, peak ${sample.peak} particles`);
+    b.index++;
+    if (b.index < benchQualities.length) {
+      quality.value = benchQualities[b.index]; quality.dispatchEvent(new Event('change'));
+      b.sample = { frames: [], cpu: 0, peak: 0, start: now };
+      report.textContent = `${b.rows.join('\n')}\nMeasuring ${quality.value}… keep this tab visible.`;
+    } else {
+      report.textContent = `Recipe: ${select.value}; seed ${seed.value}; ${count.value} effects; intensity ${intensity.value}; scale ${scale.value}; speed ${particleSpeed.value}×; spread ${particleSpread.value}×; lifetime ${particleLife.value}×; gravity ${particleGravity.value}×; viewport ${W} × ${H}\n${b.rows.join('\n')}\nCPU render is submission time, not GPU time. Compare on the same device and viewport.`;
+      quality.value = b.previousQuality; quality.dispatchEvent(new Event('change')); playing = b.previousPlaying; looping = b.previousLooping;
+      pause.textContent = playing ? 'Pause' : 'Play'; loop.textContent = `Loop: ${looping ? 'on' : 'off'}`;
+      benchmark = null; controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button').forEach((element) => { element.disabled = false; });
+    }
+  };
+  select.onchange = replay; seed.onchange = replay; intensity.onchange = replay; scale.onchange = replay; count.onchange = replay; particleSpeed.onchange = replay; particleSpread.onchange = replay; particleLife.onchange = replay; particleGravity.onchange = replay;
+  quality.onchange = () => { pool.resize(PARTICLE_CAP[quality.value as keyof typeof PARTICLE_CAP], 0); replay(); };
+  replay();
+  const tick = (now: number) => {
+    const frameMs = now - last; const dt = Math.min(0.05, frameMs / 1000); last = now;
+    if (playing) { const step = dt * Number(speed.value); elapsed += step; pool.update(step, W * cam.zoom / (cam.right - cam.left)); if (looping && elapsed > lifetime() + 0.3) replay(); }
+    const start = performance.now(); renderer.render(scene, cam); const cpuMs = performance.now() - start; renderTime += cpuMs; frameTimes.push(frameMs);
+    if (benchmark) { benchmark.sample.frames.push(frameMs); benchmark.sample.cpu += cpuMs; benchmark.sample.peak = Math.max(benchmark.sample.peak, pool.live); finishSample(now); }
+    if (frameTimes.length >= 60) { const sorted = [...frameTimes].sort((a, b) => a - b); const average = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length; const materials = new Set<THREE.Material>(); let lights = 0;
+      scene.traverse((object) => { if (object instanceof THREE.Light && object.visible) lights++; if (object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line) for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material); });
+      const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+      metrics.textContent = `${Math.round(1000 / Math.max(average, 0.001))} FPS · p95 frame ${sorted[Math.floor(sorted.length * 0.95)].toFixed(1)} ms · CPU render ${(renderTime / frameTimes.length).toFixed(2)} ms · ${renderer.info.render.calls} draws · ${renderer.info.render.triangles} triangles · ${pool.live}/${pool.capacity} particles · ${renderer.info.memory.geometries} geometries · ${materials.size} materials · ${renderer.info.memory.textures} textures · ${lights} lights · effect ${elapsed.toFixed(2)}/${lifetime().toFixed(2)} s${heap ? ` · JS heap ${(heap.usedJSHeapSize / 1048576).toFixed(1)} MiB` : ''}`; frameTimes.length = 0; renderTime = 0; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+
+// A controlled melee vignette built from the same actor models, pose curves and particle recipes as gameplay.
+if (set === 'combat') {
+  cam.left = -2.8; cam.right = 2.8; cam.top = 1.75; cam.bottom = -1.75; cam.updateProjectionMatrix();
+  const pool = new ParticlePool(PARTICLE_CAP.high, 0); scene.add(pool.points);
+  const panel = document.createElement('div'); panel.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px'; nav.after(panel);
+  const status = document.createElement('span'); status.setAttribute('role', 'status'); panel.appendChild(status);
+  const choice = (label: string, items: [string, string][]) => {
+    const wrap = document.createElement('label'); wrap.textContent = `${label} `;
+    const el = document.createElement('select'); el.setAttribute('aria-label', label);
+    for (const [value, text] of items) { const option = document.createElement('option'); option.value = value; option.textContent = text; el.appendChild(option); }
+    wrap.appendChild(el); panel.appendChild(wrap); return el;
+  };
+  const attackerChoice = choice('Attacker', heroes.map((h) => [h, h]));
+  const targetChoice = choice('Target', (Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).map((k) => [k, ENEMY_TEMPLATES[k].name]));
+  const weapons = Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'weapon');
+  const weaponChoice = choice('Weapon', weapons.map((k) => [k, ITEM_TEMPLATES[k].name]));
+  const action = choice('Action', [['melee', 'Melee'], ['arrow', 'Arrow'], ['wand_fireblast', 'Wand of Fireblast'], ['wand_frost', 'Wand of Frost'], ['wand_lightning', 'Wand of Lightning'], ['wand_corruption', 'Wand of Thralldom']]);
+  const outcome = choice('Outcome', [['hit', 'Hit'], ['miss', 'Miss'], ['block', 'Block'], ['crit', 'Critical']]);
+  const direction = choice('Direction', [['0', 'East'], ['90', 'South'], ['180', 'West'], ['270', 'North']]);
+  const distance = choice('Distance', [['1', '1 tile'], ['1.5', '1.5 tiles'], ['2', '2 tiles']]);
+  const fatal = choice('After hit', [['no', 'Survives'], ['yes', 'Dies']]);
+  const speed = choice('Playback speed', [['1', '1×'], ['0.5', '0.5×'], ['0.25', '0.25×']]);
+  const lightQuality = choice('Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); lightQuality.value = 'high';
+  const numberControl = (label: string, min: number, max: number, step: number, value: number, type = 'range') => {
+    const wrap = document.createElement('label'); wrap.textContent = `${label} `;
+    const input = document.createElement('input'); input.type = type; input.min = String(min); input.max = String(max);
+    input.step = String(step); input.value = String(value); input.setAttribute('aria-label', label);
+    wrap.appendChild(input); panel.appendChild(wrap); return input;
+  };
+  const seed = numberControl('Seed', 0, 4294967295, 1, 42, 'number');
+  const intensity = numberControl('Effect intensity', 0, 2, 0.1, 1);
+  const effectScale = numberControl('Effect scale', 0.25, 2, 0.05, 1);
+  const cameraYaw = numberControl('Camera rotation', -180, 180, 5, yaw * 180 / Math.PI);
+  const cameraZoom = numberControl('Camera zoom', 0.5, 2.5, 0.1, 1);
+  const updateCamera = () => {
+    const angle = Number(cameraYaw.value) * Math.PI / 180;
+    cam.position.set(Math.sin(angle) * Math.cos(pitch) * 40, Math.sin(pitch) * 40, Math.cos(angle) * Math.cos(pitch) * 40);
+    cam.lookAt(0, 0.3, 0); cam.zoom = Number(cameraZoom.value); cam.updateProjectionMatrix();
+  };
+  cameraYaw.oninput = updateCamera; cameraZoom.oninput = updateCamera;
+  const statusPicker = document.createElement('details');
+  const statusSummary = document.createElement('summary'); statusSummary.textContent = 'Target statuses (0 selected)'; statusPicker.appendChild(statusSummary);
+  const statusInputs = STATUS_VISUAL_KINDS.map((kind) => {
+    const label = document.createElement('label'); label.style.cssText = 'display:inline-block;margin:3px 8px';
+    const input = document.createElement('input'); input.type = 'checkbox'; input.value = kind;
+    label.append(input, document.createTextNode(` ${kind}`)); statusPicker.appendChild(label); return input;
+  });
+  panel.appendChild(statusPicker);
+  let attacker: M.ActorVisual | undefined, target: M.ActorVisual | undefined;
+  const applyStatuses = () => {
+    const selected = statusInputs.filter((input) => input.checked);
+    statusSummary.textContent = `Target statuses (${selected.length} selected)`;
+    if (target) updateStatusMarks(target.root, selected.map((input) => ({ kind: input.value as typeof STATUS_VISUAL_KINDS[number], duration: 1, power: 1 })));
+  };
+  for (const input of statusInputs) input.onchange = applyStatuses;
+  let elapsed = 0, contact = false, playing = true, looping = true, last = performance.now();
+  let projectile: THREE.Mesh | undefined, trailElapsed = 0;
+  const projectileFrom = new THREE.Vector3(), projectileTo = new THREE.Vector3();
+  let previewRandom = seededRandom(42);
+  const shots: Record<string, { style: ProjectileStyle; color: number; impact?: EffectId }> = {
+    arrow: { style: 'arrow', color: 0xc9b69a },
+    wand_fireblast: { style: 'fire', color: 0xf97316, impact: 'fire' },
+    wand_frost: { style: 'frost', color: 0x38bdf8, impact: 'frost' },
+    wand_lightning: { style: 'lightning', color: 0xfacc15, impact: 'lightning' },
+    wand_corruption: { style: 'corruption', color: 0xa855f7, impact: 'shadow' },
+  };
+  const clearProjectile = () => { if (projectile) { scene.remove(projectile); projectile.geometry.dispose(); (projectile.material as THREE.Material).dispose(); projectile = undefined; } };
+  let move = heroMove('sword', false, false);
+  let dx = 1, dz = 0, startX = -0.5, startZ = 0, endX = 0.5, endZ = 0;
+  const makeButton = (title: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = title; b.onclick = fn; panel.appendChild(b); return b; };
+  const resetPose = () => {
+    if (!attacker || !target) return;
+    attacker.root.position.set(startX, 0, startZ); attacker.root.rotation.set(0, 0, 0);
+    attacker.body.position.y = 0; attacker.body.rotation.set(0, Math.atan2(dx, dz), 0);
+    if (attacker.weaponPivot) attacker.weaponPivot.rotation.set(0, 0, 0);
+    if (attacker.leftLeg) attacker.leftLeg.rotation.x = 0;
+    if (attacker.rightLeg) attacker.rightLeg.rotation.x = 0;
+    target.root.position.set(endX, 0, endZ); target.root.rotation.set(0, 0, 0); target.root.scale.setScalar(1);
+    target.body.position.y = 0; target.body.scale.setScalar(target.baseScale);
+    target.body.rotation.set(0, Math.atan2(-dx, -dz), 0);
+  };
+  const replay = () => { elapsed = 0; contact = false; trailElapsed = 0; previewRandom = seededRandom(Number(seed.value)); clearProjectile(); pool.clear(); resetPose(); };
+  const releaseModel = (root: THREE.Object3D) => {
+    scene.remove(root);
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const material of materials) if (!material.userData?.shared) material.dispose();
+    });
+  };
+  const buildActors = () => {
+    if (attacker) releaseModel(attacker.root);
+    if (target) releaseModel(target.root);
+    const weapon = createItemFromTemplate(weaponChoice.value, 'lab-weapon');
+    attacker = M.createHeroModel(attackerChoice.value as HeroClass, { weapon, armor: null, ring: null });
+    target = M.createEnemyModel(createEnemyFromTemplate(targetChoice.value as EnemyKind, 'lab-target', 1, 1, 'normal'));
+    attacker.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
+    target.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
+    if (target.hpBarBg) target.hpBarBg.visible = false;
+    if (target.telegraphRing) target.telegraphRing.visible = false;
+    scene.add(attacker.root, target.root);
+    applyStatuses();
+    move = heroMove(getWeaponFamilyArt(weapon).family, action.value !== 'melee', action.value === 'arrow');
+    const radians = Number(direction.value) * Math.PI / 180, half = Number(distance.value) / 2;
+    dx = Math.cos(radians); dz = Math.sin(radians); startX = -dx * half; startZ = -dz * half; endX = dx * half; endZ = dz * half;
+    replay();
+  };
+  const pause = makeButton('Pause', () => { playing = !playing; pause.textContent = playing ? 'Pause' : 'Play'; });
+  makeButton('Replay', replay);
+  const loop = makeButton('Loop: on', () => { looping = !looping; loop.textContent = `Loop: ${looping ? 'on' : 'off'}`; });
+  const arrivalTime = () => MOVE_TIMING[move].duration * MOVE_TIMING[move].impactAt + (action.value === 'melee' ? 0 : PROJECTILE_DURATION);
+  const endTime = () => Math.max(arrivalTime() + 1, fatal.value === 'yes' ? arrivalTime() + deathDuration(deathStyle(targetChoice.value), false) + 0.5 : 0);
+  const advance = (dt: number) => {
+    if (!attacker || !target) return;
+    elapsed += dt;
+    const timing = MOVE_TIMING[move], launchAt = timing.duration * timing.impactAt, impactAt = arrivalTime();
+    const progress = Math.min(1, elapsed / timing.duration);
+    const pose = attackPose(move, progress, outcome.value === 'miss');
+    attacker.root.position.set(startX + dx * timing.reach * pose.reach, 0, startZ + dz * timing.reach * pose.reach);
+    attacker.body.position.y = pose.lift; attacker.body.rotation.set(pose.pitch, Math.atan2(dx, dz) + pose.twist, 0);
+    if (attacker.weaponPivot) attacker.weaponPivot.rotation.set(pose.weaponX, 0, pose.weaponZ);
+    if (attacker.leftLeg) attacker.leftLeg.rotation.x = pose.stance;
+    if (attacker.rightLeg) attacker.rightLeg.rotation.x = -pose.stance;
+    const shot = shots[action.value];
+    if (shot && elapsed >= launchAt && elapsed < impactAt) {
+      if (!projectile) {
+        projectile = createProjectileMesh(shot.color, shot.style);
+        projectileFrom.set(startX, 0.55, startZ);
+        // A miss passes to one side of the target and cannot trigger a hit effect.
+        const missOffset = outcome.value === 'miss' ? 0.65 : 0;
+        projectileTo.set(endX - dz * missOffset, 0.35, endZ + dx * missOffset);
+        projectile.position.copy(projectileFrom); projectile.lookAt(projectileTo); scene.add(projectile);
+      }
+      positionProjectile(projectile, projectileFrom, projectileTo, (elapsed - launchAt) / PROJECTILE_DURATION);
+      trailElapsed += dt;
+      if (trailElapsed >= 0.028) {
+        trailElapsed = 0;
+        const p = projectile.position;
+        if (Number(intensity.value) > 0) pool.emit(p.x, p.y, p.z, (previewRandom() - 0.5) * 0.4, 0.3, (previewRandom() - 0.5) * 0.4, shot.color, 0.09 * Number(effectScale.value), 0.24);
+      }
+    } else if (elapsed >= impactAt) clearProjectile();
+    if (!contact && elapsed >= impactAt) {
+      contact = true;
+      const random = seededRandom(Number(seed.value)), cx = endX - dx * 0.28, cz = endZ - dz * 0.28;
+      const strength = Number(intensity.value), scale = Number(effectScale.value);
+      if (outcome.value === 'miss') emitEffect(pool, 'dust', { x: endX - (shot ? dz * 0.65 : 0), z: endZ + (shot ? dx * 0.65 : 0), intensity: 0.8 * strength, scale, random });
+      else if (outcome.value === 'block') emitEffect(pool, 'block', { x: cx, y: 0.08, z: cz, dx: -dx, dz: -dz, intensity: strength, scale, random });
+      else if (shot?.impact) {
+        emitEffect(pool, shot.impact, { x: endX, z: endZ, intensity: strength, scale, random });
+        if (outcome.value === 'crit') emitEffect(pool, 'critical', { x: cx, y: 0.1, z: cz, dx, dz, intensity: 0.4 * strength, scale, random });
+      }
+      else {
+        const look = impactLook(bodyMaterial(targetChoice.value));
+        emitEffect(pool, 'impact', { x: cx, z: cz, dx, dz, color: look.color, intensity: look.count / 8 * strength, scale, random });
+        if (outcome.value === 'crit') emitEffect(pool, 'critical', { x: cx, y: 0.1, z: cz, dx, dz, intensity: 0.4 * strength, scale, random });
+      }
+    }
+    const reaction = Math.max(0, elapsed - impactAt);
+    if (contact && reaction < 0.3) {
+      const pulse = Math.sin(reaction / 0.3 * Math.PI);
+      if (outcome.value === 'miss') target.root.position.set(endX - dz * 0.18 * pulse, 0, endZ + dx * 0.18 * pulse);
+      else target.root.position.set(endX + dx * (outcome.value === 'block' ? 0.06 : 0.12) * pulse, 0, endZ + dz * (outcome.value === 'block' ? 0.06 : 0.12) * pulse);
+    } else target.root.position.set(endX, 0, endZ);
+    if (fatal.value === 'yes' && (outcome.value === 'hit' || outcome.value === 'crit') && reaction > 0) {
+      const death = deathPose(deathStyle(targetChoice.value), Math.min(1, reaction / deathDuration(deathStyle(targetChoice.value), false)), 1);
+      const yaw = Math.atan2(dx, dz);
+      target.root.rotation.set(-death.pitch, yaw, death.roll);
+      target.body.rotation.set(0, Math.atan2(-dx, -dz) - yaw + death.spin, 0);
+      target.body.position.y = death.sink;
+      target.body.scale.set(target.baseScale * death.scaleXZ, target.baseScale * Math.max(0.02, death.scaleY), target.baseScale * death.scaleXZ);
+      target.root.position.set(endX + dx * death.slide, 0, endZ + dz * death.slide);
+    }
+    pool.update(dt, W * cam.zoom / (cam.right - cam.left));
+    status.textContent = `${shot && elapsed >= launchAt && elapsed < impactAt ? 'projectile' : progress < 1 ? pose.phase : reaction < 0.3 ? outcome.value : 'recovery'} · ${elapsed.toFixed(2)} s · ${pool.live} particles`;
+    if (looping && elapsed >= endTime()) replay();
+  };
+  makeButton('Step 1/60s', () => { if (!playing) advance(1 / 60); });
+  for (const el of [attackerChoice, targetChoice, weaponChoice, action, direction, distance]) el.onchange = buildActors;
+  for (const el of [outcome, fatal]) el.onchange = replay;
+  for (const el of [seed, intensity, effectScale]) el.onchange = replay;
+  lightQuality.onchange = () => { pool.resize(PARTICLE_CAP[lightQuality.value as keyof typeof PARTICLE_CAP], 0); replay(); };
+  const note = document.createElement('p'); note.textContent = 'Pose and projectile preview uses shared gameplay models, trajectories, particle recipes and status markers. Up to four status markers appear using gameplay priority. Spell area geometry, timed status changes and full authoritative event sequencing are not simulated.'; panel.after(note);
+  buildActors();
+  const tick = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (playing) advance(dt * Number(speed.value)); renderer.render(scene, cam); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}

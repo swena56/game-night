@@ -9,8 +9,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { io as ioClient } from 'socket.io-client';
 import { CoopEngine, PVP_HIT_CAP, type CoopRosterEntry } from '../src/core/coopEngine';
+import { EventBus } from '../src/core/events';
 import { buildArena, validateArena } from '../src/core/arena';
-import { assignTeams, filterEventsFor, filterStateFor, hostile, normalizeComp } from '../src/core/competitive';
+import { actorSightings, assignTeams, computeSightings, filterEventsFor, filterStateFor, hostile, longSight, normalizeComp } from '../src/core/competitive';
 import type { CompSettings, CoopGameState, CoopRoomSettings, GameMode } from '../src/core/coopTypes';
 import { getTile, isPassable } from '../src/core/fov';
 import { TileType } from '../src/core/types';
@@ -371,6 +372,138 @@ describe('Phase 6: hidden information', () => {
     const line = eng.state.log[eng.state.log.length - 1];
     expect(line.teams).toEqual([1]);
     expect(filterStateFor(eng.state, { playerId: 'a' }).log.some((l) => l.id === line.id)).toBe(false);
+  });
+
+  it('does not disclose a hidden rival on a visible tile while preserving damage feedback to a teammate', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const a = eng.state.heroes.a, b = eng.state.heroes.b;
+    b.statuses.push({ kind: 'invisibility', duration: 3, power: 1 });
+    eng.recomputeAllFOV();
+    expect(eng.state.visibleByHero.a).toContain(b.y * eng.getFloor().width + b.x);
+    expect(eng.state.match!.seen!.b).not.toContain(0);
+    const events: import('../src/core/types').SimEvent[] = [
+      { type: 'actor_moved', actorId: 'b', fromX: b.x, fromY: b.y, toX: b.x, toY: b.y },
+      { type: 'status_applied', targetId: 'b', kind: 'invisibility', x: b.x, y: b.y },
+      { type: 'projectile', fromX: b.x, fromY: b.y, toX: a.x, toY: a.y, color: '#fff' },
+      { type: 'attack', attackerId: 'b', defenderId: 'a', x: a.x, y: a.y, damage: 2, hit: true, surprise: false, crit: false },
+      { type: 'damage', targetId: 'a', x: a.x, y: a.y, amount: 2, source: 'attack' },
+    ];
+    const sent = filterEventsFor(events, eng.state, { playerId: 'a' });
+    expect(sent.map((ev) => ev.type)).toEqual(['attack', 'damage']);
+    expect(sent[0]).toMatchObject({ attackerId: 'hidden', defenderId: 'a' });
+    expect(filterEventsFor(events, eng.state, { playerId: 'b' })).toContainEqual(events[0]);
+  });
+
+  it('matches full-roster sightings when checking one event source', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const floor = eng.getFloor(), a = eng.state.heroes.a, b = eng.state.heroes.b;
+    for (const gap of [1, 2, 3, 9, 13]) for (const invisible of [false, true]) for (const doused of [false, true]) {
+      b.x = a.x + gap;
+      b.statuses = b.statuses.filter((status) => status.kind !== 'invisibility');
+      if (invisible) b.statuses.push({ kind: 'invisibility', duration: 3, power: 1 });
+      b.torch = doused ? 'doused' : 'lit';
+      for (const wall of [false, true]) {
+        getTile(floor, a.x + 1, a.y)!.type = wall ? TileType.Wall : TileType.Floor;
+        const full = computeSightings(eng.state, floor, longSight(eng.state, floor));
+        expect(actorSightings(eng.state, floor, 'b')).toEqual(full.b);
+      }
+    }
+  });
+
+  it('uses the emission-time audience for source-less effects after the hidden caster moves', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const a = eng.state.heroes.a, b = eng.state.heroes.b;
+    b.statuses.push({ kind: 'invisibility', duration: 3, power: 1 });
+    eng.recomputeAllFOV();
+    const events: import('../src/core/types').SimEvent[] = [];
+    const bus = new EventBus(); bus.subscribe((event) => events.push(event));
+    bus.withEffectAudience(() => [1], () => {
+      bus.emit({ type: 'projectile', fromX: b.x, fromY: b.y, toX: a.x, toY: a.y, color: '#fff' });
+      bus.emit({ type: 'explosion', x: a.x, y: a.y, radius: 1, color: '#fff' });
+    });
+    // The actor may move or become visible before the event batch is sent.
+    b.x = a.x + 1; b.y = a.y;
+    b.statuses = b.statuses.filter((status) => status.kind !== 'invisibility');
+    eng.recomputeAllFOV();
+    expect(filterEventsFor(events, eng.state, { playerId: 'a' })).toEqual([]);
+    const own = filterEventsFor(events, eng.state, { playerId: 'b' });
+    expect(own).toHaveLength(2);
+    expect(own.every((event) => !('effectAudience' in event))).toBe(true);
+  });
+
+  it('keeps a hidden attacker anonymous in attack and damage feedback after becoming visible', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const a = eng.state.heroes.a, b = eng.state.heroes.b;
+    b.statuses.push({ kind: 'invisibility', duration: 3, power: 1 });
+    eng.recomputeAllFOV();
+    const events: import('../src/core/types').SimEvent[] = [];
+    const bus = new EventBus(); bus.subscribe(event => events.push(event));
+    bus.withEffectAudience(() => [1], () => {
+      bus.emit({ type: 'attack', attackerId: b.id, defenderId: a.id, x: a.x, y: a.y, damage: 2, hit: true, surprise: false, crit: false });
+      bus.emit({ type: 'damage', targetId: a.id, x: a.x, y: a.y, amount: 2, source: b.playerName, sourceAudience: [1] });
+    }, b.id);
+    b.statuses = b.statuses.filter(status => status.kind !== 'invisibility');
+    eng.recomputeAllFOV();
+    const sent = filterEventsFor(events, eng.state, { playerId: 'a' });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ attackerId: 'hidden' });
+    expect(sent[1]).toMatchObject({ source: 'unknown attacker' });
+    expect(sent.every(event => !('sourceAudience' in event))).toBe(true);
+  });
+
+  it('does not transmit paths or secondary coordinates through unexplored fog', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const a = eng.state.heroes.a, floor = eng.getFloor();
+    const { x, y } = a;
+    // Endpoints are visible but the middle of the path is not.
+    eng.state.visibleByHero.a = [y * floor.width + x, y * floor.width + x + 2];
+    const events: import('../src/core/types').SimEvent[] = [
+      { type: 'projectile', fromX: x, fromY: y, toX: x + 2, toY: y, color: '#fff' },
+      { type: 'zap_fx', fromX: x, fromY: y, toX: x + 2, toY: y, wandKind: 'fire', color: '#fff' },
+      { type: 'lightning_arc', points: [{ x, y }, { x: x + 2, y }], color: '#fff' },
+      { type: 'sconce_lit', x, y, wx: x + 1, wy: y },
+    ];
+    expect(filterEventsFor(events, eng.state, { playerId: 'a' })).toEqual([]);
+    eng.state.visibleByHero.a.push(y * floor.width + x + 1);
+    expect(filterEventsFor(events, eng.state, { playerId: 'a' })).toEqual(events);
+    eng.state.visibleByHero.a = [y * floor.width + x];
+    expect(filterEventsFor(events, eng.state, { playerId: 'a' })).toEqual([]);
+  });
+
+  it('tags real search effects before their actor can move into sight', () => {
+    const eng = hiddenPair();
+    eng.drainEvents();
+    act(eng, 'b', { type: 'search' });
+    const effects = eng.drainEvents().filter((event) => event.type === 'search_pulse');
+    expect(effects.length).toBeGreaterThan(0);
+    expect(effects[0].effectAudience).toContain(1);
+    expect(effects[0].effectAudience).not.toContain(0);
+    expect(filterEventsFor(effects, eng.state, { playerId: 'b' })).toHaveLength(effects.length);
+    const a = eng.state.heroes.a, b = eng.state.heroes.b;
+    b.x = a.x + 1; b.y = a.y;
+    eng.recomputeAllFOV();
+    expect(filterEventsFor(effects, eng.state, { playerId: 'a' })).toEqual([]);
+  });
+
+  it('strips internal audience metadata for open spectators and finished matches', () => {
+    const eng = new CoopEngine('R', settings('crucible', { spectate: 'open' }), DUO);
+    const event: import('../src/core/types').SimEvent = { type: 'explosion', x: 1, y: 1, radius: 1, color: '#fff', effectAudience: [1] };
+    expect(filterEventsFor([event], eng.state, { playerId: null })[0]).not.toHaveProperty('effectAudience');
+    eng.state.match!.winnerTeam = 0;
+    expect(filterEventsFor([event], eng.state, { playerId: 'a' })[0]).not.toHaveProperty('effectAudience');
+  });
+
+  it('restores the cosmetic audience scope when an action fails', () => {
+    const bus = new EventBus(); const events: import('../src/core/types').SimEvent[] = [];
+    bus.subscribe((event) => events.push(event));
+    expect(() => bus.withEffectAudience(() => [1], () => { throw new Error('abort'); })).toThrow('abort');
+    bus.emit({ type: 'explosion', x: 1, y: 1, radius: 1, color: '#fff' });
+    expect(events[0].effectAudience).toBeUndefined();
   });
 
   it('outside spectators see only fog unless the match is open; everything is revealed at the end', () => {
