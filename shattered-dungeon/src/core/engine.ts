@@ -332,7 +332,13 @@ export class GameEngine {
     // the player's own notes on unknown items live only in this mirror, so they carry over between packets
     const notes = this.state.itemNotes;
     const clues = this.state.partialClues;
+    const quickslots = this.state.hero.id === projected.hero.id ? this.state.hero.quickslots : null;
     this.state = migrateSaveState(projected);
+    if (quickslots) {
+      const hero = this.state.hero;
+      const available = new Set([...hero.inventory, ...Object.values(hero.equipment).filter((item): item is Item => !!item)].map((item) => item.id));
+      hero.quickslots = quickslots.map((id) => id && available.has(id) ? id : null);
+    }
     if (notes) this.state.itemNotes = notes;
     if (clues) this.state.partialClues = clues;
     this.rng.setState(this.state.rngState);

@@ -792,6 +792,15 @@
   margin-bottom: 8px;
 }
 
+.spd-inv-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.spd-inv-search, .spd-inv-sort { display: flex; flex-direction: column; gap: 3px; color: #d6d3d1; font-size: 12px; }
+.spd-inv-search { flex: 1; min-width: 0; }
+.spd-inv-tools input, .spd-inv-tools select {
+  min-width: 0; min-height: 36px; border: 1px solid #57534e; border-radius: 6px;
+  background: #1c1917; color: #fafaf9; padding: 6px 8px; font: inherit;
+}
+.spd-inv-tools input:focus-visible, .spd-inv-tools select:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
+
 .spd-filter-tabs {
   display: flex;
   flex-wrap: wrap;

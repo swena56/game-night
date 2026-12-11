@@ -1,7 +1,7 @@
 import { copySeed, normalizeSeed } from './copySeed';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
 import type { GameEngine } from '../core/engine';
@@ -61,7 +61,7 @@ interface ModalProps {
 }
 
 type InvFilter = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
-type InvSort = 'category' | 'value';
+type InvSort = 'category' | 'name' | 'value';
 
 const CATEGORY_ORDER: Record<string, number> = {
   weapon: 1,
@@ -111,52 +111,39 @@ export const InventoryModal: React.FC<ModalProps> = ({
   );
   const [filter, setFilter] = useState<InvFilter>('all');
   const [sortBy, setSortBy] = useState<InvSort>('category');
+  const [search, setSearch] = useState('');
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
-
-  const selected: Item | undefined =
-    hero.inventory.find((i) => i.id === selectedId) ??
-    (hero.equipment.weapon?.id === selectedId ? hero.equipment.weapon : undefined) ??
-    (hero.equipment.armor?.id === selectedId ? hero.equipment.armor : undefined) ??
-    (hero.equipment.ring?.id === selectedId ? hero.equipment.ring : undefined);
-
-  const isEquipped = Boolean(
-    selected &&
-      (hero.equipment.weapon?.id === selected.id ||
-        hero.equipment.armor?.id === selected.id ||
-        hero.equipment.ring?.id === selected.id)
-  );
 
   const inShop = engine.isInShop();
 
-  const filterCounts = useMemo(() => {
-    const counts: Record<InvFilter, number> = {
-      all: hero.inventory.length,
-      gear: 0,
-      potions: 0,
-      scrolls: 0,
-      relics: 0,
-      supplies: 0,
-    };
-    for (const it of hero.inventory) {
-      if (matchesFilter(it, 'gear')) counts.gear++;
-      if (matchesFilter(it, 'potions')) counts.potions++;
-      if (matchesFilter(it, 'scrolls')) counts.scrolls++;
-      if (matchesFilter(it, 'relics')) counts.relics++;
-      if (matchesFilter(it, 'supplies')) counts.supplies++;
+  // The engine mutates inventory in place, so derive these on every refresh.
+  const filterCounts: Record<InvFilter, number> = {
+    all: hero.inventory.length, gear: 0, potions: 0, scrolls: 0, relics: 0, supplies: 0,
+  };
+  for (const it of hero.inventory) {
+    for (const key of ['gear', 'potions', 'scrolls', 'relics', 'supplies'] as const) {
+      if (matchesFilter(it, key)) filterCounts[key]++;
     }
-    return counts;
-  }, [hero.inventory]);
+  }
 
-  const visibleItems = useMemo(() => {
-    const list = hero.inventory.filter((it) => (upgradeMode ? true : matchesFilter(it, filter)));
-    return [...list].sort((a, b) => {
-      if (sortBy === 'value') return b.value - a.value || a.name.localeCompare(b.name);
-      const ca = CATEGORY_ORDER[a.category] ?? 99;
-      const cb = CATEGORY_ORDER[b.category] ?? 99;
-      if (ca !== cb) return ca - cb;
-      return (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name);
-    });
-  }, [hero.inventory, filter, sortBy, upgradeMode]);
+  const query = search.trim().toLocaleLowerCase();
+  const visibleItems = hero.inventory.filter((it) => {
+    if (upgradeMode) return true;
+    return matchesFilter(it, filter) && (!query ||
+      `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)}`.toLocaleLowerCase().includes(query));
+  }).sort((a, b) => {
+    const nameOrder = engine.getDisplayName(a).localeCompare(engine.getDisplayName(b));
+    if (sortBy === 'name') return nameOrder;
+    if (sortBy === 'value') return b.value - a.value || nameOrder;
+    return (CATEGORY_ORDER[a.category] ?? 99) - (CATEGORY_ORDER[b.category] ?? 99) || nameOrder;
+  });
+
+  const equippedItems = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
+  const selected: Item | undefined =
+    equippedItems.find((item) => item?.id === selectedId) ??
+    visibleItems.find((item) => item.id === selectedId) ??
+    (!upgradeMode ? visibleItems[0] : undefined);
+  const isEquipped = Boolean(selected && equippedItems.some((item) => item?.id === selected.id));
 
   const isEligibleForScroll = (item: Item): boolean => {
     if (!upgradeMode) return true;
@@ -190,6 +177,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
         kind: item.templateId === 'scroll_upgrade' ? 'upgrade' : 'identify',
       });
       setFilter('all');
+      setSearch('');
       return;
     }
     const isGear = item.category === 'weapon' || item.category === 'armor' || item.category === 'ring';
@@ -214,6 +202,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   const handlePrimaryAction = (item: Item, equipped: boolean) => {
     const meta = getPrimaryActionMeta(item, equipped);
+    if (item.maxCharges && item.templateId !== 'spirit_bow' &&
+        (meta.kind === 'zap' || meta.kind === 'cloak' || ['artifact_hourglass', 'artifact_horn', 'artifact_bell'].includes(item.templateId)) &&
+        (item.charges ?? 0) <= 0) return;
     if (meta.kind === 'none') return;
     if (meta.kind === 'unequip') {
       handleUnequip(item);
@@ -266,7 +257,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
   // Enter executes primary action on selected item
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && selected && !upgradeMode) {
+      if (e.key === 'Enter' && selected && !upgradeMode && !e.defaultPrevented &&
+          !(e.target instanceof Element && e.target.closest('input, textarea, select, button, a, [contenteditable="true"]'))) {
         e.preventDefault();
         handlePrimaryAction(selected, isEquipped);
       }
@@ -294,7 +286,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       return (
         <div className="spd-stat-grid">
           <div className="spd-stat-pill">
-            <span className="spd-stat-k">Damage</span>
+            <span className="spd-stat-k">Damage {eqW ? `(vs ${engine.getDisplayName(eqW)})` : ''}</span>
             <span className="spd-stat-v">
               {dmg.min}–{dmg.max}
               {delta !== null && Math.abs(delta) >= 0.5 && (
@@ -337,7 +329,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       return (
         <div className="spd-stat-grid">
           <div className="spd-stat-pill">
-            <span className="spd-stat-k">Defense</span>
+            <span className="spd-stat-k">Defense {eqA ? `(vs ${engine.getDisplayName(eqA)})` : ''}</span>
             <span className="spd-stat-v">
               {dr.min}–{dr.max} DR
               {delta !== null && Math.abs(delta) >= 0.5 && (
@@ -452,6 +444,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 return (
                   <button
                     key={slot}
+                    aria-pressed={Boolean(it && selected?.id === it.id)}
+                    disabled={Boolean(upgradeMode && (!it || !eligible))}
                     className={`spd-equip-card ${it && selectedId === it.id ? 'selected' : ''} ${
                       upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
                     } ${it?.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
@@ -507,6 +501,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 ).map(([key, label]) => (
                   <button
                     key={key}
+                    aria-pressed={filter === key}
+                    disabled={Boolean(upgradeMode)}
                     className={`spd-filter-tab ${filter === key ? 'active' : ''}`}
                     onClick={() => setFilter(key)}
                   >
@@ -514,19 +510,27 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   </button>
                 ))}
               </div>
-              <button
-                className="spd-btn spd-sort-btn"
-                title="Toggle item sorting"
-                onClick={() => setSortBy((s) => (s === 'category' ? 'value' : 'category'))}
-              >
-                ⇅ {sortBy === 'category' ? 'Type' : 'Value'}
-              </button>
+            </div>
+            <div className="spd-inv-tools">
+              <label className="spd-inv-search">
+                <span>Search backpack</span>
+                <input type="search" value={search} disabled={Boolean(upgradeMode)}
+                  placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
+              </label>
+              <label className="spd-inv-sort">
+                <span>Sort by</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)}>
+                  <option value="category">Type</option>
+                  <option value="name">Name</option>
+                  <option value="value">Value</option>
+                </select>
+              </label>
             </div>
 
             {/* Visual Backpack Grid */}
             <div className="spd-inv-grid-scroll">
               {visibleItems.length === 0 ? (
-                <div className="spd-inv-empty">No items in this category.</div>
+                <div className="spd-inv-empty">{hero.inventory.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</button>}</div>
               ) : (
                 <div className="spd-inv-grid">
                   {visibleItems.map((it) => {
@@ -541,8 +545,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     return (
                       <button
                         key={it.id}
+                        aria-pressed={selected?.id === it.id}
+                        disabled={Boolean(upgradeMode && !eligible)}
                         title={`${displayName} — Double-click to ${getPrimaryActionMeta(it, false).label}`}
-                        className={`spd-item-card ${selectedId === it.id ? 'selected' : ''} ${
+                        className={`spd-item-card ${selected?.id === it.id ? 'selected' : ''} ${
                           upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
                         } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                         onClick={() => {
@@ -618,6 +624,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       <span className="spd-cat-chip">{getCategoryDisplayLabel(selected)}</span>
                       {isEquipped && <span className="spd-cat-chip spd-chip-eq">Equipped</span>}
                       {selected.quantity > 1 && <span className="spd-cat-chip">×{selected.quantity}</span>}
+                      {getQuickslotNumber(selected.id) !== null && <span className="spd-cat-chip">Quickslot {getQuickslotNumber(selected.id)}</span>}
                       <span className="spd-hint-line" style={{ marginLeft: 'auto' }}><UiIcon name="gold" size={14} /> {selected.value}g</span>
                     </div>
                   </div>
@@ -794,6 +801,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                               <button
                                 key={idx}
                                 className={`spd-qs-pin-btn ${active ? 'active' : ''}`}
+                                aria-pressed={active}
+                                aria-label={active ? `Unpin from quickslot ${idx + 1}` : `Pin to quickslot ${idx + 1}`}
                                 title={active ? `Unpin from Quickslot ${idx + 1}` : `Pin to Quickslot ${idx + 1} (Key ${idx + 1})`}
                                 onClick={() => handlePinQuickslot(idx, selected.id)}
                               >
@@ -1986,7 +1995,7 @@ export const SettingsModal: React.FC<{
             <KeyRebinder bindings={prefs.keyBindings ?? {}} onChange={(kb) => set('keyBindings', kb)} />
           </details>
           <div className="spd-hint-line">
-            Controls: Click/Tap to move · Right-drag rotates · Scroll/Pinch zooms · Shift-drag pans · Press {keysFor('help').map(keyLabel).join('/')} for every shortcut.
+            Controls: Click/Tap to move · Right-drag rotates · Scroll/Pinch zooms · Shift-drag or two-finger swipe pans · Press {keysFor('help').map(keyLabel).join('/')} for every shortcut.
           </div>
           <button
             className={`spd-btn ${confirmReset ? 'spd-btn-danger' : ''}`}
