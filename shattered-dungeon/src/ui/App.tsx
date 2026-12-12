@@ -2643,6 +2643,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 'Downed — awaiting revival'
               ) : me?.dead ? (
                 'Fallen — spectating party'
+              ) : !me ? (
+                'Spectating'
               ) : !myEligible ? (
                 'Recovering — next round'
               ) : myReady ? (
@@ -2770,9 +2772,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </button>
             <div className="spd-bars">
               <div className="spd-hero-title">
-                <span className="spd-hero-name">
-                  {classDef.name}
-                  {hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv {hero.level}
+                <span className="spd-hero-name" title={`${classDef.name}${hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv ${hero.level}`}>
+                  {/* a chosen subclass names the hero on its own: "Vanguard (berserker) · Lv 3" ran off a phone's HUD */}
+                  <span className="spd-hero-name-text">
+                    {hero.subclass !== 'none' ? hero.subclass.charAt(0).toUpperCase() + hero.subclass.slice(1) : classDef.name}
+                  </span>
+                  <span className="spd-hero-lv">· Lv {hero.level}</span>
                   {/* subclass and talent prompts ride in the title line instead of a row of their own */}
                   {hero.level >= 3 && hero.subclass === 'none' && (
                     <button className="spd-title-chip" onClick={() => setModal('hero')} title="Choose a subclass">
@@ -2786,7 +2791,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   )}
                 </span>
                 <span
-                  className={hero.hunger >= 300 ? 'spd-hunger-pulse' : ''}
+                  className={`spd-hunger-label${hero.hunger >= 300 ? ' spd-hunger-pulse' : ''}`}
                   style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}
                 >
                   <UiIcon name="food" size={14} /> {hungerLabel}

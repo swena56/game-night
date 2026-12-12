@@ -1452,6 +1452,10 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   }
 
   body.scale.setScalar(enemy.scale);
+  // Overhead parts (HP bar, zZ, "!") sit just above the model, so a small vole's bar doesn't float a tile above it
+  const bodyTop = new THREE.Box3().setFromObject(body).max.y;
+  const barY = enemy.isBoss ? 1.45 : Math.min(1.05, Math.max(0.55, (Number.isFinite(bodyTop) ? bodyTop : 1) + 0.18));
+  root.userData.overheadY = barY;
   // Gait for the walk animation in scene.ts: floating things bob, everything else waddles
   const HOVERING = new Set<string>(['spark_automaton', 'arcane_ward', 'burning_fist', 'evil_eye', 'vaelor', 'swarm', 'bat', 'shard_caller']);
   root.userData.gait = HOVERING.has(enemy.kind) ? 'hover' : 'waddle';
@@ -1461,7 +1465,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     new THREE.PlaneGeometry(0.62, 0.08),
     new THREE.MeshBasicMaterial({ color: 0x111116, side: THREE.DoubleSide })
   );
-  hpBarBg.position.set(0, enemy.isBoss ? 1.45 : 1.05, 0);
+  hpBarBg.position.set(0, barY, 0);
   const hpBarFill = new THREE.Mesh(
     new THREE.PlaneGeometry(0.58, 0.055),
     new THREE.MeshBasicMaterial({ color: enemy.isBoss ? 0x39ff14 : 0xef4444, side: THREE.DoubleSide })
@@ -1521,7 +1525,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const sleepSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getSleepSpriteTexture(), transparent: true, opacity: 0.88, depthTest: false })
   );
-  sleepSprite.position.set(0.22, enemy.isBoss ? 1.5 : 1.05, 0);
+  sleepSprite.position.set(0.22, enemy.isBoss ? 1.5 : barY, 0);
   sleepSprite.scale.set(0.38, 0.38, 1);
   sleepSprite.visible = enemy.aiState === 'sleeping';
   root.add(sleepSprite);
@@ -1529,7 +1533,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const alertSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getAlertSpriteTexture('alert'), transparent: true, opacity: 0.95, depthTest: false })
   );
-  alertSprite.position.set(0, enemy.isBoss ? 1.8 : 1.32, 0);
+  alertSprite.position.set(0, enemy.isBoss ? 1.8 : barY + 0.27, 0);
   alertSprite.scale.set(0.42, 0.42, 1);
   alertSprite.visible = false;
   root.add(alertSprite);

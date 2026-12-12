@@ -4612,7 +4612,11 @@ export class DungeonRenderer {
           continue;
         }
         if (vis.root.userData.goneAt === undefined) vis.root.userData.goneAt = performance.now();
-        if (vis.hpBarBg) vis.hpBarBg.visible = false;
+        // no rings or marks on a foe that has left the floor (it lingered with its elite ring and "!" in bot watch)
+        for (const part of [vis.hpBarBg, vis.statusRing, vis.sleepSprite, vis.telegraphRing, vis.alertSprite, vis.windupOrb, vis.eliteRing, vis.allyRing]) {
+          if (part) part.visible = false;
+        }
+        vis.alertTimer = 0;
       } else if (vis.root.userData.goneAt !== undefined) {
         delete vis.root.userData.goneAt;
       }
@@ -5124,7 +5128,7 @@ export class DungeonRenderer {
 
       // Sleeping zZ sprite gentle float
       if (vis.sleepSprite && vis.sleepSprite.visible) {
-        vis.sleepSprite.position.y = 1.02 + Math.sin(this.elapsed * 2.6 + pos.curX) * 0.08;
+        vis.sleepSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) - 0.03 + Math.sin(this.elapsed * 2.6 + pos.curX) * 0.08;
       }
 
       // Overhead Alert ("!" / "?") bounce animation (#2579 item 11)
@@ -5132,7 +5136,7 @@ export class DungeonRenderer {
         vis.alertTimer = Math.max(0, (vis.alertTimer ?? 0) - rawDt);
         const pop = Math.min(1, (1.6 - (vis.alertTimer ?? 0)) * 6);
         const bounce = Math.sin(pop * Math.PI * 0.75) * 0.15;
-        vis.alertSprite.position.y = 1.32 + bounce;
+        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.27 + bounce;
         vis.alertSprite.material.opacity = Math.min(1, (vis.alertTimer ?? 0) * 1.5);
         if ((vis.alertTimer ?? 0) <= 0) {
           vis.alertSprite.visible = false;

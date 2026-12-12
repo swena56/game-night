@@ -3062,3 +3062,12 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-match-next .spd-hint-line { flex-basis: 100%; text-align: center; }
 .spd-match-reopen { position: absolute; left: 50%; top: 86px; transform: translateX(-50%); z-index: 15; min-height: 44px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
 @media (max-width: 700px) { .spd-match-reopen { top: calc(var(--spd-top-h, 92px) + 66px); } }
+
+/* bot watch 2026-12-11: hero name truncates with an ellipsis while the level and hunger label stay whole */
+.spd-hero-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.spd-hero-lv, .spd-hunger-label { flex-shrink: 0; white-space: nowrap; }
+.spd-hero-title { gap: 6px; }
+/* toasts open under the top HUD (and the co-op turn banner) instead of over the hero's name and HP */
+@container spd (max-width: 599px) {
+  .spd-toast { top: calc(var(--spd-top-h, 92px) + 34px); }
+}
