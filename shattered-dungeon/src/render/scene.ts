@@ -214,6 +214,8 @@ function pipKindFor(kind: EnemyIntentKind): IntentPipKind | null {
   switch (kind) {
     case 'melee': case 'ranged': case 'charge': case 'pull': case 'recover': case 'stunned': case 'flee':
       return kind;
+    case 'windup':
+      return 'charge'; // a foe's signature move winding up reads like any other charge
     default:
       return null;
   }
@@ -2033,7 +2035,7 @@ export class DungeonRenderer {
         break;
       }
       case 'boss_telegraph':
-        this.addFloater(ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', '#39ff14', ev.x, 1.4, ev.y);
+        this.addFloater(ev.label ? `${ev.label.toUpperCase()}!` : ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', ev.label ? '#fb923c' : '#39ff14', ev.x, 1.4, ev.y);
         break;
       case 'state_updated':
         this.syncEntities(false);

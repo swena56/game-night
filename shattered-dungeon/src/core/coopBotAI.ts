@@ -1182,6 +1182,39 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   const adjEnemies = visibleHostiles.filter((e) => chebyshev(hero.x, hero.y, e.x, e.y) === 1);
 
   // ---------------------------------------------------------------------------
+  // 0b. ROUND 2 WIND-UPS: off a foe's marked tiles before it lands (next to the foe if possible, to punish it)
+  // ---------------------------------------------------------------------------
+  if (!state.match) {
+    const marked = new Set<number>();
+    for (const e of floor.enemies) if (e.hp > 0 && !e.isAlly) for (const t of e.windup?.tiles ?? []) marked.add(t.y * floor.width + t.x);
+    if (marked.has(hero.y * floor.width + hero.x)) {
+      const winder = floor.enemies.find((e) => e.hp > 0 && e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y));
+      let best: { dx: number; dy: number; d: number } | null = null;
+      for (const d of DIRS_8) {
+        const nx = hero.x + d.dx;
+        const ny = hero.y + d.dy;
+        if (marked.has(ny * floor.width + nx) || !canStepTo(floor, hero, nx, ny, hardOccupied) || isTileHazard(floor, nx, ny, lev) > 0) continue;
+        const dd = winder ? chebyshev(nx, ny, winder.x, winder.y) : 0;
+        if (!best || dd < best.d) best = { dx: d.dx, dy: d.dy, d: dd };
+      }
+      if (best) {
+        const tx = hero.x + best.dx;
+        const ty = hero.y + best.dy;
+        return finalize(bs, {
+          command: { type: 'move', dx: best.dx, dy: best.dy },
+          label: 'Bot: Dodge wind-up',
+          mode: 'retreat',
+          objective: { kind: 'hazard_escape', x: tx, y: ty, label: 'Dodging a wind-up' },
+          destination: { x: tx, y: ty },
+          targetX: tx,
+          targetY: ty,
+          reason: `Stepping off ${winder?.name ?? 'a foe'}'s marked tiles`,
+        });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 1. IMMEDIATE HAZARD ESCAPE (Fire / Gas / Lava)
   // ---------------------------------------------------------------------------
   const currentHazard = isTileHazard(floor, hero.x, hero.y, lev);

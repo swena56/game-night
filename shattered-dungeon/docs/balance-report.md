@@ -1,5 +1,34 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-12: gameplay depth round 2 (foe moves, boss scripts, relics and edges, the Hearth)
+
+Careful bot, normal, full-length runs, seeds `BAL-normal-<class>-0…19` (20 per class, 120 per row). Ten-run rows
+swing by ±6 points, so this round compares 120-run rows on the same seeds. "Baseline" is round 1's HEAD (7fade30),
+measured with the same harness (the careful bot uses the Bladedancer's arts, as in the row above).
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Baseline (round 1) | 7 | 4 | 6 | 6 | 13 | 7 | 43/120 (36%) |
+| Round 2, no compensation | 8 | 9 | 6 | 7 | 19 | 13 | 62/120 (52%) |
+| …relic offers, weapon traits and edges switched off | 8 | 9 | 5 | 7 | 14 | 10 | 53/120 (44%) |
+| …all on, regular foes from floor 16 hit +10% | 11 | 6 | 5 | 9 | 13 | 9 | 53/120 (44%) |
+| …+20% | 4 | 2 | 4 | 4 | 9 | 6 | 29/120 (24%) |
+| **…+15% (shipped)** | 6 | 7 | 1 | 5 | 10 | 9 | **38/120 (32%)** |
+
+What made the bot win more: it steps off marked wind-up tiles, and a foe that whiffs is left Recovering for a
+free counter. Set pieces add foes (and so XP) to a floor. Relics, weapon traits and upgrade edges are upsides the bot
+always takes. Free boss wind-ups were tried and dropped: the boss duel test rose to 0.9–1.0 wins. A boss winding up
+still spends its turn.
+
+Compensation shipped:
+- `LATE_FOE_DMG = 1.15` in `ai.ts`: regular foes (not bosses) from floor 16 on, PvE only.
+- Weapon traits are +20% (not +30%), and Knife Work is +10%.
+- Vicious gives +1 max damage and +10% accuracy (not +1/+2).
+- A set piece removes a third as many plain wanderers as it brings.
+
+Open: the Rogue fell from 6/20 to 1/20 wins on these seeds. The other classes are within noise of baseline.
+`--unlocks all` exists in `npm run balance`; Hearth unlocks are sidegrades only (see tests/hearth.test.ts).
+
 ## 2026-12-12: gameplay depth phase 4 (forked stairs, pacing) and the harness
 
 Careful bot, normal, 10 runs per class; `turns/floor` is new in the report (engine turns per floor reached).

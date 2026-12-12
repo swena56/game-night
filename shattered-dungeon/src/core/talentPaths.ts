@@ -7,6 +7,8 @@
  * Every effect is a pure rule here or a small hook in shared code (combat, light, tactics, food), so solo and co-op
  * play the same.
  */
+import { weaponFamily } from './loot';
+import { hasRelic, relicRegenMult } from './relics';
 import type { Hero, HeroClass } from './types';
 
 export interface PathNodeDef {
@@ -162,21 +164,25 @@ export function pendingKeystoneLevel(hero: Pick<Hero, 'talents' | 'level'>): 6 |
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Opening (+30%) and flank (+20%) multipliers for this hero. */
-export function openingBonusFor(hero: Pick<Hero, 'talents'>): number {
-  return has(hero, 'war_punish') || has(hero, 'hunt_patience') ? 0.6 : 0.3;
+export function openingBonusFor(hero: Pick<Hero, 'talents'> & { equipment?: Hero['equipment'] }): number {
+  return (has(hero, 'war_punish') || has(hero, 'hunt_patience') ? 0.6 : 0.3) + knifeWork(hero);
 }
-export function flankBonusFor(hero: Pick<Hero, 'talents'>): number {
-  return has(hero, 'duel_flourish') ? 0.4 : 0.2;
+export function flankBonusFor(hero: Pick<Hero, 'talents'> & { equipment?: Hero['equipment'] }): number {
+  return (has(hero, 'duel_flourish') ? 0.4 : 0.2) + knifeWork(hero);
+}
+/** Round 2 dagger trait (Knife Work): flank and opening bonuses are +10% larger. */
+function knifeWork(hero: { equipment?: Hero['equipment'] }): number {
+  return weaponFamily(hero.equipment?.weapon) === 'dagger' ? 0.1 : 0;
 }
 
 /** Kick slam damage multiplier. */
-export function slamMultFor(hero: Pick<Hero, 'talents'>): number {
-  return has(hero, 'war_wallbreaker') ? 2 : 1;
+export function slamMultFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }): number {
+  return (has(hero, 'war_wallbreaker') ? 2 : 1) * (hasRelic(hero, 'iron_boot') ? 2 : 1); // round 2: Iron Boot
 }
 
 /** Turns a staggered foe stays steadied for this hero's kicks. */
-export function staggerGuardFor(hero: Pick<Hero, 'talents'>, base: number): number {
-  return has(hero, 'duel_kickstep') ? 2 : base;
+export function staggerGuardFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }, base: number): number {
+  return has(hero, 'duel_kickstep') || hasRelic(hero, 'iron_boot') ? 2 : base;
 }
 
 /** Shielding gained when this hero's kick staggers a foe. */
@@ -219,8 +225,9 @@ export function kindleFor(hero: Pick<Hero, 'talents'>, base: number): { oil: num
 }
 
 /** Natural regeneration interval. */
-export function regenEveryFor(hero: Pick<Hero, 'talents'>, base: number): number {
-  return has(hero, 'hunt_regrowth') ? Math.max(3, Math.round((base * 6) / 10)) : base;
+export function regenEveryFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }, base: number): number {
+  const every = has(hero, 'hunt_regrowth') ? Math.max(3, Math.round((base * 6) / 10)) : base;
+  return every * relicRegenMult(hero); // round 2: Bloodied Crown
 }
 
 /** Aegis Sigil recharge interval. */

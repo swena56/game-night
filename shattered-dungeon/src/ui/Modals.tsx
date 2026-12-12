@@ -1,4 +1,9 @@
 import { copySeed, normalizeSeed } from './copySeed';
+import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
+import { loadHearth, saveHearth } from '../save/storage';
+import { EDGE_BY_ID, weaponTrait } from '../core/loot';
+import { RELIC_BY_ID, relicSlots } from '../core/relics';
+import { foeMoveInfo } from '../core/enemyMoves';
 import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
@@ -633,8 +638,21 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 </div>
 
                 {/* Status / Special property chips */}
-                {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
+                {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || weaponTrait(selected) || selected.edges?.length || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
                   <div className="spd-prop-chips">
+                    {weaponTrait(selected) && (
+                      <span className="spd-prop-chip" title={weaponTrait(selected)!.text}>
+                        {weaponTrait(selected)!.icon} {weaponTrait(selected)!.name}: {weaponTrait(selected)!.text}
+                      </span>
+                    )}
+                    {(selected.edges ?? []).map((eid) => {
+                      const ed = EDGE_BY_ID.get(eid);
+                      return ed ? (
+                        <span key={eid} className="spd-prop-chip spd-prop-ench" title={ed.text}>
+                          {ed.icon} {ed.name}: {ed.text}
+                        </span>
+                      ) : null;
+                    })}
                     {getArmorTrait(selected) && (
                       <span className="spd-prop-chip" title={ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}>
                         {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
@@ -1220,6 +1238,26 @@ export const HeroStatsModal: React.FC<{
         </div>
 
         <h4 style={{ margin: '8px 0', color: '#f6e4bc' }}>
+          Relics ({(h.runRelics ?? []).length}/{relicSlots(h)})
+        </h4>
+        {(h.runRelics ?? []).length === 0 ? (
+          <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>Each boss you defeat offers a choice of three relics. Each one helps and costs.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }} data-testid="hero-relics">
+            {(h.runRelics ?? []).map((rid) => {
+              const r = RELIC_BY_ID.get(rid);
+              return r ? (
+                <div key={rid} className="spd-path-card">
+                  <strong>{r.icon} {r.name}</strong>
+                  <div className="spd-hint-line">➕ {r.up}</div>
+                  <div className="spd-hint-line">➖ {r.down}</div>
+                </div>
+              ) : null;
+            })}
+          </div>
+        )}
+
+        <h4 style={{ margin: '8px 0', color: '#f6e4bc' }}>
           Talent paths ({h.talentPoints} point{h.talentPoints === 1 ? '' : 's'} available)
         </h4>
         <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
@@ -1378,6 +1416,65 @@ export const QuestNpcModal: React.FC<{
   );
 };
 
+/**
+ * Round 2 Hearth: spend embers on unlocks that only add options (boons, relics, set pieces, alternate kits), and
+ * choose whether the picked class starts with its alternate kit. Daily and typed-in seeds keep the base pools.
+ */
+const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
+  const [save, setSave] = useState<HearthSave>(() => loadHearth());
+  const [open, setOpen] = useState(false);
+  const update = (next: HearthSave) => {
+    saveHearth(next);
+    setSave(next);
+  };
+  const kitOwned = save.unlocked.includes(`kit_${picked}`);
+  const kitOn = Boolean(save.altKits?.includes(picked));
+  return (
+    <div className="spd-inspect-box" style={{ marginTop: 10 }} data-testid="hearth-panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 The Hearth</strong>
+        <span style={{ color: '#fb923c', fontWeight: 700 }}>{save.embers} embers</span>
+        <button className="spd-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="hearth-toggle">
+          {open ? 'Close' : 'Unlocks'}
+        </button>
+      </div>
+      <div className="spd-hint-line">Runs earn embers. Unlocks add new options to find; they never make the hero stronger. Daily and typed-in seeds use the base pools.</div>
+      {kitOwned && (
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={kitOn}
+            onChange={() =>
+              update({ ...save, altKits: kitOn ? (save.altKits ?? []).filter((c) => c !== picked) : [...(save.altKits ?? []), picked] })
+            }
+          />
+          <span>Alternate kit: {UNLOCK_BY_ID.get(`kit_${picked}`)?.desc.replace(/^Start with /, '')}</span>
+        </label>
+      )}
+      {open && (
+        <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', marginTop: 8 }}>
+          {HEARTH_UNLOCKS.map((u) => {
+            const owned = save.unlocked.includes(u.id);
+            return (
+              <button
+                key={u.id}
+                className={`spd-item-tile ${owned ? 'selected' : ''}`}
+                data-unlock={u.id}
+                disabled={owned || !canBuy(save, u.id)}
+                onClick={() => update(buyUnlock(save, u.id))}
+              >
+                <strong>{u.icon} {u.name}</strong>
+                <span className="spd-hint-line">{u.desc}</span>
+                <span style={{ color: owned ? '#86efac' : '#fb923c', fontWeight: 700 }}>{owned ? '✓ Unlocked' : `🔥 ${u.cost}`}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
   challenges?: ChallengeId[];
@@ -1485,6 +1582,8 @@ export const HeroSelectModal: React.FC<{
           })}
         </div>
 
+        {!classOnly && <HearthPanel picked={picked} />}
+
         {!classOnly && (
           <>
             {/* 2. Run: length (or Boss Rush) and difficulty side by side */}
@@ -1575,8 +1674,10 @@ export const HeroSelectModal: React.FC<{
               </label>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 Challenge Modifiers</strong>
-                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: '#facc15', fontWeight: 700 }}>{bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}</span>
+                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 Omens (challenge modifiers)</strong>
+                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: '#facc15', fontWeight: 700 }}>
+                    {bonusPct > 0 ? `+${bonusPct}% score · +${Math.round(selectedChallenges.length * OMEN_EMBER_SHARE * 100)}% embers` : 'Standard Run'}
+                  </span>
                 </div>
                 <div className="spd-hs-challenges">
                   {CHALLENGE_DEFS.map((ch) => (
@@ -1708,6 +1809,11 @@ export const JournalModal: React.FC<{
                   <strong>{seen ? e.name : '???'}</strong>{thisRun ? <span title="Met this run"> ✦</span> : null}{' '}
                   {seen && <span className="spd-hint-line">HP {e.maxHp} · Dmg {e.minDmg}–{e.maxDmg} · DR {e.dr} · XP {e.exp}</span>}
                   <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
+                  {seen && foeMoveInfo(k)?.counter ? (
+                    <div className="spd-hint-line">
+                      <strong>Move:</strong> {foeMoveInfo(k)!.icon} {foeMoveInfo(k)!.name}. {foeMoveInfo(k)!.text} <em>{foeMoveInfo(k)!.counter}</em>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

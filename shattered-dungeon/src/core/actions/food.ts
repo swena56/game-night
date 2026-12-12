@@ -1,4 +1,5 @@
 import { talentRank } from '../content';
+import { hasRelic, relicHealMult } from '../relics';
 import { addFuel, OIL_FLASK } from '../light';
 import { foodTalents, oilTalents } from '../talentPaths';
 import type { EventBus } from '../events';
@@ -27,18 +28,24 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
   let delay = 2;
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
-  dietMultiplier *= ft.healMult;
+  dietMultiplier *= ft.healMult * relicHealMult(hero);
+  // round 2: Grave Salt — food fills you but heals nothing
+  const salted = hasRelic(hero, 'grave_salt');
+  if (salted) dietMultiplier = 0;
   if (ft.oil > 0) {
     const got = addFuel(hero, ft.oil);
     if (got > 0) log(`🕯️ Tallow Render: +${Math.round(got)} oil from the meal.`, 'positive');
   }
   const heal = (amount: number) => {
+    if (salted) return;
     const got = Math.min(Math.max(0, amount), hero.maxHp - hero.hp);
     if (got <= 0) return;
     hero.hp += got;
     events.emit({ type: 'heal', targetId: hero.id, amount: got, x: hero.x, y: hero.y });
   };
-  if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
+  if ((item.templateId === 'pasty' || item.templateId === 'meat_pie') && salted) {
+    delay = 3;
+  } else if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
     delay = 3;
     applyStatus(hero.statuses, 'healing', item.templateId === 'pasty' ? 4 : 12, 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
   } else if (item.templateId === 'honeyed_stew') {
@@ -49,6 +56,8 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     delay = 0.5;
     applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');
     heal(Math.round(3 * dietMultiplier));
+  } else if (item.templateId === 'ration' && salted) {
+    // salted: no mending
   } else if (item.templateId === 'ration') {
     // a square meal mends you over the next turns (Thin Oil halves it)
     applyStatus(hero.statuses, 'healing', Math.max(2, Math.round(6 * dietMultiplier)), Math.max(1, Math.round(hero.maxHp * 0.03)), 'ration');

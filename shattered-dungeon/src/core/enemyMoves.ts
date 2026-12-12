@@ -1,0 +1,535 @@
+/**
+ * Signature moves for regular foes (gameplay depth round 2, phase 1).
+ *
+ * Every non-boss foe has one thing it does besides walking up and swinging. Most new moves are telegraphed: the foe
+ * spends a turn winding up and marks the tiles it will hit, then strikes exactly those tiles on its next turn. A
+ * hero who steps off the marks takes nothing, and a foe whose move caught nobody is left Recovering (+25%). A stagger
+ * or any paralysis cancels the wind-up.
+ *
+ * Both engines call this through `runEnemyTurn` (ai.ts), so solo and co-op play the same. Competitive matches turn
+ * the moves off (their foes keep the tuning PvP was balanced with).
+ */
+import { relicUnmovable } from './relics';
+import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
+import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
+import type { SeededRNG } from './rng';
+import type { EventBus } from './events';
+import { applyStatus, hasStatus } from './status';
+import { resolveEnemyAttack } from './combat';
+import { igniteArea, type EnvDamageCallback } from './environment';
+import { createItemFromTemplate } from './content';
+import { effectiveStance, setFuel, torchFuel } from './light';
+
+export type MoveShape = 'line' | 'cone' | 'ring' | 'self' | 'ally' | 'adjacent' | 'ranged';
+
+export interface FoeMoveInfo {
+  name: string;
+  icon: string;
+  /** What it does, one line. */
+  text: string;
+  /** How to beat it, one line (shown on the inspect card and in the codex). */
+  counter: string;
+  /** True when the move is run by this module (false: an older special handled elsewhere). */
+  scripted: boolean;
+  windup?: boolean;
+  shape?: MoveShape;
+  cooldown?: number;
+}
+
+/**
+ * One entry for every regular foe. `scripted` moves live here; the rest describe specials that already existed in
+ * ai.ts / combat.ts / the engines, so the inspect card and codex can show them the same way.
+ */
+export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phantom' | 'ironclad_colossus' | 'sovereign_auric' | 'vaelor'>, FoeMoveInfo> = {
+  // --- Sunken Cisterns
+  rat: { name: 'Swarm', icon: '🐀', text: 'Bites harder for every other vole next to you.', counter: 'Fight in a corridor so only one can reach you.', scripted: true, shape: 'adjacent' },
+  albino_rat: { name: 'Jagged Bite', icon: '🩸', text: 'Its bites often leave you bleeding.', counter: 'Kill it fast; bleeding stops when you stand still.', scripted: false },
+  gnoll: { name: 'Lunge', icon: '🐺', text: 'Winds up, then dashes 3 tiles in a line and bites.', counter: 'Sidestep the marked line, then hit it while it recovers.', scripted: true, windup: true, shape: 'line', cooldown: 5 },
+  crab: { name: 'Shell Up', icon: '🦀', text: 'When hurt, it pulls into its shell and shrugs off blows for a few turns.', counter: 'Kick it to break the shell, or wait it out.', scripted: true, shape: 'self', cooldown: 12 },
+  swarm: { name: 'Split', icon: '🪰', text: 'Melee blows split it into two smaller swarms.', counter: 'Use fire, a wand or a thrown weapon.', scripted: false },
+  slime: { name: 'Ooze Body', icon: '🟢', text: 'Huge single hits barely hurt it, and it corrodes your armor.', counter: 'Many quick hits, not one big one.', scripted: false },
+  fetid_rat: { name: 'Stench', icon: '☁️', text: 'Hitting it may burst a cloud of toxic gas.', counter: 'Kill it from range, or step out of the cloud.', scripted: false },
+  // --- Iron Gaol
+  skeleton: { name: 'Bone Burst', icon: '💀', text: 'It bursts into shrapnel when it dies next to you.', counter: 'Finish it from range, or step back for the last blow.', scripted: false },
+  thief: { name: 'Oil Thief', icon: '🫗', text: 'Steals lamp oil from your torch (or gold), then runs.', counter: 'Kill it before it gets away: it drops what it took.', scripted: true, shape: 'adjacent' },
+  prison_guard: { name: 'Chain Pull', icon: '⛓️', text: 'Hooks you from 4 tiles away and drags you next to it.', counter: 'Break line of sight, or stay out of reach.', scripted: false },
+  spark_automaton: { name: 'Discharge', icon: '⚡', text: 'Winds up, then shocks everything within 2 tiles.', counter: 'Back off out of the marked ring.', scripted: true, windup: true, shape: 'ring', cooldown: 7 },
+  gaol_bulwark: { name: 'Tower Shield', icon: '🛡️', text: 'Blocks most blows from the front; turning costs it a turn.', counter: 'Flank it: step round its side.', scripted: false },
+  chain_binder: { name: 'Binding Chain', icon: '🔗', text: 'Its chain shot roots you in place.', counter: 'Close in fast or break line of sight.', scripted: false },
+  // --- Crystal Caves
+  bat: { name: 'Dive', icon: '🦇', text: 'Swoops from 4 tiles onto a hero carrying a bright torch.', counter: 'Turn the torch to Low or douse it.', scripted: true, shape: 'adjacent', cooldown: 5 },
+  brute: { name: 'Haymaker', icon: '👊', text: 'Winds up a huge swing across the 3 tiles in front of it.', counter: 'Step back out of the arc, then punish it.', scripted: true, windup: true, shape: 'cone', cooldown: 5 },
+  shaman: { name: 'Rally', icon: '🥁', text: 'Drums its pack into a frenzy: they hit more often for 3 turns.', counter: 'Kill or stagger the shaman first.', scripted: true, shape: 'ally', cooldown: 6 },
+  spinner: { name: 'Web Shot', icon: '🕸️', text: 'Spits a web that roots you for 2 turns.', counter: 'Break line of sight; fire burns it down.', scripted: true, shape: 'ranged', cooldown: 7 },
+  silt_lurker: { name: 'Burrow', icon: '🪨', text: 'Tunnels through the silt and erupts beside you.', counter: 'Root it, or fight with your back to a wall.', scripted: false },
+  shard_caller: { name: 'Crystal Song', icon: '💎', text: 'Calls crystal mites out of the walls; they shatter when it dies.', counter: 'Kill the caller, not the mites.', scripted: false },
+  // --- Gilded Metropolis
+  dwarf_ghoul: { name: 'Pounce', icon: '🧟', text: 'Crouches, then leaps 2 tiles onto you.', counter: 'Step off the marked line.', scripted: true, windup: true, shape: 'line', cooldown: 6 },
+  dwarf_warlock: { name: 'Withering Bolt', icon: '🟣', text: 'Its bolts leave you weakened.', counter: 'Close in: it is frail up close.', scripted: false },
+  monk_enemy: { name: 'Palm Strike', icon: '🖐️', text: 'A strike that throws you back a tile; against a wall it crushes.', counter: 'Keep open floor behind you.', scripted: true, shape: 'adjacent', cooldown: 4 },
+  golem: { name: 'Ground Slam', icon: '🗿', text: 'Winds up, then slams every tile around it and throws you back.', counter: 'Step out of the ring; never take it with your back to a wall.', scripted: true, windup: true, shape: 'ring', cooldown: 6 },
+  gilded_chaplain: { name: 'Mending', icon: '✨', text: 'Heals the most hurt foe near it.', counter: 'Focus the chaplain first.', scripted: false },
+  // --- Ember Halls
+  succubus: { name: 'Beckon', icon: '💋', text: 'Draws you a step towards it from 3 tiles away.', counter: 'Break line of sight.', scripted: true, shape: 'ranged', cooldown: 6 },
+  evil_eye: { name: 'Deathgaze', icon: '👁️', text: 'Charges a beam along a line to you.', counter: 'Break line of sight before it fires.', scripted: false },
+  scorpio: { name: 'Crippling Sting', icon: '🦂', text: 'Keeps its distance and stings you lame.', counter: 'Corner it.', scripted: false },
+  burning_fist: { name: 'Flame Line', icon: '🔥', text: 'Winds up, then sends fire down a 4-tile line and relights sconces.', counter: 'Step off the line; water puts the fire out.', scripted: true, windup: true, shape: 'line', cooldown: 7 },
+  cinder_herald: { name: 'Sigil', icon: '🔶', text: 'Brands a 3×3 square around you that erupts next turn.', counter: 'Step out of the square.', scripted: false },
+  shade_duelist: { name: 'Slip Away', icon: '🗡️', text: 'Lunges, then slips back out of reach.', counter: 'Corner it against a wall.', scripted: false },
+  brimstone_warden: { name: 'Brimstone Ward', icon: '🛡️', text: 'Its aura shields foes near it.', counter: 'Kill the warden or pull foes away from it.', scripted: false },
+  // --- Anywhere
+  mimic: { name: 'Disguise', icon: '📦', text: 'Waits as a treasure chest.', counter: 'Treasure floors hide more of them.', scripted: false },
+  arcane_ward: { name: 'Ward', icon: '🔷', text: 'A conjured ally that guards you.', counter: '', scripted: false },
+};
+
+export function foeMoveInfo(kind: EnemyKind): FoeMoveInfo | undefined {
+  return (FOE_MOVES as Partial<Record<EnemyKind, FoeMoveInfo>>)[kind];
+}
+
+/** Another hero the move may also hit (co-op: everyone standing on the marked tiles takes the blow). */
+export interface MoveBystander {
+  hero: Hero;
+  hurt: (amount: number, source: string) => void;
+}
+
+export interface MoveCtx {
+  enemy: Enemy;
+  floor: DungeonFloor;
+  hero: Hero;
+  rng: SeededRNG;
+  events: EventBus;
+  cb: EnvDamageCallback;
+  dmgMult: number;
+  noGraze?: boolean;
+  canSeeHero: boolean;
+  dist: number;
+  bystanders?: MoveBystander[];
+  allocId?: () => string;
+}
+
+const BOSS_KINDS = new Set<EnemyKind>(['mire_sovereign', 'razor_phantom', 'ironclad_colossus', 'sovereign_auric', 'vaelor']);
+
+// -------------------------------------------------------------------------------------------------------------------
+// Geometry
+// -------------------------------------------------------------------------------------------------------------------
+
+function sgn(n: number): number {
+  return n > 0 ? 1 : n < 0 ? -1 : 0;
+}
+
+export function openForStrike(floor: DungeonFloor, x: number, y: number): boolean {
+  const c = getTile(floor, x, y);
+  return Boolean(c && c.type !== TileType.Wall && c.type !== TileType.Void && c.type !== TileType.DoorSecret && c.type !== TileType.DoorClosed);
+}
+
+/** A straight 8-way line from the foe towards (tx, ty), `len` tiles long, stopping at walls. */
+export function lineTiles(floor: DungeonFloor, fromX: number, fromY: number, tx: number, ty: number, len: number): { x: number; y: number }[] {
+  const dx = sgn(tx - fromX);
+  const dy = sgn(ty - fromY);
+  const out: { x: number; y: number }[] = [];
+  if (!dx && !dy) return out;
+  for (let i = 1; i <= len; i++) {
+    const x = fromX + dx * i;
+    const y = fromY + dy * i;
+    if (!openForStrike(floor, x, y)) break;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+/** The hero's tile and the two tiles beside it that are also next to the foe: the arc of a wide swing. */
+export function coneTiles(floor: DungeonFloor, ex: number, ey: number, hx: number, hy: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (const d of DIRS_8) {
+    const x = ex + d.dx;
+    const y = ey + d.dy;
+    if (chebyshev(x, y, hx, hy) <= 1 && openForStrike(floor, x, y)) out.push({ x, y });
+  }
+  return out;
+}
+
+export function ringTiles(floor: DungeonFloor, ex: number, ey: number, radius: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (!dx && !dy) continue;
+      const x = ex + dx;
+      const y = ey + dy;
+      if (openForStrike(floor, x, y) && hasLineOfSight(floor, ex, ey, x, y, radius + 1)) out.push({ x, y });
+    }
+  }
+  return out;
+}
+
+/** A co-op hero who is down or dead can't be targeted (solo heroes never carry these flags). */
+export function isOut(h: Hero): boolean {
+  const f = h as Hero & { dead?: boolean; downed?: boolean };
+  return Boolean(f.dead || f.downed);
+}
+
+export function onTiles(tiles: { x: number; y: number }[], x: number, y: number): boolean {
+  return tiles.some((t) => t.x === x && t.y === y);
+}
+
+export function occupiedByFoe(floor: DungeonFloor, x: number, y: number, ignoreId?: string): boolean {
+  return floor.enemies.some((e) => e.hp > 0 && e.id !== ignoreId && e.x === x && e.y === y);
+}
+
+export function standable(floor: DungeonFloor, x: number, y: number): boolean {
+  const c = getTile(floor, x, y);
+  if (!c || !isPassable(c.type, false)) return false;
+  return c.type !== TileType.Chasm && c.type !== TileType.Lava && c.type !== TileType.TrapRevealed && c.fire <= 0;
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// Shared pieces
+// -------------------------------------------------------------------------------------------------------------------
+
+export interface Target {
+  hero: Hero;
+  hurt: (amount: number, source: string) => void;
+}
+
+export function targets(ctx: MoveCtx): Target[] {
+  const out: Target[] = [{ hero: ctx.hero, hurt: ctx.cb.damageHero }];
+  for (const b of ctx.bystanders ?? []) if (b.hero.id !== ctx.hero.id) out.push(b);
+  return out;
+}
+
+export function anyHeroAt(ctx: MoveCtx, x: number, y: number): boolean {
+  return targets(ctx).some((t) => t.hero.x === x && t.hero.y === y);
+}
+
+/** One blow from the foe's move against one hero. Returns the damage dealt. */
+export function strike(ctx: MoveCtx, t: Target, mult: number, label: string, smash = false): number {
+  const { enemy, rng } = ctx;
+  const outcome = resolveEnemyAttack(enemy, t.hero, rng, { noGraze: ctx.noGraze, floor: ctx.floor, dmgMult: ctx.dmgMult * mult, isPumpSmash: smash });
+  ctx.events.emit({
+    type: 'attack',
+    attackerId: enemy.id,
+    defenderId: t.hero.id,
+    damage: outcome.damage,
+    hit: outcome.hit,
+    graze: outcome.graze,
+    surprise: false,
+    crit: !outcome.graze && outcome.hit,
+    x: t.hero.x,
+    y: t.hero.y,
+  });
+  if (!outcome.hit) {
+    ctx.cb.addLog(`You twist clear of ${enemy.name}'s ${label}.`, 'info');
+    return 0;
+  }
+  if (outcome.damage > 0) t.hurt(outcome.damage, `${enemy.name} (${label})`);
+  ctx.cb.addLog(`${enemy.name}'s ${label} ${outcome.graze ? 'grazes' : 'hits'} you for ${outcome.damage}!`, outcome.damage > 0 ? 'danger' : 'info');
+  return outcome.damage;
+}
+
+/**
+ * Throw a hero one tile directly away from (fromX, fromY). If the tile behind is a wall, a foe, a pit, lava or fire,
+ * the hero is crushed against it for extra damage instead of being moved.
+ */
+export function knockBack(ctx: MoveCtx, t: Target, fromX: number, fromY: number, baseDamage: number): void {
+  if (relicUnmovable(t.hero)) return; // round 2: Anchor Stone
+  const dx = sgn(t.hero.x - fromX);
+  const dy = sgn(t.hero.y - fromY);
+  const nx = t.hero.x + dx;
+  const ny = t.hero.y + dy;
+  const blocked =
+    !standable(ctx.floor, nx, ny) || occupiedByFoe(ctx.floor, nx, ny) || targets(ctx).some((o) => o.hero !== t.hero && o.hero.x === nx && o.hero.y === ny);
+  if (blocked) {
+    const crush = Math.max(1, Math.round(baseDamage * 0.5));
+    t.hurt(crush, `${ctx.enemy.name} (crushed)`);
+    ctx.cb.addLog(`You're slammed against what's behind you for ${crush} more!`, 'danger');
+    return;
+  }
+  const ox = t.hero.x;
+  const oy = t.hero.y;
+  t.hero.x = nx;
+  t.hero.y = ny;
+  ctx.events.emit({ type: 'actor_moved', actorId: t.hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
+}
+
+/**
+ * What a move did with the foe's turn. `free`: the move took no time (a wind-up is marked, a shell raised, a drum
+ * struck) and the foe still fights normally this turn. Measured 2026-12-12: when wind-ups cost the foe its attack,
+ * the careful bot (which steps off every marked tile) won 62% instead of 25%. A dodge should avoid an extra blow,
+ * not cancel the foe's normal one.
+ */
+export interface MoveResult {
+  timeSpent: number;
+  free?: boolean;
+}
+
+function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: number }[], msg: string): MoveResult {
+  ctx.enemy.windup = { moveId: ctx.enemy.kind, tiles, fromX: ctx.enemy.x, fromY: ctx.enemy.y };
+  ctx.enemy.moveCooldown = info.cooldown ?? 5;
+  ctx.events.emit({ type: 'boss_telegraph', enemyId: ctx.enemy.id, x: ctx.enemy.x, y: ctx.enemy.y, stage: 1, label: info.name });
+  ctx.cb.addLog(`${info.icon} ${msg}`, 'danger');
+  return { timeSpent: 0, free: true };
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// Wind-ups resolve on the tiles they marked
+// -------------------------------------------------------------------------------------------------------------------
+
+/** Called at the start of the foe's turn when it has a wind-up stored. Always uses the turn. */
+export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
+  const { enemy, floor } = ctx;
+  const w = enemy.windup!;
+  enemy.windup = undefined;
+  const tiles = w.tiles;
+  const hit = targets(ctx).filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero));
+  const info = foeMoveInfo(enemy.kind);
+  const name = info?.name ?? 'attack';
+
+  switch (w.moveId) {
+    case 'gnoll':
+    case 'dwarf_ghoul': {
+      // dash along the line: stop before the first hero, foe or wall
+      const ox = enemy.x;
+      const oy = enemy.y;
+      let stopX = enemy.x;
+      let stopY = enemy.y;
+      for (const p of tiles) {
+        if (anyHeroAt(ctx, p.x, p.y) || occupiedByFoe(floor, p.x, p.y, enemy.id) || !standable(floor, p.x, p.y)) break;
+        stopX = p.x;
+        stopY = p.y;
+      }
+      if (stopX !== ox || stopY !== oy) {
+        enemy.x = stopX;
+        enemy.y = stopY;
+        ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: stopX, toY: stopY });
+      }
+      const victim = hit.find((t) => chebyshev(t.hero.x, t.hero.y, enemy.x, enemy.y) <= 1);
+      if (victim) strike(ctx, victim, w.moveId === 'gnoll' ? 1.6 : 1.5, name.toLowerCase());
+      else ctx.cb.addLog(`${enemy.name}'s ${name.toLowerCase()} bites empty air. It's open!`, 'positive');
+      break;
+    }
+    case 'brute': {
+      ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#f97316' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name}'s haymaker swings through empty air. Punish it!`, 'positive');
+      for (const t of hit) strike(ctx, t, 2.1, 'haymaker');
+      break;
+    }
+    case 'golem': {
+      ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#a8a29e' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name} slams the empty floor. It's off balance!`, 'positive');
+      for (const t of hit) {
+        const dmg = strike(ctx, t, 1.6, 'ground slam');
+        if (dmg > 0) knockBack(ctx, t, enemy.x, enemy.y, dmg);
+      }
+      break;
+    }
+    case 'spark_automaton': {
+      ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 2, color: '#facc15' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name} discharges into nothing and sputters.`, 'positive');
+      for (const t of hit) strike(ctx, t, 1.5, 'discharge');
+      break;
+    }
+    case 'burning_fist': {
+      for (const p of tiles) {
+        const c = getTile(floor, p.x, p.y);
+        if (c && c.type !== TileType.Water) igniteArea(floor, p.x, p.y, 0);
+      }
+      // the flame reaches up the walls: cold sconces along the line catch
+      for (const s of floor.sconces ?? []) {
+        if (!s.lit && tiles.some((p) => chebyshev(p.x, p.y, s.x, s.y) <= 1)) {
+          s.lit = true;
+          ctx.cb.addLog('The flame line catches a cold sconce.', 'info');
+        }
+      }
+      ctx.events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: tiles[tiles.length - 1]?.x ?? enemy.x, toY: tiles[tiles.length - 1]?.y ?? enemy.y, color: '#f97316', style: 'fire' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name}'s flame line roars past you.`, 'positive');
+      for (const t of hit) {
+        const dmg = strike(ctx, t, 1.3, 'flame line');
+        if (dmg > 0) applyStatus(t.hero.statuses, 'burning', 3, 1, enemy.name);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  // a move that caught nobody leaves the foe open; one that landed doesn't (it already cost the foe its wind-up turn)
+  if (hit.length === 0) enemy.recoveryTurns = Math.max(enemy.recoveryTurns ?? 0, 1);
+  return { timeSpent: 1 };
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// Trying a move
+// -------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Called each turn a hostile, awake foe acts (after state changes, before roles and attacks). Returns a result when
+ * the foe used its turn on its move, or null to carry on with the normal AI.
+ */
+export function tryFoeMove(ctx: MoveCtx): MoveResult | null {
+  const { enemy, floor, hero, rng, canSeeHero, dist } = ctx;
+  if (BOSS_KINDS.has(enemy.kind) || enemy.isAlly || enemy.summonerId) return null;
+  const info = foeMoveInfo(enemy.kind);
+  if (!info?.scripted) return null;
+  if ((enemy.moveCooldown ?? 0) > 0) enemy.moveCooldown = (enemy.moveCooldown ?? 1) - 1;
+  const ready = (enemy.moveCooldown ?? 0) <= 0;
+  if (!ready || hasStatus(enemy.statuses, 'charm') || enemy.aiState === 'fleeing' || enemy.aiState === 'sleeping') return null;
+  if (isOut(hero)) return null;
+
+  switch (enemy.kind) {
+    case 'gnoll':
+    case 'dwarf_ghoul': {
+      const reach = enemy.kind === 'gnoll' ? 3 : 2;
+      if (!canSeeHero || dist < 2 || dist > reach || !rng.chance(0.55)) return null;
+      // only straight or true-diagonal lines: the dash is a clean line the player can read
+      const adx = Math.abs(hero.x - enemy.x);
+      const ady = Math.abs(hero.y - enemy.y);
+      if (adx !== 0 && ady !== 0 && adx !== ady) return null;
+      const tiles = lineTiles(floor, enemy.x, enemy.y, hero.x, hero.y, reach);
+      if (!onTiles(tiles, hero.x, hero.y)) return null;
+      return startWindup(ctx, info, tiles, `${enemy.name} crouches low, ready to ${info.name.toLowerCase()}! Get off the marked line!`);
+    }
+    case 'brute': {
+      if (!canSeeHero || dist !== 1 || !rng.chance(0.4)) return null;
+      return startWindup(ctx, info, coneTiles(floor, enemy.x, enemy.y, hero.x, hero.y), `${enemy.name} rears back for a haymaker! Step out of the arc!`);
+    }
+    case 'golem': {
+      if (!canSeeHero || dist !== 1 || !rng.chance(0.4)) return null;
+      return startWindup(ctx, info, ringTiles(floor, enemy.x, enemy.y, 1), `${enemy.name} raises both fists for a ground slam! Get clear!`);
+    }
+    case 'spark_automaton': {
+      if (!canSeeHero || dist > 2 || !rng.chance(0.5)) return null;
+      return startWindup(ctx, info, ringTiles(floor, enemy.x, enemy.y, 2), `${enemy.name} crackles and builds a charge! Back off 3 tiles!`);
+    }
+    case 'burning_fist': {
+      if (!canSeeHero || dist < 2 || dist > 4 || !rng.chance(0.5)) return null;
+      const adx = Math.abs(hero.x - enemy.x);
+      const ady = Math.abs(hero.y - enemy.y);
+      if (adx !== 0 && ady !== 0 && adx !== ady) return null;
+      const tiles = lineTiles(floor, enemy.x, enemy.y, hero.x, hero.y, 4);
+      if (!onTiles(tiles, hero.x, hero.y)) return null;
+      return startWindup(ctx, info, tiles, `${enemy.name} draws back a burning fist! Step off the line!`);
+    }
+    case 'crab': {
+      if (enemy.hp > enemy.maxHp * 0.5 || hasStatus(enemy.statuses, 'barkskin')) return null;
+      applyStatus(enemy.statuses, 'barkskin', 4, 4, 'shell');
+      enemy.moveCooldown = info.cooldown ?? 12;
+      ctx.cb.addLog(`${enemy.name} pulls into its shell! Kick it to crack it open.`, 'info');
+      return { timeSpent: 0, free: true };
+    }
+    case 'shaman': {
+      if (!canSeeHero) return null;
+      const pack = floor.enemies.filter(
+        (e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, enemy.x, enemy.y) <= 3 && !hasStatus(e.statuses, 'rallied')
+      );
+      if (pack.length === 0) return null;
+      for (const e of pack) applyStatus(e.statuses, 'rallied', 3, 1, enemy.name);
+      enemy.moveCooldown = info.cooldown ?? 6;
+      ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#f59e0b' });
+      ctx.cb.addLog(`🥁 ${enemy.name} drums ${pack.length} foe${pack.length > 1 ? 's' : ''} into a frenzy! Silence it first.`, 'danger');
+      return { timeSpent: 0, free: true };
+    }
+    case 'spinner': {
+      if (!canSeeHero || dist < 2 || dist > 4 || hasStatus(hero.statuses, 'rooted') || relicUnmovable(hero) || !rng.chance(0.5)) return null;
+      enemy.moveCooldown = info.cooldown ?? 7;
+      ctx.events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: hero.x, toY: hero.y, color: '#e5e7eb', style: 'magic' });
+      const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: true, floor, dmgMult: ctx.dmgMult * 0.4 });
+      if (outcome.hit) {
+        if (outcome.damage > 0) ctx.cb.damageHero(outcome.damage, `${enemy.name} (web)`);
+        applyStatus(hero.statuses, 'rooted', 2, 1, 'web');
+        ctx.cb.addLog(`🕸️ ${enemy.name}'s web pins your legs: rooted for 2 turns!`, 'danger');
+      } else {
+        ctx.cb.addLog(`You duck ${enemy.name}'s web.`, 'info');
+      }
+      return { timeSpent: 1 };
+    }
+    case 'succubus': {
+      if (!canSeeHero || dist < 2 || dist > 3 || hasStatus(hero.statuses, 'rooted') || relicUnmovable(hero) || !rng.chance(0.5)) return null;
+      const nx = hero.x + sgn(enemy.x - hero.x);
+      const ny = hero.y + sgn(enemy.y - hero.y);
+      if (!standable(floor, nx, ny) || occupiedByFoe(floor, nx, ny) || anyHeroAt(ctx, nx, ny)) return null;
+      enemy.moveCooldown = info.cooldown ?? 6;
+      const ox = hero.x;
+      const oy = hero.y;
+      hero.x = nx;
+      hero.y = ny;
+      ctx.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
+      ctx.cb.addLog(`💋 ${enemy.name} beckons, and your feet carry you a step closer…`, 'danger');
+      return { timeSpent: 0, free: true };
+    }
+    case 'bat': {
+      if (!canSeeHero || dist < 2 || dist > 4 || effectiveStance(hero) !== 'bright' || !rng.chance(0.6)) return null;
+      let best: { x: number; y: number } | null = null;
+      let bestD = Infinity;
+      for (const d of DIRS_8) {
+        const x = hero.x + d.dx;
+        const y = hero.y + d.dy;
+        if (!standable(floor, x, y) || occupiedByFoe(floor, x, y, enemy.id) || anyHeroAt(ctx, x, y)) continue;
+        const dd = chebyshev(x, y, enemy.x, enemy.y);
+        if (dd < bestD) {
+          bestD = dd;
+          best = { x, y };
+        }
+      }
+      if (!best) return null;
+      enemy.moveCooldown = info.cooldown ?? 5;
+      const ox = enemy.x;
+      const oy = enemy.y;
+      enemy.x = best.x;
+      enemy.y = best.y;
+      ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: best.x, toY: best.y });
+      ctx.cb.addLog(`🦇 ${enemy.name} dives at your bright torch!`, 'danger');
+      strike(ctx, { hero, hurt: ctx.cb.damageHero }, 1.2, 'dive');
+      return { timeSpent: enemy.attackDelay };
+    }
+    case 'monk_enemy': {
+      if (!canSeeHero || dist !== 1 || !rng.chance(0.5)) return null;
+      enemy.moveCooldown = info.cooldown ?? 4;
+      const t = { hero, hurt: ctx.cb.damageHero };
+      const dmg = strike(ctx, t, 1.0, 'palm strike');
+      if (dmg > 0) knockBack(ctx, t, enemy.x, enemy.y, dmg);
+      return { timeSpent: enemy.attackDelay };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Swarm: a vole bites harder for each other vole already next to the hero. */
+export function swarmMult(enemy: Enemy, floor: DungeonFloor, hero: Hero): number {
+  if (enemy.kind !== 'rat') return 1;
+  const others = floor.enemies.filter(
+    (e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && (e.kind === 'rat' || e.kind === 'albino_rat') && chebyshev(e.x, e.y, hero.x, hero.y) <= 1
+  ).length;
+  return 1 + 0.25 * Math.min(3, others);
+}
+
+/**
+ * Oil Thief: when the thief's bite lands, it takes lamp oil out of the torch (or gold when the torch is low) and
+ * runs. The oil goes into a flask it carries, so killing it gets the oil back with interest.
+ */
+export function thiefSteal(enemy: Enemy, hero: Hero, rng: SeededRNG, cb: EnvDamageCallback, allocId?: () => string): void {
+  const fuel = torchFuel(hero);
+  const id = allocId ? allocId() : `stolen_${Math.floor(rng.next() * 1e9)}`;
+  if (fuel >= 120) {
+    const took = Math.min(150, fuel - 60);
+    setFuel(hero, fuel - took);
+    enemy.carriedItems = [...(enemy.carriedItems ?? []), createItemFromTemplate('oil_flask', id)];
+    cb.addLog(`🫗 ${enemy.name} siphons ${took} oil from your torch and bolts! Catch it to get a flask back.`, 'danger');
+  } else if (hero.gold > 0) {
+    const stolen = Math.min(hero.gold, rng.int(10, 25));
+    hero.gold -= stolen;
+    enemy.carriedItems = [...(enemy.carriedItems ?? []), createItemFromTemplate('gold', id, { quantity: stolen })];
+    cb.addLog(`${enemy.name} snatches ${stolen}g and bolts!`, 'danger');
+  } else {
+    return;
+  }
+  enemy.aiState = 'fleeing';
+  enemy.fleeTurns = 5;
+}
+
+/** Crab shell: a kick knocks it out of its shell. Returns true when a shell cracked. */
+export function crackShell(enemy: Enemy, cb: Pick<EnvDamageCallback, 'addLog'>): boolean {
+  const i = enemy.statuses.findIndex((st) => st.kind === 'barkskin' && st.source === 'shell');
+  if (i < 0) return false;
+  enemy.statuses.splice(i, 1);
+  cb.addLog(`Your kick cracks ${enemy.name} out of its shell!`, 'positive');
+  return true;
+}

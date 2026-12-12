@@ -136,6 +136,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           difficulty: 'normal' | 'hard';
           maxDepth: number;
           bossRush?: boolean;
+          unlocks?: unknown;
           roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean }[];
           myPlayerId: string;
           myName: string;

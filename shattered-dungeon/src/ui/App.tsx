@@ -1,4 +1,9 @@
 import { effectiveStance, isGuttering, nextStance, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
+import { bossesFelledBy, nextUnlock, runEmbers } from '../core/hearth';
+import { hearthConfig, hearthPools } from './hearthUi';
+import { EDGE_BY_ID } from '../core/loot';
+import { relicSlots } from '../core/relics';
+import { RelicDraft } from './RelicDraft';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -57,6 +62,8 @@ import {
   recordLifetimeRun,
   loadEndlessScores,
   recordClassWin,
+  loadHearth,
+  recordRunEmbers,
   saveEndlessScore,
   type RunRecord,
   type UserPreferences,
@@ -340,6 +347,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
+  /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
+  const [runEmbersEarned, setRunEmbersEarned] = useState<number | null>(null);
   const [matchResultsClosed, setMatchResultsClosed] = useState(false);
   const noRoom = useRef({ subscribe: () => () => {}, get: () => undefined as { phase?: string; isHost: boolean; hostName?: string } | undefined }).current;
   const gnRoom = useSyncExternalStore(gameNightRoom?.subscribe ?? noRoom.subscribe, gameNightRoom?.get ?? noRoom.get);
@@ -564,6 +573,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           reportedFinishRef.current = true;
           const m = pkt.state.match;
           const won = m ? m.winnerTeam === (pkt.state.heroes[client.playerId]?.team ?? -2) : pkt.state.status === 'victory';
+          // round 2 Hearth: a co-op expedition earns embers too (not Boss Rush, not competitive matches)
+          if (!m && !pkt.state.settings.bossRush) {
+            const deepest = meHero.deepestFloor ?? pkt.state.currentDepth;
+            const embers = runEmbers({ deepest, bossesFelled: bossesFelledBy(deepest, pkt.state.settings.maxDepth, won), victory: won, omens: 0 });
+            recordRunEmbers(embers);
+            setRunEmbersEarned(embers);
+          }
           if (won) {
             audioRef.current?.playVictorySting();
             rendererRef.current?.celebrate();
@@ -722,6 +738,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           difficulty,
           maxDepth,
           bossRush,
+          unlocks: hearthPools(),
           roster: autoCoop.roster,
           myPlayerId: autoCoop.playerId,
           myName: autoCoop.playerName,
@@ -885,6 +902,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
+      if (!engine.state.config.bossRush && !testMap) {
+        // round 2 Hearth: embers for depth, bosses and Omens (challenges) taken
+        const won = engine.state.status === 'victory';
+        const embers = runEmbers({
+          deepest: h.deepestFloor,
+          bossesFelled: bossesFelledBy(h.deepestFloor, engine.state.config.maxDepth, won),
+          victory: won,
+          omens: engine.state.config.challenges ?? [],
+        });
+        recordRunEmbers(embers);
+        setRunEmbersEarned(embers);
+      }
       if (!engine.state.config.bossRush) {
         recordLifetimeRun({
           heroClass: h.heroClass,
@@ -972,7 +1001,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   useEffect(() => {
     const cfg: GameConfig = bossRush
       ? { seed, difficulty, heroClass, maxDepth: 25, bossRush: true }
-      : { seed, difficulty, heroClass, maxDepth: maxDepth === 10 || maxDepth === 15 ? maxDepth : 25 };
+      : { seed, difficulty, heroClass, maxDepth: maxDepth === 10 || maxDepth === 15 ? maxDepth : 25, ...hearthConfig(heroClass, seed.startsWith('DAILY-')) };
     const engine = new GameEngine(cfg);
     engineRef.current = engine;
     reportedFinishRef.current = false;
@@ -2109,6 +2138,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ascensionLevel: chosenAsc,
       heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
       bossRush: newBossRush ?? engineRef.current?.state.config.bossRush ?? false,
+      // round 2 Hearth: a typed-in or daily seed is shared, so it gets the base pools
+      ...hearthConfig(chosenClass, Boolean(forcedSeed)),
     });
     if (!forcedSeed) {
       fresh.applyMetaPerks(achievements);
@@ -2362,7 +2393,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-boss-bar-wrap">
           <div className="spd-boss-bar-head">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <UiIcon name="crown" size={14} /> {activeBoss.name}{(activeBoss.bossPhase ?? 1) >= 2 ? ' · PHASE II' : ''}
+              <UiIcon name="crown" size={14} /> {activeBoss.name}{(activeBoss.bossPhase ?? 1) >= 3 ? ' · PHASE III' : (activeBoss.bossPhase ?? 1) >= 2 ? ' · PHASE II' : ''}
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               {bossShielded
@@ -2620,6 +2651,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       {hoverInfo.enemyIntent}
                     </div>
                   )}
+                  {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
                   {hoverInfo.willSurprise && (
                     <div className="spd-enemy-surprise">
                       <UiIcon name="bolt" size={13} /> Surprise Attack Guaranteed
@@ -3808,6 +3840,52 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         </div>
       )}
+      {/* Round 2 relics: after a boss, pick 1 of 3 (each helps and costs); a full slot asks which to give up */}
+      {eng && state?.status === 'playing' && modal === 'none' && (state.hero.relicOffer?.length ?? 0) > 0 && (
+        <RelicDraft
+          offer={state.hero.relicOffer!}
+          held={state.hero.runRelics ?? []}
+          slots={relicSlots(state.hero)}
+          onPick={(rid, replace) =>
+            void dispatchCoopOrLocal({ type: 'choose_relic', relicId: rid, replaceId: replace }, () => eng.chooseRelic(rid, replace))
+          }
+        />
+      )}
+      {/* Round 2 upgrade edges: at +2 and +4 a weapon or armor takes one of two edges */}
+      {eng && state?.status === 'playing' && modal === 'none' && !state.hero.relicOffer?.length && state.hero.edgeOffer && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-boon-draft" data-testid="edge-draft">
+            <div className="spd-modal-head">
+              <h3><UiIcon name="spark" size={18} /> Choose an edge</h3>
+            </div>
+            <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
+              {(() => {
+                const it = [state.hero.equipment.weapon, state.hero.equipment.armor, ...state.hero.inventory].find((i) => i?.id === state.hero.edgeOffer!.itemId);
+                return it ? `${eng.getDisplayName(it)} can take an edge. It keeps the one you choose for good.` : 'Your gear keeps the edge you choose.';
+              })()}
+            </p>
+            <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+              {state.hero.edgeOffer.options.map((eid) => {
+                const ed = EDGE_BY_ID.get(eid);
+                if (!ed) return null;
+                const itemId = state.hero.edgeOffer!.itemId;
+                return (
+                  <button
+                    key={eid}
+                    className="spd-item-tile spd-boon-tile"
+                    data-edge={eid}
+                    onClick={() => void dispatchCoopOrLocal({ type: 'choose_edge', itemId, edge: eid }, () => eng.chooseEdge(itemId, eid))}
+                  >
+                    <span style={{ fontSize: 28 }}>{ed.icon}</span>
+                    <strong>{ed.name}</strong>
+                    <span className="spd-hint-line">{ed.text}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Boss Rush draft (#2585 item 8): pick 1 of 3 before each boss */}
       {eng && !coopState && state?.status === 'playing' && (state.rush?.draft.length ?? 0) > 0 && (
         <div className="spd-modal-backdrop">
@@ -4176,6 +4254,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <span>Deepest Floor</span>
                 <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : ` / ${state.config.maxDepth}`}</strong>
               </div>
+              {runEmbersEarned !== null && (
+                <div className="spd-summary-stat" data-testid="recap-embers">
+                  <span>🔥 Embers earned</span>
+                  <strong style={{ color: '#fb923c' }}>+{runEmbersEarned}</strong>
+                  {(() => {
+                    const hs = loadHearth();
+                    const nu = nextUnlock(hs);
+                    return nu ? (
+                      <small className="spd-hint-line">
+                        {hs.embers >= nu.cost ? `Ready at the Hearth: ${nu.icon} ${nu.name}` : `${nu.cost - hs.embers} more for ${nu.icon} ${nu.name}`}
+                      </small>
+                    ) : null;
+                  })()}
+                </div>
+              )}
               <div className="spd-summary-stat">
                 <span>Turns Survived</span>
                 <strong>{state.turn}</strong>

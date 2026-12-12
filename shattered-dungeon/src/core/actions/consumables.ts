@@ -1,4 +1,6 @@
 import { applyStatus, removeStatus } from '../status';
+import { edgeOptions, EDGE_LEVELS } from '../loot';
+import { hasRelic, relicHealMult } from '../relics';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
 import { isPassable } from '../fov';
 import type { EventBus } from '../events';
@@ -28,6 +30,8 @@ export interface ConsumeCtx {
   alertFloor: (x: number, y: number) => void;
   /** True when some actor stands on the tile (teleport won't land there). */
   occupied: (x: number, y: number) => boolean;
+  /** Competitive matches: no upgrade edges. */
+  competitive?: boolean;
 }
 
 export const SHARED_POTIONS = [
@@ -45,11 +49,13 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   const { hero, floor } = ctx;
   switch (item.templateId) {
     case 'potion_healing': {
-      const heal = hero.maxHp;
-      hero.hp = hero.maxHp;
+      // round 2 relics: a Cinder Heart's potions heal 70%, a Thorned Vow's 25% less
+      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero);
+      const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, Math.round(hero.maxHp * share)));
+      hero.hp += heal;
       for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);
       ctx.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-      ctx.log('A Potion of Healing closes every wound.', 'positive');
+      ctx.log(share >= 1 ? 'A Potion of Healing closes every wound.' : `A Potion of Healing mends ${heal} HP.`, 'positive');
       break;
     }
     case 'potion_strength':
@@ -144,6 +150,14 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
       ctx.recalc();
       ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
       ctx.log(`${ctx.displayName(target)} glows with golden power!`, 'positive');
+      // round 2: at +2 and +4 a weapon or armor takes an edge of your choosing
+      if (!ctx.competitive && EDGE_LEVELS.includes(target.level)) {
+        const options = edgeOptions(target, target.level);
+        if (options.length) {
+          hero.edgeOffer = { itemId: target.id, options };
+          ctx.log(`✨ ${ctx.displayName(target)} can take an edge: choose one.`, 'loot');
+        }
+      }
       break;
     }
     case 'scroll_identify': {

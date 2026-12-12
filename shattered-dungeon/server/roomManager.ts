@@ -1,4 +1,8 @@
 import fs from 'node:fs';
+import { cleanUnlockList } from '../src/core/hearth';
+import { BOON_DEFS } from '../src/core/boons';
+import { RELIC_BY_ID } from '../src/core/relics';
+import { ENCOUNTER_DEFS } from '../src/core/encounters';
 import path from 'node:path';
 import type { HeroClass } from '../src/core/types';
 import type {
@@ -50,10 +54,20 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'choose_boon', 'weapon_art',
-  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract',
+  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract', 'choose_relic', 'choose_edge',
 ]);
+/** Round 2 Hearth: the host's unlocks, known ids only. */
+function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  return {
+    boons: cleanUnlockList(o.boons, (id) => BOON_DEFS.some((b) => b.id === id)),
+    relics: cleanUnlockList(o.relics, (id) => RELIC_BY_ID.has(id)),
+    encounters: cleanUnlockList(o.encounters, (id) => ENCOUNTER_DEFS.some((d) => d.id === id)),
+  };
+}
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
@@ -320,6 +334,7 @@ export class CoopRoomManager {
       isPublic: partialSettings.isPublic ?? true,
       roomName: (partialSettings.roomName || `${name}'s Dungeon`).slice(0, 32),
       bossRush: Boolean(partialSettings.bossRush),
+      unlocks: cleanUnlocks(partialSettings.unlocks),
       ...cleanMode(partialSettings.mode, partialSettings.comp),
     };
 
@@ -426,6 +441,7 @@ export class CoopRoomManager {
       mode: modeFields.mode,
       comp: modeFields.comp,
       bossRush: partial.bossRush === undefined ? room.settings.bossRush : Boolean(partial.bossRush),
+      unlocks: partial.unlocks === undefined ? room.settings.unlocks : cleanUnlocks(partial.unlocks),
       maxPlayers: Math.max(1, Math.min(4, partial.maxPlayers ?? room.settings.maxPlayers)),
       turnTimerSec: Math.max(0, Math.min(120, partial.turnTimerSec ?? room.settings.turnTimerSec)),
     };
@@ -648,6 +664,8 @@ export class CoopRoomManager {
       difficulty: 'normal' | 'hard';
       maxDepth: number;
       bossRush?: boolean;
+      /** Round 2 Hearth: the sender's unlocks; used only when the sender is the host (roster[0]). */
+      unlocks?: unknown;
       /** Phase 6: competitive mode for the match (absent = co-op) and its rules. */
       mode?: string;
       comp?: unknown;
@@ -692,6 +710,7 @@ export class CoopRoomManager {
         maxPlayers: Math.max(2, Math.min(4, roster.length)),
         maxDepth: payload.bossRush ? 25 : payload.maxDepth === 5 || payload.maxDepth === 10 || payload.maxDepth === 15 ? payload.maxDepth : 25,
         bossRush: Boolean(payload.bossRush),
+        unlocks: payload.myPlayerId === hostId ? cleanUnlocks(payload.unlocks) : undefined,
         hardcore: false,
         lootMode: 'free_for_all',
         turnTimerSec: 25,

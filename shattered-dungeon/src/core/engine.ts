@@ -1,4 +1,7 @@
 import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { startKit } from './hearth';
+import { applyEdge, EDGE_BY_ID } from './loot';
+import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -85,6 +88,7 @@ import {
   type EnvDamageCallback,
 } from './environment';
 import { getEnemyIntentLabel, isShieldFacing, isWarded, propagateNoise, runEnemyTurn } from './ai';
+import { crackShell, foeMoveInfo } from './enemyMoves';
 
 export const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
@@ -184,7 +188,7 @@ export class GameEngine {
       identified: true,
       hasSeal: classDef.hasSeal,
     });
-    const startInv = classDef.startItems
+    const startInv = startKit(classDef.startItems, config.heroClass, Boolean(config.altKit && config.unlockedKits?.includes(config.heroClass)))
       .map((entry) => createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true }))
       .filter((it) => !(config.heroic && it.category === 'potion')); // Heroic: no starting potions
     const quickslots: (string | null)[] = [
@@ -256,7 +260,7 @@ export class GameEngine {
     };
 
     const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
-    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth);
+    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? []);
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
 
@@ -299,7 +303,7 @@ export class GameEngine {
       this.addLog('⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.', 'boss');
     } else {
       // Pick 1 of 3 starting boons (#2589 item 8), seeded so the daily run offers everyone the same three
-      this.state.boonOffer = rollBoonOffer(config.seed);
+      this.state.boonOffer = rollBoonOffer(config.seed, config.unlockedBoons ?? []);
       this.startFloorBounty(floor1);
     }
     this.syncMeta();
@@ -1277,6 +1281,7 @@ export class GameEngine {
   private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false): void {
     if (!dx && !dy) return;
     const floor = this.getFloor();
+    if (isKick) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
     if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
       this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
       return;
@@ -1436,13 +1441,7 @@ export class GameEngine {
     const nextDepth = floor.depth + 1;
     if (!this.state.floors[nextDepth]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-      const generated = generateFloor(
-        nextDepth,
-        nextSeed,
-        this.state.config.difficulty,
-        () => this.allocId(),
-        this.state.config.maxDepth
-      );
+      const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.state.floors[nextDepth] = generated;
@@ -1485,6 +1484,8 @@ export class GameEngine {
     enemyXp?: number;
     enemyState?: string;
     enemyIntent?: string;
+    /** Round 2: the foe's signature move and how to beat it. */
+    enemyMove?: string;
     enemyStatuses?: { kind: string; turns: number }[];
     enemyPumpedUp?: number;
     isBoss?: boolean;
@@ -1521,6 +1522,10 @@ export class GameEngine {
           enemyXp: enemy.exp,
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
+          enemyMove: (() => {
+            const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
+            return mv && mv.counter ? `${mv.icon} ${mv.name}: ${mv.text} ${mv.counter}` : undefined;
+          })(),
           enemyStatuses: enemy.statuses.map((s) => ({ kind: s.kind, turns: s.duration })),
           enemyPumpedUp: enemy.pumpedUp,
           isBoss: enemy.isBoss,
@@ -1724,14 +1729,7 @@ export class GameEngine {
       const perilous = !!floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y;
       if (!this.state.floors[nextDepth]) {
         const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-        const generated = generateFloor(
-          nextDepth,
-          nextSeed,
-          this.state.config.difficulty,
-          () => this.allocId(),
-          this.state.config.maxDepth,
-          perilous
-        );
+        const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? []);
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
         if (perilous) this.makePerilous(generated);
@@ -1797,13 +1795,7 @@ export class GameEngine {
       const prevDepth = floor.depth - 1;
       if (!this.state.floors[prevDepth]) {
         const prevSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${prevDepth}`)) >>> 0;
-        this.state.floors[prevDepth] = generateFloor(
-          prevDepth,
-          prevSeed,
-          this.state.config.difficulty,
-          () => this.allocId(),
-          this.state.config.maxDepth
-        );
+        this.state.floors[prevDepth] = generateFloor(prevDepth, prevSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       }
       this.state.currentDepth = prevDepth;
       const prevFloor = this.state.floors[prevDepth];
@@ -3140,13 +3132,7 @@ export class GameEngine {
     const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
     if (!this.state.floors[clamped]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${clamped}`)) >>> 0;
-      const generated = generateFloor(
-        clamped,
-        nextSeed,
-        this.state.config.difficulty,
-        () => this.allocId(),
-        this.state.config.maxDepth
-      );
+      const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.state.floors[clamped] = generated;
@@ -3219,7 +3205,7 @@ export class GameEngine {
     this.recalcHeroDerived();
     const depth = GameEngine.rushDepth(stage);
     const seedN = (hashSeed(this.state.config.seed) ^ hashSeed(`rush-${depth}`)) >>> 0;
-    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
     this.applyChallengesToFloor(f);
     this.state.floors[depth] = f;
     this.state.currentDepth = depth;
@@ -3249,7 +3235,7 @@ export class GameEngine {
     const depth = 26;
     if (!this.state.floors[depth]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
-      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
       this.state.floors[depth] = generated;
     }
@@ -3648,6 +3634,12 @@ export class GameEngine {
   private handleEnemyDeath(enemy: Enemy): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
+    // round 2: Grave Salt mends you on every kill
+    const saltHeal = enemy.isAlly ? 0 : Math.min(relicKillHeal(hero, floor.depth), hero.maxHp - hero.hp);
+    if (saltHeal > 0) {
+      hero.hp += saltHeal;
+      this.events.emit({ type: 'heal', targetId: hero.id, amount: saltHeal, x: hero.x, y: hero.y });
+    }
     this.resolveChampionDeath(floor, enemy);
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
@@ -3830,6 +3822,14 @@ export class GameEngine {
           : `${enemy.name} is vanquished! The exit to the next region is now unsealed!`,
         'boss'
       );
+      // round 2 relics: choose one of three (not in Boss Rush, which has its own draft, nor after the last boss)
+      if (!this.state.config.bossRush && floor.depth < this.state.config.maxDepth) {
+        const offer = rollRelicOffer(this.state.config.seed, floor.depth, hero.runRelics ?? [], relicPool(this.state.config.unlockedRelics));
+        if (offer.length) {
+          hero.relicOffer = offer;
+          this.addLog('🏺 A relic stirs in the dust: choose one to carry for the rest of the run.', 'loot');
+        }
+      }
       // Boss Rush (#2585 item 8): straight to the next draft, or the win after the fifth boss
       const rush = this.state.rush;
       if (this.state.config.bossRush && rush && floor.depth === GameEngine.rushDepth(rush.stage)) {
@@ -4019,6 +4019,38 @@ export class GameEngine {
     if (!ok) return false;
     this.state.boon = id;
     this.state.boonOffer = undefined;
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Round 2: choose the edge for the item a Scroll of Upgrade took to +2 or +4. */
+  public chooseEdge(itemId: string, edge: string): boolean {
+    const hero = this.state.hero;
+    const offer = hero.edgeOffer;
+    if (!offer || offer.itemId !== itemId || !offer.options.includes(edge)) return false;
+    hero.edgeOffer = undefined;
+    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    if (!item || !applyEdge(item, edge)) return false;
+    const def = EDGE_BY_ID.get(edge)!;
+    this.addLog(`${def.icon} Your ${this.getDisplayName(item)} is now ${def.name}: ${def.text}`, 'loot');
+    this.recalcHeroDerived();
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Round 2: take one of the relics on offer (or none). When every slot is full, `replace` names the one to give up. */
+  public chooseRelic(id: string, replace?: string): boolean {
+    const hero = this.state.hero;
+    const offer = hero.relicOffer;
+    if (!offer?.length) return false;
+    hero.relicOffer = undefined;
+    if (id && offer.includes(id)) {
+      const lost = takeRelic(hero, id, replace);
+      const def = RELIC_BY_ID.get(id)!;
+      this.addLog(`${def.icon} You take the ${def.name}${lost ? `, leaving the ${RELIC_BY_ID.get(lost)?.name ?? lost} behind` : ''}.`, 'loot');
+    }
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -4425,7 +4457,8 @@ export class GameEngine {
     }
     const keenEye = hero.talents['keen_eye'] ?? 0;
     const baseView = this.hasChallenge('into_darkness') ? 4 : 8;
-    const floorDarkPenalty = this.getFloor().modifier === 'darkness' ? 2 : 0;
+    // round 2: Vaelor's eclipse darkens the arena more than the darkness twist
+    const floorDarkPenalty = this.getFloor().eclipse ? 4 : this.getFloor().modifier === 'darkness' ? 2 : 0;
     const lantern = hasLantern(hero) ? 1 : 0;
     hero.viewDistance = Math.max(4, baseView - floorDarkPenalty + (keenEye >= 2 ? 1 : 0) + lantern);
   }

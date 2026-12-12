@@ -9,7 +9,7 @@ const LOOKS: Record<StatusKind, StatusShape> = {
   burning: 'flame', poison: 'drop', corrosion: 'thorn', bleeding: 'drop', paralysis: 'bolt',
   slow: 'diamond', crippled: 'diamond', healing: 'cross', shielding: 'ward', magic_immunity: 'ward',
   barkskin: 'ward', invisibility: 'wisp', levitation: 'wisp', terror: 'thorn', blindness: 'thorn',
-  weakness: 'thorn', vulnerable: 'thorn', charm: 'wisp', haste: 'bolt', rooted: 'thorn',
+  weakness: 'thorn', vulnerable: 'thorn', charm: 'wisp', haste: 'bolt', rooted: 'thorn', rallied: 'bolt',
 };
 
 /** Conditions supported by the shared gameplay marker renderer. */

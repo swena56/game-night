@@ -6,6 +6,7 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
 import { TORCH_LOW, torchFuel } from '../core/light';
 import { GameEngine } from '../core/engine';
@@ -14,6 +15,8 @@ import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
+import { botRelicPick } from '../core/relics';
+import { botEdgePick } from '../core/loot';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -33,6 +36,8 @@ export interface RunResult {
 
 export interface BotOptions {
   maxDepth?: number;
+  /** Round 2 Hearth: run with every unlock ('all') or the base pools (default). The band must hold for both. */
+  unlocks?: 'none' | 'all';
   /** stop the run once it has spent this many engine turns (counts as neither win nor death) */
   maxTurns?: number;
   /** a floor that takes longer than this is abandoned for the stairs */
@@ -109,7 +114,15 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   const maxDepth = opts.maxDepth ?? 25;
   const maxTurns = opts.maxTurns ?? 20000;
   const floorTurns = opts.floorTurns ?? 700;
-  const eng = new GameEngine({ seed, difficulty, heroClass, maxDepth, ascensionLevel: opts.ascension ?? 0 });
+  const u = opts.unlocks === 'all' ? allUnlocks() : null;
+  const eng = new GameEngine({
+    seed,
+    difficulty,
+    heroClass,
+    maxDepth,
+    ascensionLevel: opts.ascension ?? 0,
+    ...(u ? { unlockedBoons: u.boons, unlockedRelics: u.relics, unlockedEncounters: u.encounters, unlockedKits: u.kits, altKit: true } : {}),
+  });
   eng.confirmDangers = false;
   const picked: Record<string, number> = {};
   const used: Record<string, number> = {};
@@ -162,6 +175,12 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         seen.add(it.id);
         bump(picked, it.templateId);
       }
+    }
+    // round 2: take a relic after a boss and an edge after an upgrade, as a player would
+    if (hero.relicOffer?.length) eng.chooseRelic(botRelicPick(hero.relicOffer) ?? '');
+    if (hero.edgeOffer) {
+      const pick = botEdgePick(hero.edgeOffer.options);
+      if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) hero.edgeOffer = undefined;
     }
     // holding the Crown: press Claim Victory, as the game prompts
     if (eng.state.hasAmulet) {
@@ -231,6 +250,33 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     if (foes.length === 0 && hero.hp < hero.maxHp * 0.6) {
       const food = hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat');
       if (food && use(food)) continue;
+    }
+    // 2a0. round 2 signature moves: standing on a foe's marked wind-up tiles, step to a safe neighbour (a player
+    // reads the red tiles; the bot does the same). Prefer a tile next to the winding foe, to punish its recovery.
+    {
+      const marked = new Set<number>();
+      for (const e of foes) for (const t of e.windup?.tiles ?? []) marked.add(t.y * floor.width + t.x);
+      if (marked.has(hero.y * floor.width + hero.x)) {
+        const winder = foes.find((e) => e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y));
+        let best: { dx: number; dy: number; d: number } | null = null;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = hero.x + dx;
+            const ny = hero.y + dy;
+            if (marked.has(ny * floor.width + nx)) continue;
+            const t = getTile(floor, nx, ny);
+            if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || t.toxicGas > 0.2 || t.fire > 0) continue;
+            if (floor.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) continue;
+            const d = winder ? chebyshev(nx, ny, winder.x, winder.y) : 0;
+            if (!best || d < best.d) best = { dx, dy, d };
+          }
+        }
+        if (best) {
+          eng.moveOrAct(best.dx, best.dy);
+          if (eng.state.turn !== before) continue;
+        }
+      }
     }
     // 2a. a foe shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it.
     // The Oculus of Ruin and Vaelor fire a 6-7 tile beam along line of sight, so for them breaking sight beats distance

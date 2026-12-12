@@ -9,6 +9,7 @@
  * At 0 fuel the torch gutters: forced dark, worse aim, and the old starvation drain (same grace floor, same rate), so
  * the run's pressure is unchanged when nobody tends the flame. Pure rules shared by solo, co-op and the bots.
  */
+import { relicBurnMult, relicFuelFloor, relicNoticeBonus } from './relics';
 import { burnMultFor, has } from './talentPaths';
 import type { Hero } from './types';
 
@@ -78,8 +79,10 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
     if (own === 'bright' && has(h, 'ks_flamekeeper')) return STANCE_NOTICE.low;
   }
   const st = inFirelight ? 'bright' : own;
-  if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT;
-  return STANCE_NOTICE[st];
+  // round 2: a Glass Lantern's bright flame shows from further off
+  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own);
+  if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern;
+  return STANCE_NOTICE[st] + lantern;
 }
 
 /** Write fuel back, clamped. */
@@ -107,7 +110,8 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
     return null;
   }
   const st = h.torchStance ?? 'bright';
-  const after = Math.max(0, before - STANCE_BURN[st] * mult * burnMultFor(h, st));
+  // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
+  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h));
   h.torchFuel = after;
   if (before > 0 && after <= 0) return 'gutter';
   if (before > TORCH_DIM && after <= TORCH_DIM) return 'dim';

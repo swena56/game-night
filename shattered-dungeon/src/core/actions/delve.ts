@@ -5,6 +5,7 @@
  * derived from `sconce.lit`, never from the renderer's lights.
  */
 import { createScaledMimic } from '../content';
+import { ENCOUNTER_DEFS } from '../encounters';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
 import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
@@ -225,6 +226,26 @@ export function afterHeroStep(ctx: DelveCtx): void {
       return group.some((e) => chebyshev(e.x, e.y, h.x, h.y) <= 2);
     });
     if (trigger) spring(ctx, amb, group, trigger);
+  }
+  // Round 2 set pieces: name the group the first time its room comes into view
+  for (const enc of floor.encounters ?? []) {
+    if (enc.clued) continue;
+    const room = floor.rooms[enc.roomId];
+    if (!room) continue;
+    let seen = false;
+    for (let y = room.y; y < room.y + room.h && !seen; y++) {
+      for (let x = room.x; x < room.x + room.w; x++) {
+        const t = floor.tiles[y * floor.width + x];
+        if (t && t.roomId === enc.roomId && t.visible) {
+          seen = true;
+          break;
+        }
+      }
+    }
+    if (!seen) continue;
+    enc.clued = true;
+    const def = ENCOUNTER_DEFS.find((d) => d.id === enc.id);
+    if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
   }
   // light-shy foes caught in firelight fight badly
   if (floor.sconces?.some((s) => s.lit)) {

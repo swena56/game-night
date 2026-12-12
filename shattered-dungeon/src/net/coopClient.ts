@@ -198,6 +198,8 @@ export class CoopClient {
     difficulty: 'normal' | 'hard';
     maxDepth: number;
     bossRush?: boolean;
+    /** Round 2 Hearth: this player's unlocked pools (the server uses the host's). */
+    unlocks?: { boons: string[]; relics: string[]; encounters: string[] };
     roster: { playerId: string; name: string; heroClass: HeroClass; isBot?: boolean; team?: number }[];
     myPlayerId: string;
     myName: string;

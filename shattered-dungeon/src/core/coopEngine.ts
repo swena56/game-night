@@ -1,4 +1,6 @@
 import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
+import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -100,6 +102,7 @@ import {
   type EnvDamageCallback,
 } from './environment';
 import { propagateNoise, runEnemyTurn } from './ai';
+import { crackShell, type MoveBystander } from './enemyMoves';
 import {
   dealTeams,
   RIVAL_COMBAT_RANGE,
@@ -186,6 +189,7 @@ export class CoopEngine {
   private rng: SeededRNG;
   /** Race to the Depths: scale floors for this party size instead of the real one. */
   private scaleParty?: number;
+  private extraEncounters: string[] = [];
   /** Relic Rush: world turns each hero has idled beside a gate with nothing to carry out. */
   private gateLinger = new Map<string, number>();
   private lastIdleTurnAt = 0;
@@ -219,6 +223,8 @@ export class CoopEngine {
     this.events = new EventBus();
     this.events.subscribe((ev) => this.stepEvents.push(ev));
     this.scaleParty = settings.scaleParty;
+    // round 2 Hearth: the host's set pieces (co-op only; matches keep the base pools)
+    this.extraEncounters = !settings.mode || settings.mode === 'coop' ? [...(settings.unlocks?.encounters ?? [])] : [];
 
     if (existingState) {
       this.state = JSON.parse(JSON.stringify(existingState)) as CoopGameState;
@@ -495,7 +501,7 @@ export class CoopEngine {
     } else if (settings.bossRush && settings.maxDepth === 25) this.openRushDrafts(0);
     else {
       // Starting boons and the floor-1 bounty, as in solo (polish plan phase 5)
-      const offer = rollBoonOffer(settings.seed);
+      const offer = rollBoonOffer(settings.seed, settings.unlocks?.boons ?? []);
       for (const h of Object.values(this.state.heroes)) if (!h.isBot) h.boonOffer = [...offer];
       this.onNewFloor(floor1, false);
     }
@@ -586,7 +592,7 @@ export class CoopEngine {
     perilous = false
   ): DungeonFloor {
     if (this.scaleParty) partySize = this.scaleParty;
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize);
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters);
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
     const extraPlayers = Math.max(0, partySize - 1);
@@ -1427,6 +1433,8 @@ export class CoopEngine {
       command.type === 'sneak' ||
       command.type === 'haggle' ||
       command.type === 'choose_boon' ||
+      command.type === 'choose_relic' ||
+      command.type === 'choose_edge' ||
       command.type === 'party_order' ||
       command.type === 'cancel_orders' ||
       command.type === 'bot_personality' ||
@@ -1807,6 +1815,23 @@ export class CoopEngine {
       const res = haggle(this.getFloor(), this.rng, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
       if (!res) this.lastRejectReason = 'This merchant has already heard your offer.';
       return res !== null;
+    }
+    if (cmd.type === 'choose_relic') {
+      const offer = hero.relicOffer;
+      if (!offer?.length) {
+        this.lastRejectReason = 'No relic to choose.';
+        return false;
+      }
+      if (cmd.relicId && !offer.includes(cmd.relicId)) return false;
+      hero.relicOffer = undefined;
+      if (!cmd.relicId) return true;
+      const lost = takeRelic(hero, cmd.relicId, cmd.replaceId);
+      const def = RELIC_BY_ID.get(cmd.relicId)!;
+      this.addLog(`${def.icon} ${hero.playerName} takes the ${def.name}${lost ? `, leaving the ${RELIC_BY_ID.get(lost)?.name ?? lost}` : ''}.`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'choose_edge') {
+      return this.chooseEdgeFor(hero, cmd.itemId, cmd.edge);
     }
     if (cmd.type === 'choose_boon') {
       const offer = hero.boonOffer;
@@ -2555,6 +2580,12 @@ export class CoopEngine {
           this.consumeItem(hero, item.id, 1);
           this.identifyTemplate(item.templateId);
           applyScroll(this.consumeCtx(hero), item, cmd.targetItemId);
+          // round 2: a bot takes its edge at once
+          if (hero.isBot && hero.edgeOffer) {
+            const pick = botEdgePick(hero.edgeOffer.options);
+            if (pick) this.chooseEdgeFor(hero, hero.edgeOffer.itemId, pick);
+            hero.edgeOffer = undefined;
+          }
           return 1;
         }
         return 0;
@@ -3524,6 +3555,12 @@ export class CoopEngine {
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
       attacker.kills++;
       if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
+      // round 2: Grave Salt mends the killer
+      const saltHeal = enemy.isAlly || this.state.match ? 0 : Math.min(relicKillHeal(attacker, floor.depth), attacker.maxHp - attacker.hp);
+      if (saltHeal > 0 && !attacker.downed) {
+        attacker.hp += saltHeal;
+        this.events.emit({ type: 'heal', targetId: attacker.id, amount: saltHeal, x: attacker.x, y: attacker.y });
+      }
       // a focused foe is down: the attack order is done
       if (this.state.orders?.some((o) => o.kind === 'attack' && o.targetId === enemy.id)) {
         this.state.orders = this.state.orders.filter((o) => !(o.kind === 'attack' && o.targetId === enemy.id));
@@ -3532,6 +3569,15 @@ export class CoopEngine {
       // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
       enemy.carriedItems = [];
+      // summoned minions (crystal mites, Auric's court) crumble with their caller, as in solo
+      const minions = floor.enemies.filter((e) => e.summonerId === enemy.id);
+      if (minions.length) {
+        for (const m of minions) {
+          this.scheduler.remove(m.id);
+          this.events.emit({ type: 'death', actorId: m.id, x: m.x, y: m.y, isHero: false, isBoss: false });
+        }
+        floor.enemies = floor.enemies.filter((e) => e.summonerId !== enemy.id);
+      }
 
       if (!enemy.isAlly) stat(this.state, attacker.id, 'monstersDefeated');
       const hm = this.state.match;
@@ -3578,6 +3624,20 @@ export class CoopEngine {
           if (c.type === TileType.BossExitLocked) c.type = TileType.DoorOpen;
         }
         this.addLog(`🏆 ${enemy.name} has been defeated! The exit is unsealed!`, 'boss');
+        // round 2 relics: everyone picks one of three (bots straight away); not in Boss Rush, matches or after the last boss
+        if (!this.state.match && !this.state.settings.bossRush && floor.depth < this.state.settings.maxDepth) {
+          for (const h of this.getAliveHeroes()) {
+            const offer = rollRelicOffer(this.state.settings.seed, floor.depth, h.runRelics ?? [], relicPool(this.state.settings.unlocks?.relics));
+            if (!offer.length) continue;
+            if (h.isBot) {
+              const pick = botRelicPick(offer);
+              if (pick) takeRelic(h, pick);
+            } else {
+              h.relicOffer = offer;
+            }
+          }
+          this.addLog('🏺 Relics stir in the dust: each of you may choose one to carry.', 'loot');
+        }
         // Party Boss Rush (#2589 item 6): next draft, or the win after the fifth boss
         const rush = this.state.rush;
         if (this.state.settings.bossRush && rush && floor.depth === rushDepth(rush.stage)) {
@@ -3600,6 +3660,7 @@ export class CoopEngine {
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
     enemy.alerted = true;
+    if (!this.state.match) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
     if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
       this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
       return;
@@ -4477,7 +4538,18 @@ export class CoopEngine {
 
       const fromX = enemy.x;
       const fromY = enemy.y;
-      const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero, enemy), { noGraze: Boolean(this.state.match) });
+      const competitive = Boolean(this.state.match);
+      const bystanders: MoveBystander[] = competitive
+        ? []
+        : this.getAliveHeroes()
+            .filter((h) => h.id !== targetHero.id && !h.downed)
+            .map((h) => ({ hero: h, hurt: (amt: number, src: string) => this.damageHero(h, this.vanguardGuard(h, enemy, amt), src) }));
+      const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero, enemy), {
+        noGraze: competitive,
+        competitive,
+        bystanders,
+        allocId: () => this.allocId(),
+      });
       // The shared AI only steers around the hero it targets; a foe whose target changed could walk onto another
       // hero's tile (a downed one, say). It can't share a tile: it stays where it was.
       if ((enemy.x !== fromX || enemy.y !== fromY) && enemy.hp > 0 && this.getHeroAt(enemy.x, enemy.y)) {
@@ -4909,7 +4981,7 @@ export class CoopEngine {
 
   /** Sight radius, as solo: darker floors cost 2, Keen Eye II and the Pilgrim's Lantern add 1. */
   private refreshViewDistance(hero: CoopHero): void {
-    const dark = this.getFloor().modifier === 'darkness' ? 2 : 0;
+    const dark = this.getFloor().eclipse ? 4 : this.getFloor().modifier === 'darkness' ? 2 : 0;
     hero.viewDistance = Math.max(4, 8 - dark + ((hero.talents['keen_eye'] ?? 0) >= 2 ? 1 : 0) + (hasLantern(hero) ? 1 : 0));
   }
 
@@ -4952,6 +5024,21 @@ export class CoopEngine {
     };
   }
 
+  /** Round 2: put the chosen edge on the item that earned it (a bot's choice is made for it). */
+  private chooseEdgeFor(hero: CoopHero, itemId: string, edge: string): boolean {
+    const offer = hero.edgeOffer;
+    if (!offer || offer.itemId !== itemId || !offer.options.includes(edge)) {
+      this.lastRejectReason = 'No such edge on offer.';
+      return false;
+    }
+    hero.edgeOffer = undefined;
+    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    if (!item || !applyEdge(item, edge)) return false;
+    const def = EDGE_BY_ID.get(edge)!;
+    this.addLog(`${def.icon} ${hero.playerName}'s ${item.name} is now ${def.name}: ${def.text}`, 'loot');
+    return true;
+  }
+
   private consumeCtx(hero: CoopHero): ConsumeCtx {
     const floor = this.getFloor();
     const env = this.makeEnvCb(hero);
@@ -4970,6 +5057,7 @@ export class CoopEngine {
       visibleEnemies: () => floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible)),
       alertFloor: (x, y) => env.alertFloor(x, y),
       occupied: (x, y) => Boolean(this.getEnemyAt(x, y) || this.getHeroAt(x, y)),
+      competitive: Boolean(this.state.match),
     };
   }
 

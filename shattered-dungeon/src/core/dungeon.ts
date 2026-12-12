@@ -13,6 +13,7 @@ import {
   type GroundItem,
   type PuzzleData,
   type RoomRect,
+  type SconceData,
   type ShopItem,
   type ShrineData,
   type TileCell,
@@ -118,14 +119,16 @@ export function generateFloor(
   allocId: () => string,
   maxDepth = 25,
   perilous = false,
-  partySize = 1
+  partySize = 1,
+  /** Hearth-unlocked set pieces this run may draw (round 2 phase 4); none for daily and shared-seed runs. */
+  extraEncounters: readonly string[] = []
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -401,8 +404,33 @@ function generateBossFloor(
     bossDefeated: false,
     bossAwakened: false,
     torches,
+    sconces: bossArenaSconces(tiles, width, arena, allocId),
     seed: 0,
   };
+}
+
+/**
+ * Round 2 boss scripts: four lit sconces on the arena's side walls, a third of the way in from top and bottom. Vex
+ * snuffs them (relight them to pin him), and in Vaelor's eclipse they are the only light. No rng draws, so boss
+ * floors keep their seeds.
+ */
+function bossArenaSconces(tiles: TileCell[], width: number, arena: RoomRect, allocId: () => string): SconceData[] {
+  const out: SconceData[] = [];
+  for (const y of [arena.y + Math.floor(arena.h / 3), arena.y + arena.h - 1 - Math.floor(arena.h / 3)]) {
+    // left wall: first floor tile from the left; right wall: first from the right
+    for (const dir of [1, -1]) {
+      let x = dir === 1 ? arena.x - 1 : arena.x + arena.w;
+      for (let i = 0; i < arena.w + 2; i++, x += dir) {
+        const t = tiles[y * width + x];
+        const prev = tiles[y * width + x - dir];
+        if (t && t.type === TileType.Floor && t.roomId === arena.id && prev && prev.type === TileType.Wall) {
+          out.push({ id: allocId(), x: x - dir, y, fx: x, fy: y, lit: true, roomId: arena.id });
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 const DIRS_8_LOCAL: [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -415,7 +443,8 @@ function generateStandardFloor(
   perilous = false,
   partySize = 1,
   floorSeed = 0,
-  forcedModifier?: FloorModifier | null
+  forcedModifier?: FloorModifier | null,
+  extraEncounters: readonly string[] = []
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -1710,6 +1739,7 @@ function generateStandardFloor(
     alcoves,
     allocId,
     table,
+    extraEncounters,
   });
 
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
@@ -1992,6 +2022,7 @@ function generateStandardFloor(
     sconces: variety.sconces,
     explorer: variety.explorer,
     ambushes: variety.ambushes,
+    encounters: variety.encounters,
     rituals: variety.rituals,
     seed: 0,
   };

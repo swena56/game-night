@@ -1,4 +1,6 @@
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
+import { hasEdge, weaponFamily } from './loot';
+import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
@@ -93,6 +95,8 @@ export function getHeroMoveDelay(hero: Hero): number {
     speed *= 1.2;
   }
   if (hero.subclass === 'freerunner') speed *= 1.35;
+  speed *= relicSpeedMult(hero); // round 2: Quicksilver, Anchor Stone
+  if (hasEdge(hero.equipment.armor, 'swift')) speed *= 1.1; // round 2 upgrade edge
   if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
   if (hasStatus(hero.statuses, 'crippled')) speed *= 0.5;
   if (hasStatus(hero.statuses, 'slow')) speed *= 0.65;
@@ -181,9 +185,13 @@ export function resolveHeroAttack(
 
   if (isGuttering(hero)) acc *= GUTTER_ACC; // phase 2: fighting blind with a dead torch
   acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright'); // phase 3 path talents
+  acc *= relicAccuracyMult(hero); // round 2: Heavy Heart
+  if (!opts.thrownItem && hasEdge(weapon, 'keen')) acc *= 1.15; // round 2 upgrade edges
+  else if (!opts.thrownItem && hasEdge(weapon, 'vicious')) acc *= 1.1;
   const def = enemy.defenseSkill;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
+  if (roll === 'graze' && hasRelic(hero, 'iron_boot')) roll = 'miss'; // round 2: Iron Boot never grazes
   if (roll === 'miss') {
     return { hit: false, surprise: opts.surprise, crit: false, damage: 0, blockedByShield: 0 };
   }
@@ -255,8 +263,25 @@ export function resolveHeroAttack(
     raw = Math.round(raw * 1.25);
   }
 
-  // Enemy damage reduction
-  const drRoll = enemy.dr > 0 ? rng.int(0, enemy.dr) : 0;
+  // Enemy damage reduction (+ a crab's shell, round 2)
+  const shell = getStatus(enemy.statuses, 'barkskin');
+  const enemyDr = enemy.dr + (shell ? Math.round(shell.power) : 0);
+  const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
+  // round 2 relics: Glass Lantern, Bloodied Crown, Opening Gambit
+  raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
+  enemy.touched = true;
+  // round 2 weapon family traits (PvE only)
+  if (!opts.thrownItem && !opts.noGraze) {
+    const fam = weaponFamily(hero.equipment.weapon);
+    const shelled = hasStatus(enemy.statuses, 'barkskin') || (enemy.shield ?? 0) > 0;
+    if (fam === 'spear' && (enemy.windup || enemy.pumpedUp > 0)) raw = Math.round(raw * 1.2);
+    else if (fam === 'axe' && shelled) {
+      raw = Math.round(raw * 1.2);
+      removeStatus(enemy.statuses, 'barkskin');
+    } else if (fam === 'mace' && (hasStatus(enemy.statuses, 'paralysis') || (enemy.recoveryTurns ?? 0) > 0)) raw = Math.round(raw * 1.2);
+    else if (fam === 'sword' && hero.riposte) raw = Math.round(raw * 1.2);
+  }
+  if (!opts.thrownItem) hero.riposte = false;
   let finalDmg = Math.max(0, raw - drRoll);
 
   // Slime heavy-hit cap (classic mechanic: slimes resist huge single hits)
@@ -282,6 +307,16 @@ export function resolveHeroAttack(
   if (opts.surprise && has(hero, 'rogue_opening_cut')) {
     applyStatus(enemy.statuses, 'bleeding', 4, 2, 'opening cut');
     note = note ?? 'bleeding';
+  }
+  // round 2: Sundering edge
+  if (!opts.thrownItem && hasEdge(weapon, 'sundering') && rng.chance(0.2)) {
+    applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'sundering');
+    note = note ?? 'sundered';
+  }
+  // round 2: Ember Tongue (melee)
+  if (!note && !opts.thrownItem && hasRelic(hero, 'ember_tongue') && rng.chance(0.25)) {
+    applyStatus(enemy.statuses, 'burning', 4, 2, 'ember tongue');
+    note = 'ignited';
   }
   // Weapon enchantments
   if (note) {
@@ -327,6 +362,8 @@ export function resolveEnemyAttack(
 ): AttackOutcome {
   const isSmash = Boolean(opts.isPumpSmash);
   let acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
+  // Round 2: a shaman's drum
+  if (hasStatus(enemy.statuses, 'rallied')) acc *= 1.25;
   // Phase 2: light-shy foes flinch from a bright torch and thrive against a doused one
   if (LIGHT_SHY.has(enemy.kind) && !opts.noGraze /* competitive matches keep their tuning */) {
     const st = effectiveStance(hero);
@@ -338,6 +375,7 @@ export function resolveEnemyAttack(
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
+  def *= relicDodgeMult(hero, effectiveStance(hero)); // round 2: Moth Wing
   if (getArmorTrait(hero.equipment.armor) === 'evasive' && opts.floor) {
     // +1 evasion per open tile around the hero (#2585 item 7): strong in rooms, weak in corridors
     const f = opts.floor;
@@ -375,6 +413,8 @@ export function resolveEnemyAttack(
       return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0, note: 'riposte' };
     }
   }
+  // round 2 Riposte: a sword-bearer who is cleanly missed hits back harder next time (PvE)
+  if (roll === 'miss' && !opts.noGraze && weaponFamily(hero.equipment.weapon) === 'sword') hero.riposte = true;
   if (roll === 'miss') {
     return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0 };
   }
@@ -404,13 +444,16 @@ export function resolveEnemyAttack(
     minDr += 1;
     maxDr += 1;
   }
+  minDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0); // round 2: Heavy Heart, Tempered
+  maxDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0);
   const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   let dmg = Math.max(0, raw - drRoll);
 
   if (hasStatus(hero.statuses, 'vulnerable')) {
     dmg = Math.round(dmg * 1.33);
   }
-  if (graze) dmg = Math.round(dmg * GRAZE_SHARE);
+  dmg = Math.round(dmg * relicTakenMult(hero, effectiveStance(hero))); // round 2: Moth Wing
+  if (graze) dmg = hasEdge(hero.equipment.armor, 'warded') ? 0 : Math.round(dmg * GRAZE_SHARE); // round 2: Warded
 
   // Absorb with Vanguard Aegis Sigil shield first
   let blockedByShield = 0;
