@@ -5947,6 +5947,10 @@ function tallHeight(floor: DungeonFloor, x: number, y: number): number {
   }
   const q = floor.questNpc;
   if (q && !q.rewardClaimed && q.x === x && q.y === y) return 1.5;
+  // #2771: the other characters you tap to talk to or free stand tall too, so a tap on their body hits them
+  if (q && !q.prisonerFreed && q.prisonerX === x && q.prisonerY === y) return 1.4;
+  const ex = floor.explorer;
+  if (ex && ex.state === 'waiting' && ex.x === x && ex.y === y) return 0.9;
   if (floor.chests.some((c) => !c.opened && c.x === x && c.y === y)) return 0.8;
   if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) return 0.9;
   return 0;

@@ -26,6 +26,15 @@ export class CrashGuard extends React.Component<Props, State> {
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
     console.error('[torchworn] UI crashed; recovering', error, info.componentStack);
+    // #2772: a caught render error never reaches window 'error', so the shell's bug report went out with no errors.
+    // Hand it to the shell's ring buffer (noteError in static/shell/feedback.js), with the component it broke in.
+    try {
+      const msg = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const where = (info.componentStack ?? '').trim().split('\n')[0]?.trim().replace(/^at\s+/, '') || 'render';
+      (window as unknown as { noteError?: (m: string, w: string) => void }).noteError?.(msg, `torchworn:${where}`.slice(0, 80));
+    } catch {
+      /* reporting must never break the recovery */
+    }
     const now = Date.now();
     this.tries = this.tries.filter((t) => now - t < 60000);
     if (this.tries.length >= 2) return;

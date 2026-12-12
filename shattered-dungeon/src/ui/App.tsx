@@ -3594,7 +3594,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     }}
                   >
                     <span className="spd-qs-key">{idx + 1}</span>
-                    <ItemIcon item={it} displayColor={dispColor} size={18} />
+                    <ItemIcon item={it} displayColor={dispColor} size={20} />
                     <span className="spd-qs-name">{dispName}</span>
                     {it.quantity > 1 && <span className="spd-qs-count">×{it.quantity}</span>}
                     {it.maxCharges && it.templateId !== 'spirit_bow' && (

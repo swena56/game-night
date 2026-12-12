@@ -1900,8 +1900,13 @@
   .spd-dock .spd-btn-icon { font-size: var(--spd-fs-2xl); line-height: 1; }
   /* quickslots / number slots: compact icon + count */
   .spd-quickslot { min-width: 38px; min-height: 34px; height: 34px; max-width: none; padding: 2px 6px; justify-content: center; gap: var(--spd-sp-1); font-size: var(--spd-fs-sm); }
-  .spd-quickslot .spd-item-icon { transform: scale(0.84); }
   .spd-qs-name, .spd-qs-key { display: none; }
+  /* #2768: with the names hidden, a count rides the slot's corner as a badge instead of widening that one slot */
+  .spd-quickslot .spd-qs-count {
+    position: absolute; top: 1px; right: 2px; margin: 0; padding: 0 3px; border-radius: 6px;
+    font-size: var(--spd-fs-xs); line-height: 13px; background: rgba(12, 10, 8, 0.85); pointer-events: none;
+  }
+  .spd-quickslot .spd-qs-count + .spd-qs-count { top: auto; bottom: 1px; }
   .spd-menu-popover { right: 0; max-height: calc(100cqh - 140px); overflow-y: auto; gap: var(--spd-sp-2); padding: 6px; }
   .spd-menu-popover .spd-btn { min-height: 36px; padding: 5px 10px; font-size: var(--spd-fs-lg); flex-shrink: 0; }
   .spd-modal-head .spd-btn { flex-shrink: 0; white-space: nowrap; padding: 6px 10px; }
@@ -1989,7 +1994,8 @@ body.shattered-active #tipCard { display: none !important; }
   .spd-dock .spd-action-row { flex-wrap: nowrap; justify-content: space-between; gap: var(--spd-sp-2); }
   .spd-dock .spd-action-row > .spd-btn { flex: 1 1 0; min-height: 36px; height: 36px; }
   .spd-dock .spd-action-row:last-child { flex-wrap: wrap; justify-content: flex-start; gap: var(--spd-sp-2); }
-  .spd-dock .spd-action-row:last-child > .spd-quickslot { flex: 0 0 auto; min-height: 34px; height: 34px; }
+  /* #2768: the four quickslots share the row as equal slots, the same height as the actions above them */
+  .spd-dock .spd-action-row:last-child > .spd-quickslot { flex: 1 1 0; min-width: 0; min-height: 40px; height: 40px; padding: 2px; }
   .spd-tip-card { bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-hud-zoom, 1) + 8px); }
 }
 
@@ -2026,7 +2032,7 @@ body.shattered-active #tipCard { display: none !important; }
   .spd-dock .spd-action-row { display: contents; }
   .spd-dock .spd-action-row > .spd-btn { width: 36px; min-height: 34px; height: 34px; min-width: 36px; padding: 2px; }
   .spd-dock .spd-quickslot { width: 36px; min-width: 36px; min-height: 34px; height: 34px; flex-direction: column; gap: 0; font-size: var(--spd-fs-sm); padding: 1px; }
-  .spd-dock .spd-quickslot .spd-qs-count { margin-left: 0; font-size: var(--spd-fs-xs); line-height: 1; }
+  .spd-dock .spd-quickslot .spd-qs-count { margin-left: 0; font-size: var(--spd-fs-xs); line-height: 13px; }
   .spd-map-open .spd-minimap-wrap { top: calc(100% + 4px); }
 }
 
