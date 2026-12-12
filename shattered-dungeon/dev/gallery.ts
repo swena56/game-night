@@ -8,7 +8,7 @@ import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
 import { createPrisonerFigure, createQuestNpcMesh, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
-import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type RegionId } from '../src/core/types';
+import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
 import { buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
 import { STATUS_VISUAL_KINDS, updateStatusMarks } from '../src/render/statusVisuals';
 
@@ -49,22 +49,33 @@ const heroes: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 
 const addSet = (set: string) => {
 if (set === 'heroes') {
   for (const c of heroes) entries.push({ name: c, make: () => M.createHeroModel(c).root });
-  const gear = (w: string, a: string, lvl = 0) => ({ weapon: createItemFromTemplate(w, 'w', { level: lvl }), armor: createItemFromTemplate(a, 'a') }) as never;
+  const gear = (w: string | null, a: string | null, lvl = 0): HeroEquipment => ({
+    weapon: w ? createItemFromTemplate(w, 'w', { level: lvl }) : null,
+    armor: a ? createItemFromTemplate(a, 'a') : null,
+    ring: null,
+  });
   const ws = Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'weapon');
   const as = Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'armor');
-  ws.slice(0, 18).forEach((w, i) => entries.push({ name: `${heroes[i % 6]} ${w}`, make: () => M.createHeroModel(heroes[i % 6], gear(w, as[i % as.length], i % 4)).root }));
+  // Every class at every armor tier, plus every weapon (distributed across classes).
+  // Named separately so an auditor can filter, inspect, and capture the exact variant.
+  for (const c of heroes) for (const a of as) entries.push({ name: `${c} armor ${a}`, make: () => M.createHeroModel(c, gear(null, a)).root });
+  ws.forEach((w, i) => entries.push({ name: `${heroes[i % heroes.length]} weapon ${w} +${i % 4}`, make: () => M.createHeroModel(heroes[i % heroes.length], gear(w, null, i % 4)).root }));
 } else if (set === 'enemies') {
   for (const k of Object.keys(ENEMY_TEMPLATES) as EnemyKind[]) entries.push({ name: k, make: () => M.createEnemyModel(createEnemyFromTemplate(k, k, 1, 1, 'normal')).root });
 } else if (set === 'props') {
   const p: [string, () => THREE.Object3D][] = [
     ['stairs down', () => M.createStairsMesh(true)], ['stairs up', () => M.createStairsMesh(false)],
-    ['chest', () => M.createChestMesh(false)], ['chest open', () => M.createChestMesh(true)], ['mimic', () => M.createChestMesh(false, true)],
+    ['chest', () => M.createChestMesh(false)], ['chest open', () => M.createChestMesh(true)], ['mimic', () => M.createChestMesh(false, true)], ['mimic open', () => M.createChestMesh(true, true)],
     ['alchemy', M.createAlchemyPotMesh], ['barricade', M.createBarricadeMesh], ['bookshelf', M.createBookshelfMesh], ['bars', M.createIronBarsMesh],
     ['crystal', M.createCrystalMesh], ['statue', M.createStatueMesh], ['pylon', () => M.createPylonMesh(true)], ['pylon off', () => M.createPylonMesh(false)],
-    ['shrine blood', () => M.createShrineMesh('blood', false)], ['shrine greed', () => M.createShrineMesh('greed', false)], ['shrine fate', () => M.createShrineMesh('fate', false)],
-    ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever', () => M.createLeverMesh(true)],
+    ...(['blood', 'greed', 'fate', 'spring'] as const).flatMap((kind) => [
+      [`shrine ${kind}`, () => M.createShrineMesh(kind, false)] as [string, () => THREE.Object3D],
+      [`shrine ${kind} used`, () => M.createShrineMesh(kind, true)] as [string, () => THREE.Object3D],
+    ]),
+    ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever on', () => M.createLeverMesh(true)], ['lever off', () => M.createLeverMesh(false)],
     ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['bridge', M.createBridgeMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
-    ['trap', () => M.createTrapMesh()], ['prisoner', createPrisonerFigure], ...QUEST_NPC_NAMES.map((n) => [n, () => createQuestNpcMesh(n)] as [string, () => THREE.Object3D]),
+    ...(['poison_dart', 'fire', 'alarm', 'chilling', 'toxic_vent', 'gripping'] as TrapKind[]).map((kind) => [`trap ${kind}`, () => M.createTrapMesh(kind)] as [string, () => THREE.Object3D]),
+    ['prisoner', createPrisonerFigure], ...QUEST_NPC_NAMES.map((n) => [n, () => createQuestNpcMesh(n)] as [string, () => THREE.Object3D]),
   ];
   for (const [name, make] of p) entries.push({ name, make });
 } else if (set === 'stairs') {
@@ -240,6 +251,23 @@ const pages = Math.max(1, Math.ceil(picked.length / per));
 const info = document.createElement('span');
 info.textContent = set === 'effects' ? `${Object.entries(EFFECTS).filter(([id, effect]) => !only || `${id} ${effect.label} ${effect.category}`.toLowerCase().includes(only.toLowerCase())).length} effects` : `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;
 nav.appendChild(info);
+if (picked.length && set !== 'rooms') {
+  const inventory = document.createElement('a');
+  inventory.href = '#';
+  inventory.textContent = '⬇ Model inventory';
+  inventory.title = 'Download all matching names, including entries on other pages';
+  inventory.onclick = (event) => {
+    event.preventDefault();
+    const blob = new Blob([JSON.stringify({ set, filter: only, models: picked.map(({ name }) => ({ name, reviewed: false, notes: '' })) }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `torchworn-${set}-inventory.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  nav.appendChild(inventory);
+}
 if (set !== 'rooms' && picked.length) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Inspect an individual model');

@@ -425,7 +425,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
       b.add(part(new SmoothCone(0.016, 0.05, 8), horn, [s * 0.15, 0.88, 0.02], [0, 0, -s * 1.9]));
     });
     // Veil over the lower face
-    b.add(part(new SmoothCone(0.1, 0.12, 18, 1, true, -Math.PI * 0.45, Math.PI * 0.9), std('veil', 0xf9a8d4, 0.4, 0, { transparent: true, opacity: 0.55, side: THREE.DoubleSide }), [0, 0.73, 0.025], [Math.PI, 0, 0]));
+    b.add(part(new SmoothCone(0.1, 0.12, 18, 1, true, -Math.PI * 0.45, Math.PI * 0.9), std('veil', 0xf9a8d4, 0.4, 0, { transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }), [0, 0.73, 0.025], [Math.PI, 0, 0]));
     // Arms, one hand beckoning
     arm(b, sk, sk, sk, [0.12, 0.62, 0], [0.19, 0.5, 0.06], [0.2, 0.55, 0.18], 0.028);
     arm(b, sk, sk, sk, [-0.12, 0.62, 0], [-0.17, 0.48, 0.02], [-0.16, 0.36, 0.06], 0.028);
@@ -742,7 +742,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     // Shade Fencer: lean shadow in a lunge, high-collared half-cape, rapier with a cup guard, wisps trailing
     const blade = std('razor_steel', 0xe6edf5, 0.18, 0.9);
     const eye = glow(hex('#a5b4fc', 0xa5b4fc), 1.8);
-    const wisp = std('shade_wisp', 0x1e1b4b, 0.8, 0, { transparent: true, opacity: 0.7 });
+    const wisp = std('shade_wisp', 0x1e1b4b, 0.8, 0, { transparent: true, opacity: 0.7, depthWrite: false });
     // Lunge: front leg bent forward, back leg straight behind
     b.add(...capsuleLimb(main, [0.06, 0.36, 0.02], [0.08, 0.2, 0.16], 0.04, 0.035));
     b.add(limb(main, [0.08, 0.2, 0.16], [0.08, 0.06, 0.18], 0.035, 0.026));

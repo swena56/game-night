@@ -342,7 +342,7 @@ function turnkeysWidow(): THREE.Group {
   const hy = fig.headY;
   // a sheer black veil falling over head and shoulders
   const veil = sharedMat('npc_widow_veil', () => {
-    const v = applyRimLight(new THREE.MeshStandardMaterial({ color: 0x0d0b0f, transparent: true, opacity: 0.78, roughness: 0.9, side: THREE.DoubleSide }), 0xa8b4c0, 0.2);
+    const v = applyRimLight(new THREE.MeshStandardMaterial({ color: 0x0d0b0f, transparent: true, opacity: 0.78, depthWrite: false, roughness: 0.9, side: THREE.DoubleSide }), 0xa8b4c0, 0.2);
     return v;
   });
   b.add(part(robe([[0.16, hy - 0.2], [0.12, hy - 0.05], [0.1, hy + 0.06], [0.04, hy + 0.11]], 9, 0.012, 22), veil));

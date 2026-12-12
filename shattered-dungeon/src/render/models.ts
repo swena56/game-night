@@ -584,7 +584,9 @@ export function createHeroModel(
     }), steelMat);
     const face = new THREE.Mesh(new THREE.ShapeGeometry(outline), secMat);
     face.scale.set(0.84, 0.85, 1);
-    face.position.z = 0.062;
+    // The beveled rim's front cap reaches z=0.062. Keep the inset clear of it
+    // so the two surfaces do not compete for the same depth-buffer values.
+    face.position.z = 0.068;
 
     const boss = new THREE.Mesh(new THREE.OctahedronGeometry(0.095), buckleMat);
     boss.scale.set(0.80, 1.18, 0.42);
@@ -668,7 +670,14 @@ export function createHeroModel(
       const cuff = new THREE.Mesh(new SmoothTorus(0.078, 0.011, 5, 10), robeTrimMat);
       cuff.rotation.x = Math.PI / 2;
       cuff.position.set(sx * 0.26, 0.35, 0.04);
-      body.add(sleeve, cuff);
+      if (sx > 0) {
+        // Keep the weapon-side sleeve with the arm as its pivot animates.
+        sleeve.position.sub(weaponPivot.position);
+        cuff.position.sub(weaponPivot.position);
+        weaponPivot.add(sleeve, cuff);
+      } else {
+        body.add(sleeve, cuff);
+      }
     }
 
     // Belt with arcane scroll pouch & mana vial
