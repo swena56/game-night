@@ -48,6 +48,9 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
+/** Hold a tile this long on the big map to open its route estimate and reminder instead of walking there. */
+export const LONG_PRESS_MS = 450;
+
 const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, onFollowRoute, onMapNote, size = 132, flame }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
@@ -56,6 +59,9 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
   const [destination, setDestination] = useState<{ x: number; y: number; depth: number } | null>(null);
   const [noteText, setNoteText] = useState('');
   const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
+  /** When the current press on the map began (0 = none), to tell a tap (walk) from a long press (notes). */
+  const pressRef = useRef(0);
+  const skipClickRef = useRef(false);
   // the expanded map fits the screen both ways (#2754: sized from the width only, a landscape phone pushed it, and
   // its close button, off the bottom)
   const renderSize = expanded
@@ -311,24 +317,48 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     ctx.strokeRect(hero.x * scale, hero.y * scale, scale, scale);
   }, [floor, hero.x, hero.y, allies, version, renderSize, expanded, mapZoom, flame]);
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  /** Tap = walk there (on the big map too, #2773); long press on the big map = route estimate + reminder form. */
+  const mapTap = (clientX: number, clientY: number, held: boolean) => {
     if (!onNavigate || !canvasRef.current) return;
     const cv = canvasRef.current;
     const rect = cv.getBoundingClientRect();
-    const cx = ((e.clientX - rect.left) / rect.width) * cv.width;
-    const cy = ((e.clientY - rect.top) / rect.height) * cv.height;
+    const cx = ((clientX - rect.left) / rect.width) * cv.width;
+    const cy = ((clientY - rect.top) / rect.height) * cv.height;
     const { k, ox, oy } = viewRef.current;
     const tx = Math.floor((cx - ox) / (k * 5));
     const ty = Math.floor((cy - oy) / (k * 5));
-    if (tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height) {
-      if (floor.tiles[ty * floor.width + tx]?.explored) {
-        if (expanded) {
-          setDestination({ x: tx, y: ty, depth: floor.depth });
-          setNoteText(floor.mapNotes?.find((n) => n.x === tx && n.y === ty)?.label ?? '');
-        }
-        else onNavigate(tx, ty);
-      }
+    if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return;
+    if (!floor.tiles[ty * floor.width + tx]?.explored) return;
+    if (expanded && held) {
+      setDestination({ x: tx, y: ty, depth: floor.depth });
+      setNoteText(floor.mapNotes?.find((n) => n.x === tx && n.y === ty)?.label ?? '');
+      return;
     }
+    if (expanded) {
+      const estimate = knownRouteEstimate(floor, hero, tx, ty);
+      setExpanded(false);
+      setDestination(null);
+      if (estimate && estimate.turns > 0 && onFollowRoute) onFollowRoute(estimate.path);
+      else onNavigate(tx, ty);
+      return;
+    }
+    onNavigate(tx, ty);
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    // a long press was already handled on pointer up (touch browsers often send no click after one)
+    if (skipClickRef.current) { skipClickRef.current = false; return; }
+    const held = pressRef.current > 0 && performance.now() - pressRef.current >= LONG_PRESS_MS;
+    pressRef.current = 0;
+    mapTap(e.clientX, e.clientY, held);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!expanded || pressRef.current <= 0 || performance.now() - pressRef.current < LONG_PRESS_MS) return;
+    pressRef.current = 0;
+    skipClickRef.current = true;
+    window.setTimeout(() => { skipClickRef.current = false; }, 400);
+    mapTap(e.clientX, e.clientY, true);
   };
 
   const tree = (
@@ -459,7 +489,10 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
-        title={expanded ? 'Select an explored tile to preview the route' : 'Click any explored tile on the minimap to auto-walk there'}
+        onPointerDown={() => { pressRef.current = performance.now(); }}
+        onPointerUp={handlePointerUp}
+        onContextMenu={expanded ? (ev) => ev.preventDefault() : undefined}
+        title={expanded ? 'Tap an explored tile to walk there; hold it to preview the route or add a reminder' : 'Click any explored tile on the minimap to auto-walk there'}
         style={{
           width: renderSize,
           height: renderSize,
@@ -474,7 +507,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
         return (
           <div aria-live="polite" style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>
             {estimate ? `${estimate.hazardous ? 'Known hazards on route · ' : ''}Known route: about ${estimate.turns} turn${estimate.turns === 1 ? '' : 's'}` : 'No known route to that tile.'}
-            {estimate && estimate.turns > 0 && <button type="button" className="spd-btn spd-btn-accent" style={{ marginLeft: 8 }} onClick={() => { if (onFollowRoute) onFollowRoute(estimate.path); else onNavigate?.(destination.x, destination.y); setExpanded(false); }}>Walk</button>}
+            <button type="button" className="spd-btn spd-btn-accent" style={{ marginLeft: 8 }} onClick={() => { if (estimate && estimate.turns > 0 && onFollowRoute) onFollowRoute(estimate.path); else onNavigate?.(destination.x, destination.y); setExpanded(false); setDestination(null); }}>Walk</button>
             {onMapNote && <form onSubmit={(event) => { event.preventDefault(); onMapNote(destination.x, destination.y, noteText); }} style={{ display: 'flex', gap: 4, marginTop: 5 }}>
               <input aria-label="Map reminder" placeholder="Add a reminder" maxLength={60} value={noteText} onChange={(event) => setNoteText(event.target.value)} style={{ minWidth: 0, flex: 1 }} />
               <button type="submit" className="spd-btn">Save note</button>
@@ -483,7 +516,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           </div>
         );
       })()}
-      {expanded && destination?.depth !== floor.depth && <div style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>Select an explored tile to preview the route.</div>}
+      {expanded && destination?.depth !== floor.depth && <div style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>Tap a tile to walk there. Hold it to preview the route{onMapNote ? ' or add a reminder' : ''}.</div>}
       {(showLegend || expanded) && (
         <div
           style={{

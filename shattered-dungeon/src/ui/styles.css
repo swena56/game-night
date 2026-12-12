@@ -1834,7 +1834,9 @@
 .spd-large-text .spd-qs-count,
 .spd-large-text .spd-tip-body { font-size: var(--spd-fs-xl); }
 
-/* the legend ? button gets a 44px hit area around its small face */
+/* the legend ? button gets a 44px hit area around its small face. The button itself must be the positioned box:
+   without it the ::after stretched over the whole minimap and ate every tap on the map (#2773) */
+.spd-mm-legend-btn { position: relative; }
 .spd-mm-legend-btn::after { content: ''; position: absolute; inset: -10px; }
 
 /* the map toggle exists only on small screens */
@@ -2110,6 +2112,8 @@ body.shattered-active #tipCard { display: none !important; }
 /* touch screens: the minimap legend "?" gets a full 44px tap target (#2586/#2587) */
 @media (pointer: coarse) {
   .spd-mm-legend-btn { width: 44px !important; height: 44px !important; line-height: 42px !important; top: 0 !important; right: 0 !important; font-size: var(--spd-fs-2xl) !important; }
+  /* already 44px: no extra hit area spilling onto the map below */
+  .spd-mm-legend-btn::after { inset: 0; }
 }
 
 /* Threat rating on the enemy card (#2589 item 9) */
