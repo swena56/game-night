@@ -134,7 +134,7 @@ import {
 } from './relicRush';
 import { DARK_SIGHT, darkBite, FLAME_HOLD, FLAME_MIN_RADIUS, inLight, newFlame, planLastFlame, warnTurns } from './lastFlame';
 import type { FlamePlan } from './lastFlame';
-import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView } from './compBotAI';
+import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView, visibleRivals } from './compBotAI';
 import type { Hero } from './types';
 
 const COOP_SAVE_VERSION = 1;
@@ -1027,8 +1027,14 @@ export class CoopEngine {
     if (free) this.executeFreeCommand(bot, free);
     const comp = decideCompetitive({ state: this.state, floor: this.getFloor(), hero: bot, rng: this.botRng(bot), reservedTiles });
     if (comp) return comp;
-    const view = compBotFallbackView(this.state, bot);
+    let view = compBotFallbackView(this.state, bot);
     const floorView = teamFloorView(this.state, this.getFloor(), teamOf(bot));
+    // A round started by someone else's sighting (a rival who sees us from the dark): with nothing in our own team's
+    // sight, carry on exploring instead of holding position. Phase 7 audit: one-sided sightings froze bot hunts.
+    if (view.turnMode === 'combat' && visibleRivals(this.state, bot).length === 0
+      && !floorView.enemies.some((e) => e.hp > 0 && !e.isAlly && floorView.tiles[e.y * floorView.width + e.x]?.visible)) {
+      view = { ...view, turnMode: 'exploration' };
+    }
     return evaluateBotDecision({ state: view, floor: floorView, hero: bot, reservedTiles, claimedTargets });
   }
 
@@ -2424,6 +2430,7 @@ export class CoopEngine {
         if (idx < 0) return 0;
         const [item] = hero.inventory.splice(idx, 1);
         floor.groundItems.push({ x: hero.x, y: hero.y, item });
+        hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
         return 1;
       }
 

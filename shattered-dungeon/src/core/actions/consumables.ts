@@ -127,7 +127,10 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
   const { hero, floor } = ctx;
   switch (item.templateId) {
     case 'scroll_upgrade': {
-      const target = ctx.findItem(targetItemId) ?? hero.equipment.weapon ?? hero.equipment.armor ?? hero.equipment.ring;
+      // gear and wands only (a potion or scroll target would soak up the upgrade for nothing)
+      const picked = ctx.findItem(targetItemId);
+      const upgradable = (it: Item | null | undefined) => Boolean(it && ['weapon', 'armor', 'ring', 'wand'].includes(it.category));
+      const target = (upgradable(picked) ? picked : null) ?? hero.equipment.weapon ?? hero.equipment.armor ?? hero.equipment.ring;
       if (!target) {
         ctx.log('The Scroll of Upgrade fades with no gear to empower.', 'info');
         break;

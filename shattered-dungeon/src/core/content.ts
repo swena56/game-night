@@ -1117,7 +1117,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 65,
     color: '#4ade80',
-    description: 'Upgrades a weapon, armor, or ring by +1, reducing its strength requirement and weakening curses.',
+    description: 'Upgrades a weapon, armor, ring, or wand by +1, reducing its strength requirement and lifting any curse.',
   },
   scroll_identify: {
     templateId: 'scroll_identify',

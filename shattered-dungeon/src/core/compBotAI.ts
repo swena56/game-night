@@ -332,6 +332,16 @@ export function decideCompetitive(ctx: CompBotCtx): BotDecision | null {
       const exitKnown = view.tiles[floor.exit.y * floor.width + floor.exit.x]?.explored && floor.tiles[floor.exit.y * floor.width + floor.exit.x]?.type === TileType.StairsDown;
       const toStairs = exitKnown ? stepToward(ctx, view, floor.exit.x, floor.exit.y, 'Break off for the stairs', 'competitive: hunt — the crown is below', 'explore') : null;
       if (toStairs) return toStairs;
+      // stairs not found yet: slip away from the rivals (with the team) rather than walk into them. Phase 7 audit:
+      // every bot hunt ended in a floor-1 brawl because an unexplored exit meant falling through to the duel logic.
+      const standingRivals = rivals.filter((r) => !r.downed);
+      const mates = state.heroOrder.map((id) => state.heroes[id]).filter((h) => h && h.id !== hero.id && !h.dead && !h.downed && teamOf(h) === team);
+      const away = bestStep(ctx, view, (x, y) => {
+        const dRival = Math.min(...standingRivals.map((r) => chebyshev(r.x, r.y, x, y)));
+        const dMate = mates.length ? Math.min(...mates.map((mt) => chebyshev(mt.x, mt.y, x, y))) : 0;
+        return dRival * 3 - dMate;
+      });
+      if (away) return moveDecision(hero, away.dx, away.dy, 'Slip away', 'competitive: hunt — no fight for the crown up here', 'retreat');
     }
   }
 

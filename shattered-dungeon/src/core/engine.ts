@@ -1847,6 +1847,7 @@ export class GameEngine {
     if (idx < 0) return false;
     const [item] = hero.inventory.splice(idx, 1);
     this.getFloor().groundItems.push({ x: hero.x, y: hero.y, item });
+    hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
     this.addLog(`Dropped ${this.getDisplayName(item)}.`, 'info');
     this.finishHeroAction(1);
     return true;
