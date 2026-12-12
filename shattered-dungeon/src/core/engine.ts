@@ -4,6 +4,7 @@ import { applyEdge, EDGE_BY_ID } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
+import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
@@ -127,8 +128,12 @@ export function migrateSaveState(raw: unknown): GameState {
   s.partialClues = s.partialClues && typeof s.partialClues === 'object' ? s.partialClues : {};
   migrateTalentIds(hero);
   normalizeWeaponCharges(hero);
-  // Gameplay depth phase 2: the torch replaces hunger (a fed hero starts with a full flame)
-  hero.torchFuel = torchFuel(hero);
+  // Gameplay depth phase 2: the torch replaced hunger (a fed hero starts with a full flame). Hunger came back as its
+  // own need later, so a pre-torch save turns its hunger into oil once and starts the new meter fed.
+  if (typeof hero.torchFuel !== 'number') {
+    hero.torchFuel = torchFuel(hero);
+    hero.hunger = 0;
+  }
   hero.torchStance = hero.torchStance ?? 'bright';
   // Originality pass (phase 4): old enemy and badge ids
   migrateFloorEnemyIds(floors);
@@ -2650,6 +2655,20 @@ export class GameEngine {
     return true;
   }
 
+  /** Hunger: render one food into lamp oil instead of eating it (core/hunger.ts). */
+  public renderFood(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const item = hero.inventory.find((i) => i.id === itemId);
+    if (!item || item.category !== 'food') return false;
+    this.consumeInventoryItem(itemId, 1);
+    hero.itemsUsed++;
+    renderFood(hero, item, (t, tone) => this.addLog(t, tone));
+    this.recomputeFOV();
+    this.finishHeroAction(RENDER_DELAY);
+    return true;
+  }
+
   public imbueStaff(wandId: string): boolean {
     if (!imbueStaff(this.state.hero, wandId, (t, tone) => this.addLog(t, tone))) return false;
     this.finishHeroAction(1);
@@ -3336,8 +3355,9 @@ export class GameEngine {
     h.hp = h.maxHp;
     h.shield = h.maxShield;
     h.torchFuel = TORCH_MAX;
+    h.hunger = 0;
     h.statuses = [];
-    this.addLog('[DEBUG] Restored HP, Shield, and torch oil.', 'system');
+    this.addLog('[DEBUG] Restored HP, Shield, torch oil and hunger.', 'system');
     this.events.emit({ type: 'state_updated' });
   }
 
@@ -4168,6 +4188,12 @@ export class GameEngine {
         this.addLog('Your torch gutters out. The cold dark gnaws at you.', 'danger');
       }
     }
+    // Hunger (core/hunger.ts): a slower second need that weakens but never kills
+    const hungerWarn = tickHunger(hero);
+    if (hungerWarn) {
+      const w = hungerWarningText(hungerWarn, 'You');
+      this.addLog(w.text, w.tone);
+    }
 
     const hasChalice = hero.inventory.some((i) => i.templateId === 'artifact_chalice');
     const regenRing = hero.equipment.ring?.templateId === 'ring_regeneration' ? hero.equipment.ring : null;
@@ -4184,8 +4210,8 @@ export class GameEngine {
         this.damageHero(1, 'the dark');
         if (this.state.status !== 'playing') return;
       }
-    } else if (hero.hp < hero.maxHp && this.state.turn % regenEvery === 0) {
-      // Natural regeneration when not starving (faster with Chalice or Ring of Regeneration!)
+    } else if (hero.hp < hero.maxHp && !hungerBlocksRegen(hero) && this.state.turn % regenEvery === 0) {
+      // Natural regeneration when the torch is lit and you are not hungry (faster with Chalice or Ring of Regeneration!)
       hero.hp = Math.min(hero.maxHp, hero.hp + 1);
     }
 
@@ -4250,7 +4276,7 @@ export class GameEngine {
 
     // Vanguard Aegis Sigil shield recharge
     if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
-      hero.shieldRegenAccum += 1;
+      hero.shieldRegenAccum += hungerRechargeMult(hero);
       if (hero.shieldRegenAccum >= sealRegenEveryFor(hero, 12, effectiveStance(hero) === 'bright')) {
         hero.shieldRegenAccum = 0;
         hero.shield = Math.min(hero.maxShield, hero.shield + 1);
@@ -4278,7 +4304,7 @@ export class GameEngine {
       }
     }
     if (hero.weaponCharges < hero.maxWeaponCharges) {
-      hero.weaponChargeAccum += 1;
+      hero.weaponChargeAccum += hungerRechargeMult(hero);
       const rate = hero.subclass === 'champion' ? 6 : hero.heroClass === 'duelist' ? 8 : 10;
       if (hero.weaponChargeAccum >= rate) {
         hero.weaponChargeAccum = 0;

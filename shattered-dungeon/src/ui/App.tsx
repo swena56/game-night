@@ -1,3 +1,4 @@
+import { HUNGER_LABEL, hungerStage } from '../core/hunger';
 import { effectiveStance, isGuttering, nextStance, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
 import { bossesFelledBy, nextUnlock, runEmbers } from '../core/hearth';
 import { hearthConfig, hearthPools } from './hearthUi';
@@ -2206,6 +2207,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const heroFuel = hero ? torchFuel(hero) : 0;
   const heroStance = hero ? effectiveStance(hero) : 'bright';
   const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
+  // Hunger sits beside the torch; the chip only shows once you are Peckish, so a fed hero's HUD stays as it was
+  const bellyStage = hero ? hungerStage(hero) : 'fed';
   const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
   const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
   const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
@@ -2882,6 +2885,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <span style={{ width: `${Math.max(0, Math.min(100, (heroFuel / TORCH_MAX) * 100))}%` }} />
                   </span>
                 </button>
+                {bellyStage !== 'fed' && (
+                  <span
+                    className={`spd-hunger-label spd-belly-chip spd-belly-${bellyStage}${bellyStage === 'starving' ? ' spd-hunger-pulse' : ''}`}
+                    role="status"
+                    title={
+                      bellyStage === 'peckish'
+                        ? 'Peckish: no effect yet. Eat when it is safe.'
+                        : bellyStage === 'hungry'
+                          ? 'Hungry: wounds no longer mend on their own. Eat something.'
+                          : 'Starving: blows land softer and charges come back slowly. Eat!'
+                    }
+                    aria-label={`${HUNGER_LABEL[bellyStage]}. Eat food to fill up.`}
+                  >
+                    <UiIcon name="food" size={13} /> {HUNGER_LABEL[bellyStage]}
+                  </span>
+                )}
               </div>
               <div className="spd-bar">
                 <div className="spd-bar-fill spd-bar-hp" style={{ width: `${Math.max(0, (hero.hp / hero.maxHp) * 100)}%` }} />

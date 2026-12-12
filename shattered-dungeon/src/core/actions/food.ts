@@ -2,6 +2,7 @@ import { talentRank } from '../content';
 import { hasRelic, relicHealMult } from '../relics';
 import { addFuel, OIL_FLASK } from '../light';
 import { foodTalents, oilTalents } from '../talentPaths';
+import { feed, foodFill } from '../hunger';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
@@ -23,10 +24,12 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
 
 /**
  * Apply one consumed food item and its class talent; the caller removes it and spends the returned time. Since the
- * torch replaced hunger (phase 2), food is healing and buffs: a ration mends over time, the rest keep their effects.
+ * torch arrived (phase 2), food is healing and buffs as well as filling you up (core/hunger.ts).
  */
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
   let delay = 2;
+  // Hunger: every food fills you (On a Diet halves it), even when Grave Salt stops it healing
+  const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
   dietMultiplier *= ft.healMult * relicHealMult(hero);
   // round 2: Grave Salt — food fills you but heals nothing
@@ -72,6 +75,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   else if (item.templateId === 'meat_pie') log('You feast on the Spiced Meat Pie — Well Fed (12 turns regen)!', 'positive');
   else if (item.templateId === 'honeyed_stew') log('The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
   else log(`You eat the ${item.name}. That tastes good!`, 'positive');
+  if (filled > 0) log(`🍞 That fills you up (−${Math.round(filled)} hunger).`, 'positive');
 
   // Hearty Meal, per class tooltip (phase 7 audit: warrior's 50% was 60%, rogue/huntress shared it, mage lost its HP)
   const hearty = talentRank(hero, 'hearty_meal');

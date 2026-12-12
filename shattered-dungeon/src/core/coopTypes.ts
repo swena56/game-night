@@ -90,6 +90,8 @@ export type PlayerCommand =
   | { type: 'sneak' }
   | { type: 'haggle' }
   | { type: 'imbue_staff'; itemId: string }
+  /** Hunger: render one food into lamp oil instead of eating it. */
+  | { type: 'render_food'; itemId: string }
   | { type: 'choose_boon'; boonId: string }
   /** Round 2: take a relic on offer after a boss ('' takes none); replaceId gives up a held one when full. */
   | { type: 'choose_relic'; relicId: string; replaceId?: string }

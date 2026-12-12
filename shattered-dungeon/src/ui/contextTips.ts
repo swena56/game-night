@@ -1,3 +1,4 @@
+import { hungerBlocksRegen } from '../core/hunger';
 import { TORCH_LOW, torchFuel } from '../core/light';
 import { TileType, type GameState } from '../core/types';
 
@@ -94,8 +95,14 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'hunger',
     title: 'Your torch is low',
-    body: 'Pour a flask of lamp oil from your bag, or bump a cold wall sconce to kindle the torch from it. Turning the torch Low (tap the torch chip or press T) halves the burn.',
+    body: 'Pour a flask of lamp oil from your bag, or bump a cold wall sconce to kindle the torch from it. Turning the torch Low (tap the torch chip or press T) halves the burn. No oil? Open a food in your bag and render it into oil.',
     when: (s) => torchFuel(s.hero) <= TORCH_LOW,
+  },
+  {
+    id: 'belly',
+    title: 'You are hungry',
+    body: 'While Hungry your wounds stop mending on their own; Starving also softens your blows and slows your charges. Hunger never kills. Eat food from your bag. Resting with the torch doused slows hunger down.',
+    when: (s) => hungerBlocksRegen(s.hero),
   },
   {
     id: 'alchemy_pot',
