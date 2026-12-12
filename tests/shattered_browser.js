@@ -129,6 +129,71 @@ function startStaticServer() {
       }
     }
 
+    if (await page.getByTestId('boon-draft').isVisible()) await page.getByRole('button', { name: 'No boon' }).click();
+    // Torch guidance must be available on touch as well as through the desktop hover tooltip.
+    for (const [width, height] of [[1280, 800], [390, 780]]) {
+      await page.setViewportSize({ width, height });
+      const chip = page.locator('.spd-torch-chip');
+      await chip.click(); // bright → low
+      await page.waitForSelector('.spd-toast');
+      assert.match(await page.locator('.spd-toast').innerText(), /notice you within/);
+      await chip.click(); // low → doused
+      await page.waitForFunction(() => document.querySelector('.spd-toast')?.textContent.includes('darkness alone'));
+      const box = await page.locator('.spd-toast').boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1 && box.y >= 0 && box.y + box.height <= height + 1,
+        `Torch guidance escapes ${width}x${height}: ${JSON.stringify(box)}`);
+      await spdShot(page, `torch-guidance-${width}x${height}`);
+      await chip.click(); // restore bright for the rest of the test
+    }
+
+    // The urgent enemy state remains visible on the compact phone card without expanding its details.
+    await page.evaluate(() => {
+      const eng = window.__spdDebug.engine();
+      const floor = eng.getFloor();
+      const enemy = floor.enemies[0];
+      if (!enemy) throw new Error('Expected an enemy for tactical card review');
+      const x = eng.state.hero.x + 1, y = eng.state.hero.y;
+      const cell = floor.tiles[y * floor.width + x];
+      window.__tacticalFixture = { enemy, saved: structuredClone(enemy), cell, visible: cell.visible, explored: cell.explored };
+      Object.assign(enemy, { x, y, aiState: 'hunting', alerted: true, recoveryTurns: 0, windup: { moveId: enemy.kind, fromX: x, fromY: y, tiles: [{ x: eng.state.hero.x, y: eng.state.hero.y }] } });
+      cell.visible = cell.explored = true;
+    });
+    for (const [width, height] of [[1280, 800], [390, 780]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => {
+        const { enemy } = window.__tacticalFixture;
+        enemy.recoveryTurns = 0;
+        enemy.windup = { moveId: enemy.kind, fromX: enemy.x, fromY: enemy.y, tiles: [] };
+        window.__spdDebug.renderer().callbacks.onTileHover(enemy.x, enemy.y);
+      });
+      await page.getByText('Wind-up', { exact: true }).waitFor();
+      await page.locator('.spd-torch-chip').click();
+      await page.waitForFunction(() => document.querySelector('.spd-toast')?.textContent.includes('notice you within'));
+      const positions = await page.evaluate(() => ({ card: document.querySelector('.spd-enemy-card').getBoundingClientRect().toJSON(), toast: document.querySelector('.spd-toast').getBoundingClientRect().toJSON() }));
+      assert.ok(positions.toast.top >= positions.card.bottom || positions.toast.bottom <= positions.card.top,
+        `Torch guidance overlaps enemy card: ${JSON.stringify(positions)}`);
+      await spdShot(page, `enemy-windup-${width}x${height}`);
+      await page.evaluate(() => {
+        const { enemy } = window.__tacticalFixture;
+        enemy.windup = undefined;
+        enemy.recoveryTurns = 1;
+        window.__spdDebug.renderer().callbacks.onTileHover(enemy.x, enemy.y);
+      });
+      await page.getByText('Recovering', { exact: true }).waitFor();
+      const card = await page.locator('.spd-enemy-card').boundingBox();
+      assert.ok(card && card.x >= 0 && card.x + card.width <= width + 1 && card.y >= 0 && card.y + card.height <= height + 1,
+        `Enemy card escapes ${width}x${height}: ${JSON.stringify(card)}`);
+    }
+    await page.evaluate(() => {
+      const { enemy, saved, cell, visible, explored } = window.__tacticalFixture;
+      Object.assign(enemy, saved);
+      cell.visible = visible; cell.explored = explored;
+      window.__spdDebug.renderer().callbacks.onTileHover(-1, -1);
+      delete window.__tacticalFixture;
+    });
+    // Return to bright after the two stance changes made while reviewing the cards.
+    await page.locator('.spd-torch-chip').click();
+
     // Fill the backpack so each viewport has to expose a scrollable inventory, not just the starting items.
     await page.evaluate(() => {
       const engine = window.__spdDebug.engine();

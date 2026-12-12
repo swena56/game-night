@@ -1,5 +1,16 @@
 # Torchworn balance report (polish plan phase 6)
 
+## Tactical update: paired Rogue policy comparison
+
+Ten full-length normal runs per class, seeds `BAL-normal-<class>-0…9`, base unlocks. The `rogue` policy changes only the Rogue: it uses weapon arts and briefly douses the torch for an adjacent, unaware foe outside sconce light. The `careful` baseline already uses the cloak. These two changes were measured together, so the comparison does not isolate either one's contribution.
+
+| Policy | Warrior | Mage | Rogue | Huntress | Duelist | Cleric |
+|---|---:|---:|---:|---:|---:|---:|
+| careful | 3/10 | 4/10 | 0/10 | 3/10 | 5/10 | 6/10 |
+| rogue | 3/10 | 4/10 | 6/10 | 3/10 | 5/10 | 6/10 |
+
+The small sample suggests that available tools and bot behavior matter substantially; it does not establish player win rates or justify a class buff on its own. The bot still does not plan routes around light or set up ambushes. Reproduce with `npm run balance -- --runs 10 --difficulty normal --policy careful --out /tmp/torchworn-careful.json` and the same command with `--policy rogue` and a different output path.
+
 ## 2026-12-12: gameplay depth round 2 (foe moves, boss scripts, relics and edges, the Hearth)
 
 Careful bot, normal, full-length runs, seeds `BAL-normal-<class>-0…19` (20 per class, 120 per row). Ten-run rows

@@ -98,6 +98,38 @@ describe('foe move table', () => {
 });
 
 describe('wind-ups', () => {
+  it('counts only resolved marked attacks the hero escaped, and preserves the count on save', () => {
+    const { eng, floor, hero, cx, cy } = arena();
+    const b = foe('brute', 'b', cx + 1, cy, hero);
+    floor.enemies.push(b);
+    const rng = new SeededRNG(11);
+    const { cb } = recorder();
+    expect(untilWindup(b, floor, hero, rng, cb, eng.events)).toBe(true);
+    expect(b.windup?.threatenedHeroIds).toContain(hero.id);
+    hero.x = cx - 1;
+    runEnemyTurn(b, floor, hero, rng, eng.events, cb, {});
+    expect(eng.state.runStats?.telegraphsEvaded).toBe(1);
+    const loaded = new GameEngine(eng.state.config, eng.state);
+    expect(loaded.state.runStats?.telegraphsEvaded).toBe(1);
+
+    // An old save with an in-flight wind-up has no original target data and cannot claim an avoidance.
+    b.windup = { moveId: 'brute', tiles: [{ x: cx, y: cy }], fromX: b.x, fromY: b.y };
+    b.recoveryTurns = 0;
+    runEnemyTurn(b, floor, hero, rng, eng.events, cb, {});
+    expect(eng.state.runStats?.telegraphsEvaded).toBe(1);
+  });
+
+  it('does not count a marked attack that catches the hero', () => {
+    const { eng, floor, hero, cx, cy } = arena();
+    const b = foe('brute', 'b', cx + 1, cy, hero);
+    floor.enemies.push(b);
+    const rng = new SeededRNG(7);
+    const { cb } = recorder();
+    expect(untilWindup(b, floor, hero, rng, cb, eng.events)).toBe(true);
+    runEnemyTurn(b, floor, hero, rng, eng.events, cb, {});
+    expect(eng.state.runStats?.telegraphsEvaded ?? 0).toBe(0);
+  });
+
   it('marks its tiles, shows a windup intent and the same tiles as telegraphs, then hits only on those tiles', () => {
     const { floor, hero, cx, cy } = arena();
     const b = foe('brute', 'b', cx + 1, cy, hero);

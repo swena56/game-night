@@ -30,6 +30,8 @@ describe('persistent status marks', () => {
     expect(root.children).toHaveLength(1);
     const mark = root.children[0] as THREE.Mesh;
     expect(mark.visible).toBe(true);
+    const positions = mark.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) expect(positions.getY(i)).toBeGreaterThan(0.5);
     updateStatusMarks(root, statuses('burning'));
     expect(root.children[0]).toBe(mark);
     updateStatusMarks(root, [{ kind: 'burning', duration: 0, power: 1 }]);

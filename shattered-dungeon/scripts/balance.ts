@@ -13,7 +13,8 @@ const arg = (name: string, def: string) => {
 };
 const runs = Number(arg('runs', '80'));
 const out = arg('out', 'balance-report.json');
-const policy = arg('policy', 'careful') as 'careful' | 'strong';
+const policy = arg('policy', 'careful') as 'careful' | 'strong' | 'rogue';
+if (!['careful', 'strong', 'rogue'].includes(policy)) throw new Error('--policy must be careful, strong, or rogue');
 const ascension = Number(arg('ascension', '0'));
 const difficulty = arg('difficulty', 'all');
 const maxDepth = Number(arg('floors', '25'));

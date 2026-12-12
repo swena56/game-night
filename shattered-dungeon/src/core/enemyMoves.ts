@@ -196,6 +196,21 @@ export function targets(ctx: MoveCtx): Target[] {
   return out;
 }
 
+/** Remember who was actually on a marked tile, rather than crediting every empty attack as a dodge. */
+export function threatenedHeroes(ctx: MoveCtx, tiles: { x: number; y: number }[]): string[] {
+  return targets(ctx).filter(({ hero }) => hero.hp > 0 && !isOut(hero) && onTiles(tiles, hero.x, hero.y)).map(({ hero }) => hero.id);
+}
+
+/** Credit only a living, originally threatened hero who is off all marked tiles when the attack resolves. */
+export function recordEvadedTelegraph(ctx: MoveCtx, windup: NonNullable<Enemy['windup']>): void {
+  const threatened = new Set(windup.threatenedHeroIds ?? []);
+  for (const { hero } of targets(ctx)) {
+    if (threatened.has(hero.id) && hero.hp > 0 && !isOut(hero) && !onTiles(windup.tiles, hero.x, hero.y)) {
+      ctx.events.emit({ type: 'telegraph_evaded', heroId: hero.id, enemyId: ctx.enemy.id });
+    }
+  }
+}
+
 export function anyHeroAt(ctx: MoveCtx, x: number, y: number): boolean {
   return targets(ctx).some((t) => t.hero.x === x && t.hero.y === y);
 }
@@ -262,7 +277,7 @@ export interface MoveResult {
 }
 
 function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: number }[], msg: string): MoveResult {
-  ctx.enemy.windup = { moveId: ctx.enemy.kind, tiles, fromX: ctx.enemy.x, fromY: ctx.enemy.y };
+  ctx.enemy.windup = { moveId: ctx.enemy.kind, tiles, fromX: ctx.enemy.x, fromY: ctx.enemy.y, threatenedHeroIds: threatenedHeroes(ctx, tiles) };
   ctx.enemy.moveCooldown = info.cooldown ?? 5;
   ctx.events.emit({ type: 'boss_telegraph', enemyId: ctx.enemy.id, x: ctx.enemy.x, y: ctx.enemy.y, stage: 1, label: info.name });
   ctx.cb.addLog(`${info.icon} ${msg}`, 'danger');
@@ -279,6 +294,7 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   const w = enemy.windup!;
   enemy.windup = undefined;
   const tiles = w.tiles;
+  recordEvadedTelegraph(ctx, w);
   const hit = targets(ctx).filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero));
   const info = foeMoveInfo(enemy.kind);
   const name = info?.name ?? 'attack';

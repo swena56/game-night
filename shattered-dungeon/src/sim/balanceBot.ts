@@ -17,6 +17,7 @@ import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
 import { botEdgePick } from '../core/loot';
+import { isLit } from '../core/actions/delve';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -48,7 +49,7 @@ export interface BotOptions {
    * to full (it drinks healing at 35% like the careful bot: drinking at 50% ran it dry by region 5, 1 win in 60), opens fights at range with wands/throws/seeds, steps out of gas, wears rings, so the late
    * floors and bosses get measured too.
    */
-  policy?: 'careful' | 'strong';
+  policy?: 'careful' | 'strong' | 'rogue';
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
   /** Called before every bot decision (QA invariant sweeps). */
@@ -192,6 +193,15 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
 
+    // A separate experimental policy leaves the historical careful baseline intact. Douse only for an
+    // immediately available surprise, then restore sight; darkness alone does not make an alerted foe unaware.
+    if (opts.policy === 'rogue' && hero.heroClass === 'rogue' && torchFuel(hero) > 0) {
+      const ambush = near && chebyshev(hero.x, hero.y, near.x, near.y) <= 1 &&
+        (near.aiState === 'sleeping' || !near.alerted) && !isLit(floor, hero.x, hero.y);
+      const stance = ambush ? 'doused' : 'bright';
+      if ((hero.torchStance ?? 'bright') !== stance && eng.setTorchStance(stance)) bump(used, `torch_${stance}`);
+    }
+
     // 0. step out of gas or fire: walk to clean air, else to the clearest neighbour
     if (eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
     const hereT = getTile(floor, hero.x, hero.y);
@@ -323,7 +333,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       // for that class; the strong policy uses every class's art. Measured 2026-12-12: arts for every class take the
       // careful bot from ~25% to ~53% wins (docs/balance-report.md).
       if (
-        (strong || hero.heroClass === 'duelist') &&
+        (strong || hero.heroClass === 'duelist' || (opts.policy === 'rogue' && hero.heroClass === 'rogue')) &&
         hero.weaponCharges > 0 && near.aiState === 'hunting' && dist <= eng.getWeaponArtInfo().range && eng.useWeaponArt(near.x, near.y)
       ) {
         bump(used, 'weapon_art');
@@ -550,7 +560,7 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
 
 export interface BalanceReport {
   generatedAt: string;
-  policy: 'careful' | 'strong';
+  policy: 'careful' | 'strong' | 'rogue';
   runsPerCell: number;
   maxDepth: number;
   seconds: number;

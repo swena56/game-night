@@ -30,6 +30,17 @@ describe('shared cosmetic effects', () => {
     expect(pool.points.geometry.getAttribute('shape').getX(EFFECTS.frost.layers[0].count)).toBe(2);
     pool.dispose();
   });
+  it('emits different silhouettes for stone, wood and crystal impacts', () => {
+    const pool = new ParticlePool(64, 0);
+    const shape = pool.points.geometry.getAttribute('shape');
+    let offset = 0;
+    for (const [effect, code] of [['stoneImpact', 4], ['woodImpact', 5], ['crystalImpact', 1]] as const) {
+      emitEffect(pool, effect, { x: 0, z: 0, random: seededRandom(9) });
+      expect(shape.getX(offset)).toBe(code);
+      offset += EFFECTS[effect].layers[0].count;
+    }
+    pool.dispose();
+  });
   it('expands and fades translucent smoke before cleanup', () => {
     const pool = new ParticlePool(16, 0);
     pool.emit(0, 0, 0, 0, 0, 0, 0x777777, 1, 1, 0, { opacity: 0.4, turbulence: 0.1, sizeCurve: 'expand' });

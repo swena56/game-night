@@ -1,4 +1,5 @@
-import { effectiveStance, isGuttering, nextStance, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
+import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
+import { isLit } from '../core/actions/delve';
 import { bossesFelledBy, nextUnlock, runEmbers } from '../core/hearth';
 import { hearthConfig, hearthPools } from './hearthUi';
 import { EDGE_BY_ID } from '../core/loot';
@@ -14,6 +15,7 @@ import { flyToBag } from './pickupFly';
 import { copySeed } from './copySeed';
 import { colorVisionFilterId, feColorMatrixValues } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
+import { RulesReference } from './RulesReference';
 import { isDebugHost } from './debugHost';
 import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } from './TestMapPanel';
 import { actionForKey, moveForKey } from './keymap';
@@ -35,6 +37,7 @@ import type {
 import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
 import { formatClientLine, formatServerLine, gameNightProbe, type ServerStatsLite } from './perfProbe';
 import { getTile } from '../core/fov';
+import { setFloorMapNote } from '../core/exploration';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { hasStatus, STATUS_META } from '../core/status';
@@ -181,7 +184,7 @@ export interface ShatteredAppProps {
   onOpenRoomResults?: () => void;
 }
 
-type ActiveModal = 'pause' | 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'coop' | 'trade';
+type ActiveModal = 'pause' | 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -345,7 +348,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
   const [regionBanner, setRegionBanner] = useState<{ title: string; subtitle: string } | null>(null);
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
-  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger' } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
   const [runEmbersEarned, setRunEmbersEarned] = useState<number | null>(null);
@@ -682,8 +685,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!eng) return;
     const cs = coopStateRef.current;
     const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : eng.state.hero;
+    if (!me) return;
     const next = nextStance(me?.torchStance ?? 'bright');
-    void dispatchCoopOrLocal({ type: 'torch_stance', stance: next }, () => eng.setTorchStance(next));
+    const floor = cs?.floors[cs.currentDepth] ?? eng.getFloor();
+    const lit = isLit(floor, me.x, me.y);
+    const range = noticeRange({ ...me, torchStance: next }, lit, false);
+    const text = `${lit ? 'Firelight reveals you. ' : ''}Most foes notice you within ${range} tiles and line of sight.${next === 'doused' ? ' Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.' : ''}`;
+    void dispatchCoopOrLocal({ type: 'torch_stance', stance: next }, () => eng.setTorchStance(next)).then((result) => {
+      if (!result.ok) return;
+      setToastMsg({ text, tone: 'warn', kind: 'torch' });
+      window.setTimeout(() => setToastMsg((cur) => cur?.text === text ? null : cur), 4500);
+    });
   }, [dispatchCoopOrLocal]);
 
   /** Co-op rest: wait turn by turn until healed, guttering, hurt, or a foe shows up (polish plan phase 5). */
@@ -1439,7 +1451,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const floorNow = eng.getFloor();
       const sconce = floorNow.sconces?.find((s) => !s.lit && s.x === tx && s.y === ty);
       const ex = floorNow.explorer && floorNow.explorer.state === 'waiting' && floorNow.explorer.x === tx && floorNow.explorer.y === ty;
-      if (sconce || ex) {
+      const shelf = getTile(floorNow, tx, ty)?.type === TileType.Bookshelf;
+      if (sconce || ex || shelf) {
         const bump = () => {
           const h = engineRef.current?.state.hero;
           if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
@@ -1454,7 +1467,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const hero = eng.state.hero;
         const stands = sconce
           ? [{ x: sconce.fx, y: sconce.fy }]
-          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => p.x !== tx || p.y !== ty);
+          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && (!shelf || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
         if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
           bump();
           return;
@@ -1875,12 +1888,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         : runStatus === 'dead'
           ? 1600
           : 450;
-    const id = window.setTimeout(() => setShowEndModal(true), delayMs);
+    const showSummary = () => {
+      window.clearTimeout(id);
+      window.removeEventListener('keydown', onSkip);
+      setShowEndModal(true);
+    };
     const onSkip = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
-        setShowEndModal(true);
+        showSummary();
       }
     };
+    const id = window.setTimeout(showSummary, delayMs);
     window.addEventListener('keydown', onSkip);
     return () => {
       window.clearTimeout(id);
@@ -2205,6 +2223,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
   const heroFuel = hero ? torchFuel(hero) : 0;
   const heroStance = hero ? effectiveStance(hero) : 'bright';
+  const torchTactics = hero && floor ? `${isLit(floor, hero.x, hero.y) ? 'Firelight reveals you as if your torch were bright. ' : ''}Most foes notice you within ${noticeRange(hero, isLit(floor, hero.x, hero.y), false)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : '';
   const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
   const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
@@ -2437,7 +2456,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <PartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
       )}
       {toastMsg && state?.status === 'playing' && (
-        <div className={`spd-toast spd-toast-${toastMsg.tone}`}>
+        <div className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
           {toastMsg.text}
         </div>
       )}
@@ -2540,7 +2559,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       </div>
                       <span className="spd-enemy-hp-text">{hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp}</span>
                     </div>
-                    {hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0 ? (
+                    {hoverInfo.enemyTactical ? (
+                      <span className="spd-ai-pill spd-ai-charging" title={hoverInfo.enemyIntent} aria-label={hoverInfo.enemyIntent}>{hoverInfo.enemyTactical === 'windup' ? 'Wind-up' : 'Recovering'}</span>
+                    ) : hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0 ? (
                       <span className="spd-ai-pill spd-ai-charging"><UiIcon name="warning" size={12} /></span>
                     ) : hoverInfo.willSurprise ? (
                       <span className="spd-ai-pill spd-ai-surprise" title="Surprise Attack Guaranteed"><UiIcon name="bolt" size={12} /></span>
@@ -2571,7 +2592,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   </>
                 ) : (
                   <span className={`spd-ai-pill spd-ai-${(hoverInfo.enemyState || 'wandering').toLowerCase().replace(/[^a-z]/g, '')}`}>
-                    {hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
+                    {hoverInfo.enemyTactical === 'windup' ? 'Wind-up' : hoverInfo.enemyTactical === 'recover' ? 'Recovering' : hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
                       ? <><UiIcon name="warning" size={12} /> CHARGING</>
                       : hoverInfo.enemyState === 'sleeping'
                         ? 'Sleeping'
@@ -2755,7 +2776,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           state={coopState}
           myId={coopClientRef.current.playerId}
           onClose={() => setMatchResultsClosed(true)}
-          onRoomResults={gnRoom?.phase === 'over' ? onOpenRoomResults : undefined}
+          onRoomResults={gnRoom?.phase === 'over' && onOpenRoomResults ? () => {
+            setMatchResultsClosed(true);
+            onOpenRoomResults();
+          } : undefined}
           next={(() => {
             const client = coopClientRef.current!;
             if (autoCoop) {
@@ -2874,8 +2898,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   className={`spd-hunger-label spd-torch-chip spd-torch-${heroStance}${heroFuel <= TORCH_LOW ? ' spd-hunger-pulse' : ''}`}
                   style={{ color: heroFuel <= 0 ? '#f87171' : heroFuel <= TORCH_LOW ? '#facc15' : heroStance === 'doused' ? '#a5b4fc' : '#fdba74' }}
                   onClick={cycleTorch}
-                  title={`Torch: ${STANCE_LABEL[heroStance]} — ${Math.round(heroFuel)}/${TORCH_MAX} oil. Tap (or T) to cycle bright → low → doused.`}
-                  aria-label={`Torch ${heroFuel <= 0 ? 'guttered out' : STANCE_LABEL[heroStance]}, ${Math.round((heroFuel / TORCH_MAX) * 100)} percent oil. Tap to change.`}
+                  title={`Torch: ${STANCE_LABEL[heroStance]} — ${Math.round(heroFuel)}/${TORCH_MAX} oil. ${torchTactics} Tap (or T) to cycle bright → low → doused.`}
+                  aria-label={`Torch ${heroFuel <= 0 ? 'guttered out' : STANCE_LABEL[heroStance]}, ${Math.round((heroFuel / TORCH_MAX) * 100)} percent oil. ${torchTactics} Tap to change.`}
                 >
                   <UiIcon name="torch" size={14} /> {hungerLabel}
                   <span className="spd-torch-meter" aria-hidden="true">
@@ -3077,8 +3101,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     ? { dark: coopState.match.flameView?.dark ?? [], warn: coopState.match.flameView?.warn ?? [], hearth: { x: coopState.match.flame.hx, y: coopState.match.flame.hy } }
                     : undefined
                 }
-                version={`${coopState?.match?.flame ? `${coopState.match.flame.step}/${coopState.match.flame.next}/${coopState.match.flameView?.dark.length}:` : ''}${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}`}
+                version={`${coopState?.match?.flame ? `${coopState.match.flame.step}/${coopState.match.flame.next}/${coopState.match.flameView?.dark.length}:` : ''}${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}:${JSON.stringify(floor.mapNotes ?? [])}`}
                 onNavigate={(tx, ty) => handleTileClickRef.current(tx, ty)}
+                onMapNote={coopState?.match ? undefined : (x, y, label) => { void dispatchCoopOrLocal({ type: 'map_note', x, y, label }, () => { if (setFloorMapNote(eng.getFloor(), x, y, label)) forceRefresh(); }); }}
+                onFollowRoute={(path) => {
+                  const current = engineRef.current?.state.hero;
+                  const first = path[0];
+                  if (!current || !first || Math.max(Math.abs(first.x - current.x), Math.abs(first.y - current.y)) !== 1) return;
+                  startAutoWalkRef.current(path);
+                }}
               />
             </div>
             <div className="spd-cam-bar">
@@ -3224,8 +3255,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {eng.isNearQuestNpc() && (
-                <button className="spd-btn spd-btn-accent" onClick={() => setModal('quest')}>
-                  <UiIcon name="chat" size={14} /> Talk to {floor?.questNpc?.npcName ?? 'NPC'}
+                <button className="spd-btn spd-btn-accent spd-quest-talk" title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
+                  <UiIcon name="chat" size={14} /> <span>Talk to {floor?.questNpc?.npcName ?? 'NPC'}</span>
                 </button>
               )}
               {staff && (
@@ -3685,6 +3716,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               className="spd-btn"
               style={{ justifyContent: 'center', height: 36, padding: 0 }}
               onClick={() => {
+                stopAutoWalk();
                 dispatchCoopOrLocal(
                   { type: 'move', dx: dx as number, dy: dy as number },
                   () => eng.moveOrAct(dx as number, dy as number)
@@ -3997,6 +4029,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {modal === 'shortcuts' && (
         <ShortcutsModal bindings={prefs.keyBindings} onClose={() => setModal('none')} />
       )}
+      {modal === 'rules' && <RulesReference onClose={() => setModal('pause')} />}
       {modal === 'pause' && (
         <div className="spd-modal-backdrop" onClick={() => setModal('none')} data-testid="pause-menu">
           <div className="spd-modal spd-pause" onClick={(e) => e.stopPropagation()}>
@@ -4018,6 +4051,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </button>
               <button className="spd-btn" onClick={() => setModal('shortcuts')}>
                 Controls &amp; shortcuts
+              </button>
+              <button className="spd-btn" onClick={() => setModal('rules')}>
+                Rules reference
               </button>
               <button className="spd-btn" onClick={() => setModal('journal')}>
                 <UiIcon name="journal" /> Journal &amp; bestiary
@@ -4297,9 +4333,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {(() => {
               const hits = damageBreakdown(state);
               const floors = floorTimeline(state);
-              if (!hits.length && floors.length < 2) return null;
+              const tactics = state.runStats?.tacticalHits;
+              const evaded = state.runStats?.telegraphsEvaded ?? 0;
+              if (!hits.length && floors.length < 2 && !tactics && !evaded) return null;
               return (
                 <div className="spd-summary-extra">
+                  {evaded > 0 && <div className="spd-summary-section"><h3>Attacks avoided</h3><p>{evaded} marked {evaded === 1 ? 'attack' : 'attacks'} escaped</p></div>}
+                  {tactics && <div className="spd-summary-section"><h3>Tactical hits</h3><p>{tactics.flanks} flanks · {tactics.openings} openings · {tactics.counters} recovery counters</p></div>}
                   {hits.length > 0 && (
                     <div className="spd-summary-section">
                       <h3>Damage taken · {state.hero.damageTaken}</h3>

@@ -87,6 +87,7 @@ export type PlayerCommand =
   | { type: 'kick'; tx: number; ty: number }
   | { type: 'use_shrine'; shrineId: string }
   | { type: 'close_door' }
+  | { type: 'map_note'; x: number; y: number; label: string }
   | { type: 'sneak' }
   | { type: 'haggle' }
   | { type: 'imbue_staff'; itemId: string }

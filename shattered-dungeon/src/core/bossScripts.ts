@@ -26,9 +26,11 @@ import {
   occupiedByFoe,
   anyHeroAt,
   ringTiles,
+  recordEvadedTelegraph,
   standable,
   strike,
   targets,
+  threatenedHeroes,
   type MoveCtx,
   type Target,
 } from './enemyMoves';
@@ -585,6 +587,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
       c.cb.addLog(`💥 You broke ${e.name}'s ${move?.name ?? 'attack'}! It reels for 2 turns.`, 'positive');
       return { timeSpent: 1 };
     }
+    recordEvadedTelegraph(c, w);
     const hit = targets(c).filter((t) => onTiles(w.tiles, t.hero.x, t.hero.y));
     move?.land?.(c, w.tiles, hit);
     if (!hit.length) e.recoveryTurns = Math.max(e.recoveryTurns ?? 0, 1);
@@ -615,7 +618,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
     if (!targets(c).some((t) => onTiles(tiles, t.hero.x, t.hero.y))) continue;
     e.bossMoveIdx = i + 1;
     e.moveCooldown = script.cooldown[phase - 1];
-    e.windup = { moveId: move.id, tiles, fromX: e.x, fromY: e.y, name: move.name, icon: move.icon, hpAt: e.hp };
+    e.windup = { moveId: move.id, tiles, fromX: e.x, fromY: e.y, name: move.name, icon: move.icon, hpAt: e.hp, threatenedHeroIds: threatenedHeroes(c, tiles) };
     c.events.emit({ type: 'boss_telegraph', enemyId: e.id, x: e.x, y: e.y, stage: 1, label: move.name });
     c.cb.addLog(`${move.icon} ${e.name} winds up ${move.name}! Get off the marked tiles, or hit it hard to break it.`, 'boss');
     return { timeSpent: 1 };

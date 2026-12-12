@@ -948,7 +948,7 @@ export function createHeroModel(
 
   const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.y = 0.045;
+  statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
   statusRing.visible = false;
   root.add(statusRing);
   mergeStaticParts(body, [legL, legR, weaponPivot, shieldPivot]);
@@ -1603,7 +1603,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
   const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.y = 0.045;
+  statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
   statusRing.visible = false;
   root.add(statusRing);
 
@@ -2140,26 +2140,13 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
 
   if (opened) {
     lidPivot.rotation.x = -1.25;
-    // Dark interior + glittering gold coin & gem pile
+    // Chest contents are dropped onto the floor when opened, leaving it empty.
     const interior = new THREE.Mesh(
       new BevelBox(0.54, 0.04, 0.34),
       new THREE.MeshBasicMaterial({ color: 0x140d08 })
     );
     interior.position.set(0, 0.295, 0);
-    const coinMound = new THREE.Mesh(new SmoothSphere(0.18, 8, 6), gold);
-    coinMound.scale.set(1.3, 0.45, 0.85);
-    coinMound.position.set(0, 0.3, 0);
-    const ruby = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.055, 0),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.7 })
-    );
-    ruby.position.set(-0.11, 0.35, 0.04);
-    const emerald = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.05, 0),
-      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.7 })
-    );
-    emerald.position.set(0.12, 0.34, -0.02);
-    g.add(interior, coinMound, ruby, emerald);
+    g.add(interior);
   } else if (isMimic) {
     // Subtle tell for observant players (#2554): slightly ajar lid + tiny ivory teeth along the seam + breathing!
     lidPivot.rotation.x = -0.14;

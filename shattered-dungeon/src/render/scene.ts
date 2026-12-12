@@ -37,6 +37,7 @@ import {
   deathDuration,
   deathPose,
   deathStyle,
+  downedIdlePose,
   enemyMove,
   gaitAmount,
   heroMove,
@@ -45,6 +46,7 @@ import {
   statusLabel,
   stepMotion,
   turnToward,
+  walkingLegPose,
   type AttackMove,
   type BodyMaterial,
   type DeathStyle,
@@ -1123,6 +1125,7 @@ export class DungeonRenderer {
           pos.targetZ = ally.y;
         }
       }
+      vis.root.userData.downed = Boolean(ally.downed);
       vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
       updateStatusMarks(vis.root, ally.downed ? [] : ally.statuses);
       if (vis.statusRing) {
@@ -2260,7 +2263,10 @@ export class DungeonRenderer {
       const n = Math.round(look.count * (outcome === 'crit' ? 1.6 : 1));
       if (look.shape === 'spark') this.spray(cx, 0.55, cz, ux, uz, look.color, n, 2.4, 0.9, 9, 0.05, 0.3);
       else if (look.shape === 'wisp') this.wisps(ev.x, ev.y, look.color, n, 1.2);
-      else emitEffect(this.pool, 'impact', { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
+      else {
+        const effect = look.surface === 'stone' ? 'stoneImpact' : look.surface === 'wood' ? 'woodImpact' : look.surface === 'crystal' ? 'crystalImpact' : 'impact';
+        emitEffect(this.pool, effect, { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
+      }
       if (look.shape === 'blood' || look.shape === 'splash') this.spawnFloorSplat(ev.x + ux * 0.25, ev.y + uz * 0.25, look.shape === 'splash' ? 0x3f5f2a : localDef ? 0x7a1616 : 0x5f1414);
       if (outcome === 'crit') {
         emitEffect(this.pool, 'critical', { x: cx, y: 0.1, z: cz, dx: ux, dz: uz, intensity: 0.4 });
@@ -5137,9 +5143,9 @@ export class DungeonRenderer {
 
       // Articulated legs: one swing per tile walked, settling to stand as the actor brakes
       if (vis.leftLeg && vis.rightLeg) {
-        const swing = Math.sin(stride) * 0.5 * gait;
-        vis.leftLeg.rotation.x = pose ? pose.stance : swing;
-        vis.rightLeg.rotation.x = pose ? -pose.stance : -swing;
+        const legs = walkingLegPose(stride, gait, waterCell?.type === TileType.Water, this.reduceMotion);
+        vis.leftLeg.rotation.x = pose ? pose.stance : legs.left;
+        vis.rightLeg.rotation.x = pose ? -pose.stance : legs.right;
       }
 
       // Weapon: the move's pose while attacking; otherwise it swings a little with the walk and sways at rest
@@ -5299,6 +5305,11 @@ export class DungeonRenderer {
 
     for (const [id, vis] of this.allyVisuals.entries()) {
       updateActor(id, vis);
+      if (vis.root.userData.downed) {
+        const downed = downedIdlePose(this.elapsed, vis.breath ?? 0, this.reduceMotion);
+        vis.body.rotation.z = downed.roll;
+        vis.body.scale.set(vis.baseScale * (1 - downed.breath * 0.4), vis.baseScale * (1 + downed.breath), vis.baseScale * (1 - downed.breath * 0.4));
+      }
     }
     const nowMs = performance.now();
     for (const [id, vis] of this.enemyVisuals.entries()) {
@@ -5929,6 +5940,8 @@ function tallHeight(floor: DungeonFloor, x: number, y: number): number {
       return 1.6;
     case TileType.AlchemyPot:
       return 1.0;
+    case TileType.Bookshelf:
+      return 1.4;
     default:
       break;
   }

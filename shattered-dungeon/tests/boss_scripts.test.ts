@@ -92,6 +92,31 @@ describe('boss phases', () => {
 });
 
 describe('rotations', () => {
+  it('credits an escaped boss wind-up, but not one broken before it lands', () => {
+    const { floor, boss } = bossFloor('ironclad_colossus');
+    const hero = heroStub();
+    placeHeroNear(floor, boss, hero, 1);
+    boss.aiState = 'hunting';
+    const { cb } = recorder();
+    const c = ctx(floor, boss, hero, cb);
+    let evaded = 0;
+    c.events.subscribe((ev) => { if (ev.type === 'telegraph_evaded' && ev.heroId === hero.id) evaded++; });
+    runBossScript(c);
+    expect(boss.windup?.threatenedHeroIds).toContain(hero.id);
+    hero.x = -100; hero.y = -100;
+    runBossScript(c);
+    expect(evaded).toBe(1);
+    placeHeroNear(floor, boss, hero, 1);
+    boss.moveCooldown = 0;
+    boss.bossMoveIdx = 0;
+    runBossScript(c);
+    expect(boss.windup).toBeDefined();
+    hero.x = -100; hero.y = -100;
+    boss.hp -= Math.ceil(boss.maxHp * 0.13);
+    runBossScript(c);
+    expect(evaded).toBe(1);
+  });
+
   it('every move in every rotation exists', () => {
     for (const s of Object.values(BOSS_SCRIPTS)) for (const ph of s.rotation) for (const id of ph) expect(bossMoveName(id), id).toBeDefined();
   });

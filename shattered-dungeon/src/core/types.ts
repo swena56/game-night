@@ -75,6 +75,8 @@ export interface TileCell {
   waterDepth?: number;
   variant: number;    // deterministic visual variation 0..3
   roomId: number;
+  /** Whether the contents of this bookshelf have already been searched. */
+  bookshelfSearched?: boolean;
 }
 
 export type RegionId = 'sewers' | 'prison' | 'caves' | 'metropolis' | 'halls';
@@ -375,7 +377,7 @@ export interface Enemy {
   /** Phase 4: lying in wait in this room; the whole group springs when a hero walks in. */
   ambushRoom?: number;
   /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
-  windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number };
+  windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[] };
   /** Round 2: turns until the foe's signature move is ready again. */
   moveCooldown?: number;
   /** Round 2: a hero has landed a blow on this foe (Opening Gambit's first hit). */
@@ -488,6 +490,8 @@ export interface RoomRect {
 
 export interface DungeonFloor {
   depth: number;
+  /** Player-authored reminders on explored tiles, persisted with this floor. */
+  mapNotes?: { x: number; y: number; label: string }[];
   region: RegionId;
   width: number;
   height: number;
@@ -731,7 +735,8 @@ export interface FloorBounty {
 export type SimEvent = (
   | { type: 'floor_changed'; depth: number }
   | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
-  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number; graze?: boolean }
+  | { type: 'telegraph_evaded'; heroId: string; enemyId: string }
+  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number; graze?: boolean; tactical?: { flank: boolean; opening: boolean; recovery: boolean } }
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
   | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }

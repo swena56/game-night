@@ -63,7 +63,8 @@ export function updateStatusMarks(root: THREE.Object3D, statuses: readonly Statu
     const x = Math.cos(angle) * 0.39, z = Math.sin(angle) * 0.39;
     const color = new THREE.Color(marks[i].color);
     for (const triangle of triangles[marks[i].shape]) for (let v = 0; v < 3; v++) {
-      positions.push(x + triangle[v * 2] * 0.075, 0.065, z + triangle[v * 2 + 1] * 0.075);
+      // Float the glyphs around the body, leaving the tile surface clear for hazards.
+      positions.push(x + triangle[v * 2] * 0.075, 0.72, z + triangle[v * 2 + 1] * 0.075);
       colors.push(color.r, color.g, color.b);
     }
   }

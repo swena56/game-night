@@ -57,6 +57,7 @@ import {
 import { getBoon } from '../core/boons';
 import { canTake, CLASS_PATHS, KEYSTONES, maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
+import { weaponSpeedPreview } from './weaponSpeed';
 
 interface ModalProps {
   engine: GameEngine;
@@ -290,6 +291,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       const avg = (dmg.min + dmg.max) / 2;
       const eqAvg = eqW ? (getWeaponDamageRange(eqW).min + getWeaponDamageRange(eqW).max) / 2 : null;
       const delta = eqAvg !== null ? avg - eqAvg : null;
+      const speed = weaponSpeedPreview(hero, item, engine.getVisibleEnemies());
       return (
         <div className="spd-stat-grid">
           <div className="spd-stat-pill">
@@ -309,12 +311,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
               {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
             </span>
           </div>
-          {item.delayMod && item.delayMod !== 1 && (
-            <div className="spd-stat-pill">
-              <span className="spd-stat-k">Speed</span>
-              <span className="spd-stat-v">{item.delayMod < 1 ? 'Fast (2×)' : 'Slow'}</span>
-            </div>
-          )}
+          <div className="spd-stat-pill">
+            <span className="spd-stat-k">Attack time (lower is faster)</span>
+            <span className="spd-stat-v">{speed.candidate.toFixed(2)}{!isEquipped ? ` vs ${speed.current.toFixed(2)} equipped` : ''}</span>
+            {!onCoopCommand && speed.hasAdjacentEnemy && <span className="spd-hint-line">{speed.mayActTwice ? 'A nearby foe may act twice between attacks, depending on its timing.' : 'Nearby foes cannot attack twice between these attacks at their current speed.'}</span>}
+          </div>
           {item.accuracyMod && item.accuracyMod !== 1 && (
             <div className="spd-stat-pill">
               <span className="spd-stat-k">Accuracy</span>
@@ -733,14 +734,18 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <div className="spd-inspector-actions">
                     {/* Primary CTA */}
                     {primaryMeta && primaryMeta.kind !== 'none' && (
-                      <button
-                        className="spd-btn spd-btn-accent spd-btn-primary-cta"
-                        disabled={primaryDisabled}
-                        onClick={() => handlePrimaryAction(selected, isEquipped)}
-                      >
-                        <UiIcon name={primaryMeta.iconName} size={15} />
-                        <span>{primaryMeta.label}</span>
-                      </button>
+                      <>
+                        <button
+                          className="spd-btn spd-btn-accent spd-btn-primary-cta"
+                          disabled={primaryDisabled}
+                          aria-describedby={primaryDisabled ? 'spd-item-action-reason' : undefined}
+                          onClick={() => handlePrimaryAction(selected, isEquipped)}
+                        >
+                          <UiIcon name={primaryMeta.iconName} size={15} />
+                          <span>{primaryMeta.label}</span>
+                        </button>
+                        {primaryDisabled && <span id="spd-item-action-reason" className="spd-hint-line">No charges left</span>}
+                      </>
                     )}
 
                     {/* Secondary actions */}
@@ -779,6 +784,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           </button>
                         )}
                       {!isEquipped && inShop && (
+                        <>
                         <button
                           className="spd-btn spd-btn-accent"
                           disabled={selected.cursed && selected.cursedKnown}
@@ -793,6 +799,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         >
                           <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
                         </button>
+                        {selected.cursed && selected.cursedKnown && <span className="spd-hint-line">The merchant refuses visibly cursed goods.</span>}
+                        </>
                       )}
                       {!isEquipped && (
                         <button
@@ -989,6 +997,7 @@ export const ShopModal: React.FC<{
                       <div className="spd-hint-line">{si.item.description}</div>
                     </div>
                   </div>
+                  <div>
                   <button
                     className="spd-btn spd-btn-accent"
                     disabled={gold < si.price}
@@ -1009,6 +1018,8 @@ export const ShopModal: React.FC<{
                       `Buy · ${si.price}g`
                     )}
                   </button>
+                  {gold < si.price && <div className="spd-hint-line">Need {si.price - gold}g more</div>}
+                  </div>
                 </div>
               ))}
             </div>

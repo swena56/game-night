@@ -11,7 +11,7 @@ import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
-import { bumpRunCounter, markFlawless, recordFloor, recordHeroDamage } from './runStats';
+import { bumpRunCounter, markFlawless, recordFloor, recordHeroDamage, recordTacticalHit, recordTelegraphEvaded } from './runStats';
 import { achievementsFor } from './meta';
 import {
   DIRS_8,
@@ -87,7 +87,7 @@ import {
   triggerTrap,
   type EnvDamageCallback,
 } from './environment';
-import { getEnemyIntentLabel, isShieldFacing, isWarded, propagateNoise, runEnemyTurn } from './ai';
+import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagateNoise, runEnemyTurn } from './ai';
 import { crackShell, foeMoveInfo } from './enemyMoves';
 
 export const SAVE_VERSION = 1;
@@ -157,6 +157,8 @@ export class GameEngine {
     // Run summary bookkeeping: note each floor arrival from the one place every floor change announces itself
     this.events.subscribe((ev) => {
       if (ev.type === 'floor_changed' && this.state) recordFloor(this.state, ev.depth);
+      if (ev.type === 'telegraph_evaded' && this.state && ev.heroId === this.state.hero.id) recordTelegraphEvaded(this.state);
+      if (ev.type === 'attack' && this.state && ev.attackerId === this.state.hero.id && ev.hit && ev.tactical) recordTacticalHit(this.state, ev.tactical);
       // Achievements (phase 4): re-checked whenever the run's state settles; each one announced once per run
       if ((ev.type === 'state_updated' || ev.type === 'death' || ev.type === 'floor_changed') && this.state) this.checkAchievements();
     });
@@ -843,6 +845,14 @@ export class GameEngine {
     const cell = getTile(floor, nx, ny);
     if (!cell) return false;
 
+    if (cell.type === TileType.Bookshelf && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+      const found = searchBookshelf(floor, cell, hero.x, hero.y, this.rng, () => this.allocId());
+      this.addLog(found === 'searched' ? 'You already searched this bookshelf.' : found === 'scroll' ? 'You find a scroll among the old books!' : 'You search the bookshelf, but find no scroll.', found === 'scroll' ? 'loot' : 'info');
+      if (found === 'searched') return false;
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // 1. Enemy on target tile -> Swap if Ally, else Melee Attack!
     const enemy = this.getEnemyAt(nx, ny);
     if (enemy) {
@@ -1484,6 +1494,7 @@ export class GameEngine {
     enemyXp?: number;
     enemyState?: string;
     enemyIntent?: string;
+    enemyTactical?: 'windup' | 'recover';
     /** Round 2: the foe's signature move and how to beat it. */
     enemyMove?: string;
     enemyStatuses?: { kind: string; turns: number }[];
@@ -1522,6 +1533,7 @@ export class GameEngine {
           enemyXp: enemy.exp,
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
+          enemyTactical: (() => { const kind = getEnemyIntent(enemy, floor, this.state.hero).kind; return kind === 'windup' || kind === 'recover' ? kind : undefined; })(),
           enemyMove: (() => {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
             return mv && mv.counter ? `${mv.icon} ${mv.name}: ${mv.text} ${mv.counter}` : undefined;
@@ -3493,6 +3505,7 @@ export class GameEngine {
       graze: outcome.graze,
       surprise: outcome.surprise,
       crit: outcome.crit,
+      tactical: { flank, opening, recovery: (enemy.recoveryTurns ?? 0) > 0 },
       x: enemy.x,
       y: enemy.y,
     });
@@ -4463,3 +4476,4 @@ export class GameEngine {
     hero.viewDistance = Math.max(4, baseView - floorDarkPenalty + (keenEye >= 2 ? 1 : 0) + lantern);
   }
 }
+import { searchBookshelf } from './bookshelves';

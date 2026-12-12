@@ -487,6 +487,11 @@
   transition: transform 80ms ease, border-color 120ms ease, background 120ms ease;
 }
 
+/* Long quest-giver names must stay inside the contextual action on narrow screens. */
+.spd-quest-talk { max-width: 100%; min-width: 0; }
+.spd-quest-talk .spd-ui-icon { flex-shrink: 0; }
+.spd-quest-talk span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .spd-btn:hover:not(:disabled) {
   border-color: #d4a34a;
   background: linear-gradient(180deg, #453d34, #2b2621);

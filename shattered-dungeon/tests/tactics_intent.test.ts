@@ -55,6 +55,34 @@ function foe(id: string, x: number, y: number, hero: Hero, kind: Parameters<type
 }
 
 describe('intent', () => {
+  it('exposes wind-up and recovery in the inspect card, including after interruption', () => {
+    const { eng, floor, hero, cx, cy } = soloArena();
+    const g = foe('g', cx + 1, cy, hero);
+    floor.enemies.push(g);
+    g.windup = { moveId: 'gnoll', tiles: [{ x: cx, y: cy }], fromX: g.x, fromY: g.y };
+    expect(eng.inspectTile(g.x, g.y)?.enemyTactical).toBe('windup');
+    g.windup = undefined;
+    g.recoveryTurns = 1;
+    expect(eng.inspectTile(g.x, g.y)?.enemyTactical).toBe('recover');
+    g.recoveryTurns = 0;
+    expect(eng.inspectTile(g.x, g.y)?.enemyTactical).toBeUndefined();
+  });
+
+  it('records resolved tactical hits and preserves them on load without counting misses', () => {
+    const { eng, floor, hero, cx, cy } = soloArena();
+    const g = foe('g', cx + 1, cy, hero);
+    g.recoveryTurns = 2;
+    g.aiState = 'sleeping';
+    g.alerted = false;
+    floor.enemies.push(g);
+    eng.moveOrAct(1, 0);
+    expect(eng.state.runStats?.tacticalHits?.counters).toBe(1);
+    eng.events.emit({ type: 'attack', attackerId: hero.id, defenderId: g.id, damage: 0, hit: false, surprise: false, crit: false, x: g.x, y: g.y, tactical: { flank: true, opening: true, recovery: true } });
+    expect(eng.state.runStats?.tacticalHits).toEqual({ flanks: 0, openings: 0, counters: 1 });
+    const restored = new GameEngine(eng.state.config, eng.state);
+    expect(restored.state.runStats?.tacticalHits?.counters).toBe(1);
+  });
+
   it('names what a foe does next, and the inspect label is the same text', () => {
     const { floor, hero, cx, cy } = soloArena();
     const g = foe('g', cx + 1, cy, hero);
@@ -201,5 +229,22 @@ describe('positioning', () => {
     eng.handlePlayerCommand('p1', { type: 'kick', tx: cx + 1, ty: cy }, { confirm: true });
     expect(g.staggerReadyAt).toBeDefined();
     expect(g.hp).toBeLessThan(999);
+  });
+
+  it('co-op: an alert foe can be surprised from tall grass, as in solo', () => {
+    const settings: CoopRoomSettings = { seed: 'TACT', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Tact' };
+    const eng = new CoopEngine('TCT', settings, [{ playerId: 'p1', name: 'Ann', heroClass: 'rogue' }]);
+    const floor = eng.getFloor();
+    const h = eng.state.heroes.p1;
+    const cx = Math.floor(floor.width / 2), cy = Math.floor(floor.height / 2);
+    clearRoom(floor, cx, cy);
+    h.x = cx; h.y = cy;
+    floor.tiles[cy * floor.width + cx].type = TileType.HighGrass;
+    const g = foe('g', cx + 1, cy, h);
+    floor.enemies.push(g);
+    let surprise = false;
+    eng.events.subscribe((ev) => { if (ev.type === 'attack' && ev.attackerId === h.id) surprise = ev.surprise; });
+    expect(eng.handlePlayerCommand('p1', { type: 'move', dx: 1, dy: 0 }, { confirm: true }).ok).toBe(true);
+    expect(surprise).toBe(true);
   });
 });

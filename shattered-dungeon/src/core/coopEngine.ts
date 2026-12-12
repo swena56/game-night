@@ -87,7 +87,7 @@ import {
 } from './content';
 import { describeForks, descentPreviews, generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange } from './combat';
+import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
@@ -1436,6 +1436,7 @@ export class CoopEngine {
       command.type === 'choose_relic' ||
       command.type === 'choose_edge' ||
       command.type === 'party_order' ||
+      command.type === 'map_note' ||
       command.type === 'cancel_orders' ||
       command.type === 'bot_personality' ||
       command.type === 'torch' ||
@@ -1786,6 +1787,10 @@ export class CoopEngine {
     }
     if (cmd.type === 'rush_pick') return this.pickRush(hero, cmd.templateId);
     if (cmd.type === 'party_order') return this.issueOrder(hero, cmd.kind, cmd);
+    if (cmd.type === 'map_note') {
+      if (this.state.match) { this.lastRejectReason = 'Map reminders are available in co-op expeditions.'; return false; }
+      return setFloorMapNote(this.getFloor(), cmd.x, cmd.y, cmd.label);
+    }
     if (cmd.type === 'bot_personality') {
       const bot = this.state.heroes[cmd.botId];
       if (!bot?.isBot || !isPersonality(cmd.personality) || hero.isBot) {
@@ -2031,6 +2036,13 @@ export class CoopEngine {
         if (!cell) {
           this.lastRejectReason = 'Out of dungeon bounds.';
           return 0;
+        }
+
+        if (cell.type === TileType.Bookshelf && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+          const found = searchBookshelf(floor, cell, hero.x, hero.y, this.rng, () => this.allocId());
+          this.addLog(found === 'searched' ? 'This bookshelf has already been searched.' : found === 'scroll' ? `${hero.playerName} finds a scroll among the old books!` : `${hero.playerName} searches the bookshelf, but finds no scroll.`, found === 'scroll' ? 'loot' : 'info');
+          if (found === 'searched') { this.lastRejectReason = 'This bookshelf has already been searched.'; return 0; }
+          return 1;
         }
 
         // 1. Enemy on target tile -> Melee Attack (or swap with movable allied summon)
@@ -3485,11 +3497,12 @@ export class CoopEngine {
 
   private heroAttackEnemy(hero: CoopHero, enemy: Enemy): void {
     const floor = this.getFloor();
-    const surprise =
+    const matchSurprise =
       enemy.aiState === 'sleeping' ||
       !enemy.alerted ||
       hasStatus(hero.statuses, 'invisibility') ||
       getTile(floor, enemy.x, enemy.y)?.type === TileType.DoorOpen;
+    const surprise = this.state.match ? matchSurprise : willSurpriseAttack(floor, hero, enemy);
 
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, noGraze: Boolean(this.state.match) });
     // Co-op Synergy: Flanking Bonus (+20% damage when 2+ teammates are adjacent to the same enemy!)
@@ -5157,3 +5170,5 @@ function applyArenaKit(h: CoopHero, kit: 'class' | 'even', allocId: () => string
   h.hunger = 0;
   h.torchFuel = TORCH_MAX;
 }
+import { searchBookshelf } from './bookshelves';
+import { setFloorMapNote } from './exploration';
