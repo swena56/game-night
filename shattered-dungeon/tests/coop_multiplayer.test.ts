@@ -7,6 +7,7 @@ import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { createCoopServer } from '../server/index';
 import { CoopRoomManager } from '../server/roomManager';
+import { TileType } from '../src/core/types';
 
 function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettings {
   return {
@@ -24,6 +25,79 @@ function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettin
 }
 
 describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
+  it('reconnects a fourth player during combat without blocking the party', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-four-reconnect-'));
+    const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
+    const clients = Array.from({ length: 4 }, () => ioClient(`http://127.0.0.1:${srv.port}`, { transports: ['websocket'] }));
+    const connect = (client: typeof clients[number]) => new Promise<void>((resolve, reject) => {
+      if (client.connected) return resolve();
+      client.once('connect', resolve);
+      client.once('connect_error', reject);
+    });
+    const ack = (client: typeof clients[number], event: string, payload: unknown): Promise<any> =>
+      new Promise((resolve, reject) => client.timeout(3000).emit(event, payload, (error: Error | null, reply: unknown) => error ? reject(error) : resolve(reply)));
+    try {
+      await Promise.all(clients.map(connect));
+      const created = await ack(clients[0], 'create_room', { playerId: 'p1', name: 'P1', settings: { seed: 'RECONNECT-4', maxPlayers: 4, turnTimerSec: 0 } });
+      expect(created.ok).toBe(true);
+      const code = created.lobby.roomCode;
+      const tokens: string[] = [];
+      for (let i = 1; i < 4; i++) {
+        const joined = await ack(clients[i], 'join_room', { code, playerId: `p${i + 1}`, name: `P${i + 1}` });
+        expect(joined.ok).toBe(true);
+        expect(joined.lobby.players.filter((p: any) => !p.spectator)).toHaveLength(i + 1);
+        tokens[i] = joined.seatToken;
+        clients[i].emit('set_ready', true);
+      }
+      const started = await ack(clients[0], 'start_game', {});
+      expect(started.ok).toBe(true);
+      expect(started.packet.state.heroOrder).toHaveLength(4);
+      const engine = srv.manager.getRoom(code)!.engine!;
+      if (!(engine instanceof CoopEngine)) throw new Error('Expected co-op engine');
+      const floor = engine.getFloor();
+      const hero = engine.state.heroes.p1;
+      const occupied = new Set(Object.values(engine.state.heroes).map((h) => `${h.x},${h.y}`));
+      const adjacent = floor.tiles.findIndex((tile, index) => {
+        const x = index % floor.width, y = Math.floor(index / floor.width);
+        return tile.type === TileType.Floor && Math.max(Math.abs(x - hero.x), Math.abs(y - hero.y)) === 1 && !occupied.has(`${x},${y}`);
+      });
+      expect(adjacent).toBeGreaterThanOrEqual(0);
+      const foe = floor.enemies[0];
+      floor.enemies = [foe];
+      foe.x = adjacent % floor.width;
+      foe.y = Math.floor(adjacent / floor.width);
+      foe.hp = foe.maxHp = 10000;
+      engine.recomputeAllFOV();
+      engine.updateTurnMode();
+      expect(engine.state.turnMode).toBe('combat');
+
+      clients[3].disconnect();
+      const deadline = Date.now() + 3000;
+      while (engine.state.heroes.p4.connected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(engine.state.heroes.p4.connected).toBe(false);
+      const turn = engine.state.turnId;
+      for (let i = 0; i < 3; i++) expect((await ack(clients[i], 'command', { command: { type: 'wait' }, confirm: true })).ok).toBe(true);
+      expect(engine.state.turnId).toBeGreaterThan(turn);
+
+      clients[3].connect();
+      await connect(clients[3]);
+      const joined = await ack(clients[3], 'join_room', { code, playerId: 'p4', name: 'P4', seatToken: tokens[3] });
+      expect(joined.ok).toBe(true);
+      expect(joined.state.heroes.p4.connected).toBe(true);
+      expect(joined.state.turnId).toBe(engine.state.turnId);
+      expect(engine.state.turnMode).toBe('combat');
+      const rejoinedTurn = engine.state.turnId;
+      expect((await ack(clients[3], 'command', { command: { type: 'wait' }, confirm: true })).ok).toBe(true);
+      expect(engine.state.turnId).toBe(rejoinedTurn);
+      for (let i = 0; i < 3; i++) expect((await ack(clients[i], 'command', { command: { type: 'wait' }, confirm: true })).ok).toBe(true);
+      expect(engine.state.turnId).toBeGreaterThan(rejoinedTurn);
+    } finally {
+      for (const client of clients) client.disconnect();
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
   it('supports 2-player exploration, tactical combat confirmation, and movement conflict resolution', () => {
     const eng = new CoopEngine('ROOM', makeSettings(), [
       { playerId: 'p1', name: 'Alice', heroClass: 'warrior' },
@@ -87,9 +161,11 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
 
     // Trading: Alice gives a Ration to adjacent Bob
     const ration = h1.inventory.find((i) => i.templateId === 'ration')!;
+    h1.quickslots[0] = ration.id;
     const bobBefore = h2.inventory.length;
     const tradeRes = eng.handlePlayerCommand('p1', { type: 'give_item', targetHeroId: 'p2', itemId: ration.id });
     expect(tradeRes.ok).toBe(true);
+    expect(h1.quickslots[0]).toBeNull();
     expect(h2.inventory.length).toBeGreaterThanOrEqual(bobBefore);
 
     // Downed & Revival: Alice drops to downed, Bob revives her

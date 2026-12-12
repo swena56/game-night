@@ -1,23 +1,15 @@
 import * as THREE from 'three';
 import type { StatusEffect, StatusKind } from '../core/types';
+import { STATUS_META } from '../core/status';
 
-/** A small shape and muted palette lets stacked conditions remain legible without a large aura. */
+/** Small shapes keep stacked conditions legible without a large aura. */
 export type StatusShape = 'flame' | 'drop' | 'diamond' | 'bolt' | 'cross' | 'ward' | 'wisp' | 'thorn';
 export interface StatusMark { kind: StatusKind; color: number; shape: StatusShape }
-const LOOKS: Record<StatusKind, Omit<StatusMark, 'kind'>> = {
-  burning: { color: 0xda8249, shape: 'flame' },
-  poison: { color: 0x92a365, shape: 'drop' }, corrosion: { color: 0x92a365, shape: 'drop' },
-  bleeding: { color: 0xb44642, shape: 'drop' },
-  paralysis: { color: 0xd3c17a, shape: 'bolt' },
-  slow: { color: 0x9dbcc8, shape: 'diamond' }, crippled: { color: 0x9aadb6, shape: 'diamond' },
-  healing: { color: 0xa9c49a, shape: 'cross' },
-  shielding: { color: 0x9bb4c0, shape: 'ward' }, magic_immunity: { color: 0xbab2cb, shape: 'ward' },
-  barkskin: { color: 0x9d9875, shape: 'ward' },
-  invisibility: { color: 0x9995aa, shape: 'wisp' }, levitation: { color: 0x9caab6, shape: 'wisp' },
-  terror: { color: 0x9881a1, shape: 'thorn' }, blindness: { color: 0x897e91, shape: 'thorn' },
-  weakness: { color: 0xa18c9f, shape: 'thorn' }, vulnerable: { color: 0xb18c99, shape: 'thorn' },
-  charm: { color: 0xb79ba4, shape: 'wisp' }, haste: { color: 0xd2c399, shape: 'bolt' },
-  rooted: { color: 0x8e9a71, shape: 'thorn' },
+const LOOKS: Record<StatusKind, StatusShape> = {
+  burning: 'flame', poison: 'drop', corrosion: 'thorn', bleeding: 'drop', paralysis: 'bolt',
+  slow: 'diamond', crippled: 'diamond', healing: 'cross', shielding: 'ward', magic_immunity: 'ward',
+  barkskin: 'ward', invisibility: 'wisp', levitation: 'wisp', terror: 'thorn', blindness: 'thorn',
+  weakness: 'thorn', vulnerable: 'thorn', charm: 'wisp', haste: 'bolt', rooted: 'thorn',
 };
 
 /** Conditions supported by the shared gameplay marker renderer. */
@@ -26,8 +18,8 @@ export const STATUS_VISUAL_KINDS = Object.freeze(Object.keys(LOOKS) as StatusKin
 /** Keep distinct kinds in stable order, regardless of the simulation's status array order. */
 export function statusMarks(statuses: readonly StatusEffect[]): StatusMark[] {
   const priority: Partial<Record<StatusKind, number>> = { burning: 0, bleeding: 1, poison: 2, corrosion: 3, paralysis: 4, slow: 5, crippled: 6 };
-  const kinds = [...new Set(statuses.map((s) => s.kind))].sort((a, b) => (priority[a] ?? 10) - (priority[b] ?? 10) || a.localeCompare(b));
-  return kinds.slice(0, 4).map((kind) => ({ kind, ...LOOKS[kind] }));
+  const kinds = [...new Set(statuses.filter((s) => s.duration > 0).map((s) => s.kind))].sort((a, b) => (priority[a] ?? 10) - (priority[b] ?? 10) || a.localeCompare(b));
+  return kinds.slice(0, 4).map((kind) => ({ kind, shape: LOOKS[kind], color: Number.parseInt(STATUS_META[kind].color.slice(1), 16) }));
 }
 
 const KIND_BITS = new Map((Object.keys(LOOKS) as StatusKind[]).map((kind, i) => [kind, 2 ** i]));
@@ -48,7 +40,7 @@ const triangles: Record<StatusShape, number[][]> = {
 export function updateStatusMarks(root: THREE.Object3D, statuses: readonly StatusEffect[]): void {
   // Status arrays are often rebuilt every frame. Compare their membership before allocating glyph data.
   let membership = 0;
-  for (const status of statuses) membership |= KIND_BITS.get(status.kind) ?? 0;
+  for (const status of statuses) if (status.duration > 0) membership |= KIND_BITS.get(status.kind) ?? 0;
   let mesh = root.userData.statusMarks as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   if (mesh && mesh.userData.membership === membership) return;
   const marks = statusMarks(statuses);

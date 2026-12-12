@@ -1,6 +1,10 @@
 import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION } from './projectileFx';
 import { VisualImpactQueue } from './visualImpactQueue';
+import { swayGrass } from './grassSway';
+import { createGrassTuft, swayInstancedGrass } from './grassTuft';
+import { createChasmRims } from './chasmRims';
 import * as THREE from 'three';
+import { isMobileGpu } from './mobileGpu';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -10,7 +14,7 @@ import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, t
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { computeEnemyTelegraphs } from '../core/ai';
-import { weaponArtTargets } from '../core/actions/heroActions';
+import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { PARTICLE_CAP, ParticlePool } from './particles';
@@ -160,6 +164,7 @@ interface AmbientMote {
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
+    if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose();
     // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
     if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
@@ -210,6 +215,7 @@ export class DungeonRenderer {
   private composer: EffectComposer;
   private composerTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
+  private outputPass!: OutputPass;
   private doorSwingAnims = new Map<string, { age: number; duration: number; opening: boolean }>();
   private fpsSampleFrames = 0;
   private fpsSampleTime = 0;
@@ -326,6 +332,7 @@ export class DungeonRenderer {
   private hoverTile: { x: number; y: number } | null = null;
   /** Aiming a throw / wand / weapon art / kick: eligible foes get a sigil, a line shows where it will land. */
   private targeting: AimSpec | null = null;
+  private aimRivals: { x: number; y: number }[] = [];
   private targetingGroup = new THREE.Group();
   private aimGroup = new THREE.Group();
   private aimKey = '';
@@ -336,7 +343,6 @@ export class DungeonRenderer {
 
   // Camera state
   private frustumSize = 11.5;
-  private lastAspectPortrait = false;
   /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
   private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
   private renderPass: RenderPass | null = null;
@@ -452,7 +458,6 @@ export class DungeonRenderer {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     const aspect = w / h;
-    this.lastAspectPortrait = aspect < 0.85;
     this.frustumSize = this.defaultFrustumFor(w, h);
     this.camera = new THREE.OrthographicCamera(
       (-this.frustumSize * aspect) / 2,
@@ -463,8 +468,9 @@ export class DungeonRenderer {
       120
     );
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const mobileGpu = isMobileGpu();
+    this.renderer = new THREE.WebGLRenderer({ antialias: !mobileGpu, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGpu ? 1 : 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -492,7 +498,7 @@ export class DungeonRenderer {
       this.gfxQuality = 'low';
       this.renderer.shadowMap.enabled = false;
     }
-    const initSamples = isSoftware ? 0 : maxSamples;
+    const initSamples = isSoftware || mobileGpu ? 0 : maxSamples;
     this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
       samples: initSamples,
     });
@@ -714,7 +720,7 @@ export class DungeonRenderer {
       this.pool.resize(PARTICLE_CAP[quality], STATIC_MOTES);
       this.regionParticles = [];
     }
-    const maxPr = quality === 'low' || this.isSoftwareRenderer ? 1 : quality === 'medium' ? 1.5 : 2;
+    const maxPr = quality === 'low' || this.isSoftwareRenderer || isMobileGpu() ? 1 : quality === 'medium' ? 1.5 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
     this.renderer.shadowMap.enabled = quality !== 'low' && !this.isSoftwareRenderer;
     this.dirLight.castShadow = quality !== 'low' && !this.isSoftwareRenderer;
@@ -728,18 +734,16 @@ export class DungeonRenderer {
       (dbgInfo ? gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || ''
     );
     const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
-    const desiredSamples = quality === 'low' || isSoftware ? 0 : maxSamples;
+    const desiredSamples = quality === 'low' || isSoftware || isMobileGpu() ? 0 : maxSamples;
     if (this.composerTarget.samples !== desiredSamples) {
       const w = Math.max(1, this.container.clientWidth);
       const h = Math.max(1, this.container.clientHeight);
-      const oldTarget = this.composerTarget;
       this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
         samples: desiredSamples,
       });
-      this.composer.renderTarget1.dispose();
-      this.composer.renderTarget2.dispose();
+      this.outputPass.dispose();
+      this.composer.dispose();
       this.composer = this.buildComposer(this.composerTarget);
-      oldTarget.dispose();
     }
     this.handleResize();
     this.resizeTorchPool(quality === 'low' ? 2 : quality === 'medium' ? 4 : 6);
@@ -851,7 +855,8 @@ export class DungeonRenderer {
     this.renderPass = new RenderPass(this.scene, this.camera);
     c.addPass(this.renderPass);
     c.addPass(this.bloomPass);
-    c.addPass(new OutputPass());
+    this.outputPass = new OutputPass();
+    c.addPass(this.outputPass);
     return c;
   }
 
@@ -1294,6 +1299,16 @@ export class DungeonRenderer {
     this.poke();
   }
 
+  public setAimRivals(rivals: { x: number; y: number }[]): void {
+    this.aimRivals = rivals;
+    if (this.targeting) {
+      this.refreshTargeting();
+      this.aimKey = '';
+      this.showHover(this.hoverTile);
+      this.poke();
+    }
+  }
+
   /**
    * Foes the current aim can take, from the same rule the action uses (Weapon Art reach, kick = adjacent). Line aims
    * (throws, wands) list every visible foe; they only snap when the tap itself landed on a wall.
@@ -1304,9 +1319,9 @@ export class DungeonRenderer {
     const floor = this.engine.getFloor();
     const h = this.engine.state.hero;
     const seen = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible);
-    if (t.kind === 'enemy') return weaponArtTargets(floor, h, t.range ?? 1, seen);
-    if (t.kind === 'adjacent') return seen.filter((e) => Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) === 1);
-    return seen;
+    if (t.kind === 'enemy') return [...weaponArtTargets(floor, h, t.range ?? 1, seen), ...this.aimRivals.filter((r) => !weaponArtBlock(floor, h, t.range ?? 1, r.x, r.y))];
+    if (t.kind === 'adjacent') return [...seen, ...this.aimRivals].filter((e) => Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) === 1);
+    return [...seen, ...this.aimRivals];
   }
 
   private refreshTargeting(): void {
@@ -1370,11 +1385,12 @@ export class DungeonRenderer {
       return;
     }
     const floor = this.engine.getFloor();
-    const foe = floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible);
+    const foe = floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible)
+      ?? this.aimRivals.find((r) => r.x === tile.x && r.y === tile.y);
     if (foe) {
       this.hoverTarget.visible = true;
       this.hoverTarget.position.set(foe.x, 0.05, foe.y);
-      this.hoverTarget.scale.setScalar(foe.isBoss ? 1.6 : 1);
+      this.hoverTarget.scale.setScalar('isBoss' in foe && foe.isBoss ? 1.6 : 1);
       this.hoverMarker.visible = false;
     } else {
       this.hoverTarget.visible = false;
@@ -1401,7 +1417,7 @@ export class DungeonRenderer {
       const cell = floor.tiles[pt.y * floor.width + pt.x];
       if (!cell || isOpaque(cell.type)) break;
       land = pt;
-      if (floor.enemies.some((e) => e.x === pt.x && e.y === pt.y && e.hp > 0)) break;
+      if (floor.enemies.some((e) => e.x === pt.x && e.y === pt.y && e.hp > 0) || this.aimRivals.some((r) => r.x === pt.x && r.y === pt.y)) break;
     }
     const lineMat = 0xead9b0;
     for (let i = 1; i < line.length; i++) {
@@ -1468,11 +1484,6 @@ export class DungeonRenderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    const isPortrait = aspect < 0.85;
-    if (isPortrait !== this.lastAspectPortrait) {
-      this.lastAspectPortrait = isPortrait;
-      this.frustumSize = this.defaultFrustumFor(w, h);
-    }
     const fs = this.frustumSize * this.camModeZoom;
     this.camera.left = (-fs * aspect) / 2;
     this.camera.right = (fs * aspect) / 2;
@@ -3734,6 +3745,7 @@ export class DungeonRenderer {
       heroLethalGas = false;
     }
     const heroPos = this.engine.state.hero;
+    const chasmRims: { x: number; y: number }[] = [];
 
     for (let y = 0; y < floor.height; y++) {
       for (let x = 0; x < floor.width; x++) {
@@ -3811,49 +3823,15 @@ export class DungeonRenderer {
             return doorRoot;
           });
         } else if (cell.type === TileType.Chasm) {
-          // Recessed abyss rim so chasms look like deep pits rather than missing tiles
-          this.placeProp(`rim:${at}`, 'r', () => {
-            const rim = new THREE.Mesh(geo('rimGeo'), mat('rimMat'));
-            rim.position.set(x, -0.14, y);
-            return rim;
-          });
+          // Recessed abyss bottoms are batched after the tile scan.
+          chasmRims.push({ x, y });
         } else if (cell.type === TileType.HighGrass) {
           this.placeProp(`grass:${at}`, 'g', () => {
-            // Irregular organic cluster of leaning grass blades, reeds, moss cushions, and occasional mushrooms
-            const g = new THREE.Group();
-            const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
-            const mats = [mat('grassMat'), mat('grassMatLight'), mat('grassMatOlive')];
-            // Low moss clump at the base
-            const moss = new THREE.Mesh(geo('mossGeo'), mats[2]);
-            moss.scale.set(1.45, 0.38, 1.35);
-            moss.position.set(x + (((hash % 7) - 3) * 0.02), 0.03, y + ((((hash >> 3) % 7) - 3) * 0.02));
-            g.add(moss);
-            // 7 varied, outward-leaning grass blades & reeds
-            const bladeCount = 7;
-            for (let k = 0; k < bladeCount; k++) {
-              const bHash = (hash + k * 2654435761) >>> 0;
-              const ang = (k / bladeCount) * Math.PI * 2 + ((bHash % 100) / 100) * 0.55;
-              const rad = 0.06 + ((bHash >> 4) % 10) * 0.026;
-              const hScale = 0.65 + ((bHash >> 8) % 10) * 0.085;
-              const blade = new THREE.Mesh(geo('grassGeo'), mats[(k + (bHash & 3)) % mats.length]);
-              blade.scale.set(0.85 + ((bHash >> 12) % 4) * 0.15, hScale, 1);
-              blade.position.set(x + Math.cos(ang) * rad, 0.2 * hScale, y + Math.sin(ang) * rad);
-              blade.rotation.set(Math.sin(ang) * 0.32, ang, -Math.cos(ang) * 0.32);
-              blade.userData.sway = k * 1.15 + x * 0.7 + y * 0.9;
-              g.add(blade);
-            }
-            // Occasional tiny dungeon mushroom nestled in the tuft
-            if ((hash % 3) === 0) {
-              const mx = x + (((hash >> 5) % 5) - 2) * 0.07;
-              const mz = y + (((hash >> 9) % 5) - 2) * 0.07;
-              const stem = new THREE.Mesh(geo('shroomStemGeo'), mat('shroomStemMat'));
-              stem.position.set(mx, 0.045, mz);
-              const cap = new THREE.Mesh(geo('shroomCapGeo'), mat('shroomCapMat'));
-              cap.position.set(mx, 0.085, mz);
-              g.add(stem, cap);
-            }
-            g.userData.swayGroup = true;
-            return g;
+            return createGrassTuft(x, y, {
+              blade: geo('grassGeo'), moss: geo('mossGeo'), mushroomStem: geo('shroomStemGeo'), mushroomCap: geo('shroomCapGeo'),
+              grasses: [mat('grassMat'), mat('grassMatLight'), mat('grassMatOlive')],
+              mushroomStemMaterial: mat('shroomStemMat'), mushroomCapMaterial: mat('shroomCapMat'),
+            });
           });
         } else if (cell.type === TileType.StairsDown || cell.type === TileType.StairsUp) {
           const perilous = !!floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y;
@@ -4105,6 +4083,12 @@ export class DungeonRenderer {
           }
         }
       }
+    }
+
+    // Rebuild only when explored chasms change; a single mesh replaces one draw per tile.
+    if (chasmRims.length) {
+      const signature = chasmRims.map(({ x, y }) => `${x},${y}`).join(';');
+      this.placeProp('rim:batch', signature, () => createChasmRims(chasmRims, geo('rimGeo'), mat('rimMat')));
     }
 
     // Chests
@@ -5532,9 +5516,7 @@ export class DungeonRenderer {
           glow.scale.set(f, 1.5 * f, f);
         }
       } else if (child.userData.swayGroup) {
-        for (const blade of child.children) {
-          blade.rotation.z = Math.sin(this.elapsed * 2.4 + (blade.userData.sway as number)) * 0.12;
-        }
+        if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
       } else if (child.userData.fireLayers) {
         // each tongue licks on its own beat and leans a little; now and then a spark lifts off
         const layers = child.userData.fireLayers as THREE.Object3D[];
@@ -5858,7 +5840,9 @@ export class DungeonRenderer {
     this.mistTex?.dispose();
     this.tileLight?.texture.dispose();
     this.shoreTex?.dispose();
-    this.composerTarget.dispose();
+    this.bloomPass.dispose();
+    this.outputPass.dispose();
+    this.composer.dispose();
     this.glowGeo.dispose();
     this.pool.dispose();
     this.glowMat.dispose();

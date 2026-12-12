@@ -421,10 +421,12 @@ export const TradeModal: React.FC<{
   allies: CoopHero[];
   items: Item[];
   onGive: (targetHeroId: string, itemId: string) => void;
+  getDisplayName: (item: Item) => string;
+  getDisplayColor: (item: Item) => string;
   onClose: () => void;
-}> = ({ allies, items, onGive, onClose }) => {
+}> = ({ allies, items, onGive, getDisplayName, getDisplayColor, onClose }) => {
   const [targetId, setTargetId] = useState<string>(allies[0]?.id ?? '');
-  const tradable = items.filter((i) => !i.cursed && i.templateId !== 'amulet_of_yendor');
+  const tradable = items.filter((i) => i.templateId !== 'amulet_of_yendor');
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -463,11 +465,11 @@ export const TradeModal: React.FC<{
                       onClose();
                     }}
                   >
-                    <div className="spd-card-visual" style={{ '--item-col': it.color } as React.CSSProperties}>
-                      <ItemIcon item={it} displayColor={it.color} size={32} />
+                    <div className="spd-card-visual" style={{ '--item-col': getDisplayColor(it) } as React.CSSProperties}>
+                      <ItemIcon item={it} displayColor={getDisplayColor(it)} size={32} />
                       {it.quantity > 1 && <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>}
                     </div>
-                    <div className="spd-card-name">{it.name}</div>
+                    <div className="spd-card-name">{getDisplayName(it)}</div>
                     <span className="spd-hint-line" style={{ fontSize: 9.5 }}>Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
                   </button>
                 ))}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Hero, Item } from '../core/types';
 import { createGroundItemMesh, createHeroModel } from './models';
+import { isMobileGpu } from './mobileGpu';
 
 const thumbCache = new Map<string, string>();
 const heroPreviewCache = new Map<string, string>();
@@ -9,6 +10,9 @@ let sharedRenderer: THREE.WebGLRenderer | null = null;
 let webglFailed = false;
 
 function getThumbRenderer(size = 128): THREE.WebGLRenderer | null {
+  // A second WebGL context plus dozens of synchronous thumbnail renders can overwhelm phone GPUs in shops.
+  // Use the existing SVG item icons and equipment preview fallback on those devices.
+  if (isMobileGpu()) return null;
   if (webglFailed) return null;
   if (typeof document === 'undefined') return null;
   if (!sharedRenderer) {
@@ -21,6 +25,14 @@ function getThumbRenderer(size = 128): THREE.WebGLRenderer | null {
         alpha: true,
         antialias: true,
         preserveDrawingBuffer: true,
+      });
+      // This canvas is detached from the document, so the main view's context-loss listener cannot see it.
+      // Stop trying to render thumbnails after a loss; the UI already has SVG and portrait fallbacks.
+      canvas.addEventListener('webglcontextlost', () => {
+        console.error('[torchworn] inventory thumbnail WebGL context lost; using fallback icons');
+        webglFailed = true;
+        sharedRenderer?.dispose();
+        sharedRenderer = null;
       });
       sharedRenderer.setPixelRatio(1);
       sharedRenderer.setSize(size, size, false);
@@ -82,6 +94,7 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
   const renderer = getThumbRenderer(128);
   if (!renderer) return null;
 
+  let mesh: THREE.Object3D | undefined;
   try {
     const { scene, camera } = setupStudioScene();
     const safeItem: Item = isMystery
@@ -92,13 +105,13 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
         }
       : item;
 
-    const mesh = createGroundItemMesh(safeItem, col);
+    mesh = createGroundItemMesh(safeItem, col);
     // Remove ground aura beams/rings from inventory thumbnails so the item silhouette is crisp
     const toRemove: THREE.Object3D[] = [];
     mesh.traverse((child) => {
       if (child.name === 'aura' || child.userData?.isAura) toRemove.push(child);
     });
-    toRemove.forEach((c) => c.parent?.remove(c));
+    toRemove.forEach((c) => { c.parent?.remove(c); disposeGroup(c); });
 
     // Normalize bounding box to fill the thumbnail consistently
     const box = new THREE.Box3().setFromObject(mesh);
@@ -116,11 +129,13 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
     renderer.setSize(128, 128, false);
     renderer.render(scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
-    disposeGroup(mesh);
     thumbCache.set(key, dataUrl);
     return dataUrl;
-  } catch {
+  } catch (err) {
+    console.error('[torchworn] item thumbnail render failed', err);
     return null;
+  } finally {
+    if (mesh) disposeGroup(mesh);
   }
 }
 
@@ -138,9 +153,11 @@ export function getHeroPreviewUrl(hero: Hero): string | null {
   const renderer = getThumbRenderer(192);
   if (!renderer) return null;
 
+  let root: THREE.Object3D | undefined;
   try {
     const { scene, camera } = setupStudioScene();
     const visual = createHeroModel(hero.heroClass, hero.equipment);
+    root = visual.root;
     visual.root.rotation.y = Math.PI * 0.14;
     scene.add(visual.root);
 
@@ -150,10 +167,12 @@ export function getHeroPreviewUrl(hero: Hero): string | null {
     renderer.setSize(192, 192, false);
     renderer.render(scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
-    disposeGroup(visual.root);
     heroPreviewCache.set(key, dataUrl);
     return dataUrl;
-  } catch {
+  } catch (err) {
+    console.error('[torchworn] equipment preview render failed', err);
     return null;
+  } finally {
+    if (root) disposeGroup(root);
   }
 }

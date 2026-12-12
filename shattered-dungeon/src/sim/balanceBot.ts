@@ -245,6 +245,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     // 3a. open at range: wands, throwables and attack seeds (#2589 item 5)
     if (near) {
       const dist = chebyshev(hero.x, hero.y, near.x, near.y);
+      // The Nightblade's mantle is its defining defensive and surprise-attack tool. Use a charge when a fight is
+      // close, but never refresh invisibility that is already active. Otherwise the harness measures this class
+      // without its starting ability and can make class balance look worse than it is for a real player.
+      if (dist <= 2 && !hero.statuses.some((st) => st.kind === 'invisibility')) {
+        const cloak = hero.inventory.find((i) => i.templateId === 'cloak_of_shadows' && (i.charges ?? 0) > 0);
+        if (cloak && use(cloak)) continue;
+      }
       const los = hasLineOfSight(floor, hero.x, hero.y, near.x, near.y);
       if (los && dist <= 6) {
         const wands = [

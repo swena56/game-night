@@ -93,11 +93,14 @@ export function questOnStep(floor: DungeonFloor, hx: number, hy: number, bag: It
 }
 
 /** What claiming pays out: the chosen item, or both after a flawless duel. Fetch hands the keepsake back. */
-export function claimQuest(npc: NpcQuest, choice: 'weapon' | 'armor', bag: Item[]): Item[] {
+export function claimQuest(npc: NpcQuest, choice: 'weapon' | 'armor', bag: Item[], quickslots?: (string | null)[]): Item[] {
   npc.rewardClaimed = true;
   if (questKind(npc) === 'fetch') {
     const i = bag.findIndex((it) => it.questId === npc.id);
-    if (i >= 0) bag.splice(i, 1);
+    if (i >= 0) {
+      const [item] = bag.splice(i, 1);
+      if (quickslots) for (let slot = 0; slot < quickslots.length; slot++) if (quickslots[slot] === item.id) quickslots[slot] = null;
+    }
   }
   if (questKind(npc) === 'flawless' && !npc.flawlessBroken) return [npc.rewardWeapon, npc.rewardArmor];
   return [choice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor];

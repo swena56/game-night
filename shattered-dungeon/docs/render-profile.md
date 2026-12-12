@@ -1,0 +1,7 @@
+# Renderer baseline
+
+Run `node tests/shattered_profile.js` from the repository root after building the client. It opens a solo run on seed `PROFILE-1`, jumps to floors 1, 6, 11, 16 and 21, and centers the unchanged default camera on each entrance. It warms up for 1.2 seconds per floor, then keeps the renderer active and samples browser frames for three seconds. The result includes the game's draw calls, triangles, geometry and texture counts, JavaScript heap when available, frame p95 and the count over 50 ms.
+
+The 2026-12-11 capture is in `render-profile-2026-12-11.json`. It used headless Chromium and SwiftShader at 1280×800 with High graphics while other tests and the network soak were active. Draw calls ranged from 76 to 108 and triangles from about 215,000 to 280,000. The software renderer managed only 1–2 fps, so these very small frame samples cannot establish player-device performance or the two-minute slow-frame target. Three.js exposes a texture **count** here, not GPU texture memory in bytes. Each camera is at the same orientation and centered on its floor's entrance, but the generated scenes differ.
+
+Repeat on representative hardware with an otherwise idle machine, record texture memory with a suitable GPU profiler, and measure two minutes each of actual exploration and combat at Low and High. This capture is a diagnostic starting point, not a performance acceptance result.

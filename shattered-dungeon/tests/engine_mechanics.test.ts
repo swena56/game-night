@@ -152,6 +152,8 @@ describe('Core Simulation & Mechanics', () => {
     mage.debugJumpFloor(2);
     const f2 = mage.getFloor();
     expect(f2.questNpc).toBeDefined();
+    mage.state.hero.x = f2.questNpc!.x;
+    mage.state.hero.y = f2.questNpc!.y;
     expect(mage.interactQuestNpc()).toBe(true);
     expect(f2.questNpc!.accepted).toBe(true);
     f2.questNpc!.completed = true;

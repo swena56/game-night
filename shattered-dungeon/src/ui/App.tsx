@@ -1,4 +1,5 @@
 import { MODE_META } from '../core/competitive';
+import { visibleAimRivals } from './aimRivals';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
@@ -513,6 +514,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
       engineRef.current = mirror;
       rendererRef.current?.applyExternalState(mirror, pkt.events ?? []);
+      rendererRef.current?.setAimRivals(visibleAimRivals(pkt.state, viewId));
       replayAudioEvents(mirror, pkt.events ?? []);
       const allies = pkt.state.heroOrder
         .filter((id) => id !== viewId)
@@ -1116,9 +1118,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onAmbientField: (f) => audioRef.current?.setSurroundings(f),
         onFloatersUpdate: setFloaters,
         onContextLost: () => {
+          // Persist a safer setting for the next restoration or reload, but do not call GL while the context is lost.
+          setPrefs((prev) => prev.gfxQuality === 'low' ? prev : { ...prev, gfxQuality: 'low' });
           setToastMsg({ text: '⚠️ Graphics paused by the device. Restoring the view…', tone: 'warn' });
         },
         onContextRestored: () => {
+          rendererRef.current?.setGraphicsQuality(prefsRef.current.gfxQuality);
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
@@ -1145,7 +1150,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer.setShapeCues(Boolean(p.shapeCues));
       renderer.setCameraMode(p.cameraMode ?? 'classic');
     };
-    mountRenderer(engine);
+    try {
+      mountRenderer(engine);
+    } catch (err) {
+      // A device may refuse a WebGL context at startup, just as it can lose one later.
+      // Keep the engine and its cleanup alive while the normal bounded recovery retries.
+      console.error('[torchworn] renderer initialization failed', err);
+      onRenderCrash();
+    }
     // dev hosts only: probes (headless render checks) reach the live engine and view
     if (isDebugHost()) {
       (window as unknown as { __spdDebug?: unknown }).__spdDebug = { engine: () => engineRef.current, renderer: () => rendererRef.current };
@@ -1172,18 +1184,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (path.length === 0) return;
       const queue = [...path];
       rendererRef.current?.setPreviewPath(queue);
+      const gen = autoWalkGenRef.current;
+      const interrupted = (reason: string) => {
+        const text = `Auto-walk stopped: ${reason}`;
+        setToastMsg({ text, tone: 'warn' });
+        window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 2500);
+      };
 
       // Co-op auto-walk: step sequentially awaiting each authoritative server ack so latency never causes stale skips
       if (coopStateRef.current) {
-        const gen = autoWalkGenRef.current;
         const startDepth = coopStateRef.current.currentDepth;
         const finalGoal = queue[queue.length - 1];
         let replans = 0;
+        let failed = false;
         const runCoopSteps = async () => {
           while (queue.length > 0 && autoWalkGenRef.current === gen) {
             const cs = coopStateRef.current;
             const eng = engineRef.current;
             if (!cs || !eng || cs.status !== 'playing' || cs.turnMode === 'combat' || cs.currentDepth !== startDepth) {
+              if (cs?.turnMode === 'combat') interrupted('combat started.');
               break;
             }
             const next = queue.shift()!;
@@ -1200,6 +1219,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   continue;
                 }
               }
+              failed = true;
+              interrupted('the route is blocked.');
               break;
             }
             const hpBefore = eng.state.hero.hp;
@@ -1216,6 +1237,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   continue;
                 }
               }
+              failed = true;
+              interrupted(res.error ?? 'the route is blocked.');
               break;
             }
             rendererRef.current?.setPreviewPath(queue);
@@ -1225,10 +1248,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             const afterCs = coopStateRef.current;
             const afterEng = engineRef.current;
             if (!afterCs || !afterEng || afterCs.turnMode === 'combat' || afterEng.state.hero.hp < hpBefore) {
+              if (afterCs?.turnMode === 'combat') interrupted('combat started.');
+              else if (afterEng && afterEng.state.hero.hp < hpBefore) interrupted('you took damage.');
               break;
             }
           }
-          const arrived = queue.length === 0 && autoWalkGenRef.current === gen;
+          const arrived = !failed && queue.length === 0 && autoWalkGenRef.current === gen;
           if (autoWalkGenRef.current === gen) stopAutoWalk();
           if (arrived) onArrive?.();
         };
@@ -1249,11 +1274,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const moved = eng.moveOrAct(dx, dy);
         syncAndSave();
         if (!moved) {
+          interrupted('the route is blocked.');
           stopAutoWalk();
           return;
         }
         // Interrupt auto-walk if hostile enemy becomes visible, hero takes damage, or a DoT turns lethal (#2589 item 2)
         if (queue.length > 0 && (eng.getVisibleEnemies().length > 0 || eng.state.hero.hp < hpBefore || eng.getDotForecast().lethal)) {
+          const enemy = eng.getVisibleEnemies()[0];
+          interrupted(enemy ? `an enemy is in sight.` : eng.state.hero.hp < hpBefore ? 'you took damage.' : 'a status effect is dangerous.');
           stopAutoWalk();
           return;
         }
@@ -1265,7 +1293,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       };
 
       stepOnce();
-      if (queue.length > 0) {
+      if (queue.length > 0 && autoWalkGenRef.current === gen) {
         autoWalkTimerRef.current = window.setInterval(stepOnce, fastAnim ? 45 : 95);
       }
     },
@@ -1297,10 +1325,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const aimRefusal = (eng: GameEngine, mode: NonNullable<TargetMode>, tx: number, ty: number): string | null => {
     if (mode.kind !== 'duelist' && mode.kind !== 'kick') return null;
     const hero = eng.state.hero;
-    // co-op rivals (PvP) are legal too; let the server judge a tap on another hero
-    if (coopStateRef.current && Object.values(coopStateRef.current.heroes).some((h) => h.x === tx && h.y === ty && h.id !== hero.id)) return null;
     const floor = eng.getFloor();
-    const foe = floor.enemies.find((e) => e.hp > 0 && !e.isAlly && e.x === tx && e.y === ty && getTile(floor, tx, ty)?.visible);
+    const rival = visibleAimRivals(coopStateRef.current, hero.id).find((h) => h.x === tx && h.y === ty);
+    const foe = rival ?? floor.enemies.find((e) => e.hp > 0 && !e.isAlly && e.x === tx && e.y === ty && getTile(floor, tx, ty)?.visible);
     if (mode.kind === 'kick') {
       if (!foe) return 'Tap a ringed foe next to you to kick it.';
       return Math.max(Math.abs(tx - hero.x), Math.abs(ty - hero.y)) === 1 ? null : 'Kick only reaches a foe right next to you.';
@@ -1316,16 +1343,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const art = eng.getWeaponArtInfo();
     const ts = weaponArtTargets(eng.getFloor(), hero, art.range, eng.getVisibleEnemies());
     const cs = coopStateRef.current;
-    const rivals = cs ? Object.values(cs.heroes).some((h) => h.id !== hero.id && Math.max(Math.abs(h.x - hero.x), Math.abs(h.y - hero.y)) <= art.range) : false;
-    if (ts.length === 1 && !rivals) {
-      if (cs) dispatchCoopOrLocal({ type: 'weapon_art', tx: ts[0].x, ty: ts[0].y }, () => {});
+    const rivals = visibleAimRivals(cs, hero.id).filter((h) => !weaponArtBlock(eng.getFloor(), hero, art.range, h.x, h.y));
+    const targets = [...ts, ...rivals];
+    if (targets.length === 1) {
+      if (cs) dispatchCoopOrLocal({ type: 'weapon_art', tx: targets[0].x, ty: targets[0].y }, () => {});
       else {
-        eng.useWeaponArt(ts[0].x, ts[0].y);
+        eng.useWeaponArt(targets[0].x, targets[0].y);
         syncAndSave();
       }
       return;
     }
-    if (ts.length === 0 && !rivals) {
+    if (targets.length === 0) {
       flashToast(art.range === 1 ? `${art.name}: no foe next to you (a wall corner blocks diagonal blows).` : `${art.name}: no foe within ${art.range} tiles.`);
       return;
     }
@@ -1774,7 +1802,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Apply user graphics/audio/animation preferences whenever they change
   useEffect(() => {
     savePrefs(prefs);
-    rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
+    if (!rendererRef.current?.contextLost) rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
@@ -2959,7 +2987,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {(state.config.ascensionLevel ?? 0) > 0 && (
                 <span style={{ color: '#f97316', fontWeight: 700 }}>A{state.config.ascensionLevel}</span>
               )}
-              {state.ascending && <span style={{ color: '#facc15' }}>✨ ASCENDING</span>}
+              {state.ascending && <span style={{ color: '#facc15' }}><UiIcon name="spark" size={14} /> ASCENDING</span>}
               <span className="spd-hint-line">T{state.turn}</span>
             </div>
             <div className="spd-card spd-minimap-wrap" onClick={compactHud ? () => setMapOpen(false) : undefined}>
@@ -3220,7 +3248,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   disabled={(tome.charges ?? 0) <= 0}
                   onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })}
                 >
-                  ✨ Ember Psalter ({tome.charges ?? 0}/{tome.maxCharges ?? 5})
+                  <UiIcon name="spark" size={14} /> Ember Psalter ({tome.charges ?? 0}/{tome.maxCharges ?? 5})
                 </button>
               )}
               {eng.isNearAlchemyPot() && (
@@ -3229,8 +3257,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {eng.isInShop() && (
-                <button className="spd-btn spd-btn-accent" onClick={() => setModal('shop')}>
-                  🏪 Shop
+                <button data-spd-shop className="spd-btn spd-btn-accent" onClick={() => setModal('shop')}>
+                  <UiIcon name="gold" size={14} /> Shop
                 </button>
               )}
               {hero.dewVial > 0 && (
@@ -3240,7 +3268,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     dispatchCoopOrLocal({ type: 'drink_dew' }, () => eng.drinkDewVial());
                   }}
                 >
-                  💧 Aether ({hero.dewVial}/{hero.maxDewVial})
+                  <UiIcon name="potion" size={14} /> Aether ({hero.dewVial}/{hero.maxDewVial})
                 </button>
               )}
               {(() => {
@@ -3389,12 +3417,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
             {/* Quickslots */}
             <div className="spd-action-row">
-              {hero.quickslots.map((qid, idx) => {
+              {Array.from({ length: 4 }, (_, idx) => {
+                const qid = hero.quickslots[idx];
                 const it = qid
                   ? hero.inventory.find((i) => i.id === qid) ??
                     (hero.equipment.weapon?.id === qid ? hero.equipment.weapon : null)
                   : null;
-                if (!it) return null;
+                if (!it) return (
+                  <button
+                    key={idx}
+                    className="spd-btn spd-quickslot spd-quickslot-empty"
+                    title={`Quickslot ${idx + 1} is empty — open the bag to pin an item`}
+                    aria-label={`Quickslot ${idx + 1}: empty, open bag to pin an item`}
+                    onClick={() => setModal('inventory')}
+                  >
+                    <span className="spd-qs-key">{idx + 1}</span>
+                    <span aria-hidden="true">+</span>
+                    <span className="spd-qs-name">Empty</span>
+                  </button>
+                );
                 const dispName = eng.getDisplayName(it);
                 const dispColor = eng.getItemDisplayColor(it);
                 return (
@@ -3888,13 +3929,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onClose={() => setModal('none')}
         />
       )}
-      {modal === 'trade' && coopState && hero && (
+      {modal === 'trade' && coopState && hero && eng && (
         <TradeModal
           allies={coopState.heroOrder
             .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
             .map((id) => coopState.heroes[id])
             .filter((a) => a && !a.dead && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2)}
           items={hero.inventory}
+          getDisplayName={(item) => eng.getDisplayName(item)}
+          getDisplayColor={(item) => eng.getItemDisplayColor(item)}
           onGive={(targetHeroId, itemId) => dispatchCoopOrLocal({ type: 'give_item', targetHeroId, itemId }, () => {})}
           onClose={() => setModal('none')}
         />
@@ -4010,7 +4053,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   syncAndSave();
                 }}
               >
-                🏆 Claim Victory Now
+                <UiIcon name="crown" size={16} /> Claim Victory Now
               </button>
               <button
                 className="spd-btn"
@@ -4197,13 +4240,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               <button className="spd-btn spd-btn-accent" onClick={() => handleRestart(state.hero.heroClass)}>
-                ⚔️ Play Again ({classDef.name})
+                <UiIcon name="sword" size={16} /> Play Again ({classDef.name})
               </button>
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
                 🧙 Switch Class
               </button>
               <button className="spd-btn" onClick={() => setModal('journal')}>
-                📖 Journal
+                <UiIcon name="journal" size={16} /> Journal
               </button>
               {onOpenRoomResults && (
                 <button

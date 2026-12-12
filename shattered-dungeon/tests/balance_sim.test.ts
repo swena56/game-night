@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ALL_CLASSES, runBalance, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
+import { ALL_CLASSES, runBalance, runBotGame, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
 
 /**
  * Balance harness (#2585 item 9). A seeded bot plays real runs; the bands below are the report's: no class far
@@ -12,8 +12,28 @@ let report: BalanceReport;
 let runs: RunResult[];
 // Capped at floor 8 so the suite stays quick on the single-core dev box (#2589 item 5: the bot now uses wands, throws,
 // seeds and keys and gets much deeper, so full-length runs take ~5 s each). `npm run balance` does the full descent.
-beforeAll(() => {
-  ({ report, runs } = runBalance(6, ALL_CLASSES, ['normal'], { maxDepth: 8 }));
+beforeAll(async () => {
+  runs = [];
+  for (const heroClass of ALL_CLASSES) {
+    // A whole sweep can block the worker RPC for more than a minute on a busy host.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const part = runBalance(6, [heroClass], ['normal'], { maxDepth: 8 });
+    runs.push(...part.runs);
+    if (!report) {
+      report = part.report;
+      continue;
+    }
+    report.seconds += part.report.seconds;
+    Object.assign(report.perClass, part.report.perClass);
+    for (const [floor, count] of Object.entries(part.report.deathsByFloor)) report.deathsByFloor[Number(floor)] = (report.deathsByFloor[Number(floor)] ?? 0) + count;
+    for (const [cause, count] of Object.entries(part.report.deathsByCause)) report.deathsByCause[cause] = (report.deathsByCause[cause] ?? 0) + count;
+    for (const [id, counts] of Object.entries(part.report.items)) {
+      const total = report.items[id] ??= { picked: 0, used: 0, useRate: 0 };
+      total.picked += counts.picked;
+      total.used += counts.used;
+      total.useRate = total.picked ? +(total.used / total.picked).toFixed(2) : 0;
+    }
+  }
 }, 180_000);
 
 const DOT = /gas|bleeding|burning|ooze|starvation|poison/;
@@ -86,10 +106,16 @@ describe('balance harness (#2585 item 9, #2589)', () => {
   // Polish plan phase 6 target: a careful player wins 15-35% on normal (docs/balance-report.md).
   // Four runs swung between 0 and 75% on unrelated level-generation changes, so this takes eight (16 runs: 25% at the
   // level-quality round, 44% before it).
-  it('band: the careful bot wins 15-35% of full-length normal runs', () => {
-    const { report: full } = runBalance(8, ['warrior', 'mage'], ['normal'], { maxDepth: 25 });
-    const rates = Object.values(full.perClass).map((p) => p.winRate);
-    const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
+  it('band: the careful bot wins 15-35% of full-length normal runs', async () => {
+    // Yield between complete runs so Vitest can service worker RPC while this CPU-heavy check runs.
+    const full: RunResult[] = [];
+    for (const heroClass of ['warrior', 'mage'] as const) {
+      for (let i = 0; i < 8; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        full.push(runBotGame(`BAL-normal-${heroClass}-${i}`, heroClass, 'normal', { maxDepth: 25 }));
+      }
+    }
+    const avg = full.filter((run) => run.won).length / full.length;
     expect(avg).toBeGreaterThanOrEqual(0.15);
     expect(avg).toBeLessThanOrEqual(0.35);
   }, 400_000);

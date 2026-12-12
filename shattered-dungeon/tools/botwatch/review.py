@@ -220,10 +220,14 @@ class Store:
 
 
 def build_zip(d, sid, files, session, flags):
-    """Images plus a flags.json/notes.md describing them, so a review can be handed on."""
+    """Images, session diagnostics and review notes, so a review can be handed on."""
     by_file = {fr['file']: fr for fr in session.get('frames', [])}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:  # jpg/png are already compressed
+        for diagnostic in ('session.json', 'events.jsonl'):
+            p = os.path.join(d, diagnostic)
+            if os.path.isfile(p):
+                z.write(p, f'{sid}/{diagnostic}')
         lines = [f'# Torchworn bot watch: {sid}', '']
         meta = {}
         for name in files:

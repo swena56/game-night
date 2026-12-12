@@ -1,4 +1,7 @@
 import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { sellOne } from './actions/shop';
+import { eatFood } from './actions/food';
+import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
@@ -114,6 +117,7 @@ export function migrateSaveState(raw: unknown): GameState {
   s.itemNotes = s.itemNotes && typeof s.itemNotes === 'object' ? s.itemNotes : {};
   s.partialClues = s.partialClues && typeof s.partialClues === 'object' ? s.partialClues : {};
   migrateTalentIds(hero);
+  normalizeWeaponCharges(hero);
   // Originality pass (phase 4): old enemy and badge ids
   migrateFloorEnemyIds(floors);
   s.discoveredEnemies = (s.discoveredEnemies as string[]).map((k) => migrateEnemyKind(k)) as GameState['discoveredEnemies'];
@@ -196,8 +200,8 @@ export class GameEngine {
       shield: classDef.hasSeal ? 4 : 0,
       maxShield: classDef.hasSeal ? 4 : 0,
       shieldRegenAccum: 0,
-      weaponCharges: classDef.id === 'duelist' ? 3 : 2,
-      maxWeaponCharges: classDef.id === 'duelist' ? 3 : 2,
+      weaponCharges: 2,
+      maxWeaponCharges: 2,
       weaponChargeAccum: 0,
       comboCount: 0,
       rage: 0,
@@ -641,7 +645,6 @@ export class GameEngine {
 
   public isInShop(): boolean {
     const floor = this.getFloor();
-    if (floor.shopItems.length === 0) return false;
     const cell = getTile(floor, this.state.hero.x, this.state.hero.y);
     if (!cell || cell.roomId < 0) return false;
     return floor.rooms[cell.roomId]?.kind === 'shop';
@@ -1174,6 +1177,8 @@ export class GameEngine {
 
     this.passiveSpot();
     afterHeroStep(this.delveCtx());
+    // Close a champion's seal before enemies act on the entry step.
+    this.tickChallengeSeals(floor);
     this.finishHeroAction(getHeroMoveDelay(hero));
     return true;
   }
@@ -1886,64 +1891,7 @@ export class GameEngine {
     if (item.category === 'food') {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
-      const dietMult = this.hasChallenge('on_diet') ? 0.5 : 1.0;
-      let eatDelay = 2;
-      if (item.templateId === 'pasty') {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(450 * dietMult));
-        applyStatus(hero.statuses, 'healing', 4, 1, 'pasty');
-        eatDelay = 3;
-      } else if (item.templateId === 'meat_pie') {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(450 * dietMult));
-        applyStatus(hero.statuses, 'healing', 12, 1, 'meat pie');
-        eatDelay = 3;
-      } else if (item.templateId === 'honeyed_stew') {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(350 * dietMult));
-        removeStatus(hero.statuses, 'poison');
-        removeStatus(hero.statuses, 'bleeding');
-        const heal = Math.max(4, Math.round(hero.maxHp * 0.35));
-        hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-        this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-        eatDelay = 2;
-      } else if (item.templateId === 'trail_jerky') {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(140 * dietMult));
-        applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');
-        eatDelay = 0.5;
-      } else if (item.templateId === 'ration') {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(300 * dietMult));
-        eatDelay = 2;
-      } else {
-        hero.hunger = Math.max(0, hero.hunger - Math.round(180 * dietMult));
-        eatDelay = 2;
-      }
-      if (item.templateId === 'mystery_meat' && this.rng.chance(0.35)) {
-        applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');
-        this.addLog('Ugh! The raw mystery meat upsets your stomach!', 'danger');
-      } else if (item.templateId === 'trail_jerky') {
-        this.addLog('You chew the Trail Jerky on the move (+Haste, 0.5 turn)!', 'positive');
-      } else if (item.templateId === 'meat_pie') {
-        this.addLog('You feast on the Spiced Meat Pie — Well Fed (12 turns regen)!', 'positive');
-      } else if (item.templateId === 'honeyed_stew') {
-        this.addLog('The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
-      } else {
-        this.addLog(`You eat the ${item.name}. That tastes good!`, 'positive');
-      }
-      // Class eating talents
-      const hearty = talentRank(hero, 'hearty_meal');
-      if (hearty > 0) {
-        if (hero.heroClass === 'mage' && hero.equipment.weapon?.templateId === 'mages_staff') {
-          const st = hero.equipment.weapon;
-          st.charges = Math.min(st.maxCharges ?? 4, (st.charges ?? 0) + hearty);
-        } else if (hero.heroClass === 'duelist') {
-          hero.weaponCharges = Math.min(hero.maxWeaponCharges, hero.weaponCharges + hearty);
-        } else if (hero.heroClass === 'cleric') {
-          const tome = hero.inventory.find((i) => i.templateId === 'holy_tome');
-          if (tome) tome.charges = Math.min(tome.maxCharges ?? 5, (tome.charges ?? 0) + hearty);
-        } else if (hero.hp < hero.maxHp * 0.6) {
-          const heal = hearty * 3;
-          hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-          this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-        }
-      }
+      const eatDelay = eatFood(hero, item, this.rng, this.events, (text, tone) => this.addLog(text, tone), this.hasChallenge('on_diet') ? 0.5 : 1);
       this.finishHeroAction(eatDelay);
       return true;
     }
@@ -2211,7 +2159,7 @@ export class GameEngine {
   }
 
   public buyShopItem(index: number): boolean {
-    if (this.state.status !== 'playing') return false;
+    if (this.state.status !== 'playing' || !this.isInShop()) return false;
     const floor = this.getFloor();
     const entry = floor.shopItems[index];
     if (!entry) return false;
@@ -2230,25 +2178,12 @@ export class GameEngine {
 
   /** Sell an unequipped inventory item back to the shopkeeper for half value (#2565). */
   public sellInventoryItem(itemId: string): boolean {
-    if (this.state.status !== 'playing') return false;
+    if (this.state.status !== 'playing' || !this.isInShop()) return false;
     const hero = this.state.hero;
-    const idx = hero.inventory.findIndex((i) => i.id === itemId);
-    if (idx < 0) return false;
-    const item = hero.inventory[idx];
-    if (item.cursed && item.cursedKnown) {
-      this.addLog('The merchant refuses to buy visibly cursed goods.', 'info');
-      return false;
-    }
-    const unitPrice = Math.max(5, Math.round((item.value + item.level * 25) * 0.5));
-    const name = this.getDisplayName(item);
-    if (item.stackable && item.quantity > 1) {
-      item.quantity -= 1;
-    } else {
-      hero.inventory.splice(idx, 1);
-      hero.quickslots = hero.quickslots.map((q) => (q === itemId ? null : q));
-    }
-    hero.gold += unitPrice;
-    this.addLog(`Sold ${name} to the merchant for ${unitPrice}g.`, 'loot');
+    const sale = sellOne(hero.inventory, hero.quickslots, itemId);
+    if (!sale) return false;
+    hero.gold += sale.price;
+    this.addLog(`Sold ${this.getDisplayName(sale.item)} to the merchant for ${sale.price}g.`, 'loot');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -2350,14 +2285,7 @@ export class GameEngine {
     const d0 = ch.doorCoords[0];
     this.events.emit({ type: 'explosion', x: d0.x, y: d0.y, radius: 1, color: meta.color });
     if (ch.kind === 'elite_sanctum') {
-      const champ = floor.enemies.find((e) => e.id === ch.championId);
-      if (champ) {
-        champ.aiState = 'hunting';
-        champ.alerted = true;
-        champ.targetX = h.x;
-        champ.targetY = h.y;
-      }
-      this.addLog(`${meta.icon} The seal shatters! The champion rises. Once you step inside, the seal closes behind you.`, 'boss');
+      this.addLog(`${meta.icon} The seal shatters! The champion waits inside. Once you enter, the seal closes behind you.`, 'boss');
     } else {
       this.addLog(`${meta.icon} The seal shatters. The ${meta.name} lies open.`, 'info');
     }
@@ -2377,6 +2305,13 @@ export class GameEngine {
       if (!ch.triggered && inRoom) {
         ch.triggered = true;
         this.setSealTiles(ch, true);
+        const champ = floor.enemies.find((e) => e.id === ch.championId);
+        if (champ) {
+          champ.aiState = 'hunting';
+          champ.alerted = true;
+          champ.targetX = h.x;
+          champ.targetY = h.y;
+        }
         this.addLog('🛡️ The seal closes behind you! Defeat the champion to break it.', 'boss');
       } else if (ch.triggered && !inRoom && !onRing) {
         // Escaped by teleport or stairs: the champion recovers and the seal is restored
@@ -2506,18 +2441,7 @@ export class GameEngine {
   }
 
   public sellItem(itemId: string): boolean {
-    if (this.state.status !== 'playing' || !this.isInShop()) return false;
-    const hero = this.state.hero;
-    const idx = hero.inventory.findIndex((i) => i.id === itemId);
-    if (idx < 0) return false;
-    const item = hero.inventory[idx];
-    const price = Math.max(5, Math.round(item.value * 0.5 * (1 + item.level * 0.5)) * item.quantity);
-    hero.inventory.splice(idx, 1);
-    hero.gold += price;
-    this.addLog(`Sold ${this.getDisplayName(item)} for ${price}g.`, 'loot');
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
-    return true;
+    return this.sellInventoryItem(itemId);
   }
 
   public spendTalentPoint(talentId: string): boolean {
@@ -2565,7 +2489,7 @@ export class GameEngine {
   public interactQuestNpc(rewardChoice?: 'weapon' | 'armor'): boolean {
     const floor = this.getFloor();
     const npc = floor.questNpc;
-    if (!npc || npc.rewardClaimed) return false;
+    if (this.state.status !== 'playing' || !npc || !this.isNearQuestNpc()) return false;
 
     if (!npc.accepted) {
       this.addLog(acceptQuest(npc, floor, this.state.hero.inventory), 'positive');
@@ -2581,7 +2505,7 @@ export class GameEngine {
       }
       const wasFlawless = questKind(npc) === 'flawless' && !npc.flawlessBroken;
       const wasRescue = questKind(npc) === 'rescue';
-      const rewards = claimQuest(npc, rewardChoice, this.state.hero.inventory);
+      const rewards = claimQuest(npc, rewardChoice, this.state.hero.inventory, this.state.hero.quickslots);
       bumpRunCounter(this.state, 'quests');
       if (wasFlawless) markFlawless(this.state);
       if (wasRescue) bumpRunCounter(this.state, 'rescues');
@@ -3882,6 +3806,16 @@ export class GameEngine {
         continue;
       }
 
+      // A sealed champion stays in its room until the player commits to the duel. Other enemies act normally.
+      const waitingChampion = floor.challengeRooms?.some(
+        (ch) => ch.championId === enemy.id && ch.doorCoords?.length && !ch.triggered && !ch.completed &&
+          getTile(floor, enemy.x, enemy.y)?.roomId === ch.roomId
+      );
+      if (waitingChampion) {
+        this.scheduler.spend(enemy.id, 1);
+        continue;
+      }
+
       // Tick enemy statuses once per action
       const standingWater = getTile(floor, enemy.x, enemy.y)?.type === TileType.Water;
       const stTick = tickStatuses(enemy.statuses, standingWater, 1);
@@ -4365,6 +4299,7 @@ export class GameEngine {
     }
     if (hero.heroClass === 'duelist') {
       hero.maxWeaponCharges = hero.subclass === 'champion' ? 4 : 2;
+      hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
     }
     const keenEye = hero.talents['keen_eye'] ?? 0;
     const baseView = this.hasChallenge('into_darkness') ? 4 : 8;

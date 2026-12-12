@@ -8,8 +8,28 @@ import { formatServerLine, formatClientLine } from '../src/ui/perfProbe';
 import { CoopEngine } from '../src/core/coopEngine';
 import { wireState } from '../server/roomManager';
 import { unpackWire } from '../src/core/wire';
+import { ServerMetrics } from '../server/metrics';
 
 describe('phase 7 diagnostics: the server reports the game that is being played', () => {
+  it('counts the UTF-8 bytes of sampled packets', () => {
+    const metrics = new ServerMetrics();
+    const packet = { text: '🕯️ Torch' };
+    metrics.packet(packet, 2);
+    expect(metrics.snapshot().packetBytesAvg).toBe(Buffer.byteLength(JSON.stringify(packet), 'utf8'));
+    expect(metrics.snapshot().bytesOutEst).toBe(Buffer.byteLength(JSON.stringify(packet), 'utf8') * 2);
+  });
+
+  it('rejects promptly if its port is already in use', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-port-'));
+    const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
+    try {
+      await expect(createCoopServer({ port: srv.port, saveDir: tmpDir })).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('/health and server_stats count a private match as playing and time its commands', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-diag-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
@@ -41,6 +61,10 @@ describe('phase 7 diagnostics: the server reports the game that is being played'
       expect(health.commandMs.p50).toBeGreaterThanOrEqual(0);
       expect(health.packets).toBeGreaterThan(0);
       expect(health.packetBytesAvg).toBeGreaterThan(100);
+      expect(health.heapUsedMB).toBeGreaterThan(0);
+      expect(health.heapTotalMB).toBeGreaterThanOrEqual(health.heapUsedMB);
+      expect(health.externalMB).toBeGreaterThanOrEqual(0);
+      expect(health.arrayBuffersMB).toBeGreaterThanOrEqual(0);
 
       const viaSocket: any = await new Promise((res) => c1.emit('server_stats', res));
       expect(viaSocket.playing).toBe(1);

@@ -125,6 +125,7 @@ REQUEST_LIMITS = {
     "/api/join-public": (40, 60),
     "/api/feedback": (5, 600),
     "/api/axe-debug": (180, 60),
+    "/api/torchworn-diagnostics": (180, 60),
     "/api/profile/put": (60, 60),
     "/api/events": (60, 60),
     "/api/admin/login": (5, 300),
@@ -1729,6 +1730,25 @@ def log_axe_debug(body):
     return {"ok": True}
 
 
+def log_torchworn_diagnostic(body):
+    """Bounded browser diagnostics from the development game, never a player save or input."""
+    kind = body.get("type")
+    if kind not in ("error", "rejection", "console_error", "inventory", "shop", "browser_start", "heartbeat", "pagehide", "webgl_lost", "webgl_restored"):
+        raise GameError("Bad diagnostic event.")
+    entry = {"at": time.time(), "type": kind}
+    for key, limit in (("message", 8000), ("stack", 8000), ("source", 1000), ("action", 200), ("visibility", 20), ("session", 40)):
+        value = body.get(key)
+        if isinstance(value, str):
+            entry[key] = value[:limit]
+    for key in ("line", "column", "heapUsed", "heapLimit"):
+        if type(body.get(key)) is int and 0 <= body[key] <= 2**53:
+            entry[key] = body[key]
+    with AXE_DEBUG_LOCK:
+        with open(os.path.join(DATA_DIR, f"torchworn-dev{_SUFFIX}.jsonl"), "a", encoding="utf-8") as log:
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
 def peek(body):
     """A read-only question for the current game (e.g. what a half-placed word would score): no state
     changes, no broadcast."""
@@ -2431,6 +2451,26 @@ class Handler(BaseHTTPRequestHandler):
         """May this request run code on this machine: at localhost on it, or from the network where that was switched on."""
         return self.admin_local() or self.admin_network()
 
+    def diagnostic_device(self):
+        """A same-origin browser directly connected to the local development server."""
+        if PORT != ADMIN_PORT or RELEASE or TRUST_CADDY or in_container():
+            return False
+        if any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Proto", "X-Forwarded-Host")):
+            return False
+        host, origin = self.headers.get("Host", "").lower(), self.headers.get("Origin", "").lower()
+        if not origin or origin not in (f"http://{host}", f"https://{host}"):
+            return False
+        if self.admin_local():
+            return True
+        if not isinstance(self.connection, ssl.SSLSocket):
+            return False
+        try:
+            peer = ipaddress.ip_address(self.client_address[0].split("%")[0])
+            peer = getattr(peer, "ipv4_mapped", None) or peer
+            return any(peer in net for net in LAN_NETWORKS)
+        except ValueError:
+            return False
+
     def admin_token(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
             name, _, value = part.strip().partition("=")
@@ -2822,6 +2862,8 @@ class Handler(BaseHTTPRequestHandler):
             routes["/api/admin/feedback/implement/review"] = review_implement
             routes["/api/admin/feedback/implement/ship"] = ship_implement
             routes["/api/admin/restart"] = restart_server
+        if self.diagnostic_device():
+            routes["/api/torchworn-diagnostics"] = log_torchworn_diagnostic
         if self.dev_local() and self.editor_ok():
             routes["/api/pinball-tables/save"] = save_listed_table
             routes["/api/pinball-tables/delete"] = delete_listed_table

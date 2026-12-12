@@ -2,6 +2,12 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ShatteredApp } from './ui/App';
 import { CrashGuard } from './ui/CrashGuard';
+import { installDevDiagnostics } from './devDiagnostics';
+const diagnosticHost = window.location.hostname;
+const localDiagnostics = /^(localhost|127\.0\.0\.1|\[?::1\]?|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test(diagnosticHost) || /\.(local|lan)$/.test(diagnosticHost);
+if (window.location.port === '8000' && localDiagnostics) {
+  installDevDiagnostics('/api/torchworn-diagnostics');
+}
 
 interface KitFit {
   refit(): void;
@@ -104,7 +110,7 @@ function registerGameNightUI() {
       main.appendChild(host);
       fitter?.stop();
       const kit = typeof Kit !== 'undefined' ? Kit : w.Kit;
-      fitter = kit?.fit ? kit.fit(host, { fill: true, min: 260, maxAspect: 4, root: host, gap: 0, below: 0 }) : null;
+      fitter = kit?.fit ? kit.fit(host, { fill: true, min: 0, maxAspect: Infinity, root: host, gap: 0, below: 0 }) : null;
       requestAnimationFrame(() => fitter?.refit());
       reactRoot = createRoot(host);
       mountKey = '';

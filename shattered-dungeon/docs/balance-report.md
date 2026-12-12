@@ -1,5 +1,26 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-11: 4,000-turn cutoff investigation
+
+Ran one deterministic normal-difficulty, careful-policy run per class with seed `BAL-normal-<class>-0`, first with
+`maxTurns: 4000` and again with the same seed and `maxTurns: 20000`. All six were alive and unstuck at the shorter
+cutoff, on floors 9–12. The Warrior stopped at turn 4007 because the limit is checked between bot decisions, and one
+decision can advance several turns. The longer runs ended as follows:
+
+| Class | Outcome | Floor | Turns |
+|-------|---------|-------|-------|
+| Warrior | Died | 21 | 8,412 |
+| Mage | Died | 17 | 9,521 |
+| Rogue | Won | 25 | 11,054 |
+| Huntress | Died | 22 | 8,573 |
+| Duelist | Died | 24 | 11,072 |
+| Cleric | Died | 21 | 9,051 |
+
+Thus the 4,000-turn cutoff, rather than death, ended these six short runs. Raising it allowed all six to reach a
+decisive outcome, but five died along the way. One seed per class cannot establish a class win rate or rule out
+other seeds ending before the cutoff. Reproduce with `runBotGame(seed, heroClass, 'normal', { maxTurns: 4000 })`
+and `maxTurns: 20000`; `maxDepth` defaults to 25 and the policy defaults to careful.
+
 Measured 2026-12-08 with the headless bot in `src/sim/balanceBot.ts`, on full-length runs (to floor 25). Each
 number below is from 10 seeded runs per class (60 per row) unless noted. Rerun with
 `npm run balance -- --runs 10 --policy strong` (about 2 minutes on the single-core dev box); add `--ascension N`
@@ -34,7 +55,7 @@ Still open: floor 21 (first floor of region 5) holds about a quarter of all deat
 - **Two policies:** "careful" plays like a cautious new player; "strong" plays like a practised one (heals earlier,
   rests to full, opens at range).
 
-## Results (normal difficulty, after the changes below)
+## Earlier results (normal difficulty, before the later update above)
 
 | Policy | Wins | Average floor | Deaths by region, boss share |
 |--------|------|---------------|------------------------------|
@@ -86,14 +107,14 @@ left open.
 | Each boss under 40% of its region's deaths | Met for the practised bot in every region and for the careful bot everywhere but region 3 (Colossus ≈45%; see change 3). CI checks region 1. |
 | Damage over time under 20% of deaths | Met (8% strong; CI checks floors 1–8). |
 | Every class within 60% of the best class's depth | Met (CI). |
-| Careful bot wins 15–35% on normal | **Not met:** no bot wins yet. Kept as an `it.fails` band in `tests/balance_sim.test.ts`, so CI turns red the day the bot starts winning. |
-| Ascension lowers the win rate level by level | Not measurable while nobody wins. The depth proxy falls overall, but not strictly level by level. |
+| Careful bot wins 15–35% on normal | Met in the later 30-run sample above. `tests/balance_sim.test.ts` checks a 16-run sample across Warrior and Mage. |
+| Ascension lowers the win rate level by level | Not established by the earlier depth proxy; a fresh win-rate comparison is still needed. |
 
-**Why nobody wins.** The bot still dies to things a person handles by reading the board:
+The earlier zero-win runs exposed several weaknesses that remain candidates for investigation:
 - It stands in Crystal Mite swarms.
 - It doesn't pull fights back into corridors.
 - It never brews.
 
-The next bot work is corridor fighting and retreating on low HP; after that the win band means something.
+Corridor fighting and retreating on low HP remain possible bot improvements.
 `tests/balance_deep.test.ts` plays two classes to floor 15 on every CI run, so long runs can't quietly start getting
 stuck or crashing.

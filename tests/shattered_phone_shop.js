@@ -1,0 +1,82 @@
+// Exercises the shipped bundle on an emulated phone with a large shop sell list.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright-core');
+
+(async () => {
+  const root = path.join(__dirname, '../static/games');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/shattered-three.js"></script><script src="/shattered.js"></script>');
+    }
+    const name = path.basename(req.url || '');
+    if (!['shattered.js', 'shattered-three.js', 'shattered.css'].includes(name)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8' });
+    fs.createReadStream(path.join(root, name)).pipe(res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) errors.push(m.text()); });
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      window.webglContexts = [];
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        const context = getContext.call(this, type, ...args);
+        if (type === 'webgl2' && context && !window.webglContexts.includes(context)) window.webglContexts.push(context);
+        return context;
+      };
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.addStyleTag({ url: '/shattered.css' });
+    await page.evaluate(() => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render({ code: 'SHOP', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'PHONE-SHOP', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
+    });
+    await page.waitForSelector('[data-spd-bag]', { timeout: 60000 });
+    await page.getByText('No boon', { exact: true }).click();
+    await page.evaluate(() => {
+      const e = window.__spdDebug.engine();
+      const ids = ['dagger', 'studded_gloves', 'rapier', 'cudgel', 'wand_lightning', 'ring_haste', 'potion_healing', 'scroll_upgrade'];
+      for (let i = 0; i < 5; i++) for (const id of ids) e.debugSpawnItem(id, i);
+      const f = e.getFloor();
+      f.tiles[e.state.hero.y * f.width + e.state.hero.x].roomId = 0;
+      f.rooms[0].kind = 'shop';
+      e.events.emit({ type: 'state_updated' });
+    });
+    await page.getByRole('button', { name: 'Shop', exact: true }).click();
+    await page.locator('.spd-shop-modal').getByRole('button', { name: /Sell Items/ }).click();
+    const gold = await page.evaluate(() => window.__spdDebug.engine().state.hero.gold);
+    await page.locator('.spd-shop-modal button').filter({ hasText: 'Sell ·' }).first().click();
+    assert.ok(await page.evaluate((old) => window.__spdDebug.engine().state.hero.gold > old, gold), 'selling must award gold');
+    const before = await page.evaluate(() => ({ ...window.__spdDebug.renderer().renderer.info.memory }));
+    for (let i = 0; i < 12; i++) {
+      await page.locator('.spd-shop-modal').getByRole('button', { name: /Buy \(/ }).click();
+      await page.locator('.spd-shop-modal').getByRole('button', { name: /Sell Items/ }).click();
+      await page.locator('.spd-shop-modal button').filter({ hasText: 'Sell ·' }).first().click();
+    }
+    const after = await page.evaluate(() => ({ ...window.__spdDebug.renderer().renderer.info.memory }));
+    assert.ok(after.textures <= before.textures + 4 && after.geometries <= before.geometries + 20,
+      `shop interactions should not continually accumulate GPU resources: ${JSON.stringify({ before, after })}`);
+    assert.equal(await page.evaluate(() => window.webglContexts.length), 1, 'phone shop must not create a second WebGL context');
+    const graphics = await page.evaluate(() => {
+      const renderer = window.__spdDebug.renderer();
+      return { pixelRatio: renderer.renderer.getPixelRatio(), antialias: renderer.renderer.getContext().getContextAttributes().antialias,
+        samples: renderer.composerTarget.samples };
+    });
+    assert.deepEqual(graphics, { pixelRatio: 1, antialias: false, samples: 0 }, 'phone GPU load should stay bounded at high device pixel ratios');
+    assert.deepEqual(errors, []);
+    console.log('Production bundle phone shop: repeated sales, bounded GPU resources, one context, no browser errors');
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+})().catch((error) => { console.error(error); process.exitCode = 1; });

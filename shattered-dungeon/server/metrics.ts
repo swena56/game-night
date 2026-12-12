@@ -45,7 +45,7 @@ export class ServerMetrics {
     this.fanout += recipients;
     if (this.packets % 8 === 1) {
       try {
-        this.sampledBytes += JSON.stringify(p).length;
+        this.sampledBytes += Buffer.byteLength(JSON.stringify(p), 'utf8');
         this.sampledPackets++;
       } catch {
         /* unserializable packet: socket.io would fail too; just skip the sample */
@@ -55,6 +55,7 @@ export class ServerMetrics {
 
   snapshot() {
     const avgBytes = this.sampledPackets ? Math.round(this.sampledBytes / this.sampledPackets) : null;
+    const memory = process.memoryUsage();
     return {
       uptime: Math.round((Date.now() - this.started) / 1000),
       commands: this.commands,
@@ -64,7 +65,11 @@ export class ServerMetrics {
       packets: this.packets,
       packetBytesAvg: avgBytes,
       bytesOutEst: avgBytes === null ? 0 : avgBytes * this.fanout,
-      rssMB: Math.round(process.memoryUsage().rss / (1 << 20)),
+      rssMB: Math.round(memory.rss / (1 << 20)),
+      heapUsedMB: Math.round(memory.heapUsed / (1 << 20)),
+      heapTotalMB: Math.round(memory.heapTotal / (1 << 20)),
+      externalMB: Math.round(memory.external / (1 << 20)),
+      arrayBuffersMB: Math.round(memory.arrayBuffers / (1 << 20)),
     };
   }
 }

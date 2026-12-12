@@ -1,4 +1,5 @@
 import { copySeed, normalizeSeed } from './copySeed';
+import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
 import React, { useEffect, useState } from 'react';
@@ -761,6 +762,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       {!isEquipped && inShop && (
                         <button
                           className="spd-btn spd-btn-accent"
+                          disabled={selected.cursed && selected.cursedKnown}
+                          title={selected.cursed && selected.cursedKnown ? 'The merchant refuses visibly cursed goods.' : undefined}
                           onClick={() => {
                             if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
                             else {
@@ -769,7 +772,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             }
                           }}
                         >
-                          <UiIcon name="gold" size={14} /> Sell (+{Math.max(5, Math.floor(selected.value * 0.5))}g)
+                          <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
                         </button>
                       )}
                       {!isEquipped && (
@@ -896,7 +899,7 @@ export const ShopModal: React.FC<{
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="spd-modal spd-shop-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="gold" size={20} /> Dungeon Merchant · {gold}g</h3>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -928,7 +931,7 @@ export const ShopModal: React.FC<{
           </button>
           {(
             <button className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
-              💰 Sell Items ({engine.state.hero.inventory.length})
+              <UiIcon name="gold" size={14} /> Sell Items ({engine.state.hero.inventory.length})
             </button>
           )}
         </div>
@@ -996,7 +999,7 @@ export const ShopModal: React.FC<{
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {engine.state.hero.inventory.map((it) => {
-              const sellPrice = Math.max(5, Math.round((it.value + it.level * 25) * 0.5));
+              const sellPrice = shopSalePrice(it);
               const cursed = it.cursed && it.cursedKnown;
               return (
                 <div key={it.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
@@ -1180,11 +1183,11 @@ export const HeroStatsModal: React.FC<{
         </div>
         <div className="spd-stats-row" style={{ fontSize: 13, marginBottom: 12 }}>
           <span>❤️ HP: {h.hp}/{h.maxHp}</span>
-          <span>🛡️ Shield: {h.shield}/{h.maxShield}</span>
+              <span><UiIcon name="shield" size={14} /> Shield: {h.shield}/{h.maxShield}</span>
           <span>💪 Strength: {h.strength}</span>
           <span>🎯 Accuracy: {h.attackSkill}</span>
           <span>💨 Evasion: {h.defenseSkill}</span>
-          <span>💀 Kills: {h.kills}</span>
+              <span><UiIcon name="skull" size={14} /> Kills: {h.kills}</span>
         </div>
 
         {/* Subclass Selection (unlocked at Level 3+) */}
@@ -1311,7 +1314,7 @@ export const QuestNpcModal: React.FC<{
                   onClose();
                 }}
               >
-                <strong>⚔️ {engine.getDisplayName(npc.rewardWeapon)}</strong>
+                <strong><UiIcon name="sword" size={14} /> {engine.getDisplayName(npc.rewardWeapon)}</strong>
                 <span className="spd-hint-line">{npc.rewardWeapon.description}</span>
               </button>
               <button
@@ -1325,7 +1328,7 @@ export const QuestNpcModal: React.FC<{
                   onClose();
                 }}
               >
-                <strong>🛡️ {engine.getDisplayName(npc.rewardArmor)}</strong>
+                <strong><UiIcon name="shield" size={14} /> {engine.getDisplayName(npc.rewardArmor)}</strong>
                 <span className="spd-hint-line">{npc.rewardArmor.description}</span>
               </button>
             </div>

@@ -11,15 +11,16 @@ interface Props {
 interface State {
   error: unknown;
   generation: number;
+  retryScheduled: boolean;
 }
 
 export class CrashGuard extends React.Component<Props, State> {
-  state: State = { error: null, generation: 0 };
+  state: State = { error: null, generation: 0, retryScheduled: false };
   private tries: number[] = [];
   private timer = 0;
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
-    return { error };
+    return { error, retryScheduled: false };
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
@@ -28,6 +29,7 @@ export class CrashGuard extends React.Component<Props, State> {
     this.tries = this.tries.filter((t) => now - t < 60000);
     if (this.tries.length >= 2) return;
     this.tries.push(now);
+    this.setState({ retryScheduled: true });
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.retry(), 900);
   }
@@ -37,12 +39,12 @@ export class CrashGuard extends React.Component<Props, State> {
   }
 
   private retry = (): void => {
-    this.setState((s) => ({ error: null, generation: s.generation + 1 }));
+    this.setState((s) => ({ error: null, generation: s.generation + 1, retryScheduled: false }));
   };
 
   render(): React.ReactNode {
     if (this.state.error) {
-      const auto = this.tries.length < 2 || Date.now() - this.tries[this.tries.length - 1] < 900;
+      const auto = this.state.retryScheduled;
       return (
         <div
           className="spd-crash"

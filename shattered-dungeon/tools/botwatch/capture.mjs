@@ -9,7 +9,7 @@
  *   node tools/botwatch/capture.mjs --interval 2 --minutes 30 --roster warrior,mage,rogue --runs 3
  *   node tools/botwatch/capture.mjs --frames 50 --seed DEMO-7 --events      # + extra frames on floor/death/combat
  *
- * Writes tools/botwatch/captures/<session>/frame_00001.jpg … and session.json (frame metadata).
+ * Writes frames, session.json (frame metadata), and events.jsonl (client diagnostics and match snapshots).
  * Review them with: python3 tools/botwatch/review.py   → http://localhost:5180
  *
  * Needs: vite dev server on 5173 (started here when it is down), co-op server on 8001, playwright-core in ../tests/node_modules.
@@ -86,6 +86,10 @@ const sessionId = opts.id || (opts.name ? `${stamp}_${opts.name}` : stamp);
 console.log(`session ${sessionId}`);
 const dir = path.join(opts.out, sessionId);
 fs.mkdirSync(dir, { recursive: true });
+const logEvent = (type, details = {}) => {
+  fs.appendFileSync(path.join(dir, 'events.jsonl'), JSON.stringify({ at: new Date().toISOString(), type, ...details }) + '\n');
+};
+logEvent('session_start', { sessionId, options: opts });
 
 const session = {
   id: sessionId,
@@ -172,6 +176,7 @@ async function ensureDevPage() {
 try {
   await ensureDevPage();
 } catch (e) {
+  logEvent('startup_error', { error: e.stack ?? String(e) });
   session.error = String(e.message ?? e);
   session.endedAt = new Date().toISOString();
   saveSession();
@@ -179,10 +184,21 @@ try {
   process.exit(1);
 }
 
-const browser = await chromium.launch({
+let browser;
+try {
+browser = await chromium.launch({
   executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium',
+  handleSIGINT: false, handleSIGTERM: false,
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'],
 });
+} catch (e) {
+  logEvent('startup_error', { error: e.stack ?? String(e) });
+  session.error = String(e.message ?? e);
+  session.endedAt = new Date().toISOString();
+  saveSession();
+  throw e;
+}
+browser.on('disconnected', () => logEvent('browser_disconnected'));
 
 let stopping = false;
 const stop = () => { if (!stopping) { stopping = true; console.log('\nstopping…'); } };
@@ -203,7 +219,10 @@ async function shoot(cdp, file) {
     ...(opts.format === 'png' ? {} : { quality: 85 }),
     optimizeForSpeed: true,
   });
-  const res = await Promise.race([shot, sleep(90_000).then(() => { throw new Error('screenshot took over 90 s'); })]);
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('screenshot took over 90 s')), 90_000); });
+  let res;
+  try { res = await Promise.race([shot, timeout]); } finally { clearTimeout(timer); }
   fs.writeFileSync(path.join(dir, file), Buffer.from(res.data, 'base64'));
 }
 
@@ -212,12 +231,14 @@ async function grab(page, cdp, run, reason, errors) {
   const n = session.frames.length + 1;
   const file = `frame_${String(n).padStart(5, '0')}.${opts.format}`;
   const state = await page.evaluate(readState).catch(() => null);
+  logEvent('snapshot', { run: run.n, reason, state });
   try {
     await shoot(cdp, file);
   } catch (e) {
     skipped++;
     session.skipped = skipped;
     console.log(`\nframe skipped (${e.message})`);
+    logEvent('screenshot_error', { run: run.n, error: e.stack ?? String(e) });
     return state;
   }
   session.frames.push({ n, file, at: new Date().toISOString(), run: run.n, reason, state, errors: errors.splice(0) });
@@ -231,14 +252,44 @@ try {
   for (let r = 1; r <= opts.runs && !done(); r++) {
     const run = { n: r, room: roomCode(), seed: opts.seed || `BOT-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, startedAt: new Date().toISOString() };
     session.runs.push(run);
+    logEvent('run_start', { run });
     saveSession();
     console.log(`\nrun ${r}: room ${run.room} seed ${run.seed}`);
 
     const page = await browser.newPage({ viewport: { width: opts.width, height: opts.height } });
     const cdp = await page.context().newCDPSession(page);
     const errors = [];
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    let pageCrashed = false;
+    // Observe every debug-state packet, not just the last few log lines at screenshot time.
+    await page.exposeBinding('__botwatchLog', (_source, entries) => logEvent('game_log', { run: r, entries }));
+    await page.addInitScript(() => {
+      let current;
+      let lastId = -1;
+      Object.defineProperty(window, '__spdCoop', {
+        configurable: true,
+        get: () => current,
+        set: (value) => {
+          current = value;
+          const entries = (value?.state?.log ?? []).filter((entry) => entry.id > lastId);
+          if (entries.length) {
+            lastId = Math.max(lastId, ...entries.map((entry) => entry.id));
+            void window.__botwatchLog(entries);
+          }
+        },
+      });
+    });
+    page.on('pageerror', (e) => {
+      errors.push(`pageerror: ${e.message}`);
+      logEvent('pageerror', { run: r, error: e.stack ?? String(e) });
+    });
+    page.on('crash', () => { pageCrashed = true; logEvent('page_crash', { run: r }); });
+    page.on('websocket', (socket) => {
+      logEvent('websocket_open', { run: r, url: socket.url() });
+      socket.on('close', () => logEvent('websocket_close', { run: r, url: socket.url() }));
+      socket.on('socketerror', (error) => logEvent('websocket_error', { run: r, url: socket.url(), error }));
+    });
     page.on('console', (m) => {
+      logEvent('console', { run: r, level: m.type(), text: m.text(), location: m.location() });
       if (m.type() !== 'error') return;
       const where = m.location()?.url ? ` (${m.location().url.replace(opts.url, '')})` : '';
       errors.push(`console: ${m.text().slice(0, 300)}${where}`);
@@ -248,6 +299,7 @@ try {
       // first load compiles the game and shaders under software WebGL: slow on this host
       await page.waitForFunction(() => !!window.__spdCoop?.state, null, { timeout: 240_000, polling: 1000 });
     } catch (e) {
+      logEvent('run_error', { run: r, error: e.stack ?? String(e) });
       run.error = `match never started: ${e.message.split('\n')[0]}`;
       saveSession();
       console.log(`\nrun ${r}: ${run.error} (is Vite on ${opts.url} and the co-op server on 8001 up?)`);
@@ -262,6 +314,7 @@ try {
     let last = null;
     let nextAt = 0;
     while (!done()) {
+      if (pageCrashed || !browser.isConnected()) throw new Error(`run ${r}: browser or page crashed`);
       // the onboarding tip card would cover every frame (a DOM click: a locator wait costs seconds on this host)
       await page.evaluate(() => {
         for (const b of document.querySelectorAll('button')) if (b.textContent?.trim() === 'Skip' && b.offsetParent) b.click();
@@ -283,6 +336,7 @@ try {
         run.result = cur.status;
         run.cause = cur.cause;
         run.depth = cur.depth;
+        logEvent('run_end', { run: r, result: cur.status, cause: cur.cause, depth: cur.depth });
         saveSession();
         console.log(`\nrun ${r} ended: ${cur.status} on floor ${cur.depth}${cur.cause ? ` (${cur.cause})` : ''}`);
         await sleep(2500);
@@ -293,10 +347,15 @@ try {
     }
     await page.close();
   }
+} catch (e) {
+  session.error = String(e.message ?? e);
+  logEvent('capture_error', { error: e.stack ?? String(e) });
+  throw e;
 } finally {
   session.endedAt = new Date().toISOString();
   saveSession();
   await browser.close();
+  logEvent('session_end', { frames: session.frames.length, error: session.error ?? null });
   console.log(`\n${session.frames.length} frames → ${path.relative(process.cwd(), dir) || dir}`);
   console.log('review: python3 tools/botwatch/review.py  →  http://localhost:5180');
 }

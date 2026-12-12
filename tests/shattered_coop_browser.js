@@ -184,7 +184,15 @@ function startStaticWithCoopProxy(coopPort) {
     await page1.keyboard.press('Space');
     await page1.waitForTimeout(400);
     await page1.keyboard.press('i');
-    await page1.waitForSelector('.spd-modal', { timeout: 20000 });
+    await page1.waitForSelector('.spd-inv-modal', { timeout: 20000 });
+    // Change actual server-owned equipment while the bot is advancing the match.
+    const weaponId = await page1.evaluate(() => window.__spdCoop.state.heroes.h1.equipment.weapon.id);
+    await page1.locator('.spd-inv-modal button').filter({ hasText: 'Worn Shortsword' }).click();
+    await page1.locator('.spd-inspector-actions button').filter({ hasText: 'Unequip' }).click();
+    await page1.waitForFunction(() => !window.__spdCoop.state.heroes.h1.equipment.weapon, undefined, { timeout: 20000 });
+    await page1.locator('.spd-inspector-actions button').filter({ hasText: 'Equip Weapon' }).click();
+    await page1.waitForFunction((id) => window.__spdCoop.state.heroes.h1.equipment.weapon?.id === id, weaponId, { timeout: 20000 });
+    assert.equal(await page1.locator('.spd-crash').count(), 0, 'equipment changes should not crash the view');
     await page1.keyboard.press('Escape');
 
     if (shotDir) await page1.screenshot({ path: join(shotDir, 'scenario_a_1h_1b_desktop.png'), animations: 'disabled', timeout: 60000 });
@@ -259,6 +267,19 @@ function startStaticWithCoopProxy(coopPort) {
     const mobAllies = await pMob.locator('.spd-party-card').count();
     assert.equal(deskAllies, 3, `Desktop should display 3 teammates, saw ${deskAllies}`);
     assert.equal(mobAllies, 3, `Mobile should display 3 teammates, saw ${mobAllies}`);
+
+    for (const [pg, width, height] of [[pMob, 390, 780], [pDesk, 1100, 760], [pDesk, 1600, 1000]]) {
+      await pg.setViewportSize({ width, height });
+      await pg.waitForTimeout(300);
+      const cards = await pg.locator('.spd-party-card').evaluateAll((nodes) => nodes.map((node) => {
+        const r = node.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      }));
+      for (const card of cards) {
+        assert.ok(card.width > 0 && card.height > 0 && card.left >= -1 && card.top >= -1 && card.right <= width + 1 && card.bottom <= height + 1,
+          `Party card escapes ${width}x${height}: ${JSON.stringify(card)}`);
+      }
+    }
 
     // Both humans take synchronized actions (handles both exploration and combat!)
     for (let i = 0; i < 4; i++) {

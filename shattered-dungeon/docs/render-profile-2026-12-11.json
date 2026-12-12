@@ -1,0 +1,133 @@
+{
+  "viewport": "1280x800",
+  "renderer": "headless Chromium / SwiftShader",
+  "seed": "PROFILE-1",
+  "sampleSeconds": 3,
+  "samples": [
+    {
+      "depth": 1,
+      "region": "sewers",
+      "camera": "default, centered on entrance",
+      "stats": {
+        "fps": 2,
+        "cpuMs": 4.4,
+        "calls": 76,
+        "triangles": 215485,
+        "programs": 24,
+        "geometries": 62,
+        "textures": 18,
+        "idle": false,
+        "props": {
+          "built": 0,
+          "kept": 2,
+          "removed": 0
+        },
+        "quality": "high"
+      },
+      "frames": 8,
+      "frameP95Ms": 733.4,
+      "slowOver50Ms": 6,
+      "heapMB": 18
+    },
+    {
+      "depth": 6,
+      "region": "prison",
+      "camera": "default, centered on entrance",
+      "stats": {
+        "fps": 2,
+        "cpuMs": 5.9,
+        "calls": 108,
+        "triangles": 266345,
+        "programs": 31,
+        "geometries": 92,
+        "textures": 22,
+        "idle": false,
+        "props": {
+          "built": 0,
+          "kept": 5,
+          "removed": 0
+        },
+        "quality": "high"
+      },
+      "frames": 4,
+      "frameP95Ms": 1687.4,
+      "slowOver50Ms": 3,
+      "heapMB": 23
+    },
+    {
+      "depth": 11,
+      "region": "caves",
+      "camera": "default, centered on entrance",
+      "stats": {
+        "fps": 1,
+        "cpuMs": 4.1,
+        "calls": 104,
+        "triangles": 279815,
+        "programs": 27,
+        "geometries": 82,
+        "textures": 24,
+        "idle": false,
+        "props": {
+          "built": 0,
+          "kept": 5,
+          "removed": 0
+        },
+        "quality": "high"
+      },
+      "frames": 3,
+      "frameP95Ms": 1497.6,
+      "slowOver50Ms": 3,
+      "heapMB": 38
+    },
+    {
+      "depth": 16,
+      "region": "metropolis",
+      "camera": "default, centered on entrance",
+      "stats": {
+        "fps": 1,
+        "cpuMs": 3.1,
+        "calls": 99,
+        "triangles": 252755,
+        "programs": 24,
+        "geometries": 77,
+        "textures": 24,
+        "idle": false,
+        "props": {
+          "built": 0,
+          "kept": 5,
+          "removed": 0
+        },
+        "quality": "high"
+      },
+      "frames": 4,
+      "frameP95Ms": 1166.5,
+      "slowOver50Ms": 4,
+      "heapMB": 36
+    },
+    {
+      "depth": 21,
+      "region": "halls",
+      "camera": "default, centered on entrance",
+      "stats": {
+        "fps": 1,
+        "cpuMs": 2.8,
+        "calls": 100,
+        "triangles": 277207,
+        "programs": 27,
+        "geometries": 76,
+        "textures": 25,
+        "idle": false,
+        "props": {
+          "built": 0,
+          "kept": 5,
+          "removed": 0
+        },
+        "quality": "high"
+      },
+      "frames": 3,
+      "frameP95Ms": 2160.7,
+      "slowOver50Ms": 3,
+      "heapMB": 34
+    }
+  ]
+}

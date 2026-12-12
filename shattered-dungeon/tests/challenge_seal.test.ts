@@ -147,7 +147,10 @@ describe("Champion's Seal: optional risk-and-reward rooms", () => {
     const { floor, ch, champId } = setupChampionRoom(eng);
     expect(eng.acceptChallenge(ch.id)).toBe(true);
     expect(floor.tiles[4 * floor.width + 8].type).toBe(TileType.DoorOpen);
-    expect(floor.enemies.find((e) => e.id === champId)?.aiState).toBe('hunting');
+    const champBeforeEntry = floor.enemies.find((e) => e.id === champId)!;
+    const originalPosition = { x: champBeforeEntry.x, y: champBeforeEntry.y };
+    eng.waitTurn();
+    expect({ x: champBeforeEntry.x, y: champBeforeEntry.y }).toEqual(originalPosition);
 
     eng.moveOrAct(1, 0); // onto the doorway
     expect(eng.state.hero.x).toBe(8);
@@ -155,6 +158,7 @@ describe("Champion's Seal: optional risk-and-reward rooms", () => {
     eng.moveOrAct(1, 0); // into the room
     expect(eng.state.hero.x).toBe(9);
     expect(ch.triggered).toBe(true);
+    expect(floor.enemies.find((e) => e.id === champId)?.aiState).toBe('hunting');
     expect(floor.tiles[4 * floor.width + 8].type).toBe(TileType.SealedDoor);
     expect(eng.moveOrAct(-1, 0)).toBe(false); // can't walk out mid-duel
 
@@ -164,6 +168,28 @@ describe("Champion's Seal: optional risk-and-reward rooms", () => {
     expect(ch.completed).toBe(true);
     expect(floor.tiles[4 * floor.width + 8].type).not.toBe(TileType.SealedDoor);
     expect(floor.groundItems.some((g) => g.item.id === 'reward_1' && g.x === 11 && g.y === 4)).toBe(true);
+  });
+
+  it('restores a committed duel and drops its reward exactly once', () => {
+    const eng = new GameEngine({ seed: 'SEAL-SAVE', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const { ch, champId } = setupChampionRoom(eng);
+    eng.acceptChallenge(ch.id);
+    eng.moveOrAct(1, 0);
+    eng.moveOrAct(1, 0);
+    const restored = GameEngine.fromState(JSON.parse(JSON.stringify(eng.state)));
+    const floor = restored.getFloor();
+    const savedChallenge = floor.challengeRooms!.find((c) => c.id === ch.id)!;
+    expect(savedChallenge.triggered).toBe(true);
+    expect(floor.tiles[4 * floor.width + 8].type).toBe(TileType.SealedDoor);
+    const champion = floor.enemies.find((e) => e.id === champId)!;
+    champion.hp = 0;
+    (restored as any).handleEnemyDeath(champion);
+    expect(savedChallenge.completed).toBe(true);
+    expect(floor.groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
+    (restored as any).handleEnemyDeath(champion);
+    expect(floor.groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
+    const again = GameEngine.fromState(JSON.parse(JSON.stringify(restored.state)));
+    expect(again.getFloor().groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
   });
 
   it('escaping the duel (teleport) resets the champion and restores the seal', () => {

@@ -17,6 +17,38 @@ const MAPS = path.resolve(__dirname, 'sourcemaps');
 const NAMES = path.join(MAPS, 'three-names.json');
 const THREE_ENTRY = path.join(MAPS, 'three-entry.js');
 
+/** Dev-only browser diagnostics, kept on the server even if the tab crashes. */
+function devDiagnostics(): Plugin {
+  return {
+    name: 'torchworn-dev-diagnostics',
+    apply: 'serve',
+    configureServer(server) {
+      const log = path.resolve(__dirname, '../data/torchworn-dev.jsonl');
+      server.middlewares.use('/__torchworn_diagnostics', (req, res) => {
+        const origin = req.headers.origin;
+        if (req.method !== 'POST' || !origin || origin !== `http://${req.headers.host}`) {
+          res.writeHead(403).end(); return;
+        }
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', (chunk: string) => { body += chunk; if (body.length > 16384) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const event = JSON.parse(body);
+            if (!event || typeof event !== 'object' || !['error', 'rejection', 'console_error', 'inventory', 'shop', 'browser_start', 'heartbeat', 'pagehide', 'webgl_lost', 'webgl_restored'].includes(event.type)) throw new Error('invalid event');
+            fs.mkdirSync(path.dirname(log), { recursive: true });
+            fs.appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n');
+            res.writeHead(204).end();
+          } catch { res.writeHead(400).end(); }
+        });
+      });
+    },
+    transformIndexHtml() {
+      return [{ tag: 'script', attrs: { type: 'module', src: '/src/devDiagnostics.ts' }, injectTo: 'head-prepend' }];
+    },
+  };
+}
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -75,7 +107,7 @@ export default defineConfig(({ command }) => {
   const isBuild = command === 'build';
   const threeOnly = process.env.SPD_CHUNK === 'three';
   return {
-    plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers()],
+    plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers(), devDiagnostics()],
     define: {
       'process.env.NODE_ENV': JSON.stringify(isBuild ? 'production' : 'development'),
     },

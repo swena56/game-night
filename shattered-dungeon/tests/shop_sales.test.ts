@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { GameEngine } from '../src/core/engine';
+import { CoopEngine } from '../src/core/coopEngine';
+import { createItemFromTemplate } from '../src/core/content';
+import { shopSalePrice } from '../src/core/actions/shop';
+import type { CoopRoomSettings } from '../src/core/coopTypes';
+
+const settings: CoopRoomSettings = { seed: 'SHOP-SALE', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Shop' };
+
+describe('merchant sales', () => {
+  it.each(['solo', 'coop'] as const)('%s sells one unit at the advertised price even when sold out', (mode) => {
+    const solo = mode === 'solo' ? new GameEngine({ seed: 'SHOP-SALE', difficulty: 'normal', heroClass: 'warrior', maxDepth: 5 }) : null;
+    const coop = mode === 'coop' ? new CoopEngine('SHOP', settings, [{ playerId: 'p1', name: 'P1', heroClass: 'warrior' }]) : null;
+    const floor = (solo ?? coop!).getFloor();
+    const hero = solo ? solo.state.hero : coop!.state.heroes.p1;
+    const tile = floor.tiles[hero.y * floor.width + hero.x];
+    expect(tile.roomId).toBeGreaterThanOrEqual(0);
+    floor.rooms[tile.roomId].kind = 'shop';
+    floor.shopItems = [{ x: hero.x, y: hero.y, item: createItemFromTemplate('longsword', 'last-stock', { identified: true }), price: 1 }];
+    if (solo) solo.state.hero.gold = 100;
+    else coop!.state.sharedGold = 100;
+    for (let i = 0; i < 30; i++) hero.inventory.push(createItemFromTemplate('longsword', `filler-${i}`, { identified: true }));
+    const bought = solo ? solo.buyShopItem(0) : coop!.handlePlayerCommand('p1', { type: 'buy_shop', index: 0 }).ok;
+    expect(bought).toBe(true);
+    expect(floor.shopItems).toHaveLength(0);
+    const item = createItemFromTemplate('potion_healing', 'sale-stack', { quantity: 2, identified: true });
+    expect(item.stackable).toBe(true);
+    item.level = 2;
+    hero.inventory.push(item);
+    hero.quickslots[0] = item.id;
+    const sell = () => solo ? solo.sellInventoryItem(item.id) : coop!.handlePlayerCommand('p1', { type: 'sell_item', itemId: item.id }).ok;
+    const gold = () => solo ? solo.state.hero.gold : coop!.state.sharedGold;
+    const before = gold();
+    expect(sell()).toBe(true);
+    expect(gold()).toBe(before + shopSalePrice(item));
+    expect(item.quantity).toBe(1);
+    expect(hero.quickslots[0]).toBe(item.id);
+    expect(sell()).toBe(true);
+    expect(gold()).toBe(before + 2 * shopSalePrice(item));
+    expect(hero.inventory).not.toContain(item);
+    expect(hero.quickslots[0]).toBeNull();
+    const cursed = createItemFromTemplate('longsword', 'cursed-sale', { identified: true });
+    cursed.cursed = true;
+    cursed.cursedKnown = true;
+    hero.inventory.push(cursed);
+    const refused = solo ? solo.sellItem(cursed.id) : coop!.handlePlayerCommand('p1', { type: 'sell_item', itemId: cursed.id }).ok;
+    expect(refused).toBe(false);
+    expect(hero.inventory).toContain(cursed);
+  });
+});

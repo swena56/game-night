@@ -441,9 +441,19 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   }, 400);
 
   const requestedPort = opts.port ?? Number(process.env.COOP_PORT || 8001);
-  await new Promise<void>((resolve) => {
-    httpServer.listen(requestedPort, '0.0.0.0', () => resolve());
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(requestedPort, '0.0.0.0', () => {
+        httpServer.off('error', reject);
+        resolve();
+      });
+    });
+  } catch (error) {
+    clearInterval(timer);
+    io.close();
+    throw error;
+  }
   const addr = httpServer.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : requestedPort;
 

@@ -17,7 +17,9 @@ function startStaticServer() {
   const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="/games/shattered.css">
     <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#111;}</style>
-    <div id="arena" style="width:100vw;height:100vh;"></div>
+    <header style="height:50px">Game room</header>
+    <main><div id="arena" style="width:100%"></div></main>
+    <script src="/kit.js"></script>
     <script>window.UI = {};</script>
     <script src="/games/shattered-three.js"></script>
     <script src="/games/shattered.js"></script>`;
@@ -93,11 +95,58 @@ function startStaticServer() {
     const afterTurn = await page.textContent('.spd-floor-badge');
     assert.ok(afterTurn && afterTurn.includes('T1'), `Expected turn T1 after Space, got: ${afterTurn}`);
 
+    // Exercise actual fullscreen transitions at desktop and phone viewport sizes. The same game and canvas must survive.
+    for (const [width, height] of [[1280, 800], [390, 780], [780, 390], [800, 1280]]) {
+      await page.setViewportSize({ width, height });
+      for (let i = 0; i < 2; i++) {
+        await page.evaluate(() => document.documentElement.requestFullscreen());
+        await page.waitForTimeout(150);
+        const layout = await page.evaluate(() => {
+          const rect = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+          return { root: rect('.spd-root'), canvas: rect('.spd-viewport canvas'), top: rect('.spd-hud-top'), bottom: rect('.spd-hud-bottom'), hero: rect('.spd-hero-panel'), turn: window.__spdDebug.engine().state.turn };
+        });
+        assert.ok(Math.abs(layout.canvas.width - layout.root.width) <= 4 && Math.abs(layout.canvas.height - layout.root.height) <= 4, `Canvas does not fill root: ${JSON.stringify(layout)}`);
+        assert.ok(Math.abs(layout.root.bottom - height) < 3, `Stage does not fill viewport: ${JSON.stringify(layout)}`);
+        assert.ok(layout.hero.top - layout.root.top < 25, `Top HUD is displaced: ${JSON.stringify(layout)}`);
+        assert.ok(layout.root.bottom - layout.bottom.bottom < 25, `Bottom HUD is displaced: ${JSON.stringify(layout)}`);
+        assert.ok(layout.top.bottom <= layout.bottom.top, `HUDs overlap: ${JSON.stringify(layout)}`);
+        assert.equal(layout.turn, 1, 'Fullscreen must preserve the run');
+        await page.evaluate(() => document.exitFullscreen());
+        await page.waitForTimeout(150);
+      }
+    }
+
+    // Fill the backpack so each viewport has to expose a scrollable inventory, not just the starting items.
+    await page.evaluate(() => {
+      const engine = window.__spdDebug.engine();
+      const original = engine.state.hero.inventory[0];
+      for (let i = 0; i < 32; i++) {
+        engine.state.hero.inventory.push({ ...original, id: `layout-item-${i}`, name: `Layout item ${i}`, quantity: 1, identified: true });
+      }
+    });
     // Open inventory modal via 'i' key
     await page.keyboard.press('i');
     await page.waitForSelector('.spd-modal', { timeout: 25000 });
     const invTitle = await page.textContent('.spd-modal-head h3');
     assert.ok(invTitle && invTitle.includes('Backpack'), `Expected Backpack modal, got: ${invTitle}`);
+
+    for (const [width, height] of [[390, 780], [1100, 760], [1600, 1000]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(250);
+      const items = page.locator('.spd-inv-grid .spd-item-card');
+      assert.ok((await items.count()) >= 32, `Expected the full inventory at ${width}x${height}`);
+      await items.last().scrollIntoViewIfNeeded();
+      const layout = await page.evaluate(() => {
+        const modal = document.querySelector('.spd-inv-modal').getBoundingClientRect();
+        const cards = document.querySelectorAll('.spd-inv-grid .spd-item-card');
+        const last = cards[cards.length - 1].getBoundingClientRect();
+        return { modal: modal.toJSON(), last: last.toJSON(), width: innerWidth, height: innerHeight };
+      });
+      for (const [name, box] of [['modal', layout.modal], ['last item', layout.last]]) {
+        assert.ok(box.left >= -1 && box.top >= -1 && box.right <= width + 1 && box.bottom <= height + 1,
+          `${name} escapes ${width}x${height}: ${JSON.stringify(box)}`);
+      }
+    }
 
     // Close modal & unmount cleanly
     await page.keyboard.press('Escape');

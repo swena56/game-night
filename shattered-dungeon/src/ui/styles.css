@@ -4,7 +4,7 @@
   width: 100%;
   /* fill the box the Game Night shell sizes for us (Kit.fit in gameNightEntry), no fixed band below (#2586, #2587) */
   height: 100%;
-  min-height: 300px;
+  min-height: 0;
   container: spd / size;
   background: #0b0d10;
   color: #e8dfd1;
@@ -520,6 +520,11 @@
   gap: 6px;
 }
 
+.spd-quickslot-empty {
+  color: #b6a995;
+  border-style: dashed;
+}
+
 .spd-qs-name {
   min-width: 0;
   overflow: hidden;
@@ -579,6 +584,7 @@
 .spd-modal-backdrop {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
   background: rgba(6, 7, 10, 0.78);
   display: flex;
   align-items: center;
@@ -588,6 +594,7 @@
 }
 
 .spd-modal {
+  box-sizing: border-box;
   width: min(640px, 96%);
   max-height: 86%;
   overflow-y: auto;
@@ -1778,8 +1785,9 @@
 /* === Screen sizes (#2586 phones, #2587 tablets/desktops/text) === */
 
 /* The HUD scales with the screen (App.tsx sets --spd-hud-zoom from the root's size times the UI scale setting). */
-.spd-hud-top,
-.spd-hud-bottom,
+.spd-hud-top > *,
+.spd-hud-bottom > .spd-log,
+.spd-controls > *,
 .spd-tip-card,
 .spd-target-banner,
 .spd-toast,
@@ -1821,7 +1829,7 @@
 /* ---- Small screens: portrait phones (under 600px wide) and landscape phones (under 500px tall) ---- */
 @container spd (max-width: 599px) or (max-height: 499px) {
   .spd-hud-top {
-    top: max(4px, env(safe-area-inset-top));
+    top: 5px; /* the room header already clears the top safe area */
     left: max(5px, env(safe-area-inset-left));
     right: max(5px, env(safe-area-inset-right));
     gap: 4px;
@@ -2437,19 +2445,6 @@ body.spd-pad-active .spd-tip-card :focus {
 
 .spd-log:not(.spd-log-expanded) .spd-log-line:nth-last-child(n+6) {
   opacity: 0.32;
-}
-
-/* Safe-area insets & compact fantasy mobile HUD polish */
-.spd-hud-top {
-  padding-top: max(6px, env(safe-area-inset-top));
-  padding-left: max(6px, env(safe-area-inset-left));
-  padding-right: max(6px, env(safe-area-inset-right));
-}
-
-.spd-hud-bottom {
-  padding-bottom: max(6px, env(safe-area-inset-bottom));
-  padding-left: max(6px, env(safe-area-inset-left));
-  padding-right: max(6px, env(safe-area-inset-right));
 }
 
 /* Unified charcoal / bronze / parchment / weathered-gold / restrained-teal HUD surfaces */

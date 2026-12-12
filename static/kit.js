@@ -481,12 +481,16 @@ const Kit = (() => {
     if (arena?.parentElement) ro?.observe(arena.parentElement);
     if (o.fill && document.getElementById('dock')) ro?.observe(document.getElementById('dock'));
     addEventListener('resize', soon);
+    addEventListener('orientationchange', soon);
+    document.addEventListener('fullscreenchange', soon);
     window.visualViewport?.addEventListener('resize', soon);
     const api = {
       refit,
       stop() {
         alive = false; unframe(raf); ro?.disconnect();
         removeEventListener('resize', soon);
+        removeEventListener('orientationchange', soon);
+        document.removeEventListener('fullscreenchange', soon);
         window.visualViewport?.removeEventListener('resize', soon);
         root?.classList.remove('fit-land', 'fit-side'); split?.classList.remove('fit-cols'); main?.classList.remove('fit-main');
       },

@@ -44,8 +44,16 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   Remove leftover emoji where a drawn icon exists.
 - ⬜ Typography and spacing: one type scale and spacing tokens across the HUD, modals and match bar.
 - ⬜ Targeting: the same reticle and range ring for arts, wands, throws and PvP targets.
+- 🟡 Visible PvP rivals now receive the same target markers and line-aim stopping point as monsters, and teammates
+  no longer count as rival targets (`tests/aim_rivals.test.ts`). The range-ring and visual audit remain open.
 - ⬜ Status effects: every status in `STATUS_META` has an icon, a tooltip and a matching visual on the actor.
+- 🟡 Every status has HUD metadata and an actor marker; marker colors now come from the same metadata as the HUD
+  (`tests/status_visuals.test.ts`). Actor markers display at most four statuses, and the icons, tooltips and markers
+  still need a visual and accessibility review across supported devices.
 - ⬜ Check at 390×780 (phone), 1100×760 and 1600×1000, with a full inventory and a 4-hero party panel.
+- 🟡 Browser checks exercise a full solo inventory and, separately, a four-hero panel at all three sizes. A phone
+  modal overflow found by the inventory check is fixed in `styles.css`; the combined inventory-and-party visual
+  review is still needed.
 
 ## 4. Gameplay audit 🟡
 - ✅ Deterministic seed sweep with invariant checks (`src/sim/qaSweep.ts`, `scripts/qaSweep.ts`):
@@ -60,11 +68,27 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   - a Relic Rush respawn could land on a teammate
   - combat "cleared" / "initiated" log spam (announcements debounced)
 - ⬜ Audit each class's abilities and talents against their tooltips: damage, cooldowns, range.
+- 🟡 Weapon Art charge capacity is now consistent across all class starts and co-op class switches; Weaponmaster
+  adds two as described, and old saves with broken limits are repaired (`tests/weapon_charge_limits.test.ts`).
+  Co-op now applies the cloak, last-charge staff and tome shielding talents, Grovekeeper/Barkskin Stride on grass,
+  and shared food effects and talents (`tests/coop_class_talents.test.ts`). Co-op bow, tome and wand damage now
+  include class bonuses, subclass and elemental effects; wards, chains and blast waves now support their expected
+  co-op effects (`tests/coop_ranged_talents.test.ts`). The broader ability and talent audit remains open.
 - ⬜ Audit enemies and bosses: every kind spawns, attacks, dies and drops loot correctly. Use the test map.
 - ⬜ Items: identify, curse, enchant, stacking, trade between players, and selling to the shop with a full bag.
 - ⬜ NPCs and quests: every quest kind (fetch, rescue, duel) completes and pays out, including in co-op.
-- ⬜ Bots: solo bots never finish a 25-floor run within 4000 turns. Find out whether that is the turn cap or deaths
-  (a balance question, not a crash).
+- 🟡 Quest interaction now checks the giver's range in solo and co-op; round-robin keepsakes update the shared
+  quest whether collected before or after acceptance, and claimed items leave no stale quickslot
+  (`tests/quest_reach.test.ts`). Co-op rescue and flawless-duel reward paths are also exercised there; the full
+  quest audit remains open.
+- 🟡 Shop sales now remain available after stock runs out and use the same single-unit price, curse rule and
+  quickslot cleanup in both modes (`tests/shop_sales.test.ts`). The rest of the item audit remains open.
+- 🟡 Co-op trade now shows unidentified items using their normal aliases and colours, and its log no longer reveals
+  unidentified potion or scroll names. Cursed items in a backpack can be traded without exposing a hidden curse;
+  equipped cursed gear remains bound (`tests/trade_privacy.test.ts`). The broader item audit remains open.
+- ✅ Bots: a paired six-seed check found all six alive at the 4,000-turn cap on floors 9–12. With the same seeds and
+  a 20,000-turn cap, one won and five died on floors 17–24. The cap explains the six short-run non-finishes, though
+  deaths still matter in longer runs; this small sample is not a win-rate estimate. See `docs/balance-report.md`.
 - ⬜ Known weak points from phase 6: bot hunts end in floor-1 fights, 2v2 relic bots rarely extract, and Huntress
   beats Mage 12/12.
 
@@ -76,15 +100,25 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   visited.
 - ⬜ Reconnection under load: fix the scratch stress script (it never joined the second players) and test leaving
   and rejoining mid-combat with 4 players.
+- 🟡 `tests/coop_multiplayer.test.ts` now joins four real socket clients and verifies a disconnect and rejoin during
+  combat, including a subsequent four-player round. A sustained reconnect-under-load test remains open.
 - ⬜ Long soak: 4 rooms × 4 players for 30+ minutes. Watch the server's memory, the client's memory and command p95.
+- 🟡 `scripts/network-soak.ts` runs the four-room socket workload with server and Node-client memory samples;
+  see `docs/network-soak.md` for its limitations and the separate browser-client soak still needed.
 - ⬜ Possible next win: send changed fields only (state deltas). That is an architecture change, so not this phase
   unless the soak shows a need.
 
 ## 6. Rendering performance ⬜
 - ⬜ Profile draw calls, triangles and texture memory per region with the perf panel (`showPerf`). Record a baseline
   per region at the same camera position.
+- 🟡 A headless five-region diagnostic capture and reproduction script are documented in `docs/render-profile.md`.
+  SwiftShader was too slow for a useful frame-time acceptance test, and the panel reports texture count rather than
+  GPU memory; representative-device profiling remains open.
 - ⬜ Instancing: find props still built as separate meshes (`rebuildProps`) and move high-count kinds to
   InstancedMesh.
+- 🟡 Explored chasm bottoms now share one instanced mesh instead of one mesh per tile. Its batch rebuilds when the
+  explored chasm coordinates change, and `tests/chasm_rims.test.ts` checks positions and the culling bound. The
+  expected draw reduction is one per additional chasm tile; representative-device profiling is still needed.
 - ⬜ Share materials: deduplicate per-prop `MeshStandardMaterial`s by colour and maps.
 - ⬜ Pool particles and transient meshes (hit flashes, projectiles) where not already pooled.
 - ⬜ Lights: check the torch light pool's size against the frame-time cost on Low and High graphics.
@@ -93,6 +127,12 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
 ## 7. Tests 🟡
 - ✅ The full suite passes: 351 tests in 36 files (plus `phase7_models`, 17 tests, for section 2). The vitest "onTaskUpdate" RPC timeout on this host comes from the
   CPU being saturated, not from a failing test.
+- 🟡 The 2026-12-11 full-suite run passed 467 tests in 62 files after the combat-announcement fix. The CPU-heavy
+  balance test now yields between batches so Vitest can process worker messages.
+- ✅ A later 2026-12-11 run covered all 468 tests in 63 files. The sandbox denied local socket binding for eight
+  tests; rerunning all six affected files with socket binding permitted passed all 76 tests. The other 460 tests,
+  including the full-length balance simulation and renderer tests, passed in the original run. This is combined
+  evidence from two runs, not a single clean full-suite run.
 - ⬜ Add regression tests for every defect found in sections 3–6.
 
 ## How to verify
